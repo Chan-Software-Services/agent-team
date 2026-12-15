@@ -6,6 +6,7 @@ use proptest::prelude::*;
 use serde_json::{Map, Value, json};
 use team_model::canonical::RepoMoves;
 use team_model::contract::{CONTRACT, FieldType};
+use team_model::lease::Time;
 use team_model::lifecycle::{
     Approval, Cause, CauseRow, DefaultRow, Effect, GENERATED, KindRow, LaunchRule, LifecycleState,
     Phase, ResumeRule, Status, Stow, StowState, TABLE, TEAM_ABOUT, Table, legacy_cause,
@@ -46,53 +47,14 @@ fn keys(value: &Value) -> Vec<String> {
         .unwrap_or_default()
 }
 
-fn days_from_civil(year: i64, month: i64, day: i64) -> i64 {
-    let year = if month <= 2 { year - 1 } else { year };
-    let era = year.div_euclid(400);
-    let of_era = year - era * 400;
-    let of_year = (153 * (if month > 2 { month - 3 } else { month + 9 }) + 2) / 5 + day - 1;
-    let of_cycle = of_era * 365 + of_era / 4 - of_era / 100 + of_year;
-    era * 146_097 + of_cycle - 719_468
-}
-
-fn civil_from_days(days: i64) -> (i64, i64, i64) {
-    let days = days + 719_468;
-    let era = days.div_euclid(146_097);
-    let of_cycle = days - era * 146_097;
-    let of_era = (of_cycle - of_cycle / 1460 + of_cycle / 36_524 - of_cycle / 146_096) / 365;
-    let of_year = of_cycle - (365 * of_era + of_era / 4 - of_era / 100);
-    let shifted = (5 * of_year + 2) / 153;
-    let day = of_year - (153 * shifted + 2) / 5 + 1;
-    let month = if shifted < 10 {
-        shifted + 3
-    } else {
-        shifted - 9
-    };
-    let year = of_era + era * 400 + i64::from(month <= 2);
-    (year, month, day)
-}
-
 fn epoch(ts: &str) -> i64 {
-    let number = |range: std::ops::Range<usize>| -> i64 {
-        ts.get(range)
-            .and_then(|digits| digits.parse().ok())
-            .unwrap_or_else(|| panic!("{ts} is no UTC time"))
-    };
-    days_from_civil(number(0..4), number(5..7), number(8..10)) * 86_400
-        + number(11..13) * 3600
-        + number(14..16) * 60
-        + number(17..19)
+    Time::parse(ts)
+        .unwrap_or_else(|| panic!("{ts} is no UTC time"))
+        .seconds()
 }
 
 fn stamp(seconds: i64) -> String {
-    let (year, month, day) = civil_from_days(seconds.div_euclid(86_400));
-    let of_day = seconds.rem_euclid(86_400);
-    format!(
-        "{year:04}-{month:02}-{day:02}T{:02}:{:02}:{:02}Z",
-        of_day / 3600,
-        of_day / 60 % 60,
-        of_day % 60
-    )
+    Time::from_seconds(seconds).iso()
 }
 
 fn merged(mut event: Value, fields: Value) -> Value {
@@ -2510,6 +2472,57 @@ fn a_moved_repos_pr_is_one_pr_under_either_owner() {
         json!({"pr": 7, "merge": "fedcba9", "head": "2222222", "url": "https://github.com/chanjdaniel/agent-team/pull/7"}),
     );
     assert_eq!(ledger.phase(), "merged");
+}
+
+fn table_with_closed_only_when_merged() -> Table {
+    let kinds: Vec<KindRow> = TABLE
+        .kinds
+        .iter()
+        .map(|row| {
+            if row.kind == "closed" {
+                KindRow {
+                    phases: Some(&[Phase::Merged]),
+                    ..*row
+                }
+            } else {
+                *row
+            }
+        })
+        .collect();
+    Table {
+        kinds: Vec::leak(kinds),
+        ..TABLE
+    }
+}
+
+#[test]
+fn check_lifecycle_reads_a_moved_repos_pr_as_its_new_owners_as_the_fold_does() {
+    let mut ledger = Ledger::new();
+    ledger.opened("small");
+    ledger.on(
+        "pr",
+        json!({"url": "https://github.com/chanjdaniel/agent-team/pull/7", "head": "1111111"}),
+    );
+    ledger.on(
+        "merged",
+        json!({"pr": 7, "merge": "fedcba9", "head": "1111111", "url": "https://github.com/Chan-Software-Services/agent-team/pull/7"}),
+    );
+    ledger.on("closed", json!({}));
+    let table = table_with_closed_only_when_merged();
+    let jsonl: String = ledger
+        .events
+        .iter()
+        .map(|event| format!("{event}\n"))
+        .collect();
+    assert_eq!(
+        serde_json::to_value(table.check_lifecycle(&jsonl, None)).unwrap_or_default(),
+        json!({"total": 4, "from": null, "bad": []})
+    );
+    assert_eq!(
+        serde_json::to_value(TABLE.check_lifecycle(&jsonl, TABLE.lifecycle_from))
+            .unwrap_or_default(),
+        json!({"total": 4, "from": TABLE.lifecycle_from, "bad": []})
+    );
 }
 
 const KINDS: &[&str] = &[

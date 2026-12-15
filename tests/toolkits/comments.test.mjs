@@ -160,7 +160,7 @@ describe("the delete-comment skill", () => {
 
   test("moves a Decision record into an ADR, and a constant's source into a name", () => {
     const action = sectionOf(skill(), "### Decision record");
-    holds(action, ["`adr_dir`", "`README.md`", "next number", "`describes`", "`<file>#<symbol>`", "named constant"], "the action");
+    holds(action, ["`adr_dir`", "`README.md`", "how it names a new ADR", "`describes`", "`<file>#<symbol>`", "named constant"], "the action");
     // A repository that has ADRs but opts out of the ADR check, as agent-team does.
     holds(action, ["or else the one the repository already keeps", "`docs/adr/`", "In a repository with no ADR directory"], "the action");
   });

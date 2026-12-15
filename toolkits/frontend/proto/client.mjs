@@ -13,12 +13,13 @@
 //                                 with `env` and its output to host.log (truncated), waits up to
 //                                 20 s for it to answer, and releases the lock; a client that
 //                                 finds the lock held waits up to 25 s for the host to answer.
-//                                 Each status request waits 5 s, and one that times out is sent
-//                                 again until the wait it belongs to is spent: the first probe's
-//                                 20 s, the check after the lock is taken, 20 s of its own, and
-//                                 the polling for the host, 20 s after the spawn, 25 s while the
-//                                 lock is held; a refused token ends the client at once on the
-//                                 two probes, and is asked again in the polling.
+//                                 Each status request waits 5 s, and one that times out or is
+//                                 reset is sent again until the wait it belongs to is spent: the
+//                                 first probe's 20 s, the check after the lock is taken, 20 s of
+//                                 its own, and the polling for the host, 20 s after the spawn,
+//                                 25 s while the lock is held; a refused token ends the client at
+//                                 once on the two probes, and is asked again, as a reset is, in
+//                                 the polling.
 //                                 Throws a one-line reason: a host on another protocol ("a proto
 //                                 host of older code is running (protocol <n>); run `proto
 //                                 stop`, then retry"; with `toStop`, which `proto stop` asks, one
@@ -135,7 +136,9 @@ function sendOnce(paths, token, method, path, body, { timeoutMs = 30_000 } = {})
 const notListening = (error) => error.code === "ENOENT" || error.code === "ECONNREFUSED";
 
 // A status probe that is asked again: one that timed out, or whose connection the host's socket
-// reset (ECONNRESET, "read ECONNRESET" or "socket hang up"), which a later probe may not meet.
+// reset (ECONNRESET, "read ECONNRESET" or "socket hang up"). What still resets a probe is a host
+// that ends or restarts between two probes, or a stand-in host, as the tests use; the retry is
+// kept for those, since a later probe finds the host that came after.
 const askedAgain = (error) => error.timedOut || error.code === "ECONNRESET";
 
 // The host's status, or null when none listens; throws for one on another protocol, but with
@@ -155,9 +158,10 @@ async function probe(paths, { toStop = false } = {}) {
 }
 
 // probe, but a request that times out, or that the host's socket resets, is sent again until
-// `waitMs` has passed since the first, since a host that is there and busy, as on a loaded machine
-// while it starts, answers a later one; once it has passed, the reason names the whole wait and
-// host.log, not the one try. Any other error, a 401 included, ends it at once.
+// `waitMs` has passed since the first: a host that is there and busy, as on a loaded machine
+// while it starts, answers a later one after a timeout, and one that ended or restarted between
+// probes is the one a later probe finds after a reset; once it has passed, the reason names the
+// whole wait and host.log, not the one try. Any other error, a 401 included, ends it at once.
 async function probeWithin(paths, waitMs, options) {
   const until = Date.now() + waitMs;
   for (;;) {

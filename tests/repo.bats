@@ -698,7 +698,7 @@ help_breaks() {
   header=$(sed -n '2s/^# \{0,1\}//p' "$1")
   [[ -n $header ]] || { echo "$1 has no header comment"; return; }
   ! "$REPO_ROOT/bin/lib/hook-paths" shim "$1" >/dev/null || return 0
-  guard_sandbox || return 1
+  guard_sandbox 2>/dev/null || { echo "$1 was not run: the sandbox guard failed"; return; }
   said=$("$1" --help </dev/null 2>&1) || { echo "$1 --help exits $?"; return; }
   [[ ${said%%$'\n'*} == "$header" ]] || echo "$1 --help opens with another line than its header's"
 }
@@ -721,6 +721,14 @@ help_breaks() {
   assert_equal "$(help_breaks "$script")" "$script has no header comment"
   printf '%s\n' '#!/usr/bin/env bash' '# A hook of its own.' 'true' 'echo other' >"$script"
   assert_equal "$(help_breaks "$script")" "$script --help opens with another line than its header's"
+}
+
+@test "a failed sandbox guard is a break help_breaks names, not an empty answer that passes" {
+  local script=$BATS_TEST_TMPDIR/a-script
+  printf '%s\n' '#!/usr/bin/env bash' '# A script of its own.' 'echo "A script of its own."' >"$script"
+  chmod +x "$script"
+  assert_equal "$(help_breaks "$script")" ""
+  assert_equal "$(HOME=/ help_breaks "$script")" "$script was not run: the sandbox guard failed"
 }
 
 # The jq programs in <root>'s bin, tests and toolkits (bin/lib's .jq modules and node_modules
@@ -2192,14 +2200,17 @@ coordinator_deny_gaps() {
   done
   # The assistant runs in bypass mode too, with every rule of the coordinator's on a command or a
   # path (a whole tool the coordinator denies is one it does not use, which
-  # tests/claude-assistant.bats lists), but for the coordinator's own seven on its GitHub login
+  # tests/claude-assistant.bats lists), but for the coordinator's seven on gh api's ways to make a
+  # repository, which as globs refuse reads too, its own seven on its GitHub login
   # (the three variables and the four ways to empty the environment) and its ten on a force push
   # and two on a cd into ~/.config/agent-team, which the assistant's command-guard hook holds
   # (its git push * rules refuse every push besides), and its launcher's header names the same
   # families.
   assert_equal "$(coordinator_deny_gaps "$REPO_ROOT/assistant.settings.json" "$REPO_ROOT/bin/claude-assistant")" ""
   assert_equal "$(jq -r --slurpfile a "$REPO_ROOT/assistant.settings.json" '.permissions.deny - $a[0].permissions.deny | .[] | select(contains("("))' "$coordinator")" \
-    "$(printf '%s\n' 'Bash(*GH_CONFIG_DIR*)' 'Bash(*GH_TOKEN*)' 'Bash(*GITHUB_TOKEN*)' \
+    "$(printf '%s\n' 'Bash(gh api*user/repos*)' 'Bash(gh api*orgs/*/repos*)' 'Bash(gh api*/generate*)' \
+      'Bash(gh api*/forks*)' 'Bash(gh api*createRepository*)' 'Bash(gh api*cloneTemplateRepository*)' \
+      'Bash(gh api*forkRepository*)' 'Bash(*GH_CONFIG_DIR*)' 'Bash(*GH_TOKEN*)' 'Bash(*GITHUB_TOKEN*)' \
       'Bash(*env -i*)' 'Bash(*env --i*)' 'Bash(*env - *)' 'Bash(*exec -c*)' \
       'Bash(git push --force*)' 'Bash(git push -f*)' 'Bash(git push * --force*)' 'Bash(git push * -f*)' \
       'Bash(git push * +*)' 'Bash(git -C * push --force*)' 'Bash(git -C * push -f*)' \
@@ -2815,7 +2826,7 @@ YAML
 @test "tests/run, the team-heavy lock it runs under, and servers/install, which its toolkit tests run, need no team home" {
   unset TEAM_HOME
   run -2 --separate-stderr "$REPO_ROOT/tests/run" nothing
-  assert_equal "$stderr" "run: usage: tests/run [shellcheck [--changed [<base>] [--list]]|bats [--shard <k>/<n> [--list]|--changed [<base>] [--list]|--clock-ahead <days> --touched <base> [--list]]|toolkits|rust [--changed [<base>] [--list]]]"
+  assert_equal "$stderr" "run: usage: tests/run [shellcheck [--changed [<base>] [--list]]|bats [--shard <k>/<n> [--list]|--changed [<base>] [--list]|--clock-ahead <days> --touched <base> [--shard <k>/<n>] [--list]]|toolkits|rust [--changed [<base>] [--list]]]"
   run -0 --separate-stderr "$REPO_ROOT/bin/team-heavy" run -- echo ran
   assert_equal "$output" ran
   run -2 --separate-stderr "$REPO_ROOT/servers/install" nothing
@@ -2866,11 +2877,23 @@ ci_needed() {
 # that lags dev runs only its own files), the merge queue's, else the clock-base input or
 # origin/dev's merge base, refusing any but a full sha before it reaches the job's environment,
 # with the full history the merge base needs, requires its own tests to build the shim, and builds
-# the jq the shim loads into.
-@test "future-clock runs the touched bats files a year ahead from the PR merge's, the queue's or the input's base, and test waits for it" {
+# the jq the shim loads into. It runs in shard-plan's shards as test-shards does, each splitting the
+# touched files by shard-plan's timings, under the shards' time limit.
+@test "future-clock runs the touched bats files a year ahead from the PR merge's, the queue's or the input's base, one shard of them in each shard-plan shard, and test waits for it" {
   local ci=$REPO_ROOT/.github/workflows/ci.yml block
-  block=$(sed -n '/^jobs:$/,$p' "$ci" | sed -n '/^  future-clock:$/,/^  [a-z_-]*:$/p' | sed '$d' | grep -v '^ *#')
+  job_block() { sed -n '/^jobs:$/,$p' "$ci" | sed -n "/^  $1:\$/,/^  [a-z_-]*:\$/p" | sed '$d' | grep -v '^ *#'; }
+  block=$(job_block future-clock)
   grep -qx '    runs-on: ubuntu-.*' <<<"$block"
+  assert_equal "$(grep -x '    timeout-minutes: .*' <<<"$block")" "$(job_block test-shards | grep -x '    timeout-minutes: .*')"
+  grep -qxF '    needs: [shard-plan, teamd]' <<<"$block"
+  grep -qxF '      fail-fast: false' <<<"$block"
+  grep -A1 -x '      matrix:' <<<"$block" | grep -qxF '        shard: ${{ fromJSON(needs.shard-plan.outputs.shards) }}'
+  grep -qxF '      SHARD: ${{ matrix.shard }}' <<<"$block"
+  grep -qxF '      SHARDS: ${{ needs.shard-plan.outputs.count }}' <<<"$block"
+  # It splits by the timings the shards do, so the shards together run each touched file once.
+  grep -qxF '          name: timings' <<<"$block"
+  grep -qxF '          echo "TESTS_TIMINGS=$RUNNER_TEMP/timings/timings.tsv" >>"$GITHUB_ENV"' <<<"$block"
+  (($(grep -nF 'TESTS_TIMINGS=' <<<"$block" | cut -d: -f1) < $(grep -nF 'tests/run bats' <<<"$block" | cut -d: -f1)))
   grep -qxF '          fetch-depth: 0' <<<"$block"
   grep -qxF '      CLOCK_TESTS: require' <<<"$block"
   if grep -nF 'github.event.pull_request.base.sha' <<<"$block"; then echo "future-clock takes the PR's base sha, which lags the merge commit's" >&2; return 1; fi
@@ -2883,9 +2906,9 @@ ci_needed() {
   # The base reaches GITHUB_ENV only as a full sha, so an input with a newline sets no variable.
   assert_equal "$(grep -A1 -xF '          [[ -n $base ]] || base=$(git merge-base origin/dev HEAD)' <<<"$block" | tail -n 1)" \
     '          [[ $base =~ ^[0-9a-f]{40}$ ]] || { echo "the base is no full commit or tree sha: $base" >&2; exit 1; }'
-  assert_equal "$(grep -vE 'TEAM_TEAMD|TEAM_CLI|TEAM_DOOR_DISCORD' <<<"$block" | grep -c 'GITHUB_ENV')" 1
+  assert_equal "$(grep -vE 'TEAM_TEAMD|TEAM_CLI|TEAM_DOOR_DISCORD|TESTS_TIMINGS' <<<"$block" | grep -c 'GITHUB_ENV')" 1
   grep -A2 -xF '          [[ -n $base ]] || base=$(git merge-base origin/dev HEAD)' <<<"$block" | tail -n 1 | grep -qxF '          echo "CLOCK_BASE=$base" >>"$GITHUB_ENV"'
-  grep -qxF '      - run: tests/run bats --clock-ahead 365 --touched "$CLOCK_BASE"' <<<"$block"
+  grep -qxF '      - run: tests/run bats --clock-ahead 365 --touched "$CLOCK_BASE" --shard "$SHARD/$SHARDS"' <<<"$block"
   # Its jq is built from the release source, Oniguruma's too, each tarball checked by its pin, so
   # the shim loads into it.
   [[ $(sed -n 's/^      JQ_SOURCE_SHA256: //p' <<<"$block") =~ ^[0-9a-f]{64}$ ]]
@@ -3136,7 +3159,7 @@ installs_comment_check() {
   (($(grep -nxF '          rustup toolchain install' <<<"$block" | cut -d: -f1) < $(grep -n 'run: tests/run rust' <<<"$block" | head -n 1 | cut -d: -f1)))
   # Bubblewrap, and the runner's leave to start it, before the checks that run the link fetcher's
   # sandbox tests, and only for a change that has any to run.
-  assert_equal "$(sed -n '/^      - name: Install bubblewrap /,/^      - name: Check what/p' <<<"$block" | sed '1,2d;$d')" \
+  assert_equal "$(sed -n '/^      - name: Install bubblewrap /,/^      - name: Start the runner/p' <<<"$block" | sed '1,2d;$d')" \
     '          if [[ -n ${RUST_BASE:-} ]]; then
             paths=$(tests/run rust --changed "$RUST_BASE" --list)
             [[ -n $paths ]] || exit 0
@@ -3145,6 +3168,27 @@ installs_comment_check() {
           sudo apt-get -o Acquire::Retries=5 install -y --no-install-recommends bubblewrap
           sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
           bwrap --version'
+  # Then the runner user's systemd manager, for the Linux adapter's live service case, waited on
+  # for at most 30 seconds and failing when it never answers, and only for a change that runs it.
+  assert_equal "$(sed -n "/^      - name: Start the runner user's systemd manager /,/^      - name: Check what/p" <<<"$block" | sed '1,2d;$d')" \
+    '          if [[ -n ${RUST_BASE:-} ]]; then
+            paths=$(tests/run rust --changed "$RUST_BASE" --list)
+            [[ -n $paths ]] || exit 0
+          fi
+          user=$(id -un)
+          runtime=/run/user/$(id -u)
+          sudo loginctl enable-linger "$user"
+          for _ in $(seq 60); do
+            if XDG_RUNTIME_DIR=$runtime systemctl --user show -p Version 2>"$RUNNER_TEMP/systemctl.err"; then
+              echo "XDG_RUNTIME_DIR=$runtime" >>"$GITHUB_ENV"
+              echo "AGENT_TEAM_LIVE_SYSTEMD=1" >>"$GITHUB_ENV"
+              exit 0
+            fi
+            sleep 0.5
+          done
+          cat "$RUNNER_TEMP/systemctl.err" >&2
+          echo "::error::no systemd user manager answered for $user within 30 s"
+          exit 1'
   # No cache action and no sccache: the workspace builds in well under the limit.
   if grep -nE 'actions/cache|sccache' <<<"$block"; then echo "the rust job caches" >&2; return 1; fi
 }
@@ -3711,7 +3755,7 @@ CASES
   for k in '--shard 0/3' '--shard 4/3' '--shard 1/0' '--shard 1/3x' '--list' '--shard' '--shard 1/3 --list x'; do
     # shellcheck disable=SC2086 # each form splits into its words
     run -2 --separate-stderr "$REPO_ROOT/tests/run" bats $k
-    assert_equal "$stderr" "run: usage: tests/run [shellcheck [--changed [<base>] [--list]]|bats [--shard <k>/<n> [--list]|--changed [<base>] [--list]|--clock-ahead <days> --touched <base> [--list]]|toolkits|rust [--changed [<base>] [--list]]]"
+    assert_equal "$stderr" "run: usage: tests/run [shellcheck [--changed [<base>] [--list]]|bats [--shard <k>/<n> [--list]|--changed [<base>] [--list]|--clock-ahead <days> --touched <base> [--shard <k>/<n>] [--list]]|toolkits|rust [--changed [<base>] [--list]]]"
   done
   run -2 --separate-stderr "$REPO_ROOT/tests/run" toolkits --shard 1/3
   for k in '' 0 3x '3 4' 'update x' 'update 1 2' plan 'plan 0' 'plan x' 'plan 4 4'; do
@@ -4081,7 +4125,7 @@ changed_rebase() {
     run -2 --separate-stderr "$copy/tests/run" bats --changed $k
   done
   run -2 --separate-stderr "$copy/tests/run" bats --changed x/y
-  assert_equal "$stderr" "run: --changed: no commit x/y; usage: tests/run [shellcheck [--changed [<base>] [--list]]|bats [--shard <k>/<n> [--list]|--changed [<base>] [--list]|--clock-ahead <days> --touched <base> [--list]]|toolkits|rust [--changed [<base>] [--list]]]"
+  assert_equal "$stderr" "run: --changed: no commit x/y; usage: tests/run [shellcheck [--changed [<base>] [--list]]|bats [--shard <k>/<n> [--list]|--changed [<base>] [--list]|--clock-ahead <days> --touched <base> [--shard <k>/<n>] [--list]]|toolkits|rust [--changed [<base>] [--list]]]"
   run -2 --separate-stderr "$copy/tests/run" bats --shard 1/3 --changed
   run -1 --separate-stderr "$copy/tests/run" bats --changed --list
   assert_equal "$stderr" "run: no origin/dev to compare with in $copy: fetch it, or name a base (tests/run bats --changed <base>)"
@@ -4167,6 +4211,100 @@ SH
   [[ $output != *'two checks at once'* ]]
   assert_contains "$output" 'shellcheck: bin/team-zzbeta ended 137'
   [[ $output != *'bin/team-zzalpha ended'* ]]
+}
+
+# The scripts a change to bin/lib/zzlib.sh reaches in shellcheck_checkout's checkout: it, zzmid.sh,
+# team-zzgamma and zzlib.bats, four, as shellcheck --changed would check.
+touch_zzlib() {
+  echo '# changed' >>"$1/bin/lib/zzlib.sh"
+}
+
+# A bin/team-heavy that logs each call's arguments to $STUB_CALLS/team-heavy and runs the command
+# after the -- under TEAM_HEAVY_HELD, as the real one does once it holds the lock, committed into
+# the base, with the working tree's other changes, so that it is no changed script.
+heavy_logging_stub() {
+  rm -f "$1/bin/team-heavy"
+  ln "$(shared tests-run-shellcheck-heavy <<'SH'
+#!/usr/bin/env bash
+echo "$*" >>"$STUB_CALLS/team-heavy"
+while [[ $1 != -- ]]; do shift; done
+shift
+TEAM_HEAVY_HELD=1 exec "$@"
+SH
+)" "$1/bin/team-heavy"
+  git -C "${1:?}" commit -qam 'a logging team-heavy'
+  git -C "${1:?}" tag -f base >/dev/null
+}
+
+# Two runs at once, started one after the other, check their scripts one run's after the other's:
+# each shellcheck logs "start <run>" and "end <run>" in one file, so two runs whose checks
+# interleave show as more than two stretches of one run's lines. The second starts once the first
+# has begun checking, so without the heavy-run lock they would overlap.
+@test "tests/run shellcheck takes the heavy-run lock, so two runs' fan-outs never overlap" {
+  local copy=$BATS_TEST_TMPDIR/copy first second
+  unset TEAM_HOME
+  shellcheck_checkout "$copy"
+  touch_zzlib "$copy"
+  cat >"$STUB_FIXTURES/shellcheck.sh" <<'SH'
+if [[ ${!#} == --version ]]; then echo 'version: 9.9.9'; exit 0; fi
+echo "start $RUN_ID" >>"$STUB_CALLS/overlap"
+sleep 1.5
+echo "end $RUN_ID" >>"$STUB_CALLS/overlap"
+SH
+  RUN_ID=first TEAM_JOBS=2 "$copy/tests/run" shellcheck --changed base >"$BATS_TEST_TMPDIR/first.out" 2>&1 3>&- &
+  first=$!
+  for ((i = 0; i < 300; i++)); do
+    [[ -e $STUB_CALLS/overlap ]] && break
+    sleep 0.1
+  done
+  [[ -e $STUB_CALLS/overlap ]]
+  RUN_ID=second TEAM_JOBS=2 "$copy/tests/run" shellcheck --changed base >"$BATS_TEST_TMPDIR/second.out" 2>&1 3>&- &
+  second=$!
+  wait "$first"
+  wait "$second"
+  assert_equal "$(awk '$2 != last { print $2; last = $2 }' "$STUB_CALLS/overlap" | paste -sd' ' -)" "first second"
+  assert_equal "$(grep -c '^start' "$STUB_CALLS/overlap")" 8
+}
+
+# The count at once is team-capacity jobs' (3 here, with four scripts to check), not nproc and not
+# the number of scripts.
+@test "tests/run shellcheck checks as many scripts at once as team-capacity jobs says" {
+  local copy=$BATS_TEST_TMPDIR/copy
+  shellcheck_checkout "$copy"
+  rm -f "$copy/bin/team-capacity"
+  ln "$(shared tests-run-shellcheck-capacity <<<$'#!/usr/bin/env bash\n[[ $1 == jobs ]] && echo 3')" "$copy/bin/team-capacity"
+  heavy_logging_stub "$copy"
+  touch_zzlib "$copy"
+  cat >"$STUB_FIXTURES/shellcheck.sh" <<'SH'
+if [[ ${!#} == --version ]]; then echo 'version: 9.9.9'; exit 0; fi
+echo "start" >>"$STUB_CALLS/active"
+sleep 0.5
+echo "end" >>"$STUB_CALLS/active"
+SH
+  run -0 env -u TEAM_JOBS "$copy/tests/run" shellcheck --changed base
+  assert_equal "$(awk '/start/ { n++ } /end/ { n-- } n > max { max = n } END { print max }' "$STUB_CALLS/active")" 3
+}
+
+# One or two scripts are never more than two checks, and a lock's wait, behind a suite or a gate's
+# end-to-end run, would cost more than they do, so they run at once; three or more wait for the lock,
+# which names the run it holds for.
+@test "tests/run shellcheck waits for the heavy-run lock for three scripts or more, not for one or two" {
+  local copy=$BATS_TEST_TMPDIR/copy
+  shellcheck_checkout "$copy"
+  heavy_logging_stub "$copy"
+  echo '# changed' >>"$copy/bin/team-zzdelta"
+  TEAM_JOBS=4 run -0 "$copy/tests/run" shellcheck --changed base
+  [[ ! -e $STUB_CALLS/team-heavy ]]
+  echo '# changed' >>"$copy/bin/team-zzgamma"
+  TEAM_JOBS=4 run -0 "$copy/tests/run" shellcheck --changed base
+  [[ ! -e $STUB_CALLS/team-heavy ]]
+  echo '# changed' >>"$copy/bin/lib/zzmid.sh"
+  TEAM_JOBS=4 run -0 --separate-stderr "$copy/tests/run" shellcheck --changed base --list
+  assert_equal "$output" $'bin/lib/zzmid.sh\nbin/team-zzdelta\nbin/team-zzgamma'
+  TEAM_JOBS=4 run -0 "$copy/tests/run" shellcheck --changed base
+  assert_contains "$(<"$STUB_CALLS/team-heavy")" "--kind tests-run -- $copy/tests/run shellcheck --changed base"
+  assert_equal "$(grep -c '^shellcheck 9.9.9' <<<"$output")" 1
+  assert_equal "$(wc -l <"$STUB_CALLS/team-heavy")" 1
 }
 
 # A changed script is checked alone, never the script that runs it, committed since the base or in
@@ -4296,7 +4434,7 @@ SH
     run -2 --separate-stderr "$copy/tests/run" shellcheck $k
   done
   run -2 --separate-stderr "$copy/tests/run" shellcheck --changed x/y
-  assert_equal "$stderr" "run: --changed: no commit x/y; usage: tests/run [shellcheck [--changed [<base>] [--list]]|bats [--shard <k>/<n> [--list]|--changed [<base>] [--list]|--clock-ahead <days> --touched <base> [--list]]|toolkits|rust [--changed [<base>] [--list]]]"
+  assert_equal "$stderr" "run: --changed: no commit x/y; usage: tests/run [shellcheck [--changed [<base>] [--list]]|bats [--shard <k>/<n> [--list]|--changed [<base>] [--list]|--clock-ahead <days> --touched <base> [--shard <k>/<n>] [--list]]|toolkits|rust [--changed [<base>] [--list]]]"
   run -1 --separate-stderr "$copy/tests/run" shellcheck --changed
   assert_equal "$stderr" "run: no origin/dev to compare with in $copy: fetch it, or name a base (tests/run shellcheck --changed <base>)"
   [[ ! -e $STUB_CALLS/shellcheck.log ]]

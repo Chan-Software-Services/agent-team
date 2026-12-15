@@ -1,6 +1,7 @@
 #![cfg(target_os = "linux")]
 #![allow(
     clippy::expect_used,
+    clippy::indexing_slicing,
     reason = "a failed expectation is the test's report"
 )]
 
@@ -10,7 +11,7 @@ use std::fs;
 use std::io::ErrorKind;
 use std::os::linux::net::SocketAddrExt;
 use std::os::unix::net::{SocketAddr, UnixDatagram};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::{self, Command};
 use std::thread;
 use std::time::{Duration, UNIX_EPOCH};
@@ -307,7 +308,7 @@ fn a_services_status_asks_systemd_for_its_watchdog() {
     let root = tempfile::tempdir().expect("a temporary directory");
     let platform = FakePlatform::new(root.path()).expect("the fake platform");
     platform.script_exit(&PathBuf::from("systemctl"), 0);
-    status(&platform, "teamd.service").expect("systemctl answers");
+    status(&platform, Path::new("systemctl"), "teamd.service").expect("systemctl answers");
     let asked: Vec<Vec<String>> = platform
         .operations()
         .into_iter()
@@ -364,7 +365,10 @@ fn whether_a_unit_is_reloaded_and_enabled_is_asked_of_systemctl_show() {
     let root = tempfile::tempdir().expect("a temporary directory");
     let platform = FakePlatform::new(root.path()).expect("the fake platform");
     platform.script_exit(&PathBuf::from("systemctl"), 0);
-    assert!(!reloaded_and_enabled(&platform, "teamd.service").expect("systemctl answers"));
+    assert!(
+        !reloaded_and_enabled(&platform, Path::new("systemctl"), "teamd.service")
+            .expect("systemctl answers")
+    );
     let asked: Vec<Vec<String>> = platform
         .operations()
         .into_iter()

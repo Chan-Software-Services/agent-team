@@ -410,6 +410,13 @@ lease: home-pc holds the lease (seen unchanged here for 0 min); this machine is 
   assert_equal "$(lease_json | jq -r .holder)" home-pc
 }
 
+@test "a held lease with no renewal time is refused naming --wait, never an unbound variable" {
+  age_lease null
+  on_machine laptop run_bin -1 --separate-stderr team-resume
+  assert_contains "$stderr" "run \`team-resume --wait\` here first"
+  [[ $stderr != *"unbound variable"* ]]
+}
+
 @test "a renewal stamped under a minute ahead is a fresh one, renewed 0 minutes ago" {
   age_lease -0.5
   on_machine laptop run_bin -1 --separate-stderr team-resume
