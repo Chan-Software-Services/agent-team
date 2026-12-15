@@ -369,6 +369,20 @@ impl Condition {
     }
 }
 
+/// What is wrong with the form of one `after` condition, or `None` when it is one of the forms
+/// `team queue check` reads: `T<n> merged`, `T<n> phase <k> merged`, `T<n> closed`, a
+/// `YYYY-MM-DD` date or a proposal's id. The one rule that `check` and the commands that write an
+/// `after` both use; whether the task or proposal it names exists is `check`'s alone.
+#[must_use]
+pub fn after_form(text: &str) -> Option<String> {
+    (Condition::of(text) == Condition::Malformed).then(|| {
+        format!(
+            "after {} is not T<n> merged, T<n> phase <k> merged, T<n> closed, a YYYY-MM-DD date or a proposal's id",
+            quoted(text)
+        )
+    })
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Outside {
     pub projects: Result<Vec<String>, String>,
@@ -913,10 +927,7 @@ impl<'fold> Fold<'fold> {
             | Condition::Phase(..)
             | Condition::Closed(_)
             | Condition::Date(_) => None,
-            Condition::Malformed => Some(format!(
-                "after {} is not T<n> merged, T<n> phase <k> merged, T<n> closed, a YYYY-MM-DD date or a proposal's id",
-                quoted(text)
-            )),
+            Condition::Malformed => after_form(text),
             Condition::Left(id) if self.queued.contains_key(id) || self.left.contains_key(id) => {
                 None
             }

@@ -18,7 +18,7 @@ use crate::queue_list;
 pub enum Command {
     #[command(
         about = "Propose work for the queue, under an id no other proposal has",
-        after_long_help = "Sends the queue_propose verb to teamd, which writes the body to the team home's proposals/ and logs proposal-proposed, and prints \"proposed <id>\".\nThe defaults are kind work, priority 2 and size M, and an empty --waits is none. A proposal stays Proposed until it is approved, and one nobody approved expires 30 days after it was proposed, at a heartbeat mark.\nRefuses an id another proposal has, a project projects.toml does not name, a summary of more than one line and a proposal that takes itself; an after condition it does not read is logged, and team queue check names it.\nExits 0 done, 1 refused, 2 a malformed command line, 75 when teamd does not answer."
+        after_long_help = "Sends the queue_propose verb to teamd, which writes the body to the team home's proposals/ and logs proposal-proposed, and prints \"proposed <id>\".\nThe defaults are kind work, priority 2 and size M, and an empty --waits is none. A proposal stays Proposed until it is approved, and one nobody approved expires 30 days after it was proposed, at a heartbeat mark.\nRefuses an id another proposal has, a project projects.toml does not name, a summary of more than one line and a proposal that takes itself and an after condition that is none of the forms team queue check reads (T<n> merged, T<n> phase <k> merged, T<n> closed, a YYYY-MM-DD date, a proposal's id); whether the task or proposal it names exists is check's to say.\nExits 0 done, 1 refused, 2 a malformed command line, 75 when teamd does not answer."
     )]
     Propose {
         #[arg(value_name = "ID", value_parser = proposal, help = "The proposal's id, a slug")]
@@ -34,7 +34,7 @@ pub enum Command {
     },
     #[command(
         about = "Change a proposed or approved proposal's fields or its body",
-        after_long_help = "Sends the queue_amend verb to teamd, which logs proposal-amended with each field given, and a new body's hash, and prints \"amended <id>\".\nAn empty value, as --after=, clears an optional field; the project and the summary cannot be cleared.\nRefuses an opened, dropped or expired proposal.\nExits 0 done, 1 refused, 2 a malformed command line, 75 when teamd does not answer.",
+        after_long_help = "Sends the queue_amend verb to teamd, which logs proposal-amended with each field given, and a new body's hash, and prints \"amended <id>\".\nAn empty value, as --after=, clears an optional field; the project and the summary cannot be cleared.\nRefuses an opened, dropped or expired proposal, and an after condition that propose would refuse.\nExits 0 done, 1 refused, 2 a malformed command line, 75 when teamd does not answer.",
         group(
             ArgGroup::new("change")
                 .required(true)

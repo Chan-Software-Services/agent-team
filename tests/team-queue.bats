@@ -141,6 +141,25 @@ a-one: it takes itself"
   assert_equal "$(logged)" ""
 }
 
+@test "propose and amend refuse an after condition check would refuse, naming the forms it takes, and accept each form check takes, logging nothing for a refusal" {
+  local forms='after "2026-12-14T14:00:00Z" is not T<n> merged, T<n> phase <k> merged, T<n> closed, a YYYY-MM-DD date or a proposal'"'"'s id'
+  run_bin -1 --separate-stderr team queue propose a-one --project proj --summary "x" --body "$BATS_TEST_TMPDIR/body.md" \
+    --after "2026-12-14T14:00:00Z"
+  assert_equal "$stderr" "a-one: $forms"
+  assert_equal "$(logged)" ""
+  # Each form check takes: a task's merge, one of its phases, its close, a date and a proposal's id.
+  run_bin -0 team queue propose a-one --project proj --summary "x" --body "$BATS_TEST_TMPDIR/body.md" \
+    --after "T5 merged, T5 phase 2 merged, T5 closed, 2026-12-14, other-one"
+  run_bin -1 --separate-stderr team queue amend a-one --after "T5 merged, 2026-12-14T14:00:00Z"
+  assert_equal "$stderr" "a-one: $forms"
+  run_bin -1 --separate-stderr team queue amend a-one --after "T5 done"
+  assert_equal "$stderr" "a-one: after \"T5 done\" is not T<n> merged, T<n> phase <k> merged, T<n> closed, a YYYY-MM-DD date or a proposal's id"
+  assert_equal "$(logged)" '["team","proposal-proposed","a-one"]'
+  run_bin -0 team queue amend a-one --after "T6 phase 1 merged, T6 closed, 2026-12-15, a-one-too"
+  assert_equal "$(logged)" '["team","proposal-proposed","a-one"]
+["team","proposal-amended","a-one"]'
+}
+
 @test "the view ranks the ready proposals, then lists the waiting, opened and unranked ones, taken ones under their taker, and teamd writes it on the lease holder" {
   verbs_opened T5 T7
   "$REPO_ROOT/bin/team" lease take >/dev/null

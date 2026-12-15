@@ -7,7 +7,7 @@ use team_model::event::{FindingFate, FindingNote, ProposalApprovedBy, ProposalKi
 use team_model::ids::{BodyHash, DoorRef, FindingId, ProposalId, TEAM_TASK, TaskId, Ts};
 use team_model::proposal::{ProposalInput, ProposalState};
 
-use crate::queue::View;
+use crate::queue::{View, after_form};
 use crate::replay::Replay;
 
 pub const EXPIRE_DAYS: i64 = 30;
@@ -137,6 +137,8 @@ impl Fields {
             for condition in after {
                 if condition.trim().is_empty() || condition.contains([',', '\n', '\r']) {
                     problems.push(format!("after condition '{condition}' is no one condition"));
+                } else {
+                    problems.extend(after_form(condition));
                 }
             }
         }
