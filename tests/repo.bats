@@ -1527,7 +1527,7 @@ skill_shell_files() {
 
 # Claude Code requests the one-hour prompt cache for the main conversation only by default, on a
 # subscription within plan usage, and five minutes on usage credits; the team's sessions wait 5 to
-# 60 minutes on CI and messages, so each pins one hour (T247), but a reviewer's and a planner's
+# 60 minutes on CI and messages, so the workers, the coordinator and the assistant pin one hour (T247), but a reviewer's and a planner's
 # rarely reuse a cache past five minutes, so their role files pin five minutes (T885).
 @test "the worker, coordinator and assistant settings pin the one-hour prompt cache, the reviewer's and planner's role files five minutes" {
   local file
