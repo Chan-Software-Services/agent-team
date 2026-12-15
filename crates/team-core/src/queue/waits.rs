@@ -16,6 +16,7 @@ pub struct Named {
     pub text: String,
     pub kind: &'static str,
     pub state: Option<&'static str>,
+    pub merges: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -111,6 +112,7 @@ impl Fold<'_> {
                     text: format!("{word} {number}"),
                     kind: "step",
                     state: None,
+                    merges: true,
                 });
                 continue;
             }
@@ -119,6 +121,7 @@ impl Fold<'_> {
                     text: "Daniel".to_owned(),
                     kind: "daniel",
                     state: None,
+                    merges: true,
                 });
                 continue;
             }
@@ -128,6 +131,7 @@ impl Fold<'_> {
                     text: task.to_string(),
                     kind: "task",
                     state: Some(self.task_state(task.as_str())),
+                    merges: self.merges(task.as_str()),
                 });
                 continue;
             }
@@ -140,6 +144,7 @@ impl Fold<'_> {
                     } else {
                         "ahead"
                     }),
+                    merges: true,
                 });
                 continue;
             }
@@ -156,6 +161,7 @@ impl Fold<'_> {
                     text: id.to_string(),
                     kind: "proposal",
                     state: Some(state),
+                    merges: true,
                 });
             }
         }

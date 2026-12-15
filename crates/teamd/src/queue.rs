@@ -282,6 +282,7 @@ fn shown(item: &Item, rank: Option<usize>, now: SystemTime) -> QueueItem {
                 text: named.text.clone(),
                 kind: named.kind.to_owned(),
                 state: named.state.map(str::to_owned),
+                merges: named.merges,
             })
             .collect(),
         expires: item.expires.clone(),

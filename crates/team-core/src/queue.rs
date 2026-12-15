@@ -627,14 +627,17 @@ fn whole(replay: &Replay, task: &str) -> bool {
     })
 }
 
+fn builds_by_merging(state: &LifecycleState) -> bool {
+    state
+        .path
+        .as_str()
+        .is_some_and(|path| BUILT_BY_MERGING.contains(&path))
+}
+
 #[must_use]
 pub fn unbuilt<'replay>(replay: &'replay Replay, task: &str) -> Option<&'replay str> {
     let (facts, state) = facts(replay, task)?;
-    let merges = state
-        .path
-        .as_str()
-        .is_some_and(|path| BUILT_BY_MERGING.contains(&path));
-    (merges && !whole(replay, task))
+    (builds_by_merging(state) && !whole(replay, task))
         .then(|| facts.closed.last().map(String::as_str))
         .flatten()
 }
@@ -711,6 +714,13 @@ impl<'fold> Fold<'fold> {
         whole(self.replay, task)
     }
 
+    fn merges(&self, task: &str) -> bool {
+        self.replay
+            .lifecycles
+            .get(task)
+            .is_none_or(builds_by_merging)
+    }
+
     fn unbuilt(&self, task: &str) -> Option<&str> {
         unbuilt(self.replay, task)
     }
@@ -765,10 +775,13 @@ impl<'fold> Fold<'fold> {
             .collect();
         let after: Vec<After> = conditions
             .iter()
-            .map(|(text, condition)| After {
-                condition: (*text).clone(),
-                met: self.met(condition),
-                never: fields.opened.is_none() && self.never(condition),
+            .map(|(text, condition)| {
+                let met = self.met(condition);
+                After {
+                    condition: (*text).clone(),
+                    met,
+                    never: !met && fields.opened.is_none() && self.never(condition),
+                }
             })
             .collect();
         let taken = self

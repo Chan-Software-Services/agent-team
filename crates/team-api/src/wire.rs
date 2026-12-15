@@ -1036,6 +1036,16 @@ pub struct QueueNamed {
     pub kind: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub state: Option<String>,
+    #[serde(default = "merges_by_default", skip_serializing_if = "is_merging")]
+    pub merges: bool,
+}
+
+fn merges_by_default() -> bool {
+    true
+}
+
+fn is_merging(merges: &bool) -> bool {
+    *merges
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]

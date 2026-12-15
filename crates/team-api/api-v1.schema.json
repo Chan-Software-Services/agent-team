@@ -4695,6 +4695,9 @@
             "string",
             "null"
           ]
+        },
+        "merges": {
+          "type": "boolean"
         }
       },
       "required": [

@@ -63,7 +63,7 @@ SH
 quota_reset_ago() {
   printf '%s\n' "$(ago "$1")" >"$BATS_TEST_TMPDIR/resets-at"
   stub_script team-quota <<'SH'
-printf '{"schema":"team-quota/1","windows":{"seven_day":{"resets_at":"%s"}}}\n' \
+printf '{"schema":"team-quota/1","windows":[{"name":"five_hour","resets_at":"2099-01-01T00:00:00Z"},{"name":"seven_day","resets_at":"%s"}]}\n' \
   "$(cat "$BATS_TEST_TMPDIR/resets-at")"
 SH
 }
@@ -193,6 +193,14 @@ approved_proposal() {
 # team queue review's text, the stderr held apart: review_text
 review_text() {
   run_bin -0 --separate-stderr team queue review
+}
+
+@test "an open task that does not build by merging is moved to --after as closed" {
+  approved_proposal 1 g-research '{waits: "T8 done"}'
+  opened_task T8 research
+  review_text
+  assert_equal "$stderr" ""
+  assert_contains "$output" "T8 open; move to --after: T8 closed"
 }
 
 @test "each waiting proposal is under the hint its wait earns, in the text and in --json" {

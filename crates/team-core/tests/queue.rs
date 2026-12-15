@@ -1090,6 +1090,44 @@ fn an_after_on_a_task_closed_with_no_whole_merge_or_on_a_dropped_proposal_can_ne
 }
 
 #[test]
+fn a_met_phase_condition_is_never_never_when_its_task_later_closes_with_phases_left() {
+    let mut ledger = Ledger::new();
+    ledger.opened(&["T1"]);
+    ledger.merged("T1", "2026-02-02T00:00:00Z", &json!([2]));
+    ledger.closed("T1", "2026-02-03T00:00:00Z");
+    ledger.ready("later", 2, "S", &["T1 phase 1 merged", "T1 phase 2 merged"]);
+    assert_eq!(
+        never(&ledger.item("later")),
+        [
+            ("T1 phase 1 merged".to_owned(), true, false),
+            ("T1 phase 2 merged".to_owned(), false, true),
+        ]
+    );
+}
+
+#[test]
+fn a_named_task_says_whether_its_path_builds_by_merging() {
+    let mut ledger = Ledger::new();
+    ledger.opened(&["T1"]);
+    ledger.task_of("T3", "research");
+    ledger.queued("own-id", &json!({"waits": "T1 and T3 and T99999"}));
+    let merges: Vec<(String, bool)> = ledger
+        .item("own-id")
+        .named
+        .iter()
+        .map(|named| (named.text.clone(), named.merges))
+        .collect();
+    assert_eq!(
+        merges,
+        [
+            ("T1".to_owned(), true),
+            ("T3".to_owned(), false),
+            ("T99999".to_owned(), true),
+        ]
+    );
+}
+
+#[test]
 fn the_waits_text_names_tasks_dates_steps_and_daniel_in_text_order_each_once() {
     let mut ledger = Ledger::new();
     ledger.opened(&["T1", "T2", "T4"]);

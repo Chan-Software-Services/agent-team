@@ -20,7 +20,7 @@ The review is no task: it opens no thread and changes no code.
    - Stale: drop with `team queue drop <id> --reason <text>`, the reason naming the fact (`T515 closed with no merge at <ts>`).
      When the work still matters, propose it again under a new id, as `team queue list --help` says.
    - Waits on the team: keep it.
-     Move a merge or a date its text names into `--after` (`team queue amend <id> --after <conditions> --waits=<the rest>`), as the line's `move to --after` says.
+     Move a task's merge or close, or a date, its text names into `--after` (`team queue amend <id> --after <conditions> --waits=<the rest>`), as the line's `move to --after` says.
      An unapproved fact is approved or dropped with `team memory`, as at a task's close.
    - Waits on Daniel: one line for Daniel's list, with the proposal, what it waits on, the options and a recommendation.
    - Clocks: for each proposal with pending findings that expire before the next review, one line for Daniel's list: the counts and the first expiry, with the answers "triage now", "let them expire" and "schedule the architecture review".

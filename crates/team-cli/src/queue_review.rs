@@ -353,7 +353,11 @@ fn move_to_after(entry: &Entry) -> Option<String> {
         .iter()
         .filter_map(
             |named| match (named.kind.as_str(), named.state.as_deref()) {
-                ("task", Some("open")) => Some(format!("{} merged", named.text)),
+                ("task", Some("open")) => Some(format!(
+                    "{} {}",
+                    named.text,
+                    if named.merges { "merged" } else { "closed" }
+                )),
                 ("date", Some("ahead")) => Some(named.text.clone()),
                 _ => None,
             },
@@ -475,7 +479,9 @@ pub fn finding(due: &Due) -> Option<Finding> {
 fn reset_of(report: &Value) -> Option<Timestamp> {
     report
         .get("windows")?
-        .get("seven_day")?
+        .as_array()?
+        .iter()
+        .find(|window| window.get("name").and_then(Value::as_str) == Some("seven_day"))?
         .get("resets_at")?
         .as_str()?
         .parse()
@@ -678,6 +684,7 @@ mod tests {
             text: text.to_owned(),
             kind: kind.to_owned(),
             state: state.map(str::to_owned),
+            merges: true,
         }
     }
 
@@ -897,6 +904,25 @@ mod tests {
 
     fn quiet() -> Due {
         due(None, None, at("2026-12-15T09:00:00Z"))
+    }
+
+    #[test]
+    fn an_open_task_that_does_not_build_by_merging_is_moved_to_when_it_closes() {
+        let mut research = named("T7", "task", Some("open"));
+        research.merges = false;
+        let mut team = approved(vec![research, named("T8", "task", Some("open"))]);
+        team.reasons = vec!["after T7 and T8".to_owned()];
+        let got = review(
+            &answer(vec![team]),
+            quiet(),
+            &[],
+            at("2026-12-15T09:00:00Z"),
+        );
+        assert!(
+            text(&got).contains("move to --after: T7 closed, T8 merged"),
+            "{}",
+            text(&got)
+        );
     }
 
     #[test]
