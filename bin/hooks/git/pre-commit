@@ -7,6 +7,13 @@
 # record, or renames it to code, goes through. Where gitleaks is on PATH, it also refuses a commit
 # whose staged change holds a secret-shaped line, which CI's data job refuses in every commit of a
 # pull request; with no gitleaks it passes that check, as on a machine without it.
+# When the commit stages docs/rust-core.md, CONTEXT.md, a file under docs/adr/ or one under
+# crates/team-model/rules/ (a deletion too), it runs `team check` over the repository, which holds
+# the doc's rules, and refuses with each line it prints. That reads the working tree, not the staged
+# bytes, as team check reads a checkout, so a change left unstaged is judged as it stands. It runs
+# the checkout's built team (team_cli_path 1, TEAM_CLI first) and never builds one: with none, or a
+# stale one, it says on stderr that it skipped the check and passes, as CI's tests/team-check.bats
+# then judges the doc.
 # Last, it refuses a commit whose staged tests break a rule of tests/guard-paths --check or of
 # tests/bound-kills, naming each line either finds. Those are the shell files (tests/run's
 # shell_scripts rule) the commit adds or changes under tests/ but tests/vendor/ and tests/fixtures/,
@@ -55,8 +62,29 @@ then stage it again" ;;
   esac
 fi
 
+# team check, when the commit stages a file the doc's rules read. Its refusal leaves the tests'
+# checks below to run, as theirs leave each other.
+refused=0
+if ! git diff --cached --quiet -- docs/rust-core.md CONTEXT.md docs/adr crates/team-model/rules; then
+  if cli=$(team_cli_path 1 2>&1); then
+    status=0
+    found=$("$cli" check --root "$(git rev-parse --show-toplevel)") || status=$?
+    case $status in
+      0) ;;
+      1) refused=1
+        echo "${0##*/}: refused: team check finds a rule of docs/rust-core.md or its glossary broken, which CI's \
+tests/team-check.bats refuses too:
+  ${found//$'\n'/$'\n'  }" >&2 ;;
+      *) die "refused: team check stopped with status $status before judging the doc's rules" ;;
+    esac
+  else
+    echo "${0##*/}: skipped team check, which holds docs/rust-core.md's rules: $cli; build it with \
+cargo build --release --locked --bin team" >&2
+  fi
+fi
+
 checks=$TEAM_LIB/../../tests
-[[ -x $checks/guard-paths && -x $checks/bound-kills ]] || exit 0
+[[ -x $checks/guard-paths && -x $checks/bound-kills ]] || exit "$refused"
 # The index's copies, under their own paths, so that a finding names the file as the repository does.
 staged=$(team_mktemp -d)
 git diff --cached --name-only --no-renames --diff-filter=d -z \
@@ -69,7 +97,7 @@ while IFS= read -r -d '' file; do
     staged_tests+=("$file")
   fi
 done < <(find "$staged" -type f -printf '%P\0' | sort -z)
-((${#staged_tests[@]})) || exit 0
+if ((!${#staged_tests[@]})); then exit "$refused"; fi
 
 # Run one of the checks on the staged tests, in a subshell, so that its refusal leaves the other to
 # run: staged_check <refusal> <check> [<option>...]
@@ -80,7 +108,6 @@ staged_check() (
   ${found//$'\n'/$'\n'  }"
   ((status == 0)) || die "refused: $2 stopped with status $status before judging the staged tests"
 )
-refused=0
 staged_check "a test hands git or rm -r a path variable that may be empty; tests/guard-paths <file> \
 rewrites it" guard-paths --check || refused=1
 staged_check "a test may kill a process it did not start" bound-kills || refused=1

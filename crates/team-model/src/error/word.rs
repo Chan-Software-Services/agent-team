@@ -3,9 +3,6 @@ reasons! {
         WordNeverLogged(String) as (id) => "word_never_logged", Refused, |formatter| {
             write!(formatter, "word {id} was never logged")
         };
-        WordLoggedAlready(String) as (id) => "word_logged_already", Refused, |formatter| {
-            write!(formatter, "word {id} was logged already")
-        };
         WordDeferredAlready(String) as (id) => "word_deferred_already", Refused, |formatter| {
             write!(formatter, "word {id} is deferred already")
         };

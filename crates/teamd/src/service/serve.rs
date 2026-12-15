@@ -494,6 +494,7 @@ fn machine_name(machine: Machine) -> &'static str {
         Machine::Word => "word",
         Machine::Proposal => "proposal",
         Machine::Finding => "finding",
+        Machine::Session => "session",
     }
 }
 

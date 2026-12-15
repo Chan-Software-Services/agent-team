@@ -582,6 +582,7 @@ Largest in scope:
   adr 0001-one-log.md accepted 'crates/team-model/, bin/lib/ledger.jq' 'One log'
   adr 0002-old.md 'superseded by 0003' 'bin/lib/x' 'An old rule'
   adr 0003-new.md accepted 'bin/lib/x' 'A new rule'
+  adr 2026-12-16-dated.md accepted 'bin/lib/x' 'A dated rule'
 
   assert_equal "$(digest_json .notes T60)" "$(jq -cn --arg r1 "$r1" --arg r2 "$r2" --arg r3 "$r3" --arg ended "$e2" '
     {items: [{proposal: "agent-team-t7-review-notes", from: ["T7"], notes: [
@@ -597,7 +598,7 @@ Largest in scope:
   assert_equal "$(digest_json '[.merged[] | [.task, .title, .pr, .url]]' T60)" \
     '[["T4","Fix the thing",12,"https://github.com/Chan-Software-Services/agent-team/pull/12"]]'
   assert_equal "$(digest_json .adrs T60)" \
-    '[{"number":"0001","title":"One log","status":"accepted","describes":["crates/team-model/","bin/lib/ledger.jq"]},{"number":"0002","title":"An old rule","status":"superseded by 0003","describes":["bin/lib/x"]},{"number":"0003","title":"A new rule","status":"accepted","describes":["bin/lib/x"]}]'
+    '[{"number":"0001","title":"One log","status":"accepted","describes":["crates/team-model/","bin/lib/ledger.jq"]},{"number":"0002","title":"An old rule","status":"superseded by 0003","describes":["bin/lib/x"]},{"number":"0003","title":"A new rule","status":"accepted","describes":["bin/lib/x"]},{"number":"2026-12-16-dated","title":"A dated rule","status":"accepted","describes":["bin/lib/x"]}]'
   # T50's report is not there, nor Daniel's answer to its architecture ask.
   assert_equal "$(digest_json .previous T60)" '{"task":"T50","report":null,"answered":false}'
 
@@ -619,10 +620,11 @@ Pauses (2):
   $(jq -r 'select(.event == "asked" and .id == "design-bbbb2222") | .ts' "$TEAM_HOME/ledger.jsonl") T5 design-bbbb2222 (Another), awaiting Daniel's answer, no PR
 Merged (1):
   $(jq -r 'select(.event == "merged") | .ts' "$TEAM_HOME/ledger.jsonl") T4 (Fix the thing): https://github.com/Chan-Software-Services/agent-team/pull/12
-ADRs (3):
+ADRs (4):
   0001, accepted: One log (crates/team-model/, bin/lib/ledger.jq)
   0002, superseded by 0003: An old rule (bin/lib/x)
-  0003, accepted: A new rule (bin/lib/x)"
+  0003, accepted: A new rule (bin/lib/x)
+  2026-12-16-dated, accepted: A dated rule (bin/lib/x)"
   assert_contains "$output" "Previous review: T50, no report at tasks/T50/scratch/report.md, Daniel did not answer its architecture ask"
 
   mkdir -p "$TEAM_HOME/tasks/T50/scratch"

@@ -129,9 +129,23 @@ impl ReadKind {
 
     pub fn own_rules(self, interview: Option<&DoorRef>) -> Vec<PlaceRule> {
         let (places, _) = self.table();
-        let mut rules: Vec<PlaceRule> = match (self, interview) {
-            (ReadKind::Reseed, Some(interview)) => vec![PlaceRule::Conversation(interview.clone())],
-            _ => Vec::new(),
+        let mut rules: Vec<PlaceRule> = match self {
+            ReadKind::Reseed => interview
+                .map(|interview| PlaceRule::Conversation(interview.clone()))
+                .into_iter()
+                .collect(),
+            ReadKind::Answer
+            | ReadKind::ScriptYes
+            | ReadKind::Merge
+            | ReadKind::Plan
+            | ReadKind::Restore
+            | ReadKind::Lift
+            | ReadKind::Schedule
+            | ReadKind::Ops
+            | ReadKind::LoadCheck
+            | ReadKind::Topic
+            | ReadKind::Assistant
+            | ReadKind::ProductionRead => Vec::new(),
         };
         rules.extend(places.iter().cloned());
         rules

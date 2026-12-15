@@ -66,7 +66,7 @@ Move what it knows to where the next change will meet it, then delete it.
 - Where it says where a constant's value comes from, put the source into the constant's name, or make the bare value a named constant.
   The name carries it; no tag or marker excuses a comment.
 - Otherwise write it as an ADR in the ADR directory: the one `adr_dir` names in `comment-check.toml`, or else the one the repository already keeps, such as `docs/adr/`.
-  Follow that directory's `README.md`: its format, its index and its next number.
+  Follow that directory's `README.md`: its format, how it names a new ADR and its index, when the README asks for a row.
   The ADR's `describes` names what the decision governs: a file, a directory ending `/`, or `<file>#<symbol>` (dotted for a nested one).
   An ADR that already records the decision takes the new `describes` entry instead.
 - In a repository with no ADR directory, leave the comment, `left: no ADR directory`.
