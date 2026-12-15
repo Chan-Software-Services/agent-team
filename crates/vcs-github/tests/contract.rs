@@ -426,7 +426,7 @@ exit 128
   commit-tree) echo bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb; exit 0 ;;
 esac
 printf "remote: Invalid username or password.\n" >&2
-printf "fatal: Authentication failed for 'https://worker:s3cret-word@github.com/o/r.git/'\n" >&2
+printf "fatal: Authentication failed for 'https://worker:s3cret-word@host.invalid/o/r.git/'\n" >&2
 exit 128
 "#;
 
@@ -639,7 +639,7 @@ exit 128
             (
                 "a GitHub refusal",
                 REFUSED_BY_GITHUB,
-                "git ls-remote: Authentication failed for 'https://github.com/o/r.git/'",
+                "git ls-remote: Authentication failed for 'https://host.invalid/o/r.git/'",
             ),
         ] {
             let root = TempDir::new().expect("a temporary directory");
