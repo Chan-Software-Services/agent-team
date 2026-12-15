@@ -5,7 +5,7 @@ use std::time::Duration;
 use jiff::Timestamp;
 use serde::Serialize;
 use serde_json::Value;
-use team_api::wire::{QueueAnswer, QueueItem, QueueProblem, QueueTask};
+use team_api::wire::{QueueAnswer, QueueItem, QueueProblem, QueueTask, QueueWait};
 use team_model::error::{Error, TeamdReason};
 use team_model::registry::Provider;
 use team_platform::{Platform, ProcessSpec, Stdio};
@@ -337,9 +337,14 @@ fn label(item: &QueueItem) -> String {
 }
 
 fn reasons(item: &QueueItem) -> String {
-    item.reasons
+    reasons_of(&item.reasons, item.waits.as_ref())
+}
+
+#[must_use]
+pub fn reasons_of(reasons: &[String], waits: Option<&QueueWait>) -> String {
+    reasons
         .iter()
-        .map(|reason| match &item.waits {
+        .map(|reason| match waits {
             Some(waits) if *reason == waits.text => format!("{reason} ({})", age(waits.days)),
             _ => reason.clone(),
         })

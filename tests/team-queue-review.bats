@@ -146,7 +146,7 @@ due_findings() {
 @test "a failing team-quota with no review gives no due line, never a failure" {
   assert_equal "$(due_findings)" "[]"
   run_bin -0 --separate-stderr team queue review
-  assert_equal "$output" "queue review not due: no quota reading and no review yet"
+  assert_equal "$(head -n 1 <<<"$output")" "queue review not due: no quota reading and no review yet"
   run_bin -0 team queue review --json
   assert_equal "$(jq -c '.due | {due, basis, last}' <<<"$output")" '{"due":false,"basis":null,"last":null}'
 }
@@ -167,4 +167,92 @@ due_findings() {
 @test "list's help names the queue-review-due line" {
   run_bin -0 team queue list --help=full
   assert_contains "$output" "queue-review-due"
+}
+
+# Log <id> as proposed <days> days ago, approved the same day, with the fields given:
+# approved_proposal <days> <id> [<jq object of fields>]
+approved_proposal() {
+  queue_proposal "$(ago "$1")" "$2" "${3:-{\}}"
+  queue_event "$(ago "$1")" team proposal-approved "$2" '{by: "coordinator"}'
+}
+
+# team queue review's text, the stderr held apart: review_text
+review_text() {
+  run_bin -0 --separate-stderr team queue review
+}
+
+@test "each waiting proposal is under the hint its wait earns, in the text and in --json" {
+  approved_proposal 1 a-ready '{waits: "step 7a"}'
+  queue_proposal "$(ago 1)" b-daniel
+  approved_proposal 1 c-daniel '{waits: "Daniel'"'"'s word"}'
+  approved_proposal 1 d-team '{waits: "the vendor'"'"'s reply"}'
+  approved_proposal 5 gone-one
+  queue_event "$(ago 1)" team proposal-dropped gone-one '{reason: "a test'"'"'s"}'
+  approved_proposal 1 e-stale '{waits: "gone-one"}'
+  approved_proposal 1 f-open '{waits: "T7 merged"}'
+  opened_task T7
+  review_text
+  assert_equal "$stderr" ""
+  assert_contains "$output" "## Ready now
+- a-ready (proj, approved, priority 1, S): "
+  assert_contains "$output" "step 7a landed"
+  assert_contains "$output" "## Waits on Daniel
+- b-daniel (proj, proposed, priority 1, S)"
+  assert_contains "$output" "- c-daniel (proj, approved, priority 1, S): "
+  assert_contains "$output" "Daniel named"
+  assert_contains "$output" "## Waits on the team
+- d-team (proj, approved, priority 1, S): "
+  assert_contains "$output" "- f-open (proj, approved, priority 1, S): "
+  assert_contains "$output" "T7 open; move to --after: T7 merged"
+  assert_contains "$output" "## Stale
+- e-stale (proj, approved, priority 1, S): "
+  assert_contains "$output" "gone-one dropped"
+  assert_equal "$(tail -n 1 <<<"$output")" "1 ready now, 2 on Daniel, 2 on the team, 1 stale; 0 clocks within 8 days"
+  run_bin -0 team queue review --json
+  assert_equal "$(jq -c '[.items[] | [.proposal, .hint]] | sort' <<<"$output")" \
+    '[["a-ready","ready"],["b-daniel","daniel"],["c-daniel","daniel"],["d-team","team"],["e-stale","stale"],["f-open","team"]]'
+  assert_equal "$(jq -c '.counts' <<<"$output")" '{"ready":1,"daniel":2,"team":2,"stale":1,"clocks":0}'
+}
+
+@test "a proposal's clock 3 days out is listed, one 20 days out is not" {
+  queue_proposal "$(ago 27)" a-soon
+  queue_proposal "$(ago 10)" b-later
+  review_text
+  assert_contains "$output" "## Clocks
+- a-soon: proposed, expires "
+  assert_contains "$output" " unless approved"
+  [[ $output != *"- b-later: proposed, expires"* ]]
+  assert_equal "$(tail -n 1 <<<"$output")" "0 ready now, 2 on Daniel, 0 on the team, 0 stale; 1 clocks within 8 days"
+  run_bin -0 team queue review --json
+  assert_equal "$(jq -c '[.clocks[] | {proposal, kind, pending}]' <<<"$output")" \
+    '[{"proposal":"a-soon","kind":"proposal","pending":null}]'
+  assert_equal "$(jq -c '.counts.clocks' <<<"$output")" 1
+}
+
+@test "--json holds the schema, the due line, each item's fields and the counts" {
+  approved_proposal 1 a-ready '{waits: "step 7a"}'
+  quota_reset_ago 10
+  run_bin -0 team queue review --json
+  assert_equal "$(jq -c 'keys' <<<"$output")" '["clocks","counts","due","items","schema"]'
+  assert_equal "$(jq -r '.schema' <<<"$output")" "team-queue-review/1"
+  assert_equal "$(jq -c '.due | keys' <<<"$output")" '["basis","due","last","next","reset","says","since"]'
+  assert_equal "$(jq -c '.items[0] | keys' <<<"$output")" \
+    '["after","hint","kind","named","priority","project","proposal","reasons","size","state","waits"]'
+  assert_equal "$(jq -c '.items[0] | {proposal, kind, state, project, priority, size, hint, named}' <<<"$output")" \
+    '{"proposal":"a-ready","kind":"work","state":"approved","project":"proj","priority":1,"size":"S","hint":"ready","named":[{"text":"step 7a","kind":"step","state":"landed"}]}'
+  assert_equal "$(jq -c '.counts' <<<"$output")" '{"ready":1,"daniel":0,"team":0,"stale":0,"clocks":0}'
+  assert_contains "$(jq -r '.due.says' <<<"$output")" "queue review due since "
+  local says
+  says=$(jq -r '.due.says' <<<"$output")
+  run_bin -0 team queue review
+  assert_equal "$(head -n 1 <<<"$output")" "$says"
+}
+
+@test "with teamd down, review and review --json exit 75" {
+  export TEAM_CLI=$TEAM_CLI_FOR_TESTS
+  teamd_test_stop
+  run_bin -75 --separate-stderr team queue review
+  assert_equal "$output" ""
+  run_bin -75 --separate-stderr team queue review --json
+  assert_equal "$output" ""
 }
