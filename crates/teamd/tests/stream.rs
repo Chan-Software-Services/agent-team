@@ -619,8 +619,6 @@ fn candidate() -> Value {
         "unblocks": {"tasks": 1, "tickets": 2, "prs": 0}, "name": "interview T9 9999"})
 }
 
-/// A teamd on the fake platform that holds the lease, with an inbox rules program that answers
-/// one candidate, so an inbox listing numbers it (an append) once and then has nothing to append.
 fn holding() -> Served {
     let root = TempDir::new().expect("a temporary directory");
     let environment = Environment::inside(root.path());

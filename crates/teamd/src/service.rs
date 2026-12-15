@@ -258,7 +258,6 @@ pub fn restart(platform: &dyn Platform) -> Result<String, Error> {
     restart_within(platform, STOP_LIMIT)
 }
 
-/// A restart that waits at most `limit` for the old teamd to drain; `restart` passes `STOP_LIMIT`.
 pub fn restart_within(platform: &dyn Platform, limit: Duration) -> Result<String, Error> {
     let cut = restart_unit(platform, NAME)?;
     wait_after(platform, cut, SERVE_LIMIT, limit)?;
@@ -403,8 +402,6 @@ pub fn ensure_all(
     (teamd, ensure(platform, door_spec, UnitPath::Kept))
 }
 
-/// Ensures teamd's own unit and waits until it serves, waiting at most `limit` for an old teamd
-/// to drain; `ensure_all` passes `STOP_LIMIT`.
 pub fn ensure_within(
     platform: &dyn Platform,
     spec: &ServiceSpec,

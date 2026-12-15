@@ -265,8 +265,6 @@ pub async fn keep(shared: Arc<Shared>, mut stopping: watch::Receiver<bool>) {
     }
 }
 
-/// Waits out the spacing: `None` when teamd stops, `Some(true)` when a heartbeat mark ended the
-/// wait (so the merged-owes pass runs at once), `Some(false)` when the time ran out.
 async fn spaced(
     wait: Duration,
     beat: &Notify,
