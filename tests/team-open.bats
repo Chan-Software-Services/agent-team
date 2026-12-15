@@ -819,6 +819,58 @@ From the queue: \`fix-the-sign-in-limit\`: Fix the sign-in limit
   run_bin -0 team-log --check
 }
 
+# Propose <id> for proj with the body text $2 and the team queue propose options after it, approve
+# it by the coordinator and save the ledger as nothing_taken reads it.
+queued_body() {
+  printf '%s\n' "$2" >"$BATS_TEST_TMPDIR/body.md"
+  run_bin -0 team queue propose "$1" --project proj --summary "A read-only review" --body "$BATS_TEST_TMPDIR/body.md" \
+    --priority 2 "${@:3}"
+  run_bin -0 team queue approve "$1" --by coordinator --reason "a test's"
+  cp "$TEAM_HOME/ledger.jsonl" "$BATS_TEST_TMPDIR/ledger.before"
+}
+
+@test "--queued opens a proposal that carries its path on that path, a research one on research with the type research" {
+  queued_body design-review 'A `research`-path task in proj, read-only.' --size S --path research
+  run_bin -0 --separate-stderr team-open --queued design-review
+  assert_equal "$(jq -r '[.task, .path, .branch, .title] | join(" ")' <<<"$output")" \
+    "T1 research research/T1-design-review A read-only review"
+  assert_equal "$(events opened | jq -r '[.path, .type] | join(" ")')" "research research"
+  queued_body bug-item 'Fix it.' --size M --path bug
+  run_bin -0 --separate-stderr team-open --queued bug-item
+  assert_equal "$(jq -r '[.path, .branch] | join(" ")' <<<"$output")" "bug fix/T2-bug-item"
+  # The path amended in is the one taken; amended away, the size's.
+  queued_body feature-item 'Build it.' --size S
+  run_bin -0 team queue amend feature-item --path feature
+  run_bin -0 --separate-stderr team-open --queued feature-item
+  assert_equal "$(jq -r '[.path, .branch] | join(" ")' <<<"$output")" "feature feat/T3-feature-item"
+  queued_body cleared-item 'Fix it.' --size S --path research
+  run_bin -0 team queue amend cleared-item --path=
+  run_bin -0 --separate-stderr team-open --queued cleared-item
+  assert_equal "$(jq -r '[.path, .branch] | join(" ")' <<<"$output")" "small fix/T4-cleared-item"
+}
+
+@test "--queued refuses a proposal with no path whose body names a research task, telling to pass the path, before anything is taken; a path or every argument opens it" {
+  queued_body asks-research 'Wanted: a research task in proj, read-only.' --size S
+  run_bin -1 --separate-stderr team-open --queued asks-research
+  assert_equal "$stderr" "team-open: asks-research's body names a research task and it carries no path, so the size would pick small: pass the path (team queue amend asks-research --path research, or --path feature for a build), or give every argument: team-open --queued asks-research <project> <path> <type> <slug> <title...>"
+  nothing_taken
+  queued_body asks-research-path 'Wanted: a `research`-path task in proj.' --size M
+  run_bin -1 --separate-stderr team-open --queued asks-research-path
+  assert_contains "$stderr" "asks-research-path's body names a research task and it carries no path"
+  nothing_taken
+  # Given every argument, the body is not read.
+  run_bin -0 --separate-stderr team-open --queued asks-research proj research research given-slug "Given"
+  assert_equal "$(jq -r '[.path, .branch] | join(" ")' <<<"$output")" "research research/T1-given-slug"
+  # A path, even a feature one, settles it.
+  run_bin -0 team queue amend asks-research-path --path feature
+  run_bin -0 --separate-stderr team-open --queued asks-research-path
+  assert_equal "$(jq -r .path <<<"$output")" feature
+  # A body that does not name one opens as before.
+  queued_body plain 'Research into the market is not a task here.' --size S
+  run_bin -0 --separate-stderr team-open --queued plain
+  assert_equal "$(jq -r .path <<<"$output")" small
+}
+
 @test "--queued <id> takes path feature and type feat for sizes M and L, a long id's slug cut at its last dash" {
   # 41 characters, the 41st no "-": cut to 40 at its last "-" within them, so "-setup" goes.
   queued_item queue-priority-and-diagnosis-of-the-setup "Medium" 2 M

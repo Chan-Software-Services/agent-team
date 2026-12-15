@@ -4540,6 +4540,12 @@
         "size": {
           "type": "string"
         },
+        "path": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
         "after": {
           "type": "array",
           "items": {
@@ -4780,6 +4786,12 @@
           "minimum": 0
         },
         "size": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "path": {
           "type": [
             "string",
             "null"
