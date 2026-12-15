@@ -2,9 +2,11 @@
 // with each scene's start and end, --scenes, a failing scene that keeps the previous render; the
 // self-check's contact sheets and last frames and its missing scene class; media frame; media
 // export's final render; the refusal with no manim on PATH; all on a stub manim that writes clips
-// with ffmpeg's testsrc. Then one MathTypst formula through the real Manim 0.22.1.
+// with ffmpeg's testsrc. Then one MathTypst formula through the real Manim 0.22.1, the video's
+// worked example's files and its rerun by examples/rerun with the real Manim to the export, and
+// the making-a-video skill, the README's and NOTICE.md's words for the video.
 // The ffmpeg cases skip with the reason when ffmpeg or ffprobe is not on PATH, and the real-Manim
-// case when manim is not; under LEARNING_MEDIA_TESTS=require each fails instead.
+// cases when manim is not; under LEARNING_MEDIA_TESTS=require each fails instead.
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { accessSync, chmodSync, constants, existsSync, mkdirSync, readdirSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
@@ -387,8 +389,161 @@ describe("the real Manim", () => {
   });
 });
 
-// The README, tests/README.md and NOTICE.md name the video's tests and its credit.
-describe("the video's docs", () => {
+// The video's worked example: its files, media example copying it into a media home, and
+// examples/rerun walking it through both rounds with the real Manim to the export.
+describe("the video's worked example", () => {
+  const example = join(toolkit, "examples", "video");
+  const rerun = join(toolkit, "examples", "rerun");
+  const exampleText = (name) => readFileSync(join(example, name), "utf8");
+  const exampleJson = (name) => JSON.parse(exampleText(name));
+  const filesUnder = (dir, at = "") =>
+    readdirSync(join(dir, at), { withFileTypes: true }).flatMap((entry) => (entry.isDirectory() ? filesUnder(dir, join(at, entry.name)) : [join(at, entry.name)])).sort();
+
+  test("holds the three-scene Pythagorean theorem video with a MathTypst formula through two rounds, and a time note in round 1's notes, each answered", () => {
+    assert.deepEqual(filesUnder(example), [
+      "brief.md",
+      "look-1.md",
+      "look-2.md",
+      "notes-1.json",
+      "outline.md",
+      "revision-1.md",
+      "round-1/scenes.json",
+      "round-1/scenes.py",
+      "round-2/scenes.json",
+      "round-2/scenes.py",
+    ]);
+    for (const round of ["round-1", "round-2"]) {
+      const { title, scenes } = exampleJson(`${round}/scenes.json`);
+      assert.match(title, /Pythagorean theorem/, round);
+      assert.deepEqual(scenes, ["Intro", "Theorem", "Proof"], round);
+      const py = exampleText(`${round}/scenes.py`);
+      const classes = [...py.matchAll(/^class (\w+)\(Scene\):$/gm)].map((found) => found[1]);
+      assert.deepEqual(classes, scenes, `${round}'s scenes.py does not hold one class per scene, in order`);
+      assert.match(py, /MathTypst\("a\^2 \+ b\^2 = c\^2"/, `${round} has no MathTypst formula for the theorem`);
+      assert.ok(!/\b(Tex|MathTex|SingleStringMathTex)\b/.test(py), `${round} uses LaTeX`);
+    }
+    assert.notEqual(exampleText("round-1/scenes.py"), exampleText("round-2/scenes.py"));
+    assert.match(exampleText("brief.md"), /worked example/i);
+    assert.ok(exampleText("outline.md").includes("| Scene | Duration | Purpose | On screen | Formulas |"), "the outline has no scenes table");
+    const notes = exampleJson("notes-1.json");
+    const times = notes.filter((note) => note.anchor?.kind === "time");
+    assert.ok(times.length >= 1, "notes-1.json holds no time note");
+    for (const note of times) {
+      assert.ok(["Intro", "Theorem", "Proof"].includes(note.anchor.scene), JSON.stringify(note));
+      assert.match(note.anchor.stamp, /^\d+:[0-5]\d$/, JSON.stringify(note));
+    }
+    const answered = exampleText("revision-1.md").split("\n").map((line) => line.match(/^- (n1-\d+): \S/)?.[1]).filter(Boolean);
+    assert.deepEqual(answered, notes.map((_, i) => `n1-${i + 1}`), "revision-1.md answers each note in order");
+    for (const look of ["look-1.md", "look-2.md"]) assert.ok(exampleText(look).trim().length > 0, `${look} is empty`);
+  });
+
+  test("is copied by media example into a media home at its first round's draft, titled by its scenes.json", () => {
+    const home = join(tempDir("media-example"), "home");
+    const made = media("/unused", ["example", "video", home]);
+    const dir = join(home, "videos", "example");
+    assert.deepEqual([made.code, made.err], [0, ""]);
+    assert.match(made.out, /^media: made video\/example in .* from the video's worked example, its round 1 draft in draft\//);
+    assert.deepEqual(readdirSync(join(dir, "draft")).sort(), ["scenes.json", "scenes.py"]);
+    for (const name of ["scenes.json", "scenes.py"]) assert.equal(readFileSync(join(dir, "draft", name), "utf8"), exampleText(`round-1/${name}`));
+    const data = JSON.parse(readFileSync(join(dir, "piece.json"), "utf8"));
+    assert.deepEqual([data.title, data.kind], ["The Pythagorean theorem", "video"]);
+  });
+
+  test("is walked by examples/rerun with the real Manim through both rounds, its time notes printed with their scenes, to export/example.mp4", (t) => {
+    if (!withFfmpeg(t)) return;
+    if (!which("manim")) {
+      lacking(t, 'manim is not on PATH (uv tool install "manim[typst]==0.22.1")');
+      return;
+    }
+    const home = join(tempDir("media-rerun"), "home");
+    // The review server outlives a step that fails before the export; end it with the test.
+    t.after(() => media(home, ["review", "video/example", "--stop"]));
+    const result = spawnSync(rerun, ["video", home], { encoding: "utf8", env: gitEnv });
+    assert.equal(result.status, 0, result.stdout + result.stderr);
+    assert.equal(result.stderr, "");
+    const lines = result.stdout.trim().split("\n");
+    exampleJson("notes-1.json").forEach((note, i) => {
+      if (note.anchor?.kind !== "time") return;
+      const line = `- n1-${i + 1} [${note.anchor.stamp}] ${note.anchor.scene}: ${note.text}`;
+      assert.ok(lines.includes(line), `media notes did not print ${line}`);
+    });
+    const exported = join(home, "videos", "example", "export", "example.mp4");
+    assert.equal(lines.at(-1), exported);
+    assert.equal(sizeOf(exported), "1920,1080");
+    assert.equal(probe(exported, "stream=r_frame_rate"), "60/1");
+    assert.ok(durationOf(exported) > 10, `the export is ${durationOf(exported)} s long`);
+  });
+});
+
+// The making-a-video skill, and the README's, tests/README.md's and NOTICE.md's words for the video.
+describe("the making-a-video skill, the README and NOTICE.md", () => {
+  const skill = readFileSync(join(toolkit, "skills", "making-a-video", "SKILL.md"), "utf8");
+  const readme = readFileSync(join(toolkit, "README.md"), "utf8");
+  const notice = readFileSync(join(toolkit, "NOTICE.md"), "utf8");
+
+  test("names when to use it, reads docs/rounds.md first, and holds the video's part", () => {
+    const front = skill.match(/^---\nname: (.+)\ndescription: (.+)\n---\n/);
+    assert.ok(front, "SKILL.md's front matter is not a name and a description");
+    assert.equal(front[1], "making-a-video");
+    assert.match(front[2], /Use when Daniel asks for a video/);
+    const body = skill.slice(front[0].length);
+    const firstStep = body.split("\n").find((line) => /^(1\.|- )/.test(line));
+    assert.match(firstStep, /\$\{CLAUDE_PLUGIN_ROOT\}\/docs\/rounds\.md/, "the skill's first step is not reading docs/rounds.md");
+    for (const heading of ["## The brief", "## The outline", "## The draft", "## The self-check's screenshots", "## A time note", "## Revising", "## The export"]) {
+      assert.ok(body.includes(`\n${heading}\n`), `the skill has no "${heading}" section`);
+    }
+    for (const word of [
+      "| Scene | Duration | Purpose | On screen | Formulas |",
+      "one Manim Community `Scene` class per row",
+      "draft/",
+      "scenes.json",
+      "MathTypst",
+      "never `Tex`, `MathTex`",
+      "Read every contact sheet and every last frame",
+      "media notes",
+      "[0:07] Theorem: <text>",
+      "media frame video/<slug> 0:07",
+      "Change only the scenes the notes touch",
+      "--scenes",
+      "media export video/<slug>",
+      "only on Daniel's word",
+      "1920x1080",
+      "${CLAUDE_PLUGIN_ROOT}/examples/video",
+    ]) {
+      assert.ok(body.includes(word), `the skill does not say ${word}`);
+    }
+    for (const word of ["quiz.json", "explainer.html", "claims.md"]) assert.ok(!body.includes(word), `the skill holds another kind's part: ${word}`);
+    // Only the warning names LaTeX's classes: no code in the skill calls them.
+    assert.ok(!/\b(Tex|MathTex)\(/.test(body), "the skill's code calls Tex or MathTex");
+  });
+
+  test("puts the adapted passages under manim_skill's notice", () => {
+    const notices = [...skill.matchAll(/<!-- Adapted from ([\w-]+\/[\w-]+) \(commit ([0-9a-f]{8})\)[\s\S]*?-->/g)].map((found) => `${found[1]} ${found[2]}`);
+    assert.deepEqual([...new Set(notices)], ["adithya-s-k/manim_skill cef04501"]);
+  });
+
+  test("the README tells how to use it for a video and how to rerun the video's worked example", () => {
+    const use = sectionOf(readme, "## Use it");
+    for (const word of ["making-a-video", "Note at this moment", "[0:07] Theorem: <text>", "media frame", "export/<slug>.mp4"]) {
+      assert.ok(use.includes(word), `the README's "Use it" does not say ${word}`);
+    }
+    assert.ok(sectionOf(readme, "## Rerun the worked examples").includes("toolkits/learning-media/examples/rerun video "), "the README does not give the video's rerun");
+  });
+
+  test("NOTICE.md credits the review panel's ui.html and the skill's composer, without an e-mail address", () => {
+    const yusuke = sectionOf(notice, "## Yusuke710/manim-skill");
+    for (const word of ["https://github.com/Yusuke710/manim-skill", "`a0048d9e`", "Copyright (c) 2025 Yusuke Miyashita", "lib/review/page/review.js", "ui.html", "MIT"]) {
+      assert.ok(yusuke.includes(word), `NOTICE.md's Yusuke710/manim-skill section does not say ${word}`);
+    }
+    const composer = sectionOf(notice, "## adithya-s-k/manim_skill");
+    for (const word of ["https://github.com/adithya-s-k/manim_skill", "`cef04501`", "Copyright (c) 2026 Adithya S Kolavi", "skills/making-a-video/SKILL.md", "manim-composer", "MIT"]) {
+      assert.ok(composer.includes(word), `NOTICE.md's adithya-s-k/manim_skill section does not say ${word}`);
+    }
+    const projects = [...notice.matchAll(/^## (\S+)$/gm)].map((found) => found[1]);
+    assert.deepEqual(projects, ["ds-vibe/html-explainer", "analyticalmonk/explain-this", "DominikPeters/manim-skill", "Yusuke710/manim-skill", "adithya-s-k/manim_skill"]);
+    assert.ok(!/[\w.+-]+@[\w-]+\.[\w.]+/.test(notice), "NOTICE.md holds an e-mail address");
+  });
+
   test("tests/README.md and the toolkit's README name LEARNING_MEDIA_TESTS=require, and NOTICE.md credits DominikPeters/manim-skill", () => {
     const testsReadme = readFileSync(join(repoRoot, "tests", "README.md"), "utf8");
     assert.match(testsReadme, /learning-media[^\n]*LEARNING_MEDIA_TESTS=require/);

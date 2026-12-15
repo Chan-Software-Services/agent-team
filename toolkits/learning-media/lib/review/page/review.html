@@ -18,6 +18,13 @@
   <section class="stage" aria-label="Draft">
     <iframe id="draft" title="The draft"></iframe>
     <div id="hover" class="hover" hidden></div>
+    <div id="player" class="player" hidden>
+      <video id="video" controls preload="metadata"></video>
+      <div class="scene-bar">
+        <ol id="scenes" class="scenes" aria-label="Scenes"></ol>
+        <button type="button" id="moment" title="Pause and note this moment (T)">Note at this moment</button>
+      </div>
+    </div>
   </section>
   <aside class="side" aria-label="Markup">
     <form id="compose">

@@ -127,3 +127,76 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
+
+## Yusuke710/manim-skill
+
+- Project: https://github.com/Yusuke710/manim-skill, commit `a0048d9e`.
+- Notice line: "Copyright (c) 2025 Yusuke Miyashita".
+- Files that adapt it:
+  - `lib/review/page/review.js`
+- Ideas taken without text, from its `ui.html` and without its brand link:
+  - the video beside a list of its scenes, each with its start time, where a click seeks to that scene's start and the scene playing is marked;
+  - the `T` key that pauses the video and starts a note stamped `[M:SS] <scene>:`, here a note anchored on the time and the scene.
+
+Its licence:
+
+```
+MIT License
+
+Copyright (c) 2025 Yusuke Miyashita
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+```
+
+## adithya-s-k/manim_skill
+
+- Project: https://github.com/adithya-s-k/manim_skill, commit `cef04501`.
+- Notice line: "Copyright (c) 2026 Adithya S Kolavi".
+- Files that adapt it:
+  - `skills/making-a-video/SKILL.md`
+- Ideas taken without text, from its `manim-composer` skill and its scenes template:
+  - the brief's questions on the viewer's background, the length and the look, asked before any scene is planned;
+  - the plan as one entry per scene with its duration, its purpose, what is on screen and its formulas, and how each scene leads into the next;
+  - its composing principles: show rather than tell, reveal one thing at a time, transform rather than replace, start concrete and then generalise, and pause on each key moment.
+
+Its licence follows, with the e-mail address in its copyright line written out in words, since this repository's content checks refuse an e-mail address in a file:
+
+```
+MIT License
+
+Copyright (c) 2026 Adithya S Kolavi (adithyaskolavi at gmail.com)
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+```

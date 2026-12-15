@@ -8,8 +8,10 @@
 //
 //   /                          the review page (page/review.html), and page/review.js and .css
 //   view/<file>                the draft as the kind's page shows it (views.mjs), for the iframe
+//   render/draft.mp4           a video's draft render, work/render/draft.mp4, for the <video>
 //   draft/<file>               a file of the draft, within the draft directory, symlinks included
-//   api/info                   GET: the piece, the round, its kind and title, and the frame's path
+//   api/info                   GET: the piece, the round, its kind and title, the frame's path,
+//                              and a video's render path and scenes ({name, start, end} seconds)
 //   api/notes                  GET: {notes}; POST {anchor, text}: a new unsent note (201)
 //   api/notes/<id>             PUT {anchor, text}: the note edited; DELETE: removed (204); each
 //                              409 once the note is sent
@@ -27,7 +29,7 @@ import { dirname, extname, join, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { writeAtomic } from "../files.mjs";
 import { startOf } from "../lock.mjs";
-import { parsePiece, paths, readPiece } from "../piece.mjs";
+import { parsePiece, paths } from "../piece.mjs";
 import { noteBody, readNotes, writeNotes } from "./notes.mjs";
 import { idleSeconds } from "./review.mjs";
 import { viewOf } from "./views.mjs";
@@ -54,7 +56,7 @@ const types = {
   ".py": "text/plain; charset=utf-8",
 };
 
-const pageCsp = "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; frame-src 'self'; img-src 'self' data:; base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
+const pageCsp = "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; frame-src 'self'; media-src 'self'; img-src 'self' data:; base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
 const pageFiles = {
   "": { file: "review.html", csp: pageCsp },
   "page/review.js": { file: "review.js" },
@@ -251,7 +253,7 @@ async function main([home, name, roundText]) {
       return sendBytes(req, res, page.bytes, { "content-type": page.type, ...(page.csp ? { "content-security-policy": page.csp } : {}) });
     }
     const [head, ...rest] = segments;
-    if (head === "view" && rest.length === 1 && rest[0] === view.file) {
+    if (view.file && head === "view" && rest.length === 1 && rest[0] === view.file) {
       let built;
       try {
         built = view.build();
@@ -259,6 +261,15 @@ async function main([home, name, roundText]) {
         throw new Refusal(500, error.message);
       }
       return sendBytes(req, res, Buffer.from(built.html), { "content-type": "text/html; charset=utf-8", "content-security-policy": "frame-ancestors 'self'" });
+    }
+    if (view.video && path === view.video) {
+      let bytes;
+      try {
+        bytes = readFileSync(view.render);
+      } catch {
+        throw new Refusal(404, "the draft has no render; run media check");
+      }
+      return sendBytes(req, res, bytes, { "content-type": "video/mp4" });
     }
     if (head === "draft") {
       const bytes = draftFile(piece, rest);
@@ -268,13 +279,13 @@ async function main([home, name, roundText]) {
     const method = req.method;
     const call = rest.join("/");
     if (call === "info" && method === "GET") {
-      let title;
+      let shown;
       try {
-        title = view.build().title;
-      } catch {
-        title = readPiece(piece).title;
+        shown = view.info();
+      } catch (error) {
+        throw new Refusal(500, error.message);
       }
-      return sendJson(res, 200, { piece: piece.name, round, kind: piece.kind, title, frame: `view/${view.file}`, pid: process.pid });
+      return sendJson(res, 200, { piece: piece.name, round, kind: piece.kind, ...shown, pid: process.pid });
     }
     if (call === "notes" && method === "GET") return sendJson(res, 200, notes.list());
     if (call === "notes" && method === "POST") return sendJson(res, 201, notes.add(await jsonBody(req)));

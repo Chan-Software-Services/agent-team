@@ -1,6 +1,12 @@
+// The video panel adapts the chapter list, the timestamp format and the T shortcut of ui.html in
+// Yusuke710/manim-skill (https://github.com/Yusuke710/manim-skill), commit a0048d9e, under its
+// MIT licence: "Copyright (c) 2025 Yusuke Miyashita". See NOTICE.md.
+//
 // The review page: the draft in a same-origin frame, "Mark" mode to anchor a note on an element or
 // on selected text, the notes not sent yet, and "Send notes" to send them to the session as one
 // batch. The server keeps the notes; this page only shows them and asks for changes.
+// A video's draft shows instead in a <video> with its scenes: a click on one seeks to its start,
+// and T or "Note at this moment" pauses and anchors the note on the time and the scene there.
 "use strict";
 
 const $ = (id) => document.getElementById(id);
@@ -245,14 +251,71 @@ function watchFrame() {
   });
 }
 
+// A time as M:SS, the seconds rounded down, as a note on a video is stamped.
+const stamp = (seconds) => `${Math.floor(seconds / 60)}:${String(Math.floor(seconds % 60)).padStart(2, "0")}`;
+
+// The video's panel: the scenes as buttons that seek, the one playing marked, and the moment's note.
+function showVideo(info) {
+  const video = $("video");
+  const scenes = info.scenes;
+  const sceneAt = (seconds) => scenes.findLast((scene) => seconds >= scene.start) ?? scenes[0];
+  const buttons = scenes.map((scene) => {
+    const button = document.createElement("button");
+    button.type = "button";
+    const time = document.createElement("span");
+    time.className = "time";
+    time.textContent = stamp(scene.start);
+    button.append(scene.name, " ", time);
+    button.addEventListener("click", () => {
+      video.currentTime = scene.start;
+      markScene();
+    });
+    const item = document.createElement("li");
+    item.append(button);
+    return item;
+  });
+  $("scenes").replaceChildren(...buttons);
+  function markScene() {
+    const playing = sceneAt(video.currentTime);
+    scenes.forEach((scene, index) => {
+      const button = buttons[index].firstChild;
+      if (scene === playing) button.setAttribute("aria-current", "true");
+      else button.removeAttribute("aria-current");
+    });
+  }
+  function noteMoment() {
+    video.pause();
+    const seconds = video.currentTime;
+    setAnchor({ kind: "time", seconds: Math.round(seconds * 10) / 10, stamp: stamp(seconds), scene: sceneAt(seconds)?.name ?? "" });
+    noteField.focus();
+  }
+  for (const type of ["timeupdate", "seeked", "loadedmetadata"]) video.addEventListener(type, markScene);
+  $("moment").addEventListener("click", noteMoment);
+  document.addEventListener("keydown", (event) => {
+    if (event.code !== "KeyT" || event.metaKey || event.ctrlKey || event.altKey) return;
+    if (event.target.closest?.("textarea, input, select, [contenteditable]")) return;
+    event.preventDefault();
+    noteMoment();
+  });
+  markButton.hidden = true;
+  frame.hidden = true;
+  noteField.placeholder = "Press T or \"Note at this moment\" to note the moment playing, or write a note on the whole video";
+  $("player").hidden = false;
+  video.setAttribute("src", info.video);
+  markScene();
+}
+
 async function start() {
   try {
     const info = await call("api/info");
     document.title = `Review: ${info.title}`;
     $("title").textContent = info.title;
     $("round").textContent = `${info.piece}, round ${info.round}`;
-    frame.addEventListener("load", watchFrame);
-    frame.src = info.frame;
+    if (info.video) showVideo(info);
+    else {
+      frame.addEventListener("load", watchFrame);
+      frame.src = info.frame;
+    }
     await load();
   } catch (error) {
     showProblem(error);

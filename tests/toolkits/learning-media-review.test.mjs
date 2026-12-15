@@ -1,9 +1,11 @@
 // The learning-media toolkit's review page: `media review` starting, reusing and stopping the
 // piece's server, its token, the paths it serves and refuses and `Range`, the notes saved, sent in
 // batches and kept across a restart, `media notes` and `--wait`, the server's ends (stop, export,
-// idle), and "Mark" mode's element and text notes on a quiz in headless Chromium. Each test drives
-// scripts/media as a child process on a temporary media home and talks to the server over HTTP as
-// the page does; every server a test starts is ended by ownedPid.
+// idle), "Mark" mode's element and text notes on a quiz in headless Chromium, and a video's panel:
+// its draft render in a <video>, its scenes seeking on a click, and T or "Note at this moment"
+// making a time note with the scene, the video's currentTime set by the test rather than played.
+// Each test drives scripts/media as a child process on a temporary media home and talks to the
+// server over HTTP as the page does; every server a test starts is ended by ownedPid.
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { spawn, spawnSync } from "node:child_process";
@@ -664,6 +666,173 @@ describe("the review page in Chromium", () => {
     await page.locator("#sent li").nth(3).waitFor();
     assert.equal(await page.locator("#unsent li").count(), 0);
     assert.ok(await button("Send notes").isDisabled(), "Send notes is enabled with nothing to send");
+    assert.deepEqual(errors, []);
+  });
+});
+
+// A video piece, video/pythagoras, whose round 1 draft has a passing check and the look: three
+// scene classes, a 20-second testsrc draft render made with ffmpeg as media render would leave it,
+// with Intro from 0 to 5, Theorem from 5 to 12 and Proof from 12 to 20, and the check written as
+// media check writes it, so no Manim runs. { home, dir, url, port, token }, its server owned by
+// the test, or null when the test skipped.
+const ffmpegMissing = ["ffmpeg", "ffprobe"].filter((name) => spawnSync(name, ["-version"]).error);
+async function videoPiece(t) {
+  if (chromiumMissing) {
+    lacking(t, chromiumMissing);
+    return null;
+  }
+  if (ffmpegMissing.length > 0) {
+    const reason = `${ffmpegMissing.join(" and ")} ${ffmpegMissing.length > 1 ? "are" : "is"} not on PATH`;
+    if (process.env.LEARNING_MEDIA_TESTS === "require") assert.fail(`LEARNING_MEDIA_TESTS=require, but ${reason}`);
+    t.skip(reason);
+    return null;
+  }
+  const { draftHash } = await import(join(toolkit, "lib", "files.mjs"));
+  const home = tempDir("media-review-video");
+  const dir = join(home, "videos", "pythagoras");
+  assert.equal(media(home, ["new", "video", "pythagoras", "--title", "The Pythagorean theorem"]).code, 0);
+  writeFileSync(join(dir, "brief.md"), "# The video's brief\n\nWhy a^2 + b^2 = c^2.\n");
+  writeFileSync(join(dir, "outline.md"), "| Scene | Duration |\n| --- | --- |\n| Intro | 5 s |\n| Theorem | 7 s |\n| Proof | 8 s |\n");
+  assert.equal(media(home, ["approve", "video/pythagoras"]).code, 0);
+  const draft = join(dir, "draft");
+  mkdirSync(draft, { recursive: true });
+  writeFileSync(join(draft, "scenes.py"), "from manim import *\n\n\nclass Intro(Scene):\n    pass\n\n\nclass Theorem(Scene):\n    pass\n\n\nclass Proof(Scene):\n    pass\n");
+  writeFileSync(join(draft, "scenes.json"), `${JSON.stringify({ scenes: ["Intro", "Theorem", "Proof"] })}\n`);
+  const hash = draftHash(draft);
+  const render = join(dir, "work", "render");
+  mkdirSync(render, { recursive: true });
+  const made = spawnSync("ffmpeg", ["-v", "error", "-y", "-f", "lavfi", "-i", "testsrc=size=854x480:rate=15", "-t", "20", "-pix_fmt", "yuv420p", join(render, "draft.mp4")], { encoding: "utf8" });
+  assert.equal(made.status, 0, made.stderr);
+  const scenes = [{ name: "Intro", start: 0, end: 5 }, { name: "Theorem", start: 5, end: 12 }, { name: "Proof", start: 12, end: 20 }];
+  writeFileSync(join(render, "draft.json"), `${JSON.stringify({ draft_sha256: hash, scenes })}\n`);
+  const round = join(dir, "rounds", "1");
+  mkdirSync(round, { recursive: true });
+  writeFileSync(join(round, "check.json"), `${JSON.stringify({ draft_sha256: hash, passed: true, at: new Date().toISOString(), problems: [] })}\n`);
+  writeFileSync(join(round, "check.md"), "# Check of video/pythagoras, round 1\n\n## The agent's look\n\nEach sheet reads well.\n");
+  const started = media(home, ["review", "video/pythagoras", "--no-open"]);
+  assert.equal(started.code, 0, started.out + started.err);
+  const match = started.out.match(/^media: review page for video\/pythagoras, round 1: (http:\/\/127\.0\.0\.1:(\d+)\/([0-9a-f]{32})\/)\n$/);
+  assert.ok(match, `media review printed ${JSON.stringify(started.out)}`);
+  ownedPid(t, JSON.parse(readFileSync(join(dir, "work", "review.json"), "utf8")).pid);
+  return { home, dir, url: match[1], port: Number(match[2]), token: match[3] };
+}
+
+describe("the review page of a video", () => {
+  let browser;
+  before(async () => {
+    if (!chromiumMissing) browser = await playwright.chromium.launch({ headless: true });
+  });
+  after(async () => {
+    await browser?.close();
+  });
+
+  test("serves the draft render with Range, its scenes in api/info, and lets the page play it", async (t) => {
+    const piece = await videoPiece(t);
+    if (!piece) return;
+    const bytes = readFileSync(join(piece.dir, "work", "render", "draft.mp4"));
+    const path = `/${piece.token}/render/draft.mp4`;
+    const whole = await raw(piece.port, path);
+    assert.deepEqual([whole.status, whole.headers["content-type"], whole.headers["accept-ranges"]], [200, "video/mp4", "bytes"]);
+    assert.deepEqual(whole.body, bytes);
+    const part = await raw(piece.port, path, { headers: { range: "bytes=100-199" } });
+    assert.deepEqual([part.status, part.headers["content-range"], part.body], [206, `bytes 100-199/${bytes.length}`, bytes.subarray(100, 200)]);
+    for (const other of ["render/final.mp4", "render/draft.json", "render", "view/quiz.html", "view/explainer.html"]) {
+      assert.equal((await raw(piece.port, `/${piece.token}/${other}`)).status, 404, other);
+    }
+    assert.equal((await raw(piece.port, `/0123456789abcdef0123456789abcdef/render/draft.mp4`)).status, 403);
+    const info = await api(piece, "GET", "info");
+    assert.deepEqual(info.json, {
+      piece: "video/pythagoras",
+      round: 1,
+      kind: "video",
+      title: "The Pythagorean theorem",
+      frame: null,
+      video: "render/draft.mp4",
+      scenes: [{ name: "Intro", start: 0, end: 5 }, { name: "Theorem", start: 5, end: 12 }, { name: "Proof", start: 12, end: 20 }],
+      pid: info.json.pid,
+    });
+    const page = await raw(piece.port, `/${piece.token}/`);
+    assert.match(page.headers["content-security-policy"], /(^|; )media-src 'self'(;|$)/);
+  });
+
+  test("lists the scenes, seeks to one on a click, and T or \"Note at this moment\" pauses and starts a note stamped with the time and scene", async (t) => {
+    const piece = await videoPiece(t);
+    if (!piece) return;
+    const context = await browser.newContext({ viewport: { width: 1280, height: 800 } });
+    t.after(() => context.close());
+    const origin = `http://127.0.0.1:${piece.port}/`;
+    await context.route((url) => !url.href.startsWith(origin), (route) => route.abort());
+    const page = await context.newPage();
+    page.setDefaultTimeout(5000);
+    const errors = [];
+    page.on("console", (message) => {
+      if (message.type() === "error") errors.push(message.text());
+    });
+    page.on("pageerror", (error) => errors.push(error.message));
+    await page.goto(piece.url);
+    const button = (name) => page.getByRole("button", { name, exact: true });
+    const video = page.locator("video");
+
+    // The draft render in a <video>, its scenes listed with their starts, and no frame or Mark.
+    await page.getByRole("heading", { name: "The Pythagorean theorem" }).waitFor();
+    await video.evaluate((element) => element.readyState >= 1 || new Promise((resolve) => element.addEventListener("loadedmetadata", resolve, { once: true })));
+    assert.ok(Math.abs((await video.evaluate((element) => element.duration)) - 20) < 0.5);
+    assert.equal(await video.getAttribute("src"), "render/draft.mp4");
+    assert.deepEqual(await page.locator("#scenes button").allInnerTexts(), ["Intro 0:00", "Theorem 0:05", "Proof 0:12"].map((text) => text.replace(" ", "\n")));
+    assert.ok(await page.locator("#draft").isHidden(), "the frame shows for a video");
+    assert.equal(await button("Mark").count(), 0);
+
+    // A click on a scene seeks to its start and marks it as the one playing; no test plays the
+    // video, so each time below is set on it, and each pause is counted.
+    await button("Proof 0:12").click();
+    assert.equal(await video.evaluate((element) => element.currentTime), 12);
+    await page.locator("#scenes button[aria-current=\"true\"]", { hasText: "Proof" }).waitFor();
+    await video.evaluate((element) => {
+      window.pauses = 0;
+      element.pause = () => {
+        window.pauses += 1;
+        HTMLMediaElement.prototype.pause.call(element);
+      };
+    });
+    const at = (seconds) => video.evaluate((element, value) => new Promise((resolve) => {
+      element.addEventListener("seeked", resolve, { once: true });
+      element.currentTime = value;
+    }), seconds);
+
+    await at(1.5);
+    await page.locator("#scenes button[aria-current=\"true\"]", { hasText: "Intro" }).waitFor();
+    await button("Note at this moment").click();
+    assert.equal(await page.locator("#anchor-text").innerText(), "On 0:01 Intro");
+    assert.equal(await page.evaluate(() => document.activeElement?.id), "note");
+    await page.getByLabel("Note").fill("Hold the title longer.");
+    await button("Add note").click();
+    await page.locator("#unsent li").first().waitFor();
+
+    await page.getByLabel("Note").fill("Too fast overall.");
+    await button("Add note").click();
+    await page.locator("#unsent li").nth(1).waitFor();
+
+    // T in the page stamps the note; a t typed in the note is only a letter.
+    await at(7.2);
+    await page.locator("body").press("t");
+    assert.equal(await page.locator("#anchor-text").innerText(), "On 0:07 Theorem");
+    await at(13);
+    await page.getByLabel("Note").pressSequentially("Slower at the formula");
+    assert.equal(await page.locator("#anchor-text").innerText(), "On 0:07 Theorem");
+    await button("Add note").click();
+    await page.locator("#unsent li").nth(2).waitFor();
+    assert.equal(await page.evaluate(() => window.pauses), 2);
+
+    const notes = JSON.parse(readFileSync(join(piece.dir, "rounds", "1", "notes.json"), "utf8")).notes;
+    assert.deepEqual(notes.map((note) => [note.id, note.anchor, note.text]), [
+      ["n1-1", { kind: "time", seconds: 1.5, stamp: "0:01", scene: "Intro" }, "Hold the title longer."],
+      ["n1-2", null, "Too fast overall."],
+      ["n1-3", { kind: "time", seconds: 7.2, stamp: "0:07", scene: "Theorem" }, "Slower at the formula"],
+    ]);
+    await button("Send notes").click();
+    await page.locator("#sent li").nth(2).waitFor();
+    const printed = media(piece.home, ["notes", "video/pythagoras"]);
+    assert.deepEqual([printed.code, printed.out, printed.err], [0, "- n1-1 [0:01] Intro: Hold the title longer.\n- n1-2: Too fast overall.\n- n1-3 [0:07] Theorem: Slower at the formula\n", ""]);
     assert.deepEqual(errors, []);
   });
 });
