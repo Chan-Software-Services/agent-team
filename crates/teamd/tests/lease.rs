@@ -3,14 +3,16 @@
 mod support;
 
 use std::fs;
+use std::io::Write;
 use std::os::unix::fs::PermissionsExt;
+use std::os::unix::net::UnixStream;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, PoisonError};
 
 use serde_json::{Value, json};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
-use support::{Layout, Log, Served, UID};
+use support::{Gate, Layout, Log, Served, UID};
 use team_api::client::{Client, ClientError};
 use team_api::wire::{
     LeaseAccept, LeaseAnchorRequest, LeaseAnswer, LeaseOutcome, LeaseReleaseRequest, LeaseState,
@@ -38,6 +40,8 @@ const CALLER: u32 = 4_100_001;
 const LEDGER_ONE: &str = "{\"n\":1}\n";
 const LEDGER_TWO: &str = "{\"n\":1}\n{\"n\":2}\n";
 const LEDGER_THREE: &str = "{\"n\":1}\n{\"n\":2}\n{\"n\":3}\n";
+const WAIT: Duration = Duration::from_secs(10);
+const HANGUP_SEEN: Duration = Duration::from_millis(300);
 const SCRIPT: &str = "#!/bin/sh\nexit 0\n";
 
 struct Fakes {
@@ -65,6 +69,7 @@ struct Teamd {
     home: PathBuf,
     platform: Arc<FakePlatform>,
     log: Log,
+    gate: Gate,
     baseline: Mutex<usize>,
 }
 
@@ -84,6 +89,7 @@ impl Teamd {
         let vcs = Arc::new(FakeVcs::new(github()));
         let clock = Arc::new(FakeClock::new(at(NOW)));
         let harness = Arc::new(FakeHarness::with_sessions(Vec::new()));
+        let gate = Gate::default();
         let factory: PortsFactory = {
             let (platform, vcs, clock) =
                 (Arc::clone(&platform), Arc::clone(&vcs), Arc::clone(&clock));
@@ -96,6 +102,7 @@ impl Teamd {
                 }) as Box<dyn LeasePorts>)
             })
         };
+        let factory = gate.wrap(factory);
         let home = layout.home.clone();
         let mut parts = layout.parts();
         parts.lease = factory;
@@ -108,7 +115,36 @@ impl Teamd {
             home,
             platform,
             log,
+            gate,
             baseline: Mutex::new(0),
+        }
+    }
+
+    /// Sends `request` on a raw socket, hangs up once the verb's work is held at the gate,
+    /// and releases the work only after teamd has seen the hangup.
+    fn hang_up_on(&self, request: &str) {
+        let held = self.gate.close();
+        let mut stream = UnixStream::connect(self.client().socket()).expect("the socket");
+        stream.write_all(request.as_bytes()).expect("the request");
+        assert!(
+            self.gate.work_waits(WAIT),
+            "the verb's work did not start: {}",
+            self.log.text()
+        );
+        drop(stream);
+        std::thread::sleep(HANGUP_SEEN);
+        drop(held);
+    }
+
+    fn wait_for(&self, what: &str, mut done: impl FnMut(&Teamd) -> bool) {
+        let until = Instant::now() + WAIT;
+        while !done(self) {
+            assert!(
+                Instant::now() < until,
+                "{what} did not happen: {}",
+                self.log.text()
+            );
+            std::thread::sleep(Duration::from_millis(20));
         }
     }
 
@@ -353,6 +389,48 @@ fn a_status_that_fences_answers_the_fence_line_once() {
         "{}",
         teamd.log.text()
     );
+}
+
+#[test]
+fn a_status_whose_caller_hangs_up_still_fences_and_logs_the_fence_once() {
+    let teamd = Teamd::start();
+    teamd.mine(&held(MACHINE, 2, FRESH));
+    teamd.origin(&held("laptop", 3, FRESH));
+    teamd.hang_up_on("GET /v1/lease/status HTTP/1.1\r\nHost: teamd\r\n\r\n");
+    let fenced = teamd.platform.state_dir().join("fenced");
+    teamd.wait_for("the fence", |_| fenced.exists());
+    let line = "a lease read fenced this machine: home-pc no longer holds the lease: laptop holds it (epoch 3); fenced home-pc: ";
+    teamd.wait_for("the fence's log line", |teamd| {
+        teamd.log.text().contains(line)
+    });
+    std::thread::sleep(HANGUP_SEEN);
+    assert_eq!(
+        teamd.log.text().matches(line).count(),
+        1,
+        "{}",
+        teamd.log.text()
+    );
+}
+
+#[test]
+fn a_take_whose_caller_hangs_up_still_appends_its_ledger_accepted_line() {
+    let teamd = Teamd::start();
+    teamd.origin(&anchored(released("laptop", 3), LEDGER_THREE));
+    teamd.ledger_on_disk(LEDGER_ONE);
+    let body = serde_json::to_string(&accept(Some("1"))).expect("the request encodes");
+    teamd.hang_up_on(&format!(
+        "POST /v1/lease/take HTTP/1.1\r\nHost: teamd\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\r\n{body}",
+        body.len()
+    ));
+    teamd.wait_for("the take", |teamd| {
+        teamd.on_origin().holder.as_deref() == Some(MACHINE)
+    });
+    teamd.wait_for("the ledger-accepted line", |teamd| {
+        !teamd.appended().is_empty()
+    });
+    let appended = teamd.appended();
+    assert_eq!(appended.len(), 1, "{appended:?}");
+    assert_eq!(appended[0]["event"], "ledger-accepted");
 }
 
 #[test]
