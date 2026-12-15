@@ -74,17 +74,17 @@ Worktrees share compiled code through `sccache`'s content-addressed cache, never
 - **Entries**: the profile directories, each a real directory directly under a real `<slot>/target/`, never through a link, holding `.cargo-lock`: `target/debug`, `target/release`, a `--profile` of its own.
   Whole directories, since a half-removed profile only makes cargo rebuild it.
   A directory's last build is the newest mtime at most three levels into it.
-- **The cap**: 40 GiB (`TEAM_RUST_TARGET_CAP_KB`), by `du` over every entry; at or under it the run removes nothing and prints nothing.
+- **The cap**: 40 GiB (`TEAM_RUST_TARGET_CAP_KB`), by `du` over every entry; at or under it the run removes only an earlier run's leftovers and prints nothing.
 - **The trim**: over the cap, the entries last built longest ago first, until the total is at or under 32 GiB, 80% of the cap.
 - **Kept always**:
   - an entry built in the last 2 hours (`TEAM_RUST_TARGET_KEEP_MINUTES`);
-  - an entry a process of this user names a path under, read once by `tmp.sh`'s reader, as the job part reads them; when they cannot be read nothing is removed and the run exits 1;
+  - an entry a process of this user names a path under, read once by `tmp.sh`'s reader, as the job part reads them; when they cannot be read no profile directory is removed and the run exits 1;
   - an entry a cargo holds: `flock -n` fails on its `.cargo-lock`, `.cargo-build-lock` or `.cargo-artifact-lock`.
   On Linux a process holding a lock file open also names a path under the entry, so the two layers cannot be told apart in a test.
 - **The removal**: take the three locks, rename the directory to `<slot>/target/.team-janitor-trim.<pid>.<name>`, drop the locks, then `chmod -R u+rwX` and `rm -rf --one-file-system` it.
   A cargo that starts meanwhile finds no directory and builds afresh, never a half-removed one.
-  Each run first removes the `.team-janitor-trim.*` directories an earlier, stopped run left (real directories of this user's, never links), and counts them in its trim line.
-- **Failure**: a removal that fails is one line on stderr (`team-janitor: could not trim <directory>: <rm's last line>`), the others go on, and the run exits 1.
+  Each run but a dry run first removes the `.team-janitor-trim.*` directories an earlier, stopped run left (real directories of this user's, never links), and counts them in the record's `trimmed_today`.
+- **Failure**: a removal that fails is one line on stderr (`team-janitor: could not trim <directory>: <mv's or rm's last line>`), the others go on, and the run exits 1.
   A registry that cannot be read fails the Rust part alone: `team-janitor: cannot read the project registry: <its first error line>`, nothing trimmed, the job and Go parts having run.
 - When what is left is still over the cap, every older entry gone, the run says so once a local day, which is no failure.
 

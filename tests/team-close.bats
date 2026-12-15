@@ -456,7 +456,7 @@ EOF
 @test "a returned git worktree takes its ignored target/ build output with it" {
   run_bin -0 team-open home feature feat work "Do the work"
   local slot=${home_slots[0]}
-  # The project's .gitignore ignores target/, as agent-team's does.
+  # The worktree's info/exclude ignores target/, as agent-team's .gitignore does.
   echo /target/ >>"$(git -C "${slot:?}" rev-parse --git-path info/exclude)"
   mkdir -p "$slot/target/debug/deps" "$slot/target/release"
   echo object >"$slot/target/debug/deps/libx.rlib"

@@ -196,17 +196,18 @@
 # <slot>/target/ and holding .cargo-lock (<slot>/target/debug, <slot>/target/release), whole, since
 # a half-removed profile only makes cargo rebuild. A directory's last build is the newest mtime
 # at most three levels into it, and the store's size is what du gives for them all. At or under its
-# cap of 40 GiB the run removes nothing and prints nothing. Over it, the run removes the profile
-# directories last built longest ago first, until the total is at or under 32 GiB, 80% of the cap.
-# It never removes a directory built in the last 2 hours, one a process of this user names a path
-# under (read once as the job part reads them; when they cannot be read, nothing is removed and the
-# run exits 1, saying "team-janitor: could not read this user's processes, so no Rust build output
-# was trimmed: <why>"), or one a cargo holds, which is one whose .cargo-lock, .cargo-build-lock or
-# .cargo-artifact-lock a flock -n cannot take. A removal takes those locks, renames the directory to
-# <slot>/target/.team-janitor-trim.<pid>.<name>, drops the locks, makes it writable (chmod -R) and
-# removes it with rm -rf --one-file-system, so a cargo that starts meanwhile finds no half-removed
-# directory; each run first removes the .team-janitor-trim.* directories an earlier run left (real
-# directories of this user's, never links), counted in its trim line. The trim is one line, the
+# cap of 40 GiB the run removes only what an earlier run left (below) and prints nothing. Over it,
+# the run removes the profile directories last built longest ago first, until the total is at or
+# under 32 GiB, 80% of the cap. It never removes a directory built in the last 2 hours, one a
+# process of this user names a path under (read once as the job part reads them; when they cannot
+# be read, no profile directory is removed and the run exits 1, saying "team-janitor: could not
+# read this user's processes, so no Rust build output was trimmed: <why>"), or one a cargo holds,
+# which is one whose .cargo-lock, .cargo-build-lock or .cargo-artifact-lock a flock -n cannot take.
+# A removal takes those locks, renames the directory to <slot>/target/.team-janitor-trim.<pid>.<name>,
+# drops the locks, makes it writable (chmod -R) and removes it with rm -rf --one-file-system, so a
+# cargo that starts meanwhile finds no half-removed directory; each run but a dry run first removes
+# the .team-janitor-trim.* directories an earlier run left (real directories of this user's, never
+# links), counted in the record's trimmed_today. The trim is one line, the
 # newest removed directory's mtime in UTC as its "since" and the removed paths last:
 #   trimmed Rust build output from 61.3 GiB to 30.2 GiB: 3 build directories unused since 2026-12-15T01:12Z (/home/d/agent-team/.claude/worktrees/11/target/debug, ...)
 # and when what is left is still over the cap, every older directory gone, it says so once a local

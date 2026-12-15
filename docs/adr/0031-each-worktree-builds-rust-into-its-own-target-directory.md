@@ -18,7 +18,7 @@ The output stays bounded another way: the dev profile keeps line tables alone of
 
 - No launch, settings file, script or cargo config sets `CARGO_TARGET_DIR` or `build.build-dir`.
 - A trimmed worktree's next build is a full rebuild of its own crates, its dependencies coming from sccache.
-- A returned worktree takes its build output with it, since the output lies inside it.
+- A returned git worktree takes its build output with it, since the output lies inside it.
 
 ## Considered and rejected
 
