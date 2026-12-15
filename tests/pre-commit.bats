@@ -184,24 +184,6 @@ fast-forward to it (git pull --ff-only)"
   assert_contains "$stderr" "nothing is committed on dev"
 }
 
-# PATH with no gitleaks on it, each directory that holds one linked into a copy without it:
-# without_gitleaks
-without_gitleaks() {
-  local dir copy n=0 path=''
-  local -a parts
-  IFS=: read -ra parts <<<"$PATH"
-  for dir in "${parts[@]}"; do
-    if [[ -x $dir/gitleaks ]]; then
-      copy=$BATS_TEST_TMPDIR/no-gitleaks/$((n++))
-      mkdir -p "$copy"
-      find "$dir" -mindepth 1 -maxdepth 1 ! -name gitleaks -exec ln -s {} "$copy"/ \;
-      dir=$copy
-    fi
-    path+=${path:+:}$dir
-  done
-  PATH=$path
-}
-
 # Stage a file holding a GitHub-token-shaped line, built here from parts at run time so no
 # committed file holds one: stage_token <path>
 stage_token() {
@@ -237,7 +219,7 @@ pre-commit: refused: gitleaks stopped with status 1 before judging the staged ch
 }
 
 @test "a staged token-shaped line is refused with the real gitleaks, and a plain change commits" {
-  command -v gitleaks >/dev/null || skip "no gitleaks installed"
+  needs_command gitleaks "the case runs the real one on a staged token"
   git -C "${repo:?}" checkout -q -b feat/T1-thing
   stage_token config.txt
   commit -1
@@ -254,7 +236,7 @@ pre-commit: refused: gitleaks stopped with status 1 before judging the staged ch
 @test "with no gitleaks on PATH, a token-shaped line commits, as on a machine without it" {
   git -C "${repo:?}" checkout -q -b feat/T1-thing
   stage_token config.txt
-  without_gitleaks
+  without_command gitleaks
   run -127 gitleaks
   commit -0
   assert_equal "$stderr" ""
