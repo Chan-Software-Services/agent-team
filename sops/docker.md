@@ -287,12 +287,12 @@ The heartbeat runs it once a day once Daniel turns `heartbeat_janitor` on ("The 
 
   | Kind | When |
   | - | - |
-  | `disk` | under 15% or under 50 GB free on that file system |
+  | `disk` | under 15% or under 50 GB free on that file system; when the last disk record (`team-janitor disk`) is from the last 24 hours, its Rust build output is at least 10% of that file system's used space and its largest worktree is on that file system's device, `; Rust build output holds <size> of it, the most in <worktree> (<size>); team-janitor disk trims it past its cap` follows, the sizes in the alert's own units |
   | `oom` | a container killed for memory in the last 24 hours (`docker events --filter event=oom`) |
   | `waits` | admission waits (`stacks/waits.jsonl`) adding up to more than an hour in the last 24 hours, each counted for its part inside them |
   | `removal` | a removal the reaper could not make |
 
-- The alerts go to the digest: each is a line of the report's Alerts section, such as `- disk: 40.0 GB free of 1.0 TB (3.9%) on the file system of /var/lib/docker, under 15% or 50 GB`, none is posted, and the assistant's posted digest lists the day's report's alerts under "Usage and warnings" (`sops/digest.md`).
+- The alerts go to the digest: each is a line of the report's Alerts section, such as `- disk: 40.0 GB free of 1.0 TB (3.9%) on the file system of /var/lib/docker, under 15% or 50 GB` or, with Rust build output past its cap filling the disk, `- disk: 41.0 GB free of 881.0 GB (4.7%) on the file system of /var/lib/docker, under 15% or 50 GB; Rust build output holds 160.2 GB of it, the most in /home/d/agent-team/.claude/worktrees/11 (52.0 GB); team-janitor disk trims it past its cap`, none is posted, and the assistant's posted digest lists the day's report's alerts under "Usage and warnings" (`sops/digest.md`).
 - The run exits 1 when Docker does not answer, `docker events` failed, the reaper or a removal failed, a part of the report could not be read, or the report could not be written.
 - An `oom` alert of `not checked: ...` (`docker events` failed) is in the report, and the run exits 1.
 - Docker not answering is the report's one line and the summary's, and it exits 1.

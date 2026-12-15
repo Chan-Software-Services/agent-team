@@ -24,7 +24,12 @@
 #   Kept as not the team's  what the reaper kept that is not the team's, with size and age
 # and prints the report as one paragraph, alerts first.
 # The alerts, by kind:
-#   disk     under 15% or under 50 GB free on that file system
+#   disk     under 15% or under 50 GB free on that file system; with "; Rust build output holds
+#            <size> of it, the most in <worktree> (<size>); team-janitor disk trims it past its
+#            cap" added when the last disk record (below) is from the last 24 hours, its Rust
+#            total is at least 10% of that file system's used space and its largest worktree is
+#            on that file system's device (the same stat -c %d as the alert's directory); with no
+#            record, an older one, a smaller total or another device, the alert is without it
 #   oom      a container killed for memory in the last 24 hours (docker events, event oom)
 #   waits    admission waits (~/.local/state/agent-team/stacks/waits.jsonl) adding up to more than
 #            an hour in the last 24 hours, each counted for its part inside them
@@ -394,9 +399,25 @@ fi
 alert() {
   jq -cn --arg kind "$1" --arg text "$2" '{kind: $kind, text: $text}' >>"$WORK/alerts.jsonl"
 }
+# What Rust build output adds to the disk alert: the last disk record's, when it is from the last 24
+# hours, its Rust total is at least a tenth of the file system's used bytes and its largest worktree
+# is on the same device as the alert's directory (stat -c %d); empty otherwise, as with no record.
+rust_disk_clause() {
+  local record=$HOME/.local/state/agent-team/janitor/disk.json worktree
+  [[ -f $record ]] || return 0
+  worktree=$(jq -r --argjson used "$(jq '.used' <<<"$disk")" --argjson now "$(date +%s)" '
+    (.rust // {}) as $rust
+    | select((.at | strings | fromdateiso8601? // 0) > $now - 86400
+      and ($rust.kb | numbers) != null and $rust.kb * 1024 * 10 >= $used
+      and ($rust.largest.worktree | strings) != null)
+    | $rust.largest.worktree' "$record" 2>/dev/null) || return 0
+  [[ -n $worktree && $(stat -c %d "$disk_dir" 2>/dev/null) == "$(stat -c %d "$worktree" 2>/dev/null)" ]] || return 0
+  jq -r -L "$TEAM_LIB" 'include "stack";
+    "; Rust build output holds \(.rust.kb * 1024 | disk_size) of it, the most in \(.rust.largest.worktree) (\(.rust.largest.kb * 1024 | disk_size)); team-janitor disk trims it past its cap"' "$record"
+}
 if [[ -n $disk ]] && jq -e '.free < 50e9 or .percent < 15' <<<"$disk" >/dev/null; then
   alert disk "$(jq -r -L "$TEAM_LIB" 'include "stack";
-    "\(.free | disk_size) free of \(.size | disk_size) (\(.percent | one_decimal)%) on the file system of \(.dir), under 15% or 50 GB"' <<<"$disk")"
+    "\(.free | disk_size) free of \(.size | disk_size) (\(.percent | one_decimal)%) on the file system of \(.dir), under 15% or 50 GB"' <<<"$disk")$(rust_disk_clause)"
 fi
 now=$(date +%s)
 if docker events --since $((now - 86400)) --until "$now" --filter event=oom --format json >"$WORK/events" 2>"$WORK/events.err"; then

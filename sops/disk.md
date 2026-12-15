@@ -120,10 +120,11 @@ Why whole profile directories: cargo reads a profile's `deps`, `build` and `incr
 
 ## The doctor's line
 
-- `team-doctor`'s `disk` line reads `team-janitor disk status --json`: PASS with the status' line, the home directory as `~`, as `Go build cache 3.2 GiB of its 10.0 GiB cap at ~/.cache/go-build; no Rust build output; 4 job tmps cleared today (2.1 GiB)`.
-- It is WARN while the cache is over its cap, the status' line with `, over its cap` after the Go part, with the fix `team-janitor disk trims it; team-janitor disk status names it`, and WARN when the status does not answer, naming its first error.
-- It never fails, since the heartbeat's `disk` step trims the cache on its next run.
-- So a cache past its cap shows on a machine with no heartbeat.
+- `team-doctor`'s `disk` line reads `team-janitor disk status --json`: PASS with the status' line, the home directory as `~`, as `Go build cache 3.2 GiB of its 10.0 GiB cap at ~/.cache/go-build; Rust build output 12.3 GiB of its 40.0 GiB cap in 6 worktrees; 4 job tmps cleared today (2.1 GiB)`.
+- It is WARN while the cache or the Rust build output is over its cap, the status' line with `, over its cap` after each part that is, with the fix `team-janitor disk trims it; team-janitor disk status names it`, and WARN when the status does not answer, naming its first error.
+- It never fails, since the heartbeat's `disk` step trims both on its next run.
+- So a cache or build output past its cap shows on a machine with no heartbeat.
+- The daily janitor's `disk` alert (`sops/docker.md`, "The daily report and its alerts") adds the Rust clause when the disk record is from the last 24 hours, its Rust total is at least 10% of the file system's used space and its largest worktree is on that file system's device: the cap is not holding, and the alert names the worktree to look at.
 - Its tests (`tests/team-doctor-disk.bats`) take the fixture Go build cache `doctor_machine` names, the sandbox's `~/.cache/go-build` (`TEAM_GO_CACHE`), never what the doctor's stub `go` would answer.
 
 ## Test seams
