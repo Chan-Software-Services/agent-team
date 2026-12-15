@@ -85,13 +85,13 @@ fn with_few_blank_lines(plain: &str) -> String {
 
 fn plain(raw: &str) -> String {
     let mut text = String::with_capacity(raw.len());
-    let mut rest = raw;
-    while let Some(one) = rest.chars().next() {
-        rest = &rest[one.len_utf8()..];
+    let mut chars = raw.chars();
+    while let Some(one) = chars.next() {
+        let rest = chars.as_str();
         match one {
-            '\u{1b}' => rest = after_escape(rest),
-            '\u{9b}' => rest = after_control_sequence(rest),
-            '\u{90}' | '\u{98}' | '\u{9d}'..='\u{9f}' => rest = after_string(rest),
+            '\u{1b}' => chars = after_escape(rest).chars(),
+            '\u{9b}' => chars = after_control_sequence(rest).chars(),
+            '\u{90}' | '\u{98}' | '\u{9d}'..='\u{9f}' => chars = after_string(rest).chars(),
             '\u{2028}' | '\u{2029}' => text.push('\n'),
             _ if is_dropped(one) => {}
             _ => text.push(one),
@@ -119,8 +119,7 @@ fn after_control_sequence(rest: &str) -> &str {
 }
 
 fn after_string(rest: &str) -> &str {
-    let end = rest.find(char::is_control).unwrap_or(rest.len());
-    let end = &rest[end..];
+    let end = rest.trim_start_matches(|one: char| !one.is_control());
     end.strip_prefix(['\u{7}', '\u{9c}'])
         .or_else(|| end.strip_prefix("\u{1b}\\"))
         .unwrap_or(rest)

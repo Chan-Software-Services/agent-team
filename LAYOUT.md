@@ -109,9 +109,9 @@ One path per bullet and one thing per line of at most 300 characters, alphabetic
     - `workers.jq`: `team-time`'s worker lifetimes, from each launch to its done, pr or ticket-done, review, replacement, stow or close, with their averages by role, path, project, model and toolkits, the longest, the running, and the classes and breakdown of their time rows.
     - `working-set.awk`: a cgroup's working set, its `memory.current` less the reclaimable page cache, the one measure of memory use `team-capacity`, `team-heavy` and `team-level` read a cgroup by.
 - `Cargo.lock`: the Cargo workspace's lock file, committed, which `tests/run rust`'s clippy, test and `cargo-deny` steps take with `--locked`.
-- `Cargo.toml`: the Cargo workspace at the root, virtual (`members = ["crates/*"]`, resolver 3), its shared package keys and the lints every crate takes (`[workspace.lints]`).
+- `Cargo.toml`: the Cargo workspace at the root, virtual (`members = ["crates/*"]`, resolver 3), its shared package keys, the lints every crate takes (`[workspace.lints]`) and the release profile, whose `overflow-checks` makes an overflow a panic.
 - `CLAUDE.md`: the rules every session of this repository starts with, which `tests/repo.bats` holds to a byte cap.
-- `clippy.toml`: clippy's settings, the one place a test may unwrap, expect and panic.
+- `clippy.toml`: clippy's settings, the one place a test may unwrap, expect, panic and index.
 - `comment-check-baseline.json`: the comment lines each file the checker reads may still have, none of them today, which `tests/run rust` holds with `comment-check check` and `comment-check baseline` rewrites downward.
 - `comment-check.toml`: the comment checker's config for this repository: the paths it reads, `crates/`.
 - `CONTEXT.md`: the team's glossary in the `domain-modeling` skill's format, one name for each concept with its definition, the retired names as `_Avoid_` entries under the term that replaced them, the retired senses, which `team check` reads.

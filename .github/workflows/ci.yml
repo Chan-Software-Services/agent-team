@@ -44,7 +44,9 @@
 # the Cargo workspace (tests/run rust) only when a change reaches a Rust path, on a pull request and
 # a trial commit, passing at once otherwise, and whole by hand; then the lease's Quint spec with
 # Apalache (tests/lease-spec), on a pull request only when a change reaches a lease path, and
-# always on a trial commit and by hand. The data job refuses what the PR
+# always on a trial commit and by hand. Before tests/run rust, the rust job starts the runner user's
+# systemd manager and sets AGENT_TEAM_LIVE_SYSTEMD=1, so the Linux adapter's live service case runs
+# against it, and fails when no manager answers. The data job refuses what the PR
 # adds that the public repository never takes: a secret (gitleaks, over its commits) and a real
 # email address or an image (bin/lib/data-check code, over what it adds), naming paths and kinds,
 # never a value; and, on a change bound for dev, a change that leaves a script that the base's
@@ -411,6 +413,10 @@ jobs:
   # Before a check that runs, it installs bubblewrap from Ubuntu's archive (tests/ci-apt-update
   # refreshes apt's lists from only the files that name that archive) and lets unprivileged
   # user namespaces start, which the link fetcher's sandbox needs and its tests require here.
+  # It then starts the runner user's systemd manager (loginctl enable-linger), waits at most 30
+  # seconds for systemctl --user to answer, and sets XDG_RUNTIME_DIR and AGENT_TEAM_LIVE_SYSTEMD=1
+  # for the steps after, so tests/run rust runs the Linux adapter's live service case against it;
+  # a manager that never answers fails the step.
   # Then the lease's Quint spec (tests/lease-spec: quint typecheck, and quint verify with Apalache
   # on each invariant in a run of its own, as many at once as the runner has CPUs): on a pull
   # request only when a change reaches a lease path (tests/lease-spec --changed), installing Java,
@@ -488,6 +494,26 @@ jobs:
           sudo apt-get -o Acquire::Retries=5 install -y --no-install-recommends bubblewrap
           sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
           bwrap --version
+      - name: Start the runner user's systemd manager for the live service case
+        run: |
+          if [[ -n ${RUST_BASE:-} ]]; then
+            paths=$(tests/run rust --changed "$RUST_BASE" --list)
+            [[ -n $paths ]] || exit 0
+          fi
+          user=$(id -un)
+          runtime=/run/user/$(id -u)
+          sudo loginctl enable-linger "$user"
+          for _ in $(seq 60); do
+            if XDG_RUNTIME_DIR=$runtime systemctl --user show -p Version 2>"$RUNNER_TEMP/systemctl.err"; then
+              echo "XDG_RUNTIME_DIR=$runtime" >>"$GITHUB_ENV"
+              echo "AGENT_TEAM_LIVE_SYSTEMD=1" >>"$GITHUB_ENV"
+              exit 0
+            fi
+            sleep 0.5
+          done
+          cat "$RUNNER_TEMP/systemctl.err" >&2
+          echo "::error::no systemd user manager answered for $user within 30 s"
+          exit 1
       - name: Check what the change reaches
         if: github.event_name != 'workflow_dispatch'
         run: tests/run rust --changed "$RUST_BASE"

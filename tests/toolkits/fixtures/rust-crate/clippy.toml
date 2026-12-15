@@ -1,4 +1,5 @@
-# A test may unwrap, expect and panic: a failed test is the point there, unlike in the core.
+# A test may unwrap, expect, panic and index: a failed test is the point there, unlike in the core.
 allow-unwrap-in-tests = true
 allow-expect-in-tests = true
 allow-panic-in-tests = true
+allow-indexing-slicing-in-tests = true
