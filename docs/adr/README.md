@@ -1,7 +1,8 @@
 # Architecture decisions
 
 The team's decisions that reach across its code, each in a file of its own, read before a plan and checked by `tests/adr.bats`.
-Every file here but this one is an ADR, named `NNNN-kebab-title.md`.
+Every file here but this one is an ADR.
+An ADR from 0001 to 0030 is named `NNNN-kebab-title.md`; every newer one is named `YYYY-MM-DD-kebab-title.md`, for the day its author adds it, so the folder lists the ADRs from oldest to newest and two branches that each add one take the same name only when they pick the same slug on the same day.
 
 An ADR records one decision that clears a three-part bar: it is hard to reverse, it is surprising without its context, and it settled a real trade-off.
 A decision that fails the bar lives where it applies: a script's header, `docs/rust-core.md`, or a line of `CONTEXT.md`.
@@ -15,7 +16,7 @@ kind: adr
 describes: [<each path it governs, a file or a directory ending in />]
 verified: YYYY-MM-DD
 sources: [<ids, as strings>]
-status: accepted | proposed | superseded by NNNN
+status: accepted | proposed | superseded by <NNNN, or the newer ADR's name without .md>
 ---
 
 # <the decision as a sentence>
@@ -33,13 +34,19 @@ status: accepted | proposed | superseded by NNNN
 - An ADR quotes nobody, and holds no Discord id, no address and no name but Daniel's, since this repository is public.
 - Each sentence is on its own line.
 
-## Numbers and superseding
+## Names and superseding
 
-Numbers are taken in order from 0001 and never reused.
-A decision that changes an ADR is a new ADR, whose `## Superseded` section links the one it replaces; the old one stays, its `status` set to `superseded by NNNN`.
-A decision of `docs/rust-core.md`'s decisions index may have its home in an ADR, as that doc's "How it is kept" says.
+The numbered ADRs, 0001 to 0030, keep their names and numbers, which were taken in order and are never reused.
+A new ADR has no number: its name is the day it is added and a slug (`2026-12-16-a-fetch-runs-in-bubblewrap.md`), the date a real one, the slug kebab-case and the slug of no other ADR.
+It has no row in the list below, which is closed, so no two branches edit the same line.
+A document cites an ADR by a link to its file, as `[ADR 2026-12-16-a-fetch-runs-in-bubblewrap](adr/2026-12-16-a-fetch-runs-in-bubblewrap.md)`, and a numbered one by its number too (`ADR 0030`).
+To read the newer ones with their titles, from the repository's root: `awk 'FNR > 1 && /^# / { print FILENAME ": " substr($0, 3); nextfile }' docs/adr/2*.md`.
+A decision that changes an ADR is a new ADR, whose `## Superseded` section links the one it replaces; the old one stays, its `status` set to `superseded by` the new one's number, or its name without `.md`.
+A decision of `docs/rust-core.md`'s decisions index may have its home in an ADR, as that doc's "How it is kept" says, and the index's "Lands in" cell links it as `[ADR <number or name>](adr/<file>)`.
 
 ## Decisions
+
+The numbered ADRs, 0001 to 0030.
 
 - [0001: One log: the ledger is the only truth](0001-one-log.md) - every other store is a projection replay rebuilds, or a metric declared outside the truth
 - [0002: Typed machines: every stateful thing has a table the engine checks](0002-typed-machines.md) - stored or derived, checked on every append and by replay
@@ -71,4 +78,3 @@ A decision of `docs/rust-core.md`'s decisions index may have its home in an ADR,
 - [0028: A machine judges a lease stale from its own readings, never from the holder's clock](0028-a-machine-judges-a-lease-stale-from-its-own-readings.md) - a running count of how long the same lease commit has stood, so no clock's jump makes a live holder stale
 - [0029: The workspace is unix-only until Windows is planned, and `teamd`'s `main.rs` is its one composition root](0029-the-workspace-is-unix-only-until-windows-is-planned.md) - the binaries, the adapters and `team-api` may use what only a unix has directly, while the core and the model still go through a port
 - [0030: A proposal's body lives in a write-once file named by its sha256, and the ledger names that hash](0030-a-proposals-body-lives-in-a-write-once-file-named-by-its-hash.md) - the ledger says which body a proposal has and grows by a line per edit, and a body changed by hand is a detected fault
-- [0031: An image leaves a fetch's sandbox as raw pixels, and the team's own code writes the file a session opens](0031-an-image-leaves-a-fetchs-sandbox-as-raw-pixels.md) - ffmpeg prints a still's pixels in a stage with no network, and `fetch-sites` checks them and writes the PNG, so no file a site chose reaches a session's image reader

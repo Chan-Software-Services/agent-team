@@ -210,7 +210,7 @@ impl Reel<'_> {
 
 fn reel_shared(share: &Link, runs: &mut Runs<'_>) -> Result<Link, Failure> {
     let reach = Reach::of(Kind::Reel);
-    let stage = curl::redirect(reach, SHARE_LIMIT, curl::AS_CHROME, share);
+    let stage = curl::redirect(reach, SHARE_LIMIT, curl::user_agent(share), share);
     let ran = runs.run(&stage)?;
     let host = share.host().clone();
     match curl::redirected(&ran, &stage, share)? {

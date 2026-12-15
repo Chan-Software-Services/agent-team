@@ -14,8 +14,8 @@ pub const AS_ITSELF: &str = "link-fetcher/1";
 #[must_use]
 pub fn user_agent(link: &Link) -> &'static str {
     match link.place() {
-        Place::Arxiv { .. } | Place::Doi | Place::Repository { .. } => AS_ITSELF,
-        Place::Reel { .. } | Place::ReelShare | Place::Video { .. } | Place::Web => AS_CHROME,
+        Place::Arxiv { .. } | Place::Doi | Place::ReelShare | Place::Repository { .. } => AS_ITSELF,
+        Place::Reel { .. } | Place::Video { .. } | Place::Web => AS_CHROME,
     }
 }
 

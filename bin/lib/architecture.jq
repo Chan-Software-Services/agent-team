@@ -276,7 +276,7 @@ def architecture_digest($in):
     | [$touched | to_entries[] | .key as $path | ($path | architecture_row($map)) as $row
         | {path: $path, window: .value, days_30: ($month[$path] // 0), step: $row.step, in: ($path | architecture_in_scope($row))}] as $files
     | [$files[] | select(.in | not) | .path] as $out
-    | [$cards[] | select(.kind == "adr") | (.file | capture("^(?<number>[0-9]{4})-")) as $name
+    | [$cards[] | select(.kind == "adr") | (.file | if test("^[0-9]{4}-[0-9]{2}-[0-9]{2}-") then {number: sub("\\.md$"; "")} else capture("^(?<number>[0-9]{4})-") end) as $name
         | {number: $name.number, title: (first(.lines[] | select(startswith("# ")) | ltrimstr("# ")) // null),
            status: (.keys.status // null), describes: (.keys.describes // "" | architecture_list)}] as $adrs
     | def counts: {commits: length, fixes: map(select(.subject | startswith("fix"))) | length};

@@ -328,12 +328,13 @@ units() {
   assert_equal "$(stat -c %a "$token")" 600
   # teamd's unit gives systemd the stop limit, so its drain is not killed.
   grep -qx 'TimeoutStopSec=330' "$(units)/agent-team-teamd.service"
-  # The door's unit runs the checkout's door-discord serve on the team home, with no watchdog and
-  # no stop limit.
+  # The door's unit runs the checkout's door-discord serve on the team home and teamd's runtime
+  # directory, with no watchdog and no stop limit.
   local door
   door=$(units)/agent-team-door-discord.service
   grep -qx "ExecStart=$REPO_ROOT/target/release/door-discord serve" "$door"
   grep -qxF "Environment=\"TEAM_HOME=$TEAM_HOME\"" "$door"
+  grep -qxF "Environment=\"TEAM_RUNTIME_DIR=$XDG_RUNTIME_DIR/agent-team\"" "$door"
   grep -qx 'Type=exec' "$door"
   run grep -c '^Watchdog\|^Environment="PATH=\|^TimeoutStopSec' "$door"
   assert_equal "$output" 0
@@ -371,6 +372,19 @@ units() {
   assert_equal "$status" 0
   assert_equal "${lines[1]}" "door-discord's unit rewritten and door-discord restarted"
   grep -qx "ExecStart=$REPO_ROOT/target/release/door-discord serve" "$door"
+  # A door's unit from before it was told teamd's runtime directory, with TEAM_HOME alone, is
+  # rewritten and its door restarted, and then it is current.
+  sed -i '/^Environment="TEAM_RUNTIME_DIR=/d' "$door"
+  : >"$STUB_CALLS/systemctl.log"
+  run --separate-stderr env TEAM_HOME="$TEAM_HOME" "$TEAMD_FOR_TESTS" service ensure
+  assert_equal "$status" 0
+  assert_equal "${lines[1]}" "door-discord's unit rewritten and door-discord restarted"
+  assert_equal "$(stub_calls systemctl | grep -E '"(enable|start|restart)"')" "$(printf '%s\n' \
+    '["--user","enable","agent-team-door-discord.service"]' '["--user","restart","agent-team-door-discord.service"]')"
+  grep -qxF "Environment=\"TEAM_RUNTIME_DIR=$XDG_RUNTIME_DIR/agent-team\"" "$door"
+  run --separate-stderr env TEAM_HOME="$TEAM_HOME" "$TEAMD_FOR_TESTS" service ensure
+  assert_equal "$status" 0
+  assert_equal "${lines[1]}" "door-discord is running and current"
 }
 
 @test "teamd service ensure with no door-discord binary ensures teamd, names the door's build as the fix and installs no door" {
