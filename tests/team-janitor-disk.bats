@@ -903,6 +903,8 @@ seven_dirs() {
   rust_dir 1 deep 400 $((6 * 1440))
   mkdir -p "$(rust_path 1 deep)/build/pkg"
   echo new >"$(rust_path 1 deep)/build/pkg/new"
+  # Aged with touch -d too, so the file is built just now on the clock the test runs under.
+  find "$(rust_path 1 deep)/build" -exec touch -d '1 minute ago' {} +
 }
 
 @test "over its cap, team-janitor disk trims Rust build output to 80% of it, oldest build first, keeping what was built in the last 2 hours" {

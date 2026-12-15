@@ -66,7 +66,7 @@ Why a size cap on every run, over a weekly trim or a doctor warning alone: a wee
 
 Each worktree builds Rust into its own `target/` directory, and one cold build of the team's workspace wrote about 17 GiB there before the profile change.
 The workspace's dev profile keeps line tables alone of the debug info, which cuts a build's bytes to about a third; the sweep holds what remains to a cap.
-Worktrees share compiled code through `sccache`'s content-addressed cache, never one shared target directory: two checkouts of one workspace sharing a `CARGO_TARGET_DIR` run each other's builds.
+Worktrees share compiled code through `sccache`'s content-addressed cache, never one shared target directory: two checkouts of one workspace sharing a target directory run each other's builds.
 
 - **Where**: the pool slots that exist, never a primary checkout, of each registered project whose `toolkits` hold `rust` (`team project --find toolkits rust`), today agent-team alone.
   Another project's build output is never read or trimmed.
