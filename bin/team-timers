@@ -349,8 +349,9 @@
 #                     stopped after 120 s, killed 10 s later ("tmp: failed: timed out after 120 s").
 #              disk   On the holder, after the tmp step, every run, with no setting: team-janitor
 #                     disk, which empties the job tmp of each team session nothing will wake again
-#                     or that has been quiet for a day, and trims the Go build cache to 8 GiB once it
-#                     passes 10 GiB (bin/team-janitor's header and sops/disk.md say how). Each line
+#                     or that has been quiet for a day, trims the Go build cache to 8 GiB once it passes
+#                     10 GiB, and trims the worktrees' Rust build output to 32 GiB once it passes
+#                     40 GiB (bin/team-janitor's header and sops/disk.md say how). Each line
 #                     it prints is logged ("disk: cleared the job tmp of T422's builder 0f178ea8
 #                     (9.5 GiB; done and idle 26 h)"), and a quiet run logs nothing. A team-janitor
 #                     disk that fails (a clearing or a trim, a session list or ledger it cannot

@@ -65,7 +65,7 @@ Why a size cap on every run, over a weekly trim or a doctor warning alone: a wee
 ## Rust build output
 
 Each worktree builds Rust into its own `target/` directory, and one cold build of the team's workspace wrote about 17 GiB there before the profile change.
-The workspace's dev profile keeps line tables alone of the debug info, which cuts a build's bytes to about a third; the sweep holds what remains to a cap.
+The workspace's dev profile keeps line tables alone of the debug info, which cut a cold test build measured at 17.0 GiB to 7.3 GiB; the sweep holds what remains to a cap.
 Worktrees share compiled code through `sccache`'s content-addressed cache, never one shared target directory: two checkouts of one workspace sharing a target directory run each other's builds.
 
 - **Where**: the pool slots that exist, never a primary checkout, of each registered project whose `toolkits` hold `rust` (`team project --find toolkits rust`), today agent-team alone.
@@ -88,7 +88,7 @@ Worktrees share compiled code through `sccache`'s content-addressed cache, never
   A registry that cannot be read fails the Rust part alone: `team-janitor: cannot read the project registry: <its first error line>`, nothing trimmed, the job and Go parts having run.
 - When what is left is still over the cap, every older entry gone, the run says so once a local day, which is no failure.
 
-Why 40 GiB: a cold test build is about 5 to 6 GiB after the profile change, so five builders building at once fit under 32 GiB whole, while the 141 GiB a machine once held could not happen; Go's 10 GiB cap is for one shared cache, this is a working copy per active task.
+Why 40 GiB: a cold test build is 7.3 GiB after the profile change, so five builders building at once hold 36.5 GiB, under the cap, while the 141 GiB a machine once held could not happen; Go's 10 GiB cap is for one shared cache, this is a working copy per active task.
 Why 2 hours: a builder's edit-build loop rebuilds within minutes, so a profile directory untouched for 2 hours is one whose task is waiting (on CI, a review, an answer), which costs one rebuild when it resumes.
 Why whole profile directories: cargo reads a profile's `deps`, `build` and `incremental` directories together, so a half-removed one only makes it rebuild, and `sccache` makes the rebuild cheap.
 
