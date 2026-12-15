@@ -133,6 +133,29 @@ then, once the checks pass on its merge: merge ask: $url at $sha; the review fou
   assert_equal "$(outside_calls)" ""
 }
 
+@test "--ci's wait ending as a conflict prints the builder-merge-base step, never a fix round, and logs no ci" {
+  on_origin one.txt "dev's own text"
+  reviewing "$sha"
+  pr_on_github "$sha" 3
+  live b0000001 120000
+  sends_verdict reviewer pass "$url"
+  ci_wait_ends passed "$sha"
+  run_bin -0 --separate-stderr team-next T7 --report "$id"
+  ci_wait_ends conflict "$sha" 1 "team-ci-wait: $url conflicts with main at ${sha:0:7}, so no workflow ran its required checks test: merge main into the branch, then wait on the new head's checks"
+  run_bin -0 --separate-stderr team-next T7 --ci
+  assert_equal "$output" \
+    "merge base: $url is 3 behind main and conflicts on one.txt, so it merges main first (step 6): render team-brief T7 builder-merge-base, send its path to T7-builder (b0000001, 120k) and log team-log T7 resumed brief=<its file name without .md>, which holds team-sweep's merge-due"
+  assert_equal "$(ci_logged)" ""
+  [[ ! -e $TEAM_HOME/tasks/T7/ci-${sha:0:8}.md ]]
+  # Past 250k, the holder stows and a fresh builder takes the brief.
+  live b0000001 260000
+  run_bin -0 --separate-stderr team-next T7 --ci
+  assert_equal "$output" \
+    "merge base: $url is 3 behind main and conflicts on one.txt, so it merges main first (step 6): send T7 STOW to T7-builder (b0000001, 260k), then launch a fresh builder on team-brief T7 builder-merge-base"
+  assert_equal "$(ci_logged)" ""
+  assert_equal "$(outside_calls)" ""
+}
+
 @test "--ci on a base with a merge queue gives a PR only behind it the merge line, with no catch-up, and a conflict the builder-merge-base step" {
   # shellcheck disable=SC2030,SC2031 # each test is a subshell of its own, and sets it for its stub
   export GH_QUEUE=1
