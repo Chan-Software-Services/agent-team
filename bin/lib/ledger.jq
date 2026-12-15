@@ -1455,21 +1455,32 @@ def bypass_text($on):
     then "has bypass actors that cannot be read, so who may merge past its required checks is not known"
     else "lets \(.actors | join(", ")) merge past its required checks" end;
 
+# Whether a failure entry of team-ci-wait's is a job that has not completed, so no failure of any
+# class: infrastructure of kind queued or stuck (waiting for a runner, or started and silent) or
+# missing (not reported while a workflow run there was open). team-ci-wait lists them when its own
+# clock ran out first, but the run may go on and pass, so a PR the queue merges after is no merge
+# over a failure, and one it drops on its check timeout is one to enqueue again.
+def pending_job:
+  .class == "infrastructure" and (.kind | IN("queued", "stuck", "missing"));
+# A list of failure entries without its jobs not completed.
+def completed_failures:
+  map(select(pending_job | not));
+
 # Whether the merge queue dropped a PR for a runner backlog, a dequeued event or team-land's result
-# as input (its reason and failed): no failure of the PR's own (class pr) and no rules failure, and
-# either the reason is checks_timed_out, the queue's check timeout, whatever follows a ";", or at
-# least one failure is infrastructure of kind queued or missing and every other is one too or a
-# roll-up. The checks waited on runners, so a plain run again meets the same wait.
+# as input (its reason and failed): no rules failure, and either a job not completed (pending_job)
+# stands in the list, which beats a failure of the PR's own listed beside it, since the trial run
+# was still going when the queue gave up and the next run shows whether that failure holds, or the
+# reason is checks_timed_out, the queue's check timeout, whatever follows a ";", with no failure of
+# the PR's own. The checks waited on runners, so a plain run again meets the same wait.
 def runner_backlog:
-  def waited: .class == "infrastructure" and (.kind | IN("queued", "missing"));
   (.failed // []) as $f
-  | (any($f[]; .class | IN("pr", "rules")) | not)
-    and (((.reason // "") | split(";") | .[0]) == "checks_timed_out"
-      or (any($f[]; waited) and all($f[]; waited or .class == "rollup")));
+  | (any($f[]; .class == "rules") | not)
+    and (any($f[]; pending_job)
+      or (((.reason // "") | split(";") | .[0]) == "checks_timed_out" and (any($f[]; .class == "pr") | not)));
 # The next step after such a drop, the one team-merge, team-next --ci and team-sweep's merge-due
 # name, $merge being what team-merge is given (merge_args).
 def runner_step($repo; $merge):
-  "the runners are behind, with nothing of the PR's to fix: tell Daniel, who may raise the check timeout of \($repo)'s merge queue while the backlog stands, and run team-merge \($merge) again once they say the runners are back";
+  "the queue gave up waiting on checks the runners had not run: tell Daniel, who may raise the check timeout of \($repo)'s merge queue while the backlog stands, and run team-merge \($merge) again once they say the runners are back";
 
 # One line for each failure of a list (the input) a PR merged over, as team-land and team-merge say
 # them: "  <name> failed[ as <class>][ (<step>)][: <link>]", or "was not reported" for a check that
@@ -1490,7 +1501,7 @@ def merged_over_lines:
 # no PR), the PR left the queue with no team-merge to log its dequeued, a push having dropped it,
 # and it is null.
 # round_due says the queue dropped the PR for a failure of its own on the trial merge (a failed of
-# class pr) with no pr event of the URL and no review of the task since: the head passed what the
+# class pr, with no job not completed beside it: runner_backlog) with no pr event of the URL and no review of the task since: the head passed what the
 # trial merge failed, so it is the builder's merge-base round, then a rereview, never a second
 # enqueue of the same head; beside a rules failure too, since the queue cancels the rest of a trial
 # commit it gives up, so a roll-up whose shards it cancelled reads as the rules' once no run is
@@ -1501,7 +1512,7 @@ def merged_over_lines:
 # runs there, so the fix is the base's rules or a workflow's merge_group trigger, then a
 # team-merge, whose queued ends it.
 # runners_due says the queue dropped the PR for a runner backlog (runner_backlog), with no pr event
-# of the URL and no review of the task since: nothing of the PR's is to fix, so team-merge runs
+# of the URL and no review of the task since: the trial run did not finish, so team-merge runs
 # again once the runners are back, and its queued ends it.
 def queue_state($url):
   ($url | rtrimstr("/")) as $u
@@ -1515,7 +1526,7 @@ def queue_state($url):
         if any($since[]; (.head | type) == "string" and (same_head(.head; $e.head) | not)) then null
         else {state: "queued", since: $e.ts, head: $e.head} end
       elif $e.event == "dequeued" then
-        ($since == [] and any($e.failed[]?; .class == "pr")) as $round
+        ($since == [] and any($e.failed[]?; .class == "pr") and ($e | runner_backlog | not)) as $round
         | {state: "dequeued", since: $e.ts, reason: $e.reason, head: $e.head, failed: ($e.failed // []),
            round_due: $round, rules_due: ($since == [] and ($round | not) and any($e.failed[]?; .class == "rules")),
            runners_due: ($since == [] and ($e | runner_backlog))}

@@ -336,6 +336,35 @@ team-land: $url merged as 0e0e0e0
   assert_contains "$output" "  test failed (Run tests): https://github.com/owner/proj/actions/runs/7001/job/97001"
 }
 
+# Conventioner's trial run of 2026-12-15: its jobs waited for runners past team-ci-wait's queued
+# clock, which ended that wait failed, and then took them and passed, so the queue merged the PR.
+@test "through the real team-ci-wait, a PR the queue merges while its trial commit's jobs were still queued, past the queued clock, ends merged plainly: a job not completed is no failure" {
+  rules_require backend e2e
+  pr_at 0 OPEN
+  pr_at 1 OPEN "$t1"
+  trial_checks 1 "$t1" "$(check_run backend completed success 7001 97002)" "$(check_run "e2e shard 1/2" queued '' 7001 97011)"
+  trial_runs 1 "$t1" 7001:Test:queued
+  pr_at 14 MERGED
+  TEAM_CI_WAIT_QUEUED_SECONDS=60 run_bin team-land "$url" "$head"
+  assert_equal "$status" 0
+  assert_contains "$output" "  infrastructure: e2e shard 1/2 is still queued after"
+  assert_equal "$(end_json)" "[\"merged\",\"$merge\",null,[]]"
+  [[ $output != *"merged-over-failure"* ]]
+}
+
+@test "a PR the queue merges after the wait ended failed on a job of its own that completed, beside a job still queued, ends merged-over-failure naming the completed job alone" {
+  pr_at 0 OPEN
+  pr_at 1 OPEN "$t1"
+  trial_checks 1 "$t1" "$(check_run test completed failure 7001 97001)" "$(check_run data queued '' 7001 97002)"
+  trial_runs 1 "$t1" 7001:Test:queued
+  job 97001 "Set up job=success" "Run tests=failure"
+  pr_at 14 MERGED
+  TEAM_CI_WAIT_QUEUED_SECONDS=60 run_bin team-land "$url" "$head"
+  assert_equal "$status" 0
+  assert_equal "$(end_json)" "[\"merged\",\"$merge\",\"merged-over-failure: the checks of its own trial commit 5e5e5e5 failed: test\",[{\"name\":\"test\",\"class\":\"pr\",\"kind\":\"failed\",\"link\":\"https://github.com/owner/proj/actions/runs/7001/job/97001\",\"step\":\"Run tests\"}]]"
+  [[ $output != *"data failed"* ]]
+}
+
 @test "a PR whose first trial commit failed for another PR's change, rebuilt onto a second that passes, merges plainly with no merged-over-failure" {
   pr_at 0 OPEN
   pr_at 1 OPEN "$t1"

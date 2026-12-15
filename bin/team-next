@@ -403,7 +403,8 @@
 # builder-merge-base brief for the holder under the mark, else a fresh builder, after the holder's STOW
 # when it is live, with "conflicts on <files>" after the behind count for a conflict, or "(whether
 # the merge is clean is not known: <why>)" when the fetch or git fails. A PR the merge queue dropped
-# for a failure of its own on the trial merge that no pr event of its URL and no review of the task
+# for a failure of its own on the trial merge, with no job not completed beside it (runner_backlog),
+# that no pr event of its URL and no review of the task
 # followed (queue_state's round_due in bin/lib/ledger.jq) gets that brief's step too, whatever its
 # base: "merge base: <url> failed <checks> on the merge queue's trial merge, which dropped it at
 # <ts>, so the builder fixes it on the branch (step 6): ...", never the merge line, which would
@@ -419,8 +420,8 @@
 # bin/lib/ledger.jq), never the merge line nor the merge-base step, since the trial merge cannot be
 # judged until every required check runs there. A PR the merge queue dropped for a runner backlog,
 # with no pr event of its URL and no review of the task since (queue_state's runners_due), gets
-# "merge runners: <url> was dropped by the merge queue at <ts>: the runners are behind, with
-# nothing of the PR's to fix: tell Daniel, who may raise the check timeout of <repo>'s merge queue
+# "merge runners: <url> was dropped by the merge queue at <ts>: the queue gave up waiting on
+# checks the runners had not run: tell Daniel, who may raise the check timeout of <repo>'s merge queue
 # while the backlog stands, and run team-merge T<n> again once they say the runners are back" (the
 # step as team-merge words it, runner_step in bin/lib/ledger.jq) where the merge line would be,
 # behind its base on a base with a merge queue too; the builder-merge-base step above comes first,
