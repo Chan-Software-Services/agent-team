@@ -193,7 +193,7 @@ describe("the media command's usage", () => {
       [["frobnicate"], "media: no command frobnicate; media --help shows the usage"],
       [["new", "quiz"], "media: this command takes <kind> <slug>; media --help shows the usage"],
       [["status", "quiz/a", "quiz/b"], "media: this command takes <piece>; media --help shows the usage"],
-      [["new", "poem", "sonnets"], "media: no kind poem in poem/sonnets; a piece is <kind>/<slug>, its kind one of quiz"],
+      [["new", "poem", "sonnets"], "media: no kind poem in poem/sonnets; a piece is <kind>/<slug>, its kind one of explainer, quiz"],
       [["new", "quiz", "Big_Planets"], 'media: quiz/Big_Planets is not a piece\'s name; its slug is a lowercase letter or digit, then up to 63 more of them or "-"'],
     ];
     for (const [args, message] of cases) {

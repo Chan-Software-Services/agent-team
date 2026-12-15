@@ -3,7 +3,7 @@
 Quizzes, interactive explainers and Manim videos that Daniel learns from, made in rounds with Daniel.
 Each round goes brief, an outline Daniel approves, a draft, the agent's check of its own render, Daniel's markup, a revision, and an export Daniel asks for.
 The `media` command (`scripts/media`) keeps each piece's files and rounds, checks a draft in headless Chromium and exports it; `docs/rounds.md` says how a session walks the rounds.
-This version makes quizzes, with the `making-a-quiz` skill and seven question types; explainers and videos come with later versions.
+This version makes quizzes, with the `making-a-quiz` skill and seven question types, and explainers, with the `making-an-explainer` skill; videos come with a later version.
 
 ## Words
 
@@ -40,31 +40,39 @@ The `making-a-quiz` skill takes over: it asks the brief's questions, writes the 
 Daniel marks what to change and presses "Send notes"; the session revises and checks again, round after round, until Daniel says to export.
 The export is `export/<slug>.html` in the piece's directory, one file that opens offline in any browser.
 
+For an explainer, Daniel asks for one the same way, as "make me an explainer on how binary search works, with a demo".
+The `making-an-explainer` skill takes over: it asks the brief's questions, writes an outline of sections and figures for Daniel to approve, and drafts `explainer.html` from the template with a table of its factual claims, each checked against a source.
+Its check refuses a draft until every claim is `supported`, then loads the page in Chromium at 1280x800 and 390x844, light and dark, and screenshots each state the draft's `states.json` names, such as a demo after a few clicks.
+The rounds of markup and the export are the quiz's.
+
 ## Rerun the worked examples
 
 Each kind has a worked example under `examples/`, a synthetic piece through two rounds, and `examples/rerun` walks it through every round step on a media home of its own, printing each step and ending with the export's path:
 
 ```
 ~/agent-team/toolkits/learning-media/examples/rerun quiz /tmp/learning-media-example
+~/agent-team/toolkits/learning-media/examples/rerun explainer /tmp/learning-media-example-explainer
 ```
 
-The media home must be outside this repository, and must not hold the example already; `media example quiz <media home>` alone copies the example in at its round 1 draft, to walk by hand.
+The media home must be outside this repository, and must not hold the example already; `media example <kind> <media home>` alone copies the example in at its round 1 draft, to walk by hand.
 
 ## What loads
 
 - No MCP server, no hook and no role file.
-- One skill, `making-a-quiz`, which Claude Code lists by its name and description and loads in full only when Daniel asks for a quiz.
-- `scripts/media` runs only when a session or Daniel calls it; its check of a quiz starts Playwright's headless Chromium for the check alone, and closes it.
+- Two skills, `making-a-quiz` and `making-an-explainer`, which Claude Code lists by their names and descriptions and loads in full only when Daniel asks for a quiz or an explainer.
+- `scripts/media` runs only when a session or Daniel calls it; its check of a draft starts Playwright's headless Chromium for the check alone, and closes it.
 
 ## What it costs
 
-- In the starting context of a session, the skill's name and description, under 300 characters.
+- In the starting context of a session, each skill's name and description, under 300 characters each.
 - A quiz's check takes about 5 seconds: the quiz taken right and wrong at 1280x800 and 390x844, and about 25 screenshots under the piece's `work/check/`, which the agent reads.
+- An explainer's check takes a few seconds: the page and each state of `states.json` at 1280x800 and 390x844, light and dark, as screenshots under the piece's `work/check/`.
 - No request leaves the machine: the built page loads nothing and stores nothing.
 
 ## Tests
 
 `tests/toolkits/learning-media.test.mjs` checks the plugin's layout and manifest, that it is not skills-only and no project lists it, `NOTICE.md`'s entries, this README's sections, the media home and its refusals, `new`, `status`'s next steps, `approve`, the round rules, the lock, a check stopped mid-way and `doctor`.
 `tests/toolkits/learning-media-quiz.test.mjs` checks each question type's validation and marking, the built page in Chromium (every type answered right and wrong, the keys, "Take again" reshuffling, no storage, no request and no overflow at 390 px), the self-check's failures, the steps from a passing check to the export, the quiz's worked example and its rerun to an export taken offline in Chromium, and the `making-a-quiz` skill.
+`tests/toolkits/learning-media-explainer.test.mjs` checks the template, the claims gate, the self-check's failures (a console or page error, any request, overflow at 390 px, a missing `<title>`, an `#anchor` to no element) and its screenshots of each state, the export, the explainer's worked example and its rerun to an export loaded offline, the `making-an-explainer` skill, and this README's and `NOTICE.md`'s explainer parts.
 `tests/toolkits/learning-media-review.test.mjs` checks the review server, its page and `media notes`.
 Run each with `node --test tests/toolkits/<name>.test.mjs`; the Chromium cases skip with the reason when Playwright's Chromium is not installed, and fail instead under `CI=true`.

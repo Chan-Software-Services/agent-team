@@ -14,6 +14,7 @@ import { existingHome, homePath, homeRefusal, MediaError, toolkitDir } from "./h
 import { withLock } from "./lock.mjs";
 import { allPieces, parsePiece, paths, readPiece, readText, writePiece } from "./piece.mjs";
 import { noteLine, readNotes } from "./review/notes.mjs";
+import { titleOf } from "./review/views.mjs";
 import { idleSeconds, reviewRecord, reviewUrl, serverRuns, startReview, stopReview } from "./review/review.mjs";
 import { checkOf, lookHeading, lookOf, lookWritten, nextStep, outlineState, sentNotes, unanswered } from "./rounds.mjs";
 
@@ -120,7 +121,9 @@ async function commandExample(args) {
     let title = piece.slug;
     for (const file of readdirSync(join(example, "round-1")).sort()) {
       copyFileSync(join(example, "round-1", file), join(build, "draft", file));
-      if (file.endsWith(".json") && title === piece.slug) title = readJson(join(example, "round-1", file)).title ?? title;
+      if (title !== piece.slug) continue;
+      if (file.endsWith(".json")) title = readJson(join(example, "round-1", file)).title ?? title;
+      else if (file.endsWith(".html")) title = titleOf(readFileSync(join(example, "round-1", file), "utf8")) || title;
     }
     writePiece(built, {
       format: 1,

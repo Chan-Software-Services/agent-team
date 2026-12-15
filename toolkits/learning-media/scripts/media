@@ -34,7 +34,7 @@
 // minutes); LEARNING_MEDIA_REVIEW_IDLE_SECONDS is how long the review server runs with no request
 // (default 14400, 4 hours).
 //
-// A piece is <kind>/<slug>: kind quiz (explainer and video come later), slug a lowercase letter
+// A piece is <kind>/<slug>: kind quiz or explainer (video comes later), slug a lowercase letter
 // or digit, then up to 63 more of them or "-".
 // Exit codes: 0 done, 1 refused or a check failed, 2 usage error.
 // docs/rounds.md holds the rounds, and README.md sets the media home up.

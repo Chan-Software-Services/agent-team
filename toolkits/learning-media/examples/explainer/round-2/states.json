@@ -1,0 +1,23 @@
+[
+  { "name": "first step", "actions": [{ "fill": ["#demo-target", "62"] }, { "click": "#demo-step" }] },
+  {
+    "name": "found",
+    "actions": [
+      { "fill": ["#demo-target", "62"] },
+      { "click": "#demo-step" },
+      { "click": "#demo-step" },
+      { "click": "#demo-step" },
+      { "click": "#demo-step" }
+    ]
+  },
+  {
+    "name": "not in the list",
+    "actions": [
+      { "fill": ["#demo-target", "40"] },
+      { "click": "#demo-step" },
+      { "click": "#demo-step" },
+      { "click": "#demo-step" },
+      { "click": "#demo-step" }
+    ]
+  }
+]

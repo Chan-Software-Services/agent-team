@@ -888,7 +888,7 @@ describe("the quiz's worked example", () => {
 
     const noKind = media(home, ["example", "film", home]);
     assert.equal(noKind.code, 2);
-    assert.match(noKind.err, /^media: no kind film in film\/example; a piece is <kind>\/<slug>, its kind one of quiz/);
+    assert.match(noKind.err, /^media: no kind film in film\/example; a piece is <kind>\/<slug>, its kind one of explainer, quiz/);
     const usage = media(home, ["example", "quiz"]);
     assert.deepEqual([usage.code, usage.err], [2, "media: this command takes <kind> <media home>; media --help shows the usage\n"]);
   });
