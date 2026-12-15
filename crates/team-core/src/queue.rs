@@ -376,8 +376,8 @@ impl Condition {
 
 /// What is wrong with the form of one `after` condition, or `None` when it is one of the forms
 /// `team queue check` reads: `T<n> merged`, `T<n> phase <k> merged`, `T<n> closed`, a
-/// `YYYY-MM-DD` date or a proposal's id. The one rule that `check` and the commands that write an
-/// `after` both use; whether the task or proposal it names exists is `check`'s alone.
+/// `YYYY-MM-DD` date or a proposal's id. The one rule that `check`, `propose` and `amend` (and `set`,
+/// through `amend`) use; whether the task or proposal it names exists is `check`'s alone.
 #[must_use]
 pub fn after_form(text: &str) -> Option<String> {
     (Condition::of(text) == Condition::Malformed).then(|| {
