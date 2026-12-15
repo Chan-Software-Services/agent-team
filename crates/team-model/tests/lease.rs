@@ -2,6 +2,7 @@
 #![allow(
     clippy::expect_used,
     clippy::panic,
+    clippy::string_slice,
     reason = "a test fails loudly on a fixture it cannot build"
 )]
 
