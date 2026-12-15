@@ -133,17 +133,18 @@
 #                      team's slice and the units below), else null
 #            sessions  whether the session list (claude agents --json) could be read
 #            tasks     per task with work here (a held worktree, a live team session, a running
-#                      team stack or a process in its slice), by number: {task, memory (bytes),
+#                      team stack or a process in its slice), by number: {task, memory (bytes,
+#                      its swap included), swap (bytes, its slice's, 0 with none read),
 #                      cpu (cores busy since the snapshot, null without one), cpu_nsec (its slice's
 #                      CPUUsageNSec, null off Linux or with no slice), sessions: [{id, role,
-#                      memory, cpu_seconds}], stacks: [{name, memory, cpu}]}. On Linux its
-#                      slice's working set and CPUUsageNSec (the CPU against the newest stored
+#                      memory, swap, cpu_seconds}], stacks: [{name, memory, cpu}]}. On Linux its
+#                      slice's working set plus swap and CPUUsageNSec (the CPU against the newest stored
 #                      reading's), plus the team processes outside the team's slice that are the
 #                      task's, plus its running team stacks (their task label); elsewhere, or with
 #                      no slice, every process that is the task's. A process is the task's when its
 #                      working directory is that task's held worktree or below it, or it descends
 #                      from one that is. A session's use is its scope's
-#                      (agent-team-T<n>-<id>.scope's working set and CPUUsageNSec, or
+#                      (agent-team-T<n>-<id>.scope's working set plus swap and CPUUsageNSec, or
 #                      agent-team-T<n>-<id>-<pid>.scope's while its process runs there, as place
 #                      says, and none while it is read in neither) on Linux, else
 #                      its process tree's memory (each process's as above: its proportional
@@ -152,7 +153,8 @@
 #                      it runs, whose cost is heavy:<kind>'s. A unit's working set is its cgroup's
 #                      (systemctl --user show's ControlGroup) memory.current less the reclaimable
 #                      page cache, memory.stat's file less shmem, never below 0
-#                      (bin/lib/working-set.awk), so cached reads never count as use; a unit whose
+#                      (bin/lib/working-set.awk), so cached reads never count as use, and its use
+#                      is that plus its swap, memory.swap.current (0 with none); a unit whose
 #                      cgroup cannot be read counts as off Linux.
 #            stacks    each running team or gate stack: {name, class, task, project (the
 #                      registered project of the held worktree it runs for, null for a gate's),
@@ -162,14 +164,14 @@
 #                      worktree label whether the gate runs a pipeline; null for a team stack)}
 #            heavy     the running heavy run, while a team-heavy holds the heavy-run lock: {pid (its
 #                      team-heavy's), memory (on Linux its scope's, agent-team-heavy-<pid>.scope's,
-#                      working set, else its tree's memory, each process's as above)}, else null
+#                      working set plus swap, else its tree's memory, each process's as above)}, else null
 #            gate      {running (a process works in a gate worktree, ~/.no-mistakes/worktrees/...),
-#                      memory, cpu_seconds}: on Linux the gate daemon unit's working set and
+#                      memory, cpu_seconds}: on Linux the gate daemon unit's working set plus swap and
 #                      CPUUsageNSec, else the processes in ~/.no-mistakes and their descendants
 #          Then the cost samples: what it saw running is kept in
 #          ~/.local/state/agent-team/capacity/live.json, and each item that ended appends one line
 #          {at, kind, peak_bytes, cpu_seconds, seconds, measure ("docker" for a stack, its docker
-#          stats use, else "working_set")} to costs.jsonl beside it: a session (session:<role>) the
+#          stats use, else "footprint", the working set plus the swap)} to costs.jsonl beside it: a session (session:<role>) the
 #          session list no longer has, its peak the highest use the readings saw and its CPU the
 #          last; a stack of a registered project (stack:<project>) Docker no longer runs, its peak
 #          the highest memory the readings saw; the gate (gate) once no pipeline runs, its peak the
@@ -236,7 +238,8 @@
 #          stack by registered project with a stack block, the gate, then every other kind
 #          costs.jsonl has (heavy:<kind>, which team-heavy writes). Its samples are the
 #          lines in their kind's measure: a stack's "docker" (or none, a line from before, since
-#          docker stats never counted page cache), every other kind's "working_set". From 5
+#          docker stats never counted page cache), every other kind's "footprint" or "working_set" (a line
+#          from before swap was counted). From 5
 #          samples the estimate is the 90th percentile (nearest rank) of the peaks of the last 20,
 #          plus 10%; before that the seed: session_gib, heavy_gib or gate_gib, and for a stack the
 #          sum of its services' mem_limits as the readings last saw it running (none before); but
@@ -996,10 +999,10 @@ read_settings() {
   [[ -z $problems ]] || die "$SETTINGS$problems"
 }
 
-# The units' use, {"<unit>": {WorkingSet, CPUUsageNSec}}, each a number or null, from systemctl
-# show's blocks of Id, ControlGroup and CPUUsageNSec on stdin: the working set of the unit's
-# cgroup (bin/lib/working-set.awk), null when it has none or its memory cannot be read, and the
-# CPU systemd reports, null for its "[not set]".
+# The units' use, {"<unit>": {WorkingSet, Swap, CPUUsageNSec}}, each a number or null, from
+# systemctl show's blocks of Id, ControlGroup and CPUUsageNSec on stdin: the working set and the
+# swap of the unit's cgroup (bin/lib/working-set.awk), null when it has none or its memory cannot
+# be read, and the CPU systemd reports, null for its "[not set]".
 unit_values() {
   local blocks sets
   blocks=$(jq -Rnc 'reduce inputs as $line ([{}]; if $line == "" then . + [{}] else .[-1] += {($line | sub("=.*$"; "")): ($line | sub("^[^=]*="; ""))} end)
@@ -1007,8 +1010,8 @@ unit_values() {
   sets=$(jq -r '.[] | [.Id, (.ControlGroup // "")] | @tsv' <<<"$blocks" |
     awk -F '\t' -v root="$ROOT" -f "$TEAM_LIB/working-set.awk")
   jq -n --argjson blocks "$blocks" --arg sets "$sets" '
-    ($sets | split("\n") | map(select(. != "") | split("\t") | {key: .[0], value: (.[1] | tonumber)}) | from_entries) as $sets
-    | $blocks | map({key: .Id, value: {WorkingSet: ($sets[.Id] // null),
+    ($sets | split("\n") | map(select(. != "") | split("\t") | {key: .[0], value: {set: (.[1] | tonumber), swap: (.[2] | tonumber)}}) | from_entries) as $sets
+    | $blocks | map({key: .Id, value: {WorkingSet: ($sets[.Id].set // null), Swap: ($sets[.Id].swap // null),
                                        CPUUsageNSec: (.CPUUsageNSec | if . != null and test("^[0-9]+$") then tonumber else null end)}})
     | from_entries'
 }

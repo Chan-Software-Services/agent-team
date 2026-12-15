@@ -232,6 +232,8 @@ fake_scopes() {
     mkdir -p "$dir"
     echo $((bytes + cache)) >"$dir/memory.current"
     printf 'anon %d\nfile %d\nshmem 0\n' "$bytes" "$cache" >"$dir/memory.stat"
+    # With SCOPE_SWAP set, each scope's cgroup also holds that much swap.
+    [[ -z ${SCOPE_SWAP:-} ]] || echo "$SCOPE_SWAP" >"$dir/memory.swap.current"
   done
   stub_script systemctl <<SH
 case \$2 in
@@ -292,7 +294,7 @@ costs() {
   assert_equal "$(costs | sed -n 3p)" '["heavy:true",3221225472,12.5]'
   run_bin -0 team-heavy status
   assert_equal "$output" free
-  assert_equal "$(jq -r .measure "$COSTS" | sort -u)" working_set
+  assert_equal "$(jq -r .measure "$COSTS" | sort -u)" footprint
 }
 
 @test "on Linux a run's peak is the highest working set its scope's samples saw, not its last" {
@@ -303,6 +305,16 @@ costs() {
     bash -c 'for ((i = 0; i < 200; i++)); do [[ -e $0 ]] && exit 0; sleep 0.1; done; exit 1' "$BATS_TEST_TMPDIR/looked"
   assert_equal "$stderr" ""
   assert_equal "$(costs)" '["heavy:tests-run",5368709120,1]'
+}
+
+@test "on Linux a run's peak counts its scope's swap with its working set" {
+  # The scope holds 3 GiB in use and 2 GiB swapped out: the run cost 5 GiB, not 3.
+  SCOPE_SWAP=2147483648 fake_scopes 3221225472 1000000000
+  run_bin -0 --separate-stderr team-heavy run --kind tests-run -- \
+    bash -c 'for ((i = 0; i < 200; i++)); do [[ -e $0 ]] && exit 0; sleep 0.1; done; exit 1' "$BATS_TEST_TMPDIR/looked"
+  assert_equal "$stderr" ""
+  assert_equal "$(costs)" '["heavy:tests-run",5368709120,1]'
+  assert_equal "$(jq -r .measure "$COSTS")" footprint
 }
 
 @test "on Linux a look still reading when the run ends keeps its sample" {

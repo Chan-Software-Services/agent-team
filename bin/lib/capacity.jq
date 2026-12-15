@@ -192,8 +192,8 @@ def capacity_units($in):
 
 # A reading of the machine's load with the team's use per task, from $in: machine_reading's input
 # and held (the worktrees held, [{task, project, worktree}], each path resolved), sessions (as
-# team_sessions reads them), units ({"<unit>": {WorkingSet, CPUUsageNSec}, each a number or null:
-# its cgroup's working set, bin/lib/working-set.awk's, and its CPU}, or null when the user manager
+# team_sessions reads them), units ({"<unit>": {WorkingSet, Swap, CPUUsageNSec}, each a number or
+# null: its cgroup's working set and swap, bin/lib/working-set.awk's, and its CPU}, or null when the user manager
 # did not answer or off Linux), gate_units (the
 # gate's daemon units), gate_root (~/.no-mistakes), heavy (the pid of the team-heavy that holds the
 # heavy-run lock, or null) and prior (the newest stored reading, or null).
@@ -203,20 +203,23 @@ def capacity_units($in):
 # every process in the slice. With no snapshot, no counter now or in prior, it is machine_reading's.
 # Each process is a task's when its directory is that task's held worktree or below it, or it
 # descends from one that is, the nearest one deciding; on Linux one in a task's slice is counted
-# by the slice's working set and CPUUsageNSec instead. A session's use is its scope's on Linux
+# by the slice's working set plus swap and CPUUsageNSec instead. A session's use is its scope's on Linux
 # (session_scope's, when it has one),
 # else its process tree's (the session and its descendants, but a heavy run's team-heavy and what
 # it runs, whose cost is heavy:<kind>'s). The running heavy run's use is its scope's
 # (agent-team-heavy-<pid>.scope) on Linux, else the tree of its team-heavy. The gate runs a
 # pipeline while a process works in one of its worktrees (gate_root/worktrees/...); its use is its
 # daemon unit's on Linux, else the tree of the processes in gate_root. A unit's use is its working
-# set; one whose working set is null counts as off Linux, by its processes' memory (their kib). A
+# set plus its swap (its footprint, unit_footprint); one whose working set is null counts as off
+# Linux, by its processes' memory (their kib). Each task's and session's item carries swap (bytes,
+# the unit's swap, 0 with none read), memory including it. A
 # gate stack is in use (in_use) while a process works in its worktree, the gate run's (with no
 # worktree label, while the gate runs a pipeline); a team stack's in_use is null.
 def capacity_reading($in):
   def gib_bytes: . * 1024;
   def under($path): . as $cwd | $cwd != "" and ($cwd == $path or ($cwd | startswith($path + "/")));
   def unit($name): ($in.units // {})[$name] // {};
+  def unit_footprint: if .WorkingSet != null then .WorkingSet + (.Swap // 0) else null end;
   machine_reading($in) as $base
   | proc_cgroups($in) as $cgroups
   | ($in.held | sort_by(-(.worktree | length))) as $held
@@ -251,7 +254,7 @@ def capacity_reading($in):
      | ([$tree[] | $by_pid[.].kib // 0] | add | gib_bytes) as $tree_memory
      | ([$tree[] | $by_pid[.].seconds // 0] | add) as $tree_seconds
      | (first(session_scope($cgroups) | unit(.)) // {}) as $scope
-     | {id, task, role, memory: ($scope.WorkingSet // $tree_memory),
+     | {id, task, role, memory: (($scope | unit_footprint) // $tree_memory), swap: (if $scope.WorkingSet != null then $scope.Swap // 0 else 0 end),
         cpu_seconds: (if $scope.CPUUsageNSec != null then $scope.CPUUsageNSec / 1e9 else $tree_seconds end | hundredths)}]
     as $sessions
   | [$in.stacks.projects // [] | .[] | select((.class == "team" or .class == "gate") and .memory_bytes != null)
@@ -271,7 +274,8 @@ def capacity_reading($in):
      | ([$mine[].memory] | add // 0) as $stacks_memory
      | ([$mine[].cpu] | add // 0) as $stacks_cpu
      | {task: $task,
-        memory: ((if $slice.WorkingSet != null then $slice.WorkingSet + ([$outside[].kib] | add // 0 | gib_bytes)
+        swap: (if $slice.WorkingSet != null then $slice.Swap // 0 else 0 end),
+        memory: ((if $slice.WorkingSet != null then ($slice | unit_footprint) + ([$outside[].kib] | add // 0 | gib_bytes)
                   else [$all[].kib] | add // 0 | gib_bytes end) + $stacks_memory),
         cpu: (if $timed | not then null
               else ((if $slice.CPUUsageNSec != null and $prior_read then
@@ -287,7 +291,7 @@ def capacity_reading($in):
   | (if $in.heavy == null then null
      else unit("agent-team-heavy-\($in.heavy).scope") as $scope
        | [limit(4096; $in.heavy | tostring | recurse($kids[.] // [] | .[]))] as $tree
-       | {pid: $in.heavy, memory: ($scope.WorkingSet // ([$tree[] | $by_pid[.].kib // 0] | add | gib_bytes))} end) as $heavy
+       | {pid: $in.heavy, memory: (($scope | unit_footprint) // ([$tree[] | $by_pid[.].kib // 0] | add | gib_bytes))} end) as $heavy
   | (first($in.gate_units[] | unit(.) | select(.WorkingSet != null)) // {}) as $daemon
   | [$procs[] | select(.gate)] as $gate_procs
   | $base
@@ -299,7 +303,7 @@ def capacity_reading($in):
        stacks: [$stacks[] | .cpu |= hundredths],
        heavy: $heavy,
        gate: {running: any($procs[]; .cwd | under($in.gate_root + "/worktrees")),
-              memory: ($daemon.WorkingSet // ([$gate_procs[].kib] | add // 0 | gib_bytes)),
+              memory: (($daemon | unit_footprint) // ([$gate_procs[].kib] | add // 0 | gib_bytes)),
               cpu_seconds: (if $daemon.CPUUsageNSec != null then $daemon.CPUUsageNSec / 1e9
                             else [$gate_procs[].seconds] | add // 0 end | hundredths)}};
 
@@ -310,25 +314,27 @@ def capacity_reading($in):
 # "stack:<project>", first, last, peak, cpu_seconds, its CPU summed over the readings that saw it
 # 15 minutes apart at most}), the gate while it runs a pipeline ({first, last, peak, cpu_first,
 # cpu_seconds, measure}) and each project's stack limits as last seen running (limits). A peak is
-# the highest use the readings saw, a session's and the gate's in the working set (measure:
-# "working_set"; one kept without it, from before, starts again at this reading's use). A session
+# the highest use the readings saw, a session's and the gate's in the footprint, the working set
+# plus the swap (measure: "footprint"; one kept with measure "working_set", from before swap was
+# counted, keeps its peak, which this reading's footprint raises, and one kept with no measure,
+# from before the working set, starts again at this reading's use). A session
 # the session list no longer has, a stack Docker no longer runs and a gate no longer running a
 # pipeline end, each one cost line {at, kind, peak_bytes, cpu_seconds, seconds, measure},
 # seconds from the first reading that saw it to the last, measure "docker" for a stack (docker
-# stats' use) and "working_set" for the rest; what a reading could not read (the session list,
+# stats' use) and "footprint" for the rest; what a reading could not read (the session list,
 # Docker) ends nothing.
 def capacity_track($live; $r):
   ($live // {}) as $live
   | $r.at as $at | ($at | fromdateiso8601) as $now
   | def span: (.last | fromdateiso8601) - (.first | fromdateiso8601);
     def cost($kind): {at: $at, kind: $kind, peak_bytes: .peak, cpu_seconds: (.cpu_seconds | hundredths), seconds: span,
-                      measure: (if $kind | startswith("stack:") then "docker" else "working_set" end)};
-    def peak_seen: if .measure == "working_set" then .peak else 0 end;
+                      measure: (if $kind | startswith("stack:") then "docker" else "footprint" end)};
+    def peak_seen: if .measure == "working_set" or .measure == "footprint" then .peak else 0 end;
   ($live.sessions // {}) as $was_sessions
   | ([$r.tasks[] | .task as $task | .sessions[] | ($was_sessions[.id] // null) as $was
       | {key: .id, value: {kind: "session:\(.role)", task: $task, first: ($was.first // $at), last: $at,
                            peak: ([($was // {} | peak_seen), .memory] | max), cpu_seconds: ([$was.cpu_seconds // 0, .cpu_seconds] | max),
-                           measure: "working_set"}}]
+                           measure: "footprint"}}]
      | from_entries) as $sessions
   | ($was_sessions | with_entries(.key as $k | select($sessions | has($k) | not))) as $gone_sessions
   | ($live.stacks // {}) as $was_stacks
@@ -344,7 +350,7 @@ def capacity_track($live; $r):
   | ($live.gate // null) as $was_gate
   | (if $r.gate.running then
        {first: ($was_gate.first // $at), last: $at, peak: ([($was_gate // {} | peak_seen), $r.gate.memory] | max),
-        cpu_first: ($was_gate.cpu_first // $r.gate.cpu_seconds), cpu_seconds: $r.gate.cpu_seconds, measure: "working_set"}
+        cpu_first: ($was_gate.cpu_first // $r.gate.cpu_seconds), cpu_seconds: $r.gate.cpu_seconds, measure: "footprint"}
      else null end) as $gate
   | {live: {sessions: (if $r.sessions then $sessions else $was_sessions + $sessions end),
             stacks: (if $r.docker then $stacks else $was_stacks + $stacks end),
@@ -359,12 +365,14 @@ def capacity_track($live; $r):
 
 # What a cost line's peak is to the estimates: "sample" when it is in its kind's measure (a
 # stack's "docker", docker stats' use, which never counted page cache, so a stack's line from
-# before, with no measure, is one too; every other kind's "working_set"), "before" for another
-# kind's line with no measure, from before the working set, whose peak counts page cache and so
-# only bounds the same work's working set from above, else null (the line is never read).
+# before, with no measure, is one too; every other kind's "footprint", its working set plus its
+# swap, or "working_set", from before swap was counted, which understates a footprint only by the
+# swap it missed, which the next 20 peaks correct), "before" for another kind's line with no
+# measure, from before the working set, whose peak counts page cache and so only bounds the same
+# work's working set from above, else null (the line is never read).
 def cost_class:
   if .kind | startswith("stack:") then (if .measure == null or .measure == "docker" then "sample" else null end)
-  elif .measure == "working_set" then "sample"
+  elif .measure == "footprint" or .measure == "working_set" then "sample"
   elif .measure == null then "before"
   else null end;
 

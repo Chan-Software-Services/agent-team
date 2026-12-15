@@ -63,7 +63,8 @@ levels() {
 }
 
 # The slice's use, its working set: its cgroup, as the user manager reports its ControlGroup,
-# holds <GiB> beside 2 GiB of page cache, which never counts: slice_use <GiB>
+# holds <GiB> beside 2 GiB of page cache, which never counts, and <swap GiB> of swap (default none)
+# in memory.swap.current, which the limits do not count either: slice_use <GiB> [<swap GiB>]
 slice_use() {
   local path bytes cache=2147483648
   path=$(user_cgroup agent-team.slice)
@@ -72,6 +73,8 @@ slice_use() {
   mkdir -p "$TEAM_CGROUP_ROOT/sys/fs/cgroup$path"
   echo $((bytes + cache)) >"$TEAM_CGROUP_ROOT/sys/fs/cgroup$path/memory.current"
   printf 'anon %d\nfile %d\nshmem 0\n' "$bytes" "$cache" >"$TEAM_CGROUP_ROOT/sys/fs/cgroup$path/memory.stat"
+  rm -f "$TEAM_CGROUP_ROOT/sys/fs/cgroup$path/memory.swap.current"
+  [[ -z ${2:-} ]] || jq -n --argjson g "$2" '$g * 1073741824 | floor' >"$TEAM_CGROUP_ROOT/sys/fs/cgroup$path/memory.swap.current"
 }
 
 # The set-property calls made on the team's slice, one line each, its assignments joined by spaces.
@@ -222,6 +225,22 @@ CPUQuota=360% MemoryHigh=$((21 * GIB / 2)) MemoryMax=$((12 * GIB))"
   # Under the budget: the budget's part.
   : >"$STUB_CALLS/systemctl.log"
   slice_use 3
+  run_bin -0 team-level apply
+  assert_equal "$(slice_calls)" "CPUQuota=360% MemoryHigh=10307921510 MemoryMax=$((10307921510 + GIB))"
+}
+
+@test "a slice's swap is not in its limits: MemoryHigh and MemoryMax are the same with 8 GiB of swap as with none" {
+  reading 1 8 2
+  slice_use 12
+  run_bin -0 team-level minor
+  assert_equal "$(slice_calls)" "CPUQuota=360% MemoryHigh=$((12 * GIB)) MemoryMax=$((13 * GIB))"
+  : >"$STUB_CALLS/systemctl.log"
+  slice_use 12 8
+  run_bin -0 team-level apply
+  assert_equal "$(slice_calls)" "CPUQuota=360% MemoryHigh=$((12 * GIB)) MemoryMax=$((13 * GIB))"
+  # Under the budget the same: the budget's part, whatever the swap.
+  : >"$STUB_CALLS/systemctl.log"
+  slice_use 3 8
   run_bin -0 team-level apply
   assert_equal "$(slice_calls)" "CPUQuota=360% MemoryHigh=10307921510 MemoryMax=$((10307921510 + GIB))"
 }
