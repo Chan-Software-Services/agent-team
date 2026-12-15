@@ -41,6 +41,7 @@ enum Content {
     Text(String),
     Chunks(Vec<Vec<u8>>),
     Hold,
+    Close,
 }
 
 impl Reply {
@@ -70,6 +71,14 @@ impl Reply {
         Reply {
             status: 200,
             content: Content::Hold,
+        }
+    }
+
+    #[must_use]
+    pub fn close() -> Reply {
+        Reply {
+            status: 200,
+            content: Content::Close,
         }
     }
 }
@@ -225,7 +234,11 @@ fn run(listener: UnixListener, serving: &Serving, stop: &Notify) {
 async fn connection(serving: Serving, stream: tokio::net::UnixStream) {
     let service = service_fn(move |request: Request<Incoming>| {
         let serving = serving.clone();
-        async move { Ok::<_, Infallible>(answer(&serving, request).await) }
+        async move {
+            answer(&serving, request)
+                .await
+                .ok_or_else(|| io::Error::other("closed"))
+        }
     });
     let _ignored = hyper::server::conn::http1::Builder::new()
         .serve_connection(TokioIo::new(stream), service)
@@ -235,7 +248,7 @@ async fn connection(serving: Serving, stream: tokio::net::UnixStream) {
 async fn answer(
     serving: &Serving,
     request: Request<Incoming>,
-) -> Response<BoxBody<Bytes, Infallible>> {
+) -> Option<Response<BoxBody<Bytes, Infallible>>> {
     let method = request.method().as_str().to_owned();
     let path = request.uri().path().to_owned();
     let query = request.uri().query().map(str::to_owned);
@@ -260,6 +273,7 @@ async fn answer(
         Content::Text(text) => Full::new(Bytes::from(text)).boxed(),
         Content::Chunks(chunks) => Chunks(chunks.into_iter().map(Bytes::from).collect()).boxed(),
         Content::Hold => std::future::pending().await,
+        Content::Close => return None,
     };
     let mut response = Response::new(body);
     *response.status_mut() = hyper::StatusCode::from_u16(reply.status)
@@ -268,7 +282,7 @@ async fn answer(
         hyper::header::CONTENT_TYPE,
         hyper::header::HeaderValue::from_static("application/json"),
     );
-    response
+    Some(response)
 }
 
 struct Chunks(VecDeque<Bytes>);

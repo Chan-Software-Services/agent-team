@@ -329,9 +329,14 @@ fn label(item: &QueueItem) -> String {
         .as_ref()
         .map(|guarded| format!(", guarded: {guarded}"))
         .unwrap_or_default();
+    let path = item
+        .path
+        .as_ref()
+        .map(|path| format!(", path: {path}"))
+        .unwrap_or_default();
     let alone = if item.alone { ", alone" } else { "" };
     format!(
-        "({}, priority {}, {}{guarded}{alone})",
+        "({}, priority {}, {}{path}{guarded}{alone})",
         item.project, item.priority, item.size
     )
 }
@@ -651,7 +656,14 @@ pub fn warnings(
         .items
         .iter()
         .filter(|item| item.opened.is_none())
-        .map(|item| format!("{}\t{}", item.proposal, item.size))
+        .map(|item| {
+            format!(
+                "{}\t{}\t{}",
+                item.proposal,
+                item.size,
+                item.path.as_deref().unwrap_or_default()
+            )
+        })
         .collect();
     if names.is_empty() {
         return Ok(Vec::new());
@@ -681,8 +693,8 @@ pub fn warnings(
     }
     let program = r#"include "branch-names";
 deny_rules(false) as $rules
-| $ARGS.positional[] | split("\t") as [$id, $size]
-| (if $size == "S" then "fix" else "feat" end) as $type
+| $ARGS.positional[] | split("\t") as [$id, $size, $path]
+| queued_task($size; $path).type as $type
 | proposal_slug($id) as $slug
 | refusing_slug($rules; $type; "T<n>"; $slug) // empty
 | "team queue: warning: proposal \($id): \(rule_label) matches the branch team-open --queued makes of it, so workers would be refused calls naming it; propose it again under another id"

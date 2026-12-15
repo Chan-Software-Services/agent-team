@@ -10,6 +10,9 @@ use team_model::error::{FileAction, PlatformReason};
 use team_model::ids::TaskId;
 use team_platform::Platform;
 
+use crate::post;
+use crate::resend::{self, Resend};
+
 pub struct Asked {
     pub task: String,
     pub id: String,
@@ -91,6 +94,7 @@ pub fn path(word: &str) -> Result<PathBuf, String> {
 
 pub fn ask(
     platform: &dyn Platform,
+    resend: Resend<'_>,
     asked: Asked,
     stderr: &mut dyn Write,
 ) -> Result<String, ClientError> {
@@ -109,9 +113,9 @@ pub fn ask(
             .iter()
             .map(|path| absolute(path))
             .collect::<Result<_, _>>()?,
+        call: Some(post::call_id()?.to_string()),
     };
-    let client = Client::connect(&platform.runtime_dir(), &platform.team_home()?)?;
-    let answer = client.ask(&request)?;
+    let answer = resend::once(platform, resend, "ask", |client| client.ask(&request))?;
     after("team ask", answer.push.as_ref(), stderr);
     let mut printed = json!({"task": answer.task, "id": answer.id, "question": answer.question, "ping": answer.ping});
     if let Some(item) = answer.item {

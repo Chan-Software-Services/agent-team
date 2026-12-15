@@ -391,6 +391,16 @@ fn cases() -> Vec<(Reason, &'static str, Class, &'static str)> {
             "could not reach the teamd at /r/teamd.sock: permission denied",
         ),
         (
+            Reason::from(TeamdReason::SendUnanswered {
+                what: "post".to_owned(),
+                seconds: 60,
+                cause: "could not reach the teamd at /r/teamd.sock: connection closed before message completed".to_owned(),
+            }),
+            "send_unanswered",
+            Class::Refused,
+            "teamd has not answered the post in 60s: could not reach the teamd at /r/teamd.sock: connection closed before message completed; it may have gone, so look there before you run the command again",
+        ),
+        (
             Reason::from(TeamdReason::TeamdAnswerUnreadable {
                     socket: PathBuf::from("/r/teamd.sock"),
                     problem: "not JSON".to_owned(),
@@ -1058,6 +1068,12 @@ fn cases() -> Vec<(Reason, &'static str, Class, &'static str)> {
             "'x' is not a finding id, which looks like <task>/<its review's time>/<its number>",
         ),
         (
+            Reason::from(IdReason::InvalidCallId("ABC".to_owned())),
+            "invalid_call_id",
+            Class::Refused,
+            "'ABC' is not a call id: a call id is 32 lowercase hex digits",
+        ),
+        (
             Reason::from(IdReason::InvalidBodyHash("x".to_owned())),
             "invalid_body_hash",
             Class::Refused,
@@ -1456,10 +1472,31 @@ fn cases() -> Vec<(Reason, &'static str, Class, &'static str)> {
             "teamd writes its own lines: no caller appends as teamd",
         ),
         (
+            Reason::from(TeamdReason::AppendKeyReserved("20261202T213300Z-0a1b2c".to_owned())),
+            "append_key_reserved",
+            Class::Refused,
+            "append key 20261202T213300Z-0a1b2c is a report's id, which only that report's own path appends under",
+        ),
+        (
             Reason::from(LedgerReason::EventsPastTheLedger { after: 9, lines: 4 }),
             "events_past_the_ledger",
             Class::Refused,
             "the ledger has 4 lines, so there is no line 9 to stream after",
+        ),
+        (
+            Reason::from(DoorReason::SentAlready {
+                what: "the post".to_owned(),
+                detail: "teamd stopped before the post's result was logged".to_owned(),
+            }),
+            "sent_already",
+            Class::Refused,
+            "the post was sent once already and is not sent again: teamd stopped before the post's result was logged; look there before you run the command again",
+        ),
+        (
+            Reason::from(DoorReason::CallIdOthers("0123456789abcdef0123456789abcdef".to_owned())),
+            "call_id_others",
+            Class::Refused,
+            "call id 0123456789abcdef0123456789abcdef is another call's in the ledger",
         ),
         (
             Reason::from(DoorReason::PostRefused("nothing to post: /t/post is blank".to_owned())),

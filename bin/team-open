@@ -59,8 +59,11 @@
 # proposal through team queue list --json and refuses one that is not ready: not queued, unranked,
 # opened, taken, or waiting ("<id> waits for <reasons>; open it without --queued and link it with
 # team queue take when that is meant"), and refuses a <project> given that is not the proposal's.
-# With the id alone, the project is the proposal's, the path small for size S and feature for M
-# and L, the type fix for small and feat for feature, the slug the id, cut to 40 characters at its
+# With the id alone, the project is the proposal's, the path the one it carries (team queue propose
+# --path) else small for size S and feature for M and L, the type fix for small and bug, feat for
+# feature, research for research, and a proposal that carries no path whose body names a research
+# task ("research task", "research path") is refused, naming the path to pass, since a research
+# task opens only on its path; the slug the id, cut to 40 characters at its
 # last "-" within them, or at 40 when a "-" follows them (a slug that is still no valid one is
 # refused, naming the form with every argument), and the title its summary; given, every argument
 # is taken as given. Once the task is open, the plan gets the line "From the queue: `<id>`:
@@ -313,8 +316,8 @@ if [[ -n $queued_given ]]; then
     die "cannot read the queue: ${why#team queue: }"
   }
   team_tmp_rm "$queue_err"
-  # ready, the project, size and summary, then the id and summary of each proposal that comes with
-  # it; or refuse and why; each ending in a NUL.
+  # ready, the project, size, summary, path ("" for none) and body hash, then the id and summary
+  # of each proposal that comes with it; or refuse and why; each ending in a NUL.
   mapfile -d '' -t item < <(jq -j --arg id "$queued_file" '
     (first(.ready[] | select(.proposal == $id)) // null) as $ready
     | (first(.waiting[] | select(.proposal == $id)) // null) as $waiting
@@ -322,7 +325,7 @@ if [[ -n $queued_given ]]; then
     | (first(.unranked[] | select(.proposal == $id)) // null) as $unranked
     | ([.ready[], .waiting[], .opened[], .unranked[] | select(IN(.takes[]; $id)) | .proposal] | unique) as $takers
     | if $ready != null then
-        ["ready", $ready.project, $ready.size, $ready.summary]
+        ["ready", $ready.project, $ready.size, $ready.summary, ($ready.path // ""), $ready.body]
         + if $ready.kind != "review-notes" then []
           else [.ready[] | select(.proposal != $id and .kind == "review-notes" and .project == $ready.project)
             | .proposal, .summary] end
@@ -336,15 +339,24 @@ if [[ -n $queued_given ]]; then
     | .[] | "\(.)\u0000"' <<<"$queue")
   [[ ${item[0]:-} == ready || ${item[0]:-} == refuse ]] || die "cannot read $queued_file from team queue list"
   [[ ${item[0]} == ready ]] || die "${item[1]}"
-  item_project=${item[1]} item_size=${item[2]} item_summary=${item[3]}
+  item_project=${item[1]} item_size=${item[2]} item_summary=${item[3]} item_path=${item[4]} item_body=${item[5]}
   # The proposals the task is built from, the opened one first, and their summaries.
   queued_files=("$queued_file") queued_summaries=("$item_summary")
-  for ((i = 4; i < ${#item[@]}; i += 2)); do
+  for ((i = 6; i < ${#item[@]}; i += 2)); do
     queued_files+=("${item[i]}") queued_summaries+=("${item[i + 1]}")
   done
   if [[ -z $project ]]; then
     project=$item_project
-    if [[ $item_size == S ]]; then path=small type=fix; else path=feature type=feat; fi
+    # No path carried: the size picks one, unless the body asks for a research task, which only its
+    # path opens, and team-brief refuses a path set later.
+    if [[ -z $item_path && -f $TEAM_HOME/proposals/$item_body.md ]] &&
+      grep -qiE '(^|[^[:alnum:]])research[`]?[- ]path|research task' "$TEAM_HOME/proposals/$item_body.md"; then
+      die "$queued_file's body names a research task and it carries no path, so the size would pick $([[ $item_size == S ]] && echo small || echo feature): pass the path (team queue amend $queued_file --path research, or --path feature for a build), or give every argument: team-open --queued $queued_file <project> <path> <type> <slug> <title...>"
+    fi
+    picked=$(jq -rn -L "$TEAM_LIB" --arg size "$item_size" --arg path "$item_path" \
+      'include "branch-names"; queued_task($size; $path) | "\(.path) \(.type)"') ||
+      die "cannot give $queued_file its path"
+    read -r path type <<<"$picked"
     slug=$(jq -rn -L "$TEAM_LIB" --arg id "$queued_file" 'include "branch-names"; proposal_slug($id)')
     [[ $slug =~ ^[a-z0-9]+(-[a-z0-9]+)*$ && ${#slug} -le 40 ]] ||
       die "the slug \"$slug\" from $queued_file is not lower-case kebab case of at most 40 characters; give every argument: team-open --queued $queued_file <project> <path> <type> <slug> <title...>"
@@ -641,7 +653,7 @@ if [[ -n $resume ]]; then
     remote=${remote%%[[:space:]]*}
   fi
   if [[ -n $remote ]]; then
-    git -C "$primary" fetch -q origin "+refs/heads/$branch:refs/remotes/origin/$branch" ||
+    fetch_locked "$primary" git -C "$primary" fetch -q origin "+refs/heads/$branch:refs/remotes/origin/$branch" ||
       die "cannot fetch $branch from origin in $primary"
   fi
   here=$(git -C "$primary" rev-parse -q --verify "refs/heads/$branch^{commit}") || here=''
@@ -669,7 +681,7 @@ if [[ -n $resume ]]; then
       git -C "$primary" for-each-ref --format='create refs/primary/%(refname) %(objectname)' |
         git --git-dir="$borrow" update-ref --stdin &&
         git --git-dir="$borrow" fetch -q "$wip_url" "+refs/heads/$wip_ref:$wip_spec" &&
-        git -C "$primary" fetch -q "$borrow" "+$wip_spec:$wip_spec"
+        fetch_locked "$primary" git -C "$primary" fetch -q "$borrow" "+$wip_spec:$wip_spec"
     } || die "cannot fetch $wip_ref from the team home's origin into $primary"
     wip_head=$wip
     if is_snapshot "$primary" "$wip" "$task"; then wip_head=$(git -C "$primary" rev-parse "$wip^1"); fi
@@ -705,7 +717,7 @@ elif [[ -n $ticket ]]; then
     start='' new_branch=''
   fi
 else
-  git -C "$primary" fetch -q origin "$base" || die "cannot fetch $base from origin in $primary"
+  fetch_locked "$primary" git -C "$primary" fetch -q origin "$base" || die "cannot fetch $base from origin in $primary"
   start=origin/$base new_branch=1
 fi
 
@@ -1181,7 +1193,7 @@ if heads=$(git -C "$primary" ls-remote --heads origin "${branches[@]}"); then
       refspecs+=("+refs/heads/$other_branch:refs/remotes/origin/$other_branch")
     fi
   done
-  if ((${#refspecs[@]})) && ! git -C "$primary" fetch -q origin "${refspecs[@]}"; then read_origin=''; fi
+  if ((${#refspecs[@]})) && ! fetch_locked "$primary" git -C "$primary" fetch -q origin "${refspecs[@]}"; then read_origin=''; fi
 fi
 if [[ -z $read_origin ]]; then
   echo "team-open: cannot read the other tasks' branches from origin; their local branches are shown" >&2

@@ -90,7 +90,7 @@ project=${project%%$'\n'*}
 [[ -n $project ]] || die "$worktree is a worktree of $primary, which is no project's primary checkout in projects.toml"
 base=$(team_project "$project" base) || exit 1
 
-g fetch -q origin "$base" || die "cannot fetch $base from origin"
+wt_run "$worktree" fetch_locked "$worktree" git -C "$worktree" fetch -q origin "$base" || die "cannot fetch $base from origin"
 g rev-parse -q --verify "refs/remotes/origin/$base^{commit}" >/dev/null || die "origin has no branch $base"
 branch=$(g symbolic-ref -q --short HEAD) || branch=''
 old_head=$(g rev-parse HEAD)

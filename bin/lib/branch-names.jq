@@ -78,3 +78,10 @@ def proposal_slug($id):
     elif $name[40:41] == "-" then $name[:40]
     else $name[:40] | sub("-[^-]*$"; "")
     end;
+
+# The path and branch type team-open --queued gives a queued proposal of size $size that carries the
+# path $path ("" for none): the path it carries, else the size's, small for S and feature above.
+def queued_task($size; $path):
+  {"feature": {path: "feature", type: "feat"}, "bug": {path: "bug", type: "fix"},
+   "small": {path: "small", type: "fix"}, "research": {path: "research", type: "research"}}[$path]
+  // if $size == "S" then {path: "small", type: "fix"} else {path: "feature", type: "feat"} end;
