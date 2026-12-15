@@ -695,16 +695,28 @@ logged_after_team_ask() {
   run_bin -0 team inbox --json
   local n
   n=$(jq -r '.items[] | select(.name | startswith("note team ")) | .number' <<<"$output")
-  message "$COORDINATOR" 1564000000000000020 757 "Five a minute."
+  message "$COORDINATOR" 1564000000000000020 757 "$n Five a minute."
   run_bin -0 --separate-stderr team answer --item "$n" 1564000000000000020
-  assert_equal "$output" "Five a minute."
+  assert_equal "$output" "$n Five a minute."
   assert_equal "$stderr" ""
   assert_equal "$(logged_after_team_ask | jq -r 'select(.event == "item-closed") | [.task, .event, .reason, .message.id, .answer] | join(" | ")')" \
-    "team | item-closed | answered | 1564000000000000020 | Five a minute."
+    "team | item-closed | answered | 1564000000000000020 | $n Five a minute."
   TEAM_HOME=$TEAM_HOME run "$REPO_ROOT/bin/team-log" --check
   assert_equal "$status" 0
   run_bin -0 team inbox
   assert_equal "$(waiting_items_shown | grep -c "Which cache does the team keep")" 0
+}
+
+@test "an ask of the team's own is not answered by a number its message does not name, as a task's ask is not, and nothing is logged" {
+  team_asked sign-in
+  run_bin -0 team inbox --json
+  local n
+  n=$(jq -r '.items[] | select(.name | startswith("note team ")) | .number' <<<"$output")
+  local other=$((n + 1))
+  message "$COORDINATOR" 1564000000000000020 757 "$other yes"
+  run_bin -1 --separate-stderr team answer --item "$n" 1564000000000000020
+  assert_equal "$stderr" "Discord message 1564000000000000020 names no item $n (it names $other); log it with team answer team sign-in 1564000000000000020 if it answers that ask"
+  assert_equal "$(logged_after_team_ask | jq -r 'select(.event == "item-closed") | .event')" ""
 }
 
 @test "a note of a task's, or of the team's that is no ask of its own, is refused by its number with no team form, nothing read or logged" {

@@ -629,6 +629,56 @@ exit 128
     }
 
     #[test]
+    fn a_read_of_a_tip_not_held_here_stands_on_origins_answer_though_its_tracking_ref_is_locked() {
+        let root = TempDir::new().expect("a temporary directory");
+        let vcs = adapter(root.path());
+        let repos = Repos::new();
+        let home = repos.home();
+        let held = written(vcs.write_record(home, "origin", REF, record(b"held\n", None)));
+        let elsewhere = root.path().join("elsewhere");
+        let _ = git_in(
+            root.path(),
+            &[
+                "clone",
+                "-q",
+                &repos.bare.to_string_lossy(),
+                &elsewhere.to_string_lossy(),
+            ],
+        );
+        for (key, value) in [
+            ("user.name", "Other"),
+            ("user.email", "other@example.invalid"),
+        ] {
+            let _ = git_in(&elsewhere, &["config", key, value]);
+        }
+        let tip =
+            written(vcs.write_record(&elsewhere, "origin", REF, record(b"far\n", Some(&held))));
+        let lock = home.join(".git/refs/remotes/origin/records.lock");
+        fs::write(&lock, "").expect("the stale lock is left");
+        assert_eq!(
+            vcs.read_record(home, "origin", REF, FILE).ok(),
+            Some(RecordRead::Found {
+                tip: tip.clone(),
+                bytes: b"far\n".to_vec()
+            }),
+            "a tip not held here is read from origin, though the tracking ref cannot move"
+        );
+        fs::remove_file(&lock).expect("the lock goes");
+        assert_eq!(
+            vcs.read_record(home, "origin", REF, FILE).ok(),
+            Some(RecordRead::Found {
+                tip: tip.clone(),
+                bytes: b"far\n".to_vec()
+            })
+        );
+        assert_eq!(
+            git_in(home, &["rev-parse", "refs/remotes/origin/records"]).trim(),
+            tip,
+            "the next read moves the tracking ref"
+        );
+    }
+
+    #[test]
     fn a_refused_records_login_is_told_from_an_unreachable_origin() {
         for (name, body, said) in [
             (

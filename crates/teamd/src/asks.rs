@@ -609,28 +609,7 @@ pub async fn answer(
     .await?;
     let text = match request.item {
         None => vec![verified.clone()],
-        Some(number) => {
-            let parts = items::numbered_parts(&verified);
-            let mine: Vec<String> = parts
-                .iter()
-                .filter(|part| part.n == number)
-                .map(|part| part.text.clone())
-                .collect();
-            if mine.is_empty() {
-                let mut named: Vec<u32> = parts.iter().map(|part| part.n).collect();
-                named.sort_unstable();
-                named.dedup();
-                let names = if named.is_empty() {
-                    "no item by number".to_owned()
-                } else {
-                    items::and_text(&named.iter().map(ToString::to_string).collect::<Vec<_>>())
-                };
-                return Err(answer_refused(&format!(
-                    "Discord message {message} names no item {number} (it names {names}); log it with team answer {task} {id} {message} if it answers that ask"
-                )));
-            }
-            mine
-        }
+        Some(number) => naming(&verified, number, message, task.as_str(), &id)?,
     };
     let ts = now();
     let mut answered = json!({
@@ -699,6 +678,9 @@ async fn team_answer(
         },
     )
     .await?;
+    if let Some(number) = request.item {
+        naming(&verified, number, message, TEAM_TASK, id)?;
+    }
     owes::answered(shared, id, reference, &verified).await?;
     Ok(AnswerAskAnswer {
         task: TEAM_TASK.to_owned(),
@@ -706,6 +688,35 @@ async fn team_answer(
         text: vec![verified],
         push: None,
     })
+}
+
+fn naming(
+    verified: &str,
+    number: u32,
+    message: &str,
+    task: &str,
+    id: &str,
+) -> Result<Vec<String>, Error> {
+    let parts = items::numbered_parts(verified);
+    let mine: Vec<String> = parts
+        .iter()
+        .filter(|part| part.n == number)
+        .map(|part| part.text.clone())
+        .collect();
+    if mine.is_empty() {
+        let mut named: Vec<u32> = parts.iter().map(|part| part.n).collect();
+        named.sort_unstable();
+        named.dedup();
+        let names = if named.is_empty() {
+            "no item by number".to_owned()
+        } else {
+            items::and_text(&named.iter().map(ToString::to_string).collect::<Vec<_>>())
+        };
+        return Err(answer_refused(&format!(
+            "Discord message {message} names no item {number} (it names {names}); log it with team answer {task} {id} {message} if it answers that ask"
+        )));
+    }
+    Ok(mine)
 }
 
 struct Heard<'a> {

@@ -356,7 +356,7 @@ records_git_helpers() {
 
 # Whether git's stderr in <file> says the login was refused: login_refused_by <file>
 # Its patterns are LOGIN_REFUSED_BY_AS_IN_GITHUB_LOGIN_SH in crates/vcs-github/src/record.rs, which also takes the records
-# helper's own line, error: records login: ; a change to one list changes the other.
+# helper's own line, error: records login: ; a test in that file reads this pattern and fails when the two lists differ.
 login_refused_by() {
   grep -qiE 'authentication failed|could not read (username|password)|told us to quit|invalid username or password|permission denied \(publickey|returned error: 40[13]|repository not found|access denied|403 forbidden' "$1"
 }
