@@ -11,8 +11,13 @@
 //                                             next step
 //   media approve <piece>                     records Daniel's approval of the piece's outline;
 //                                             only on Daniel's word
+//   media render <piece> [--scenes <A,B>] [--quality draft|final]
+//                                             a video's scenes rendered with Manim (all, else the
+//                                             named ones) and joined into work/render/<quality>.mp4
 //   media check <piece>                       the kind's self-check of the current draft, into
 //                                             rounds/<n>/check.md and check.json
+//   media frame <piece> <M:SS | seconds>      a video's draft frame at that time, into
+//                                             work/frames/, with the scene it is in
 //   media export <piece>                      writes the piece's export into export/; only on
 //                                             Daniel's word
 //   media review <piece> [--no-open]          starts the piece's review page on 127.0.0.1 (or reuses
@@ -27,14 +32,12 @@
 //   media example <kind> <media home>         copies the kind's worked example into the media home
 //                                             as <kind>/example at its round 1 draft;
 //                                             examples/rerun walks it through its rounds
-//   media frame, render
-//                                             not yet: they come with later versions
 //
 // Environment: LEARNING_MEDIA_NOTES_WAIT_SECONDS is media notes --wait's limit (default 3600, 60
 // minutes); LEARNING_MEDIA_REVIEW_IDLE_SECONDS is how long the review server runs with no request
 // (default 14400, 4 hours).
 //
-// A piece is <kind>/<slug>: kind quiz or explainer (video comes later), slug a lowercase letter
+// A piece is <kind>/<slug>: kind quiz, explainer or video, slug a lowercase letter
 // or digit, then up to 63 more of them or "-".
 // Exit codes: 0 done, 1 refused or a check failed, 2 usage error.
 // docs/rounds.md holds the rounds, and README.md sets the media home up.

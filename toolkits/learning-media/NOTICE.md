@@ -90,3 +90,40 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
+
+## DominikPeters/manim-skill
+
+- Project: https://github.com/DominikPeters/manim-skill, commit `13436f9b`.
+- Notice line: "Copyright (c) 2025 Dominik Peters".
+- Files that adapt it:
+  - `lib/kinds/video/selfcheck.mjs`
+- Ideas taken without text, its frames and contact sheet procedure done with `ffmpeg` alone, with no Pillow:
+  - each scene's frames taken at 2 a second and laid out 4 by 4 in cells 320 pixels wide, a contact sheet to read the scene's motion at a glance;
+  - as many sheets as the scene needs;
+  - the scene's last frame at full size, to read its text and layout where it ends.
+
+Its licence:
+
+```
+MIT License
+
+Copyright (c) 2025 Dominik Peters
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+```

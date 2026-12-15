@@ -3,7 +3,7 @@
 Quizzes, interactive explainers and Manim videos that Daniel learns from, made in rounds with Daniel.
 Each round goes brief, an outline Daniel approves, a draft, the agent's check of its own render, Daniel's markup, a revision, and an export Daniel asks for.
 The `media` command (`scripts/media`) keeps each piece's files and rounds, checks a draft in headless Chromium and exports it; `docs/rounds.md` says how a session walks the rounds.
-This version makes quizzes, with the `making-a-quiz` skill and seven question types, and explainers, with the `making-an-explainer` skill; videos come with a later version.
+This version makes quizzes, with the `making-a-quiz` skill and seven question types, and explainers, with the `making-an-explainer` skill, and renders, checks and exports Manim videos (`media render`, `media check`, `media frame`, `media export`); the video's skill and worked example come with a later version.
 
 ## Words
 
@@ -75,4 +75,6 @@ The media home must be outside this repository, and must not hold the example al
 `tests/toolkits/learning-media-quiz.test.mjs` checks each question type's validation and marking, the built page in Chromium (every type answered right and wrong, the keys, "Take again" reshuffling, no storage, no request and no overflow at 390 px), the self-check's failures, the steps from a passing check to the export, the quiz's worked example and its rerun to an export taken offline in Chromium, and the `making-a-quiz` skill.
 `tests/toolkits/learning-media-explainer.test.mjs` checks the template, the claims gate, the self-check's failures (a console or page error, any request, overflow at 390 px, a missing `<title>`, an `#anchor` to no element) and its screenshots of each state, the export, the explainer's worked example and its rerun to an export loaded offline, the `making-an-explainer` skill, and this README's and `NOTICE.md`'s explainer parts.
 `tests/toolkits/learning-media-review.test.mjs` checks the review server, its page and `media notes`.
+`tests/toolkits/learning-media-video.test.mjs` checks `media render`, the video's self-check (its contact sheets and last frames), `media frame` and the export on a stub `manim` that writes `ffmpeg` test clips, the install lines named when `manim` or `ffmpeg` is missing, and one real Manim render of a `MathTypst` formula.
 Run each with `node --test tests/toolkits/<name>.test.mjs`; the Chromium cases skip with the reason when Playwright's Chromium is not installed, and fail instead under `CI=true`.
+Its `ffmpeg` cases skip with the reason when `ffmpeg` is not on `PATH`, and its real Manim case when `manim` is not; under `LEARNING_MEDIA_TESTS=require` each fails instead, so a run on a machine set up for videos (`media doctor` passing) proves them.

@@ -168,22 +168,10 @@ describe("the media command's usage", () => {
       assert.equal(result.code, 0);
       assert.equal(result.out, `${usage.join("\n")}\n`);
     }
-    for (const command of ["doctor", "new <kind> <slug>", "status", "approve <piece>", "check <piece>", "export <piece>"]) {
+    for (const command of ["doctor", "new <kind> <slug>", "status", "approve <piece>", "render <piece>", "check <piece>", "frame <piece>", "export <piece>"]) {
       assert.ok(usage.some((line) => line.startsWith(`  media ${command}`)), `the usage does not list media ${command}`);
     }
     assert.ok(usage.includes("Exit codes: 0 done, 1 refused or a check failed, 2 usage error."));
-  });
-
-  // The usage's "not yet" line names the commands later tickets add; each refuses as a usage error.
-  test("refuses each command the usage names as not yet built, as a usage error", () => {
-    const header = read("scripts", "media").split("\n");
-    const at = header.findIndex((line) => /^\/\/ +not yet:/.test(line));
-    const notYet = at < 0 ? [] : header[at - 1].replace(/^\/\/ +media /, "").split(/,\s*/);
-    for (const command of notYet) {
-      const result = media(tempDir("media-home"), [command, "quiz/planets"]);
-      assert.equal(result.code, 2, `media ${command}`);
-      assert.equal(result.err, `media: ${command} is not built yet; it comes with a later version of the toolkit\n`);
-    }
   });
 
   test("makes no command, an unknown one, a wrong argument count, an unknown option, a bad kind or slug, a usage error", () => {
@@ -193,7 +181,7 @@ describe("the media command's usage", () => {
       [["frobnicate"], "media: no command frobnicate; media --help shows the usage"],
       [["new", "quiz"], "media: this command takes <kind> <slug>; media --help shows the usage"],
       [["status", "quiz/a", "quiz/b"], "media: this command takes <piece>; media --help shows the usage"],
-      [["new", "poem", "sonnets"], "media: no kind poem in poem/sonnets; a piece is <kind>/<slug>, its kind one of explainer, quiz"],
+      [["new", "poem", "sonnets"], "media: no kind poem in poem/sonnets; a piece is <kind>/<slug>, its kind one of explainer, quiz, video"],
       [["new", "quiz", "Big_Planets"], 'media: quiz/Big_Planets is not a piece\'s name; its slug is a lowercase letter or digit, then up to 63 more of them or "-"'],
     ];
     for (const [args, message] of cases) {

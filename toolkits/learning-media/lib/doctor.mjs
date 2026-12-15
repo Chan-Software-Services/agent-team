@@ -3,12 +3,15 @@
 // runs sudo; Daniel runs the line, or says to.
 //
 //   doctor(env, print)   prints the lines and returns 0 when all are ok, else 1
+//   manimInstall         the line that installs Manim with its Typst extra
+//   ffmpegInstall()      the line that installs ffmpeg and ffprobe on this system
 import { execFileSync } from "node:child_process";
 import { existsSync } from "node:fs";
 import { homePath, homeRefusal } from "./home.mjs";
 import { chromiumInstall, playwright, serversInstall } from "./playwright.mjs";
 
 const manimVersion = "0.22.1";
+export const manimInstall = `uv tool install "manim[typst]==${manimVersion}"`;
 
 function output(command, args) {
   try {
@@ -19,7 +22,7 @@ function output(command, args) {
   }
 }
 
-function ffmpegInstall() {
+export function ffmpegInstall() {
   if (process.platform === "darwin") return "brew install ffmpeg";
   if (existsSync("/etc/arch-release")) return "sudo pacman -S ffmpeg";
   return "sudo apt-get install ffmpeg";
@@ -47,7 +50,6 @@ export function doctor(env, print) {
   }
 
   const manim = output("manim", ["--version"]);
-  const manimInstall = `uv tool install "manim[typst]==${manimVersion}"`;
   const found = manim?.match(/v?(\d+\.\d+\.\d+)/)?.[1];
   if (manim === null) need(`manim ${manimVersion}`, "missing", "", manimInstall);
   else need(`manim ${manimVersion}`, found === manimVersion ? "ok" : "wrong version", found ?? "unreadable", manimInstall);

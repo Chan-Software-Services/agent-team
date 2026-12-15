@@ -249,6 +249,51 @@ async function commandExport(args) {
   });
 }
 
+// media render and media frame work on a video alone.
+function needVideo(piece, command) {
+  if (piece.kind !== "video") throw usage(`media ${command} is for a video, and ${piece.name} is a${/^[aeiou]/.test(piece.kind) ? "n" : ""} ${piece.kind}`);
+}
+
+async function commandRender(args) {
+  const { piece, values } = await onePiece(args, { scenes: { type: "string" }, quality: { type: "string", default: "draft" } });
+  if (!["draft", "final"].includes(values.quality)) throw usage("--quality is draft or final");
+  needVideo(piece, "render");
+  const only = values.scenes?.split(",").map((name) => name.trim()).filter(Boolean);
+  if (only?.length === 0) throw usage("--scenes takes scene class names, as --scenes Intro,Proof");
+  return withLock(piece, async () => {
+    const data = readPiece(piece);
+    needApprovedOutline(piece, data);
+    needDraft(piece);
+    const { clock } = piece.module;
+    const { file, scenes } = await piece.module.render(piece, { quality: values.quality, only });
+    print(`media: rendered ${piece.name} at ${values.quality} quality, ${clock(scenes.at(-1).end)} long: ${file}`);
+    for (const scene of scenes) print(`- ${scene.name}: ${clock(scene.start)} to ${clock(scene.end)}`);
+    return 0;
+  });
+}
+
+// M:SS or seconds, each with an optional fraction, in seconds.
+function timeOf(text) {
+  const clock = /^(\d+):([0-5]\d(?:\.\d+)?)$/.exec(text);
+  if (clock) return Number(clock[1]) * 60 + Number(clock[2]);
+  if (/^\d+(?:\.\d+)?$/.test(text)) return Number(text);
+  throw usage(`${text} is no time; give M:SS or seconds, as 1:05 or 65`);
+}
+
+async function commandFrame(args) {
+  const { positionals } = parse(args, {}, ["piece", "M:SS | seconds"]);
+  homePath();
+  const piece = await parsePiece(existingHome(), positionals[0]);
+  needVideo(piece, "frame");
+  const at = timeOf(positionals[1]);
+  return withLock(piece, async () => {
+    const { clock } = piece.module;
+    const { file, scene } = await piece.module.frame(piece, at);
+    print(`media: the draft's frame at ${clock(at)}, in scene ${scene.name} (${clock(scene.start)} to ${clock(scene.end)}): ${file}`);
+    return 0;
+  });
+}
+
 // A positive number of seconds from the environment, or a usage error naming the variable.
 function seconds(name, value) {
   if (!(Number.isFinite(value) && value > 0)) throw usage(`${name} must be a positive number of seconds`);
@@ -354,15 +399,15 @@ async function commandDoctor(args) {
 
 const lookWrittenIn = (piece, n) => lookWritten(readText(join(paths.round(piece, n), "check.md")));
 
-const notYet = new Set(["frame", "render"]);
-
 const commands = {
   doctor: commandDoctor,
   new: commandNew,
   example: commandExample,
   status: commandStatus,
   approve: commandApprove,
+  render: commandRender,
   check: commandCheck,
+  frame: commandFrame,
   review: commandReview,
   notes: commandNotes,
   export: commandExport,
@@ -376,7 +421,6 @@ export async function main(argv) {
       print(usageText());
       return 0;
     }
-    if (notYet.has(command)) throw new MediaError(`media: ${command} is not built yet; it comes with a later version of the toolkit`, 2);
     const run = commands[command];
     if (!run) throw usage(`no command ${command}`);
     return await run(args);
