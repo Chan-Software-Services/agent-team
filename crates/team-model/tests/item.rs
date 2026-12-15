@@ -385,7 +385,6 @@ fn the_fold_opens_a_tasks_ask_by_its_asked_time_and_steps_the_item_lines() -> Re
     assert_eq!(
         items
             .items()
-            .iter()
             .map(|(item, state)| format!("{item} {}", state.name()))
             .collect::<Vec<_>>(),
         [
@@ -415,6 +414,54 @@ fn the_fold_opens_a_tasks_ask_by_its_asked_time_and_steps_the_item_lines() -> Re
             None,
         ]
     );
+    Ok(())
+}
+
+#[test]
+fn a_refused_ask_leaves_the_answer_with_the_tasks_latest_opened_ask() -> Result<(), String> {
+    let events = [
+        event(
+            "2026-12-07T10:00:00Z",
+            "T12",
+            "asked",
+            &json!({"id": "plan", "text": "Approve?"}),
+        )?,
+        event(
+            "2026-12-07T10:04:00Z",
+            "T12",
+            "asked",
+            &json!({"id": "plan", "text": "Approve again?"}),
+        )?,
+        event(
+            "2026-12-07T10:00:00Z",
+            "T12",
+            "asked",
+            &json!({"id": "plan", "text": "Approve?"}),
+        )?,
+        event(
+            "2026-12-07T10:05:00Z",
+            "T12",
+            "answered",
+            &json!({"id": "plan", "answer": "yes"}),
+        )?,
+    ];
+    let mut items = Items::new();
+    let outcomes: Vec<Option<bool>> = events
+        .iter()
+        .map(|event| items.apply(event).map(|outcome| outcome.is_ok()))
+        .collect();
+    assert_eq!(outcomes, [Some(true), Some(true), Some(false), Some(true)]);
+    assert_eq!(
+        items
+            .items()
+            .map(|(item, state)| format!("{item} {}", state.name()))
+            .collect::<Vec<_>>(),
+        [
+            "request/T12/plan/2026-12-07T10:00:00Z opened",
+            "request/T12/plan/2026-12-07T10:04:00Z answered",
+        ]
+    );
+    assert_eq!(Items::fold(&events), items);
     Ok(())
 }
 

@@ -11,6 +11,11 @@ reasons! {
         HomeUnset => "home_unset", Refused, |formatter| {
             formatter.write_str("HOME names no directory, so the team's paths have no home to start from")
         };
+        RuntimeDirUnnamed => "runtime_dir_unnamed", Refused, |formatter| {
+            formatter.write_str(
+                "TEAM_RUNTIME_DIR names no absolute directory, so the door cannot find teamd; run teamd service ensure, which writes it into the door's unit",
+            )
+        };
         TeamHomeUnnamed => "team_home_unnamed", Refused, |formatter| {
             write!(
                 formatter,

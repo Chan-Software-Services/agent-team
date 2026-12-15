@@ -8,6 +8,7 @@ use team_model::contract::{
     CHAIN_ABOUT, CONTRACT, Contract, DOOR_KINDS, FieldType, GENERATED, KindSpec, NOTE_FIELD,
     READ_BY, REPORT_FIELDS, REPORT_ID_ABOUT, REPORT_ID_FIELD, REPORT_KINDS, REQUEST_KINDS,
     TEAM_ABOUT, TEAM_KINDS, TEAMD_KINDS, WIRE_ABOUT, WORD_LOG_KINDS, Writers, contract_json,
+    line_problems,
 };
 use team_model::event::{AttachmentPosted, EventKind, KINDS, LEGACY_GAPS};
 use team_model::rename::{FIELDS, KINDS as RENAMED_KINDS, On, wire_upcast};
@@ -1151,4 +1152,27 @@ fn one_of_more_than_two_takes_only_one() {
         THREE_WAY.kind_problems(&line, false),
         ["an estimate needs hours or days or weeks"]
     );
+}
+
+#[test]
+fn ts_is_a_time_a_utc_clock_shows() {
+    let line = |ts: &str| json!({"ts": ts, "task": "T1", "event": "started"});
+    for bad in [
+        "2026-13-01T00:00:00Z",
+        "2026-10-00T00:00:00Z",
+        "2026-02-31T00:00:00Z",
+        "2026-02-29T00:00:00Z",
+        "2026-10-22T24:00:00Z",
+        "2026-10-22T01:60:00Z",
+        "2026-10-22T01:00:60Z",
+        "2026-10-22T01:00:00.5Z",
+        "-000001-01-01T00:00:00Z",
+    ] {
+        assert_eq!(
+            line_problems(&line(bad)),
+            ["ts must be a UTC time like 2026-10-22T01:00:00Z"],
+            "{bad}"
+        );
+    }
+    assert!(line_problems(&line("2028-02-29T00:00:00Z")).is_empty());
 }

@@ -249,6 +249,105 @@ fn an_approvals_word_steps_by_the_word_table_as_the_replay_and_jq_step_it() {
 }
 
 #[test]
+fn a_plan_stands_only_while_daniels_word_for_it_does_as_jqs_plan_stands_says() {
+    let word = |minute: u32, kind: &str| {
+        event(
+            minute,
+            kind,
+            json!({"word": "plan-approved/T1/77", "reason": "edited"}),
+        )
+    };
+    let daniels = approved(
+        1,
+        json!({"by": "Daniel", "plan": {"plan.md": "aa11"}, "ask": "a1", "message": {"door": "discord", "id": "77"}}),
+    );
+    let current = |events: &[Value]| {
+        let plan = Plan::fold(events);
+        (
+            plan.stands(),
+            plan.current().map(|version| version.plan.clone()),
+        )
+    };
+    let standing = (true, Some(json!({"plan.md": "aa11"})));
+    let fallen = (false, None);
+    assert_eq!(current(std::slice::from_ref(&daniels)), standing);
+    assert_eq!(
+        current(&[daniels.clone(), word(2, "word-voided")]),
+        fallen,
+        "a voided approval"
+    );
+    assert_eq!(
+        current(&[daniels.clone(), word(2, "word-deferred")]),
+        fallen,
+        "a deferred approval"
+    );
+    assert_eq!(
+        current(&[
+            daniels.clone(),
+            word(2, "word-deferred"),
+            word(3, "word-confirmed")
+        ]),
+        standing,
+        "an approval confirmed after it was deferred"
+    );
+    assert_eq!(
+        current(&[
+            daniels.clone(),
+            word(2, "word-voided"),
+            word(3, "word-confirmed")
+        ]),
+        fallen,
+        "a voided word is not confirmed"
+    );
+    assert_eq!(
+        current(&[
+            approved(1, json!({"by": "coordinator", "plan": {"plan.md": "aa11"}})),
+            word(2, "word-voided"),
+        ]),
+        standing,
+        "a coordinator's approval has no word"
+    );
+    assert_eq!(
+        current(&[approved(1, json!({"by": "Daniel"})), word(2, "word-voided")]),
+        (true, Some(Value::Null)),
+        "a legacy approval has no word"
+    );
+    assert_eq!(
+        current(&[daniels.clone(), withdrawn(2)]),
+        fallen,
+        "a withdrawn plan"
+    );
+    assert_eq!(current(&[]), fallen, "a plan never approved");
+}
+
+#[test]
+fn an_approval_whose_message_makes_no_word_id_is_still_logged_and_stands() {
+    let plan = Plan::fold(&[approved(
+        1,
+        json!({"by": "Daniel", "plan": {"plan.md": "aa11"}, "message": {"door": "discord", "id": ""}}),
+    )]);
+    assert_eq!(plan.approval_json()["word"], json!("logged"));
+    assert_eq!(
+        plan.approval
+            .as_ref()
+            .and_then(|approval| approval.word_id.clone()),
+        None
+    );
+    assert!(plan.stands());
+    let plan = Plan::fold(&[approved(
+        1,
+        json!({"by": "Daniel", "plan": {"plan.md": "aa11"}, "message": "77"}),
+    )]);
+    assert_eq!(
+        plan.approval
+            .as_ref()
+            .and_then(|approval| approval.word_id.as_ref())
+            .map(|word| word.as_str().to_owned()),
+        Some("plan-approved/T1/77".to_owned())
+    );
+}
+
+#[test]
 fn plan_approval_is_jqs_on_every_generated_ledger() {
     let approvals: Vec<Value> = fixture("plan-approvals.jsonl").lines().map(parse).collect();
     let cases: Vec<Value> = fixture("lifecycle-folds.jsonl")
