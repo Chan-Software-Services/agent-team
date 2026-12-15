@@ -202,12 +202,13 @@ push none dev"
   assert_equal "$(stub_calls gh)" ""
   assert_equal "$(team_tip)" "$before"
 
-  # Gone from the start: origin cannot be asked for the lease, and nothing changes.
+  # Gone from the start: origin cannot be asked for the lease, which is a refused login (exit 1), not
+  # an unreachable origin (exit 75), and nothing changes.
   local head
   head=$(git -C "${TEAM_HOME:?}" rev-parse HEAD)
   rm "$STUB_CALLS/records-logins"
-  run_bin -75 --separate-stderr team-checkpoint --force
-  assert_contains "$stderr" "$no_login"
+  run_bin -1 --separate-stderr team-checkpoint --force
+  assert_contains "$stderr" "the records login was refused (git ls-remote: $no_login); nothing changed; team-doctor names what to fix"
   assert_equal "$(records_logins)" "ls-remote none lease"
   assert_equal "$(stub_calls gh)" ""
   assert_equal "$(git -C "${TEAM_HOME:?}" rev-parse HEAD)" "$head"
@@ -239,10 +240,10 @@ push records-login dev"
     assert_contains "$stderr" "cannot push dev: $no_login"
     assert_equal "$(records_logins)" "ls-remote records-login lease
 push none dev"
-    # Gone from the start, so the lease check is.
+    # Gone from the start, so the lease check is, and that is a refused login.
     rm "$STUB_CALLS/records-logins"
-    run_bin -75 --separate-stderr team-checkpoint --force
-    assert_contains "$stderr" "$no_login"
+    run_bin -1 --separate-stderr team-checkpoint --force
+    assert_contains "$stderr" "the records login was refused (git ls-remote: $no_login)"
     assert_equal "$(records_logins)" "ls-remote none lease"
     assert_equal "$(stub_calls askpass)" ""
   done
