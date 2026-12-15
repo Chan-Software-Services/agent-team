@@ -523,12 +523,32 @@ async fn team_asked_before(
     })
 }
 
+// The push of the ask's own batch, as `ask` appends it at one ts: an optional
+// question, asked, two item-surfaced, the settle, then its attachment-posted lines.
 fn pushed_with(events: &[Value], once: &str) -> Option<PushDue> {
-    let settled = events.iter().find(|event| {
-        event.get("event").and_then(Value::as_str) == Some("effect-settled")
+    let kind = |event: &Value| event.get("event").and_then(Value::as_str).map(str::to_owned);
+    let at = events.iter().position(|event| {
+        kind(event).as_deref() == Some("effect-settled")
             && event.get("key").and_then(Value::as_str) == Some(once)
     })?;
+    let settled = &events[at];
     let ts = settled.get("ts")?;
+    let of_batch = |event: &Value, wanted: &str| {
+        event.get("ts") == Some(ts) && kind(event).as_deref() == Some(wanted)
+    };
+    let mut start = at;
+    for wanted in ["item-surfaced", "item-surfaced", "asked", "question"] {
+        match start.checked_sub(1).and_then(|before| events.get(before)) {
+            Some(event) if of_batch(event, wanted) => start -= 1,
+            _ => break,
+        }
+    }
+    let end = at
+        + 1
+        + events[at + 1..]
+            .iter()
+            .take_while(|event| of_batch(event, "attachment-posted"))
+            .count();
     let mut due = PushDue {
         tasks: settled
             .get("task")
@@ -538,11 +558,9 @@ fn pushed_with(events: &[Value], once: &str) -> Option<PushDue> {
             .collect(),
         kinds: Vec::new(),
     };
-    for event in events.iter().filter(|event| event.get("ts") == Some(ts)) {
-        if let Some(kind) = event.get("event").and_then(Value::as_str)
-            && !due.kinds.iter().any(|known| known == kind)
-        {
-            due.kinds.push(kind.to_owned());
+    for found in events[start..end].iter().filter_map(kind) {
+        if !due.kinds.contains(&found) {
+            due.kinds.push(found);
         }
     }
     due.kinds
