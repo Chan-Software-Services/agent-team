@@ -1243,7 +1243,7 @@ retired_words='merge_with_plan|merge-preapprov|merge-standing|plan-time|standing
   # The commands those lines name are team inbox's and team answer's forms.
   "$REPO_ROOT/bin/team" inbox --help | grep -qF -- '--item <N>'
   "$REPO_ROOT/bin/team" inbox --help | grep -qF -- '--post'
-  "$REPO_ROOT/bin/team" answer --help=full | grep -qF -- 'or <message> with --item'
+  "$REPO_ROOT/bin/team" answer --help=full | grep -qF -- 'or <message id> with --item'
 }
 
 @test "no doc, prompt, skill or script names the Waiting on you message" {
