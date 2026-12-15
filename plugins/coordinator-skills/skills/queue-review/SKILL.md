@@ -18,7 +18,7 @@ The review is no task: it opens no thread and changes no code.
      When a merge or a date is still awaited, move it into `--after` instead.
      Never clear a review-notes proposal's wait unless that batch is meant to open now: `team-open --queued` of one review-notes proposal takes every ready review-notes proposal of the project, so a triage's waves are cleared one wave at a time, the next only once the one before opened.
    - Stale: drop with `team queue drop <id> --reason <text>`, the reason naming the fact (`T515 closed with no merge at <ts>`).
-     When the work still matters, propose it again under a new id, as `team queue list --help` says.
+     When the work still matters, propose it again under a new id, as `team queue drop --help` says.
    - Waits on the team: keep it.
      Move a task's merge or close, or a date, its text names into `--after` (`team queue amend <id> --after <conditions> --waits=<the rest>`), as the line's `move to --after` says.
      An unapproved fact is approved or dropped with `team memory`, as at a task's close.
