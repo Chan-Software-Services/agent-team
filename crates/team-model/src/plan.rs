@@ -329,11 +329,6 @@ fn text_of(value: &Value) -> String {
     }
 }
 
-/// Whether the task is a small one whose pull request is its whole scope, with no approved ticket
-/// plan: its first `opened` event's path is `small` and its latest `plan-approved` (a withdrawal
-/// after it does not undo the plan it approved) names no `spec.md`, the file a ticket plan's
-/// approval records beside `plan.md`. Any ticket such a task's builder wrote for itself is notes,
-/// not a phase to build. It is `whole_by_its_pr` in `bin/lib/ledger.jq`, which `team-merge` reads.
 #[must_use]
 pub fn whole_by_its_pr<'event>(events: impl IntoIterator<Item = &'event Value>) -> bool {
     let mut small = None;
