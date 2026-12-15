@@ -698,7 +698,7 @@ help_breaks() {
   header=$(sed -n '2s/^# \{0,1\}//p' "$1")
   [[ -n $header ]] || { echo "$1 has no header comment"; return; }
   ! "$REPO_ROOT/bin/lib/hook-paths" shim "$1" >/dev/null || return 0
-  guard_sandbox || return 1
+  guard_sandbox 2>/dev/null || { echo "$1 was not run: the sandbox guard failed"; return; }
   said=$("$1" --help </dev/null 2>&1) || { echo "$1 --help exits $?"; return; }
   [[ ${said%%$'\n'*} == "$header" ]] || echo "$1 --help opens with another line than its header's"
 }
@@ -721,6 +721,14 @@ help_breaks() {
   assert_equal "$(help_breaks "$script")" "$script has no header comment"
   printf '%s\n' '#!/usr/bin/env bash' '# A hook of its own.' 'true' 'echo other' >"$script"
   assert_equal "$(help_breaks "$script")" "$script --help opens with another line than its header's"
+}
+
+@test "a failed sandbox guard is a break help_breaks names, not an empty answer that passes" {
+  local script=$BATS_TEST_TMPDIR/a-script
+  printf '%s\n' '#!/usr/bin/env bash' '# A script of its own.' 'echo "A script of its own."' >"$script"
+  chmod +x "$script"
+  assert_equal "$(help_breaks "$script")" ""
+  assert_equal "$(HOME=/ help_breaks "$script")" "$script was not run: the sandbox guard failed"
 }
 
 # The jq programs in <root>'s bin, tests and toolkits (bin/lib's .jq modules and node_modules
@@ -2192,14 +2200,17 @@ coordinator_deny_gaps() {
   done
   # The assistant runs in bypass mode too, with every rule of the coordinator's on a command or a
   # path (a whole tool the coordinator denies is one it does not use, which
-  # tests/claude-assistant.bats lists), but for the coordinator's own seven on its GitHub login
+  # tests/claude-assistant.bats lists), but for the coordinator's seven on gh api's ways to make a
+  # repository, which as globs refuse reads too, its own seven on its GitHub login
   # (the three variables and the four ways to empty the environment) and its ten on a force push
   # and two on a cd into ~/.config/agent-team, which the assistant's command-guard hook holds
   # (its git push * rules refuse every push besides), and its launcher's header names the same
   # families.
   assert_equal "$(coordinator_deny_gaps "$REPO_ROOT/assistant.settings.json" "$REPO_ROOT/bin/claude-assistant")" ""
   assert_equal "$(jq -r --slurpfile a "$REPO_ROOT/assistant.settings.json" '.permissions.deny - $a[0].permissions.deny | .[] | select(contains("("))' "$coordinator")" \
-    "$(printf '%s\n' 'Bash(*GH_CONFIG_DIR*)' 'Bash(*GH_TOKEN*)' 'Bash(*GITHUB_TOKEN*)' \
+    "$(printf '%s\n' 'Bash(gh api*user/repos*)' 'Bash(gh api*orgs/*/repos*)' 'Bash(gh api*/generate*)' \
+      'Bash(gh api*/forks*)' 'Bash(gh api*createRepository*)' 'Bash(gh api*cloneTemplateRepository*)' \
+      'Bash(gh api*forkRepository*)' 'Bash(*GH_CONFIG_DIR*)' 'Bash(*GH_TOKEN*)' 'Bash(*GITHUB_TOKEN*)' \
       'Bash(*env -i*)' 'Bash(*env --i*)' 'Bash(*env - *)' 'Bash(*exec -c*)' \
       'Bash(git push --force*)' 'Bash(git push -f*)' 'Bash(git push * --force*)' 'Bash(git push * -f*)' \
       'Bash(git push * +*)' 'Bash(git -C * push --force*)' 'Bash(git -C * push -f*)' \
@@ -2815,7 +2826,7 @@ YAML
 @test "tests/run, the team-heavy lock it runs under, and servers/install, which its toolkit tests run, need no team home" {
   unset TEAM_HOME
   run -2 --separate-stderr "$REPO_ROOT/tests/run" nothing
-  assert_equal "$stderr" "run: usage: tests/run [shellcheck [--changed [<base>] [--list]]|bats [--shard <k>/<n> [--list]|--changed [<base>] [--list]|--clock-ahead <days> --touched <base> [--list]]|toolkits|rust [--changed [<base>] [--list]]]"
+  assert_equal "$stderr" "run: usage: tests/run [shellcheck [--changed [<base>] [--list]]|bats [--shard <k>/<n> [--list]|--changed [<base>] [--list]|--clock-ahead <days> --touched <base> [--shard <k>/<n>] [--list]]|toolkits|rust [--changed [<base>] [--list]]]"
   run -0 --separate-stderr "$REPO_ROOT/bin/team-heavy" run -- echo ran
   assert_equal "$output" ran
   run -2 --separate-stderr "$REPO_ROOT/servers/install" nothing
@@ -2866,11 +2877,23 @@ ci_needed() {
 # that lags dev runs only its own files), the merge queue's, else the clock-base input or
 # origin/dev's merge base, refusing any but a full sha before it reaches the job's environment,
 # with the full history the merge base needs, requires its own tests to build the shim, and builds
-# the jq the shim loads into.
-@test "future-clock runs the touched bats files a year ahead from the PR merge's, the queue's or the input's base, and test waits for it" {
+# the jq the shim loads into. It runs in shard-plan's shards as test-shards does, each splitting the
+# touched files by shard-plan's timings, under the shards' time limit.
+@test "future-clock runs the touched bats files a year ahead from the PR merge's, the queue's or the input's base, one shard of them in each shard-plan shard, and test waits for it" {
   local ci=$REPO_ROOT/.github/workflows/ci.yml block
-  block=$(sed -n '/^jobs:$/,$p' "$ci" | sed -n '/^  future-clock:$/,/^  [a-z_-]*:$/p' | sed '$d' | grep -v '^ *#')
+  job_block() { sed -n '/^jobs:$/,$p' "$ci" | sed -n "/^  $1:\$/,/^  [a-z_-]*:\$/p" | sed '$d' | grep -v '^ *#'; }
+  block=$(job_block future-clock)
   grep -qx '    runs-on: ubuntu-.*' <<<"$block"
+  assert_equal "$(grep -x '    timeout-minutes: .*' <<<"$block")" "$(job_block test-shards | grep -x '    timeout-minutes: .*')"
+  grep -qxF '    needs: [shard-plan, teamd]' <<<"$block"
+  grep -qxF '      fail-fast: false' <<<"$block"
+  grep -A1 -x '      matrix:' <<<"$block" | grep -qxF '        shard: ${{ fromJSON(needs.shard-plan.outputs.shards) }}'
+  grep -qxF '      SHARD: ${{ matrix.shard }}' <<<"$block"
+  grep -qxF '      SHARDS: ${{ needs.shard-plan.outputs.count }}' <<<"$block"
+  # It splits by the timings the shards do, so the shards together run each touched file once.
+  grep -qxF '          name: timings' <<<"$block"
+  grep -qxF '          echo "TESTS_TIMINGS=$RUNNER_TEMP/timings/timings.tsv" >>"$GITHUB_ENV"' <<<"$block"
+  (($(grep -nF 'TESTS_TIMINGS=' <<<"$block" | cut -d: -f1) < $(grep -nF 'tests/run bats' <<<"$block" | cut -d: -f1)))
   grep -qxF '          fetch-depth: 0' <<<"$block"
   grep -qxF '      CLOCK_TESTS: require' <<<"$block"
   if grep -nF 'github.event.pull_request.base.sha' <<<"$block"; then echo "future-clock takes the PR's base sha, which lags the merge commit's" >&2; return 1; fi
@@ -2883,9 +2906,9 @@ ci_needed() {
   # The base reaches GITHUB_ENV only as a full sha, so an input with a newline sets no variable.
   assert_equal "$(grep -A1 -xF '          [[ -n $base ]] || base=$(git merge-base origin/dev HEAD)' <<<"$block" | tail -n 1)" \
     '          [[ $base =~ ^[0-9a-f]{40}$ ]] || { echo "the base is no full commit or tree sha: $base" >&2; exit 1; }'
-  assert_equal "$(grep -vE 'TEAM_TEAMD|TEAM_CLI|TEAM_DOOR_DISCORD' <<<"$block" | grep -c 'GITHUB_ENV')" 1
+  assert_equal "$(grep -vE 'TEAM_TEAMD|TEAM_CLI|TEAM_DOOR_DISCORD|TESTS_TIMINGS' <<<"$block" | grep -c 'GITHUB_ENV')" 1
   grep -A2 -xF '          [[ -n $base ]] || base=$(git merge-base origin/dev HEAD)' <<<"$block" | tail -n 1 | grep -qxF '          echo "CLOCK_BASE=$base" >>"$GITHUB_ENV"'
-  grep -qxF '      - run: tests/run bats --clock-ahead 365 --touched "$CLOCK_BASE"' <<<"$block"
+  grep -qxF '      - run: tests/run bats --clock-ahead 365 --touched "$CLOCK_BASE" --shard "$SHARD/$SHARDS"' <<<"$block"
   # Its jq is built from the release source, Oniguruma's too, each tarball checked by its pin, so
   # the shim loads into it.
   [[ $(sed -n 's/^      JQ_SOURCE_SHA256: //p' <<<"$block") =~ ^[0-9a-f]{64}$ ]]
@@ -3732,7 +3755,7 @@ CASES
   for k in '--shard 0/3' '--shard 4/3' '--shard 1/0' '--shard 1/3x' '--list' '--shard' '--shard 1/3 --list x'; do
     # shellcheck disable=SC2086 # each form splits into its words
     run -2 --separate-stderr "$REPO_ROOT/tests/run" bats $k
-    assert_equal "$stderr" "run: usage: tests/run [shellcheck [--changed [<base>] [--list]]|bats [--shard <k>/<n> [--list]|--changed [<base>] [--list]|--clock-ahead <days> --touched <base> [--list]]|toolkits|rust [--changed [<base>] [--list]]]"
+    assert_equal "$stderr" "run: usage: tests/run [shellcheck [--changed [<base>] [--list]]|bats [--shard <k>/<n> [--list]|--changed [<base>] [--list]|--clock-ahead <days> --touched <base> [--shard <k>/<n>] [--list]]|toolkits|rust [--changed [<base>] [--list]]]"
   done
   run -2 --separate-stderr "$REPO_ROOT/tests/run" toolkits --shard 1/3
   for k in '' 0 3x '3 4' 'update x' 'update 1 2' plan 'plan 0' 'plan x' 'plan 4 4'; do
@@ -4102,7 +4125,7 @@ changed_rebase() {
     run -2 --separate-stderr "$copy/tests/run" bats --changed $k
   done
   run -2 --separate-stderr "$copy/tests/run" bats --changed x/y
-  assert_equal "$stderr" "run: --changed: no commit x/y; usage: tests/run [shellcheck [--changed [<base>] [--list]]|bats [--shard <k>/<n> [--list]|--changed [<base>] [--list]|--clock-ahead <days> --touched <base> [--list]]|toolkits|rust [--changed [<base>] [--list]]]"
+  assert_equal "$stderr" "run: --changed: no commit x/y; usage: tests/run [shellcheck [--changed [<base>] [--list]]|bats [--shard <k>/<n> [--list]|--changed [<base>] [--list]|--clock-ahead <days> --touched <base> [--shard <k>/<n>] [--list]]|toolkits|rust [--changed [<base>] [--list]]]"
   run -2 --separate-stderr "$copy/tests/run" bats --shard 1/3 --changed
   run -1 --separate-stderr "$copy/tests/run" bats --changed --list
   assert_equal "$stderr" "run: no origin/dev to compare with in $copy: fetch it, or name a base (tests/run bats --changed <base>)"
@@ -4411,7 +4434,7 @@ SH
     run -2 --separate-stderr "$copy/tests/run" shellcheck $k
   done
   run -2 --separate-stderr "$copy/tests/run" shellcheck --changed x/y
-  assert_equal "$stderr" "run: --changed: no commit x/y; usage: tests/run [shellcheck [--changed [<base>] [--list]]|bats [--shard <k>/<n> [--list]|--changed [<base>] [--list]|--clock-ahead <days> --touched <base> [--list]]|toolkits|rust [--changed [<base>] [--list]]]"
+  assert_equal "$stderr" "run: --changed: no commit x/y; usage: tests/run [shellcheck [--changed [<base>] [--list]]|bats [--shard <k>/<n> [--list]|--changed [<base>] [--list]|--clock-ahead <days> --touched <base> [--shard <k>/<n>] [--list]]|toolkits|rust [--changed [<base>] [--list]]]"
   run -1 --separate-stderr "$copy/tests/run" shellcheck --changed
   assert_equal "$stderr" "run: no origin/dev to compare with in $copy: fetch it, or name a base (tests/run shellcheck --changed <base>)"
   [[ ! -e $STUB_CALLS/shellcheck.log ]]
@@ -5218,6 +5241,45 @@ $(printf 'file\tlinux\tmacos\ntests/a.bats\t12\t30\ntests/b.bats\t7\t\ntests/c.b
   [[ ! -e $BATS_TEST_TMPDIR/fresh.tsv ]]
   run -1 --separate-stderr "$copy/tests/shards" update
   assert_equal "$(cat "$copy/tests/timings.tsv")" "$(printf '# timings\nfile\tlinux\tmacos\ntests/a.bats\t10\t30')"
+}
+
+# tests/shards update on a CI run whose first two shard jobs ran at different speeds: the first job's
+# files took what the timings it replaces had them take, the second's twice that. Each job's
+# seconds are brought to the run's median speed, so a file is not weighed by the runner it landed
+# on: the median job here is half way between the two.
+@test "tests/shards update brings each shard job's seconds to the run's median speed, by the files it shares with the timings it replaces" {
+  local copy=$BATS_TEST_TMPDIR/copy
+  unset TEAM_HOME
+  mkdir -p "$copy/tests"
+  copy_bin "$copy/bin"
+  link_shared tests-shards "$REPO_ROOT/tests/shards" "$copy/tests/shards"
+  stub_script gh <<'SH'
+case "$*" in
+  "run view 4242 --json jobs,headSha,createdAt")
+    echo '{"headSha": "abcdef1234567890", "createdAt": "2026-10-31T12:00:00Z", "jobs": [
+      {"databaseId": 11, "name": "test-shards (1)"}, {"databaseId": 12, "name": "test-shards (2)"},
+      {"databaseId": 13, "name": "test-shards (3)"}]}' ;;
+  "run view 4242 --job 11 --log")
+    printf 'test-shards (1)\tRun tests\t2026-10-31T12:01:00.1Z ok tests/a.bats (100s)\n'
+    printf 'test-shards (1)\tRun tests\t2026-10-31T12:01:00.2Z ok tests/b.bats (100s)\n'
+    printf 'test-shards (1)\tRun tests\t2026-10-31T12:01:00.3Z ok tests/c.bats (100s)\n' ;;
+  "run view 4242 --job 12 --log")
+    printf 'test-shards (2)\tRun tests\t2026-10-31T12:01:00.4Z ok tests/d.bats (200s)\n'
+    printf 'test-shards (2)\tRun tests\t2026-10-31T12:01:00.5Z ok tests/e.bats (200s)\n'
+    printf 'test-shards (2)\tRun tests\t2026-10-31T12:01:00.6Z ok tests/f.bats (200s)\n' ;;
+  "run view 4242 --job 13 --log")
+    # A job with too few files in the timings to measure its speed is taken as it is: g.bats is
+    # new, and h.bats too short to weigh.
+    printf 'test-shards (3)\tRun tests\t2026-10-31T12:01:00.7Z ok tests/g.bats (60s)\n'
+    printf 'test-shards (3)\tRun tests\t2026-10-31T12:01:00.8Z ok tests/h.bats (2s)\n' ;;
+  *) echo "unexpected gh $*" >&2; exit 1 ;;
+esac
+SH
+  printf '# timings\nfile\tlinux\tmacos\n' >"$copy/tests/timings.tsv"
+  for name in a b c d e f; do printf 'tests/%s.bats\t100\t\n' "$name" >>"$copy/tests/timings.tsv"; done
+  printf 'tests/h.bats\t2\t\n' >>"$copy/tests/timings.tsv"
+  run -0 --separate-stderr "$copy/tests/shards" update 4242
+  assert_equal "$(grep -v '^#' "$copy/tests/timings.tsv")" "$(printf 'file\tlinux\tmacos\ntests/a.bats\t150\t\ntests/b.bats\t150\t\ntests/c.bats\t150\t\ntests/d.bats\t150\t\ntests/e.bats\t150\t\ntests/f.bats\t150\t\ntests/g.bats\t60\t\ntests/h.bats\t2\t')"
 }
 
 # tests/shards update ending by die after it made its scratch, on a gh stub whose CI run 4343

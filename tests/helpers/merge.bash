@@ -416,6 +416,20 @@ hold_code_lock() {
   echo "$pid"
 }
 
+# A reference-transaction hook in the code checkout that holds each update of a remote-tracking
+# ref for 3 seconds once git has locked it (the "prepared" state), so two fetches of one ref
+# at once always meet, where they would otherwise meet by chance: slow_ref_updates
+slow_ref_updates() {
+  local hook=${code:?}/.git/hooks/reference-transaction
+  mkdir -p "${hook%/*}"
+  cat >"$hook" <<'SH'
+#!/usr/bin/env bash
+if [[ $1 == prepared ]] && grep -q ' refs/remotes/origin/' ; then sleep 3; fi
+exit 0
+SH
+  chmod +x "$hook"
+}
+
 # Two team-merge T14 runs at once, from the code checkout, each past gh pr merge only once both
 # have called it, so both reach the follow together: the first merges PR #5, the second finds it
 # merged on origin already and merges nothing more. Each run's stdout and stderr are kept in

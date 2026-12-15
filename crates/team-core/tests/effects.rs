@@ -2,11 +2,13 @@
 
 use std::cell::Cell;
 
+use serde_json::{Value, json};
 use team_core::effects::{self, Check, Claim, Settle, check};
 use team_core::replay;
 use team_core::{door_act, door_post, notice};
-use team_model::effect::{EffectKey, EffectKind, EffectName};
+use team_model::effect::{EffectKey, EffectKind, EffectName, Effects};
 use team_model::error::{Error, PlatformReason};
+use team_model::ids::DoorRef;
 use team_vcs::fake::{FakeVcs, ScriptedGithub};
 use team_vcs::types::{Login, LoginKind, Pr, PrState, RateLimit};
 use team_vcs::vcs::Vcs;
@@ -296,4 +298,96 @@ fn a_ledger_line_claiming_a_kind_no_variant_names_is_settled_failed_and_logged_f
     );
     assert_eq!(reconciled.logs.len(), 1);
     assert!(reconciled.logs[0].contains(words), "{:?}", reconciled.logs);
+}
+
+fn post_key() -> EffectKey {
+    EffectKey {
+        effect: EffectKind::DoorPost.into(),
+        target: "1500".to_owned(),
+        key: "post-0123456789abcdef0123456789abcdef".to_owned(),
+    }
+}
+
+fn line(text: &str) -> Value {
+    serde_json::from_str(text).expect("a line")
+}
+
+#[test]
+fn a_done_post_settle_carries_its_messages_in_order_and_a_failed_one_none() {
+    let key = post_key();
+    let messages = [
+        DoorRef::discord("1501").expect("a reference"),
+        DoorRef::discord("1502").expect("a reference"),
+    ];
+    let mut done = Effects::default();
+    effects::claim(&mut done, "T7", &key, "1").expect("the claim");
+    let settled = line(
+        &effects::settle_posted(&mut done, "T7", &key, &Settle::Done, &messages, "2")
+            .expect("the settle"),
+    );
+    assert_eq!(
+        settled,
+        json!({"ts": "2", "task": "T7", "event": "effect-settled", "effect": "door-post",
+            "target": "1500", "key": key.key, "outcome": "done",
+            "messages": [{"door": "discord", "id": "1501"}, {"door": "discord", "id": "1502"}]})
+    );
+    let mut failed = Effects::default();
+    effects::claim(&mut failed, "T7", &key, "1").expect("the claim");
+    let settled = line(
+        &effects::settle_posted(
+            &mut failed,
+            "T7",
+            &key,
+            &Settle::Failed("Missing Access".to_owned()),
+            &messages,
+            "2",
+        )
+        .expect("the settle"),
+    );
+    assert_eq!(settled.get("messages"), None);
+    assert_eq!(settled["detail"], "Missing Access");
+}
+
+#[test]
+fn a_posts_key_is_found_in_its_tasks_lines_done_failed_standing_or_not_at_all() {
+    let key = post_key();
+    let mut effects = Effects::default();
+    let claimed = line(&effects::claim(&mut effects, "T7", &key, "1").expect("the claim"));
+    let reference = DoorRef::discord("1501").expect("a reference");
+    let done = line(
+        &effects::settle_posted(
+            &mut effects.clone(),
+            "T7",
+            &key,
+            &Settle::Done,
+            std::slice::from_ref(&reference),
+            "2",
+        )
+        .expect("the settle"),
+    );
+    let failed = line(
+        &effects::settle(
+            &mut effects.clone(),
+            "T7",
+            &key,
+            &Settle::Failed(door_post::INTERRUPTED.to_owned()),
+            "2",
+        )
+        .expect("the settle"),
+    );
+    let other = json!({"ts": "1", "task": "T7", "event": "effect-claimed",
+        "effect": "door-post", "target": "1500", "key": "post-ffffffffffffffffffffffffffffffff"});
+    assert_eq!(
+        effects::sent(&[other.clone(), claimed.clone(), done], &key.key),
+        Some(effects::Sent::Done(vec![reference]))
+    );
+    assert_eq!(
+        effects::sent(&[claimed.clone(), failed], &key.key),
+        Some(effects::Sent::Failed(door_post::INTERRUPTED.to_owned()))
+    );
+    assert_eq!(
+        effects::sent(&[claimed], &key.key),
+        Some(effects::Sent::Standing(key.clone()))
+    );
+    assert_eq!(effects::sent(&[other], &key.key), None);
 }

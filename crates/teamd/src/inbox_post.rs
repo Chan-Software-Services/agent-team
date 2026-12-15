@@ -175,7 +175,7 @@ pub async fn post(
     if !ids.is_empty() {
         lines.push(posted_line(place, &ids, &shown(&listed, &sent)).to_string());
     }
-    let batched = append_all(&shared, lines, &id).await?;
+    let batched = append_all(&shared, lines, None).await?;
     drop(showing);
     if let Some((named, failure)) = failure {
         return Err(match failure {

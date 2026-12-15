@@ -27,8 +27,9 @@ them, given the context of that text. It prints one JSON line, {"rule": <id>, "r
 "allowed": <text or null>, "where": <text or null>}, the reason being the text command-guard puts
 after "Blocked by command-guard: ", and the allowed way the row's, or one a delete row's refusal
 names of its own (a relative path read from a cd's directory) or team-home-write's for a git push it
-cannot read plainly, null for every row but redirection-unread, force-push, docker-run,
-team-home-git, team-home-write, gate-delete, decode-unread, env-unread and the kill and delete rows;
+cannot read plainly, null for every row but redirection-unread, repo-create, force-push,
+docker-run, team-home-git, team-home-write, gate-delete, decode-unread, env-unread and the kill and
+delete rows;
 where, for a call of more than one line, "It stands on line <n> of the call: <the line>", for a call
 row the line it names of its own, for any other the first line whose own walk runs the refused
 command, else the first holding each of its words (one outside a heredoc's body first), and, after a
@@ -116,6 +117,20 @@ The rows, in order:
     (fence_rules.inbox_reads): no other word, --json, --lines, or --item and a number, each
     written out, and not run by xargs or parallel. Any other spelling of team inbox is refused
     unread, its allowed way naming those (INBOX_WAY).
+  repo-create, for every session, a call row: unread, any call whose text, as written or with its
+    line continuations, the $ of each $"...", its quotes and its backslashes removed (as the hook's
+    fast path reads it), holds what the coordinator's settings deny for a new repository, and gh-axi
+    api's same endpoints besides: gh or gh-axi as a word of its own, then blanks and repo create or
+    repo fork, or api and, anywhere after it, user/repos, orgs/<anything>/repos, /generate, /forks,
+    createRepository, cloneTemplateRepository or forkRepository; reads of those endpoints, a help
+    word and a mention in a search pattern or a string are refused too. Reason: a new repository,
+    which the team makes only by bin/team-repo-create on Daniel's own word (<the pattern, as gh repo
+    create or gh api naming user/repos>); that script's own gh repo create runs inside it, where no
+    hook sees it, and the coordinator, which command-guard does not run on, holds the same patterns
+    by its deny rules, but for gh-axi api's. Not seen: a call that builds gh or the pattern from
+    parts at run time (a variable, a command substitution's output), a query read from a file or --input's body, a gh alias or
+    extension that makes one (the assistant's and a topic's github-write rows refuse those as
+    unknown groups), and curl or wget to GitHub's API, which the upload row reads.
   assistant-acts, for the assistant alone (AGENT_TEAM_ROLE assistant): the coordinator's acts, which
     its deny rules held by any call naming the script until this row (but team-quota usage, the
     heartbeat's usage reading, which no deny rule held): team-checkpoint, team-handoff,
@@ -1013,6 +1028,46 @@ def _api_write(args):
     return None
 
 
+# What the coordinator's settings deny for a new repository (Daniel's decision), and gh-axi api's
+# same endpoints besides: gh or gh-axi as a word of its own, then repo and create or fork, or api
+# and, anywhere after it, an endpoint or a mutation that makes one; each named in a refusal by the
+# words it matched, as gh repo create or gh-axi api naming orgs/*/repos. The hook's
+# fast path sends a call to Python on the same pattern (bin/hooks/command-guard's repo_words).
+REPO_CREATE_CALL = re.compile(
+    r"(?<![0-9A-Za-z_.-])(gh(?:-axi)?)[ \t]+(?:repo[ \t]+(create|fork)|api.*?(user/repos|orgs/.*?/repos|/generate"
+    r"|/forks|createRepository|cloneTemplateRepository|forkRepository))",
+    re.DOTALL,
+)
+REPO_CREATE_REASON = "a new repository, which the team makes only by bin/team-repo-create on Daniel's own word ({})"
+REPO_CREATE_WAY = (
+    "read a repository by gh repo view or gh api repos/<owner>/<repo>, and to search text that names one of these,"
+    " write a pattern that does not spell it; a new repository is Daniel's word, through bin/team-repo-create"
+)
+
+
+def _unquoted(text):
+    """The call's text as the hook's fast path reads it too: its line continuations, the $ of each
+    $"...", its quotes and its backslashes removed."""
+    text = text.replace("\\\n", "").replace('$"', '"')
+    return re.sub(r"['\"\\]", "", text)
+
+
+def _repo_create(context):
+    """For every session, a call row: the first match of REPO_CREATE_CALL in the call's text as
+    written, else in it unquoted (_unquoted), naming the words it matched and, for a match as written, the line it starts on; (reason, where) or None. It reads
+    nothing else: no walk, quote, heredoc, option or method, so a mention is refused too."""
+    if context is None:
+        return None
+    text = context.text
+    for reading in (text, _unquoted(text)):
+        if found := REPO_CREATE_CALL.search(reading):
+            name, maker, named = found.groups()
+            what = f"{name} repo {maker}" if maker else f"{name} api naming {'orgs/*/repos' if named.startswith('orgs/') else named}"
+            where = where_at(_line_number(text, found.start()), text) if reading is text else None
+            return REPO_CREATE_REASON.format(what), where
+    return None
+
+
 def _github_write(command, context):
     """The assistant's GitHub write by gh or gh-axi, the reason naming what it read; any other
     role's call is not this row's."""
@@ -1901,6 +1956,7 @@ ROWS = (
         _coordinator,
         COORDINATOR_REASON,
     ),
+    Row("repo-create", _repo_create, None, REPO_CREATE_WAY, call=True),
     Row("assistant-acts", _assistant_act, None),
     Row("assistant-github-write", _github_write, None),
     Row("topic-github-write", _topic_github_write, None),
