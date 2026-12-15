@@ -1093,6 +1093,49 @@ builder_shell_env() {
   assert_equal "$(jq -c .returned <<<"$output")" "$(jq -cn --arg slot_wt "$slot_wt" '[$slot_wt]')"
 }
 
+# The wrapper run by hand in <worktree> with none of the team's labels, as a stack left from before
+# a builder's shells carried them: unlabelled_wrapper_stack <worktree>
+unlabelled_wrapper_stack() {
+  TH_DIR=$1 run -0 env -u TEAM_OWNER -u TEAM_TASK -u TEAM_KIND -u TEAM_WORKTREE -u TEAM_EXPIRES "$1/scripts/compose.sh" up -d --wait
+}
+
+@test "a worktree's wrapper-started stack without team labels is taken down as its task's at close, and the worktree returned" {
+  home_stack
+  run_bin -0 team-open home feature feat work "Do the work"
+  local slot_wt=${home_slots[0]}
+  unlabelled_wrapper_stack "$slot_wt"
+  stack_exists stackfix-1
+  work_and_push "$slot_wt" feature.txt
+
+  run_bin -0 --separate-stderr team-close T1
+  assert_contains "$stderr" "team-stack: stackfix-1 in $slot_wt carries no team labels on 3 of its 3 objects, so it was started outside team-stack; taking it down as T1's"
+  assert_contains "$stderr" "team-stack: stackfix-1 is removed, its logs in $slot_wt/.scratch/task/stack-logs"
+  stack_gone stackfix-1
+  assert_equal "$(jq -c .returned <<<"$output")" "$(jq -cn --arg slot_wt "$slot_wt" '[$slot_wt]')"
+}
+
+@test "a second close after one that took such a stack down and failed elsewhere finds no stack and goes on" {
+  conv_stack
+  run_bin -0 team-open conv feature feat move "Move it"
+  local slot=${conv_slots[0]} return_script=$conv/scripts/th-return.sh
+  unlabelled_wrapper_stack "$slot"
+  stack_exists stackfix-conv
+  work_and_push "$slot" move.txt
+  mv "$return_script" "$return_script.real"
+  printf '#!/usr/bin/env bash\necho "the pool is busy" >&2\nexit 3\n' >"$return_script"
+  chmod +x "$return_script"
+
+  run_bin -1 --separate-stderr team-close T1
+  assert_contains "$stderr" "taking it down as T1's"
+  assert_contains "$stderr" "T1 is half closed"
+  stack_gone stackfix-conv
+
+  mv "$return_script.real" "$return_script"
+  run_bin -0 --separate-stderr team-close T1
+  [[ $stderr != *"taking it down"* ]]
+  assert_equal "$(events closed | jq -c .returned)" "$(jq -cn --arg s "$slot" '[$s]')"
+}
+
 # A job directory as Claude Code keeps one, ~/.claude/jobs/<id>/, its state.json and a tmp
 # holding a 2 MiB file and a directory: job_dir <id>
 job_dir() {
