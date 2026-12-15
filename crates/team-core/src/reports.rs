@@ -110,3 +110,57 @@ pub fn wrong_sender(kind: &str, launch: &TaskSession) -> Option<String> {
         )
     })
 }
+
+pub(crate) const PULL_HOST: &str = "https://github.com/";
+
+pub(crate) fn is_sha(text: &str) -> bool {
+    (7..=40).contains(&text.len())
+        && text
+            .bytes()
+            .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
+}
+
+pub(crate) fn pr_url(url: &str) -> Option<(&str, &str)> {
+    let rest = url.strip_prefix(PULL_HOST)?;
+    let rest = rest.strip_suffix('/').unwrap_or(rest);
+    let mut parts = rest.split('/');
+    let (owner, name, pull, number) = (parts.next()?, parts.next()?, parts.next()?, parts.next()?);
+    let word = |part: &str| !part.is_empty() && !part.contains(char::is_whitespace);
+    let digits = !number.is_empty() && number.bytes().all(|byte| byte.is_ascii_digit());
+    if parts.next().is_some() || !word(owner) || !word(name) || pull != "pull" || !digits {
+        return None;
+    }
+    Some((&rest[..owner.len() + 1 + name.len()], number))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::pr_url;
+
+    #[test]
+    fn a_pr_url_is_a_github_pull_with_a_number_and_a_trailing_slash_is_taken() {
+        assert_eq!(
+            pr_url("https://github.com/acme/tool/pull/12"),
+            Some(("acme/tool", "12"))
+        );
+        assert_eq!(
+            pr_url("https://github.com/acme/tool/pull/12/"),
+            Some(("acme/tool", "12"))
+        );
+    }
+
+    #[test]
+    fn a_pr_url_with_an_extra_segment_a_non_digit_number_or_a_whitespace_owner_is_refused() {
+        for url in [
+            "https://github.com/acme/tool/pull/12/files",
+            "https://github.com/acme/tool/pull/1x",
+            "https://github.com/acme/tool/pull/",
+            "https://github.com/a cme/tool/pull/12",
+            "https://github.com//tool/pull/12",
+            "https://github.com/acme/tool/issues/12",
+            "http://github.com/acme/tool/pull/12",
+        ] {
+            assert_eq!(pr_url(url), None, "{url}");
+        }
+    }
+}
