@@ -725,7 +725,7 @@ At each start on a machine that holds the lease or where no lease is known yet, 
 - **Operations**: bring a stack up, seed it, stop it and take it down; its sizes; its labels and owner class; the idle sweep and the reaper.
 - **Adapters**: `stacks-docker` now.
 - **The fake**: stacks as records, as the opt-in stub `docker` of the bats suite is.
-- **The contract tests**: a stack is admitted against the level's budget; a stack with no live owner is reaped, and another task's is never touched.
+- **The contract tests**: a stack is admitted against the level's budget; a stack with no live owner is reaped, and another task's is never touched; a worktree's own stack left without labels is its open task's to take down, and an unlabelled stack anywhere else is never taken down as a task's.
 - **The capabilities report**: whether a daemon answers.
 - **Known gaps**: a container started outside Compose is never reaped.
 
