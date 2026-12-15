@@ -554,6 +554,26 @@ fn a_pr_whose_tickets_team_tickets_cannot_read_is_refused() {
 }
 
 #[test]
+fn a_small_tasks_pr_with_its_own_touches_note_and_no_scope_file_is_taken() {
+    let world = World::new();
+    let ledger = world
+        .ledger()
+        .replacen("\"path\":\"feature\"", "\"path\":\"small\"", 1);
+    fs::write(world.home().join("ledger.jsonl"), ledger).unwrap();
+    world.ticket(
+        "01-remove-the-old-readers",
+        &["Touches: bin/team-next", "- [x] done"],
+    );
+    let events = world
+        .pr(&code())
+        .unwrap_or_else(|refusal| panic!("a small task's own notes refused its pr: {refusal:?}"));
+    assert!(
+        events.iter().any(|event| event["event"] == "pr"),
+        "{events:?}"
+    );
+}
+
+#[test]
 fn a_pr_whose_registry_is_missing_or_not_valid_is_refused_naming_the_registry() {
     let world = World::new();
     let file = world.root.join("team/projects.toml");
