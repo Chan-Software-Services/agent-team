@@ -229,9 +229,11 @@
 # whether the PR's mergeable is false: then the wait ends at that look, exit 1 with outcome conflict,
 # "<repo>#<n> conflicts with <base> at <short>, so no workflow ran its required checks <names>: merge
 # <base> into the branch, then wait on the new head's checks", and failures []. A mergeable GitHub
-# has not computed yet (null) is read again at the next looks, for 2 minutes of them beyond that
-# reading's own (SETTLE_SECONDS), and is no conflict on any read of null: after those, or with a
-# pulls/<n> answer that has no mergeable at all, the end is as above, the PR's.
+# has not computed yet (null) is read again at the looks after the one at which that reading stood,
+# for 2 minutes of them (SETTLE_SECONDS), and is no conflict on any read of null: after those, or
+# with a pulls/<n> answer that has no mergeable at all, the end is as above, the PR's. A conflict is
+# judged only on a reading of every reported check passed or skipped; a failed one ends the wait as
+# a failure, whatever the PR's mergeable.
 # --look ends at the first readable look whose head is <sha>, keeping the grace for a push: it
 # prints no starting line, and its text names each failed or cancelled check, classed as above, then
 # the checks still pending and each open workflow run as the deadline names them ("  still pending:
@@ -1024,7 +1026,7 @@ next_look() {
 declare -A stuck_looks=() queued_looks=()
 stuck=() queued=() stuck_json='[]' queued_json='[]'
 # How long a PR's mergeable has stood uncomputed at the looks where a required check is not listed.
-unknown_for=0
+unknown_for=''
 while :; do
   if hold=$(offline_hold); then
     finish offline 75 "team-ci-wait: $hold"
@@ -1138,20 +1140,20 @@ while :; do
         if [[ $unlisted != '[]' ]]; then
           # On a PR's head, a required check that never ran may be no failure of the PR's: GitHub
           # runs no workflow of a PR that conflicts with its base. A mergeable GitHub has not
-          # computed yet is read again for another settle, then taken as no conflict.
+          # computed yet is read again for SETTLE_SECONDS of looks after the first, then taken as no conflict.
           if [[ -z $group && -z $run_id ]]; then
             case $(jq -r '.mergeable' "$dir/look") in
               conflicting)
                 finish conflict 1 "team-ci-wait: $repo#$number conflicts with $base at ${head:0:7}, so no workflow ran its required checks $(jq -r 'if length < 2 then join("") else "\(.[:-1] | join(", ")) and \(.[-1])" end' <<<"$unlisted"): merge $base into the branch, then wait on the new head's checks"
                 ;;
               unknown)
-                unknown_for=$((unknown_for + slept))
+                if [[ -z $unknown_for ]]; then unknown_for=0; else unknown_for=$((unknown_for + slept)); fi
                 if ((unknown_for < SETTLE_SECONDS)); then
                   next_look
                   continue
                 fi
                 ;;
-              *) unknown_for=0 ;;
+              *) unknown_for='' ;;
             esac
           fi
           report "$unlisted"

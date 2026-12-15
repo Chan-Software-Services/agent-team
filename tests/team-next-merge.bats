@@ -110,6 +110,21 @@ then, once the checks pass on its merge: merge ask: $url at $sha; the review fou
   assert_equal "$(outside_calls)" ""
 }
 
+@test "--ci's wait ending as a conflict on a PR the compare shows not behind, whose merge is clean here, still gets the builder-merge-base step" {
+  on_origin
+  reviewing "$sha"
+  pr_on_github "$sha" 0
+  live b0000001 120000
+  sends_verdict reviewer pass "$url"
+  ci_wait_ends passed "$sha"
+  run_bin -0 --separate-stderr team-next T7 --report "$id"
+  ci_wait_ends conflict "$sha" 1 "team-ci-wait: $url conflicts with main at ${sha:0:7}, so no workflow ran its required checks test: merge main into the branch, then wait on the new head's checks"
+  run_bin -0 --separate-stderr team-next T7 --ci
+  assert_equal "$output" \
+    "merge base: $url is conflicting with main on GitHub (GitHub reports it conflicting, though the merge is clean here), so it merges main first (step 6): render team-brief T7 builder-merge-base, send its path to T7-builder (b0000001, 120k) and log team-log T7 resumed brief=<its file name without .md>, which holds team-sweep's merge-due"
+  assert_equal "$(ci_logged)" ""
+}
+
 @test "--ci on a PR behind its base that conflicts with it prints the builder-merge-base step naming the files" {
   on_origin one.txt "dev's own text"
   reviewing "$sha"

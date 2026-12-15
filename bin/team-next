@@ -362,10 +362,12 @@
 #                    nothing logged for that check
 #   conflict         the PR conflicts with its base, so no workflow ran its required checks: nothing
 #                    logged (no ci outcome=failed, no report) and no round for checks, but the merge
-#                    base step of the merge line below for the PR at the head waited on, the
-#                    builder-merge-base brief for the holder under the mark, else a fresh builder,
-#                    then a rereview; for a PR GitHub calls conflicting that the compare shows not
-#                    behind, "conflicting with <base> on GitHub" in place of the behind count;
+#                    base step of the merge line below for the PR at the head waited on, never
+#                    team-catch-up or the merge line: the builder-merge-base brief for the holder
+#                    under the mark, else a fresh builder, then a rereview, with "conflicting with
+#                    <base> on GitHub" in place of the behind count for a PR the compare shows not
+#                    behind and "(GitHub reports it conflicting, though the merge is clean here)"
+#                    after it when the merge is clean in the primary checkout;
 #                    "<url> is merged: its checks no longer matter", exit 0, when it shows it
 #                    merged, and the moved line when a later head shows
 #   deadline         logs ci outcome=pending, then "re-arm: the checks of <short> are still
@@ -778,7 +780,10 @@ merge_line() {
         behind_by+=" (whether the merge is clean is not known: the PR's branch $branch and $base cannot be fetched into $primary: $(grep -m1 . <<<"$fetched" || echo "git fetch failed"))"
       elif merged=$(base_merge "$primary" "$live_head" "origin/$base") || rc=$?; ((rc == 0)); then
         # A base with a merge queue tests the PR merged onto what is ahead of it: no catch-up.
-        if [[ $queue == true && -z ${conflicting:-} ]]; then
+        if [[ -n ${conflicting:-} ]]; then
+          # GitHub says it conflicts: a clean merge here is no catch-up's to make, so the builder's step.
+          behind_by+=" (GitHub reports it conflicting, though the merge is clean here)"
+        elif [[ $queue == true ]]; then
           no_catch_up=1
         else
           echo "merge base: $url is $behind_by, and merges it cleanly: run team-catch-up $task, which needs no rereview (step 6)"
@@ -1069,7 +1074,7 @@ if [[ -n $ci ]]; then
         ;;
       conflict)
         # The PR conflicts with its base, so no workflow ran: no failure of its checks, nothing
-        # logged, and the merge-base step in place of a round or the merge line.
+        # logged, and the builder's merge-base step in place of a round, a catch-up or the merge line.
         review=$wait_review
         read_state "$wait_project"
         if [[ $pr == null ]]; then

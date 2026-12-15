@@ -441,6 +441,16 @@ team-ci-wait: owner/proj#217 conflicts with dev at a1b2c3d, so no workflow ran i
   assert_contains "$output" "every check passed on a1b2c3d: test passed"
 }
 
+@test "a conflicting PR with a failed check, and a required check not listed, ends as failed: a conflict is judged on passed checks alone" {
+  required test build
+  mergeable 0 false
+  checks 0 "$(check test FAILURE 7001 81)"
+  job 0 81 runner-1 "Run the tests=failure"
+  run_bin team-ci-wait --json "$url"
+  assert_equal "$status" 1
+  assert_equal "$(jq -r .outcome <<<"$output")" failed
+}
+
 @test "a PR whose mergeable GitHub has not computed yet is read again: once it is mergeable, the wait goes on to its checks" {
   required test
   mergeable 0 null
@@ -475,7 +485,7 @@ team-ci-wait: owner/proj#217 conflicts with dev at a1b2c3d, so no workflow ran i
   run_bin team-ci-wait --json "$url"
   assert_equal "$status" 1
   assert_equal "$(jq -r .outcome <<<"$output")" failed
-  assert_equal "$(ended_at)" 7
+  assert_equal "$(ended_at)" 8
 }
 
 @test "a required check never reported on a PR that does not conflict stays the PR's failure" {
