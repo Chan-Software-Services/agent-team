@@ -23,6 +23,12 @@
       var problems = [];
       if (!Array.isArray(q.answer) || q.answer.length === 0) problems.push("answer must be a list of at least one accepted answer");
       else if (!q.answer.every(function (one) { return typeof one === "string" && one.trim() !== ""; })) problems.push("each accepted answer must be non-empty text");
+      else {
+        // The page shows the first one trimmed, so one with spaces around it reads as another.
+        q.answer.forEach(function (one) {
+          if (one !== one.trim()) problems.push("accepted answer " + JSON.stringify(one) + " must have no spaces around it");
+        });
+      }
       if (q.case_sensitive !== undefined && typeof q.case_sensitive !== "boolean") problems.push("case_sensitive, when there is one, must be true or false");
       return problems;
     },

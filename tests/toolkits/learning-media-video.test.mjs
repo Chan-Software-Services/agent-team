@@ -310,6 +310,21 @@ describe("media frame and media export on a stub manim", () => {
     assert.equal(result.err, "media: the draft of video/demo changed since its draft render; run media render first\n");
   });
 
+  test("refuses a render that joins a scene's clip from an earlier draft, until that scene is rendered again", (t) => {
+    if (!withFfmpeg(t)) return;
+    const v = videoPiece();
+    assert.equal(v.run(["render", "video/demo"], { STUB_MANIM_SECONDS: "Intro=3,Proof=3" }).code, 0);
+    writeFileSync(join(v.dir, "draft", "scenes.py"), scenesPy(["Intro", "Proof"]).replace(sceneOf("Proof", 1), sceneOf("Proof", 2)));
+    assert.equal(v.run(["render", "video/demo", "--scenes", "Intro"], { STUB_MANIM_SECONDS: "Intro=3" }).code, 0);
+    let result = v.run(["frame", "video/demo", "4"]);
+    assert.equal(result.code, 1, result.out);
+    assert.equal(result.err, "media: the draft render of video/demo joins scene Proof's clip from an earlier draft; run media render first\n");
+    assert.equal(v.run(["render", "video/demo", "--scenes", "Proof"], { STUB_MANIM_SECONDS: "Proof=3" }).code, 0);
+    result = v.run(["frame", "video/demo", "4"]);
+    assert.equal(result.code, 0, result.err);
+    assert.equal(result.out, `media: the draft's frame at 0:04.0, in scene Proof (0:03.0 to 0:06.0): ${v.work("frames", "4.png")}\n`);
+  });
+
   test("export renders at final quality and writes export/<slug>.mp4 from that render", (t) => {
     if (!withFfmpeg(t)) return;
     const v = videoPiece();
@@ -489,6 +504,8 @@ describe("the making-a-video skill, the README and NOTICE.md", () => {
     const body = skill.slice(front[0].length);
     const firstStep = body.split("\n").find((line) => /^(1\.|- )/.test(line));
     assert.match(firstStep, /\$\{CLAUDE_PLUGIN_ROOT\}\/docs\/rounds\.md/, "the skill's first step is not reading docs/rounds.md");
+    const firstStepWhole = body.slice(body.indexOf(firstStep)).split(/\n(?=2\. )/)[0];
+    assert.ok(firstStepWhole.includes("`${CLAUDE_PLUGIN_ROOT}/scripts/media`"), "the skill's first step does not name the media command's path, which Claude Code fills in only in a skill's text");
     for (const heading of ["## The brief", "## The outline", "## The draft", "## The self-check's screenshots", "## A time note", "## Revising", "## The export"]) {
       assert.ok(body.includes(`\n${heading}\n`), `the skill has no "${heading}" section`);
     }

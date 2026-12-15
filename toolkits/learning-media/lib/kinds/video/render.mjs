@@ -10,9 +10,11 @@
 //                                renders the scenes `only` names (all when it is undefined) at
 //                                draft or final quality and joins every scene, the others from
 //                                their earlier clips; resolves to { file, clips, scenes: [{ name,
-//                                start, end }] }. A scene that fails throws a SceneFailure and the
-//                                previous render stays
-//   frame(piece, seconds)        writes the draft render's frame at `seconds` into work/frames/;
+//                                start, end, draft_sha256 }] }, each scene's hash that of the draft
+//                                its clip was made from. A scene that fails throws a SceneFailure
+//                                and the previous render stays
+//   frame(piece, seconds)        writes the draft render's frame at `seconds` into work/frames/,
+//                                refusing a render any of whose clips was made from another draft;
 //                                resolves to { file, scene }
 //   SceneFailure                 the refusal of a scene that failed to render: its scene, its log
 //                                file and Manim's last 40 log lines
@@ -131,6 +133,10 @@ export async function runTool(command, args, what) {
 
 const clipOf = (piece, quality, scene) => join(paths.work(piece), "manim", "videos", "scenes", qualities[quality].dir, `${scene}.mp4`);
 
+// work/manim/<quality>.clips.json: the hash of the draft each scene's clip was made from, written as
+// each clip is made, so a render that joins an earlier clip knows which draft it shows.
+const clipDraftsOf = (piece, quality) => join(paths.work(piece), "manim", `${quality}.clips.json`);
+
 export async function render(piece, { quality = "draft", only } = {}) {
   needTools(["manim", "ffmpeg", "ffprobe"]);
   const { scenes, problems } = sceneList(piece);
@@ -149,9 +155,12 @@ export async function render(piece, { quality = "draft", only } = {}) {
   const work = paths.work(piece);
   const logs = join(work, "manim", "logs");
   mkdirSync(logs, { recursive: true });
+  const clipDrafts = readJson(clipDraftsOf(piece, quality)) ?? {};
   for (const scene of scenes.filter((name) => named.includes(name))) {
     const clip = clipOf(piece, quality, scene);
     // No clip of an earlier render may stand in for one this render failed to write.
+    delete clipDrafts[scene];
+    writeAtomic(clipDraftsOf(piece, quality), `${JSON.stringify(clipDrafts, null, 2)}\n`);
     rmSync(clip, { force: true });
     const log = join(logs, `${scene}.log`);
     const args = ["render", qualities[quality].flag, "--format", "mp4", "--media_dir", join(work, "manim"), "draft/scenes.py", scene];
@@ -163,6 +172,8 @@ export async function render(piece, { quality = "draft", only } = {}) {
       if (result.code === 0) lines.push(`(Manim exited 0 but wrote no ${clip})`);
       throw new SceneFailure(scene, log, lines.slice(-logLines));
     }
+    clipDrafts[scene] = hash;
+    writeAtomic(clipDraftsOf(piece, quality), `${JSON.stringify(clipDrafts, null, 2)}\n`);
   }
 
   const clips = scenes.map((name) => clipOf(piece, quality, name));
@@ -172,7 +183,7 @@ export async function render(piece, { quality = "draft", only } = {}) {
     const length = Number((await runTool("ffprobe", ["-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", clips[i]], `reading the length of scene ${name}'s clip`)).trim());
     if (!(length > 0)) throw new MediaError(`media: ffprobe gave no length for scene ${name}'s clip ${clips[i]}`);
     const end = Math.round((start + length) * 1000) / 1000;
-    times.push({ name, start, end });
+    times.push({ name, start, end, draft_sha256: clipDrafts[name] ?? null });
     start = end;
   }
 
@@ -189,7 +200,9 @@ export async function render(piece, { quality = "draft", only } = {}) {
     rmSync(list, { force: true });
     rmSync(temporary, { force: true });
   }
-  writeAtomic(join(renderDir, `${quality}.json`), `${JSON.stringify({ draft_sha256: hash, scenes: times }, null, 2)}\n`);
+  // The render is of the draft only when every clip in it was made from the draft.
+  const whole = times.every((scene) => scene.draft_sha256 === hash) ? hash : null;
+  writeAtomic(join(renderDir, `${quality}.json`), `${JSON.stringify({ draft_sha256: whole, scenes: times }, null, 2)}\n`);
   return { file, clips, scenes: times };
 }
 
@@ -199,7 +212,13 @@ export async function frame(piece, seconds) {
   const video = join(renderDir, "draft.mp4");
   const record = readJson(join(renderDir, "draft.json"));
   if (!record || !existsSync(video)) throw new MediaError(`media: ${piece.name} has no draft render yet; run media render first`);
-  if (record.draft_sha256 !== draftHash(paths.draft(piece))) throw new MediaError(`media: the draft of ${piece.name} changed since its draft render; run media render first`);
+  const hash = draftHash(paths.draft(piece));
+  if (record.draft_sha256 !== hash) {
+    const earlier = record.scenes.filter((each) => each.draft_sha256 !== hash).map((each) => each.name);
+    if (earlier.length === record.scenes.length) throw new MediaError(`media: the draft of ${piece.name} changed since its draft render; run media render first`);
+    const which = earlier.length === 1 ? `scene ${earlier[0]}'s clip` : `the clips of scenes ${earlier.join(", ")}`;
+    throw new MediaError(`media: the draft render of ${piece.name} joins ${which} from an earlier draft; run media render first`);
+  }
   const total = record.scenes.at(-1).end;
   if (seconds >= total) throw new MediaError(`media: ${clock(seconds)} is past the end of the draft render of ${piece.name}, which lasts ${clock(total)}`);
   const scene = record.scenes.find((each) => seconds < each.end);

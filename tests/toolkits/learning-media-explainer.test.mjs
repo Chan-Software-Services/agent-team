@@ -141,6 +141,13 @@ describe("the explainer's brief and claims", () => {
     assert.deepEqual(claimsProblems(`${header}| 1 | ${long} | x | unsupported | y |\n`), [`claim 1 ("${long.slice(0, 57)}...") is unsupported; every claim must be supported, or the page changed to make no such claim`]);
   });
 
+  test("the claims gate reads every line starting with | after the header as a row, past a blank line or prose", () => {
+    const two = `${supported}| 2 | Each step halves the range. | Section 2 | supported | The demo's own code |\n`;
+    assert.deepEqual(claimsProblems(`${two}\n| 3 | x | y | unsupported | z |\n`), ['claim 3 ("x") is unsupported; every claim must be supported, or the page changed to make no such claim']);
+    assert.deepEqual(claimsProblems(`${two}\nMore claims, found later:\n\n  | 4 | x | y | contradicted | z |\n`), ['claim 4 ("x") is contradicted; every claim must be supported, or the page changed to make no such claim']);
+    assert.deepEqual(claimsProblems(`${two}\n| Note | x |\n`), ["draft/claims.md: row 3 of the claims table has 2 cells, not 5"], "a later line starting with | that is no row is a problem");
+  });
+
   test("states.json is a list of named states, each a list of click, fill and press actions", () => {
     assert.deepEqual(statesProblems("[]"), []);
     assert.deepEqual(statesProblems(JSON.stringify([{ name: "found", actions: [{ click: "#go" }, { fill: ["#target", "42"] }, { press: "Enter" }] }])), []);
@@ -234,6 +241,11 @@ describe("the explainer's self-check in Chromium", () => {
         /^- 390x844: the page made a request to https:\/\/example\.invalid\/pixel\.png$/,
         /^- 390x844: console error: .*example\.invalid\/pixel\.png.*Content Security Policy/,
       ],
+    },
+    {
+      what: "a WebSocket a script before the policy's <meta> opens, which no route of a request sees",
+      html: page("<p>Hi.</p>").replace('<meta charset="utf-8">', '<meta charset="utf-8">\n<script>new WebSocket("wss://example.invalid/leak")</script>'),
+      problems: ["- 1280x800: the page made a request to wss://example.invalid/leak", "- 390x844: the page made a request to wss://example.invalid/leak"],
     },
     {
       what: "a sideways scroll at 390 px",
@@ -557,6 +569,8 @@ describe("the making-an-explainer skill, the README and NOTICE.md", () => {
     const body = skill.slice(front[0].length);
     const firstStep = body.split("\n").find((line) => /^(1\.|- )/.test(line));
     assert.match(firstStep, /\$\{CLAUDE_PLUGIN_ROOT\}\/docs\/rounds\.md/, "the skill's first step is not reading docs/rounds.md");
+    const firstStepWhole = body.slice(body.indexOf(firstStep)).split(/\n(?=2\. )/)[0];
+    assert.ok(firstStepWhole.includes("`${CLAUDE_PLUGIN_ROOT}/scripts/media`"), "the skill's first step does not name the media command's path, which Claude Code fills in only in a skill's text");
     for (const heading of ["## The brief", "## The outline", "## The draft", "## The self-check's screenshots", "## The export"]) {
       assert.ok(body.includes(`\n${heading}\n`), `the skill has no "${heading}" section`);
     }

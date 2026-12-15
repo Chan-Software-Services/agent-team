@@ -38,8 +38,9 @@ export function claimsProblems(text) {
     if (lines.some((line) => /^No factual claims: \S/.test(line))) return [];
     return [`draft/claims.md holds no claims table ("| ${header.join(" | ")} |") and no line "No factual claims: <why>"`];
   }
-  const rows = [];
-  for (let i = start + 2; i < lines.length && lines[i].trim().startsWith("|"); i += 1) rows.push(cellsOf(lines[i]));
+  // Every line starting with "|" after the header is a row, past a blank line or prose, so no
+  // claim set apart from the rest escapes the gate.
+  const rows = lines.slice(start + 2).filter((line) => line.trim().startsWith("|")).map(cellsOf);
   if (rows.length === 0) return [`draft/claims.md's claims table has no rows; a piece with no factual claim holds the line "No factual claims: <why>" instead`];
   const problems = [];
   rows.forEach((cells, i) => {
@@ -121,7 +122,13 @@ async function takePage({ browser, viewport, first, pageUrl, states, dir, shots 
   const requests = [];
   const errors = [];
   try {
-    await context.route(/^(https?|wss?|ftp):/, (route) => route.abort());
+    await context.route(/^(https?|ftp):/, (route) => route.abort());
+    // A WebSocket passes no route of a request and fires no request event, so its own route
+    // notes it and closes it before it reaches the network.
+    await context.routeWebSocket(/^wss?:/, (socket) => {
+      requests.push(socket.url());
+      socket.close();
+    });
     const page = await context.newPage();
     page.setDefaultTimeout(5000);
     page.on("request", (request) => {

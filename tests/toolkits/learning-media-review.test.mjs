@@ -259,6 +259,7 @@ describe("media review", () => {
     const other = owned(t, spawn(process.execPath, ["-e", "setInterval(() => {}, 1000)"], { stdio: "ignore" }));
     mkdirSync(p.work, { recursive: true });
     writeFileSync(p.review, JSON.stringify({ pid: other.pid, start: "1", port: 1, token: "0".repeat(32), round: 1 }));
+    assert.equal(status(home), "quiz/planets, round 1: next: media export, on Daniel's word\n", "media status takes the other process for the server");
     const stopped = media(home, ["review", "quiz/planets", "--stop"]);
     assert.deepEqual([stopped.code, stopped.out], [0, "media: no review server runs for quiz/planets\n"]);
     const fresh = review(t, home);
@@ -325,6 +326,9 @@ describe("the review server's paths", () => {
       [`/${server.token}/view/../piece.json`, "GET", 404],
       [`/${server.token}/piece.json`, "GET", 404],
       [`/${server.token}/api/notes/../../secret.txt`, "GET", 404],
+      [`/${server.token}/constructor`, "GET", 404],
+      [`/${server.token}/toString`, "GET", 404],
+      [`/${server.token}/__proto__`, "GET", 404],
     ]) {
       const res = await raw(server.port, path, { method, headers: method === "POST" ? json : {}, body: method === "POST" ? note : undefined });
       assert.equal(res.status, expected, `${method} ${path} got ${res.status}`);
@@ -514,6 +518,35 @@ describe("media notes --wait", () => {
     await api(server, "POST", "send");
     const next = media(home, ["notes", "quiz/planets", "--wait"], { LEARNING_MEDIA_NOTES_WAIT_SECONDS: "30" });
     assert.deepEqual([next.code, next.out], [0, "media: a new batch of notes on quiz/planets, round 1:\n- n1-3: Third.\n"]);
+  });
+
+  test("keeps each round's mark of what it printed, so reading an earlier round with --round never brings a printed batch back", async (t) => {
+    const piece = checkedPiece(t);
+    if (!piece) return;
+    const { home, p } = piece;
+    const first = review(t, home);
+    await api(first, "POST", "notes", { anchor: null, text: "First." });
+    await api(first, "POST", "send");
+    assert.equal(media(home, ["notes", "quiz/planets"]).out, "- n1-1: First.\n");
+    assert.equal(media(home, ["review", "quiz/planets", "--stop"]).code, 0);
+    writeFileSync(join(p.round(1), "revision.md"), "- n1-1: done\n");
+    writeFileSync(p.draft, `${JSON.stringify({ ...planets(), title: "The planets, revised" }, null, 2)}\n`);
+    const checked = media(home, ["check", "quiz/planets"]);
+    assert.equal(checked.code, 0, checked.out + checked.err);
+    const checkMd = join(p.round(2), "check.md");
+    writeFileSync(checkMd, readFileSync(checkMd, "utf8").replace("(not written yet)", "Each screen reads well."));
+    const started = media(home, ["review", "quiz/planets", "--no-open"]);
+    assert.equal(started.code, 0, started.out + started.err);
+    const [, port, token] = started.out.match(/:(\d+)\/([0-9a-f]{32})\/\n$/);
+    ownedPid(t, JSON.parse(readFileSync(p.review, "utf8")).pid);
+    const second = { port: Number(port), token };
+    await api(second, "POST", "notes", { anchor: null, text: "Second." });
+    await api(second, "POST", "send");
+    assert.equal(media(home, ["notes", "quiz/planets"]).out, "- n2-1: Second.\n");
+
+    assert.equal(media(home, ["notes", "quiz/planets", "--round", "1"]).out, "- n1-1: First.\n");
+    const ended = media(home, ["notes", "quiz/planets", "--wait"], { LEARNING_MEDIA_NOTES_WAIT_SECONDS: "1" });
+    assert.deepEqual([ended.code, ended.out], [0, "media: no new batch of notes on quiz/planets in 1 second; run media notes --wait again\n"]);
   });
 
   test("ends when the review server ends, saying so", async (t) => {

@@ -14,6 +14,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { draftFiles, draftHash, placeholder, readJson, sha256, written } from "./files.mjs";
 import { paths, readText } from "./piece.mjs";
+import { reviewRecord, serverRuns } from "./review/review.mjs";
 
 export const lookHeading = "## The agent's look";
 
@@ -49,17 +50,12 @@ export function lookWritten(text) {
 
 export const checkOf = (piece, n) => readJson(join(paths.round(piece, n), "check.json"));
 
-// The review server's record (ticket 03 writes it): {pid, port, token, round}, kept after the
-// server ends, so a record whose pid no longer runs is a review that ended.
+// The review server's record, which lib/review/server.mjs writes and keeps after the server ends,
+// so a record whose server no longer runs (by its pid and start time) is a review that ended.
 function reviewState(piece, n) {
-  const review = readJson(join(paths.work(piece), "review.json"));
+  const review = reviewRecord(piece);
   if (!review || review.round !== n) return "none";
-  try {
-    process.kill(review.pid, 0);
-    return "running";
-  } catch (error) {
-    return error.code === "EPERM" ? "running" : "ended";
-  }
+  return serverRuns(review) ? "running" : "ended";
 }
 
 export function nextStep(piece, data) {

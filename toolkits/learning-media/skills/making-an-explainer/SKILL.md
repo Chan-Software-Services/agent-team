@@ -9,6 +9,7 @@ Copyright (c) 2026 Derek Schwede, MIT licence, and Copyright (c) 2026 analytical
 # Making an explainer
 
 1. Read `${CLAUDE_PLUGIN_ROOT}/docs/rounds.md` first, and walk its steps: this skill holds only what is an explainer's own.
+   The `media` command there and below is `${CLAUDE_PLUGIN_ROOT}/scripts/media`, which no `PATH` holds: run it by that path.
 2. Start the piece with `media new explainer <slug> --title "<title>"`, where `<slug>` is lowercase letters, digits and "-".
 3. To see a whole explainer made, `${CLAUDE_PLUGIN_ROOT}/examples/explainer` holds a worked example through two rounds: its brief, outline, both drafts with their claims and states, Daniel's notes on round 1 and the revision that answers them.
 

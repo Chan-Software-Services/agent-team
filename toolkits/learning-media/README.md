@@ -19,10 +19,11 @@ The toolkit is for Daniel's own Claude Code session alone, started with `claude 
 It ships scripts, so it is not skills-only, and no project lists it in the registry's `toolkits`: `team-worker` refuses it to every worker launch.
 The command runs on its own too: `~/agent-team/toolkits/learning-media/scripts/media --help` prints its usage.
 It needs Node 24 and `servers/node_modules` (`~/agent-team/servers/install`); `media doctor` names each tool it needs and the line that installs a missing one, and installs nothing itself.
+On the MacBook, Manim builds on cairo, so before the Manim line `media doctor` names, Daniel runs `brew install cairo pkg-config`; installing either is Daniel's step.
 
 ## Set up
 
-Daniel decided on 2026-12-15 (Q2) that pieces live in a media home of their own, outside this public repository.
+Daniel decided on 2026-12-15 that pieces live in a media home of their own, outside this public repository.
 
 1. Daniel makes a private GitHub repository under their own account, for example `learning-media`, and clones it to `~/learning-media`.
    This is Daniel's step: the toolkit runs no git command that writes, and it works the same on a plain folder.

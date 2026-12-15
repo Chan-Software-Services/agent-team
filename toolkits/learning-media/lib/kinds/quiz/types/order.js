@@ -25,10 +25,14 @@
       if (!Array.isArray(items) || items.length < 2 || items.length > 8) problems.push("items must be a list of 2 to 8");
       else if (!items.every(function (item) { return typeof item === "string" && item.trim() !== ""; })) problems.push("each item must be non-empty text");
       else {
-        var seen = {};
+        var seen = new Set();
+        var named = new Set();
         items.forEach(function (item) {
-          if (seen[item] === 1) problems.push("item " + item + " is listed twice");
-          seen[item] = (seen[item] || 0) + 1;
+          if (seen.has(item) && !named.has(item)) {
+            problems.push("item " + item + " is listed twice");
+            named.add(item);
+          }
+          seen.add(item);
         });
       }
       return problems;

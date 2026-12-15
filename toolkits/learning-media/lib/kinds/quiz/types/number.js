@@ -31,6 +31,32 @@
     return q.tolerance === undefined ? 0 : q.tolerance;
   }
 
+  // A decimal as written, "-1.25", "142984" or a number's own "1e-7", as { digits, scale }: the
+  // value is the BigInt digits over 10 to the scale, so a sum of two decimals is exact.
+  function decimal(text) {
+    var parts = /^(-?)(\d*)(?:\.(\d*))?(?:e([+-]?\d+))?$/.exec(text);
+    var fraction = parts[3] || "";
+    var scale = fraction.length - Number(parts[4] || 0);
+    var digits = BigInt(parts[1] + ((parts[2] + fraction) || "0"));
+    return scale < 0 ? { digits: digits * BigInt(10) ** BigInt(-scale), scale: 0 } : { digits: digits, scale: scale };
+  }
+
+  // The decimal's digits at a finer scale.
+  function at(value, scale) {
+    return value.digits * BigInt(10) ** BigInt(scale - value.scale);
+  }
+
+  // Whether the typed text is within the tolerance of the answer, each read as the decimal it is
+  // written as, so 1 is right for 1.1 within 0.1 though 1.1 - 1 is more than 0.1 in binary.
+  function within(text, q) {
+    var value = decimal(text);
+    var answer = decimal(String(q.answer));
+    var margin = decimal(String(tolerance(q)));
+    var scale = Math.max(value.scale, answer.scale, margin.scale);
+    var off = at(value, scale) - at(answer, scale);
+    return (off < BigInt(0) ? -off : off) <= at(margin, scale);
+  }
+
   registerQuizType({
     type: "number",
     label: "Type a number",
@@ -67,9 +93,8 @@
       };
     },
     check: function (q, answer) {
-      var value = parsed(answer);
       var shown = grouped(q.answer) + (q.unit ? " " + q.unit : "") + (tolerance(q) > 0 ? " (± " + grouped(tolerance(q)) + ")" : "");
-      return { correct: value !== null && Math.abs(value - q.answer) <= tolerance(q), shown: shown };
+      return { correct: parsed(answer) !== null && within(answer.replace(/[\s,]/g, ""), q), shown: shown };
     },
   });
 })();

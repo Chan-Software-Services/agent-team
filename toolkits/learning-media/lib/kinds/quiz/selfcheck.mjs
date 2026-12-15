@@ -52,7 +52,13 @@ async function takeQuiz({ browser, viewport, pageUrl, quiz, expected, drivers, d
   const requests = [];
   const errors = [];
   try {
-    await context.route(/^(https?|wss?|ftp):/, (route) => route.abort());
+    await context.route(/^(https?|ftp):/, (route) => route.abort());
+    // A WebSocket passes no route of a request and fires no request event, so its own route
+    // notes it and closes it before it reaches the network.
+    await context.routeWebSocket(/^wss?:/, (socket) => {
+      requests.push(socket.url());
+      socket.close();
+    });
     await context.addInitScript(watchStorage);
     const page = await context.newPage();
     page.setDefaultTimeout(5000);

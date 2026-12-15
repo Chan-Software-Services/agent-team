@@ -44,6 +44,13 @@ function parse(args, options, positionals) {
   return { values: parsed.values, positionals: parsed.positionals };
 }
 
+// The lock's file goes in the piece's directory, so a piece that does not exist is refused, by
+// readPiece's "no piece" line, before the lock is taken.
+function locked(piece, work) {
+  readPiece(piece);
+  return withLock(piece, work);
+}
+
 async function onePiece(args, options = {}) {
   const { values, positionals } = parse(args, options, ["piece"]);
   homePath(); // A relative home is a usage error before anything else.
@@ -66,6 +73,33 @@ const refuseExisting = (piece) => {
   if (existsSync(piece.dir)) throw new MediaError(`media: ${piece.name} already exists in ${piece.home}; media status ${piece.name} says where it is`);
 };
 
+// Builds the piece beside its place and moves it in whole, so a failure or a kill leaves no half
+// piece and the rerun is safe; the build's name is no slug, so no command lists it. fill(built)
+// writes the files into built.dir, which holds draft/, rounds/ and export/, and returns the title.
+function buildPiece(piece, fill) {
+  mkdirSync(join(piece.home, piece.module.plural), { recursive: true });
+  const build = mkdtempSync(join(piece.home, piece.module.plural, ".new-"));
+  try {
+    const built = { ...piece, dir: build };
+    for (const dir of ["draft", "rounds", "export"]) mkdirSync(join(build, dir));
+    const title = fill(built);
+    writePiece(built, {
+      format: 1,
+      kind: piece.kind,
+      slug: piece.slug,
+      title,
+      created: new Date().toISOString(),
+      round: null,
+      outline_approval: null,
+      exported: null,
+    });
+    renameSync(build, piece.dir);
+  } catch (error) {
+    rmSync(build, { recursive: true, force: true });
+    throw error;
+  }
+}
+
 // The home, with its .gitignore that keeps each piece's work/ (screenshots, the review server's
 // record) out of a repository Daniel may make of it.
 function makeHome(home) {
@@ -82,25 +116,16 @@ async function commandNew(args) {
   if (refusal) throw new MediaError(refusal);
   refuseExisting(piece);
   makeHome(home);
-  for (const dir of ["draft", "rounds", "export"]) mkdirSync(join(piece.dir, dir), { recursive: true });
-  writeAtomic(paths.brief(piece), piece.module.briefTemplate);
-  writePiece(piece, {
-    format: 1,
-    kind: piece.kind,
-    slug: piece.slug,
-    title: values.title ?? piece.slug,
-    created: new Date().toISOString(),
-    round: null,
-    outline_approval: null,
-    exported: null,
+  buildPiece(piece, (built) => {
+    writeAtomic(paths.brief(built), piece.module.briefTemplate);
+    return values.title ?? piece.slug;
   });
   print(`media: made ${piece.name} in ${piece.dir}; next: write the brief`);
   return 0;
 }
 
 // The kind's worked example, as a piece at its first round's draft with its outline not yet
-// approved: examples/rerun walks it from there. The piece is built beside its place and moved in,
-// so a failure leaves no half piece; the build's name is no slug, so no command lists it.
+// approved: examples/rerun walks it from there.
 async function commandExample(args) {
   const { positionals } = parse(args, {}, ["kind", "media home"]);
   const raw = positionals[1];
@@ -112,34 +137,17 @@ async function commandExample(args) {
   if (!existsSync(join(example, "round-1"))) throw new MediaError(`media: the ${piece.kind} kind has no worked example yet`);
   refuseExisting(piece);
   makeHome(home);
-  mkdirSync(join(home, piece.module.plural), { recursive: true });
-  const build = mkdtempSync(join(home, piece.module.plural, ".example-"));
-  try {
-    const built = { ...piece, dir: build };
-    for (const dir of ["draft", "rounds", "export"]) mkdirSync(join(build, dir));
-    for (const file of ["brief.md", "outline.md"]) copyFileSync(join(example, file), join(build, file));
+  buildPiece(piece, (built) => {
+    for (const file of ["brief.md", "outline.md"]) copyFileSync(join(example, file), join(built.dir, file));
     let title = piece.slug;
     for (const file of readdirSync(join(example, "round-1")).sort()) {
-      copyFileSync(join(example, "round-1", file), join(build, "draft", file));
+      copyFileSync(join(example, "round-1", file), join(built.dir, "draft", file));
       if (title !== piece.slug) continue;
       if (file.endsWith(".json")) title = readJson(join(example, "round-1", file)).title ?? title;
       else if (file.endsWith(".html")) title = titleOf(readFileSync(join(example, "round-1", file), "utf8")) || title;
     }
-    writePiece(built, {
-      format: 1,
-      kind: piece.kind,
-      slug: piece.slug,
-      title,
-      created: new Date().toISOString(),
-      round: null,
-      outline_approval: null,
-      exported: null,
-    });
-    renameSync(build, piece.dir);
-  } catch (error) {
-    rmSync(build, { recursive: true, force: true });
-    throw error;
-  }
+    return title;
+  });
   print(`media: made ${piece.name} in ${piece.dir} from the ${piece.kind}'s worked example, its round 1 draft in draft/; next: with LEARNING_MEDIA_HOME=${home}, Daniel approves the outline (media approve ${piece.name})`);
   return 0;
 }
@@ -162,7 +170,7 @@ async function commandStatus(args) {
 
 async function commandApprove(args) {
   const { piece } = await onePiece(args);
-  return withLock(piece, async () => {
+  return locked(piece, async () => {
     const data = readPiece(piece);
     if (outlineState(piece, data) === "missing") throw new MediaError(`media: ${piece.name} has no outline yet; write outline.md first`);
     const approval = { at: new Date().toISOString(), sha256: sha256(readFileSync(paths.outline(piece))) };
@@ -194,7 +202,7 @@ function checkText(piece, n, hash, at, problems, shots, look) {
 
 async function commandCheck(args) {
   const { piece } = await onePiece(args);
-  return withLock(piece, async () => {
+  return locked(piece, async () => {
     const data = readPiece(piece);
     needApprovedOutline(piece, data);
     needDraft(piece);
@@ -237,7 +245,7 @@ function needPassingCheck(piece, data, command) {
 
 async function commandExport(args) {
   const { piece } = await onePiece(args);
-  return withLock(piece, async () => {
+  return locked(piece, async () => {
     const data = readPiece(piece);
     const { n, hash } = needPassingCheck(piece, data, "export");
     const { file, data: bytes } = await piece.module.exportPiece(piece);
@@ -260,7 +268,7 @@ async function commandRender(args) {
   needVideo(piece, "render");
   const only = values.scenes?.split(",").map((name) => name.trim()).filter(Boolean);
   if (only?.length === 0) throw usage("--scenes takes scene class names, as --scenes Intro,Proof");
-  return withLock(piece, async () => {
+  return locked(piece, async () => {
     const data = readPiece(piece);
     needApprovedOutline(piece, data);
     needDraft(piece);
@@ -286,7 +294,7 @@ async function commandFrame(args) {
   const piece = await parsePiece(existingHome(), positionals[0]);
   needVideo(piece, "frame");
   const at = timeOf(positionals[1]);
-  return withLock(piece, async () => {
+  return locked(piece, async () => {
     const { clock } = piece.module;
     const { file, scene } = await piece.module.frame(piece, at);
     print(`media: the draft's frame at ${clock(at)}, in scene ${scene.name} (${clock(scene.start)} to ${clock(scene.end)}): ${file}`);
@@ -319,12 +327,12 @@ async function commandReview(args) {
   const { piece, values } = await onePiece(args, { stop: { type: "boolean" }, "no-open": { type: "boolean" } });
   if (values.stop && values["no-open"]) throw usage("--stop takes no --no-open");
   if (values.stop) {
-    const stopped = await withLock(piece, () => stopReview(piece));
+    const stopped = await locked(piece, () => stopReview(piece));
     print(stopped ? `media: ended the review server of ${piece.name}` : `media: no review server runs for ${piece.name}`);
     return 0;
   }
   seconds("LEARNING_MEDIA_REVIEW_IDLE_SECONDS", idleSeconds(process.env));
-  const record = await withLock(piece, async () => {
+  const record = await locked(piece, async () => {
     const data = readPiece(piece);
     const { n } = needPassingCheck(piece, data, "review");
     return (await startReview(piece, n)).record;
@@ -346,18 +354,16 @@ async function commandNotes(args) {
   const n = values.round === undefined ? readPiece(piece).round : Number(values.round);
   if (n === null) throw new MediaError(`media: ${piece.name} has no round yet; media check starts round 1`);
 
-  // work/notes-seen.json: the last batch of the round media notes printed, so --wait ends only on
-  // a batch the agent has not read.
+  // work/notes-seen.json: by round number, the last batch of that round media notes printed, so
+  // --wait ends only on a batch the agent has not read, and reading one round leaves another's mark.
   const seenFile = join(paths.work(piece), "notes-seen.json");
-  const seenOf = () => {
-    const seen = readJson(seenFile);
-    return seen?.round === n ? seen.batch : 0;
-  };
+  const seenAll = () => readJson(seenFile) ?? {};
+  const seenOf = () => (Object.hasOwn(seenAll(), n) ? seenAll()[n] : 0);
   const sent = () => readNotes(piece, n).filter((note) => note.sent);
   const markSeen = (notes) => {
     const batch = Math.max(seenOf(), ...notes.map((note) => note.batch));
     mkdirSync(paths.work(piece), { recursive: true });
-    writeAtomic(seenFile, `${JSON.stringify({ round: n, batch })}\n`);
+    writeAtomic(seenFile, `${JSON.stringify({ ...seenAll(), [n]: batch })}\n`);
   };
 
   if (!values.wait) {

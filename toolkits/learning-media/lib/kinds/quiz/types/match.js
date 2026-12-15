@@ -16,10 +16,14 @@
   }
 
   function twice(problems, list, name) {
-    var seen = {};
+    var seen = new Set();
+    var named = new Set();
     list.forEach(function (item) {
-      if (seen[item] === 1) problems.push(name + " item " + item + " is listed twice");
-      seen[item] = (seen[item] || 0) + 1;
+      if (seen.has(item) && !named.has(item)) {
+        problems.push(name + " item " + item + " is listed twice");
+        named.add(item);
+      }
+      seen.add(item);
     });
   }
 

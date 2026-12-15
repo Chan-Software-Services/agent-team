@@ -2,7 +2,7 @@
 
 Every piece, a quiz, an explainer or a video, is made in the same rounds with Daniel.
 This file holds them once; each skill adds only its medium's part.
-`media` is `${CLAUDE_PLUGIN_ROOT}/scripts/media`, and `media --help` prints its usage.
+`media` is the toolkit's `scripts/media`, whose full path the skill that sent you here names; no `PATH` holds it, so run it by that path, and `media --help` prints its usage.
 
 ## The media home
 
@@ -29,6 +29,7 @@ A piece is named `<kind>/<slug>`, as `quiz/planets`, and lives in `<media home>/
    A fault you can fix, fix in the draft and check again before Daniel sees it.
 8. **Review.** `media review <piece>` opens the draft in Daniel's browser with the review page, where Daniel marks it up and sends the notes.
 9. **Wait for the notes.** Run `media notes <piece> --wait` with the Bash tool's `run_in_background`, and go on talking with Daniel; it ends when Daniel sends the notes, and prints them.
+   When it ends at its 60-minute limit with no notes, run it again in the background; when it ends because the review server ended, run `media review <piece>` first, then run it again.
    `media notes <piece>` prints the round's sent notes at any time.
 10. **Revise.** Change the draft for each note, and answer every note in `rounds/<n>/revision.md`, one line each, `- <note id>: <what you changed, or why not>`.
     Then run `media check <piece>` again: it starts the next round, and refuses while a sent note has no answer, naming it.

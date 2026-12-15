@@ -22,6 +22,7 @@ const { loadTypes, typeNames, validateQuiz } = await import(pathToFileURL(join(q
 const { buildPage } = await import(pathToFileURL(join(quizLib, "build.mjs")).href);
 const { noteBody, noteLine, readNotes } = await import(pathToFileURL(join(toolkit, "lib", "review", "notes.mjs")).href);
 const { serverRuns } = await import(pathToFileURL(join(toolkit, "lib", "review", "review.mjs")).href);
+const { startOf } = await import(pathToFileURL(join(toolkit, "lib", "lock.mjs")).href);
 const sha256 = (bytes) => createHash("sha256").update(bytes).digest("hex");
 
 // A missing engine skips its cases with the reason, and fails them in CI, where every engine runs.
@@ -241,6 +242,22 @@ describe("the quiz types", () => {
     assert.deepEqual(number.check(q({ answer: 0.5 }), ".5"), { correct: true, shown: "0.5" });
   });
 
+  test("number is right at the answer plus or minus the tolerance, as each is written in decimal, on both sides", () => {
+    const number = one("number");
+    const near = { id: "q", type: "number", answer: 1.1, tolerance: 0.1 };
+    for (const text of ["1", "1.2", "1.0", "1.20", "1.1"]) assert.equal(number.check(near, text).correct, true, text);
+    for (const text of ["0.99", "0.999999999999", "1.2000000001", "1.21"]) assert.equal(number.check(near, text).correct, false, text);
+    const negative = { id: "q", type: "number", answer: -0.3, tolerance: 0.1 };
+    for (const text of ["-0.2", "-0.4"]) assert.equal(number.check(negative, text).correct, true, text);
+    for (const text of ["-0.19", "-0.41"]) assert.equal(number.check(negative, text).correct, false, text);
+    const tiny = { id: "q", type: "number", answer: 1e-7, tolerance: 1e-8 };
+    for (const text of ["0.00000011", "0.00000009"]) assert.equal(number.check(tiny, text).correct, true, text);
+    assert.equal(number.check(tiny, "0.000000111").correct, false);
+    const large = { id: "q", type: "number", answer: 1e21, tolerance: 1e20 };
+    assert.equal(number.check(large, "1100000000000000000000").correct, true);
+    assert.equal(number.check(large, "1100000000000000000001").correct, false);
+  });
+
   test("order takes 2 to 8 distinct items, right only in the given order", () => {
     const q = (fields) => ({ id: "q", type: "order", ...fields });
     const order = one("order");
@@ -326,6 +343,28 @@ describe("a quiz.json's validation", () => {
       "question jupiter-width: answer must be a number",
       "question from-sun: items must be a list of 2 to 8",
       "question moons: pairs must be a list of 2 to 8",
+    ]);
+  });
+
+  test("names an item listed twice whatever its text, an object's own property names included, once for each repeated item", () => {
+    const quiz = planets();
+    quiz.questions[5].items = ["constructor", "constructor", "__proto__", "__proto__", "toString", "toString", "toString"];
+    quiz.questions[6].pairs = [["constructor", "hasOwnProperty"], ["constructor", "hasOwnProperty"], ["Io", "Jupiter"]];
+    assert.deepEqual(validateQuiz(JSON.stringify(quiz)).problems, [
+      "question from-sun: item constructor is listed twice",
+      "question from-sun: item __proto__ is listed twice",
+      "question from-sun: item toString is listed twice",
+      "question moons: left item constructor is listed twice",
+      "question moons: right item hasOwnProperty is listed twice",
+    ]);
+  });
+
+  test("refuses a typed question's accepted answer with spaces around it, which the page would show trimmed", () => {
+    const quiz = planets();
+    quiz.questions[3].answer = [" Jupiter", "the planet Jupiter\n"];
+    assert.deepEqual(validateQuiz(JSON.stringify(quiz)).problems, [
+      'question red-spot: accepted answer " Jupiter" must have no spaces around it',
+      'question red-spot: accepted answer "the planet Jupiter\\n" must have no spaces around it',
     ]);
   });
 });
@@ -753,6 +792,15 @@ describe("the self-check", () => {
       assert.match(problems, new RegExp(`^- ${viewport}: the run stopped: `, "m"));
     }
   });
+
+  test("passes a typed answer with a letter whose other case is longer, as ß's upper case SS is", (t) => {
+    if (!withChromium(t)) return;
+    const home = tempDir("media-home");
+    const quiz = { ...planets(), questions: [{ id: "street", type: "typed", prompt: "What is the German word for street?", answer: ["Straße"], explanation: "Straße, with the sharp s." }] };
+    const p = approvedPiece(home, quiz);
+    const result = media(home, ["check", "quiz/planets"]);
+    assert.equal(result.code, 0, `${result.out}${result.err}${readFileSync(join(p.round(1), "check.md"), "utf8")}`);
+  });
 });
 
 describe("from a passing check to the export", () => {
@@ -794,7 +842,7 @@ describe("from a passing check to the export", () => {
     writeFileSync(join(p.round(1), "check.md"), checkMd.replace("(not written yet)", "Each screen reads well at both sizes."));
     assert.equal(status(), "quiz/planets, round 1: next: media review\n");
     const review = join(p.work, "review.json");
-    writeFileSync(review, JSON.stringify({ pid: process.pid, port: 1, token: "t", round: 1 }));
+    writeFileSync(review, JSON.stringify({ pid: process.pid, start: startOf(process.pid), port: 1, token: "t", round: 1 }));
     assert.equal(status(), "quiz/planets, round 1: next: Daniel's markup (media notes --wait)\n");
     const ended = spawnSync(process.execPath, ["-e", "process.stdout.write(String(process.pid))"], { encoding: "utf8" });
     writeFileSync(review, JSON.stringify({ pid: Number(ended.stdout), port: 1, token: "t", round: 1 }));
@@ -1016,6 +1064,8 @@ describe("the making-a-quiz skill and the README", () => {
     const body = skill.slice(front[0].length);
     const firstStep = body.split("\n").find((line) => /^(1\.|- )/.test(line));
     assert.match(firstStep, /\$\{CLAUDE_PLUGIN_ROOT\}\/docs\/rounds\.md/, "the skill's first step is not reading docs/rounds.md");
+    const firstStepWhole = body.slice(body.indexOf(firstStep)).split(/\n(?=2\. )/)[0];
+    assert.ok(firstStepWhole.includes("`${CLAUDE_PLUGIN_ROOT}/scripts/media`"), "the skill's first step does not name the media command's path, which Claude Code fills in only in a skill's text");
     for (const heading of ["## The brief", "## The outline", "## The draft", "## The self-check's screenshots", "## The export"]) {
       assert.ok(body.includes(`\n${heading}\n`), `the skill has no "${heading}" section`);
     }

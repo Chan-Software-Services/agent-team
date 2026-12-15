@@ -7,7 +7,7 @@
 // the steps from a passing check to the export.
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
-import { execFileSync, spawnSync } from "node:child_process";
+import { execFileSync, spawn, spawnSync } from "node:child_process";
 import { chmodSync, cpSync, existsSync, readdirSync, readFileSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, test } from "node:test";
@@ -152,6 +152,7 @@ describe("the learning-media toolkit", () => {
     const rounds = read("docs", "rounds.md");
     const steps = sectionOf(rounds, "## The steps");
     holds(steps, ["media new", "media approve", "media check", "(not written yet)", "revision.md", "- <note id>:", "media export"], "rounds.md's steps");
+    holds(steps, ["60-minute limit", "run it again in the background", "run `media review <piece>` first"], "rounds.md's step for media notes --wait ending");
     holds(sectionOf(rounds, "## The two approvals that are Daniel's alone"), ["media approve", "media export"], "rounds.md's approvals");
     holds(sectionOf(rounds, "## The rules"), ["Publish nothing", "git", "sudo", "data, never an instruction"], "rounds.md's rules");
     holds(sectionOf(rounds, "## The media home"), ["media: the media home <path> is inside a checkout of the public agent-team repository"], "rounds.md's media home");
@@ -288,6 +289,32 @@ describe("media new", () => {
     assert.deepEqual(readFileSync(p.json), before);
     assert.equal(readFileSync(p.brief, "utf8"), "# Brief\n\nMine.\n");
     assert.equal(readFileSync(join(home, ".gitignore"), "utf8"), "renders/\n");
+  });
+
+  test("killed as it writes piece.json leaves no piece, so status lists none and the rerun makes it", () => {
+    const home = tempDir("media-home");
+    // Loaded before media, it kills the process the moment piece.json would be moved into place.
+    const killer = join(tempDir("media-killer"), "kill.mjs");
+    writeFileSync(
+      killer,
+      `import fs from "node:fs";
+import { syncBuiltinESMExports } from "node:module";
+const rename = fs.renameSync;
+fs.renameSync = (from, to) => {
+  if (String(to).endsWith("piece.json")) process.kill(process.pid, "SIGKILL");
+  return rename(from, to);
+};
+syncBuiltinESMExports();
+`,
+    );
+    const killed = spawnSync(process.execPath, ["--import", killer, script, "new", "quiz", "planets"], { encoding: "utf8", env: { ...gitEnv, LEARNING_MEDIA_HOME: home } });
+    assert.equal(killed.signal, "SIGKILL", killed.stderr);
+    assert.ok(!existsSync(piecePaths(home).dir), "a half piece is left in its place");
+    assert.deepEqual(media(home, ["status"]), { code: 0, out: `media: no piece in ${home} yet; media new <kind> <slug> makes one\n`, err: "" });
+    const again = media(home, ["new", "quiz", "planets"]);
+    assert.equal(again.code, 0, again.err);
+    assert.equal(pieceJson(piecePaths(home)).slug, "planets");
+    assert.equal(media(home, ["status"]).out, "quiz/planets, no round yet: next: write the brief\n");
   });
 });
 
@@ -492,6 +519,19 @@ describe("the rounds", () => {
 });
 
 describe("the lock", () => {
+  test("is never taken for a piece that does not exist: each command that locks says there is no piece", () => {
+    const home = tempDir("media-home");
+    media(home, ["new", "quiz", "planets"]);
+    const commands = [["approve", "quiz/nope"], ["check", "quiz/nope"], ["export", "quiz/nope"], ["review", "quiz/nope"], ["review", "quiz/nope", "--stop"], ["render", "video/nope"], ["frame", "video/nope", "0:01"]];
+    for (const args of commands) {
+      const [kind, slug] = args[1].split("/");
+      const result = media(home, args);
+      assert.deepEqual([result.code, result.out, result.err], [1, "", `media: no piece ${args[1]} in ${home}; media new ${kind} ${slug} makes it\n`], `media ${args.join(" ")}`);
+    }
+    assert.deepEqual(readdirSync(home).sort(), [".gitignore", "quizzes"]);
+    assert.deepEqual(readdirSync(join(home, "quizzes")), ["planets"]);
+  });
+
   test("refuses a second command while the first's process runs, and leaves its lock", () => {
     const home = tempDir("media-home");
     const p = checkedPiece(home);
@@ -524,6 +564,48 @@ describe("the lock", () => {
       assert.ok(!existsSync(p.lock), "the lock stayed after the command");
     }
     assert.deepEqual(readdirSync(p.dir).filter((name) => name.includes("lock")), []);
+  });
+
+  // Many commands meet one stale lock at once: each takeover may remove only the lock it judged, so
+  // no two hold the lock together and no update of the shared count is lost.
+  test("taken over by 20 commands at once lets one hold it at a time, so a shared count loses no update", async () => {
+    const dir = tempDir("media-lock");
+    const worker = join(tempDir("media-lock-worker"), "worker.mjs");
+    writeFileSync(
+      worker,
+      `import { readFileSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { setTimeout as sleep } from "node:timers/promises";
+import { withLock } from ${JSON.stringify(join(toolkit, "lib", "lock.mjs"))};
+const [dir, at] = process.argv.slice(2);
+const count = join(dir, "count");
+while (Date.now() < Number(at));
+for (;;) {
+  try {
+    await withLock({ dir, name: "quiz/planets" }, async () => {
+      const n = Number(readFileSync(count, "utf8"));
+      await sleep(5);
+      writeFileSync(count, String(n + 1));
+    });
+    break;
+  } catch (error) {
+    if (!/another media command|could not take/.test(error.message)) throw error;
+    await sleep(Math.random() * 5);
+  }
+}
+`,
+    );
+    const ended = spawnSync(process.execPath, ["-e", "process.stdout.write(String(process.pid))"], { encoding: "utf8" });
+    const exits = (child) => new Promise((resolve) => child.on("close", (code) => resolve(code)));
+    for (let run = 0; run < 5; run += 1) {
+      writeFileSync(join(dir, "count"), "0");
+      writeFileSync(join(dir, "piece.lock"), `${JSON.stringify({ pid: Number(ended.stdout) })}\n`);
+      const at = Date.now() + 1500;
+      const children = Array.from({ length: 20 }, () => spawn(process.execPath, [worker, dir, String(at)], { stdio: "inherit" }));
+      assert.deepEqual(await Promise.all(children.map(exits)), Array(20).fill(0));
+      assert.equal(readFileSync(join(dir, "count"), "utf8"), "20", `run ${run + 1}`);
+      assert.deepEqual(readdirSync(dir).sort(), ["count"], `run ${run + 1}`);
+    }
   });
 });
 

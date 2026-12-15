@@ -248,7 +248,7 @@ async function main([home, name, roundText]) {
 
   async function route(req, res, segments) {
     const path = segments.join("/");
-    const page = pages[path];
+    const page = Object.hasOwn(pages, path) ? pages[path] : undefined;
     if (page && (segments.length !== 0 || req.url.split("?")[0].endsWith("/"))) {
       return sendBytes(req, res, page.bytes, { "content-type": page.type, ...(page.csp ? { "content-security-policy": page.csp } : {}) });
     }
