@@ -219,8 +219,9 @@ assert_not_launched() {
   # The names keeps_named's pattern finds: `/<skill>`, skills/<skill>/SKILL.md and the `<skill>` skill.
   while IFS= read -r skill; do
     named=$((named + 1))
-    [[ -d $REPO_ROOT/plugins/coordinator-skills/skills/$skill ]] ||
-      { echo "names the skill $skill, which is not in plugins/coordinator-skills/skills" >&2; return 1; }
+    # The launch also keeps the code's claude/skills (consult), which team-config apply installs.
+    [[ -d $REPO_ROOT/plugins/coordinator-skills/skills/$skill || -d $REPO_ROOT/claude/skills/$skill ]] ||
+      { echo "names the skill $skill, which is in neither plugins/coordinator-skills/skills nor claude/skills" >&2; return 1; }
   done < <(grep -ohE '`/[a-z][a-z0-9-]*`|skills/[a-z][a-z0-9-]*/SKILL\.md|the `[a-z][a-z0-9-]*` skill' \
     "$REPO_ROOT/roles/coordinator.md" "$REPO_ROOT"/plugins/coordinator-skills/skills/*/SKILL.md |
     sed -E 's#^`/##; s#`$##; s#^skills/##; s#/SKILL\.md$##; s#^the `##; s#` skill$##' | sort -u)
