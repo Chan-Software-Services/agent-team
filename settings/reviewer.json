@@ -1,4 +1,5 @@
 {
+  "promptCacheTtl": "5m",
   "hooks": {
     "PreToolUse": [
       {
