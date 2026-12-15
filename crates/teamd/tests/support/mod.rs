@@ -42,9 +42,6 @@ pub fn no_lease() -> PortsFactory {
     Arc::new(|| Err::<Box<dyn LeasePorts>, Error>(unserved("lease")))
 }
 
-/// A lease verb's blocking work held where a test chooses: every ports the wrapped
-/// factory makes waits on the gate first, so a test holds the work, lets the caller
-/// hang up, and releases it.
 #[derive(Clone, Default)]
 pub struct Gate {
     open: Arc<Mutex<()>>,
@@ -65,7 +62,6 @@ impl Gate {
         })
     }
 
-    /// Waits until some work is held at the gate, and says whether it came within `limit`.
     pub fn work_waits(&self, limit: Duration) -> bool {
         let until = Instant::now() + limit;
         while self.entered.load(Ordering::SeqCst) == 0 {

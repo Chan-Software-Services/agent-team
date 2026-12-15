@@ -120,8 +120,6 @@ impl Teamd {
         }
     }
 
-    /// Sends `request` on a raw socket, hangs up once the verb's work is held at the gate,
-    /// and releases the work only after teamd has seen the hangup.
     fn hang_up_on(&self, request: &str) {
         let held = self.gate.close();
         let mut stream = UnixStream::connect(self.client().socket()).expect("the socket");
