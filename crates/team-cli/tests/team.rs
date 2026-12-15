@@ -360,6 +360,36 @@ fn answered_error(class: Class, reason: &str, message: &str) -> (u16, String) {
 }
 
 #[test]
+fn ask_prints_teamds_answer_as_one_json_line_with_its_item_only_when_it_has_one() {
+    for (item, printed) in [
+        (
+            None,
+            r#"{"task":"T1","id":"q1","question":["which base?"],"ping":"<@1>"}"#,
+        ),
+        (
+            Some("3"),
+            r#"{"task":"T1","id":"q1","question":["which base?"],"ping":"<@1>","item":"3"}"#,
+        ),
+    ] {
+        let fixture = fixture();
+        let answer = serde_json::json!({
+            "task": "T1", "id": "q1", "question": ["which base?"], "ping": "<@1>", "item": item,
+        });
+        serve(&fixture, "/v1/asks", (200, answer.to_string()));
+        let file = fixture.user.join("text.md");
+        std::fs::write(&file, "which base?\n").expect("a file");
+
+        let output = team(
+            &fixture,
+            &["ask", "--file", &file.display().to_string(), "T1", "q1"],
+        );
+
+        assert_eq!(output.status.code(), Some(0), "{}", text(&output.stderr));
+        assert_eq!(text(&output.stdout), format!("{printed}\n"));
+    }
+}
+
+#[test]
 fn every_command_that_calls_teamd_prints_what_an_answered_error_says_and_exits_by_its_class() {
     for (class, code) in [
         (Class::Refused, 1_u8),

@@ -98,7 +98,7 @@ fn clock(cursor: &mut Cursor<'_>, stops: &[u8]) -> Option<i64> {
             cursor.at += 1;
         }
         let digits = cursor.bytes.get(start..cursor.at)?;
-        let kept = &digits[..digits.len().min(6)];
+        let kept = digits.get(..6).unwrap_or(digits);
         let micros = kept
             .iter()
             .fold(0_u32, |value, digit| value * 10 + u32::from(digit - b'0'));

@@ -122,9 +122,9 @@ fn options(args: &[String], allowed: &[(&str, bool)]) -> Result<Given, String> {
     let mut known = vec![("--file", true), ("--project", true), ("--path", true)];
     known.extend_from_slice(allowed);
     let mut given = Given(Vec::new());
-    let mut index = 0;
-    while index < args.len() {
-        let option = args[index].as_str();
+    let mut args = args.iter();
+    while let Some(option) = args.next() {
+        let option = option.as_str();
         let Some((_, takes)) = known.iter().find(|(name, _)| *name == option) else {
             return Err(format!("unknown option '{option}'"));
         };
@@ -132,16 +132,14 @@ fn options(args: &[String], allowed: &[(&str, bool)]) -> Result<Given, String> {
             return Err(format!("{option} given twice"));
         }
         if *takes {
-            match args.get(index + 1) {
+            match args.next() {
                 Some(value) if !value.is_empty() => {
                     given.0.push((option.to_owned(), Some(value.clone())));
                 }
                 _ => return Err(format!("{option} needs a value")),
             }
-            index += 2;
         } else {
             given.0.push((option.to_owned(), None));
-            index += 1;
         }
     }
     if let Some(project) = given.value("--project")
