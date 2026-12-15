@@ -339,6 +339,75 @@ fn the_answer_carries_the_latest_queue_review_with_its_hand_off_and_none_before(
 }
 
 #[test]
+fn the_answer_carries_each_waits_facts_on_an_item() {
+    let home = Home::new();
+    let event = |task: &str, kind: &str, ts: &str, fields: Value| {
+        let mut event = json!({"ts": ts, "task": task, "event": kind});
+        event
+            .as_object_mut()
+            .expect("an object")
+            .extend(fields.as_object().expect("the fields").clone());
+        event
+    };
+    home.ledger(&[
+        opened("T5"),
+        event("T5", "closed", START, json!({})),
+        proposed(
+            "d-waits",
+            &json!({"waits": "Daniel's word on T5, then 2099-12-20", "after": ["T5 merged", "T5 closed"]}),
+        ),
+        event(
+            "T5",
+            "finding-recorded",
+            "2026-11-09T08:00:00Z",
+            json!({
+                "finding": "T5/2026-11-09T08:00:00Z/1", "proposal": "d-waits",
+                "note": "before", "design": false,
+            }),
+        ),
+        proposed("e-plain", &json!({})),
+        approved("e-plain"),
+    ]);
+    for proposal in ["d-waits", "e-plain"] {
+        home.body(proposal, &body_of(proposal));
+    }
+    let served = home.serve();
+    let item = served.item("d-waits");
+    assert_eq!(
+        item.after
+            .iter()
+            .map(|after| (after.condition.as_str(), after.met, after.never))
+            .collect::<Vec<_>>(),
+        [("T5 merged", false, true), ("T5 closed", true, false)]
+    );
+    assert_eq!(
+        item.named
+            .iter()
+            .map(|named| (
+                named.text.as_str(),
+                named.kind.as_str(),
+                named.state.as_deref()
+            ))
+            .collect::<Vec<_>>(),
+        [
+            ("Daniel", "daniel", None),
+            ("T5", "task", Some("unbuilt")),
+            ("2099-12-20", "date", Some("ahead")),
+        ]
+    );
+    assert_eq!(item.expires.as_deref(), Some("2027-01-11T09:00:00Z"));
+    let clock = item.findings.expect("a finding is pending");
+    assert_eq!(
+        (clock.pending, clock.first.as_str()),
+        (1, "2026-11-23T08:00:00Z")
+    );
+    let plain = serde_json::to_value(served.item("e-plain")).expect("the item");
+    for field in ["named", "expires", "findings"] {
+        assert_eq!(plain.get(field), None, "{field} is left out when empty");
+    }
+}
+
+#[test]
 fn a_registry_that_cannot_be_read_is_a_problem_of_no_proposal() {
     let home = Home::new();
     home.ledger(&[proposed("a-one", &json!({"project": "nope"}))]);
