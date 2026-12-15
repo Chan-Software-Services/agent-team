@@ -610,7 +610,7 @@ LEDGER
   assert_equal "${lines[0]}" "Log Daniel's answer to an ask, read back from their message"
   assert_contains "$output" "team answer [--channel <CHANNEL>] [--item <N>] <ARGUMENTS>..."
   run_bin -0 team answer --help=full
-  assert_contains "$output" "T<n> <id> <message>, or <message> with --item"
+  assert_contains "$output" "(T<n> | team) <id> <message id>, or <message id> with --item"
 }
 
 @test "the answered and the resumed logged with it are pushed to origin at once, in one commit" {

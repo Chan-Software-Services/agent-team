@@ -145,6 +145,7 @@ One path per bullet and one thing per line of at most 300 characters, alphabetic
     - `rules/`: the rule registry's TOML files, one area each (`registry`, `config`, `authority`, `effects`, `doc` and `toolkits`), one `[[rule]]` each with its sentence, decisions, home and test; embedded by `src/rules.rs`, checked by `src/check.rs`; `authority.toml` is guarded.
     - `src/check/`: what `src/check.rs` reads beyond a rule's home and test: `doc.rs` the Rust core doc's four rules, `tables.rs` its generated and checked tables and `toolkits.rs` the toolkits' names.
     - `src/codegraph.rs`: the search reading, the indexed rule and the table of the launch's built-in MCP servers.
+    - `src/lease.rs`: the lease machine, its `Anchor` and the fence's verdict.
     - `src/machines.rs`: the machines the doc's machines table's States cells are generated from and its Machine cells are checked against.
   - `team-platform-linux/`: Platform's Linux adapter, with the user services `agent-team-teamd` and `agent-team-door-discord` by `systemctl --user` (`systemd`) and its notify socket, the socket's peer credentials and the process primitive; an empty crate on any other OS.
   - `team-platform-macos/`: Platform's macOS adapter, with the LaunchAgents `agent-team-teamd` and `agent-team-door-discord` by `launchctl` in the user's `gui/<uid>` domain, `F_FULLFSYNC` after each append and replace, and a socket path limit of 103 bytes; an empty crate on any other OS.
@@ -152,6 +153,7 @@ One path per bullet and one thing per line of at most 300 characters, alphabetic
   - `team-vcs/`: the Vcs port: pull requests, ancestry, the rate limit, the login and records on a ref, with the fake and the contract suite.
   - `teamd/`: the `teamd` binary, wiring `team-core` to adapters: `teamd serve` on its socket, heartbeat, watchdog, reports, notices, door jobs, reconcile and these; `teamd service`, units, the door's token; `teamd ledger`, client, checks; `generate`, `session`, `vcs`; elsewhere `generate` alone.
     - `src/findings.rs`: `team findings`' verbs, record, triage and list.
+    - `src/lease.rs`: the lease verbs and the lease watch (`teamd serve --no-lease-watch` turns it off).
     - `src/memory.rs`: `team memory`'s verbs, collect, list, approve, drop and ticket.
     - `src/queue.rs`: `team queue list`, and keeping `tasks/queue.md` after each proposal event and at each heartbeat mark.
     - `src/queue_verbs.rs`: `team queue`'s other verbs, `import` among them.

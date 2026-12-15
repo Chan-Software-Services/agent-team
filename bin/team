@@ -10,7 +10,7 @@
 #   team conversation open --assistant --name <name> [--from <message id>]
 #   team conversation archive <id>
 #   team ask (T<n> | team) <id> --file <question> [--from <role>] [--script <path>] [--tickets <NN,...>] [--attach <image>]...
-#   team answer T<n> <id> <message id> [--channel <channel id>] | --item <n> <message id>
+#   team answer (T<n> | team) <id> <message id> [--channel <channel id>] | --item <n> <message id>
 #   team inbox [--lines | --item <n> | --json | --adopt]
 #   team inbox --post [--assistant [--head <file>] [--tail <file>] [--unblocks]]
 #   team owe add (T<n> | -) <text> --where <detail> (--until <condition> | --review | --review-by <date>) [--list coordinator|assistant]
