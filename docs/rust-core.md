@@ -1333,6 +1333,7 @@ A row added for a path or a kind the tables lack follows the first line of this 
 | `bin/lib/role-settings.jq` | `harness-claude-code` | `harness` | 5c | The launch's settings rendering, which the load check's start-up form takes too |
 | `bin/lib/session-purge.sh` | `harness-claude-code` | `harness` | 5c | The records operation |
 | `bin/lib/session_records.py` | `harness-claude-code` | `harness` | 8 | The table is the adapter's records operation; the rule on it is `team-guard`'s, for a file tool's path; its reading of a shell command retires on Linux, and macOS keeps it until its confinement is decided |
+| `bin/lib/shell-files.sh` | `team-guard` | `vcs` | 8 | The rule of which files are shell files, which the pre-commit hook's port keeps; `tests/run` and `tests/helpers/shell_source.py` read it from bash |
 | `bin/lib/stack.jq` | `team-core` | `stacks` | 5c | |
 | `bin/lib/stall-limits.json` | `team-model` | `none` | 5b | Config: the stall limits, in seconds, that the session rules of `team-sweep` read |
 | `bin/lib/stow.sh` | `team-core` | `harness`, `vcs` | 5c | |
