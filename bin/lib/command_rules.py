@@ -119,16 +119,16 @@ The rows, in order:
     unread, its allowed way naming those (INBOX_WAY).
   repo-create, for every session, a call row: unread, any call whose text, as written or with its
     line continuations, the $ of each $"...", its quotes and its backslashes removed (as the hook's
-    fast path reads it), holds what the coordinator's settings deny for a new repository: gh or
-    gh-axi as a word of its own, then blanks and repo create or repo fork, or api and, anywhere
-    after it, user/repos, orgs/<anything>/repos, /generate, /forks, createRepository,
-    cloneTemplateRepository or forkRepository; reads of those endpoints, a help word and a mention
-    in a search pattern or a string are refused too. Reason: a new repository, which the team makes
-    only by bin/team-repo-create on Daniel's own word (<the pattern, as gh repo create or gh api
-    naming user/repos>); that script's own gh repo create runs inside it, where no hook sees it, and
-    the coordinator, which command-guard does not run on, holds the same patterns by its deny
-    rules. Not seen: a call that builds gh or the pattern from parts at run time (a variable, a
-    command substitution's output), a query read from a file or --input's body, a gh alias or
+    fast path reads it), holds what the coordinator's settings deny for a new repository, and gh-axi
+    api's same endpoints besides: gh or gh-axi as a word of its own, then blanks and repo create or
+    repo fork, or api and, anywhere after it, user/repos, orgs/<anything>/repos, /generate, /forks,
+    createRepository, cloneTemplateRepository or forkRepository; reads of those endpoints, a help
+    word and a mention in a search pattern or a string are refused too. Reason: a new repository,
+    which the team makes only by bin/team-repo-create on Daniel's own word (<the pattern, as gh repo
+    create or gh api naming user/repos>); that script's own gh repo create runs inside it, where no
+    hook sees it, and the coordinator, which command-guard does not run on, holds the same patterns
+    by its deny rules, but for gh-axi api's. Not seen: a call that builds gh or the pattern from
+    parts at run time (a variable, a command substitution's output), a query read from a file or --input's body, a gh alias or
     extension that makes one (the assistant's and a topic's github-write rows refuse those as
     unknown groups), and curl or wget to GitHub's API, which the upload row reads.
   assistant-acts, for the assistant alone (AGENT_TEAM_ROLE assistant): the coordinator's acts, which
@@ -1028,9 +1028,10 @@ def _api_write(args):
     return None
 
 
-# What the coordinator's settings deny for a new repository (Daniel's decision): gh or gh-axi as a
-# word of its own, then repo and create or fork, or api and, anywhere after it, an endpoint or a
-# mutation that makes one; each named in a refusal as the settings' pattern names it. The hook's
+# What the coordinator's settings deny for a new repository (Daniel's decision), and gh-axi api's
+# same endpoints besides: gh or gh-axi as a word of its own, then repo and create or fork, or api
+# and, anywhere after it, an endpoint or a mutation that makes one; each named in a refusal by the
+# words it matched, as gh repo create or gh-axi api naming orgs/*/repos. The hook's
 # fast path sends a call to Python on the same pattern (bin/hooks/command-guard's repo_words).
 REPO_CREATE_CALL = re.compile(
     r"(?<![0-9A-Za-z_.-])(gh(?:-axi)?)[ \t]+(?:repo[ \t]+(create|fork)|api.*?(user/repos|orgs/.*?/repos|/generate"
@@ -1053,8 +1054,7 @@ def _unquoted(text):
 
 def _repo_create(context):
     """For every session, a call row: the first match of REPO_CREATE_CALL in the call's text as
-    written, else in it unquoted (_unquoted), naming what it matched as the coordinator's settings
-    name it and, for a match as written, the line it starts on; (reason, where) or None. It reads
+    written, else in it unquoted (_unquoted), naming the words it matched and, for a match as written, the line it starts on; (reason, where) or None. It reads
     nothing else: no walk, quote, heredoc, option or method, so a mention is refused too."""
     if context is None:
         return None

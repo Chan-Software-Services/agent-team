@@ -42,8 +42,8 @@
 # It reaches GitHub through gh as the owner's login (use_owner_login), the one login that may make
 # a repository. command-guard refuses a session's gh and gh-axi calls that make one (repo create
 # and fork, and gh api's repository endpoints and GraphQL mutations written in the command), and
-# the coordinator's deny rules match the same calls and their reads too; neither sees a query read
-# from a file or --input's body, or a gh alias or extension that makes one.
+# the coordinator's deny rules match the same calls, but for gh-axi api's, and their reads too;
+# neither sees a query read from a file or --input's body, or a gh alias or extension that makes one.
 # Exit codes: 0 made; 1 refused, or a step failed; 2 a malformed command line; 75 Daniel's word
 # could not be read now (teamd or the door is down): try again later.
 set -euo pipefail
