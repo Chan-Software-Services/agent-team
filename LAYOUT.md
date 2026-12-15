@@ -129,6 +129,7 @@ One path per bullet and one thing per line of at most 300 characters, alphabetic
     - `src/fetch.rs`: `team fetch` and the hidden `team fetch-inside`, the link fetcher's command over `team-fetch`'s port and `fetch-sites`, with `src/fetch/`: what it keeps and tidies in the machine's state (`kept.rs`), its log and `--stats` (`log.rs`) and its tests.
     - `src/hook.rs`: `team hook codegraph-reminder`, the search reminder hook `settings/worker.json` runs, which refuses nothing.
     - `src/render.rs`: `team render-config mcp`, the built-in MCP servers' config for `team-worker` and `team-load-check`.
+    - `src/resend.rs`: the sending again of a call whose answer is lost, which `team post`, `team ask` and `team mcp` share: the waits and the clock and sleeper a test stubs, with the 60 s window of `team post` and `team ask`.
     - `src/uptake.rs`: `team uptake codegraph`, the API's `uptake` printed as a table by role.
   - `team-clock/`: the Clock port: the trait, schedules in an IANA zone, deadlines, the system clock, the fake a test moves, and the contract suite both run.
   - `team-core/`: the engine over ports: its `ledger` module (the append's contract, lifecycle check, hash chain, lock, `fsync`, checks and fold), the single writer, effects, replay with its conversations, items, words, door jobs, reports, sessions and the lease; only its tests use an adapter.

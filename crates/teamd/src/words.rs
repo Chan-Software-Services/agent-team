@@ -3,13 +3,16 @@ use std::time::Duration;
 
 use serde_json::{Map, Value, json};
 use team_api::door::{DoorChannel, DoorPlace, ReadSourceJob, SourceAnswer};
-use team_api::wire::{LogWordAnswer, LogWordRequest, ReadWordAnswer, ReadWordRequest, WordMessage};
+use team_api::wire::{
+    LogWordAnswer, LogWordRequest, PushDue, ReadWordAnswer, ReadWordRequest, WordMessage,
+};
 use team_core::fence::{self, Holds};
 use team_core::{items, ledger, words};
 use team_model::authority::WordKind;
 use team_model::canonical::RepoMoves;
+use team_model::contract::{ACT_KEY_FIELD, CONTRACT};
 use team_model::error::{Error, TeamdReason, WordReason};
-use team_model::ids::{DoorKind, DoorRef, ProposalId, TaskId, Ts, WordId};
+use team_model::ids::{ActKey, DoorKind, DoorRef, ProposalId, TaskId, Ts, WordId};
 use team_model::lease::WORDS;
 use team_model::lifecycle::same_head;
 use team_model::verify::{
@@ -20,7 +23,7 @@ use tokio::sync::{mpsc, watch};
 
 use crate::api::Shared;
 use crate::asks::{SinceAsked, discord_id, events_of, push_due, read_back, source_read, task_of};
-use crate::posts::{append_all, lease_refusal, now, random_hex, run_within};
+use crate::posts::{append_all, lease_refusal, now, run_within};
 
 pub const RECHECK_WAIT: Duration = Duration::from_secs(10);
 pub const DOOR_WAIT: Duration = Duration::from_secs(120);
@@ -188,7 +191,10 @@ pub async fn log(shared: Arc<Shared>, request: LogWordRequest) -> Result<LogWord
             "team word log takes one ledger line, a JSON object",
         ));
     }
-    let Value::Object(line) = ledger::written(request.line, "teamd")? else {
+    if request.line.get(ACT_KEY_FIELD.0).is_some() {
+        return Err(refused("act_key is teamd's to write"));
+    }
+    let Value::Object(mut line) = ledger::written(request.line, "teamd")? else {
         return Err(refused(
             "team word log takes one ledger line, a JSON object",
         ));
@@ -201,13 +207,18 @@ pub async fn log(shared: Arc<Shared>, request: LogWordRequest) -> Result<LogWord
             "{event} names message '{message}', which is not a Discord message id"
         )));
     }
+    let reference = DoorRef::discord(message.as_str())?;
+    let word = WordId::of(&event, &task, &reference)?;
+    let act = ActKey::word(&word, &Value::Object(line.clone()));
     let events = events_of(&shared, &task).await?;
+    if let Some(logged) = logged_as(&events, &word, &act)? {
+        return Ok(logged);
+    }
     let (kind, named, since) = granting(&event, &line, &task, &events)?;
     lease_refusal(&shared, WORDS).await?;
     let conversations = conversations(&events);
     let rules = kind.rules(&named, None)?;
     let doors = doors_of(&rules, &conversations, None);
-    let reference = DoorRef::discord(message.as_str())?;
     let (read, since) = read_back(
         &shared,
         &reference,
@@ -224,17 +235,40 @@ pub async fn log(shared: Arc<Shared>, request: LogWordRequest) -> Result<LogWord
         places: rules,
     };
     verify::verify_read(kind, &read, &context).map_err(|refusal| refusal.error)?;
-    let word = WordId::of(&event, &task, &reference)?;
+    line.insert(ACT_KEY_FIELD.0.to_owned(), json!(act.as_str()));
     let batched = append_all(
         &shared,
         vec![Value::Object(line).to_string()],
-        &format!("word-{}", random_hex()?),
+        Some(act.as_str()),
     )
     .await?;
     Ok(LogWordAnswer {
         word: word.to_string(),
         push: push_due(&batched),
     })
+}
+
+fn logged_as(
+    events: &[Value],
+    word: &WordId,
+    act: &ActKey,
+) -> Result<Option<LogWordAnswer>, Error> {
+    let id = word.to_string();
+    let at = match items::act(events, act.as_str(), &id) {
+        None => return Ok(None),
+        Some(items::Act::Voided) => return Err(Error::from(WordReason::WordVoidedAlready(id))),
+        Some(items::Act::Logged(at)) => at,
+    };
+    let logged = &events[at];
+    let kind = text_of(logged, "event").unwrap_or_default();
+    let push = CONTRACT
+        .kind(kind)
+        .is_some_and(|spec| spec.push)
+        .then(|| PushDue {
+            tasks: vec![text_of(logged, "task").unwrap_or_default().to_owned()],
+            kinds: vec![kind.to_owned()],
+        });
+    Ok(Some(LogWordAnswer { word: id, push }))
 }
 
 fn granting(
@@ -403,13 +437,7 @@ pub async fn recheck(shared: &Arc<Shared>, which: Recheck) -> bool {
         };
         if let Err(error) = current.next(&word.word, input) {
             tracing::warn!("the re-check of word {} logs nothing: {error}", word.word);
-        } else if let Err(error) = append_all(
-            shared,
-            vec![line.to_string()],
-            &format!("recheck-{}", random_hex().unwrap_or_default()),
-        )
-        .await
-        {
+        } else if let Err(error) = append_all(shared, vec![line.to_string()], None).await {
             tracing::warn!("the re-check of word {} wrote nothing: {error}", word.word);
         }
     }

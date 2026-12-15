@@ -329,6 +329,56 @@ impl WordId {
     }
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub struct ActKey(String);
+
+impl ActKey {
+    #[must_use]
+    pub fn word(word: &WordId, line: &Value) -> ActKey {
+        let mut line = line.clone();
+        if let Value::Object(fields) = &mut line {
+            fields.remove("ts");
+        }
+        let digest = sha256_hex(sorted(&line).to_string().as_bytes());
+        ActKey(format!("{word}/{}", &digest[..12]))
+    }
+
+    #[must_use]
+    pub fn answer(task: &TaskId, ask: &AskId, message: &DoorRef) -> ActKey {
+        ActKey(format!("answered/{task}/{}/{ask}", message.id()))
+    }
+
+    #[must_use]
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
+}
+
+impl fmt::Display for ActKey {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter.write_str(&self.0)
+    }
+}
+
+fn sorted(value: &Value) -> Value {
+    match value {
+        Value::Object(fields) => {
+            let mut names: Vec<&String> = fields.keys().collect();
+            names.sort();
+            Value::Object(
+                names
+                    .into_iter()
+                    .map(|name| (name.clone(), sorted(&fields[name])))
+                    .collect(),
+            )
+        }
+        Value::Array(items) => Value::Array(items.iter().map(sorted).collect()),
+        other @ (Value::Null | Value::Bool(_) | Value::Number(_) | Value::String(_)) => {
+            other.clone()
+        }
+    }
+}
+
 string_id!(ProposalId, proposal_id, IdReason::InvalidProposalId);
 
 fn proposal_id(text: &str) -> bool {
@@ -369,6 +419,22 @@ impl BodyHash {
     #[must_use]
     pub fn of(body: &[u8]) -> BodyHash {
         BodyHash(sha256_hex(body))
+    }
+}
+
+string_id!(CallId, call_id, IdReason::InvalidCallId);
+
+fn call_id(text: &str) -> bool {
+    text.len() == 32
+        && text
+            .bytes()
+            .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
+}
+
+impl CallId {
+    #[must_use]
+    pub fn of(bytes: [u8; 16]) -> CallId {
+        CallId(bytes.iter().map(|byte| format!("{byte:02x}")).collect())
     }
 }
 

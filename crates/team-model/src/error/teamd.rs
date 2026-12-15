@@ -44,6 +44,14 @@ reasons! {
                 socket.display()
             )
         };
+        SendUnanswered { what: String, seconds: u64, cause: String }
+            as { what, seconds, cause }
+            => "send_unanswered", Refused, |formatter| {
+            write!(
+                formatter,
+                "teamd has not answered the {what} in {seconds}s: {cause}; it may have gone, so look there before you run the command again"
+            )
+        };
         TeamdAnswerUnreadable { socket: PathBuf, problem: String }
             as { socket, problem }
             => "teamd_answer_unreadable", Bug, |formatter| {
@@ -101,6 +109,12 @@ reasons! {
         };
         WriterIsTeamd => "writer_is_teamd", Refused, |formatter| {
             formatter.write_str("teamd writes its own lines: no caller appends as teamd")
+        };
+        AppendKeyReserved(String) as (key) => "append_key_reserved", Refused, |formatter| {
+            write!(
+                formatter,
+                "append key {key} is a report's id, which only that report's own path appends under"
+            )
         };
         RequestNotSerialized { socket: PathBuf, cause: String }
             as { socket, cause }

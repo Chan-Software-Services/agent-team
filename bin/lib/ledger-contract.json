@@ -15,6 +15,7 @@
     "Every line appended by teamd ledger append carries v, its schema version (2), and prev, the hash chain: the sha256, in lowercase hex, of the line before it when that line carries v, else of every byte of the ledger before it; a line with no v is version 0, and one written after the first chained line is named by team-log --check as written outside the Rust append.",
     "Version 2 names kinds and fields door-neutrally (conversation, message, channel, conversation_kind, conversations) and writes a door's reference as an object; teamd reads a version 0 or 1 line through team-model's upcaster (team_model::rename, which bin/lib/upcast.jq's wire_upcast is generated from), and teamd ledger append refuses a kind or field in version 1's name, naming the new one, and writes version 2, a reference's digits made the object.",
     "report_id, report_kind and report_session, on each kind a worker's report appends, are the ledger's record of the report teamd appended it from (team mcp's report tool, over teamd's socket): report_id its id and the key it appended it under, so a report is logged once whatever restart comes between; report_kind its kind, one of the report tool's fourteen; report_session the session of the launch that sent it, as its launch gives it; teamd alone writes them, from step 3, and team_core::reports::recorded reads a report's lines back by them.",
+    "act_key, on the kinds that record a word of Daniel's (answered, merge-approved, plan-approved, merge-default-restored, resumed, retro-schedule and architecture-schedule), is the key teamd appended the line under, so a word is logged once whatever restart comes between: for a word team word log logs, <word id>/<digest>, the word id <kind>/<task>/<message id> and the digest the first 12 hex digits of the sha256 of the line less ts, its fields sorted by name at every depth, as compact JSON, and for an answer team answer logs, answered/<task>/<message id>/<ask id>, with no digest, the resumed logged beside it carrying none; teamd alone writes it and on no other kind, a line given to team word log holding it is refused, and a retry of the word finds its line by it and logs nothing.",
     "Applied by teamd ledger append and ledger check, which ledger_append in bin/lib/team.sh and team-log call, read by bin/lib/ledger.jq's readers and printed by team-log --help."
   ],
   "strict_from": "2026-10-23T00:00:00Z",
@@ -483,11 +484,13 @@
       },
       "optional": {
         "message": "id",
-        "item": "number"
+        "item": "number",
+        "act_key": "string"
       },
       "field_writers": {
         "item": "teamd",
-        "message": "teamd"
+        "message": "teamd",
+        "act_key": "teamd"
       }
     },
     "handoff": {
@@ -541,10 +544,12 @@
         "message": "id",
         "plan": "object",
         "scope": "array",
-        "parallel": "string"
+        "parallel": "string",
+        "act_key": "string"
       },
       "field_writers": {
-        "message": "teamd"
+        "message": "teamd",
+        "act_key": "teamd"
       },
       "field_when": {
         "ask": {
@@ -751,10 +756,12 @@
         "id": "string",
         "all": "boolean",
         "message": "id",
-        "brief": "string"
+        "brief": "string",
+        "act_key": "string"
       },
       "field_writers": {
-        "message": "teamd"
+        "message": "teamd",
+        "act_key": "teamd"
       }
     },
     "pr": {
@@ -909,7 +916,11 @@
         "message": "id"
       },
       "optional": {
-        "head": "string"
+        "head": "string",
+        "act_key": "string"
+      },
+      "field_writers": {
+        "act_key": "teamd"
       }
     },
     "merge-preapproved": {
@@ -976,6 +987,12 @@
         "scope": "string",
         "message": "id",
         "channel": "id"
+      },
+      "optional": {
+        "act_key": "string"
+      },
+      "field_writers": {
+        "act_key": "teamd"
       }
     },
     "branch-renamed": {
@@ -1055,6 +1072,12 @@
       "required": {
         "every_hours": "number",
         "message": "id"
+      },
+      "optional": {
+        "act_key": "string"
+      },
+      "field_writers": {
+        "act_key": "teamd"
       }
     },
     "architecture-schedule": {
@@ -1064,6 +1087,12 @@
       "required": {
         "every_hours": "number",
         "message": "id"
+      },
+      "optional": {
+        "act_key": "string"
+      },
+      "field_writers": {
+        "act_key": "teamd"
       }
     },
     "retro-change": {
@@ -1251,7 +1280,7 @@
     },
     "effect-settled": {
       "writer": "teamd",
-      "about": "how the claimed effect of that key ended; written by teamd alone, from step 3",
+      "about": "how the claimed effect of that key ended; messages, on a done door post, the door's references ({door, id}) of every message it posted, in order, by which teamd answers a retry of the post; written by teamd alone, from step 3",
       "required": {
         "effect": "string",
         "target": "string",
@@ -1262,7 +1291,18 @@
         ]
       },
       "optional": {
-        "detail": "string"
+        "detail": "string",
+        "messages": "array"
+      },
+      "field_when": {
+        "messages": {
+          "outcome": [
+            "done"
+          ],
+          "effect": [
+            "door-post"
+          ]
+        }
       }
     },
     "item-opened": {
