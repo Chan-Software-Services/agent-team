@@ -8,6 +8,7 @@ use team_core::items;
 use team_model::consult::{self, Checked, Cited, PlanFile, Purpose, Request, is_plan_ask};
 use team_model::error::{Error, ItemReason, TeamdReason};
 use team_model::ids::{TaskId, Ts};
+use team_model::lease::POSTS;
 use team_platform::files::FileKind;
 
 use crate::api::Shared;
@@ -28,6 +29,7 @@ pub(crate) async fn check(
     text: &str,
     events: &[Value],
 ) -> Result<Consulted, Error> {
+    posts::lease_refusal(shared, POSTS).await?;
     let evidence = consults::evidence(shared).await?;
     let plan = match task {
         Some(task) if is_plan_ask(id) => plan_files(shared, task, events).await?,
