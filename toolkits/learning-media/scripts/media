@@ -15,8 +15,21 @@
 //                                             rounds/<n>/check.md and check.json
 //   media export <piece>                      writes the piece's export into export/; only on
 //                                             Daniel's word
-//   media review, notes, frame, render, example
+//   media review <piece> [--no-open]         starts the piece's review page on 127.0.0.1 (or reuses
+//                                             the one running) and opens or prints its URL; needs a
+//                                             passing check of the current draft and a written look
+//   media review <piece> --stop               ends the piece's review server
+//   media notes <piece> [--round <n>]         prints the notes Daniel sent on the round (the
+//                                             current one, else <n>)
+//   media notes <piece> --wait                waits for Daniel's next batch of notes and prints it;
+//                                             ends on the batch, on the server's end, or after the
+//                                             wait limit, saying which
+//   media frame, render, example
 //                                             not yet: they come with later versions
+//
+// Environment: LEARNING_MEDIA_NOTES_WAIT_SECONDS is media notes --wait's limit (default 3600, 60
+// minutes); LEARNING_MEDIA_REVIEW_IDLE_SECONDS is how long the review server runs with no request
+// (default 14400, 4 hours).
 //
 // A piece is <kind>/<slug>: kind quiz (explainer and video come later), slug a lowercase letter
 // or digit, then up to 63 more of them or "-".

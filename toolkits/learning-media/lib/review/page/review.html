@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Review</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="page/review.css">
+<script src="page/review.js" defer></script>
+</head>
+<body>
+<header class="bar">
+  <h1 id="title">Review</h1>
+  <span id="round" class="muted"></span>
+  <button type="button" id="mark" aria-pressed="false" title="Click an element or select text in the draft to note it">Mark</button>
+</header>
+<main class="panes">
+  <section class="stage" aria-label="Draft">
+    <iframe id="draft" title="The draft"></iframe>
+    <div id="hover" class="hover" hidden></div>
+  </section>
+  <aside class="side" aria-label="Markup">
+    <form id="compose">
+      <p id="anchor" class="anchor" hidden><span id="anchor-text"></span> <button type="button" id="anchor-clear">Clear</button></p>
+      <label for="note">Note</label>
+      <textarea id="note" rows="5" maxlength="4000" placeholder="In Mark mode, click an element or select text in the draft first, or write a note on the whole piece"></textarea>
+      <p class="actions">
+        <button type="submit" id="add">Add note</button>
+        <button type="button" id="cancel" hidden>Cancel</button>
+      </p>
+      <p id="problem" class="problem" role="alert" hidden></p>
+    </form>
+    <h2>Not sent yet</h2>
+    <ul id="unsent" class="notes"></ul>
+    <p class="actions"><button type="button" id="send" disabled>Send notes</button></p>
+    <h2>Sent</h2>
+    <ul id="sent" class="notes"></ul>
+  </aside>
+</main>
+</body>
+</html>

@@ -3,14 +3,17 @@
 //
 //   main(argv)   runs one command and resolves to its exit code: 0 done, 1 refused or a check
 //                failed, 2 usage error
+import { spawn } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join, relative } from "node:path";
 import { parseArgs } from "node:util";
 import { doctor } from "./doctor.mjs";
-import { draftFiles, draftHash, placeholder, sha256, writeAtomic } from "./files.mjs";
+import { draftFiles, draftHash, placeholder, readJson, sha256, writeAtomic } from "./files.mjs";
 import { existingHome, homePath, homeRefusal, MediaError, toolkitDir } from "./home.mjs";
 import { withLock } from "./lock.mjs";
 import { allPieces, parsePiece, paths, readPiece, readText, writePiece } from "./piece.mjs";
+import { noteLine, readNotes } from "./review/notes.mjs";
+import { idleSeconds, reviewRecord, reviewUrl, serverRuns, startReview, stopReview } from "./review/review.mjs";
 import { checkOf, lookHeading, lookOf, lookWritten, nextStep, outlineState, sentNotes, unanswered } from "./rounds.mjs";
 
 const print = (line) => process.stdout.write(`${line}\n`);
@@ -160,25 +163,130 @@ async function commandCheck(args) {
   });
 }
 
+// The current draft's passing check and the agent's look, which media review and media export need.
+function needPassingCheck(piece, data, command) {
+  needApprovedOutline(piece, data);
+  needDraft(piece);
+  const n = data.round;
+  const hash = draftHash(paths.draft(piece));
+  const check = checkOf(piece, n);
+  if (!check || check.draft_sha256 !== hash || !check.passed) {
+    throw new MediaError(`media: the current draft of ${piece.name} has no passing check in round ${n}; run media check first`);
+  }
+  if (!lookWrittenIn(piece, n)) throw new MediaError(`media: write your look into rounds/${n}/check.md before media ${command}`);
+  return { n, hash };
+}
+
 async function commandExport(args) {
   const { piece } = await onePiece(args);
   return withLock(piece, async () => {
     const data = readPiece(piece);
-    needApprovedOutline(piece, data);
-    needDraft(piece);
-    const n = data.round;
-    const hash = draftHash(paths.draft(piece));
-    const check = checkOf(piece, n);
-    if (!check || check.draft_sha256 !== hash || !check.passed) {
-      throw new MediaError(`media: the current draft of ${piece.name} has no passing check in round ${n}; run media check first`);
-    }
-    if (!lookWrittenIn(piece, n)) throw new MediaError(`media: write your look into rounds/${n}/check.md before media export`);
+    const { n, hash } = needPassingCheck(piece, data, "export");
     const { file, data: bytes } = await piece.module.exportPiece(piece);
     writeAtomic(join(piece.dir, file), bytes);
     writePiece(piece, { ...data, exported: { at: new Date().toISOString(), round: n, sha256: hash, file } });
+    await stopReview(piece);
     print(join(piece.dir, file));
     return 0;
   });
+}
+
+// A positive number of seconds from the environment, or a usage error naming the variable.
+function seconds(name, value) {
+  if (!(Number.isFinite(value) && value > 0)) throw usage(`${name} must be a positive number of seconds`);
+  return value;
+}
+
+// Opens the URL in the desktop's browser; a missing opener is said on stderr, and the command
+// still succeeds, the URL printed.
+async function openUrl(url) {
+  const opener = process.platform === "darwin" ? "open" : "xdg-open";
+  const problem = await new Promise((resolve) => {
+    const child = spawn(opener, [url], { detached: true, stdio: "ignore" });
+    child.on("spawn", () => {
+      child.unref();
+      resolve(null);
+    });
+    child.on("error", (error) => resolve(error.message));
+  });
+  if (problem) process.stderr.write(`media: could not open the review page (${problem}); open the URL yourself\n`);
+}
+
+async function commandReview(args) {
+  const { piece, values } = await onePiece(args, { stop: { type: "boolean" }, "no-open": { type: "boolean" } });
+  if (values.stop && values["no-open"]) throw usage("--stop takes no --no-open");
+  if (values.stop) {
+    const stopped = await withLock(piece, () => stopReview(piece));
+    print(stopped ? `media: ended the review server of ${piece.name}` : `media: no review server runs for ${piece.name}`);
+    return 0;
+  }
+  seconds("LEARNING_MEDIA_REVIEW_IDLE_SECONDS", idleSeconds(process.env));
+  const record = await withLock(piece, async () => {
+    const data = readPiece(piece);
+    const { n } = needPassingCheck(piece, data, "review");
+    return (await startReview(piece, n)).record;
+  });
+  const url = reviewUrl(record);
+  print(`media: review page for ${piece.name}, round ${record.round}: ${url}`);
+  if (!values["no-open"]) await openUrl(url);
+  return 0;
+}
+
+const waitSeconds = (env) => seconds("LEARNING_MEDIA_NOTES_WAIT_SECONDS", env.LEARNING_MEDIA_NOTES_WAIT_SECONDS === undefined ? 3600 : Number(env.LEARNING_MEDIA_NOTES_WAIT_SECONDS));
+const spell = (count, unit) => `${count} ${unit}${count === 1 ? "" : "s"}`;
+const spellSeconds = (total) => (total % 60 === 0 ? spell(total / 60, "minute") : spell(total, "second"));
+
+async function commandNotes(args) {
+  const { piece, values } = await onePiece(args, { wait: { type: "boolean" }, round: { type: "string" } });
+  if (values.round !== undefined && !/^[1-9]\d*$/.test(values.round)) throw usage("--round takes a round number, 1 or more");
+  const limit = values.wait ? waitSeconds(process.env) : 0;
+  const n = values.round === undefined ? readPiece(piece).round : Number(values.round);
+  if (n === null) throw new MediaError(`media: ${piece.name} has no round yet; media check starts round 1`);
+
+  // work/notes-seen.json: the last batch of the round media notes printed, so --wait ends only on
+  // a batch the agent has not read.
+  const seenFile = join(paths.work(piece), "notes-seen.json");
+  const seenOf = () => {
+    const seen = readJson(seenFile);
+    return seen?.round === n ? seen.batch : 0;
+  };
+  const sent = () => readNotes(piece, n).filter((note) => note.sent);
+  const markSeen = (notes) => {
+    const batch = Math.max(seenOf(), ...notes.map((note) => note.batch));
+    mkdirSync(paths.work(piece), { recursive: true });
+    writeAtomic(seenFile, `${JSON.stringify({ round: n, batch })}\n`);
+  };
+
+  if (!values.wait) {
+    const notes = sent();
+    if (notes.length === 0) print(`media: no note of round ${n} of ${piece.name} is sent yet`);
+    for (const note of notes) print(noteLine(note));
+    if (notes.length > 0) markSeen(notes);
+    return 0;
+  }
+
+  const ends = Date.now() + limit * 1000;
+  let waited = false;
+  for (;;) {
+    const fresh = sent().filter((note) => note.batch > seenOf());
+    if (fresh.length > 0) {
+      print(`media: a new batch of notes on ${piece.name}, round ${n}:`);
+      for (const note of fresh) print(noteLine(note));
+      markSeen(fresh);
+      return 0;
+    }
+    const record = reviewRecord(piece);
+    if (!serverRuns(record) || record.round !== n) {
+      print(waited ? `media: the review server of ${piece.name} ended with no new batch of notes; media review starts it again` : `media: no review server runs for ${piece.name}; media review starts one`);
+      return 0;
+    }
+    if (Date.now() >= ends) {
+      print(`media: no new batch of notes on ${piece.name} in ${spellSeconds(limit)}; run media notes --wait again`);
+      return 0;
+    }
+    waited = true;
+    await new Promise((resolve) => setTimeout(resolve, Math.min(250, Math.max(0, ends - Date.now()))));
+  }
 }
 
 async function commandDoctor(args) {
@@ -188,7 +296,7 @@ async function commandDoctor(args) {
 
 const lookWrittenIn = (piece, n) => lookWritten(readText(join(paths.round(piece, n), "check.md")));
 
-const notYet = new Set(["review", "notes", "frame", "render", "example"]);
+const notYet = new Set(["frame", "render", "example"]);
 
 const commands = {
   doctor: commandDoctor,
@@ -196,6 +304,8 @@ const commands = {
   status: commandStatus,
   approve: commandApprove,
   check: commandCheck,
+  review: commandReview,
+  notes: commandNotes,
   export: commandExport,
 };
 
