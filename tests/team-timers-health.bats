@@ -1529,6 +1529,7 @@ JSON
   done <<'JSON'
 {"task": "T1", "event": "launch"}
 {"task": "T1", "event": "done"}
+{"task": "team", "event": "queue-reviewed"}
 {"task": "T1", "event": "answered"}
 {"task": "team", "event": "item-opened", "item": "request/team/0a1b2c", "kind": "request", "owes": "coordinator", "waits": "daniel"}
 {"task": "team", "event": "item-closed", "item": "request/team/0a1b2c", "reason": "done"}
