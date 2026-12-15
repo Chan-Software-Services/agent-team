@@ -1148,6 +1148,12 @@ events! {
         why: Option<String> = "why",
         note: Option<String> = "note",
     },
+    ConsultCited = "consult-cited" {
+        record: BodyHash = "record",
+        recommends: String = "recommends",
+        by: String = "by",
+        note: Option<String> = "note",
+    },
     LedgerAccepted = "ledger-accepted" {
         machine: String = "machine",
         epoch: Number = "epoch",

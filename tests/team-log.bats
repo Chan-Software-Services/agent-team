@@ -196,6 +196,7 @@ finding-recorded teamd finding proposal note design
 finding-triaged teamd finding fate
 finding-expired teamd finding
 consulted teamd outcome mode session
+consult-cited teamd record recommends by
 ledger-accepted teamd machine epoch anchor ledger
 TABLE
   )

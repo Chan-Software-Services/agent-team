@@ -685,6 +685,16 @@ fn the_consulted_kind_has_the_specs_fields_and_takes_team_or_a_task() {
 }
 
 #[test]
+fn the_consult_cited_kind_has_the_specs_fields_and_takes_team_or_a_task() {
+    assert_eq!(
+        fields_of("consult-cited"),
+        json!({"writer": "teamd",
+               "required": {"record": "string", "recommends": "string", "by": "string"}})
+    );
+    assert!(TEAM_OR_TASK_KINDS.contains(&"consult-cited"));
+}
+
+#[test]
 fn a_finding_recorded_by_its_list_takes_no_free_note_and_one_with_design_false_is_whole() {
     let line = |note: &str| {
         json!({"ts": "2026-12-11T00:00:00Z", "task": "T680", "event": "finding-recorded",
@@ -769,7 +779,7 @@ fn every_kind_has_exactly_one_variant_and_every_variant_one_kind() {
     let variants: Vec<&str> = KINDS.iter().map(|(kind, _, _)| *kind).collect();
     assert_eq!(variants, table);
     assert_eq!(table.iter().collect::<BTreeSet<_>>().len(), table.len());
-    assert_eq!(table.len(), 81);
+    assert_eq!(table.len(), 82);
     for (kind, variant, _) in KINDS {
         assert_eq!(*variant, camel(kind), "{kind}");
     }

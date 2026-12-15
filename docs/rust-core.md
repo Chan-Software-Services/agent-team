@@ -1368,6 +1368,7 @@ Every kind is a variant of `team-model`'s event enum; the column says what write
 | `ci` | `team-log` | `team-core` | `vcs` |
 | `ci-rerun` | `team-log` | `team-core` | `vcs` |
 | `closed` | `team-close` | `team-core` | `none` |
+| `consult-cited` | `teamd` | `ask` and `consult_check` | `api` |
 | `consulted` | `teamd` | `consult_record` | `harness` |
 | `conversation` | `teamd` | a door through the API | `api` |
 | `denied` | `team-log`, `denial-log`, `content-scan`, `reply-scan`, `teamd` | `team-core`, from the harness adapter's report of a denial or the content scan's refusal of a post | `harness` |

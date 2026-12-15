@@ -221,6 +221,7 @@ pub const TEAMD_KINDS: &[&str] = &[
     "finding-triaged",
     "finding-expired",
     "consulted",
+    "consult-cited",
     "ledger-accepted",
 ];
 
@@ -265,9 +266,10 @@ pub const TEAM_OR_TASK_KINDS: &[&str] = &[
     "word-deferred",
     "word-confirmed",
     "consulted",
+    "consult-cited",
 ];
 
-pub const TEAM_ABOUT: &str = "item-numbered, inbox-posted, proposal-proposed, proposal-amended, proposal-approved, proposal-dropped, proposal-expired and ledger-accepted are the team's, not a task's: their lines carry the task team, the one task that is not T<n>, which the lifecycle table does not check and every reader that lists tasks skips; an effect's, an item's, a word's and a consult's kinds (effect-claimed, effect-settled, item-opened, item-surfaced, item-reminded, item-expired, item-closed, word-voided, word-deferred, word-confirmed, consulted) take either a task or team, for an effect, an item or a word of the team's own (as a post to #coordinator) and a consult recorded on no open task, and no other kind takes team.";
+pub const TEAM_ABOUT: &str = "item-numbered, inbox-posted, proposal-proposed, proposal-amended, proposal-approved, proposal-dropped, proposal-expired and ledger-accepted are the team's, not a task's: their lines carry the task team, the one task that is not T<n>, which the lifecycle table does not check and every reader that lists tasks skips; an effect's, an item's, a word's and a consult's kinds (effect-claimed, effect-settled, item-opened, item-surfaced, item-reminded, item-expired, item-closed, word-voided, word-deferred, word-confirmed, consulted, consult-cited) take either a task or team, for an effect, an item or a word of the team's own (as a post to #coordinator) and a consult recorded or cited on no open task, and no other kind takes team.";
 
 pub const REPORT_KINDS: &[&str] = &[
     "question",
@@ -2395,6 +2397,25 @@ const KINDS: &[KindSpec] = &[
             ),
             ("why", &[("outcome", &["refused"])]),
         ],
+        one_of: &[],
+    },
+    KindSpec {
+        name: "consult-cited",
+        writer: Writers::One("teamd"),
+        inbox: false,
+        push: false,
+        retired: None,
+        about: Some(
+            "a consult's record cited in an ask or a hand-off: record is the sha256 of the record file, recommends the label the text recommended (an option letter, claim or negation), by the citing text (ask <id> or handoff <kind>); the task is the ask's or hand-off's, or team; one record cited for another label is refused by the check; written by teamd alone, from step 8",
+        ),
+        required: &[
+            ("record", FieldType::String),
+            ("recommends", FieldType::String),
+            ("by", FieldType::String),
+        ],
+        optional: &[],
+        field_writers: &[],
+        field_when: &[],
         one_of: &[],
     },
     KindSpec {
