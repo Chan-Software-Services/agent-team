@@ -1256,7 +1256,8 @@ def plan_approval:
 # the plan it approved) names no spec.md, the file a ticket plan's approval records beside
 # plan.md (team-log), so any ticket its builder wrote for itself is not a phase to build, and a
 # merge of its PR leaves no phase. A spec.md the approval records makes a ticket plan, whoever
-# wrote it.
+# wrote it. team_model::plan::whole_by_its_pr (crates/team-model/src/plan.rs) is its twin, which
+# teamd's pr report reads, and crates/team-model/tests/plan.rs holds the two equal.
 def whole_by_its_pr:
   ([.[] | select(.event == "opened") | .path] | first) == "small"
   and ([.[] | select(.event == "plan-approved")] | last | (.plan // {}) | keys | any(. == "spec.md" or endswith("/spec.md")) | not);
