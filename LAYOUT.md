@@ -129,6 +129,7 @@ One path per bullet and one thing per line of at most 300 characters, alphabetic
     - `src/fetch.rs`: `team fetch` and the hidden `team fetch-inside`, the link fetcher's command over `team-fetch`'s port and `fetch-sites`, with `src/fetch/`: what it keeps and tidies in the machine's state (`kept.rs`), its log and `--stats` (`log.rs`) and its tests.
     - `src/hook.rs`: `team hook codegraph-reminder`, the search reminder hook `settings/worker.json` runs, which refuses nothing.
     - `src/render.rs`: `team render-config mcp`, the built-in MCP servers' config for `team-worker` and `team-load-check`.
+    - `src/resend.rs`: the sending again of a call whose answer is lost, which `team post`, `team ask` and `team mcp` share: the waits and the clock and sleeper a test stubs, with the 60 s window of `team post` and `team ask`.
     - `src/uptake.rs`: `team uptake codegraph`, the API's `uptake` printed as a table by role.
   - `team-clock/`: the Clock port: the trait, schedules in an IANA zone, deadlines, the system clock, the fake a test moves, and the contract suite both run.
   - `team-core/`: the engine over ports: its `ledger` module (the append's contract, lifecycle check, hash chain, lock, `fsync`, checks and fold), the single writer, effects, replay with its conversations, items, words, door jobs, reports, sessions and the lease; only its tests use an adapter.
@@ -301,7 +302,7 @@ One path per bullet and one thing per line of at most 300 characters, alphabetic
   - `tests/rust-tree-exceptions`: the direct machine calls and outside names left in `team-core`, and the direct file calls left in `teamd`, a count a file and kind, which `tests/rust-tree-rules` holds the tree to and review holds to going down.
   - `tests/rust-tree-rules`: a step of `tests/run rust`: holds every crate to the workspace's lints and `#![forbid(unsafe_code)]`, the tree to no number that could be a real id, `team-model` to no I/O, and `team-core` and `teamd` to `tests/rust-tree-exceptions`.
   - `tests/rust-tree-rules.bats`: runs `tests/rust-tree-rules` on its fixture trees and on the checkout's own.
-  - `tests/shards`: splits the bats files into shards by their seconds in the timings, plans CI's count of shards from them (`plan`), and rewrites their Linux seconds from a CI run's shard jobs (`update`), keeping the macOS ones; CI's `shard-plan` runs both.
+  - `tests/shards`: splits the bats files into shards by their seconds in the timings, plans CI's count of shards from them (`plan`), and rewrites their Linux seconds from a CI run's shard jobs at its median speed (`update`), keeping the macOS ones; CI's `shard-plan` runs both.
   - `tests/shell-files.bats`: runs the readers of `bin/lib/shell-files.sh`'s rule over one tree and expects the same tests' source files from each, and holds the rule to its one home.
   - `tests/task-life.bats`: a whole task's life across the scripts.
   - `tests/team-check.bats`: `team check` through `bin/team` with no team home: this checkout is clean, a citation of no rule, the refusals' exits; the other problems are `team-model/tests/`' and `team-cli/tests/check.rs`'s, the symbol forms `team-cli/src/check/tests.rs`'s.

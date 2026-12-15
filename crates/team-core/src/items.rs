@@ -6,6 +6,7 @@ use std::collections::BTreeSet;
 use std::path::Path;
 
 use serde_json::Value;
+use team_model::contract::ACT_KEY_FIELD;
 use team_model::error::Error;
 use team_model::event::Event;
 use team_model::ids::{ItemId, TaskId};
@@ -404,6 +405,51 @@ pub fn answered_from(events: &[Value], id: &str, message: &str) -> bool {
             && event.get("id").and_then(Value::as_str) == Some(id)
             && event.get("message").map(door_id) == Some(message.to_owned())
     })
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Act {
+    Logged(usize),
+    Voided,
+}
+
+#[must_use]
+pub fn act(events: &[Value], key: &str, word: &str) -> Option<Act> {
+    let at = events
+        .iter()
+        .position(|event| event.get(ACT_KEY_FIELD.0).and_then(Value::as_str) == Some(key))?;
+    let voided = events[at..].iter().any(|event| {
+        kind(event) == Some("word-voided")
+            && event.get("word").and_then(Value::as_str) == Some(word)
+    });
+    Some(if voided { Act::Voided } else { Act::Logged(at) })
+}
+
+#[must_use]
+pub fn answered_by_number(event: &Value, message: &str, item: u32) -> bool {
+    kind(event) == Some("answered")
+        && event.get(ACT_KEY_FIELD.0).is_some()
+        && event.get("message").map(door_id) == Some(message.to_owned())
+        && event.get("item").and_then(Value::as_u64) == Some(u64::from(item))
+}
+
+pub fn answer_text(answer: &str, item: Option<u32>) -> Result<Vec<String>, Vec<u32>> {
+    let Some(number) = item else {
+        return Ok(vec![answer.to_owned()]);
+    };
+    let parts = numbered_parts(answer);
+    let mine: Vec<String> = parts
+        .iter()
+        .filter(|part| part.n == number)
+        .map(|part| part.text.clone())
+        .collect();
+    if !mine.is_empty() {
+        return Ok(mine);
+    }
+    let mut named: Vec<u32> = parts.iter().map(|part| part.n).collect();
+    named.sort_unstable();
+    named.dedup();
+    Err(named)
 }
 
 #[must_use]

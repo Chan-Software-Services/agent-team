@@ -756,14 +756,15 @@ if ((${#git_keys[@]})); then
     die "cannot read the worktree $(tilde "$wt") to derive $deriving_git: not a git checkout"
   fi
   export GIT_TERMINAL_PROMPT=0
-  if ! fetched=$(wt_git "$wt" fetch --quiet origin "+refs/heads/$base:refs/remotes/origin/$base" 2>&1); then
-    echo "${0##*/}: cannot fetch origin/$base into $(tilde "$wt") ($(head -n 1 <<<"$fetched")); try again later" >&2
+  fetch_error=$(team_mktemp)
+  if ! wt_run "$wt" fetch_locked --stderr "$fetch_error" "$wt" git -C "$wt" fetch --quiet origin "+refs/heads/$base:refs/remotes/origin/$base" >/dev/null; then
+    echo "${0##*/}: cannot fetch origin/$base into $(tilde "$wt") ($(head -n 1 "$fetch_error")); try again later" >&2
     exit 75
   fi
   for key in "${heads[@]}"; do
     sha=${values[$key]}
     wt_git "$wt" rev-parse --verify --quiet "$sha^{commit}" >/dev/null ||
-      wt_git "$wt" fetch --quiet origin "$sha" >/dev/null 2>&1 || true
+      wt_run "$wt" fetch_locked "$wt" git -C "$wt" fetch --quiet origin "$sha" >/dev/null 2>&1 || true
     wt_git "$wt" rev-parse --verify --quiet "$sha^{commit}" >/dev/null ||
       die "$key $sha is in neither $(tilde "$wt") nor its origin; --set $key= to a commit it holds"
   done

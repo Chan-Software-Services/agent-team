@@ -88,6 +88,12 @@ reasons! {
                 "'{text}' is not a body's sha256, which is 64 lowercase hex digits"
             )
         };
+        InvalidCallId(String) as (text) => "invalid_call_id", Refused, |formatter| {
+            write!(
+                formatter,
+                "'{text}' is not a call id: a call id is 32 lowercase hex digits"
+            )
+        };
         InvalidItemId(String) as (id) => "invalid_item_id", Refused, |formatter| {
             write!(
                 formatter,

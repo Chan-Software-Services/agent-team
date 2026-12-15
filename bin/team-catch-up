@@ -162,8 +162,8 @@ fi
 
 # The PR's branch and the base, fetched into the primary checkout as team-merge fetches them.
 primary=$(team_project "$project" path)
-git -C "$primary" fetch -q origin "+refs/heads/$branch:refs/remotes/origin/$branch" \
-  "+refs/heads/$base:refs/remotes/origin/$base" 2>"$scratch/fetch-error" ||
+fetch_locked --stderr "$scratch/fetch-error" "$primary" git -C "$primary" fetch -q origin "+refs/heads/$branch:refs/remotes/origin/$branch" \
+  "+refs/heads/$base:refs/remotes/origin/$base" ||
   die "the PR's branch $branch and $base cannot be fetched into $primary: $(grep -m1 . "$scratch/fetch-error" || echo "git fetch failed")"
 fetched=$(git -C "$primary" rev-parse "refs/remotes/origin/$branch")
 [[ $fetched == "$head" ]] ||

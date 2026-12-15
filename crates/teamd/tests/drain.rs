@@ -40,6 +40,7 @@ impl Home {
             file: Some(file),
             attach: Vec::new(),
             retract: None,
+            call: None,
         }
     }
 
@@ -60,6 +61,7 @@ impl Home {
             script: None,
             tickets: Vec::new(),
             attach: Vec::new(),
+            call: None,
         };
         let (runtime, records) = (self.agent_runtime(), self.records());
         thread::spawn(move || Client::connect(&runtime, &records)?.ask(&request))
@@ -77,6 +79,7 @@ impl Home {
             from: None,
             script: None,
             tickets: Vec::new(),
+            call: None,
             attach: Vec::new(),
         };
         let (runtime, records) = (self.agent_runtime(), self.records());

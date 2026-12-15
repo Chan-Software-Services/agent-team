@@ -3,6 +3,8 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
 
+use tokio::time::Instant;
+
 use serde_json::{Value, json};
 use team_api::client::OPENINGS_WAIT;
 use team_api::door::{
@@ -16,20 +18,21 @@ use team_api::wire::{
 use team_clock::{Clock, SystemClock};
 use team_core::conversations::TaskConversations;
 use team_core::door::{self, DEADLINE};
+use team_core::effects::Sent;
 use team_core::fence::{self, Holds};
 use team_core::writer::{Batch, Batched, Request};
 use team_core::{door_act, effects};
 use team_model::authority::Principal;
-use team_model::effect::{EffectKey, EffectKind, Effects};
+use team_model::effect::{EffectKey, EffectKind, EffectState, Effects};
 use team_model::error::{DoorReason, Error, PlatformReason, TeamdReason};
-use team_model::ids::{DoorKind, DoorRef, TaskId};
+use team_model::ids::{CallId, DoorKind, DoorRef, TaskId};
 use team_model::lease::{ARCHIVES, ASSISTANT_POSTS, POSTS};
 use team_platform::{Platform, ProcessSpec, Stdio};
 use tokio::sync::oneshot;
 
 use crate::acting::Token;
 use crate::api::{Job, Shared};
-use crate::asks::discord_id;
+use crate::asks::{self, discord_id};
 use crate::doors;
 use crate::staged::{self, HardLinks, Staged, StagedAttachment, StagedText};
 
@@ -47,7 +50,6 @@ struct Place {
     target: String,
     kind: Option<&'static str>,
     conversation: Option<DoorRef>,
-    named: String,
 }
 
 pub async fn post(
@@ -70,6 +72,24 @@ async fn send(
     worker: Option<&TaskId>,
     request: &PostRequest,
 ) -> Result<PostAnswer, Error> {
+    let call = match &request.call {
+        Some(call) => CallId::new(call.as_str())?,
+        None => fresh_call()?,
+    };
+    let key = format!("post-{call}");
+    let task = match request.to {
+        PostTo::Coordinator | PostTo::Assistant => {
+            if request.task.is_some() {
+                return Err(refused("a post to a channel names no task"));
+            }
+            TaskId::team()
+        }
+        PostTo::Task | PostTo::Interview => task_of(request.task.as_deref())?,
+    };
+    let what = format!("the post to {}", named(request.to, &task));
+    if let Some(messages) = sent_before(shared, &task, &key, &what).await? {
+        return Ok(posted(key, &messages));
+    }
     let Some(file) = &request.file else {
         return Err(refused("a post names its text's file (--file)"));
     };
@@ -78,7 +98,7 @@ async fn send(
             "an image goes only to a task's conversation or its interview conversation",
         ));
     }
-    let place = place(shared, request).await?;
+    let place = place(shared, request, task).await?;
     let does = if request.to == PostTo::Assistant {
         ASSISTANT_POSTS
     } else {
@@ -102,15 +122,18 @@ async fn send(
             .collect::<Vec<_>>(),
     )
     .await?;
-    let id = format!("post-{}", random_hex()?);
-    let key = EffectKey {
+    let effect = EffectKey {
         effect: EffectKind::DoorPost.into(),
         target: place.target.clone(),
-        key: id.clone(),
+        key: key.clone(),
     };
     let mut effects = shared.snapshot.borrow().effects.as_ref().clone();
-    let claimed = effects::claim(&mut effects, place.task.as_str(), &key, &now())?;
-    let _acting = claim(shared, claimed).await?;
+    let Some(_acting) = claim_once(shared, &mut effects, &place.task, &effect).await? else {
+        return match sent_before(shared, &place.task, &key, &what).await? {
+            Some(messages) => Ok(posted(key, &messages)),
+            None => Err(Error::from(DoorReason::CallIdOthers(call.to_string()))),
+        };
+    };
     let job = PostJob {
         place: place.door.clone(),
         text: text.text.clone(),
@@ -119,7 +142,6 @@ async fn send(
         mention_owner: false,
         flags: 0,
     };
-    let what = format!("the post to {}", place.named);
     let deadline = StagedAttachment::deadline(&attachments);
     let answered = run_within(shared, &what, job, deadline).await;
     let (answer, failure) = match answered {
@@ -129,20 +151,21 @@ async fn send(
         }
         Err(error) => (None, Some(Failure::Teamd(error))),
     };
-    let messages: Vec<String> = answer
+    let references: Vec<DoorRef> = answer
         .iter()
-        .flat_map(|answer| &answer.messages)
-        .map(|message| message.id().to_owned())
+        .flat_map(|answer| answer.messages.iter().cloned())
         .collect();
+    let messages = ids_of(&references);
     let settle = match &failure {
         None => effects::Settle::Done,
         Some(failure) => effects::Settle::Failed(went(&failure.reason(), &messages)),
     };
-    let mut lines = vec![effects::settle(
+    let mut lines = vec![effects::settle_posted(
         &mut effects,
         place.task.as_str(),
-        &key,
+        &effect,
         &settle,
+        &references,
         &now(),
     )?];
     if let (Some(answer), Some(kind), Some(conversation)) =
@@ -163,16 +186,102 @@ async fn send(
             );
         }
     }
-    append_all(shared, lines, &id).await?;
+    append_all(shared, lines, None).await?;
     match failure {
-        None => Ok(PostAnswer {
-            post: id,
-            messages,
-            retracted: None,
-        }),
+        None => Ok(posted(key, &references)),
         Some(Failure::Teamd(error)) => Err(error),
         Some(Failure::Door(failure)) => Err(door_failed(&what, &failure, &messages)),
     }
+}
+
+pub(crate) const UNRECORDED: &str = "its end is not recorded, so it may have gone";
+
+pub(crate) async fn sent_before(
+    shared: &Arc<Shared>,
+    task: &TaskId,
+    key: &str,
+    what: &str,
+) -> Result<Option<Vec<DoorRef>>, Error> {
+    let found = match effects::sent(&asks::events_of(shared, task).await?, key) {
+        Some(Sent::Standing(effect)) => {
+            if !settles_within(shared, &effect).await {
+                return Err(sent_already(what, UNRECORDED));
+            }
+            effects::sent(&asks::events_of(shared, task).await?, key)
+        }
+        found => found,
+    };
+    match found {
+        None => Ok(None),
+        Some(Sent::Done(messages)) => Ok(Some(messages)),
+        Some(Sent::Failed(detail)) => Err(sent_already(what, &detail)),
+        Some(Sent::Standing(_)) => Err(sent_already(what, UNRECORDED)),
+    }
+}
+
+async fn settles_within(shared: &Shared, effect: &EffectKey) -> bool {
+    let mut published = shared.snapshot.clone();
+    let until = Instant::now() + shared.settle_wait;
+    loop {
+        let state = published.borrow_and_update().effects.state(effect);
+        if matches!(state, Some(EffectState::Done | EffectState::Failed)) {
+            return true;
+        }
+        let left = until.saturating_duration_since(Instant::now());
+        if !matches!(
+            tokio::time::timeout(left, published.changed()).await,
+            Ok(Ok(()))
+        ) {
+            return false;
+        }
+    }
+}
+
+pub(crate) async fn claim_once(
+    shared: &Shared,
+    effects: &mut Effects,
+    task: &TaskId,
+    effect: &EffectKey,
+) -> Result<Option<Token>, Error> {
+    let Ok(claimed) = effects::claim(effects, task.as_str(), effect, &now()) else {
+        return Ok(None);
+    };
+    let acting = shared.acting.begin()?;
+    let batched = append_all(shared, vec![claimed], Some(&effect.key)).await?;
+    Ok((!batched.already).then_some(acting))
+}
+
+fn sent_already(what: &str, detail: &str) -> Error {
+    Error::from(DoorReason::SentAlready {
+        what: what.to_owned(),
+        detail: detail.to_owned(),
+    })
+}
+
+fn posted(key: String, messages: &[DoorRef]) -> PostAnswer {
+    PostAnswer {
+        post: key,
+        messages: ids_of(messages),
+        retracted: None,
+    }
+}
+
+fn ids_of(messages: &[DoorRef]) -> Vec<String> {
+    messages
+        .iter()
+        .map(|message| message.id().to_owned())
+        .collect()
+}
+
+pub(crate) fn fresh_call() -> Result<CallId, Error> {
+    let mut bytes = [0_u8; 16];
+    getrandom::fill(&mut bytes).map_err(|error| {
+        Error::from(PlatformReason::RandomBytesUnavailable {
+            what: "a call's id".to_owned(),
+            cause: error.to_string(),
+        })
+    })?;
+    Ok(CallId::of(bytes))
 }
 
 pub(crate) enum Failure {
@@ -319,8 +428,7 @@ impl Acted {
             &now(),
         )?];
         lines.extend(logged);
-        let batch = format!("{}-{}", self.key.key, random_hex()?);
-        append_all(shared, lines, &batch).await?;
+        append_all(shared, lines, None).await?;
         result
     }
 }
@@ -528,28 +636,32 @@ fn conversation_word(kind: ConversationKind) -> &'static str {
     }
 }
 
-async fn place(shared: &Shared, request: &PostRequest) -> Result<Place, Error> {
+fn named(to: PostTo, task: &TaskId) -> String {
+    match to {
+        PostTo::Coordinator => "#coordinator".to_owned(),
+        PostTo::Assistant => "#assistant".to_owned(),
+        PostTo::Task => format!("{task}'s thread"),
+        PostTo::Interview => format!("{task}'s interview thread"),
+    }
+}
+
+async fn place(shared: &Shared, request: &PostRequest, task: TaskId) -> Result<Place, Error> {
     match request.to {
         PostTo::Coordinator | PostTo::Assistant => {
-            if request.task.is_some() {
-                return Err(refused("a post to a channel names no task"));
-            }
-            let (channel, named) = if request.to == PostTo::Coordinator {
-                (DoorChannel::Coordinator, "#coordinator")
+            let channel = if request.to == PostTo::Coordinator {
+                DoorChannel::Coordinator
             } else {
-                (DoorChannel::Assistant, "#assistant")
+                DoorChannel::Assistant
             };
             Ok(Place {
-                task: TaskId::team(),
+                task,
                 door: DoorPlace::Channel(channel),
                 target: channel.name().to_owned(),
                 kind: None,
                 conversation: None,
-                named: named.to_owned(),
             })
         }
         PostTo::Task | PostTo::Interview => {
-            let task = task_of(request.task.as_deref())?;
             let known = conversations(shared, &task).await?;
             let (conversation, kind, missing) = if request.to == PostTo::Task {
                 (
@@ -569,17 +681,11 @@ async fn place(shared: &Shared, request: &PostRequest) -> Result<Place, Error> {
                 )
             };
             let conversation = conversation.ok_or_else(|| refused(&missing))?;
-            let named = if kind == "task" {
-                format!("{task}'s thread")
-            } else {
-                format!("{task}'s interview thread")
-            };
             Ok(Place {
                 target: conversation.id().to_owned(),
                 door: DoorPlace::Conversation(conversation.clone()),
                 kind: Some(kind),
                 conversation: Some(conversation),
-                named,
                 task,
             })
         }
@@ -833,20 +939,16 @@ pub(crate) async fn claim(shared: &Shared, event: String) -> Result<Token, Error
     Ok(acting)
 }
 
-pub(crate) async fn claim_all(
-    shared: &Shared,
-    events: Vec<String>,
-    key: &str,
-) -> Result<Token, Error> {
+pub(crate) async fn claim_all(shared: &Shared, events: Vec<String>) -> Result<Token, Error> {
     let acting = shared.acting.begin()?;
-    append_all(shared, events, key).await?;
+    append_all(shared, events, None).await?;
     Ok(acting)
 }
 
 pub(crate) async fn append_all(
     shared: &Shared,
     events: Vec<String>,
-    key: &str,
+    key: Option<&str>,
 ) -> Result<Batched, Error> {
     let (reply, answered) = oneshot::channel();
     let stopped = || {
@@ -858,7 +960,7 @@ pub(crate) async fn append_all(
         writer: WRITER.to_owned(),
         events,
         wait: Some(APPEND_WAIT),
-        key: Some(key.to_owned()),
+        key: key.map(str::to_owned),
     };
     shared
         .jobs

@@ -702,6 +702,8 @@ pub struct PostRequest {
     pub attach: Vec<PathBuf>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub retract: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub call: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
@@ -725,6 +727,8 @@ pub struct AskRequest {
     pub tickets: Vec<String>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub attach: Vec<PathBuf>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub call: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]

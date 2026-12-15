@@ -4,7 +4,7 @@ use proptest::prelude::*;
 use serde_json::{Value, json};
 use team_model::error::{Class, IdReason, Reason};
 use team_model::event::{Event, EventKind};
-use team_model::ids::{DoorRef, TaskId, Ts, WORD_KINDS, WordId};
+use team_model::ids::{ActKey, AskId, DoorRef, TaskId, Ts, WORD_KINDS, WordId};
 use team_model::word::{TABLE, WordInput, WordRefusal, WordState, Words, transition};
 
 fn froms() -> Vec<Option<WordState>> {
@@ -210,6 +210,76 @@ fn a_word_id_takes_a_word_kind_a_task_or_team_and_a_message_id() -> Result<(), S
     assert_eq!(
         WordId::new("held/T12/1").map_err(|error| error.to_string()),
         Err("'held/T12/1' is not a word id, which looks like <the word's kind>/<task>/<its message id>".to_owned())
+    );
+    Ok(())
+}
+
+#[test]
+fn a_words_act_key_is_its_word_id_and_a_digest_of_its_line_less_ts_in_any_field_order()
+-> Result<(), String> {
+    let word = id("merge-approved/T12/1001")?;
+    let line = json!({
+        "ts": "2026-12-07T10:00:00Z",
+        "task": "T12",
+        "event": "merge-approved",
+        "url": "https://github.com/a/b/pull/1",
+        "head": "0123456789abcdef0123456789abcdef01234567",
+        "message": {"door": "discord", "id": "1001"},
+    });
+    let key = ActKey::word(&word, &line);
+    let (prefix, digest) = key
+        .as_str()
+        .rsplit_once('/')
+        .ok_or_else(|| key.to_string())?;
+    assert_eq!(prefix, word.as_str());
+    assert_eq!(digest.len(), 12);
+    assert!(
+        digest
+            .chars()
+            .all(|digit| digit.is_ascii_hexdigit() && !digit.is_ascii_uppercase())
+    );
+    assert_eq!(key.to_string(), key.as_str());
+    let reordered = json!({
+        "message": {"id": "1001", "door": "discord"},
+        "head": "0123456789abcdef0123456789abcdef01234567",
+        "url": "https://github.com/a/b/pull/1",
+        "event": "merge-approved",
+        "task": "T12",
+        "ts": "2026-12-08T11:30:00Z",
+    });
+    assert_eq!(ActKey::word(&word, &reordered), key);
+    let mut without_ts = line.clone();
+    if let Some(fields) = without_ts.as_object_mut() {
+        fields.remove("ts");
+    }
+    assert_eq!(ActKey::word(&word, &without_ts), key);
+    for (field, other) in [
+        ("url", json!("https://github.com/a/b/pull/2")),
+        ("head", json!("1123456789abcdef0123456789abcdef01234567")),
+        ("message", json!({"door": "discord", "id": "1002"})),
+        ("note", json!("again")),
+    ] {
+        let mut changed = line.clone();
+        if let Some(fields) = changed.as_object_mut() {
+            fields.insert(field.to_owned(), other);
+        }
+        assert_ne!(ActKey::word(&word, &changed), key, "{field}");
+    }
+    Ok(())
+}
+
+#[test]
+fn an_answers_act_key_is_answered_its_task_its_message_and_its_ask_with_no_digest()
+-> Result<(), String> {
+    let task = TaskId::new("T12").map_err(|error| error.to_string())?;
+    let ask = AskId::new("sign-in").map_err(|error| error.to_string())?;
+    let message = DoorRef::discord("1001").map_err(|error| error.to_string())?;
+    let key = ActKey::answer(&task, &ask, &message);
+    assert_eq!(key.as_str(), "answered/T12/1001/sign-in");
+    let team = TaskId::new("team").map_err(|error| error.to_string())?;
+    assert_eq!(
+        ActKey::answer(&team, &ask, &message).as_str(),
+        "answered/team/1001/sign-in"
     );
     Ok(())
 }

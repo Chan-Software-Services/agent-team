@@ -1,7 +1,7 @@
 use std::hash::{BuildHasher, Hasher};
 use std::io::{BufRead, Write};
 use std::path::PathBuf;
-use std::time::{Duration, Instant, SystemTime};
+use std::time::{Duration, SystemTime};
 
 use serde_json::{Value, json};
 use team_api::client::{Client, ClientError, REPORT_WAIT};
@@ -10,6 +10,8 @@ use team_model::error::{Class, Error, FileAction, PlatformReason};
 use team_model::ids::{TaskId, Ts};
 use team_model::report::{Body, Outcome, Report, Verdict, report_id};
 use team_platform::Platform;
+
+use crate::resend::{Clock, Resend, Sent, Sleeper};
 
 const PROTOCOL: &str = "2025-06-18";
 
@@ -20,37 +22,9 @@ const LOAD_CHECK_TASK: &str = "T0";
 const LOAD_CHECK_REFUSAL: &str =
     "refused: T0 is the load check, which has no task to report to: nothing was sent";
 
-const RESEND_WAITS: [u64; 5] = [1, 2, 4, 8, 15];
-
-const LAST_RESEND_WAIT: u64 = 15;
-
 const SEND_AT_LEAST: Duration = Duration::from_secs(1);
 
 const TOOL_DESCRIPTION: &str = "Send the coordinator a report: its kind and that kind's fields. The answer says what was recorded, or each problem that refused it.";
-
-pub trait Clock {
-    fn now(&self) -> Instant;
-}
-
-pub trait Sleeper {
-    fn sleep(&self, wait: Duration);
-}
-
-pub struct SystemClock;
-
-impl Clock for SystemClock {
-    fn now(&self) -> Instant {
-        Instant::now()
-    }
-}
-
-pub struct ThreadSleeper;
-
-impl Sleeper for ThreadSleeper {
-    fn sleep(&self, wait: Duration) {
-        std::thread::sleep(wait);
-    }
-}
 
 pub struct Server<'a> {
     pub platform: &'a dyn Platform,
@@ -155,42 +129,37 @@ impl Server<'_> {
             return text(LOAD_CHECK_REFUSAL, true);
         };
         let report = self.unanswered_or_new(&task, body);
-        let began = self.clock.now();
-        let mut waits = RESEND_WAITS
-            .into_iter()
-            .chain(std::iter::repeat(LAST_RESEND_WAIT));
-        loop {
-            let left = self
-                .resend_for
-                .saturating_sub(self.clock.now().saturating_duration_since(began));
-            let error = match self.send(&report, left.clamp(SEND_AT_LEAST, REPORT_WAIT)) {
-                Ok(verdict) => {
-                    self.answered(&report);
-                    return said(&verdict);
-                }
-                Err(error) if error.class() == Class::Refused => {
-                    self.answered(&report);
-                    return text(&format!("refused: {error}"), true);
-                }
-                Err(error) => error,
-            };
-            let passed = self.clock.now().saturating_duration_since(began);
-            match waits.next() {
-                Some(wait) if passed < self.resend_for => {
-                    self.sleeper
-                        .sleep(Duration::from_secs(wait).min(self.resend_for - passed));
-                }
-                Some(_) | None => {
-                    return text(
-                        &format!(
-                            "teamd has not answered report {id} in {seconds}s: {error}; it is not recorded yet; report it again with the same kind and fields once teamd serves, which sends it under the same id so it is logged once, and meanwhile follow sops/worker-events.md's \"Report tool\"",
-                            id = report.id,
-                            seconds = passed.as_secs(),
-                        ),
-                        true,
-                    );
-                }
+        let resend = Resend {
+            clock: self.clock,
+            sleeper: self.sleeper,
+            resend_for: self.resend_for,
+        };
+        let sent =
+            resend.send(
+                |left| match self.send(&report, left.clamp(SEND_AT_LEAST, REPORT_WAIT)) {
+                    Ok(verdict) => Sent::Answered(Ok(verdict)),
+                    Err(error) if error.class() == Class::Refused => Sent::Answered(Err(error)),
+                    Err(error) => Sent::Lost(error),
+                },
+            );
+        match sent {
+            Ok(Ok(verdict)) => {
+                self.answered(&report);
+                said(&verdict)
             }
+            Ok(Err(error)) => {
+                self.answered(&report);
+                text(&format!("refused: {error}"), true)
+            }
+            Err(unanswered) => text(
+                &format!(
+                    "teamd has not answered report {id} in {seconds}s: {error}; it is not recorded yet; report it again with the same kind and fields once teamd serves, which sends it under the same id so it is logged once, and meanwhile follow sops/worker-events.md's \"Report tool\"",
+                    id = report.id,
+                    seconds = unanswered.passed.as_secs(),
+                    error = unanswered.cause,
+                ),
+                true,
+            ),
         }
     }
 
@@ -274,6 +243,7 @@ mod tests {
     use team_platform::fake::{FakePlatform, Operation};
 
     use super::*;
+    use crate::resend::{SystemClock, ThreadSleeper};
 
     fn exchange(platform: &FakePlatform, lines: &[Value]) -> Vec<Value> {
         let mut server = Server {

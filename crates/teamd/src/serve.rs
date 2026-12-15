@@ -9,7 +9,7 @@ use std::time::Duration;
 use harness_claude_code::verbs::ClaudeCode;
 use team_api::wire::{ScheduleStatus, canonical_home, socket_path};
 use team_clock::{Clock, SystemClock};
-use team_core::door::ANSWER_GRACE;
+use team_core::door::{ANSWER_GRACE, SETTLE_WAIT};
 use team_core::lease::Ports;
 use team_core::replay;
 use team_core::sessions::POLL_EVERY;
@@ -96,6 +96,7 @@ fn serve(platform: SharedPlatform, serving: Serving) -> Result<(), Error> {
             observe: session::observe_harness(),
             keep_alive: stream::KEEP_ALIVE,
             door_grace: ANSWER_GRACE,
+            settle_wait: SETTLE_WAIT,
             wait_cap: None,
             notice_poll: POLL_EVERY,
             lease_watch: serving.lease_watch,
