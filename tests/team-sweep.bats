@@ -3323,6 +3323,35 @@ SH
   assert_equal "$(sed -n '2,$p' <<<"$output")" "queue: team queue list printed no team-queue/2 view: fix what team queue names"
 }
 
+# T886: Linux refuses one argument over 128 KB, and a queue of 131,436 bytes made every sweep exit 126
+# on "jq: Argument list too long".
+@test "a team queue view of over 256 KB does not stop the sweep: it ends 1 with its findings, and 0 with none" {
+  queue_room
+  opened T3
+  launch T3 builder 4f2a9c1e
+  queued_ready top 1 "the fix"
+  printf '%s\n' '# Current items' >"$TEAM_HOME/tasks/current.md"
+  rm "$CODE_CHECKOUT/bin/team"
+  printf '#!/bin/sh\nif [ "$1 $2" = "queue list" ]; then . %q; fi\nexec %q "$@"\n' \
+    "$BATS_TEST_TMPDIR/queue.sh" "$REPO_ROOT/bin/team" >"$CODE_CHECKOUT/bin/team"
+  chmod +x "$CODE_CHECKOUT/bin/team"
+  head -c 300000 /dev/zero | tr '\0' x >"$BATS_TEST_TMPDIR/pad"
+  jq -cn --rawfile pad "$BATS_TEST_TMPDIR/pad" '{schema: "team-queue/2", ready: [], waiting: [], opened: [], pad: $pad,
+    findings: [{task: null, kind: "queue", session: null, name: null, next: "fix each proposal team queue check names",
+      text: "queue: 1 problem in the queue: bad: after names never-was; next: fix each proposal team queue check names"}]}' \
+    >"$BATS_TEST_TMPDIR/queue.json"
+  [[ $(wc -c <"$BATS_TEST_TMPDIR/queue.json") -gt 262144 ]]
+  printf 'cat %q\n' "$BATS_TEST_TMPDIR/queue.json" >"$BATS_TEST_TMPDIR/queue.sh"
+  run_bin -1 --separate-stderr team-sweep
+  assert_equal "$stderr" ""
+  assert_equal "$(sed -n '2,$p' <<<"$output")" "queue: 1 problem in the queue: bad: after names never-was; next: fix each proposal team queue check names"
+  jq -c '.findings = []' "$BATS_TEST_TMPDIR/queue.json" >"$BATS_TEST_TMPDIR/queue2.json"
+  printf 'cat %q\n' "$BATS_TEST_TMPDIR/queue2.json" >"$BATS_TEST_TMPDIR/queue.sh"
+  run_bin -1 --separate-stderr team-sweep
+  assert_equal "$stderr" ""
+  assert_equal "$(sed -n '2,$p' <<<"$output")" ""
+}
+
 @test "assistant-twin: each session named assistant but the one started first, after the coordinator-twin findings" {
   sessions "$(session 3169fcbd coordinator busy working)" "$(session 5e7b1c04 coordinator idle blocked)" \
     "$(session a5515700 assistant idle working 1762596000000)" \

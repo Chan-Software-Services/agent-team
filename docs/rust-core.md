@@ -1216,7 +1216,7 @@ A row added for a path or a kind the tables lack follows the first line of this 
 | `bin/team-state` | `team-core` | `api` | 5b | A read model view |
 | `bin/team-stow` | `team-core` | `harness`, `vcs` | 5c | |
 | `bin/team-stowed` | `team-core` | `harness` | 5c | Releases a held compaction |
-| `bin/team-sweep` | `team-core` | `harness` | 3, 5b | Splits in two: a session's observed activity, whose machine and list are built at step 3 while the sweep still reads them in bash until its rules move, and the rules that open attention items (step 5b) |
+| `bin/team-sweep` | `team-core` | `harness` | 3, 5b | Splits in two: a session's observed activity, whose machine and list are built at step 3 while the sweep still reads them in bash until its rules move, and the rules that open attention items (step 5b); the bash sweep's jq program reads each input (queue, sessions, plan, current items, hand-offs) from a file, never as a process argument, which Linux refuses at 128 KB, and the port keeps no such limit |
 | `bin/team-thread` | `door-discord` | `api` | 4, 6 | Open and archive through the door from step 4; its reading of a conversation at step 6 |
 | `bin/team-tickets` | `team-cli` | `none` | 5b | The planner's ticket and spec rules; until then `team-core`'s builder report runs it as a child |
 | `bin/team-time` | `team-core` | `api` | 5b | A read model view |

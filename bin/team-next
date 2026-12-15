@@ -1462,7 +1462,7 @@ launch_ticket() {
 # checkpoint (crash), and snapshot, read from the newest resume report ($report, team-resume's,
 # or null) written since that launch, its entry of the ticket's worktree; with none, a worktree
 # not moved here since the launch stayed in place, and one moved has its snapshot unknown.
-relaunch_prog='. as $events
+relaunch_prog='$sessions_f[0] as $sessions | . as $events
   | latest_stowed as $stowed
   | ($report | if . != null and any(.tasks[]?; .task == $task) then . else null end) as $report
   | built_tickets($home) as $built
@@ -1518,7 +1518,7 @@ relaunch() {
   [[ -z $file ]] || report=$(jq -c . "$TEAM_HOME/tasks/$file" 2>/dev/null) || report=null
   machine=$(machine_name) || exit 1
   plan=$(ledger_jq "$relaunch_prog" -c --arg task "$task" --arg machine "$machine" \
-    --argjson running "$running_json" --argjson sessions "$LIVE_SESSIONS" --argjson report "$report" <<<"$(task_event_array "$task")") || exit
+    --argjson running "$running_json" --slurpfile sessions_f <(printf '%s\n' "$LIVE_SESSIONS") --argjson report "$report" <<<"$(task_event_array "$task")") || exit
   [[ -z $plan ]] || mapfile -t entries <<<"$plan"
   for ((i = 0; i < ${#entries[@]}; i++)); do
     entry=${entries[i]}
@@ -2430,7 +2430,7 @@ integrate() {
   busy=$(phase_busy "$launch_project" "$own_phase" "$tickets") || exit
   is_built=$(ledger_jq 'built_tickets($home) | any(.[]; . == $t)' -r --arg t "$ticket" <<<"$events")
   if [[ $is_built == true ]] ||
-    ! jq -e --argjson e "$events" 'any(.events[] | select(.event.event == "ticket-done" and .at != null);
+    ! jq -e --slurpfile e_f <(printf '%s\n' "$events") '$e_f[0] as $e | any(.events[] | select(.event.event == "ticket-done" and .at != null);
       .event.ticket as $t | any($e[.at:][]; .event == "ticket-done" and .ticket == $t and .head != null))' <<<"$held" >/dev/null; then
     ticket_line=$(ledger_jq '[open_worktrees(.[]; $home) | select(.project == $p and (.ticket == $t or .ticket == null))]
       | [(map(select(.ticket == $t)) | last), (map(select(.ticket == null)) | last)]
