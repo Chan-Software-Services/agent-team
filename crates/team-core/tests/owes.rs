@@ -7,7 +7,7 @@ use team_core::items::owes::{self, Adding, End, Ending, Kind, List, Owes, Places
 use team_core::replay::{self, Replay};
 use team_model::chain::sha256_hex;
 use team_model::error::Error;
-use team_model::ids::{TaskId, Ts};
+use team_model::ids::{DoorRef, TaskId, Ts};
 use team_platform::fake::{FakePlatform, Operation};
 
 struct Ledger {
@@ -600,4 +600,35 @@ fn a_team_ask_is_keyed_and_listed_as_an_ask() {
         .expect("asked");
     assert_eq!(opened.owe.shown(), format!("{}...", "w".repeat(147)));
     assert!(owes.owed().is_empty());
+}
+
+#[test]
+fn a_team_ask_is_found_by_the_hex_its_note_is_named_by_and_closes_with_the_answer_text() {
+    let mut ledger = Ledger::new();
+    let at = ledger.at();
+    let opened = ledger
+        .owes()
+        .ask(
+            &TaskId::team(),
+            "ask q1",
+            "which runner?",
+            &format!("Discord {}", long_id(1)),
+            &at,
+        )
+        .expect("asked");
+    let hex = opened.owe.hex().to_owned();
+    ledger.append(&[opened.event]);
+    let owes = ledger.owes();
+    assert_eq!(
+        owes.team_ask_of_note(&hex).map(|owe| owe.key.as_deref()),
+        Some(Some("ask q1"))
+    );
+    assert!(owes.team_ask_of_note("000000").is_none());
+    let message = DoorRef::discord(long_id(3)).expect("a message");
+    let (_, closing) = owes
+        .answered("q1", &message, "Five a minute.\n", &at)
+        .expect("open");
+    assert_eq!(closing["answer"], "Five a minute.\n");
+    assert_eq!(closing["reason"], "answered");
+    assert!(owes.answered("other", &message, "x", &at).is_none());
 }

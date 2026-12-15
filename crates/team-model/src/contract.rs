@@ -2057,7 +2057,7 @@ const KINDS: &[KindSpec] = &[
         push: false,
         retired: None,
         about: Some(
-            "the item ended: reason, answered, settled (its close condition held), done, ended (its problem ended), expired or superseded (a later item took its place); message, a door's reference to the message that closed it, when one did; written by teamd alone, from step 4",
+            "the item ended: reason, answered, settled (its close condition held), done, ended (its problem ended), expired or superseded (a later item took its place); message, a door's reference to the message that closed it, when one did; answer, the verified text of that message, for an ask of the team's own it answered; written by teamd alone, from step 4",
         ),
         required: &[
             ("item", FieldType::String),
@@ -2073,7 +2073,7 @@ const KINDS: &[KindSpec] = &[
                 ]),
             ),
         ],
-        optional: &[("message", FieldType::Id)],
+        optional: &[("message", FieldType::Id), ("answer", FieldType::String)],
         field_writers: &[],
         field_when: &[],
         one_of: &[],
