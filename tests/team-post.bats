@@ -502,4 +502,7 @@ TOML
 @test "--help prints the usage" {
   run_bin -0 team post --help
   assert_contains "$output" "team post [--coordinator] [--assistant] [--interview <TASK>] [--file <TEXT>]"
+  run_bin -0 team post --help=full
+  assert_contains "$output" "or the command's own wait for the answer, 245 s for a post, passes with none), the command sends the post again under its call id"
+  assert_contains "$output" "A send begun within those 60 s waits out its own 245 s before the command gives up"
 }
