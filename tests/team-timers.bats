@@ -2475,18 +2475,21 @@ EOF
   jq -cn --arg at "$(date -u -d '1 minute ago' +%FT%TZ)" \
     '{at: $at, os: "linux", memory: {total: 34359738368, available: 25769803776, team: 0, others: 8589934592}, cpu: null}' \
     >"$HOME/.local/state/agent-team/capacity/readings.jsonl"
-  # Each step's limit is about 14 times what it takes here to reach its docker call (capacity
-  # 0.07 s, level 0.28 s, which first checks the lease and reads the budget), so CI's macOS runner,
-  # about 4 times slower, still reaches it before the step stops; all well inside their own 30 s
-  # for Docker.
-  TEAM_TIMERS_CAPACITY_SECONDS=1 TEAM_TIMERS_LEVEL_SECONDS=4 TEAM_TIMERS_SWEEP_SECONDS=1 \
-    TEAM_TIMERS_JANITOR_SECONDS=1 run_bin -1 team-timers run
+  # Each step's limit starts when the step does, and the step must still reach its docker call
+  # before it is stopped, which a loaded runner delays by seconds (32 copies of this test on 10
+  # cores left a step stopped before its call, with 1 s for capacity, sweep and janitor and 4 s for
+  # level, about 14 times what they take on an idle machine). So each limit is a generous 6 s (the
+  # level step's 4 times that, since it first checks the lease and reads the budget), all well
+  # inside their own 30 s for Docker; the hung calls stay until the limit, which makes this test take
+  # their sum, and the run's own limit is raised past it.
+  TEAM_TIMERS_CAPACITY_SECONDS=6 TEAM_TIMERS_LEVEL_SECONDS=24 TEAM_TIMERS_SWEEP_SECONDS=6 \
+    TEAM_TIMERS_JANITOR_SECONDS=6 TEAM_TIMERS_RUN_SECONDS=300 run_bin -1 team-timers run
   assert_equal "$output" "$(cat "$log")"
   assert_equal "$(steps "$output")" "lease checkpoint capacity level stacks janitor"
-  [[ $(grep ' capacity: ' <<<"$output") =~ ^[0-9T:Z-]+" capacity: failed: timed out after 1 s"$ ]]
-  [[ $(grep ' level: ' <<<"$output") =~ ^[0-9T:Z-]+" level: failed: timed out after 4 s"$ ]]
-  [[ $(grep ' stacks: ' <<<"$output") =~ ^[0-9T:Z-]+" stacks: failed: timed out after 1 s"$ ]]
-  [[ $(tail -n 1 <<<"$output") =~ ^[0-9T:Z-]+" janitor: failed: timed out after 1 s"$ ]]
+  [[ $(grep ' capacity: ' <<<"$output") =~ ^[0-9T:Z-]+" capacity: failed: timed out after 6 s"$ ]]
+  [[ $(grep ' level: ' <<<"$output") =~ ^[0-9T:Z-]+" level: failed: timed out after 24 s"$ ]]
+  [[ $(grep ' stacks: ' <<<"$output") =~ ^[0-9T:Z-]+" stacks: failed: timed out after 6 s"$ ]]
+  [[ $(tail -n 1 <<<"$output") =~ ^[0-9T:Z-]+" janitor: failed: timed out after 6 s"$ ]]
   # Nothing they started is left waiting, and the janitor stopped wrote no report, so the next
   # run starts it again.
   local pid
