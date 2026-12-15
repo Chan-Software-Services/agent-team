@@ -29,8 +29,9 @@ bats_require_minimum_version 1.5.0
 # TESTS_DIR is its tests/, whatever a test names REPO_ROOT later.
 REPO_ROOT=$(cd "${BASH_SOURCE[0]%/*}/../.." && pwd)
 TESTS_DIR=$REPO_ROOT/tests
-# The checkout bats was started from and the home it was started with, which a binary built for the
-# run is resolved with, whatever a test later does to REPO_ROOT (login_off_checkout) and HOME (sandbox).
+# The checkout these helpers are in (REPO_ROOT at load) and the home bats was started with, which a
+# binary built for the run is resolved with, whatever a test later does to REPO_ROOT
+# (login_off_checkout) and HOME (sandbox).
 RUN_CHECKOUT=$REPO_ROOT RUN_HOME=$HOME
 
 # The scripts' platform rules apply to the tests too: on macOS, .bats files get the GNU tools.
@@ -49,9 +50,10 @@ FAKE_DISCORD_TOKEN=fake-discord-token-for-tests
 # or team_cli_path in this checkout with the real home, building both under their lock when the
 # one asked for is missing or stale (bin/lib/teamd.sh). Each is resolved once per bats run, by
 # the first file to load this one, and kept in the run's directory. door-discord is resolved at the
-# first discord_stub, which resolves it as teamd and team are, in the checkout the run was started
-# from (RUN_CHECKOUT) with the home it was started with (RUN_HOME), never a test's copy of the
-# checkout (login_off_checkout) or its sandbox's home, so no test builds one in its copy and the run builds it at most once. When one cannot be, its
+# first discord_stub, which resolves it as teamd and team are, in the checkout these helpers are in
+# (RUN_CHECKOUT) with the home bats was started with (RUN_HOME), never a test's copy of the
+# checkout (login_off_checkout) or its sandbox's home, so no test builds one in its copy and the
+# run builds it at most once. When one cannot be, its
 # TEAMD_FOR_TESTS or TEAM_CLI_FOR_TESTS is a stand-in that fails naming why, so only the tests
 # that run it fail.
 # prebuilt_for_tests <binary> <variable> <path function>: prints the path.
@@ -1790,12 +1792,13 @@ ledger_anchor() {
     '{lines: $lines, head: $head}'
 }
 
-# Rewrite the lease on the team home's origin as if its holder last renewed <minutes> ago: a new
-# commit on the branch, so a renewal, which makes the lease stale on no machine (unrenewed does).
+# Rewrite the lease on the team home's origin as if its holder last renewed <minutes> ago, or, for
+# `null`, with no renewal time at all, as a lease edited by hand may be: a new commit on the
+# branch, so a renewal, which makes the lease stale on no machine (unrenewed does).
 age_lease() {
   local origin blob tree commit
   origin=$BATS_TEST_TMPDIR/origin/agent-team.git
-  blob=$(lease_json | jq -c --argjson m "$1" '.renewed_at = (now - $m * 60 | floor | todate)' |
+  blob=$(lease_json | jq -c --argjson m "$1" '.renewed_at = if $m == null then null else (now - $m * 60 | floor | todate) end' |
     git -C "${origin:?}" hash-object -w --stdin)
   tree=$(printf '100644 blob %s\tlease.json\n' "$blob" | git -C "${origin:?}" mktree)
   commit=$(git -C "${origin:?}" commit-tree "$tree" -p lease -m "test: age the lease")

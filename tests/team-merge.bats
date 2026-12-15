@@ -1118,6 +1118,27 @@ team-merge: the heartbeat did not move into teamd: "
   [[ -e $units/agent-team-heartbeat.timer && ! -e $HOME/.local/state/agent-team/heartbeat-enabled ]]
 }
 
+@test "a teamd service ensure that says lines and then fails has its lines said, then the failure line" {
+  merging_the_code
+  local units=$HOME/.config/systemd/user stub=$BATS_TEST_TMPDIR/teamd-stub
+  mkdir -p "$units"
+  printf '[Timer]\nOnCalendar=*:0/5\n' >"$units/agent-team-heartbeat.timer"
+  # Only `service ensure` is a stand-in: every other call, the ledger's appends among them, is teamd's own.
+  cat >"$stub" <<SH
+#!/usr/bin/env bash
+if [[ \$1 == service && \$2 == ensure ]]; then
+  echo "teamd installed and started as agent-team-teamd"
+  echo "target/release/door-discord is not built; run cargo build --release --locked --bin door-discord in /code" >&2
+  exit 1
+fi
+exec "$TEAM_TEAMD" "\$@"
+SH
+  chmod +x "$stub"
+  TEAM_TEAMD=$stub run_bin -0 --separate-stderr team-merge T14
+  assert_contains "$stderr" "team-merge: teamd installed and started as agent-team-teamd
+team-merge: teamd service ensure failed: target/release/door-discord is not built; run cargo build --release --locked --bin door-discord in /code; once that is fixed, run teamd service ensure"
+}
+
 @test "a machine fenced by the time teamd is built runs no teamd service ensure and moves nothing, saying why" {
   merging_the_code
   local units=$HOME/.config/systemd/user
