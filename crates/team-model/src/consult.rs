@@ -706,3 +706,411 @@ pub fn resolve_ref<'a>(
         ))),
     }
 }
+
+const RECOMMENDED: &str = "Recommended:";
+const CONSULT: &str = "Consult:";
+const PLAN_ASK: &str = "plan";
+const RESEARCH: &str = "research";
+
+#[must_use]
+pub fn is_plan_ask(id: &str) -> bool {
+    let Some(rest) = id.strip_prefix(PLAN_ASK) else {
+        return false;
+    };
+    match rest.strip_prefix('-') {
+        None => rest.bytes().all(|byte| byte.is_ascii_digit()),
+        Some(word) => {
+            word.bytes()
+                .next()
+                .is_some_and(|first| first.is_ascii_alphanumeric())
+                && word
+                    .bytes()
+                    .all(|byte| byte.is_ascii_alphanumeric() || b"._-".contains(&byte))
+        }
+    }
+}
+
+#[must_use]
+pub fn record_path(task: Option<&TaskId>, record: &BodyHash) -> String {
+    task.map_or_else(
+        || format!("consults/{}.md", record.as_str()),
+        |task| format!("tasks/{}/consults/{}.md", task.as_str(), record.as_str()),
+    )
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Consulted {
+    pub record: BodyHash,
+    pub task: Option<TaskId>,
+    pub at: Ts,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Citation {
+    pub record: BodyHash,
+    pub recommends: String,
+    pub at: Ts,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlanFile {
+    pub name: String,
+    pub modified: Ts,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Purpose {
+    Ask { id: String },
+    Handoff { kind: String },
+}
+
+impl Purpose {
+    fn by(&self) -> String {
+        match self {
+            Purpose::Ask { id } => format!("ask {id}"),
+            Purpose::Handoff { kind } => format!("handoff {kind}"),
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy)]
+pub struct Request<'a> {
+    pub purpose: &'a Purpose,
+    pub task: Option<&'a TaskId>,
+    pub text: &'a str,
+    pub report: Option<&'a str>,
+    pub consulted: &'a [Consulted],
+    pub cited: &'a [Citation],
+    pub plan: &'a [PlanFile],
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Attachment {
+    pub record: BodyHash,
+    pub path: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Cited {
+    pub task: Option<TaskId>,
+    pub record: BodyHash,
+    pub recommends: String,
+    pub by: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Checked {
+    pub text: String,
+    pub attach: Vec<Attachment>,
+    pub cited: Vec<Cited>,
+}
+
+struct Found<'a> {
+    consulted: &'a Consulted,
+    record: Record,
+    label: Label,
+}
+
+struct Walk<'a, 'r> {
+    request: &'r Request<'a>,
+    read: &'r dyn Fn(&Consulted) -> Option<Vec<u8>>,
+    problems: Vec<String>,
+    found: Vec<Found<'a>>,
+    attach: Vec<Attachment>,
+    cited: Vec<Cited>,
+    lines: usize,
+}
+
+pub fn check(
+    request: &Request<'_>,
+    read: &dyn Fn(&Consulted) -> Option<Vec<u8>>,
+) -> Result<Checked, Vec<String>> {
+    let mut walk = Walk {
+        request,
+        read,
+        problems: Vec::new(),
+        found: Vec::new(),
+        attach: Vec::new(),
+        cited: Vec::new(),
+        lines: 0,
+    };
+    let text = walk.scan(request.text, "");
+    if let Some(report) = request.report {
+        walk.scan(report, "report ");
+    }
+    walk.needs();
+    if walk.problems.is_empty() {
+        Ok(Checked {
+            text,
+            attach: walk.attach,
+            cited: walk.cited,
+        })
+    } else {
+        let mut seen = Vec::new();
+        for problem in walk.problems {
+            if !seen.contains(&problem) {
+                seen.push(problem);
+            }
+        }
+        Err(seen)
+    }
+}
+
+impl<'a> Walk<'a, '_> {
+    fn scan(&mut self, text: &str, prefix: &str) -> String {
+        let lines: Vec<&str> = text.split('\n').collect();
+        let mut out: Vec<String> = Vec::with_capacity(lines.len());
+        for (index, line) in lines.iter().enumerate() {
+            let trimmed = line.trim_start();
+            if trimmed.starts_with(RECOMMENDED) {
+                let next = lines[index + 1..]
+                    .iter()
+                    .find(|later| !later.trim().is_empty());
+                if !next.is_some_and(|later| later.trim_start().starts_with(CONSULT)) {
+                    self.problems.push(format!(
+                        "{prefix}line {}: Recommended: has no Consult: line after it; run a consult by the consult skill and cite it",
+                        index + 1
+                    ));
+                }
+                out.push((*line).to_owned());
+            } else if trimmed.starts_with(CONSULT) {
+                let indent = &line[..line.len() - trimmed.len()];
+                self.lines += 1;
+                match self.consult(trimmed, prefix, index + 1) {
+                    Some(rendered) => {
+                        for rendered_line in rendered {
+                            out.push(format!("{indent}{rendered_line}"));
+                        }
+                    }
+                    None => out.push((*line).to_owned()),
+                }
+            } else {
+                out.push((*line).to_owned());
+            }
+        }
+        out.join("\n")
+    }
+
+    fn consult(&mut self, line: &str, prefix: &str, number: usize) -> Option<Vec<String>> {
+        let rest = line.strip_prefix(CONSULT).unwrap_or(line);
+        let parts: Vec<&str> = rest.split_whitespace().collect();
+        let [reference, "recommends", label] = parts.as_slice() else {
+            self.problems.push(format!(
+                "{prefix}line {number}: Consult: is not Consult: <ref> recommends <label>"
+            ));
+            return None;
+        };
+        let found = self.resolve(reference, label)?;
+        let label = found.label.to_string();
+        let rendered = self.render(&found)?;
+        self.remember(&found, &label);
+        if !self.found.iter().any(|known| {
+            known.consulted.record == found.consulted.record && known.label == found.label
+        }) {
+            self.found.push(found);
+        }
+        Some(rendered)
+    }
+
+    fn resolve(&mut self, reference: &str, label: &str) -> Option<Found<'a>> {
+        let request = self.request;
+        let hashes: Vec<BodyHash> = request
+            .consulted
+            .iter()
+            .map(|consulted| consulted.record.clone())
+            .collect();
+        let hash = match resolve_ref(reference, &hashes) {
+            Ok(Some(hash)) => hash.clone(),
+            Ok(None) => {
+                self.problems
+                    .push(format!("consult {reference} is not a recorded consult"));
+                return None;
+            }
+            Err(refusal) => {
+                self.problems.push(refusal.to_string());
+                return None;
+            }
+        };
+        let consulted = request
+            .consulted
+            .iter()
+            .find(|consulted| consulted.record == hash)?;
+        if consulted.task.is_some() && consulted.task.as_ref() != request.task {
+            let on = consulted.task.as_ref().map_or("team", TaskId::as_str);
+            let allowed = request.task.map_or_else(
+                || String::from("team"),
+                |task| format!("{} or team", task.as_str()),
+            );
+            self.problems.push(format!(
+                "consult {reference} is on {on}, which is not {allowed}"
+            ));
+            return None;
+        }
+        let bytes = (self.read)(consulted);
+        if bytes
+            .as_ref()
+            .is_none_or(|bytes| BodyHash::of(bytes) != hash)
+        {
+            self.problems.push(match bytes {
+                None => format!("record {reference} has no file; run a fresh consult"),
+                Some(_) => format!(
+                    "record {reference} does not match its hash: it was changed by hand; run a fresh consult"
+                ),
+            });
+            return None;
+        }
+        let record = bytes
+            .and_then(|bytes| String::from_utf8(bytes).ok())
+            .ok_or_else(|| record_refusal("it is not text"))
+            .and_then(|text| Record::parse(&text));
+        let record = match record {
+            Ok(record) => record,
+            Err(refusal) => {
+                self.problems
+                    .push(format!("record {reference} is not readable: {refusal}"));
+                return None;
+            }
+        };
+        let label_value = match Label::parse(label, &record.packet) {
+            Ok(value) => value,
+            Err(refusal) => {
+                self.problems
+                    .push(format!("consult {reference}: {refusal}"));
+                return None;
+            }
+        };
+        if let Some(old) = request
+            .cited
+            .iter()
+            .find(|cited| cited.record == hash && cited.recommends != label_value.to_string())
+        {
+            self.problems.push(format!(
+                "consult {reference} was cited for {} at {}; the recommendation changed, so it needs a fresh consult",
+                old.recommends, old.at
+            ));
+            return None;
+        }
+        if let Some(old) = self
+            .cited
+            .iter()
+            .find(|cited| cited.record == hash && cited.recommends != label_value.to_string())
+        {
+            self.problems.push(format!(
+                "consult {reference} is cited for {} and {label_value} in this text; the recommendation changed, so it needs a fresh consult",
+                old.recommends
+            ));
+            return None;
+        }
+        Some(Found {
+            consulted,
+            record,
+            label: label_value,
+        })
+    }
+
+    fn remember(&mut self, found: &Found<'_>, label: &str) {
+        let hash = &found.consulted.record;
+        if !self.attach.iter().any(|attached| attached.record == *hash) {
+            self.attach.push(Attachment {
+                record: hash.clone(),
+                path: record_path(found.consulted.task.as_ref(), hash),
+            });
+        }
+        if !self
+            .cited
+            .iter()
+            .any(|cited| cited.record == *hash && cited.recommends == label)
+        {
+            self.cited.push(Cited {
+                task: self.request.task.cloned(),
+                record: hash.clone(),
+                recommends: label.to_owned(),
+                by: self.request.purpose.by(),
+            });
+        }
+    }
+
+    fn render(&mut self, found: &Found<'_>) -> Option<Vec<String>> {
+        let verdict = &found.record.verdict;
+        let outcome = match verdict.outcome(&found.label) {
+            Ok(outcome) => outcome,
+            Err(refusal) => {
+                self.problems.push(refusal.to_string());
+                return None;
+            }
+        };
+        let mut lines = vec![format!(
+            "Consulted ({}): {outcome}; weakest point: {}; record {} (attached)",
+            found.record.packet.mode(),
+            verdict.weakest(),
+            record_path(found.consulted.task.as_ref(), &found.consulted.record)
+        )];
+        let side = match (outcome, verdict.judgement()) {
+            (Outcome::Holds, _) => None,
+            (Outcome::Reversed, Judgement::Choose { ranking, .. }) => {
+                ranking.first().map(|first| format!("ranks {first} first"))
+            }
+            (Outcome::Split, Judgement::Choose { ranking, .. }) => match ranking.as_slice() {
+                [first, second, ..] => Some(format!("{first} and {second} are close")),
+                _ => None,
+            },
+            (Outcome::Reversed, Judgement::Audit { stronger }) => Some(match stronger {
+                Stronger::Claim => String::from("the claim is stronger"),
+                Stronger::Negation | Stronger::Neither => String::from("the negation is stronger"),
+            }),
+            (Outcome::Split, Judgement::Audit { .. }) => {
+                Some(String::from("neither side is stronger"))
+            }
+        };
+        if let Some(side) = side {
+            lines.push(format!("Consultant: {side}, because {}", verdict.reason()));
+        }
+        Some(lines)
+    }
+
+    fn needs(&mut self) {
+        let request = self.request;
+        match request.purpose {
+            Purpose::Handoff { kind } if kind == RESEARCH && self.lines == 0 => {
+                self.problems.push(String::from(
+                    "a research hand-off needs at least one Consult: line; run a consult by the consult skill and cite it",
+                ));
+            }
+            Purpose::Ask { id } if is_plan_ask(id) => self.needs_audit(id),
+            Purpose::Ask { .. } | Purpose::Handoff { .. } => {}
+        }
+    }
+
+    fn needs_audit(&mut self, id: &str) {
+        let audits: Vec<&Found<'_>> = self
+            .found
+            .iter()
+            .filter(|found| {
+                found.record.packet.mode() == Mode::Audit && found.label == Label::Claim
+            })
+            .collect();
+        let Some(newest) = audits.iter().max_by_key(|found| found.consulted.at.clone()) else {
+            self.problems.push(format!(
+                "plan ask {id} needs a Consult: line of an audit that recommends claim; audit the plan by the consult skill and cite it"
+            ));
+            return;
+        };
+        let Some(latest) = self
+            .request
+            .plan
+            .iter()
+            .max_by_key(|file| file.modified.clone())
+        else {
+            return;
+        };
+        if newest.consulted.at < latest.modified {
+            self.problems.push(format!(
+                "the plan's {} changed at {}, after consult {} at {}: audit the plan again",
+                latest.name,
+                latest.modified,
+                ref_of(&newest.consulted.record),
+                newest.consulted.at
+            ));
+        }
+    }
+}
