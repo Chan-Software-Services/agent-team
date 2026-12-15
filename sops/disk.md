@@ -85,6 +85,7 @@ Worktrees share compiled code through `sccache`'s content-addressed cache, never
   A cargo that starts meanwhile finds no directory and builds afresh, never a half-removed one.
   Each run but a dry run first removes the `.team-janitor-trim.*` directories an earlier, stopped run left (real directories of this user's, never links), and counts them in the record's `trimmed_today`.
 - **Failure**: a removal that fails is one line on stderr (`team-janitor: could not trim <directory>: <mv's or rm's last line>`), the others go on, and the run exits 1.
+  A directory left because a cargo took its lock meanwhile, or because its removal failed, is not in the trim line, the day's file or the record's count; with none removed there is no trim line.
   A registry that cannot be read fails the Rust part alone: `team-janitor: cannot read the project registry: <its first error line>`, nothing trimmed, the job and Go parts having run.
 - When what is left is still over the cap, every older entry gone, the run says so once a local day, which is no failure.
 
@@ -107,7 +108,7 @@ Why whole profile directories: cargo reads a profile's `deps`, `build` and `incr
 - After each run but a dry run, `~/.local/state/agent-team/janitor/disk.json` (`team-disk/1`) records the run and the day's totals, written whole through a temporary file and a rename, so a stopped run leaves the last whole record; the totals start again on a new local date.
 - The record's `go` holds the cache's path and size after the run, its cap, the day's trims (`trimmed_today`, entries and kilobytes) and the local date the over-cap line was last said (`over_cap_said`).
 - Its `rust` holds the Rust build output's size after the run (`kb`, null with no Rust project), its cap, how many worktrees hold a profile directory (`worktrees`), the one with the most (`largest`, `{worktree, kb}`), the day's trims (`trimmed_today`, directories and kilobytes) and `over_cap_said`.
-- `team-janitor disk --dry-run` prints `would clear` and `would trim` for each line, and clears, trims, renames, writes and locks nothing.
+- `team-janitor disk --dry-run` prints `would clear` and `would trim` for each line, and clears, trims, renames and writes nothing; it takes no lock of its own, and only tests cargo's lock files with `flock -n`, letting each go at once.
 - `team-janitor disk status` (`--json` for `team-disk-status/1`) reads only: the Go build cache and the Rust build output measured now against their caps, the day's trims, the job tmps cleared today and their size, and the last run, as `Go build cache 3.2 GiB of its 10.0 GiB cap at /home/d/.cache/go-build; Rust build output 12.3 GiB of its 40.0 GiB cap in 6 worktrees; 4 job tmps cleared today (2.1 GiB)`, or `no Go build cache (GOCACHE is off)`, `no Go build cache at <path>` or `no Go build cache at <path> (no Go README)` for its first part and `no Rust build output` for its second.
 
 ## The heartbeat's step

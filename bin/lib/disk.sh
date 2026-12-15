@@ -758,12 +758,26 @@ disk_trim_store() {
     fi
     disk_after=$("disk_${disk_s}_size")
     DISK_STORE_KB[$disk_s]=$disk_after
+    # A store that says its paths may leave one it picked (held, or its removal failed): the
+    # line, the count and the list are of the picked paths that are gone.
+    if [[ -n $("disk_${disk_s}_say" paths) ]]; then
+      disk_n=0 disk_list=''
+      while IFS= read -r disk_entry; do
+        disk_path=${disk_entry#* }
+        [[ -e $disk_path || -L $disk_path ]] && continue
+        disk_n=$((disk_n + 1))
+        disk_list+="${disk_list:+, }$disk_path"
+      done <"$disk_work-picked"
+      [[ -z $disk_list ]] || disk_list=" ($disk_list)"
+    fi
     DISK_STORE_TRIMMED[$disk_s]=$((${DISK_STORE_TRIMMED[$disk_s]:-0} + disk_n))
     ((disk_kb <= disk_after)) ||
       DISK_STORE_TRIMMED_KB[$disk_s]=$((${DISK_STORE_TRIMMED_KB[$disk_s]:-0} + disk_kb - disk_after))
-    disk_line="trimmed $disk_name from $(tmp_size "$disk_kb") to $(tmp_size "$disk_after"): $disk_n $disk_unit unused since $disk_since$disk_list"
-    echo "$disk_line"
-    disk_record "$disk_line"
+    if ((disk_n > 0)); then
+      disk_line="trimmed $disk_name from $(tmp_size "$disk_kb") to $(tmp_size "$disk_after"): $disk_n $disk_unit unused since $disk_since$disk_list"
+      echo "$disk_line"
+      disk_record "$disk_line"
+    fi
   else
     disk_after=$disk_kb
   fi

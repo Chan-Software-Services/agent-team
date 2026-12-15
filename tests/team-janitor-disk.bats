@@ -1188,6 +1188,13 @@ STUB
   [[ -f $(rust_path 1 debug)/.cargo-lock ]]
   [[ ! -e $(rust_path 1 release) && ! -e $(rust_path 2 debug) ]]
   assert_equal "$(jq .ok "$RECORD")" false
+  # The trim line, the day's file and the record name and count the three that went, not 1/debug.
+  assert_contains "$output" "3 build directories unused since"
+  assert_contains "$output" "($(rust_path 1 release), $(rust_path 2 debug), $(rust_path 2 release))"
+  [[ $output != *"$(rust_path 1 debug)"* ]]
+  grep -Fq "3 build directories unused since" "$DAY_FILE"
+  ! grep -Fq "$(rust_path 1 debug)" "$DAY_FILE"
+  assert_equal "$(jq .rust.trimmed_today.dirs "$RECORD")" 3
 }
 
 @test "the Rust cap and keep window are whole numbers" {

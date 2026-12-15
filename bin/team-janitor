@@ -208,7 +208,9 @@
 # cargo that starts meanwhile finds no half-removed directory; each run but a dry run first removes
 # the .team-janitor-trim.* directories an earlier run left (real directories of this user's, never
 # links), counted in the record's trimmed_today. The trim is one line, the
-# newest removed directory's mtime in UTC as its "since" and the removed paths last:
+# newest picked directory's mtime in UTC as its "since" and the removed paths last (one a cargo
+# took the lock of meanwhile, or whose removal failed, is not named or counted, and with none
+# removed there is no line):
 #   trimmed Rust build output from 61.3 GiB to 30.2 GiB: 3 build directories unused since 2026-12-15T01:12Z (/home/d/agent-team/.claude/worktrees/11/target/debug, ...)
 # and when what is left is still over the cap, every older directory gone, it says so once a local
 # day, which is no failure:
@@ -230,7 +232,8 @@
 # worktrees (how many slots hold a profile directory), largest ({worktree, kb} of the slot whose
 # profile directories add up to the most, or null), trimmed_today: {dirs, kb}, over_cap_said},
 # jobs: {cleared_today: {count, kb}}}, the day's totals starting again on a new local date.
-# --dry-run clears and trims nothing, writes nothing, takes no lock, and prints "would clear" and
+# --dry-run clears and trims nothing, writes nothing, takes no lock of its own (it only tests
+# cargo's lock files with flock -n, letting each go at once), and prints "would clear" and
 # "would trim" for "cleared" and "trimmed", the Rust part's too, which renames and removes nothing.
 #
 # status changes nothing and takes no lock: it measures the Go build cache now and reads the
