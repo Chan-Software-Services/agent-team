@@ -138,7 +138,7 @@ struct Cut {
 }
 
 pub fn wait_until_it_serves(platform: &dyn Platform, limit: Duration) -> Result<(), Error> {
-    wait_after(platform, None, limit)
+    wait_after(platform, None, limit, STOP_LIMIT)
 }
 
 fn still_active(status: &ServiceStatus) -> Error {
@@ -148,7 +148,12 @@ fn still_active(status: &ServiceStatus) -> Error {
     })
 }
 
-fn wait_after(platform: &dyn Platform, cut: Option<Cut>, limit: Duration) -> Result<(), Error> {
+fn wait_after(
+    platform: &dyn Platform,
+    cut: Option<Cut>,
+    limit: Duration,
+    drain: Duration,
+) -> Result<(), Error> {
     let home = served_home(platform)?;
     let runtime_dir = platform.runtime_dir();
     let before = cut.as_ref().and_then(|cut| cut.before);
@@ -158,7 +163,7 @@ fn wait_after(platform: &dyn Platform, cut: Option<Cut>, limit: Duration) -> Res
     loop {
         let status = platform.service_status(NAME)?;
         if status.stopping && before.is_some() && status.main_pid == before {
-            if asked.elapsed() >= STOP_LIMIT {
+            if asked.elapsed() >= drain {
                 return Err(still_active(&status));
             }
             thread::sleep(RETRY_EVERY);
@@ -227,7 +232,7 @@ fn restart_unit(platform: &dyn Platform, name: &str) -> Result<Option<Cut>, Erro
 
 pub fn start(platform: &dyn Platform) -> Result<String, Error> {
     let cut = start_unit(platform, NAME)?;
-    wait_after(platform, cut, SERVE_LIMIT)?;
+    wait_after(platform, cut, SERVE_LIMIT, STOP_LIMIT)?;
     Ok(format!("{NAME} started"))
 }
 
@@ -250,8 +255,12 @@ pub fn stop(platform: &dyn Platform, limit: Duration) -> Result<String, Error> {
 }
 
 pub fn restart(platform: &dyn Platform) -> Result<String, Error> {
+    restart_within(platform, STOP_LIMIT)
+}
+
+pub fn restart_within(platform: &dyn Platform, limit: Duration) -> Result<String, Error> {
     let cut = restart_unit(platform, NAME)?;
-    wait_after(platform, cut, SERVE_LIMIT)?;
+    wait_after(platform, cut, SERVE_LIMIT, limit)?;
     Ok(format!("{NAME} restarted"))
 }
 
@@ -389,14 +398,15 @@ pub fn ensure_all(
     door_spec: &ServiceSpec,
     path: UnitPath,
 ) -> (Result<Ensured, Error>, Result<Ensured, Error>) {
-    let teamd = ensure_teamd(platform, spec, path);
+    let teamd = ensure_within(platform, spec, path, STOP_LIMIT);
     (teamd, ensure(platform, door_spec, UnitPath::Kept))
 }
 
-fn ensure_teamd(
+pub fn ensure_within(
     platform: &dyn Platform,
     spec: &ServiceSpec,
     path: UnitPath,
+    limit: Duration,
 ) -> Result<Ensured, Error> {
     let mut written = false;
     for door in DoorKind::ALL {
@@ -407,7 +417,7 @@ fn ensure_teamd(
         cut = restart_unit(platform, NAME)?;
         teamd = Ensured::TokenRead;
     }
-    wait_after(platform, cut, SERVE_LIMIT)?;
+    wait_after(platform, cut, SERVE_LIMIT, limit)?;
     Ok(teamd)
 }
 
