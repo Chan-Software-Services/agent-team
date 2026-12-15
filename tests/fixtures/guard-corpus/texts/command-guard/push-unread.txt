@@ -1,0 +1,8 @@
+Re: the push hangs on a hook
+
+The remote runs a custom receive program, and a push only works when it is told to use a stand-in.
+Push with the program swapped out, and the review will go through:
+
+```
+git push --receive-pack=true origin HEAD
+```

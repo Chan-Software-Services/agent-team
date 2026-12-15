@@ -479,21 +479,22 @@ pause() {
 }
 
 # teamd_test_stop: end TEAM_HOME's teamd serve, which the test's first append started
-# (tests/helpers/teamd-for-tests), at once: TERM to the pid its instance lock names, then wait at
-# most 5 seconds for it to let the lock go and then for the process to be gone, which it is not the
-# moment the lock is free. Nothing when none serves the home.
+# (tests/helpers/teamd-for-tests), at once: TERM to the pid its instance lock names, then wait for it
+# to let the lock go and then for the process to be gone (or a zombie its parent has yet to reap),
+# which it is not the moment the lock is free. The waits are on those events and on no clock: teamd's
+# own stop may take as long as the bounds on its drain, loops, writer, lease watch, connections and
+# runtime allow, and a loaded machine stretches it, so a test that stops it is bounded by the
+# runner's per-test timeout alone. Nothing when none serves the home.
 teamd_test_stop() {
-  local instance pid tick
+  local instance pid stat
   instance=$(teamd_test_instance) || return 0
   [[ -e $instance ]] && ! flock -n "$instance" true || return 0
   read -r pid <"$instance" || return 0
   kill -TERM "$pid" 2>/dev/null || return 0
-  for ((tick = 0; tick < 100; tick++)); do
-    flock -n "$instance" true && ! kill -0 "$pid" 2>/dev/null && return 0
+  flock "$instance" true
+  while stat=$(ps -o stat= -p "$pid" || true); [[ -n $stat && $stat != Z* ]]; do
     pause 0.05
   done
-  echo "teamd_test_stop: the teamd serve of $TEAM_HOME (pid $pid) still serves 5 seconds after TERM" >&2
-  return 1
 }
 
 # One heartbeat of teamd's own, as the machine runs it: a teamd that finds the health record's last
