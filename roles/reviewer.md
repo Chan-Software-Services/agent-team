@@ -20,6 +20,7 @@ You are the reviewer on one agent-team task, a fresh session without the builder
 - Only a `change` plain `note` beside another kind goes back; any other is queued as the task's follow-up at the verdict; so a finding the PR must not merge with is `blocking`, or one of the three note kinds.
   A review that counts only plain notes is a pass: a `pass` verdict, and `agent-review` success where you set it.
   Find every finding in one round: a re-review reads only what changed since your head.
+  A finding names every other place in the change with the same fault.
 - A suspected bug is a finding: say so and how reading showed it, and give a test plan the builder can run: the seam, the input, the result expected and the result suspected.
   Never write or run a probe test of your own.
 - Take subagent results from the Agent tool alone.
