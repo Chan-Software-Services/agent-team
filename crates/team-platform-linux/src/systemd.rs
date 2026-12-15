@@ -246,8 +246,8 @@ pub fn unit_directory(home: &Path) -> PathBuf {
     home.join(".config").join("systemd").join("user")
 }
 
-pub fn systemctl(platform: &dyn Platform, args: &[&str]) -> Result<String, Error> {
-    run(platform, Path::new("systemctl"), args, LIMIT)
+pub fn systemctl(platform: &dyn Platform, program: &Path, args: &[&str]) -> Result<String, Error> {
+    run(platform, program, args, LIMIT)
 }
 
 fn run(
@@ -287,9 +287,10 @@ fn run(
     }))
 }
 
-pub fn status(platform: &dyn Platform, unit: &str) -> Result<ServiceStatus, Error> {
+pub fn status(platform: &dyn Platform, program: &Path, unit: &str) -> Result<ServiceStatus, Error> {
     let shown = systemctl(
         platform,
+        program,
         &[
             "show",
             unit,
@@ -310,9 +311,14 @@ pub fn parse_reloaded_and_enabled(text: &str) -> bool {
     fields.get("NeedDaemonReload") == Some(&"no") && fields.get("UnitFileState") == Some(&"enabled")
 }
 
-pub fn reloaded_and_enabled(platform: &dyn Platform, unit: &str) -> Result<bool, Error> {
+pub fn reloaded_and_enabled(
+    platform: &dyn Platform,
+    program: &Path,
+    unit: &str,
+) -> Result<bool, Error> {
     let shown = systemctl(
         platform,
+        program,
         &["show", unit, "-p", "NeedDaemonReload,UnitFileState"],
     )?;
     Ok(parse_reloaded_and_enabled(&shown))
@@ -343,11 +349,6 @@ pub fn notify(socket: &OsStr, notice: Notice) -> Result<(), Error> {
                 cause: format!("{}: {error}", socket.to_string_lossy()),
             })
         })
-}
-
-#[must_use]
-pub fn user_manager_answers(platform: &dyn Platform) -> bool {
-    systemctl(platform, &["show", "-p", "Version"]).is_ok()
 }
 
 #[cfg(test)]

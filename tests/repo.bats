@@ -3139,7 +3139,7 @@ installs_comment_check() {
   (($(grep -nxF '          rustup toolchain install' <<<"$block" | cut -d: -f1) < $(grep -n 'run: tests/run rust' <<<"$block" | head -n 1 | cut -d: -f1)))
   # Bubblewrap, and the runner's leave to start it, before the checks that run the link fetcher's
   # sandbox tests, and only for a change that has any to run.
-  assert_equal "$(sed -n '/^      - name: Install bubblewrap /,/^      - name: Check what/p' <<<"$block" | sed '1,2d;$d')" \
+  assert_equal "$(sed -n '/^      - name: Install bubblewrap /,/^      - name: Start the runner/p' <<<"$block" | sed '1,2d;$d')" \
     '          if [[ -n ${RUST_BASE:-} ]]; then
             paths=$(tests/run rust --changed "$RUST_BASE" --list)
             [[ -n $paths ]] || exit 0
@@ -3148,6 +3148,27 @@ installs_comment_check() {
           sudo apt-get -o Acquire::Retries=5 install -y --no-install-recommends bubblewrap
           sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
           bwrap --version'
+  # Then the runner user's systemd manager, for the Linux adapter's live service case, waited on
+  # for at most 30 seconds and failing when it never answers, and only for a change that runs it.
+  assert_equal "$(sed -n "/^      - name: Start the runner user's systemd manager /,/^      - name: Check what/p" <<<"$block" | sed '1,2d;$d')" \
+    '          if [[ -n ${RUST_BASE:-} ]]; then
+            paths=$(tests/run rust --changed "$RUST_BASE" --list)
+            [[ -n $paths ]] || exit 0
+          fi
+          user=$(id -un)
+          runtime=/run/user/$(id -u)
+          sudo loginctl enable-linger "$user"
+          for _ in $(seq 60); do
+            if XDG_RUNTIME_DIR=$runtime systemctl --user show -p Version 2>"$RUNNER_TEMP/systemctl.err"; then
+              echo "XDG_RUNTIME_DIR=$runtime" >>"$GITHUB_ENV"
+              echo "AGENT_TEAM_LIVE_SYSTEMD=1" >>"$GITHUB_ENV"
+              exit 0
+            fi
+            sleep 0.5
+          done
+          cat "$RUNNER_TEMP/systemctl.err" >&2
+          echo "::error::no systemd user manager answered for $user within 30 s"
+          exit 1'
   # No cache action and no sccache: the workspace builds in well under the limit.
   if grep -nE 'actions/cache|sccache' <<<"$block"; then echo "the rust job caches" >&2; return 1; fi
 }
@@ -4170,6 +4191,100 @@ SH
   [[ $output != *'two checks at once'* ]]
   assert_contains "$output" 'shellcheck: bin/team-zzbeta ended 137'
   [[ $output != *'bin/team-zzalpha ended'* ]]
+}
+
+# The scripts a change to bin/lib/zzlib.sh reaches in shellcheck_checkout's checkout: it, zzmid.sh,
+# team-zzgamma and zzlib.bats, four, as shellcheck --changed would check.
+touch_zzlib() {
+  echo '# changed' >>"$1/bin/lib/zzlib.sh"
+}
+
+# A bin/team-heavy that logs each call's arguments to $STUB_CALLS/team-heavy and runs the command
+# after the -- under TEAM_HEAVY_HELD, as the real one does once it holds the lock, committed into
+# the base, with the working tree's other changes, so that it is no changed script.
+heavy_logging_stub() {
+  rm -f "$1/bin/team-heavy"
+  ln "$(shared tests-run-shellcheck-heavy <<'SH'
+#!/usr/bin/env bash
+echo "$*" >>"$STUB_CALLS/team-heavy"
+while [[ $1 != -- ]]; do shift; done
+shift
+TEAM_HEAVY_HELD=1 exec "$@"
+SH
+)" "$1/bin/team-heavy"
+  git -C "${1:?}" commit -qam 'a logging team-heavy'
+  git -C "${1:?}" tag -f base >/dev/null
+}
+
+# Two runs at once, started one after the other, check their scripts one run's after the other's:
+# each shellcheck logs "start <run>" and "end <run>" in one file, so two runs whose checks
+# interleave show as more than two stretches of one run's lines. The second starts once the first
+# has begun checking, so without the heavy-run lock they would overlap.
+@test "tests/run shellcheck takes the heavy-run lock, so two runs' fan-outs never overlap" {
+  local copy=$BATS_TEST_TMPDIR/copy first second
+  unset TEAM_HOME
+  shellcheck_checkout "$copy"
+  touch_zzlib "$copy"
+  cat >"$STUB_FIXTURES/shellcheck.sh" <<'SH'
+if [[ ${!#} == --version ]]; then echo 'version: 9.9.9'; exit 0; fi
+echo "start $RUN_ID" >>"$STUB_CALLS/overlap"
+sleep 1.5
+echo "end $RUN_ID" >>"$STUB_CALLS/overlap"
+SH
+  RUN_ID=first TEAM_JOBS=2 "$copy/tests/run" shellcheck --changed base >"$BATS_TEST_TMPDIR/first.out" 2>&1 3>&- &
+  first=$!
+  for ((i = 0; i < 300; i++)); do
+    [[ -e $STUB_CALLS/overlap ]] && break
+    sleep 0.1
+  done
+  [[ -e $STUB_CALLS/overlap ]]
+  RUN_ID=second TEAM_JOBS=2 "$copy/tests/run" shellcheck --changed base >"$BATS_TEST_TMPDIR/second.out" 2>&1 3>&- &
+  second=$!
+  wait "$first"
+  wait "$second"
+  assert_equal "$(awk '$2 != last { print $2; last = $2 }' "$STUB_CALLS/overlap" | paste -sd' ' -)" "first second"
+  assert_equal "$(grep -c '^start' "$STUB_CALLS/overlap")" 8
+}
+
+# The count at once is team-capacity jobs' (3 here, with four scripts to check), not nproc and not
+# the number of scripts.
+@test "tests/run shellcheck checks as many scripts at once as team-capacity jobs says" {
+  local copy=$BATS_TEST_TMPDIR/copy
+  shellcheck_checkout "$copy"
+  rm -f "$copy/bin/team-capacity"
+  ln "$(shared tests-run-shellcheck-capacity <<<$'#!/usr/bin/env bash\n[[ $1 == jobs ]] && echo 3')" "$copy/bin/team-capacity"
+  heavy_logging_stub "$copy"
+  touch_zzlib "$copy"
+  cat >"$STUB_FIXTURES/shellcheck.sh" <<'SH'
+if [[ ${!#} == --version ]]; then echo 'version: 9.9.9'; exit 0; fi
+echo "start" >>"$STUB_CALLS/active"
+sleep 0.5
+echo "end" >>"$STUB_CALLS/active"
+SH
+  run -0 env -u TEAM_JOBS "$copy/tests/run" shellcheck --changed base
+  assert_equal "$(awk '/start/ { n++ } /end/ { n-- } n > max { max = n } END { print max }' "$STUB_CALLS/active")" 3
+}
+
+# One or two scripts are never more than two checks, and a lock's wait, behind a suite or a gate's
+# end-to-end run, would cost more than they do, so they run at once; three or more wait for the lock,
+# which names the run it holds for.
+@test "tests/run shellcheck waits for the heavy-run lock for three scripts or more, not for one or two" {
+  local copy=$BATS_TEST_TMPDIR/copy
+  shellcheck_checkout "$copy"
+  heavy_logging_stub "$copy"
+  echo '# changed' >>"$copy/bin/team-zzdelta"
+  TEAM_JOBS=4 run -0 "$copy/tests/run" shellcheck --changed base
+  [[ ! -e $STUB_CALLS/team-heavy ]]
+  echo '# changed' >>"$copy/bin/team-zzgamma"
+  TEAM_JOBS=4 run -0 "$copy/tests/run" shellcheck --changed base
+  [[ ! -e $STUB_CALLS/team-heavy ]]
+  echo '# changed' >>"$copy/bin/lib/zzmid.sh"
+  TEAM_JOBS=4 run -0 --separate-stderr "$copy/tests/run" shellcheck --changed base --list
+  assert_equal "$output" $'bin/lib/zzmid.sh\nbin/team-zzdelta\nbin/team-zzgamma'
+  TEAM_JOBS=4 run -0 "$copy/tests/run" shellcheck --changed base
+  assert_contains "$(<"$STUB_CALLS/team-heavy")" "--kind tests-run -- $copy/tests/run shellcheck --changed base"
+  assert_equal "$(grep -c '^shellcheck 9.9.9' <<<"$output")" 1
+  assert_equal "$(wc -l <"$STUB_CALLS/team-heavy")" 1
 }
 
 # A changed script is checked alone, never the script that runs it, committed since the base or in

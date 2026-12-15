@@ -424,7 +424,7 @@ fn read_head(client: &mut UnixStream, most: usize) -> Option<(String, Vec<u8>)> 
         }
         match client.read(&mut chunk) {
             Ok(0) | Err(_) => return None,
-            Ok(count) => read.extend_from_slice(&chunk[..count]),
+            Ok(count) => read.extend(chunk.iter().take(count)),
         }
     }
 }
@@ -451,7 +451,12 @@ fn tunnel(
 fn carry(mut from: impl Read, mut to: impl Write, shared: &Shared) {
     let mut chunk = vec![0; CHUNK];
     while let Ok(count) = from.read(&mut chunk) {
-        if count == 0 || !shared.may_pass(count) || to.write_all(&chunk[..count]).is_err() {
+        if count == 0
+            || !shared.may_pass(count)
+            || chunk
+                .get(..count)
+                .is_none_or(|read| to.write_all(read).is_err())
+        {
             return;
         }
     }
