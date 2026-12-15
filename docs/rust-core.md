@@ -741,16 +741,17 @@ At each start on a machine that holds the lease or where no lease is known yet, 
 
 ### Fetchers
 
-- **Purpose**: the content behind a link Daniel shares, by its kind, so the link inbox names no site or tool.
-- **Operations**: `kind`, the kind of link the adapter reads; `capability`, what this machine can do for that kind and what it lacks; `fetch`, one link into text and a short record, sandboxed, with no login anywhere.
+- **Purpose**: the content behind a link Daniel shares, its text and its pictures, by its kind, so the link inbox names no site or tool.
+- **Operations**: `kind`, the kind of link the adapter reads; `capability`, what this machine can do for that kind and what it lacks; `fetch`, one link into text and a short record, sandboxed, with no login anywhere; `look`, a video's frames at named moments or the times its picture changes, which a kind with no video refuses.
 - **Adapters**: `fetch-sites`, one adapter per kind, built ahead of the core (H335) by T782: reels, web pages, papers, YouTube videos and GitHub repositories; Linux alone.
   `team fetch` runs them with no `teamd`, and refuses every role but the assistant and the coordinator ([ADR 0023](adr/0023-a-fetch-runs-in-bubblewrap-with-one-checked-way-out.md) holds the sandbox).
   Before a reel or a video, at most once in 24 hours, yt-dlp updates itself from its signed releases, inside the sandbox (T782 Q2): a newer one is used only when its signature, its sha256 and the version it prints all hold, and else the one in place stays.
-- **The fake**: `FakeFetcher`, canned answers: a text, hostile text, a login wall or a private address; a tool can be taken from it, and it keeps the arguments its stages would have had.
-- **The contract tests**: a fetched text is never empty; a login wall is refused; a private address is refused; a missing tool makes the fetch unavailable and is in the capability; hostile text comes back as plain text and in no stage's arguments.
+  T812 gives the reel and the video `look`, as `team fetch --at` and `--changes`, and an image leaves the sandbox as raw pixels, from which `fetch-sites` writes the PNG ([ADR 2026-12-14-an-image-leaves-a-fetchs-sandbox-as-raw-pixels](adr/2026-12-14-an-image-leaves-a-fetchs-sandbox-as-raw-pixels.md)).
+- **The fake**: `FakeFetcher`, canned answers: a text, hostile text, a login wall or a private address; a tool can be taken from it, and it keeps the arguments its stages would have had; its look gives a canned frame a moment, or `0:00` as its one change, for a reel or a video.
+- **The contract tests**: a fetched text is never empty; a login wall is refused; a private address is refused; a missing tool makes the fetch unavailable and is in the capability; hostile text comes back as plain text and in no stage's arguments; a look gives an image or a change, or fails, and never succeeds with neither, and a kind with no video refuses it.
 - **The capabilities report**: each kind as whole, caption alone or none, with the tools it lacks and whether `team fetch --install` brings each; for a reel it does not check `curl`, which a share link needs.
   It also says yt-dlp's version and when its newest release was last looked for.
-- **Known gaps**: a site that cannot be fetched without a login, for which Daniel pastes the text; macOS has no sandbox for a fetch, so it fetches nothing; text shown only as a picture is not read.
+- **Known gaps**: a site that cannot be fetched without a login, for which Daniel pastes the text; macOS has no sandbox for a fetch, so it fetches nothing; the text in an image is read by the assistant and by no program; a photo post's pictures are not read yet, which its `missing` line says; small text over moving footage may not be in the list of changes.
 
 ### The API and its doors
 
@@ -826,6 +827,7 @@ Step 7 also confirms `team-guard`, which takes `serde_json`, and `quint-connect`
 T763 confirms `comment-check`, and the dependencies `tree-sitter` with the grammars `tree-sitter-rust`, `tree-sitter-python`, `tree-sitter-typescript`, `tree-sitter-javascript`, `tree-sitter-html` and `tree-sitter-css`, and `toml` (T763 spec).
 Step 5a confirms `toml` for `team-model`, which reads `projects.toml` and `models.toml` and embeds the rule registry's files, and gives `team-cli` its three commands that read the config and the checkout themselves, `team project`, `team models` and `team check`, which take `team-model`, `team-vcs`, `vcs-github` and `comment-check` among the dependencies the table names.
 T782 confirms `team-fetch` and its adapter crate `fetch-sites`, built ahead of the core, and the dependency `url`, with which `team-fetch` reads a link (T782 spec).
+T812 confirms the dependency `png`, with which `fetch-sites` writes an image ([ADR 2026-12-14-an-image-leaves-a-fetchs-sandbox-as-raw-pixels](adr/2026-12-14-an-image-leaves-a-fetchs-sandbox-as-raw-pixels.md)).
 `team-api` holds the help levels every command answers, so `teamd` and `team` print the same brief and full help in text or JSON.
 
 A port's trait, its types, its fake and its contract suite live in the port's own crate, which names no outside system.
@@ -1531,7 +1533,7 @@ The config in `bin/lib/` is in the library's table above; this table holds the r
 | `~/.config/agent-team/confine/` | the machine | `harness-claude-code` | `harness`, `platform` | 5c | Each confined session's roots, write set and wrappers |
 | `~/.local/state/agent-team/` | the machine | `team-platform` (paths), `teamd` | `platform` | 3 | The machine's state: the lease, the health record, `teamd`'s lock, its log, the torn ledger lines it cut (`ledger-torn-*`) and the `heartbeat-enabled` flag, the doors' tokens in `doors/`, `door-discord`'s log in `door-discord/`, quota readings, locks |
 | `~/.local/state/agent-team/nightly-suite/` | the machine | `teamd` | `platform` | 5c | A declared metric: each night's record and log, written by `bin/lib/nightly-suite`, which removes those older than 14 nights, and while a run goes its note of what it started, which it removes as it ends, or its `step` once the run has died |
-| `~/.local/state/agent-team/fetches/` | the machine | `team-cli`, `fetch-sites` | `fetch` | - | A cache: what each link gave `team fetch`, kept 90 days; its `log.jsonl` is a declared metric, with no title and no text |
+| `~/.local/state/agent-team/fetches/` | the machine | `team-cli`, `fetch-sites` | `fetch` | - | A cache: what each link gave `team fetch`, its images kept 7 days and the rest 90; its `log.jsonl` is a declared metric, with no title and no text |
 | `~/.local/state/agent-team/fetch/` | the machine | `fetch-sites` | `fetch` | - | The fetcher's locks, `instagram.lock`, `speech.lock` and `yt-dlp.lock`; `instagram.last`, the time of the last request to Instagram; and `yt-dlp.last`, when yt-dlp's newest release was last looked for |
 | `~/.local/share/agent-team/fetch/` | the machine | `fetch-sites` | `fetch` | - | The fetcher's tools, each pinned by version and sha256, which `team fetch --install` puts in place; yt-dlp's later releases; and `yt-dlp.versions`, which names the one taken last and the one before it, each with its sha256 |
 | `~/.config/systemd/user/agent-team-teamd.service` | the machine | `team-platform-linux` | `platform` | 3 | The service's unit, written by `teamd service install` |
@@ -1757,5 +1759,6 @@ An id is a hand-off or a task of the team home, with the answer's own label wher
 | T785 | A Linux session's whole process enters its domain through Claude Code's launcher at step 8a, and the file tools' path check stays beside it | - | [Ports and adapters](#ports-and-adapters) |
 | T802 | A start, restart or ensure of `teamd`'s service returns once that service's own process answers on its socket, through one wait in the core on both systems | - | [The engine and its processes](#the-engine-and-its-processes) |
 | T809 spec | An act's key is on its ledger line, and a post that may have gone is never posted again | - | [Effects and failure](#effects-and-failure) |
+| T812 spec | An image leaves a fetch's sandbox as raw pixels, and the dependency `png` | - | [ADR 2026-12-14-an-image-leaves-a-fetchs-sandbox-as-raw-pixels](adr/2026-12-14-an-image-leaves-a-fetchs-sandbox-as-raw-pixels.md) |
 
 <!-- /data: decisions -->

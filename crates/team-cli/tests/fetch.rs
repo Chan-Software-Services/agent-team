@@ -186,6 +186,106 @@ fn a_link_the_fetcher_never_reads_is_refused_before_anything_starts() {
 }
 
 #[test]
+fn a_malformed_list_of_times_exits_2_with_the_specs_words() {
+    let eleven = (1..=11)
+        .map(|second| format!("0:{second:02}"))
+        .collect::<Vec<_>>();
+    let eleven = eleven.join(",");
+    for times in [
+        "12",
+        "1:60",
+        "0:12.5",
+        "0:12, 0:47",
+        " 0:12",
+        "",
+        ",",
+        eleven.as_str(),
+    ] {
+        let machine = Machine::new();
+        let (code, stdout, stderr) = said(&machine.run(&[REEL, "--at", times]));
+        assert_eq!(
+            (code, stdout.as_str()),
+            (Some(2), ""),
+            "{times:?}: {stderr}"
+        );
+        assert!(
+            stderr.contains("give 1 to 10 times, as 0:12,1:04:30"),
+            "{times:?}: {stderr}"
+        );
+        assert_eq!(entries(&machine.at("home")), [""; 0], "{times:?}");
+    }
+}
+
+#[test]
+fn a_look_needs_a_link_and_the_video_needs_a_look() {
+    for line in [
+        &["--at", "0:12"][..],
+        &["--capabilities", "--at", "0:12"],
+        &["--install", "--at", "0:12"],
+        &["--stats", "--at", "0:12"],
+        &[REEL, "--at", "0:12", "--changes"],
+        &[REEL, "--video", "2"],
+        &["--video", "2"],
+        &[REEL, "--at", "0:12", "--video", "0"],
+        &[REEL, "--at", "0:12", "--video", "x"],
+        &["--changes"],
+        &["--capabilities", "--changes"],
+        &["--install", "--changes"],
+        &["--stats", "--changes"],
+        &[REEL, "--changes", "--video", "0"],
+        &[REEL, "--changes", "0:12"],
+    ] {
+        let machine = Machine::new();
+        let (code, stdout, stderr) = said(&machine.run(line));
+        assert_eq!((code, stdout.as_str()), (Some(2), ""), "{line:?}: {stderr}");
+        assert!(stderr.starts_with("error: "), "{line:?}: {stderr}");
+        assert_eq!(entries(&machine.at("home")), [""; 0], "{line:?}");
+    }
+}
+
+#[test]
+#[cfg(target_os = "linux")]
+fn a_look_at_a_kind_with_no_video_is_refused_before_the_sandbox_starts() {
+    for (link, noun) in [
+        ("https://arxiv.org/abs/2401.00001", "paper"),
+        ("https://github.com/example/kettles", "repository"),
+        ("https://example.com/kettles", "web page"),
+    ] {
+        for look in [&["--at", "0:12"][..], &["--changes"]] {
+            let machine = Machine::new();
+            assert_eq!(
+                said(&machine.run(&[&[link][..], look].concat())),
+                refused(
+                    1,
+                    &format!(
+                        "frames come from a reel or a YouTube video, and this link is a {noun}"
+                    )
+                ),
+                "{link} {look:?}"
+            );
+            let [logged] = &machine.logged()[..] else {
+                panic!("{:?}", machine.logged());
+            };
+            assert_eq!(logged["result"], json!("no_video"), "{link}");
+            assert_eq!(entries(&machine.fetches()), ["log.jsonl"], "{link}");
+        }
+    }
+    for line in [
+        &[REEL, "--at", "0:12,0:47", "--video", "2"][..],
+        &[REEL, "--changes", "--video", "2", "--json"],
+        &["https://youtu.be/C0ffee12345", "--changes"],
+    ] {
+        let machine = Machine::new();
+        let (code, _, stderr) = said(&machine.run(line));
+        assert_eq!(code, Some(75), "{line:?}: {stderr}");
+        assert!(
+            stderr.starts_with("the sandbox does not start here"),
+            "{line:?}: {stderr}"
+        );
+    }
+}
+
+#[test]
 #[cfg(target_os = "linux")]
 fn every_kind_of_link_is_read_in_the_sandbox() {
     for (link, kind) in [
