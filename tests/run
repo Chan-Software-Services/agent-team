@@ -302,10 +302,12 @@ changed_scripts() {
     }' | LC_ALL=C sort
 }
 
-# The paths --changed starts from (see the header), one per line, relative to the checkout.
+# The paths --changed starts from (see the header), one per line, relative to the checkout. It
+# returns the status of a failing git diff (a base with no merge base with HEAD, say) before it
+# lists the working tree, so its callers' || return 1 fail the run on an unread change.
 changed_paths() {
   local entry
-  git -C "${root:?}" diff --name-only --no-renames "$base...HEAD"
+  git -C "${root:?}" diff --name-only --no-renames "$base...HEAD" || return
   while IFS= read -r -d '' entry; do
     echo "${entry:3}"
     # A rename or copy's entry is followed by its source's path.
