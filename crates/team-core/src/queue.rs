@@ -71,8 +71,15 @@ pub struct End {
     pub ts: String,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Reviewed {
+    pub ts: String,
+    pub handoff: Option<String>,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct Queue {
+    reviewed: Option<Reviewed>,
     proposals: Proposals,
     fields: HashMap<ProposalId, Fields>,
     named: HashSet<BodyHash>,
@@ -87,6 +94,11 @@ impl Queue {
     #[must_use]
     pub fn new() -> Queue {
         Queue::default()
+    }
+
+    #[must_use]
+    pub fn reviewed(&self) -> Option<&Reviewed> {
+        self.reviewed.as_ref()
     }
 
     #[must_use]
@@ -231,6 +243,12 @@ impl Queue {
     }
 
     pub(crate) fn apply(&mut self, event: &Event) -> Option<Result<ProposalState, Error>> {
+        if let EventKind::QueueReviewed(reviewed) = &event.kind {
+            self.reviewed = Some(Reviewed {
+                ts: event.ts.as_str().to_owned(),
+                handoff: reviewed.handoff.clone(),
+            });
+        }
         let applied = self.proposals.apply(event)?;
         if applied.is_ok() {
             self.take(event);

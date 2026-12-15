@@ -267,6 +267,31 @@ fn the_ready_ones_are_ranked_and_the_waiting_opened_unranked_and_taken_ones_show
 }
 
 #[test]
+fn the_latest_queue_review_is_kept_with_its_time_and_hand_off() {
+    let mut ledger = Ledger::new();
+    assert_eq!(ledger.replay.queue.reviewed(), None);
+    ledger.event(
+        "team",
+        "queue-reviewed",
+        "2026-11-01T10:00:00Z",
+        &json!({"handoff": "H7"}),
+    );
+    ledger.event("team", "queue-reviewed", "2026-11-08T10:00:00Z", &json!({}));
+    let reviewed = ledger.replay.queue.reviewed().expect("a review");
+    assert_eq!(reviewed.ts, "2026-11-08T10:00:00Z");
+    assert_eq!(reviewed.handoff, None);
+    ledger.event(
+        "team",
+        "queue-reviewed",
+        "2026-11-09T10:00:00Z",
+        &json!({"handoff": "H9"}),
+    );
+    let reviewed = ledger.replay.queue.reviewed().expect("a review");
+    assert_eq!(reviewed.ts, "2026-11-09T10:00:00Z");
+    assert_eq!(reviewed.handoff.as_deref(), Some("H9"));
+}
+
+#[test]
 fn an_empty_queue_is_its_header_alone() {
     assert_eq!(Ledger::new().view().text(), HEADER);
 }
