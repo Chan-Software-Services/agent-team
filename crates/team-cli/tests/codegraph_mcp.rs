@@ -1,10 +1,6 @@
 #![cfg(test)]
 #![cfg(unix)]
 
-//! `team codegraph-mcp` run as a built binary, with a stub shell script for CodeGraph.
-//! The stub appends one line to a log for each run: its subcommand, pid, working directory,
-//! telemetry variables and arguments, then answers as the fixture files of its subcommand say.
-
 use std::fs;
 use std::io::{BufRead, BufReader, Write};
 use std::os::unix::fs::PermissionsExt;

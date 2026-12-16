@@ -1,11 +1,3 @@
-//! `team codegraph-mcp`: a stdio MCP server that stands in for CodeGraph's own.
-//! Its one tool, `codegraph_explore`, runs `codegraph sync` and then `codegraph explore` afresh
-//! for each call, since CodeGraph's own server holds a database connection a second server in the
-//! same worktree would fight over.
-//! The reader thread answers everything but a `tools/call` at once and queues each call; one
-//! worker runs the calls in arrival order, so a cancel or the end of the input reaches the step
-//! that is running.
-
 use std::collections::VecDeque;
 use std::fs;
 use std::io::{BufRead, Write};
@@ -30,19 +22,14 @@ const TOOL_DESCRIPTION: &str = "Find and understand code before grep, find or re
 
 const GO_ON: &str = "Go on with grep and reads.";
 
-/// The most bytes of CodeGraph's answer a call returns.
 const ANSWER_MAX: usize = 200_000;
 
-/// The longest reason a failed step gives, in characters.
 const REASON_MAX: usize = 300;
 
-/// What a call with less than this left, after waiting behind others, does not start.
 const LEAST_LEFT: Duration = Duration::from_secs(5);
 
-/// What the sync leaves of a call's time for its explore.
 const KEPT_FOR_EXPLORE: Duration = Duration::from_secs(15);
 
-/// A step shorter than this is not run: a sync is skipped, an explore gets this much.
 const LEAST_STEP: Duration = Duration::from_secs(1);
 
 pub struct Settings {
@@ -54,8 +41,6 @@ pub struct Settings {
 }
 
 impl Settings {
-    /// The settings, refusing a worktree or program that is not an absolute path, or a worktree
-    /// that is not a directory.
     pub fn checked(
         worktree: PathBuf,
         program: PathBuf,
@@ -145,7 +130,6 @@ impl<W: Write> Shared<W> {
         }
     }
 
-    /// The next call to run, with the flag that stops it, or `None` once the input has ended.
     fn take(&self) -> Option<(Call, Arc<AtomicBool>)> {
         let mut queue = locked(&self.queue);
         loop {
@@ -179,7 +163,6 @@ impl<W: Write> Shared<W> {
     }
 }
 
-/// Serves the requests `input` holds until it ends, answering on `output`.
 pub fn serve<W: Write + Send>(
     platform: &(dyn Platform + Send + Sync),
     settings: &Settings,
@@ -295,16 +278,13 @@ fn work<W: Write>(
     }
 }
 
-/// How one step of a call ended.
 enum Step {
     Ended {
         status: ExitStatus,
         stdout: String,
         stderr: String,
     },
-    /// It was stopped, by its limit or by a cancel.
     Stopped,
-    /// It was not started, or its end could not be read; the words say why.
     Unrunnable(String),
 }
 
@@ -455,7 +435,6 @@ fn step(
     }
 }
 
-/// An error's words as `<program>: <cause>` when it is a spawn failure.
 fn cause_of(error: &Error) -> String {
     if let team_model::error::Reason::Platform(PlatformReason::SpawnFailed { program, cause }) =
         &error.reason
@@ -465,7 +444,6 @@ fn cause_of(error: &Error) -> String {
     error.reason.to_string()
 }
 
-/// The root of a call: its `projectPath`, taken from the worktree when relative, else the worktree.
 fn root_of(worktree: &Path, arguments: &Value) -> PathBuf {
     let Some(path) = arguments
         .get("projectPath")
@@ -489,8 +467,6 @@ fn root_of(worktree: &Path, arguments: &Value) -> PathBuf {
     root
 }
 
-/// The last line of `stderr` that has words, with escape sequences removed and cut to
-/// [`REASON_MAX`] characters, else the status' exit.
 fn reason(stderr: &str, status: &ExitStatus) -> String {
     let stripped = strip_escapes(stderr);
     match stripped
@@ -529,7 +505,6 @@ fn strip_escapes(words: &str) -> String {
     kept
 }
 
-/// `answer`, or its first [`ANSWER_MAX`] bytes cut on a character boundary and a line saying so.
 fn cut(answer: &str) -> String {
     if answer.len() <= ANSWER_MAX {
         return answer.to_owned();

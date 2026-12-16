@@ -1036,9 +1036,7 @@ fn run(
                 std::time::Duration::from_secs(explore_seconds),
             )?;
             let platform = shared_platform(os)?;
-            // The worker thread writes answers while this thread holds the locks main took on
-            // stdout and stderr, so the server writes to its own duplicate of stdout's descriptor.
-            let stdout = io::stdout()
+            let own_stdout_for_the_worker_thread = io::stdout()
                 .as_fd()
                 .try_clone_to_owned()
                 .map(std::fs::File::from)
@@ -1047,7 +1045,7 @@ fn run(
                 platform.as_ref(),
                 &settings,
                 &mut io::BufReader::new(stdin),
-                stdout,
+                own_stdout_for_the_worker_thread,
             )
             .map(|()| 0)
             .map_err(ClientError::from)

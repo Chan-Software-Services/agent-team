@@ -1,7 +1,3 @@
-//! The framing both stdio MCP servers share: a request read from a line, the standard answers and
-//! an answer written as one line.
-//! `team mcp` and `team codegraph-mcp` differ in their one tool and in how a `tools/call` runs.
-
 use std::io::{BufRead, Write};
 use std::path::PathBuf;
 
@@ -10,15 +6,12 @@ use team_model::error::{Error, FileAction, PlatformReason};
 
 pub const PROTOCOL: &str = "2025-06-18";
 
-/// A request or notification as the line holds it.
 pub struct Request {
-    /// `None` for a notification, which is answered nothing.
     pub id: Option<Value>,
     pub method: Option<String>,
     pub params: Value,
 }
 
-/// A line that parses into a request, or the parse-error answer for one that does not.
 pub fn parse(line: &str) -> Result<Request, Value> {
     let request: Value = serde_json::from_str(line)
         .map_err(|cause| failure(&Value::Null, -32700, &format!("parse error: {cause}")))?;
@@ -32,7 +25,6 @@ pub fn parse(line: &str) -> Result<Request, Value> {
     })
 }
 
-/// The next line that is not blank, or `None` at the end of the input.
 pub fn next_line(input: &mut dyn BufRead) -> Result<Option<String>, Error> {
     let mut line = String::new();
     loop {
@@ -49,7 +41,6 @@ pub fn next_line(input: &mut dyn BufRead) -> Result<Option<String>, Error> {
     }
 }
 
-/// One answer as one line, flushed.
 pub fn write_answer(output: &mut dyn Write, answer: &Value) -> Result<(), Error> {
     let mut line = answer.to_string();
     line.push('\n');
@@ -67,12 +58,10 @@ pub fn failure(id: &Value, code: i64, message: &str) -> Value {
     json!({"jsonrpc": "2.0", "id": id, "error": {"code": code, "message": message}})
 }
 
-/// A tool's answer: one text item.
 pub fn text(words: &str, error: bool) -> Value {
     json!({"content": [{"type": "text", "text": words}], "isError": error})
 }
 
-/// What `initialize` answers: the client's protocol version back, or this one's.
 pub fn initialize(params: &Value, name: &str, instructions: Option<&str>) -> Value {
     let mut answer = json!({
         "protocolVersion": params
