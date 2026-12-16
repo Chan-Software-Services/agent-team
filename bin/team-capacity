@@ -218,7 +218,7 @@
 #          (team-quota status --json's object, or null when it could not be read), quota_error (why,
 #          or null)}. What is reserved, by part (the estimates are costs'):
 #            sessions_use     each live team session of the newest reading past its admission
-#                             window, at its use (its scope's working set, RAM only);
+#                             window, at its use (its scope's working set plus swap);
 #            spike_allowance  one for the team, the largest of those sessions' estimates less
 #                             their use, at 0 at least, and 0 with none past its window;
 #            admissions       each admission of the last 10 minutes but a heavy run's, at its

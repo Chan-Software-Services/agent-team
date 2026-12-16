@@ -656,7 +656,7 @@ The plan's usage windows are the provider port's, not the harness's.
 The guard input contract is the team's own documented format: `tool_name`, `tool_input`, `cwd`, `session_id` and `hook_event_name`, with the role and the task in the environment.
 Each harness's hook entry is an adapter of it; `bin/lib/opencode-guard.js` already renders a bash call into its `tool_name`, `tool_input` and `cwd`, with no role or task.
 
-The launch's built-in MCP servers are one table in `team-model`: `team mcp` for every work session, and CodeGraph's read-only server, always loaded, for a planner, builder or reviewer whose worktree holds a built index, both rendered by the adapter's render-config (H264) (H265).
+The launch's built-in MCP servers are one table in `team-model`: `team mcp` for every work session, and CodeGraph's read-only server, always loaded, for a planner, builder or reviewer whose worktree holds a built index, launched as CodeGraph's bundled launcher in the worktree, with its liveness watchdogs off and a 120-second limit on each call, both rendered by the adapter's render-config (H264) (H265).
 The search reminder is the adapter's hook `team hook codegraph-reminder`, which adds a line to a recursive search of an indexed worktree, refuses nothing, and passes on any failure, a stale binary included.
 `team uptake codegraph`, through the API's `uptake`, counts the sessions' CodeGraph calls from read-transcript's tool calls.
 
@@ -1060,6 +1060,8 @@ Each row names the requirement and the step that builds it, and its note names t
 | 5c | A launch resolves its toolkits' `requires` | T764 ticket 03 |
 | 5c | `need-toolkit` opens an attention item, of the kind 5b builds, that the engine checks first; a built-in server never replaces a toolkit's in silence | T764 ticket 03 |
 | 5c | While a Mac holds the team, the bats suite runs on it each night, since CI runs it on Linux alone, and a night that did not pass is an item on the coordinator's list | Kept: T780's `bin/lib/nightly-suite`; at 5c, whose oracle is a replaced script's bats cases, since it runs effects and waits |
+| 5c | A cgroup's memory use is its working set plus its swap (memory.swap.current), a process's its proportional set size plus its proportional swap; the budget stays a share of RAM, and admission, the stow plan, the learned costs (measure footprint) and the statuses read that use, while the slice's MemoryHigh is held against the working set alone | Kept: T883 |
+| 5c | Every process in the team's slice runs at oom_score_adj 1000, raised by each placement and the heartbeat's sweep, and the gate daemon's unit sets OOMScoreAdjust=1000 | Kept: T883 |
 | 5c, 5d | Every git operation in a task worktree takes the worktree's git directory from the repository's own record, never from the worktree's .git file, and a launch, a hand-off, a slot's reuse and a close refuse a worktree whose .git file names another | Kept: T714 |
 | 5d | Several merges land at once, and the code checkout follows the base only when no merge is landing | Kept: T729 |
 | 5d | A PR the merge queue merges although the checks of its own trial commit failed is said so, naming the failed jobs and their links, in the landing's result and again as the merge run ends, and the coordinator opens a fix task at once | Kept: T749's `merged-over-failure` in `bin/team-land` and `bin/team-merge` |
