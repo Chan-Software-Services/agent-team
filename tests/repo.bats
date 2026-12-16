@@ -326,6 +326,17 @@ B/X: its moves end in a cycle'
   assert_equal "${missing[*]}" ""
 }
 
+# No commit message or pull request body the team writes carries Claude Code's attribution, so the
+# settings file of a session that can commit or open a pull request (a worker's, the coordinator's, the
+# assistant's) and of the gate's Claude sets both lines to "".
+@test "the worker, coordinator, assistant and gate settings files turn off the commit and pull request attribution" {
+  local file
+  for file in settings/worker.json coordinator.settings.json assistant.settings.json bin/lib/gate-claude-settings.json; do
+    jq -e '.attribution.commit == "" and .attribution.pr == ""' "$REPO_ROOT/$file" >/dev/null ||
+      { echo "$file does not set attribution.commit and attribution.pr to \"\"" >&2; return 1; }
+  done
+}
+
 # The refusal probe's data, bin/lib/probe.json, held to the probed roles' settings (the worker
 # roles' and the assistant's), so a deny rule or a PreToolUse hook added to them is either probed
 # live by `team-load-check --probe` or says why it is not.

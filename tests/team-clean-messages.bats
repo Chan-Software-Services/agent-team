@@ -82,6 +82,9 @@ attributed=$'feat: two\n\nBody line.\n\nCo-Authored-By: Claude Opus 5.5 <noreply
     'Generated with Claude Code' \
     '🤖 Generated with [Claude Code](https://claude.com/claude-code)' \
     '  generated with claude code (https://claude.ai/code)' \
+    '🤖 Generated with [Claude Code](https://claude.com/claude-code) (42% 3-shotted by claude-opus-5-5, 2 memories recalled)' \
+    '🤖 Generated with [Claude Code](https://claude.com/claude-code) (42% 3-shotted by claude-opus-5-5)' \
+    'Generated with Claude Code (see the docs) and more' \
     'This change was generated with Claude Code help.' \
     'Claude-Session is mentioned here.')
   library attribution_lines "$text"
@@ -95,7 +98,9 @@ attributed=$'feat: two\n\nBody line.\n\nCo-Authored-By: Claude Opus 5.5 <noreply
     'claude-session: abc123' \
     'Generated with Claude Code' \
     '🤖 Generated with [Claude Code](https://claude.com/claude-code)' \
-    '  generated with claude code (https://claude.ai/code)')"
+    '  generated with claude code (https://claude.ai/code)' \
+    '🤖 Generated with [Claude Code](https://claude.com/claude-code) (42% 3-shotted by claude-opus-5-5, 2 memories recalled)' \
+    '🤖 Generated with [Claude Code](https://claude.com/claude-code) (42% 3-shotted by claude-opus-5-5)')"
 }
 
 @test "the matcher strips the lines and the blank lines they leave at the end, nothing else" {
