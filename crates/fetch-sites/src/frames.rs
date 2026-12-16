@@ -110,9 +110,9 @@ fn frames(moments: &Moments, stills: &Stills<'_>) -> Result<Looked, Failure> {
             Failure::NoFrame
         });
     }
-    let times = images.iter().map(|image| {
-        let Shows::At(at) = image.shows;
-        at
+    let times = images.iter().filter_map(|image| match image.shows {
+        Shows::At(at) => Some(at),
+        Shows::Picture { .. } => None,
     });
     Ok(Looked {
         text: listed("Frames at:", times)?,

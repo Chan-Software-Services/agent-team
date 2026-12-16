@@ -248,8 +248,8 @@ usage/home-pc/time/2026-10-26.jsonl"
 # A record file at the team home's root that must hold across machines is in every list that
 # keeps it: the records, which both commits that carry it there (team-checkpoint's last and
 # team-handoff's) take whole, naming no paths of their own, and LAYOUT.md's table of the team home.
-# team-checkpoint's first commit, of the ledger files by name, is a command substitution, never
-# one of these lines.
+# team-checkpoint's first commit, of the ledger files by name, is a call inside a brace group on
+# one line, never one of these lines.
 @test "the ledger, the level record, the drill record and the waiting list's two files are records, committed by team-checkpoint and team-handoff, and in LAYOUT.md's table" {
   local file script calls
   for script in team-checkpoint team-handoff; do
@@ -2526,9 +2526,10 @@ Bash(@TEAM_CODE@/bin/team-ci-wait *)'
   if denied settings/reviewer.json "$REPO_ROOT/bin/team-ci-wait https://github.com/me/shop/pull/5"; then return 1; fi
 }
 
-@test "the builder's allow rules are the CI wait a worker may run by hand, the CI run of its branch with its reruns and cancels, and marking a PR ready" {
+@test "the builder's allow rules are the CI wait a worker may run by hand, the CI run of its branch with its reruns and cancels, the check of its own task's tickets, and marking a PR ready" {
   assert_equal "$(jq -r '.permissions.allow[]' "$REPO_ROOT/settings/builder.json")" 'Bash(@TEAM_CODE@/bin/team-ci-wait *)
 Bash(@TEAM_CODE@/bin/team-ci-run *)
+Bash(@TEAM_CODE@/bin/team-tickets @TASK@ --check)
 Bash(gh run rerun *)
 Bash(gh-axi run rerun *)
 Bash(gh run cancel *)

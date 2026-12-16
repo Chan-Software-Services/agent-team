@@ -3,6 +3,7 @@
     "allow": [
       "Bash(@TEAM_CODE@/bin/team-ci-wait *)",
       "Bash(@TEAM_CODE@/bin/team-ci-run *)",
+      "Bash(@TEAM_CODE@/bin/team-tickets @TASK@ --check)",
       "Bash(gh run rerun *)",
       "Bash(gh-axi run rerun *)",
       "Bash(gh run cancel *)",

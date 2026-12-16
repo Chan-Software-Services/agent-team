@@ -1489,6 +1489,22 @@ merge-default-restored T14 all"
   run_bin -0 team-log --check
 }
 
+@test "branch-renamed's replaces names one of the task's PRs, which the new branch's PR will replace" {
+  opened T14 proj
+  local five=https://github.com/Chan-Software-Services/agent-team/pull/5
+  run_bin -1 team-log T14 branch-renamed project=proj branch=feat/T14-x-fresh "replaces=$five"
+  assert_equal "$output" "team-log: replaces=$five is none of T14's PRs (its pr events), so no branch replaces it"
+  run_bin -0 team-log T14 pr "url=$five" head=a1b2c3d
+  run_bin -1 team-log T14 branch-renamed project=proj branch=feat/T14-x-fresh "replaces=${five/5/6}"
+  assert_equal "$output" "team-log: replaces=${five/5/6} is none of T14's PRs (its pr events), so no branch replaces it"
+  assert_equal "$(ledger_events | grep -c branch-renamed)" 0
+
+  run_bin -0 team-log T14 branch-renamed project=proj branch=feat/T14-x-fresh "replaces=$five/"
+  assert_equal "$(tail -n 1 "$TEAM_HOME/ledger.jsonl" | jq -c 'del(.ts, .v, .prev)')" \
+    "{\"task\":\"T14\",\"event\":\"branch-renamed\",\"project\":\"proj\",\"branch\":\"feat/T14-x-fresh\",\"replaces\":\"$five/\"}"
+  run_bin -0 team-log --check
+}
+
 @test "a review logs the count of each finding kind and the guarded areas, in their shapes, or neither" {
   opened_task T14
   run_bin -0 team-log T14 review verdict=pass head=a1b2c3d \

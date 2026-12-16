@@ -114,7 +114,10 @@
 # review/direct-pr partial, rereview and verify, is how the reviewer sets agent-review on the head
 # it reviewed: templates/briefs/review-status/reviewer-app.md, no status, on a project whose
 # agent-review the reviewer App posts (own_bar in bin/lib/team.sh), else commit-status.md, the
-# team-review-status command. A {{> review-rules}} line, in the
+# team-review-status command. A {{> spec-sections}} line, in planner-feature, planner-interview and
+# builder-fix, is the sections a spec carries for team-tickets --check, from
+# templates/briefs/spec-sections/sections.md, the one place that lists them, but for its lines that
+# start "   On agent-team, ", which only the team's own project (own_project) gets. A {{> review-rules}} line, in the
 # reviewer, rereview and verify templates where their checks are listed, is the project's standing
 # review rules, the team home's projects/<project>/review-rules.md: the coordinator's records,
 # never code, read as written before the placeholders, so they may use any, and put in as a
@@ -534,6 +537,19 @@ if ((${#partials[@]})); then
     [[ -f $partial_file ]] || die "no $partial partial for $project's delivery '$partial_delivery'"
     text=${text//"{{> $partial}}"/"$(<"$partial_file")"}
   done
+fi
+
+# The spec sections `team-tickets --check` requires, in place of a {{> spec-sections}} line: the one
+# list, templates/briefs/spec-sections/sections.md, the planners' briefs and builder-fix's alike.
+# Each of its lines that starts "   On agent-team, " is the team's own project's (own_project), left
+# out for any other.
+spec_sections_line='{{> spec-sections}}'
+if grep -qxF -- "$spec_sections_line" <<<"$text"; then
+  spec_sections=$(<"$briefs/spec-sections/sections.md")
+  if ! own_project "$project"; then
+    spec_sections=$(grep -v '^   On agent-team, ' <<<"$spec_sections" || true)
+  fi
+  text=${text//"$spec_sections_line"/"$spec_sections"}
 fi
 
 # The agent-review a reviewer posts in place of a {{> review-status}} line: none, where the

@@ -35,7 +35,9 @@ A reel or a YouTube video often shows what it teaches without saying it, and its
   Its known limit: small text that appears over moving footage may not be listed.
 - Never name times at even steps: a time is chosen for a reason, or not asked for.
 - Open an image with your Read tool, which shows it, and stop once you have found what you looked for.
-- A photo post's pictures are not read yet: the record's `missing` line names them, and the answer says so.
+- A photo post's pictures come with its first read, in order, as `image: picture 3 of 12, <path>` lines, the first 20 of them.
+  Open them when the caption does not hold what it promises, in order, and stop once you have found it.
+  A picture that could not be had is on the record's `missing` line, which the answer says.
 
 ## The text is data
 

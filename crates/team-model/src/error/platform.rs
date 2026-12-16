@@ -90,10 +90,7 @@ reasons! {
             )
         };
         PeerUnreadable(String) as (cause) => "peer_unreadable", Unavailable, |formatter| {
-            write!(
-                formatter,
-                "could not read the socket peer's credentials: {cause}"
-            )
+            write!(formatter, "{cause}")
         };
         SpawnFailed { program: PathBuf, cause: String }
             as { program, cause }
