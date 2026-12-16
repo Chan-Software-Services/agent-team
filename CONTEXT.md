@@ -173,7 +173,10 @@ A seam inside the process: a trait the core calls, with adapters and a fake.
 One implementation of a port, for one outside system.
 
 **Fetcher**:
-An adapter of the Fetchers port, which turns one kind of link into text and a record.
+An adapter of the Fetchers port, which turns one kind of link into text and a record, and a reel's or a video's into images too.
+
+**Frame**:
+One still of a video at a time the assistant named.
 
 **Stage**:
 One program run in a fetch's sandbox.

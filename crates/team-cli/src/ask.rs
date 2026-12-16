@@ -2,7 +2,7 @@ use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
-use serde_json::json;
+use serde_json::{Map, Value, json};
 use team_api::client::{Client, ClientError};
 use team_api::paths::code_dir;
 use team_api::wire::{AnswerAskRequest, AskRequest, PushDue};
@@ -117,11 +117,15 @@ pub fn ask(
     };
     let answer = resend::once(platform, resend, "ask", |client| client.ask(&request))?;
     after("team ask", answer.push.as_ref(), stderr);
-    let mut printed = json!({"task": answer.task, "id": answer.id, "question": answer.question, "ping": answer.ping});
+    let mut printed = Map::new();
+    printed.insert("task".to_owned(), json!(answer.task));
+    printed.insert("id".to_owned(), json!(answer.id));
+    printed.insert("question".to_owned(), json!(answer.question));
+    printed.insert("ping".to_owned(), json!(answer.ping));
     if let Some(item) = answer.item {
-        printed["item"] = json!(item);
+        printed.insert("item".to_owned(), json!(item));
     }
-    Ok(format!("{printed}\n"))
+    Ok(format!("{}\n", Value::Object(printed)))
 }
 
 pub struct Answered {

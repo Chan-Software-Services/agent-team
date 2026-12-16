@@ -1635,7 +1635,7 @@ def pr_review_project($events):
 # head followed so far (team-catch-up logs from as the reviewed head, so a second catch-up names
 # the passed head again; reviewed_head's rule, forward), else reviewed; state the outcome of the
 # latest ci of head on the PR logged after the pass and that catch-up (passed, failed,
-# infrastructure or pending), waiting when none, and waiting again after a failed one once a
+# infrastructure, pending or conflict), waiting when none, and waiting again after a failed one once a
 # builder's done follows it with no pr of the PR at another head between them (the round's
 # answer on the same head: a rerun that passed); since the
 # ts of the latest of the pass, that catch-up, each ci and ci-rerun of head on the PR logged after

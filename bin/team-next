@@ -360,6 +360,20 @@
 #                    back", exit 1; a lease refusal, a run it cannot read, a rerun GitHub refuses
 #                    or a run that does not start: "blocked: <the reason>: <each link>", exit 1,
 #                    nothing logged for that check
+#   conflict         the PR conflicts with its base, so no workflow ran its required checks: once
+#                    team-state shows the PR open at that head (as for passed, a later head the
+#                    moved line, exit 75 when GitHub cannot be read, "<url> is merged: its checks
+#                    no longer matter", exit 0, when merged), logs ci outcome=conflict of the head,
+#                    which ends the wait in the ledger, never ci outcome=failed, with no report and
+#                    no round for checks, then prints the merge base step of the merge line below
+#                    for the PR at the head waited on, never
+#                    team-catch-up or the merge line: the builder-merge-base brief for the holder
+#                    under the mark, else a fresh builder, then a rereview, with "conflicting with
+#                    <base> on GitHub" in place of the behind count for a PR the compare shows not
+#                    behind and "(GitHub reports it conflicting, though the merge is clean here)"
+#                    after it when the merge is clean in the primary checkout; the checks wait of
+#                    the PR (checks_wait) is then in state conflict, so it is no wait to arm and no
+#                    ci-due finding, until a later pass starts one
 #   deadline         logs ci outcome=pending, then "re-arm: the checks of <short> are still
 #                    pending after 90 minutes (<team-ci-wait's text>): run team-next T<n> --ci
 #                    again with Bash run_in_background", exit 75
@@ -753,10 +767,11 @@ merge_line() {
     -r --arg url "${url%/}") || exit 1
   if [[ -n $trial ]]; then
     behind_by=$trial
-  elif ((behind > 0)); then
+  elif ((behind > 0)) || [[ -n ${conflicting:-} ]]; then
     # Whether the reviewed head merges the base cleanly, read in the project's primary checkout once
     # the PR's branch and the base are fetched: clean is team-catch-up's, else the holder's step.
     behind_by="$behind behind $base"
+    ((behind > 0)) || behind_by="conflicting with $base on GitHub"
     if [[ -z $pr_project ]]; then
       behind_by+=" (whether the merge is clean is not known: the PR's repo is no registered project's)"
     else
@@ -770,7 +785,10 @@ merge_line() {
         behind_by+=" (whether the merge is clean is not known: the PR's branch $branch and $base cannot be fetched into $primary: $(grep -m1 . "$fetch_error" || echo "git fetch failed"))"
       elif merged=$(base_merge "$primary" "$live_head" "origin/$base") || rc=$?; ((rc == 0)); then
         # A base with a merge queue tests the PR merged onto what is ahead of it: no catch-up.
-        if [[ $queue == true ]]; then
+        if [[ -n ${conflicting:-} ]]; then
+          # GitHub says it conflicts: a clean merge here is no catch-up's to make, so the builder's step.
+          behind_by+=" (GitHub reports it conflicting, though the merge is clean here)"
+        elif [[ $queue == true ]]; then
           no_catch_up=1
         else
           echo "merge base: $url is $behind_by, and merges it cleanly: run team-catch-up $task, which needs no rereview (step 6)"
@@ -783,7 +801,7 @@ merge_line() {
       fi
     fi
   fi
-  if [[ -n $trial ]] || ((behind > 0)); then
+  if [[ -n $trial ]] || ((behind > 0)) || [[ -n ${conflicting:-} ]]; then
     if [[ -z $caught && -z $no_catch_up ]]; then
       step="merge base: $url is $behind_by, so it merges $base first (step 6):"
       [[ -z $trial ]] || step="merge base: $url $behind_by, so the builder fixes it on the branch (step 6):"
@@ -1057,6 +1075,27 @@ if [[ -n $ci ]]; then
         echo "report $report"
         log_ci failed "failed=$(jq -c '.failures | map({name, class, kind, link, step})' <<<"$ended")"
         round_line "the failed checks $(and_list "$names") of $wait_short in $report"
+        exit 0
+        ;;
+      conflict)
+        # The PR conflicts with its base, so no workflow ran: no failure of its checks, so a ci of
+        # outcome conflict, which ends the wait in the ledger, and the builder's merge-base step in
+        # place of a round, a catch-up or the merge line.
+        review=$wait_review
+        read_state "$wait_project"
+        if [[ $pr_error == true ]]; then
+          echo "${0##*/}: GitHub cannot be read for $pr_url ($pr_reason); run the same command again" >&2
+          exit 75
+        fi
+        if [[ $pr == null ]]; then
+          echo "${0##*/}: $wait_url is merged: its checks no longer matter"
+          exit 0
+        fi
+        same_commit "$live_head" "$wait_head" || moved_line "$live_head"
+        log_ci conflict
+        reviewed=${wait_from:-$live_head}
+        conflicting=1
+        merge_line
         exit 0
         ;;
       deadline)
@@ -1463,7 +1502,7 @@ launch_ticket() {
 # checkpoint (crash), and snapshot, read from the newest resume report ($report, team-resume's,
 # or null) written since that launch, its entry of the ticket's worktree; with none, a worktree
 # not moved here since the launch stayed in place, and one moved has its snapshot unknown.
-relaunch_prog='. as $events
+relaunch_prog='$sessions_f[0] as $sessions | . as $events
   | latest_stowed as $stowed
   | ($report | if . != null and any(.tasks[]?; .task == $task) then . else null end) as $report
   | built_tickets($home) as $built
@@ -1519,7 +1558,7 @@ relaunch() {
   [[ -z $file ]] || report=$(jq -c . "$TEAM_HOME/tasks/$file" 2>/dev/null) || report=null
   machine=$(machine_name) || exit 1
   plan=$(ledger_jq "$relaunch_prog" -c --arg task "$task" --arg machine "$machine" \
-    --argjson running "$running_json" --argjson sessions "$LIVE_SESSIONS" --argjson report "$report" <<<"$(task_event_array "$task")") || exit
+    --argjson running "$running_json" --slurpfile sessions_f <(printf '%s\n' "$LIVE_SESSIONS") --argjson report "$report" <<<"$(task_event_array "$task")") || exit
   [[ -z $plan ]] || mapfile -t entries <<<"$plan"
   for ((i = 0; i < ${#entries[@]}; i++)); do
     entry=${entries[i]}
@@ -2431,7 +2470,7 @@ integrate() {
   busy=$(phase_busy "$launch_project" "$own_phase" "$tickets") || exit
   is_built=$(ledger_jq 'built_tickets($home) | any(.[]; . == $t)' -r --arg t "$ticket" <<<"$events")
   if [[ $is_built == true ]] ||
-    ! jq -e --argjson e "$events" 'any(.events[] | select(.event.event == "ticket-done" and .at != null);
+    ! jq -e --slurpfile e_f <(printf '%s\n' "$events") '$e_f[0] as $e | any(.events[] | select(.event.event == "ticket-done" and .at != null);
       .event.ticket as $t | any($e[.at:][]; .event == "ticket-done" and .ticket == $t and .head != null))' <<<"$held" >/dev/null; then
     ticket_line=$(ledger_jq '[open_worktrees(.[]; $home) | select(.project == $p and (.ticket == $t or .ticket == null))]
       | [(map(select(.ticket == $t)) | last), (map(select(.ticket == null)) | last)]

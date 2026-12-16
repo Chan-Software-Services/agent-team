@@ -3,6 +3,7 @@ use std::thread;
 use std::time::Duration;
 
 use team_fetch::failure::Failure;
+use team_fetch::moment::Moment;
 use team_platform::Platform;
 
 use crate::install;
@@ -168,7 +169,6 @@ impl<'a> Speech<'a> {
                 &[
                     "-l",
                     "auto",
-                    "-nt",
                     "-np",
                     "-sns",
                     "--vad",
@@ -184,7 +184,7 @@ impl<'a> Speech<'a> {
             )
         };
         Ok(self.output(&stage)?.map(|words| {
-            let lines = words.lines().map(str::trim).collect::<Vec<_>>();
+            let lines = words.lines().filter_map(timed).collect::<Vec<_>>();
             lines.join("\n").trim().to_owned()
         }))
     }
@@ -194,6 +194,34 @@ impl<'a> Speech<'a> {
         Ok((ran.ending == Ending::Exited(0))
             .then(|| String::from_utf8_lossy(&ran.output).into_owned()))
     }
+}
+
+fn timed(line: &str) -> Option<String> {
+    let Some((start, words)) = stamped(line) else {
+        return Some(line.trim().to_owned());
+    };
+    let words = words.trim();
+    (!words.is_empty()).then(|| format!("{start} {words}"))
+}
+
+fn stamped(line: &str) -> Option<(Moment, &str)> {
+    let (stamp, words) = line.strip_prefix('[')?.split_once(']')?;
+    let (start, end) = stamp.split_once(" --> ")?;
+    let start = stamp_time(start)?;
+    stamp_time(end)?;
+    Some((start, words))
+}
+
+fn stamp_time(stamp: &str) -> Option<Moment> {
+    let (clock, thousandths) = stamp.split_once('.')?;
+    let mut parts = clock.split(':').map(|part| {
+        let whole = part.len() == 2 && part.bytes().all(|byte| byte.is_ascii_digit());
+        part.parse::<u64>().ok().filter(|_| whole)
+    });
+    let (hours, minutes, seconds) = (parts.next()??, parts.next()??, parts.next()??);
+    let fraction = thousandths.len() == 3 && thousandths.bytes().all(|byte| byte.is_ascii_digit());
+    (parts.next().is_none() && fraction && minutes < 60 && seconds < 60)
+        .then(|| Moment::from_second(hours * 3600 + minutes * 60 + seconds))
 }
 
 fn stage(program: &str, limit: Duration, args: &[&str]) -> Stage {

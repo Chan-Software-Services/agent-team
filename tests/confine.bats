@@ -1312,6 +1312,7 @@ planner,reviewer env CARGO_HOME @SESSION_TMP@/cache/cargo
 planner,reviewer env PIP_CACHE_DIR @SESSION_TMP@/cache/pip
 planner,reviewer env UV_CACHE_DIR @SESSION_TMP@/cache/uv
 planner,reviewer env RUSTC_WRAPPER
+planner,reviewer env SCCACHE_SERVER_UDS @SESSION_TMP@/sccache.sock
 planner,reviewer env CODEGRAPH_TELEMETRY 0
 planner,reviewer env DO_NOT_TRACK 1
 planner,reviewer env PLAYWRIGHT_BROWSERS_PATH ~/.cache/ms-playwright
@@ -1341,7 +1342,7 @@ planner,reviewer env RUSTUP_HOME ~/.rustup'
   assert_equal "$(jq -c .env "$SFILE")" "$(jq -cn --arg t "$STMP" --arg h "$HOME" '{XDG_CACHE_HOME: "\($t)/cache",
     npm_config_cache: "\($t)/cache/npm", npm_config_store_dir: "\($t)/cache/pnpm-store", GOMODCACHE: "\($t)/cache/go-mod",
     CARGO_HOME: "\($t)/cache/cargo", PIP_CACHE_DIR: "\($t)/cache/pip", UV_CACHE_DIR: "\($t)/cache/uv", RUSTC_WRAPPER: "",
-    CODEGRAPH_TELEMETRY: "0", DO_NOT_TRACK: "1", PLAYWRIGHT_BROWSERS_PATH: "\($h)/.cache/ms-playwright",
+    SCCACHE_SERVER_UDS: "\($t)/sccache.sock", CODEGRAPH_TELEMETRY: "0", DO_NOT_TRACK: "1", PLAYWRIGHT_BROWSERS_PATH: "\($h)/.cache/ms-playwright",
     RUSTUP_HOME: "\($h)/.rustup"}')"
   # The rest of the file is today's, version 1 still, and the job tmp joins only by job.
   assert_equal "$(jq -c 'del(.shell, .role, .writes, .env)' "$SFILE")" "$(jq -cn --arg task "$TASK" --arg home "$HOME" \
@@ -1379,7 +1380,7 @@ $SFILE"
     tree /proc dir "$HOME/.chrome-devtools-axi/sessions/$TASK-reviewer" dir "$wt" dir "$HOME/.local/state/agent-team/stacks" \
     dir "$HOME/.local/state/agent-team/capacity" file "$HOME/.local/state/agent-team/stacks.lock" \
     file "$HOME/.local/state/agent-team/capacity.lock" file "$HOME/.local/state/agent-team/heavy.lock")]"
-  assert_equal "$(jq -r '.env | keys | length' "$SFILE")" 12
+  assert_equal "$(jq -r '.env | keys | length' "$SFILE")" 13
   # Today's write, with no --role, has none of the three keys and no Chrome server, which a
   # second write takes away.
   session_dir
@@ -1417,8 +1418,8 @@ $SFILE"
 on_no_proc() {
   NO_PROC=$BOX/no-proc
   mkdir -p "$BOX/lib"
-  cp "$REPO_ROOT/bin/lib/confine-session" "$REPO_ROOT/bin/lib/temp-files.sh" "$REPO_ROOT/bin/lib/confine-shell" \
-    "$REPO_ROOT/bin/lib/confine-roots" "$BOX/lib/"
+  cp "$REPO_ROOT/bin/lib/confine-session" "$REPO_ROOT/bin/lib/temp-files.sh" \
+    "$REPO_ROOT/bin/lib/confine-shell" "$BOX/lib/"
   cp "$BATS_TEST_DIRNAME/helpers/confine-seams.py" "$BOX/lib/confine.py"
   sed "s| tree /proc\$| tree $NO_PROC|" "$ROLE_FILE" >"$BOX/lib/confine-writes"
   run -0 grep -c " tree $NO_PROC\$" "$BOX/lib/confine-writes"

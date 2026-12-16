@@ -879,7 +879,7 @@
     },
     "ci": {
       "writer": "team-log",
-      "about": "one per end of a wait on a PR's checks after a pass, and per findings round's look at them: url is the PR's; head the full sha waited on; outcome passed (the checks passed), failed (a failure of the PR's own), infrastructure (infrastructure failures with no rerun left) or pending (team-ci-wait's 90-minute deadline); failed each failure's {name, class, kind, link, step}, as team-ci-wait --json gives them, the roll-ups among them; look true for the findings round's look (team-ci-wait --look) on the head the round replaces, absent for a wait; checks_wait in bin/lib/ledger.jq reads the latest one of the head a pass waits on",
+      "about": "one per end of a wait on a PR's checks after a pass, and per findings round's look at them: url is the PR's; head the full sha waited on; outcome passed (the checks passed), failed (a failure of the PR's own), infrastructure (infrastructure failures with no rerun left), pending (team-ci-wait's 90-minute deadline) or conflict (the PR conflicts with its base, so no workflow ran its required checks: no failure of its checks, and the wait ends there until a new pass); failed each failure's {name, class, kind, link, step}, as team-ci-wait --json gives them, the roll-ups among them; look true for the findings round's look (team-ci-wait --look) on the head the round replaces, absent for a wait; checks_wait in bin/lib/ledger.jq reads the latest one of the head a pass waits on",
       "required": {
         "url": "string",
         "head": "string",
@@ -887,7 +887,8 @@
           "passed",
           "failed",
           "infrastructure",
-          "pending"
+          "pending",
+          "conflict"
         ]
       },
       "optional": {

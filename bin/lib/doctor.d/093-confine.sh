@@ -1,29 +1,32 @@
 # confine       Whether this machine's workers can have the kernel layer under the text guard,
-#               its two forms: a builder's, which holds removes and renames outside its roots
-#               where its project says confine = "on", and a topic, planner or reviewer
-#               session's, which holds every write outside its role's write set
-#               (bin/lib/confine-writes) on every project. Passes with the kernel's Landlock ABI
-#               (bin/lib/confine.py --abi) when it is 3 or more and both real runs pass:
-#               bin/lib/confine-session write makes a session directory under the doctor's own
-#               scratch (its --home there too, so nothing is made under ~/.config or /tmp), and
-#               that directory's program bash runs true in both forms, as a session's prefix (bash
-#               true) and as its shell (bash -c true); then confine-session write --role planner
-#               makes a planner's session directory there (its team home there too, so nothing is
-#               made in the team home), whose shell must write a file in its session tmp and must
-#               be refused one outside its write set; then the directory is removed. The line
+#               its two forms: a builder's, which holds removes and renames outside its roots where
+#               its project says confine = "on", and a topic, planner or reviewer session's, which
+#               holds every write outside its role's write set (bin/lib/confine-writes) on every
+#               project. Passes with the kernel's Landlock ABI (bin/lib/confine.py --abi) when it is
+#               3 or more and both real runs pass: bin/lib/confine-session write makes a session
+#               directory under the doctor's own scratch (its --home there too, so nothing is made
+#               under ~/.config or /tmp), and that directory's program bash runs true in both forms,
+#               as a session's prefix (bash true) and as its shell (bash -c true); then
+#               confine-session write --role planner makes a planner's session directory there at
+#               every ABI (its team home there too, so nothing is made in the team home), whose
+#               shell must run true below ABI 3 and, at 3 or more, write a file in its session tmp
+#               and be refused one outside its write set; then the directory is removed. The line
 #               names the projects whose registry entry says confine = "on", whose builders alone
-#               run confined, or that none does. Warns, with no fix, at ABI 2, where the first run
-#               passes but the kernel cannot hold writes, so topic, planner and reviewer sessions
-#               run on the text guard for writes; and on macOS with the Seatbelt switch off or an
-#               ABI below 2, where both forms are off and the workers run on the text guard
-#               alone, once the shell of a planner's session directory, made the same way, has
-#               run true, since each command of a write-confined session goes through the wrapper
-#               there too. On macOS with the
-#               Seatbelt switch on (the file ~/.config/agent-team/confine/seatbelt-on) both real
-#               runs are made as on an ABI of 3, and the line passes with Seatbelt in the ABI's
-#               place. Fails when confine-session or a program cannot run (no bash or python3
-#               where they look, a session file the wrapper refuses, a domain that cannot be
-#               entered), with the last stderr line, or when the planner's shell wrote outside its write set.
+#               run confined, or that none does. Warns, with no fix, at ABI 2, where both runs pass
+#               but the kernel cannot hold writes, so topic, planner and reviewer sessions run on
+#               the text guard for writes; and on macOS with the Seatbelt switch off or an ABI below
+#               2, where both forms are off and the workers run on the text guard alone, once the
+#               shell of a planner's session directory, made the same way, has run true, since each
+#               command of a write-confined session goes through the wrapper there too. On macOS
+#               with the Seatbelt switch on (the file ~/.config/agent-team/confine/seatbelt-on) both
+#               real runs are made as on an ABI of 3, and the line passes with Seatbelt in the ABI's
+#               place. Fails when confine-session or a program cannot run (no bash or python3 where
+#               they look, a session file the wrapper refuses, a domain that cannot be entered),
+#               with the last stderr line, or when the planner's shell wrote outside its write set.
+#               At ABI 2 a planner's write set the wrapper refuses fails too, since it stops every
+#               command of a planner, reviewer or topic session, though the kernel holds no writes
+#               there. A failure with nothing on stderr reads "a session's command could not run
+#               (exit <n>)".
 # reads state from: 010-os.sh
 # shellcheck shell=bash
 # shellcheck disable=SC2154 # os, scratch, err and TEAM_LIB, the doctor's
@@ -68,15 +71,16 @@ else
     fi
   fi
   # A planner's session directory, its team home and its images under the scratch too, at every
-  # ABI but 2, which cannot hold its writes. The Chrome server it names is never started.
-  if ((confine_rc == 0 && confine_abi != 2)); then
+  # ABI: the wrapper reads its write set even where the kernel cannot hold it, and a set it refuses
+  # stops every command of a session. The Chrome server it names is never started.
+  if ((confine_rc == 0)); then
     confine_program=$("${confine_write[@]}" --dir "$confine_home/.config/agent-team/confine/doctor/planner" \
       --team-home "$confine_home/records" --role planner --chrome-mcp "$confine_home/chrome-devtools-mcp.js" \
       --axi-session doctor --ui "$confine_home/records/tasks/doctor/ui" 2>"$err") || confine_rc=$?
   fi
-  # With no Landlock the wrapper still reads the session's write set, and runs nothing when it
-  # refuses it, so the planner's shell must run.
-  if ((confine_rc == 0 && confine_abi < 2)); then
+  # Below ABI 3 the wrapper still reads the session's write set, and runs nothing when it refuses
+  # it, so the planner's shell must run.
+  if ((confine_rc == 0 && confine_abi < 3)); then
     "$confine_program" -c true >/dev/null 2>"$err" || confine_rc=$?
   fi
   # The write domain, where the kernel can hold writes: the planner's shell writes in its session
@@ -94,7 +98,7 @@ else
   if ((confine_rc != 0)) || [[ -n $confine_fail ]]; then
     confine_line=$confine_fail
     [[ -n $confine_line ]] || confine_line=$(grep . "$err" | tail -n 1 || true)
-    [[ -n $confine_line ]] || confine_line="a session's shell could not run true (exit $confine_rc)"
+    [[ -n $confine_line ]] || confine_line="a session's command could not run (exit $confine_rc)"
     report confine FAIL "$confine_line" \
       "bin/lib/confine-session's, bin/lib/confine-shell's and bin/lib/confine.py's own --help say what each needs"
   elif ((confine_abi < 2)); then

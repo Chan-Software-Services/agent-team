@@ -160,17 +160,16 @@ fn truthy(value: &Value) -> bool {
 fn noticed_ids(text: &str) -> Vec<String> {
     let mut found = Vec::new();
     let mut rest = text;
-    while let Some(open) = rest.find(NOTICE_OPEN) {
-        let inside = &rest[open + NOTICE_OPEN.len()..];
+    while let Some((_, inside)) = rest.split_once(NOTICE_OPEN) {
         let length = inside
             .find(|character: char| character == '<' || is_space(character))
             .unwrap_or(inside.len());
-        let id = &inside[..length];
-        if (1..=LONGEST_NOTICED_ID).contains(&id.chars().count())
-            && inside[length..].starts_with(NOTICE_CLOSE)
+        if let Some((id, after)) = inside.split_at_checked(length)
+            && (1..=LONGEST_NOTICED_ID).contains(&id.chars().count())
+            && let Some(after) = after.strip_prefix(NOTICE_CLOSE)
         {
             found.push(id.to_owned());
-            rest = &inside[length + NOTICE_CLOSE.len()..];
+            rest = after;
         } else {
             rest = inside;
         }

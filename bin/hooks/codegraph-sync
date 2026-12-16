@@ -17,7 +17,14 @@
 #      hooks where file watching is off (CodeGraph's status and sync walk up to the nearest indexed
 #      ancestor when the directory's .codegraph/codegraph.db is missing or lacks its schema, so a
 #      worktree inside an indexed checkout, as agent-team's pool slots are, would otherwise sync the
-#      checkout's and never get its own); none while status reports another process rebuilding the
+#      checkout's and never get its own), after moving a codegraph.db that is no SQLite file aside
+#      (CodeGraph's status then reads that ancestor too, and its init exits 1, "is not a SQLite
+#      database, so it cannot be rebuilt in place"): it and its -wal and -shm files, when there, are
+#      renamed to the same names with .unreadable after them, replacing older ones, and one line
+#      says so; only a file with bytes and no SQLite header counts, since an empty one is an
+#      interrupted init's, which init builds over, and a database another session's init is
+#      building has SQLite's header first, so one is never moved; a rename that fails is the
+#      hook's failed line; none while status reports another process rebuilding the
 #      index, which holds CodeGraph's rebuild lock; `codegraph index <dir>`, a full rebuild, when it
 #      recommends a re-index (an older CodeGraph built the index, which a sync does not mend, since
 #      it re-reads changed files only) or the last index run did not complete; else
@@ -92,6 +99,24 @@ own() {
   [[ -n $read && $read -ef $dir && -f $dir/.codegraph/codegraph.db ]]
 }
 
+# unreadable: whether .codegraph/codegraph.db has bytes and its first 16 are not SQLite's header.
+unreadable() {
+  local db=$dir/.codegraph/codegraph.db
+  [[ -s $db ]] && [[ $(head -c 16 "$db" 2>/dev/null | od -An -tx1 | tr -d ' \n') != 53514c69746520666f726d6174203300 ]]
+}
+
+# move_aside: the database and its -wal and -shm files renamed to <name>.unreadable, and the line
+# saying so, or the failed line for a rename that fails.
+move_aside() {
+  local suffix file
+  for suffix in '' -wal -shm; do
+    file=$dir/.codegraph/codegraph.db$suffix
+    [[ -e $file ]] || continue
+    mv -f "$file" "$file.unreadable" 2>/dev/null || failed "mv $file $file.unreadable" "$?"
+  done
+  echo "CodeGraph: this worktree's index could not be opened, so it was moved aside to .codegraph/codegraph.db.unreadable and is built again."
+}
+
 read_status
 step=init
 if own; then
@@ -99,6 +124,7 @@ if own; then
     elif .index.reindexRecommended == true or (.index.state | IN("indexing", "partial", "failed")) then "index"
     else "sync" end' <<<"$status" 2>/dev/null) || step=sync
 fi
+[[ $step != init ]] || ! unreadable || move_aside
 if [[ $step != none ]]; then
   code=0
   timeout "$step_seconds" codegraph "$step" "$dir" >/dev/null 2>&1 </dev/null || code=$?

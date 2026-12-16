@@ -128,7 +128,7 @@
 # latest that passed, else the latest that failed)
 # from the ledger alone: null unless the latest review is a pass on a PR not merged, else {url,
 # reviewed, head, since, state, reruns}, state the outcome of the latest ci team-next T<n> --ci
-# logged of head (passed, failed, infrastructure or pending), or waiting with none; the text form
+# logged of head (passed, failed, infrastructure, pending or conflict), or waiting with none; the text form
 # says "checks <state>" while one stands, after the PR part.
 # Exit 1 for a task with no events, or when the live session list or the registry cannot be read.
 set -euo pipefail
