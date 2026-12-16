@@ -259,9 +259,9 @@
 # malformed command line (exit 2). By Daniel's decision (D1 of T216's report, 2026-11-04), a walk's
 # planner reads that window only by team-ui --capture (capture_refusal in bin/lib/team.sh), never
 # with this toolkit's MCP server. Production toolkits (prod-*, which takes prod-mongo too, and
-# vercel-read) are for the ops role only (exit 1). toolkit_refusal in bin/lib/team.sh holds that
-# list, which team-load-check reads too. The ops role needs prod-read, vercel-read or prod-mongo,
-# in one of the sets team-load-check's ops form takes: prod-read, alone or with prod-write;
+# vercel-read) are for the ops role only (exit 1). The design toolkit is for the builder role only.
+# toolkit_refusal in bin/lib/team.sh holds that list, which team-load-check and team-next read too.
+# The ops role needs prod-read, vercel-read or prod-mongo, in one of the sets team-load-check's ops form takes: prod-read, alone or with prod-write;
 # vercel-read, alone or with prod-read; prod-mongo, alone, with prod-read, or with prod-read and
 # prod-write (so prod-write comes only beside prod-read, and neither prod-write nor prod-mongo
 # beside vercel-read). It also needs --request, and is refused while any T<n>-ops session is listed
