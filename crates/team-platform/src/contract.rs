@@ -1657,7 +1657,7 @@ pub fn a_processs_bound_sockets_are_the_paths_it_listens_on<S: Subject>() {
     fs::create_dir_all(path.parent().expect("a directory")).expect("the directory");
     let _listener = std::os::unix::net::UnixListener::bind(&path).expect("the socket binds");
     let bound = subject
-        .bound_sockets(process::id())
+        .bound_sockets(process::id(), Duration::from_secs(30))
         .expect("the test's own bound sockets");
     let real = fs::canonicalize(&path).expect("the socket's real path");
     assert!(

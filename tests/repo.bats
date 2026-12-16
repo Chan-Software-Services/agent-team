@@ -250,8 +250,8 @@ usage/home-pc/time/2026-10-26.jsonl"
 # A record file at the team home's root that must hold across machines is in every list that
 # keeps it: the records, which both commits that carry it there (team-checkpoint's last and
 # team-handoff's) take whole, naming no paths of their own, and LAYOUT.md's table of the team home.
-# team-checkpoint's first commit, of the ledger files by name, is a command substitution, never
-# one of these lines.
+# team-checkpoint's first commit, of the ledger files by name, is a call inside a brace group on
+# one line, never one of these lines.
 @test "the ledger, the level record, the drill record and the waiting list's two files are records, committed by team-checkpoint and team-handoff, and in LAYOUT.md's table" {
   local file script calls
   for script in team-checkpoint team-handoff; do

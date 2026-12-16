@@ -274,7 +274,12 @@ impl Harness for ClaudeCode {
         let pid = session
             .pid
             .ok_or_else(|| Error::from(HarnessReason::NoLiveProcess(session.named().to_owned())))?;
-        let located = send::locate(self.platform.as_ref(), &self.places, pid);
+        let located = send::locate(
+            self.platform.as_ref(),
+            &self.places,
+            pid,
+            limit.saturating_sub(started.elapsed()),
+        );
         send::deliver(&located, text, started, limit)
     }
 

@@ -305,8 +305,7 @@ plan-approval-withdrawn"
   append_as team-log "{$at,\"event\":\"plan-approved\",\"by\":\"daniel\"}"
   assert_contains "$output" "by must be one of Daniel, coordinator"
   check_as_teamd "{$at,\"event\":\"plan-approved\",\"by\":\"coordinator\",\"ask\":\"plan\",\"message\":\"1563\"}"
-  assert_contains "$output" "ask"
-  assert_contains "$output" "message"
+  assert_equal "$output" "refusing a ledger event: a plan-approved's ask is only for by Daniel, not \"coordinator\"; a plan-approved's message is only for by Daniel, not \"coordinator\""
   append_as team-log "{$at,\"event\":\"plan-approved\",\"by\":\"coordinator\",\"ask\":\"plan\"}"
   assert_contains "$output" "ask"
   append_as team-log "{$at,\"event\":\"plan-approved\",\"by\":\"coordinator\",\"plan\":[\"tasks/T7/plan.md\"],\"scope\":\"src/\"}"
@@ -1123,6 +1122,39 @@ SCRIPT
   assert_equal "$status" "0"
   assert_equal "$output" "went on"
   assert_equal "$stderr" "team-log: the ledger is not on origin yet (commit_records failed with no reason); the next checkpoint pushes it"
+}
+
+@test "commit_records sets RECORDS_PUSHED to the branch it pushed, and to empty when it pushed nothing" {
+  local origin=$BATS_TEST_TMPDIR/origin.git
+  git init -q --bare -b dev "$origin"
+  git -C "${TEAM_HOME:?}" init -q -b dev
+  git -C "${TEAM_HOME:?}" remote add origin "$origin"
+  git -C "${TEAM_HOME:?}" commit -q --allow-empty -m "chore: start"
+  git -C "${TEAM_HOME:?}" push -q origin dev
+  local script=$BATS_TEST_TMPDIR/bin/team-pushed
+  cat >"$script" <<SCRIPT
+#!/usr/bin/env bash
+set -euo pipefail
+source "$REPO_ROOT/bin/lib/team.sh" "\$@"
+NET_ERR=\$(team_mktemp)
+RECORDS_PUSHED=stale
+commit_records "chore: the sandbox's records" >/dev/null
+echo "first: [\$RECORDS_PUSHED]"
+RECORDS_PUSHED=stale
+commit_records "chore: nothing" >/dev/null
+echo "nothing: [\$RECORDS_PUSHED]"
+echo '{}' >>"\$TEAM_HOME/ledger.jsonl"
+commit_records "chore: a ledger line" ledger.jsonl >/dev/null
+echo "pushed: [\$RECORDS_PUSHED]"
+commit_records "chore: nothing again" >/dev/null
+echo "again: [\$RECORDS_PUSHED]"
+SCRIPT
+  chmod +x "$script"
+  guard_sandbox
+  run --separate-stderr "$script"
+  assert_equal "$status" "0"
+  assert_equal "$stderr" ""
+  assert_equal "$output" "$(printf '%s\n' "first: [dev]" "nothing: []" "pushed: [dev]" "again: []")"
 }
 
 # A ledger whose T1 is closed: its thread, its opened and its closed.
