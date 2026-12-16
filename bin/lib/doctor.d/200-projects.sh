@@ -26,7 +26,7 @@
 #               and how many slots are the team's, with git -C <clone> worktree remove <slot>
 #               as Daniel's fix; on an empty folder, which treehouse numbers new slots past,
 #               with its rmdir; and on a folder holding no worktree, a slot the record names
-#               with no .git among them ("holds no git worktree").
+#               whose folder is not empty but has no .git among them ("holds no git worktree").
 #   leases      treehouse pools only: `treehouse status --json` in the checkout; warns naming
 #               each slot of the pool leased to a closed task, to an open task whose worktree in
 #               the project is not that slot (a lease a failed team-open left), or to a holder
@@ -61,8 +61,8 @@
 # record says (worktree_git_dir), whose .git file names the git directory that record gives
 # (worktree_git_mismatch), or missing (treehouse makes it), is the team's; a slot the record names
 # whose .git exists but whose file does not warns with what that file is, as worktree_git_mismatch
-# words it, and how to restore it; one the record names with no .git gets "holds no git worktree"
-# like any folder with none; one that is a worktree of another clone, which treehouse leases only
+# words it, and how to restore it; one the record names whose folder is not empty but has no .git
+# gets "holds no git worktree" like any such folder; one that is a worktree of another clone, which treehouse leases only
 # to that clone, warns, with how many are the team's; so does an empty folder, which treehouse
 # numbers new slots past.
 check_slot_owners() {

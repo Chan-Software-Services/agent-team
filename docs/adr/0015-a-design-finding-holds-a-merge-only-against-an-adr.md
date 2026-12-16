@@ -16,7 +16,7 @@ Holding every merge on design would stop the work, and letting design go unseen 
 Every reviewer asks one hard question of each change: does it add a special case where a design change would remove the class?
 A design finding holds the merge only when the change contradicts an accepted ADR; any other is a design note, which is queued with the review's plain notes and, only in a project whose `design_watch` is true, held for the weekly architecture review.
 That review triages the notes: a design smell becomes a candidate for Daniel to pick, and the rest go into one follow-up task a week.
-A PR that keeps failing review pauses its task at every third review with findings (the PR's 3rd, 6th, 9th and on, each PR counting from 0, as `CONTEXT.md`'s **Design pause** says), or when the churn alarm fires, and the pause asks Daniel, offering a redesign beside narrowing and one more round, and reverting the fix that widened only on churn.
+In a project whose `design_watch` is true, a PR that keeps failing review pauses its task at every third review with findings (the PR's 3rd, 6th, 9th and on, each phase's PR counting from 0, as `team-next` counts), or when the churn alarm fires, and the pause asks Daniel, offering a redesign beside narrowing and one more round, and reverting the fix that widened only on churn.
 
 ## Consequences
 

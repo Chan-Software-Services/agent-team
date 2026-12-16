@@ -217,8 +217,9 @@ team_lines() {
   chmod +x "$BATS_TEST_TMPDIR/git-log/git"
   PATH=$BATS_TEST_TMPDIR/git-log:$PATH run_bin -0 team-load-check --role ops --worktree "$wt" --request "$(ops_request "$OPS_COORDINATOR")" --toolkit prod-read
   assert_equal "${lines[-1]}" PASS
-  # The first line proves the run called git in the worktree, so the second has calls to hold; the
-  # lookup of the worktree's project is among them, and it fails if it reads through the .git file.
+  # The first line proves the run called git in the worktree, so the second has calls to hold;
+  # it fails if any of them reads through the .git file, as a lookup of the worktree's project
+  # through git would.
   grep -qF -- "-C $wt " "$BATS_TEST_TMPDIR/git-log/calls"
   assert_equal "$(grep -F -- "-C $wt " "$BATS_TEST_TMPDIR/git-log/calls" | grep -vF "$HOME/projects/proj/.git/worktrees/proj-1|-C $wt " || true)" ""
 }
