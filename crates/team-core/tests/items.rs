@@ -533,6 +533,22 @@ fn the_open_worktrees_follow_adds_moves_and_returns() {
 }
 
 #[test]
+fn the_open_worktrees_by_project_pair_each_worktree_with_its_project_in_order() {
+    let events: Vec<Value> = [
+        json!({"task": "T7", "event": "opened", "project": "p", "branch": "b", "worktree": "/home/x/p/1"}),
+        json!({"task": "T7", "event": "worktree-added", "project": "q", "branch": "b", "worktree": "/home/x/q/1"}),
+    ]
+    .into();
+    assert_eq!(
+        items::open_worktrees_by_project(&events, "/home/d"),
+        [
+            ("p".to_owned(), "/home/d/p/1".to_owned()),
+            ("q".to_owned(), "/home/d/q/1".to_owned())
+        ]
+    );
+}
+
+#[test]
 fn an_asks_record_reads_its_ids_its_answers_and_its_old_untyped_waits() {
     let events: Vec<Value> = [
         json!({"ts": "2026-12-07T10:00:00Z", "task": "T7", "event": "opened", "path": "standard"}),

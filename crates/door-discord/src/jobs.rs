@@ -758,6 +758,7 @@ fn staged_image(
         return Err(cannot("it is empty"));
     }
     let content_type = door::image_type(&opened.bytes)
+        .or_else(|| door::markdown_type(&attachment.name, &opened.bytes))
         .ok_or_else(|| cannot("not a PNG, JPEG, WebP or GIF by its first bytes"))?;
     Ok((content_type, opened))
 }

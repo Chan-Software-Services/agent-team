@@ -41,6 +41,11 @@ pub fn image_type(bytes: &[u8]) -> Option<&'static str> {
     }
 }
 
+#[must_use]
+pub fn markdown_type(name: &str, bytes: &[u8]) -> Option<&'static str> {
+    (name.ends_with(".md") && std::str::from_utf8(bytes).is_ok()).then_some("text/markdown")
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "kebab-case")]
 pub enum DoorChannel {
