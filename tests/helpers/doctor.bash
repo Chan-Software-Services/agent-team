@@ -519,7 +519,8 @@ tools_at() {
   done <<<"$rows"
 }
 
-# The sandbox runs as macOS (as_macos), with the heartbeat's LaunchAgents enabled.
+# The sandbox runs as macOS (as_macos), with the heartbeat enabled (team-timers enable: teamd's
+# service and agent-team.caffeinate).
 on_macos() {
   as_macos
   echo arm64 >"$STUB_FIXTURES/uname-m.out"
