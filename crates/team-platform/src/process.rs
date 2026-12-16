@@ -5,6 +5,7 @@ use std::mem;
 use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::process::{self, Command, ExitStatus};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
@@ -17,6 +18,7 @@ use crate::files::unavailable;
 
 const POLL: Duration = Duration::from_millis(10);
 const CHUNK: usize = 8192;
+const STOP_SLICE: Duration = Duration::from_millis(100);
 pub const AFTER_TERMINATE: Duration = Duration::from_secs(2);
 const ANCESTRY_MAX: usize = 4096;
 
@@ -346,12 +348,26 @@ fn stopped<P: Platform + ?Sized>(platform: &P, mut child: Child, first: Error) -
 fn ended<P: Platform + ?Sized>(
     platform: &P,
     mut child: Child,
-    limit: Duration,
+    limit: Option<Duration>,
+    stop: &AtomicBool,
 ) -> Result<Option<ExitStatus>, Error> {
-    match platform.wait(&mut child, limit) {
-        Ok(Some(_)) => return platform.reap(child).map(Some),
-        Ok(None) => {}
-        Err(error) => return Err(stopped(platform, child, error)),
+    let deadline = limit.map(|limit| Instant::now() + limit);
+    loop {
+        let slice = deadline.map_or(STOP_SLICE, |deadline| {
+            deadline
+                .saturating_duration_since(Instant::now())
+                .min(STOP_SLICE)
+        });
+        match platform.wait(&mut child, slice) {
+            Ok(Some(_)) => return platform.reap(child).map(Some),
+            Ok(None) => {}
+            Err(error) => return Err(stopped(platform, child, error)),
+        }
+        if stop.load(Ordering::Acquire)
+            || deadline.is_some_and(|deadline| Instant::now() >= deadline)
+        {
+            break;
+        }
     }
     let terminated = platform
         .signal(&child, Signal::Terminate)
@@ -369,16 +385,14 @@ fn ended<P: Platform + ?Sized>(
     }
 }
 
-pub(crate) fn finish<P: Platform + ?Sized>(
+pub(crate) fn finish_or_stop<P: Platform + ?Sized>(
     platform: &P,
     mut child: Child,
     limit: Option<Duration>,
+    stop: &AtomicBool,
 ) -> Result<Finished, Error> {
     let captured = mem::take(&mut child.captured);
-    let status = match limit {
-        None => Some(platform.reap(child)?),
-        Some(limit) => ended(platform, child, limit)?,
-    };
+    let status = ended(platform, child, limit, stop)?;
     let (stdout, stderr) = captured.collect();
     Ok(Finished {
         status,

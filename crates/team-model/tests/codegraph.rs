@@ -474,6 +474,7 @@ fn team() -> BuiltinServer {
 
 fn codegraph() -> BuiltinServer {
     BuiltinServer::CodeGraph {
+        launcher: PathBuf::from("/code/bin/team"),
         program: PathBuf::from("/usr/bin/codegraph"),
         worktree: PathBuf::from("/work/tree"),
     }

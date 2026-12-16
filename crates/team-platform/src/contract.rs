@@ -13,6 +13,7 @@ use std::os::unix::fs::{MetadataExt, PermissionsExt, symlink};
 use std::os::unix::process::ExitStatusExt;
 use std::path::{Path, PathBuf};
 use std::process::{self, Child, Command};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::thread;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
@@ -40,6 +41,7 @@ const REPLACE_BYTES: usize = 256 * 1024;
 const REPLACE_ROUNDS: usize = 200;
 const CHILD_PATIENCE: Duration = Duration::from_secs(60);
 const SHORT_WAIT: Duration = Duration::from_millis(150);
+const STOP_WITHIN: Duration = Duration::from_secs(3);
 const PAST_A_WHOLE_SECOND: Duration = Duration::from_millis(1100);
 const TEAM_HOME_FIX: &str = "name its checkout there, relative to your home directory: echo agent-team-records > ~/.config/agent-team/home";
 
@@ -201,6 +203,21 @@ macro_rules! contract_suite {
         #[test]
         fn a_finish_past_its_limit_kills_a_lingering_grandchild() {
             $crate::contract::a_finish_past_its_limit_kills_a_lingering_grandchild::<$subject>();
+        }
+
+        #[test]
+        fn a_stop_set_while_a_child_runs_ends_it() {
+            $crate::contract::a_stop_set_while_a_child_runs_ends_it::<$subject>();
+        }
+
+        #[test]
+        fn a_stop_set_kills_a_lingering_grandchild() {
+            $crate::contract::a_stop_set_kills_a_lingering_grandchild::<$subject>();
+        }
+
+        #[test]
+        fn a_stop_never_set_changes_nothing() {
+            $crate::contract::a_stop_never_set_changes_nothing::<$subject>();
         }
 
         #[test]
@@ -1310,6 +1327,90 @@ pub fn a_finish_past_its_limit_kills_a_lingering_grandchild<S: Subject>() {
     until("the grandchild gone", || {
         (!process_exists(grandchild)).then_some(())
     });
+}
+
+pub fn a_stop_set_while_a_child_runs_ends_it<S: Subject>() {
+    let root = root();
+    let subject = platform::<S>(root.path());
+    let child = subject
+        .spawn(&captured("echo started; exec sleep 600", &[]))
+        .expect("the child spawns");
+    let id = child.id();
+    let stop = AtomicBool::new(false);
+    let started = Instant::now();
+    let finished = thread::scope(|scope| {
+        scope.spawn(|| {
+            thread::sleep(SHORT_WAIT);
+            stop.store(true, Ordering::Release);
+        });
+        subject
+            .finish_or_stop(child, Some(CHILD_PATIENCE), &stop)
+            .expect("the finish")
+    });
+    assert_eq!(finished.status, None);
+    assert!(
+        started.elapsed() >= SHORT_WAIT && started.elapsed() < STOP_WITHIN,
+        "a stop ends the child at once, not at its limit"
+    );
+    assert_eq!(finished.stdout, "started\n");
+    assert!(!process_exists(id), "the child is gone");
+}
+
+pub fn a_stop_set_kills_a_lingering_grandchild<S: Subject>() {
+    let root = root();
+    let subject = platform::<S>(root.path());
+    let record = root.path().join("grandchild");
+    let child = subject
+        .spawn(&captured(
+            "trap '' TERM; sleep 600 & echo $! > \"$1.part\" && mv \"$1.part\" \"$1\"; echo started; wait",
+            &[&record.clone().into_os_string()],
+        ))
+        .expect("the child spawns");
+    let id = child.id();
+    let grandchild: u32 = until("the grandchild's pid", || {
+        fs::read_to_string(&record)
+            .ok()
+            .and_then(|text| text.trim().parse().ok())
+    });
+    let stop = AtomicBool::new(true);
+    let started = Instant::now();
+    let finished = subject
+        .finish_or_stop(child, Some(CHILD_PATIENCE), &stop)
+        .expect("the finish");
+    assert_eq!(finished.status, None);
+    assert!(
+        started.elapsed() < STOP_WITHIN,
+        "the stop ends the child though it ignores TERM"
+    );
+    assert_eq!(finished.stdout, "started\n");
+    assert!(!process_exists(id), "the child is gone");
+    until("the grandchild gone", || {
+        (!process_exists(grandchild)).then_some(())
+    });
+}
+
+pub fn a_stop_never_set_changes_nothing<S: Subject>() {
+    let root = root();
+    let subject = platform::<S>(root.path());
+    let stop = AtomicBool::new(false);
+    let child = subject
+        .spawn(&captured("echo out; echo err >&2; sleep 0.3; exit 4", &[]))
+        .expect("the child spawns");
+    let finished = subject
+        .finish_or_stop(child, Some(CHILD_PATIENCE), &stop)
+        .expect("the finish");
+    assert_eq!(finished.status.and_then(|status| status.code()), Some(4));
+    assert_eq!(finished.stdout, "out\n");
+    assert_eq!(finished.stderr, "err\n");
+
+    let child = subject
+        .spawn(&captured("echo out; exit 0", &[]))
+        .expect("the child spawns");
+    let finished = subject
+        .finish_or_stop(child, None, &stop)
+        .expect("the finish");
+    assert_eq!(finished.status.and_then(|status| status.code()), Some(0));
+    assert_eq!(finished.stdout, "out\n");
 }
 
 fn runtime() -> tokio::runtime::Runtime {
