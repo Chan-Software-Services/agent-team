@@ -178,6 +178,13 @@
 #   FAIL topic: cannot render its built-in MCP servers, so they are unchecked: <its last error line>
 # and a role CodeGraph's server was not rendered for that listed an mcp__codegraph__ tool has it
 # named under "FAIL <role>: MCP tools from outside the toolkits:".
+# Each role's session must also have listed the consultant agent, in an agent_listing_delta before
+# its first reply whose addedTypes names consultant, and the consult skill, in a skill_listing
+# before it whose names include consult, each missing one a FAIL line beside its row (the
+# claude/ files team-config apply installs):
+#   FAIL builder: the consultant agent was not listed
+#   FAIL builder: the consult skill was not listed
+# Only these two facts leave the transcript, as its counts do.
 # Every session is stopped and removed, and the worktree with them, on every path.
 # Run from a checkout, it measures that checkout's roles, settings and toolkits, so a run on dev and
 # one on a PR's head give a change's before and after. The coordinator runs it: workers may not
@@ -1310,6 +1317,16 @@ first_reply() {
     | map(tostring) | join(" ")' "$1" 2>/dev/null
 }
 
+# consult_listed <transcript>: '<agent> <skill>', each yes or no: whether an agent_listing_delta before
+# the first reply names consultant in its addedTypes, and a skill_listing before it names consult.
+# Only these two facts leave the transcript.
+consult_listed() {
+  jq -rs "$reply_jq"' reply_index as $i | seen($i) as $seen
+    | [([$seen[] | select(.type == "agent_listing_delta") | .addedTypes[]?] | any(. == "consultant")),
+       ([$seen[] | select(.type == "skill_listing") | .names[]?] | any(. == "consult"))]
+    | map(if . then "yes" else "no" end) | join(" ")' "$1" 2>/dev/null
+}
+
 # mcp_servers <transcript>: the MCP servers whose tools the session listed before its first reply,
 # one per line, to compare with the given toolkits' and never to print.
 mcp_servers() {
@@ -1337,7 +1354,7 @@ launch_role() {
 # context_check: one session per role in context_roles, each asked only to reply OK, and a row per
 # role of what its first reply carried.
 context_check() {
-  local r id s transcript figures servers tools stray tool finding kit server rows=()
+  local r id s transcript figures listed servers tools stray tool finding kit server rows=()
   local -A launched=()
   load_worktree
   build_index || return 0
@@ -1361,6 +1378,9 @@ context_check() {
     done
     if [[ -n $figures ]]; then
       rows+=("$r $figures")
+      listed=$(consult_listed "$transcript") || listed='no no'
+      [[ ${listed% *} == yes ]] || { echo "FAIL $r: the consultant agent was not listed"; fail=1; }
+      [[ ${listed#* } == yes ]] || { echo "FAIL $r: the consult skill was not listed"; fail=1; }
       servers=$(mcp_servers "$transcript")
       for kit in "${expected[@]}"; do
         for server in $(declared_servers "$kit" "$r"); do

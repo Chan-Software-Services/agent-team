@@ -55,7 +55,7 @@ use crate::stream::{self, EventBody};
 use crate::uptake;
 use crate::uptime;
 use crate::words::{self, Recheck, Rechecks};
-use crate::{findings, inbox, inbox_post, memory, notices, owes, queue, queue_verbs};
+use crate::{consults, findings, inbox, inbox_post, memory, notices, owes, queue, queue_verbs};
 
 const BODY_LIMIT: usize = 1024 * 1024;
 const JSON: &str = "application/json";
@@ -95,6 +95,10 @@ pub enum Job {
     Findings(
         findings::Change,
         oneshot::Sender<Result<findings::Changed, Error>>,
+    ),
+    Consults(
+        consults::Change,
+        oneshot::Sender<Result<consults::Changed, Error>>,
     ),
     QueueChange(
         queue_verbs::Change,
@@ -551,6 +555,19 @@ async fn answer(
             json(&detached(shared, |shared| findings::triage(shared, request)).await?)
         }
         Target::FindingsList => json(&detached(shared, findings::list).await?),
+        Target::ConsultRecord => {
+            let request = read(request.into_body()).await?;
+            json(&detached(shared, |shared| consults::record(shared, request)).await?)
+        }
+        Target::ConsultCheck => {
+            let request = read(request.into_body()).await?;
+            json(&detached(shared, |shared| consults::check(shared, request)).await?)
+        }
+        Target::ConsultList => {
+            let query = team_api::wire::ConsultListQuery::parse(request.uri().query())
+                .map_err(|why| Error::from(team_model::error::ItemReason::ConsultsRefused(why)))?;
+            json(&detached(shared, |shared| consults::list(shared, query)).await?)
+        }
         Target::MemoryCollect => {
             let request = read(request.into_body()).await?;
             json(&detached(shared, |shared| memory::collect(shared, request)).await?)

@@ -1729,6 +1729,14 @@ fn cases() -> Vec<(Reason, &'static str, Class, &'static str)> {
             "no such finding",
         ),
         (
+            Reason::from(ItemReason::ConsultsRefused(
+                "ref 0123456789ab names two consults: give more of it".to_owned(),
+            )),
+            "consults_refused",
+            Class::Refused,
+            "ref 0123456789ab names two consults: give more of it",
+        ),
+        (
             Reason::from(ItemReason::QueueRefused("nothing queued".to_owned())),
             "queue_refused",
             Class::Refused,

@@ -271,6 +271,9 @@ pub enum Verb {
     MemoryApprove,
     MemoryDrop,
     MemoryTicket,
+    ConsultRecord,
+    ConsultList,
+    ConsultCheck,
 }
 
 impl Verb {
@@ -324,6 +327,9 @@ impl Verb {
         Verb::MemoryApprove,
         Verb::MemoryDrop,
         Verb::MemoryTicket,
+        Verb::ConsultRecord,
+        Verb::ConsultList,
+        Verb::ConsultCheck,
     ];
 
     #[must_use]
@@ -378,6 +384,9 @@ impl Verb {
             Verb::MemoryApprove => "memory_approve",
             Verb::MemoryDrop => "memory_drop",
             Verb::MemoryTicket => "memory_ticket",
+            Verb::ConsultRecord => "consult_record",
+            Verb::ConsultList => "consult_list",
+            Verb::ConsultCheck => "consult_check",
         }
     }
 
@@ -427,6 +436,9 @@ impl Verb {
             | Verb::Queue
             | Verb::FindingsList
             | Verb::MemoryList
+            | Verb::ConsultRecord
+            | Verb::ConsultList
+            | Verb::ConsultCheck
             | Verb::Events
             | Verb::DoorResult => None,
         }
@@ -488,6 +500,9 @@ const COMMAND_LINE: &[Verb] = &[
     Verb::MemoryApprove,
     Verb::MemoryDrop,
     Verb::MemoryTicket,
+    Verb::ConsultRecord,
+    Verb::ConsultList,
+    Verb::ConsultCheck,
 ];
 
 const READERS: &[Verb] = &[
@@ -500,9 +515,12 @@ const READERS: &[Verb] = &[
     Verb::NoticeList,
     Verb::Uptake,
     Verb::UptimeStatus,
+    Verb::ConsultRecord,
+    Verb::ConsultList,
+    Verb::ConsultCheck,
 ];
 
-const WORK: &[Verb] = &[Verb::Post];
+const WORK: &[Verb] = &[Verb::Post, Verb::ConsultRecord, Verb::ConsultList];
 
 const DOOR: &[Verb] = &[Verb::Hello, Verb::Events, Verb::DoorResult];
 
