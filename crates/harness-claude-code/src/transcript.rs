@@ -493,10 +493,9 @@ fn read_agent_line(raw: &[u8], run: &mut AgentRun) {
             .filter_map(Value::as_object)
             .any(|part| part.get("type").and_then(Value::as_str) == Some(kind))
     };
+    let is_harness_note = line.get("isMeta") == Some(&Value::Bool(true));
     match line.get("type").and_then(Value::as_str) {
-        // A user line the harness wrote itself (`isMeta`, as the hand-back reminder is) is
-        // never the caller's prompt.
-        Some("user") if !has("tool_result") && line.get("isMeta") != Some(&Value::Bool(true)) => {
+        Some("user") if !has("tool_result") && !is_harness_note => {
             run.prompts.extend(text_of(content));
         }
         Some("assistant") => {
