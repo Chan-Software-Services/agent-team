@@ -22,7 +22,6 @@ compile_error!(
 
 pub(crate) const CLASSES_LIMIT: Duration = Duration::from_secs(10);
 const READER: &str = "fence_rules.py";
-/// The last line of the reader's answer, whose absence refuses it.
 const END_LINE: &str = "end\n";
 
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
@@ -179,8 +178,6 @@ impl World for Host<'_> {
     }
 }
 
-/// The reader's classes, the lines before its closing `end` line; an answer without it is refused,
-/// so a reader that exits 0 printing nothing, or is cut short, cannot pass a call.
 fn answer_without_its_end(stdout: &str) -> Result<String, String> {
     stdout
         .strip_suffix(END_LINE)
