@@ -187,7 +187,8 @@ fn as_before_replaces(generated: &mut Value, origin: &Value) {
     if let Some(Value::Object(optional)) = spec.get_mut("optional") {
         optional.shift_remove("replaces");
         if optional.is_empty() {
-            spec.as_object_mut().map(|kind| kind.shift_remove("optional"));
+            spec.as_object_mut()
+                .map(|kind| kind.shift_remove("optional"));
         }
     }
     spec["about"] = origin["kinds"]["branch-renamed"]["about"].clone();
