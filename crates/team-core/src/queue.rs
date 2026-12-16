@@ -14,6 +14,10 @@ use team_model::proposal::{Fact, Proposal, ProposalState, Proposals, Rank, Readi
 use crate::bodies::Store;
 use crate::replay::Replay;
 
+mod waits;
+
+pub use waits::{Clock, Named};
+
 pub const FILE: &str = "tasks/queue.md";
 pub const GRACE: Duration = Duration::from_secs(900);
 const CITED: &str = "From the queue: `";
@@ -71,8 +75,15 @@ pub struct End {
     pub ts: String,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Reviewed {
+    pub ts: String,
+    pub handoff: Option<String>,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct Queue {
+    reviewed: Option<Reviewed>,
     proposals: Proposals,
     fields: HashMap<ProposalId, Fields>,
     named: HashSet<BodyHash>,
@@ -87,6 +98,11 @@ impl Queue {
     #[must_use]
     pub fn new() -> Queue {
         Queue::default()
+    }
+
+    #[must_use]
+    pub fn reviewed(&self) -> Option<&Reviewed> {
+        self.reviewed.as_ref()
     }
 
     #[must_use]
@@ -231,6 +247,12 @@ impl Queue {
     }
 
     pub(crate) fn apply(&mut self, event: &Event) -> Option<Result<ProposalState, Error>> {
+        if let EventKind::QueueReviewed(reviewed) = &event.kind {
+            self.reviewed = Some(Reviewed {
+                ts: event.ts.as_str().to_owned(),
+                handoff: reviewed.handoff.clone(),
+            });
+        }
         let applied = self.proposals.apply(event)?;
         if applied.is_ok() {
             self.take(event);
@@ -396,6 +418,7 @@ pub struct Outside {
 pub struct After {
     pub condition: String,
     pub met: bool,
+    pub never: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -421,6 +444,9 @@ pub struct Item {
     pub unblocks: usize,
     pub reasons: Vec<String>,
     pub problems: Vec<String>,
+    pub named: Vec<Named>,
+    pub expires: Option<String>,
+    pub findings: Option<Clock>,
     pub readiness: Readiness,
 }
 
@@ -549,6 +575,7 @@ struct Fold<'fold> {
     open: HashSet<TaskId>,
     queued: BTreeMap<&'fold ProposalId, Standing<'fold>>,
     left: HashMap<&'fold ProposalId, End>,
+    clocks: HashMap<ProposalId, Clock>,
 }
 
 #[must_use]
@@ -615,14 +642,17 @@ fn whole(replay: &Replay, task: &str) -> bool {
     })
 }
 
+fn builds_by_merging(state: &LifecycleState) -> bool {
+    state
+        .path
+        .as_str()
+        .is_some_and(|path| TABLE.path(path).is_some_and(PathRow::merges_a_pr))
+}
+
 #[must_use]
 pub fn unbuilt<'replay>(replay: &'replay Replay, task: &str) -> Option<&'replay str> {
     let (facts, state) = facts(replay, task)?;
-    let merges = state
-        .path
-        .as_str()
-        .is_some_and(|path| TABLE.path(path).is_some_and(PathRow::merges_a_pr));
-    (merges && !whole(replay, task))
+    (builds_by_merging(state) && !whole(replay, task))
         .then(|| facts.closed.last().map(String::as_str))
         .flatten()
 }
@@ -636,6 +666,7 @@ impl<'fold> Fold<'fold> {
             open: open_tasks(replay).into_iter().collect(),
             queued: BTreeMap::new(),
             left: HashMap::new(),
+            clocks: waits::clocks(replay),
         };
         for proposal in replay.queue.proposals.proposals() {
             if matches!(
@@ -698,6 +729,13 @@ impl<'fold> Fold<'fold> {
         whole(self.replay, task)
     }
 
+    fn merges(&self, task: &str) -> bool {
+        self.replay
+            .lifecycles
+            .get(task)
+            .is_none_or(builds_by_merging)
+    }
+
     fn unbuilt(&self, task: &str) -> Option<&str> {
         unbuilt(self.replay, task)
     }
@@ -752,9 +790,13 @@ impl<'fold> Fold<'fold> {
             .collect();
         let after: Vec<After> = conditions
             .iter()
-            .map(|(text, condition)| After {
-                condition: (*text).clone(),
-                met: self.met(condition),
+            .map(|(text, condition)| {
+                let met = self.met(condition);
+                After {
+                    condition: (*text).clone(),
+                    met,
+                    never: !met && fields.opened.is_none() && self.never(condition),
+                }
             })
             .collect();
         let taken = self
@@ -804,6 +846,19 @@ impl<'fold> Fold<'fold> {
         .into_iter()
         .filter_map(|(holds, fact)| holds.then_some(fact))
         .collect();
+        let unopened = fields.opened.is_none();
+        let named = fields
+            .waits
+            .as_ref()
+            .filter(|_| unopened)
+            .map(|wait| self.named(&proposal.id, &wait.text))
+            .unwrap_or_default();
+        let expires = (unopened && proposal.state == ProposalState::Proposed)
+            .then(|| waits::expires(&fields.proposed))
+            .flatten();
+        let findings = unopened
+            .then(|| self.clocks.get(&proposal.id).cloned())
+            .flatten();
         Item {
             id: proposal.id.clone(),
             kind: proposal.kind,
@@ -826,6 +881,9 @@ impl<'fold> Fold<'fold> {
             unblocks: self.unblocks(&proposal.id),
             reasons,
             problems,
+            named,
+            expires,
+            findings,
             readiness: readiness(proposal.state, &facts).unwrap_or(Readiness::Unranked),
         }
     }

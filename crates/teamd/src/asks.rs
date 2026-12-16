@@ -549,11 +549,10 @@ fn pushed_with(events: &[Value], once: &str) -> Option<PushDue> {
             .and_then(Value::as_str)
             .map(str::to_owned)
     };
-    let at = events.iter().position(|event| {
+    let (at, settled) = events.iter().enumerate().find(|(_, event)| {
         kind(event).as_deref() == Some("effect-settled")
             && event.get("key").and_then(Value::as_str) == Some(once)
     })?;
-    let settled = &events[at];
     let ts = settled.get("ts")?;
     let of_batch = |event: &Value, wanted: &str| {
         event.get("ts") == Some(ts) && kind(event).as_deref() == Some(wanted)
@@ -567,8 +566,9 @@ fn pushed_with(events: &[Value], once: &str) -> Option<PushDue> {
     }
     let end = at
         + 1
-        + events[at + 1..]
+        + events
             .iter()
+            .skip(at + 1)
             .take_while(|event| of_batch(event, "attachment-posted"))
             .count();
     let mut due = PushDue {
@@ -580,7 +580,7 @@ fn pushed_with(events: &[Value], once: &str) -> Option<PushDue> {
             .collect(),
         kinds: Vec::new(),
     };
-    for found in events[start..end].iter().filter_map(kind) {
+    for found in events.iter().take(end).skip(start).filter_map(kind) {
         if !due.kinds.contains(&found) {
             due.kinds.push(found);
         }
@@ -828,18 +828,18 @@ fn logged_answer(
     item: Option<u32>,
 ) -> Result<Option<AnswerAskAnswer>, Error> {
     let word = WordId::of("answered", task, message)?.to_string();
-    let at = match items::act(events, act.as_str(), &word) {
+    let (logged, after) = match items::act(events, act.as_str(), &word) {
         None => return Ok(None),
         Some(items::Act::Voided) => return Err(Error::from(WordReason::WordVoidedAlready(word))),
-        Some(items::Act::Logged(at)) => at,
+        Some(items::Act::Logged { event, after }) => (event, after),
     };
-    let answer = events[at]
+    let answer = logged
         .get("answer")
         .and_then(Value::as_str)
         .unwrap_or_default();
-    let ts = events[at].get("ts");
+    let ts = logged.get("ts");
     let mut kinds = vec!["answered".to_owned()];
-    if events[at + 1..]
+    if after
         .iter()
         .take_while(|event| event.get("ts") == ts)
         .any(|event| event.get("event").and_then(Value::as_str) == Some("resumed"))

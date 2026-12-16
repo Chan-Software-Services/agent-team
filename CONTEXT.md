@@ -97,6 +97,10 @@ _Avoid_: `list_waiting`
 **The queue**:
 The task queue, the proposals approved and not yet opened.
 
+**Queue review**:
+The weekly re-check, after the allowance's weekly reset, of every waiting proposal's wait.
+It ends in one list of what waits on Daniel.
+
 **Body store**:
 The write-once files of proposals' bodies, each named by its sha256, which the ledger's events name.
 
@@ -179,10 +183,13 @@ A seam inside the process: a trait the core calls, with adapters and a fake.
 One implementation of a port, for one outside system.
 
 **Fetcher**:
-An adapter of the Fetchers port, which turns one kind of link into text and a record, and a reel's or a video's into images too.
+An adapter of the Fetchers port, which turns one kind of link into text and a record, and a reel's, a photo post's or a video's into images too.
 
 **Frame**:
 One still of a video at a time the assistant named.
+
+**Picture**:
+One image of a photo post, named by its place in the post.
 
 **Stage**:
 One program run in a fetch's sandbox.

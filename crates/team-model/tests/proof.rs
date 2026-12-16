@@ -207,11 +207,17 @@ fn text_between_the_title_and_metric_is_refused() {
 #[test]
 fn each_of_the_five_sections_is_needed() {
     for name in ["Metric", "Model", "Bound", "Measurement", "Gap"] {
-        let start = GOOD.find(&format!("## {name}\n")).unwrap_or_default();
-        let after = GOOD[start + 3..]
-            .find("\n## ")
-            .map_or(GOOD.len(), |at| start + 3 + at + 1);
-        let text = format!("{}{}", &GOOD[..start], &GOOD[after..]);
+        let heading = format!("## {name}");
+        let mut skipping = false;
+        let mut text = String::new();
+        for line in GOOD.split_inclusive('\n') {
+            if line.starts_with("## ") {
+                skipping = line.trim_end() == heading;
+            }
+            if !skipping {
+                text.push_str(line);
+            }
+        }
         let found = problems(&text);
         assert!(
             found
@@ -331,7 +337,7 @@ fn at(recorded: &str) -> RecordFields {
         session: String::from("0a1b2c3d"),
         role: Some(String::from("builder")),
         model: Some(String::from("claude-opus-5-5")),
-        recorded: Ts::new(recorded).unwrap_or_else(|_| unreachable!("a fixed time")),
+        recorded: Ts::new(recorded).expect("a fixed time"),
     }
 }
 

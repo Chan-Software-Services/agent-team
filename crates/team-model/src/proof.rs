@@ -29,7 +29,7 @@ impl Proof {
                 _ => String::from("line 1: the file does not start with a --- line"),
             }]);
         };
-        let front = frontmatter(&lines[1..close], &mut problems);
+        let front = frontmatter(lines.get(1..close).unwrap_or_default(), &mut problems);
         body(&lines, close + 1, &mut problems);
         match (front, problems.is_empty()) {
             (Some(front), true) => Ok(front),
@@ -442,8 +442,10 @@ fn newest<'a>(candidates: impl Iterator<Item = &'a Candidate<'a>>) -> Option<&'a
 
 fn names(claim: &str, token: &str) -> bool {
     claim.match_indices(token).any(|(at, _)| {
-        let before = claim[..at].chars().next_back();
-        let after = claim[at + token.len()..].chars().next();
+        let before = claim.get(..at).and_then(|head| head.chars().next_back());
+        let after = claim
+            .get(at + token.len()..)
+            .and_then(|tail| tail.chars().next());
         before.is_none_or(char::is_whitespace) && after.is_none_or(|one| !one.is_alphanumeric())
     })
 }

@@ -18,14 +18,15 @@
 #               each slot of that pool (the registry's, each other numbered slot in their
 #               folder, and each numbered folder there) is a worktree of the checkout or
 #               missing (treehouse makes it); warns on one the checkout's record names whose
-#               .git file does not name the git directory that record gives, with how to
-#               restore it by hand; the reason shows what the file names with each control
+#               .git exists but does not name the git directory that record gives, with how
+#               to restore it by hand; the reason shows what the file names with each control
 #               character and ";" replaced by "?", and the fix holds none of its text; on one
 #               that is a worktree of another clone (a clone with the same folder name and
 #               origin shares the pool, and treehouse leases its slots only to it), naming it
 #               and how many slots are the team's, with git -C <clone> worktree remove <slot>
 #               as Daniel's fix; on an empty folder, which treehouse numbers new slots past,
-#               with its rmdir; and on a folder holding no worktree.
+#               with its rmdir; and on a folder holding no worktree, a slot the record names
+#               whose folder is not empty but has no .git among them ("holds no git worktree").
 #   leases      treehouse pools only: `treehouse status --json` in the checkout; warns naming
 #               each slot of the pool leased to a closed task, to an open task whose worktree in
 #               the project is not that slot (a lease a failed team-open left), or to a holder
@@ -59,10 +60,11 @@
 # folder beside them, by number. A slot that is a worktree of the checkout, as the checkout's
 # record says (worktree_git_dir), whose .git file names the git directory that record gives
 # (worktree_git_mismatch), or missing (treehouse makes it), is the team's; a slot the record names
-# whose .git file does not warns with what that file is, as worktree_git_mismatch words it, and how
-# to restore it; one that is a worktree of another clone, which treehouse leases only to that
-# clone, warns, with how many are the team's; so does an empty folder, which treehouse numbers new
-# slots past, and a folder holding no worktree.
+# whose .git exists but whose file does not warns with what that file is, as worktree_git_mismatch
+# words it, and how to restore it; one the record names whose folder is not empty but has no .git
+# gets "holds no git worktree" like any such folder; one that is a worktree of another clone, which treehouse leases only
+# to that clone, warns, with how many are the team's; so does an empty folder, which treehouse
+# numbers new slots past.
 check_slot_owners() {
   local project=$1 path=$2 pool=$3 slot n dir mine common clone line ours=0 all=0 found=() others='' rest='' reason fix
   mine=$(git -C "$path" rev-parse --path-format=absolute --git-common-dir)

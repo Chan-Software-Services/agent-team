@@ -82,16 +82,23 @@ A command that needs the budget takes a reading first when the newest is more th
 `team-capacity jobs` is the floor of the CPU budget, at least 1, read from the stored readings without taking one: `tests/run` runs that many `shellcheck` processes or bats files at once, and `team-checks` gives it to its commands as `TEAM_JOBS` (`nproc` with no team home, no reading, or a malformed record or settings).
 What the team's live work reserves is said in "Admission" below: a live session its use and one shared spike allowance, a new one the larger of its estimate and its use for its first 10 minutes, a stack, a heavy run and a gate the larger of their kind's estimate and their use.
 
-Memory is read as RAM alone, as the kernel's `MemAvailable` and each cgroup's working set count it: swap is left out of the budget, the use and the limits (home-pc has a 33.6 GiB swap partition, much of it in use).
+The team's memory use is its working set plus its swap, everywhere the team measures itself: each session's, task's, heavy run's and gate's use, the learned costs, admission, the stow plan, `team-capacity status` and `team-level status`, while the reading's `team` total stays RAM with its swap beside it as `team_swap`.
+The budget stays a share of the machine's RAM, so the team's whole footprint, in RAM or swapped out, must fit the RAM it is given, and work past it is refused at admission or named to stow, never quietly pushed to swap.
+The kernel may still swap the team's idle pages when Daniel's programs need RAM, and those pages still count against the team, so it never grows into the RAM they freed.
+Counting swap came from T883: on home-pc on 2026-12-15 the slice held 9.5 GiB of RAM and 6.9 GiB of swap while `team-level status` read 12.8 of 17.8 GiB, and two global OOM kills took Daniel's own apps.
+Only the slice's `MemoryHigh` and `MemoryMax` read the working set alone, since they are RAM limits ("The limits" below).
+The team's Docker containers are measured by `docker stats`, which has no swap figure.
 
-A cgroup's use is its working set (`bin/lib/working-set.awk`): its `memory.current` less the reclaimable page cache, `memory.stat`'s `file` less `shmem`, never below 0.
+A cgroup's working set (`bin/lib/working-set.awk`) is its `memory.current` less the reclaimable page cache, `memory.stat`'s `file` less `shmem`, never below 0, and its use is that plus its swap, `memory.swap.current` (0 where the file is absent).
 `memory.current` and `MemoryPeak` count that cache too, which the kernel drops first and which outlives the work that read it: on home-pc on 2026-11-09 T239's planner, finished and idle, held 4.7 GiB this way, and its slice, once it stopped, still 4.1 GiB, all `file` and no `anon`, so launches were refused at 16.3 GiB of 17.5 GiB reserved while the team's processes used about 1.3 GiB.
 Every cgroup the team reads is read so: each session's scope, each task's slice, each heavy run's scope and the gate's daemon (`team-capacity`), a heavy run's samples (`team-heavy`), and the team's slice (`team-level`); a cgroup `team-capacity` cannot read counts as off Linux, by its processes' memory as the two next lines say it, a heavy run's look that cannot read its scope reads nothing, and a slice `team-level` cannot read has no known use.
 The reading's `team` total is its processes' memory and its stacks' (`docker stats`' use, which leaves the inactive page cache out), and `others` the total less `MemAvailable` less that, so neither counts the cache either.
-A process's memory in a reading is its proportional set size on Linux where it can be read (the `Pss:` line of `/proc/<pid>/smaps_rollup`), else its resident memory: on macOS, and on Linux for a kernel thread, another user's process and one that ended between the reads.
+A process's memory in a reading is its proportional set size on Linux where it can be read (the `Pss:` line of `/proc/<pid>/smaps_rollup`), else its resident memory: on macOS, and on Linux for a kernel thread, another user's process and one that ended between the reads; its swap is its `SwapPss:` line (0 when missing), which a task's, session's, heavy run's and gate's use add to its memory.
 Resident memory counts a page that several processes map once for each of them, so the sum over the team's processes ran high and `others` low: on home-pc on 2026-11-15, with 101 team processes, the team's memory was 5.5 GiB by resident memory and 3.7 GiB by proportional set size.
-The test seam `TEAM_READING_PSS` names a file read in place of `/proc`'s, one `<pid><TAB><KiB>` per line, on Linux with no `TEAM_READING_PROCS`.
-A page the slice's limits push to swap frees RAM for Daniel's programs, which is the budget's point, so the slice's swap is not limited.
+The test seam `TEAM_READING_PSS` names a file read in place of `/proc`'s, one `<pid><TAB><KiB>` per line with an optional third column, the process's swap in KiB, on Linux with no `TEAM_READING_PROCS`.
+The reading's `memory.team_swap` is the team processes' swap, while `memory.team` stays their RAM, so `others` is unchanged by it; the statuses add the two (`the team 5.0 GiB (1.0 GiB in swap)`, and `team-level status`'s "1.0 GiB of it in swap").
+The slice's swap is not limited (no `MemorySwapMax`): a cap would stop the kernel from swapping the team's idle pages under Daniel's pressure, so it would take Daniel's own pages instead.
+Daniel's programs' swap is not counted in what they use, since their swapped pages need no RAM now, and the budget is the RAM they leave.
 
 ## The limits
 
@@ -101,7 +108,7 @@ On Linux `team-level` sets the slice's limits with `systemctl --user set-propert
 - `MemoryHigh` is the largest of `min_gib`, the memory budget less the reservations of the team's stacks (which run outside the slice), and, while the slice uses more than that, the lower of its use and its `MemoryHigh` before. So a drop never throttles live sessions into reclaim: the slice is held where it is, and comes down as finished sessions stop and tasks stow.
 - `MemoryMax` is the larger of `MemoryHigh` and the slice's use, plus 1 GiB, so a drop never kills a worker.
 
-The slice's use here is its working set, as every cgroup's is: the kernel holds `memory.current` to these limits by dropping the page cache above it first, so a limit held at the working set reclaims cached reads before a worker's own memory.
+The slice's use here is its working set alone, with no swap, since `MemoryHigh` and `MemoryMax` are RAM limits: the kernel holds `memory.current` to these limits by dropping the page cache above it first, so a limit held at the working set reclaims cached reads before a worker's own memory.
 
 Rootful Docker keeps its containers outside every user slice, so their CPU is held by `docker update --cpus <max(B_c, min_cores)>` on every running container labelled `io.github.chanjdaniel.team.owner=agent-team`, with each apply; `team-stack up` gives a stack it starts the `--cpus` of the last apply (`~/.local/state/agent-team/level/applied.json`), so one started between two applies is held too.
 A slice that is not installed is said with its fix, `team-capacity install` (Daniel's yes), and the containers are still held.
@@ -110,6 +117,8 @@ On macOS only the containers' CPU is held.
 ## On macOS
 
 macOS has no cgroups, so its backend is admission and stow only.
+It counts RAM alone: its readings have no per-process swap figure, so a process's memory is its resident memory and `team_swap` is 0.
+It sets no OOM priority either ("OOM priority" below).
 As on Linux, it holds admission by reservation, stowing and the automatic level, all from the readings, which find each task's processes by their working directory and descent (see "Readings").
 It holds the team's containers' CPU with `docker update --cpus`, as "The limits" says, and their memory inside Docker Desktop's VM, whose size Daniel sets in Docker Desktop's Settings, Resources.
 It holds no hard limit on the team's sessions, heavy runs or the gate: no slice, no `CPUQuota`, no `MemoryHigh` or `MemoryMax`, so a busy team can still slow Daniel's own programs at minor.
@@ -160,12 +169,12 @@ A snapshot misses a process that started and ended between two readings (a test,
 With a snapshot and that counter in this reading and the newest stored one, `cpu.team` is the counter's rise (all of it when it fell), plus the team's processes outside the slice since the snapshot, over the seconds, plus the stacks' share of a core, and `cpu.others` leaves out every process in the slice; else both are the processes' sums.
 On top of it, each reading says each task's use:
 
-- On Linux, a task's memory is its slice's working set, plus its team processes outside the team's slice, plus its running team stacks (their `task` label), since Docker's containers are outside every user slice.
+- On Linux, a task's memory is its slice's working set plus swap, plus its team processes outside the team's slice (their proportional set size plus swap), plus its running team stacks (their `task` label), since Docker's containers are outside every user slice.
 - Its CPU is its slice's `CPUUsageNSec` since the newest stored reading, plus its processes outside the slice since the snapshot, plus its stacks' share of a core.
 - Elsewhere, or for a task with no slice, it is every process that is the task's: one whose working directory is the task's held worktree or below it, or that descends from one.
-- Each live team session's use is its scope's on Linux (its working set and `CPUUsageNSec`), else its process tree's, but the heavy run that holds the lock (the `team-heavy` its holder line names, and what it runs), whose cost is its own `heavy:<kind>`, so a builder's samples never carry its test runs.
-- The running heavy run's use, while a `team-heavy` holds the lock, is its scope's working set (`agent-team-heavy-<pid>.scope`) on Linux, else its `team-heavy`'s tree, which admission reserves it at.
-- The gate runs a pipeline while a process works in one of its worktrees, `~/.no-mistakes/worktrees/...`; its use is its daemon unit's working set on Linux, else the processes in `~/.no-mistakes` and their descendants.
+- Each live team session's use is its scope's on Linux (its working set plus swap and `CPUUsageNSec`), else its process tree's, but the heavy run that holds the lock (the `team-heavy` its holder line names, and what it runs), whose cost is its own `heavy:<kind>`, so a builder's samples never carry its test runs.
+- The running heavy run's use, while a `team-heavy` holds the lock, is its scope's working set plus swap (`agent-team-heavy-<pid>.scope`) on Linux, else its `team-heavy`'s tree, which admission reserves it at.
+- The gate runs a pipeline while a process works in one of its worktrees, `~/.no-mistakes/worktrees/...`; its use is its daemon unit's working set plus swap on Linux, else the processes in `~/.no-mistakes` and their descendants.
 - A gate stack is in use (`in_use`) while a process works in its worktree, the gate run's repository root its `worktree` label names (with no label, while the gate runs a pipeline).
 
 `team-capacity status` says the newest reading, taking one first when the newest is over 10 minutes old.
@@ -175,14 +184,15 @@ A user manager or a session list that does not answer is said in the reading (`"
 
 ## Learned costs
 
-So that admission can rest on what work costs on this machine, each reading also keeps what it saw running in `capacity/live.json`, and each item that ended adds one line to `capacity/costs.jsonl`: `{at, kind, peak_bytes, cpu_seconds, seconds, measure}`, its `measure` `docker` for a stack (`docker stats`' use) and `working_set` for the rest.
+So that admission can rest on what work costs on this machine, each reading also keeps what it saw running in `capacity/live.json`, and each item that ended adds one line to `capacity/costs.jsonl`: `{at, kind, peak_bytes, cpu_seconds, seconds, measure}`, its `measure` `docker` for a stack (`docker stats`' use) and `footprint` for the rest, the working set plus the swap.
+A line from before T883 has the measure `working_set`, the working set without the swap: it stays a sample of its kind beside the `footprint` lines, and a peak kept in `live.json` under `working_set` ends as a `footprint` line.
 
 | Kind | Ends when | Its peak |
 | - | - | - |
-| `session:<role>` | the session list no longer has the session | the highest working set the readings saw its scope use (its tree's memory elsewhere) |
+| `session:<role>` | the session list no longer has the session | the highest footprint the readings saw its scope use (its tree's memory elsewhere) |
 | `stack:<project>` | Docker no longer runs the stack | the highest memory the readings saw it use |
 | `gate` | no gate pipeline runs | the highest memory its daemon used while one ran |
-| `heavy:<kind>` | `team-heavy run` ends | the highest of its scope's working set, sampled every 10 seconds from the first look that reads any and once more inside the scope as the command ends (elsewhere its process tree's resident memory, its process group and every descendant of the command, one GNU `timeout` moved to a group of its own included, sampled the same way) |
+| `heavy:<kind>` | `team-heavy run` ends | the highest of its scope's footprint, sampled every 10 seconds from the first look that reads any and once more inside the scope as the command ends (elsewhere its process tree's resident memory, its process group and every descendant of the command, one GNU `timeout` moved to a group of its own included, sampled the same way) |
 
 A session list or a Docker that did not answer ends nothing, so a hiccup never writes a false sample.
 The readings are 5 minutes apart, so a session's peak is what they saw, and a session shorter than that may never be seen; a heavy run's samples are 10 seconds apart, so a spike shorter than that may be missed.
@@ -197,7 +207,7 @@ A run that was stopped, or whose memory no look read, writes nothing, since its 
 It never reaches a Docker container the run started, which rootful Docker keeps outside the scope and the process group, and the stopped test's own cleanup never runs: a team stack goes with its task's stack, by `team-stack`, and any other container stays: a stopped `tests/run toolkits` leaves its throwaway MongoDB (`toolkit-test-<hex>`, labelled `agent-team-test=toolkits`) running, which `team-janitor`'s report lists as not the team's and only a hand removal (`docker rm --force --volumes <name>`) takes.
 
 `team-capacity costs` gives each kind's estimate: from 5 samples, the 90th percentile of the last 20 peaks plus 10%; before that, the seed.
-Its samples are the lines in their kind's measure: a stack's `docker`, and a stack's line from before 2026-11-09, which has no measure, since `docker stats` never counted the page cache; every other kind's `working_set`.
+Its samples are the lines in their kind's measure: a stack's `docker`, and a stack's line from before 2026-11-09, which has no measure, since `docker stats` never counted the page cache; every other kind's `footprint` or `working_set`.
 Every other kind's lines from before 2026-11-09 have no measure, their peaks the kernel's `MemoryPeak`, page cache counted, so they stay in `costs.jsonl` and are never samples, and each such kind is on its seed again until it has 5 new ones.
 But such a peak bounds the same work's working set from above, so while a kind has fewer than 5 samples and 5 or more of those old lines, its estimate is the lower of its seed and what those lines give the same way (`source` `before`): on home-pc on 2026-11-09 a tests run's old lines gave 2.7 GiB against `heavy_gib`'s 5, and a reviewer's 0.2 GiB against `session_gib`'s 0.5, so leaving the old lines out never raises a kind's estimate above what they give.
 The seeds are `capacity.json`'s `session_gib` (0.5), `heavy_gib` (5) and `gate_gib` (2.2), and for a stack the sum of its services' `mem_limit`s as the readings last saw it running (`team-stack ls --json`'s `memory_limit_bytes`).
@@ -212,7 +222,7 @@ CPU is never admitted: the slice's quota holds it.
 It takes a reading first when the newest is over 10 minutes old, as `status` does.
 What is reserved, in the parts `team-capacity status --json` splits it into:
 
-- `sessions_use`: each live team session of the newest reading past its admission window, at its use, its scope's working set (RAM only);
+- `sessions_use`: each live team session of the newest reading past its admission window, at its use, its scope's working set plus swap;
 - `spike_allowance`: one for the team, the largest of those sessions' estimates less their use, at 0 at least, and 0 with no session past its window, which keeps room reserved for one worker's spike at a time;
 - `admissions`: each admission of the last 10 minutes, but a heavy run's, at its estimate then, since a new session or stack has not grown yet and the next reading may not hold it; they are kept in `capacity/admitted.json`.
   One whose session's launch was logged a minute or more before `claude agents --json` was read, and whose session that list does not hold, is released, and that session is left out of the stored reading too, so stopping a worker frees its room.
@@ -318,6 +328,16 @@ A launch refused with 75 for a task that is not stowed waits the same way: while
 Such a task is on hold by the same rule, its latest refusal in the stow's place (`hold_since` in `bin/lib/ledger.jq`), and the plan's line for it ends ", on hold, not launched: <what holds it>".
 A `team-capacity plan` that fails is one `level` finding naming its reason, in their place.
 
+## OOM priority
+
+Every process in `agent-team.slice` runs at `oom_score_adj` 1000, the kernel's highest, so in a global OOM the kernel kills the largest team process first, while any is left, and never a desktop app at the desktop's 200.
+`team-capacity place`, which every launch but T0's and every heartbeat run, raises each process of the slice (found by its cgroup under `/proc`) that runs below 1000 to it, and says "raised <n> team process(es) to OOM priority 1000" unless `--quiet` or none was raised; children inherit it.
+A process that ended meanwhile is skipped, any other refusal is a line on stderr, and neither changes `place`'s exit status.
+The gate daemon's drop-in, `agent-team.conf`, sets `OOMScoreAdjust=1000` after `Slice=`, so the gate's runs start at it; `install` rewrites a drop-in without it.
+Session scopes have no such setting (`OOMScoreAdjust=` is an exec setting of services), so the sweep covers them.
+The team's Docker containers run as root outside the slice and keep Docker's OOM priority.
+macOS has no cgroups, so nothing is raised there.
+
 ## What the doctor says
 
 `team-doctor`'s `resources` line reads `team-capacity check --json`.
@@ -325,6 +345,7 @@ Its reason starts with the level's words, as `team-level` acknowledges a change.
 It fails when the user's systemd does not answer or its cgroup does not delegate `cpu` and `memory`, which only Daniel can change (a `user@.service` drop-in, with sudo), since the level's limits need the slice; `team-resume`, which stops on any FAIL, and `team-load-check`, which stops on every FAIL but the gate's and other projects', stop there too.
 It fails on a `capacity.json` or a `level.jsonl` line that is malformed, naming it.
 It warns when the slice or a gate daemon's drop-in is not installed as `install` writes it (`team-capacity install`, Daniel's yes), when the gate's daemon still runs outside the slice or on another GitHub login than its drop-in names (its restart waits on a pipeline), when a live team session runs outside its task's slice (`team-capacity place`, or the heartbeat's next run), and on the lease holder when no reading is under 15 minutes old (the `capacity` step's lines in the heartbeat log say why).
+It warns, naming `team-capacity place`, when a process in `agent-team.slice` runs below the team's OOM priority 1000 ("<n> team process(es) in agent-team.slice run below the team's OOM priority 1000 (the lowest at <value>)"), on Linux only.
 It warns on what the task slots left, which nothing reads since levels replaced them: `~/.config/agent-team/slots.json`, `~/.local/state/agent-team/slots/` (their readings) and `~/.local/state/agent-team/slots.lock`, naming whichever are present, its fix `rm -r` of them.
 On Linux with the slice installed it warns, naming `team-level apply`, when the limits last applied are missing or another mode and level's than the record's, or the slice's CPU quota is not theirs, as after a reboot.
 On Linux the passing reason, after the level's words, is "systemd backend: agent-team.slice holds the team, <n> live team session(s) in it".

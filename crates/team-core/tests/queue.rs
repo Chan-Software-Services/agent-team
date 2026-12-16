@@ -267,6 +267,31 @@ fn the_ready_ones_are_ranked_and_the_waiting_opened_unranked_and_taken_ones_show
 }
 
 #[test]
+fn the_latest_queue_review_is_kept_with_its_time_and_hand_off() {
+    let mut ledger = Ledger::new();
+    assert_eq!(ledger.replay.queue.reviewed(), None);
+    ledger.event(
+        "team",
+        "queue-reviewed",
+        "2026-11-01T10:00:00Z",
+        &json!({"handoff": "H7"}),
+    );
+    ledger.event("team", "queue-reviewed", "2026-11-08T10:00:00Z", &json!({}));
+    let reviewed = ledger.replay.queue.reviewed().expect("a review");
+    assert_eq!(reviewed.ts, "2026-11-08T10:00:00Z");
+    assert_eq!(reviewed.handoff, None);
+    ledger.event(
+        "team",
+        "queue-reviewed",
+        "2026-11-09T10:00:00Z",
+        &json!({"handoff": "H9"}),
+    );
+    let reviewed = ledger.replay.queue.reviewed().expect("a review");
+    assert_eq!(reviewed.ts, "2026-11-09T10:00:00Z");
+    assert_eq!(reviewed.handoff.as_deref(), Some("H9"));
+}
+
+#[test]
 fn an_empty_queue_is_its_header_alone() {
     assert_eq!(Ledger::new().view().text(), HEADER);
 }
@@ -1024,4 +1049,256 @@ fn a_closed_task_of_a_merging_path_with_no_whole_merge_is_unbuilt_and_any_other_
     for other in ["T4", "T5", "T6", "T7"] {
         assert_eq!(unbuilt(other), None, "{other}");
     }
+}
+
+fn never(item: &Item) -> Vec<(String, bool, bool)> {
+    item.after
+        .iter()
+        .map(|after| (after.condition.clone(), after.met, after.never))
+        .collect()
+}
+
+fn named(item: &Item) -> Vec<(String, &'static str, Option<&'static str>)> {
+    item.named
+        .iter()
+        .map(|named| (named.text.clone(), named.kind, named.state))
+        .collect()
+}
+
+fn entry(
+    text: &str,
+    kind: &'static str,
+    state: Option<&'static str>,
+) -> (String, &'static str, Option<&'static str>) {
+    (text.to_owned(), kind, state)
+}
+
+#[test]
+fn an_after_on_a_task_closed_with_no_whole_merge_or_on_a_dropped_proposal_can_never_be_met() {
+    let mut ledger = Ledger::new();
+    ledger.opened(&["T1", "T2", "T4"]);
+    ledger.task_of("T3", "research");
+    ledger.closed("T1", "2026-02-01T00:00:00Z");
+    ledger.closed("T3", "2026-02-01T00:00:00Z");
+    ledger.merged("T2", "2026-02-02T00:00:00Z", &Value::Null);
+    ledger.propose("gone-one", &json!({}));
+    ledger.event(
+        "team",
+        "proposal-dropped",
+        START,
+        &json!({"proposal": "gone-one", "reason": "no need"}),
+    );
+    ledger.propose("lapsed-one", &json!({}));
+    ledger.event(
+        "team",
+        "proposal-expired",
+        START,
+        &json!({"proposal": "lapsed-one"}),
+    );
+    ledger.propose("live-one", &json!({}));
+    ledger.ready(
+        "later",
+        2,
+        "S",
+        &[
+            "T1 merged",
+            "T1 phase 2 merged",
+            "T1 closed",
+            "T2 merged",
+            "T3 merged",
+            "T4 merged",
+            "gone-one",
+            "lapsed-one",
+            "live-one",
+            "2026-01-01",
+            "nonsense",
+        ],
+    );
+    assert_eq!(
+        never(&ledger.item("later")),
+        [
+            ("T1 merged".to_owned(), false, true),
+            ("T1 phase 2 merged".to_owned(), false, true),
+            ("T1 closed".to_owned(), true, false),
+            ("T2 merged".to_owned(), true, false),
+            ("T3 merged".to_owned(), false, false),
+            ("T4 merged".to_owned(), false, false),
+            ("gone-one".to_owned(), false, true),
+            ("lapsed-one".to_owned(), false, true),
+            ("live-one".to_owned(), false, false),
+            ("2026-01-01".to_owned(), true, false),
+            ("nonsense".to_owned(), false, false),
+        ]
+    );
+}
+
+#[test]
+fn a_met_phase_condition_is_never_never_when_its_task_later_closes_with_phases_left() {
+    let mut ledger = Ledger::new();
+    ledger.opened(&["T1"]);
+    ledger.merged("T1", "2026-02-02T00:00:00Z", &json!([2]));
+    ledger.closed("T1", "2026-02-03T00:00:00Z");
+    ledger.ready("later", 2, "S", &["T1 phase 1 merged", "T1 phase 2 merged"]);
+    assert_eq!(
+        never(&ledger.item("later")),
+        [
+            ("T1 phase 1 merged".to_owned(), true, false),
+            ("T1 phase 2 merged".to_owned(), false, true),
+        ]
+    );
+}
+
+#[test]
+fn a_named_task_says_whether_its_path_builds_by_merging() {
+    let mut ledger = Ledger::new();
+    ledger.opened(&["T1"]);
+    ledger.task_of("T3", "research");
+    ledger.queued("own-id", &json!({"waits": "T1 and T3 and T99999"}));
+    let merges: Vec<(String, bool)> = ledger
+        .item("own-id")
+        .named
+        .iter()
+        .map(|named| (named.text.clone(), named.merges))
+        .collect();
+    assert_eq!(
+        merges,
+        [
+            ("T1".to_owned(), true),
+            ("T3".to_owned(), false),
+            ("T99999".to_owned(), true),
+        ]
+    );
+}
+
+#[test]
+fn the_waits_text_names_tasks_dates_steps_and_daniel_in_text_order_each_once() {
+    let mut ledger = Ledger::new();
+    ledger.opened(&["T1", "T2", "T4"]);
+    ledger.task_of("T3", "research");
+    ledger.closed("T3", "2026-02-01T00:00:00Z");
+    ledger.closed("T4", "2026-02-01T00:00:00Z");
+    ledger.merged("T2", "2026-02-02T00:00:00Z", &Value::Null);
+    ledger.queued(
+        "own-id",
+        &json!({"waits": "T1 then T2's and T3, T4, T99999 and T1 again; 2026-11-13, 2026-12-01 and 2026-02-30; well-known, own-id; Step 5b but steps 6 and 8, step 7c, team; Daniel's word, Daniel"}),
+    );
+    assert_eq!(
+        named(&ledger.item("own-id")),
+        [
+            entry("T1", "task", Some("open")),
+            entry("T2", "task", Some("merged")),
+            entry("T3", "task", Some("closed")),
+            entry("T4", "task", Some("unbuilt")),
+            entry("T99999", "task", Some("unknown")),
+            entry("2026-11-13", "date", Some("past")),
+            entry("2026-12-01", "date", Some("ahead")),
+            entry("Step 5b", "step", None),
+            entry("step 7c", "step", None),
+            entry("Daniel", "daniel", None),
+        ]
+    );
+}
+
+#[test]
+fn a_waits_text_naming_a_proposal_gives_its_state_and_never_the_items_own_id() {
+    let mut ledger = Ledger::new();
+    ledger.opened(&["T5", "T6"]);
+    ledger.merged("T6", "2026-02-02T00:00:00Z", &Value::Null);
+    ledger.propose("prop-one", &json!({}));
+    ledger.queued("appr-one", &json!({}));
+    ledger.queued("open-one", &json!({}));
+    ledger.open("open-one", "T5");
+    ledger.queued("left-one", &json!({}));
+    ledger.open("left-one", "T6");
+    ledger.propose("gone-one", &json!({}));
+    ledger.event(
+        "team",
+        "proposal-dropped",
+        START,
+        &json!({"proposal": "gone-one", "reason": "no need"}),
+    );
+    ledger.propose("lapsed-one", &json!({}));
+    ledger.event(
+        "team",
+        "proposal-expired",
+        START,
+        &json!({"proposal": "lapsed-one"}),
+    );
+    ledger.queued(
+        "own-id",
+        &json!({"waits": "prop-one, appr-one and open-one, left-one.md; gone-one then lapsed-one, own-id, prop-one, unheld-id"}),
+    );
+    assert_eq!(
+        named(&ledger.item("own-id")),
+        [
+            entry("prop-one", "proposal", Some("proposed")),
+            entry("appr-one", "proposal", Some("approved")),
+            entry("open-one", "proposal", Some("opened")),
+            entry("left-one", "proposal", Some("left")),
+            entry("gone-one", "proposal", Some("dropped")),
+            entry("lapsed-one", "proposal", Some("expired")),
+        ]
+    );
+}
+
+#[test]
+fn an_item_with_no_waits_text_names_nothing() {
+    let mut ledger = Ledger::new();
+    ledger.ready("plain-one", 2, "S", &["2026-01-01"]);
+    assert_eq!(named(&ledger.item("plain-one")), []);
+}
+
+#[test]
+fn a_proposed_proposal_expires_30_days_after_it_was_proposed_and_an_approved_one_never() {
+    let mut ledger = Ledger::new();
+    ledger.propose("prop-one", &json!({}));
+    ledger.queued("appr-one", &json!({}));
+    assert_eq!(
+        ledger.item("prop-one").expires.as_deref(),
+        Some("2026-01-31T00:00:00Z")
+    );
+    assert_eq!(ledger.item("appr-one").expires, None);
+}
+
+fn recorded(ledger: &mut Ledger, task: &str, review: &str, number: u64, proposal: &str) {
+    ledger.event(
+        task,
+        "finding-recorded",
+        "2026-11-10T00:00:00Z",
+        &json!({
+            "finding": format!("{task}/{review}/{number}"), "proposal": proposal,
+            "note": "before", "design": false,
+        }),
+    );
+}
+
+#[test]
+fn pending_findings_are_counted_with_the_first_expiry_by_the_proposal_holding_them() {
+    let mut ledger = Ledger::new();
+    ledger.opened(&["T7", "T8"]);
+    ledger.queued("notes-one", &json!({}));
+    ledger.queued("notes-two", &json!({}));
+    ledger.queued("notes-none", &json!({}));
+    recorded(&mut ledger, "T7", "2026-11-05T10:00:00Z", 1, "notes-one");
+    recorded(&mut ledger, "T7", "2026-11-05T10:00:00Z", 2, "notes-one");
+    recorded(&mut ledger, "T8", "2026-11-02T08:00:00Z", 1, "notes-one");
+    recorded(&mut ledger, "T8", "2026-11-09T08:00:00Z", 3, "notes-two");
+    recorded(&mut ledger, "T8", "2026-11-09T08:00:00Z", 4, "notes-two");
+    ledger.event(
+        "T8",
+        "finding-triaged",
+        "2026-11-11T00:00:00Z",
+        &json!({"finding": "T8/2026-11-09T08:00:00Z/4", "fate": "drop"}),
+    );
+    ledger.event(
+        "T8",
+        "finding-triaged",
+        "2026-11-11T00:00:00Z",
+        &json!({"finding": "T8/2026-11-09T08:00:00Z/3", "fate": "patch", "proposal": "notes-two"}),
+    );
+    let one = ledger.item("notes-one").findings.expect("findings pending");
+    assert_eq!(one.pending, 3);
+    assert_eq!(one.first, "2026-11-16T08:00:00Z");
+    assert_eq!(ledger.item("notes-two").findings, None);
+    assert_eq!(ledger.item("notes-none").findings, None);
 }

@@ -140,7 +140,8 @@ restarted the gate's daemon no-mistakes-daemon-60757c3c.service into agent-team.
   run ! grep -qE '^(CPUQuota|MemoryHigh|MemoryMax)=' "$UNITS/agent-team.slice"
   assert_equal "$(cat "$UNITS/no-mistakes-daemon-60757c3c.service.d/agent-team.conf")" "# team-capacity install: every gate run in the team's slice.
 [Service]
-Slice=agent-team.slice"
+Slice=agent-team.slice
+OOMScoreAdjust=1000"
   assert_equal "$(stub_calls systemctl | jq -c 'select(.[1] == "daemon-reload")')" '["--user","daemon-reload"]'
   # Only the running daemon restarts: the stopped one starts in the slice when it next starts.
   assert_equal "$(stub_calls no-mistakes)" '["daemon","restart"]'
@@ -216,10 +217,11 @@ echo "daemon restarted"
 EOF
 }
 
-# The drop-in as install wrote it before the worker login, byte for byte.
-TODAYS_DROP_IN="# team-capacity install: every gate run in the team's slice.
+# The drop-in as install writes it without the worker login, byte for byte.
+DROP_IN_NO_LOGIN="# team-capacity install: every gate run in the team's slice.
 [Service]
 Slice=agent-team.slice
+OOMScoreAdjust=1000
 "
 
 @test "install with the worker login on names its gh directory in the drop-in, restarts an idle daemon already in the slice onto it, and a second install changes nothing" {
@@ -238,6 +240,7 @@ restarted the gate's daemon no-mistakes-daemon-60757c3c.service onto the worker 
   assert_equal "$(cat "$UNITS/no-mistakes-daemon-60757c3c.service.d/agent-team.conf")" "# team-capacity install: every gate run in the team's slice.
 [Service]
 Slice=agent-team.slice
+OOMScoreAdjust=1000
 Environment=\"GH_CONFIG_DIR=$HOME/.config/agent-team/gh-worker\" \"GH_TOKEN=\" \"GITHUB_TOKEN=\""
   assert_equal "$(tr '\0' '\n' <"$TEAM_CGROUP_ROOT/proc/701/environ" | grep '^GH_CONFIG_DIR=')" "GH_CONFIG_DIR=$HOME/.config/agent-team/gh-worker"
   assert_equal "$(stub_calls no-mistakes)" '["daemon","restart"]'
@@ -323,7 +326,7 @@ reloaded the user manager"
 wrote ~/.config/systemd/user/agent-team.slice
 wrote ~/.config/systemd/user/no-mistakes-daemon-60757c3c.service.d/agent-team.conf
 reloaded the user manager"
-  cmp <(printf '%s' "$TODAYS_DROP_IN") "$UNITS/no-mistakes-daemon-60757c3c.service.d/agent-team.conf"
+  cmp <(printf '%s' "$DROP_IN_NO_LOGIN") "$UNITS/no-mistakes-daemon-60757c3c.service.d/agent-team.conf"
   level_applied manual full 1080
   run_bin -0 team-capacity check
   assert_equal "$output" "PASS manual, full (90%): no reading of the machine's load yet, so no budget; systemd backend: agent-team.slice holds the team, 0 live team sessions in it; the gate's daemon stays on the machine's own GitHub login: ~/.config/agent-team/gh-worker/hosts.yml is mode 644, not 600"
@@ -349,7 +352,7 @@ agent-team.slice and the gate's drop-ins are installed, and the gate's daemon ru
   worker_login_off
   gate_daemon 0000aaaa inactive
   run_bin -0 team-capacity install
-  cmp <(printf '%s' "$TODAYS_DROP_IN") "$UNITS/no-mistakes-daemon-0000aaaa.service.d/agent-team.conf"
+  cmp <(printf '%s' "$DROP_IN_NO_LOGIN") "$UNITS/no-mistakes-daemon-0000aaaa.service.d/agent-team.conf"
 
   worker_login_on
   gate_daemon 60757c3c active "$(user_cgroup no-mistakes-daemon-60757c3c.service agent-team.slice)"
@@ -362,7 +365,7 @@ agent-team.slice and the gate's drop-ins are installed, and the gate's daemon ru
 wrote ~/.config/systemd/user/no-mistakes-daemon-60757c3c.service.d/agent-team.conf
 reloaded the user manager
 restarted the gate's daemon no-mistakes-daemon-60757c3c.service onto the machine's own GitHub login (no pipeline was running)"
-  cmp <(printf '%s' "$TODAYS_DROP_IN") "$UNITS/no-mistakes-daemon-60757c3c.service.d/agent-team.conf"
+  cmp <(printf '%s' "$DROP_IN_NO_LOGIN") "$UNITS/no-mistakes-daemon-60757c3c.service.d/agent-team.conf"
   assert_equal "$(tr '\0' '\n' <"$TEAM_CGROUP_ROOT/proc/702/environ" | grep -c '^GH_CONFIG_DIR=')" 0
 }
 
@@ -655,12 +658,15 @@ opened() {
       branch: $b, base: "dev", base_sha: "abc1234", worktree: $wt}' >>"$TEAM_HOME/ledger.jsonl"
 }
 
-# proc <pid> <parent pid> <resident MiB> <CPU seconds> <directory or -> [<cgroup>]: a process of
-# the simulated machine (TEAM_READING_PROCS), its directory unreadable for -.
+# proc <pid> <parent pid> <resident MiB> <CPU seconds> <directory or -> [<cgroup> [<swap MiB>]]: a
+# process of the simulated machine (TEAM_READING_PROCS), its directory unreadable for -, with a
+# 7th column of swap in KiB only when <swap MiB> is given.
 proc() {
   local dir=$5
   [[ $dir != - ]] || dir=''
-  printf '%s\t%s\t%s\t%s\t%s\t%s\n' "$1" "$2" $(($3 * 1024)) "$4" "$dir" "${6:-}" >>"$TEAM_READING_PROCS"
+  printf '%s\t%s\t%s\t%s\t%s\t%s' "$1" "$2" $(($3 * 1024)) "$4" "$dir" "${6:-}" >>"$TEAM_READING_PROCS"
+  [[ -z ${7:-} ]] || printf '\t%s' $(($7 * 1024)) >>"$TEAM_READING_PROCS"
+  echo >>"$TEAM_READING_PROCS"
 }
 
 # unit <unit> <property>=<value>...: what the user manager reports of <unit>.
@@ -698,6 +704,15 @@ cgroup_memory() {
   mkdir -p "$dir"
   echo $(($2 * MIB)) >"$dir/memory.current"
   printf 'anon %d\nfile %d\nkernel 0\nshmem %d\n' $((($2 - $3 + shmem) * MIB)) $(($3 * MIB)) $((shmem * MIB)) >"$dir/memory.stat"
+}
+
+# cgroup_swap <unit> <swap MiB> [<slice>]: <unit>'s cgroup, in <slice> when it is a scope or
+# service, also holds <swap MiB> of swap (its memory.swap.current). Call it after cgroup_memory,
+# which makes the directory; a unit with no call has no memory.swap.current at all.
+cgroup_swap() {
+  local path
+  path=$(user_cgroup "$1" ${3:+"$3"})
+  echo $(($2 * MIB)) >"$TEAM_CGROUP_ROOT/sys/fs/cgroup$path/memory.swap.current"
 }
 
 # hold_heavy <holder line>: the heavy-run lock held, as a team-heavy run holds it, with <holder
@@ -812,10 +827,10 @@ team_reading() {
   assert_equal "$(jq -c --argjson mib "$MIB" '.tasks[0] | [.memory - 1024 * $mib - 150 * $mib, .cpu, .cpu_nsec, .stacks]' <<<"$reading")" \
     '[628935884,null,90000000000,[{"name":"conventioner-2","memory":628935884,"cpu":0}]]'
   assert_equal "$(jq -c --argjson mib "$MIB" '.tasks[0].sessions | map(.memory /= $mib)' <<<"$reading")" \
-    '[{"id":"a1b2c3d4","role":"builder","memory":800,"cpu_seconds":85}]'
+    '[{"id":"a1b2c3d4","role":"builder","memory":800,"swap":0,"cpu_seconds":85}]'
   # T9's slice holds only the heavy run; its reviewer's tree is outside it.
   assert_equal "$(jq -c --argjson mib "$MIB" '.tasks[1] | [.memory / $mib, (.sessions | map(.memory /= $mib)), .stacks]' <<<"$reading")" \
-    '[390,[{"id":"b1b2c3d4","role":"reviewer","memory":320,"cpu_seconds":42}],[]]'
+    '[390,[{"id":"b1b2c3d4","role":"reviewer","memory":320,"swap":0,"cpu_seconds":42}],[]]'
   assert_equal "$(jq -c --arg home "$HOME" '.stacks | map(.worktree |= sub("^" + $home; "~"))' <<<"$reading")" \
     '[{"name":"conventioner-2","class":"team","task":"T7","project":"conventioner","worktree":"~/.treehouse/Conventioner-d4c77a/1/Conventioner","kind":"dev","memory":628935884,"cpu":0,"limits":1879048192,"in_use":null},{"name":"nmtest-1895520","class":"gate","task":null,"project":null,"worktree":"~/.no-mistakes/worktrees/01KQ3V2M8Z/Conventioner","kind":"gate","memory":315621376,"cpu":0,"limits":536870912,"in_use":false}]'
   # The machine's part: the team's processes by directory and descent.
@@ -871,6 +886,108 @@ team_reading() {
     '[["T7",1536,[["a1b2c3d4",512,60]]],["T9",300,[["b1b2c3d4",300,40]]]]'
   assert_equal "$(stub_calls systemctl)" \
     '["--user","show","-p","Id,ControlGroup,CPUUsageNSec","agent-team.slice","agent-team-T7.slice","agent-team-T9.slice","agent-team-T7-a1b2c3d4-100.scope"]'
+}
+
+@test "sample: a newest reading stamped 5 minutes ahead of the clock is stale and a reading is taken, while one 30 seconds ahead still holds" {
+  sample_machine
+  proc 100 99 512 60 "$T7_WT"
+  sessions "a1b2c3d4 T7-builder 100"
+  run_bin -0 team-capacity sample
+  assert_equal "$(wc -l <"$STATE_DIR/readings.jsonl")" 1
+  # A reading stamped over 60 seconds in the future (the clock was put back since) must not hold the sampling back.
+  age_by -30
+  run_bin -0 team-capacity sample
+  assert_equal "$(wc -l <"$STATE_DIR/readings.jsonl")" 1
+  age_by -270
+  run_bin -0 team-capacity sample
+  assert_equal "$(wc -l <"$STATE_DIR/readings.jsonl")" 2
+}
+
+@test "sample: a cgroup's use is its working set plus its swap, a task and a session carry swap, and a group with no swap file reads as before" {
+  sample_machine
+  local scope
+  scope=$(user_cgroup agent-team-T7-a1b2c3d4.scope agent-team-T7.slice)
+  # T7's slice holds 1.5 GiB in use and 0.5 GiB swapped out, its builder's scope 1 GiB and 0.25
+  # GiB of it; T9's reviewer's scope has no memory.swap.current, so it counts its working set.
+  proc 100 99 512 60 "$T7_WT" "$scope"
+  proc 200 1 300 40 "$T9_WT" "$(user_cgroup agent-team-T9-b1b2c3d4.scope agent-team-T9.slice)"
+  sessions "a1b2c3d4 T7-builder 100" "b1b2c3d4 T9-reviewer 200"
+  cgroup_memory agent-team-T7.slice 1536 0
+  cgroup_swap agent-team-T7.slice 512
+  cgroup_memory agent-team-T7-a1b2c3d4.scope 1024 0 0 agent-team-T7.slice
+  cgroup_swap agent-team-T7-a1b2c3d4.scope 256 agent-team-T7.slice
+  cgroup_memory agent-team-T9.slice 300 0
+  cgroup_memory agent-team-T9-b1b2c3d4.scope 300 0 0 agent-team-T9.slice
+  run_bin -0 team-capacity sample
+  assert_equal "$(jq -c --argjson mib "$MIB" '.tasks | map([.task, ((.memory - ([.stacks[].memory] | add // 0)) / $mib), .swap / $mib,
+      (.sessions | map([.id, .memory / $mib, .swap / $mib]))])' "$STATE_DIR/readings.jsonl")" \
+    '[["T7",2048,512,[["a1b2c3d4",1280,256]]],["T9",300,0,[["b1b2c3d4",300,0]]]]'
+}
+
+@test "sample: a process tree's use adds its processes' swap, a task and a session carry it, and the team's swap is none of the others' nor part of memory.team" {
+  sample_machine
+  # T7's builder (512 MiB, 64 swapped out) and its child (256, 32), a shell outside any slice in
+  # T7's worktree (100, 16), T9's reviewer with no swap column (300) and its child (20), the
+  # coordinator in the team home (400, 8) and another program (2048, 500) that is not the team's.
+  proc 100 99 512 60 "$T7_WT" "" 64
+  proc 101 100 256 30 /tmp "" 32
+  proc 102 1 100 5 "$T7_WT/src" "" 16
+  proc 200 1 300 40 "$T9_WT"
+  proc 201 200 20 2 "$T9_WT"
+  proc 300 1 400 9 "$TEAM_HOME" "" 8
+  proc 400 1 2048 99 / "" 500
+  sessions "a1b2c3d4 T7-builder 100" "b1b2c3d4 T9-reviewer 200"
+  run_bin -0 team-capacity sample
+  assert_equal "$(jq -c --argjson mib "$MIB" '.tasks | map([.task, ((.memory - ([.stacks[].memory] | add // 0)) / $mib), .swap / $mib,
+      (.sessions | map([.id, .memory / $mib, .swap / $mib]))])' "$STATE_DIR/readings.jsonl")" \
+    '[["T7",980,112,[["a1b2c3d4",864,96]]],["T9",320,0,[["b1b2c3d4",320,0]]]]'
+  # The team's swap is its processes' alone: 64 + 32 + 16 + 8 MiB, not the other program's 500.
+  assert_equal "$(jq -c '.memory.team_swap / 1048576' "$STATE_DIR/readings.jsonl")" 120
+  # The same machine with no swap column: the RAM the team and the others use is the same, and
+  # the team's swap is 0.
+  local with_swap
+  with_swap=$(jq -c '.memory | [.team, .others]' "$STATE_DIR/readings.jsonl")
+  cut -f1-6 "$TEAM_READING_PROCS" >"$TEAM_READING_PROCS.new"
+  mv "$TEAM_READING_PROCS.new" "$TEAM_READING_PROCS"
+  age_by 120
+  run_bin -0 team-capacity sample
+  assert_equal "$(tail -n 1 "$STATE_DIR/readings.jsonl" | jq -c '.memory | [.team, .others]')" "$with_swap"
+  assert_equal "$(tail -n 1 "$STATE_DIR/readings.jsonl" | jq -c '[.memory.team_swap, ([.tasks[].swap] | add)]')" '[0,0]'
+}
+
+@test "sample: the heavy run's and the gate's use add their processes' swap" {
+  sample_machine
+  proc 100 99 512 60 "$T7_WT"
+  proc 110 100 50 1 "$T7_WT" "" 10
+  proc 111 110 1000 100 "$T7_WT" "" 200
+  proc 500 1 600 100 "$HOME/.no-mistakes/worktrees/af267dfa548d/01RUN" "" 50
+  hold_heavy "tests/run all in ~/t7 (pid 110, T7) since 2026-11-01 10:00:00 +0000"
+  sessions "a1b2c3d4 T7-builder 100"
+  run_bin -0 team-capacity sample
+  assert_equal "$(jq -c --argjson mib "$MIB" '[.heavy.memory / $mib, .gate.memory / $mib, .tasks[0].sessions[0].memory / $mib, .tasks[0].swap / $mib]' \
+    "$STATE_DIR/readings.jsonl")" '[1260,650,512,210]'
+}
+
+@test "on Linux a real reading takes a process's swap from TEAM_READING_PSS's third column, a missing column is 0, and without the seam it is read from SwapPss" {
+  [[ $(command -p uname -s) == Linux ]] || skip "PSS is read on Linux only"
+  sample_machine
+  unset TEAM_MEMINFO TEAM_READING_PROCS TEAM_READING_CPUS
+  local sleeper sleeper_rss listed
+  sleeper_in "$T7_WT"
+  listed=$sleeper
+  sleeper_in "$T9_WT"
+  local pss=$BATS_TEST_TMPDIR/pss
+  printf '%s\t7\t3\n' "$listed" >"$pss"
+  TEAM_READING_PSS=$pss run_bin -0 --separate-stderr team-capacity sample
+  assert_equal "$output$stderr" ""
+  assert_equal "$(jq -c '(.tasks | INDEX(.task)) as $tasks | [($tasks.T7.memory - ([$tasks.T7.stacks[].memory] | add // 0)), $tasks.T7.swap, $tasks.T9.swap, .memory.team_swap]' \
+    "$STATE_DIR/readings.jsonl")" '[10240,3072,0,3072]'
+  # Without the seam the reading is of /proc/<pid>/smaps_rollup, which a process without a SwapPss
+  # line (or one that swaps nothing) gives 0.
+  age_by 120
+  run_bin -0 --separate-stderr team-capacity sample
+  assert_equal "$output$stderr" ""
+  assert_equal "$(tail -n 1 "$STATE_DIR/readings.jsonl" | jq -c '[.memory.team_swap | type, (. >= 0)]')" '["number",true]'
 }
 
 @test "sample: a task's CPU is its slice's since the newest reading and its processes' outside the slice since the snapshot" {
@@ -1041,7 +1158,7 @@ SCRIPT
   assert_equal "$(jq -c --argjson mib "$MIB" '[.os, .systemd, (.tasks | map([.task, ((.memory - ([.stacks[].memory] | add // 0)) / $mib), .cpu_nsec]))]' \
     "$STATE_DIR/readings.jsonl")" '["macos",null,[["T7",1818,null],["T9",320,null]]]'
   assert_equal "$(jq -c --argjson mib "$MIB" '.tasks[0].sessions | map(.memory /= $mib)' "$STATE_DIR/readings.jsonl")" \
-    '[{"id":"a1b2c3d4","role":"builder","memory":768,"cpu_seconds":90}]'
+    '[{"id":"a1b2c3d4","role":"builder","memory":768,"swap":0,"cpu_seconds":90}]'
   # The heavy run's use is its team-heavy's tree.
   assert_equal "$(jq -c --argjson mib "$MIB" '.heavy | .memory /= $mib' "$STATE_DIR/readings.jsonl")" '{"pid":102,"memory":1050}'
   assert_equal "$(stub_calls systemctl)" ""
@@ -1052,7 +1169,7 @@ SCRIPT
   age_by 120
   run_bin -0 --separate-stderr team-capacity sample
   assert_equal "$(tail -n 1 "$STATE_DIR/readings.jsonl" | jq -c --argjson mib "$MIB" '.tasks[0].sessions | map(.memory /= $mib | del(.cpu_seconds))')" \
-    '[{"id":"a1b2c3d4","role":"builder","memory":1818}]'
+    '[{"id":"a1b2c3d4","role":"builder","memory":1818,"swap":0}]'
   assert_equal "$(tail -n 1 "$STATE_DIR/readings.jsonl" | jq -c .heavy)" null
 }
 
@@ -1165,7 +1282,7 @@ SCRIPT
   run_bin -0 team-capacity sample
   # seconds runs from the first reading that saw it to the last: 300, and the time sample took.
   assert_equal "$(jq -c '[.kind, .peak_bytes / 1048576, .cpu_seconds, (.seconds | . >= 300 and . <= 330), .measure]' "$STATE_DIR/costs.jsonl")" \
-    '["gate",2500,60,true,"working_set"]'
+    '["gate",2500,60,true,"footprint"]'
   assert_equal "$(jq -c '[(.sessions | keys), (.stacks | keys), .gate]' "$STATE_DIR/live.json")" '[["a1b2c3d4"],["conventioner-2"],null]'
 
   # Then, both answering again, the session is gone and the stack stopped.
@@ -1178,7 +1295,7 @@ SCRIPT
   # the time sample took) between the two.
   assert_equal "$(tail -n 2 "$STATE_DIR/costs.jsonl" | jq -c '[.kind, .peak_bytes, (.cpu_seconds | if . < 100 then . else . >= 150 and . <= 165 end),
       (.seconds | . >= 300 and . <= 330), .measure]')" \
-    "$(printf '%s\n' "[\"session:builder\",$((1000 * MIB)),95,true,\"working_set\"]" '["stack:conventioner",628935884,true,true,"docker"]')"
+    "$(printf '%s\n' "[\"session:builder\",$((1000 * MIB)),95,true,\"footprint\"]" '["stack:conventioner",628935884,true,true,"docker"]')"
   assert_equal "$(jq -c '[.sessions, .stacks, .gate, .limits]' "$STATE_DIR/live.json")" '[{},{},null,{"conventioner":1879048192}]'
   [[ $(tail -n 1 "$STATE_DIR/costs.jsonl" | jq -r .at) == $(tail -n 1 "$STATE_DIR/readings.jsonl" | jq -r .at) ]]
 }
@@ -1306,13 +1423,25 @@ tmp_dirs_left() {
   assert_equal "$(tmp_dirs_left)" ""
 }
 
-# cost <kind> <peak MiB>...: one cost line of <kind> per peak, its peak a working set.
+# cost <kind> <peak MiB>...: one cost line of <kind> per peak, its peak a footprint, the working set
+# plus swap.
 cost() {
+  measured_cost footprint "$@"
+}
+
+# working_set_cost <kind> <peak MiB>...: the same lines in the measure written before swap counted,
+# the working set alone.
+working_set_cost() {
+  measured_cost working_set "$@"
+}
+
+# measured_cost <measure> <kind> <peak MiB>...: one cost line of <kind> per peak, of <measure>.
+measured_cost() {
   local peak
   mkdir -p "$STATE_DIR"
-  for peak in "${@:2}"; do
-    jq -cn --arg kind "$1" --argjson peak "$((peak * MIB))" \
-      '{at: "2026-11-01T10:00:00Z", kind: $kind, peak_bytes: $peak, cpu_seconds: 1, seconds: 60, measure: "working_set"}' \
+  for peak in "${@:3}"; do
+    jq -cn --arg kind "$2" --arg measure "$1" --argjson peak "$((peak * MIB))" \
+      '{at: "2026-11-01T10:00:00Z", kind: $kind, peak_bytes: $peak, cpu_seconds: 1, seconds: 60, measure: $measure}' \
       >>"$STATE_DIR/costs.jsonl"
   done
 }
@@ -1348,6 +1477,57 @@ cost() {
   assert_equal "$(sed -n 6p <<<"$output")" "stack:conventioner: no estimate, no seed: no stack of it seen running yet"
   assert_equal "$(sed -n 7p <<<"$output")" "gate: 2.2 GiB, the seed: gate_gib 2.2 GiB, its default"
   assert_equal "$(sed -n 8p <<<"$output")" "heavy:tests-run: 1.9 GiB, learned from the last 20 of 25 samples, 0.1 GiB to 2.0 GiB"
+}
+
+@test "costs: lines of the measure written before swap counted still count as samples beside footprint lines" {
+  cp "$BATS_TEST_DIRNAME/fixtures/projects.toml" "$TEAM_HOME/projects.toml"
+  working_set_cost session:builder 400 500 600
+  cost session:builder 700 800
+  # A line of neither measure never counts.
+  jq -cn '{at: "2026-11-01T09:00:00Z", kind: "session:builder", peak_bytes: 1, cpu_seconds: 1, seconds: 60, measure: "rss"}' \
+    >>"$STATE_DIR/costs.jsonl"
+  run_bin -0 team-capacity costs --json
+  assert_equal "$(jq -c '.costs[] | select(.kind == "session:builder") | [.estimate_bytes, .source, .samples, .range]' <<<"$output")" \
+    "[$((800 * MIB * 11 / 10)),\"learned\",5,{\"min\":$((400 * MIB)),\"max\":$((800 * MIB))}]"
+}
+
+@test "sample: a peak kept as a working set carries over, the sessions' and the gate's peaks and costs are footprints that count their swap" {
+  sample_machine
+  gate_daemon 60757c3c active
+  local scope
+  scope=$(user_cgroup agent-team-T7-a1b2c3d4.scope agent-team-T7.slice)
+  proc 100 99 512 60 "$T7_WT" "$scope"
+  proc 500 1 600 100 "$HOME/.no-mistakes/worktrees/01KQ3V2M8Z/Conventioner/web"
+  sessions "a1b2c3d4 T7-builder 100"
+  unit agent-team-T7-a1b2c3d4.scope CPUUsageNSec=85000000000
+  cgroup_memory agent-team-T7-a1b2c3d4.scope 1000 0 0 agent-team-T7.slice
+  cgroup_swap agent-team-T7-a1b2c3d4.scope 500 agent-team-T7.slice
+  unit no-mistakes-daemon-60757c3c.service CPUUsageNSec=10000000000
+  cgroup_memory no-mistakes-daemon-60757c3c.service 2000 0
+  cgroup_swap no-mistakes-daemon-60757c3c.service 100
+  # The kept state of an older sample: the session's and the gate's peaks are working sets, the
+  # session's above what it uses now.
+  mkdir -p "$STATE_DIR"
+  jq -cn --argjson gib "$GIB" '{sessions: {a1b2c3d4: {kind: "session:builder", task: "T7", first: (now | floor | todate),
+    last: (now | floor | todate), peak: (3 * $gib), cpu_seconds: 1, measure: "working_set"}}, stacks: {},
+    gate: {first: (now | floor | todate), last: (now | floor | todate), peak: (1 * $gib), cpu_first: 0, cpu_seconds: 1, measure: "working_set"},
+    limits: {}}' >"$STATE_DIR/live.json"
+  run_bin -0 team-capacity sample
+  assert_equal "$(jq -c --argjson mib "$MIB" '[.sessions.a1b2c3d4 | .peak / $mib, .measure], [.gate | .peak / $mib, .measure]' "$STATE_DIR/live.json")" \
+    '[3072,"footprint"]
+[2100,"footprint"]'
+
+  # The session and the gate end: their costs keep the peaks, as footprints.
+  age_by 300
+  : >"$TEAM_READING_PROCS"
+  echo '[]' >"$STUB_FIXTURES/agents.json"
+  unit no-mistakes-daemon-60757c3c.service CPUUsageNSec=10000000000
+  cgroup_memory no-mistakes-daemon-60757c3c.service 300 0
+  gate_daemon 60757c3c inactive
+  run_bin -0 team-capacity sample
+  assert_equal "$(jq -c --argjson mib "$MIB" '[.kind, .peak_bytes / $mib, .measure]' "$STATE_DIR/costs.jsonl")" \
+    '["session:builder",3072,"footprint"]
+["gate",2100,"footprint"]'
 }
 
 # old_cost <kind> <peak MiB>...: one cost line of <kind> per peak with no measure, as written
@@ -1416,6 +1596,29 @@ old_cost() {
   [[ ! -e $HOME/.local/state/agent-team/capacity/readings.jsonl ]]
 }
 
+@test "status: the team's swap is said beside its use, and a task's or session's only from 0.05 GiB, and a reading stored before swap counted has none" {
+  # 4 GiB of RAM and 0.5 GiB of swap: 4.5 GiB, 0.5 GiB in swap; T7 holds 0.06 GiB of it and its
+  # builder 0.04 GiB (below the line, so unsaid).
+  busy_reading '.memory.team_swap = (0.5 * '"$GIB"' | floor) | .tasks[0].swap = (0.06 * '"$GIB"' | floor)
+    | .tasks[0].sessions[0].swap = (0.04 * '"$GIB"' | floor)'
+  run_bin -0 team-capacity status --stored
+  assert_contains "$output" "; the team 4.5 GiB (0.5 GiB in swap)"
+  assert_contains "$output" "  T7: 3.0 GiB (0.1 GiB in swap); builder a1b2c3d4 1.0 GiB,"
+  # The builder's 0.5 GiB of swap is said too; the task's 0.04 GiB is not.
+  rm "$STATE_DIR/readings.jsonl"
+  busy_reading '.memory.team_swap = (0.5 * '"$GIB"' | floor) | .tasks[0].swap = (0.04 * '"$GIB"' | floor)
+    | .tasks[0].sessions[0].swap = (0.5 * '"$GIB"' | floor)'
+  run_bin -0 team-capacity status --stored
+  assert_contains "$output" "  T7: 3.0 GiB; builder a1b2c3d4 1.0 GiB (0.5 GiB in swap),"
+  # A reading with no team_swap and no swap in its items: the team's swap is 0 and the team's use
+  # unchanged, and the items say none.
+  rm "$STATE_DIR/readings.jsonl"
+  busy_reading
+  run_bin -0 team-capacity status --stored
+  assert_contains "$output" "; the team 4.0 GiB (0.0 GiB in swap)"
+  assert_contains "$output" "  T7: 3.0 GiB; builder a1b2c3d4 1.0 GiB,"
+}
+
 @test "status: the newest reading's use by the others, the team and each task, taking a reading first only when the newest is over 10 minutes old" {
   sample_machine
   mkdir -p "$HOME/.config/agent-team"
@@ -1428,7 +1631,7 @@ old_cost() {
   assert_equal "$(wc -l <"$STATE_DIR/readings.jsonl")" 1
   local at
   at=$(jq -r '.at | fromdateiso8601 | strflocaltime("%H:%M")' "$STATE_DIR/readings.jsonl")
-  assert_equal "$output" "$(printf '%s\n' "home-pc at $at: other programs use 6.0 GiB of 32.0 GiB; the team 2.0 GiB" \
+  assert_equal "$output" "$(printf '%s\n' "home-pc at $at: other programs use 6.0 GiB of 32.0 GiB; the team 2.0 GiB (0.0 GiB in swap)" \
     "  T7: 1.1 GiB; builder a1b2c3d4 0.5 GiB, stack conventioner-2 0.6 GiB" "  T9: 0.0 GiB" \
     "  gate: running a pipeline, 0.6 GiB" "quota: no reading")"
   run_bin -0 team-capacity status --json
@@ -2086,6 +2289,41 @@ $second"
   assert_equal "$(cat "$STATE_DIR/admitted.json")" "$before"
 }
 
+@test "admit refuses a session when the scopes' RAM plus swap plus its estimate passes the budget, where their RAM alone would have admitted it" {
+  sample_machine
+  level minor
+  local scope
+  scope=$(user_cgroup agent-team-T7-a1b2c3d4.scope agent-team-T7.slice)
+  proc 100 99 512 60 "$T7_WT" "$scope"
+  sessions "a1b2c3d4 T7-builder 100"
+  cgroup_memory agent-team-T7.slice 2048 0
+  cgroup_memory agent-team-T7-a1b2c3d4.scope 2048 0 0 agent-team-T7.slice
+  run_bin -0 team-capacity sample
+  run_bin -0 team-capacity status --json
+  local room swap_mib
+  room=$(jq .room.bytes <<<"$output")
+  # By RAM alone a builder, which needs its 0.5 GiB seed, fits the room that is left.
+  run_bin -0 --separate-stderr team-capacity admit --kind session:builder --task T9 --dry-run
+  assert_contains "$output" "room for session:builder at minor (30%): a builder needs 0.5 GiB, "
+
+  # The same scopes with all but a quarter GiB of that room swapped out: the use grows by the swap,
+  # the room shrinks by it, and the builder no longer fits.
+  swap_mib=$(((room - MIB * 256) / MIB))
+  age_by 300
+  cgroup_swap agent-team-T7.slice "$swap_mib"
+  cgroup_swap agent-team-T7-a1b2c3d4.scope "$swap_mib" agent-team-T7.slice
+  run_bin -0 team-capacity sample
+  run_bin -0 team-capacity status --json
+  assert_equal "$(jq .room.bytes <<<"$output")" $((room - swap_mib * MIB))
+  run_bin -75 --separate-stderr team-capacity admit --kind session:builder --task T9 --dry-run
+  assert_equal "$output" ""
+  assert_contains "$stderr" "no room for session:builder at minor (30%): "
+  assert_contains "$stderr" " reserved, a builder needs 0.5 GiB; room comes when the team's work shrinks or the level rises"
+  run_bin -75 --separate-stderr team-capacity admit --kind session:builder --task T9
+  assert_equal "$output" ""
+  [[ ! -e $STATE_DIR/admitted.json ]]
+}
+
 @test "release ends an admission at once, and says nothing to release for an id it no longer holds" {
   cp "$BATS_TEST_DIRNAME/fixtures/projects.toml" "$TEAM_HOME/projects.toml"
   busy_reading
@@ -2386,6 +2624,43 @@ plan_level() {
 [\"stow\",\"T3\",4]
 [\"stow\",\"T2\",5]
 [\"stow\",\"T1\",1]"
+}
+
+@test "plan: two readings whose RAM plus swap passes the budget confirm it over, and name the newest task to stow, where their RAM alone would not" {
+  cp "$BATS_TEST_DIRNAME/fixtures/projects.toml" "$TEAM_HOME/projects.toml"
+  plan_task T1 10:00 builder:aaaa0011
+  plan_task T2 11:00 builder:aaaa0021
+  plan_level 600 minor
+  local t1 t2
+  t1=$(user_cgroup agent-team-T1-aaaa0011.scope agent-team-T1.slice)
+  t2=$(user_cgroup agent-team-T2-aaaa0021.scope agent-team-T2.slice)
+  proc 100 1 512 60 "$HOME/wt/T1" "$t1"
+  proc 200 1 512 60 "$HOME/wt/T2" "$t2"
+  sessions "aaaa0011 T1-builder 100" "aaaa0021 T2-builder 200"
+  local task
+  for task in T1 T2; do
+    cgroup_memory "agent-team-$task.slice" 3072 0
+    cgroup_memory "agent-team-$task-aaaa00${task#T}1.scope" 3072 0 0 "agent-team-$task.slice"
+  done
+  # Two builders at 3 GiB each are 6 GiB of minor's 9.6: within the budget, and so over two
+  # readings of RAM alone.
+  run_bin -0 team-capacity sample
+  age_by 300
+  run_bin -0 team-capacity sample
+  assert_equal "$(plan_verdict)" '[false,false,9.6,6]'
+  assert_equal "$(plan_steps)" ''
+
+  # Each scope also holds 2 GiB of swap: 5 GiB each, 10 GiB, over the budget in two readings.
+  for task in T1 T2; do
+    cgroup_swap "agent-team-$task.slice" 2048
+    cgroup_swap "agent-team-$task-aaaa00${task#T}1.scope" 2048 "agent-team-$task.slice"
+  done
+  age_by 300
+  run_bin -0 team-capacity sample
+  age_by 300
+  run_bin -0 team-capacity sample
+  assert_equal "$(plan_verdict)" '[true,true,9.6,10]'
+  assert_equal "$(plan_steps)" '["stow","T2",5]'
 }
 
 @test "plan: a task stowed since the newest reading, with no live session, is neither named to stow again nor counted" {

@@ -894,6 +894,7 @@ events! {
     BranchRenamed = "branch-renamed" {
         project: String = "project",
         branch: String = "branch",
+        replaces: Option<String> = "replaces",
         report_id: Option<String> = "report_id",
         report_kind: Option<ReportKind> = "report_kind",
         report_session: Option<String> = "report_session",
@@ -1134,6 +1135,10 @@ events! {
     },
     ProposalExpired = "proposal-expired" {
         proposal: ProposalId = "proposal",
+        note: Option<String> = "note",
+    },
+    QueueReviewed = "queue-reviewed" {
+        handoff: Option<String> = "handoff",
         note: Option<String> = "note",
     },
     FindingRecorded = "finding-recorded" {

@@ -83,7 +83,7 @@ fn the_generated_contract_is_pretty_json_with_its_marker_first_and_a_final_newli
 const ORIGIN_DEVS_READ_BY_BEFORE_TEAMD: &str = "Read by ledger_append in bin/lib/team.sh (through bin/lib/ledger.jq) and printed by team-log --help.";
 
 #[test]
-fn the_table_transcribes_origin_devs_contract_and_adds_only_the_effect_kinds_the_report_id_the_act_key_the_chain_line_rewording_who_applies_it_the_reviews_report_the_round_in_stoweds_roles_and_version_2s_names()
+fn the_table_transcribes_origin_devs_contract_and_adds_only_the_effect_kinds_the_report_id_the_act_key_the_chain_line_rewording_who_applies_it_the_reviews_report_the_round_in_stoweds_roles_version_2s_names_and_branch_renameds_replaces()
  {
     let mut origin = parse(&repo_file("tests/fixtures/ledger-contract-origin.json"));
     let mut generated = parse(&contract_json());
@@ -93,6 +93,7 @@ fn the_table_transcribes_origin_devs_contract_and_adds_only_the_effect_kinds_the
     as_before_reports(&mut generated, &origin);
     as_before_rounds(&mut generated, &origin);
     as_before_word_log(&mut generated, &origin);
+    as_before_replaces(&mut generated, &origin);
     as_before_version_2(&mut generated, &origin);
     as_before_the_door(&mut generated, &origin);
     as_before_requests(&mut generated, &origin);
@@ -178,6 +179,19 @@ fn as_before_the_door(generated: &mut Value, origin: &Value) {
             *about = origin["kinds"][old_kind]["about"].clone();
         }
     }
+}
+
+fn as_before_replaces(generated: &mut Value, origin: &Value) {
+    let spec = &mut generated["kinds"]["branch-renamed"];
+    assert_eq!(spec["optional"]["replaces"], json!("string"));
+    if let Some(Value::Object(optional)) = spec.get_mut("optional") {
+        optional.shift_remove("replaces");
+        if optional.is_empty() {
+            spec.as_object_mut()
+                .map(|kind| kind.shift_remove("optional"));
+        }
+    }
+    spec["about"] = origin["kinds"]["branch-renamed"]["about"].clone();
 }
 
 fn as_before_the_launch_role(generated: &mut Value, origin: &Value) {
@@ -846,6 +860,35 @@ fn the_architecture_schedule_is_daniels_cadence_pushed_as_the_retro_schedule_is(
 }
 
 #[test]
+fn the_queue_reviewed_kind_is_the_teams_line_pushed_at_once_with_an_optional_handoff() {
+    let spec = CONTRACT.kind("queue-reviewed").map(KindSpec::to_json);
+    assert_eq!(
+        spec,
+        Some(json!({
+            "writer": "team",
+            "push": true,
+            "about": "A queue review was done, logged by team queue review --done; the latest across the ledger is when the queue was last reviewed, which team queue list's queue-review-due line reads; handoff, when given, is the H<n> of the hand-off the review wrote",
+            "required": {},
+            "optional": {"handoff": "string"}
+        }))
+    );
+    assert!(TEAM_KINDS.contains(&"queue-reviewed"));
+    let line = |task: &str| {
+        json!({"ts": "2026-12-15T00:00:00Z", "task": task, "event": "queue-reviewed",
+               "handoff": "H7"})
+    };
+    assert_eq!(
+        CONTRACT.append_problems(&line("team"), "team"),
+        Vec::<String>::new()
+    );
+    assert_eq!(
+        CONTRACT.append_problems(&line("team"), "teamd"),
+        ["queue-reviewed events are written by team, not teamd"]
+    );
+    assert!(!CONTRACT.append_problems(&line("T1"), "team").is_empty());
+}
+
+#[test]
 fn a_kinds_writer_keeps_its_wire_form_one_name_or_a_list() {
     let writer = |name: &str| CONTRACT.kind(name).map(|kind| kind.writer);
     assert_eq!(writer("opened"), Some(Writers::One("team-open")));
@@ -887,7 +930,7 @@ fn every_kind_has_exactly_one_variant_and_every_variant_one_kind() {
     let variants: Vec<&str> = KINDS.iter().map(|(kind, _, _)| *kind).collect();
     assert_eq!(variants, table);
     assert_eq!(table.iter().collect::<BTreeSet<_>>().len(), table.len());
-    assert_eq!(table.len(), 82);
+    assert_eq!(table.len(), 83);
     for (kind, variant, _) in KINDS {
         assert_eq!(*variant, camel(kind), "{kind}");
     }

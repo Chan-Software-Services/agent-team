@@ -2,16 +2,14 @@ use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-use jiff::Timestamp;
 use serde::Serialize;
 use serde_json::Value;
-use team_api::wire::{QueueAnswer, QueueItem, QueueProblem, QueueTask};
+use team_api::wire::{QueueAnswer, QueueItem, QueueProblem, QueueTask, QueueWait};
 use team_model::error::{Error, TeamdReason};
 use team_model::registry::Provider;
 use team_platform::{Platform, ProcessSpec, Stdio};
 
 pub const SCHEMA: &str = "team-queue/2";
-pub const WAITS_SCHEMA: &str = "team-queue-waits/2";
 const PLAN_SCHEMA: &str = "team-capacity-plan/1";
 const COSTS_SCHEMA: &str = "team-capacity-costs/1";
 const CAPACITY_LIMIT: Duration = Duration::from_secs(120);
@@ -53,23 +51,6 @@ pub struct Listed {
     pub unranked: Vec<QueueItem>,
     pub problems: Vec<QueueProblem>,
     pub findings: Vec<Finding>,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
-pub struct Wait {
-    pub proposal: String,
-    pub waits: String,
-    pub since: String,
-    pub days: u64,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
-pub struct Waits {
-    pub schema: &'static str,
-    pub days: u32,
-    pub count: usize,
-    pub says: String,
-    pub waits: Vec<Wait>,
 }
 
 pub struct Capacity {
@@ -342,9 +323,14 @@ fn label(item: &QueueItem) -> String {
 }
 
 fn reasons(item: &QueueItem) -> String {
-    item.reasons
+    reasons_of(&item.reasons, item.waits.as_ref())
+}
+
+#[must_use]
+pub fn reasons_of(reasons: &[String], waits: Option<&QueueWait>) -> String {
+    reasons
         .iter()
-        .map(|reason| match &item.waits {
+        .map(|reason| match waits {
             Some(waits) if *reason == waits.text => format!("{reason} ({})", age(waits.days)),
             _ => reason.clone(),
         })
@@ -407,50 +393,6 @@ pub fn text(listed: &Listed, answer: &QueueAnswer) -> String {
 }
 
 #[must_use]
-pub fn waits(answer: &QueueAnswer, days: u32, now: Timestamp) -> Waits {
-    let bound = i64::from(days) * 86_400;
-    let mut waits: Vec<Wait> = answer
-        .items
-        .iter()
-        .filter(|item| item.opened.is_none())
-        .filter_map(|item| {
-            let waits = item.waits.as_ref()?;
-            let since: Timestamp = waits.since.parse().ok()?;
-            (now.as_second() - since.as_second() > bound).then(|| Wait {
-                proposal: item.proposal.clone(),
-                waits: waits.text.clone(),
-                since: waits.since.clone(),
-                days: waits.days,
-            })
-        })
-        .collect();
-    waits.sort_by(|one, other| (&one.since, &one.proposal).cmp(&(&other.since, &other.proposal)));
-    Waits {
-        schema: WAITS_SCHEMA,
-        days,
-        count: waits.len(),
-        says: format!(
-            "{} older than {}",
-            count(waits.len(), "wait"),
-            count(days as usize, "day")
-        ),
-        waits,
-    }
-}
-
-#[must_use]
-pub fn waits_text(waits: &Waits) -> String {
-    let mut lines = vec![waits.says.clone()];
-    lines.extend(
-        waits
-            .waits
-            .iter()
-            .map(|wait| format!("- {}: {}: {}", wait.proposal, age(wait.days), wait.waits)),
-    );
-    lines.join("\n") + "\n"
-}
-
-#[must_use]
 pub fn check_text(answer: &QueueAnswer) -> String {
     answer
         .problems
@@ -459,7 +401,7 @@ pub fn check_text(answer: &QueueAnswer) -> String {
         .collect()
 }
 
-fn ran(
+pub(crate) fn ran(
     platform: &dyn Platform,
     spec: ProcessSpec,
     name: &str,
@@ -494,7 +436,7 @@ fn tildes(text: &str) -> String {
     }
 }
 
-fn object(text: &str, name: &str, schema: &str) -> Result<Value, String> {
+pub(crate) fn object(text: &str, name: &str, schema: &str) -> Result<Value, String> {
     let no_object = || format!("{name} is no {schema} object");
     let value = serde_json::from_str::<Value>(text).map_err(|_| no_object())?;
     if let Some(error) = value.get("error").and_then(Value::as_str) {
@@ -507,7 +449,7 @@ fn object(text: &str, name: &str, schema: &str) -> Result<Value, String> {
     }
 }
 
-fn script(bin: &Path, name: &str, arguments: &[&str]) -> ProcessSpec {
+pub(crate) fn script(bin: &Path, name: &str, arguments: &[&str]) -> ProcessSpec {
     let mut spec = ProcessSpec::new(bin.join(name)).args(arguments.iter().map(OsString::from));
     spec.stdout = Stdio::Capture;
     spec.stderr = Stdio::Capture;

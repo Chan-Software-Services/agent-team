@@ -9,10 +9,12 @@ setup() {
 
 @test "no em dash in tracked Markdown or templates" {
   local files hits
-  # The design toolkit's skill is vendored byte for byte from upstream and held by its blob hash in
-  # tests/toolkits/design.test.mjs, so it keeps its em dashes and no other path is left out.
+  # The design toolkit's skill and the browser toolkit's Vercel rules are vendored byte for byte from
+  # upstream and held by their hashes in tests/toolkits/design.test.mjs and browser.test.mjs, so
+  # they keep their em dashes and no other path is left out.
   files=$(git -C "${REPO_ROOT:?}" ls-files -z -- '*.md' 'templates/**' |
-    tr '\0' '\n' | grep -vxF 'toolkits/design/skills/frontend-design/SKILL.md' || true)
+    tr '\0' '\n' | grep -vxF -e 'toolkits/design/skills/frontend-design/SKILL.md' \
+      -e 'toolkits/browser/skills/ui-check/rules/web-interface-guidelines/command.md' || true)
   [[ -n $files ]]
   hits=$(cd "$REPO_ROOT" && xargs -d '\n' grep -n $'—' -- <<<"$files" || true)
   assert_equal "$hits" ""
@@ -248,8 +250,8 @@ usage/home-pc/time/2026-10-26.jsonl"
 # A record file at the team home's root that must hold across machines is in every list that
 # keeps it: the records, which both commits that carry it there (team-checkpoint's last and
 # team-handoff's) take whole, naming no paths of their own, and LAYOUT.md's table of the team home.
-# team-checkpoint's first commit, of the ledger files by name, is a command substitution, never
-# one of these lines.
+# team-checkpoint's first commit, of the ledger files by name, is a call inside a brace group on
+# one line, never one of these lines.
 @test "the ledger, the level record, the drill record and the waiting list's two files are records, committed by team-checkpoint and team-handoff, and in LAYOUT.md's table" {
   local file script calls
   for script in team-checkpoint team-handoff; do
@@ -653,13 +655,14 @@ probe_denies() {
 # The kinds the contract marks push, Daniel's word, outside facts and the inbox's posted numbers,
 # are on origin the moment they are logged: every script the contract names as a writer of one
 # calls ledger_push, on a line of its own, which commits and pushes the ledger before it ends;
-# teamd's, which it answers with push, are pushed by bin/lib/ledger-push, which the team commands
+# teamd's and the team command's (queue-reviewed, which team queue review --done appends through
+# teamd), which teamd answers with push, are pushed by bin/lib/ledger-push, which the team commands
 # run after such an append.
 @test "every writer of a push kind calls ledger_push" {
   local contract=$REPO_ROOT/bin/lib/ledger-contract.json writer missing=()
   assert_equal "$(jq -r '[.kinds | to_entries[] | select(.value.push == true) | .key] | sort | join(" ")' "$contract")" \
-    "answered architecture-schedule closed inbox-posted merge-approved merge-default-restored merge-default-withdrawn merge-preapproval-withdrawn merge-preapproved merge-standing merge-standing-withdrawn merged plan-approval-withdrawn plan-approved proposal-approved ran retro-schedule"
-  for writer in $(jq -r '[.kinds[] | select(.push == true) | .writer] | flatten | unique | map(if . == "teamd" then "lib/ledger-push" else . end) | .[]' "$contract"); do
+    "answered architecture-schedule closed inbox-posted merge-approved merge-default-restored merge-default-withdrawn merge-preapproval-withdrawn merge-preapproved merge-standing merge-standing-withdrawn merged plan-approval-withdrawn plan-approved proposal-approved queue-reviewed ran retro-schedule"
+  for writer in $(jq -r '[.kinds[] | select(.push == true) | .writer] | flatten | unique | map(if . == "teamd" or . == "team" then "lib/ledger-push" else . end) | .[]' "$contract"); do
     grep -qE '^[[:space:]]*ledger_push$' "$REPO_ROOT/bin/$writer" || missing+=("$writer")
   done
   assert_equal "${missing[*]}" ""
@@ -2525,9 +2528,10 @@ Bash(@TEAM_CODE@/bin/team-ci-wait *)'
   if denied settings/reviewer.json "$REPO_ROOT/bin/team-ci-wait https://github.com/me/shop/pull/5"; then return 1; fi
 }
 
-@test "the builder's allow rules are the CI wait a worker may run by hand, the CI run of its branch with its reruns and cancels, and marking a PR ready" {
+@test "the builder's allow rules are the CI wait a worker may run by hand, the CI run of its branch with its reruns and cancels, the check of its own task's tickets, and marking a PR ready" {
   assert_equal "$(jq -r '.permissions.allow[]' "$REPO_ROOT/settings/builder.json")" 'Bash(@TEAM_CODE@/bin/team-ci-wait *)
 Bash(@TEAM_CODE@/bin/team-ci-run *)
+Bash(@TEAM_CODE@/bin/team-tickets @TASK@ --check)
 Bash(gh run rerun *)
 Bash(gh-axi run rerun *)
 Bash(gh run cancel *)

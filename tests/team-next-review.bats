@@ -536,3 +536,86 @@ launched T7-reviewer c0000001"
   grep -qF 'your own words added with `--since <file>`' "$manual"
   grep -E '^\| `pr` \| `team-next` \| It starts the review \(step 5\)' "$manual"
 }
+
+# github_with_old_pr <old state> [<close exit>]: on_github's PRs, PR 9 as GitHub has it in <old state>, and closing it exits
+# <close exit> (0 by default).
+github_with_old_pr() {
+  echo "$1" >"$STUB_FIXTURES/state-9"
+  echo "${2:-0}" >"$STUB_FIXTURES/close-exit"
+  stub_script gh <<'SH'
+if [[ $1 == pr && $2 == view && $4 == --repo && $5 == owner/proj && ${6:-} == --json ]]; then
+  cat "$STUB_FIXTURES/state-$3"
+  exit 0
+fi
+if [[ $1 == pr && $2 == close ]]; then
+  status=$(cat "$STUB_FIXTURES/close-exit")
+  [[ $status == 0 ]] || echo "GraphQL: Resource not accessible by integration" >&2
+  exit "$status"
+fi
+[[ $1 == pr && $2 == view && $4 == --repo && $5 == owner/proj ]] || { echo "unexpected gh $*" >&2; exit 1; }
+[[ -f $STUB_FIXTURES/github-$3 ]] || { echo "GraphQL: Could not resolve to a PullRequest with the number of $3." >&2; exit 1; }
+cat "$STUB_FIXTURES/github-$3"
+SH
+}
+
+# replaced_task: T7's PR 9 is logged, unreviewed, and the coordinator has logged its work moved to a new branch replacing it.
+replaced_task() {
+  local old
+  old=$(commit old.txt "feat: the old PR's head")
+  event pr "$(jq -cn --arg url "$url" --arg h "$old" '{url: $url, head: $h}')"
+  event branch-renamed "$(jq -cn --arg url "$url" '{project: "proj", branch: "feat/T7-toil-v2", replaces: $url}')"
+}
+
+@test "the new PR's report after a replacement hands the task over: the reviewer on it, the old PR closed with a link to it" {
+  local head2 url2=https://github.com/owner/proj/pull/10
+  replaced_task
+  head2=$(commit v2.txt "feat: the new branch")
+  on_github 10 "$head2" feat/T7-toil-v2
+  github_with_old_pr OPEN
+  sends builder pr url=$url2
+  run_bin -0 --separate-stderr team-next T7 --checks "$(checks)" --report "$id"
+  assert_equal "$output" "already logged pr url=$url2 head=$head2
+closed $url, replaced by $url2
+brief $TEAM_HOME/tasks/T7/brief-review.md
+launched T7-reviewer c0000001"
+  assert_equal "$(stub_calls gh | jq -c 'select(.[1] == "close")')" \
+    "$(jq -cn --arg c "Replaced by $url2" '["pr", "close", "9", "--repo", "owner/proj", "--comment", $c]')"
+  assert_equal "$(record review | jq -r .values.pr)" "$url2"
+  # The new PR is the task's PR now: its report is the latest, and the old one stands no more.
+  run_bin -0 team-state T7
+  assert_contains "$output" "PR #10"
+  if grep -qF "PR #9" <<<"$output"; then return 1; fi
+}
+
+@test "a replaced PR already closed or merged is left as it is" {
+  local head2 url2=https://github.com/owner/proj/pull/10
+  replaced_task
+  head2=$(commit v2.txt "feat: the new branch")
+  on_github 10 "$head2" feat/T7-toil-v2
+  github_with_old_pr MERGED
+  sends builder pr url=$url2
+  run_bin -0 --separate-stderr team-next T7 --checks "$(checks)" --report "$id"
+  assert_contains "$output" "left $url as it is (MERGED), which $url2 replaces"
+  assert_equal "$(stub_calls gh | jq -c 'select(.[1] == "close")')" ""
+  assert_contains "$output" "launched T7-reviewer"
+}
+
+@test "a replaced PR GitHub refuses to close prints the command, and the reviewer is launched all the same" {
+  local head2 url2=https://github.com/owner/proj/pull/10
+  replaced_task
+  head2=$(commit v2.txt "feat: the new branch")
+  on_github 10 "$head2" feat/T7-toil-v2
+  github_with_old_pr OPEN 1
+  sends builder pr url=$url2
+  run_bin -0 --separate-stderr team-next T7 --checks "$(checks)" --report "$id"
+  assert_contains "$output" "could not close $url (GraphQL: Resource not accessible by integration); close it with: gh pr close 9 --repo owner/proj --comment 'Replaced by $url2'"
+  assert_contains "$output" "launched T7-reviewer"
+}
+
+@test "a PR report with no replacement closes nothing" {
+  on_github 9 "$sha"
+  github_with_old_pr OPEN
+  sends builder pr "url=$url"
+  run_bin -0 --separate-stderr team-next T7 --checks "$(checks)" --report "$id"
+  assert_equal "$(stub_calls gh | jq -c 'select(.[1] == "close")')" ""
+}

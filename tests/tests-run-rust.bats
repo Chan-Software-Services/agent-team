@@ -359,13 +359,17 @@ rust: cargo fmt --all --check"
     bin/lib/time.jq bin/lib/ledger.jq bin/lib/stall-limits.json bin/lib/command_text.py bin/lib/team.sh bin/lib/platform.sh bin/lib/github-login.sh bin/lib/temp-files.sh bin/lib/teamd.sh bin/lib/inbox-rules bin/team-timers servers/fetch-extract.mjs tests/fixtures/ledger-2026-10-23.jsonl \
     tests/fixtures/ledger-shapes/v0-v1.jsonl tests/fixtures/reports/builder/one.json \
     tests/fixtures/comment-check/baseline/src/lib.rs tests/fixtures/fold/ledger.jsonl \
-    comment-check.toml comment-check-baseline.json; do
+    comment-check.toml comment-check-baseline.json CONTEXT.md docs/rust-core.md docs/adr/0001-x.md tests/run \
+    bin/team-level bin/team-tickets bin/lib/upcast.jq bin/lib/content-scan bin/lib/discord-channels bin/lib/post-checks \
+    bin/lib/worker-login; do
     mkdir -p "$copy/$(dirname "$path")"
-    # A shell library the run sources, and a Python module, keeps its text and gains a comment line.
-    if [[ $path == *.sh || $path == *.py ]]; then
+    # The script the run is, a shell library it sources and a Python module keep their text and gain a
+    # comment line.
+    if [[ $path == *.sh || $path == *.py || $path == tests/run ]]; then
       cat "$copy/$path" >"$BATS_TEST_TMPDIR/keep"
       rm -f "${copy:?}/$path"
       { cat "$BATS_TEST_TMPDIR/keep"; echo '# x'; } >"$copy/$path"
+      [[ $path != tests/run ]] || chmod +x "$copy/$path"
     else
       rm -f "${copy:?}/$path"
       echo x >"$copy/$path"
@@ -392,9 +396,12 @@ rust: cargo fmt --all --check"
   run -0 --separate-stderr "$copy/tests/run" rust --changed base --list
   assert_equal "$output" ".github/workflows/ci.yml
 .github/workflows/rust-macos.yml
+CONTEXT.md
 Cargo.lock
 Cargo.toml
 bin/lib/command_text.py
+bin/lib/content-scan
+bin/lib/discord-channels
 bin/lib/fence_rules.py
 bin/lib/github-login.sh
 bin/lib/inbox-rules
@@ -402,6 +409,7 @@ bin/lib/ledger-contract.json
 bin/lib/ledger.jq
 bin/lib/lifecycle.json
 bin/lib/platform.sh
+bin/lib/post-checks
 bin/lib/repo-moves.json
 bin/lib/stall-limits.json
 bin/lib/team.sh
@@ -409,12 +417,18 @@ bin/lib/teamd.sh
 bin/lib/temp-files.sh
 bin/lib/time.jq
 bin/lib/tools.lock
+bin/lib/upcast.jq
+bin/lib/worker-login
+bin/team-level
+bin/team-tickets
 bin/team-timers
 clippy.toml
 comment-check-baseline.json
 comment-check.toml
 crates/new/Cargo.toml
 deny.toml
+docs/adr/0001-x.md
+docs/rust-core.md
 rust-toolchain.toml
 servers/fetch-extract.mjs
 tests/crate-rules
@@ -424,6 +438,7 @@ tests/fixtures/ledger-2026-10-23.jsonl
 tests/fixtures/ledger-shapes/v0-v1.jsonl
 tests/fixtures/reports/builder/one.json
 tests/fixtures/rust-deny/Cargo.toml
+tests/run
 tests/rust-reads
 tests/rust-tree-exceptions
 tests/rust-tree-rules

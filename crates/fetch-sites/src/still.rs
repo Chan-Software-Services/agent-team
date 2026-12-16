@@ -33,16 +33,19 @@ impl<'a> Stills<'a> {
 
     pub(crate) fn at(&self, file: &str, at: Moment) -> Result<Still, Failure> {
         let second = at.second().to_string();
-        let args = [
-            "-nostdin",
-            "-v",
-            "error",
-            "-protocol_whitelist",
-            "file",
-            "-ss",
-            &second,
-            "-i",
-            file,
+        self.still(&["-ss", &second, "-i", file])
+    }
+
+    pub(crate) fn picture(&self, file: &str) -> Result<Option<Vec<u8>>, Failure> {
+        Ok(match self.still(&["-i", file])? {
+            Still::Png(png) => Some(png),
+            Still::Not(_) => None,
+        })
+    }
+
+    fn still(&self, input: &[&str]) -> Result<Still, Failure> {
+        let before = ["-nostdin", "-v", "error", "-protocol_whitelist", "file"];
+        let after = [
             "-map",
             "0:v:0",
             "-frames:v",
@@ -58,7 +61,11 @@ impl<'a> Stills<'a> {
             "-",
         ];
         let stage = Stage {
-            args: args.iter().map(Into::into).collect(),
+            args: [before.as_slice(), input, &after]
+                .concat()
+                .into_iter()
+                .map(Into::into)
+                .collect(),
             ..Stage::new(PROGRAM, LIMIT)
         };
         let ran = self.runner.run(&stage, self.work)?;
@@ -100,12 +107,12 @@ fn side(bytes: &[u8], end: u8) -> Option<(u32, &[u8])> {
         .iter()
         .take(SIDE_DIGITS + 1)
         .position(|byte| *byte == end)?;
-    let (number, rest) = bytes.split_at(digits);
+    let (number, [_, rest @ ..]) = bytes.split_at(digits) else {
+        return None;
+    };
     if number.first().is_none_or(|first| *first == b'0') || !number.iter().all(u8::is_ascii_digit) {
         return None;
     }
     let side = std::str::from_utf8(number).ok()?.parse().ok()?;
-    (1..=MOST_SIDE)
-        .contains(&side)
-        .then_some((side, &rest[1..]))
+    (1..=MOST_SIDE).contains(&side).then_some((side, rest))
 }

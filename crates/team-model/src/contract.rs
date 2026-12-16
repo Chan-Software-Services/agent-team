@@ -233,6 +233,7 @@ pub const TEAM_KINDS: &[&str] = &[
     "proposal-approved",
     "proposal-dropped",
     "proposal-expired",
+    "queue-reviewed",
     "ledger-accepted",
 ];
 
@@ -269,7 +270,7 @@ pub const TEAM_OR_TASK_KINDS: &[&str] = &[
     "consult-cited",
 ];
 
-pub const TEAM_ABOUT: &str = "item-numbered, inbox-posted, proposal-proposed, proposal-amended, proposal-approved, proposal-dropped, proposal-expired and ledger-accepted are the team's, not a task's: their lines carry the task team, the one task that is not T<n>, which the lifecycle table does not check and every reader that lists tasks skips; an effect's, an item's, a word's and a consult's kinds (effect-claimed, effect-settled, item-opened, item-surfaced, item-reminded, item-expired, item-closed, word-voided, word-deferred, word-confirmed, consulted, consult-cited) take either a task or team, for an effect, an item or a word of the team's own (as a post to #coordinator) and a consult recorded or cited on no open task, and no other kind takes team.";
+pub const TEAM_ABOUT: &str = "item-numbered, inbox-posted, proposal-proposed, proposal-amended, proposal-approved, proposal-dropped, proposal-expired, queue-reviewed and ledger-accepted are the team's, not a task's: their lines carry the task team, the one task that is not T<n>, which the lifecycle table does not check and every reader that lists tasks skips; an effect's, an item's, a word's and a consult's kinds (effect-claimed, effect-settled, item-opened, item-surfaced, item-reminded, item-expired, item-closed, word-voided, word-deferred, word-confirmed, consulted, consult-cited) take either a task or team, for an effect, an item or a word of the team's own (as a post to #coordinator) and a consult recorded or cited on no open task, and no other kind takes team.";
 
 pub const REPORT_KINDS: &[&str] = &[
     "question",
@@ -1641,13 +1642,18 @@ const KINDS: &[KindSpec] = &[
         push: false,
         retired: None,
         about: Some(
-            "the task's branch in project is branch from now on, as when the gate rewrote the remote branch and the builder carried its commits to a new one; the latest opened, worktree-added or branch-renamed of the project names the task's branch there",
+            "the task's branch in project is branch from now on, as when the gate rewrote the remote branch and the builder carried its commits to a new one; the latest opened, worktree-added or branch-renamed of the project names the task's branch there; replaces, the url of the task's PR the branch's PR will replace while it stays open, makes a pass on the branch's head a pass with no PR until the task's next pr in that repository",
         ),
         required: &[
             ("project", FieldType::String),
             ("branch", FieldType::String),
         ],
-        optional: &REPORT_FIELDS,
+        optional: &[
+            ("replaces", FieldType::String),
+            REPORT_ID_FIELD,
+            REPORT_KIND_FIELD,
+            REPORT_SESSION_FIELD,
+        ],
         field_writers: REPORT_WRITERS,
         field_when: &[],
         one_of: &[],
@@ -2321,6 +2327,21 @@ const KINDS: &[KindSpec] = &[
         ),
         required: &[("proposal", FieldType::String)],
         optional: &[],
+        field_writers: &[],
+        field_when: &[],
+        one_of: &[],
+    },
+    KindSpec {
+        name: "queue-reviewed",
+        writer: Writers::One("team"),
+        inbox: false,
+        push: true,
+        retired: None,
+        about: Some(
+            "A queue review was done, logged by team queue review --done; the latest across the ledger is when the queue was last reviewed, which team queue list's queue-review-due line reads; handoff, when given, is the H<n> of the hand-off the review wrote",
+        ),
+        required: &[],
+        optional: &[("handoff", FieldType::String)],
         field_writers: &[],
         field_when: &[],
         one_of: &[],

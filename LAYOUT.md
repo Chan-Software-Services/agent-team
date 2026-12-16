@@ -71,9 +71,9 @@ One path per bullet and one thing per line of at most 300 characters, alphabetic
     - `ledger-relay.sh`: the ledger relay of a write-confined session: `ledger_append` spools there its one relayed kind, `walk-message`, and `bin/hooks/ledger-relay` appends each spooled line from outside the domain once its writer, kind and task hold.
     - `lifecycle.json`: the task lifecycle's table, generated from `team-model`'s by `teamd generate lifecycle` and held to it by a drift test: its statuses, phases, paths, what each kind may follow and does, the park causes and what ends each, and its cutovers, which `ledger.jq` imports.
     - `nightly-suite`: the Mac's nightly bats suite: `run` runs it from a clone of the checkout's commit under `team-heavy`, `status` shows the latest night, and the heartbeat's `step` starts the run and lists a bad night for the coordinator.
-    - `opencode-gate`: the gate's opencode wrapper, which `team-bootstrap` installs in `~/.no-mistakes/bin` and Daniel's no-mistakes config names on an opencode gate, and which loads `opencode-guard.js` and names `gate-rules.md` as an instruction.
-    - `opencode-guard.js`: the opencode plugin that runs `command-guard` before each bash call of an opencode gate's agents, refusing the call on any exit but 0, its own refusals ending with its checks line.
-    - `opencode-probe.mjs`: `team-doctor`'s `gate-agent` probe that the installed wrapper's opencode refuses a denied bash call through `opencode-guard.js`, on a fake model on the loopback in a throwaway HOME, so no model is called.
+    - `opencode-gate`: the gate's opencode wrapper, which `team-bootstrap` installs in `~/.no-mistakes/bin` and Daniel's no-mistakes config names on an opencode gate, and which starts only OpenCode 2, loads `opencode-guard/` and names `gate-rules.md` as an instruction.
+    - `opencode-guard/`: the OpenCode 2 plugin directory, its `server.js` running `command-guard` before each shell call of an OpenCode gate's agents and refusing whole the tools it cannot judge (`execute` and three more), its refusals ending with its checks line.
+    - `opencode-probe.mjs`: `team-doctor`'s `gate-agent` probe that the installed wrapper's opencode refuses a denied shell call through `opencode-guard/`, on a fake model on the loopback in a throwaway HOME, so no model is called.
     - `outbound.py`: whether a Bash command's `curl` or `wget` sends a request body or a file to a literal host outside the team's own local ones, directly or through a proxy, decided on each command of `command_text.py`'s walk, for `command_rules.py`'s upload row.
     - `post-checks`: a worker's post's place and address rules, which `teamd`'s post verb runs on a planner's or a topic session's post to its own interview conversation before the content scan: the text in the task directory, each image there or in a cleared capture, no real address in their text.
     - `prices.json`: each model's list prices per million tokens with the date read and the source, the weights `team-tokens` gives each reply.
@@ -107,7 +107,7 @@ One path per bullet and one thing per line of at most 300 characters, alphabetic
     - `vendor/git-filter-repo/`: git filter-repo 2.47.0, vendored with its MIT license.
     - `worker-login`: the worker login's GitHub account, one `login=<name>` line, a committed constant; with no such file the worker login is off and every session runs on the machine's own GitHub login.
     - `workers.jq`: `team-time`'s worker lifetimes, from each launch to its done, pr or ticket-done, review, replacement, stow or close, with their averages by role, path, project, model and toolkits, the longest, the running, and the classes and breakdown of their time rows.
-    - `working-set.awk`: a cgroup's working set, its `memory.current` less the reclaimable page cache, the one measure of memory use `team-capacity`, `team-heavy` and `team-level` read a cgroup by.
+    - `working-set.awk`: a cgroup's working set (`memory.current` less the reclaimable page cache) and its swap, the one measure of memory use `team-capacity`, `team-heavy` and `team-level` read a cgroup by.
 - `Cargo.lock`: the Cargo workspace's lock file, committed, which `tests/run rust`'s clippy, test and `cargo-deny` steps take with `--locked`.
 - `Cargo.toml`: the Cargo workspace at the root, virtual (`members = ["crates/*"]`, resolver 3), its shared package keys, the lints every crate takes (`[workspace.lints]`) and the release profile, whose `overflow-checks` makes an overflow a panic.
 - `CLAUDE.md`: the rules every session of this repository starts with, which `tests/repo.bats` holds to a byte cap.
@@ -122,7 +122,7 @@ One path per bullet and one thing per line of at most 300 characters, alphabetic
 - `crates/`: the team's Rust crates, one per directory, the workspace's members, which `tests/crate-rules` holds to `docs/rust-core.md`'s crate rules; `team-model`'s tables generate `bin/lib/ledger-contract.json` and `bin/lib/lifecycle.json`.
   - `comment-check/`: the comment checker, the `comment-check` binary: it holds a repository's comment lines per file to the committed baseline (`check`, `baseline`, `list`), by tree-sitter grammars and a fixed allowlist; it depends on no member.
   - `door-discord/`: the Discord door, the `door-discord` binary: its serve loop on `teamd`'s event stream, its Discord REST client over `hyper-rustls`, and its jobs (read a source, post, edit, retract, open and archive a conversation); it depends on `team-api` alone among members.
-  - `fetch-sites/`: the Fetchers adapter: hosts, egress proxy, bubblewrap stages, scratch, tools, yt-dlp's updates, capabilities, reels, videos, pages, papers, repositories, speech, frames, stills, changes and `fetch-inside`; on members `team-clock`, `team-fetch`, `team-model`, `team-platform`.
+  - `fetch-sites/`: the Fetchers adapter: hosts, egress proxy, bubblewrap stages, scratch, tools and updates, capabilities, reels, videos, pages, papers, repositories, speech, frames, stills, changes, pictures and `fetch-inside`; on members `team-clock`, `team-fetch`, `team-model`, `team-platform`.
   - `harness-claude-code/`: the Harness adapter for Claude Code: the session verbs by `claude`, send by the messaging socket, the read-transcript behind `teamd session activity` and its tool calls, a PreToolUse event and its added context (`hook`), and the built-in MCP servers' config (`config`).
   - `team-api/`: the API of `/v1`: its wire types, the verbs' wire names, the client, the help levels, the one read of a posted file, the report tool's input schema and the API's schema, with `api-v1.schema.json`.
     - `api-v1.schema.json`: the API's JSON Schema, generated by `teamd generate api-schema` and held to the wire types by a drift test.
@@ -133,6 +133,7 @@ One path per bullet and one thing per line of at most 300 characters, alphabetic
     - `src/fetch.rs`: `team fetch` and the hidden `team fetch-inside`, the link fetcher's command over `team-fetch`'s port and `fetch-sites`, with `src/fetch/`: what it keeps and tidies in the machine's state (`kept.rs`), its log and `--stats` (`log.rs`) and its tests.
     - `src/hook.rs`: `team hook codegraph-reminder`, the search reminder hook `settings/worker.json` runs, which refuses nothing, and `team hook consult-record`, the consultant's SubagentStop hook, which sends the finished consult to teamd and always exits 0.
     - `src/proof.rs`: `team proof check` and `team proof packet`: a proof doc's shape and the match of its recorded audit, read through `consult_list`, printed as JSON, and the audit packet's fixed head.
+    - `src/queue_review.rs`: the queue review's due rule and line, and the review `team queue review` prints: each proposal's hint, its sections, its clocks, its counts and its JSON.
     - `src/render.rs`: `team render-config mcp`, the built-in MCP servers' config for `team-worker` and `team-load-check`.
     - `src/resend.rs`: the sending again of a call whose answer is lost, which `team post`, `team ask` and `team mcp` share: the waits and the clock and sleeper a test stubs, with the 60 s window of `team post` and `team ask`.
     - `src/uptake.rs`: `team uptake codegraph`, the API's `uptake` printed as a table by role.
@@ -145,6 +146,7 @@ One path per bullet and one thing per line of at most 300 characters, alphabetic
     - `src/memory.rs`: memory proposals: a task's memories read as facts and rules, and their filing, staged in `.scratch/memory-filing/`.
     - `src/proposing.rs`: proposals: propose, amend, approve, drop and take, the import of `tasks/queued/`, and the expiry 30 days after proposing.
     - `src/queue.rs`: the queue: the proposals ranked ready, waiting, opened and unranked, which `tasks/queue.md` projects.
+    - `src/queue/waits.rs`: what the queue answer says of an item's waits: an `after` that can never be met, the tasks, dates and proposals its waits text names with their states, the steps and Daniel it names, its expiry and its pending findings' clock.
     - `src/uptake.rs`: CodeGraph's uptake, by role, from the sessions' tool calls, which `teamd` serves as the API's `uptake` and `team uptake codegraph` prints.
   - `team-fetch/`: the Fetchers port: a link's kind and its rebuilt address, the refused addresses, the failures and their words, the moments and looks, the cleaned text and the record, with the fake and the contract suite; it depends on `team-model` alone among members.
   - `team-guard/`: the guards' library, which `team-cli` runs as `team guard`: the guard input contract's reading, the fast path, the fence's checks over `team-model`'s lease verdict, the refusal words and the checks line; it depends on `team-model` and `serde_json` alone.
@@ -179,7 +181,7 @@ One path per bullet and one thing per line of at most 300 characters, alphabetic
   - `adr/`: the team's architecture decisions, one file each, `NNNN-kebab-title.md` for 0001 to 0030 and `YYYY-MM-DD-kebab-title.md` after, and `README.md`, their bar, format, names and index of the numbered ones, which `tests/adr.bats` holds them to.
   - `rust-core.md`: the Rust core's design: principles, the glossary's link to `CONTEXT.md`, the record, the machines, authority, effects, the engine, the ports and the API, the crates, the order of work, what is open, the port map of each script, event kind and config file, the decisions index.
 - `LAYOUT.md`: this file, where the layout's lines and the team home's table live, which `CLAUDE.md` points to.
-- `LICENSE`: the Apache License 2.0; vendored bats-core, git filter-repo and the design toolkit's `frontend-design` skill keep their own.
+- `LICENSE`: the Apache License 2.0; vendored bats-core, git filter-repo, the design toolkit's `frontend-design` skill and the browser toolkit's rule lists keep their own.
 - `plugins/assistant-skills/`: skills loaded only into the assistant by `bin/claude-assistant`: `walk`, through what waits on Daniel one item at a time.
 - `plugins/coordinator-skills/`: skills loaded only into the coordinator by `bin/claude-coordinator`.
 - `README.md`, `SETUP.md`: what a stranger reads first, with the sentence Daniel types on a new machine, and the agent's entry point for "set up as host".
@@ -224,7 +226,7 @@ One path per bullet and one thing per line of at most 300 characters, alphabetic
   - `fan-out.md`: a planner's read-only sweep fanned out to forks: the manifest and its selector, the shards, the fixed block per item, the forks' mechanics, the reduce script that refuses a missing or doubled item and its overrides, and the planner's own check.
   - `frontend-patterns.md`: rules that hold beyond one project for a UI's dev-only component library, combobox, large list, dialog, realistic fixture and bundle growth, each with its why.
   - `knowledge-graph.md`: a project's knowledge graph.
-  - `links.md`: the assistant's steps for a link Daniel wants read, which `roles/assistant.md` points at: when and how it runs `team fetch`, when it asks for frames, the short form of the answer, what it says of a missing part or a refusal, and what it never posts or saves.
+  - `links.md`: the assistant's steps for a link Daniel wants read, which `roles/assistant.md` points at: when and how it runs `team fetch`, when it asks for frames or opens pictures, the short form of the answer, what it says of a missing part or a refusal, and what it never posts or saves.
   - `machine-setup.md`: a new machine, driven by `SETUP.md`.
   - `merging.md`: merging on the per-head word and the default word, the approved plan: their events, the order `team-merge` tries them, what each holds a PR to, the plan approval, the short list, the withdrawals, what never merges, the coordinator's steps and the retired words.
   - `model-trials.md`: trialling a cheaper model on one role of one project, or a setup change that claims to save tokens: a `models.toml` arm, a task's builder model, the effort check, the paired reviews, a toolkit's arm, the measures, their sources, the PR-size baseline and the note to Daniel.
@@ -239,6 +241,7 @@ One path per bullet and one thing per line of at most 300 characters, alphabetic
 - `templates/`: the task plan and the worker briefs `team-open` and `team-brief` render.
   - `briefs/architecture.md`: the weekly architecture review's planner, who reads `bin/lib/architecture digest` and writes the report, its HTML page and the page's PNG.
   - `briefs/planner-walk.md`: a planner following Daniel's manual QC walk in its interview thread, capturing the page they drive.
+  - `briefs/spec-sections/sections.md`: the spec sections `team-tickets --check` requires, listed once, which `team-brief` puts in for the `{{> spec-sections}}` line of `planner-feature`, `planner-interview` and `builder-fix`, but for the team's own project's lines, left out for any other.
   - `briefs/topic.md`: a topic session's brief, its task's facts, its interview thread and what Daniel asked for (`{{about}}`), opening the thread with its understanding of the topic.
   - `plan-rust-core.md`: the `## Rust core` section `team-open` puts in a plan of the team's own project alone, where `templates/plan.md` has `{{rust_core}}`.
   - `topic-plan.md`: a topic task's `plan.md`, which `team-topic open` writes in place of a plan: the title, Daniel's message asking for it and what they asked for (`{{about}}`).
@@ -257,10 +260,12 @@ One path per bullet and one thing per line of at most 300 characters, alphabetic
   - `tests/compaction-drill.bats`: dry-runs `tests/compaction-drill` on a stub `claude`.
   - `tests/crate-rules`: holds each workspace member to its row of the crate rules by its dependencies in `cargo metadata`, and refuses a member with no row, as `tests/run rust`'s seventh step.
   - `tests/crate-rules.bats`: runs `tests/crate-rules` on the `cargo metadata` fixtures, a clean workspace and ones breaking a row, and on a failing `cargo`, a missing file and a malformed command line.
+  - `tests/docker-hub-mirror`: run by a step of CI's `toolkits` job before its first pull and only on a GitHub Actions runner, puts Google's mirror of Docker Hub, `mirror.gcr.io`, first in the runner's Docker daemon's registry mirrors, restarts it, and fails unless `docker info` lists it.
+  - `tests/docker-hub-mirror.bats`: runs `tests/docker-hub-mirror` on a stub `sudo`, `systemctl` and `docker`, with the daemon's settings file in the test's own directory.
   - `tests/door-discord.bats`: the sandbox's door: `discord_stub` and `tests/helpers/door-for-tests` start it, it connects with its token, calls Discord for nothing, and ends once idle.
   - `tests/drill.bats`: the two-machine drill (handoff, steal, crash, outage, and the records rewrite's cutover on one machine).
   - `tests/fake-service-managers.bats`: the sandbox's `launchctl` stand-in: a loaded `teamd` or `door-discord` job's main process runs the plist's program until `bootout` or the idle exit, and any other job runs none.
-  - `tests/fetch-live`: run by hand by the coordinator on real links: a test reel, a given reel with speech, two frames and its changes, a JavaScript page, two papers, a YouTube video and a frame, a GitHub repository, a login page and two private addresses, a PASS or FAIL line each, no fetched text.
+  - `tests/fetch-live`: run by hand by the coordinator on real links: a test reel, a reel with speech, its frames and changes, a photo post, a JavaScript page, two papers, a YouTube video and a frame, a GitHub repository, a login page and two private addresses, a PASS or FAIL each, no fetched text.
   - `tests/fetch-live.bats`: dry-runs `tests/fetch-live` on a stub `team`.
   - `tests/fixtures/comment-check/`: one small repository a directory, which `comment-check`'s tests copy into a temporary git repository and run the binary on.
   - `tests/fixtures/crate-rules/`: `cargo metadata` fixtures for `tests/crate-rules.bats`, a clean workspace and ones breaking a row, one with a member no row names.
@@ -282,7 +287,7 @@ One path per bullet and one thing per line of at most 300 characters, alphabetic
   - `tests/fold-check`: folds one ledger by `teamd ledger fold`, `check-lifecycle` and `replay-check` and by an oracle's `ledger.jq`, and compares them task by task and line by line, printing only task ids, counts and paths into the state.
   - `tests/fold-check.bats`: runs `tests/fold-check` on the fold fixture with the suite's `teamd`, where the folds and the replay check agree, and on an oracle copy with one line changed, named by task and path.
   - `tests/guard-corpus.bats`: runs each role's PreToolUse hooks, as its settings files write them, on `allowed.jsonl`'s calls, with the lease held and, for a call marked `local`, on a fenced machine and while the team holds offline.
-  - `tests/guard-injection.bats`: runs each injection file's cases through each role's PreToolUse hooks (a gate agent's through `opencode-guard.js` too) in the state each names, and a scanner's through its posting script, checking each checks line and report, the faults and the corpus itself.
+  - `tests/guard-injection.bats`: runs each injection file's cases through each role's PreToolUse hooks (a gate agent's through `opencode-guard/` too) in the state each names, and a scanner's through its posting script, checking each checks line and report, the faults and the corpus itself.
   - `tests/guard-paths`: rewrites each unguarded path variable a test hands git or `rm -r` to `${var:?}`, and with `--check` names each one left.
   - `tests/helpers/`: the helpers, among them:
     - `clockshift.c`: the clock shim `tests/run bats --clock-ahead` builds and loads with `LD_PRELOAD`, moving each process's wall clock ahead by `CLOCKSHIFT_SECONDS`; its header says what it does not move.
@@ -291,10 +296,11 @@ One path per bullet and one thing per line of at most 300 characters, alphabetic
     - `discord-threads.bash`: the fake Discord of the thread archive's tests, its threads, the bot's user, their archiving and what the inbox answers `team inbox --json` with.
     - `docker.bash`: the opt-in stub `docker`.
     - `door-for-tests`: starts the run's prebuilt `door-discord serve --idle-exit 60` against the stub Discord for a test that called `discord_stub`, after the test's own `teamd serve`, and waits until it connects.
-    - `fake-opencode.mjs`: enough of `opencode run` for the `gate-agent` probe's tests, running the wrapper's plugins as opencode 1 does, or none of them.
+    - `fake-opencode.mjs`: enough of `opencode run` for the `gate-agent` probe's tests, running the wrapper's plugins as OpenCode 2 does, or none of them.
     - `guard-corpus.bash`: the guard corpus's runner, which `tests/guard-corpus.bats` and `tests/guard-injection.bats` share: each role's settings, session and plan of hook runs and scanner commands, the sessions' world, its states, fake Discord and open T12, and the scanner's made-up values.
     - `leftovers.bash`: the `teardown_file` of every bats file, which ends the processes its tests left running and fails the file, naming the test, for one neither a helper nor bats starts that is still running after 10 seconds.
-    - `opencode-driver.mjs`: calls `opencode-guard.js`'s handler on one tool call as opencode 1 does, for `tests/opencode-gate.bats` and the gate's cases in `tests/guard-injection.bats`.
+    - `opencode-driver.mjs`: calls the plugin directory `bin/lib/opencode-guard/` on one tool call as OpenCode 2 does, through `opencode-host.mjs`, for `tests/opencode-gate.bats` and the gate's cases in `tests/guard-injection.bats`.
+    - `opencode-host.mjs`: loads an OpenCode 2 plugin directory as OpenCode 2.5.1 does (`server.js`, else `index.js`; a default `{id, setup}`; its `ctx` and `execute.before` hooks run in order), shared by `opencode-driver.mjs` and the doctor's fake OpenCode.
     - `shell_source.py`: the lexer of the tests' shell source that `tests/guard-paths` and `tests/bound-kills` share.
     - `signals.bash`: a script ended by TERM, HUP or INT in the middle of a stub's call, for the tests that show it leaves no temporary file.
     - `team-for-tests`: the sandbox's `TEAM_CLI`, the run's prebuilt `team`, which for each command that asks `teamd` (its header lists them) first starts the test's own `teamd serve` as `teamd-for-tests` does.
@@ -327,6 +333,7 @@ One path per bullet and one thing per line of at most 300 characters, alphabetic
   - `tests/team-owe.bats`: `team owe` against the test's own `teamd serve`: add, done and renew with `team-current`'s grammar, each list's session alone, a met condition closed `done`, and `team-current reconcile --migrate-requests`'s move of the lists' asks and owes.
   - `tests/team-post-worker.bats`: `team post` from a worker session: a planner or a topic session posts only to its own task's interview conversation, `bin/lib/post-checks` running before the content scan, against the stub Discord and the test's door.
   - `tests/team-queue-import.bats`: `team queue import` on `tests/fixtures/queue/` against the test's own `teamd serve`: each file's proposal, approval, opening and findings logged once, the files removed, a rerun and a restart logging nothing again, a bad file left and named.
+  - `tests/team-queue-review.bats`: `team queue review` and `team queue list` against the test's own `teamd serve` and a stub `team-quota`: the due line after a passed reset and gone after `--done`, the event, a failing quota, the weekly fallback, and the review (hints, clocks, JSON, exit 75).
   - `tests/team-repo-create.bats`: `team-repo-create` with `gh` stubbed, its repositories bare ones on disk: the word it needs, the repository it makes or refuses, the set-up commit, the clone, the real-data markers and the block it prints, and `--setup-only` on a project registered before it.
   - `tests/team-reports-resend.bats`: a report `team mcp` sends while no `teamd` serves, sent again under its id until the test's `teamd serve` starts and records it once.
   - `tests/team-reports-reviewer.bats`: the reviewer's verdict, the gate, the plain done and an ops session's done end to end, each kind's events and refusals against its fixture's, a verdict's review held in its verdict's `pending`.
@@ -341,7 +348,7 @@ One path per bullet and one thing per line of at most 300 characters, alphabetic
   - `tests/vendor/`: bats-core, vendored, with the two patches its `VENDOR.md` describes.
   - `tests/worktree-git.bats`: `bin/lib/team.sh`'s worktree git runners (`worktree_git_dir`, `wt_run`, `wt_git`, `worktree_git_mismatch`, `worktree_git_refusal`) and the library's own worktree reads through them, on worktrees whose `.git` file names another git directory.
 - `toolkits/`: a worker's plugin directories (`team-worker --toolkit <name>`): MCP config (`.mcp.json`, and `mcp-roles.json` for a server only some roles start), skills, hooks (`hooks/hooks.json`), role duties (`roles/<role>.md`), docs, scripts, and skill evals (`claude plugin eval`, on MCP mocks).
-  - `browser/`: its session-start hook prints a banner for a UI task's builder and reviewer, whose `ui-check` skill captures and judges the screens a UI change touches.
+  - `browser/`: its session-start hook prints a banner for a UI task's builder and reviewer, whose `ui-check` skill captures and judges the screens a UI change touches, against Vercel's and Impeccable's rule lists vendored under it (`rules/`) at pinned commits with their licences.
   - `codegraph/`: no toolkit now, only `scripts/codegraph-banner`, an exit 0 shim for the sessions launched with the retired toolkit, which run its SessionStart hook on a resume or a compaction; it goes once no open task's launches carry the toolkit, which `team-next` carries forward.
   - `comments/`: for a comment cleanup task, the `delete-comment` skill, which removes the comments under a path and keeps what matters as a queue item, an ADR or a name; skills only, no MCP server.
   - `coordinator/`: the coordinator's MCP servers and the claude.ai connectors it keeps, no worker's, the only ones `claude-coordinator` lets it load (its README says how the others are denied and how one is added).

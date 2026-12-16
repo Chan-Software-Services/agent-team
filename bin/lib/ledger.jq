@@ -125,8 +125,9 @@ def review_sent_back:
 
 # The notes a logged review queues for its task's review-notes follow-up, each {n, scope, design},
 # as a stream: its change numbers, then its before ones, less its sent_back, which a pass has none
-# of; design is true for a note its design lists, one that names a design smell, for the
-# architecture review. team-next runs team findings record for a review with any, which records them.
+# of; design is true for a note its design lists, one that names a design smell, which is held for
+# the architecture review where the project's design_watch is true. team-next runs team findings
+# record for a review with any, which records them.
 def queued_notes:
   def numbered($scope): arrays | .[] | tonumber? | {n: ., $scope};
   [.sent_back | numbered("") | .n] as $back
@@ -821,6 +822,29 @@ def merge_args($url):
 
 # The head the ledger knows for the PR at $url, from task_prs.
 def pr_head($url): task_prs | map(select(.url == $url)) | last | .head;
+
+# The branch the task's PR at $url is being replaced by, over the task's events: the branch of the
+# latest branch-renamed whose replaces is $url (a trailing slash aside), while no pr event of that
+# PR's repository follows it (the new PR's report ends the replacement); else null. A pass on the
+# new branch's head is then a pass with no PR, the old PR staying open.
+def replaced_by($url):
+  def pr_repo: strings | rtrimstr("/") | sub("/pull/[0-9]+$"; "") | ascii_downcase;
+  ($url | rtrimstr("/")) as $at
+  | ([to_entries[] | select(.value.event == "branch-renamed" and (.value.replaces | strings | rtrimstr("/")) == $at)] | last) as $r
+  | if $r == null or any(.[$r.key + 1:][]; .event == "pr" and (.url | pr_repo) == ($url | pr_repo)) then null
+    else $r.value.branch end;
+
+# The url of the PR the PR at $new replaces, over the task's events: the replaces of the latest
+# branch-renamed that has one, in $new's repository, when no pr event of that repository other than
+# $new's follows it (so a rerun after the new PR's report is logged finds it still); else null.
+def replaced_by_pr($new):
+  def pr_repo: strings | rtrimstr("/") | sub("/pull/[0-9]+$"; "") | ascii_downcase;
+  ($new | rtrimstr("/")) as $at
+  | ([to_entries[] | select(.value.event == "branch-renamed" and (.value.replaces | strings | pr_repo) == ($new | pr_repo))] | last) as $r
+  | if $r == null or ($r.value.replaces | rtrimstr("/")) == $at
+      or any(.[$r.key + 1:][]; .event == "pr" and (.url | strings | rtrimstr("/")) != $at and (.url | pr_repo) == ($new | pr_repo))
+    then null
+    else $r.value.replaces end;
 
 # Whether a PR of task_prs (the input) has a merged event among $events naming it (merged_names
 # among $prs, the task's PRs).
@@ -2699,7 +2723,7 @@ def sweep($sessions; $plan; $activity; $own; $health; $self; $landing; $queued; 
     + [$health | health_findings];
 
 # The findings team-sweep adds after sweep's, from the views it reads beside the ledger: team queue
-# list --json's object ($queue), its findings (queue-ready, queue) as team queue made them, then
+# list --json's object ($queue), its findings (queue-ready, queue, queue-review-due) as team queue made them, then
 # team-current check --json's ($current), one current-stale finding naming each item whose task
 # closed, and each until item on a task T<m> merged that closed with no merge (its closed entry's
 # task being T<m>), counting items by id, so an item with both entries is one, then team-current due --json's for the coordinator's list ($due), one current-due finding
@@ -2892,7 +2916,7 @@ def snapshot_text:
    | if $w != null and $w.error == null then
        (if $w.total == 0 then "Waiting on Daniel: nothing"
         else "Waiting on Daniel (\($w.total)), ranked by what each answer unblocks:", ($w.lines[] | "  " + . | clip(200)),
-          (if $w.total > ($w.lines | length) then "  and \($w.total - ($w.lines | length)) more in waiting.md" else empty end)
+          (if $w.total > ($w.lines | length) then "  and \($w.total - ($w.lines | length)) more: team inbox --lines" else empty end)
         end),
        ($w.owed[] | "  Owed you: " + . | clip(200))
      else

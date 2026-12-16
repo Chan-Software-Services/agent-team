@@ -197,11 +197,18 @@ describe("a page that asks for a password", () => {
     }
   });
 
-  test("has no text when the form is a login alone, whatever its line on terms or cookies", () => {
-    const terms = `<p>By going on you agree to our terms of use and our notice on privacy, and to the cookies we keep
+  const terms = `<p>By going on you agree to our terms of use and our notice on privacy, and to the cookies we keep
       on your machine to remember who you are and what you chose, as <a href="/c">our page on cookies</a> tells.</p>`;
+
+  test("has no text when the form is a login alone with a short notice on terms or cookies", () => {
     const { text, password } = extracted(html(form.replace("</form>", `${terms}</form>`)));
     assert.deepEqual({ text, password }, { text: "", password: true });
+  });
+
+  test("keeps a notice of 500 letters and digits or more in its form as the text", () => {
+    const { text, password } = extracted(html(form.replace("</form>", `${terms.repeat(5)}</form>`)));
+    assert.equal(password, true);
+    assert.equal(text.split("By going on you agree to our terms of use").length, 6);
   });
 
   test("keeps a text of short paragraphs alone, but no heap of short links", () => {
