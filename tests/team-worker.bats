@@ -1036,6 +1036,23 @@ code_worktree() {
   done
 }
 
+@test "a launched reviewer's and planner's settings carry the five-minute prompt cache, the others' the one-hour" {
+  open_task T7
+  ops_stub
+  local role
+  for role in planner builder reviewer ops; do
+    if [[ $role == ops ]]; then
+      run_bin -0 team-worker T7 ops "$wt1" --toolkit prod-read --request "$(ops_request "$OPS_COORDINATOR")" -- go
+    else
+      run_bin -0 team-worker T7 "$role" "$wt1" -- go
+    fi
+    case $role in
+      planner | reviewer) assert_equal "$(jq -c .promptCacheTtl "$(generated settings "$role")")" '"5m"' ;;
+      *) assert_equal "$(jq -c .promptCacheTtl "$(generated settings "$role")")" '"1h"' ;;
+    esac
+  done
+}
+
 # The line a worker's autoMode.environment gains on the worker login <login>.
 login_line() {
   echo "This session's GitHub login is $1, an account that pushes branches and opens pull requests; merging is team-merge's."
@@ -4608,4 +4625,54 @@ arms() {
   hold_lease home-pc >/dev/null
   run_bin -0 team-worker T7 reviewer "$wt1" -- Review it
   assert_equal "$(bg_windows)" $'["250k"]\n[]'
+}
+
+# stack_block: proj's registry entry gains a stack block, as a project the team runs stacks of has.
+stack_block() {
+  cat >>"$TEAM_HOME/projects.toml" <<'TOML'
+
+[proj.stack]
+compose = "scripts/compose.sh"
+seed = "scripts/seed.sh"
+log_services = ["web"]
+TOML
+}
+
+# stack_labels <settings file>: the TEAM_ variables of the file's env, as one JSON object.
+stack_labels() {
+  jq -c '.env | with_entries(select(.key | startswith("TEAM_")))' "$1"
+}
+
+@test "a planner's, builder's, ticket builder's and reviewer's shells carry the labels team-stack up gives the task's stack, on a project with a stack block" {
+  stack_block
+  open_task T7
+  local role want
+  want=$(jq -cn --arg wt "$wt1" '{TEAM_OWNER: "agent-team", TEAM_TASK: "T7", TEAM_KIND: "dev", TEAM_WORKTREE: $wt}')
+  for role in planner builder reviewer; do
+    run_bin -0 team-worker T7 "$role" "$wt1" -- go
+    assert_equal "$(stack_labels "$(generated settings "$role")")" "$want"
+  done
+  ticket_worktree 03
+  run_bin -0 team-worker T7 builder "$twt" -- "Read your brief at $(build_brief 03)"
+  assert_equal "$(stack_labels "$TEAM_HOME/tasks/T7/settings.builder.proj--03.json")" \
+    "$(jq -cn --arg wt "$twt" '{TEAM_OWNER: "agent-team", TEAM_TASK: "T7", TEAM_KIND: "dev", TEAM_WORKTREE: $wt}')"
+}
+
+@test "the labels never include TEAM_EXPIRES, which team-stack up sets empty itself" {
+  stack_block
+  open_task T7
+  run_bin -0 team-worker T7 builder "$wt1" -- go
+  assert_equal "$(jq -c '.env | has("TEAM_EXPIRES")' "$(generated settings builder)")" false
+}
+
+@test "a project with no stack block, a topic session and T0 carry no stack labels" {
+  open_task T7
+  run_bin -0 team-worker T7 builder "$wt1" -- go
+  assert_equal "$(stack_labels "$(generated settings builder)")" "{}"
+  stack_block
+  run_bin -0 team-worker T0 builder "$wt1" -- go
+  assert_equal "$(stack_labels "$TEAM_HOME/tasks/T0/settings.builder.proj.json")" "{}"
+  open_topic T9
+  run_bin -0 team-worker T9 topic "$wt1" -- go
+  assert_equal "$(stack_labels "$TEAM_HOME/tasks/T9/settings.topic.proj.json")" "{}"
 }

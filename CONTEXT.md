@@ -149,6 +149,12 @@ Something the core does outside itself: a push, a merge, a post, a launch.
 **Claim**:
 The event that says an effect is about to be tried; its **settle** says how it ended.
 
+**Act key**:
+What names one act, so that a retry of it is known: a word's or an answer's, made from the act and recorded on its ledger line.
+
+**Call id**:
+What the `team` command makes for one run of a post or an ask, and sends again when it retries that run.
+
 **Seam**:
 Where the core meets something outside it; its kinds are the ports and the API.
 _Avoid_: two seams
@@ -160,7 +166,10 @@ A seam inside the process: a trait the core calls, with adapters and a fake.
 One implementation of a port, for one outside system.
 
 **Fetcher**:
-An adapter of the Fetchers port, which turns one kind of link into text and a record.
+An adapter of the Fetchers port, which turns one kind of link into text and a record, and a reel's or a video's into images too.
+
+**Frame**:
+One still of a video at a time the assistant named.
 
 **Stage**:
 One program run in a fetch's sandbox.
@@ -191,7 +200,7 @@ A review's plain note naming a design smell, queued for the architecture review.
 A task held on Daniel's answer at a PR's 3rd, 6th or later third review with findings, or at the churn alarm, in a project that sets `design_watch`.
 
 **ADR**:
-One recorded decision under `docs/adr/`, cited by its number.
+One recorded decision under `docs/adr/`, cited by its file name, and by its number too when it has one (0001 to 0030).
 
 **Comment checker**:
 `comment-check`, the tool that holds a repository's files to its comment baseline and its ADRs to the code they name.

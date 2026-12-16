@@ -9,13 +9,14 @@ use std::process::{Command, Output, Stdio};
 
 use serde_json::Value;
 use team_api::fake::{Call, Fake, Reply};
+use team_api::report_tool::tool_schema;
 use team_api::wire::{
     Activity, CallLimit, EffectsStatus, ErrorEnvelope, LedgerStatus, Life, NamedSession,
     ReplayStatus, ReportShowAnswer, Running, ScheduleStatus, SessionRow, SessionsAnswer, Status,
     exit_code, http_status,
 };
 use team_model::error::{Class, Error, IdReason, LedgerReason, ReportReason, TeamdReason};
-use team_model::report::{Outcome, Verdict, tool_schema};
+use team_model::report::{Outcome, Verdict};
 
 struct Fixture {
     _root: common::Home,
@@ -357,6 +358,36 @@ fn answered_error(class: Class, reason: &str, message: &str) -> (u16, String) {
         "error": {"class": format!("{class:?}").to_lowercase(), "reason": reason, "message": message}
     });
     (http_status(class), body.to_string())
+}
+
+#[test]
+fn ask_prints_teamds_answer_as_one_json_line_with_its_item_only_when_it_has_one() {
+    for (item, printed) in [
+        (
+            None,
+            r#"{"task":"T1","id":"q1","question":["which base?"],"ping":"<@1>"}"#,
+        ),
+        (
+            Some("3"),
+            r#"{"task":"T1","id":"q1","question":["which base?"],"ping":"<@1>","item":"3"}"#,
+        ),
+    ] {
+        let fixture = fixture();
+        let answer = serde_json::json!({
+            "task": "T1", "id": "q1", "question": ["which base?"], "ping": "<@1>", "item": item,
+        });
+        serve(&fixture, "/v1/asks", (200, answer.to_string()));
+        let file = fixture.user.join("text.md");
+        std::fs::write(&file, "which base?\n").expect("a file");
+
+        let output = team(
+            &fixture,
+            &["ask", "--file", &file.display().to_string(), "T1", "q1"],
+        );
+
+        assert_eq!(output.status.code(), Some(0), "{}", text(&output.stderr));
+        assert_eq!(text(&output.stdout), format!("{printed}\n"));
+    }
 }
 
 #[test]
@@ -744,4 +775,222 @@ fn a_malformed_line_exits_2_and_help_exits_0() {
         "{}",
         text(&help.stdout)
     );
+}
+
+fn serve_posts(fixture: &Fixture, closed: usize) -> team_api::fake::Seen {
+    let fake = Fake::serve(&fixture.runtime, &fixture.home, move |call| {
+        if call.path != "/v1/posts" {
+            return Reply::status(404);
+        }
+        if call.nth < closed {
+            return Reply::close();
+        }
+        Reply::json(
+            200,
+            r#"{"post":"post-1","messages":["1501","1502"]}"#.to_owned(),
+        )
+    })
+    .expect("the fake serves");
+    fake.detach()
+}
+
+fn call_ids(seen: &team_api::fake::Seen) -> Vec<String> {
+    seen.except_hello()
+        .iter()
+        .map(|call| {
+            let body: Value = serde_json::from_str(&call.body).expect("a post");
+            body["call"].as_str().unwrap_or("none").to_owned()
+        })
+        .collect()
+}
+
+fn a_text(fixture: &Fixture) -> String {
+    let file = fixture.user.join("text.md");
+    std::fs::write(&file, "a text\n").expect("a file");
+    file.display().to_string()
+}
+
+#[test]
+fn post_whose_connection_teamd_drops_is_sent_again_under_its_call_id_and_prints_the_messages() {
+    let fixture = fixture();
+    let seen = serve_posts(&fixture, 1);
+    let file = a_text(&fixture);
+
+    let output = team(&fixture, &["post", "--coordinator", "--file", &file]);
+
+    assert_eq!(output.status.code(), Some(0), "{}", text(&output.stderr));
+    assert_eq!(text(&output.stdout), "1501\n1502\n");
+    let ids = call_ids(&seen);
+    assert_eq!(ids.len(), 2, "{ids:?}");
+    assert_eq!(ids[0], ids[1]);
+    assert_eq!(ids[0].len(), 32, "{ids:?}");
+    assert!(
+        ids[0]
+            .chars()
+            .all(|digit| digit.is_ascii_digit() || ('a'..='f').contains(&digit)),
+        "{ids:?}"
+    );
+}
+
+#[test]
+fn two_runs_of_post_carry_two_call_ids() {
+    let fixture = fixture();
+    let seen = serve_posts(&fixture, 0);
+    let file = a_text(&fixture);
+
+    for _ in 0..2 {
+        let output = team(&fixture, &["post", "--coordinator", "--file", &file]);
+        assert_eq!(output.status.code(), Some(0), "{}", text(&output.stderr));
+    }
+
+    let ids = call_ids(&seen);
+    assert_eq!(ids.len(), 2, "{ids:?}");
+    assert_ne!(ids[0], ids[1]);
+}
+
+#[test]
+fn post_with_no_teamd_exits_75_at_once_sending_nothing() {
+    let fixture = fixture();
+    let file = a_text(&fixture);
+    let began = std::time::Instant::now();
+
+    let output = team(&fixture, &["post", "--coordinator", "--file", &file]);
+
+    assert_eq!(output.status.code(), Some(75), "{}", text(&output.stderr));
+    assert!(
+        text(&output.stderr).starts_with("teamd is not running"),
+        "{}",
+        text(&output.stderr)
+    );
+    assert!(began.elapsed() < std::time::Duration::from_secs(1));
+}
+
+#[test]
+fn post_teamd_answers_with_an_error_is_sent_once_and_exits_by_its_class() {
+    let fixture = fixture();
+    let refused = team_model::error::Error::from(team_model::error::DoorReason::SentAlready {
+        what: "the post".to_owned(),
+        detail: "door-discord refused it".to_owned(),
+    });
+    let fake = Fake::serve(&fixture.runtime, &fixture.home, move |_| {
+        Reply::json(
+            team_api::wire::http_status(refused.class),
+            serde_json::to_string(&team_api::wire::ErrorEnvelope::from(&refused))
+                .expect("an envelope"),
+        )
+    })
+    .expect("the fake serves");
+    let seen = fake.detach();
+    let file = a_text(&fixture);
+
+    let output = team(&fixture, &["post", "--coordinator", "--file", &file]);
+
+    assert_eq!(output.status.code(), Some(1), "{}", text(&output.stderr));
+    assert_eq!(call_ids(&seen).len(), 1);
+}
+
+#[test]
+fn post_retract_carries_no_call_id_and_is_not_sent_again() {
+    let fixture = fixture();
+    let seen = serve_posts(&fixture, usize::MAX);
+
+    let output = team(
+        &fixture,
+        &["post", "--interview", "T1", "--retract", "1562"],
+    );
+
+    assert_eq!(output.status.code(), Some(75), "{}", text(&output.stderr));
+    assert_eq!(call_ids(&seen), vec!["none".to_owned()]);
+}
+
+fn serve_asks(fixture: &Fixture, closed: usize) -> team_api::fake::Seen {
+    let fake = Fake::serve(&fixture.runtime, &fixture.home, move |call| {
+        if call.path != "/v1/asks" {
+            return Reply::status(404);
+        }
+        if call.nth < closed {
+            return Reply::close();
+        }
+        Reply::json(
+            200,
+            r#"{"task":"T1","id":"q1","question":["1501","1502"],"ping":"1503","push":{"tasks":["T1"],"kinds":["asked"]}}"#
+                .to_owned(),
+        )
+    })
+    .expect("the fake serves");
+    fake.detach()
+}
+
+#[test]
+fn ask_whose_connection_teamd_drops_is_sent_again_under_its_call_id_and_runs_the_push() {
+    let fixture = fixture();
+    let seen = serve_asks(&fixture, 1);
+    let file = a_text(&fixture);
+    let lib = fixture.user.join("lib");
+    std::fs::create_dir_all(&lib).expect("the lib");
+    let push = lib.join("ledger-push");
+    std::fs::write(
+        &push,
+        "#!/bin/sh\nprintf '%s\\n' \"$@\" > \"${0%/*}/pushed\"\n",
+    )
+    .expect("the push");
+    std::fs::set_permissions(&push, std::os::unix::fs::PermissionsExt::from_mode(0o755))
+        .expect("the push runs");
+
+    let output = Command::new(env!("CARGO_BIN_EXE_team"))
+        .args(["ask", "--file", &file, "T1", "q1"])
+        .env_clear()
+        .env("HOME", &fixture.user)
+        .env("TEAM_HOME", &fixture.home)
+        .env("TEAM_LIB", &lib)
+        .env("XDG_RUNTIME_DIR", common::xdg_runtime_dir(&fixture.user))
+        .output()
+        .expect("team runs");
+
+    assert_eq!(output.status.code(), Some(0), "{}", text(&output.stderr));
+    assert_eq!(
+        text(&output.stdout),
+        "{\"task\":\"T1\",\"id\":\"q1\",\"question\":[\"1501\",\"1502\"],\"ping\":\"1503\"}\n"
+    );
+    assert_eq!(
+        std::fs::read_to_string(lib.join("pushed")).expect("the push ran"),
+        "T1\n--\nasked\n"
+    );
+    let ids = call_ids(&seen);
+    assert_eq!(ids.len(), 2, "{ids:?}");
+    assert_eq!(ids[0], ids[1]);
+    assert_eq!(ids[0].len(), 32, "{ids:?}");
+}
+
+#[test]
+fn two_runs_of_ask_carry_two_call_ids() {
+    let fixture = fixture();
+    let seen = serve_asks(&fixture, 0);
+    let file = a_text(&fixture);
+
+    for _ in 0..2 {
+        let output = team(&fixture, &["ask", "--file", &file, "T1", "q1"]);
+        assert_eq!(output.status.code(), Some(0), "{}", text(&output.stderr));
+    }
+
+    let ids = call_ids(&seen);
+    assert_eq!(ids.len(), 2, "{ids:?}");
+    assert_ne!(ids[0], ids[1]);
+}
+
+#[test]
+fn ask_with_no_teamd_exits_75_at_once_sending_nothing() {
+    let fixture = fixture();
+    let file = a_text(&fixture);
+    let began = std::time::Instant::now();
+
+    let output = team(&fixture, &["ask", "--file", &file, "T1", "q1"]);
+
+    assert_eq!(output.status.code(), Some(75), "{}", text(&output.stderr));
+    assert!(
+        text(&output.stderr).starts_with("teamd is not running"),
+        "{}",
+        text(&output.stderr)
+    );
+    assert!(began.elapsed() < std::time::Duration::from_secs(1));
 }

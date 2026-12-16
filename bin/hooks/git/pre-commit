@@ -6,7 +6,10 @@
 # commit that adds or changes a records path (bin/lib/records), naming each; one that deletes a
 # record, or renames it to code, goes through. Where gitleaks is on PATH, it also refuses a commit
 # whose staged change holds a secret-shaped line, which CI's data job refuses in every commit of a
-# pull request; with no gitleaks it passes that check, as on a machine without it.
+# pull request, printing each finding's file, line and rule with the secret redacted; gitleaks's
+# exit status 3 is that finding, and any other non-zero status is gitleaks having stopped, which the
+# refusal says and does not call a secret. With no gitleaks it passes that check, as on a machine
+# without it.
 # When the commit stages docs/rust-core.md, CONTEXT.md, a file under docs/adr/ or one under
 # crates/team-model/rules/ (a deletion too), it runs `team check` over the repository, which holds
 # the doc's rules, and refuses with each line it prints. That reads the working tree, not the staged
@@ -15,12 +18,13 @@
 # stale one, it says on stderr that it skipped the check and passes, as CI's tests/team-check.bats
 # then judges the doc.
 # Last, it refuses a commit whose staged tests break a rule of tests/guard-paths --check or of
-# tests/bound-kills, naming each line either finds. Those are the shell files (tests/run's
-# shell_scripts rule) the commit adds or changes under tests/ but tests/vendor/ and tests/fixtures/,
-# read as staged, whatever the worktree holds, by the two checks of the hook's own checkout; with no
-# such file, or in a checkout without the checks, it passes. It reads those files alone, so a kill
-# and the unbound search its pids come from, with either one in a file the commit leaves as it was,
-# are left to tests/repo.bats, which runs both checks on the whole tree.
+# tests/bound-kills, naming each line either finds. Those are the tests' source files (the shell
+# files under tests/ but tests/vendor/ and tests/fixtures/, by bin/lib/shell-files.sh) the commit
+# adds or changes, read as staged, whatever the worktree holds, by the two checks of the hook's own
+# checkout. It lists the staged paths under tests/ before it makes a temporary directory, and with
+# none, or in a checkout without the checks, it passes and makes no temporary file. It reads those
+# files alone, so a kill and the unbound search its pids come from, with either one in a file the
+# commit leaves as it was, are left to tests/repo.bats, which runs both checks on the whole tree.
 # pre-merge-commit runs it for a merge commit, which is judged by what it brings in (the gitleaks
 # and test checks too, as it sources this); a commit that skips both (cherry-pick, revert, am, a
 # fast-forward merge) meets pre-push's records and branch checks instead, but neither of those two.
@@ -50,10 +54,12 @@ repository; unstage them (git restore --staged -- <path>):
 if command -v gitleaks >/dev/null; then
   top=$(git rev-parse --show-toplevel)
   status=0
-  found=$(cd "$top" && gitleaks git --pre-commit --staged --no-banner --redact=100 . 2>&1) || status=$?
+  found=$(cd "$top" && gitleaks git --pre-commit --staged --no-banner --verbose --exit-code 3 \
+    --redact=100 . 2>&1) || status=$?
+  # Status 3 is a finding, which --exit-code makes of it: gitleaks ends with 1 on its own fatal errors.
   case $status in
     0) ;;
-    1) printf '%s\n' "$found" >&2
+    3) printf '%s\n' "$found" >&2
       die "refused: the staged change holds a secret-shaped line, which CI's data job refuses in every \
 commit of a PR; build the fixture from parts at run time (as fixture addresses use the fixture domains), \
 then stage it again" ;;
@@ -85,18 +91,19 @@ fi
 
 checks=$TEAM_LIB/../../tests
 [[ -x $checks/guard-paths && -x $checks/bound-kills ]] || exit "$refused"
+# shellcheck source=bin/lib/shell-files.sh
+source "$TEAM_LIB/shell-files.sh"
+# The staged paths first, so that a commit with no test makes no temporary file.
+mapfile -d '' staged_paths < <(git diff --cached --name-only --no-renames --diff-filter=d -z |
+  tests_source_paths)
+((${#staged_paths[@]})) || exit "$refused"
 # The index's copies, under their own paths, so that a finding names the file as the repository does.
 staged=$(team_mktemp -d)
-git diff --cached --name-only --no-renames --diff-filter=d -z \
-  -- tests ':(exclude)tests/vendor' ':(exclude)tests/fixtures' |
-  git checkout-index -z --stdin --prefix="$staged/"
+printf '%s\0' "${staged_paths[@]}" | git checkout-index -z --stdin --prefix="$staged/"
 staged_tests=()
 while IFS= read -r -d '' file; do
-  if [[ $file == *.sh || $file == *.bash || $file == *.bats ]] ||
-    head -n 1 "$staged/$file" | grep -Eq '^#!.*\b(ba)?sh\b'; then
-    staged_tests+=("$file")
-  fi
-done < <(find "$staged" -type f -printf '%P\0' | sort -z)
+  staged_tests+=("$file")
+done < <(find "$staged" -type f -printf '%P\0' | sort -z | shell_files_among "$staged")
 if ((!${#staged_tests[@]})); then exit "$refused"; fi
 
 # Run one of the checks on the staged tests, in a subshell, so that its refusal leaves the other to

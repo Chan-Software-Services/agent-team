@@ -4,9 +4,7 @@ use std::time::{Duration, UNIX_EPOCH};
 
 use serde_json::{Value, json};
 use team_model::ids::Ts;
-use team_model::report::{
-    Body, KINDS, Outcome, Report, Verdict, is_report_id, report_id, tool_schema,
-};
+use team_model::report::{Body, KINDS, Outcome, Report, Verdict, is_report_id, report_id};
 
 fn body(value: Value) -> Body {
     serde_json::from_value(value).unwrap()
@@ -118,43 +116,6 @@ fn a_verdict_file_names_its_outcome_events_pending_problems_and_next() {
         })
     );
     assert_eq!(serde_json::from_value::<Verdict>(text).unwrap(), verdict);
-}
-
-#[test]
-fn the_tool_schema_is_one_object_whose_kind_names_every_kind() {
-    let schema = tool_schema();
-    assert_eq!(schema["type"], "object");
-    for top in ["oneOf", "anyOf", "allOf"] {
-        assert!(schema.get(top).is_none(), "{top} at the top: {schema}");
-    }
-    let kinds: Vec<&str> = schema["properties"]["kind"]["enum"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .map(|kind| kind.as_str().unwrap())
-        .collect();
-    assert_eq!(kinds, KINDS);
-    assert_eq!(schema["required"], json!(["kind", "fields"]));
-    assert_eq!(
-        schema["properties"]["fields"]["oneOf"]
-            .as_array()
-            .unwrap()
-            .len(),
-        KINDS.len()
-    );
-    let text = schema.to_string();
-    for field in [
-        "what",
-        "why",
-        "way",
-        "commits",
-        "conflicts",
-        "pairs",
-        "report",
-        "guarded",
-    ] {
-        assert!(text.contains(&format!("\"{field}\"")), "{field} in {text}");
-    }
 }
 
 #[test]

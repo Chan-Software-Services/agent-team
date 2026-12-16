@@ -38,6 +38,12 @@
 # line, as teamd's every start does. A service that exits before it serves (a newer ledger) is said
 # with its log's last line, and the launcher exits as it did; one that never answers is exit 75. A
 # home that cannot be resolved starts nothing, left to the client to refuse in its words.
+#
+# teamd_test_runtime_dir (tests/helpers/teamd-paths.bash) prints the directory the service serves its
+# socket in, which door-for-tests names to the door as TEAM_RUNTIME_DIR.
+
+# shellcheck source=tests/helpers/teamd-paths.bash
+source "$(dirname "${BASH_SOURCE[0]}")/teamd-paths.bash"
 
 teamd_test_path=$PATH
 if [[ -n ${BATS_TEST_TMPDIR:-} ]]; then
@@ -56,23 +62,14 @@ if [[ -n ${BATS_TEST_TMPDIR:-} ]]; then
 fi
 
 teamd_test_start() {
-  local teamd=$1 home=${TEAM_HOME:-} resolved key instance runtime socket directory start log service code tick
+  local teamd=$1 home=${TEAM_HOME:-} key instance socket directory start log service code tick
   local session=() setsid
-  if [[ -z $home ]] || ! resolved=$(cd -P -- "$home" 2>/dev/null && pwd -P); then
+  if [[ -z $home ]]; then
     return 0
   fi
-  # The key teamd names the home's socket and lock by: the first 12 hex of the sha256 of the home's
-  # resolved path.
-  read -r key _ < <(printf %s "$resolved" | sha256sum)
-  key=${key:0:12}
-  instance=$HOME/.local/state/agent-team/teamd-$key.lock
-  runtime=${XDG_RUNTIME_DIR:?teamd-start: XDG_RUNTIME_DIR is not set}
-  # teamd reads XDG_RUNTIME_DIR on Linux alone, by the machine's own kernel, whatever uname a test stubs.
-  if [[ $(command -p uname -s) == Linux && $runtime == /* ]]; then
-    socket=$runtime/agent-team/teamd-$key.sock
-  else
-    socket=$HOME/.local/state/agent-team/run/teamd-$key.sock
-  fi
+  key=$(teamd_test_key "$home") || return 0
+  instance=$(teamd_test_instance_path "$key")
+  socket=$(teamd_test_socket_path "$key") || exit 1
   if teamd_test_answers "$socket"; then return 0; fi
   directory=${BATS_TEST_TMPDIR:-${TMPDIR:-/tmp}}
   exec {start}>>"$directory/teamd-start.lock"

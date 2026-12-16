@@ -1,4 +1,5 @@
 use std::mem;
+use std::num::NonZeroUsize;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
@@ -7,18 +8,21 @@ use team_clock::Clock;
 use team_fetch::failure::Failure;
 use team_fetch::fetcher::{Capability, Fetcher};
 use team_fetch::link::{Kind, Link, Place};
-use team_fetch::record::Fetched;
+use team_fetch::moment::Look;
+use team_fetch::record::{Fetched, Missing};
 use team_fetch::text::Text;
 use team_platform::Platform;
 
 use crate::capability::Capabilities;
 use crate::curl;
+use crate::frames::{self, Looked, Looking};
 use crate::heard::Heard;
 use crate::hosts::Reach;
 use crate::spacing::{Spaced, Spacing};
 use crate::speech::Speech;
 use crate::stage::{Runner, Runs};
 use crate::update::{self, Current};
+use crate::versions::Version;
 use crate::yt_dlp::{Head, Video, YtDlp, formats};
 
 const SHARE_LIMIT: Duration = Duration::from_secs(60);
@@ -63,11 +67,115 @@ impl Fetcher for Reel<'_> {
     }
 
     fn fetch(&self, link: &Link) -> Result<Fetched, Failure> {
+        let lacking = |capabilities: &Capabilities<'_>| capabilities.suffice_for(Kind::Reel);
+        self.answered(link, lacking, |answered| {
+            let Answered {
+                link,
+                version,
+                lacking,
+                mut yt_dlp,
+                head,
+                seen: Seen { videos, pictures },
+            } = answered;
+            let heard = if videos.is_empty() && link.address().starts_with(A_POST) {
+                Heard::default()
+            } else {
+                let speech = Speech::new(self.platform, self.runner, &self.work);
+                Heard::of(&videos, &link, &mut yt_dlp, &speech, lacking)?
+            };
+            let tools = heard.tools(&version);
+            let text = [Some(head.description.as_str()), heard.speech.as_deref()]
+                .into_iter()
+                .flatten()
+                .collect::<Vec<_>>()
+                .join("\n\n");
+            let text = Text::read(&text)
+                .ok_or_else(|| heard.failed.unwrap_or(Failure::NothingReadable))?;
+            Ok(Fetched {
+                link,
+                kind: Kind::Reel,
+                title: head.title,
+                author: head.author,
+                published: head.published,
+                text,
+                source: if heard.speech.is_some() {
+                    "yt-dlp audio"
+                } else {
+                    "yt-dlp caption"
+                },
+                missing: heard
+                    .missing
+                    .into_iter()
+                    .chain((pictures > 0).then_some(Missing::Pictures(pictures)))
+                    .collect(),
+                hosts: yt_dlp.runs.hosts,
+                tools,
+                images: Vec::new(),
+            })
+        })
+    }
+
+    fn look(&self, link: &Link, video: NonZeroUsize, look: &Look) -> Result<Fetched, Failure> {
+        let lacking = |capabilities: &Capabilities<'_>| capabilities.suffice_to_look(Kind::Reel);
+        self.answered(link, lacking, |answered| {
+            let Answered {
+                link,
+                version,
+                mut yt_dlp,
+                head,
+                seen,
+                ..
+            } = answered;
+            let looking = Looking {
+                link: &link,
+                yt_dlp: &mut yt_dlp,
+                runner: self.runner,
+                work: &self.work,
+            };
+            let Looked {
+                text,
+                source,
+                missing,
+                images,
+            } = frames::looked(looking, &seen.videos, video, look)?;
+            Ok(Fetched {
+                link,
+                kind: Kind::Reel,
+                title: head.title,
+                author: head.author,
+                published: head.published,
+                text,
+                source,
+                missing,
+                hosts: yt_dlp.runs.hosts,
+                tools: frames::tools(&version),
+                images,
+            })
+        })
+    }
+}
+
+struct Answered<'r> {
+    link: Link,
+    version: Version,
+    lacking: Option<Failure>,
+    yt_dlp: YtDlp<'r>,
+    head: Head,
+    seen: Seen,
+}
+
+impl Reel<'_> {
+    fn answered<T>(
+        &self,
+        link: &Link,
+        needs: impl FnOnce(&Capabilities<'_>) -> Result<Option<Failure>, Failure>,
+        then: impl FnOnce(Answered<'_>) -> Result<T, Failure>,
+    ) -> Result<T, Failure> {
         if link.kind() != Kind::Reel {
             return Err(Failure::KindNotRead(link.kind()));
         }
         self.runner.ready()?;
-        let lacking = self.capabilities.suffice_for(Kind::Reel)?;
+        let lacking = needs(&self.capabilities)?;
         let Current { version, asked } = update::current(
             self.platform,
             self.runner,
@@ -80,51 +188,29 @@ impl Fetcher for Reel<'_> {
             runner: self.runner,
         };
         let mut runs = Runs::new(&spaced, &self.work).having_asked(asked);
-        let link = &if *link.place() == Place::ReelShare {
+        let link = if *link.place() == Place::ReelShare {
             reel_shared(link, &mut runs)?
         } else {
             link.clone()
         };
         let mut yt_dlp = YtDlp::new(&version, Kind::Reel, runs);
-        let answer = yt_dlp.answer(link, &["--ignore-no-formats-error"])?;
+        let answer = yt_dlp.answer(&link, &["--ignore-no-formats-error"])?;
         let head = Head::of(&answer);
-        let videos = videos(answer);
-        let heard = if videos.is_empty() && link.address().starts_with(A_POST) {
-            Heard::default()
-        } else {
-            let speech = Speech::new(self.platform, self.runner, &self.work);
-            Heard::of(&videos, link, &mut yt_dlp, &speech, lacking)?
-        };
-        let tools = heard.tools(&version);
-        let text = [Some(head.description.as_str()), heard.speech.as_deref()]
-            .into_iter()
-            .flatten()
-            .collect::<Vec<_>>()
-            .join("\n\n");
-        let text =
-            Text::read(&text).ok_or_else(|| heard.failed.unwrap_or(Failure::NothingReadable))?;
-        Ok(Fetched {
-            link: link.clone(),
-            kind: Kind::Reel,
-            title: head.title,
-            author: head.author,
-            published: head.published,
-            text,
-            source: if heard.speech.is_some() {
-                "yt-dlp audio"
-            } else {
-                "yt-dlp caption"
-            },
-            missing: heard.missing.into_iter().collect(),
-            hosts: yt_dlp.runs.hosts,
-            tools,
+        let seen = Seen::of(answer, link.address().starts_with(A_POST));
+        then(Answered {
+            link,
+            version,
+            lacking,
+            yt_dlp,
+            head,
+            seen,
         })
     }
 }
 
 fn reel_shared(share: &Link, runs: &mut Runs<'_>) -> Result<Link, Failure> {
     let reach = Reach::of(Kind::Reel);
-    let stage = curl::redirect(reach, SHARE_LIMIT, curl::AS_CHROME, share);
+    let stage = curl::redirect(reach, SHARE_LIMIT, curl::user_agent(share), share);
     let ran = runs.run(&stage)?;
     let host = share.host().clone();
     match curl::redirected(&ran, &stage, share)? {
@@ -147,14 +233,26 @@ fn is_login_wall(link: &Link) -> bool {
     path.split('?').next() == Some(HOME) || path.starts_with(LOGIN_PAGE)
 }
 
-fn videos(mut answer: Value) -> Vec<Video> {
-    let entries = answer.get_mut("entries").and_then(Value::as_array_mut);
-    let entries = entries.map(mem::take);
-    (1..)
-        .zip(entries.unwrap_or_else(|| vec![answer]))
-        .filter(|(_, entry)| !formats(entry).is_empty() || has_length(entry))
-        .map(|(place, answer)| Video { place, answer })
-        .collect()
+struct Seen {
+    videos: Vec<Video>,
+    pictures: usize,
+}
+
+impl Seen {
+    fn of(mut answer: Value, a_post: bool) -> Self {
+        let entries = answer.get_mut("entries").and_then(Value::as_array_mut);
+        let entries = entries.map(mem::take);
+        let (videos, stills): (Vec<_>, Vec<_>) = (1..)
+            .zip(entries.unwrap_or_else(|| vec![answer]))
+            .partition(|(_, entry)| !formats(entry).is_empty() || has_length(entry));
+        Self {
+            videos: videos
+                .into_iter()
+                .map(|(place, answer)| Video { place, answer })
+                .collect(),
+            pictures: if a_post { stills.len() } else { 0 },
+        }
+    }
 }
 
 fn has_length(entry: &Value) -> bool {

@@ -8,7 +8,7 @@ use team_api::wire::{
     QueueProposeRequest, QueueSetRequest, QueueTakeRequest,
 };
 use team_model::error::ItemReason;
-use team_model::event::ProposalSize;
+use team_model::event::{PROPOSAL_PATHS, ProposalSize};
 use team_model::ids::{ProposalId, TaskId};
 use team_platform::Platform;
 
@@ -18,7 +18,7 @@ use crate::queue_list;
 pub enum Command {
     #[command(
         about = "Propose work for the queue, under an id no other proposal has",
-        after_long_help = "Sends the queue_propose verb to teamd, which writes the body to the team home's proposals/ and logs proposal-proposed, and prints \"proposed <id>\".\nThe defaults are kind work, priority 2 and size M, and an empty --waits is none. A proposal stays Proposed until it is approved, and one nobody approved expires 30 days after it was proposed, at a heartbeat mark.\nRefuses an id another proposal has, a project projects.toml does not name, a summary of more than one line and a proposal that takes itself; an after condition it does not read is logged, and team queue check names it.\nExits 0 done, 1 refused, 2 a malformed command line, 75 when teamd does not answer."
+        after_long_help = "Sends the queue_propose verb to teamd, which writes the body to the team home's proposals/ and logs proposal-proposed, and prints \"proposed <id>\".\nThe defaults are kind work, priority 2 and size M, and an empty --waits is none. A proposal stays Proposed until it is approved, and one nobody approved expires 30 days after it was proposed, at a heartbeat mark.\nRefuses an id another proposal has, a project projects.toml does not name, a summary of more than one line and a proposal that takes itself and an after condition that is none of the forms team queue check reads (T<n> merged, T<n> phase <k> merged, T<n> closed, a YYYY-MM-DD date, a proposal's id); whether the task or proposal it names exists is check's to say.\nExits 0 done, 1 refused, 2 a malformed command line, 75 when teamd does not answer."
     )]
     Propose {
         #[arg(value_name = "ID", value_parser = proposal, help = "The proposal's id, a slug")]
@@ -34,12 +34,12 @@ pub enum Command {
     },
     #[command(
         about = "Change a proposed or approved proposal's fields or its body",
-        after_long_help = "Sends the queue_amend verb to teamd, which logs proposal-amended with each field given, and a new body's hash, and prints \"amended <id>\".\nAn empty value, as --after=, clears an optional field; the project and the summary cannot be cleared.\nRefuses an opened, dropped or expired proposal.\nExits 0 done, 1 refused, 2 a malformed command line, 75 when teamd does not answer.",
+        after_long_help = "Sends the queue_amend verb to teamd, which logs proposal-amended with each field given, and a new body's hash, and prints \"amended <id>\".\nAn empty value, as --after=, clears an optional field; the project and the summary cannot be cleared.\nRefuses an opened, dropped or expired proposal, and an after condition that propose would refuse.\nExits 0 done, 1 refused, 2 a malformed command line, 75 when teamd does not answer.",
         group(
             ArgGroup::new("change")
                 .required(true)
                 .multiple(true)
-                .args(["project", "summary", "body", "kind", "priority", "size", "after", "waits", "from", "guarded", "alone", "takes"])
+                .args(["project", "summary", "body", "kind", "priority", "size", "path", "after", "waits", "from", "guarded", "alone", "takes"])
         )
     )]
     Amend {
@@ -194,6 +194,13 @@ pub struct Fields {
     pub size: Option<ProposalSize>,
     #[arg(
         long,
+        value_name = "PATH",
+        value_parser = path,
+        help = "The path its task opens on, feature, bug, small or research, when the size's is not the one: team-open --queued opens a research item only on its path; an empty value, as --path=, clears it"
+    )]
+    pub path: Option<String>,
+    #[arg(
+        long,
         value_name = "CONDITIONS",
         help = "What must hold first, joined by commas"
     )]
@@ -247,6 +254,17 @@ fn size(word: &str) -> Result<ProposalSize, String> {
     })
 }
 
+fn path(word: &str) -> Result<String, String> {
+    (word.is_empty() || PROPOSAL_PATHS.contains(&word))
+        .then(|| word.to_owned())
+        .ok_or_else(|| {
+            format!(
+                "{word} is not a path, which is {}",
+                PROPOSAL_PATHS.join(", ")
+            )
+        })
+}
+
 fn parts(text: Option<String>) -> Option<Vec<String>> {
     text.map(|text| {
         text.split(',')
@@ -264,6 +282,7 @@ fn queue_fields(fields: Fields, project: Option<String>, summary: Option<String>
         summary,
         priority: fields.priority.map(u64::from),
         size: fields.size.map(|size| size.as_str().to_owned()),
+        path: fields.path,
         after: parts(fields.after),
         waits: fields.waits,
         from: parts(fields.from),

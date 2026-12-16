@@ -38,11 +38,10 @@ pub fn carries_v(line: &[u8]) -> bool {
 
 #[must_use]
 pub fn last_line(ledger: &[u8]) -> Option<&[u8]> {
-    let body = ledger.strip_suffix(b"\n")?;
-    Some(match body.iter().rposition(|byte| *byte == b'\n') {
-        Some(newline) => &body[newline + 1..],
-        None => body,
-    })
+    ledger
+        .strip_suffix(b"\n")?
+        .rsplit(|byte| *byte == b'\n')
+        .next()
 }
 
 #[must_use]
@@ -75,10 +74,10 @@ pub fn verify(ledger: &[u8]) -> Vec<Break> {
     let mut chained_before: Option<&[u8]> = None;
     for (index, line) in lines(ledger).enumerate() {
         let number = index + 1;
-        let object = chained(line);
-        let chained = object.is_some();
-        match object {
-            Some(object) => {
+        let parsed = serde_json::from_slice::<Value>(line);
+        let is_chained = matches!(&parsed, Ok(Value::Object(object)) if object.contains_key("v"));
+        match parsed {
+            Ok(Value::Object(object)) if is_chained => {
                 began.get_or_insert(number);
                 let held = shown(object.get("prev"));
                 let (expected, of) = match chained_before {
@@ -92,7 +91,7 @@ pub fn verify(ledger: &[u8]) -> Vec<Break> {
                     });
                 }
             }
-            None => {
+            Ok(Value::Object(_)) => {
                 if let Some(start) = began {
                     breaks.push(Break {
                         line: number,
@@ -102,10 +101,20 @@ pub fn verify(ledger: &[u8]) -> Vec<Break> {
                     });
                 }
             }
+            Ok(_) | Err(_) => {
+                if let Some(start) = began {
+                    breaks.push(Break {
+                        line: number,
+                        problem: format!(
+                            "is not a JSON object, so the chain that began at line {start} is broken here"
+                        ),
+                    });
+                }
+            }
         }
         before.update(line);
         before.update(b"\n");
-        chained_before = chained.then_some(line);
+        chained_before = is_chained.then_some(line);
     }
     breaks
 }

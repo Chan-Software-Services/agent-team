@@ -2,13 +2,16 @@ use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
-use serde_json::json;
+use serde_json::{Map, Value, json};
 use team_api::client::{Client, ClientError};
 use team_api::paths::code_dir;
 use team_api::wire::{AnswerAskRequest, AskRequest, PushDue};
 use team_model::error::{FileAction, PlatformReason};
 use team_model::ids::TaskId;
 use team_platform::Platform;
+
+use crate::post;
+use crate::resend::{self, Resend};
 
 pub struct Asked {
     pub task: String,
@@ -91,6 +94,7 @@ pub fn path(word: &str) -> Result<PathBuf, String> {
 
 pub fn ask(
     platform: &dyn Platform,
+    resend: Resend<'_>,
     asked: Asked,
     stderr: &mut dyn Write,
 ) -> Result<String, ClientError> {
@@ -109,15 +113,19 @@ pub fn ask(
             .iter()
             .map(|path| absolute(path))
             .collect::<Result<_, _>>()?,
+        call: Some(post::call_id()?.to_string()),
     };
-    let client = Client::connect(&platform.runtime_dir(), &platform.team_home()?)?;
-    let answer = client.ask(&request)?;
+    let answer = resend::once(platform, resend, "ask", |client| client.ask(&request))?;
     after("team ask", answer.push.as_ref(), stderr);
-    let mut printed = json!({"task": answer.task, "id": answer.id, "question": answer.question, "ping": answer.ping});
+    let mut printed = Map::new();
+    printed.insert("task".to_owned(), json!(answer.task));
+    printed.insert("id".to_owned(), json!(answer.id));
+    printed.insert("question".to_owned(), json!(answer.question));
+    printed.insert("ping".to_owned(), json!(answer.ping));
     if let Some(item) = answer.item {
-        printed["item"] = json!(item);
+        printed.insert("item".to_owned(), json!(item));
     }
-    Ok(format!("{printed}\n"))
+    Ok(format!("{}\n", Value::Object(printed)))
 }
 
 pub struct Answered {

@@ -3,11 +3,11 @@ use std::time::Duration;
 
 use serde::Deserialize;
 use serde_json::Value;
-use team_model::canonical::RepoMoves;
+use team_model::canonical::{RepoMoves, as_read};
 use team_model::error::{Class, Error, PlatformReason};
 use team_model::ids::TaskId;
+use team_model::plan::whole_by_its_pr;
 use team_model::registry::Registry;
-use team_model::rename::wire_upcast;
 use team_model::report::{MergedBase, Pr, ReviewReady, TicketDone};
 use team_model::role::Role;
 use team_platform::{Finished, ProcessSpec, Stdio};
@@ -153,7 +153,7 @@ pub fn pr(
     };
     let moves = RepoMoves::embedded();
     let repo = moves.canonical_repo(repo);
-    let events = task_events(context, task, moves)?;
+    let events = task_events(context, task)?;
     let project = project_of(context, task, &events, &repo, url)?;
     let read = context
         .vcs
@@ -247,7 +247,7 @@ fn pr_url(url: &str) -> Option<(&str, u64)> {
     if parts.next().is_some() || !word(owner) || !word(name) || pull != "pull" || !digits {
         return None;
     }
-    let repo = &rest[..owner.len() + 1 + name.len()];
+    let (repo, _) = rest.split_at_checked(owner.len() + 1 + name.len())?;
     Some((repo, number.parse().ok()?))
 }
 
@@ -258,11 +258,7 @@ fn unlogged(error: Error, refusal: impl FnOnce(&Error) -> String) -> Unlogged {
     }
 }
 
-fn task_events(
-    context: &Context<'_>,
-    task: &TaskId,
-    moves: &RepoMoves,
-) -> Result<Vec<Value>, Unlogged> {
+fn task_events(context: &Context<'_>, task: &TaskId) -> Result<Vec<Value>, Unlogged> {
     let path = ledger_path(context.home);
     let bytes = context
         .platform
@@ -276,9 +272,8 @@ fn task_events(
     Ok(String::from_utf8_lossy(&bytes)
         .lines()
         .filter_map(|line| serde_json::from_str::<Value>(line).ok())
-        .map(|event| wire_upcast(&event))
+        .map(|event| as_read(&event))
         .filter(|event| event.get("task").and_then(Value::as_str) == Some(task.as_str()))
-        .map(|event| moves.canonical_event(&event))
         .collect())
 }
 
@@ -382,9 +377,13 @@ fn renamed(
 }
 
 fn names_task(branch: &str, task: &str) -> bool {
-    branch.match_indices(task).any(|(at, _)| {
-        let before = branch[..at].chars().next_back();
-        let after = branch[at + task.len()..].chars().next();
+    branch.match_indices(task).any(|(at, found)| {
+        let before = branch
+            .get(..at)
+            .and_then(|before| before.chars().next_back());
+        let after = branch
+            .get(at + found.len()..)
+            .and_then(|after| after.chars().next());
         before.is_none_or(|letter| !letter.is_alphanumeric())
             && after.is_none_or(|letter| !letter.is_ascii_digit())
     })
@@ -414,6 +413,9 @@ fn carried(
     events: &[Value],
     project: &str,
 ) -> Result<Vec<String>, Unlogged> {
+    if whole_by_its_pr(events) {
+        return Ok(Vec::new());
+    }
     let tickets = tickets_of(context, task)?;
     let mine: Vec<&Ticket> = tickets
         .iter()
@@ -491,11 +493,9 @@ fn opens_a_box(line: &str) -> bool {
     let after_marker = if let Some(rest) = line.strip_prefix(['-', '*', '+']) {
         rest
     } else {
-        let digits = line.len()
-            - line
-                .trim_start_matches(|letter: char| letter.is_ascii_digit())
-                .len();
-        match line[digits..].strip_prefix(['.', ')']) {
+        let after_digits = line.trim_start_matches(|letter: char| letter.is_ascii_digit());
+        let digits = line.len() - after_digits.len();
+        match after_digits.strip_prefix(['.', ')']) {
             Some(rest) if digits > 0 => rest,
             Some(_) | None => return false,
         }

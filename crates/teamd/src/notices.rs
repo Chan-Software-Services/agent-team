@@ -156,12 +156,7 @@ async fn run(
     );
     let mut push = None;
     if !lines.is_empty() {
-        let batched = append_all(
-            shared,
-            lines,
-            &format!("notice-{}-{}", row.name, posts::random_hex()?),
-        )
-        .await?;
+        let batched = append_all(shared, lines, None).await?;
         push = push_due(&batched);
     }
     let mut left = plan.notices.clone();
@@ -362,13 +357,7 @@ async fn act(
         .map(|message| message.id().to_owned())
         .collect();
     acted.reason = outcome.failure;
-    match append_all(
-        shared,
-        lines,
-        &format!("notice-{}", posts::random_hex().unwrap_or_default()),
-    )
-    .await
-    {
+    match append_all(shared, lines, None).await {
         Ok(batched) => (acted, push_due(&batched)),
         Err(error) => {
             acted.reason = Some(format!(
@@ -860,13 +849,9 @@ async fn move_left(shared: &Arc<Shared>) {
         let logged = if left.lines.is_empty() {
             Ok(())
         } else {
-            append_all(
-                shared,
-                left.lines.clone(),
-                &format!("notices-moved-{}", posts::random_hex().unwrap_or_default()),
-            )
-            .await
-            .map(|_| ())
+            append_all(shared, left.lines.clone(), None)
+                .await
+                .map(|_| ())
         };
         match logged {
             Ok(()) => {
