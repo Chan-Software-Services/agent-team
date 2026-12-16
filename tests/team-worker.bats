@@ -403,10 +403,11 @@ index_worktree() {
 }
 
 # codegraph_server <worktree>: the codegraph server team render-config mcp gives a launch in
-# <worktree>, the stub on PATH its command.
+# <worktree>: /bin/sh running, in <worktree>, the stub on PATH (no npm shim, so the found program).
 codegraph_server() {
-  jq -cn --arg cg "$BATS_TEST_TMPDIR/stubs/codegraph" --arg wt "$(realpath "$1")" '{command: $cg,
-    args: ["serve", "--mcp", "--path", $wt, "--no-telemetry"], env: {CODEGRAPH_TELEMETRY: "0", DO_NOT_TRACK: "1"},
+  jq -cn --arg cg "$BATS_TEST_TMPDIR/stubs/codegraph" --arg wt "$(realpath "$1")" '{command: "/bin/sh",
+    args: ["-c", "cd -- \"$1\" && exec \"$2\" serve --mcp --path \"$1\" --no-telemetry", "codegraph-serve", $wt, $cg],
+    env: {CODEGRAPH_TELEMETRY: "0", DO_NOT_TRACK: "1", CODEGRAPH_NO_WATCHDOG: "1"}, timeout: 120000,
     alwaysLoad: true}'
 }
 

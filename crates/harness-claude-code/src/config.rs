@@ -27,9 +27,16 @@ fn server_entry(server: &BuiltinServer) -> (&'static str, Value) {
         BuiltinServer::CodeGraph { program, worktree } => (
             server.name(),
             json!({
-                "command": program.to_string_lossy(),
-                "args": ["serve", "--mcp", "--path", worktree.to_string_lossy(), "--no-telemetry"],
-                "env": {"CODEGRAPH_TELEMETRY": "0", "DO_NOT_TRACK": "1"},
+                "command": "/bin/sh",
+                "args": [
+                    "-c",
+                    "cd -- \"$1\" && exec \"$2\" serve --mcp --path \"$1\" --no-telemetry",
+                    "codegraph-serve",
+                    worktree.to_string_lossy(),
+                    program.to_string_lossy(),
+                ],
+                "env": {"CODEGRAPH_TELEMETRY": "0", "DO_NOT_TRACK": "1", "CODEGRAPH_NO_WATCHDOG": "1"},
+                "timeout": 120_000,
                 "alwaysLoad": true,
             }),
         ),
