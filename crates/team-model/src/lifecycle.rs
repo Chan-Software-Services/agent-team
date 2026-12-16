@@ -1662,9 +1662,6 @@ impl LifecycleState {
             self.ended_builder = Some(builder.ended());
         }
     }
-
-    /// A task waits in planning on a path whose plan only Daniel approves (`plan` daniel): a launch, a
-    /// ticket-done and a pr leave it there until their plan-approved.
     fn waits_in_planning(&self) -> bool {
         self.phase == Phase::Planning
             && self.approval != Some(Approval::Approved)
@@ -1807,7 +1804,6 @@ impl LifecycleState {
     }
 }
 
-/// The refusal of a plan approval that is not Daniel's, on a path whose `plan` is daniel (`path` is its name).
 #[must_use]
 pub fn daniel_only_refusal(task: &str, path: &str) -> String {
     let article = if path.starts_with(['a', 'e', 'i', 'o', 'u']) {

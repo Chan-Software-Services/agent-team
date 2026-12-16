@@ -188,8 +188,6 @@ fn as_before_the_launch_role(generated: &mut Value, origin: &Value) {
 }
 
 fn as_before_optimize(generated: &mut Value, origin: &Value) {
-    // An optimize task names Daniel's message as a topic does: opened's message and channel
-    // (discord_message and discord_channel in origin's names) go with either path.
     let spec = &mut generated["kinds"]["opened"]["field_when"];
     for field in ["discord_message", "discord_channel"] {
         assert_eq!(spec[field]["path"], json!(["topic", "optimize"]), "{field}");

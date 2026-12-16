@@ -3159,7 +3159,6 @@ fn an_optimize_task_leaves_planning_only_on_daniels_plan_approved() {
             "T1 is an optimize task, whose plan only Daniel approves: ask them with team ask T1 plan --file <question>, then team-log T1 plan-approved by=Daniel ask=<id> message=<id>"
         ]
     );
-    // Lines that got past the guard some other way leave the task in planning.
     ledger.on("launch", launch.clone());
     assert_eq!(ledger.phase(), "planning");
     ledger.on(
