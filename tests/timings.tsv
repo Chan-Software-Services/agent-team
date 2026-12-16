@@ -175,7 +175,6 @@ tests/team-queue-import.bats	3
 tests/team-queue-list.bats	29	
 tests/team-queue-notes.bats	7	
 tests/team-queue-tidy.bats	18	
-tests/team-queue-waits.bats	4	
 tests/team-queue.bats	31	
 tests/team-quota.bats	29	
 tests/team-records-rewrite.bats	9	27

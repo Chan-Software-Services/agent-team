@@ -1030,6 +1030,32 @@ pub struct AdoptInboxAnswer {
 pub struct QueueAfter {
     pub condition: String,
     pub met: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub never: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct QueueNamed {
+    pub text: String,
+    pub kind: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub state: Option<String>,
+    #[serde(default = "merges_by_default", skip_serializing_if = "is_merging")]
+    pub merges: bool,
+}
+
+fn merges_by_default() -> bool {
+    true
+}
+
+fn is_merging(merges: &bool) -> bool {
+    *merges
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct QueueFindingsClock {
+    pub pending: usize,
+    pub first: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
@@ -1059,6 +1085,12 @@ pub struct QueueItem {
     pub after: Vec<QueueAfter>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub waits: Option<QueueWait>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub named: Vec<QueueNamed>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub expires: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub findings: Option<QueueFindingsClock>,
     pub from: Vec<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub opened: Option<String>,
@@ -1097,6 +1129,13 @@ pub struct QueueTask {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct QueueReviewed {
+    pub ts: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub handoff: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct QueueAnswer {
     pub items: Vec<QueueItem>,
     pub left: Vec<QueueLeft>,
@@ -1104,6 +1143,8 @@ pub struct QueueAnswer {
     pub text: String,
     #[serde(default)]
     pub tasks: Vec<QueueTask>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reviewed: Option<QueueReviewed>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize, JsonSchema)]

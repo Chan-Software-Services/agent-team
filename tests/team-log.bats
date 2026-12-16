@@ -195,6 +195,7 @@ proposal-approved teamd proposal by
 proposal-opened teamd proposal
 proposal-dropped teamd proposal reason
 proposal-expired teamd proposal
+queue-reviewed team
 finding-recorded teamd finding proposal note design
 finding-triaged teamd finding fate
 finding-expired teamd finding
