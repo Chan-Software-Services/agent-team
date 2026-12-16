@@ -3,10 +3,12 @@
 use std::fs::{self, Permissions};
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
+use std::time::{Duration, Instant};
 
+use team_api::door::{DoorChannel, DoorPlace, PostJob};
 use team_model::ids::DoorKind;
 use team_platform::fake::{FakePlatform, Operation};
-use teamd::doors::{self, Doors};
+use teamd::doors::{self, Doors, Request};
 use tempfile::TempDir;
 
 const KEPT: &[u8] = b"a-kept-token\n";
@@ -181,4 +183,36 @@ fn a_door_with_no_token_is_no_problem() {
     assert!(machine.platform.operations().contains(&Operation::Read {
         path: machine.token()
     }));
+}
+
+#[test]
+fn with_no_door_connected_a_run_ends_at_its_wait_alone_not_after_the_answer_grace() {
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .expect("a runtime");
+    let doors = Doors::with_limits(Duration::from_secs(5), None);
+    let request = Request {
+        door: DoorKind::Discord,
+        what: "the post to #coordinator".to_owned(),
+        work: PostJob {
+            place: DoorPlace::Channel(DoorChannel::Coordinator),
+            text: "the text".to_owned(),
+            attachments: Vec::new(),
+            mentions: Default::default(),
+            mention_owner: false,
+            flags: 0,
+        }
+        .into(),
+        wait: Duration::from_millis(200),
+    };
+    let started = Instant::now();
+    let ended = runtime.block_on(doors.run(request));
+    assert!(ended.is_err(), "{ended:?}");
+    assert!(
+        started.elapsed() < Duration::from_secs(2),
+        "{:?}",
+        started.elapsed()
+    );
+    assert_eq!(doors.pending(), 0);
 }

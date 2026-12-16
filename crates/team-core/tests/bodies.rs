@@ -337,3 +337,64 @@ fn only_a_file_no_event_names_and_older_than_a_day_is_removed() {
         Some(BodyHash::of(amended))
     );
 }
+
+#[test]
+fn a_body_goes_where_its_store_directory_says_and_proposals_stay_put() {
+    let home = Home::new();
+    let store = "tasks/T12/consults";
+    let hash = bodies::write_in(&home.platform, &home.home, store, BODY).expect("the body");
+    let file = home.home.join(store).join(format!("{hash}.md"));
+    assert_eq!(fs::read(&file).expect("the file"), BODY);
+    assert!(
+        !home.file(&hash).exists(),
+        "a consult's body is not a proposal's"
+    );
+    assert_eq!(bodies::name_in(store, &hash), format!("{store}/{hash}.md"));
+    assert_eq!(
+        bodies::read_in(&home.platform, &home.home, store, &hash).expect("the read"),
+        Some(BODY.to_vec())
+    );
+    assert_eq!(
+        bodies::read(&home.platform, &home.home, &hash).expect("the read"),
+        None,
+        "the proposals store does not hold it"
+    );
+
+    let again = bodies::write_in(&home.platform, &home.home, store, BODY).expect("the same");
+    assert_eq!((again, home.replaced()), (hash.clone(), 1));
+
+    fs::write(&file, b"by hand\n").expect("an edit");
+    let refused =
+        bodies::write_in(&home.platform, &home.home, store, BODY).expect_err("the file is changed");
+    assert_eq!(
+        refused,
+        Error::from(ItemReason::BodyChanged {
+            named: hash.clone(),
+            holds: BodyHash::of(b"by hand\n"),
+        })
+    );
+}
+
+#[test]
+fn an_append_in_a_store_writes_the_body_there_before_its_event() {
+    let home = Home::new();
+    let mut writer = home.open();
+    let hash = BodyHash::of(BODY);
+    bodies::append_in(
+        &home.platform,
+        &mut writer,
+        "consults",
+        BODY,
+        &proposing(BODY),
+        &staying,
+    )
+    .expect("the append");
+    assert!(
+        home.home
+            .join("consults")
+            .join(format!("{hash}.md"))
+            .exists()
+    );
+    assert!(home.ledger().contains(&hash.to_string()));
+    assert!(!home.file(&hash).exists());
+}

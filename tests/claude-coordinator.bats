@@ -219,8 +219,9 @@ assert_not_launched() {
   # The names keeps_named's pattern finds: `/<skill>`, skills/<skill>/SKILL.md and the `<skill>` skill.
   while IFS= read -r skill; do
     named=$((named + 1))
-    [[ -d $REPO_ROOT/plugins/coordinator-skills/skills/$skill ]] ||
-      { echo "names the skill $skill, which is not in plugins/coordinator-skills/skills" >&2; return 1; }
+    # The launch also keeps the code's claude/skills (consult), which team-config apply installs.
+    [[ -d $REPO_ROOT/plugins/coordinator-skills/skills/$skill || -d $REPO_ROOT/claude/skills/$skill ]] ||
+      { echo "names the skill $skill, which is in neither plugins/coordinator-skills/skills nor claude/skills" >&2; return 1; }
   done < <(grep -ohE '`/[a-z][a-z0-9-]*`|skills/[a-z][a-z0-9-]*/SKILL\.md|the `[a-z][a-z0-9-]*` skill' \
     "$REPO_ROOT/roles/coordinator.md" "$REPO_ROOT"/plugins/coordinator-skills/skills/*/SKILL.md |
     sed -E 's#^`/##; s#`$##; s#^skills/##; s#/SKILL\.md$##; s#^the `##; s#` skill$##' | sort -u)
@@ -256,6 +257,17 @@ personal_skill() {
   # The Discord plugin's two skills are Daniel's to type, never the model's to call.
   assert_equal "$(jq -c '.skillOverrides | to_entries | sort_by(.key) | map("\(.key)=\(.value)")' "$settings")" \
     '["added-later=off","code-review=off","discord:access=user-invocable-only","discord:configure=user-invocable-only","grilling=off","renamed=off","shown-as=off"]'
+}
+
+@test "a personal skill named like a skill in the code's claude/skills stays on while another is turned off" {
+  code_checkout
+  mkdir -p "$CODE_CHECKOUT/claude/skills/consult"
+  printf -- '---\nname: consult\ndescription: A skill of the code.\n---\n' >"$CODE_CHECKOUT/claude/skills/consult/SKILL.md"
+  personal_skill consult
+  personal_skill grilling
+  run_bin -0 claude-coordinator
+  assert_equal "$(jq -c '.skillOverrides | [.consult, .grilling]' "$HOME/.local/state/agent-team/coordinator.settings.json")" \
+    '[null,"off"]'
 }
 
 @test "with CLAUDE_CONFIG_DIR set, the personal skills turned off are that directory's" {

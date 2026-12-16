@@ -19,6 +19,15 @@
 #                                         read against `claude plugin list --json` and
 #                                         `claude plugin marketplace list --json`; installed by
 #                                         the bootstrap, not by apply
+# The code checkout this script runs from ships items of its own, which every machine takes from it
+# and none captures into machine/claude/:
+#   claude/agents/<name>.md               ~/.claude/agents/<name>.md, with @MODEL@ and @EFFORT@ filled
+#                                         in from `team models resolve --category <name>` and
+#                                         @TEAM_CODE@ with this checkout's absolute path; a model of
+#                                         none or default refuses that agent ("agent <name>:
+#                                         models.toml names no model for <name>"), and an effort of
+#                                         none or default drops the file's effort: line
+#   claude/skills/<name>/                 ~/.claude/skills/<name>/, copied as is
 # memory/<project>/ in the team home holds each registered project's auto memory, so every machine
 # and every worktree of the project shares it: for each project whose primary checkout is here, its
 # .claude/settings.local.json sets autoMemoryDirectory to it (as ~/... when the team home is under
@@ -35,6 +44,10 @@
 #   diff     One line per difference, and exit 1 when there is any:
 #              settings.json differs           (or missing here, or local only)
 #              skill tdd missing               (or differs, or local only)
+#              agent consultant differs        (or missing; the code's, rendered; or no model, when
+#                                              models.toml names none for it)
+#              skill consult is the code's: remove it from machine/claude/
+#                                              (machine/claude/skills/ holds a skill the code ships)
 #              skill-lock.json differs
 #              marketplace anthropics/claude-plugins-official not added
 #              plugin mongodb-atlas@claude-plugins-official not installed
@@ -49,7 +62,9 @@
 #            --json prints one array of {item, state} instead of the lines.
 #   apply    Installs a copy of each file and skill that differs or is missing here, first moving
 #            whatever it replaces to ~/.claude/backups/team-config-<UTC time>/ (made only when
-#            something is replaced). A skill that exists only here is left alone (diff lists it).
+#            something is replaced), the code's agents and skills too. A skill that exists only
+#            here is left alone (diff lists it); an agent whose model models.toml does not name is
+#            not installed (exit 1, once the rest is applied).
 #            The settings.json it installs keeps this machine's own settings.
 #            Then, per project (coordinator included), it merges autoMemoryDirectory into
 #            settings.local.json, adds that file to the repository's .git/info/exclude unless git
@@ -64,7 +79,7 @@
 #            uncaptured, with a line on stderr and exit 1 once the rest is captured: a
 #            settings.json with an env key ("settings.json left to Daniel: it has an env key, which
 #            may hold a secret"), or a skill folder holding a dotenv-like file (.env*, *.pem,
-#            *.key).
+#            *.key). The code's agents and skills are never captured.
 #   own      Each of this machine's own settings and whether it is set here
 #            ("autoMode.environment set" or "... unset"); --json prints [{setting, set}].
 # Nothing else of ~/.claude is read or copied: not ~/.claude.json, the credentials file, the
@@ -103,6 +118,10 @@ esac
 shared=$TEAM_HOME/machine/claude
 claude_dir=$HOME/.claude
 lock=$HOME/.agents/.skill-lock.json
+# The code checkout this script runs from, whose claude/agents/ and claude/skills/ it installs.
+code=$(dirname "$(dirname "$TEAM_LIB")")
+render_dir=''
+if [[ $command == @(diff|apply|capture) ]]; then render_dir=$(team_mktemp -d); fi
 FILES=(CLAUDE.md AGENTS.md settings.json)
 # The settings each machine keeps for itself, as jq paths: never shared, never captured, and kept
 # by apply.
@@ -177,6 +196,47 @@ skills_in() {
   done
 }
 
+# Whether the code checkout ships the skill <name>: code_skill <name>
+code_skill() {
+  [[ -d $code/claude/skills/$1 ]]
+}
+
+# The agents of the code checkout, one name per line: code_agents
+code_agents() {
+  local path name
+  for path in "$code"/claude/agents/*.md; do
+    name=${path##*/}
+    [[ -f $path ]] && printf '%s\n' "${name%.md}"
+  done
+}
+
+# Render the code's agent <name> into $render_dir/<name>.md: its @MODEL@ and @EFFORT@ from
+# `team models resolve --category <name>` and its @TEAM_CODE@ the code checkout; an effort of none
+# or default drops the effort: line of the front matter. Fails with 1 when the model is none or
+# default, and with 2 when models.toml does not answer (team models says why on stderr):
+# render_agent <name>
+render_agent() {
+  local resolved model effort text
+  resolved=$(team_models resolve --category "$1") || return 2
+  model=$(jq -r '.model // "default"' <<<"$resolved") || return 2
+  effort=$(jq -r '.effort // "default"' <<<"$resolved") || return 2
+  [[ $model != default ]] || return 1
+  text=$(cat -- "$code/claude/agents/$1.md"; echo x)
+  text=${text%x}
+  if [[ $effort == default ]]; then
+    text=$(printf '%s' "$text" | awk 'NR == 1 && $0 == "---" { fm = 1; print; next }
+      fm == 1 && $0 == "---" { fm = 2 }
+      fm == 1 && /^effort:/ { next }
+      { print }'; echo x)
+    text=${text%x}
+  fi
+  shopt -u patsub_replacement 2>/dev/null || true
+  text=${text//@MODEL@/"$model"}
+  text=${text//@EFFORT@/"$effort"}
+  text=${text//@TEAM_CODE@/"$code"}
+  printf '%s' "$text" >"$render_dir/$1.md"
+}
+
 # The plugins.txt lines of one kind, one value per line, read with builtins as awk splits them
 # (blank lines and # comments skipped): listed <marketplace|plugin>
 listed() {
@@ -214,9 +274,30 @@ differences() {
     [[ -z $state || $state == same ]] || printf '%s\t%s\n' "$name" "$state"
   done
   while IFS= read -r name; do
+    if code_skill "$name"; then
+      state=$(compare "$code/claude/skills/$name" "$claude_dir/skills/$name")
+      [[ $state == same ]] || printf 'skill %s\t%s\n' "$name" "$state"
+      [[ ! -e $shared/skills/$name ]] ||
+        printf 'skill %s\tis the code'\''s: remove it from machine/claude/\n' "$name"
+      continue
+    fi
     state=$(compare "$shared/skills/$name" "$claude_dir/skills/$name")
     [[ $state == same ]] || printf 'skill %s\t%s\n' "$name" "$state"
-  done < <({ skills_in "$shared/skills"; skills_in "$claude_dir/skills"; } | LC_ALL=C sort -u)
+  done < <({ skills_in "$shared/skills"; skills_in "$claude_dir/skills"; skills_in "$code/claude/skills"; } | LC_ALL=C sort -u)
+  local status
+  while IFS= read -r name; do
+    [[ -n $name ]] || continue
+    status=0
+    render_agent "$name" || status=$?
+    case $status in
+      1) printf 'agent %s\tno model\n' "$name" ;;
+      2) printf 'agent %s\tmodels.toml unreadable\n' "$name" ;;
+      *)
+        state=$(compare "$render_dir/$name.md" "$claude_dir/agents/$name.md")
+        [[ $state == same ]] || printf 'agent %s\t%s\n' "$name" "$state"
+        ;;
+    esac
+  done < <(code_agents)
   # The lock is provenance: only a lock here that is not the team home's is a difference.
   state=$(compare "$shared/skill-lock.json" "$lock")
   [[ $state != differs && $state != 'local only' ]] || printf 'skill-lock.json\t%s\n' "$state"
@@ -248,7 +329,14 @@ differences() {
 paths_of() {
   case $1 in
     skill-lock.json) printf '%s\n' "$shared/skill-lock.json" "$lock" ;;
-    'skill '*) printf '%s\n' "$shared/skills/${1#skill }" "$claude_dir/skills/${1#skill }" ;;
+    'agent '*) printf '%s\n' "$render_dir/${1#agent }.md" "$claude_dir/agents/${1#agent }.md" ;;
+    'skill '*)
+      if code_skill "${1#skill }"; then
+        printf '%s\n' "$code/claude/skills/${1#skill }" "$claude_dir/skills/${1#skill }"
+      else
+        printf '%s\n' "$shared/skills/${1#skill }" "$claude_dir/skills/${1#skill }"
+      fi
+      ;;
     *) printf '%s\n' "$shared/$1" "$claude_dir/$1" ;;
   esac
 }
@@ -423,6 +511,20 @@ do_apply() {
   local item state ours theirs backup='' changed=0 failed=0
   settings=$(team_mktemp)
   while IFS=$'\t' read -r item state; do
+    if [[ $item == 'agent '* ]]; then
+      case $state in
+        'no model')
+          echo "team-config: agent ${item#agent }: models.toml names no model for ${item#agent }" >&2
+          failed=1
+          continue
+          ;;
+        'models.toml unreadable')
+          echo "team-config: agent ${item#agent }: models.toml cannot be read, so the agent is not installed" >&2
+          failed=1
+          continue
+          ;;
+      esac
+    fi
     [[ $state == differs || $state == missing ]] || continue
     case $item in skill-lock.json | plugin* | marketplace*) continue ;; esac
     { read -r ours; read -r theirs; } < <(paths_of "$item")
@@ -489,8 +591,11 @@ do_capture() {
         echo "captured $item"
         changed=1 plugins_changed=1
         ;;
+      'agent '*) continue ;;
       *)
         [[ $state == differs || $state == 'local only' ]] || continue
+        # The code's skills are installed from the code checkout, never captured.
+        [[ $item != 'skill '* ]] || ! code_skill "${item#skill }" || continue
         { read -r ours; read -r theirs; } < <(paths_of "$item")
         risk=$(capture_risk "$item" "$theirs")
         if [[ -n $risk ]]; then

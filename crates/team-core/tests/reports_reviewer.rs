@@ -511,6 +511,18 @@ fn a_gate_types_its_pairs_as_team_log_does() {
 }
 
 #[test]
+fn a_gate_keeps_message_channel_and_conversation_as_strings_as_team_log_does() {
+    let events = gate(json!({
+        "run": "r", "head": "abc1234", "outcome": "pushed",
+        "message": "41", "channel": "42", "conversation": "43"
+    }))
+    .unwrap();
+    assert_eq!(events[0]["message"], json!("41"));
+    assert_eq!(events[0]["channel"], json!("42"));
+    assert_eq!(events[0]["conversation"], json!("43"));
+}
+
+#[test]
 fn a_gates_malformed_pairs_are_each_refused() {
     assert_eq!(
         gate(json!({})).unwrap_err(),

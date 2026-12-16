@@ -2,6 +2,7 @@
 
 mod ask;
 mod check;
+mod consult;
 mod conversation;
 mod fetch;
 mod findings;
@@ -124,7 +125,7 @@ enum Group {
     RenderConfig(RenderCommand),
     #[command(
         about = "Ask Daniel a question in the task's conversation and ping #coordinator",
-        after_long_help = "Sends the ask verb to teamd, which reads the file's text (its leading and trailing blank lines and spaces dropped) and each image once, into a copy of its own that it checks and door-discord posts, scans the question, the ping and the images' names (bin/lib/content-scan --what team-ask), claims the door-post effect under the run's call id, has door-discord post the question in the task's conversation and then the ping in #coordinator, \"<@id> T<n> has a question for you in <#conversation>: <first line>\", the line cut to 200 characters, and appends, in one batch, the question line when --from names a role, the asked line, item-surfaced for the conversation and for #coordinator, the settle and each image's attachment-posted.\ndoor-discord puts the <@id> mentions before the ping, and before an ask of the team's: each Discord user id in allowFrom of ~/.claude/channels/discord/access.json under the door's HOME, in that order, the list the Discord plugin takes Daniel's messages from; with none there, the ping is not posted, as a ping that fails is not.\n--from ops posts the question whole but logs only its length, and the ping and the asked carry \"An ops question of <n> characters, in T<n>'s thread.\".\n--script ends the question with the script's real path, its sha256 and the yes rule team-run-approved holds, and the asked carries script and sha256; a script outside the task's open worktrees and its task directory is refused.\n--tickets NN,... holds only those tickets until the ask is answered.\nThen runs bin/lib/ledger-push when teamd's answer says push.\nPrints {task, id, question: [<its message ids>], ping: <the ping's message id>}.\nEach run sends a call id of its own, so a send of the same call again gets the first one's answer, its push included, and the question and the ping are posted once, also once the question's file is gone or the task is closed.\nWhen teamd's answer is lost (the connection drops, teamd answers that it is stopping, or the command's own wait for the answer, 310 s for an ask, passes with none), the command sends the ask again under its call id after 1, 2, 4, 8 and 15 s, then every 15 s, for 60 s from the first loss, and prints what the answer says as if it came the first time; any other answer is not sent again.\nA send begun within those 60 s waits out its own 310 s before the command gives up, so it can exit 1 well after 60 s from the first loss.\nA retry of an ask whose end teamd did not record, as when teamd was killed between the question and the ping, is refused with \"was sent once already and is not sent again\", and so is a retry of one whose question or ping the door refused, with the door's reason.\nRefuses, posting nothing: a task that is not open, a topic, a task with no conversation logged, a missing or blank file, an image that is missing, empty, over 20 MiB, a link, no regular file, not a PNG, JPEG, WebP or GIF by its first bytes or named with a control character, images that together take over 100 MiB, a script that is missing or out of place, a machine that is fenced or lost the lease, a question the content scan refuses, and a work session (\"a <role> session asks Daniel nothing in Discord: that is the coordinator's; send it your message\").\nA question that is not posted logs only the post's failed settle and an attachment-posted for each image the door did post; a ping that fails leaves the question posted and logs the failed settle and the question's attachment-posted lines, saying \"the question is posted in T<n>'s thread as <ids>, but the ping in #coordinator was not, so nothing is logged\".\nteam for TASK asks a question of the team's own, which no task holds: door-discord posts it once, in #coordinator alone, \"<@id> <the question>\", and teamd logs a request owed by Daniel to the coordinator, item-opened with the key \"ask <id>\", its text the first line and its where \"Discord <the message id>\", with item-surfaced for #coordinator and the settle, in one batch; it prints item, the request's id too, which team owe done closes once the answer is acted on. It takes only --file, and refuses an id whose ask of the team's is open, but for a send again of the same call, which prints the same item.\nExits 1 refused, or when 60 s pass with the answer still lost (\"teamd has not answered the ask in <n>s: <why>; it may have gone, so look there before you run the command again\"), 2 a malformed command line, 75 when the first connection to teamd fails, sending nothing, or door-discord does not answer."
+        after_long_help = "Sends the ask verb to teamd, which reads the file's text (its leading and trailing blank lines and spaces dropped) and each image once, into a copy of its own that it checks and door-discord posts, scans the question, the ping and the images' names (bin/lib/content-scan --what team-ask), claims the door-post effect under the run's call id, has door-discord post the question in the task's conversation and then the ping in #coordinator, \"<@id> T<n> has a question for you in <#conversation>: <first line>\", the line cut to 200 characters, and appends, in one batch, the question line when --from names a role, the asked line, item-surfaced for the conversation and for #coordinator, the settle and each image's attachment-posted.\ndoor-discord puts the <@id> mentions before the ping, and before an ask of the team's: each Discord user id in allowFrom of ~/.claude/channels/discord/access.json under the door's HOME, in that order, the list the Discord plugin takes Daniel's messages from; with none there, the ping is not posted, as a ping that fails is not.\n--from ops posts the question whole but logs only its length, and the ping and the asked carry \"An ops question of <n> characters, in T<n>'s thread.\".\n--script ends the question with the script's real path, its sha256 and the yes rule team-run-approved holds, and the asked carries script and sha256; a script outside the task's open worktrees and its task directory is refused.\n--tickets NN,... holds only those tickets until the ask is answered.\nA question's Recommended: lines each need a Consult: line after them naming a consult's ref and what it recommends, and a plan ask (id plan, plan<digits> or plan-<word>) needs an audit consult that recommends the claim and is no older than the plan's files; the question is checked before anything is posted, every problem is refused together, each cited record file is attached once after the images, and a consult-cited line per citation is logged in the same batch as the asked line.\nThen runs bin/lib/ledger-push when teamd's answer says push.\nPrints {task, id, question: [<its message ids>], ping: <the ping's message id>}.\nEach run sends a call id of its own, so a send of the same call again gets the first one's answer, its push included, and the question and the ping are posted once, also once the question's file is gone or the task is closed.\nWhen teamd's answer is lost (the connection drops, teamd answers that it is stopping, or the command's own wait for the answer, 310 s for an ask, passes with none), the command sends the ask again under its call id after 1, 2, 4, 8 and 15 s, then every 15 s, for 60 s from the first loss, and prints what the answer says as if it came the first time; any other answer is not sent again.\nA send begun within those 60 s waits out its own 310 s before the command gives up, so it can exit 1 well after 60 s from the first loss.\nA retry of an ask whose end teamd did not record, as when teamd was killed between the question and the ping, is refused with \"was sent once already and is not sent again\", and so is a retry of one whose question or ping the door refused, with the door's reason.\nRefuses, posting nothing: a task that is not open, a topic, a task with no conversation logged, a missing or blank file, a question whose consult lines the check refuses, an image that is missing, empty, over 20 MiB, a link, no regular file, not a PNG, JPEG, WebP or GIF by its first bytes or named with a control character, images that together take over 100 MiB, a script that is missing or out of place, a machine that is fenced or lost the lease, a question the content scan refuses, and a work session (\"a <role> session asks Daniel nothing in Discord: that is the coordinator's; send it your message\").\nA question that is not posted logs only the post's failed settle and an attachment-posted for each image the door did post; a ping that fails leaves the question posted and logs the failed settle and the question's attachment-posted lines, saying \"the question is posted in T<n>'s thread as <ids>, but the ping in #coordinator was not, so nothing is logged\".\nteam for TASK asks a question of the team's own, which no task holds: door-discord posts it once, in #coordinator alone, \"<@id> <the question>\", and teamd logs a request owed by Daniel to the coordinator, item-opened with the key \"ask <id>\", its text the first line and its where \"Discord <the message id>\", with item-surfaced for #coordinator and the settle, in one batch; it prints item, the request's id too, which team owe done closes once the answer is acted on. It takes only --file, and refuses an id whose ask of the team's is open, but for a send again of the same call, which prints the same item.\nExits 1 refused, or when 60 s pass with the answer still lost (\"teamd has not answered the ask in <n>s: <why>; it may have gone, so look there before you run the command again\"), 2 a malformed command line, 75 when the first connection to teamd fails, sending nothing, or door-discord does not answer."
     )]
     Ask {
         #[arg(value_name = "TASK", value_parser = ask::task, help = "The task, as T<n>, or team for a question of the team's own")]
@@ -169,14 +170,14 @@ enum Group {
     },
     #[command(
         about = "Log Daniel's answer to an ask, read back from their message",
-        after_long_help = "Takes T<n> <id> <message>, or <message> with --item.\nSends the answer_ask verb to teamd, which reads the message back through the door (door-discord's read-source, from the task's latest conversation, else #coordinator, or with --channel from that channel alone), runs the verifier (a script's yes for an ask logged with a script, else an answer), and appends the answered line, the message's text verbatim, and a resumed for each old wait on the ask, in one batch, the answered under the act_key answered/<task>/<message>/<id>.\nAn answer already logged under that act_key is answered as the first time was, its text and its push, with no read and nothing logged, across a restart of teamd and after the task closed; one whose word was voided since is refused as void, and an answered of that ask from that message logged before act_key is refused as before.\nThe task must be open and have asked <id>; the message must be Daniel's, never edited, sent after the ask's question, in the task's conversation or #coordinator (#assistant or a conversation under it with --channel), and have text.\n--channel is refused for the ask plan, an ask logged with a script, and with --item.\n--item <n> takes the ask item n of teamd's list_inbox names (team inbox --item <n>), and the message's numbered parts must name n; the answered carries item, by which a retry of the same message and n finds its line once the item has left the list.\nThen runs bin/lib/ledger-push when teamd's answer says push.\nPrints the message's text, or with --item the text of each part naming n, one per line.\nRefuses, logging nothing: each case above, with the verifier's words for the message's, a machine that is fenced or lost the lease, and a work session (\"a <role> session logs no answer of Daniel's: that is the coordinator's; send it your message\").\nExits 1 refused, 2 a malformed command line, 75 when teamd or door-discord does not answer."
+        after_long_help = "Takes (T<n> | team) <id> <message id>, or <message id> with --item.\nSends the answer_ask verb to teamd, which reads the message back through the door (door-discord's read-source, from the task's latest conversation, else #coordinator, or with --channel from that channel alone), runs the verifier (a script's yes for an ask logged with a script, else an answer), and appends the answered line, the message's text verbatim, and a resumed for each old wait on the ask, in one batch, the answered under the act_key answered/<task>/<message>/<id>.\nAn answer already logged under that act_key is answered as the first time was, its text and its push, with no read and nothing logged, across a restart of teamd and after the task closed; one whose word was voided since is refused as void, and an answered of that ask from that message logged before act_key is refused as before.\nThe task must be open and have asked <id> (for T<n>); the message must be Daniel's, never edited, sent after the ask's question, in the task's conversation or #coordinator (#assistant or a conversation under it with --channel), and have text.\nWith team in place of a task, the ask is the team's own open ask <id>, and teamd logs an item-closed of it (reason answered, with the message and its text as the answer) in place of the answered and the resumed.\n--channel is refused for the ask plan, an ask logged with a script, and with --item.\n--item <n> takes the ask item n of teamd's list_inbox names (team inbox --item <n>), and the message's numbered parts must name n; the answered carries item, by which a retry of the same message and n finds its line once the item has left the list; a note item that is the team's own ask is answered as team answer team <id> would answer it, the message's whole text closing it.\nThen runs bin/lib/ledger-push when teamd's answer says push.\nPrints the message's text, or with --item for a task's ask the text of each part naming n, one per line.\nRefuses, logging nothing: each case above, with the verifier's words for the message's, a machine that is fenced or lost the lease, and a work session (\"a <role> session logs no answer of Daniel's: that is the coordinator's; send it your message\").\nExits 1 refused, 2 a malformed command line, 75 when teamd or door-discord does not answer."
     )]
     Answer {
         #[arg(
             value_name = "ARGUMENTS",
             num_args = 1..=3,
             required = true,
-            help = "T<n> <id> <message>, or <message> with --item"
+            help = "(T<n> | team) <id> <message id>, or <message id> with --item"
         )]
         words: Vec<String>,
         #[arg(
@@ -237,7 +238,7 @@ enum Group {
     Conversation(ConversationCommand),
     #[command(
         about = "Print the inbox, what waits on Daniel, as teamd numbers it",
-        after_long_help = "Reads teamd's list_inbox answer: the items waiting on Daniel, numbered and in rank order, with the owes, the withdrawals and the ranking line; teamd runs bin/lib/inbox-rules first when an append of a kind it reads came since its last run, and writes waiting.md in the team home from the answer after each change. On a machine that does not hold the lease, or cannot read who does, teamd logs no number and no close and leaves waiting.md as it is.\nPrints \"wrote waiting.md: <n> items\", or \"waiting.md is not written, since <why>: <n> items\", <why> being \"this machine does not hold the lease\" or that who holds it could not be read, or with --lines the list as #coordinator shows it, with --json the answer as one JSON object, with --item <n> the name of item n (\"ask T<n> <id>\", \"pr T<n> <url>\", \"walk T<n>[ <thread>]\", \"interview T<n> <thread>\" for an interview or a topic, or \"note <T<n>|team> <id>[ assistant]\" for an ask moved from the current lists).\nWhen the rules last failed or passed 60 seconds it says on stderr \"the derived items are as of <time>: <why>\", but not with --json, whose answer holds both, or --item.\n--adopt numbers once from a waiting.json left in the team home, logging an item-numbered for each of its items still listed and an inbox-posted for its post, deletes the file and prints what it numbered; with no file it does nothing.\n--post posts the list in #coordinator as new messages at the bottom, each at most 2000 characters cut only between lines, with no mention and flags 4 so no link shows a preview: the list's lines, the resources line from bin/team-level status --stored --json naming each open task stowed and waiting to resume, the health line from bin/team-timers health --json on a named machine, then the foot (\"-# Answer by number, as \\\"1 yes, 2 no\\\"; posted <t:<now>:R>\" when anything waits, else \"-# Posted <t:<now>:R>\"). --post --assistant --head <file> --tail <file> posts the digest's form in #assistant instead: the head's text, the list with each item's \" - unblocks <n> (...)\" dropped (with --unblocks, only \" - unblocks 0\") and, when anything waits, the line saying where an answer counts, then the tail's text, a blank line between each two that are not empty, with no resources, health or foot line. teamd scans the whole post once (bin/lib/content-scan --what team-inbox) before the first message, claims door-post, posts each message through door-discord, and logs the settle and an inbox-posted of the messages that went and the items their lines showed, whose numbers no new item takes from the listing on until the next post; then it prints \"wrote waiting.md: <n> items\" and \"posted <link>\" for each message (its https://discord.com/channels/... link in the guild ~/.local/state/agent-team/inbox.json keeps for #coordinator, else \"message <id> in #coordinator\" or \"#assistant\"), and pushes the ledger as team ask does. A line that is left out or unknown says why on stderr (\"team inbox: leaves out the resources line, since team-level status failed: <why>\", \"team inbox: shows the health as unknown, ...\"). A post is refused from a work session, on a fenced machine or one that lost the lease, a head or tail it cannot read, a scan that refuses, and a door that cannot post (exit 75 when it is not connected, rate-limited or Discord fails with a 5xx); a message that fails after others went logs those that went.\nRefuses --item <n> no item holds, saying what the list holds, or what the last post showed as n, --item <n> whose latest post showed another item as n, a plain team inbox while bin/lib/inbox-rules has not answered since teamd started (\"waiting.md is not written: <why>\"), an adopt from a work session, and one on a machine that does not hold the lease or cannot read who does.\nExits 1 refused, 2 a malformed command line, 75 when teamd does not answer."
+        after_long_help = "Reads teamd's list_inbox answer: the items waiting on Daniel, numbered and in rank order, with the owes, the withdrawals and the ranking line; teamd runs bin/lib/inbox-rules first when an append of a kind it reads came since its last run, and writes waiting.md in the team home from the answer after each change. On a machine that does not hold the lease, or cannot read who does, teamd logs no number and no close and leaves waiting.md as it is.\nPrints \"wrote waiting.md: <n> items\", or \"waiting.md is not written, since <why>: <n> items\", <why> being \"this machine does not hold the lease\", that who holds it could not be read, or \"it could not be written: <error>\", or with --lines the list as #coordinator shows it, with --json the answer as one JSON object, with --item <n> the name of item n (\"ask T<n> <id>\", \"pr T<n> <url>\", \"walk T<n>[ <thread>]\", \"interview T<n> <thread>\" for an interview or a topic, or \"note <T<n>|team> <id>[ assistant]\" for an ask moved from the current lists).\nWhen the rules last failed or passed 60 seconds it says on stderr \"the derived items are as of <time>: <why>\", but not with --json, whose answer holds both, or --item.\n--adopt numbers once from a waiting.json left in the team home, logging an item-numbered for each of its items still listed and an inbox-posted for its post, deletes the file and prints what it numbered; with no file it does nothing.\n--post posts the list in #coordinator as new messages at the bottom, each at most 2000 characters cut only between lines, with no mention and flags 4 so no link shows a preview: the list's lines, the resources line from bin/team-level status --stored --json naming each open task stowed and waiting to resume, the health line from bin/team-timers health --json on a named machine, then the foot (\"-# Answer by number, as \\\"1 yes, 2 no\\\"; posted <t:<now>:R>\" when anything waits, else \"-# Posted <t:<now>:R>\"). --post --assistant --head <file> --tail <file> posts the digest's form in #assistant instead: the head's text, the list with each item's \" - unblocks <n> (...)\" dropped (with --unblocks, only \" - unblocks 0\") and, when anything waits, the line saying where an answer counts, then the tail's text, a blank line between each two that are not empty, with no resources, health or foot line. teamd scans the whole post once (bin/lib/content-scan --what team-inbox) before the first message, claims door-post, posts each message through door-discord, and logs the settle and an inbox-posted of the messages that went and the items their lines showed, whose numbers no new item takes from the listing on until the next post; then it prints \"wrote waiting.md: <n> items\" and \"posted <link>\" for each message (its https://discord.com/channels/... link in the guild ~/.local/state/agent-team/inbox.json keeps for #coordinator, else \"message <id> in #coordinator\" or \"#assistant\"), and pushes the ledger as team ask does. A line that is left out or unknown says why on stderr (\"team inbox: leaves out the resources line, since team-level status failed: <why>\", \"team inbox: shows the health as unknown, ...\"). A post is refused from a work session, on a fenced machine or one that lost the lease, a head or tail it cannot read, a scan that refuses, and a door that cannot post (exit 75 when it is not connected, rate-limited or Discord fails with a 5xx); a message that fails after others went logs those that went.\nRefuses --item <n> no item holds, saying what the list holds, or what the last post showed as n, --item <n> whose latest post showed another item as n, a plain team inbox while bin/lib/inbox-rules has not answered since teamd started (\"waiting.md is not written: <why>\"), an adopt from a work session, and one on a machine that does not hold the lease or cannot read who does.\nExits 1 refused, 2 a malformed command line, 75 when teamd does not answer."
     )]
     Inbox {
         #[arg(long, conflicts_with_all = ["item", "json", "adopt", "post"], help = "Print the list as #coordinator shows it")]
@@ -320,6 +321,11 @@ enum Group {
         about = "Record, triage and list the findings reviews left as notes"
     )]
     Findings(findings::Command),
+    #[command(
+        subcommand,
+        about = "List the consults recorded for recommendations, and show one"
+    )]
+    Consult(consult::Command),
     #[command(
         subcommand,
         about = "Propose, approve and drop the memories a task's sessions wrote"
@@ -470,6 +476,12 @@ enum HookCommand {
         after_long_help = "Reads the hook's JSON on stdin, at most 1 MiB, AGENT_TEAM_ROLE, HOME, and whether the Bash call's worktree root, its cwd or the nearest ancestor holding .git, holds .codegraph/codegraph.db as a regular file; it runs no codegraph command and reads no other file.\nFor a planner's, builder's or reviewer's recursive search (grep -r, rg, find, git grep and the rest) of that worktree, not filtered to files CodeGraph does not index, prints one PreToolUse JSON object whose additionalContext names the codegraph_explore tool and codegraph explore with the search's pattern, and a newline.\nRefuses nothing: it is not a guard, so for anything else, a malformed line or input included, it prints nothing and exits 0."
     )]
     CodegraphReminder,
+    #[command(
+        name = "consult-record",
+        about = "Record a finished consultant's consult through teamd",
+        after_long_help = "The consultant's own SubagentStop hook. Reads the hook's JSON on stdin, at most 1 MiB; acts only when hook_event_name is SubagentStop and agent_type is consultant. Reads the agent transcript: the text of each user message that is not a tool result (the first is the packet), the count of tool_use blocks and the replies' model; the verdict is last_assistant_message, else the transcript's last reply.\nSends teamd's consult_record verb with those, the agent id, the session (the input's session_id, else CLAUDE_CODE_SESSION_ID), the role (AGENT_TEAM_ROLE) and the task (the packet's Task: line, else AGENT_TEAM_TASK); teamd refuses and logs a consult that used tools, was continued, has no transcript or has an unreadable packet or verdict.\nRefuses nothing and prints nothing on stdout: on any failure, a refusal, no teamd or bad input included, prints one line on stderr, consult not recorded: <why>, and exits 0."
+    )]
+    ConsultRecord,
 }
 
 #[derive(Debug, Subcommand)]
@@ -671,7 +683,7 @@ impl GuardCommand {
 enum LeaseCommand {
     #[command(
         about = "Print the lease, one \"field: value\" line each",
-        after_long_help = "Reads teamd's lease answer: the lease on origin's lease branch, with its anchor, stale, age_minutes, unchanged_minutes, mine, lost, fenced, offline_since, confirmed and fenced_now.\nOn a machine not yet fenced whose lease it confirms lost teamd fences it, as any lost reading does: fenced says so, and fenced_now holds that fence's line, at this reading only; otherwise the reading changes only this machine's probe.\nWith GitHub unreachable it prints the last known lease marked unconfirmed and exits 75.\nWith no teamd answering it prints this machine's local records of the lease marked unconfirmed and exits 75."
+        after_long_help = "Reads teamd's lease answer: the lease on origin's lease branch, with its anchor, stale, age_minutes, unchanged_minutes, mine, lost, fenced, offline_since, confirmed and fenced_now.\nOn a machine not yet fenced whose lease it confirms lost teamd fences it, as any lost reading does: fenced says so, and fenced_now holds that fence's line, at this reading only; otherwise the reading changes only this machine's probe and its copy of origin's lease branch (refs/remotes/origin/lease).\nWith GitHub unreachable it prints the last known lease marked unconfirmed and exits 75.\nWith no teamd answering it prints this machine's local records of the lease marked unconfirmed and exits 75."
     )]
     Status {
         #[arg(long, help = "Print one JSON object, the API's lease")]
@@ -679,7 +691,7 @@ enum LeaseCommand {
     },
     #[command(
         about = "Say whether this machine holds the lease right now, confirmed against origin",
-        after_long_help = "Reads teamd's check answer.\nWrites nothing but stdout.\nExits 1 saying why not, naming the holder, and 75 when no teamd serves the team home or GitHub is unreachable."
+        after_long_help = "Reads teamd's check answer.\nWrites this machine's probe and its copy of origin's lease branch; on a machine not yet fenced whose lease it finds lost, it fences the machine (the flag, the team's sessions stopped, the heartbeat off).\nExits 1 saying why not, naming the holder, and 75 when no teamd serves the team home or GitHub is unreachable."
     )]
     Check,
     #[command(
@@ -843,7 +855,8 @@ impl Command {
         if let Group::Answer { words, item, .. } = &self.group {
             let wanted = if item.is_some() { 1 } else { 3 };
             if words.len() != wanted {
-                let message = "takes T<n> <id> <message>, or <message> with --item <n>";
+                let message =
+                    "takes (T<n> | team) <id> <message id>, or <message id> with --item <n>";
                 let kind = clap::error::ErrorKind::WrongNumberOfValues;
                 return Err(answer_usage(kind, message));
             }
@@ -1226,6 +1239,11 @@ fn run(
             let text = findings::run(platform.as_ref(), command)?;
             write_out(out, &text)
         }
+        Group::Consult(command) => {
+            let platform = platform(os)?;
+            let text = consult::run(platform.as_ref(), command)?;
+            write_out(out, &text)
+        }
         Group::Memory(command) => {
             let platform = platform(os)?;
             let text = memory::run(platform.as_ref(), command, out.stderr)?;
@@ -1241,6 +1259,12 @@ fn run(
         Group::Hook(HookCommand::CodegraphReminder) => {
             Ok(hook::codegraph_reminder(&env.hook, stdin, out.stdout))
         }
+        Group::Hook(HookCommand::ConsultRecord) => Ok(hook::consult_record(
+            &env.hook,
+            || platform(os),
+            stdin,
+            out.stderr,
+        )),
         Group::RenderConfig(RenderCommand::Mcp {
             role,
             task,
@@ -1419,6 +1443,7 @@ mod tests {
                 &["team", "guard", "fence"],
                 &["team", "hook"],
                 &["team", "hook", "codegraph-reminder"],
+                &["team", "hook", "consult-record"],
                 &["team", "render-config"],
                 &["team", "render-config", "mcp"],
                 &["team", "ask"],
@@ -1459,6 +1484,10 @@ mod tests {
                 &["team", "findings", "triage", "design"],
                 &["team", "findings", "triage", "drop"],
                 &["team", "findings", "list"],
+                &["team", "consult"],
+                &["team", "consult", "list"],
+                &["team", "consult", "show"],
+                &["team", "consult", "check"],
                 &["team", "memory"],
                 &["team", "memory", "collect"],
                 &["team", "memory", "list"],
@@ -1806,8 +1835,9 @@ mod tests {
             assert_eq!(parse(&words(line), &mut stderr).err(), Some(2), "{line:?}");
             let said = String::from_utf8(stderr).expect("utf-8");
             assert!(
-                said.contains("takes T<n> <id> <message>, or <message> with --item <n>")
-                    && said.contains("Usage: team answer"),
+                said.contains(
+                    "takes (T<n> | team) <id> <message id>, or <message id> with --item <n>"
+                ) && said.contains("Usage: team answer"),
                 "{said}"
             );
         }
@@ -2042,6 +2072,12 @@ mod tests {
             "team findings triage T680/2026-12-10T09:30:00Z/3",
             "team findings triage T680/2026-12-10T09:30:00Z/3 patch",
             "team findings triage T680/2026-12-10T09:30:00Z/3 drop a-slug",
+            "team consult list --task 7",
+            "team consult list --json --mine yes",
+            "team consult show",
+            "team consult check",
+            "team consult check --for ask",
+            "team consult check --for handoff research",
             "team memory collect",
             "team memory collect team",
             "team memory approve",

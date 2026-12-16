@@ -39,9 +39,11 @@ pub enum Change {
     Ask(Asking),
     Unasked(String),
     TeamAsk(String),
+    NoteAsk(String),
     Answered {
         id: String,
         message: DoorRef,
+        answer: String,
     },
     Prs,
     Merged(Vec<(Owe, String)>),
@@ -226,12 +228,36 @@ pub async fn team_ask(shared: &Arc<Shared>, id: &str) -> Result<(Option<Owe>, Ve
     }
 }
 
-pub async fn answered(shared: &Arc<Shared>, id: &str, message: DoorRef) -> Result<(), Error> {
+pub async fn team_ask_of_note(shared: &Arc<Shared>, hex: &str) -> Result<Option<String>, Error> {
+    match run(shared, Change::NoteAsk(hex.to_owned())).await? {
+        Changed::TeamAsk { owe, .. } => Ok(owe.and_then(|owe| {
+            owe.key
+                .as_deref()?
+                .strip_prefix(owes::TEAM_ASK_KEY)
+                .map(str::to_owned)
+        })),
+        other @ (Changed::Opened(_)
+        | Changed::Kept
+        | Changed::Done(_)
+        | Changed::Renewed { .. }
+        | Changed::Prs(_)
+        | Changed::Closed
+        | Changed::Answered(_)) => Err(unexpected(&other)),
+    }
+}
+
+pub async fn answered(
+    shared: &Arc<Shared>,
+    id: &str,
+    message: DoorRef,
+    answer: &str,
+) -> Result<(), Error> {
     match run(
         shared,
         Change::Answered {
             id: id.to_owned(),
             message,
+            answer: answer.to_owned(),
         },
     )
     .await?
@@ -391,8 +417,19 @@ pub fn changed(
                 ids: open.team_ask_ids().into_iter().map(str::to_owned).collect(),
             },
         ),
-        Change::Answered { id, message } => {
-            let (owe, event) = open.answered(&id, &message, &at).ok_or_else(|| {
+        Change::NoteAsk(hex) => (
+            Vec::new(),
+            Changed::TeamAsk {
+                owe: open.team_ask_of_note(&hex).cloned().map(Box::new),
+                ids: Vec::new(),
+            },
+        ),
+        Change::Answered {
+            id,
+            message,
+            answer,
+        } => {
+            let (owe, event) = open.answered(&id, &message, &answer, &at).ok_or_else(|| {
                 Error::from(ItemReason::AnswerRefused(format!(
                     "team has no open ask {id}: it was closed since it was read"
                 )))

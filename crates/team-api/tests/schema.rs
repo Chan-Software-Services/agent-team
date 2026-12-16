@@ -595,20 +595,36 @@ fn door_results_request_is_any_of_the_answers_and_each_job_kind_has_its_fields()
     }
 }
 
+const GIT_LOCATION_VARIABLES: [&str; 4] = [
+    "GIT_DIR",
+    "GIT_WORK_TREE",
+    "GIT_INDEX_FILE",
+    "GIT_COMMON_DIR",
+];
+
+fn git_command(dir: &Path, args: &[&str]) -> Command {
+    let mut command = Command::new("git");
+    command.arg("-C").arg(dir).args(args);
+    for variable in GIT_LOCATION_VARIABLES {
+        command.env_remove(variable);
+    }
+    command
+}
+
 fn git(dir: &Path, args: &[&str]) -> Option<String> {
-    let output = Command::new("git")
-        .arg("-C")
-        .arg(dir)
-        .args(args)
-        .output()
-        .ok()?;
+    let output = git_command(dir, args).output().ok()?;
     output
         .status
         .success()
         .then(|| String::from_utf8_lossy(&output.stdout).into_owned())
 }
 
-fn published_versions(repo: &Path) -> Vec<(String, String)> {
+struct Published {
+    versions: Vec<(String, String)>,
+    shared_history: bool,
+}
+
+fn published_versions(repo: &Path) -> Published {
     let published = if git(repo, &["rev-parse", "--verify", "--quiet", "origin/dev"]).is_some() {
         "origin/dev"
     } else {
@@ -627,10 +643,16 @@ fn published_versions(repo: &Path) -> Vec<(String, String)> {
         ],
     ) else {
         eprintln!("not a git checkout: only the working tree's schema is compared");
-        return Vec::new();
+        return Published {
+            versions: Vec::new(),
+            shared_history: true,
+        };
     };
     let mut shas: Vec<&str> = log.lines().collect();
     let bases = git(repo, &["merge-base", "--all", "HEAD", published]);
+    let shared_history = bases
+        .as_deref()
+        .is_some_and(|bases| !bases.trim().is_empty());
     if let Some(bases) = &bases {
         let held =
             git(repo, &["rev-list", "HEAD"]).unwrap_or_else(|| panic!("git rev-list HEAD failed"));
@@ -638,13 +660,33 @@ fn published_versions(repo: &Path) -> Vec<(String, String)> {
         shas.retain(|sha| held.contains(sha));
         shas.extend(bases.lines());
     }
-    shas.into_iter()
+    let versions = shas
+        .into_iter()
         .map(|sha| {
             let text = git(repo, &["show", &format!("{sha}:{SCHEMA_FILE}")])
                 .unwrap_or_else(|| panic!("git show {sha}:{SCHEMA_FILE} failed"));
             (sha.to_owned(), text)
         })
-        .collect()
+        .collect();
+    Published {
+        versions,
+        shared_history,
+    }
+}
+
+const NO_SHARED_HISTORY: &str =
+    "no history shared with origin/dev was found, so every version dev published is compared";
+
+fn broken_by_the_generator(version: &str, problems: &[String], shared_history: bool) -> String {
+    let history = if shared_history {
+        String::new()
+    } else {
+        format!(" ({NO_SHARED_HISTORY})")
+    };
+    format!(
+        "{SCHEMA_FILE} as of {version}{history} is broken by the generator's output, and only a version dev published that this checkout is built on binds it, the working tree's being the next one; an intended break goes on INTENDED_BREAKS in crates/team-api/tests/schema.rs, its exact line with why it is safe, which is usually that teamd, team and the door are built and restarted together: {}",
+        problems.join("; ")
+    )
 }
 
 struct IntendedBreak {
@@ -754,23 +796,77 @@ fn a_line_on_the_list_of_intended_breaks_with_its_reason_hides_that_line_alone()
 #[test]
 fn no_committed_version_of_the_schema_is_broken_by_what_the_generator_now_gives() {
     let generated = api_schema();
+    let published = published_versions(&crate_dir());
     let mut versions = vec![("the working tree".to_owned(), committed())];
-    versions.extend(published_versions(&crate_dir()));
+    versions.extend(published.versions);
     for (version, text) in versions {
         let problems = unintended(breaking_changes(&parse(&text), &generated), INTENDED_BREAKS);
         assert!(
             problems.is_empty(),
-            "{SCHEMA_FILE} as of {version} is broken by the generator's output, and only a version dev published that this checkout is built on binds it, the working tree's being the next one; an intended break goes on INTENDED_BREAKS in crates/team-api/tests/schema.rs, its exact line with why it is safe, which is usually that teamd, team and the door are built and restarted together: {}",
-            problems.join("; ")
+            "{}",
+            broken_by_the_generator(&version, &problems, published.shared_history)
         );
     }
 }
 
+#[test]
+fn the_failure_says_when_no_history_is_shared_with_origin_dev() {
+    let problems = ["Hello.machine was removed".to_owned()];
+    let shared = broken_by_the_generator("abc123", &problems, true);
+    let alone = broken_by_the_generator("abc123", &problems, false);
+    assert!(!shared.contains("no history shared"), "{shared}");
+    assert!(
+        alone.contains(
+            "(no history shared with origin/dev was found, so every version dev published is compared)"
+        ),
+        "{alone}"
+    );
+    for text in [&shared, &alone] {
+        assert!(text.ends_with("Hello.machine was removed"), "{text}");
+    }
+}
+
+#[test]
+fn a_checkout_with_no_history_shared_with_origin_dev_says_so() {
+    let scratch = scratch_dev();
+    let repo = scratch.path();
+    git_in_scratch(repo, &["switch", "--quiet", "--orphan", "alone"]);
+    std::fs::write(repo.join("unrelated"), "")
+        .unwrap_or_else(|error| panic!("cannot write unrelated: {error}"));
+    commit_schema(repo, &small());
+    git_in_scratch(repo, &["update-ref", "refs/remotes/origin/dev", "dev"]);
+    let published = published_versions(repo);
+    assert!(!published.shared_history);
+    assert_eq!(published.versions.len(), 1, "dev's one version is compared");
+    let shared = branch_behind_a_dev_that_added_a_field();
+    assert!(published_versions(shared.path()).shared_history);
+}
+
+#[test]
+fn every_git_command_of_the_schema_test_forgets_the_callers_repository_variables() {
+    let dir = Path::new("/somewhere");
+    let command = git_command(dir, &["status"]);
+    let forgotten: Vec<_> = command
+        .get_envs()
+        .filter(|(_, value)| value.is_none())
+        .map(|(name, _)| name.to_string_lossy().into_owned())
+        .collect();
+    for variable in GIT_LOCATION_VARIABLES {
+        assert!(forgotten.contains(&variable.to_owned()), "{variable}");
+    }
+    assert_eq!(
+        GIT_LOCATION_VARIABLES,
+        [
+            "GIT_DIR",
+            "GIT_WORK_TREE",
+            "GIT_INDEX_FILE",
+            "GIT_COMMON_DIR"
+        ]
+    );
+}
+
 fn git_in_scratch(repo: &Path, args: &[&str]) {
-    let output = Command::new("git")
-        .arg("-C")
-        .arg(repo)
-        .args(args)
+    let output = git_command(repo, args)
         .env("GIT_CONFIG_GLOBAL", "/dev/null")
         .env("GIT_CONFIG_NOSYSTEM", "1")
         .env("GIT_AUTHOR_NAME", "test")
@@ -825,6 +921,7 @@ fn branch_behind_a_dev_that_added_a_field() -> tempfile::TempDir {
 
 fn broken_in(repo: &Path, generated: &Value) -> Vec<String> {
     let mut problems: Vec<String> = published_versions(repo)
+        .versions
         .iter()
         .flat_map(|(_, text)| breaking_changes(&parse(text), generated))
         .collect();

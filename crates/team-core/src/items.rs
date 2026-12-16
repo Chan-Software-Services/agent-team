@@ -329,6 +329,14 @@ pub fn local_path(path: &str, home: &str) -> String {
 
 #[must_use]
 pub fn open_worktrees(events: &[Value], home: &str) -> Vec<String> {
+    open_worktrees_by_project(events, home)
+        .into_iter()
+        .map(|(_, worktree)| worktree)
+        .collect()
+}
+
+#[must_use]
+pub fn open_worktrees_by_project(events: &[Value], home: &str) -> Vec<(String, String)> {
     let field = |event: &Value, name: &str| event.get(name).cloned().unwrap_or(Value::Null);
     let local = |event: &Value, name: &str| match event.get(name) {
         Some(Value::String(path)) => Value::String(local_path(path, home)),
@@ -366,7 +374,12 @@ pub fn open_worktrees(events: &[Value], home: &str) -> Vec<String> {
         }
     }
     open.into_iter()
-        .filter_map(|[_, _, worktree, _]| worktree.as_str().map(str::to_owned))
+        .filter_map(|[project, _, worktree, _]| {
+            Some((
+                project.as_str().unwrap_or_default().to_owned(),
+                worktree.as_str()?.to_owned(),
+            ))
+        })
         .collect()
 }
 

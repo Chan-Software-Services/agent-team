@@ -10,7 +10,7 @@
 #   team conversation open --assistant --name <name> [--from <message id>]
 #   team conversation archive <id>
 #   team ask (T<n> | team) <id> --file <question> [--from <role>] [--script <path>] [--tickets <NN,...>] [--attach <image>]...
-#   team answer T<n> <id> <message id> [--channel <channel id>] | --item <n> <message id>
+#   team answer (T<n> | team) <id> <message id> [--channel <channel id>] | --item <n> <message id>
 #   team inbox [--lines | --item <n> | --json | --adopt]
 #   team inbox --post [--assistant [--head <file>] [--tail <file>] [--unblocks]]
 #   team owe add (T<n> | -) <text> --where <detail> (--until <condition> | --review | --review-by <date>) [--list coordinator|assistant]
@@ -34,7 +34,7 @@
 #   team memory collect T<n> [--file <project>:<path>]... | list [T<n>] [--json]
 #   team memory approve <id> [--rule] | drop <id> --reason <text> | ticket <id> --summary <text>
 #   team guard fence [--coordinator | --assistant]
-#   team hook codegraph-reminder
+#   team hook codegraph-reminder | consult-record
 #   team render-config mcp --role <role> --task <task> --session <name> --worktree <path> --launcher <path>
 #   team uptake codegraph [--project <name>] [--since <time>] [--until <time>] [--split <time>] [--json]
 #   team fetch <link> [(--at <times> | --changes) [--video <n>]] [--json]

@@ -42,7 +42,7 @@ section() {
 # only for a session that loads that toolkit, and a built-in MCP server's in
 # roles/servers/<server>/<role>.md, which it appends only for a session whose MCP config holds that
 # server; no cap here holds either.
-ROLE_CAPS="assistant 8169
+ROLE_CAPS="assistant 8161
 assistant-read 4476
 builder 3882
 ops 5735
@@ -63,7 +63,8 @@ topic 5858"
 # manual_lines: the manual's lines equal it, so a PR that adds a line removes one.
 manual_lines=119
 # manual_bytes: the manual's bytes are at most it, and it is set to them whenever they change.
-manual_bytes=29652
+# Daniel's word of 2026-12-15 (T830 Q2) raised it, from 29665, by the consult line of "Skills" alone.
+manual_bytes=29800
 # manual_slack: how far under manual_bytes the bytes may fall before the cap must follow them
 # down, so a reworded sentence needs no new constant and the cap never keeps room to grow into.
 manual_slack=100
@@ -212,17 +213,20 @@ manual_task_numbers() {
   assert_equal "${unnamed[*]}" ""
 }
 
-@test "the manual triggers exactly the plugin's skills, architecture-review, design-pause, handoff, level, queue-review, recover-worker, resume, retro, stow, status-report and ui-intake" {
-  local skill
-  assert_equal "$(triggered_skills | paste -sd ' ')" "architecture-review design-pause handoff level queue-review recover-worker resume retro status-report stow ui-intake"
+@test "the manual triggers exactly the plugin's skills, architecture-review, design-pause, handoff, level, queue-review, recover-worker, resume, retro, stow, status-report and ui-intake, and the code's consult" {
+  local skill dir
+  assert_equal "$(triggered_skills | paste -sd ' ')" "architecture-review consult design-pause handoff level queue-review recover-worker resume retro status-report stow ui-intake"
   assert_equal "$(cd "$plugin/skills" && find . -mindepth 1 -maxdepth 1 -type d -printf '%P\n' | sort | paste -sd ' ')" \
     "architecture-review design-pause handoff level queue-review recover-worker resume retro status-report stow ui-intake"
   for skill in $(triggered_skills); do
+    # consult is the code's claude/ skill, which team-config apply installs; the rest are the plugin's.
+    dir=$plugin/skills
+    [[ $skill != consult ]] || dir=$REPO_ROOT/claude/skills
     # One line per trigger, so each stays a one-line pointer.
     assert_equal "$(grep -c "\`$skill\` skill" "$manual")" 1
-    assert_equal "$(sed -n '2s/^name: //p' "$plugin/skills/$skill/SKILL.md")" "$skill"
-    [[ $(sed -n '1p' "$plugin/skills/$skill/SKILL.md") == --- ]]
-    grep -q '^description: .' "$plugin/skills/$skill/SKILL.md"
+    assert_equal "$(sed -n '2s/^name: //p' "$dir/$skill/SKILL.md")" "$skill"
+    [[ $(sed -n '1p' "$dir/$skill/SKILL.md") == --- ]]
+    grep -q '^description: .' "$dir/$skill/SKILL.md"
   done
 }
 
@@ -1265,7 +1269,7 @@ retired_words='merge_with_plan|merge-preapprov|merge-standing|plan-time|standing
   # The commands those lines name are team inbox's and team answer's forms.
   "$REPO_ROOT/bin/team" inbox --help | grep -qF -- '--item <N>'
   "$REPO_ROOT/bin/team" inbox --help | grep -qF -- '--post'
-  "$REPO_ROOT/bin/team" answer --help=full | grep -qF -- 'or <message> with --item'
+  "$REPO_ROOT/bin/team" answer --help=full | grep -qF -- 'or <message id> with --item'
 }
 
 @test "no doc, prompt, skill or script names the Waiting on you message" {

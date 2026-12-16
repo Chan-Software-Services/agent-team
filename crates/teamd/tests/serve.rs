@@ -20,7 +20,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Child, Command, ExitStatus, Output, Stdio};
 use std::sync::Arc;
 use std::thread;
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime};
 
 use serde_json::{Value, json};
 use team_api::client::{Client, ClientError, Events, REPORT_WAIT};
@@ -3419,6 +3419,60 @@ fn a_post_with_a_file_of_5_mib_reaches_the_door_with_its_deadline_40_seconds_awa
 }
 
 #[test]
+fn an_ask_with_a_file_of_5_mib_reaches_the_door_with_its_questions_deadline_38_to_40_seconds_away()
+{
+    let (home, token) = asking_home();
+    let image = home.root.join("big.png");
+    let mut bytes = IMAGE.to_vec();
+    bytes.resize(5 * 1024 * 1024, 0);
+    fs::write(&image, &bytes).expect("the image");
+    let mut service = serve_on_path(&home);
+    home.connect(&mut service);
+    let door =
+        Client::connect_as_door(&home.agent_runtime(), &home.records(), &token).expect("the door");
+    let mut jobs = door.events(None).expect("the door's stream");
+    let file = home.root.join("question.md");
+    fs::write(&file, "Which name?\n").expect("the question");
+    let request = AskRequest {
+        task: "T1".to_owned(),
+        id: "q1".to_owned(),
+        file,
+        from: None,
+        script: None,
+        tickets: Vec::new(),
+        call: None,
+        attach: vec![image],
+    };
+    let (runtime, records) = (home.agent_runtime(), home.records());
+    let caller = thread::spawn(move || Client::connect(&runtime, &records)?.ask(&request));
+
+    let question = door_job(&door, &mut jobs);
+    let deadline: team_clock::Timestamp = question.deadline.parse().expect("a time");
+    let left = deadline.as_millisecond() - SystemClock.now().as_millisecond();
+    assert!(
+        (38_000..=40_000).contains(&left),
+        "{} is {left} ms away",
+        question.deadline
+    );
+    door.door_result(
+        &question.id,
+        &door_answer(&json!({
+            "messages": [{"door": "discord", "id": QUESTION.to_string()}],
+            "attachments": [{"message": {"door": "discord", "id": QUESTION.to_string()}, "name": "big.png"}],
+        })),
+    )
+    .expect("the question's result is taken");
+    let ping = door_job(&door, &mut jobs);
+    door.door_result(
+        &ping.id,
+        &door_answer(&json!({"messages": [{"door": "discord", "id": PING.to_string()}]})),
+    )
+    .expect("the ping's result is taken");
+    caller.join().expect("the caller ends").expect("the ask");
+    assert_eq!(said(&terminate(&mut service)).0, Some(0));
+}
+
+#[test]
 fn a_conversation_id_that_is_no_discord_id_is_refused_before_any_door_job() {
     let (home, _token) = door_home();
     let mut service = serve_on_path(&home);
@@ -3926,6 +3980,468 @@ fn an_ask_posts_the_question_and_the_ping_through_the_door_and_logs_both_surfaci
                 "messages": [question_ref, {"door": "discord", "id": PING.to_string()}]}),
         ]
     );
+    assert_eq!(said(&terminate(&mut service)).0, Some(0));
+}
+
+const CONSULT_CHOOSE: &str =
+    "Mode: choose\nTask: T1\nQuestion: Which name?\nOptions:\nA. The old one\nB. The new one\n";
+const CONSULT_CHOOSE_VERDICT: &str = "```verdict\nranking: A, B\nmargin: clear\nreason: the old one is known\nweakest: one quote\n```\n";
+const CONSULT_AUDIT: &str = "Mode: audit\nTask: T1\nClaim: The plan covers every story\nNegation: The plan leaves a story out\n";
+const CONSULT_AUDIT_VERDICT: &str =
+    "```verdict\nstronger: claim\nreason: every story is named\nweakest: one source\n```\n";
+
+fn consulted(home: &Home, packet: &str, verdict: &str) -> String {
+    let answer = Client::connect(&home.agent_runtime(), &home.records())
+        .expect("a client")
+        .consult_record(&team_api::wire::ConsultRecordRequest {
+            packet: Some(packet.to_owned()),
+            verdict: Some(verdict.to_owned()),
+            tools: Some(0),
+            prompts: Some(1),
+            model: Some("claude-opus-5-5".to_owned()),
+            agent: Some("a1b2c3".to_owned()),
+            session: "0a1b2c3d-4e5f-6789-abcd-ef0123456789".to_owned(),
+            role: Some("coordinator".to_owned()),
+            task: Some("T1".to_owned()),
+        })
+        .expect("the consult is recorded");
+    assert_eq!(answer.outcome, "recorded", "{:?}", answer.why);
+    answer.reference.expect("its ref")
+}
+
+fn team_consulted(home: &Home, packet: &str, verdict: &str) -> String {
+    let packet = packet.replace("Task: T1\n", "");
+    let answer = Client::connect(&home.agent_runtime(), &home.records())
+        .expect("a client")
+        .consult_record(&team_api::wire::ConsultRecordRequest {
+            packet: Some(packet),
+            verdict: Some(verdict.to_owned()),
+            tools: Some(0),
+            prompts: Some(1),
+            model: Some("claude-opus-5-5".to_owned()),
+            agent: Some("a1b2c3".to_owned()),
+            session: "0a1b2c3d-4e5f-6789-abcd-ef0123456789".to_owned(),
+            role: Some("coordinator".to_owned()),
+            task: Some("team".to_owned()),
+        })
+        .expect("the consult is recorded");
+    assert_eq!(answer.outcome, "recorded", "{:?}", answer.why);
+    answer.reference.expect("its ref")
+}
+
+fn ask_text_in_thread(
+    home: &Home,
+    id: &str,
+    text: &str,
+) -> thread::JoinHandle<Result<AskAnswer, ClientError>> {
+    let file = home.root.join("question.md");
+    fs::write(&file, text).expect("the question");
+    let request = AskRequest {
+        task: "T1".to_owned(),
+        id: id.to_owned(),
+        file,
+        from: None,
+        script: None,
+        tickets: Vec::new(),
+        attach: Vec::new(),
+        call: None,
+    };
+    let runtime = home.agent_runtime();
+    let records = home.records();
+    thread::spawn(move || Client::connect(&runtime, &records)?.ask(&request))
+}
+
+fn refusal_of(caller: thread::JoinHandle<Result<AskAnswer, ClientError>>) -> (String, String) {
+    let error = caller
+        .join()
+        .expect("the ask ends")
+        .expect_err("the ask is refused");
+    (error.reason_id().to_owned(), error.to_string())
+}
+
+fn consult_record_file(home: &Home, reference: &str) -> PathBuf {
+    let dir = home.records().join("tasks/T1/consults");
+    fs::read_dir(&dir)
+        .expect("the consults directory")
+        .map(|entry| entry.expect("an entry").path())
+        .find(|path| {
+            path.file_name()
+                .and_then(|name| name.to_str())
+                .is_some_and(|name| name.starts_with(reference))
+        })
+        .expect("the record file")
+}
+
+fn answer_posts(door: &Client, jobs: &mut Events, count: usize) {
+    for index in 0..count {
+        let job = door_job(door, jobs);
+        let id = 700 + index;
+        door.door_result(
+            &job.id,
+            &door_answer(&json!({"messages": [{"door": "discord", "id": id.to_string()}]})),
+        )
+        .expect("the post's result is taken");
+    }
+}
+
+#[test]
+fn an_ask_with_a_recommended_line_and_no_consult_is_refused_and_nothing_is_appended_or_posted() {
+    let (home, _token) = asking_home();
+    let mut service = serve_on_path(&home);
+    home.connect(&mut service);
+    let before = home.text();
+    let refused = refusal_of(ask_text_in_thread(
+        &home,
+        "q1",
+        "Which name?\n\nRecommended: A, the old one\n",
+    ));
+    assert_eq!(refused.0, "ask_refused");
+    assert!(
+        refused
+            .1
+            .contains("line 3: Recommended: has no Consult: line after it"),
+        "{}",
+        refused.1
+    );
+    assert_eq!(home.text(), before);
+    assert_eq!(said(&terminate(&mut service)).0, Some(0));
+}
+
+#[test]
+fn an_ask_citing_a_consult_posts_it_rendered_with_its_record_attached_and_logs_consult_cited_in_the_batch()
+ {
+    let (home, token) = asking_home();
+    let mut service = serve_on_path(&home);
+    home.connect(&mut service);
+    let reference = consulted(&home, CONSULT_CHOOSE, CONSULT_CHOOSE_VERDICT);
+    let record = consult_record_file(&home, &reference);
+    let name = record
+        .file_name()
+        .and_then(|name| name.to_str())
+        .expect("its name")
+        .to_owned();
+    let door =
+        Client::connect_as_door(&home.agent_runtime(), &home.records(), &token).expect("the door");
+    let mut jobs = door.events(None).expect("the door's stream");
+    let before = ledger_lines(&home).len();
+    let text =
+        format!("Which name?\n\nRecommended: A, the old one\nConsult: {reference} recommends A\n");
+    let caller = ask_text_in_thread(&home, "q1", &text);
+    let question = door_job(&door, &mut jobs);
+    let fields = question.work.fields().expect("its fields");
+    assert_eq!(
+        fields["text"],
+        json!(format!(
+            "Which name?\n\nRecommended: A, the old one\nConsulted (choose): holds; weakest point: one quote; record tasks/T1/consults/{name} (attached)"
+        ))
+    );
+    assert_eq!(fields["attachments"][0]["name"], json!(name));
+    let staged = PathBuf::from(fields["attachments"][0]["path"].as_str().expect("a path"));
+    assert_eq!(
+        fs::read(&staged).expect("the staged record"),
+        fs::read(&record).expect("the record")
+    );
+    door.door_result(
+        &question.id,
+        &door_answer(&json!({
+            "messages": [{"door": "discord", "id": QUESTION.to_string()}],
+            "attachments": [{"message": {"door": "discord", "id": QUESTION.to_string()}, "name": name}],
+        })),
+    )
+    .expect("the question's result is taken");
+    let ping = door_job(&door, &mut jobs);
+    door.door_result(
+        &ping.id,
+        &door_answer(&json!({"messages": [{"door": "discord", "id": PING.to_string()}]})),
+    )
+    .expect("the ping's result is taken");
+    caller.join().expect("the caller ends").expect("the ask");
+
+    let lines = ledger_lines(&home);
+    let events: Vec<&str> = lines[before..]
+        .iter()
+        .map(|line| line["event"].as_str().expect("an event"))
+        .collect();
+    assert_eq!(
+        events,
+        [
+            "effect-claimed",
+            "asked",
+            "consult-cited",
+            "item-surfaced",
+            "item-surfaced",
+            "effect-settled"
+        ]
+    );
+    let cited = &lines[before + 2];
+    assert_eq!(cited["task"], json!("T1"));
+    assert_eq!(cited["recommends"], json!("A"));
+    assert_eq!(cited["by"], json!("ask q1"));
+    assert_eq!(
+        cited["record"].as_str().expect("its record"),
+        name.trim_end_matches(".md")
+    );
+    assert_eq!(cited["ts"], lines[before + 1]["ts"]);
+    assert_eq!(said(&terminate(&mut service)).0, Some(0));
+}
+
+#[test]
+fn a_record_cited_for_another_label_is_refused_and_for_the_same_label_passes() {
+    let (home, token) = asking_home();
+    let mut service = serve_on_path(&home);
+    home.connect(&mut service);
+    let reference = consulted(&home, CONSULT_CHOOSE, CONSULT_CHOOSE_VERDICT);
+    let door =
+        Client::connect_as_door(&home.agent_runtime(), &home.records(), &token).expect("the door");
+    let mut jobs = door.events(None).expect("the door's stream");
+    let ask_for = |label: &str| {
+        format!("Which name?\n\nRecommended: {label}\nConsult: {reference} recommends {label}\n")
+    };
+    let first = ask_text_in_thread(&home, "q1", &ask_for("A"));
+    answer_posts(&door, &mut jobs, 2);
+    first
+        .join()
+        .expect("the caller ends")
+        .expect("the first ask");
+    let before = home.text();
+    let refused = refusal_of(ask_text_in_thread(&home, "q2", &ask_for("B")));
+    assert_eq!(refused.0, "ask_refused");
+    assert!(
+        refused.1.contains("was cited for A") && refused.1.contains("needs a fresh consult"),
+        "{}",
+        refused.1
+    );
+    assert_eq!(home.text(), before);
+    let again = ask_text_in_thread(&home, "q3", &ask_for("A"));
+    answer_posts(&door, &mut jobs, 2);
+    again
+        .join()
+        .expect("the caller ends")
+        .expect("the same label passes");
+    assert_eq!(said(&terminate(&mut service)).0, Some(0));
+}
+
+#[test]
+fn a_record_file_edited_by_hand_is_refused_and_nothing_is_appended() {
+    let (home, _token) = asking_home();
+    let mut service = serve_on_path(&home);
+    home.connect(&mut service);
+    let reference = consulted(&home, CONSULT_CHOOSE, CONSULT_CHOOSE_VERDICT);
+    let record = consult_record_file(&home, &reference);
+    let mut bytes = fs::read(&record).expect("the record");
+    bytes.extend_from_slice(b"\nedited\n");
+    fs::set_permissions(&record, fs::Permissions::from_mode(0o644)).expect("writable");
+    fs::write(&record, bytes).expect("the edit");
+    let before = home.text();
+    let refused = refusal_of(ask_text_in_thread(
+        &home,
+        "q1",
+        &format!("Which name?\n\nRecommended: A\nConsult: {reference} recommends A\n"),
+    ));
+    assert_eq!(refused.0, "ask_refused");
+    assert!(
+        refused.1.contains(&format!(
+            "record {reference} does not match its hash: it was changed by hand"
+        )),
+        "{}",
+        refused.1
+    );
+    assert_eq!(home.text(), before);
+    assert_eq!(said(&terminate(&mut service)).0, Some(0));
+}
+
+fn plan_home() -> (Home, String, PathBuf) {
+    let (home, token) = door_home();
+    let worktree = home.root.join("work/T1");
+    let task_dir = worktree.join(".scratch/task");
+    fs::create_dir_all(&task_dir).expect("the task directory");
+    home.append_outside(&OPENED.replace("/work/T1", worktree.to_str().expect("a path")));
+    (home, token, task_dir)
+}
+
+fn modified_at(path: &Path, shift: Duration, later: bool) {
+    let at = if later {
+        SystemTime::now() + shift
+    } else {
+        SystemTime::now() - shift
+    };
+    fs::File::options()
+        .write(true)
+        .open(path)
+        .expect("the file opens")
+        .set_modified(at)
+        .expect("its time is set");
+}
+
+#[test]
+fn a_plan_ask_needs_an_audit_consult_as_new_as_its_files_and_a_question_needs_none() {
+    let (home, token, task_dir) = plan_home();
+    let mut service = serve_on_path(&home);
+    home.connect(&mut service);
+    let door =
+        Client::connect_as_door(&home.agent_runtime(), &home.records(), &token).expect("the door");
+    let mut jobs = door.events(None).expect("the door's stream");
+    let spec = task_dir.join("spec.md");
+    fs::write(&spec, "The spec.\n").expect("the spec");
+    modified_at(&spec, Duration::from_secs(3600), false);
+    let before = home.text();
+    for id in ["plan", "plan2", "plan-p5"] {
+        let refused = refusal_of(ask_text_in_thread(&home, id, "The plan is ready.\n"));
+        assert_eq!(refused.0, "ask_refused", "{id}");
+        assert!(
+            refused.1.contains(&format!(
+                "plan ask {id} needs a Consult: line of an audit that recommends claim"
+            )),
+            "{}",
+            refused.1
+        );
+    }
+    assert_eq!(home.text(), before);
+
+    let audit = consulted(&home, CONSULT_AUDIT, CONSULT_AUDIT_VERDICT);
+    let before = home.text();
+    modified_at(&spec, Duration::from_secs(3600), true);
+    let cited = format!("The plan is ready.\n\nConsult: {audit} recommends claim\n");
+    let stale = refusal_of(ask_text_in_thread(&home, "plan2", &cited));
+    assert_eq!(stale.0, "ask_refused");
+    assert!(
+        stale.1.contains("the plan's spec.md changed at ")
+            && stale.1.contains(&format!("after consult {audit} at ")),
+        "{}",
+        stale.1
+    );
+    assert_eq!(home.text(), before);
+
+    modified_at(&spec, Duration::from_secs(3600), false);
+    let fresh = ask_text_in_thread(&home, "plan2", &cited);
+    answer_posts(&door, &mut jobs, 2);
+    fresh
+        .join()
+        .expect("the caller ends")
+        .expect("the plan ask");
+
+    let plain = ask_text_in_thread(&home, "q1", "Which name?\n");
+    answer_posts(&door, &mut jobs, 2);
+    plain
+        .join()
+        .expect("the caller ends")
+        .expect("the question");
+    assert_eq!(said(&terminate(&mut service)).0, Some(0));
+}
+
+#[test]
+fn a_plan_ask_checked_by_consult_check_meets_the_same_newer_files_rule() {
+    let (home, _token, task_dir) = plan_home();
+    let mut service = serve_on_path(&home);
+    home.connect(&mut service);
+    let spec = task_dir.join("spec.md");
+    fs::write(&spec, "The spec.\n").expect("the spec");
+    modified_at(&spec, Duration::from_secs(3600), false);
+    let audit = consulted(&home, CONSULT_AUDIT, CONSULT_AUDIT_VERDICT);
+    let checking = |id: &str| {
+        Client::connect(&home.agent_runtime(), &home.records())
+            .expect("a client")
+            .consult_check(&team_api::wire::ConsultCheckRequest {
+                purpose: "ask".to_owned(),
+                of: id.to_owned(),
+                text: format!("The plan is ready.\n\nConsult: {audit} recommends claim\n"),
+                report: None,
+                task: Some("T1".to_owned()),
+            })
+    };
+    modified_at(&spec, Duration::from_secs(3600), true);
+    let before = home.text();
+    let stale = checking("plan2").expect_err("the spec is newer than the audit");
+    assert!(
+        stale.to_string().contains("the plan's spec.md changed at ")
+            && stale
+                .to_string()
+                .contains(&format!("after consult {audit} at ")),
+        "{stale}"
+    );
+    assert_eq!(home.text(), before, "a refused check logs nothing");
+
+    modified_at(&spec, Duration::from_secs(3600), false);
+    checking("plan2").expect("the audit is newer than the files");
+    checking("q1").expect("a question needs no audit and no newer files");
+    assert_eq!(said(&terminate(&mut service)).0, Some(0));
+}
+
+#[test]
+fn a_team_ask_checks_its_consult_lines_and_cites_the_record_on_team() {
+    let (home, token) = asking_home();
+    let mut service = serve_on_path(&home);
+    home.connect(&mut service);
+    let door =
+        Client::connect_as_door(&home.agent_runtime(), &home.records(), &token).expect("the door");
+    let mut jobs = door.events(None).expect("the door's stream");
+    let file = home.root.join("question.md");
+    let asking = |text: &str| {
+        fs::write(&file, text).expect("the question");
+        AskRequest {
+            task: "team".to_owned(),
+            id: "q1".to_owned(),
+            file: file.clone(),
+            from: None,
+            script: None,
+            tickets: Vec::new(),
+            attach: Vec::new(),
+            call: None,
+        }
+    };
+    let client = Client::connect(&home.agent_runtime(), &home.records()).expect("a client");
+    let before = home.text();
+    let refused = client
+        .ask(&asking("Which name?\n\nRecommended: A\n"))
+        .expect_err("a recommendation with no consult");
+    assert!(
+        refused
+            .to_string()
+            .contains("line 3: Recommended: has no Consult: line after it"),
+        "{refused}"
+    );
+    assert_eq!(home.text(), before);
+
+    let reference = team_consulted(&home, CONSULT_CHOOSE, CONSULT_CHOOSE_VERDICT);
+    let request = asking(&format!(
+        "Which name?\n\nRecommended: A\nConsult: {reference} recommends A\n"
+    ));
+    let runtime = home.agent_runtime();
+    let records = home.records();
+    let caller = thread::spawn(move || Client::connect(&runtime, &records)?.ask(&request));
+    let post = door_job(&door, &mut jobs);
+    let fields = post.work.fields().expect("its fields");
+    let name = reference.to_string();
+    let attached = fields["attachments"][0]["name"].as_str().expect("a name");
+    assert!(
+        attached.starts_with(&name) && attached.ends_with(".md"),
+        "{attached}"
+    );
+    assert!(
+        fields["text"]
+            .as_str()
+            .expect("its text")
+            .contains("Consulted (choose): holds"),
+        "{fields:?}"
+    );
+    door.door_result(
+        &post.id,
+        &door_answer(&json!({
+            "messages": [{"door": "discord", "id": QUESTION.to_string()}],
+            "attachments": [{"message": {"door": "discord", "id": QUESTION.to_string()}, "name": attached}],
+        })),
+    )
+    .expect("the post's result is taken");
+    caller.join().expect("the caller ends").expect("the ask");
+    let lines = ledger_lines(&home);
+    let cited: Vec<&Value> = lines
+        .iter()
+        .filter(|line| line["event"] == "consult-cited")
+        .collect();
+    assert_eq!(cited.len(), 1);
+    assert_eq!(cited[0]["task"], json!("team"));
+    assert_eq!(cited[0]["by"], json!("ask q1"));
+    assert_eq!(cited[0]["recommends"], json!("A"));
     assert_eq!(said(&terminate(&mut service)).0, Some(0));
 }
 
