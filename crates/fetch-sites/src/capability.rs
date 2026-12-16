@@ -149,6 +149,10 @@ impl<'a> Capabilities<'a> {
         }
     }
 
+    pub(crate) fn decodes(&self) -> bool {
+        self.lacking(&[FFMPEG]).is_empty()
+    }
+
     pub(crate) fn node(&self) -> ReadOnly {
         ReadOnly {
             from: self
