@@ -112,7 +112,13 @@
 # --check; cargo clippy --workspace --all-targets --locked -- -D warnings; cargo nextest run
 # --workspace --locked --no-tests=pass, with TEAM_CLI at the workspace's target/debug/team unless set, which the scripts a
 # test runs read the registry through; cargo test --doc --workspace --locked (nextest runs no doc
-# test); cargo-deny --locked --config deny.toml check, which fetches the advisory database; the
+# test); cargo-deny --locked --config deny.toml check, run --offline on the advisory database that
+# cargo-deny --locked --config deny.toml fetch db fetched first, in up to 3 tries, each under
+# a 120 s timeout, RUST_FETCH_PAUSE seconds (10) apart: a fetch that fails each try, on the network,
+# ends the step with "rust: infrastructure: cargo-deny could not fetch the advisory database in 3
+# tries", which team-ci-wait reads as the runner's, and a fetch that fails for another reason, or a
+# check that finds an advisory, ends it with "rust: cargo-deny --locked --config deny.toml check
+# failed", the change's; the
 # policy's refusal, cargo-deny --offline on tests/fixtures/rust-deny with the root's deny.toml,
 # which passes only when it fails naming refused-license and GPL-3.0-only; "the crate rules
 # hold", tests/crate-rules on the workspace's dependency graph; "the comment checker holds the Rust
@@ -592,10 +598,37 @@ changed_rust_paths() {
   grep -E -- "$rust_paths" <<<"$paths" || (($? == 1))
 }
 
+# Fetches the RustSec advisory database into cargo-deny's cache, up to 3 tries of at most 120
+# seconds each, RUST_FETCH_PAUSE seconds (default 10) apart. A try that fails for what cargo-deny
+# words as a failure to fetch the advisory database, or that runs out its seconds, is tried again;
+# 3 such tries print one line, "rust: infrastructure: cargo-deny could not fetch the advisory
+# database in 3 tries", which bin/team-ci-wait reads in a job's log as infrastructure, since the
+# network and not the change failed; any other failure ends the step as the step's own.
+fetch_advisories() {
+  local tries=3 try=1 out rc pause=${RUST_FETCH_PAUSE:-10}
+  while :; do
+    rc=0
+    out=$(timeout 120 cargo-deny --locked --config deny.toml fetch db 2>&1) || rc=$?
+    ((rc == 0)) && { [[ -z $out ]] || printf '%s\n' "$out"; return 0; }
+    printf '%s\n' "$out"
+    if ((rc != 124)) && [[ $out != *"failed to fetch advisory database"* ]]; then
+      echo "rust: cargo-deny --locked --config deny.toml check failed"
+      return 1
+    fi
+    if ((try == tries)); then
+      echo "rust: infrastructure: cargo-deny could not fetch the advisory database in $tries tries"
+      return 1
+    fi
+    echo "rust: cargo-deny fetch db: try $try of $tries failed, trying again"
+    sleep "$pause"
+    try=$((try + 1))
+  done
+}
+
 # The Rust check's ten steps in the root, each named on a line of its own first, stopping at the
 # first that fails, naming it (see the header).
 run_rust() {
-  local tool missing=() count step deny_out deny_rc
+  local tool missing=() count step cmd deny_out deny_rc
   for tool in cargo cargo-nextest cargo-deny comment-check; do
     command -v "$tool" >/dev/null || missing+=("$tool")
   done
@@ -620,9 +653,16 @@ run_rust() {
     'cargo test --doc --workspace --locked' \
     'cargo-deny --locked --config deny.toml check'; do
     echo "rust: $step"
+    # The check reads the advisory database offline, from the copy fetch_advisories took, so a
+    # network that fails once costs a retry and one that stays down is named for what it is.
+    cmd=$step
+    if [[ $step == cargo-deny* ]]; then
+      fetch_advisories || return 1
+      cmd='cargo-deny --locked --offline --config deny.toml check'
+    fi
     # Each step is a fixed command of words with no quoting, split on its blanks.
     # shellcheck disable=SC2086
-    $step || { echo "rust: $step failed"; return 1; }
+    $cmd || { echo "rust: $step failed"; return 1; }
   done
   step="the policy refuses tests/fixtures/rust-deny's refused-license (GPL-3.0-only)"
   echo "rust: $step"

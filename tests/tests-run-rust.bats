@@ -10,7 +10,7 @@ load helpers/common
 # Every test runs cargo at 2 jobs but the one that unsets it.
 setup() {
   sandbox
-  export TEAM_JOBS=2
+  export TEAM_JOBS=2 RUST_FETCH_PAUSE=0
 }
 
 # link_script <name> <dest>: <dest> a hard link to the run's shared executable <name>, made the
@@ -26,7 +26,9 @@ link_script() {
 # part that takes the lock shows, and a bin/team-capacity whose jobs is 7. The Rust tools are stubs: cargo and
 # cargo-deny log each call, and the jobs and wrapper each step sees, to $STUB_CALLS/rust-env;
 # cargo-deny refuses the fixture's crate as the real one does (exit 4, naming it and its license)
-# when run --offline, and passes otherwise; cargo metadata prints the crate rules' clean fixture;
+# when run --offline first, fails its first N fetch calls as a blocked network does (exit 1, naming
+# the advisory database) with N the line in $STUB_FIXTURES/fetch-failures (none without one), and
+# passes otherwise; cargo metadata prints the crate rules' clean fixture;
 # comment-check logs each call and passes.
 rust_checkout() {
   local copy=$1
@@ -58,6 +60,17 @@ if [[ \$1 == --offline ]]; then
   echo '├ refused-license v0.1.0'
   echo 'licenses FAILED'
   exit 4
+fi
+if [[ \$* == *' fetch db' ]]; then
+  want=0
+  [[ ! -e "\$STUB_FIXTURES/fetch-failures" ]] || read -r want <"\$STUB_FIXTURES/fetch-failures"
+  if ((\$(grep -c fetch "\$STUB_CALLS/cargo-deny.log") <= want)); then
+    echo '[ERROR] failed to fetch database: failed to fetch advisory database https://github.com/RustSec/advisory-db with cli'
+    echo "fatal: unable to access 'https://github.com/RustSec/advisory-db/': Failed to connect to github.com port 443"
+    exit 1
+  fi
+  echo 'fetched advisory-db'
+  exit 0
 fi
 echo 'advisories ok, bans ok, licenses ok, sources ok'
 SH
@@ -104,11 +117,70 @@ rust: every file a crate reads is a Rust path"
 ["nextest","run","--workspace","--locked","--no-tests=pass"]
 ["test","--doc","--workspace","--locked"]
 ["metadata","--format-version","1","--offline","--locked","--no-deps"]'
-  assert_equal "$(cat "$STUB_CALLS/cargo-deny.log")" '["--locked","--config","deny.toml","check"]
+  assert_equal "$(cat "$STUB_CALLS/cargo-deny.log")" '["--locked","--config","deny.toml","fetch","db"]
+["--locked","--offline","--config","deny.toml","check"]
 ["--offline","--manifest-path","tests/fixtures/rust-deny/Cargo.toml","--config","deny.toml","check","licenses"]'
   assert_equal "$(cat "$STUB_CALLS/comment-check.log")" '["check"]'
   [[ $(tail -n 1 <<<"$output") =~ ^tests/run\ rust:\ 0m\ [0-9]{2}s$ ]]
   [[ ! -e $STUB_CALLS/team-heavy ]]
+}
+
+# The advisory database is fetched on its own, tried up to 3 times, before the check reads it
+# offline, so a network that fails once costs a retry; one that fails every try ends the step with
+# the line team-ci-wait reads as infrastructure, not as the change's fault.
+@test "tests/run rust retries the advisory database's fetch, and passes when a later try fetches it" {
+  local copy=$BATS_TEST_TMPDIR/copy
+  rust_checkout "$copy"
+  echo 2 >"$STUB_FIXTURES/fetch-failures"
+  run -0 --separate-stderr "$copy/tests/run" rust
+  assert_contains "$output" "rust: cargo-deny fetch db: try 1 of 3 failed, trying again"
+  assert_contains "$output" "rust: cargo-deny fetch db: try 2 of 3 failed, trying again
+fetched advisory-db
+advisories ok"
+  [[ $output != *"try 3 of 3"* ]]
+  # Three fetches, then the one check, offline.
+  assert_equal "$(jq -c . "$STUB_CALLS/cargo-deny.log" | head -n 4)" '["--locked","--config","deny.toml","fetch","db"]
+["--locked","--config","deny.toml","fetch","db"]
+["--locked","--config","deny.toml","fetch","db"]
+["--locked","--offline","--config","deny.toml","check"]'
+  [[ $output != *"rust: infrastructure"* ]]
+}
+
+@test "tests/run rust ends the step with the infrastructure line when every try of the fetch fails" {
+  local copy=$BATS_TEST_TMPDIR/copy
+  rust_checkout "$copy"
+  echo 3 >"$STUB_FIXTURES/fetch-failures"
+  run -1 --separate-stderr "$copy/tests/run" rust
+  assert_contains "$output" "rust: cargo-deny fetch db: try 2 of 3 failed, trying again
+[ERROR] failed to fetch database: failed to fetch advisory database https://github.com/RustSec/advisory-db with cli
+fatal: unable to access 'https://github.com/RustSec/advisory-db/': Failed to connect to github.com port 443
+rust: infrastructure: cargo-deny could not fetch the advisory database in 3 tries"
+  assert_equal "$(grep -c '"fetch"' "$STUB_CALLS/cargo-deny.log")" 3
+  # The check never runs, and no later step does.
+  [[ $output != *"rust: the policy refuses"* ]]
+  assert_equal "$(grep -c '"check"' "$STUB_CALLS/cargo-deny.log")" 0
+}
+
+@test "tests/run rust names a fetch that fails for another reason as the step's own failure, never as infrastructure" {
+  local copy=$BATS_TEST_TMPDIR/copy
+  rust_checkout "$copy"
+  stub_script cargo-deny <<<'[[ $* != *" fetch db" ]] || { echo "error: failed to parse deny.toml"; exit 1; }'
+  run -1 --separate-stderr "$copy/tests/run" rust
+  assert_contains "$output" "error: failed to parse deny.toml
+rust: cargo-deny --locked --config deny.toml check failed"
+  [[ $output != *"rust: infrastructure"* ]]
+  assert_equal "$(grep -c '"fetch"' "$STUB_CALLS/cargo-deny.log")" 1
+}
+
+@test "tests/run rust still fails the check on a real advisory, which the offline check reports" {
+  local copy=$BATS_TEST_TMPDIR/copy
+  rust_checkout "$copy"
+  stub_script cargo-deny <<<'[[ $* == *" fetch db" ]] || { echo "error[vulnerability]: RUSTSEC-2099-0001"; echo "advisories FAILED"; exit 1; }'
+  run -1 --separate-stderr "$copy/tests/run" rust
+  assert_contains "$output" "error[vulnerability]: RUSTSEC-2099-0001
+advisories FAILED
+rust: cargo-deny --locked --config deny.toml check failed"
+  [[ $output != *"rust: infrastructure"* ]]
 }
 
 @test "tests/run rust stops at the first failing step, naming it, and fails" {
