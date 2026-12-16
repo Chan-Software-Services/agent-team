@@ -1054,6 +1054,8 @@ pub struct QueueItem {
     pub proposed: String,
     pub priority: Number,
     pub size: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub path: Option<String>,
     pub after: Vec<QueueAfter>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub waits: Option<QueueWait>,
@@ -1116,6 +1118,8 @@ pub struct QueueFields {
     pub priority: Option<u64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub size: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub path: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub after: Option<Vec<String>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]

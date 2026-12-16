@@ -2197,7 +2197,7 @@ const KINDS: &[KindSpec] = &[
         push: false,
         retired: None,
         about: Some(
-            "a proposal, work put forward for the queue, by its id, a slug no other proposal of the ledger has (team_model::ids::ProposalId): kind, work, review-notes (a task's plain notes), redesign, or fact or rule (a memory); priority 1 to 4, 1 first; body the sha256 of its body file, proposals/<body>.md in the team home; after the conditions it waits for, waits what else it waits for in words, from the tasks it came from, guarded the guarded areas it touches, alone whether it runs with its project's other tasks held, and takes the proposals it carries; written by teamd alone, from step 4",
+            "a proposal, work put forward for the queue, by its id, a slug no other proposal of the ledger has (team_model::ids::ProposalId): kind, work, review-notes (a task's plain notes), redesign, or fact or rule (a memory); priority 1 to 4, 1 first; body the sha256 of its body file, proposals/<body>.md in the team home; after the conditions it waits for, waits what else it waits for in words, from the tasks it came from, guarded the guarded areas it touches, path the path its task opens on when it is not the size's, alone whether it runs with its project's other tasks held, and takes the proposals it carries; written by teamd alone, from step 4",
         ),
         required: &[
             ("proposal", FieldType::String),
@@ -2212,6 +2212,7 @@ const KINDS: &[KindSpec] = &[
             ("body", FieldType::String),
         ],
         optional: &[
+            ("path", FieldType::String),
             ("after", FieldType::Array),
             ("waits", FieldType::String),
             ("from", FieldType::Array),
@@ -2230,7 +2231,7 @@ const KINDS: &[KindSpec] = &[
         push: false,
         retired: None,
         about: Some(
-            "a proposed or approved proposal's fields changed, its state kept: each field changed, with its new value, and no other; an empty list, an empty waits or guarded, or alone false takes the field away; body the sha256 of its new body file, which an approval given before it does not cover; written by teamd alone, from step 4",
+            "a proposed or approved proposal's fields changed, its state kept: each field changed, with its new value, and no other; an empty list, an empty waits, guarded or path, or alone false takes the field away; body the sha256 of its new body file, which an approval given before it does not cover; written by teamd alone, from step 4",
         ),
         required: &[("proposal", FieldType::String)],
         optional: &[
@@ -2242,6 +2243,7 @@ const KINDS: &[KindSpec] = &[
             ("summary", FieldType::String),
             ("priority", FieldType::Number),
             ("size", FieldType::OneOf(&["S", "M", "L"])),
+            ("path", FieldType::String),
             ("body", FieldType::String),
             ("after", FieldType::Array),
             ("waits", FieldType::String),
