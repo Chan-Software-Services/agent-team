@@ -460,6 +460,26 @@ pub struct AgentRun {
 }
 
 const HANDBACK_TOOL: &str = "SubagentHandback";
+const HANDBACK_REMINDER: &str =
+    "<system-reminder>\nYour final report is delivered through SubagentHandback";
+const RETRY_NUDGE: &str =
+    "The previous response failed to produce a valid tool call. Please retry the tool call now.";
+const TASK_NOTIFICATION: &str = "task-notification";
+
+fn harness_note(line: &Map<String, Value>, content: &Value) -> bool {
+    if line.get("isMeta") != Some(&Value::Bool(true)) {
+        return false;
+    }
+    let from_a_task = line
+        .get("origin")
+        .and_then(|origin| origin.get("kind"))
+        .and_then(Value::as_str)
+        == Some(TASK_NOTIFICATION);
+    let text = content.as_str().map(str::trim);
+    from_a_task
+        || text == Some(RETRY_NUDGE)
+        || text.is_some_and(|text| text.starts_with(HANDBACK_REMINDER))
+}
 
 fn text_of(content: &Value) -> Option<String> {
     let text = match content {
@@ -493,7 +513,7 @@ fn read_agent_line(raw: &[u8], run: &mut AgentRun) {
             .filter_map(Value::as_object)
             .any(|part| part.get("type").and_then(Value::as_str) == Some(kind))
     };
-    let is_harness_note = line.get("isMeta") == Some(&Value::Bool(true));
+    let is_harness_note = harness_note(&line, content);
     match line.get("type").and_then(Value::as_str) {
         Some("user") if !has("tool_result") && !is_harness_note => {
             run.prompts.extend(text_of(content));
