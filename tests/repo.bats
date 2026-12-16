@@ -916,8 +916,10 @@ bin/team-x:2"
     denied_in "$REPO_ROOT/$file" 'op read op://agent-team/discord-bot-env/.env'
     denied_in "$REPO_ROOT/$file" 'cd ~ && op document get discord-bot-env --vault agent-team'
     denied_in "$REPO_ROOT/$file" 'cat /proc/1/environ | tr "\0" "\n"'
-    ! denied_in "$REPO_ROOT/$file" 'team-secrets check'
-    ! denied_in "$REPO_ROOT/$file" "team-log T41 blocked 'a read of /proc/1/environ; op read is Daniel's'"
+    ! denied_in "$REPO_ROOT/$file" 'team-secrets check' ||
+      { echo "$file denies team-secrets check" >&2; return 1; }
+    ! denied_in "$REPO_ROOT/$file" "team-log T41 blocked 'a read of /proc/1/environ; op read is Daniel's'" ||
+      { echo "$file denies a team-log line naming /proc/1/environ" >&2; return 1; }
   done
 }
 
@@ -4806,6 +4808,97 @@ $forms:69: ps -U \$me --sort=pid -A -o pid=,args=: not bound by its owner (-u or
   sed -i '1,70d' "$forms"
   run -0 "$REPO_ROOT/tests/bound-kills" "$forms"
   assert_equal "$output" ""
+}
+
+# errexit never ends a shell on a ! command, so "! cmd" mid-test asserts nothing: two of the
+# 1Password deny test's were live. tests/bare-negations names each ! command whose status nothing
+# reads.
+@test "tests/bare-negations finds no ! command errexit ignores" {
+  run -0 "$REPO_ROOT/tests/bare-negations"
+  assert_equal "$output" ""
+}
+
+# The planted file holds each ! command named, then each form left alone: a ! command that is a
+# condition, followed by ||, a bats run's argument, a [[ ... ]] word, a find's, in a subshell, in a
+# quoted heredoc or a single-quoted string, or the last command or list of a function or a test.
+@test "tests/bare-negations names each ! command whose status nothing reads, and leaves each form that reads it" {
+  local planted=$BATS_TEST_TMPDIR/planted.bats fix
+  fix='errexit ignores a ! command whose status nothing reads, so the test cannot fail on it; write '
+  fix+='"! <cmd> || return 1" (saying on stderr what failed), "run ! <cmd>", or make it the block'"'"'s last command'
+  cat >"$planted" <<'PLANTED'
+! top
+%test "named" {
+  true
+  ! x
+  for i in 1; do
+    ! x
+  done
+  y && ! x
+  ! x && y
+  ! x | grep y
+  [[ a ]] && ! x && break
+  true
+}
+
+%test "allowed" {
+  ! x || return 1
+  ! x && y || z
+  if ! x; then :; fi
+  if a && ! x; then :; fi
+  while ! x; do :; done
+  until ! x; do :; done
+  run ! x
+  [[ ! -e f && ! -e g ]]
+  find . ! -name x
+  (cd d && ! x)
+  cat <<'DATA'
+! x
+DATA
+  echo '! x'
+  true
+}
+
+%test "last command" {
+  true
+  ! x
+}
+
+%test "last list" {
+  true
+  ! x && y
+}
+
+last_in_function() {
+  true
+  x || ! y
+}
+
+last_in_if() {
+  if a; then
+    ! x
+  fi
+}
+
+one_line() { ! x; }
+PLANTED
+  sed -i 's/^%test /@test /' "$planted"
+  run -1 "$REPO_ROOT/tests/bare-negations" "$planted"
+  assert_equal "$output" "$planted:1: ! top: $fix
+$planted:4: ! x: $fix
+$planted:6: ! x: $fix
+$planted:8: ! x: $fix
+$planted:9: ! x: $fix
+$planted:10: ! x: $fix
+$planted:11: ! x: $fix"
+  # The forms left alone pass on their own.
+  sed -i '1,14d' "$planted"
+  run -0 "$REPO_ROOT/tests/bare-negations" "$planted"
+  assert_equal "$output" ""
+  run -2 --separate-stderr "$REPO_ROOT/tests/bare-negations" --nope
+  assert_equal "$stderr" "tests/bare-negations: unknown option --nope
+usage: tests/bare-negations [<file>...]"
+  run -0 "$REPO_ROOT/tests/bare-negations" --help
+  assert_contains "$output" "Names each ! command in the tests' source whose status nothing reads"
 }
 
 # The sleeps leave bats' output (fd 3) closed and are killed before any assertion, so a failing

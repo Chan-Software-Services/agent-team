@@ -17,14 +17,15 @@
 # the checkout's built team (team_cli_path 1, TEAM_CLI first) and never builds one: with none, or a
 # stale one, it says on stderr that it skipped the check and passes, as CI's tests/team-check.bats
 # then judges the doc.
-# Last, it refuses a commit whose staged tests break a rule of tests/guard-paths --check or of
-# tests/bound-kills, naming each line either finds. Those are the tests' source files (the shell
-# files under tests/ but tests/vendor/ and tests/fixtures/, by bin/lib/shell-files.sh) the commit
-# adds or changes, read as staged, whatever the worktree holds, by the two checks of the hook's own
-# checkout. It lists the staged paths under tests/ before it makes a temporary directory, and with
-# none, or in a checkout without the checks, it passes and makes no temporary file. It reads those
-# files alone, so a kill and the unbound search its pids come from, with either one in a file the
-# commit leaves as it was, are left to tests/repo.bats, which runs both checks on the whole tree.
+# Last, it refuses a commit whose staged tests break a rule of tests/guard-paths --check,
+# tests/bound-kills or tests/bare-negations, naming each line any finds. Those are the tests' source
+# files (the shell files under tests/ but tests/vendor/ and tests/fixtures/, by
+# bin/lib/shell-files.sh) the commit adds or changes, read as staged, whatever the worktree holds,
+# by the checks of the hook's own checkout. It lists the staged paths under tests/ before it makes a
+# temporary directory, and with none, or in a checkout without the checks, it passes and makes no
+# temporary file. It reads those files alone, so a kill and the unbound search its pids come from,
+# with either one in a file the commit leaves as it was, are left to tests/repo.bats, which runs
+# each check on the whole tree.
 # pre-merge-commit runs it for a merge commit, which is judged by what it brings in (the gitleaks
 # and test checks too, as it sources this); a commit that skips both (cherry-pick, revert, am, a
 # fast-forward merge) meets pre-push's records and branch checks instead, but neither of those two.
@@ -90,7 +91,7 @@ cargo build --release --locked --bin team" >&2
 fi
 
 checks=$TEAM_LIB/../../tests
-[[ -x $checks/guard-paths && -x $checks/bound-kills ]] || exit "$refused"
+[[ -x $checks/guard-paths && -x $checks/bound-kills && -x $checks/bare-negations ]] || exit "$refused"
 # shellcheck source=bin/lib/shell-files.sh
 source "$TEAM_LIB/shell-files.sh"
 # The staged paths first, so that a commit with no test makes no temporary file.
@@ -118,4 +119,5 @@ staged_check() (
 staged_check "a test hands git or rm -r a path variable that may be empty; tests/guard-paths <file> \
 rewrites it" guard-paths --check || refused=1
 staged_check "a test may kill a process it did not start" bound-kills || refused=1
+staged_check "a test has a ! command errexit ignores" bare-negations || refused=1
 exit "$refused"

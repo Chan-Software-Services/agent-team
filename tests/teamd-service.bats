@@ -214,7 +214,7 @@ slow_stop_test() {
   mkdir -p "$(dirname "$instance")"
   fake_slow_service "$instance" "$PAUSE_SLEEP" "$1"
   for ((tick = 0; tick < 100; tick++)); do
-    [[ -s $instance.sleeper ]] && ! flock -n "$instance" true && break
+    if [[ -s $instance.sleeper ]] && ! flock -n "$instance" true; then break; fi
     pause 0.05
   done
   read -r pid <"$instance"
@@ -243,7 +243,7 @@ slow_stop_test() {
   mkdir -p "$(dirname "$instance")"
   fake_slow_service "$instance" "$PAUSE_SLEEP" 1
   for ((tick = 0; tick < 100; tick++)); do
-    [[ -s $instance.sleeper ]] && ! flock -n "$instance" true && break
+    if [[ -s $instance.sleeper ]] && ! flock -n "$instance" true; then break; fi
     pause 0.05
   done
   read -r pid <"$instance"

@@ -7,7 +7,10 @@ operator that ended it and the group it was read in. It reads them as the file's
 it: a single-quoted string, a quoted heredoc's body, a comment and an escaped \\$x are left as they
 are; an unquoted heredoc's body is read as code, its quotes as text; a $(...) or a backtick's
 commands are commands of their own, a group of their own, listed before the command they stand
-in. A newline or an operator (a pipe, ;, &, &&, ||, a parenthesis) ends a command.
+in. A newline or an operator (a pipe, ;, &, &&, ||, a parenthesis) ends a command, but for the two
+forms at a command's start, past reserved words (if, !, ...): [[ ... ]] is one command whose words
+run to its ]], with &&, ||, !, parentheses, < and > among them read as words, and (( ... )) is one
+command of one word, the whole expression; $(( ... )) is an expansion in a word, as before.
 line_finder(text) gives the line_of function the Lexer takes; raw(text, w) a word as written;
 shell_files(root) every tracked shell file under tests/ but tests/vendor/ and tests/fixtures/, by
 bin/lib/shell-files.sh, which it runs (.sh, .bash or .bats, or a sh or bash shebang); usage(path) a
@@ -22,6 +25,8 @@ NAME = r"(?:[A-Za-z_][A-Za-z0-9_]*|[0-9]+)"
 PLAIN = re.compile(rf"^({NAME})(\[[^\]]*\])?$")
 GUARDED = re.compile(rf"^({NAME})(\[[^\]]*\])?:\?")
 OPERATORS = set(";&|()<>")
+# The words a command may start with: [[ or (( after them still starts a command.
+OPENERS = {"!", "{", "do", "elif", "else", "if", "then", "time", "until", "while"}
 HEREDOC = re.compile(r"<<(-?)[ \t]*((?:'[^'\n]*'|\"[^\"\n]*\"|\\.|[^\s;&|()<>'\"\\])+)")
 
 
@@ -89,6 +94,8 @@ class Lexer:
                 self.i += 1
                 end("\n")
                 self.bodies()
+            elif c in "[(" and self.at(1) == c and self.starts(words) and self.compound(words, c):
+                pass
             elif c == "#":
                 while self.i < len(self.text) and self.at() != "\n":
                     self.i += 1
@@ -131,6 +138,68 @@ class Lexer:
                 redirect = False
                 words.append(w)
         end()
+
+    def starts(self, words):
+        """Whether the next word starts a command: nothing before it but reserved words."""
+        return all(self.text[w.start - self.base:w.end - self.base] in OPENERS for w in words)
+
+    def compound(self, words, c):
+        """Reads [[ ... ]] or (( ... )) at the position into words as one command's words, and says
+        so; with no closing ]] or )) it reads nothing."""
+        if c == "[":
+            if self.at(2) not in " \t\n":
+                return False
+            start, kept = self.i, len(self.commands)
+            found = self.test_words()
+            if found is None:
+                self.i = start
+                del self.commands[kept:]
+                return False
+            words.extend(found)
+            return True
+        depth, j = 0, self.i + 2
+        while j < len(self.text):
+            ch = self.text[j]
+            if ch == "\\":
+                j += 1
+            elif ch == "(":
+                depth += 1
+            elif ch == ")":
+                if depth == 0 and self.text.startswith("))", j):
+                    break
+                depth -= 1
+                if depth < 0:
+                    return False
+            j += 1
+        else:
+            return False
+        w = Word(self.base + self.i, self.line_of(self.base + self.i))
+        w.end = self.base + j + 2
+        self.i = j + 2
+        words.append(w)
+        return True
+
+    def test_words(self):
+        """The words of [[ ... ]] from the [[ at the position to its ]], or None with no ]]: a word
+        is a run of characters but blanks, and an operator character is a word of its own."""
+        found = []
+        while self.i < len(self.text):
+            c = self.at()
+            if c in " \t\n":
+                self.i += 1
+            elif c == "\\" and self.at(1) == "\n":
+                self.i += 2
+            elif c in OPERATORS:
+                w = Word(self.base + self.i, self.line_of(self.base + self.i))
+                self.i += 1
+                w.end = self.base + self.i
+                found.append(w)
+            else:
+                w = self.word()
+                found.append(w)
+                if self.text[w.start - self.base:w.end - self.base] == "]]":
+                    return found
+        return None
 
     def bodies(self):
         """Reads the bodies of the heredocs opened on the line just ended."""
