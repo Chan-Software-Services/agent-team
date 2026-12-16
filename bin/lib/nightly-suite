@@ -63,10 +63,12 @@
 # beside the record, and removes the scratch directory. A process listed under team-heavy is
 # killed only if its id still has the start it had then, the text ps prints, so step ends a dead
 # run's processes only in the time zone and locale the run had. Not found: a process that took a
-# group of its own and whose parent had already exited; a team-heavy that is killed by KILL,
-# which then sends its group no TERM, leaves what it had not listed; after a run that died, also
-# one that took a group of its own after the last look, one that started after it and ignores
-# TERM, and, if team-heavy had died too, any started after it.
+# group of its own and whose parent had already exited; when team-heavy is killed from outside the
+# run, the whole suite, which the run takes for ended, so it runs on to its own end with no
+# heavy-run lock while the night is recorded failed and its scratch directory removed; when the
+# run's own KILL ends team-heavy, which then sends its group no TERM, what it had not listed;
+# after a run that died, also one that took a group of its own after the last look, one that
+# started after it and ignores TERM, and, if team-heavy had died too, any started after it.
 #
 # Seams, for tests: TEAM_NIGHTLY_SUITE_NOW, a UTC time, stands for now in the record, the night,
 # step's hours and the day an item is due (the limit counts real time);

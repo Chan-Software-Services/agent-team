@@ -245,8 +245,8 @@ slot_restore() {
   run_bin -0 team-doctor
   assert_equal "$(line_of 'slots conventioner')" "WARN slots conventioner: slot 1 is a worktree of ~/firstmate/projects/Conventioner, so 1 of 2 slots are the team's; fix: Daniel's, once nothing in it is needed by that clone: $remove $shown/1/Conventioner"
 
-  # Slot 2's .git file naming another git directory once more, with slot 1 the other clone's: neither
-  # slot is the team's, and both slots' reasons show.
+  # Slot 2's .git file naming another git directory once more, with slot 1 the other clone's:
+  # neither slot is the team's, and both slots' reasons show.
   redirect_worktree_git "$pool/2/Conventioner"
   run_bin -0 team-doctor
   assert_equal "$(line_of 'slots conventioner')" "WARN slots conventioner: slot 1 is a worktree of ~/firstmate/projects/Conventioner, so 0 of 2 slots are the team's; slot 2: $file names $BATS_TEST_TMPDIR/redirect/.git, not its git directory $(realpath "$gitdir"); fix: Daniel's, once nothing in it is needed by that clone: $remove $shown/1/Conventioner; $(slot_restore "$file" "$(realpath "$gitdir")")"

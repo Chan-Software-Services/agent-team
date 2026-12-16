@@ -762,7 +762,7 @@ team-tickets: $wt2/.work/task/scope.txt:3: bin/team-c is in no ticket's Touches:
   assert_contains "$output" 'one "## Rust core" section as well'
   assert_contains "$output" '"## Standing text" section as well: each role prompt it changes'
   assert_contains "$output" 'A task directory of a project whose design_watch is true'
-  assert_contains "$output" 'to one "## Design" section, saying the project keeps ADRs'
+  assert_contains "$output" 'section, saying the project keeps ADRs'
 }
 
 # The two briefs that write tickets give the formats, so the planner's role, which every planner

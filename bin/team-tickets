@@ -71,12 +71,12 @@
 # its cap in tests/coordinator-manual.bats (ROLE_CAPS, or manual_bytes and manual_lines for
 # roles/coordinator.md), the bytes it adds and cuts, and where it goes over, the cut or the raise
 # asked of Daniel; a spec whose scope.txt names no role prompt needs none.
-# A task directory of a project whose design_watch is true (team project) and whose
-# worktree (the open worktree it is in) holds a "docs/adr/" directory is held the same way
-# to one "## Design" section, saying the project keeps ADRs (docs/adr/): answer the design
-# question ("does this add a special case where a design change would remove the class?"),
-# and name the ADRs the plan follows, contradicts or adds, or none; a project without
-# design_watch, or a worktree without that directory, needs none.
+# A task directory of a project whose design_watch is true (team project) and whose worktree (the
+# open worktree it is in) holds a "docs/adr/" directory is held the same way to one "## Design"
+# section, saying the project keeps ADRs (docs/adr/): answer the design question ("does this add a
+# special case where a design change would remove the class?"), and name the ADRs the plan
+# follows, contradicts or adds, or none; a project without design_watch, or a worktree without
+# that directory, needs none.
 # A clean set prints how many tickets it read; one with none says so on stderr.
 # --html <file> writes the tickets as one self-contained HTML page of their dependency graph
 # (bin/lib/ticket_graph.py draws it, its header says how): each ticket a box by level, top to
