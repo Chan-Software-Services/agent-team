@@ -14,9 +14,12 @@ SCRIPT=''
 setup() {
   sandbox
   SCRIPT=$REPO_ROOT/tests/docker-hub-mirror
-  export DOCKER_HUB_MIRROR_DAEMON_JSON=$BATS_TEST_TMPDIR/etc/docker/daemon.json
+  export DOCKER_HUB_MIRROR_DAEMON_JSON=$BATS_TEST_TMPDIR/etc/docker/daemon.json GITHUB_ACTIONS=true
   stub_command sudo systemctl docker
+  # sudo -n, as the script calls it: it never asks for a password.
   stub_script sudo <<'EOF'
+[[ $1 == -n ]] || { echo "sudo called without -n: $*" >&2; exit 1; }
+shift
 "$@"
 EOF
   : >"$STUB_FIXTURES/systemctl.out"
@@ -78,6 +81,15 @@ EOF
   assert_contains "$output" "could not be added to"
   assert_equal "$(<"$DOCKER_HUB_MIRROR_DAEMON_JSON")" 'not json'
   [[ ! -e $STUB_CALLS/systemctl.log ]]
+}
+
+@test "outside a GitHub Actions runner it refuses before it runs sudo, restarts Docker or writes a file" {
+  unset GITHUB_ACTIONS
+  run "$SCRIPT"
+  assert_equal "$status" 1
+  assert_contains "$output" "runs only on a GitHub Actions runner"
+  [[ ! -e $STUB_CALLS/sudo.log && ! -e $STUB_CALLS/systemctl.log && ! -e $STUB_CALLS/docker.log ]]
+  [[ ! -e $DOCKER_HUB_MIRROR_DAEMON_JSON ]]
 }
 
 @test "--help prints the header and an argument is refused" {
