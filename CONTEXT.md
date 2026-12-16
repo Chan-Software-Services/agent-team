@@ -23,6 +23,9 @@ Where a task's work happens: a git worktree is one kind, a scratch directory ano
 **Deliverable**:
 What ends a task, each kind with its own check: a PR merged, a report filed, an answer relayed, a decision recorded, an outside effect done.
 
+**Path**:
+How a task runs: its start phase, who approves its plan, and its deliverable, one row of the lifecycle table.
+
 **Outline**:
 The coordinator's short statement of a task when it opens it, `plan.md` today.
 

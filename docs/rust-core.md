@@ -199,6 +199,8 @@ What the core observes of a session, without asking it: its harness's list (stat
 
 A workspace type and a deliverable type, each deliverable with its own check, are the route to work other than code, and a playbook's run fits them directly (H259 r10).
 
+A task's path is one row of the lifecycle table: the phase its `opened` sets, who approves its plan before a build (`none`, `any` or `daniel`), its deliverable (`pr`, `pr-with-proof`, `report` or `answer`) and whether a proposal may carry it, and every reader of a path reads that row, never a list of its own (T895 d1).
+
 A proposal still proposed 30 days after it was proposed expires at a heartbeat mark, and an approved one never does, so approved work stays Daniel's to drop (T738 Q7).
 An opened proposal leaves the queue once its task merges whole or closes, but one whose task built by merging closed with no whole merge stays until `team queue drop` drops it, the only time an opened proposal may be dropped, and its work may then be proposed again under a new id (T738 f8).
 A finding the architecture review's triage has not reached 14 days after its review expires at a heartbeat mark too, and the next review's digest lists it once; a proposed review-notes proposal left with no finding pending or kept is dropped (T738 Q6).
@@ -1341,7 +1343,7 @@ A row added for a path or a kind the tables lack follows the first line of this 
 | `bin/lib/ledger-push` | `team-core` | `vcs` | 5d | `ledger_push` for the `team` commands, until the records' push moves into the engine |
 | `bin/lib/ledger-relay.sh` | `teamd` | `api` | 6 | Live today: `ledger_relay_spool` spools a confined session's event for the hook; deleted with it |
 | `bin/lib/ledger.jq` | `team-model` | `none` | 2 to 5b | Step 2 deleted its contract checks; the lifecycle fold stays the readers' fold and, with its problems and `check_lifecycle`, `teamd`'s oracle until step 5b |
-| `bin/lib/lifecycle.json` | `team-model` | `none` | 2 | Generated from team-model's lifecycle table (`teamd generate lifecycle`), held by a drift test |
+| `bin/lib/lifecycle.json` | `team-model` | `none` | 2 | Generated from team-model's lifecycle table, its paths included (`teamd generate lifecycle`), held by a drift test |
 | `bin/lib/nightly-suite` | `teamd` | `platform`, `clock` | 5c | The MacBook's nightly bats run and its item |
 | `bin/lib/opencode-gate` | `stays` | `none` | - | The gate's opencode wrapper |
 | `bin/lib/opencode-guard.js` | `harness-opencode` | `harness` | after 5c | A first, partial adapter of the guard input contract (a bash call's `tool_name`, `tool_input` and `cwd`), today the gate's alone |
@@ -1774,5 +1776,6 @@ An id is a hand-off or a task of the team home, with the answer's own label wher
 | T809 spec | An act's key is on its ledger line, and a post that may have gone is never posted again | - | [Effects and failure](#effects-and-failure) |
 | T812 spec | An image leaves a fetch's sandbox as raw pixels, and the dependency `png` | - | [ADR 2026-12-14-an-image-leaves-a-fetchs-sandbox-as-raw-pixels](adr/2026-12-14-an-image-leaves-a-fetchs-sandbox-as-raw-pixels.md) |
 | T830 Q1 | The consultant's definition and the consult skill are code, under `claude/`, which `team-config apply` installs with `models.toml`'s model | - | [ADR 2026-12-15-a-recommendation-reaches-daniel-only-with-a-consult](adr/2026-12-15-a-recommendation-reaches-daniel-only-with-a-consult.md) |
+| T895 d1 | A task's path is one row of the lifecycle table, and every reader of a path reads that row | - | [The machines](#the-machines) |
 
 <!-- /data: decisions -->

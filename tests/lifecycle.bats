@@ -49,7 +49,9 @@ builder_launch() {
          | "kind \(.key) has effect \(.value.effect), which the fold does not implement"),
        (($t.kinds[] , $t.default) | .status // [] | .[] | select(IN(lifecycle_statuses[]) | not) | "status \(.) is unknown"),
        (($t.kinds[], $t.default) | .phases // [] | .[] | select(IN($t.phases[]) | not) | "phase \(.) is unknown"),
-       ($t.start[] | select(IN($t.phases[]) | not) | "start phase \(.) is unknown"),
+       ($t.paths[].start | select(IN($t.phases[]) | not) | "start phase \(.) is unknown"),
+       ($t.paths[] | .plan | select(IN("none", "any", "daniel") | not) | "plan rule \(.) is unknown"),
+       ($t.paths[] | .deliverable | select(IN("pr", "pr-with-proof", "report", "answer") | not) | "deliverable \(.) is unknown"),
        ($t.refusing_writers[] | select(IN($contract.kinds[] | .writer | if type == "array" then .[] else . end) | not)
          | "refusing writer \(.) writes no kind")]'
   assert_equal "$status" 0
@@ -167,9 +169,9 @@ builder_launch() {
     assert_equal "$path $(fold_read 'phase + " " + lifecycle.path + " " + lifecycle.since')" \
       "$path $want ${path%%:*} 2026-11-01T00:00:00Z"
   done
-  # Each path but the last is a start of the table's, the last planning by the table's default.
-  assert_equal "$(jq -r '.start | to_entries | map("\(.key):\(.value)") | join(" ")' "$REPO_ROOT/bin/lib/lifecycle.json")" \
-    "feature:planning research:planning retro:planning architecture:planning small:building bug:building topic:planning"
+  # Each path but the last is a row of the table's paths, the last planning by the table's default.
+  assert_equal "$(jq -r '.paths | to_entries | map("\(.key):\(.value.start)") | join(" ")' "$REPO_ROOT/bin/lib/lifecycle.json")" \
+    "feature:planning bug:building small:building research:planning retro:planning architecture:planning topic:planning"
 }
 
 @test "a builder's report of review-ready or merged puts the task in review, and no other done does" {
@@ -768,6 +770,17 @@ LEDGER
 # refusal <role> [<past ids as JSON>]: launch_refusal's reasons over the events so far, one a line.
 refusal() {
   fold_read "launch_refusal(\"T1\"; \"$1\"; ${2:-[]}; true)"
+}
+
+@test "launch_refusal waits for a plan only on a path whose paths row says plan any or daniel" {
+  local path
+  # Only the feature path waits, whatever phase the table starts the others in.
+  assert_equal "$(jq -r '.paths | to_entries | map(select(.value.plan != "none") | .key) | join(" ")' "$REPO_ROOT/bin/lib/lifecycle.json")" feature
+  for path in bug small research retro architecture topic; do
+    events=()
+    opened "$path"
+    assert_equal "$path: $(refusal builder)$(refusal reviewer)" "$path: "
+  done
 }
 
 @test "launch_refusal refuses a closed or unopened task, Daniel's hold, an open ask and a feature task's build before its plan" {

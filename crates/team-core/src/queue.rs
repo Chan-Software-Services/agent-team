@@ -8,7 +8,7 @@ use serde_json::{Number, Value};
 use team_model::error::Error;
 use team_model::event::{Event, EventKind, ProposalKind, ProposalSize};
 use team_model::ids::{BodyHash, ProposalId, TaskId, Ts};
-use team_model::lifecycle::{Cause, LifecycleState, ParkOrigin, Phase, Status};
+use team_model::lifecycle::{Cause, LifecycleState, ParkOrigin, PathRow, Phase, Status, TABLE};
 use team_model::proposal::{Fact, Proposal, ProposalState, Proposals, Rank, Readiness, readiness};
 
 use crate::bodies::Store;
@@ -18,7 +18,6 @@ pub const FILE: &str = "tasks/queue.md";
 pub const GRACE: Duration = Duration::from_secs(900);
 const CITED: &str = "From the queue: `";
 const CITED_FILE: &str = "tasks/queued/";
-const BUILT_BY_MERGING: &[&str] = &["feature", "bug", "small"];
 const HEADER: &str = "# Queued work\n\nWritten by `teamd` from the ledger, after each proposal event and at each heartbeat mark; change a proposal with `team queue`, never this file.\n";
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -622,7 +621,7 @@ pub fn unbuilt<'replay>(replay: &'replay Replay, task: &str) -> Option<&'replay 
     let merges = state
         .path
         .as_str()
-        .is_some_and(|path| BUILT_BY_MERGING.contains(&path));
+        .is_some_and(|path| TABLE.path(path).is_some_and(PathRow::merges_a_pr));
     (merges && !whole(replay, task))
         .then(|| facts.closed.last().map(String::as_str))
         .flatten()

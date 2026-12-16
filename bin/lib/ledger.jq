@@ -584,7 +584,7 @@ def lifecycle_step($e):
     | if $effect == "open" then
         if IN(.status; "unknown", "legacy") then
           .status = "open" | .path = $e.path | .opened_at = $e.ts
-          | lifecycle_move(lifecycle_table.start[$e.path // ""] // "planning"; $e.ts) | .since = $e.ts
+          | lifecycle_move(lifecycle_table.paths[$e.path // ""].start // "planning"; $e.ts) | .since = $e.ts
         else . end
       elif $effect == "close" then .status = "closed"
       elif $effect == "approve" then
@@ -699,8 +699,9 @@ def lifecycle: reduce .[] as $e (lifecycle_start; lifecycle_step($e));
 #      one that names tickets only for a launch of one of them ($ticket, the launch's
 #      launch_ticket, null for none), and each $past id that is no open ask;
 #   4. a builder or reviewer of a task, on any path and in any phase, whose plan approval is
-#      withdrawn, naming the withdrawal; else of a feature task still planning (its work phase
-#      planning: no plan-approved, builder launch or ticket-done yet).
+#      withdrawn, naming the withdrawal; else of a task of a path whose paths row waits for a plan
+#      (plan any or daniel) still planning (its work phase planning: no plan-approved, builder
+#      launch or ticket-done yet).
 def lifecycle_launch_refusal($task; $role; $past; $hint; $ticket):
   if .status == "closed" then "\($task) is closed"
   elif .status != "open" then "\($task) is not open: the ledger has no opened event for it"
@@ -716,8 +717,8 @@ def lifecycle_launch_refusal($task; $role; $past; $hint; $ticket):
      end),
     (if IN($role; "builder", "reviewer") and .approval == "withdrawn" then
        "\($task)'s plan approval was withdrawn at \(.withdrawal.ts) in Discord message \(.withdrawal.message | door_id), so it takes no \($role) until Daniel approves the plan again (plan-approved by=Daniel)"
-     elif IN($role; "builder", "reviewer") and .path == "feature" and .phase == "planning" then
-       "\($task) is a feature task with no approved plan (no plan-approved), so it takes no \($role) yet"
+     elif IN($role; "builder", "reviewer") and .phase == "planning" and (lifecycle_table.paths[.path // ""].plan // "none") != "none" then
+       "\($task) is a \(.path) task with no approved plan (no plan-approved), so it takes no \($role) yet"
      else empty end)
   end;
 def lifecycle_launch_refusal($task; $role; $past; $hint): lifecycle_launch_refusal($task; $role; $past; $hint; null);

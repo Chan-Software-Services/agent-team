@@ -3,7 +3,7 @@
   "about": [
     "The task lifecycle's table: which ledger event kinds a task takes in each status and phase, and what each does to the task's state, read by the lifecycle fold in bin/lib/ledger.jq (import \"lifecycle\" as $lifecycle).",
     "status is the task's status before the event: unknown (no event yet), legacy (events but no opened), open (opened, not closed), closed; closed-own-retro is a closed retro taking its own retro-change (the event's retro is this task).",
-    "phases is every work phase in order; start gives the phase an opened sets by its path, planning for a path it does not list.",
+    "phases is every work phase in order; paths gives each task path, in the order a listing or an error names them, the phase an opened sets by it (start, planning for a path it does not list), who approves its plan before a builder or reviewer launches while it is planning (plan: none, no plan is waited for; any, a plan approval by Daniel or the coordinator; daniel, one by Daniel alone), its deliverable (deliverable: pr, a PR merged; pr-with-proof, a PR merged that carries an audited proof; report, a report filed; answer, an answer relayed) and whether a proposal of the queue may carry it (proposal).",
     "kinds gives each kind the statuses it is taken in (status) and the phases (phases, null for any), each defaulting to default's, and its effect, the fold's step for it; a kind it does not list takes default, and no effect. A refusal of a task not opened lists the kinds it takes in this order.",
     "causes gives each park cause (a held, blocked, waiting or paused's cause field) the kinds it is logged on (kinds); what a launch does to it (launch: any, any launch ends it; role, a launch of the park's role ends it, or any launch when the park names no role; never), a park of a ticket's builder (one whose session is a ticket launch's, or a room refusal of brief-build-NN or a relaunch's brief-resume-build-NN while ticket NN's worktree is open) ending at a launch only when the launch is of that ticket, whatever its cause; whether a resumed id=<park> ends it (resume: id; daniel, only with message, Daniel's word; never, as an ask's wait, which only its ask's answer ends); whether resumed all=true ends it (all); and the team-time class of its time (class, a phase of bin/lib/time.jq's time_phases), class_by_on true when an on the line names is read as park_class reads it, the class standing for a line with none; class_by_words true when the line is read whole as park_class reads it, its kind, on and reason, since a worker's own words say what it waits on (a denial, the gate, the machine, another task), the class being park_class's for words it reads as nothing else.",
     "Who logs each: daniel-hold team-log, a held with message; ask an asked (team ask, or team-log by hand), which parks by itself, the fold adding its wait, and on an old line a waiting with ask=<id>, which takes that wait's place; daniel and outside team-log, a waiting on Daniel or on any other; task and denial team-log, a blocked on a task or for a denial; worker a worker's blocked, need-toolkit or other paused report (teamd), or team-log by hand; room team-worker, its exit 75; stow, coordinator-hold and offline a worker's paused report, its why stowed, held or offline; limit, machine and shutdown team-log, the usage limit, the machine's load or Docker, the machine off or handed over.",
@@ -18,14 +18,49 @@
     "team-log",
     "team-ui"
   ],
-  "start": {
-    "feature": "planning",
-    "research": "planning",
-    "retro": "planning",
-    "architecture": "planning",
-    "small": "building",
-    "bug": "building",
-    "topic": "planning"
+  "paths": {
+    "feature": {
+      "start": "planning",
+      "plan": "any",
+      "deliverable": "pr",
+      "proposal": true
+    },
+    "bug": {
+      "start": "building",
+      "plan": "none",
+      "deliverable": "pr",
+      "proposal": true
+    },
+    "small": {
+      "start": "building",
+      "plan": "none",
+      "deliverable": "pr",
+      "proposal": true
+    },
+    "research": {
+      "start": "planning",
+      "plan": "none",
+      "deliverable": "report",
+      "proposal": true
+    },
+    "retro": {
+      "start": "planning",
+      "plan": "none",
+      "deliverable": "report",
+      "proposal": false
+    },
+    "architecture": {
+      "start": "planning",
+      "plan": "none",
+      "deliverable": "report",
+      "proposal": false
+    },
+    "topic": {
+      "start": "planning",
+      "plan": "none",
+      "deliverable": "answer",
+      "proposal": false
+    }
   },
   "phases": [
     "planning",

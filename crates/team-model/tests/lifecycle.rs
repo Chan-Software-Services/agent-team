@@ -229,7 +229,7 @@ fn the_generated_table_is_pretty_json_with_its_marker_first_and_a_final_newline(
             "asked_parks_from",
             "lifecycle_from",
             "refusing_writers",
-            "start",
+            "paths",
             "phases",
             "default",
             "kinds",
@@ -284,6 +284,32 @@ fn the_table_transcribes_origin_devs_lifecycle_json_but_who_logs_a_workers_park_
             "{now}"
         );
         about[at] = Value::from(now.replace("only with message", "only with discord_message"));
+    }
+    let kept: Vec<(String, Value)> = std::mem::take(object).into_iter().collect();
+    for (key, value) in kept {
+        if key == "paths" {
+            let start: serde_json::Map<String, Value> = value
+                .as_object()
+                .into_iter()
+                .flatten()
+                .map(|(path, row)| (path.clone(), row["start"].clone()))
+                .collect();
+            object.insert("start".to_owned(), Value::Object(start));
+        } else {
+            object.insert(key, value);
+        }
+    }
+    if let Some(Value::Array(about)) = object.get_mut("about") {
+        let at = about
+            .iter()
+            .position(|line| {
+                line.as_str()
+                    .is_some_and(|text| text.starts_with("phases is every work phase"))
+            })
+            .unwrap_or_default();
+        about[at] = Value::from(
+            "phases is every work phase in order; start gives the phase an opened sets by its path, planning for a path it does not list.",
+        );
     }
     assert_eq!(
         object.get("refusing_writers"),
@@ -437,8 +463,8 @@ fn the_table_names_only_contract_kinds_known_start_phases_and_refusing_writers_t
             row.kind
         );
     }
-    for (_, phase) in TABLE.start {
-        assert!(TABLE.phases.contains(phase));
+    for row in TABLE.paths {
+        assert!(TABLE.phases.contains(&row.start));
     }
     for writer in TABLE.refusing_writers {
         assert!(
@@ -697,7 +723,7 @@ fn a_small_or_bug_task_builds_from_its_open_a_research_retro_or_architecture_tas
             "{path}"
         );
         assert_eq!(
-            TABLE.start.iter().any(|(listed, _)| *listed == path),
+            TABLE.path(path).is_some(),
             path != "other",
             "{path} is a start of the table's"
         );
@@ -1824,6 +1850,88 @@ fn a_second_held_while_daniels_hold_stands_and_a_resumed_id_the_fold_would_not_e
         ledger.problems("resumed", json!({"id": "held-1"})),
         ["T1 has no standing park held-1; its standing parks: none"]
     );
+}
+
+#[test]
+fn the_paths_table_has_a_row_per_path_with_its_four_columns_in_the_listing_order() {
+    let rows: Vec<String> = TABLE
+        .paths
+        .iter()
+        .map(|row| {
+            format!(
+                "{} {} {} {} {}",
+                row.path,
+                row.start.name(),
+                row.plan.name(),
+                row.deliverable.name(),
+                row.proposal
+            )
+        })
+        .collect();
+    assert_eq!(
+        rows,
+        [
+            "feature planning any pr true",
+            "bug building none pr true",
+            "small building none pr true",
+            "research planning none report true",
+            "retro planning none report false",
+            "architecture planning none report false",
+            "topic planning none answer false",
+        ]
+    );
+    let generated = TABLE.to_json();
+    assert_eq!(generated["paths"]["bug"]["start"], "building");
+    assert_eq!(generated["paths"]["research"]["deliverable"], "report");
+    assert!(generated.get("start").is_none());
+    let order: Vec<&str> = generated["paths"]
+        .as_object()
+        .unwrap()
+        .keys()
+        .map(String::as_str)
+        .collect();
+    assert_eq!(order, TABLE.path_names());
+}
+
+#[test]
+fn a_path_waits_for_a_plan_when_its_plan_column_is_any_or_daniel() {
+    use team_model::lifecycle::{Deliverable, PathRow, PlanRule};
+    for (plan, waits) in [
+        (PlanRule::None, false),
+        (PlanRule::Any, true),
+        (PlanRule::Daniel, true),
+    ] {
+        let row = PathRow {
+            path: "x",
+            start: Phase::Planning,
+            plan,
+            deliverable: Deliverable::Pr,
+            proposal: false,
+        };
+        assert_eq!(row.waits_for_a_plan(), waits, "{}", plan.name());
+    }
+    for row in TABLE.paths {
+        assert_eq!(
+            row.waits_for_a_plan(),
+            row.path == "feature",
+            "{}",
+            row.path
+        );
+    }
+}
+
+#[test]
+fn a_bug_small_research_retro_architecture_or_topic_task_takes_a_builder_whatever_its_phase() {
+    for path in ["bug", "small", "research", "retro", "architecture", "topic"] {
+        let mut ledger = Ledger::new();
+        ledger.opened(path);
+        assert!(ledger.refusal("builder", &[]).is_empty(), "{path}");
+        assert!(ledger.refusal("reviewer", &[]).is_empty(), "{path}");
+    }
+    let mut ledger = Ledger::new();
+    ledger.opened("research");
+    assert_eq!(ledger.phase(), "planning");
+    assert!(ledger.refusal("builder", &[]).is_empty());
 }
 
 #[test]

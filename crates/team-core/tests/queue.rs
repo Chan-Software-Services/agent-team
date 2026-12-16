@@ -1001,3 +1001,27 @@ fn a_tasks_archive_folders_are_named_by_its_worktrees_projects_and_tickets() {
     );
     assert_eq!(ledger.replay.queue.archives("T8"), Vec::new());
 }
+
+#[test]
+fn a_closed_task_of_a_merging_path_with_no_whole_merge_is_unbuilt_and_any_other_path_never() {
+    let mut ledger = Ledger::new();
+    for (task, path) in [
+        ("T1", "feature"),
+        ("T2", "bug"),
+        ("T3", "small"),
+        ("T4", "research"),
+        ("T5", "retro"),
+        ("T6", "architecture"),
+        ("T7", "topic"),
+    ] {
+        ledger.task_of(task, path);
+        ledger.closed(task, "2026-01-02T00:00:00Z");
+    }
+    let unbuilt = |task: &str| queue::unbuilt(&ledger.replay, task);
+    for merging in ["T1", "T2", "T3"] {
+        assert_eq!(unbuilt(merging), Some("2026-01-02T00:00:00Z"), "{merging}");
+    }
+    for other in ["T4", "T5", "T6", "T7"] {
+        assert_eq!(unbuilt(other), None, "{other}");
+    }
+}
