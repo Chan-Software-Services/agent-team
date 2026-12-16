@@ -16,7 +16,7 @@ Task directory: `{{task_dir}}/` in the worktree (excluded from git), for your sp
 2. Write the spec and tickets yourself in `{{task_dir}}/` if the work needs more than one commit (a fix of one commit needs neither); a small fix needs one or two tickets at most, each a file `tickets/NN-<slug>.md` with one `Blocked by:` line, written `Blocked by: None` or `Blocked by: 01, 03` (the two-digit numbers of this task's tickets, nothing else on the line).
    `spec.md` has an `## Implementation Decisions` and a `## Testing Decisions` section, and these sections, which a planner's spec carries too and `team-tickets --check` requires; where they say to report `done`, a builder reports its `pr`:
 {{> spec-sections}}
-   Before the first commit of the spec and tickets, run `{{team_bin}}/team-tickets {{task}} --check` and fix each line it names.
+   Once they are written, and before your first commit, run `{{team_bin}}/team-tickets {{task}} --check` and fix each line it names.
 3. Commit types for this task: {{commits}}.
 
 {{> delivery}}
