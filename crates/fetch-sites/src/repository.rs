@@ -99,6 +99,7 @@ impl Fetcher for Repository<'_> {
             missing: Vec::new(),
             hosts: api.runs.hosts,
             tools: BTreeMap::new(),
+            images: Vec::new(),
         })
     }
 }

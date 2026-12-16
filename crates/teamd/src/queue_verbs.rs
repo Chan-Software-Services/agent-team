@@ -143,6 +143,7 @@ fn fields(given: QueueFields) -> Result<Fields, Error> {
         summary: given.summary,
         priority: given.priority,
         size,
+        path: given.path,
         after: given.after,
         waits: given.waits,
         from,

@@ -1,4 +1,8 @@
 #![cfg(test)]
+#![allow(
+    clippy::unreachable,
+    reason = "a failed expectation is the test's report"
+)]
 
 use std::collections::BTreeSet;
 use std::path::PathBuf;
@@ -635,16 +639,17 @@ fn the_proposal_and_finding_kinds_have_the_specs_fields() {
                    "required": {"proposal": "string", "kind": kind, "project": "string",
                                 "summary": "string", "priority": "number", "size": size,
                                 "body": "string"},
-                   "optional": {"after": "array", "waits": "string", "from": "array",
-                                "guarded": "string", "alone": "boolean", "takes": "array"}}),
+                   "optional": {"path": "string", "after": "array", "waits": "string",
+                                "from": "array", "guarded": "string", "alone": "boolean",
+                                "takes": "array"}}),
         ),
         (
             "proposal-amended",
             json!({"writer": "teamd",
                    "required": {"proposal": "string"},
                    "optional": {"kind": kind, "project": "string", "summary": "string",
-                                "priority": "number", "size": size, "body": "string",
-                                "after": "array", "waits": "string", "from": "array",
+                                "priority": "number", "size": size, "path": "string",
+                                "body": "string", "after": "array", "waits": "string", "from": "array",
                                 "guarded": "string", "alone": "boolean", "takes": "array"}}),
         ),
         (

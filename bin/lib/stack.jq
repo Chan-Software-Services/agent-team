@@ -40,6 +40,23 @@ def owner_class($labels; $project; $stacks; $gated):
   then "gate"
   else "unowned" end;
 
+# How the objects <objects> ([{labels, class}], owner_class's classes set) divide for a worktree's
+# own unlabelled stack: {total, bare (no team label and not gate), rest (neither bare nor team:
+# another owner's, or a gate's), tasks (the task label of each team object, "" when unset,
+# unique)}.
+def unlabelled_shape($objects):
+  [$objects[] | select(.class == "team")] as $team
+  | ([$objects[] | select((has_team_labels(.labels) | not) and .class != "gate")] | length) as $bare
+  | {total: ($objects | length), bare: $bare, rest: (($objects | length) - $bare - ($team | length)),
+     tasks: ([$team[] | team_label(.labels; "task") // ""] | unique)};
+
+# Whether a stack of the shape <shape> (unlabelled_shape) is its worktree's own, taken down as
+# the open task <task>'s (null when the ledger gives the worktree to no one open task): at least
+# one object without a team label, every other one of that task, and every container started in
+# the worktree (<dirs_named>, which only bash can say).
+def own_unlabelled($shape; $task; $dirs_named):
+  $task != null and $dirs_named and $shape.bare > 0 and $shape.rest == 0 and ($shape.tasks - [$task]) == [];
+
 # An image repository's class: team when in a project's images, legacy when it matches a
 # legacy_images pattern, else unowned.
 def image_class($repository; $stacks):

@@ -1417,8 +1417,8 @@ $SFILE"
 on_no_proc() {
   NO_PROC=$BOX/no-proc
   mkdir -p "$BOX/lib"
-  cp "$REPO_ROOT/bin/lib/confine-session" "$REPO_ROOT/bin/lib/temp-files.sh" "$REPO_ROOT/bin/lib/confine-shell" \
-    "$REPO_ROOT/bin/lib/confine-roots" "$BOX/lib/"
+  cp "$REPO_ROOT/bin/lib/confine-session" "$REPO_ROOT/bin/lib/temp-files.sh" \
+    "$REPO_ROOT/bin/lib/confine-shell" "$BOX/lib/"
   cp "$BATS_TEST_DIRNAME/helpers/confine-seams.py" "$BOX/lib/confine.py"
   sed "s| tree /proc\$| tree $NO_PROC|" "$ROLE_FILE" >"$BOX/lib/confine-writes"
   run -0 grep -c " tree $NO_PROC\$" "$BOX/lib/confine-writes"

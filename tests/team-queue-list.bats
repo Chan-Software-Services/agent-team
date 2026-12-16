@@ -555,6 +555,20 @@ queue"
   assert_equal "$(jq -c '[.ready[].proposal]' <<<"$output")" '["agent-team-proto-other"]'
 }
 
+@test "list warns of a research proposal a rule on research branches matches, and of the same proposal once its path is cleared, no longer" {
+  local worker=$CODE_CHECKOUT/settings/worker.json
+  jq '.permissions.deny += ["Bash(git push -u origin research/*)"]' "$worker" >"$worker.new"
+  mv "$worker.new" "$worker"
+  ready a-study 2 S "a study" --path research
+  run_bin -0 --separate-stderr team queue list --json
+  assert_contains "$stderr" "proposal a-study"
+  assert_contains "$stderr" "Bash(git push -u origin research/*) (settings/worker.json)"
+  # Without the path the size opens it as a fix, which the rule does not match.
+  amended a-study --path=
+  run_bin -0 --separate-stderr team queue list --json
+  assert_equal "$stderr" ""
+}
+
 @test "list runs in an assistant session as for the coordinator, writing nothing" {
   ready a-one 1 S "the first"
   assistant_reads 0 team queue list

@@ -235,6 +235,8 @@ impl WireField for ProposalSize {
     const FIELD_TYPE: FieldType = FieldType::OneOf(Self::CHOICES);
 }
 
+pub const PROPOSAL_PATHS: &[&str] = &["feature", "bug", "small", "research"];
+
 pub type FieldSpec = (&'static str, FieldType, bool);
 
 macro_rules! events {
@@ -429,6 +431,7 @@ one_of! {
         Failed = "failed",
         Infrastructure = "infrastructure",
         Pending = "pending",
+        Conflict = "conflict",
     },
     StowingCause {
         Level = "level",
@@ -1066,6 +1069,7 @@ events! {
         priority: Number = "priority",
         size: ProposalSize = "size",
         body: BodyHash = "body",
+        path: Option<String> = "path",
         after: Option<Vec<String>> = "after",
         waits: Option<String> = "waits",
         from: Option<Vec<TaskId>> = "from",
@@ -1081,6 +1085,7 @@ events! {
         summary: Option<String> = "summary",
         priority: Option<Number> = "priority",
         size: Option<ProposalSize> = "size",
+        path: Option<String> = "path",
         body: Option<BodyHash> = "body",
         after: Option<Vec<String>> = "after",
         waits: Option<String> = "waits",

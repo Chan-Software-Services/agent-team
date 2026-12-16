@@ -34,8 +34,9 @@ const PACKAGES: [Need; 2] = [
         place: "linkedom",
     },
 ];
+const FFMPEG: Need = Need::System("ffmpeg");
 const SPEECH: [Need; 5] = [
-    Need::System("ffmpeg"),
+    FFMPEG,
     Need::System("ffprobe"),
     Need::Pinned(WHISPER),
     Need::Pinned(SPEECH_MODEL),
@@ -137,6 +138,14 @@ impl<'a> Capabilities<'a> {
         match (extent, lacking) {
             (Extent::None, Some(why)) => Err(why),
             (_, lacking) => Ok(lacking),
+        }
+    }
+
+    pub(crate) fn suffice_to_look(&self, kind: Kind) -> Result<Option<Failure>, Failure> {
+        self.suffice_for(kind)?;
+        match self.lacking(&[FFMPEG]).pop() {
+            Some(tool) => Err(Failure::MissingTool { kind, tool }),
+            None => Ok(None),
         }
     }
 

@@ -63,7 +63,7 @@ topic 5858"
 # manual_lines: the manual's lines equal it, so a PR that adds a line removes one.
 manual_lines=119
 # manual_bytes: the manual's bytes are at most it, and it is set to them whenever they change.
-manual_bytes=29666
+manual_bytes=29665
 # manual_slack: how far under manual_bytes the bytes may fall before the cap must follow them
 # down, so a reworded sentence needs no new constant and the cap never keeps room to grow into.
 manual_slack=100
@@ -1214,9 +1214,10 @@ retired_words='merge_with_plan|merge-preapprov|merge-standing|plan-time|standing
 }
 
 @test "the manual writes a date or a merge as --after, keeps --waits for what no script sees, and looks at the old waits each Monday" {
-  grep -qF '(a date or a merge is its `--after`, `--waits` only what no script sees, as Daniel'"'"'s word, ended by `team queue amend <id> --waits=`), read with `team queue list`, `check` and `tasks/queue.md`,' "$manual"
+  grep -qF '(a date or a merge is its `--after`, a research item `--path research`, `--waits` only what no script sees, as Daniel'"'"'s word, ended by `team queue amend <id> --waits=`), read with `team queue list`, `check` and `tasks/queue.md`,' "$manual"
   # The options it names are team queue propose's and amend's, and the reads are team queue's.
   "$REPO_ROOT/bin/team" queue propose --help | grep -qF '[--after <CONDITIONS>] [--waits <TEXT>]'
+  "$REPO_ROOT/bin/team" queue propose --help | grep -qF '[--path <PATH>]'
   "$REPO_ROOT/bin/team" queue amend --help | grep -qF '[--waits <TEXT>]'
   "$REPO_ROOT/bin/team" queue list --help | grep -qF '  team queue list'
   "$REPO_ROOT/bin/team" queue check --help | grep -qF '  team queue check'

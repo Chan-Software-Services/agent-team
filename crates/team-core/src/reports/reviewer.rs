@@ -54,11 +54,13 @@ pub struct Reviewed {
 pub fn sends_back(pending: &[Value]) -> bool {
     pending
         .iter()
-        .filter(|event| event["event"] == "review")
+        .filter(|event| event.get("event").is_some_and(|kind| kind == "review"))
         .any(|review| {
             SERIOUS.iter().any(|kind| {
-                review["findings"][*kind]
-                    .as_u64()
+                review
+                    .get("findings")
+                    .and_then(|findings| findings.get(*kind))
+                    .and_then(Value::as_u64)
                     .is_some_and(|count| count > 0)
             })
         })
@@ -580,9 +582,8 @@ fn key_values(name: &str, pairs: &[String]) -> Result<Value, Vec<String>> {
 }
 
 fn key_value(pair: &str) -> Option<(&str, &str)> {
-    let colon = pair.find(':')?;
-    let key = pair[..colon].trim_end();
-    let value = pair[colon + 1..].trim_start();
+    let (key, value) = pair.split_once(':')?;
+    let (key, value) = (key.trim_end(), value.trim_start());
     (!key.is_empty() && !value.is_empty() && !value.contains('\n')).then_some((key, value))
 }
 

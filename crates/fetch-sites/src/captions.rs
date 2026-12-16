@@ -1,4 +1,7 @@
+use std::time::Duration;
+
 use serde_json::Value;
+use team_fetch::moment::Moment;
 
 const FORMAT: &str = "json3";
 const MOST_LINES_SHOWN: usize = 10;
@@ -69,14 +72,24 @@ pub(crate) fn read(captions: &[u8]) -> Option<String> {
     let captions: Value = serde_json::from_slice(captions).ok()?;
     let events = captions.get("events")?.as_array()?;
     let mut lines = Vec::new();
+    let mut times = Vec::new();
     for event in events {
+        let at = event
+            .get("tStartMs")
+            .and_then(Value::as_u64)
+            .map(|at| Moment::down_from(Duration::from_millis(at)));
         for line in not_yet_shown(&lines, shown(event)) {
             if lines.last() != Some(&line) {
                 lines.push(line);
+                times.push(at);
             }
         }
     }
-    (!lines.is_empty()).then(|| lines.join("\n"))
+    let timed = times.iter().zip(&lines).map(|(at, line)| match at {
+        Some(at) => format!("{at} {line}"),
+        None => line.clone(),
+    });
+    (!lines.is_empty()).then(|| timed.collect::<Vec<_>>().join("\n"))
 }
 
 fn not_yet_shown(before: &[String], mut shown: Vec<String>) -> Vec<String> {

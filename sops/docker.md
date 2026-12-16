@@ -11,12 +11,12 @@ Every Docker object the team makes says whose it is, in labels under `io.github.
 
 | Key | Value | Set by |
 | - | - | - |
-| `owner` | `agent-team`, or empty: not the team's | `team-stack`; a gate run (Conventioner's `nm-test.sh`) only when `TEAM_TASK` is in its environment; the `prod-mongo` toolkit always |
-| `task` | `T<n>`, or empty | `team-stack`, from the ledger; a gate run passes `TEAM_TASK` through; the `prod-mongo` toolkit from `AGENT_TEAM_TASK`, when set |
-| `kind` | `dev`, `e2e`, `gate` or `drill` | `team-stack` (`dev`, or `e2e` for an extra instance); a gate run always `gate`; the `prod-mongo` toolkit always `drill` |
+| `owner` | `agent-team`, or empty: not the team's | `team-stack`; a planner's, builder's or reviewer's session environment, from its launch, for a project with a `stack` block; a gate run (Conventioner's `nm-test.sh`) only when `TEAM_TASK` is in its environment; the `prod-mongo` toolkit always |
+| `task` | `T<n>`, or empty | `team-stack`, from the ledger; a session's environment, its task (never the ticket); a gate run passes `TEAM_TASK` through; the `prod-mongo` toolkit from `AGENT_TEAM_TASK`, when set |
+| `kind` | `dev`, `e2e`, `gate` or `drill` | `team-stack` (`dev`, or `e2e` for an extra instance); a session's environment `dev`; a gate run always `gate`; the `prod-mongo` toolkit always `drill` |
 | `toolkit` | `prod-mongo`, or empty | the `prod-mongo` toolkit, on every object it makes |
-| `worktree` | the worktree's absolute path | `team-stack`; a gate run its repository root; the `prod-mongo` toolkit leaves it empty |
-| `expires` | ISO 8601 UTC time after which the reaper may remove the stack, or empty | a gate run: its start plus 2 hours; the `prod-mongo` toolkit: its start plus 1 hour; `team-stack` leaves it empty |
+| `worktree` | the worktree's absolute path | `team-stack`; a session's environment, the worktree's root as the repository's record names it, which is what `team-stack` labels a new stack with; a gate run its repository root; the `prod-mongo` toolkit leaves it empty |
+| `expires` | ISO 8601 UTC time after which the reaper may remove the stack, or empty | a gate run: its start plus 2 hours; the `prod-mongo` toolkit: its start plus 1 hour; `team-stack` and a session's environment leave it empty |
 
 - The labels are on every container, named volume and network of a stack, and fixed for the object's life: a named volume keeps the labels it was created with even when a later `up` passes others.
   So a stack of another task is removed before a new task's starts, never relabelled.
@@ -36,10 +36,13 @@ Every Docker object the team makes says whose it is, in labels under `io.github.
 - **team**: `owner=agent-team`, and not `kind=gate`; the `prod-mongo` toolkit's `kind=drill` objects are of this class.
 - **unowned**: everything else, Daniel's primary stack and stacks started by hand included.
   A slot stack started with `th-compose.sh up` and no `TEAM_*` variables has every team label empty, so it is unowned.
+  A planner's, builder's or reviewer's shells carry `TEAM_OWNER`, `TEAM_TASK`, `TEAM_KIND` and `TEAM_WORKTREE` from their launch (`team-worker`, for a project with a `stack` block, on any task but T0), so a wrapper call made by hand from one of them renders the labels `team-stack up` gave and recreates nothing; only a shell that lacks them, a process that clears them or a session launched before they were added makes an unlabelled stack.
+  Such a stack in a worktree of an open task is that task's to take down, the one exception to "never touched" below.
 - **anonymous**: an anonymous volume no container mounts; one a container mounts takes that container's class.
 - Images: **team** when the repository is in a project's `images`, **legacy** when it matches a `legacy_images` pattern, else **unowned**.
 
-Only team objects are ever started, stopped or removed by `team-stack`; gate objects are the gate's own and the reaper's backstop; unowned ones are listed, never touched.
+Only team objects are ever started, stopped or removed by `team-stack`, but for one case: a worktree's own unlabelled stack, which is its open task's to take down ("Running a worktree's stack").
+Gate objects are the gate's own and the reaper's backstop; every other unowned one is listed, never touched.
 
 ## The wrapper contract
 
@@ -75,8 +78,21 @@ Each acts on the worktree it is run in (or `--worktree <path>`), resolved the sa
 - **The worktree** must be a linked worktree: in a primary checkout, whose stack is Daniel's primary stack, every subcommand refuses.
 - **The project** is the registered one whose primary checkout the worktree belongs to, and it must have a `stack` block.
 - **The stack** is the one the wrapper resolves for the worktree, named by its `config --format json`: the containers, volumes and networks Docker labels with that Compose project.
-  A stack with any object that is not of class team is refused by every subcommand, naming its class: removing it is Daniel's or the coordinator's call.
+  A stack with any object that is not of class team is refused by every subcommand, naming its class: removing it is Daniel's or the coordinator's call, but for the worktree's own unlabelled stack below.
 - **The task**, for `up` only, is the open task whose ledger worktree (opened or added, not returned) is this one, however either is spelled; `--task T<n>` names one when the ledger gives the worktree to none, and must agree with it when it does.
+
+A worktree's own stack that was started outside `team-stack` (a session without the `TEAM_*` variables, or Compose recreating containers with the labels dropped) is the open task's to take down, since nothing else would: the next `up` and `down` need no word from Daniel or the coordinator.
+It is one only when all of these hold:
+
+- the ledger gives the worktree to exactly one open task (a returned slot's stack is refused as any unowned one);
+- the stack is the Compose project the wrapper names for the worktree, or for its instance;
+- every container's `com.docker.compose.project.working_dir` names the worktree, so a stack another directory started is refused;
+- at least one object has no team label, and each other is of class team with that task: an object of another owner or task, or of class gate, keeps the stack refused.
+
+`down` and `up` then say on stderr that it was started outside `team-stack` and name how many of its objects lack the labels, and take it down as `down` does, its logs saved as `stack-logs/<task>-<project>-<service>.log` by `up`; `up` then starts a fresh stack, seeded, labelled with the task, so its data is lost.
+`env`, `seed` and `stop` refuse it, naming `down` and `up` as the ways out.
+`ls`, `sweep` and `reap` class and treat it as before.
+`team-close` runs `down`, so a close takes the worktree's own unlabelled stack down with the rest of its stacks; an instance with no team label left on any object is not found, and stays.
 
 Every stack starts fresh for its task:
 
@@ -333,6 +349,7 @@ The heartbeat (`team-timers run`, every 5 minutes on the lease holder) can run t
 `team-close` takes the stacks of a task down before it archives the task's directories, so a closed task leaves nothing running.
 
 - For each worktree it is about to return whose project has a `stack` block, it runs `team-stack down --worktree <path>`, which saves the logs into the worktree's task directory; the archive leaves them out.
+- That includes the worktree's own stack when it was started outside `team-stack` with no team labels: `down` takes it down as the open task's ("Running a worktree's stack"), so the close leaves it nothing, and a second close after a failed one finds no stack and goes on.
 - A worktree kept with `--keep-worktree` keeps its stack, and a project without a `stack` block is never asked of Docker.
 - A teardown that fails stops the close with `team-stack`'s reason, the task half closed: fix the cause and run `team-close T<n>` again.
 - A project's own return command may tear its stack down as a second line (Conventioner's `th-return.sh` does).
@@ -348,6 +365,8 @@ Builders, planners and reviewers read these before they start a stack, as their 
 - On `up`'s exit 75 (no room, or a heavy run still holding the machine before a new stack's network is made), report `paused` with `why` its reason line and wait, rather than fighting for room.
 - Seed only with `~/agent-team/bin/team-stack seed` (or let `up` seed a new stack), never the project's seed script, and run nothing after an `up` that may exit 75 in the same call.
 - `~/agent-team/bin/team-stack stop` a stack no longer needed, and `~/agent-team/bin/team-stack down` it when done.
+- A hand-run wrapper `up`, `create` or `run` is still never the way, though a session's shells now carry the stack's labels: it skips the admission, the heavy-run lock and the seed record.
+  A project switch goes before `team-stack up` (`DISABLE_USAGE_LIMITS=false ~/agent-team/bin/team-stack up`), and `team-stack up` again applies a changed compose file.
 - Never prune, and never remove another task's or project's containers, volumes or networks; never test against Daniel's primary stack.
 
 Every worker's settings (`settings/worker.json`), the coordinator's (`coordinator.settings.json`) and the assistant's (`assistant.settings.json`) deny Docker's prune commands, `docker <object> prune` for `system`, `volume`, `image`, `network`, `builder`, `container` and `buildx`, each in three spellings: `docker <object> prune*`, `docker * <object> prune*` (global options first) and `*/docker <object> prune*` (by path).

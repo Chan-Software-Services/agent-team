@@ -3293,13 +3293,14 @@ task_state_json() (
   while IFS= read -r session_id; do
     context=$(session_context "$session_id")
     [[ -z $context ]] || contexts+=("$session_id" "$context")
-  done < <(ledger_jq 'live_session_ids($sessions)[]' -r --argjson sessions "$LIVE_SESSIONS" <<<"$events")
+  done < <(ledger_jq '$sessions_f[0] as $sessions | live_session_ids($sessions)[]' -r \
+    --slurpfile sessions_f <(printf '%s\n' "$LIVE_SESSIONS") <<<"$events")
   if [[ -n $pr_project ]]; then
     pr_repo=$(team_project "$pr_project" repo) || exit 1
   fi
   # In one jq run, a line each: the state, with each live session's context; the task; and its
   # latest pr event, in the project when one is given (null when none).
-  out=$(ledger_jq '. as $events
+  out=$(ledger_jq '$sessions_f[0] as $sessions | . as $events
     | ($ARGS.positional | [range(0; length; 2) as $i | {key: .[$i], value: (.[$i + 1] | tonumber)}] | from_entries) as $contexts
     | ($sessions | map(if type == "object" then
         .context = ($contexts[.sessionId // "" | tostring] // null) else . end)) as $sessions
@@ -3309,7 +3310,7 @@ task_state_json() (
           or (if .project != null then .project == $project
               else (.url | strings | canonical_url | ascii_downcase
                 | startswith("https://github.com/\($repo | canonical_repo | ascii_downcase)/pull/")) end)))) | last | tojson)' \
-    -r --argjson sessions "$LIVE_SESSIONS" --arg project "$pr_project" --arg repo "$pr_repo" \
+    -r --slurpfile sessions_f <(printf '%s\n' "$LIVE_SESSIONS") --arg project "$pr_project" --arg repo "$pr_repo" \
     --args "${contexts[@]}" <<<"$events") || exit 1
   { IFS= read -r state && IFS= read -r task && IFS= read -r pr; } <<<"$out"
   # The ticket total: the ticket files team-tickets reads, null when it refuses them. The graph:

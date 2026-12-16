@@ -130,7 +130,8 @@ pub(crate) fn pr_url(url: &str) -> Option<(&str, &str)> {
     if parts.next().is_some() || !word(owner) || !word(name) || pull != "pull" || !digits {
         return None;
     }
-    Some((&rest[..owner.len() + 1 + name.len()], number))
+    let (repo, _) = rest.split_at_checked(owner.len() + 1 + name.len())?;
+    Some((repo, number))
 }
 
 #[cfg(test)]
