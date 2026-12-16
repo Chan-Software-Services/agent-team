@@ -215,8 +215,9 @@ def capacity_units($in):
 # pipeline while a process works in one of its worktrees (gate_root/worktrees/...); its use is its
 # daemon unit's on Linux, else the tree of the processes in gate_root. A unit's use is its working
 # set plus its swap (its footprint, unit_footprint); one whose working set is null counts as off
-# Linux, by its processes' memory (their kib). Each task's and session's item carries swap (bytes,
-# the unit's swap, 0 with none read), memory including it. A
+# Linux, by its processes' memory plus their swap (proc_kib). Each task's and session's item carries swap
+# (bytes: its unit's swap, a task's plus its processes' outside the slice, else its processes'
+# swap), memory including it. A
 # gate stack is in use (in_use) while a process works in its worktree, the gate run's (with no
 # worktree label, while the gate runs a pipeline); a team stack's in_use is null.
 def capacity_reading($in):

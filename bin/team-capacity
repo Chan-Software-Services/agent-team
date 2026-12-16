@@ -150,7 +150,7 @@
 #            sessions  whether the session list (claude agents --json) could be read
 #            tasks     per task with work here (a held worktree, a live team session, a running
 #                      team stack or a process in its slice), by number: {task, memory (bytes,
-#                      its swap included), swap (bytes, its slice's, 0 with none read),
+#                      its swap included), swap (bytes, its slice's plus its processes' outside the slice, else its processes', 0 with none read),
 #                      cpu (cores busy since the snapshot, null without one), cpu_nsec (its slice's
 #                      CPUUsageNSec, null off Linux or with no slice), sessions: [{id, role,
 #                      memory, swap, cpu_seconds}], stacks: [{name, memory, cpu}]}. On Linux its

@@ -16,7 +16,7 @@
 #          and the last change, who made it and when. With no reading of the last 10 minutes it
 #          first takes one (team-capacity status), unless --stored. The use line reads "the team
 #          uses 5.0 GiB, 1.0 GiB of it in swap, and 2.5 cores (the reading at 10:00)": a
-#          process's and a cgroup's swap counts as use, and the swap part is always said.
+#          team processes' swap counts as use, and the swap part is always said.
 #          With --json one object:
 #          {schema: "team-level/1", machine, mode, level, share, says (the acknowledgement's
 #          words), budget: {memory_bytes (null with no reading), cores, bound_by: {memory,
