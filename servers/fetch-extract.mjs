@@ -13,8 +13,8 @@
 //   citation        the page's citation_* tags, each name with the list of its values
 //   subscribers     whether the page's data says its text is for subscribers (isAccessibleForFree)
 //   password        whether the page asks for a password; the form that does is no text of the page
-//                   unless it holds a text of its own, and with only a few words beside it the text
-//                   is empty
+//                   unless it holds 500 letters and digits or more outside its links, a login's long
+//                   notice on terms included, and with only a few words beside it the text is empty
 //
 // The page is read with linkedom, which runs none of its scripts and loads nothing it names.
 import { buffer } from "node:stream/consumers";
