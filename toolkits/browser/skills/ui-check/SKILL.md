@@ -85,6 +85,27 @@ On every tile, against its values:
 - Nothing is cut off, overlapping, squeezed into a sliver or left as a wide empty band.
 - At phone width nothing is wider than the window, and targets are at least 44px.
 
+## Rule lists
+
+Beside the design document, judge against two vendored lists, pinned and never fetched (`${CLAUDE_SKILL_DIR}/rules/README.md` names their commits); where one disagrees with the design document, the design document wins.
+
+- Vercel's Web Interface Guidelines, read once per run:
+
+  ```
+  sed -n '/^## Rules/,/^## Output Format/{/^## Output Format/!p}' "${CLAUDE_SKILL_DIR}/rules/web-interface-guidelines/command.md"
+  ```
+
+- Impeccable's anti-patterns, by category, id and name; read a description only for a doubt:
+
+  ```
+  jq -r '.[] | "\(.category) \(.id): \(.name)"' "${CLAUDE_SKILL_DIR}/rules/impeccable/antipatterns.json"
+  jq -r --arg id <id> '.[] | select(.id == $id) | .description' "${CLAUDE_SKILL_DIR}/rules/impeccable/antipatterns.json"
+  ```
+
+Check the rules on markup, styles and handlers in the touched files, each break as `file:line`; check the rules a page shows (focus, truncation, empty states, overflow, copy, the slop tells) on the tiles and the text checks, each break as its state.
+A rule no touched file or state bears on is no finding and gets no row.
+Name each broken rule as its list words it: Vercel's rule text, or Impeccable's id.
+
 ## Accessibility and load
 
 On each touched state: `chrome-devtools-axi lighthouse --mode snapshot --output-dir <run>/lighthouse/<state>`.
@@ -107,7 +128,7 @@ A throttled trace only when the change can affect load (a new route, a new or he
 
 - the tier and why; the design document and the sections read;
 - one row per tile: file, state, touched or sibling, viewport, image tokens, verdict;
-- the findings, numbered, each with its tile, what is wrong and the check it breaks;
+- the findings, numbered, each with its tile or `file:line`, what is wrong and the rule or check it breaks;
 - the states not judged, and why;
 - the failing audits, and the LCP breakdown when traced;
 - the run's image tokens, the sum of the rows.
