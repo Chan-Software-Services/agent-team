@@ -60,6 +60,12 @@
       "plan": "none",
       "deliverable": "answer",
       "proposal": false
+    },
+    "optimize": {
+      "start": "planning",
+      "plan": "daniel",
+      "deliverable": "pr-with-proof",
+      "proposal": false
     }
   },
   "phases": [

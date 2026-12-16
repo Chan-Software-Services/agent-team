@@ -1878,6 +1878,7 @@ fn the_paths_table_has_a_row_per_path_with_its_four_columns_in_the_listing_order
             "retro planning none report false",
             "architecture planning none report false",
             "topic planning none answer false",
+            "optimize planning daniel pr-with-proof false",
         ]
     );
     let generated = TABLE.to_json();
@@ -1913,7 +1914,7 @@ fn a_path_waits_for_a_plan_when_its_plan_column_is_any_or_daniel() {
     for row in TABLE.paths {
         assert_eq!(
             row.waits_for_a_plan(),
-            row.path == "feature",
+            row.path == "feature" || row.path == "optimize",
             "{}",
             row.path
         );
@@ -3132,5 +3133,67 @@ fn a_launchs_ticket_is_its_ticket_else_its_build_briefs_and_an_asks_tickets_stan
     assert_eq!(
         ledger.parks(&["id", "ticket", "builds"]),
         parse(r#"[["paused-1",null,"03"]]"#)
+    );
+}
+
+#[test]
+fn an_optimize_task_leaves_planning_only_on_daniels_plan_approved() {
+    let launch = json!({"role": "builder", "session": "b1", "worktree": "/w/1", "toolkits": []});
+    let wording = |what: &str| {
+        format!(
+            "T1 is a optimize task with no approved plan (no plan-approved), so it takes no {what} yet"
+        )
+    };
+    let mut ledger = Ledger::new();
+    ledger.opened("optimize");
+    assert_eq!(ledger.phase(), "planning");
+    assert_eq!(ledger.refusal("builder", &[]), [wording("builder")]);
+    assert_eq!(ledger.refusal("reviewer", &[]), [wording("reviewer")]);
+    assert_eq!(
+        ledger.problems("launch", launch.clone()),
+        [wording("builder")]
+    );
+    assert_eq!(
+        ledger.problems("plan-approved", json!({"by": "coordinator"})),
+        [
+            "T1 is an optimize task, whose plan only Daniel approves: ask them with team ask T1 plan --file <question>, then team-log T1 plan-approved by=Daniel ask=<id> message=<id>"
+        ]
+    );
+    ledger.on("launch", launch.clone());
+    assert_eq!(ledger.phase(), "planning");
+    ledger.on(
+        "ticket-done",
+        json!({"ticket": "01", "commits": ["abcdef1"]}),
+    );
+    assert_eq!(ledger.phase(), "planning");
+    ledger.on(
+        "pr",
+        json!({"pr": 5, "head": "1111111", "url": "https://github.com/owner/proj/pull/5"}),
+    );
+    assert_eq!(ledger.phase(), "planning");
+    ledger.on("plan-approved", json!({"by": "coordinator"}));
+    assert_eq!(ledger.phase(), "building");
+
+    let mut ledger = Ledger::new();
+    ledger.opened("optimize");
+    assert!(
+        ledger
+            .problems("plan-approved", json!({"by": "Daniel"}))
+            .is_empty()
+    );
+    ledger.on("plan-approved", json!({"by": "Daniel"}));
+    assert_eq!(ledger.phase(), "building");
+    assert!(ledger.refusal("builder", &[]).is_empty());
+    assert!(ledger.problems("launch", launch).is_empty());
+}
+
+#[test]
+fn a_feature_task_takes_a_coordinators_plan_approved() {
+    let mut ledger = Ledger::new();
+    ledger.opened("feature");
+    assert!(
+        ledger
+            .problems("plan-approved", json!({"by": "coordinator"}))
+            .is_empty()
     );
 }

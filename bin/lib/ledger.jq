@@ -558,6 +558,12 @@ def lifecycle_round_over:
   | if $builder == null then .
     else .running |= map(select(.round | not)) | .ended_builder = ($builder | lifecycle_ended_builder) end;
 
+# Whether the task waits in planning for Daniel's plan approval (its path's plan is daniel):
+# a builder's launch, a ticket-done and a pr leave it in planning until Daniel's plan-approved.
+def lifecycle_waits_in_planning:
+  .phase == "planning" and .approval != "approved"
+  and (lifecycle_table.paths[.path // ""].plan // "none") == "daniel";
+
 # The state after the event $e: its status (legacy once it has an event), then the effect the
 # table gives its kind: open (an opened of an unknown or legacy task: open, its path, the start
 # phase), close, approve (approval approved, planning to building), withdraw (approval withdrawn,
@@ -565,7 +571,8 @@ def lifecycle_round_over:
 # unless the approval is withdrawn; every launch ends the parks a launch ends, and the stow, and
 # marks passed each ask its past_ask names and each standing wait on one), build (a
 # ticket-done: the same moves), done (a builder's whose report starts review-ready or merged moves
-# building to in-review), pr, review and rewrite (the PRs, then the review phase: a pr's from any
+# building to in-review; a launch, a ticket-done and a pr leave a task in planning while it
+# lifecycle_waits_in_planning), pr, review and rewrite (the PRs, then the review phase: a pr's from any
 # phase, a review's or a rewrite's from building, in-review or awaiting-merge, a rewrite's only
 # when the task has a PR, since no review is under way without one), merge (its PR
 # merged; with none open, merged-part when it names a non-empty phases_left, else merged; else the
@@ -596,7 +603,7 @@ def lifecycle_step($e):
         | if .phase == "building" then lifecycle_move("planning"; $e.ts) else . end
       elif $effect == "launch" then
         ($e.past_ask // []) as $past
-        | (if $e.role == "builder" and IN(.phase; "planning", "merged-part", "merged") and .approval != "withdrawn"
+        | (if $e.role == "builder" and IN(.phase; "planning", "merged-part", "merged") and .approval != "withdrawn" and (lifecycle_waits_in_planning | not)
            then lifecycle_move("building"; $e.ts) else . end)
         | .asks |= map(if IN(.id; $past[]) then .passed = true else . end)
         | .parks |= map(select(lifecycle_launch_ends($e) | not) | if .ask != null and IN(.ask; $past[]) then .passed = true else . end)
@@ -609,7 +616,7 @@ def lifecycle_step($e):
             | if $e.role == "builder" and ($e.ticket // null) == null then .ended_builder = null else . end
           end
       elif $effect == "build" then
-        if IN(.phase; "planning", "merged-part", "merged") and .approval != "withdrawn" then lifecycle_move("building"; $e.ts) else . end
+        if IN(.phase; "planning", "merged-part", "merged") and .approval != "withdrawn" and (lifecycle_waits_in_planning | not) then lifecycle_move("building"; $e.ts) else . end
       elif $effect == "done" then
         if $e.role == "builder" and .phase == "building" and ($e.report // "" | tostring | test("^(review-ready|merged) "))
         then lifecycle_move("in-review"; $e.ts) else . end
@@ -620,7 +627,7 @@ def lifecycle_step($e):
           + [{url: $e.url, repo: $repo, head: $e.head,
               number: (first($e.url | strings | capture("/pull/(?<n>[0-9]+)/?$") | .n | tonumber) // null),
               merged: ($old != null and $old.url == $e.url and $old.merged), verdict: lifecycle_verdict($e.head)}]
-        | lifecycle_review_phase($e.ts; lifecycle_table.phases)
+        | if lifecycle_waits_in_planning then . else lifecycle_review_phase($e.ts; lifecycle_table.phases) end
       elif $effect == "review" then
         .reviews += [{head: $e.head, verdict: $e.verdict}]
         | .prs |= map(if same_head(.head; $e.head) then .verdict = $e.verdict else . end)
@@ -738,8 +745,8 @@ def launch_refusal($task; $role; $past): launch_refusal($task; $role; $past; fal
 # (a kind of effect park) with no cause, naming the causes the table gives its kind, a held while
 # Daniel's hold (a park of cause daniel-hold) stands, and a resumed whose id names no standing
 # park, an ask's wait, or Daniel's hold with no message: every resumed id= the fold would
-# not end; a launch lifecycle_launch_refusal refuses, by its role and past_ask, so the guard and
-# the table cannot disagree; and a stowing while one stands, or a stowed or stow-failed with no
+# not end; a plan-approved not by Daniel on a path whose plan is daniel; a launch
+# lifecycle_launch_refusal refuses, by its role and past_ask, so the guard and the table cannot disagree; and a stowing while one stands, or a stowed or stow-failed with no
 # stowing standing. A kind the table does not list takes default. A line of the team_task is no
 # task's: nothing.
 def lifecycle_problems($e):
@@ -770,6 +777,9 @@ def lifecycle_problems($e):
          elif ($park | lifecycle_rules.resume == "daniel" and (lifecycle_resume_ends($e) | not)) then
            "\($e.id) is Daniel's hold, which only a resumed with message, Daniel's word, lifts"
          else empty end
+     else empty end),
+    (if $e.event == "plan-approved" and $e.by != "Daniel" and ($t.paths[.path // ""].plan // "none") == "daniel" then
+       "\($e.task) is \(.path | if test("^[aeiou]") then "an" else "a" end) \(.path) task, whose plan only Daniel approves: ask them with team ask \($e.task) plan --file <question>, then team-log \($e.task) plan-approved by=Daniel ask=<id> message=<id>"
      else empty end),
     (if $e.event == "launch" then lifecycle_launch_refusal($e.task; $e.role // ""; $e.past_ask // []; false; $e | launch_ticket) else empty end),
     (if $e.event == "stowing" and .stow.state == "stowing" then "\($e.task) is stowing already, since \(.stow.since)"

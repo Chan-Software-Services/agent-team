@@ -164,10 +164,15 @@ a-one: it takes itself"
   run_bin -2 --separate-stderr team queue propose a-one --project proj --summary "x" --body "$BATS_TEST_TMPDIR/body.md" --path topic
   assert_contains "$stderr" "topic is not a path, which is feature, bug, small, research"
   assert_equal "$(logged)" ""
+  run_bin -2 --separate-stderr team queue propose a-one --project proj --summary "x" --body "$BATS_TEST_TMPDIR/body.md" --path optimize
+  assert_contains "$stderr" "optimize is not a path, which is feature, bug, small, research"
+  assert_equal "$(logged)" ""
   run_bin -0 team queue propose a-one --project proj --summary "x" --body "$BATS_TEST_TMPDIR/body.md" --path research
   run_bin -0 team queue amend a-one --path bug
   run_bin -2 --separate-stderr team queue amend a-one --path topic
   assert_contains "$stderr" "topic is not a path"
+  run_bin -2 --separate-stderr team queue amend a-one --path optimize
+  assert_contains "$stderr" "optimize is not a path"
   run_bin -0 team queue approve a-one --by coordinator --reason "test"
   run_bin -0 team queue list --json
   assert_equal "$(jq -r '.ready[0].path' <<<"$output")" bug
