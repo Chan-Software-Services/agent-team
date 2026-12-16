@@ -184,13 +184,13 @@ state() {
   jq -r "$1" "$work/state.json"
 }
 
-# The slice's use, its cgroup's working set (bin/lib/working-set.awk) in bytes, or null when it
-# cannot be read.
+# The slice's use, its cgroup's working set (bin/lib/working-set.awk's second field) in bytes, or
+# null when it cannot be read; its swap (the third) is left out, since the limits it sets are RAM's.
 slice_use() {
   local out
   out=$(printf 'slice\t%s\n' "$(systemctl --user show -P ControlGroup "$SLICE" 2>/dev/null || true)" |
     awk -F '\t' -v root="${TEAM_CGROUP_ROOT:-}" -f "$TEAM_LIB/working-set.awk")
-  out=${out#*$'\t'}
+  IFS=$'\t' read -r _ out _ <<<"$out" || true
   if [[ $out =~ ^[0-9]+$ ]]; then echo "$out"; else echo null; fi
 }
 
