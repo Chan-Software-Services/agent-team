@@ -147,8 +147,8 @@ impl Platform for Failing {
     fn ancestry(&self, pid: u32) -> Result<Vec<u32>, Error> {
         self.inner.ancestry(pid)
     }
-    fn bound_sockets(&self, pid: u32) -> Result<Vec<PathBuf>, Error> {
-        self.inner.bound_sockets(pid)
+    fn bound_sockets(&self, pid: u32, limit: Duration) -> Result<Vec<PathBuf>, Error> {
+        self.inner.bound_sockets(pid, limit)
     }
     fn spawn(&self, spec: &ProcessSpec) -> Result<Child, Error> {
         self.inner.spawn(spec)

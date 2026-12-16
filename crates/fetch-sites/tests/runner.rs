@@ -88,8 +88,9 @@ fn what_a_killed_fetch_left_in_the_temporary_directory_goes_after_two_hours() {
         directory
     };
     planted("team-fetch-killed", 121);
-    planted("team-fetch-fresh", 119);
-    let _running = InUse::mark(&planted("team-fetch-running", 121)).unwrap();
+    planted("team-fetch-recent", 119);
+    let _running = InUse::mark(&planted("team-fetch-active", 121)).unwrap();
+    planted("team-fetch-my-notes", 121);
     planted("another-programs", 121);
 
     let sandbox = Sandbox::new(&platform, inside()).on("linux");
@@ -102,7 +103,12 @@ fn what_a_killed_fetch_left_in_the_temporary_directory_goes_after_two_hours() {
     left.sort();
     assert_eq!(
         left,
-        ["another-programs", "team-fetch-fresh", "team-fetch-running"]
+        [
+            "another-programs",
+            "team-fetch-active",
+            "team-fetch-my-notes",
+            "team-fetch-recent"
+        ]
     );
 }
 

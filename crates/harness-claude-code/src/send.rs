@@ -22,9 +22,9 @@ pub struct Located {
 }
 
 #[must_use]
-pub fn locate(platform: &dyn Platform, places: &Places, pid: u32) -> Located {
+pub fn locate(platform: &dyn Platform, places: &Places, pid: u32, left: Duration) -> Located {
     let name = format!("{pid}.sock");
-    let fallback = match platform.bound_sockets(pid) {
+    let fallback = match platform.bound_sockets(pid, left) {
         Ok(bound) => {
             if let Some(path) = bound
                 .iter()
@@ -46,7 +46,7 @@ pub fn locate(platform: &dyn Platform, places: &Places, pid: u32) -> Located {
             };
             format!("process {pid} has bound no socket named {name} (it has bound: {named})")
         }
-        Err(error) => format!("the sockets process {pid} has bound could not be read: {error}"),
+        Err(error) => error.to_string(),
     };
     let path = socket(places, pid);
     Located {
@@ -141,7 +141,11 @@ mod tests {
 
     use std::path::PathBuf;
 
-    use super::{line, socket};
+    use std::time::Duration;
+
+    use team_platform::fake::{FakePlatform, Operation};
+
+    use super::{line, locate, socket};
     use crate::verbs::Places;
 
     fn places(sockets: &str) -> Places {
@@ -183,6 +187,25 @@ mod tests {
         assert_eq!(
             line("say \"hi\"\nthen é"),
             "{\"type\":\"user\",\"message\":{\"role\":\"user\",\"content\":\"say \\\"hi\\\"\\nthen é\"}}\n"
+        );
+    }
+
+    #[test]
+    fn the_bound_sockets_read_is_given_the_time_left_of_the_sends_limit() {
+        let root = tempfile::tempdir().expect("a temporary directory");
+        let platform = FakePlatform::new(root.path()).expect("a fake platform");
+        let _located = locate(
+            &platform,
+            &places("/run/user/1000/cc-socks"),
+            42,
+            Duration::from_millis(2300),
+        );
+        assert_eq!(
+            platform.operations().last(),
+            Some(&Operation::BoundSockets {
+                pid: 42,
+                limit: Duration::from_millis(2300),
+            })
         );
     }
 }

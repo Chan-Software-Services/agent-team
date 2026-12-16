@@ -421,13 +421,13 @@ pub fn walk(
 
 pub fn ancestry_unreadable(pid: u32, cause: &str) -> Error {
     Error::from(PlatformReason::PeerUnreadable(format!(
-        "the parent of process {pid} does not read: {cause}"
+        "the parent of process {pid} could not be read: {cause}"
     )))
 }
 
 pub fn sockets_unreadable(pid: u32, cause: &str) -> Error {
     Error::from(PlatformReason::PeerUnreadable(format!(
-        "the sockets process {pid} has bound do not read: {cause}"
+        "the sockets process {pid} has bound could not be read: {cause}"
     )))
 }
 

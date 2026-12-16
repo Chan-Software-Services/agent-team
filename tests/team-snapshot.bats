@@ -737,7 +737,7 @@ EOF
   - **3** T3 q3: Q3? - unblocks 1 (1 task)
   - **4** T3 q4: Q4? - unblocks 1 (1 task)
   - **5** T3 q5: Q5? - unblocks 1 (1 task)
-  and 2 more in waiting.md
+  and 2 more: team inbox --lines
   Owed you: T4 the weekly report"
   assert_equal "$(section "Pending asks")" ""
   # Queued work is the queue's, never a current item the text shows.
