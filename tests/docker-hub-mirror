@@ -1,0 +1,62 @@
+#!/usr/bin/env bash
+# Point the Docker daemon of a CI runner at Google's public mirror of Docker Hub, so the job's pulls
+# of Docker Hub's public images (the toolkits job's mongo and python, which its tests pull by
+# digest) are answered by the mirror and not counted against Docker Hub's limit on anonymous pulls.
+# Docker Hub counts an anonymous pull against the address of the runner, which a GitHub-hosted
+# runner shares with every other job on it, and has refused a run's pulls with `toomanyrequests`.
+# It rewrites the daemon's own settings and restarts it, so it refuses to run anywhere but on a
+# GitHub Actions runner (GITHUB_ACTIONS=true), and a team machine runs it only through
+# tests/docker-hub-mirror.bats, on stubs.
+#
+# Usage: tests/docker-hub-mirror
+#
+# Run it on a CI runner before the job's first pull or build. The mirror, https://mirror.gcr.io,
+# needs no account and no secret. The daemon asks it first for every image on Docker Hub, pulled or
+# built FROM, and asks Docker Hub itself only when the mirror could not give the image (or could
+# not be reached, or answered with an error), so a pull may still be refused for Docker Hub's limit.
+#
+# It puts the mirror first in the daemon's registry-mirrors in /etc/docker/daemon.json, keeping
+# what else that file holds, restarts the daemon with the runner's passwordless sudo (`sudo -n`,
+# never a password prompt), and fails unless `docker info` then lists the mirror: a daemon that
+# ignored it would send every pull to Docker Hub, and the run would fail later with
+# `429 Too Many Requests` and no sign of why. Its last line names the mirrors the daemon reports.
+#
+# Exit 0 the daemon reports the mirror (or --help); 2 a malformed command line; 1 not on a GitHub
+# Actions runner, the settings file cannot take the mirror or the daemon does not report it; else
+# the exit status of the command that failed.
+#
+# Seam for its test: DOCKER_HUB_MIRROR_DAEMON_JSON, the settings file (default
+# /etc/docker/daemon.json).
+set -euo pipefail
+
+if [[ ${1:-} == --help || ${1:-} == -h ]]; then
+  sed -n '2,/^[^#]/{/^#/!q;s/^# \{0,1\}//;p}' "$0"
+  exit 0
+fi
+[[ $# == 0 ]] || { echo "usage: tests/docker-hub-mirror" >&2; exit 2; }
+
+[[ ${GITHUB_ACTIONS:-} == true ]] ||
+  { echo "docker-hub-mirror: it rewrites the Docker daemon's settings and restarts it, so it runs only on a GitHub Actions runner." >&2; exit 1; }
+
+mirror=https://mirror.gcr.io
+daemon_json=${DOCKER_HUB_MIRROR_DAEMON_JSON:-/etc/docker/daemon.json}
+
+fail() {
+  echo "docker-hub-mirror: $*" >&2
+  exit 1
+}
+
+held='{}'
+[[ ! -s $daemon_json ]] || held=$(<"$daemon_json")
+# Built whole before anything is written, so a settings file that is not JSON is left as it is.
+settings=$(jq --arg mirror "$mirror" '."registry-mirrors" = ([$mirror] + ((."registry-mirrors" // []) - [$mirror]))' <<<"$held") ||
+  fail "the mirror could not be added to $daemon_json (it must be a JSON object, with registry-mirrors a list when it has one), so the file was left as it was."
+sudo -n mkdir -p "$(dirname "$daemon_json")"
+printf '%s\n' "$settings" | sudo -n tee "$daemon_json" >/dev/null
+sudo -n systemctl restart docker
+
+reported=$(docker info --format '{{range .RegistryConfig.Mirrors}}{{.}}{{println}}{{end}}')
+# Docker reports each mirror with a trailing slash.
+[[ $reported == *"${mirror#*://}"* ]] ||
+  fail "the Docker daemon does not report $mirror as a registry mirror (it reports: ${reported:-none}), so its pulls of Docker Hub's images would be anonymous."
+echo "Docker Hub's images are pulled through $mirror first (the daemon's registry mirrors: $(tr '\n' ' ' <<<"$reported")), and from Docker Hub itself only when the mirror could not give one."

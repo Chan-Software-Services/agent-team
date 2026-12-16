@@ -445,6 +445,12 @@ jobs:
           bash -c "$fix"
           echo "$HOME/.cargo/bin" >>"$GITHUB_PATH"
           sccache --version
+      # The tests pull Docker Hub's mongo and python images, which Docker Hub counts against the
+      # runner's shared address and has refused with toomanyrequests; the daemon asks Google's
+      # mirror, mirror.gcr.io, first (tests/docker-hub-mirror), and the step fails unless the
+      # daemon reports it.
+      - name: Pull Docker Hub's images through mirror.gcr.io
+        run: tests/docker-hub-mirror
       - run: tests/run toolkits
       # What a binary built beside the code checkout takes for its code directory, which only the
       # real cargo shows. The bats shards do not set AGENT_TEAM_REAL_CARGO, so their runs of this
