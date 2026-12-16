@@ -330,7 +330,7 @@ EOF
   while IFS= read -r line; do
     [[ -z $line ]] || grep -qxF -- "$line" "$TEAM_HOME/tasks/T14/brief-planner.md" || { echo "the planner's brief lacks: $line" >&2; return 1; }
   done <"$sections"
-  # No template spells a section's heading but that file.
+  # No template spells the Failure modes, Rust core or Standing text heading but that file.
   if git -C "${REPO_ROOT:?}" grep -n -e '## Failure modes and assumptions' -e '## Rust core' -e '## Standing text' -- templates/briefs ':!templates/briefs/spec-sections/'; then
     return 1
   fi
