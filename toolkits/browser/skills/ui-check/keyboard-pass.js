@@ -5,7 +5,8 @@
 //
 //   <n>. <role> "<name>" <w>x<h> at <x>,<y> look: <changes>[ hidden][ outside][ repeat]
 //   stops: <n>, closed|open|lost|error: <message>
-//   escape: closed, focus on <role> "<name>"   (or `escape: still open`; only when a modal was open)
+//   escape: closed, focus on <role> "<name>"   (or `escape: still open` or `escape: error: <message>`;
+//   only when a modal was open and the pass did not end in an error)
 //
 // Scope: an open modal (`dialog:modal`, or a visible [aria-modal="true"] that is not aria-hidden or
 // inert, as a closed drawer is) when there is one, else the
@@ -15,7 +16,7 @@
 // changing under the pass), with every stop taken before it. The session judges the lines, never this
 // script; the skill says what each means.
 //
-// `look:` lists what focus changed as `<who>:<property>`, joined by ", ", or `none`. <who> is `self`
+// `look:` lists what focus changed as `<who>:<property>`, joined by ", ", or `none`, or `unknown` when the stop's rest look could not be read. <who> is `self`
 // or `up1` to `up4`, the box that many levels up, since a box around a control may draw its focus;
 // each property is read focused right after the press and at rest after the next press.
 
@@ -26,7 +27,7 @@ const MAX_PRESSES = 100;
 // document has none.
 //   start: find the scope and put Tab's starting point at its beginning.
 //   probe: after a press, the rest look of the last stop (focus has left it), then the focused one.
-//   rest: the last stop's rest look, once the pass has ended; focus goes back to that stop.
+//   rest: the last stop's rest look, read when a press gave none (focus stayed on it) and once the pass has ended; focus goes back to that stop.
 //   escape: after Escape, whether the modal is still open and what has focus.
 const inPage = async (mode) => {
   const text = (s) => (s || "").replace(/\s+/g, " ").trim();
