@@ -224,7 +224,9 @@ probe_transcript() {
 # bats file for each such call in each <state> of the sandbox a hook reads (the checkout, the
 # worker login, the hooks listed and the registry): a transcript has dozens of these calls and a
 # file's tests build it again and again, so what a hook said is kept under
-# $BATS_FILE_TMPDIR/probe-hooks, the test's own directory written @TEST@.
+# $BATS_FILE_TMPDIR/probe-hooks, the test's own directory written @TEST@. A test that varies other
+# state a hook reads (the ledger, the leases, the task's .scratch) clears $BATS_FILE_TMPDIR/probe-hooks
+# first, or it gets the words an earlier test of the file kept.
 probe_hook_text() {
   local state=$1 role=$2 id=$3 tool=$4 call=$5 marker=$6 kept key text hook result=''
   kept=$BATS_FILE_TMPDIR/probe-hooks/$state/$role-$id
