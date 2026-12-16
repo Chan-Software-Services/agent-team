@@ -605,7 +605,7 @@ const PHOTOS: &str = "https://www.instagram.com/p/Cinvented05/";
 const A_PICTURE: &str = "the post's picture was not read";
 
 #[test]
-fn a_post_of_photos_is_its_caption_and_says_its_pictures_were_not_read() {
+fn a_post_whose_pictures_list_no_address_is_its_caption_and_says_they_were_not_read() {
     for (link, name, why) in [
         (PHOTO, "photo.json", A_PICTURE),
         (PHOTOS, "photos.json", "the post's 2 pictures were not read"),

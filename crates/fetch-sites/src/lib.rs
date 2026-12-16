@@ -15,6 +15,7 @@ pub mod install;
 pub mod page;
 pub mod paper;
 pub mod pdf;
+mod pictures;
 pub mod pins;
 pub mod proxy;
 pub mod reel;
