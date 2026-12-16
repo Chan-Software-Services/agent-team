@@ -335,6 +335,19 @@ fn a_meta_line_of_no_known_shape_is_a_prompt_so_a_continuation_is_counted() {
 }
 
 #[test]
+fn the_harness_hand_back_bounce_note_is_not_a_known_shape_so_it_counts() {
+    let run = run_of(&[
+        user(&json!("packet")),
+        reply("m", &json!([{"type": "text", "text": "a verdict"}])),
+        meta_line(
+            &Value::Null,
+            "[handback-send-enforce] Your report has not been delivered. Call SubagentHandback({message: <your full report>}) now; the call ends your run.",
+        ),
+    ]);
+    assert_eq!(run.prompts.len(), 2);
+}
+
+#[test]
 fn a_real_second_prompt_is_counted_beside_a_known_harness_note() {
     let run = run_of(&[
         user(&json!("packet")),
