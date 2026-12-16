@@ -100,6 +100,31 @@ fn a_records_images_are_its_files_each_with_the_moment_it_shows() {
 }
 
 #[test]
+fn a_records_pictures_are_its_files_each_with_its_place_in_the_post() {
+    let picture = |place| Image {
+        png: b"not read here".to_vec(),
+        shows: Shows::Picture { place, of: 12 },
+    };
+    let fetched = Fetched {
+        images: vec![picture(1), picture(3)],
+        ..fetched("The post has no caption.", Vec::new())
+    };
+    let run = Run {
+        images: vec!["/f/picture-01.png".into(), "/f/picture-03.png".into()],
+        ..run()
+    };
+    let record = Record::new(run, &Link::parse(GIVEN).unwrap(), &fetched);
+    assert_eq!(
+        serde_json::to_value(&record).unwrap()["images"],
+        json!([
+            { "file": "/f/picture-01.png", "picture": 1 },
+            { "file": "/f/picture-03.png", "picture": 3 }
+        ])
+    );
+    assert_eq!(record.images[1].shows.to_string(), "picture 3 of 12");
+}
+
+#[test]
 fn a_shared_links_record_keeps_the_link_given_and_the_address_read() {
     let given = Link::parse("https://www.instagram.com/share/reel/BAabc123_x").unwrap();
     let record = Record::new(run(), &given, &fetched("Four", Vec::new()));
@@ -117,7 +142,7 @@ fn a_shared_links_record_keeps_the_link_given_and_the_address_read() {
 fn a_records_missing_parts_keep_their_order_in_its_json() {
     let missing = vec![
         Missing::Transcript(NoTranscript::NoAudio),
-        Missing::Pictures(2),
+        Missing::Pictures { unread: 2, of: 2 },
     ];
     let record = Record::new(
         run(),
@@ -188,19 +213,39 @@ fn each_missing_part_has_its_name_and_its_sentence() {
             "the text was cut at 400,000 characters",
         ),
         (
-            Missing::Pictures(1),
+            Missing::Pictures { unread: 1, of: 1 },
             "pictures",
             "the post's picture was not read",
         ),
         (
-            Missing::Pictures(2),
+            Missing::Pictures { unread: 2, of: 2 },
             "pictures",
             "the post's 2 pictures were not read",
         ),
         (
-            Missing::Pictures(12),
+            Missing::Pictures { unread: 12, of: 12 },
             "pictures",
             "the post's 12 pictures were not read",
+        ),
+        (
+            Missing::Pictures { unread: 1, of: 3 },
+            "pictures",
+            "1 of the post's 3 pictures was not read",
+        ),
+        (
+            Missing::Pictures { unread: 2, of: 3 },
+            "pictures",
+            "2 of the post's 3 pictures were not read",
+        ),
+        (
+            Missing::Pictures { unread: 3, of: 12 },
+            "pictures",
+            "3 of the post's 12 pictures were not read",
+        ),
+        (
+            Missing::PictureLimit(24),
+            "picture_limit",
+            "the post has 24 pictures, and only the first 20 are read",
         ),
         (
             Missing::Frame {

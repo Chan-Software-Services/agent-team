@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 
 use fetch_sites::in_use::{InUse, is_in_use};
 use team_clock::Timestamp;
-use team_fetch::record::{Image, KeptImage, RecordId};
+use team_fetch::record::{Image, KeptImage, RecordId, Shows};
 use team_fetch::text::Text;
 use team_model::error::{Error, FileAction};
 use team_platform::Platform;
@@ -112,8 +112,12 @@ impl Kept {
         self.directory.join("text.md")
     }
 
-    pub(super) fn image_file(&self, number: usize) -> PathBuf {
-        self.directory.join(format!("frame-{number:02}.{IMAGE}"))
+    pub(super) fn image_file(&self, number: usize, shows: Shows) -> PathBuf {
+        let name = match shows {
+            Shows::At(_) => format!("frame-{number:02}"),
+            Shows::Picture { place, .. } => format!("picture-{place:02}"),
+        };
+        self.directory.join(format!("{name}.{IMAGE}"))
     }
 
     pub(super) fn clear_work(&self) -> Result<(), Error> {
