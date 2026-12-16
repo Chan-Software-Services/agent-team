@@ -13,8 +13,8 @@ crates/team-core/src/items/owes.rs names 5
 crates/team-core/src/lease.rs names 5
 crates/team-core/src/ledger.rs clock 3
 crates/team-core/src/ledger.rs env 1
-crates/team-core/src/reports/builder.rs names 6
-crates/team-core/src/reports/reviewer.rs names 2
+crates/team-core/src/reports.rs names 1
+crates/team-core/src/reports/builder.rs names 2
 crates/team-core/src/words.rs names 2
 crates/teamd/src/asks.rs files 10
 crates/teamd/src/inbox.rs files 5

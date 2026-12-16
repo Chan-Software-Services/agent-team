@@ -301,7 +301,18 @@ fn collected(
             Err(Unread::Link) => linked.push(format!(
                 "{place}: it is a link, so no memory of it is proposed"
             )),
-            Err(Unread::Missing | Unread::TooLong(_)) => {}
+            Err(Unread::Missing)
+                if platform
+                    .file_state(&home.join(&place))
+                    .ok()
+                    .flatten()
+                    .is_none() => {}
+            Err(Unread::Missing) => linked.push(format!(
+                "{place}: it cannot be read, so no memory of it is proposed"
+            )),
+            Err(Unread::TooLong(_)) => linked.push(format!(
+                "{place}: it is over the size limit, so no memory of it is proposed"
+            )),
         }
     }
     let mut answer = MemoryCollectAnswer {

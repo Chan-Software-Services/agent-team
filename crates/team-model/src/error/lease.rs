@@ -194,6 +194,14 @@ reasons! {
             => "github_unreachable", Unavailable, |formatter| {
             write!(formatter, "GitHub is unreachable ({reason}); {what}")
         };
+        RecordsLoginRefused { reason: String, what: String }
+            as { reason, what }
+            => "records_login_refused", Refused, |formatter| {
+            write!(
+                formatter,
+                "the records login was refused ({reason}); {what}; team-doctor names what to fix"
+            )
+        };
         LeaseMoved { attempts: u32, last: String }
             as { attempts, last }
             => "lease_moved", Unavailable, |formatter| {

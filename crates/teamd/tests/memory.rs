@@ -409,6 +409,27 @@ fn collect_reads_no_archived_memory_md_that_is_a_link_naming_it_and_nothing_it_p
 }
 
 #[test]
+fn collect_names_an_archived_memory_md_that_is_there_but_cannot_be_read_and_none_that_is_not_there()
+{
+    let home = Home::new(&[
+        opened("T7"),
+        ticket_added("T7", "03"),
+        ticket_added("T7", "04"),
+    ]);
+    fs::create_dir_all(home.records().join("tasks/T7/scratch--03/memory.md"))
+        .expect("a directory where the file goes");
+    fs::create_dir_all(home.records().join("tasks/T7/scratch--04")).expect("the archive");
+    let served = home.serve();
+    let answer = served.collect(&[]).expect("collected");
+    assert_eq!(answer.opened, Vec::<String>::new());
+    assert_eq!(
+        answer.unread,
+        ["tasks/T7/scratch--03/memory.md: it cannot be read, so no memory of it is proposed"]
+    );
+    assert!(home.events("proposal-proposed").is_empty());
+}
+
+#[test]
 fn approve_scans_and_files_a_fact_and_a_rule_only_with_rule_and_refuses_a_name_filed_already() {
     let (home, served) = collected();
     let refused = served.approve(RULE_ID, false).expect_err("a rule");

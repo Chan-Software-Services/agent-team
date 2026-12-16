@@ -350,10 +350,11 @@ pub fn plan(
         let last = notice.reminded.as_deref().or(notice.posted.as_deref());
         if let (Some(minutes), Some(last)) = (judging.remind_minutes, last)
             && let (Some(at), Some(last)) = (Time::parse(now), Time::parse(last))
-            && at.seconds() - last.seconds()
-                >= i64::try_from(minutes)
-                    .unwrap_or(i64::MAX)
-                    .saturating_mul(60)
+            && (last.ahead_of(at)
+                || at.seconds() - last.seconds()
+                    >= i64::try_from(minutes)
+                        .unwrap_or(i64::MAX)
+                        .saturating_mul(60))
         {
             plan.actions.push(Action {
                 act: Do::Remind,
