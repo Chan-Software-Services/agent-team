@@ -1006,6 +1006,42 @@ awaiting() {
     '[["proj","feat/T1-x-fresh"],["lib","feat/T1-lib"]]'
 }
 
+@test "replaced_by gives the branch replacing a PR from its branch-renamed until the next pr event of that repository" {
+  local one=https://github.com/o/proj/pull/1 two=https://github.com/o/proj/pull/2 other=https://github.com/o/lib/pull/3
+  local events='{"event": "pr", "url": "'$one'", "head": "a1b2c3d"}
+{"event": "branch-renamed", "project": "proj", "branch": "feat/T1-v2", "replaces": "'$one'/"}'
+  local lib=(jq -L "$REPO_ROOT/bin/lib" -sc)
+  replaced() { "${lib[@]}" 'include "ledger"; include "upcast"; map({task: "T1"} + .) | replaced_by($u)' --arg u "$1"; }
+  assert_equal "$(replaced "$one" <<<"$events")" '"feat/T1-v2"'
+  assert_equal "$(replaced "${one}/" <<<"$events")" '"feat/T1-v2"'
+  assert_equal "$(replaced "$two" <<<"$events")" 'null'
+  # A pr of another repository does not end it.
+  events+=$'\n''{"event": "pr", "url": "'$other'", "head": "b1b2b3b"}'
+  assert_equal "$(replaced "$one" <<<"$events")" '"feat/T1-v2"'
+  # The new PR's report, a pr of the same repository, ends it.
+  events+=$'\n''{"event": "pr", "url": "'$two'", "head": "c1c2c3c"}'
+  assert_equal "$(replaced "$one" <<<"$events")" 'null'
+  assert_equal "$(replaced "$two" <<<"$events")" 'null'
+}
+
+@test "replaced_by_pr gives the PR a new PR replaces, still after the new PR's report, and null for the old PR itself or after a third" {
+  local one=https://github.com/o/proj/pull/1 two=https://github.com/o/proj/pull/2 three=https://github.com/o/proj/pull/3 other=https://github.com/o/lib/pull/4
+  local events='{"event": "pr", "url": "'$one'", "head": "a1b2c3d"}
+{"event": "branch-renamed", "project": "proj", "branch": "feat/T1-v2", "replaces": "'$one'/"}'
+  local lib=(jq -L "$REPO_ROOT/bin/lib" -sc)
+  replaces() { "${lib[@]}" 'include "ledger"; include "upcast"; map({task: "T1"} + .) | replaced_by_pr($u)' --arg u "$1"; }
+  assert_equal "$(replaces "$two" <<<"$events")" "\"$one/\""
+  assert_equal "$(replaces "$one" <<<"$events")" 'null'
+  assert_equal "$(replaces "$other" <<<"$events")" 'null'
+  # The new PR's own report does not end it for that PR: a rerun still finds the old one.
+  events+=$'\n''{"event": "pr", "url": "'$two'", "head": "c1c2c3c"}'
+  assert_equal "$(replaces "$two" <<<"$events")" "\"$one/\""
+  # A third PR of the repository does: the replacement was handed over before it.
+  events+=$'\n''{"event": "pr", "url": "'$three'", "head": "d1d2d3d"}'
+  assert_equal "$(replaces "$two" <<<"$events")" 'null'
+  assert_equal "$(replaces "$three" <<<"$events")" 'null'
+}
+
 @test "ticket worktrees: each is keyed by project and ticket, so a move, rename or return touches only its own" {
   local events='{"event": "opened", "project": "proj", "branch": "feat/T1-x", "worktree": "/w/1", "path": "feature"}
 {"event": "worktree-added", "project": "lib", "branch": "feat/T1-lib", "worktree": "/w/2"}

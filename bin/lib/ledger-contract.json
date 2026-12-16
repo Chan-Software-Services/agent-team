@@ -1001,12 +1001,13 @@
         "team-log",
         "teamd"
       ],
-      "about": "the task's branch in project is branch from now on, as when the gate rewrote the remote branch and the builder carried its commits to a new one; the latest opened, worktree-added or branch-renamed of the project names the task's branch there",
+      "about": "the task's branch in project is branch from now on, as when the gate rewrote the remote branch and the builder carried its commits to a new one; the latest opened, worktree-added or branch-renamed of the project names the task's branch there; replaces, the url of the task's PR the branch's PR will replace while it stays open, makes a pass on the branch's head a pass with no PR until the task's next pr in that repository",
       "required": {
         "project": "string",
         "branch": "string"
       },
       "optional": {
+        "replaces": "string",
         "report_id": "string",
         "report_kind": [
           "question",
