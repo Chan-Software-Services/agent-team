@@ -162,7 +162,7 @@ builder_launch() {
 
 @test "a small or bug task builds from its open, a research, retro or architecture task plans, and a path the table lacks plans" {
   local path want
-  for path in small:building bug:building research:planning retro:planning architecture:planning feature:planning other:planning; do
+  for path in small:building bug:building research:planning retro:planning architecture:planning feature:planning optimize:planning other:planning; do
     events=()
     opened "${path%%:*}"
     want=${path#*:}
@@ -171,7 +171,7 @@ builder_launch() {
   done
   # Each path but the last is a row of the table's paths, the last planning by the table's default.
   assert_equal "$(jq -r '.paths | to_entries | map("\(.key):\(.value.start)") | join(" ")' "$REPO_ROOT/bin/lib/lifecycle.json")" \
-    "feature:planning bug:building small:building research:planning retro:planning architecture:planning topic:planning"
+    "feature:planning bug:building small:building research:planning retro:planning architecture:planning topic:planning optimize:planning"
 }
 
 @test "a builder's report of review-ready or merged puts the task in review, and no other done does" {
@@ -774,8 +774,8 @@ refusal() {
 
 @test "launch_refusal waits for a plan only on a path whose paths row says plan any or daniel" {
   local path
-  # Only the feature path waits, whatever phase the table starts the others in.
-  assert_equal "$(jq -r '.paths | to_entries | map(select(.value.plan != "none") | .key) | join(" ")' "$REPO_ROOT/bin/lib/lifecycle.json")" feature
+  # Only the feature and optimize paths wait, whatever phase the table starts the others in.
+  assert_equal "$(jq -r '.paths | to_entries | map(select(.value.plan != "none") | .key) | join(" ")' "$REPO_ROOT/bin/lib/lifecycle.json")" "feature optimize"
   for path in bug small research retro architecture topic; do
     events=()
     opened "$path"
@@ -1089,4 +1089,31 @@ refusal() {
   assert_equal "$(fold_read 'lifecycle.parks | map(.ticket)')" '[null]'
   on launch '{role: "builder", session: "b6", worktree: "/w/1", toolkits: [], brief: "brief-build-06"}'
   assert_equal "$(fold_read lifecycle.parks)" '[]'
+}
+
+@test "an optimize task leaves planning only on Daniel's plan-approved, in the jq fold" {
+  opened optimize
+  assert_equal "$(fold_read 'phase')" planning
+  assert_equal "$(refusal builder)" "T1 is a optimize task with no approved plan (no plan-approved), so it takes no builder yet"
+  assert_equal "$(refusal reviewer)" "T1 is a optimize task with no approved plan (no plan-approved), so it takes no reviewer yet"
+  # An append of a coordinator's plan-approved is refused, Daniel's is not.
+  assert_equal "$(problems plan-approved '{by: "coordinator"}')" \
+    "T1 is an optimize task, whose plan only Daniel approves: ask them with team ask T1 plan --file <question>, then team-log T1 plan-approved by=Daniel ask=<id> message=<id>"
+  assert_equal "$(problems plan-approved '{by: "Daniel"}')" ""
+  # A builder launch, a ticket-done and a pr leave the task in planning.
+  on launch '{role: "builder", session: "b1", ticket: "01"}'
+  assert_equal "$(fold_read 'phase')" planning
+  on ticket-done '{role: "builder", session: "b1", ticket: "01"}'
+  assert_equal "$(fold_read 'phase')" planning
+  on pr '{url: "https://github.com/o/p/pull/1", head: "abc1234"}'
+  assert_equal "$(fold_read 'phase')" planning
+  # Daniel's plan-approved moves it to building, and a builder is then taken.
+  on plan-approved '{by: "Daniel"}'
+  assert_equal "$(fold_read 'phase')" building
+  assert_equal "$(refusal builder)" ""
+}
+
+@test "a feature task takes a coordinator's plan-approved, in the jq fold" {
+  opened feature
+  assert_equal "$(problems plan-approved '{by: "coordinator"}')" ""
 }

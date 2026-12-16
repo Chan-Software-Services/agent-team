@@ -304,6 +304,13 @@ pub static TABLE: Table = Table {
             Deliverable::Answer,
             false,
         ),
+        path_row(
+            "optimize",
+            Phase::Planning,
+            PlanRule::Daniel,
+            Deliverable::PrWithProof,
+            false,
+        ),
     ],
     phases: Phase::ALL,
     default: DefaultRow {
@@ -966,7 +973,9 @@ impl Table {
             merged: old.is_some_and(|old| same(&old.url, url) && old.merged),
             verdict,
         });
-        state.review_phase(ts, self.phases);
+        if !state.waits_in_planning() {
+            state.review_phase(ts, self.phases);
+        }
     }
 
     fn ask(&self, state: &mut LifecycleState, event: &Value, ts: &Value, index: u64) {
@@ -1194,6 +1203,15 @@ impl Table {
                 }
                 Some(_) => {}
             }
+        }
+        if kind == "plan-approved"
+            && text(get(event, "by")) != "Daniel"
+            && let Value::String(path) = &state.path
+            && TABLE
+                .path(path)
+                .is_some_and(|row| row.plan == PlanRule::Daniel)
+        {
+            problems.push(daniel_only_refusal(&task, path));
         }
         if kind == Launch::KIND {
             let ticket = launch_ticket(get(event, "ticket"), get(event, "brief"))
@@ -1645,11 +1663,20 @@ impl LifecycleState {
         }
     }
 
+    /// A task waits in planning on a path whose plan only Daniel approves (`plan` daniel): a launch, a
+    /// ticket-done and a pr leave it there until their plan-approved.
+    fn waits_in_planning(&self) -> bool {
+        self.phase == Phase::Planning
+            && self.approval != Some(Approval::Approved)
+            && matches!(&self.path, Value::String(path) if TABLE.path(path).is_some_and(|row| row.plan == PlanRule::Daniel))
+    }
+
     fn builds_again(&self) -> bool {
         matches!(
             self.phase,
             Phase::Planning | Phase::MergedPart | Phase::Merged
         ) && self.approval != Some(Approval::Withdrawn)
+            && !self.waits_in_planning()
     }
 
     fn verdict(&self, head: &Value) -> Value {
@@ -1778,6 +1805,19 @@ impl LifecycleState {
         }
         refusals
     }
+}
+
+/// The refusal of a plan approval that is not Daniel's, on a path whose `plan` is daniel (`path` is its name).
+#[must_use]
+pub fn daniel_only_refusal(task: &str, path: &str) -> String {
+    let article = if path.starts_with(['a', 'e', 'i', 'o', 'u']) {
+        "an"
+    } else {
+        "a"
+    };
+    format!(
+        "{task} is {article} {path} task, whose plan only Daniel approves: ask them with team ask {task} plan --file <question>, then team-log {task} plan-approved by=Daniel ask=<id> message=<id>"
+    )
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
