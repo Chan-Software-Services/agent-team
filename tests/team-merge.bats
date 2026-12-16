@@ -714,9 +714,15 @@ proj_moved() {
   refused "PR #5's body carries an attribution line: Generated with Claude Code; edit the body to drop it and run team-merge again"
   pr_field '.body = "Adds a check.\n\nCo-Authored-By: Claude <noreply@anthropic.com>\n"'
   refused "PR #5's body carries an attribution line: Co-Authored-By: Claude <noreply@anthropic.com>"
+  # The longer line Claude Code writes when it has session statistics, with and without its memories.
+  pr_field '.body = "Adds a check.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code) (42% 3-shotted by claude-opus-5-5, 2 memories recalled)\n"'
+  refused "PR #5's body carries an attribution line: 🤖 Generated with [Claude Code](https://claude.com/claude-code) (42% 3-shotted by claude-opus-5-5, 2 memories recalled)"
+  pr_field '.body = "Adds a check.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code) (42% 3-shotted by claude-opus-5-5)\n"'
+  refused "PR #5's body carries an attribution line: 🤖 Generated with [Claude Code](https://claude.com/claude-code) (42% 3-shotted by claude-opus-5-5)"
   local body
   for body in \
     'null' \
+    '"Adds a check.\n\nGenerated with Claude Code (see the docs) and more\n"' \
     '"Adds a check.\n\nA sentence that says it was generated with Claude Code, not a line of its own.\n"' \
     '"Adds a check.\n\nCo-Authored-By: Ada Lovelace <ada@example.com>\n"'; do
     pr_field ".body = $body"
