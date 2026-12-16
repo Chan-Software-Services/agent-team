@@ -662,6 +662,7 @@ mod tests {
             proposed: String::new(),
             priority: Number::from(2),
             size: "M".to_owned(),
+            path: None,
             after: Vec::new(),
             waits: None,
             named: Vec::new(),
