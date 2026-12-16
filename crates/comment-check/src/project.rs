@@ -37,6 +37,10 @@ impl Project {
         &self.root
     }
 
+    pub(crate) fn config(&self) -> &Config {
+        &self.config
+    }
+
     pub(crate) fn files_in_adr_dir(&self) -> Result<Vec<(String, PathBuf)>, Error> {
         let Some(adr_dir) = self.config.adr_dir() else {
             return Ok(Vec::new());
@@ -73,7 +77,7 @@ impl Project {
         }
     }
 
-    pub(crate) fn base(&self, rev: &str) -> Result<Option<Base>, Error> {
+    pub(crate) fn resolve(&self, rev: &str) -> Result<String, Error> {
         let named = format!("{rev}^{{commit}}");
         let resolved = git(
             &self.root,
@@ -90,12 +94,15 @@ impl Project {
                 "cannot resolve the base `{rev}`; fetch it (in CI, check out with fetch-depth: 0)"
             ))
         })?;
-        let commit = text(resolved)?;
-        let commit = commit.trim_end();
-        let Some(tip) = self.committed(commit, rev)? else {
+        Ok(text(resolved)?.trim_end().to_owned())
+    }
+
+    pub(crate) fn base(&self, rev: &str) -> Result<Option<Base>, Error> {
+        let commit = self.resolve(rev)?;
+        let Some(tip) = self.committed(&commit, rev)? else {
             return Ok(None);
         };
-        let forked_from = match self.merge_base(commit) {
+        let forked_from = match self.merge_base(&commit) {
             Some(forked) if forked != commit => self.committed(&forked, rev)?,
             _ => None,
         };
@@ -236,7 +243,7 @@ impl Project {
         }
     }
 
-    fn listed_files(&self) -> Result<BTreeSet<OsString>, Error> {
+    pub(crate) fn listed_files(&self) -> Result<BTreeSet<OsString>, Error> {
         let listed = git(
             &self.root,
             &[
@@ -269,7 +276,7 @@ fn counted_comments(file: &Path, language: &Language) -> Result<Option<Vec<Comme
     })
 }
 
-fn git(directory: &Path, arguments: &[&str]) -> Result<Vec<u8>, Error> {
+pub(crate) fn git(directory: &Path, arguments: &[&str]) -> Result<Vec<u8>, Error> {
     let output = Command::new("git")
         .args(arguments)
         .current_dir(directory)
@@ -285,16 +292,16 @@ fn git(directory: &Path, arguments: &[&str]) -> Result<Vec<u8>, Error> {
     Ok(output.stdout)
 }
 
-fn nul_separated(listed: &[u8]) -> impl Iterator<Item = &[u8]> {
+pub(crate) fn nul_separated(listed: &[u8]) -> impl Iterator<Item = &[u8]> {
     listed
         .split(|byte| *byte == 0)
         .filter(|field| !field.is_empty())
 }
 
-fn lossy(path: &[u8]) -> String {
+pub(crate) fn lossy(path: &[u8]) -> String {
     String::from_utf8_lossy(path).into_owned()
 }
 
-fn text(bytes: Vec<u8>) -> Result<String, Error> {
+pub(crate) fn text(bytes: Vec<u8>) -> Result<String, Error> {
     String::from_utf8(bytes).map_err(|why| Error::new(format!("git printed no UTF-8: {why}")))
 }

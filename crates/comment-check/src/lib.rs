@@ -11,6 +11,7 @@ mod listing;
 mod project;
 mod source;
 mod vue;
+mod width;
 
 use std::path::Path;
 
@@ -18,6 +19,7 @@ pub use baseline::Violation;
 pub use describes::{Unresolved, resolve};
 pub use error::Error;
 pub use listing::Listing;
+pub use width::Finding;
 
 use baseline::{Base, Baseline};
 use listing::ListedFile;
@@ -92,6 +94,21 @@ pub fn list(directory: &Path, paths: &[String]) -> Result<Listing, Error> {
         }
     }
     Ok(listing)
+}
+
+pub fn width(
+    directory: &Path,
+    paths: &[String],
+    staged: bool,
+    base: Option<&str>,
+) -> Result<Vec<Finding>, Error> {
+    let project = Project::discover(directory)?;
+    let under = paths
+        .iter()
+        .map(|path| project.root_relative(path))
+        .collect::<Result<Vec<_>, _>>()?;
+    let wanted = |path: &str| under.is_empty() || under.iter().any(|above| is_within(path, above));
+    width::judge(&project, wanted, staged, base)
 }
 
 fn base_at(project: &Project, rev: Option<&str>) -> Result<Option<Base>, Error> {

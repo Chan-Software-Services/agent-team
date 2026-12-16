@@ -20,3 +20,4 @@ mod script;
 mod selection;
 mod support;
 mod vue;
+mod width;
