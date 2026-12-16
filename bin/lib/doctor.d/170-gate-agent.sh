@@ -8,9 +8,9 @@
 #               model on the loopback, so no model is called): the installed wrapper, loading this
 #               checkout's opencode-guard/, must pass an allowed shell call and refuse a denied one
 #               with command-guard's error, which an opencode that runs none of the plugin's hooks
-#               fails. agent: claude: claude installed (the
-#               tool claude line), and agent_args_override.claude carrying --setting-sources with
-#               sources that leave out user, and --strict-mcp-config, so the gate's claude loads
+#               fails. agent: claude: claude installed (the tool claude line), and
+#               agent_args_override.claude carrying --setting-sources with sources that leave out
+#               user, and --strict-mcp-config, so the gate's claude loads
 #               none of Daniel's user settings (their hooks, the Discord plugin, Remote Control) and
 #               none of their MCP servers, and --settings naming a file whose attribution.commit is
 #               empty (bin/lib/gate-claude-settings.json), since the user settings are what turn

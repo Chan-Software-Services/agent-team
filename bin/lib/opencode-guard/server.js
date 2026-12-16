@@ -22,9 +22,15 @@
 //   cannot decide refuses.
 // - execute, Code Mode's tool: refused, since the gate never ran Code Mode on OpenCode 1 and the
 //   guard cannot read what a Code Mode program runs; its agents run each command with the shell tool.
+// - automation_create, opencode_worktree_remove and opencode_session_move, tools OpenCode 2.5.1 adds
+//   to every agent: refused, since the first stores a shell command that OpenCode runs later with no
+//   hook before it, the second deletes a worktree's files and the third moves the session out of the
+//   directory command-guard judges from, none of which command-guard reads. The names are the ones
+//   the hook sees, a tool's namespace and name joined by "_" (effectiveName, packages/core/src/
+//   tool/runtime.ts at tag v2.5.1).
 // - any other tool passes.
 //
-// Checks: tool (named only on a Code Mode refusal), command (the call's input.command, a string),
+// Checks: tool (named only on a refusal of a tool), command (the call's input.command, a string),
 // guard (command-guard's run and its exit). Each refusal of the plugin's own ends with its checks
 // line, as a guard hook's does: "opencode-guard checks: tool; refused at tool:execute." for Code
 // Mode, "opencode-guard checks: command; could not decide at command." when the command is not a
@@ -65,6 +71,14 @@ function runGuard(input, env) {
   });
 }
 
+// The tools refused whole, by the name the hook sees, and why the agent is told.
+const refused = {
+  execute: "Code Mode's execute tool is off on the gate; run each command with the shell tool",
+  automation_create: "the automation_create tool is off on the gate, since it stores a command that runs later with no guard before it; run each command with the shell tool",
+  opencode_worktree_remove: "the opencode_worktree_remove tool is off on the gate, since it deletes files with no guard before it; the gate's agents remove no worktree",
+  opencode_session_move: "the opencode_session_move tool is off on the gate, since it moves the session out of the directory the guard judges from; the gate's agents stay in their worktree",
+};
+
 async function judgeShell(event, ctx) {
   const command = event.input?.command;
   if (typeof command !== "string") {
@@ -98,10 +112,8 @@ export default {
   async setup(ctx) {
     await ctx.tool.hook("execute.before", async (event) => {
       if (event.tool === "shell") return judgeShell(event, ctx);
-      if (event.tool === "execute") {
-        throw new Error(
-          `Blocked by opencode-guard: Code Mode's execute tool is off on the gate; run each command with the shell tool; a guardrail, so do not reach it another way.\nopencode-guard checks: tool; refused at tool:execute.`,
-        );
+      if (Object.hasOwn(refused, event.tool)) {
+        throw new Error(`Blocked by opencode-guard: ${refused[event.tool]}${suffix}\nopencode-guard checks: tool; refused at tool:${event.tool}.`);
       }
     });
   },

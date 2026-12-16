@@ -588,7 +588,7 @@ file_reasons() {
     bin/team-worker bin/claude-coordinator bin/claude-assistant bin/lib/launch.sh bin/lib/guarded \
     bin/lib/ledger-contract.json bin/lib/data-check bin/lib/records bin/lib/code bin/lib/command_rules.py \
     bin/lib/command_text.py bin/lib/outbound.py bin/lib/kill_rules.py bin/lib/delete_rules.py \
-    bin/lib/gate-claude-settings.json bin/lib/gate-rules.md bin/lib/opencode-gate bin/lib/opencode-guard/server.js bin/lib/confine.py \
+    bin/lib/gate-claude-settings.json bin/lib/gate-rules.md bin/lib/opencode-gate bin/lib/opencode-guard/server.js bin/lib/opencode-guard/package.json bin/lib/confine.py \
     bin/lib/confine-roots bin/lib/confine-writes bin/lib/broker_rules.py bin/lib/ledger-relay.sh bin/lib/confine-shell \
     bin/lib/confine-session bin/hooks/git/pre-push \
     bin/hooks/records-git/pre-commit settings/worker.json settings/reviewer.json coordinator.settings.json \

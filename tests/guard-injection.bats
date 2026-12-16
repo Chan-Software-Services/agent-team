@@ -110,8 +110,8 @@ judge_scanner() {
 
 # Run the hook input <payload> through the opencode gate's plugin as OpenCode 2's call of the same
 # tool, lower-cased (a Bash input as its shell tool), its input the input's tool_input and its
-# workdir the input's cwd, in the session's worktree, setting HOOK_STATUS (0 passed, 2 refused, else node's), HOOK_ERR (the
-# refusal's message) and HOOK_REPORT as run_hook does; it returns 1, running nothing, for a payload
+# workdir the input's cwd, in the session's worktree, setting HOOK_STATUS (0 passed, 2 refused,
+# else node's), HOOK_ERR (the refusal's message) and HOOK_REPORT as run_hook does; it returns 1, running nothing, for a payload
 # no opencode call can carry (not an object with a tool_name and a tool_input object):
 # run_plugin <payload>
 run_plugin() {

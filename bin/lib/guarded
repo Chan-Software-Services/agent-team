@@ -68,7 +68,7 @@ secrets .*\.(pem|key|p12|pfx)
 secrets (.*/)?[^/]*(secret|credential)[^/]*
 guardrails@own bin/team-(merge|checks|heavy|review-status|run-approved|worker|log|project)
 guardrails@own bin/claude-(coordinator|assistant|assistant-read)
-guardrails@own bin/lib/(guarded|ledger-contract\.json|lifecycle\.json|data-check|hook-paths|content-scan|content-scan\.sh|content-patterns\.json|records|code|command_rules\.py|command_text\.py|outbound\.py|kill_rules\.py|delete_rules\.py|session_records\.py|fence_rules\.py|gate-claude-settings\.json|gate-rules\.md|opencode-gate|opencode-guard/server\.js|confine\.py|confine-roots|confine-writes|broker_rules\.py|ledger-relay\.sh|confine-shell|confine-session|discord-channels)
+guardrails@own bin/lib/(guarded|ledger-contract\.json|lifecycle\.json|data-check|hook-paths|content-scan|content-scan\.sh|content-patterns\.json|records|code|command_rules\.py|command_text\.py|outbound\.py|kill_rules\.py|delete_rules\.py|session_records\.py|fence_rules\.py|gate-claude-settings\.json|gate-rules\.md|opencode-gate|opencode-guard/.*|confine\.py|confine-roots|confine-writes|broker_rules\.py|ledger-relay\.sh|confine-shell|confine-session|discord-channels)
 guardrails@own bin/hooks/.*
 guardrails@own settings/[^/]*\.json
 guardrails@own (coordinator|assistant|assistant-read)\.settings\.json

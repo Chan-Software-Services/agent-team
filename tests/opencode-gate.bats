@@ -111,7 +111,6 @@ EOF
   assert_equal "$output" ""
 }
 
-
 @test "the plugin refuses a shell call command-guard refuses, with its stderr, its checks line last, and the gate agent's suffix, even with a worker's role set" {
   AGENT_TEAM_ROLE=builder handle 'killall load-check-probe-no-such-process'
   assert_contains "$output" "refused: Blocked by command-guard: a kill by name or pattern (killall), "
@@ -192,9 +191,20 @@ EOF
   local refused="refused: Blocked by opencode-guard: Code Mode's execute tool is off on the gate; run each command with the shell tool; a guardrail, so do not reach it another way."
   run -0 node "$DRIVER" "$GUARD_DIR" "$WT" "$WT" execute '{"code":"await tool.call(\"shell\", {command: \"ls\"})"}'
   assert_equal "$output" "$refused"$'\nopencode-guard checks: tool; refused at tool:execute.'
-  for tool in read write edit glob grep task webfetch; do
+  for tool in read write edit glob grep task webfetch automation_list automation_delete opencode_worktree_list toString constructor; do
     run -0 node "$DRIVER" "$GUARD_DIR" "$WT" "$WT" "$tool" '{"filePath":"/etc/hosts"}'
     assert_equal "$output" passed
+  done
+}
+
+@test "the plugin refuses each tool OpenCode 2.5.1 adds that runs or deletes outside command-guard, with its checks line" {
+  local tool
+  for tool in automation_create opencode_worktree_remove opencode_session_move; do
+    run -0 node "$DRIVER" "$GUARD_DIR" "$WT" "$WT" "$tool" '{"command":"rm -rf /tmp/x"}'
+    [[ ${lines[0]} == "refused: Blocked by opencode-guard: the $tool tool is off on the gate, since "* ]]
+    [[ ${lines[0]} == *"; a guardrail, so do not reach it another way." ]]
+    assert_equal "${lines[1]}" "opencode-guard checks: tool; refused at tool:$tool."
+    assert_equal "${#lines[@]}" 2
   done
 }
 
