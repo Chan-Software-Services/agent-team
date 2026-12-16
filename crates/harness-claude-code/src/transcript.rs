@@ -52,7 +52,7 @@ struct Call {
     limit: Option<StallLimit>,
     since: String,
     at: f64,
-    subagent: bool,
+    agent: Option<String>,
 }
 
 #[derive(Default)]
@@ -63,6 +63,7 @@ struct Calls {
     call_of_task: BTreeMap<String, String>,
     stopped_tasks: BTreeMap<String, String>,
     ended: BTreeSet<String>,
+    ended_agents: BTreeSet<String>,
 }
 
 impl Calls {
@@ -136,14 +137,22 @@ fn transcript_paths(projects: &Path, session_id: &str) -> Vec<PathBuf> {
     own.chain(subagents).collect()
 }
 
-fn in_subagents(projects: &Path, path: &Path) -> bool {
+fn subagent_id(projects: &Path, path: &Path) -> Option<String> {
     let tail = path
         .as_os_str()
         .as_bytes()
         .get(projects.as_os_str().len()..)
         .unwrap_or_default();
-    tail.windows(b"/subagents/".len())
+    if !tail
+        .windows(b"/subagents/".len())
         .any(|window| window == b"/subagents/")
+    {
+        return None;
+    }
+    let stem = path.file_stem().and_then(|stem| stem.to_str());
+    Some(stem.map_or_else(String::new, |stem| {
+        stem.strip_prefix("agent-").unwrap_or(stem).to_owned()
+    }))
 }
 
 fn truthy(value: &Value) -> bool {
@@ -275,7 +284,7 @@ fn each_line(
     }
 }
 
-fn read_line(raw: &[u8], started: f64, subagent: bool, calls: &mut Calls) {
+fn read_line(raw: &[u8], started: f64, agent: Option<&str>, calls: &mut Calls) {
     let names_a_call = |needle: &[u8]| raw.windows(needle.len()).any(|window| window == needle);
     if !names_a_call(b"tool_use") && !names_a_call(b"tool-use-id") {
         return;
@@ -316,7 +325,7 @@ fn read_line(raw: &[u8], started: f64, subagent: bool, calls: &mut Calls) {
                     limit: command.and_then(StallLimit::of),
                     since: since.to_owned(),
                     at,
-                    subagent,
+                    agent: agent.map(str::to_owned),
                 },
             );
         } else if kind == Some("tool_result")
@@ -332,6 +341,11 @@ fn read_line(raw: &[u8], started: f64, subagent: bool, calls: &mut Calls) {
                 }
             } else {
                 calls.ended.insert(id.clone());
+                if field("status").and_then(Value::as_str) == Some("completed")
+                    && let Some(agent) = field("agentId").and_then(Value::as_str)
+                {
+                    calls.ended_agents.insert(agent.to_owned());
+                }
                 if let Some(task) = field("task_id").and_then(Value::as_str) {
                     calls.stopped_tasks.insert(id.clone(), task.to_owned());
                 }
@@ -348,13 +362,13 @@ fn read_line(raw: &[u8], started: f64, subagent: bool, calls: &mut Calls) {
 fn read_calls(
     path: &Path,
     started: f64,
-    subagent: bool,
+    agent: Option<&str>,
     longest: usize,
     time_left: &TimeLeft<'_>,
     calls: &mut Calls,
 ) -> Result<(), Error> {
     each_line(path, longest, time_left, |raw| {
-        read_line(raw, started, subagent, calls);
+        read_line(raw, started, agent, calls);
     })
 }
 
@@ -496,8 +510,10 @@ pub fn activity(
     let mut paths = Vec::new();
     let mut newest: Option<f64> = None;
     for path in transcript_paths(projects, session_id) {
-        let Ok(modified) = fs::metadata(&path).and_then(|metadata| metadata.modified()) else {
-            continue;
+        let modified = match fs::metadata(&path).and_then(|metadata| metadata.modified()) {
+            Ok(modified) => modified,
+            Err(error) if error.kind() == io::ErrorKind::NotFound => continue,
+            Err(error) => return Err(unavailable(FileAction::Read, &path, &error)),
         };
         let modified = epoch(modified);
         newest = Some(newest.map_or(modified, |newest| newest.max(modified)));
@@ -525,7 +541,7 @@ pub fn activity(
         read_calls(
             path,
             started,
-            in_subagents(projects, path),
+            subagent_id(projects, path).as_deref(),
             LONGEST_LINE,
             &time_left,
             &mut calls,
@@ -537,12 +553,18 @@ pub fn activity(
         mut by_id,
         background,
         ended,
+        ended_agents,
         ..
     } = calls;
     let mut running: Vec<(String, Call)> = order
         .into_iter()
         .filter(|id| !ended.contains(id))
         .filter_map(|id| by_id.remove(&id).map(|call| (id, call)))
+        .filter(|(_, call)| {
+            call.agent
+                .as_ref()
+                .is_none_or(|agent| !ended_agents.contains(agent))
+        })
         .collect();
     running.sort_by(|(_, one), (_, other)| one.at.total_cmp(&other.at));
     Ok(Some(Activity {
@@ -557,7 +579,7 @@ pub fn activity(
                     background: background.contains(&id),
                     since: call.since,
                     seconds: whole_seconds(now - call.at),
-                    subagent: call.subagent,
+                    subagent: call.agent.is_some(),
                 })
                 .collect(),
         ),
@@ -725,7 +747,7 @@ mod tests {
         let mut calls = Calls::default();
         let warnings = Warnings::default();
         tracing::subscriber::with_default(warnings.clone(), || {
-            read_calls(&path, 0.0, false, longest, &time_left, &mut calls).expect("the read");
+            read_calls(&path, 0.0, None, longest, &time_left, &mut calls).expect("the read");
         });
         assert_eq!(calls.order, ["toolu_1", "toolu_3"]);
         assert_eq!(warnings.0.load(Ordering::SeqCst), 1);
