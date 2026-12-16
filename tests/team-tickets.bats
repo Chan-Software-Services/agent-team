@@ -6,8 +6,9 @@
 # path outside scope.txt, two tickets that may build at once and share a path, and a spec without
 # one ## Failure modes and assumptions section holding an item, a spec of the team's own project
 # without one ## Rust core section holding one (and one ## Standing text section when its scope.txt
-# names a role prompt), and a spec of a project with design_watch whose
-# worktree keeps docs/adr/ without one ## Design section holding one. The fixture tickets are T172's as
+# names a role prompt), a spec of a project with design_watch whose
+# worktree keeps docs/adr/ without one ## Design section holding one, and a spec of an optimize task
+# without one ## Metric and cost model section holding an item and a docs/proofs/ path. The fixture tickets are T172's as
 # planned (tests/fixtures/tickets-T172/), with no builder's ticks or notes, beside a stand-in
 # spec.md holding that section, and a small set with Touches: lines, its scope.txt and spec.md
 # (tests/fixtures/tickets-touches/); each test's ledger says which are done.
@@ -808,4 +809,46 @@ team-tickets: $wt2/.work/task/scope.txt:3: bin/team-c is in no ticket's Touches:
     grep -A1 -xF -- "$rust" "$output" | tail -n 1 | grep -qxF -- "$standing" ||
       { echo "$template lacks the Standing text line after the Rust core line" >&2; cat "$output" >&2; return 1; }
   done
+}
+
+@test "--check holds an optimize task's spec to one ## Metric and cost model section naming a docs/proofs/ path, and asks nothing of a feature spec" {
+  local section="## Metric and cost model" spec=$task_dir/spec.md
+  local clean="T172: 19 tickets, every Blocked by:, Waits for:, Phase:, Touches: and Parallel: line well-formed, and the spec's failure modes section present, and the Metric and cost model section of an optimize task"
+  local holds="what the section holds: the metric (what is counted and in what unit), the cost model (the model the bound is proved under), the code the proof covers and the proof doc's path under docs/proofs/ in a code span"
+  # A feature spec is asked nothing, with or without the section.
+  run_bin -0 --separate-stderr team-tickets T172 --check
+  [[ $output != *"Metric and cost model"* ]]
+  event T172 opened "$(jq -cn --arg wt "$wt" '{project: "proj", path: "optimize", type: "perf", title: "toil",
+    branch: "feat/T172-toil", base: "dev", base_sha: "aba9d074", worktree: $wt, message: "1", channel: "2"}')" 2026-11-01T11:00:00Z
+  # Missing: the section only in prose or in a fence, or as a level-3 heading.
+  spec_file "$spec" "### Metric and cost model" "" "- steps" "" "The ## Metric and cost model section is required." '```' "$section" "- in the fence" '```'
+  run_bin -1 --separate-stderr team-tickets T172 --check
+  assert_equal "$stderr" "team-tickets: $spec: no $section section: an optimize task's spec says $holds"
+  # A second section is named at its line, after the first.
+  spec_file "$spec" "$section" "" '- steps, in `docs/proofs/a.md`' "" "$section" "" '- again, in `docs/proofs/b.md`'
+  run_bin -1 --separate-stderr team-tickets T172 --check
+  assert_equal "$stderr" "team-tickets: $spec:7: a second $section section (the first is line 3)"
+  # An empty one: prose, a none line (no answer here), or nothing before the next heading.
+  local body
+  for body in "" "Nothing here." "none" "-"; do
+    spec_file "$spec" "$section" "" "$body"
+    run_bin -1 --separate-stderr team-tickets T172 --check
+    assert_equal "$stderr" "team-tickets: $spec:3: the $section section is empty: list $holds"
+  done
+  # A list with no docs/proofs/ path in a code span: a bare path, or another directory's.
+  for body in "- steps, in docs/proofs/a.md" '- steps, in `docs/adr/a.md`' '- steps, in `docs/proofs/`'; do
+    spec_file "$spec" "$section" "" "$body"
+    run_bin -1 --separate-stderr team-tickets T172 --check
+    assert_equal "$stderr" "team-tickets: $spec:3: the $section section names no docs/proofs/ path: name the proof doc the plan will write in a code span, as \`docs/proofs/<name>.md\`"
+  done
+  # A good one, in any case, with the path in a later line or a later item.
+  spec_file "$spec" "## METRIC and cost MODEL  " "" "- steps counted per call, in calls" "- the proof: \`docs/proofs/steps.md\`"
+  run_bin -0 --separate-stderr team-tickets T172 --check
+  assert_equal "$output" "$clean"
+  # Another path's task, whose later opened line is a feature's, is asked nothing again.
+  event T172 opened "$(jq -cn --arg wt "$wt" '{project: "proj", path: "feature", type: "feat", title: "toil",
+    branch: "feat/T172-toil", base: "dev", base_sha: "aba9d074", worktree: $wt}')" 2026-11-01T12:00:00Z
+  spec_file "$spec"
+  run_bin -0 --separate-stderr team-tickets T172 --check
+  [[ $output != *"Metric and cost model"* ]]
 }
