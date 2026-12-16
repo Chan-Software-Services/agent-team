@@ -670,7 +670,7 @@ The capabilities report is what an adapter says it cannot do, so a weaker adapte
 The plan's usage windows are the provider port's, not the harness's.
 
 The guard input contract is the team's own documented format: `tool_name`, `tool_input`, `cwd`, `session_id` and `hook_event_name`, with the role and the task in the environment.
-Each harness's hook entry is an adapter of it; `bin/lib/opencode-guard.js` already renders a bash call into its `tool_name`, `tool_input` and `cwd`, with no role or task.
+Each harness's hook entry is an adapter of it; `bin/lib/opencode-guard/` already renders an OpenCode 2 shell call into its `tool_name`, `tool_input` and `cwd`, with no role or task.
 
 The launch's built-in MCP servers are one table in `team-model`: `team mcp` for every work session, and CodeGraph's read-only server, always loaded, for a planner, builder or reviewer whose worktree holds a built index, both rendered by the adapter's render-config (H264) (H265).
 The search reminder is the adapter's hook `team hook codegraph-reminder`, which adds a line to a recursive search of an indexed worktree, refuses nothing, and passes on any failure, a stale binary included.
@@ -697,7 +697,7 @@ At each poll of the session list, `teamd` tells the live coordinator session "T<
 The notice is built from the ledger's record and carries none of the worker's own text, since it arrives as a turn in the coordinator's session: its id is checked again against the strict shape above, its kind is one of the `report` tool's fourteen, its name is the launch event's for the record's task and session, and `from <name>` is left out when no launch has them; the command is the one that takes a recorded report on, built from the record's id and its `review`.
 At each start on a machine that holds the lease or where no lease is known yet, and otherwise once it takes the lease, the reconciler takes each claim a crash left standing by `team_core::effects::check` of its kind: a `session-send` is sent again when the ledger still owes its notice and is settled `failed` when it does not, and a ledger line naming a kind no `EffectKind` variant names is settled `failed` and logged.
 
-- **Adapters**: `harness-claude-code` now, one process per session; `harness-opencode` once step 5c moves the launch into the engine, one server per task; the gate already runs OpenCode behind `opencode-guard.js`.
+- **Adapters**: `harness-claude-code` now, one process per session; `harness-opencode` once step 5c moves the launch into the engine, one server per task; the gate already runs OpenCode 2 behind `opencode-guard/`.
 - **The fake**: scripted sessions that take a launch, answer a list and replay a transcript.
 - **The contract tests**: every operation, and with them the guard contract (a refusal blocks the call, and a guard that fails or hangs blocks it) and a permission answer reaching its request and no other.
   T737's add: a session's tool calls come in transcript order, its subagents' after and flagged, a session with no transcript is none, and the context at its end is its last usage's sum.
@@ -1344,8 +1344,8 @@ A row added for a path or a kind the tables lack follows the first line of this 
 | `bin/lib/lifecycle.json` | `team-model` | `none` | 2 | Generated from team-model's lifecycle table (`teamd generate lifecycle`), held by a drift test |
 | `bin/lib/nightly-suite` | `teamd` | `platform`, `clock` | 5c | The MacBook's nightly bats run and its item |
 | `bin/lib/opencode-gate` | `stays` | `none` | - | The gate's opencode wrapper |
-| `bin/lib/opencode-guard.js` | `harness-opencode` | `harness` | after 5c | A first, partial adapter of the guard input contract (a bash call's `tool_name`, `tool_input` and `cwd`), today the gate's alone |
-| `bin/lib/opencode-probe.mjs` | `harness-opencode` | `harness` | after 5c | The doctor's proof, through the gate's OpenCode on a fake model, that `opencode-guard.js` still refuses a denied call |
+| `bin/lib/opencode-guard/` | `harness-opencode` | `harness` | after 5c | A first, partial adapter of the guard input contract (an OpenCode 2 shell call's `tool_name`, `tool_input` and `cwd`), today the gate's alone |
+| `bin/lib/opencode-probe.mjs` | `harness-opencode` | `harness` | after 5c | The doctor's proof, through the gate's OpenCode 2 on a fake model, that `opencode-guard/` still refuses a denied shell call |
 | `bin/lib/outbound.py` | `retires` | `harness` | 8 | On Linux, where what a session sends out is a known gap; macOS keeps it until its confinement is decided |
 | `bin/lib/platform.sh` | `retires` | `platform` | 8 | Rust needs no GNU tools on macOS |
 | `bin/lib/post-checks` | `team-guard` | `none` | 8 | A worker's post's place and address rules, which `teamd` runs until `team-guard` takes them |

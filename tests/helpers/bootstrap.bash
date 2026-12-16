@@ -64,6 +64,8 @@ done
 EOF
   stub_script npm <<'EOF'
 source "$REPO_ROOT/tests/helpers/doctor.bash"
+# An uninstall of a package the machine may not hold (OpenCode 1's) removes nothing here.
+[[ $1 == uninstall && $2 == -g ]] && exit 0
 [[ $1 == install && $2 == -g ]] || { echo "npm stub: unplanned call: $*" >&2; exit 1; }
 installed_from "npm install -g " "$3"
 EOF

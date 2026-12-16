@@ -85,12 +85,12 @@
     {
       "name": "opencode",
       "version_cmd": "opencode --version",
-      "version_pattern": "^([0-9]+\\.[0-9]+\\.[0-9]+)",
-      "pin": "1.18.30",
-      "note": "Held below 2: OpenCode 2 runs no plugin written for 1, so bin/lib/opencode-guard.js needs its port to V2's tool hook first, and team-doctor's gate-agent probe (bin/lib/opencode-probe.mjs) passing on the new version before this pin moves.",
+      "version_pattern": "^opencode v([0-9]+\\.[0-9]+\\.[0-9]+)",
+      "pin": "2.5.1",
+      "note": "The guard plugin (bin/lib/opencode-guard/) and the gate-agent probe (bin/lib/opencode-probe.mjs) are written against OpenCode 2.5.1's plugin API and run output, so a pin move reruns the probe on the new version first. OpenCode 1's npm package, opencode-ai, is removed by the install: both packages own the opencode link.",
       "source": {
-        "arch": "npm install -g opencode-ai@1.18.30",
-        "macos": "npm install -g opencode-ai@1.18.30"
+        "arch": "npm uninstall -g opencode-ai && npm install -g @opencode/cli@2.5.1",
+        "macos": "npm uninstall -g opencode-ai && npm install -g @opencode/cli@2.5.1"
       }
     },
     {
