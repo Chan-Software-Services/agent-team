@@ -332,10 +332,13 @@
 #                     step's ("github: core/70/2026-11-16T07:27:14Z: kept for the digest"). A read
 #                     that fails, prints no reading or is stopped ("github: failed: gh api
 #                     rate_limit timed out after 20 s", "gh api rate_limit on the worker login
-#                     <name>: ..." for the worker login's), a bin/lib/worker-login that is not one
-#                     login=<name> line, a worker login named but not on this machine and a
-#                     judging that fails each fail the step, never the run, the other login's reading still written and
-#                     judged, so 12 runs in a row are the step-github alert. Like every step on the
+#                     <name>: ..." for the worker login's), a worker login named but not on this
+#                     machine and a judging that fails each fail the step, never the run, the
+#                     other login's reading still written and judged, so 12 runs in a row are the
+#                     step-github alert. A bin/lib/worker-login that is not one login=<name> line
+#                     is no such failure: the lease step reads it first and fails, which ends the
+#                     run before this step, and this step's own refusal of it is met only when
+#                     the file changes between the two steps. Like every step on the
 #                     holder, it makes no read on a run that is offline, fenced or off the lease.
 #              tmp    On the holder, after the github step, every run, with no setting: team-janitor
 #                     tmp, which removes the team's stale leftovers from /tmp and /var/tmp and keeps
@@ -1508,9 +1511,10 @@ def github_text($t):
 # that login's budget.json (bin/lib/github-api.sh's gh_use_login), and each crossing of 70% or 90% of
 # an hour's limit a notice of the github source, judged by teamd with no holding as the quota's are,
 # kept for the posted digest, never posted, and closed when its reset passes. A read that fails or
-# is stopped, a bin/lib/worker-login that is not one login=<name> line, a worker login named but
-# not on this machine and a judging that fails fail the step alone, never the run; the other
-# login's reading is still written and judged.
+# is stopped, a worker login named but not on this machine and a judging that fails fail the step
+# alone, never the run; the other login's reading is still written and judged. A bin/lib/worker-login
+# that is not one login=<name> line fails the lease step first, which ends the run before this step,
+# so the step's own refusal of it is met only when the file changes between the two.
 github_step() {
   local why='' clock readings='[]' on_login account='' problem out unlogged session_dir=$GITHUB_API_DIR
   local resource limit remaining used reset spenders kept wanted

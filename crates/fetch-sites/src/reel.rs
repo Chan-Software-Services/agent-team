@@ -9,7 +9,7 @@ use team_fetch::failure::{ChromeWas, Failure};
 use team_fetch::fetcher::{Capability, Fetcher};
 use team_fetch::link::{Host, Kind, Link, Place};
 use team_fetch::moment::Look;
-use team_fetch::record::{Fetched, Missing};
+use team_fetch::record::Fetched;
 use team_fetch::text::Text;
 use team_platform::Platform;
 
@@ -19,9 +19,11 @@ use crate::frames::{self, Looked, Looking};
 use crate::heard::Heard;
 use crate::hosts::Reach;
 use crate::page::{self, unless_it_ends};
+use crate::pictures::{self, Pictures};
 use crate::spacing::{Spaced, Spacing};
 use crate::speech::Speech;
 use crate::stage::{Ending, Runner, Runs};
+use crate::still::Stills;
 use crate::update::{self, Current};
 use crate::versions::Version;
 use crate::yt_dlp::{Head, Video, YtDlp, formats};
@@ -30,6 +32,7 @@ const SHARE_LIMIT: Duration = Duration::from_secs(60);
 const HOME: &str = "/";
 const LOGIN_PAGE: &str = "/accounts/login";
 const A_POST: &str = "https://www.instagram.com/p/";
+const NO_CAPTION: &str = "The post has no caption.";
 
 pub struct Reel<'a> {
     platform: &'a dyn Platform,
@@ -84,14 +87,34 @@ impl Fetcher for Reel<'_> {
                 let speech = Speech::new(self.platform, self.runner, &self.work);
                 Heard::of(&videos, &link, &mut yt_dlp, &speech, lacking)?
             };
+            let turned_away = matches!(
+                heard.failed,
+                Some(Failure::RateLimit { .. } | Failure::LoginWall { .. })
+            );
+            let pictures = if turned_away || !self.capabilities.decodes() {
+                Pictures::unread(pictures.len())
+            } else {
+                let stills = Stills::new(self.runner, &self.work);
+                Pictures::read(&pictures, &mut yt_dlp.runs, &stills)?
+            };
             let tools = heard.tools(&version);
             let text = [Some(head.description.as_str()), heard.speech.as_deref()]
                 .into_iter()
                 .flatten()
                 .collect::<Vec<_>>()
                 .join("\n\n");
-            let text = Text::read(&text)
-                .ok_or_else(|| heard.failed.unwrap_or(Failure::NothingReadable))?;
+            let text = match Text::read(&text) {
+                Some(text) => text,
+                None if !pictures.images.is_empty() => {
+                    Text::read(NO_CAPTION).ok_or(Failure::NothingReadable)?
+                }
+                None => {
+                    return Err(heard
+                        .failed
+                        .or(pictures.failed)
+                        .unwrap_or(Failure::NothingReadable));
+                }
+            };
             Ok(Fetched {
                 link,
                 kind: Kind::Reel,
@@ -101,17 +124,15 @@ impl Fetcher for Reel<'_> {
                 text,
                 source: if heard.speech.is_some() {
                     "yt-dlp audio"
+                } else if !pictures.images.is_empty() {
+                    pictures::SOURCE
                 } else {
                     "yt-dlp caption"
                 },
-                missing: heard
-                    .missing
-                    .into_iter()
-                    .chain((pictures > 0).then_some(Missing::Pictures(pictures)))
-                    .collect(),
+                missing: heard.missing.into_iter().chain(pictures.missing).collect(),
                 hosts: yt_dlp.runs.hosts,
                 tools,
-                images: Vec::new(),
+                images: pictures.images,
             })
         })
     }
@@ -305,7 +326,7 @@ fn is_login_wall(link: &Link) -> bool {
 
 struct Seen {
     videos: Vec<Video>,
-    pictures: usize,
+    pictures: Vec<Value>,
 }
 
 impl Seen {
@@ -320,7 +341,11 @@ impl Seen {
                 .into_iter()
                 .map(|(place, answer)| Video { place, answer })
                 .collect(),
-            pictures: if a_post { stills.len() } else { 0 },
+            pictures: if a_post {
+                stills.into_iter().map(|(_, still)| still).collect()
+            } else {
+                Vec::new()
+            },
         }
     }
 }

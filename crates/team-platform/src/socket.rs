@@ -112,10 +112,16 @@ fn replace_stale(path: &Path) -> Result<StdUnixListener, Error> {
     }
 }
 
+fn peer_unreadable(error: &io::Error) -> Error {
+    Error::from(PlatformReason::PeerUnreadable(format!(
+        "could not read the socket peer's credentials: {error}"
+    )))
+}
+
 pub fn peer(stream: &UnixStream) -> Result<Peer, Error> {
     let credentials = stream
         .peer_cred()
-        .map_err(|error| Error::from(PlatformReason::PeerUnreadable(error.to_string())))?;
+        .map_err(|error| peer_unreadable(&error))?;
     Ok(Peer {
         uid: credentials.uid(),
         gid: credentials.gid(),
@@ -128,9 +134,10 @@ pub struct Hangup(OwnedFd);
 
 impl Hangup {
     pub fn of(stream: &UnixStream) -> Result<Hangup, Error> {
-        let unreadable =
-            |error: io::Error| Error::from(PlatformReason::PeerUnreadable(error.to_string()));
-        let watched = stream.as_fd().try_clone_to_owned().map_err(unreadable)?;
+        let watched = stream
+            .as_fd()
+            .try_clone_to_owned()
+            .map_err(|error| peer_unreadable(&error))?;
         Ok(Hangup(watched))
     }
 
