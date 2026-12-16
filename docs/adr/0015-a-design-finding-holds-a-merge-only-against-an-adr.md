@@ -2,7 +2,7 @@
 layer: implementation
 kind: adr
 describes: [templates/briefs/review/, crates/teamd/src/findings.rs, bin/team-next]
-verified: 2026-12-12
+verified: 2026-12-16
 sources: [H313 Q3, H313 Q9, H313 Q11, H313 Q16, T713 Q1]
 status: accepted
 ---
@@ -14,9 +14,9 @@ A task that kept failing review went round after round with no way out but narro
 Holding every merge on design would stop the work, and letting design go unseen keeps the pile growing.
 
 Every reviewer asks one hard question of each change: does it add a special case where a design change would remove the class?
-A design finding holds the merge only when the change contradicts an accepted ADR; any other is a design note, which goes with the review's plain notes to the weekly architecture review.
+A design finding holds the merge only when the change contradicts an accepted ADR; any other is a design note, which is queued with the review's plain notes and, only in a project whose `design_watch` is true, held for the weekly architecture review.
 That review triages the notes: a design smell becomes a candidate for Daniel to pick, and the rest go into one follow-up task a week.
-A task that keeps failing review pauses at every third review with findings (its 3rd, 6th, 9th and on), or when the churn alarm fires, and the pause asks Daniel, offering a redesign beside narrowing, reverting and one more round.
+A PR that keeps failing review pauses its task at every third review with findings (the PR's 3rd, 6th, 9th and on, each PR counting from 0, as `CONTEXT.md`'s **Design pause** says), or when the churn alarm fires, and the pause asks Daniel, offering a redesign beside narrowing and one more round, and reverting the fix that widened only on churn.
 
 ## Consequences
 

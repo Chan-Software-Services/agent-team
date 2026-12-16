@@ -91,8 +91,9 @@
 # its kind, as many as it counts, and a sent_back naming a before one is refused, since such a note
 # is queued, never sent back. Its design, the numbers of the plain notes that name a design smell,
 # distinct whole numbers above 0 too, is refused naming one neither change nor before lists ("a
-# design note is a plain note of one scope"), and a sent_back naming one ("a design note goes to the
-# architecture review, never back to the builder"); a review with no design names none. A review
+# design note is a plain note of one scope"), and a sent_back naming one ("a design note is queued
+# with the notes of its review, held for the architecture review where design_watch is true for the
+# project, and never sent back to the builder"); a review with no design names none. A review
 # whose findings count no blocking, correctness, security or real-data finding counts only plain
 # notes, so it passes, its notes queued as the task's review-notes follow-up: a sent_back naming
 # any number is refused, and so is a verdict of findings, which is never rewritten to pass, since a
@@ -570,7 +571,7 @@ if [[ $event == review ]]; then
         | [$d[] | select(IN($plain[]) | not)] | unique | select(. != [])
         | "design names note\(if length == 1 then "" else "s" end) \(numbered), which neither change nor before lists: a design note is a plain note of one scope"),
       (select(($d | type) == "array" and ($s | type) == "array") | [$s[] | select(IN($d[]))] | unique | select(. != [])
-        | "sent_back names design note\(if length == 1 then "" else "s" end) \(numbered): a design note goes to the architecture review, never back to the builder"),
+        | "sent_back names design note\(if length == 1 then "" else "s" end) \(numbered): a design note is queued with the notes of its review, held for the architecture review where design_watch is true for the project, and never sent back to the builder"),
       ($w | arrays | [finding_numbers_problems] | select(. != [])
         | "widening lists the numbers of the findings in what the last fix added, each a whole number above 0, once:" + lines),
       also_before("widening"; $w),
