@@ -114,20 +114,24 @@ def reading_stacks_cpu($in):
 # A reading of the machine's load, from $in: {at (UTC, YYYY-MM-DDTHH:MM:SSZ), os, total and
 # available (memory, in bytes), cpus, procs ([{pid, ppid, kib (its memory in KiB: its
 # proportional set size on Linux where readable, else its resident set size), seconds (cumulative
-# CPU), cwd ("" when unreadable), cgroup ("" when unread)}]), paths (the team paths), stacks
+# CPU), cwd ("" when unreadable), cgroup ("" when unread), swap (its proportional swap in KiB,
+# absent as 0)}]), paths (the team paths), stacks
 # (team-stack ls --json's object, or null when Docker did not answer), previous (null, or
 # {seconds: the time since the previous snapshot, procs: {"<pid>": its CPU seconds then}})}. The
 # team's processes are those whose directory is a team path or below one, and every descendant
 # of one; the team's part adds the team and gate stacks' memory and CPU, which the others' part,
-# holding the containers' processes, is less of.
+# holding the containers' processes, is less of. memory.team is the team's RAM (the processes' kib
+# and the stacks'), so others is unchanged by swap, and memory.team_swap is the team's processes'
+# swap in bytes (a stored reading without it reads as 0).
 def machine_reading($in):
   reading_procs($in; $in.paths) as $procs
   | [$in.stacks.projects // [] | .[] | select(.class == "team" or .class == "gate")] as $stacks
   | ([$stacks[].memory_bytes // 0] | add // 0) as $stacks_memory
   | reading_stacks_cpu($in) as $stacks_cpu
   | (([$procs[] | select(.team) | .kib * 1024] | add // 0) + $stacks_memory) as $team
+  | ([$procs[] | select(.team) | (.swap // 0) * 1024] | add // 0) as $team_swap
   | {at: $in.at, os: $in.os, docker: ($in.stacks != null),
-     memory: {total: $in.total, available: $in.available, team: $team,
+     memory: {total: $in.total, available: $in.available, team: $team, team_swap: $team_swap,
               others: ([$in.total - $in.available - $team, 0] | max)},
      cpu: (if $in.previous == null then null
            else {cpus: $in.cpus, seconds: $in.previous.seconds,
@@ -219,6 +223,8 @@ def capacity_reading($in):
   def gib_bytes: . * 1024;
   def under($path): . as $cwd | $cwd != "" and ($cwd == $path or ($cwd | startswith($path + "/")));
   def unit($name): ($in.units // {})[$name] // {};
+  def proc_kib: .kib + (.swap // 0);
+  def procs_swap: [.[] | (.swap // 0)] | add // 0 | gib_bytes;
   def unit_footprint: if .WorkingSet != null then .WorkingSet + (.Swap // 0) else null end;
   machine_reading($in) as $base
   | proc_cgroups($in) as $cgroups
@@ -251,10 +257,11 @@ def capacity_reading($in):
      else $base.cpu end) as $cpu
   | [team_sessions($in)[]
      | [limit(4096; .pid | tostring | recurse($kids[.] // [] | .[] | select(. != ($in.heavy // "" | tostring))))] as $tree
-     | ([$tree[] | $by_pid[.].kib // 0] | add | gib_bytes) as $tree_memory
+     | ([$tree[] | $by_pid[.] | if . == null then 0 else proc_kib end] | add | gib_bytes) as $tree_memory
+     | ([$tree[] | $by_pid[.] | if . == null then 0 else .swap // 0 end] | add | gib_bytes) as $tree_swap
      | ([$tree[] | $by_pid[.].seconds // 0] | add) as $tree_seconds
      | (first(session_scope($cgroups) | unit(.)) // {}) as $scope
-     | {id, task, role, memory: (($scope | unit_footprint) // $tree_memory), swap: (if $scope.WorkingSet != null then $scope.Swap // 0 else 0 end),
+     | {id, task, role, memory: (($scope | unit_footprint) // $tree_memory), swap: (if $scope.WorkingSet != null then $scope.Swap // 0 else $tree_swap end),
         cpu_seconds: (if $scope.CPUUsageNSec != null then $scope.CPUUsageNSec / 1e9 else $tree_seconds end | hundredths)}]
     as $sessions
   | [$in.stacks.projects // [] | .[] | select((.class == "team" or .class == "gate") and .memory_bytes != null)
@@ -274,9 +281,9 @@ def capacity_reading($in):
      | ([$mine[].memory] | add // 0) as $stacks_memory
      | ([$mine[].cpu] | add // 0) as $stacks_cpu
      | {task: $task,
-        swap: (if $slice.WorkingSet != null then $slice.Swap // 0 else 0 end),
-        memory: ((if $slice.WorkingSet != null then ($slice | unit_footprint) + ([$outside[].kib] | add // 0 | gib_bytes)
-                  else [$all[].kib] | add // 0 | gib_bytes end) + $stacks_memory),
+        swap: (if $slice.WorkingSet != null then ($slice.Swap // 0) + ($outside | procs_swap) else $all | procs_swap end),
+        memory: ((if $slice.WorkingSet != null then ($slice | unit_footprint) + ([$outside[] | proc_kib] | add // 0 | gib_bytes)
+                  else [$all[] | proc_kib] | add // 0 | gib_bytes end) + $stacks_memory),
         cpu: (if $timed | not then null
               else ((if $slice.CPUUsageNSec != null and $prior_read then
                        ($slice.CPUUsageNSec - ($prior_nsec[$task] // 0)) as $delta
@@ -291,7 +298,7 @@ def capacity_reading($in):
   | (if $in.heavy == null then null
      else unit("agent-team-heavy-\($in.heavy).scope") as $scope
        | [limit(4096; $in.heavy | tostring | recurse($kids[.] // [] | .[]))] as $tree
-       | {pid: $in.heavy, memory: (($scope | unit_footprint) // ([$tree[] | $by_pid[.].kib // 0] | add | gib_bytes))} end) as $heavy
+       | {pid: $in.heavy, memory: (($scope | unit_footprint) // ([$tree[] | $by_pid[.] | if . == null then 0 else proc_kib end] | add | gib_bytes))} end) as $heavy
   | (first($in.gate_units[] | unit(.) | select(.WorkingSet != null)) // {}) as $daemon
   | [$procs[] | select(.gate)] as $gate_procs
   | $base
@@ -303,7 +310,7 @@ def capacity_reading($in):
        stacks: [$stacks[] | .cpu |= hundredths],
        heavy: $heavy,
        gate: {running: any($procs[]; .cwd | under($in.gate_root + "/worktrees")),
-              memory: (($daemon | unit_footprint) // ([$gate_procs[].kib] | add // 0 | gib_bytes)),
+              memory: (($daemon | unit_footprint) // ([$gate_procs[] | proc_kib] | add // 0 | gib_bytes)),
               cpu_seconds: (if $daemon.CPUUsageNSec != null then $daemon.CPUUsageNSec / 1e9
                             else [$gate_procs[].seconds] | add // 0 end | hundredths)}};
 
@@ -451,17 +458,19 @@ def cores_text: "\(.) core\(if . == 1 then "" else "s" end)";
 # team use at the newest reading, then each task's use, its sessions and its stacks, and the gate
 # while it runs a pipeline.
 def capacity_status_text:
+  # A part's swap, said after its memory only when it is at least 0.05 GiB (what gib prints as 0.1).
+  def in_swap: if . != null and . >= 0.05 * 1073741824 then " (\(. | gib) in swap)" else "" end;
   .reading as $r
   | (.machine // "this machine") as $machine
   | if $r == null then "\($machine): no reading of the machine's load yet"
     else
       "\($machine) at \($r | capacity_time): other programs use \($r.memory.others | gib) of \($r.memory.total | gib)"
         + (if $r.cpu == null then "" else " and \($r.cpu.others) of \($r.cpu.cpus | cores_text)" end)
-        + "; the team \($r.memory.team | gib)" + (if $r.cpu == null then "" else " and \($r.cpu.team | cores_text)" end)
+        + "; the team \($r.memory.team + ($r.memory.team_swap // 0) | gib) (\($r.memory.team_swap // 0 | gib) in swap)" + (if $r.cpu == null then "" else " and \($r.cpu.team | cores_text)" end)
         + (if .stale then " (the newest reading, over 15 minutes old)" else "" end),
       ($r.tasks // [] | .[]
-       | "  \(.task): \(.memory | gib)" + (if .cpu == null then "" else ", \(.cpu | cores_text)" end)
-         + ([(.sessions[] | "\(.role) \(.id) \(.memory | gib)"), (.stacks[] | "stack \(.name) \(.memory | gib)")]
+       | "  \(.task): \(.memory | gib)\(.swap | in_swap)" + (if .cpu == null then "" else ", \(.cpu | cores_text)" end)
+         + ([(.sessions[] | "\(.role) \(.id) \(.memory | gib)\(.swap | in_swap)"), (.stacks[] | "stack \(.name) \(.memory | gib)")]
             | if . == [] then "" else "; " + join(", ") end)),
       (select($r.gate.running // false) | "  gate: running a pipeline, \($r.gate.memory | gib)")
     end;
@@ -792,7 +801,7 @@ def level_status_text:
      "  cores: \(.budget.cores | one_decimal), \(.budget.bound_by.cores | bound)"
        + (if $r.cpus == null then " (no reading of the CPU yet: \(.share | percent) of \(.cpus))"
           else ": \(.share | percent) of \($r.cpus), other programs use \($r.others_cores) and \(.settings.reserve_cores) stays free for them" end),
-     "  the team uses \(.use.memory_bytes | gib)" + (if .use.cores == null then "" else " and \(.use.cores | cores_short)" end)
+     "  the team uses \(.use.memory_bytes | gib), \(.use.swap_bytes | gib) of it in swap" + (if .use.cores == null then "" else ", and \(.use.cores | cores_short)" end)
        + " (the reading at \($r.at | fromdateiso8601 | strflocaltime("%H:%M")))"),
   "  reserved \(.reserved_bytes | gib): " + (.reserved_split as $split | reserved_parts
     | map({sessions_use: "sessions' use", spike_allowance: "spike allowance", admissions: "admissions", stacks: "stacks",
@@ -866,7 +875,8 @@ def level_state($now; $c; $readings; $cpus):
   | {schema: "team-level/1", machine: $c.machine, mode: $now.mode, level: $now.level, share: $budget.share,
      budget: ($budget | del(.share)), reserved_bytes: $c.reserved.bytes,
      reserved_split: ($c.reserved | with_entries(select(.key as $k | reserved_parts | index($k)))), reserved: $c.reserved.items,
-     use: {memory_bytes: ($r.memory.team // null), cores: ($r.cpu.team // null)},
+     use: {memory_bytes: (if $r == null then null else $r.memory.team + ($r.memory.team_swap // 0) end),
+           swap_bytes: (if $r == null then null else $r.memory.team_swap // 0 end), cores: ($r.cpu.team // null)},
      reading: (if $r == null then null
                else {at: $r.at, total: $r.memory.total, others_memory: $r.memory.others,
                      cpus: ($cpu.cpu.cpus // null), others_cores: ($cpu.cpu.others // null)} end),

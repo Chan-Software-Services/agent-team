@@ -655,12 +655,15 @@ opened() {
       branch: $b, base: "dev", base_sha: "abc1234", worktree: $wt}' >>"$TEAM_HOME/ledger.jsonl"
 }
 
-# proc <pid> <parent pid> <resident MiB> <CPU seconds> <directory or -> [<cgroup>]: a process of
-# the simulated machine (TEAM_READING_PROCS), its directory unreadable for -.
+# proc <pid> <parent pid> <resident MiB> <CPU seconds> <directory or -> [<cgroup> [<swap MiB>]]: a
+# process of the simulated machine (TEAM_READING_PROCS), its directory unreadable for -, with a
+# 7th column of swap in KiB only when <swap MiB> is given.
 proc() {
   local dir=$5
   [[ $dir != - ]] || dir=''
-  printf '%s\t%s\t%s\t%s\t%s\t%s\n' "$1" "$2" $(($3 * 1024)) "$4" "$dir" "${6:-}" >>"$TEAM_READING_PROCS"
+  printf '%s\t%s\t%s\t%s\t%s\t%s' "$1" "$2" $(($3 * 1024)) "$4" "$dir" "${6:-}" >>"$TEAM_READING_PROCS"
+  [[ -z ${7:-} ]] || printf '\t%s' $(($7 * 1024)) >>"$TEAM_READING_PROCS"
+  echo >>"$TEAM_READING_PROCS"
 }
 
 # unit <unit> <property>=<value>...: what the user manager reports of <unit>.
@@ -901,6 +904,72 @@ team_reading() {
   assert_equal "$(jq -c --argjson mib "$MIB" '.tasks | map([.task, ((.memory - ([.stacks[].memory] | add // 0)) / $mib), .swap / $mib,
       (.sessions | map([.id, .memory / $mib, .swap / $mib]))])' "$STATE_DIR/readings.jsonl")" \
     '[["T7",2048,512,[["a1b2c3d4",1280,256]]],["T9",300,0,[["b1b2c3d4",300,0]]]]'
+}
+
+@test "sample: a process tree's use adds its processes' swap, a task and a session carry it, and the team's swap is none of the others' nor part of memory.team" {
+  sample_machine
+  # T7's builder (512 MiB, 64 swapped out) and its child (256, 32), a shell outside any slice in
+  # T7's worktree (100, 16), T9's reviewer with no swap column (300) and its child (20), the
+  # coordinator in the team home (400, 8) and another program (2048, 500) that is not the team's.
+  proc 100 99 512 60 "$T7_WT" "" 64
+  proc 101 100 256 30 /tmp "" 32
+  proc 102 1 100 5 "$T7_WT/src" "" 16
+  proc 200 1 300 40 "$T9_WT"
+  proc 201 200 20 2 "$T9_WT"
+  proc 300 1 400 9 "$TEAM_HOME" "" 8
+  proc 400 1 2048 99 / "" 500
+  sessions "a1b2c3d4 T7-builder 100" "b1b2c3d4 T9-reviewer 200"
+  run_bin -0 team-capacity sample
+  assert_equal "$(jq -c --argjson mib "$MIB" '.tasks | map([.task, ((.memory - ([.stacks[].memory] | add // 0)) / $mib), .swap / $mib,
+      (.sessions | map([.id, .memory / $mib, .swap / $mib]))])' "$STATE_DIR/readings.jsonl")" \
+    '[["T7",980,112,[["a1b2c3d4",864,96]]],["T9",320,0,[["b1b2c3d4",320,0]]]]'
+  # The team's swap is its processes' alone: 64 + 32 + 16 + 8 MiB, not the other program's 500.
+  assert_equal "$(jq -c '.memory.team_swap / 1048576' "$STATE_DIR/readings.jsonl")" 120
+  # The same machine with no swap column: the RAM the team and the others use is the same, and
+  # the team's swap is 0.
+  local with_swap
+  with_swap=$(jq -c '.memory | [.team, .others]' "$STATE_DIR/readings.jsonl")
+  cut -f1-6 "$TEAM_READING_PROCS" >"$TEAM_READING_PROCS.new"
+  mv "$TEAM_READING_PROCS.new" "$TEAM_READING_PROCS"
+  age_by 120
+  run_bin -0 team-capacity sample
+  assert_equal "$(tail -n 1 "$STATE_DIR/readings.jsonl" | jq -c '.memory | [.team, .others]')" "$with_swap"
+  assert_equal "$(tail -n 1 "$STATE_DIR/readings.jsonl" | jq -c '[.memory.team_swap, ([.tasks[].swap] | add)]')" '[0,0]'
+}
+
+@test "sample: the heavy run's and the gate's use add their processes' swap" {
+  sample_machine
+  proc 100 99 512 60 "$T7_WT"
+  proc 110 100 50 1 "$T7_WT" "" 10
+  proc 111 110 1000 100 "$T7_WT" "" 200
+  proc 500 1 600 100 "$HOME/.no-mistakes/worktrees/af267dfa548d/01RUN" "" 50
+  hold_heavy "tests/run all in ~/t7 (pid 110, T7) since 2026-11-01 10:00:00 +0000"
+  sessions "a1b2c3d4 T7-builder 100"
+  run_bin -0 team-capacity sample
+  assert_equal "$(jq -c --argjson mib "$MIB" '[.heavy.memory / $mib, .gate.memory / $mib, .tasks[0].sessions[0].memory / $mib, .tasks[0].swap / $mib]' \
+    "$STATE_DIR/readings.jsonl")" '[1260,650,512,210]'
+}
+
+@test "on Linux a real reading takes a process's swap from TEAM_READING_PSS's third column, a missing column is 0, and without the seam it is read from SwapPss" {
+  [[ $(command -p uname -s) == Linux ]] || skip "PSS is read on Linux only"
+  sample_machine
+  unset TEAM_MEMINFO TEAM_READING_PROCS TEAM_READING_CPUS
+  local sleeper sleeper_rss listed
+  sleeper_in "$T7_WT"
+  listed=$sleeper
+  sleeper_in "$T9_WT"
+  local pss=$BATS_TEST_TMPDIR/pss
+  printf '%s\t7\t3\n' "$listed" >"$pss"
+  TEAM_READING_PSS=$pss run_bin -0 --separate-stderr team-capacity sample
+  assert_equal "$output$stderr" ""
+  assert_equal "$(jq -c '(.tasks | INDEX(.task)) as $tasks | [($tasks.T7.memory - ([$tasks.T7.stacks[].memory] | add // 0)), $tasks.T7.swap, $tasks.T9.swap, .memory.team_swap]' \
+    "$STATE_DIR/readings.jsonl")" '[10240,3072,0,3072]'
+  # Without the seam the reading is of /proc/<pid>/smaps_rollup, which a process without a SwapPss
+  # line (or one that swaps nothing) gives 0.
+  age_by 120
+  run_bin -0 --separate-stderr team-capacity sample
+  assert_equal "$output$stderr" ""
+  assert_equal "$(tail -n 1 "$STATE_DIR/readings.jsonl" | jq -c '[.memory.team_swap | type, (. >= 0)]')" '["number",true]'
 }
 
 @test "sample: a task's CPU is its slice's since the newest reading and its processes' outside the slice since the snapshot" {
@@ -1509,6 +1578,29 @@ old_cost() {
   [[ ! -e $HOME/.local/state/agent-team/capacity/readings.jsonl ]]
 }
 
+@test "status: the team's swap is said beside its use, and a task's or session's only from 0.05 GiB, and a reading stored before swap counted has none" {
+  # 4 GiB of RAM and 0.5 GiB of swap: 4.5 GiB, 0.5 GiB in swap; T7 holds 0.06 GiB of it and its
+  # builder 0.04 GiB (below the line, so unsaid).
+  busy_reading '.memory.team_swap = (0.5 * '"$GIB"' | floor) | .tasks[0].swap = (0.06 * '"$GIB"' | floor)
+    | .tasks[0].sessions[0].swap = (0.04 * '"$GIB"' | floor)'
+  run_bin -0 team-capacity status --stored
+  assert_contains "$output" "; the team 4.5 GiB (0.5 GiB in swap)"
+  assert_contains "$output" "  T7: 3.0 GiB (0.1 GiB in swap); builder a1b2c3d4 1.0 GiB,"
+  # The builder's 0.5 GiB of swap is said too; the task's 0.04 GiB is not.
+  rm "$STATE_DIR/readings.jsonl"
+  busy_reading '.memory.team_swap = (0.5 * '"$GIB"' | floor) | .tasks[0].swap = (0.04 * '"$GIB"' | floor)
+    | .tasks[0].sessions[0].swap = (0.5 * '"$GIB"' | floor)'
+  run_bin -0 team-capacity status --stored
+  assert_contains "$output" "  T7: 3.0 GiB; builder a1b2c3d4 1.0 GiB (0.5 GiB in swap),"
+  # A reading with no team_swap and no swap in its items: the team's swap is 0 and the team's use
+  # unchanged, and the items say none.
+  rm "$STATE_DIR/readings.jsonl"
+  busy_reading
+  run_bin -0 team-capacity status --stored
+  assert_contains "$output" "; the team 4.0 GiB (0.0 GiB in swap)"
+  assert_contains "$output" "  T7: 3.0 GiB; builder a1b2c3d4 1.0 GiB,"
+}
+
 @test "status: the newest reading's use by the others, the team and each task, taking a reading first only when the newest is over 10 minutes old" {
   sample_machine
   mkdir -p "$HOME/.config/agent-team"
@@ -1521,7 +1613,7 @@ old_cost() {
   assert_equal "$(wc -l <"$STATE_DIR/readings.jsonl")" 1
   local at
   at=$(jq -r '.at | fromdateiso8601 | strflocaltime("%H:%M")' "$STATE_DIR/readings.jsonl")
-  assert_equal "$output" "$(printf '%s\n' "home-pc at $at: other programs use 6.0 GiB of 32.0 GiB; the team 2.0 GiB" \
+  assert_equal "$output" "$(printf '%s\n' "home-pc at $at: other programs use 6.0 GiB of 32.0 GiB; the team 2.0 GiB (0.0 GiB in swap)" \
     "  T7: 1.1 GiB; builder a1b2c3d4 0.5 GiB, stack conventioner-2 0.6 GiB" "  T9: 0.0 GiB" \
     "  gate: running a pipeline, 0.6 GiB" "quota: no reading")"
   run_bin -0 team-capacity status --json
