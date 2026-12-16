@@ -203,7 +203,9 @@
 # over teamd's socket, teamd taking each report as its sender's launch's (on T0, which is no task,
 # the tool is listed and every report refused); a topic session's holds
 # none. A planner's, builder's or reviewer's also holds "codegraph", CodeGraph's read-only server
-# (codegraph serve --mcp, always loaded, telemetry off), when its worktree holds
+# (codegraph serve --mcp, run by /bin/sh in the worktree as the npm package's bundled launcher when
+# PATH's codegraph is its npm-shim.js, else as the found program; always loaded, telemetry and its
+# liveness watchdogs off, a 120-second limit on each call), when its worktree holds
 # .codegraph/codegraph.db, PATH finds codegraph and the index step below did not fail, so
 # codegraph_explore, which worker.json allows, is in its tools. Before the render, in a worktree with
 # a .codegraph/ directory and with codegraph on PATH, the launch builds or syncs that index by the

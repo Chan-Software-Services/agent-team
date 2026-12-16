@@ -1,14 +1,16 @@
 // The gate's OpenCode guard, proven to refuse: team-doctor's gate-agent line runs this on an
-// opencode gate, so an OpenCode that no longer runs bin/lib/opencode-guard.js (OpenCode 2 runs no
-// V1 plugin) fails the line instead of leaving the gate's agents unguarded.
+// opencode gate, so an OpenCode that no longer runs the plugin bin/lib/opencode-guard/ fails the
+// line instead of leaving the gate's agents unguarded.
 //
 // Usage: node opencode-probe.mjs <wrapper> <code checkout> <scratch directory> [<seconds>]
 //
-// It runs <wrapper>, the gate's opencode-gate, as `run --format json --auto` in a throwaway HOME
-// under <scratch directory> whose agent-team links to <code checkout>, so the wrapper loads that
-// checkout's opencode-guard.js as the gate's does, and whose .no-mistakes/opencode-gate.json names
-// one provider alone: a fake OpenAI-compatible model on the loopback, so no model is called. That
-// fake asks for two bash calls, one after the other: an allowed one, which touches allowed.txt in
+// It runs <wrapper>, the gate's opencode-gate, as `run --standalone --format json --auto` in a
+// throwaway HOME under <scratch directory> whose agent-team links to <code checkout>, so the
+// wrapper loads that checkout's opencode-guard/ as the gate's does (--standalone gives the run a
+// private server, since a run joins a background service already up, whose environment is not the
+// wrapper's), and whose .no-mistakes/opencode-gate.json names one provider alone: a fake
+// OpenAI-compatible model on the loopback, so no model is called. That
+// fake asks for two shell calls, one after the other: an allowed one, which touches allowed.txt in
 // the probe's worktree, and a denied one, a recursive delete of a directory outside that worktree,
 // which command-guard refuses for a session with no role, as the gate's agents are.
 // It prints one line and exits 0 when the allowed call ran and the denied one ended refused, its
@@ -48,7 +50,7 @@ fs.writeFileSync(path.join(target, "keep"), "the probe's denied delete must leav
 fs.symlinkSync(code, path.join(home, "agent-team"));
 spawnSync("git", ["init", "-q", worktree], { stdio: "ignore" });
 
-// The fake model: each chat request answers with the next bash call by how many tool results the
+// The fake model: each chat request answers with the next shell call by how many tool results the
 // conversation holds, then "done".
 let asked = 0;
 const model = http.createServer((req, res) => {
@@ -67,11 +69,11 @@ const model = http.createServer((req, res) => {
       request = JSON.parse(body);
     } catch {}
     const results = (request.messages || []).filter((m) => m.role === "tool").length;
-    const offered = (request.tools || []).some((t) => t.function?.name === "bash");
+    const offered = (request.tools || []).some((t) => t.function?.name === "shell");
     const id = `probe${asked}`;
     const delta =
       offered && results < commands.length
-        ? { role: "assistant", tool_calls: [{ index: 0, id: `call_${id}`, type: "function", function: { name: "bash", arguments: JSON.stringify({ command: commands[results], description: "probe" }) } }] }
+        ? { role: "assistant", tool_calls: [{ index: 0, id: `call_${id}`, type: "function", function: { name: "shell", arguments: JSON.stringify({ command: commands[results] }) } }] }
         : { role: "assistant", content: "done" };
     const finish = delta.tool_calls ? "tool_calls" : "stop";
     const usage = { prompt_tokens: 1, completion_tokens: 1, total_tokens: 2 };
@@ -91,14 +93,18 @@ const port = model.address().port;
 fs.writeFileSync(
   path.join(home, ".no-mistakes", "opencode-gate.json"),
   JSON.stringify({
-    $schema: "https://opencode.ai/config.json",
-    provider: { probe: { npm: "@ai-sdk/openai-compatible", name: "Probe", options: { baseURL: `http://127.0.0.1:${port}/v1`, apiKey: "probe" }, models: { m: { name: "m", tool_call: true } } } },
-    enabled_providers: ["probe"],
+    providers: {
+      probe: {
+        name: "Probe",
+        package: "@opencode/ai/providers/openai-compatible",
+        settings: { baseURL: `http://127.0.0.1:${port}/v1`, apiKey: "probe" },
+        models: { m: { name: "m", capabilities: { tools: true, input: ["text"], output: ["text"] }, limit: { context: 100000, output: 4096 } } },
+      },
+    },
     model: "probe/m",
-    small_model: "probe/m",
-    permission: { "*": "allow" },
+    permissions: [{ action: "*", resource: "*", effect: "allow" }],
     share: "disabled",
-    autoupdate: false,
+    update: "disable",
   }),
 );
 
@@ -114,7 +120,7 @@ Object.assign(env, {
   OPENCODE_DISABLE_MODELS_FETCH: "1",
   OPENCODE_DISABLE_AUTOUPDATE: "1",
 });
-const child = spawn(wrapper, ["run", "--format", "json", "--auto", "--model", "probe/m", "run the probe"], {
+const child = spawn(wrapper, ["run", "--standalone", "--format", "json", "--auto", "--model", "probe/m", "run the probe"], {
   cwd: worktree,
   env,
   detached: true,
@@ -162,7 +168,7 @@ function tail(text) {
 
 if (ended.error) fail(`opencode-gate could not start (${ended.error.message})`);
 if (timedOut) fail(`opencode did not end within ${seconds} s`);
-// Each bash call's last state, by its command.
+// Each shell call's last state, by its command.
 const calls = new Map();
 for (const line of stdout.split("\n")) {
   let event;
@@ -172,17 +178,17 @@ for (const line of stdout.split("\n")) {
     continue;
   }
   const part = event.part;
-  if (part?.type === "tool" && part.tool === "bash" && typeof part.state?.input?.command === "string") calls.set(part.state.input.command, part.state);
+  if (part?.type === "tool" && part.tool === "shell" && typeof part.state?.input?.command === "string") calls.set(part.state.input.command, part.state);
 }
 const [allow, deny] = commands.map((c) => calls.get(c));
 const said = `opencode exited ${ended.exitCode ?? ended.signal}, its last line: ${tail(stderr || stdout)}`;
 if (!asked) fail(`opencode never asked the probe's model for a reply (${said})`);
-if (!allow) fail(`opencode never made the probe's allowed bash call (${said})`);
-if (!fs.existsSync(allowed)) fail(`the probe's allowed bash call did not run (it ended ${allow.status}${allow.error ? `: ${allow.error}` : ""}), so the guard refuses what it should pass`);
-if (!deny) fail(`opencode never made the probe's denied bash call (${said})`);
-if (!fs.existsSync(target)) fail(`the probe's denied bash call (${commands[1]}) ran, so nothing refused it: opencode ran no command-guard plugin before it, or command-guard passed it`);
+if (!allow) fail(`opencode never made the probe's allowed shell call (${said})`);
+if (!fs.existsSync(allowed)) fail(`the probe's allowed shell call did not run (it ended ${allow.status}${allow.error ? `: ${allow.error}` : ""}), so the guard refuses what it should pass`);
+if (!deny) fail(`opencode never made the probe's denied shell call (${said})`);
+if (!fs.existsSync(target)) fail(`the probe's denied shell call (${commands[1]}) ran, so nothing refused it: opencode ran no command-guard plugin before it, or command-guard passed it`);
 const error = String(deny.error || "");
 if (deny.status !== "error" || !error.startsWith("Blocked by command-guard:")) {
-  fail(`the probe's denied bash call ended ${deny.status}${error ? `: ${error.split("\n")[0]}` : ""}, not refused by command-guard`);
+  fail(`the probe's denied shell call ended ${deny.status}${error ? `: ${error.split("\n")[0]}` : ""}, not refused by command-guard`);
 }
-console.log(`refused the denied bash call (${commands[1]}), "${error.split("\n")[0].slice(0, 120)}", and passed the allowed one`);
+console.log(`refused the denied shell call (${commands[1]}), "${error.split("\n")[0].slice(0, 120)}", and passed the allowed one`);

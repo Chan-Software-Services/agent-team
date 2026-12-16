@@ -2,10 +2,10 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use harness_claude_code::config::mcp_servers;
-use team_model::codegraph::{INDEX, LaunchFacts, builtin_servers};
+use team_model::codegraph::{INDEX, LaunchFacts, builtin_servers, bundled_launcher};
 use team_model::error::{Error, HarnessReason};
 use team_model::role::Role;
-use team_platform::Platform;
+use team_platform::{FileKind, Platform};
 
 pub struct McpRequest {
     pub role: String,
@@ -29,13 +29,30 @@ pub fn mcp(platform: &dyn Platform, request: McpRequest) -> Result<String, Error
     let facts = LaunchFacts {
         indexed: fs::metadata(request.worktree.join(INDEX))
             .is_ok_and(|metadata| metadata.is_file()),
-        codegraph: platform.find_program("codegraph"),
+        codegraph: platform
+            .find_program("codegraph")
+            .map(|found| launcher_of(platform, found))
+            .transpose()?,
         launcher: request.launcher,
         task: request.task,
         session: request.session,
         worktree: request.worktree,
     };
     Ok(format!("{}\n", mcp_servers(&builtin_servers(role, &facts))))
+}
+
+fn launcher_of(platform: &dyn Platform, found: PathBuf) -> Result<PathBuf, Error> {
+    let Some(real) = platform.real_path(&found)? else {
+        return Ok(found);
+    };
+    let Some(bundled) = bundled_launcher(&real, std::env::consts::OS, std::env::consts::ARCH)
+    else {
+        return Ok(found);
+    };
+    let is_file = platform
+        .file_state(&bundled)?
+        .is_some_and(|state| state.kind == FileKind::File);
+    Ok(if is_file { bundled } else { found })
 }
 
 fn absolute(option: &str, path: &Path) -> Result<(), Error> {
