@@ -2,7 +2,7 @@
 layer: implementation
 kind: adr
 describes: [roles/, bin/team-sweep]
-verified: 2026-12-04
+verified: 2026-12-16
 sources: [memory/coordinator/agent-team-design-decisions.md]
 status: accepted
 ---
@@ -18,6 +18,6 @@ The sweep backs this up from outside, naming a session that waits for input or h
 
 ## Consequences
 
-- Each worker role tells its worker to report `blocked` (a topic session, which has no `report` tool, sends `BLOCKED`) and stop that line of work when a permission rule, a hook or auto mode's safety check denies an action, unless a `command-guard` refusal names an allowed way, which it takes.
+- Each worker role tells its worker to report `blocked` and stop when an action is denied, as its "When something is denied" section says (a topic session, which has no `report` tool, sends `BLOCKED`).
 - `team-sweep` reports a live session of an open task that is waiting for input or silent, so a worker stuck despite its role is still found.
-- A wait a worker starts must end on its own, so a check whose status never settles cannot hold it forever.
+- A wait a worker starts must end on its own, as `sops/platform-gotchas.md` says.

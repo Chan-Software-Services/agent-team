@@ -70,7 +70,9 @@ Per project:\n\
 \x20                  its topic, planner and reviewer sessions run write-confined whatever it says\n\
 \x20 design_watch     optional: true or false, whether teamd holds each new review-notes proposal\n\
 \x20                  (team findings record) for the weekly architecture review's triage and\n\
-\x20                  team-next pauses a churning task with a design-<head8> ask (default false)\n\
+\x20                  team-next pauses a churning task with a design-<head8> ask, and team-tickets\n\
+\x20                  --check requires the spec's ## Design section where the worktree keeps docs/adr/\n\
+\x20                  (default false)\n\
 Per project pool ([<name>.pool]), where task worktrees come from:\n\
 \x20 provider         \"treehouse\" (leased pre-warmed slots) or \"git\" (plain git worktrees)\n\
 \x20 lease, return    treehouse only: the lease and return commands, run from the primary\n\

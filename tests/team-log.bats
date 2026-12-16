@@ -1704,11 +1704,11 @@ null'
   assert_equal "$output" "team-log: design names note 2, which neither change nor before lists: a design note is a plain note of one scope"
   run_bin -1 team-log T14 review verdict=findings head=a1b2c3d sent_back=2 design=1,4
   assert_equal "$output" "team-log: design names notes 1 and 4, which neither change nor before lists: a design note is a plain note of one scope"
-  # A design note goes to the architecture review, never back to the builder.
+  # A design note is queued, held for the architecture review only where design_watch is true, and never sent back.
   run_bin -1 team-log T14 review verdict=findings head=a1b2c3d "$notes" change=3,5 before=7 design=3,5 sent_back=1,3
-  assert_equal "$output" "team-log: sent_back names design note 3: a design note goes to the architecture review, never back to the builder"
+  assert_equal "$output" "team-log: sent_back names design note 3: a design note is queued with the notes of its review, held for the architecture review where design_watch is true for the project, and never sent back to the builder"
   run_bin -1 team-log T14 review verdict=findings head=a1b2c3d "$notes" change=3,5 before=7 design=3,5 sent_back=1,3,5
-  assert_equal "$output" "team-log: sent_back names design notes 3 and 5: a design note goes to the architecture review, never back to the builder"
+  assert_equal "$output" "team-log: sent_back names design notes 3 and 5: a design note is queued with the notes of its review, held for the architecture review where design_watch is true for the project, and never sent back to the builder"
   assert_equal "$(logged_after 2 | wc -l)" "3"
 }
 
