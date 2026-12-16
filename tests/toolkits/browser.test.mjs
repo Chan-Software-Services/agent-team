@@ -11,7 +11,7 @@
 // Seatbelt confinement, and keeps its own sandbox where the switch is off.
 // The skill's matrix too: a frame tile after hover, the focus eval, an emulate that names Offline
 // and the one after it, the trace at the design width, and the keyboard pass (keyboard-pass.js) on
-// fixture pages, one for each ending it prints.
+// fixture pages, which end it closed, open and in an error.
 // And the skill's two rule lists, vendored under skills/ui-check/rules/: each file held to its pinned
 // SHA-256, the rules README to the pins, the skill to naming them with no fetch, and the skill's sed
 // and jq lines run on the files as written.
@@ -227,7 +227,7 @@ describe("the ui-check skill", () => {
     assert.match(skill, /A fix round, a rereview or a verify judges only the cells the fixes touched and their siblings\./);
   });
 
-  // What a cell is, the order the cap cuts in, and what the record holds.
+  // The Matrix heading, the order the cap cuts in, and what the record holds.
   test("names its cells, the order the cap cuts them in, the verdict words and what the record holds", () => {
     assert.match(skill, /^## Matrix$/m);
     assert.match(skill, /Above it, cells give way in this order, the last first: siblings, sizes after the first, disabled cells, hover cells; first-size tiles, focus cells and keyboard passes stay\./);
