@@ -20,7 +20,8 @@
 # Docker Hub, and the run would fail later with `429 Too Many Requests` and no sign of why. Its last line names the
 # mirrors the daemon reports.
 #
-# Exit 0 the daemon reports the mirror; 2 a malformed command line; 1 else.
+# Exit 0 the daemon reports the mirror (or --help); 2 a malformed command line; 1 the settings file
+# cannot take the mirror or the daemon does not report it; else the exit status of the command that failed.
 #
 # Seam for its test: DOCKER_HUB_MIRROR_DAEMON_JSON, the settings file (default
 # /etc/docker/daemon.json).
