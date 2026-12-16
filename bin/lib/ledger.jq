@@ -821,6 +821,17 @@ def merge_args($url):
 # The head the ledger knows for the PR at $url, from task_prs.
 def pr_head($url): task_prs | map(select(.url == $url)) | last | .head;
 
+# The branch the task's PR at $url is being replaced by, over the task's events: the branch of the
+# latest branch-renamed whose replaces is $url (a trailing slash aside), while no pr event of that
+# PR's repository follows it (the new PR's report ends the replacement); else null. A pass on the
+# new branch's head is then a pass with no PR, the old PR staying open.
+def replaced_by($url):
+  def pr_repo: strings | rtrimstr("/") | sub("/pull/[0-9]+$"; "") | ascii_downcase;
+  ($url | rtrimstr("/")) as $at
+  | ([to_entries[] | select(.value.event == "branch-renamed" and (.value.replaces | strings | rtrimstr("/")) == $at)] | last) as $r
+  | if $r == null or any(.[$r.key + 1:][]; .event == "pr" and (.url | pr_repo) == ($url | pr_repo)) then null
+    else $r.value.branch end;
+
 # Whether a PR of task_prs (the input) has a merged event among $events naming it (merged_names
 # among $prs, the task's PRs).
 def pr_merged($events; $prs): . as $pr | any($events[]; . as $e | $pr | merged_names($e; $prs));

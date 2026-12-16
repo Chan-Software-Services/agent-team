@@ -3022,6 +3022,7 @@ pr_part() {
   fi
   facts=$(ledger_jq '{url: $url, number: $number, repo: $repo, project: $project,
       ledger_head: pr_head($url),
+      replaced: replaced_by($url),
       caught_up_by: (map(select(.event == "caught-up" and (.url | strings | rtrimstr("/")) == ($url | rtrimstr("/")))) | last),
       merge_approved: any(.[]; .event == "merge-approved" and (.url | strings | rtrimstr("/")) == ($url | rtrimstr("/"))),
       merge_authority: null}' \
@@ -3087,13 +3088,14 @@ pr_part() {
           behind_by: $behind_by, queue: $queue}
       | {url, number, repo, project, state, base, branch, head, ledger_head, head_moved, caught_up, checks, required,
          required_missing, agent_review, merge_approved, behind_by, queue, merge_authority} + $review
-        + if $set_aside == [] then {} else {advisory: $set_aside} end' \
+        + if $set_aside == [] then {} else {advisory: $set_aside} end
+        + if .replaced == null then {} else {replaced} end' \
       -c --slurpfile view "$dir/view" --slurpfile checks "$dir/checks" --argjson review "$review" \
       --slurpfile required "$dir/required" --argjson project_required "$required_checks" \
       --argjson advisory "$advisory" --argjson rules_required "$rules_required" \
       --argjson behind_by "$behind_by" --argjson queue "$queue" <<<"$facts"
   else
-    jq -c --rawfile error "$dir/error" 'del(.caught_up_by) + {error: ($error | rtrimstr("\n"))}' <<<"$facts"
+    jq -c --rawfile error "$dir/error" 'del(.caught_up_by) | if .replaced == null then del(.replaced) else . end | . + {error: ($error | rtrimstr("\n"))}' <<<"$facts"
   fi
 }
 
