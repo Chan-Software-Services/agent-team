@@ -71,9 +71,7 @@ impl ReadKind {
             | ReadKind::Topic
             | ReadKind::Optimize
             | ReadKind::Assistant
-            | ReadKind::Reseed => {
-                WordKind::RequestAnswer
-            }
+            | ReadKind::Reseed => WordKind::RequestAnswer,
             ReadKind::ScriptYes => WordKind::ScriptYes,
             ReadKind::Merge => WordKind::MergeForHead,
             ReadKind::Plan => WordKind::PlanApproval,

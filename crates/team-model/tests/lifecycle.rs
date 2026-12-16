@@ -3140,14 +3140,19 @@ fn a_launchs_ticket_is_its_ticket_else_its_build_briefs_and_an_asks_tickets_stan
 fn an_optimize_task_leaves_planning_only_on_daniels_plan_approved() {
     let launch = json!({"role": "builder", "session": "b1", "worktree": "/w/1", "toolkits": []});
     let wording = |what: &str| {
-        format!("T1 is a optimize task with no approved plan (no plan-approved), so it takes no {what} yet")
+        format!(
+            "T1 is a optimize task with no approved plan (no plan-approved), so it takes no {what} yet"
+        )
     };
     let mut ledger = Ledger::new();
     ledger.opened("optimize");
     assert_eq!(ledger.phase(), "planning");
     assert_eq!(ledger.refusal("builder", &[]), [wording("builder")]);
     assert_eq!(ledger.refusal("reviewer", &[]), [wording("reviewer")]);
-    assert_eq!(ledger.problems("launch", launch.clone()), [wording("builder")]);
+    assert_eq!(
+        ledger.problems("launch", launch.clone()),
+        [wording("builder")]
+    );
     assert_eq!(
         ledger.problems("plan-approved", json!({"by": "coordinator"})),
         [
@@ -3157,7 +3162,10 @@ fn an_optimize_task_leaves_planning_only_on_daniels_plan_approved() {
     // Lines that got past the guard some other way leave the task in planning.
     ledger.on("launch", launch.clone());
     assert_eq!(ledger.phase(), "planning");
-    ledger.on("ticket-done", json!({"ticket": "01", "commits": ["abcdef1"]}));
+    ledger.on(
+        "ticket-done",
+        json!({"ticket": "01", "commits": ["abcdef1"]}),
+    );
     assert_eq!(ledger.phase(), "planning");
     ledger.on(
         "pr",
