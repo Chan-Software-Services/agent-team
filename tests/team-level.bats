@@ -30,15 +30,18 @@ setup() {
 # reading <minutes ago> <others GiB> [<others cores>]: a stored reading of a 32 GiB, 12-core
 # machine whose other programs use <others GiB> and <others cores> (no CPU read without them),
 # the team using 3 GiB and 1.5 cores, with the tasks in $TASKS (a JSON array, default T7's builder
-# a1b2c3d4 at 0.5 GiB) and the stacks in $STACKS (a JSON array, default none).
+# a1b2c3d4 at 0.5 GiB) and the stacks in $STACKS (a JSON array, default none). With $SWAP_GIB set
+# the memory has team_swap at that many GiB, as a reading taken since swap counted has; without,
+# it has none, as one stored before.
 reading() {
   local file=$HOME/.local/state/agent-team/capacity/readings.jsonl
   mkdir -p "${file%/*}"
   jq -cn --arg at "$(date -u -d "@$(($(date +%s) - $1 * 60))" +%FT%TZ)" --argjson others "$2" --arg cores "${3:-}" \
-    --argjson stacks "${STACKS:-[]}" --argjson tasks "${TASKS:-null}" '
+    --argjson stacks "${STACKS:-[]}" --argjson tasks "${TASKS:-null}" --arg swap "${SWAP_GIB:-}" '
     (32 * 1073741824) as $total | ($others * 1073741824 | floor) as $others
     | {at: $at, os: "linux", docker: true,
-       memory: {total: $total, available: ($total - $others - 3 * 1073741824), team: (3 * 1073741824), others: $others},
+       memory: {total: $total, available: ($total - $others - 3 * 1073741824), team: (3 * 1073741824), others: $others}
+         + (if $swap == "" then {} else {team_swap: ($swap | tonumber * 1073741824 | floor)} end),
        cpu: (if $cores == "" then null else {cpus: 12, seconds: 300, team: 1.5, others: ($cores | tonumber)} end),
        systemd: true, sessions: true,
        tasks: ($tasks // [{task: "T7", memory: (3 * 1073741824), cpu: 1.5, cpu_nsec: null,
@@ -166,6 +169,22 @@ update_calls() {
   run_bin -0 team-level status
   assert_contains "$output" "Resources: manual, none (0%): 0.0 GiB and 0.0 cores for the team"
   assert_contains "$output" "  last change: manual none by Daniel at "
+}
+
+@test "status: the team's use is its RAM plus its swap, the swap said as part of it, and a reading stored before swap counted has none" {
+  # The team's 3 GiB of RAM and 1.5 GiB of swap: 4.5 GiB in use, 1.5 GiB of it in swap.
+  SWAP_GIB=1.5 reading 1 8 2
+  run_bin -0 --separate-stderr team-level status --stored --json
+  assert_equal "$(jq -c '.use' <<<"$output")" "{\"memory_bytes\":$((9 * GIB / 2)),\"swap_bytes\":$((3 * GIB / 2)),\"cores\":1.5}"
+  run_bin -0 team-level status --stored
+  assert_contains "$output" "  the team uses 4.5 GiB, 1.5 GiB of it in swap, and 1.5 cores (the reading at "
+  # The same reading without team_swap: all RAM, none in swap, the swap part still said.
+  no_readings
+  reading 1 8 2
+  run_bin -0 --separate-stderr team-level status --stored --json
+  assert_equal "$(jq -c '.use' <<<"$output")" "{\"memory_bytes\":$((3 * GIB)),\"swap_bytes\":0,\"cores\":1.5}"
+  run_bin -0 team-level status --stored
+  assert_contains "$output" "  the team uses 3.0 GiB, 0.0 GiB of it in swap, and 1.5 cores (the reading at "
 }
 
 @test "with no reading with CPU the cores are the share of the machine's" {
@@ -332,7 +351,7 @@ CPUQuota=360% MemoryHigh=$((21 * GIB / 2)) MemoryMax=$((12 * GIB))"
 
 @test "with no reading at all the budget is unknown and no limit is set" {
   run_bin -0 --separate-stderr team-level status --json --stored
-  assert_equal "$(jq -c '[.budget.memory_bytes, .reading, .use]' <<<"$output")" '[null,null,{"memory_bytes":null,"cores":null}]'
+  assert_equal "$(jq -c '[.budget.memory_bytes, .reading, .use]' <<<"$output")" '[null,null,{"memory_bytes":null,"swap_bytes":null,"cores":null}]'
   assert_equal "$(jq -r .says <<<"$output")" "manual, full (90%): no reading of the machine's load yet, so no budget"
   # A machine whose memory cannot be read gives no reading to take either.
   export TEAM_MEMINFO=$BATS_TEST_TMPDIR/no-meminfo
