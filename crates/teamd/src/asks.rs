@@ -133,20 +133,23 @@ pub async fn ask(shared: Arc<Shared>, request: AskRequest) -> Result<AskAnswer, 
         asked.insert("tickets".to_owned(), json!(request.tickets));
     }
     let asked_by = request.from.as_ref().map(|role| {
-        if ops {
-            json!({"task": task.as_str(), "event": "question", "role": role, "chars": question.chars().count()})
+        let mut line = Map::new();
+        line.insert("task".to_owned(), json!(task.as_str()));
+        line.insert("event".to_owned(), json!("question"));
+        line.insert("role".to_owned(), json!(role));
+        let (key, said) = if ops {
+            ("chars", json!(question.chars().count()))
         } else {
-            json!({"task": task.as_str(), "event": "question", "role": role, "text": question})
-        }
+            ("text", json!(question))
+        };
+        line.insert(key.to_owned(), said);
+        line
     });
     let checked: Vec<String> = asked_by
         .iter()
         .cloned()
-        .chain([Value::Object(asked.clone())])
-        .map(|mut line| {
-            line["ts"] = json!(now());
-            line.to_string()
-        })
+        .chain([asked.clone()])
+        .map(|line| stamped(line, &now()))
         .collect();
     ledger::check(WRITER, &checked.join("\n"))?;
     let attachments = staged::attachments(&shared, &request.attach, HardLinks::Any).await?;
@@ -203,14 +206,14 @@ pub async fn ask(shared: Arc<Shared>, request: AskRequest) -> Result<AskAnswer, 
     let mut attached = Vec::new();
     if let Some(answer) = &posted.answer {
         for image in &answer.attachments {
-            attached.push(json!({
-                "task": task.as_str(),
-                "event": "attachment-posted",
-                "conversation_kind": "task",
-                "conversation": conversation,
-                "message": image.message,
-                "file": image.name,
-            }));
+            let mut line = Map::new();
+            line.insert("task".to_owned(), json!(task.as_str()));
+            line.insert("event".to_owned(), json!("attachment-posted"));
+            line.insert("conversation_kind".to_owned(), json!("task"));
+            line.insert("conversation".to_owned(), json!(conversation));
+            line.insert("message".to_owned(), json!(image.message));
+            line.insert("file".to_owned(), json!(image.name));
+            attached.push(line);
         }
     }
     let question_ids = posted.messages();
@@ -279,16 +282,15 @@ pub async fn ask(shared: Arc<Shared>, request: AskRequest) -> Result<AskAnswer, 
     let item = ItemId::ask(&task, &id, &Ts::new(ts.clone())?)?;
     let mut lines = Vec::new();
     if let Some(mut line) = asked_by {
-        line["ts"] = json!(ts);
+        line.insert("ts".to_owned(), json!(ts));
         if ops {
-            line["message"] = json!(first);
+            line.insert("message".to_owned(), json!(first));
         }
-        lines.push(line);
+        lines.push(Value::Object(line));
     }
     asked.insert("message".to_owned(), json!(first));
-    let mut asked = Value::Object(asked);
-    asked["ts"] = json!(ts);
-    lines.push(asked);
+    asked.insert("ts".to_owned(), json!(ts));
+    lines.push(Value::Object(asked));
     let question_refs: Vec<DoorRef> = posted
         .answer
         .as_ref()
@@ -313,10 +315,7 @@ pub async fn ask(shared: Arc<Shared>, request: AskRequest) -> Result<AskAnswer, 
         &sent,
         &ts,
     )?);
-    written.extend(attached.into_iter().map(|mut line| {
-        line["ts"] = json!(ts);
-        line.to_string()
-    }));
+    written.extend(attached.into_iter().map(|line| stamped(line, &ts)));
     let batched = append_all(&shared, written, None).await?;
     Ok(AskAnswer {
         task: task.to_string(),
@@ -616,7 +615,7 @@ async fn settle(
     effects: &mut Effects,
     failure: Option<&Failure>,
     messages: &[String],
-    attached: Vec<Value>,
+    attached: Vec<Map<String, Value>>,
 ) -> Result<Batched, Error> {
     let ts = now();
     let settle = match failure {
@@ -624,11 +623,13 @@ async fn settle(
         Some(failure) => effects::Settle::Failed(went(&failure.reason(), messages)),
     };
     let mut lines = vec![effects::settle(effects, task.as_str(), key, &settle, &ts)?];
-    lines.extend(attached.into_iter().map(|mut line| {
-        line["ts"] = json!(ts);
-        line.to_string()
-    }));
+    lines.extend(attached.into_iter().map(|line| stamped(line, &ts)));
     append_all(shared, lines, None).await
+}
+
+fn stamped(mut line: Map<String, Value>, ts: &str) -> String {
+    line.insert("ts".to_owned(), json!(ts));
+    Value::Object(line).to_string()
 }
 
 fn hashed(
@@ -792,14 +793,18 @@ pub async fn answer(
     }
     let text = answer_text(&verified.content, request.item, (&task, &id, &reference))?;
     let ts = now();
-    let mut answered = json!({
-        "ts": ts, "task": task.as_str(), "event": "answered", "id": id,
-        "answer": verified.content, "message": reference, ACT_KEY_FIELD.0: act.as_str(),
-    });
+    let mut answered = Map::new();
+    answered.insert("ts".to_owned(), json!(ts));
+    answered.insert("task".to_owned(), json!(task.as_str()));
+    answered.insert("event".to_owned(), json!("answered"));
+    answered.insert("id".to_owned(), json!(id));
+    answered.insert("answer".to_owned(), json!(verified.content));
+    answered.insert("message".to_owned(), json!(reference));
+    answered.insert(ACT_KEY_FIELD.0.to_owned(), json!(act.as_str()));
     if let Some(number) = request.item {
-        answered["item"] = json!(number);
+        answered.insert("item".to_owned(), json!(number));
     }
-    let mut lines = vec![answered.to_string()];
+    let mut lines = vec![Value::Object(answered).to_string()];
     for park in items::old_waits(&events, &id) {
         lines.push(
             json!({"ts": ts, "task": task.as_str(), "event": "resumed", "id": park}).to_string(),
