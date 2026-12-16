@@ -898,8 +898,9 @@ impl<'a> Walk<'a, '_> {
         for (index, line) in lines.iter().enumerate() {
             let trimmed = line.trim_start();
             if trimmed.starts_with(RECOMMENDED) {
-                let next = lines[index + 1..]
+                let next = lines
                     .iter()
+                    .skip(index + 1)
                     .find(|later| !later.trim().is_empty());
                 if !next.is_some_and(|later| later.trim_start().starts_with(CONSULT)) {
                     self.problems.push(format!(
@@ -909,7 +910,7 @@ impl<'a> Walk<'a, '_> {
                 }
                 out.push((*line).to_owned());
             } else if trimmed.starts_with(CONSULT) {
-                let indent = &line[..line.len() - trimmed.len()];
+                let indent = line.strip_suffix(trimmed).unwrap_or_default();
                 self.lines += 1;
                 match self.consult(trimmed, prefix, index + 1) {
                     Some(rendered) => {

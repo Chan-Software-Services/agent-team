@@ -441,15 +441,16 @@ pub fn run(
             json: _,
         } => {
             let ts = queue_review::now();
-            let mut event = serde_json::json!({
-                "ts": ts, "task": "team", "event": "queue-reviewed",
-            });
+            let mut event = serde_json::Map::new();
+            event.insert("ts".to_owned(), serde_json::json!(ts));
+            event.insert("task".to_owned(), serde_json::json!("team"));
+            event.insert("event".to_owned(), serde_json::json!("queue-reviewed"));
             if let Some(handoff) = &handoff {
-                event["handoff"] = serde_json::json!(handoff);
+                event.insert("handoff".to_owned(), serde_json::json!(handoff));
             }
             let answer = client(platform)?.append(&AppendRequest {
                 writer: "team".to_owned(),
-                event,
+                event: serde_json::Value::Object(event),
                 wait_seconds: None,
                 key: None,
             })?;

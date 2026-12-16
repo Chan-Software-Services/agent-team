@@ -99,7 +99,10 @@ fn names_a_task(cell: &str) -> bool {
     bytes.iter().enumerate().any(|(at, byte)| {
         *byte == b'T'
             && bytes.get(at + 1).is_some_and(u8::is_ascii_digit)
-            && (at == 0 || !bytes[at - 1].is_ascii_alphanumeric())
+            && at
+                .checked_sub(1)
+                .and_then(|before| bytes.get(before))
+                .is_none_or(|before| !before.is_ascii_alphanumeric())
     })
 }
 
@@ -849,6 +852,9 @@ mod tests {
         assert_eq!(step_state(&rows, "Step 5A"), "landed");
         assert_eq!(step_state(&rows, "step 7a"), "landed");
         assert_eq!(step_state(&rows, "step 9"), "unknown");
+        let words = vec![row("8a", "PT8"), row("8b", "(T8)")];
+        assert_eq!(step_state(&words, "step 8a"), "not landed");
+        assert_eq!(step_state(&words, "step 8b"), "landed");
     }
 
     #[test]
