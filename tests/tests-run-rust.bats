@@ -116,6 +116,7 @@ rust: every file a crate reads is a Rust path"
 ["clippy","--workspace","--all-targets","--locked","--","-D","warnings"]
 ["nextest","run","--workspace","--locked","--no-tests=pass"]
 ["test","--doc","--workspace","--locked"]
+["fetch","--locked"]
 ["metadata","--format-version","1","--offline","--locked","--no-deps"]'
   assert_equal "$(cat "$STUB_CALLS/cargo-deny.log")" '["--locked","--config","deny.toml","fetch","db"]
 ["--locked","--offline","--config","deny.toml","check"]
@@ -352,7 +353,7 @@ error: failed to read Cargo.lock"
   crates/team-core/src/lib.rs
   toolkits/rust/README.md
 rust: cargo fmt --all --check"
-  assert_equal "$(wc -l <"$STUB_CALLS/cargo.log")" 5
+  assert_equal "$(wc -l <"$STUB_CALLS/cargo.log")" 6
   # The comment checker is given the same base, so a baseline raised since it fails.
   assert_equal "$(cat "$STUB_CALLS/comment-check.log")" '["check","--base","origin/dev"]'
   rm "$STUB_CALLS/comment-check.log"

@@ -113,7 +113,8 @@
 # --workspace --locked --no-tests=pass, with TEAM_CLI at the workspace's target/debug/team unless set, which the scripts a
 # test runs read the registry through; cargo test --doc --workspace --locked (nextest runs no doc
 # test); cargo-deny --locked --config deny.toml check, run --offline on the advisory database that
-# cargo-deny --locked --config deny.toml fetch db fetched first, in up to 3 tries, each under
+# cargo-deny --locked --config deny.toml fetch db fetched first, after cargo fetch --locked has
+# taken the crates that --offline would not download; the db fetch is in up to 3 tries, each under
 # a 120 s timeout, RUST_FETCH_PAUSE seconds (10) apart: a fetch that fails each try, on the network,
 # ends the step with "rust: infrastructure: cargo-deny could not fetch the advisory database in 3
 # tries", which team-ci-wait reads as the runner's, and a fetch that fails for another reason, or a
@@ -655,9 +656,12 @@ run_rust() {
     echo "rust: $step"
     # The check reads the advisory database offline, from the copy fetch_advisories took, so a
     # network that fails once costs a retry and one that stays down is named for what it is.
+    # --offline also stops cargo from downloading a crate, and the check walks every target's
+    # crates, so cargo fetch (which cargo retries on its own) takes them first.
     cmd=$step
     if [[ $step == cargo-deny* ]]; then
       fetch_advisories || return 1
+      cargo fetch --locked || { echo "rust: $step failed"; return 1; }
       cmd='cargo-deny --locked --offline --config deny.toml check'
     fi
     # Each step is a fixed command of words with no quoting, split on its blanks.
