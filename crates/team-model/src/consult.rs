@@ -1,5 +1,6 @@
 use std::fmt;
 
+use crate::event::{ConsultMargin, ConsultStronger};
 use crate::ids::{BodyHash, TaskId, Ts};
 
 const FENCE: &str = "```";
@@ -274,6 +275,25 @@ pub enum Stronger {
     Claim,
     Negation,
     Neither,
+}
+
+impl From<Margin> for ConsultMargin {
+    fn from(margin: Margin) -> Self {
+        match margin {
+            Margin::Clear => ConsultMargin::Clear,
+            Margin::Close => ConsultMargin::Close,
+        }
+    }
+}
+
+impl From<Stronger> for ConsultStronger {
+    fn from(stronger: Stronger) -> Self {
+        match stronger {
+            Stronger::Claim => ConsultStronger::Claim,
+            Stronger::Negation => ConsultStronger::Negation,
+            Stronger::Neither => ConsultStronger::Neither,
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -730,12 +750,18 @@ pub fn is_plan_ask(id: &str) -> bool {
     }
 }
 
+/// The directory under the team home that holds a task's consult records, or the team's own.
+#[must_use]
+pub fn store_dir(task: Option<&TaskId>) -> String {
+    task.map_or_else(
+        || "consults".to_owned(),
+        |task| format!("tasks/{}/consults", task.as_str()),
+    )
+}
+
 #[must_use]
 pub fn record_path(task: Option<&TaskId>, record: &BodyHash) -> String {
-    task.map_or_else(
-        || format!("consults/{}.md", record.as_str()),
-        |task| format!("tasks/{}/consults/{}.md", task.as_str(), record.as_str()),
-    )
+    format!("{}/{}.md", store_dir(task), record.as_str())
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -803,6 +829,18 @@ pub struct Checked {
     pub text: String,
     pub attach: Vec<Attachment>,
     pub cited: Vec<Cited>,
+}
+
+/// A packet letter with its option's text, as `C (gamma)`, so the line that names the consultant's pick
+/// reads in the ask's own words and not only in the packet's letters.
+fn lettered(subject: &Subject, letter: char) -> String {
+    match subject {
+        Subject::Choose { options, .. } => ('A'..='Z')
+            .position(|candidate| candidate == letter)
+            .and_then(|index| options.get(index))
+            .map_or_else(|| letter.to_string(), |text| format!("{letter} ({text})")),
+        Subject::Audit { .. } => letter.to_string(),
+    }
 }
 
 struct Found<'a> {
@@ -923,7 +961,9 @@ impl<'a> Walk<'a, '_> {
             Ok(Some(hash)) => hash.clone(),
             Ok(None) => {
                 self.problems
-                    .push(format!("consult {reference} is not a recorded consult"));
+                    .push(format!(
+                        "consult {reference} is not a recorded consult; find its ref with team consult list --mine, or run a fresh consult by the consult skill"
+                    ));
                 return None;
             }
             Err(refusal) => {
@@ -941,8 +981,13 @@ impl<'a> Walk<'a, '_> {
                 || String::from("team"),
                 |task| format!("{} or team", task.as_str()),
             );
+            let fix = if request.task.is_some() {
+                "run a consult for this task by the consult skill (a Task: line names it)"
+            } else {
+                "run a consult with no Task: line by the consult skill"
+            };
             self.problems.push(format!(
-                "consult {reference} is on {on}, which is not {allowed}"
+                "consult {reference} is on {on}, which is not {allowed}; {fix}"
             ));
             return None;
         }
@@ -1048,10 +1093,19 @@ impl<'a> Walk<'a, '_> {
         let side = match (outcome, verdict.judgement()) {
             (Outcome::Holds, _) => None,
             (Outcome::Reversed, Judgement::Choose { ranking, .. }) => {
-                ranking.first().map(|first| format!("ranks {first} first"))
+                ranking.first().map(|first| {
+                    format!(
+                        "ranks {} first",
+                        lettered(found.record.packet.subject(), *first)
+                    )
+                })
             }
             (Outcome::Split, Judgement::Choose { ranking, .. }) => match ranking.as_slice() {
-                [first, second, ..] => Some(format!("{first} and {second} are close")),
+                [first, second, ..] => Some(format!(
+                    "{} and {} are close",
+                    lettered(found.record.packet.subject(), *first),
+                    lettered(found.record.packet.subject(), *second)
+                )),
                 _ => None,
             },
             (Outcome::Reversed, Judgement::Audit { stronger }) => Some(match stronger {

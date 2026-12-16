@@ -1180,7 +1180,7 @@ fn a_consult_of_no_recorded_record_or_a_badly_shaped_ref_is_refused() -> Result<
     assert_eq!(
         problems(case.check(&shelf, "Consult: 0123456789ab recommends A\n"))?,
         vec![String::from(
-            "consult 0123456789ab is not a recorded consult"
+            "consult 0123456789ab is not a recorded consult; find its ref with team consult list --mine, or run a fresh consult by the consult skill"
         )]
     );
     assert_eq!(
@@ -1213,7 +1213,7 @@ fn a_consult_on_another_task_is_refused_and_one_on_team_or_the_asked_task_is_not
     assert_eq!(
         problems(case.check(&shelf, &format!("Consult: {other} recommends A\n")))?,
         vec![format!(
-            "consult {other} is on T831, which is not T830 or team"
+            "consult {other} is on T831, which is not T830 or team; run a consult for this task by the consult skill (a Task: line names it)"
         )]
     );
     accepted(case.check(
@@ -1224,7 +1224,9 @@ fn a_consult_on_another_task_is_refused_and_one_on_team_or_the_asked_task_is_not
     for_team.task = None;
     assert_eq!(
         problems(for_team.check(&shelf, &format!("Consult: {own} recommends A\n")))?,
-        vec![format!("consult {own} is on T830, which is not team")]
+        vec![format!(
+            "consult {own} is on T830, which is not team; run a consult with no Task: line by the consult skill"
+        )]
     );
     accepted(for_team.check(&shelf, &format!("Consult: {team} recommends claim\n")))?;
     Ok(())
@@ -1421,7 +1423,7 @@ fn a_choose_consult_that_reverses_or_splits_adds_the_consultants_side() -> Resul
     assert_eq!(
         checked.text,
         format!(
-            "Recommended: A\nConsulted (choose): reversed; weakest point: the evidence is one quote; record {} (attached)\nConsultant: ranks B first, because the first is simpler\nRecommended: B\nConsulted (choose): split; weakest point: the evidence is one quote; record {} (attached)\nConsultant: C and A are close, because the first is simpler\n",
+            "Recommended: A\nConsulted (choose): reversed; weakest point: the evidence is one quote; record {} (attached)\nConsultant: ranks B (The code checkout) first, because the first is simpler\nRecommended: B\nConsulted (choose): split; weakest point: the evidence is one quote; record {} (attached)\nConsultant: C (gamma) and A (alpha) are close, because the first is simpler\n",
             path_of(&shelf, &reversed)?,
             path_of(&shelf, &split)?
         )
@@ -1510,7 +1512,9 @@ fn every_problem_of_a_text_comes_back_each_once() -> Result<(), String> {
     assert_eq!(
         problems(Case::ask("q1")?.check(&shelf, text))?,
         vec![
-            String::from("consult 0123456789ab is not a recorded consult"),
+            String::from(
+                "consult 0123456789ab is not a recorded consult; find its ref with team consult list --mine, or run a fresh consult by the consult skill"
+            ),
             String::from(
                 "line 4: Recommended: has no Consult: line after it; run a consult by the consult skill and cite it"
             ),

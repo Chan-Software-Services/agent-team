@@ -1,4 +1,4 @@
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use serde_json::{Value, json};
@@ -12,10 +12,11 @@ use team_core::consults::Line;
 use team_core::replay::Replay;
 use team_core::writer::{Batch, Writer};
 use team_model::consult::{
-    self, Checked, Citation, Consulted, Judgement, Margin, Packet, Purpose, Record, RecordFields,
-    Request, Stronger, Subject, ref_of, resolve_ref,
+    self, Checked, Citation, Consulted, Judgement, Packet, PlanFile, Purpose, Record, RecordFields,
+    Request, Subject, is_plan_ask, ref_of, resolve_ref,
 };
 use team_model::error::{Error, ItemReason, TeamdReason};
+use team_model::event::{ConsultMargin, ConsultStronger};
 use team_model::ids::{BodyHash, TaskId, Ts};
 use team_model::lease::POSTS;
 use team_model::lifecycle::Status;
@@ -24,6 +25,7 @@ use tokio::sync::oneshot;
 
 use crate::api::{Job, Shared};
 use crate::ask_consults;
+use crate::asks;
 use crate::posts::{self, APPEND_WAIT, WRITER};
 
 const SESSION_LEN: usize = 8;
@@ -36,7 +38,7 @@ pub enum Change {
     Record(Box<ConsultRecordRequest>),
     List(ConsultListQuery),
     Evidence,
-    Check(Box<ConsultCheckRequest>),
+    Check(Box<ConsultCheckRequest>, Vec<PlanFile>),
 }
 
 #[derive(Debug, Clone, Default)]
@@ -46,9 +48,30 @@ pub struct Evidence {
 }
 
 #[derive(Debug)]
+pub struct Listing {
+    home: PathBuf,
+    lines: Vec<Line>,
+    shown: bool,
+    task: Option<TaskId>,
+}
+
+impl Listing {
+    pub fn read(&self, platform: &dyn Platform) -> ConsultListAnswer {
+        ConsultListAnswer {
+            consults: self
+                .lines
+                .iter()
+                .filter(|line| about(platform, &self.home, line, self.task.as_ref()))
+                .map(|line| entry(platform, &self.home, line, self.shown))
+                .collect(),
+        }
+    }
+}
+
+#[derive(Debug)]
 pub enum Changed {
     Recorded(ConsultRecordAnswer),
-    Listed(ConsultListAnswer),
+    Listed(Listing),
     Evidence(Evidence),
     Checked(ConsultCheckAnswer),
 }
@@ -79,7 +102,12 @@ pub async fn list(
     query: ConsultListQuery,
 ) -> Result<ConsultListAnswer, Error> {
     match run(&shared, Change::List(query)).await? {
-        Changed::Listed(answer) => Ok(answer),
+        Changed::Listed(listing) => {
+            let platform = Arc::clone(&shared.platform);
+            tokio::task::spawn_blocking(move || listing.read(platform.as_ref()))
+                .await
+                .map_err(|error| Error::from(TeamdReason::RuntimeFailed(error.to_string())))
+        }
         Changed::Recorded(_) | Changed::Evidence(_) | Changed::Checked(_) => Err(unexpected()),
     }
 }
@@ -89,10 +117,26 @@ pub async fn check(
     request: ConsultCheckRequest,
 ) -> Result<ConsultCheckAnswer, Error> {
     posts::lease_refusal(&shared, POSTS).await?;
-    match run(&shared, Change::Check(Box::new(request))).await? {
+    let plan = plan_of(&shared, &request).await?;
+    match run(&shared, Change::Check(Box::new(request), plan)).await? {
         Changed::Checked(answer) => Ok(answer),
         Changed::Recorded(_) | Changed::Listed(_) | Changed::Evidence(_) => Err(unexpected()),
     }
+}
+
+async fn plan_of(
+    shared: &Arc<Shared>,
+    request: &ConsultCheckRequest,
+) -> Result<Vec<PlanFile>, Error> {
+    if request.purpose != "ask" || !is_plan_ask(&request.of) {
+        return Ok(Vec::new());
+    }
+    let Some(task) = request.task.as_deref() else {
+        return Ok(Vec::new());
+    };
+    let task = TaskId::new(task).map_err(|error| refused(error.to_string()))?;
+    let events = asks::events_of(shared, &task).await?;
+    ask_consults::plan_files(shared, &task, &events).await
 }
 
 fn unexpected() -> Error {
@@ -127,11 +171,11 @@ pub fn changed(
             let at = Ts::new(format!("{:.0}", clock.now()))?;
             taken(platform, writer, *request, &at).map(Changed::Recorded)
         }
-        Change::List(query) => listed(platform, writer, &query).map(Changed::Listed),
+        Change::List(query) => listed(writer, &query).map(Changed::Listed),
         Change::Evidence => Ok(Changed::Evidence(evidence_of(writer))),
-        Change::Check(request) => {
+        Change::Check(request, plan) => {
             let at = format!("{:.0}", clock.now());
-            checked(platform, writer, &request, &at).map(Changed::Checked)
+            checked(platform, writer, &request, &plan, &at).map(Changed::Checked)
         }
     }
 }
@@ -140,6 +184,7 @@ fn checked(
     platform: &dyn Platform,
     writer: &mut Writer,
     request: &ConsultCheckRequest,
+    plan: &[PlanFile],
     at: &str,
 ) -> Result<ConsultCheckAnswer, Error> {
     let purpose = match request.purpose.as_str() {
@@ -171,7 +216,7 @@ fn checked(
             report: request.report.as_deref(),
             consulted: &evidence.consulted,
             cited: &evidence.cited,
-            plan: &[],
+            plan,
         },
         &|line| {
             let path = consult::record_path(line.task.as_ref(), &line.record);
@@ -232,11 +277,7 @@ fn is_open(replay: &Replay, task: &TaskId) -> bool {
 }
 
 fn store_of(task: &TaskId) -> String {
-    if task.is_team() {
-        "consults".to_owned()
-    } else {
-        format!("tasks/{task}/consults")
-    }
+    consult::store_dir(Some(task).filter(|task| !task.is_team()))
 }
 
 fn mode_of(request: &ConsultRecordRequest) -> &'static str {
@@ -245,21 +286,6 @@ fn mode_of(request: &ConsultRecordRequest) -> &'static str {
         .as_deref()
         .and_then(|text| Packet::parse(text).ok())
         .map_or(UNKNOWN_MODE, |packet| packet.mode().as_str())
-}
-
-fn margin_name(margin: Margin) -> &'static str {
-    match margin {
-        Margin::Clear => "clear",
-        Margin::Close => "close",
-    }
-}
-
-fn stronger_name(stronger: Stronger) -> &'static str {
-    match stronger {
-        Stronger::Claim => "claim",
-        Stronger::Negation => "negation",
-        Stronger::Neither => "neither",
-    }
 }
 
 fn judged(request: &ConsultRecordRequest, fields: RecordFields) -> Result<Record, String> {
@@ -374,9 +400,11 @@ fn taken(
     match record.verdict.judgement() {
         Judgement::Choose { ranking, margin } => {
             event["first"] = json!(ranking.first().map(char::to_string));
-            event["margin"] = json!(margin_name(*margin));
+            event["margin"] = json!(ConsultMargin::from(*margin));
         }
-        Judgement::Audit { stronger } => event["stronger"] = json!(stronger_name(*stronger)),
+        Judgement::Audit { stronger } => {
+            event["stronger"] = json!(ConsultStronger::from(*stronger))
+        }
     }
     bodies::append_in(
         platform,
@@ -459,12 +487,8 @@ fn entry(platform: &dyn Platform, home: &Path, line: &Line, shown: bool) -> Cons
     }
 }
 
-fn listed(
-    platform: &dyn Platform,
-    writer: &Writer,
-    query: &ConsultListQuery,
-) -> Result<ConsultListAnswer, Error> {
-    let home = writer.home();
+fn listed(writer: &Writer, query: &ConsultListQuery) -> Result<Listing, Error> {
+    let home = writer.home().to_path_buf();
     let lines = writer.replay().consults.lines();
     if let Some(reference) = &query.reference {
         let hashes: Vec<BodyHash> = lines
@@ -479,8 +503,11 @@ fn listed(
             .rev()
             .find(|line| line.record.as_ref() == Some(found))
             .ok_or_else(|| refused(format!("no consult has ref {reference}")))?;
-        return Ok(ConsultListAnswer {
-            consults: vec![entry(platform, home, newest, true)],
+        return Ok(Listing {
+            home,
+            lines: vec![newest.clone()],
+            shown: true,
+            task: None,
         });
     }
     let task = query
@@ -493,17 +520,19 @@ fn listed(
         .session
         .as_deref()
         .map(|session| session.chars().take(SESSION_LEN).collect());
-    Ok(ConsultListAnswer {
-        consults: lines
+    Ok(Listing {
+        home,
+        lines: lines
             .iter()
             .rev()
             .filter(|line| {
                 session
                     .as_deref()
                     .is_none_or(|session| line.session == session)
-                    && about(platform, home, line, task.as_ref())
             })
-            .map(|line| entry(platform, home, line, false))
+            .cloned()
             .collect(),
+        shown: false,
+        task,
     })
 }

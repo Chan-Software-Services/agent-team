@@ -39,7 +39,7 @@ record() {
   jq -nc --arg t "$transcript" --arg v "$2" '{session_id: "0a1b2c3d-4e5f-6789-abcd-ef0123456789", hook_event_name: "SubagentStop",
     agent_id: "a1b2c3", agent_type: "consultant", agent_transcript_path: $t, last_assistant_message: $v}' |
     AGENT_TEAM_ROLE=coordinator TEAM_HOME=$TEAM_HOME "$TEAM_CLI" hook consult-record
-  TEAM_HOME=$TEAM_HOME "$TEAM_CLI" consult list --json | jq -r '.[0] | "\(.outcome // .state // .status)"'
+  TEAM_HOME=$TEAM_HOME "$TEAM_CLI" consult list --json | jq -r '.[0].outcome'
 }
 
 @test "the definition is a tool-less subagent with no instruction files, a Stop hook recording the consult" {

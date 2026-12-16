@@ -52,8 +52,8 @@
 # refused for a by but Daniel or coordinator; Daniel's with no ask or message, an ask the
 # task never logged, an ask that is not a plan ask (plan, plan<n> or plan-<word>), since only a
 # plan ask's text is checked for its consult, or a message that is no Discord id or was sent
-# before the latest asked of that id; the coordinator's with either, or while the approval standing is withdrawn, which
-# only Daniel's approval ends; a plan or scope given, which team-log records itself; a
+# before the latest asked of that id; the coordinator's with either, or while the approval standing is
+# withdrawn, which only Daniel's approval ends; a plan or scope given, which team-log records itself; a
 # closed task; no tasks/T<n>/plan.md; a task whose opened project has no open worktree that is a
 # directory on this machine, since its spec.md and scope.txt could not be hashed; a scope.txt that
 # lists no path or holds a line that is no clean repository path (a string with no leading /, no .

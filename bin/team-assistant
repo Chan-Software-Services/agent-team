@@ -338,7 +338,7 @@ case $command in
     lease_check "hands nothing off: the assistant and the coordinator on the holder do"
     if [[ -n $daniel ]]; then daniel_word "$daniel" "$channel" >/dev/null; fi
     rendered=''
-    if [[ $kind == research || ( $kind == decision && -n $(grep -E '^(Recommended|Consult):' -- "$file" || true) ) ]]; then
+    if [[ $kind == research || ( $kind == decision && -n $(grep -E '^[[:space:]]*(Recommended|Consult):' -- "$file" || true) ) ]]; then
       cli=$(team_cli_path) || die "cannot check this hand-off's consults"
       check=(consult check --for handoff "$kind" --file "$file")
       if [[ -n $report ]]; then check+=(--report "$TEAM_HOME/$report"); fi

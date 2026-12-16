@@ -145,7 +145,7 @@ fn list(
 ) -> Result<ConsultListAnswer, String> {
     let clock = FakeClock::new(Timestamp::now());
     match consults::changed(local.platform.as_ref(), writer, Change::List(query), &clock) {
-        Ok(Changed::Listed(answer)) => Ok(answer),
+        Ok(Changed::Listed(listing)) => Ok(listing.read(local.platform.as_ref())),
         Ok(Changed::Recorded(_) | Changed::Evidence(_) | Changed::Checked(_)) => {
             panic!("another answer")
         }
@@ -509,7 +509,7 @@ fn check(
     match consults::changed(
         local.platform.as_ref(),
         writer,
-        Change::Check(Box::new(request)),
+        Change::Check(Box::new(request), Vec::new()),
         &clock,
     ) {
         Ok(Changed::Checked(answer)) => Ok(answer),

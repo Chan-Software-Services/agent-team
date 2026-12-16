@@ -4272,6 +4272,44 @@ fn a_plan_ask_needs_an_audit_consult_as_new_as_its_files_and_a_question_needs_no
 }
 
 #[test]
+fn a_plan_ask_checked_by_consult_check_meets_the_same_newer_files_rule() {
+    let (home, _token, task_dir) = plan_home();
+    let mut service = serve_on_path(&home);
+    home.connect(&mut service);
+    let spec = task_dir.join("spec.md");
+    fs::write(&spec, "The spec.\n").expect("the spec");
+    modified_at(&spec, Duration::from_secs(3600), false);
+    let audit = consulted(&home, CONSULT_AUDIT, CONSULT_AUDIT_VERDICT);
+    let checking = |id: &str| {
+        Client::connect(&home.agent_runtime(), &home.records())
+            .expect("a client")
+            .consult_check(&team_api::wire::ConsultCheckRequest {
+                purpose: "ask".to_owned(),
+                of: id.to_owned(),
+                text: format!("The plan is ready.\n\nConsult: {audit} recommends claim\n"),
+                report: None,
+                task: Some("T1".to_owned()),
+            })
+    };
+    modified_at(&spec, Duration::from_secs(3600), true);
+    let before = home.text();
+    let stale = checking("plan2").expect_err("the spec is newer than the audit");
+    assert!(
+        stale.to_string().contains("the plan's spec.md changed at ")
+            && stale
+                .to_string()
+                .contains(&format!("after consult {audit} at ")),
+        "{stale}"
+    );
+    assert_eq!(home.text(), before, "a refused check logs nothing");
+
+    modified_at(&spec, Duration::from_secs(3600), false);
+    checking("plan2").expect("the audit is newer than the files");
+    checking("q1").expect("a question needs no audit and no newer files");
+    assert_eq!(said(&terminate(&mut service)).0, Some(0));
+}
+
+#[test]
 fn a_team_ask_checks_its_consult_lines_and_cites_the_record_on_team() {
     let (home, token) = asking_home();
     let mut service = serve_on_path(&home);

@@ -103,7 +103,7 @@ pub(crate) fn lines(cited: &[Cited], at: &str) -> Vec<Value> {
         .collect()
 }
 
-async fn plan_files(
+pub(crate) async fn plan_files(
     shared: &Arc<Shared>,
     task: &TaskId,
     events: &[Value],

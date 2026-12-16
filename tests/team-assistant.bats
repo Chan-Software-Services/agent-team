@@ -216,6 +216,16 @@ assistant/research/2026-11-14-doctor.md"
   assert_equal "$(records_state)" "$before"
 }
 
+@test "a decision whose Recommended: line is indented and has no consult is refused too" {
+  local before
+  printf 'Hold T7 until Monday.\n  Recommended: A\n' >"$body"
+  before=$(records_state)
+  AGENT_TEAM_ROLE=assistant run_bin -1 --separate-stderr team-assistant send decision --file "$body" \
+    --daniel "$DANIEL" --channel "$THREAD"
+  assert_contains "$stderr" "has no Consult: line after it"
+  assert_equal "$(records_state)" "$before"
+}
+
 @test "a decision whose consult is valid is written with the consult line rendered" {
   local ref
   ref=$(recorded_consult)
