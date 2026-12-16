@@ -846,6 +846,35 @@ fn the_architecture_schedule_is_daniels_cadence_pushed_as_the_retro_schedule_is(
 }
 
 #[test]
+fn the_queue_reviewed_kind_is_the_teams_line_pushed_at_once_with_an_optional_handoff() {
+    let spec = CONTRACT.kind("queue-reviewed").map(KindSpec::to_json);
+    assert_eq!(
+        spec,
+        Some(json!({
+            "writer": "team",
+            "push": true,
+            "about": "A queue review was done, logged by team queue review --done; the latest across the ledger is when the queue was last reviewed, which team queue list's queue-review-due line reads; handoff, when given, is the H<n> of the hand-off the review wrote",
+            "required": {},
+            "optional": {"handoff": "string"}
+        }))
+    );
+    assert!(TEAM_KINDS.contains(&"queue-reviewed"));
+    let line = |task: &str| {
+        json!({"ts": "2026-12-15T00:00:00Z", "task": task, "event": "queue-reviewed",
+               "handoff": "H7"})
+    };
+    assert_eq!(
+        CONTRACT.append_problems(&line("team"), "team"),
+        Vec::<String>::new()
+    );
+    assert_eq!(
+        CONTRACT.append_problems(&line("team"), "teamd"),
+        ["queue-reviewed events are written by team, not teamd"]
+    );
+    assert!(!CONTRACT.append_problems(&line("T1"), "team").is_empty());
+}
+
+#[test]
 fn a_kinds_writer_keeps_its_wire_form_one_name_or_a_list() {
     let writer = |name: &str| CONTRACT.kind(name).map(|kind| kind.writer);
     assert_eq!(writer("opened"), Some(Writers::One("team-open")));
@@ -887,7 +916,7 @@ fn every_kind_has_exactly_one_variant_and_every_variant_one_kind() {
     let variants: Vec<&str> = KINDS.iter().map(|(kind, _, _)| *kind).collect();
     assert_eq!(variants, table);
     assert_eq!(table.iter().collect::<BTreeSet<_>>().len(), table.len());
-    assert_eq!(table.len(), 82);
+    assert_eq!(table.len(), 83);
     for (kind, variant, _) in KINDS {
         assert_eq!(*variant, camel(kind), "{kind}");
     }

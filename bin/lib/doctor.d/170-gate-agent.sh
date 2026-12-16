@@ -6,11 +6,11 @@
 #               team-bootstrap --stage tools, which sets it; and a probe that the gate's agents run
 #               guarded (bin/lib/opencode-probe.mjs, with node, in a throwaway HOME and on a fake
 #               model on the loopback, so no model is called): the installed wrapper, loading this
-#               checkout's opencode-guard.js, must pass an allowed bash call and refuse a denied one
+#               checkout's opencode-guard/, must pass an allowed shell call and refuse a denied one
 #               with command-guard's error, which an opencode that runs none of the plugin's hooks
-#               (OpenCode 2 runs no plugin written for 1) fails. agent: claude: claude installed (the
-#               tool claude line), and agent_args_override.claude carrying --setting-sources with
-#               sources that leave out user, and --strict-mcp-config, so the gate's claude loads
+#               fails. agent: claude: claude installed (the tool claude line), and
+#               agent_args_override.claude carrying --setting-sources with sources that leave out
+#               user, and --strict-mcp-config, so the gate's claude loads
 #               none of Daniel's user settings (their hooks, the Discord plugin, Remote Control) and
 #               none of their MCP servers, and --settings naming a file whose attribution.commit is
 #               empty (bin/lib/gate-claude-settings.json), since the user settings are what turn
@@ -151,16 +151,16 @@ elif [[ $agent == opencode && -z ${installed[node]:-} ]]; then
   report gate-agent FAIL "node is not installed, so the probe of the gate's command-guard plugin cannot run" "the tool node line's fix"
 elif [[ $agent == opencode ]]; then
   # The probe (bin/lib/opencode-probe.mjs): the installed wrapper on a fake loopback model, its
-  # HOME's agent-team this checkout, must refuse a denied bash call through the plugin.
+  # HOME's agent-team this checkout, must refuse a denied shell call through the plugin.
   gate_probe_rc=0
   gate_probe=$(bounded 120 node "$bin/lib/opencode-probe.mjs" "$wrapper" "$(cd "$bin/.." && pwd)" "$scratch/opencode-probe" 90 2>&1) ||
     gate_probe_rc=$?
   if ((gate_probe_rc == 0)); then
-    report gate-agent PASS "config.yaml runs the gate on opencode through $(tilde "$wrapper"), the code's bin/lib/opencode-gate, opencode is installed, and its command-guard plugin refused a probe's denied bash call"
+    report gate-agent PASS "config.yaml runs the gate on opencode through $(tilde "$wrapper"), the code's bin/lib/opencode-gate, opencode is installed, and its command-guard plugin refused a probe's denied shell call"
   else
     ((gate_probe_rc != 124)) || gate_probe="it did not end within 120 s"
     report gate-agent FAIL "config.yaml runs the gate on opencode through $(tilde "$wrapper"), but a probe of its command-guard plugin on a fake model failed: $(grep -m1 . <<<"$gate_probe" || echo "it exited $gate_probe_rc and said nothing"), so the gate's agents may run unguarded" \
-      "keep opencode at the tool opencode line's pin (OpenCode 2 runs no plugin written for 1, so bin/lib/opencode-guard.js needs its port first), fix what the probe names, then run team-doctor again"
+      "fix what the probe names, keeping opencode at the tool opencode line's pin, then run team-doctor again"
   fi
 elif [[ -n $agent ]]; then
   report gate-agent FAIL "$(tilde "$gate_config")'s agent is $agent, neither opencode nor claude, so the gate runs on neither setup the team checks" "$agent_fix"

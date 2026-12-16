@@ -694,6 +694,33 @@ fn need_like(entry: &str) -> bool {
     step_like(step)
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct StepRow {
+    pub step: String,
+    pub done_by: String,
+}
+
+pub fn step_rows(doc: &str) -> Result<Vec<StepRow>, String> {
+    let table = data_rows(doc, "steps");
+    let mut reader = Reader::new(&["Step", "Done by"]);
+    let mut found: Vec<Found> = Vec::new();
+    let mut rows = Vec::new();
+    for (line, text) in &table.rows {
+        let Some(cells) = reader.row(*line, text, &mut found) else {
+            continue;
+        };
+        rows.push(StepRow {
+            step: reader.cell(&cells, "Step"),
+            done_by: reader.cell(&cells, "Done by"),
+        });
+    }
+    found.extend(table.problems);
+    match found.into_iter().next() {
+        Some((_, why)) => Err(why),
+        None => Ok(rows),
+    }
+}
+
 #[must_use]
 pub fn step_problems(doc_path: &str, doc: &str) -> Vec<Problem> {
     let table = data_rows(doc, "steps");
