@@ -894,7 +894,7 @@ team_reading() {
   sessions "a1b2c3d4 T7-builder 100"
   run_bin -0 team-capacity sample
   assert_equal "$(wc -l <"$STATE_DIR/readings.jsonl")" 1
-  # A reading from the future (the clock was put back since) must not hold the sampling back.
+  # A reading stamped over 60 seconds in the future (the clock was put back since) must not hold the sampling back.
   age_by -30
   run_bin -0 team-capacity sample
   assert_equal "$(wc -l <"$STATE_DIR/readings.jsonl")" 1

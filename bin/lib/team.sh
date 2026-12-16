@@ -1763,8 +1763,8 @@ origin_reason() {
 # command, it runs first, under the same lock, so the change it makes and its commit are one step;
 # when it fails, nothing is committed and its status is returned. Network calls go through
 # origin_git, so NET_ERR must name a file. It sets RECORDS_PUSHED, a global, to the branch it pushed
-# (its "and pushed <branch>" line), and to empty when it pushed nothing (nothing to commit, a branch
-# origin already holds, a push that failed); a caller that reads it runs commit_records in its own
+# (its "and pushed <branch>" line), and to empty when it pushed nothing (a branch origin already
+# holds, with a commit made or without, or a push that failed); a caller that reads it runs commit_records in its own
 # shell, never in a $(...) or a pipe, whose copy of the variable is gone with it:
 # commit_records <message> [<path>...]
 commit_records() {
