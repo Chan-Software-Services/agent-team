@@ -1046,11 +1046,12 @@ NEW_FIVE=https://github.com/Chan-Software-Services/agent-team/pull/5
 # T14 opened in proj, with its worktree at $BATS_TEST_TMPDIR/wt holding the task directory
 # .scratch/task, the plan written, and the registry naming proj: plan_task
 plan_task() {
+  local path=${1:-feature}
   plan_registry
   mkdir -p "$BATS_TEST_TMPDIR/wt/.scratch/task"
-  jq -cn --arg wt "$BATS_TEST_TMPDIR/wt" '"2026-01-01T00:00:00Z" as $ts
+  jq -cn --arg wt "$BATS_TEST_TMPDIR/wt" --arg path "$path" '"2026-01-01T00:00:00Z" as $ts
     | {ts: $ts, task: "T14", event: "conversation", conversation: "1563000000000000000"},
-      {ts: $ts, task: "T14", event: "opened", project: "proj", path: "feature", type: "feat", title: "X",
+      {ts: $ts, task: "T14", event: "opened", project: "proj", path: $path, type: "feat", title: "X",
        branch: "feat/T14-x", base: "dev", base_sha: "0123456", worktree: $wt}' >>"$TEAM_HOME/ledger.jsonl"
   plan_md T14
 }
@@ -1090,6 +1091,24 @@ sha() {
   run_bin -0 team-log T14 plan-approved by=coordinator
   assert_equal "$(tail -n 1 "$TEAM_HOME/ledger.jsonl" | jq -c '[.plan | keys_unsorted, .scope]')" \
     '[["tasks/T14/plan.md",".scratch/task/spec.md"],null]'
+}
+
+@test "plan-approved by the coordinator is refused on an optimize task, whose plan only Daniel approves, logging nothing, and Daniel's is logged" {
+  plan_task optimize
+  local before message
+  before=$(wc -c <"$TEAM_HOME/ledger.jsonl")
+  run_bin -1 --separate-stderr team-log T14 plan-approved by=coordinator
+  assert_equal "$stderr" "team-log: T14 is an optimize task, whose plan only Daniel approves: ask them with team ask T14 plan --file <question>, then team-log T14 plan-approved by=Daniel ask=<id> message=<id>"
+  assert_equal "$(wc -c <"$TEAM_HOME/ledger.jsonl")" "$before"
+  # The coordinator's form is checked first.
+  run_bin -1 --separate-stderr team-log T14 plan-approved by=coordinator ask=plan
+  assert_contains "$stderr" "the coordinator's approval takes no ask"
+  # Daniel's approval is logged.
+  run_bin -0 team-log T14 asked id=plan 'text=Approve the plan?'
+  message=$(soon)
+  run_bin -0 team-log T14 plan-approved by=Daniel ask=plan message="$message"
+  assert_equal "$(tail -n 1 "$TEAM_HOME/ledger.jsonl" | jq -r '.by')" Daniel
+  run_bin -0 team-log --check
 }
 
 @test "plan-approved is refused, logging nothing, for a wrong by, Daniel's missing or bad ask or message, the coordinator's with either, a plan or scope given, a closed task and no plan" {
