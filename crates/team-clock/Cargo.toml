@@ -7,9 +7,15 @@ rust-version.workspace = true
 license.workspace = true
 publish.workspace = true
 
+[features]
+contract-suite = []
+
 [dependencies]
 team-model = { path = "../team-model", version = "0.1.0" }
 jiff.workspace = true
+
+[dev-dependencies]
+team-clock = { path = ".", version = "0.1.0", features = ["contract-suite"] }
 
 [lints]
 workspace = true
