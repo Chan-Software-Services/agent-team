@@ -321,7 +321,7 @@ const PACKET: &str =
     "Mode: choose\nTask: T830\nQuestion: Which way?\nOptions:\nA. first\nB. second\n";
 
 struct Consult {
-    _root: common::Home,
+    _root: tempfile::TempDir,
     user: PathBuf,
     runtime: PathBuf,
     home: PathBuf,
@@ -558,6 +558,38 @@ fn tool_calls_and_a_second_prompt_are_counted_for_teamd_to_refuse() {
     one_line(&output, "consult not recorded: the consultant used 1 tool");
     let requests = sent(&seen);
     assert_eq!((requests[0].tools, requests[0].prompts), (Some(1), Some(2)));
+}
+
+#[test]
+fn a_background_consultant_that_ends_in_a_hand_back_is_sent_with_no_tools_and_its_report_as_the_verdict()
+ {
+    let consult = consult();
+    consult.transcript(&[
+        user_line(&json!(PACKET)),
+        reply_line(
+            "claude-opus-5-5",
+            &json!([{"type": "tool_use", "id": "h1", "name": "SubagentHandback", "input": {"message": "Take the first way.", "kind": "report"}}]),
+        ),
+        user_line(&json!([{"type": "tool_result", "tool_use_id": "h1", "content": "sent"}])),
+    ]);
+    let seen = consult.serve(answered());
+
+    let output = consult.run(
+        &[("AGENT_TEAM_ROLE", "builder")],
+        &consult.stop(json!({"last_assistant_message": ""})),
+    );
+
+    quiet(&output);
+    let requests = sent(&seen);
+    assert_eq!(requests.len(), 1);
+    assert_eq!(
+        (
+            requests[0].tools,
+            requests[0].prompts,
+            requests[0].verdict.as_deref()
+        ),
+        (Some(0), Some(1), Some("Take the first way."))
+    );
 }
 
 #[test]

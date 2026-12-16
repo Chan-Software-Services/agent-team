@@ -218,25 +218,25 @@
 # the role's write set, which bin/lib/confine-writes names and this launch fixes, resolving the
 # session's name for chrome-devtools-axi's session directory, the team home's tasks/<task>/ui, and
 # each other open worktree's task directory as the ledger names them now, so one opened later is
-# not in a running planner's set. A builder of a
-# project whose registry entry says confine = "on", and each of T0's, runs every shell command
-# where the kernel refuses a delete or rename outside the session's roots; the key is the builders'
-# switch. Both are fixed at this launch: bin/lib/confine-session writes the session's directory,
-# ~/.config/agent-team/confine/<task>/<the stem below>/, holding session.json, the roots (the
-# worktree's real path, its common git directory as its repository's record gives it, the session
-# tmp /tmp/agent-team-<task>, the team home among the directories no root may be in), a write-confined
-# session's role, write set and env, and the program bash, and the settings' env names that program
-# as CLAUDE_CODE_SHELL and CLAUDE_CODE_SHELL_PREFIX, so no shell runs before the domain and no
-# later call asks the environment or the worktree's own files for a root; a refusal of
-# confine-session ends the launch with its text. The env also holds RUSTUP_AUTO_INSTALL "0", so a
-# missing Rust toolchain fails instead of downloading into ~/.rustup, which is no root, and for a
-# write-confined session CLAUDE_CODE_TMPDIR, the session tmp, where Claude Code writes each call's
-# working directory file, and CHROME_DEVTOOLS_AXI_MCP_PATH, the session directory's
-# chrome-devtools-mcp.mjs, which starts the server settings/worker.json names with the session tmp
-# as its TMPDIR. Once claude --bg has printed the session's id, confine-session job records its job
-# tmp, ~/.claude/jobs/<id>/tmp, as a root; when that fails the launch stands, with a warning that
-# its commands cannot remove or rename there. A builder with "off" or no key has an env holding
-# none of them and no directory written, and ops, which has no shell, never has either. The roles'
+# not in a running planner's set. A builder of a project whose registry entry says confine = "on",
+# and each of T0's, runs every shell command where the kernel refuses a delete or rename outside
+# the session's roots; the key is the builders' switch. Both are fixed at this launch:
+# bin/lib/confine-session writes the session's directory, ~/.config/agent-team/confine/<task>/<the
+# stem below>/, holding session.json, the roots (the worktree's real path, its common git
+# directory as its repository's record gives it, the session tmp /tmp/agent-team-<task>, the team
+# home among the directories no root may be in), a write-confined session's role, write set and
+# env, and the program bash, and the settings' env names that program as CLAUDE_CODE_SHELL and
+# CLAUDE_CODE_SHELL_PREFIX, so no shell runs before the domain and no later call asks the
+# environment or the worktree's own files for a root; a refusal of confine-session ends the launch
+# with its text. The env also holds RUSTUP_AUTO_INSTALL "0", so a missing Rust toolchain fails
+# instead of downloading into ~/.rustup, which is no root, and for a write-confined session
+# CLAUDE_CODE_TMPDIR, the session tmp, where Claude Code writes each call's working directory
+# file, and CHROME_DEVTOOLS_AXI_MCP_PATH, the session directory's chrome-devtools-mcp.mjs, which
+# starts the server settings/worker.json names with the session tmp as its TMPDIR. Once claude
+# --bg has printed the session's id, confine-session job records its job tmp,
+# ~/.claude/jobs/<id>/tmp, as a root; when that fails the launch stands, with a warning that its
+# commands cannot remove or rename there. A builder with "off" or no key has an env holding none
+# of them and no directory written, and ops, which has no shell, never has either. The roles'
 # hooks are in exec form (a command with "args"), which Claude Code runs without the prefix.
 # The merged settings and MCP config are generated into tasks/<task>/ (gitignored), as
 # settings.<role>.<project>.json and mcp.<role>.<project>.json for a planner, builder, reviewer or
@@ -363,7 +363,8 @@
 # A planner, builder, reviewer or topic session runs on the worker login when bin/lib/worker-login
 # names one: its settings' env takes worker_login_env's variables, and the launch refuses (exit 1)
 # before the lease is checked when that login is not on this machine or the constant is malformed;
-# ops gets neither.
+# ops gets neither, but an ops launch for a task other than T0 meets a malformed constant at its
+# lease check, since the lease reads the constant through the records login and refuses it.
 # Refused, exit 1, before it reads or changes anything: a worker session (an AGENT_TEAM_ROLE but
 # coordinator; worker_refusal in bin/lib/team.sh), in every form; --help still answers.
 set -euo pipefail

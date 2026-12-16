@@ -125,8 +125,9 @@ def review_sent_back:
 
 # The notes a logged review queues for its task's review-notes follow-up, each {n, scope, design},
 # as a stream: its change numbers, then its before ones, less its sent_back, which a pass has none
-# of; design is true for a note its design lists, one that names a design smell, for the
-# architecture review. team-next runs team findings record for a review with any, which records them.
+# of; design is true for a note its design lists, one that names a design smell, which is held for
+# the architecture review where the project's design_watch is true. team-next runs team findings
+# record for a review with any, which records them.
 def queued_notes:
   def numbered($scope): arrays | .[] | tonumber? | {n: ., $scope};
   [.sent_back | numbered("") | .n] as $back
@@ -2891,7 +2892,7 @@ def snapshot_text:
    | if $w != null and $w.error == null then
        (if $w.total == 0 then "Waiting on Daniel: nothing"
         else "Waiting on Daniel (\($w.total)), ranked by what each answer unblocks:", ($w.lines[] | "  " + . | clip(200)),
-          (if $w.total > ($w.lines | length) then "  and \($w.total - ($w.lines | length)) more in waiting.md" else empty end)
+          (if $w.total > ($w.lines | length) then "  and \($w.total - ($w.lines | length)) more: team inbox --lines" else empty end)
         end),
        ($w.owed[] | "  Owed you: " + . | clip(200))
      else

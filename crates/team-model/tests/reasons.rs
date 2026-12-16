@@ -425,10 +425,12 @@ fn cases() -> Vec<(Reason, &'static str, Class, &'static str)> {
             "a process already answers on the socket /run/user/1000/agent-team/teamd.sock",
         ),
         (
-            Reason::from(PlatformReason::PeerUnreadable("Bad file descriptor (os error 9)".to_owned())),
+            Reason::from(PlatformReason::PeerUnreadable(
+                "the sockets process 4242 has bound could not be read: /proc/4242/fd: Permission denied (os error 13)".to_owned(),
+            )),
             "peer_unreadable",
             Class::Unavailable,
-            "could not read the socket peer's credentials: Bad file descriptor (os error 9)",
+            "the sockets process 4242 has bound could not be read: /proc/4242/fd: Permission denied (os error 13)",
         ),
         (
             Reason::from(TeamdReason::NoSuchRoute {

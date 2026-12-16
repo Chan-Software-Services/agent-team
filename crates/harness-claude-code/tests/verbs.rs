@@ -581,12 +581,49 @@ fn a_send_whose_list_took_most_of_the_limit_has_only_the_rest_for_the_socket() {
     let started = Instant::now();
     let failure = stub
         .claude
-        .send(ID, "hello", Duration::from_secs(2))
+        .send(ID, "hello", Duration::from_secs(3))
         .expect_err("a socket that takes no connection");
     let took = started.elapsed();
     send_failed(&failure);
     assert!(took >= Duration::from_millis(1500), "{took:?}");
-    assert!(took < Duration::from_millis(2800), "{took:?}");
+    assert!(took < Duration::from_millis(3800), "{took:?}");
+}
+
+#[test]
+fn a_send_whose_bound_sockets_read_took_most_of_the_limit_has_only_the_rest_for_the_socket() {
+    let pid = 7104;
+    let stub = Stub::scripted(|platform| platform.delay_bound_sockets(Duration::from_millis(1500)));
+    stub.answer(&listed(pid), 0);
+    let _full = full_socket(&stub, pid);
+    let started = Instant::now();
+    let failure = stub
+        .claude
+        .send(ID, "hello", Duration::from_secs(3))
+        .expect_err("a socket that takes no connection");
+    let took = started.elapsed();
+    send_failed(&failure);
+    assert!(took >= Duration::from_millis(1500), "{took:?}");
+    assert!(took < Duration::from_millis(3800), "{took:?}");
+}
+
+#[test]
+fn a_send_whose_bound_sockets_read_outlasts_the_limit_fails_by_it() {
+    let pid = 7105;
+    let stub = Stub::scripted(|platform| platform.delay_bound_sockets(Duration::from_millis(1500)));
+    stub.answer(&listed(pid), 0);
+    let _full = full_socket(&stub, pid);
+    let started = Instant::now();
+    let failure = stub
+        .claude
+        .send(ID, "hello", Duration::from_secs(1))
+        .expect_err("a read that took the whole limit");
+    let took = started.elapsed();
+    send_failed(&failure);
+    assert!(
+        failure.to_string().contains("the send's 1 s ran out"),
+        "{failure}"
+    );
+    assert!(took < Duration::from_millis(2500), "{took:?}");
 }
 
 const SESSION_PID: u32 = 7103;
@@ -642,4 +679,24 @@ fn a_send_with_no_socket_found_names_where_it_looked() {
         ),
         "{text}"
     );
+}
+
+#[test]
+fn a_bound_sockets_read_that_failed_is_named_once_with_the_socket_tried() {
+    let stub = Stub::scripted(|platform| platform.fail_next_bound_sockets());
+    stub.answer(&listed(SESSION_PID), 0);
+    let failure = stub
+        .claude
+        .send(ID, "hello", LIMIT)
+        .expect_err("no socket anywhere");
+    send_failed(&failure);
+    let derived = send::socket(stub.claude.places(), SESSION_PID);
+    let text = failure.to_string();
+    assert!(text.contains(&derived.display().to_string()), "{text}");
+    assert_eq!(text.matches("could not be read").count(), 1, "{text}");
+    assert!(
+        text.contains("the sockets process 7103 has bound could not be read: "),
+        "{text}"
+    );
+    assert!(!text.contains("peer's credentials"), "{text}");
 }
