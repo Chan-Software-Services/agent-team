@@ -431,6 +431,7 @@ one_of! {
         Failed = "failed",
         Infrastructure = "infrastructure",
         Pending = "pending",
+        Conflict = "conflict",
     },
     StowingCause {
         Level = "level",

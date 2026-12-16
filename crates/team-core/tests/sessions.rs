@@ -1,4 +1,8 @@
 #![cfg(test)]
+#![allow(
+    clippy::unreachable,
+    reason = "a failed expectation is the test's report"
+)]
 
 use std::cell::RefCell;
 use std::path::Path;

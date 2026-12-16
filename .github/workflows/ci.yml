@@ -41,7 +41,8 @@
 # the one macOS job a PR or a trial commit runs, rust-macos in rust-macos.yml, which runs on Linux
 # instead for a change known to reach no Rust path, is required by nothing. The
 # toolkits job runs the toolkits' servers over stdio against a throwaway MongoDB in Docker, and the
-# rust toolkit's post-edit hook and eval cases on the pinned toolchain's cargo, and then
+# rust toolkit's post-edit hook and eval cases on the pinned toolchain's cargo, with the pinned
+# sccache for its case that two checkouts share a dependency's compile, and then
 # tests/code-follow-cargo.bats, which builds the workspace with it. The rust job checks
 # the Cargo workspace (tests/run rust) only when a change reaches a Rust path, on a pull request and
 # a trial commit, passing at once otherwise, and whole by hand; then the lease's Quint spec with
@@ -193,6 +194,9 @@ jobs:
           chmod +x jq-bin/jq
           echo "$PWD/jq-bin" >>"$GITHUB_PATH"
       - run: jq --version
+      # The real gitleaks, which tests/pre-commit.bats runs a case on and fails without under CI=true.
+      - name: Install the pinned gitleaks
+        run: tests/ci-gitleaks "$RUNNER_TEMP/gitleaks-bin"
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: timings
@@ -265,6 +269,9 @@ jobs:
           file "$RUNNER_TEMP/jq/bin/jq"
           echo "$RUNNER_TEMP/jq/bin" >>"$GITHUB_PATH"
       - run: jq --version
+      # The real gitleaks, which tests/pre-commit.bats runs a case on and fails without under CI=true.
+      - name: Install the pinned gitleaks
+        run: tests/ci-gitleaks "$RUNNER_TEMP/gitleaks-bin"
       # A pull request's checkout is its merge commit, built on the base branch as it is now, while
       # its base sha is the base when the PR was last pushed: the merge's first parent is the base
       # whose diff is the PR's own. The base reaches the job's environment only as a full sha, so
@@ -411,6 +418,15 @@ jobs:
         run: |
           rustup toolchain install
           cargo --version
+      # The sccache bin/lib/tools.lock pins, by the lock's own command for this runner, which the
+      # rust toolkit's build-sharing case needs: it fails instead of skipping with RUST_TOOLKIT_TESTS.
+      - name: Install the pinned sccache
+        run: |
+          fix=$(jq -L bin/lib -r --arg os arch --arg machine x86_64 'include "tools"; tools_for($os; $machine) | select(.name == "sccache") | .source' bin/lib/tools.lock)
+          [[ -n $fix ]]
+          bash -c "$fix"
+          echo "$HOME/.cargo/bin" >>"$GITHUB_PATH"
+          sccache --version
       - run: tests/run toolkits
       # What a binary built beside the code checkout takes for its code directory, which only the
       # real cargo shows. The bats shards do not set AGENT_TEAM_REAL_CARGO, so their runs of this
@@ -584,22 +600,13 @@ jobs:
   data:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
-    env:
-      GITLEAKS_VERSION: 8.28.0
-      GITLEAKS_SHA256: a65b5253807a68ac0cafa4414031fd740aeb55f54fb7e55f386acb52e6a840eb
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
           persist-credentials: false
-      - name: Install gitleaks ${{ env.GITLEAKS_VERSION }}
-        run: |
-          archive=gitleaks_${GITLEAKS_VERSION}_linux_x64.tar.gz
-          curl --retry 5 --retry-all-errors -fsSLO "https://github.com/gitleaks/gitleaks/releases/download/v$GITLEAKS_VERSION/$archive"
-          echo "$GITLEAKS_SHA256  $archive" | sha256sum -c -
-          mkdir gitleaks-bin
-          tar -xzf "$archive" -C gitleaks-bin gitleaks
-          echo "$PWD/gitleaks-bin" >>"$GITHUB_PATH"
+      - name: Install the pinned gitleaks
+        run: tests/ci-gitleaks "$RUNNER_TEMP/gitleaks-bin"
       - name: Name the range
         env:
           BASE_SHA: ${{ github.event.pull_request.base.sha }}

@@ -598,8 +598,8 @@ if [[ -n $ticket ]]; then
   deadline=$((SECONDS + idle_seconds))
   while :; do
     live_sessions
-    live=$(ledger_jq '[.[] as $s | live_session($s; $sessions) | select(. != null)
-      | {session: $s, name, busy: (.status == "busy")}]' -c --argjson sessions "$LIVE_SESSIONS" \
+    live=$(ledger_jq '$sessions_f[0] as $sessions | [.[] as $s | live_session($s; $sessions) | select(. != null)
+      | {session: $s, name, busy: (.status == "busy")}]' -c --slurpfile sessions_f <(printf '%s\n' "$LIVE_SESSIONS") \
       < <(jq -cn '$ARGS.positional' --args "${ticket_sessions[@]}"))
     busy=$(jq -r 'map(select(.busy)) | first | values | "\(.name // "session") \(.session)"' <<<"$live")
     [[ -n $busy ]] || break
@@ -656,12 +656,12 @@ ops_listed=$(claude agents --json --all | jq -ce --arg name "$task-ops" 'select(
   die "cannot read the session list (claude agents --json --all)"
 # Each session of the task's launch events, ops marking an ops session's (its launch's role, its
 # name or its listing), which the close never stops or removes itself.
-sessions=$(ledger_jq 'reduce (.[] | select(.event == "launch" and (.session | type) == "string" and .session != "")) as $l
+sessions=$(ledger_jq '$sessions_f[0] as $sessions | $ops_f[0] as $ops | reduce (.[] | select(.event == "launch" and (.session | type) == "string" and .session != "")) as $l
     ([]; if any(.[]; .session == $l.session) then . else . + [{session: $l.session, role: $l.role}] end)
   | map(live_session(.session; $sessions) as $live
     | {session, id: $live.id, name: $live.name, live: ($live != null), busy: ($live.status == "busy"),
       ops: (.role == "ops" or $live.name == $name or live_session(.session; $ops) != null)})' \
-  -c --argjson sessions "$LIVE_SESSIONS" --argjson ops "$ops_listed" --arg name "$task-ops" <<<"$events")
+  -c --slurpfile sessions_f <(printf '%s\n' "$LIVE_SESSIONS") --slurpfile ops_f <(printf '%s\n' "$ops_listed") --arg name "$task-ops" <<<"$events")
 if [[ -z $stop_busy ]]; then
   while IFS= read -r line; do
     problems+=("$line is busy")

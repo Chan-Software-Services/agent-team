@@ -118,7 +118,7 @@ STUB
   grep -qF 'Where the kernel has no Landlock' "$REPO_ROOT/bin/lib/confine.py"
 }
 
-@test "the confine line fails with the wrapper's refusal when a planner's shell does not run, on macOS and on a kernel with no Landlock" {
+@test "the confine line fails with the wrapper's refusal when a planner's shell does not run, on macOS and on a kernel with Landlock ABI 0, 1 or 2" {
   tools_at arch
   seams
   # The planner's write set holds a row the wrapper refuses, as its /proc row was on macOS.
@@ -126,6 +126,11 @@ STUB
   grep -q ' tree /usr$' "$CODE_CHECKOUT/bin/lib/confine-writes"
   local refused="/confine-home/.config/agent-team/confine/doctor/planner/session.json names the write path /usr, which is no /proc tree; $FIX"
   CONFINE_TEST_ABI=0 run_bin -1 team-doctor
+  assert_contains "$(line_of confine)" "FAIL confine: confine: the session file "
+  assert_contains "$(line_of confine)" "$refused"
+  # At ABI 2, where the kernel cannot hold writes, the wrapper still reads the planner's write set
+  # and refuses it, which stops every planner, reviewer and topic command: a failure, not a warning.
+  CONFINE_TEST_ABI=2 run_bin -1 team-doctor
   assert_contains "$(line_of confine)" "FAIL confine: confine: the session file "
   assert_contains "$(line_of confine)" "$refused"
   on_macos
@@ -212,6 +217,16 @@ PY
   assert_contains "$(line_of confine)" "FAIL confine: "
   assert_contains "$(line_of confine)" "confine-session: No such file or directory; $FIX"
   assert_equal "$(find "${TMPDIR:-/tmp}" -maxdepth 4 -name confine-home -user "$(id -un)" 2>/dev/null)" ""
+}
+
+@test "the confine line fails with the exit status when a session's command stops with nothing on stderr" {
+  needs_landlock
+  tools_at arch
+  rm "$CODE_CHECKOUT/bin/lib/confine-session"
+  printf '#!/usr/bin/env bash\nexit 3\n' >"$CODE_CHECKOUT/bin/lib/confine-session"
+  chmod +x "$CODE_CHECKOUT/bin/lib/confine-session"
+  run_bin -1 team-doctor
+  assert_equal "$(line_of confine)" "FAIL confine: a session's command could not run (exit 3); $FIX"
 }
 
 @test "the confine line fails when the wrapper cannot say the ABI" {

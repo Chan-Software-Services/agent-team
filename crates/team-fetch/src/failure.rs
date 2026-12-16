@@ -55,6 +55,14 @@ pub enum Failure {
         code: i32,
     },
     NothingReadable,
+    NoVideo(Kind),
+    NoSuchVideo {
+        videos: usize,
+        asked: usize,
+    },
+    PastTheEnd,
+    NoFrame,
+    NoChanges,
 }
 
 impl Failure {
@@ -67,7 +75,10 @@ impl Failure {
             | Failure::LoginWall { .. }
             | Failure::NothingThere { .. }
             | Failure::UnreadableFile { .. }
-            | Failure::KindNotRead(_) => DoorReason::LinkRefused(words),
+            | Failure::KindNotRead(_)
+            | Failure::NoVideo(_)
+            | Failure::NoSuchVideo { .. }
+            | Failure::PastTheEnd => DoorReason::LinkRefused(words),
             Failure::RateLimit { .. }
             | Failure::MissingTool { .. }
             | Failure::SandboxNotStarted { .. }
@@ -75,7 +86,9 @@ impl Failure {
             | Failure::NoSandboxHere { .. }
             | Failure::TookTooLong { .. }
             | Failure::NoUsableAnswer { .. }
-            | Failure::NothingReadable => DoorReason::FetchUnavailable(words),
+            | Failure::NothingReadable
+            | Failure::NoFrame
+            | Failure::NoChanges => DoorReason::FetchUnavailable(words),
         }
     }
 
@@ -96,6 +109,11 @@ impl Failure {
             Failure::TookTooLong { .. } => "took_too_long",
             Failure::NoUsableAnswer { .. } => "no_usable_answer",
             Failure::NothingReadable => "nothing_readable",
+            Failure::NoVideo(_) => "no_video",
+            Failure::NoSuchVideo { .. } => "no_such_video",
+            Failure::PastTheEnd => "past_the_end",
+            Failure::NoFrame => "no_frame",
+            Failure::NoChanges => "no_changes",
         }
     }
 }
@@ -167,6 +185,29 @@ impl fmt::Display for Failure {
             }
             Failure::NothingReadable => {
                 formatter.write_str("nothing readable was found at this link")
+            }
+            Failure::NoVideo(kind) => write!(
+                formatter,
+                "frames come from a reel or a YouTube video, and this link is a {}",
+                kind.noun()
+            ),
+            Failure::NoSuchVideo { videos: 0, .. } => {
+                formatter.write_str("this link has no video to look at")
+            }
+            Failure::NoSuchVideo { videos: 1, asked } => write!(
+                formatter,
+                "this link has one video, so there is no video {asked}"
+            ),
+            Failure::NoSuchVideo { videos, asked } => write!(
+                formatter,
+                "this link has {videos} videos, so there is no video {asked}"
+            ),
+            Failure::PastTheEnd => {
+                formatter.write_str("the video ends before every time asked for")
+            }
+            Failure::NoFrame => formatter.write_str("no frame could be read from this video"),
+            Failure::NoChanges => {
+                formatter.write_str("the changes of this video's picture could not be read")
             }
         }
     }

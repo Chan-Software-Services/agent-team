@@ -592,8 +592,6 @@ look() {
   current=$(cat "$plan_file.current")
   due=$(cat "$plan_file.due")
   handoffs=$(cat "$plan_file.handoffs")
-  rm -f "$plan_file" "$plan_file.sessions" "$plan_file.health" "$plan_file.activity" \
-    "$plan_file.queue" "$plan_file.current" "$plan_file.due" "$plan_file.handoffs"
   [[ -n $queue ]] || queue='{"error": "team queue list printed nothing"}'
   [[ -n $current ]] || current='{"error": "team-current check printed nothing"}'
   [[ -n $due ]] || due='{"error": "team-current due printed nothing"}'
@@ -607,26 +605,44 @@ look() {
     landing=$(merge_locks_held)
     # The steps table of docs/rust-core.md, by one awk, for the architecture-due finding.
     steps=$(rust_core_steps)
+    # Each value that grows with the records reaches the program by file, never as an argument,
+    # since Linux refuses an argument of 128 KB or more.
+    printf '%s\n' "$sessions" >"$plan_file.sessions"
+    printf '%s\n' "$plan" >"$plan_file"
+    printf '%s\n' "$activity" >"$plan_file.activity"
+    printf '%s\n' "$health" >"$plan_file.health"
+    printf '%s\n' "$landing" >"$plan_file.landing"
+    printf '%s\n' "$queue" >"$plan_file.queue"
+    printf '%s\n' "$current" >"$plan_file.current"
+    printf '%s\n' "$due" >"$plan_file.due"
+    printf '%s\n' "$handoffs" >"$plan_file.handoffs"
+    printf '%s' "$steps" >"$plan_file.steps"
     # One compile of ledger.jq, with architecture.jq, holds the sweep and the views' findings, the
     # architecture-due finding among them. It reads the registry only
     # when an open task awaits merge with its plan approved: until $own is read, the program says
     # "own-needed" for such a ledger, and runs again with the registry's projects.
     while :; do
-      found=$(ledger_jq --include architecture 'ledger_events
+      printf '%s\n' "$own" >"$plan_file.own"
+      found=$(ledger_jq --include architecture '$sessions_f[0] as $sessions | $plan_f[0] as $plan | $activity_f[0] as $activity
+          | $own_f[0] as $own | $health_f[0] as $health | $landing_f[0] as $landing | $queue_f[0] as $queue
+          | $current_f[0] as $current | $due_f[0] as $due | $handoffs_f[0] as $handoffs
+          | ledger_events
           | if $own_read == false and default_may_hold then "own-needed"
             else sweep($sessions; $plan; $activity; $own; $health; $self; $landing; [queued_logged($queued)];
                 [architecture_status(architecture_steps($steps)) | architecture_due_finding])
               + sweep_views($queue; $current; $due; $handoffs; $at | if . == "" then now else fromdate end) end' -nRc \
-        --argjson sessions "$sessions" --argjson plan "$plan" --argjson activity "$activity" --argjson own "$own" \
-        --argjson own_read "$own_read" --argjson health "$health" --arg self "${CLAUDE_CODE_SESSION_ID:-}" \
-        --argjson landing "$landing" --argjson queue "$queue" --argjson current "$current" --argjson due "$due" \
-        --argjson handoffs "$handoffs" --arg at "$SWEEP_NOW" --arg steps "$steps" \
+        --slurpfile sessions_f "$plan_file.sessions" --slurpfile plan_f "$plan_file" --slurpfile activity_f "$plan_file.activity" \
+        --slurpfile own_f "$plan_file.own" --argjson own_read "$own_read" --slurpfile health_f "$plan_file.health" \
+        --arg self "${CLAUDE_CODE_SESSION_ID:-}" --slurpfile landing_f "$plan_file.landing" \
+        --slurpfile queue_f "$plan_file.queue" --slurpfile current_f "$plan_file.current" --slurpfile due_f "$plan_file.due" \
+        --slurpfile handoffs_f "$plan_file.handoffs" --arg at "$SWEEP_NOW" --rawfile steps "$plan_file.steps" \
         --rawfile queued <(printf '%s\n' "$queued") "$ledger") || rc=$?
       [[ $found == '"own-needed"' ]] || break
       own=$(TMPDIR=$run_tmp own_registry)
       own_read=true
     done
   fi
+  rm -f "$plan_file" "$plan_file".{sessions,health,activity,queue,current,due,handoffs,landing,steps,own}
   # A failed sweep fails the look with its exit code, once its scripts are waited for and its
   # files gone: --wait calls it as a condition, where set -e stops nothing.
   ((rc == 0)) || return "$rc"
