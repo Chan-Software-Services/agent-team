@@ -35,9 +35,13 @@ every_tool_fails() {
     assert_contains "$(line_of 1password)" "WARN 1password: op is not installed,"
     assert_equal "$(line_of docker)" "FAIL docker: docker is not installed; fix: the tool docker line's fix"
     assert_equal "$(line_of gate-agent)" "FAIL gate-agent: opencode is not installed, so the wrapper has nothing to run; fix: the tool opencode line's fix"
+  else
+    # An opencode that is not version 2 is no gate: the wrapper refuses to start it, so the probe fails.
+    assert_contains "$(line_of gate-agent)" "FAIL gate-agent: config.yaml runs the gate on opencode through ~/.no-mistakes/bin/opencode-gate, but a probe of its command-guard plugin on a fake model failed: opencode never asked the probe's model for a reply (opencode exited 1, its last line: opencode-gate: opencode --version says opencode v$version, not OpenCode 2,"
   fi
   assert_equal "$(unpassed | grep -v '^.... tool ' | grep -v '^WARN 1password: op ' |
     grep -v '^FAIL docker: docker is not installed;' | grep -v '^FAIL gate-agent: opencode is not installed,' |
+    grep -v '^FAIL gate-agent: config.yaml runs the gate on opencode through .*, not OpenCode 2,' |
     { [[ $os == macos ]] && grep -v '^WARN confine: this machine has no Landlock (ABI 0),' || cat; } || true)" ""
 }
 

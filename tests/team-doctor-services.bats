@@ -416,7 +416,7 @@ EOF
   local setting="agent_path_override: {opencode: $wrapper}" tools="$CODE_CHECKOUT/bin/team-bootstrap --stage tools"
   tools_at arch
   run_bin -0 team-doctor
-  assert_equal "$(line_of gate-agent)" "PASS gate-agent: config.yaml runs the gate on opencode through ~/.no-mistakes/bin/opencode-gate, the code's bin/lib/opencode-gate, opencode is installed, and its command-guard plugin refused a probe's denied bash call"
+  assert_equal "$(line_of gate-agent)" "PASS gate-agent: config.yaml runs the gate on opencode through ~/.no-mistakes/bin/opencode-gate, the code's bin/lib/opencode-gate, opencode is installed, and its command-guard plugin refused a probe's denied shell call"
   # The flow form, quoted, is read too; a comment after it is not part of the path.
   printf '%s\n' 'agent: opencode' "agent_path_override: {codex: /x/codex, opencode: \"$wrapper\"} # the gate's" >"$config"
   run_bin -0 team-doctor
@@ -451,7 +451,11 @@ EOF
   answer "opencode --version"
   run_bin -1 team-doctor
   assert_equal "$(line_of gate-agent)" "FAIL gate-agent: opencode is not installed, so the wrapper has nothing to run; fix: the tool opencode line's fix"
-  assert_equal "$(line_of 'tool opencode')" "FAIL tool opencode: not installed; fix: npm install -g opencode-ai@$(lock_pin opencode)"
+  assert_equal "$(line_of 'tool opencode')" "FAIL tool opencode: not installed; fix: npm uninstall -g opencode-ai && npm install -g @opencode/cli@$(lock_pin opencode)"
+  # An opencode still printing OpenCode 1's bare version fails the line with the move's command.
+  answer "opencode --version" "1.18.30"
+  run_bin -1 team-doctor
+  assert_equal "$(line_of 'tool opencode')" "FAIL tool opencode: \`opencode --version\` printed no version; fix: npm uninstall -g opencode-ai && npm install -g @opencode/cli@$(lock_pin opencode)"
   tools_at arch
   rm "$config"
   run_bin -1 team-doctor
@@ -476,26 +480,26 @@ EOF
   assert_equal "$(line_of gate-agent)" "FAIL gate-agent: ~/.no-mistakes/bin/opencode-gate is not installed; fix: $install"
 }
 
-@test "on an opencode gate the gate-agent line passes only when a probe's denied bash call is refused by the command-guard plugin" {
+@test "on an opencode gate the gate-agent line passes only when a probe's denied shell call is refused by the command-guard plugin" {
   only_checks 170-gate-agent.sh
   tools_at arch
   local fail="FAIL gate-agent: config.yaml runs the gate on opencode through ~/.no-mistakes/bin/opencode-gate, but a probe of its command-guard plugin on a fake model failed: "
-  local fix="; fix: keep opencode at the tool opencode line's pin (OpenCode 2 runs no plugin written for 1, so bin/lib/opencode-guard.js needs its port first), fix what the probe names, then run team-doctor again"
+  local fix="; fix: fix what the probe names, keeping opencode at the tool opencode line's pin, then run team-doctor again"
   local guard=$CODE_CHECKOUT/bin/hooks/command-guard
   # The wrapper's opencode runs the plugin, which runs the code's command-guard on each call.
   run_bin -0 team-doctor
   assert_contains "$(line_of gate-agent)" "PASS gate-agent: "
-  assert_contains "$(line_of gate-agent)" ", and its command-guard plugin refused a probe's denied bash call"
-  # An opencode that runs no plugin, as OpenCode 2 runs none written for 1: the denied call runs.
+  assert_contains "$(line_of gate-agent)" ", and its command-guard plugin refused a probe's denied shell call"
+  # An opencode that runs no plugin, as one that fails to load it runs none: the denied call runs.
   FAKE_OPENCODE_PLUGINS=off run_bin -1 team-doctor
-  assert_contains "$(line_of gate-agent)" "${fail}the probe's denied bash call (rm -rf '$TMPDIR/"
+  assert_contains "$(line_of gate-agent)" "${fail}the probe's denied shell call (rm -rf '$TMPDIR/"
   assert_contains "$(line_of gate-agent)" "/opencode-probe/denied-target') ran, so nothing refused it: opencode ran no command-guard plugin before it, or command-guard passed it, so the gate's agents may run unguarded$fix"
   # Under a scratch path holding a blank, that unrefused call removes its own target alone, never
   # what the shell would make of the path split at the blank.
   mkdir -p "$BATS_TEST_TMPDIR/a b" "$BATS_TEST_TMPDIR/a"
   echo kept >"$BATS_TEST_TMPDIR/a/kept"
   TMPDIR="$BATS_TEST_TMPDIR/a b" FAKE_OPENCODE_PLUGINS=off run_bin -1 team-doctor
-  assert_contains "$(line_of gate-agent)" "${fail}the probe's denied bash call (rm -rf '$BATS_TEST_TMPDIR/a b/"
+  assert_contains "$(line_of gate-agent)" "${fail}the probe's denied shell call (rm -rf '$BATS_TEST_TMPDIR/a b/"
   assert_contains "$(line_of gate-agent)" "/opencode-probe/denied-target') ran, so nothing refused it:"
   assert_equal "$(cat "$BATS_TEST_TMPDIR/a/kept")" kept
   # A command-guard that passes every call: the denied call runs too.
@@ -515,7 +519,7 @@ exit 2
 EOF
 )" "$guard"
   run_bin -1 team-doctor
-  assert_equal "$(line_of gate-agent)" "${fail}the probe's allowed bash call did not run (it ended error: Blocked by command-guard: everything), so the guard refuses what it should pass, so the gate's agents may run unguarded$fix"
+  assert_equal "$(line_of gate-agent)" "${fail}the probe's allowed shell call did not run (it ended error: Blocked by command-guard: everything), so the guard refuses what it should pass, so the gate's agents may run unguarded$fix"
   # One that refuses the denied call with another message: refused, but not by command-guard.
   ln -f "$(shared guard-refuses-delete <<'EOF'
 #!/usr/bin/env bash
@@ -523,7 +527,7 @@ if grep -q "rm -rf"; then echo "Refused: a delete" >&2; exit 2; fi
 EOF
 )" "$guard"
   run_bin -1 team-doctor
-  assert_equal "$(line_of gate-agent)" "${fail}the probe's denied bash call ended error: Refused: a delete, not refused by command-guard, so the gate's agents may run unguarded$fix"
+  assert_equal "$(line_of gate-agent)" "${fail}the probe's denied shell call ended error: Refused: a delete, not refused by command-guard, so the gate's agents may run unguarded$fix"
   # The probe itself, on an opencode that does not end within its seconds: it says so, and ends
   # it then, long before the stub's own sleep would.
   local probe=$CODE_CHECKOUT/bin/lib/opencode-probe.mjs slow start

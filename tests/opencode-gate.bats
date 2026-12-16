@@ -1,8 +1,7 @@
 #!/usr/bin/env bats
 # bin/lib/opencode-gate: the gate's opencode, installed as ~/.no-mistakes/bin/opencode-gate and
 # named by config.yaml's agent_path_override, run here with a fake opencode on PATH; and
-# bin/lib/opencode-guard.js, the command-guard plugin it loads until ticket 02 of T871 switches it;
-# and bin/lib/opencode-guard/, the OpenCode 2 command-guard plugin, whose execute.before handler
+# bin/lib/opencode-guard/, the OpenCode 2 command-guard plugin it loads, whose execute.before handler
 # tests/helpers/opencode-driver.mjs calls as OpenCode 2 does through tests/helpers/opencode-host.mjs,
 # with this checkout's command-guard or a stand-in.
 
@@ -11,17 +10,23 @@ load helpers/common
 setup() {
   sandbox
   stub_command opencode
+  # --version prints OPENCODE_VERSION_OUT (unset: OpenCode 2's own form), any other call its
+  # environment and arguments.
   stub_script opencode <<'EOF'
+if [[ ${1-} == --version ]]; then
+  [[ -z ${OPENCODE_VERSION_OUT+x} ]] && echo "opencode v2.5.1" || printf '%b' "$OPENCODE_VERSION_OUT"
+  exit 0
+fi
 printf 'OPENCODE_CONFIG=%s\n' "${OPENCODE_CONFIG-unset}"
 printf 'OPENCODE_CONFIG_CONTENT=%s\n' "${OPENCODE_CONFIG_CONTENT-unset}"
 printf 'OPENCODE_DISABLE_CLAUDE_CODE=%s\n' "${OPENCODE_DISABLE_CLAUDE_CODE-unset}"
-printf 'OPENCODE_PURE=%s\n' "${OPENCODE_PURE-unset}"
+printf 'OPENCODE_DISABLE_AUTOUPDATE=%s\n' "${OPENCODE_DISABLE_AUTOUPDATE-unset}"
 printf 'arg=%s\n' "$@"
 EOF
   install -m 755 "$REPO_ROOT/bin/lib/opencode-gate" "$BATS_TEST_TMPDIR/opencode-gate"
-  PLUGIN=$HOME/agent-team/bin/lib/opencode-guard.js
+  PLUGIN=$HOME/agent-team/bin/lib/opencode-guard
   mkdir -p "${PLUGIN%/*}"
-  cp "$REPO_ROOT/bin/lib/opencode-guard.js" "$PLUGIN"
+  cp -R "$REPO_ROOT/bin/lib/opencode-guard" "$PLUGIN"
   WT=$BATS_TEST_TMPDIR/worktree
   mkdir -p "$WT/build" "$WT/src"
   DRIVER=$REPO_ROOT/tests/helpers/opencode-driver.mjs
@@ -46,41 +51,63 @@ fake_guard() {
   FAKE_PLUGIN=$code/bin/lib/opencode-guard
 }
 
-@test "it runs opencode with the gate-only config, the command-guard plugin and without Claude Code's, every argument passed as it came" {
-  run -0 env OPENCODE_CONFIG=/elsewhere.json OPENCODE_CONFIG_CONTENT='{"plugin":[]}' OPENCODE_PURE=1 \
+@test "it runs opencode with the gate-only config, the command-guard plugin directory and without Claude Code's or the updater, every argument passed as it came" {
+  run -0 env OPENCODE_CONFIG=/elsewhere.json OPENCODE_CONFIG_CONTENT='{"plugins":[]}' OPENCODE_DISABLE_AUTOUPDATE=0 \
     "$BATS_TEST_TMPDIR/opencode-gate" serve --hostname 127.0.0.1 'a b'
   assert_equal "$output" "OPENCODE_CONFIG=$HOME/.no-mistakes/opencode-gate.json
-OPENCODE_CONFIG_CONTENT={\"plugin\":[\"$PLUGIN\"],\"instructions\":[\"$HOME/agent-team/bin/lib/gate-rules.md\"]}
+OPENCODE_CONFIG_CONTENT={\"plugins\":[\"$PLUGIN\"],\"instructions\":[\"$HOME/agent-team/bin/lib/gate-rules.md\"]}
 OPENCODE_DISABLE_CLAUDE_CODE=1
-OPENCODE_PURE=unset
+OPENCODE_DISABLE_AUTOUPDATE=1
 arg=serve
 arg=--hostname
 arg=127.0.0.1
 arg=a b"
-  run -0 jq -r '.plugin[0]' <<<"$(sed -n 's/^OPENCODE_CONFIG_CONTENT=//p' <<<"$output")"
+  run -0 jq -r '.plugins[0]' <<<"$(sed -n 's/^OPENCODE_CONFIG_CONTENT=//p' <<<"$output")"
   assert_equal "$output" "$PLUGIN"
 }
 
-@test "it is opencode itself once started: its exit code is opencode's" {
+@test "it is opencode itself once started: its exit code is opencode's, and --version reaches it as it came" {
   stub_script opencode <<'EOF'
+[[ ${1-} != --version ]] || { echo "opencode v2.5.1"; exit 0; }
 exit 3
 EOF
   run -3 "$BATS_TEST_TMPDIR/opencode-gate" run
+  run -0 "$BATS_TEST_TMPDIR/opencode-gate" --version
+  assert_equal "$output" "opencode v2.5.1"
 }
 
-@test "it starts no opencode that would run the gate's agents unguarded: no plugin, --pure, or a HOME the JSON cannot hold" {
-  run -1 --separate-stderr "$BATS_TEST_TMPDIR/opencode-gate" serve --pure
-  assert_equal "$stderr" "opencode-gate: --pure loads no plugin, so the gate's agents would run without command-guard"
-  assert_equal "$output" ""
-  rm "$PLUGIN"
+@test "it starts no opencode that would run the gate's agents unguarded: no plugin, or a HOME the JSON cannot hold" {
+  rm "$PLUGIN/server.js"
   run -1 --separate-stderr "$BATS_TEST_TMPDIR/opencode-gate" serve
-  assert_equal "$stderr" "opencode-gate: no command-guard plugin at $PLUGIN, so the gate's agents would run unguarded; the code checkout is ~/agent-team"
+  assert_equal "$stderr" "opencode-gate: no command-guard plugin at $PLUGIN/server.js, so the gate's agents would run unguarded; the code checkout is ~/agent-team"
   assert_equal "$output" ""
   local odd=$BATS_TEST_TMPDIR/'odd"home'
   mkdir -p "$odd/agent-team/bin/lib"
-  cp "$REPO_ROOT/bin/lib/opencode-guard.js" "$odd/agent-team/bin/lib/"
+  cp -R "$REPO_ROOT/bin/lib/opencode-guard" "$odd/agent-team/bin/lib/"
   run -1 --separate-stderr env HOME="$odd" "$BATS_TEST_TMPDIR/opencode-gate" serve
-  assert_equal "$stderr" "opencode-gate: HOME ($odd) holds a quote or a backslash, so it cannot name the command-guard plugin $odd/agent-team/bin/lib/opencode-guard.js; the gate's agents would run unguarded"
+  assert_equal "$stderr" "opencode-gate: HOME ($odd) holds a quote or a backslash, so it cannot name the command-guard plugin $odd/agent-team/bin/lib/opencode-guard; the gate's agents would run unguarded"
+  assert_equal "$output" ""
+}
+
+@test "it starts only OpenCode 2: opencode v2.5.1 and a bare 2.5.1 pass, OpenCode 1's version, something unreadable or nothing is refused with nothing on stdout" {
+  local tail=", not OpenCode 2, whose plugin API the command-guard plugin is written for; the gate's agents would run unguarded"
+  run -0 env OPENCODE_VERSION_OUT='opencode v2.5.1\n' "$BATS_TEST_TMPDIR/opencode-gate" serve
+  assert_contains "$output" "arg=serve"
+  run -0 env OPENCODE_VERSION_OUT='2.5.1\n' "$BATS_TEST_TMPDIR/opencode-gate" serve
+  assert_contains "$output" "arg=serve"
+  run -1 --separate-stderr env OPENCODE_VERSION_OUT='1.18.30\n' "$BATS_TEST_TMPDIR/opencode-gate" serve
+  assert_equal "$stderr" "opencode-gate: opencode --version says 1.18.30$tail"
+  assert_equal "$output" ""
+  # --version itself runs the check too, as no-mistakes' own probe calls it.
+  run -1 --separate-stderr env OPENCODE_VERSION_OUT='opencode v1.19.6\n' "$BATS_TEST_TMPDIR/opencode-gate" --version
+  assert_equal "$stderr" "opencode-gate: opencode --version says opencode v1.19.6$tail"
+  assert_equal "$output" ""
+  run -1 --separate-stderr env OPENCODE_VERSION_OUT='unknown\nopencode v2.5.1\n' "$BATS_TEST_TMPDIR/opencode-gate" serve
+  assert_equal "$stderr" "opencode-gate: opencode --version says unknown$tail"
+  run -1 --separate-stderr env OPENCODE_VERSION_OUT='opencode v2.x\n' "$BATS_TEST_TMPDIR/opencode-gate" serve
+  assert_equal "$stderr" "opencode-gate: opencode --version says opencode v2.x$tail"
+  run -1 --separate-stderr env OPENCODE_VERSION_OUT='' "$BATS_TEST_TMPDIR/opencode-gate" serve
+  assert_equal "$stderr" "opencode-gate: opencode --version says nothing$tail"
   assert_equal "$output" ""
 }
 
