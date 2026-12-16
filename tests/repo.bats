@@ -326,9 +326,10 @@ B/X: its moves end in a cycle'
   assert_equal "${missing[*]}" ""
 }
 
-# No commit message or pull request body the team writes carries Claude Code's attribution, so each
-# settings file a team session or the gate's Claude starts with sets both lines to "".
-@test "every team settings file turns off the commit and pull request attribution" {
+# No commit message or pull request body the team writes carries Claude Code's attribution, so the
+# settings file of a session that can commit or open a pull request (a worker's, the coordinator's, the
+# assistant's) and of the gate's Claude sets both lines to "".
+@test "the worker, coordinator, assistant and gate settings files turn off the commit and pull request attribution" {
   local file
   for file in settings/worker.json coordinator.settings.json assistant.settings.json bin/lib/gate-claude-settings.json; do
     jq -e '.attribution.commit == "" and .attribution.pr == ""' "$REPO_ROOT/$file" >/dev/null ||
