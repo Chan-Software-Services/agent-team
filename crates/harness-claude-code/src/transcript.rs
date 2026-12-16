@@ -456,12 +456,9 @@ pub struct AgentRun {
     pub tool_uses: u64,
     pub model: Option<String>,
     pub last_reply: Option<String>,
-    /// The report a background subagent delivers by calling the harness's hand-back tool.
     pub handback: Option<String>,
 }
 
-/// The harness's own tool a background subagent ends by calling, with its report as `message`.
-/// It is how the run is delivered, not work the agent did, so `tool_uses` leaves it out.
 const HANDBACK_TOOL: &str = "SubagentHandback";
 
 fn text_of(content: &Value) -> Option<String> {
