@@ -340,6 +340,25 @@ Production: all 2 checks up, last checked 05:55
 https://discord.com/api/v10/channels/2121"
 }
 
+# Linux refuses one argument over 128 KB, and a queue view of 131,436 bytes stopped the sweep; the
+# digest passes its views to jq by file, so a view of over 256 KB still reads.
+@test "draft reads a queue, a sweep and a notice list of over 256 KB, each by file, not as an argument to jq" {
+  draft_views
+  event 2026-11-24T14:02:00Z team proposal-proposed '{proposal: "top"}'
+  head -c 300000 /dev/zero | tr '\0' x >"$BATS_TEST_TMPDIR/pad"
+  jq -cn --rawfile pad "$BATS_TEST_TMPDIR/pad" '{schema: "team-queue/2", waiting: [], opened: [], pad: $pad,
+    ready: [{proposal: "top", project: "proj", priority: 1, size: "S", summary: "the fix"}]}' >"$STUB_FIXTURES/queue.json"
+  jq -cn --rawfile pad "$BATS_TEST_TMPDIR/pad" '{notices: [{text: "a notice"}], pad: $pad}' >"$STUB_FIXTURES/team-notices.json"
+  stub_reply team-sweep "$(jq -cn --rawfile pad "$BATS_TEST_TMPDIR/pad" '[{task: "T5", kind: "silent", text: "T5 silent: T5-builder quiet for 40 min", pad: $pad}]')" 1
+  [[ $(wc -c <"$STUB_FIXTURES/queue.json") -gt 262144 ]]
+  [[ $(stat -c %s "$BATS_TEST_TMPDIR/pad") -gt 262144 ]]
+  run_bin -0 --separate-stderr team-digest draft
+  assert_equal "$stderr" ""
+  assert_contains "$output" "- Queue: 1 ready; next: top (proj, priority 1, S): the fix"
+  assert_contains "$output" "- T5 silent: T5-builder quiet for 40 min"
+  assert_contains "$output" "- a notice"
+}
+
 @test "draft shows each item's unblocks at the before the night slot alone, when over 0, and the foot only when something waits" {
   draft_views
   stub_reply team "**Waiting on you**

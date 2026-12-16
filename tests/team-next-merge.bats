@@ -110,6 +110,66 @@ then, once the checks pass on its merge: merge ask: $url at $sha; the review fou
   assert_equal "$(outside_calls)" ""
 }
 
+@test "--ci's wait ending as a conflict on a PR the compare shows not behind, whose merge is clean here, still gets the builder-merge-base step" {
+  on_origin
+  reviewing "$sha"
+  pr_on_github "$sha" 0
+  live b0000001 120000
+  sends_verdict reviewer pass "$url"
+  ci_wait_ends passed "$sha"
+  run_bin -0 --separate-stderr team-next T7 --report "$id"
+  ci_wait_ends conflict "$sha" 1 "team-ci-wait: $url conflicts with main at ${sha:0:7}, so no workflow ran its required checks test: merge main into the branch, then wait on the new head's checks"
+  run_bin -0 --separate-stderr team-next T7 --ci
+  assert_equal "$output" "logged ci url=$url head=$sha outcome=conflict
+merge base: $url is conflicting with main on GitHub (GitHub reports it conflicting, though the merge is clean here), so it merges main first (step 6): render team-brief T7 builder-merge-base, send its path to T7-builder (b0000001, 120k) and log team-log T7 resumed brief=<its file name without .md>, which holds team-sweep's merge-due"
+  assert_equal "$(ci_logged)" "[\"$url\",\"$sha\",\"conflict\"]"
+}
+
+@test "--ci's wait ending as a conflict prints the builder-merge-base step, never a fix round, and logs ci outcome conflict, which ends the wait" {
+  on_origin one.txt "dev's own text"
+  reviewing "$sha"
+  pr_on_github "$sha" 3
+  live b0000001 120000
+  sends_verdict reviewer pass "$url"
+  ci_wait_ends passed "$sha"
+  run_bin -0 --separate-stderr team-next T7 --report "$id"
+  ci_wait_ends conflict "$sha" 1 "team-ci-wait: $url conflicts with main at ${sha:0:7}, so no workflow ran its required checks test: merge main into the branch, then wait on the new head's checks"
+  run_bin -0 --separate-stderr team-next T7 --ci
+  assert_equal "$output" "logged ci url=$url head=$sha outcome=conflict
+merge base: $url is 3 behind main and conflicts on one.txt, so it merges main first (step 6): render team-brief T7 builder-merge-base, send its path to T7-builder (b0000001, 120k) and log team-log T7 resumed brief=<its file name without .md>, which holds team-sweep's merge-due"
+  assert_equal "$(ci_logged)" "[\"$url\",\"$sha\",\"conflict\"]"
+  [[ ! -e $TEAM_HOME/tasks/T7/ci-${sha:0:8}.md ]]
+  # The ledger shows the wait ended: no wait to arm in the snapshot and no ci-due finding to raise.
+  run_bin -0 --separate-stderr team-state T7 --json
+  assert_equal "$(jq -r .checks_wait.state <<<"$output")" conflict
+  run_bin -0 --separate-stderr team-snapshot
+  [[ $output != *"Checks waits to arm"* ]]
+  # Past 250k, the holder stows and a fresh builder takes the brief.
+  live b0000001 260000
+  run_bin -0 --separate-stderr team-next T7 --ci
+  assert_equal "$(tail -n 1 <<<"$output")" \
+    "merge base: $url is 3 behind main and conflicts on one.txt, so it merges main first (step 6): send T7 STOW to T7-builder (b0000001, 260k), then launch a fresh builder on team-brief T7 builder-merge-base"
+}
+
+@test "--ci's wait ending as a conflict with GitHub unreadable is exit 75 asking for the same command again, nothing logged" {
+  on_origin one.txt "dev's own text"
+  reviewing "$sha"
+  pr_on_github "$sha" 3
+  live b0000001 120000
+  sends_verdict reviewer pass "$url"
+  ci_wait_ends passed "$sha"
+  run_bin -0 --separate-stderr team-next T7 --report "$id"
+  ci_wait_ends conflict "$sha" 1 "team-ci-wait: $url conflicts with main at ${sha:0:7}, so no workflow ran its required checks test: merge main into the branch, then wait on the new head's checks"
+  stub_script gh <<'SH'
+echo "gh: error connecting to api.github.com" >&2
+exit 1
+SH
+  run_bin -75 --separate-stderr team-next T7 --ci
+  assert_contains "$stderr" "team-next: GitHub cannot be read for $url ("
+  assert_contains "$stderr" "); run the same command again"
+  assert_equal "$(ci_logged)" ""
+}
+
 @test "--ci on a PR behind its base that conflicts with it prints the builder-merge-base step naming the files" {
   on_origin one.txt "dev's own text"
   reviewing "$sha"
@@ -237,7 +297,7 @@ then, once the checks pass on its merge: merge ask: $url at $sha; the review fou
   assert_equal "$(tail -n 1 <<<"$output")" "$merge_line"
   # runners_line <time>: the line after a runner backlog drop at <time>.
   runners_line() {
-    echo "merge runners: $url was dropped by the merge queue at $1: the runners are behind, with nothing of the PR's to fix: tell Daniel, who may raise the check timeout of owner/proj's merge queue while the backlog stands, and run team-merge T7 again once they say the runners are back"
+    echo "merge runners: $url was dropped by the merge queue at $1: the queue gave up waiting on checks the runners had not run: tell Daniel, who may raise the check timeout of owner/proj's merge queue while the backlog stands, and run team-merge T7 again once they say the runners are back"
   }
   jq -cn --arg url "$url" --arg head "$sha" '{ts: "2026-10-23T09:00:00Z", task: "T7", event: "queued", url: $url, head: $head, project: "proj"},
     {ts: "2026-10-23T10:00:00Z", task: "T7", event: "dequeued", url: $url, head: $head, reason: "failed_checks",
@@ -258,6 +318,15 @@ then, once the checks pass on its merge: merge ask: $url at $sha; the review fou
     >>"$TEAM_HOME/ledger.jsonl"
   run_bin -0 --separate-stderr team-next T7 --ci
   assert_equal "$(tail -n 1 <<<"$output")" "$(runners_line 2026-10-23T11:00:00Z)"
+  # A completed failure of its own beside a job still queued: the trial run did not finish, so the
+  # runners' step and no merge-base round.
+  jq -cn --arg url "$url" --arg head "$sha" '{ts: "2026-10-23T11:30:00Z", task: "T7", event: "dequeued", url: $url, head: $head, reason: "checks_timed_out",
+      failed: [{name: "knowledge-graph", class: "pr", kind: "failed", link: "", step: "No comment above the baseline"},
+        {name: "e2e shard 1/2", class: "infrastructure", kind: "queued", link: "", step: ""}]}' \
+    >>"$TEAM_HOME/ledger.jsonl"
+  run_bin -0 --separate-stderr team-next T7 --ci
+  assert_equal "$(tail -n 1 <<<"$output")" "$(runners_line 2026-10-23T11:30:00Z)"
+  [[ $output != *"merge base:"* ]]
   # Any other drop, as a setup failure's: the merge line as before.
   jq -cn --arg url "$url" --arg head "$sha" '{ts: "2026-10-23T12:00:00Z", task: "T7", event: "dequeued", url: $url, head: $head, reason: "failed_checks",
       failed: [{name: "lint", class: "infrastructure", kind: "setup", link: "", step: "Set up job"}]}' \
@@ -297,7 +366,7 @@ then, once the checks pass on its merge: merge ask: $url at $sha; the review fou
     >>"$TEAM_HOME/ledger.jsonl"
   run_bin -0 --separate-stderr team-next T7 --ci
   assert_equal "$(tail -n 1 <<<"$output")" \
-    "merge runners: $url was dropped by the merge queue at 2026-10-23T10:00:00Z: the runners are behind, with nothing of the PR's to fix: tell Daniel, who may raise the check timeout of owner/proj's merge queue while the backlog stands, and run team-merge T7 --pr $url again once they say the runners are back"
+    "merge runners: $url was dropped by the merge queue at 2026-10-23T10:00:00Z: the queue gave up waiting on checks the runners had not run: tell Daniel, who may raise the check timeout of owner/proj's merge queue while the backlog stands, and run team-merge T7 --pr $url again once they say the runners are back"
   jq -cn --arg url "$url" --arg head "$sha" '{ts: "2026-10-23T11:00:00Z", task: "T7", event: "dequeued", url: $url, head: $head, reason: "failed_checks",
       failed: [{name: "lint", class: "infrastructure", kind: "setup", link: "", step: "Set up job"}]}' \
     >>"$TEAM_HOME/ledger.jsonl"

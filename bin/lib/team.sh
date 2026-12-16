@@ -14,9 +14,9 @@
 # archive_left_out, rsync_rule, archive_task_dir, machine_name, os_release, team_os, claude_cache_dir, tool_dirs,
 # team_tool_path, fence_reason, offline_since, offline_hold, lease_refusal, worker_refusal, assistant_refusal, capture_refusal, toolkit_refusal, task_own_dirs, path_under, lease_reason, lease_gate, worktree_git_dir, wt_run, wt_git, worktree_git_mismatch, worktree_git_refusal, worktree_changes, memory_setting, same_path, bounded, detached, docker_bounded, docker_silence, trust_probe,
 # pool_name, pool_status, pool_entry, pool_slot, pool_slots, pool_trusted, pool_add_worktree, slot_changes, secret_paths, snapshot_left_out, inert_config, worktree_tree, snapshot_message, is_snapshot, wip_origin, borrow_objects,
-# only_records, records_list, records_pathspecs, origin_git, origin_reason, commit_records, fast_forward, follow_base, render_template,
+# only_records, records_list, records_pathspecs, origin_git, origin_reason, commit_records, records_pushed, records_push_locked, fast_forward, follow_base, render_template,
 # own_project, own_projects, own_bar, advisory_checks, review_app, review_app_repos, review_app_repo_lines, base64url, review_app_jwt, review_app_api, default_events_json, registered_pr, canonical_url, canonical_repo, origin_repo, moved_origin, pool_move_fix, team_home_url, attribution_lines, strip_attribution, live_sessions, session_context, machine_level, image_magic, image_type, discord_token, discord_api,
-# discord_link, daniel_message, assistant_place, interview_thread_task, topic_place, answer_message, github, base_rules, base_merge, host_merge, clean_base_merges, queue_commit_problems, queue_commit_proof, dequeue_pr, without_merge_lock, merge_lock_held, merge_locks_held, pr_task, review_refusal, pr_part, pr_file_reasons, tickets_digest, ticket_graph_dir, task_state_json, pr_merge_authority, loose_objects, pack_size, story_file and findings_file, and sets IMAGE_TYPE,
+# discord_link, daniel_message, assistant_place, interview_thread_task, topic_place, answer_message, github, base_rules, base_merge, host_merge, clean_base_merges, queue_commit_problems, queue_commit_proof, dequeue_pr, without_merge_lock, fetch_locked, merge_lock_held, merge_locks_held, pr_task, review_refusal, pr_part, pr_file_reasons, tickets_digest, ticket_graph_dir, task_state_json, pr_merge_authority, loose_objects, pack_size, story_file and findings_file, and sets IMAGE_TYPE,
 # DATA_EMAIL, DATA_FILE_TYPE, DATA_PROVIDER, PACK_LOOSE, COORDINATOR_CHANNEL, INTERVIEW_CHANNEL, TOPIC_CHANNEL, ASSISTANT_CHANNEL, OPS_REQUEST_MAX_AGE,
 # TOPIC_REQUEST_MAX_AGE, TOPIC_MAX_OPEN, and
 # LEDGER_TASKS, LEDGER_KINDS and LEDGER_PUSH_DUE for ledger_push, and TEAMD_OUT for teamd_run.
@@ -253,15 +253,16 @@ LEDGER_TASKS=() LEDGER_KINDS=() LEDGER_PUSH_DUE=''
 # while it is down dies with "teamd is not running for <home>: ...". The event must meet
 # the ledger contract (team-model's table, generated as bin/lib/ledger-contract.json), the calling
 # script must be its kind's writer, and it may not hold v or prev, which teamd writes: it appends
-# the event's compact line, its keys in the order given, with "v":1 and "prev" (the hash chain)
-# after them. No string in it may hold what the records hook refuses (an address at a public
-# provider), since the ledger is append-only and that line would fail every later commit of it:
-# an event that holds an address is first refused here when it holds no object or more than one,
-# then checked against the contract by teamd ledger check, then for the address, so the
-# refusals come in the order they always did. These checks read the event alone, before the lock.
+# the event's compact line, its keys in the order given, with "v" (the version team-model's
+# rename.rs names, 2) and "prev" (the hash chain) after them. No string in it may hold what the
+# records hook refuses (an address at a public provider), since the ledger is append-only and
+# that line would fail every later commit of it: an event that holds an address is first refused
+# here when it holds no object or more than one, then checked against the contract by teamd ledger
+# check, then for the address, so the refusals come in the order they always did. These checks read
+# the event alone, before the lock.
 # Under the lock, the event of a writer in bin/lib/lifecycle.json's refusing_writers is checked
-# against the task's state, its events read from the ledger and folded, so no other writer
-# appends between the read and the append. An event the table takes is appended with nothing
+# against the task's state in the replay teamd's writer holds, not the ledger read afresh, so no
+# other writer appends between the check and the append. An event the table takes is appended with nothing
 # said. One it refuses is, from the table's lifecycle_from on, refused, "refusing a ledger event:
 # lifecycle: <problems joined by ; >", with nothing appended; the table's is 2026-11-15T11:58:29Z,
 # so it refuses every event logged now. With a lifecycle_from that is null or after the event's
@@ -1710,9 +1711,18 @@ records_pathspecs() {
 
 # Run git against an origin: no credential prompt, at most NET_TIMEOUT seconds (the caller's
 # constant, 60 when unset), stdin closed, stderr into the file NET_ERR (the caller's), and the
-# caller's lock, the file descriptor in lock_fd when it is set, closed for it, so a credential
-# helper or ssh master left running never holds the lock: origin_git <git arguments...>
+# caller's lock, the file descriptor in lock_fd when it is set, closed for it, and so is the records
+# push lock (records_push_locked), the one in push_lock_fd, so a credential helper or ssh master
+# left running never holds either lock: origin_git <git arguments...>
 origin_git() {
+  if [[ -n ${push_lock_fd:-} ]]; then
+    _origin_git "$@" {push_lock_fd}>&-
+  else
+    _origin_git "$@"
+  fi
+}
+
+_origin_git() {
   if [[ -n ${lock_fd:-} ]]; then
     GIT_TERMINAL_PROMPT=0 timeout "${NET_TIMEOUT:-60}" git "$@" 2>"$NET_ERR" </dev/null {lock_fd}>&-
   else
@@ -1740,17 +1750,20 @@ origin_reason() {
 # whatever else is staged stays staged; the team home's hooks run, and a path they refuse fails the
 # commit. When the caller sets records_by_group and that one commit fails, it commits group by
 # group instead (records_commit_groups), so a refused path keeps only its own group out, and
-# pushes what it committed. A push origin rejects fetches its branch and replays the commits it
-# lacks onto it, when they apply cleanly and no local change is in the way (a branch switch's
-# two-tree merge, so what is staged stays staged), then pushes again once. Prints one line on
-# stdout, like "team home: committed <sha> <message> and pushed dev" or "team home: nothing to
-# commit"; a failure adds its reason on stderr and returns 1. Given <path>s (records, relative to
-# the team home), it commits those alone. When the caller sets records_edit to a command, it runs
-# first, under the same lock, so the change it makes and its commit are one step; when it fails,
-# nothing is committed and its status is returned. Network calls go through origin_git, so NET_ERR
-# must name a file: commit_records <message> [<path>...]
+# pushes what it committed. The pushes of one machine go one at a time, under a lock of their own
+# (records_push_locked, never the ledger's, which a slow GitHub would hold), and a push waits for it
+# NET_TIMEOUT seconds at most, else leaves its commit for the next push. A push origin rejects
+# fetches its branch and, when origin's tip is not already in the branch, replays the commits it
+# lacks onto it (replay_records), when they apply cleanly and no local change is in the way (a
+# branch switch's two-tree merge, so what is staged stays staged), then pushes again once. Prints
+# one line on stdout, like "team home: committed <sha> <message> and pushed dev" or "team home:
+# nothing to commit"; a failure adds its reason on stderr and returns 1. Given <path>s (records,
+# relative to the team home), it commits those alone. When the caller sets records_edit to a
+# command, it runs first, under the same lock, so the change it makes and its commit are one step;
+# when it fails, nothing is committed and its status is returned. Network calls go through
+# origin_git, so NET_ERR must name a file: commit_records <message> [<path>...]
 commit_records() {
-  local message=$1 branch committed upstream out rc=0 split=0
+  local message=$1 branch committed rc=0 split=0
   local -a record_paths records
   if (($# > 1)); then records=("${@:2}"); else mapfile -t records < <(records_pathspecs); fi
   if ! branch=$(git -C "$TEAM_HOME" symbolic-ref -q --short HEAD); then
@@ -1777,16 +1790,54 @@ commit_records() {
     fi
   } 9>>"$TEAM_HOME/ledger.jsonl.lock"
   [[ -n $committed ]] || return 1
-  upstream=refs/remotes/origin/$branch
-  if git -C "$TEAM_HOME" rev-parse -q --verify "$upstream" >/dev/null &&
-    [[ -z $(git -C "$TEAM_HOME" rev-list -n 1 "$upstream..HEAD") ]]; then
+  if records_pushed "$branch"; then
     echo "team home: $committed"
     return "$split"
+  fi
+  records_push_locked "$branch" "$committed" || rc=$?
+  ((rc == 0)) || return "$rc"
+  return "$split"
+}
+
+# Whether origin's <branch> as last fetched or pushed holds the team home's branch: it is known
+# and has every commit of the branch: records_pushed <branch>
+records_pushed() {
+  git -C "$TEAM_HOME" rev-parse -q --verify "refs/remotes/origin/$1" >/dev/null &&
+    [[ -z $(git -C "$TEAM_HOME" rev-list -n 1 "refs/remotes/origin/$1..HEAD") ]]
+}
+
+# Push the team home's <branch>, committed as <committed> (commit_records' words), under the
+# records push lock, a file of its own in the team home's git directory, which waits NET_TIMEOUT
+# seconds at most. Another push that held the lock meanwhile may have sent the branch already, so
+# it is looked at again once the lock is held. Prints commit_records' line and returns its status:
+# records_push_locked <branch> <committed>
+records_push_locked() {
+  local push_lock_fd gitdir rc=0
+  gitdir=$(git -C "$TEAM_HOME" rev-parse --absolute-git-dir)
+  # A named-fd redirect (as {push_lock_fd}>>file) leaves the fd open after its command, so it is
+  # opened and closed by hand: the next push of the same process would wait on its own lock.
+  exec {push_lock_fd}>>"$gitdir/records-push.lock"
+  _records_push_locked "$1" "$2" || rc=$?
+  exec {push_lock_fd}>&-
+  return "$rc"
+}
+
+# The body of records_push_locked, run with push_lock_fd open on the lock file:
+# _records_push_locked <branch> <committed>
+_records_push_locked() {
+  local branch=$1 committed=$2 out rc=0
+  if ! flock -w "${NET_TIMEOUT:-60}" -x "$push_lock_fd"; then
+    echo "${0##*/}: team home: $committed; cannot push $branch: another push of the records held its lock for ${NET_TIMEOUT:-60}s" >&2
+    return 1
+  fi
+  if records_pushed "$branch"; then
+    echo "team home: $committed"
+    return 0
   fi
   out=$(origin_git -C "$TEAM_HOME" push --porcelain origin "refs/heads/$branch:refs/heads/$branch") || rc=$?
   if ((rc == 0)); then
     echo "team home: $committed and pushed $branch"
-    return "$split"
+    return 0
   fi
   if ! grep -q '^!' <<<"$out"; then
     echo "${0##*/}: team home: $committed; cannot push $branch: $(origin_reason "$rc")" >&2
@@ -1800,11 +1851,16 @@ commit_records() {
   rc=0
   origin_git -C "$TEAM_HOME" push -q origin "refs/heads/$branch:refs/heads/$branch" || rc=$?
   if ((rc)); then
-    echo "${0##*/}: team home: $committed; replayed onto origin's $branch, but cannot push it: $(origin_reason "$rc")" >&2
+    out=''
+    [[ -z $REPLAY_DONE ]] || out="replayed onto origin's $branch, but "
+    echo "${0##*/}: team home: $committed; ${out}cannot push it: $(origin_reason "$rc")" >&2
     return 1
   fi
-  echo "team home: $committed; origin's $branch had moved; replayed onto it and pushed $branch"
-  return "$split"
+  if [[ -n $REPLAY_DONE ]]; then
+    echo "team home: $committed; origin's $branch had moved; replayed onto it and pushed $branch"
+  else
+    echo "team home: $committed and pushed $branch"
+  fi
 }
 
 # Commit the staged records <path>... alone as <message>; on a failure RECORDS_WHY holds git's or
@@ -1890,7 +1946,7 @@ _ff_merge() {
 fast_forward() {
   local checkout=$1 branch=$2 check=${3:-} theirs way rc=0
   FF_RESULT='' FF_REASON='' FF_AHEAD=0
-  origin_git -C "$checkout" fetch -q --no-write-fetch-head origin "+refs/heads/$branch:refs/remotes/origin/$branch" || rc=$?
+  fetch_locked --stderr "$NET_ERR" "$checkout" origin_git -C "$checkout" fetch -q --no-write-fetch-head origin "+refs/heads/$branch:refs/remotes/origin/$branch" || rc=$?
   if ((rc)) && grep -q "couldn't find remote ref" "$NET_ERR"; then
     FF_REASON="origin has no $branch"
     return 1
@@ -1954,24 +2010,33 @@ follow_base() {
 
 # Replay the commits on the team home's <branch> that origin's lacks onto origin's, moving the
 # branch, index and working tree as a branch switch would (commit_records); fails with the reason
-# in REPLAY_REASON. The commits are built outside the ledger's lock, so inside it the branch head
-# is read again, and one that moved meanwhile (another script's commit) is refused, moving
-# nothing: the next push replays it with that commit.
+# in REPLAY_REASON. Two cases rebuild nothing: origin's tip is already in the branch, so the push
+# that was refused only needs trying again (REPLAY_DONE is then empty, else "1"), and a commit
+# whose change origin already holds under another id (the same patch, as git cherry compares)
+# is left out, so a branch that split from origin's that way is moved onto origin's. The commits
+# are built outside the ledger's lock, so inside it the branch head is read again, and one that
+# moved meanwhile (another script's commit) is refused, moving nothing: the next push replays it
+# with that commit.
 replay_records() {
   local branch=$1 base old onto commit tree conflicts way rc=0
   local -a replayed replay_author
-  origin_git -C "$TEAM_HOME" fetch -q origin "refs/heads/$branch:refs/remotes/origin/$branch" || rc=$?
+  REPLAY_DONE=''
+  fetch_locked --stderr "$NET_ERR" "$TEAM_HOME" origin_git -C "$TEAM_HOME" fetch -q origin "refs/heads/$branch:refs/remotes/origin/$branch" || rc=$?
   if ((rc)); then
     REPLAY_REASON="cannot fetch it: $(origin_reason "$rc")"
     return 1
   fi
   base=$(git -C "$TEAM_HOME" rev-parse "refs/remotes/origin/$branch")
   old=$(git -C "$TEAM_HOME" rev-parse HEAD)
+  if git -C "$TEAM_HOME" merge-base --is-ancestor "$base" "$old"; then
+    return 0
+  fi
+  REPLAY_DONE=1
   if [[ -n $(git -C "$TEAM_HOME" rev-list --merges "$base..$old") ]]; then
     REPLAY_REASON="a merge commit is among them"
     return 1
   fi
-  mapfile -t replayed < <(git -C "$TEAM_HOME" rev-list --reverse "$base..$old")
+  mapfile -t replayed < <(git -C "$TEAM_HOME" rev-list --reverse --right-only --cherry-pick "$base...$old")
   onto=$base
   for commit in "${replayed[@]}"; do
     rc=0
@@ -2818,7 +2883,7 @@ queue_commit_proof() {
     return 2
   fi
   primary=$(team_project "$queue_project" path) || return 2
-  if ! without_merge_lock git -C "$primary" fetch -q origin "$queue_sha" "$head" 2>"$dir/fetch.stderr"; then
+  if ! without_merge_lock fetch_locked --stderr "$dir/fetch.stderr" "$primary" git -C "$primary" fetch -q origin "$queue_sha" "$head"; then
     printf "the trial commit %s and the head %s cannot be fetched into %s: " "$short" "${head:0:7}" "$primary"
     grep -m1 . "$dir/fetch.stderr" || echo "git fetch failed"
     return 2
@@ -3138,6 +3203,49 @@ without_merge_lock() (
   "$@"
 )
 
+# Run <command>..., a git fetch into <checkout>'s repository, one at a time with every other such
+# fetch there: git locks each ref it updates and refuses with "cannot lock ref ... File exists"
+# when another fetch has it, as two team-merge runs fetching the base into the code checkout at
+# once do. The exclusive lock is agent-team-fetch.lock in the repository's common git directory,
+# which a linked worktree shares, waited for TEAM_FETCH_LOCK_WAIT seconds (300 when unset); a run
+# that finds it held says so once on stderr, and past the wait nothing runs and 1 is returned.
+# The command runs without the lock's descriptor, so a process it leaves behind (git's maintenance
+# after a fetch) never holds the lock. With --stderr <file>, the command's stderr goes into <file>
+# and the wait's two lines (the notice, the reason) do not: the reason, as "fatal: ...", goes into
+# <file> in their place, so a caller that reads <file> for git's reason (its first line, or
+# origin_reason for NET_ERR) never reads the notice, and meets the reason when nothing ran. A
+# checkout that is a linked worktree is passed under wt_run, which sets the git directory from the
+# repository's record, as bin/lib/stow.sh does; its common git directory is then the lock's place.
+# Where the lock file cannot be had (no repository, a read-only one), the command runs as it is:
+# fetch_locked [--stderr <file>] <checkout> <command>...
+fetch_locked() (
+  local fetch_err='' checkout dir wait why fetch_fd
+  if [[ ${1:-} == --stderr ]]; then
+    fetch_err=$2
+    shift 2
+  fi
+  checkout=$1
+  shift
+  run() {
+    if [[ -n $fetch_err ]]; then "$@" 2>"$fetch_err"; else "$@"; fi
+  }
+  dir=$(git -C "$checkout" rev-parse --path-format=absolute --git-common-dir 2>/dev/null) || dir=''
+  if [[ -z $dir ]] || ! { exec {fetch_fd}>>"$dir/agent-team-fetch.lock"; } 2>/dev/null; then
+    run "$@"
+    exit
+  fi
+  wait=${TEAM_FETCH_LOCK_WAIT:-300}
+  if ! flock -x -n "$fetch_fd"; then
+    echo "waiting up to $wait seconds for $dir/agent-team-fetch.lock, held by another fetch into $checkout" >&2
+    if ! flock -x -w "$wait" "$fetch_fd"; then
+      why="another fetch into $checkout held $dir/agent-team-fetch.lock past a wait of $wait seconds"
+      if [[ -n $fetch_err ]]; then echo "fatal: $why" >"$fetch_err"; else echo "$why" >&2; fi
+      exit 1
+    fi
+  fi
+  run "$@" {fetch_fd}>&-
+)
+
 # Whether a process holds a task's merge lock, ~/.local/state/agent-team/merge/T<n>.lock, which
 # team-merge keeps for as long as it lands the task's PR through the merge queue (for a PR a queued
 # stands for, from its start when no other run holds it then), and team-land under it. Read without
@@ -3187,13 +3295,14 @@ task_state_json() (
   while IFS= read -r session_id; do
     context=$(session_context "$session_id")
     [[ -z $context ]] || contexts+=("$session_id" "$context")
-  done < <(ledger_jq 'live_session_ids($sessions)[]' -r --argjson sessions "$LIVE_SESSIONS" <<<"$events")
+  done < <(ledger_jq '$sessions_f[0] as $sessions | live_session_ids($sessions)[]' -r \
+    --slurpfile sessions_f <(printf '%s\n' "$LIVE_SESSIONS") <<<"$events")
   if [[ -n $pr_project ]]; then
     pr_repo=$(team_project "$pr_project" repo) || exit 1
   fi
   # In one jq run, a line each: the state, with each live session's context; the task; and its
   # latest pr event, in the project when one is given (null when none).
-  out=$(ledger_jq '. as $events
+  out=$(ledger_jq '$sessions_f[0] as $sessions | . as $events
     | ($ARGS.positional | [range(0; length; 2) as $i | {key: .[$i], value: (.[$i + 1] | tonumber)}] | from_entries) as $contexts
     | ($sessions | map(if type == "object" then
         .context = ($contexts[.sessionId // "" | tostring] // null) else . end)) as $sessions
@@ -3203,7 +3312,7 @@ task_state_json() (
           or (if .project != null then .project == $project
               else (.url | strings | canonical_url | ascii_downcase
                 | startswith("https://github.com/\($repo | canonical_repo | ascii_downcase)/pull/")) end)))) | last | tojson)' \
-    -r --argjson sessions "$LIVE_SESSIONS" --arg project "$pr_project" --arg repo "$pr_repo" \
+    -r --slurpfile sessions_f <(printf '%s\n' "$LIVE_SESSIONS") --arg project "$pr_project" --arg repo "$pr_repo" \
     --args "${contexts[@]}" <<<"$events") || exit 1
   { IFS= read -r state && IFS= read -r task && IFS= read -r pr; } <<<"$out"
   # The ticket total: the ticket files team-tickets reads, null when it refuses them. The graph:

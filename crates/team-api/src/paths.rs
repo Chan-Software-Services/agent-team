@@ -18,7 +18,7 @@ pub fn code_dir() -> PathBuf {
 pub struct Paths {
     pub home: PathBuf,
     pub team_home: Option<OsString>,
-    pub runtime: Option<PathBuf>,
+    pub runtime_dir: PathBuf,
 }
 
 impl Paths {
@@ -27,10 +27,14 @@ impl Paths {
             .filter(|home| !home.is_empty())
             .map(PathBuf::from)
             .ok_or_else(|| Error::from(PlatformReason::HomeUnset))?;
+        let runtime_dir = env::var_os("TEAM_RUNTIME_DIR")
+            .map(PathBuf::from)
+            .filter(|runtime_dir| runtime_dir.is_absolute())
+            .ok_or_else(|| Error::from(PlatformReason::RuntimeDirUnnamed))?;
         Ok(Paths {
             home,
             team_home: env::var_os("TEAM_HOME"),
-            runtime: runtime_from_process(),
+            runtime_dir,
         })
     }
 
@@ -42,14 +46,6 @@ impl Paths {
     #[must_use]
     pub fn state_dir(&self) -> PathBuf {
         self.home.join(".local").join("state").join("agent-team")
-    }
-
-    #[must_use]
-    pub fn runtime_dir(&self) -> PathBuf {
-        match &self.runtime {
-            Some(runtime) if runtime.is_absolute() => runtime.join("agent-team"),
-            Some(_) | None => self.state_dir().join("run"),
-        }
     }
 
     pub fn team_home(&self) -> Result<PathBuf, Error> {
@@ -77,18 +73,6 @@ impl Paths {
             )))
         }
     }
-}
-
-#[cfg(target_os = "linux")]
-fn runtime_from_process() -> Option<PathBuf> {
-    env::var_os("XDG_RUNTIME_DIR")
-        .filter(|runtime| !runtime.is_empty())
-        .map(PathBuf::from)
-}
-
-#[cfg(not(target_os = "linux"))]
-fn runtime_from_process() -> Option<PathBuf> {
-    None
 }
 
 fn first_line(path: &Path) -> Result<String, Error> {

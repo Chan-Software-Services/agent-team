@@ -20,9 +20,10 @@
 # team and ask, answer or inbox as words of their own, curl,
 # wget, kill (pkill, killall and tmux's kill-server among it), fuser, -delete, base64, basenc,
 # openssl, push with an f after a dash or a +, git as a word of its own with push, commit, fetch,
-# merge, pull, update-ref or reset,
-# .config/agent-team, .claude/channels, discord, and rm and docker as words of their own (git rm
-# among them), nor git before credential, nor env as a word of its own, nor exec before an option,
+# merge, pull, update-ref or reset, what the coordinator's settings deny for a new repository and
+# gh-axi api's same endpoints (gh or gh-axi as a word of its own, then repo create or fork, or api
+# and, anywhere after it, an endpoint or a mutation that makes one: repo_words below), .config/agent-team, .claude/channels,
+# discord, and rm and docker as words of their own (git rm among them), nor git before credential, nor env as a word of its own, nor exec before an option,
 # nor a <& or >& whose closing -, past any blanks, has anything but a blank or a newline joined to
 # it, nor, for a planner, builder, reviewer or topic session alone, git beside an input (its cwd among
 # it) naming the team home's directory by its last component, nor, for the assistant alone
@@ -47,7 +48,9 @@
 # seams), a team script
 # run with its environment emptied, a lease steal or a team lease take --accept-ledger, the
 # coordinator's commands (but the assistant's first --help or -h of each and its team inbox alone
-# or with --json, --lines or --item <n>), the assistant's run of one of the coordinator's acts (any but a first --help or -h, and for
+# or with --json, --lines or --item <n>), unread, any call naming what the coordinator's settings
+# deny for a new repository (repo_words, a read or a mention among them), which the team makes
+# only by bin/team-repo-create, the assistant's run of one of the coordinator's acts (any but a first --help or -h, and for
 # team lease a help word before its --), the assistant's GitHub write by gh or gh-axi
 # (gh api with a writing method, a body, a field with no GET or HEAD, or a GraphQL call that is no
 # query it can read; any other group or subcommand that is no read, an unknown group among them),
@@ -172,6 +175,10 @@ broker_words=
 # A <& or >& whose closing -, past any blanks, has anything but a blank or a newline joined to it
 # goes to Python whatever words it holds, so the redirection-unread row reads it.
 closed_fd=$'[<>]&[[:blank:]]*-[^[:blank:]\n]'
+# What the coordinator's settings deny for a new repository, and gh-axi api's same endpoints
+# besides, for every session: the repo-create row's pattern (REPO_CREATE_CALL), which refuses any
+# call holding it, unread.
+repo_words='(^|[^[:alnum:]_.-])gh(-axi)?[[:blank:]]+(repo[[:blank:]]+(create|fork)|api.*(user/repos|orgs/.*/repos|/generate|/forks|createRepository|cloneTemplateRepository|forkRepository))'
 [[ $text == *team-worker* || $text == *team-load-check* || $text == *ui-capture* ||
   $text == *AGENT_TEAM_* || $text == *GH_CONFIG_DIR* || $text == *GH_TOKEN* || $text == *GITHUB_TOKEN* ||
   $text == *TEAM_TEAMD* || $text == *TEAM_LIFECYCLE_FROM* ||
@@ -182,6 +189,7 @@ closed_fd=$'[<>]&[[:blank:]]*-[^[:blank:]\n]'
   $text == *base64* || $text == *basenc* || $text == *openssl* ||
   ($text == *push* && ($text == *-*f* || $text == *+*)) ||
   ($text =~ (^|[^[:alnum:]_.-])git([^[:alnum:]_.-]|$) && $text =~ push|commit|fetch|merge|pull|update-ref|reset) ||
+  $text =~ $repo_words ||
   $text == *.config/agent-team* || $text == *.claude/channels* || $text == *discord* ||
   $text =~ (^|[^[:alnum:]_.-])rm([^[:alnum:]_.-]|$) || $text =~ (^|[^[:alnum:]_.-])docker([^[:alnum:]_.-]|$) ||
   $text == *git*credential* || (-n $home_name && $text == *git* && $input == *"$home_name"*) ||

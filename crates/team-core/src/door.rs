@@ -11,6 +11,8 @@ pub const DEADLINE: Duration = Duration::from_secs(30);
 
 pub const ANSWER_GRACE: Duration = Duration::from_secs(5);
 
+pub const SETTLE_WAIT: Duration = Duration::from_secs(90);
+
 const UPLOAD_STEP: u64 = 512 * 1024;
 const UPLOAD_MOST: u64 = 120;
 

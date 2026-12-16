@@ -13,8 +13,8 @@ setup() {
   export TEAM_JOBS=3
 }
 
-# The TERM test's quint stub writes its own pid and its child's to children, so a failing run of
-# it leaves neither behind.
+# The TERM tests' quint stub writes its own pid and its child's to children, so a failing run of
+# one leaves neither behind.
 teardown() {
   local pids
   [[ -f $BATS_TEST_TMPDIR/children ]] || return 0

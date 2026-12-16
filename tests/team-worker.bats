@@ -1073,6 +1073,23 @@ code_worktree() {
   done
 }
 
+@test "a launched reviewer's and planner's settings carry the five-minute prompt cache, the others' the one-hour" {
+  open_task T7
+  ops_stub
+  local role
+  for role in planner builder reviewer ops; do
+    if [[ $role == ops ]]; then
+      run_bin -0 team-worker T7 ops "$wt1" --toolkit prod-read --request "$(ops_request "$OPS_COORDINATOR")" -- go
+    else
+      run_bin -0 team-worker T7 "$role" "$wt1" -- go
+    fi
+    case $role in
+      planner | reviewer) assert_equal "$(jq -c .promptCacheTtl "$(generated settings "$role")")" '"5m"' ;;
+      *) assert_equal "$(jq -c .promptCacheTtl "$(generated settings "$role")")" '"1h"' ;;
+    esac
+  done
+}
+
 # The line a worker's autoMode.environment gains on the worker login <login>.
 login_line() {
   echo "This session's GitHub login is $1, an account that pushes branches and opens pull requests; merging is team-merge's."

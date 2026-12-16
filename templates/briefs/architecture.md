@@ -24,7 +24,7 @@ A hot spot that a Rust step deletes is evidence only, never a candidate of its o
 
 ## The standing focus, until step 8 lands
 
-The guard family, against ADRs 0007, 0013 and 0014, and its fixes: the digest's guard section counts them while step 8's `Done by` in `docs/rust-core.md` is `-`.
+The guard family, against ADRs 0007, 0013 and 0014, and its fixes: the digest's guard section counts them while step 8a's `Done by` in `docs/rust-core.md` is `-`.
 When the digest names no previous review, the first candidate checks step 8's planned `team-guard` (`docs/rust-core.md`'s step 8, and its Authority and Verification sections) and T586 against P7 and the guard's fix history, so that the port carries none of the shell parsing.
 
 ## Deliver, in `{{task_dir}}/`

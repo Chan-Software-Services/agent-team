@@ -146,7 +146,8 @@
 # with no v, a list the contract types as whole numbers holding them as strings (as team-log once
 # stored sent_back and before), passing too; and the hash chain holds: each line with v carries in
 # prev the hash of what comes before it, and no line after the first with v lacks one, which would
-# be a line written outside the Rust append. Exit 1 lists each bad line, then the count, on stderr.
+# be a line written outside the Rust append, or a break when it is no JSON object. Exit 1 lists
+# each bad line, then the count, on stderr.
 # --check-lifecycle replays a ledger (default: the team home's) against the lifecycle table
 # (bin/lib/lifecycle.json) by teamd ledger check-lifecycle, in one pass: each task's events
 # in ledger order, each checked against the state the ones before it reach, and prints one line

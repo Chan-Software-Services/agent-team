@@ -5,9 +5,10 @@ use std::path::PathBuf;
 
 use serde_json::{Map, Value, json};
 use team_model::contract::{
-    CHAIN_ABOUT, CONTRACT, Contract, DOOR_KINDS, FieldType, GENERATED, KindSpec, NOTE_FIELD,
-    READ_BY, REPORT_FIELDS, REPORT_ID_ABOUT, REPORT_ID_FIELD, REPORT_KINDS, REQUEST_KINDS,
-    TEAM_ABOUT, TEAM_KINDS, TEAMD_KINDS, WIRE_ABOUT, WORD_LOG_KINDS, Writers, contract_json,
+    ACT_KEY_ABOUT, ACT_KEY_FIELD, ACT_KEY_KINDS, CHAIN_ABOUT, CONTRACT, Contract, DOOR_KINDS,
+    FieldType, GENERATED, KindSpec, NOTE_FIELD, READ_BY, REPORT_FIELDS, REPORT_ID_ABOUT,
+    REPORT_ID_FIELD, REPORT_KINDS, REQUEST_KINDS, TEAM_ABOUT, TEAM_KINDS, TEAMD_KINDS, WIRE_ABOUT,
+    WORD_LOG_KINDS, Writers, contract_json, line_problems,
 };
 use team_model::event::{AttachmentPosted, EventKind, KINDS, LEGACY_GAPS};
 use team_model::rename::{FIELDS, KINDS as RENAMED_KINDS, On, wire_upcast};
@@ -78,12 +79,13 @@ fn the_generated_contract_is_pretty_json_with_its_marker_first_and_a_final_newli
 const ORIGIN_DEVS_READ_BY_BEFORE_TEAMD: &str = "Read by ledger_append in bin/lib/team.sh (through bin/lib/ledger.jq) and printed by team-log --help.";
 
 #[test]
-fn the_table_transcribes_origin_devs_contract_and_adds_only_the_effect_kinds_the_report_id_the_chain_line_rewording_who_applies_it_the_reviews_report_the_round_in_stoweds_roles_and_version_2s_names()
+fn the_table_transcribes_origin_devs_contract_and_adds_only_the_effect_kinds_the_report_id_the_act_key_the_chain_line_rewording_who_applies_it_the_reviews_report_the_round_in_stoweds_roles_and_version_2s_names()
  {
     let mut origin = parse(&repo_file("tests/fixtures/ledger-contract-origin.json"));
     let mut generated = parse(&contract_json());
     without_report_id(&mut origin);
     without_report_id(&mut generated);
+    without_act_key(&mut generated);
     as_before_reports(&mut generated, &origin);
     as_before_rounds(&mut generated, &origin);
     as_before_word_log(&mut generated, &origin);
@@ -100,10 +102,11 @@ fn the_table_transcribes_origin_devs_contract_and_adds_only_the_effect_kinds_the
         about.retain(|line| {
             line.as_str() != Some(CHAIN_ABOUT)
                 && line.as_str() != Some(REPORT_ID_ABOUT)
+                && line.as_str() != Some(ACT_KEY_ABOUT)
                 && line.as_str() != Some(TEAM_ABOUT)
                 && line.as_str() != Some(WIRE_ABOUT)
         });
-        assert_eq!(about.len(), before - 4);
+        assert_eq!(about.len(), before - 5);
         let read_by = about.iter().position(|line| line.as_str() == Some(READ_BY));
         assert!(
             read_by.is_some(),
@@ -366,6 +369,28 @@ fn as_before_rounds(generated: &mut Value, origin: &Value) {
     *about = origin["kinds"]["stowed"]["about"].clone();
 }
 
+fn without_act_key(contract: &mut Value) {
+    let Some(Value::Object(kinds)) = contract.get_mut("kinds") else {
+        unreachable!("the contract has kinds");
+    };
+    for name in ACT_KEY_KINDS {
+        let Some(Value::Object(kind)) = kinds.get_mut(*name) else {
+            unreachable!("{name} is a kind");
+        };
+        for field in ["optional", "field_writers"] {
+            if let Some(Value::Object(fields)) = kind.get_mut(field) {
+                assert!(
+                    fields.shift_remove(ACT_KEY_FIELD.0).is_some(),
+                    "{name}'s {field} names act_key"
+                );
+                if fields.is_empty() {
+                    kind.shift_remove(field);
+                }
+            }
+        }
+    }
+}
+
 fn without_report_id(contract: &mut Value) {
     let Some(Value::Object(kinds)) = contract.get_mut("kinds") else {
         unreachable!("the contract has kinds");
@@ -558,9 +583,10 @@ fn the_teamd_kinds_are_written_by_teamd_alone_with_the_specs_fields() {
         settled,
         Some(json!({
             "writer": "teamd",
-            "about": "how the claimed effect of that key ended; written by teamd alone, from step 3",
+            "about": "how the claimed effect of that key ended; messages, on a done door post, the door's references ({door, id}) of every message it posted, in order, by which teamd answers a retry of the post; written by teamd alone, from step 3",
             "required": {"effect": "string", "target": "string", "key": "string", "outcome": ["done", "failed"]},
-            "optional": {"detail": "string"}
+            "optional": {"detail": "string", "messages": "array"},
+            "field_when": {"messages": {"outcome": ["done"], "effect": ["door-post"]}}
         }))
     );
     let accepted = CONTRACT.kind("ledger-accepted").map(KindSpec::to_json);
@@ -609,16 +635,17 @@ fn the_proposal_and_finding_kinds_have_the_specs_fields() {
                    "required": {"proposal": "string", "kind": kind, "project": "string",
                                 "summary": "string", "priority": "number", "size": size,
                                 "body": "string"},
-                   "optional": {"after": "array", "waits": "string", "from": "array",
-                                "guarded": "string", "alone": "boolean", "takes": "array"}}),
+                   "optional": {"path": "string", "after": "array", "waits": "string",
+                                "from": "array", "guarded": "string", "alone": "boolean",
+                                "takes": "array"}}),
         ),
         (
             "proposal-amended",
             json!({"writer": "teamd",
                    "required": {"proposal": "string"},
                    "optional": {"kind": kind, "project": "string", "summary": "string",
-                                "priority": "number", "size": size, "body": "string",
-                                "after": "array", "waits": "string", "from": "array",
+                                "priority": "number", "size": size, "path": "string",
+                                "body": "string", "after": "array", "waits": "string", "from": "array",
                                 "guarded": "string", "alone": "boolean", "takes": "array"}}),
         ),
         (
@@ -681,6 +708,82 @@ fn a_finding_recorded_by_its_list_takes_no_free_note_and_one_with_design_false_i
 }
 
 #[test]
+fn the_seven_word_kinds_take_an_act_key_that_teamd_alone_writes() {
+    assert_eq!(
+        ACT_KEY_KINDS,
+        [
+            "answered",
+            "merge-approved",
+            "plan-approved",
+            "merge-default-restored",
+            "resumed",
+            "retro-schedule",
+            "architecture-schedule",
+        ]
+    );
+    for spec in CONTRACT.kinds {
+        let takes = ACT_KEY_KINDS.contains(&spec.name);
+        assert_eq!(
+            spec.optional.contains(&ACT_KEY_FIELD),
+            takes,
+            "{} takes act_key",
+            spec.name
+        );
+        assert_eq!(
+            spec.field_writers.contains(&(ACT_KEY_FIELD.0, "teamd")),
+            takes,
+            "{}'s act_key is teamd's",
+            spec.name
+        );
+    }
+    let contract = parse(&contract_json());
+    assert!(
+        contract["about"]
+            .as_array()
+            .is_some_and(|about| about.contains(&json!(ACT_KEY_ABOUT)))
+    );
+    let line = |by: &str, extra: Value| {
+        let mut line = json!({
+            "ts": "2026-12-14T10:00:00Z", "task": "T12", "event": "plan-approved", "by": by,
+        });
+        if let (Some(line), Value::Object(extra)) = (line.as_object_mut(), extra) {
+            line.extend(extra);
+        }
+        line
+    };
+    let keyed = json!({"act_key": "plan-approved/T12/1001/0123456789ab"});
+    assert_eq!(
+        CONTRACT.append_problems(&line("coordinator", keyed.clone()), "team-log"),
+        ["a plan-approved's act_key is written by teamd, not team-log"]
+    );
+    assert_eq!(
+        CONTRACT.append_problems(
+            &line(
+                "Daniel",
+                json!({
+                    "ask": "plan",
+                    "message": {"door": "discord", "id": "1001"},
+                    "act_key": "plan-approved/T12/1001/0123456789ab",
+                })
+            ),
+            "teamd"
+        ),
+        Vec::<String>::new()
+    );
+    let pr = json!({
+        "ts": "2026-12-14T10:00:00Z", "task": "T12", "event": "pr", "by": "builder",
+        "url": "https://github.com/owner/proj/pull/5", "act_key": "forged",
+    });
+    for writer in ["team-log", "teamd"] {
+        assert_eq!(
+            CONTRACT.append_problems(&pr, writer),
+            ["pr takes no act_key: teamd writes it on a word's kind alone"],
+            "{writer}"
+        );
+    }
+}
+
+#[test]
 fn the_architecture_schedule_is_daniels_cadence_pushed_as_the_retro_schedule_is() {
     let schedule = CONTRACT
         .kind("architecture-schedule")
@@ -691,7 +794,9 @@ fn the_architecture_schedule_is_daniels_cadence_pushed_as_the_retro_schedule_is(
             "writer": "teamd",
             "push": true,
             "about": "Daniel's word on how often an architecture review runs, appended by teamd for team word log once its verifier read message back, read by bin/lib/architecture from the latest across the ledger; every_hours 0 stops the architecture reviews, the Rust steps' included",
-            "required": {"every_hours": "number", "message": "id"}
+            "required": {"every_hours": "number", "message": "id"},
+            "optional": {"act_key": "string"},
+            "field_writers": {"act_key": "teamd"}
         }))
     );
     let retro = CONTRACT.kind("retro-schedule").map(KindSpec::to_json);
@@ -1151,4 +1256,51 @@ fn one_of_more_than_two_takes_only_one() {
         THREE_WAY.kind_problems(&line, false),
         ["an estimate needs hours or days or weeks"]
     );
+}
+
+#[test]
+fn only_a_done_door_posts_settle_carries_its_messages() {
+    let done = json!({"ts": "2026-12-01T00:00:00Z", "task": "T1", "event": "effect-settled", "effect": "door-post", "target": "1500", "key": "post-0123456789abcdef0123456789abcdef", "outcome": "done", "messages": [{"door": "discord", "id": "1501"}, {"door": "discord", "id": "1502"}]});
+    assert_eq!(
+        CONTRACT.append_problems(&done, "teamd"),
+        Vec::<String>::new()
+    );
+    let mut failed = done.clone();
+    failed["outcome"] = json!("failed");
+    assert_eq!(
+        CONTRACT.append_problems(&failed, "teamd"),
+        ["an effect-settled's messages is only for outcome done, not \"failed\""]
+    );
+    let mut opened = done.clone();
+    opened["effect"] = json!("conversation-open");
+    assert_eq!(
+        CONTRACT.append_problems(&opened, "teamd"),
+        ["an effect-settled's messages is only for effect door-post, not \"conversation-open\""]
+    );
+    let mut text = done;
+    text["messages"] = json!("1501");
+    assert_eq!(CONTRACT.append_problems(&text, "teamd").len(), 1);
+}
+
+#[test]
+fn ts_is_a_time_a_utc_clock_shows() {
+    let line = |ts: &str| json!({"ts": ts, "task": "T1", "event": "started"});
+    for bad in [
+        "2026-13-01T00:00:00Z",
+        "2026-10-00T00:00:00Z",
+        "2026-02-31T00:00:00Z",
+        "2026-02-29T00:00:00Z",
+        "2026-10-22T24:00:00Z",
+        "2026-10-22T01:60:00Z",
+        "2026-10-22T01:00:60Z",
+        "2026-10-22T01:00:00.5Z",
+        "-000001-01-01T00:00:00Z",
+    ] {
+        assert_eq!(
+            line_problems(&line(bad)),
+            ["ts must be a UTC time like 2026-10-22T01:00:00Z"],
+            "{bad}"
+        );
+    }
+    assert!(line_problems(&line("2028-02-29T00:00:00Z")).is_empty());
 }

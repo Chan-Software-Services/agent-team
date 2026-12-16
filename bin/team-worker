@@ -814,8 +814,13 @@ if [[ $role != ops ]]; then
     base=$(team_project "$launch_project" base) || exit 1
     base_ref=origin/$base
     fetch_rc=0
-    fetch_err=$(GIT_TERMINAL_PROMPT=0 wt_run "$worktree" bounded "$FETCH_SECONDS" git -C "$worktree" fetch --quiet --no-tags origin \
-      "+refs/heads/$base:refs/remotes/origin/$base" 2>&1 >/dev/null) || fetch_rc=$?
+    # The fetch lock's wait is no longer than the fetch's own bound (fetch_locked), and its reason
+    # lands in the same file as git's.
+    fetch_err_file=$(team_mktemp)
+    TEAM_FETCH_LOCK_WAIT=$FETCH_SECONDS GIT_TERMINAL_PROMPT=0 wt_run "$worktree" fetch_locked --stderr "$fetch_err_file" "$worktree" \
+      bounded "$FETCH_SECONDS" git -C "$worktree" fetch --quiet --no-tags origin \
+      "+refs/heads/$base:refs/remotes/origin/$base" >/dev/null || fetch_rc=$?
+    fetch_err=$(<"$fetch_err_file")
     if ((fetch_rc)); then
       if ((fetch_rc == 124)); then
         fetch_why="no answer within $FETCH_SECONDS s"
@@ -937,8 +942,8 @@ if [[ $task != T0 ]]; then
         else
           stop_finished "$session" "$worker"
         fi
-      done < <(ledger_jq 'launch_states($sessions)[] | [.session, .role, .state, .worktree, .handed_on] | @tsv' -r \
-        --argjson sessions "$LIVE_SESSIONS" <<<"$finished")
+      done < <(ledger_jq '$sessions_f[0] as $sessions | launch_states($sessions)[] | [.session, .role, .state, .worktree, .handed_on] | @tsv' -r \
+        --slurpfile sessions_f <(printf '%s\n' "$LIVE_SESSIONS") <<<"$finished")
       deadline=$(($(now_us) + IDLE_SECONDS * 1000000))
       while ((${#waiting[@]})); do
         left_us=$((deadline - $(now_us)))
@@ -959,8 +964,8 @@ if [[ $task != T0 ]]; then
         declare -A now_state=()
         while IFS=$'\t' read -r session state; do
           now_state[$session]=$state
-        done < <(ledger_jq 'launch_states($sessions)[] | [.session, .state] | @tsv' -r \
-          --argjson sessions "$LIVE_SESSIONS" <<<"$finished")
+        done < <(ledger_jq '$sessions_f[0] as $sessions | launch_states($sessions)[] | [.session, .state] | @tsv' -r \
+          --slurpfile sessions_f <(printf '%s\n' "$LIVE_SESSIONS") <<<"$finished")
         still=()
         for session in "${waiting[@]}"; do
           worker=${waiting_role[$session]}

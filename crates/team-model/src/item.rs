@@ -2,6 +2,7 @@ use crate::error::{Error, ItemReason};
 use crate::event::{Event, EventKind};
 use crate::ids::{ItemId, TaskId};
 use crate::lifecycle::named;
+use crate::store::{Store, stepped};
 
 named! {
     ItemState {
@@ -140,45 +141,25 @@ impl ItemRefusal {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Default)]
-pub struct Items {
-    items: Vec<(ItemId, ItemState)>,
-    asked: Vec<(TaskId, String, ItemId)>,
+pub fn step(from: Option<ItemState>, item: &ItemId, input: ItemInput) -> Result<ItemState, Error> {
+    stepped(
+        "item",
+        from.map(ItemState::name),
+        input.name(),
+        transition(from, input),
+        |refusal| refusal.error(item),
+    )
 }
 
-impl Items {
-    #[must_use]
-    pub fn new() -> Items {
-        Items::default()
-    }
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct Asked {
+    latest: Store<(TaskId, String), ItemId>,
+}
 
+impl Asked {
     #[must_use]
-    pub fn fold<'event>(events: impl IntoIterator<Item = &'event Event>) -> Items {
-        let mut items = Items::new();
-        for event in events {
-            let _refused = items.apply(event);
-        }
-        items
-    }
-
-    #[must_use]
-    pub fn state(&self, item: &ItemId) -> Option<ItemState> {
-        self.items
-            .iter()
-            .find(|(known, _)| known == item)
-            .map(|(_, state)| *state)
-    }
-
-    pub fn step(&mut self, item: &ItemId, input: ItemInput) -> Result<ItemState, Error> {
-        let from = self.state(item);
-        let to = transition(from, input)
-            .unwrap_or(Err(ItemRefusal::NeverOpened))
-            .map_err(|refusal| refusal.error(item))?;
-        match self.items.iter_mut().find(|(known, _)| known == item) {
-            Some(entry) => entry.1 = to,
-            None => self.items.push((item.clone(), to)),
-        }
-        Ok(to)
+    pub fn new() -> Asked {
+        Asked::default()
     }
 
     #[must_use]
@@ -206,28 +187,72 @@ impl Items {
         }
         if let EventKind::Answered(answered) = &event.kind {
             return self
-                .asked
-                .iter()
-                .rev()
-                .find(|(task, id, _)| *task == event.task && *id == answered.id)
-                .map(|(_, _, item)| (item.clone(), ItemInput::Answer));
+                .latest
+                .get(&(event.task.clone(), answered.id.clone()))
+                .map(|item| (item.clone(), ItemInput::Answer));
         }
         None
+    }
+
+    pub fn opened(&mut self, event: &Event, item: &ItemId) {
+        if let EventKind::Asked(asked) = &event.kind {
+            self.latest
+                .put((event.task.clone(), asked.id.clone()), item.clone());
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct Items {
+    items: Store<ItemId, ItemState>,
+    asked: Asked,
+}
+
+impl Items {
+    #[must_use]
+    pub fn new() -> Items {
+        Items::default()
+    }
+
+    #[must_use]
+    pub fn fold<'event>(events: impl IntoIterator<Item = &'event Event>) -> Items {
+        let mut items = Items::new();
+        for event in events {
+            let _refused = items.apply(event);
+        }
+        items
+    }
+
+    #[must_use]
+    pub fn state(&self, item: &ItemId) -> Option<ItemState> {
+        self.items.get(item).copied()
+    }
+
+    pub fn step(&mut self, item: &ItemId, input: ItemInput) -> Result<ItemState, Error> {
+        let to = step(self.state(item), item, input)?;
+        match self.items.get_mut(item) {
+            Some(state) => *state = to,
+            None => self.items.put(item.clone(), to),
+        }
+        Ok(to)
+    }
+
+    #[must_use]
+    pub fn input(&self, event: &Event) -> Option<(ItemId, ItemInput)> {
+        self.asked.input(event)
     }
 
     pub fn apply(&mut self, event: &Event) -> Option<Result<ItemState, Error>> {
         let (item, input) = self.input(event)?;
         let stepped = self.step(&item, input);
-        if let (EventKind::Asked(asked), Ok(_)) = (&event.kind, &stepped) {
-            self.asked
-                .push((event.task.clone(), asked.id.clone(), item));
+        if stepped.is_ok() {
+            self.asked.opened(event, &item);
         }
         Some(stepped)
     }
 
-    #[must_use]
-    pub fn items(&self) -> &[(ItemId, ItemState)] {
-        &self.items
+    pub fn items(&self) -> impl Iterator<Item = (&ItemId, &ItemState)> {
+        self.items.iter()
     }
 }
 

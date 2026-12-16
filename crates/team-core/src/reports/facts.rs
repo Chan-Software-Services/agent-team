@@ -26,11 +26,7 @@ pub fn registered(
     target: &str,
 ) -> Result<Registered, Error> {
     let moves = RepoMoves::embedded();
-    let events: Vec<Value> =
-        task_events(context.platform, &ledger_path(context.home), task.as_str())?
-            .iter()
-            .map(|event| moves.canonical_event(event))
-            .collect();
+    let events = task_events(context.platform, &ledger_path(context.home), task.as_str())?;
     let reader = Reader {
         context,
         moves,

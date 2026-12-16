@@ -235,6 +235,8 @@ impl WireField for ProposalSize {
     const FIELD_TYPE: FieldType = FieldType::OneOf(Self::CHOICES);
 }
 
+pub const PROPOSAL_PATHS: &[&str] = &["feature", "bug", "small", "research"];
+
 pub type FieldSpec = (&'static str, FieldType, bool);
 
 macro_rules! events {
@@ -429,6 +431,7 @@ one_of! {
         Failed = "failed",
         Infrastructure = "infrastructure",
         Pending = "pending",
+        Conflict = "conflict",
     },
     StowingCause {
         Level = "level",
@@ -684,6 +687,7 @@ events! {
         answer: String = "answer",
         message: Option<DoorRef> = "message",
         item: Option<Number> = "item",
+        act_key: Option<String> = "act_key",
         note: Option<String> = "note",
     },
     Handoff = "handoff" {
@@ -705,6 +709,7 @@ events! {
         plan: Option<Map<String, Value>> = "plan",
         scope: Option<Vec<Value>> = "scope",
         parallel: Option<String> = "parallel",
+        act_key: Option<String> = "act_key",
         note: Option<String> = "note",
     },
     PlanApprovalWithdrawn = "plan-approval-withdrawn" {
@@ -766,6 +771,7 @@ events! {
         all: Option<bool> = "all",
         message: Option<DoorRef> = "message",
         brief: Option<String> = "brief",
+        act_key: Option<String> = "act_key",
         note: Option<String> = "note",
     },
     Pr = "pr" {
@@ -823,6 +829,7 @@ events! {
         url: String = "url",
         message: DoorRef = "message",
         head: Option<String> = "head",
+        act_key: Option<String> = "act_key",
         note: Option<String> = "note",
     },
     MergePreapproved = "merge-preapproved" {
@@ -859,6 +866,7 @@ events! {
         scope: String = "scope",
         message: DoorRef = "message",
         channel: DoorRef = "channel",
+        act_key: Option<String> = "act_key",
         note: Option<String> = "note",
     },
     BranchRenamed = "branch-renamed" {
@@ -879,11 +887,13 @@ events! {
     RetroSchedule = "retro-schedule" {
         every_hours: Number = "every_hours",
         message: DoorRef = "message",
+        act_key: Option<String> = "act_key",
         note: Option<String> = "note",
     },
     ArchitectureSchedule = "architecture-schedule" {
         every_hours: Number = "every_hours",
         message: DoorRef = "message",
+        act_key: Option<String> = "act_key",
         note: Option<String> = "note",
     },
     RetroChange = "retro-change" {
@@ -980,6 +990,7 @@ events! {
         key: String = "key",
         outcome: EffectSettledOutcome = "outcome",
         detail: Option<String> = "detail",
+        messages: Option<Vec<DoorRef>> = "messages",
         note: Option<String> = "note",
     },
     ItemOpened = "item-opened" {
@@ -1057,6 +1068,7 @@ events! {
         priority: Number = "priority",
         size: ProposalSize = "size",
         body: BodyHash = "body",
+        path: Option<String> = "path",
         after: Option<Vec<String>> = "after",
         waits: Option<String> = "waits",
         from: Option<Vec<TaskId>> = "from",
@@ -1072,6 +1084,7 @@ events! {
         summary: Option<String> = "summary",
         priority: Option<Number> = "priority",
         size: Option<ProposalSize> = "size",
+        path: Option<String> = "path",
         body: Option<BodyHash> = "body",
         after: Option<Vec<String>> = "after",
         waits: Option<String> = "waits",

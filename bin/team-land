@@ -91,15 +91,17 @@
 #   merge    the PR's merge commit when merged, else null
 #   reason   null when merged, but when the queue merged it although the checks of its own trial
 #            commit had failed by the look that saw the merge (a check that fails later is not
-#            reported), "merged-over-failure: ..." naming the trial commit and the failed
-#            jobs, which the failed field lists with their links; when dequeued, GitHub's reason
+#            reported, and a job not completed then, queued or stuck or not yet listed, is no
+#            failure: the queue may have waited it out and passed), "merged-over-failure: ..."
+#            naming the trial commit and the failed jobs, which the failed field lists with their
+#            links; when dequeued, GitHub's reason
 #            for the removal (or that the PR was closed), then a rules drop's reason, an enqueue
 #            once more that failed and an agent-review that could not be posted on the last trial
 #            commit, or why this run took the PR out of the queue; when waiting or refused, why
 #   failed   the failures team-ci-wait classed on the dropped trial commit, each {name, class,
 #            kind, link, step, and source on a rules failure}, as the ledger's ci event carries
-#            them, and on merged those of the trial commit the PR merged over; [] on any other
-#            end
+#            them, and on merged those of the trial commit the PR merged over, completed failures
+#            alone; [] on any other end
 # Exit 0 merged; 1 dequeued or refused; 2 a malformed command line; 75 waiting: the deadline, 4
 # hours from its start (TEAM_LAND_DEADLINE_SECONDS replaces its seconds), came with the PR left in
 # the queue (or, as its reason then says, not shown in it, or GitHub unread at the last look), or
@@ -168,8 +170,9 @@ finish() {
 }
 
 # over_failure: the PR merged, and the checks of its own trial commit failed (the failures kept in
-# $dir/failed): the merge-over-failure note, one line for each failure, and the end as merged with
-# that reason, so a red check that reached the base is never read as a plain merge.
+# $dir/failed, less the jobs not completed, which the queue may have waited out and passed): the
+# merge-over-failure note, one line for each failure, and the end as merged with that reason, so a
+# red check that reached the base is never read as a plain merge.
 over_failure() {
   local names
   names=$(jq -r 'map(.name) | unique | join(", ")' "$dir/failed")
@@ -440,6 +443,8 @@ while :; do
       finish refused 1 "$url was merged at ${head:0:7}, not at the head ${land_head:0:7} this run lands: check it on GitHub"
     elif [[ $state == MERGED ]]; then
       note "$url merged as ${merge:0:7}"
+      # A job not completed when the wait ended may have finished and passed since: it is no failure.
+      ledger_jq 'completed_failures' -c "$dir/failed" >"$dir/failed.completed" && mv "$dir/failed.completed" "$dir/failed"
       if [[ $(jq length "$dir/failed") != 0 ]]; then over_failure; fi
       finish merged 0 "" "$merge"
     elif [[ $state != OPEN ]]; then

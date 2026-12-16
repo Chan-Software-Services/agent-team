@@ -32,7 +32,7 @@
 # carried from one block to another that does not name it (a setup that searches into a variable
 # and a teardown that kills it), or through a file (a pid file a teardown kills).
 # The files are every tracked shell file under tests/ but tests/vendor/ and tests/fixtures/, by
-# tests/run's shell_scripts rule (.sh, .bash or .bats, or a sh or bash shebang), or those given,
+# bin/lib/shell-files.sh's rule (.sh, .bash or .bats, or a sh or bash shebang), or those given,
 # read together, since a helper's function is called from the bats files.
 #
 # Usage: tests/bound-kills [<file>...]   print each unbound search as "<file>:<line>: <its
