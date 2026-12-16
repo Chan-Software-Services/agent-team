@@ -1,4 +1,8 @@
 #![cfg(test)]
+#![allow(
+    clippy::string_slice,
+    reason = "a failed expectation is the test's report"
+)]
 
 use team_model::consult::{
     Attachment, Checked, Citation, Cited, Consulted, Judgement, Label, Margin, Mode, Outcome,

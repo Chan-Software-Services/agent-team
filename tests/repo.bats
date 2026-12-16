@@ -9,10 +9,12 @@ setup() {
 
 @test "no em dash in tracked Markdown or templates" {
   local files hits
-  # The design toolkit's skill is vendored byte for byte from upstream and held by its blob hash in
-  # tests/toolkits/design.test.mjs, so it keeps its em dashes and no other path is left out.
+  # The design toolkit's skill and the browser toolkit's Vercel rules are vendored byte for byte from
+  # upstream and held by their hashes in tests/toolkits/design.test.mjs and browser.test.mjs, so
+  # they keep their em dashes and no other path is left out.
   files=$(git -C "${REPO_ROOT:?}" ls-files -z -- '*.md' 'templates/**' |
-    tr '\0' '\n' | grep -vxF 'toolkits/design/skills/frontend-design/SKILL.md' || true)
+    tr '\0' '\n' | grep -vxF -e 'toolkits/design/skills/frontend-design/SKILL.md' \
+      -e 'toolkits/browser/skills/ui-check/rules/web-interface-guidelines/command.md' || true)
   [[ -n $files ]]
   hits=$(cd "$REPO_ROOT" && xargs -d '\n' grep -n $'—' -- <<<"$files" || true)
   assert_equal "$hits" ""

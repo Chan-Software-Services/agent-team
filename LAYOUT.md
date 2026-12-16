@@ -179,7 +179,7 @@ One path per bullet and one thing per line of at most 300 characters, alphabetic
   - `adr/`: the team's architecture decisions, one file each, `NNNN-kebab-title.md` for 0001 to 0030 and `YYYY-MM-DD-kebab-title.md` after, and `README.md`, their bar, format, names and index of the numbered ones, which `tests/adr.bats` holds them to.
   - `rust-core.md`: the Rust core's design: principles, the glossary's link to `CONTEXT.md`, the record, the machines, authority, effects, the engine, the ports and the API, the crates, the order of work, what is open, the port map of each script, event kind and config file, the decisions index.
 - `LAYOUT.md`: this file, where the layout's lines and the team home's table live, which `CLAUDE.md` points to.
-- `LICENSE`: the Apache License 2.0; vendored bats-core, git filter-repo and the design toolkit's `frontend-design` skill keep their own.
+- `LICENSE`: the Apache License 2.0; vendored bats-core, git filter-repo, the design toolkit's `frontend-design` skill and the browser toolkit's rule lists keep their own.
 - `plugins/assistant-skills/`: skills loaded only into the assistant by `bin/claude-assistant`: `walk`, through what waits on Daniel one item at a time.
 - `plugins/coordinator-skills/`: skills loaded only into the coordinator by `bin/claude-coordinator`.
 - `README.md`, `SETUP.md`: what a stranger reads first, with the sentence Daniel types on a new machine, and the agent's entry point for "set up as host".
@@ -344,7 +344,7 @@ One path per bullet and one thing per line of at most 300 characters, alphabetic
   - `tests/vendor/`: bats-core, vendored, with the two patches its `VENDOR.md` describes.
   - `tests/worktree-git.bats`: `bin/lib/team.sh`'s worktree git runners (`worktree_git_dir`, `wt_run`, `wt_git`, `worktree_git_mismatch`, `worktree_git_refusal`) and the library's own worktree reads through them, on worktrees whose `.git` file names another git directory.
 - `toolkits/`: a worker's plugin directories (`team-worker --toolkit <name>`): MCP config (`.mcp.json`, and `mcp-roles.json` for a server only some roles start), skills, hooks (`hooks/hooks.json`), role duties (`roles/<role>.md`), docs, scripts, and skill evals (`claude plugin eval`, on MCP mocks).
-  - `browser/`: its session-start hook prints a banner for a UI task's builder and reviewer, whose `ui-check` skill captures and judges the screens a UI change touches.
+  - `browser/`: its session-start hook prints a banner for a UI task's builder and reviewer, whose `ui-check` skill captures and judges the screens a UI change touches, against Vercel's and Impeccable's rule lists vendored under it (`rules/`) at pinned commits with their licences.
   - `codegraph/`: no toolkit now, only `scripts/codegraph-banner`, an exit 0 shim for the sessions launched with the retired toolkit, which run its SessionStart hook on a resume or a compaction; it goes once no open task's launches carry the toolkit, which `team-next` carries forward.
   - `comments/`: for a comment cleanup task, the `delete-comment` skill, which removes the comments under a path and keeps what matters as a queue item, an ADR or a name; skills only, no MCP server.
   - `coordinator/`: the coordinator's MCP servers and the claude.ai connectors it keeps, no worker's, the only ones `claude-coordinator` lets it load (its README says how the others are denied and how one is added).

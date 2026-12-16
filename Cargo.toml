@@ -51,7 +51,9 @@ tree-sitter-html = "0.23.2"
 tree-sitter-css = "0.25.0"
 
 # The lints every crate takes with `[lints] workspace = true`: a closed set with every case handled
-# and no panic outside a test. tests/run rust turns every warning into an error (-D warnings).
+# and no panic outside a test, indexing, slicing and `unreachable!` included. Test code takes the
+# allowances clippy.toml gives and names the rest in its own `#![allow]` with a reason; production
+# code allows none of the panic lints. tests/run rust turns every warning into an error (-D warnings).
 [workspace.lints.rust]
 unsafe_code = "forbid"
 
@@ -65,6 +67,9 @@ unimplemented = "warn"
 dbg_macro = "warn"
 wildcard_enum_match_arm = "warn"
 match_wildcard_for_single_variants = "warn"
+indexing_slicing = "warn"
+string_slice = "warn"
+unreachable = "warn"
 
 # A dev or test build keeps line tables alone of the debug info: debug info was 88% of a test
 # build's binaries' bytes (T859), and a panic's file and line need no debug info at all.

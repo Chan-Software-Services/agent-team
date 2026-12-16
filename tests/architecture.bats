@@ -203,8 +203,7 @@ status_json() {
     "Architecture reviews every 48h since $since (Discord 1563171945980370967). Last: T9, opened $opened_at, open. Running T9."
   assert_equal "$(status_json | jq -c '[.[2], .[3], .[4], .[7], .[8], .[9]]')" '["T9","T9",[],false,[],null]'
 
-  # Two reviews open at once, neither closed: running names the later, and nothing is due while
-  # they run, T3's landed step included.
+  # Two reviews open at once, neither closed: running names the later.
   local later_at
   later_at=$(ago 0)
   opened "$later_at" T10 architecture
@@ -212,6 +211,15 @@ status_json() {
   assert_equal "$output" \
     "Architecture reviews every 48h since $since (Discord 1563171945980370967). Last: T10, opened $later_at, open. Running T10."
   assert_equal "$(status_json | jq -c '[.[2], .[3], .[7], .[8], .[9]]')" '["T10","T10",false,[],null]'
+
+  # A step whose Done by task closes after the later review's opening lands, and still nothing is
+  # due while a review runs.
+  local t4_done
+  t4_done=$(plus "$later_at" 1)
+  opened "$later_at" T4 feature
+  closed "$t4_done" T4
+  assert_equal "$(status_json | jq -c '[.[3], .[4], .[7], .[8], .[9]]')" \
+    "[\"T10\",[{\"step\":1,\"task\":\"T4\",\"closed\":\"$t4_done\"}],false,[],null]"
 }
 
 @test "status: a doc it cannot read gives no steps and a steps_error line, and the weekly reason still decides" {

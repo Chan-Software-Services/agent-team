@@ -63,7 +63,7 @@ For agent-team, the team's own project (`own_project` in `bin/lib/team.sh`: by n
 
 `bin/lib/advisory-checks` names the checks of the team's own project that block nothing: today `rust-paths` and `rust-macos`, the jobs of `.github/workflows/rust-macos.yml`, and `rust-macos-rerun`, the job of `.github/workflows/rust-macos-rerun.yml`, which reruns once a run of the first workflow whose `rust-macos` no runner took.
 `rust-macos.yml` runs on every PR to `dev` and to `main`, on every merge queue's trial commit and by hand: `rust-macos` passes from a Linux runner when `rust-paths` answers that no Rust path changed, and else, by hand too, runs the Rust check on macOS.
-It also names every check of `.github/workflows/comment-check-release.yml`, which publishes the comment checker on a push to `dev` that changes it or `Cargo.lock`, and by hand: two of its builds run on macOS, and its checks land on `dev`'s tip, the head of a release pull request.
+The list also names every check of `.github/workflows/comment-check-release.yml`, which publishes the comment checker on a push to `dev` that changes it or `Cargo.lock`, and by hand: two of its builds run on macOS, and its checks land on `dev`'s tip, the head of a release pull request.
 
 - No merge waits on one, red or pending: `team-merge`, `team-catch-up` and, through `team-merge --holds`, `team-land` leave it out of the checks they hold a head to, and `team-ci-wait` neither waits on it nor fails on it, on a head or on a trial commit.
   `rust-macos` reports on every head and trial commit, so requiring it is a settings change alone; `rust-paths`, which only chooses its runner, is never to be required.

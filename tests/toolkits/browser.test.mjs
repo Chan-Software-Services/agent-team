@@ -9,8 +9,12 @@
 // And the same client in a planner's session on a stand-in for a Mac (tests/helpers/confine-seams.py,
 // with a sandbox-exec and a Chrome script of this file's own): its Chrome opens a page inside the
 // Seatbelt confinement, and keeps its own sandbox where the switch is off.
+// And the skill's two rule lists, vendored under skills/ui-check/rules/: each file held to its pinned
+// SHA-256, the rules README to the pins, the skill to naming them with no fetch, and the skill's sed
+// and jq lines run on the files as written.
 import assert from "node:assert/strict";
 import { execFile, execFileSync } from "node:child_process";
+import { createHash } from "node:crypto";
 import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, symlinkSync, writeFileSync } from "node:fs";
 import { createServer } from "node:net";
 import { join } from "node:path";
@@ -62,7 +66,7 @@ describe("the browser toolkit", () => {
     assert.deepEqual(readdirSync(toolkit).sort(), [".claude-plugin", "README.md", "hooks", "roles", "skills"]);
     assert.deepEqual(readdirSync(join(toolkit, "roles")).sort(), ["builder.md", "reviewer.md"]);
     assert.deepEqual(readdirSync(join(toolkit, "skills")), ["ui-check"]);
-    assert.deepEqual(readdirSync(join(toolkit, "skills", "ui-check")), ["SKILL.md"]);
+    assert.deepEqual(readdirSync(join(toolkit, "skills", "ui-check")).sort(), ["SKILL.md", "rules"]);
     assert.deepEqual(Object.keys(hooks.hooks), ["SessionStart"]);
     assert.equal(hooks.hooks.SessionStart.length, 1);
     assert.deepEqual(hooks.hooks.SessionStart[0].hooks, [{
@@ -145,14 +149,14 @@ describe("the ui-check skill", () => {
   const frontmatter = skill.match(/^---\n([\s\S]*?)\n---\n/)?.[1] ?? "";
   const field = (name) => frontmatter.match(new RegExp(`^${name}: (.*)$`, "m"))?.[1];
 
-  test("is named ui-check, its description under 250 characters and its whole file under 8 kB", () => {
+  test("is named ui-check, its description under 250 characters and its whole file under 10 kB", () => {
     assert.equal(field("name"), "ui-check");
     const description = field("description");
     assert.ok(description, "the skill has no description");
     assert.ok(description.length < 250, `its description is ${description.length} characters`);
     assert.match(description, /before delivering or approving/);
     const size = Buffer.byteLength(skill);
-    assert.ok(size < 8192, `the skill is ${size} bytes`);
+    assert.ok(size < 10240, `the skill is ${size} bytes`);
   });
 
   // A skill of the same name in another plugin a session loads would bring the check to a session
@@ -217,6 +221,103 @@ describe("the ui-check skill", () => {
     assert.match(skill, /a11y-debugging/);
     assert.match(skill, /debug-optimize-lcp/);
     assert.match(skill, /Apache-2\.0/);
+  });
+});
+
+// The two rule lists the skill judges against, vendored byte for byte at a pinned upstream commit
+// with their licences: each file's SHA-256 is the pinned one, as the rules README records it.
+const skillDir = join(toolkit, "skills", "ui-check");
+const rulesDir = join(skillDir, "rules");
+const pinned = {
+  "web-interface-guidelines": {
+    repo: "vercel-labs/web-interface-guidelines",
+    commit: "434b7f91364665f2f733b310ec54809bf8f37937",
+    files: {
+      "command.md": "d246b026f4f29b5823a9cc857f9edf3d2507002e055e32040cadeaf3b38e0234",
+      LICENSE: "6cd1609c9c12233507cdd2ce0d32e9a721e3c27494951be06b90090deeeb7af2",
+    },
+  },
+  impeccable: {
+    repo: "pbakaus/impeccable",
+    commit: "637e3adaa1adc72a38bbb80c82e1f200f239ceec",
+    files: {
+      "antipatterns.json": "af83f4a4e28de728762887aeb8228617f0dce38bc9ebe0b7b7776ea2da69c6d2",
+      LICENSE: "02bb8c3b4e70190e3986c0404ad2fd8d639b4f534252d82379cc1b502b6d1812",
+      "NOTICE.md": "8c71f64b2cfcfedcb927ae7e3ef2220279f5c516611d3f5487b291add8cc1308",
+    },
+  },
+};
+const sha256 = (bytes) => createHash("sha256").update(bytes).digest("hex");
+
+// The skill's code lines that name a vendored file, run as the skill writes them with the skill's
+// directory in CLAUDE_SKILL_DIR, as Claude Code substitutes it.
+const runRuleLine = (needle, fill = {}) => {
+  const lines = code.filter((line) => line.includes(needle));
+  assert.equal(lines.length, 1, `the skill names one command with ${needle}, not ${lines.length}`);
+  const command = Object.entries(fill).reduce((text, [name, value]) => text.replaceAll(`<${name}>`, value), lines[0]);
+  return execFileSync("bash", ["-c", command], { encoding: "utf8", env: { ...process.env, CLAUDE_SKILL_DIR: skillDir } });
+};
+
+describe("the ui-check rule lists", () => {
+  test("sit in the skill's rules directory with their licences and nothing else", () => {
+    assert.deepEqual(readdirSync(rulesDir).sort(), ["README.md", "impeccable", "web-interface-guidelines"]);
+    for (const [dir, { files }] of Object.entries(pinned)) {
+      assert.deepEqual(readdirSync(join(rulesDir, dir)).sort(), Object.keys(files).sort());
+    }
+  });
+
+  test("are upstream's bytes at the pinned commit, by SHA-256", () => {
+    for (const [dir, { files, commit }] of Object.entries(pinned)) {
+      for (const [file, hash] of Object.entries(files)) {
+        assert.equal(sha256(readFileSync(join(rulesDir, dir, file))), hash, `${dir}/${file} is not upstream's bytes at ${commit}`);
+      }
+    }
+  });
+
+  test("are recorded in the rules README with their repository, commit, hashes and licences", () => {
+    const readme = readFileSync(join(rulesDir, "README.md"), "utf8");
+    for (const { repo, commit, files } of Object.values(pinned)) {
+      for (const part of [repo, commit, ...Object.values(files)]) assert.ok(readme.includes(part), `the rules README lacks ${part}`);
+    }
+    assert.match(readme, /MIT/);
+    assert.match(readme, /Apache-2\.0/);
+    assert.match(readme, /^## Bumping a pin$/m);
+  });
+
+  test("are named by the skill by files that exist, and nothing in it fetches them", () => {
+    for (const [dir, { files }] of Object.entries(pinned)) {
+      for (const file of ["command.md", "antipatterns.json"].filter((name) => name in files)) {
+        assert.ok(skill.includes("${CLAUDE_SKILL_DIR}/rules/" + dir + "/" + file), `the skill does not name rules/${dir}/${file}`);
+      }
+    }
+    for (const fetcher of [/\bcurl\b/, /\bwget\b/, /\bgh api\b/, /WebFetch/, /https?:\/\//]) {
+      assert.doesNotMatch(skill, fetcher, `the skill reaches for ${fetcher}`);
+    }
+  });
+
+  test("Vercel's rules print from their Rules heading to the Output Format heading", () => {
+    const out = runRuleLine("web-interface-guidelines/command.md");
+    assert.match(out, /^## Rules$/m);
+    assert.match(out, /^### Anti-patterns \(flag these\)$/m);
+    assert.match(out, /Never `transition: all`/);
+    assert.doesNotMatch(out, /Output Format/, "upstream's own output format would override the skill's record");
+  });
+
+  test("Impeccable's registry lists every anti-pattern by id and name, and one description by id", () => {
+    const registry = JSON.parse(readFileSync(join(rulesDir, "impeccable", "antipatterns.json"), "utf8"));
+    const list = runRuleLine("\\(.id): \\(.name)").trim().split("\n");
+    assert.equal(list.length, registry.length);
+    assert.ok(list.some((line) => line.startsWith("slop side-tab: ")), "no line for side-tab");
+    const description = runRuleLine("select(.id == $id)", { id: "side-tab" }).trim();
+    assert.equal(description, registry.find((row) => row.id === "side-tab").description);
+  });
+
+  test("are judged on each state and reported by rule, as file:line or the state", () => {
+    assert.match(skill, /## Rule lists/);
+    assert.match(skill, /`file:line`/);
+    assert.match(skill, /Web Interface Guidelines/);
+    assert.match(skill, /Impeccable/);
+    assert.match(skill, /the design document wins/i);
   });
 });
 
@@ -446,8 +547,8 @@ describe("every chrome-devtools-axi command ui-check names, run headless on a fi
     await go("/home.html", "Home");
     const reports = join(out, "lighthouse");
     assert.match(await axi("lighthouse", "--mode", "snapshot", "--output-dir", reports), /Accessibility: \d+/);
-    const jq = code.map((line) => line.match(/(?:^|\s)jq -r '([^']+)'/)?.[1]).filter(Boolean);
-    assert.equal(jq.length, 1, "the skill names one jq filter");
+    const jq = code.map((line) => line.match(/(?:^|\s)jq -r '([^']+)'/)?.[1]).filter((filter) => filter?.includes("accessibility"));
+    assert.equal(jq.length, 1, "the skill names one accessibility jq filter");
     const failing = execFileSync("jq", ["-r", jq[0], join(reports, "report.json")], { encoding: "utf8" });
     assert.match(failing, /^button-name: .*\[body > main > button\.icon\]$/m);
     assert.doesNotMatch(failing, /meta-description/, "the filter reads audits outside accessibility");

@@ -311,10 +311,11 @@ fn npm_layout(tree: &Tree, bundled: bool) -> PathBuf {
 fn the_npm_packages_bundled_launcher_is_the_program_when_present_else_the_found_program() {
     let tree = Tree::indexed();
     let launcher = PathBuf::from(LAUNCHER);
-    let path = tree.dir.path().join("npm/bin").into_os_string();
-    let found = tree.dir.path().join("npm/bin/codegraph");
-
     let bundle = npm_layout(&tree, false);
+    let alias = tree.dir.path().join("alias");
+    std::os::unix::fs::symlink(tree.dir.path().join("npm"), &alias).expect("alias");
+    let path = alias.join("bin").into_os_string();
+    let found = alias.join("bin/codegraph");
     let output = render("builder", &tree.root(), &launcher, &tree.home(), &path);
     assert_eq!(
         printed(&output, "an npm shim with no bundle")["mcpServers"]["codegraph"],
@@ -326,6 +327,9 @@ fn the_npm_packages_bundled_launcher_is_the_program_when_present_else_the_found_
     let rendered = printed(&output, "an npm shim with its bundle");
     assert_eq!(
         rendered["mcpServers"]["codegraph"],
-        codegraph_server(&bundle, &tree.root())
+        codegraph_server(
+            &fs::canonicalize(&bundle).expect("real bundle"),
+            &tree.root()
+        )
     );
 }

@@ -1,7 +1,7 @@
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use serde_json::{Value, json};
+use serde_json::{Map, Value, json};
 use team_api::wire::{
     ConsultCheckAnswer, ConsultCheckRequest, ConsultListAnswer, ConsultListQuery, ConsultListed,
     ConsultRecordAnswer, ConsultRecordRequest,
@@ -319,27 +319,30 @@ fn line(
     session: &str,
     mode: &str,
     outcome: &str,
-) -> Value {
-    let mut line = json!({
-        "ts": at, "task": task, "event": "consulted", "outcome": outcome,
-        "mode": mode, "session": session,
-    });
+) -> Map<String, Value> {
+    let mut line = Map::new();
+    line.insert("ts".to_owned(), json!(at));
+    line.insert("task".to_owned(), json!(task));
+    line.insert("event".to_owned(), json!("consulted"));
+    line.insert("outcome".to_owned(), json!(outcome));
+    line.insert("mode".to_owned(), json!(mode));
+    line.insert("session".to_owned(), json!(session));
     for (key, value) in [
         ("role", &request.role),
         ("model", &request.model),
         ("agent", &request.agent),
     ] {
         if let Some(value) = value {
-            line[key] = json!(value);
+            line.insert(key.to_owned(), json!(value));
         }
     }
     line
 }
 
-fn batch(event: &Value) -> Batch {
+fn batch(event: Map<String, Value>) -> Batch {
     Batch {
         writer: WRITER.to_owned(),
-        events: vec![event.to_string()],
+        events: vec![Value::Object(event).to_string()],
         wait: Some(APPEND_WAIT),
         key: None,
     }
@@ -377,8 +380,8 @@ fn taken(
                 mode_of(&request),
                 "refused",
             );
-            event["why"] = json!(why);
-            writer.append_all_unless_gone(platform, &batch(&event), &|| false)?;
+            event.insert("why".to_owned(), json!(why));
+            writer.append_all_unless_gone(platform, &batch(event), &|| false)?;
             return Ok(ConsultRecordAnswer {
                 outcome: "refused".to_owned(),
                 reference: None,
@@ -396,14 +399,20 @@ fn taken(
         record.packet.mode().as_str(),
         "recorded",
     );
-    event["record"] = json!(hash);
+    event.insert("record".to_owned(), json!(hash));
     match record.verdict.judgement() {
         Judgement::Choose { ranking, margin } => {
-            event["first"] = json!(ranking.first().map(char::to_string));
-            event["margin"] = json!(ConsultMargin::from(*margin));
+            event.insert(
+                "first".to_owned(),
+                json!(ranking.first().map(char::to_string)),
+            );
+            event.insert("margin".to_owned(), json!(ConsultMargin::from(*margin)));
         }
         Judgement::Audit { stronger } => {
-            event["stronger"] = json!(ConsultStronger::from(*stronger))
+            event.insert(
+                "stronger".to_owned(),
+                json!(ConsultStronger::from(*stronger)),
+            );
         }
     }
     bodies::append_in(
@@ -411,7 +420,7 @@ fn taken(
         writer,
         &store_of(&ledger_task),
         record.render().as_bytes(),
-        &batch(&event),
+        &batch(event),
         &|| false,
     )?;
     Ok(ConsultRecordAnswer {
