@@ -227,7 +227,7 @@ describe("the ui-check skill", () => {
     assert.match(skill, /A fix round, a rereview or a verify judges only the cells the fixes touched and their siblings\./);
   });
 
-  // T904: what a cell is, the order the cap cuts in, and what the record holds.
+  // What a cell is, the order the cap cuts in, and what the record holds.
   test("names its cells, the order the cap cuts them in, the verdict words and what the record holds", () => {
     assert.match(skill, /^## Matrix$/m);
     assert.match(skill, /Above it, cells give way in this order, the last first: siblings, sizes after the first, disabled cells, hover cells; first-size tiles, focus cells and keyboard passes stay\./);
