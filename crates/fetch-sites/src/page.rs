@@ -368,41 +368,7 @@ impl<'a> Reader<'a> {
         let Some(chrome) = self.capabilities.chrome() else {
             return Ok(None);
         };
-        let proxy = format!("--proxy-server={PROXY}");
-        let user_agent = format!("--user-agent={}", curl::user_agent(link));
-        let own = PathBuf::from(CHROMES_OWN_FILES);
-        let stage = Stage {
-            args: [
-                "--headless",
-                "--no-sandbox",
-                "--dump-dom",
-                &proxy,
-                &user_agent,
-                "--virtual-time-budget=10000",
-                "--disable-background-networking",
-                "--disable-component-update",
-                "--disable-extensions",
-                "--disable-features=AimEnabled,NetworkTimeServiceQuerying,PreconnectToSearch,SafeBrowsingHashPrefixRealTimeLookups",
-                "--disable-gpu",
-                "--disable-sync",
-                "--no-first-run",
-                "--component-updater=url-source=http://127.0.0.1:1/",
-                "--gaia-url=http://127.0.0.1:1/",
-                link.address(),
-            ]
-            .map(Into::into)
-            .into(),
-            read_only: if own.is_dir() {
-                vec![ReadOnly {
-                    from: own.clone(),
-                    to: own,
-                }]
-            } else {
-                Vec::new()
-            },
-            network: Some(Reach::AnyPublicHost),
-            ..Stage::new(chrome, BROWSER_LIMIT)
-        };
+        let stage = headless(chrome, curl::user_agent(link), Reach::AnyPublicHost, link);
         let ran = self.run(&stage)?;
         if ran.ending != Ending::Exited(0) {
             return Ok(None);
@@ -412,6 +378,44 @@ impl<'a> Reader<'a> {
 
     pub(crate) fn run(&mut self, stage: &Stage) -> Result<Ran, Failure> {
         self.runs.run(stage)
+    }
+}
+
+pub(crate) fn headless(chrome: PathBuf, user_agent: &str, reach: Reach, link: &Link) -> Stage {
+    let proxy = format!("--proxy-server={PROXY}");
+    let user_agent = format!("--user-agent={user_agent}");
+    let own = PathBuf::from(CHROMES_OWN_FILES);
+    Stage {
+        args: [
+            "--headless",
+            "--no-sandbox",
+            "--dump-dom",
+            &proxy,
+            &user_agent,
+            "--virtual-time-budget=10000",
+            "--disable-background-networking",
+            "--disable-component-update",
+            "--disable-extensions",
+            "--disable-features=AimEnabled,NetworkTimeServiceQuerying,PreconnectToSearch,SafeBrowsingHashPrefixRealTimeLookups",
+            "--disable-gpu",
+            "--disable-sync",
+            "--no-first-run",
+            "--component-updater=url-source=http://127.0.0.1:1/",
+            "--gaia-url=http://127.0.0.1:1/",
+            link.address(),
+        ]
+        .map(Into::into)
+        .into(),
+        read_only: if own.is_dir() {
+            vec![ReadOnly {
+                from: own.clone(),
+                to: own,
+            }]
+        } else {
+            Vec::new()
+        },
+        network: Some(reach),
+        ..Stage::new(chrome, BROWSER_LIMIT)
     }
 }
 
