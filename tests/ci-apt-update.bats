@@ -1,10 +1,11 @@
 #!/usr/bin/env bats
 # tests/ci-apt-update, which CI's rust job and the comment checker's release run as root before they
 # install a package from Ubuntu's archive: that apt reads only the files that name the archive, and
-# not the other sources a runner's image ships. The first tests run it on a stub apt-get and show
-# which files apt is told to read; the last runs the real apt-get, where there is one, against a
-# source that answers 403, as Microsoft's did on a runner, and an archive of files. Nothing here
-# needs root: the script's apt directories are under the test's own (CI_APT_ROOT).
+# not the other sources a runner's image ships, and fails when the archive cannot be fetched. The
+# first tests run it on a stub apt-get and show which files apt is told to read; the last two run
+# the real apt-get, where there is one: against a source that answers 403, as Microsoft's did on a
+# runner, and an archive of files, and against an archive nothing answers for. Nothing here needs
+# root: the script's apt directories are under the test's own (CI_APT_ROOT).
 
 load helpers/common
 
@@ -36,14 +37,11 @@ ci_apt_update() {
   run "$REPO_ROOT/tests/ci-apt-update" "$@"
 }
 
-# A stand-in apt-get that lists, when it is called, the files its options point apt at.
+# A stand-in apt-get (the logging stub) that lists, when it is called, the files its options point
+# apt at, in $BATS_TEST_TMPDIR/apt-calls, and exits with STUB_APT_STATUS (default 0).
 stub_apt() {
-  mkdir -p "$BATS_TEST_TMPDIR/bin"
-  cat >"$BATS_TEST_TMPDIR/bin/apt-get" <<'EOF'
-#!/usr/bin/env bash
-printf 'args:' >>"$BATS_TEST_TMPDIR/apt-calls"
-printf ' %s' "$@" >>"$BATS_TEST_TMPDIR/apt-calls"
-echo >>"$BATS_TEST_TMPDIR/apt-calls"
+  stub_command apt-get
+  stub_script apt-get <<'EOF'
 for arg; do
   case $arg in
     Dir::Etc::SourceList=*) list=${arg#*=} ;;
@@ -56,20 +54,20 @@ done
 } >>"$BATS_TEST_TMPDIR/apt-calls"
 exit "${STUB_APT_STATUS:-0}"
 EOF
-  chmod +x "$BATS_TEST_TMPDIR/bin/apt-get"
-  export PATH=$BATS_TEST_TMPDIR/bin:$PATH
 }
 
-@test "apt reads the image's Ubuntu mirror list and not Microsoft's source, with five retries" {
+@test "apt reads the image's Ubuntu mirror list and not Microsoft's source, with five retries, and fails on any source that fails" {
   runner_sources
   stub_apt
   ci_apt_update
   assert_equal "$status" 0
   assert_contains "$output" "ci-apt-update: keeping /etc/apt/sources.list.d/ubuntu.sources"
   if [[ $output == *microsoft* ]]; then echo "kept Microsoft's source: $output" >&2; return 1; fi
-  assert_equal "$(grep -c '^args:' "$BATS_TEST_TMPDIR/apt-calls")" 1
-  assert_contains "$(<"$BATS_TEST_TMPDIR/apt-calls")" "args: -o Acquire::Retries=5 -o Dir::Etc::SourceList="
-  assert_contains "$(<"$BATS_TEST_TMPDIR/apt-calls")" " update"
+  assert_equal "$(stub_calls apt-get | wc -l)" 1
+  # --error-on=any: a fetch of the archive that fails, however it fails, fails the update.
+  assert_contains "$(stub_calls apt-get)" '"--error-on=any"'
+  assert_contains "$(stub_calls apt-get)" '"Acquire::Retries=5"'
+  assert_contains "$(stub_calls apt-get)" '"update"'
   assert_contains "$(<"$BATS_TEST_TMPDIR/apt-calls")" "sourceparts: ubuntu.sources"
 }
 
@@ -102,12 +100,32 @@ EOF
   assert_equal "$status" 100
 }
 
-@test "--help prints the header, and an argument is a malformed command line" {
+@test "--sources <dir> writes the files that name the archive into <dir>, says which, and runs no apt" {
+  runner_sources
+  stub_apt
+  ci_apt_update --sources "$BATS_TEST_TMPDIR/filtered"
+  assert_equal "$status" 0
+  assert_contains "$output" "ci-apt-update: keeping /etc/apt/sources.list.d/ubuntu.sources"
+  assert_equal "$(ls "$BATS_TEST_TMPDIR/filtered/sources.list.d")" ubuntu.sources
+  [[ -f $BATS_TEST_TMPDIR/filtered/sources.list && ! -s $BATS_TEST_TMPDIR/filtered/sources.list ]]
+  assert_equal "$(stub_calls apt-get)" ""
+  # With none that names the archive it still refuses.
+  rm "$ETC/sources.list.d/ubuntu.sources"
+  ci_apt_update --sources "$BATS_TEST_TMPDIR/none"
+  assert_equal "$status" 1
+  assert_contains "$output" "names Ubuntu's archive"
+}
+
+@test "--help prints the header, and an argument other than --sources <dir> is a malformed command line" {
   run "$REPO_ROOT/tests/ci-apt-update" --help
   assert_equal "$status" 0
-  assert_contains "$output" "Usage: tests/ci-apt-update"
-  ci_apt_update extra
-  assert_equal "$status" 2
+  assert_contains "$output" "Usage: tests/ci-apt-update [--sources <dir>]"
+  for args in extra --sources '--sources a b' --force; do
+    # shellcheck disable=SC2086 # each word of args is an argument of its own
+    ci_apt_update $args
+    assert_equal "$status" 2
+    assert_contains "$output" "usage: tests/ci-apt-update [--sources <dir>]"
+  done
 }
 
 # A source that answers 403 to everything on a port of its own, until the test ends: its port in
@@ -159,4 +177,19 @@ teardown() {
   ci_apt_update
   assert_equal "$status" 0
   if [[ $output == *403* ]]; then echo "the 403 source was read: $output" >&2; return 1; fi
+}
+
+@test "an archive nothing answers for fails the step, where a plain apt-get update exits 0" {
+  command -v apt-get >/dev/null || skip "no apt-get on this machine"
+  command -v python3 >/dev/null || skip "no python3 on this machine"
+  # A port nothing listens on: one the test has just bound and let go.
+  local port
+  port=$(python3 -I -c 'import socket; s = socket.socket(); s.bind(("127.0.0.1", 0)); print(s.getsockname()[1])')
+  echo "deb [trusted=yes] http://127.0.0.1:$port/archive.ubuntu.com/ubuntu ./" >"$ETC/sources.list.d/ubuntu.list"
+  local plain=(apt-get -o "Dir::Etc::SourceList=/dev/null" -o "Dir::Etc::SourceParts=$ETC/sources.list.d"
+    -o "Dir::State=$ROOT/var/lib/apt" -o "Dir::Cache=$ROOT/var/cache/apt" -o "Dir::State::status=$ROOT/var/lib/dpkg/status")
+  run "${plain[@]}" update
+  assert_equal "$status" 0
+  ci_apt_update
+  [[ $status != 0 ]]
 }

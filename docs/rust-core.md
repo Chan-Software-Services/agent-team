@@ -725,7 +725,7 @@ At each start on a machine that holds the lease or where no lease is known yet, 
 - **Operations**: bring a stack up, seed it, stop it and take it down; its sizes; its labels and owner class; the idle sweep and the reaper.
 - **Adapters**: `stacks-docker` now.
 - **The fake**: stacks as records, as the opt-in stub `docker` of the bats suite is.
-- **The contract tests**: a stack is admitted against the level's budget; a stack with no live owner is reaped, and another task's is never touched.
+- **The contract tests**: a stack is admitted against the level's budget; a stack with no live owner is reaped, and another task's is never touched; a worktree's own stack left without labels is its open task's to take down, and an unlabelled stack anywhere else is never taken down as a task's.
 - **The capabilities report**: whether a daemon answers.
 - **Known gaps**: a container started outside Compose is never reaped.
 
@@ -1073,6 +1073,7 @@ Each row names the requirement and the step that builds it, and its note names t
 | 5c | The launch takes its toolkits from their manifests and its grants from the grant table, both data, and records them apart | T764 ticket 02 |
 | 5c | A launch resolves its toolkits' `requires` | T764 ticket 03 |
 | 5c | `need-toolkit` opens an attention item, of the kind 5b builds, that the engine checks first; a built-in server never replaces a toolkit's in silence | T764 ticket 03 |
+| 5c | A worker's CodeGraph index that CodeGraph cannot open (a `codegraph.db` that is no SQLite file) is moved aside, with its `-wal` and `-shm` files, and built again at the session's start | Kept: T852, tested by `tests/codegraph-sync.bats` |
 | 5c | A launch that carries a task's toolkits forward to another role leaves out each one whose manifest's roles do not take that role, saying so; the design toolkit's manifest takes the builder alone | Kept: T874's case in toolkit_refusal and launch_kits, tested by tests/team-worker.bats, tests/team-next.bats and tests/team-next-review.bats |
 | 5c | While a Mac holds the team, the bats suite runs on it each night, since CI runs it on Linux alone, and a night that did not pass is an item on the coordinator's list | Kept: T780's `bin/lib/nightly-suite`; at 5c, whose oracle is a replaced script's bats cases, since it runs effects and waits |
 | 5c, 5d | Every git operation in a task worktree takes the worktree's git directory from the repository's own record, never from the worktree's .git file, and a launch, a hand-off, a slot's reuse and a close refuse a worktree whose .git file names another | Kept: T714 |

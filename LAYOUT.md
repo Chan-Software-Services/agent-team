@@ -236,8 +236,10 @@ One path per bullet and one thing per line of at most 300 characters, alphabetic
   - `tests/bootstrap-drill`: runs `team-bootstrap` on a fresh runner for the by-hand Bootstrap workflow, and ends with the record line `team-drill import` reads from the job's log.
   - `tests/bootstrap-drill.bats`: runs `tests/bootstrap-drill` on a stub `team-bootstrap`.
   - `tests/bound-kills`: names each process search in the tests whose pids a kill may reach and that is not bound by both its owner and the test's own temporary directory.
-  - `tests/ci-apt-update`: run as root by CI's `rust` job and the comment checker's release before an install, refreshes apt's lists from the files that name Ubuntu's archive alone, so a source the image ships that answers 403 fails neither step.
-  - `tests/ci-apt-update.bats`: runs `tests/ci-apt-update` on a stub `apt-get`, and where `apt-get` exists on the real one against a source that answers 403.
+  - `tests/ci-apt-update`: run as root by CI's `rust` job and the comment checker's release before an install, refreshes apt's lists from the files naming Ubuntu's archive alone: a source answering 403 fails neither step, an unfetchable archive does; `--sources <dir>` only writes that copy.
+  - `tests/ci-apt-update.bats`: runs `tests/ci-apt-update` on a stub `apt-get`, and where `apt-get` exists on the real one against a source that answers 403 and an archive nothing answers for.
+  - `tests/ci-gitleaks`: run by CI's `data` job, bats shards and future-clock job, installs the pinned gitleaks into a directory, checking the archive's SHA-256, and puts it on the later steps' `PATH`; it holds the pin.
+  - `tests/ci-gitleaks.bats`: runs `tests/ci-gitleaks` on a stub `curl`: a matching archive installs, a mismatching one or a failed download fails and installs nothing.
   - `tests/code-follow-cargo.bats`: a follow with the real `cargo`, in CI's `toolkits` job: the binaries it installs take the checkout, not the copy they were built in, for their code directory.
   - `tests/code-follow.bats`: a script's follow of the code checkout on a stub `cargo` and the real fence hook: commands hooked while the new binaries build and as the checkout moves, a follow that builds nothing, a failed build, the once-only moves, and a lock that is held or cannot be opened.
   - `tests/compaction-drill`: run by hand by the coordinator, since it starts a real Claude session; it compacts a coordinator-shaped session in a sandbox team home built from `tests/fixtures/compaction-drill/`, checks it still knows each task's wait and every current item, and records its run.
@@ -287,13 +289,15 @@ One path per bullet and one thing per line of at most 300 characters, alphabetic
     - `team-for-tests`: the sandbox's `TEAM_CLI`, the run's prebuilt `team`, which for each command that asks `teamd` (its header lists them) first starts the test's own `teamd serve` as `teamd-for-tests` does.
     - `teamd-bin/`: the `claude` and `gh` of a test's own `teamd serve`, ahead of the test's stubs: `claude` lists the sessions `as_launch` sends reports as, and `gh` runs a test's `teamd-stubs/gh`; each hands any other call on.
     - `teamd-for-tests`: the sandbox's `TEAM_TEAMD`, the run's prebuilt `teamd`, which for `teamd ledger append` first starts the test's own `teamd serve --no-heartbeat --no-lease-watch --no-inbox` for its team home, ending once idle.
+    - `teamd-paths.bash`: the key, instance lock and socket paths of a home's test `teamd serve`, which `teamd-start.bash` and `common.bash` source.
     - `teamd-start.bash`: the start of a test's own `teamd serve` that both launchers source.
   - `tests/lease-spec`: checks `team-core`'s lease spec with `quint typecheck` and Apalache, each invariant in a run of its own at 6 steps, as CI's `rust` job does when a lease path changed, `writer.rs` among them; `--changed` checks only then.
   - `tests/lease-spec.bats`: runs `tests/lease-spec` on stub `quint`, `java` and `cargo`.
   - `tests/leftovers.bats`: what a bats file's tests leave running is ended before bats removes the run directory, and a test that left a process no helper starts is named.
   - `tests/merge-queue-drill`: run by hand by the coordinator, since it merges real PRs; it lands two PRs at once through a scratch repository's merge queue with `team-land` in a sandbox team home, checks each trial commit, and records its run.
   - `tests/merge-queue-drill.bats`: dry-runs `tests/merge-queue-drill` on a stub `gh`, a stub `team-land` and a bare repository.
-  - `tests/playwright-deps`: run as root by CI's `toolkits` job alone, installs the system libraries Playwright's pinned browsers need, fetching the apt packages the job's cache lacks first, under a time limit and with other mirrors to fall back on.
+  - `tests/needs-command.bats`: `needs_command` in an inner bats file, and the two cases that call it run with their tool off `PATH`: under `CI=true` each fails naming the tool, and without `CI` it skips.
+  - `tests/playwright-deps`: run as root by CI's `toolkits` job alone, installs the system libraries Playwright's pinned browsers need, fetching the apt packages the job's cache lacks first, under a time limit and with other mirrors to fall back on, every apt run reading Ubuntu's archive alone.
   - `tests/playwright-deps.bats`: runs `tests/playwright-deps` on a stub `node` and a stub `apt-get`, with apt's directories in the test's own.
   - `tests/README.md`: the reference for writing a test, a test helper or a CI job: how `tests/run` runs, CI's jobs, the toolkit tests and the sandbox's seams, which `CLAUDE.md` points to.
   - `tests/rust-reads`: a step of `tests/run rust`: finds each file outside `crates/` that a crate names by a literal path, as far as its header says it can see, and fails naming each that `tests/run`'s Rust paths do not match.

@@ -171,6 +171,87 @@ status --json <dir>"
   done
 }
 
+# A stub codegraph as CodeGraph 1.6.5 answers a codegraph.db that is no SQLite file: status reads the
+# nearest indexed ancestor, here the project's parent, and init exits 1 until the file is moved
+# away, then builds a database with SQLite's header. A file of no bytes is an interrupted init's,
+# which init builds over.
+unopenable_db_stub() {
+  stub_script codegraph <<'EOF'
+dir=${!#}
+db=$dir/.codegraph/codegraph.db
+sqlite=false
+[[ $(head -c 15 "$db" 2>/dev/null) != "SQLite format 3" ]] || sqlite=true
+case $1 in
+  status)
+    root=$dir
+    [[ $sqlite == true ]] || root=${dir%/*}
+    jq -cn --arg root "$root" '{initialized: true, projectPath: $root, pendingChanges: {added: 0, modified: 0, removed: 0},
+      rebuildInProgress: false, index: {reindexRecommended: false, state: "complete"}}' ;;
+  init)
+    if [[ -s $db && $sqlite == false ]]; then
+      echo "$db is not a SQLite database, so it cannot be rebuilt in place. Move or delete that file" >&2
+      exit 1
+    fi
+    printf 'SQLite format 3\0rest' >"$db" ;;
+esac
+EOF
+}
+
+@test "a codegraph.db that is no SQLite file is moved aside with its wal and shm files, and the index is built again" {
+  project
+  unopenable_db_stub
+  printf 'not a database, though long enough to be one\n' >"$PROJECT/.codegraph/codegraph.db"
+  echo wal >"$PROJECT/.codegraph/codegraph.db-wal"
+  echo shm >"$PROJECT/.codegraph/codegraph.db-shm"
+  # Older moved-aside files are replaced.
+  echo old >"$PROJECT/.codegraph/codegraph.db.unreadable"
+  echo old >"$PROJECT/.codegraph/codegraph.db-wal.unreadable"
+  sync_hook
+  assert_equal "$stderr" ""
+  assert_equal "$output" "CodeGraph: this worktree's index could not be opened, so it was moved aside to .codegraph/codegraph.db.unreadable and is built again."
+  assert_equal "$(calls)" "status --json <dir>
+init <dir>
+status --json <dir>"
+  assert_equal "$(head -c 15 "$PROJECT/.codegraph/codegraph.db")" "SQLite format 3"
+  assert_equal "$(cat "$PROJECT/.codegraph/codegraph.db.unreadable")" "not a database, though long enough to be one"
+  assert_equal "$(cat "$PROJECT/.codegraph/codegraph.db-wal.unreadable")" wal
+  assert_equal "$(cat "$PROJECT/.codegraph/codegraph.db-shm.unreadable")" shm
+  [[ ! -e $PROJECT/.codegraph/codegraph.db-wal && ! -e $PROJECT/.codegraph/codegraph.db-shm ]]
+  # The index it built is read as it is, with nothing moved and nothing said.
+  sync_hook
+  assert_equal "$output$stderr" ""
+  [[ -s $PROJECT/.codegraph/codegraph.db.unreadable ]]
+}
+
+@test "a database with SQLite's header, and one of no bytes, is never moved aside" {
+  project
+  unopenable_db_stub
+  printf 'SQLite format 3\0a database another session'"'"'s init is still building' >"$PROJECT/.codegraph/codegraph.db"
+  echo wal >"$PROJECT/.codegraph/codegraph.db-wal"
+  sync_hook
+  assert_equal "$output$stderr" ""
+  [[ -s $PROJECT/.codegraph/codegraph.db && -s $PROJECT/.codegraph/codegraph.db-wal ]]
+  [[ ! -e $PROJECT/.codegraph/codegraph.db.unreadable && ! -e $PROJECT/.codegraph/codegraph.db-wal.unreadable ]]
+  : >"$PROJECT/.codegraph/codegraph.db"
+  sync_hook
+  assert_equal "$output$stderr" ""
+  [[ ! -e $PROJECT/.codegraph/codegraph.db.unreadable ]]
+}
+
+@test "a rename that fails in a read-only .codegraph/ is the failed line, and init is not run" {
+  [[ $EUID != 0 ]] || skip "root writes into a read-only directory"
+  project
+  unopenable_db_stub
+  printf 'not a database, though long enough to be one\n' >"$PROJECT/.codegraph/codegraph.db"
+  chmod a-w "$PROJECT/.codegraph"
+  sync_hook
+  chmod u+w "$PROJECT/.codegraph"
+  assert_equal "$stderr" ""
+  assert_equal "$output" "CodeGraph: \`mv $PROJECT/.codegraph/codegraph.db $PROJECT/.codegraph/codegraph.db.unreadable\` exited 1, so this worktree's index may be stale or missing; locate code as usual."
+  assert_equal "$(calls)" "status --json <dir>"
+  [[ -s $PROJECT/.codegraph/codegraph.db && ! -e $PROJECT/.codegraph/codegraph.db.unreadable ]]
+}
+
 @test "while another process rebuilds the index it runs no step, and says the index is stale because of that rebuild" {
   project indexed
   # As 1.6.5 does: status reports the running rebuild, and a second index is refused at its lock.
@@ -413,4 +494,26 @@ status --json <dir>"
   assert_equal "$output$stderr" ""
   assert_equal "$(CODEGRAPH_TELEMETRY=0 DO_NOT_TRACK=1 codegraph status --json "$PROJECT" | jq -c '[.projectPath, .fileCount]')" "[\"$PROJECT\",2]"
   assert_equal "$(stat -c %Y "$checkout/.codegraph/codegraph.db")" "$before"
+}
+
+@test "on the real codegraph a worktree whose codegraph.db is no SQLite file has it moved aside and an index built again" {
+  # CodeGraph 1.6.5: status then reads the nearest indexed ancestor, and init exits 1 saying the
+  # file cannot be rebuilt in place.
+  rm "$BATS_TEST_TMPDIR/stubs/codegraph"
+  command -v codegraph >/dev/null || skip "no codegraph installed"
+  local checkout=$BATS_TEST_TMPDIR/checkout
+  mkdir -p "$checkout/sub"
+  printf '%s\n' 'export function hello() {' '  return 1;' '}' >"$checkout/greet.ts"
+  printf '%s\n' 'export function more() {' '  return 2;' '}' >"$checkout/sub/more.ts"
+  CODEGRAPH_TELEMETRY=0 DO_NOT_TRACK=1 codegraph init "$checkout" >/dev/null 2>&1 </dev/null
+  PROJECT=$checkout/sub
+  mkdir -p "$PROJECT/.codegraph"
+  CODEGRAPH_TELEMETRY=0 DO_NOT_TRACK=1 codegraph init "$PROJECT" >/dev/null 2>&1 </dev/null
+  head -c 4096 /dev/urandom >"$PROJECT/.codegraph/codegraph.db"
+  head -c 2048 /dev/urandom >"$PROJECT/.codegraph/codegraph.db-wal"
+  cd "$PROJECT"
+  AGENT_TEAM_ROLE=builder run_bin -0 --separate-stderr hooks/codegraph-sync --before-launch "$PROJECT"
+  assert_equal "$output" "CodeGraph: this worktree's index could not be opened, so it was moved aside to .codegraph/codegraph.db.unreadable and is built again."
+  [[ -s $PROJECT/.codegraph/codegraph.db.unreadable && -s $PROJECT/.codegraph/codegraph.db-wal.unreadable ]]
+  assert_equal "$(CODEGRAPH_TELEMETRY=0 DO_NOT_TRACK=1 codegraph status --json "$PROJECT" | jq -c '[.projectPath, .fileCount]')" "[\"$PROJECT\",1]"
 }
