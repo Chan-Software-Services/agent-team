@@ -24,12 +24,12 @@ pub fn parts(text: &str, limit: usize) -> Vec<String> {
             (_, _, Some(space)) if space > 0 => space,
             _ => limit,
         };
-        found.push(rest[..cut].iter().collect());
-        let next = rest[cut..]
+        found.push(rest.drain(..cut).collect());
+        let skipped = rest
             .iter()
-            .position(|character| *character != '\n')
-            .map_or(rest.len(), |skipped| cut + skipped);
-        rest.drain(..next);
+            .take_while(|character| **character == '\n')
+            .count();
+        rest.drain(..skipped);
         if rest.is_empty() {
             return found;
         }
@@ -40,7 +40,7 @@ fn last_at(text: &[char], pattern: &[char], from: usize) -> Option<usize> {
     let highest = from.min(text.len().checked_sub(pattern.len())?);
     (0..=highest)
         .rev()
-        .find(|start| text[*start..*start + pattern.len()] == *pattern)
+        .find(|start| text.get(*start..*start + pattern.len()) == Some(pattern))
 }
 
 #[cfg(test)]
