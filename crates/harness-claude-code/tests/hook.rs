@@ -277,6 +277,41 @@ fn a_subagents_hand_back_call_is_no_tool_use_and_its_message_is_the_report() {
     assert_eq!(run.prompts, vec!["packet".to_owned()]);
 }
 
+fn harness_note(text: &str) -> Value {
+    json!({"type": "user", "isMeta": true, "isSidechain": true, "promptId": "p1", "message": {"role": "user", "content": text}})
+}
+
+#[test]
+fn the_harness_hand_back_reminder_after_the_packet_is_no_second_prompt() {
+    let run = run_of(&[
+        json!({"type": "user", "isMeta": null, "isSidechain": true, "promptId": "p1", "message": {"role": "user", "content": "packet"}}),
+        harness_note(
+            "<system-reminder>\nYour final report is delivered through SubagentHandback: call it last.\n</system-reminder>",
+        ),
+        reply("m", &json!([{"type": "text", "text": "the verdict"}])),
+        hand_back("h1", "the verdict"),
+        user(&json!([{"type": "tool_result", "tool_use_id": "h1", "content": "sent"}])),
+    ]);
+    assert_eq!(run.prompts, vec!["packet".to_owned()]);
+    assert_eq!(run.tool_uses, 0);
+    assert_eq!(run.handback.as_deref(), Some("the verdict"));
+}
+
+#[test]
+fn a_real_second_prompt_is_still_counted_beside_a_harness_note() {
+    let run = run_of(&[
+        user(&json!("packet")),
+        harness_note("<system-reminder>note</system-reminder>"),
+        reply("m", &json!([{"type": "text", "text": "a verdict"}])),
+        user(&json!("and what about C?")),
+        reply("m", &json!([{"type": "text", "text": "another"}])),
+    ]);
+    assert_eq!(
+        run.prompts,
+        vec!["packet".to_owned(), "and what about C?".to_owned()]
+    );
+}
+
 #[test]
 fn a_hand_back_among_real_tool_calls_leaves_the_real_ones_counted() {
     let run = run_of(&[

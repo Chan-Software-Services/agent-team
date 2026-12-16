@@ -566,6 +566,7 @@ fn a_background_consultant_that_ends_in_a_hand_back_is_sent_with_no_tools_and_it
     let consult = consult();
     consult.transcript(&[
         user_line(&json!(PACKET)),
+        json!({"type": "user", "isMeta": true, "message": {"role": "user", "content": "<system-reminder>\nYour final report is delivered through SubagentHandback.\n</system-reminder>"}}),
         reply_line(
             "claude-opus-5-5",
             &json!([{"type": "tool_use", "id": "h1", "name": "SubagentHandback", "input": {"message": "Take the first way.", "kind": "report"}}]),
