@@ -135,7 +135,7 @@ const skillEval = (kind, fill = {}) => {
   return Object.entries(fill).reduce((js, [name, value]) => js.replaceAll(`<${name}>`, value), found[0]);
 };
 // The kinds of eval the test runs; the skill may name no other.
-const evalKinds = { navigate: /location\.assign/, open: /\.click\(\)/, focus: /focusVisible/, scroll: /scrollBy/, probe: /overflow/ };
+const evalKinds = { navigate: /location\.assign/, open: /\.click\(\)/, focus: /focusVisible/, blur: /activeElement\.blur/, scroll: /scrollBy/, probe: /overflow/ };
 
 // The viewports the skill sizes its tiles with, and the image each must give.
 const viewports = {
@@ -155,14 +155,14 @@ describe("the ui-check skill", () => {
   const frontmatter = skill.match(/^---\n([\s\S]*?)\n---\n/)?.[1] ?? "";
   const field = (name) => frontmatter.match(new RegExp(`^${name}: (.*)$`, "m"))?.[1];
 
-  test("is named ui-check, its description under 250 characters and its whole file under 13 kB", () => {
+  test("is named ui-check, its description under 250 characters and its whole file under 14 kB", () => {
     assert.equal(field("name"), "ui-check");
     const description = field("description");
     assert.ok(description, "the skill has no description");
     assert.ok(description.length < 250, `its description is ${description.length} characters`);
     assert.match(description, /before delivering or approving/);
     const size = Buffer.byteLength(skill);
-    assert.ok(size < 13312, `the skill is ${size} bytes`);
+    assert.ok(size < 14336, `the skill is ${size} bytes`);
   });
 
   // A skill of the same name in another plugin a session loads would bring the check to a session
@@ -381,7 +381,16 @@ const keyboardPages = {
   "/shadow.html": page("Shadow", `<div id="h"></div><script>h.attachShadow({ mode: "open" }).innerHTML = "<button>Shadow btn</button>"</script>`),
   "/ring.html": page("Ring", `<style>.box { padding: 8px } .box:focus-within { box-shadow: 0 0 0 3px red }</style>
     <div class="box"><button style="outline: none">Plain</button></div>`),
-  "/nav.html": page("Nav", `<button>First</button><button id="n">Leaves</button><script>n.addEventListener("focus", () => location.assign("/two.html"))</script>`),
+  // The Conventioner Vendors page's drawer: closed it is aria-hidden="true" and slid off to the right
+  // but keeps its box, and Escape closes it again the same way, with focus back on its opener.
+  "/drawer.html": page("Drawer", `<button id="o">Open</button><a href="/two.html"><img alt="Home logo" src="data:image/gif;base64,R0lGODlhAQABAAAAACwAAAAAAQABAAACAkQBADs="></a>
+    <div id="p" role="dialog" aria-modal="true" aria-hidden="true" style="position: fixed; top: 0; right: 0; width: 300px; height: 300px; background: #eee; transform: translateX(100%)"><button tabindex="-1">Shut</button></div>
+    <script>
+      const b = p.querySelector("button");
+      const shut = () => { p.setAttribute("aria-hidden", "true"); p.style.transform = "translateX(100%)"; b.tabIndex = -1; o.focus() };
+      o.onclick = () => { p.setAttribute("aria-hidden", "false"); p.style.transform = "none"; b.tabIndex = 0; b.focus() };
+      p.addEventListener("keydown", (e) => { if (e.key === "Escape") shut() });</script>`),
+  "/nav.html": page("Nav",`<button>First</button><button id="n">Leaves</button><script>n.addEventListener("focus", () => location.assign("/two.html"))</script>`),
 };
 const pages = {
   "/": page("Sign in", `<form onsubmit="event.preventDefault(); location.assign('/home.html')">
@@ -669,6 +678,9 @@ describe("every chrome-devtools-axi command ui-check names, run headless on a fi
     const snapshot = await axi("snapshot");
     await axi("eval", skillEval(evalKinds.focus, { selector: "#menu" }));
     assert.match(await axi("eval", "document.querySelector('#menu').matches(':focus-visible')"), /^result: (true|"true")$/m);
+    await axi("eval", skillEval(evalKinds.blur));
+    assert.match(await axi("eval", "document.querySelector('#menu').matches(':focus-visible')"), /^result: (false|"false")$/m);
+    await axi("eval", skillEval(evalKinds.focus, { selector: "#menu" }));
     const tile = join(out, "home-menu-focus.png");
     await axi("screenshot", tile, "--uid", ref(snapshot, "navigation", "Tools"));
     const frame = await geometry("nav");
@@ -724,6 +736,23 @@ describe("every chrome-devtools-axi command ui-check names, run headless on a fi
     assert.match(lines[0], /^1\. button "Inside" /);
     assert.doesNotMatch(lines[0], /outside/);
     assert.match(lines[1], /^2\. button "After" .* outside$/);
+  });
+
+  step("the keyboard pass takes a closed aria-hidden modal for no modal, and names a link by its image's alt", async () => {
+    const lines = (await keys("/drawer.html", "Open")).trim().split("\n");
+    assert.deepEqual(lines.map((line) => line.replace(/^\d+\. (\S+ ".*?") .*/, "$1")), ['button "Open"', 'a "Home logo"', "stops: 2, closed"]);
+    assert.doesNotMatch(lines.join("\n"), /outside/);
+  });
+
+  step("the keyboard pass reads the escape of a drawer that closes by aria-hidden as closed", async () => {
+    await go("/drawer.html", "Open");
+    await axi("eval", skillEval(evalKinds.open, { selector: "#o" }));
+    const lines = (await axiLine("keyboard-pass.js", "keys")).trim().split("\n");
+    // The fixture has no focus trap, so the pass leaves the drawer after Shut and marks those stops outside.
+    assert.match(lines[0], /^1\. button "Shut" /);
+    assert.doesNotMatch(lines[0], /outside/);
+    assert.match(lines[1], /^2\. button "Open" .* outside$/);
+    assert.deepEqual(lines.slice(-2), ["stops: 3, closed", 'escape: closed, focus on button "Open"']);
   });
 
   step("the keyboard pass names a button in a shadow root", async () => {

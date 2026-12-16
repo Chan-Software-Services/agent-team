@@ -52,7 +52,7 @@ A phone stays at scale 1: scale 3 costs 3.8k tokens.
 
 The cap is 16,000 image tokens per run (5 touched tiles, or 3 touched, 4 sibling and 4 phone tiles).
 Above it, cells give way in this order, the last first: siblings, sizes after the first, disabled cells, hover cells; first-size tiles, focus cells and keyboard passes stay.
-Each cell left out is a `not judged: over the cap` row.
+Each cell left out is a `not judged: over the cap` row; what stays can still pass the cap, so say by how much.
 
 ## Capture
 
@@ -75,9 +75,9 @@ Then only commands that print a line:
 - One element at scale 1, for a few-pixel doubt, at its own size in the budget: `chrome-devtools-axi screenshot <run>/<state>-<element>.png --uid @<ref>`.
 
 Interaction cells, per changed control, at the first size:
-A frame tile is of the nearest ancestor holding the control and its neighbours (row, list item, form, toolbar, navigation or dialog), never the control alone, which cuts off an outside ring; `STALE_REF` means a fresh `snapshot`, then the step again:
+A frame tile is of the nearest ancestor holding the control and its neighbours (row, list item, form, toolbar, navigation or dialog; the row itself when it holds only the control, never the whole list), never the control alone, which cuts off an outside ring; `STALE_REF` means a fresh `snapshot`, then the step again:
 
-- Hover: `chrome-devtools-axi snapshot`, `chrome-devtools-axi hover @<control>`, then `chrome-devtools-axi screenshot <run>/<state>-<control>-hover.png --uid @<frame>`, its ref from hover's output.
+- Hover (after a focus cell, `chrome-devtools-axi eval "() => { document.activeElement.blur(); return 'ok' }"` first, or the tile shows the ring): `chrome-devtools-axi snapshot`, `chrome-devtools-axi hover @<control>`, then `chrome-devtools-axi screenshot <run>/<state>-<control>-hover.png --uid @<frame>`; hover reprints the snapshot, so the frame's ref is in that output, new refs and all.
 - Focus: `chrome-devtools-axi eval "() => { document.querySelector('<selector>').focus({ focusVisible: true }); return 'ok' }"`, then the frame tile `<state>-<control>-focus.png`.
 - Active: no command holds a press; read the `:active` rule, or its absence, in the source: `source: <file:line>`.
 - Disabled: only where the app disables the control, never by setting the attribute; the frame tile `<state>-<control>-disabled.png`.
@@ -85,11 +85,12 @@ A frame tile is of the nearest ancestor holding the control and its neighbours (
 Loading, empty and error states:
 
 - Empty: through the app (a filter that matches nothing) with the open eval.
-- Error: `chrome-devtools-axi emulate --viewport "<size>" --network Offline`, the action that fetches, then the tile.
+- Error: `chrome-devtools-axi emulate --viewport "<size>" --network Offline`, the action that fetches (an in-app route change), then the tile.
 - Loading: `chrome-devtools-axi emulate --viewport "<size>" --network "Slow 3G"`, the navigate eval, then the tile with no `wait`; a loaded page is `not reached: loaded before the tile`.
+- A dev server whose app never mounts under a throttled `location.assign` (a blank page): load the page, route inside the app to another screen (`document.querySelector('#app').__vue_app__.config.globalProperties.$router.push('<other>')` for Vue), set the network, then route to the state's path.
 - A state the stack cannot reach: `not reached: <why>`.
 
-Every `emulate` names the viewport, as each call replaces the last one's settings; a plain `emulate --viewport "<size>"` clears network and CPU.
+Every `emulate` names the viewport, as each call replaces the last one's settings; a plain `emulate --viewport "<size>"` clears network and CPU, and reloads the page, so an open drawer, dialog or typed filter is lost: open it again after each size.
 
 The keyboard pass, once per touched state at the first size: `chrome-devtools-axi run < "${CLAUDE_SKILL_DIR}/keyboard-pass.js" | tee <run>/<state>-keys.txt`.
 It presses Tab up to 100 times and prints each stop in order: role, name, size, place, `look:` what focus changes (`none`: no visible focus); an open modal is its scope, closed with Escape at the end.
@@ -165,7 +166,7 @@ A throttled trace only when the change can affect load (a new route, a new or he
 - the findings, numbered, each with its tile or `file:line`, what is wrong and the rule or check it breaks;
 - the cells not judged, and why;
 - `Engines: Chromium judged; Firefox and WebKit not judged`;
-- the start and end times (`date -u +%FT%TZ`): `<run>` made, `findings.md` written;
+- the start and end times (`date -u +%FT%TZ`): `<run>` made (write it to `<run>/start.txt` then, a long run forgets it), `findings.md` written;
 - the failing audits, and the LCP breakdown when traced;
 - the run's image tokens, the sum of the rows.
 

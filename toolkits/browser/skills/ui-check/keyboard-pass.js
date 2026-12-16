@@ -7,7 +7,8 @@
 //   stops: <n>, closed|open|lost|error: <message>
 //   escape: closed, focus on <role> "<name>"   (or `escape: still open`; only when a modal was open)
 //
-// Scope: an open modal (`dialog:modal`, or a visible [aria-modal="true"]) when there is one, else the
+// Scope: an open modal (`dialog:modal`, or a visible [aria-modal="true"] that is not aria-hidden or
+// inert, as a closed drawer is) when there is one, else the
 // page. The pass starts at the scope's beginning, presses Tab at most 100 times with two animation
 // frames after each, and ends `closed` when focus is back on stop 1, `open` after 100 presses, `lost`
 // after two presses in a row that left focus on no control, `error` when a step throws (the page
@@ -30,6 +31,12 @@ const MAX_PRESSES = 100;
 const inPage = async (mode) => {
   const text = (s) => (s || "").replace(/\s+/g, " ").trim();
   const up = (el) => el.parentElement || (el.getRootNode() instanceof ShadowRoot ? el.getRootNode().host : null);
+  // A modal is open when it has a box, is not visibility:hidden and neither it nor a box above it is
+  // aria-hidden="true" or inert: a closed drawer often keeps its box, slid out of the window.
+  const open = (e) => {
+    const r = e.getBoundingClientRect();
+    return Boolean(r.width && r.height) && getComputedStyle(e).visibility !== "hidden" && !e.closest('[aria-hidden="true"], [inert]');
+  };
   const frames = (count) => new Promise((resolve) => {
     let seen = 0;
     const tick = () => (++seen === count ? resolve() : requestAnimationFrame(tick));
@@ -47,7 +54,8 @@ const inPage = async (mode) => {
       .map((id) => text(root.getElementById ? root.getElementById(id)?.textContent : ""))
       .filter(Boolean).join(" ");
     const label = el.labels && el.labels[0] ? text(el.labels[0].textContent) : "";
-    const name = [el.getAttribute("aria-label"), labelled, label, el.tagName === "INPUT" ? "" : el.textContent,
+    const images = [...el.querySelectorAll("img[alt]")].map((i) => i.alt).join(" ");
+    const name = [el.getAttribute("aria-label"), labelled, label, el.tagName === "INPUT" ? "" : el.textContent, images,
       el.getAttribute("title"), el.getAttribute("placeholder"), el.value].map(text).find(Boolean) || "";
     const tag = el.tagName.toLowerCase();
     return { role: el.getAttribute("role") || (tag === "input" ? `input[${el.type}]` : tag), name: name.slice(0, 40) };
@@ -65,10 +73,7 @@ const inPage = async (mode) => {
 
   if (mode === "start") {
     const modal = document.querySelector("dialog:modal") ||
-      [...document.querySelectorAll('[aria-modal="true"]')].find((e) => {
-        const r = e.getBoundingClientRect();
-        return r.width && r.height && getComputedStyle(e).visibility !== "hidden";
-      }) || null;
+      [...document.querySelectorAll('[aria-modal="true"]')].find(open) || null;
     window.__kp = { scope: modal, first: null, last: null, seen: new Set() };
     // Chrome starts Tab where focus or a click last was, so put the starting point at the scope's
     // beginning with a throw-away element, which also drops the focus the page has.
@@ -93,11 +98,9 @@ const inPage = async (mode) => {
   if (mode === "escape") {
     await frames(2);
     const scope = kp.scope;
-    const r = scope && scope.isConnected ? scope.getBoundingClientRect() : null;
-    const open = Boolean(r && r.width && r.height && getComputedStyle(scope).visibility !== "hidden" &&
-      (scope.tagName !== "DIALOG" || scope.open));
+    const stillOpen = Boolean(scope && scope.isConnected && open(scope) && (scope.tagName !== "DIALOG" || scope.open));
     const el = focused();
-    return { open, ...(el ? describe(el) : { role: "body", name: "" }) };
+    return { open: stillOpen, ...(el ? describe(el) : { role: "body", name: "" }) };
   }
 
   await frames(2);
