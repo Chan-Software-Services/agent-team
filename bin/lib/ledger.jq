@@ -2891,7 +2891,7 @@ def snapshot_text:
    | if $w != null and $w.error == null then
        (if $w.total == 0 then "Waiting on Daniel: nothing"
         else "Waiting on Daniel (\($w.total)), ranked by what each answer unblocks:", ($w.lines[] | "  " + . | clip(200)),
-          (if $w.total > ($w.lines | length) then "  and \($w.total - ($w.lines | length)) more in waiting.md" else empty end)
+          (if $w.total > ($w.lines | length) then "  and \($w.total - ($w.lines | length)) more: team inbox --lines" else empty end)
         end),
        ($w.owed[] | "  Owed you: " + . | clip(200))
      else

@@ -18,10 +18,12 @@
 #                     <dir>/readings.jsonl (kept to the last 24 hours, a
 #                     broken line dropped), its CPU snapshot <dir>/procs.tsv and its lock
 #                     <dir>/sample.lock, as the headers say; within 60 seconds of the newest
-#                     reading it appends nothing. <build> is a function that prints the line to
-#                     append, called with $work holding in.json (machine_reading's input),
-#                     held.json (the worktrees held, each resolved) and prior.json (the newest
-#                     stored reading, or null), and $now the time.
+#                     reading, behind or ahead of the clock, it appends nothing (one stamped
+#                     over 60 seconds ahead, a clock put back since, is stale). <build> is a
+#                     function that prints the line to append, called with $work holding
+#                     in.json (machine_reading's input), held.json (the worktrees held, each
+#                     resolved) and prior.json (the newest stored reading, or null), and $now
+#                     the time.
 # A process's memory is its proportional set size on Linux where it can be read
 # (/proc/<pid>/smaps_rollup's Pss), so pages the team's processes share count once, else its
 # resident set size, as ps says it; macOS has no PSS.
@@ -180,12 +182,12 @@ take_reading() {
   now=$(date +%s)
   stack_pid=''
   work=$(team_mktemp -d)
-  # The stored readings, read once: whether the newest is within 60 seconds, the newest (the
-  # prior reading), then the lines kept, those of the last 24 hours that are readings.
+  # The stored readings, read once: whether the newest is within 60 seconds of now, either way, the
+  # newest (the prior reading), then the lines kept, those of the last 24 hours that are readings.
   if [[ -e $readings ]]; then
     jq -Rnc -L "$TEAM_LIB" --argjson now "$now" 'include "capacity"; include "stack";
       [inputs] as $lines | ($lines | stored_readings | .readings[-1] // null) as $newest
-      | ($newest != null and ($newest.at | fromdateiso8601) > $now - 60), $newest,
+      | ($newest != null and (($newest.at | fromdateiso8601) | . > $now - 60 and . <= $now + 60)), $newest,
         ($lines[] | try fromjson catch null | select(well_formed_reading and (.at | fromdateiso8601) >= $now - 86400))' \
       "$readings" >"$work/stored" || die "could not read $readings"
   else

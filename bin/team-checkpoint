@@ -217,15 +217,9 @@ skip_reason() {
   fi
 }
 
-# The branch this checkpoint pushed to the team home's origin, once a commit_records line of <out>
-# says it pushed one ("... and pushed dev"), else nothing: pushes_in <out>
+# The branch this checkpoint pushed to the team home's origin, once a commit_records step did
+# (RECORDS_PUSHED, which it sets), else nothing.
 pushed=''
-pushes_in() {
-  local line
-  while IFS= read -r line; do
-    [[ ! $line =~ ^"team home: ".*" pushed "([^ ]+)$ ]] || pushed=${BASH_REMATCH[1]}
-  done <<<"$1"
-}
 
 # Why a command failed, from its stderr in the file <err>: its first fatal or error line, else its
 # first line, git's "fatal: " or "error: " or a team command's "team: " or "team-<name>: " cut,
@@ -308,13 +302,13 @@ snapshot() {
 
 # The ledger first, alone, so no worktree, however slow or broken, keeps it from origin.
 rc=0
-out=$(commit_records "chore: checkpoint ledger" ledger.jsonl level.jsonl sessions.jsonl) || rc=$?
+{ commit_records "chore: checkpoint ledger" ledger.jsonl level.jsonl sessions.jsonl || rc=$?; } >"$scratch/ledger-out"
+[[ -z $RECORDS_PUSHED ]] || pushed=$RECORDS_PUSHED
 while IFS= read -r line; do
   line=${line/#"team home: nothing to commit"/"team home: nothing new in the ledger"}
   say "$line"
-done < <(grep . <<<"$out")
+done < <(grep . "$scratch/ledger-out")
 ((rc == 0)) || failed=1
-pushes_in "$out"
 
 # Each open worktree of each open task, as {task, project, branch, worktree, archive, ticket}, with
 # its label, "T<n> <project>", a ticket worktree's "T<n> <project>--NN", and its wip branch.
@@ -388,14 +382,13 @@ while IFS= read -r line; do say "usage: $line"; done < <(grep . <<<"$out")
 ((rc == 0)) || warn usage "$(sed -n '1s/^team-tokens: //p' "$scratch/tokens-err"); the next checkpoint exports it"
 
 # The team home's records, every one: commit them, group by group should the one commit fail, then
-# push the branch when it is ahead of origin's. Its lines are kept, and said once it is done, for the
-# anchor's step to read whether it pushed.
+# push the branch when it is ahead of origin's. Its lines are kept, and said once it is done; whether
+# it pushed is RECORDS_PUSHED, for the anchor's step.
 {
   records_by_group=1 commit_records "chore: checkpoint" || failed=1
 } >"$scratch/records-out"
-out=$(<"$scratch/records-out")
-while IFS= read -r line; do say "$line"; done < <(grep . <<<"$out")
-pushes_in "$out"
+[[ -z $RECORDS_PUSHED ]] || pushed=$RECORDS_PUSHED
+while IFS= read -r line; do say "$line"; done < <(grep . "$scratch/records-out")
 
 # The lease's anchor, once this checkpoint pushed the branch: the ledger at the commit origin's
 # branch is at, which this clone's push left in its tracking ref.

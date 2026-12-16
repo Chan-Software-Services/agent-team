@@ -275,8 +275,9 @@ LEDGER_TASKS=() LEDGER_KINDS=() LEDGER_PUSH_DUE=''
 # check, and so is a lock or ledger that cannot be written, or a last line torn since teamd started
 # (its next start cuts it and keeps the bytes), nothing appended, whatever the caller's set -e.
 # teamd's one writer takes appends in turn, and an append waits for its answer 30 seconds plus any
-# <seconds>, so a lock held that long, with no <seconds> too, or held while appends queue behind it,
-# ends one "could not reach the teamd at <socket>: no answer within <n> seconds", nothing appended.
+# <seconds>. Two cases get no answer in that time and end one "could not reach the teamd at
+# <socket>: no answer within <n> seconds", nothing appended: an append with no <seconds> whose
+# lock stays held past the 30 seconds, and an append queued behind another while the lock is held.
 # Every refusal of teamd's, and a build of it that fails, dies with its last line on stderr, exit 1,
 # whatever teamd's exit (teamd_run). An event of a kind the contract marks push (Daniel's word, or
 # an outside fact) makes a push due, which the script's ledger_push makes. The writer is the calling
@@ -1759,10 +1760,15 @@ origin_reason() {
 # relative to the team home), it commits those alone. When the caller sets records_edit to a
 # command, it runs first, under the same lock, so the change it makes and its commit are one step;
 # when it fails, nothing is committed and its status is returned. Network calls go through
-# origin_git, so NET_ERR must name a file: commit_records <message> [<path>...]
+# origin_git, so NET_ERR must name a file. It sets RECORDS_PUSHED, a global, to the branch it pushed
+# (its "and pushed <branch>" line), and to empty when it pushed nothing (nothing to commit, a branch
+# origin already holds, a push that failed); a caller that reads it runs commit_records in its own
+# shell, never in a $(...) or a pipe, whose copy of the variable is gone with it:
+# commit_records <message> [<path>...]
 commit_records() {
   local message=$1 branch committed rc=0 split=0
   local -a record_paths records
+  RECORDS_PUSHED=''
   if (($# > 1)); then records=("${@:2}"); else mapfile -t records < <(records_pathspecs); fi
   if ! branch=$(git -C "$TEAM_HOME" symbolic-ref -q --short HEAD); then
     echo "${0##*/}: team home: not on a branch, so the records are not committed" >&2
@@ -1834,6 +1840,7 @@ _records_push_locked() {
   fi
   out=$(origin_git -C "$TEAM_HOME" push --porcelain origin "refs/heads/$branch:refs/heads/$branch") || rc=$?
   if ((rc == 0)); then
+    RECORDS_PUSHED=$branch
     echo "team home: $committed and pushed $branch"
     return 0
   fi
@@ -1854,6 +1861,8 @@ _records_push_locked() {
     echo "${0##*/}: team home: $committed; ${out}cannot push it: $(origin_reason "$rc")" >&2
     return 1
   fi
+  # shellcheck disable=SC2034 # read by bin/team-checkpoint
+  RECORDS_PUSHED=$branch
   if [[ -n $REPLAY_DONE ]]; then
     echo "team home: $committed; origin's $branch had moved; replayed onto it and pushed $branch"
   else

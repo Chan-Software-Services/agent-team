@@ -873,6 +873,21 @@ team_reading() {
     '["--user","show","-p","Id,ControlGroup,CPUUsageNSec","agent-team.slice","agent-team-T7.slice","agent-team-T9.slice","agent-team-T7-a1b2c3d4-100.scope"]'
 }
 
+@test "sample: a newest reading stamped 5 minutes ahead of the clock is stale and a reading is taken, while one 30 seconds ahead still holds" {
+  sample_machine
+  proc 100 99 512 60 "$T7_WT"
+  sessions "a1b2c3d4 T7-builder 100"
+  run_bin -0 team-capacity sample
+  assert_equal "$(wc -l <"$STATE_DIR/readings.jsonl")" 1
+  # A reading from the future (the clock was put back since) must not hold the sampling back.
+  age_by -30
+  run_bin -0 team-capacity sample
+  assert_equal "$(wc -l <"$STATE_DIR/readings.jsonl")" 1
+  age_by -270
+  run_bin -0 team-capacity sample
+  assert_equal "$(wc -l <"$STATE_DIR/readings.jsonl")" 2
+}
+
 @test "sample: a task's CPU is its slice's since the newest reading and its processes' outside the slice since the snapshot" {
   sample_machine
   docker_state stats 'map(if .Name == "conventioner-2-mongodb-1" then .CPUPerc = "50.00%" else . end)'
