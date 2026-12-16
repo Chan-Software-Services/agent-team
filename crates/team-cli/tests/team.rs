@@ -1299,8 +1299,6 @@ mod proof_commands {
         file.display().to_string()
     }
 
-    /// A service that lists `records` as the task's consults, each readable by its ref, and logs
-    /// every query it is asked.
     fn serve_records(
         fixture: &Fixture,
         records: Vec<Record>,

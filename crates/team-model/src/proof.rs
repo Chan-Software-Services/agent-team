@@ -1,20 +1,3 @@
-//! The shape of a proof doc and the match of its audit, as pure functions over text.
-//!
-//! A proof lives in the project's repository at `docs/proofs/<slug>.md`, one file per bound.
-//! Its frontmatter is the file's first lines, between two `---` lines, and holds exactly the keys
-//! `kind` (`proof`), `covers` (a non-empty bracketed list of clean repository paths, a directory
-//! ending in `/`), `task` (`T<n>`) and `verified` (`YYYY-MM-DD`), in any order.
-//! Then come one `# ` title line and the five `## ` sections Metric, Model, Bound, Measurement and
-//! Gap in that order, each with a line of text that is neither blank nor only an HTML comment;
-//! any further `## ` section may follow Gap, and none comes between the five.
-//!
-//! An audit is a recorded audit-mode consult (`crate::consult::Record`) bound to the proof's
-//! bytes: its packet's claim and negation are the ones [`claim_of`] and [`negation_of`] word for
-//! `<path>@<the first 12 characters of the blob>`, and its evidence item `E1` quotes the proof
-//! whole.
-//! [`packet_head`] writes such a packet's fixed head, and [`audit_of`] reads records against it,
-//! so the claim and negation are worded here and nowhere else.
-
 use std::collections::BTreeSet;
 
 use crate::consult::{Label, Outcome, Record, Subject};
@@ -29,7 +12,6 @@ const E1_OPEN: &str = "E1. \"";
 const CLAIM_WHY: &str = "words its claim or negation otherwise than team proof packet writes them";
 const QUOTE_WHY: &str = "quotes as E1 other bytes than the proof at the head";
 
-/// A proof of the shape, as far as the file itself shows it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Proof {
     covers: Vec<String>,
@@ -38,7 +20,6 @@ pub struct Proof {
 }
 
 impl Proof {
-    /// Every problem of the shape, each a sentence naming the line where one applies.
     pub fn parse(text: &str) -> Result<Proof, Vec<String>> {
         let lines: Vec<&str> = text.lines().collect();
         let mut problems = Vec::new();
@@ -72,7 +53,6 @@ impl Proof {
     }
 }
 
-/// Why a path is not a clean repository path, a directory's one trailing `/` allowed.
 #[must_use]
 pub fn path_problem(path: &str) -> Option<&'static str> {
     if path.is_empty() {
@@ -198,7 +178,6 @@ fn frontmatter(lines: &[&str], problems: &mut Vec<String>) -> Option<Proof> {
     })
 }
 
-/// What a body line is, once fences and comments are told apart from text.
 enum Line {
     Title(String),
     Section(String),
@@ -353,7 +332,6 @@ fn token(path: &str, blob: &str) -> String {
     )
 }
 
-/// The claim an audit of the proof is asked to weigh.
 #[must_use]
 pub fn claim_of(path: &str, blob: &str) -> String {
     format!(
@@ -362,7 +340,6 @@ pub fn claim_of(path: &str, blob: &str) -> String {
     )
 }
 
-/// The negation of [`claim_of`].
 #[must_use]
 pub fn negation_of(path: &str, blob: &str) -> String {
     format!(
@@ -371,8 +348,6 @@ pub fn negation_of(path: &str, blob: &str) -> String {
     )
 }
 
-/// The fixed head of the audit packet of a proof: its mode, task, claim, negation and `E1`, the
-/// proof's bytes at `head` with the one final new line dropped.
 #[must_use]
 pub fn packet_head(task: &TaskId, path: &str, blob: &str, head: &str, text: &str) -> String {
     format!(
@@ -396,8 +371,6 @@ fn ends_the_quote(line: &str, tail: &str) -> Option<usize> {
     (hex && line.get(..cut)?.ends_with(tail)).then(|| cut - tail.len())
 }
 
-/// The text an audit packet quotes as `E1`: from the first line opening `E1. "` to the last line
-/// ending `" - <path> at <40 hex>` before the next `E2. ` or `Reasoning:` line.
 fn evidence_quote(packet: &str, path: &str) -> Option<String> {
     let lines: Vec<&str> = packet.split('\n').collect();
     let start = lines.iter().position(|line| line.starts_with(E1_OPEN))?;
@@ -430,10 +403,8 @@ fn evidence_quote(packet: &str, path: &str) -> Option<String> {
     Some(parts.join("\n"))
 }
 
-/// What the task's recorded audits say of one proof at one blob.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Audit {
-    /// The newest audit bound to the proof's bytes and claim.
     Found {
         reference: String,
         recorded: Ts,
@@ -441,13 +412,10 @@ pub enum Audit {
         weakest: String,
         reason: String,
     },
-    /// The newest audit of this proof at this blob, which another wording or another `E1` leaves
-    /// unbound.
     Unbound {
         reference: String,
         why: String,
     },
-    /// The newest audit of this proof at another blob.
     Stale {
         reference: String,
         blob12: String,
@@ -490,8 +458,6 @@ fn blob12_of(claim: &str, path: &str) -> Option<String> {
     (hex && claim == claim_of(path, &blob12)).then_some(blob12)
 }
 
-/// Reads the audits among `records` for the proof at `path`, whose blob is `blob` and whose bytes
-/// at the head are `text`.
 #[must_use]
 pub fn audit_of(path: &str, blob: &str, text: &str, records: &[Record]) -> Audit {
     let token = token(path, blob);

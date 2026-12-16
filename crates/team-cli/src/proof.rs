@@ -120,8 +120,6 @@ struct Checked<'a> {
     audit: Option<Found>,
 }
 
-/// The task's recorded audit consults, each read by its ref; one a reader cannot parse is not a
-/// candidate.
 fn records(client: &Client, task: &TaskId) -> Result<Vec<Record>, ClientError> {
     let listed = client.consult_list(&ConsultListQuery {
         task: Some(task.to_string()),
@@ -208,7 +206,6 @@ fn checked<'a>(of: &'a Of, text: &str, records: &[Record]) -> Checked<'a> {
     }
 }
 
-/// The command's text and its exit code: 1 when the proof has any problem, the text still printed.
 pub fn run(platform: &dyn Platform, command: Command) -> Result<(String, u8), ClientError> {
     match command {
         Command::Check { proof } => {

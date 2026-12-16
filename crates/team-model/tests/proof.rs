@@ -300,8 +300,6 @@ fn every_problem_is_listed_not_only_the_first() {
     assert_eq!(problems(&text).len(), 2);
 }
 
-// The audit match.
-
 fn proof_text() -> &'static str {
     GOOD
 }
