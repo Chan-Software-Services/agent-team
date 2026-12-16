@@ -134,6 +134,7 @@ impl<'a> Reader<'a> {
             missing: page.missing,
             hosts: self.runs.hosts,
             tools: page.tools,
+            images: Vec::new(),
         }
     }
 

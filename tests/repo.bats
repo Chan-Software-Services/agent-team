@@ -9,7 +9,12 @@ setup() {
 
 @test "no em dash in tracked Markdown or templates" {
   local files hits
-  files=$(git -C "${REPO_ROOT:?}" ls-files -z -- '*.md' 'templates/**' | tr '\0' '\n')
+  # The design toolkit's skill and the browser toolkit's Vercel rules are vendored byte for byte from
+  # upstream and held by their hashes in tests/toolkits/design.test.mjs and browser.test.mjs, so
+  # they keep their em dashes and no other path is left out.
+  files=$(git -C "${REPO_ROOT:?}" ls-files -z -- '*.md' 'templates/**' |
+    tr '\0' '\n' | grep -vxF -e 'toolkits/design/skills/frontend-design/SKILL.md' \
+      -e 'toolkits/browser/skills/ui-check/rules/web-interface-guidelines/command.md' || true)
   [[ -n $files ]]
   hits=$(cd "$REPO_ROOT" && xargs -d '\n' grep -n $'—' -- <<<"$files" || true)
   assert_equal "$hits" ""
@@ -650,13 +655,14 @@ probe_denies() {
 # The kinds the contract marks push, Daniel's word, outside facts and the inbox's posted numbers,
 # are on origin the moment they are logged: every script the contract names as a writer of one
 # calls ledger_push, on a line of its own, which commits and pushes the ledger before it ends;
-# teamd's, which it answers with push, are pushed by bin/lib/ledger-push, which the team commands
+# teamd's and the team command's (queue-reviewed, which team queue review --done appends through
+# teamd), which teamd answers with push, are pushed by bin/lib/ledger-push, which the team commands
 # run after such an append.
 @test "every writer of a push kind calls ledger_push" {
   local contract=$REPO_ROOT/bin/lib/ledger-contract.json writer missing=()
   assert_equal "$(jq -r '[.kinds | to_entries[] | select(.value.push == true) | .key] | sort | join(" ")' "$contract")" \
-    "answered architecture-schedule closed inbox-posted merge-approved merge-default-restored merge-default-withdrawn merge-preapproval-withdrawn merge-preapproved merge-standing merge-standing-withdrawn merged plan-approval-withdrawn plan-approved proposal-approved ran retro-schedule"
-  for writer in $(jq -r '[.kinds[] | select(.push == true) | .writer] | flatten | unique | map(if . == "teamd" then "lib/ledger-push" else . end) | .[]' "$contract"); do
+    "answered architecture-schedule closed inbox-posted merge-approved merge-default-restored merge-default-withdrawn merge-preapproval-withdrawn merge-preapproved merge-standing merge-standing-withdrawn merged plan-approval-withdrawn plan-approved proposal-approved queue-reviewed ran retro-schedule"
+  for writer in $(jq -r '[.kinds[] | select(.push == true) | .writer] | flatten | unique | map(if . == "teamd" or . == "team" then "lib/ledger-push" else . end) | .[]' "$contract"); do
     grep -qE '^[[:space:]]*ledger_push$' "$REPO_ROOT/bin/$writer" || missing+=("$writer")
   done
   assert_equal "${missing[*]}" ""
@@ -1535,15 +1541,19 @@ skill_shell_files() {
 
 # Claude Code requests the one-hour prompt cache for the main conversation only by default, on a
 # subscription within plan usage, and five minutes on usage credits; the team's sessions wait 5 to
-# 60 minutes on CI and messages, so every session pins one hour, and no role file sets it (T247).
-@test "the worker, coordinator and assistant settings pin the one-hour prompt cache" {
+# 60 minutes on CI and messages, so the workers, the coordinator and the assistant pin one hour (T247), but a reviewer's and a planner's
+# rarely reuse a cache past five minutes, so their role files pin five minutes (T885).
+@test "the worker, coordinator and assistant settings pin the one-hour prompt cache, the reviewer's and planner's role files five minutes" {
   local file
   for file in "${SETTINGS[@]}"; do
     assert_equal "$(jq -c '.promptCacheTtl' "$REPO_ROOT/$file")" '"1h"'
   done
   for file in "$REPO_ROOT"/settings/*.json; do
-    [[ $file == */worker.json ]] && continue
-    assert_equal "$(jq -c 'has("promptCacheTtl")' "$file")" false
+    case $file in
+      */worker.json) ;;
+      */reviewer.json | */planner.json) assert_equal "$(jq -c '.promptCacheTtl' "$file")" '"5m"' ;;
+      *) assert_equal "$(jq -c 'has("promptCacheTtl")' "$file")" false ;;
+    esac
   done
 }
 

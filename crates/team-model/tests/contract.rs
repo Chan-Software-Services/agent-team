@@ -1,4 +1,8 @@
 #![cfg(test)]
+#![allow(
+    clippy::unreachable,
+    reason = "a failed expectation is the test's report"
+)]
 
 use std::collections::BTreeSet;
 use std::path::PathBuf;
@@ -7,8 +11,8 @@ use serde_json::{Map, Value, json};
 use team_model::contract::{
     ACT_KEY_ABOUT, ACT_KEY_FIELD, ACT_KEY_KINDS, CHAIN_ABOUT, CONTRACT, Contract, DOOR_KINDS,
     FieldType, GENERATED, KindSpec, NOTE_FIELD, READ_BY, REPORT_FIELDS, REPORT_ID_ABOUT,
-    REPORT_ID_FIELD, REPORT_KINDS, REQUEST_KINDS, TEAM_ABOUT, TEAM_KINDS, TEAMD_KINDS, WIRE_ABOUT,
-    WORD_LOG_KINDS, Writers, contract_json, line_problems,
+    REPORT_ID_FIELD, REPORT_KINDS, REQUEST_KINDS, TEAM_ABOUT, TEAM_KINDS, TEAM_OR_TASK_KINDS,
+    TEAMD_KINDS, WIRE_ABOUT, WORD_LOG_KINDS, Writers, contract_json, line_problems,
 };
 use team_model::event::{AttachmentPosted, EventKind, KINDS, LEGACY_GAPS};
 use team_model::rename::{FIELDS, KINDS as RENAMED_KINDS, On, wire_upcast};
@@ -691,6 +695,36 @@ fn the_proposal_and_finding_kinds_have_the_specs_fields() {
 }
 
 #[test]
+fn the_consulted_kind_has_the_specs_fields_and_takes_team_or_a_task() {
+    assert_eq!(
+        fields_of("consulted"),
+        json!({"writer": "teamd",
+               "required": {"outcome": ["recorded", "refused"],
+                            "mode": ["choose", "audit", "unknown"], "session": "string"},
+               "optional": {"role": "string", "model": "string", "agent": "string",
+                            "record": "string", "first": "string",
+                            "margin": ["clear", "close"],
+                            "stronger": ["claim", "negation", "neither"], "why": "string"},
+               "field_when": {"record": {"outcome": ["recorded"]},
+                              "first": {"outcome": ["recorded"], "mode": ["choose"]},
+                              "margin": {"outcome": ["recorded"], "mode": ["choose"]},
+                              "stronger": {"outcome": ["recorded"], "mode": ["audit"]},
+                              "why": {"outcome": ["refused"]}}})
+    );
+    assert!(TEAM_OR_TASK_KINDS.contains(&"consulted"));
+}
+
+#[test]
+fn the_consult_cited_kind_has_the_specs_fields_and_takes_team_or_a_task() {
+    assert_eq!(
+        fields_of("consult-cited"),
+        json!({"writer": "teamd",
+               "required": {"record": "string", "recommends": "string", "by": "string"}})
+    );
+    assert!(TEAM_OR_TASK_KINDS.contains(&"consult-cited"));
+}
+
+#[test]
 fn a_finding_recorded_by_its_list_takes_no_free_note_and_one_with_design_false_is_whole() {
     let line = |note: &str| {
         json!({"ts": "2026-12-11T00:00:00Z", "task": "T680", "event": "finding-recorded",
@@ -812,6 +846,35 @@ fn the_architecture_schedule_is_daniels_cadence_pushed_as_the_retro_schedule_is(
 }
 
 #[test]
+fn the_queue_reviewed_kind_is_the_teams_line_pushed_at_once_with_an_optional_handoff() {
+    let spec = CONTRACT.kind("queue-reviewed").map(KindSpec::to_json);
+    assert_eq!(
+        spec,
+        Some(json!({
+            "writer": "team",
+            "push": true,
+            "about": "A queue review was done, logged by team queue review --done; the latest across the ledger is when the queue was last reviewed, which team queue list's queue-review-due line reads; handoff, when given, is the H<n> of the hand-off the review wrote",
+            "required": {},
+            "optional": {"handoff": "string"}
+        }))
+    );
+    assert!(TEAM_KINDS.contains(&"queue-reviewed"));
+    let line = |task: &str| {
+        json!({"ts": "2026-12-15T00:00:00Z", "task": task, "event": "queue-reviewed",
+               "handoff": "H7"})
+    };
+    assert_eq!(
+        CONTRACT.append_problems(&line("team"), "team"),
+        Vec::<String>::new()
+    );
+    assert_eq!(
+        CONTRACT.append_problems(&line("team"), "teamd"),
+        ["queue-reviewed events are written by team, not teamd"]
+    );
+    assert!(!CONTRACT.append_problems(&line("T1"), "team").is_empty());
+}
+
+#[test]
 fn a_kinds_writer_keeps_its_wire_form_one_name_or_a_list() {
     let writer = |name: &str| CONTRACT.kind(name).map(|kind| kind.writer);
     assert_eq!(writer("opened"), Some(Writers::One("team-open")));
@@ -853,7 +916,7 @@ fn every_kind_has_exactly_one_variant_and_every_variant_one_kind() {
     let variants: Vec<&str> = KINDS.iter().map(|(kind, _, _)| *kind).collect();
     assert_eq!(variants, table);
     assert_eq!(table.iter().collect::<BTreeSet<_>>().len(), table.len());
-    assert_eq!(table.len(), 80);
+    assert_eq!(table.len(), 83);
     for (kind, variant, _) in KINDS {
         assert_eq!(*variant, camel(kind), "{kind}");
     }
@@ -918,6 +981,9 @@ fn narrow_sample(name: &str, want: FieldType) -> Option<Value> {
         ("proposal", FieldType::String) => Some(json!("agent-team-t680-review-notes")),
         ("finding", FieldType::String) => Some(json!("T680/2026-12-01T00:00:00Z/3")),
         ("body", FieldType::String) => Some(json!(
+            "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        )),
+        ("record", FieldType::String) => Some(json!(
             "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
         )),
         ("after", FieldType::Array) => Some(json!(["T7 merged", "2026-12-19"])),

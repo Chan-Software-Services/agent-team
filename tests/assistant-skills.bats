@@ -97,6 +97,38 @@ code_spans() {
   grep -qF 'With no item, reply where Daniel wrote that nothing waits on them' "$skill"
 }
 
+@test "the walk takes the queue review's items as a fourth group, after the assistant's asks, and answers the hand-off" {
+  local collect order sync route
+  sync=$(grep -F 'A queue item stands while' "$skill")
+  assert_contains "$sync" '`team queue list --json`'
+  assert_contains "$sync" 'still waiting'
+  assert_contains "$(grep -F 'Every item waiting on Daniel' "$skill")" 'in four groups'
+  collect=$(grep -F "The queue's: each item" "$skill")
+  assert_contains "$collect" '`## Waits on you`'
+  assert_contains "$collect" 'whose body'"'"'s first line starts `# Queue review`'
+  assert_contains "$collect" '`team-assistant list --open --to assistant --json`'
+  assert_contains "$collect" '`team-assistant show H<n>`'
+  grep -qF "A proposal named in two such hand-offs is one item, the later hand-off's line winning." "$skill"
+  order=$(grep -F 'Then your asks, then' "$skill")
+  assert_equal "$order" "   Then your asks, then the queue's items in their list's order, then the due manual steps, each in the order their file lists them."
+  route=$(grep -F 'Hand on an answer to a queue item' "$skill")
+  assert_contains "$route" '`team-assistant send decision --file <body> --daniel <their message id> --channel <the walk'"'"'s thread id>`'
+  assert_contains "$route" 'no `--task`'
+  assert_contains "$route" 'naming each proposal id'
+  route=$(grep -F 'Once every item of a queue-review hand-off' "$skill")
+  assert_contains "$route" 'answered or skipped twice'
+  assert_contains "$route" '`team-assistant answer H<n> --file <answer>`'
+  assert_contains "$route" '`H<m>` or "skipped"'
+  assert_contains "$route" '`coordinator` `ASSISTANT ANSWER H<n>`'
+}
+
+@test "the assistant's Hand-offs lines hold a queue review for the walk and send the hand-off ids bare" {
+  local body
+  body=$(role_section Hand-offs)
+  grep -qxF -- '- On `COORDINATOR H<n> <kind>`, read it the same way, run it with Daniel in a thread of its own (a queue review at their next walk), answer with `team-assistant answer H<n> --file <answer>` and send `coordinator` `ASSISTANT ANSWER H<n>`.' <<<"$body"
+  grep -qxF -- '- Write the body to a file, run `team-assistant send <kind> --file <body>`, then send `coordinator` `ASSISTANT H<n> <kind>`, its id.' <<<"$body"
+}
+
 @test "it points at roles/assistant.md's four sections and holds no line of them" {
   local heading line found=()
   grep -qF '`roles/assistant.md`' "$skill"

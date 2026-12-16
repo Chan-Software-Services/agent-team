@@ -15,30 +15,29 @@
 # worktrees names (wt_git in bin/lib/team.sh), never one the worktree's .git file names, and a
 # worktree whose .git file names another git directory has not landed, its reason "its .git file
 # names <x>, not its git directory <dir>; restore it by hand ..." (worktree_git_refusal), so
-# nothing of it is taken down, archived or returned. A ticket worktree (team-open --ticket) is open too: its head lands held by a
-# remote-tracking branch of origin (the pushed task branch it was integrated into, or its own
-# ticket branch, which its builder may push for CI's run and which is deleted there only once the
-# task branch holds it, as below) or by the head of a merged PR of the task branch.
-# Any failure is exit 1 with every reason. --keep-worktree keeps unlanded worktrees instead of
-# refusing, and --stop-busy stops busy sessions instead of refusing (an ops session through
-# team-ops-end, like an idle one).
+# nothing of it is taken down, archived or returned. A ticket worktree (team-open --ticket) is
+# open too: its head lands held by a remote-tracking branch of origin (the pushed task branch it
+# was integrated into, or its own ticket branch, which its builder may push for CI's run and which
+# is deleted there only once the task branch holds it, as below) or by the head of a merged PR of
+# the task branch. Any failure is exit 1 with every reason. --keep-worktree keeps unlanded
+# worktrees instead of refusing, and --stop-busy stops busy sessions instead of refusing (an ops
+# session through team-ops-end, like an idle one).
 # Then, in order: team-ops-end T<n> when the task's ops session is listed, which stops and removes
 # it and deletes its transcript, MCP logs, session directory, file checkpoints and answer file,
 # naming each on stderr (when it fails the close stops with its reason, the task half closed, and
 # a second close runs it again while the session is still listed); claude stop <id> for each
 # other live session of the task's launch events (by id, never another task's, never an ops
 # session's), then, when any was stopped, the landed check again for each worktree to return
-# (one that no longer has landed is kept with --keep-worktree,
-# else exit 1 with the task half closed); team-stack down --worktree <path> for each worktree to return whose project has a
+# (one that no longer has landed is kept with --keep-worktree, else exit 1 with the task half
+# closed); team-stack down --worktree <path> for each worktree to return whose project has a
 # stack block, so nothing of it is left running (its logs, saved in the task directory, stay out
 # of the archive; a kept worktree keeps its stack; a failed teardown stops the close with the
-# reason, the task half closed); tasks/T<n>/ui/, the
-# task's UI captures (team-ui) and the attachments team-thread wait saves, and
-# ~/.local/state/agent-team/prompts/T<n>/, the system prompts team-worker generated for its
-# sessions, removed, since they stay on this machine and are never archived;
-# /tmp/agent-team-T<n>/, the session tmp bin/lib/confine.py made for its confined sessions,
-# removed by that path and named on stderr when it is a directory of this user's, a link or
-# anything else there left and named, a missing one nothing (test seam: TEAM_SYSTEM_ROOT stands
+# reason, the task half closed); tasks/T<n>/ui/, the task's UI captures (team-ui) and the
+# attachments team-thread wait saves, and ~/.local/state/agent-team/prompts/T<n>/, the system
+# prompts team-worker generated for its sessions, removed, since they stay on this machine and are
+# never archived; /tmp/agent-team-T<n>/, the session tmp bin/lib/confine.py made for its confined
+# sessions, removed by that path and named on stderr when it is a directory of this user's, a link
+# or anything else there left and named, a missing one nothing (test seam: TEAM_SYSTEM_ROOT stands
 # for / in that path, as in the library's tool_dirs);
 # ~/.config/agent-team/confine/T<n>/, the session directories bin/lib/confine-session wrote for
 # its confined sessions (each one's roots and its shell program), removed and named the same way;
@@ -120,22 +119,21 @@
 # exit 1, for a legacy task or one with no open worktree of NN, for a ticket worktree whose .git
 # file names another git directory ("<label> cannot be returned: its .git file ...", as above),
 # and for a ticket worktree with changes to tracked files or untracked files git does not ignore,
-# naming them. Its sessions are
-# the launches since the worktree was given to the ticket (worktree-added, -moved or rehomed of
-# NN) recorded in that worktree, an ops session's never; a busy live one is waited on, the list
-# read again each second, up to TEAM_CLOSE_IDLE_SECONDS (default 20, a whole number), then exit
-# 75, "<name> <id> is still busy; run this again once it is idle", nothing changed. Then, as the
-# close does: claude stop for each live one (then the changes check again), the worktree's stack
-# taken down, its task directory mirrored to tasks/T<n>/scratch--NN (scratch-<project>--NN for an
-# added project), claude rm for each of its sessions and the job tmp it left cleared, as the close
-# does, the slot returned through its pool
-# with worktree-returned and the ticket branch's rule above, then the ticket's wip/<project>/T<n>--NN
-# deleted on the team home's origin and in the primary checkout, by the rule above (an origin
-# that cannot be reached is one line, and no failure). Prints {task, ticket, stopped,
-# removed, archive (null when nothing was archived), returned, branch, branch_deleted,
+# naming them. Its sessions are the launches since the worktree was given to the ticket
+# (worktree-added, -moved or rehomed of NN) recorded in that worktree, an ops session's never; a
+# busy live one is waited on, the list read again each second, up to TEAM_CLOSE_IDLE_SECONDS
+# (default 20, a whole number), then exit 75, "<name> <id> is still busy; run this again once it is
+# idle", nothing changed. Then, as the close does: claude stop for each live one (then the changes
+# check again), the worktree's stack taken down, its task directory mirrored to
+# tasks/T<n>/scratch--NN (scratch-<project>--NN for an added project), claude rm for each of its
+# sessions and the job tmp it left cleared, as the close does, the slot returned through its pool
+# with worktree-returned and the ticket branch's rule above, then the ticket's
+# wip/<project>/T<n>--NN deleted on the team home's origin and in the primary checkout, by the rule
+# above (an origin that cannot be reached is one line, and no failure). Prints {task, ticket,
+# stopped, removed, archive (null when nothing was archived), returned, branch, branch_deleted,
 # origin_branch}, origin_branch being what became of origin's ticket branch: deleted, kept, none
-# (origin had none) or unread (origin could not be read, or the delete failed). A failure
-# after the checks leaves it half returned: fix the cause and run it again.
+# (origin had none) or unread (origin could not be read, or the delete failed). A failure after the
+# checks leaves it half returned: fix the cause and run it again.
 # Refused, exit 1, before it reads or changes anything: a worker session (an AGENT_TEAM_ROLE but
 # coordinator; worker_refusal in bin/lib/team.sh), in every form; --help still answers.
 set -euo pipefail
@@ -598,8 +596,8 @@ if [[ -n $ticket ]]; then
   deadline=$((SECONDS + idle_seconds))
   while :; do
     live_sessions
-    live=$(ledger_jq '[.[] as $s | live_session($s; $sessions) | select(. != null)
-      | {session: $s, name, busy: (.status == "busy")}]' -c --argjson sessions "$LIVE_SESSIONS" \
+    live=$(ledger_jq '$sessions_f[0] as $sessions | [.[] as $s | live_session($s; $sessions) | select(. != null)
+      | {session: $s, name, busy: (.status == "busy")}]' -c --slurpfile sessions_f <(printf '%s\n' "$LIVE_SESSIONS") \
       < <(jq -cn '$ARGS.positional' --args "${ticket_sessions[@]}"))
     busy=$(jq -r 'map(select(.busy)) | first | values | "\(.name // "session") \(.session)"' <<<"$live")
     [[ -n $busy ]] || break
@@ -656,12 +654,12 @@ ops_listed=$(claude agents --json --all | jq -ce --arg name "$task-ops" 'select(
   die "cannot read the session list (claude agents --json --all)"
 # Each session of the task's launch events, ops marking an ops session's (its launch's role, its
 # name or its listing), which the close never stops or removes itself.
-sessions=$(ledger_jq 'reduce (.[] | select(.event == "launch" and (.session | type) == "string" and .session != "")) as $l
+sessions=$(ledger_jq '$sessions_f[0] as $sessions | $ops_f[0] as $ops | reduce (.[] | select(.event == "launch" and (.session | type) == "string" and .session != "")) as $l
     ([]; if any(.[]; .session == $l.session) then . else . + [{session: $l.session, role: $l.role}] end)
   | map(live_session(.session; $sessions) as $live
     | {session, id: $live.id, name: $live.name, live: ($live != null), busy: ($live.status == "busy"),
       ops: (.role == "ops" or $live.name == $name or live_session(.session; $ops) != null)})' \
-  -c --argjson sessions "$LIVE_SESSIONS" --argjson ops "$ops_listed" --arg name "$task-ops" <<<"$events")
+  -c --slurpfile sessions_f <(printf '%s\n' "$LIVE_SESSIONS") --slurpfile ops_f <(printf '%s\n' "$ops_listed") --arg name "$task-ops" <<<"$events")
 if [[ -z $stop_busy ]]; then
   while IFS= read -r line; do
     problems+=("$line is busy")

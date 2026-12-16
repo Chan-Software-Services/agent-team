@@ -202,12 +202,13 @@ push none dev"
   assert_equal "$(stub_calls gh)" ""
   assert_equal "$(team_tip)" "$before"
 
-  # Gone from the start: origin cannot be asked for the lease, and nothing changes.
+  # Gone from the start: origin cannot be asked for the lease, which is a refused login (exit 1), not
+  # an unreachable origin (exit 75), and nothing changes.
   local head
   head=$(git -C "${TEAM_HOME:?}" rev-parse HEAD)
   rm "$STUB_CALLS/records-logins"
-  run_bin -75 --separate-stderr team-checkpoint --force
-  assert_contains "$stderr" "$no_login"
+  run_bin -1 --separate-stderr team-checkpoint --force
+  assert_contains "$stderr" "the records login was refused (git ls-remote: $no_login); nothing changed; team-doctor names what to fix"
   assert_equal "$(records_logins)" "ls-remote none lease"
   assert_equal "$(stub_calls gh)" ""
   assert_equal "$(git -C "${TEAM_HOME:?}" rev-parse HEAD)" "$head"
@@ -239,10 +240,10 @@ push records-login dev"
     assert_contains "$stderr" "cannot push dev: $no_login"
     assert_equal "$(records_logins)" "ls-remote records-login lease
 push none dev"
-    # Gone from the start, so the lease check is.
+    # Gone from the start, so the lease check is, and that is a refused login.
     rm "$STUB_CALLS/records-logins"
-    run_bin -75 --separate-stderr team-checkpoint --force
-    assert_contains "$stderr" "$no_login"
+    run_bin -1 --separate-stderr team-checkpoint --force
+    assert_contains "$stderr" "the records login was refused (git ls-remote: $no_login)"
     assert_equal "$(records_logins)" "ls-remote none lease"
     assert_equal "$(stub_calls askpass)" ""
   done
@@ -511,7 +512,7 @@ T4 home: archived .scratch/task to tasks/T4/scratch"
   [[ ! -e $state/last-checkpoint ]]
 }
 
-@test "a worktree whose project is gone from the registry is skipped as missing, with no git run in it, and the next task still runs" {
+@test "a worktree on disk whose project is gone from the registry is skipped as no linked worktree of a registered project, not as missing, with no git run in it, and the next task still runs" {
   run_bin -0 team-open site feature feat work1 "Work 1"
   run_bin -0 team-open home feature feat work2 "Work 2"
   local site_wt=$HOME/slots/site/1 real_git
@@ -530,12 +531,23 @@ EOF
 
   run_bin -0 --separate-stderr team-checkpoint
   assert_equal "$stderr" ""
-  assert_contains "$output" "T1 site: skipped: $site_wt is missing"
+  assert_contains "$output" "T1 site: skipped: $site_wt is no linked worktree of a registered project's repository or of the code checkout's"
   assert_contains "$output" "T2 home: archived .scratch/task to tasks/T2/scratch"
   assert_contains "$output" "T2 home: pushed wip/home/T2"
   assert_contains "$output" "team home: committed"
   assert_equal "$(cat "$STUB_CALLS/git-in.log" 2>/dev/null)" ""
   run -1 git -C "${team_origin:?}" rev-parse -q --verify wip/site/T1
+}
+
+@test "a worktree the ledger records as a directory inside a worktree, not its root, is skipped as that, with no git run in it" {
+  run_bin -0 team-open home feature feat work "Work"
+  local wt=$HOME/slots/home/1
+  mkdir -p "$wt/sub"
+  sed -i "s#\"$wt\"#\"$wt/sub\"#g" "$TEAM_HOME/ledger.jsonl"
+  run_bin -0 --separate-stderr team-checkpoint
+  assert_equal "$stderr" ""
+  assert_contains "$output" "T1 home: skipped: $wt/sub is inside the worktree $wt, not its root"
+  run -1 git -C "${team_origin:?}" rev-parse -q --verify wip/home/T1
 }
 
 @test "a checkpoint of a worktree whose .git file names another git directory snapshots its real uncommitted change, its git directory taken from the repository's record" {

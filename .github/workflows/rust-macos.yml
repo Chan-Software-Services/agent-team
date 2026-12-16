@@ -18,8 +18,9 @@
 # pins and the comment checker by the lock's own command, each archive checked by its SHA-256, and
 # the toolchain rust-toolchain.toml pins.
 # It sets AGENT_TEAM_LIVE_LAUNCHD=1, so team-platform-macos runs its live cases, the contract
-# suite's and one that kills its job's process and waits for launchd to start it again, each of which
-# installs a job of a name unique to the run in the runner's launchd GUI domain and removes it.
+# suite's and two that kill their job's process and wait for launchd to start it again, each of
+# which installs a job of a name unique to the run in the runner's launchd GUI domain and removes
+# it.
 name: Rust on macOS
 
 on:

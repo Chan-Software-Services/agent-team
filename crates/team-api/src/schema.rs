@@ -9,20 +9,21 @@ use team_model::report::{Report, Verdict};
 use crate::verbs::route;
 use crate::wire::{
     API_VERSION, AdoptInboxAnswer, AnswerAskAnswer, AnswerAskRequest, AppendAnswer, AppendRequest,
-    AskAnswer, AskRequest, ConversationArchiveAnswer, ConversationArchiveRequest,
-    ConversationOpenAnswer, ConversationOpenRequest, DoorJobResult, DoorResultAnswer,
-    ErrorEnvelope, EventsQuery, FindingsListAnswer, FindingsRecordAnswer, FindingsRecordRequest,
-    FindingsTriageAnswer, FindingsTriageRequest, Hello, InboxAnswer, LeaseAnchorRequest,
-    LeaseAnswer, LeaseCheckAnswer, LeaseReleaseRequest, LeaseStatusAnswer, LeaseTakeRequest,
-    LogWordAnswer, LogWordRequest, MemoryApproveAnswer, MemoryApproveRequest, MemoryCollectAnswer,
-    MemoryCollectRequest, MemoryDropAnswer, MemoryDropRequest, MemoryListAnswer,
-    MemoryTicketAnswer, MemoryTicketRequest, NoticeJudgeAnswer, NoticeJudgeRequest,
-    NoticeListAnswer, OweAddAnswer, OweAddRequest, OweDoneAnswer, OweDoneRequest, OweRenewAnswer,
-    OweRenewRequest, PostAnswer, PostInboxAnswer, PostInboxRequest, PostRequest, QueueAmendRequest,
-    QueueAnswer, QueueApproveRequest, QueueChangeAnswer, QueueDropRequest, QueueProposeRequest,
-    QueueSetRequest, QueueTakeRequest, ReadWordAnswer, ReadWordRequest, ReportShowAnswer,
-    SessionsAnswer, Status, StreamFrame, UptakeAnswer, UptakeQuery, UptimeRunAnswer,
-    UptimeStatusAnswer,
+    AskAnswer, AskRequest, ConsultCheckAnswer, ConsultCheckRequest, ConsultListAnswer,
+    ConsultListQuery, ConsultRecordAnswer, ConsultRecordRequest, ConversationArchiveAnswer,
+    ConversationArchiveRequest, ConversationOpenAnswer, ConversationOpenRequest, DoorJobResult,
+    DoorResultAnswer, ErrorEnvelope, EventsQuery, FindingsListAnswer, FindingsRecordAnswer,
+    FindingsRecordRequest, FindingsTriageAnswer, FindingsTriageRequest, Hello, InboxAnswer,
+    LeaseAnchorRequest, LeaseAnswer, LeaseCheckAnswer, LeaseReleaseRequest, LeaseStatusAnswer,
+    LeaseTakeRequest, LogWordAnswer, LogWordRequest, MemoryApproveAnswer, MemoryApproveRequest,
+    MemoryCollectAnswer, MemoryCollectRequest, MemoryDropAnswer, MemoryDropRequest,
+    MemoryListAnswer, MemoryTicketAnswer, MemoryTicketRequest, NoticeJudgeAnswer,
+    NoticeJudgeRequest, NoticeListAnswer, OweAddAnswer, OweAddRequest, OweDoneAnswer,
+    OweDoneRequest, OweRenewAnswer, OweRenewRequest, PostAnswer, PostInboxAnswer, PostInboxRequest,
+    PostRequest, QueueAmendRequest, QueueAnswer, QueueApproveRequest, QueueChangeAnswer,
+    QueueDropRequest, QueueProposeRequest, QueueSetRequest, QueueTakeRequest, ReadWordAnswer,
+    ReadWordRequest, ReportShowAnswer, SessionsAnswer, Status, StreamFrame, UptakeAnswer,
+    UptakeQuery, UptimeRunAnswer, UptimeStatusAnswer,
 };
 
 pub const SCHEMA_FILE: &str = "crates/team-api/api-v1.schema.json";
@@ -231,6 +232,18 @@ fn types(verb: Verb, generator: &mut SchemaGenerator) -> (Option<Value>, Option<
         Verb::FindingsList => (
             None,
             Some(generator.subschema_for::<FindingsListAnswer>().to_value()),
+        ),
+        Verb::ConsultRecord => (
+            Some(generator.subschema_for::<ConsultRecordRequest>().to_value()),
+            Some(generator.subschema_for::<ConsultRecordAnswer>().to_value()),
+        ),
+        Verb::ConsultList => (
+            Some(generator.subschema_for::<ConsultListQuery>().to_value()),
+            Some(generator.subschema_for::<ConsultListAnswer>().to_value()),
+        ),
+        Verb::ConsultCheck => (
+            Some(generator.subschema_for::<ConsultCheckRequest>().to_value()),
+            Some(generator.subschema_for::<ConsultCheckAnswer>().to_value()),
         ),
         Verb::QueuePropose => (
             Some(generator.subschema_for::<QueueProposeRequest>().to_value()),

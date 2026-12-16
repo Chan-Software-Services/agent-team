@@ -42,7 +42,7 @@ section() {
 # only for a session that loads that toolkit, and a built-in MCP server's in
 # roles/servers/<server>/<role>.md, which it appends only for a session whose MCP config holds that
 # server; no cap here holds either.
-ROLE_CAPS="assistant 8175
+ROLE_CAPS="assistant 8161
 assistant-read 4476
 builder 3882
 ops 5735
@@ -63,7 +63,8 @@ topic 5858"
 # manual_lines: the manual's lines equal it, so a PR that adds a line removes one.
 manual_lines=119
 # manual_bytes: the manual's bytes are at most it, and it is set to them whenever they change.
-manual_bytes=29665
+# Daniel's word of 2026-12-15 (T830 Q2) raised it, from 29665, by the consult line of "Skills" alone.
+manual_bytes=29800
 # manual_slack: how far under manual_bytes the bytes may fall before the cap must follow them
 # down, so a reworded sentence needs no new constant and the cap never keeps room to grow into.
 manual_slack=100
@@ -212,17 +213,20 @@ manual_task_numbers() {
   assert_equal "${unnamed[*]}" ""
 }
 
-@test "the manual triggers exactly the plugin's skills, architecture-review, design-pause, handoff, level, recover-worker, resume, retro, stow, status-report and ui-intake" {
-  local skill
-  assert_equal "$(triggered_skills | paste -sd ' ')" "architecture-review design-pause handoff level recover-worker resume retro status-report stow ui-intake"
+@test "the manual triggers exactly the plugin's skills, architecture-review, design-pause, handoff, level, queue-review, recover-worker, resume, retro, stow, status-report and ui-intake, and the code's consult" {
+  local skill dir
+  assert_equal "$(triggered_skills | paste -sd ' ')" "architecture-review consult design-pause handoff level queue-review recover-worker resume retro status-report stow ui-intake"
   assert_equal "$(cd "$plugin/skills" && find . -mindepth 1 -maxdepth 1 -type d -printf '%P\n' | sort | paste -sd ' ')" \
-    "architecture-review design-pause handoff level recover-worker resume retro status-report stow ui-intake"
+    "architecture-review design-pause handoff level queue-review recover-worker resume retro status-report stow ui-intake"
   for skill in $(triggered_skills); do
+    # consult is the code's claude/ skill, which team-config apply installs; the rest are the plugin's.
+    dir=$plugin/skills
+    [[ $skill != consult ]] || dir=$REPO_ROOT/claude/skills
     # One line per trigger, so each stays a one-line pointer.
     assert_equal "$(grep -c "\`$skill\` skill" "$manual")" 1
-    assert_equal "$(sed -n '2s/^name: //p' "$plugin/skills/$skill/SKILL.md")" "$skill"
-    [[ $(sed -n '1p' "$plugin/skills/$skill/SKILL.md") == --- ]]
-    grep -q '^description: .' "$plugin/skills/$skill/SKILL.md"
+    assert_equal "$(sed -n '2s/^name: //p' "$dir/$skill/SKILL.md")" "$skill"
+    [[ $(sed -n '1p' "$dir/$skill/SKILL.md") == --- ]]
+    grep -q '^description: .' "$dir/$skill/SKILL.md"
   done
 }
 
@@ -1075,10 +1079,12 @@ retired_words='merge_with_plan|merge-preapprov|merge-standing|plan-time|standing
   assert_contains "$answer" '`team-assistant send spike --file <body> --task T<n>`'
   assert_contains "$answer" 'send `COORDINATOR H<n> spike` to `assistant`'
   assert_contains "$answer" '`team-topic open --daniel <their message id> --channel <its channel> --about <file> --project agent-team architecture-<slug> "<candidate title>"`'
-  # The assistant answers the hand-off only once the topic's report is filed, so the feature task
-  # opens after the grilling, from that report.
-  assert_contains "$answer" "a last line asking the assistant to answer \`H<n>\` only once the topic's report is filed, naming the path it is filed at"
-  assert_contains "$answer" "On its \`ASSISTANT ANSWER H<n>\`, whose answer names the topic's filed report, open the candidate's work"
+  # The assistant answers the hand-off once the topic's report is filed, so the feature task opens
+  # after the grilling, from that report; a pick that files none (Daniel's no, or a topic closed
+  # with --no-report) is answered saying so, and opens no task.
+  assert_contains "$answer" "a last line asking the assistant to answer \`H<n>\` once the topic's report is filed, naming the path it is filed at, or, when no report will be filed (Daniel's no, or the topic closed with \`--no-report\`), to answer saying so"
+  assert_contains "$answer" "On its \`ASSISTANT ANSWER H<n>\` naming the topic's filed report, open the candidate's work"
+  assert_contains "$answer" "an answer saying no report will be filed opens no task"
   assert_contains "$answer" '`team-open agent-team feature feat <slug> <title>`'
   assert_contains "$answer" 'propose `agent-team-adr-<slug>` with `team queue propose`'
   assert_contains "$answer" '`team-log T<n> architecture-schedule every_hours=<hours, 0 to stop> message=<id>`'
@@ -1213,7 +1219,7 @@ retired_words='merge_with_plan|merge-preapprov|merge-standing|plan-time|standing
   grep -qF "the snapshot's denials line" "$plugin/skills/status-report/SKILL.md"
 }
 
-@test "the manual writes a date or a merge as --after, keeps --waits for what no script sees, and looks at the old waits each Monday" {
+@test "the manual writes a date or a merge as --after, keeps --waits for what no script sees, and runs the queue-review skill when a review is due" {
   grep -qF '(a date or a merge is its `--after`, a research item `--path research`, `--waits` only what no script sees, as Daniel'"'"'s word, ended by `team queue amend <id> --waits=`), read with `team queue list`, `check` and `tasks/queue.md`,' "$manual"
   # The options it names are team queue propose's and amend's, and the reads are team queue's.
   "$REPO_ROOT/bin/team" queue propose --help | grep -qF '[--after <CONDITIONS>] [--waits <TEXT>]'
@@ -1221,9 +1227,26 @@ retired_words='merge_with_plan|merge-preapprov|merge-standing|plan-time|standing
   "$REPO_ROOT/bin/team" queue amend --help | grep -qF '[--waits <TEXT>]'
   "$REPO_ROOT/bin/team" queue list --help | grep -qF '  team queue list'
   "$REPO_ROOT/bin/team" queue check --help | grep -qF '  team queue check'
-  grep -qF 'each Monday after the week'"'"'s reset, look only at the waits `team queue waits` flags.' "$manual"
-  # The command it names is a form team queue has.
-  "$REPO_ROOT/bin/team" queue waits --help | grep -qxF '  team queue waits [--older <DAYS>] [--json]'
+  grep -qF '; a queue review is due (`team-sweep` says so): the `queue-review` skill.' "$manual"
+  # The command the skill runs is a form team queue has, and the old one is gone.
+  "$REPO_ROOT/bin/team" queue review --help | grep -qxF '  team queue review [--json] [--done] [--handoff <ID>]'
+  run "$REPO_ROOT/bin/team" queue waits --help
+  [ "$status" -ne 0 ]
+}
+
+@test "the queue-review skill names the review's forms, its hand-off and its record, each a form the scripts have" {
+  local skill=$plugin/skills/queue-review/SKILL.md
+  grep -qF '`team-open --queued` of one review-notes proposal takes every ready review-notes proposal of the project' "$skill"
+  grep -qF '# Queue review <YYYY-MM-DD>' "$skill"
+  grep -qF '## Waits on you' "$skill"
+  grep -qF '`team-assistant send walkthrough --file <list>`' "$skill"
+  grep -qF '`COORDINATOR H<n> walkthrough`' "$skill"
+  grep -qF '`team queue review --done --handoff H<n>`' "$skill"
+  grep -qF '`team post --coordinator --file <line>`' "$skill"
+  # The flags it runs are team queue review's.
+  "$REPO_ROOT/bin/team" queue review --help | grep -qxF '  team queue review [--json] [--done] [--handoff <ID>]'
+  # The hand-off kind is one the coordinator sends.
+  grep -qF 'walkthrough (guide Daniel through steps' "$REPO_ROOT/bin/team-assistant"
 }
 
 @test "the manual and the status-report skill keep the waiting list in waiting.md, post it fresh, and route a reply by number" {
@@ -1248,7 +1271,7 @@ retired_words='merge_with_plan|merge-preapprov|merge-standing|plan-time|standing
   # The commands those lines name are team inbox's and team answer's forms.
   "$REPO_ROOT/bin/team" inbox --help | grep -qF -- '--item <N>'
   "$REPO_ROOT/bin/team" inbox --help | grep -qF -- '--post'
-  "$REPO_ROOT/bin/team" answer --help=full | grep -qF -- 'or <message> with --item'
+  "$REPO_ROOT/bin/team" answer --help=full | grep -qF -- 'or <message id> with --item'
 }
 
 @test "no doc, prompt, skill or script names the Waiting on you message" {

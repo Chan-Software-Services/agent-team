@@ -125,8 +125,9 @@ def review_sent_back:
 
 # The notes a logged review queues for its task's review-notes follow-up, each {n, scope, design},
 # as a stream: its change numbers, then its before ones, less its sent_back, which a pass has none
-# of; design is true for a note its design lists, one that names a design smell, for the
-# architecture review. team-next runs team findings record for a review with any, which records them.
+# of; design is true for a note its design lists, one that names a design smell, which is held for
+# the architecture review where the project's design_watch is true. team-next runs team findings
+# record for a review with any, which records them.
 def queued_notes:
   def numbered($scope): arrays | .[] | tonumber? | {n: ., $scope};
   [.sent_back | numbered("") | .n] as $back
@@ -1635,7 +1636,7 @@ def pr_review_project($events):
 # head followed so far (team-catch-up logs from as the reviewed head, so a second catch-up names
 # the passed head again; reviewed_head's rule, forward), else reviewed; state the outcome of the
 # latest ci of head on the PR logged after the pass and that catch-up (passed, failed,
-# infrastructure or pending), waiting when none, and waiting again after a failed one once a
+# infrastructure, pending or conflict), waiting when none, and waiting again after a failed one once a
 # builder's done follows it with no pr of the PR at another head between them (the round's
 # answer on the same head: a rerun that passed); since the
 # ts of the latest of the pass, that catch-up, each ci and ci-rerun of head on the PR logged after
@@ -2698,7 +2699,7 @@ def sweep($sessions; $plan; $activity; $own; $health; $self; $landing; $queued; 
     + [$health | health_findings];
 
 # The findings team-sweep adds after sweep's, from the views it reads beside the ledger: team queue
-# list --json's object ($queue), its findings (queue-ready, queue) as team queue made them, then
+# list --json's object ($queue), its findings (queue-ready, queue, queue-review-due) as team queue made them, then
 # team-current check --json's ($current), one current-stale finding naming each item whose task
 # closed, and each until item on a task T<m> merged that closed with no merge (its closed entry's
 # task being T<m>), counting items by id, so an item with both entries is one, then team-current due --json's for the coordinator's list ($due), one current-due finding

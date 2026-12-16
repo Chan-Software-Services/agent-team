@@ -203,7 +203,9 @@
 # over teamd's socket, teamd taking each report as its sender's launch's (on T0, which is no task,
 # the tool is listed and every report refused); a topic session's holds
 # none. A planner's, builder's or reviewer's also holds "codegraph", CodeGraph's read-only server
-# (codegraph serve --mcp, always loaded, telemetry off), when its worktree holds
+# (codegraph serve --mcp, run by /bin/sh in the worktree as the npm package's bundled launcher when
+# PATH's codegraph is its npm-shim.js, else as the found program; always loaded, telemetry and its
+# liveness watchdogs off, a 120-second limit on each call), when its worktree holds
 # .codegraph/codegraph.db, PATH finds codegraph and the index step below did not fail, so
 # codegraph_explore, which worker.json allows, is in its tools. Before the render, in a worktree with
 # a .codegraph/ directory and with codegraph on PATH, the launch builds or syncs that index by the
@@ -216,25 +218,25 @@
 # the role's write set, which bin/lib/confine-writes names and this launch fixes, resolving the
 # session's name for chrome-devtools-axi's session directory, the team home's tasks/<task>/ui, and
 # each other open worktree's task directory as the ledger names them now, so one opened later is
-# not in a running planner's set. A builder of a
-# project whose registry entry says confine = "on", and each of T0's, runs every shell command
-# where the kernel refuses a delete or rename outside the session's roots; the key is the builders'
-# switch. Both are fixed at this launch: bin/lib/confine-session writes the session's directory,
-# ~/.config/agent-team/confine/<task>/<the stem below>/, holding session.json, the roots (the
-# worktree's real path, its common git directory as its repository's record gives it, the session
-# tmp /tmp/agent-team-<task>, the team home among the directories no root may be in), a write-confined
-# session's role, write set and env, and the program bash, and the settings' env names that program
-# as CLAUDE_CODE_SHELL and CLAUDE_CODE_SHELL_PREFIX, so no shell runs before the domain and no
-# later call asks the environment or the worktree's own files for a root; a refusal of
-# confine-session ends the launch with its text. The env also holds RUSTUP_AUTO_INSTALL "0", so a
-# missing Rust toolchain fails instead of downloading into ~/.rustup, which is no root, and for a
-# write-confined session CLAUDE_CODE_TMPDIR, the session tmp, where Claude Code writes each call's
-# working directory file, and CHROME_DEVTOOLS_AXI_MCP_PATH, the session directory's
-# chrome-devtools-mcp.mjs, which starts the server settings/worker.json names with the session tmp
-# as its TMPDIR. Once claude --bg has printed the session's id, confine-session job records its job
-# tmp, ~/.claude/jobs/<id>/tmp, as a root; when that fails the launch stands, with a warning that
-# its commands cannot remove or rename there. A builder with "off" or no key has an env holding
-# none of them and no directory written, and ops, which has no shell, never has either. The roles'
+# not in a running planner's set. A builder of a project whose registry entry says confine = "on",
+# and each of T0's, runs every shell command where the kernel refuses a delete or rename outside
+# the session's roots; the key is the builders' switch. Both are fixed at this launch:
+# bin/lib/confine-session writes the session's directory, ~/.config/agent-team/confine/<task>/<the
+# stem below>/, holding session.json, the roots (the worktree's real path, its common git
+# directory as its repository's record gives it, the session tmp /tmp/agent-team-<task>, the team
+# home among the directories no root may be in), a write-confined session's role, write set and
+# env, and the program bash, and the settings' env names that program as CLAUDE_CODE_SHELL and
+# CLAUDE_CODE_SHELL_PREFIX, so no shell runs before the domain and no later call asks the
+# environment or the worktree's own files for a root; a refusal of confine-session ends the launch
+# with its text. The env also holds RUSTUP_AUTO_INSTALL "0", so a missing Rust toolchain fails
+# instead of downloading into ~/.rustup, which is no root, and for a write-confined session
+# CLAUDE_CODE_TMPDIR, the session tmp, where Claude Code writes each call's working directory
+# file, and CHROME_DEVTOOLS_AXI_MCP_PATH, the session directory's chrome-devtools-mcp.mjs, which
+# starts the server settings/worker.json names with the session tmp as its TMPDIR. Once claude
+# --bg has printed the session's id, confine-session job records its job tmp,
+# ~/.claude/jobs/<id>/tmp, as a root; when that fails the launch stands, with a warning that its
+# commands cannot remove or rename there. A builder with "off" or no key has an env holding none
+# of them and no directory written, and ops, which has no shell, never has either. The roles'
 # hooks are in exec form (a command with "args"), which Claude Code runs without the prefix.
 # The merged settings and MCP config are generated into tasks/<task>/ (gitignored), as
 # settings.<role>.<project>.json and mcp.<role>.<project>.json for a planner, builder, reviewer or
@@ -253,15 +255,20 @@
 # which private ("a and b are public, so whatever reaches them is published; c is private"), and
 # @PROJECT_BASES@ each base branch and its projects ("dev for a and b, and main for c"), a project
 # named by its repository's name; a registry that cannot be read refuses the launch.
+# The env of a planner, builder or reviewer session of a task other than T0, on a project whose
+# registry entry has a stack block, also holds TEAM_OWNER "agent-team", TEAM_TASK the task, TEAM_KIND
+# "dev" and TEAM_WORKTREE the worktree's root as its repository's record names it, the labels
+# team-stack up puts on the task's stack, so a project compose wrapper run by hand in the session
+# renders the same labels and recreates nothing; TEAM_EXPIRES is never set.
 #
 # The coordinator toolkit is claude-coordinator's alone, never a worker's, and the frontend toolkit
 # Daniel's own sessions', since it attaches to their one Agent Chrome window, so either is a
 # malformed command line (exit 2). By Daniel's decision (D1 of T216's report, 2026-11-04), a walk's
 # planner reads that window only by team-ui --capture (capture_refusal in bin/lib/team.sh), never
 # with this toolkit's MCP server. Production toolkits (prod-*, which takes prod-mongo too, and
-# vercel-read) are for the ops role only (exit 1). toolkit_refusal in bin/lib/team.sh holds that
-# list, which team-load-check reads too. The ops role needs prod-read, vercel-read or prod-mongo,
-# in one of the sets team-load-check's ops form takes: prod-read, alone or with prod-write;
+# vercel-read) are for the ops role only (exit 1). The design toolkit is for the builder role only.
+# toolkit_refusal in bin/lib/team.sh holds that list, which team-load-check and team-next read too.
+# The ops role needs prod-read, vercel-read or prod-mongo, in one of the sets team-load-check's ops form takes: prod-read, alone or with prod-write;
 # vercel-read, alone or with prod-read; prod-mongo, alone, with prod-read, or with prod-read and
 # prod-write (so prod-write comes only beside prod-read, and neither prod-write nor prod-mongo
 # beside vercel-read). It also needs --request, and is refused while any T<n>-ops session is listed
@@ -479,6 +486,9 @@ if ! worktree_git_dir "$worktree"; then
 fi
 why=$(worktree_git_refusal "$worktree")
 [[ -z $why ]] || die "$why, so no session starts there"
+# The worktree's root as the repository's record names it: the value team-stack labels a new
+# stack's worktree with, which the session's TEAM_WORKTREE below must equal.
+record_root=$WORKTREE_ROOT
 common_dir=$(<"$WORKTREE_GIT_DIR/commondir") || die "$WORKTREE_GIT_DIR has no commondir file, so no session starts there"
 [[ $common_dir == /* ]] || common_dir=$WORKTREE_GIT_DIR/$common_dir
 common_dir=$(realpath -e -- "$common_dir") || die "$WORKTREE_GIT_DIR/commondir names no directory, so no session starts there"
@@ -942,8 +952,8 @@ if [[ $task != T0 ]]; then
         else
           stop_finished "$session" "$worker"
         fi
-      done < <(ledger_jq 'launch_states($sessions)[] | [.session, .role, .state, .worktree, .handed_on] | @tsv' -r \
-        --argjson sessions "$LIVE_SESSIONS" <<<"$finished")
+      done < <(ledger_jq '$sessions_f[0] as $sessions | launch_states($sessions)[] | [.session, .role, .state, .worktree, .handed_on] | @tsv' -r \
+        --slurpfile sessions_f <(printf '%s\n' "$LIVE_SESSIONS") <<<"$finished")
       deadline=$(($(now_us) + IDLE_SECONDS * 1000000))
       while ((${#waiting[@]})); do
         left_us=$((deadline - $(now_us)))
@@ -964,8 +974,8 @@ if [[ $task != T0 ]]; then
         declare -A now_state=()
         while IFS=$'\t' read -r session state; do
           now_state[$session]=$state
-        done < <(ledger_jq 'launch_states($sessions)[] | [.session, .state] | @tsv' -r \
-          --argjson sessions "$LIVE_SESSIONS" <<<"$finished")
+        done < <(ledger_jq '$sessions_f[0] as $sessions | launch_states($sessions)[] | [.session, .state] | @tsv' -r \
+          --slurpfile sessions_f <(printf '%s\n' "$LIVE_SESSIONS") <<<"$finished")
         still=()
         for session in "${waiting[@]}"; do
           worker=${waiting_role[$session]}
@@ -1103,13 +1113,25 @@ if [[ $confine == writes || $confine == on ]]; then
   shell_program=$("$code/bin/lib/confine-session" "${session_args[@]}") || exit 1
 fi
 
+# The labels of a team stack, in the env of a planner's, builder's or reviewer's shells when the
+# launch's project has a stack block and the task is not T0, so a compose call the session makes
+# by hand renders the labels team-stack up gave and recreates nothing (see the header).
+stack_env='{}'
+if [[ $task != T0 && -n $launch_project && $role =~ ^(planner|builder|reviewer)$ ]]; then
+  project_json=$(team_project "$launch_project") || exit 1
+  if jq -e '.stack | type == "object"' <<<"$project_json" >/dev/null; then
+    stack_env=$(jq -cn --arg task "$task" --arg worktree "$record_root" \
+      '{TEAM_OWNER: "agent-team", TEAM_TASK: $task, TEAM_KIND: "dev", TEAM_WORKTREE: $worktree}')
+  fi
+fi
+
 # Role settings layered on the shared worker settings (layered in bin/lib/role-settings.jq). On
 # the worker login, env gains its variables and autoMode.environment its line, after the
 # placeholders are filled. T0's planner, builder and reviewer get Remote Control off (see the
 # header).
 settings=$taskdir/settings.$stem.json
 jq -s -L "$TEAM_LIB" --arg code "$code" --arg task "$task" --arg taskdir "$taskdir" --arg worktree "$worktree" --arg role "$role" --arg session "$name" --argjson facts "$facts" \
-  --arg memory "$memory" --arg shell_program "$shell_program" --argjson write_env "$write_env" \
+  --arg memory "$memory" --arg shell_program "$shell_program" --argjson write_env "$write_env" --argjson stack_env "$stack_env" \
   --arg subagent_model "$subagent_model" --arg subagent_effort "$subagent_effort" \
   --argjson login_env "$login_env" --arg login_line "$login_line" 'include "role-settings";
   layered(.[0]; .[1])
@@ -1118,6 +1140,7 @@ jq -s -L "$TEAM_LIB" --arg code "$code" --arg task "$task" --arg taskdir "$taskd
   | if $memory != "" then .autoMemoryDirectory = $memory else . end
   | if $shell_program != "" then .env += {CLAUDE_CODE_SHELL: $shell_program, CLAUDE_CODE_SHELL_PREFIX: $shell_program, RUSTUP_AUTO_INSTALL: "0"} else . end
   | .env += $write_env
+  | .env += $stack_env
   | if $subagent_model != "" then .env += {CLAUDE_CODE_SUBAGENT_MODEL: $subagent_model} else . end
   | if $subagent_effort != "" then .env += {CLAUDE_CODE_SUBAGENT_EFFORT: $subagent_effort} else . end
   | '"$substitute"'

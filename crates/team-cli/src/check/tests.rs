@@ -69,13 +69,14 @@ fn a_bash_function_is_found_by_its_line_with_or_without_the_function_word() {
 fn a_jq_def_is_found_by_its_line_with_or_without_arguments() {
     let (_dir, tree) = checkout(&[(
         "bin/lib/a.jq",
-        "def holds: 1;\ndef with_args(a; $b): a;\n  . as $x | def inner: 2; inner\n# def commented: 3\ndef holds_not: 4;\n",
+        "def holds: 1;\ndef with_args(a; $b): a;\n  . as $x | def inner: 2; inner\n# def commented: 3\ndef holds_not: 4;\n  xdef glued: 5;\n",
     )]);
     for symbol in ["holds", "with_args", "inner", "holds_not"] {
         assert!(tree.has_symbol("bin/lib/a.jq", symbol), "{symbol}");
     }
     assert!(!tree.has_symbol("bin/lib/a.jq", "hold"));
     assert!(!tree.has_symbol("bin/lib/a.jq", "other"));
+    assert!(!tree.has_symbol("bin/lib/a.jq", "glued"));
 }
 
 #[test]

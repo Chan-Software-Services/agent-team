@@ -21,7 +21,8 @@ use team_platform::{Environment, Platform};
 pub const READABILITY: &str = "servers/node_modules/@mozilla/readability/package.json";
 pub const LINKEDOM: &str = "servers/node_modules/linkedom/package.json";
 
-pub const SPOKEN: &str = " Start with a square sheet.\n Fold it in half.\n";
+pub const SPOKEN: &str = "\n[00:00:00.000 --> 00:00:02.480]   Start with a square sheet.\n[00:00:12.640 --> 00:00:14.000]   Fold it in half.\n";
+pub const HEARD: &str = "0:00 Start with a square sheet.\n0:12 Fold it in half.";
 pub const A_SECOND: u64 = 32_000;
 pub const WAV_HEADER: u64 = 44;
 pub const YT_DLP_FLAGS: [&str; 11] = [
@@ -160,8 +161,8 @@ pub fn programs(stages: &[Stage]) -> Vec<&str> {
         .collect()
 }
 
-pub fn missing(fetched: &Fetched) -> Vec<&'static str> {
-    fetched.missing.iter().map(|part| part.sentence()).collect()
+pub fn missing(fetched: &Fetched) -> Vec<String> {
+    fetched.missing.iter().map(ToString::to_string).collect()
 }
 
 pub fn probed() -> Recorded {
@@ -177,4 +178,24 @@ pub fn converted(number: usize, seconds: u64) -> Recorded {
 
 pub fn spoken(words: &str) -> Recorded {
     Recorded::printing(words)
+}
+
+pub fn still(width: usize, height: usize, colour: [u8; 3]) -> Recorded {
+    let header = format!("P6\n{width} {height}\n255\n").into_bytes();
+    Recorded::printing([header, colour.repeat(width * height)].concat())
+}
+
+pub fn readings(fifths: u64, background: &str, changes: &[(u64, &str)]) -> Recorded {
+    let lines = (0..fifths).map(|frame| {
+        let time = match frame % 5 {
+            0 => (frame / 5).to_string(),
+            part => format!("{}.{}", frame / 5, part * 2),
+        };
+        let score = changes
+            .iter()
+            .find(|(at, _)| *at == frame)
+            .map_or(background, |(_, score)| score);
+        format!("frame:{frame:<4} pts:{frame:<7} pts_time:{time}\nlavfi.scene_score={score}\n")
+    });
+    Recorded::printing(lines.collect::<String>())
 }

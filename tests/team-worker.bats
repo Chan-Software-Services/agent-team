@@ -225,6 +225,43 @@ run_fake() {
   assert_equal "$(launches)" ""
 }
 
+design_refusal="team-worker: toolkit 'design' is for the builder role only: Anthropic's frontend-design skill, for a builder of a new screen"
+
+@test "the design toolkit is the builder's alone: a planner, a reviewer or an ops session is refused, with nothing started or logged" {
+  open_task T7
+  local role
+  for role in planner reviewer ops; do
+    run_bin -1 team-worker T7 "$role" "$wt1" --toolkit browser --toolkit design -- go
+    assert_equal "$output" "$design_refusal"
+  done
+  # The load check's T0 judges it as any other task does.
+  run_bin -1 team-worker T0 planner "$wt1" --toolkit design -- go
+  assert_equal "$output" "$design_refusal"
+  assert_equal "$(stub_calls claude)" ""
+  assert_equal "$(launches)" ""
+}
+
+@test "a builder gets the design toolkit beside browser in a project that lists both, with both plugin directories and no MCP server, and is logged with both" {
+  open_task T7
+  sed -i 's/^toolkits = \["prod-read", /toolkits = ["design", "prod-read", /' "$TEAM_HOME/projects.toml"
+  run_bin -0 team-worker T7 builder "$wt1" --toolkit browser --toolkit design -- go
+  assert_equal "$(bg_calls | jq -c '[index("--plugin-dir") as $i | .[$i:$i + 4]]')" \
+    "$(jq -cn --arg k "$REPO_ROOT/toolkits" '[["--plugin-dir", "\($k)/browser", "--plugin-dir", "\($k)/design"]]')"
+  assert_equal "$(jq -cS 'del(.mcpServers.team)' "$(generated mcp builder)")" '{"mcpServers":{}}'
+  assert_equal "$(launches | jq -c .toolkits)" '["browser","design"]'
+}
+
+@test "a project that lists only browser refuses the design toolkit to its builder as any unlisted toolkit, and the load check's T0 takes it unlisted" {
+  open_task T7
+  sed -i 's/^toolkits = .*$/toolkits = ["browser"]/' "$TEAM_HOME/projects.toml"
+  run_bin -1 team-worker T7 builder "$wt1" --toolkit browser --toolkit design -- go
+  assert_equal "$output" "team-worker: toolkit 'design' is not one of proj's toolkits in projects.toml (browser): a new toolkit for a project takes Daniel's yes, then its name in that project's toolkits line in projects.toml"
+  assert_equal "$(stub_calls claude)" ""
+  assert_equal "$(launches)" ""
+  run_bin -0 team-worker T0 builder "$wt1" --toolkit browser --toolkit design -- go
+  assert_equal "$(bg_calls | jq -c '[index("--plugin-dir") as $i | .[$i:$i + 4] | map(split("/")[-1])]')" '[["--plugin-dir","browser","--plugin-dir","design"]]'
+}
+
 @test "a task with no Discord thread is refused" {
   run_bin -1 team-worker T7 builder "$wt1" -- go
   assert_contains "$output" "T7 has no Discord thread; open one first with team-thread"
@@ -366,10 +403,11 @@ index_worktree() {
 }
 
 # codegraph_server <worktree>: the codegraph server team render-config mcp gives a launch in
-# <worktree>, the stub on PATH its command.
+# <worktree>: /bin/sh running, in <worktree>, the stub on PATH (no npm shim, so the found program).
 codegraph_server() {
-  jq -cn --arg cg "$BATS_TEST_TMPDIR/stubs/codegraph" --arg wt "$(realpath "$1")" '{command: $cg,
-    args: ["serve", "--mcp", "--path", $wt, "--no-telemetry"], env: {CODEGRAPH_TELEMETRY: "0", DO_NOT_TRACK: "1"},
+  jq -cn --arg cg "$BATS_TEST_TMPDIR/stubs/codegraph" --arg wt "$(realpath "$1")" '{command: "/bin/sh",
+    args: ["-c", "cd -- \"$1\" && exec \"$2\" serve --mcp --path \"$1\" --no-telemetry", "codegraph-serve", $wt, $cg],
+    env: {CODEGRAPH_TELEMETRY: "0", DO_NOT_TRACK: "1", CODEGRAPH_NO_WATCHDOG: "1"}, timeout: 120000,
     alwaysLoad: true}'
 }
 
@@ -1033,6 +1071,23 @@ code_worktree() {
     assert_equal "$(jq -c '[.autoMode.environment[] | select(test("@[A-Z_]+@"))]' "$settings")" '[]'
     assert_equal "$(jq '.autoMode.environment | length' "$settings")" \
       "$(jq '.autoMode.environment | length' "$REPO_ROOT/settings/worker.json")"
+  done
+}
+
+@test "a launched reviewer's and planner's settings carry the five-minute prompt cache, the others' the one-hour" {
+  open_task T7
+  ops_stub
+  local role
+  for role in planner builder reviewer ops; do
+    if [[ $role == ops ]]; then
+      run_bin -0 team-worker T7 ops "$wt1" --toolkit prod-read --request "$(ops_request "$OPS_COORDINATOR")" -- go
+    else
+      run_bin -0 team-worker T7 "$role" "$wt1" -- go
+    fi
+    case $role in
+      planner | reviewer) assert_equal "$(jq -c .promptCacheTtl "$(generated settings "$role")")" '"5m"' ;;
+      *) assert_equal "$(jq -c .promptCacheTtl "$(generated settings "$role")")" '"1h"' ;;
+    esac
   done
 }
 
@@ -2199,7 +2254,7 @@ write_confined() {
   [[ $1 == topic ]] || env=$(jq -cn --arg tmp "$tmp" --arg home "$HOME" '{XDG_CACHE_HOME: "\($tmp)/cache",
     npm_config_cache: "\($tmp)/cache/npm", npm_config_store_dir: "\($tmp)/cache/pnpm-store", GOMODCACHE: "\($tmp)/cache/go-mod",
     CARGO_HOME: "\($tmp)/cache/cargo", PIP_CACHE_DIR: "\($tmp)/cache/pip", UV_CACHE_DIR: "\($tmp)/cache/uv", RUSTC_WRAPPER: "",
-    CODEGRAPH_TELEMETRY: "0", DO_NOT_TRACK: "1", PLAYWRIGHT_BROWSERS_PATH: "\($home)/.cache/ms-playwright",
+    SCCACHE_SERVER_UDS: "\($tmp)/sccache.sock", CODEGRAPH_TELEMETRY: "0", DO_NOT_TRACK: "1", PLAYWRIGHT_BROWSERS_PATH: "\($home)/.cache/ms-playwright",
     RUSTUP_HOME: "\($home)/.rustup"}')
   assert_equal "$(jq -c '[.role, .writes, .env // {}]' "$dir/session.json")" "$(jq -cn --arg role "$1" --argjson writes "$3" \
     --argjson env "$env" '[$role, $writes, $env]')"
@@ -4608,4 +4663,54 @@ arms() {
   hold_lease home-pc >/dev/null
   run_bin -0 team-worker T7 reviewer "$wt1" -- Review it
   assert_equal "$(bg_windows)" $'["250k"]\n[]'
+}
+
+# stack_block: proj's registry entry gains a stack block, as a project the team runs stacks of has.
+stack_block() {
+  cat >>"$TEAM_HOME/projects.toml" <<'TOML'
+
+[proj.stack]
+compose = "scripts/compose.sh"
+seed = "scripts/seed.sh"
+log_services = ["web"]
+TOML
+}
+
+# stack_labels <settings file>: the TEAM_ variables of the file's env, as one JSON object.
+stack_labels() {
+  jq -c '.env | with_entries(select(.key | startswith("TEAM_")))' "$1"
+}
+
+@test "a planner's, builder's, ticket builder's and reviewer's shells carry the labels team-stack up gives the task's stack, on a project with a stack block" {
+  stack_block
+  open_task T7
+  local role want
+  want=$(jq -cn --arg wt "$wt1" '{TEAM_OWNER: "agent-team", TEAM_TASK: "T7", TEAM_KIND: "dev", TEAM_WORKTREE: $wt}')
+  for role in planner builder reviewer; do
+    run_bin -0 team-worker T7 "$role" "$wt1" -- go
+    assert_equal "$(stack_labels "$(generated settings "$role")")" "$want"
+  done
+  ticket_worktree 03
+  run_bin -0 team-worker T7 builder "$twt" -- "Read your brief at $(build_brief 03)"
+  assert_equal "$(stack_labels "$TEAM_HOME/tasks/T7/settings.builder.proj--03.json")" \
+    "$(jq -cn --arg wt "$twt" '{TEAM_OWNER: "agent-team", TEAM_TASK: "T7", TEAM_KIND: "dev", TEAM_WORKTREE: $wt}')"
+}
+
+@test "the labels never include TEAM_EXPIRES, which team-stack up sets empty itself" {
+  stack_block
+  open_task T7
+  run_bin -0 team-worker T7 builder "$wt1" -- go
+  assert_equal "$(jq -c '.env | has("TEAM_EXPIRES")' "$(generated settings builder)")" false
+}
+
+@test "a project with no stack block, a topic session and T0 carry no stack labels" {
+  open_task T7
+  run_bin -0 team-worker T7 builder "$wt1" -- go
+  assert_equal "$(stack_labels "$(generated settings builder)")" "{}"
+  stack_block
+  run_bin -0 team-worker T0 builder "$wt1" -- go
+  assert_equal "$(stack_labels "$TEAM_HOME/tasks/T0/settings.builder.proj.json")" "{}"
+  open_topic T9
+  run_bin -0 team-worker T9 topic "$wt1" -- go
+  assert_equal "$(stack_labels "$TEAM_HOME/tasks/T9/settings.topic.proj.json")" "{}"
 }

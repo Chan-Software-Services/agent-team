@@ -140,19 +140,19 @@ pub struct Citation {
 }
 
 fn list_marker(line: &str) -> usize {
-    let indent = line.len() - line.trim_start().len();
-    let rest = &line[indent..];
+    let rest = line.trim_start();
+    let indent = line.len() - rest.len();
     if let Some(after) = ["- ", "* ", "+ "]
         .iter()
         .find_map(|marker| rest.strip_prefix(marker))
     {
         return line.len() - after.len();
     }
-    let digits = rest.chars().take_while(char::is_ascii_digit).count();
-    if digits > 0
-        && let Some(after) = rest[digits..]
+    let numbered = rest.trim_start_matches(|digit: char| digit.is_ascii_digit());
+    if numbered.len() < rest.len()
+        && let Some(after) = numbered
             .strip_prefix(". ")
-            .or_else(|| rest[digits..].strip_prefix(") "))
+            .or_else(|| numbered.strip_prefix(") "))
     {
         return line.len() - after.len();
     }
@@ -175,18 +175,18 @@ fn fence_of(line: &str) -> Option<(char, usize)> {
 fn without_code_spans(line: &str) -> String {
     let mut kept = String::new();
     let mut rest = line;
-    while let Some(open) = rest.find('`') {
-        kept.push_str(&rest[..open]);
-        let after = &rest[open..];
-        let run = after.chars().take_while(|next| *next == '`').count();
-        let ticks = &after[..run];
-        match after[run..].find(ticks) {
-            Some(close) => {
-                kept.push_str(&" ".repeat(run + close + run));
-                rest = &after[run + close + run..];
+    while let Some((before, opened)) = rest.split_once('`') {
+        kept.push_str(before);
+        let body = opened.trim_start_matches('`');
+        let run = opened.len() - body.len() + 1;
+        match body.split_once("`".repeat(run).as_str()) {
+            Some((inside, after)) => {
+                kept.push_str(&" ".repeat(run + inside.len() + run));
+                rest = after;
             }
             None => {
-                kept.push_str(after);
+                kept.push('`');
+                kept.push_str(opened);
                 rest = "";
             }
         }
@@ -214,24 +214,21 @@ pub fn citations(text: &str) -> Vec<Citation> {
         }
         let plain = without_code_spans(line);
         let start = list_marker(line);
-        let mut from = 0;
-        while let Some(at) = plain[from..].find("[R:") {
-            let open = from + at;
-            let Some(length) = plain[open..].find(']') else {
-                break;
-            };
-            let close = open + length;
+        let mut rest = plain.as_str();
+        while let Some((before, cited)) = rest.split_once("[R:")
+            && let Some((id, after)) = cited.split_once(']')
+        {
+            let starts_line = plain.len() - rest.len() + before.len() == start;
             found.push(Citation {
-                id: plain[open + 3..close].to_owned(),
+                id: id.to_owned(),
                 line: index + 1,
-                starts_line: open == start,
-                after: if open == start {
-                    line[close + 1..].trim().to_owned()
-                } else {
-                    String::new()
+                starts_line,
+                after: match line.get(line.len() - after.len()..) {
+                    Some(stated) if starts_line => stated.trim().to_owned(),
+                    _ => String::new(),
                 },
             });
-            from = close + 1;
+            rest = after;
         }
     }
     found

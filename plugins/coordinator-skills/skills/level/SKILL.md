@@ -9,6 +9,7 @@ The team runs at one of three levels, each a share of this machine: full (90%), 
 In manual mode the level holds until Daniel changes it; in automatic mode the heartbeat picks it from what Daniel's own programs use.
 `team-level` records each change in the team home's `level.jsonl`, so the level holds across restarts and handoffs.
 You stay up at every level, outside the share.
+The team's use counts its memory in RAM and in swap against a budget of RAM, so a team that has spilled into swap reads over budget and stows, and `team-level status` says how much of its use is swap.
 
 ## Daniel's word
 

@@ -36,6 +36,7 @@ pub const CATEGORIES: &[&str] = &[
     "ops.load-check",
     "topic",
     "topic.load-check",
+    "consultant",
 ];
 
 pub const TEMPLATES: &[(&str, &str)] = &[
@@ -74,17 +75,18 @@ pub const EFFORTS: &[&str] = &["low", "medium", "high", "xhigh", "max", "default
 pub const MODEL_FORM: &str =
     "opus, sonnet, haiku, fable or claude-<name>, each optionally with [1m], or default";
 
-const UNQUALIFIED_ROOTS: &[&str] = &["coordinator", "assistant"];
+const UNQUALIFIED_ROOTS: &[&str] = &["coordinator", "assistant", "consultant"];
+
+const UNLAUNCHED: &[&str] = &["consultant"];
 
 const QUALIFIERS: &[&str] = &["project", "path"];
 
 const MODELS: &[&str] = &["opus", "sonnet", "haiku", "fable"];
 
 pub fn roles() -> impl Iterator<Item = &'static str> {
-    CATEGORIES
-        .iter()
-        .copied()
-        .filter(|category| *category != "default" && !category.contains('.'))
+    CATEGORIES.iter().copied().filter(|category| {
+        *category != "default" && !category.contains('.') && !UNLAUNCHED.contains(category)
+    })
 }
 
 #[must_use]
@@ -179,15 +181,6 @@ impl Axis {
         Axis::ALL.into_iter().find(|axis| axis.field() == field)
     }
 
-    fn index(self) -> usize {
-        match self {
-            Axis::Model => 0,
-            Axis::Effort => 1,
-            Axis::SubagentModel => 2,
-            Axis::SubagentEffort => 3,
-        }
-    }
-
     fn is_model(self) -> bool {
         matches!(self, Axis::Model | Axis::SubagentModel)
     }
@@ -222,19 +215,56 @@ fn py_space(letter: char) -> bool {
     letter.is_whitespace() || ('\u{1c}'..='\u{1f}').contains(&letter)
 }
 
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+struct PerAxis<T> {
+    model: T,
+    effort: T,
+    subagent_model: T,
+    subagent_effort: T,
+}
+
+impl<T> PerAxis<T> {
+    fn from_fn(mut each: impl FnMut(Axis) -> T) -> Self {
+        Self {
+            model: each(Axis::Model),
+            effort: each(Axis::Effort),
+            subagent_model: each(Axis::SubagentModel),
+            subagent_effort: each(Axis::SubagentEffort),
+        }
+    }
+
+    fn get(&self, axis: Axis) -> &T {
+        match axis {
+            Axis::Model => &self.model,
+            Axis::Effort => &self.effort,
+            Axis::SubagentModel => &self.subagent_model,
+            Axis::SubagentEffort => &self.subagent_effort,
+        }
+    }
+
+    fn get_mut(&mut self, axis: Axis) -> &mut T {
+        match axis {
+            Axis::Model => &mut self.model,
+            Axis::Effort => &mut self.effort,
+            Axis::SubagentModel => &mut self.subagent_model,
+            Axis::SubagentEffort => &mut self.subagent_effort,
+        }
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Line {
     pub key: String,
     pub category: String,
     pub project: Option<String>,
     pub path: Option<String>,
-    values: [Option<String>; 4],
+    values: PerAxis<Option<String>>,
 }
 
 impl Line {
     #[must_use]
     pub fn value(&self, axis: Axis) -> Option<&str> {
-        self.values[axis.index()].as_deref()
+        self.values.get(axis).as_deref()
     }
 }
 
@@ -248,13 +278,13 @@ pub struct Picked {
 pub struct Resolved {
     pub category: String,
     pub present: bool,
-    picks: [Option<Picked>; 4],
+    picks: PerAxis<Option<Picked>>,
 }
 
 impl Resolved {
     #[must_use]
     pub fn pick(&self, axis: Axis) -> Option<&Picked> {
-        self.picks[axis.index()].as_ref()
+        self.picks.get(axis).as_ref()
     }
 
     #[must_use]
@@ -292,15 +322,12 @@ pub fn table(rows: &[Resolved]) -> String {
             shown(effort.map(|pick| pick.line.as_str())),
         ]);
     }
-    let widths: Vec<usize> = (0..5)
-        .map(|column| {
-            cells
-                .iter()
-                .map(|cell| cell[column].chars().count())
-                .max()
-                .unwrap_or(0)
-        })
-        .collect();
+    let mut widths = [0; 5];
+    for cell in &cells {
+        for (width, value) in widths.iter_mut().zip(cell) {
+            *width = (*width).max(value.chars().count());
+        }
+    }
     let mut out = Vec::new();
     for (index, cell) in cells.iter().enumerate() {
         let mut text = cell
@@ -429,8 +456,8 @@ fn parse_key(key: &str, names: &mut Names<'_>) -> Result<Parsed, String> {
     Ok((category.to_owned(), project, path))
 }
 
-fn value_problems(value: &Toml) -> (Vec<Problem>, [Option<String>; 4]) {
-    let mut values: [Option<String>; 4] = [None, None, None, None];
+fn value_problems(value: &Toml) -> (Vec<Problem>, PerAxis<Option<String>>) {
+    let mut values = PerAxis::default();
     let Toml::Table(held) = value else {
         return (
             vec![hard(
@@ -461,7 +488,7 @@ fn value_problems(value: &Toml) -> (Vec<Problem>, [Option<String>; 4]) {
                 EFFORTS.join(", ")
             )));
         } else {
-            values[axis.index()] = Some(text.clone());
+            *values.get_mut(axis) = Some(text.clone());
         }
     }
     if held.is_empty() {
@@ -586,7 +613,7 @@ impl Models {
             )
         };
         matching.sort_by_key(|line| std::cmp::Reverse(rank(line)));
-        let picks = Axis::ALL.map(|axis| {
+        let picks = PerAxis::from_fn(|axis| {
             matching.iter().find_map(|line| {
                 line.value(axis).map(|value| Picked {
                     value: value.to_owned(),

@@ -36,9 +36,11 @@
 # team-handoff, by hand), every worktree is taken, however long they take.
 #   1. A worktree that is missing, on another branch than its recorded one (a ticket worktree's
 #      ticket branch), or locked by a running git command (index.lock) is skipped with a line
-#      saying why; one that no registered project's repository (nor the code checkout's) records
-#      as a linked worktree, as when its project is gone from the registry, counts as missing,
-#      with no git run in it.
+#      saying why, and the checkpoint still exits 0; one on disk that no registered project's
+#      repository (nor the code checkout's) records as a linked worktree, as when its project is
+#      gone from the registry, is skipped as "<path> is no linked worktree of a registered
+#      project's repository or of the code checkout's", and one inside a worktree, not at its
+#      root, as "<path> is inside the worktree <root>, not its root", each with no git run in it.
 #   2. Its task directory is mirrored into tasks/T<n>/scratch/ (the project the task was opened
 #      in) or tasks/T<n>/scratch-<project>/ (one added later), a ticket worktree's into its task
 #      worktree's with --NN after it (scratch--03), as team-close does; a missing or
@@ -76,7 +78,7 @@
 # Then, in the team home, the ledger's lock held: commits every records path bin/lib/records lists
 # (the ledger, level.jsonl, sessions.jsonl, drills.jsonl, tasks/ with the scratch archives, plans,
 # briefs and their records and tasks/current.md or its removal, projects/, projects.toml,
-# models.toml, memory/, machine/, usage/, proposals/ and manual-steps.md), less what git ignores, as
+# models.toml, memory/, machine/, usage/, proposals/, consults/ and manual-steps.md), less what git ignores, as
 # "chore: checkpoint" on the branch checked out (dev), leaving whatever else is staged as it was,
 # and pushes the branch when it is ahead of origin's.
 # When that one commit fails (a path the team home's hook refuses: an image, an address at a
@@ -200,8 +202,12 @@ warn() {
 skip_reason() {
   local wt=$1 branch=$2 current
   why=''
-  if [[ ! -d $wt ]] || ! worktree_git_dir "$wt" || ! same_path "$WORKTREE_ROOT" "$wt"; then
+  if [[ ! -d $wt ]]; then
     why="$wt is missing"
+  elif ! worktree_git_dir "$wt"; then
+    why=$WORKTREE_GIT_WHY
+  elif ! same_path "$WORKTREE_ROOT" "$wt"; then
+    why="$wt is inside the worktree $WORKTREE_ROOT, not its root"
   elif ! current=$(wt_git "$wt" symbolic-ref -q --short HEAD); then
     why="$wt is on a detached HEAD, not $branch"
   elif [[ $current != "$branch" ]]; then

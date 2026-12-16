@@ -8,7 +8,7 @@ use team_api::door::{
     PlaceRole, PostJob, ReadSourceJob, SourceAnswer,
 };
 use team_api::wire::{AnswerAskAnswer, AnswerAskRequest, AskAnswer, AskRequest, PushDue};
-use team_core::door::{self, DEADLINE};
+use team_core::door::DEADLINE;
 use team_core::items;
 use team_core::items::owes::team_ask_key;
 use team_core::writer::Batched;
@@ -24,6 +24,7 @@ use team_model::lifecycle::{Status, TABLE};
 use team_model::verify::{self, Bound, ReadKind, Role, Since, SourceRead, Stage, WordContext};
 
 use crate::api::Shared;
+use crate::ask_consults;
 use crate::inbox;
 use crate::owes;
 use crate::posts::{
@@ -106,6 +107,8 @@ pub async fn ask(shared: Arc<Shared>, request: AskRequest) -> Result<AskAnswer, 
             file.display()
         )));
     }
+    let consulted = ask_consults::check(&shared, Some(&task), &id, &question, &events).await?;
+    question = consulted.text.clone();
     let script = match &request.script {
         None => None,
         Some(script) => {
@@ -133,23 +136,33 @@ pub async fn ask(shared: Arc<Shared>, request: AskRequest) -> Result<AskAnswer, 
         asked.insert("tickets".to_owned(), json!(request.tickets));
     }
     let asked_by = request.from.as_ref().map(|role| {
-        if ops {
-            json!({"task": task.as_str(), "event": "question", "role": role, "chars": question.chars().count()})
+        let mut line = Map::new();
+        line.insert("task".to_owned(), json!(task.as_str()));
+        line.insert("event".to_owned(), json!("question"));
+        line.insert("role".to_owned(), json!(role));
+        let (key, said) = if ops {
+            ("chars", json!(question.chars().count()))
         } else {
-            json!({"task": task.as_str(), "event": "question", "role": role, "text": question})
-        }
+            ("text", json!(question))
+        };
+        line.insert(key.to_owned(), said);
+        line
     });
     let checked: Vec<String> = asked_by
         .iter()
         .cloned()
-        .chain([Value::Object(asked.clone())])
-        .map(|mut line| {
-            line["ts"] = json!(now());
-            line.to_string()
-        })
+        .chain([asked.clone()])
+        .map(|line| stamped(line, &now()))
+        .chain(
+            ask_consults::lines(&consulted.cited, &now())
+                .iter()
+                .map(Value::to_string),
+        )
         .collect();
     ledger::check(WRITER, &checked.join("\n"))?;
-    let attachments = staged::attachments(&shared, &request.attach, HardLinks::Any).await?;
+    let mut attachments = staged::attachments(&shared, &request.attach, HardLinks::Any).await?;
+    let recorded = attachments.len();
+    attachments.extend(consulted.records);
     lease_refusal(&shared, POSTS).await?;
     let ping = items::ping(&task, conversation.id(), &line);
     let staged_question = Staged::write(&shared, format!("{question}\n").as_bytes())?;
@@ -202,15 +215,15 @@ pub async fn ask(shared: Arc<Shared>, request: AskRequest) -> Result<AskAnswer, 
     .await;
     let mut attached = Vec::new();
     if let Some(answer) = &posted.answer {
-        for image in &answer.attachments {
-            attached.push(json!({
-                "task": task.as_str(),
-                "event": "attachment-posted",
-                "conversation_kind": "task",
-                "conversation": conversation,
-                "message": image.message,
-                "file": image.name,
-            }));
+        for image in answer.attachments.iter().take(recorded) {
+            let mut line = Map::new();
+            line.insert("task".to_owned(), json!(task.as_str()));
+            line.insert("event".to_owned(), json!("attachment-posted"));
+            line.insert("conversation_kind".to_owned(), json!("task"));
+            line.insert("conversation".to_owned(), json!(conversation));
+            line.insert("message".to_owned(), json!(image.message));
+            line.insert("file".to_owned(), json!(image.name));
+            attached.push(line);
         }
     }
     let question_ids = posted.messages();
@@ -279,16 +292,16 @@ pub async fn ask(shared: Arc<Shared>, request: AskRequest) -> Result<AskAnswer, 
     let item = ItemId::ask(&task, &id, &Ts::new(ts.clone())?)?;
     let mut lines = Vec::new();
     if let Some(mut line) = asked_by {
-        line["ts"] = json!(ts);
+        line.insert("ts".to_owned(), json!(ts));
         if ops {
-            line["message"] = json!(first);
+            line.insert("message".to_owned(), json!(first));
         }
-        lines.push(line);
+        lines.push(Value::Object(line));
     }
     asked.insert("message".to_owned(), json!(first));
-    let mut asked = Value::Object(asked);
-    asked["ts"] = json!(ts);
-    lines.push(asked);
+    asked.insert("ts".to_owned(), json!(ts));
+    lines.push(Value::Object(asked));
+    lines.extend(ask_consults::lines(&consulted.cited, &ts));
     let question_refs: Vec<DoorRef> = posted
         .answer
         .as_ref()
@@ -313,10 +326,7 @@ pub async fn ask(shared: Arc<Shared>, request: AskRequest) -> Result<AskAnswer, 
         &sent,
         &ts,
     )?);
-    written.extend(attached.into_iter().map(|mut line| {
-        line["ts"] = json!(ts);
-        line.to_string()
-    }));
+    written.extend(attached.into_iter().map(|line| stamped(line, &ts)));
     let batched = append_all(&shared, written, None).await?;
     Ok(AskAnswer {
         task: task.to_string(),
@@ -358,6 +368,8 @@ async fn team_ask(shared: Arc<Shared>, request: AskRequest) -> Result<AskAnswer,
             file.display()
         )));
     }
+    let consulted = ask_consults::check(&shared, None, &id, &question, &[]).await?;
+    let question = consulted.text.clone();
     let line = items::first_line(&question);
     if line.contains(" | ") {
         return Err(ask_refused(
@@ -370,6 +382,7 @@ async fn team_ask(shared: Arc<Shared>, request: AskRequest) -> Result<AskAnswer,
     let staged = Staged::write(&shared, format!("{question}\n").as_bytes())?;
     scan_files(&shared, "team-ask", None, &[staged.path.as_path()]).await?;
     drop(staged);
+    let attachments = consulted.records;
 
     let effect = EffectKey {
         effect: EffectKind::DoorPost.into(),
@@ -386,11 +399,11 @@ async fn team_ask(shared: Arc<Shared>, request: AskRequest) -> Result<AskAnswer,
     let coordinator = "the post to #coordinator";
     let posted = post(
         &shared,
-        (coordinator, door::post_deadline(0)),
+        (coordinator, StagedAttachment::deadline(&attachments)),
         PostJob {
             place: DoorPlace::Channel(DoorChannel::Coordinator),
             text: question,
-            attachments: Vec::new(),
+            attachments: attachments.iter().map(StagedAttachment::for_door).collect(),
             mentions: DoorMentions::Users,
             mention_owner: true,
             flags: 0,
@@ -436,7 +449,13 @@ async fn team_ask(shared: Arc<Shared>, request: AskRequest) -> Result<AskAnswer,
             text: line,
             place: format!("Discord {}", first.id()),
             messages,
-            after: vec![settled],
+            after: std::iter::once(settled)
+                .chain(
+                    ask_consults::lines(&consulted.cited, &now())
+                        .iter()
+                        .map(Value::to_string),
+                )
+                .collect(),
         },
     )
     .await?;
@@ -530,11 +549,10 @@ fn pushed_with(events: &[Value], once: &str) -> Option<PushDue> {
             .and_then(Value::as_str)
             .map(str::to_owned)
     };
-    let at = events.iter().position(|event| {
+    let (at, settled) = events.iter().enumerate().find(|(_, event)| {
         kind(event).as_deref() == Some("effect-settled")
             && event.get("key").and_then(Value::as_str) == Some(once)
     })?;
-    let settled = &events[at];
     let ts = settled.get("ts")?;
     let of_batch = |event: &Value, wanted: &str| {
         event.get("ts") == Some(ts) && kind(event).as_deref() == Some(wanted)
@@ -548,8 +566,9 @@ fn pushed_with(events: &[Value], once: &str) -> Option<PushDue> {
     }
     let end = at
         + 1
-        + events[at + 1..]
+        + events
             .iter()
+            .skip(at + 1)
             .take_while(|event| of_batch(event, "attachment-posted"))
             .count();
     let mut due = PushDue {
@@ -561,7 +580,7 @@ fn pushed_with(events: &[Value], once: &str) -> Option<PushDue> {
             .collect(),
         kinds: Vec::new(),
     };
-    for found in events[start..end].iter().filter_map(kind) {
+    for found in events.iter().take(end).skip(start).filter_map(kind) {
         if !due.kinds.contains(&found) {
             due.kinds.push(found);
         }
@@ -616,7 +635,7 @@ async fn settle(
     effects: &mut Effects,
     failure: Option<&Failure>,
     messages: &[String],
-    attached: Vec<Value>,
+    attached: Vec<Map<String, Value>>,
 ) -> Result<Batched, Error> {
     let ts = now();
     let settle = match failure {
@@ -624,11 +643,13 @@ async fn settle(
         Some(failure) => effects::Settle::Failed(went(&failure.reason(), messages)),
     };
     let mut lines = vec![effects::settle(effects, task.as_str(), key, &settle, &ts)?];
-    lines.extend(attached.into_iter().map(|mut line| {
-        line["ts"] = json!(ts);
-        line.to_string()
-    }));
+    lines.extend(attached.into_iter().map(|line| stamped(line, &ts)));
     append_all(shared, lines, None).await
+}
+
+fn stamped(mut line: Map<String, Value>, ts: &str) -> String {
+    line.insert("ts".to_owned(), json!(ts));
+    Value::Object(line).to_string()
 }
 
 fn hashed(
@@ -689,12 +710,18 @@ pub async fn answer(
         ));
     }
     if request.item.is_none() && request.task.as_deref() == Some(TEAM_TASK) {
-        return team_answer(&shared, request).await;
+        let id = ask_id(request.id.as_deref().unwrap_or_default(), answer_refused)?;
+        return team_answer(&shared, &id, request).await;
     }
     let (task, id) = match request.item {
         Some(number) => match answered_by_number(&shared, number, message).await? {
             Some(found) => found,
-            None => numbered(&shared, number, message).await?,
+            None => match numbered(&shared, number, message).await? {
+                Numbered::Ask(task, id) => (task, id),
+                Numbered::Team(id) => {
+                    return team_answer(&shared, &id, request).await;
+                }
+            },
         },
         None => (
             task_of(request.task.as_deref().unwrap_or_default(), answer_refused)?,
@@ -746,60 +773,32 @@ pub async fn answer(
     } else {
         ReadKind::Answer
     };
-    let (places, named) = match &request.channel {
-        Some(channel) => {
-            if !discord_id(channel) {
-                return Err(answer_refused(&format!(
-                    "{channel} is not a Discord channel id"
-                )));
-            }
-            let channel = DoorRef::discord(channel.as_str())?;
-            (
-                vec![DoorPlace::Conversation(channel.clone())],
-                vec![channel],
-            )
-        }
-        None => (
-            conversations
-                .last()
-                .cloned()
-                .map(DoorPlace::Conversation)
-                .into_iter()
-                .chain([DoorPlace::Channel(DoorChannel::Coordinator)])
-                .collect(),
-            Vec::new(),
-        ),
-    };
-    let rules = kind.rules(&named, None)?;
-    let (read, since) = read_back(
+    let verified = heard(
         &shared,
-        &reference,
-        places,
-        Some(since(&task, &id, &asked)?),
+        Heard {
+            reference: &reference,
+            channel: request.channel.as_deref(),
+            conversations,
+            kind,
+            since: since(&task, &id, &asked)?,
+            target: format!("{task} ask {id}"),
+        },
     )
     .await?;
-    let context = WordContext {
-        message: reference.clone(),
-        stage: Stage::First,
-        target: format!("{task} ask {id}"),
-        conversations,
-        since,
-        places: rules,
-    };
-    let verified = verify::verify_read(kind, &read, &context).map_err(|refusal| refusal.error)?;
-    if verified.content.trim().is_empty() {
-        return Err(Error::from(WordReason::WordHasNoText(message.to_owned())));
-    }
-    let text = answer_text(&verified.content, request.item, (&task, &id, &reference))?;
+    let text = answer_text(&verified, request.item, (&task, &id, &reference))?;
     let ts = now();
-    let mut answered = json!({
-        "ts": ts, "task": task.as_str(), "event": "answered", "id": id,
-        "answer": verified.content, "message": reference, ACT_KEY_FIELD.0: act.as_str(),
-    });
+    let mut answered = Map::new();
+    answered.insert("ts".to_owned(), json!(ts));
+    answered.insert("task".to_owned(), json!(task.as_str()));
+    answered.insert("event".to_owned(), json!("answered"));
+    answered.insert("id".to_owned(), json!(id));
+    answered.insert("answer".to_owned(), json!(verified));
+    answered.insert("message".to_owned(), json!(reference));
+    answered.insert(ACT_KEY_FIELD.0.to_owned(), json!(act.as_str()));
     if let Some(number) = request.item {
-        answered["item"] = json!(number);
+        answered.insert("item".to_owned(), json!(number));
     }
-    let mut lines = vec![answered.to_string()];
+    let mut lines = vec![Value::Object(answered).to_string()];
     for park in items::old_waits(&events, &id) {
         lines.push(
             json!({"ts": ts, "task": task.as_str(), "event": "resumed", "id": park}).to_string(),
@@ -829,18 +828,18 @@ fn logged_answer(
     item: Option<u32>,
 ) -> Result<Option<AnswerAskAnswer>, Error> {
     let word = WordId::of("answered", task, message)?.to_string();
-    let at = match items::act(events, act.as_str(), &word) {
+    let (logged, after) = match items::act(events, act.as_str(), &word) {
         None => return Ok(None),
         Some(items::Act::Voided) => return Err(Error::from(WordReason::WordVoidedAlready(word))),
-        Some(items::Act::Logged(at)) => at,
+        Some(items::Act::Logged { event, after }) => (event, after),
     };
-    let answer = events[at]
+    let answer = logged
         .get("answer")
         .and_then(Value::as_str)
         .unwrap_or_default();
-    let ts = events[at].get("ts");
+    let ts = logged.get("ts");
     let mut kinds = vec!["answered".to_owned()];
-    if events[at + 1..]
+    if after
         .iter()
         .take_while(|event| event.get("ts") == ts)
         .any(|event| event.get("event").and_then(Value::as_str) == Some("resumed"))
@@ -910,17 +909,17 @@ async fn answered_by_number(
 
 async fn team_answer(
     shared: &Arc<Shared>,
+    id: &str,
     request: AnswerAskRequest,
 ) -> Result<AnswerAskAnswer, Error> {
     let message = request.message.as_str();
-    let id = ask_id(request.id.as_deref().unwrap_or_default(), answer_refused)?;
     let reference = DoorRef::discord(message)?;
-    let (found, ids) = owes::team_ask(shared, &id).await?;
+    let (found, ids) = owes::team_ask(shared, id).await?;
     let (place, added, logs) = match found {
         Some(asked) => (asked.place, asked.added, true),
         None => {
             let events = events_of(shared, &TaskId::team()).await?;
-            let Some((place, added)) = team_answered_from(&events, &id, &reference) else {
+            let Some((place, added)) = team_answered_from(&events, id, &reference) else {
                 let asks = if ids.is_empty() {
                     "none".to_owned()
                 } else {
@@ -934,25 +933,6 @@ async fn team_answer(
         }
     };
     lease_refusal(shared, ANSWERS).await?;
-    let (places, named) = match &request.channel {
-        Some(channel) => {
-            if !discord_id(channel) {
-                return Err(answer_refused(&format!(
-                    "{channel} is not a Discord channel id"
-                )));
-            }
-            let channel = DoorRef::discord(channel.as_str())?;
-            (
-                vec![DoorPlace::Conversation(channel.clone())],
-                vec![channel],
-            )
-        }
-        None => (
-            vec![DoorPlace::Channel(DoorChannel::Coordinator)],
-            Vec::new(),
-        ),
-    };
-    let rules = ReadKind::Answer.rules(&named, None)?;
     let question = place
         .strip_prefix("Discord ")
         .filter(|question| discord_id(question));
@@ -966,29 +946,85 @@ async fn team_answer(
             what: format!("the team asked {id} at {added}"),
         }),
     };
-    let (read, since) = read_back(shared, &reference, places, Some(since)).await?;
+    let verified = heard(
+        shared,
+        Heard {
+            reference: &reference,
+            channel: request.channel.as_deref(),
+            conversations: Vec::new(),
+            kind: ReadKind::Answer,
+            since,
+            target: format!("team ask {id}"),
+        },
+    )
+    .await?;
+    if let Some(number) = request.item {
+        answer_text(&verified, Some(number), (&TaskId::team(), id, &reference))?;
+    }
+    if logs {
+        owes::answered(shared, id, reference, &verified).await?;
+    }
+    Ok(AnswerAskAnswer {
+        task: TEAM_TASK.to_owned(),
+        id: id.to_owned(),
+        text: vec![verified],
+        push: None,
+    })
+}
+
+struct Heard<'a> {
+    reference: &'a DoorRef,
+    channel: Option<&'a str>,
+    conversations: Vec<DoorRef>,
+    kind: ReadKind,
+    since: SinceAsked,
+    target: String,
+}
+
+async fn heard(shared: &Arc<Shared>, heard: Heard<'_>) -> Result<String, Error> {
+    let (places, named) = match heard.channel {
+        Some(channel) => {
+            if !discord_id(channel) {
+                return Err(answer_refused(&format!(
+                    "{channel} is not a Discord channel id"
+                )));
+            }
+            let channel = DoorRef::discord(channel)?;
+            (
+                vec![DoorPlace::Conversation(channel.clone())],
+                vec![channel],
+            )
+        }
+        None => (
+            heard
+                .conversations
+                .last()
+                .cloned()
+                .map(DoorPlace::Conversation)
+                .into_iter()
+                .chain([DoorPlace::Channel(DoorChannel::Coordinator)])
+                .collect(),
+            Vec::new(),
+        ),
+    };
+    let rules = heard.kind.rules(&named, None)?;
+    let (read, since) = read_back(shared, heard.reference, places, Some(heard.since)).await?;
     let context = WordContext {
-        message: reference.clone(),
+        message: heard.reference.clone(),
         stage: Stage::First,
-        target: format!("team ask {id}"),
-        conversations: Vec::new(),
+        target: heard.target,
+        conversations: heard.conversations,
         since,
         places: rules,
     };
     let verified =
-        verify::verify_read(ReadKind::Answer, &read, &context).map_err(|refusal| refusal.error)?;
+        verify::verify_read(heard.kind, &read, &context).map_err(|refusal| refusal.error)?;
     if verified.content.trim().is_empty() {
-        return Err(Error::from(WordReason::WordHasNoText(message.to_owned())));
+        return Err(Error::from(WordReason::WordHasNoText(
+            heard.reference.id().to_owned(),
+        )));
     }
-    if logs {
-        owes::answered(shared, &id, reference).await?;
-    }
-    Ok(AnswerAskAnswer {
-        task: TEAM_TASK.to_owned(),
-        id,
-        text: vec![verified.content],
-        push: None,
-    })
+    Ok(verified.content)
 }
 
 fn team_answered_from(events: &[Value], id: &str, message: &DoorRef) -> Option<(String, String)> {
@@ -1013,11 +1049,12 @@ fn team_answered_from(events: &[Value], id: &str, message: &DoorRef) -> Option<(
         })
 }
 
-async fn numbered(
-    shared: &Arc<Shared>,
-    number: u32,
-    message: &str,
-) -> Result<(TaskId, String), Error> {
+enum Numbered {
+    Ask(TaskId, String),
+    Team(String),
+}
+
+async fn numbered(shared: &Arc<Shared>, number: u32, message: &str) -> Result<Numbered, Error> {
     if !(1..=999).contains(&number) {
         return Err(answer_refused(&format!(
             "--item takes a number from 1 to 999, not {number}"
@@ -1032,7 +1069,12 @@ async fn numbered(
         words.next().unwrap_or_default(),
     );
     let refusal = match kind {
-        "ask" => return Ok((task_of(task, answer_refused)?, ask_id(id, answer_refused)?)),
+        "ask" => {
+            return Ok(Numbered::Ask(
+                task_of(task, answer_refused)?,
+                ask_id(id, answer_refused)?,
+            ));
+        }
         "pr" => format!(
             "item {number} is {task}'s PR {id}, which Daniel's word merges: on a merge word, log team-log {task} merge-approved url={id} message={message} head=<the full sha you asked on>, then run team-merge {task}"
         ),
@@ -1053,9 +1095,16 @@ async fn numbered(
             Some((hex, "assistant")) => format!(
                 "item {number} is the assistant's ask {hex}, a request with no asked, which no answer is logged for and only the assistant dones: hand it the answer with team-assistant send note"
             ),
-            _ => format!(
-                "item {number} is the coordinator's ask {id}, a request with no asked, which no answer is logged for by number: answer an ask of the team's own with team answer team <ask id> <message id>, else act on the answer, then team owe done {id}"
-            ),
+            _ => {
+                if task == TEAM_TASK
+                    && let Some(own) = owes::team_ask_of_note(shared, id).await?
+                {
+                    return Ok(Numbered::Team(own));
+                }
+                format!(
+                    "item {number} is the coordinator's ask {id}, a request with no asked, which no answer is logged for by number: act on the answer, then team owe done {id}"
+                )
+            }
         },
         _ => format!("item {number} is {named}, which no answer is logged for"),
     };

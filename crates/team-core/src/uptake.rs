@@ -216,7 +216,12 @@ impl Read {
                 Channel::Cli => read.cli += 1,
             }
             read.first.get_or_insert(index as u64 + 1);
-            if searched[index.saturating_sub(LOOK_BACK)..index].contains(&true) {
+            if searched
+                .iter()
+                .take(index)
+                .skip(index.saturating_sub(LOOK_BACK))
+                .any(|searched| *searched)
+            {
                 read.after_search += 1;
             }
         }
@@ -238,11 +243,12 @@ fn is_search(call: &ToolCall) -> bool {
 
 fn median(mut values: Vec<u64>) -> Option<u64> {
     values.sort_unstable();
-    let middle = values.len() / 2;
-    match values.len() {
-        0 => None,
-        count if count % 2 == 1 => Some(values[middle]),
-        _ => Some(values[middle - 1].midpoint(values[middle])),
+    let (lower, upper) = values.split_at_checked(values.len() / 2)?;
+    let upper = *upper.first()?;
+    if values.len() % 2 == 1 {
+        Some(upper)
+    } else {
+        lower.last().map(|lower| lower.midpoint(upper))
     }
 }
 
@@ -326,12 +332,12 @@ pub fn count(
     let until = query.until.as_ref().unwrap_or(now);
     check(query, until)?;
     let split = query.split.as_ref();
-    let mut keyed: BTreeMap<(usize, Period, Arm), Vec<Option<Read>>> = BTreeMap::new();
+    let mut keyed: BTreeMap<(usize, Role, Period, Arm), Vec<Option<Read>>> = BTreeMap::new();
     for launch in launches
         .iter()
         .filter(|launch| counts(launch, query, until))
     {
-        let Some(role) = ROLES.iter().position(|role| *role == launch.role) else {
+        let Some(order) = ROLES.iter().position(|role| *role == launch.role) else {
             continue;
         };
         let calls = harness
@@ -345,13 +351,13 @@ pub fn count(
                 None
             });
         keyed
-            .entry((role, period(launch, split), arm(launch)))
+            .entry((order, launch.role, period(launch, split), arm(launch)))
             .or_default()
             .push(calls.as_ref().map(Read::of));
     }
     let groups: Vec<Group> = keyed
         .iter()
-        .map(|((role, period, arm), sessions)| group(ROLES[*role].word(), *period, *arm, sessions))
+        .map(|((_, role, period, arm), sessions)| group(role.word(), *period, *arm, sessions))
         .collect();
     let counted = groups.iter().filter(|group| group.period != Period::Before);
     let stop_rule = StopRule {

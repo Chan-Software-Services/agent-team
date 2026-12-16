@@ -119,9 +119,10 @@ impl<'a> YtDlp<'a> {
             })
     }
 
-    pub(crate) fn audio(
+    pub(crate) fn download(
         &mut self,
         video: &Video,
+        choice: &[&str],
         file: &str,
         most: u64,
         link: &Link,
@@ -134,21 +135,24 @@ impl<'a> YtDlp<'a> {
             answer.remove("original_url");
             answer.insert("webpage_url".to_owned(), link.address().into());
         }
+        let place = video.place.to_string();
+        let most_bytes = most.to_string();
         let args = [
-            "--load-info-json",
-            "-",
-            "-f",
-            "ba/b[acodec!=?none]",
-            "--abort-on-error",
-            "--playlist-items",
-            &video.place.to_string(),
-            "--max-filesize",
-            &most.to_string(),
-            "--fixup",
-            "never",
-            "-o",
-            file,
-        ];
+            &["--load-info-json", "-"],
+            choice,
+            &[
+                "--abort-on-error",
+                "--playlist-items",
+                &place,
+                "--max-filesize",
+                &most_bytes,
+                "--fixup",
+                "never",
+                "-o",
+                file,
+            ],
+        ]
+        .concat();
         let stage = Stage {
             input: answer.to_string().into_bytes(),
             ..self.stage(DOWNLOAD_LIMIT, &args)

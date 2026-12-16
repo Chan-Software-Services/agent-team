@@ -33,20 +33,19 @@
 # row's ~/ (the home) and placeholders: @SCRATCH@ the worktree's .scratch, @TASK_DIRS@ each
 # --task-dir (one entry each, none with none), @SESSION_TMP@, @WORKTREE@ (the resolved worktree),
 # @UI@ --ui, @AXI@ <home>/.chrome-devtools-axi/sessions/<--axi-session>, and @JOB_TMP@, which job
-# resolves. It makes,
-# each missing directory mode 700, the rows' @SCRATCH@, @SESSION_TMP@, @UI@ and @AXI@, the session
-# tmp's cache/ when an env row names it, the rows' directories under ~/.local/state/agent-team, and
-# an empty lock file there; then it leaves out of the write set each row whose path is still missing
-# (the /proc row on macOS, which has no /proc), saying on stderr "confine-session: left <path> out
-# of the <role>'s write set, since it is missing", and adds to session.json, version 1 still, role,
-# writes (a list of {kind, path}) and env (an object of the env rows' names and values), which
-# bin/lib/confine.py enters its write domain from. It also writes, beside the
-# program, chrome-devtools-mcp.mjs, mode 400: it sets process.env.TMPDIR to the session tmp, then
-# imports the server --chrome-mcp names, so chrome-devtools-axi's server, which its bridge starts
-# with no TMPDIR, keeps its temporary files in the session tmp. Without --role it writes neither
-# key nor that file, and takes away a file an earlier write left; --axi-session, --ui, --task-dir
-# and --chrome-mcp are taken only with --role (exit 2), --chrome-mcp always, and each of the first
-# two when a kept row names its placeholder.
+# resolves. It makes, each missing directory mode 700, the rows' @SCRATCH@, @SESSION_TMP@, @UI@
+# and @AXI@, the session tmp's cache/ when an env row names it, the rows' directories under
+# ~/.local/state/agent-team, and an empty lock file there; then it leaves out of the write set
+# each row whose path is still missing (the /proc row on macOS, which has no /proc), saying on
+# stderr "confine-session: left <path> out of the <role>'s write set, since it is missing", and
+# adds to session.json, version 1 still, role, writes (a list of {kind, path}) and env (an object
+# of the env rows' names and values), which bin/lib/confine.py enters its write domain from. It
+# also writes, beside the program, chrome-devtools-mcp.mjs, mode 400: it sets process.env.TMPDIR
+# to the session tmp, then imports the server --chrome-mcp names, so chrome-devtools-axi's server,
+# which its bridge starts with no TMPDIR, keeps its temporary files in the session tmp. Without
+# --role it writes neither key nor that file, and takes away a file an earlier write left;
+# --axi-session, --ui, --task-dir and --chrome-mcp are taken only with --role (exit 2),
+# --chrome-mcp always, and each of the first two when a kept row names its placeholder.
 #
 # write refuses (exit 1, "confine-session: <reason>"):
 #   - a <directory> or a checkout path holding a single quote, a newline, " -" or "zsh"

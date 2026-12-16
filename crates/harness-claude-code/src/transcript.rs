@@ -160,17 +160,16 @@ fn truthy(value: &Value) -> bool {
 fn noticed_ids(text: &str) -> Vec<String> {
     let mut found = Vec::new();
     let mut rest = text;
-    while let Some(open) = rest.find(NOTICE_OPEN) {
-        let inside = &rest[open + NOTICE_OPEN.len()..];
+    while let Some((_, inside)) = rest.split_once(NOTICE_OPEN) {
         let length = inside
             .find(|character: char| character == '<' || is_space(character))
             .unwrap_or(inside.len());
-        let id = &inside[..length];
-        if (1..=LONGEST_NOTICED_ID).contains(&id.chars().count())
-            && inside[length..].starts_with(NOTICE_CLOSE)
+        if let Some((id, after)) = inside.split_at_checked(length)
+            && (1..=LONGEST_NOTICED_ID).contains(&id.chars().count())
+            && let Some(after) = after.strip_prefix(NOTICE_CLOSE)
         {
             found.push(id.to_owned());
-            rest = &inside[length + NOTICE_CLOSE.len()..];
+            rest = after;
         } else {
             rest = inside;
         }
@@ -449,6 +448,99 @@ fn read_tool_calls(
         tool_call_line(raw, subagent, calls, &mut end_context);
     })?;
     Ok(end_context)
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct AgentRun {
+    pub prompts: Vec<String>,
+    pub tool_uses: u64,
+    pub model: Option<String>,
+    pub last_reply: Option<String>,
+    pub handback: Option<String>,
+}
+
+const HANDBACK_TOOL: &str = "SubagentHandback";
+
+fn text_of(content: &Value) -> Option<String> {
+    let text = match content {
+        Value::String(text) => text.clone(),
+        Value::Array(parts) => parts
+            .iter()
+            .filter_map(Value::as_object)
+            .filter(|part| part.get("type").and_then(Value::as_str) == Some("text"))
+            .filter_map(|part| part.get("text").and_then(Value::as_str))
+            .collect::<Vec<_>>()
+            .join("\n"),
+        Value::Null | Value::Bool(_) | Value::Number(_) | Value::Object(_) => return None,
+    };
+    (!text.trim().is_empty()).then_some(text)
+}
+
+fn read_agent_line(raw: &[u8], run: &mut AgentRun) {
+    let Ok(Value::Object(line)) = serde_json::from_slice::<Value>(raw) else {
+        return;
+    };
+    let Some(message) = line.get("message").and_then(Value::as_object) else {
+        return;
+    };
+    let Some(content) = message.get("content") else {
+        return;
+    };
+    let parts = content.as_array().map_or(&[][..], Vec::as_slice);
+    let has = |kind: &str| {
+        parts
+            .iter()
+            .filter_map(Value::as_object)
+            .any(|part| part.get("type").and_then(Value::as_str) == Some(kind))
+    };
+    match line.get("type").and_then(Value::as_str) {
+        Some("user") if !has("tool_result") => {
+            run.prompts.extend(text_of(content));
+        }
+        Some("assistant") => {
+            let mut uses = 0_u64;
+            for part in parts
+                .iter()
+                .filter_map(Value::as_object)
+                .filter(|part| part.get("type").and_then(Value::as_str) == Some("tool_use"))
+            {
+                if part.get("name").and_then(Value::as_str) == Some(HANDBACK_TOOL) {
+                    let report = part
+                        .get("input")
+                        .and_then(|input| input.get("message"))
+                        .and_then(Value::as_str)
+                        .filter(|report| !report.trim().is_empty());
+                    if let Some(report) = report {
+                        run.handback = Some(report.to_owned());
+                    }
+                } else {
+                    uses = uses.saturating_add(1);
+                }
+            }
+            run.tool_uses = run.tool_uses.saturating_add(uses);
+            if let Some(model) = message
+                .get("model")
+                .and_then(Value::as_str)
+                .filter(|model| !model.is_empty() && !model.starts_with('<'))
+            {
+                run.model = Some(model.to_owned());
+            }
+            if let Some(text) = text_of(content) {
+                run.last_reply = Some(text);
+            }
+        }
+        _ => {}
+    }
+}
+
+pub fn agent_run(path: &Path, limit: Duration) -> Result<AgentRun, Error> {
+    fs::metadata(path).map_err(|error| unavailable(FileAction::Read, path, &error))?;
+    let time_left = TimeLeft::of("the agent transcript", limit);
+    let mut run = AgentRun::default();
+    each_line(path, LONGEST_LINE, &time_left, |raw| {
+        read_agent_line(raw, &mut run);
+    })?;
+    Ok(run)
 }
 
 pub fn tool_calls(

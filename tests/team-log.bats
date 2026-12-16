@@ -195,9 +195,12 @@ proposal-approved teamd proposal by
 proposal-opened teamd proposal
 proposal-dropped teamd proposal reason
 proposal-expired teamd proposal
+queue-reviewed team
 finding-recorded teamd finding proposal note design
 finding-triaged teamd finding fate
 finding-expired teamd finding
+consulted teamd outcome mode session
+consult-cited teamd record recommends by
 ledger-accepted teamd machine epoch anchor ledger
 TABLE
   )
@@ -225,7 +228,7 @@ TABLE
   assert_equal "$(jq -c '.kinds.review.optional' "$CONTRACT")" '{"agent_review":"string","sent_back":"numbers","findings":"object","change":"numbers","before":"numbers","design":"numbers","guarded":"array","widening":"numbers","memory":"string","report":"string"}'
   assert_equal "$(jq -c '.kinds.merged.optional.approval' "$CONTRACT")" '["head","default","plan","standing"]'
   assert_equal "$(jq -c '.kinds.walk.required.state' "$CONTRACT")" '["on","off"]'
-  assert_equal "$(jq -c '[.kinds.ci | .required.outcome, .optional]' "$CONTRACT")" '[["passed","failed","infrastructure","pending"],{"failed":"array","look":"boolean"}]'
+  assert_equal "$(jq -c '[.kinds.ci | .required.outcome, .optional]' "$CONTRACT")" '[["passed","failed","infrastructure","pending","conflict"],{"failed":"array","look":"boolean"}]'
   assert_equal "$(jq -c '.kinds["ci-rerun"].required' "$CONTRACT")" '{"url":"string","head":"string","check":"string","run":"digits","job":"digits"}'
   assert_equal "$(jq -c '.kinds["plan-approved"] | [.required, .optional]' "$CONTRACT")" \
     '[{"by":["Daniel","coordinator"]},{"ask":"string","message":"id","plan":"object","scope":"array","parallel":"string","act_key":"string"}]'
@@ -251,7 +254,7 @@ TABLE
   # The checks wait's two kinds, by their forms and their rows.
   assert_contains "$output" "team-log T<n> ci url=<url> head=<sha> outcome=<passed|failed|infrastructure|pending> [failed=<JSON array>] [look=true]"
   assert_contains "$output" "team-log T<n> ci-rerun url=<url> head=<sha> check=<name> run=<id> job=<id>"
-  grep -Eq '^  ci +team-log +url, head, outcome \(passed\|failed\|infrastructure\|pending\); optional failed \(list\), look \(boolean\)  \(.*\)$' <<<"$output"
+  grep -Eq '^  ci +team-log +url, head, outcome \(passed\|failed\|infrastructure\|pending\|conflict\); optional failed \(list\), look \(boolean\)  \(.*\)$' <<<"$output"
   grep -Eq '^  ci-rerun +team-log +url, head, check, run \(digits\), job \(digits\)  \(.*\)$' <<<"$output"
   local kind
   for kind in $(jq -r '.kinds | keys_unsorted[]' "$CONTRACT"); do
@@ -1141,6 +1144,22 @@ sha() {
   assert_equal "$(cat "$TEAM_HOME/ledger.jsonl")" "$before"
 }
 
+@test "plan-approved by Daniel answers a plan ask alone: plan, plan<n> or plan-<word>, and refuses any other id, logging nothing" {
+  plan_task
+  local before plan_id
+  run_bin -0 team-log T14 asked id=q1 'text=Which store?'
+  before=$(cat "$TEAM_HOME/ledger.jsonl")
+  run_bin -1 team-log T14 plan-approved by=Daniel ask=q1 message="$(soon)"
+  assert_equal "$output" "team-log: q1 is not a plan ask (plan, plan<n> or plan-<word>), so the plan was not checked for its consult"
+  assert_equal "$(cat "$TEAM_HOME/ledger.jsonl")" "$before"
+  for plan_id in plan plan2 plan-p5; do
+    run_bin -0 team-log T14 asked id=$plan_id 'text=Approve the plan?'
+    run_bin -0 team-log T14 plan-approved by=Daniel ask=$plan_id message="$(soon)"
+    assert_equal "$(tail -n 1 "$TEAM_HOME/ledger.jsonl" | jq -r .ask)" "$plan_id"
+    run_bin -0 team-log T14 plan-approval-withdrawn message="$(soon)"
+  done
+}
+
 @test "plan-approved refuses a task whose worktree is not on this machine, since its spec and scope.txt cannot be hashed" {
   plan_task
   local before
@@ -1215,11 +1234,11 @@ sha() {
   assert_equal "$(cat "$TEAM_HOME/ledger.jsonl")" "$before"
   # The same files approved again by Daniel, after the withdrawal, are a new approval, and the
   # coordinator may approve a changed plan once Daniel's stands.
-  run_bin -0 team-log T14 asked id=again 'text=Approve the plan again?'
-  run_bin -0 team-log T14 plan-approved by=Daniel ask=again message="$(soon)"
+  run_bin -0 team-log T14 asked id=plan-again 'text=Approve the plan again?'
+  run_bin -0 team-log T14 plan-approved by=Daniel ask=plan-again message="$(soon)"
   run_bin -0 team-log T14 plan-approval-withdrawn message="$(soon)"
-  run_bin -0 team-log T14 asked id=third 'text=Approve it once more?'
-  run_bin -0 team-log T14 plan-approved by=Daniel ask=third message="$(soon)"
+  run_bin -0 team-log T14 asked id=plan-third 'text=Approve it once more?'
+  run_bin -0 team-log T14 plan-approved by=Daniel ask=plan-third message="$(soon)"
   echo "# the spec, changed" >"$BATS_TEST_TMPDIR/wt/.scratch/task/spec.md"
   run_bin -0 team-log T14 plan-approved by=coordinator
   run_bin -0 team-log --check
@@ -1704,11 +1723,12 @@ null'
   assert_equal "$output" "team-log: design names note 2, which neither change nor before lists: a design note is a plain note of one scope"
   run_bin -1 team-log T14 review verdict=findings head=a1b2c3d sent_back=2 design=1,4
   assert_equal "$output" "team-log: design names notes 1 and 4, which neither change nor before lists: a design note is a plain note of one scope"
-  # A design note goes to the architecture review, never back to the builder.
+  # A design note is queued, held for the architecture review only where design_watch is true, and
+  # never sent back.
   run_bin -1 team-log T14 review verdict=findings head=a1b2c3d "$notes" change=3,5 before=7 design=3,5 sent_back=1,3
-  assert_equal "$output" "team-log: sent_back names design note 3: a design note goes to the architecture review, never back to the builder"
+  assert_equal "$output" "team-log: sent_back names design note 3: a design note is queued with the notes of its review, held for the architecture review where design_watch is true for the project, and never sent back to the builder"
   run_bin -1 team-log T14 review verdict=findings head=a1b2c3d "$notes" change=3,5 before=7 design=3,5 sent_back=1,3,5
-  assert_equal "$output" "team-log: sent_back names design notes 3 and 5: a design note goes to the architecture review, never back to the builder"
+  assert_equal "$output" "team-log: sent_back names design notes 3 and 5: a design note is queued with the notes of its review, held for the architecture review where design_watch is true for the project, and never sent back to the builder"
   assert_equal "$(logged_after 2 | wc -l)" "3"
 }
 

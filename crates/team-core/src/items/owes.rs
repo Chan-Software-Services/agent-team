@@ -3,7 +3,7 @@ use std::fmt;
 use std::path::{Component, Path, PathBuf};
 
 use jiff::civil::Date;
-use serde_json::{Value, json};
+use serde_json::{Map, Value, json};
 use team_model::chain::sha256_hex;
 use team_model::contract::CONTRACT;
 use team_model::error::{ClockReason, Error, ItemReason};
@@ -455,11 +455,31 @@ impl Owes {
     }
 
     #[must_use]
-    pub fn answered(&self, id: &str, message: &DoorRef, at: &Ts) -> Option<(Owe, Value)> {
+    pub fn team_ask_of_note(&self, hex: &str) -> Option<&Owe> {
+        self.open.iter().find(|owe| {
+            owe.kind == Kind::Ask
+                && owe.task.is_team()
+                && owe.hex() == hex
+                && owe
+                    .key
+                    .as_deref()
+                    .is_some_and(|key| key.starts_with(TEAM_ASK_KEY))
+        })
+    }
+
+    #[must_use]
+    pub fn answered(
+        &self,
+        id: &str,
+        message: &DoorRef,
+        answer: &str,
+        at: &Ts,
+    ) -> Option<(Owe, Value)> {
         let owe = self.team_ask(id)?;
-        let mut line = closing(at, owe, "answered", None);
-        line["message"] = json!(message);
-        Some((owe.clone(), line))
+        let mut fields = closed(at, owe, "answered");
+        fields.insert("message".to_owned(), json!(message));
+        fields.insert("answer".to_owned(), json!(answer));
+        Some((owe.clone(), Value::Object(fields)))
     }
 
     pub fn add(&self, adding: &Adding, places: &Places<'_>, at: &Ts) -> Result<Opened, Error> {
@@ -839,15 +859,25 @@ pub struct Renewed {
 }
 
 #[must_use]
+fn closed(at: &Ts, owe: &Owe, reason: &str) -> Map<String, Value> {
+    [
+        ("ts", json!(at.as_str())),
+        ("task", json!(TEAM_TASK)),
+        ("event", json!("item-closed")),
+        ("item", json!(owe.id.as_str())),
+        ("reason", json!(reason)),
+    ]
+    .into_iter()
+    .map(|(key, value)| (key.to_owned(), value))
+    .collect()
+}
+
 pub fn closing(at: &Ts, owe: &Owe, reason: &str, note: Option<&str>) -> Value {
-    let mut line = json!({
-        "ts": at.as_str(), "task": TEAM_TASK, "event": "item-closed",
-        "item": owe.id.as_str(), "reason": reason,
-    });
-    if let (Some(note), Some(fields)) = (note, line.as_object_mut()) {
+    let mut fields = closed(at, owe, reason);
+    if let Some(note) = note {
         fields.insert("note".to_owned(), json!(note));
     }
-    line
+    Value::Object(fields)
 }
 
 fn task_of(item: &ItemId) -> Option<TaskId> {

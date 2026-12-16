@@ -1,3 +1,5 @@
+#![cfg(test)]
+
 use std::ffi::OsString;
 use std::fs;
 use std::os::unix::process::ExitStatusExt;
@@ -547,7 +549,6 @@ fn the_fake_refuses_a_setting_naming_a_team_home_outside_its_root() {
     );
 }
 
-#[allow(clippy::expect_used)]
 fn installed_program(root: &Path, fake: &FakePlatform) -> PathBuf {
     let program = root.join("teamd");
     fs::write(&program, "first").expect("a program file");

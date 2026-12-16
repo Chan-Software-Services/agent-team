@@ -648,8 +648,9 @@ pub fn set(replay: &Replay, table: &str, projects: &Projects, at: &Ts) -> Result
             ));
             continue;
         }
-        let Ok(proposal) = ProposalId::new(cells[0]) else {
-            refusals.push(format!("{number}: {} is no proposal id", cells[0]));
+        let id = cells.first().copied().unwrap_or_default();
+        let Ok(proposal) = ProposalId::new(id) else {
+            refusals.push(format!("{number}: {id} is no proposal id"));
             continue;
         };
         if !done.insert(proposal.clone()) {
@@ -769,14 +770,14 @@ fn front(text: &str) -> Result<Front, String> {
         return Err("it opens with no front matter, a \"---\" line".to_owned());
     };
     let mut keys: Vec<(String, String)> = Vec::new();
-    let mut offset = 0;
-    for line in rest.split_inclusive('\n') {
-        offset += line.len();
-        let line = line.trim_end_matches('\n');
+    let mut rest = rest;
+    while !rest.is_empty() {
+        let (line, after) = rest.split_once('\n').unwrap_or((rest, ""));
+        rest = after;
         if line == "---" {
             return Ok(Front {
                 keys,
-                body: rest[offset..].to_owned(),
+                body: rest.to_owned(),
             });
         }
         let Some((key, value)) = line.split_once(':') else {
@@ -1135,4 +1136,26 @@ pub fn import(
         events,
         lines,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_queue_files_front_matter_may_close_on_its_last_line_with_no_newline_after_it() {
+        let Ok(closed) = front("---\nsummary: one\n---") else {
+            panic!("a closing line with no newline after it closes the front matter");
+        };
+        assert_eq!(closed.keys, [("summary".to_owned(), "one".to_owned())]);
+        assert_eq!(closed.body, "");
+        let Ok(with_body) = front("---\nsummary: one\n---\nthe body\nno newline") else {
+            panic!("a body follows the closing line");
+        };
+        assert_eq!(with_body.body, "the body\nno newline");
+        assert_eq!(
+            front("---\nsummary: one").err().as_deref(),
+            Some("its front matter has no closing \"---\" line")
+        );
+    }
 }

@@ -1,4 +1,8 @@
 #![cfg(test)]
+#![allow(
+    clippy::string_slice,
+    reason = "a failed expectation is the test's report"
+)]
 
 use std::collections::HashMap;
 
@@ -457,6 +461,8 @@ its line
 **115.** note: another number.
 15. note: the fifteenth.
 **bold** and **2026.**, in a line of its own, are part of it
+. a dot with no number is part of it
+**. and a bold one
 ";
     let mut ledger = Ledger::new();
     ledger.reviewed(
@@ -480,7 +486,9 @@ its line
 - Note 11 (change): note: the next.
 - Note 13 (change): note: and the third.
 - Note 15 (change): note: the fifteenth.
-    **bold** and **2026.**, in a line of its own, are part of it"
+    **bold** and **2026.**, in a line of its own, are part of it
+    . a dot with no number is part of it
+    **. and a bold one"
     );
 }
 

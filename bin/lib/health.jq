@@ -59,7 +59,7 @@ def health_retired_steps: ["inbox", "uptime"];
 # health_attending_mixed takes apart.
 def health_attending: [
   "opened", "worktree-added", "conversation", "interview-conversation", "launch", "worktree-returned",
-  "closed", "merged", "queued", "dequeued", "trial-unmarked", "trial-marked", "history-rewritten",
+  "closed", "merged", "queued", "dequeued", "queue-reviewed", "trial-unmarked", "trial-marked", "history-rewritten",
   "gate-lane-cleared", "caught-up", "done", "ticket-done", "question", "asked", "answered", "handoff",
   "ran", "plan-approved", "plan-approval-withdrawn", "paused", "blocked", "held", "waiting", "resumed",
   "pr", "review", "gate-run", "ci", "ci-rerun", "merge-approved", "merge-default-withdrawn",
