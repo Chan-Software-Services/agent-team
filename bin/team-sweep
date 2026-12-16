@@ -70,7 +70,9 @@
 #                  none for one that runs team-thread wait (an interview's wait on Daniel), else 50,
 #                  and 50 when none runs. A running call is a
 #                  tool call started since the session's startedAt with no result yet, or in the
-#                  background with no task notification yet and no TaskStop that stopped it. "<name>
+#                  background with no task notification yet and no TaskStop that stopped it; a
+#                  subagent's call made no later than the completed result of its Agent call is not
+#                  running. "<name>
 #                  <short id> has written nothing for <h>h<mm>m" (or <m>m under an hour), then ',
 #                  waiting on "<command>" (Bash, in the background, running <h>h<mm>m)' for the newest
 #                  foreground call (it holds the turn) or else the oldest, "Bash in a subagent" for a

@@ -5,7 +5,7 @@ Usage: python3 -I fence_rules.py   (the hook's input JSON on stdin)
 
 team guard fence (crates/team-guard) runs this file once per Bash call it does not pass at once,
 and decides by the lines it prints: one class per line, each once, in CLASSES' order, for each
-class of command the call runs, and none when it runs none, then always the line "end".
+class of command the call runs, and none when it runs none, then, when it exits 0, the line "end".
 An answer without that last line is refused, so a reader left empty or cut short fails closed.
 It reads tool_input.command from the hook's input and walks each simple command the call runs, as
 command_text.call_commands yields them, the walk bin/lib/command_rules.py reads for command-guard: past the wrappers (env, command, nohup, time,
