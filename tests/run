@@ -103,10 +103,11 @@
 # moves and what it does not, its header says.
 # With --shard <k>/<n> after --touched <base>, --clock-ahead runs shard k of n of those files, as
 # tests/shards splits the whole list by each file's seconds in CI (TESTS_TIMINGS' file, else
-# tests/timings.tsv), checked as bats --shard checks it, as CI's future-clock job runs in
-# test-shards' shards; --list prints that shard's touched files, slowest first, so the shards'
-# lists together are the unsharded one, no file twice. A shard with no touched file prints
-# "clock-ahead: no bats file touched in shard <k>/<n> since <base>" and passes.
+# tests/timings.tsv), checked as bats --shard checks it, as CI's future-clock job runs in as many
+# shards as its touched files need (tests/shards plan --files, which counts only those files toward
+# each shard's end of this same split); --list prints that shard's touched files, slowest first,
+# so the shards' lists together are the unsharded one, no file twice. A shard with no touched file
+# prints "clock-ahead: no bats file touched in shard <k>/<n> since <base>" and passes.
 # The rust part checks the Cargo workspace at the root in ten steps, each printed first as
 # "rust: <step>", stopping at the first that fails with "rust: <step> failed": cargo fmt --all
 # --check; cargo clippy --workspace --all-targets --locked -- -D warnings; cargo nextest run

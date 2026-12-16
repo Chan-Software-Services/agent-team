@@ -3769,10 +3769,10 @@ CASES
     assert_equal "$stderr" "run: usage: tests/run [shellcheck [--changed [<base>] [--list]]|bats [--shard <k>/<n> [--list]|--changed [<base>] [--list]|--clock-ahead <days> --touched <base> [--shard <k>/<n>] [--list]]|toolkits|rust [--changed [<base>] [--list]]]"
   done
   run -2 --separate-stderr "$REPO_ROOT/tests/run" toolkits --shard 1/3
-  for k in '' 0 3x '3 4' 'update x' 'update 1 2' plan 'plan 0' 'plan x' 'plan 4 4'; do
+  for k in '' 0 3x '3 4' 'update x' 'update 1 2' plan 'plan 0' 'plan x' 'plan 4 4' 'plan 4 --files' 'plan 4 --files a b' 'plan 4 --list a'; do
     # shellcheck disable=SC2086 # each form splits into its words
     run -2 --separate-stderr "$REPO_ROOT/tests/shards" $k
-    assert_equal "$stderr" "shards: usage: tests/shards <n> | tests/shards plan <jobs> | tests/shards update [--to <file>] [<run id>]"
+    assert_equal "$stderr" "shards: usage: tests/shards <n> | tests/shards plan <jobs> [--files <file>] | tests/shards update [--to <file>] [<run id>]"
   done
 }
 
@@ -3842,6 +3842,62 @@ so_many() { local i; for ((i = 0; i < $1; i++)); do echo "$2"; done; }
   TESTS_TIMINGS=$copy/timings.tsv GITHUB_ACTIONS=true run -0 --separate-stderr "$copy/tests/shards" plan 4
   assert_equal "$output" $'count=8\nshards=[1,2,3,4,5,6,7,8]'
   assert_equal "$(tail -n 1 <<<"$stderr")" "::warning title=bats shard over budget::$warning"
+}
+
+# plan_files <copy> <jobs> <file>...: the planner for the bats files named, one per line in a list
+# the copy keeps, on the copy's own timings, outside GitHub Actions
+plan_files() {
+  local copy=$1 jobs=$2
+  shift 2
+  if (($#)); then printf '%s\n' "$@" >"$copy/list"; else : >"$copy/list"; fi
+  TESTS_TIMINGS=$copy/timings.tsv GITHUB_ACTIONS='' run -0 --separate-stderr "$copy/tests/shards" plan "$jobs" --files "$copy/list"
+}
+
+# future-clock's own count: the planner takes the files a change touches, counts only them toward
+# each shard's end, and starts from one shard, since a light change needs no more.
+@test "tests/shards plan --files names the fewest shards, from 1, whose largest ends within 30 minutes counting only the listed files" {
+  local copy=$BATS_TEST_TMPDIR/copy
+  unset TEAM_HOME
+  # Two light files, and none at all, plan one shard where the whole suite plans three.
+  planned_checkout "$copy" 60 60 60 60
+  plan_files "$copy" 4 tests/f1.bats tests/f2.bats
+  assert_equal "$output" $'count=1\nshards=[1]'
+  assert_equal "$stderr" "tests/shards: shard 1/1: 1.0 minutes of 30, 2 files"
+  plan_files "$copy" 4
+  assert_equal "$output" $'count=1\nshards=[1]'
+  assert_equal "$stderr" "tests/shards: shard 1/1: 0.0 minutes of 30, 0 files"
+  plan "$copy" 4
+  assert_equal "$output" $'count=3\nshards=[1,2,3]'
+  # Ten files of 15 minutes, four at once: one shard is 45 minutes, two (five files each) 30.
+  # shellcheck disable=SC2046 # one word each
+  planned_checkout "$copy" $(so_many 10 900)
+  plan_files "$copy" 4 $(printf 'tests/f%s.bats ' $(seq 1 10))
+  assert_equal "$output" $'count=2\nshards=[1,2]'
+  assert_equal "$stderr" "$(printf 'tests/shards: shard %s/2: 30.0 minutes of 30, 5 files\n' 1 2)"
+  # A few of them fit one: the files not listed weigh nothing, however heavy.
+  plan_files "$copy" 4 tests/f1.bats tests/f2.bats tests/f3.bats tests/f4.bats
+  assert_equal "$output" $'count=1\nshards=[1]'
+  # The whole suite's list plans what the suite's own plan does when that is above the floor.
+  # shellcheck disable=SC2046
+  planned_checkout "$copy" $(so_many 40 900)
+  plan_files "$copy" 4 $(printf 'tests/f%s.bats ' $(seq 1 40))
+  assert_equal "$output" $'count=5\nshards=[1,2,3,4,5]'
+  # A name that is no file of tests/ counts for nothing.
+  plan_files "$copy" 4 tests/none.bats
+  assert_equal "$output" $'count=1\nshards=[1]'
+}
+
+# Still over its 30 minutes at 8 shards, a listed file is warned of as the suite's is.
+@test "tests/shards plan --files stops at 8 shards when one still passes 30 minutes, and warns" {
+  local copy=$BATS_TEST_TMPDIR/copy
+  unset TEAM_HOME
+  planned_checkout "$copy" 1900 10 10
+  plan_files "$copy" 4 tests/f1.bats tests/f2.bats
+  assert_equal "$output" $'count=8\nshards=[1,2,3,4,5,6,7,8]'
+  assert_equal "$(tail -n 1 <<<"$stderr")" "tests/shards: shard 1/8 takes 31.7 minutes by the timings, over its 30 even at 8 shards: split or speed up its slowest files"
+  # A list that is no file is refused.
+  TESTS_TIMINGS=$copy/timings.tsv run -1 --separate-stderr "$copy/tests/shards" plan 4 --files "$copy/no-such-list"
+  assert_equal "$stderr" "shards: cannot read the list of files $copy/no-such-list"
 }
 
 # The committed timings, which CI splits by when it cannot read a run's, plan within the budget on
@@ -5238,7 +5294,7 @@ $(printf 'file\tlinux\tmacos\ntests/a.bats\t12\t30\ntests/b.bats\t7\t\ntests/c.b
   run -0 --separate-stderr "$copy/tests/shards" update 4242 --to "$BATS_TEST_TMPDIR/fresh.tsv"
   assert_equal "$output" "tests/shards: wrote $BATS_TEST_TMPDIR/fresh.tsv from CI run 4242"
   run -2 --separate-stderr "$copy/tests/shards" update --to
-  assert_equal "$stderr" "shards: usage: tests/shards <n> | tests/shards plan <jobs> | tests/shards update [--to <file>] [<run id>]"
+  assert_equal "$stderr" "shards: usage: tests/shards <n> | tests/shards plan <jobs> [--files <file>] | tests/shards update [--to <file>] [<run id>]"
 
   # A run that timed fewer than half the suite's files leaves the timings as they were: the run
   # timed 3 files (a, b and c), of 6 in the checkout's tests/, then of 7.
