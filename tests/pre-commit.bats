@@ -3,8 +3,8 @@
 # repository changes only through pull requests and never takes records: every commit on dev or
 # main is refused, and on any other branch a commit that adds or changes a records path
 # (bin/lib/records). They refuse a secret-shaped line where gitleaks is on PATH, a staged doc that
-# team check refuses, and staged tests that tests/guard-paths --check, tests/bound-kills or
-# tests/bare-negations refuses
+# team check refuses, and staged tests that tests/guard-paths --check, tests/bound-kills,
+# tests/bare-negations or tests/bounded-waits refuses
 # (the doc's rules are team check's own, so a stub team stands for it but in one test).
 # tests/pre-push.bats covers the commits that skip these hooks.
 
@@ -269,6 +269,8 @@ stage_text() {
 UNGUARDED="refused: a test hands git or rm -r a path variable that may be empty; tests/guard-paths <file> rewrites it:"
 UNBOUND="refused: a test may kill a process it did not start:"
 UNNEGATED="refused: a test has a ! command errexit ignores:"
+UNBOUNDED="refused: a test's polling loop has no deadline:"
+WAIT_FIX='a until loop that sleeps has no deadline, so a wait that never ends hangs until the test'"'"'s time limit (none in a bats run by hand); bound it, as "until <cond> || ((++tries > <n>)); do sleep <s>; done", and fail after it naming what it waited for'
 NEGATION_FIX='errexit ignores a ! command whose status nothing reads, so the test cannot fail on it; write "! <cmd> || return 1" (saying on stderr what failed), "run ! <cmd>", or make it the block'"'"'s last command'
 
 @test "a staged test that hands git an unguarded path variable is refused by file and line" {
@@ -312,6 +314,26 @@ asserts() {
   if ! grep -q y file; then :; fi
   run ! grep -q z file
   ! grep -q w file
+}
+EOF
+  commit -0
+}
+
+@test "a staged test with a polling loop that has no deadline is refused by file and line, and one that bounds it commits" {
+  git -C "${repo:?}" checkout -q -b feat/T1-thing
+  stage_text tests/a.bats <<'EOF'
+waits() {
+  until [[ -e "$1" ]]; do sleep 0.1; done
+}
+EOF
+  commit -1
+  assert_equal "$stderr" "pre-commit: $UNBOUNDED
+  tests/a.bats:2: $WAIT_FIX"
+  stage_text tests/a.bats <<'EOF'
+waits() {
+  local tries=0
+  until [[ -e "$1" ]] || ((++tries > 300)); do sleep 0.1; done
+  [[ -e "$1" ]] || { echo "$1 never appeared" >&2; return 1; }
 }
 EOF
   commit -0
@@ -454,7 +476,8 @@ EOF
   assert_contains "$stderr" $'\npre-commit: refused: guard-paths stopped with status 1 before judging the staged tests\n'
   assert_contains "$stderr" $'\npre-commit: refused: bound-kills stopped with status 1 before judging the staged tests'
   assert_contains "$stderr" $'\npre-commit: refused: bare-negations stopped with status 1 before judging the staged tests'
-  [[ $stderr != *"$UNGUARDED"* && $stderr != *"$UNBOUND"* && $stderr != *"$UNNEGATED"* ]]
+  assert_contains "$stderr" $'\npre-commit: refused: bounded-waits stopped with status 1 before judging the staged tests'
+  [[ $stderr != *"$UNGUARDED"* && $stderr != *"$UNBOUND"* && $stderr != *"$UNNEGATED"* && $stderr != *"$UNBOUNDED"* ]]
 }
 
 @test "a staged dangling symlink under tests/ commits" {

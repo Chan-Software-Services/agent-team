@@ -4901,6 +4901,139 @@ usage: tests/bare-negations [<file>...]"
   assert_contains "$output" "Names each ! command in the tests' source whose status nothing reads"
 }
 
+# A polling loop that never ends hangs a test until its time limit, and a bats run by hand forever:
+# tests/bounded-waits names each while or until loop of the tests' source that sleeps with no
+# deadline, those in a bash -c string and a stub's quoted heredoc included.
+@test "tests/bounded-waits finds no polling loop without a deadline" {
+  run -0 "$REPO_ROOT/tests/bounded-waits"
+  assert_equal "$output" ""
+}
+
+# The planted file holds each form named (every loop sleeps or pauses), then, from bounded(), each
+# form left alone.
+@test "tests/bounded-waits names each polling loop with no deadline at its own line, and leaves each bounded or unjudged one" {
+  local planted=$BATS_TEST_TMPDIR/planted.bash expected='' line kind fix
+  fix="loop that sleeps has no deadline, so a wait that never ends hangs until the test's time limit "
+  fix+='(none in a bats run by hand); bound it, as "until <cond> || ((++tries > <n>)); do sleep <s>; done", '
+  fix+='and fail after it naming what it waited for'
+  cat >"$planted" <<'PLANTED'
+one_line() { until [[ -e f ]]; do sleep 0.1; done; }
+multi_line() {
+  while [[ ! -e f ]]; do
+    kill -0 "$pid"
+    sleep 0.1
+  done
+}
+pause_wait() {
+  until [[ -e f ]]; do pause 0.1; done
+}
+own_comparison() {
+  until (( $(wc -l <log) >= 3 )); do sleep 0.1; done
+}
+wrapped() {
+  until [[ -e f ]]; do command sleep 1; done
+}
+single_quoted() {
+  bash -c 'until [[ -e f ]]; do sleep 1; done'
+}
+double_quoted() {
+  sh -c "until [ -e \"\$1\" ]; do sleep 1; done" _ f
+}
+clustered() {
+  bash -ec '
+    touch x
+    while [[ ! -e f ]]; do sleep 1; done'
+  "$BASH" -c 'until [[ -e f ]]; do sleep 1; done'
+  "${BASH}" -c 'until [[ -e f ]]; do sleep 1; done'
+}
+as_an_argument() {
+  team-heavy run -- bash -c "$trap"'
+    while :; do sleep 0.1; done'
+}
+stub() {
+  cat >"$dir/stub" <<'STUB'
+#!/usr/bin/env bash
+until [[ -e f ]]; do sleep 1; done
+STUB
+  cat >"$dir/sh-stub" <<'STUB'
+#!/bin/sh
+while [ ! -e f ]; do sleep 1; done
+STUB
+  cat >"$dir/unquoted" <<STUB
+#!/usr/bin/env bash
+until [[ -e "$dir/f" ]]; do sleep 1; done
+STUB
+}
+nested() {
+  while :; do
+    until [[ -e f ]]; do sleep 1; done
+  done
+}
+bounded() {
+  until [[ -e f ]] || ((++tries > 100)); do sleep 0.1; done
+  while [[ ! -e f ]]; do
+    ((tries++ < 100)) || return 1
+    sleep 0.1
+  done
+  while [[ ! -e f ]]; do ((n++)); [[ $n -gt 9 ]] && break; sleep 1; done
+  until [[ -e f ]] || ((SECONDS > 30)); do sleep 1; done
+  until [[ -e f ]] || [[ $EPOCHSECONDS -ge $end ]]; do sleep 1; done
+  until [[ -e f ]] || [ "$n" -ge 5 ] || test "$m" -lt 5; do ((n += 1)); sleep 1; done
+  until [[ -e f ]]; do under_seconds 30 "$start"; sleep 1; done
+  while [[ ! -e f ]]; do tries=$((tries + 1)); ((tries < 100)) || break; sleep 1; done
+  for _ in {1..600}; do [[ -e f ]] && break; sleep 0.1; done
+  while read -r line; do echo "$line"; done <log
+  until [[ -e f ]]; do echo waiting; done
+  bash -c 'until [[ -e f ]] || ((++n > 100)); do sleep 1; done'
+  sh -c "until [ -e f ] || [ \$((n += 1)) -gt 100 ]; do sleep 1; done"
+  "$BASH" -c 'for _ in {1..9}; do sleep 1; done'
+  cat >"$dir/data" <<'DATA'
+until [[ -e f ]]; do sleep 1; done
+DATA
+  cat >"$dir/py" <<'PY'
+#!/usr/bin/env python3
+while True: time.sleep(1)
+PY
+  while read -r l; do
+    waiter() {
+      sleep 1
+    }
+  done
+  echo 'until [[ -e f ]]; do sleep 1; done'
+  # until [[ -e f ]]; do sleep 1; done
+}
+PLANTED
+  while read -r line kind; do
+    expected+="$planted:$line: a $kind $fix"$'\n'
+  done <<<"1 until
+3 while
+9 until
+12 until
+15 until
+18 until
+21 until
+26 while
+27 until
+28 until
+32 while
+37 until
+41 while
+45 until
+49 while
+50 until"
+  run -1 "$REPO_ROOT/tests/bounded-waits" "$planted"
+  assert_equal "$output" "${expected%$'\n'}"
+  # The forms left alone pass on their own.
+  sed -i "1,$(($(grep -n '^bounded() {' "$planted" | cut -d: -f1) - 1))d" "$planted"
+  run -0 "$REPO_ROOT/tests/bounded-waits" "$planted"
+  assert_equal "$output" ""
+  run -2 --separate-stderr "$REPO_ROOT/tests/bounded-waits" --nope
+  assert_equal "$stderr" "tests/bounded-waits: unknown option --nope
+usage: tests/bounded-waits [<file>...]"
+  run -0 "$REPO_ROOT/tests/bounded-waits" --help
+  assert_contains "$output" "Names each while or until loop in the tests' source that polls with sleep or pause"
+}
+
 # The sleeps leave bats' output (fd 3) closed and are killed before any assertion, so a failing
 # own_pids ends the test at once instead of holding the file's run open for their five minutes.
 @test "own_pids names the processes this test started, but not this shell, another test's or one whose environment was emptied" {
