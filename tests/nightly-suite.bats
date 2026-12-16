@@ -460,7 +460,8 @@ noted() {
   return 1
 }
 
-# Kill the run start_run started, so that it writes no end and its suite goes on.
+# Kill the run start_run started, so that it writes no end and leaves its scratch directory, and its
+# suite goes on.
 run_dies() {
   kill -KILL "$RUN"
   wait "$RUN" || true

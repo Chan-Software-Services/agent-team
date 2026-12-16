@@ -554,7 +554,7 @@ Blocked by: None
 
 @test "--check holds a spec of the team's own project whose scope.txt names a role prompt to one ## Standing text section, and asks nothing of any other" {
   local section="## Standing text" own=$BATS_TEST_TMPDIR/own spec scope
-  local missing="no $section section: a spec whose scope.txt names a role prompt says, for each role prompt it changes, its bytes at the base, its cap in tests/coordinator-manual.bats (ROLE_CAPS, or manual_bytes for roles/coordinator.md), the bytes the change adds and cuts, and where it goes over, the cut that pays for it or the raise it asks Daniel for"
+  local missing="no $section section: a spec whose scope.txt names a role prompt says, for each role prompt it changes, its bytes at the base, its cap in tests/coordinator-manual.bats (ROLE_CAPS, or manual_bytes and manual_lines for roles/coordinator.md), the bytes the change adds and cuts, and where it goes over, the cut that pays for it or the raise it asks Daniel for"
   local clean="T172: 20 tickets, every Blocked by:, Waits for:, Phase:, Touches: and Parallel: line well-formed, and the spec's failure modes section present, and the Rust core section on the team's own project"
   cat >>"$TEAM_HOME/projects.toml" <<'TOML'
 
@@ -762,7 +762,7 @@ team-tickets: $wt2/.work/task/scope.txt:3: bin/team-c is in no ticket's Touches:
   assert_contains "$output" 'one "## Rust core" section as well'
   assert_contains "$output" '"## Standing text" section as well: each role prompt it changes'
   assert_contains "$output" 'A task directory of a project whose design_watch is true'
-  assert_contains "$output" 'held the same way to one "## Design" section'
+  assert_contains "$output" 'to one "## Design" section, saying the project keeps ADRs'
 }
 
 # The two briefs that write tickets give the formats, so the planner's role, which every planner
@@ -799,12 +799,12 @@ team-tickets: $wt2/.work/task/scope.txt:3: bin/team-c is in no ticket's Touches:
   decisions='and end with the line `Left to the builder: none`, or each choice left open and why.'
   failure='   Between its Implementation Decisions and its Testing Decisions it has a `## Failure modes and assumptions` section, which `team-tickets --check` requires: each way the change can fail that it must handle (a crash mid-step, a rerun, two runs at once, a record or a service missing), with its handling and the test that proves it, and each assumption you could not verify that would change the design if wrong, or `none`; leave out what would change nothing.'
   rust='   On agent-team, the team'"'"'s own project, read `docs/rust-core.md` first, and give the spec a `## Rust core` section, which `team-tickets --check` requires there: where the change lands in the Rust core (its crate, seam and config) and the lines of `docs/rust-core.md` it adds or changes, which a ticket changes in the doc, or `none`.'
-  standing='   On agent-team, when `scope.txt` names a role prompt (`roles/<name>.md`), give the spec a `## Standing text` section, which `team-tickets --check` requires there: each such prompt'"'"'s bytes now against its cap in `tests/coordinator-manual.bats`, the bytes the change adds and cuts, and where it goes over, the cut that pays for it or the cap raise, which you put to Daniel as a question before you report `done`.'
+  standing='   On agent-team, when `scope.txt` names a role prompt (`roles/<name>.md`), give the spec a `## Standing text` section, which `team-tickets --check` requires there: each such prompt'"'"'s bytes now against its cap in `tests/coordinator-manual.bats` (`ROLE_CAPS`, or manual_bytes and manual_lines for roles/coordinator.md), the bytes the change adds and cuts, and where it goes over, the cut that pays for it or the cap raise, which you put to Daniel as a question before you report `done`.'
   for template in planner-feature planner-interview; do
     run_bin -0 team-brief T172 "$template" --name "$template" --set 'read=- `AGENTS.md`.'
     grep -A1 -F -- "$decisions" "$output" | tail -n 1 | grep -qxF -- "$failure" ||
       { echo "$template lacks the failure modes line after the decisions line" >&2; cat "$output" >&2; return 1; }
-        grep -qxF -- "$rust" "$output" || { echo "$template lacks the Rust core line" >&2; cat "$output" >&2; return 1; }
+    grep -qxF -- "$rust" "$output" || { echo "$template lacks the Rust core line" >&2; cat "$output" >&2; return 1; }
     grep -A1 -xF -- "$rust" "$output" | tail -n 1 | grep -qxF -- "$standing" ||
       { echo "$template lacks the Standing text line after the Rust core line" >&2; cat "$output" >&2; return 1; }
   done

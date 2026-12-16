@@ -58,12 +58,15 @@
 #
 # What it ends. A suite or a failed build that ends by itself kills what is left of its process
 # group. To stop the suite the run sends TERM to team-heavy, which ends the suite, and KILL 60
-# seconds later, then kills every process that was under team-heavy. For a run that died, step does
-# the same with team-heavy and what the run noted under it at its last look, in <night>.run beside
-# the record, and removes the scratch directory. A process listed under team-heavy is killed only if
-# its id still has the start it had then. Not found: a process that took a group of its own and
-# whose parent had already exited; after a run that died, also one that took a group of its own
-# after the last look, and, if team-heavy had died too, any started after it.
+# seconds later, then kills every process that was under team-heavy. For a run that died, step
+# does the same with team-heavy and what the run noted under it at its last look, in <night>.run
+# beside the record, and removes the scratch directory. A process listed under team-heavy is
+# killed only if its id still has the start it had then, the text ps prints, so step ends a dead
+# run's processes only in the time zone and locale the run had. Not found: a process that took a
+# group of its own and whose parent had already exited; a team-heavy that is killed by KILL,
+# which then sends its group no TERM, leaves what it had not listed; after a run that died, also
+# one that took a group of its own after the last look, one that started after it and ignores
+# TERM, and, if team-heavy had died too, any started after it.
 #
 # Seams, for tests: TEAM_NIGHTLY_SUITE_NOW, a UTC time, stands for now in the record, the night,
 # step's hours and the day an item is due (the limit counts real time);
