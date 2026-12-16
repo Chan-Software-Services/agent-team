@@ -9,6 +9,9 @@
 // And the same client in a planner's session on a stand-in for a Mac (tests/helpers/confine-seams.py,
 // with a sandbox-exec and a Chrome script of this file's own): its Chrome opens a page inside the
 // Seatbelt confinement, and keeps its own sandbox where the switch is off.
+// And the skill's two rule lists, vendored under skills/ui-check/rules/: each file held to its pinned
+// SHA-256, the rules README to the pins, the skill to naming them with no fetch, and the skill's sed
+// and jq lines run on the files as written.
 import assert from "node:assert/strict";
 import { execFile, execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";

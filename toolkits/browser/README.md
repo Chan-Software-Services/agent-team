@@ -52,12 +52,12 @@ Estimates from the skill's budget table and the trial's output sizes; each run r
 | Change | Tiles | Image tokens | Run total |
 | - | - | - | - |
 | No file that renders | 0 | 0 | 0 (the skill is not invoked; the session writes one line) |
-| Spot check, one desktop state | 1 | 2.7k | about 7.5k |
-| Typical walk: 2 touched states and 2 siblings on desktop, plus one phone state with 2 tiles | 6 | 9.3k | about 18.5k |
-| At the cap | up to the cap | 16k | about 25.5k |
+| Spot check, one desktop state | 1 | 2.7k | about 12.5k |
+| Typical walk: 2 touched states and 2 siblings on desktop, plus one phone state with 2 tiles | 6 | 9.3k | about 20.5k |
+| At the cap | up to the cap | 16k | about 29k |
 
 The run total adds the skill's body (about 2.5k tokens), the two rule lists it reads (Vercel's rules section, about 1.8k, and Impeccable's listing of 63 ids and names, about 0.8k), the design document's sections the rubric reads (about 2k), axi's one-line outputs and the one sign-in snapshot (about 2k), Lighthouse's failing audits (about 0.5k per touched state) and about 150 written tokens per verdict.
-A typical UI change runs it twice, for the builder who delivers and for the reviewer, so about 37k tokens; a ticket builder's spot check and a rereview's partial run add about 7.5k each.
+A typical UI change runs it twice, for the builder who delivers and for the reviewer, so about 41k tokens; a ticket builder's spot check and a rereview's partial run add about 12.5k each.
 
 ## Tests
 
