@@ -85,12 +85,12 @@ A frame tile is of the nearest ancestor holding the control and its neighbours (
 Loading, empty and error states:
 
 - Empty: through the app (a filter that matches nothing) with the open eval.
-- Error: `chrome-devtools-axi emulate --viewport "<size>" --network Offline`, the action that fetches (an in-app route change), then the tile.
-- Loading: `chrome-devtools-axi emulate --viewport "<size>" --network "Slow 3G"`, the navigate eval, then the tile with no `wait`; a loaded page is `not reached: loaded before the tile`.
-- A dev server whose app never mounts under a throttled `location.assign` (a blank page): load the page, route inside the app to another screen (`document.querySelector('#app').__vue_app__.config.globalProperties.$router.push('<other>')` for Vue), set the network, then route to the state's path.
+- Error: set the size with a plain `chrome-devtools-axi emulate --viewport "<size>"` and open the state again, then `chrome-devtools-axi emulate --viewport "<size>" --network Offline` at that size, the action that fetches (an in-app route change), then the tile.
+- Loading: set the size with a plain `emulate`, then `chrome-devtools-axi emulate --viewport "<size>" --network "Slow 3G"` at that size, the navigate eval, then the tile with no `wait`; a loaded page is `not reached: loaded before the tile`.
+- A dev server whose app never mounts under a throttled `location.assign` (a blank page): load the page, route inside the app to another screen by the project's own way, set the network, then route to the state's path.
 - A state the stack cannot reach: `not reached: <why>`.
 
-Every `emulate` names the viewport, as each call replaces the last one's settings; a plain `emulate --viewport "<size>"` clears network and CPU, and reloads the page, so an open drawer, dialog or typed filter is lost: open it again after each size.
+Every `emulate` names the viewport, as each call replaces the last one's settings; a plain `emulate --viewport "<size>"` clears network and CPU, and reloads the page when the size moves between a desktop one and a `mobile,touch` one, so an open drawer, dialog or typed filter is lost there: open it again.
 
 The keyboard pass, once per touched state at the first size: `chrome-devtools-axi run < "${CLAUDE_SKILL_DIR}/keyboard-pass.js" | tee <run>/<state>-keys.txt`.
 It presses Tab up to 100 times and prints each stop in order: role, name, size, place, `look:` what focus changes (`none`: no visible focus); an open modal is its scope, closed with Escape at the end.

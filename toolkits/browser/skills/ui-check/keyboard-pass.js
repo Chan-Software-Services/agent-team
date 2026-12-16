@@ -26,7 +26,7 @@ const MAX_PRESSES = 100;
 // document has none.
 //   start: find the scope and put Tab's starting point at its beginning.
 //   probe: after a press, the rest look of the last stop (focus has left it), then the focused one.
-//   rest: the last stop's rest look, once the pass has ended.
+//   rest: the last stop's rest look, once the pass has ended; focus goes back to that stop.
 //   escape: after Escape, whether the modal is still open and what has focus.
 const inPage = async (mode) => {
   const text = (s) => (s || "").replace(/\s+/g, " ").trim();
@@ -55,7 +55,7 @@ const inPage = async (mode) => {
       .filter(Boolean).join(" ");
     const label = el.labels && el.labels[0] ? text(el.labels[0].textContent) : "";
     const images = [...el.querySelectorAll("img[alt]")].map((i) => i.alt).join(" ");
-    const name = [el.getAttribute("aria-label"), labelled, label, el.tagName === "INPUT" ? "" : el.textContent, images,
+    const name = [el.getAttribute("aria-label"), labelled, label, el.tagName === "INPUT" ? "" : el.innerText ?? el.textContent, images,
       el.getAttribute("title"), el.getAttribute("placeholder"), el.value].map(text).find(Boolean) || "";
     const tag = el.tagName.toLowerCase();
     return { role: el.getAttribute("role") || (tag === "input" ? `input[${el.type}]` : tag), name: name.slice(0, 40) };
@@ -93,7 +93,10 @@ const inPage = async (mode) => {
     if (!kp.last || !kp.last.isConnected) return null;
     kp.last.blur();
     await frames(2);
-    return looks(kp.last);
+    const rest = looks(kp.last);
+    // Leave focus where Tab left it: Escape goes to the focused element, and a modal may listen there.
+    kp.last.focus({ preventScroll: true });
+    return rest;
   }
   if (mode === "escape") {
     await frames(2);

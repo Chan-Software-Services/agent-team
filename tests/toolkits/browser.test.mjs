@@ -371,7 +371,7 @@ const page = (title, body) => `<!doctype html>
 // dialog; 120 links; a fake modal that traps nothing; a button in a shadow root; a box that draws
 // the focus ring of the button in it; a button whose focus handler leaves the page.
 const keyboardPages = {
-  "/keys.html": page("Keys", `<a href="/two.html">Docs</a> <input aria-label="Email"> <button id="o">Order</button>
+  "/keys.html": page("Keys", `<a href="/two.html">Docs</a> <input aria-label="Email"> <button id="o">Order</button> <button style="outline: none">Quiet</button>
     <dialog id="d"><p>Sure?</p><button id="c">Close</button><button>Confirm</button></dialog>
     <script>o.onclick = () => d.showModal(); c.onclick = () => d.close()</script>`),
   "/links.html": page("Links", Array.from({ length: 120 }, (_, i) => `<a href="#l${i}">Link ${i}</a>`).join("\n")),
@@ -390,6 +390,24 @@ const keyboardPages = {
       const shut = () => { p.setAttribute("aria-hidden", "true"); p.style.transform = "translateX(100%)"; b.tabIndex = -1; o.focus() };
       o.onclick = () => { p.setAttribute("aria-hidden", "false"); p.style.transform = "none"; b.tabIndex = 0; b.focus() };
       p.addEventListener("keydown", (e) => { if (e.key === "Escape") shut() });</script>`),
+  // A modal that keeps Tab on its one button and closes on Escape, both handled on the panel itself.
+  "/trap.html": page("Trap", `<button id="o">Open</button>
+    <div id="p" role="dialog" aria-modal="true" hidden><button id="s">Stay</button></div>
+    <script>
+      o.onclick = () => { p.hidden = false; s.focus() };
+      p.addEventListener("keydown", (e) => {
+        if (e.key === "Tab") { e.preventDefault(); s.focus() }
+        if (e.key === "Escape") { p.hidden = true; o.focus() }
+      });</script>`),
+  // A link off the left of the window; a button that sends the first Tab after the last control back
+  // to the one before it.
+  "/odd.html": page("Odd", `<a href="/two.html" style="position: absolute; left: -9999px">Skip</a>
+    <button id="b">Back</button> <button id="c">Last</button>
+    <script>let sent = false; c.addEventListener("keydown", (e) => { if (e.key === "Tab" && !e.shiftKey && !sent) { sent = true; e.preventDefault(); b.focus() } })</script>`),
+  // A link whose name is two blocks, a person and their address.
+  "/rows.html": page("Rows", `<a href="/two.html"><div>Ann Lee</div><div>ann@example.test</div></a>`),
+  // A button that drops its own focus, so Tab finds no control twice running.
+  "/ghost.html": page("Ghost", `<button onfocus="this.blur()">Ghost</button>`),
   "/nav.html": page("Nav",`<button>First</button><button id="n">Leaves</button><script>n.addEventListener("focus", () => location.assign("/two.html"))</script>`),
 };
 const pages = {
@@ -687,8 +705,21 @@ describe("every chrome-devtools-axi command ui-check names, run headless on a fi
     assert.deepEqual(pngSize(tile), [frame.width, frame.height]);
   });
 
-  step("an emulate that names Offline keeps the width, and the next plain emulate brings the page back online", async () => {
+  step("an emulate reloads the page only between a desktop size and a touch one", async () => {
+    await go("/home.html", "Home");
+    await axi("emulate", "--viewport", "1920x1080x1");
+    await axi("eval", "window.__k = 1");
+    await axi("emulate", "--viewport", "1440x900x1");
+    assert.match(await axi("eval", "String(window.__k)"), /^result: "\\"1\\""$/m, "a desktop to desktop emulate reloaded the page");
+    await axi("emulate", "--viewport", "768x1024x1,mobile,touch");
+    assert.match(await axi("eval", "String(window.__k)"), /^result: "\\"undefined\\""$/m, "a desktop to touch emulate kept the page");
+  });
+
+  step("an emulate that names Offline at the size already set keeps the page and its width, and the next plain emulate brings the page back online", async () => {
+    await go("/home.html", "Home");
+    await axi("emulate", "--viewport", "768x1024x1,mobile,touch");
     await axi("emulate", "--viewport", "768x1024x1,mobile,touch", "--network", "Offline");
+    assert.match(await axi("eval", "location.pathname"), /^result: "\\"\/home\.html\\""$/m);
     assert.match(await axi("eval", "innerWidth"), /^result: "768"$/m);
     assert.match(await axi("eval", "String(navigator.onLine)"), /^result: "\\"false\\""$/m);
     await axi("emulate", "--viewport", "1920x1080x1");
@@ -705,13 +736,14 @@ describe("every chrome-devtools-axi command ui-check names, run headless on a fi
 
   step("the keyboard pass prints each focus stop of the main page in Tab order, and ends closed", async () => {
     const lines = (await keys("/keys.html", "Docs")).trim().split("\n");
-    assert.equal(lines.length, 4, lines.join("\n"));
+    assert.equal(lines.length, 5, lines.join("\n"));
     assert.match(lines[0], /^1\. a "Docs" /);
     assert.match(lines[1], /^2\. input\[text\] "Email" /);
     assert.match(lines[2], /^3\. button "Order" /);
+    assert.match(lines[3], /^4\. button "Quiet" \d+x\d+ at -?\d+,-?\d+ look: none$/);
     for (const line of lines.slice(0, 3)) assert.match(line, stop);
     assert.match(lines[0], /look: self:outline/);
-    assert.equal(lines[3], "stops: 3, closed");
+    assert.equal(lines[4], "stops: 4, closed");
     assert.equal(readFileSync(join(out, "keys-keys.txt"), "utf8"), `${lines.join("\n")}\n`);
   });
 
@@ -753,6 +785,31 @@ describe("every chrome-devtools-axi command ui-check names, run headless on a fi
     assert.doesNotMatch(lines[0], /outside/);
     assert.match(lines[1], /^2\. button "Open" .* outside$/);
     assert.deepEqual(lines.slice(-2), ["stops: 3, closed", 'escape: closed, focus on button "Open"']);
+  });
+
+  step("the keyboard pass flags a stop off the window as hidden and a stop reached twice as repeat", async () => {
+    const lines = (await keys("/odd.html", "Back")).trim().split("\n");
+    assert.deepEqual(lines.map((line) => line.replace(/^\d+\. (\S+ ".*?") .*?( hidden| repeat)?$/, "$1$2")), [
+      'a "Skip" hidden', 'button "Back"', 'button "Last"', 'button "Back" repeat', 'button "Last" repeat', "stops: 5, closed",
+    ]);
+  });
+
+  step("the keyboard pass names a link of two blocks with a space between them", async () => {
+    assert.match(await keys("/rows.html", "Ann"), /^1\. a "Ann Lee ann@example\.test" /m);
+  });
+
+  step("the keyboard pass ends lost when two presses in a row leave focus on no control", async () => {
+    const lines = (await keys("/ghost.html", "Ghost")).trim().split("\n");
+    assert.match(lines.at(-1), /^stops: \d+, lost$/, lines.join("\n"));
+  });
+
+  step("the keyboard pass leaves focus where Tab left it, so a modal that closes on Escape in its own handler closes", async () => {
+    await go("/trap.html", "Open");
+    await axi("eval", skillEval(evalKinds.open, { selector: "#o" }));
+    const lines = (await axiLine("keyboard-pass.js", "keys")).trim().split("\n");
+    assert.deepEqual(lines.map((line) => line.replace(/^\d+\. (\S+ ".*?") .*/, "$1")), [
+      'button "Stay"', "stops: 1, closed", 'escape: closed, focus on button "Open"',
+    ]);
   });
 
   step("the keyboard pass names a button in a shadow root", async () => {
