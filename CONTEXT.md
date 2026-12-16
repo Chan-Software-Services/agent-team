@@ -26,6 +26,9 @@ What ends a task, each kind with its own check: a PR merged, a report filed, an 
 **Path**:
 How a task runs: its start phase, who approves its plan, and its deliverable, one row of the lifecycle table.
 
+**Proof**:
+A written lower bound on an optimize task's metric under its stated cost model, with the measurement achieved and the gap, in a project's `docs/proofs/` beside the code it covers, audited by a consult.
+
 **Outline**:
 The coordinator's short statement of a task when it opens it, `plan.md` today.
 

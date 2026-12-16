@@ -16,6 +16,7 @@ mod notice;
 mod owe;
 mod post;
 mod project;
+mod proof;
 mod queue;
 mod queue_list;
 mod render;
@@ -325,6 +326,11 @@ enum Group {
         about = "List the consults recorded for recommendations, and show one"
     )]
     Consult(consult::Command),
+    #[command(
+        subcommand,
+        about = "Check a proof doc and its audit, and write the audit's packet"
+    )]
+    Proof(proof::Command),
     #[command(
         subcommand,
         about = "Propose, approve and drop the memories a task's sessions wrote"
@@ -1243,6 +1249,11 @@ fn run(
             let text = consult::run(platform.as_ref(), command)?;
             write_out(out, &text)
         }
+        Group::Proof(command) => {
+            let platform = platform(os)?;
+            let (text, code) = proof::run(platform.as_ref(), command)?;
+            write_out(out, &text).map(|written| written.max(code))
+        }
         Group::Memory(command) => {
             let platform = platform(os)?;
             let text = memory::run(platform.as_ref(), command, out.stderr)?;
@@ -1487,6 +1498,9 @@ mod tests {
                 &["team", "consult", "list"],
                 &["team", "consult", "show"],
                 &["team", "consult", "check"],
+                &["team", "proof"],
+                &["team", "proof", "check"],
+                &["team", "proof", "packet"],
                 &["team", "memory"],
                 &["team", "memory", "collect"],
                 &["team", "memory", "list"],
@@ -2075,6 +2089,15 @@ mod tests {
             "team consult check",
             "team consult check --for ask",
             "team consult check --for handoff research",
+            "team proof",
+            "team proof check",
+            "team proof check --task 7 --path docs/proofs/a.md --blob 0123456789abcdef0123456789abcdef01234567 --file p.md",
+            "team proof check --task T7 --path /docs/proofs/a.md --blob 0123456789abcdef0123456789abcdef01234567 --file p.md",
+            "team proof check --task T7 --path docs/proofs/a.md --blob 0123456789ABCDEF0123456789abcdef01234567 --file p.md",
+            "team proof check --task T7 --path docs/proofs/a.md --blob 0123456789abcdef --file p.md",
+            "team proof check --task T7 --path docs/proofs/a.md --blob 0123456789abcdef0123456789abcdef01234567",
+            "team proof packet --task T7 --path docs/proofs/a.md --blob 0123456789abcdef0123456789abcdef01234567 --file p.md",
+            "team proof packet --task T7 --path docs/proofs/a.md --blob 0123456789abcdef0123456789abcdef01234567 --file p.md --head abc",
             "team memory collect",
             "team memory collect team",
             "team memory approve",
