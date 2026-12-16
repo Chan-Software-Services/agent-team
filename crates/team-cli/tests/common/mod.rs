@@ -1,25 +1,14 @@
+use std::fs;
 use std::path::{Path, PathBuf};
 
 use team_platform::paths::Environment;
+use tempfile::TempDir;
 
-pub struct Home {
-    _dir: tempfile::TempDir,
-    path: PathBuf,
-}
-
-impl Home {
-    pub fn path(&self) -> &Path {
-        &self.path
-    }
-}
-
-pub fn home() -> Home {
-    let dir = tempfile::Builder::new()
+pub fn home() -> TempDir {
+    tempfile::Builder::new()
         .prefix("t")
-        .tempdir_in("/tmp")
-        .expect("a directory under /tmp");
-    let path = dir.path().canonicalize().expect("the home's own path");
-    Home { _dir: dir, path }
+        .tempdir_in(fs::canonicalize("/tmp").expect("/tmp resolves"))
+        .expect("a temporary home")
 }
 
 pub fn xdg_runtime_dir(home: &Path) -> PathBuf {

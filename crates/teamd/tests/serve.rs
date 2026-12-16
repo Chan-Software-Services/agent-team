@@ -951,7 +951,7 @@ fn unreachable_origin(home: &Home) {
             "http://127.0.0.1:9/agent-team.git",
         ],
     ] {
-        let status = Command::new("git")
+        let status = isolated_git()
             .arg("-C")
             .arg(home.records())
             .args(arguments)
@@ -1069,8 +1069,19 @@ fn a_holder_whose_ledger_does_not_extend_the_anchor_refuses_appends_and_says_so_
     assert_eq!(said(&terminate(&mut service)).0, Some(0));
 }
 
+fn isolated_git() -> Command {
+    let mut command = Command::new("git");
+    command
+        .env("GIT_CONFIG_GLOBAL", "/dev/null")
+        .env("GIT_CONFIG_NOSYSTEM", "1")
+        .env_remove("GIT_DIR")
+        .env_remove("GIT_WORK_TREE")
+        .env_remove("GIT_INDEX_FILE");
+    command
+}
+
 fn git(directory: &Path, arguments: &[&str], input: Option<&[u8]>) -> String {
-    let mut child = Command::new("git")
+    let mut child = isolated_git()
         .arg("-C")
         .arg(directory)
         .args(arguments)
@@ -2170,7 +2181,7 @@ fn link_tool(bin: &Path, name: &str) {
     let tool = std::env::split_paths(&std::env::var_os("PATH").expect("the tests' PATH"))
         .map(|directory| directory.join(name))
         .find(|tool| tool.is_file())
-        .expect("the tool on the tests' PATH");
+        .unwrap_or_else(|| panic!("{name} is not on the tests' PATH"));
     std::os::unix::fs::symlink(tool, bin.join(name)).expect("the tool beside the stubs");
 }
 

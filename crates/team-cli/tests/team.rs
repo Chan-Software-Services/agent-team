@@ -19,7 +19,7 @@ use team_model::error::{Class, Error, IdReason, LedgerReason, ReportReason, Team
 use team_model::report::{Outcome, Verdict};
 
 struct Fixture {
-    _root: common::Home,
+    _root: tempfile::TempDir,
     user: PathBuf,
     runtime: PathBuf,
     home: PathBuf,
