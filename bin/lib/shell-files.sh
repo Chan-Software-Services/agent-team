@@ -1,6 +1,6 @@
 # Which files are shell files: the one rule that tests/run (shellcheck), the git pre-commit hook
-# (tests/guard-paths and tests/bound-kills on the staged tests) and tests/helpers/shell_source.py (the
-# files those two checks read) all read, so they judge the same files. Plain bash, sourced after nothing:
+# (the tests' checks on the staged tests) and tests/helpers/shell_source.py (the files those
+# checks read) all read, so they judge the same files. Plain bash, sourced after nothing:
 #
 #   source "$(dirname "${BASH_SOURCE[0]}")/shell-files.sh"
 #

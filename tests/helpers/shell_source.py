@@ -1,5 +1,5 @@
-"""The shell source of the tests, read far enough for the checks of it: tests/guard-paths and
-tests/bound-kills import it.
+"""The shell source of the tests, read far enough for the checks of it: tests/guard-paths,
+tests/bound-kills and tests/bare-negations import it.
 
 Lexer(text, line_of=...).run() reads a shell file into its commands, each a Command: a list of
 Words (its span, its line, its $ expansions and whether it is a redirection's target), with the
