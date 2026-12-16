@@ -4,10 +4,11 @@ use std::cell::RefCell;
 use std::fs;
 use std::io::{self, Write};
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::mpsc as std_mpsc;
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::thread::{self, JoinHandle};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use team_api::client::Client;
 use team_api::wire::canonical_home;
@@ -39,6 +40,38 @@ pub fn unserved(what: &str) -> Error {
 
 pub fn no_lease() -> PortsFactory {
     Arc::new(|| Err::<Box<dyn LeasePorts>, Error>(unserved("lease")))
+}
+
+#[derive(Clone, Default)]
+pub struct Gate {
+    open: Arc<Mutex<()>>,
+    entered: Arc<AtomicUsize>,
+}
+
+impl Gate {
+    pub fn close(&self) -> MutexGuard<'_, ()> {
+        self.open.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    pub fn wrap(&self, factory: PortsFactory) -> PortsFactory {
+        let gate = self.clone();
+        Arc::new(move || {
+            gate.entered.fetch_add(1, Ordering::SeqCst);
+            drop(gate.close());
+            factory()
+        })
+    }
+
+    pub fn work_waits(&self, limit: Duration) -> bool {
+        let until = Instant::now() + limit;
+        while self.entered.load(Ordering::SeqCst) == 0 {
+            if Instant::now() >= until {
+                return false;
+            }
+            thread::sleep(Duration::from_millis(10));
+        }
+        true
+    }
 }
 
 pub fn parts(platform: &Arc<FakePlatform>, home: PathBuf, code: PathBuf) -> Parts {

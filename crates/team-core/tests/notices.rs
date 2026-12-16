@@ -273,6 +273,36 @@ fn rule_2_a_posted_notice_keeps_its_text_and_is_reminded_once_the_minutes_passed
 }
 
 #[test]
+fn rule_2_a_posted_notice_whose_last_stamp_is_over_60_seconds_ahead_of_the_clock_is_reminded() {
+    let mut held = vec![notice("health", "checkpoint", State::Posted)];
+    if let Some(first) = held.first_mut() {
+        first.reminded = Some("2026-12-09T12:10:00Z".to_owned());
+    }
+    let plan = judge(
+        "health",
+        &held,
+        &[wanted("checkpoint", "x")],
+        Some(TAKEN),
+        Some(120),
+    );
+    assert_eq!(
+        acts(&plan),
+        vec![(Do::Remind, "notice/health/checkpoint".to_owned())]
+    );
+    if let Some(first) = held.first_mut() {
+        first.reminded = Some("2026-12-09T12:01:00Z".to_owned());
+    }
+    let plan = judge(
+        "health",
+        &held,
+        &[wanted("checkpoint", "x")],
+        Some(TAKEN),
+        Some(120),
+    );
+    assert!(plan.actions.is_empty());
+}
+
+#[test]
 fn rule_2_an_ended_notice_whose_problem_stands_again_goes_back_to_posted() {
     let held = vec![notice("uptime", "proj/site", State::Ended)];
     let plan = judge(

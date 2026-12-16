@@ -10,7 +10,8 @@ use std::time::{Duration, Instant};
 use serde_json::{Value, json};
 use team_api::client::{Client, ClientError};
 use team_api::wire::{
-    AppendRequest, AskAnswer, AskRequest, DoorJobKind, PostAnswer, PostRequest, PostTo,
+    AppendRequest, AskAnswer, AskRequest, DoorJobKind, PostAnswer, PostInboxAnswer,
+    PostInboxRequest, PostRequest, PostTo,
 };
 use team_model::error::Class;
 
@@ -64,6 +65,32 @@ impl Home {
         };
         let (runtime, records) = (self.agent_runtime(), self.records());
         thread::spawn(move || Client::connect(&runtime, &records)?.ask(&request))
+    }
+}
+
+impl Home {
+    fn team_ask(&self) -> thread::JoinHandle<Result<AskAnswer, ClientError>> {
+        let file = self.root.join("team-question.md");
+        fs::write(&file, "Which name?\n").expect("the question");
+        let request = AskRequest {
+            task: "team".to_owned(),
+            id: "q1".to_owned(),
+            file,
+            from: None,
+            script: None,
+            tickets: Vec::new(),
+            call: None,
+            attach: Vec::new(),
+        };
+        let (runtime, records) = (self.agent_runtime(), self.records());
+        thread::spawn(move || Client::connect(&runtime, &records)?.ask(&request))
+    }
+
+    fn inbox_post(&self) -> thread::JoinHandle<Result<PostInboxAnswer, ClientError>> {
+        let (runtime, records) = (self.agent_runtime(), self.records());
+        thread::spawn(move || {
+            Client::connect(&runtime, &records)?.post_inbox(&PostInboxRequest::default())
+        })
     }
 }
 
@@ -164,6 +191,66 @@ fn an_asks_question_the_door_answers_after_a_term_is_asked_and_settled_done() {
 #[test]
 fn an_asks_ping_the_door_answers_after_a_term_is_asked_and_settled_done() {
     an_ask_through_a_term(true);
+}
+
+#[test]
+fn a_team_asks_post_the_door_answers_after_a_term_is_asked_and_settled_done() {
+    let home = Home::new();
+    let mut service = home.serve();
+    let (door, mut jobs) = home.door();
+    let caller = home.team_ask();
+    let post = door_job(&door, &mut jobs);
+    assert_eq!(post.kind(), DoorJobKind::Post);
+
+    service.signal("TERM");
+    assert!(drained_once(&home), "{}", home.log());
+    thread::sleep(DOOR_LATE);
+    assert_eq!(service.ended(), None, "{}", service.stderr());
+    door.door_result(&post.id, &posted("604"))
+        .expect("the result is taken");
+
+    let answer = caller.join().expect("the caller ends").expect("the ask");
+    assert_eq!(answer.question, ["604"]);
+    let (claimed, settled) = claimed_and_settled(&home);
+    assert_eq!(claimed["key"], settled["key"]);
+    assert_eq!(settled["outcome"], json!("done"));
+    assert!(
+        home.lines()
+            .iter()
+            .any(|line| line["event"] == json!("item-opened")),
+        "{}",
+        home.text()
+    );
+    assert_eq!(service.wait(END_WAIT).code(), Some(0));
+    started_again_opens_no_notice(&home);
+}
+
+#[test]
+fn an_inbox_posts_message_the_door_answers_after_a_term_is_posted_and_settled_done() {
+    let home = Home::new();
+    let mut service = home.serve();
+    let (door, mut jobs) = home.door();
+    let caller = home.inbox_post();
+    let job = door_job(&door, &mut jobs);
+    assert_eq!(job.kind(), DoorJobKind::Post);
+
+    service.signal("TERM");
+    assert!(drained_once(&home), "{}", home.log());
+    thread::sleep(DOOR_LATE);
+    assert_eq!(service.ended(), None, "{}", service.stderr());
+    door.door_result(&job.id, &posted("605"))
+        .expect("the result is taken");
+
+    let answer = caller
+        .join()
+        .expect("the caller ends")
+        .expect("the inbox post");
+    assert_eq!(answer.messages, ["605"]);
+    let (claimed, settled) = claimed_and_settled(&home);
+    assert_eq!(claimed["key"], settled["key"]);
+    assert_eq!(settled["outcome"], json!("done"));
+    assert_eq!(service.wait(END_WAIT).code(), Some(0));
+    started_again_opens_no_notice(&home);
 }
 
 #[test]

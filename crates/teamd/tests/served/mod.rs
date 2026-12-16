@@ -142,6 +142,14 @@ impl Home {
         }));
     }
 
+    pub fn fence(&self, since: &str) {
+        fs::write(
+            self.state().join("fenced"),
+            json!({"since": since, "holder": "box-2", "epoch": 4}).to_string(),
+        )
+        .expect("the fence");
+    }
+
     pub fn state(&self) -> PathBuf {
         self.root.join(".local/state/agent-team")
     }
