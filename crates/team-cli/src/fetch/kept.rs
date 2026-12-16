@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 
 use fetch_sites::in_use::{InUse, is_in_use};
 use team_clock::Timestamp;
-use team_fetch::record::RecordId;
+use team_fetch::record::{Image, KeptImage, RecordId};
 use team_fetch::text::Text;
 use team_model::error::{Error, FileAction};
 use team_platform::Platform;
@@ -14,7 +14,10 @@ use team_platform::files::{rename_over, unavailable};
 const RECORD: &str = "record.json";
 const LOG: &str = "log.jsonl";
 const HOUR: i64 = 60 * 60;
-const KEPT_FOR: i64 = 90 * 24 * HOUR;
+const DAY: i64 = 24 * HOUR;
+const KEPT_FOR: i64 = 90 * DAY;
+const IMAGES_KEPT_FOR: i64 = 7 * DAY;
+const IMAGE: &str = "png";
 const UNFINISHED_FOR: i64 = 2 * HOUR;
 const OWN: u32 = 0o700;
 
@@ -51,20 +54,25 @@ impl Store {
         entries
             .flatten()
             .filter(|entry| entry.file_type().is_ok_and(|kind| kind.is_dir()))
-            .filter(|entry| {
-                entry
+            .filter_map(|entry| {
+                let age = entry
                     .file_name()
                     .to_str()
                     .and_then(RecordId::time_in)
                     .and_then(|at| at.as_str().parse::<Timestamp>().ok())
-                    .is_some_and(|at| {
-                        let age = now.as_second() - at.as_second();
-                        age > KEPT_FOR
-                            || (age > UNFINISHED_FOR && !entry.path().join(RECORD).exists())
-                    })
+                    .map(|at| now.as_second() - at.as_second())?;
+                let directory = entry.path();
+                let whole =
+                    age > KEPT_FOR || (age > UNFINISHED_FOR && !directory.join(RECORD).exists());
+                if !(whole || age > IMAGES_KEPT_FOR) || is_in_use(&directory) {
+                    return None;
+                }
+                if whole {
+                    remove(&directory).err()
+                } else {
+                    remove_images(&directory).err()
+                }
             })
-            .filter(|entry| !is_in_use(&entry.path()))
-            .filter_map(|entry| remove(&entry.path()).err())
             .collect()
     }
 
@@ -104,14 +112,27 @@ impl Kept {
         self.directory.join("text.md")
     }
 
+    pub(super) fn image_file(&self, number: usize) -> PathBuf {
+        self.directory.join(format!("frame-{number:02}.{IMAGE}"))
+    }
+
     pub(super) fn clear_work(&self) -> Result<(), Error> {
         remove(&self.work())
     }
 
-    pub(super) fn keep(&self, record: &str, text: &Text) -> Result<(), Error> {
+    pub(super) fn keep(
+        &self,
+        record: &str,
+        text: &Text,
+        files: &[KeptImage],
+        images: &[Image],
+    ) -> Result<(), Error> {
+        for (kept, image) in files.iter().zip(images) {
+            write_private(&kept.file, &image.png)?;
+        }
         write_private(&self.text_file(), text.as_str())?;
         let unfinished = self.directory.join("record.json.unfinished");
-        write_private(&unfinished, record)?;
+        write_private(&unfinished, record.as_bytes())?;
         rename_over(&unfinished, &self.directory.join(RECORD))
     }
 
@@ -124,15 +145,31 @@ fn private_directory(path: &Path) -> io::Result<()> {
     DirBuilder::new().mode(OWN).create(path)
 }
 
-fn write_private(path: &Path, text: &str) -> Result<(), Error> {
+fn write_private(path: &Path, bytes: impl AsRef<[u8]>) -> Result<(), Error> {
     OpenOptions::new()
         .write(true)
         .create(true)
         .truncate(true)
         .mode(0o600)
         .open(path)
-        .and_then(|mut file| file.write_all(text.as_bytes()))
+        .and_then(|mut file| file.write_all(bytes.as_ref()))
         .map_err(|error| unavailable(FileAction::Replace, path, &error))
+}
+
+fn remove_images(directory: &Path) -> Result<(), Error> {
+    let entries = fs::read_dir(directory)
+        .map_err(|error| unavailable(FileAction::Read, directory, &error))?;
+    entries
+        .flatten()
+        .map(|entry| entry.path())
+        .filter(|path| path.extension().is_some_and(|extension| extension == IMAGE))
+        .filter(|path| path.is_file())
+        .try_for_each(|path| match fs::remove_file(&path) {
+            Err(error) if error.kind() != io::ErrorKind::NotFound => {
+                Err(unavailable(FileAction::Remove, &path, &error))
+            }
+            _ => Ok(()),
+        })
 }
 
 fn remove(directory: &Path) -> Result<(), Error> {

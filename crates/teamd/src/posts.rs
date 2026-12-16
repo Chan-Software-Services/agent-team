@@ -507,9 +507,14 @@ pub async fn open(
                 opened: false,
             });
         }
-        if request.kind != ConversationKind::Task {
-            lease_refusal(&shared, INTERVIEW_FENCE).await?;
-        }
+        let fence = if request.kind == ConversationKind::Task {
+            POSTS
+        } else {
+            INTERVIEW_FENCE
+        };
+        lease_refusal(&shared, fence).await?;
+    } else {
+        lease_refusal(&shared, ASSISTANT_POSTS).await?;
     }
     let staged = Staged::write(&shared, name.as_bytes())?;
     let what = if task.is_some() {

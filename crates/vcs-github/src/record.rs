@@ -29,42 +29,36 @@ pub fn read(
     let tracking = format!("refs/remotes/{remote}/{ref_name}");
     let listed = match call.net("git ls-remote", &["ls-remote", remote, &branch])? {
         Ok(listed) => listed,
-        Err(why) => {
+        Err(failure) => {
             let named = call.run(&["remote", "get-url", remote], Stdio::Null, Stdio::Null)?;
             if named.is_some_and(|output| output.code == Some(NO_SUCH_REMOTE)) {
                 return Ok(RecordRead::NoRemote);
             }
-            return Ok(RecordRead::Unreachable(why));
+            return Ok(failure.read());
         }
     };
     let Some(listed_tip) = listed.stdout.lines().find_map(|line| {
         let (tip, name) = line.split_once('\t')?;
         (name == branch).then(|| tip.to_owned())
     }) else {
-        call.local(&["update-ref", "-d", &tracking])?;
+        let _moved_by_the_next_read = call.local(&["update-ref", "-d", &tracking]);
         return Ok(RecordRead::Absent);
     };
-    let tip = if call.succeeds(&["cat-file", "-e", &format!("{listed_tip}^{{commit}}")])? {
-        call.local(&["update-ref", &tracking, &listed_tip])?;
-        listed_tip
-    } else {
-        let refspec = format!("+{branch}:{tracking}");
+    if !call.succeeds(&["cat-file", "-e", &format!("{listed_tip}^{{commit}}")])? {
         let fetch = [
             "fetch",
             "-q",
             "--no-tags",
             "--no-write-fetch-head",
             remote,
-            &refspec,
+            &listed_tip,
         ];
-        if let Err(why) = call.net("git fetch", &fetch)? {
-            return Ok(RecordRead::Unreachable(why));
+        if let Err(failure) = call.net("git fetch", &fetch)? {
+            return Ok(failure.read());
         }
-        call.local(&["rev-parse", "--verify", &format!("{tracking}^{{commit}}")])?
-            .stdout
-            .trim()
-            .to_owned()
-    };
+    }
+    let _moved_by_the_next_read = call.local(&["update-ref", &tracking, &listed_tip]);
+    let tip = listed_tip;
     let bytes = call.blob(&tip, file)?;
     Ok(RecordRead::Found { tip, bytes })
 }
@@ -112,7 +106,7 @@ pub fn write(
     });
     Ok(match refused {
         Some(reason) => RecordWrite::Rejected(without_credentials(reason)),
-        None => RecordWrite::Unreachable(net_failure("git push", pushed.as_ref(), limit)),
+        None => net_refusal("git push", pushed.as_ref(), limit).write(),
     })
 }
 
@@ -152,11 +146,11 @@ impl Call<'_> {
         within(self.git.platform.as_ref(), &spec, self.limit)
     }
 
-    fn net(&self, what: &str, arguments: &[&str]) -> Result<Result<GitOutput, String>, Error> {
+    fn net(&self, what: &str, arguments: &[&str]) -> Result<Result<GitOutput, NetFailure>, Error> {
         let output = self.run(arguments, Stdio::Null, Stdio::Capture)?;
         Ok(match output {
             Some(output) if output.code == Some(0) => Ok(output),
-            output => Err(net_failure(what, output.as_ref(), self.limit)),
+            output => Err(net_refusal(what, output.as_ref(), self.limit)),
         })
     }
 
@@ -207,6 +201,58 @@ impl Call<'_> {
         let output = self.run(&arguments, Stdio::Null, Stdio::File(out.clone()))?;
         self.checked(&arguments, output)?;
         Ok(platform.read(&out)?.unwrap_or_default())
+    }
+}
+
+const LOGIN_REFUSED_BY_AS_IN_GITHUB_LOGIN_SH: [&str; 12] = [
+    "error: records login: ",
+    "authentication failed",
+    "could not read username",
+    "could not read password",
+    "told us to quit",
+    "invalid username or password",
+    "permission denied (publickey",
+    "returned error: 401",
+    "returned error: 403",
+    "repository not found",
+    "access denied",
+    "403 forbidden",
+];
+
+fn login_refused(stderr: &str) -> bool {
+    let stderr = stderr.to_lowercase();
+    LOGIN_REFUSED_BY_AS_IN_GITHUB_LOGIN_SH
+        .iter()
+        .any(|said| stderr.contains(said))
+}
+
+struct NetFailure {
+    reason: String,
+    login_refused: bool,
+}
+
+impl NetFailure {
+    fn read(self) -> RecordRead {
+        if self.login_refused {
+            RecordRead::LoginRefused(self.reason)
+        } else {
+            RecordRead::Unreachable(self.reason)
+        }
+    }
+
+    fn write(self) -> RecordWrite {
+        if self.login_refused {
+            RecordWrite::LoginRefused(self.reason)
+        } else {
+            RecordWrite::Unreachable(self.reason)
+        }
+    }
+}
+
+fn net_refusal(what: &str, output: Option<&GitOutput>, limit: Duration) -> NetFailure {
+    NetFailure {
+        reason: net_failure(what, output, limit),
+        login_refused: output.is_some_and(|output| login_refused(&output.stderr)),
     }
 }
 
@@ -344,6 +390,157 @@ mod tests {
         ] {
             assert_eq!(without_credentials(text), kept, "{text}");
         }
+    }
+
+    #[test]
+    fn a_login_is_refused_on_the_helpers_line_or_the_patterns_of_the_bash_twin() {
+        for (stderr, refused) in [
+            (
+                "error: records login: ~/t holds no fine-grained token\n",
+                true,
+            ),
+            (
+                "fatal: Authentication failed for 'https://h/o/r.git/'\n",
+                true,
+            ),
+            (
+                "fatal: could not read Username for 'https://h': terminal prompts disabled\n",
+                true,
+            ),
+            ("remote: Invalid username or password.\n", true),
+            (
+                "fatal: unable to access 'https://h/': The requested URL returned error: 403\n",
+                true,
+            ),
+            ("remote: Repository not found.\n", true),
+            ("git@h: Permission denied (publickey).\n", true),
+            (
+                "fatal: unable to access 'https://h/': Could not resolve host: h\n",
+                false,
+            ),
+            (
+                "fatal: unable to access 'https://h/': The requested URL returned error: 502\n",
+                false,
+            ),
+            ("", false),
+        ] {
+            assert_eq!(login_refused(stderr), refused, "{stderr}");
+        }
+    }
+
+    fn spelled(pattern: &str) -> Vec<String> {
+        let mut depth = 0;
+        let mut escaped = false;
+        let mut branches = Vec::new();
+        let mut word = String::new();
+        for c in pattern.chars() {
+            if escaped {
+                escaped = false;
+            } else if c == '\\' {
+                escaped = true;
+            } else if c == '(' {
+                depth += 1;
+            } else if c == ')' {
+                depth -= 1;
+            } else if c == '|' && depth == 0 {
+                branches.push(std::mem::take(&mut word));
+                continue;
+            }
+            word.push(c);
+        }
+        branches.push(word);
+        branches
+            .iter()
+            .flat_map(|branch| spelled_branch(branch))
+            .collect()
+    }
+
+    fn spelled_branch(branch: &str) -> Vec<String> {
+        let mut forms = vec![String::new()];
+        let mut chars = branch.chars().peekable();
+        while let Some(c) = chars.next() {
+            let options: Vec<String> = match c {
+                '\\' => vec![
+                    chars
+                        .next()
+                        .expect("a character after the backslash")
+                        .to_string(),
+                ],
+                '(' => {
+                    let mut depth = 1;
+                    let mut inner = String::new();
+                    for c in chars.by_ref() {
+                        match c {
+                            '(' => depth += 1,
+                            ')' => depth -= 1,
+                            _ => {}
+                        }
+                        if depth == 0 {
+                            break;
+                        }
+                        inner.push(c);
+                    }
+                    spelled(&inner)
+                }
+                '[' => chars
+                    .by_ref()
+                    .take_while(|c| *c != ']')
+                    .map(|c| c.to_string())
+                    .collect(),
+                other => vec![other.to_string()],
+            };
+            forms = forms
+                .iter()
+                .flat_map(|head| options.iter().map(move |option| format!("{head}{option}")))
+                .collect();
+        }
+        forms
+    }
+
+    #[test]
+    fn the_patterns_here_are_the_ones_login_refused_by_in_github_login_sh_matches() {
+        let script = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../bin/lib/github-login.sh");
+        let text = fs::read_to_string(&script).expect("bin/lib/github-login.sh is in the checkout");
+        let body = text
+            .split("login_refused_by() {")
+            .nth(1)
+            .and_then(|rest| rest.split("grep -qiE '").nth(1))
+            .and_then(|rest| rest.split("' \"$1\"").next())
+            .expect("login_refused_by greps one quoted pattern");
+        let mut bash: Vec<String> = spelled(body)
+            .into_iter()
+            .map(|said| said.to_lowercase())
+            .collect();
+        bash.sort();
+        let mut here: Vec<String> = LOGIN_REFUSED_BY_AS_IN_GITHUB_LOGIN_SH
+            .iter()
+            .filter(|said| **said != "error: records login: ")
+            .map(|said| (*said).to_owned())
+            .collect();
+        here.sort();
+        let missing_here: Vec<_> = bash.iter().filter(|said| !here.contains(said)).collect();
+        let missing_there: Vec<_> = here.iter().filter(|said| !bash.contains(said)).collect();
+        assert!(
+            missing_here.is_empty() && missing_there.is_empty(),
+            "login_refused_by matches {missing_here:?} that LOGIN_REFUSED_BY_AS_IN_GITHUB_LOGIN_SH lacks, and the list holds {missing_there:?} that login_refused_by does not match"
+        );
+    }
+
+    #[test]
+    fn a_failure_with_no_output_or_none_known_stays_unreachable() {
+        let limit = Duration::from_secs(60);
+        for output in [
+            None,
+            Some(failed("fatal: the remote end hung up\n", Some(128))),
+        ] {
+            let failure = net_refusal("git push", output.as_ref(), limit);
+            assert!(matches!(failure.read(), RecordRead::Unreachable(_)));
+        }
+        let refused = failed("error: records login: none\n", Some(128));
+        assert!(matches!(
+            net_refusal("git push", Some(&refused), limit).write(),
+            RecordWrite::LoginRefused(_)
+        ));
     }
 
     #[test]

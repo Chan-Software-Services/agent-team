@@ -41,7 +41,8 @@
 # the one macOS job a PR or a trial commit runs, rust-macos in rust-macos.yml, which runs on Linux
 # instead for a change known to reach no Rust path, is required by nothing. The
 # toolkits job runs the toolkits' servers over stdio against a throwaway MongoDB in Docker, and the
-# rust toolkit's post-edit hook and eval cases on the pinned toolchain's cargo, and then
+# rust toolkit's post-edit hook and eval cases on the pinned toolchain's cargo, with the pinned
+# sccache for its case that two checkouts share a dependency's compile, and then
 # tests/code-follow-cargo.bats, which builds the workspace with it. The rust job checks
 # the Cargo workspace (tests/run rust) only when a change reaches a Rust path, on a pull request and
 # a trial commit, passing at once otherwise, and whole by hand; then the lease's Quint spec with
@@ -417,6 +418,15 @@ jobs:
         run: |
           rustup toolchain install
           cargo --version
+      # The sccache bin/lib/tools.lock pins, by the lock's own command for this runner, which the
+      # rust toolkit's build-sharing case needs: it fails instead of skipping with RUST_TOOLKIT_TESTS.
+      - name: Install the pinned sccache
+        run: |
+          fix=$(jq -L bin/lib -r --arg os arch --arg machine x86_64 'include "tools"; tools_for($os; $machine) | select(.name == "sccache") | .source' bin/lib/tools.lock)
+          [[ -n $fix ]]
+          bash -c "$fix"
+          echo "$HOME/.cargo/bin" >>"$GITHUB_PATH"
+          sccache --version
       - run: tests/run toolkits
       # What a binary built beside the code checkout takes for its code directory, which only the
       # real cargo shows. The bats shards do not set AGENT_TEAM_REAL_CARGO, so their runs of this

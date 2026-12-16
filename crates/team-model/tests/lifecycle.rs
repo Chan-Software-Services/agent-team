@@ -1,4 +1,9 @@
 #![cfg(test)]
+#![allow(
+    clippy::string_slice,
+    clippy::unreachable,
+    reason = "a failed expectation is the test's report"
+)]
 
 use std::path::PathBuf;
 
@@ -928,6 +933,28 @@ fn a_merge_approved_leaves_a_script_ask_naming_its_pr_which_only_an_answered_set
     ledger.on("answered", json!({"id": "startup", "answer": "yes"}));
     assert_eq!(ledger.json()["asks"], json!([]));
     assert_eq!(ledger.park_ids(), strings(&[]));
+}
+
+#[test]
+fn a_merge_approved_settles_an_ask_naming_its_pr_and_not_one_naming_a_longer_number() {
+    let mut ledger = Ledger::from("2026-12-05T00:00:00Z");
+    ledger.opened("feature");
+    ledger.on(
+        "asked",
+        json!({"id": "fifty", "text": "merge https://github.com/owner/proj/pull/50?"}),
+    );
+    ledger.on(
+        "asked",
+        json!({"id": "both", "text": "merge https://github.com/owner/proj/pull/50 and é https://github.com/owner/proj/pull/5?"}),
+    );
+    ledger.on(
+        "merge-approved",
+        json!({"url": "https://github.com/owner/proj/pull/5", "head": "1111111", "message": {"door": "discord", "id": "1"}}),
+    );
+    assert_eq!(
+        pick(&ledger.json()["asks"], &["id"]),
+        parse(r#"[["fifty"]]"#)
+    );
 }
 
 #[test]

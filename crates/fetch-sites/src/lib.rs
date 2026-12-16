@@ -2,9 +2,11 @@
 
 pub mod capability;
 mod captions;
+mod changes;
 pub mod curl;
 mod doi;
 pub mod fake;
+mod frames;
 mod heard;
 pub mod hosts;
 pub mod in_use;
@@ -23,6 +25,7 @@ pub mod spacing;
 pub mod speech;
 pub mod stage;
 mod state;
+mod still;
 mod update;
 pub mod versions;
 pub mod video;

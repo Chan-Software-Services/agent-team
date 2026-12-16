@@ -433,6 +433,28 @@ fn while_the_lease_cannot_be_read_the_inbox_answers_and_writes_nothing_and_says_
 }
 
 #[test]
+fn a_waiting_md_that_cannot_be_written_is_named_in_the_listing_which_still_answers() {
+    let home = Home::new();
+    home.lease("held");
+    home.rules(&json!([interview()]));
+    let place = home.records().join("waiting.md");
+    fs::create_dir_all(place.join("in-the-way")).expect("a non-empty directory where it goes");
+    let mut service = home.serve(false);
+    let client = home.connect(&mut service);
+    let listed = client.list_inbox().expect("the inbox");
+    assert_eq!(numbers(&listed), [(1, INTERVIEW.to_owned())]);
+    let unwritten = listed
+        .unwritten
+        .expect("the listing says it was not written");
+    assert!(
+        unwritten.starts_with("it could not be written: "),
+        "{unwritten}"
+    );
+    assert_eq!(listed.failure, None);
+    stop(&mut service);
+}
+
+#[test]
 fn adopt_numbers_once_from_a_left_waiting_json_keeps_its_post_and_deletes_it() {
     let home = Home::new();
     home.rules(&json!([walk(), interview()]));

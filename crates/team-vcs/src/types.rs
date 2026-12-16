@@ -59,6 +59,7 @@ pub struct Capabilities {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum RecordRead {
     Unreachable(String),
+    LoginRefused(String),
     NoRemote,
     Absent,
     Found { tip: String, bytes: Vec<u8> },
@@ -69,6 +70,7 @@ pub enum RecordWrite {
     Written(String),
     Rejected(String),
     Unreachable(String),
+    LoginRefused(String),
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

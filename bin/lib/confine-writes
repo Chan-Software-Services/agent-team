@@ -70,6 +70,10 @@ planner,reviewer env UV_CACHE_DIR @SESSION_TMP@/cache/uv
 # compile to an sccache server a builder started outside the domain, which would write the shared
 # ~/.cache/sccache for the session.
 planner,reviewer env RUSTC_WRAPPER
+# A by-hand sccache call that starts a server (a compile through it, or --start-server) runs it on
+# this socket, in its own confinement and cache, never on the machine's TCP port, where a builder's
+# compile would reach it and have a confined session's server serve and cache it.
+planner,reviewer env SCCACHE_SERVER_UDS @SESSION_TMP@/sccache.sock
 # A by-hand codegraph call writes no telemetry or cache under ~/.codegraph/.
 planner,reviewer env CODEGRAPH_TELEMETRY 0
 planner,reviewer env DO_NOT_TRACK 1

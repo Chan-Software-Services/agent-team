@@ -3,7 +3,7 @@ use std::path::Path;
 use std::sync::Arc;
 use std::time::SystemTime;
 
-use serde_json::{Value, json};
+use serde_json::{Map, Value, json};
 use team_api::staging::{Unread, read_once};
 use team_api::wire::{
     MemoryApproveAnswer, MemoryApproveRequest, MemoryCollectAnswer, MemoryCollectRequest,
@@ -301,7 +301,18 @@ fn collected(
             Err(Unread::Link) => linked.push(format!(
                 "{place}: it is a link, so no memory of it is proposed"
             )),
-            Err(Unread::Missing | Unread::TooLong(_)) => {}
+            Err(Unread::Missing)
+                if platform
+                    .file_state(&home.join(&place))
+                    .ok()
+                    .flatten()
+                    .is_none() => {}
+            Err(Unread::Missing) => linked.push(format!(
+                "{place}: it cannot be read, so no memory of it is proposed"
+            )),
+            Err(Unread::TooLong(_)) => linked.push(format!(
+                "{place}: it is over the size limit, so no memory of it is proposed"
+            )),
         }
     }
     let mut answer = MemoryCollectAnswer {
@@ -356,7 +367,7 @@ fn collected(
             key: None,
         };
         bodies::append(platform, writer, found.text.as_bytes(), &batch, &|| false)?;
-        if let Some(id) = event["proposal"].as_str() {
+        if let Some(id) = event.get("proposal").and_then(Value::as_str) {
             answer.opened.push(id.to_owned());
         }
     }
@@ -452,14 +463,16 @@ fn approved(
     };
     let id = found.id.clone();
     filing.stage(&id, &found.memory)?;
-    let mut event = json!({
-        "ts": at.as_str(), "task": TEAM_TASK, "event": ProposalApproved::KIND,
-        "proposal": id.as_str(), "by": "coordinator",
-    });
+    let mut event = Map::new();
+    event.insert("ts".to_owned(), json!(at.as_str()));
+    event.insert("task".to_owned(), json!(TEAM_TASK));
+    event.insert("event".to_owned(), json!(ProposalApproved::KIND));
+    event.insert("proposal".to_owned(), json!(id.as_str()));
+    event.insert("by".to_owned(), json!("coordinator"));
     if rule {
-        event["note"] = json!(REVIEW);
+        event.insert("note".to_owned(), json!(REVIEW));
     }
-    if let Err(error) = append(platform, writer, &[event]) {
+    if let Err(error) = append(platform, writer, &[Value::Object(event)]) {
         filing.unstage(&id)?;
         return Err(error);
     }

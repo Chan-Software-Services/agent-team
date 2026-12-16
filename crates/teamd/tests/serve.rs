@@ -1,4 +1,8 @@
 #![cfg(test)]
+#![allow(
+    clippy::string_slice,
+    reason = "a failed expectation is the test's report"
+)]
 
 mod common;
 mod support;
@@ -3422,6 +3426,60 @@ fn a_post_with_a_file_of_5_mib_reaches_the_door_with_its_deadline_40_seconds_awa
     .expect("the result is taken");
     let answer = caller.join().expect("the caller ends").expect("the post");
     assert_eq!(answer.messages, ["601"]);
+    assert_eq!(said(&terminate(&mut service)).0, Some(0));
+}
+
+#[test]
+fn an_ask_with_a_file_of_5_mib_reaches_the_door_with_its_questions_deadline_38_to_40_seconds_away()
+{
+    let (home, token) = asking_home();
+    let image = home.root.join("big.png");
+    let mut bytes = IMAGE.to_vec();
+    bytes.resize(5 * 1024 * 1024, 0);
+    fs::write(&image, &bytes).expect("the image");
+    let mut service = serve_on_path(&home);
+    home.connect(&mut service);
+    let door =
+        Client::connect_as_door(&home.agent_runtime(), &home.records(), &token).expect("the door");
+    let mut jobs = door.events(None).expect("the door's stream");
+    let file = home.root.join("question.md");
+    fs::write(&file, "Which name?\n").expect("the question");
+    let request = AskRequest {
+        task: "T1".to_owned(),
+        id: "q1".to_owned(),
+        file,
+        from: None,
+        script: None,
+        tickets: Vec::new(),
+        call: None,
+        attach: vec![image],
+    };
+    let (runtime, records) = (home.agent_runtime(), home.records());
+    let caller = thread::spawn(move || Client::connect(&runtime, &records)?.ask(&request));
+
+    let question = door_job(&door, &mut jobs);
+    let deadline: team_clock::Timestamp = question.deadline.parse().expect("a time");
+    let left = deadline.as_millisecond() - SystemClock.now().as_millisecond();
+    assert!(
+        (38_000..=40_000).contains(&left),
+        "{} is {left} ms away",
+        question.deadline
+    );
+    door.door_result(
+        &question.id,
+        &door_answer(&json!({
+            "messages": [{"door": "discord", "id": QUESTION.to_string()}],
+            "attachments": [{"message": {"door": "discord", "id": QUESTION.to_string()}, "name": "big.png"}],
+        })),
+    )
+    .expect("the question's result is taken");
+    let ping = door_job(&door, &mut jobs);
+    door.door_result(
+        &ping.id,
+        &door_answer(&json!({"messages": [{"door": "discord", "id": PING.to_string()}]})),
+    )
+    .expect("the ping's result is taken");
+    caller.join().expect("the caller ends").expect("the ask");
     assert_eq!(said(&terminate(&mut service)).0, Some(0));
 }
 

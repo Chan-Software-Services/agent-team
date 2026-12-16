@@ -1,4 +1,8 @@
 #![cfg(test)]
+#![allow(
+    clippy::unreachable,
+    reason = "a failed expectation is the test's report"
+)]
 
 use std::collections::BTreeSet;
 use std::path::PathBuf;

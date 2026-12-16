@@ -359,3 +359,42 @@ team-stack: $own is removed, its logs in $logs"
     assert_equal "$status" 1
   done
 }
+
+@test "live: a wrapper call with the four variables a session's launch gives keeps every object of the stack the task's, and down removes it" {
+  local name=lse$RANDOM$$
+  stack_project "$name"
+  LIVE_PROJECT=stackfix-$name-1
+  jq -cn --arg wt "$STACK_WORKTREE" '{ts: "2026-10-24T09:00:00Z", task: "T22", event: "opened", project: "'"$name"'",
+    path: "feature", type: "feature", title: "Live", branch: "work", base: "main", base_sha: "0000000", worktree: $wt}' \
+    >>"$TEAM_HOME/ledger.jsonl"
+  mkdir -p "$HOME/.config/agent-team"
+  echo '{"disk_floor_gb": 0, "wait_minutes": 0}' >"$HOME/.config/agent-team/stack.json"
+  cd "$STACK_WORKTREE"
+  run_bin -0 team-stack up --no-seed
+
+  # Every container, volume and network of the stack, with its id and its team labels.
+  local filter=label=com.docker.compose.project=$LIVE_PROJECT before after
+  stack_objects() {
+    {
+      docker ps --all --quiet --filter "$filter" | xargs docker inspect --format 'container {{.Id}} {{json .Config.Labels}}'
+      docker volume ls --quiet --filter "$filter" | xargs docker volume inspect --format 'volume {{.Name}} {{json .Labels}}'
+      docker network ls --quiet --filter "$filter" | xargs docker network inspect --format 'network {{.Id}} {{json .Labels}}'
+    } | while read -r kind id labels; do
+      printf '%s %s %s\n' "$kind" "$id" "$(jq -cS 'with_entries(select(.key | startswith("io.github.chanjdaniel.team.")))' <<<"$labels")"
+    done | sort
+  }
+  before=$(stack_objects)
+  [[ $before == *'"io.github.chanjdaniel.team.task":"T22"'* ]]
+  assert_equal "$(grep -c . <<<"$before")" "$(grep -c '"io.github.chanjdaniel.team.owner":"agent-team"' <<<"$before")"
+
+  # The wrapper by hand, with only what the session's environment holds.
+  (TEAM_OWNER=agent-team TEAM_TASK=T22 TEAM_KIND=dev TEAM_WORKTREE=$STACK_WORKTREE TH_DIR=$STACK_WORKTREE \
+    scripts/compose.sh up -d --wait) >/dev/null 2>&1
+  after=$(stack_objects)
+  assert_equal "$after" "$before"
+
+  run_bin -0 --separate-stderr team-stack down
+  assert_equal "$(docker ps --all --quiet --filter "$filter")" ""
+  assert_equal "$(docker volume ls --quiet --filter "$filter")" ""
+  assert_equal "$(docker network ls --quiet --filter "$filter")" ""
+}

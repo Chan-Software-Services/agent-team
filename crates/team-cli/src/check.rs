@@ -123,9 +123,8 @@ fn bash_function(line: &str, name: &str) -> bool {
 
 fn jq_def(line: &str, name: &str) -> bool {
     let mut rest = line;
-    while let Some(at) = rest.find("def ") {
-        let before = rest[..at].chars().next_back();
-        let after = &rest[at + 4..];
+    while let Some((ahead, after)) = rest.split_once("def ") {
+        let before = ahead.chars().next_back();
         if before.is_none_or(|letter| matches!(letter, ' ' | '\t' | ';' | '|' | '(' | '{'))
             && let Some(tail) = after.trim_start().strip_prefix(name)
             && tail.starts_with([':', '('])

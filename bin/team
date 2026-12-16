@@ -10,7 +10,7 @@
 #   team conversation open --assistant --name <name> [--from <message id>]
 #   team conversation archive <id>
 #   team ask (T<n> | team) <id> --file <question> [--from <role>] [--script <path>] [--tickets <NN,...>] [--attach <image>]...
-#   team answer T<n> <id> <message id> [--channel <channel id>] | --item <n> <message id>
+#   team answer (T<n> | team) <id> <message id> [--channel <channel id>] | --item <n> <message id>
 #   team inbox [--lines | --item <n> | --json | --adopt]
 #   team inbox --post [--assistant [--head <file>] [--tail <file>] [--unblocks]]
 #   team owe add (T<n> | -) <text> --where <detail> (--until <condition> | --review | --review-by <date>) [--list coordinator|assistant]
@@ -35,7 +35,7 @@
 #   team hook codegraph-reminder
 #   team render-config mcp --role <role> --task <task> --session <name> --worktree <path> --launcher <path>
 #   team uptake codegraph [--project <name>] [--since <time>] [--until <time>] [--split <time>] [--json]
-#   team fetch <link> [--json]
+#   team fetch <link> [(--at <times> | --changes) [--video <n>]] [--json]
 #   team fetch --capabilities [--json] | --install | --stats [--json]
 #   team <command> --help[=brief|full] [--json]
 #
@@ -57,6 +57,8 @@
 # missing or stale team, or any failure of the launcher's or of team's, exits 0 with nothing on
 # stdout or stderr (team's stdout is passed on only when it exits 0), so the tool call goes on as
 # if the hook were not there.
+# team fetch --changes lists the times at which a reel's or a video's picture changes, measured on
+# a small copy of it, so small text that appears over moving footage may not be listed.
 # Exits as team does: 0 done, 1 refused, 2 a malformed line, 70 a bug, 75 unavailable (no teamd
 # serving the team home among them). The launcher's own refusals, of a team home nothing names
 # or of a team it cannot build, exit 1 with one line on stderr; for team guard its refusal is the

@@ -54,6 +54,8 @@ The scripts depend on the team home holding:
 All but `tests/run rust` and a `--list` (and `tests/run shellcheck` of two scripts or fewer) wait their turn for the machine's heavy-run lock (`bin/team-heavy`), so two suites never overlap.
 The suite runs the real scripts in a sandbox with a temporary home, stubs for every outside service and a team home of fixtures, so it needs no records and reaches no real service.
 
+Each worktree builds Rust into its own `target/`, which the dev profile keeps small and `team-janitor disk` trims past a cap (`sops/disk.md`).
+
 ## License
 
 Apache License 2.0; see `LICENSE`.

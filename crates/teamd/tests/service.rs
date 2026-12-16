@@ -1515,6 +1515,42 @@ fn a_stop_whose_teamd_never_goes_is_still_active_at_the_limit() {
     );
 }
 
+fn never_drains(run: fn(&Machine, Duration) -> Result<(), Error>) {
+    let machine = Machine::new();
+    running_current(&machine);
+    let pid = machine.pid().expect("a pid");
+    machine.platform.drain_stops();
+    let limit = Duration::from_secs(1);
+    let began = Instant::now();
+    let error = run(&machine, limit).expect_err("the old teamd never goes");
+    assert!(began.elapsed() >= limit && began.elapsed() < SOON);
+    assert_eq!(
+        (error.class, error.reason.id(), error.to_string()),
+        (
+            Class::Unavailable,
+            "service_still_active",
+            format!("agent-team-teamd is still active after its stop (pid {pid})")
+        )
+    );
+}
+
+#[test]
+fn a_restart_within_a_limit_fails_at_that_limit_when_the_old_teamd_never_drains() {
+    never_drains(|machine, limit| service::restart_within(&machine.platform, limit).map(drop));
+}
+
+#[test]
+fn an_ensure_within_a_limit_fails_at_that_limit_when_the_old_teamd_never_drains() {
+    never_drains(|machine, limit| {
+        let started = machine.platform.services()[NAME]
+            .status
+            .since
+            .expect("its start");
+        machine.replace_binary_modified(started - hours(1));
+        service::ensure_within(&machine.platform, &machine.spec(), UnitPath::Kept, limit).map(drop)
+    });
+}
+
 #[test]
 fn a_door_start_the_service_manager_does_not_finish_in_time_is_the_doors_error() {
     let machine = Machine::new();
