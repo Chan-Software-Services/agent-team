@@ -312,8 +312,6 @@ fn the_npm_packages_bundled_launcher_is_the_program_when_present_else_the_found_
     let tree = Tree::indexed();
     let launcher = PathBuf::from(LAUNCHER);
     let bundle = npm_layout(&tree, false);
-    // The program is found through a symlinked prefix, as under macOS's /var, which is a
-    // link to /private/var: the shim is found as written, the bundled launcher is its real path.
     let alias = tree.dir.path().join("alias");
     std::os::unix::fs::symlink(tree.dir.path().join("npm"), &alias).expect("alias");
     let path = alias.join("bin").into_os_string();
