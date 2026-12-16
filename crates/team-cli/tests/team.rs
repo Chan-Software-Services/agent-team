@@ -348,6 +348,8 @@ const EVERY_COMMAND_THAT_CALLS_TEAMD: &[&[&str]] = &[
         "Q1",
     ],
     &["findings", "list"],
+    &["consult", "list"],
+    &["consult", "show", "0123456789ab"],
     &["memory", "list"],
     &["memory", "approve", "M1"],
     &["memory", "drop", "--reason", "gone", "M1"],
@@ -435,6 +437,9 @@ fn every_command_that_calls_teamd_prints_what_an_answered_error_says_and_exits_b
                 "--body",
                 &file,
                 "Q1",
+            ],
+            vec![
+                "consult", "check", "--for", "handoff", "research", "--file", &file,
             ],
         ];
         let lines = EVERY_COMMAND_THAT_CALLS_TEAMD
@@ -993,4 +998,256 @@ fn ask_with_no_teamd_exits_75_at_once_sending_nothing() {
         text(&output.stderr)
     );
     assert!(began.elapsed() < std::time::Duration::from_secs(1));
+}
+
+fn team_as_session(fixture: &Fixture, session: &str, words: &[&str]) -> Output {
+    Command::new(env!("CARGO_BIN_EXE_team"))
+        .args(words)
+        .env_clear()
+        .env("HOME", &fixture.user)
+        .env("TEAM_HOME", &fixture.home)
+        .env("XDG_RUNTIME_DIR", common::xdg_runtime_dir(&fixture.user))
+        .env("CLAUDE_CODE_SESSION_ID", session)
+        .output()
+        .expect("team runs")
+}
+
+fn consult_answer() -> String {
+    serde_json::json!({"consults": [
+        {
+            "reference": "0123456789ab", "record": "0123456789abcdef", "task": "T7",
+            "recorded": "2026-12-14T10:00:00Z", "mode": "choose", "outcome": "recorded",
+            "session": "0a1b2c3d", "first": "B", "margin": "clear",
+            "summary": "Which store should hold the records?"
+        },
+        {
+            "task": "team", "recorded": "2026-12-13T09:00:00Z", "mode": "unknown",
+            "outcome": "refused", "session": "0a1b2c3d",
+            "summary": "the consultant used 2 tools"
+        }
+    ]})
+    .to_string()
+}
+
+#[test]
+fn consult_list_prints_a_line_a_consult_and_sends_the_filters() {
+    let fixture = fixture();
+    let seen = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+    let log = seen.clone();
+    let answer = consult_answer();
+    serving(&fixture, move |call| {
+        log.lock()
+            .expect("lock")
+            .push((call.path.clone(), call.query.clone()));
+        Reply::json(200, answer.clone())
+    });
+
+    let output = team_as_session(
+        &fixture,
+        "0a1b2c3d-1111-2222-3333-444455556666",
+        &["consult", "list", "--task", "T7", "--mine"],
+    );
+
+    assert_eq!(output.status.code(), Some(0), "{}", text(&output.stderr));
+    assert_eq!(
+        text(&output.stdout),
+        "0123456789ab 2026-12-14T10:00:00Z choose recorded Which store should hold the records?\n\
+         - 2026-12-13T09:00:00Z unknown refused the consultant used 2 tools\n"
+    );
+    let seen = seen.lock().expect("lock");
+    assert_eq!(seen[0].0, "/v1/consults");
+    assert_eq!(seen[0].1.as_deref(), Some("task=T7&session=0a1b2c3d"));
+}
+
+#[test]
+fn consult_list_json_is_a_list_of_the_same_fields() {
+    let fixture = fixture();
+    serve(&fixture, "/v1/consults", (200, consult_answer()));
+
+    let output = team(&fixture, &["consult", "list", "--json"]);
+
+    assert_eq!(output.status.code(), Some(0), "{}", text(&output.stderr));
+    let listed: Value = serde_json::from_str(&text(&output.stdout)).expect("json");
+    let listed = listed.as_array().expect("a list");
+    assert_eq!(listed.len(), 2);
+    assert_eq!(listed[0]["reference"], "0123456789ab");
+    assert_eq!(listed[0]["first"], "B");
+    assert_eq!(listed[1]["outcome"], "refused");
+}
+
+#[test]
+fn consult_list_with_no_consult_says_so_and_mine_needs_a_session() {
+    let fixture = fixture();
+    serve(
+        &fixture,
+        "/v1/consults",
+        (200, r#"{"consults":[]}"#.to_owned()),
+    );
+
+    let none = team(&fixture, &["consult", "list"]);
+    assert_eq!(none.status.code(), Some(0), "{}", text(&none.stderr));
+    assert_eq!(text(&none.stdout), "No consult is recorded.\n");
+
+    let mine = team(&fixture, &["consult", "list", "--mine"]);
+    assert_eq!(mine.status.code(), Some(1));
+    assert!(
+        text(&mine.stderr).contains("CLAUDE_CODE_SESSION_ID"),
+        "{}",
+        text(&mine.stderr)
+    );
+}
+
+#[test]
+fn consult_show_prints_the_record_file() {
+    let fixture = fixture();
+    let seen = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+    let log = seen.clone();
+    let answer = serde_json::json!({"consults": [{
+        "reference": "0123456789ab", "task": "T7", "recorded": "2026-12-14T10:00:00Z",
+        "mode": "choose", "outcome": "recorded", "session": "0a1b2c3d",
+        "summary": "q", "text": "# Consult\nthe record\n"
+    }]})
+    .to_string();
+    serving(&fixture, move |call| {
+        log.lock().expect("lock").push(call.query.clone());
+        Reply::json(200, answer.clone())
+    });
+
+    let output = team(&fixture, &["consult", "show", "0123456789ab"]);
+
+    assert_eq!(output.status.code(), Some(0), "{}", text(&output.stderr));
+    assert_eq!(text(&output.stdout), "# Consult\nthe record\n");
+    assert_eq!(
+        seen.lock().expect("lock")[0].as_deref(),
+        Some("ref=0123456789ab")
+    );
+}
+
+#[test]
+fn consult_check_sends_the_files_and_prints_the_rendered_text() {
+    let fixture = fixture();
+    let seen = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+    let log = seen.clone();
+    serving(&fixture, move |call| {
+        log.lock()
+            .expect("lock")
+            .push((call.method.clone(), call.path.clone(), call.body.clone()));
+        Reply::json(200, r#"{"text":"Consulted (choose): holds\n"}"#.to_owned())
+    });
+    let text_file = fixture.user.join("body.md");
+    std::fs::write(
+        &text_file,
+        "Recommended: A\nConsult: 0123456789ab recommends A\n",
+    )
+    .expect("a file");
+    let report = fixture.user.join("report.md");
+    std::fs::write(&report, "findings\n").expect("a file");
+
+    let output = team(
+        &fixture,
+        &[
+            "consult",
+            "check",
+            "--for",
+            "handoff",
+            "research",
+            "--file",
+            &text_file.display().to_string(),
+            "--report",
+            &report.display().to_string(),
+            "--task",
+            "T7",
+        ],
+    );
+
+    assert_eq!(output.status.code(), Some(0), "{}", text(&output.stderr));
+    assert_eq!(text(&output.stdout), "Consulted (choose): holds\n");
+    let seen = seen.lock().expect("lock");
+    assert_eq!(seen[0].0, "POST");
+    assert_eq!(seen[0].1, "/v1/consults/check");
+    let sent: Value = serde_json::from_str(&seen[0].2).expect("json");
+    assert_eq!(
+        sent,
+        serde_json::json!({
+            "purpose": "handoff", "of": "research",
+            "text": "Recommended: A\nConsult: 0123456789ab recommends A\n",
+            "report": "findings\n", "task": "T7"
+        })
+    );
+}
+
+#[test]
+fn consult_check_prints_a_refusal_on_stderr_and_exits_1() {
+    let fixture = fixture();
+    serve_whatever_is_asked(
+        &fixture,
+        answered_error(
+            Class::Refused,
+            "consults_refused",
+            "the consult lines are refused:\n- line 1: Recommended: has no Consult: line",
+        ),
+    );
+    let text_file = fixture.user.join("body.md");
+    std::fs::write(&text_file, "Recommended: A\n").expect("a file");
+
+    let output = team(
+        &fixture,
+        &[
+            "consult",
+            "check",
+            "--for",
+            "ask",
+            "q1",
+            "--file",
+            &text_file.display().to_string(),
+        ],
+    );
+
+    assert_eq!(output.status.code(), Some(1));
+    assert_eq!(text(&output.stdout), "");
+    assert_eq!(
+        text(&output.stderr),
+        "the consult lines are refused:\n- line 1: Recommended: has no Consult: line\n"
+    );
+}
+
+#[test]
+fn consult_check_names_a_file_it_cannot_read_and_a_missing_service_exits_75() {
+    let fixture = fixture();
+    let missing = fixture.user.join("none.md");
+
+    let unread = team(
+        &fixture,
+        &[
+            "consult",
+            "check",
+            "--for",
+            "handoff",
+            "decision",
+            "--file",
+            &missing.display().to_string(),
+        ],
+    );
+    assert_eq!(unread.status.code(), Some(1));
+    assert!(
+        text(&unread.stderr).contains("cannot read"),
+        "{}",
+        text(&unread.stderr)
+    );
+
+    let present = fixture.user.join("body.md");
+    std::fs::write(&present, "x\n").expect("a file");
+    let down = team(
+        &fixture,
+        &[
+            "consult",
+            "check",
+            "--for",
+            "handoff",
+            "decision",
+            "--file",
+            &present.display().to_string(),
+        ],
+    );
+    assert_eq!(down.status.code(), Some(75));
 }

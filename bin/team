@@ -32,7 +32,7 @@
 #   team memory collect T<n> [--file <project>:<path>]... | list [T<n>] [--json]
 #   team memory approve <id> [--rule] | drop <id> --reason <text> | ticket <id> --summary <text>
 #   team guard fence [--coordinator | --assistant]
-#   team hook codegraph-reminder
+#   team hook codegraph-reminder | consult-record
 #   team render-config mcp --role <role> --task <task> --session <name> --worktree <path> --launcher <path>
 #   team uptake codegraph [--project <name>] [--since <time>] [--until <time>] [--split <time>] [--json]
 #   team fetch <link> [(--at <times> | --changes) [--video <n>]] [--json]

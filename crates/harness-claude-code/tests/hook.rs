@@ -4,7 +4,13 @@
     reason = "a failed expectation is the test's report"
 )]
 
-use harness_claude_code::hook::{BashCall, additional_context, pre_tool_bash};
+use std::fs;
+use std::time::Duration;
+
+use harness_claude_code::hook::{
+    BashCall, SubagentStop, additional_context, pre_tool_bash, subagent_stop,
+};
+use harness_claude_code::transcript::{AgentRun, agent_run};
 use serde_json::{Value, json};
 
 fn event(value: &Value) -> Vec<u8> {
@@ -71,4 +77,239 @@ fn additional_context_is_the_pre_tool_use_output_with_no_permission_decision() {
     );
     assert!(!output.contains("permissionDecision"));
     assert!(!output.contains("decision"));
+}
+
+fn stop(extra: &Value) -> Vec<u8> {
+    let mut input = json!({
+        "session_id": "5f0e1a2b-0000-4000-8000-000000000001",
+        "transcript_path": "/p/main.jsonl",
+        "cwd": "/work/tree",
+        "agent_id": "a1b2c3",
+        "agent_type": "consultant",
+        "agent_transcript_path": "/p/subagents/agent-a1b2c3.jsonl",
+        "last_assistant_message": "the verdict",
+        "stop_hook_active": false,
+        "hook_event_name": "SubagentStop",
+    });
+    if let (Some(input), Some(extra)) = (input.as_object_mut(), extra.as_object()) {
+        for (key, value) in extra {
+            input.insert(key.clone(), value.clone());
+        }
+    }
+    event(&input)
+}
+
+#[test]
+fn a_subagent_stop_event_gives_each_field_the_hook_reads() {
+    assert_eq!(
+        subagent_stop(&stop(&json!({}))).expect("the event parses"),
+        Some(SubagentStop {
+            session: Some("5f0e1a2b-0000-4000-8000-000000000001".to_owned()),
+            agent_id: Some("a1b2c3".to_owned()),
+            agent_type: "consultant".to_owned(),
+            transcript: Some("/p/subagents/agent-a1b2c3.jsonl".into()),
+            last_message: Some("the verdict".to_owned()),
+        })
+    );
+}
+
+#[test]
+fn an_empty_or_absent_field_is_none_but_for_the_agent_type() {
+    let empty = subagent_stop(&stop(&json!({
+        "agent_transcript_path": "",
+        "last_assistant_message": "",
+        "agent_id": "",
+        "session_id": "",
+    })))
+    .expect("the event parses")
+    .expect("a consultant stop");
+    assert_eq!(empty.transcript, None);
+    assert_eq!(empty.last_message, None);
+    assert_eq!(empty.agent_id, None);
+    assert_eq!(empty.session, None);
+    let bare = event(&json!({"hook_event_name": "SubagentStop", "agent_type": "consultant"}));
+    let bare = subagent_stop(&bare)
+        .expect("the event parses")
+        .expect("a consultant stop");
+    assert_eq!(bare.transcript, None);
+    assert_eq!(bare.last_message, None);
+}
+
+#[test]
+fn another_event_or_no_agent_type_is_not_a_subagent_stop() {
+    for extra in [
+        json!({"hook_event_name": "Stop"}),
+        json!({"hook_event_name": "PreToolUse"}),
+        json!({"hook_event_name": null}),
+        json!({"agent_type": ""}),
+        json!({"agent_type": null}),
+    ] {
+        assert_eq!(subagent_stop(&stop(&extra)).expect("it parses"), None);
+    }
+    assert_eq!(subagent_stop(b"{}").expect("it parses"), None);
+}
+
+#[test]
+fn input_that_is_not_an_object_of_strings_is_an_error() {
+    let cases = [
+        b"{not json".to_vec(),
+        Vec::new(),
+        event(&json!(["SubagentStop"])),
+        stop(&json!({"agent_type": 3})),
+        stop(&json!({"agent_transcript_path": ["x"]})),
+        vec![0xff, 0xfe],
+    ];
+    for bytes in cases {
+        assert!(
+            subagent_stop(&bytes).is_err(),
+            "{}",
+            String::from_utf8_lossy(&bytes)
+        );
+    }
+}
+
+fn user(content: &Value) -> Value {
+    json!({"type": "user", "message": {"role": "user", "content": content}})
+}
+
+fn reply(model: &str, content: &Value) -> Value {
+    json!({"type": "assistant", "message": {"role": "assistant", "model": model, "content": content}})
+}
+
+fn run_of(lines: &[Value]) -> AgentRun {
+    let directory = tempfile::tempdir().expect("a temporary directory");
+    let path = directory.path().join("agent.jsonl");
+    let mut text = String::new();
+    for line in lines {
+        text.push_str(&line.to_string());
+        text.push('\n');
+    }
+    fs::write(&path, text).expect("the transcript is written");
+    agent_run(&path, Duration::from_secs(5)).expect("the transcript reads")
+}
+
+#[test]
+fn a_prompt_given_as_a_string_is_the_packet_and_the_reply_the_last_text() {
+    let run = run_of(&[
+        user(&json!("Question: which?\nMode: choose")),
+        reply(
+            "claude-opus-5-5",
+            &json!([{"type": "text", "text": "thinking"}]),
+        ),
+        reply(
+            "claude-opus-5-5",
+            &json!([{"type": "text", "text": "the verdict"}]),
+        ),
+    ]);
+    assert_eq!(
+        run,
+        AgentRun {
+            prompts: vec!["Question: which?\nMode: choose".to_owned()],
+            tool_uses: 0,
+            model: Some("claude-opus-5-5".to_owned()),
+            last_reply: Some("the verdict".to_owned()),
+        }
+    );
+}
+
+#[test]
+fn a_prompt_given_as_text_blocks_is_their_text_in_order() {
+    let run = run_of(&[
+        user(&json!([
+            {"type": "text", "text": "first block"},
+            {"type": "image", "source": {}},
+            {"type": "text", "text": "second block"},
+        ])),
+        reply(
+            "m",
+            &json!([{"type": "text", "text": "a"}, {"type": "text", "text": "b"}]),
+        ),
+    ]);
+    assert_eq!(run.prompts, vec!["first block\nsecond block".to_owned()]);
+    assert_eq!(run.last_reply.as_deref(), Some("a\nb"));
+}
+
+#[test]
+fn each_tool_use_block_is_counted() {
+    let run = run_of(&[
+        user(&json!("packet")),
+        reply(
+            "m",
+            &json!([
+                {"type": "tool_use", "id": "t1", "name": "Read", "input": {}},
+                {"type": "text", "text": "looking"},
+                {"type": "tool_use", "id": "t2", "name": "Bash", "input": {}},
+            ]),
+        ),
+        reply(
+            "m",
+            &json!([{"type": "tool_use", "id": "t3", "name": "Read", "input": {}}]),
+        ),
+    ]);
+    assert_eq!(run.tool_uses, 3);
+    assert_eq!(run.last_reply.as_deref(), Some("looking"));
+}
+
+#[test]
+fn two_user_prompts_are_two_prompts() {
+    let run = run_of(&[
+        user(&json!("packet")),
+        reply("m", &json!([{"type": "text", "text": "verdict"}])),
+        user(&json!([{"type": "text", "text": "are you sure?"}])),
+        reply("m", &json!([{"type": "text", "text": "yes"}])),
+    ]);
+    assert_eq!(
+        run.prompts,
+        vec!["packet".to_owned(), "are you sure?".to_owned()]
+    );
+}
+
+#[test]
+fn tool_results_among_user_lines_are_not_prompts() {
+    let run = run_of(&[
+        user(&json!("packet")),
+        reply(
+            "m",
+            &json!([{"type": "tool_use", "id": "t1", "name": "Read", "input": {}}]),
+        ),
+        user(&json!([{"type": "tool_result", "tool_use_id": "t1", "content": "file text"}])),
+        user(&json!([
+            {"type": "text", "text": "note"},
+            {"type": "tool_result", "tool_use_id": "t1", "content": "more"},
+        ])),
+        reply("m", &json!([{"type": "text", "text": "verdict"}])),
+    ]);
+    assert_eq!(run.prompts, vec!["packet".to_owned()]);
+    assert_eq!(run.tool_uses, 1);
+}
+
+#[test]
+fn a_transcript_with_no_reply_has_no_model_or_last_text_and_odd_lines_are_skipped() {
+    let directory = tempfile::tempdir().expect("a temporary directory");
+    let path = directory.path().join("agent.jsonl");
+    let lines = [
+        "not json".to_owned(),
+        json!({"type": "summary", "summary": "x"}).to_string(),
+        json!({"type": "user"}).to_string(),
+        json!({"type": "user", "message": {"content": 3}}).to_string(),
+        user(&json!("   ")).to_string(),
+        user(&json!("packet")).to_string(),
+        reply("<synthetic>", &json!([{"type": "text", "text": "  "}])).to_string(),
+    ];
+    fs::write(&path, lines.join("\n")).expect("the transcript is written");
+    assert_eq!(
+        agent_run(&path, Duration::from_secs(5)).expect("it reads"),
+        AgentRun {
+            prompts: vec!["packet".to_owned()],
+            ..AgentRun::default()
+        }
+    );
+}
+
+#[test]
+fn a_transcript_that_is_missing_is_an_error_naming_the_path() {
+    let directory = tempfile::tempdir().expect("a temporary directory");
+    let path = directory.path().join("gone.jsonl");
+    let error = agent_run(&path, Duration::from_secs(5)).expect_err("a missing file");
+    assert!(error.to_string().contains("gone.jsonl"), "{error}");
 }

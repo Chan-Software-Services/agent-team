@@ -179,7 +179,7 @@ fn list_json_is_the_array_of_resolve_s_objects() {
     let (code, out, err) = fixture.run(&["list", "--json", "--project", "alpha"]);
     assert_eq!((code, err.as_str()), (Some(0), ""));
     let rows: serde_json::Value = serde_json::from_str(&out).expect("one JSON array");
-    assert_eq!(rows.as_array().map(Vec::len), Some(29));
+    assert_eq!(rows.as_array().map(Vec::len), Some(30));
     for row in rows.as_array().expect("array") {
         let category = row["category"].as_str().expect("category");
         let (_, one, _) = fixture.run(&["resolve", "--category", category, "--project", "alpha"]);

@@ -288,7 +288,8 @@ else
   echo "repo not initialized (run 'no-mistakes init' first)"
 fi
 EOF
-  "$REPO_ROOT/bin/team-config" apply >/dev/null
+  # From the test's own code checkout when it has one, so the code's real claude/ files are not installed here.
+  "${CODE_CHECKOUT:-$REPO_ROOT}/bin/team-config" apply >/dev/null
   # /tmp, under the sandbox's system root: a tmpfs, a tenth full.
   mkdir -p "$TEAM_SYSTEM_ROOT/tmp"
   export TEAM_TMP_DF=$BATS_TEST_TMPDIR/tmp-df
