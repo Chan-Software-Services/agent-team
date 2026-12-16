@@ -13,7 +13,10 @@ Task directory: `{{task_dir}}/` in the worktree (excluded from git), for your sp
 ## Do
 
 1. When the task fixes a bug (its path is `bug` or its branch starts `fix/`), start with `/diagnosing-bugs`: reproduce the bug end to end, as its user meets it, before you change any code, and keep that reproduction as the fix's first failing test.
-2. Write the spec and tickets yourself in `{{task_dir}}/` if the work needs more than one commit; a small fix needs one or two tickets at most, each a file `tickets/NN-<slug>.md` with one `Blocked by:` line, written `Blocked by: None` or `Blocked by: 01, 03` (the two-digit numbers of this task's tickets, nothing else on the line).
+2. Write the spec and tickets yourself in `{{task_dir}}/` if the work needs more than one commit (a fix of one commit needs neither); a small fix needs one or two tickets at most, each a file `tickets/NN-<slug>.md` with one `Blocked by:` line, written `Blocked by: None` or `Blocked by: 01, 03` (the two-digit numbers of this task's tickets, nothing else on the line).
+   `spec.md` has an `## Implementation Decisions` and a `## Testing Decisions` section, and these sections, which a planner's spec carries too and `team-tickets --check` requires; where they say to report `done`, a builder reports its `pr`:
+{{> spec-sections}}
+   Once they are written, and before your first commit, run `{{team_bin}}/team-tickets {{task}} --check` and fix each line it names.
 3. Commit types for this task: {{commits}}.
 
 {{> delivery}}
