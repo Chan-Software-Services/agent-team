@@ -1,7 +1,6 @@
 // A test host that loads an OpenCode 2 plugin directory as OpenCode 2.5.1 does, shared by
 // tests/helpers/opencode-driver.mjs (the plugin's tests and the guard corpus) and
 // tests/helpers/fake-opencode.mjs (the doctor's fake OpenCode), so the three cannot drift apart.
-// The loader's rules and where each is read from are in the T871 ticket 01 build note.
 //
 // loadPlugin(dir, { directory, projectDirectory }) resolves to { id, call }, or rejects with an
 // error naming why the directory is no plugin: it holds neither server.js nor index.js, or its
