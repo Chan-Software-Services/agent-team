@@ -266,7 +266,7 @@ fn canonical(dom: &str) -> Option<Link> {
     .into_iter()
     .find_map(|(tag, key, value, address)| {
         let opening = format!("<{tag} ");
-        let tags = dom.match_indices(&opening).map(|(at, _)| &dom[at..]);
+        let tags = dom.split(&opening).skip(1);
         tags.filter_map(|tag| tag.split_once('>').map(|(tag, _)| tag))
             .filter(|tag| attribute(tag, key) == Some(value))
             .find_map(|tag| Link::parse(attribute(tag, address)?).ok())
@@ -275,9 +275,9 @@ fn canonical(dom: &str) -> Option<Link> {
 
 fn attribute<'a>(tag: &'a str, name: &str) -> Option<&'a str> {
     let mut rest = tag;
-    while let Some(at) = rest.find(name) {
-        let before = rest[..at].chars().next_back();
-        rest = &rest[at + name.len()..];
+    while let Some((head, after)) = rest.split_once(name) {
+        let before = head.chars().next_back();
+        rest = after;
         if before.is_some_and(|before| !before.is_whitespace()) {
             continue;
         }
@@ -286,7 +286,10 @@ fn attribute<'a>(tag: &'a str, name: &str) -> Option<&'a str> {
             .chars()
             .next()
             .filter(|quote| matches!(quote, '"' | '\''))?;
-        return quoted[1..].split_once(quote).map(|(value, _)| value);
+        return quoted
+            .strip_prefix(quote)?
+            .split_once(quote)
+            .map(|(value, _)| value);
     }
     None
 }
