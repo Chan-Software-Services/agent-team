@@ -2216,7 +2216,7 @@ write_confined() {
   [[ $1 == topic ]] || env=$(jq -cn --arg tmp "$tmp" --arg home "$HOME" '{XDG_CACHE_HOME: "\($tmp)/cache",
     npm_config_cache: "\($tmp)/cache/npm", npm_config_store_dir: "\($tmp)/cache/pnpm-store", GOMODCACHE: "\($tmp)/cache/go-mod",
     CARGO_HOME: "\($tmp)/cache/cargo", PIP_CACHE_DIR: "\($tmp)/cache/pip", UV_CACHE_DIR: "\($tmp)/cache/uv", RUSTC_WRAPPER: "",
-    CODEGRAPH_TELEMETRY: "0", DO_NOT_TRACK: "1", PLAYWRIGHT_BROWSERS_PATH: "\($home)/.cache/ms-playwright",
+    SCCACHE_SERVER_UDS: "\($tmp)/sccache.sock", CODEGRAPH_TELEMETRY: "0", DO_NOT_TRACK: "1", PLAYWRIGHT_BROWSERS_PATH: "\($home)/.cache/ms-playwright",
     RUSTUP_HOME: "\($home)/.rustup"}')
   assert_equal "$(jq -c '[.role, .writes, .env // {}]' "$dir/session.json")" "$(jq -cn --arg role "$1" --argjson writes "$3" \
     --argjson env "$env" '[$role, $writes, $env]')"
