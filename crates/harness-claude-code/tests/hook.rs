@@ -208,6 +208,7 @@ fn a_prompt_given_as_a_string_is_the_packet_and_the_reply_the_last_text() {
             tool_uses: 0,
             model: Some("claude-opus-5-5".to_owned()),
             last_reply: Some("the verdict".to_owned()),
+            handback: None,
         }
     );
 }
@@ -248,6 +249,84 @@ fn each_tool_use_block_is_counted() {
     ]);
     assert_eq!(run.tool_uses, 3);
     assert_eq!(run.last_reply.as_deref(), Some("looking"));
+}
+
+fn hand_back(id: &str, report: &str) -> Value {
+    reply(
+        "m",
+        &json!([{"type": "tool_use", "id": id, "name": "SubagentHandback", "input": {"message": report}}]),
+    )
+}
+
+#[test]
+fn a_subagents_hand_back_call_is_no_tool_use_and_its_message_is_the_report() {
+    let run = run_of(&[
+        user(&json!("packet")),
+        reply("m", &json!([{"type": "text", "text": "thinking"}])),
+        hand_back("h1", "the verdict, in full"),
+        user(&json!([{"type": "tool_result", "tool_use_id": "h1", "content": "sent"}])),
+    ]);
+    assert_eq!(
+        (
+            run.tool_uses,
+            run.handback.as_deref(),
+            run.last_reply.as_deref()
+        ),
+        (0, Some("the verdict, in full"), Some("thinking"))
+    );
+    assert_eq!(run.prompts, vec!["packet".to_owned()]);
+}
+
+#[test]
+fn a_hand_back_among_real_tool_calls_leaves_the_real_ones_counted() {
+    let run = run_of(&[
+        user(&json!("packet")),
+        reply(
+            "m",
+            &json!([
+                {"type": "tool_use", "id": "t1", "name": "Read", "input": {}},
+                {"type": "tool_use", "id": "h1", "name": "SubagentHandback", "input": {"message": "report"}},
+            ]),
+        ),
+        reply(
+            "m",
+            &json!([{"type": "tool_use", "id": "t2", "name": "Bash", "input": {}}]),
+        ),
+    ]);
+    assert_eq!(
+        (run.tool_uses, run.handback.as_deref()),
+        (2, Some("report"))
+    );
+}
+
+#[test]
+fn only_the_exact_hand_back_name_is_left_out_and_a_blank_message_is_no_report() {
+    let run = run_of(&[
+        user(&json!("packet")),
+        reply(
+            "m",
+            &json!([
+                {"type": "tool_use", "id": "a", "name": "subagenthandback", "input": {"message": "x"}},
+                {"type": "tool_use", "id": "b", "name": "mcp__x__SubagentHandback", "input": {"message": "y"}},
+                {"type": "tool_use", "id": "c", "name": "SubagentHandback", "input": {"message": "  "}},
+                {"type": "tool_use", "id": "d", "name": "SubagentHandback", "input": {}},
+            ]),
+        ),
+    ]);
+    assert_eq!((run.tool_uses, run.handback), (2, None));
+}
+
+#[test]
+fn the_last_hand_back_is_the_report() {
+    let run = run_of(&[
+        user(&json!("packet")),
+        hand_back("h1", "first"),
+        hand_back("h2", "second"),
+    ]);
+    assert_eq!(
+        (run.tool_uses, run.handback.as_deref()),
+        (0, Some("second"))
+    );
 }
 
 #[test]
