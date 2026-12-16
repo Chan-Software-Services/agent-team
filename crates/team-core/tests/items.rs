@@ -600,7 +600,10 @@ fn an_act_is_found_by_its_key_and_is_void_once_its_word_is_voided_after_it() {
     let events: Vec<Value> = [voided.clone(), answered.clone(), other].into();
     assert_eq!(
         items::act(&events, "answered/T7/11/port", "answered/T7/11"),
-        Some(items::Act::Logged(1))
+        Some(items::Act::Logged {
+            event: &events[1],
+            after: &events[2..]
+        })
     );
     assert_eq!(
         items::act(&events, "answered/T7/11/login", "answered/T7/11"),

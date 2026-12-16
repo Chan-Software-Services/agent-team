@@ -887,7 +887,7 @@ A hack is never explained in a comment: it becomes a team queue item (H289 Q5).
 `comment-check` enforces the rule by `comment-check-baseline.json`, a per-file count of comment lines that only goes down, the Rust tree's at zero (H289 Q6).
 `tests/run rust` runs the `comment-check` on `PATH`, trailing comments included.
 CI installs the release `bin/lib/tools.lock` pins.
-From step 3 `tests/rust-tree-rules`, a step of `tests/run rust`, holds that every crate takes the workspace's lints, which forbid `unsafe` code (T677 Q9).
+From step 3 `tests/rust-tree-rules`, a step of `tests/run rust`, holds that every crate takes the workspace's lints, which forbid `unsafe` code (T677 Q9) and every panic they can see outside a test: `unwrap`, `expect`, `panic!`, `todo!`, `unimplemented!`, `unreachable!`, indexing and slicing, a string's included, while a release build panics on an arithmetic overflow (T815).
 
 The core forbids `unsafe` code: each crate's root has `#![forbid(unsafe_code)]`, so no `// SAFETY:` comment ever arises, and a crate that someday needs `unsafe` is decided then (H290 Q13).
 
@@ -1777,6 +1777,7 @@ An id is a hand-off or a task of the team home, with the answer's own label wher
 | T802 | A start, restart or ensure of `teamd`'s service returns once that service's own process answers on its socket, through one wait in the core on both systems | - | [The engine and its processes](#the-engine-and-its-processes) |
 | T809 spec | An act's key is on its ledger line, and a post that may have gone is never posted again | - | [Effects and failure](#effects-and-failure) |
 | T812 spec | An image leaves a fetch's sandbox as raw pixels, and the dependency `png` | - | [ADR 2026-12-14-an-image-leaves-a-fetchs-sandbox-as-raw-pixels](adr/2026-12-14-an-image-leaves-a-fetchs-sandbox-as-raw-pixels.md) |
+| T815 | The workspace's lints deny every panic they can see outside a test, indexing, slicing and `unreachable!` included, and a release build panics on an arithmetic overflow | - | [Crates and their rules](#crates-and-their-rules) |
 | T830 Q1 | The consultant's definition and the consult skill are code, under `claude/`, which `team-config apply` installs with `models.toml`'s model | - | [ADR 2026-12-15-a-recommendation-reaches-daniel-only-with-a-consult](adr/2026-12-15-a-recommendation-reaches-daniel-only-with-a-consult.md) |
 
 <!-- /data: decisions -->

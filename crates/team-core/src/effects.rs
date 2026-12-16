@@ -123,14 +123,9 @@ pub fn sent(events: &[Value], key: &str) -> Option<Sent> {
             && event.get("effect").and_then(Value::as_str) == Some(EffectKind::DoorPost.word())
             && event.get("key").and_then(Value::as_str) == Some(key)
     };
-    let claimed = events
-        .iter()
-        .position(|event| posted(event, "effect-claimed"))?;
-    let claim = &events[claimed];
-    let Some(settle) = events[claimed..]
-        .iter()
-        .find(|event| posted(event, "effect-settled"))
-    else {
+    let mut rest = events.iter();
+    let claim = rest.find(|event| posted(event, "effect-claimed"))?;
+    let Some(settle) = rest.find(|event| posted(event, "effect-settled")) else {
         return Some(Sent::Standing(EffectKey {
             effect: EffectKind::DoorPost.into(),
             target: text(claim, "target").to_owned(),
