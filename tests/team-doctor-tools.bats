@@ -169,7 +169,7 @@ lock_has_its_shape() {
   assert_equal "$(line_of records)" "PASS records: the ledger meets its contract (0 lines), the registry passes (2 projects) and machine/secrets.md describes every enabled secret"
   assert_contains "$(line_of lease)" "PASS lease: held here, epoch 1"
   assert_equal "$(line_of heartbeat)" "PASS heartbeat: enabled, and this machine holds the lease"
-  assert_equal "$(line_of disk)" "PASS disk: no Go build cache at ~/.cache/go-build; 0 job tmps cleared today (0 MB)"
+  assert_equal "$(line_of disk)" "PASS disk: no Go build cache at ~/.cache/go-build; no Rust build output; 0 job tmps cleared today (0 MB)"
 }
 
 # on_macos enables the timers again, which restarts teamd since its PATH changes, and a second

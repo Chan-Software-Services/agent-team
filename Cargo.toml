@@ -71,6 +71,12 @@ indexing_slicing = "warn"
 string_slice = "warn"
 unreachable = "warn"
 
+# A dev or test build keeps line tables alone of the debug info: debug info was 88% of a test
+# build's binaries' bytes (T859), and a panic's file and line need no debug info at all.
+# The test profile inherits dev; release carries no debug info by default.
+[profile.dev]
+debug = "line-tables-only"
+
 # The release build the scripts and services run panics on an arithmetic overflow, as a test's
 # build does, and never wraps it into a wrong number.
 [profile.release]
