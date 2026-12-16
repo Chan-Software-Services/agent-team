@@ -13,6 +13,7 @@ use common::{
     value_of,
 };
 use fetch_sites::fake::{FakeRunner, Recorded};
+use fetch_sites::hosts::Reach;
 use fetch_sites::pins::{WHISPER, YT_DLP};
 use fetch_sites::reel::Reel;
 use fetch_sites::stage::{Ending, Ran, Runner, Stage};
@@ -916,10 +917,6 @@ fn a_share_link_that_leads_to_no_reel_says_why() {
         (leading_to(404, ""), gone(404)),
         (leading_to(410, ""), gone(410)),
         (leading_to(302, "https://192.168.1.1/reel/a/"), private),
-        (leading_to(302, SHARE), no_answer(0)),
-        (leading_to(302, "https://example.org/a-page"), no_answer(0)),
-        (leading_to(200, ""), no_answer(0)),
-        (Recorded::printing("nonsense"), no_answer(0)),
         (leading_to(0, "").exiting(7), no_answer(7)),
         (
             Recorded::printing("").ending(Ending::OverTime),
@@ -935,6 +932,227 @@ fn a_share_link_that_leads_to_no_reel_says_why() {
         assert_eq!(visit.fetch(SHARE).unwrap_err(), why);
         assert_eq!(visit.stages().len(), 1);
     }
+}
+
+fn browsed(head: &str) -> Recorded {
+    Recorded::printing(format!(
+        "<html><head>{head}</head><body><div id=\"mount_0_0\"></div></body></html>"
+    ))
+    .reaching("www.instagram.com")
+    .reaching("static.cdninstagram.com")
+}
+
+fn sharing(address: &str) -> Recorded {
+    browsed(&format!(
+        r#"<meta property="og:site_name" content="Instagram"><meta property="og:url" content="{address}">"#
+    ))
+}
+
+fn no_usable_answer() -> Failure {
+    Failure::NoUsableAnswer {
+        host: instagram(),
+        tool: "curl",
+        code: 0,
+    }
+}
+
+#[test]
+fn a_share_link_whose_redirect_is_instagrams_error_route_is_resolved_in_chrome() {
+    for (resolved, read) in [
+        (
+            "https://www.instagram.com/someone/reel/Cinvented01/",
+            "https://www.instagram.com/reel/Cinvented01/",
+        ),
+        (
+            "https://www.instagram.com/p/Cinvented02/?img_index=1",
+            "https://www.instagram.com/p/Cinvented02/",
+        ),
+    ] {
+        let visit = Visit::new([
+            leading_to(200, ""),
+            sharing(resolved),
+            answer("silent.json"),
+        ]);
+
+        let fetched = visit.fetch(SHARE).unwrap();
+
+        assert_eq!(fetched.text.as_str(), CAPTION);
+        assert_eq!(fetched.link.address(), read);
+        assert_eq!(
+            fetched.hosts,
+            [instagram(), Host::parse("static.cdninstagram.com").unwrap()]
+        );
+        let stages = visit.stages();
+        assert_eq!(programs(&stages), ["curl", "google-chrome", "yt-dlp"]);
+        assert_eq!(arguments(&stages[2]).last(), Some(&read));
+    }
+}
+
+#[test]
+fn chrome_resolves_a_share_link_with_a_fresh_profile_the_sites_only_and_no_login() {
+    let visit = Visit::new([
+        leading_to(200, ""),
+        sharing("https://www.instagram.com/someone/reel/Cinvented01/"),
+        answer("silent.json"),
+    ]);
+
+    visit.fetch(SHARE).unwrap();
+
+    let stages = visit.stages();
+    let args = arguments(&stages[1]);
+    assert_eq!(args.last(), Some(&SHARE));
+    for flag in [
+        "--headless",
+        "--no-sandbox",
+        "--dump-dom",
+        "--proxy-server=http://127.0.0.1:3128",
+        "--user-agent=Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/156.0.0.0 Safari/537.36",
+    ] {
+        assert!(args.contains(&flag), "{flag} in {args:?}");
+    }
+    for own in [
+        "--user-data-dir",
+        "--cookie",
+        "--password",
+        "--remote-debugging",
+    ] {
+        assert!(!args.iter().any(|arg| arg.starts_with(own)), "{own}");
+    }
+    assert_eq!(
+        stages[1].network,
+        Some(Reach::of(Kind::Reel)),
+        "Chrome reaches Instagram's sites and no others"
+    );
+    assert_eq!(*visit.asked.lock().unwrap(), [0, 7, 14]);
+}
+
+#[test]
+fn the_canonical_link_stands_in_when_the_page_has_no_og_url() {
+    let visit = Visit::new([
+        leading_to(200, ""),
+        browsed(r#"<link rel="canonical" href="https://www.instagram.com/reel/Cinvented01/">"#),
+        answer("silent.json"),
+    ]);
+
+    let fetched = visit.fetch(SHARE).unwrap();
+
+    assert_eq!(
+        fetched.link.address(),
+        "https://www.instagram.com/reel/Cinvented01/"
+    );
+}
+
+#[test]
+fn a_redirect_that_leads_nowhere_usable_is_resolved_in_chrome_too() {
+    for first in [
+        leading_to(302, SHARE),
+        leading_to(302, "https://example.org/a-page"),
+        leading_to(200, ""),
+        Recorded::printing("nonsense"),
+    ] {
+        let visit = Visit::new([
+            first,
+            sharing("https://www.instagram.com/p/Cinvented02/"),
+            answer("silent.json"),
+        ]);
+
+        let fetched = visit.fetch(SHARE).unwrap();
+
+        assert_eq!(
+            fetched.link.address(),
+            "https://www.instagram.com/p/Cinvented02/"
+        );
+    }
+}
+
+#[test]
+fn a_share_link_whose_redirect_works_never_starts_chrome() {
+    let visit = Visit::new([
+        leading_to(
+            302,
+            "https://www.instagram.com/reel/Cinvented01/?igsh=abc%3D",
+        ),
+        answer("silent.json"),
+    ]);
+
+    visit.fetch(SHARE).unwrap();
+
+    assert_eq!(programs(&visit.stages()), ["curl", "yt-dlp"]);
+}
+
+#[test]
+fn a_walls_or_failures_redirect_never_starts_chrome() {
+    for first in [
+        leading_to(
+            302,
+            "https://www.instagram.com/accounts/login/?next=/reel/a/",
+        ),
+        leading_to(401, ""),
+        leading_to(404, ""),
+        leading_to(429, ""),
+        leading_to(0, "").exiting(7),
+        Recorded::printing("").ending(Ending::OverTime),
+    ] {
+        let visit = Visit::new([first]);
+
+        visit.fetch(SHARE).unwrap_err();
+
+        assert_eq!(programs(&visit.stages()), ["curl"]);
+    }
+}
+
+#[test]
+fn a_chrome_that_resolves_nothing_ends_with_the_curl_answer_as_before() {
+    let elsewhere = sharing("https://example.org/someone/reel/Cinvented01/");
+    let a_share = sharing(SHARE);
+    let no_meta = browsed("");
+    let chromes = [
+        elsewhere,
+        a_share,
+        no_meta,
+        Recorded::printing(""),
+        browsed("").exiting(133),
+        browsed("").ending(Ending::OverTime),
+        browsed("").ending(Ending::OverBytes),
+        sharing("https://www.instagram.com/reel/Cinvented01/").exiting(1),
+    ];
+    for chrome in chromes {
+        let visit = Visit::new([leading_to(200, ""), chrome]);
+
+        assert_eq!(visit.fetch(SHARE).unwrap_err(), no_usable_answer());
+        assert_eq!(programs(&visit.stages()), ["curl", "google-chrome"]);
+    }
+    let without = Visit::on(
+        Machine::without(&["bin/google-chrome"]),
+        [leading_to(200, "")],
+    );
+
+    assert_eq!(without.fetch(SHARE).unwrap_err(), no_usable_answer());
+    assert_eq!(programs(&without.stages()), ["curl"]);
+}
+
+#[test]
+fn a_share_link_chrome_lands_on_a_login_page_is_a_login_wall() {
+    let visit = Visit::new([
+        leading_to(200, ""),
+        sharing("https://www.instagram.com/accounts/login/?next=/reel/a/"),
+    ]);
+
+    assert_eq!(
+        visit.fetch(SHARE).unwrap_err(),
+        Failure::LoginWall { host: instagram() }
+    );
+}
+
+#[test]
+fn a_chrome_that_reaches_a_private_address_ends_the_fetch() {
+    let private = leading_to(200, "");
+    let visit = Visit::new([private, browsed("").refusing("10.0.0.1")]);
+
+    assert!(matches!(
+        visit.fetch(SHARE).unwrap_err(),
+        Failure::PrivateAddress { .. }
+    ));
 }
 
 struct Reels;
