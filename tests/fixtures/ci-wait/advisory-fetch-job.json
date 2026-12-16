@@ -1,0 +1,16 @@
+{
+  "id": 71,
+  "run_id": 7001,
+  "name": "rust",
+  "status": "completed",
+  "conclusion": "failure",
+  "runner_name": "GitHub Actions 1000012345",
+  "html_url": "https://github.com/owner/proj/actions/runs/7001/job/71",
+  "steps": [
+    {"name": "Set up job", "status": "completed", "conclusion": "success", "number": 1, "started_at": "2026-12-16T15:38:29Z", "completed_at": "2026-12-16T15:38:30Z"},
+    {"name": "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1", "status": "completed", "conclusion": "success", "number": 2, "started_at": "2026-12-16T15:38:30Z", "completed_at": "2026-12-16T15:38:35Z"},
+    {"name": "Check what the change reaches", "status": "completed", "conclusion": "failure", "number": 3, "started_at": "2026-12-16T15:39:10Z", "completed_at": "2026-12-16T15:44:56Z"},
+    {"name": "Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1", "status": "completed", "conclusion": "success", "number": 4, "started_at": "2026-12-16T15:44:56Z", "completed_at": "2026-12-16T15:44:56Z"},
+    {"name": "Complete job", "status": "completed", "conclusion": "success", "number": 5, "started_at": "2026-12-16T15:44:56Z", "completed_at": "2026-12-16T15:44:56Z"}
+  ]
+}
