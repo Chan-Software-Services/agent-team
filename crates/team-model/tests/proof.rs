@@ -561,7 +561,7 @@ fn the_newest_stale_audit_is_the_one_named() {
     let older = record_of(
         &audit_packet(
             PATH,
-            "1111111111111111111111111111111111111111",
+            "1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a",
             proof_text(),
         ),
         "claim",
