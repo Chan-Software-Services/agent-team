@@ -244,6 +244,13 @@
 # code. It launches as a reviewer with the toolkits of the task's latest reviewer launch, else of
 # its latest builder launch, among its launches in the hand-off's project (launch_in), else among
 # all its launches.
+# When the PR report is of the PR a branch-renamed of the same repository replaces (its replaces,
+# logged by the coordinator while the old PR stood open: replaced_by_pr in bin/lib/ledger.jq), the
+# new PR is the task's PR from the report on, and once the events are logged the old one is closed
+# with the comment "Replaced by <new url>" and "closed <old url>, replaced by <new url>" printed; an
+# old PR that is not open is left as it is and said, and one GitHub will not close, or will not
+# say the state of, prints the gh pr close command to run, which holds the hand-off up no more. A
+# rerun after the report is logged closes it the same way until a later PR of the repository.
 # A carried toolkit the reviewer may not load (the design toolkit, a builder's alone) is left out,
 # a line on stderr saying so, instead of failing the hand-off at team-worker.
 # A reviewer's DONE pass or DONE findings launches nothing: refused, before anything is logged,
@@ -284,8 +291,10 @@
 # "checks: arm team-next T<n> --ci with Bash run_in_background unless it is already running: it
 # waits on the checks of <url> at <short>, then prints the merge ask or hands a red check back as
 # a round".
-# For a pass with no PR (a review-ready, a gated or Disclosure task's, or a later phase's whose
-# earlier PR GitHub says is merged), the message telling the holder to go on with its delivery.
+# For a pass with no PR (a review-ready, a gated or Disclosure task's, a later phase's whose
+# earlier PR GitHub says is merged, or one on the head of a branch replacing the task's open PR, which
+# a branch-renamed's replaces names and the new PR's report ends), the message telling the holder to
+# go on with its delivery; the replaced PR's head is not compared.
 # For findings, or a pass that sent some back (which team-log logs as findings): the message for
 # the holder under the mark (its name, the findings sent back and the findings file the report names,
 # for a pass the newest of review.md and rereview*.md in the holder's task directory, as
@@ -1408,6 +1417,31 @@ launch_kits() {
   done <<<"$kits"
 }
 
+# close_replaced <old pr url> <new pr url>: the PR a branch replaced, closed with a comment linking
+# the new PR, once the new PR's report is logged; an old PR already closed or merged is left as it
+# is, and one GitHub will not close prints the command to run, which holds nothing up.
+close_replaced() {
+  local old=${1%/} new=$2 repo number state out
+  if [[ ! $old =~ ^https://github\.com/([^/]+/[^/]+)/pull/([0-9]+)$ ]]; then
+    echo "did not close $old, which is no GitHub pull request URL, though $new replaces it"
+    return 0
+  fi
+  repo=${BASH_REMATCH[1]} number=${BASH_REMATCH[2]}
+  if ! state=$(bounded 60 gh pr view "$number" --repo "$repo" --json state --jq .state 2>/dev/null); then
+    echo "could not read $old, which $new replaces; close it with: gh pr close $number --repo $repo --comment 'Replaced by $new'"
+    return 0
+  fi
+  if [[ $state != OPEN ]]; then
+    echo "left $old as it is ($state), which $new replaces"
+    return 0
+  fi
+  if out=$(bounded 60 gh pr close "$number" --repo "$repo" --comment "Replaced by $new" 2>&1); then
+    echo "closed $old, replaced by $new"
+  else
+    echo "could not close $old ($(grep -m1 . <<<"$out" || echo "gh failed")); close it with: gh pr close $number --repo $repo --comment 'Replaced by $new'"
+  fi
+}
+
 # hand_off <role> <template> <name> <project> <worktree> [<team-brief option>...]: renders the
 # brief (refused when a launch read it, with --force when one exists that none did), logs the
 # events, and launches <role> in <worktree> with the toolkits launch_kits gives <role> in
@@ -1420,6 +1454,7 @@ hand_off() {
 
   brief=$(sibling team-brief "$task" "$template" --project "$project" --name "$name" "${@:6}" "${force[@]}") || exit
   log_events
+  [[ -z ${replaced_old:-} ]] || close_replaced "$replaced_old" "$url"
   echo "brief $brief"
   id=$(sibling team-worker "$task" "$role" "$worktree" "${toolkits[@]}" -- "Read your brief at $brief") || {
     status=$?
@@ -2152,6 +2187,10 @@ design_pause() {
 if [[ $handoff == verdict ]]; then
   # The verdict's project is its sender's launch's (team-log refuses a pass on another's PR).
   read_state "$launch_project"
+  # A PR a branch is replacing (branch-renamed's replaces) is no PR for the verdict, which is on
+  # the new branch's head: the old PR's head is not compared and no App check is posted on it.
+  replaced=$(jq -r '.pr | objects | .replaced // empty' <<<"$state") || exit
+  if [[ -n $replaced ]]; then pr=null; fi
   if [[ $kind == "DONE pass" && $pr != null ]]; then
     # A pass is taken only on the PR's head as GitHub has it now.
     if [[ $pr_error == true ]]; then
@@ -2344,6 +2383,12 @@ if [[ $handoff == review ]]; then
       k=$((k + 1))
     done
     name=rereview-$k
+  fi
+  # The PR a branch replaces (branch-renamed's replaces): the new PR's report is the task's PR from
+  # now on, and the old one is closed with a link to it once the report is logged.
+  replaced_old=''
+  if [[ $kind == PR ]]; then
+    replaced_old=$(ledger_jq 'replaced_by_pr($new) // empty' -r --arg new "$url" <<<"$events") || exit
   fi
   hand_off reviewer "$template" "$name" "$project" "$worktree" "${sets[@]}"
   exit 0

@@ -832,6 +832,18 @@ def replaced_by($url):
   | if $r == null or any(.[$r.key + 1:][]; .event == "pr" and (.url | pr_repo) == ($url | pr_repo)) then null
     else $r.value.branch end;
 
+# The url of the PR the PR at $new replaces, over the task's events: the replaces of the latest
+# branch-renamed that has one, in $new's repository, when no pr event of that repository other than
+# $new's follows it (so a rerun after the new PR's report is logged finds it still); else null.
+def replaced_by_pr($new):
+  def pr_repo: strings | rtrimstr("/") | sub("/pull/[0-9]+$"; "") | ascii_downcase;
+  ($new | rtrimstr("/")) as $at
+  | ([to_entries[] | select(.value.event == "branch-renamed" and (.value.replaces | strings | pr_repo) == ($new | pr_repo))] | last) as $r
+  | if $r == null or ($r.value.replaces | rtrimstr("/")) == $at
+      or any(.[$r.key + 1:][]; .event == "pr" and (.url | strings | rtrimstr("/")) != $at and (.url | pr_repo) == ($new | pr_repo))
+    then null
+    else $r.value.replaces end;
+
 # Whether a PR of task_prs (the input) has a merged event among $events naming it (merged_names
 # among $prs, the task's PRs).
 def pr_merged($events; $prs): . as $pr | any($events[]; . as $e | $pr | merged_names($e; $prs));
