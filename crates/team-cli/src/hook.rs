@@ -135,7 +135,7 @@ fn request(
                 request.prompts = u64::try_from(run.prompts.len()).ok();
                 request.model = run.model;
                 request.packet = run.prompts.into_iter().next();
-                request.verdict = request.verdict.or(run.last_reply);
+                request.verdict = run.handback.or(request.verdict).or(run.last_reply);
             }
             Err(error) => {
                 unreadable = Some(format!("the agent transcript is unreadable: {error}"));

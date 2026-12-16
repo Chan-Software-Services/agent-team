@@ -456,7 +456,13 @@ pub struct AgentRun {
     pub tool_uses: u64,
     pub model: Option<String>,
     pub last_reply: Option<String>,
+    /// The report a background subagent delivers by calling the harness's hand-back tool.
+    pub handback: Option<String>,
 }
+
+/// The harness's own tool a background subagent ends by calling, with its report as `message`.
+/// It is how the run is delivered, not work the agent did, so `tool_uses` leaves it out.
+const HANDBACK_TOOL: &str = "SubagentHandback";
 
 fn text_of(content: &Value) -> Option<String> {
     let text = match content {
@@ -495,12 +501,26 @@ fn read_agent_line(raw: &[u8], run: &mut AgentRun) {
             run.prompts.extend(text_of(content));
         }
         Some("assistant") => {
-            let uses = parts
+            let mut uses = 0_u64;
+            for part in parts
                 .iter()
                 .filter_map(Value::as_object)
                 .filter(|part| part.get("type").and_then(Value::as_str) == Some("tool_use"))
-                .count();
-            run.tool_uses += u64::try_from(uses).unwrap_or(u64::MAX);
+            {
+                if part.get("name").and_then(Value::as_str) == Some(HANDBACK_TOOL) {
+                    let report = part
+                        .get("input")
+                        .and_then(|input| input.get("message"))
+                        .and_then(Value::as_str)
+                        .filter(|report| !report.trim().is_empty());
+                    if let Some(report) = report {
+                        run.handback = Some(report.to_owned());
+                    }
+                } else {
+                    uses = uses.saturating_add(1);
+                }
+            }
+            run.tool_uses = run.tool_uses.saturating_add(uses);
             if let Some(model) = message
                 .get("model")
                 .and_then(Value::as_str)
