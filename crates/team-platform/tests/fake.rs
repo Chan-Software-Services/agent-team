@@ -704,3 +704,46 @@ fn file_identity_of_a_missing_path_is_none() {
     let root = tempfile::tempdir().expect("a temporary directory");
     assert_eq!(FileIdentity::of(&root.path().join("missing")), None);
 }
+
+#[test]
+fn the_fakes_bound_sockets_read_can_fail_once_and_be_slow_and_records_its_limit() {
+    let root = tempfile::tempdir().expect("a temporary directory");
+    let fake = FakePlatform::new(root.path()).expect("the fake");
+    let socket = PathBuf::from("/x/42.sock");
+    fake.set_bound_sockets(42, vec![socket.clone()]);
+    fake.fail_next_bound_sockets();
+    let failure = fake
+        .bound_sockets(42, Duration::from_secs(3))
+        .expect_err("the failing read");
+    assert_eq!(failure.class, Class::Unavailable);
+    assert_eq!(
+        failure.to_string(),
+        "the sockets process 42 has bound could not be read: the fake platform fails this read"
+    );
+    assert_eq!(
+        fake.bound_sockets(42, Duration::from_secs(3))
+            .expect("the next read"),
+        [socket]
+    );
+    fake.delay_bound_sockets(Duration::from_millis(300));
+    let began = std::time::Instant::now();
+    fake.bound_sockets(42, Duration::from_millis(10))
+        .expect("a slow read ignores the limit it is given");
+    assert!(began.elapsed() >= Duration::from_millis(300));
+    assert!(fake.operations().contains(&Operation::BoundSockets {
+        pid: 42,
+        limit: Duration::from_millis(10),
+    }));
+}
+
+#[test]
+fn an_unreadable_parent_and_unreadable_sockets_say_their_own_words_alone() {
+    assert_eq!(
+        process::ancestry_unreadable(7, "ps lists no such process").to_string(),
+        "the parent of process 7 could not be read: ps lists no such process"
+    );
+    assert_eq!(
+        process::sockets_unreadable(7, "lsof timed out").to_string(),
+        "the sockets process 7 has bound could not be read: lsof timed out"
+    );
+}
