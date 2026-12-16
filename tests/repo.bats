@@ -9,7 +9,10 @@ setup() {
 
 @test "no em dash in tracked Markdown or templates" {
   local files hits
-  files=$(git -C "${REPO_ROOT:?}" ls-files -z -- '*.md' 'templates/**' | tr '\0' '\n')
+  # The design toolkit's skill is vendored byte for byte from upstream and held by its blob hash in
+  # tests/toolkits/design.test.mjs, so it keeps its em dashes and no other path is left out.
+  files=$(git -C "${REPO_ROOT:?}" ls-files -z -- '*.md' 'templates/**' |
+    tr '\0' '\n' | grep -vxF 'toolkits/design/skills/frontend-design/SKILL.md' || true)
   [[ -n $files ]]
   hits=$(cd "$REPO_ROOT" && xargs -d '\n' grep -n $'—' -- <<<"$files" || true)
   assert_equal "$hits" ""

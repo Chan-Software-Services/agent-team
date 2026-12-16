@@ -1609,6 +1609,20 @@ SH
   want 1 builder vercel-read
   run_bin -2 team-load-check --context --role builder --toolkit vercel-read
   assert_equal "$output" "$want"
+  # The design toolkit is a builder's alone, so the planner form, the context form's other roles and
+  # the ops form refuse it at once, and --context --role builder is its one form.
+  want 1 planner design
+  run_bin -2 team-load-check --toolkit design
+  assert_equal "$output" "$want"
+  assert_contains "$output" "toolkit 'design' is for the builder role only: Anthropic's frontend-design skill, for a builder of a new screen"
+  run_bin -2 team-load-check --context --toolkit design
+  assert_equal "$output" "$want"
+  want 1 reviewer design
+  run_bin -2 team-load-check --context --role reviewer --toolkit design
+  assert_equal "$output" "$want"
+  want 1 ops design
+  run_bin -2 team-load-check --role ops --worktree "$HOME" --toolkit prod-read --toolkit design
+  assert_equal "$output" "$want"
   # The ops form refuses what no worker loads before it judges its toolkit set.
   want 2 ops frontend
   run_bin -2 team-load-check --role ops --worktree "$HOME" --toolkit prod-read --toolkit frontend
@@ -2011,6 +2025,14 @@ topic       38007       2               3            0"
   run_bin -0 team-load-check --context --role builder --toolkit served --toolkit plain
   [[ $output != *FAIL* ]]
   assert_equal "${lines[-1]}" PASS
+}
+
+@test "the context form passes the design toolkit to the builder's launch alone, which no other role may load" {
+  context_setup
+  run_bin -0 team-load-check --context --role builder --toolkit design
+  assert_equal "${lines[-1]}" PASS
+  assert_equal "$(grep -x -A1 -- --plugin-dir "$BATS_TEST_TMPDIR/argv-builder" | tail -n 1)" "$REPO_ROOT/toolkits/design"
+  [[ ! -e $STUB_FIXTURES/launched-planner && ! -e $STUB_FIXTURES/launched-reviewer ]]
 }
 
 @test "a role with no first reply fails the context form, and every session is still removed" {
