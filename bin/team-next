@@ -245,8 +245,6 @@
 # code. It launches as a reviewer with the toolkits of the task's latest reviewer launch, else of
 # its latest builder launch, among its launches in the hand-off's project (launch_in), else among
 # all its launches.
-# A carried toolkit the reviewer may not load (the design toolkit, a builder's alone) is left out,
-# a line on stderr saying so, instead of failing the hand-off at team-worker.
 # A reviewer's DONE pass or DONE findings launches nothing: refused, before anything is logged,
 # when the task has no plan-approved, a DONE findings without --sent-back, a pass that counts a
 # blocking, correctness, security or real-data finding with no --sent-back list of the numbers
@@ -1391,22 +1389,10 @@ brief_force() {
 # a line: those of the task's latest launch of <role>, else of its latest builder launch, among
 # its launches in <project> (launch_in in bin/lib/ledger.jq), else among all its launches, so a
 # repository's worker carries another's toolkits only when <project> has no launch of its own.
-# A toolkit <role> may not load (toolkit_refusal in bin/lib/team.sh: the design toolkit of a
-# builder's launch, carried to a reviewer's) is left out, and a line on stderr says so, instead of
-# team-worker refusing the hand-off.
 launch_kits() {
-  local kit why kits
-  kits=$(ledger_jq 'def kits_of: (map(select(.role == $role)) | last) // (map(select(.role == "builder")) | last);
+  ledger_jq 'def kits_of: (map(select(.role == $role)) | last) // (map(select(.role == "builder")) | last);
     map(select(.event == "launch")) | ((map(select(launch_in($project))) | kits_of) // kits_of)
-    | [.toolkits[]?] | join("\n")' -r --arg role "$1" --arg project "$2" <<<"$events") || return
-  while IFS= read -r kit; do
-    [[ -n $kit ]] || continue
-    if why=$(toolkit_refusal "$kit" "$1"); then
-      echo "leaves out toolkit $kit: $why" >&2
-    else
-      echo "$kit"
-    fi
-  done <<<"$kits"
+    | [.toolkits[]?] | join("\n")' -r --arg role "$1" --arg project "$2" <<<"$events"
 }
 
 # hand_off <role> <template> <name> <project> <worktree> [<team-brief option>...]: renders the
