@@ -1,6 +1,6 @@
 ---
 name: ui-check
-description: Decides from the diff whether a UI change needs a look, then captures the screens it touches and their siblings and judges them against the design document. Use before delivering or approving a change to a UI.
+description: Decides from the diff whether a UI change needs a look, then captures the states, sizes and keyboard stops it touches and judges them against the design document. Use before delivering or approving a change to a UI.
 ---
 
 # UI check
@@ -13,16 +13,24 @@ Decide from the diff (`git diff --name-only origin/<base>...HEAD`), never from t
   Components, views, pages, templates, style sheets, design tokens, the router's list of screens, layout primitives, assets shown on screen and logic whose result is shown render; tests, docs, back-end code and build or CI config do not.
   Write one line, `ui-check: none, no file that renders changed`, where the findings go, and stop.
 - **Spot check**: each rendering change stays inside one component's box (copy, colour, an icon, a control's look), with no change to size, spacing, position, display, flex or grid, overflow, font size or line height, no element added to or taken out of the flow, and no shared primitive or token.
-  One tile per touched state, no siblings, at most 3 tiles.
-- **Walk and judge**: anything else, and whenever unsure: the touched states and their direct siblings.
+  One viewport tile per touched state at the first size (at most 3), the changed controls' interaction cells, no siblings.
+  The keyboard pass only when the change touches focus order: a `tabindex`, a focusable added or removed, a dialog, menu or drawer opening or closing.
+- **Walk and judge**: anything else, and whenever unsure: every cell of the touched states, and one tile of each direct sibling.
 
 A ticket builder takes at most a spot check, of the states its own commits touch; walk and judge is for the builder who delivers and the reviewer.
-A fix round, a rereview or a verify judges only the states the fixes touched and their siblings.
+A fix round, a rereview or a verify judges only the cells the fixes touched and their siblings.
 
-Name each state before capturing anything.
+Name each state first.
 A touched state is a screen in one state that renders a changed file: a route, an open dialog, menu or drawer, a disabled, empty, loading or error state.
 A direct sibling renders the same changed component, class or token in the same frame (page frame, row or list, dialog family): search the source for the changed names.
-A token or primitive used on more than 4 screens: take the 3 most different (say a dense table, a form, a row of cards), and list the rest as not judged.
+A token or primitive used on more than 4 screens: take the 3 most different (a dense table, a form, a row of cards), and list the rest as not judged.
+
+## Matrix
+
+A cell is one touched state at one size (a viewport tile), one changed control in one interaction (a frame tile, or a source verdict), or one touched state's keyboard pass.
+The sizes are those the design document ships the screen at, the first the design width; with none named: `1440x900x1`, `768x1024x1,mobile,touch`, `375x812x1,mobile,touch`.
+Order in a state: text checks, a tile at each size (the phone probe first at a touch size), back to the first size, the keyboard pass, the focus cells, the hover cells last (the pointer stays where `hover` left it).
+Network states and the trace come last, each followed by a plain `emulate --viewport`.
 
 ## Budget
 
@@ -33,18 +41,22 @@ A tile costs `ceil(w/28) x ceil(h/28)` image tokens:
 | Touched state, at the design width (Conventioner: 1920x1080) | `chrome-devtools-axi emulate --viewport "1920x1080x1"` | 1920x1080 | 2,691 |
 | Touched state, when the design document gives no width | `chrome-devtools-axi emulate --viewport "1440x900x1"` | 1440x900 | 1,716 |
 | Sibling, laid out at the design width, captured at 0.75 scale | `chrome-devtools-axi emulate --viewport "1920x1080x0.75"` | 1440x810 | 1,508 |
-| Phone, only for a screen the design document says fits one | `chrome-devtools-axi emulate --viewport "390x844x1,mobile,touch"` | 390x844 | 434 |
+| Phone, the design document's own, for a screen it says fits one | `chrome-devtools-axi emulate --viewport "390x844x1,mobile,touch"` | 390x844 | 434 |
+| Tablet, when it names no sizes | `chrome-devtools-axi emulate --viewport "768x1024x1,mobile,touch"` | 768x1024 | 1,036 |
+| Phone, when it names no sizes | `chrome-devtools-axi emulate --viewport "375x812x1,mobile,touch"` | 375x812 | 406 |
 
-A sibling's question is breakage (squeezed, wrapped, cut off, overlapping), not a few pixels.
-The phone stays at scale 1: scale 3 makes a 1170x2532 image, about 3.8k tokens.
+A frame tile costs the same at its size (204 tokens for 1889x59).
+A sibling's question is breakage (squeezed, wrapped, cut off, overlapping), not pixels.
+A phone stays at scale 1: scale 3 costs 3.8k tokens.
 `emulate --viewport` is the one way to size it (never `resize`).
 
 The cap is 16,000 image tokens per run (5 touched tiles, or 3 touched, 4 sibling and 4 phone tiles).
-Above it, judge the touched states first, then siblings by risk, and list every state left out as not judged.
+Above it, cells give way in this order, the last first: siblings, sizes after the first, disabled cells, hover cells; first-size tiles, focus cells and keyboard passes stay.
+Each cell left out is a `not judged: over the cap` row.
 
 ## Capture
 
-The run's directory, `<run>`, is `.scratch/task/ui-check/<role>-<short head>/`; make it first.
+The run's directory, `<run>`, is `.scratch/task/ui-check/<role>-<short head>/`; make it and note `date -u +%FT%TZ`.
 When the project's `CLAUDE.md` or `AGENTS.md` names a scripted walk that writes named states as viewport tiles at given sizes, the project's scripted walk captures the states it reaches; axi captures the rest, in this session's own browser (`CHROME_DEVTOOLS_AXI_SESSION`), on the worktree's own stack (`team-stack up`).
 
 Sign in once, as the project's seeded test user:
@@ -56,11 +68,32 @@ Sign in once, as the project's seeded test user:
 Then only commands that print a line:
 
 - Navigate: `chrome-devtools-axi eval "() => { location.assign('<path>'); return 'ok' }"`, then `wait`.
-- Open a dialog, menu or drawer, or a disabled, empty or error state: `chrome-devtools-axi eval "() => { document.querySelector('<selector>').click(); return 'ok' }"`, then `wait`.
-- `chrome-devtools-axi snapshot` only when no selector is known: 1k to 4k tokens on a real screen.
+- Open a dialog, menu or drawer, or a disabled, empty or error state: `chrome-devtools-axi eval "() => { const e = document.querySelector('<selector>'); e.focus(); e.click(); return 'ok' }"`, then `wait`.
+- `chrome-devtools-axi snapshot` only with no selector known: 1k to 4k tokens.
 - A tile, the viewport only, named `<state>-<width>x<height>[-<n>].png`: `chrome-devtools-axi screenshot <run>/<state>-<width>x<height>.png`.
 - A tall state, a window at a time, only as far as the change reaches: `chrome-devtools-axi eval "() => { scrollBy(0, innerHeight); return scrollY }"`, then the next tile, `-2`.
 - One element at scale 1, for a few-pixel doubt, at its own size in the budget: `chrome-devtools-axi screenshot <run>/<state>-<element>.png --uid @<ref>`.
+
+Interaction cells, per changed control, at the first size:
+A frame tile is of the nearest ancestor holding the control and its neighbours (row, list item, form, toolbar, navigation or dialog), never the control alone, which cuts off an outside ring; `STALE_REF` means a fresh `snapshot`, then the step again:
+
+- Hover: `chrome-devtools-axi snapshot`, `chrome-devtools-axi hover @<control>`, then `chrome-devtools-axi screenshot <run>/<state>-<control>-hover.png --uid @<frame>`, its ref from hover's output.
+- Focus: `chrome-devtools-axi eval "() => { document.querySelector('<selector>').focus({ focusVisible: true }); return 'ok' }"`, then the frame tile `<state>-<control>-focus.png`.
+- Active: no command holds a press; read the `:active` rule, or its absence, in the source: `source: <file:line>`.
+- Disabled: only where the app disables the control, never by setting the attribute; the frame tile `<state>-<control>-disabled.png`.
+
+Loading, empty and error states:
+
+- Empty: through the app (a filter that matches nothing) with the open eval.
+- Error: `chrome-devtools-axi emulate --viewport "<size>" --network Offline`, the action that fetches, then the tile.
+- Loading: `chrome-devtools-axi emulate --viewport "<size>" --network "Slow 3G"`, the navigate eval, then the tile with no `wait`; a loaded page is `not reached: loaded before the tile`.
+- A state the stack cannot reach: `not reached: <why>`.
+
+Every `emulate` names the viewport, as each call replaces the last one's settings; a plain `emulate --viewport "<size>"` clears network and CPU.
+
+The keyboard pass, once per touched state at the first size: `chrome-devtools-axi run < "${CLAUDE_SKILL_DIR}/keyboard-pass.js" | tee <run>/<state>-keys.txt`.
+It presses Tab up to 100 times and prints each stop in order: role, name, size, place, `look:` what focus changes (`none`: no visible focus); an open modal is its scope, closed with Escape at the end.
+Judge: `look: none`, a stop out of reading order, a control never reached, `hidden`, `outside`, `repeat`, an end other than `closed`, an Escape leaving the dialog open or focus off its opener.
 
 ## Cheaper checks first
 
@@ -115,9 +148,9 @@ Never read the report; read only the failing accessibility audits and their elem
 jq -r '.categories.accessibility.auditRefs[].id as $id | .audits[$id] | select(.score != null and .score < 1) | "\(.id): \(.title) [\([.details.items[]?.node.selector] | join(", "))]"' <run>/lighthouse/<state>/report.json
 ```
 
-A throttled trace only when the change can affect load (a new route, a new or heavier asset, font or image, a new front-end dependency, data fetched on mount), and last, as only `stop` clears it:
+A throttled trace only when the change can affect load (a new route, a new or heavier asset, font or image, a new front-end dependency, data fetched on mount), and last, as the next `emulate --viewport` clears it:
 
-- `chrome-devtools-axi emulate --network "Slow 4G" --cpu 4`
+- `chrome-devtools-axi emulate --viewport "<design width>" --network "Slow 4G" --cpu 4`
 - `chrome-devtools-axi perf-start --no-auto-stop` reloads the page; `wait` for its text.
 - `chrome-devtools-axi perf-stop` lists the insight sets, such as `NAVIGATION_0`.
 - `chrome-devtools-axi perf-insight <set> LCPBreakdown`: a large load or render delay is where to look.
@@ -127,16 +160,20 @@ A throttled trace only when the change can affect load (a new route, a new or he
 `<run>/findings.md`, beside the tiles:
 
 - the tier and why; the design document and the sections read;
-- one row per tile: file, state, touched or sibling, viewport, image tokens, verdict;
+- one row per cell: state, size or control and interaction, file (or `-`), touched or sibling, image tokens, verdict: `pass`, `finding <n>`, `source: <file:line>`, `not reached: <why>` or `not judged: <why>`;
+- a Keyboard part per touched state: the pass's lines, each stop then `ok` or `finding <n>`;
 - the findings, numbered, each with its tile or `file:line`, what is wrong and the rule or check it breaks;
-- the states not judged, and why;
+- the cells not judged, and why;
+- `Engines: Chromium judged; Firefox and WebKit not judged`;
+- the start and end times (`date -u +%FT%TZ`): `<run>` made, `findings.md` written;
 - the failing audits, and the LCP breakdown when traced;
 - the run's image tokens, the sum of the rows.
 
-The task's archive keeps `findings.md`, never the tiles or reports.
+The archive keeps `findings.md`, never the tiles or reports.
 
 ## Stop
 
-`chrome-devtools-axi stop` when done and after every trace: it ends the session's bridge and browser, so no throttling leaks into a later check.
+`chrome-devtools-axi stop` when done and after every trace: it ends the session's bridge and browser, so no throttling leaks on.
 
+The matrix's phases (interaction states, sizes, keyboard, robustness) are adapted from OneRedOak's design-review agent (MIT).
 The Lighthouse filtering and the LCP-breakdown steps are adapted from chrome-devtools-mcp 1.12.0's `a11y-debugging` and `debug-optimize-lcp` skills (Apache-2.0).
