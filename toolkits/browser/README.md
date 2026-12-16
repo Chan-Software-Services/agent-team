@@ -52,18 +52,18 @@ Estimates from the skill's budget table and the trial's output sizes; each run r
 | Change | Tiles | Image tokens | Run total |
 | - | - | - | - |
 | No file that renders | 0 | 0 | 0 (the skill is not invoked; the session writes one line) |
-| Spot check, one desktop state | 1 | 2.7k | about 5k |
-| Typical walk: 2 touched states and 2 siblings on desktop, plus one phone state with 2 tiles | 6 | 9.3k | about 16k |
-| At the cap | up to the cap | 16k | about 23k |
+| Spot check, one desktop state | 1 | 2.7k | about 7.5k |
+| Typical walk: 2 touched states and 2 siblings on desktop, plus one phone state with 2 tiles | 6 | 9.3k | about 18.5k |
+| At the cap | up to the cap | 16k | about 25.5k |
 
-The run total adds the skill's body (about 2.5k tokens), the design document's sections the rubric reads (about 2k), axi's one-line outputs and the one sign-in snapshot (about 2k), Lighthouse's failing audits (about 0.5k per touched state) and about 150 written tokens per verdict.
-A typical UI change runs it twice, for the builder who delivers and for the reviewer, so about 32k tokens; a ticket builder's spot check and a rereview's partial run add about 5k each.
+The run total adds the skill's body (about 2.5k tokens), the two rule lists it reads (Vercel's rules section, about 1.8k, and Impeccable's listing of 63 ids and names, about 0.8k), the design document's sections the rubric reads (about 2k), axi's one-line outputs and the one sign-in snapshot (about 2k), Lighthouse's failing audits (about 0.5k per touched state) and about 150 written tokens per verdict.
+A typical UI change runs it twice, for the builder who delivers and for the reviewer, so about 37k tokens; a ticket builder's spot check and a rereview's partial run add about 7.5k each.
 
 ## Tests
 
 `tests/toolkits/browser.test.mjs` checks the plugin's layout (its manifest, its one hook, no `.mcp.json` and one skill, `ui-check`, the only skill of that name in any toolkit or the coordinator's plugin) and runs the hook's command as Claude Code would, with `CLAUDE_PLUGIN_ROOT` set and a stub `chrome-devtools-axi`, under user settings that still print the banner and under the guarded ones.
-It holds the skill's description under 250 characters and its file under 10 kB, and runs every `chrome-devtools-axi` command and flag the skill names, its evals and its `jq` filter as written, on the client `servers/` pins (`servers/node_modules/.bin/chrome-devtools-axi`), in a named session of its own and a temporary HOME, headless on the machine's Chrome, against a fixture site served on localhost: it fails when the skill names a command or flag it has not run.
-It holds each vendored rule file to its recorded SHA-256, the rules README to naming each source's repository, commit, hash and licence, and the skill to naming each vendored file by `${CLAUDE_SKILL_DIR}` with no fetch of its own; it runs the skill's `sed` and `jq` lines on the vendored files as written.
+It holds the skill's description under 250 characters and its file under 10 kB, and runs every `chrome-devtools-axi` command and flag the skill names, its evals and its Lighthouse `jq` filter as written, on the client `servers/` pins (`servers/node_modules/.bin/chrome-devtools-axi`), in a named session of its own and a temporary HOME, headless on the machine's Chrome, against a fixture site served on localhost: it fails when the skill names a command or flag it has not run.
+It holds each vendored rule file to its recorded SHA-256, the rules README to naming each source's repository, commit, hash and licence, and the skill to naming each rule list (`command.md`, `antipatterns.json`) by `${CLAUDE_SKILL_DIR}` with no fetch of its own; it runs the skill's `sed` and `jq` lines on the vendored files as written.
 It checks what they produce: each viewport's tile size, an element tile, the phone probe's counts, the fixture's accessibility fault among the failing audits, the trace's LCP breakdown, `console` and `stop`; and that each token figure in the skill's budget table is `ceil(w/28) x ceil(h/28)` of the image beside it.
 It also opens a page with that client in a planner's session as a Mac confines it, on stand-ins for the Mac: with the confinement on, its Chrome starts with no sandbox of its own, and with it off, in its own.
 `tests/axi-banner.bats` tests the hook itself, and `tests/team-worker.bats` that `--toolkit browser` adds the plugin directory and no MCP server, and that a launched builder's and reviewer's settings name their session `T<n>-<role>`, and each ticket builder's `T<n>-builder-NN`.
