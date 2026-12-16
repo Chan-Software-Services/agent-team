@@ -2526,9 +2526,10 @@ Bash(@TEAM_CODE@/bin/team-ci-wait *)'
   if denied settings/reviewer.json "$REPO_ROOT/bin/team-ci-wait https://github.com/me/shop/pull/5"; then return 1; fi
 }
 
-@test "the builder's allow rules are the CI wait a worker may run by hand, the CI run of its branch with its reruns and cancels, and marking a PR ready" {
+@test "the builder's allow rules are the CI wait a worker may run by hand, the CI run of its branch with its reruns and cancels, the check of its own task's tickets, and marking a PR ready" {
   assert_equal "$(jq -r '.permissions.allow[]' "$REPO_ROOT/settings/builder.json")" 'Bash(@TEAM_CODE@/bin/team-ci-wait *)
 Bash(@TEAM_CODE@/bin/team-ci-run *)
+Bash(@TEAM_CODE@/bin/team-tickets @TASK@ --check)
 Bash(gh run rerun *)
 Bash(gh-axi run rerun *)
 Bash(gh run cancel *)

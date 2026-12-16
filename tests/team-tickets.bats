@@ -791,7 +791,7 @@ team-tickets: $wt2/.work/task/scope.txt:3: bin/team-c is in no ticket's Touches:
   assert_contains "$(cat "$REPO_ROOT/roles/coordinator.md")" '`team-tickets T<n>` shows'
 }
 
-@test "each build-path planner brief asks for the failure modes section, right after the decisions line, and the Rust core and Standing text sections" {
+@test "each build-path planner brief asks for the failure modes section, right after the decisions line, and, on the team's own project alone, the Rust core and Standing text sections" {
   mkdir -p "$TEAM_HOME/tasks/T172"
   event T172 conversation '{conversation: "1563000000000000012"}'
   event T172 interview-conversation '{conversation: "1565400000000000012"}'
@@ -800,11 +800,41 @@ team-tickets: $wt2/.work/task/scope.txt:3: bin/team-c is in no ticket's Touches:
   failure='   Between its Implementation Decisions and its Testing Decisions it has a `## Failure modes and assumptions` section, which `team-tickets --check` requires: each way the change can fail that it must handle (a crash mid-step, a rerun, two runs at once, a record or a service missing), with its handling and the test that proves it, and each assumption you could not verify that would change the design if wrong, or `none`; leave out what would change nothing.'
   rust='   On agent-team, the team'"'"'s own project, read `docs/rust-core.md` first, and give the spec a `## Rust core` section, which `team-tickets --check` requires there: where the change lands in the Rust core (its crate, seam and config) and the lines of `docs/rust-core.md` it adds or changes, which a ticket changes in the doc, or `none`.'
   standing='   On agent-team, when `scope.txt` names a role prompt (`roles/<name>.md`), give the spec a `## Standing text` section, which `team-tickets --check` requires there: each such prompt'"'"'s bytes now against its cap in `tests/coordinator-manual.bats`, the bytes the change adds and cuts, and where it goes over, the cut that pays for it or the cap raise, which you put to Daniel as a question before you report `done`.'
+  # The project's own spec sections come from one file (templates/briefs/spec-sections/): proj, which
+  # is not the team's own project, gets the failure modes line and no Rust core or Standing text line.
+  cat >>"$TEAM_HOME/projects.toml" <<'TOML'
+
+[agent-team]
+repo = "owner/agent-team"
+path = "projects/agent-team"
+base = "dev"
+delivery = "direct-pr"
+merge_method = "merge"
+required_checks = []
+task_dir = ".scratch/task"
+docs = []
+toolkits = []
+
+[agent-team.pool]
+provider = "git"
+slots = ["projects/agent-team-slots/1"]
+TOML
+  mkdir -p "$TEAM_HOME/tasks/T173"
+  event T173 opened "$(jq -cn --arg wt "$BATS_TEST_TMPDIR/own" '{project: "agent-team", path: "feature", type: "feat", title: "own",
+    branch: "feat/T173-own", base: "dev", base_sha: "aba9d074", worktree: $wt}')"
+  event T173 conversation '{conversation: "1563000000000000013"}'
+  event T173 interview-conversation '{conversation: "1565400000000000013"}'
   for template in planner-feature planner-interview; do
     run_bin -0 team-brief T172 "$template" --name "$template" --set 'read=- `AGENTS.md`.'
     grep -A1 -F -- "$decisions" "$output" | tail -n 1 | grep -qxF -- "$failure" ||
       { echo "$template lacks the failure modes line after the decisions line" >&2; cat "$output" >&2; return 1; }
-        grep -qxF -- "$rust" "$output" || { echo "$template lacks the Rust core line" >&2; cat "$output" >&2; return 1; }
+    if grep -qF -e "## Rust core" -e "## Standing text" "$output"; then
+      echo "$template names the team's own sections on another project" >&2; return 1
+    fi
+    run_bin -0 team-brief T173 "$template" --name "$template" --set 'read=- `AGENTS.md`.'
+    grep -A1 -F -- "$decisions" "$output" | tail -n 1 | grep -qxF -- "$failure" ||
+      { echo "$template lacks the failure modes line after the decisions line" >&2; cat "$output" >&2; return 1; }
+    grep -qxF -- "$rust" "$output" || { echo "$template lacks the Rust core line" >&2; cat "$output" >&2; return 1; }
     grep -A1 -xF -- "$rust" "$output" | tail -n 1 | grep -qxF -- "$standing" ||
       { echo "$template lacks the Standing text line after the Rust core line" >&2; cat "$output" >&2; return 1; }
   done
