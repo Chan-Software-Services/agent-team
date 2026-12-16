@@ -706,6 +706,25 @@ proj_moved() {
   no_merge_call
 }
 
+@test "an attribution line in the PR's body is refused, naming the line, and a body without one passes" {
+  pr_field '.body = "Adds a check.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n"'
+  refused "PR #5's body carries an attribution line: 🤖 Generated with [Claude Code](https://claude.com/claude-code); edit the body to drop it and run team-merge again"
+  # A body edited in the browser keeps CRLF line ends.
+  pr_field '.body = "Adds a check.\r\n\r\nGenerated with Claude Code\r\n"'
+  refused "PR #5's body carries an attribution line: Generated with Claude Code; edit the body to drop it and run team-merge again"
+  pr_field '.body = "Adds a check.\n\nCo-Authored-By: Claude <noreply@anthropic.com>\n"'
+  refused "PR #5's body carries an attribution line: Co-Authored-By: Claude <noreply@anthropic.com>"
+  local body
+  for body in \
+    'null' \
+    '"Adds a check.\n\nA sentence that says it was generated with Claude Code, not a line of its own.\n"' \
+    '"Adds a check.\n\nCo-Authored-By: Ada Lovelace <ada@example.com>\n"'; do
+    pr_field ".body = $body"
+    run_bin -0 --separate-stderr team-merge T14 --holds "$head"
+  done
+  no_merge_call
+}
+
 @test "a PR whose base is not the project's base is refused, so main never changes here" {
   pr_field '.baseRefName = "main"'
   refused "PR #5 targets main, not proj's base dev"

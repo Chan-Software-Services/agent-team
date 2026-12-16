@@ -1,4 +1,8 @@
 {
+  "attribution": {
+    "commit": "",
+    "pr": ""
+  },
   "enabledPlugins": {
     "discord@claude-plugins-official": true,
     "mongodb-atlas@claude-plugins-official": false,
