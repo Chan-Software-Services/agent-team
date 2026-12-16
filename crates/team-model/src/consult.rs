@@ -750,7 +750,6 @@ pub fn is_plan_ask(id: &str) -> bool {
     }
 }
 
-/// The directory under the team home that holds a task's consult records, or the team's own.
 #[must_use]
 pub fn store_dir(task: Option<&TaskId>) -> String {
     task.map_or_else(
@@ -831,8 +830,6 @@ pub struct Checked {
     pub cited: Vec<Cited>,
 }
 
-/// A packet letter with its option's text, as `C (gamma)`, so the line that names the consultant's pick
-/// reads in the ask's own words and not only in the packet's letters.
 fn lettered(subject: &Subject, letter: char) -> String {
     match subject {
         Subject::Choose { options, .. } => ('A'..='Z')
