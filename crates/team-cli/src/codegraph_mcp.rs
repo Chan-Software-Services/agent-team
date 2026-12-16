@@ -16,9 +16,9 @@ use crate::stdio_mcp::{self, text};
 
 const TOOL: &str = "codegraph_explore";
 
-const INSTRUCTIONS: &str = "CodeGraph indexes this worktree's code. Its one tool, codegraph_explore, answers a question about the code with the verbatim, line-numbered source of the relevant symbols, grouped by file, and the call paths among them, so one call usually replaces a grep and several file reads. Each call runs CodeGraph afresh and first syncs its index with the files as they are now, so it takes a second or two. When a call fails, go on with grep and reads, or run codegraph explore in the shell.";
+const INSTRUCTIONS: &str = "CodeGraph indexes this worktree's code. Its one tool, codegraph_explore, answers a question about the code with the verbatim, line-numbered source of the relevant symbols, grouped by file, and the call paths among them, so one call usually replaces a grep and several file reads. Each call runs CodeGraph afresh and, for this worktree, first syncs its index with the files as they are now, so it takes a second or two. When a call fails, go on with grep and reads, or run codegraph explore in the shell.";
 
-const TOOL_DESCRIPTION: &str = "Find and understand code before grep, find or reading whole files: returns the verbatim, line-numbered source of the symbols relevant to a question, grouped by file, with the call paths among them, in one call. Treat the source it returns as already read. The query can be a natural-language question or symbol and file names. Each call first syncs the index with the files as they are now.";
+const TOOL_DESCRIPTION: &str = "Find and understand code before grep, find or reading whole files: returns the verbatim, line-numbered source of the symbols relevant to a question, grouped by file, with the call paths among them, in one call. Treat the source it returns as already read. The query can be a natural-language question or symbol and file names. Each call on this worktree first syncs the index with the files as they are now.";
 
 const GO_ON: &str = "Go on with grep and reads.";
 
