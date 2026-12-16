@@ -15,7 +15,7 @@
 # (tests/run bats --clock-ahead 365 --touched <base> --shard <k>/<n>), so a test that will fail on
 # a later date fails in the PR that writes it, each shard running its share of the touched files;
 # its count of shards follows those files, not the suite (shard-plan, below), one for a few light
-# files and as many as test-shards for a change touching most of the suite; by hand, its
+# files and up to as many as test-shards for a change touching most of the suite; by hand, its
 # clock-base input names the base, the empty tree's 4b825dc642cb6eb9a060e54bf8d69288fbee4904 for
 # every bats file.
 # The shards split the bats files by each file's seconds in the latest successful CI run, which
@@ -255,7 +255,7 @@ jobs:
   # clock a year ahead (tests/helpers/clockshift.c), the tests tagged wall-clock not run. The base
   # is the one the PR's merge commit was built on, the merge queue's, else the clock-base input or
   # origin/dev's merge base, named by shard-plan. It runs in as many shards as shard-plan plans for
-  # the touched files (one for a few light files, as many as test-shards for most of the suite),
+  # the touched files (one for a few light files, up to as many as test-shards for most of the suite),
   # each the touched files tests/shards gives it, and its limit is the shards'.
   future-clock:
     runs-on: ubuntu-24.04
