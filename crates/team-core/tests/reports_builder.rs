@@ -1,4 +1,8 @@
 #![cfg(test)]
+#![allow(
+    clippy::string_slice,
+    reason = "a failed expectation is the test's report"
+)]
 
 mod common;
 
@@ -550,6 +554,46 @@ fn a_pr_whose_tickets_team_tickets_cannot_read_is_refused() {
                 "), so it cannot say which tickets the PR carries; fix them, or report blocked with this"
             ),
         "{problems:?}"
+    );
+}
+
+#[test]
+fn a_small_tasks_pr_with_its_own_touches_note_and_no_scope_file_is_taken() {
+    let world = World::new();
+    let ledger = world
+        .ledger()
+        .replacen("\"path\":\"feature\"", "\"path\":\"small\"", 1);
+    fs::write(world.home().join("ledger.jsonl"), ledger).unwrap();
+    world.ticket(
+        "01-remove-the-old-readers",
+        &["Touches: bin/team-next", "- [x] done"],
+    );
+    let events = world
+        .pr(&code())
+        .unwrap_or_else(|refusal| panic!("a small task's own notes refused its pr: {refusal:?}"));
+    assert!(
+        events.iter().any(|event| event["event"] == "pr"),
+        "{events:?}"
+    );
+}
+
+#[test]
+fn a_small_tasks_pr_with_an_approved_ticket_plan_still_has_its_tickets_read() {
+    let world = World::new();
+    let ledger = world
+        .ledger()
+        .replacen("\"path\":\"feature\"", "\"path\":\"small\"", 1);
+    fs::write(world.home().join("ledger.jsonl"), ledger).unwrap();
+    world.append(&[
+        json!({"task": "T7", "event": "plan-approved", "by": "Daniel",
+        "plan": {"plan.md": "aa11", "spec.md": "bb22"}}),
+    ]);
+    world.ticket("01-slug", &["Touches: bin/team-next", "- [x] done"]);
+    let why = only_refusal(world.pr(&code()));
+    assert!(
+        why.contains("a Touches: line splits the task directory's scope.txt, and there is none")
+            && why.starts_with("teamd cannot read T7's tickets ("),
+        "{why}"
     );
 }
 

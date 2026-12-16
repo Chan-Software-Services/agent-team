@@ -1,11 +1,15 @@
 use std::collections::BTreeMap;
+use std::num::NonZeroUsize;
 use std::sync::{Mutex, PoisonError};
 
 use crate::failure::{Failure, Tool};
 use crate::fetcher::{Capability, Extent, Fetcher};
 use crate::link::{Kind, Link};
-use crate::record::Fetched;
+use crate::moment::Look;
+use crate::record::{Fetched, Image, Shows};
 use crate::text::{Line, Text};
+
+pub const CANNED_PNG: &[u8] = b"canned image";
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Canned {
@@ -94,6 +98,36 @@ impl Fetcher for FakeFetcher {
             missing: Vec::new(),
             hosts: vec![host],
             tools: BTreeMap::new(),
+            images: Vec::new(),
+        })
+    }
+
+    fn look(&self, link: &Link, _video: NonZeroUsize, look: &Look) -> Result<Fetched, Failure> {
+        if !matches!(self.kind, Kind::Reel | Kind::Video) {
+            return Err(Failure::NoVideo(link.kind()));
+        }
+        let fetched = self.fetch(link)?;
+        let Look::At(moments) = look else {
+            return Ok(Fetched {
+                text: Text::read("The picture changes at:\n0:00")
+                    .ok_or(Failure::NothingReadable)?,
+                source: "canned changes",
+                ..fetched
+            });
+        };
+        let times = moments.iter().map(|at| at.to_string()).collect::<Vec<_>>();
+        Ok(Fetched {
+            text: Text::read(&format!("Frames at:\n{}", times.join("\n")))
+                .ok_or(Failure::NothingReadable)?,
+            source: "canned frames",
+            images: moments
+                .iter()
+                .map(|at| Image {
+                    png: CANNED_PNG.to_vec(),
+                    shows: Shows::At(at),
+                })
+                .collect(),
+            ..fetched
         })
     }
 }

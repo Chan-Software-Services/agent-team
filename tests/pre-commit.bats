@@ -186,24 +186,6 @@ fast-forward to it (git pull --ff-only)"
   assert_contains "$stderr" "nothing is committed on dev"
 }
 
-# PATH with no gitleaks on it, each directory that holds one linked into a copy without it:
-# without_gitleaks
-without_gitleaks() {
-  local dir copy n=0 path=''
-  local -a parts
-  IFS=: read -ra parts <<<"$PATH"
-  for dir in "${parts[@]}"; do
-    if [[ -x $dir/gitleaks ]]; then
-      copy=$BATS_TEST_TMPDIR/no-gitleaks/$((n++))
-      mkdir -p "$copy"
-      find "$dir" -mindepth 1 -maxdepth 1 ! -name gitleaks -exec ln -s {} "$copy"/ \;
-      dir=$copy
-    fi
-    path+=${path:+:}$dir
-  done
-  PATH=$path
-}
-
 # Stage a file holding a GitHub-token-shaped line, built here from parts at run time so no
 # committed file holds one: stage_token <path>
 stage_token() {
@@ -212,10 +194,10 @@ stage_token() {
   git -C "${repo:?}" add -- "$1"
 }
 
-@test "with gitleaks on PATH, the hook runs it on the staged change in the top level and refuses on its finding" {
+@test "with gitleaks on PATH, the hook runs it on the staged change and refuses on its finding" {
   git -C "${repo:?}" checkout -q -b feat/T1-thing
   stub_command gitleaks
-  stub_reply gitleaks "Finding: token = REDACTED" 1
+  stub_reply gitleaks "Finding: token = REDACTED" 3
   stage bin/team-open
   mkdir "$repo/sub"
   run -1 --separate-stderr git -C "${repo:?}/sub" commit -q -m "chore: test"
@@ -223,23 +205,30 @@ stage_token() {
 pre-commit: refused: the staged change holds a secret-shaped line, which CI's data job refuses in every \
 commit of a PR; build the fixture from parts at run time (as fixture addresses use the fixture domains), \
 then stage it again"
-  assert_equal "$(stub_calls gitleaks)" '["git","--pre-commit","--staged","--no-banner","--redact=100","."]'
-  # A gitleaks that stops with another status is no verdict on the change, and says so.
+  assert_equal "$(stub_calls gitleaks)" '["git","--pre-commit","--staged","--no-banner","--verbose","--exit-code","3","--redact=100","."]'
+  # A gitleaks that stops with another status is no verdict on the change, and says so: its own
+  # fatal errors exit 1, which is no finding.
   stub_reply gitleaks "boom" 126
   commit -1
   assert_equal "$stderr" "boom
 pre-commit: refused: gitleaks stopped with status 126 before judging the staged change"
+  stub_reply gitleaks "unknown command" 1
+  commit -1
+  assert_equal "$stderr" "unknown command
+pre-commit: refused: gitleaks stopped with status 1 before judging the staged change"
   stub_reply gitleaks "" 0
   commit -0
 }
 
 @test "a staged token-shaped line is refused with the real gitleaks, and a plain change commits" {
-  command -v gitleaks >/dev/null || skip "no gitleaks installed"
+  needs_command gitleaks "the case runs the real one on a staged token"
   git -C "${repo:?}" checkout -q -b feat/T1-thing
   stage_token config.txt
   commit -1
   assert_contains "$stderr" "pre-commit: refused: the staged change holds a secret-shaped line, which CI's data job refuses"
   assert_contains "$stderr" "build the fixture from parts at run time"
+  assert_contains "$stderr" "config.txt"
+  assert_contains "$stderr" "REDACTED"
   [[ $stderr != *"$(secret_for github-token)"* ]]
   git -C "${repo:?}" restore --staged -- config.txt
   stage bin/team-open
@@ -249,7 +238,7 @@ pre-commit: refused: gitleaks stopped with status 126 before judging the staged 
 @test "with no gitleaks on PATH, a token-shaped line commits, as on a machine without it" {
   git -C "${repo:?}" checkout -q -b feat/T1-thing
   stage_token config.txt
-  without_gitleaks
+  without_command gitleaks
   run -127 gitleaks
   commit -0
   assert_equal "$stderr" ""
@@ -257,7 +246,7 @@ pre-commit: refused: gitleaks stopped with status 126 before judging the staged 
 
 @test "a merge commit that stops for nothing meets the gitleaks check too" {
   stub_command gitleaks
-  stub_reply gitleaks "Finding: token = REDACTED" 1
+  stub_reply gitleaks "Finding: token = REDACTED" 3
   git -C "${repo:?}" checkout -q -b feat/T1-a
   stage bin/team-open
   git -C "${repo:?}" -c core.hooksPath= commit -q -m "chore: a"
@@ -424,6 +413,40 @@ EOF
   run -1 --separate-stderr git -C "${repo:?}" merge -q --no-ff --no-edit side
   assert_contains "$stderr" "pre-merge-commit: $UNGUARDED
   tests/a.bash:1: git -C \"\$dir\" status"
+}
+
+@test "a commit with no staged test makes no temporary file, whatever TMPDIR names" {
+  git -C "${repo:?}" checkout -q -b feat/T1-thing
+  stage src/a.txt
+  TMPDIR=$BATS_TEST_TMPDIR/no-such-dir commit -0
+  assert_equal "$stderr" ""
+}
+
+@test "a staged test no check can read is refused by both, naming each stop and no finding" {
+  git -C "${repo:?}" checkout -q -b feat/T1-thing
+  printf '\xff\xfe not utf-8\n' | stage_text tests/a.bash
+  commit -1
+  assert_contains "$stderr" $'\npre-commit: refused: guard-paths stopped with status 1 before judging the staged tests\n'
+  assert_contains "$stderr" $'\npre-commit: refused: bound-kills stopped with status 1 before judging the staged tests'
+  [[ $stderr != *"$UNGUARDED"* && $stderr != *"$UNBOUND"* ]]
+}
+
+@test "a staged dangling symlink under tests/ commits" {
+  git -C "${repo:?}" checkout -q -b feat/T1-thing
+  mkdir "$repo/tests"
+  ln -s nowhere "$repo/tests/link.sh"
+  git -C "${repo:?}" add tests/link.sh
+  commit -0
+}
+
+@test "a staged test whose path holds a space is refused by its whole path and line" {
+  git -C "${repo:?}" checkout -q -b feat/T1-thing
+  stage_text "tests/a b.bash" <<'EOT'
+git -C "$dir" status
+EOT
+  commit -1
+  assert_equal "$stderr" "pre-commit: $UNGUARDED
+  tests/a b.bash:1: git -C \"\$dir\" status"
 }
 
 # A team of the test's own, as TEAM_CLI: it appends its arguments as a line to

@@ -1,3 +1,8 @@
+#![allow(
+    clippy::unreachable,
+    reason = "a failed expectation is the test's report"
+)]
+
 use serde_json::json;
 use team_model::event::EventKind;
 use team_model::role::Role;

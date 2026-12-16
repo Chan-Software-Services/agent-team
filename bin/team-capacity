@@ -1110,10 +1110,11 @@ capacity_line() {
   # The pid of the team-heavy that holds the heavy-run lock, or null. Its tree is its own cost,
   # never a session's.
   read_heavy_lock
-  given=(-n -L "$TEAM_LIB" --slurpfile in "$work/in.json" --argjson sessions "$sessions" --slurpfile held "$work/held.json"
+  printf '%s\n' "$sessions" >"$work/sessions.json"
+  given=(-n -L "$TEAM_LIB" --slurpfile in "$work/in.json" --slurpfile sessions_f "$work/sessions.json" --slurpfile held "$work/held.json"
     --arg gate_root "$HOME/.no-mistakes" --argjson heavy "$heavy_pid_now")
   input='include "capacity"; include "stack";
-    ($in[0] + {sessions: $sessions, held: $held[0], gate_root: $gate_root, gate_units: $ARGS.positional, heavy: $heavy})'
+    ($in[0] + {sessions: $sessions_f[0], held: $held[0], gate_root: $gate_root, gate_units: $ARGS.positional, heavy: $heavy})'
   if [[ $os == linux ]]; then
     out=$(jq -r "${given[@]}" "$input | capacity_units(.)[]" --args ${gates[@]+"${gates[@]}"}) ||
       die "could not list the units to read"
@@ -1231,8 +1232,8 @@ release_stopped_admissions() {
     [[ -z ${holding_admit_lock:-} ]] || return 0
     sessions=$(session_list) || return 0
   fi
-  stopped=$(jq -c --argjson sessions "$sessions" --argjson read_at "$list_read_at" -L "$TEAM_LIB" \
-    'include "capacity"; include "stack"; stopped_admissions($sessions; $read_at)' <<<"$pairs")
+  stopped=$(jq -c --slurpfile sessions_f <(printf '%s\n' "$sessions") --argjson read_at "$list_read_at" -L "$TEAM_LIB" \
+    'include "capacity"; include "stack"; $sessions_f[0] as $sessions | stopped_admissions($sessions; $read_at)' <<<"$pairs")
   [[ $stopped != '[]' ]] || return 0
   jq -c --argjson stopped "$stopped" '[$stopped[].i] as $gone | to_entries | map(select(.key | IN($gone[]) | not) | .value)' \
     "$work/admitted.json" >"$work/admitted.kept"
@@ -1438,11 +1439,12 @@ plan() {
   # the ledger its input.
   jq -nR -L "$TEAM_LIB" --slurpfile contract "$TEAM_LIB/ledger-contract.json" --arg home "$HOME" '
     include "ledger"; include "upcast"; include "capacity"; include "stack"; $contract[0] as $contract
+    | $sessions_f[0] as $sessions
     | capacity_plan({settings: ($given | capacity_settings), current: $level[0],
                    readings: ($readings | split("\n") | stored_readings | .readings),
                    costs: $costs[0].costs, heavy: $heavy[0], admitted: $admitted[0], now: now,
                    tasks: (ledger_events | plan_tasks($sessions)), sessions: $sessions})' \
-    --argjson given "$GIVEN" --argjson sessions "$LIVE_SESSIONS" --rawfile readings <(cat "$READINGS" 2>/dev/null || true) \
+    --argjson given "$GIVEN" --slurpfile sessions_f <(printf '%s\n' "$LIVE_SESSIONS") --rawfile readings <(cat "$READINGS" 2>/dev/null || true) \
     --slurpfile level "$work/level.json" --slurpfile costs "$work/costs.json" --slurpfile heavy "$work/heavy.json" \
     --slurpfile admitted "$work/admitted.json" "$ledger" >"$work/plan.json" || die "could not make the plan"
   if ((json)); then

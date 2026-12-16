@@ -326,7 +326,7 @@ base=$(team_project "$project" base) || die "cannot read $project's base from th
 
 NET_ERR=$scratch/fetch NET_TIMEOUT=30
 # git's line comes through origin_reason, which cuts a credential out of a URL in it.
-if origin_git -C "$primary" fetch -q origin "$base"; then :; else
+if fetch_locked --stderr "$NET_ERR" "$primary" origin_git -C "$primary" fetch -q origin "$base"; then :; else
   fetch_status=$?
   echo "claude-assistant-read: could not fetch origin/$base ($(origin_reason "$fetch_status")); the read's docs are as last fetched" >&2
 fi

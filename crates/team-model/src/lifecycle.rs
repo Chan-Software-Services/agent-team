@@ -1812,13 +1812,18 @@ fn settles(moves: &RepoMoves, event: &Value, ask: &Ask) -> bool {
     let url = moves.canonical_url(url);
     let url = url.strip_suffix('/').unwrap_or(&url);
     let asked = moves.canonical_text(&to_string(&alt(&ask.text, Value::from(""))));
-    let mut from = 0;
-    while let Some(found) = asked.get(from..).and_then(|rest| rest.find(url)) {
-        let at = from + found;
-        if !asked[at + url.len()..].starts_with(|next: char| next.is_ascii_digit()) {
+    let mut rest = asked.as_str();
+    while let Some(at) = rest.find(url) {
+        let found = rest.get(at..).unwrap_or_default();
+        if !found
+            .strip_prefix(url)
+            .is_some_and(|after| after.starts_with(|next: char| next.is_ascii_digit()))
+        {
             return true;
         }
-        from = at + asked[at..].chars().next().map_or(1, char::len_utf8);
+        let mut characters = found.chars();
+        characters.next();
+        rest = characters.as_str();
     }
     false
 }

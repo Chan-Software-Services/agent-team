@@ -1,4 +1,5 @@
 {
+  "promptCacheTtl": "5m",
   "permissions": {
     "allow": [
       "Bash(@TEAM_CODE@/bin/team post --interview @TASK@ --file *)",

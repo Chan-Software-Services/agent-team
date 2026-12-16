@@ -1,4 +1,8 @@
 #![cfg(test)]
+#![allow(
+    clippy::string_slice,
+    reason = "a failed expectation is the test's report"
+)]
 
 use std::cell::{Cell, RefCell};
 use std::fs::{self, File};
@@ -569,6 +573,47 @@ fn a_report_id_in_the_ledger_at_start_is_a_key_already_held() {
         }
     );
     assert_eq!(home.text(), format!("{REPORTED}\n"));
+}
+
+#[test]
+fn a_word_held_under_its_act_key_answers_already_and_appends_nothing_on_a_fresh_writer_too() {
+    let home = Home::new();
+    fs::write(home.ledger(), format!("{OPENED}\n")).expect("the ledger");
+    let key = "merge-approved/T1/1001/0123456789ab";
+    let word = format!(
+        r#"{{"ts":"2026-12-01T00:00:02Z","task":"T1","event":"merge-approved","url":"https://github.com/o/r/pull/1","head":"abc","message":{{"door":"discord","id":"1001"}},"act_key":"{key}"}}"#
+    );
+    let mut writer = home.open().expect("the writer");
+    let first = writer
+        .append_all_unless_gone(
+            &home.platform,
+            &by_teamd(vec![word.clone()], Some(key)),
+            &|| false,
+        )
+        .expect("the word");
+    assert!(!first.already);
+    let written = home.text();
+    assert_eq!(written.lines().count(), 2);
+    let retry = word.replace("00:00:02Z", "00:00:09Z");
+    let again = writer
+        .append_all_unless_gone(
+            &home.platform,
+            &by_teamd(vec![retry.clone()], Some(key)),
+            &|| false,
+        )
+        .expect("the retry");
+    assert!(again.already);
+    assert_eq!(again.appended, first.appended);
+    assert_eq!(home.text(), written);
+    let mut fresh = home
+        .open()
+        .expect("a writer opened fresh on the same ledger");
+    let after = fresh
+        .append_all_unless_gone(&home.platform, &by_teamd(vec![retry], Some(key)), &|| false)
+        .expect("the retry on the fresh writer");
+    assert!(after.already);
+    assert_eq!(after.appended, first.appended);
+    assert_eq!(home.text(), written);
 }
 
 #[test]

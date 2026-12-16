@@ -269,6 +269,7 @@ fn request(to: PostTo, task: Option<&str>, file: &Path, attach: Vec<PathBuf>) ->
         file: Some(file.to_path_buf()),
         attach,
         retract: None,
+        call: None,
     }
 }
 
@@ -359,6 +360,7 @@ fn a_planners_post_from_its_launchs_process_tree_goes_only_to_its_own_interview_
         PostRequest {
             file: None,
             retract: Some("601".to_owned()),
+            call: None,
             ..request(PostTo::Interview, Some("T1"), &question, Vec::new())
         },
     );
@@ -426,6 +428,7 @@ fn a_builders_post_from_its_launchs_process_tree_is_refused_even_to_its_tasks_in
         .post(&PostRequest {
             file: None,
             retract: Some("601".to_owned()),
+            call: None,
             ..request(PostTo::Interview, Some("T1"), &question, Vec::new())
         })
         .expect_err("a builder's retract");

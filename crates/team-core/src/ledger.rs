@@ -425,9 +425,10 @@ pub fn cut_torn_within(
     };
     let (whole, torn) = ledger.split_at(start);
     let hash = chain::sha256_hex(torn);
-    let kept = platform
-        .state_dir()
-        .join(format!("ledger-torn-{start}-{}", &hash[..TORN_NAME_DIGITS]));
+    let kept = platform.state_dir().join(format!(
+        "ledger-torn-{start}-{}",
+        hash.chars().take(TORN_NAME_DIGITS).collect::<String>()
+    ));
     platform.replace_atomically(&kept, torn)?;
     platform.replace_atomically(&path, whole)?;
     Ok(Some(Cut {
@@ -465,10 +466,10 @@ fn prev_from_tail(
     let Some(body) = tail.strip_suffix(b"\n") else {
         return whole();
     };
-    let Some(newline) = body.iter().rposition(|byte| *byte == b'\n') else {
+    let mut split = body.rsplitn(2, |byte| *byte == b'\n');
+    let (Some(line), Some(_)) = (split.next(), split.next()) else {
         return whole();
     };
-    let line = &body[newline + 1..];
     if !chain::carries_v(line) {
         return whole();
     }
@@ -567,6 +568,28 @@ pub fn task_events(platform: &dyn Platform, path: &Path, task: &str) -> Result<V
         events.push(as_read(&value));
     }
     Ok(events)
+}
+
+pub fn last_event(
+    platform: &dyn Platform,
+    path: &Path,
+    found: impl Fn(&Value) -> bool,
+) -> Result<Option<Value>, Error> {
+    let Some(ledger) = platform.read(path)? else {
+        return Ok(None);
+    };
+    let mut last = None;
+    for (index, line) in lines(&ledger).enumerate() {
+        let Ok(value) = serde_json::from_slice::<Value>(line) else {
+            continue;
+        };
+        not_newer(index + 1, &value)?;
+        let value = wire_upcast(&value);
+        if found(&value) {
+            last = Some(value);
+        }
+    }
+    Ok(last)
 }
 
 pub fn by_task(platform: &dyn Platform, path: &Path) -> Result<Vec<(String, Vec<Value>)>, Error> {

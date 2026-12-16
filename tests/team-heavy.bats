@@ -591,6 +591,7 @@ SH
     sleep 30 & echo "$$ $!" >"$0/pids.part" && mv "$0/pids.part" "$0/pids"
     wait' "$BATS_TEST_TMPDIR" >/dev/null 2>"$BATS_TEST_TMPDIR/run.err" 3>&- &
   pid=$!
+  started
   set +m
   wait_for "$BATS_TEST_TMPDIR/pids"
   for ((i = 0; i < 50; i++)); do

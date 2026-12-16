@@ -372,16 +372,30 @@ One error type in `team-model` has four classes, each with its exit code (T648 g
 A malformed command line stays exit 2, the command line's alone.
 Each `teamd ledger` command exits by its error's class: 1 for a refused event, 75 for the ledger's lock still held past the caller's wait, for no platform adapter on this OS, for a line of a newer schema version or for a ledger it cannot write, and 70 for a torn last line.
 Only `teamd ledger replay-check`, or an append to a running `teamd` whose ledger tore under it, meets that 70, since the next start of `teamd` cuts the line.
-A lock still held past the caller's own wait is `teamd`'s refusal, `ledger_lock_held`, in 75, and `ledger_lock_outwaited` for a report's append, nothing appended; an append's caller also waits for `teamd`'s answer 30 seconds past its own wait, and `teamd`'s one writer takes appends in turn, so appends queued behind a held lock end in 75 with "no answer within <n> seconds", the caller's, nothing appended, and so does a writer that does not answer, which may still append the line when it is slow after it took the lock, since the caller's hang-up is looked at only until then.
+A lock still held past the caller's own wait is `teamd`'s refusal, `ledger_lock_held`, in 75, and `ledger_lock_outwaited` for a report's append, nothing appended; an append's caller also waits for `teamd`'s answer 30 seconds past its own wait, and `teamd`'s one writer takes appends in turn, so appends queued behind a held lock end in 75 with "no answer within <n> seconds", the caller's, nothing appended, and so does a writer that does not answer, which may still append the line when it is slow after the caller's hang-up was last looked at, which is just before the write.
 The API carries the class and a typed reason, and the `team` command maps a class to its exit code in one place.
 
 An effect that is no step of an action is retried only through its claim, under its idempotency key, so a retry is the same effect; an action's step is retried as [The engine's handlers](#the-engines-handlers) says.
-A ledger append that carries a key is exactly once by it: `teamd` answers a key it has already appended with `already`, appending nothing, but the key index is rebuilt at a start from `report_id` alone, so only a report's key holds across a restart, any other key lasting one run of `teamd`; bash's appends send no key, and a door post's key is a fresh id for each call, so each action step 5c moves into the engine carries a key its ledger line records.
+Every act that must happen once has a key on its ledger line, and `teamd` rebuilds its key index from those lines at a start, so the key holds across a restart (T809 spec).
+An append under a key the index holds is answered `already` and appends nothing.
+A report's key is its id, in `report_id`; a word's and an answer's is made from the act, in `act_key`; a door post's or an ask's is its claim's `key`.
+A word's key is its word id and a digest of its line less the time, since one message can approve two PRs; an answer's is its task, its ask and its message.
+`team post` and `team ask` make a call id for each run and send it again while `teamd` does not answer, so a retry of that run gets the first result; a command run again is a new call, even with the same text.
+A retry of a post that ended failed, or whose end is not recorded, is refused and never posts again: where `teamd` stopped between the post and its record the post may have gone, which the notice above says.
+Such a post or ask ends in 1 and never in 75, since 75 tells its caller to run it again.
+A key a client sends on `append` lasts one run of `teamd`, under a name of its own, and one in the shape of a report's id is refused, as `append_key_reserved`.
+bash's appends send no key, nor does a `teamd` batch whose key would be made new for each append, so each action step 5c moves into the engine carries a key its ledger line records.
+A word of Daniel's that `team word log` appends carries its key in `act_key`, which `teamd` alone writes and only on the seven word kinds: the word's id and the first 12 hex of the sha256 of the line less its `ts`, keys sorted, so a word logged again, across a restart too, is answered as the first time was, with no read at the door and nothing logged, and one voided since is refused as void.
+An answer `team answer` logs carries `answered/<task>/<message>/<ask>` in `act_key`, with no digest, so a second message for the same ask is a second answer; the answer sent again is answered from its line, its text and its push, before the task's open check, the lease and the door, so a closed task or a lost lease does not change it; with `--item` it finds the line by the message and the item over the whole ledger before it reads the inbox's numbers, so a retry needs no number still listed; the `resumed` logged beside it carries no key, and an `answered` from before `act_key` keeps its refusal.
+A post `team post` sends carries a call id, 32 lowercase hex digits the command makes once per run (or `teamd` makes when none comes), and its door-post claim's key is `post-<call>`; before the post's file, place, lease and scan checks `teamd` looks the key up in the task's lines, and a done settle answers the retry with the settle's `messages`, the door's references in order, a failed one refuses it as sent once already with the settle's detail, and a claim that stands is waited on for up to 90 seconds and then refused as one whose end is not recorded, so a retry, after a restart too, never posts twice; two sends at once claim once, the second answered from the first's settle, and a call id whose claim is another task's is refused.
+`team post` sends a call whose answer is lost (the connection drops, `teamd` answers that it is stopping, or the client's own wait for the verb's answer, 245 seconds for a post and 310 for an ask, passes with none) again under the same id after 1, 2, 4, 8 and 15 seconds, then every 15, for 60 seconds from the first loss, by the resend module `team mcp`'s reports use too, and then exits 1, though a send begun within those 60 seconds waits out its verb's whole wait first; a first connection that fails exits 75 at once, sending nothing, and a `--retract` carries no call id and is not sent again.
+An ask `team ask` sends carries a call id the same way, and its door-post claim's key is `ask-<call>`, for a task's ask and the team's alike; the lookup comes before the ask's file read, its open check, the lease and the door, so a retry, after a restart too and also once the file is gone or the task closed, is answered as the first send was, its push included, and an ask is asked once.
+A task's ask settles with the question's messages and then the ping as its `messages`, and the team's with its one message, whose item a retry reads from the `item-surfaced` line of that message; a retry of a failed or an unrecorded ask is refused as `post-<call>`'s is, and `team ask` sends a lost answer again as `team post` does.
 A worker's report is appended under its report's id as the key, and each event it gives carries that id in its own optional field, `report_id`, which `teamd` alone writes and its key index reads, so a report is logged once whatever restart comes between; a `done` line's `report` stays its text.
 Each event of a report also carries `report_kind` and `report_session`, and a verdict's `done` its `review` and `target`, all `teamd`'s alone, so the ledger is the report's whole record: a report sent again under an id the ledger holds is answered from those lines and appends nothing.
 A report's events are appended together, in one write under the one lock and the one key, or none of them is: one event the contract or the lifecycle refuses refuses the report, and a retry of a report already logged appends none of its events again.
 `teamd` knows a report's lines by their `report_id` and holds them to the lifecycle; its other lines are appended without that check until the engine owns each transition.
-An append whose caller hangs up before `teamd` takes the ledger's lock is dropped, so a caller killed while it waits leaves no event behind, as when it appended in its own process.
+An append whose caller hangs up before `teamd` writes, while it waits for the ledger's lock or replays the ledger under it, is dropped, so a caller killed while it waits leaves no event behind, as when it appended in its own process.
 The event stream to a door is at least once, and `door-discord` drops a job it has answered by the job's id, from the last 256 it holds in memory and with no cursor into the stream, so a restart of the door may do a job twice; each part of a post carries a nonce made from the job's id and its number, so Discord keeps one message of it within its window of a few minutes, while for any other job nothing records the second run, since the effect's settle holds the last answer's result; the stream has a cursor, `GET /v1/events?after=<line>`, which the door uses from step 6.
 A door job's deadline goes on the wire with milliseconds: 30 seconds, and for a post, an ask's question included, 1 second more for each 512 KiB of its files or part of it, at most 120 more, which one function of `team-core`'s `door` module gives.
 `teamd` waits 5 seconds past the deadline for a door that took the job, so the door's answer of what it posted before the deadline arrives; with no door connected it waits the deadline alone.
@@ -473,9 +487,9 @@ Five kinds of process make up the running team:
 | A session | A model's run, started by `teamd` through a harness's adapter | Under its harness's own process tree, its shell inside its confinement (on Linux from step 8a the whole of it) and the whole in its task's slice of the team's limit |
 | A guard | A check of one tool call | A short process a harness's hook starts for that call |
 
-`teamd` is a service and not a broker: it holds the door's jobs (`team_core::door::Jobs`), the writer's queued appends and the keys of appends that carry no `report_id` in memory, and what it must keep across a restart is in the records.
+`teamd` is a service and not a broker: it holds the door's jobs (`team_core::door::Jobs`), the writer's queued appends and the keys clients send with an append in memory, and what it must keep across a restart is in the records.
 On `SIGTERM`, `SIGINT` or an idle exit it tells its service manager it is stopping and drains: it begins no effect and waits until those begun are settled, at most 240 seconds, while it goes on serving its socket, the doors' stream and answers, appends and reads, and runs no heartbeat.
-A second signal ends the drain at once, and so do the 240 seconds; an effect still unsettled then has its handler cut and keeps its claim, which the next start settles failed as interrupted, with its notice.
+A second signal ends the drain at once, and so do the 240 seconds; an effect still unsettled then has its handler cut and keeps its claim, which the reconciler settles failed as interrupted, with its notice, at the next start or, on a machine that does not hold the lease, after it takes it.
 Then it stops with a bound on each part: the socket goes, its loops have 30 seconds together and are then cut, the writer has 35, the lease watch and the connections 5 each, and the runtime's end 5, which with the drain stay under `team_platform::STOP_LIMIT`, 330 seconds.
 `teamd`'s service gives its manager that limit as the stop limit of its `ServiceSpec`, systemd's `TimeoutStopSec=330` and launchd's `ExitTimeOut` 330, so neither kills a draining `teamd`; the door's sets none, and the watchdog's `TimeoutAbortSec=30` stays.
 A handoff stops it once the lease is released and checks that it stopped, so the next boot or `team-resume` starts it on the current binary (H325).
@@ -503,7 +517,7 @@ It ensures the door whatever `teamd`'s ensure gave, prints the line of each that
 One writer task in `teamd` owns the log, and everything else reads snapshots (T648 gap4).
 An append is one write and one `fsync`, and a torn last line, one with no newline at its end, is cut at the start, whose log names the file in the state directory that keeps the cut bytes, `ledger-torn-<byte>-<hash>`.
 A start that cannot keep the bytes or cut the line fails with the ledger as it was, and a broken line that ends in a newline is never cut.
-A start replays the ledger and checks the chain before it serves, and then runs the reconciler too when this machine holds the lease or no lease has been read yet; otherwise the reconciler runs with the writer's first job after the take.
+A start replays the ledger and checks the chain before it serves, and then runs the reconciler too when this machine holds the lease or no lease is known yet; otherwise the reconciler runs with the writer's first job after the take.
 One `teamd` serves a team home, held by a lock per team home under the platform's state path, apart from the lease between machines.
 Nothing else writes when it is down, so a command then exits 75.
 
@@ -678,7 +692,7 @@ A refused report is told only to its sender, which waits for the answer; nothing
 A reviewer's verdict is checked by `teamd` against the head its launch's brief record names and the registry's facts `teamd` reads itself (`team-core`'s `reports::facts`, from the registry and the Vcs's capabilities), and its `done` appended with its `review`, which the answer and `team report show`, through the API's `report_show`, read from the ledger for the coordinator's sent-back list.
 At each poll of the session list, `teamd` tells the live coordinator session "T<n> report <id> from <name>: <kind>; next: <command>" for each report the ledger records and no settled notice has told, as a `session-send` effect claimed and settled in the ledger, at least once and never none.
 The notice is built from the ledger's record and carries none of the worker's own text, since it arrives as a turn in the coordinator's session: its id is checked again against the strict shape above, its kind is one of the `report` tool's fourteen, its name is the launch event's for the record's task and session, and `from <name>` is left out when no launch has them; the command is the one that takes a recorded report on, built from the record's id and its `review`.
-At each start on a machine that holds the lease or has read none yet, and otherwise once it takes the lease, the reconciler takes each claim a crash left standing by `team_core::effects::check` of its kind: a `session-send` is sent again when the ledger still owes its notice and is settled `failed` when it does not, and a ledger line naming a kind no `EffectKind` variant names is settled `failed` and logged.
+At each start on a machine that holds the lease or where no lease is known yet, and otherwise once it takes the lease, the reconciler takes each claim a crash left standing by `team_core::effects::check` of its kind: a `session-send` is sent again when the ledger still owes its notice and is settled `failed` when it does not, and a ledger line naming a kind no `EffectKind` variant names is settled `failed` and logged.
 
 - **Adapters**: `harness-claude-code` now, one process per session; `harness-opencode` once step 5c moves the launch into the engine, one server per task; the gate already runs OpenCode behind `opencode-guard.js`.
 - **The fake**: scripted sessions that take a launch, answer a list and replay a transcript.
@@ -711,7 +725,7 @@ At each start on a machine that holds the lease or has read none yet, and otherw
 - **Operations**: bring a stack up, seed it, stop it and take it down; its sizes; its labels and owner class; the idle sweep and the reaper.
 - **Adapters**: `stacks-docker` now.
 - **The fake**: stacks as records, as the opt-in stub `docker` of the bats suite is.
-- **The contract tests**: a stack is admitted against the level's budget; a stack with no live owner is reaped, and another task's is never touched.
+- **The contract tests**: a stack is admitted against the level's budget; a stack with no live owner is reaped, and another task's is never touched; a worktree's own stack left without labels is its open task's to take down, and an unlabelled stack anywhere else is never taken down as a task's.
 - **The capabilities report**: whether a daemon answers.
 - **Known gaps**: a container started outside Compose is never reaped.
 
@@ -727,16 +741,17 @@ At each start on a machine that holds the lease or has read none yet, and otherw
 
 ### Fetchers
 
-- **Purpose**: the content behind a link Daniel shares, by its kind, so the link inbox names no site or tool.
-- **Operations**: `kind`, the kind of link the adapter reads; `capability`, what this machine can do for that kind and what it lacks; `fetch`, one link into text and a short record, sandboxed, with no login anywhere.
+- **Purpose**: the content behind a link Daniel shares, its text and its pictures, by its kind, so the link inbox names no site or tool.
+- **Operations**: `kind`, the kind of link the adapter reads; `capability`, what this machine can do for that kind and what it lacks; `fetch`, one link into text and a short record, sandboxed, with no login anywhere; `look`, a video's frames at named moments or the times its picture changes, which a kind with no video refuses.
 - **Adapters**: `fetch-sites`, one adapter per kind, built ahead of the core (H335) by T782: reels, web pages, papers, YouTube videos and GitHub repositories; Linux alone.
   `team fetch` runs them with no `teamd`, and refuses every role but the assistant and the coordinator ([ADR 0023](adr/0023-a-fetch-runs-in-bubblewrap-with-one-checked-way-out.md) holds the sandbox).
   Before a reel or a video, at most once in 24 hours, yt-dlp updates itself from its signed releases, inside the sandbox (T782 Q2): a newer one is used only when its signature, its sha256 and the version it prints all hold, and else the one in place stays.
-- **The fake**: `FakeFetcher`, canned answers: a text, hostile text, a login wall or a private address; a tool can be taken from it, and it keeps the arguments its stages would have had.
-- **The contract tests**: a fetched text is never empty; a login wall is refused; a private address is refused; a missing tool makes the fetch unavailable and is in the capability; hostile text comes back as plain text and in no stage's arguments.
+  T812 gives the reel and the video `look`, as `team fetch --at` and `--changes`, and an image leaves the sandbox as raw pixels, from which `fetch-sites` writes the PNG ([ADR 2026-12-14-an-image-leaves-a-fetchs-sandbox-as-raw-pixels](adr/2026-12-14-an-image-leaves-a-fetchs-sandbox-as-raw-pixels.md)).
+- **The fake**: `FakeFetcher`, canned answers: a text, hostile text, a login wall or a private address; a tool can be taken from it, and it keeps the arguments its stages would have had; its look gives a canned frame a moment, or `0:00` as its one change, for a reel or a video.
+- **The contract tests**: a fetched text is never empty; a login wall is refused; a private address is refused; a missing tool makes the fetch unavailable and is in the capability; hostile text comes back as plain text and in no stage's arguments; a look gives an image or a change, or fails, and never succeeds with neither, and a kind with no video refuses it.
 - **The capabilities report**: each kind as whole, caption alone or none, with the tools it lacks and whether `team fetch --install` brings each; for a reel it does not check `curl`, which a share link needs.
   It also says yt-dlp's version and when its newest release was last looked for.
-- **Known gaps**: a site that cannot be fetched without a login, for which Daniel pastes the text; macOS has no sandbox for a fetch, so it fetches nothing; text shown only as a picture is not read.
+- **Known gaps**: a site that cannot be fetched without a login, for which Daniel pastes the text; macOS has no sandbox for a fetch, so it fetches nothing; the text in an image is read by the assistant and by no program; a photo post's pictures are not read yet, which its `missing` line says; small text over moving footage may not be in the list of changes.
 
 ### The API and its doors
 
@@ -812,6 +827,7 @@ Step 7 also confirms `team-guard`, which takes `serde_json`, and `quint-connect`
 T763 confirms `comment-check`, and the dependencies `tree-sitter` with the grammars `tree-sitter-rust`, `tree-sitter-python`, `tree-sitter-typescript`, `tree-sitter-javascript`, `tree-sitter-html` and `tree-sitter-css`, and `toml` (T763 spec).
 Step 5a confirms `toml` for `team-model`, which reads `projects.toml` and `models.toml` and embeds the rule registry's files, and gives `team-cli` its three commands that read the config and the checkout themselves, `team project`, `team models` and `team check`, which take `team-model`, `team-vcs`, `vcs-github` and `comment-check` among the dependencies the table names.
 T782 confirms `team-fetch` and its adapter crate `fetch-sites`, built ahead of the core, and the dependency `url`, with which `team-fetch` reads a link (T782 spec).
+T812 confirms the dependency `png`, with which `fetch-sites` writes an image ([ADR 2026-12-14-an-image-leaves-a-fetchs-sandbox-as-raw-pixels](adr/2026-12-14-an-image-leaves-a-fetchs-sandbox-as-raw-pixels.md)).
 `team-api` holds the help levels every command answers, so `teamd` and `team` print the same brief and full help in text or JSON.
 
 A port's trait, its types, its fake and its contract suite live in the port's own crate, which names no outside system.
@@ -847,6 +863,9 @@ Those stay review's to catch.
 A crate is added only by a ticket that names it; `cargo-deny` gates licenses, advisories and sources, crates.io only; `Cargo.lock` is committed (T370 d4).
 
 Rust is installed under the home directory with rustup, the toolchain and its rust-analyzer pinned by `rust-toolchain.toml`, and cargo-nextest and sccache pinned in `bin/lib/tools.lock` with a `team-doctor` line and a `team-bootstrap` step (T370 d3).
+
+Each worktree builds into its own `target/`, and worktrees share compiled dependencies only through sccache: in one shared target directory cargo gives a workspace member the same unit in every worktree and judges it fresh by file times, so one worktree ran another's build ([the ADR](adr/2026-12-15-each-worktree-builds-rust-into-its-own-target-directory.md), T859).
+The dev profile keeps line tables alone of the debug info, and `team-janitor disk` trims a worktree's profile directories past a cap (`sops/disk.md`).
 
 ### Comments and `unsafe`
 
@@ -1059,6 +1078,7 @@ Each row names the requirement and the step that builds it, and its note names t
 | 5c | The launch takes its toolkits from their manifests and its grants from the grant table, both data, and records them apart | T764 ticket 02 |
 | 5c | A launch resolves its toolkits' `requires` | T764 ticket 03 |
 | 5c | `need-toolkit` opens an attention item, of the kind 5b builds, that the engine checks first; a built-in server never replaces a toolkit's in silence | T764 ticket 03 |
+| 5c | A worker's CodeGraph index that CodeGraph cannot open (a `codegraph.db` that is no SQLite file) is moved aside, with its `-wal` and `-shm` files, and built again at the session's start | Kept: T852, tested by `tests/codegraph-sync.bats` |
 | 5c | While a Mac holds the team, the bats suite runs on it each night, since CI runs it on Linux alone, and a night that did not pass is an item on the coordinator's list | Kept: T780's `bin/lib/nightly-suite`; at 5c, whose oracle is a replaced script's bats cases, since it runs effects and waits |
 | 5c | A cgroup's memory use is its working set plus its swap (memory.swap.current), a process's its proportional set size plus its proportional swap; the budget stays a share of RAM, and admission, the stow plan, the learned costs (measure footprint) and the statuses read that use, while the slice's MemoryHigh is held against the working set alone | Kept: T883 |
 | 5c | Every process in the team's slice runs at oom_score_adj 1000, raised by each placement and the heartbeat's sweep, and the gate daemon's unit sets OOMScoreAdjust=1000 | Kept: T883 |
@@ -1069,6 +1089,7 @@ Each row names the requirement and the step that builds it, and its note names t
 | 5d | A merge is judged as the base's host will make it, with no custom merge driver, in `team-catch-up`'s and `team-merge`'s refusals and `team-next --ci`'s next step, and a head is tested against the queue's entries ahead of it, naming the one it conflicts with; the Vcs port gets the operation and its contract test | Paused: the queued merge-driver item, a requirement of this step's merge and close, with no bash fix |
 | 5d | A failed step of a CI run that met an HTTP error downloading a pinned tool, or failed to pull a registry image, is infrastructure and is rerun, under the guards of the apt rule | Paused: the queued tool-download item, a requirement of this step's CI wait, with no bash fix |
 | 5d | A checks wait ends early at a job failed as the branch's own, only on a failure whose log was read | Kept: T745's early end in `team-ci-wait` |
+| 5d | A checks wait on a pull request GitHub reports as conflicting with its base ends as a conflict, not as the PR's failed checks, when a required check was not reported and every reported check passed, and the checks wait's next step is the builder's merge-base step, with the wait logged as its own `ci` outcome, `conflict`, which ends it, never as a failure; a mergeable GitHub has not computed yet is read again, never taken as a conflict | Kept: T880's `conflict` outcome in `team-ci-wait` and `team-next --ci` |
 | 5d | `teamd` alone follows the code checkout, and "a merge is due" is derived from the ledger's `merged` events, so no script follows the checkout it runs from | Kept: T729's behaviour in `team-merge`, whose lock protocol this replaces |
 | 5d | A move of the code checkout to a commit that changes a build source puts that commit's binaries in place with it, when they build and no source has a local change, so a command hooked meanwhile meets no stale binary, and then ensures the services unless the machine is fenced | Kept: T789's `follow_code` |
 | 5d | The reviewer App posts `agent-review` for each repository a committed, guarded list names beside the team's own, whose merges are then held to that check while the project keeps its own default word | Kept: T687's `bin/lib/review-app-repos` |
@@ -1080,7 +1101,7 @@ Each row names the requirement and the step that builds it, and its note names t
 | 5d | `gate_run` starts the task's own gate run or answers its park, approving alone only the park kinds its brief lists | Ported: T779 |
 | 5d | `merge`, `task_open`, `task_close`, `catch_up`, `checks`, `records_push` and `run_approved` are verbs of the coordinator and the engine, each reading the lease inside `teamd` | Ported: T779 |
 | 5d | `opened` carries a workspace and a deliverable ([The machines](#the-machines)) | T764 ticket 04 |
-| 5d | A small task with no approved ticket plan merges whole, its merged event logging no `phases_left`, whatever tickets its builder wrote | Kept: tested by `tests/team-merge.bats` |
+| 5d | A small task with no approved ticket plan merges whole, its merged event logging no `phases_left`, and its builder's `pr` report reads no tickets, whatever tickets the builder wrote | Kept: `team-merge` by `whole_by_its_pr` in `bin/lib/ledger.jq`, tested by `tests/team-merge.bats`; `teamd`'s `pr` report by `team_model::plan::whole_by_its_pr`, which `crates/team-model/tests/plan.rs` holds equal to the jq rule |
 | 5e | The coordinator's mechanical rules are the engine's checks, and the manual keeps judgment only | Paused: T662; its inventory of the coordinator's 36 rules is this step's input |
 | 5e | A post is scanned for secrets, the owner's details and each project's real-data markers before it leaves, by patterns and values that are data `team-guard` reads | Kept: T682, the bash scanner, which the Rust posting commands of steps 3 and 4 run until then |
 | 5e | The tier table's action classes have ids a playbook step cites | T764 ticket 04 |
@@ -1154,7 +1175,7 @@ A row was planned for `bin/lib/harness.sh` and the file was never built: the Har
 
 The columns:
 
-- **Crate**: the crate of [Crates and their rules](#crates-and-their-rules) the row lands in; `stays` for what is not ported, `retires` for what is deleted with nothing in its place; a file that macOS keeps `retires` when Linux stops using it, and its note says that macOS keeps it.
+- **Crate**: the crate of [Crates and their rules](#crates-and-their-rules) the row lands in; `stays` for what is not ported, `retires` for what is deleted with nothing in its place; in a row whose note says that macOS keeps the file, `retires` means that Linux stops using it.
 - **Seam**: the port a row reaches (`platform`, `vcs`, `harness`, `clock`, `stacks`, `provider`, `fetch`), `api` for a row that is a command or a view of the API or belongs to a door, `none` for the model or the engine alone.
 - **Step**: the step of [The order of work](#the-order-of-work) that replaces the bash and deletes it, or, for a file that macOS keeps, ends its use on Linux; `2 to 5b` for a file replaced a part at a time; `after` for after the core; `after 5c` for a file the second Harness adapter takes once 5c is built; `-` for a row that stays.
 - A machine typed in `team-model` at step 2 keeps its jq until the step in its row.
@@ -1193,7 +1214,7 @@ A row added for a path or a kind the tables lack follows the first line of this 
 | `bin/team-drill` | `team-core` | `none` | 5b | A drill's run becomes a ledger event |
 | `bin/team-handoff` | `team-core` | `platform`, `vcs` | 7 | The lease handoff, whose release goes through `team lease`; Rust at step 7's phase 3, after 2026-12-18 |
 | `bin/team-heavy` | `team-platform` | `platform` | 5d | The heavy-run lock and its scope: the trait here, each OS's body in its own crate |
-| `bin/team-janitor` | `team-core` | `stacks`, `platform` | 5c | Docker, `/tmp` and the home directory's caches |
+| `bin/team-janitor` | `team-core` | `stacks`, `platform` | 5c | Docker, `/tmp`, the home directory's caches and the worktrees' Rust build output |
 | `bin/team-land` | `team-core` | `vcs` | 5d | The merge queue |
 | `bin/team-level` | `team-core` | `platform` | 5c | The resource level, a declared metric |
 | `bin/team-load-check` | `team-cli` | `harness`, `platform`, `vcs` | 8 | Probes what a worker reaches |
@@ -1206,6 +1227,7 @@ A row added for a path or a kind the tables lack follows the first line of this 
 | `bin/team-proc` | `team-platform` | `platform` | 5c | A process's counters, for sessions denied `/proc` |
 | `bin/team-quota` | `team-core` | `provider` | 5c | |
 | `bin/team-records-rewrite` | `team-cli` | `vcs` | 8 | A one-off cutover; may retire instead |
+| `bin/team-repo-create` | `team-core` | `vcs`, `api` | 5d | A new project's repository, its set-up commit and its empty real-data markers; it reads Daniel's word through `team word read`, step 4's verifier, as `team-merge` does |
 | `bin/team-resume` | `team-core` | `platform`, `vcs` | 7 | The lease, taken through `team lease`; Rust at step 7's phase 3, after 2026-12-18 |
 | `bin/team-retro` | `team-core` | `none` | 5b | |
 | `bin/team-review-check` | `team-core` | `vcs` | 5d | The reviewer App's check |
@@ -1218,7 +1240,7 @@ A row added for a path or a kind the tables lack follows the first line of this 
 | `bin/team-state` | `team-core` | `api` | 5b | A read model view |
 | `bin/team-stow` | `team-core` | `harness`, `vcs` | 5c | |
 | `bin/team-stowed` | `team-core` | `harness` | 5c | Releases a held compaction |
-| `bin/team-sweep` | `team-core` | `harness` | 3, 5b | Splits in two: a session's observed activity, whose machine and list are built at step 3 while the sweep still reads them in bash until its rules move, and the rules that open attention items (step 5b) |
+| `bin/team-sweep` | `team-core` | `harness` | 3, 5b | Splits in two: a session's observed activity, whose machine and list are built at step 3 while the sweep still reads them in bash until its rules move, and the rules that open attention items (step 5b); the bash sweep's jq program reads each input that grows with the records (queue, sessions, plan, current items, hand-offs) from a file, never as a process argument, which Linux refuses at 128 KB, and the port keeps no such limit |
 | `bin/team-thread` | `door-discord` | `api` | 4, 6 | Open and archive through the door from step 4; its reading of a conversation at step 6 |
 | `bin/team-tickets` | `team-cli` | `none` | 5b | The planner's ticket and spec rules; until then `team-core`'s builder report runs it as a child |
 | `bin/team-time` | `team-core` | `api` | 5b | A read model view |
@@ -1291,7 +1313,7 @@ A row added for a path or a kind the tables lack follows the first line of this 
 | `bin/lib/data-check` | `team-guard` | `none` | 8 | |
 | `bin/lib/delete_rules.py` | `retires` | `harness` | 8 | On Linux, where the write set is to hold a delete; macOS keeps it until its confinement is decided |
 | `bin/lib/discord-channels` | `door-discord` | `api` | 6 | Config: the door's channels, which `team.sh` reads too until step 6 |
-| `bin/lib/disk.sh` | `team-core` | `platform` | 5c | |
+| `bin/lib/disk.sh` | `team-core` | `platform` | 5c | The home directory's caches and the worktrees' Rust build output, as capped stores |
 | `bin/lib/doctor.d/` | `team-cli` | `platform`, `vcs` | 8 | One check per file, each a probe |
 | `bin/lib/drills.jq` | `team-model` | `none` | 5b | |
 | `bin/lib/drills.json` | `team-model` | `none` | 5b | Config: the drill registry |
@@ -1335,6 +1357,7 @@ A row added for a path or a kind the tables lack follows the first line of this 
 | `bin/lib/role-settings.jq` | `harness-claude-code` | `harness` | 5c | The launch's settings rendering, which the load check's start-up form takes too |
 | `bin/lib/session-purge.sh` | `harness-claude-code` | `harness` | 5c | The records operation |
 | `bin/lib/session_records.py` | `harness-claude-code` | `harness` | 8 | The table is the adapter's records operation; the rule on it is `team-guard`'s, for a file tool's path; its reading of a shell command retires on Linux, and macOS keeps it until its confinement is decided |
+| `bin/lib/shell-files.sh` | `team-guard` | `vcs` | 8 | The rule of which files are shell files, which the pre-commit hook's port keeps; `tests/run` and `tests/helpers/shell_source.py` read it from bash |
 | `bin/lib/stack.jq` | `team-core` | `stacks` | 5c | |
 | `bin/lib/stall-limits.json` | `team-model` | `none` | 5b | Config: the stall limits, in seconds, that the session rules of `team-sweep` read |
 | `bin/lib/stow.sh` | `team-core` | `harness`, `vcs` | 5c | |
@@ -1515,7 +1538,7 @@ The config in `bin/lib/` is in the library's table above; this table holds the r
 | `~/.config/agent-team/confine/` | the machine | `harness-claude-code` | `harness`, `platform` | 5c | Each confined session's roots, write set and wrappers |
 | `~/.local/state/agent-team/` | the machine | `team-platform` (paths), `teamd` | `platform` | 3 | The machine's state: the lease, the health record, `teamd`'s lock, its log, the torn ledger lines it cut (`ledger-torn-*`) and the `heartbeat-enabled` flag, the doors' tokens in `doors/`, `door-discord`'s log in `door-discord/`, quota readings, locks |
 | `~/.local/state/agent-team/nightly-suite/` | the machine | `teamd` | `platform` | 5c | A declared metric: each night's record and log, written by `bin/lib/nightly-suite`, which removes those older than 14 nights, and while a run goes its note of what it started, which it removes as it ends, or its `step` once the run has died |
-| `~/.local/state/agent-team/fetches/` | the machine | `team-cli`, `fetch-sites` | `fetch` | - | A cache: what each link gave `team fetch`, kept 90 days; its `log.jsonl` is a declared metric, with no title and no text |
+| `~/.local/state/agent-team/fetches/` | the machine | `team-cli`, `fetch-sites` | `fetch` | - | A cache: what each link gave `team fetch`, its images kept 7 days and the rest 90; its `log.jsonl` is a declared metric, with no title and no text |
 | `~/.local/state/agent-team/fetch/` | the machine | `fetch-sites` | `fetch` | - | The fetcher's locks, `instagram.lock`, `speech.lock` and `yt-dlp.lock`; `instagram.last`, the time of the last request to Instagram; and `yt-dlp.last`, when yt-dlp's newest release was last looked for |
 | `~/.local/share/agent-team/fetch/` | the machine | `fetch-sites` | `fetch` | - | The fetcher's tools, each pinned by version and sha256, which `team fetch --install` puts in place; yt-dlp's later releases; and `yt-dlp.versions`, which names the one taken last and the one before it, each with its sha256 |
 | `~/.config/systemd/user/agent-team-teamd.service` | the machine | `team-platform-linux` | `platform` | 3 | The service's unit, written by `teamd service install` |
@@ -1524,7 +1547,7 @@ The config in `bin/lib/` is in the library's table above; this table holds the r
 | `~/Library/LaunchAgents/agent-team.caffeinate.plist` | the machine | `team-platform-macos` | `platform` | 3 to 7 | macOS only: a LaunchAgent keeping `caffeinate -i` alive so the Mac does not sleep while the heartbeat is enabled, written by `team-timers enable` until the Platform's service lifecycle takes it |
 | `autocompact-trial` | the team home | `team-core` | `none` | 5c | Config: one `trial=on` or `trial=off` line, no file meaning on; the switch of the builders' autocompaction trial, read by `bin/lib/autocompact-trial.sh` |
 | `crates/team-api/api-v1.schema.json` | the code | `team-api` | `api` | - | Generated, held by a drift test and a no-breaking-change test |
-| `settings/*.json` | the code | `harness-claude-code` | `harness` | 8 | Workers' Claude Code settings: the adapter's render-config writes them once the deny rules are deleted, on Linux; macOS keeps the deny rules until its confinement is decided |
+| `settings/*.json` | the code | `harness-claude-code` | `harness` | 8 | Workers' Claude Code settings, the reviewer's and planner's files holding `promptCacheTtl` `"5m"` over the shared `"1h"`: the adapter's render-config writes them once the deny rules are deleted, on Linux; macOS keeps the deny rules until its confinement is decided |
 | `coordinator.settings.json`, `assistant.settings.json`, `assistant-read.settings.json` | the code | `harness-claude-code` | `harness` | 8 | |
 | `rust-toolchain.toml` | the code | the workspace | `none` | - | |
 | `Cargo.toml` | the code | the workspace | `none` | - | The virtual workspace: its members under `crates/`, its shared package keys and lints, and the release profile, whose `overflow-checks` makes an overflow a panic |
@@ -1740,5 +1763,7 @@ An id is a hand-off or a task of the team home, with the answer's own label wher
 | T782 Q2 | yt-dlp updates itself from its signed releases, inside the sandbox | - | [Ports and adapters](#ports-and-adapters) |
 | T785 | A Linux session's whole process enters its domain through Claude Code's launcher at step 8a, and the file tools' path check stays beside it | - | [Ports and adapters](#ports-and-adapters) |
 | T802 | A start, restart or ensure of `teamd`'s service returns once that service's own process answers on its socket, through one wait in the core on both systems | - | [The engine and its processes](#the-engine-and-its-processes) |
+| T809 spec | An act's key is on its ledger line, and a post that may have gone is never posted again | - | [Effects and failure](#effects-and-failure) |
+| T812 spec | An image leaves a fetch's sandbox as raw pixels, and the dependency `png` | - | [ADR 2026-12-14-an-image-leaves-a-fetchs-sandbox-as-raw-pixels](adr/2026-12-14-an-image-leaves-a-fetchs-sandbox-as-raw-pixels.md) |
 
 <!-- /data: decisions -->

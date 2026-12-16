@@ -16,7 +16,7 @@
 # pool_name, pool_status, pool_entry, pool_slot, pool_slots, pool_trusted, pool_add_worktree, slot_changes, secret_paths, snapshot_left_out, inert_config, worktree_tree, snapshot_message, is_snapshot, wip_origin, borrow_objects,
 # only_records, records_list, records_pathspecs, origin_git, origin_reason, commit_records, records_pushed, records_push_locked, fast_forward, follow_base, render_template,
 # own_project, own_projects, own_bar, advisory_checks, review_app, review_app_repos, review_app_repo_lines, base64url, review_app_jwt, review_app_api, default_events_json, registered_pr, canonical_url, canonical_repo, origin_repo, moved_origin, pool_move_fix, team_home_url, attribution_lines, strip_attribution, live_sessions, session_context, machine_level, image_magic, image_type, discord_token, discord_api,
-# discord_link, daniel_message, assistant_place, interview_thread_task, topic_place, answer_message, github, base_rules, base_merge, host_merge, clean_base_merges, queue_commit_problems, queue_commit_proof, dequeue_pr, without_merge_lock, merge_lock_held, merge_locks_held, pr_task, review_refusal, pr_part, pr_file_reasons, tickets_digest, ticket_graph_dir, task_state_json, pr_merge_authority, loose_objects, pack_size, story_file and findings_file, and sets IMAGE_TYPE,
+# discord_link, daniel_message, assistant_place, interview_thread_task, topic_place, answer_message, github, base_rules, base_merge, host_merge, clean_base_merges, queue_commit_problems, queue_commit_proof, dequeue_pr, without_merge_lock, fetch_locked, merge_lock_held, merge_locks_held, pr_task, review_refusal, pr_part, pr_file_reasons, tickets_digest, ticket_graph_dir, task_state_json, pr_merge_authority, loose_objects, pack_size, story_file and findings_file, and sets IMAGE_TYPE,
 # DATA_EMAIL, DATA_FILE_TYPE, DATA_PROVIDER, PACK_LOOSE, COORDINATOR_CHANNEL, INTERVIEW_CHANNEL, TOPIC_CHANNEL, ASSISTANT_CHANNEL, OPS_REQUEST_MAX_AGE,
 # TOPIC_REQUEST_MAX_AGE, TOPIC_MAX_OPEN, and
 # LEDGER_TASKS, LEDGER_KINDS and LEDGER_PUSH_DUE for ledger_push, and TEAMD_OUT for teamd_run.
@@ -253,15 +253,16 @@ LEDGER_TASKS=() LEDGER_KINDS=() LEDGER_PUSH_DUE=''
 # while it is down dies with "teamd is not running for <home>: ...". The event must meet
 # the ledger contract (team-model's table, generated as bin/lib/ledger-contract.json), the calling
 # script must be its kind's writer, and it may not hold v or prev, which teamd writes: it appends
-# the event's compact line, its keys in the order given, with "v":1 and "prev" (the hash chain)
-# after them. No string in it may hold what the records hook refuses (an address at a public
-# provider), since the ledger is append-only and that line would fail every later commit of it:
-# an event that holds an address is first refused here when it holds no object or more than one,
-# then checked against the contract by teamd ledger check, then for the address, so the
-# refusals come in the order they always did. These checks read the event alone, before the lock.
+# the event's compact line, its keys in the order given, with "v" (the version team-model's
+# rename.rs names, 2) and "prev" (the hash chain) after them. No string in it may hold what the
+# records hook refuses (an address at a public provider), since the ledger is append-only and
+# that line would fail every later commit of it: an event that holds an address is first refused
+# here when it holds no object or more than one, then checked against the contract by teamd ledger
+# check, then for the address, so the refusals come in the order they always did. These checks read
+# the event alone, before the lock.
 # Under the lock, the event of a writer in bin/lib/lifecycle.json's refusing_writers is checked
-# against the task's state, its events read from the ledger and folded, so no other writer
-# appends between the read and the append. An event the table takes is appended with nothing
+# against the task's state in the replay teamd's writer holds, not the ledger read afresh, so no
+# other writer appends between the check and the append. An event the table takes is appended with nothing
 # said. One it refuses is, from the table's lifecycle_from on, refused, "refusing a ledger event:
 # lifecycle: <problems joined by ; >", with nothing appended; the table's is 2026-11-15T11:58:29Z,
 # so it refuses every event logged now. With a lifecycle_from that is null or after the event's
@@ -1943,7 +1944,7 @@ _ff_merge() {
 fast_forward() {
   local checkout=$1 branch=$2 check=${3:-} theirs way rc=0
   FF_RESULT='' FF_REASON='' FF_AHEAD=0
-  origin_git -C "$checkout" fetch -q --no-write-fetch-head origin "+refs/heads/$branch:refs/remotes/origin/$branch" || rc=$?
+  fetch_locked --stderr "$NET_ERR" "$checkout" origin_git -C "$checkout" fetch -q --no-write-fetch-head origin "+refs/heads/$branch:refs/remotes/origin/$branch" || rc=$?
   if ((rc)) && grep -q "couldn't find remote ref" "$NET_ERR"; then
     FF_REASON="origin has no $branch"
     return 1
@@ -2018,7 +2019,7 @@ replay_records() {
   local branch=$1 base old onto commit tree conflicts way rc=0
   local -a replayed replay_author
   REPLAY_DONE=''
-  origin_git -C "$TEAM_HOME" fetch -q origin "refs/heads/$branch:refs/remotes/origin/$branch" || rc=$?
+  fetch_locked --stderr "$NET_ERR" "$TEAM_HOME" origin_git -C "$TEAM_HOME" fetch -q origin "refs/heads/$branch:refs/remotes/origin/$branch" || rc=$?
   if ((rc)); then
     REPLAY_REASON="cannot fetch it: $(origin_reason "$rc")"
     return 1
@@ -2880,7 +2881,7 @@ queue_commit_proof() {
     return 2
   fi
   primary=$(team_project "$queue_project" path) || return 2
-  if ! without_merge_lock git -C "$primary" fetch -q origin "$queue_sha" "$head" 2>"$dir/fetch.stderr"; then
+  if ! without_merge_lock fetch_locked --stderr "$dir/fetch.stderr" "$primary" git -C "$primary" fetch -q origin "$queue_sha" "$head"; then
     printf "the trial commit %s and the head %s cannot be fetched into %s: " "$short" "${head:0:7}" "$primary"
     grep -m1 . "$dir/fetch.stderr" || echo "git fetch failed"
     return 2
@@ -3200,6 +3201,49 @@ without_merge_lock() (
   "$@"
 )
 
+# Run <command>..., a git fetch into <checkout>'s repository, one at a time with every other such
+# fetch there: git locks each ref it updates and refuses with "cannot lock ref ... File exists"
+# when another fetch has it, as two team-merge runs fetching the base into the code checkout at
+# once do. The exclusive lock is agent-team-fetch.lock in the repository's common git directory,
+# which a linked worktree shares, waited for TEAM_FETCH_LOCK_WAIT seconds (300 when unset); a run
+# that finds it held says so once on stderr, and past the wait nothing runs and 1 is returned.
+# The command runs without the lock's descriptor, so a process it leaves behind (git's maintenance
+# after a fetch) never holds the lock. With --stderr <file>, the command's stderr goes into <file>
+# and the wait's two lines (the notice, the reason) do not: the reason, as "fatal: ...", goes into
+# <file> in their place, so a caller that reads <file> for git's reason (its first line, or
+# origin_reason for NET_ERR) never reads the notice, and meets the reason when nothing ran. A
+# checkout that is a linked worktree is passed under wt_run, which sets the git directory from the
+# repository's record, as bin/lib/stow.sh does; its common git directory is then the lock's place.
+# Where the lock file cannot be had (no repository, a read-only one), the command runs as it is:
+# fetch_locked [--stderr <file>] <checkout> <command>...
+fetch_locked() (
+  local fetch_err='' checkout dir wait why fetch_fd
+  if [[ ${1:-} == --stderr ]]; then
+    fetch_err=$2
+    shift 2
+  fi
+  checkout=$1
+  shift
+  run() {
+    if [[ -n $fetch_err ]]; then "$@" 2>"$fetch_err"; else "$@"; fi
+  }
+  dir=$(git -C "$checkout" rev-parse --path-format=absolute --git-common-dir 2>/dev/null) || dir=''
+  if [[ -z $dir ]] || ! { exec {fetch_fd}>>"$dir/agent-team-fetch.lock"; } 2>/dev/null; then
+    run "$@"
+    exit
+  fi
+  wait=${TEAM_FETCH_LOCK_WAIT:-300}
+  if ! flock -x -n "$fetch_fd"; then
+    echo "waiting up to $wait seconds for $dir/agent-team-fetch.lock, held by another fetch into $checkout" >&2
+    if ! flock -x -w "$wait" "$fetch_fd"; then
+      why="another fetch into $checkout held $dir/agent-team-fetch.lock past a wait of $wait seconds"
+      if [[ -n $fetch_err ]]; then echo "fatal: $why" >"$fetch_err"; else echo "$why" >&2; fi
+      exit 1
+    fi
+  fi
+  run "$@" {fetch_fd}>&-
+)
+
 # Whether a process holds a task's merge lock, ~/.local/state/agent-team/merge/T<n>.lock, which
 # team-merge keeps for as long as it lands the task's PR through the merge queue (for a PR a queued
 # stands for, from its start when no other run holds it then), and team-land under it. Read without
@@ -3249,13 +3293,14 @@ task_state_json() (
   while IFS= read -r session_id; do
     context=$(session_context "$session_id")
     [[ -z $context ]] || contexts+=("$session_id" "$context")
-  done < <(ledger_jq 'live_session_ids($sessions)[]' -r --argjson sessions "$LIVE_SESSIONS" <<<"$events")
+  done < <(ledger_jq '$sessions_f[0] as $sessions | live_session_ids($sessions)[]' -r \
+    --slurpfile sessions_f <(printf '%s\n' "$LIVE_SESSIONS") <<<"$events")
   if [[ -n $pr_project ]]; then
     pr_repo=$(team_project "$pr_project" repo) || exit 1
   fi
   # In one jq run, a line each: the state, with each live session's context; the task; and its
   # latest pr event, in the project when one is given (null when none).
-  out=$(ledger_jq '. as $events
+  out=$(ledger_jq '$sessions_f[0] as $sessions | . as $events
     | ($ARGS.positional | [range(0; length; 2) as $i | {key: .[$i], value: (.[$i + 1] | tonumber)}] | from_entries) as $contexts
     | ($sessions | map(if type == "object" then
         .context = ($contexts[.sessionId // "" | tostring] // null) else . end)) as $sessions
@@ -3265,7 +3310,7 @@ task_state_json() (
           or (if .project != null then .project == $project
               else (.url | strings | canonical_url | ascii_downcase
                 | startswith("https://github.com/\($repo | canonical_repo | ascii_downcase)/pull/")) end)))) | last | tojson)' \
-    -r --argjson sessions "$LIVE_SESSIONS" --arg project "$pr_project" --arg repo "$pr_repo" \
+    -r --slurpfile sessions_f <(printf '%s\n' "$LIVE_SESSIONS") --arg project "$pr_project" --arg repo "$pr_repo" \
     --args "${contexts[@]}" <<<"$events") || exit 1
   { IFS= read -r state && IFS= read -r task && IFS= read -r pr; } <<<"$out"
   # The ticket total: the ticket files team-tickets reads, null when it refuses them. The graph:

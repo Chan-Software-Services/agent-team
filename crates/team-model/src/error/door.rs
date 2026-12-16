@@ -30,6 +30,17 @@ reasons! {
         PostRefused(String) as (why) => "post_refused", Refused, |formatter| {
             formatter.write_str(why)
         };
+        SentAlready { what: String, detail: String }
+            as { what, detail }
+            => "sent_already", Refused, |formatter| {
+            write!(
+                formatter,
+                "{what} was sent once already and is not sent again: {detail}; look there before you run the command again"
+            )
+        };
+        CallIdOthers(String) as (id) => "call_id_others", Refused, |formatter| {
+            write!(formatter, "call id {id} is another call's in the ledger")
+        };
         LinkRefused(String) as (why) => "link_refused", Refused, |formatter| {
             formatter.write_str(why)
         };

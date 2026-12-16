@@ -329,9 +329,14 @@ fn label(item: &QueueItem) -> String {
         .as_ref()
         .map(|guarded| format!(", guarded: {guarded}"))
         .unwrap_or_default();
+    let path = item
+        .path
+        .as_ref()
+        .map(|path| format!(", path: {path}"))
+        .unwrap_or_default();
     let alone = if item.alone { ", alone" } else { "" };
     format!(
-        "({}, priority {}, {}{guarded}{alone})",
+        "({}, priority {}, {}{path}{guarded}{alone})",
         item.project, item.priority, item.size
     )
 }
@@ -490,12 +495,15 @@ fn tildes(text: &str) -> String {
 }
 
 fn object(text: &str, name: &str, schema: &str) -> Result<Value, String> {
-    match serde_json::from_str::<Value>(text) {
-        Ok(value) if value.get("error").and_then(Value::as_str).is_some() => {
-            Err(value["error"].as_str().unwrap_or_default().to_owned())
-        }
-        Ok(value) if value.get("schema").and_then(Value::as_str) == Some(schema) => Ok(value),
-        _ => Err(format!("{name} is no {schema} object")),
+    let no_object = || format!("{name} is no {schema} object");
+    let value = serde_json::from_str::<Value>(text).map_err(|_| no_object())?;
+    if let Some(error) = value.get("error").and_then(Value::as_str) {
+        return Err(error.to_owned());
+    }
+    if value.get("schema").and_then(Value::as_str) == Some(schema) {
+        Ok(value)
+    } else {
+        Err(no_object())
     }
 }
 
@@ -651,7 +659,14 @@ pub fn warnings(
         .items
         .iter()
         .filter(|item| item.opened.is_none())
-        .map(|item| format!("{}\t{}", item.proposal, item.size))
+        .map(|item| {
+            format!(
+                "{}\t{}\t{}",
+                item.proposal,
+                item.size,
+                item.path.as_deref().unwrap_or_default()
+            )
+        })
         .collect();
     if names.is_empty() {
         return Ok(Vec::new());
@@ -681,8 +696,8 @@ pub fn warnings(
     }
     let program = r#"include "branch-names";
 deny_rules(false) as $rules
-| $ARGS.positional[] | split("\t") as [$id, $size]
-| (if $size == "S" then "fix" else "feat" end) as $type
+| $ARGS.positional[] | split("\t") as [$id, $size, $path]
+| queued_task($size; $path).type as $type
 | proposal_slug($id) as $slug
 | refusing_slug($rules; $type; "T<n>"; $slug) // empty
 | "team queue: warning: proposal \($id): \(rule_label) matches the branch team-open --queued makes of it, so workers would be refused calls naming it; propose it again under another id"
@@ -706,4 +721,27 @@ pub fn json<T: Serialize>(value: &T) -> Result<String, Error> {
     serde_json::to_string(value)
         .map(|text| text + "\n")
         .map_err(|error| Error::from(TeamdReason::AnswerNotSerialized(error.to_string())))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{PLAN_SCHEMA, object};
+
+    #[test]
+    fn team_capacitys_output_is_its_error_text_or_an_object_of_the_schema_else_refused() {
+        let named = |text: &str| object(text, "out", PLAN_SCHEMA);
+        assert_eq!(
+            named(r#"{"error": "no plan yet", "schema": "x"}"#),
+            Err("no plan yet".to_owned())
+        );
+        let refused = Err(format!("out is no {PLAN_SCHEMA} object"));
+        for text in ["", "[1]", r#"{"error": 1}"#, r#"{"schema": "other"}"#] {
+            assert_eq!(named(text), refused, "{text}");
+        }
+        let plan = format!(r#"{{"schema": "{PLAN_SCHEMA}", "n": 1}}"#);
+        assert_eq!(
+            named(&plan).ok().and_then(|value| value.get("n").cloned()),
+            Some(serde_json::json!(1))
+        );
+    }
 }

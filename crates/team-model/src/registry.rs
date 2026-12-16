@@ -733,8 +733,9 @@ fn split_url(url: &str) -> Option<Split<'_>> {
         Some(_) | None => ("", url),
     };
     let netloc = rest.strip_prefix("//").map_or("", |after| {
-        let end = after.find(['/', '?', '#']).unwrap_or(after.len());
-        &after[..end]
+        after
+            .split_once(['/', '?', '#'])
+            .map_or(after, |(netloc, _)| netloc)
     });
     if netloc.contains('[') != netloc.contains(']') {
         return None;

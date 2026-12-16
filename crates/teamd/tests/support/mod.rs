@@ -58,6 +58,7 @@ pub fn parts(platform: &Arc<FakePlatform>, home: PathBuf, code: PathBuf) -> Part
         observe: Arc::new(|| Ok(Vec::new())),
         keep_alive: teamd::stream::KEEP_ALIVE,
         door_grace: team_core::door::ANSWER_GRACE,
+        settle_wait: team_core::door::SETTLE_WAIT,
         wait_cap: None,
         notice_poll: team_core::sessions::POLL_EVERY,
         lease_watch: false,
