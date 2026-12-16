@@ -120,11 +120,12 @@ case_6() {
 "ops.load-check" = { subagent_model = "claude-", subagent_effort = 3 }
 "builder  path=small" = { model = "sonnet" }
 "coordinator project=agent-team" = { model = "sonnet" }
+"consultant path=small" = { model = "sonnet" }
 "builder.ticket" = {}
 TOML
   reader -1 --separate-stderr --check
   assert_equal "$output" ""
-  local known="default, coordinator, coordinator.compaction-drill, assistant, assistant.load-check, planner, planner.feature, planner.research, planner.interview, planner.walk, planner.retro, planner.architecture, planner.load-check, builder, builder.ticket, builder.deliver, builder.fix, builder.round, builder.merge-base, builder.load-check, reviewer, reviewer.review, reviewer.rereview, reviewer.verify, reviewer.load-check, ops, ops.load-check, topic, topic.load-check"
+  local known="default, coordinator, coordinator.compaction-drill, assistant, assistant.load-check, planner, planner.feature, planner.research, planner.interview, planner.walk, planner.retro, planner.architecture, planner.load-check, builder, builder.ticket, builder.deliver, builder.fix, builder.round, builder.merge-base, builder.load-check, reviewer, reviewer.review, reviewer.rereview, reviewer.verify, reviewer.load-check, ops, ops.load-check, topic, topic.load-check, consultant"
   assert_equal "$stderr" "models.toml: \"reviewr\": unknown category 'reviewr'; known: $known
 models.toml: \"builder team=x\": unknown qualifier 'team'; one of project, path
 models.toml: \"builder path=small project=agent-team\": the qualifiers go project= first, then path=, each at most once
@@ -138,6 +139,7 @@ models.toml: \"ops.load-check\": subagent_model: 'claude-' is not opus, sonnet, 
 models.toml: \"ops.load-check\": subagent_effort: must be a string
 models.toml: \"builder  path=small\": single spaces between the category and each qualifier, none around them
 models.toml: \"coordinator project=agent-team\": a coordinator launch has no project and no path, so this line would never match
+models.toml: \"consultant path=small\": a consultant launch has no project and no path, so this line would never match
 models.toml: \"builder.ticket\": names no field; one of model, effort, subagent_model, subagent_effort"
 }
 
@@ -296,6 +298,22 @@ case_20() {
   assert_equal "$(field category)" "planner.architecture"
 }
 
+case_consultant() {
+  models <<'TOML'
+"default" = { model = "opus", effort = "high" }
+TOML
+  reader -0 resolve --category consultant
+  assert_equal "$(field category) $(field model) $(field model_line) $(field effort) $(field effort_line)" "consultant opus default high default"
+  models <<'TOML'
+"default" = { model = "opus", effort = "high" }
+"consultant" = { model = "sonnet" }
+TOML
+  reader -0 resolve --category consultant
+  assert_equal "$(field model) $(field model_line) $(field effort_line)" "sonnet consultant default"
+  reader -2 --separate-stderr resolve --role consultant
+  assert_contains "$stderr" "unknown role 'consultant'"
+}
+
 case_21() {
   local role
   for role in planner builder reviewer ops topic assistant; do
@@ -358,9 +376,9 @@ TOML
   assert_equal "${lines[1]}" "default                       opus    default            high    default"
   assert_equal "${lines[6]}" "planner                       opus    default            high    default  subagent_model haiku from planner"
   assert_equal "${lines[23]}" "reviewer.rereview             sonnet  reviewer.rereview  high    default"
-  assert_equal "${#lines[@]}" 30
+  assert_equal "${#lines[@]}" 31
   assert_equal "$(printf '%s\n' "${lines[@]:1}" | cut -d' ' -f1 | tr '\n' ' ')" \
-    "default coordinator coordinator.compaction-drill assistant assistant.load-check planner planner.feature planner.research planner.interview planner.walk planner.retro planner.architecture planner.load-check builder builder.ticket builder.deliver builder.fix builder.round builder.merge-base builder.load-check reviewer reviewer.review reviewer.rereview reviewer.verify reviewer.load-check ops ops.load-check topic topic.load-check "
+    "default coordinator coordinator.compaction-drill assistant assistant.load-check planner planner.feature planner.research planner.interview planner.walk planner.retro planner.architecture planner.load-check builder builder.ticket builder.deliver builder.fix builder.round builder.merge-base builder.load-check reviewer reviewer.review reviewer.rereview reviewer.verify reviewer.load-check ops ops.load-check topic topic.load-check consultant "
 }
 
 case_26() {
@@ -371,7 +389,7 @@ case_26() {
 TOML
   reader -0 list --json --project agent-team --path small
   local listed=$output
-  assert_equal "$(jq length <<<"$listed")" 29
+  assert_equal "$(jq length <<<"$listed")" 30
   while read -r category; do
     reader -0 resolve --category "$category" --project agent-team --path small
     assert_equal "$(jq -c --arg c "$category" '.[] | select(.category == $c)' <<<"$listed")" "$(jq -c . <<<"$output")"
@@ -477,6 +495,7 @@ CASES=(
   'case_26|list --json is the array of resolve'\''s objects, for the project and path given'
   'case_27|list of a missing file says so on stderr and shows every axis unset'
   'case_28|every brief template but the two resumes has a category in the table'
+  'case_consultant|the consultant resolves through default and its own line, and is no launch role'
   'case_29|a brief template the table does not map is named'
   'case_30|--check names an unknown field, which only --check refuses'
   'case_31|a file that cannot be read is named'

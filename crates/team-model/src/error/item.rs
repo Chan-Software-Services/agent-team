@@ -109,6 +109,9 @@ reasons! {
         FindingsRefused(String) as (why) => "findings_refused", Refused, |formatter| {
             formatter.write_str(why)
         };
+        ConsultsRefused(String) as (why) => "consults_refused", Refused, |formatter| {
+            formatter.write_str(why)
+        };
         QueueRefused(String) as (why) => "queue_refused", Refused, |formatter| {
             formatter.write_str(why)
         };

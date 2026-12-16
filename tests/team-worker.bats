@@ -225,6 +225,43 @@ run_fake() {
   assert_equal "$(launches)" ""
 }
 
+design_refusal="team-worker: toolkit 'design' is for the builder role only: Anthropic's frontend-design skill, for a builder of a new screen"
+
+@test "the design toolkit is the builder's alone: a planner, a reviewer or an ops session is refused, with nothing started or logged" {
+  open_task T7
+  local role
+  for role in planner reviewer ops; do
+    run_bin -1 team-worker T7 "$role" "$wt1" --toolkit browser --toolkit design -- go
+    assert_equal "$output" "$design_refusal"
+  done
+  # The load check's T0 judges it as any other task does.
+  run_bin -1 team-worker T0 planner "$wt1" --toolkit design -- go
+  assert_equal "$output" "$design_refusal"
+  assert_equal "$(stub_calls claude)" ""
+  assert_equal "$(launches)" ""
+}
+
+@test "a builder gets the design toolkit beside browser in a project that lists both, with both plugin directories and no MCP server, and is logged with both" {
+  open_task T7
+  sed -i 's/^toolkits = \["prod-read", /toolkits = ["design", "prod-read", /' "$TEAM_HOME/projects.toml"
+  run_bin -0 team-worker T7 builder "$wt1" --toolkit browser --toolkit design -- go
+  assert_equal "$(bg_calls | jq -c '[index("--plugin-dir") as $i | .[$i:$i + 4]]')" \
+    "$(jq -cn --arg k "$REPO_ROOT/toolkits" '[["--plugin-dir", "\($k)/browser", "--plugin-dir", "\($k)/design"]]')"
+  assert_equal "$(jq -cS 'del(.mcpServers.team)' "$(generated mcp builder)")" '{"mcpServers":{}}'
+  assert_equal "$(launches | jq -c .toolkits)" '["browser","design"]'
+}
+
+@test "a project that lists only browser refuses the design toolkit to its builder as any unlisted toolkit, and the load check's T0 takes it unlisted" {
+  open_task T7
+  sed -i 's/^toolkits = .*$/toolkits = ["browser"]/' "$TEAM_HOME/projects.toml"
+  run_bin -1 team-worker T7 builder "$wt1" --toolkit browser --toolkit design -- go
+  assert_equal "$output" "team-worker: toolkit 'design' is not one of proj's toolkits in projects.toml (browser): a new toolkit for a project takes Daniel's yes, then its name in that project's toolkits line in projects.toml"
+  assert_equal "$(stub_calls claude)" ""
+  assert_equal "$(launches)" ""
+  run_bin -0 team-worker T0 builder "$wt1" --toolkit browser --toolkit design -- go
+  assert_equal "$(bg_calls | jq -c '[index("--plugin-dir") as $i | .[$i:$i + 4] | map(split("/")[-1])]')" '[["--plugin-dir","browser","--plugin-dir","design"]]'
+}
+
 @test "a task with no Discord thread is refused" {
   run_bin -1 team-worker T7 builder "$wt1" -- go
   assert_contains "$output" "T7 has no Discord thread; open one first with team-thread"
@@ -366,10 +403,11 @@ index_worktree() {
 }
 
 # codegraph_server <worktree>: the codegraph server team render-config mcp gives a launch in
-# <worktree>, the stub on PATH its command.
+# <worktree>: /bin/sh running, in <worktree>, the stub on PATH (no npm shim, so the found program).
 codegraph_server() {
-  jq -cn --arg cg "$BATS_TEST_TMPDIR/stubs/codegraph" --arg wt "$(realpath "$1")" '{command: $cg,
-    args: ["serve", "--mcp", "--path", $wt, "--no-telemetry"], env: {CODEGRAPH_TELEMETRY: "0", DO_NOT_TRACK: "1"},
+  jq -cn --arg cg "$BATS_TEST_TMPDIR/stubs/codegraph" --arg wt "$(realpath "$1")" '{command: "/bin/sh",
+    args: ["-c", "cd -- \"$1\" && exec \"$2\" serve --mcp --path \"$1\" --no-telemetry", "codegraph-serve", $wt, $cg],
+    env: {CODEGRAPH_TELEMETRY: "0", DO_NOT_TRACK: "1", CODEGRAPH_NO_WATCHDOG: "1"}, timeout: 120000,
     alwaysLoad: true}'
 }
 

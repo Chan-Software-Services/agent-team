@@ -26,10 +26,12 @@
 #                     the time.
 # A process's memory is its proportional set size on Linux where it can be read
 # (/proc/<pid>/smaps_rollup's Pss), so pages the team's processes share count once, else its
-# resident set size, as ps says it; macOS has no PSS.
+# resident set size, as ps says it; macOS has no PSS. Its swap is its proportional swap
+# (smaps_rollup's SwapPss, read by the same grep), 0 where the line is absent and on macOS.
 # Test seams: TEAM_MEMINFO, TEAM_READING_PROCS (its lines may carry a sixth column, the process's
-# cgroup v2 path), TEAM_READING_PSS (on Linux with no TEAM_READING_PROCS, a file read in place of
-# /proc's PSS, one "<pid><TAB><KiB>" per line), TEAM_READING_CPUS and TEAM_READING_DOCKER_SECONDS,
+# cgroup v2 path, and a seventh, its swap in KiB, a missing one 0), TEAM_READING_PSS (on Linux
+# with no TEAM_READING_PROCS, a file read in place of /proc's PSS and SwapPss, one
+# "<pid><TAB><KiB>[<TAB><swap KiB>]" per line), TEAM_READING_CPUS and TEAM_READING_DOCKER_SECONDS,
 # as team-capacity --help says.
 # shellcheck shell=bash
 
@@ -90,10 +92,11 @@ said() {
 }
 
 # The processes as TEAM_READING_PROCS gives them, one per line, tab-separated: pid, parent pid,
-# memory in KiB, cumulative CPU seconds, working directory (empty when it cannot be read) and
-# cgroup (empty when not read), from ps, the working directories in $work/cwds, the cgroups in
-# $work/cgroups and the proportional set sizes in $work/pss, one "<pid><TAB><value>" per line
-# each. A process's memory is its line of $work/pss, else its resident set size from ps.
+# memory in KiB, cumulative CPU seconds, working directory (empty when it cannot be read), cgroup
+# (empty when not read) and swap in KiB (0 when not read), from ps, the working directories in
+# $work/cwds, the cgroups in $work/cgroups and the proportional set sizes in $work/pss, one
+# "<pid><TAB><value>" per line each, the last with an optional third column, the swap. A
+# process's memory is its line of $work/pss, else its resident set size from ps.
 ps_procs() {
   ps -A -o pid=,ppid=,rss=,time= 2>"$work/err" >"$work/ps" || die "ps -A -o pid=,ppid=,rss=,time= failed: $(said)"
   awk -F '\t' -v cwds="$work/cwds" -v cgroups="$work/cgroups" -v pss="$work/pss" '
@@ -108,29 +111,31 @@ ps_procs() {
     }
     FILENAME == cwds { cwd[$1] = $2; next }
     FILENAME == cgroups { cgroup[$1] = $2; next }
-    FILENAME == pss { if ($1 ~ /^[0-9]+$/ && $2 ~ /^[0-9]+$/) kib[$1] = $2; next }
+    FILENAME == pss { if ($1 ~ /^[0-9]+$/ && $2 ~ /^[0-9]+$/) { kib[$1] = $2; swap[$1] = ($3 ~ /^[0-9]+$/ ? $3 : 0) } next }
     {
       n = split($0, f, " ")
       if (n != 4 || f[1] !~ /^[0-9]+$/ || f[2] !~ /^[0-9]+$/ || f[3] !~ /^[0-9]+$/ || f[4] !~ /^([0-9]+-)?[0-9:.]+$/) {
         line = $0; sub(/^ +/, "", line); print line > "/dev/stderr"; exit 1
       }
-      printf "%s\t%s\t%s\t%s\t%s\t%s\n", f[1], f[2], (f[1] in kib ? kib[f[1]] : f[3]), seconds(f[4]), cwd[f[1]], cgroup[f[1]]
+      printf "%s\t%s\t%s\t%s\t%s\t%s\t%s\n", f[1], f[2], (f[1] in kib ? kib[f[1]] : f[3]), seconds(f[4]), cwd[f[1]], cgroup[f[1]], (f[1] in swap ? swap[f[1]] : 0)
     }' "$work/cwds" "$work/cgroups" "$work/pss" "$work/ps" 2>"$work/err" ||
     die "ps -A -o pid=,ppid=,rss=,time= printed a line that is no process: $(said)"
 }
 
 # The working directories, cgroups and proportional set sizes on Linux, from /proc/<pid>/cwd,
-# /proc/<pid>/cgroup's cgroup v2 line and /proc/<pid>/smaps_rollup's Pss line in KiB (each left
-# out when it cannot be read: a kernel thread, another user's process and one that has ended have
-# no Pss line), the last from TEAM_READING_PSS when set.
+# /proc/<pid>/cgroup's cgroup v2 line and /proc/<pid>/smaps_rollup's Pss line in KiB and, as a
+# third column, its SwapPss line in KiB (each left out when it cannot be read: a kernel thread,
+# another user's process and one that has ended have no Pss line; a kernel without swap
+# accounting has no SwapPss, which counts as 0), the last from TEAM_READING_PSS when set.
 linux_cwds() {
   find /proc -mindepth 2 -maxdepth 2 -name cwd -printf '%h\t%l\n' 2>/dev/null | sed 's#^/proc/##' >"$work/cwds" || true
   grep -s -H '^0::' /proc/[0-9]*/cgroup 2>/dev/null | sed -E 's#^/proc/([0-9]+)/cgroup:0::#\1\t#' >"$work/cgroups" || true
   if [[ -n ${TEAM_READING_PSS:-} ]]; then
     cp "$TEAM_READING_PSS" "$work/pss"
   else
-    grep -s -H '^Pss:' /proc/[0-9]*/smaps_rollup 2>/dev/null |
-      sed -nE 's#^/proc/([0-9]+)/smaps_rollup:Pss:[[:space:]]+([0-9]+) kB$#\1\t\2#p' >"$work/pss" || true
+    grep -s -H -E '^(Pss|SwapPss):' /proc/[0-9]*/smaps_rollup 2>/dev/null |
+      awk -F '[/:[:space:]]+' '$5 == "Pss" { pss[$3] = $6; seen[$3] } $5 == "SwapPss" { swap[$3] = $6 }
+        END { for (pid in seen) printf "%s\t%s\t%s\n", pid, pss[pid], (pid in swap ? swap[pid] : 0) }' >"$work/pss" || true
   fi
 }
 
@@ -246,7 +251,7 @@ fi'
   fi
   jq -Rn '[inputs | select(test("\\S")) | split("\t")
     | {pid: (.[0] | tonumber), ppid: (.[1] | tonumber), kib: (.[2] | tonumber), seconds: (.[3] | tonumber), cwd: (.[4] // ""),
-       cgroup: (.[5] // "")}]' \
+       cgroup: (.[5] // ""), swap: (.[6] // "0" | tonumber)}]' \
     "$work/procs" >"$work/procs.json" 2>"$work/err" ||
     die "the processes are malformed: $(grep -m1 . "$work/err" || echo "jq could not read them")"
 

@@ -954,7 +954,7 @@ $(names_fix)
   local -a rule=(
     'Ask in rounds: a round asks every open decision whose prerequisites are settled, and a question whose answer hangs on one still open waits for a later round.'
     'A round holds at most 8 questions; when more are open and ready, ask the 8 whose answers unblock the most and keep the rest for the next round.'
-    'Number the questions across all your rounds, the first round from Q1 and each later one on from the last, each a line `**Q<n>** - **<title>**: <the question>` with the options you see, then a line `Recommended: <the option and why>`, so Daniel can answer by number.'
+    'Number the questions across all your rounds, the first round from Q1 and each later one on from the last, each a line `**Q<n>** - **<title>**: <the question>` with the options you see, then a line `Recommended: <the option and why>`, then, from a consult of that question by the `consult` skill, its `Consult:` line, so Daniel can answer by number.'
     'Facts are yours to find, never Daniel'"'"'s: look each one up in the code, the docs and the project'"'"'s records before the round, and ask only what Daniel must decide; a question that waits on a lookup still running waits for the next round, and the rest go now.'
   )
   for template in planner-feature planner-interview; do
@@ -1012,7 +1012,11 @@ $(names_fix)
       { echo "$template lacks the scope line" >&2; cat "$output" >&2; return 1; }
   done
   grep -qxF "4. Run \`$REPO_ROOT/bin/team-tickets T12 --check\` and fix each line it names." "$TEAM_HOME/tasks/T12/brief-planner-feature.md"
-  grep -qxF '5. Report `done` with `report` `.scratch/task/spec.md`.' "$TEAM_HOME/tasks/T12/brief-planner-feature.md"
+  grep -qxF '6. Report `done` with `report` `.scratch/task/spec.md`.' "$TEAM_HOME/tasks/T12/brief-planner-feature.md"
+  grep -qF '5. Audit the plan by the `consult` skill once `team-tickets --check` passes' "$TEAM_HOME/tasks/T12/brief-planner-feature.md"
+  for template in planner-feature planner-interview; do
+    grep -qF 'its `Consult:` line, so Daniel can answer by number.' "$TEAM_HOME/tasks/T12/brief-$template.md"
+  done
   grep -qxF "5. Run \`$REPO_ROOT/bin/team-tickets T12 --check\` and fix each line it names." "$TEAM_HOME/tasks/T12/brief-planner-interview.md"
   grep -qxF '6. Report `done` with `report` `.scratch/task/spec.md`.' "$TEAM_HOME/tasks/T12/brief-planner-interview.md"
 }

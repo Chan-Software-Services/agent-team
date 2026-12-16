@@ -57,6 +57,13 @@ A work session's typed message to the engine (done, a PR, a question, blocked), 
 **Harness**:
 The program a model session runs in, Claude Code or OpenCode.
 
+**Consult**:
+A fresh, tool-less judgment of a recommendation's packet, recorded by its harness's hook, never by its author; its record is cited where the recommendation reaches Daniel.
+_Avoid_: second opinion.
+
+**Consultant**:
+The subagent that judges a consult's packet alone, with no tools and no instruction files.
+
 ### Items
 
 **Item**:
@@ -83,6 +90,10 @@ _Avoid_: `list_waiting`
 
 **The queue**:
 The task queue, the proposals approved and not yet opened.
+
+**Queue review**:
+The weekly re-check, after the allowance's weekly reset, of every waiting proposal's wait.
+It ends in one list of what waits on Daniel.
 
 **Body store**:
 The write-once files of proposals' bodies, each named by its sha256, which the ledger's events name.

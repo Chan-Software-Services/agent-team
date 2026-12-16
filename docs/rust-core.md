@@ -107,7 +107,7 @@ The append also reads each line back through the typed reader (`upcast`), at the
 Every entity has a team id, and an id from outside (a harness's session, a door's message, a PR) is an opaque reference with its adapter's kind, stored once, on the entity it belongs to (T648 gap8).
 The team ids are a task's, a ticket's, an ask's, a park's, a hand-off's, an item's, a word's, a proposal's and a finding's, each validated on construction (`TaskId`, `TicketNumber`, `AskId`, `ParkId`, `HandoffId`, and from step 4 `ItemId`, `WordId`, `ProposalId` and `FindingId`).
 An ask's id is a letter or digit, then letters, digits, dots, dashes and underscores, or the lone `-` that 12 `answered` lines from before November carry; `AskId` takes both, and `teamd` refuses the `-` for a new ask or answer.
-A task id is `T<n>` or the one reserved word `team`, the task of the team's own lines, which `ledger-accepted`, `item-numbered`, `inbox-posted` and a proposal's kinds but `proposal-opened` always carry, and which the effect kinds and an item's or a word's kinds carry for an effect, an item or a word of the team's own: the ledger contract refuses it on any other kind and `T<n>` on those it always goes on, the lifecycle table neither checks nor folds its lines, and every reader that lists tasks (`ledger_events` in `bin/lib/ledger.jq`, `teamd`'s report route) skips it (T716 q11).
+A task id is `T<n>` or the one reserved word `team`, the task of the team's own lines, which `ledger-accepted`, `item-numbered`, `inbox-posted`, `queue-reviewed` and a proposal's kinds but `proposal-opened` always carry, `consulted` carries when the consult's task is none, unknown or closed, `consult-cited` carries for a citation in a text of no task, and which the effect kinds and an item's or a word's kinds carry for an effect, an item or a word of the team's own: the ledger contract refuses it on any other kind and `T<n>` on those it always goes on, the lifecycle table neither checks nor folds its lines, and every reader that lists tasks (`ledger_events` in `bin/lib/ledger.jq`, `teamd`'s report route) skips it (T716 q11).
 From step 5c the `action-*` kinds carry `team` too, for an action of the team's own, as the coordinator's launch is.
 An outside id is typed as an `ExternalRef`, its adapter (`DoorDiscord`, `HarnessClaudeCode` or `VcsGithub`) and its id, and a door's message, conversation or channel is a `DoorRef`, an `ExternalRef` whose adapter is a door; at step 2 only the door references in the event enum are typed so, a session and a PR staying strings.
 The session machine is keyed by the task and the harness's own session id, a string, and a session's team id, with the type that maps it to an `ExternalRef` of its harness, comes at step 5c, as the park's, the hand-off's and the ticket's ids are typed and built but constructed nowhere yet, and the ask's only by `teamd`'s ask and answer; a word's with the word's machine at step 4, and an effect's id is its effect key.
@@ -142,6 +142,7 @@ Each side store becomes ledger events, a projection, a declared metric or text, 
 | `notices.json` | Ledger events (step 4) |
 | `tasks/queued/` | Gone: proposals, ledger events (step 4) |
 | `proposals/` | Write-once body files, named by the sha256 the ledger's events carry ([ADR 0030](adr/0030-a-proposals-body-lives-in-a-write-once-file-named-by-its-hash.md)) |
+| `consults/`, `tasks/<T>/consults/` | Write-once record files, named by the sha256 the ledger's `consulted` lines carry (the ADR of 2026-12-15 on consults) |
 | `tasks/queue.md` | A projection |
 | `level.jsonl` | A declared metric |
 | `usage/` | A declared metric |
@@ -222,7 +223,7 @@ Until confinement, a process of Daniel's user can still write the ledger's file 
 The verbs table says which verbs `teamd` first resolves to the launch the caller runs under, the lease's four writing verbs among them, and a process under a launch is refused those (T767 Q16): a caller `teamd` finds under a launch the ledger holds takes, renews, releases and anchors no lease, whatever it types or sets, and where `teamd` cannot read who calls, it refuses the call and writes nothing.
 Three limits stay: a process that has left its session's process tree is under no launch any more, until confinement (step 8); a caller that the session list or the ledger does not name passes as Daniel's, the load check's sessions included, whose launches the ledger never holds; and the coordinator and the assistant are no launches in the ledger, so `teamd` refuses neither: their settings and the client's terminal keep both from a steal and an acceptance, `command-guard` and the client refuse the assistant `take`, `renew` and `release`, and nothing refuses the coordinator the plain `take`, `renew`, `release` and `anchor`.
 The door's token is built: `teamd service ensure` writes it to `doors/<door>.token` under the machine's state directory, mode 0600, and a peer that presents it is the `Door` principal of that door, whose verbs are `hello`, `events` and `door_result` alone.
-A work session holds no token: it reports through `team mcp`'s `report` tool, which sends each typed report over `teamd`'s socket, and `teamd` takes it as the report of the launch whose Claude process the socket's peer runs under, so through the socket a session can report only as itself (H322); the verbs table's work-session row grants `post` alone and `report` passes by the peer's launch, not by that row, while `post`, `conversation_open`, `conversation_archive`, `ask`, `answer_ask`, `read_word`, `log_word`, `adopt_inbox`, `post_inbox`, the three `owe_*` verbs, `notice_judge`, `uptime_run`, `lease_take`, `lease_renew`, `lease_release` and `lease_anchor` take their sender from the same ancestry and every other verb takes none, so a process under a worker's Claude process calls those others as `DanielAtCommandLine`; the one other caller told by its process is the heartbeat's run that `teamd` itself started, which `notice_judge` alone takes as `Engine`, when the socket's peer descends from that run and is in `teamd`'s kernel session; `teamd` judges a report only while its sender waits on that socket, and reads none back from a file but the ledger, whose lines are what is trusted, so until confinement (step 8) whatever writes the ledger can forge a report; [Ports and adapters](#ports-and-adapters) says how.
+A work session holds no token: it reports through `team mcp`'s `report` tool, which sends each typed report over `teamd`'s socket, and `teamd` takes it as the report of the launch whose Claude process the socket's peer runs under, so through the socket a session can report only as itself (H322); the verbs table's work-session row grants `post`, `consult_record` and `consult_list` alone and `report` passes by the peer's launch, not by that row, while `post`, `conversation_open`, `conversation_archive`, `ask`, `answer_ask`, `read_word`, `log_word`, `adopt_inbox`, `post_inbox`, the three `owe_*` verbs, `notice_judge`, `uptime_run`, `lease_take`, `lease_renew`, `lease_release` and `lease_anchor` take their sender from the same ancestry and every other verb takes none, so a process under a worker's Claude process calls those others as `DanielAtCommandLine`; the one other caller told by its process is the heartbeat's run that `teamd` itself started, which `notice_judge` alone takes as `Engine`, when the socket's peer descends from that run and is in `teamd`'s kernel session; `teamd` judges a report only while its sender waits on that socket, and reads none back from a file but the ledger, whose lines are what is trusted, so until confinement (step 8) whatever writes the ledger can forge a report; [Ports and adapters](#ports-and-adapters) says how.
 A report kind is held to a role by `authority::REPORTS`, a table of `team-model` that `reporters` reads: only a builder's session reports a `ticket-done`, a `review-ready`, a `merged-base`, a `pr` or a `gate` ([R:authority.reports.pr], [R:authority.reports.gate]), only a reviewer's a `verdict` ([R:authority.reports.verdict]), any role's a kind whose row is open, such as a `question` or a `blocked`, and no role's a kind no row holds.
 A judgment or a conversation session calls the API with its own token, held to its role's verbs, and no session can give a word.
 
@@ -669,10 +670,11 @@ The capabilities report is what an adapter says it cannot do, so a weaker adapte
 The plan's usage windows are the provider port's, not the harness's.
 
 The guard input contract is the team's own documented format: `tool_name`, `tool_input`, `cwd`, `session_id` and `hook_event_name`, with the role and the task in the environment.
-Each harness's hook entry is an adapter of it; `bin/lib/opencode-guard.js` already renders a bash call into its `tool_name`, `tool_input` and `cwd`, with no role or task.
+Each harness's hook entry is an adapter of it; `bin/lib/opencode-guard/` already renders an OpenCode 2 shell call into its `tool_name`, `tool_input` and `cwd`, with no role or task.
 
-The launch's built-in MCP servers are one table in `team-model`: `team mcp` for every work session, and CodeGraph's read-only server, always loaded, for a planner, builder or reviewer whose worktree holds a built index, both rendered by the adapter's render-config (H264) (H265).
+The launch's built-in MCP servers are one table in `team-model`: `team mcp` for every work session, and CodeGraph's read-only server, always loaded, for a planner, builder or reviewer whose worktree holds a built index, launched as CodeGraph's bundled launcher in the worktree, with its liveness watchdogs off and a 120-second limit on each call, both rendered by the adapter's render-config (H264) (H265).
 The search reminder is the adapter's hook `team hook codegraph-reminder`, which adds a line to a recursive search of an indexed worktree, refuses nothing, and passes on any failure, a stale binary included.
+The consultant's SubagentStop hook is `team hook consult-record`: it reads the hook input and the agent transcript through the adapter, sends `consult_record`, and always exits 0 with nothing on stdout, a failure being one `consult not recorded: <why>` line on stderr.
 `team uptake codegraph`, through the API's `uptake`, counts the sessions' CodeGraph calls from read-transcript's tool calls.
 
 The usage record, `usage/<machine>/<day>.jsonl`, is the neutral form of read-transcript: each harness needs a parser into it, and nothing downstream changes.
@@ -695,7 +697,7 @@ At each poll of the session list, `teamd` tells the live coordinator session "T<
 The notice is built from the ledger's record and carries none of the worker's own text, since it arrives as a turn in the coordinator's session: its id is checked again against the strict shape above, its kind is one of the `report` tool's fourteen, its name is the launch event's for the record's task and session, and `from <name>` is left out when no launch has them; the command is the one that takes a recorded report on, built from the record's id and its `review`.
 At each start on a machine that holds the lease or where no lease is known yet, and otherwise once it takes the lease, the reconciler takes each claim a crash left standing by `team_core::effects::check` of its kind: a `session-send` is sent again when the ledger still owes its notice and is settled `failed` when it does not, and a ledger line naming a kind no `EffectKind` variant names is settled `failed` and logged.
 
-- **Adapters**: `harness-claude-code` now, one process per session; `harness-opencode` once step 5c moves the launch into the engine, one server per task; the gate already runs OpenCode behind `opencode-guard.js`.
+- **Adapters**: `harness-claude-code` now, one process per session; `harness-opencode` once step 5c moves the launch into the engine, one server per task; the gate already runs OpenCode 2 behind `opencode-guard/`.
 - **The fake**: scripted sessions that take a launch, answer a list and replay a transcript.
 - **The contract tests**: every operation, and with them the guard contract (a refusal blocks the call, and a guard that fails or hangs blocks it) and a permission answer reaching its request and no other.
   T737's add: a session's tool calls come in transcript order, its subagents' after and flagged, a session with no transcript is none, and the context at its end is its last usage's sum.
@@ -767,7 +769,7 @@ The first half is built, a service of its own beside `teamd` ([The engine and it
 
 The API has a command side and an event side.
 The command side is typed requests with typed refusals.
-The built verbs are `hello`, `append`, `status` (`teamd`'s own health alone), `sessions`, `report_show`, `uptake`, `report`, the six `lease_*` verbs (`lease_status`, `lease_check`, `lease_take`, `lease_renew`, `lease_release` and `lease_anchor`), `events`, `door_result`, `post`, `conversation_open`, `conversation_archive`, `ask`, `answer_ask`, `read_word`, `log_word`, `list_inbox`, `adopt_inbox`, `post_inbox`, `owe_add`, `owe_done`, `owe_renew`, `notice_judge`, `notice_list`, `uptime_status` and `uptime_run`; `append` and `log_word` carry untyped JSON, which the generated schema cannot hold against a breaking change.
+The built verbs are `hello`, `append`, `status` (`teamd`'s own health alone), `sessions`, `report_show`, `uptake`, `report`, the six `lease_*` verbs (`lease_status`, `lease_check`, `lease_take`, `lease_renew`, `lease_release` and `lease_anchor`), `events`, `door_result`, `post`, `conversation_open`, `conversation_archive`, `ask`, `answer_ask`, `read_word`, `log_word`, `list_inbox`, `adopt_inbox`, `post_inbox`, `owe_add`, `owe_done`, `owe_renew`, `notice_judge`, `notice_list`, `uptime_status`, `uptime_run`, `consult_record`, `consult_list` and `consult_check`; `append` and `log_word` carry untyped JSON, which the generated schema cannot hold against a breaking change.
 The design's other names have a step: `approve_plan` and `withdraw_approval` at step 5b and `give_merge_word` at step 5d are the typed forms that replace `log_word`, `hand_off_lease` is `lease_release` and `lease_take`, built at step 7's phases 1 and 2 and ported in 7b, `answer_permission` and `send_to_session` are step 6's, and the task verbs, which return a task's state, are step 5b's read model views, and of the verbs step 8 needs ([What the kernel cannot hold](#what-the-kernel-cannot-hold)), `stack`, `process_stop` and `ops_record` are step 5c's and `github_get`, `push`, `pr_open`, `pr_edit` and `review_post` are step 5d's.
 The event side is a resumable stream by sequence number, built at step 4 as `GET /v1/events?after=<line>`, Server-Sent Events of two frames: `ledger`, a ledger line with its line number as the frame's id, and `job`, a door job for the door that asked.
 A door job (read a word's source, post, edit, retract, open or archive a conversation) is queued by `teamd`, sent on its door's stream and answered on `door_result`; a job no door takes in time answers its caller unavailable ([ADR 0021](adr/0021-teamd-never-calls-a-door.md)).
@@ -784,6 +786,9 @@ The time a word is bound by is the door's too: a read of a word's source names t
 A bound by a time (`team word read --since <time>`, an ask whose question names no message, a PR's head or a plan's ask) sends no `since`, and neither does a read with no bound.
 A `found` answer with no `since` for a read that named one is a bug, "the door gave no time for message <id>", which a door from before the field gives until it is restarted.
 A door attests only what its own kind can read back, and never grants ([Authority](#authority)).
+An `ask` and a `team_ask` check the question's `Consult:` lines before anything is posted (`teamd`'s `ask_consults`, over `team_model::consult::check`): the writer hands the check its replayed `consulted` and `consult-cited` lines (`consults::Change::Evidence`), `teamd` reads the record files raw and, for a plan ask, the modification times of the plan's files, and any problem refuses the ask with all of them and appends nothing.
+An ask that passes attaches each cited record file once after the `--attach` files and logs a `consult-cited` line for each citation in the batch with `asked` (a `team_ask`'s after its settle); the door sends a `.md` record of UTF-8 text as `text/markdown`, which it sends of no other attachment.
+The check and the append are not one step, so two asks that cite one record for two labels at once could both pass; the next ask to cite it sees both and refuses.
 
 Transport is HTTP and JSON with Server-Sent Events over a Unix socket, with a token per client.
 The API is versioned from its first release (`/v1`), and its generated schema, `crates/team-api/api-v1.schema.json`, is what a check holds against a breaking change: every version `dev` published that the checkout is built on is compared with the generator's output.
@@ -1056,6 +1061,7 @@ Each row names the requirement and the step that builds it, and its note names t
 | 4 | A merge is refused while the PR's own list of steps before the merge word has one not done | Kept: T723, tested by `tests/team-merge.bats` |
 | 4 | An ask for Daniel's OK to run a script stays open until its own answer, never settled by a merge word for a PR its text names | Kept: T733, tested by `tests/team-ask.bats` |
 | 5b | A plan edited after its approval is named when it happens, with the way on: approve it again, or ask Daniel | Paused: T653, with step 2 |
+| 5b | The findings `team queue list --json` makes (`queue-ready`, `queue`, `queue-review-due`) become attention items, with the same texts and next steps | Kept: T843's `queue-review-due`, made in Rust by `team queue list` and passed on by `team-sweep`'s queue relay, tested by `tests/team-queue-review.bats` |
 | 5b | An architecture review is due weekly and when a Rust step lands, as an attention item | Kept: T713's `bin/lib/architecture` and `architecture-due` |
 | 5b | A plan's approval records the sha256 of each ticket file beside `plan.md`'s, `spec.md`'s and `scope.txt`'s, and a done ticket whose file changed since opens an attention item naming it and the tickets it blocks; the engine never undoes a done ticket (T767 Q4) | New |
 | 5b | An event kind the enum does not name is refused at every schema version but the two historical kinds of version 0, which are named (T767 Q19) | New |
@@ -1081,7 +1087,10 @@ Each row names the requirement and the step that builds it, and its note names t
 | 5c | A launch resolves its toolkits' `requires` | T764 ticket 03 |
 | 5c | `need-toolkit` opens an attention item, of the kind 5b builds, that the engine checks first; a built-in server never replaces a toolkit's in silence | T764 ticket 03 |
 | 5c | A worker's CodeGraph index that CodeGraph cannot open (a `codegraph.db` that is no SQLite file) is moved aside, with its `-wal` and `-shm` files, and built again at the session's start | Kept: T852, tested by `tests/codegraph-sync.bats` |
+| 5c | A launch that carries a task's toolkits forward to another role leaves out each one whose manifest's roles do not take that role, saying so; the design toolkit's manifest takes the builder alone | Kept: T874's case in toolkit_refusal and launch_kits, tested by tests/team-worker.bats, tests/team-next.bats and tests/team-next-review.bats |
 | 5c | While a Mac holds the team, the bats suite runs on it each night, since CI runs it on Linux alone, and a night that did not pass is an item on the coordinator's list | Kept: T780's `bin/lib/nightly-suite`; at 5c, whose oracle is a replaced script's bats cases, since it runs effects and waits |
+| 5c | A cgroup's memory use is its working set plus its swap (memory.swap.current), a process's its proportional set size plus its proportional swap; the budget stays a share of RAM, and admission, the stow plan, the learned costs (measure footprint) and the statuses read that use, while the slice's MemoryHigh is held against the working set alone | Kept: T883 |
+| 5c | Every process in the team's slice runs at oom_score_adj 1000, raised by each placement and the heartbeat's sweep, and the gate daemon's unit sets OOMScoreAdjust=1000 | Kept: T883 |
 | 5c, 5d | Every git operation in a task worktree takes the worktree's git directory from the repository's own record, never from the worktree's .git file, and a launch, a hand-off, a slot's reuse and a close refuse a worktree whose .git file names another | Kept: T714 |
 | 5d | Several merges land at once, and the code checkout follows the base only when no merge is landing | Kept: T729 |
 | 5d | A PR the merge queue merges although the checks of its own trial commit failed is said so, naming the failed jobs and their links, in the landing's result and again as the merge run ends, and the coordinator opens a fix task at once | Kept: T749's `merged-over-failure` in `bin/team-land` and `bin/team-merge` |
@@ -1196,7 +1205,7 @@ A row added for a path or a kind the tables lack follows the first line of this 
 | `bin/claude-assistant-read` | `team-core` | `harness` | 6 | Starts and ends the assistant's read session, one production question each |
 | `bin/claude-coordinator` | `team-core` | `harness` | 5c | Starts the coordinator's session, a launch of the judgment kind |
 | `bin/team` | `team-cli` | `api` | 8 | Runs the `team` binary for bash and for the hooks that run `team guard`; goes with the bash |
-| `bin/team-assistant` | `team-core` | `api` | 6 | Hand-offs, items between the assistant and the coordinator |
+| `bin/team-assistant` | `team-core` | `api` | 6 | Hand-offs, items between the assistant and the coordinator; a decision's or research hand-off's consults are checked by `consult_check` |
 | `bin/team-bootstrap` | `team-cli` | `platform` | 8 | A fresh machine |
 | `bin/team-brief` | `team-core` | `vcs` | 5c | Briefs from `templates/` |
 | `bin/team-capacity` | `team-core` | `platform` | 5c | The admission rule of a launch; the limits are Platform's |
@@ -1339,8 +1348,8 @@ A row added for a path or a kind the tables lack follows the first line of this 
 | `bin/lib/lifecycle.json` | `team-model` | `none` | 2 | Generated from team-model's lifecycle table (`teamd generate lifecycle`), held by a drift test |
 | `bin/lib/nightly-suite` | `teamd` | `platform`, `clock` | 5c | The MacBook's nightly bats run and its item |
 | `bin/lib/opencode-gate` | `stays` | `none` | - | The gate's opencode wrapper |
-| `bin/lib/opencode-guard.js` | `harness-opencode` | `harness` | after 5c | A first, partial adapter of the guard input contract (a bash call's `tool_name`, `tool_input` and `cwd`), today the gate's alone |
-| `bin/lib/opencode-probe.mjs` | `harness-opencode` | `harness` | after 5c | The doctor's proof, through the gate's OpenCode on a fake model, that `opencode-guard.js` still refuses a denied call |
+| `bin/lib/opencode-guard/` | `harness-opencode` | `harness` | after 5c | A first, partial adapter of the guard input contract (an OpenCode 2 shell call's `tool_name`, `tool_input` and `cwd`), today the gate's alone |
+| `bin/lib/opencode-probe.mjs` | `harness-opencode` | `harness` | after 5c | The doctor's proof, through the gate's OpenCode 2 on a fake model, that `opencode-guard/` still refuses a denied shell call |
 | `bin/lib/outbound.py` | `retires` | `harness` | 8 | On Linux, where what a session sends out is a known gap; macOS keeps it until its confinement is decided |
 | `bin/lib/platform.sh` | `retires` | `platform` | 8 | Rust needs no GNU tools on macOS |
 | `bin/lib/post-checks` | `team-guard` | `none` | 8 | A worker's post's place and address rules, which `teamd` runs until `team-guard` takes them |
@@ -1399,6 +1408,8 @@ Every kind is a variant of `team-model`'s event enum; the column says what write
 | `ci` | `team-log` | `team-core` | `vcs` |
 | `ci-rerun` | `team-log` | `team-core` | `vcs` |
 | `closed` | `team-close` | `team-core` | `none` |
+| `consult-cited` | `teamd` | `ask` and `consult_check` | `api` |
+| `consulted` | `teamd` | `consult_record` | `harness` |
 | `conversation` | `teamd` | a door through the API | `api` |
 | `denied` | `team-log`, `denial-log`, `content-scan`, `reply-scan`, `teamd` | `team-core`, from the harness adapter's report of a denial or the content scan's refusal of a post | `harness` |
 | `dequeued` | `team-merge` | `team-core` | `vcs` |
@@ -1442,6 +1453,7 @@ Every kind is a variant of `team-model`'s event enum; the column says what write
 | `proposal-opened` | `teamd` | `team queue take` (step 4) | `none` |
 | `proposal-proposed` | `teamd` | `team queue propose` (step 4) | `none` |
 | `question` | `team-log`, `teamd` | a worker's report (step 3) | `none` |
+| `queue-reviewed` | `team` | `team queue review --done` (step 4) | `none` |
 | `queued` | `team-merge` | `team-core` | `vcs` |
 | `ran` | `team-run-approved` | `team-core` | `platform` |
 | `rehome-failed` | `team-resume` | `team-core` | `vcs` |
@@ -1510,6 +1522,7 @@ The config in `bin/lib/` is in the library's table above; this table holds the r
 | `waiting.md` | the team home | `team-core` | `api` | 4 | A projection: the inbox, which `teamd` writes; `waiting.json` is gone, a left one adopted once by `team inbox --adopt` |
 | `tasks/current.md`, `assistant/current.md` | the team home | `team-core` | `none` | 4, 5b | Their asks and owes are requests from step 4; their `next` and `watch` retire with step 5b's attention items |
 | `proposals/` | the team home | `team-core` | `none` | 4 | Write-once body files, each named by the sha256 the ledger's proposal events carry, written by `teamd` alone ([ADR 0030](adr/0030-a-proposals-body-lives-in-a-write-once-file-named-by-its-hash.md)) |
+| `consults/` | the team home | `team-core` | `none` | - | Write-once consult records, each named by the sha256 its `consulted` line carries, written by `teamd` alone |
 | `tasks/queue.md` | the team home | `team-core` | `none` | 4 | A projection: the queue, which `teamd` writes after each proposal event and at each heartbeat mark |
 | `tasks/queued/` | the team home | `team-core` | `none` | 4 | Gone: proposals from step 4; `team queue import`, which the code checkout's follow (`team-merge`, `team-open`, `team-resume`) runs while a file is left, makes each file a proposal and removes it |
 | `machine/secrets.json` | the team home | `team-platform` | `platform` | 8 | Config: `SecretStore`'s manifest |
@@ -1765,5 +1778,6 @@ An id is a hand-off or a task of the team home, with the answer's own label wher
 | T802 | A start, restart or ensure of `teamd`'s service returns once that service's own process answers on its socket, through one wait in the core on both systems | - | [The engine and its processes](#the-engine-and-its-processes) |
 | T809 spec | An act's key is on its ledger line, and a post that may have gone is never posted again | - | [Effects and failure](#effects-and-failure) |
 | T812 spec | An image leaves a fetch's sandbox as raw pixels, and the dependency `png` | - | [ADR 2026-12-14-an-image-leaves-a-fetchs-sandbox-as-raw-pixels](adr/2026-12-14-an-image-leaves-a-fetchs-sandbox-as-raw-pixels.md) |
+| T830 Q1 | The consultant's definition and the consult skill are code, under `claude/`, which `team-config apply` installs with `models.toml`'s model | - | [ADR 2026-12-15-a-recommendation-reaches-daniel-only-with-a-consult](adr/2026-12-15-a-recommendation-reaches-daniel-only-with-a-consult.md) |
 
 <!-- /data: decisions -->

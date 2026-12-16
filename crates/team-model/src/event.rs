@@ -399,6 +399,24 @@ one_of! {
         Design = "design",
         Drop = "drop",
     },
+    ConsultOutcome {
+        Recorded = "recorded",
+        Refused = "refused",
+    },
+    ConsultMode {
+        Choose = "choose",
+        Audit = "audit",
+        Unknown = "unknown",
+    },
+    ConsultMargin {
+        Clear = "clear",
+        Close = "close",
+    },
+    ConsultStronger {
+        Claim = "claim",
+        Negation = "negation",
+        Neither = "neither",
+    },
     HeldCause {
         DanielHold = "daniel-hold",
     },
@@ -1114,6 +1132,10 @@ events! {
         proposal: ProposalId = "proposal",
         note: Option<String> = "note",
     },
+    QueueReviewed = "queue-reviewed" {
+        handoff: Option<String> = "handoff",
+        note: Option<String> = "note",
+    },
     FindingRecorded = "finding-recorded" {
         finding: FindingId = "finding",
         proposal: ProposalId = "proposal",
@@ -1128,6 +1150,26 @@ events! {
     },
     FindingExpired = "finding-expired" {
         finding: FindingId = "finding",
+        note: Option<String> = "note",
+    },
+    Consulted = "consulted" {
+        outcome: ConsultOutcome = "outcome",
+        mode: ConsultMode = "mode",
+        session: String = "session",
+        role: Option<String> = "role",
+        model: Option<String> = "model",
+        agent: Option<String> = "agent",
+        record: Option<BodyHash> = "record",
+        first: Option<String> = "first",
+        margin: Option<ConsultMargin> = "margin",
+        stronger: Option<ConsultStronger> = "stronger",
+        why: Option<String> = "why",
+        note: Option<String> = "note",
+    },
+    ConsultCited = "consult-cited" {
+        record: BodyHash = "record",
+        recommends: String = "recommends",
+        by: String = "by",
         note: Option<String> = "note",
     },
     LedgerAccepted = "ledger-accepted" {

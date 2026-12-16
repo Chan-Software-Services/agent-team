@@ -50,9 +50,10 @@
 # files that exists (tasks/T<n>/plan.md, and the task directory's spec.md and scope.txt; plan_files
 # in bin/lib/team.sh) to its sha256, and scope, scope.txt's non-blank lines, when it exists; it is
 # refused for a by but Daniel or coordinator; Daniel's with no ask or message, an ask the
-# task never logged, or a message that is no Discord id or was sent before the latest asked of
-# that id; the coordinator's with either, or while the approval standing is withdrawn, which
-# only Daniel's approval ends; a plan or scope given, which team-log records itself; a
+# task never logged, an ask that is not a plan ask (plan, plan<n> or plan-<word>), since only a
+# plan ask's text is checked for its consult, or a message that is no Discord id or was sent
+# before the latest asked of that id; the coordinator's with either, or while the approval standing is
+# withdrawn, which only Daniel's approval ends; a plan or scope given, which team-log records itself; a
 # closed task; no tasks/T<n>/plan.md; a task whose opened project has no open worktree that is a
 # directory on this machine, since its spec.md and scope.txt could not be hashed; a scope.txt that
 # lists no path or holds a line that is no clean repository path (a string with no leading /, no .
@@ -410,6 +411,8 @@ if [[ $event == plan-approved ]]; then
       die "Daniel's approval names the ask it answers and their message: team-log $task plan-approved by=Daniel ask=<id> message=<id>"
     asked=$(ledger_jq 'latest_asked($id) | .ts // empty' -r --arg id "${seen[ask]}" <<<"$TASK_EVENTS")
     [[ -n $asked ]] || die "$task logged no asked with id ${seen[ask]}, so the plan approval answers no ask of it"
+    [[ ${seen[ask]} =~ ^plan(-[A-Za-z0-9][A-Za-z0-9._-]*|[0-9]*)$ ]] ||
+      die "${seen[ask]} is not a plan ask (plan, plan<n> or plan-<word>), so the plan was not checked for its consult"
     message=${seen[message]}
     [[ $message =~ ^[1-9][0-9]{0,18}$ ]] || die "message $message is not a Discord id"
     # A Discord id holds the milliseconds since 2015-01-01 above its low 22 bits.
