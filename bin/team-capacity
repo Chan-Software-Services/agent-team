@@ -20,7 +20,8 @@
 #          ~/.config/systemd/user/agent-team.slice (a description, no limits), and for each gate
 #          daemon unit no-mistakes wrote there, no-mistakes-daemon-<hash>.service, a drop-in
 #          no-mistakes-daemon-<hash>.service.d/agent-team.conf holding Slice=agent-team.slice, so
-#          every gate run is the team's, and, when this checkout's bin/lib/worker-login names the
+#          every gate run is the team's, and OOMScoreAdjust=1000, so the kernel kills a gate run
+#          before a desktop app, and, when this checkout's bin/lib/worker-login names the
 #          worker login and it is usable here, Environment="GH_CONFIG_DIR=<its gh directory>"
 #          "GH_TOKEN=" "GITHUB_TOKEN=", so the gate pushes and opens its pull requests on it
 #          whatever token the user manager holds; then systemctl --user daemon-reload
@@ -63,7 +64,14 @@
 #          a refusal of which fails as any other call's. A session already in either scope is
 #          left. Each placed and left session is one line on stdout (with
 #          --quiet, the heartbeat's, only each placed one), each one it cannot place one line on
-#          stderr, and the others are still placed; exit 1 when any failed.
+#          stderr, and the others are still placed; exit 1 when any failed. In every form, last,
+#          it raises the OOM priority of each process whose cgroup is under agent-team.slice, the
+#          ones just placed and the ones already there (a heavy run's, a restarted session's), to
+#          the kernel's highest, oom_score_adj 1000, so it kills a team process before a desktop
+#          app; a process already at 1000 is left, and "raised <n> team process(es) to OOM
+#          priority 1000" is one stdout line unless --quiet or n is 0. A process that ended
+#          meanwhile, or has no oom_score_adj to read, is skipped, any other refusal is one line
+#          on stderr, and neither changes the exit status. macOS has no cgroups, so nothing is raised.
 # check    What the doctor's resources line says, as {os, backend (systemd on Linux, macos on
 #          macOS), verdict (PASS, WARN or FAIL), reason, fix, problems: [{verdict, reason, fix}]}
 #          with --json, else the line "<verdict> <reason>" and "; fix: <fix>" when there is one,
@@ -79,7 +87,10 @@
 #          daemon is outside the slice or on another GitHub login than its drop-in names (its
 #          restart waits on its pipeline), the session list cannot be
 #          read, a live team session runs outside its task's slice (fixed by team-capacity
-#          place), or, with the slice installed, the limits team-level last applied
+#          place), a process in agent-team.slice runs below oom_score_adj 1000 ("<n> team
+#          process(es) in agent-team.slice run below the team's OOM priority 1000 (the lowest at
+#          <value>)", also fixed by team-capacity place), or, with the slice installed, the
+#          limits team-level last applied
 #          (~/.local/state/agent-team/level/applied.json) are missing or another mode and level's
 #          than the record's, or the slice's CPUQuota is not theirs (each fixed by team-level
 #          apply). On any OS it WARNs on what the task slots left, which nothing reads since levels
@@ -507,6 +518,9 @@ HEAVY_LOCK=$HOME/.local/state/agent-team/heavy.lock
 HEAVY_HOLDER_FORM='^(.*) \(pid ([0-9]+)(, (T[0-9]+))?\) since '
 SLICE=agent-team.slice
 DROP_IN=agent-team.conf
+# The oom_score_adj every process in the team's slice runs at: the kernel's highest OOM priority,
+# so it kills a team process before a desktop app.
+OOM_ADJ=1000
 uid=$(id -u)
 
 case $(uname -s) in
@@ -551,7 +565,7 @@ gate_login() {
 # each assignment in double quotes as systemd reads them, so a blank in the home path is kept.
 drop_in() {
   local pair quoted words=()
-  printf '%s\n' '# team-capacity install: every gate run in the team'\''s slice.' '[Service]' "Slice=$SLICE"
+  printf '%s\n' '# team-capacity install: every gate run in the team'\''s slice.' '[Service]' "Slice=$SLICE" "OOMScoreAdjust=$OOM_ADJ"
   [[ -n $GATE_LOGIN_DIR ]] || return 0
   while IFS= read -r pair; do
     quoted=${pair//\\/\\\\}
@@ -815,6 +829,38 @@ place_id() {
   place_one "$sid" "$name" "$pid" "$deadline"
 }
 
+# The team's processes below the OOM priority, one "<pid><TAB><oom_score_adj>" per line: each
+# process whose cgroup is inside the team's slice and whose oom_score_adj reads as a number under
+# OOM_ADJ. One that is gone, or whose cgroup or oom_score_adj cannot be read, is no one's.
+low_oom_processes() {
+  local dir pid line adj
+  for dir in "$ROOT"/proc/[0-9]*; do
+    pid=${dir##*/}
+    { read -r line <"$dir/cgroup"; } 2>/dev/null || continue
+    in_team_slice "${line#0::}/" || continue
+    { read -r adj <"$dir/oom_score_adj"; } 2>/dev/null || continue
+    [[ $adj =~ ^-?[0-9]+$ ]] || continue
+    ((adj < OOM_ADJ)) && printf '%s\t%s\n' "$pid" "$adj"
+  done
+  return 0
+}
+
+# Raise every process in the team's slice to OOM_ADJ, as the kernel lets a user raise their own
+# processes' value; says how many unless quiet. A process that ended meanwhile is skipped, any
+# other refusal is one stderr line, and neither changes the exit status.
+raise_oom() {
+  local pid adj raised=0 err
+  while IFS=$'\t' read -r pid adj; do
+    if err=$({ printf '%s\n' "$OOM_ADJ" >"$ROOT/proc/$pid/oom_score_adj"; } 2>&1); then
+      raised=$((raised + 1))
+    elif [[ -d $ROOT/proc/$pid ]]; then
+      echo "team-capacity: could not raise the OOM priority of $pid: ${err##*: }" >&2
+    fi
+  done < <(low_oom_processes)
+  ((quiet || raised == 0)) || echo "raised $raised team process(es) to OOM priority $OOM_ADJ"
+  return 0
+}
+
 place() {
   local failed=0 id name pid
   if [[ $os == macos ]]; then
@@ -824,17 +870,18 @@ place() {
   live_sessions
   if ((${#ids[@]})); then
     for id in "${ids[@]}"; do place_id "$id" || failed=1; done
-    return "$failed"
+  else
+    while IFS=$'\t' read -r id name pid; do
+      place_one "$id" "$name" "$pid" '' || failed=1
+    done < <(team_sessions)
   fi
-  while IFS=$'\t' read -r id name pid; do
-    place_one "$id" "$name" "$pid" '' || failed=1
-  done < <(team_sessions)
+  raise_oom
   return "$failed"
 }
 
 # The doctor's resources line, as the header's check says.
 check() {
-  local problems=() notes=() out controllers file unit placed=0 id name pid cgroup manager=1 shown=() list
+  local problems=() notes=() out controllers file unit placed=0 id name pid cgroup manager=1 shown=() list low
   problem() { problems+=("$(jq -cn --arg v "$1" --arg r "$2" --arg f "${3:-}" '{verdict: $v, reason: $r, fix: $f}')"); }
   if [[ $os == linux ]]; then
     if ! out=$(systemctl --user show -P Version 2>&1); then
@@ -881,6 +928,10 @@ check() {
           problem WARN "$name $id runs outside agent-team-${name%%-*}.slice" "team-capacity place"
         fi
       done < <(team_sessions)
+    fi
+    low=$(low_oom_processes | sort -t $'\t' -k2,2n | awk -F'\t' 'NR == 1 { lowest = $2 } END { if (NR) print NR, lowest }')
+    if [[ -n $low ]]; then
+      problem WARN "${low%% *} team process(es) in $SLICE run below the team's OOM priority $OOM_ADJ (the lowest at ${low##* })" "team-capacity place"
     fi
   fi
   level_problems "$manager"

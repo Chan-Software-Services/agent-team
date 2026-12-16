@@ -140,7 +140,8 @@ restarted the gate's daemon no-mistakes-daemon-60757c3c.service into agent-team.
   run ! grep -qE '^(CPUQuota|MemoryHigh|MemoryMax)=' "$UNITS/agent-team.slice"
   assert_equal "$(cat "$UNITS/no-mistakes-daemon-60757c3c.service.d/agent-team.conf")" "# team-capacity install: every gate run in the team's slice.
 [Service]
-Slice=agent-team.slice"
+Slice=agent-team.slice
+OOMScoreAdjust=1000"
   assert_equal "$(stub_calls systemctl | jq -c 'select(.[1] == "daemon-reload")')" '["--user","daemon-reload"]'
   # Only the running daemon restarts: the stopped one starts in the slice when it next starts.
   assert_equal "$(stub_calls no-mistakes)" '["daemon","restart"]'
@@ -216,10 +217,11 @@ echo "daemon restarted"
 EOF
 }
 
-# The drop-in as install wrote it before the worker login, byte for byte.
-TODAYS_DROP_IN="# team-capacity install: every gate run in the team's slice.
+# The drop-in as install writes it without the worker login, byte for byte.
+DROP_IN_NO_LOGIN="# team-capacity install: every gate run in the team's slice.
 [Service]
 Slice=agent-team.slice
+OOMScoreAdjust=1000
 "
 
 @test "install with the worker login on names its gh directory in the drop-in, restarts an idle daemon already in the slice onto it, and a second install changes nothing" {
@@ -238,6 +240,7 @@ restarted the gate's daemon no-mistakes-daemon-60757c3c.service onto the worker 
   assert_equal "$(cat "$UNITS/no-mistakes-daemon-60757c3c.service.d/agent-team.conf")" "# team-capacity install: every gate run in the team's slice.
 [Service]
 Slice=agent-team.slice
+OOMScoreAdjust=1000
 Environment=\"GH_CONFIG_DIR=$HOME/.config/agent-team/gh-worker\" \"GH_TOKEN=\" \"GITHUB_TOKEN=\""
   assert_equal "$(tr '\0' '\n' <"$TEAM_CGROUP_ROOT/proc/701/environ" | grep '^GH_CONFIG_DIR=')" "GH_CONFIG_DIR=$HOME/.config/agent-team/gh-worker"
   assert_equal "$(stub_calls no-mistakes)" '["daemon","restart"]'
@@ -323,7 +326,7 @@ reloaded the user manager"
 wrote ~/.config/systemd/user/agent-team.slice
 wrote ~/.config/systemd/user/no-mistakes-daemon-60757c3c.service.d/agent-team.conf
 reloaded the user manager"
-  cmp <(printf '%s' "$TODAYS_DROP_IN") "$UNITS/no-mistakes-daemon-60757c3c.service.d/agent-team.conf"
+  cmp <(printf '%s' "$DROP_IN_NO_LOGIN") "$UNITS/no-mistakes-daemon-60757c3c.service.d/agent-team.conf"
   level_applied manual full 1080
   run_bin -0 team-capacity check
   assert_equal "$output" "PASS manual, full (90%): no reading of the machine's load yet, so no budget; systemd backend: agent-team.slice holds the team, 0 live team sessions in it; the gate's daemon stays on the machine's own GitHub login: ~/.config/agent-team/gh-worker/hosts.yml is mode 644, not 600"
@@ -349,7 +352,7 @@ agent-team.slice and the gate's drop-ins are installed, and the gate's daemon ru
   worker_login_off
   gate_daemon 0000aaaa inactive
   run_bin -0 team-capacity install
-  cmp <(printf '%s' "$TODAYS_DROP_IN") "$UNITS/no-mistakes-daemon-0000aaaa.service.d/agent-team.conf"
+  cmp <(printf '%s' "$DROP_IN_NO_LOGIN") "$UNITS/no-mistakes-daemon-0000aaaa.service.d/agent-team.conf"
 
   worker_login_on
   gate_daemon 60757c3c active "$(user_cgroup no-mistakes-daemon-60757c3c.service agent-team.slice)"
@@ -362,7 +365,7 @@ agent-team.slice and the gate's drop-ins are installed, and the gate's daemon ru
 wrote ~/.config/systemd/user/no-mistakes-daemon-60757c3c.service.d/agent-team.conf
 reloaded the user manager
 restarted the gate's daemon no-mistakes-daemon-60757c3c.service onto the machine's own GitHub login (no pipeline was running)"
-  cmp <(printf '%s' "$TODAYS_DROP_IN") "$UNITS/no-mistakes-daemon-60757c3c.service.d/agent-team.conf"
+  cmp <(printf '%s' "$DROP_IN_NO_LOGIN") "$UNITS/no-mistakes-daemon-60757c3c.service.d/agent-team.conf"
   assert_equal "$(tr '\0' '\n' <"$TEAM_CGROUP_ROOT/proc/702/environ" | grep -c '^GH_CONFIG_DIR=')" 0
 }
 
