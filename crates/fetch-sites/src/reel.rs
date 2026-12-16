@@ -4,7 +4,7 @@ use std::time::Duration;
 
 use serde_json::Value;
 use team_clock::Clock;
-use team_fetch::failure::Failure;
+use team_fetch::failure::{ChromeWas, Failure};
 use team_fetch::fetcher::{Capability, Fetcher};
 use team_fetch::link::{Host, Kind, Link, Place};
 use team_fetch::record::Fetched;
@@ -136,14 +136,18 @@ fn reel_shared(
     if let Some(link) = redirected.as_ref().and_then(|link| resolved(link, &host)) {
         return link;
     }
-    let browsed = chrome.and_then(|chrome| browse(chrome, share, runs).transpose());
-    if let Some(link) = browsed.transpose()?.and_then(|link| resolved(&link, &host)) {
+    let Some(chrome) = chrome else {
+        return Err(Failure::ShareNotResolved {
+            host,
+            chrome: ChromeWas::Missing,
+        });
+    };
+    if let Some(link) = browse(chrome, share, runs)?.and_then(|link| resolved(&link, &host)) {
         return link;
     }
-    Err(Failure::NoUsableAnswer {
+    Err(Failure::ShareNotResolved {
         host,
-        tool: curl::NAME,
-        code: 0,
+        chrome: ChromeWas::NoReel,
     })
 }
 

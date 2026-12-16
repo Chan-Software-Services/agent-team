@@ -12,6 +12,12 @@ pub struct Tool {
     pub installable: bool,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ChromeWas {
+    Missing,
+    NoReel,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Failure {
     NotALink,
@@ -54,6 +60,10 @@ pub enum Failure {
         tool: &'static str,
         code: i32,
     },
+    ShareNotResolved {
+        host: Host,
+        chrome: ChromeWas,
+    },
     NothingReadable,
 }
 
@@ -75,6 +85,7 @@ impl Failure {
             | Failure::NoSandboxHere { .. }
             | Failure::TookTooLong { .. }
             | Failure::NoUsableAnswer { .. }
+            | Failure::ShareNotResolved { .. }
             | Failure::NothingReadable => DoorReason::FetchUnavailable(words),
         }
     }
@@ -94,7 +105,7 @@ impl Failure {
             Failure::LocalError { .. } => "local_error",
             Failure::NoSandboxHere { .. } => "no_sandbox_here",
             Failure::TookTooLong { .. } => "took_too_long",
-            Failure::NoUsableAnswer { .. } => "no_usable_answer",
+            Failure::NoUsableAnswer { .. } | Failure::ShareNotResolved { .. } => "no_usable_answer",
             Failure::NothingReadable => "nothing_readable",
         }
     }
@@ -164,6 +175,15 @@ impl fmt::Display for Failure {
                     formatter,
                     "{host} gave no usable answer ({tool} exited {code})"
                 )
+            }
+            Failure::ShareNotResolved { host, chrome } => {
+                write!(formatter, "{host} gave no usable answer (curl exited 0)")?;
+                formatter.write_str(match chrome {
+                    ChromeWas::Missing => {
+                        ", and Chrome is not installed here, so the share link could not be resolved"
+                    }
+                    ChromeWas::NoReel => ", and Chrome gave no reel address for it",
+                })
             }
             Failure::NothingReadable => {
                 formatter.write_str("nothing readable was found at this link")

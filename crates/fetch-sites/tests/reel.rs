@@ -20,7 +20,7 @@ use fetch_sites::stage::{Ending, Ran, Runner, Stage};
 use serde_json::{Value, json};
 use team_clock::{Clock, FakeClock, Timestamp};
 use team_fetch::contract::{HOSTILE_TEXT, HOSTILE_TITLE, Scene, Subject};
-use team_fetch::failure::{Failure, Tool};
+use team_fetch::failure::{ChromeWas, Failure, Tool};
 use team_fetch::fetcher::{Capability, Fetcher};
 use team_fetch::link::{Host, Kind, Link};
 use team_fetch::record::Fetched;
@@ -948,11 +948,10 @@ fn sharing(address: &str) -> Recorded {
     ))
 }
 
-fn no_usable_answer() -> Failure {
-    Failure::NoUsableAnswer {
+fn not_resolved(chrome: ChromeWas) -> Failure {
+    Failure::ShareNotResolved {
         host: instagram(),
-        tool: "curl",
-        code: 0,
+        chrome,
     }
 }
 
@@ -1102,7 +1101,7 @@ fn a_walls_or_failures_redirect_never_starts_chrome() {
 }
 
 #[test]
-fn a_chrome_that_resolves_nothing_ends_with_the_curl_answer_as_before() {
+fn a_chrome_that_resolves_nothing_ends_with_the_same_exit_and_says_so() {
     let elsewhere = sharing("https://example.org/someone/reel/Cinvented01/");
     let a_share = sharing(SHARE);
     let no_meta = browsed("");
@@ -1119,7 +1118,10 @@ fn a_chrome_that_resolves_nothing_ends_with_the_curl_answer_as_before() {
     for chrome in chromes {
         let visit = Visit::new([leading_to(200, ""), chrome]);
 
-        assert_eq!(visit.fetch(SHARE).unwrap_err(), no_usable_answer());
+        assert_eq!(
+            visit.fetch(SHARE).unwrap_err(),
+            not_resolved(ChromeWas::NoReel)
+        );
         assert_eq!(programs(&visit.stages()), ["curl", "google-chrome"]);
     }
     let without = Visit::on(
@@ -1127,7 +1129,10 @@ fn a_chrome_that_resolves_nothing_ends_with_the_curl_answer_as_before() {
         [leading_to(200, "")],
     );
 
-    assert_eq!(without.fetch(SHARE).unwrap_err(), no_usable_answer());
+    assert_eq!(
+        without.fetch(SHARE).unwrap_err(),
+        not_resolved(ChromeWas::Missing)
+    );
     assert_eq!(programs(&without.stages()), ["curl"]);
 }
 

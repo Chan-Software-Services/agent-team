@@ -1,6 +1,6 @@
 #![cfg(test)]
 
-use team_fetch::failure::{Failure, Tool};
+use team_fetch::failure::{ChromeWas, Failure, Tool};
 use team_fetch::link::{Host, Kind};
 use team_fetch::text::Line;
 use team_model::error::{Class, DoorReason, Error, Reason};
@@ -112,6 +112,20 @@ fn each_failure_says_its_sentence_in_its_class() {
             "example.org gave no usable answer (yt-dlp exited 1)",
         ),
         (
+            Failure::ShareNotResolved {
+                host: host(),
+                chrome: ChromeWas::Missing,
+            },
+            "example.org gave no usable answer (curl exited 0), and Chrome is not installed here, so the share link could not be resolved",
+        ),
+        (
+            Failure::ShareNotResolved {
+                host: host(),
+                chrome: ChromeWas::NoReel,
+            },
+            "example.org gave no usable answer (curl exited 0), and Chrome gave no reel address for it",
+        ),
+        (
             Failure::NothingReadable,
             "nothing readable was found at this link",
         ),
@@ -181,6 +195,13 @@ fn each_failure_has_its_own_name_for_the_log() {
                 host: host(),
                 tool: "yt-dlp",
                 code: 1,
+            },
+            "no_usable_answer",
+        ),
+        (
+            Failure::ShareNotResolved {
+                host: host(),
+                chrome: ChromeWas::Missing,
             },
             "no_usable_answer",
         ),
