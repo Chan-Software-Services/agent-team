@@ -340,7 +340,7 @@ impl ActKey {
             fields.remove("ts");
         }
         let digest = sha256_hex(sorted(&line).to_string().as_bytes());
-        ActKey(format!("{word}/{}", &digest[..12]))
+        ActKey(format!("{word}/{digest:.12}"))
     }
 
     #[must_use]
