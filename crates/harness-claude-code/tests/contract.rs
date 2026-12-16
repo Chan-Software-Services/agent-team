@@ -503,6 +503,23 @@ fn a_subagent_that_finished_takes_its_background_call_with_it_and_one_that_only_
     assert_eq!(commands(&running_calls(&other, &subagent)), [Some("make")]);
 }
 
+#[test]
+fn a_subagent_continued_after_it_completed_has_its_later_calls_running() {
+    let own = [
+        started_call("toolu_1", "Agent", &json!({"prompt": "do it"})),
+        agent_result("toolu_1", "completed", "a1"),
+    ];
+    let mut later = background_call("toolu_9", "make");
+    later["timestamp"] = json!("2026-12-10T01:05:00.000Z");
+    let subagent = [
+        background_call("toolu_8", "earlier"),
+        background_result("toolu_8", "b8"),
+        later,
+        background_result("toolu_9", "b9"),
+    ];
+    assert_eq!(commands(&running_calls(&own, &subagent)), [Some("make")]);
+}
+
 fn unread(path: &Path, failure: &Error) {
     assert_eq!(failure.class, Class::Unavailable, "{failure}");
     let Reason::Platform(PlatformReason::PathUnavailable {

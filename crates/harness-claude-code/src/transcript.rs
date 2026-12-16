@@ -63,7 +63,7 @@ struct Calls {
     call_of_task: BTreeMap<String, String>,
     stopped_tasks: BTreeMap<String, String>,
     ended: BTreeSet<String>,
-    ended_agents: BTreeSet<String>,
+    ended_agents: BTreeMap<String, f64>,
 }
 
 impl Calls {
@@ -344,7 +344,13 @@ fn read_line(raw: &[u8], started: f64, agent: Option<&str>, calls: &mut Calls) {
                 if field("status").and_then(Value::as_str) == Some("completed")
                     && let Some(agent) = field("agentId").and_then(Value::as_str)
                 {
-                    calls.ended_agents.insert(agent.to_owned());
+                    let stamp = line
+                        .get("timestamp")
+                        .and_then(Value::as_str)
+                        .and_then(epoch_seconds)
+                        .unwrap_or(f64::INFINITY);
+                    let latest = calls.ended_agents.entry(agent.to_owned()).or_insert(stamp);
+                    *latest = latest.max(stamp);
                 }
                 if let Some(task) = field("task_id").and_then(Value::as_str) {
                     calls.stopped_tasks.insert(id.clone(), task.to_owned());
@@ -639,7 +645,8 @@ pub fn activity(
         .filter(|(_, call)| {
             call.agent
                 .as_ref()
-                .is_none_or(|agent| !ended_agents.contains(agent))
+                .and_then(|agent| ended_agents.get(agent))
+                .is_none_or(|ended_at| call.at > *ended_at)
         })
         .collect();
     running.sort_by(|(_, one), (_, other)| one.at.total_cmp(&other.at));
