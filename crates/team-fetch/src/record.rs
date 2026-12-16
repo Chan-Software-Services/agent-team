@@ -3,7 +3,7 @@ use std::collections::BTreeMap;
 use std::fmt;
 use std::path::PathBuf;
 
-use serde::ser::SerializeStruct;
+use serde::ser::{SerializeMap, SerializeStruct};
 use serde::{Serialize, Serializer};
 use team_model::ids::Ts;
 
@@ -12,6 +12,7 @@ use crate::moment::Moment;
 use crate::text::{Line, Text};
 
 pub const VERSION: u32 = 1;
+pub const MOST_PICTURES: usize = 20;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum NoTranscript {
@@ -34,7 +35,8 @@ pub enum Missing {
     Body,
     Subscribers,
     Cut,
-    Pictures(usize),
+    Pictures { unread: usize, of: usize },
+    PictureLimit(usize),
     Frame { at: Moment, why: NotSeen },
 }
 
@@ -47,7 +49,8 @@ impl Missing {
             Missing::Body => "body",
             Missing::Subscribers => "subscribers",
             Missing::Cut => "cut",
-            Missing::Pictures(_) => "pictures",
+            Missing::Pictures { .. } => "pictures",
+            Missing::PictureLimit(_) => "picture_limit",
             Missing::Frame { .. } => "frame",
         }
     }
@@ -71,9 +74,22 @@ impl Missing {
             Missing::Body => "only the abstract could be had",
             Missing::Subscribers => "the site says the full text is for subscribers",
             Missing::Cut => "the text was cut at 400,000 characters",
-            Missing::Pictures(1) => "the post's picture was not read",
-            Missing::Pictures(count) => {
-                return Cow::Owned(format!("the post's {count} pictures were not read"));
+            Missing::Pictures { unread: 1, of: 1 } => "the post's picture was not read",
+            Missing::Pictures { unread, of } if unread == of => {
+                return Cow::Owned(format!("the post's {of} pictures were not read"));
+            }
+            Missing::Pictures { unread: 1, of } => {
+                return Cow::Owned(format!("1 of the post's {of} pictures was not read"));
+            }
+            Missing::Pictures { unread, of } => {
+                return Cow::Owned(format!(
+                    "{unread} of the post's {of} pictures were not read"
+                ));
+            }
+            Missing::PictureLimit(count) => {
+                return Cow::Owned(format!(
+                    "the post has {count} pictures, and only the first {MOST_PICTURES} are read"
+                ));
             }
             Missing::Frame { at, why } => {
                 let why = match why {
@@ -101,17 +117,29 @@ impl Serialize for Missing {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Shows {
-    #[serde(rename = "at")]
     At(Moment),
+    Picture { place: usize, of: usize },
 }
 
 impl fmt::Display for Shows {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Shows::At(at) => write!(formatter, "frame at {at}"),
+            Shows::Picture { place, of } => write!(formatter, "picture {place} of {of}"),
         }
+    }
+}
+
+impl Serialize for Shows {
+    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        let mut shows = serializer.serialize_map(Some(1))?;
+        match self {
+            Shows::At(at) => shows.serialize_entry("at", at)?,
+            Shows::Picture { place, .. } => shows.serialize_entry("picture", place)?,
+        }
+        shows.end()
     }
 }
 

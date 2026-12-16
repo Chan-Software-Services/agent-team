@@ -363,7 +363,8 @@
 # A planner, builder, reviewer or topic session runs on the worker login when bin/lib/worker-login
 # names one: its settings' env takes worker_login_env's variables, and the launch refuses (exit 1)
 # before the lease is checked when that login is not on this machine or the constant is malformed;
-# ops gets neither.
+# ops gets neither, but an ops launch for a task other than T0 meets a malformed constant at its
+# lease check, since the lease reads the constant through the records login and refuses it.
 # Refused, exit 1, before it reads or changes anything: a worker session (an AGENT_TEAM_ROLE but
 # coordinator; worker_refusal in bin/lib/team.sh), in every form; --help still answers.
 set -euo pipefail

@@ -167,7 +167,9 @@ pub fn a_look_gives_images_or_fails_and_a_kind_with_no_video_refuses_it<S: Subje
                 );
                 assert!(fetched.images.len() <= 2);
                 for image in &fetched.images {
-                    let Shows::At(at) = image.shows;
+                    let Shows::At(at) = image.shows else {
+                        panic!("a frame shows its moment, not {}", image.shows);
+                    };
                     assert!(matches!(at.second(), 1 | 2), "{at}");
                     assert!(!image.png.is_empty());
                 }

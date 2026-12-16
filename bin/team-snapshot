@@ -34,7 +34,7 @@
 # pr list for each project in projects.toml (the first 100). What waits on Daniel is teamd's
 # inbox (team inbox --json), ranked by what each answer unblocks: the text
 # shows "Waiting on Daniel (<n>), ranked by what each answer unblocks:" and its first five items'
-# lines, then "and <k> more in waiting.md" when there are more, or "Waiting on Daniel: nothing",
+# lines, then "and <k> more: team inbox --lines" when there are more, or "Waiting on Daniel: nothing",
 # then each reply owed to Daniel as "Owed you: <its text>". With an inbox it cannot read ("Waiting
 # on Daniel unreadable: <why>"), it shows the pending asks instead, the open tasks'
 # asks with no answer, with their text. Current items are the lines of the team home's

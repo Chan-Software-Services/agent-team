@@ -1,12 +1,13 @@
 #!/usr/bin/env bats
 # tests/fetch-live, dry-run on a stub team: the links it fetches and the frames and changes it asks
-# for, in order, the PASS or FAIL it gives each of the stub's answers, that it prints no fetched text,
+# for, in order, the photo post whose pictures it reads, the PASS or FAIL it gives each of the stub's answers, that it prints no fetched text,
 # no given link, no time's words and no image's path, and what it refuses. The real check reads real
 # links, which only the coordinator runs.
 load helpers/common
 
 TEST_REEL=https://www.instagram.com/reel/Chunk8-jurw/
 GIVEN=https://www.instagram.com/reel/Cspeech0001/
+PHOTOS=https://www.instagram.com/p/Cphotos0001/
 PAGE=https://blog.rust-lang.org/2015/05/15/Rust-1.0.html
 PREPRINT=https://arxiv.org/abs/1706.03762
 DOI=https://doi.org/10.1038/nature14539
@@ -17,6 +18,10 @@ NO_SOUND="no transcript: the site gave no sound, so this is the caption alone"
 NO_BODY="only the abstract could be had"
 NO_SPEECH="no speech was found in the audio"
 NOT_READ="no frame at 0:07: it could not be read"
+ONE_UNREAD="1 of the post's 3 pictures was not read"
+NONE_READ="the post's 3 pictures were not read"
+CUT_AT_20="the post has 21 pictures, and only the first 20 are read"
+NO_PHOTO_POST="fetch-live: no photo post was given, so no post's pictures were checked"
 TIMED=$'Transcript:\n0:02 SECRET speech\n0:04 SECRET more\n0:07 SECRET last'
 
 # The stub team answers team fetch <link> [--at <times> | --changes] --json from ANSWERS, by the
@@ -43,6 +48,7 @@ SH
   fetched Cspeech0001 reel "yt-dlp audio" "[]" "$TIMED"
   fetched Cspeech0001-at reel "yt-dlp frames" "[]" $'Frames at:\n0:02\n0:07' png png
   fetched Cspeech0001-changes reel "yt-dlp changes" "[]" $'The picture changes at:\n0:00\n0:03'
+  fetched Cphotos0001 reel "yt-dlp pictures" "[]" "SECRET caption" png png png
   fetched Rust-1.0.html web Chrome "[]" "$(printf 'SECRET%.0s ' {1..100})"
   fetched 1706.03762 paper arxiv.org "[]" "$(printf 'SECRET%.0s ' {1..100})"
   fetched nature14539 paper doi.org "[\"$NO_BODY\"]" "$(printf 'SECRET%.0s ' {1..100})"
@@ -56,7 +62,8 @@ SH
 
 # The stub's fetch of <name> works: fetched <name> <kind> <source> <missing sentences, JSON> <text>
 # [<image>...], each image a file of the record's images: png, a PNG's signature and more, or else
-# that text.
+# that text; an image is a post's picture by its place when the source is yt-dlp pictures, else a
+# frame.
 fetched() {
   local name=$1 kind=$2 source=$3 missing=$4 text=$5 image number=0 images=()
   shift 5
@@ -72,8 +79,10 @@ fetched() {
     --argjson missing "$missing" '{version: 1, kind: $kind, title: "SECRET title", text_file: $file,
       source: $source, missing: [$missing[] | {name: (if startswith("only the abstract") then "body"
         elif startswith("no speech") then "speech" elif startswith("no frame") then "frame"
-        else "transcript" end), sentence: .}],
-      images: [$ARGS.positional[] | {file: ., at: "0:02"}]}' --args "${images[@]}" >"$ANSWERS/$name.json"
+        elif test("pictures? (was|were) not read") then "pictures"
+        elif startswith("the post has") then "picture_limit" else "transcript" end), sentence: .}],
+      images: [$ARGS.positional | to_entries[] | if $source == "yt-dlp pictures"
+        then {file: .value, picture: (.key + 1)} else {file: .value, at: "0:02"} end]}' --args "${images[@]}" >"$ANSWERS/$name.json"
 }
 
 # The stub's fetch of <name> fails: fails <name> <exit status> <stderr>
@@ -89,6 +98,7 @@ all_pass() {
 PASS the given reel: fetched with a transcript with a time on each line
 PASS the given reel's frames: fetched with two frames as PNG images
 PASS the given reel's changes: fetched with a time the picture changes at
+PASS the given photo post: fetched with every picture as a PNG image
 PASS the Rust blog's page: fetched with its text
 PASS the arXiv paper: fetched with its whole text
 PASS the journal's paper: fetched with its abstract; $NO_BODY
@@ -101,14 +111,15 @@ PASS http://192.168.1.1/: refused as a private address"
 }
 
 @test "with every link answered as it should be, it prints one PASS line each, with no fetched text, no given link, no time's words and no image's path, and exits 0" {
-  run -0 --separate-stderr "$live" "$GIVEN"
+  run -0 --separate-stderr "$live" "$GIVEN" "$PHOTOS"
   assert_equal "$stderr" ""
   assert_equal "$output" "$(all_pass)"
-  [[ $output != *SECRET* && $output != *"$ANSWERS"* && $output != *Cspeech0001* ]]
+  [[ $output != *SECRET* && $output != *"$ANSWERS"* && $output != *Cspeech0001* && $output != *Cphotos0001* ]]
   assert_equal "$(stub_calls team)" "[\"fetch\",\"$TEST_REEL\",\"--json\"]
 [\"fetch\",\"$GIVEN\",\"--json\"]
 [\"fetch\",\"$GIVEN\",\"--at\",\"0:02,0:07\",\"--json\"]
 [\"fetch\",\"$GIVEN\",\"--changes\",\"--json\"]
+[\"fetch\",\"$PHOTOS\",\"--json\"]
 [\"fetch\",\"$PAGE\",\"--json\"]
 [\"fetch\",\"$PREPRINT\",\"--json\"]
 [\"fetch\",\"$DOI\",\"--json\"]
@@ -123,7 +134,8 @@ PASS http://192.168.1.1/: refused as a private address"
 @test "the test reel passes on its caption with sound too, and with no reel given it says no transcript, frame or change was checked" {
   fetched Chunk8-jurw reel "yt-dlp audio" "[]" $'SECRET caption\n\nTranscript:\n0:01 SECRET speech'
   run -0 --separate-stderr "$live"
-  assert_equal "$stderr" "fetch-live: no reel with speech was given, so no transcript, frame or change of one was checked"
+  assert_equal "$stderr" "fetch-live: no reel with speech was given, so no transcript, frame or change of one was checked
+$NO_PHOTO_POST"
   assert_equal "$output" "PASS yt-dlp's test reel: fetched with its caption
 PASS the Rust blog's page: fetched with its text
 PASS the arXiv paper: fetched with its whole text
@@ -135,6 +147,43 @@ PASS the login page: refused as a login
 PASS http://127.0.0.1/: refused as a private address
 PASS http://192.168.1.1/: refused as a private address"
   [[ $(stub_calls team) != *--changes* && $(grep -c -- --at <<<"$(stub_calls team)") -eq 1 ]]
+  [[ $(stub_calls team) != *Cphotos0001* ]]
+  fetched Chunk8-jurw reel "yt-dlp caption" "[\"$NO_SOUND\"]" "SECRET caption"
+  run -0 --separate-stderr "$live" "$GIVEN"
+  assert_equal "$stderr" "$NO_PHOTO_POST"
+  assert_equal "$output" "$(all_pass | grep -v 'the given photo post')"
+  [[ $(stub_calls team) != *Cphotos0001* ]]
+}
+
+@test "the given photo post is a FAIL unless every picture is a PNG file and none is named missing" {
+  local fail="FAIL the given photo post: fetched without every picture as a PNG image"
+  fetched Cphotos0001 reel "yt-dlp pictures" "[\"$ONE_UNREAD\"]" "SECRET caption" png png
+  run -1 --separate-stderr "$live" "$GIVEN" "$PHOTOS"
+  assert_equal "${lines[4]}" "$fail; $ONE_UNREAD"
+  assert_equal "$(grep -c ^PASS <<<"$output")" 13
+  fetched Cphotos0001 reel "yt-dlp pictures" "[\"$CUT_AT_20\"]" "SECRET caption" png png png
+  run -1 --separate-stderr "$live" "$GIVEN" "$PHOTOS"
+  assert_equal "${lines[4]}" "$fail; $CUT_AT_20"
+  fetched Cphotos0001 reel "yt-dlp caption" "[\"$NONE_READ\"]" "SECRET caption"
+  run -1 --separate-stderr "$live" "$GIVEN" "$PHOTOS"
+  assert_equal "${lines[4]}" "$fail; $NONE_READ"
+  fetched Cphotos0001 reel "yt-dlp pictures" "[]" "SECRET caption" png "GIF89a SECRET" png
+  run -1 --separate-stderr "$live" "$GIVEN" "$PHOTOS"
+  assert_equal "${lines[4]}" "$fail"
+  fetched Cphotos0001 reel "yt-dlp pictures" "[]" "SECRET caption" png png
+  rm "$ANSWERS/Cphotos0001-SECRET-2.png"
+  run -1 --separate-stderr "$live" "$GIVEN" "$PHOTOS"
+  assert_equal "${lines[4]}" "$fail"
+  fetched Cphotos0001 reel "yt-dlp frames" "[]" "SECRET caption" png
+  run -1 --separate-stderr "$live" "$GIVEN" "$PHOTOS"
+  assert_equal "${lines[4]}" "$fail"
+  fetched Cphotos0001 web "yt-dlp pictures" "[]" "SECRET caption" png
+  run -1 --separate-stderr "$live" "$GIVEN" "$PHOTOS"
+  assert_equal "${lines[4]}" "$fail"
+  fails Cphotos0001 1 "scontent-a.cdninstagram.com asks for a login to show this, and the fetcher never logs in: paste the text instead"
+  run -1 --separate-stderr "$live" "$GIVEN" "$PHOTOS"
+  assert_equal "${lines[4]}" "FAIL the given photo post: exit 1: scontent-a.cdninstagram.com asks for a login to show this, and the fetcher never logs in: paste the text instead"
+  [[ $output != *SECRET* && $output != *"$ANSWERS"* && $output != *Cphotos0001* ]]
 }
 
 @test "a reel without what its check wants is a FAIL, with what the record says is missing, and the rest are still checked" {
@@ -233,7 +282,7 @@ PASS http://192.168.1.1/: refused as a private address"
     run -1 --separate-stderr "$live" "$GIVEN"
     assert_equal "${lines[0]}" "FAIL yt-dlp's test reel: fetched without its caption"
     assert_equal "${#lines[@]}" 13
-    assert_equal "$stderr" ""
+    assert_equal "$stderr" "$NO_PHOTO_POST"
   done
 }
 
@@ -333,15 +382,17 @@ PASS http://192.168.1.1/: refused as a private address"
 
 @test "a malformed line exits 2 with the usage, and --help prints who runs it, when and what it needs" {
   local args
-  for args in "$GIVEN $GIVEN" "reel" "--all" "ftp://example.com/"; do
+  for args in "$GIVEN $PHOTOS $PHOTOS" "reel" "--all" "ftp://example.com/" "$GIVEN photos" \
+    "$GIVEN ftp://example.com/"; do
     # shellcheck disable=SC2086 # the line is words
     run -2 --separate-stderr "$live" $args
-    assert_equal "$stderr" "usage: tests/fetch-live [<reel link>]"
+    assert_equal "$stderr" "usage: tests/fetch-live [<reel link> [<photo post link>]]"
   done
+  run -2 "$live" "$GIVEN" ""
   run -2 "$live" ""
   run -0 "$live" --help
   assert_contains "$output" "Who and when: the coordinator, on the home PC"
   assert_contains "$output" "It needs the network, bubblewrap and curl"
-  assert_contains "$output" "Usage: tests/fetch-live [<reel link>]"
+  assert_contains "$output" "Usage: tests/fetch-live [<reel link> [<photo post link>]]"
   assert_equal "$(stub_calls team)" ""
 }

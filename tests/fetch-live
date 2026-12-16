@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # The link fetcher's live check, run by hand: fetch real links with this checkout's bin/team, ask
-# for frames of the videos and the times a reel's picture changes, and say for each whether team
-# fetch did what it should. It reaches Instagram, the Rust blog, arXiv, a
+# for frames of the videos and the times a reel's picture changes, read a photo post's pictures,
+# and say for each whether team fetch did what it should. It reaches Instagram, the Rust blog, arXiv, a
 # journal, YouTube and GitHub, whose answers change from day to day, so it never runs in tests/run;
 # tests/fetch-live.bats dry-runs it on a stub team.
 #
@@ -13,15 +13,18 @@
 # --capabilities names what is missing), and a team home named, as bin/team asks for every command
 # but guard, hook and help.
 #
-# Usage: tests/fetch-live [<reel link>]
-#   reel link  a public reel in which somebody speaks; without one no transcript, frame or change
-#              of a reel is checked, which a line on stderr says
+# Usage: tests/fetch-live [<reel link> [<photo post link>]]
+#   reel link        a public reel in which somebody speaks; without one no transcript, frame or
+#                    change of a reel is checked, which a line on stderr says
+#   photo post link  a public Instagram post of photos alone; without one no post's pictures are
+#                    checked, which a line on stderr says
 # The checks, one PASS or FAIL line each, in this order:
 #   the public test reel of yt-dlp's own tests comes back with its caption, with or without sound;
 #   the reel it is given comes back with a transcript, a time on each of its lines;
 #   two frames of that reel, at the first and the last time of its transcript, come back as PNG
 #   images;
 #   the times that reel's picture changes at come back, at least one;
+#   every picture of the photo post it is given comes back as a PNG image, and none is named missing;
 #   the Rust blog's post on Rust 1.0, whose old address needs JavaScript to reach it, comes back with
 #   at least 500 characters of text;
 #   "Attention Is All You Need" on arXiv comes back with the text of its PDF;
@@ -33,7 +36,7 @@
 #   http://127.0.0.1/ and http://192.168.1.1/ are refused as addresses of this machine or of a
 #   private network.
 # A line holds the check, what the record says is missing and the fetch's own failure, never the
-# given link, any fetched text, the words said at a time or an image's path, which stay in this
+# given links, any fetched text, the words said at a time or an image's path, which stay in this
 # machine's state as every fetch's do.
 # Refused, exit 1, before anything is fetched: a worker session (an AGENT_TEAM_ROLE but coordinator).
 # Exit 0 when every check passes, 1 when any fails, 2 on a malformed command line.
@@ -44,8 +47,9 @@ if [[ ${1:-} == --help || ${1:-} == -h ]]; then
   sed -n '2,/^[^#]/{/^#/!q;s/^# \{0,1\}//;p}' "$0"
   exit 0
 fi
-if (($# > 1)) || [[ $# -eq 1 && ! $1 =~ ^https?://[^[:space:]]+$ ]]; then
-  echo 'usage: tests/fetch-live [<reel link>]' >&2
+link_pattern='^https?://[^[:space:]]+$'
+if (($# > 2)) || [[ $# -ge 1 && ! $1 =~ $link_pattern ]] || [[ $# -eq 2 && ! $2 =~ $link_pattern ]]; then
+  echo 'usage: tests/fetch-live [<reel link> [<photo post link>]]' >&2
   exit 2
 fi
 if [[ -n ${AGENT_TEAM_ROLE:-} && $AGENT_TEAM_ROLE != coordinator ]]; then
@@ -140,6 +144,13 @@ has_two_frames() {
 has_a_frame() {
   pngs 1
 }
+# Every picture of the post was had, each a PNG file, and the record names none as missing.
+# shellcheck disable=SC2329 # fetched calls it by its name
+has_every_picture() {
+  [[ $(of_record '(.images | length > 0) and all(.images[]; has("picture"))
+    and all(.missing[]; .name != "pictures" and .name != "picture_limit")') == true ]] &&
+    pngs "$(of_record '.images | length')"
+}
 # shellcheck disable=SC2329 # fetched calls it by its name
 has_changes() {
   local file
@@ -195,6 +206,11 @@ if (($#)); then
   fetched "the given reel's changes" reel "$1" "a time the picture changes at" has_changes --changes
 else
   echo "fetch-live: no reel with speech was given, so no transcript, frame or change of one was checked" >&2
+fi
+if (($# == 2)); then
+  fetched "the given photo post" reel "$2" "every picture as a PNG image" has_every_picture
+else
+  echo "fetch-live: no photo post was given, so no post's pictures were checked" >&2
 fi
 fetched "the Rust blog's page" web "$page" "its text" has_page_text
 fetched "the arXiv paper" paper "$preprint" "its whole text" has_body

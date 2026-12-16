@@ -231,16 +231,16 @@ fn a_host_outside_the_kinds_list_is_refused_unresolved() {
 }
 
 #[test]
-fn a_private_name_outside_the_kinds_list_is_outside_the_kind_and_an_address_stays_private() {
-    for (host, reason) in [
-        ("any.words.it.likes.local", Reason::OutsideTheKind),
-        ("localhost", Reason::OutsideTheKind),
-        ("192.168.1.1", Reason::PrivateAddress),
-        ("[::1]", Reason::PrivateAddress),
+fn a_private_name_outside_the_kinds_list_is_still_refused_as_a_private_address() {
+    for host in [
+        "localhost",
+        "any.words.it.likes.local",
+        "192.168.1.1",
+        "[::1]",
     ] {
         let desk = Desk::open(Reach::of(Kind::Reel), &[&[PUBLIC]]);
         let request = connect_to(&format!("{host}:443"));
-        assert_refused(&desk, &request, "403", Some(host), reason);
+        assert_refused(&desk, &request, "403", Some(host), Reason::PrivateAddress);
         assert!(desk.answers.asked.lock().unwrap().is_empty());
     }
 }
