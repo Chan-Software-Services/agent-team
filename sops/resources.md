@@ -182,6 +182,21 @@ Its last line is the newest quota reading of Claude's plan limits, `team-quota s
 A user manager or a session list that does not answer is said in the reading (`"systemd": false`, `"sessions": false`), and the reading still goes in.
 `team-doctor`'s `resources` line warns on the lease holder when the newest reading is over 15 minutes old.
 
+CodeGraph's memory is read with one line, run on the machine in a shell:
+
+```
+pgrep -f '[c]odegraph' | while read -r p; do awk '/^(VmRSS|RssAnon|VmSwap):/ {v[$1]=$2} END {print v["VmRSS:"]+0, v["RssAnon:"]+v["VmSwap:"]}' /proc/"$p"/status 2>/dev/null; done | awk '{n++; r+=$1; o+=$2} END {printf "%d processes, %.0f MB RSS, %.0f MB own (anon + swap)\n", n, r/1024, o/1024}'
+```
+
+It prints `<n> processes, <n> MB RSS, <n> MB own (anon + swap)`, the sum over every process whose command line says `codegraph`.
+What it counts is the stand-ins (`team codegraph-mcp`, one per session, whose command line has the word), a call's CodeGraph steps while one runs, `bin/hooks/codegraph-sync` and its commands while they run, and any CodeGraph server a session launched before T919 still holds.
+`codegraph-sync` running adds to a reading before and after the change alike, so read twice when a figure looks high.
+"Own" is the team's measure, `RssAnon` plus `VmSwap` (the ADR "the team's memory use counts swap"); the RSS sum counts a page shared between processes once for each, so it overstates physical RAM by those pages.
+Before T919 (2026-12-16 16:05 UTC on home-pc, 22 sessions each holding CodeGraph's own MCP server): 49 processes, 3,663 MB RSS, 4,474 MB own; the 22 sessions' share was 4,315 MB own, 1,133 MB of it anon and 3,181 MB of it swap.
+Physical RAM was then about 1.2 GB (the anon pages plus at most 71 MB of shared file pages), the rest of the use sat in swap.
+After T919 each session holds one idle stand-in, 8 MB RSS and 1.3 MB own in a release build (16 MB and 2.6 MB in a debug build), with no CodeGraph process between calls, so 22 sessions read about 180 MB RSS and 30 MB own: about 4.4 GB less by the team's measure, about 1.2 GB less physical RAM and 3.2 GB less swap.
+Measured by hand on 2026-12-17 with CodeGraph 1.6.5: a stand-in's two calls took 0.71 seconds each (a sync, then an explore, on the team's own worktree), and CodeGraph's own server for a scratch index of `crates/` held a proxy, its child and a daemon, 3 processes, 496 MB RSS and 247 MB own, the daemon ending 5 minutes after its last proxy.
+
 ## Learned costs
 
 So that admission can rest on what work costs on this machine, each reading also keeps what it saw running in `capacity/live.json`, and each item that ended adds one line to `capacity/costs.jsonl`: `{at, kind, peak_bytes, cpu_seconds, seconds, measure}`, its `measure` `docker` for a stack (`docker stats`' use) and `footprint` for the rest, the working set plus the swap.

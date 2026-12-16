@@ -402,12 +402,14 @@ index_worktree() {
   codegraph_stub
 }
 
-# codegraph_server <worktree>: the codegraph server team render-config mcp gives a launch in
-# <worktree>: /bin/sh running, in <worktree>, the stub on PATH (no npm shim, so the found program).
+# codegraph_server <worktree> [<code checkout>]: the codegraph server team render-config mcp gives a
+# launch in <worktree>: the team's stand-in, team codegraph-mcp, from the code checkout (the
+# repository's own by default) for <worktree> and the stub on PATH (no npm shim, so the found
+# program).
 codegraph_server() {
-  jq -cn --arg cg "$BATS_TEST_TMPDIR/stubs/codegraph" --arg wt "$(realpath "$1")" '{command: "/bin/sh",
-    args: ["-c", "cd -- \"$1\" && exec \"$2\" serve --mcp --path \"$1\" --no-telemetry", "codegraph-serve", $wt, $cg],
-    env: {CODEGRAPH_TELEMETRY: "0", DO_NOT_TRACK: "1", CODEGRAPH_NO_WATCHDOG: "1"}, timeout: 120000,
+  jq -cn --arg code "${2:-$REPO_ROOT}" --arg cg "$BATS_TEST_TMPDIR/stubs/codegraph" --arg wt "$(realpath "$1")" '{command: "\($code)/bin/team",
+    args: ["codegraph-mcp", "--worktree", $wt, "--program", $cg],
+    env: {CODEGRAPH_TELEMETRY: "0", DO_NOT_TRACK: "1"}, timeout: 120000,
     alwaysLoad: true}'
 }
 
@@ -499,7 +501,7 @@ codegraph_server() {
   local mcp=$TEAM_HOME/tasks/T7/mcp.planner.proj.json
   assert_equal "$(jq -c .mcpServers.team "$mcp")" \
     "$(jq -cn --arg code "$code" '{command: "\($code)/bin/team", args: ["mcp", "--task", "T7", "--session", "T7-planner"]}')"
-  assert_equal "$(jq -c .mcpServers.codegraph "$mcp")" "$(codegraph_server "$wt1")"
+  assert_equal "$(jq -c .mcpServers.codegraph "$mcp")" "$(codegraph_server "$wt1" "$code")"
   assert_equal "$(jq -c .mcpServers.beta "$mcp")" '{"command":"b"}'
 }
 

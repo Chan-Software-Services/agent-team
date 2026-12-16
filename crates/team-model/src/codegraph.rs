@@ -187,6 +187,7 @@ pub enum BuiltinServer {
         session: String,
     },
     CodeGraph {
+        launcher: PathBuf,
         program: PathBuf,
         worktree: PathBuf,
     },
@@ -216,6 +217,7 @@ pub fn builtin_servers(role: Role, facts: &LaunchFacts) -> Vec<BuiltinServer> {
     }
     if let (true, true, Some(program)) = (role.reads_code(), facts.indexed, &facts.codegraph) {
         servers.push(BuiltinServer::CodeGraph {
+            launcher: facts.launcher.clone(),
             program: program.clone(),
             worktree: facts.worktree.clone(),
         });
