@@ -258,6 +258,8 @@ One path per bullet and one thing per line of at most 300 characters, alphabetic
   - `tests/compaction-drill.bats`: dry-runs `tests/compaction-drill` on a stub `claude`.
   - `tests/crate-rules`: holds each workspace member to its row of the crate rules by its dependencies in `cargo metadata`, and refuses a member with no row, as `tests/run rust`'s seventh step.
   - `tests/crate-rules.bats`: runs `tests/crate-rules` on the `cargo metadata` fixtures, a clean workspace and ones breaking a row, and on a failing `cargo`, a missing file and a malformed command line.
+  - `tests/docker-hub-mirror`: run by a step of CI's `toolkits` job before its first pull and only on a GitHub Actions runner, puts Google's mirror of Docker Hub, `mirror.gcr.io`, first in the runner's Docker daemon's registry mirrors, restarts it, and fails unless `docker info` lists it.
+  - `tests/docker-hub-mirror.bats`: runs `tests/docker-hub-mirror` on a stub `sudo`, `systemctl` and `docker`, with the daemon's settings file in the test's own directory.
   - `tests/door-discord.bats`: the sandbox's door: `discord_stub` and `tests/helpers/door-for-tests` start it, it connects with its token, calls Discord for nothing, and ends once idle.
   - `tests/drill.bats`: the two-machine drill (handoff, steal, crash, outage, and the records rewrite's cutover on one machine).
   - `tests/fake-service-managers.bats`: the sandbox's `launchctl` stand-in: a loaded `teamd` or `door-discord` job's main process runs the plist's program until `bootout` or the idle exit, and any other job runs none.
