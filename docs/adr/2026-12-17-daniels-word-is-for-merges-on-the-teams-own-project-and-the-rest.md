@@ -7,13 +7,13 @@ sources: [T817, T922, memory/coordinator/agent-team-design-decisions.md]
 status: accepted
 ---
 
-# Development runs without waiting on Daniel: their word is for the team's own merges, their own decisions and the irreversible, and the coordinator approves a small plan elsewhere
+# Development runs without waiting on Daniel: their word is for the team's own merges and any merge a plan does not cover, their own decisions and the irreversible, and the coordinator approves a small plan elsewhere
 
 The team exists so that work moves while Daniel is away, and a loop that stops for their attention at every step moves at the speed of their inbox.
 Each stop also spends the one resource the team cannot add more of.
 
 The planner, builder and reviewer loop runs on its own: the coordinator launches each next step from the ledger, and a review's findings go back to a builder without asking anyone, but at a design pause, which asks Daniel in a project that sets `design_watch`, and before a round on a churn whose review found guardrails, permissions or secrets, where `team-next` says to ask Daniel in a project without `design_watch`.
-Daniel's word is needed for three things only: a merge on the team's own project, a decision only they can make (a choice between designs, a guardrail, a plan too big for the coordinator to approve), and anything that cannot be undone.
+Daniel's word is needed for three things only: a merge on the team's own project or one the task's approved plan does not cover, a decision only they can make (a choice between designs, a guardrail, a plan too big for the coordinator to approve), and anything that cannot be undone.
 A merge goes on one of two words: Daniel's word for the PR's head, or the task's approved plan.
 On the team's own project that plan's approval must be Daniel's.
 On any other project the coordinator may approve a small plan itself, and a bigger one goes to Daniel.
