@@ -568,7 +568,7 @@ fn a_background_consultant_that_ends_in_a_hand_back_is_sent_with_no_tools_and_it
         user_line(&json!(PACKET)),
         reply_line(
             "claude-opus-5-5",
-            &json!([{"type": "tool_use", "id": "h1", "name": "SubagentHandback", "input": {"message": "Take the first way."}}]),
+            &json!([{"type": "tool_use", "id": "h1", "name": "SubagentHandback", "input": {"message": "Take the first way.", "kind": "report"}}]),
         ),
         user_line(&json!([{"type": "tool_result", "tool_use_id": "h1", "content": "sent"}])),
     ]);

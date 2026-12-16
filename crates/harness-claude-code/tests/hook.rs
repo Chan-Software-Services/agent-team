@@ -254,7 +254,7 @@ fn each_tool_use_block_is_counted() {
 fn hand_back(id: &str, report: &str) -> Value {
     reply(
         "m",
-        &json!([{"type": "tool_use", "id": id, "name": "SubagentHandback", "input": {"message": report}}]),
+        &json!([{"type": "tool_use", "id": id, "name": "SubagentHandback", "input": {"message": report, "kind": "report"}}]),
     )
 }
 
@@ -285,7 +285,7 @@ fn a_hand_back_among_real_tool_calls_leaves_the_real_ones_counted() {
             "m",
             &json!([
                 {"type": "tool_use", "id": "t1", "name": "Read", "input": {}},
-                {"type": "tool_use", "id": "h1", "name": "SubagentHandback", "input": {"message": "report"}},
+                {"type": "tool_use", "id": "h1", "name": "SubagentHandback", "input": {"message": "report", "kind": "report"}},
             ]),
         ),
         reply(
@@ -308,7 +308,7 @@ fn only_the_exact_hand_back_name_is_left_out_and_a_blank_message_is_no_report() 
             &json!([
                 {"type": "tool_use", "id": "a", "name": "subagenthandback", "input": {"message": "x"}},
                 {"type": "tool_use", "id": "b", "name": "mcp__x__SubagentHandback", "input": {"message": "y"}},
-                {"type": "tool_use", "id": "c", "name": "SubagentHandback", "input": {"message": "  "}},
+                {"type": "tool_use", "id": "c", "name": "SubagentHandback", "input": {"message": "  ", "kind": "report"}},
                 {"type": "tool_use", "id": "d", "name": "SubagentHandback", "input": {}},
             ]),
         ),

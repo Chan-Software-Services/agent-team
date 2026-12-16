@@ -42,6 +42,19 @@ record() {
   TEAM_HOME=$TEAM_HOME "$TEAM_CLI" consult list --json | jq -r '.[0].outcome'
 }
 
+# The same, for a consultant of a background session: it ends by calling the harness's hand-back tool
+# with the verdict as its report, and the stop event's last message is empty.
+record_handback() {
+  local transcript=$BATS_TEST_TMPDIR/agent.jsonl
+  jq -nc --arg packet "$1" '{type: "user", message: {role: "user", content: $packet}}' >"$transcript"
+  jq -nc --arg v "$2" '{type: "assistant", message: {role: "assistant", model: "claude-opus-5-5", content: [{type: "tool_use", id: "h1", name: "SubagentHandback", input: {message: $v, kind: "report"}}]}}' >>"$transcript"
+  jq -nc '{type: "user", message: {role: "user", content: [{type: "tool_result", tool_use_id: "h1", content: "sent"}]}}' >>"$transcript"
+  jq -nc --arg t "$transcript" '{session_id: "0a1b2c3d-4e5f-6789-abcd-ef0123456789", hook_event_name: "SubagentStop",
+    agent_id: "a1b2c3", agent_type: "consultant", agent_transcript_path: $t, last_assistant_message: ""}' |
+    AGENT_TEAM_ROLE=coordinator TEAM_HOME=$TEAM_HOME "$TEAM_CLI" hook consult-record
+  TEAM_HOME=$TEAM_HOME "$TEAM_CLI" consult list --json | jq -r '.[0].outcome'
+}
+
 @test "the definition is a tool-less subagent with no instruction files, a Stop hook recording the consult" {
   fm=$(frontmatter "$AGENT")
   [ "$(printf '%s\n' "$fm" | grep -c '^name: consultant$')" = 1 ]
@@ -130,5 +143,12 @@ weakest: <one line>"
   packet=$(fenced packet 2)
   [ -n "$packet" ]
   run -0 record "$packet"$'\n' $'```verdict\nstronger: claim\nreason: r\nweakest: w\n```\n'
+  echo "$output" | grep -qx recorded || { echo "got: $output"; return 1; }
+}
+
+@test "a background consultant that ends in a hand-back call is recorded from the report it handed back" {
+  packet=$(fenced packet 1)
+  [ -n "$packet" ]
+  run -0 record_handback "$packet"$'\n' $'```verdict\nranking: A, B, C\nmargin: clear\nreason: r\nweakest: w\n```\n'
   echo "$output" | grep -qx recorded || { echo "got: $output"; return 1; }
 }
