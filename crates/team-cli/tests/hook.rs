@@ -321,7 +321,7 @@ const PACKET: &str =
     "Mode: choose\nTask: T830\nQuestion: Which way?\nOptions:\nA. first\nB. second\n";
 
 struct Consult {
-    _root: common::Home,
+    _root: tempfile::TempDir,
     user: PathBuf,
     runtime: PathBuf,
     home: PathBuf,

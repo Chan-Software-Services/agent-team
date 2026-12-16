@@ -195,10 +195,33 @@ team_lines() {
   chmod +x "$BATS_TEST_TMPDIR/git-log/git"
   PATH=$BATS_TEST_TMPDIR/git-log:$PATH run_bin -0 team-load-check
   assert_equal "${lines[-1]}" PASS
-  # team-worker's launch reads, at the least, and the autoMode check's settings of the code project.
+  # The first line proves team-worker's launch ran git in the worktree, so the last has calls to
+  # hold; the second proves the autoMode check found the worktree's project, since claude ran under
+  # that project's settings, so a lookup that went through git would be among the calls the last
+  # line holds.
   grep -F -- "-C $wt " "$BATS_TEST_TMPDIR/git-log/calls" | grep -qF ' fetch '
-  [[ -f $TEAM_HOME/tasks/T0/settings.planner.code.json ]]
+  stub_calls claude | grep -qF "settings.planner.code.json\",\"auto-mode\""
   assert_equal "$(grep -F -- "-C $wt " "$BATS_TEST_TMPDIR/git-log/calls" | grep -vF "$code/.git/worktrees/1|-C $wt " || true)" ""
+}
+
+@test "every git call the ops load check makes in its worktree takes its git directory from the repository's record" {
+  ops_setup
+  # A FAIL of another project's is what makes the run look up the project its worktree is in, to
+  # tell it from that one's own.
+  doctor_results FAIL 'branches site'
+  local real
+  real=$(command -v git)
+  mkdir "$BATS_TEST_TMPDIR/git-log"
+  printf '#!/bin/sh\nprintf "%%s|%%s\\n" "${GIT_DIR-}" "$*" >>"%s"\nexec "%s" "$@"\n' \
+    "$BATS_TEST_TMPDIR/git-log/calls" "$real" >"$BATS_TEST_TMPDIR/git-log/git"
+  chmod +x "$BATS_TEST_TMPDIR/git-log/git"
+  PATH=$BATS_TEST_TMPDIR/git-log:$PATH run_bin -0 team-load-check --role ops --worktree "$wt" --request "$(ops_request "$OPS_COORDINATOR")" --toolkit prod-read
+  assert_equal "${lines[-1]}" PASS
+  # The first line proves the run called git in the worktree, so the second has calls to hold;
+  # it fails if any of them reads through the .git file, as a lookup of the worktree's project
+  # through git would.
+  grep -qF -- "-C $wt " "$BATS_TEST_TMPDIR/git-log/calls"
+  assert_equal "$(grep -F -- "-C $wt " "$BATS_TEST_TMPDIR/git-log/calls" | grep -vF "$HOME/projects/proj/.git/worktrees/proj-1|-C $wt " || true)" ""
 }
 
 @test "an effective autoMode that lacks a team line, or no config at all, fails the check" {

@@ -16,7 +16,7 @@ use team_api::wire::{
 use team_model::error::{Error, LeaseReason};
 
 struct Fixture {
-    _root: common::Home,
+    _root: tempfile::TempDir,
     user: PathBuf,
     runtime: PathBuf,
     home: PathBuf,

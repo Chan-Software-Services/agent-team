@@ -125,8 +125,9 @@ def review_sent_back:
 
 # The notes a logged review queues for its task's review-notes follow-up, each {n, scope, design},
 # as a stream: its change numbers, then its before ones, less its sent_back, which a pass has none
-# of; design is true for a note its design lists, one that names a design smell, for the
-# architecture review. team-next runs team findings record for a review with any, which records them.
+# of; design is true for a note its design lists, one that names a design smell, which is held for
+# the architecture review where the project's design_watch is true. team-next runs team findings
+# record for a review with any, which records them.
 def queued_notes:
   def numbered($scope): arrays | .[] | tonumber? | {n: ., $scope};
   [.sent_back | numbered("") | .n] as $back
