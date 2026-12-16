@@ -2712,13 +2712,14 @@ zizmor_problems() {
 ci_jq_problems() {
   local ci=$1 floor id jobs sha='' block checked=()
   floor=$(jq -r '.tools[] | select(.name == "jq") | .min' "$2")
-  # Each Linux job that names tests/run bats or tests/run toolkits anywhere but in a comment, a
-  # run: | block's lines included, by any job id GitHub takes.
+  # Each Linux job that names tests/run bats or tests/run toolkits anywhere but in a comment or a
+  # line that lists (--list), a run: | block's lines included, by any job id GitHub takes.
   jobs=$(sed -n '/^jobs:$/,$s/^  \([A-Za-z0-9_-]*\):$/\1/p' "$ci")
   for id in $jobs; do
     block=$(sed -n '/^jobs:$/,$p' "$ci" | sed -n "/^  $id:\$/,/^  [A-Za-z0-9_-]*:\$/p" | sed '1!{/^  [A-Za-z0-9_-]*:$/d}' | grep -v '^ *#')
     grep -qx '    runs-on: ubuntu-.*' <<<"$block" || continue
-    grep -qE 'tests/run (bats|toolkits)' <<<"$block" || continue
+    # A job that only lists the files it would run (tests/run bats ... --list) runs none.
+    grep -v -e '--list' <<<"$block" | grep -qE 'tests/run (bats|toolkits)' || continue
     checked+=("$id")
     [[ $(sed -n 's/^      JQ_VERSION: //p' <<<"$block") == "$floor" ]] || echo "$id: JQ_VERSION is not tools.lock's jq floor $floor"
     # A job that builds jq from its release source (future-clock, for the clock shim) pins the
@@ -2886,21 +2887,24 @@ ci_needed() {
 # future-clock, which test waits for as for its shards, runs the bats files a change touches a
 # year ahead from the base its pull request's merge commit was built on (its first parent, so a PR
 # that lags dev runs only its own files), the merge queue's, else the clock-base input or
-# origin/dev's merge base, refusing any but a full sha before it reaches the job's environment,
-# with the full history the merge base needs, requires its own tests to build the shim, and builds
-# the jq the shim loads into. It runs in shard-plan's shards as test-shards does, each splitting the
-# touched files by shard-plan's timings, under the shards' time limit.
-@test "future-clock runs the touched bats files a year ahead from the PR merge's, the queue's or the input's base, one shard of them in each shard-plan shard, and test waits for it" {
-  local ci=$REPO_ROOT/.github/workflows/ci.yml block
+# origin/dev's merge base, which shard-plan names, refusing any but a full sha before it reaches
+# the job's outputs, with the full history the merge base needs, requires its own tests to build
+# the shim, and builds the jq the shim loads into. It runs in the shards shard-plan plans for the
+# touched files (one for a few light files), each splitting them by shard-plan's timings, under the
+# shards' time limit.
+@test "future-clock runs the touched bats files a year ahead from the PR merge's, the queue's or the input's base, one shard of them in each shard shard-plan plans for them, and test waits for it" {
+  local ci=$REPO_ROOT/.github/workflows/ci.yml block plan
   job_block() { sed -n '/^jobs:$/,$p' "$ci" | sed -n "/^  $1:\$/,/^  [a-z_-]*:\$/p" | sed '$d' | grep -v '^ *#'; }
   block=$(job_block future-clock)
+  plan=$(job_block shard-plan)
   grep -qx '    runs-on: ubuntu-.*' <<<"$block"
   assert_equal "$(grep -x '    timeout-minutes: .*' <<<"$block")" "$(job_block test-shards | grep -x '    timeout-minutes: .*')"
   grep -qxF '    needs: [shard-plan, teamd]' <<<"$block"
   grep -qxF '      fail-fast: false' <<<"$block"
-  grep -A1 -x '      matrix:' <<<"$block" | grep -qxF '        shard: ${{ fromJSON(needs.shard-plan.outputs.shards) }}'
+  grep -A1 -x '      matrix:' <<<"$block" | grep -qxF '        shard: ${{ fromJSON(needs.shard-plan.outputs.clock_shards) }}'
   grep -qxF '      SHARD: ${{ matrix.shard }}' <<<"$block"
-  grep -qxF '      SHARDS: ${{ needs.shard-plan.outputs.count }}' <<<"$block"
+  grep -qxF '      SHARDS: ${{ needs.shard-plan.outputs.clock_count }}' <<<"$block"
+  grep -qxF '      CLOCK_BASE: ${{ needs.shard-plan.outputs.clock_base }}' <<<"$block"
   # It splits by the timings the shards do, so the shards together run each touched file once.
   grep -qxF '          name: timings' <<<"$block"
   grep -qxF '          echo "TESTS_TIMINGS=$RUNNER_TEMP/timings/timings.tsv" >>"$GITHUB_ENV"' <<<"$block"
@@ -2908,17 +2912,28 @@ ci_needed() {
   grep -qxF '          fetch-depth: 0' <<<"$block"
   grep -qxF '      CLOCK_TESTS: require' <<<"$block"
   if grep -nF 'github.event.pull_request.base.sha' <<<"$block"; then echo "future-clock takes the PR's base sha, which lags the merge commit's" >&2; return 1; fi
-  grep -qxF '          EVENT: ${{ github.event_name }}' <<<"$block"
-  grep -qxF '          QUEUE_BASE_SHA: ${{ github.event.merge_group.base_sha }}' <<<"$block"
-  grep -qxF '          INPUT_BASE: ${{ inputs.clock-base }}' <<<"$block"
-  grep -qxF '          base=${QUEUE_BASE_SHA:-$INPUT_BASE}' <<<"$block"
-  grep -qxF '          [[ $EVENT != pull_request ]] || base=$(git rev-parse HEAD^1)' <<<"$block"
-  grep -qxF '          [[ -n $base ]] || base=$(git merge-base origin/dev HEAD)' <<<"$block"
-  # The base reaches GITHUB_ENV only as a full sha, so an input with a newline sets no variable.
-  assert_equal "$(grep -A1 -xF '          [[ -n $base ]] || base=$(git merge-base origin/dev HEAD)' <<<"$block" | tail -n 1)" \
+  # shard-plan names the base, so the job and its count cannot differ in it.
+  if grep -nE 'merge-base|HEAD\^1|QUEUE_BASE_SHA|INPUT_BASE' <<<"$block"; then echo "future-clock names its own base" >&2; return 1; fi
+  grep -qxF '          fetch-depth: 0' <<<"$plan"
+  grep -qxF '          EVENT: ${{ github.event_name }}' <<<"$plan"
+  grep -qxF '          QUEUE_BASE_SHA: ${{ github.event.merge_group.base_sha }}' <<<"$plan"
+  grep -qxF '          INPUT_BASE: ${{ inputs.clock-base }}' <<<"$plan"
+  grep -qxF '          base=${QUEUE_BASE_SHA:-$INPUT_BASE}' <<<"$plan"
+  grep -qxF '          [[ $EVENT != pull_request ]] || base=$(git rev-parse HEAD^1)' <<<"$plan"
+  grep -qxF '          [[ -n $base ]] || base=$(git merge-base origin/dev HEAD)' <<<"$plan"
+  # The base reaches the outputs only as a full sha, so an input with a newline sets none.
+  assert_equal "$(grep -A1 -xF '          [[ -n $base ]] || base=$(git merge-base origin/dev HEAD)' <<<"$plan" | tail -n 1)" \
     '          [[ $base =~ ^[0-9a-f]{40}$ ]] || { echo "the base is no full commit or tree sha: $base" >&2; exit 1; }'
-  assert_equal "$(grep -vE 'TEAM_TEAMD|TEAM_CLI|TEAM_DOOR_DISCORD|TESTS_TIMINGS' <<<"$block" | grep -c 'GITHUB_ENV')" 1
-  grep -A2 -xF '          [[ -n $base ]] || base=$(git merge-base origin/dev HEAD)' <<<"$block" | tail -n 1 | grep -qxF '          echo "CLOCK_BASE=$base" >>"$GITHUB_ENV"'
+  assert_equal "$(grep -c 'GITHUB_OUTPUT' <<<"$plan")" 3
+  grep -A2 -xF '          [[ -n $base ]] || base=$(git merge-base origin/dev HEAD)' <<<"$plan" | tail -n 1 | grep -qxF '          echo "base=$base" >>"$GITHUB_OUTPUT"'
+  grep -qxF '      clock_base: ${{ steps.base.outputs.base }}' <<<"$plan"
+  grep -qxF '      clock_count: ${{ steps.clock.outputs.count }}' <<<"$plan"
+  grep -qxF '      clock_shards: ${{ steps.clock.outputs.shards }}' <<<"$plan"
+  # Its shards are as many as its touched files need: the list at the base, then the plan of them.
+  grep -qxF '          tests/run bats --clock-ahead 365 --touched "$CLOCK_BASE" --list >touched.txt' <<<"$plan"
+  grep -qxF '          TESTS_TIMINGS=timings/timings.tsv tests/shards plan "$(nproc)" --files touched.txt >>"$GITHUB_OUTPUT"' <<<"$plan"
+  (($(grep -nF 'steps.base.outputs.base' <<<"$plan" | tail -n 1 | cut -d: -f1) < $(grep -nF 'tests/shards plan "$(nproc)" --files' <<<"$plan" | cut -d: -f1)))
+  (($(grep -nF 'cp tests/timings.tsv timings/timings.tsv' <<<"$plan" | cut -d: -f1) < $(grep -nF -- '--files touched.txt' <<<"$plan" | cut -d: -f1)))
   grep -qxF '      - run: tests/run bats --clock-ahead 365 --touched "$CLOCK_BASE" --shard "$SHARD/$SHARDS"' <<<"$block"
   # Its jq is built from the release source, Oniguruma's too, each tarball checked by its pin, so
   # the shim loads into it.
@@ -2963,7 +2978,7 @@ ci_needed() {
   # How many shards there are, shard-plan plans from the same timings, for the CPUs of its runner,
   # the image the shards run on, and hands on as its outputs.
   grep -qxF '          TESTS_TIMINGS=timings/timings.tsv tests/shards plan "$(nproc)" >>"$GITHUB_OUTPUT"' <<<"$plan"
-  (($(grep -nF 'cp tests/timings.tsv timings/timings.tsv' <<<"$plan" | cut -d: -f1) < $(grep -nF 'tests/shards plan' <<<"$plan" | cut -d: -f1)))
+  (($(grep -nF 'cp tests/timings.tsv timings/timings.tsv' <<<"$plan" | cut -d: -f1) < $(grep -nF 'tests/shards plan "$(nproc)" >>' <<<"$plan" | cut -d: -f1)))
   grep -qxF '        id: plan' <<<"$plan"
   grep -qxF '      count: ${{ steps.plan.outputs.count }}' <<<"$plan"
   grep -qxF '      shards: ${{ steps.plan.outputs.shards }}' <<<"$plan"
@@ -3737,7 +3752,8 @@ CASES
   for id in $ids; do
     limits=$(job_block "$id" | sed -n 's/^    timeout-minutes: \(.*\)$/\1/p')
     [[ $limits =~ ^[1-9][0-9]*$ ]] || { echo "$id sets no one whole-number timeout-minutes: '$limits'" >&2; return 1; }
-    if job_block "$id" | grep -v '^ *#' | grep -q 'tests/run bats'; then
+    # A job that only lists the files it would run (--list) runs none.
+    if job_block "$id" | grep -v -e '^ *#' -e '--list' | grep -q 'tests/run bats'; then
       ((limits > file_limit)) || { echo "$id runs bats with a $limits-minute limit, not above tests/run's $file_limit" >&2; return 1; }
     fi
   done
@@ -3853,10 +3869,13 @@ plan_files() {
   TESTS_TIMINGS=$copy/timings.tsv GITHUB_ACTIONS='' run -0 --separate-stderr "$copy/tests/shards" plan "$jobs" --files "$copy/list"
 }
 
+# f_names <n>: tests/f1.bats to tests/f<n>.bats, a line each, the files planned_checkout makes
+f_names() { local i; for ((i = 1; i <= $1; i++)); do echo "tests/f$i.bats"; done; }
+
 # future-clock's own count: the planner takes the files a change touches, counts only them toward
 # each shard's end, and starts from one shard, since a light change needs no more.
 @test "tests/shards plan --files names the fewest shards, from 1, whose largest ends within 30 minutes counting only the listed files" {
-  local copy=$BATS_TEST_TMPDIR/copy
+  local copy=$BATS_TEST_TMPDIR/copy listed
   unset TEAM_HOME
   # Two light files, and none at all, plan one shard where the whole suite plans three.
   planned_checkout "$copy" 60 60 60 60
@@ -3871,7 +3890,8 @@ plan_files() {
   # Ten files of 15 minutes, four at once: one shard is 45 minutes, two (five files each) 30.
   # shellcheck disable=SC2046 # one word each
   planned_checkout "$copy" $(so_many 10 900)
-  plan_files "$copy" 4 $(printf 'tests/f%s.bats ' $(seq 1 10))
+  mapfile -t listed < <(f_names 10)
+  plan_files "$copy" 4 "${listed[@]}"
   assert_equal "$output" $'count=2\nshards=[1,2]'
   assert_equal "$stderr" "$(printf 'tests/shards: shard %s/2: 30.0 minutes of 30, 5 files\n' 1 2)"
   # A few of them fit one: the files not listed weigh nothing, however heavy.
@@ -3880,7 +3900,8 @@ plan_files() {
   # The whole suite's list plans what the suite's own plan does when that is above the floor.
   # shellcheck disable=SC2046
   planned_checkout "$copy" $(so_many 40 900)
-  plan_files "$copy" 4 $(printf 'tests/f%s.bats ' $(seq 1 40))
+  mapfile -t listed < <(f_names 40)
+  plan_files "$copy" 4 "${listed[@]}"
   assert_equal "$output" $'count=5\nshards=[1,2,3,4,5]'
   # A name that is no file of tests/ counts for nothing.
   plan_files "$copy" 4 tests/none.bats
