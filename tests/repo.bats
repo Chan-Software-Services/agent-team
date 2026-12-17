@@ -3023,7 +3023,8 @@ ci_needed() {
   # teamd service ensure finds them, and names them before the bats run.
   while read -r id; do
     job=$(job_block "$id")
-    grep -q 'tests/run bats' <<<"$job" || continue
+    # A job that only lists the files it would run (--list) runs none.
+    grep -v -e '--list' <<<"$job" | grep -q 'tests/run bats' || continue
     grep -qxE '    needs: (teamd|\[.*\bteamd\b.*\])' <<<"$job" || { echo "$id runs bats without needing teamd" >&2; return 1; }
     grep -qxF '          name: teamd' <<<"$job" || { echo "$id downloads no teamd" >&2; return 1; }
     grep -qxF '          path: target/release' <<<"$job"
