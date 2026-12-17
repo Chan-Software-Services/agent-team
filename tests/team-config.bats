@@ -126,6 +126,23 @@ plugin ponder@claude-plugins-official not in plugins.txt"
   assert_equal "$output" "plugins unreadable"
 }
 
+@test "a built-in plugin is none of plugins.txt's: shown or hidden by its flag it is no difference, and listed it is named for removal" {
+  # Claude Code's own flag shows a built-in plugin on one run and hides it on the next.
+  plugins_installed discord@claude-plugins-official mongodb-atlas@claude-plugins-official cc-plugin-verbs@builtin
+  run_bin -0 team-config diff
+  assert_equal "$output" ""
+  run_bin -0 team-config capture
+  assert_equal "$output" "nothing to capture"
+  run ! grep -q "@builtin" "$shared/plugins.txt"
+  # One a capture listed before is never "not installed", whether its flag shows it or not.
+  echo 'plugin cc-plugin-easel@builtin' >>"$shared/plugins.txt"
+  run_bin -1 team-config diff
+  assert_equal "$output" "plugin cc-plugin-easel@builtin is built in: remove it from plugins.txt"
+  plugins_installed discord@claude-plugins-official mongodb-atlas@claude-plugins-official cc-plugin-easel@builtin
+  run_bin -1 team-config diff
+  assert_equal "$output" "plugin cc-plugin-easel@builtin is built in: remove it from plugins.txt"
+}
+
 @test "apply installs copies, backs up what it replaces, leaves a local-only skill; a second apply changes nothing" {
   echo '{"model": "sonnet"}' >"$HOME/.claude/settings.json"
   rm "$HOME/.claude/AGENTS.md"
