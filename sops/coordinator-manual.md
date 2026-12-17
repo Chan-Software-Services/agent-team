@@ -39,7 +39,14 @@ The lines must equal the cap, so a raised `manual_lines` passes only beside a lo
 A `manual_bytes` raised past the slack passes only beside a bigger manual.
 Every change to `roles/coordinator.md` matches the `roles/.*` line of `bin/lib/guarded`, the short list.
 So a PR that grows the manual never merges on the approved plan: it comes back to Daniel for the word on its head (`sops/merging.md`).
-A bigger manual, and so every raise the check passes only beside one, always comes back to Daniel, because the manual's size is a cost every coordinator session pays, and only they decide that a rule is worth it.
+A bigger manual, and so every raise the check passes only beside one, comes back to Daniel, because the manual's size is a cost every coordinator session pays, and only they decide that a rule is worth it.
+The same holds for every other role prompt: its cap is its line in `ROLE_CAPS` at the top of the same file, beside `manual_bytes` and `manual_lines`, and a PR that grows it comes back to Daniel too.
+One growth is already Daniel's decision: a line they approved in a plan, spec or hand-off that named that very role prompt.
+That approval covers the cap question before the build, so the plan asks no separate cap ask, and the builder raises the cap (`manual_bytes` and `manual_lines`, or the prompt's `ROLE_CAPS` line) by that line's size alone.
+The PR body quotes the line and names where Daniel approved it for that prompt.
+The reviewer checks that the quoted line is the approval's text for that prompt, that the raise equals its size, and that nothing else grew.
+Any other growth, a line approved for another file included, comes back to Daniel as above.
+This covers only the cap question: the PR that grows a role prompt still needs Daniel's word on its head, as the lines above say.
 A `manual_bytes` raised within the slack passes with the manual unchanged and touches no guarded path, but the manual itself still grows only through a `roles/` change.
 A PR that raises either constant names the constant, its old value and its new one in its body, so Daniel sees the rise when they are asked for the word.
 

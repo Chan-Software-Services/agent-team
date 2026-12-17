@@ -653,6 +653,8 @@ There is no PR yet, so there are no GitHub checks to wait for: the no-mistakes g
 
 the checks
 
+A PR that raises a cap in `tests/coordinator-manual.bats` (`manual_bytes`, `manual_lines` or a `ROLE_CAPS` line) for a line Daniel already approved names that line in its body and where they approved it for that role prompt: check the quoted line is the approval's text for that prompt, the raise equals its size, and nothing else in the prompt grew; a raise that is more than that line, or a line with no such approval, is **blocking**: Daniel's separate cap ask stands for it.
+
 ## Deliver
 
 - Local checks: none.
