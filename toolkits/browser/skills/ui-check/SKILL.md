@@ -85,6 +85,12 @@ On every tile, against its values:
 - Nothing is cut off, overlapping, squeezed into a sliver or left as a wide empty band.
 - At phone width nothing is wider than the window, and targets are at least 44px.
 
+Then the front-end AI smells, on the tiles and the text of each touched state:
+
+- Copy: Title Case where the design document says sentence case (it overrides Vercel's Title Case rule), "..." for "…", "successfully!" confirmations.
+- Elements that earn no place: an eyebrow label, a side stripe on a card or row, a sparkle icon, decorative blur.
+- Function and states: a placebo control that does nothing, a happy path only with no empty, loading or error state, a link to nowhere, invented data.
+
 ## Rule lists
 
 Beside the design document, judge against two vendored lists, pinned and never fetched (`${CLAUDE_SKILL_DIR}/rules/README.md` names their commits); where one disagrees with the design document, the design document wins.

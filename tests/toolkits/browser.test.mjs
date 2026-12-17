@@ -216,6 +216,29 @@ describe("the ui-check skill", () => {
     assert.match(skill, /A fix round, a rereview or a verify judges only the states the fixes touched and their siblings\./);
   });
 
+  // The front-end AI smells a run looks for on the page, beside the layout checks. The section
+  // holds the copy tells, the element-presence tells and the function-and-states tells, and says
+  // that a design document asking for sentence case wins over Vercel's Title Case rule.
+  test("judges the front-end AI smells: copy, element presence, function and states, and sentence case", () => {
+    const judge = skill.match(/^## Judge\n([\s\S]*?)\n## /m)?.[1] ?? "";
+    const smells = [
+      [/sentence case/, "sentence case"],
+      [/Title Case/, "Title Case"],
+      [/"\.\.\."/, 'the "..." for an ellipsis'],
+      [/successfully!/, '"successfully!" copy'],
+      [/eyebrow/i, "eyebrow labels"],
+      [/side stripe/i, "side stripes"],
+      [/sparkle/i, "sparkle icons"],
+      [/blur/i, "decorative blur"],
+      [/placebo|does nothing/i, "placebo controls"],
+      [/happy path/i, "a happy path only"],
+      [/link to nowhere|links to nowhere/i, "links to nowhere"],
+      [/invented/i, "invented data"],
+    ];
+    for (const [pattern, name] of smells) assert.match(judge, pattern, `the Judge section lacks ${name}`);
+    assert.match(judge, /design document[^\n]*(overrides|wins)[^\n]*Title Case|Title Case[^\n]*design document/i, "it does not say the design document overrides Title Case");
+  });
+
   test("credits the chrome-devtools-mcp skills whose steps it adapts", () => {
     assert.match(skill, /chrome-devtools-mcp 1\.12\.0/);
     assert.match(skill, /a11y-debugging/);
