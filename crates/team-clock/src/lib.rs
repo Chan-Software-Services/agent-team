@@ -5,6 +5,7 @@ pub mod contract;
 pub mod fake;
 pub mod schedule;
 pub mod system;
+pub mod zone;
 
 pub use clock::{Clock, Deadline};
 pub use fake::FakeClock;

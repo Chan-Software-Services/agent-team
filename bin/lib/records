@@ -12,6 +12,7 @@ manual-steps.md
 assistant/**
 projects.toml
 models.toml
+zone.json
 autocompact-trial
 tasks/**
 projects/**

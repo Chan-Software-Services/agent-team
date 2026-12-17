@@ -694,7 +694,7 @@ At each start on a machine that holds the lease or has read none yet, and otherw
 ### Clock and timers
 
 - **Purpose**: time and schedules, so every machine with an expiry and every timer is testable.
-- **Operations**: the time now; a wait until an instant; a schedule given as an IANA zone and local times, one line Daniel changes (H177); a monotonic time for timeouts.
+- **Operations**: the time now; a wait until an instant; a schedule given as an IANA zone and local times, one line Daniel changes (H177), the zone being Daniel's zone of `zone.json`, which also gives a day and a clock text in that zone (H372); a monotonic time for timeouts.
 - **Adapters**: the system clock now, which lives in `team-clock` itself, since it names no outside system.
 - **The fake**: a clock a test moves, as the `TEAM_*_NOW` seams do for the bash scripts.
 - **The contract tests**: a schedule's next instants in its zone across a daylight-saving change, which runs on the fake clock alone since the system clock cannot be set; an expiry that falls due exactly once.
@@ -794,12 +794,12 @@ A proposal, which each step confirms for its own crates:
 | `team-guard` | A library, run as `team guard` by a harness's hook and git's hooks: the tier table, taint, the check of a file tool's path and the fence check, of which step 7 holds the fence ([ADR 0016](adr/0016-team-guard-is-a-library-run-as-team-guard.md)); on Linux it is to read no shell command from step 8, the fence's included ([What the kernel cannot hold](#what-the-kernel-cannot-hold)) | `team-model` |
 | `team-api` | The API's wire types, its schema and its client | `team-model` |
 | `teamd` | From step 2 the one-shot `teamd ledger` and `teamd generate` commands bash calls; from step 3 the service: wires `team-core` to one adapter per port and serves the API | any member |
-| `team-cli` | The `team` command, a client of the API, which reads the config files itself and the ledger and its projections only when `teamd` is down; `team project`, `team models` and `team check`, which read the config and the code checkout themselves; and `team guard`, `team hook`, `team render-config`, `team uptake` and `team fetch` | `team-api`, `team-guard`, `team-model`, `team-platform`, `team-clock`, `team-fetch`, `team-vcs`, `fetch-sites`, `harness-claude-code`, `vcs-github`, `comment-check` and the OS's adapter |
+| `team-cli` | The `team` command, a client of the API, which reads the config files itself and the ledger and its projections only when `teamd` is down; `team project`, `team models`, `team zone` and `team check`, which read the config and the code checkout themselves; and `team guard`, `team hook`, `team render-config`, `team uptake` and `team fetch` | `team-api`, `team-guard`, `team-model`, `team-platform`, `team-clock`, `team-fetch`, `team-vcs`, `fetch-sites`, `harness-claude-code`, `vcs-github`, `comment-check` and the OS's adapter |
 | `door-discord`, `door-web` later | One door each, a separate process | `team-api` only |
 | `comment-check` | The comment checker: comment lines per file by tree-sitter grammars, the fixed allowlist, the baseline and the ADR check; a tool a repository's CI runs from its release, outside the engine | nothing |
 
 The names are proposals, and a new, renamed or removed crate is a ticket's to name.
-Step 2 confirms `team-model`, `team-platform`, `team-platform-linux` and `team-clock`, with `team-core` and `teamd`, and the dependencies they take from crates.io: `serde` and `serde_json` for serialization, `regex`, `sha2`, `jiff` for the clock, `clap` for the command line, and `proptest` and `tempfile` for tests; no error helper crate, and no async runtime and no logging, which are step 3's (T674 spec).
+Step 2 confirms `team-model`, `team-platform`, `team-platform-linux` and `team-clock`, with `team-core` and `teamd`, and the dependencies they take from crates.io: `serde` and `serde_json` for serialization, `regex`, `sha2`, `jiff` for the clock and, in `team-model`, for checking Daniel's zone, `clap` for the command line, and `proptest` and `tempfile` for tests; no error helper crate, and no async runtime and no logging, which are step 3's (T674 spec).
 Step 3 confirms `team-api`, `team-cli`, `team-harness`, `harness-claude-code`, `team-vcs` and `vcs-github`, and the dependencies `tokio` for the async runtime, `hyper`, `hyper-util` and `http-body-util` for the API's HTTP, `tracing`, `tracing-subscriber` and `tracing-appender` for `teamd`'s log (`team-core` depends on `tracing` too), `schemars` for the API's schema and `rustix` for the process primitive's signals, the user's id and whether a socket's caller has hung up (T703 spec), and, in `team-api`, for opening each file a post names once.
 T737 makes `team-cli` depend on `harness-claude-code`, which its row of the table names.
 Step 4 confirms `door-discord`, and the dependencies `hyper-rustls`, `rustls` and `rustls-native-certs` for the door's HTTPS to Discord, and `getrandom` for the door's token (T738 spec).
@@ -1488,7 +1488,8 @@ The config in `bin/lib/` is in the library's table above; this table holds the r
 | `projects/<project>/real-data-markers.json` | the team home | `team-guard` | `none` | 5e | Config: a project's real-data markers the content scan looks for |
 | `usage/` | the team home | `team-cli` | `harness`, `provider` | 5c | A declared metric: the usage record, the neutral form of a transcript, and the quota readings |
 | `assistant/handoffs.jsonl`, `assistant/handoffs/`, `assistant/topics.jsonl` | the team home | `team-core` | `api` | 6 | Become ledger events |
-| `assistant/digest.json` | the team home | `team-model` | `clock` | 6 | Config: the posted digest's schedule, an IANA zone and one to six local times, its format the contract; no file means the digest is off |
+| `zone.json` | the team home | `team-model` | `clock` | - | Config: Daniel's zone and each machine's intended zone, which `team zone` reads and `teamd`'s `zone_set` writes; with no file, `assistant/digest.json`'s zone, else UTC |
+| `assistant/digest.json` | the team home | `team-model` | `clock` | 6 | Config: the posted digest's schedule, one to six local times in Daniel's zone (`zone.json`; its own zone is read only while there is no `zone.json`), its format the contract; no file means the digest is off |
 | `assistant/digests.jsonl` | the team home | `teamd` | `none` | 6 | Becomes ledger events: each slot's `posting` line appended before its post and `posted` after, or `skipped` |
 | `manual-steps.md` | the team home | `stays` | `none` | - | Text the assistant keeps |
 | `memory/` | the team home | `stays` | `none` | - | Text: a harness's memory files |
@@ -1641,6 +1642,7 @@ An id is a hand-off or a task of the team home, with the answer's own label wher
 | H329 | A task starts now only if the code it changes survives the core and it touches nothing the step being built is changing; bash work a step replaces becomes that step's requirement with no bash fix; the OpenCode reviewer pilot waits for step 5's launch and is then a second Harness adapter; the toolkits and playbooks design is pulled forward, design only | H179, H279 | [The order of work](#the-order-of-work) |
 | H334 | Step 5c tries telling a builder its context use and the mark at which it is replaced, and `/claude-api harness-audit` runs once on its design before it is built; the review rounds and the guards stay | - | [The order of work](#the-order-of-work) |
 | H335 | The link inbox's fetchers are built now, ahead of the core | - | [Ports and adapters](#ports-and-adapters) |
+| H372 | Daniel's zone is one config every time shown to Daniel reads, changed from Discord | - | [Ports and adapters](#ports-and-adapters) |
 | T648 Q1 | The doc has eighteen sections, and its data tables sit between markers, written by hand until the rule-registry task generates them | H178's sections | [How it is kept](#how-it-is-kept) |
 | T648 gap2 | One error type with four classes (refused, conflict, unavailable, bug), each with its exit code; an effect is retried only through its claim | - | [Effects and failure](#effects-and-failure) |
 | T648 gap4 | `teamd`'s own life: one writer task, an append of one write and one `fsync`, replay and reconcile before serving, one per machine, and no other writer when it is down | - | [The engine and its processes](#the-engine-and-its-processes) |

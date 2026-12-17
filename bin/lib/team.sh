@@ -9,7 +9,7 @@
 # exported, so every script and every session it starts runs with that one PATH. It sets
 # TEAM_HOME (unless already set, the first line of ~/.config/agent-team/home under
 # HOME) and TEAM_HOME_FROM, answers --help with the calling script's header (then runs
-# the script's help_more, if it defined one before sourcing), and provides die, usage_error, team_project, ledger_jq, rust_core_steps, json_vars, email_kind, refused_emails, ledger_append, teamd_run, ledger_push,
+# the script's help_more, if it defined one before sourcing), and provides die, usage_error, team_project, daniel_zone, ledger_jq, rust_core_steps, json_vars, email_kind, refused_emails, ledger_append, teamd_run, ledger_push,
 # task_events, task_event_array, known_task_events, open_task_events, task_status, task_worktrees, plan_task_dir, plan_files, script_place_refusal, local_path,
 # archive_left_out, rsync_rule, archive_task_dir, machine_name, os_release, team_os, claude_cache_dir, tool_dirs,
 # team_tool_path, fence_reason, offline_since, offline_hold, lease_refusal, worker_refusal, assistant_refusal, capture_refusal, toolkit_refusal, task_own_dirs, path_under, lease_reason, lease_gate, worktree_git_dir, wt_run, wt_git, worktree_git_mismatch, worktree_git_refusal, worktree_changes, memory_setting, same_path, bounded, detached, docker_bounded, docker_silence, trust_probe,
@@ -2322,6 +2322,36 @@ team_models() {
   local cli
   cli=$(team_cli_path) || return 1
   TEAM_HOME=$TEAM_HOME TEAM_LIB=$TEAM_LIB "$cli" models "$@"
+}
+
+# Daniel's zone, the IANA name team zone --name (crates/team-cli) prints, once per process: the
+# name on stdout, and in DANIEL_ZONE, which a later call prints without asking again. A script's
+# Daniel-facing time is TZ=$(daniel_zone) date ...; $(...) is a subshell, so a script that wants
+# the answer kept, or DANIEL_ZONE_FALLBACK, calls daniel_zone >/dev/null once itself first.
+# daniel_zone [<seconds>]
+# Gives UTC and sets DANIEL_ZONE_FALLBACK to 1 when the zone cannot be read: no team binary, team
+# zone refusing a zone.json that breaks a rule, or an old team with no zone command. With no zone.json
+# and no digest zone it is UTC and no fallback (nothing is wrong). With <seconds> (a status line, a
+# hook) a missing or stale team is never built, the wait for a build lock is at most <seconds>, and
+# the call itself is bounded to 2 seconds, so it never holds its caller up.
+daniel_zone() {
+  if [[ -n ${DANIEL_ZONE:-} ]]; then
+    printf '%s\n' "$DANIEL_ZONE"
+    return 0
+  fi
+  local cli zone zone_bound=()
+  [[ -z ${1:-} ]] || zone_bound=(bounded 2)
+  # shellcheck disable=SC2034 # read by the script that sourced this library
+  DANIEL_ZONE_FALLBACK=''
+  if cli=$(team_cli_path ${1:+"$1"} 2>/dev/null) &&
+    zone=$(TEAM_HOME=$TEAM_HOME TEAM_LIB=$TEAM_LIB "${zone_bound[@]}" "$cli" zone --name 2>/dev/null) &&
+    [[ -n $zone ]]; then
+    DANIEL_ZONE=$zone
+  else
+    # shellcheck disable=SC2034 # read by the script that sourced this library
+    DANIEL_ZONE=UTC DANIEL_ZONE_FALLBACK=1
+  fi
+  printf '%s\n' "$DANIEL_ZONE"
 }
 
 # Whether the registered project <name> is the team's own, which never merges on the default

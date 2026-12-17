@@ -27,3 +27,4 @@ pub mod session;
 pub mod upcast;
 pub mod verify;
 pub mod word;
+pub mod zone;
