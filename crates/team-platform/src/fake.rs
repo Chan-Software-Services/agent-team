@@ -791,7 +791,7 @@ impl Platform for FakePlatform {
             .output()
             .map_err(|error| failed(error.to_string()))?;
         let stderr = String::from_utf8_lossy(&output.stderr);
-        if output.status.success() || stderr.contains("No such process") {
+        if output.status.success() || group_has_ended(&stderr) {
             Ok(())
         } else {
             Err(failed(stderr.trim().to_owned()))
@@ -810,6 +810,10 @@ impl Platform for FakePlatform {
         self.record(Operation::Reap { pid: child.id() });
         process::reap(child)
     }
+}
+
+fn group_has_ended(kill_stderr: &str) -> bool {
+    kill_stderr.contains("No such process") || kill_stderr.contains("Operation not permitted")
 }
 
 fn failed_read(path: &Path) -> Error {
