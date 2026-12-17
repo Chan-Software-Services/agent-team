@@ -1133,7 +1133,7 @@ lease_gate() {
 # directory names its worktree's <root>/.git, absolute or relative to <common>/worktrees/<id>, and
 # the deepest <root> that is <path> or holds it (both through realpath -m) wins. The trusted common
 # git directories are <project>'s primary checkout's or, with no <project>, each registered
-# project's and the code checkout's (the directory above bin/), each from git run in that checkout.
+# project's and the code checkout's (TEAM_CODE), each from git run in that checkout.
 # Sets WORKTREE_ROOT (<root>) and WORKTREE_GIT_DIR (<common>/worktrees/<id>), both resolved; fails,
 # printing nothing, with WORKTREE_GIT_WHY set, "<path> is no linked worktree of <project>'s
 # repository", or "... of a registered project's repository or of the code checkout's" with no

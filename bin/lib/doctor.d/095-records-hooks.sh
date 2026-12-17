@@ -6,6 +6,7 @@
 # shellcheck disable=SC2154 # bin, the doctor's
 
 # The team home's own config, naming the primary code checkout's records hooks.
+# shellcheck disable=SC2153 # TEAM_CODE, the library's
 code=$TEAM_CODE
 records_hooks=$code
 code_common=$(git -C "$code" rev-parse --path-format=absolute --git-common-dir 2>/dev/null) &&

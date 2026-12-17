@@ -1,4 +1,4 @@
-# git hooks     The code checkout's (the directory above bin/) core.hooksPath is bin/hooks/git
+# git hooks     The code checkout's (TEAM_CODE) core.hooksPath is bin/hooks/git
 #               (relative, so each worktree runs its own checkout's hooks): the dev guard. The
 #               fix is Daniel's, since every session is denied touching core.hooksPath.
 # shellcheck shell=bash
