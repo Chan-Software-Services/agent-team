@@ -12,7 +12,7 @@
 # the script's help_more, if it defined one before sourcing), and provides die, usage_error, team_project, ledger_jq, rust_core_steps, json_vars, email_kind, refused_emails, ledger_append, teamd_run, ledger_push,
 # task_events, task_event_array, known_task_events, open_task_events, task_status, task_worktrees, plan_task_dir, plan_files, script_place_refusal, local_path,
 # archive_left_out, rsync_rule, archive_task_dir, machine_name, os_release, team_os, claude_cache_dir, tool_dirs,
-# team_tool_path, fence_reason, offline_since, offline_hold, lease_refusal, worker_refusal, assistant_refusal, capture_refusal, toolkit_refusal, task_own_dirs, path_under, lease_reason, lease_gate, worktree_git_dir, wt_run, wt_git, worktree_git_mismatch, worktree_git_refusal, worktree_changes, memory_setting, same_path, bounded, detached, docker_bounded, docker_silence, trust_probe,
+# team_tool_path, fence_reason, offline_since, offline_hold, lease_refusal, worker_refusal, assistant_refusal, capture_refusal, toolkit_refusal, task_own_dirs, path_under, lease_reason, lease_gate, worktree_git_dir, wt_run, wt_git, proof_wanted, proof_check, worktree_git_mismatch, worktree_git_refusal, worktree_changes, memory_setting, same_path, bounded, detached, docker_bounded, docker_silence, trust_probe,
 # pool_name, pool_status, pool_entry, pool_slot, pool_slots, pool_trusted, pool_add_worktree, slot_changes, secret_paths, snapshot_left_out, inert_config, worktree_tree, snapshot_message, is_snapshot, wip_origin, borrow_objects,
 # only_records, records_list, records_pathspecs, origin_git, origin_reason, commit_records, records_pushed, records_push_locked, fast_forward, follow_base, render_template,
 # own_project, own_projects, own_bar, advisory_checks, review_app, review_app_repos, review_app_repo_lines, base64url, review_app_jwt, review_app_api, default_events_json, registered_pr, canonical_url, canonical_repo, origin_repo, moved_origin, pool_move_fix, team_home_url, attribution_lines, strip_attribution, live_sessions, session_context, machine_level, image_magic, image_type, discord_token, discord_api,
@@ -1214,6 +1214,105 @@ wt_run() {
 # -C <path> keeps relative pathspecs as they were: wt_git <path> <git arguments...>
 wt_git() {
   wt_run "$1" git -C "$1" "${@:2}"
+}
+
+# Whether a PR's proofs are to be checked: 0 when <task>'s path has the deliverable pr-with-proof in
+# bin/lib/lifecycle.json (an optimize task, whose PR carries a proof) or GitHub lists a docs/proofs/
+# .md file among the PR's (a rename's old path too), 1 when neither, so a PR with no proof reads no
+# git and no teamd, and 2, with the reason on stdout, when GitHub's list cannot be read:
+# proof_wanted <task> <repo> <number>
+proof_wanted() {
+  local task=$1 repo=$2 number=$3 dir rc
+  if [[ $(task_event_array "$task" | ledger_jq \
+    '(map(select(.event == "opened")) | last | .path // "") as $path | lifecycle_table.paths[$path].deliverable // ""' -r) == pr-with-proof ]]; then
+    return 0
+  fi
+  dir=$(team_mktemp -d) || return 2
+  if ! github "$dir" files api "repos/$repo/pulls/$number/files" --paginate; then
+    cat "$dir/error"
+    team_tmp_rm "$dir"
+    return 2
+  fi
+  rc=0
+  jq -se 'add // [] | any(.[]; (.filename, .previous_filename) | strings | test("^docs/proofs/.*[.]md$"))' "$dir/files" >/dev/null || rc=$?
+  team_tmp_rm "$dir"
+  ((rc == 0)) && return 0
+  return 1
+}
+
+# The proofs a PR carries, checked: the merge gate of team-next --ci and team-merge. <checkout> is a
+# git checkout (a linked worktree or not) holding <head> and <base ref>; the proof docs are the
+# docs/proofs/*.md that <base ref>...<head> adds, modifies or renames (one it deletes is not
+# audited), each read at <head> and checked with team proof check against its recorded audits. With
+# none, no teamd is read and there is no problem, unless the task's path has the deliverable
+# pr-with-proof in bin/lib/lifecycle.json (an optimize task), whose PR carries a proof. A proof's
+# covered path that <head> lacks is a problem too. Prints one JSON object: {"problems": [...] (each
+# shape problem prefixed "<proof>: ", each missing covered path, each audit problem, as team proof
+# check words them), "audit_problems": [...] (the audit problems alone: an audit missing, unbound or
+# stale, which the consult skill mends, where the rest go back to the builder), "proofs": [each
+# proof's team proof check object]} and exits 0, whatever the problems. A git or team failure other
+# than team proof check's exit 1 is exit 1 with the reason on stderr, and 75, teamd not answering,
+# is passed on: proof_check <task> <checkout> <base ref> <head>
+proof_check() {
+  local task=$1 checkout=$2 base_ref=$3 head=$4 cli list doc docs=() deliverable proofs=() blob file out rc cover path
+  local problems=() audit_problems=() entry shape
+  deliverable=$(task_event_array "$task" | ledger_jq \
+    '(map(select(.event == "opened")) | last | .path // "") as $path | lifecycle_table.paths[$path].deliverable // ""' -r) ||
+    return 1
+  list=$(team_mktemp) || return 1
+  git -C "$checkout" diff -z --name-only --diff-filter=AMR "$base_ref...$head" -- 'docs/proofs/*.md' >"$list" || {
+    echo "${0##*/}: git diff of $base_ref...$head in $checkout failed" >&2
+    return 1
+  }
+  mapfile -d '' docs <"$list"
+  team_tmp_rm "$list"
+  if ((${#docs[@]} == 0)); then
+    if [[ $deliverable == pr-with-proof ]]; then
+      problems+=("the PR adds or changes no proof under docs/proofs/, which an optimize task's PR carries")
+    fi
+    jq -cn --args '{problems: $ARGS.positional, audit_problems: [], proofs: []}' "${problems[@]}"
+    return 0
+  fi
+  cli=$(team_cli_path) || return 1
+  for doc in "${docs[@]}"; do
+    blob=$(git -C "$checkout" rev-parse "$head:$doc") || {
+      echo "${0##*/}: $head does not hold $doc" >&2
+      return 1
+    }
+    file=$(team_mktemp) || return 1
+    git -C "$checkout" show "$head:$doc" >"$file" || {
+      echo "${0##*/}: git show of $head:$doc in $checkout failed" >&2
+      return 1
+    }
+    rc=0
+    out=$(TEAM_HOME=$TEAM_HOME "$cli" proof check --task "$task" --path "$doc" --blob "$blob" --file "$file") || rc=$?
+    team_tmp_rm "$file"
+    if ((rc == 75)); then return 75; fi
+    if ((rc > 1)) || ! jq -e '.path == $path' --arg path "$doc" <<<"$out" >/dev/null 2>&1; then
+      echo "${0##*/}: team proof check of $doc exited $rc: ${out:-no output}" >&2
+      return 1
+    fi
+    proofs+=("$out")
+    # The audit problem, when the audit is null, is the last of the problems, after the shape's.
+    shape=$(jq -r 'if .audit == null then .problems[:-1] else .problems end | .[]' <<<"$out") || return 1
+    while IFS= read -r entry; do
+      [[ -z $entry ]] || problems+=("$doc: $entry")
+    done <<<"$shape"
+    while IFS= read -r cover; do
+      [[ -n $cover ]] || continue
+      path=${cover%/}
+      git -C "$checkout" cat-file -e "$head:$path" 2>/dev/null ||
+        problems+=("$doc covers $cover, which ${head:0:8} does not hold")
+    done < <(jq -r '.covers[]' <<<"$out")
+    entry=$(jq -r 'if .audit == null then .problems[-1] else empty end' <<<"$out") || return 1
+    if [[ -n $entry ]]; then
+      problems+=("$entry")
+      audit_problems+=("$entry")
+    fi
+  done
+  jq -cn --argjson audit "$(jq -cn '$ARGS.positional' --args "${audit_problems[@]}")" \
+    --argjson proofs "$(jq -cs . < <(printf '%s\n' "${proofs[@]}"))" \
+    '{problems: ($ARGS.positional), audit_problems: $audit, proofs: $proofs}' --args "${problems[@]}"
 }
 
 # What the .git file of the linked worktree at or containing <path> is when it does not name the git

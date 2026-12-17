@@ -302,6 +302,7 @@ One path per bullet and one thing per line of at most 300 characters, alphabetic
     - `leftovers.bash`: the `teardown_file` of every bats file, which ends the processes its tests left running and fails the file, naming the test, for one neither a helper nor bats starts that is still running after 10 seconds.
     - `opencode-driver.mjs`: calls the plugin directory `bin/lib/opencode-guard/` on one tool call as OpenCode 2 does, through `opencode-host.mjs`, for `tests/opencode-gate.bats` and the gate's cases in `tests/guard-injection.bats`.
     - `opencode-host.mjs`: loads an OpenCode 2 plugin directory as OpenCode 2.5.1 does (`server.js`, else `index.js`; a default `{id, setup}`; its `ctx` and `execute.before` hooks run in order), shared by `opencode-driver.mjs` and the doctor's fake OpenCode.
+    - `proof.bash`: the proof gate's fixtures for `team-next` and `team-merge`'s tests: a proof text, its commit pushed to the PR's branch, a consultant's audit logged, and a log of the `team proof` calls.
     - `shell_source.py`: the lexer of the tests' shell source that `tests/guard-paths` and `tests/bound-kills` share.
     - `signals.bash`: a script ended by TERM, HUP or INT in the middle of a stub's call, for the tests that show it leaves no temporary file.
     - `team-for-tests`: the sandbox's `TEAM_CLI`, the run's prebuilt `team`, which for each command that asks `teamd` (its header lists them) first starts the test's own `teamd serve` as `teamd-for-tests` does.

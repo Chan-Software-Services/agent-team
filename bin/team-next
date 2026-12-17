@@ -398,6 +398,18 @@
 #   offline
 # A team-ci-wait that prints no such object (a refused command line) has its output printed and
 # its exit code, else 1.
+# A task whose deliverable is pr-with-proof, or whose PR lists a docs/proofs/*.md file, has its
+# proofs judged by proof_check in bin/lib/team.sh (the PR's head and its base fetched into the
+# project's primary checkout, nothing logged; no proof changed reads no teamd): a problem (a proof
+# missing, misshapen, covering a path the head lacks, or with no audit, a stale one or one bound to
+# another blob) is "merge proof: <url> at <head>: <problems>" in place of the merge line, with its
+# remedy on the next line: for audit problems alone, write each packet with team proof packet, audit
+# it by the consult skill and run team-next again; for a proof the review passed though it lacked
+# it, the rereview brief for the reviewer. When every audit stands, the merge line carries each
+# "; proof <path>: audit <outcome>, weakest point: <text>", and a split or reversed audit turns the
+# default word's merge into a merge ask that adds "; the audit of <path> is <outcome>, so the default
+# word does not hold: <reason>". Teamd not answering, or the PR's files unreadable, is exit 75 or a
+# refusal as for the other steps.
 # The merge line: "merge ask: <full PR URL> at <head>, agent-review <state>, checks green" (or
 # the failing, pending and missing checks; the state the reviewer App's check's, review_check in
 # bin/lib/team.sh's pr_part, on a project whose agent-review the reviewer App posts (own_bar);
@@ -838,6 +850,42 @@ merge_line() {
       return 0
     fi
   fi
+  # The PR's proofs (proof_check, in the project's primary checkout once the PR's branch and the base
+  # are fetched there): a problem is the merge proof step in place of the merge line, whatever the
+  # task's path, and none leaves each proof's audit to the line below; no proof changed reads no teamd.
+  proof='{"problems": [], "audit_problems": [], "proofs": []}'
+  rc=0
+  if [[ -n $pr_project && -n $branch && -n $reviewed ]]; then
+    step=$(proof_wanted "$task" "$repo" "${url##*/}") || rc=$?
+    ((rc != 2)) || die "merge proof: the PR's files cannot be read from GitHub: $step"
+  else
+    rc=1
+  fi
+  if ((rc == 0)); then
+    primary=$(team_project "$pr_project" path)
+    fetch_error=$(team_mktemp) || exit 1
+    fetch_locked --stderr "$fetch_error" "$primary" git -C "$primary" fetch -q origin "+refs/heads/$branch:refs/remotes/origin/$branch" \
+      "+refs/heads/$base:refs/remotes/origin/$base" >/dev/null ||
+      die "merge proof: the PR's branch $branch and $base cannot be fetched into $primary: $(grep -m1 . "$fetch_error" || echo "git fetch failed")"
+    team_tmp_rm "$fetch_error"
+    rc=0
+    proof=$(proof_check "$task" "$primary" "origin/$base" "$reviewed") || rc=$?
+    if ((rc == 75)); then
+      echo "${0##*/}: teamd does not answer, so the proofs of $url cannot be checked: run team-next $task --ci again" >&2
+      exit 75
+    fi
+    ((rc == 0)) || exit 1
+    step=$(jq -r '.problems | join("; ")' <<<"$proof") || exit 1
+    if [[ -n $step ]]; then
+      echo "merge proof: $url at ${reviewed:0:8}: $step"
+      if jq -e '.problems == .audit_problems' >/dev/null <<<"$proof"; then
+        echo "write each packet with team proof packet, audit it by the consult skill, then run team-next $task --ci again"
+      else
+        echo "the review passed a PR that lacks its proof: write the problems to a file, render team-brief $task rereview --set-file since=<that file> and launch it with team-worker $task reviewer $(jq -r 'map(select(.event == "opened")) | last | .worktree' <<<"$events")"
+      fi
+      return 0
+    fi
+  fi
   # The task's reviews, each one that counted a security or real-data finding or logged no counts
   # named: team-merge refuses the default word for such a task.
   risky=$(jq -c '
@@ -876,16 +924,20 @@ merge_line() {
           | add // "") end) as $facts
     | ($default != null and $default.applies and ($default.own == false or $default.own.app != null)) as $applies
     | (if $applies then ", so the default word does not hold" else "" end) as $held
+    | [$proof.proofs[] | select(.audit.outcome != "holds")] as $unaudited
+    | ([$proof.proofs[] | "; proof \(.path): audit \(.audit.outcome), weakest point: \(.audit.weakest)"] | add // "") as $audits
     | [($review.guarded // [])[] | select(IN(guarded_areas[]))] as $guarded
     | (if $caught != "" then "then, once the checks pass on its merge: " else "" end)
-    + if $default.holds == true then "merge on the default word: run team-merge \($merge) for \($facts)"
+    + if $default.holds == true and $unaudited == [] then "merge on the default word: run team-merge \($merge) for \($facts)"
       else "merge ask: \($facts)" end
+    + $audits
+    + (if $default.holds == true then ([$unaudited[] | "; the audit of \(.path) is \(.audit.outcome), so the default word does not hold: \(.audit.reason | gsub("\\s+"; " "))"] | add // "") else "" end)
     + (if $guarded == [] then ""
        else "; the review found guarded areas: \($guarded | join(", "))\($held)" end)
     + (if $held != "" and $risky != [] then "; \($risky | and_text)\($held)" else "" end)
     + $notes' \
     -r --arg merge "$target" --argjson review "$review" --argjson risky "$risky" --arg caught "$caught" \
-    --arg notes "$notes" --argjson default "$default" --arg at "$reviewed" <<<"$state"
+    --arg notes "$notes" --argjson default "$default" --argjson proof "$proof" --arg at "$reviewed" <<<"$state"
 }
 
 events=$(task_event_array "$task")

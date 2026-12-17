@@ -5,6 +5,7 @@
 load helpers/common
 load helpers/inbox
 load helpers/merge
+load helpers/proof
 
 @test "a malformed command line is a usage error and an unknown task is refused" {
   run_bin -2 team-merge
@@ -1497,9 +1498,9 @@ SH
   assert_contains "$stderr" "team-merge: the merge's follow changed the hooks of coordinator.settings.json, but the live sessions cannot be read (claude agents --json --all): relaunch every session that started with them"
 }
 
-@test "a per-head merge reads no file list" {
+@test "a per-head merge reads the file list once, for the proof gate alone" {
   run_bin -0 team-merge T14
-  [[ -z $(stub_calls gh | jq -c 'select(.[1] | test("/files$"))') ]]
+  assert_equal "$(stub_calls gh | jq -c 'select(.[1] | test("/files$"))' | wc -l)" 1
 }
 
 @test "a per-head word on an old head with a commit of its own since falls to the default word, which merges (T278 C6)" {
@@ -1525,7 +1526,8 @@ SH
   run_bin -0 team-merge T14
   assert_equal "$(merged_events | jq -r '[.approval, .message.id] | join(" ")')" "head 1562661774950400000"
   assert_equal "$(posts)" ""
-  [[ -z $(stub_calls gh | jq -c 'select(.[1] // "" | test("/files"))') ]]
+  # The one file read is the proof gate's, never the default word's paged one.
+  assert_equal "$(stub_calls gh | jq -c 'select(.[1] // "" | test("/files"))' | wc -l)" 1
 }
 
 @test "a per-head word that holds is refused for a red check alone, with no default reason and no ask line" {
@@ -1745,4 +1747,82 @@ macos_on_head() {
   mv "$TEAM_HOME/l" "$TEAM_HOME/ledger.jsonl"
   macos_on_head fail
   refused "checks failing on the head: rust-macos"
+}
+
+# merge_proof_pr [<covers>...]: PR #5 holds the proof docs/proofs/scan.md covering those paths, on proj's
+# origin, with the optimize path logged for T14.
+merge_proof_pr() {
+  merge_proof docs/proofs/scan.md "$(proof_text T14 "$@")"
+  as_optimize
+}
+
+@test "an optimize PR with no proof is refused before any effect, and a feature PR with no proof is merged as before" {
+  merge_proof src/tooling.py "print('x')"
+  as_optimize
+  team_logged
+  refused "the PR adds or changes no proof under docs/proofs/, which an optimize task's PR carries"
+  sed -i 's/"path":"optimize"/"path":"feature"/' "$TEAM_HOME/ledger.jsonl"
+  : >"$BATS_TEST_TMPDIR/team-calls"
+  run_bin -0 --separate-stderr team-merge T14
+  assert_equal "$(merged_events | wc -l)" 1
+  [[ $(team_calls) != *proof* ]]
+}
+
+@test "an optimize PR whose proof lacks a section, or covers a path its head lacks, is refused naming it" {
+  proof_text T14 | sed '/^## Gap/,$d' >"$BATS_TEST_TMPDIR/short"
+  merge_proof docs/proofs/scan.md "$(<"$BATS_TEST_TMPDIR/short")"
+  as_optimize
+  refused "docs/proofs/scan.md: "
+  assert_contains "$stderr" "Gap"
+  merge_proof_pr src/missing.rs
+  merge_again
+  refused "docs/proofs/scan.md covers src/missing.rs, which ${head:0:8} does not hold"
+}
+
+@test "an optimize PR whose proof has no audit, a stale one or an unbound one is refused, and merges once it is audited" {
+  merge_proof_pr
+  refused "no audit of docs/proofs/scan.md@"
+  proof_audit T14 docs/proofs/scan.md claim 0000000000000000000000000000000000000000
+  : >"$STUB_CALLS/gh.log"
+  run_bin -1 --separate-stderr team-merge T14
+  assert_contains "$stderr" "names blob 000000000000, not the head's"
+  proof_audit T14 docs/proofs/scan.md claim "" altered
+  : >"$STUB_CALLS/gh.log"
+  run_bin -1 --separate-stderr team-merge T14
+  assert_contains "$stderr" "words its claim or negation otherwise than team proof packet writes them"
+  no_merge_call
+  proof_audit T14 docs/proofs/scan.md claim
+  run_bin -0 --separate-stderr team-merge T14
+  assert_equal "$(merged_events | wc -l)" 1
+}
+
+@test "an optimize PR's merge is refused when teamd does not answer, and --holds says 75 since that cannot be told now" {
+  merge_proof_pr
+  printf '%s\n' '#!/usr/bin/env bash' 'if [[ $1 == proof ]]; then exit 75; fi' "exec \"$TEAM_CLI\" \"\$@\"" \
+    >"$BATS_TEST_TMPDIR/team-down"
+  chmod +x "$BATS_TEST_TMPDIR/team-down"
+  before=$(cat "$TEAM_HOME/ledger.jsonl")
+  TEAM_CLI=$BATS_TEST_TMPDIR/team-down run_bin -75 --separate-stderr team-merge T14 --holds "$head"
+  assert_contains "$stderr" "the proofs the PR carries cannot be checked: teamd does not answer"
+  TEAM_CLI=$BATS_TEST_TMPDIR/team-down run_bin -1 --separate-stderr team-merge T14
+  assert_contains "$stderr" "the proofs the PR carries cannot be checked: teamd does not answer"
+  no_merge_call
+  assert_equal "$(cat "$TEAM_HOME/ledger.jsonl")" "$before"
+}
+
+@test "the per-head word merges an optimize PR past a split or reversed audit" {
+  merge_proof_pr
+  proof_audit T14 docs/proofs/scan.md neither
+  run_bin -0 --separate-stderr team-merge T14
+  assert_equal "$(merged_events | jq -r .approval)" head
+  merge_again
+  proof_audit T14 docs/proofs/scan.md negation
+  run_bin -0 --separate-stderr team-merge T14
+  assert_equal "$(merged_events | jq -r .approval)" head
+}
+
+@test "a bug task's PR that changes a proof unaudited is refused as an optimize task's is" {
+  merge_proof_pr
+  sed -i 's/"path":"optimize"/"path":"fix"/' "$TEAM_HOME/ledger.jsonl"
+  refused "no audit of docs/proofs/scan.md@"
 }

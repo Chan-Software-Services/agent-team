@@ -289,6 +289,7 @@ if [[ $1 == api && $2 == -i ]]; then
   echo "unplanned gh call: $*" >&2
   exit 1
 fi
+one_file='[{"filename": "one.txt"}]'
 case "$*" in
   "pr view 9 --repo owner/proj --json number,state,baseRefName,headRefOid,headRefName,changedFiles")
     jq -cn --arg h "$GH_HEAD" '{number: 9, state: "OPEN", baseRefName: "main", headRefOid: $h, headRefName: "feat/T7-toil",
@@ -296,7 +297,7 @@ case "$*" in
   "pr checks 9 --repo owner/proj --required"*) echo '[]' ;;
   "pr checks 9 --repo owner/proj"*) echo "$GH_CHECKS" ;;
   "api repos/owner/proj/compare/main...$GH_HEAD --jq .behind_by") echo "$GH_BEHIND" ;;
-  "api repos/owner/proj/pulls/9/files --paginate") echo '[{"filename": "one.txt"}]' ;;
+  "api repos/owner/proj/pulls/9/files --paginate") echo "${GH_FILES:-$one_file}" ;;
   "api repos/owner/proj/commits/$GH_HEAD/check-runs?check_name=agent-review&filter=latest&per_page=100")
     echo '{"total_count": 0, "check_runs": []}' ;;
   "api repos/owner/proj/commits/$GH_HEAD/status") echo '{"state": "pending", "statuses": []}' ;;
