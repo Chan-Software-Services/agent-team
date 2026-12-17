@@ -199,6 +199,8 @@ What the core observes of a session, without asking it: its harness's list (stat
 
 A workspace type and a deliverable type, each deliverable with its own check, are the route to work other than code, and a playbook's run fits them directly (H259 r10).
 
+A task's path is one row of the lifecycle table: the phase its `opened` sets, who approves its plan before a build (`none`, `any` or `daniel`), its deliverable (`pr`, `pr-with-proof`, `report` or `answer`) and whether a proposal may carry it, and every reader of a path reads that row, never a list of its own (T895 d1).
+
 A proposal still proposed 30 days after it was proposed expires at a heartbeat mark, and an approved one never does, so approved work stays Daniel's to drop (T738 Q7).
 An opened proposal leaves the queue once its task merges whole or closes, but one whose task built by merging closed with no whole merge stays until `team queue drop` drops it, the only time an opened proposal may be dropped, and its work may then be proposed again under a new id (T738 f8).
 A finding the architecture review's triage has not reached 14 days after its review expires at a heartbeat mark too, and the next review's digest lists it once; a proposed review-notes proposal left with no finding pending or kept is dropped (T738 Q6).
@@ -792,6 +794,7 @@ A door attests only what its own kind can read back, and never grants ([Authorit
 An `ask` and a `team_ask` check the question's `Consult:` lines before anything is posted (`teamd`'s `ask_consults`, over `team_model::consult::check`): the writer hands the check its replayed `consulted` and `consult-cited` lines (`consults::Change::Evidence`), `teamd` reads the record files raw and, for a plan ask, the modification times of the plan's files, and any problem refuses the ask with all of them and appends nothing.
 An ask that passes attaches each cited record file once after the `--attach` files and logs a `consult-cited` line for each citation in the batch with `asked` (a `team_ask`'s after its settle); the door sends a `.md` record of UTF-8 text as `text/markdown`, which it sends of no other attachment.
 The check and the append are not one step, so two asks that cite one record for two labels at once could both pass; the next ask to cite it sees both and refuses.
+`team proof check` judges a proof doc by `team_model::proof`, its shape and the newest recorded audit bound to its bytes (the fixed claim naming its path and blob, and the proof quoted whole, as `team proof packet` writes the packet), reading the task's consults through `consult_list`, so the merge gate in `bin/lib/team.sh` (`proof_check`) asks `teamd` nothing new (T895 d2).
 
 Transport is HTTP and JSON with Server-Sent Events over a Unix socket, with a token per client.
 The API is versioned from its first release (`/v1`), and its generated schema, `crates/team-api/api-v1.schema.json`, is what a check holds against a breaking change: every version `dev` published that the checkout is built on is compared with the generator's output.
@@ -1105,6 +1108,7 @@ Each row names the requirement and the step that builds it, and its note names t
 | 5d | A move of the code checkout to a commit that changes a build source puts that commit's binaries in place with it, when they build and no source has a local change, so a command hooked meanwhile meets no stale binary, and then ensures the services unless the machine is fenced | Kept: T789's `follow_code` |
 | 5d | The reviewer App posts `agent-review` for each repository a committed, guarded list names beside the team's own, whose merges are then held to that check while the project keeps its own default word | Kept: T687's `bin/lib/review-app-repos` |
 | 5d, 8 | A change that would leave a script the running sessions' hooks run gone or unable to run, with no shim in its place, is refused on its pull request and at its merge, and a merge that changed a session's hooks names the sessions to relaunch | Kept: T736's `bin/lib/hook-paths` and `team-merge` |
+| 5d | A PR's proofs are checked at its merge: each proof under `docs/proofs/` that it adds, changes or renames has its shape, its covered paths at the head and a holding audit bound to its blob at the head, and a split or reversed audit leaves only the per-head word | Kept: T895's `proof_check` in `bin/lib/team.sh` |
 | 5d | The gate is reached through the Vcs port, as a git remote and a status read, with no port of its own (T767 Q7) | Ported |
 | 5d | No session holds a GitHub login: it reads through `github_get` (GET alone, a REST path under a registered repository, no GraphQL, the answer marked as outside text) and writes through `push`, `pr_open`, `pr_edit` and `review_post`, each held to the caller's own task and the content scan; a script still in bash reads through the same verb | New: T779 |
 | 5d | `push` sends the task's own branch to the origin or to the gate, fast-forward only, and refuses on a fenced machine or while offline; `fetch` brings a branch or a pull request of the task's repository | New: T779 |
@@ -1346,7 +1350,7 @@ A row added for a path or a kind the tables lack follows the first line of this 
 | `bin/lib/ledger-push` | `team-core` | `vcs` | 5d | `ledger_push` for the `team` commands, until the records' push moves into the engine |
 | `bin/lib/ledger-relay.sh` | `teamd` | `api` | 6 | Live today: `ledger_relay_spool` spools a confined session's event for the hook; deleted with it |
 | `bin/lib/ledger.jq` | `team-model` | `none` | 2 to 5b | Step 2 deleted its contract checks; the lifecycle fold stays the readers' fold and, with its problems and `check_lifecycle`, `teamd`'s oracle until step 5b |
-| `bin/lib/lifecycle.json` | `team-model` | `none` | 2 | Generated from team-model's lifecycle table (`teamd generate lifecycle`), held by a drift test |
+| `bin/lib/lifecycle.json` | `team-model` | `none` | 2 | Generated from team-model's lifecycle table, its paths included (`teamd generate lifecycle`), held by a drift test |
 | `bin/lib/nightly-suite` | `teamd` | `platform`, `clock` | 5c | The MacBook's nightly bats run and its item |
 | `bin/lib/opencode-gate` | `stays` | `none` | - | The gate's opencode wrapper |
 | `bin/lib/opencode-guard/` | `harness-opencode` | `harness` | after 5c | A first, partial adapter of the guard input contract (an OpenCode 2 shell call's `tool_name`, `tool_input` and `cwd`), today the gate's alone |
@@ -1784,6 +1788,11 @@ An id is a hand-off or a task of the team home, with the answer's own label wher
 | T812 spec | An image leaves a fetch's sandbox as raw pixels, and the dependency `png` | - | [ADR 2026-12-14-an-image-leaves-a-fetchs-sandbox-as-raw-pixels](adr/2026-12-14-an-image-leaves-a-fetchs-sandbox-as-raw-pixels.md) |
 | T815 | The workspace's lints deny every panic they can see outside a test, indexing, slicing and `unreachable!` included, and a release build panics on an arithmetic overflow | - | [Crates and their rules](#crates-and-their-rules) |
 | T830 Q1 | The consultant's definition and the consult skill are code, under `claude/`, which `team-config apply` installs with `models.toml`'s model | - | [ADR 2026-12-15-a-recommendation-reaches-daniel-only-with-a-consult](adr/2026-12-15-a-recommendation-reaches-daniel-only-with-a-consult.md) |
+| T895 d1 | A task's path is one row of the lifecycle table, and every reader of a path reads that row | - | [The machines](#the-machines) |
+| T895 d2 | A proof doc is judged by `team_model::proof`, and the merge gate reads its audit through the existing `consult_list` verb | - | [Ports and adapters](#ports-and-adapters) |
+| T895 Q1 | Each proof is a file under the project's `docs/proofs/`, in its own repository | - | [ADR 2026-12-17-an-optimize-task-ends-in-an-audited-written-proof](adr/2026-12-17-an-optimize-task-ends-in-an-audited-written-proof.md) |
+| T895 Q2 | An optimize proof's audit is a consult bound to the proof's blob, and an audit that holds merges on the default word, where a split or reversed one goes to Daniel | - | [ADR 2026-12-17-an-optimize-task-ends-in-an-audited-written-proof](adr/2026-12-17-an-optimize-task-ends-in-an-audited-written-proof.md) |
+| T895 Q3 | An optimize task opens only on a message of Daniel's, read back from Discord | - | [ADR 2026-12-17-an-optimize-task-ends-in-an-audited-written-proof](adr/2026-12-17-an-optimize-task-ends-in-an-audited-written-proof.md) |
 | T919 | CodeGraph's built-in server runs CodeGraph per call, a sync and then an explore, so no session holds a CodeGraph process between calls | - | [Ports and adapters](#ports-and-adapters) |
 
 <!-- /data: decisions -->

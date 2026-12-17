@@ -2,6 +2,7 @@ use serde_json::{Map, Value};
 use toml::{Table, Value as Toml};
 
 use crate::error::ConfigReason;
+use crate::lifecycle::TABLE;
 use crate::registry::{locate, python_json};
 
 pub const FILE: &str = "models.toml";
@@ -60,15 +61,10 @@ pub const TEMPLATES: &[(&str, &str)] = &[
 
 pub const RESUMES: &[&str] = &["resume", "resume-crash"];
 
-pub const PATHS: &[&str] = &[
-    "feature",
-    "bug",
-    "small",
-    "research",
-    "retro",
-    "architecture",
-    "topic",
-];
+#[must_use]
+pub fn paths() -> Vec<&'static str> {
+    TABLE.path_names()
+}
 
 pub const EFFORTS: &[&str] = &["low", "medium", "high", "xhigh", "max", "default"];
 
@@ -446,11 +442,11 @@ fn parse_key(key: &str, names: &mut Names<'_>) -> Result<Parsed, String> {
         }
     }
     if let Some(path) = &path
-        && !PATHS.contains(&path.as_str())
+        && TABLE.path(path).is_none()
     {
         return Err(format!(
             "unknown path '{path}'; one of {}",
-            PATHS.join(", ")
+            paths().join(", ")
         ));
     }
     Ok((category.to_owned(), project, path))

@@ -6,6 +6,7 @@
 load helpers/common
 load helpers/inbox
 load helpers/merge
+load helpers/proof
 
 COORDINATOR=1562486564871995482
 
@@ -249,18 +250,20 @@ discord_has() {
 }
 
 @test "the team's own project is refused on the default word by repo, by name and by path, with any approval, reading nothing more" {
-  local by
+  local by before
   own_by_repo
   for by in coordinator Daniel legacy; do
     default_word "${by/legacy/coordinator}"
     if [[ $by == legacy ]]; then event T14 plan-approved '{by: "Daniel"}'; fi
     files src/tooling.py .github/workflows/test.yml
     echo "# changed" >"$(SPEC)"
+    before=$(stub_calls gh | jq -c 'select(.[1] // "" | test("/files"))' | wc -l)
     refused "$OWN_REASON" "$(ask_per_head)"
     # Its one reason: no check of the plan, Daniel's message, the reviews or the paths.
     assert_equal "$(grep -c '^  ' <<<"$stderr")" 2
     assert_equal "$(reads)" ""
-    [[ -z $(stub_calls gh | jq -c 'select(.[1] // "" | test("/files"))') ]]
+    # The one file read is the proof gate's, which a per-head word needs too.
+    assert_equal "$(($(stub_calls gh | jq -c 'select(.[1] // "" | test("/files"))' | wc -l) - before))" 1
   done
 }
 
@@ -999,5 +1002,44 @@ OWN_LEGACY="the team's own project merges unattended only on a plan Daniel appro
   default_word Daniel
   refused "$OWN_REASON" "$(ask_per_head)"
   assert_equal "$(grep -c '^  ' <<<"$stderr")" 2
-  [[ -z $(stub_calls gh | jq -c 'select(.[1] // "" | test("/commits/|/files"))') ]]
+  [[ -z $(stub_calls gh | jq -c 'select(.[1] // "" | test("/commits/"))') ]]
+  assert_equal "$(stub_calls gh | jq -c 'select(.[1] // "" | test("/files"))' | wc -l)" 1
+}
+
+# default_proof <audit stronger>: the default word on PR #5, which holds the proof
+# docs/proofs/scan.md, audited as <stronger> says (claim, neither or negation), the
+# plan's scope taking in docs/.
+default_proof() {
+  merge_proof docs/proofs/scan.md "$(proof_text T14)"
+  default_word
+  scope src/ docs/
+  as_optimize
+  proof_audit T14 docs/proofs/scan.md "$1"
+}
+
+@test "an optimize PR whose audit holds merges on the default word" {
+  default_proof claim
+  run_bin -0 --separate-stderr team-merge T14
+  assert_equal "$(merged_events | jq -r .approval)" default
+}
+
+@test "the default word is refused on a split or reversed audit, coming back to Daniel for the per-head word" {
+  default_proof neither
+  refused "the audit of docs/proofs/scan.md is split: ask Daniel for the per-head word, showing the proof and the consultant's verdict side by side" \
+    "$(ask_per_head)"
+  merge_again
+  proof_audit T14 docs/proofs/scan.md negation
+  refused "the audit of docs/proofs/scan.md is reversed: ask Daniel for the per-head word, showing the proof and the consultant's verdict side by side" \
+    "$(ask_per_head)"
+}
+
+@test "the default word is refused on an optimize PR with no audit, and a bug task's PR changing a proof unaudited" {
+  merge_proof docs/proofs/scan.md "$(proof_text T14)"
+  default_word
+  scope src/ docs/
+  as_optimize
+  refused "no audit of docs/proofs/scan.md@"
+  sed -i 's/"path":"optimize"/"path":"bug"/' "$TEAM_HOME/ledger.jsonl"
+  : >"$STUB_CALLS/gh.log"
+  refused "no audit of docs/proofs/scan.md@"
 }

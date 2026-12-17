@@ -4,7 +4,7 @@ use jiff::Timestamp;
 use serde_json::{Map, Value, json};
 use team_model::error::{Error, ItemReason};
 use team_model::event::{
-    FindingFate, FindingNote, PROPOSAL_PATHS, ProposalApprovedBy, ProposalKind, ProposalSize,
+    FindingFate, FindingNote, ProposalApprovedBy, ProposalKind, ProposalSize, proposal_paths,
 };
 use team_model::ids::{BodyHash, DoorRef, FindingId, ProposalId, TEAM_TASK, TaskId, Ts};
 use team_model::proposal::{ProposalInput, ProposalState};
@@ -135,9 +135,12 @@ impl Fields {
         }
         if let Some(path) = &self.path
             && !path.is_empty()
-            && !PROPOSAL_PATHS.contains(&path.as_str())
+            && !proposal_paths().contains(&path.as_str())
         {
-            problems.push(format!("path {path} is not {}", PROPOSAL_PATHS.join(", ")));
+            problems.push(format!(
+                "path {path} is not {}",
+                proposal_paths().join(", ")
+            ));
         }
         if let Some(waits) = &self.waits {
             one_line("waits line", waits, &mut problems);

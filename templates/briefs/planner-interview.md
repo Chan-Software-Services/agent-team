@@ -85,6 +85,7 @@ For a task with worktrees in two repositories, each repository's tickets, its ow
 6. Report `done` with `report` `{{task_dir}}/spec.md`.
 
 Report to the coordinator only `done`, `blocked`, `allowed-way`, `paused`, `failed` or `injection`: your questions go to Daniel in the thread, never to the coordinator.
+{{> path}}
 
 ## Rules
 

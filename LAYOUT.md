@@ -69,7 +69,7 @@ One path per bullet and one thing per line of at most 300 characters, alphabetic
     - `ledger-contract.json` and `ledger.jq`: the ledger contract, generated from `team-model`'s contract table by `teamd generate contract` and held to it by a drift test, and its jq, whose lifecycle fold stays the readers' fold and, with its problems and `check_lifecycle`, `teamd`'s oracle.
     - `ledger-push`: `ledger_push` for the `team` commands whose append `teamd` answered with push, until the records' push moves into the engine.
     - `ledger-relay.sh`: the ledger relay of a write-confined session: `ledger_append` spools there its one relayed kind, `walk-message`, and `bin/hooks/ledger-relay` appends each spooled line from outside the domain once its writer, kind and task hold.
-    - `lifecycle.json`: the task lifecycle's table, generated from `team-model`'s by `teamd generate lifecycle` and held to it by a drift test: its statuses, phases, start states, what each kind may follow and does, the park causes and what ends each, and its cutovers, which `ledger.jq` imports.
+    - `lifecycle.json`: the task lifecycle's table, generated from `team-model`'s by `teamd generate lifecycle` and held to it by a drift test: its statuses, phases, paths, what each kind may follow and does, the park causes and what ends each, and its cutovers, which `ledger.jq` imports.
     - `nightly-suite`: the Mac's nightly bats suite: `run` runs it from a clone of the checkout's commit under `team-heavy`, `status` shows the latest night, and the heartbeat's `step` starts the run and lists a bad night for the coordinator.
     - `opencode-gate`: the gate's opencode wrapper, which `team-bootstrap` installs in `~/.no-mistakes/bin` and Daniel's no-mistakes config names on an opencode gate, and which starts only OpenCode 2, loads `opencode-guard/` and names `gate-rules.md` as an instruction.
     - `opencode-guard/`: the OpenCode 2 plugin directory, its `server.js` running `command-guard` before each shell call of an OpenCode gate's agents and refusing whole the tools it cannot judge (`execute` and three more), its refusals ending with its checks line.
@@ -133,6 +133,7 @@ One path per bullet and one thing per line of at most 300 characters, alphabetic
     - `src/consult.rs`: `team consult list`, `show` and `check`: `consult_list` printed a line per consult or as JSON, a record's file, and `consult_check`'s text rendered.
     - `src/fetch.rs`: `team fetch` and the hidden `team fetch-inside`, the link fetcher's command over `team-fetch`'s port and `fetch-sites`, with `src/fetch/`: what it keeps and tidies in the machine's state (`kept.rs`), its log and `--stats` (`log.rs`) and its tests.
     - `src/hook.rs`: `team hook codegraph-reminder`, the search reminder hook `settings/worker.json` runs, which refuses nothing, and `team hook consult-record`, the consultant's SubagentStop hook, which sends the finished consult to teamd and always exits 0.
+    - `src/proof.rs`: `team proof check` and `team proof packet`: a proof doc's shape and the match of its recorded audit, read through `consult_list`, printed as JSON, and the audit packet's fixed head.
     - `src/queue_review.rs`: the queue review's due rule and line, and the review `team queue review` prints: each proposal's hint, its sections, its clocks, its counts and its JSON.
     - `src/render.rs`: `team render-config mcp`, the built-in MCP servers' config for `team-worker` and `team-load-check`.
     - `src/resend.rs`: the sending again of a call whose answer is lost, which `team post`, `team ask` and `team mcp` share: the waits and the clock and sleeper a test stubs, with the 60 s window of `team post` and `team ask`.
@@ -158,6 +159,7 @@ One path per bullet and one thing per line of at most 300 characters, alphabetic
     - `src/codegraph.rs`: the search reading, the indexed rule and the table of the launch's built-in MCP servers.
     - `src/lease.rs`: the lease machine, its `Anchor` and the fence's verdict.
     - `src/machines.rs`: the machines the doc's machines table's States cells are generated from and its Machine cells are checked against.
+    - `src/proof.rs`: a proof doc's shape and the match of a recorded audit to its blob, the claim and negation worded once, and the audit packet's fixed head.
   - `team-platform-linux/`: Platform's Linux adapter, with the user services `agent-team-teamd` and `agent-team-door-discord` by `systemctl --user` (`systemd`) and its notify socket, the socket's peer credentials and the process primitive; an empty crate on any other OS.
   - `team-platform-macos/`: Platform's macOS adapter, with the LaunchAgents `agent-team-teamd` and `agent-team-door-discord` by `launchctl` in the user's `gui/<uid>` domain, `F_FULLFSYNC` after each append and replace, and a socket path limit of 103 bytes; an empty crate on any other OS.
   - `team-platform/`: the Platform port: paths, locks and file operations, the capabilities report, finding a program on `PATH` (`find_program`), the fake (a file tree that refuses any path outside its root) and the contract suite, behind the `contract-suite` feature.
@@ -240,10 +242,13 @@ One path per bullet and one thing per line of at most 300 characters, alphabetic
   - `worker-events.md`: what a worker or the assistant does on an event few of its sessions meet, which its role points at: a send that finds two coordinators, a STOW, a resume, GitHub unreachable, a HOLD and a RESUME, and a `report` tool missing or not answered ("Report tool").
 - `templates/`: the task plan and the worker briefs `team-open` and `team-brief` render.
   - `briefs/architecture.md`: the weekly architecture review's planner, who reads `bin/lib/architecture digest` and writes the report, its HTML page and the page's PNG.
+  - `briefs/path/<path>/<role>.md`: the partial `team-brief` puts in for the `{{> path}}` line of a path's planner, builder and reviewer briefs; `optimize/` holds the metric, model, bound and proof duties; a path with no file leaves the line out.
   - `briefs/planner-walk.md`: a planner following Daniel's manual QC walk in its interview thread, capturing the page they drive.
   - `briefs/spec-sections/sections.md`: the spec sections `team-tickets --check` requires, listed once, which `team-brief` puts in for the `{{> spec-sections}}` line of `planner-feature`, `planner-interview` and `builder-fix`, but for the team's own project's lines, left out for any other.
   - `briefs/topic.md`: a topic session's brief, its task's facts, its interview thread and what Daniel asked for (`{{about}}`), opening the thread with its understanding of the topic.
+  - `plan-path/<path>.md`: the sections `team-open` puts in a plan of that path, where `templates/plan.md` has `{{path_sections}}`; `optimize.md` holds `## Metric and cost model` and `## Proof`.
   - `plan-rust-core.md`: the `## Rust core` section `team-open` puts in a plan of the team's own project alone, where `templates/plan.md` has `{{rust_core}}`.
+  - `proof.md`: the template of a proof under `docs/proofs/`, with `{{covers}}`, `{{task}}`, `{{verified}}` and `{{title}}` to fill and a metric, model, bound, measurement and gap section each; `Proof::parse` refuses it as committed.
   - `topic-plan.md`: a topic task's `plan.md`, which `team-topic open` writes in place of a plan: the title, Daniel's message asking for it and what they asked for (`{{about}}`).
 - `tests/`: the bats suite, one `.bats` file per script (a long one split by topic, as `team-doctor-*.bats`).
   - `tests/adr.bats`: holds `docs/adr/` to its README's format: names (numbered 0001 to 0030, or dated), the frontmatter, each `describes` path still there, each source an id or team home path, nothing private, and the index listing each numbered ADR once by its title and no dated one.
@@ -303,6 +308,7 @@ One path per bullet and one thing per line of at most 300 characters, alphabetic
     - `leftovers.bash`: the `teardown_file` of every bats file, which ends the processes its tests left running and fails the file, naming the test, for one neither a helper nor bats starts that is still running after 10 seconds.
     - `opencode-driver.mjs`: calls the plugin directory `bin/lib/opencode-guard/` on one tool call as OpenCode 2 does, through `opencode-host.mjs`, for `tests/opencode-gate.bats` and the gate's cases in `tests/guard-injection.bats`.
     - `opencode-host.mjs`: loads an OpenCode 2 plugin directory as OpenCode 2.5.1 does (`server.js`, else `index.js`; a default `{id, setup}`; its `ctx` and `execute.before` hooks run in order), shared by `opencode-driver.mjs` and the doctor's fake OpenCode.
+    - `proof.bash`: the proof gate's fixtures for `team-next` and `team-merge`'s tests: a proof text, its commit pushed to the PR's branch, a consultant's audit logged, and a log of the `team proof` calls.
     - `shell_source.py`: the lexer of the tests' shell source that `tests/guard-paths`, `tests/bound-kills`, `tests/bare-negations`, `tests/bounded-waits` and `tests/test-executables` share.
     - `signals.bash`: a script ended by TERM, HUP or INT in the middle of a stub's call, for the tests that show it leaves no temporary file.
     - `team-for-tests`: the sandbox's `TEAM_CLI`, the run's prebuilt `team`, which for each command that asks `teamd` (its header lists them) first starts the test's own `teamd serve` as `teamd-for-tests` does.

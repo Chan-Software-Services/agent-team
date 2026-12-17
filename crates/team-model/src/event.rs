@@ -5,6 +5,7 @@ use serde_json::{Map, Number, Value};
 
 use crate::contract::FieldType;
 use crate::ids::{BodyHash, DoorRef, FindingId, ItemId, ProposalId, TaskId, Ts, WordId, digits};
+use crate::lifecycle::TABLE;
 use crate::role::Role;
 
 pub trait WireField {
@@ -235,7 +236,10 @@ impl WireField for ProposalSize {
     const FIELD_TYPE: FieldType = FieldType::OneOf(Self::CHOICES);
 }
 
-pub const PROPOSAL_PATHS: &[&str] = &["feature", "bug", "small", "research"];
+#[must_use]
+pub fn proposal_paths() -> Vec<&'static str> {
+    TABLE.proposal_paths()
+}
 
 pub type FieldSpec = (&'static str, FieldType, bool);
 
