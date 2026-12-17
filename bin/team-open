@@ -1126,7 +1126,7 @@ else
     ! own_project "$project" || rust_core="$(<"$templates/plan-rust-core.md")"$'\n\n'
     render_template "$(<"$templates/plan.md")" "$(jq -n --arg task "$task" --arg title "$title" \
       --arg project "$project" --arg path "$path" --arg base "$base" --arg branch "$branch" \
-      --arg date "$(date +%F)" --arg rust_core "$rust_core" '$ARGS.named')" >"$plan"
+      --arg date "$(TZ=$(daniel_zone) date +%F)" --arg rust_core "$rust_core" '$ARGS.named')" >"$plan"
   fi
 
   thread=''

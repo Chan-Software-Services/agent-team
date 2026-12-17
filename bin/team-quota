@@ -24,7 +24,7 @@
 # (and the shared user config, for Daniel's own sessions). It reads Claude Code's JSON on stdin,
 # giving up on input still open after QUOTA_READ_SECONDS, and prints one line: the model's display
 # name, "ctx <n>%" (the context window's use), "5h <n>%", "week <n>%", "<name> <n>%" for each model
-# window, then "resets <ddd HH:MM>" (the week's reset in the machine's local time), each part left
+# window, then "resets <ddd HH:MM>" (the week's reset in Daniel's zone), each part left
 # out when absent, joined by " · ", every percentage rounded down. Then, when the reading differs
 # from this machine's last one (a window's or model window's whole percent, any resets_at, or a
 # window that appeared or went), it appends it to the team home's
@@ -95,7 +95,7 @@
 # model:<name>: "<name> <n>% (<reset_text>)", with ", past <thresholds>" for the thresholds it has
 # crossed and, on a model window, "; read <n> min ago", the model reading's own age; then the model
 # note when there is one. A window's reset_text is "resets <ddd HH:MM>", or "reset at <ddd HH:MM>,
-# since this reading" once that time has passed, in the machine's local time: the words every
+# since this reading" once that time has passed, in Daniel's zone (UTC, marked " UTC", when it cannot be read): the words every
 # reader of the status shows. A window crosses a threshold of QUOTA_THRESHOLDS when its use is at
 # least the threshold and it has not reset since the reading. The model note, whenever no fresh
 # model window is shown, ends "; a rule on a model's week falls back to seven_day": "model windows:
@@ -181,8 +181,10 @@ def iso_epoch:
   | (.d + "Z" | fromdateiso8601) - (if .z == "Z" then 0 else (.z | gsub(":"; "")) as $o
       | (($o[1:3] | tonumber) * 3600 + ($o[3:5] | tonumber) * 60) * (if $o[0:1] == "-" then -1 else 1 end) end);
 def is_number: type == "number" and isinfinite == false and isnan == false;
-# A time shown to Daniel: the machine'"'"'s local day and time.
-def clock: strflocaltime("%a %H:%M");
+# A time shown to Daniel: his day and time, in the zone of the jq process'"'"'s TZ, which the caller sets
+# to Daniel'"'"'s zone (daniel_zone), with " UTC" after it when the caller'"'"'s DANIEL_ZONE_FALLBACK is set
+# (the zone could not be read).
+def clock: strflocaltime("%a %H:%M") + (if ($ENV.DANIEL_ZONE_FALLBACK // "") != "" then " UTC" else "" end);
 '
 
 # The status line, then the reading's windows and models as one compact JSON line, from Claude
@@ -246,7 +248,10 @@ record() {
 quota_line() {
   local input='' out='' line='' reading='' model='"display_name"[[:space:]]*:[[:space:]]*"([^"]*)"'
   IFS= read -r -d '' -t "$QUOTA_READ_SECONDS" input || true
-  if out=$(LC_ALL=C jq -r "$LINE_JQ" <<<"$input" 2>/dev/null) && [[ $out == *$'\n'* ]]; then
+  # Daniel's zone for the reset times: with a stale or missing team binary nothing is built here and
+  # they are UTC, marked, until another call has rebuilt it.
+  daniel_zone 1 >/dev/null
+  if out=$(TZ=$DANIEL_ZONE DANIEL_ZONE_FALLBACK=${DANIEL_ZONE_FALLBACK:-} LC_ALL=C jq -r "$LINE_JQ" <<<"$input" 2>/dev/null) && [[ $out == *$'\n'* ]]; then
     line=${out%%$'\n'*} reading=${out#*$'\n'}
   elif [[ $input =~ $model ]]; then
     line=${BASH_REMATCH[1]}
@@ -422,7 +427,8 @@ quota_usage() {
         echo "team-quota: the reading could not be appended to $file; the attempt record keeps it" >&2
       fi
     fi
-    line=$(LC_ALL=C jq -r "$USAGE_LINE_JQ" <<<"$reading")
+    daniel_zone >/dev/null
+    line=$(TZ=$DANIEL_ZONE DANIEL_ZONE_FALLBACK=${DANIEL_ZONE_FALLBACK:-} LC_ALL=C jq -r "$USAGE_LINE_JQ" <<<"$reading")
   else
     ok=false why=$(jq -c .why <<<"$result") rc=1
     kept=$(jq -c '.reading // null' <<<"$last")
@@ -540,7 +546,8 @@ quota_status() {
   if [[ -f $USAGE_STATE ]]; then
     problem=$(jq -c 'if .ok == false and (.why | type) == "string" then .why else null end' "$USAGE_STATE" 2>/dev/null) || problem=null
   fi
-  status=$(LC_ALL=C jq -c --argjson thresholds "$QUOTA_THRESHOLDS" --argjson fresh "$QUOTA_FRESH_MINUTES" \
+  daniel_zone >/dev/null
+  status=$(TZ=$DANIEL_ZONE DANIEL_ZONE_FALLBACK=${DANIEL_ZONE_FALLBACK:-} LC_ALL=C jq -c --argjson thresholds "$QUOTA_THRESHOLDS" --argjson fresh "$QUOTA_FRESH_MINUTES" \
     --argjson model "$model" --argjson model_fresh "$QUOTA_MODEL_FRESH_MINUTES" --argjson problem "$problem" \
     --argjson every "$QUOTA_USAGE_EVERY_MINUTES" \
     "$STATUS_JQ" <<<"$windows")

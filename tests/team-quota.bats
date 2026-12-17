@@ -11,7 +11,7 @@ setup() {
   echo home-pc >"$HOME/.config/agent-team/machine"
   fixtures=$REPO_ROOT/tests/fixtures/quota
   state=$HOME/.local/state/agent-team/quota.json
-  # Times are shown in the machine's local time: UTC here, so the line is the same everywhere.
+  # Times are shown in Daniel's zone: UTC here with no zone.json, so the text is the same everywhere.
   export TZ=UTC
 }
 
@@ -560,9 +560,75 @@ EOF
   assert_equal "$stderr" ""
 }
 
-@test "the reset is in the machine's local time" {
-  TZ=Asia/Kolkata line full
+@test "the reset is in Daniel's zone, whatever the machine's, and UTC with UTC after it when zone.json is bad" {
+  printf '{"zone": "Asia/Kolkata"}\n' >"$TEAM_HOME/zone.json"
+  line full
   assert_equal "$output" "Opus 5.5 · ctx 42% · 5h 23% · week 61% · Fable 91% · resets Fri 23:30"
+  # The machine's own zone changes nothing.
+  TZ=Pacific/Kiritimati line full
+  assert_equal "$output" "Opus 5.5 · ctx 42% · 5h 23% · week 61% · Fable 91% · resets Fri 23:30"
+  printf 'not json\n' >"$TEAM_HOME/zone.json"
+  TZ=Asia/Kolkata line full
+  assert_equal "$output" "Opus 5.5 · ctx 42% · 5h 23% · week 61% · Fable 91% · resets Fri 18:00 UTC"
+}
+
+# wall-clock: freshness compares file times, which a test sets through touch -d from the moved
+# clock while a bare touch writes the real one.
+# bats test_tags=wall-clock
+@test "the line builds no team: with a missing or a stale binary it shows the reset in UTC with UTC after it" {
+  local code=$BATS_TEST_TMPDIR/code
+  mkdir -p "$code/crates/team-cli/src"
+  copy_bin "$code/bin"
+  echo 'fn main() {}' >"$code/crates/team-cli/src/main.rs"
+  echo '[workspace]' >"$code/Cargo.toml"
+  stub_command cargo
+  unset TEAM_CLI
+  printf '{"zone": "Asia/Kolkata"}\n' >"$TEAM_HOME/zone.json"
+  run --separate-stderr "$code/bin/team-quota" line <"$fixtures/full.json"
+  assert_equal "$status $output" "0 Opus 5.5 · ctx 42% · 5h 23% · week 61% · Fable 91% · resets Fri 18:00 UTC"
+  mkdir -p "$code/target/release"
+  printf '#!/bin/sh\necho Asia/Kolkata\n' >"$code/target/release/team"
+  chmod +x "$code/target/release/team"
+  touch -d '1 hour ago' "$code/target/release/team"
+  run --separate-stderr "$code/bin/team-quota" line <"$fixtures/full.json"
+  assert_equal "$status $output" "0 Opus 5.5 · ctx 42% · 5h 23% · week 61% · Fable 91% · resets Fri 18:00 UTC"
+  assert_equal "$(stub_calls cargo)" ""
+}
+
+@test "status and usage show the resets in Daniel's zone, and in UTC with UTC after each when zone.json is bad" {
+  usage_reading home-pc "$(ago 4)"
+  reading home-pc "$(ago 1)" 61 25
+  run_bin -0 team-quota status --json
+  local at_week at_fable week fable
+  at_week=$(jq -r '.windows[1].resets_at' <<<"$output")
+  at_fable=$(jq -r '.windows[2].resets_at' <<<"$output")
+
+  printf '{"zone": "Pacific/Kiritimati"}\n' >"$TEAM_HOME/zone.json"
+  week=$(TZ=Pacific/Kiritimati date -d "$at_week" '+%a %H:%M')
+  fable=$(TZ=Pacific/Kiritimati date -d "$at_fable" '+%a %H:%M')
+  [[ $week != "$(TZ=UTC date -d "$at_week" '+%a %H:%M')" ]]
+  run_bin -0 team-quota status --json
+  assert_equal "$(jq -r '.windows[1].reset_text, .windows[2].reset_text' <<<"$output")" "resets $week
+resets $fable"
+  run_bin -0 team-quota status
+  assert_equal "${lines[2]}" "seven_day 61% (resets $week)"
+  assert_equal "${lines[3]}" "model:Fable 96% (resets $fable), past 90%; read 4 min ago"
+
+  printf 'not json\n' >"$TEAM_HOME/zone.json"
+  week=$(TZ=UTC date -d "$at_week" '+%a %H:%M')
+  fable=$(TZ=UTC date -d "$at_fable" '+%a %H:%M')
+  run_bin -0 team-quota status --json
+  assert_equal "$(jq -r '.windows[1].reset_text, .windows[2].reset_text' <<<"$output")" "resets $week UTC
+resets $fable UTC"
+  run_bin -0 team-quota status
+  assert_equal "${lines[2]}" "seven_day 61% (resets $week UTC)"
+  assert_equal "${lines[3]}" "model:Fable 96% (resets $fable UTC), past 90%; read 4 min ago"
+  # The usage call reads the model windows again, so it comes last.
+  usage usage-good
+  assert_equal "$output" "model windows read: Fable 96% (resets Mon 14:00 UTC)"
+  printf '{"zone": "Pacific/Kiritimati"}\n' >"$TEAM_HOME/zone.json"
+  usage usage-good
+  assert_equal "$output" "model windows read: Fable 96% (resets Tue 04:00)"
 }
 
 @test "with no rate limits, the line is the model alone and nothing is written" {
@@ -641,10 +707,12 @@ EOF
   assert_equal "$stderr" ""
   assert_equal "$(jq -r '.machine, .windows.seven_day.used' "$state")" $'home-pc\n61.9'
   [[ ! -e $TEAM_HOME ]]
-  # Nor when no setting names one.
+  # Nor when no setting names one. Then the zone cannot be read (team zone refuses with no team
+  # home), so the time is UTC with " UTC" after it when a team binary answers, as CI's TEAM_CLI
+  # is, and plain when none is found; either way it is the same instant.
   rm -f "$state"
   run -0 --separate-stderr env -u TEAM_HOME "$REPO_ROOT/bin/team-quota" line <"$fixtures/full.json"
-  assert_equal "$output" "Opus 5.5 · ctx 42% · 5h 23% · week 61% · Fable 91% · resets Fri 18:00"
+  [[ $output == "Opus 5.5 · ctx 42% · 5h 23% · week 61% · Fable 91% · resets Fri 18:00"?(" UTC") ]]
   assert_equal "$(jq -r .windows.seven_day.used "$state")" 61.9
 }
 

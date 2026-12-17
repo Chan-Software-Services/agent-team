@@ -1229,7 +1229,9 @@ status() {
   ((stored)) || fresh_reading
   read_level_and_admitted || die "$(level_error)"
   quota_read "$QUOTA_SECONDS"
-  status_program '' "$stacks_seen" '
+  # The texts' times are Daniel's zone (capacity.jq's capacity_clock reads the jq process's TZ).
+  daniel_zone >/dev/null
+  TZ=$DANIEL_ZONE DANIEL_ZONE_FALLBACK=${DANIEL_ZONE_FALLBACK:-} status_program '' "$stacks_seen" '
     ($status + {quota: $quota, quota_error: (if $quota_error == "" then null else $quota_error end)}) as $status
     | if $json == 1 then $status else ($status | capacity_status_text), ($quota | capacity_quota_line($quota_error)) end' \
     -r --argjson json "$json" --argjson quota "$QUOTA_STATUS" --arg quota_error "$QUOTA_ERROR"

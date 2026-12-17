@@ -433,8 +433,16 @@ def capacity_costs($in):
 def costs_text:
   .[] | "\(.kind): \(if .estimate_bytes == null then "no estimate" else .estimate_bytes | gib end), \(.says)";
 
-# A reading's time, as HH:MM in the local time zone.
+# A reading's time, as HH:MM in the zone of the jq process's TZ: the machine's, for team-level
+# tick's logged line.
 def capacity_time: .at | fromdateiso8601 | strflocaltime("%H:%M");
+
+# " UTC" when the caller, which sets TZ to Daniel's zone (bin/lib/team.sh's daniel_zone) for the
+# status texts below, could not read it and sets DANIEL_ZONE_FALLBACK; else nothing.
+def capacity_zone_mark: if ($ENV.DANIEL_ZONE_FALLBACK // "") != "" then " UTC" else "" end;
+
+# A reading's time as the status texts show it: HH:MM in the zone of the jq process's TZ, Daniel's.
+def capacity_clock: capacity_time + capacity_zone_mark;
 
 # <cores> with two decimal places at most, and its noun.
 def cores_text: "\(.) core\(if . == 1 then "" else "s" end)";
@@ -447,7 +455,7 @@ def capacity_status_text:
   | (.machine // "this machine") as $machine
   | if $r == null then "\($machine): no reading of the machine's load yet"
     else
-      "\($machine) at \($r | capacity_time): other programs use \($r.memory.others | gib) of \($r.memory.total | gib)"
+      "\($machine) at \($r | capacity_clock): other programs use \($r.memory.others | gib) of \($r.memory.total | gib)"
         + (if $r.cpu == null then "" else " and \($r.cpu.others) of \($r.cpu.cpus | cores_text)" end)
         + "; the team \($r.memory.team | gib)" + (if $r.cpu == null then "" else " and \($r.cpu.team | cores_text)" end)
         + (if .stale then " (the newest reading, over 15 minutes old)" else "" end),
@@ -785,12 +793,12 @@ def level_status_text:
        + (if $r.cpus == null then " (no reading of the CPU yet: \(.share | percent) of \(.cpus))"
           else ": \(.share | percent) of \($r.cpus), other programs use \($r.others_cores) and \(.settings.reserve_cores) stays free for them" end),
      "  the team uses \(.use.memory_bytes | gib)" + (if .use.cores == null then "" else " and \(.use.cores | cores_short)" end)
-       + " (the reading at \($r.at | fromdateiso8601 | strflocaltime("%H:%M")))"),
+       + " (the reading at \($r | capacity_clock))"),
   "  reserved \(.reserved_bytes | gib): " + (.reserved_split as $split | reserved_parts
     | map({sessions_use: "sessions' use", spike_allowance: "spike allowance", admissions: "admissions", stacks: "stacks",
            heavy_runs: "heavy runs", gates: "gates"}[.] + " \($split[.] | gib)") | join(", ")),
   (if .last_change == null then "  last change: none recorded, so manual full"
-   else .last_change | "  last change: \(.mode) \(.level) by \(.by) at \(.ts | fromdateiso8601 | strflocaltime("%Y-%m-%d %H:%M")) on \(.machine)" end);
+   else .last_change | "  last change: \(.mode) \(.level) by \(.by) at \(.ts | fromdateiso8601 | strflocaltime("%Y-%m-%d %H:%M"))\(capacity_zone_mark) on \(.machine)" end);
 
 # What a kind of work is called in a refusal: "a reviewer", "a stack of conventioner", "a heavy
 # run of tests-run", "a gate run".

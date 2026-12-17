@@ -988,6 +988,26 @@ SH
   assert_contains "$(cat "$dir/a.err" "$dir/b.err")" "at full (90%): 0.1 GiB of 0.1 GiB reserved, a stack of "
 }
 
+# Daniel's zone: the heavy-run lock's holder line holds his wall time and his zone's offset, UTC's on a bad zone.json.
+@test "the holder line team-stack writes in the heavy-run lock is the time in Daniel's zone, and UTC's when zone.json is bad" {
+  local lock=$HOME/.local/state/agent-team/heavy.lock line epoch
+  open_task T22
+  printf '{"zone": "Pacific/Kiritimati"}\n' >"$TEAM_HOME/zone.json"
+  epoch=$(date +%s)
+  run_bin -0 team-stack up --worktree "$STACK_WORKTREE"
+  line=$(<"$lock")
+  [[ $line =~ ^team-stack\ up\ \(pid\ [0-9]+,\ [^\)]+\)\ since\ ([0-9-]{10}\ [0-9:]{8})\ \+1400$ ]]
+  # It is the zone's wall time at the run: read back at the zone's offset, it is that very time.
+  local at
+  at=$(date -d "${BASH_REMATCH[1]} +1400" +%s)
+  ((at >= epoch && at <= $(date +%s)))
+
+  printf 'not json\n' >"$TEAM_HOME/zone.json"
+  run_bin -0 team-stack down --worktree "$STACK_WORKTREE"
+  run_bin -0 team-stack up --worktree "$STACK_WORKTREE"
+  [[ $(<"$lock") =~ ^team-stack\ up\ \(pid\ [0-9]+,\ [^\)]+\)\ since\ [0-9-]{10}\ [0-9:]{8}\ \+0000$ ]]
+}
+
 @test "a re-up of a running stack is admitted without a check, and a stopped one is counted as new" {
   open_task T22
   run_bin -0 team-stack up --worktree "$STACK_WORKTREE"
