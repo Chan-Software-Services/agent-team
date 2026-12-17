@@ -22,6 +22,7 @@ use team_model::ids::{DoorRef, TaskId};
 use team_model::item::{NoticeEnd, NoticePost, NoticeSource, notice_source};
 use team_model::lease::{LocalLease, RECORD, Time};
 use team_model::word::WordState;
+use team_model::zone::Shown;
 use tokio::sync::{Mutex, MutexGuard};
 
 use crate::api::Shared;
@@ -246,11 +247,9 @@ pub fn taken_at(platform: &dyn team_platform::Platform) -> Option<String> {
     serde_json::from_slice::<LocalLease>(&bytes).ok()?.taken_at
 }
 
-fn local_clock(at: &str) -> String {
-    Time::parse(at).map_or_else(
-        || "an unknown time".to_owned(),
-        |time| time.clock(fence::utc_offset()),
-    )
+#[must_use]
+pub fn local_clock(at: &str, zone: &Shown) -> String {
+    Time::parse(at).map_or_else(|| "an unknown time".to_owned(), |time| time.clock(zone))
 }
 
 pub(crate) struct Outcome {
@@ -267,6 +266,7 @@ async fn act(
     let notice = &action.notice;
     let told = notice.posted.is_some();
     let now = posts::now();
+    let zone = fence::zone(shared.platform.as_ref());
     let (text, edit) = match action.act {
         Do::Post => (notice.text.clone(), None),
         Do::Remind => (format!("Still standing: {}", notice.text), None),
@@ -276,11 +276,11 @@ async fn act(
                 notice
                     .message
                     .clone()
-                    .map(|message| (message, format!("{RESOLVED} {}.", local_clock(&now)))),
+                    .map(|message| (message, format!("{RESOLVED} {}.", local_clock(&now, &zone)))),
             ),
             Some(NoticeEnd::Post) | None => {
                 let end = ends.get(&notice.key).cloned().unwrap_or_else(|| {
-                    format!("Resolved at {}: {}", local_clock(&now), notice.text)
+                    format!("Resolved at {}: {}", local_clock(&now, &zone), notice.text)
                 });
                 if told {
                     (end, None)

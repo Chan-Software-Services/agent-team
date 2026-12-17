@@ -858,3 +858,26 @@ fn a_deferred_word_wants_a_word_notice_until_it_is_confirmed() {
         "the confirmed word ends the word notice's cause"
     );
 }
+
+mod resolved_at {
+    use team_model::zone::Shown;
+    use teamd::notices::local_clock;
+
+    #[test]
+    fn a_resolved_time_is_the_zones_wall_time_at_that_instant_and_utc_marked_when_the_zone_is_unread()
+     {
+        let at = "2026-12-09T12:30:00Z";
+        let kiritimati = Shown::named("Pacific/Kiritimati").expect("a zone");
+        assert_eq!(local_clock(at, &kiritimati), "02:30");
+        assert_eq!(local_clock(at, &Shown::utc()), "12:30");
+        assert_eq!(local_clock(at, &Shown::fallback()), "12:30 UTC");
+        assert_eq!(local_clock("no time", &kiritimati), "an unknown time");
+    }
+
+    #[test]
+    fn a_resolved_time_across_a_daylight_saving_change_uses_the_offset_at_its_instant() {
+        let paris = Shown::named("Europe/Paris").expect("a zone");
+        assert_eq!(local_clock("2026-03-29T00:59:00Z", &paris), "01:59");
+        assert_eq!(local_clock("2026-03-29T01:00:00Z", &paris), "03:00");
+    }
+}

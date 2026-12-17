@@ -172,7 +172,7 @@ impl World for Host<'_> {
             probe: reading(platform, &directory.join(PROBE)),
             state_dir: directory,
             now,
-            utc_offset: utc_offset(),
+            zone: crate::zone::shown(platform),
         }
     }
 }
@@ -193,14 +193,6 @@ fn homeless(platform: &dyn Platform) -> Option<String> {
         )),
         Ok(_) => None,
     }
-}
-
-pub(crate) fn utc_offset() -> i64 {
-    i64::from(
-        jiff::tz::TimeZone::system()
-            .to_offset(jiff::Timestamp::now())
-            .seconds(),
-    )
 }
 
 fn last_line(text: &str) -> Option<&str> {

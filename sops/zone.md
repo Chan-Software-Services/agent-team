@@ -51,7 +51,7 @@ Each row was on the machine's zone before H372; the ticket is the one of T870 th
 | 15 | `bin/team-open`, `date +%F` | `plan.md`'s date line | 05 |
 | 16 | `bin/team-handoff` | "Released at HH:MM from <machine>" | 05 |
 | 17 | `crates/team-model/src/lease.rs`, `OfflineHold` | the offline hold's refusal, "since HH:MM" | 06 |
-| 18 | `crates/team-cli/src/guard.rs`, `utc_offset()` | the same refusal through `team guard` | 06 |
+| 18 | `crates/team-cli/src/guard.rs`, `records()` (`zone::shown`) | the same refusal through `team guard` | 06 |
 | 19 | `crates/team-cli/src/uptime.rs` | `team uptime`'s "since/checked HH:MM" | 06 |
 | 20 | `crates/teamd/src/uptime.rs`, `down_text` | "Production down ... since HH:MM" in `#coordinator` | 06 |
 | 21 | `crates/teamd/src/uptime.rs`, `still_text` | the still-down reminder post | 06 |

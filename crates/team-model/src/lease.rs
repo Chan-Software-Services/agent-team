@@ -1,11 +1,13 @@
 use std::fmt;
 use std::path::{Path, PathBuf};
 
+use jiff::Timestamp;
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 
 use crate::chain::sha256_hex;
 use crate::error::{Age, Class, Error, GuardReason, LeaseReason, Reason};
+use crate::zone::Shown;
 
 pub const TTL_MINUTES: u64 = 60;
 pub const PROBE_FRESH_SECONDS: i64 = 180;
@@ -84,9 +86,8 @@ impl Time {
     }
 
     #[must_use]
-    pub fn clock(self, utc_offset_seconds: i64) -> String {
-        let of_day = (self.0 + utc_offset_seconds).rem_euclid(DAY);
-        format!("{:02}:{:02}", of_day / 3600, of_day % 3600 / 60)
+    pub fn clock(self, zone: &Shown) -> String {
+        Timestamp::from_second(self.0).map_or_else(|_| self.iso(), |at| zone.clock(at))
     }
 }
 
@@ -1920,7 +1921,7 @@ pub struct FenceInput<'a> {
     pub record: &'a Reading<LocalLease>,
     pub probe: &'a Reading<Probe>,
     pub now: Time,
-    pub utc_offset: i64,
+    pub zone: &'a Shown,
 }
 
 impl FenceInput<'_> {
@@ -2042,7 +2043,7 @@ impl FenceInput<'_> {
     fn offline_hold(&self, assistant: bool) -> Option<Reason> {
         let since = &self.offline?.since;
         let clock =
-            Time::parse(since).map_or_else(|| since.clone(), |since| since.clock(self.utc_offset));
+            Time::parse(since).map_or_else(|| since.clone(), |since| since.clock(self.zone));
         Some(Reason::from(GuardReason::OfflineHold { clock, assistant }))
     }
 }

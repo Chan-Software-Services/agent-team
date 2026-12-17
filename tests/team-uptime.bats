@@ -101,6 +101,31 @@ posted to #coordinator (message $id): down: conventioner/api"
     "$(jq -nc --arg since "$since" --arg id "$id" '["down", $since, $id, null, null]')"
 }
 
+# Daniel's zone: the times in a post and in the status are his wall time, read at each text with no
+# restart of teamd, and " UTC" follows each when zone.json is bad.
+@test "a post's and the status's times are the wall time in Daniel's zone, read afresh, and the UTC time with UTC after it when zone.json is bad" {
+  printf '{"zone": "Pacific/Kiritimati"}\n' >"$TEAM_HOME/zone.json"
+  api_check 503 'Service Unavailable'
+  run_bin -0 team uptime run
+  run_bin -0 team uptime run
+  local since far
+  since=$(uptime_status '.checks[0].since')
+  far=$(TZ=Pacific/Kiritimati date -d "$since" +%H:%M)
+  [[ $far != "$(clock "$since")" ]]
+  assert_equal "$(uptime_posts)" "Production down: conventioner api (<$base/api>) since $far, 2 checks in a row from home-pc: HTTP 503."
+  assert_contains "$(uptime_status .line)" "conventioner api down since $far: HTTP 503"
+  run_bin -0 team uptime
+  assert_contains "$output" "conventioner/api down since $far: HTTP 503, checked $(TZ=Pacific/Kiritimati date -d "$(uptime_status .written)" +%H:%M) ($base/api)"
+  # A zone changed with teamd running reaches the next text, and a bad zone.json is UTC, marked.
+  printf '{"zone": "Asia/Kolkata"}\n' >"$TEAM_HOME/zone.json"
+  run_bin -0 team uptime
+  assert_contains "$output" "conventioner/api down since $(TZ=Asia/Kolkata date -d "$since" +%H:%M): HTTP 503"
+  printf 'not json\n' >"$TEAM_HOME/zone.json"
+  run_bin -0 team uptime
+  assert_contains "$output" "conventioner/api down since $(TZ=UTC date -d "$since" +%H:%M) UTC: HTTP 503, checked $(TZ=UTC date -d "$(uptime_status .written)" +%H:%M) UTC ($base/api)"
+  assert_contains "$(uptime_status .line)" "conventioner api down since $(TZ=UTC date -d "$since" +%H:%M) UTC: HTTP 503"
+}
+
 @test "a post the content scan refuses goes out as a fixed line, its text in the local withheld log alone" {
   # The reason a failure gives names the check's expect, here one of the owner's details.
   jq -n '{schema: "team-owner-details/1", details: [{id: "name", kind: "text", value: "Zed Quill"}]}' \
