@@ -5387,7 +5387,7 @@ FIXTURE
   git -C "${repo:?}" mv tests/a.bats tests/c.bats
   run -0 "$REPO_ROOT/tests/test-executables" --staged
   assert_equal "$output" ""
-  # Every counted line, whole or in the files named, and a program on the exceptions list's line too.
+  # Every counted line, whole or in the files named.
   run -0 "$REPO_ROOT/tests/test-executables" --list
   assert_equal "$output" "tests/c.bats:2: chmod
 tests/c.bats:6: chmod

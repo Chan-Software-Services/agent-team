@@ -45,7 +45,7 @@
 #                                                print every counted line (the exceptions list's
 #                                                too) as "<file>:<line>: <command>" and exit 0
 # Exit 2, with a message on stderr, on a usage error, a <rev> that git cannot resolve (a shallow
-# checkout without it too) and a git failure; never 0 then.
+# checkout without it too) and a failure of git under --base or --staged; never 0 then.
 # tests/repo.bats runs --base on the tree, and the git pre-commit hook runs --staged.
 
 import os

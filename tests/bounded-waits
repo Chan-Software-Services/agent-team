@@ -166,8 +166,8 @@ def has_deadline(commands, text):
 
 
 def loops(text, line_of):
-    """Each while or until loop of the text, as (its keyword, its first line, its commands), the
-    commands being every one whose first word lies between the keyword and the done."""
+    """The reader, every command of the text, and each while or until loop of it as (its keyword,
+    the offsets of the keyword and its done, its first line)."""
     reader = Reader(text, line_of=line_of)
     commands = reader.run()
     spans = []
