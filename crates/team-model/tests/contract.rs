@@ -80,7 +80,6 @@ fn the_generated_contract_is_pretty_json_with_its_marker_first_and_a_final_newli
     assert_eq!(kinds, table);
 }
 
-/// The kinds `team-log` writes that the origin fixture predates, which the transcription leaves out.
 const TEAM_LOG_KINDS_AFTER_THE_ORIGIN: &[&str] = &["ruling"];
 
 const ORIGIN_DEVS_READ_BY_BEFORE_TEAMD: &str = "Read by ledger_append in bin/lib/team.sh (through bin/lib/ledger.jq) and printed by team-log --help.";
