@@ -57,8 +57,11 @@
 #     message <n> min, h or days ago", its session live when claude agents --json lists <task>-topic
 #     ("unknown" when that cannot be read), and the last message's time from the thread's
 #     last_message_id, one GET channels/<thread> each, "last message unknown" when that fails.
+#   **Rulings**: each ruling of the period not trivial, any task's, the major ones first and then
+#     the minor, each group oldest first, "- <task> <title>: <level>: <what>; why: <why>; if wrong:
+#     <cost>", at most 10, then "- and <n> more"; then "-# <n> trivial, not listed" when n is over 0.
 # The period is since the latest posted line of the team home's assistant/digests.jsonl, else the
-# last 24 hours. The merged and opened lists show at most 15 and the findings 10, then "- and <n>
+# last 24 hours. The merged and opened lists show at most 15, the findings 10 and the rulings 10, then "- and <n>
 # more"; a title is cut at 80 characters and a finding at 300. A source that fails but the topics'
 # (whose failures read "unknown", above) is one line in its section, "-# <section> unread: <its
 # last line on stderr>", and the draft still prints.
@@ -110,6 +113,8 @@ LATE_SECONDS=900
 PERIOD_SECONDS=86400
 # The most the merged and opened lists show, and the stuck findings.
 LIST_CAP=15 STUCK_CAP=10
+# The most rulings the digest lists, the major ones first.
+RULINGS_CAP=10
 # The most one call to Discord may take, in seconds.
 CALL_TIMEOUT=20
 # The most a slot may be past and still post, in seconds, and how often a bad schedule is said.
@@ -463,6 +468,12 @@ compose() {
        ([$events[] | select(.event == "merged" and in_period)] | sort_by(.ts)
         | map("- \({task, title: $titles[.task]} | named): " + if .url != null then "<\(.url)>" else "PR \(.pr)" end)
         | capped($cap) | if . == [] then [] else ["**Merged**"] + . end),
+       ([$events[] | select(.event == "ruling" and in_period)] | sort_by(.ts) as $rulings
+        | ([$rulings[] | select(.level == "major")] + [$rulings[] | select(.level == "minor")]
+           | map("- \({task, title: $titles[.task]} | named): \(ruling_text)") | capped($rulings_cap))
+          + (([$rulings[] | select(.level == "trivial")] | length) as $trivial
+             | if $trivial > 0 then ["-# \($trivial) trivial, not listed"] else [] end)
+        | if . == [] then [] else ["**Rulings**"] + . end),
        (([$events[] | select(.event == "opened" and in_period)] | sort_by(.ts)
          | map("- \({task, title} | named) (\(.path))") | capped($cap))
         + if $queue == null then []
@@ -487,7 +498,7 @@ compose() {
     --slurpfile uptime_f "$scratch/uptime.json" --slurpfile queue_f "$scratch/queue.json" --slurpfile topics "$scratch/topics" \
     --arg head "$(head_line "$1" "$2" "$3")" --arg week "$(week_line "$quota")" --slurpfile warnings_f "$scratch/warnings.json" \
     --argjson night "$([[ $2 == "before the night" ]] && echo true || echo false)" \
-    --argjson since "$since" --argjson now "$NOW" --argjson cap "$LIST_CAP" --argjson stuck "$STUCK_CAP" \
+    --argjson since "$since" --argjson now "$NOW" --argjson cap "$LIST_CAP" --argjson rulings_cap "$RULINGS_CAP" --argjson stuck "$STUCK_CAP" \
     --argjson post "$([[ $4 == post ]] && echo true || echo false)"
 }
 
