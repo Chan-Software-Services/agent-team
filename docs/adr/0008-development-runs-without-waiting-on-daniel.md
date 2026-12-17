@@ -4,7 +4,7 @@ kind: adr
 describes: [roles/coordinator.md, bin/team-next, bin/team-merge]
 verified: 2026-12-16
 sources: [memory/coordinator/agent-team-design-decisions.md]
-status: accepted
+status: superseded by 2026-12-17-daniels-word-is-for-merges-on-the-teams-own-project-and-the-rest
 ---
 
 # Development runs without waiting on Daniel: their word is for merges, their own decisions and the irreversible
