@@ -1213,7 +1213,14 @@ A  README.md"
   cat >"$BATS_TEST_TMPDIR/stubs/rsync" <<STUB
 #!/usr/bin/env bash
 touch "$BATS_TEST_TMPDIR/rsync.started"
-until [[ -e "$BATS_TEST_TMPDIR/rsync.release" ]]; do sleep 0.1; done
+tries=0
+until [[ -e "$BATS_TEST_TMPDIR/rsync.release" ]]; do
+  if ((++tries > 300)); then
+    echo "rsync stub: $BATS_TEST_TMPDIR/rsync.release never appeared" >&2
+    exit 1
+  fi
+  sleep 0.1
+done
 STUB
   chmod +x "$BATS_TEST_TMPDIR/stubs/rsync"
 

@@ -390,7 +390,7 @@ if [[ -z $resume && -z $ticket ]]; then
     usage_error "slug must be lower-case kebab case of at most 40 characters, got '$slug'"
   # A name a worker deny rule matches is refused before anything is taken (see the header). An
   # unclaimed number stands as T<n>.
-  code=$(dirname "$bin")
+  code=$TEAM_CODE
   topic_rules=false
   [[ $path != topic ]] || topic_rules=true
   denied=$(jq -rn -L "$TEAM_LIB" --argjson topic "$topic_rules" --arg type "$type" --arg task "${task:-T<n>}" \

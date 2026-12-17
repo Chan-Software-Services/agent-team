@@ -222,7 +222,7 @@ set -euo pipefail
 source "$(dirname "${BASH_SOURCE[0]}")/lib/team.sh" "$@"
 
 # Templates are code: they come from this checkout, beside bin/.
-code=$(dirname "$(dirname "$TEAM_LIB")")
+code=$TEAM_CODE
 briefs=$code/templates/briefs
 usage="usage: team-brief T<n> <template> [--project <name>] [--ticket <NN>] [--toolkit <name>]... [--set key=value]... [--set-file key=path]... [--name <suffix>] [--force]"
 fact_keys=(task title path project repo base branch worktree task_dir plan thread interview_thread team_home team_code team_bin local_checks tests ui task_branch task_worktree parallel captures ci pause)

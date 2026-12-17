@@ -231,7 +231,7 @@ if ((noted)); then
 fi
 
 # Code comes from this checkout, beside bin/.
-code=$(dirname "$(dirname "$TEAM_LIB")")
+code=$TEAM_CODE
 ui=$TEAM_HOME/tasks/$task/ui
 mkdir -p "$ui"
 

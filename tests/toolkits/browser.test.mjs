@@ -155,14 +155,14 @@ describe("the ui-check skill", () => {
   const frontmatter = skill.match(/^---\n([\s\S]*?)\n---\n/)?.[1] ?? "";
   const field = (name) => frontmatter.match(new RegExp(`^${name}: (.*)$`, "m"))?.[1];
 
-  test("is named ui-check, its description under 250 characters and its whole file under 14 kB", () => {
+  test("is named ui-check, its description under 250 characters and its whole file under 15 kB", () => {
     assert.equal(field("name"), "ui-check");
     const description = field("description");
     assert.ok(description, "the skill has no description");
     assert.ok(description.length < 250, `its description is ${description.length} characters`);
     assert.match(description, /before delivering or approving/);
     const size = Buffer.byteLength(skill);
-    assert.ok(size < 14336, `the skill is ${size} bytes`);
+    assert.ok(size < 15360, `the skill is ${size} bytes`);
   });
 
   // A skill of the same name in another plugin a session loads would bring the check to a session
@@ -238,6 +238,29 @@ describe("the ui-check skill", () => {
     assert.match(skill, /start and end times/);
     assert.match(skill, /^- a Keyboard part per touched state/m);
     assert.match(skill, /the run's image tokens, the sum of the rows/);
+  });
+
+  // The front-end AI smells a run looks for on the page, beside the layout checks. The section
+  // holds the copy tells, the element-presence tells and the function-and-states tells, and says
+  // that a design document asking for sentence case wins over Vercel's Title Case rule.
+  test("judges the front-end AI smells: copy, element presence, function and states, and sentence case", () => {
+    const judge = skill.match(/^## Judge\n([\s\S]*?)\n## /m)?.[1] ?? "";
+    const smells = [
+      [/sentence case/, "sentence case"],
+      [/Title Case/, "Title Case"],
+      [/"\.\.\."/, 'the "..." for an ellipsis'],
+      [/successfully!/, '"successfully!" copy'],
+      [/eyebrow/i, "eyebrow labels"],
+      [/side stripe/i, "side stripes"],
+      [/sparkle/i, "sparkle icons"],
+      [/blur/i, "decorative blur"],
+      [/placebo|does nothing/i, "placebo controls"],
+      [/happy path/i, "a happy path only"],
+      [/link to nowhere|links to nowhere/i, "links to nowhere"],
+      [/invented/i, "invented data"],
+    ];
+    for (const [pattern, name] of smells) assert.match(judge, pattern, `the Judge section lacks ${name}`);
+    assert.match(judge, /design document[^\n]*\(it overrides[^\n]*Title Case rule\)/i, "it does not say the design document overrides Title Case");
   });
 
   test("credits the chrome-devtools-mcp skills whose steps it adapts", () => {

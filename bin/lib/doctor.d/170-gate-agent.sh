@@ -153,7 +153,7 @@ elif [[ $agent == opencode ]]; then
   # The probe (bin/lib/opencode-probe.mjs): the installed wrapper on a fake loopback model, its
   # HOME's agent-team this checkout, must refuse a denied shell call through the plugin.
   gate_probe_rc=0
-  gate_probe=$(bounded 120 node "$bin/lib/opencode-probe.mjs" "$wrapper" "$(cd "$bin/.." && pwd)" "$scratch/opencode-probe" 90 2>&1) ||
+  gate_probe=$(bounded 120 node "$bin/lib/opencode-probe.mjs" "$wrapper" "$TEAM_CODE" "$scratch/opencode-probe" 90 2>&1) ||
     gate_probe_rc=$?
   if ((gate_probe_rc == 0)); then
     report gate-agent PASS "config.yaml runs the gate on opencode through $(tilde "$wrapper"), the code's bin/lib/opencode-gate, opencode is installed, and its command-guard plugin refused a probe's denied shell call"

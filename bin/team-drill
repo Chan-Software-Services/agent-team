@@ -69,7 +69,7 @@ source "$(dirname "${BASH_SOURCE[0]}")/lib/team.sh" "$@"
 USAGE="usage: team-drill record <drill> --verdict pass|fail [--detail <text>] | import <run id> | status [--json]"
 REGISTRY=$TEAM_LIB/drills.json
 RECORD=$TEAM_HOME/drills.jsonl
-CODE=$(cd "$TEAM_LIB/../.." && pwd)
+CODE=$TEAM_CODE
 
 # git in the code checkout alone, never a repository above it.
 code_git() {

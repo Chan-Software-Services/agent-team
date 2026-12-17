@@ -64,7 +64,7 @@ read_registry() {
 # The reading's context, as the header's reading_context says.
 reading_context() {
   local common project primary
-  CODE=$(dirname "$(dirname "$TEAM_LIB")")
+  CODE=$TEAM_CODE
   if common=$(git -C "$CODE" rev-parse --path-format=absolute --git-common-dir 2>/dev/null) &&
     [[ $(basename "$common") == .git ]]; then
     CODE=$(dirname "$common")
@@ -261,7 +261,7 @@ fi'
   jq -nR -L "$TEAM_LIB" --arg home "$HOME" --argjson worktrees "$worktrees" "$READING_HELD" "$ledger" >"$work/held-given.json"
   mapfile -t paths < <(jq -r '.[].worktree' "$work/held-given.json")
   held_count=${#paths[@]}
-  paths+=("$TEAM_HOME" "${TEAM_LIB%/*}/.." "$CODE" "$HOME/.no-mistakes")
+  paths+=("$TEAM_HOME" "$TEAM_CODE" "$CODE" "$HOME/.no-mistakes")
   while IFS= read -r provider && IFS= read -r primary && IFS= read -r slots; do
     registered=()
     ((slots == 0)) || mapfile -t -n "$slots" registered

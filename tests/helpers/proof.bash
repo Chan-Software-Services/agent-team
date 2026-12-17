@@ -77,17 +77,17 @@ as_optimize() {
   grep -q '"path":"optimize"' "$TEAM_HOME/ledger.jsonl"
 }
 
-# team_logged: every later team call is appended, by its arguments, to $BATS_TEST_TMPDIR/team-calls,
-# then run as the real team is; team_calls prints the lines.
+# team_logged: every later team call is logged by the shared stub, as one JSON array of its
+# arguments, to $STUB_CALLS/team-logged.log, then run as the real team is; team_calls prints the
+# lines.
 team_logged() {
   local real=$TEAM_CLI
-  printf '%s\n' '#!/usr/bin/env bash' "printf '%s\\n' \"\$*\" >>\"$BATS_TEST_TMPDIR/team-calls\"" "exec \"$real\" \"\$@\"" \
-    >"$BATS_TEST_TMPDIR/team-logged"
-  chmod +x "$BATS_TEST_TMPDIR/team-logged"
-  : >"$BATS_TEST_TMPDIR/team-calls"
-  export TEAM_CLI=$BATS_TEST_TMPDIR/team-logged
+  stub_command team-logged
+  printf '%s\n' "exec \"$real\" \"\$@\"" >"$STUB_FIXTURES/team-logged.sh"
+  : >"$STUB_CALLS/team-logged.log"
+  export TEAM_CLI=$BATS_TEST_TMPDIR/stubs/team-logged
 }
 
 team_calls() {
-  cat "$BATS_TEST_TMPDIR/team-calls"
+  cat "$STUB_CALLS/team-logged.log"
 }

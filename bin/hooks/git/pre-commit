@@ -21,14 +21,20 @@
 # `comment-check check` and `cargo fmt --all --check` at the top of the repository, which CI's rust
 # job runs too, and refuses with each one's output; those read the working tree as well. A tool that
 # is not on PATH is skipped with a line on stderr, as on a machine without it, and CI then judges it.
-# Last, it refuses a commit whose staged tests break a rule of tests/guard-paths --check or of
-# tests/bound-kills, naming each line either finds. Those are the tests' source files (the shell
-# files under tests/ but tests/vendor/ and tests/fixtures/, by bin/lib/shell-files.sh) the commit
-# adds or changes, read as staged, whatever the worktree holds, by the two checks of the hook's own
-# checkout. It lists the staged paths under tests/ before it makes a temporary directory, and with
-# none, or in a checkout without the checks, it passes and makes no temporary file. It reads those
-# files alone, so a kill and the unbound search its pids come from, with either one in a file the
-# commit leaves as it was, are left to tests/repo.bats, which runs both checks on the whole tree.
+# Last, it refuses a commit whose staged tests break a rule of tests/guard-paths --check,
+# tests/bound-kills, tests/bare-negations or tests/bounded-waits, naming each line any finds. Those
+# are the tests' source files (the shell files under tests/ but tests/vendor/ and tests/fixtures/,
+# by bin/lib/shell-files.sh) the commit adds or changes, read as staged, whatever the worktree
+# holds, by the checks of the hook's own checkout. It lists the staged paths under tests/ before it
+# makes a temporary directory, and with none, or in a checkout without the checks, it passes and
+# makes no temporary file. It reads those files alone, so a kill and the unbound search its pids
+# come from, with either one in a file the commit leaves as it was, are left to tests/repo.bats,
+# which runs each check on the whole tree.
+# A fifth check, tests/test-executables --staged, reads the index against HEAD itself: it refuses a
+# commit that adds a line making an executable (a chmod +x, a stub written to a stubs or bin
+# directory, a cp of a program), but a line moved, and runs when the commit stages a tests' source
+# file; in a merge it judges the index against the merge's other parent, so that what dev brings in
+# is not the branch's own change.
 # pre-merge-commit runs it for a merge commit, which is judged by what it brings in (the gitleaks
 # and test checks too, as it sources this); a commit that skips both (cherry-pick, revert, am, a
 # fast-forward merge) meets pre-push's records and branch checks instead, but neither of those two.
@@ -116,8 +122,8 @@ if grep -qzE '(\.rs|(^|/)comment-check(\.toml|-baseline\.json))$' \
   rust_check "cargo fmt --all --check" cargo fmt --all --check
 fi
 
-checks=$TEAM_LIB/../../tests
-[[ -x $checks/guard-paths && -x $checks/bound-kills ]] || exit "$refused"
+checks=$TEAM_CODE/tests
+[[ -x $checks/guard-paths && -x $checks/bound-kills && -x $checks/bare-negations && -x $checks/bounded-waits && -x $checks/test-executables ]] || exit "$refused"
 # shellcheck source=bin/lib/shell-files.sh
 source "$TEAM_LIB/shell-files.sh"
 # The staged paths first, so that a commit with no test makes no temporary file.
@@ -145,4 +151,14 @@ staged_check() (
 staged_check "a test hands git or rm -r a path variable that may be empty; tests/guard-paths <file> \
 rewrites it" guard-paths --check || refused=1
 staged_check "a test may kill a process it did not start" bound-kills || refused=1
+staged_check "a test has a ! command errexit ignores" bare-negations || refused=1
+staged_check "a test's polling loop has no deadline" bounded-waits || refused=1
+# Its own check reads the index of this repository, not the copies above.
+(
+  status=0
+  found=$("$checks/test-executables" --staged) || status=$?
+  [[ -z $found ]] || die "refused: a test makes an executable of its own:
+  ${found//$'\n'/$'\n'  }"
+  ((status == 0)) || die "refused: test-executables stopped with status $status before judging the staged tests"
+) || refused=1
 exit "$refused"

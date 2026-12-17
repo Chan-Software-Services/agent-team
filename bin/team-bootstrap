@@ -663,7 +663,7 @@ setup_project() {
 
 stage_teamd() {
   local check verdict reason fix code
-  code=$(dirname "$bin")
+  code=$TEAM_CODE
   IFS=$'\t' read -r check verdict reason fix < <(lines '^teamd$' 'PASS WARN FAIL') || true
   case $verdict in
     '') say "done: the code checkout has no rust-toolchain.toml, so no teamd to build" ;;

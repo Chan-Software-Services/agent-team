@@ -182,7 +182,7 @@ lock_has_its_shape() {
   local state=$HOME/.fake-systemd old instance tick
   instance=$(TEAM_HOME=$state/teamd-home teamd_test_instance)
   for ((tick = 0; tick < 200; tick++)); do
-    [[ -e $instance ]] && ! flock -n "$instance" true && break
+    if [[ -e $instance ]] && ! flock -n "$instance" true; then break; fi
     pause 0.05
   done
   old=$(<"$state/agent-team-teamd.service.MainPID")

@@ -617,7 +617,7 @@ fetch_advisories() {
       echo "rust: cargo-deny --locked --config deny.toml check failed"
       return 1
     fi
-    if ((try == tries)); then
+    if ((try >= tries)); then
       echo "rust: infrastructure: cargo-deny could not fetch the advisory database in $tries tries"
       return 1
     fi
