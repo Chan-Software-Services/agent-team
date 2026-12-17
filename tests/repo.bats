@@ -5034,6 +5034,349 @@ usage: tests/bounded-waits [<file>...]"
   assert_contains "$output" "Names each while or until loop in the tests' source that polls with sleep or pause"
 }
 
+# The base the whole-tree test below judges the change from, in the repository at <dir>: HEAD's first
+# parent when HEAD has a second (a pull request's merge commit, or a merge queue's trial commit, whose
+# first parent is what it merges onto), else the merge base with origin/dev when that resolves; printed
+# with nothing else, and nothing when neither is there: executables_base <dir>
+executables_base() {
+  local dir=${1:?}
+  if git -C "${dir:?}" rev-parse -q --verify 'HEAD^2' >/dev/null; then
+    git -C "${dir:?}" rev-parse 'HEAD^1'
+  elif git -C "${dir:?}" rev-parse -q --verify origin/dev >/dev/null; then
+    git -C "${dir:?}" merge-base origin/dev HEAD
+  fi
+}
+
+# A tests' source file from stdin, its "%test" lines turned into bats' @test (which bats would
+# rewrite in this file's heredocs): put_test <path>
+put_test() {
+  mkdir -p "$(dirname "$1")"
+  sed 's/^%test /@test /' >"$1"
+}
+
+# A repository for the fixtures of tests/test-executables, on dev, whose one commit holds the tests
+# the cases change: three counted lines in tests/a.bats, none in tests/b.bats and tests/helpers/
+# common.bash, a program (bin/team-x, tests/fixtures/x.sh) and a data file (tests/fixtures/data.txt).
+executables_fixture() {
+  local repo=${1:?} program
+  git init -q -b dev "$repo"
+  put_test "$repo/tests/a.bats" <<'FIXTURE'
+%test "one" {
+  chmod +x "$stub"
+}
+
+%test "two" {
+  chmod +x "$stub"
+  chmod +x "$other"
+}
+FIXTURE
+  put_test "$repo/tests/b.bats" <<'FIXTURE'
+%test "three" {
+  true
+}
+FIXTURE
+  put_test "$repo/tests/helpers/common.bash" <<'FIXTURE'
+shared_make() {
+  true
+}
+FIXTURE
+  mkdir -p "$repo/tests/fixtures"
+  echo data >"$repo/tests/fixtures/data.txt"
+  git -C "${repo:?}" add -A
+  # The programs go into the index with their mode, so that the fixture writes no executable itself.
+  program=$(printf '#!/bin/sh\n' | git -C "${repo:?}" hash-object -w --stdin)
+  git -C "${repo:?}" update-index --add --cacheinfo "100755,$program,bin/team-x"
+  git -C "${repo:?}" update-index --add --cacheinfo "100755,$program,tests/fixtures/x.sh"
+  git -C "${repo:?}" commit -q -m "chore: base"
+}
+
+# Back to the fixture's base commit, then what the next lines of the case change: executables_reset
+# <repo> <base>
+executables_reset() {
+  git -C "${1:?}" reset -q --hard "$2"
+  git -C "${1:?}" clean -fdq
+}
+
+# Commit what <repo> holds as the head and judge it against <base> from inside it, expecting exit
+# <status>: executables_judge <repo> <base> <status>
+executables_judge() {
+  git -C "${1:?}" add -A
+  git -C "${1:?}" commit -q -m "chore: head"
+  cd "${1:?}" || return 1
+  run "-$3" "$REPO_ROOT/tests/test-executables" --base "$2"
+}
+
+# A test that writes its own executable makes macOS assess it on its first run, a quarter of a second
+# each (tests/README.md, macOS); tests/test-executables holds the count of such lines, which only
+# goes down, against the base's tree, and the pre-commit hook against HEAD.
+@test "no test makes an executable of its own since the base" {
+  local base
+  base=$(executables_base "$REPO_ROOT")
+  [[ -n $base ]] || skip "HEAD has no second parent and origin/dev is not there: there is no base to judge from"
+  cd "$REPO_ROOT"
+  run -0 "$REPO_ROOT/tests/test-executables" --base "$base"
+  assert_equal "$output" ""
+}
+
+@test "the whole-tree test's base is HEAD's first parent on a merge, else the merge base with origin/dev, else none" {
+  local repo=$BATS_TEST_TMPDIR/repo base side
+  executables_fixture "$repo"
+  base=$(git -C "${repo:?}" rev-parse HEAD)
+  # A branch, no origin/dev: no base.
+  git -C "${repo:?}" checkout -q -b feat
+  assert_equal "$(executables_base "$repo")" ""
+  # With origin/dev, behind the branch: the merge base.
+  git -C "${repo:?}" update-ref refs/remotes/origin/dev "$base"
+  echo more >"$repo/more.txt"
+  git -C "${repo:?}" add more.txt
+  git -C "${repo:?}" commit -q -m "chore: more"
+  assert_equal "$(executables_base "$repo")" "$base"
+  # With origin/dev moved on, it is still the merge base, not origin/dev's tip.
+  git -C "${repo:?}" checkout -q -b moved "$base"
+  echo moved >"$repo/moved.txt"
+  git -C "${repo:?}" add moved.txt
+  git -C "${repo:?}" commit -q -m "chore: moved"
+  git -C "${repo:?}" update-ref refs/remotes/origin/dev HEAD
+  git -C "${repo:?}" checkout -q feat
+  assert_equal "$(executables_base "$repo")" "$base"
+  # A merge commit: its first parent, with or without origin/dev.
+  side=$(git -C "${repo:?}" rev-parse moved)
+  git -C "${repo:?}" merge -q --no-ff -m "Merge pull request #1" "$side"
+  assert_equal "$(executables_base "$repo")" "$(git -C "${repo:?}" rev-parse 'HEAD^1')"
+  git -C "${repo:?}" update-ref -d refs/remotes/origin/dev
+  assert_equal "$(executables_base "$repo")" "$(git -C "${repo:?}" rev-parse 'HEAD^1')"
+}
+
+# test-shards' checkout is a shallow one, deep enough for HEAD^1, which the whole-tree test above
+# reads its base from, on a pull request's merge commit and on a merge queue's trial commit.
+@test "CI's test-shards job checks out two commits, so the whole-tree executables test has its base" {
+  local block
+  block=$(sed -n '/^jobs:$/,$p' "$REPO_ROOT/.github/workflows/ci.yml" | sed -n '/^  test-shards:$/,/^  [a-z_-]*:$/p' | grep -v '^ *#')
+  [[ -n $block ]] || { echo "ci.yml has no test-shards job" >&2; return 1; }
+  grep -qx '      - uses: actions/checkout@[0-9a-f]\{40\} # v[0-9.]*' <<<"$block"
+  grep -qxF '          fetch-depth: 2' <<<"$block"
+  [[ $(grep -c 'fetch-depth' <<<"$block") == 1 ]]
+}
+
+@test "tests/test-executables names each line a change adds that makes an executable, and passes a move, a rename and a removal" {
+  local repo=$BATS_TEST_TMPDIR/repo base fix
+  fix='a test makes its own executable, which macOS assesses on its first run (tests/README.md, macOS); link a shared one (shared, stub_command or copy_bin in tests/helpers/common.bash)'
+  executables_fixture "$repo"
+  base=$(git -C "${repo:?}" rev-parse HEAD)
+
+  # A new test with a chmod +x is refused at its line.
+  put_test "$repo/tests/a.bats" <<'FIXTURE'
+%test "one" {
+  chmod +x "$stub"
+}
+
+%test "two" {
+  chmod +x "$stub"
+  chmod +x "$other"
+}
+
+%test "four" {
+  chmod +x "$stub"
+}
+FIXTURE
+  executables_judge "$repo" "$base" 1
+  assert_equal "$output" "tests/a.bats:11: chmod: $fix"
+
+  # A removal passes.
+  executables_reset "$repo" "$base"
+  sed -i '7d' "$repo/tests/a.bats"
+  executables_judge "$repo" "$base" 0
+  assert_equal "$output" ""
+
+  # A renamed file passes, with no line of it added.
+  executables_reset "$repo" "$base"
+  git -C "${repo:?}" mv tests/a.bats tests/c.bats
+  executables_judge "$repo" "$base" 0
+  assert_equal "$output" ""
+
+  # A whole test moved to another file passes, its name unchanged.
+  executables_reset "$repo" "$base"
+  sed -i '4,8d' "$repo/tests/a.bats"
+  put_test "$repo/tests/b.bats" <<'FIXTURE'
+%test "three" {
+  true
+}
+
+%test "two" {
+  chmod +x "$stub"
+  chmod +x "$other"
+}
+FIXTURE
+  executables_judge "$repo" "$base" 0
+  assert_equal "$output" ""
+
+  # A line moved to another test is refused, in the same file.
+  executables_reset "$repo" "$base"
+  put_test "$repo/tests/a.bats" <<'FIXTURE'
+%test "one" {
+  chmod +x "$stub"
+  chmod +x "$other"
+}
+
+%test "two" {
+  chmod +x "$stub"
+}
+FIXTURE
+  executables_judge "$repo" "$base" 1
+  assert_equal "$output" "tests/a.bats:3: chmod: $fix"
+
+  # A removed line answered by a different one is a swap: the new one is refused.
+  executables_reset "$repo" "$base"
+  sed -i '7s/.*/  chmod 755 "$other"/' "$repo/tests/a.bats"
+  executables_judge "$repo" "$base" 1
+  assert_equal "$output" "tests/a.bats:7: chmod: $fix"
+
+  # No comment lets a line past.
+  executables_reset "$repo" "$base"
+  sed -i '2a\  chmod +x "$third" # own executable: the test needs one' "$repo/tests/a.bats"
+  executables_judge "$repo" "$base" 1
+  assert_equal "$output" "tests/a.bats:3: chmod: $fix"
+
+  # The exceptions list's own line passes, in its own file alone.
+  executables_reset "$repo" "$base"
+  put_test "$repo/tests/helpers/common.bash" <<'FIXTURE'
+shared_make() {
+  if (($# > 1)); then cp -R "$2" "$new/it"; else cat >"$new/it" && chmod +x "$new/it"; fi
+}
+FIXTURE
+  executables_judge "$repo" "$base" 0
+  assert_equal "$output" ""
+  executables_reset "$repo" "$base"
+  put_test "$repo/tests/helpers/other.bash" <<'FIXTURE'
+shared_make() {
+  if (($# > 1)); then cp -R "$2" "$new/it"; else cat >"$new/it" && chmod +x "$new/it"; fi
+}
+FIXTURE
+  executables_judge "$repo" "$base" 1
+  assert_equal "$output" "tests/helpers/other.bash:2: chmod: $fix"
+}
+
+@test "tests/test-executables counts chmod, install, cp of a program and a write into stubs or bin, and never a link or a data file" {
+  local repo=$BATS_TEST_TMPDIR/repo base fix
+  fix='a test makes its own executable, which macOS assesses on its first run (tests/README.md, macOS); link a shared one (shared, stub_command or copy_bin in tests/helpers/common.bash)'
+  executables_fixture "$repo"
+  base=$(git -C "${repo:?}" rev-parse HEAD)
+  put_test "$repo/tests/b.bats" <<'FIXTURE'
+%test "three" {
+  true
+}
+
+%test "five" {
+  chmod 644 "$f"
+  chmod 0644 "$f"
+  chmod a-w "$f"
+  chmod -R u+w "$d"
+  install -d "$d"
+  install -m 644 a b
+  ln -s "$(command -v jq)" "$d/jq"
+  printf x >"$d/bin/lib/z.json"
+  printf x >"$d/data/x"
+  cp "$REPO_ROOT/tests/fixtures/data.txt" "$d/"
+  cp "$f" "$d/"
+  echo "chmod +x f" '# chmod +x f'
+}
+FIXTURE
+  executables_judge "$repo" "$base" 0
+  assert_equal "$output" ""
+  executables_reset "$repo" "$base"
+  put_test "$repo/tests/b.bats" <<'FIXTURE'
+%test "three" {
+  true
+}
+
+%test "six" {
+  chmod 0755 "$f"
+  chmod u+x "$f"
+  chmod a=rwx "$f"
+  chmod +X "$f"
+  install -m 755 a b
+  install a b
+  install --mode=0750 a b
+  cp "$(command -v sleep)" "$d/sleep"
+  cp "$REPO_ROOT/bin/team-x" "$d/"
+  cp "$BATS_TEST_DIRNAME/fixtures/x.sh" "$d/"
+  printf 'x\n' >"$d/stubs/x"
+  printf 'y\n' >>"$d/bin/y"
+  echo z | tee "$d/stubs/z"
+  find . | xargs chmod +x
+  command cp -a "$REPO_ROOT/tests/fixtures/x.sh" "$d/"
+  cat >"$d/stubs/w" <<'SH'
+echo hi
+SH
+}
+FIXTURE
+  executables_judge "$repo" "$base" 1
+  assert_equal "$output" "tests/b.bats:6: chmod: $fix
+tests/b.bats:7: chmod: $fix
+tests/b.bats:8: chmod: $fix
+tests/b.bats:9: chmod: $fix
+tests/b.bats:10: install: $fix
+tests/b.bats:11: install: $fix
+tests/b.bats:12: install: $fix
+tests/b.bats:13: cp: $fix
+tests/b.bats:14: cp: $fix
+tests/b.bats:15: cp: $fix
+tests/b.bats:16: >: $fix
+tests/b.bats:17: >>: $fix
+tests/b.bats:18: tee: $fix
+tests/b.bats:19: chmod: $fix
+tests/b.bats:20: cp: $fix
+tests/b.bats:21: >: $fix"
+}
+
+@test "tests/test-executables --staged judges the index against HEAD, --list names every counted line, and each ends with its own exit status" {
+  local repo=$BATS_TEST_TMPDIR/repo base fix
+  fix='a test makes its own executable, which macOS assesses on its first run (tests/README.md, macOS); link a shared one (shared, stub_command or copy_bin in tests/helpers/common.bash)'
+  executables_fixture "$repo"
+  base=$(git -C "${repo:?}" rev-parse HEAD)
+  cd "$repo"
+  run -0 "$REPO_ROOT/tests/test-executables" --staged
+  assert_equal "$output" ""
+  # A staged addition is refused, whatever the working tree holds.
+  put_test "$repo/tests/b.bats" <<'FIXTURE'
+%test "three" {
+  chmod +x "$stub"
+}
+FIXTURE
+  git -C "${repo:?}" add tests/b.bats
+  git -C "${repo:?}" checkout -q -- tests/b.bats
+  run -1 "$REPO_ROOT/tests/test-executables" --staged
+  assert_equal "$output" "tests/b.bats:2: chmod: $fix"
+  # A staged rename is accepted.
+  executables_reset "$repo" "$base"
+  git -C "${repo:?}" mv tests/a.bats tests/c.bats
+  run -0 "$REPO_ROOT/tests/test-executables" --staged
+  assert_equal "$output" ""
+  # Every counted line, whole or in the files named, and a program on the exceptions list's line too.
+  run -0 "$REPO_ROOT/tests/test-executables" --list
+  assert_equal "$output" "tests/c.bats:2: chmod
+tests/c.bats:6: chmod
+tests/c.bats:7: chmod"
+  run -0 "$REPO_ROOT/tests/test-executables" --list tests/c.bats
+  assert_equal "$output" "tests/c.bats:2: chmod
+tests/c.bats:6: chmod
+tests/c.bats:7: chmod"
+  run -0 "$REPO_ROOT/tests/test-executables" --list tests/b.bats
+  assert_equal "$output" ""
+  # An unknown revision is a failure of the check, never a pass.
+  run -2 --separate-stderr "$REPO_ROOT/tests/test-executables" --base no-such-rev
+  assert_equal "$stderr" "tests/test-executables: cannot resolve the base no-such-rev"
+  assert_equal "$output" ""
+  run -2 --separate-stderr "$REPO_ROOT/tests/test-executables" --nope
+  assert_equal "$stderr" "tests/test-executables: unknown option --nope
+usage: tests/test-executables --base <rev> | --staged | --list [<file>...]"
+  run -2 --separate-stderr "$REPO_ROOT/tests/test-executables"
+  assert_equal "$stderr" "tests/test-executables: expected --base <rev>, --staged or --list
+usage: tests/test-executables --base <rev> | --staged | --list [<file>...]"
+  run -0 "$REPO_ROOT/tests/test-executables" --help
+  assert_contains "$output" "Holds the tests' count of executables they write themselves, which only goes down"
+}
+
 # The sleeps leave bats' output (fd 3) closed and are killed before any assertion, so a failing
 # own_pids ends the test at once instead of holding the file's run open for their five minutes.
 @test "own_pids names the processes this test started, but not this shell, another test's or one whose environment was emptied" {

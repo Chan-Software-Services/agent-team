@@ -4,7 +4,7 @@
 # main is refused, and on any other branch a commit that adds or changes a records path
 # (bin/lib/records). They refuse a secret-shaped line where gitleaks is on PATH, a staged doc that
 # team check refuses, and staged tests that tests/guard-paths --check, tests/bound-kills,
-# tests/bare-negations or tests/bounded-waits refuses
+# tests/bare-negations, tests/bounded-waits or tests/test-executables --staged refuses
 # (the doc's rules are team check's own, so a stub team stands for it but in one test).
 # tests/pre-push.bats covers the commits that skip these hooks.
 
@@ -270,6 +270,8 @@ UNGUARDED="refused: a test hands git or rm -r a path variable that may be empty;
 UNBOUND="refused: a test may kill a process it did not start:"
 UNNEGATED="refused: a test has a ! command errexit ignores:"
 UNBOUNDED="refused: a test's polling loop has no deadline:"
+OWN_EXECUTABLE="refused: a test makes an executable of its own:"
+EXECUTABLE_FIX='a test makes its own executable, which macOS assesses on its first run (tests/README.md, macOS); link a shared one (shared, stub_command or copy_bin in tests/helpers/common.bash)'
 WAIT_FIX='a until loop that sleeps has no deadline, so a wait that never ends hangs until the test'"'"'s time limit (none in a bats run by hand); bound it, as "until <cond> || ((++tries > <n>)); do sleep <s>; done", and fail after it naming what it waited for'
 NEGATION_FIX='errexit ignores a ! command whose status nothing reads, so the test cannot fail on it; write "! <cmd> || return 1" (saying on stderr what failed), "run ! <cmd>", or make it the block'"'"'s last command'
 
@@ -336,6 +338,39 @@ waits() {
   [[ -e "$1" ]] || { echo "$1 never appeared" >&2; return 1; }
 }
 EOF
+  commit -0
+}
+
+@test "a staged test that makes an executable of its own is refused by file and line, and a moved or renamed one commits" {
+  git -C "${repo:?}" checkout -q -b feat/T1-thing
+  stage_text tests/a.bats <<'EOF'
+helper() {
+  chmod +x "$stub"
+}
+EOF
+  git -C "${repo:?}" commit -q --no-verify -m "chore: an old executable"
+  # A new line that makes one is refused, as the index holds it and not the working tree.
+  stage_text tests/b.bats <<'EOF'
+make() {
+  chmod +x "$stub"
+}
+EOF
+  echo changed >>"$repo/tests/b.bats"
+  commit -1
+  assert_equal "$stderr" "pre-commit: $OWN_EXECUTABLE
+  tests/b.bats:2: chmod: $EXECUTABLE_FIX"
+  # The same function moved to another file, its name unchanged: a move, which commits.
+  stage_text tests/a.bats <<'EOF'
+true
+EOF
+  stage_text tests/b.bats <<'EOF'
+helper() {
+  chmod +x "$stub"
+}
+EOF
+  commit -0
+  # A renamed file adds no line.
+  git -C "${repo:?}" mv tests/b.bats tests/c.bats
   commit -0
 }
 

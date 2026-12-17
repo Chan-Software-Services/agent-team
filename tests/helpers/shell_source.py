@@ -1,5 +1,5 @@
 """The shell source of the tests, read far enough for the checks of it: tests/guard-paths,
-tests/bound-kills, tests/bare-negations and tests/bounded-waits import it.
+tests/bound-kills, tests/bare-negations, tests/bounded-waits and tests/test-executables import it.
 
 Lexer(text, line_of=...).run() reads a shell file into its commands, each a Command: a list of
 Words (its span, its line, its $ expansions and whether it is a redirection's target), with the
@@ -12,9 +12,11 @@ forms at a command's start, past reserved words (if, !, ...): [[ ... ]] is one c
 run to its ]], with &&, ||, !, parentheses, < and > among them read as words, and (( ... )) is one
 command of one word, the whole expression; $(( ... )) is an expansion in a word, as before.
 line_finder(text) gives the line_of function the Lexer takes; raw(text, w) a word as written;
-shell_files(root) every tracked shell file under tests/ but tests/vendor/ and tests/fixtures/, by
-bin/lib/shell-files.sh, which it runs (.sh, .bash or .bats, or a sh or bash shebang); usage(path) a
-script's header, its --help.
+running(words) the words of what a command runs, its reserved words, assignments and wrappers
+(env, timeout, xargs, ...) passed; shell_files(root) every tracked shell file under tests/ but
+tests/vendor/ and tests/fixtures/, by bin/lib/shell-files.sh, which it runs (.sh, .bash or .bats,
+or a sh or bash shebang), and source_among(root, paths) those of the given paths that are;
+usage(path) a script's header, its --help.
 """
 
 import os
@@ -27,6 +29,20 @@ GUARDED = re.compile(rf"^({NAME})(\[[^\]]*\])?:\?")
 OPERATORS = set(";&|()<>")
 # The words a command may start with: [[ or (( after them still starts a command.
 OPENERS = {"!", "{", "do", "elif", "else", "if", "then", "time", "until", "while"}
+# The reserved words a command may start with, as the lexer leaves them on its words.
+RESERVED = {"!", "{", "}", "do", "done", "elif", "else", "fi", "if", "then", "until", "while"}
+ASSIGNMENT = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*(\[[^\]]*\])?\+?=")
+# Each wrapper with its options that take a value, and how many operands it takes before the
+# command it runs (timeout's duration).
+WRAPPERS = {
+    "builtin": (set(), 0), "command": (set(), 0), "exec": ({"-a"}, 0), "nohup": (set(), 0),
+    "time": (set(), 0), "setsid": (set(), 0), "nice": ({"-n"}, 0), "run": (set(), 0),
+    "sudo": ({"-u", "-g", "-C", "-D", "-h", "-p", "-r", "-t", "-U"}, 0),
+    "env": ({"-u", "-C", "-S", "--unset", "--chdir", "--split-string"}, 0),
+    "timeout": ({"-k", "-s", "--kill-after", "--signal"}, 1),
+    "xargs": ({"-a", "-d", "-E", "-I", "-L", "-n", "-P", "-s", "--arg-file", "--delimiter",
+               "--max-args", "--max-lines", "--max-procs", "--max-chars"}, 0),
+}
 HEREDOC = re.compile(r"<<(-?)[ \t]*((?:'[^'\n]*'|\"[^\"\n]*\"|\\.|[^\s;&|()<>'\"\\])+)")
 
 
@@ -315,6 +331,23 @@ class Lexer:
             self.i += 1
 
 
+def running(words):
+    """The words of what a command runs, its reserved words, assignments and wrappers passed."""
+    k = 0
+    while k < len(words) and (words[k] in RESERVED or ASSIGNMENT.match(words[k])):
+        k += 1
+    while k < len(words) and os.path.basename(words[k]) in WRAPPERS:
+        wrapper = os.path.basename(words[k])
+        values, operands = WRAPPERS[wrapper]
+        k += 1
+        # bats' run takes its options (-<status>, --separate-stderr) and a ! before the command.
+        while k < len(words) and (words[k].startswith("-") or ASSIGNMENT.match(words[k])
+                                  or (wrapper == "run" and words[k] == "!")):
+            k += 2 if words[k] in values else 1
+        k += operands
+    return words[k:]
+
+
 def raw(text, w):
     return text[w.start:w.end]
 
@@ -336,17 +369,26 @@ def line_finder(text):
     return line_of
 
 
+def source_among(root, paths):
+    """The tests' source files among paths (relative to root, which holds them on disk): those
+    under tests/ but tests/vendor/ and tests/fixtures/ that are shell files, by
+    bin/lib/shell-files.sh, which it runs, in the order given."""
+    lib = os.path.join(os.path.dirname(os.path.realpath(__file__)), "..", "..", "bin", "lib", "shell-files.sh")
+    chosen = subprocess.run(
+        ["bash", "-c", 'source "$1" && tests_source_paths | shell_files_among "$2"', "bash", lib, root],
+        input="".join(f"{p}\0" for p in paths).encode("utf-8", "surrogateescape"), check=True,
+        capture_output=True).stdout.decode("utf-8", "surrogateescape")
+    return [p for p in chosen.split("\0") if p]
+
+
 def shell_files(root):
     """The tests' source files of the repository at root, as (path, full path): the shell files under
     tests/ but tests/vendor/ and tests/fixtures/, as bin/lib/shell-files.sh reads them, the one rule
     that tests/run and the git pre-commit hook read too."""
     listed = subprocess.run(["git", "-C", root, "ls-files", "-z", "tests"], check=True,
-                            capture_output=True).stdout
-    lib = os.path.join(os.path.dirname(os.path.realpath(__file__)), "..", "..", "bin", "lib", "shell-files.sh")
-    chosen = subprocess.run(
-        ["bash", "-c", 'source "$1" && tests_source_paths | shell_files_among "$2"', "bash", lib, root],
-        input=listed, check=True, capture_output=True).stdout.decode("utf-8", "surrogateescape")
-    return [(path, os.path.join(root, path)) for path in sorted(p for p in chosen.split("\0") if p)]
+                            capture_output=True).stdout.decode("utf-8", "surrogateescape")
+    return [(path, os.path.join(root, path))
+            for path in sorted(source_among(root, [p for p in listed.split("\0") if p]))]
 
 
 def usage(path):

@@ -37,27 +37,14 @@ import sys
 
 sys.dont_write_bytecode = True
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.realpath(__file__)), "helpers"))
-from shell_source import Lexer, line_finder, raw, shell_files, usage  # noqa: E402
+from shell_source import (RESERVED, Lexer, line_finder, raw, running, shell_files,  # noqa: E402
+                          usage)
 
 FIX = ("{kind} loop that sleeps has no deadline, so a wait that never ends hangs until the test's "
        "time limit (none in a bats run by hand); bound it, as \"until <cond> || ((++tries > <n>)); "
        "do sleep <s>; done\", and fail after it naming what it waited for")
 POLLS = {"sleep", "pause"}
 SHELLS = {"bash", "sh", "$BASH", "${BASH}"}
-# The reserved words a command may start with, as the lexer leaves them on its words.
-RESERVED = {"!", "{", "}", "do", "done", "elif", "else", "fi", "if", "then", "until", "while"}
-ASSIGNMENT = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*(\[[^\]]*\])?\+?=")
-# Each wrapper with its options that take a value, and how many operands it takes before the
-# command it runs (timeout's duration).
-WRAPPERS = {
-    "builtin": (set(), 0), "command": (set(), 0), "exec": ({"-a"}, 0), "nohup": (set(), 0),
-    "time": (set(), 0), "setsid": (set(), 0), "nice": ({"-n"}, 0), "run": (set(), 0),
-    "sudo": ({"-u", "-g", "-C", "-D", "-h", "-p", "-r", "-t", "-U"}, 0),
-    "env": ({"-u", "-C", "-S", "--unset", "--chdir", "--split-string"}, 0),
-    "timeout": ({"-k", "-s", "--kill-after", "--signal"}, 1),
-    "xargs": ({"-a", "-d", "-E", "-I", "-L", "-n", "-P", "-s", "--arg-file", "--delimiter",
-               "--max-args", "--max-lines", "--max-procs", "--max-chars"}, 0),
-}
 CLOCKS = ("SECONDS", "EPOCHSECONDS", "EPOCHREALTIME")
 ARITH_COMPARE = re.compile(r"(?<![<>])(<=?|>=?)(?![<>=])|(?<![<>])(<|>)=")
 TEST_COMPARE = {"-lt", "-le", "-gt", "-ge"}
@@ -67,22 +54,6 @@ SHEBANG = re.compile(r"^#![ \t]*(?:/\S*/)?(?:env[ \t]+(?:-\S+[ \t]+)*)?(?:ba)?sh
 
 def unquoted(text):
     return re.sub(r"[\"'\\]", "", text)
-
-
-def running(words):
-    """The words of what a command runs, its reserved words, assignments and wrappers passed."""
-    k = 0
-    while k < len(words) and (words[k] in RESERVED or ASSIGNMENT.match(words[k])):
-        k += 1
-    while k < len(words) and os.path.basename(words[k]) in WRAPPERS:
-        wrapper = os.path.basename(words[k])
-        values, operands = WRAPPERS[wrapper]
-        k += 1
-        while k < len(words) and (words[k].startswith("-") or ASSIGNMENT.match(words[k])
-                                  or (wrapper == "run" and words[k] == "!")):
-            k += 2 if words[k] in values else 1
-        k += operands
-    return words[k:]
 
 
 class Reader(Lexer):

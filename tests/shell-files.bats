@@ -1,8 +1,8 @@
 #!/usr/bin/env bats
 # Which files are shell files, bin/lib/shell-files.sh's one rule, held across its three readers: the
 # tests' source checks' list (tests/helpers/shell_source.py's shell_files, which tests/guard-paths,
-# tests/bound-kills, tests/bare-negations and tests/bounded-waits read), the git pre-commit hook's
-# staged list and tests/run's shellcheck list. Each is run over one tree of every shape of file, and
+# tests/bound-kills, tests/bare-negations and tests/bounded-waits read; tests/test-executables reads
+# the same list), the git pre-commit hook's staged list and tests/run's shellcheck list. Each is run over one tree of every shape of file, and
 # the tests' source files are the same list in all three; the one wider scope, the list of
 # tests/run's shellcheck over bin/, servers/, toolkits/ and tests/fixtures/, is named.
 
@@ -55,7 +55,7 @@ checkout() {
   mkdir -p "$dir/tests"
   copy_bin "$dir/bin"
   link_shared tests-run "$REPO_ROOT/tests/run" "$dir/tests/run"
-  for check in guard-paths bound-kills bare-negations bounded-waits; do
+  for check in guard-paths bound-kills bare-negations bounded-waits test-executables; do
     printf '%s\n' '#!/usr/bin/env bash' "printf '%s\\n' \"\$@\" >>\"\$CHECK_LOG/\${0##*/}.args\"" |
       shared_make "shell-files/$check"
     ln -f "$BATS_RUN_TMPDIR/shared/shell-files/$check" "$dir/tests/$check"
@@ -86,6 +86,8 @@ print("\n".join(path for path, _ in shell_files(sys.argv[2])))' "$REPO_ROOT/test
   assert_equal "$(cat "$CHECK_LOG/bound-kills.args")" "$TESTS_SOURCE"
   assert_equal "$(cat "$CHECK_LOG/bare-negations.args")" "$TESTS_SOURCE"
   assert_equal "$(cat "$CHECK_LOG/bounded-waits.args")" "$TESTS_SOURCE"
+  # test-executables reads the index itself, so it is given no list.
+  assert_equal "$(cat "$CHECK_LOG/test-executables.args")" "--staged"
 }
 
 @test "tests/run's shellcheck list holds the tests' source files, and is its own wider scope beyond them: tests/fixtures, bin, servers and toolkits, never tests/vendor, servers/node_modules or servers/.*" {
@@ -97,7 +99,7 @@ print("\n".join(path for path, _ in shell_files(sys.argv[2])))' "$REPO_ROOT/test
   echo '# changed' >"$copy/.shellcheckrc"
   run -0 --separate-stderr "$copy/tests/run" shellcheck --changed base --list
   local listed=$output
-  assert_equal "$(grep -E '^tests/' <<<"$listed" | grep -vE '^tests/(run|guard-paths|bound-kills|bare-negations|bounded-waits|fixtures/)')" "$TESTS_SOURCE"
+  assert_equal "$(grep -E '^tests/' <<<"$listed" | grep -vE '^tests/(run|guard-paths|bound-kills|bare-negations|bounded-waits|test-executables|fixtures/)')" "$TESTS_SOURCE"
   assert_equal "$(grep -vE '^(bin/|tests/)' <<<"$listed")" $'servers/api/j.sh\ntoolkits/kit/k.bash'
   assert_equal "$(grep -E '^(bin/g|tests/fixtures/)' <<<"$listed" | LC_ALL=C sort)" $'bin/g-shebang\nbin/g.sh\ntests/fixtures/deep/f.bats\ntests/fixtures/e.sh\ntests/fixtures/shebang'
   [[ $listed != *tests/vendor/* && $listed != *node_modules* && $listed != *servers/.cache* ]]
