@@ -47,7 +47,8 @@ import sys
 
 sys.dont_write_bytecode = True
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.realpath(__file__)), "helpers"))
-from shell_source import Lexer, line_finder, raw, running, shell_files, usage  # noqa: E402
+from shell_source import (CLOSE, UNIT, Lexer, line_finder, raw, running,  # noqa: E402
+                          shell_files, usage)
 
 SEARCHES = {"pgrep", "pidof", "pkill", "killall", "ps"}
 KILLS = {"kill", "pkill", "killall"}
@@ -64,8 +65,6 @@ PS_SELECTS = set("AeadNCGgst")
 PS_LONG_SELECTS = {"--deselect", "--ppid", "--sid", "--tty", "--group", "--Group"}
 OWNER = re.compile(r"^(-[uU]|--(user|User|uid|euid)(=|$))")
 TMPDIR = re.compile(r"^BATS_(TEST|FILE)_TMPDIR\b")
-UNIT = re.compile(r"^(?:@test\b|function\s+([A-Za-z_][\w:-]*)|([A-Za-z_][\w:-]*)\s*\(\s*\))")
-CLOSE = re.compile(r"^\}\s*(#.*)?$")
 
 
 def unquoted(text):

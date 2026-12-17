@@ -37,8 +37,8 @@ import sys
 
 sys.dont_write_bytecode = True
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.realpath(__file__)), "helpers"))
-from shell_source import (RESERVED, Lexer, line_finder, raw, running, shell_files,  # noqa: E402
-                          usage)
+from shell_source import (RESERVED, Lexer, check_main, line_finder, raw, running,  # noqa: E402
+                          unquoted)
 
 FIX = ("{kind} loop that sleeps has no deadline, so a wait that never ends hangs until the test's "
        "time limit (none in a bats run by hand); bound it, as \"until <cond> || ((++tries > <n>)); "
@@ -50,10 +50,6 @@ ARITH_COMPARE = re.compile(r"(?<![<>])(<=?|>=?)(?![<>=])|(?<![<>])(<|>)=")
 TEST_COMPARE = {"-lt", "-le", "-gt", "-ge"}
 FUNCTION = re.compile(r"^([ \t]*)(?:function[ \t]+[\w:.-]+|[\w:.-]+[ \t]*\([ \t]*\))[ \t]*(?:\([ \t]*\)[ \t]*)?\{")
 SHEBANG = re.compile(r"^#![ \t]*(?:/\S*/)?(?:env[ \t]+(?:-\S+[ \t]+)*)?(?:ba)?sh\b")
-
-
-def unquoted(text):
-    return re.sub(r"[\"'\\]", "", text)
 
 
 class Reader(Lexer):
@@ -243,24 +239,7 @@ def findings(path, text):
 
 
 def main(argv):
-    if argv and argv[0] in ("-h", "--help"):
-        print(usage(__file__))
-        return 0
-    for arg in argv:
-        if arg.startswith("-"):
-            print(f"tests/bounded-waits: unknown option {arg}\nusage: tests/bounded-waits [<file>...]",
-                  file=sys.stderr)
-            return 2
-    root = os.path.dirname(os.path.dirname(os.path.realpath(__file__)))
-    files = [(a, a) for a in argv] if argv else shell_files(root)
-    status = 0
-    for shown, path in files:
-        with open(path, encoding="utf-8") as f:
-            text = f.read()
-        for line, what in findings(shown, text):
-            print(f"{shown}:{line}: {what}")
-            status = 1
-    return status
+    return check_main("tests/bounded-waits", __file__, argv, findings)
 
 
 if __name__ == "__main__":

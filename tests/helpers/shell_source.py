@@ -16,12 +16,16 @@ running(words) the words of what a command runs, its reserved words, assignments
 (env, timeout, xargs, ...) passed; shell_files(root) every tracked shell file under tests/ but
 tests/vendor/ and tests/fixtures/, by bin/lib/shell-files.sh, which it runs (.sh, .bash or .bats,
 or a sh or bash shebang), and source_among(root, paths) those of the given paths that are;
-usage(path) a script's header, its --help.
+usage(path) a script's header, its --help; unquoted(text) a word without its quotes and
+backslashes; UNIT and CLOSE the lines that open (a function or an @test) and close a block at
+column 0; check_main(name, script, argv, findings) the command line the checks of the tests'
+source share: a file's findings, or those of every tests' source file, one per line.
 """
 
 import os
 import re
 import subprocess
+import sys
 
 NAME = r"(?:[A-Za-z_][A-Za-z0-9_]*|[0-9]+)"
 PLAIN = re.compile(rf"^({NAME})(\[[^\]]*\])?$")
@@ -43,6 +47,9 @@ WRAPPERS = {
     "xargs": ({"-a", "-d", "-E", "-I", "-L", "-n", "-P", "-s", "--arg-file", "--delimiter",
                "--max-args", "--max-lines", "--max-procs", "--max-chars"}, 0),
 }
+# The line that opens a function or an @test block at column 0, and the line that closes it.
+UNIT = re.compile(r"^(?:@test\b|function\s+([A-Za-z_][\w:-]*)|([A-Za-z_][\w:-]*)\s*\(\s*\))")
+CLOSE = re.compile(r"^\}\s*(#.*)?$")
 HEREDOC = re.compile(r"<<(-?)[ \t]*((?:'[^'\n]*'|\"[^\"\n]*\"|\\.|[^\s;&|()<>'\"\\])+)")
 
 
@@ -400,3 +407,31 @@ def usage(path):
             break
         header.append(line[2:] if line.startswith("# ") else line[1:])
     return "\n".join(header)
+
+
+def unquoted(text):
+    return re.sub(r"[\"'\\]", "", text)
+
+
+def check_main(name, script, argv, findings, suffix=""):
+    """The command line of a check of the tests' source: --help prints the script's header, an
+    option is a usage error (exit 2), and each file named, or each tests' source file of the
+    checkout holding the script, is printed as "<file>:<line>: <what><suffix>" for each finding
+    findings(file, text) gives as (line, what); exit 1 with any finding, else 0."""
+    if argv and argv[0] in ("-h", "--help"):
+        print(usage(script))
+        return 0
+    for arg in argv:
+        if arg.startswith("-"):
+            print(f"{name}: unknown option {arg}\nusage: {name} [<file>...]", file=sys.stderr)
+            return 2
+    root = os.path.dirname(os.path.dirname(os.path.realpath(script)))
+    files = [(a, a) for a in argv] if argv else shell_files(root)
+    status = 0
+    for shown, path in files:
+        with open(path, encoding="utf-8") as f:
+            text = f.read()
+        for line, what in findings(shown, text):
+            print(f"{shown}:{line}: {what}{suffix}")
+            status = 1
+    return status

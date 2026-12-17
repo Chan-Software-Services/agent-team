@@ -59,7 +59,7 @@ import tempfile
 sys.dont_write_bytecode = True
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.realpath(__file__)), "helpers"))
 from shell_source import (Lexer, line_finder, raw, running, shell_files,  # noqa: E402
-                          source_among, usage)
+                          source_among, unquoted, usage)
 
 NAME = "tests/test-executables"
 USAGE = (f"usage: {NAME} --base <rev> | --staged | --list [<file>...]")
@@ -86,10 +86,6 @@ HUNK = re.compile(r"^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@")
 
 class Failure(Exception):
     """A reason to exit 2, as the message says it."""
-
-
-def unquoted(text):
-    return re.sub(r"[\"'\\]", "", text)
 
 
 def grants(mode):

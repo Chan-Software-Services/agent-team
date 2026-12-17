@@ -26,12 +26,11 @@
 # tests/repo.bats runs it on the tree, and the git pre-commit hook on the staged tests.
 
 import os
-import re
 import sys
 
 sys.dont_write_bytecode = True
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.realpath(__file__)), "helpers"))
-from shell_source import Lexer, line_finder, raw, shell_files, usage  # noqa: E402
+from shell_source import CLOSE, UNIT, Lexer, check_main, line_finder, raw  # noqa: E402
 
 # The reserved words a command may start with, as the lexer leaves them on its words.
 LEADING = {"{", "do", "elif", "else", "if", "then", "until", "while"}
@@ -39,8 +38,6 @@ OPENS = {"if", "elif", "while", "until"}
 CLOSES = {"then", "do"}
 # What closes the block of a list without making it less last.
 CLOSERS = {"fi", "esac", ";;", ";&", ";;&", "}"}
-UNIT = re.compile(r"^(?:@test\b|function\s+[A-Za-z_][\w:-]*|[A-Za-z_][\w:-]*\s*\(\s*\))")
-CLOSE = re.compile(r"^\}\s*(#.*)?$")
 FIX = ('errexit ignores a ! command whose status nothing reads, so the test cannot fail on it; write '
        '"! <cmd> || return 1" (saying on stderr what failed), "run ! <cmd>", or make it the block\'s '
        'last command')
@@ -113,24 +110,7 @@ def findings(path, text):
 
 
 def main(argv):
-    if argv and argv[0] in ("-h", "--help"):
-        print(usage(__file__))
-        return 0
-    for arg in argv:
-        if arg.startswith("-"):
-            print(f"tests/bare-negations: unknown option {arg}\nusage: tests/bare-negations [<file>...]",
-                  file=sys.stderr)
-            return 2
-    root = os.path.dirname(os.path.dirname(os.path.realpath(__file__)))
-    files = [(a, a) for a in argv] if argv else shell_files(root)
-    status = 0
-    for shown, path in files:
-        with open(path, encoding="utf-8") as f:
-            text = f.read()
-        for line, what in findings(shown, text):
-            print(f"{shown}:{line}: {what}: {FIX}")
-            status = 1
-    return status
+    return check_main("tests/bare-negations", __file__, argv, findings, ": " + FIX)
 
 
 if __name__ == "__main__":
