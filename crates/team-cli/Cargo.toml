@@ -12,7 +12,7 @@ name = "team"
 path = "src/main.rs"
 
 [dependencies]
-comment-check = { path = "../comment-check", version = "0.1.0" }
+comment-check = { path = "../comment-check", version = "0.2.0" }
 fetch-sites = { path = "../fetch-sites", version = "0.1.0" }
 harness-claude-code = { path = "../harness-claude-code", version = "0.1.0" }
 team-api = { path = "../team-api", version = "0.1.0" }

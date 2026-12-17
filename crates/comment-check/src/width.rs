@@ -1,5 +1,7 @@
 use std::collections::BTreeSet;
 use std::fmt;
+use std::fs::File;
+use std::io::Write;
 use std::path::Path;
 
 use tree_sitter::Node;
@@ -12,6 +14,7 @@ use crate::source;
 
 const LIMIT: usize = 100;
 const BOUND: usize = 94;
+const PASSES: usize = 100;
 
 const DIRECTIVES: &[&str] = &[
     "shellcheck ",
@@ -84,12 +87,7 @@ pub(crate) fn judge(
     staged: bool,
     base: Option<&str>,
 ) -> Result<Vec<Finding>, Error> {
-    let config = project.config();
-    if !config.has_width() {
-        return Err(Error::new(format!(
-            "{CONFIG_FILE} has no [width] table; add one naming the paths to hold to the width"
-        )));
-    }
+    require_table(project)?;
     let mut findings = match base {
         Some(rev) => narrowed(project, rev)?,
         None => Vec::new(),
@@ -110,6 +108,16 @@ pub(crate) fn judge(
     }
     findings.sort_by(|one, other| (&one.file, one.line).cmp(&(&other.file, other.line)));
     Ok(findings)
+}
+
+fn require_table(project: &Project) -> Result<(), Error> {
+    if project.config().has_width() {
+        Ok(())
+    } else {
+        Err(Error::new(format!(
+            "{CONFIG_FILE} has no [width] table; add one naming the paths to hold to the width"
+        )))
+    }
 }
 
 enum Candidate {
@@ -211,33 +219,36 @@ fn narrowed(project: &Project, rev: &str) -> Result<Vec<Finding>, Error> {
 }
 
 fn of_file(path: &str, bytes: &[u8]) -> Vec<Finding> {
+    match runs_of(path, bytes) {
+        Ok(found) => found
+            .iter()
+            .flat_map(|run| findings_of(path, run))
+            .collect(),
+        Err(findings) => findings,
+    }
+}
+
+fn runs_of(path: &str, bytes: &[u8]) -> Result<Vec<Vec<Line>>, Vec<Finding>> {
     let first_line = bytes
         .split(|byte| *byte == b'\n')
         .next()
         .unwrap_or_default();
     let Some(kind) = kind_of(path, &String::from_utf8_lossy(first_line)) else {
-        return Vec::new();
+        return Ok(Vec::new());
     };
     let Ok(text) = std::str::from_utf8(bytes) else {
-        return vec![Finding::of_file(
+        return Err(vec![Finding::of_file(
             path,
             "not UTF-8, so its comment lines cannot be judged",
-        )];
+        )]);
     };
     let lines = match kind {
         Kind::Shell => text_lines(text, true),
         Kind::Jq | Kind::Awk => text_lines(text, false),
-        Kind::Python => match python_lines(text) {
-            Ok(lines) => lines,
-            Err(why) => {
-                return vec![Finding::of_file(path, format!("cannot be judged: {why}"))];
-            }
-        },
+        Kind::Python => python_lines(text)
+            .map_err(|why| vec![Finding::of_file(path, format!("cannot be judged: {why}"))])?,
     };
-    runs(lines)
-        .iter()
-        .flat_map(|run| findings_of(path, run))
-        .collect()
+    Ok(runs(lines))
 }
 
 fn kind_of(path: &str, first_line: &str) -> Option<Kind> {
@@ -590,21 +601,64 @@ fn fits_before(width: usize, next: &str) -> bool {
         .is_some_and(|word| width + 1 + word.chars().count() <= BOUND)
 }
 
-fn fills(run: &[Line]) -> bool {
-    run.iter().all(|line| {
-        !line.docstring
-            && !stands_alone(&line.text)
-            && !line.text.starts_with(char::is_whitespace)
-            && !is_list_item(&line.text)
-    })
+fn plain(line: &Line) -> bool {
+    !line.docstring
+        && !stands_alone(&line.text)
+        && !line.text.starts_with(char::is_whitespace)
+        && !is_list_item(&line.text)
 }
 
-fn findings_of(file: &str, run: &[Line]) -> Vec<Finding> {
-    let ending = if fills(run) {
-        format!("; comment-check width --fix {file} rewraps it")
-    } else {
-        "; rewrap it by hand, as comment-check width --fix rewraps no indented, directive, code-shaped, heading or docstring line".to_owned()
-    };
+fn fills(run: &[Line]) -> bool {
+    rewrapped(run).is_some()
+}
+
+fn rewrapped(run: &[Line]) -> Option<Vec<String>> {
+    if !run.iter().all(plain) {
+        return None;
+    }
+    let first = run.first()?;
+    let prefix = first.prefix.as_str();
+    let mut lines: Vec<String> = Vec::new();
+    let mut current = String::new();
+    let mut length = 0;
+    for word in run
+        .iter()
+        .flat_map(|line| line.text.split(is_blank))
+        .filter(|word| !word.is_empty())
+    {
+        let size = word.chars().count();
+        if length > 0 && length + 1 + size > LIMIT {
+            lines.push(std::mem::take(&mut current));
+            length = 0;
+        }
+        if length == 0 {
+            current.push_str(prefix);
+            length = prefix.chars().count() + size;
+        } else {
+            current.push(' ');
+            length += 1 + size;
+        }
+        current.push_str(word);
+    }
+    lines.push(current);
+    let relined: Vec<Line> = lines
+        .iter()
+        .enumerate()
+        .map(|(offset, line)| Line {
+            number: first.number + offset,
+            prefix: prefix.to_owned(),
+            text: line.strip_prefix(prefix).unwrap_or(line).to_owned(),
+            width: line.chars().count(),
+            docstring: false,
+        })
+        .collect();
+    runs(relined)
+        .iter()
+        .all(|again| again.iter().all(plain) && flags(again).is_empty())
+        .then_some(lines)
+}
+
+fn flags(run: &[Line]) -> Vec<(usize, String)> {
     run.iter()
         .enumerate()
         .filter_map(|(index, line)| {
@@ -622,11 +676,126 @@ fn findings_of(file: &str, run: &[Line]) -> Vec<Finding> {
                     .filter(|word| line.width + 1 + word.chars().count() <= BOUND)?;
                 format!("cut short mid-sentence: \"{word}\" from the next line fits on it")
             };
+            Some((index, message))
+        })
+        .collect()
+}
+
+fn findings_of(file: &str, run: &[Line]) -> Vec<Finding> {
+    let ending = if fills(run) {
+        format!("; comment-check width --fix {file} rewraps it")
+    } else {
+        "; rewrap it by hand, as comment-check width --fix rewraps no indented, directive, code-shaped, heading or docstring line".to_owned()
+    };
+    flags(run)
+        .into_iter()
+        .filter_map(|(index, message)| {
             Some(Finding {
                 file: file.to_owned(),
-                line: line.number,
+                line: run.get(index)?.number,
                 message: format!("{message}{ending}"),
             })
         })
         .collect()
+}
+
+pub(crate) fn fix(project: &Project, wanted: impl Fn(&str) -> bool) -> Result<Vec<Finding>, Error> {
+    require_table(project)?;
+    for file in tree_files(project, &wanted)? {
+        let Candidate::Read(path, bytes) = file else {
+            continue;
+        };
+        if let Some(rewritten) = rewrap_file(&path, &bytes) {
+            write_file(&project.root().join(&path), &rewritten)
+                .map_err(|why| Error::new(format!("cannot write {path}: {why}")))?;
+        }
+    }
+    judge(project, wanted, false, None)
+}
+
+fn rewrap_file(path: &str, bytes: &[u8]) -> Option<Vec<u8>> {
+    let mut current: Option<Vec<u8>> = None;
+    for _ in 0..PASSES {
+        let Some(next) = rewrap_once(path, current.as_deref().unwrap_or(bytes)) else {
+            break;
+        };
+        current = Some(next);
+    }
+    current
+}
+
+fn rewrap_once(path: &str, bytes: &[u8]) -> Option<Vec<u8>> {
+    let found = runs_of(path, bytes).ok()?;
+    let mut replacements = found.iter().filter_map(|run| {
+        if flags(run).is_empty() {
+            return None;
+        }
+        Some((run.first()?.number - 1, run.len(), rewrapped(run)?))
+    });
+    let text = std::str::from_utf8(bytes).ok()?;
+    let physical: Vec<&str> = text.split_inclusive('\n').collect();
+    let mut output = String::with_capacity(text.len());
+    let mut at = 0;
+    let mut changed = false;
+    for (start, length, lines) in replacements.by_ref() {
+        for line in physical.iter().take(start).skip(at) {
+            output.push_str(line);
+        }
+        let old = physical.get(start..start + length)?;
+        let endings: Vec<&str> = old.iter().map(|line| line_ending(line)).collect();
+        let first_ending = match endings.first() {
+            Some(found) if !found.is_empty() => *found,
+            _ => physical
+                .iter()
+                .take(start)
+                .rev()
+                .map(|line| line_ending(line))
+                .find(|found| !found.is_empty())
+                .unwrap_or("\n"),
+        };
+        let last_ending = endings.last().copied().unwrap_or_default();
+        for (index, line) in lines.iter().enumerate() {
+            let ending = if lines.len() == length {
+                endings.get(index).copied().unwrap_or_default()
+            } else if index + 1 == lines.len() {
+                last_ending
+            } else {
+                first_ending
+            };
+            output.push_str(line);
+            output.push_str(ending);
+        }
+        changed = true;
+        at = start + length;
+    }
+    for line in physical.iter().skip(at) {
+        output.push_str(line);
+    }
+    changed.then(|| output.into_bytes())
+}
+
+fn line_ending(line: &str) -> &str {
+    let Some(body) = line.strip_suffix('\n') else {
+        return "";
+    };
+    if body.ends_with('\r') { "\r\n" } else { "\n" }
+}
+
+fn write_file(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
+    let name = path
+        .file_name()
+        .map(|name| name.to_string_lossy().into_owned())
+        .unwrap_or_default();
+    let draft = path.with_file_name(format!(".{name}.comment-check.{}", std::process::id()));
+    let written = std::fs::metadata(path).and_then(|found| {
+        let mut file = File::create_new(&draft)?;
+        file.write_all(bytes)?;
+        file.set_permissions(found.permissions())?;
+        file.sync_all()?;
+        std::fs::rename(&draft, path)
+    });
+    if written.is_err() {
+        let _ = std::fs::remove_file(&draft);
+    }
+    written
 }

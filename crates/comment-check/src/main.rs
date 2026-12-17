@@ -77,6 +77,12 @@ enum Command {
             help = "Also refuse a file the [width] table at this commit covers and this one does not"
         )]
         base: Option<String>,
+        #[arg(
+            long,
+            conflicts_with_all = ["staged", "base"],
+            help = "Rewrap in place each run of plain prose that holds a finding, then print what is left"
+        )]
+        fix: bool,
     },
 }
 
@@ -106,6 +112,9 @@ and ends in no open word (a, the, of, to, with, and, or, ...).
 A finding names the file, the line and the way to fix it: comment-check width --fix <file> rewraps
 a run of plain prose, and a run with an indented, list, directive, code-shaped, heading or
 docstring line is rewrapped by hand.
+--fix [<path>...] fills each such run that holds a finding, greedily to at most 100 characters
+under its prefix, changing no word and no other line, then prints what is left; it takes neither
+--staged nor --base.
 
 Exit 0 with no finding, 1 with any, 2 when it cannot run, as with no [width] table.";
 
@@ -129,8 +138,13 @@ fn run(command: Command) -> Result<ExitCode, Box<dyn Error>> {
             paths,
             staged,
             base,
+            fix,
         } => {
-            let findings = comment_check::width(here, &paths, staged, base.as_deref())?;
+            let findings = if fix {
+                comment_check::fix_width(here, &paths)?
+            } else {
+                comment_check::width(here, &paths, staged, base.as_deref())?
+            };
             return Ok(report(std::io::stdout().lock(), &findings));
         }
     };

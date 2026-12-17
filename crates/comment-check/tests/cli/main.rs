@@ -14,6 +14,7 @@ mod command_line;
 mod counting;
 mod css;
 mod directives;
+mod fix;
 mod list;
 mod python;
 mod script;

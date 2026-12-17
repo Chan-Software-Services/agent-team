@@ -111,6 +111,16 @@ pub fn width(
     width::judge(&project, wanted, staged, base)
 }
 
+pub fn fix_width(directory: &Path, paths: &[String]) -> Result<Vec<Finding>, Error> {
+    let project = Project::discover(directory)?;
+    let under = paths
+        .iter()
+        .map(|path| project.root_relative(path))
+        .collect::<Result<Vec<_>, _>>()?;
+    let wanted = |path: &str| under.is_empty() || under.iter().any(|above| is_within(path, above));
+    width::fix(&project, wanted)
+}
+
 fn base_at(project: &Project, rev: Option<&str>) -> Result<Option<Base>, Error> {
     Ok(rev.map(|rev| project.base(rev)).transpose()?.flatten())
 }
