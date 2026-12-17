@@ -66,6 +66,7 @@ OWN_REASON="the team's own project merges unattended only behind the reviewer Ap
 @test "an approval team-log records hashes the plan's files as team-merge does, so the PR merges on it" {
   default_word
   jq -c 'select(.event != "plan-approved")' "$TEAM_HOME/ledger.jsonl" >"$TEAM_HOME/l" && mv "$TEAM_HOME/l" "$TEAM_HOME/ledger.jsonl"
+  run_bin -0 team-log T14 ruling on=plan level=minor 'what=Approve the plan' 'why=It is small' 'cost=A fix round'
   run_bin -0 team-log T14 plan-approved by=coordinator
   run_bin -0 team-merge T14
   assert_equal "$(merged_events | jq -r .approval)" default
