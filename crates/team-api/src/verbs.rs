@@ -56,6 +56,7 @@ const MEMORY_LIST: &str = "/v1/memory";
 const MEMORY_APPROVE: &str = "/v1/memory/approve";
 const MEMORY_DROP: &str = "/v1/memory/drop";
 const MEMORY_TICKET: &str = "/v1/memory/ticket";
+const ZONE_SET: &str = "/v1/zone/set";
 
 #[must_use]
 pub fn route(verb: Verb) -> (Method, &'static str) {
@@ -109,6 +110,7 @@ pub fn route(verb: Verb) -> (Method, &'static str) {
         Verb::MemoryApprove => (Method::Post, MEMORY_APPROVE),
         Verb::MemoryDrop => (Method::Post, MEMORY_DROP),
         Verb::MemoryTicket => (Method::Post, MEMORY_TICKET),
+        Verb::ZoneSet => (Method::Post, ZONE_SET),
     }
 }
 
@@ -192,6 +194,7 @@ pub enum Target {
     MemoryApprove,
     MemoryDrop,
     MemoryTicket,
+    ZoneSet,
 }
 
 impl Target {
@@ -247,6 +250,7 @@ impl Target {
             Target::MemoryApprove => Verb::MemoryApprove,
             Target::MemoryDrop => Verb::MemoryDrop,
             Target::MemoryTicket => Verb::MemoryTicket,
+            Target::ZoneSet => Verb::ZoneSet,
         }
     }
 
@@ -306,7 +310,8 @@ impl Target {
             | Target::MemoryList
             | Target::MemoryApprove
             | Target::MemoryDrop
-            | Target::MemoryTicket => route(self.verb()).1.to_owned(),
+            | Target::MemoryTicket
+            | Target::ZoneSet => route(self.verb()).1.to_owned(),
         }
     }
 
@@ -360,6 +365,7 @@ impl Target {
             MEMORY_APPROVE => Target::MemoryApprove,
             MEMORY_DROP => Target::MemoryDrop,
             MEMORY_TICKET => Target::MemoryTicket,
+            ZONE_SET => Target::ZoneSet,
             other => report(other).or_else(|| door_result(other))?,
         };
         (target.method() == method).then_some(target)

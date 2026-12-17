@@ -356,24 +356,35 @@ teamd_run() {
 # is, silently. Each script that writes a push kind calls it once, after its last event:
 # ledger_push
 ledger_push() {
-  local why err since
   [[ -n ${LEDGER_PUSH_DUE:-} ]] || return 0
   LEDGER_PUSH_DUE=''
+  records_push "the ledger" "commits and pushes no ledger" "chore: ledger ${LEDGER_TASKS[*]} ${LEDGER_KINDS[*]}" ledger.jsonl
+}
+
+# Commit the records at <path>... (relative to the team home) alone as <message> and push the team
+# home's branch, as ledger_push does for the ledger, with <noun> naming what is not on origin yet
+# ("the ledger", "Daniel's zone") and <does> what a fenced machine or one that lost the lease
+# commits and pushes no <noun> of, in lease_refusal's words. It prints nothing on stdout and never
+# fails its caller; a failure is one line on stderr, "<script>: <noun> is not on origin yet
+# (<why>); the next checkpoint pushes it": records_push <noun> <does> <message> <path>...
+records_push() {
+  local noun=$1 does=$2 message=$3 why err since
+  shift 3
   [[ -e $TEAM_HOME/.git ]] && git -C "$TEAM_HOME" remote get-url origin >/dev/null 2>&1 || return 0
   if ! fence_reason >/dev/null && since=$(offline_since); then
-    echo "${0##*/}: the ledger is not on origin yet (GitHub is unreachable since $(date -d "$since" +%H:%M), and the team is holding); the next checkpoint pushes it" >&2
+    echo "${0##*/}: $noun is not on origin yet (GitHub is unreachable since $(date -d "$since" +%H:%M), and the team is holding); the next checkpoint pushes it" >&2
     return 0
   fi
-  if why=$(lease_refusal "commits and pushes no ledger"); then
-    echo "${0##*/}: the ledger is not on origin yet ($why)" >&2
+  if why=$(lease_refusal "$does"); then
+    echo "${0##*/}: $noun is not on origin yet ($why)" >&2
     return 0
   fi
   err=$(team_mktemp) || return 0
   team_tmp_add "$err.net"
-  if ! (NET_ERR=$err.net NET_TIMEOUT=20 commit_records "chore: ledger ${LEDGER_TASKS[*]} ${LEDGER_KINDS[*]}" ledger.jsonl \
+  if ! (NET_ERR=$err.net NET_TIMEOUT=20 commit_records "$message" "$@" \
     >/dev/null 2>"$err"); then
     why=$({ grep -m1 . "$err" || true; } | sed -E "s/^${0##*/}: team home: //; s/^committed [0-9a-f]+ [^;]*; //; s/:$//")
-    echo "${0##*/}: the ledger is not on origin yet (${why:-commit_records failed with no reason}); the next checkpoint pushes it" >&2
+    echo "${0##*/}: $noun is not on origin yet (${why:-commit_records failed with no reason}); the next checkpoint pushes it" >&2
   fi
   team_tmp_rm "$err" "$err.net"
   return 0

@@ -30,7 +30,7 @@ use crate::wire::{
     QueueAnswer, QueueApproveRequest, QueueChangeAnswer, QueueDropRequest, QueueProposeRequest,
     QueueSetRequest, QueueTakeRequest, ReadWordAnswer, ReadWordRequest, ReportShowAnswer,
     SessionsAnswer, Status, StreamFrame, UnreadJob, UptakeAnswer, UptakeQuery, UptimeRunAnswer,
-    UptimeStatusAnswer, canonical_home, socket_path,
+    UptimeStatusAnswer, ZoneSetAnswer, ZoneSetRequest, canonical_home, socket_path,
 };
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -118,6 +118,7 @@ const NOTICE_JUDGE_WAIT: Duration = Duration::from_secs(30 + DOOR_JOB * 8);
 const POST_INBOX_WAIT: Duration = Duration::from_secs(60 + 30 + 30 + 10 + 30 + DOOR_JOB * 8 + 30);
 const UPTIME_RUN_WAIT: Duration = Duration::from_secs(60 + 2 * 20 + 3 * (30 + DOOR_JOB + 30));
 const OWE_WAIT: Duration = Duration::from_secs(30 + 30);
+const ZONE_WAIT: Duration = Duration::from_secs(30 + 30);
 const MEMORY_WAIT: Duration = Duration::from_secs(30 + 30 + 30);
 const LEASE_WAIT: Duration = Duration::from_secs(30 + 120 + 10 * 60 * 2);
 pub const UPTAKE_WAIT: Duration = Duration::from_secs(10 * 60);
@@ -471,6 +472,14 @@ impl Client {
             &Target::MemoryTicket,
             Some(body(request, &self.socket)?),
             MEMORY_WAIT,
+        )
+    }
+
+    pub fn zone_set(&self, request: &ZoneSetRequest) -> Result<ZoneSetAnswer, ClientError> {
+        self.call(
+            &Target::ZoneSet,
+            Some(body(request, &self.socket)?),
+            ZONE_WAIT,
         )
     }
 

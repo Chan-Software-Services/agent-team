@@ -271,6 +271,7 @@ pub enum Verb {
     MemoryApprove,
     MemoryDrop,
     MemoryTicket,
+    ZoneSet,
 }
 
 impl Verb {
@@ -324,6 +325,7 @@ impl Verb {
         Verb::MemoryApprove,
         Verb::MemoryDrop,
         Verb::MemoryTicket,
+        Verb::ZoneSet,
     ];
 
     #[must_use]
@@ -378,6 +380,7 @@ impl Verb {
             Verb::MemoryApprove => "memory_approve",
             Verb::MemoryDrop => "memory_drop",
             Verb::MemoryTicket => "memory_ticket",
+            Verb::ZoneSet => "zone_set",
         }
     }
 
@@ -412,6 +415,7 @@ impl Verb {
             Verb::MemoryCollect | Verb::MemoryApprove | Verb::MemoryDrop | Verb::MemoryTicket => {
                 Some("keeps no memory")
             }
+            Verb::ZoneSet => Some("keeps no zone"),
             Verb::Hello
             | Verb::Append
             | Verb::Status
@@ -488,6 +492,7 @@ const COMMAND_LINE: &[Verb] = &[
     Verb::MemoryApprove,
     Verb::MemoryDrop,
     Verb::MemoryTicket,
+    Verb::ZoneSet,
 ];
 
 const READERS: &[Verb] = &[

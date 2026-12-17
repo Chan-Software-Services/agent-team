@@ -441,6 +441,16 @@
       "answer": {
         "$ref": "#/$defs/MemoryTicketAnswer"
       }
+    },
+    "zone_set": {
+      "method": "POST",
+      "path": "/v1/zone/set",
+      "request": {
+        "$ref": "#/$defs/ZoneSetRequest"
+      },
+      "answer": {
+        "$ref": "#/$defs/ZoneSetAnswer"
+      }
     }
   },
   "error": {
@@ -5355,6 +5365,65 @@
       "required": [
         "proposal",
         "kind"
+      ]
+    },
+    "ZoneSetRequest": {
+      "type": "object",
+      "properties": {
+        "zone": {
+          "type": "string"
+        },
+        "machine": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "from": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "zone"
+      ]
+    },
+    "ZoneSetAnswer": {
+      "type": "object",
+      "properties": {
+        "lines": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "push": {
+          "$ref": "#/$defs/ZonePush"
+        }
+      },
+      "required": [
+        "lines",
+        "push"
+      ]
+    },
+    "ZonePush": {
+      "type": "object",
+      "properties": {
+        "message": {
+          "type": "string"
+        },
+        "paths": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      "required": [
+        "message",
+        "paths"
       ]
     },
     "ErrorEnvelope": {

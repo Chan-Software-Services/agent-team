@@ -1320,6 +1320,7 @@ A row added for a path or a kind the tables lack follows the first line of this 
 | `bin/lib/quota.sh` | `team-core` | `provider` | 5c | |
 | `bin/lib/reading.sh` | `team-platform` | `platform` | 5c | The trait here, each OS's body (`/proc` on Linux) in its own crate |
 | `bin/lib/records` | `team-guard` | `none` | 8 | Config: the records paths |
+| `bin/lib/records-push` | `team-core` | `vcs` | 5d | `records_push` for `team zone set`, until the records' push moves into the engine |
 | `bin/lib/records-rewrite/` | `team-cli` | `vcs` | 8 | With `team-records-rewrite` |
 | `bin/lib/repo-moves.json` | `team-model` | `none` | 2 | Config, embedded in team-model at build |
 | `bin/lib/review-app` | `vcs-github` | `vcs` | 5a | Config: the reviewer App, which `vcs-github` reads for the capabilities report, the bash reader staying until 5d |

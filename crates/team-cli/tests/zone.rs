@@ -203,20 +203,60 @@ fn a_bad_digest_zone_with_no_zone_json_is_exit_1_never_utc() {
     );
 }
 
+const USAGE: &str = "usage: team zone [--name | --json]\n       team zone set <zone> [--machine <name>] [--from <message id>]\n";
+
 #[test]
 fn a_malformed_command_line_is_exit_2_with_the_usage() {
     let fixture = Fixture::new(Some(ZONE), None);
     for words in [
         &["--bogus"][..],
-        &["set", "Asia/Taipei"],
         &["--name", "--json"],
+        &["set"],
+        &["set", "Asia/Taipei", "Europe/London"],
+        &["set", "Asia/Taipei", "--bogus"],
+        &["set", "Asia/Taipei", "--machine"],
+        &["set", "Asia/Taipei", "--machine", "a", "--machine", "b"],
+        &["set", "Asia/Taipei", "--from", "0123"],
+        &["set", "Asia/Taipei", "--from", "12ab"],
+        &["set", "Asia/Taipei", "--from", "1", "--from", "2"],
     ] {
         let (code, out, err) = fixture.run(words);
         assert_eq!((code, out.as_str()), (Some(2), ""), "{words:?}");
         assert!(err.starts_with("team zone: "), "{err}");
-        assert!(
-            err.ends_with("usage: team zone [--name | --json]\n"),
-            "{err}"
-        );
+        assert!(err.ends_with(USAGE), "{err}");
+    }
+}
+
+#[test]
+fn set_with_no_teamd_answering_refuses_and_writes_nothing() {
+    let fixture = Fixture::new(Some(ZONE), None);
+    let (code, out, err) = fixture.run(&["set", "Europe/London", "--from", "123456789"]);
+    assert_eq!((code, out.as_str()), (Some(75), ""), "{err}");
+    assert!(err.starts_with("team zone set: "), "{err}");
+    assert_eq!(
+        std::fs::read_to_string(fixture.path("records/zone.json")).expect("file"),
+        ZONE
+    );
+}
+
+#[test]
+fn the_help_names_set_and_its_refusals() {
+    let output = Command::new(env!("CARGO_BIN_EXE_team"))
+        .args(["zone", "--help=full"])
+        .output()
+        .expect("team runs");
+    let help = String::from_utf8_lossy(&output.stdout);
+    for words in [
+        "team zone set <zone> [--machine <name>] [--from <message id>]",
+        "chore: Daniel's zone <zone>",
+        "<name>'s intended zone <zone>",
+        "zone.json does not exist yet, so Daniel's zone is not set: run team zone set <zone> first",
+        "a <role> session keeps no zone: that is the coordinator's; send it your message",
+        "at most 24 hours before",
+        "as are the coordinator",
+        "fenced or no longer holds the lease",
+        "logs no ledger event",
+    ] {
+        assert!(help.contains(words), "{words}\n{help}");
     }
 }

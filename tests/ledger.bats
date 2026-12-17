@@ -1125,6 +1125,39 @@ SCRIPT
   assert_equal "$stderr" "team-log: the ledger is not on origin yet (commit_records failed with no reason); the next checkpoint pushes it"
 }
 
+@test "records-push commits and pushes the named records with the message, and never fails its caller: no origin or a bad command line" {
+  git init -q --bare -b dev "$BATS_TEST_TMPDIR/origin.git"
+  git -C "${TEAM_HOME:?}" init -q -b dev
+  git -C "${TEAM_HOME:?}" -c user.name=t -c user.email=t@example.com commit -q --allow-empty -m init
+  guard_sandbox
+  run --separate-stderr "$REPO_ROOT/bin/lib/records-push" "the zone" "commits and pushes no zone" "chore: Daniel's zone Asia/Taipei" zone.json
+  assert_equal "$status" "0"
+  printf '{"zone": "Asia/Taipei"}\n' >"$TEAM_HOME/zone.json"
+  run --separate-stderr "$REPO_ROOT/bin/lib/records-push" "the zone" "commits and pushes no zone" "chore: Daniel's zone Asia/Taipei" zone.json
+  assert_equal "$status" "0"
+  assert_equal "$stderr" ""
+  assert_equal "$(git -C "${TEAM_HOME:?}" log -1 --format=%s)" "init"
+  git -C "${TEAM_HOME:?}" remote add origin "$BATS_TEST_TMPDIR/origin.git"
+  printf '{"zone": "Europe/London"}\n' >"$TEAM_HOME/zone.json"
+  run --separate-stderr "$REPO_ROOT/bin/lib/records-push" "the zone" "commits and pushes no zone" "chore: Daniel's zone Europe/London" zone.json
+  assert_equal "$status" "0"
+  assert_equal "$stderr" ""
+  assert_equal "$(git --git-dir="${BATS_TEST_TMPDIR:?}/origin.git" log -1 --format=%s dev)" "chore: Daniel's zone Europe/London"
+  git -C "${TEAM_HOME:?}" remote set-url origin "$BATS_TEST_TMPDIR/gone.git"
+  printf '{"zone": "Asia/Tokyo"}\n' >"$TEAM_HOME/zone.json"
+  run --separate-stderr "$REPO_ROOT/bin/lib/records-push" "the zone" "commits and pushes no zone" "chore: Daniel's zone Asia/Tokyo" zone.json
+  assert_equal "$status" "0"
+  assert_contains "$stderr" "records-push: the zone is not on origin yet ("
+  assert_contains "$stderr" "the next checkpoint pushes it"
+  assert_equal "$(cat "$TEAM_HOME/zone.json")" '{"zone": "Asia/Tokyo"}'
+  for words in "a b c" "a b c ../x" "a b c /abs"; do
+    # shellcheck disable=SC2086
+    run --separate-stderr "$REPO_ROOT/bin/lib/records-push" $words
+    assert_equal "$status" "2"
+    assert_contains "$stderr" "usage: records-push <noun> <does> <message> <path>..."
+  done
+}
+
 # A ledger whose T1 is closed: its thread, its opened and its closed.
 closed_t1() {
   printf '%s\n' \

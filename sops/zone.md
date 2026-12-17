@@ -106,8 +106,9 @@ No code makes these, so no code moves them, and each role prompt is held at its 
 
 ## How the zone changes
 
-- Daniel's message in Discord is the only authority; the assistant runs `team zone set <zone>` on it (ticket 02 builds it), which validates the zone, writes `zone.json` atomically, commits and pushes it to the team home, and prints `Daniel's zone: <old> -> <new>; now <ddd HH:MM> <new>`.
-- `team zone set <zone> --machine <name>` sets the zone a machine is meant to have and leaves Daniel's zone as it is.
+- Daniel's message in Discord is the only authority; the assistant runs `team zone set <zone> --from <the message's id>` on it, and `teamd` reads the message back (Daniel's own, unedited, in `#assistant` or a thread under it, at most 24 hours old), validates the zone and writes `zone.json` atomically, keeping `machines` and dropping the digest's `zone`; the command commits and pushes it to the team home and prints `Daniel's zone: <old> -> <new>; now <ddd HH:MM> <new>`.
+- `team zone set <zone> --machine <name>` sets the zone a machine is meant to have and leaves Daniel's zone and the digest as they are; with no `zone.json` yet it writes nothing and exits 1.
+- Daniel at their own command line needs no `--from`; a work session, the coordinator and any other session are refused.
 - A change logs no ledger event: the file's git history is its record.
 - Only the holder of the lease sets the zone; another machine reads its own clone's `zone.json`, which lags until it pulls.
 

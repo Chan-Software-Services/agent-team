@@ -59,6 +59,38 @@ pub async fn sender(shared: &Shared, pid: Option<u32>) -> Result<Principal, Erro
     })
 }
 
+pub async fn named_under(shared: &Shared, pid: u32) -> Result<Option<String>, Error> {
+    let platform = Arc::clone(&shared.platform);
+    let ancestry = tokio::task::spawn_blocking(move || platform.ancestry(pid))
+        .await
+        .unwrap_or_else(|error| Err(Error::from(TeamdReason::RuntimeFailed(error.to_string()))))?;
+    let now = Instant::now();
+    for fresh in [false, true] {
+        let listed = if fresh {
+            api::refreshed(&shared.poll, &shared.observe, now).await?
+        } else {
+            api::polled(&shared.poll, &shared.observe, now).await?
+        };
+        let found = ancestry.iter().find_map(|pid| {
+            listed
+                .iter()
+                .find(|listed| listed.listing.pid == Some(*pid))
+                .map(|listed| {
+                    listed
+                        .listing
+                        .name
+                        .clone()
+                        .or_else(|| listed.listing.id.clone())
+                        .unwrap_or_else(|| "unnamed".to_owned())
+                })
+        });
+        if found.is_some() {
+            return Ok(found);
+        }
+    }
+    Ok(None)
+}
+
 pub async fn judge(shared: &Shared, pid: Option<u32>) -> Result<Principal, Error> {
     match pid {
         Some(pid) if of_heartbeat(shared, pid).await => Ok(Principal::Engine),

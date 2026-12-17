@@ -373,7 +373,7 @@ enum Group {
         words: Vec<OsString>,
     },
     #[command(
-        about = "Show Daniel's zone, the one time zone every time shown to Daniel is in: zone.json in the team home.",
+        about = "Show or set Daniel's zone, the one time zone every time shown to Daniel is in: zone.json in the team home.",
         after_long_help = zone::HELP
     )]
     Zone {
@@ -382,7 +382,7 @@ enum Group {
             num_args = 0..,
             allow_hyphen_values = true,
             trailing_var_arg = true,
-            help = "[--name | --json]"
+            help = "[--name | --json] or set <zone> [--machine <name>] [--from <message id>]"
         )]
         words: Vec<OsString>,
     },

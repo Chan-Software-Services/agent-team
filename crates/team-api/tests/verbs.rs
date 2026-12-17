@@ -64,6 +64,7 @@ fn every_target() -> Vec<Target> {
         Target::MemoryApprove,
         Target::MemoryDrop,
         Target::MemoryTicket,
+        Target::ZoneSet,
     ]
 }
 
@@ -137,6 +138,7 @@ fn each_verb_has_the_specs_method_and_path() {
             (Verb::MemoryApprove, Method::Post, "/v1/memory/approve"),
             (Verb::MemoryDrop, Method::Post, "/v1/memory/drop"),
             (Verb::MemoryTicket, Method::Post, "/v1/memory/ticket"),
+            (Verb::ZoneSet, Method::Post, "/v1/zone/set"),
         ]
         .map(|(verb, method, path)| (verb, method, path.to_owned()))
     );
