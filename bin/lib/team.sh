@@ -9,7 +9,7 @@
 # exported, so every script and every session it starts runs with that one PATH. It sets
 # TEAM_HOME (unless already set, the first line of ~/.config/agent-team/home under
 # HOME) and TEAM_HOME_FROM, answers --help with the calling script's header (then runs
-# the script's help_more, if it defined one before sourcing), and provides die, usage_error, team_project, daniel_zone, ledger_jq, rust_core_steps, json_vars, email_kind, refused_emails, ledger_append, teamd_run, ledger_push,
+# the script's help_more, if it defined one before sourcing), and provides die, usage_error, team_project, daniel_zone, daniel_zone_strict, ledger_jq, rust_core_steps, json_vars, email_kind, refused_emails, ledger_append, teamd_run, ledger_push,
 # task_events, task_event_array, known_task_events, open_task_events, task_status, task_worktrees, plan_task_dir, plan_files, script_place_refusal, local_path,
 # archive_left_out, rsync_rule, archive_task_dir, machine_name, os_release, team_os, claude_cache_dir, tool_dirs,
 # team_tool_path, fence_reason, offline_since, offline_hold, lease_refusal, worker_refusal, assistant_refusal, capture_refusal, toolkit_refusal, task_own_dirs, path_under, lease_reason, lease_gate, worktree_git_dir, wt_run, wt_git, worktree_git_mismatch, worktree_git_refusal, worktree_changes, memory_setting, same_path, bounded, detached, docker_bounded, docker_silence, trust_probe,
@@ -2363,6 +2363,30 @@ daniel_zone() {
     DANIEL_ZONE=UTC DANIEL_ZONE_FALLBACK=1
   fi
   printf '%s\n' "$DANIEL_ZONE"
+}
+
+# Daniel's zone for a script that cannot run on the fallback (the digest, the nightly suite's
+# window): daniel_zone_strict, called directly and never in $(...), which would lose what it sets.
+# On success it sets DANIEL_ZONE to the true zone and returns 0, printing nothing. When the zone
+# cannot be read it sets DANIEL_ZONE_WHY to one line naming team zone's own failure, "team zone:
+# zone.json: zone: ...", the first line of its stderr, or team_cli_path's line when there is no
+# team binary, and returns 1; the caller refuses with that line and never runs on UTC.
+daniel_zone_strict() {
+  local cli why
+  daniel_zone '' >/dev/null
+  DANIEL_ZONE_WHY=''
+  [[ -n ${DANIEL_ZONE_FALLBACK:-} ]] || return 0
+  if cli=$(team_cli_path 2>&1); then
+    why=$(TEAM_HOME=$TEAM_HOME TEAM_LIB=$TEAM_LIB "$cli" zone --name 2>&1 >/dev/null) || true
+  else
+    why=$cli
+  fi
+  why=${why%%$'\n'*}
+  [[ -n $why ]] || why="team zone: gave no zone"
+  [[ $why == "team zone: "* ]] || why="team zone: $why"
+  # shellcheck disable=SC2034 # read by the script that sourced this library
+  DANIEL_ZONE_WHY=$why
+  return 1
 }
 
 # Whether the registered project <name> is the team's own, which never merges on the default

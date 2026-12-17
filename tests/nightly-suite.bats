@@ -2,6 +2,7 @@
 # bin/lib/nightly-suite: the nightly run of the bats suite on the Mac that holds the team. The
 # suite it runs here is a small stand-in checkout's tests/run, never the real one, and the sandbox
 # says it is macOS and 2026-11-15.
+# shellcheck disable=SC2030,SC2031 # each test is a subshell of its own, so what one sets is its own
 
 load helpers/common
 
@@ -187,7 +188,6 @@ return 1'
 @test "a suite that ignores TERM past the limit is recorded as timed-out" {
   # Its child takes a process group of its own, as a test file's does under timeout.
   stand_in "trap '' TERM; set -m; $HANGS"
-  # shellcheck disable=SC2030 # the test's own limit, read by the run below
   export TEAM_NIGHTLY_SUITE_LIMIT_SECONDS=8
   run_bin -1 lib/nightly-suite run
   [[ $(record .outcome) == timed-out ]]
@@ -323,7 +323,6 @@ else
   exec "$real" "$@"
 fi
 EOF
-  # shellcheck disable=SC2031 # the test's own limit, read by the run below
   export TEAM_NIGHTLY_SUITE_LIMIT_SECONDS=8 TEAM_NIGHTLY_SUITE_WATCH_SECONDS=300
   run_bin -1 lib/nightly-suite run
   [[ $(record .outcome) == timed-out ]]
@@ -421,27 +420,95 @@ night_ends() {
   return 1
 }
 
-@test "step starts the night's run from 01:00 to 03:59 of the local time, once for that date" {
+# Daniel's zone, in the team home's zone.json: zone_is <IANA name>
+zone_is() {
+  printf '{"zone": "%s"}\n' "$1" >"$TEAM_HOME/zone.json"
+}
+
+@test "step starts the night's run from 01:00 to 03:59 of Daniel's zone, once for that date, whatever the machine's zone" {
   stand_in true
-  # Eight hours behind UTC, so the local date changes at 08:00 UTC.
-  local -x TZ=PST8
+  # Daniel's zone is ten hours behind UTC all year, so its date changes at 10:00 UTC, and the
+  # machine's own zone, a quarter of the way round, agrees with neither.
+  zone_is Pacific/Honolulu
+  local -x TZ=Asia/Tokyo
   local at
-  # 23:59 on the 15th, then 00:00, 00:59, 04:00 and 12:00 on the 16th.
-  for at in 07:59:00 08:00:00 08:59:59 12:00:00 20:00:00; do
+  # 23:59 on the 15th, then 00:00, 00:59, 04:00 and 10:00 on the 16th.
+  for at in 09:59:00 10:00:00 10:59:59 14:00:00 20:00:00; do
     step_at "2026-11-16T${at}Z"
     [[ -z $output ]]
   done
   [[ ! -e $NIGHTS/2026-11-15.json && ! -e $NIGHTS/2026-11-16.json ]]
-  step_at 2026-11-16T09:00:00Z
+  step_at 2026-11-16T11:00:00Z
   [[ $output == "nightly-suite: the run started; its output goes to $NIGHTS/2026-11-16.log" ]]
   night_ends 2026-11-16
-  step_at 2026-11-16T09:05:00Z
+  step_at 2026-11-16T11:05:00Z
   [[ $output != *"the run started"* ]]
   # 03:59 on the 17th.
-  step_at 2026-11-17T11:59:00Z
+  step_at 2026-11-17T13:59:00Z
   [[ $output == *"the run started; its output goes to $NIGHTS/2026-11-17.log"* ]]
   night_ends 2026-11-17
   [[ $(wc -l <"$SEEN/pids") == 2 ]]
+}
+
+@test "with no zone.json the window is UTC's, so the machine's zone moves nothing" {
+  stand_in true
+  local -x TZ=Pacific/Honolulu
+  step_at 2026-11-16T00:59:00Z
+  [[ -z $output && ! -e $NIGHTS/2026-11-16.json ]]
+  step_at 2026-11-16T01:00:00Z
+  [[ $output == *"the run started; its output goes to $NIGHTS/2026-11-16.log"* ]]
+  night_ends 2026-11-16
+}
+
+@test "a run's night is the date of Daniel's zone at its start, and old nights go by that date" {
+  stand_in true
+  zone_is Pacific/Honolulu
+  local -x TZ=Asia/Tokyo
+  # 2026-11-16T03:00Z is 17:00 on the 15th in Honolulu and 12:00 on the 16th in Tokyo.
+  export TEAM_NIGHTLY_SUITE_NOW=2026-11-16T03:00:00Z
+  mkdir -p "$NIGHTS"
+  # Fourteen nights back from the 15th is the 1st: older ones go, and the 1st stays, where the
+  # machine's date, the 16th, would have removed it.
+  touch "$NIGHTS/2026-10-31.json" "$NIGHTS/2026-10-31.log" "$NIGHTS/2026-11-01.json" "$NIGHTS/2026-11-01.log"
+  run_bin -0 lib/nightly-suite run
+  [[ $output == *"2026-11-15: passed"* ]]
+  [[ -e $NIGHTS/2026-11-15.json && -e $NIGHTS/2026-11-15.log && ! -e $NIGHTS/2026-11-16.json ]]
+  [[ $(jq -r .night "$NIGHTS/2026-11-15.json") == 2026-11-15 ]]
+  [[ ! -e $NIGHTS/2026-10-31.json && ! -e $NIGHTS/2026-10-31.log ]]
+  [[ -e $NIGHTS/2026-11-01.json && -e $NIGHTS/2026-11-01.log ]]
+}
+
+@test "run --detach names the log of Daniel's date" {
+  stand_in true
+  zone_is Pacific/Honolulu
+  local -x TZ=Asia/Tokyo
+  TEAM_NIGHTLY_SUITE_NOW=2026-11-16T03:00:00Z run_bin -0 lib/nightly-suite run --detach
+  [[ $output == "nightly-suite: the run started; its output goes to $NIGHTS/2026-11-15.log" ]]
+  night_ends 2026-11-15
+}
+
+@test "when Daniel's zone cannot be read, run and step refuse naming team zone's failure, and never run on UTC" {
+  stand_in true
+  zone_is Mars/Olympus
+  local expected='nightly-suite: team zone: zone.json: zone: "Mars/Olympus" is not an IANA zone name (letters, digits, _, -, + and / only, one the zone database knows, as Asia/Taipei)'
+  # 02:00 UTC, inside the window of UTC.
+  export TEAM_NIGHTLY_SUITE_NOW=2026-11-16T02:00:00Z
+  run_bin -1 lib/nightly-suite run
+  [[ $output == "$expected" ]]
+  run_bin -1 lib/nightly-suite run --detach
+  [[ $output == "$expected" ]]
+  run_bin -1 lib/nightly-suite step
+  [[ $output == "$expected" ]]
+  [[ ! -e $NIGHTS/2026-11-16.json && ! -e $NIGHTS/2026-11-16.log && ! -e $SEEN/pids ]]
+}
+
+@test "a step that cannot read Daniel's zone still files the nights and checks the records" {
+  stand_in true
+  zone_is Mars/Olympus
+  mkdir -p "$NIGHTS"
+  echo 'not a record' >"$NIGHTS/2026-11-10.json"
+  run_bin -1 lib/nightly-suite step
+  [[ $output == *"team zone: zone.json: zone:"* && $output == *"2026-11-10"* ]]
 }
 
 # The code checkout's origin names a GitHub repository, whose commit a bad night's item links.
