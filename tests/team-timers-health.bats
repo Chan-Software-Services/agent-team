@@ -1286,6 +1286,32 @@ SH
   assert_equal "$(coordinator_lines | wc -l)" 3
 }
 
+# Daniel's zone: the times in a post are his wall time, and " UTC" follows each when zone.json is bad.
+@test "an alert's time is the wall time in Daniel's zone, and the UTC time with UTC after it when zone.json is bad" {
+  printf '{"zone": "Pacific/Kiritimati"}\n' >"$TEAM_HOME/zone.json"
+  run_bin -0 team-timers run
+  no_coordinator
+  run_bin -0 team-timers run
+  run_bin -0 team-timers run
+  local since
+  since=$(jq -r '.coordinator.since' "$record")
+  jq -e --arg text "No coordinator session is live on home-pc since $(TZ=Pacific/Kiritimati date -d "$since" +%H:%M): workers' reports and your messages go unread until one runs. Start it with claude-coordinator." \
+    '.content == $text' <<<"$(alerts_shown)"
+  # The line's own time is Daniel's too: the zone's, never the machine's UTC.
+  [[ $(TZ=Pacific/Kiritimati date -d "$since" +%H:%M) != "$(clock "$since")" ]]
+
+  # A bad zone.json: the UTC time, marked.
+  printf 'not json\n' >"$TEAM_HOME/zone.json"
+  stub_reply claude "$COORDINATOR"
+  run_bin -0 team-timers run
+  no_coordinator
+  run_bin -0 team-timers run
+  run_bin -0 team-timers run
+  since=$(jq -r '.coordinator.since' "$record")
+  jq -e --arg text "No coordinator session is live on home-pc since $(TZ=UTC date -d "$since" +%H:%M) UTC: workers' reports and your messages go unread until one runs. Start it with claude-coordinator." \
+    '.content == $text' <<<"$(alerts_shown)"
+}
+
 # The next read of the session list only, the coordinator step's (the run's first), runs the bash
 # read from stdin, which exits; every later call answers as stub_reply set it.
 next_list() {

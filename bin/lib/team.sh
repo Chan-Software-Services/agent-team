@@ -9,7 +9,7 @@
 # exported, so every script and every session it starts runs with that one PATH. It sets
 # TEAM_HOME (unless already set, the first line of ~/.config/agent-team/home under
 # HOME) and TEAM_HOME_FROM, answers --help with the calling script's header (then runs
-# the script's help_more, if it defined one before sourcing), and provides die, usage_error, team_project, daniel_zone, daniel_zone_strict, ledger_jq, rust_core_steps, json_vars, email_kind, refused_emails, ledger_append, teamd_run, ledger_push,
+# the script's help_more, if it defined one before sourcing), and provides die, usage_error, team_project, daniel_zone, daniel_zone_strict, daniel_clock, ledger_jq, rust_core_steps, json_vars, email_kind, refused_emails, ledger_append, teamd_run, ledger_push,
 # task_events, task_event_array, known_task_events, open_task_events, task_status, task_worktrees, plan_task_dir, plan_files, script_place_refusal, local_path,
 # archive_left_out, rsync_rule, archive_task_dir, machine_name, os_release, team_os, claude_cache_dir, tool_dirs,
 # team_tool_path, fence_reason, offline_since, offline_hold, lease_refusal, worker_refusal, assistant_refusal, capture_refusal, toolkit_refusal, task_own_dirs, path_under, lease_reason, lease_gate, worktree_git_dir, wt_run, wt_git, worktree_git_mismatch, worktree_git_refusal, worktree_changes, memory_setting, same_path, bounded, detached, docker_bounded, docker_silence, trust_probe,
@@ -361,7 +361,7 @@ ledger_push() {
   LEDGER_PUSH_DUE=''
   [[ -e $TEAM_HOME/.git ]] && git -C "$TEAM_HOME" remote get-url origin >/dev/null 2>&1 || return 0
   if ! fence_reason >/dev/null && since=$(offline_since); then
-    echo "${0##*/}: the ledger is not on origin yet (GitHub is unreachable since $(date -d "$since" +%H:%M), and the team is holding); the next checkpoint pushes it" >&2
+    echo "${0##*/}: the ledger is not on origin yet (GitHub is unreachable since $(daniel_clock "$since"), and the team is holding); the next checkpoint pushes it" >&2
     return 0
   fi
   if why=$(lease_refusal "commits and pushes no ledger"); then
@@ -926,7 +926,7 @@ offline_hold() {
   since=$(offline_since) || return 1
   [[ ${1:-} != assistant ]] ||
     what="keep talking with Daniel, and touch no GitHub (no gh, gh-axi or git push) until your Bash calls stop being held."
-  echo "GitHub is unreachable (since $(date -d "$since" +%H:%M)); the team is holding: $what"
+  echo "GitHub is unreachable (since $(daniel_clock "$since")); the team is holding: $what"
 }
 
 # Print why this machine must not <does> ("posts nothing to Discord; ..."), or fail when it may:
@@ -2352,6 +2352,17 @@ daniel_zone() {
     DANIEL_ZONE=UTC DANIEL_ZONE_FALLBACK=1
   fi
   printf '%s\n' "$DANIEL_ZONE"
+}
+
+# A time as hours and minutes in Daniel's zone, with " UTC" after it when the zone fell back to UTC
+# (daniel_zone): daniel_clock <time, as date -d reads it: a UTC time, "@<epoch seconds>">
+# Fails, printing nothing, when date cannot read <time>. In a $(...) it asks daniel_zone again
+# unless the script primed it with daniel_zone >/dev/null.
+daniel_clock() {
+  local clock_text
+  daniel_zone >/dev/null
+  clock_text=$(TZ=$DANIEL_ZONE date -d "$1" +%H:%M 2>/dev/null) || return 1
+  printf '%s%s\n' "$clock_text" "${DANIEL_ZONE_FALLBACK:+ UTC}"
 }
 
 # Daniel's zone for a script that cannot run on the fallback (the digest, the nightly suite's

@@ -1763,6 +1763,39 @@ EOF
   assert_equal "$(posts | wc -l)" 2
 }
 
+# The outage and back posts name their times in Daniel's zone, the UTC time marked when zone.json is bad.
+@test "the outage and back posts say their times in Daniel's zone; a bad zone.json says the UTC time, with UTC after it" {
+  printf '{"zone": "Pacific/Kiritimati"}\n' >"$TEAM_HOME/zone.json"
+  stub_sleep </dev/null
+  discord_answers
+  stub_reply claude '[{"id": "3169fcbd", "name": "coordinator"}, {"id": "a5515700", "name": "assistant"}, {"id": "a3586a81", "name": "T5-builder"}]'
+  cut_origin
+  run_bin -75 team-timers run
+  local since back
+  since=$(jq -r .since "$HOME/.local/state/agent-team/offline")
+  assert_equal "$(posts)" "$(jq -n --arg t "GitHub unreachable since $(TZ=Pacific/Kiritimati date -d "$since" +%H:%M) on home-pc; holding the team" '$t')"
+  [[ $(TZ=Pacific/Kiritimati date -d "$since" +%H:%M) != "$(clock "$since")" ]]
+
+  age_lease 5
+  git -C "${TEAM_HOME:?}" remote set-url origin "${origin:?}"
+  run_bin -0 team-timers run
+  back=$(sed -nE 's/.* GitHub back at ([^ ]+) .*/\1/p' <<<"$output")
+  assert_equal "$(posts | sed -n 2p)" "$(jq -n --arg t "GitHub back at $(TZ=Pacific/Kiritimati date -d "$back" +%H:%M) (unreachable from $(TZ=Pacific/Kiritimati date -d "$since" +%H:%M)); resuming T5" '$t')"
+
+  # A bad zone.json: the UTC times, each marked.
+  printf 'not json\n' >"$TEAM_HOME/zone.json"
+  : >"$STUB_CALLS/sleep.log"
+  cut_origin
+  run_bin -75 team-timers run
+  since=$(jq -r .since "$HOME/.local/state/agent-team/offline")
+  assert_equal "$(posts | sed -n 3p)" "$(jq -n --arg t "GitHub unreachable since $(TZ=UTC date -d "$since" +%H:%M) UTC on home-pc; holding the team" '$t')"
+  age_lease 5
+  git -C "${TEAM_HOME:?}" remote set-url origin "${origin:?}"
+  run_bin -0 team-timers run
+  back=$(sed -nE 's/.* GitHub back at ([^ ]+) .*/\1/p' <<<"$output")
+  assert_equal "$(posts | sed -n 4p)" "$(jq -n --arg t "GitHub back at $(TZ=UTC date -d "$back" +%H:%M) UTC (unreachable from $(TZ=UTC date -d "$since" +%H:%M) UTC); resuming T5" '$t')"
+}
+
 @test "an outage post that failed goes out with the back message" {
   stub_sleep </dev/null
   discord_answers 503
