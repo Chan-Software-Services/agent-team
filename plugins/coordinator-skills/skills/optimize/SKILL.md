@@ -7,7 +7,7 @@ description: Run an optimize task. Use only when Daniel's own message says optim
 
 An optimize task makes X as good as it can be under a metric and a cost model Daniel approves before any build, and ends in a merged PR that adds or changes a written lower-bound proof under the project's `docs/proofs/`.
 It runs as a feature task does, with four differences: it opens only on Daniel's own message, its plan carries a metric and a proof section, only Daniel approves its plan, and its PR merges only once the proof has an audit.
-The path's row in the lifecycle table (`bin/lib/lifecycle.json`) holds the first two and the third, and the scripts hold the fourth, so a step you skip is refused and never merges unseen.
+The path's row in the lifecycle table (`bin/lib/lifecycle.json`) holds the third and the deliverable the fourth reads, and `team-open` and the plan template hold the first two, so a step you skip is refused and never merges unseen.
 
 ## 1. Open on Daniel's own message
 
@@ -20,7 +20,7 @@ The path's row in the lifecycle table (`bin/lib/lifecycle.json`) holds the first
 
 ## 2. Fill the plan's sections
 
-The new `tasks/T<n>/plan.md` holds `## Metric and cost model` and `## Proof` before its other sections.
+The new `tasks/T<n>/plan.md` holds `## Metric and cost model` and `## Proof` after `## Acceptance criteria` and before `## Not in scope`.
 Fill both from Daniel's own words, leaving each comment's questions to the planner where their words do not answer them:
 
 - The metric as Daniel named it: what is counted, in what unit, on what input.

@@ -28,7 +28,7 @@ pub enum Command {
     },
     #[command(
         about = "Print the fixed head of a proof's audit packet",
-        after_long_help = "Prints the packet's fixed head on stdout: Mode: audit, Task: T<n>, the claim and the negation naming <path>@<the first 12 characters of --blob>, Evidence: and E1, the proof from --file with its one final new line dropped, quoted whole, \"- <path> at <--head>\".\nThe author appends the measurement's output as E2 and on, and a Reasoning: section, and audits the packet by the consult skill; team proof check then finds the audit bound to the proof's bytes.\nReads no teamd and does not hash the file against --blob: an audit of other bytes than the head's is reported unbound by team proof check, never passed.\nExits 0, or 2 a malformed command line."
+        after_long_help = "Prints the packet's fixed head on stdout: Mode: audit, Task: T<n>, the claim and the negation naming <path>@<the first 12 characters of --blob>, Evidence: and E1, the proof from --file with its one final new line dropped, quoted whole, \"- <path> at <--head>\".\nThe author appends the measurement's output as E2 and on, and a Reasoning: section, and audits the packet by the consult skill; team proof check then finds the audit bound to the proof's bytes.\nReads no teamd and does not hash the file against --blob: an audit of other bytes than the head's is reported unbound by team proof check, never passed.\nExits 0, 1 when --file cannot be read, or 2 a malformed command line."
     )]
     Packet {
         #[command(flatten)]

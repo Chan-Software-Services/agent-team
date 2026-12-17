@@ -113,7 +113,7 @@
 # file, has each such proof judged by proof_check in bin/lib/team.sh, on the PR's head fetched into
 # the primary checkout: a proof missing, misshapen (team proof check's problems), covering a path
 # the head lacks, or with no audit, a stale one or one bound to another blob, is refused with the
-# remedy as team-next names it, before any effect. A task whose PR changes no proof, and whose
+# problems as team-next names them, before any effect. A task whose PR changes no proof, and whose
 # deliverable is not pr-with-proof, runs no team proof check. The default word holds for such a PR
 # only when every audit holds: on a split or reversed audit it is refused with "ask Daniel for the
 # per-head word, showing the proof and the consultant's verdict side by side", and the per-head
