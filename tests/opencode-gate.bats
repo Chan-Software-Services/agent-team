@@ -232,3 +232,38 @@ EOF
   run -0 node "$DRIVER" "$dir/index" "$WT" "$WT" shell '{"command":"ls"}'
   assert_equal "$output" passed
 }
+
+@test "the SOP's hand probe command runs as pasted: the wrapper's source, not executable, through /bin/sh, with a scratch directory made by the command itself" {
+  # The command is the SOP's code span, read out of it and run unchanged by bash, in a HOME whose
+  # agent-team is this checkout and whose PATH finds a fake OpenCode 2.
+  local sop=$REPO_ROOT/sops/machine-setup.md command
+  command=$(grep -o '`node ~/agent-team/bin/lib/opencode-probe.mjs[^`]*`' "$sop")
+  assert_equal "$(grep -c . <<<"$command")" 1
+  command=${command#\`}
+  command=${command%\`}
+  [[ $command == *'"$(mktemp -d)"'* ]]
+  [[ ! -x $REPO_ROOT/bin/lib/opencode-gate ]]
+  rm -rf "${HOME:?}/agent-team"
+  ln -s "$REPO_ROOT" "$HOME/agent-team"
+  stub_script opencode <<EOF2
+exec node '$REPO_ROOT/tests/helpers/fake-opencode.mjs' "\$@"
+EOF2
+  run -0 bash -c "$command"
+  assert_contains "$output" 'refused the denied shell call'
+  assert_contains "$output" 'and passed the allowed one'
+  assert_equal "$(grep -c . <<<"$output")" 1
+}
+
+@test "the probe starts an executable wrapper directly and a wrapper that is not executable through /bin/sh" {
+  local scratch=$BATS_TEST_TMPDIR/scratch
+  stub_script opencode <<EOF2
+exec node '$REPO_ROOT/tests/helpers/fake-opencode.mjs' "\$@"
+EOF2
+  # The wrapper's own source, mode 644 as in the repository, then the installed copy setup made,
+  # executable.
+  run -0 node "$REPO_ROOT/bin/lib/opencode-probe.mjs" "$REPO_ROOT/bin/lib/opencode-gate" "$REPO_ROOT" "$scratch/a" 90
+  assert_contains "$output" 'refused the denied shell call'
+  [[ -x $BATS_TEST_TMPDIR/opencode-gate ]]
+  run -0 node "$REPO_ROOT/bin/lib/opencode-probe.mjs" "$BATS_TEST_TMPDIR/opencode-gate" "$REPO_ROOT" "$scratch/b" 90
+  assert_contains "$output" 'refused the denied shell call'
+}
