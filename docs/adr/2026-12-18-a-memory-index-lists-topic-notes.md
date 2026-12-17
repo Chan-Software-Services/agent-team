@@ -12,7 +12,7 @@ status: accepted
 Every session of a project loads its `MEMORY.md`, and Claude Code loads only its first 200 lines or 25,000 characters, so an index of one line per memory is cut once a project has a few hundred memories.
 The index lists topic notes instead, one line each, and each topic note, `topic-<name>.md`, lists the memories of one area, one line each, while each memory stays its own file.
 Topic notes that merge their memories' text were rejected: Claude Code's recall shows only the first 4,096 bytes of a file it picks, and a merged note of one area would hold 3 to 28 KB (agent-team's 30 areas on 2026-12-18), so a session would read that much for one fact and recall would show only its head, and approve and drop would edit sections inside a shared file.
-A project that keeps topic notes names one at each approve, a line in `MEMORY.md` is refused past three quarters of either cap, and the doctor warns at that headroom and when a topic note passes 4,096 bytes, which a split with `team memory regroup` mends.
+A project that keeps topic notes names one, or `--standalone`, at each approve, a line in `MEMORY.md` is refused past three quarters of either cap, and the doctor warns at that headroom and when a topic note passes 4,096 bytes, which a split with `team memory regroup` mends.
 
 ## Consequences
 

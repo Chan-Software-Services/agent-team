@@ -100,7 +100,7 @@ index_of() {
   [[ $output != *SECRET-* ]]
 }
 
-# A project whose index links its two memories, and whose topic note holds both:
+# A project whose index links its one topic note, which holds its two memories:
 # project_of <project>
 project_of() {
   local dir=$TEAM_HOME/memory/$1 name
