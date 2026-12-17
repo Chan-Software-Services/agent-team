@@ -277,6 +277,91 @@ fn a_subagents_hand_back_call_is_no_tool_use_and_its_message_is_the_report() {
     assert_eq!(run.prompts, vec!["packet".to_owned()]);
 }
 
+fn meta_line(origin: &Value, content: &str) -> Value {
+    json!({"type": "user", "isMeta": true, "origin": origin, "isSidechain": true, "promptId": "p1", "message": {"role": "user", "content": content}})
+}
+
+const REMINDER: &str = "<system-reminder>\nYour final report is delivered through SubagentHandback: when your work is complete, call SubagentHandback({message: <your full report>}).\n</system-reminder>";
+const NUDGE: &str =
+    "The previous response failed to produce a valid tool call. Please retry the tool call now.";
+
+#[test]
+fn the_harness_hand_back_reminder_after_the_packet_is_no_second_prompt() {
+    let run = run_of(&[
+        json!({"type": "user", "isMeta": null, "origin": null, "rowSource": "recorded", "isSidechain": true, "promptId": "p1", "message": {"role": "user", "content": "packet"}}),
+        meta_line(&Value::Null, REMINDER),
+        reply("m", &json!([{"type": "text", "text": "the verdict"}])),
+        hand_back("h1", "the verdict"),
+        user(&json!([{"type": "tool_result", "tool_use_id": "h1", "content": "sent"}])),
+    ]);
+    assert_eq!(run.prompts, vec!["packet".to_owned()]);
+    assert_eq!(run.tool_uses, 0);
+    assert_eq!(run.handback.as_deref(), Some("the verdict"));
+}
+
+#[test]
+fn the_retry_nudge_and_a_task_notification_are_no_prompts() {
+    let run = run_of(&[
+        user(&json!("packet")),
+        meta_line(&Value::Null, NUDGE),
+        meta_line(
+            &json!({"kind": "task-notification", "producer": "session-task"}),
+            "[SYSTEM NOTIFICATION - NOT USER INPUT]\na task ended",
+        ),
+        reply("m", &json!([{"type": "text", "text": "a verdict"}])),
+    ]);
+    assert_eq!(run.prompts, vec!["packet".to_owned()]);
+}
+
+#[test]
+fn a_meta_line_of_no_known_shape_is_a_prompt_so_a_continuation_is_counted() {
+    let run = run_of(&[
+        user(&json!("packet")),
+        reply("m", &json!([{"type": "text", "text": "a verdict"}])),
+        meta_line(&json!({"kind": "human"}), "and what about C?"),
+        meta_line(&Value::Null, "a note nobody knows"),
+        meta_line(&json!({"kind": "human"}), &format!("{NUDGE} Again.")),
+        reply("m", &json!([{"type": "text", "text": "another"}])),
+    ]);
+    assert_eq!(
+        run.prompts,
+        vec![
+            "packet".to_owned(),
+            "and what about C?".to_owned(),
+            "a note nobody knows".to_owned(),
+            format!("{NUDGE} Again."),
+        ]
+    );
+}
+
+#[test]
+fn the_harness_hand_back_bounce_note_is_not_a_known_shape_so_it_counts() {
+    let run = run_of(&[
+        user(&json!("packet")),
+        reply("m", &json!([{"type": "text", "text": "a verdict"}])),
+        meta_line(
+            &Value::Null,
+            "[handback-send-enforce] Your report has not been delivered. Call SubagentHandback({message: <your full report>}) now; the call ends your run.",
+        ),
+    ]);
+    assert_eq!(run.prompts.len(), 2);
+}
+
+#[test]
+fn a_real_second_prompt_is_counted_beside_a_known_harness_note() {
+    let run = run_of(&[
+        user(&json!("packet")),
+        meta_line(&Value::Null, REMINDER),
+        reply("m", &json!([{"type": "text", "text": "a verdict"}])),
+        user(&json!("and what about C?")),
+        reply("m", &json!([{"type": "text", "text": "another"}])),
+    ]);
+    assert_eq!(
+        run.prompts,
+        vec!["packet".to_owned(), "and what about C?".to_owned()]
+    );
+}
+
 #[test]
 fn a_hand_back_among_real_tool_calls_leaves_the_real_ones_counted() {
     let run = run_of(&[
