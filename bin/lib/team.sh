@@ -1040,16 +1040,14 @@ path_under() {
 # coordinator toolkit is claude-coordinator's alone and the frontend toolkit Daniel's own sessions'
 # (it attaches to their one Agent Chrome window, and a walk's planner reads it only through
 # capture_refusal's gate), so no worker loads either; a production toolkit (prod-*, and
-# vercel-read) is the ops role's alone, and the design toolkit (Anthropic's frontend-design skill)
-# the builder's. The one list of them, which team-worker, team-load-check and team-next read; an
-# empty <role> judges only the toolkits no worker loads:
+# vercel-read) is the ops role's alone. The one list of them, which team-worker and
+# team-load-check read; an empty <role> judges only the toolkits no worker loads:
 # toolkit_refusal <name> <role or "">
 toolkit_refusal() {
   case $1 in
     coordinator) echo "toolkit 'coordinator' is the coordinator's own (claude-coordinator loads it)" ;;
     frontend) echo "toolkit 'frontend' is Daniel's own (claude --plugin-dir in their session): it attaches to their one Agent Chrome window, never a worker's; by Daniel's decision (D1 of T216's report, 2026-11-04), a walk's planner only reads that window, by team-ui --capture" ;;
     prod-* | vercel-read) [[ -n $2 && $2 != ops ]] || return 1; echo "toolkit '$1' is for the ops role only" ;;
-    design) [[ -n $2 && $2 != builder ]] || return 1; echo "toolkit 'design' is for the builder role only: Anthropic's frontend-design skill, for a builder of a new screen" ;;
     *) return 1 ;;
   esac
 }
