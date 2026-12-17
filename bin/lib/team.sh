@@ -1255,7 +1255,7 @@ proof_wanted() {
 # is passed on: proof_check <task> <checkout> <base ref> <head>
 proof_check() {
   local task=$1 checkout=$2 base_ref=$3 head=$4 cli list doc docs=() deliverable proofs=() blob file out rc cover path
-  local problems=() audit_problems=() entry shape
+  local proof_problems=() proof_audit_problems=() proof_entry proof_shape
   deliverable=$(task_event_array "$task" | ledger_jq \
     '(map(select(.event == "opened")) | last | .path // "") as $path | lifecycle_table.paths[$path].deliverable // ""' -r) ||
     return 1
@@ -1268,9 +1268,9 @@ proof_check() {
   team_tmp_rm "$list"
   if ((${#docs[@]} == 0)); then
     if [[ $deliverable == pr-with-proof ]]; then
-      problems+=("the PR adds or changes no proof under docs/proofs/, which an optimize task's PR carries")
+      proof_problems+=("the PR adds or changes no proof under docs/proofs/, which an optimize task's PR carries")
     fi
-    jq -cn --args '{problems: $ARGS.positional, audit_problems: [], proofs: []}' "${problems[@]}"
+    jq -cn --args '{problems: $ARGS.positional, audit_problems: [], proofs: []}' "${proof_problems[@]}"
     return 0
   fi
   cli=$(team_cli_path) || return 1
@@ -1294,25 +1294,25 @@ proof_check() {
     fi
     proofs+=("$out")
     # The audit problem, when the audit is null, is the last of the problems, after the shape's.
-    shape=$(jq -r 'if .audit == null then .problems[:-1] else .problems end | .[]' <<<"$out") || return 1
-    while IFS= read -r entry; do
-      [[ -z $entry ]] || problems+=("$doc: $entry")
-    done <<<"$shape"
+    proof_shape=$(jq -r 'if .audit == null then .problems[:-1] else .problems end | .[]' <<<"$out") || return 1
+    while IFS= read -r proof_entry; do
+      [[ -z $proof_entry ]] || proof_problems+=("$doc: $proof_entry")
+    done <<<"$proof_shape"
     while IFS= read -r cover; do
       [[ -n $cover ]] || continue
       path=${cover%/}
       git -C "$checkout" cat-file -e "$head:$path" 2>/dev/null ||
-        problems+=("$doc covers $cover, which ${head:0:8} does not hold")
+        proof_problems+=("$doc covers $cover, which ${head:0:8} does not hold")
     done < <(jq -r '.covers[]' <<<"$out")
-    entry=$(jq -r 'if .audit == null then .problems[-1] else empty end' <<<"$out") || return 1
-    if [[ -n $entry ]]; then
-      problems+=("$entry")
-      audit_problems+=("$entry")
+    proof_entry=$(jq -r 'if .audit == null then .problems[-1] else empty end' <<<"$out") || return 1
+    if [[ -n $proof_entry ]]; then
+      proof_problems+=("$proof_entry")
+      proof_audit_problems+=("$proof_entry")
     fi
   done
-  jq -cn --argjson audit "$(jq -cn '$ARGS.positional' --args "${audit_problems[@]}")" \
+  jq -cn --argjson audit "$(jq -cn '$ARGS.positional' --args "${proof_audit_problems[@]}")" \
     --argjson proofs "$(jq -cs . < <(printf '%s\n' "${proofs[@]}"))" \
-    '{problems: ($ARGS.positional), audit_problems: $audit, proofs: $proofs}' --args "${problems[@]}"
+    '{problems: ($ARGS.positional), audit_problems: $audit, proofs: $proofs}' --args "${proof_problems[@]}"
 }
 
 # What the .git file of the linked worktree at or containing <path> is when it does not name the git
