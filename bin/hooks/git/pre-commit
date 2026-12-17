@@ -116,7 +116,7 @@ if grep -qzE '(\.rs|(^|/)comment-check(\.toml|-baseline\.json))$' \
   rust_check "cargo fmt --all --check" cargo fmt --all --check
 fi
 
-checks=$TEAM_LIB/../../tests
+checks=$TEAM_CODE/tests
 [[ -x $checks/guard-paths && -x $checks/bound-kills ]] || exit "$refused"
 # shellcheck source=bin/lib/shell-files.sh
 source "$TEAM_LIB/shell-files.sh"

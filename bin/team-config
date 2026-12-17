@@ -119,7 +119,7 @@ shared=$TEAM_HOME/machine/claude
 claude_dir=$HOME/.claude
 lock=$HOME/.agents/.skill-lock.json
 # The code checkout this script runs from, whose claude/agents/ and claude/skills/ it installs.
-code=$(dirname "$(dirname "$TEAM_LIB")")
+code=$TEAM_CODE
 render_dir=''
 if [[ $command == @(diff|apply|capture) ]]; then render_dir=$(team_mktemp -d); fi
 FILES=(CLAUDE.md AGENTS.md settings.json)

@@ -173,6 +173,23 @@ EOF
   assert_equal "$(leftovers)" ""
 }
 
+@test "team_tmp_keep leaves a path for the process a script execs, and the others still go" {
+  script <<EOF
+$MAKE
+kept=\$(team_mktemp -d)
+: >"\$kept/inside"
+echo "\$kept" >"\$OUT/kept"
+team_tmp_keep "\$kept"
+team_tmp_clean
+exec true
+EOF
+  run -0 "$BATS_TEST_TMPDIR/s.sh"
+  kept=$(<"$out/kept")
+  [[ -f $kept/inside ]]
+  rm -rf -- "${kept:?}"
+  assert_equal "$(leftovers)" ""
+}
+
 @test "team_mktemp fails as mktemp does" {
   script <<'EOF'
 x=$(team_mktemp "$OUT/no-such-dir/t.XXXXXX" 2>/dev/null) || echo "failed '$x'" >"$OUT/said"
