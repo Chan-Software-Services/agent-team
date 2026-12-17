@@ -203,9 +203,10 @@
 # over teamd's socket, teamd taking each report as its sender's launch's (on T0, which is no task,
 # the tool is listed and every report refused); a topic session's holds
 # none. A planner's, builder's or reviewer's also holds "codegraph", CodeGraph's read-only server
-# (codegraph serve --mcp, run by /bin/sh in the worktree as the npm package's bundled launcher when
-# PATH's codegraph is its npm-shim.js, else as the found program; always loaded, telemetry and its
-# liveness watchdogs off, a 120-second limit on each call), when its worktree holds
+# (the team's stand-in, team codegraph-mcp, which runs CodeGraph per call, a sync and then an
+# explore, as the npm package's bundled launcher when PATH's codegraph is its npm-shim.js, else as
+# the found program, and keeps no CodeGraph process between calls; always loaded, telemetry off, a
+# 120-second limit on each call), when its worktree holds
 # .codegraph/codegraph.db, PATH finds codegraph and the index step below did not fail, so
 # codegraph_explore, which worker.json allows, is in its tools. Before the render, in a worktree with
 # a .codegraph/ directory and with codegraph on PATH, the launch builds or syncs that index by the
@@ -266,9 +267,9 @@
 # malformed command line (exit 2). By Daniel's decision (D1 of T216's report, 2026-11-04), a walk's
 # planner reads that window only by team-ui --capture (capture_refusal in bin/lib/team.sh), never
 # with this toolkit's MCP server. Production toolkits (prod-*, which takes prod-mongo too, and
-# vercel-read) are for the ops role only (exit 1). The design toolkit is for the builder role only.
-# toolkit_refusal in bin/lib/team.sh holds that list, which team-load-check and team-next read too.
-# The ops role needs prod-read, vercel-read or prod-mongo, in one of the sets team-load-check's ops form takes: prod-read, alone or with prod-write;
+# vercel-read) are for the ops role only (exit 1). toolkit_refusal in bin/lib/team.sh holds that
+# list, which team-load-check reads too. The ops role needs prod-read, vercel-read or prod-mongo,
+# in one of the sets team-load-check's ops form takes: prod-read, alone or with prod-write;
 # vercel-read, alone or with prod-read; prod-mongo, alone, with prod-read, or with prod-read and
 # prod-write (so prod-write comes only beside prod-read, and neither prod-write nor prod-mongo
 # beside vercel-read). It also needs --request, and is refused while any T<n>-ops session is listed

@@ -80,21 +80,6 @@ launched T7-reviewer c0000001"
   assert_equal "$(bg_calls | jq -r 'index("--plugin-dir") as $i | .[$i + 1]')" "$REPO_ROOT/toolkits/codegraph"
 }
 
-# T874: the design toolkit is a builder's alone, so a hand-off to a reviewer does not carry it.
-@test "a reviewer hand-off leaves out the design toolkit the builder carried, saying so, and launches with the rest" {
-  local count
-  sed -i 's/^toolkits = \["browser"\]$/toolkits = ["browser", "design"]/' "$TEAM_HOME/projects.toml"
-  launched b0000002 brief '["browser","design"]'
-  on_github 9 "$sha"
-  sends builder pr "url=$url"
-  count=$(wc -l <"$TEAM_HOME/ledger.jsonl")
-  run_bin -0 --separate-stderr team-next T7 --checks "$(checks)" --report "$id"
-  assert_contains "$stderr" "leaves out toolkit design: toolkit 'design' is for the builder role only: Anthropic's frontend-design skill, for a builder of a new screen"
-  assert_contains "$output" "launched T7-reviewer c0000001"
-  assert_equal "$(logged_from $((count + 1)) | jq -c 'select(.event == "launch") | {role, toolkits}')" '{"role":"reviewer","toolkits":["browser"]}'
-  assert_equal "$(bg_calls | jq -c '[.[] | select(startswith("/") and test("/toolkits/")) | split("/")[-1]]')" '["browser"]'
-}
-
 @test "one builder's PR of tickets it built with no DONE <NN> logs a ticket-done of each, carried by the PR, before the pr" {
   # The task's one builder, on its own brief, built and ticked both tickets.
   jq -c 'select(.event != "launch")' "$TEAM_HOME/ledger.jsonl" >"$TEAM_HOME/l" && mv "$TEAM_HOME/l" "$TEAM_HOME/ledger.jsonl"

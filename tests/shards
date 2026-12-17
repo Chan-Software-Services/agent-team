@@ -10,7 +10,8 @@
 #
 # Usage: tests/shards <n>                 print every file, the heaviest first, as
 #                                         "<shard>\t<weight>\ttests/<name>.bats", its shard 1 to n
-#        tests/shards plan <jobs>         how many shards CI runs, each on a runner that runs <jobs>
+#        tests/shards plan <jobs> [--files <file>]
+#                                         how many shards CI runs, each on a runner that runs <jobs>
 #                                         files at once: the fewest, from 3 to 8, whose largest ends
 #                                         within 30 minutes by the weights, each shard's files
 #                                         started in the order above, each as one ends, as tests/run
@@ -26,7 +27,16 @@
 #                                         CI's shard-plan job writes to GITHUB_OUTPUT, and on stderr
 #                                         each shard's minutes, rounded up to a tenth, and files; a
 #                                         shard still over at 8 is named there too, as a warning
-#                                         annotation under GitHub Actions, and the plan passes
+#                                         annotation under GitHub Actions, and the plan passes.
+#                                         With --files <file>, a list of bats files, one
+#                                         tests/<name>.bats a line (what tests/run bats
+#                                         --clock-ahead <days> --touched <base> --list prints,
+#                                         CI's future-clock job's own), the plan counts only
+#                                         those files toward each shard's end, of the shards
+#                                         that tests/shards <n> splits the whole suite into,
+#                                         which is what the job's shards run, and the fewest are
+#                                         from 1: a list of light files, or none, plans 1 shard,
+#                                         and a name that is no file of tests/ counts for nothing
 #        tests/shards update [--to <file>] [<run id>]
 #                                         rewrite tests/timings.tsv, or write <file>, from the
 #                                         per-file seconds that a CI run's shard jobs printed
@@ -56,7 +66,7 @@ team_home_report=1
 # shellcheck source=bin/lib/team.sh
 source "$root/bin/lib/team.sh" "$@"
 
-usage="usage: tests/shards <n> | tests/shards plan <jobs> | tests/shards update [--to <file>] [<run id>]"
+usage="usage: tests/shards <n> | tests/shards plan <jobs> [--files <file>] | tests/shards update [--to <file>] [<run id>]"
 timings=$root/tests/timings.tsv
 # What plan keeps each shard within, and between how many shards it chooses.
 budget_minutes=30 fewest=3 most=8
@@ -171,17 +181,21 @@ shards() {
 # When each shard of <n> ends, <jobs> files at once, one line a shard:
 # "<shard> <seconds> <files>": shard_ends <n> <jobs>
 shard_ends() {
-  shards "$1" | awk -F'\t' -v n="$1" -v jobs="$2" '
+  shards "$1" | awk -F'\t' -v n="$1" -v jobs="$2" -v list="${3:-}" '
+    BEGIN { if (list != "") while ((getline name < list) > 0) listed[name] = 1 }
+    list != "" && !($3 in listed) { next }
     { k = $1; free = 1; for (i = 2; i <= jobs; i++) if (slot[k, i] + 0 < slot[k, free] + 0) free = i
       slot[k, free] += $2; if (slot[k, free] > end[k]) end[k] = slot[k, free]; files[k]++ }
     END { for (k = 1; k <= n; k++) printf "%d %d %d\n", k, end[k], files[k] }'
 }
 
-# CI's count of shards for runners of <jobs> files at once, as the header says.
+# CI's count of shards for runners of <jobs> files at once, as the header says, of the files in
+# <list> when it is given.
 plan() {
-  local jobs=$1 n ends over k seconds files tenths line
-  for ((n = fewest; ; n++)); do
-    ends=$(shard_ends "$n" "$jobs")
+  local jobs=$1 list=${2:-} n ends over k seconds files tenths line least=$fewest
+  [[ -z $list ]] || { [[ -r $list && -f $list ]] || die "cannot read the list of files $list"; least=1; }
+  for ((n = least; ; n++)); do
+    ends=$(shard_ends "$n" "$jobs" "$list")
     over=$(awk -v budget=$((budget_minutes * 60)) '$2 > budget' <<<"$ends")
     if [[ -z $over ]] || ((n >= most)); then break; fi
   done
@@ -203,8 +217,8 @@ plan() {
 
 case ${1:-} in
   plan)
-    [[ $# -eq 2 && $2 =~ ^[1-9][0-9]*$ ]] || usage_error "$usage"
-    plan "$2"
+    [[ ($# -eq 2 || ($# -eq 4 && ${3:-} == --files && -n ${4:-})) && $2 =~ ^[1-9][0-9]*$ ]] || usage_error "$usage"
+    plan "$2" "${4:-}"
     ;;
   update)
     shift
