@@ -534,7 +534,7 @@ fn noted(path: &Path, text: &str, memory: &Memory) -> Result<String, Error> {
 pub fn note_warning(project: &str, file: &str, bytes: usize) -> Option<String> {
     (bytes > NOTE_BYTES).then(|| {
         format!(
-            "{} is {bytes} bytes, past the {NOTE_BYTES} bytes Claude Code's recall shows: split it with team memory regroup {project}",
+            "{} is {bytes} bytes, past the {NOTE_BYTES} bytes recall shows: split it with team memory regroup {project}",
             Path::new(DIRECTORY).join(project).join(file).display()
         )
     })

@@ -854,7 +854,7 @@ fn approve_warns_when_the_note_it_wrote_passes_4096_bytes_naming_the_regroup() {
     );
     assert!(
         answer.warnings[0].ends_with(
-            "bytes, past the 4096 bytes Claude Code's recall shows: split it with team memory regroup proj"
+            "bytes, past the 4096 bytes recall shows: split it with team memory regroup proj"
         ),
         "{:?}",
         answer.warnings

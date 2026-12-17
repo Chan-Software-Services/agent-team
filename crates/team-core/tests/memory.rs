@@ -1344,7 +1344,7 @@ fn a_note_past_4096_bytes_and_an_index_past_its_headroom_are_worded_with_the_reg
     assert_eq!(
         memory::note_warning("proj", "topic-ci.md", 4_097).as_deref(),
         Some(
-            "memory/proj/topic-ci.md is 4097 bytes, past the 4096 bytes Claude Code's recall shows: split it with team memory regroup proj"
+            "memory/proj/topic-ci.md is 4097 bytes, past the 4096 bytes recall shows: split it with team memory regroup proj"
         )
     );
     assert_eq!(memory::headroom_warning("proj", &rows(10, 150)), None);
