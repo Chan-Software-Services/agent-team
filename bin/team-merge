@@ -110,11 +110,11 @@
 # and its last lines; the head read again after must not have moved.
 # Any failure is exit 1 with every reason, and gh pr merge is never called.
 # A task whose deliverable is pr-with-proof (the optimize path), or whose PR lists a docs/proofs/*.md
-# file, has each such proof judged by proof_check in bin/lib/team.sh, on the PR's head fetched into
-# the primary checkout: a proof missing, misshapen (team proof check's problems), covering a path
-# the head lacks, or with no audit, a stale one or one bound to another blob, is refused with the
-# problems as team-next names them, before any effect. A task whose PR changes no proof, and whose
-# deliverable is not pr-with-proof, runs no team proof check. The default word holds for such a PR
+# file, has each proof the PR adds, changes or renames judged by proof_check in bin/lib/team.sh, on
+# the PR's head fetched into the primary checkout: a proof missing, misshapen (team proof check's
+# problems), covering a path the head lacks, or with no audit, a stale one or one bound to another
+# blob, is refused with the problems as team-next names them, before any effect. A task whose PR
+# changes no proof, and whose deliverable is not pr-with-proof, runs no team proof check. The default word holds for such a PR
 # only when every audit holds: on a split or reversed audit it is refused with "ask Daniel for the
 # per-head word, showing the proof and the consultant's verdict side by side", and the per-head
 # word merges past it. A team proof check that cannot be asked (teamd not answering) is untold:

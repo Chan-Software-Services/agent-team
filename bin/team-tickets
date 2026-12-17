@@ -75,9 +75,9 @@
 # its spec.md held the same way to one "## Metric and cost model" section as well, whose body holds
 # a list item (a "none" line is no answer here) and a code span naming a docs/proofs/ path, the
 # proof doc the plan will write; it refuses a spec with no such section, a second one, an empty
-# one and one naming no such path, each saying what the section holds: the metric (what is counted
-# and in what unit), the cost model (the model the bound is proved under), the code the proof covers
-# and the proof doc's path. A spec of any other path needs none.
+# one and one naming no such path, the missing and the empty one saying what the section holds: the
+# metric (what is counted and in what unit), the cost model (the model the bound is proved under),
+# the code the proof covers and the proof doc's path. A spec of any other path needs none.
 # A task directory of a project whose design_watch is true (team project) and whose worktree (the
 # open worktree it is in) holds a "docs/adr/" directory is held the same way to one "## Design"
 # section, saying the project keeps ADRs (docs/adr/): answer the design question ("does this add a
