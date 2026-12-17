@@ -4,7 +4,9 @@
 # main is refused, and on any other branch a commit that adds or changes a records path
 # (bin/lib/records). They refuse a secret-shaped line where gitleaks is on PATH, a staged doc that
 # team check refuses, and staged tests that tests/guard-paths --check or tests/bound-kills refuses
-# (the doc's rules are team check's own, so a stub team stands for it but in one test).
+# (the doc's rules are team check's own, so a stub team stands for it but in one test), and a
+# commit that stages Rust or the comment checker's settings, where comment-check check and cargo fmt
+# --all --check are on PATH and fail.
 # tests/pre-push.bats covers the commits that skip these hooks.
 
 # shellcheck disable=SC2030,SC2031 # each test is a subshell of its own, so what one sets is its own
@@ -504,7 +506,7 @@ EOF
 @test "a commit that stages none of the doc's paths does not run team check" {
   git -C "${repo:?}" checkout -q -b feat/T1-thing
   team_stub 1 <<<'docs/rust-core.md:1: doc.steps: refused'
-  stage bin/team-open docs/other.md crates/team-model/src/lib.rs
+  stage bin/team-open docs/other.md crates/team-model/Cargo.toml
   commit -0
   assert_equal "$stderr" ""
   [[ ! -e $BATS_TEST_TMPDIR/team-ran ]]
@@ -556,4 +558,100 @@ EOF
   git -C "${repo:?}" checkout -q feat/T1-thing
   run -1 --separate-stderr git -C "${repo:?}" merge -q --no-ff --no-edit side
   assert_contains "$stderr" "pre-merge-commit: $DOC_REFUSAL"
+}
+
+# The Rust tree's two checks: comment-check check and cargo fmt --all --check, each a stub that logs
+# its call and answers as stub_reply says, unless a test installs the real ones.
+rust_stubs() {
+  stub_command comment-check cargo
+  stub_reply comment-check "" 0
+  stub_reply cargo "" 0
+}
+
+RUST_REFUSAL="refused: comment-check check fails:"
+
+@test "a commit that stages a Rust file runs both checks and passes with them" {
+  git -C "${repo:?}" checkout -q -b feat/T1-thing
+  rust_stubs
+  stage crates/a/src/lib.rs
+  commit -0
+  assert_equal "$stderr" ""
+  assert_equal "$(stub_calls comment-check)" '["check"]'
+  assert_equal "$(stub_calls cargo)" '["fmt","--all","--check"]'
+}
+
+@test "a failing comment checker or cargo fmt refuses the commit with its lines, and both are told at once" {
+  git -C "${repo:?}" checkout -q -b feat/T1-thing
+  rust_stubs
+  stage crates/a/src/lib.rs
+  stub_reply comment-check "crates/a/src/lib.rs: 3 comment lines, 0 allowed" 1
+  commit -1
+  assert_equal "$stderr" "pre-commit: $RUST_REFUSAL
+  crates/a/src/lib.rs: 3 comment lines, 0 allowed"
+  stub_reply comment-check "" 0
+  stub_reply cargo "Diff in crates/a/src/lib.rs:1:" 1
+  commit -1
+  assert_equal "$stderr" "pre-commit: refused: cargo fmt --all --check fails:
+  Diff in crates/a/src/lib.rs:1:"
+  stub_reply comment-check "comments" 1
+  commit -1
+  assert_contains "$stderr" "pre-commit: $RUST_REFUSAL
+  comments"
+  assert_contains "$stderr" "pre-commit: refused: cargo fmt --all --check fails:"
+  stub_reply comment-check "" 0
+  stub_reply cargo "" 0
+  commit -0
+}
+
+@test "the comment checker's own settings and a Rust file anywhere stage the checks; no other path does" {
+  git -C "${repo:?}" checkout -q -b feat/T1-thing
+  rust_stubs
+  stage bin/team-open docs/other.md crates/a/Cargo.toml src/rust.txt "a dir/lib.rs.md"
+  commit -0
+  assert_equal "$stderr" ""
+  assert_equal "$(stub_calls comment-check)$(stub_calls cargo)" ""
+  stage comment-check.toml
+  commit -0
+  assert_equal "$(stub_calls comment-check)" '["check"]'
+  stage comment-check-baseline.json
+  commit -0
+  assert_equal "$(stub_calls comment-check | wc -l)" 2
+  stage "a dir/lib.rs"
+  commit -0
+  assert_equal "$(stub_calls cargo | wc -l)" 3
+  # A deleted Rust file is no staged Rust.
+  git -C "${repo:?}" rm -q "a dir/lib.rs"
+  commit -0
+  assert_equal "$(stub_calls cargo | wc -l)" 3
+}
+
+@test "with no comment-check or no cargo on PATH, that check is skipped with a line on stderr and the commit goes through" {
+  git -C "${repo:?}" checkout -q -b feat/T1-thing
+  rust_stubs
+  without_command comment-check
+  stage crates/a/src/lib.rs
+  commit -0
+  assert_equal "$stderr" "pre-commit: skipped comment-check check, which CI's rust job runs: no comment-check on PATH"
+  assert_equal "$(stub_calls cargo)" '["fmt","--all","--check"]'
+  stub_reply cargo "" 0
+  without_command cargo
+  stage crates/a/src/lib.rs
+  commit -0
+  assert_contains "$stderr" "pre-commit: skipped cargo fmt --all --check, which CI's rust job runs: no cargo on PATH"
+}
+
+@test "a staged Rust file sorting first among thousands of paths still runs both checks" {
+  git -C "${repo:?}" checkout -q -b feat/T1-thing
+  rust_stubs
+  local dir=$repo/bulk i
+  mkdir -p "$dir"
+  for i in $(seq 3000); do
+    : >"$dir/a-path-of-more-than-forty-characters-number-$i"
+  done
+  : >"$repo/a.rs"
+  git -C "${repo:?}" add -A -- bulk a.rs
+  commit -0
+  assert_equal "$stderr" ""
+  assert_equal "$(stub_calls comment-check)" '["check"]'
+  assert_equal "$(stub_calls cargo)" '["fmt","--all","--check"]'
 }

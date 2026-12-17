@@ -17,6 +17,10 @@
 # the checkout's built team (team_cli_path 1, TEAM_CLI first) and never builds one: with none, or a
 # stale one, it says on stderr that it skipped the check and passes, as CI's tests/team-check.bats
 # then judges the doc.
+# When it stages a .rs file, comment-check.toml or comment-check-baseline.json, it runs
+# `comment-check check` and `cargo fmt --all --check` at the top of the repository, which CI's rust
+# job runs too, and refuses with each one's output; those read the working tree as well. A tool that
+# is not on PATH is skipped with a line on stderr, as on a machine without it, and CI then judges it.
 # Last, it refuses a commit whose staged tests break a rule of tests/guard-paths --check or of
 # tests/bound-kills, naming each line either finds. Those are the tests' source files (the shell
 # files under tests/ but tests/vendor/ and tests/fixtures/, by bin/lib/shell-files.sh) the commit
@@ -87,6 +91,29 @@ tests/team-check.bats refuses too:
     echo "${0##*/}: skipped team check, which holds docs/rust-core.md's rules: $cli; build it with \
 cargo build --release --locked --bin team" >&2
   fi
+fi
+
+# The Rust tree's two static checks, when the commit stages a Rust file or the comment checker's own
+# settings: each runs at the top of the repository and reads the working tree, as team check does.
+if grep -qzE '(\.rs|(^|/)comment-check(\.toml|-baseline\.json))$' \
+  < <(git diff --cached --name-only --no-renames --diff-filter=d -z); then
+  top=$(git rev-parse --show-toplevel)
+  # rust_check <name> <command>...: its output, as the refusal's lines, when it fails.
+  rust_check() {
+    local name=$1 found
+    shift
+    if ! command -v "$1" >/dev/null; then
+      echo "${0##*/}: skipped $name, which CI's rust job runs: no $1 on PATH" >&2
+      return 0
+    fi
+    found=$(cd "$top" && "$@" 2>&1) || {
+      echo "${0##*/}: refused: $name fails:
+  ${found//$'\n'/$'\n'  }" >&2
+      refused=1
+    }
+  }
+  rust_check "comment-check check" comment-check check
+  rust_check "cargo fmt --all --check" cargo fmt --all --check
 fi
 
 checks=$TEAM_CODE/tests

@@ -103,15 +103,9 @@ fn team_server() -> Value {
 
 fn codegraph_server(program: &Path, worktree: &Path) -> Value {
     json!({
-        "command": "/bin/sh",
-        "args": [
-            "-c",
-            "cd -- \"$1\" && exec \"$2\" serve --mcp --path \"$1\" --no-telemetry",
-            "codegraph-serve",
-            worktree,
-            program
-        ],
-        "env": {"CODEGRAPH_TELEMETRY": "0", "DO_NOT_TRACK": "1", "CODEGRAPH_NO_WATCHDOG": "1"},
+        "command": LAUNCHER,
+        "args": ["codegraph-mcp", "--worktree", worktree, "--program", program],
+        "env": {"CODEGRAPH_TELEMETRY": "0", "DO_NOT_TRACK": "1"},
         "timeout": 120_000,
         "alwaysLoad": true
     })
