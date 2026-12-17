@@ -145,7 +145,7 @@ One path per bullet and one thing per line of at most 300 characters, alphabetic
     - `src/bodies.rs`: the body store: a proposal's body written once under the team home's `proposals/`, named by its sha256, and its check.
     - `src/consults.rs`: the consults the ledger's `consulted` lines record, folded from the replay: each line's task, time, outcome and record, for `consult_list`.
     - `src/findings.rs`: findings, a review's plain notes held in a review-notes proposal: recording, triage and the expiry 14 days after the review.
-    - `src/memory.rs`: memory proposals: a task's memories read as facts and rules, and their filing, staged in `.scratch/memory-filing/`.
+    - `src/memory.rs`: memory proposals read as facts and rules and their filing, staged in `.scratch/memory-filing/`; the load rule, topic notes, `regroup`'s map and plan, and the index check.
     - `src/proposing.rs`: proposals: propose, amend, approve, drop and take, the import of `tasks/queued/`, and the expiry 30 days after proposing.
     - `src/queue.rs`: the queue: the proposals ranked ready, waiting, opened and unranked, which `tasks/queue.md` projects.
     - `src/queue/waits.rs`: what the queue answer says of an item's waits: an `after` that can never be met, the tasks, dates and proposals its waits text names with their states, the steps and Daniel it names, its expiry and its pending findings' clock.

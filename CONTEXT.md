@@ -205,6 +205,9 @@ _Avoid_: interface adapter, `adapter-discord`, `adapter-web`
 **Door job**:
 A piece of work `teamd` queues for a door on the event stream (read a word's source, post, edit), done by the door and answered with its result.
 
+**Topic note**:
+A memory file, `topic-<name>.md`, that lists the memories of one area, one line each; a project's `MEMORY.md` lists its topic notes.
+
 ### Design
 
 **Architecture review**:
