@@ -7,7 +7,7 @@ use team_api::wire::{ZonePush, ZoneSetRequest};
 use team_clock::Clock;
 use team_model::error::{Error, FileAction, PlatformReason, Reason};
 use team_model::registry::python_json;
-use team_model::zone::Daniel;
+use team_model::zone::{Daniel, Shown};
 use team_platform::Platform;
 
 use crate::{Out, ask};
@@ -109,6 +109,10 @@ fn strerror(cause: &str) -> String {
         .rsplit_once(" (os error ")
         .map_or(cause, |(words, _)| words)
         .to_owned()
+}
+
+pub(crate) fn shown(platform: &dyn Platform) -> Shown {
+    team_clock::zone::shown(&|name: &str| file(platform, name))
 }
 
 fn file(platform: &dyn Platform, name: &str) -> Result<Option<String>, String> {
