@@ -971,6 +971,113 @@ impl Report {
     }
 }
 
+fn commas(number: usize) -> String {
+    let digits = number.to_string();
+    let mut text = String::new();
+    for (place, digit) in digits.chars().enumerate() {
+        if place > 0 && (digits.len() - place).is_multiple_of(3) {
+            text.push(',');
+        }
+        text.push(digit);
+    }
+    text
+}
+
+impl Report {
+    #[must_use]
+    pub fn lines(&self, project: &str) -> Vec<String> {
+        let mut lines = Vec::new();
+        match self.load {
+            Some(load) => {
+                lines.push(format!(
+                    "{project}: {INDEX} {} {}, {} characters",
+                    commas(load.lines),
+                    if load.lines == 1 { "line" } else { "lines" },
+                    commas(load.characters)
+                ));
+                if load.past_cap() {
+                    lines.push(format!(
+                        "{project}: {INDEX} is past the load cap of {} lines or {} characters, so a session loads its first {} lines",
+                        commas(INDEX_LINES),
+                        commas(INDEX_CHARACTERS),
+                        commas(load.kept)
+                    ));
+                } else if load.past_headroom() {
+                    lines.push(format!(
+                        "{project}: {INDEX} is past the headroom of {} lines or {} characters",
+                        commas(HEADROOM_LINES),
+                        commas(HEADROOM_CHARACTERS)
+                    ));
+                }
+            }
+            None => lines.push(format!("{project}: {INDEX} not read")),
+        }
+        for file in &self.unreachable {
+            lines.push(format!("{project}: unreachable {file}"));
+        }
+        for missing in &self.missing {
+            lines.push(format!(
+                "{project}: {} links {}, which is missing",
+                missing.file, missing.link
+            ));
+        }
+        for broken in &self.broken {
+            lines.push(format!(
+                "{project}: {} line {} is an index line with no whole link",
+                broken.file, broken.line
+            ));
+        }
+        for large in &self.large {
+            lines.push(format!(
+                "{project}: {} is {} bytes, past the {} bytes recall shows",
+                large.file,
+                commas(large.bytes),
+                commas(NOTE_BYTES)
+            ));
+        }
+        for file in &self.unread {
+            lines.push(format!("{project}: {file} cannot be read"));
+        }
+        lines
+    }
+
+    #[must_use]
+    pub fn json(&self, project: &str) -> serde_json::Value {
+        serde_json::json!({
+            "project": project,
+            "index": self.load.map(|load| serde_json::json!({
+                "lines": load.lines,
+                "characters": load.characters,
+                "kept": load.kept,
+                "past_cap": load.past_cap(),
+                "past_headroom": load.past_headroom(),
+            })),
+            "unreachable": self.unreachable,
+            "missing": self.missing.iter()
+                .map(|missing| serde_json::json!({"file": missing.file, "link": missing.link}))
+                .collect::<Vec<_>>(),
+            "broken": self.broken.iter()
+                .map(|broken| serde_json::json!({"file": broken.file, "line": broken.line}))
+                .collect::<Vec<_>>(),
+            "large": self.large.iter()
+                .map(|large| serde_json::json!({"file": large.file, "bytes": large.bytes}))
+                .collect::<Vec<_>>(),
+            "unread": self.unread,
+        })
+    }
+}
+
+#[must_use]
+pub fn limits() -> serde_json::Value {
+    serde_json::json!({
+        "lines": INDEX_LINES,
+        "characters": INDEX_CHARACTERS,
+        "headroom_lines": HEADROOM_LINES,
+        "headroom_characters": HEADROOM_CHARACTERS,
+        "note_bytes": NOTE_BYTES,
+    })
+}
+
 #[must_use]
 pub fn check(directory: &Directory) -> Report {
     let walk = walk(directory);

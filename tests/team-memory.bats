@@ -271,6 +271,29 @@ two	other
   assert_contains "$output" "--print-map"
 }
 
+@test "check reads the team home with no teamd: exit 0 on a clean index, exit 1 naming each finding, --json with the same status" {
+  dir=$TEAM_HOME/memory/agent-team
+  mkdir -p "$dir"
+  for name in one two; do
+    printf -- '---\nname: %s\ndescription: the %s fact\n---\n\nBody of %s.\n' "$name" "$name" "$name" >"$dir/$name.md"
+  done
+  printf -- '- [the one fact](one.md)\n- [the two fact](two.md)\n' >"$dir/MEMORY.md"
+  mkdir -p "$TEAM_HOME/memory/coordinator"
+  printf -- '- [gone](gone.md)\n' >"$TEAM_HOME/memory/coordinator/MEMORY.md"
+
+  run_bin -1 team memory check
+  assert_equal "$output" "agent-team: MEMORY.md 2 lines, 49 characters
+coordinator: MEMORY.md 1 line, 17 characters
+coordinator: MEMORY.md links gone.md, which is missing"
+  run_bin -0 team memory check agent-team
+  assert_equal "$output" "agent-team: MEMORY.md 2 lines, 49 characters"
+  run_bin -1 team memory check --json
+  assert_equal "$(jq -c '[.limits.lines, .limits.note_bytes, (.projects | map(.project))]' <<<"$output")" '[200,4096,["agent-team","coordinator"]]'
+  assert_equal "$(jq -c '.projects[1].missing' <<<"$output")" '[{"file":"MEMORY.md","link":"gone.md"}]'
+  run_bin -0 --separate-stderr team memory check --help=full
+  assert_contains "$output" "Exits 0 with no finding, 1 with any"
+}
+
 @test "each memory verb is refused to a worker session, logging nothing" {
   run_bin -0 team memory collect T1 --file "agent-team:$memories"
   refuses_workers "keeps no memory" "$REPO_ROOT/bin/team" memory collect T1 --file "agent-team:$memories"

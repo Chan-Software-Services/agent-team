@@ -114,6 +114,19 @@ pub enum Command {
         print_map: bool,
     },
     #[command(
+        about = "Check each project's memory index against its caps, and every memory's reachability",
+        after_long_help = "Reads the team home with no teamd, memory/<project>/ for each project named, or each memory/<name>/ that holds a MEMORY.md when none is: its MEMORY.md against the 200 lines or 25,000 characters a session loads and the headroom of 150 lines or 18,750 characters, every memory file reached by a link line in MEMORY.md or in a topic note it links, each link whose file is missing, each index line with no whole link, and each topic note past the 4,096 bytes Claude Code's recall shows.\nPrints \"<project>: MEMORY.md <n> lines, <c> characters\" and a line for each finding: \"<project>: unreachable <file>\", \"<project>: <file> links <target>, which is missing\", \"<project>: <file> line <n> is an index line with no whole link\", \"<project>: <file> is <b> bytes, past the 4,096 bytes recall shows\", \"<project>: <file> cannot be read\", and the index past its cap or its headroom.\n--json prints {limits: {lines, characters, headroom_lines, headroom_characters, note_bytes}, projects}, each project {project, index: {lines, characters, kept, past_cap, past_headroom} or null, unreachable, missing: [{file, link}], broken: [{file, line}], large: [{file, bytes}], unread}.\nExits 0 with no finding, 1 with any (the JSON is still printed), 2 a malformed command line."
+    )]
+    Check {
+        #[arg(
+            value_name = "PROJECT",
+            help = "A project, a directory of memory/; none checks each that holds a MEMORY.md"
+        )]
+        projects: Vec<String>,
+        #[arg(long, help = "Print one JSON object")]
+        json: bool,
+    },
+    #[command(
         about = "Turn a rule into work: the script or hook that could hold it",
         after_long_help = "Sends the memory_ticket verb to teamd, which amends a proposed rule into a work proposal with the summary, the queue's to approve.\nPrints \"<id> is work now\"."
     )]
@@ -137,10 +150,22 @@ pub fn run(
     platform: &dyn Platform,
     command: Command,
     stderr: &mut dyn Write,
+) -> Result<(String, u8), ClientError> {
+    if let Command::Check { projects, json } = command {
+        return checked(platform, &projects, json);
+    }
+    plain(platform, command, stderr).map(|text| (text, 0))
+}
+
+fn plain(
+    platform: &dyn Platform,
+    command: Command,
+    stderr: &mut dyn Write,
 ) -> Result<String, ClientError> {
     match command {
         Command::Collect { task, files } => collect(platform, &task, &files, stderr),
         Command::List { task, json } => list(platform, task.as_ref(), json),
+        Command::Check { .. } => Ok(String::new()),
         Command::Approve {
             id,
             rule,
@@ -216,8 +241,11 @@ fn regroup(
         .collect())
 }
 
-fn printed(platform: &dyn Platform, project: &str) -> Result<String, ClientError> {
-    let home = platform.team_home()?;
+fn directory(
+    platform: &dyn Platform,
+    home: &std::path::Path,
+    project: &str,
+) -> Result<Directory, ClientError> {
     let mut files = Vec::new();
     for path in platform.files_in(&home.join(rules::directory(project)?))? {
         let Some(name) = path.file_name().and_then(|name| name.to_str()) else {
@@ -235,8 +263,75 @@ fn printed(platform: &dyn Platform, project: &str) -> Result<String, ClientError
             Err(_) => files.push((name.to_owned(), None)),
         }
     }
-    rules::printed_map(&Directory::new(project, files))
+    Ok(Directory::new(project, files))
+}
+
+fn printed(platform: &dyn Platform, project: &str) -> Result<String, ClientError> {
+    let home = platform.team_home()?;
+    rules::printed_map(&directory(platform, &home, project)?)
         .map_err(|problems| ClientError::local(ItemReason::MemoryRefused(problems.join("\n"))))
+}
+
+fn indexed_projects(
+    platform: &dyn Platform,
+    home: &std::path::Path,
+) -> Result<Vec<String>, ClientError> {
+    let root = home.join(rules::DIRECTORY);
+    let mut projects = Vec::new();
+    for entry in std::fs::read_dir(&root).into_iter().flatten().flatten() {
+        let Some(project) = entry.file_name().to_str().map(str::to_owned) else {
+            continue;
+        };
+        if rules::valid_name(&project)
+            && platform
+                .file_state(&root.join(&project).join(rules::INDEX))?
+                .is_some()
+        {
+            projects.push(project);
+        }
+    }
+    projects.sort();
+    Ok(projects)
+}
+
+fn checked(
+    platform: &dyn Platform,
+    projects: &[String],
+    json: bool,
+) -> Result<(String, u8), ClientError> {
+    let home = platform.team_home()?;
+    let projects = if projects.is_empty() {
+        indexed_projects(platform, &home)?
+    } else {
+        projects.to_vec()
+    };
+    let mut reports = Vec::new();
+    for project in &projects {
+        reports.push((
+            project.clone(),
+            rules::check(&directory(platform, &home, project)?),
+        ));
+    }
+    let code = u8::from(reports.iter().any(|(_, report)| !report.clean()));
+    if json {
+        let answer = serde_json::json!({
+            "limits": rules::limits(),
+            "projects": reports
+                .iter()
+                .map(|(project, report)| report.json(project))
+                .collect::<Vec<_>>(),
+        });
+        let text = serde_json::to_string(&answer).map_err(|error| {
+            ClientError::local(TeamdReason::OutputUnwritable(error.to_string()))
+        })?;
+        return Ok((format!("{text}\n"), code));
+    }
+    let text = reports
+        .iter()
+        .flat_map(|(project, report)| report.lines(project))
+        .map(|line| format!("{line}\n"))
+        .collect();
+    Ok((text, code))
 }
 
 fn collect(

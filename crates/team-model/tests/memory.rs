@@ -981,3 +981,92 @@ fn a_note_past_4096_bytes_and_an_index_past_its_headroom_are_worded_with_the_reg
         "memory/proj/MEMORY.md holds 151 lines and 1660 characters, past the headroom of 150 lines or 18750 characters: move lines into topic notes with team memory regroup proj"
     );
 }
+
+#[test]
+fn a_clean_report_prints_its_summary_line_and_no_finding() {
+    let home = clean();
+    let report = memory::check(&directory(&home));
+    assert_eq!(report.lines("proj").len(), 1);
+    assert!(
+        report.lines("proj")[0].starts_with("proj: MEMORY.md 3 lines, "),
+        "{:?}",
+        report.lines("proj")
+    );
+}
+
+#[test]
+fn each_finding_is_one_line_naming_the_project_and_the_file() {
+    let home = clean();
+    write(&home, "memory/proj/five.md", &described("five", "fifth"));
+    write(
+        &home,
+        "memory/proj/MEMORY.md",
+        "- [g](topic-guards.md)\n- [e](topic-empty.md)\n- [three](three.md)\n- [gone](gone.md)\n- [cut](cut-is-aga...\n",
+    );
+    let mut note = files(&home)["topic-guards.md"].clone();
+    note.push_str(&format!("- [{}](two.md)\n", "x".repeat(4_100)));
+    write(&home, "memory/proj/topic-guards.md", &note);
+    let mut directory = directory(&home);
+    directory.unread.push("six.md".to_owned());
+    let lines = memory::check(&directory).lines("proj");
+    assert_eq!(lines[0], "proj: MEMORY.md 5 lines, 104 characters");
+    assert_eq!(
+        lines[1..],
+        [
+            "proj: unreachable five.md",
+            "proj: unreachable six.md",
+            "proj: MEMORY.md links gone.md, which is missing",
+            "proj: MEMORY.md line 5 is an index line with no whole link",
+            "proj: topic-guards.md is 4,257 bytes, past the 4,096 bytes recall shows",
+            "proj: six.md cannot be read",
+        ]
+    );
+}
+
+#[test]
+fn an_index_past_its_cap_or_its_headroom_says_so_once() {
+    let home = clean();
+    write(&home, "memory/proj/MEMORY.md", &rows(10, 151));
+    let lines = memory::check(&directory(&home)).lines("proj");
+    assert!(
+        lines
+            .iter()
+            .any(|line| line
+                == "proj: MEMORY.md is past the headroom of 150 lines or 18,750 characters"),
+        "{lines:?}"
+    );
+    write(&home, "memory/proj/MEMORY.md", &rows(10, 201));
+    let lines = memory::check(&directory(&home)).lines("proj");
+    assert!(
+        lines.iter().any(|line| line
+            == "proj: MEMORY.md is past the load cap of 200 lines or 25,000 characters, so a session loads its first 200 lines"),
+        "{lines:?}"
+    );
+    assert!(
+        !lines.iter().any(|line| line.contains("headroom")),
+        "{lines:?}"
+    );
+}
+
+#[test]
+fn the_json_of_a_report_carries_its_index_and_each_finding_and_the_limits() {
+    let home = clean();
+    let report = memory::check(&directory(&home));
+    let json = report.json("proj");
+    assert_eq!(json["project"], "proj");
+    assert_eq!(
+        json["index"],
+        serde_json::json!({"lines": 3, "characters": 116, "kept": 3, "past_cap": false, "past_headroom": false})
+    );
+    for key in ["unreachable", "missing", "broken", "large", "unread"] {
+        assert_eq!(json[key], serde_json::json!([]), "{key}");
+    }
+    let mut directory = directory(&home);
+    directory.files.remove("MEMORY.md");
+    let json = memory::check(&directory).json("proj");
+    assert_eq!(json["index"], serde_json::Value::Null);
+    assert_eq!(
+        memory::limits(),
+        serde_json::json!({"lines": 200, "characters": 25000, "headroom_lines": 150, "headroom_characters": 18750, "note_bytes": 4096})
+    );
+}

@@ -1330,8 +1330,8 @@ fn run(
         }
         Group::Memory(command) => {
             let platform = platform(os)?;
-            let text = memory::run(platform.as_ref(), command, out.stderr)?;
-            write_out(out, &text)
+            let (text, code) = memory::run(platform.as_ref(), command, out.stderr)?;
+            write_out(out, &text).map(|written| written.max(code))
         }
         Group::Guard(guard) => Ok(guard::fence(
             guard.role(),
@@ -1582,6 +1582,7 @@ mod tests {
                 &["team", "memory", "approve"],
                 &["team", "memory", "drop"],
                 &["team", "memory", "regroup"],
+                &["team", "memory", "check"],
                 &["team", "memory", "ticket"],
                 &["team", "fetch"],
                 &["team", "project"],
