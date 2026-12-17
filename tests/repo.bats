@@ -5035,10 +5035,10 @@ usage: tests/bounded-waits [<file>...]"
   assert_contains "$output" "Names each while or until loop in the tests' source that polls with sleep or pause"
 }
 
-# The base the whole-tree test below judges the change from, in the repository at <dir>: HEAD's first
-# parent when HEAD has a second (a pull request's merge commit, or a merge queue's trial commit, whose
-# first parent is what it merges onto), else the merge base with origin/dev when that resolves; printed
-# with nothing else, and nothing when neither is there: executables_base <dir>
+# The base the whole-tree test below judges the change from, in the repository at <dir>: HEAD's
+# first parent when HEAD has a second (a pull request's merge commit, or a merge queue's trial
+# commit, whose first parent is what it merges onto), else the merge base with origin/dev when that
+# resolves; printed with nothing else, and nothing when neither is there: executables_base <dir>
 executables_base() {
   local dir=${1:?}
   if git -C "${dir:?}" rev-parse -q --verify 'HEAD^2' >/dev/null; then
@@ -5056,8 +5056,9 @@ put_test() {
 }
 
 # A repository for the fixtures of tests/test-executables, on dev, whose one commit holds the tests
-# the cases change: three counted lines in tests/a.bats, none in tests/b.bats and tests/helpers/
-# common.bash, a program (bin/team-x, tests/fixtures/x.sh) and a data file (tests/fixtures/data.txt).
+# the cases change: three counted lines in tests/a.bats, none in tests/b.bats and
+# tests/helpers/common.bash, a program (bin/team-x, tests/fixtures/x.sh) and a data file
+# (tests/fixtures/data.txt).
 executables_fixture() {
   local repo=${1:?} program
   git init -q -b dev "$repo"
@@ -5107,9 +5108,9 @@ executables_judge() {
   run "-$3" "$REPO_ROOT/tests/test-executables" --base "$2"
 }
 
-# A test that writes its own executable makes macOS assess it on its first run, a quarter of a second
-# each (tests/README.md, macOS); tests/test-executables holds the count of such lines, which only
-# goes down, against the base's tree, and the pre-commit hook against HEAD.
+# A test that writes its own executable makes macOS assess it on its first run, a quarter of a
+# second each (tests/README.md, macOS); tests/test-executables holds the count of such lines, which
+# only goes down, against the base's tree, and the pre-commit hook against HEAD.
 @test "no test makes an executable of its own since the base" {
   local base
   base=$(executables_base "$REPO_ROOT")

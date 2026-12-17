@@ -2,9 +2,10 @@
 # Which files are shell files, bin/lib/shell-files.sh's one rule, held across its three readers: the
 # tests' source checks' list (tests/helpers/shell_source.py's shell_files, which tests/guard-paths,
 # tests/bound-kills, tests/bare-negations and tests/bounded-waits read; tests/test-executables reads
-# the same list), the git pre-commit hook's staged list and tests/run's shellcheck list. Each is run over one tree of every shape of file, and
-# the tests' source files are the same list in all three; the one wider scope, the list of
-# tests/run's shellcheck over bin/, servers/, toolkits/ and tests/fixtures/, is named.
+# the same list), the git pre-commit hook's staged list and tests/run's shellcheck list. Each is run
+# over one tree of every shape of file, and the tests' source files are the same list in all three;
+# the one wider scope, the list of tests/run's shellcheck over bin/, servers/, toolkits/ and
+# tests/fixtures/, is named.
 
 load helpers/common
 
