@@ -1105,6 +1105,37 @@
         "proposals": "string"
       }
     },
+    "ruling": {
+      "writer": "team-log",
+      "about": "a decision the team takes on Daniel's behalf, logged by the coordinator with team-log T<n> ruling: on what it rules on (question: an answer to a worker's question, ref its report id; plan: the coordinator's own plan approval; past-ask: a launch past an open ask, ref the ask's id; other: a default it takes), what it decided, why, and cost, what it costs if wrong, each one line of at most 150 characters, and level, the ruler's own judgment by these tests: trivial: if wrong, it is undone inside the task before its merge, by a fix round or the review, and nothing outside the PR changes; minor: if wrong, it costs a follow-up task, a fix after the merge or some of Daniel's time, and can be undone; major: if wrong, it costs more than a day's work, or reaches production, users' data, money, security or another project; a ruling is listed for Daniel in the merge ask, the close post and the digest unless trivial, which are only counted; the coordinator logs one for each decision it takes on Daniel's behalf (an answer to a worker's question, its own plan approval, a launch past an open ask, a default it takes)",
+      "required": {
+        "on": [
+          "question",
+          "plan",
+          "past-ask",
+          "other"
+        ],
+        "what": "string",
+        "why": "string",
+        "cost": "string",
+        "level": [
+          "trivial",
+          "minor",
+          "major"
+        ]
+      },
+      "optional": {
+        "ref": "string"
+      },
+      "field_when": {
+        "ref": {
+          "on": [
+            "question",
+            "past-ask"
+          ]
+        }
+      }
+    },
     "stowing": {
       "writer": "team-stow",
       "about": "a stow of the task under way on machine, logged by team-stow --begin before the coordinator sends its workers STOW (the level and handoff skills), or by a team-stow run that finds none standing, after its branches check and before it stops any session: cause level or handoff, as the run's; roles the task's unfinished work then (ledger.jq's unfinished_roles), which a stow-failed keeps for the resume; it stands until the task's stowed or stow-failed, or a launch, and team-sweep names one standing 30 minutes",

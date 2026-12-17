@@ -166,6 +166,7 @@ failed team-log,teamd reason
 retro-schedule teamd every_hours message
 architecture-schedule teamd every_hours message
 retro-change team-log retro proposals
+ruling team-log on what why cost level
 stowing team-stow machine cause roles
 stowed team-stow machine worktrees roles
 stow-failed team-stow machine reason
@@ -290,6 +291,7 @@ TABLE
   grep -Eq '^  retro-schedule +teamd +every_hours \(number\), message \(id\); optional act_key; pushed at once  \(.*every_hours 0 stops.*\)$' <<<"$output"
   grep -Eq '^  architecture-schedule +teamd +every_hours \(number\), message \(id\); optional act_key; pushed at once  \(Daniel.s word on how often an architecture review runs, .*read by bin/lib/architecture .*every_hours 0 stops the architecture reviews, the Rust steps. included\)$' <<<"$output"
   grep -Eq '^  retro-change +team-log +retro, proposals  \(the task it is logged on builds those proposals of retro T<m>, or, logged on T<m> itself, records were changed in place for them; .*team-retro digest.*\)$' <<<"$output"
+  grep -Eq '^  ruling +team-log +on \(question\|plan\|past-ask\|other\), what, why, cost, level \(trivial\|minor\|major\); optional ref  \(a decision the team takes on Daniel.s behalf, .*trivial: if wrong, it is undone inside the task before its merge, by a fix round or the review, and nothing outside the PR changes; minor: if wrong, it costs a follow-up task, a fix after the merge or some of Daniel.s time, and can be undone; major: if wrong, it costs more than a day.s work, or reaches production, users. data, money, security or another project; .*listed for Daniel in the merge ask, the close post and the digest unless trivial.*\)$' <<<"$output"
   grep -Eq '^  injection +team-log, teamd +role, source, text; optional report_id, report_kind \(question\|blocked\|allowed-way\|need-toolkit\|paused\|failed\|injection\|ticket-done\|review-ready\|merged-base\|pr\|verdict\|gate\|done\), report_session  \(.*never the personal details.*\)$' <<<"$output"
   grep -Eq '^  stowed +team-stow +machine, worktrees \(list\), roles \(list\); optional sessions \(list\), cause \(level\|handoff\)  \(one per task team-stow stows, every open task at a handoff .*unfinished_roles.*\)$' <<<"$output"
   grep -Eq '^  stowing +team-stow +machine, cause \(level\|handoff\), roles \(list\)  \(a stow of the task under way on machine, logged by team-stow --begin .*stands until the task.s stowed or stow-failed, or a launch.*\)$' <<<"$output"
@@ -647,6 +649,7 @@ $TEAM_HOME/ledger.jsonl: 3 of 7 lines break the ledger contract"
       | "\(.key)=\(if .key == "head" then "a1b2c3d4" elif .key == "project" then "proj" elif .key == "ask" then "x y"
           elif .key == "scope" and ($k | startswith("merge-default-")) then "task" elif .key == "scope" then "[\"src/\"]" elif .key == "branch" then "feat/T14-x-fresh"
           elif .key == "retro" then "T150" elif .key == "by" and $k == "plan-approved" then "coordinator"
+          elif .key == "on" and $k == "ruling" then "other"
           elif .key == "channel" then $coordinator
           else .value | if type == "array" then .[0] elif . == "array" then "[]" elif . == "number" or . == "digits" then "7" elif . == "id" then $soon else "x y" end end)"),
       (select($k == "merge-approved") | "head=a1b2c3d4"),
@@ -657,7 +660,7 @@ $TEAM_HOME/ledger.jsonl: 3 of 7 lines break the ledger contract"
     count=$((count + 1))
     assert_equal "$(tail -n 1 "$TEAM_HOME/ledger.jsonl" | jq -r '.event + " " + .note')" "$kind why $kind"
   done < <(jq -r '.kinds | to_entries[] | select(([.value.writer] | flatten | index("team-log")) or (.key | IN("merge-approved", "merge-default-restored", "retro-schedule", "architecture-schedule"))) | select(.value.retired | not) | .key' "$CONTRACT")
-  assert_equal "$count" "27"
+  assert_equal "$count" "28"
   run_bin -0 team-log --check
 }
 
@@ -824,6 +827,142 @@ a_retro() {
   [[ ${2:-} != answered ]] ||
     jq -cn --arg task "$1" '{ts: (now | todate), task: $task, event: "answered", id: "retro", answer: "1 and 3 yes, 2 no"}' \
       >>"$TEAM_HOME/ledger.jsonl"
+}
+
+# A worker's question report of the task, as teamd logs it: a_question <task> <report id>
+a_question() {
+  jq -cn --arg task "$1" --arg id "$2" '{ts: (now | todate), task: $task, event: "question", role: "builder",
+    text: "which way?", report_id: $id, report_kind: "question", report_session: "s"}' >>"$TEAM_HOME/ledger.jsonl"
+}
+
+# An ask the task logged: an_ask <task> <id>
+an_ask() {
+  jq -cn --arg task "$1" --arg id "$2" '{ts: (now | todate), task: $task, event: "asked", id: $id, text: "ok?"}' \
+    >>"$TEAM_HOME/ledger.jsonl"
+}
+
+@test "a ruling is logged with each on, ref only on a question or a past ask, and checks against the contract" {
+  opened T165 agent-team
+  a_question T165 q-1
+  an_ask T165 ask-1
+  run_bin -0 team-log T165 ruling on=question ref=q-1 level=minor 'what=Use the existing helper' 'why=The spec names it' 'cost=A follow-up task'
+  run_bin -0 team-log T165 ruling on=plan level=trivial 'what=Approve the plan' 'why=It is small' 'cost=A fix round'
+  run_bin -0 team-log T165 ruling on=past-ask ref=ask-1 level=major 'what=Launch past the ask' 'why=It is idle' 'cost=Two days'
+  run_bin -0 team-log T165 ruling on=other level=minor 'what=Take the default' 'why=Nobody named one' 'cost=Some of Daniel'"'"'s time'
+  assert_equal "$(ledger_without_ts | grep '"ruling"')" "$(
+    cat <<'LINES'
+{"task":"T165","event":"ruling","on":"question","ref":"q-1","level":"minor","what":"Use the existing helper","why":"The spec names it","cost":"A follow-up task"}
+{"task":"T165","event":"ruling","on":"plan","level":"trivial","what":"Approve the plan","why":"It is small","cost":"A fix round"}
+{"task":"T165","event":"ruling","on":"past-ask","ref":"ask-1","level":"major","what":"Launch past the ask","why":"It is idle","cost":"Two days"}
+{"task":"T165","event":"ruling","on":"other","level":"minor","what":"Take the default","why":"Nobody named one","cost":"Some of Daniel's time"}
+LINES
+  )"
+  run_bin -0 team-log --check
+}
+
+@test "a ruling takes its text from files, and a file's one trailing newline is dropped" {
+  opened T165 agent-team
+  printf 'Answer from the file\n' >"$BATS_TEST_TMPDIR/what"
+  run_bin -0 team-log T165 ruling on=other level=minor what-file="$BATS_TEST_TMPDIR/what" why=w cost=c
+  assert_equal "$(tail -n 1 "$TEAM_HOME/ledger.jsonl" | jq -r .what)" "Answer from the file"
+}
+
+# A refused ruling whose <field> (what, why or cost) is <value>, the other two fine: ruling_text_is <field> <value>
+ruling_text_is() {
+  local -A text=([what]=a [why]=b [cost]=c)
+  text[$1]=$2
+  run_bin -1 team-log T165 ruling on=other level=minor "what=${text[what]}" "why=${text[why]}" "cost=${text[cost]}"
+}
+
+@test "a ruling's what, why and cost are refused empty, over 150 characters or on two lines, naming the field" {
+  opened T165 agent-team
+  local before long field
+  before=$(cat "$TEAM_HOME/ledger.jsonl")
+  printf -v long '%0151d' 0
+  for field in what why cost; do
+    ruling_text_is "$field" "   "
+    assert_contains "$output" "$field is empty: a ruling's what, why and cost are a short line each"
+    ruling_text_is "$field" "$long"
+    assert_contains "$output" "$field is 151 characters, over 150: a ruling's what, why and cost are a short line each"
+    ruling_text_is "$field" $'one\ntwo'
+    assert_contains "$output" "$field is on more than one line: a ruling's what, why and cost are a short line each"
+  done
+  assert_equal "$(cat "$TEAM_HOME/ledger.jsonl")" "$before"
+  printf -v long '%0150d' 0
+  run_bin -0 team-log T165 ruling on=other level=minor "what=$long" why=b cost=c
+}
+
+@test "a ruling on a question names a report id the task logged, and a ruling on a past ask an ask it logged" {
+  opened T165 agent-team
+  a_question T165 q-1
+  an_ask T165 ask-1
+  local before
+  before=$(cat "$TEAM_HOME/ledger.jsonl")
+  run_bin -1 team-log T165 ruling on=question level=minor what=a why=b cost=c
+  assert_contains "$output" "on=question needs ref"
+  run_bin -1 team-log T165 ruling on=question ref=q-9 level=minor what=a why=b cost=c
+  assert_contains "$output" "ref q-9 names no question of T165: give the report id team-next named"
+  a_question T166 q-9
+  run_bin -1 team-log T165 ruling on=question ref=q-9 level=minor what=a why=b cost=c
+  assert_contains "$output" "ref q-9 names no question of T165"
+  run_bin -1 team-log T165 ruling on=past-ask level=minor what=a why=b cost=c
+  assert_contains "$output" "on=past-ask needs ref"
+  run_bin -1 team-log T165 ruling on=past-ask ref=ask-9 level=minor what=a why=b cost=c
+  assert_contains "$output" "T165 logged no asked with id ask-9"
+  an_ask T166 ask-9
+  run_bin -1 team-log T165 ruling on=past-ask ref=ask-9 level=minor what=a why=b cost=c
+  assert_contains "$output" "T165 logged no asked with id ask-9"
+  assert_equal "$(grep -c '"ruling"' "$TEAM_HOME/ledger.jsonl")" 0
+  # An asked of the task's, not a question's report id, is no question.
+  run_bin -1 team-log T165 ruling on=question ref=ask-1 level=minor what=a why=b cost=c
+  assert_contains "$output" "ref ask-1 names no question of T165"
+}
+
+@test "a ruling's ref is refused on a plan or other ruling, and its level and on must be one the contract names" {
+  opened T165 agent-team
+  a_question T165 q-1
+  run_bin -1 team-log T165 ruling on=plan ref=q-1 level=minor what=a why=b cost=c
+  assert_contains "$output" "ref"
+  run_bin -1 team-log T165 ruling on=other ref=q-1 level=minor what=a why=b cost=c
+  assert_contains "$output" "ref"
+  run_bin -1 team-log T165 ruling on=plan level=huge what=a why=b cost=c
+  assert_contains "$output" "level"
+  run_bin -1 team-log T165 ruling on=guess level=minor what=a why=b cost=c
+  assert_contains "$output" "on"
+  run_bin -1 team-log T165 ruling on=plan level=minor what=a why=b
+  assert_contains "$output" "ruling needs cost"
+  assert_equal "$(grep -c '"ruling"' "$TEAM_HOME/ledger.jsonl")" 0
+}
+
+@test "a ruling logged twice is refused naming its time, and may be logged again after a plan approval or its withdrawal" {
+  opened T165 agent-team
+  run_bin -0 team-log T165 ruling on=plan level=minor what=a why=b cost=c
+  local ts before
+  ts=$(tail -n 1 "$TEAM_HOME/ledger.jsonl" | jq -r .ts)
+  before=$(cat "$TEAM_HOME/ledger.jsonl")
+  run_bin -1 team-log T165 ruling on=plan level=minor what=a why=b cost=c
+  assert_contains "$output" "T165 logged this ruling at $ts"
+  assert_equal "$(cat "$TEAM_HOME/ledger.jsonl")" "$before"
+  # Any one field apart makes it another ruling.
+  run_bin -0 team-log T165 ruling on=plan level=major what=a why=b cost=c
+  run_bin -0 team-log T165 ruling on=plan level=minor what=a why=b cost=d
+  # A plan approval or a withdrawal starts the next one's own list of rulings.
+  jq -cn '{ts: (now | todate), task: "T165", event: "plan-approved", by: "coordinator"}' >>"$TEAM_HOME/ledger.jsonl"
+  run_bin -0 team-log T165 ruling on=plan level=minor what=a why=b cost=c
+  run_bin -1 team-log T165 ruling on=plan level=minor what=a why=b cost=c
+  assert_contains "$output" "T165 logged this ruling at"
+  jq -cn '{ts: (now | todate), task: "T165", event: "plan-approval-withdrawn", message: "1"}' >>"$TEAM_HOME/ledger.jsonl"
+  run_bin -0 team-log T165 ruling on=plan level=minor what=a why=b cost=c
+}
+
+@test "a ruling is refused on a closed task and on team" {
+  opened T165 agent-team
+  jq -cn '{ts: (now | todate), task: "T165", event: "closed", archive: [], returned: [], kept: []}' >>"$TEAM_HOME/ledger.jsonl"
+  run_bin -1 team-log T165 ruling on=other level=minor what=a why=b cost=c
+  assert_contains "$output" "T165"
+  assert_contains "$output" "closed"
+  run_bin -2 team-log team ruling on=other level=minor what=a why=b cost=c
+  assert_contains "$output" "task must look like T<n>"
 }
 
 @test "retro-change links a task to the approved proposals of a retro it builds, or of its own retro for records" {
@@ -2183,6 +2322,7 @@ origin_subject() {
       | "\(.key)=\(if .key == "head" then "a1b2c3d4" elif .key == "project" then "proj" elif .key == "ask" then "x y"
           elif .key == "scope" and ($k | startswith("merge-default-")) then "task" elif .key == "scope" then "[\"src/\"]" elif .key == "branch" then "feat/T14-x-fresh"
           elif .key == "retro" then "T150" elif .key == "by" and $k == "plan-approved" then "coordinator"
+          elif .key == "on" and $k == "ruling" then "other"
           elif .key == "channel" then $coordinator
           else .value | if type == "array" then .[0] elif . == "array" then "[]" elif . == "number" or . == "digits" then "7" elif . == "id" then $soon else "x y" end end)"),
       (select($k == "merge-approved") | "head=a1b2c3d4"),

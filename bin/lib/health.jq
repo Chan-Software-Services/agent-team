@@ -64,7 +64,7 @@ def health_attending: [
   "ran", "plan-approved", "plan-approval-withdrawn", "paused", "blocked", "held", "waiting", "resumed",
   "pr", "review", "gate-run", "ci", "ci-rerun", "merge-approved", "merge-default-withdrawn",
   "merge-default-restored", "branch-renamed", "failed", "retro-schedule", "architecture-schedule",
-  "retro-change", "stowing", "stowed", "stow-failed", "worktree-moved", "injection", "rehome-failed",
+  "retro-change", "ruling", "stowing", "stowed", "stow-failed", "worktree-moved", "injection", "rehome-failed",
   "rehomed", "walk", "walk-message", "attachment-posted", "attachment-retracted", "ledger-accepted",
   "proposal-proposed", "proposal-amended", "finding-recorded", "finding-triaged"];
 # The kinds both log: an item opened with no rule is an owe or an ask someone added (a rule's is the

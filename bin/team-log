@@ -123,6 +123,16 @@
 # message) and a held while Daniel's hold stands, warned or refused as above.
 # A retro-change is refused when its retro names a
 # task with no opened event of path retro, or a retro with no answered of id retro.
+# A ruling (team-log T<n> ruling on=<question|plan|past-ask|other> [ref=<id>] level=<trivial|minor|major>
+# what=<..> why=<..> cost=<..>, each text also as <key>-file=<path>; the contract's text for the kind
+# says the levels) is refused, logging nothing, when what, why or cost is empty once trimmed, holds a
+# newline or is over 150 characters, naming the field and its length; when on=question names no ref,
+# or a ref that is no report_id of a question line of the task ("ref <id> names no question of T<n>:
+# give the report id team-next named"); when on=past-ask names no ref, or an ask id the task logged no
+# asked of; and when a ruling equal in on, ref, level, what, why and cost was logged since the task's
+# latest plan-approved or plan-approval-withdrawn (any time when it has neither), naming its time
+# ("T<n> logged this ruling at <ts>"), so a rerun logs nothing twice. A ref with on=plan or
+# on=other is refused by the contract, and a closed task's ruling by the lifecycle table.
 # A plan-approved's parallel, the approved cap on each phase's tickets that build at once
 # (team-next --fill reads the latest plan-approved's), is refused unless it is one cap from 1 to
 # 3 per phase in phase order joined by commas with no spaces (parallel=2, parallel=2,1).
@@ -608,6 +618,42 @@ if [[ $event == retro-change && -n ${seen[retro]:-} ]]; then
     die "$retro is not a retro task: it has no opened event with the path retro, so retro-change links no retro's proposals"
   [[ $answered == true ]] ||
     die "$retro has no answered with id retro: Daniel has not answered its proposals, so none is approved to build"
+fi
+
+# A ruling is a short record Daniel reads in a list: what, why and cost each one line of 150
+# characters at most, a question's ref a report id the task logged, a past-ask's an ask it logged,
+# and a ruling equal to one logged since the task's latest plan-approved or plan-approval-withdrawn
+# is a rerun, refused naming the time of the one logged.
+if [[ $event == ruling ]]; then
+  task_events_once
+  problem=$(ledger_jq '
+    . as $events
+    | def text_problem($key):
+        $line[$key] as $value
+        | if ($value | type) != "string" then empty
+          elif ($value | gsub("^\\s+|\\s+$"; "")) == "" then "\($key) is empty: a ruling'"'"'s what, why and cost are a short line each"
+          elif $value | test("[\\n\\r]") then "\($key) is on more than one line: a ruling'"'"'s what, why and cost are a short line each"
+          elif ($value | length) > 150 then "\($key) is \($value | length) characters, over 150: a ruling'"'"'s what, why and cost are a short line each"
+          else empty end;
+      first(
+        (("what", "why", "cost") | text_problem(.)),
+        (if $line.on == "question" then
+           if $line.ref == null then "on=question needs ref, the report id team-next named for the question"
+           elif any($events[]; .event == "question" and .report_id == $line.ref) then empty
+           else "ref \($line.ref) names no question of \($task): give the report id team-next named" end
+         elif $line.on == "past-ask" then
+           if $line.ref == null then "on=past-ask needs ref, the id of the ask the launch went past"
+           elif any($events[]; .event == "asked" and .id == $line.ref) then empty
+           else "\($task) logged no asked with id \($line.ref)" end
+         else empty end),
+        (([$events | to_entries[] | select(.value.event == "plan-approved" or .value.event == "plan-approval-withdrawn") | .key] | last // -1) as $since
+         | first($events[$since + 1:][]
+             | select(.event == "ruling" and .on == $line.on and .ref == $line.ref and .level == $line.level
+                 and .what == $line.what and .why == $line.why and .cost == $line.cost)
+             | "\($task) logged this ruling at \(.ts)")),
+        empty)' \
+    -r --arg task "$task" --argjson line "$typed" <<<"$TASK_EVENTS")
+  [[ -z $problem ]] || die "$problem"
 fi
 
 # A plan's approved caps, one per phase, which team-next --fill reads.

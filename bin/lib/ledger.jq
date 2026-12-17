@@ -136,6 +136,32 @@ def queued_notes:
   | select(.n | IN($back[]) | not)
   | .design = (.n | IN($design[]));
 
+# The listing rule for rulings (the decisions the team takes on Daniel's behalf, team-log's ruling
+# kind), once, for the merge ask (team-next), the close post (team-close) and the digest
+# (team-digest) to read, and no other copy of it.
+# One ruling, a ruling line, as Daniel reads it: <level>: <what>; why: <why>; if wrong: <cost>
+def ruling_text: "\(.level): \(.what); why: \(.why); if wrong: \(.cost)";
+
+# The rulings among an array of events, as {listed, trivial}: the text of each one whose level is
+# not trivial, oldest first (the order of the events), and the count of the trivial ones, which are
+# never listed, only counted.
+def rulings_view:
+  [.[] | select(.event == "ruling")] as $rulings
+  | {listed: [$rulings[] | select(.level != "trivial") | ruling_text],
+     trivial: ([$rulings[] | select(.level == "trivial")] | length)};
+
+# A rulings_view as one clause: "(1) <text> (2) <text>" up to $cap listed rulings (all of them when
+# $cap is null), then "; and <k> more" when more are listed than $cap, then "; and <n> trivial" when
+# n is over 0; "<n> trivial, none listed" when nothing is listed; empty when there is no ruling.
+def rulings_clause($cap):
+  . as $view
+  | ($view.listed | length) as $n
+  | (if $cap == null then $n else ([$cap, $n] | min) end) as $shown
+  | if $n == 0 then (if $view.trivial > 0 then "\($view.trivial) trivial, none listed" else "" end)
+    else ([range(0; $shown) as $i | "(\($i + 1)) \($view.listed[$i])"] | join(" "))
+      + (if $n > $shown then "; and \($n - $shown) more" else "" end)
+      + (if $view.trivial > 0 then "; and \($view.trivial) trivial" else "" end) end;
+
 # The shapes team-log holds beyond the contract's types, each *_problems def yielding
 # "<value>: <problem>" lines.
 

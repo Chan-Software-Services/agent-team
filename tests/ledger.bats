@@ -1421,3 +1421,51 @@ $TEAM_HOME/ledger.jsonl: 1 of 2 lines break the ledger contract"
 ["T9","builder-003",null,false,"unknown"]
 ["T9","merge-base",null,false,"unknown"]'
 }
+
+# The ruling clause over <events> (a JSON array) with <cap> (a number or null), as the merge ask,
+# the close post and the digest print it: rulings_clause_of <events> <cap>
+rulings_clause_of() {
+  run -0 bash -c 'source "$1/bin/lib/team.sh" && ledger_jq "\$events | rulings_view | rulings_clause($3)" -nr --argjson events "$2"' _ "$REPO_ROOT" "$1" "$2"
+}
+
+# A ruling event of the level <level> whose text is <n>: a_ruling <level> <n>
+a_ruling() {
+  jq -cn --arg level "$1" --arg n "$2" '{ts: "2026-12-17T00:00:00Z", task: "T1", event: "ruling", on: "other", level: $level,
+    what: "w\($n)", why: "y\($n)", cost: "c\($n)"}'
+}
+
+@test "rulings_view lists the rulings that are not trivial, oldest first, and counts the trivial ones" {
+  local events
+  events=$(jq -sc '.' < <(
+    a_ruling minor 1
+    echo '{"ts": "2026-12-17T00:01:00Z", "task": "T1", "event": "ask"}'
+    a_ruling trivial 2
+    a_ruling major 3
+  ))
+  run -0 bash -c 'source "$1/bin/lib/team.sh" && ledger_jq "\$events | rulings_view" -nc --argjson events "$2"' _ "$REPO_ROOT" "$events"
+  assert_equal "$output" '{"listed":["minor: w1; why: y1; if wrong: c1","major: w3; why: y3; if wrong: c3"],"trivial":1}'
+  rulings_clause_of "$events" null
+  assert_equal "$output" "(1) minor: w1; why: y1; if wrong: c1 (2) major: w3; why: y3; if wrong: c3; and 1 trivial"
+}
+
+@test "rulings_clause says only trivial rulings were not listed, and is empty for none" {
+  rulings_clause_of "[$(a_ruling trivial 1), $(a_ruling trivial 2)]" null
+  assert_equal "$output" "2 trivial, none listed"
+  rulings_clause_of '[{"event": "ask"}]' null
+  assert_equal "$output" ""
+  rulings_clause_of '[]' 10
+  assert_equal "$output" ""
+}
+
+@test "rulings_clause shows up to its cap and counts the rest, and shows all of them with a null cap" {
+  local events
+  events="[$(a_ruling minor 1), $(a_ruling major 2), $(a_ruling minor 3)]"
+  rulings_clause_of "$events" 2
+  assert_equal "$output" "(1) minor: w1; why: y1; if wrong: c1 (2) major: w2; why: y2; if wrong: c2; and 1 more"
+  rulings_clause_of "$events" null
+  assert_equal "$output" "(1) minor: w1; why: y1; if wrong: c1 (2) major: w2; why: y2; if wrong: c2 (3) minor: w3; why: y3; if wrong: c3"
+  rulings_clause_of "$events" 3
+  assert_equal "$output" "(1) minor: w1; why: y1; if wrong: c1 (2) major: w2; why: y2; if wrong: c2 (3) minor: w3; why: y3; if wrong: c3"
+  rulings_clause_of "[$(a_ruling trivial 4), $(a_ruling minor 1), $(a_ruling minor 2)]" 1
+  assert_equal "$output" "(1) minor: w1; why: y1; if wrong: c1; and 1 more; and 1 trivial"
+}
