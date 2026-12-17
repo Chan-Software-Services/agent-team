@@ -35,7 +35,7 @@ The skill's `## Rule lists` section says how a run reads them and how it reports
 
 ## Where the design document overrides a list
 
-Vercel's "Title Case for headings/buttons" loses to a design document that asks for sentence case (Conventioner's `docs/design-system.md`), so a reviewer files the design document's way as correct and Title Case as the finding.
+Vercel's "Title Case for headings/buttons" loses to a design document that asks for sentence case (Conventioner's `docs/design-system.md`), so a ui-check run files the design document's way as correct and Title Case as the finding.
 
 ## Bumping a pin
 
