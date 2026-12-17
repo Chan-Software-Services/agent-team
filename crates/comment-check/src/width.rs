@@ -447,6 +447,14 @@ fn module_docstring(root: Node<'_>, physical: &[&str]) -> Vec<Line> {
     } else {
         end.row
     };
+    let base_indent = (start.row + 1..=last_row)
+        .filter_map(|row| physical.get(row))
+        .filter(|line| {
+            !line.trim().is_empty() && !line.trim().chars().all(|c| c == '"' || c == '\'')
+        })
+        .map(|line| line.chars().take_while(|c| *c == ' ' || *c == '\t').count())
+        .min()
+        .unwrap_or(0);
     let mut quotes = String::new();
     let mut lines = Vec::new();
     for row in start.row..=last_row {
@@ -456,7 +464,12 @@ fn module_docstring(root: Node<'_>, physical: &[&str]) -> Vec<Line> {
             quotes = opening;
             (prefix, rest)
         } else {
-            (String::new(), line.to_owned())
+            let split = line
+                .char_indices()
+                .nth(base_indent)
+                .map_or(line.len(), |(at, _)| at);
+            let (indent, rest) = line.split_at(split);
+            (indent.to_owned(), rest.to_owned())
         };
         if row == last_row {
             text = text

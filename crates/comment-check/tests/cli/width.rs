@@ -244,6 +244,19 @@ fn a_python_usage_block_in_the_docstring_and_its_quotes_are_not_cut_short() {
 }
 
 #[test]
+fn an_indented_prose_paragraph_of_the_docstring_is_cut_short_and_its_deeper_usage_block_is_not() {
+    let repository = repository(&[(
+        "bin/tool.py",
+        "#!/usr/bin/env python3\n\"\"\"Tool.\n    A prose line that is cut\n    before the next one.\n\n    Usage:\n        tool --a\n        tool --b\n\"\"\"\n",
+    )]);
+
+    assert_eq!(
+        repository.run(&["width"]),
+        broken(&[&format!("bin/tool.py:3: {}{HAND}", cut_short("before"))])
+    );
+}
+
+#[test]
 fn a_heredoc_body_is_skipped_in_each_form_and_a_comment_shaped_line_beside_it_is_not() {
     let wide_line = line_of("# ", 105);
     let source = format!(

@@ -93,7 +93,8 @@ A comment line is a line of a shell, Python, jq or awk file whose first non-blan
 `#` and then a blank or the line's end.
 A shebang is none, a shell file's heredoc bodies are data, and a Python file's comment lines are
 the grammar's, a trailing comment after code not judged.
-The module docstring of a Python file is judged line by line as a comment line.
+The module docstring of a Python file is judged line by line as a comment line, its lines read
+under the indent its body shares, so that a line indented deeper is a usage line.
 
 A line is wide when it holds more than 100 characters in more than one word.
 A line is cut short mid-sentence when its run goes on and the next line's first word would fit
