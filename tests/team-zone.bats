@@ -84,6 +84,9 @@ fallback=1"
 fallback=1"
 }
 
+# wall-clock: freshness compares file times, which a test sets through touch -d from the moved
+# clock while a bare touch writes the real one.
+# bats test_tags=wall-clock
 @test "daniel_zone with seconds builds no team: a missing or a stale binary gives UTC with the fallback set" {
   local code=$BATS_TEST_TMPDIR/code
   mkdir -p "$code/crates/team-cli/src"
