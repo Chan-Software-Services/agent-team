@@ -825,7 +825,7 @@ A proposal, which each step confirms for its own crates:
 | `teamd` | From step 2 the one-shot `teamd ledger` and `teamd generate` commands bash calls; from step 3 the service: wires `team-core` to one adapter per port and serves the API | any member |
 | `team-cli` | The `team` command, a client of the API, which reads the config files itself and the ledger and its projections only when `teamd` is down; `team project`, `team models` and `team check`, which read the config and the code checkout themselves; and `team guard`, `team hook`, `team render-config`, `team uptake` and `team fetch` | `team-api`, `team-guard`, `team-model`, `team-platform`, `team-clock`, `team-fetch`, `team-vcs`, `fetch-sites`, `harness-claude-code`, `vcs-github`, `comment-check` and the OS's adapter |
 | `door-discord`, `door-web` later | One door each, a separate process | `team-api` only |
-| `comment-check` | The comment checker: comment lines per file by tree-sitter grammars, the fixed allowlist, the baseline and the ADR check; a tool a repository's CI runs from its release, outside the engine | nothing |
+| `comment-check` | The comment checker: comment lines per file by tree-sitter grammars, the fixed allowlist, the baseline and the ADR check, and the width of `#` comment lines and Python module docstrings (`comment-check width`), shell, jq and awk files read by text; a tool a repository's CI runs from its release, outside the engine | nothing |
 
 The names are proposals, and a new, renamed or removed crate is a ticket's to name.
 Step 2 confirms `team-model`, `team-platform`, `team-platform-linux` and `team-clock`, with `team-core` and `teamd`, and the dependencies they take from crates.io: `serde` and `serde_json` for serialization, `regex`, `sha2`, `jiff` for the clock and, since T811, for `team-model`'s times, `clap` for the command line, and `proptest` and `tempfile` for tests; no error helper crate, and no async runtime and no logging, which are step 3's (T674 spec).
@@ -1568,7 +1568,7 @@ The config in `bin/lib/` is in the library's table above; this table holds the r
 | `Cargo.lock` | the code | the workspace | `none` | - | Committed; `tests/run rust` builds with `--locked` |
 | `clippy.toml` | the code | the workspace | `none` | - | Where a test may unwrap, expect, panic and index |
 | `deny.toml` | the code | the workspace | `none` | - | The dependency policy `tests/run rust` holds the workspace to with `cargo-deny` |
-| `comment-check.toml` | the code | `comment-check` | `none` | - | Config: the paths the checker reads |
+| `comment-check.toml` | the code | `comment-check` | `none` | - | Config: the paths the checker reads, and the `[width]` table's for `comment-check width` |
 | `comment-check-baseline.json` | the code | `comment-check` | `none` | - | Config: the comment baseline, which `comment-check baseline` rewrites |
 | The rule registry's TOML files | the code | `team-model` | `none` | 5a | Config: the rules, read at build time; the authority file among them is a guarded path |
 | `.github/workflows/*.yml` | the code | `stays` | `vcs` | - | |

@@ -4,13 +4,15 @@ use std::path::Path;
 use std::process::ExitCode;
 
 use clap::{Parser, Subcommand};
-use comment_check::{Listing, Violation};
+use std::fmt::Display;
+
+use comment_check::Listing;
 
 #[derive(Parser)]
 #[command(
     name = "comment-check",
     version,
-    about = "Holds a repository's files to its baseline of comment lines, which only goes down"
+    about = "Holds a repository's comments: its baseline of comment lines, which only goes down, and the width of its `#` comment lines"
 )]
 struct Cli {
     #[command(subcommand)]
@@ -54,7 +56,70 @@ enum Command {
         #[arg(long, help = "Print one JSON object with each comment's whole text")]
         json: bool,
     },
+    #[command(
+        about = "Fail on a comment line over 100 characters or cut short mid-sentence, in the paths [width] names",
+        long_about = WIDTH_HELP
+    )]
+    Width {
+        #[arg(
+            conflicts_with = "staged",
+            help = "Files or directories, from the repository root; with none, every covered file"
+        )]
+        paths: Vec<String>,
+        #[arg(
+            long,
+            help = "Judge the index's copy of each covered file it adds or changes, whatever the working tree holds"
+        )]
+        staged: bool,
+        #[arg(
+            long,
+            value_name = "REV",
+            help = "Also refuse a file the [width] table at this commit covers and this one does not"
+        )]
+        base: Option<String>,
+        #[arg(
+            long,
+            conflicts_with_all = ["staged", "base"],
+            help = "Rewrap in place each run of plain prose that holds a finding, then print what is left"
+        )]
+        fix: bool,
+    },
 }
+
+const WIDTH_HELP: &str = r"Fail on a comment line over 100 characters or cut short mid-sentence, in the paths the [width]
+table of comment-check.toml names.
+
+A comment line is a line of a shell, Python, jq or awk file whose first non-blank characters are
+`#` and then a blank or the line's end.
+A shebang is none, a shell file's heredoc bodies are data, and a Python file's comment lines are
+the grammar's, a trailing comment after code not judged.
+The module docstring of a Python file is judged line by line as a comment line, its lines read
+under the indent its body shares, so that a line indented deeper is a usage line.
+
+A line is wide when it holds more than 100 characters in more than one word.
+A line is cut short mid-sentence when its run goes on and the next line's first word would fit
+on it within 94 characters.
+
+A run is the consecutive comment lines with one prefix.
+It breaks before an empty, indented or list-item line and before a line that stands alone, and
+after a line that ends in `.`, `:`, `;`, `?` or `!` and after one that stands alone.
+A line stands alone when it starts a directive (shellcheck, bats, zizmor:, type: ignore, pylint:,
+fmt:, vim:, pragma:, noqa), is shaped like code (`$(`, `${`, a backtick, ` && `, ` || `, ` | `,
+`=` right after a word, or a trailing backslash) or is a heading rule (three of one of `-=#*~_`
+at its start or end).
+A line starting with an uppercase letter breaks a run only after a line that is short of the bound
+and ends in no open word (a, the, of, to, with, and, or, ...).
+
+A finding names the file, the line and the way to fix it: comment-check width --fix <file> rewraps
+a run of plain prose whose rewrap leaves no line standing alone or flagged, and any other run (one
+with an indented, list, directive, code-shaped, heading or docstring line among them) is rewrapped
+by hand.
+--fix [<path>...] fills each such run that holds a finding and that it can refill with no line left
+standing alone or flagged, greedily to at most 100 characters under its prefix (a longer word stays
+alone on its line), changing no word and no other line, then prints what is left; it takes neither
+--staged nor --base.
+
+Exit 0 with no finding, 1 with any, 2 when it cannot run, as with no [width] table.";
 
 fn main() -> ExitCode {
     run(Cli::parse().command).unwrap_or_else(|error| {
@@ -72,6 +137,19 @@ fn run(command: Command) -> Result<ExitCode, Box<dyn Error>> {
             comment_check::lower_baseline(here, base.as_deref())?
         }
         Command::List { paths, json } => return print(&comment_check::list(here, &paths)?, json),
+        Command::Width {
+            paths,
+            staged,
+            base,
+            fix,
+        } => {
+            let findings = if fix {
+                comment_check::fix_width(here, &paths)?
+            } else {
+                comment_check::width(here, &paths, staged, base.as_deref())?
+            };
+            return Ok(report(std::io::stdout().lock(), &findings));
+        }
     };
     Ok(report(std::io::stdout().lock(), &violations))
 }
@@ -90,7 +168,7 @@ fn print(listing: &Listing, json: bool) -> Result<ExitCode, Box<dyn Error>> {
     Ok(report(std::io::stderr().lock(), listing.unreadable()))
 }
 
-fn report(mut to: impl Write, violations: &[Violation]) -> ExitCode {
+fn report(mut to: impl Write, violations: &[impl Display]) -> ExitCode {
     for violation in violations {
         if writeln!(to, "{violation}").is_err() {
             break;

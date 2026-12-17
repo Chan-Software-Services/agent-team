@@ -13,18 +13,30 @@ pub(crate) struct Config {
     #[serde(default)]
     exclude: Vec<String>,
     adr_dir: Option<String>,
+    width: Option<Width>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Width {
+    include: Vec<String>,
+    #[serde(default)]
+    exclude: Vec<String>,
 }
 
 impl Config {
     pub(crate) fn read(root: &Path) -> Result<Self, Error> {
         let text = std::fs::read_to_string(root.join(CONFIG_FILE))
             .map_err(|why| Error::new(format!("cannot read {CONFIG_FILE}: {why}")))?;
-        let config: Self =
-            toml::from_str(&text).map_err(|why| Error::new(format!("{CONFIG_FILE}: {why}")))?;
+        let config = Self::parse(&text)?;
         match config.fault(root) {
             None => Ok(config),
             Some(fault) => Err(Error::new(format!("{CONFIG_FILE}: {fault}"))),
         }
+    }
+
+    pub(crate) fn parse(text: &str) -> Result<Self, Error> {
+        toml::from_str(text).map_err(|why| Error::new(format!("{CONFIG_FILE}: {why}")))
     }
 
     pub(crate) fn adr_dir(&self) -> Option<&str> {
@@ -36,13 +48,29 @@ impl Config {
         held_by(&self.include) && !held_by(&self.exclude)
     }
 
+    pub(crate) fn has_width(&self) -> bool {
+        self.width.is_some()
+    }
+
+    pub(crate) fn width_covers(&self, path: &str) -> bool {
+        self.width.as_ref().is_some_and(|width| {
+            let held_by = |entries: &[String]| entries.iter().any(|entry| holds(entry, path));
+            held_by(&width.include) && !held_by(&width.exclude)
+        })
+    }
+
     fn fault(&self, root: &Path) -> Option<String> {
         let include = self.include.iter().map(|entry| ("include", entry));
         let exclude = self.exclude.iter().map(|entry| ("exclude", entry));
         let adr_dir = self.adr_dir.iter().map(|entry| ("adr_dir", entry));
+        let width = self.width.iter().flat_map(|width| {
+            let include = width.include.iter().map(|entry| ("[width] include", entry));
+            include.chain(width.exclude.iter().map(|entry| ("[width] exclude", entry)))
+        });
         include
             .chain(exclude)
             .chain(adr_dir)
+            .chain(width)
             .find_map(|(key, entry)| {
                 let fault = path_fault(root, entry)
                     .or_else(|| (key == "adr_dir").then(|| adr_dir_fault(root, entry))?)?;

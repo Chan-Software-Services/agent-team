@@ -3,10 +3,11 @@
 # repository changes only through pull requests and never takes records: every commit on dev or
 # main is refused, and on any other branch a commit that adds or changes a records path
 # (bin/lib/records). They refuse a secret-shaped line where gitleaks is on PATH, a staged doc that
-# team check refuses, and staged tests that tests/guard-paths --check or tests/bound-kills refuses
-# (the doc's rules are team check's own, so a stub team stands for it but in one test), and a
-# commit that stages Rust or the comment checker's settings, where comment-check check and cargo fmt
-# --all --check are on PATH and fail.
+# team check refuses, and staged tests that tests/guard-paths --check, tests/bound-kills,
+# tests/bare-negations, tests/bounded-waits or tests/test-executables --staged refuses (the doc's
+# rules are team check's own, so a stub team stands for it but in one test), and a commit that
+# stages Rust or the comment checker's settings, where comment-check check and cargo fmt --all
+# --check are on PATH and fail.
 # tests/pre-push.bats covers the commits that skip these hooks.
 
 # shellcheck disable=SC2030,SC2031 # each test is a subshell of its own, so what one sets is its own
@@ -266,9 +267,15 @@ stage_text() {
   git -C "${repo:?}" add -- "$1"
 }
 
-# What each of the tests' two static checks refuses with, ahead of its own lines.
+# What each of the tests' static checks refuses with, ahead of its own lines.
 UNGUARDED="refused: a test hands git or rm -r a path variable that may be empty; tests/guard-paths <file> rewrites it:"
 UNBOUND="refused: a test may kill a process it did not start:"
+UNNEGATED="refused: a test has a ! command errexit ignores:"
+UNBOUNDED="refused: a test's polling loop has no deadline:"
+OWN_EXECUTABLE="refused: a test makes an executable of its own:"
+EXECUTABLE_FIX='a test makes its own executable, which macOS assesses on its first run (tests/README.md, macOS); link a shared one (shared, stub_command or copy_bin in tests/helpers/common.bash)'
+WAIT_FIX='a until loop that sleeps has no deadline, so a wait that never ends hangs until the test'"'"'s time limit (none in a bats run by hand); bound it, as "until <cond> || ((++tries > <n>)); do sleep <s>; done", and fail after it naming what it waited for'
+NEGATION_FIX='errexit ignores a ! command whose status nothing reads, so the test cannot fail on it; write "! <cmd> || return 1" (saying on stderr what failed), "run ! <cmd>", or make it the block'"'"'s last command'
 
 @test "a staged test that hands git an unguarded path variable is refused by file and line" {
   git -C "${repo:?}" checkout -q -b feat/T1-thing
@@ -292,6 +299,81 @@ EOF
   commit -1
   assert_equal "$stderr" "pre-commit: $UNBOUND
   tests/helpers/stop.bash:2: pkill -f server: bound by neither its owner (-u or -U) nor the test's own temporary directory (\$BATS_TEST_TMPDIR or \$BATS_FILE_TMPDIR in a word of its pipeline), and its pids may reach the kill at tests/helpers/stop.bash:2"
+}
+
+@test "a staged test with a ! command errexit ignores is refused by file and line, and one that reads it commits" {
+  git -C "${repo:?}" checkout -q -b feat/T1-thing
+  stage_text tests/a.bats <<'EOF'
+asserts_nothing() {
+  ! grep -q x file
+  true
+}
+EOF
+  commit -1
+  assert_equal "$stderr" "pre-commit: $UNNEGATED
+  tests/a.bats:2: ! grep -q: $NEGATION_FIX"
+  stage_text tests/a.bats <<'EOF'
+asserts() {
+  ! grep -q x file || return 1
+  if ! grep -q y file; then :; fi
+  run ! grep -q z file
+  ! grep -q w file
+}
+EOF
+  commit -0
+}
+
+@test "a staged test with a polling loop that has no deadline is refused by file and line, and one that bounds it commits" {
+  git -C "${repo:?}" checkout -q -b feat/T1-thing
+  stage_text tests/a.bats <<'EOF'
+waits() {
+  until [[ -e "$1" ]]; do sleep 0.1; done
+}
+EOF
+  commit -1
+  assert_equal "$stderr" "pre-commit: $UNBOUNDED
+  tests/a.bats:2: $WAIT_FIX"
+  stage_text tests/a.bats <<'EOF'
+waits() {
+  local tries=0
+  until [[ -e "$1" ]] || ((++tries > 300)); do sleep 0.1; done
+  [[ -e "$1" ]] || { echo "$1 never appeared" >&2; return 1; }
+}
+EOF
+  commit -0
+}
+
+@test "a staged test that makes an executable of its own is refused by file and line, and a moved or renamed one commits" {
+  git -C "${repo:?}" checkout -q -b feat/T1-thing
+  stage_text tests/a.bats <<'EOF'
+helper() {
+  chmod +x "$stub"
+}
+EOF
+  git -C "${repo:?}" commit -q --no-verify -m "chore: an old executable"
+  # A new line that makes one is refused, as the index holds it and not the working tree.
+  stage_text tests/b.bats <<'EOF'
+make() {
+  chmod +x "$stub"
+}
+EOF
+  echo changed >>"$repo/tests/b.bats"
+  commit -1
+  assert_equal "$stderr" "pre-commit: $OWN_EXECUTABLE
+  tests/b.bats:2: chmod: $EXECUTABLE_FIX"
+  # The same function moved to another file, its name unchanged: a move, which commits.
+  stage_text tests/a.bats <<'EOF'
+true
+EOF
+  stage_text tests/b.bats <<'EOF'
+helper() {
+  chmod +x "$stub"
+}
+EOF
+  commit -0
+  # A renamed file adds no line.
+  git -C "${repo:?}" mv tests/b.bats tests/c.bats
+  commit -0
 }
 
 @test "a commit that breaks both rules is told of both at once" {
@@ -388,7 +470,7 @@ EOF
   commit -0
 }
 
-@test "a checkout without the two checks commits a test they would refuse" {
+@test "a checkout without the checks commits a test they would refuse" {
   git -C "${repo:?}" config --unset core.hooksPath
   cp -R "$REPO_ROOT/bin" "$repo/bin"
   git -C "${repo:?}" add bin
@@ -430,7 +512,27 @@ EOF
   commit -1
   assert_contains "$stderr" $'\npre-commit: refused: guard-paths stopped with status 1 before judging the staged tests\n'
   assert_contains "$stderr" $'\npre-commit: refused: bound-kills stopped with status 1 before judging the staged tests'
-  [[ $stderr != *"$UNGUARDED"* && $stderr != *"$UNBOUND"* ]]
+  assert_contains "$stderr" $'\npre-commit: refused: bare-negations stopped with status 1 before judging the staged tests'
+  assert_contains "$stderr" $'\npre-commit: refused: bounded-waits stopped with status 1 before judging the staged tests'
+  [[ $stderr != *"$UNGUARDED"* && $stderr != *"$UNBOUND"* && $stderr != *"$UNNEGATED"* && $stderr != *"$UNBOUNDED"* ]]
+}
+
+@test "a staged test whose executables check stops is told so, with no finding" {
+  local check
+  git -C "${repo:?}" checkout -q -b feat/T1-thing
+  copy_bin "$repo/bin"
+  mkdir "$repo/tests"
+  for check in guard-paths bound-kills bare-negations bounded-waits; do
+    ln -s "$REPO_ROOT/tests/$check" "$repo/tests/$check"
+  done
+  ln -s "$REPO_ROOT/tests/helpers" "$repo/tests/helpers"
+  ln -s "$(shared test-executables-stops <<<$'#!/bin/sh\nexit 2')" "$repo/tests/test-executables"
+  git -C "${repo:?}" config core.hooksPath bin/hooks/git
+  stage_text tests/a.bash <<'EOF'
+true
+EOF
+  commit -1
+  assert_equal "$stderr" "pre-commit: refused: test-executables stopped with status 2 before judging the staged tests"
 }
 
 @test "a staged dangling symlink under tests/ commits" {

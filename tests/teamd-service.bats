@@ -214,7 +214,7 @@ slow_stop_test() {
   mkdir -p "$(dirname "$instance")"
   fake_slow_service "$instance" "$PAUSE_SLEEP" "$1"
   for ((tick = 0; tick < 100; tick++)); do
-    [[ -s $instance.sleeper ]] && ! flock -n "$instance" true && break
+    if [[ -s $instance.sleeper ]] && ! flock -n "$instance" true; then break; fi
     pause 0.05
   done
   read -r pid <"$instance"
@@ -243,7 +243,7 @@ slow_stop_test() {
   mkdir -p "$(dirname "$instance")"
   fake_slow_service "$instance" "$PAUSE_SLEEP" 1
   for ((tick = 0; tick < 100; tick++)); do
-    [[ -s $instance.sleeper ]] && ! flock -n "$instance" true && break
+    if [[ -s $instance.sleeper ]] && ! flock -n "$instance" true; then break; fi
     pause 0.05
   done
   read -r pid <"$instance"
@@ -327,12 +327,13 @@ SCRIPT
 }
 
 @test "an append while the instance lock is held with no socket, as a stopping service holds it, waits for the lock and starts a service" {
-  local instance holder
+  local instance holder tries=0
   instance=$(teamd_test_instance)
   mkdir -p "${instance%/*}"
   flock "$instance" sleep 2 3>&- &
   holder=$!
-  until [[ -e $instance ]] && ! flock -n "$instance" true; do sleep 0.01; done
+  until [[ -e $instance ]] && ! flock -n "$instance" true || ((++tries > 3000)); do sleep 0.01; done
+  [[ -e $instance ]] && ! flock -n "$instance" true || { echo "the lock holder never held $instance" >&2; return 1; }
   thread T1
   assert_equal "$(jq -r .task "$TEAM_HOME/ledger.jsonl")" T1
   wait "$holder"

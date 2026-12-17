@@ -27,6 +27,14 @@ impl Repository {
         repository
     }
 
+    pub fn empty() -> Self {
+        let repository = Self {
+            directory: tempfile::tempdir().expect("tempdir"),
+        };
+        repository.git(&["init", "--quiet"]);
+        repository
+    }
+
     pub fn path(&self, path: &str) -> PathBuf {
         self.directory.path().join(path)
     }

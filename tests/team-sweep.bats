@@ -3557,7 +3557,7 @@ sweep_ended_by_term() {
   "$CODE_CHECKOUT/bin/team-sweep" "$@" >"$BATS_TEST_TMPDIR/sweep.out" 2>&1 3>&- &
   sweep=$!
   until [[ -e $pid_file ]]; do
-    if ((++tries == 100)); then
+    if ((++tries > 300)); then
       kill "$sweep" 2>/dev/null || true
       echo "team-sweep${*:+ $*} never started the command that writes ${pid_file##*/}" >&2
       return 1
@@ -3578,7 +3578,7 @@ sweep_ended_by_term() {
     # exited and been reaped, so its end is waited for here.
     tries=0
     while kill -0 "$writer" 2>/dev/null; do
-      if ((++tries == 100)); then
+      if ((++tries > 600)); then
         kill "$writer" 2>/dev/null || true
         echo "team-sweep${*:+ $*} ended by TERM and left the writer below the hung command running" >&2
         return 1

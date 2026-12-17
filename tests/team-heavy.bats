@@ -51,7 +51,8 @@ COSTS='' ADMITTED=''
 hold() {
   "$REPO_ROOT/bin/team-heavy" run --label "$1" -- bash -c '
     touch "$0/held"
-    until [[ -e $0/release ]]; do sleep 0.1; done
+    for _ in {1..600}; do [[ -e $0/release ]] && break; sleep 0.1; done
+    [[ -e $0/release ]] || { echo "hold: $0/release never appeared" >&2; exit 1; }
     echo "$1" >>"$0/order"' "$BATS_TEST_TMPDIR" "$1" >/dev/null 2>&1 3>&- &
   started
   wait_for "$BATS_TEST_TMPDIR/held"
@@ -416,7 +417,7 @@ stoppable() {
     AGENT_TEAM_TASK=$1 "$REPO_ROOT/bin/team-heavy" run --label "suite of $1" -- bash -c "$trap"'
       sleep 300 & echo $! >"$0/child"
       echo $$ >"$0/cmd"
-      while :; do sleep 0.1; done' "$BATS_TEST_TMPDIR" >/dev/null 2>"$BATS_TEST_TMPDIR/run.err" 3>&- || rc=$?
+      for _ in {1..6000}; do sleep 0.1; done' "$BATS_TEST_TMPDIR" >/dev/null 2>"$BATS_TEST_TMPDIR/run.err" 3>&- || rc=$?
     echo "$rc" >"$BATS_TEST_TMPDIR/run.rc"
   ) 3>&- &
   started
