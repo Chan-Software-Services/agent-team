@@ -27,6 +27,20 @@
 #               of an unquoted project,local in a flow list). Any other agent, or none (auto would pick whichever
 #               agent no-mistakes finds first), fails. Only those keys of the file are read (none
 #               holds a credential), and none of the rest printed.
+#               On either gate, the gate's agent command (opencode, claude) must be the very file
+#               the tool line checked (the same file, as nvm's link is) on both a login shell's
+#               PATH (the shell as no-mistakes finds it: $SHELL, else the user's entry, else bash,
+#               run with -l -i -c, bounded to 30 s (TEAM_DOCTOR_LOGIN_SECONDS, for the tests),
+#               which prints one marker line with its PATH, so an rc file that prints is
+#               ignored), which the daemon takes when it starts, and the
+#               PATH the running daemon logged at its start (the last "daemon environment ready"
+#               line of ~/.no-mistakes/logs/daemon.log). Another file, or none, fails, naming the
+#               shadow and its version; a shadow of the login shell's PATH (a curl-installed
+#               OpenCode in ~/.opencode/bin, first on PATH) is Daniel's to take off it, and one of
+#               the daemon's alone needs no-mistakes daemon restart once no gate runs, both fixes
+#               starting with Daniel, so the tools stage runs neither and --stage check lists them;
+#               the MacBook is checked for ~/.opencode/bin before its move. A login shell that
+#               does not answer, or a daemon that logged no start, warns.
 # shellcheck shell=bash
 # shellcheck disable=SC2154 # bin and scratch, the doctor's
 # reads state from: 030-tools.sh
@@ -67,6 +81,101 @@ gate_guarded() {
     | select((.matcher // "") as $m | $m == "" or $m == "*" or ($m | split("|") | any(. == "Bash")))
     | .hooks // [] | .[] | select(.type == "command") | .command // empty' "$1" 2>/dev/null)
   return 1
+}
+
+# The login shell as no-mistakes finds it (internal/shellenv): $SHELL, else the user's entry, else
+# bash; and the PATH it gives, from the marker line it prints, which an rc file's own output cannot
+# fake. Sets gate_shell, gate_login_ok (0 when it gave no marker within 30 s) and gate_login_path:
+# gate_login
+gate_login() {
+  local out='' line flags=(-l -c) detach=()
+  gate_shell=${SHELL:-}
+  if [[ -z $gate_shell ]]; then
+    case $(uname) in
+      Darwin) gate_shell=$(dscl . -read "/Users/$(id -un)" UserShell 2>/dev/null | awk '/UserShell/ { print $2 }') ;;
+      *) gate_shell=$(getent passwd "$(id -un)" 2>/dev/null | cut -d: -f7) ;;
+    esac
+    [[ -n $gate_shell ]] || gate_shell=bash
+  fi
+  case ${gate_shell##*/} in bash | zsh) flags=(-l -i -c) ;; esac
+  gate_login_ok=0 gate_login_path='' gate_seconds=${TEAM_DOCTOR_LOGIN_SECONDS:-30}
+  # setsid, where there is one, so an interactive shell finds no terminal to wait on.
+  ! command -v setsid >/dev/null || detach=(setsid)
+  out=$(bounded "$gate_seconds" "${detach[@]}" "$gate_shell" "${flags[@]}" 'printf "\nAGENT_TEAM_PATH=%s\n" "$PATH"' </dev/null 2>/dev/null) || true
+  while IFS= read -r line; do
+    [[ $line != AGENT_TEAM_PATH=* ]] || gate_login_ok=1 gate_login_path=${line#AGENT_TEAM_PATH=}
+  done <<<"$out"
+}
+
+# The PATH the running daemon logged at its start: the last line of its log with the message
+# "daemon environment ready", its path= value in slog's text form (bare, or double-quoted with \"
+# and \\ escaped). Sets gate_daemon_ok to 0 with no such line: gate_daemon
+gate_daemon() {
+  local log=$HOME/.no-mistakes/logs/daemon.log line='' rest
+  gate_daemon_ok=0 gate_daemon_path=''
+  [[ ! -f $log ]] || line=$(grep -F 'msg="daemon environment ready"' "$log" | tail -n1) || true
+  [[ $line == *' path='* ]] || return 0
+  rest=${line#* path=}
+  if [[ $rest == \"* ]]; then
+    [[ $rest =~ ^\"(([^\"\\]|\\.)*)\" ]] || return 0
+    rest=${BASH_REMATCH[1]}
+    rest=${rest//\\\"/\"}
+    rest=${rest//\\\\/\\}
+  else
+    rest=${rest%% *}
+  fi
+  gate_daemon_ok=1 gate_daemon_path=$rest
+}
+
+# The first line of <file> --version, or "no version": gate_version <file>
+gate_version() {
+  local out
+  out=$(bounded 30 "$1" --version 2>&1 </dev/null | head -n1) || true
+  echo "${out:-no version}"
+}
+
+# Reports the line and returns 0 when the gate's agent <agent> is not, on a login shell's PATH or
+# on the daemon's logged one, the file the tool <agent> line checked (command -v on the library's
+# PATH), or when either PATH is unknown; returns 1 when both find that file. Fails come before
+# warns, so an unanswering login shell hides no shadow the daemon's log shows: gate_agent_path
+# <agent>
+gate_agent_path() {
+  local agent=$1 checked login_found daemon_found why fix dir restart
+  checked=$(command -v "$agent" 2>/dev/null) || return 1
+  restart="Daniel or the coordinator runs no-mistakes daemon restart (never --force) once no gate runs"
+  gate_login
+  gate_daemon
+  login_found=$( (PATH=$gate_login_path; type -P "$agent") 2>/dev/null || true)
+  daemon_found=$( (PATH=$gate_daemon_path; type -P "$agent") 2>/dev/null || true)
+  if ((gate_login_ok)) && [[ -z $login_found || ! $login_found -ef $checked ]]; then
+    if [[ -n $login_found ]]; then
+      why="finds $(tilde "$login_found") ($(gate_version "$login_found")) before the $agent the tool $agent line checked, $(tilde "$checked")"
+      dir=$(tilde "${login_found%/*}")
+      fix="Daniel takes $dir off PATH: removes the line of their shell's rc file that puts it there (grep -n '$dir' ~/.bashrc or ~/.zshrc"
+      [[ $agent != opencode ]] || fix+="; OpenCode's own curl installer writes one under \"# opencode\""
+      fix+=")"
+      [[ $agent != opencode ]] || fix+=" and, for OpenCode's curl install, the directory ~/.opencode/bin"
+      fix+="; then no-mistakes daemon restart (never --force) once no gate runs"
+    else
+      why="finds no $agent, not the $agent the tool $agent line checked, $(tilde "$checked")"
+      fix="Daniel puts $(tilde "${checked%/*}") on the PATH their shell's rc file sets; then no-mistakes daemon restart (never --force) once no gate runs"
+    fi
+    report gate-agent FAIL "config.yaml runs the gate on $agent, but a login shell's PATH (${gate_shell##*/} -l) $why; the gate's daemon takes that PATH when it starts" "$fix"
+  elif ((gate_daemon_ok)) && [[ -z $daemon_found || ! $daemon_found -ef $checked ]]; then
+    if [[ -n $daemon_found ]]; then
+      why="finds $(tilde "$daemon_found") ($(gate_version "$daemon_found")) before $(tilde "$checked")"
+    else
+      why="finds no $agent, not $(tilde "$checked")"
+    fi
+    report gate-agent FAIL "config.yaml runs the gate on $agent, but the gate's daemon started with a PATH that $why, and keeps it until it restarts" "$restart"
+  elif ((!gate_login_ok)); then
+    report gate-agent WARN "config.yaml runs the gate on $agent, but a login shell (${gate_shell##*/} -l) did not answer within $gate_seconds s, so whether its PATH finds another $agent first is unknown" \
+      "run team-doctor again; if it hangs again, Daniel checks their shell's rc file"
+  elif ((!gate_daemon_ok)); then
+    report gate-agent WARN "config.yaml runs the gate on $agent, but the gate's daemon has logged no start (no \"daemon environment ready\" line in ~/.no-mistakes/logs/daemon.log), so the $agent its gate runs is unknown" "$restart"
+  else
+    return 1
+  fi
 }
 
 if [[ $agent == claude ]]; then
@@ -110,6 +219,8 @@ if [[ $agent == claude ]]; then
   elif ((gate_rc)); then
     report gate-agent FAIL "$(tilde "$gate_config")'s agent_args_override is in a form team-doctor does not read (a flow collection over several lines, a nested one, or a scalar)" \
       "Daniel writes its claude list as a block or a one-line flow sequence: $claude_args"
+  elif gate_agent_path claude; then
+    :
   elif ((${#gate_missing[@]} == 1 && ${#gate_settings[@]} == 0)); then
     gate_reason="config.yaml runs the gate on claude with --setting-sources $(printf '%s\n' "${gate_sources[@]}" | paste -sd ' ' -) and --strict-mcp-config, but its agent_args_override.claude has no --settings naming a file whose attribution.commit is empty, so the gate's own commits may carry an agent line, which team-merge refuses, and its agents run no command-guard, so they may kill or delete what is not their own"
     [[ -z $gate_stray ]] || gate_reason+=", and it has $gate_stray, which claude takes as an argument of its own (an unquoted project,local in a flow list is two items)"
@@ -130,7 +241,7 @@ if [[ $agent == claude ]]; then
     elif [[ -n $gate_stray ]]; then
       report gate-agent WARN "$gate_shown, but $gate_stray_reason" "$gate_quote"
     else
-      report gate-agent PASS "$gate_shown, and claude is installed"
+      report gate-agent PASS "$gate_shown, and claude is installed, and both a login shell's PATH and the daemon's find that claude"
     fi
   fi
 elif [[ ! -e $wrapper ]]; then
@@ -149,6 +260,8 @@ elif [[ $(awk -f "$bin/lib/gate-config.awk" "$gate_config") != "$wrapper" ]]; th
     "$tools, which sets $setting in ~/.no-mistakes/config.yaml, that key alone"
 elif [[ $agent == opencode && -z ${installed[node]:-} ]]; then
   report gate-agent FAIL "node is not installed, so the probe of the gate's command-guard plugin cannot run" "the tool node line's fix"
+elif [[ $agent == opencode ]] && gate_agent_path opencode; then
+  :
 elif [[ $agent == opencode ]]; then
   # The probe (bin/lib/opencode-probe.mjs): the installed wrapper on a fake loopback model, its
   # HOME's agent-team this checkout, must refuse a denied shell call through the plugin.
@@ -156,7 +269,7 @@ elif [[ $agent == opencode ]]; then
   gate_probe=$(bounded 120 node "$bin/lib/opencode-probe.mjs" "$wrapper" "$TEAM_CODE" "$scratch/opencode-probe" 90 2>&1) ||
     gate_probe_rc=$?
   if ((gate_probe_rc == 0)); then
-    report gate-agent PASS "config.yaml runs the gate on opencode through $(tilde "$wrapper"), the code's bin/lib/opencode-gate, opencode is installed, and its command-guard plugin refused a probe's denied shell call"
+    report gate-agent PASS "config.yaml runs the gate on opencode through $(tilde "$wrapper"), the code's bin/lib/opencode-gate, opencode is installed, and its command-guard plugin refused a probe's denied shell call, and both a login shell's PATH and the daemon's find that opencode"
   else
     ((gate_probe_rc != 124)) || gate_probe="it did not end within 120 s"
     report gate-agent FAIL "config.yaml runs the gate on opencode through $(tilde "$wrapper"), but a probe of its command-guard plugin on a fake model failed: $(grep -m1 . <<<"$gate_probe" || echo "it exited $gate_probe_rc and said nothing"), so the gate's agents may run unguarded" \

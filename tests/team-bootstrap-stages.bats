@@ -74,6 +74,24 @@ agent_path_override:
   assert_equal "$(stage_lines check | grep '^Daniel')" "Daniel 1: gate-agent: Daniel runs team-secrets restore in their own terminal (the secret no-mistakes-config), then $CODE_CHECKOUT/bin/team-bootstrap --stage tools sets agent_path_override: {opencode: $wrapper} in it (~/.no-mistakes/config.yaml is not there)"
 }
 
+@test "tools: a gate-agent line failing on a login shell's or the daemon's PATH is Daniel's or the coordinator's step, run as no command and listed by the check stage" {
+  tools_at arch
+  local shadow=$BATS_TEST_TMPDIR/curl-bin
+  fake_agent "$shadow/opencode" 1.18.30
+  local pass
+  for pass in login daemon; do
+    rm -f "$STUB_FIXTURES/login-path"
+    if [[ $pass == login ]]; then login_path "$shadow:$PATH"; else daemon_path "$shadow:$PATH"; fi
+    run_bin -0 team-bootstrap --stage tools --dry-run
+    assert_equal "$output" "tools: done: every tool is at its pin or above its minimum"
+    run_bin -0 team-bootstrap --stage tools
+    assert_equal "$output" "tools: done: every tool is at its pin or above its minimum"
+    run_bin -1 team-bootstrap --stage check
+    assert_contains "$(stage_lines check | grep '^Daniel')" "gate-agent: Daniel"
+    assert_contains "$(stage_lines check | grep '^Daniel')" "no-mistakes daemon restart (never --force) once no gate runs"
+  done
+}
+
 # rustup default <channel> logs its call and makes <channel> the default rustup toolchain list
 # shows, as rustup 1.28 on marks it: rust_default_sets <channel>
 rust_default_sets() {

@@ -146,6 +146,26 @@ EOF
   tool_stub opencode
   printf '[[ ${1:-} != run ]] || exec node %q "$@"\n' "$REPO_ROOT/tests/helpers/fake-opencode.mjs" >"$TOOL_ANSWERS/opencode.wrap.sh"
 
+  # Daniel's login shell, a stub under the test's directory ($SHELL), which prints the PATH the
+  # doctor has, or the one $STUB_FIXTURES/login-path holds (login_path), and the gate's daemon
+  # logging that PATH as its start (daemon_path), so both find the same fake agents as the library
+  # PATH does and no real rc file is read.
+  export SHELL=$BATS_TEST_TMPDIR/shell/bash
+  mkdir -p "${SHELL%/*}"
+  ln "$(shared login-shell <<'EOF2'
+#!/usr/bin/env bash
+[[ ! -f $STUB_FIXTURES/login-path ]] || PATH=$(<"$STUB_FIXTURES/login-path")
+noise() { [[ ! -f $STUB_FIXTURES/login-noise ]] || cat "$STUB_FIXTURES/login-noise"; }
+[[ ! -f $STUB_FIXTURES/login-decoy ]] || cat "$STUB_FIXTURES/login-decoy"
+noise
+[[ ! -f $STUB_FIXTURES/login-hang ]] || exec sleep 1000
+[[ -f $STUB_FIXTURES/login-silent ]] || bash -c "${@: -1}"
+noise
+EOF2
+)" "$SHELL"
+  ln "$SHELL" "${SHELL%/*}/zsh"
+  daemon_path "$PATH"
+
   # The team home's Claude config, installed here; the plugins with Discord off.
   mkdir -p "$TEAM_HOME/machine/claude/skills/tdd" "$HOME/.claude/skills"
   echo '{"model": "opus"}' >"$TEAM_HOME/machine/claude/settings.json"
@@ -299,6 +319,37 @@ EOF
   # And a good heartbeat run just ended, with its checkpoint and its read of the model windows.
   good_heartbeat_run
   good_usage_read
+}
+
+# fake_agent <file> <version>: an executable at <file> whose --version, and any other call, prints
+# <version>, as OpenCode 1 or another Claude Code that shadows the pinned agent does.
+fake_agent() {
+  mkdir -p "$(dirname "$1")"
+  ln "$(shared "fake-agent-${2//[^[:alnum:]]/_}" <<EOF
+#!/usr/bin/env bash
+echo '$2'
+EOF
+)" "$1"
+}
+
+# login_path <PATH>: Daniel's login shell (the stub of doctor_machine) prints <PATH> as its PATH;
+# its login-noise fixture's lines come before and after that and its login-decoy's before, login-silent leaves the marker out and
+# login-hang never ends.
+login_path() {
+  printf '%s' "$1" >"$STUB_FIXTURES/login-path"
+}
+
+# daemon_path <PATH>: the gate's daemon logged <PATH> as its environment at its last start, in
+# slog's text form: bare, or quoted with \" and \\ escaped when the value holds a space or a quote.
+daemon_path() {
+  local value=$1 log=$HOME/.no-mistakes/logs/daemon.log
+  mkdir -p "${log%/*}"
+  if [[ $value == *[[:space:]\"]* ]]; then
+    value=${value//\\/\\\\}
+    value=\"${value//\"/\\\"}\"
+  fi
+  printf '%s\n' 'time=2026-12-17T10:00:00.000Z level=INFO msg="daemon starting"' \
+    "time=2026-12-17T10:00:01.000Z level=INFO msg=\"daemon environment ready\" shell=$SHELL path=$value" >"$log"
 }
 
 # The attempt record a good team-quota usage read on home-pc leaves, just now: Fable's week at
