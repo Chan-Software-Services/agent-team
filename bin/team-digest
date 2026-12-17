@@ -7,12 +7,13 @@
 #        team-digest draft [--slot <HH:MM>]
 #        team-digest run
 #
-# The schedule is assistant/digest.json in the team home, {"zone": "<IANA zone>", "times":
-# ["HH:MM", ...]}: the zone an IANA name, such as Asia/Taipei, whose zoneinfo file
-# /usr/share/zoneinfo/<zone> is a regular file and whose name holds only letters, digits, _, -, +
-# and /; the times one to six distinct wall times of that zone, 00:00 to 23:59, in any order.
-# With no such file the digest is off. A file that breaks a rule is one line on stderr, exit 1:
-# "team-digest: assistant/digest.json: <field>: <why>", or "...: not a JSON object".
+# The schedule is assistant/digest.json in the team home, {"times": ["HH:MM", ...]}: one to six
+# distinct wall times, 00:00 to 23:59, in any order, of Daniel's zone. The zone is not in the file:
+# it is Daniel's zone, read through daniel_zone_strict (sops/zone.md has its rules; a "zone" key
+# left in the file is ignored). When the zone cannot be read the digest refuses, naming team zone's
+# own failure, and never runs on UTC. With no schedule file the digest is off. A file that breaks
+# a rule is one line on stderr, exit 1: "team-digest: assistant/digest.json: <field>: <why>", or
+# "...: not a JSON object"; an unreadable zone is "team-digest: team zone: <file>: <field>: <why>".
 #
 # A slot is one time of one day in the zone: its instant is that wall time converted to UTC by GNU
 # date under TZ=<zone>, never the machine's own zone or TZ. A wall time a clock change skips takes
@@ -125,26 +126,24 @@ NOW=${TEAM_DIGEST_NOW:-$(date +%s)}
 [[ $NOW =~ ^[0-9]+$ ]] || die "TEAM_DIGEST_NOW must be seconds since the epoch, not $NOW"
 
 # Read the schedule into ZONE and TIMES (sorted), or say the digest is off and return 1, or die
-# naming the rule the file breaks.
+# naming the rule the file breaks or why Daniel's zone cannot be read.
 read_schedule() {
   if [[ ! -f $SCHEDULE ]]; then
     echo "the digest is off: no $SCHEDULE"
     return 1
   fi
-  parse_schedule || die "assistant/digest.json: $PROBLEM"
+  parse_schedule || die "$PROBLEM"
 }
 
-# Read the schedule there is into ZONE and TIMES (sorted), or set PROBLEM to the rule it breaks
-# ("<field>: <why>") and fail.
+# Read the schedule there is into ZONE (Daniel's zone) and TIMES (sorted), or set PROBLEM to the
+# line to say, "assistant/digest.json: <field>: <why>" or "team zone: <why>", and fail. The times
+# are checked first, so a bad file is said as that file's.
 parse_schedule() {
   local checked
   PROBLEM=''
   checked=$(jq -r '
     def no_time: "times: \(tojson) is no time: a time is HH:MM from 00:00 to 23:59";
     if type != "object" then "not a JSON object"
-    elif (.zone | type) != "string" then "zone: missing or not a string"
-    elif (.zone | test("^[A-Za-z0-9_+/-]+$") | not)
-    then "zone: \(.zone | tojson) is no zone name: an IANA name holds only letters, digits, _, -, + and /"
     elif (.times | type) != "array" then "times: missing or not a list"
     elif (.times | length) < 1 or (.times | length) > 6
     then "times: \(.times | length) times, and the list takes 1 to 6"
@@ -153,15 +152,20 @@ parse_schedule() {
         | no_time) //
       (.times | group_by(.) | map(select(length > 1) | .[0]) | first
         | select(. != null) | "times: \(tojson) is listed twice") //
-      "ok \(.zone) \(.times | sort | join(" "))"
+      "ok \(.times | sort | join(" "))"
     end' "$SCHEDULE" 2>/dev/null) || checked="not a JSON object"
   if [[ $checked != "ok "* ]]; then
-    PROBLEM=$checked
+    PROBLEM="assistant/digest.json: $checked"
     return 1
   fi
-  read -r _ ZONE TIMES <<<"$checked"
+  read -r _ TIMES <<<"$checked"
+  if ! daniel_zone_strict; then
+    PROBLEM=$DANIEL_ZONE_WHY
+    return 1
+  fi
+  ZONE=$DANIEL_ZONE
   if [[ ! -f $ZONEINFO/$ZONE ]]; then
-    PROBLEM="zone: \"$ZONE\" has no zoneinfo file $ZONEINFO/$ZONE"
+    PROBLEM="team zone: $ZONE has no zoneinfo file $ZONEINFO/$ZONE"
     return 1
   fi
 }
@@ -590,7 +594,7 @@ run() {
     [[ $said_at =~ ^[0-9]+$ ]] || said_at=0
     ((NOW - said_at >= BAD_SAY_SECONDS || NOW < said_at)) || return 0
     echo "$NOW" >"$said"
-    die "assistant/digest.json: $PROBLEM"
+    die "$PROBLEM"
   fi
   rm -f "$said"
   scratch=$(team_mktemp -d)

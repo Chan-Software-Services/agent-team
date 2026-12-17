@@ -7,19 +7,20 @@ The heartbeat's `digest` step runs `team-digest run` on the lease holder every r
 
 ## The schedule
 
-- The schedule is one records file in the team home, `assistant/digest.json`: `{"zone": "Asia/Taipei", "times": ["06:00", "12:00", "18:00"]}`.
+- The schedule is one records file in the team home, `assistant/digest.json`: `{"times": ["06:00", "12:00", "18:00"]}`.
 - With no such file the digest is off, and `team-digest next` says "the digest is off: no <team home>/assistant/digest.json".
-- The zone is a name whose file `/usr/share/zoneinfo/<zone>` must exist, such as `Asia/Taipei`, never the machine's own zone, and the name holds only letters, digits, `_`, `-`, `+` and `/`, so an offset such as `+08:00` is refused.
+- The zone is Daniel's zone, read through `team zone`, never the machine's own; `sops/zone.md` has its rules and where Daniel changes it, and a `zone` key left in `assistant/digest.json` is ignored.
 - The times are one to six distinct wall times of that zone, `HH:MM` from 00:00 to 23:59, in any order.
 - A file that breaks a rule is one line, "team-digest: assistant/digest.json: <field>: <why>", and exit 1.
+- When Daniel's zone cannot be read, the digest refuses with one line naming `team zone`'s failure, "team-digest: team zone: zone.json: zone: <why>", and exit 1, and never runs on UTC (`sops/zone.md`).
 - Each slot's instant is its wall time in the zone, converted by GNU `date` under `TZ=<zone>`, so the machine's own `TZ` or `/etc/timezone` changes nothing.
 - A slot's label follows its place in the day: the first time "overnight progress", the last "before the night", any between "check-in", and a lone time "check-in".
 - A wall time a clock change skips takes the offset before the change, and one it repeats takes the first; `next` says either in the slot's line.
 
 ## Changing the schedule
 
-1. Daniel tells the assistant the zone or the times they want, in `#assistant`.
-2. The assistant edits `assistant/digest.json` on their word; the team home's checkpoint commits it.
+1. Daniel tells the assistant the times they want, in `#assistant`; a new zone is a change of Daniel's zone, which `sops/zone.md` says how to make.
+2. The assistant edits the times in `assistant/digest.json` on their word; the team home's checkpoint commits it.
 3. The assistant runs `team-digest next` and shows Daniel the lines, each slot in the zone and in UTC, such as `2026-11-25 06:00 Asia/Taipei = 2026-11-24 22:00 UTC (overnight progress)`, so they can check the times read as they meant.
 
 To turn the digest off, remove the file the same way.
@@ -78,7 +79,7 @@ Each run, in order:
 So a slot posts at most once across crashes and a lease handoff, and across a steal once its `posting` line reached origin, since a holder that steals the lease then finds it there and looks on Discord:
 
 - Missed: a slot more than 3 hours past is skipped, never posted, so a machine that was off all night posts one late digest, never three.
-- Duplicate: a slot with a `posted` line, or covered by a later `posted` line, is never posted, so a zone change in `assistant/digest.json` posts no twin of a slot it moves.
+- Duplicate: a slot with a `posted` line, or covered by a later `posted` line, is never posted, so a change of Daniel's zone posts no twin of a slot it moves.
 - A late digest's head says so: `... 08:59 Asia/Taipei (late: due 06:00)`.
 
 The step's log lines are in `~/.local/state/agent-team/heartbeat.log` as `digest: ...`, and 12 failed runs in a row are the `step-digest` alert.

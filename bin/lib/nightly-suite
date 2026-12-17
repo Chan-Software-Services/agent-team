@@ -20,8 +20,10 @@
 # step is what the heartbeat calls every five minutes, and runs only where run does. In turn:
 #   - it writes down as died each night with no end while no run holds the lock, once it has ended
 #     what that run left;
-#   - from 01:00 to 03:59 of the local time it starts the night's run, as --detach does, unless
-#     that date has a record or a run holds the lock;
+#   - from 01:00 to 03:59 of Daniel's zone (sops/zone.md) it starts the night's run, as --detach
+#     does, unless that date has a record or a run holds the lock. When the zone cannot be read it
+#     starts none, says team zone's failure on stderr, still files and checks, and fails; run
+#     refuses the same way, and neither ever takes UTC for the zone;
 #   - it files the newest night that ended other than stopped, if that one is not filed yet. It
 #     closes every item of the coordinator's list that starts "The MacBook's nightly suite", and
 #     after failed, not-run, timed-out or died adds one, so at most one stands: a `next` item, due
@@ -31,8 +33,8 @@
 #
 # status shows the latest night, or says that none is recorded; --json prints its record, or null.
 #
-# The record is ~/.local/state/agent-team/nightly-suite/<night>.json, the night being the machine's
-# local date when the run starts, with the run's output in <night>.log beside it. A run replaces an
+# The record is ~/.local/state/agent-team/nightly-suite/<night>.json, the night being the date in
+# Daniel's zone when the run starts (the one day key that follows it, sops/zone.md), with the run's output in <night>.log beside it. A run replaces an
 # earlier one of the same night, and removes the records and logs older than 14 nights. Its fields:
 #   schema        "nightly-suite/1"
 #   night         YYYY-MM-DD
@@ -118,8 +120,15 @@ now() {
   date -u -d "${TEAM_NIGHTLY_SUITE_NOW:-now}" +%FT%TZ
 }
 
+# The date in Daniel's zone (DANIEL_ZONE, which zone_or_die read), the night's key.
 tonight() {
-  date -d "$(now)" +%F
+  TZ=$DANIEL_ZONE date -d "$(now)" +%F
+}
+
+# Daniel's zone, from daniel_zone, or die naming team zone's failure: the window and the night's key
+# need the true zone, and run never takes UTC for it. Called where $DANIEL_ZONE is first used.
+zone_or_die() {
+  daniel_zone_strict || die "$DANIEL_ZONE_WHY"
 }
 
 lock_held() {
@@ -374,6 +383,7 @@ run() {
   *) usage_error "$USAGE" ;;
   esac
   holder_only
+  zone_or_die
   if ((detach)); then
     ! lock_held || refuse_second
     log=$NIGHTS/$(tonight).log
@@ -431,10 +441,10 @@ mark_died() (
   done
 )
 
-# Start tonight's run at a mark from 01:00 to 03:59 of the local time, unless that date has a
+# Start tonight's run at a mark from 01:00 to 03:59 of Daniel's zone, unless that date has a
 # record or a run holds the lock.
 start_tonight() {
-  case $(date -d "$(now)" +%H) in
+  case $(TZ=$DANIEL_ZONE date -d "$(now)" +%H) in
   01 | 02 | 03) ;;
   *) return 0 ;;
   esac
@@ -532,9 +542,17 @@ check_records() {
 step() {
   holder_only
   mark_died
-  start_tonight
+  # With no true zone there is no window to start in: say why, still file and check, and fail.
+  local refused=0
+  if daniel_zone_strict; then
+    start_tonight
+  else
+    echo "nightly-suite: $DANIEL_ZONE_WHY" >&2
+    refused=1
+  fi
   file_night
   check_records
+  ((refused == 0)) || return 1
 }
 
 status() {
