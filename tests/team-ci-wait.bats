@@ -722,6 +722,18 @@ team-ci-wait: every check passed on 9f8e7d6: test passed"
   assert_equal "$(stub_calls gh)" ""
 }
 
+@test "the hold's time is Daniel's wall time, and the UTC time with UTC after it when zone.json is bad" {
+  mkdir -p "$HOME/.local/state/agent-team"
+  echo '{"since": "2026-10-22T13:05:00Z", "posted": true}' >"$HOME/.local/state/agent-team/offline"
+  printf '{"zone": "Pacific/Kiritimati"}\n' >"$TEAM_HOME/zone.json"
+  run_bin team-ci-wait "$url"
+  assert_equal "$status" 75
+  assert_equal "$output" "team-ci-wait: GitHub is unreachable (since 03:05); the team is holding: commit locally, write handoff.md, report paused offline (a topic sends T<n> PAUSED offline), and wait."
+  printf 'not json\n' >"$TEAM_HOME/zone.json"
+  run_bin team-ci-wait "$url"
+  assert_equal "$output" "team-ci-wait: GitHub is unreachable (since 13:05 UTC); the team is holding: commit locally, write handoff.md, report paused offline (a topic sends T<n> PAUSED offline), and wait."
+}
+
 @test "a hold that starts during the wait ends it at the next look" {
   checks 0 "$(check test PENDING)"
   stub_script sleep <<EOF

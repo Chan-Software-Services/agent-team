@@ -557,11 +557,17 @@ repos/owner/proj/pulls/218 304"
   assert_equal "${output%% *}" rc=3
 }
 
-@test "gh_limit_text words each limit in local time, and gh_limited names the limit standing for a resource" {
+@test "gh_limit_text words each limit in Daniel's zone, the UTC time with UTC after it when zone.json is bad, and gh_limited names the limit standing for a resource" {
   api gh_limit_text 1795002420 core primary
   assert_equal "${lines[0]}" "GitHub's API rate limit for core requests is used up until 11:47, when it resets; this is no outage"
+  # Daniel's zone, 14 hours off this machine's UTC, never the machine's TZ.
+  printf '{"zone": "Pacific/Kiritimati"}\n' >"$TEAM_HOME/zone.json"
   TZ=XST+8 api gh_limit_text 1795002420 graphql primary
-  assert_equal "${lines[0]}" "GitHub's API rate limit for GraphQL points is used up until 03:47, when it resets; this is no outage"
+  assert_equal "${lines[0]}" "GitHub's API rate limit for GraphQL points is used up until 01:47, when it resets; this is no outage"
+  printf 'not json\n' >"$TEAM_HOME/zone.json"
+  TZ=XST+8 api gh_limit_text 1795002420 graphql primary
+  assert_equal "${lines[0]}" "GitHub's API rate limit for GraphQL points is used up until 11:47 UTC, when it resets; this is no outage"
+  rm "$TEAM_HOME/zone.json"
   api gh_limit_text 1795002420 all secondary
   assert_equal "${lines[0]}" "GitHub's secondary rate limit holds the team's requests until 11:47; this is no outage"
   mkdir -p "$state"
@@ -570,4 +576,21 @@ repos/owner/proj/pulls/218 304"
   assert_equal "$output" "rc=1 status= until= resource= kind="
   api gh_limited core graphql
   assert_equal "${lines[0]}" $(($(now) + 60))
+}
+
+# ledger_push's skip while the team holds offline says since when in Daniel's zone, the UTC time
+# with UTC after it when zone.json is bad.
+@test "ledger_push says since when GitHub is unreachable in Daniel's zone, and in UTC with UTC after it when zone.json is bad" {
+  guard_sandbox
+  git -C "${TEAM_HOME:?}" init -q 2>/dev/null
+  git -C "${TEAM_HOME:?}" remote add origin http://127.0.0.1:9/agent-team.git
+  mkdir -p "$HOME/.local/state/agent-team"
+  echo '{"since": "2026-10-22T14:00:00Z"}' >"$HOME/.local/state/agent-team/offline"
+  printf '{"zone": "Pacific/Kiritimati"}\n' >"$TEAM_HOME/zone.json"
+  run --separate-stderr bash -c 'source "$1/bin/lib/team.sh"; LEDGER_PUSH_DUE=1; ledger_push' _ "$REPO_ROOT"
+  assert_equal "$status $output" "0 "
+  assert_equal "$stderr" "_: the ledger is not on origin yet (GitHub is unreachable since 04:00, and the team is holding); the next checkpoint pushes it"
+  printf 'not json\n' >"$TEAM_HOME/zone.json"
+  run --separate-stderr bash -c 'source "$1/bin/lib/team.sh"; LEDGER_PUSH_DUE=1; ledger_push' _ "$REPO_ROOT"
+  assert_equal "$stderr" "_: the ledger is not on origin yet (GitHub is unreachable since 14:00 UTC, and the team is holding); the next checkpoint pushes it"
 }

@@ -33,8 +33,8 @@ setup() {
   discord_stub
   # GitHub's answers: its rate_limit reading of the planned budgets, and nothing else.
   github_heartbeat_stub
-  # The posts' times are this machine's local time: a zone off UTC by a half hour shows it.
-  export TZ=Asia/Kolkata
+  # The posts' times are Daniel's wall time, a zone 14 hours off this machine's UTC.
+  printf '{"zone": "Pacific/Kiritimati"}\n' >"$TEAM_HOME/zone.json"
   export TEAM_TIMERS_RUN_SECONDS=120
   now=$(github_now)
   reset=$((now + 1800))
@@ -62,7 +62,7 @@ github_texts() {
 
 # An epoch time as the notice keys write it, and as the posts show it.
 utc() { date -u -d "@$1" +%Y-%m-%dT%H:%M:%SZ; }
-local_clock() { date -d "@$1" +%H:%M; }
+local_clock() { TZ=Pacific/Kiritimati date -d "@$1" +%H:%M; }
 
 # One line of the reader's call log: logged <seconds before now> <by> <for or ""> <resource>
 # [<counted>], in the day's file of its time, as bin/lib/github-api.sh's gh_log writes it, in
@@ -127,6 +127,14 @@ gh_calls() {
   run_bin -0 team-timers run
   assert_equal "$(github_texts)" "$text"
   assert_equal "$(alerts_posted)" ""
+}
+
+@test "a bad zone.json shows the reset time in UTC, with UTC after it" {
+  printf 'not json\n' >"$TEAM_HOME/zone.json"
+  github_budget core 5000 3600 "$reset"
+  logged 200 team-ci-run "owner/proj fix/a" core
+  run_bin -0 team-timers run
+  assert_equal "$(github_texts)" "GitHub's API: core requests at 72% of 5,000 for the hour, past 70%; it resets at $(TZ=UTC date -d "@$reset" +%H:%M) UTC. Most: team-ci-run 1 (1); 3,599 not logged (workers' own gh and other scripts)."
 }
 
 @test "past 90% in the same window replaces the 70% notice, a lower reading after changes nothing, and the reset closes it" {

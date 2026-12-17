@@ -318,8 +318,8 @@
 #                     for the hour, past 70%; it resets at 07:27. Most: team-ci-wait 1,830 (9),
 #                     team-ci-run 240 (3), team-next 40 (2); 1,100 not logged (workers' own gh and
 #                     other scripts)." ("GitHub's API on the worker login <name>: ..." for the
-#                     worker login's; "GraphQL points" for graphql; the reset in this machine's
-#                     local time; the top three of that login's call log's counted requests of the
+#                     worker login's; "GraphQL points" for graphql; the reset in Daniel's
+#                     zone; the top three of that login's call log's counted requests of the
 #                     hour by the command that sent them, each with its subjects counted in
 #                     brackets, as gh_spenders gives them; and the use no log accounts for, left
 #                     out when 0, "Daniel's own gh and other scripts" for the owner login's while
@@ -445,7 +445,7 @@
 #            sweep and the capacity step claude too), and the reading counts the team's stacks as
 #            other programs without it: run enable again once it is there. A run that finds another
 #            still going skips. Posts go through teamd's door (team notice judge); times in
-#            them are this machine's local time. On macOS, inside the old job (TEAM_HEARTBEAT_JOB is agent-team.heartbeat) with
+#            them are Daniel's zone (bin/lib/team.sh's daniel_zone; " UTC" after one when it cannot be read). On macOS, inside the old job (TEAM_HEARTBEAT_JOB is agent-team.heartbeat) with
 #            its plist gone, enable or disable left the job loaded: a run that starts so says
 #            "team-timers: the heartbeat was disabled, so this run unloads its job and does nothing
 #            else" on stderr, boots its job out and exits 0, before the lock or any step, with no
@@ -881,7 +881,7 @@ health_view() {
   [[ ! -f $health ]] || raw=(--rawfile raw "$health")
   [[ ! -f $state/lease.json ]] || lease=$(jq -c 'objects' "$state/lease.json" 2>/dev/null) || lease=''
   [[ ! -e $state/fenced ]] || fenced=true
-  jq -n -L "$TEAM_LIB" "${raw[@]}" --argjson lease "${lease:-null}" --argjson fenced "$fenced" --arg machine "$1" \
+  TZ=$DANIEL_ZONE DANIEL_ZONE_FALLBACK=${DANIEL_ZONE_FALLBACK:-} jq -n -L "$TEAM_LIB" "${raw[@]}" --argjson lease "${lease:-null}" --argjson fenced "$fenced" --arg machine "$1" \
     --argjson seams "$(health_seams)" \
     'include "health"; health_view($raw; $lease; $fenced; $machine; now; health_limits($seams))'
 }
@@ -1188,9 +1188,10 @@ outage_text() {
   printf 'GitHub unreachable since %s on %s; holding the team' "$(clock "$1")" "$machine"
 }
 
-# A UTC time as this machine's local hours and minutes, or "an unknown time": clock <time>
+# A UTC time as hours and minutes in Daniel's zone (" UTC" after it on the fallback), or "an
+# unknown time": clock <time>
 clock() {
-  date -d "$1" +%H:%M 2>/dev/null || echo "an unknown time"
+  daniel_clock "$1" || echo "an unknown time"
 }
 
 # What the back post says of the tasks: those with a live worker (T<n>-<role>) resume, from a
@@ -1222,7 +1223,7 @@ alerts_step() {
   [[ -f $health && -f $state/lease.json ]] || return 0
   lease=$(jq -c 'objects' "$state/lease.json" 2>/dev/null) || lease=''
   [[ ! -e $state/fenced ]] || fenced=true
-  if ! wanted=$(jq -c -n -L "$TEAM_LIB" --rawfile health "$health" --argjson lease "${lease:-null}" --argjson fenced "$fenced" \
+  if ! wanted=$(TZ=$DANIEL_ZONE DANIEL_ZONE_FALLBACK=${DANIEL_ZONE_FALLBACK:-} jq -c -n -L "$TEAM_LIB" --rawfile health "$health" --argjson lease "${lease:-null}" --argjson fenced "$fenced" \
     --arg machine "$machine" --argjson seams "$(health_seams)" '
       include "health";
       $health | try fromjson catch null | health_alert_wanted($lease; $fenced; $machine; now; health_limits($seams))' 2>"$err"); then
@@ -1458,7 +1459,7 @@ crossing_log() {
 # The GitHub notices, from each login's gh api rate_limit core and graphql ($readings, each {login
 # (owner or worker), account (the worker login's name, empty for the owner's), unlogged (what the
 # use no log accounts for is), resource, limit, used, reset (epoch seconds), reset_text (the reset
-# in this machine's local time), spenders (bin/lib/github-api.sh's gh_spenders of its hour, from its
+# in Daniel's zone), spenders (bin/lib/github-api.sh's gh_spenders of its hour, from its
 # login's log)}), the standing github notices (the input's notices, as team notice list --json shows
 # them) and now ($clock, epoch seconds), judged as the quota notices are: each login's resource at
 # or past 70% or 90% of its limit wants a notice of its highest threshold crossed, keyed
@@ -1540,7 +1541,7 @@ github_step() {
       fi
       readings=$(jq -c --arg login "$on_login" --arg account "$account" --arg unlogged "$unlogged" --arg r "$resource" \
         --argjson limit "$limit" --argjson used "$used" --argjson reset "$reset" \
-        --arg at "$(date -d "@$reset" +%H:%M)" --argjson spenders "$spenders" \
+        --arg at "$(daniel_clock "@$reset")" --argjson spenders "$spenders" \
         '. + [{login: $login, account: (if $login == "worker" then $account else "" end), unlogged: $unlogged, resource: $r,
           limit: $limit, used: $used, reset: $reset, reset_text: $at, spenders: $spenders}]' <<<"$readings")
     done
@@ -2145,6 +2146,8 @@ watch() {
   done
 }
 
+# The times of the posts and alerts are Daniel's zone, read once here since a $(...) loses the answer.
+[[ $command == @(enable|disable) ]] || daniel_zone >/dev/null
 case $command in
   enable)
     mgr=$(manager) || exit 1
