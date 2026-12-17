@@ -544,6 +544,20 @@ secret_ids() {
   jq -r '.secrets[] | select(.enabled != false) | .id' "$BATS_TEST_DIRNAME/fixtures/secrets.json"
 }
 
+# This machine's zone, as the zone line reads it: the stubbed timedatectl answers <zone> to
+# show -p Timezone --value (and "no" to any other question, as doctor_machine stubs it), and
+# /etc/localtime under TEAM_SYSTEM_ROOT is a link into a zoneinfo/ directory at <zone>, as macOS
+# keeps it: machine_zone <zone>
+machine_zone() {
+  printf '%s\n' "$1" >"$STUB_FIXTURES/timezone"
+  stub_script timedatectl <<'STUB'
+if [[ $* == 'show -p Timezone --value' ]]; then echo "$(<"$STUB_FIXTURES/timezone")"; else echo no; fi
+STUB
+  mkdir -p "$TEAM_SYSTEM_ROOT/etc"
+  rm -f "$TEAM_SYSTEM_ROOT/etc/localtime"
+  ln -s "/var/db/timezone/zoneinfo/$1" "$TEAM_SYSTEM_ROOT/etc/localtime"
+}
+
 # The doctor runs only the checks <file>... of bin/lib/doctor.d/ ("040-docker.sh") and those they
 # read state from, for the rest of the test (its TEAM_DOCTOR_CHECKS seam): for a test that asserts
 # only their lines, so it pays for those checks and not the whole doctor; a run whose assertion
