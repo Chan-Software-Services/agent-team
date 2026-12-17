@@ -792,6 +792,7 @@ A door attests only what its own kind can read back, and never grants ([Authorit
 An `ask` and a `team_ask` check the question's `Consult:` lines before anything is posted (`teamd`'s `ask_consults`, over `team_model::consult::check`): the writer hands the check its replayed `consulted` and `consult-cited` lines (`consults::Change::Evidence`), `teamd` reads the record files raw and, for a plan ask, the modification times of the plan's files, and any problem refuses the ask with all of them and appends nothing.
 An ask that passes attaches each cited record file once after the `--attach` files and logs a `consult-cited` line for each citation in the batch with `asked` (a `team_ask`'s after its settle); the door sends a `.md` record of UTF-8 text as `text/markdown`, which it sends of no other attachment.
 The check and the append are not one step, so two asks that cite one record for two labels at once could both pass; the next ask to cite it sees both and refuses.
+`team proof check` judges a proof doc by `team_model::proof`, its shape and the newest recorded audit bound to its bytes (the fixed claim naming its path and blob, and the proof quoted whole, as `team proof packet` writes the packet), reading the task's consults through `consult_list`, so the merge gate in `bin/lib/team.sh` (`proof_check`) asks `teamd` nothing new (T895 d2).
 
 Transport is HTTP and JSON with Server-Sent Events over a Unix socket, with a token per client.
 The API is versioned from its first release (`/v1`), and its generated schema, `crates/team-api/api-v1.schema.json`, is what a check holds against a breaking change: every version `dev` published that the checkout is built on is compared with the generator's output.
@@ -1786,5 +1787,9 @@ An id is a hand-off or a task of the team home, with the answer's own label wher
 | T815 | The workspace's lints deny every panic they can see outside a test, indexing, slicing and `unreachable!` included, and a release build panics on an arithmetic overflow | - | [Crates and their rules](#crates-and-their-rules) |
 | T830 Q1 | The consultant's definition and the consult skill are code, under `claude/`, which `team-config apply` installs with `models.toml`'s model | - | [ADR 2026-12-15-a-recommendation-reaches-daniel-only-with-a-consult](adr/2026-12-15-a-recommendation-reaches-daniel-only-with-a-consult.md) |
 | T895 d1 | A task's path is one row of the lifecycle table, and every reader of a path reads that row | - | [The machines](#the-machines) |
+| T895 d2 | A proof doc is judged by `team_model::proof`, and the merge gate reads its audit through the existing `consult_list` verb | - | [Ports and adapters](#ports-and-adapters) |
+| T895 Q1 | Each proof is a file under the project's `docs/proofs/`, in its own repository | - | [ADR 2026-12-17-an-optimize-task-ends-in-an-audited-written-proof](adr/2026-12-17-an-optimize-task-ends-in-an-audited-written-proof.md) |
+| T895 Q2 | An optimize proof's audit is a consult bound to the proof's blob, and only a fixed claim with the proof quoted whole counts | - | [ADR 2026-12-17-an-optimize-task-ends-in-an-audited-written-proof](adr/2026-12-17-an-optimize-task-ends-in-an-audited-written-proof.md) |
+| T895 Q3 | An optimize task opens only on a message of Daniel's, read back from Discord | - | [ADR 2026-12-17-an-optimize-task-ends-in-an-audited-written-proof](adr/2026-12-17-an-optimize-task-ends-in-an-audited-written-proof.md) |
 
 <!-- /data: decisions -->
