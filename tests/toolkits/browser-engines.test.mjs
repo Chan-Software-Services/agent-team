@@ -14,7 +14,7 @@
 // steps, Firefox signed in by its own steps and WebKit's Secure cookie line, the blocked navigation,
 // each usage refusal before any browser starts (the browsers path is empty, so a command that went
 // on would say "unavailable"), a selector that matches nothing and a text that never shows, the
-// missing build, the call limit and a SIGINT or SIGTERM with no browser process or profile left, a redirect off localhost, a stale tile removed, and a typed
+// missing build, the call limit with no browser process left and a SIGINT or SIGTERM with no browser process or profile left, a redirect off localhost, a stale tile removed, and a typed
 // text kept out of a failure line.
 // And the skill's side (ticket 02): every engine-tile.mjs line SKILL.md names runs as written through
 // bash with CLAUDE_SKILL_DIR set and its placeholders filled, in each engine; each token figure of
@@ -144,7 +144,8 @@ function carrying(mark) {
 }
 
 // A call that is sent `signals` (each after `gap` ms, the first once the browser is up): its
-// { status, signal, stderr } and the TMPDIR it ran in.
+// { status, signal, stderr }, the pids still carrying its mark, and the playwright entries left in
+// the TMPDIR it ran in.
 async function signalled(t, engine, signals, gap) {
   const mark = `ENGINE_TILE_MARK_${process.pid}_${engine}_signal`;
   const own = tempDir("engine-tile-signal-tmp");

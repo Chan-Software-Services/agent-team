@@ -22,10 +22,10 @@
 // The first step must be a --goto and the last a --wait, so no tile is taken before the state's own
 // text shows. A call is a fresh headless browser and context with the localhost guard on it (a
 // navigation off localhost is blocked and the page stays; a redirect off localhost is not blocked,
-// so its request reaches that server, and the step then fails with `the page left localhost for
-// <url>`), signed in by its own steps when the state needs it, closed before the command ends: on
-// success, failure, the limit and SIGINT or SIGTERM (a second signal ends it at once, the browser
-// killed by the exit).
+// so its request reaches that server; a --goto so redirected then fails with `the page left
+// localhost for <url>`, and no tile is written of a page off localhost), signed in by its own
+// steps when the state needs it, closed before the command ends: on success, failure, the limit
+// and SIGINT or SIGTERM (a second signal ends it at once, the browser killed by the exit).
 // Once the usage checks pass, a file already at --out is removed, so a failed rerun leaves no tile
 // of an earlier call. After the last step it waits for document.fonts.ready (10 s) and writes the
 // viewport (never the full page), animations off and the caret hidden.
