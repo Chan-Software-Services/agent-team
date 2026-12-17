@@ -2710,7 +2710,7 @@ zizmor_problems() {
 # What breaks the jq rule in the CI workflow <ci>, one per line, then "checked" and the ids of the
 # jobs it holds to it: ci_jq_problems <ci> <tools.lock>
 ci_jq_problems() {
-  local ci=$1 floor id jobs sha='' block checked=()
+  local ci=$1 floor id jobs sha='' block runs checked=()
   floor=$(jq -r '.tools[] | select(.name == "jq") | .min' "$2")
   # Each Linux job that names tests/run bats or tests/run toolkits anywhere but in a comment or a
   # line that lists (--list), a run: | block's lines included, by any job id GitHub takes.
@@ -2719,7 +2719,8 @@ ci_jq_problems() {
     block=$(sed -n '/^jobs:$/,$p' "$ci" | sed -n "/^  $id:\$/,/^  [A-Za-z0-9_-]*:\$/p" | sed '1!{/^  [A-Za-z0-9_-]*:$/d}' | grep -v '^ *#')
     grep -qx '    runs-on: ubuntu-.*' <<<"$block" || continue
     # A job that only lists the files it would run (tests/run bats ... --list) runs none.
-    grep -v -e '--list' <<<"$block" | grep -qE 'tests/run (bats|toolkits)' || continue
+    runs=$(grep -v -e '--list' <<<"$block" || true)
+    grep -qE 'tests/run (bats|toolkits)' <<<"$runs" || continue
     checked+=("$id")
     [[ $(sed -n 's/^      JQ_VERSION: //p' <<<"$block") == "$floor" ]] || echo "$id: JQ_VERSION is not tools.lock's jq floor $floor"
     # A job that builds jq from its release source (future-clock, for the clock shim) pins the
@@ -3006,7 +3007,7 @@ ci_needed() {
 # make executable and name by TEAM_TEAMD, TEAM_CLI and TEAM_DOOR_DISCORD before they run bats, so
 # tests/helpers/common.bash builds nothing.
 @test "the teamd job builds teamd, team and door-discord once for every bats job, which runs them as TEAM_TEAMD, TEAM_CLI and TEAM_DOOR_DISCORD" {
-  local ci=$REPO_ROOT/.github/workflows/ci.yml block id job
+  local ci=$REPO_ROOT/.github/workflows/ci.yml block id job runs
   job_block() { sed -n "/^jobs:\$/,\$p" "$ci" | sed -n "/^  $1:\$/,/^  [a-z_-]*:\$/p" | sed '$d' | grep -v '^ *#'; }
   block=$(job_block teamd)
   grep -qx '    runs-on: ubuntu-24.04' <<<"$block"
@@ -3024,7 +3025,8 @@ ci_needed() {
   while read -r id; do
     job=$(job_block "$id")
     # A job that only lists the files it would run (--list) runs none.
-    grep -v -e '--list' <<<"$job" | grep -q 'tests/run bats' || continue
+    runs=$(grep -v -e '--list' <<<"$job" || true)
+    grep -q 'tests/run bats' <<<"$runs" || continue
     grep -qxE '    needs: (teamd|\[.*\bteamd\b.*\])' <<<"$job" || { echo "$id runs bats without needing teamd" >&2; return 1; }
     grep -qxF '          name: teamd' <<<"$job" || { echo "$id downloads no teamd" >&2; return 1; }
     grep -qxF '          path: target/release' <<<"$job"
@@ -3744,7 +3746,7 @@ CASES
 # A hung job ends long before GitHub's 6-hour default, and one that runs bats outlives tests/run's
 # file limit, so tests/run names the hung file before the job dies.
 @test "every CI job sets a whole-number timeout-minutes, above tests/run's file limit wherever it runs bats" {
-  local ci=$REPO_ROOT/.github/workflows/ci.yml file_limit id ids limits
+  local ci=$REPO_ROOT/.github/workflows/ci.yml file_limit id ids limits runs
   job_block() { sed -n "/^jobs:\$/,\$p" "$ci" | sed -n "/^  $1:\$/,/^  [a-z_-]*:\$/p" | sed '$d'; }
   file_limit=$(sed -n 's/.*file_minutes=\${TESTS_FILE_MINUTES:-\([0-9]*\)}.*/\1/p' "$REPO_ROOT/tests/run")
   [[ $file_limit =~ ^[1-9][0-9]*$ ]] || { echo "tests/run names no default file limit" >&2; return 1; }
@@ -3754,7 +3756,8 @@ CASES
     limits=$(job_block "$id" | sed -n 's/^    timeout-minutes: \(.*\)$/\1/p')
     [[ $limits =~ ^[1-9][0-9]*$ ]] || { echo "$id sets no one whole-number timeout-minutes: '$limits'" >&2; return 1; }
     # A job that only lists the files it would run (--list) runs none.
-    if job_block "$id" | grep -v -e '^ *#' -e '--list' | grep -q 'tests/run bats'; then
+    runs=$(job_block "$id" | grep -v -e '^ *#' -e '--list' || true)
+    if grep -q 'tests/run bats' <<<"$runs"; then
       ((limits > file_limit)) || { echo "$id runs bats with a $limits-minute limit, not above tests/run's $file_limit" >&2; return 1; }
     fi
   done
