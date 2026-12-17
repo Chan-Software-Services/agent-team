@@ -483,12 +483,15 @@ fi
 # Write the page to <file> through a temporary file in <dir>, renamed over <file> once whole, and
 # set size to the page's "<width> <height>" in CSS pixels: write_page <file> <dir>
 write_page() {
-  local title digest tmp
+  local title digest tmp as_of
   title=$(jq -r 'map(select(.event == "opened")) | last | .title // "" | tostring' <<<"$events")
   digest=$(tickets_digest <<<"$rest")
   tmp=$(team_mktemp "$2/.${1##*/}.XXXXXX")
+  # The "As of" time is Daniel's zone, with no zone named, and " UTC" after it only when the zone could not be read.
+  daniel_zone >/dev/null
+  as_of=$(TZ=$DANIEL_ZONE date '+%Y-%m-%d %H:%M')${DANIEL_ZONE_FALLBACK:+ UTC}
   size=$(python3 -I "$TEAM_LIB/ticket_graph.py" --task "$task" --title "$title" \
-    --as-of "$(date -u '+%Y-%m-%d %H:%M')" --digest "$digest" --out "$tmp" <<<"$rest") ||
+    --as-of "$as_of" --digest "$digest" --out "$tmp" <<<"$rest") ||
     die "could not draw $task's tickets"
   mv -f -- "$tmp" "$1"
 }

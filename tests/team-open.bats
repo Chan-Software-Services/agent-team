@@ -76,6 +76,24 @@ advance_origin() {
   run_bin -0 team-log --check
 }
 
+# Daniel's zone: the plan's date is the day there. +14 and -11 are 25 hours apart, so their dates always differ and the machine's (UTC) is at most one of them.
+@test "the plan's date is the day in Daniel's zone, and UTC's when zone.json is bad" {
+  local plan1=$TEAM_HOME/tasks/T1/plan.md plan2=$TEAM_HOME/tasks/T2/plan.md plan3=$TEAM_HOME/tasks/T3/plan.md
+  local east west
+  printf '{"zone": "Pacific/Kiritimati"}\n' >"$TEAM_HOME/zone.json"
+  east=$(TZ=Pacific/Kiritimati date +%F)
+  run_bin -0 team-open proj bug fix one "First"
+  assert_equal "$(sed -n 3p "$plan1")" "High-level plan, by the coordinator, $east."
+  printf '{"zone": "Pacific/Pago_Pago"}\n' >"$TEAM_HOME/zone.json"
+  west=$(TZ=Pacific/Pago_Pago date +%F)
+  run_bin -0 team-open proj bug fix two "Second"
+  assert_equal "$(sed -n 3p "$plan2")" "High-level plan, by the coordinator, $west."
+  [[ $east != "$west" ]]
+  printf 'not json\n' >"$TEAM_HOME/zone.json"
+  run_bin -0 team-open proj bug fix three "Third"
+  assert_equal "$(sed -n 3p "$plan3")" "High-level plan, by the coordinator, $(date -u +%F)."
+}
+
 @test "the plan is written from the template with the task's facts" {
   run_bin -0 team-open proj bug fix sign-in-limit "Rate-limit sign-in & codes"
   local plan=$TEAM_HOME/tasks/T1/plan.md

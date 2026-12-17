@@ -252,6 +252,27 @@ costs() {
   jq -c '[.kind, .peak_bytes, .cpu_seconds]' "$COSTS"
 }
 
+# Daniel's zone: the holder line's time is his wall time with his zone's offset, UTC's on a bad zone.json.
+@test "the holder line's time is the wall time in Daniel's zone, and UTC's when zone.json is bad" {
+  local epoch at
+  printf '{"zone": "Pacific/Kiritimati"}\n' >"$TEAM_HOME/zone.json"
+  epoch=$(date +%s)
+  hold first
+  run_bin -0 team-heavy status
+  [[ $output =~ ^held\ by\ first\ \(pid\ [0-9]+\)\ since\ ([0-9-]{10}\ [0-9:]{8})\ \+1400$ ]]
+  # Read back at the zone's offset, the time is that of the run.
+  at=$(date -d "${BASH_REMATCH[1]} +1400" +%s)
+  ((at >= epoch && at <= $(date +%s)))
+  touch "$BATS_TEST_TMPDIR/release"
+  wait_background
+  rm "$BATS_TEST_TMPDIR/held" "$BATS_TEST_TMPDIR/release"
+
+  printf 'not json\n' >"$TEAM_HOME/zone.json"
+  hold second
+  run_bin -0 team-heavy status
+  [[ $output =~ ^held\ by\ second\ \(pid\ [0-9]+\)\ since\ [0-9-]{10}\ [0-9:]{8}\ \+0000$ ]]
+}
+
 @test "the holder line names the task when AGENT_TEAM_TASK is set, and a holder of Conventioner's form is still a holder" {
   AGENT_TEAM_TASK=T7 hold first
   run_bin -0 team-heavy status
