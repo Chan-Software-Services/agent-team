@@ -89,7 +89,7 @@ cargo build --release --locked --bin team" >&2
   fi
 fi
 
-checks=$TEAM_LIB/../../tests
+checks=$TEAM_CODE/tests
 [[ -x $checks/guard-paths && -x $checks/bound-kills ]] || exit "$refused"
 # shellcheck source=bin/lib/shell-files.sh
 source "$TEAM_LIB/shell-files.sh"

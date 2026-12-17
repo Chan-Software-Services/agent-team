@@ -448,7 +448,7 @@ set -euo pipefail
 source "$(dirname "${BASH_SOURCE[0]}")/lib/team.sh" "$@"
 why=$(worker_refusal "" "runs no team-load-check") && die "$why"
 
-home=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
+home=$TEAM_CODE
 # The read session's launcher, or the one TEAM_ASSISTANT_READ names (the tests' seam).
 read_launcher=${TEAM_ASSISTANT_READ:-$home/bin/claude-assistant-read}
 usage="usage: team-load-check [--codegraph] [--toolkit <name>]... | team-load-check --context [--codegraph] [--role <role>] [--toolkit <name>]... | team-load-check --probe [--role <role>] | team-load-check --startup [--role <role>] [--at <checkout>] | team-load-check --role ops --worktree <path> --request <link> --toolkit <name>... | team-load-check --role assistant-read --request <link> --toolkit <name>..."

@@ -281,7 +281,7 @@ build_reason() {
 
 # The code checkout this script is in.
 code_dir() {
-  cd "$TEAM_LIB/../.." && pwd
+  printf '%s\n' "$TEAM_CODE"
 }
 
 run_night() {

@@ -382,7 +382,8 @@ code_follow() {
   local due_base='' dir
   [[ ${TEAM_MERGE_CODE_PID:-} == "$$" && -z ${holds:-} && -z $code_followed ]] || return 0
   code_followed=1
-  # The task's lock goes first, if this run still holds it, so it does not count itself landing.
+  # The task's lock goes first, if this run still holds it, so the follow's wait and build hold
+  # back no other run of the task.
   if [[ -n ${lock_fd:-} ]]; then
     exec {lock_fd}>&-
     lock_fd=''
