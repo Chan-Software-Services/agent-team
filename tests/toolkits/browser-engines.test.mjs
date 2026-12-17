@@ -188,6 +188,7 @@ describe("engine-tile", () => {
       ["an unknown flag", [...good, "--hover", "a"], "engine-tile: unknown flag --hover"],
       ["a stray argument", [...good, "stray"], `engine-tile: unexpected argument "stray"`],
       ["a flag with no value", [...good, "--press"], "engine-tile: --press needs a value"],
+      ["a step with an empty value", replace("--wait", ""), "engine-tile: --wait needs a value that is not empty"],
     ];
     for (const [name, args, expected] of cases) {
       test(`${name} exits 2 before any browser starts, with nothing printed`, async (t) => {
