@@ -59,10 +59,13 @@ fn file(platform: &dyn Platform, name: &str) -> Result<Option<String>, String> {
             .map(Some)
             .map_err(|_| "it is not UTF-8".to_owned()),
         Ok(None) => Ok(None),
-        Err(error) => Err(match &error.reason {
-            Reason::Platform(PlatformReason::PathUnavailable { cause, .. }) => strerror(cause),
-            _ => error.to_string(),
-        }),
+        Err(error) => {
+            if let Reason::Platform(PlatformReason::PathUnavailable { cause, .. }) = &error.reason {
+                Err(strerror(cause))
+            } else {
+                Err(error.to_string())
+            }
+        }
     }
 }
 

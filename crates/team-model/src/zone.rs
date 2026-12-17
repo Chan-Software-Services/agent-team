@@ -1,24 +1,14 @@
-//! Daniel's zone: the one time zone every time shown to Daniel is in (H372).
-//!
-//! `zone.json` at the team home's root holds it, `{"zone": "<IANA name>", "machines": {...}}`, and
-//! this module is the format, its rules and the pure texts of an instant in the zone; reading the
-//! file is `team_clock::zone`'s, since this crate does no I/O.
-//! With no `zone.json` the zone is `assistant/digest.json`'s `zone`, else UTC.
-
 use std::fmt;
 
 use jiff::tz::TimeZone;
 use jiff::{Timestamp, ZonedDateTime};
 use serde_json::{Map, Value, json};
 
-/// The config file at the team home's root.
 pub const FILE: &str = "zone.json";
-/// The digest's schedule file, whose `zone` is Daniel's zone while no `zone.json` exists.
 pub const DIGEST_FILE: &str = "assistant/digest.json";
 
 const UTC: &str = "UTC";
 
-/// Where Daniel's zone was read from.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Source {
     ZoneJson,
@@ -37,7 +27,6 @@ impl Source {
     }
 }
 
-/// Why a file breaks the format: the file, the field and the reason, as one line.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Problem {
     pub file: &'static str,
@@ -54,7 +43,6 @@ impl Problem {
         }
     }
 
-    /// A file that exists and could not be read.
     #[must_use]
     pub fn unreadable(file: &'static str, cause: &str) -> Self {
         Self::new(file, "file", format!("cannot be read: {cause}"))
@@ -67,8 +55,6 @@ impl fmt::Display for Problem {
     }
 }
 
-/// A zone resolved from the zone database the binary bundles, or the UTC fallback, with the pure
-/// texts of an instant in it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Shown {
     zone: TimeZone,
@@ -77,7 +63,6 @@ pub struct Shown {
 }
 
 impl Shown {
-    /// UTC as a zone like any other, shown with no label.
     #[must_use]
     pub fn utc() -> Self {
         Self {
@@ -87,7 +72,6 @@ impl Shown {
         }
     }
 
-    /// UTC standing in for a zone that could not be read: every clock text ends in ` UTC`.
     #[must_use]
     pub fn fallback() -> Self {
         Self {
@@ -96,7 +80,6 @@ impl Shown {
         }
     }
 
-    /// The zone of an IANA name, or why the name breaks the rule.
     pub fn named(name: &str) -> Result<Self, String> {
         let broken = || {
             format!(
@@ -129,8 +112,6 @@ impl Shown {
         at.to_zoned_datetime(self.zone.clone())
     }
 
-    /// The wall time `HH:MM` at the instant in the zone at that instant, so a daylight-saving
-    /// change is right; on the fallback, the UTC time followed by ` UTC`.
     #[must_use]
     pub fn clock(&self, at: Timestamp) -> String {
         let clock = self.zoned(at).strftime("%H:%M").to_string();
@@ -141,19 +122,16 @@ impl Shown {
         }
     }
 
-    /// The date `YYYY-MM-DD` at the instant in the zone.
     #[must_use]
     pub fn day(&self, at: Timestamp) -> String {
         self.zoned(at).strftime("%Y-%m-%d").to_string()
     }
 
-    /// The day and the wall time, `ddd YYYY-MM-DD HH:MM`, with no label.
     #[must_use]
     pub fn stamp(&self, at: Timestamp) -> String {
         self.zoned(at).strftime("%a %Y-%m-%d %H:%M").to_string()
     }
 
-    /// The zone's offset from UTC at the instant, signed, as `+HH:MM`.
     #[must_use]
     pub fn offset(&self, at: Timestamp) -> String {
         let seconds = self.offset_seconds(at);
@@ -168,11 +146,9 @@ impl Shown {
     }
 }
 
-/// The contents of `zone.json`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Config {
     pub zone: String,
-    /// The zone intended for each machine, by its name, in the file's order.
     pub machines: Vec<(String, String)>,
 }
 
@@ -236,7 +212,6 @@ impl Config {
     }
 }
 
-/// Daniel's zone as `team zone` shows it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Daniel {
     pub shown: Shown,
@@ -245,9 +220,6 @@ pub struct Daniel {
 }
 
 impl Daniel {
-    /// The zone from the texts of `zone.json` and `assistant/digest.json`, each `None` when the file
-    /// does not exist: `zone.json`, else the digest's `zone`, else UTC; a file that exists and breaks
-    /// a rule is a problem, never UTC.
     pub fn choose(zone_json: Option<&str>, digest: Option<&str>) -> Result<Self, Problem> {
         if let Some(text) = zone_json {
             let config = Config::parse(text)?;
@@ -279,7 +251,6 @@ impl Daniel {
         })
     }
 
-    /// The three lines of `team zone`.
     #[must_use]
     pub fn lines(&self, now: Timestamp) -> [String; 3] {
         let machines = if self.machines.is_empty() {
@@ -307,7 +278,6 @@ impl Daniel {
         ]
     }
 
-    /// `team zone --json`: the zone, its source, now and its offset in the zone, the day and the machines.
     #[must_use]
     pub fn json(&self, now: Timestamp) -> Value {
         let machines: Map<String, Value> = self
