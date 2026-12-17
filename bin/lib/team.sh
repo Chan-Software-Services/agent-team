@@ -21,9 +21,9 @@
 # TOPIC_REQUEST_MAX_AGE, TOPIC_MAX_OPEN, and
 # LEDGER_TASKS, LEDGER_KINDS and LEDGER_PUSH_DUE for ledger_push, and TEAMD_OUT for teamd_run.
 # It sources bin/lib/github-login.sh, whose header lists what it provides: the GitHub logins' functions and arrays,
-# and bin/lib/temp-files.sh, whose header lists its own: team_mktemp, team_tmp_add, team_tmp_rm, team_tmp_clean, team_exit_trap and team_exit_action;
+# and bin/lib/temp-files.sh, whose header lists its own: team_mktemp, team_tmp_add, team_tmp_keep, team_tmp_rm, team_tmp_clean, team_exit_trap and team_exit_action;
 # and bin/lib/teamd.sh, whose header lists its own: teamd_path, team_cli_path, door_discord_path, teamd_build, teamd_stale,
-# teamd_current, teamd_sources_changed, teamd_prebuild and teamd_move;
+# teamd_current, teamd_sources_changed, teamd_prebuild and teamd_move, and TEAM_CODE, the code checkout, and TEAM_SNAPSHOT;
 # and, in a guard hook, bin/lib/guard.sh, whose header lists its own: guard_check, guard_undecided, guard_at, guard_failed and guard_outcome;
 # and, in a write-confined session's ledger_append, bin/lib/ledger-relay.sh, whose header lists its own.
 # Exit codes: 0 done, 1 refused or a check failed, 2 usage error, 75 try again later; a guard hook
@@ -150,7 +150,7 @@ rust_core_steps() {
     FNR == 1 { print "doc" }
     $0 == "<!-- data: steps -->" { inside = 1; print "open"; next }
     inside && $0 == "<!-- /data: steps -->" { print "close"; exit }
-    inside && /^\|/' "$(dirname "$(dirname "$TEAM_LIB")")/docs/rust-core.md" 2>/dev/null || true
+    inside && /^\|/' "$TEAM_CODE/docs/rust-core.md" 2>/dev/null || true
 }
 
 # Read several values of one JSON document on stdin into shell variables, in one jq run: each
@@ -1161,7 +1161,7 @@ worktree_git_dir() {
       for name in "${wt_projects[@]}"; do
         [[ -z $name ]] || wt_checkouts+=("$(team_project "$name" path 2>/dev/null || true)")
       done
-      wt_checkouts+=("$(dirname "$(dirname "$TEAM_LIB")")")
+      wt_checkouts+=("$TEAM_CODE")
     fi
     WORKTREE_GIT_COMMONS[x$project]=''
     for checkout in "${wt_checkouts[@]}"; do
@@ -2410,7 +2410,7 @@ own_project() {
   local project code path common url
   [[ $1 != agent-team ]] || return 0
   project=$(team_project "$1") || exit 1
-  code=$(dirname "$(dirname "$TEAM_LIB")")
+  code=$TEAM_CODE
   path=$(jq -r .path <<<"$project")
   same_path "$path" "$code" && return 0
   common=$(git -C "$code" rev-parse --path-format=absolute --git-common-dir 2>/dev/null) &&
@@ -3204,8 +3204,9 @@ ticket_graph_dir() {
 # Run <command>... without the task's merge lock (merge_lock_held) and the code checkout's lock,
 # for one that may leave a process behind, which would else hold a lock past the landing (a local
 # check's own, git's maintenance after a fetch). team-merge names their descriptors in
-# TEAM_MERGE_LOCK_FD and TEAM_MERGE_CODE_FD, which team-land and the scripts it runs inherit with
-# them; with those unset, the command runs as it is: without_merge_lock <command>...
+# TEAM_MERGE_LOCK_FD and TEAM_MERGE_CODE_FD, which the scripts it runs inherit with them (team-land
+# the first alone, its --holds runs both); with those unset, the command runs as it is:
+# without_merge_lock <command>...
 without_merge_lock() (
   merge_fd=${TEAM_MERGE_LOCK_FD:-} code_fd=${TEAM_MERGE_CODE_FD:-}
   [[ -z $merge_fd ]] || exec {merge_fd}>&-

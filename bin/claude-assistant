@@ -90,7 +90,7 @@ while (($#)); do
   shift 2
 done
 # The role, the settings and the hooks are code: they come from this checkout, beside bin/.
-code=$(dirname "$(dirname "$TEAM_LIB")")
+code=$TEAM_CODE
 state=$HOME/.claude/channels/discord-assistant
 
 # The load check's assistant: the same settings and role prompt, the Discord plugin off and no

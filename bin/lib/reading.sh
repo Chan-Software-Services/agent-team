@@ -64,7 +64,7 @@ read_registry() {
 # The reading's context, as the header's reading_context says.
 reading_context() {
   local common project primary
-  CODE=$(dirname "$(dirname "$TEAM_LIB")")
+  CODE=$TEAM_CODE
   if common=$(git -C "$CODE" rev-parse --path-format=absolute --git-common-dir 2>/dev/null) &&
     [[ $(basename "$common") == .git ]]; then
     CODE=$(dirname "$common")

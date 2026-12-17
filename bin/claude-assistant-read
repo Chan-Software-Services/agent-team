@@ -236,7 +236,7 @@ done
 if why=$(lease_refusal "starts no production read"); then die "$why"; fi
 
 # The code: the role, the settings template and the toolkits come from this checkout.
-code=$(dirname "$(dirname "$TEAM_LIB")")
+code=$TEAM_CODE
 requests=$state/assistant-read-requests
 [[ -z $load_check ]] || requests=$state/ops-requests
 mkdir -p "$state"

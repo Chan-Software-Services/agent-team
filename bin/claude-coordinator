@@ -103,7 +103,7 @@ fi
 [[ ${1:-} != -* ]] || usage_error "$usage"
 # The manual, the skills, the settings and the hooks are code: they come from this checkout,
 # beside bin/.
-code=$(dirname "$(dirname "$TEAM_LIB")")
+code=$TEAM_CODE
 cd "${1:-$TEAM_HOME}"
 
 # The lock, the session list and the settings are the launchers' shared library's.

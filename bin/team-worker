@@ -376,7 +376,7 @@ source "$TEAM_LIB/autocompact-trial.sh"
 why=$(worker_refusal "" "launches no session") && die "$why"
 
 # Roles, settings, toolkits and hooks are code: they come from this checkout, beside bin/.
-code=$(dirname "$(dirname "$TEAM_LIB")")
+code=$TEAM_CODE
 
 [[ $# -ge 3 ]] || usage_error "usage: team-worker <task> <role> <worktree> [--toolkit <name>]... [--model <alias>] [--request <link>] [--past-ask <id>]... -- <first prompt>"
 task=$1 role=$2 worktree=$3
