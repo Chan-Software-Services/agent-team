@@ -329,11 +329,11 @@ no hand-off for PAUSED stowed: no review's sent-back findings or failed checks w
   sends builder question "text=Which file holds the goal?"
   run_bin -0 team-next T7 --report "$id"
   assert_equal "$output" "already logged question role=builder text=Which file holds the goal?
-no hand-off for QUESTION"
+no hand-off for QUESTION: answer it from the plan and spec and log your answer with team-log T7 ruling on=question ref=$id level=<trivial|minor|major> what=<your answer> why=<why> cost=<what it costs if wrong>, or ask Daniel with team ask T7 <id> --file <question> --from <role>"
   # The same report again holds nothing new.
   run_bin -0 team-next T7 --report "$id"
   assert_equal "$output" "already logged question role=builder text=Which file holds the goal?
-no hand-off for QUESTION"
+no hand-off for QUESTION: answer it from the plan and spec and log your answer with team-log T7 ruling on=question ref=$id level=<trivial|minor|major> what=<your answer> why=<why> cost=<what it costs if wrong>, or ask Daniel with team ask T7 <id> --file <question> --from <role>"
   sends b0000001 gate 'pairs={"run":"r1","head":"0123456","outcome":"pushed"}'
   run_bin -0 team-next T7 --report "$id"
   assert_equal "$output" "already logged gate-run head=0123456 outcome=pushed run=r1
@@ -359,7 +359,7 @@ no hand-off for DONE"
   sends ops question "text=which store holds order 1187?"
   run_bin -0 team-next T7 --report "$id"
   assert_equal "$output" "already logged question role=ops chars=29
-no hand-off for QUESTION"
+no hand-off for QUESTION: answer it from the plan and spec and log your answer with team-log T7 ruling on=question ref=$id level=<trivial|minor|major> what=<your answer> why=<why> cost=<what it costs if wrong>, or ask Daniel with team ask T7 <id> --file <question> --from <role>"
   # The coordinator's relay of the answer to Daniel is its own done.
   run_bin -0 team-log T7 'done' role=ops session=d0000001 "report_chars=${#answer}" relay=1564000000000000007
   assert_equal "$(logged_from $((count + 1)) | grep -v '"event":"launch"')" "{\"task\":\"T7\",\"event\":\"done\",\"role\":\"ops\",\"session\":\"d0000001\",\"report_chars\":${#answer}}

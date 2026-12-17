@@ -558,3 +558,113 @@ merge on the default word: run team-merge T7 for $url at $sha, agent-review succ
   run_bin -0 --separate-stderr team-next T7 --ci
   assert_equal "$(tail -n 1 <<<"$output")" "merge ask: $url at $sha, agent-review success, checks green"
 }
+
+# ruled <on> <level> <text> [<ref>]: a ruling of T7 in the ledger, its what, why and cost built from <text>.
+ruled() {
+  event ruling "$(jq -cn --arg on "$1" --arg level "$2" --arg t "$3" --arg ref "${4:-}" \
+    '{on: $on, level: $level, what: "w \($t)", why: "y \($t)", cost: "c \($t)"} + (if $ref == "" then {} else {ref: $ref} end)')"
+}
+
+# A merge ask with guarded areas, the default word never holding: the review passed with guarded ci.
+ask_ready() {
+  reviewing "$sha"
+  pr_on_github "$sha"
+  sends_verdict reviewer pass "$url" "guarded=[\"ci\"]"
+}
+
+@test "the merge ask lists the task's rulings in order, counts the trivial ones, and says to pass them on in the ask" {
+  ask_ready
+  ruled plan minor one
+  ruled other trivial skip
+  ruled other major two
+  passed --report "$id"
+  assert_equal "$(tail -n 1 <<<"$output")" \
+    "merge ask: $url at $sha, agent-review success, checks green; the review found guarded areas: ci, so the default word does not hold; rulings: (1) minor: w one; why: y one; if wrong: c one (2) major: w two; why: y two; if wrong: c two; and 1 trivial; say so in the ask"
+}
+
+@test "the merge ask with trivial rulings alone counts them, none listed, and with no ruling adds no clause" {
+  ask_ready
+  passed --report "$id"
+  assert_equal "$(tail -n 1 <<<"$output")" \
+    "merge ask: $url at $sha, agent-review success, checks green; the review found guarded areas: ci, so the default word does not hold"
+  ruled other trivial a
+  ruled other trivial b
+  passed --report "$id"
+  assert_equal "$(tail -n 1 <<<"$output")" \
+    "merge ask: $url at $sha, agent-review success, checks green; the review found guarded areas: ci, so the default word does not hold; rulings: 2 trivial, none listed; say so in the ask"
+}
+
+@test "the merge ask lists ten of eleven listed rulings and counts the rest" {
+  local i
+  ask_ready
+  for i in 1 2 3 4 5 6 7 8 9 10 11; do ruled other minor "r$i"; done
+  passed --report "$id"
+  assert_contains "$(tail -n 1 <<<"$output")" "(10) minor: w r10; why: y r10; if wrong: c r10; and 1 more; say so in the ask"
+  [[ $(tail -n 1 <<<"$output") != *"r11"* ]]
+}
+
+@test "the merge ask leaves out a ruling logged before the task's latest merged, of any project, and lists one after it" {
+  ask_ready
+  ruled other minor before
+  event merged '{project: "other"}'
+  passed --report "$id"
+  assert_equal "$(tail -n 1 <<<"$output")" \
+    "merge ask: $url at $sha, agent-review success, checks green; the review found guarded areas: ci, so the default word does not hold"
+  ruled other minor after
+  passed --report "$id"
+  assert_contains "$(tail -n 1 <<<"$output")" "; rulings: (1) minor: w after; why: y after; if wrong: c after; say so in the ask"
+  [[ $(tail -n 1 <<<"$output") != *"w before"* ]]
+}
+
+@test "the default word's merge line carries the rulings, ending with the post's relay wording, never say so in the ask" {
+  reviewing "$sha"
+  pr_on_github "$sha"
+  sends_verdict reviewer pass "$url"
+  ruled plan minor one
+  ruled other trivial skip
+  passed --report "$id"
+  assert_equal "$(tail -n 1 <<<"$output")" \
+    "merge on the default word: run team-merge T7 for $url at $sha, agent-review success, checks green; rulings: (1) minor: w one; why: y one; if wrong: c one; and 1 trivial; tell Daniel of them when you tell them of the merge, in your post to the task's thread with team post T7 --file <text>"
+}
+
+@test "the merge line names each worker question and launch past an ask that no ruling answers, and nothing when none is missing" {
+  ask_ready
+  event question '{role: "builder", text: "which way?", report_id: "20261101T100000Z-aaaaaa"}'
+  event question '{role: "builder", text: "which file?", report_id: "20261101T100001Z-bbbbbb"}'
+  event launch '{role: "builder", session: "b0000009", worktree: "/x", project: "proj", past_ask: ["ask-1", "ask-2"]}'
+  passed --report "$id"
+  assert_equal "$(tail -n 1 <<<"$output")" \
+    "merge ask: $url at $sha, agent-review success, checks green; the review found guarded areas: ci, so the default word does not hold; with no ruling: questions 20261101T100000Z-aaaaaa, 20261101T100001Z-bbbbbb (name any that was not put to Daniel); launches past asks ask-1, ask-2; say so in the ask"
+  # A ruling on a question and one on a past ask answer theirs; the rulings are listed beside the flag.
+  ruled question minor one 20261101T100000Z-aaaaaa
+  ruled past-ask minor two ask-1
+  passed --report "$id"
+  assert_contains "$(tail -n 1 <<<"$output")" "; rulings: (1) minor: w one; why: y one; if wrong: c one (2) minor: w two; why: y two; if wrong: c two; with no ruling: questions 20261101T100001Z-bbbbbb (name any that was not put to Daniel); launches past asks ask-2; say so in the ask"
+  ruled question trivial three 20261101T100001Z-bbbbbb
+  ruled past-ask trivial four ask-2
+  passed --report "$id"
+  [[ $(tail -n 1 <<<"$output") != *"with no ruling"* ]]
+}
+
+@test "a worker question put to Daniel with team ask --from, before the role's next question report, is left out of the flag" {
+  ask_ready
+  event question '{role: "builder", text: "which way?", report_id: "20261101T100000Z-aaaaaa"}'
+  event question '{role: "builder", text: "Which way, Daniel?"}'
+  event asked '{id: "q1", message: "1563000000000000050", channel: "1563000000000000012"}'
+  event answered '{id: "q1", by: "Daniel"}'
+  event question '{role: "builder", text: "which file?", report_id: "20261101T100001Z-bbbbbb"}'
+  event question '{role: "reviewer", text: "no pair"}'
+  passed --report "$id"
+  assert_contains "$(tail -n 1 <<<"$output")" "; with no ruling: questions 20261101T100001Z-bbbbbb (name any that was not put to Daniel); say so in the ask"
+  [[ $(tail -n 1 <<<"$output") != *"aaaaaa"* ]]
+}
+
+@test "the flag stands on the default word's line with no ruling, ending with the post's relay wording" {
+  reviewing "$sha"
+  pr_on_github "$sha"
+  sends_verdict reviewer pass "$url"
+  event question '{role: "builder", text: "which way?", report_id: "20261101T100000Z-aaaaaa"}'
+  passed --report "$id"
+  assert_equal "$(tail -n 1 <<<"$output")" \
+    "merge on the default word: run team-merge T7 for $url at $sha, agent-review success, checks green; with no ruling: questions 20261101T100000Z-aaaaaa (name any that was not put to Daniel); tell Daniel of them when you tell them of the merge, in your post to the task's thread with team post T7 --file <text>"
+}

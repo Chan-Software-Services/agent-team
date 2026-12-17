@@ -655,7 +655,7 @@ launched T1-reviewer 6c7d8e9f"
   assert_equal "$(tail -n 1 <<<"$output")" "checks: arm team-next T1 --ci with Bash run_in_background unless it is already running: it waits on the checks of $url at ${fix:0:8}, then prints the merge ask or hands a red check back as a round"
   ci_wait_ends passed "$fix"
   ok team-next T1 --ci
-  assert_equal "$(tail -n 1 <<<"$output")" "merge on the default word: run team-merge T1 for $url at $fix, agent-review success, checks green"
+  assert_equal "$(tail -n 1 <<<"$output")" "merge on the default word: run team-merge T1 for $url at $fix, agent-review success, checks green; rulings: (1) minor: Approve the plan; why: It is small; if wrong: A fix round; tell Daniel of them when you tell them of the merge, in your post to the task's thread with team post T1 --file <text>"
   # The sweep sends the coordinator to that merge.
   step awaiting-merge merge-due:-
   [[ $(git --git-dir "${BATS_TEST_TMPDIR:?}/origin/home.git" rev-parse dev) != "$fix" ]]

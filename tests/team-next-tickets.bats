@@ -622,7 +622,7 @@ full: 1 of phase 2's cap 1 build (02); ready and waiting for a slot: 03, 04"
     T7 --fill
   sends builder question "text=which file?"
   run_bin -0 team-next T7 --report "$id"
-  assert_equal "$(tail -n 1 <<<"$output")" "no hand-off for QUESTION"
+  assert_equal "$(tail -n 1 <<<"$output")" "no hand-off for QUESTION: answer it from the plan and spec and log your answer with team-log T7 ruling on=question ref=$id level=<trivial|minor|major> what=<your answer> why=<why> cost=<what it costs if wrong>, or ask Daniel with team ask T7 <id> --file <question> --from <role>"
   event plan-approved '{by: "coordinator"}'
   event held '{reason: "offline"}'
   refused "T7 is on Daniel's hold since 2026-11-01T10:00:00Z (held-1): offline; only Daniel's word lifts it" T7 --fill
