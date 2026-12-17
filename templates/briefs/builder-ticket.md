@@ -21,4 +21,5 @@ Its blockers are done on this branch.{{ui}}{{parallel}}
 
 Read `{{team_code}}/sops/platform-gotchas.md` before your first command.
 Stay inside your ticket.
+A choice the spec and your ticket leave open whose cost if wrong is above trivial (it would not be undone inside this task before its merge) goes to the coordinator as a `question` report, `<text> | options: ...`, before you take it, since its answer is logged as a ruling Daniel sees; take a trivial one yourself and name it in your build note.
 Never the em dash; refer to Daniel with they/them.
