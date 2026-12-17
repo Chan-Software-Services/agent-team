@@ -32,6 +32,8 @@ Name each listed dependency in `review.md` with its version; one `spec.md` does 
 ## Check, beyond what every review covers
 
 {{checks}}
+
+A PR that raises a cap in `tests/coordinator-manual.bats` (`manual_bytes`, `manual_lines` or a `ROLE_CAPS` line) for a line Daniel already approved names that line in its body and where they approved it for that role prompt: check the quoted line is the approval's text for that prompt, the prompt grew from the base to the head by exactly that line's bytes with nothing else grown, and each cap raised equals the prompt's size at the head; growth beyond that line, a cap raised past the prompt's size, or a line with no such approval, is **blocking**: Daniel's separate cap ask stands for it.
 {{> review-rules}}
 
 ## Deliver
