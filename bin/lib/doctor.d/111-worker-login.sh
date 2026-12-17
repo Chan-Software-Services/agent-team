@@ -11,7 +11,10 @@
 #               per registered project, on it not pushing to the repository or administering it, and
 #               on a public organisation repository whose base (or main, when it has one that is not
 #               the base) rulesets do not hold it off, a deletion included (worker_branch_refusal:
-#               open), so it could push to it, merge into it or delete it. Passes naming each queued
+#               open), so it could push to it, merge into it or delete it, where github_restricts
+#               (bin/lib/github-login.sh, which team-repo-create uses too) says GitHub can restrict
+#               the repository, the fix being team-repo-create --setup-only on Daniel's word, which
+#               adds the ruleset worker cannot update base. Passes naming each queued
 #               base the reviewer App's check holds, where the login can queue a pull request that
 #               check passed. Warns, where it would pass, on a token GitHub names no scopes for
 #               (no classic token), on each branch no ruleset holds it off, named, of a private
@@ -187,8 +190,9 @@ worker_login_check() {
     done
     ((${#branches[@]})) || continue
     branch=$(printf '%s and ' "${branches[@]}" | sed 's/ and $//')
-    if jq -e '.private != true and .owner.type == "Organization"' <<<"${facts_of[$project]}" >/dev/null; then
-      report "worker login" FAIL "GitHub does not restrict $branch on $repo to the owner" "$doc"
+    if github_restricts "${facts_of[$project]}"; then
+      report "worker login" FAIL "GitHub does not restrict $branch on $repo to the owner" \
+        "on Daniel's word, team-repo-create --setup-only $project --word <message id> adds the ruleset worker cannot update base, as $doc says"
       return
     fi
     warn+=("$repo: GitHub cannot restrict $branch here (a private repository, or a personal account's)")

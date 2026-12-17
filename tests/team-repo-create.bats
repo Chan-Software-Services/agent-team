@@ -26,10 +26,13 @@ setup() {
   GITHUB=$BATS_TEST_TMPDIR/github
   mkdir -p "$GITHUB"
   echo "$GITHUB" >"$STUB_FIXTURES/gh.origins"
-  # gh as GitHub would answer the script's calls: api repos/<name> finds a repository or says
-  # Not Found (HTTP 404), repo create makes an empty one, repo clone clones it (with git clone's
-  # own options after --), and repo edit --default-branch moves its HEAD. A file
-  # gh.fails-<first two words> under $STUB_FIXTURES makes that call fail with its text.
+  # gh as GitHub would answer the script's calls: api repos/<name> finds a repository (private as
+  # it was made, owned by gh.owner-type, Organization unless that file says another) or says
+  # Not Found (HTTP 404); the rulesets list is gh.rulesets and a POST of one adds it, keeping its
+  # body as gh.posted-<n>; the rules of a branch are gh.rules; repo create makes an empty
+  # repository, repo clone clones it (with git clone's own options after --), and repo edit
+  # --default-branch moves its HEAD. A file gh.fails-<first two words> under $STUB_FIXTURES makes
+  # that call fail with its text, and gh.fails-post-ruleset makes the ruleset's POST fail.
   stub_script gh <<'EOF'
 github=$(<"$STUB_FIXTURES/gh.origins")
 if [[ -e $STUB_FIXTURES/gh.fails-$1-$2 ]]; then
@@ -37,12 +40,32 @@ if [[ -e $STUB_FIXTURES/gh.fails-$1-$2 ]]; then
   exit 1
 fi
 if [[ $1 == api ]]; then
-  [[ -d $github/${2#repos/}.git ]] && { echo '{}'; exit 0; }
-  echo 'gh: Not Found (HTTP 404)' >&2
-  exit 1
+  case $* in
+    'api --method POST repos/'*'/rulesets --input '*)
+      if [[ -e $STUB_FIXTURES/gh.fails-post-ruleset ]]; then
+        cat "$STUB_FIXTURES/gh.fails-post-ruleset" >&2
+        exit 1
+      fi
+      cp "${@: -1}" "$STUB_FIXTURES/gh.posted-$(ls "$STUB_FIXTURES" | grep -c '^gh.posted-')"
+      jq -c '[{id: 77, name: .name}]' "${@: -1}" >"$STUB_FIXTURES/gh.rulesets"
+      echo '{"id": 77}'
+      exit 0 ;;
+    'api repos/'*'/rulesets --paginate')
+      cat "$STUB_FIXTURES/gh.rulesets" 2>/dev/null || echo '[]'
+      exit 0 ;;
+    'api repos/'*'/rules/branches/'*' --paginate')
+      cat "$STUB_FIXTURES/gh.rules" 2>/dev/null || echo '[]'
+      exit 0 ;;
+  esac
+  repo=${2#repos/}
+  [[ -d $github/$repo.git ]] || { echo 'gh: Not Found (HTTP 404)' >&2; exit 1; }
+  jq -n --arg visibility "$(cat "$github/$repo.git/visibility" 2>/dev/null)" \
+    --arg type "$(cat "$STUB_FIXTURES/gh.owner-type" 2>/dev/null || echo Organization)" \
+    '{private: ($visibility == "private"), owner: {type: $type}}'
+  exit 0
 fi
 case "$1 $2" in
-  'repo create') mkdir -p "$github/${3%/*}" && git init -q --bare "$github/$3.git" ;;
+  'repo create') mkdir -p "$github/${3%/*}" && git init -q --bare "$github/$3.git" && echo "${4#--}" >"$github/$3.git/visibility" ;;
   'repo edit') git -C "$github/$3.git" symbolic-ref HEAD "refs/heads/$5" ;;
   'repo clone')
     repo=$3 dest=$4
@@ -118,7 +141,8 @@ refused_before_github() {
   assert_equal "$(gh_calls)" "api repos/$REPO --silent
 repo create $REPO --private
 repo clone $REPO $CLONE
-repo edit $REPO --default-branch dev"
+repo edit $REPO --default-branch dev
+api repos/$REPO"
   made_it private
 }
 
@@ -286,6 +310,124 @@ feat: start"
   assert_contains "$stderr" "example-repo"
   run_bin -2 team-repo-create --setup-only example-repo
   assert_equal "$(gh_calls)" ""
+}
+
+# The ruleset the script posted, the file number <n> (0 by default), sorted: posted_ruleset [<n>]
+posted_ruleset() {
+  jq -S . "$STUB_FIXTURES/gh.posted-${1:-0}"
+}
+
+# The number of rulesets posted.
+posts() {
+  find "$STUB_FIXTURES" -maxdepth 1 -name 'gh.posted-*' | wc -l
+}
+
+# The ruleset's one definition as the doctor's test reads it too, sorted.
+fixture_ruleset() {
+  jq -S . "$REPO_ROOT/tests/fixtures/worker-cannot-update-base-ruleset.json"
+}
+
+# The lines the first form ends with, naming the two steps after registration.
+after_registration() {
+  printf '%s\n' "Once the block is in projects.toml:" \
+    "- on this machine, team-config apply, which points $HOME/projects/example's auto memory at the team home's memory/example-repo/" \
+    "- Daniel accepts Claude Code's trust dialog in $HOME/projects/example (team-bootstrap --stage trust in their own terminal, or cd $HOME/projects/example && claude, then /exit): send it as a walkthrough (team-assistant send walkthrough)"
+}
+
+# A project registered before the script, its <base> (dev by default) holding a .gitignore with the
+# set-up lines, and Daniel's word for it: registered_project [<base>]
+registered_project() {
+  local base=${1:-dev} origin seed
+  origin=$(origin_of "$REPO")
+  seed=$BATS_TEST_TMPDIR/seed
+  git init -q --bare -b "$base" "$origin"
+  git init -q -b "$base" "$seed"
+  printf '.scratch/\n.claude/worktrees/\n' >"$seed/.gitignore"
+  git -C "${seed:?}" add .gitignore
+  git -C "${seed:?}" commit -q -m "feat: start"
+  git -C "${seed:?}" push -q "$origin" "$base"
+  block private | sed "s/^base = .*/base = \"$base\"/" >>"$TEAM_HOME/projects.toml"
+  git -C "${TEAM_HOME:?}" commit -q -am "chore: register example-repo"
+  daniel_said "$WORD" "$COORDINATOR" "Set up example-repo."
+}
+
+@test "a public organisation repository gets the ruleset worker cannot update base, once, and the output ends with the steps after registration" {
+  daniel_said "$WORD" "$COORDINATOR" "$ASK"
+  run_bin -0 team-repo-create "$REPO" "$CLONE" --public --word "$WORD"
+  assert_equal "$(posts)" 1
+  assert_equal "$(gh_calls | grep -c -- "^api --method POST repos/$REPO/rulesets --input ")" 1
+  assert_equal "$(posted_ruleset)" "$(fixture_ruleset)"
+  assert_contains "$output" "added the ruleset worker cannot update base to $REPO"
+  made_it public
+  assert_equal "$(tail -n 3 <<<"$output")" "$(after_registration)"
+}
+
+@test "a private repository and a personal account's public one get no ruleset, and the output says why" {
+  local why="no ruleset: GitHub cannot restrict a branch of $REPO (a private repository, or a personal account's), so the doctor's worker login line warns on it"
+  daniel_said "$WORD" "$COORDINATOR" "$ASK"
+  run_bin -0 team-repo-create "$REPO" "$CLONE" --private --word "$WORD"
+  assert_equal "$(posts)" 0
+  assert_contains "$output" "$why"
+  made_it private
+  rm -rf "${CLONE:?}" "$(origin_of "$REPO")"
+  echo User >"$STUB_FIXTURES/gh.owner-type"
+  run_bin -0 team-repo-create "$REPO" "$CLONE" --public --word "$WORD"
+  assert_equal "$(posts)" 0
+  assert_contains "$output" "$why"
+  made_it public
+  assert_equal "$(tail -n 3 <<<"$output")" "$(after_registration)"
+}
+
+@test "a ruleset GitHub refuses leaves the markers and the block printed, names --setup-only on stderr and exits 1" {
+  daniel_said "$WORD" "$COORDINATOR" "$ASK"
+  echo 'gh: Validation Failed (HTTP 422)' >"$STUB_FIXTURES/gh.fails-post-ruleset"
+  run_bin -1 --separate-stderr team-repo-create "$REPO" "$CLONE" --public --word "$WORD"
+  assert_contains "$stderr" "team-repo-create: made $REPO, but cannot add the ruleset worker cannot update base (gh: Validation Failed (HTTP 422)); once it is registered, team-repo-create --setup-only example-repo adds it"
+  made_it public
+  assert_equal "$(tail -n 3 <<<"$output")" "$(after_registration)"
+}
+
+@test "--setup-only adds the ruleset to a public organisation repository that lacks it, and leaves it on a second run" {
+  registered_project
+  run_bin -0 team-repo-create --setup-only example-repo --word "$WORD"
+  assert_equal "$(posts)" 1
+  assert_equal "$(posted_ruleset)" "$(fixture_ruleset)"
+  assert_contains "$output" "added the ruleset worker cannot update base to $REPO"
+  daniel_said $((WORD + 1)) "$COORDINATOR" "Set up example-repo."
+  run_bin -0 team-repo-create --setup-only example-repo --word $((WORD + 1))
+  assert_equal "$(posts)" 1
+  assert_contains "$output" "$REPO: has the ruleset worker cannot update base already"
+}
+
+@test "--setup-only on a base of main names that branch alone in the ruleset" {
+  registered_project main
+  run_bin -0 team-repo-create --setup-only example-repo --word "$WORD"
+  assert_equal "$(posted_ruleset | jq -c .conditions.ref_name)" '{"exclude":[],"include":["refs/heads/main"]}'
+}
+
+@test "--setup-only adds no ruleset to a queued base, and says so" {
+  registered_project
+  echo '[{"type": "merge_queue", "ruleset_id": 31}]' >"$STUB_FIXTURES/gh.rules"
+  run_bin -0 team-repo-create --setup-only example-repo --word "$WORD"
+  assert_equal "$(posts)" 0
+  assert_contains "$output" "$REPO's dev is queued: a pull request, the queue and agent-review hold the worker login off it (sops/machine-setup.md, \"What holds each base and main\"), so no update ruleset is added"
+}
+
+@test "--setup-only adds no ruleset to a private repository or a personal account's, and says why" {
+  registered_project
+  echo User >"$STUB_FIXTURES/gh.owner-type"
+  run_bin -0 team-repo-create --setup-only example-repo --word "$WORD"
+  assert_equal "$(posts)" 0
+  assert_contains "$output" "no ruleset: GitHub cannot restrict a branch of $REPO (a private repository, or a personal account's), so the doctor's worker login line warns on it"
+}
+
+@test "--setup-only exits 1 after the markers when GitHub refuses the ruleset" {
+  registered_project
+  echo 'gh: Validation Failed (HTTP 422)' >"$STUB_FIXTURES/gh.fails-post-ruleset"
+  run_bin -1 --separate-stderr team-repo-create --setup-only example-repo --word "$WORD"
+  assert_contains "$stderr" "team-repo-create: cannot add the ruleset worker cannot update base to $REPO (gh: Validation Failed (HTTP 422))"
+  assert_equal "$(git --git-dir="${RECORDS:?}" show dev:projects/example-repo/real-data-markers.json | jq -c .)" \
+    '{"schema":"team-real-data-markers/1","markers":[]}'
 }
 
 # A session reaches gh repo create only through the script: command-guard's repo-create row holds

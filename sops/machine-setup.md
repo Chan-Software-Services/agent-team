@@ -289,6 +289,9 @@ So a ruleset holds the worker login off each `dev` and `main`, in one of two way
 
 - A branch with no merge queue, a `main` or a base without one, carries one more ruleset, apart from its other rules, with the one rule "Restrict updates" (`update` in the API), whose bypass list holds the Repository admin role and, on a `main` that a release App advances, that App.
   GitHub then refuses a push or a merge into the branch from every other account.
+  That ruleset is named `worker cannot update base`, holds the update, deletion and non-fast-forward rules on `refs/heads/<base>` and `refs/heads/main`, and bypasses the Repository admin role always.
+  `team-repo-create` adds it to a new public repository of an organisation, in its first form, and to a registered one that lacks it, as `team-repo-create --setup-only <project> --word <message id>` on Daniel's word, which leaves one already there and adds none to a queued base; on a private repository or a personal account's, which GitHub cannot restrict, it adds none and says so, and the doctor's `worker login` line warns there, as it always has.
+  The doctor's `worker login` FAIL for a public organisation repository whose branch no ruleset holds names that command as its fix.
 - A queued base carries no such rule, since the rule refuses GitHub's merge queue too, with "Cannot update this protected ref".
   There its rules, none of which the worker login may bypass, require a pull request, the merge queue and `agent-review` pinned to the reviewer App's id (`sops/merging.md`, "agent-team behind the reviewer App"), so nothing reaches the base but a pull request through the queue whose head that check passed.
   The reviewer App posts `agent-review` on agent-team and on each project `bin/lib/review-app-repos` lists (`sops/merging.md`, "Other projects behind the reviewer App"), so only those bases can be held this way; Conventioner's `dev` is held this way once that section's steps are done.
@@ -307,7 +310,7 @@ Until the PR that commits `bin/lib/worker-login` merges, every session runs on t
 1. Daniel: create the machine account, with two-factor authentication, and give the coordinator its login.
 2. Daniel: invite it to the organization `Chan-Software-Services` as a member, set the organization's base permission to "No permission", and give it the Write role directly on each project's repository, so it reaches no other private repository, the records one included.
 3. Daniel, then the coordinator: Daniel transfers each project still under their personal account to the organization and gives the account Write on it; the coordinator edits the registry's `repo` of each, and the PR that commits `bin/lib/worker-login` adds each move to `bin/lib/repo-moves.json`.
-4. Daniel: hold the worker login off `dev` and `main` of each public project, as "What holds each base and `main`" above says.
+4. Daniel: hold the worker login off `dev` and `main` of each public project, as "What holds each base and `main`" above says: `team-repo-create --setup-only <project>` on Daniel's word adds the update ruleset to a base with no merge queue, and a queued base takes the queue's rules instead.
    On the Free plan GitHub holds a ruleset only for public repositories, so the doctor warns, never fails, for the rest.
 5. Daniel, signed in as the machine account: create one classic token with the scopes `repo`, `workflow` and `read:org`, expiring in a year.
    `gh auth login --with-token` refuses a classic token without `read:org`.
