@@ -18,8 +18,8 @@ tests/vendor/ and tests/fixtures/, by bin/lib/shell-files.sh, which it runs (.sh
 or a sh or bash shebang), and source_among(root, paths) those of the given paths that are;
 usage(path) a script's header, its --help; unquoted(text) a word without its quotes and
 backslashes; UNIT and CLOSE the lines that open (a function or an @test) and close a block at
-column 0; check_main(name, script, argv, findings) the command line the checks of the tests'
-source share: a file's findings, or those of every tests' source file, one per line.
+column 0; check_main(name, script, argv, findings) the command line tests/bare-negations and
+tests/bounded-waits share: a file's findings, or those of every tests' source file, one per line.
 """
 
 import os
