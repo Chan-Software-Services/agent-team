@@ -94,8 +94,13 @@
 # deletes it, failing nothing; and
 # closed with archive, returned and kept, and conversations, the task's Discord thread and interview
 # thread (the conversation and interview-conversation events' ids, left out when it has none), which
-# team-thread archive reads. Prints {task, stopped, removed, archive, returned, kept},
-# removed naming the ops session team-ops-end ended first.
+# team-thread archive reads. Prints {task, stopped, removed, archive, returned, kept, rulings},
+# removed naming the ops session team-ops-end ended first, and rulings the task's rulings_view
+# (bin/lib/ledger.jq) over all its events: {listed: [<each ruling not trivial, oldest first>],
+# trivial: <n>}, {listed: [], trivial: 0} with none, a legacy task's the same. When the task holds
+# any ruling, one stderr line comes before the object, "team-close: name T<n>'s rulings in the
+# outcome post: <rulings_clause(null)>", every listed ruling and the trivial count, which the
+# coordinator writes into the outcome post, the task's whole record; --ticket prints neither.
 # Then the ledger, its closed and worktree-returned lines with it, is committed and pushed to the
 # team home's origin at once (ledger_push in bin/lib/team.sh, which says on stderr when it is not
 # on origin yet, the task staying closed).
@@ -883,10 +888,16 @@ ledger_append "$(jq -cn --arg task "$task" --argjson archive "$(json_list "${arc
   '{ts: (now | todate), task: $task, event: "closed", archive: $archive, returned: $returned, kept: $kept}
     + (if $threads == [] then {} else {conversations: $threads} end) + if $note == "" then {} else {note: $note} end')"
 
+# The task's rulings (bin/lib/ledger.jq's rulings_view over all its events, a legacy task's included),
+# every listed one named for the outcome post, the task's whole record.
+rulings=$(ledger_jq 'rulings_view' -c <<<"$events")
+rulings_text=$(ledger_jq 'rulings_clause(null)' -r <<<"$rulings")
+[[ -z $rulings_text ]] || echo "team-close: name $task's rulings in the outcome post: $rulings_text" >&2
+
 jq -n --arg task "$task" --argjson stopped "$(json_list "${stopped[@]}")" --argjson removed "$(json_list "${removed[@]}")" \
   --argjson archive "$(json_list "${archived[@]}")" --argjson returned "$(json_list "${returned[@]}")" \
-  --argjson kept "$(json_list "${kept_paths[@]}")" \
-  '{task: $task, stopped: $stopped, removed: $removed, archive: $archive, returned: $returned, kept: $kept}'
+  --argjson kept "$(json_list "${kept_paths[@]}")" --argjson rulings "$rulings" \
+  '{task: $task, stopped: $stopped, removed: $removed, archive: $archive, returned: $returned, kept: $kept, rulings: $rulings}'
 ledger_push
 
 # Archive each of the task's threads the rule allows now (thread_settle in bin/lib/threads.sh),

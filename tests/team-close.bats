@@ -111,6 +111,13 @@ ledger_line() {
   jq -cn "$@" >>"$TEAM_HOME/ledger.jsonl"
 }
 
+# ruling <task> <level> <what>: a ruling line, as team-log writes it, standing in for its writer.
+ruling() {
+  ledger_line --arg t "$1" --arg l "$2" --arg w "$3" \
+    '{ts: "2026-10-22T02:11:00Z", task: $t, event: "ruling", on: "other", what: $w, why: "the plan says so",
+      cost: "a day", level: $l}'
+}
+
 # launch <task> <role> <session> <worktree>
 launch() {
   ledger_line --arg t "$1" --arg r "$2" --arg s "$3" --arg wt "$4" \
@@ -151,7 +158,8 @@ work_and_push() {
 
   run_bin -0 --separate-stderr team-close T1
   assert_equal "$(jq -c . <<<"$output")" "$(jq -cn --arg wt "$slot" '{task: "T1", stopped: ["4f2a9c1e"],
-    removed: ["1a2b3c4d", "4f2a9c1e"], archive: ["tasks/T1/scratch"], returned: [$wt], kept: []}')"
+    removed: ["1a2b3c4d", "4f2a9c1e"], archive: ["tasks/T1/scratch"], returned: [$wt], kept: [],
+    rulings: {listed: [], trivial: 0}}')"
 
   # Stopped before the archive (only the stale file there), removed after it, both before the
   # slot was returned; the mirror dropped the stale file.
@@ -171,6 +179,68 @@ rm 4f2a9c1e archive:2 worktrees:2"
   check_passes_unchained
   run_bin -0 team-state T1
   assert_contains "$output" "closed"
+}
+
+@test "a close prints the task's rulings, listed and trivial, and names them on stderr before the object" {
+  run_bin -0 team-open home feature feat work "Do the work"
+  local slot=${home_slots[0]}
+  launch T1 builder 4f2a9c1e "$slot"
+  sessions "$(session 4f2a9c1e T1-builder idle blocked)"
+  work_and_push "$slot" feature.txt
+  ruling T1 minor "reuse the old table"
+  ruling T1 trivial "name the file notes"
+  ruling T1 major "drop the flag"
+  ruling T1 trivial "keep the tab width"
+  ruling T2 major "another task's ruling"
+
+  run_bin -0 --separate-stderr team-close T1
+  assert_equal "$(jq -c .rulings <<<"$output")" "$(jq -cn '{listed: [
+    "minor: reuse the old table; why: the plan says so; if wrong: a day",
+    "major: drop the flag; why: the plan says so; if wrong: a day"], trivial: 2}')"
+  assert_equal "$(grep -c '^team-close: name T1.s rulings in the outcome post: ' <<<"$stderr")" 1
+  assert_contains "$stderr" "team-close: name T1's rulings in the outcome post: (1) minor: reuse the old table; why: the plan says so; if wrong: a day (2) major: drop the flag; why: the plan says so; if wrong: a day; and 2 trivial"
+  [[ $stderr != *"another task's ruling"* ]]
+}
+
+@test "a close lists every ruling the task holds, with no cap" {
+  run_bin -0 team-open home feature feat work "Do the work"
+  local slot=${home_slots[0]} i
+  work_and_push "$slot" feature.txt
+  for i in 1 2 3 4 5 6 7 8; do ruling T1 minor "decision $i"; done
+
+  run_bin -0 --separate-stderr team-close T1
+  assert_equal "$(jq '.rulings.listed | length' <<<"$output")" 8
+  assert_contains "$stderr" "(8) minor: decision 8; why: the plan says so; if wrong: a day"
+  [[ $stderr != *" more"* ]]
+}
+
+@test "a close of a task with only trivial rulings prints no listed ruling and says none are listed" {
+  run_bin -0 team-open home feature feat work "Do the work"
+  work_and_push "${home_slots[0]}" feature.txt
+  ruling T1 trivial "name the file notes"
+
+  run_bin -0 --separate-stderr team-close T1
+  assert_equal "$(jq -c .rulings <<<"$output")" '{"listed":[],"trivial":1}'
+  assert_contains "$stderr" "team-close: name T1's rulings in the outcome post: 1 trivial, none listed"
+}
+
+@test "a close of a task with no ruling prints the empty view and no rulings line" {
+  run_bin -0 team-open home feature feat work "Do the work"
+  work_and_push "${home_slots[0]}" feature.txt
+  ruling T2 major "another task's ruling"
+
+  run_bin -0 --separate-stderr team-close T1
+  assert_equal "$(jq -c .rulings <<<"$output")" '{"listed":[],"trivial":0}'
+  [[ $stderr != *"rulings"* ]]
+}
+
+@test "a legacy task's close prints the empty rulings view and no rulings line" {
+  cp "$BATS_TEST_DIRNAME/fixtures/ledger-T7-T10.jsonl" "$TEAM_HOME/ledger.jsonl"
+  sessions "$(session 418e77bd T7-planner idle)"
+
+  run_bin -0 --separate-stderr team-close T7
+  assert_equal "$(jq -c .rulings <<<"$output")" '{"listed":[],"trivial":0}'
+  [[ $stderr != *"rulings"* ]]
 }
 
 @test "the closed and worktree-returned lines are on origin when the close ends" {
@@ -1695,7 +1765,7 @@ team-close: ${conv_slots[0]}/.scratch/task is empty, so nothing was archived fro
 
   run_bin -0 --separate-stderr team-close T7
   assert_equal "$(jq -c . <<<"$output")" \
-    '{"task":"T7","stopped":["418e77bd"],"removed":["418e77bd"],"archive":[],"returned":[],"kept":[]}'
+    '{"task":"T7","stopped":["418e77bd"],"removed":["418e77bd"],"archive":[],"returned":[],"kept":[],"rulings":{"listed":[],"trivial":0}}'
   assert_equal "$stderr" ""
   assert_equal "$(claude_actions)" '["stop","418e77bd"]
 ["rm","418e77bd"]'
