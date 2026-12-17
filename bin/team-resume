@@ -268,7 +268,7 @@ main() {
 
   # 4. The lease, read again: another machine's fresh lease refuses, or is waited for. So does one
   # renewed ahead of this clock, whose holder may well be running the team.
-  code=$(cd "$bin/.." && pwd -P)
+  code=$(cd "$TEAM_CODE" && pwd -P)
   local said='' warned='' clocks seen
   while true; do
     lease=$(read_lease)

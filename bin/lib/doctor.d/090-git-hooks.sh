@@ -5,7 +5,7 @@
 # shellcheck disable=SC2154 # bin, the doctor's
 
 # Read from the code checkout's own config, so a value set only globally does not pass.
-code=$(dirname "$bin")
+code=$TEAM_CODE
 hooks=$(git -C "$code" config --local core.hooksPath 2>/dev/null) || hooks=''
 if [[ $hooks == bin/hooks/git ]]; then
   report "git hooks" PASS "core.hooksPath is bin/hooks/git"

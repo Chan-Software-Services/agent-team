@@ -23,7 +23,7 @@
 # It sets TEAM_CODE, the code checkout: the directory above this file's bin/, or, when that
 # directory is a copy of a checkout's bin/ that a team-merge runs from (code_snapshot in
 # bin/lib/code-follow.sh), the checkout its snapshot-of file names; and TEAM_SNAPSHOT, that copy's
-# directory, else empty. Every script reads the code checkout as TEAM_CODE, never from its own path.
+# directory, else empty. team-merge, and each script it runs from that copy, reads the code checkout as TEAM_CODE.
 # It provides:
 #   teamd_path [<seconds>]
 #                       prints the path of the teamd to run. With TEAM_TEAMD set (the tests' and

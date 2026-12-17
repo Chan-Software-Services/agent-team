@@ -13,8 +13,10 @@
 # It provides:
 #   code_snapshot       copies the code checkout's bin/ into the bin/ of a new team_mktemp -d
 #                       directory, with a snapshot-of file there naming the checkout, and prints
-#                       the directory: a script run from that bin/ reads every script and library
-#                       from the copy, and TEAM_CODE names the checkout still. When it fails it
+#                       the directory: a script run from that bin/ runs its sibling scripts and
+#                       libraries from the copy, and TEAM_CODE names the checkout still, so a
+#                       path through TEAM_CODE (the binaries in target/, roles/, a script under
+#                       TEAM_CODE/bin) reads the checkout as it now is. When it fails it
 #                       says why on stderr and returns 1, the directory gone.
 #   follow_code <when> <move> [<args>...]
 #                       runs <move>, a function that moves the code checkout by fast_forward
