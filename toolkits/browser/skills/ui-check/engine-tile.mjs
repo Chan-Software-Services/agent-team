@@ -21,8 +21,11 @@
 //
 // The first step must be a --goto and the last a --wait, so no tile is taken before the state's own
 // text shows. A call is a fresh headless browser and context with the localhost guard on it (a
-// navigation off localhost is blocked and the page stays), signed in by its own steps when the state
-// needs it, closed before the command ends: on success, failure, the limit and SIGINT or SIGTERM.
+// navigation off localhost is blocked and the page stays; a redirect off localhost is not blocked,
+// so its request reaches that server, and the step then fails with `the page left localhost for
+// <url>`), signed in by its own steps when the state needs it, closed before the command ends: on
+// success, failure, the limit and SIGINT or SIGTERM (a second signal ends it at once, the browser
+// killed by the exit).
 // Once the usage checks pass, a file already at --out is removed, so a failed rerun leaves no tile
 // of an earlier call. After the last step it waits for document.fonts.ready (10 s) and writes the
 // viewport (never the full page), animations off and the caret hidden.
@@ -42,6 +45,7 @@
 //                                                         off localhost to <url>
 //   engine-tile: <engine> stopped after <s> s at step <n> (<step>)   the whole-call limit, 90 s
 //   engine-tile: <engine> stopped by <SIGINT|SIGTERM>
+//   engine-tile: <engine> step <n> (<step>): the page left localhost for <url>   a redirect off localhost
 //
 // Step limits: --goto 30 s, --click 10 s, --wait 15 s, fonts 10 s. ENGINE_TILE_LIMIT_MS sets the
 // whole-call limit in milliseconds, a test seam.
@@ -50,7 +54,7 @@
 // (toolkits/frontend/proto), imported from the checkout that holds this file, and this command
 // never calls its team-session gate: it drives no host, socket or window of Daniel's. Run
 // servers/install in that checkout first.
-import { readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { readFileSync, rmSync, statSync, writeFileSync, writeSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { firstLine } from "../../../frontend/proto/first-line.mjs";
@@ -66,6 +70,7 @@ const screenshotTimeoutMs = 30_000;
 const callLimitMs = 90_000;
 const closeLimitMs = 15_000;
 
+const signals = ["SIGINT", "SIGTERM"];
 const stepFlags = new Set(["--goto", "--click", "--type", "--press", "--wait"]);
 const onceFlags = new Set(["--engine", "--viewport", "--out"]);
 
@@ -148,6 +153,11 @@ const stepText = ({ flag, value }) => (flag === "--type" ? `--type (${[...value]
 
 const quoted = (text) => JSON.stringify(text);
 
+// A redirect is not routed by the guard, so a page that left localhost by one is caught here.
+function assertOnLocalhost(page) {
+  if (!isLocalUrl(page.url())) throw new Error(`the page left localhost for ${page.url()}`);
+}
+
 async function runStep(page, { flag, value }) {
   if (flag === "--goto") {
     try {
@@ -156,8 +166,7 @@ async function runStep(page, { flag, value }) {
       if (error.name === "TimeoutError") throw new Error(`could not load ${value} in ${loadTimeoutMs / 1000} s`);
       throw new Error(`could not load ${value}: ${firstLine(error)}`);
     }
-    // A redirect is not routed by the guard, so a page that left localhost by one is caught here.
-    if (!isLocalUrl(page.url())) throw new Error(`the page left localhost for ${page.url()}`);
+    assertOnLocalhost(page);
   } else if (flag === "--click") {
     const element = page.locator(value).filter({ visible: true }).first();
     try {
@@ -225,35 +234,53 @@ async function main() {
   rmSync(file, { force: true });
 
   let browser = null;
+  let launching = null;
   let context = null;
   let current = 0;
   let finishing = false;
+  let written = false;
   let timer;
   const blocked = [];
+  // The one write of the call's line, then the exit, whoever gets there first: finish, once the
+  // browser is closed, or a second signal that will not wait for it. process.exit runs Playwright's
+  // exit handler, which kills the browser's process group and removes its profile, so an exit is
+  // all a hurried end needs.
+  const end = (code, text) => {
+    if (written) return;
+    written = true;
+    try {
+      writeSync(code === 0 ? 1 : 2, `${text}\n`);
+    } finally {
+      process.exit(code);
+    }
+  };
   const finish = async (code, text) => {
     if (finishing) return;
     finishing = true;
     clearTimeout(timer);
     if (code !== 0) rmSync(file, { force: true });
-    process.removeAllListeners("SIGINT");
-    process.removeAllListeners("SIGTERM");
+    for (const signal of signals) {
+      process.removeAllListeners(signal);
+      process.on(signal, () => end(code, text));
+    }
     const closed = (async () => {
       if (context) await closeGuarded(context).catch(() => {});
-      if (browser) await browser.close().catch(() => {});
+      const opened = browser ?? (await launching?.catch(() => null));
+      if (opened) await opened.close().catch(() => {});
     })();
     let giveUp;
     await Promise.race([closed, new Promise((resolveLate) => (giveUp = setTimeout(resolveLate, closeLimitMs)))]);
     clearTimeout(giveUp);
-    const write = code === 0 ? process.stdout : process.stderr;
-    write.write(`${text}\n`, () => process.exit(code));
+    end(code, text);
   };
   const lineFor = (reason) => `engine-tile: ${engine} ${reason}`;
+  const failedStep = (at) => `step ${Math.max(at, 1)} (${stepText(steps[Math.max(at - 1, 0)])})`;
   const limitMs = Number(process.env.ENGINE_TILE_LIMIT_MS) > 0 ? Number(process.env.ENGINE_TILE_LIMIT_MS) : callLimitMs;
   timer = setTimeout(() => {
-    const step = steps[Math.max(current - 1, 0)];
-    finish(1, lineFor(`stopped after ${Number((limitMs / 1000).toFixed(1))} s at step ${Math.max(current, 1)} (${stepText(step)})`));
+    finish(1, lineFor(`stopped after ${Number((limitMs / 1000).toFixed(1))} s at ${failedStep(current)}`));
   }, limitMs);
-  for (const signal of ["SIGINT", "SIGTERM"]) process.on(signal, () => finish(1, lineFor(`stopped by ${signal}`)));
+  for (const signal of signals) process.on(signal, () => finish(1, lineFor(`stopped by ${signal}`)));
+  const mine = new Set(signals.flatMap((signal) => process.listeners(signal)));
 
   try {
     const driver = launchedDriver(engine, { headless: true });
@@ -265,10 +292,14 @@ async function main() {
     }
     if (!state.available) return await finish(1, lineFor(`unavailable: ${firstLine(state.reason)}`));
     try {
-      browser = await driver.launch({ headless: true });
+      launching = driver.launch({ headless: true });
+      browser = await launching;
     } catch (error) {
       return await finish(1, lineFor(`unavailable: could not start: ${firstLine(error)}`));
     }
+    // Playwright's own SIGINT and SIGTERM handlers, added at launch, close the browsers and exit by
+    // their own code (130 for SIGINT), racing the command's: the command's alone end the call.
+    for (const signal of signals) for (const listener of process.listeners(signal)) if (!mine.has(listener)) process.off(signal, listener);
     context = await browser.newContext(contextOptions(target));
     const unkept = watchSecureCookies(context);
     await guardContext(context, (address) => blocked.push(address));
@@ -283,23 +314,23 @@ async function main() {
         const names = await unkept().catch(() => []);
         if (names.length) notes.push(`the browser kept no Secure cookie set over http (${names.join(", ")})`);
         for (const address of new Set(blocked)) notes.push(`blocked a navigation off localhost to ${address}`);
-        return await finish(1, [lineFor(`step ${current} (${stepText(step)}): ${firstLine(error)}`), ...notes].join("; "));
+        return await finish(1, [lineFor(`${failedStep(current)}: ${firstLine(error)}`), ...notes].join("; "));
       }
     }
     try {
       await within(page.evaluate(() => document.fonts.ready.then(() => null)), fontsTimeoutMs, `the page's fonts did not load in ${fontsTimeoutMs / 1000} s`);
-      if (!isLocalUrl(page.url())) throw new Error(`the page left localhost for ${page.url()}`);
+      assertOnLocalhost(page);
       const png = await page.screenshot({ animations: "disabled", caret: "hide", timeout: screenshotTimeoutMs });
       if (finishing) return;
       writeFileSync(file, png);
     } catch (error) {
       rmSync(file, { force: true });
-      return await finish(1, lineFor(`step ${current} (${stepText(steps[current - 1])}): ${firstLine(error)}`));
+      return await finish(1, lineFor(`${failedStep(current)}: ${firstLine(error)}`));
     }
     return await finish(0, `${engine} ${driver.version()} ${viewport}: ${file}`);
   } catch (error) {
     rmSync(file, { force: true });
-    return await finish(1, lineFor(`step ${Math.max(current, 1)} (${stepText(steps[Math.max(current - 1, 0)])}): ${firstLine(error)}`));
+    return await finish(1, lineFor(`${failedStep(current)}: ${firstLine(error)}`));
   }
 }
 

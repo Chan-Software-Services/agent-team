@@ -14,7 +14,7 @@
 // steps, Firefox signed in by its own steps and WebKit's Secure cookie line, the blocked navigation,
 // each usage refusal before any browser starts (the browsers path is empty, so a command that went
 // on would say "unavailable"), a selector that matches nothing and a text that never shows, the
-// missing build, the call limit with no browser process left, a stale tile removed, and a typed
+// missing build, the call limit and a SIGINT or SIGTERM with no browser process or profile left, a redirect off localhost, a stale tile removed, and a typed
 // text kept out of a failure line.
 // And the skill's side (ticket 02): every engine-tile.mjs line SKILL.md names runs as written through
 // bash with CLAUDE_SKILL_DIR set and its placeholders filled, in each engine; each token figure of
@@ -23,7 +23,7 @@
 // Every engine the machine has runs; under CI=true a missing one fails, elsewhere it skips with its
 // reason (helpers/proto.mjs's rule).
 import assert from "node:assert/strict";
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawn } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { join } from "node:path";
@@ -86,6 +86,7 @@ before(async () => {
       if (new URL(request.url, "http://x").search === "?held") return; // never answered: the page stays loading
       return response.writeHead(200).end("ok");
     }
+    if (pathname === "/bounce") return response.writeHead(302, { location: `http://[::1]:${outside.address().port}/` }).end();
     if (pathname === "/account") {
       const signedIn = /(^|; )session=ok/.test(request.headers.cookie ?? "");
       return response.writeHead(200, { "content-type": "text/html" }).end(page("account", signedIn ? "<h1>Account home</h1>" : "<h1>Please sign in</h1>"));
@@ -140,6 +141,32 @@ function carrying(mark) {
   }
   return execFileSync("ps", ["-A", "-E", "-ww", "-o", "pid=", "-o", "command="], { encoding: "utf8" })
     .split("\n").filter((line) => line.includes(mark)).map((line) => line.trim().split(/\s+/)[0]).filter((pid) => pid !== own);
+}
+
+// A call that is sent `signals` (each after `gap` ms, the first once the browser is up): its
+// { status, signal, stderr } and the TMPDIR it ran in.
+async function signalled(t, engine, signals, gap) {
+  const mark = `ENGINE_TILE_MARK_${process.pid}_${engine}_signal`;
+  const own = tempDir("engine-tile-signal-tmp");
+  const args = [command, "--engine", engine, "--viewport", "390x844x1", "--out", outFile("signal.png"), "--goto", url("/never"), "--wait", "never shows"];
+  const child = spawn(process.execPath, args, { env: cleanEnvironment({ TMPDIR: own, [mark]: "1" }), stdio: ["ignore", "pipe", "pipe"] });
+  t.after(() => child.kill("SIGKILL"));
+  let stderr = "";
+  child.stderr.setEncoding("utf8").on("data", (chunk) => (stderr += chunk));
+  const ended = new Promise((resolve) => child.on("close", (status, signal) => resolve({ status, signal })));
+  for (let tries = 0; carrying(mark).length < 2 && tries < 200; tries++) await sleep(100);
+  await sleep(1000);
+  for (const signal of signals) {
+    child.kill(signal);
+    await sleep(gap);
+  }
+  const end = await ended;
+  let left = carrying(mark);
+  for (let tries = 0; left.length && tries < 50; tries++) {
+    await sleep(100);
+    left = carrying(mark);
+  }
+  return { ...end, stderr, left, leftovers: readdirSync(own).filter((name) => name.startsWith("playwright")) };
 }
 
 const signIn = (password) => [
@@ -328,6 +355,28 @@ describe("engine-tile", () => {
           left = carrying(mark);
         }
         assert.deepEqual(left, []);
+      });
+
+      for (const [name, signals, gap] of [["a SIGINT", ["SIGINT"], 0], ["a SIGTERM and a second one 50 ms later", ["SIGTERM", "SIGTERM"], 50]]) {
+        test(`${name} ends the call with its line, no browser process and no profile left`, async (t) => {
+          if (!(await has(t, engine))) return;
+          const answer = await signalled(t, engine, signals, gap);
+          assert.equal(answer.stderr, `engine-tile: ${engine} stopped by ${signals[0]}\n`);
+          assert.equal(answer.status, 1, `ended by ${answer.signal}`);
+          assert.deepEqual(answer.left, []);
+          assert.deepEqual(answer.leftovers, []);
+        });
+      }
+
+      test("a page that redirects off localhost fails the step with the page's address, the other server reached once", async (t) => {
+        if (!(await has(t, engine))) return;
+        const before = outsideRequests;
+        const file = outFile("bounce.png");
+        const answer = await tile(t, engine, "390x844x1", file, ["--goto", url("/bounce"), "--wait", "x"]);
+        assert.equal(answer.status, 1);
+        assert.equal(answer.stderr, `engine-tile: ${engine} step 1 (--goto ${url("/bounce")}): the page left localhost for http://[::1]:${outside.address().port}/\n`);
+        assert.equal(existsSync(file), false);
+        assert.equal(outsideRequests, before + 1);
       });
 
       test("a typed text never reaches a failure line", async (t) => {
