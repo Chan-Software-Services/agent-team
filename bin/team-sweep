@@ -665,7 +665,7 @@ code_sums() {
 # The paths, from the code checkout's root, whose sums differ between the lists $1 and $2 (one
 # missing from either among them), joined by ", ": changed_code <sums> <sums>
 changed_code() {
-  awk -v root="$(dirname "$(dirname "$TEAM_LIB")")/" '
+  awk -v root="$TEAM_CODE/" '
     NR == FNR { was[$3] = $1 " " $2; next }
     { if (was[$3] != $1 " " $2) out[$3] = 1; delete was[$3] }
     END { for (p in was) out[p] = 1; for (p in out) print substr(p, length(root) + 1) }' \
