@@ -34,6 +34,7 @@ The period is since the latest `posted` line of `assistant/digests.jsonl` in the
 | The head | the schedule and the clock | `**Digest: <label>**, <weekday date HH:MM> <zone>`, with ` (late: due <HH:MM>)` and now's time when now is more than 15 minutes past the slot |
 | Waiting on you | `team inbox --lines` | the list's lines as `--post` shows them, numbered as `waiting.md` numbers them; each item's "unblocks <n>" only at the "before the night" slot and only when over 0; then the foot naming where a numbered answer counts, when anything waits, or "Nothing waits on you." |
 | Merged | the ledger's `merged` events in the period | `<task> <title>: <PR link>`, at most 15, then "and <n> more" |
+| Rulings | the ledger's `ruling` events in the period, of any task | `<task> <title>: <level>: <what>; why: <why>; if wrong: <cost>` for each one not trivial, the major ones first, then the minor, each oldest first, at most 10, then "and <n> more"; then "<n> trivial, not listed" when there are trivial ones |
 | Opened and queued | the ledger's `opened` events in the period, then `team queue list --json` while the ledger holds a proposal | `<task> <title> (<path>)`, at most 15, then the ready count and the top ready item |
 | Stuck | `team-sweep --json` and the ledger | each finding standing now, at most 10, then each open task stowed, waiting to resume |
 | Production | `team uptime --json` | its Production line, as it words it |
