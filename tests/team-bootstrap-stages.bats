@@ -92,6 +92,69 @@ agent_path_override:
   done
 }
 
+# The gate's daemon answers no-mistakes daemon restart: it logs the call, and refuses it as a
+# daemon running a pipeline does (exit 1) while $STUB_FIXTURES/restart-refused is there.
+daemon_restart_logged() {
+  printf '%s\n' 'echo "$*" >>"$STUB_CALLS/no-mistakes-daemon.log"' \
+    'if [[ -f $STUB_FIXTURES/restart-refused ]]; then' \
+    '  echo "daemon is running a pipeline: wait for it to finish or pass --force" >&2' \
+    '  exit 1' \
+    'fi' >"$TOOL_ANSWERS/no-mistakes/daemon_restart.sh"
+}
+
+@test "tools: the stage restarts a running gate daemon onto the no-mistakes it installs, never with --force, and a dry run says so" {
+  tools_at arch
+  daemon_restart_logged
+  answer "$(lock_of no-mistakes .version_cmd)"
+  local restart="no-mistakes daemon restart"
+
+  run_bin -0 team-bootstrap --stage tools --dry-run
+  assert_contains "$output" "tools: would run: $restart"
+  [[ ! -e $STUB_CALLS/no-mistakes-daemon.log ]]
+
+  run_bin -0 team-bootstrap --stage tools
+  assert_contains "$output" "tools: running: $restart"
+  assert_contains "$output" "tools: restarted the gate's daemon onto the no-mistakes just installed"
+  assert_equal "$(cat "$STUB_CALLS/no-mistakes-daemon.log")" "daemon restart"
+  assert_contains "$(tail -n3 "$HOME/.local/state/agent-team/bootstrap.log")" "tools: $restart"
+
+  # A rerun with nothing to install and the gate daemon line passing restarts nothing.
+  run_bin -0 team-bootstrap --stage tools
+  assert_equal "$output" "tools: done: every tool is at its pin or above its minimum"
+  assert_equal "$(wc -l <"$STUB_CALLS/no-mistakes-daemon.log")" 1
+}
+
+@test "tools: a failing gate daemon line restarts the daemon with nothing to install, one not running is left, and a refused restart is said and the stage goes on" {
+  tools_at arch
+  daemon_restart_logged
+
+  # A daemon still running the binary the tools stage replaced, which the doctor's line fails on.
+  gate_daemon_runs 4242 "$TOOL_STUBS/no-mistakes (deleted)"
+  run_bin -1 team-bootstrap --stage check
+  assert_contains "$(stage_lines check | grep '^doctor: FAIL')" "FAIL gate daemon: the gate's daemon (pid 4242) still runs $TOOL_STUBS/no-mistakes, deleted since it started, so its gate runs are not the no-mistakes the tool no-mistakes line checked; fix: Daniel or the coordinator runs no-mistakes daemon restart (never --force) once no gate runs"
+  run_bin -0 team-bootstrap --stage tools
+  assert_contains "$output" "tools: running: no-mistakes daemon restart"
+  assert_contains "$output" "tools: restarted the gate's daemon onto the no-mistakes just installed"
+  assert_equal "$(cat "$STUB_CALLS/no-mistakes-daemon.log")" "daemon restart"
+
+  # A pipeline refuses the restart: said with the step to take, the stage done, --force never passed.
+  touch "$STUB_FIXTURES/restart-refused"
+  : >"$STUB_CALLS/no-mistakes-daemon.log"
+  run_bin -0 team-bootstrap --stage tools
+  assert_contains "$output" "tools: the gate's daemon runs a pipeline (no-mistakes daemon restart: daemon is running a pipeline: wait for it to finish or pass --force), so it keeps the old no-mistakes until it restarts: once no gate runs, run no-mistakes daemon restart (never --force)"
+  assert_equal "$(cat "$STUB_CALLS/no-mistakes-daemon.log")" "daemon restart"
+
+  # A daemon that is not running is not restarted, installing or not.
+  : >"$STUB_CALLS/no-mistakes-daemon.log"
+  echo 'echo "daemon not running"' >"$TOOL_ANSWERS/no-mistakes/daemon_status.sh"
+  run_bin -0 team-bootstrap --stage tools
+  assert_equal "$output" "tools: done: every tool is at its pin or above its minimum"
+  answer "$(lock_of no-mistakes .version_cmd)"
+  run_bin -0 team-bootstrap --stage tools
+  assert_equal "$(cat "$STUB_CALLS/no-mistakes-daemon.log")" ""
+  [[ $output != *"daemon restart"* ]]
+}
+
 # rustup default <channel> logs its call and makes <channel> the default rustup toolchain list
 # shows, as rustup 1.28 on marks it: rust_default_sets <channel>
 rust_default_sets() {

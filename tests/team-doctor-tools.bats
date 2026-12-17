@@ -30,7 +30,7 @@ every_tool_fails() {
   done < <(lock_tools "$os")
   # Nothing else fails: the doctor's own git, jq and date still work. Without op, the 1password
   # line warns too, without docker the docker line points at its tool line, and without opencode
-  # the gate-agent line does. On macOS the confine line warns, as on any Mac.
+  # the gate-agent line does, and without no-mistakes the gate daemon line warns. On macOS the confine line warns, as on any Mac.
   if [[ $version == - ]]; then
     assert_contains "$(line_of 1password)" "WARN 1password: op is not installed,"
     assert_equal "$(line_of docker)" "FAIL docker: docker is not installed; fix: the tool docker line's fix"
@@ -42,6 +42,7 @@ every_tool_fails() {
   assert_equal "$(unpassed | grep -v '^.... tool ' | grep -v '^WARN 1password: op ' |
     grep -v '^FAIL docker: docker is not installed;' | grep -v '^FAIL gate-agent: opencode is not installed,' |
     grep -v '^FAIL gate-agent: config.yaml runs the gate on opencode through .*, not OpenCode 2,' |
+    grep -v '^WARN gate daemon: unknown, since no-mistakes is not installed;' |
     { [[ $os == macos ]] && grep -v '^WARN confine: this machine has no Landlock (ABI 0),' || cat; } || true)" ""
 }
 
@@ -153,7 +154,7 @@ lock_has_its_shape() {
     echo 'discord access'
     echo 'interview channel'
     echo 'assistant channel'
-    echo gate-agent
+    printf '%s\n' gate-agent 'gate daemon'
     printf '%s\n' "content scan owner's details" 'content scan conventioner' 'content scan site'
     echo records
     echo models
@@ -209,7 +210,7 @@ lock_has_its_shape() {
     echo 'discord access'
     echo 'interview channel'
     echo 'assistant channel'
-    echo gate-agent
+    printf '%s\n' gate-agent 'gate daemon'
     printf '%s\n' "content scan owner's details" 'content scan conventioner' 'content scan site'
     echo records
     echo models
