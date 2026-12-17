@@ -684,3 +684,74 @@ fn a_record_with_no_e1_is_unbound() {
         Audit::Unbound { .. }
     ));
 }
+
+fn template() -> String {
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../templates/proof.md");
+    std::fs::read_to_string(&path).unwrap_or_else(|why| panic!("{}: {why}", path.display()))
+}
+
+fn filled(template: &str) -> String {
+    let values = [
+        ("covers", "crates/team-model/src/proof.rs, bin/lib/"),
+        ("task", "T895"),
+        ("verified", "2026-12-17"),
+        ("title", "A scan reads each byte at least once"),
+    ];
+    let mut text = template.to_owned();
+    for (name, value) in values {
+        let placeholder = format!("{{{{{name}}}}}");
+        assert!(
+            text.contains(&placeholder),
+            "no {placeholder} in the template"
+        );
+        text = text.replace(&placeholder, value);
+    }
+    assert!(!text.contains("{{"), "a placeholder is left unfilled");
+    text
+}
+
+fn with_a_line_in_each_section(text: &str) -> String {
+    let mut out = String::new();
+    for line in text.lines() {
+        out.push_str(line);
+        out.push('\n');
+        if line.starts_with("## ") {
+            out.push_str("A line of text.\n");
+        }
+    }
+    out
+}
+
+#[test]
+fn the_template_filled_and_given_a_line_in_each_section_has_no_shape_problem() {
+    let text = with_a_line_in_each_section(&filled(&template()));
+    assert_eq!(problems(&text), Vec::<String>::new());
+    let proof = Proof::parse(&text).expect("a proof of the shape");
+    assert_eq!(proof.task().as_str(), "T895");
+}
+
+#[test]
+fn the_template_filled_is_refused_for_its_five_comment_only_sections() {
+    let found = problems(&filled(&template()));
+    assert_eq!(found.len(), 5, "{found:?}");
+    for (name, problem) in ["Metric", "Model", "Bound", "Measurement", "Gap"]
+        .iter()
+        .zip(&found)
+    {
+        assert!(
+            problem.ends_with(&format!("the section ## {name} has no text")),
+            "{problem}"
+        );
+    }
+}
+
+#[test]
+fn the_template_as_committed_is_refused_for_its_comment_only_sections() {
+    let found = problems(&template());
+    assert!(
+        found
+            .iter()
+            .any(|problem| problem.ends_with("the section ## Gap has no text")),
+        "{found:?}"
+    );
+}

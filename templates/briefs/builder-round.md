@@ -17,6 +17,7 @@ Task directory: `{{task_dir}}/` in the worktree (excluded from git): `spec.md`, 
    The delivery ends at the `pr` it reports (on a gated project, once the gate's run, its ci step skipped, or the base's merge after it has pushed), with no wait after it on the PR's GitHub checks and nothing more pushed: the next review reads the head you pushed, and a red check comes back to you from the coordinator as another fix round.
 
 {{> delivery}}
+{{> path}}
 
 ## Rules
 
