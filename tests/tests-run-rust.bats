@@ -104,7 +104,7 @@ path_without() {
   run -0 --separate-stderr "$copy/tests/run" rust
   assert_equal "$(grep '^rust: ' <<<"$output")" "rust: cargo fmt --all --check
 rust: cargo clippy --workspace --all-targets --locked -- -D warnings
-rust: cargo nextest run --workspace --locked --no-tests=pass
+rust: cargo nextest run --workspace --locked --no-fail-fast --no-tests=pass
 rust: cargo test --doc --workspace --locked
 rust: cargo-deny --locked --config deny.toml check
 rust: the policy refuses tests/fixtures/rust-deny's refused-license (GPL-3.0-only)
@@ -114,7 +114,7 @@ rust: every crate takes the workspace's lints
 rust: every file a crate reads is a Rust path"
   assert_equal "$(cat "$STUB_CALLS/cargo.log")" '["fmt","--all","--check"]
 ["clippy","--workspace","--all-targets","--locked","--","-D","warnings"]
-["nextest","run","--workspace","--locked","--no-tests=pass"]
+["nextest","run","--workspace","--locked","--no-fail-fast","--no-tests=pass"]
 ["test","--doc","--workspace","--locked"]
 ["fetch","--locked"]
 ["metadata","--format-version","1","--offline","--locked","--no-deps"]'
@@ -418,7 +418,7 @@ rust: cargo fmt --all --check"
   run -0 --separate-stderr "$copy/tests/run" rust --changed base
   assert_contains "$output" "  tests/fixtures/fold/ledger.jsonl
 rust: cargo fmt --all --check"
-  assert_contains "$(cat "$STUB_CALLS/cargo.log")" '["nextest","run","--workspace","--locked","--no-tests=pass"]'
+  assert_contains "$(cat "$STUB_CALLS/cargo.log")" '["nextest","run","--workspace","--locked","--no-fail-fast","--no-tests=pass"]'
 }
 
 @test "tests/run rust --changed takes each Rust path of the list, and refuses a base that is no commit and any other word" {

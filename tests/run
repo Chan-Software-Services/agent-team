@@ -111,7 +111,7 @@
 # The rust part checks the Cargo workspace at the root in ten steps, each printed first as
 # "rust: <step>", stopping at the first that fails with "rust: <step> failed": cargo fmt --all
 # --check; cargo clippy --workspace --all-targets --locked -- -D warnings; cargo nextest run
-# --workspace --locked --no-tests=pass, with TEAM_CLI at the workspace's target/debug/team unless set, which the scripts a
+# --workspace --locked --no-fail-fast --no-tests=pass (every test runs and every failure is listed, the step failing after), with TEAM_CLI at the workspace's target/debug/team unless set, which the scripts a
 # test runs read the registry through; cargo test --doc --workspace --locked (nextest runs no doc
 # test); cargo-deny --locked --config deny.toml check, run --offline on the advisory database that
 # cargo-deny --locked --config deny.toml fetch db fetched first, after cargo fetch --locked has
@@ -651,7 +651,7 @@ run_rust() {
   export TEAM_CLI=${TEAM_CLI:-$root/target/debug/team}
   for step in 'cargo fmt --all --check' \
     'cargo clippy --workspace --all-targets --locked -- -D warnings' \
-    'cargo nextest run --workspace --locked --no-tests=pass' \
+    'cargo nextest run --workspace --locked --no-fail-fast --no-tests=pass' \
     'cargo test --doc --workspace --locked' \
     'cargo-deny --locked --config deny.toml check'; do
     echo "rust: $step"
