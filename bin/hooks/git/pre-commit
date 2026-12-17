@@ -95,8 +95,8 @@ fi
 
 # The Rust tree's two static checks, when the commit stages a Rust file or the comment checker's own
 # settings: each runs at the top of the repository and reads the working tree, as team check does.
-if git diff --cached --name-only --no-renames --diff-filter=d -z |
-  grep -qzE '(\.rs|(^|/)comment-check(\.toml|-baseline\.json))$'; then
+if grep -qzE '(\.rs|(^|/)comment-check(\.toml|-baseline\.json))$' \
+  < <(git diff --cached --name-only --no-renames --diff-filter=d -z); then
   top=$(git rev-parse --show-toplevel)
   # rust_check <name> <command>...: its output, as the refusal's lines, when it fails.
   rust_check() {

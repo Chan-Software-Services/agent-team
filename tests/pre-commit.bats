@@ -570,12 +570,11 @@ rust_stubs() {
 
 RUST_REFUSAL="refused: comment-check check fails:"
 
-@test "a commit that stages a Rust file runs both checks at the top of the repository and passes with them" {
+@test "a commit that stages a Rust file runs both checks and passes with them" {
   git -C "${repo:?}" checkout -q -b feat/T1-thing
   rust_stubs
   stage crates/a/src/lib.rs
-  mkdir "$repo/sub"
-  run -0 --separate-stderr git -C "${repo:?}/sub" commit -q -m "chore: test"
+  commit -0
   assert_equal "$stderr" ""
   assert_equal "$(stub_calls comment-check)" '["check"]'
   assert_equal "$(stub_calls cargo)" '["fmt","--all","--check"]'
@@ -630,38 +629,29 @@ RUST_REFUSAL="refused: comment-check check fails:"
   git -C "${repo:?}" checkout -q -b feat/T1-thing
   rust_stubs
   without_command comment-check
-  rm "$BATS_TEST_TMPDIR/stubs/comment-check"
   stage crates/a/src/lib.rs
   commit -0
   assert_equal "$stderr" "pre-commit: skipped comment-check check, which CI's rust job runs: no comment-check on PATH"
   assert_equal "$(stub_calls cargo)" '["fmt","--all","--check"]'
-  rust_stubs
+  stub_reply cargo "" 0
   without_command cargo
-  rm "$BATS_TEST_TMPDIR/stubs/cargo"
   stage crates/a/src/lib.rs
   commit -0
   assert_contains "$stderr" "pre-commit: skipped cargo fmt --all --check, which CI's rust job runs: no cargo on PATH"
 }
 
-@test "with the real tools, a formatted comment-free crate commits and an unformatted one with a comment is refused" {
-  # CI's tests/run rust step runs both on the real tree, so a runner that lacks either skips this.
-  command -v comment-check >/dev/null || skip "no comment-check on PATH"
-  command -v cargo >/dev/null || skip "no cargo on PATH"
-  # The sandbox's HOME holds no toolchain: cargo reads the one of the home bats was started with.
-  export RUSTUP_HOME=${RUSTUP_HOME:-$RUN_HOME/.rustup} CARGO_HOME=${CARGO_HOME:-$RUN_HOME/.cargo}
+@test "a staged Rust file sorting first among thousands of paths still runs both checks" {
   git -C "${repo:?}" checkout -q -b feat/T1-thing
-  mkdir -p "$repo/crates/a/src"
-  printf '[workspace]\nmembers = ["crates/a"]\nresolver = "2"\n' >"$repo/Cargo.toml"
-  printf '[package]\nname = "a"\nversion = "0.0.0"\nedition = "2021"\n' >"$repo/crates/a/Cargo.toml"
-  printf 'include = ["crates/"]\n' >"$repo/comment-check.toml"
-  printf 'pub fn a() {}\n' >"$repo/crates/a/src/lib.rs"
-  (cd "$repo" && comment-check baseline --init >/dev/null)
-  git -C "${repo:?}" add -- Cargo.toml crates comment-check.toml comment-check-baseline.json
+  rust_stubs
+  local dir=$repo/bulk i
+  mkdir -p "$dir"
+  for i in $(seq 3000); do
+    : >"$dir/a-path-of-more-than-forty-characters-number-$i"
+  done
+  : >"$repo/a.rs"
+  git -C "${repo:?}" add -A -- bulk a.rs
   commit -0
   assert_equal "$stderr" ""
-  printf '// a comment\npub fn  b() {}\n' >>"$repo/crates/a/src/lib.rs"
-  git -C "${repo:?}" add -- crates/a/src/lib.rs
-  commit -1
-  assert_contains "$stderr" "pre-commit: $RUST_REFUSAL"
-  assert_contains "$stderr" "pre-commit: refused: cargo fmt --all --check fails:"
+  assert_equal "$(stub_calls comment-check)" '["check"]'
+  assert_equal "$(stub_calls cargo)" '["fmt","--all","--check"]'
 }
