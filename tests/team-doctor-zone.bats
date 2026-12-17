@@ -11,6 +11,7 @@ setup() {
   sandbox
   doctor_machine
   only_checks 216-zone.sh
+  rm -f "$TEAM_HOME/zone.json"
   machine_zone Asia/Taipei
 }
 
