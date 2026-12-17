@@ -3,12 +3,13 @@
 #
 # Usage: team-open [--task T<n>] [--story E<nn>/F<nn>/S<nn>] [--builder-model <model>] <project> <path> <type> <slug> <title...>
 #        team-open [--task T<n>] --daniel <message id> --channel <channel id> <project> topic research <slug> <title...>
+#        team-open [--task T<n>] --daniel <message id> --channel <channel id> <project> optimize <type> <slug> <title...>
 #        team-open [--task T<n>] [--story E<nn>/F<nn>/S<nn>] [--builder-model <model>] --queued <id> [<project> <path> <type> <slug> <title...>]
 #        team-open --task T<n> --add <project> <type> <slug>
 #        team-open --task T<n> --resume <project> [--ticket <NN>]
 #        team-open --task T<n> --ticket <NN>
 #   project  a project in projects.toml (team project --list)
-#   path     feature | bug | small | research | retro | architecture | topic (retro marks a retro
+#   path     a row of bin/lib/lifecycle.json's paths: feature | bug | small | research | retro | architecture | topic | optimize (retro marks a retro
 #            task for team-retro; architecture marks an architecture review task for
 #            bin/lib/architecture, which starts in planning; topic is a topic session's task, which
 #            team-topic open opens, below)
@@ -54,7 +55,9 @@
 # removed or returned again, unless git ignores it), writes tasks/T<n>/plan.md from
 # templates/plan.md, with templates/plan-rust-core.md as its ## Rust core section only on the team's
 # own project (own_project), opens the thread (team-thread) and appends opened; a topic, neither
-# plan nor thread (below).
+# plan nor thread (below). A path's own sections come from templates/plan-path/<path>.md, put where
+# templates/plan.md has {{path_sections}}, before ## Rust core and ## Not in scope: an optimize
+# task's plan holds ## Metric and cost model and ## Proof, a feature's neither.
 # --queued opens the task that builds the proposal <id>. Before anything is taken it reads the
 # proposal through team queue list --json and refuses one that is not ready: not queued, unranked,
 # opened, taken, or waiting ("<id> waits for <reasons>; open it without --queued and link it with
@@ -87,6 +90,15 @@
 # printed facts carry message and channel, and no thread. A topic left half open
 # says, after its finish line, that the rerun reads Daniel's message again, so once it is over an
 # hour old only a new message of theirs, given as --daniel and --channel, finishes it.
+# The path optimize opens a task whose plan only Daniel approves (team-log refuses a coordinator's
+# plan-approved on it), on Daniel's word as a topic does and with --daniel and --channel too, no
+# other path taking them; it opens in planning, with a plan and a thread as any task does. Before
+# anything is taken, each refused as a topic's are, exit 1 naming the message and the channel: the
+# channel is #coordinator or #assistant or a thread under it, and the message is Daniel's by
+# Discord's own word (daniel_message, kind optimize), never edited; it has no age limit and no
+# cap on open tasks. Under the same topic-open.lock, held to the opened append, no task's opened
+# names the message ("message <id> already opened T<n>"). opened and the printed facts carry
+# message and channel. A rerun of a half-open one reads the message again.
 # --story names the backlog story the task builds, whose file must be in the team home's
 # projects/<project>/backlog/ (story_file in bin/lib/team.sh; refused before anything is taken
 # otherwise): opened and the printed facts carry it as story, and team-merge marks it done.
@@ -114,7 +126,8 @@
 # or the room check could not tell yet (below), when the pool's lock stays held
 # (a git pool's only exit 75 is its lock), or when the lease command fails (a treehouse pool, whose
 # own max_trees caps it), listing the slots and who holds them (a lease holder, else the task its
-# branch names).
+# branch names), and when a topic's or an optimize task's Daniel word cannot be read (teamd or
+# Discord's door unreadable), with nothing taken.
 # The level bounds the open tasks, the pool listing no bound but a treehouse pool's own max_trees:
 # a new task (the form with a path, type, slug and title, with or without --task) first runs its
 # own checkout's team-capacity admit --kind session:builder --dry-run, after the arguments and the
@@ -211,6 +224,7 @@ ticket_usage="usage: team-open --task T<n> --ticket <NN>"
 queued_usage="usage: team-open [--task T<n>] [--story E<nn>/F<nn>/S<nn>] [--builder-model <model>] --queued <id> [<project> <path> <type> <slug> <title...>]"
 
 topic_usage="usage: team-open [--task T<n>] --daniel <message id> --channel <channel id> <project> topic research <slug> <title...>"
+optimize_usage="usage: team-open [--task T<n>] --daniel <message id> --channel <channel id> <project> optimize <type> <slug> <title...>"
 
 task='' add='' resume='' story='' ticket='' queued_file='' queued_given='' builder_model='' builder_model_given=''
 daniel='' channel=''
@@ -293,17 +307,21 @@ else
   project=$1 path=$2 type=$3 slug=$4
   shift 4
   title="$*"
-  [[ $path =~ ^(feature|bug|small|research|retro|architecture|topic)$ ]] ||
-    usage_error "path must be feature, bug, small, research, retro, architecture or topic, got '$path'"
+  # The paths are the rows of bin/lib/lifecycle.json's paths, in its order.
+  [[ $(ledger_jq 'lifecycle_table.paths | has($path)' -n -r --arg path "$path") == true ]] ||
+    usage_error "path must be $(ledger_jq '[lifecycle_table.paths | keys_unsorted[]] | (.[:-1] | join(", ")) + " or " + .[-1]' -n -r), got '$path'"
   [[ $title =~ [^[:space:]] ]] || usage_error "$usage"
 fi
-# A topic opens on Daniel's word, --daniel and --channel, which go with no other path.
+# A topic and an optimize task open on Daniel's word, --daniel and --channel, which go with no
+# other path.
 if [[ $path == topic ]]; then
   [[ -z $queued_given ]] || usage_error "a topic opens on Daniel's word alone, with team-topic open"
   [[ -n $daniel && -n $channel ]] || usage_error "a topic needs Daniel's message asking for it: $topic_usage"
   [[ $type == research ]] || usage_error "a topic's type is research, got '$type'"
+elif [[ $path == optimize ]]; then
+  [[ -n $daniel && -n $channel ]] || usage_error "an optimize task needs Daniel's message asking for it: $optimize_usage"
 elif [[ -n $daniel || -n $channel ]]; then
-  usage_error "--daniel and --channel go only with the path topic: $topic_usage"
+  usage_error "--daniel and --channel go only with the paths topic and optimize: $topic_usage, or $optimize_usage"
 fi
 # A proposal: read through team queue list before anything is taken, and refused unless it is
 # ready; the short form's arguments are derived from it. The same read picks the proposals that
@@ -448,18 +466,32 @@ room_to_open() {
   die "cannot tell whether a task fits: $reason"
 }
 
-# A topic's word (see the header), before anything is taken: the place and the age first, then
-# Discord's word, then, under the open lock held to the opened append, used once and the cap.
-if [[ $path == topic ]]; then
-  where="Discord message $daniel in channel $channel"
+# A topic's or an optimize task's word (see the header), before anything is taken: the place
+# first (and, for a topic, the age), then Discord's word, then, under the open lock held to the
+# opened append, used once (and, for a topic, the cap).
+if [[ $path == topic || $path == optimize ]]; then
+  what="an optimize task"
+  [[ $path != topic ]] || what="a topic"
+  where="Discord message $daniel in channel $channel cannot open $what"
   word_err=$(team_mktemp)
-  place=$(assistant_place "$channel" 2>"$word_err") || die "$where cannot open a topic: $(grep -m 1 . "$word_err")"
-  # A Discord id holds the milliseconds since 2015-01-01 above its low 22 bits.
-  sent=$(((10#$daniel >> 22) / 1000 + 1420070400))
-  (($(date +%s) - sent <= TOPIC_REQUEST_MAX_AGE)) ||
-    die "$where was sent at $(date -ud "@$sent" +%FT%TZ), more than $((TOPIC_REQUEST_MAX_AGE / 60)) minutes before this open, the limit for a topic's request: ask Daniel for a new message"
-  daniel_message "$daniel" topic "" "$place" >/dev/null 2>"$word_err" ||
-    die "$where cannot open a topic: $(grep -m 1 . "$word_err")"
+  if [[ $path == optimize && $channel == "$COORDINATOR_CHANNEL" ]]; then
+    place="#coordinator $channel"
+  else
+    place=$(assistant_place "$channel" 2>"$word_err") || die "$where: $(grep -m 1 . "$word_err")"
+  fi
+  if [[ $path == topic ]]; then
+    # A Discord id holds the milliseconds since 2015-01-01 above its low 22 bits.
+    sent=$(((10#$daniel >> 22) / 1000 + 1420070400))
+    (($(date +%s) - sent <= TOPIC_REQUEST_MAX_AGE)) ||
+      die "Discord message $daniel in channel $channel was sent at $(date -ud "@$sent" +%FT%TZ), more than $((TOPIC_REQUEST_MAX_AGE / 60)) minutes before this open, the limit for a topic's request: ask Daniel for a new message"
+  fi
+  # Refused, exit 1; teamd or the door unreadable, exit 75 (daniel_message's), to try again.
+  word_status=0
+  daniel_message "$daniel" "$path" "" "$place" >/dev/null 2>"$word_err" || word_status=$?
+  if ((word_status != 0)); then
+    echo "team-open: $where: $(grep -m 1 . "$word_err")" >&2
+    exit $((word_status == 75 ? 75 : 1))
+  fi
   team_tmp_rm "$word_err"
   topic_wait=${TEAM_TOPIC_OPEN_WAIT_SECONDS:-60}
   [[ $topic_wait =~ ^[1-9][0-9]*$ ]] ||
@@ -479,11 +511,11 @@ if [[ $path == topic ]]; then
     mapfile -t topics < <(ledger_jq 'ledger_events | by_task | to_entries[] | select(.value | is_open and is_topic)
       | .key' -nRr "$ledger" | sort -V)
   fi
-  [[ -z $used ]] || die "$where cannot open a topic: message $daniel already opened $used"
-  if ((${#topics[@]} >= TOPIC_MAX_OPEN)); then
+  [[ -z $used ]] || die "$where: message $daniel already opened $used"
+  if [[ $path == topic ]] && ((${#topics[@]} >= TOPIC_MAX_OPEN)); then
     count_words=(no one two three four five six seven eight nine)
     count=${count_words[${#topics[@]}]:-${#topics[@]}}
-    die "$where cannot open a topic: $count topic sessions are open ($(printf '%s\n' "${topics[@]}" | paste -sd ',' | sed 's/,/, /g')), the most at once; close one with team-topic close first"
+    die "$where: $count topic sessions are open ($(printf '%s\n' "${topics[@]}" | paste -sd ',' | sed 's/,/, /g')), the most at once; close one with team-topic close first"
   fi
 fi
 
@@ -600,10 +632,13 @@ on_exit() {
     echo "team-open: $task is half open in $worktree; finish it with:" \
       "team-open --task $task${queued_given:+ --queued $queued_file}${daniel:+ --daniel $daniel --channel $channel} $project $path $type $slug $(printf '%q' "$title")" >&2
     # A topic's rerun holds Daniel's word again, its age included, so past the hour only a new
-    # message of theirs finishes it.
-    [[ -z $daniel ]] ||
+    # message of theirs finishes it; an optimize task's has no age limit, only the word.
+    if [[ $path == topic ]]; then
       echo "team-open: that rerun reads Daniel's message $daniel again, so once it is over an hour old it is refused:" \
         "ask Daniel for a new message asking for the topic, and give its id and channel to --daniel and --channel" >&2
+    elif [[ -n $daniel ]]; then
+      echo "team-open: that rerun reads Daniel's message $daniel again, so it must still be Daniel's, unedited, where it was sent" >&2
+    fi
   fi
 }
 team_exit_trap on_exit
@@ -1136,9 +1171,14 @@ else
     # none, nothing in its place.
     rust_core=''
     ! own_project "$project" || rust_core="$(<"$templates/plan-rust-core.md")"$'\n\n'
+    # The path's own sections (templates/plan-path/<path>.md), then a blank line; a path with no
+    # file there has none.
+    path_sections=''
+    [[ ! -f $templates/plan-path/$path.md ]] || path_sections="$(<"$templates/plan-path/$path.md")"$'\n\n'
     render_template "$(<"$templates/plan.md")" "$(jq -n --arg task "$task" --arg title "$title" \
       --arg project "$project" --arg path "$path" --arg base "$base" --arg branch "$branch" \
-      --arg date "$(date +%F)" --arg rust_core "$rust_core" '$ARGS.named')" >"$plan"
+      --arg date "$(date +%F)" --arg rust_core "$rust_core" \
+      --arg path_sections "$path_sections" '$ARGS.named')" >"$plan"
   fi
 
   thread=''

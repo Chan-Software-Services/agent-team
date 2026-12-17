@@ -8,7 +8,7 @@ use team_api::wire::{
     QueueDropRequest, QueueFields, QueueProposeRequest, QueueSetRequest, QueueTakeRequest,
 };
 use team_model::error::ItemReason;
-use team_model::event::{PROPOSAL_PATHS, ProposalSize};
+use team_model::event::{ProposalSize, proposal_paths};
 use team_model::ids::{ProposalId, TaskId};
 use team_platform::Platform;
 
@@ -267,12 +267,12 @@ fn size(word: &str) -> Result<ProposalSize, String> {
 }
 
 fn path(word: &str) -> Result<String, String> {
-    (word.is_empty() || PROPOSAL_PATHS.contains(&word))
+    (word.is_empty() || proposal_paths().contains(&word))
         .then(|| word.to_owned())
         .ok_or_else(|| {
             format!(
                 "{word} is not a path, which is {}",
-                PROPOSAL_PATHS.join(", ")
+                proposal_paths().join(", ")
             )
         })
 }

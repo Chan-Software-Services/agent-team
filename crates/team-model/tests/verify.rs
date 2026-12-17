@@ -620,6 +620,12 @@ fn each_kind_team_word_read_takes_lists_its_places_from_the_scripts_and_refuses_
                 "#assistant or a conversation under it".to_owned()
             ),
             (
+                "optimize",
+                WordKind::RequestAnswer,
+                "an optimize request",
+                "#assistant or a conversation under it, or #coordinator".to_owned()
+            ),
+            (
                 "assistant",
                 WordKind::RequestAnswer,
                 "Daniel's word to the assistant",
@@ -658,6 +664,7 @@ fn each_kind_team_word_read_takes_lists_its_places_from_the_scripts_and_refuses_
         ReadKind::Ops,
         ReadKind::LoadCheck,
         ReadKind::Topic,
+        ReadKind::Optimize,
         ReadKind::Assistant,
         ReadKind::ProductionRead,
     ] {

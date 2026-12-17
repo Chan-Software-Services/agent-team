@@ -94,6 +94,16 @@ read_word() {
   done
 }
 
+@test "an optimize request counts in #coordinator and #assistant, and nowhere else" {
+  daniel_said 1579500000000000551 "$COORDINATOR"
+  read_word 0 1579500000000000551 optimize --place "#coordinator $COORDINATOR"
+  daniel_said 1579500000000000552 "$ASSISTANT"
+  read_word 0 1579500000000000552 optimize --place "#assistant $ASSISTANT"
+  daniel_said 1579500000000000553 "$ELSEWHERE"
+  read_word 1 1579500000000000553 optimize --place "elsewhere $ELSEWHERE"
+  assert_contains "$output" "and an optimize request counts only in #assistant or a conversation under it, or #coordinator"
+}
+
 @test "Daniel's word to the assistant counts in #assistant or a topic's thread, and nowhere else" {
   daniel_said 1579500000000000601 "$ASSISTANT"
   read_word 0 1579500000000000601 assistant --place "#assistant $ASSISTANT"
