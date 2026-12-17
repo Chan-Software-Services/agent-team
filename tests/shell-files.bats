@@ -78,7 +78,7 @@ from shell_source import shell_files
 print("\n".join(path for path, _ in shell_files(sys.argv[2])))' "$REPO_ROOT/tests/helpers" "$tree"
   assert_equal "$output" "$TESTS_SOURCE"
 
-  # A commit of the whole tree stages every file; the hook's checks that take files, stubs, are given
+  # A commit of the whole tree stages every file; the hook's checks that take files, stubs, are
   # the same list.
   checkout "$hook"
   git -C "${hook:?}" add -A
