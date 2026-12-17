@@ -723,9 +723,10 @@ FAIL PR #9's trial commit $mb reported success for every check dev requires (che
   echo '{"state": "success", "statuses": [{"context": "lint", "state": "success"}]}' >"$GH_DIR/statuses-pr-9.json"
   # The first run's PR #8 landed runs/<stamp>-a.txt on dev, and the stub queue ends at once, so a
   # second run in the same second would name the same file and commit nothing: wait for the next.
-  local second
+  local second tries=0
   second=$(date -u +%s)
-  while [[ $(date -u +%s) == "$second" ]]; do sleep 0.1; done
+  until [[ $(date -u +%s) != "$second" ]] || ((++tries > 300)); do sleep 0.1; done
+  [[ $(date -u +%s) != "$second" ]] || { echo "the clock still read second $second after 30 seconds" >&2; return 1; }
   run -0 "$drill" org/scratch
   assert_contains "$output" "PASS PR #8's trial commit $(short pr-8.merge) reported success for every check dev requires (check, Analyze (actions), agent-review, lint)"
   assert_contains "$output" "PASS PR #9's trial commit $(short pr-9.merge) reported success for every check dev requires (check, Analyze (actions), agent-review, lint)"

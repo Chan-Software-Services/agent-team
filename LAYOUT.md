@@ -248,6 +248,7 @@ One path per bullet and one thing per line of at most 300 characters, alphabetic
   - `tests/bootstrap-drill`: runs `team-bootstrap` on a fresh runner for the by-hand Bootstrap workflow, and ends with the record line `team-drill import` reads from the job's log.
   - `tests/bootstrap-drill.bats`: runs `tests/bootstrap-drill` on a stub `team-bootstrap`.
   - `tests/bound-kills`: names each process search in the tests whose pids a kill may reach and that is not bound by both its owner and the test's own temporary directory.
+  - `tests/bounded-waits`: names each `while` or `until` loop in the tests' source that polls with `sleep` or `pause` and has no deadline, so a wait that never ends hangs until the test's time limit.
   - `tests/ci-apt-update`: run as root by CI's `rust` job and the comment checker's release before an install, refreshes apt's lists from the files naming Ubuntu's archive alone: a source answering 403 fails neither step, an unfetchable archive does; `--sources <dir>` only writes that copy.
   - `tests/ci-apt-update.bats`: runs `tests/ci-apt-update` on a stub `apt-get`, and where `apt-get` exists on the real one against a source that answers 403 and an archive nothing answers for.
   - `tests/ci-gitleaks`: run by CI's `data` job, bats shards and future-clock job, installs the pinned gitleaks into a directory, checking the archive's SHA-256, and puts it on the later steps' `PATH`; it holds the pin.
@@ -297,7 +298,7 @@ One path per bullet and one thing per line of at most 300 characters, alphabetic
     - `leftovers.bash`: the `teardown_file` of every bats file, which ends the processes its tests left running and fails the file, naming the test, for one neither a helper nor bats starts that is still running after 10 seconds.
     - `opencode-driver.mjs`: calls the plugin directory `bin/lib/opencode-guard/` on one tool call as OpenCode 2 does, through `opencode-host.mjs`, for `tests/opencode-gate.bats` and the gate's cases in `tests/guard-injection.bats`.
     - `opencode-host.mjs`: loads an OpenCode 2 plugin directory as OpenCode 2.5.1 does (`server.js`, else `index.js`; a default `{id, setup}`; its `ctx` and `execute.before` hooks run in order), shared by `opencode-driver.mjs` and the doctor's fake OpenCode.
-    - `shell_source.py`: the lexer of the tests' shell source that `tests/guard-paths`, `tests/bound-kills` and `tests/bare-negations` share.
+    - `shell_source.py`: the lexer of the tests' shell source that `tests/guard-paths`, `tests/bound-kills`, `tests/bare-negations` and `tests/bounded-waits` share.
     - `signals.bash`: a script ended by TERM, HUP or INT in the middle of a stub's call, for the tests that show it leaves no temporary file.
     - `team-for-tests`: the sandbox's `TEAM_CLI`, the run's prebuilt `team`, which for each command that asks `teamd` (its header lists them) first starts the test's own `teamd serve` as `teamd-for-tests` does.
     - `teamd-bin/`: the `claude` and `gh` of a test's own `teamd serve`, ahead of the test's stubs: `claude` lists the sessions `as_launch` sends reports as, and `gh` runs a test's `teamd-stubs/gh`; each hands any other call on.

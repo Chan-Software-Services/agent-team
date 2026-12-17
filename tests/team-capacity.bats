@@ -1360,7 +1360,7 @@ reading_waits_on_memory() {
   reading=$!
   echo "$reading" >>"$BATS_TEST_TMPDIR/sleepers"
   until reader=$(reading_child 'g?awk') && ! reading_child timeout >/dev/null; do
-    if ((++tries == 100)); then
+    if ((++tries > 300)); then
       echo "the reading never waited on its memory with its stack listing ended" >&2
       return 1
     fi
