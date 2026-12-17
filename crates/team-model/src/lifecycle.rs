@@ -800,19 +800,21 @@ impl Table {
                             pr.merged = true;
                         }
                     }
-                    if state.prs.iter().all(|pr| pr.merged) {
-                        state.round_over();
-                        let left = matches!(get(event, "phases_left"), Value::Array(left) if !left.is_empty());
-                        state.move_to(
-                            if left {
-                                Phase::MergedPart
-                            } else {
-                                Phase::Merged
-                            },
-                            ts,
-                        );
-                    } else {
-                        state.review_phase(ts, REVIEW_FROM);
+                    if !state.waits_in_planning() {
+                        if state.prs.iter().all(|pr| pr.merged) {
+                            state.round_over();
+                            let left = matches!(get(event, "phases_left"), Value::Array(left) if !left.is_empty());
+                            state.move_to(
+                                if left {
+                                    Phase::MergedPart
+                                } else {
+                                    Phase::Merged
+                                },
+                                ts,
+                            );
+                        } else {
+                            state.review_phase(ts, REVIEW_FROM);
+                        }
                     }
                 }
                 Effect::Ask => self.ask(state, event, ts, index),
@@ -1795,7 +1797,8 @@ impl LifecycleState {
                 && TABLE.path(path).is_some_and(PathRow::waits_for_a_plan)
             {
                 refusals.push(format!(
-                    "{task} is a {path} task with no approved plan (no plan-approved), so it takes no {} yet",
+                    "{task} is {} {path} task with no approved plan (no plan-approved), so it takes no {} yet",
+                    article(path),
                     text(role)
                 ));
             }
@@ -1804,13 +1807,17 @@ impl LifecycleState {
     }
 }
 
-#[must_use]
-pub fn daniel_only_refusal(task: &str, path: &str) -> String {
-    let article = if path.starts_with(['a', 'e', 'i', 'o', 'u']) {
+fn article(path: &str) -> &'static str {
+    if path.starts_with(['a', 'e', 'i', 'o', 'u']) {
         "an"
     } else {
         "a"
-    };
+    }
+}
+
+#[must_use]
+pub fn daniel_only_refusal(task: &str, path: &str) -> String {
+    let article = article(path);
     format!(
         "{task} is {article} {path} task, whose plan only Daniel approves: ask them with team ask {task} plan --file <question>, then team-log {task} plan-approved by=Daniel ask=<id> message=<id>"
     )

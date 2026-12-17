@@ -3141,7 +3141,7 @@ fn an_optimize_task_leaves_planning_only_on_daniels_plan_approved() {
     let launch = json!({"role": "builder", "session": "b1", "worktree": "/w/1", "toolkits": []});
     let wording = |what: &str| {
         format!(
-            "T1 is a optimize task with no approved plan (no plan-approved), so it takes no {what} yet"
+            "T1 is an optimize task with no approved plan (no plan-approved), so it takes no {what} yet"
         )
     };
     let mut ledger = Ledger::new();
@@ -3185,6 +3185,30 @@ fn an_optimize_task_leaves_planning_only_on_daniels_plan_approved() {
     assert_eq!(ledger.phase(), "building");
     assert!(ledger.refusal("builder", &[]).is_empty());
     assert!(ledger.problems("launch", launch).is_empty());
+}
+
+#[test]
+fn a_merged_line_does_not_take_an_optimize_task_out_of_planning() {
+    let launch = json!({"role": "builder", "session": "b1", "worktree": "/w/1", "toolkits": []});
+    let mut ledger = Ledger::new();
+    ledger.opened("optimize");
+    ledger.on(
+        "merged",
+        json!({"pr": 5, "merge": "9f8e7d6", "head": "1111111", "by": "Daniel"}),
+    );
+    assert_eq!(ledger.phase(), "planning");
+    assert_eq!(
+        ledger.refusal("builder", &[]),
+        [
+            "T1 is an optimize task with no approved plan (no plan-approved), so it takes no builder yet"
+        ]
+    );
+    assert_eq!(
+        ledger.problems("launch", launch),
+        [
+            "T1 is an optimize task with no approved plan (no plan-approved), so it takes no builder yet"
+        ]
+    );
 }
 
 #[test]

@@ -1215,9 +1215,10 @@ wt_git() {
 }
 
 # Whether a PR's proofs are to be checked: 0 when <task>'s path has the deliverable pr-with-proof in
-# bin/lib/lifecycle.json (an optimize task, whose PR carries a proof) or GitHub lists a docs/proofs/
-# .md file among the PR's (a rename's old path too), 1 when neither, so a PR with no proof reads no
-# git and no teamd, and 2, with the reason on stdout, when GitHub's list cannot be read:
+# bin/lib/lifecycle.json (an optimize task, whose PR carries a proof) or GitHub lists a
+# docs/proofs/<slug>.md file, one level, among the PR's (a rename's old path too), 1 when neither, so
+# a PR with no proof reads no git and no teamd, and 2, with the reason on stdout, when GitHub's list
+# cannot be read:
 # proof_wanted <task> <repo> <number>
 proof_wanted() {
   local task=$1 repo=$2 number=$3 dir rc
@@ -1232,7 +1233,7 @@ proof_wanted() {
     return 2
   fi
   rc=0
-  jq -se 'add // [] | any(.[]; (.filename, .previous_filename) | strings | test("^docs/proofs/.*[.]md$"))' "$dir/files" >/dev/null || rc=$?
+  jq -se 'add // [] | any(.[]; (.filename, .previous_filename) | strings | test("^docs/proofs/[^/]+[.]md$"))' "$dir/files" >/dev/null || rc=$?
   team_tmp_rm "$dir"
   ((rc == 0)) && return 0
   return 1
@@ -1258,7 +1259,7 @@ proof_check() {
     '(map(select(.event == "opened")) | last | .path // "") as $path | lifecycle_table.paths[$path].deliverable // ""' -r) ||
     return 1
   list=$(team_mktemp) || return 1
-  git -C "$checkout" diff -z --name-only --diff-filter=AMR "$base_ref...$head" -- 'docs/proofs/*.md' >"$list" || {
+  git -C "$checkout" diff -z --name-only --diff-filter=AMR "$base_ref...$head" -- ':(glob)docs/proofs/*.md' >"$list" || {
     echo "${0##*/}: git diff of $base_ref...$head in $checkout failed" >&2
     return 1
   }

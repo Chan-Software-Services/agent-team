@@ -10,6 +10,7 @@ const SECTIONS: [&str; 5] = ["Metric", "Model", "Bound", "Measurement", "Gap"];
 const FENCES: [&str; 2] = ["```", "~~~"];
 const E1_OPEN: &str = "E1. \"";
 const CLAIM_WHY: &str = "words its claim or negation otherwise than team proof packet writes them";
+const VERDICT_HEADING: &str = "## Verdict";
 const QUOTE_WHY: &str = "quotes as E1 other bytes than the proof at the head";
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -236,6 +237,18 @@ impl Scan {
     }
 }
 
+fn packet_mark(line: &str) -> Option<&'static str> {
+    if line.starts_with("E2. ") {
+        Some("the line starts with \"E2. \"")
+    } else if line.starts_with("Reasoning:") {
+        Some("the line starts with \"Reasoning:\"")
+    } else if line == VERDICT_HEADING {
+        Some("the line is \"## Verdict\"")
+    } else {
+        None
+    }
+}
+
 struct Heading {
     number: usize,
     name: String,
@@ -252,6 +265,11 @@ fn body(lines: &[&str], from: usize, problems: &mut Vec<String>) {
     let mut stray: Option<usize> = None;
     for (at, line) in lines.iter().enumerate().skip(from) {
         let number = at + 1;
+        if let Some(mark) = packet_mark(line) {
+            problems.push(format!(
+                "line {number}: {mark}, which the audit packet or its consult record uses to end the proof's quote as E1, so no audit could bind this proof"
+            ));
+        }
         match scan.line(line) {
             Line::Title(text) => {
                 if title.is_some() {

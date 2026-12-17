@@ -301,6 +301,54 @@ fn headings_inside_a_code_fence_are_text() {
 }
 
 #[test]
+fn a_line_that_ends_the_audit_packets_quote_is_refused_at_its_line() {
+    let reasoning = with(
+        "## Bound\n",
+        "## Bound\nReasoning: any answer depends on every byte.\n",
+    );
+    assert_eq!(
+        problems(&reasoning),
+        [
+            "line 17: the line starts with \"Reasoning:\", which the audit packet or its consult record uses to end the proof's quote as E1, so no audit could bind this proof"
+        ]
+    );
+    let second = with(
+        "## Bound\n",
+        "## Bound\nE2. \"scan . read 10 bytes\" - a run\n",
+    );
+    assert_eq!(
+        problems(&second),
+        [
+            "line 17: the line starts with \"E2. \", which the audit packet or its consult record uses to end the proof's quote as E1, so no audit could bind this proof"
+        ]
+    );
+    let verdict = format!("{GOOD}\n## Verdict\n\nThe bound holds.\n");
+    assert_eq!(
+        problems(&verdict),
+        [
+            "line 25: the line is \"## Verdict\", which the audit packet or its consult record uses to end the proof's quote as E1, so no audit could bind this proof"
+        ]
+    );
+}
+
+#[test]
+fn an_audit_never_binds_a_proof_with_a_line_the_packet_ends_its_quote_at() {
+    for line in [
+        "Reasoning: any answer depends on every byte.",
+        "E2. \"a run\" - the run",
+    ] {
+        let text = with("## Bound\n", &format!("## Bound\n{line}\n"));
+        let record = record_of(
+            &audit_packet(PATH, BLOB, &text),
+            "claim",
+            "2026-12-16T10:00:00Z",
+        );
+        let audit = audit_of(PATH, BLOB, &text, std::slice::from_ref(&record));
+        assert!(!matches!(audit, Audit::Found { .. }), "{line}: {audit:?}");
+    }
+}
+
+#[test]
 fn every_problem_is_listed_not_only_the_first() {
     let text = with("kind: proof", "kind: note").replacen("verified: 2026-12-17", "verified: x", 1);
     assert_eq!(problems(&text).len(), 2);

@@ -1823,6 +1823,6 @@ merge_proof_pr() {
 
 @test "a bug task's PR that changes a proof unaudited is refused as an optimize task's is" {
   merge_proof_pr
-  sed -i 's/"path":"optimize"/"path":"fix"/' "$TEAM_HOME/ledger.jsonl"
+  sed -i 's/"path":"optimize"/"path":"bug"/' "$TEAM_HOME/ledger.jsonl"
   refused "no audit of docs/proofs/scan.md@"
 }

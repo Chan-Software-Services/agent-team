@@ -1039,7 +1039,7 @@ default_proof() {
   scope src/ docs/
   as_optimize
   refused "no audit of docs/proofs/scan.md@"
-  sed -i 's/"path":"optimize"/"path":"fix"/' "$TEAM_HOME/ledger.jsonl"
+  sed -i 's/"path":"optimize"/"path":"bug"/' "$TEAM_HOME/ledger.jsonl"
   : >"$STUB_CALLS/gh.log"
   refused "no audit of docs/proofs/scan.md@"
 }

@@ -673,6 +673,19 @@ docs/proofs/scan.md edits"
   [[ $(grep -c '^- ' <<<"$value") -eq 3 ]]
 }
 
+@test "proofs: a file one level below docs/proofs/<name>.md is no proof, even where the range changes the code it covers" {
+  open_t14
+  task_repo T14 main
+  put src/scan.rs 'fn scan() {}'
+  on_base T14 main
+  put src/scan.rs 'fn scan() { 1 }'
+  mkdir -p "$wt/docs/proofs/sub"
+  put docs/proofs/sub/x.md '---' 'kind: proof' 'covers: [src/scan.rs]' 'task: T14' 'verified: 2026-12-17' '---' '' '# Nested'
+  head=$(commit_all "perf: change the scan")
+  review "$head"
+  assert_contains "$(proofs "$output")" "touches no code a proof under \`docs/proofs/\` covers, and edits or deletes no proof."
+}
+
 @test "proofs: a proof whose covers cannot be read, and one that is not UTF-8, are listed for reading by hand" {
   open_t14
   task_repo T14 main

@@ -641,7 +641,8 @@ def lifecycle_step($e):
       elif $effect == "merge" then
         .prs as $prs
         | .prs |= map(if merged_names($e; $prs) then .merged = true else . end)
-        | if lifecycle_open_prs == [] then
+        | if lifecycle_waits_in_planning then .
+          elif lifecycle_open_prs == [] then
             lifecycle_round_over
             | lifecycle_move(if ($e.phases_left | type) == "array" and $e.phases_left != [] then "merged-part" else "merged" end; $e.ts)
           else lifecycle_review_phase($e.ts) end
@@ -726,7 +727,7 @@ def lifecycle_launch_refusal($task; $role; $past; $hint; $ticket):
     (if IN($role; "builder", "reviewer") and .approval == "withdrawn" then
        "\($task)'s plan approval was withdrawn at \(.withdrawal.ts) in Discord message \(.withdrawal.message | door_id), so it takes no \($role) until Daniel approves the plan again (plan-approved by=Daniel)"
      elif IN($role; "builder", "reviewer") and .phase == "planning" and (lifecycle_table.paths[.path // ""].plan // "none") != "none" then
-       "\($task) is a \(.path) task with no approved plan (no plan-approved), so it takes no \($role) yet"
+       "\($task) is \(.path | if test("^[aeiou]") then "an" else "a" end) \(.path) task with no approved plan (no plan-approved), so it takes no \($role) yet"
      else empty end)
   end;
 def lifecycle_launch_refusal($task; $role; $past; $hint): lifecycle_launch_refusal($task; $role; $past; $hint; null);

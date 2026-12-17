@@ -1094,8 +1094,8 @@ refusal() {
 @test "an optimize task leaves planning only on Daniel's plan-approved, in the jq fold" {
   opened optimize
   assert_equal "$(fold_read 'phase')" planning
-  assert_equal "$(refusal builder)" "T1 is a optimize task with no approved plan (no plan-approved), so it takes no builder yet"
-  assert_equal "$(refusal reviewer)" "T1 is a optimize task with no approved plan (no plan-approved), so it takes no reviewer yet"
+  assert_equal "$(refusal builder)" "T1 is an optimize task with no approved plan (no plan-approved), so it takes no builder yet"
+  assert_equal "$(refusal reviewer)" "T1 is an optimize task with no approved plan (no plan-approved), so it takes no reviewer yet"
   # An append of a coordinator's plan-approved is refused, Daniel's is not.
   assert_equal "$(problems plan-approved '{by: "coordinator"}')" \
     "T1 is an optimize task, whose plan only Daniel approves: ask them with team ask T1 plan --file <question>, then team-log T1 plan-approved by=Daniel ask=<id> message=<id>"
@@ -1111,6 +1111,13 @@ refusal() {
   on plan-approved '{by: "Daniel"}'
   assert_equal "$(fold_read 'phase')" building
   assert_equal "$(refusal builder)" ""
+}
+
+@test "a merged line does not take an optimize task out of planning, in the jq fold" {
+  opened optimize
+  on merged '{pr: 5, merge: "9f8e7d6", head: "1111111", by: "Daniel"}'
+  assert_equal "$(fold_read 'phase')" planning
+  assert_equal "$(refusal builder)" "T1 is an optimize task with no approved plan (no plan-approved), so it takes no builder yet"
 }
 
 @test "a feature task takes a coordinator's plan-approved, in the jq fold" {

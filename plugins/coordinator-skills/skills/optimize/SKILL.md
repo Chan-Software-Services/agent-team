@@ -7,7 +7,7 @@ description: Run an optimize task. Use only when Daniel's own message says optim
 
 An optimize task makes X as good as it can be under a metric and a cost model Daniel approves before any build, and ends in a merged PR that adds or changes a written lower-bound proof under the project's `docs/proofs/`.
 It runs as a feature task does, with four differences: it opens only on Daniel's own message, its plan carries a metric and a proof section, only Daniel approves its plan, and its PR merges only once the proof has an audit.
-The path's row in the lifecycle table (`bin/lib/lifecycle.json`) holds the third and the deliverable the fourth reads, and `team-open` and the plan template hold the first two, so a step you skip is refused and never merges unseen.
+`team-open` holds the first, the plan template and `team-tickets --check` (on the spec's metric section) the second, the path's row in the lifecycle table (`bin/lib/lifecycle.json`) the third, and the merge gate's `proof_check` (`bin/lib/team.sh`) the fourth, so a step you skip is refused and never merges unseen.
 
 ## 1. Open on Daniel's own message
 
@@ -37,7 +37,7 @@ When the planner's `done` has gone through `team-next`, run `team-tickets T<n> -
 
 ## 4. The plan ask
 
-Only Daniel approves this plan: `team-log T<n> plan-approved by=coordinator` is refused, and so is every other route out of planning.
+Only Daniel approves this plan: `team-log T<n> plan-approved by=coordinator` is refused, and the append guard refuses any `plan-approved` that is not `by=Daniel`; a hand-appended `by=Daniel` line is not proven Daniel's until the records are signed, so log it only on their own yes.
 Put the plan to Daniel with `team ask T<n> plan --file <question> --attach <png>`, as the manual's step 3 does, and write the question so that it:
 
 - quotes the spec's `## Metric and cost model` section whole, in Daniel's terms, since their yes is their acceptance of that metric and that model;

@@ -577,10 +577,13 @@ proof_pr() {
   sends_verdict reviewer pass "$url"
   ci_wait_ends passed "$sha"
   run_bin -0 --separate-stderr team-next T7 --report "$id"
+  before=$(wc -l <"$TEAM_HOME/ledger.jsonl")
   run_bin -0 --separate-stderr team-next T7 --ci
   assert_contains "$output" "merge proof: $url at ${sha:0:8}: the PR adds or changes no proof under docs/proofs/, which an optimize task's PR carries"
   assert_contains "$output" "team-brief T7 rereview --set-file since="
   [[ $output != *"merge on the default word"* && $output != *"merge ask"* ]]
+  assert_equal "$(ci_logged)" "[\"$url\",\"$sha\",\"passed\"]"
+  assert_equal "$(($(wc -l <"$TEAM_HOME/ledger.jsonl") - before))" 1
 }
 
 # proof_gate <covers>...: the optimize PR holding the proof, pushed, its checks ended passed, then
@@ -672,4 +675,55 @@ proof_gate() {
   assert_equal "$(tail -n 1 <<<"$output")" \
     "merge on the default word: run team-merge T7 for $url at $sha, agent-review success, checks green"
   [[ $(team_calls) != *proof* ]]
+}
+
+@test "--ci on a feature PR holding an unaudited file one level below docs/proofs/<slug>.md keeps its merge line and reads no proof" {
+  on_origin
+  proof_commit docs/proofs/sub/x.md "$(proof_text T7)"
+  reviewing "$sha"
+  pr_on_github "$sha"
+  sends_verdict reviewer pass "$url"
+  team_logged
+  export GH_FILES='[{"filename": "docs/proofs/sub/x.md"}]'
+  passed --report "$id"
+  assert_equal "$(tail -n 1 <<<"$output")" \
+    "merge on the default word: run team-merge T7 for $url at $sha, agent-review success, checks green"
+  [[ $(team_calls) != *proof* ]]
+}
+
+@test "--ci on a PR whose file list GitHub cannot give exits 75 and logs nothing, so the proof gate is not skipped" {
+  on_origin
+  reviewing "$sha"
+  pr_on_github "$sha"
+  sends_verdict reviewer pass "$url"
+  passed --report "$id"
+  before=$(wc -l <"$TEAM_HOME/ledger.jsonl")
+  export GH_FILES_DOWN=1
+  run_bin -75 --separate-stderr team-next T7 --ci
+  assert_contains "$stderr" "the PR's files cannot be read from GitHub"
+  assert_equal "$(wc -l <"$TEAM_HOME/ledger.jsonl")" "$before"
+  [[ $output != *"merge on the default word"* && $output != *"merge ask"* ]]
+}
+
+@test "--ci on a PR whose branch cannot be fetched for the proof gate exits 75 and logs nothing more" {
+  as_optimize
+  on_origin
+  proof_pr
+  passed --report "$id"
+  before=$(wc -l <"$TEAM_HOME/ledger.jsonl")
+  git -C "${BATS_TEST_TMPDIR:?}/origin/proj.git" branch -D feat/T7-toil >/dev/null
+  run_bin -75 --separate-stderr team-next T7 --ci
+  assert_contains "$stderr" "cannot be fetched"
+  assert_equal "$(wc -l <"$TEAM_HOME/ledger.jsonl")" "$before"
+}
+
+@test "--ci on an optimize PR whose branch GitHub does not name prints merge proof: naming what is missing, not a merge line" {
+  as_optimize
+  on_origin
+  reviewing "$sha"
+  GH_REF="" pr_on_github "$sha"
+  sends_verdict reviewer pass "$url"
+  GH_REF="" passed --report "$id"
+  assert_contains "$output" "merge proof: $url cannot have its proof checked: the PR logged with no branch"
+  [[ $output != *"merge on the default word"* && $output != *"merge ask"* ]]
 }

@@ -1324,6 +1324,19 @@ topic_open_logged() {
   run_bin -0 team-log --check
 }
 
+@test "a topic open with Daniel's word unreadable exits 75, taking nothing, and opens once it can be read" {
+  topic_discord
+  local word before
+  word=$(topic_word "$TOPIC_THREAD")
+  before=$(taken_state)
+  mv "$HOME/.claude/channels/discord/access.json" "$BATS_TEST_TMPDIR/access.json"
+  run_bin -75 --separate-stderr team-open --daniel "$word" --channel "$TOPIC_THREAD" proj topic research ingest "Ingest"
+  assert_contains "$stderr" "cannot read allowFrom"
+  assert_equal "$(taken_state)" "$before"
+  mv "$BATS_TEST_TMPDIR/access.json" "$HOME/.claude/channels/discord/access.json"
+  run_bin -0 --separate-stderr team-open --daniel "$word" --channel "$TOPIC_THREAD" proj topic research ingest "Ingest"
+}
+
 @test "a topic open waits on the open lock, then exits 75, taking nothing" {
   topic_discord
   local word before held
@@ -1414,7 +1427,7 @@ optimize_discord() {
   assert_equal "$output" "0"
 }
 
-@test "an optimize open needs Daniel's message and channel, and a message of another path's open needs none" {
+@test "an optimize open without Daniel's message or channel is refused with its usage, taking nothing" {
   optimize_discord
   local word
   word=$(topic_word "$TOPIC_THREAD")
@@ -1456,7 +1469,7 @@ optimize_discord() {
   assert_contains "$stderr" "cannot open an optimize task: message $word is not in"
   assert_equal "$(taken_state)" "$before"
 
-  # A message another task's opened names, one of an optimize task or a topic.
+  # A message another task's opened names, here a topic's.
   word=$(topic_word "$TOPIC_THREAD")
   topic_open_logged T4 "$word"
   before=$(taken_state)
@@ -1477,6 +1490,20 @@ optimize_discord() {
   mv "$BATS_TEST_TMPDIR/access.json" "$HOME/.claude/channels/discord/access.json"
   # No age limit: a word two hours old opens it.
   run_bin -0 --separate-stderr team-open --daniel "$word" --channel "$TOPIC_THREAD" proj optimize perf cut "Cut"
+}
+
+@test "an optimize task's worktree made again on this machine with --resume reads no word of Daniel's and refuses nothing" {
+  optimize_discord
+  local word reads
+  word=$(topic_word "$TOPIC_THREAD")
+  run_bin -0 --separate-stderr team-open --daniel "$word" --channel "$TOPIC_THREAD" proj optimize perf cut-startup "Cut the startup cost"
+  reads=$(message_reads)
+  git -C "${primary:?}" worktree remove --force "$slots/1"
+  run_bin -0 --separate-stderr team-open --task T1 --resume proj
+  assert_equal "$(jq -r '"\(.task) \(.branch)"' <<<"$output")" "T1 perf/T1-cut-startup"
+  assert_equal "$(git -C "${slots:?}/1" rev-parse --abbrev-ref HEAD)" "perf/T1-cut-startup"
+  assert_equal "$(message_reads)" "$reads"
+  [[ $stderr != *"message"* ]]
 }
 
 @test "an optimize task counts against no cap of topics, and a topic's cap counts no optimize task" {
