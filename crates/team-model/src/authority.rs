@@ -270,6 +270,7 @@ pub enum Verb {
     MemoryList,
     MemoryApprove,
     MemoryDrop,
+    MemoryRegroup,
     MemoryTicket,
     ConsultRecord,
     ConsultList,
@@ -326,6 +327,7 @@ impl Verb {
         Verb::MemoryList,
         Verb::MemoryApprove,
         Verb::MemoryDrop,
+        Verb::MemoryRegroup,
         Verb::MemoryTicket,
         Verb::ConsultRecord,
         Verb::ConsultList,
@@ -383,6 +385,7 @@ impl Verb {
             Verb::MemoryList => "memory_list",
             Verb::MemoryApprove => "memory_approve",
             Verb::MemoryDrop => "memory_drop",
+            Verb::MemoryRegroup => "memory_regroup",
             Verb::MemoryTicket => "memory_ticket",
             Verb::ConsultRecord => "consult_record",
             Verb::ConsultList => "consult_list",
@@ -418,9 +421,11 @@ impl Verb {
             | Verb::QueueTidy
             | Verb::QueueImport => Some("keeps no queue"),
             Verb::FindingsRecord | Verb::FindingsTriage => Some("keeps no findings"),
-            Verb::MemoryCollect | Verb::MemoryApprove | Verb::MemoryDrop | Verb::MemoryTicket => {
-                Some("keeps no memory")
-            }
+            Verb::MemoryCollect
+            | Verb::MemoryApprove
+            | Verb::MemoryDrop
+            | Verb::MemoryRegroup
+            | Verb::MemoryTicket => Some("keeps no memory"),
             Verb::Hello
             | Verb::Append
             | Verb::Status
@@ -499,6 +504,7 @@ const COMMAND_LINE: &[Verb] = &[
     Verb::MemoryList,
     Verb::MemoryApprove,
     Verb::MemoryDrop,
+    Verb::MemoryRegroup,
     Verb::MemoryTicket,
     Verb::ConsultRecord,
     Verb::ConsultList,

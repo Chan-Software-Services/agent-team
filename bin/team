@@ -32,7 +32,9 @@
 #   team findings record T<n> <project> <review ts> <findings file or ->
 #   team findings triage <finding> (patch <proposal> | design <proposal> | drop) | list [--pending] [--json]
 #   team memory collect T<n> [--file <project>:<path>]... | list [T<n>] [--json]
-#   team memory approve <id> [--rule] | drop <id> --reason <text> | ticket <id> --summary <text>
+#   team memory approve <id> [--rule] [--topic <name> | --standalone] | drop <id> --reason <text> | ticket <id> --summary <text>
+#   team memory regroup <project> (--map <file> [--dry-run] | --print-map)
+#   team memory check [<project>...] [--json]
 #   team guard fence [--coordinator | --assistant]
 #   team hook codegraph-reminder | consult-record
 #   team render-config mcp --role <role> --task <task> --session <name> --worktree <path> --launcher <path>

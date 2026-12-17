@@ -58,6 +58,7 @@ const MEMORY_COLLECT: &str = "/v1/memory/collect";
 const MEMORY_LIST: &str = "/v1/memory";
 const MEMORY_APPROVE: &str = "/v1/memory/approve";
 const MEMORY_DROP: &str = "/v1/memory/drop";
+const MEMORY_REGROUP: &str = "/v1/memory/regroup";
 const MEMORY_TICKET: &str = "/v1/memory/ticket";
 
 #[must_use]
@@ -114,6 +115,7 @@ pub fn route(verb: Verb) -> (Method, &'static str) {
         Verb::MemoryList => (Method::Get, MEMORY_LIST),
         Verb::MemoryApprove => (Method::Post, MEMORY_APPROVE),
         Verb::MemoryDrop => (Method::Post, MEMORY_DROP),
+        Verb::MemoryRegroup => (Method::Post, MEMORY_REGROUP),
         Verb::MemoryTicket => (Method::Post, MEMORY_TICKET),
     }
 }
@@ -200,6 +202,7 @@ pub enum Target {
     MemoryList,
     MemoryApprove,
     MemoryDrop,
+    MemoryRegroup,
     MemoryTicket,
 }
 
@@ -258,6 +261,7 @@ impl Target {
             Target::MemoryList => Verb::MemoryList,
             Target::MemoryApprove => Verb::MemoryApprove,
             Target::MemoryDrop => Verb::MemoryDrop,
+            Target::MemoryRegroup => Verb::MemoryRegroup,
             Target::MemoryTicket => Verb::MemoryTicket,
         }
     }
@@ -321,6 +325,7 @@ impl Target {
             | Target::MemoryList
             | Target::MemoryApprove
             | Target::MemoryDrop
+            | Target::MemoryRegroup
             | Target::MemoryTicket => route(self.verb()).1.to_owned(),
         }
     }
@@ -377,6 +382,7 @@ impl Target {
             MEMORY_LIST => Target::MemoryList,
             MEMORY_APPROVE => Target::MemoryApprove,
             MEMORY_DROP => Target::MemoryDrop,
+            MEMORY_REGROUP => Target::MemoryRegroup,
             MEMORY_TICKET => Target::MemoryTicket,
             other => report(other).or_else(|| door_result(other))?,
         };
