@@ -282,11 +282,8 @@ fn a_staged_memory_is_finished_into_its_file_and_one_index_line_then_unstaged() 
     let first = memory::split(TWO).memories.remove(0);
     let proposal = id("proj-t7-memory-drain-at-the-claim");
     let filing = home.filing();
-    filing.stage(&proposal, &first).expect("staged");
-    assert_eq!(
-        filing.left().expect("left"),
-        std::slice::from_ref(&proposal)
-    );
+    filing.stage(&proposal, &first, None).expect("staged");
+    assert_eq!(filing.left().expect("left"), &[(proposal.clone(), None)]);
     std::fs::create_dir_all(home.home.join("memory/proj")).expect("the directory");
     std::fs::write(
         home.home.join("memory/proj/MEMORY.md"),
@@ -294,7 +291,7 @@ fn a_staged_memory_is_finished_into_its_file_and_one_index_line_then_unstaged() 
     )
     .expect("an index");
 
-    let filed = filing.finish(&proposal, "proj").expect("finished");
+    let filed = filing.finish(&proposal, "proj", None).expect("finished");
     assert_eq!(
         filed,
         Some(std::path::PathBuf::from(
@@ -310,7 +307,9 @@ fn a_staged_memory_is_finished_into_its_file_and_one_index_line_then_unstaged() 
     assert_eq!(filing.left().expect("left"), Vec::new());
 
     assert_eq!(
-        filing.finish(&proposal, "proj").expect("nothing staged"),
+        filing
+            .finish(&proposal, "proj", None)
+            .expect("nothing staged"),
         None
     );
     assert_eq!(home.text("memory/proj/MEMORY.md"), Some(index));
@@ -322,12 +321,14 @@ fn a_crash_after_the_file_and_before_the_unstage_finishes_once_more_with_one_lin
     let first = memory::split(TWO).memories.remove(0);
     let proposal = id("proj-t7-memory-drain-at-the-claim");
     let filing = home.filing();
-    filing.stage(&proposal, &first).expect("staged");
-    filing.finish(&proposal, "proj").expect("finished");
+    filing.stage(&proposal, &first, None).expect("staged");
+    filing.finish(&proposal, "proj", None).expect("finished");
     filing
-        .stage(&proposal, &first)
+        .stage(&proposal, &first, None)
         .expect("staged again, as a crash before the unstage leaves it");
-    filing.finish(&proposal, "proj").expect("finished again");
+    filing
+        .finish(&proposal, "proj", None)
+        .expect("finished again");
     let index = home.text("memory/proj/MEMORY.md").expect("the index");
     assert_eq!(index.lines().count(), 1, "{index}");
 }
@@ -339,8 +340,8 @@ fn a_name_the_project_holds_is_taken_and_unfiling_removes_the_file_and_its_line(
     let proposal = id("proj-t7-memory-drain-at-the-claim");
     let filing = home.filing();
     filing.taken(&proposal, "proj", &first.name).expect("free");
-    filing.stage(&proposal, &first).expect("staged");
-    filing.finish(&proposal, "proj").expect("finished");
+    filing.stage(&proposal, &first, None).expect("staged");
+    filing.finish(&proposal, "proj", None).expect("finished");
     let taken = filing
         .taken(&proposal, "proj", &first.name)
         .expect_err("taken");
@@ -382,8 +383,8 @@ fn a_staged_memory_is_not_finished_over_another_memorys_file_and_its_own_file_pa
         "another memory's text\n",
     )
     .expect("another memory's file");
-    filing.stage(&proposal, &first).expect("staged");
-    let refused = filing.finish(&proposal, "proj").expect_err("refused");
+    filing.stage(&proposal, &first, None).expect("staged");
+    let refused = filing.finish(&proposal, "proj", None).expect_err("refused");
     assert!(
         refused
             .to_string()
@@ -395,10 +396,7 @@ fn a_staged_memory_is_not_finished_over_another_memorys_file_and_its_own_file_pa
         Some("another memory's text\n")
     );
     assert_eq!(home.text("memory/proj/MEMORY.md"), None);
-    assert_eq!(
-        filing.left().expect("left"),
-        std::slice::from_ref(&proposal)
-    );
+    assert_eq!(filing.left().expect("left"), &[(proposal.clone(), None)]);
 
     std::fs::write(
         home.home.join("memory/proj/drain-at-the-claim.md"),
@@ -406,7 +404,7 @@ fn a_staged_memory_is_not_finished_over_another_memorys_file_and_its_own_file_pa
     )
     .expect("its own file, as a crash after the write leaves it");
     assert_eq!(
-        filing.finish(&proposal, "proj").expect("finished"),
+        filing.finish(&proposal, "proj", None).expect("finished"),
         Some(std::path::PathBuf::from(
             "memory/proj/drain-at-the-claim.md"
         ))
@@ -420,7 +418,7 @@ fn unstaging_removes_a_staged_memory_and_passes_over_none() {
     let proposal = id("proj-t7-memory-drain-at-the-claim");
     let filing = home.filing();
     filing.unstage(&proposal).expect("nothing staged");
-    filing.stage(&proposal, &first).expect("staged");
+    filing.stage(&proposal, &first, None).expect("staged");
     filing.unstage(&proposal).expect("unstaged");
     assert_eq!(filing.left().expect("left"), Vec::new());
     assert_eq!(home.text("memory/proj/MEMORY.md"), None);
@@ -1127,4 +1125,232 @@ fn the_reader_refuses_a_memory_named_as_a_topic_note() {
         assert_eq!(split.unread.len(), 1);
     }
     memory::read("---\nname: topics-x\ndescription: d\n---\nx\n").expect("not a topic name");
+}
+
+fn note_in(home: &Home, topic: &str, lines: &[String]) -> String {
+    let text = memory::topic_note(topic, "an area", lines).expect("a note");
+    std::fs::create_dir_all(home.home.join("memory/proj")).expect("the directory");
+    std::fs::write(
+        home.home.join(format!("memory/proj/topic-{topic}.md")),
+        &text,
+    )
+    .expect("a note");
+    text
+}
+
+#[test]
+fn a_staged_name_carries_its_topic_after_an_at_sign_and_one_with_none_is_for_memory_md() {
+    let home = Home::new();
+    let first = memory::split(TWO).memories.remove(0);
+    let proposal = id("proj-t7-memory-drain-at-the-claim");
+    let filing = home.filing();
+    assert_eq!(
+        memory::staged(&proposal, None),
+        std::path::PathBuf::from(".scratch/memory-filing/proj-t7-memory-drain-at-the-claim.md")
+    );
+    assert_eq!(
+        memory::staged(&proposal, Some("ci")),
+        std::path::PathBuf::from(".scratch/memory-filing/proj-t7-memory-drain-at-the-claim@ci.md")
+    );
+    filing.stage(&proposal, &first, Some("ci")).expect("staged");
+    assert_eq!(
+        filing.left().expect("left"),
+        [(proposal.clone(), Some("ci".to_owned()))]
+    );
+    filing.unstage(&proposal).expect("unstaged");
+    assert_eq!(filing.left().expect("left"), Vec::new());
+
+    std::fs::create_dir_all(home.home.join(".scratch/memory-filing")).expect("the directory");
+    std::fs::write(
+        home.home
+            .join(".scratch/memory-filing/proj-t7-memory-drain-at-the-claim.md"),
+        &first.text,
+    )
+    .expect("a copy staged before topics");
+    std::fs::write(
+        home.home
+            .join(".scratch/memory-filing/proj-t7-memory-other@bad topic.md"),
+        &first.text,
+    )
+    .expect("a copy with an invalid topic");
+    assert_eq!(
+        filing.left().expect("left"),
+        [(proposal.clone(), None)],
+        "an old name has no topic, and a name with an invalid one is no staged copy"
+    );
+    filing.unstage(&proposal).expect("unstaged");
+    assert_eq!(filing.left().expect("left"), Vec::new());
+}
+
+#[test]
+fn finishing_into_a_topic_appends_its_line_to_the_note_and_leaves_memory_md_as_it_was() {
+    let home = Home::new();
+    let first = memory::split(TWO).memories.remove(0);
+    let second = memory::split(TWO).memories.remove(1);
+    let filing = home.filing();
+    let empty = note_in(&home, "ci", &[]);
+    std::fs::write(
+        home.home.join("memory/proj/MEMORY.md"),
+        "- [ci](topic-ci.md)\n",
+    )
+    .expect("an index");
+
+    let one = id("proj-t7-memory-drain-at-the-claim");
+    filing.stage(&one, &first, Some("ci")).expect("staged");
+    let filed = filing.finish(&one, "proj", Some("ci")).expect("finished");
+    assert_eq!(
+        filed,
+        Some(std::path::PathBuf::from(
+            "memory/proj/drain-at-the-claim.md"
+        ))
+    );
+    let first_line = memory::topic_line(&first);
+    assert_eq!(
+        home.text("memory/proj/topic-ci.md"),
+        Some(format!("{empty}\n{first_line}\n"))
+    );
+    let two = id("proj-t7-memory-api-schema-binds");
+    filing.stage(&two, &second, Some("ci")).expect("staged");
+    filing.finish(&two, "proj", Some("ci")).expect("finished");
+    assert_eq!(
+        home.text("memory/proj/topic-ci.md"),
+        Some(format!(
+            "{empty}\n{first_line}\n{}\n",
+            memory::topic_line(&second)
+        ))
+    );
+    assert_eq!(
+        home.text("memory/proj/MEMORY.md").as_deref(),
+        Some("- [ci](topic-ci.md)\n")
+    );
+    assert_eq!(
+        home.text("memory/proj/drain-at-the-claim.md").as_deref(),
+        Some(first.text.as_str())
+    );
+    assert_eq!(filing.left().expect("left"), Vec::new());
+
+    filing
+        .stage(&one, &first, Some("ci"))
+        .expect("staged again");
+    filing
+        .finish(&one, "proj", Some("ci"))
+        .expect("finished again, as a crash before the unstage leaves it");
+    let note = home.text("memory/proj/topic-ci.md").expect("the note");
+    assert_eq!(note.matches("drain-at-the-claim.md").count(), 1, "{note}");
+}
+
+#[test]
+fn a_topic_note_gone_at_finish_leaves_the_copy_staged_and_the_refusal_names_the_note() {
+    let home = Home::new();
+    let first = memory::split(TWO).memories.remove(0);
+    let proposal = id("proj-t7-memory-drain-at-the-claim");
+    let filing = home.filing();
+    filing.stage(&proposal, &first, Some("ci")).expect("staged");
+    let refused = filing
+        .finish(&proposal, "proj", Some("ci"))
+        .expect_err("no note");
+    assert_eq!(refused.class, Class::Refused);
+    assert!(
+        refused
+            .to_string()
+            .starts_with("memory/proj/topic-ci.md is gone: "),
+        "{refused}"
+    );
+    assert!(
+        refused.to_string().contains("team memory regroup proj"),
+        "{refused}"
+    );
+    assert_eq!(home.text("memory/proj/drain-at-the-claim.md"), None);
+    assert_eq!(
+        filing.left().expect("left"),
+        [(proposal, Some("ci".to_owned()))]
+    );
+}
+
+#[test]
+fn a_topic_note_with_prose_is_not_finished_into() {
+    let home = Home::new();
+    let first = memory::split(TWO).memories.remove(0);
+    let proposal = id("proj-t7-memory-drain-at-the-claim");
+    let filing = home.filing();
+    let note = note_in(&home, "ci", &[]);
+    std::fs::write(
+        home.home.join("memory/proj/topic-ci.md"),
+        format!("{note}\nwritten by hand\n"),
+    )
+    .expect("prose");
+    filing.stage(&proposal, &first, Some("ci")).expect("staged");
+    let refused = filing
+        .finish(&proposal, "proj", Some("ci"))
+        .expect_err("prose");
+    assert_eq!(refused.class, Class::Refused);
+    assert!(refused.to_string().contains("is prose"), "{refused}");
+    assert_eq!(home.text("memory/proj/drain-at-the-claim.md"), None);
+}
+
+#[test]
+fn the_topics_of_a_project_are_its_topic_notes_by_name() {
+    let home = Home::new();
+    let filing = home.filing();
+    assert_eq!(filing.topics("proj").expect("topics"), Vec::<String>::new());
+    note_in(&home, "tests", &[]);
+    note_in(&home, "ci", &[]);
+    std::fs::write(home.home.join("memory/proj/MEMORY.md"), "").expect("an index");
+    std::fs::write(home.home.join("memory/proj/other.md"), "x").expect("a memory");
+    assert_eq!(filing.topics("proj").expect("topics"), ["ci", "tests"]);
+}
+
+#[test]
+fn unfiling_removes_the_memorys_line_from_memory_md_and_every_topic_note() {
+    let home = Home::new();
+    let first = memory::split(TWO).memories.remove(0);
+    let line = memory::topic_line(&first);
+    let keep = "- [kept](kept.md)".to_owned();
+    note_in(&home, "ci", &[keep.clone(), line.clone()]);
+    note_in(&home, "tests", std::slice::from_ref(&line));
+    std::fs::write(
+        home.home.join("memory/proj/MEMORY.md"),
+        format!("- [ci](topic-ci.md)\n{}\n", memory::index_line(&first)),
+    )
+    .expect("an index");
+    std::fs::write(
+        home.home.join("memory/proj/drain-at-the-claim.md"),
+        &first.text,
+    )
+    .expect("the file");
+
+    let unfiled = home.filing().unfile("proj", &first.name).expect("unfiled");
+    assert_eq!(
+        unfiled,
+        Some(std::path::PathBuf::from(
+            "memory/proj/drain-at-the-claim.md"
+        ))
+    );
+    assert_eq!(home.text("memory/proj/drain-at-the-claim.md"), None);
+    assert_eq!(
+        home.text("memory/proj/MEMORY.md").as_deref(),
+        Some("- [ci](topic-ci.md)\n")
+    );
+    let ci = home.text("memory/proj/topic-ci.md").expect("the note");
+    assert!(ci.ends_with(&format!("\n\n{keep}\n")), "{ci}");
+    let tests = home.text("memory/proj/topic-tests.md").expect("the note");
+    assert!(!tests.contains("drain-at-the-claim"), "{tests}");
+    assert!(tests.starts_with("---\nname: topic-tests\n"), "{tests}");
+}
+
+#[test]
+fn a_note_past_4096_bytes_and_an_index_past_its_headroom_are_worded_with_the_regroup_to_run() {
+    assert_eq!(memory::note_warning("proj", "topic-ci.md", 4_096), None);
+    assert_eq!(
+        memory::note_warning("proj", "topic-ci.md", 4_097).as_deref(),
+        Some(
+            "memory/proj/topic-ci.md is 4097 bytes, past the 4096 bytes Claude Code's recall shows: split it with team memory regroup proj"
+        )
+    );
+    assert_eq!(memory::headroom_warning("proj", &rows(10, 150)), None);
+    let warning = memory::headroom_warning("proj", &rows(10, 151)).expect("past");
+    assert_eq!(
+        warning,
+        "memory/proj/MEMORY.md holds 151 lines and 1660 characters, past the headroom of 150 lines or 18750 characters: move lines into topic notes with team memory regroup proj"
+    );
 }

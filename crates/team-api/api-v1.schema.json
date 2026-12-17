@@ -5418,6 +5418,17 @@
         "rule": {
           "type": "boolean",
           "default": false
+        },
+        "topic": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null
+        },
+        "standalone": {
+          "type": "boolean",
+          "default": false
         }
       },
       "required": [

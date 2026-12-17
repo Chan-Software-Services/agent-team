@@ -59,17 +59,28 @@ pub enum Command {
     },
     #[command(
         about = "Approve a memory, which files it",
-        after_long_help = "Sends the memory_approve verb to teamd, which content-scans the memory (surface team-memory), refuses a name its project's memory directory holds already, logs proposal-approved by the coordinator, and writes memory/<project>/<name>.md and its line in that directory's MEMORY.md.\nA rule is refused until the architecture review decides it: --rule files it the same way.\nA name is refused when it is MEMORY in any case, or when the project is no directory name.\nThe text is staged first under the team home's ignored .scratch/memory-filing/<id>.md, so a teamd stopped between the approval and the file finishes it at its next start on the holder; a filed memory deleted by hand is never filed again, and one whose file another memory took meanwhile is left staged and named in teamd's log.\nPrints \"filed <file>\", and warns on stderr when the project's MEMORY.md is past the 200 lines or 25,000 characters a session loads."
+        after_long_help = "Sends the memory_approve verb to teamd, which content-scans the memory (surface team-memory), refuses a name its project's memory directory holds already, logs proposal-approved by the coordinator, and writes memory/<project>/<name>.md and its line: in the topic note memory/<project>/topic-<name>.md that --topic names, which leaves MEMORY.md as it was, or with --standalone in that directory's MEMORY.md.\nA project that keeps topic notes needs one of the two at each approve, and a call with neither is refused naming its topics; a --topic with no note is refused naming them too, and so are both flags together.\nA line for MEMORY.md (--standalone, or neither flag on a project with no topic note) is refused when the index would pass its headroom of 150 lines or 18,750 characters; a refused call stages and logs nothing.\nA rule is refused until the architecture review decides it: --rule files it the same way.\nA name is refused when it is MEMORY or starts topic- in any case, or when the project is no directory name.\nThe text is staged first under the team home's ignored .scratch/memory-filing/<id>@<topic>.md (<id>.md for MEMORY.md), so a teamd stopped between the approval and the file finishes it at its next start on the holder, into the same topic; a filed memory deleted by hand is never filed again, and one whose file another memory took meanwhile, or whose topic note is gone, is left staged and named in teamd's log.\nPrints \"filed <file>\", and warns on stderr when the project's MEMORY.md is past the 200 lines or 25,000 characters a session loads or its headroom, and when the topic note passes the 4,096 bytes Claude Code's recall shows."
     )]
     Approve {
         #[arg(value_name = "ID", value_parser = proposal, help = "The memory's proposal id")]
         id: ProposalId,
         #[arg(long, help = "File a rule, as the architecture review decided")]
         rule: bool,
+        #[arg(
+            long,
+            value_name = "NAME",
+            help = "File its line in the topic note memory/<project>/topic-<NAME>.md"
+        )]
+        topic: Option<String>,
+        #[arg(
+            long,
+            help = "File its line in MEMORY.md, while the index stays within its headroom"
+        )]
+        standalone: bool,
     },
     #[command(
         about = "Drop a memory, unfiled",
-        after_long_help = "Sends the memory_drop verb to teamd, which logs proposal-dropped with the reason; a memory filed already loses its file and its MEMORY.md line first.\nPrints \"dropped <id>\", and \"removed <file>\" for a filed one."
+        after_long_help = "Sends the memory_drop verb to teamd, which logs proposal-dropped with the reason; a memory filed already loses its file and its line, in MEMORY.md or a topic note, first.\nPrints \"dropped <id>\", and \"removed <file>\" for a filed one."
     )]
     Drop {
         #[arg(value_name = "ID", value_parser = proposal, help = "The memory's proposal id")]
@@ -105,10 +116,17 @@ pub fn run(
     match command {
         Command::Collect { task, files } => collect(platform, &task, &files, stderr),
         Command::List { task, json } => list(platform, task.as_ref(), json),
-        Command::Approve { id, rule } => {
+        Command::Approve {
+            id,
+            rule,
+            topic,
+            standalone,
+        } => {
             let answer = client(platform)?.memory_approve(&MemoryApproveRequest {
                 id: id.to_string(),
                 rule,
+                topic,
+                standalone,
             })?;
             for warning in &answer.warnings {
                 let _ignored = writeln!(stderr, "team memory approve: {warning}");

@@ -110,6 +110,59 @@ agent-team-t1-memory-archived-one proposed fact agent-team: read from the archiv
   assert_contains "$output" "$FACT_ID approved fact agent-team: count effects from claim to settle, filed memory/agent-team/drain-at-the-claim.md"
 }
 
+# A project's directory with the topic notes ci and tests, and the index that links them.
+keep_topics() {
+  local dir=$TEAM_HOME/memory/agent-team topic
+  mkdir -p "$dir"
+  for topic in ci tests; do
+    printf -- '---\nname: topic-%s\ndescription: "%s: an area"\nmetadata:\n  type: reference\n---\n' \
+      "$topic" "$topic" >"$dir/topic-$topic.md"
+  done
+  printf -- '- [ci: an area](topic-ci.md)\n- [tests: an area](topic-tests.md)\n' >"$dir/MEMORY.md"
+}
+
+@test "approve --topic files the line in the topic note and leaves MEMORY.md as it was" {
+  run_bin -0 team memory collect T1 --file "agent-team:$memories"
+  keep_topics
+  index=$(cat "$TEAM_HOME/memory/agent-team/MEMORY.md")
+
+  run_bin -0 team memory approve "$FACT_ID" --topic ci
+  assert_equal "$output" "filed memory/agent-team/drain-at-the-claim.md"
+  assert_equal "$(cat "$TEAM_HOME/memory/agent-team/drain-at-the-claim.md")" "$FACT"
+  assert_equal "$(tail -n 1 "$TEAM_HOME/memory/agent-team/topic-ci.md")" \
+    "- [count effects from claim to settle](drain-at-the-claim.md)"
+  assert_equal "$(grep -c drain-at-the-claim "$TEAM_HOME/memory/agent-team/topic-tests.md" || true)" "0"
+  assert_equal "$(cat "$TEAM_HOME/memory/agent-team/MEMORY.md")" "$index"
+  [[ -z $(ls -A "$TEAM_HOME/.scratch/memory-filing") ]]
+
+  run_bin -0 team memory drop "$FACT_ID" --reason "it was wrong"
+  assert_equal "$(grep -c drain-at-the-claim "$TEAM_HOME/memory/agent-team/topic-ci.md" || true)" "0"
+}
+
+@test "approve on a project that keeps topic notes is refused with no topic, an unknown one or both flags, logging nothing" {
+  run_bin -0 team memory collect T1 --file "agent-team:$memories"
+  keep_topics
+
+  run_bin -1 --separate-stderr team memory approve "$FACT_ID"
+  assert_contains "$stderr" "agent-team keeps topic notes: file $FACT_ID with --topic <name> (ci, tests), or with --standalone for a line in MEMORY.md"
+  run_bin -1 --separate-stderr team memory approve "$FACT_ID" --topic nope
+  assert_contains "$stderr" "memory/agent-team/topic-nope.md is no topic note; its topics are ci, tests"
+  run_bin -1 --separate-stderr team memory approve "$FACT_ID" --topic ci --standalone
+  assert_contains "$stderr" "--topic and --standalone are exclusive"
+  assert_equal "$(logged proposal-approved)" ""
+  [[ ! -e $TEAM_HOME/memory/agent-team/drain-at-the-claim.md ]]
+  [[ ! -e $TEAM_HOME/.scratch/memory-filing ]] || [[ -z $(ls -A "$TEAM_HOME/.scratch/memory-filing") ]]
+
+  run_bin -0 team memory approve "$FACT_ID" --standalone
+  assert_contains "$(cat "$TEAM_HOME/memory/agent-team/MEMORY.md")" "(drain-at-the-claim.md) - A handler cut"
+}
+
+@test "approve --help gives --topic and --standalone" {
+  run_bin -0 team memory approve --help
+  assert_contains "$output" "--topic <NAME>"
+  assert_contains "$output" "--standalone"
+}
+
 @test "a memory the content scan refuses is neither approved nor filed" {
   printf -- '---\nname: leaky\ndescription: a token\n---\n\nThe token is %s.\n' "$(secret_for github-token)" \
     >"$BATS_TEST_TMPDIR/leaky.md"

@@ -262,9 +262,26 @@ pub fn past_cap(path: &Path, index: &str) -> Option<String> {
     })
 }
 
+const TOPIC_MARK: char = '@';
+
 #[must_use]
-pub fn staged(proposal: &ProposalId) -> PathBuf {
-    Path::new(STAGED).join(format!("{proposal}.md"))
+pub fn staged(proposal: &ProposalId, topic: Option<&str>) -> PathBuf {
+    let name = match topic {
+        Some(topic) => format!("{proposal}{TOPIC_MARK}{topic}.md"),
+        None => format!("{proposal}.md"),
+    };
+    Path::new(STAGED).join(name)
+}
+
+fn staged_name(file: &str) -> Option<(ProposalId, Option<String>)> {
+    let stem = file.strip_suffix(".md")?;
+    match stem.split_once(TOPIC_MARK) {
+        Some((proposal, topic)) if valid_name(topic) => {
+            Some((ProposalId::new(proposal).ok()?, Some(topic.to_owned())))
+        }
+        Some(_) => None,
+        None => Some((ProposalId::new(stem).ok()?, None)),
+    }
 }
 
 fn short_line(description: &str, stem: &str, cap: usize) -> String {
@@ -360,22 +377,64 @@ impl Filing<'_> {
         Ok(())
     }
 
-    pub fn stage(&self, proposal: &ProposalId, memory: &Memory) -> Result<(), Error> {
+    pub fn stage(
+        &self,
+        proposal: &ProposalId,
+        memory: &Memory,
+        topic: Option<&str>,
+    ) -> Result<(), Error> {
         self.platform.create_dir_all(&self.home.join(STAGED))?;
-        self.platform
-            .replace_atomically(&self.home.join(staged(proposal)), memory.text.as_bytes())
+        self.platform.replace_atomically(
+            &self.home.join(staged(proposal, topic)),
+            memory.text.as_bytes(),
+        )
     }
 
     pub fn unstage(&self, proposal: &ProposalId) -> Result<(), Error> {
-        let path = self.home.join(staged(proposal));
-        if self.platform.file_state(&path)?.is_some() {
-            self.platform.remove(&path)?;
+        for staged in self.staged_of(proposal)? {
+            let path = self.home.join(staged);
+            if self.platform.file_state(&path)?.is_some() {
+                self.platform.remove(&path)?;
+            }
         }
         Ok(())
     }
 
-    pub fn finish(&self, proposal: &ProposalId, project: &str) -> Result<Option<PathBuf>, Error> {
-        let Some(text) = self.text(&staged(proposal))? else {
+    fn staged_of(&self, proposal: &ProposalId) -> Result<Vec<PathBuf>, Error> {
+        Ok(self
+            .platform
+            .files_in(&self.home.join(STAGED))?
+            .iter()
+            .filter_map(|path| {
+                let file = path.file_name()?;
+                let (found, _) = staged_name(file.to_str()?)?;
+                (found == *proposal).then(|| Path::new(STAGED).join(file))
+            })
+            .collect())
+    }
+
+    pub fn topics(&self, project: &str) -> Result<Vec<String>, Error> {
+        let mut topics: Vec<String> = self
+            .platform
+            .files_in(&self.home.join(directory(project)?))?
+            .iter()
+            .filter_map(|path| {
+                let name = path.file_name()?.to_str()?.strip_suffix(".md")?;
+                let topic = name.strip_prefix(TOPIC)?;
+                valid_name(topic).then(|| topic.to_owned())
+            })
+            .collect();
+        topics.sort();
+        Ok(topics)
+    }
+
+    pub fn finish(
+        &self,
+        proposal: &ProposalId,
+        project: &str,
+        topic: Option<&str>,
+    ) -> Result<Option<PathBuf>, Error> {
+        let Some(text) = self.text(&staged(proposal, topic))? else {
             return Ok(None);
         };
         let memory = read(&text)?;
@@ -383,14 +442,30 @@ impl Filing<'_> {
         if self.text(&filed)?.is_some_and(|there| there != memory.text) {
             return Err(taken(proposal, &filed));
         }
-        let index_path = index(project)?;
-        let index = self.text(&index_path)?;
-        let wanted = indexed(index.as_deref(), &memory);
+        let (listing_path, listing, wanted) = match topic {
+            None => {
+                let path = index(project)?;
+                let there = self.text(&path)?;
+                let wanted = indexed(there.as_deref(), &memory);
+                (path, there, wanted)
+            }
+            Some(topic) => {
+                let path = directory(project)?.join(topic_file(topic));
+                let Some(there) = self.text(&path)? else {
+                    return Err(refused(format!(
+                        "{} is gone: the topic {topic} was dropped before {proposal} was filed; add it with team memory regroup {project}, or drop the proposal",
+                        path.display()
+                    )));
+                };
+                let wanted = noted(&path, &there, &memory)?;
+                (path, Some(there), wanted)
+            }
+        };
         self.platform
             .create_dir_all(&self.home.join(directory(project)?))?;
-        if index.as_deref() != Some(wanted.as_str()) {
+        if listing.as_deref() != Some(wanted.as_str()) {
             self.platform
-                .replace_atomically(&self.home.join(&index_path), wanted.as_bytes())?;
+                .replace_atomically(&self.home.join(&listing_path), wanted.as_bytes())?;
         }
         self.platform
             .replace_atomically(&self.home.join(&filed), memory.text.as_bytes())?;
@@ -398,25 +473,33 @@ impl Filing<'_> {
         Ok(Some(filed))
     }
 
-    pub fn left(&self) -> Result<Vec<ProposalId>, Error> {
+    pub fn left(&self) -> Result<Vec<(ProposalId, Option<String>)>, Error> {
         Ok(self
             .platform
             .files_in(&self.home.join(STAGED))?
             .iter()
-            .filter_map(|path| {
-                let name = path.file_name()?.to_str()?.strip_suffix(".md")?;
-                ProposalId::new(name).ok()
-            })
+            .filter_map(|path| staged_name(path.file_name()?.to_str()?))
             .collect())
     }
 
     pub fn unfile(&self, project: &str, name: &str) -> Result<Option<PathBuf>, Error> {
-        let index_path = index(project)?;
-        if let Some(index) = self.text(&index_path)? {
-            let kept = unindexed(&index, name);
-            if kept != index {
-                self.platform
-                    .replace_atomically(&self.home.join(&index_path), kept.as_bytes())?;
+        let directory = directory(project)?;
+        let mut listings = vec![directory.join(INDEX)];
+        for path in self.platform.files_in(&self.home.join(&directory))? {
+            let Some(file) = path.file_name().and_then(|file| file.to_str()) else {
+                continue;
+            };
+            if file.ends_with(".md") && is_topic_file(file) {
+                listings.push(directory.join(file));
+            }
+        }
+        for listing in listings {
+            if let Some(text) = self.text(&listing)? {
+                let kept = unindexed(&text, name);
+                if kept != text {
+                    self.platform
+                        .replace_atomically(&self.home.join(&listing), kept.as_bytes())?;
+                }
             }
         }
         let filed = file(project, name)?;
@@ -427,6 +510,47 @@ impl Filing<'_> {
         self.platform.remove(&path)?;
         Ok(Some(filed))
     }
+}
+
+fn noted(path: &Path, text: &str, memory: &Memory) -> Result<String, Error> {
+    let name = path.display().to_string();
+    let note = read_topic(&name, text).map_err(refused)?;
+    if text.lines().any(|line| links(line, &memory.name)) {
+        return Ok(text.to_owned());
+    }
+    let mut wanted = text.to_owned();
+    if !wanted.ends_with('\n') {
+        wanted.push('\n');
+    }
+    if note.entries.is_empty() && note.broken.is_empty() && !wanted.ends_with("\n\n") {
+        wanted.push('\n');
+    }
+    wanted.push_str(&topic_line(memory));
+    wanted.push('\n');
+    Ok(wanted)
+}
+
+#[must_use]
+pub fn note_warning(project: &str, file: &str, bytes: usize) -> Option<String> {
+    (bytes > NOTE_BYTES).then(|| {
+        format!(
+            "{} is {bytes} bytes, past the {NOTE_BYTES} bytes Claude Code's recall shows: split it with team memory regroup {project}",
+            Path::new(DIRECTORY).join(project).join(file).display()
+        )
+    })
+}
+
+#[must_use]
+pub fn headroom_warning(project: &str, index: &str) -> Option<String> {
+    let load = load(index);
+    load.past_headroom().then(|| {
+        format!(
+            "{} holds {} lines and {} characters, past the headroom of {HEADROOM_LINES} lines or {HEADROOM_CHARACTERS} characters: move lines into topic notes with team memory regroup {project}",
+            Path::new(DIRECTORY).join(project).join(INDEX).display(),
+            load.lines,
+            load.characters
+        )
+    })
 }
 
 #[must_use]

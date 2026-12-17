@@ -46,10 +46,12 @@ pub enum Change {
     Read {
         id: ProposalId,
         rule: bool,
+        route: Route,
     },
     Approve {
         id: ProposalId,
         rule: bool,
+        route: Route,
         body: BodyHash,
     },
     Drop {
@@ -61,6 +63,12 @@ pub enum Change {
         summary: String,
     },
     Finish,
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct Route {
+    pub topic: Option<String>,
+    pub standalone: bool,
 }
 
 #[derive(Debug)]
@@ -118,12 +126,17 @@ pub async fn approve(
 ) -> Result<MemoryApproveAnswer, Error> {
     let id = ProposalId::new(&request.id)?;
     let rule = request.rule;
+    let route = Route {
+        topic: request.topic,
+        standalone: request.standalone,
+    };
     lease_refusal(&shared, MEMORIES).await?;
     let read = run(
         &shared,
         Change::Read {
             id: id.clone(),
             rule,
+            route: route.clone(),
         },
     )
     .await?;
@@ -132,7 +145,16 @@ pub async fn approve(
     };
     let staged = Staged::write(&shared, text.as_bytes())?;
     posts::scan_files(&shared, SURFACE, task.as_ref(), &[&staged.path]).await?;
-    let changed = run(&shared, Change::Approve { id, rule, body }).await?;
+    let changed = run(
+        &shared,
+        Change::Approve {
+            id,
+            rule,
+            route,
+            body,
+        },
+    )
+    .await?;
     let Changed::Approved(answer) = changed else {
         return Err(unexpected(&changed));
     };
@@ -219,16 +241,21 @@ pub fn changed(
     match change {
         Change::Collect { task, files } => collected(platform, writer, &task, &files, &at),
         Change::List => Ok(Changed::Listed(listed(platform, &home, writer.replay()))),
-        Change::Read { id, rule } => {
-            let found = approvable(platform, &home, writer.replay(), &id, rule)?;
+        Change::Read { id, rule, route } => {
+            let found = approvable(platform, &home, writer.replay(), &id, rule, &route)?;
             Ok(Changed::Read {
                 body: found.body,
                 text: found.memory.text,
                 task: found.task,
             })
         }
-        Change::Approve { id, rule, body } => {
-            let found = approvable(platform, &home, writer.replay(), &id, rule)?;
+        Change::Approve {
+            id,
+            rule,
+            route,
+            body,
+        } => {
+            let found = approvable(platform, &home, writer.replay(), &id, rule, &route)?;
             if found.body != body {
                 return Err(refused(format!(
                     "{id}'s body changed while it was scanned: approve it again"
@@ -412,7 +439,67 @@ struct Approvable {
     body: BodyHash,
     project: String,
     memory: Memory,
+    topic: Option<String>,
     task: Option<TaskId>,
+}
+
+fn joined(names: &[String]) -> String {
+    names.join(", ")
+}
+
+fn routed(
+    filing: &Filing<'_>,
+    id: &ProposalId,
+    project: &str,
+    memory: &Memory,
+    route: &Route,
+) -> Result<Option<String>, Error> {
+    if route.topic.is_some() && route.standalone {
+        return Err(refused(format!(
+            "--topic and --standalone are exclusive: file {id} in one topic note, or in MEMORY.md"
+        )));
+    }
+    let topics = filing.topics(project)?;
+    if let Some(topic) = &route.topic {
+        if !memory::valid_name(topic) || !topics.contains(topic) {
+            let note = Path::new(memory::DIRECTORY)
+                .join(project)
+                .join(memory::topic_file(topic));
+            let known = if topics.is_empty() {
+                format!("{project} keeps no topic notes")
+            } else {
+                format!("its topics are {}", joined(&topics))
+            };
+            return Err(refused(format!(
+                "{} is no topic note; {known}: file it with --topic <one of them>, or add the topic with team memory regroup {project}",
+                note.display()
+            )));
+        }
+        return Ok(Some(topic.clone()));
+    }
+    if !topics.is_empty() && !route.standalone {
+        return Err(refused(format!(
+            "{project} keeps topic notes: file {id} with --topic <name> ({}), or with --standalone for a line in MEMORY.md",
+            joined(&topics)
+        )));
+    }
+    let index = memory::index(project)?;
+    let there = filing
+        .platform
+        .read(&filing.home.join(&index))?
+        .map(|bytes| String::from_utf8_lossy(&bytes).into_owned());
+    let wanted = memory::load(&memory::indexed(there.as_deref(), memory));
+    if wanted.past_headroom() {
+        return Err(refused(format!(
+            "{} would hold {} lines and {} characters, past the headroom of {} lines or {} characters: file it with --topic <name>, or move lines into topic notes with team memory regroup {project}",
+            index.display(),
+            wanted.lines,
+            wanted.characters,
+            memory::HEADROOM_LINES,
+            memory::HEADROOM_CHARACTERS
+        )));
+    }
+    Ok(None)
 }
 
 fn approvable(
@@ -421,6 +508,7 @@ fn approvable(
     replay: &Replay,
     id: &ProposalId,
     rule: bool,
+    route: &Route,
 ) -> Result<Approvable, Error> {
     let proposal = memory_proposal(replay, id)?;
     replay.queue.proposals().next(id, ProposalInput::Approve)?;
@@ -439,12 +527,15 @@ fn approvable(
     }
     let project = replay.queue.project(id).unwrap_or_default().to_owned();
     let memory = body_of(platform, home, proposal)?;
-    Filing { platform, home }.taken(id, &project, &memory.name)?;
+    let filing = Filing { platform, home };
+    filing.taken(id, &project, &memory.name)?;
+    let topic = routed(&filing, id, &project, &memory, route)?;
     Ok(Approvable {
         id: id.clone(),
         body: proposal.body.clone(),
         project,
         memory,
+        topic,
         task: replay.queue.from(id).first().cloned(),
     })
 }
@@ -462,7 +553,7 @@ fn approved(
         home: &home,
     };
     let id = found.id.clone();
-    filing.stage(&id, &found.memory)?;
+    filing.stage(&id, &found.memory, found.topic.as_deref())?;
     let mut event = Map::new();
     event.insert("ts".to_owned(), json!(at.as_str()));
     event.insert("task".to_owned(), json!(TEAM_TASK));
@@ -476,7 +567,7 @@ fn approved(
         filing.unstage(&id)?;
         return Err(error);
     }
-    let file = match filing.finish(&id, &found.project) {
+    let file = match filing.finish(&id, &found.project, found.topic.as_deref()) {
         Ok(Some(file)) => file,
         Ok(None) => memory::file(&found.project, &found.memory.name)?,
         Err(error) => {
@@ -486,15 +577,31 @@ fn approved(
         }
     };
     let index = memory::index(&found.project)?;
-    let warnings = platform
-        .read(&home.join(&index))?
-        .and_then(|bytes| memory::past_cap(&index, &String::from_utf8_lossy(&bytes)))
-        .into_iter()
-        .collect();
+    let mut warnings = Vec::new();
+    if let Some(topic) = &found.topic {
+        let note = memory::topic_file(topic);
+        let path = Path::new(memory::DIRECTORY)
+            .join(&found.project)
+            .join(&note);
+        if let Some(bytes) = platform.read(&home.join(&path))? {
+            warnings.extend(memory::note_warning(&found.project, &note, bytes.len()));
+        }
+    }
+    if let Some(bytes) = platform.read(&home.join(&index))? {
+        let text = String::from_utf8_lossy(&bytes);
+        warnings.extend(
+            memory::past_cap(&index, &text)
+                .or_else(|| memory::headroom_warning(&found.project, &text)),
+        );
+    }
+    let line = match found.topic {
+        Some(_) => memory::topic_line(&found.memory),
+        None => memory::index_line(&found.memory),
+    };
     Ok(Changed::Approved(MemoryApproveAnswer {
         proposal: id.to_string(),
         file: file.display().to_string(),
-        line: memory::index_line(&found.memory),
+        line,
         warnings,
     }))
 }
@@ -573,11 +680,11 @@ fn listed(platform: &dyn Platform, home: &Path, replay: &Replay) -> MemoryListAn
 fn finished(platform: &dyn Platform, home: &Path, replay: &Replay) -> Result<Vec<String>, Error> {
     let filing = Filing { platform, home };
     let mut said = Vec::new();
-    for id in filing.left()? {
+    for (id, topic) in filing.left()? {
         let proposal = replay.queue.proposals().get(&id);
         match (proposal, replay.queue.project(&id)) {
             (Some(proposal), Some(project)) if filed(proposal) => {
-                match filing.finish(&id, project) {
+                match filing.finish(&id, project, topic.as_deref()) {
                     Ok(Some(file)) => said.push(format!(
                         "{id} was approved before teamd stopped: filed {}",
                         file.display()
