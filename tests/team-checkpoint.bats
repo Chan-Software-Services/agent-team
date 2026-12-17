@@ -1423,6 +1423,7 @@ STUB
   chmod +x "$BATS_TEST_TMPDIR/stubs/git"
   theirs=$(team_tip)
 
+  run_bin -0 team-log T1 ruling on=plan level=minor 'what=Approve the plan' 'why=It is small' 'cost=A fix round'
   run_bin -0 --separate-stderr team-log T1 plan-approved by=coordinator
   assert_equal "$stderr" "team-log: the ledger is not on origin yet (origin's dev has moved and the commits not on it cannot be replayed onto it (the branch moved meanwhile; the next push replays it); they stay unpushed); the next checkpoint pushes it"
   [[ -e $BATS_TEST_TMPDIR/moved ]]

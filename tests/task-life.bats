@@ -350,6 +350,7 @@ events_from() {
   ok team-open home feature feat tooling "The tooling"
   local wt
   wt=$(jq -r .worktree <<<"$output")
+  ok team-log T1 ruling on=plan level=minor 'what=Approve the plan' 'why=It is small' 'cost=A fix round'
   ok team-log T1 plan-approved by=coordinator
   ok team-brief T1 builder-ticket --set ticket=01 --name build-01
   local builder_brief=$output
@@ -443,6 +444,7 @@ events_from() {
   # Its DONE logged, the next step is the coordinator's until a builder is at work.
   ok team-log T1 "done" role=planner session="$planner"
   step planning no-worker:"$planner"
+  ok team-log T1 ruling on=plan level=minor 'what=Approve the plan' 'why=It is small' 'cost=A fix round'
   ok team-log T1 plan-approved by=coordinator
   step building no-worker:"$planner"
 
@@ -557,7 +559,7 @@ events_from() {
 
   # Every line came from a script, in the order the life ran, the thread's opening claimed first.
   assert_equal "$(jq -r .event "$TEAM_HOME/ledger.jsonl" | paste -sd ' ')" \
-    "effect-claimed effect-settled conversation opened worktree-added launch done plan-approved launch ticket-done launch ticket-done pr pr launch launch review review merge-approved merge-approved merged merged worktree-returned worktree-returned closed"
+    "effect-claimed effect-settled conversation opened worktree-added launch done ruling plan-approved launch ticket-done launch ticket-done pr pr launch launch review review merge-approved merge-approved merged merged worktree-returned worktree-returned closed"
 }
 
 @test "a task driven through team-next alone, from its first ticket's DONE to the merge ask, leaves every turn in the ledger" {
@@ -581,6 +583,7 @@ events_from() {
   ok team-next T1 --report "$id"
   assert_equal "$output" "already logged done role=planner session=$planner report=.scratch/task/spec.md
 no hand-off for DONE"
+  ok team-log T1 ruling on=plan level=minor 'what=Approve the plan' 'why=It is small' 'cost=A fix round'
   ok team-log T1 plan-approved by=coordinator
   step building no-worker:"$planner"
 
@@ -665,6 +668,7 @@ conversation
 opened
 launch planner brief
 done planner $planner
+ruling
 plan-approved coordinator
 launch builder brief-build-01
 ticket-done 01

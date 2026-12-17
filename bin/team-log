@@ -53,7 +53,9 @@
 # task never logged, an ask that is not a plan ask (plan, plan<n> or plan-<word>), since only a
 # plan ask's text is checked for its consult, or a message that is no Discord id or was sent
 # before the latest asked of that id; the coordinator's with either, or while the approval standing is
-# withdrawn, which only Daniel's approval ends; a plan or scope given, which team-log records itself; a
+# withdrawn, which only Daniel's approval ends, or with no ruling of on=plan logged since the task's
+# latest plan-approved or plan-approval-withdrawn (any time when it has neither; the refusal prints
+# the team-log ruling command, since the coordinator's approval is a ruling); a plan or scope given, which team-log records itself; a
 # closed task; no tasks/T<n>/plan.md; a task whose opened project has no open worktree that is a
 # directory on this machine, since its spec.md and scope.txt could not be hashed; a scope.txt that
 # lists no path or holds a line that is no clean repository path (a string with no leading /, no .
@@ -397,8 +399,9 @@ fi
 # message sent no earlier than it, or the coordinator, with neither; team-log records the plan's
 # files (plan_files in bin/lib/team.sh) and scope.txt's lines itself, refuses an approval of a
 # closed task or of no plan, a second one by the same approver of the same files while the first
-# stands (a voided or deferred word of Daniel's does not), and the
-# coordinator's after Daniel's withdrawal, which only their approval ends. A withdrawal
+# stands (a voided or deferred word of Daniel's does not), the coordinator's after Daniel's
+# withdrawal, which only their approval ends, and the coordinator's with no on=plan ruling logged
+# since the latest approval or withdrawal. A withdrawal
 # needs an approval standing (plan_approval in bin/lib/ledger.jq).
 if [[ $event == plan-approved || $event == plan-approval-withdrawn ]]; then
   task_events_once
@@ -439,6 +442,10 @@ if [[ $event == plan-approved ]]; then
     withdrawn=$(ledger_jq 'plan_approval | select(.state == "withdrawn") | "\(.ts) in Discord message \(.message | door_id)"' -r <<<"$TASK_EVENTS")
     [[ -z $withdrawn ]] ||
       die "$task's plan approval was withdrawn at $withdrawn, so only Daniel approves it again: team-log $task plan-approved by=Daniel ask=<id> message=<id>"
+    # The coordinator's approval is a ruling: one on=plan logged since the latest approval or withdrawal.
+    ledger_jq '([to_entries[] | select(.value.event == "plan-approved" or .value.event == "plan-approval-withdrawn") | .key] | last // -1) as $since
+      | any(.[$since + 1:][]; .event == "ruling" and .on == "plan")' -e <<<"$TASK_EVENTS" >/dev/null ||
+      die "the coordinator's plan approval is a ruling: log it first, team-log $task ruling on=plan level=<trivial|minor|major> what=<what you approve> why=<why> cost=<what it costs if wrong>"
   fi
   [[ -f $TEAM_HOME/tasks/$task/plan.md ]] || die "$task has no plan at tasks/$task/plan.md, so there is no plan to approve"
   plan=$(plan_files "$task") || die "cannot read $task's plan files"
