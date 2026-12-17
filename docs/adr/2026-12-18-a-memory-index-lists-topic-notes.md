@@ -1,7 +1,7 @@
 ---
 layer: implementation
 kind: adr
-describes: [crates/team-core/src/memory.rs, crates/teamd/src/memory.rs, bin/lib/doctor.d/125-memory-index.sh]
+describes: [crates/team-model/src/memory.rs, crates/team-core/src/memory.rs, crates/teamd/src/memory.rs, bin/lib/doctor.d/125-memory-index.sh]
 verified: 2026-12-18
 sources: ["H472", "T958 Q1"]
 status: accepted

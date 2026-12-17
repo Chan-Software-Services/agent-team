@@ -16,6 +16,7 @@ pub mod item;
 pub mod lease;
 pub mod lifecycle;
 pub mod machines;
+pub mod memory;
 pub mod models;
 pub mod plan;
 pub mod proof;

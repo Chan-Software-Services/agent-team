@@ -6,10 +6,11 @@ use clap::Subcommand;
 use team_api::client::{Client, ClientError};
 use team_api::wire::{
     MemoryApproveRequest, MemoryCollectRequest, MemoryDropRequest, MemoryFile, MemoryItem,
-    MemoryTicketRequest,
+    MemoryRegroupRequest, MemoryTicketRequest,
 };
-use team_model::error::TeamdReason;
+use team_model::error::{ItemReason, TeamdReason};
 use team_model::ids::{ProposalId, TaskId};
+use team_model::memory::{self as rules, Directory};
 use team_platform::Platform;
 
 use crate::queue::{proposal, task};
@@ -89,6 +90,30 @@ pub enum Command {
         reason: String,
     },
     #[command(
+        about = "Rebuild a project's topic notes and MEMORY.md from a map",
+        after_long_help = "With --map, sends the memory_regroup verb to teamd, which rebuilds memory/<project>/topic-<name>.md for each topic of the map, memory/<project>/MEMORY.md (a line for each topic, then each memory kept in it), removes the topic notes the map drops and the memories it retires, as the coordinator's job of the memory writer; the map is tab-separated, one row a line, # lines and blank lines skipped: \"topic<TAB><name><TAB><description>\", \"<memory><TAB><topic>\", \"<memory><TAB>index\" for a line kept in MEMORY.md and \"<memory><TAB>retire<TAB><reason>\".\nIt refuses, writing nothing, a map with a wrong row, a memory file with no row, a MEMORY.md that would pass its headroom, and a topic note or MEMORY.md that holds prose; it replaces a cut or broken index line and names it. It writes the changed topic notes, then MEMORY.md, then removes the dropped topic notes, then the retired files, so the same map run again finishes a stopped run.\nPrints \"topic-<name>.md: <n> memories, <b> bytes\" for each topic, \"MEMORY.md: <n> lines, <c> characters\", \"retired <name>: <reason>\" and \"removed topic-<name>.md\", and warns on stderr, prefixed \"team memory regroup: \", of each topic note past the 4,096 bytes Claude Code's recall shows.\n--dry-run prints \"dry run: nothing written\" first, then the same lines, and writes nothing.\n--print-map reads the team home with no teamd and prints the map of what is there: a topic row for each topic note MEMORY.md links, each memory in each note, each memory kept in MEMORY.md, and after the line \"# reached by no index line:\" an index row for each memory file nothing reaches, so print, edit and apply is a split or a move."
+    )]
+    Regroup {
+        #[arg(value_name = "PROJECT", help = "The project, a directory of memory/")]
+        project: String,
+        #[arg(
+            long,
+            value_name = "FILE",
+            required_unless_present = "print_map",
+            conflicts_with = "print_map",
+            help = "The map to apply"
+        )]
+        map: Option<PathBuf>,
+        #[arg(
+            long,
+            conflicts_with = "print_map",
+            help = "Print what would be done and write nothing"
+        )]
+        dry_run: bool,
+        #[arg(long, help = "Print the map of what is there, with no teamd")]
+        print_map: bool,
+    },
+    #[command(
         about = "Turn a rule into work: the script or hook that could hold it",
         after_long_help = "Sends the memory_ticket verb to teamd, which amends a proposed rule into a work proposal with the summary, the queue's to approve.\nPrints \"<id> is work now\"."
     )]
@@ -144,6 +169,15 @@ pub fn run(
             }
             Ok(text)
         }
+        Command::Regroup {
+            project,
+            map,
+            dry_run,
+            print_map,
+        } => match map {
+            Some(path) if !print_map => regroup(platform, project, &path, dry_run, stderr),
+            _ => printed(platform, &project),
+        },
         Command::Ticket { id, summary } => {
             let answer = client(platform)?.memory_ticket(&MemoryTicketRequest {
                 id: id.to_string(),
@@ -152,6 +186,57 @@ pub fn run(
             Ok(format!("{} is {} now\n", answer.proposal, answer.kind))
         }
     }
+}
+
+fn regroup(
+    platform: &dyn Platform,
+    project: String,
+    path: &std::path::Path,
+    dry_run: bool,
+    stderr: &mut dyn Write,
+) -> Result<String, ClientError> {
+    let Some(bytes) = platform.read(path)? else {
+        return Err(ClientError::local(ItemReason::MemoryRefused(format!(
+            "{} is not there",
+            path.display()
+        ))));
+    };
+    let answer = client(platform)?.memory_regroup(&MemoryRegroupRequest {
+        project,
+        map: String::from_utf8_lossy(&bytes).into_owned(),
+        dry_run,
+    })?;
+    for warning in &answer.warnings {
+        let _ignored = writeln!(stderr, "team memory regroup: {warning}");
+    }
+    Ok(answer
+        .lines
+        .iter()
+        .map(|line| format!("{line}\n"))
+        .collect())
+}
+
+fn printed(platform: &dyn Platform, project: &str) -> Result<String, ClientError> {
+    let home = platform.team_home()?;
+    let mut files = Vec::new();
+    for path in platform.files_in(&home.join(rules::directory(project)?))? {
+        let Some(name) = path.file_name().and_then(|name| name.to_str()) else {
+            continue;
+        };
+        if !Directory::wanted(name) {
+            continue;
+        }
+        match platform.read(&path) {
+            Ok(Some(bytes)) => files.push((
+                name.to_owned(),
+                Some(String::from_utf8_lossy(&bytes).into_owned()),
+            )),
+            Ok(None) => {}
+            Err(_) => files.push((name.to_owned(), None)),
+        }
+    }
+    rules::printed_map(&Directory::new(project, files))
+        .map_err(|problems| ClientError::local(ItemReason::MemoryRefused(problems.join("\n"))))
 }
 
 fn collect(

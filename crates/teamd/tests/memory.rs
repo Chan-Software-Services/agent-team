@@ -1071,3 +1071,190 @@ fn a_staged_copy_with_a_topic_is_finished_into_that_topic_at_the_next_start_and_
     assert_eq!(home.text("memory/proj/later.md"), None);
     assert_eq!(home.staged(), [format!("{LATER_ID}@gone.md")]);
 }
+
+fn small(name: &str, description: &str) -> String {
+    format!(
+        "---\nname: {name}\ndescription: {description}\nmetadata:\n  type: project\n---\n\nThe fact of {name}.\n"
+    )
+}
+
+const MAP: &str = "# the map
+topic\tci\tCI: runs and results
+topic\tguards\tGuard hooks
+a\tci
+b\tguards
+c\tindex
+d\tretire\tits fact has ended
+gone\tretire\tnever there
+";
+
+fn regroup_home() -> (Home, Served) {
+    let home = Home::new(&[]);
+    for (name, description) in [
+        ("a", "the a fact"),
+        ("b", "the b fact"),
+        ("c", "the c fact"),
+        ("d", "the d fact"),
+    ] {
+        home.write(&format!("memory/proj/{name}.md"), &small(name, description));
+    }
+    home.write(
+        "memory/proj/topic-old.md",
+        "---\nname: topic-old\ndescription: \"Old\"\nmetadata:\n  type: reference\n---\n\n- [the a fact](a.md)\n",
+    );
+    home.write(
+        "memory/proj/MEMORY.md",
+        "- [Old](topic-old.md)\n- [the c fact: kept hook](c.md)\n- [the b fact](b.md)\n- [cut](b.m\n",
+    );
+    let served = home.serve();
+    (home, served)
+}
+
+impl Served {
+    fn regroup(
+        &self,
+        map: &str,
+        dry_run: bool,
+    ) -> Result<team_api::wire::MemoryRegroupAnswer, ClientError> {
+        self.client
+            .memory_regroup(&team_api::wire::MemoryRegroupRequest {
+                project: "proj".to_owned(),
+                map: map.to_owned(),
+                dry_run,
+            })
+    }
+}
+
+fn tree(home: &Home) -> Vec<(String, String)> {
+    let mut files: Vec<(String, String)> = fs::read_dir(home.records().join("memory/proj"))
+        .expect("the directory")
+        .filter_map(|entry| {
+            let path = entry.ok()?.path();
+            Some((
+                path.file_name()?.to_str()?.to_owned(),
+                fs::read_to_string(&path).ok()?,
+            ))
+        })
+        .collect();
+    files.sort();
+    files
+}
+
+#[test]
+fn regroup_writes_the_planned_notes_and_index_removes_what_the_map_drops_and_retires_and_says_so() {
+    let (home, served) = regroup_home();
+    let answer = served.regroup(MAP, false).expect("regrouped");
+    assert_eq!(
+        answer.lines,
+        [
+            "replaced a broken line of MEMORY.md: line 4",
+            "topic-ci.md: 1 memories, 109 bytes",
+            "topic-guards.md: 1 memories, 104 bytes",
+            "MEMORY.md: 3 lines, 102 characters",
+            "retired d: its fact has ended",
+            "retired gone: already gone",
+            "removed topic-old.md",
+        ]
+    );
+    assert_eq!(answer.warnings, Vec::<String>::new());
+    assert_eq!(
+        home.text("memory/proj/topic-ci.md").as_deref(),
+        Some(
+            "---\nname: topic-ci\ndescription: \"CI: runs and results\"\nmetadata:\n  type: reference\n---\n\n- [the a fact](a.md)\n"
+        )
+    );
+    assert_eq!(
+        home.text("memory/proj/MEMORY.md").as_deref(),
+        Some(
+            "- [CI: runs and results](topic-ci.md)\n- [Guard hooks](topic-guards.md)\n- [the c fact: kept hook](c.md)\n"
+        )
+    );
+    assert_eq!(home.text("memory/proj/topic-old.md"), None);
+    assert_eq!(home.text("memory/proj/d.md"), None);
+    assert!(home.text("memory/proj/a.md").is_some());
+}
+
+#[test]
+fn regroup_dry_run_says_so_first_prints_the_same_lines_and_changes_no_file() {
+    let (home, served) = regroup_home();
+    let before = tree(&home);
+    let dry = served.regroup(MAP, true).expect("planned");
+    assert_eq!(
+        dry.lines.first().map(String::as_str),
+        Some("dry run: nothing written")
+    );
+    assert_eq!(tree(&home), before);
+    let real = served.regroup(MAP, false).expect("regrouped");
+    assert_eq!(dry.lines[1..], real.lines[..]);
+}
+
+#[test]
+fn regroup_refuses_a_map_that_leaves_a_file_out_or_a_note_with_prose_and_writes_nothing() {
+    let (home, served) = regroup_home();
+    let before = tree(&home);
+    let short = MAP.replace("c\tindex\n", "");
+    let refused = served.regroup(&short, false).expect_err("refused");
+    assert_eq!(refused.class(), Class::Refused);
+    assert!(
+        refused
+            .to_string()
+            .contains("memory/proj/c.md has no row in the map"),
+        "{refused}"
+    );
+    home.write(
+        "memory/proj/topic-old.md",
+        "---\nname: topic-old\ndescription: \"Old\"\nmetadata:\n  type: reference\n---\n\nwords\n",
+    );
+    let prose = tree(&home);
+    let refused = served.regroup(MAP, false).expect_err("refused");
+    assert!(refused.to_string().contains("topic-old.md"), "{refused}");
+    assert_eq!(tree(&home), prose);
+    assert_ne!(prose, before);
+}
+
+#[test]
+fn regroup_applied_twice_gives_the_same_files_and_after_a_partial_run_ends_the_same() {
+    let (home, served) = regroup_home();
+    served.regroup(MAP, false).expect("regrouped");
+    let first = tree(&home);
+    served.regroup(MAP, false).expect("regrouped again");
+    assert_eq!(tree(&home), first);
+
+    let (stopped, served) = regroup_home();
+    fs::remove_file(stopped.records().join("memory/proj/d.md")).expect("d retired already");
+    stopped.write(
+        "memory/proj/topic-guards.md",
+        "---\nname: topic-guards\ndescription: \"Guard hooks\"\nmetadata:\n  type: reference\n---\n\n- [the b fact](b.md)\n",
+    );
+    let answer = served.regroup(MAP, false).expect("finished");
+    assert!(
+        answer.lines.contains(&"retired d: already gone".to_owned()),
+        "{:?}",
+        answer.lines
+    );
+    assert_eq!(tree(&stopped), first);
+}
+
+#[test]
+fn regroup_warns_of_a_topic_note_past_4096_bytes_and_still_writes_it() {
+    let home = Home::new(&[]);
+    let mut map = String::from("topic\tbig\tBig\n");
+    for number in 0..40 {
+        let name = format!("m{number}");
+        home.write(
+            &format!("memory/proj/{name}.md"),
+            &small(&name, &format!("{}{number}", "w".repeat(120))),
+        );
+        map.push_str(&format!("{name}\tbig\n"));
+    }
+    let served = home.serve();
+    let answer = served.regroup(&map, false).expect("regrouped");
+    assert_eq!(answer.warnings.len(), 1, "{:?}", answer.warnings);
+    assert!(
+        answer.warnings[0].starts_with("topic-big.md is ")
+            && answer.warnings[0].ends_with("split it with team memory regroup proj"),
+        "{:?}",
+        answer.warnings
+    );
+    assert!(home.text("memory/proj/topic-big.md").is_some());
+}

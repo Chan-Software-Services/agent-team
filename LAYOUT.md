@@ -145,7 +145,7 @@ One path per bullet and one thing per line of at most 300 characters, alphabetic
     - `src/bodies.rs`: the body store: a proposal's body written once under the team home's `proposals/`, named by its sha256, and its check.
     - `src/consults.rs`: the consults the ledger's `consulted` lines record, folded from the replay: each line's task, time, outcome and record, for `consult_list`.
     - `src/findings.rs`: findings, a review's plain notes held in a review-notes proposal: recording, triage and the expiry 14 days after the review.
-    - `src/memory.rs`: memory proposals read as facts and rules and their filing, staged in `.scratch/memory-filing/`; the load rule, topic notes, `regroup`'s map and plan, and the index check.
+    - `src/memory.rs`: memory filing, staged in `.scratch/memory-filing/`, the staged names and the directory reader, over the memory rules of `team-model/src/memory.rs`, which it re-exports.
     - `src/proposing.rs`: proposals: propose, amend, approve, drop and take, the import of `tasks/queued/`, and the expiry 30 days after proposing.
     - `src/queue.rs`: the queue: the proposals ranked ready, waiting, opened and unranked, which `tasks/queue.md` projects.
     - `src/queue/waits.rs`: what the queue answer says of an item's waits: an `after` that can never be met, the tasks, dates and proposals its waits text names with their states, the steps and Daniel it names, its expiry and its pending findings' clock.
@@ -159,6 +159,7 @@ One path per bullet and one thing per line of at most 300 characters, alphabetic
     - `src/codegraph.rs`: the search reading, the indexed rule and the table of the launch's built-in MCP servers.
     - `src/lease.rs`: the lease machine, its `Anchor` and the fence's verdict.
     - `src/machines.rs`: the machines the doc's machines table's States cells are generated from and its Machine cells are checked against.
+    - `src/memory.rs`: the memory index's rules, no I/O: memory proposals read as facts and rules, the load rule, topic notes, `regroup`'s map and plan, and the index check.
     - `src/proof.rs`: a proof doc's shape and the match of a recorded audit to its blob, the claim and negation worded once, and the audit packet's fixed head.
   - `team-platform-linux/`: Platform's Linux adapter, with the user services `agent-team-teamd` and `agent-team-door-discord` by `systemctl --user` (`systemd`) and its notify socket, the socket's peer credentials and the process primitive; an empty crate on any other OS.
   - `team-platform-macos/`: Platform's macOS adapter, with the LaunchAgents `agent-team-teamd` and `agent-team-door-discord` by `launchctl` in the user's `gui/<uid>` domain, `F_FULLFSYNC` after each append and replace, and a socket path limit of 103 bytes; an empty crate on any other OS.
@@ -169,7 +170,7 @@ One path per bullet and one thing per line of at most 300 characters, alphabetic
     - `src/consults.rs`: `team consult`'s verbs, `consult_record`, which writes a good consult's record file once and logs a `consulted` line for it or for its refusal, `consult_list` and `consult_check`, which checks a text's consult lines and logs its citations.
     - `src/findings.rs`: `team findings`' verbs, record, triage and list.
     - `src/lease.rs`: the lease verbs and the one reading the lease watch (`src/watch.rs`, which `teamd serve --no-lease-watch` turns off) takes each minute.
-    - `src/memory.rs`: `team memory`'s verbs, collect, list, approve (`--topic` or `--standalone`), drop and ticket.
+    - `src/memory.rs`: `team memory`'s verbs, collect, list, approve (`--topic` or `--standalone`), drop, regroup (`--map` through teamd, `--print-map` local) and ticket.
     - `src/queue.rs`: `team queue list`, and keeping `tasks/queue.md` after each proposal event and at each heartbeat mark.
     - `src/queue_verbs.rs`: `team queue`'s other verbs, `import` among them.
     - `src/service/serve.rs`: `serve_on`, the server and the writer loop that the binary and the tests that serve a home run, with the `Outside` trait for what only the process has: signals, scheduler, watchdog and idle exit.
@@ -337,7 +338,7 @@ One path per bullet and one thing per line of at most 300 characters, alphabetic
   - `tests/team-cli.bats`: `bin/team` on a stub `team`, a stale build and the real one: its arguments, `TEAM_CLI`'s refusal, `team status` with no service, `team sessions` against the test's own service with a stub `claude`, and each help level.
   - `tests/team-fetch.bats`: `team fetch` through `bin/team` with no `teamd`: the team home unchanged, the roles it refuses, the assistant's call past `command-guard`, the forms in `bin/team`'s header, and what `roles/assistant.md` and `sops/links.md` say of a link and its frames.
   - `tests/team-inbox-teamd.bats`: `bin/lib/inbox-rules` and `team inbox` against the test's own `teamd serve`: `waiting.md`, `--lines`, `--item`, `--json` and `--adopt` of a left `waiting.json`.
-  - `tests/team-memory.bats`: `team memory` against the test's own `teamd serve`: a task's memories collected as fact and rule proposals, approve filing a fact and a rule with `--rule` after the content scan, drop and ticket, and a start finishing a staged filing.
+  - `tests/team-memory.bats`: `team memory` against the test's own `teamd serve`: a task's memories collected as fact and rule proposals, approve filing a fact and a rule with `--rule` after the content scan, drop and ticket, regroup's print, edit and apply, and a start finishing a staged filing.
   - `tests/team-owe.bats`: `team owe` against the test's own `teamd serve`: add, done and renew with `team-current`'s grammar, each list's session alone, a met condition closed `done`, and `team-current reconcile --migrate-requests`'s move of the lists' asks and owes.
   - `tests/team-post-worker.bats`: `team post` from a worker session: a planner or a topic session posts only to its own task's interview conversation, `bin/lib/post-checks` running before the content scan, against the stub Discord and the test's door.
   - `tests/team-queue-import.bats`: `team queue import` on `tests/fixtures/queue/` against the test's own `teamd serve`: each file's proposal, approval, opening and findings logged once, the files removed, a rerun and a restart logging nothing again, a bad file left and named.

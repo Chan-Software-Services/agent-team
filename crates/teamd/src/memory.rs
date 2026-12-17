@@ -8,7 +8,7 @@ use team_api::staging::{Unread, read_once};
 use team_api::wire::{
     MemoryApproveAnswer, MemoryApproveRequest, MemoryCollectAnswer, MemoryCollectRequest,
     MemoryDropAnswer, MemoryDropRequest, MemoryFile, MemoryItem, MemoryListAnswer,
-    MemoryTicketAnswer, MemoryTicketRequest,
+    MemoryRegroupAnswer, MemoryRegroupRequest, MemoryTicketAnswer, MemoryTicketRequest,
 };
 use team_core::bodies;
 use team_core::fence::{self, Holds};
@@ -58,6 +58,11 @@ pub enum Change {
         id: ProposalId,
         reason: String,
     },
+    Regroup {
+        project: String,
+        map: String,
+        dry_run: bool,
+    },
     Ticket {
         id: ProposalId,
         summary: String,
@@ -82,6 +87,7 @@ pub enum Changed {
     },
     Approved(MemoryApproveAnswer),
     Dropped(MemoryDropAnswer),
+    Regrouped(MemoryRegroupAnswer),
     Ticketed(MemoryTicketAnswer),
     Finished(Vec<String>),
 }
@@ -170,6 +176,26 @@ pub async fn drop(
     lease_refusal(&shared, MEMORIES).await?;
     let changed = run(&shared, Change::Drop { id, reason }).await?;
     let Changed::Dropped(answer) = changed else {
+        return Err(unexpected(&changed));
+    };
+    Ok(answer)
+}
+
+pub async fn regroup(
+    shared: Arc<Shared>,
+    request: MemoryRegroupRequest,
+) -> Result<MemoryRegroupAnswer, Error> {
+    lease_refusal(&shared, MEMORIES).await?;
+    let changed = run(
+        &shared,
+        Change::Regroup {
+            project: request.project,
+            map: request.map,
+            dry_run: request.dry_run,
+        },
+    )
+    .await?;
+    let Changed::Regrouped(answer) = changed else {
         return Err(unexpected(&changed));
     };
     Ok(answer)
@@ -264,6 +290,11 @@ pub fn changed(
             approved(platform, writer, &found, rule, &at)
         }
         Change::Drop { id, reason } => dropped(platform, writer, &id, &reason, &at),
+        Change::Regroup {
+            project,
+            map,
+            dry_run,
+        } => regrouped(platform, &home, &project, &map, dry_run),
         Change::Ticket { id, summary } => {
             let proposal = memory_proposal(writer.replay(), &id)?;
             if proposal.kind != ProposalKind::Rule || proposal.state != ProposalState::Proposed {
@@ -640,6 +671,58 @@ fn dropped(
         proposal: id.to_string(),
         unfiled: unfiled.map(|path| path.display().to_string()),
     }))
+}
+
+fn regrouped(
+    platform: &dyn Platform,
+    home: &Path,
+    project: &str,
+    map: &str,
+    dry_run: bool,
+) -> Result<Changed, Error> {
+    let directory_path = memory::index(project)?
+        .parent()
+        .map(Path::to_path_buf)
+        .unwrap_or_default();
+    let parsed = memory::Map::parse(map).map_err(|problems| refused(problems.join("\n")))?;
+    let directory = memory::read_directory(platform, home, project)?;
+    let plan =
+        memory::regroup(&directory, &parsed).map_err(|problems| refused(problems.join("\n")))?;
+    let mut lines = Vec::new();
+    if dry_run {
+        lines.push("dry run: nothing written".to_owned());
+    } else {
+        for (file, text) in &plan.notes {
+            if directory.files.get(file) != Some(text) {
+                platform
+                    .replace_atomically(&home.join(&directory_path).join(file), text.as_bytes())?;
+            }
+        }
+        if directory.files.get(memory::INDEX) != Some(&plan.index) {
+            platform.replace_atomically(
+                &home.join(&directory_path).join(memory::INDEX),
+                plan.index.as_bytes(),
+            )?;
+        }
+        for file in &plan.remove {
+            remove_if_there(platform, &home.join(&directory_path).join(file))?;
+        }
+        for retired in plan.retire.iter().filter(|retired| retired.present) {
+            remove_if_there(platform, &home.join(memory::file(project, &retired.name)?))?;
+        }
+    }
+    lines.extend(plan.lines);
+    Ok(Changed::Regrouped(MemoryRegroupAnswer {
+        lines,
+        warnings: plan.warnings,
+    }))
+}
+
+fn remove_if_there(platform: &dyn Platform, path: &Path) -> Result<(), Error> {
+    if platform.file_state(path)?.is_some() {
+        platform.remove(path)?;
+    }
+    Ok(())
 }
 
 fn listed(platform: &dyn Platform, home: &Path, replay: &Replay) -> MemoryListAnswer {

@@ -221,10 +221,61 @@ removed memory/agent-team/drain-at-the-claim.md"
   assert_equal "$(grep -c drain-at-the-claim "$TEAM_HOME/memory/agent-team/MEMORY.md")" "1"
 }
 
+@test "regroup --print-map, edited to move a memory to a new topic and applied with --map, gives the expected note and index; --dry-run writes nothing" {
+  dir=$TEAM_HOME/memory/agent-team
+  mkdir -p "$dir"
+  for name in one two three; do
+    printf -- '---\nname: %s\ndescription: the %s fact\n---\n\nBody of %s.\n' "$name" "$name" "$name" >"$dir/$name.md"
+  done
+  printf -- '- [the one fact](one.md)\n- [the two fact](two.md)\n- [the three fact](three.md)\n' >"$dir/MEMORY.md"
+
+  run_bin -0 --separate-stderr team memory regroup agent-team --print-map
+  assert_equal "$output" "one	index
+two	index
+three	index
+# reached by no index line:"
+  map=$BATS_TEST_TMPDIR/map.tsv
+  printf 'topic\tarea\tOne area\ntopic\tother\tAnother area\n' >"$map"
+  printf 'one\tarea\ntwo\tother\nthree\tretire\tits fact has ended\n' >>"$map"
+  before=$(cd "$dir" && cat -- *.md)
+
+  run_bin -0 team memory regroup agent-team --map "$map" --dry-run
+  assert_equal "$output" "dry run: nothing written
+topic-area.md: 1 memories, 103 bytes
+topic-other.md: 1 memories, 108 bytes
+MEMORY.md: 2 lines, 60 characters
+retired three: its fact has ended"
+  assert_equal "$(cd "$dir" && cat -- *.md)" "$before"
+  [[ ! -e $dir/topic-area.md ]]
+
+  run_bin -0 team memory regroup agent-team --map "$map"
+  assert_equal "$(cat "$dir/MEMORY.md")" "- [One area](topic-area.md)
+- [Another area](topic-other.md)"
+  assert_equal "$(tail -n 1 "$dir/topic-area.md")" "- [the one fact](one.md)"
+  assert_equal "$(tail -n 1 "$dir/topic-other.md")" "- [the two fact](two.md)"
+  [[ ! -e $dir/three.md ]]
+  run_bin -0 team memory regroup agent-team --print-map
+  assert_equal "$output" "topic	area	One area
+topic	other	Another area
+one	area
+two	other
+# reached by no index line:"
+
+  run_bin -1 --separate-stderr team memory regroup agent-team --map "$BATS_TEST_TMPDIR/none.tsv"
+  assert_contains "$stderr" "none.tsv is not there"
+  printf 'topic\tarea\tOne area\n' >"$map"
+  run_bin -1 --separate-stderr team memory regroup agent-team --map "$map"
+  assert_contains "$stderr" "memory/agent-team/one.md has no row in the map"
+  assert_contains "$stderr" "memory/agent-team/two.md has no row in the map"
+  run_bin -0 --separate-stderr team memory regroup --help
+  assert_contains "$output" "--print-map"
+}
+
 @test "each memory verb is refused to a worker session, logging nothing" {
   run_bin -0 team memory collect T1 --file "agent-team:$memories"
   refuses_workers "keeps no memory" "$REPO_ROOT/bin/team" memory collect T1 --file "agent-team:$memories"
   refuses_workers "keeps no memory" "$REPO_ROOT/bin/team" memory approve "$FACT_ID"
   refuses_workers "keeps no memory" "$REPO_ROOT/bin/team" memory drop "$FACT_ID" --reason r
+  refuses_workers "keeps no memory" "$REPO_ROOT/bin/team" memory regroup agent-team --map "$memories"
   refuses_workers "keeps no memory" "$REPO_ROOT/bin/team" memory ticket "$RULE_ID" --summary x
 }

@@ -432,6 +432,16 @@
         "$ref": "#/$defs/MemoryDropAnswer"
       }
     },
+    "memory_regroup": {
+      "method": "POST",
+      "path": "/v1/memory/regroup",
+      "request": {
+        "$ref": "#/$defs/MemoryRegroupRequest"
+      },
+      "answer": {
+        "$ref": "#/$defs/MemoryRegroupAnswer"
+      }
+    },
     "memory_ticket": {
       "method": "POST",
       "path": "/v1/memory/ticket",
@@ -5491,6 +5501,46 @@
       },
       "required": [
         "proposal"
+      ]
+    },
+    "MemoryRegroupRequest": {
+      "type": "object",
+      "properties": {
+        "project": {
+          "type": "string"
+        },
+        "map": {
+          "type": "string"
+        },
+        "dry_run": {
+          "type": "boolean",
+          "default": false
+        }
+      },
+      "required": [
+        "project",
+        "map"
+      ]
+    },
+    "MemoryRegroupAnswer": {
+      "type": "object",
+      "properties": {
+        "lines": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "warnings": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "default": []
+        }
+      },
+      "required": [
+        "lines"
       ]
     },
     "MemoryTicketRequest": {
