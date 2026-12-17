@@ -140,6 +140,9 @@ echo "$PWD" >>"$STUB_FIXTURES/gates"
 echo "$PWD" >>"$STUB_CALLS/no-mistakes-init.log"
 EOF
 
+  # no-mistakes daemon restart restarts nothing, and logs the call (never the real daemon's).
+  printf '%s\n' 'echo "$*" >>"$STUB_CALLS/no-mistakes-daemon.log"' >"$TOOL_ANSWERS/no-mistakes/daemon_restart.sh"
+
   # Version stubs that also stand in for what the release archives' commands and the fork's
   # build do: the fork's clone is an empty directory its checkout and make build go along with.
   wrapper git <<EOF
