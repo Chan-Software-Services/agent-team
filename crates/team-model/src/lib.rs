@@ -18,6 +18,7 @@ pub mod lifecycle;
 pub mod machines;
 pub mod models;
 pub mod plan;
+pub mod proof;
 pub mod proposal;
 pub mod registry;
 pub mod rename;

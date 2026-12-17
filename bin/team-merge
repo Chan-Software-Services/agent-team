@@ -109,6 +109,16 @@
 # result as team-checks prints it, with where its whole log is kept, the lines that name a failure
 # and its last lines; the head read again after must not have moved.
 # Any failure is exit 1 with every reason, and gh pr merge is never called.
+# A task whose deliverable is pr-with-proof (the optimize path), or whose PR lists a docs/proofs/*.md
+# file, has each proof the PR adds, changes or renames judged by proof_check in bin/lib/team.sh, on
+# the PR's head fetched into the primary checkout: a proof missing, misshapen (team proof check's
+# problems), covering a path the head lacks, or with no audit, a stale one or one bound to another
+# blob, is refused with the problems as team-next names them, before any effect. A task whose PR
+# changes no proof, and whose deliverable is not pr-with-proof, runs no team proof check. The default word holds for such a PR
+# only when every audit holds: on a split or reversed audit it is refused with "ask Daniel for the
+# per-head word, showing the proof and the consultant's verdict side by side", and the per-head
+# word merges past it. A team proof check that cannot be asked (teamd not answering) is untold:
+# exit 75 under --holds, 1 on a plain run.
 # On a base with a merge queue (base_rules' queue), run it with Bash run_in_background, since it
 # ends only when the queue does. The checks above are the same, a PR behind its base still no reason
 # to refuse, with two more: the project's merge_method is merge, the only one the team proves a
@@ -900,6 +910,43 @@ if [[ ${state:-} == open && -n $head ]] && same_path "$(team_project "$project" 
       while IFS= read -r line; do merge_reasons+=("the merge would break running sessions' hooks: $line"); done <"$scratch/hooked"
     elif ((rc != 0)); then
       merge_reasons+=("whether the merge leaves every hooked script in place cannot be told: $(grep -m1 . "$scratch/hooked-error" || echo "hook-paths exited $rc")")
+    fi
+  fi
+fi
+
+# The proofs the PR adds or changes under docs/proofs/ (proof_check, at the head, in the primary
+# checkout once the PR's branch and the base are fetched): each problem is a reason on every word, a
+# PR of an optimize task with no proof among them; an audit that does not hold (split or reversed)
+# refuses the default word alone, since the per-head word is Daniel's own reading of the proof and
+# the consultant's verdict side by side. teamd not answering is a reason that cannot be told now.
+# It reads them only when proof_wanted says the PR carries a proof, so a PR with no proof reads
+# neither git nor teamd.
+want_proof=''
+if [[ ${state:-} == open && -n $head ]]; then
+  rc=0
+  reason=$(proof_wanted "$task" "$repo" "$number") || rc=$?
+  if ((rc == 0)); then
+    want_proof=1
+  elif ((rc == 2)); then
+    later merge_reasons "the proofs the PR carries cannot be checked: GitHub cannot be read: $reason"
+  fi
+fi
+if [[ -n $want_proof ]]; then
+  if ! fetch_pr; then
+    later merge_reasons "the proofs the PR carries cannot be checked: $branch and $base cannot be fetched into $primary: $fetch_error"
+  else
+    rc=0
+    proof=$(proof_check "$task" "$primary" "origin/$base" "$head") || rc=$?
+    if ((rc == 75)); then
+      later merge_reasons "the proofs the PR carries cannot be checked: teamd does not answer"
+    elif ((rc != 0)); then
+      merge_reasons+=("the proofs the PR carries cannot be checked: proof_check exited $rc")
+    else
+      add_reasons merge_reasons '.problems[]' <<<"$proof"
+      if [[ $word == default ]]; then
+        add_reasons default_reasons '.proofs[] | select(.audit != null and .audit.outcome != "holds")
+          | "the audit of \(.path) is \(.audit.outcome): ask Daniel for the per-head word, showing the proof and the consultant'"'"'s verdict side by side"' <<<"$proof"
+      fi
     fi
   fi
 fi

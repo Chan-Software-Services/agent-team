@@ -1252,6 +1252,377 @@ fn consult_check_names_a_file_it_cannot_read_and_a_missing_service_exits_75() {
     assert_eq!(down.status.code(), Some(75));
 }
 
+mod proof_commands {
+    use super::{Fixture, Value, fixture, serving, team, text};
+    use std::path::PathBuf;
+    use std::sync::{Arc, Mutex};
+
+    use team_api::fake::Reply;
+    use team_model::consult::{Record, RecordFields};
+    use team_model::ids::{TaskId, Ts};
+    use team_model::proof::packet_head;
+
+    const PATH: &str = "docs/proofs/scan-cost.md";
+    const BLOB: &str = "0123456789abcdef0123456789abcdef01234567";
+    const OTHER_BLOB: &str = "fedcba9876543210fedcba9876543210fedcba98";
+    const HEAD: &str = "89abcdef0123456789abcdef0123456789abcdef";
+    const GOOD: &str = "---\nkind: proof\ncovers: [crates/team-model/src/proof.rs, bin/lib/]\ntask: T895\nverified: 2026-12-17\n---\n\n# A scan reads each byte at least once\n\n## Metric\nBytes read, on one repository.\n\n## Model\nThe disk is read once, nothing is cached.\n\n## Bound\nAny answer depends on every byte, so every byte is read.\n\n## Measurement\nRun `scan .` on the repository.\n\n## Gap\n1.0, since the scan reads each byte once.\n";
+
+    fn task() -> TaskId {
+        TaskId::new("T895").expect("a task id")
+    }
+
+    fn record(packet: &str, stronger: &str, recorded: &str) -> Record {
+        let fields = RecordFields {
+            task: Some(task()),
+            session: String::from("0a1b2c3d"),
+            role: Some(String::from("builder")),
+            model: Some(String::from("claude-opus-5-5")),
+            recorded: Ts::new(recorded).expect("a time"),
+        };
+        let verdict = format!(
+            "```verdict\nstronger: {stronger}\nreason: the bound holds\nweakest: one run only\n```\n"
+        );
+        Record::new(fields, packet, &verdict).expect("a record")
+    }
+
+    fn audit_packet(blob: &str, text: &str) -> String {
+        format!(
+            "{}E2. \"scan . read 10 bytes\" - the run\nReasoning:\nNone.\n",
+            packet_head(&task(), PATH, blob, HEAD, text)
+        )
+    }
+
+    fn proof_file(fixture: &Fixture, text: &str) -> String {
+        let file = fixture.user.join("proof.md");
+        std::fs::write(&file, text).expect("a file");
+        file.display().to_string()
+    }
+
+    fn serve_records(
+        fixture: &Fixture,
+        records: Vec<Record>,
+        extra: Vec<Value>,
+    ) -> Arc<Mutex<Vec<Option<String>>>> {
+        let seen = Arc::new(Mutex::new(Vec::new()));
+        let log = seen.clone();
+        serving(fixture, move |call| {
+            log.lock().expect("lock").push(call.query.clone());
+            let query = call.query.clone().unwrap_or_default();
+            let listed = |record: &Record, with_text: bool| {
+                let mut one = serde_json::json!({
+                    "reference": record.reference(), "task": "T895",
+                    "recorded": record.fields.recorded.to_string(), "mode": "audit",
+                    "outcome": "recorded", "session": "0a1b2c3d", "summary": "an audit"
+                });
+                if with_text {
+                    one["text"] = Value::String(record.render());
+                }
+                one
+            };
+            let consults: Vec<Value> = match query.strip_prefix("ref=") {
+                Some(reference) => records
+                    .iter()
+                    .filter(|record| record.reference() == reference)
+                    .map(|record| listed(record, true))
+                    .collect(),
+                None => records
+                    .iter()
+                    .map(|record| listed(record, false))
+                    .chain(extra.iter().cloned())
+                    .collect(),
+            };
+            Reply::json(200, serde_json::json!({ "consults": consults }).to_string())
+        });
+        seen
+    }
+
+    fn check(fixture: &Fixture, text: &str, blob: &str) -> std::process::Output {
+        let file = proof_file(fixture, text);
+        team(
+            fixture,
+            &[
+                "proof", "check", "--task", "T895", "--path", PATH, "--blob", blob, "--file", &file,
+            ],
+        )
+    }
+
+    fn answer(output: &std::process::Output) -> Value {
+        serde_json::from_str(&text(&output.stdout)).expect("one JSON object")
+    }
+
+    fn problems(answer: &Value) -> Vec<String> {
+        answer["problems"]
+            .as_array()
+            .expect("a list")
+            .iter()
+            .map(|one| one.as_str().expect("a string").to_owned())
+            .collect()
+    }
+
+    #[test]
+    fn a_proof_with_a_bound_audit_exits_0_and_prints_the_audit() {
+        let fixture = fixture();
+        let found = record(&audit_packet(BLOB, GOOD), "claim", "2026-12-16T10:00:00Z");
+        let seen = serve_records(&fixture, vec![found.clone()], Vec::new());
+
+        let output = check(&fixture, GOOD, BLOB);
+
+        assert_eq!(output.status.code(), Some(0), "{}", text(&output.stderr));
+        let answer = answer(&output);
+        assert_eq!(answer["path"], PATH);
+        assert_eq!(answer["blob"], BLOB);
+        assert_eq!(
+            answer["covers"],
+            serde_json::json!(["crates/team-model/src/proof.rs", "bin/lib/"])
+        );
+        assert_eq!(answer["problems"], serde_json::json!([]));
+        assert_eq!(
+            answer["audit"],
+            serde_json::json!({
+                "ref": found.reference(), "recorded": "2026-12-16T10:00:00Z",
+                "outcome": "holds", "weakest": "one run only", "reason": "the bound holds"
+            })
+        );
+        let seen = seen.lock().expect("lock");
+        assert_eq!(seen[0].as_deref(), Some("task=T895"));
+        assert_eq!(
+            seen[1].as_deref(),
+            Some(format!("ref={}", found.reference()).as_str())
+        );
+    }
+
+    #[test]
+    fn the_json_keys_come_in_the_specs_order() {
+        let fixture = fixture();
+        serve_records(
+            &fixture,
+            vec![record(
+                &audit_packet(BLOB, GOOD),
+                "negation",
+                "2026-12-16T10:00:00Z",
+            )],
+            Vec::new(),
+        );
+
+        let output = check(&fixture, GOOD, BLOB);
+
+        let line = text(&output.stdout);
+        let at = |key: &str| line.find(&format!("\"{key}\":")).expect("a key");
+        assert!(
+            at("path") < at("blob")
+                && at("blob") < at("covers")
+                && at("covers") < at("problems")
+                && at("problems") < at("audit"),
+            "{line}"
+        );
+        assert_eq!(line.matches('\n').count(), 1, "{line:?}");
+    }
+
+    #[test]
+    fn a_found_audit_of_any_outcome_is_not_a_problem() {
+        for (stronger, outcome) in [("negation", "reversed"), ("neither", "split")] {
+            let fixture = fixture();
+            serve_records(
+                &fixture,
+                vec![record(
+                    &audit_packet(BLOB, GOOD),
+                    stronger,
+                    "2026-12-16T10:00:00Z",
+                )],
+                Vec::new(),
+            );
+
+            let output = check(&fixture, GOOD, BLOB);
+
+            assert_eq!(output.status.code(), Some(0), "{}", text(&output.stderr));
+            assert_eq!(answer(&output)["audit"]["outcome"], outcome);
+        }
+    }
+
+    #[test]
+    fn a_proof_with_no_audit_exits_1_and_names_team_proof_packet() {
+        let fixture = fixture();
+        serve_records(&fixture, Vec::new(), Vec::new());
+
+        let output = check(&fixture, GOOD, BLOB);
+
+        assert_eq!(output.status.code(), Some(1), "{}", text(&output.stderr));
+        let answer = answer(&output);
+        assert_eq!(answer["audit"], Value::Null);
+        assert_eq!(
+            problems(&answer),
+            [format!(
+                "no audit of {PATH}@0123456789ab: write its packet with team proof packet and audit it by the consult skill"
+            )]
+        );
+    }
+
+    #[test]
+    fn an_audit_of_an_older_blob_is_stale_and_names_both_blobs() {
+        let fixture = fixture();
+        let old = record(
+            &audit_packet(OTHER_BLOB, GOOD),
+            "claim",
+            "2026-12-16T10:00:00Z",
+        );
+        serve_records(&fixture, vec![old.clone()], Vec::new());
+
+        let output = check(&fixture, GOOD, BLOB);
+
+        assert_eq!(output.status.code(), Some(1));
+        let answer = answer(&output);
+        assert_eq!(answer["audit"], Value::Null);
+        assert_eq!(
+            problems(&answer),
+            [format!(
+                "the newest audit of {PATH}, {}, names blob fedcba987654, not the head's 0123456789ab: write its packet with team proof packet and audit it again",
+                old.reference()
+            )]
+        );
+    }
+
+    #[test]
+    fn an_audit_of_other_bytes_is_unbound_and_names_the_packet() {
+        let fixture = fixture();
+        let other = GOOD.replacen("Bytes read", "Words read", 1);
+        let loose = record(&audit_packet(BLOB, &other), "claim", "2026-12-16T10:00:00Z");
+        serve_records(&fixture, vec![loose.clone()], Vec::new());
+
+        let output = check(&fixture, GOOD, BLOB);
+
+        assert_eq!(output.status.code(), Some(1));
+        let answer = answer(&output);
+        assert_eq!(answer["audit"], Value::Null);
+        assert_eq!(
+            problems(&answer),
+            [format!(
+                "the audit {} of {PATH}@0123456789ab quotes as E1 other bytes than the proof at the head: write its packet with team proof packet and audit it again",
+                loose.reference()
+            )]
+        );
+    }
+
+    #[test]
+    fn a_refused_and_a_choose_consult_are_not_audits() {
+        let fixture = fixture();
+        let extra = vec![
+            serde_json::json!({
+                "task": "T895", "recorded": "2026-12-16T11:00:00Z", "mode": "audit",
+                "outcome": "refused", "session": "0a1b2c3d", "summary": "the consultant used 2 tools"
+            }),
+            serde_json::json!({
+                "reference": "ffffffffffff", "task": "T895", "recorded": "2026-12-16T12:00:00Z",
+                "mode": "choose", "outcome": "recorded", "session": "0a1b2c3d", "summary": "q"
+            }),
+        ];
+        let seen = serve_records(&fixture, Vec::new(), extra);
+
+        let output = check(&fixture, GOOD, BLOB);
+
+        assert_eq!(output.status.code(), Some(1));
+        assert_eq!(answer(&output)["audit"], Value::Null);
+        assert_eq!(seen.lock().expect("lock").len(), 1, "no consult is fetched");
+    }
+
+    #[test]
+    fn a_broken_proof_lists_its_shape_problems_before_the_audit_ones() {
+        let fixture = fixture();
+        serve_records(&fixture, Vec::new(), Vec::new());
+        let broken = GOOD.replacen("## Gap\n1.0, since the scan reads each byte once.\n", "", 1);
+
+        let output = check(&fixture, &broken, BLOB);
+
+        assert_eq!(output.status.code(), Some(1));
+        let answer = answer(&output);
+        let problems = problems(&answer);
+        assert_eq!(problems.len(), 2, "{problems:?}");
+        assert_eq!(problems[0], "no ## Gap section");
+        assert!(problems[1].starts_with("no audit of"), "{problems:?}");
+        assert_eq!(answer["covers"], serde_json::json!([]));
+    }
+
+    #[test]
+    fn a_file_it_cannot_read_exits_1_and_a_missing_service_exits_75() {
+        let fixture = fixture();
+        let missing: PathBuf = fixture.user.join("none.md");
+        let unread = team(
+            &fixture,
+            &[
+                "proof",
+                "check",
+                "--task",
+                "T895",
+                "--path",
+                PATH,
+                "--blob",
+                BLOB,
+                "--file",
+                &missing.display().to_string(),
+            ],
+        );
+        assert_eq!(unread.status.code(), Some(1));
+        assert_eq!(text(&unread.stdout), "");
+        assert!(
+            text(&unread.stderr).contains("cannot read"),
+            "{}",
+            text(&unread.stderr)
+        );
+
+        let down = check(&fixture, GOOD, BLOB);
+        assert_eq!(down.status.code(), Some(75));
+        assert_eq!(text(&down.stdout), "");
+    }
+
+    #[test]
+    fn the_packet_is_the_fixed_head_and_an_audit_of_it_is_found() {
+        let fixture = fixture();
+        let file = proof_file(&fixture, GOOD);
+
+        let output = team(
+            &fixture,
+            &[
+                "proof", "packet", "--task", "T895", "--path", PATH, "--blob", BLOB, "--head",
+                HEAD, "--file", &file,
+            ],
+        );
+
+        assert_eq!(output.status.code(), Some(0), "{}", text(&output.stderr));
+        let head = text(&output.stdout);
+        assert_eq!(head, packet_head(&task(), PATH, BLOB, HEAD, GOOD));
+        assert!(head.starts_with("Mode: audit\nTask: T895\nClaim: The proof "));
+        assert!(head.contains("\nEvidence:\nE1. \"---\nkind: proof\n"));
+        assert!(head.ends_with(&format!("\" - {PATH} at {HEAD}\n")));
+
+        let written = format!("{head}E2. \"scan . read 10 bytes\" - the run\nReasoning:\nNone.\n");
+        serve_records(
+            &fixture,
+            vec![record(&written, "claim", "2026-12-16T10:00:00Z")],
+            Vec::new(),
+        );
+        let checked = check(&fixture, GOOD, BLOB);
+        assert_eq!(checked.status.code(), Some(0), "{}", text(&checked.stderr));
+        assert_eq!(answer(&checked)["audit"]["outcome"], "holds");
+    }
+
+    #[test]
+    fn the_packet_reads_no_service() {
+        let fixture = fixture();
+        let file = proof_file(&fixture, GOOD);
+
+        let output = team(
+            &fixture,
+            &[
+                "proof", "packet", "--task", "T895", "--path", PATH, "--blob", OTHER_BLOB,
+                "--head", HEAD, "--file", &file,
+            ],
+        );
+
+        assert_eq!(output.status.code(), Some(0), "{}", text(&output.stderr));
+        assert!(text(&output.stdout).contains("@fedcba987654"));
+    }
+}
+
 #[test]
 fn queue_review_done_logs_a_queue_reviewed_line_naming_its_handoff_after_the_common_fields() {
     let fixture = fixture();

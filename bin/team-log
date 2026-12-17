@@ -61,7 +61,11 @@
 # and a second approval whose by, plan and parallel equal the one standing (plan_approval in
 # bin/lib/ledger.jq). A plan-approval-withdrawn (message=<id>, Daniel's message, which
 # team-log takes as named, since a withdrawal only stops work) is refused for a closed task, a
-# message that is no Discord id, and when no approval stands. On a topic task (path topic,
+# message that is no Discord id, and when no approval stands. A coordinator's plan-approved on a task
+# whose path's plan only Daniel approves (plan daniel in bin/lib/lifecycle.json, the optimize
+# path) is refused, after the checks of its form, "T<n> is an optimize task, whose plan only Daniel
+# approves: ask them with team ask T<n> plan --file <question>, then team-log T<n> plan-approved
+# by=Daniel ask=<id> message=<id>", logging nothing; Daniel's is logged. On a topic task (path topic,
 # team-topic's), which has no plan, PR or merge, plan-approved, plan-approval-withdrawn,
 # merge-approved and merge-preapproved are refused first, "T<n> is a topic, which has no plan or
 # PR, so it takes no <kind>", so no plan approval or merge word is ever logged on a topic. A kind
@@ -426,6 +430,11 @@ if [[ $event == plan-approved ]]; then
     for key in ask message; do
       [[ -z ${seen[$key]:-} ]] || die "the coordinator's approval takes no $key, which only Daniel's names: team-log $task plan-approved by=coordinator"
     done
+    # A path whose plan only Daniel approves (bin/lib/lifecycle.json): the append guard refuses this too,
+    # but this is the first, friendliest word.
+    daniel_path=$(ledger_jq 'map(select(.event == "opened")) | last | .path // "" | select((lifecycle_table.paths[.].plan // "none") == "daniel")' -r <<<"$TASK_EVENTS")
+    [[ -z $daniel_path ]] ||
+      die "$task is $([[ $daniel_path =~ ^[aeiou] ]] && echo an || echo a) $daniel_path task, whose plan only Daniel approves: ask them with team ask $task plan --file <question>, then team-log $task plan-approved by=Daniel ask=<id> message=<id>"
     withdrawn=$(ledger_jq 'plan_approval | select(.state == "withdrawn") | "\(.ts) in Discord message \(.message | door_id)"' -r <<<"$TASK_EVENTS")
     [[ -z $withdrawn ]] ||
       die "$task's plan approval was withdrawn at $withdrawn, so only Daniel approves it again: team-log $task plan-approved by=Daniel ask=<id> message=<id>"
