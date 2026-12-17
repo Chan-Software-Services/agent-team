@@ -5257,6 +5257,68 @@ FIXTURE
   assert_equal "$output" "tests/helpers/other.bash:2: chmod: $fix"
 }
 
+@test "tests/test-executables reads a heredoc line that looks like a diff header as a line, never as a file's path" {
+  local repo=$BATS_TEST_TMPDIR/repo base fix
+  fix='a test makes its own executable, which macOS assesses on its first run (tests/README.md, macOS); link a shared one (shared, stub_command or copy_bin in tests/helpers/common.bash)'
+  executables_fixture "$repo"
+  base=$(git -C "${repo:?}" rev-parse HEAD)
+  # An added line starting "++ " shows as "+++ ", and does not hide the chmod line below it.
+  {
+    cat "$repo/tests/a.bats"
+    sed 's/^%test /@test /' <<'FIXTURE'
+
+%test "four" {
+  cat <<'HEREDOC' >"$f"
+++ x
+HEREDOC
+  chmod +x "$d/x"
+}
+FIXTURE
+  } >"$BATS_TEST_TMPDIR/a.bats"
+  mv "$BATS_TEST_TMPDIR/a.bats" "$repo/tests/a.bats"
+  executables_judge "$repo" "$base" 1
+  assert_equal "$output" "tests/a.bats:14: chmod: $fix"
+  # A removed line starting "-- " shows as "--- ", and does not break the moved test's old path.
+  executables_reset "$repo" "$base"
+  {
+    cat "$repo/tests/a.bats"
+    sed 's/^%test /@test /' <<'FIXTURE'
+
+%test "four" {
+  cat <<'HEREDOC' >"$f"
+-- x
+HEREDOC
+}
+FIXTURE
+  } >"$BATS_TEST_TMPDIR/a.bats"
+  mv "$BATS_TEST_TMPDIR/a.bats" "$repo/tests/a.bats"
+  git -C "${repo:?}" add -A
+  git -C "${repo:?}" commit -q -m "chore: a heredoc line"
+  base=$(git -C "${repo:?}" rev-parse HEAD)
+  put_test "$repo/tests/a.bats" <<'FIXTURE'
+%test "one" {
+  chmod +x "$stub"
+}
+
+%test "four" {
+  cat <<'HEREDOC' >"$f"
+HEREDOC
+}
+FIXTURE
+  put_test "$repo/tests/b.bats" <<'FIXTURE'
+%test "three" {
+  true
+}
+
+%test "two" {
+  chmod +x "$stub"
+  chmod +x "$other"
+}
+FIXTURE
+  executables_judge "$repo" "$base" 0
+  assert_equal "$output" ""
+}
+
 @test "tests/test-executables counts chmod, install, cp of a program and a write into stubs or bin, and never a link or a data file" {
   local repo=$BATS_TEST_TMPDIR/repo base fix
   fix='a test makes its own executable, which macOS assesses on its first run (tests/README.md, macOS); link a shared one (shared, stub_command or copy_bin in tests/helpers/common.bash)'

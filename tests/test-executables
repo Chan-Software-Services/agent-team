@@ -267,17 +267,20 @@ def executables_of(root):
 def changes(diff):
     """The files a git diff -M -U0 changes: (old path or None, new path or None, the new lines
     added, the old lines removed)."""
-    found, current = [], None
+    found, current, in_hunk = [], None, False
     for line in diff.split("\n"):
         if line.startswith("diff --git "):
             current = {"old": None, "new": None, "added": set(), "removed": set()}
             found.append(current)
+            in_hunk = False
         elif current is None:
             continue
         elif line.startswith("rename from "):
             current["old"] = line[len("rename from "):]
         elif line.startswith("rename to "):
             current["new"] = line[len("rename to "):]
+        elif in_hunk and not line.startswith("@@"):
+            continue
         elif line.startswith("--- "):
             # A path holding a space is followed by a tab in these two lines.
             current["old"] = None if line == "--- /dev/null" else line[len("--- a/"):].rstrip("\t")
@@ -286,6 +289,7 @@ def changes(diff):
         else:
             m = HUNK.match(line)
             if m:
+                in_hunk = True
                 old, old_n, new, new_n = m.groups()
                 old_n = 1 if old_n is None else int(old_n)
                 new_n = 1 if new_n is None else int(new_n)
