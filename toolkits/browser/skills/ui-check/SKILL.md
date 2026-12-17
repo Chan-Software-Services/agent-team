@@ -88,7 +88,7 @@ Firefox and WebKit, after a state's Chromium tiles: one call per engine tile, in
 node "${CLAUDE_SKILL_DIR}/engine-tile.mjs" --engine <engine> --viewport "<size>" --out <run>/<state>-<engine>-<width>x<height>.png --goto <url> --wait "<text>"
 ```
 
-- Steps run in order, `--goto` first and `--wait` (the state's own text) last; between them `--click <selector>` (CSS, or `role=<role>[name="<name>"]` as the snapshot prints it; a password field is `input[type=password]`), `--type <text>` and `--press <key>` reach a dialog or a typed filter.
+- Steps run in order, `--goto` first and `--wait` last, for text only the loaded state shows (a row's name, a count), never a label the page also draws while it loads; between them `--click <selector>` (CSS, or `role=<role>[name="<name>"]` as the snapshot prints it; a password field is `input[type=password]`), `--type <text>` and `--press <key>` reach a dialog or a typed filter.
 - A signed-in state signs in by steps of its own call, as the seeded test user; only that fixture password is typed through it, never a real account's:
 
   ```

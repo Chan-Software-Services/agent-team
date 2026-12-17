@@ -83,6 +83,17 @@ The estimates above stand for a change that is judged inside the cap; the measur
 The subagent's Skill tool loaded the base checkout's older copy of the skill, which has no matrix, and the subagent followed the worktree's copy by path (the plugin loads from the base checkout until this branch merges), and since it read the skill by path and not through the Skill tool, which fills `CLAUDE_SKILL_DIR`, it wrote the paths out.
 The host's idle sweep stopped the Conventioner stack mid-run once; `team-stack up` restarted it with its data.
 
+Measured on 2026-12-17 on Conventioner's seeded stack with the engine tiles (this branch's skill, `engine-tile.mjs` in Firefox 159.0 and WebKit 27.2), two walks in the builder's own session:
+
+| Run | Screen | Wall time | Image tokens | Tiles | Engines |
+| - | - | - | - | - | - |
+| 1 | The sign-in page (1920x1080, 390x844) and the walk market's Vendors page, signed in (1920x1080, 1440x900, 390x844), each with a Firefox and a WebKit tile at 390x844 | 3 min 55 s | 9,268 | 8, and WebKit's Vendors tile not reached | Chromium judged; Firefox 2 judged, 0 not reached, 0 not judged; WebKit 1 judged, 1 not reached, 0 not judged |
+| 2 | Market Setup's plan of a draft, an organizer-only screen (1920x1080, 1440x900), with a Firefox tile at `1920x1080x0.75` | 2 min 12 s | 5,915 | 3, and WebKit's row not judged | Chromium judged; Firefox 1 judged, 0 not reached, 0 not judged; WebKit 0 judged, 0 not reached, 1 not judged |
+
+How they were measured: the wall times are `findings.md`'s start and end (the two runs overlapped for 2 minutes, 4 min 11 s in all), the image tokens are the sum of its rows, and the runs took the engine cells, the phone probe and the text checks only: no keyboard pass, Lighthouse, interaction or sibling cell, so they say what the engine tiles cost and not a full walk's.
+An engine call took about 2 s for a public page and 3 s with its own sign-in in Firefox and WebKit alike (a fresh headless browser each), and WebKit's refused sign-in took 16 s, its `--wait` limit of 15 s, ending with the `Secure` cookie line: signed in, a WebKit tile of Conventioner's http dev stack is not reached, so a walk pays that wait once per run (the skill tries it once), and a pair of engine tiles per phone state costs 868 image tokens as the table above says.
+The first call on the Vendors page took a tile of its loading state, because its last `--wait` named a label the page draws before its rows; the skill's `--wait` line now says to wait for text only the loaded state shows.
+
 ## Tests
 
 `tests/toolkits/browser.test.mjs` checks the plugin's layout (its manifest, its one hook, no `.mcp.json` and one skill, `ui-check`, the only skill of that name in any toolkit or the coordinator's plugin) and runs the hook's command as Claude Code would, with `CLAUDE_PLUGIN_ROOT` set and a stub `chrome-devtools-axi`, under user settings that still print the banner and under the guarded ones.

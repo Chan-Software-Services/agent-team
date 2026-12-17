@@ -8,7 +8,8 @@
 // button, "/filter" echoes a typed filter, "/login" posts a password to "/login" whose answer sets a
 // Secure HttpOnly cookie over http (Firefox keeps it, WebKit drops it) that "/account" needs,
 // "/leave" has a link to a second server on [::1] (off localhost, which must get no request), "/slow"
-// takes 200 ms of script per key typed, and "/never" never shows its text.
+// takes 200 ms of script per key typed, "/never" never shows its text, and "/rows" draws its heading
+// at once and its rows (a red page) once "/data" answers, which "/rows?held" never lets happen.
 // Cases: a tile at a phone's and at a 0.75 scale viewport, the dialog and the filter reached by
 // steps, Firefox signed in by its own steps and WebKit's Secure cookie line, the blocked navigation,
 // each usage refusal before any browser starts (the browsers path is empty, so a command that went
@@ -30,7 +31,7 @@ import { after, before, describe, test } from "node:test";
 import { setTimeout as sleep } from "node:timers/promises";
 import { launchedDriver } from "../../toolkits/frontend/proto/launched.mjs";
 import { repoRoot, tempDir } from "./helpers/mcp.mjs";
-import { cleanEnvironment, lacking, pngSize, runScript } from "./helpers/proto.mjs";
+import { cleanEnvironment, lacking, pngPixel, pngSize, runScript } from "./helpers/proto.mjs";
 
 const command = join(repoRoot, "toolkits", "browser", "skills", "ui-check", "engine-tile.mjs");
 const engines = ["firefox", "webkit"];
@@ -60,6 +61,10 @@ function pages() {
     "/leave": page("leave", `<a id="out" href="${link}">Leave page</a>`),
     "/slow": page("slow", `<input aria-label="Notes">`, `addEventListener("keydown", () => { const t = Date.now(); while (Date.now() - t < 200); });`),
     "/never": page("never", `<p>Nothing to see</p>`),
+    "/rows": page("rows", `<h1>Vendors list</h1><p id="r">Loading rows</p>`, `fetch("/data" + location.search).then(() => {
+      document.body.style.background = "#c00";
+      document.getElementById("r").textContent = "Vendor rows";
+    });`),
   };
 }
 
@@ -76,6 +81,10 @@ before(async () => {
       const password = await readBody(request);
       if (password !== "right") return response.writeHead(401).end("no");
       return response.writeHead(200, { "set-cookie": "session=ok; Secure; HttpOnly; Path=/; SameSite=Lax" }).end("ok");
+    }
+    if (pathname === "/data") {
+      if (new URL(request.url, "http://x").search === "?held") return; // never answered: the page stays loading
+      return response.writeHead(200).end("ok");
     }
     if (pathname === "/account") {
       const signedIn = /(^|; )session=ok/.test(request.headers.cookie ?? "");
@@ -263,6 +272,20 @@ describe("engine-tile", () => {
         const refused = await tile(t, engine, "390x844x1", outFile("refused.png"), ["--goto", "http://127.0.0.1:1/", "--wait", "x"]);
         assert.equal(refused.status, 1);
         assert.match(refused.stderr, /^engine-tile: firefox step 1 \(--goto http:\/\/127\.0\.0\.1:1\/\): could not load http:\/\/127\.0\.0\.1:1\/: [^\n]+\n$/);
+      });
+
+      // Found on Conventioner's Vendors page (T941 ticket 03): a wait on the page's own heading took
+      // the tile of "Loading vendors...", so the skill says to wait for text only the loaded state shows.
+      test("a wait on a label the page draws while loading takes the loading tile, a wait on text only the loaded page shows the loaded one", async (t) => {
+        if (!(await has(t, engine))) return;
+        const loading = outFile("loading.png");
+        const early = await tile(t, engine, "390x844x1", loading, ["--goto", url("/rows?held"), "--wait", "Vendors list"]);
+        assert.equal(early.status, 0, early.stderr);
+        assert.deepEqual(pngPixel(loading, 5, 800), [255, 255, 255]);
+        const loaded = outFile("loaded.png");
+        const late = await tile(t, engine, "390x844x1", loaded, ["--goto", url("/rows"), "--wait", "Vendor rows"]);
+        assert.equal(late.status, 0, late.stderr);
+        assert.deepEqual(pngPixel(loaded, 5, 800), [204, 0, 0]);
       });
 
       test("a tile left at --out is gone after a failing call", async (t) => {

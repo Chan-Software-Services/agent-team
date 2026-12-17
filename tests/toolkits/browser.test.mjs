@@ -259,6 +259,10 @@ describe("the ui-check skill", () => {
     assert.deepEqual([sentence[2], sentence[4]], ["390x844x1,mobile,touch", "1920x1080x0.75"]);
   });
 
+  test("has an engine tile's last wait name text only the loaded state shows, never a label drawn while it loads", () => {
+    assert.match(skill, /`--wait` last, for text only the loaded state shows \(a row's name, a count\), never a label the page also draws while it loads/);
+  });
+
   test("judges an engine tile against Chromium's tile of the same state and size, a finding naming its engine", () => {
     const judge = skill.match(/^## Judge\n([\s\S]*?)\n## /m)?.[1] ?? "";
     assert.match(judge, /^- An engine tile is judged against Chromium's tile of the same state and size \(Firefox's 0\.75 scale tile against Chromium's design-width one: the same layout, drawn smaller\), for breakage and drawn differences[^\n]*, not pixels; a finding names its engine\.$/m);
