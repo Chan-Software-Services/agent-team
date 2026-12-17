@@ -342,7 +342,7 @@ impl Platform for LinuxPlatform {
         process::walk(pid, parent_of)
     }
 
-    fn bound_sockets(&self, pid: u32) -> Result<Vec<PathBuf>, Error> {
+    fn bound_sockets(&self, pid: u32, _limit: Duration) -> Result<Vec<PathBuf>, Error> {
         let unreadable = |cause: String| process::sockets_unreadable(pid, &cause);
         let table = fs::read_to_string(UNIX_TABLE)
             .map_err(|error| unreadable(format!("{UNIX_TABLE}: {error}")))?;

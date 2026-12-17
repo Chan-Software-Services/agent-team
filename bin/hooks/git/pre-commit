@@ -29,7 +29,8 @@
 # A fifth check, tests/test-executables --staged, reads the index against HEAD itself: it refuses a
 # commit that adds a line making an executable (a chmod +x, a stub written to a stubs or bin
 # directory, a cp of a program), but a line moved, and runs when the commit stages a tests' source
-# file.
+# file; in a merge it judges the index against the merge's other parent, so that what dev brings in
+# is not the branch's own change.
 # pre-merge-commit runs it for a merge commit, which is judged by what it brings in (the gitleaks
 # and test checks too, as it sources this); a commit that skips both (cherry-pick, revert, am, a
 # fast-forward merge) meets pre-push's records and branch checks instead, but neither of those two.

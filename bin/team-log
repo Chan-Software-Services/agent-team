@@ -81,8 +81,10 @@
 # project after the gate rewrote the remote one, is refused when its project is not one of the
 # task's opened or worktree-added events, its branch is the task's there now (the latest opened,
 # worktree-added or branch-renamed of the project), does not name the task, or is no branch name git
-# takes (git check-ref-format --branch). A review whose sent_back names any finding is logged with
-# verdict findings, a pass's too, since a pass whose findings go back before the merge is not ready
+# takes (git check-ref-format --branch), or when its replaces, the url of a PR the new branch's PR
+# will replace while that PR stays open, is none of the task's PRs (a pass on the branch's head is
+# then a pass with no PR until the task's next pr event of that repository). A review whose
+# sent_back names any finding is logged with verdict findings, a pass's too, since a pass whose findings go back before the merge is not ready
 # to merge. A review's findings, when given, must count exactly blocking, correctness, security,
 # real-data, note-change and note-before, each a whole number, and its guarded list only ci,
 # migrations, deploy, permissions, secrets and guardrails, the areas of bin/lib/guarded
@@ -517,6 +519,11 @@ if [[ $event == branch-renamed && -n ${seen[project]:-} && -n ${seen[branch]:-} 
   [[ $branch =~ (^|[^[:alnum:]])$task($|[^[:digit:]]) ]] || die "$branch does not name $task, as a branch of its worktree must"
   git check-ref-format --branch "$branch" >/dev/null 2>&1 ||
     die "$branch is not a branch name git takes (git check-ref-format --branch)"
+  # replaces names the task's PR the branch's PR will replace while it stays open.
+  if [[ -n ${seen[replaces]:-} ]]; then
+    [[ $(ledger_jq 'task_prs | any(.url | rtrimstr("/") == ($url | rtrimstr("/")))' -r --arg url "${seen[replaces]}" <<<"$TASK_EVENTS") == true ]] ||
+      die "replaces=${seen[replaces]} is none of $task's PRs (its pr events), so no branch replaces it"
+  fi
 fi
 
 # A review's finding counts, note lists, design notes, widening findings and guarded areas, as the

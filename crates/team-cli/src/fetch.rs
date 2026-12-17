@@ -257,8 +257,9 @@ fn fetch(
             text_file: kept.text_file(),
             fetched_at,
             milliseconds,
-            images: (1..=fetched.images.len())
-                .map(|number| kept.image_file(number))
+            images: (1..)
+                .zip(&fetched.images)
+                .map(|(number, image)| kept.image_file(number, image.shows))
                 .collect(),
         };
         let record = Record::new(run, &link, &fetched);

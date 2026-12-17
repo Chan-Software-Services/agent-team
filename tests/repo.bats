@@ -250,8 +250,8 @@ usage/home-pc/time/2026-10-26.jsonl"
 # A record file at the team home's root that must hold across machines is in every list that
 # keeps it: the records, which both commits that carry it there (team-checkpoint's last and
 # team-handoff's) take whole, naming no paths of their own, and LAYOUT.md's table of the team home.
-# team-checkpoint's first commit, of the ledger files by name, is a command substitution, never
-# one of these lines.
+# team-checkpoint's first commit, of the ledger files by name, is a call inside a brace group on
+# one line, never one of these lines.
 @test "the ledger, the level record, the drill record and the waiting list's two files are records, committed by team-checkpoint and team-handoff, and in LAYOUT.md's table" {
   local file script calls
   for script in team-checkpoint team-handoff; do
@@ -2530,9 +2530,10 @@ Bash(@TEAM_CODE@/bin/team-ci-wait *)'
   if denied settings/reviewer.json "$REPO_ROOT/bin/team-ci-wait https://github.com/me/shop/pull/5"; then return 1; fi
 }
 
-@test "the builder's allow rules are the CI wait a worker may run by hand, the CI run of its branch with its reruns and cancels, and marking a PR ready" {
+@test "the builder's allow rules are the CI wait a worker may run by hand, the CI run of its branch with its reruns and cancels, the check of its own task's tickets, and marking a PR ready" {
   assert_equal "$(jq -r '.permissions.allow[]' "$REPO_ROOT/settings/builder.json")" 'Bash(@TEAM_CODE@/bin/team-ci-wait *)
 Bash(@TEAM_CODE@/bin/team-ci-run *)
+Bash(@TEAM_CODE@/bin/team-tickets @TASK@ --check)
 Bash(gh run rerun *)
 Bash(gh-axi run rerun *)
 Bash(gh run cancel *)
@@ -5327,6 +5328,40 @@ tests/b.bats:18: tee: $fix
 tests/b.bats:19: chmod: $fix
 tests/b.bats:20: cp: $fix
 tests/b.bats:21: >: $fix"
+}
+
+@test "tests/test-executables --staged judges a merge under way against the other parent, so what dev brings in is not the branch's" {
+  local repo=$BATS_TEST_TMPDIR/repo base fix
+  fix='a test makes its own executable, which macOS assesses on its first run (tests/README.md, macOS); link a shared one (shared, stub_command or copy_bin in tests/helpers/common.bash)'
+  executables_fixture "$repo"
+  base=$(git -C "${repo:?}" rev-parse HEAD)
+  git -C "${repo:?}" checkout -q -b branch
+  # dev gains a line that makes an executable; the branch gains none.
+  git -C "${repo:?}" checkout -q -b side "$base"
+  put_test "$repo/tests/s.bats" <<'FIXTURE'
+%test "side" {
+  chmod +x "$stub"
+}
+FIXTURE
+  git -C "${repo:?}" add -A
+  git -C "${repo:?}" commit -q -m "chore: side"
+  git -C "${repo:?}" checkout -q branch
+  echo x >"$repo/other.txt"
+  git -C "${repo:?}" add -A
+  git -C "${repo:?}" commit -q -m "chore: branch"
+  git -C "${repo:?}" merge -q --no-commit --no-ff side
+  cd "$repo"
+  run -0 "$REPO_ROOT/tests/test-executables" --staged
+  assert_equal "$output" ""
+  # A line the branch itself adds, in the same merge, is still refused.
+  put_test "$repo/tests/b.bats" <<'FIXTURE'
+%test "three" {
+  chmod +x "$stub"
+}
+FIXTURE
+  git -C "${repo:?}" add tests/b.bats
+  run -1 "$REPO_ROOT/tests/test-executables" --staged
+  assert_equal "$output" "tests/b.bats:2: chmod: $fix"
 }
 
 @test "tests/test-executables --staged judges the index against HEAD, --list names every counted line, and each ends with its own exit status" {

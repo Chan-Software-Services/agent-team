@@ -20,13 +20,15 @@
 # other source, a redirection into an executable whose directory is named neither stubs nor bin, a
 # compiler's output, and what the lexer does not read.
 # The change from --base's revision to this checkout (git diff -M -U0, so a renamed file is
-# compared with its old path and a pure rename adds no line), or --staged's index against HEAD, is
-# refused for each line it adds that makes an executable, but a pure move: a line the change
-# removes elsewhere with the same text (blanks at its ends trimmed) and in a block of the same name
-# answers for one added line, each removed line for one. A line's block is the @test it stands in,
-# named by its description, or the function, named by its name, or else the file's top level, named
-# by its path. So a @test or a helper function moved, its name unchanged, passes, and a chmod
-# moved from one test to another, or a removed one answered by a different one added, is refused.
+# compared with its old path and a pure rename adds no line), or --staged's index against HEAD (a
+# merge's other parent, while a merge is under way, so that what dev brings in is not the branch's
+# own change), is refused for each line it adds that makes an executable, but a pure move: a line
+# the change removes elsewhere with the same text (blanks at its ends trimmed) and in a block of
+# the same name answers for one added line, each removed line for one. A line's block is the @test
+# it stands in, named by its description, or the function, named by its name, or else the file's
+# top level, named by its path. So a @test or a helper function moved, its name unchanged, passes,
+# and a chmod moved from one test to another, or a removed one answered by a different one added,
+# is refused.
 # No comment in a test lets a line past: the one way is the exceptions list below, so a change to
 # it is a change to this check, which review reads.
 # The files are every tracked shell file under tests/ but tests/vendor/ and tests/fixtures/, by
@@ -37,7 +39,8 @@
 #                                                executable as "<file>:<line>: <command>: a test
 #                                                makes its own executable, ..." and exit 1, or exit
 #                                                0 with nothing printed
-#        tests/test-executables --staged         the same for the index against HEAD
+#        tests/test-executables --staged         the same for the index against HEAD, or against
+#                                                the other parent while a merge is under way
 #        tests/test-executables --list [<file>...]
 #                                                print every counted line (the exceptions list's
 #                                                too) as "<file>:<line>: <command>" and exit 0
@@ -373,8 +376,10 @@ def run(argv):
         refused = judge(root, diff.stdout.decode("utf-8", "surrogateescape"),
                         lambda path: show(root, f"{rev}:{path}"), root)
     elif argv == ["--staged"]:
-        diff = git(root, "diff", "--cached", "-M", "-U0", "--no-color", "--no-ext-diff", "--",
-                   "tests")
+        merging = git(root, "rev-parse", "-q", "--verify", "MERGE_HEAD", check=False)
+        against = "MERGE_HEAD" if merging.returncode == 0 else "HEAD"
+        diff = git(root, "diff", "--cached", "-M", "-U0", "--no-color", "--no-ext-diff", against,
+                   "--", "tests")
         text = diff.stdout.decode("utf-8", "surrogateescape")
         new_paths = [new for _, new, _, _ in changes(text) if new and source_path(new)]
         copy = tempfile.mkdtemp(prefix="test-executables.")
@@ -386,7 +391,7 @@ def run(argv):
                 if done.returncode:
                     raise Failure("git checkout-index failed: "
                                   + done.stderr.decode("utf-8", "replace").strip())
-            refused = judge(root, text, lambda path: show(root, f"HEAD:{path}"), copy)
+            refused = judge(root, text, lambda path: show(root, f"{against}:{path}"), copy)
         finally:
             shutil.rmtree(copy, ignore_errors=True)
     else:

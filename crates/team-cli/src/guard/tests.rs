@@ -194,7 +194,7 @@ fn the_reader_reads_the_hook_input_on_stdin_and_its_staged_copy_is_removed() {
     let home = home();
     let settings = reader(
         home.path(),
-        "import json, sys\nprint(json.load(sys.stdin)['tool_input']['command'])\n",
+        "import json, sys\nprint(json.load(sys.stdin)['tool_input']['command'])\nprint('end')\n",
     );
     let platform = platform(home.path());
     let mut host = Host {
@@ -220,6 +220,46 @@ fn a_silent_failing_reader_names_its_exit() {
     let said = host.classes(GH.as_bytes()).expect_err("a failed reader");
     assert!(said.starts_with("fence_rules.py exited "), "{said}");
     assert!(said.contains('4'), "{said}");
+}
+
+#[test]
+fn an_answer_without_its_end_line_is_refused_and_the_classes_before_it_are_handed_on() {
+    let home = home();
+    let platform = platform(home.path());
+    for (body, expected) in [
+        (
+            "",
+            Err("fence_rules.py ended its answer without its end line"),
+        ),
+        (
+            "print('push')\n",
+            Err("fence_rules.py ended its answer without its end line"),
+        ),
+        (
+            "print('push', end='')\nprint('end', end='')\n",
+            Err("fence_rules.py ended its answer without its end line"),
+        ),
+        (
+            "print('push')\nprint('ending')\n",
+            Err("fence_rules.py ended its answer without its end line"),
+        ),
+        ("print('end')\n", Ok("")),
+        (
+            "print('push')\nprint('gh')\nprint('end')\n",
+            Ok("push\ngh\n"),
+        ),
+    ] {
+        let settings = reader(home.path(), body);
+        let mut host = Host {
+            platform: &platform,
+            settings: &settings,
+        };
+        assert_eq!(
+            host.classes(GH.as_bytes()),
+            expected.map(str::to_owned).map_err(str::to_owned),
+            "{body:?}"
+        );
+    }
 }
 
 #[test]

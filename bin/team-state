@@ -68,6 +68,9 @@
 # bin/lib/team.sh; the text then says "agent-review <success, failure or missing> (the reviewer
 # App's check)", or "agent-review foreign (<what it is>, not the reviewer App's check)", in place
 # of the agent_review state),
+# replaced (only when set: the branch the task's work moved to while this PR stays open, from the latest
+# branch-renamed whose replaces is this PR's URL, until the next pr event of its repository, the new
+# PR's report, ends it: replaced_by in bin/lib/ledger.jq; else absent),
 # merge_approved (a merge-approved event naming this PR's URL), behind_by (the commits of the base
 # the head lacks, from gh api's compare of the two for an open PR; null for a PR not open or when
 # the compare cannot be read, which fails nothing else), queue (the base's merge queue rule, null

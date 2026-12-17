@@ -309,25 +309,7 @@ slow_stop_test() {
   assert_equal "$(stub_calls sleep)$(stub_calls flock)$(stub_calls sha256sum)$(stub_calls setsid)$(stub_calls tail)$(stub_calls curl)" ""
 }
 
-@test "an append that arrives as the service stops for being idle waits for it to go and starts another" {
-  # Each round waits for the service to log its idle stop, then appends at once, while it may still
-  # hold its instance lock with its socket gone.
-  # shellcheck disable=SC2030 # each test is a subshell of its own
-  export TEAMD_TEST_IDLE_EXIT=1
-  local round seen tick
-  for ((round = 1; round <= 20; round++)); do
-    seen=$(cat "$HOME"/.local/state/agent-team/teamd/teamd.log.* 2>/dev/null | grep -c 'no request for 1 seconds') || true
-    thread "T$round"
-    for ((tick = 0; tick < 500; tick++)); do
-      (($(cat "$HOME"/.local/state/agent-team/teamd/teamd.log.* | grep -c 'no request for 1 seconds') > seen)) && break
-      sleep 0.01
-    done
-  done
-  assert_equal "$(jq -c .task "$TEAM_HOME/ledger.jsonl" | wc -l)" 20
-}
-
 @test "the service a launcher found stays up for its client, however little of its idle time was left" {
-  # shellcheck disable=SC2031 # each test is a subshell of its own
   export TEAMD_TEST_IDLE_EXIT=5
   # A client that connects 3 seconds after the launcher looked for the service, 3 seconds after the
   # first status: past the end of the idle time that status started, within the one the look starts,

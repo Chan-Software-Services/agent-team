@@ -107,7 +107,8 @@
 # sample   Takes one reading of the machine's load with the team's use per task and appends it to
 #          ~/.local/state/agent-team/capacity/readings.jsonl, kept to the last 24 hours (the
 #          heartbeat's capacity step runs it every 5 minutes), printing nothing; within 60
-#          seconds of the newest reading it appends nothing. A reading it cannot take is its
+#          seconds of the newest reading it appends nothing, but a reading stamped over 60
+#          seconds ahead of the clock (put back since) is stale. A reading it cannot take is its
 #          reason on stderr, exit 1, with nothing written: a command below that fails or prints
 #          what it cannot read is named. The machine's part (bin/lib/reading.sh) is {at (UTC,
 #          YYYY-MM-DDTHH:MM:SSZ), os, docker (whether Docker answered), memory: {total, available,

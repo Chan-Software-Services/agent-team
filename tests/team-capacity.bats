@@ -888,6 +888,21 @@ team_reading() {
     '["--user","show","-p","Id,ControlGroup,CPUUsageNSec","agent-team.slice","agent-team-T7.slice","agent-team-T9.slice","agent-team-T7-a1b2c3d4-100.scope"]'
 }
 
+@test "sample: a newest reading stamped 5 minutes ahead of the clock is stale and a reading is taken, while one 30 seconds ahead still holds" {
+  sample_machine
+  proc 100 99 512 60 "$T7_WT"
+  sessions "a1b2c3d4 T7-builder 100"
+  run_bin -0 team-capacity sample
+  assert_equal "$(wc -l <"$STATE_DIR/readings.jsonl")" 1
+  # A reading stamped over 60 seconds in the future (the clock was put back since) must not hold the sampling back.
+  age_by -30
+  run_bin -0 team-capacity sample
+  assert_equal "$(wc -l <"$STATE_DIR/readings.jsonl")" 1
+  age_by -270
+  run_bin -0 team-capacity sample
+  assert_equal "$(wc -l <"$STATE_DIR/readings.jsonl")" 2
+}
+
 @test "sample: a cgroup's use is its working set plus its swap, a task and a session carry swap, and a group with no swap file reads as before" {
   sample_machine
   local scope

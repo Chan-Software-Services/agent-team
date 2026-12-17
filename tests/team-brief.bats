@@ -253,7 +253,11 @@ Task directory: `.scratch/task/` in the worktree (excluded from git), for your s
 ## Do
 
 1. When the task fixes a bug (its path is `bug` or its branch starts `fix/`), start with `/diagnosing-bugs`: reproduce the bug end to end, as its user meets it, before you change any code, and keep that reproduction as the fix's first failing test.
-2. Write the spec and tickets yourself in `.scratch/task/` if the work needs more than one commit; a small fix needs one or two tickets at most, each a file `tickets/NN-<slug>.md` with one `Blocked by:` line, written `Blocked by: None` or `Blocked by: 01, 03` (the two-digit numbers of this task's tickets, nothing else on the line).
+2. Write the spec and tickets yourself in `.scratch/task/` if the work needs more than one commit (a fix of one commit needs neither); a small fix needs one or two tickets at most, each a file `tickets/NN-<slug>.md` with one `Blocked by:` line, written `Blocked by: None` or `Blocked by: 01, 03` (the two-digit numbers of this task's tickets, nothing else on the line).
+   `spec.md` has an `## Implementation Decisions` and a `## Testing Decisions` section, and these sections, which a planner's spec carries too and `team-tickets --check` requires; where they say to report `done`, a builder reports its `pr`:
+   Between its Implementation Decisions and its Testing Decisions it has a `## Failure modes and assumptions` section, which `team-tickets --check` requires: each way the change can fail that it must handle (a crash mid-step, a rerun, two runs at once, a record or a service missing), with its handling and the test that proves it, and each assumption you could not verify that would change the design if wrong, or `none`; leave out what would change nothing.
+   When the project keeps a glossary (`CONTEXT.md`) or ADRs (`docs/adr/`), read them first and use the glossary's words; on a project that keeps `docs/adr/` and whose registry entry sets `design_watch`, the spec has a `## Design` section, which `team-tickets --check` requires there: the answer to "does this add a special case where a design change would remove the class?" (when yes, the design change, or why not now), the ADRs the plan follows, any it contradicts (each put to Daniel as a question to supersede it, never decided by the plan), the new glossary terms, and each new ADR the plan's design decision needs, written in full in the format of `docs/adr/README.md` for the builder to add under a dated name, `YYYY-MM-DD-<slug>.md`, or `none`.
+   Once they are written, and before your first commit, run `@CODE@/bin/team-tickets T12 --check` and fix each line it names.
 3. Commit types for this task: `fix(applicants): ...`.
 
 ## Deliver through no-mistakes
@@ -299,6 +303,37 @@ EOF
     assert_equal "${got[line]-<missing line $((line + 1))>}" "${want[line]}"
   done
   assert_equal "${#got[@]}" "${#want[@]}"
+}
+
+@test "a builder-fix brief has the builder give a spec the planner's sections and run team-tickets --check first, and names the Rust core and docs/rust-core.md on the team's own project alone" {
+  reviewer_app off
+  local sections=$REPO_ROOT/templates/briefs/spec-sections/sections.md line brief
+  # The team's own project: every section, the Rust core line and the check, by this checkout's path.
+  open_task T14 home small fix/T14-team-tooling agent-team/.claude/worktrees/2 "the team's tooling"
+  run_bin -0 team-brief T14 builder-fix --set read=r --set commits=fix --set goal=g
+  brief=$TEAM_HOME/tasks/T14/brief.md
+  grep -qF -- "run \`$CODE_CHECKOUT/bin/team-tickets T14 --check\` and fix each line it names" "$brief"
+  grep -qF -- 'read `docs/rust-core.md` first, and give the spec a `## Rust core` section' "$brief"
+  while IFS= read -r line; do
+    [[ -z $line ]] || grep -qxF -- "$line" "$brief" || { echo "T14's brief lacks: $line" >&2; return 1; }
+  done <"$sections"
+  # Another project: the same sections but the lines that are the team's own, and no Rust core.
+  open_t12
+  run_bin -0 team-brief T12 builder-fix --set read=r --set commits=fix --set goal=g
+  brief=$TEAM_HOME/tasks/T12/brief.md
+  grep -qF -- "run \`$CODE_CHECKOUT/bin/team-tickets T12 --check\` and fix each line it names" "$brief"
+  grep -qF -- '## Failure modes and assumptions' "$brief"
+  grep -qF -- '## Design' "$brief"
+  refute_grep -i -e 'rust core' -e 'rust-core' -e 'on agent-team' -e '## Standing text' "$brief"
+  # A planner's brief holds the same lines, from the one file.
+  run_bin -0 team-brief T14 planner-feature --set read=r --name planner
+  while IFS= read -r line; do
+    [[ -z $line ]] || grep -qxF -- "$line" "$TEAM_HOME/tasks/T14/brief-planner.md" || { echo "the planner's brief lacks: $line" >&2; return 1; }
+  done <"$sections"
+  # No template spells the Failure modes, Rust core or Standing text heading but that file.
+  if git -C "${REPO_ROOT:?}" grep -n -e '## Failure modes and assumptions' -e '## Rust core' -e '## Standing text' -- templates/briefs ':!templates/briefs/spec-sections/'; then
+    return 1
+  fi
 }
 
 @test "every real template renders for each delivery with no placeholder left and no em dash" {

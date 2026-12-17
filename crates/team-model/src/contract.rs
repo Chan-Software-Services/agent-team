@@ -1642,13 +1642,18 @@ const KINDS: &[KindSpec] = &[
         push: false,
         retired: None,
         about: Some(
-            "the task's branch in project is branch from now on, as when the gate rewrote the remote branch and the builder carried its commits to a new one; the latest opened, worktree-added or branch-renamed of the project names the task's branch there",
+            "the task's branch in project is branch from now on, as when the gate rewrote the remote branch and the builder carried its commits to a new one; the latest opened, worktree-added or branch-renamed of the project names the task's branch there; replaces, the url of the task's PR the branch's PR will replace while it stays open, makes a pass on the branch's head a pass with no PR until the task's next pr in that repository",
         ),
         required: &[
             ("project", FieldType::String),
             ("branch", FieldType::String),
         ],
-        optional: &REPORT_FIELDS,
+        optional: &[
+            ("replaces", FieldType::String),
+            REPORT_ID_FIELD,
+            REPORT_KIND_FIELD,
+            REPORT_SESSION_FIELD,
+        ],
         field_writers: REPORT_WRITERS,
         field_when: &[],
         one_of: &[],
