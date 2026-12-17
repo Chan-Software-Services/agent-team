@@ -926,3 +926,90 @@ skipped the overnight progress digest due 2026-11-25 06:00 Asia/Tokyo: covered b
   # Only the mended schedule's run posted.
   assert_equal "$(post_calls | grep -c '^POST ')" 1
 }
+
+# A ruling event: ruling <ts> <task> <level> <what> [<why> [<cost>]]
+ruling() {
+  event "$1" "$2" ruling "{on: \"other\", level: \"$3\", what: \"$4\", why: \"${5:-y}\", cost: \"${6:-c}\"}"
+}
+
+# The Rulings section of the draft text <draft>, from its heading to its blank line: rulings_section <draft>
+rulings_section() {
+  sed -n '/^\*\*Rulings/,/^$/p' <<<"$1" | sed '${/^$/d}'
+}
+
+@test "draft's Rulings follows Merged: the listed ruling and the trivial count, of a task with no merge in the period" {
+  draft_views
+  opened 2026-11-20T10:00:00Z T7 Seven
+  event 2026-11-24T10:00:00Z T7 merged '{pr: 7, merge: "m7", head: "h7", by: "default", url: "https://github.com/owner/proj/pull/7"}'
+  opened 2026-11-20T10:00:00Z T8 Eight
+  ruling 2026-11-24T11:00:00Z T8 minor "take the shorter name" "it reads better" "a rename"
+  ruling 2026-11-24T11:05:00Z T8 trivial "pick a comment word"
+  run_bin -0 team-digest draft
+  assert_equal "$(rulings_section "$output")" "**Rulings**
+- T8 Eight: minor: take the shorter name; why: it reads better; if wrong: a rename
+-# 1 trivial, not listed"
+  assert_equal "$(grep -n '^\*\*' <<<"$output" | sed -n 's/^[0-9]*://p' | sed -n 3,4p | paste -sd ' ')" "**Merged** **Rulings**"
+}
+
+@test "draft's Rulings lists major before minor, each oldest first, caps at 10 with the count of the rest, and drops a ruling before the period" {
+  draft_views
+  local i
+  opened 2026-11-20T10:00:00Z T8 Eight
+  ruling 2026-11-23T20:00:00Z T8 major "before the period"
+  ruling 2026-11-24T01:00:00Z T8 minor "m1"
+  ruling 2026-11-24T02:00:00Z T8 minor "m2"
+  ruling 2026-11-24T03:00:00Z T8 major "M1"
+  run_bin -0 team-digest draft
+  assert_equal "$(rulings_section "$output" | sed -n 2,4p | cut -d';' -f1 | paste -sd '|')" "- T8 Eight: major: M1|- T8 Eight: minor: m1|- T8 Eight: minor: m2"
+  assert_equal "$(rulings_section "$output" | wc -l)" 4
+  for i in 3 4 5 6 7 8 9 10; do ruling "$(printf '2026-11-24T%02d:30:00Z' $((i + 1)))" T8 minor "m$i"; done
+  run_bin -0 team-digest draft
+  # Eleven listed (one major, ten minor): the major and nine minor, then the rest counted.
+  assert_equal "$(rulings_section "$output" | sed -n 2p | cut -d';' -f1)" "- T8 Eight: major: M1"
+  assert_equal "$(rulings_section "$output" | sed -n 3p | cut -d';' -f1)" "- T8 Eight: minor: m1"
+  assert_equal "$(rulings_section "$output" | tail -n 2 | head -n 1 | cut -d';' -f1)" "- T8 Eight: minor: m9"
+  assert_equal "$(rulings_section "$output" | tail -n 1)" "- and 1 more"
+  assert_equal "$(rulings_section "$output" | wc -l)" 12
+}
+
+@test "draft's Rulings shows the trivial count alone when all are trivial, and no section when the period has none" {
+  draft_views
+  opened 2026-11-20T10:00:00Z T8 Eight
+  run_bin -0 team-digest draft
+  [[ $output != *Rulings* ]]
+  ruling 2026-11-23T20:00:00Z T8 major "before the period"
+  run_bin -0 team-digest draft
+  [[ $output != *Rulings* ]]
+  ruling 2026-11-24T01:00:00Z T8 trivial "t1"
+  ruling 2026-11-24T02:00:00Z T8 trivial "t2"
+  run_bin -0 team-digest draft
+  assert_equal "$(rulings_section "$output")" "**Rulings**
+-# 2 trivial, not listed"
+}
+
+@test "ten rulings of 150 characters each, on a task whose title is over 80, give ruling lines under 2000 characters" {
+  draft_views
+  local i part line
+  part=$(printf 'x%.0s' $(seq 150))
+  opened 2026-11-20T10:00:00Z T8 "$(printf 'long %.0s' $(seq 30))"
+  for i in $(seq 0 9); do ruling "2026-11-24T0$i:00:00Z" T8 major "$part" "$part" "$part"; done
+  run_bin -0 team-digest draft
+  assert_equal "$(rulings_section "$output" | wc -l)" 11
+  local lines_of_section
+  mapfile -t lines_of_section < <(rulings_section "$output" | tail -n +2)
+  assert_equal "${#lines_of_section[@]}" 10
+  for line in "${lines_of_section[@]}"; do
+    ((${#line} < 2000))
+    [[ $line == "- T8 long long"* ]]
+  done
+}
+
+@test "run's post carries the Rulings section" {
+  run_views
+  tuesday_posted
+  opened 2026-11-20T10:00:00Z T8 Eight
+  ruling 2026-11-24T21:00:00Z T8 major "ship it now" "the deadline" "a day lost"
+  TEAM_DIGEST_NOW=$AT_0600 run_bin -0 team-digest run
+  assert_contains "$(message 1)" "**Rulings**
+- T8 Eight: major: ship it now; why: the deadline; if wrong: a day lost"
+}
