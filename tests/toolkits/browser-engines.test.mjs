@@ -15,6 +15,10 @@
 // on would say "unavailable"), a selector that matches nothing and a text that never shows, the
 // missing build, the call limit with no browser process left, a stale tile removed, and a typed
 // text kept out of a failure line.
+// And the skill's side (ticket 02): every engine-tile.mjs line SKILL.md names runs as written through
+// bash with CLAUDE_SKILL_DIR set and its placeholders filled, in each engine; each token figure of
+// its engine tile sentence is ceil(w/28) x ceil(h/28) of the image the command writes at that
+// viewport; and the skill names no flag of the command that this file has not run.
 // Every engine the machine has runs; under CI=true a missing one fails, elsewhere it skips with its
 // reason (helpers/proto.mjs's rule).
 import assert from "node:assert/strict";
@@ -96,7 +100,11 @@ const url = (path) => `http://127.0.0.1:${site.address().port}${path}`;
 // test's own (where Playwright makes the browser's profile).
 const tmp = tempDir("engine-tile-tmp");
 const emptyBrowsers = tempDir("no-browsers");
-const call = (t, args, env = {}) => runScript(t, process.execPath, [command, ...args], { env: cleanEnvironment({ TMPDIR: tmp, ...env }), timeoutMs: 120_000 });
+const ranFlags = new Set();
+const call = (t, args, env = {}) => {
+  for (const arg of args) if (/^--[a-z]+$/.test(arg)) ranFlags.add(arg);
+  return runScript(t, process.execPath, [command, ...args], { env: cleanEnvironment({ TMPDIR: tmp, ...env }), timeoutMs: 120_000 });
+};
 
 const tile = (t, engine, viewport, out, steps, env) => call(t, ["--engine", engine, "--viewport", viewport, "--out", out, ...steps], env);
 
@@ -334,5 +342,99 @@ describe("engine-tile", () => {
     const answer = await tile(t, "firefox", "390x844x1", file, ["--goto", url("/"), "--wait", "layout 390 fine"]);
     assert.equal(answer.status, 0, answer.stderr);
     assert.deepEqual(readdirSync(join(file, "..")).sort(), ["kept", "only.png"]);
+  });
+});
+
+// The skill's side. Its code: the lines of its fenced blocks and its inline spans, those naming the
+// command; each runs as written, as a session runs it.
+const skillDir = join(repoRoot, "toolkits", "browser", "skills", "ui-check");
+const skill = readFileSync(join(skillDir, "SKILL.md"), "utf8");
+const skillLines = [
+  ...[...skill.matchAll(/^ *```[^\n]*\n([\s\S]*?)^ *```$/gm)].flatMap(([, block]) => block.split("\n").map((line) => line.trim())),
+  ...[...skill.replace(/^ *```[^\n]*\n[\s\S]*?^ *```$/gm, "").matchAll(/`([^`\n]+)`/g)].map(([, span]) => span),
+].filter((line) => line.includes("engine-tile.mjs"));
+
+const fill = (line, values) => Object.entries(values).reduce((text, [name, value]) => text.replaceAll(`<${name}>`, value), line);
+
+// The line with every placeholder filled, run through bash with CLAUDE_SKILL_DIR as Claude Code
+// fills it; `size` is the viewport string, and its width and height name the tile's file.
+function runSkillLine(t, line, values) {
+  const text = fill(line, values);
+  assert.doesNotMatch(text, /<[a-z][a-z -]*>/, `a placeholder is left in: ${text}`);
+  for (const flag of text.match(/ --[a-z]+/g) ?? []) ranFlags.add(flag.trim());
+  return runScript(t, "bash", ["-c", text], { env: cleanEnvironment({ TMPDIR: tmp, CLAUDE_SKILL_DIR: skillDir }), timeoutMs: 120_000 });
+}
+
+const [plainLine, signInLine, ...otherLines] = skillLines;
+
+describe("the lines of the ui-check skill that name engine-tile.mjs", () => {
+  test("are the plain line and the sign-in line, each beginning with the command through CLAUDE_SKILL_DIR", () => {
+    assert.deepEqual(otherLines, []);
+    for (const line of [plainLine, signInLine]) {
+      assert.ok(line?.startsWith(`node "\${CLAUDE_SKILL_DIR}/engine-tile.mjs" --engine <engine> --viewport "<size>" --out <run>/<state>-<engine>-<width>x<height>.png --goto `), line);
+      assert.ok(line.endsWith(` --wait "<text>"`), line);
+    }
+    assert.ok(signInLine.includes("<sign-in url>") && signInLine.includes("<signed-in text>"), signInLine);
+  });
+
+  for (const engine of engines) {
+    test(`${engine}: the plain line writes the tile it names at a phone's size and at the design width at 0.75 scale`, async (t) => {
+      if (!(await has(t, engine))) return;
+      const run = tempDir("skill-run");
+      const base = { run, state: "home", engine, url: url("/") };
+      const [phone, desk] = await Promise.all([
+        runSkillLine(t, plainLine, { ...base, size: "390x844x1,mobile,touch", width: "390", height: "844", text: "layout 390 coarse" }),
+        runSkillLine(t, plainLine, { ...base, size: "1920x1080x0.75", width: "1920", height: "1080", text: "layout 1920 fine" }),
+      ]);
+      assert.equal(phone.status, 0, phone.stderr);
+      assert.equal(desk.status, 0, desk.stderr);
+      assert.deepEqual(pngSize(join(run, `home-${engine}-390x844.png`)), { width: 390, height: 844 });
+      assert.deepEqual(pngSize(join(run, `home-${engine}-1920x1080.png`)), { width: 1440, height: 810 });
+    });
+
+    test(`${engine}: each token figure of the engine tile sentence is ceil(w/28) x ceil(h/28) of the image the command writes at its viewport`, async (t) => {
+      if (!(await has(t, engine))) return;
+      const sentence = skill.match(/^An engine tile costs a tile at its viewport: ([\d,]+) tokens at `([^`]+)`, ([\d,]+) at `([^`]+)`\.$/m);
+      assert.ok(sentence, "the skill has no engine tile sentence");
+      const run = tempDir("skill-budget");
+      for (const [tokens, size] of [[sentence[1], sentence[2]], [sentence[3], sentence[4]]]) {
+        const [width, height] = size.split(",")[0].split("x");
+        const answer = await runSkillLine(t, plainLine, { run, state: "budget", engine, url: url("/"), size, width, height, text: "layout" });
+        assert.equal(answer.status, 0, answer.stderr);
+        const image = pngSize(join(run, `budget-${engine}-${width}x${height}.png`));
+        assert.equal(Number(tokens.replaceAll(",", "")), Math.ceil(image.width / 28) * Math.ceil(image.height / 28), `${size}: ${image.width}x${image.height}`);
+      }
+    });
+  }
+
+  test("the sign-in line reaches the signed-in page in Firefox, and WebKit's line names the Secure cookie it refused", async (t) => {
+    const values = {
+      run: tempDir("skill-sign-in"), state: "account", url: url("/account"), "sign-in url": url("/login"),
+      size: "390x844x1,mobile,touch", width: "390", height: "844", email: "someone@example.test", password: "right", "signed-in text": "Signed in", text: "Account home",
+    };
+    const wanted = [];
+    for (const engine of engines) if (await has(t, engine)) wanted.push(engine);
+    const answers = await Promise.all(wanted.map((engine) => runSkillLine(t, signInLine, { ...values, engine })));
+    wanted.forEach((engine, index) => {
+      const { status, stderr } = answers[index];
+      const file = join(values.run, `account-${engine}-390x844.png`);
+      if (engine === "firefox") {
+        assert.equal(status, 0, stderr);
+        assert.deepEqual(pngSize(file), { width: 390, height: 844 });
+      } else {
+        assert.equal(status, 1);
+        assert.match(stderr, /^engine-tile: webkit step \d+ \(--wait Account home\): [^\n;]+; the browser kept no Secure cookie set over http \(session\)\n$/);
+        assert.equal(stderr.includes("right"), false);
+        assert.equal(existsSync(file), false);
+      }
+    });
+  });
+
+  // Last in the file: by now every flag the file ran is in `ranFlags`.
+  test("the skill names no flag of the command that this file has not run", () => {
+    const part = skill.match(/^Firefox and WebKit, after[\s\S]*?\n\nInteraction cells/m)?.[0] ?? "";
+    const named = new Set([...part.matchAll(/--[a-z]+/g)].map(([flag]) => flag));
+    assert.deepEqual([...named].sort(), ["--click", "--engine", "--goto", "--out", "--press", "--type", "--viewport", "--wait"]);
+    for (const flag of named) assert.ok(ranFlags.has(flag), `${flag} is named by the skill and never run by this file`);
   });
 });

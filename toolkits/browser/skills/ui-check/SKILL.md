@@ -1,6 +1,6 @@
 ---
 name: ui-check
-description: Decides from the diff whether a UI change needs a look, then captures the states, sizes and keyboard stops it touches and judges them against the design document. Use before delivering or approving a change to a UI.
+description: Decides from the diff whether a UI change needs a look, then captures the states, sizes, keyboard stops and engines it touches and judges them against the design document. Use before delivering or approving a change to a UI.
 ---
 
 # UI check
@@ -29,6 +29,13 @@ A token or primitive used on more than 4 screens: take the 3 most different (a d
 
 A cell is one touched state at one size (a viewport tile), one changed control in one interaction (a frame tile, or a source verdict), or one touched state's keyboard pass.
 The sizes are those the design document ships the screen at, the first the design width; with none named: `1440x900x1`, `768x1024x1,mobile,touch`, `375x812x1,mobile,touch`.
+An engine tile is one touched state in Firefox or WebKit at one size, a cell of its own, named `<state>-<engine>-<width>x<height>.png` by the size the page lays out at (`1920x1080` for a tile taken at `1920x1080x0.75`):
+
+- a screen that ships at a phone size: a Firefox tile and a WebKit tile at it, scale 1, mobile and touch (`375x812x1,mobile,touch` when no sizes are named);
+- a screen that ships at no phone size: a Firefox tile at `<design width>x<height>x0.75` only, and WebKit's row `not judged: ships at no phone size`.
+
+A walk and judge takes each touched state's engine tiles; a fix round, a rereview or a verify, those of the cells the fixes touched; a spot check and a sibling, none.
+
 Order in a state: text checks, a tile at each size (the phone probe first at a touch size), back to the first size, the keyboard pass, the focus cells, the hover cells last (the pointer stays where `hover` left it).
 Network states and the trace come last, each followed by a plain `emulate --viewport`.
 
@@ -47,11 +54,12 @@ A tile costs `ceil(w/28) x ceil(h/28)` image tokens:
 
 A frame tile costs the same at its size (204 tokens for 1889x59).
 A sibling's question is breakage (squeezed, wrapped, cut off, overlapping), not pixels.
+An engine tile costs a tile at its viewport: 434 tokens at `390x844x1,mobile,touch`, 1,508 at `1920x1080x0.75`.
 A phone stays at scale 1: scale 3 costs 3.8k tokens.
 `emulate --viewport` is the one way to size it (never `resize`).
 
 The cap is 16,000 image tokens per run (5 touched tiles, or 3 touched, 4 sibling and 4 phone tiles).
-Above it, cells give way in this order, the last first: siblings, sizes after the first, disabled cells, hover cells; first-size tiles, focus cells and keyboard passes stay.
+Above it, cells give way in this order, the last first: siblings and Firefox's design-width tiles, sizes after the first and engine tiles at the phone size, disabled cells, hover cells; first-size tiles, focus cells and keyboard passes stay; within a group, engine tiles go before Chromium's.
 Each cell left out is a `not judged: over the cap` row; what stays can still pass the cap, so say by how much.
 
 ## Capture
@@ -73,6 +81,24 @@ Then only commands that print a line:
 - A tile, the viewport only, named `<state>-<width>x<height>[-<n>].png`: `chrome-devtools-axi screenshot <run>/<state>-<width>x<height>.png`.
 - A tall state, a window at a time, only as far as the change reaches: `chrome-devtools-axi eval "() => { scrollBy(0, innerHeight); return scrollY }"`, then the next tile, `-2`.
 - One element at scale 1, for a few-pixel doubt, at its own size in the budget: `chrome-devtools-axi screenshot <run>/<state>-<element>.png --uid @<ref>`.
+
+Firefox and WebKit, after a state's Chromium tiles: one call per engine tile, in a fresh headless browser with none of this session's emulation or sign-in; `<size>` is the string given to `emulate`, `<url>` is on `localhost` or `127.0.0.1`:
+
+```
+node "${CLAUDE_SKILL_DIR}/engine-tile.mjs" --engine <engine> --viewport "<size>" --out <run>/<state>-<engine>-<width>x<height>.png --goto <url> --wait "<text>"
+```
+
+- Steps run in order, `--goto` first and `--wait` (the state's own text) last; between them `--click <selector>` (CSS, or `role=<role>[name="<name>"]` as the snapshot prints it; a password field is `input[type=password]`), `--type <text>` and `--press <key>` reach a dialog or a typed filter.
+- A signed-in state signs in by steps of its own call, as the seeded test user; only that fixture password is typed through it, never a real account's:
+
+  ```
+  node "${CLAUDE_SKILL_DIR}/engine-tile.mjs" --engine <engine> --viewport "<size>" --out <run>/<state>-<engine>-<width>x<height>.png --goto <sign-in url> --click 'role=textbox[name="Email"]' --type "<email>" --click 'input[type=password]' --type "<password>" --click 'role=button[name="Sign in"]' --wait "<signed-in text>" --goto <url> --wait "<text>"
+  ```
+
+- Exit 1 is one `engine-tile: ` line and no tile: the row `not reached: <that line>`.
+  Never install a browser; a line naming `proto install` or `servers/install` goes to Daniel in the "UI check" section.
+  A WebKit line naming the `Secure` cookie makes each signed-in WebKit tile `not reached: <that line>`, tried once per run.
+- Loading and error states stay Chromium's.
 
 Interaction cells, per changed control, at the first size:
 A frame tile is of the nearest ancestor holding the control and its neighbours (row, list item, form, toolbar, navigation or dialog; the row itself when it holds only the control, never the whole list), never the control alone, which cuts off an outside ring; `STALE_REF` means a fresh `snapshot`, then the step again:
@@ -112,6 +138,7 @@ Judge: `look: none`, a stop out of reading order, a control never reached, `hidd
 The project's design document wins over taste: its `CLAUDE.md` or `AGENTS.md` names it (Conventioner's is `docs/design-system.md`); read only the sections these checks need, by their headings.
 On every tile, against its values:
 
+- An engine tile is judged against Chromium's tile of the same state and size (Firefox's 0.75 scale tile against Chromium's design-width one: the same layout, drawn smaller), for breakage and drawn differences (a control or font drawn unlike Chromium's), not pixels; a finding names its engine.
 - Every screen of one frame is one width, the frame placed alike on each.
 - Content sits on the frame's inset, on one line with its neighbours (Conventioner: `--space-6`, in line with the rail).
 - Type and spacing stay on its scales; chips and labels follow its case rule.
@@ -167,11 +194,11 @@ A throttled trace only when the change can affect load (a new route, a new or he
 `<run>/findings.md`, beside the tiles:
 
 - the tier and why; the design document and the sections read;
-- one row per cell: state, size or control and interaction, file (or `-`), touched or sibling, image tokens, verdict: `pass`, `finding <n>`, `source: <file:line>`, `not reached: <why>` or `not judged: <why>`;
+- one row per cell: state, size (`<engine> <size>` for an engine tile) or control and interaction, file (or `-`), touched or sibling, image tokens, verdict: `pass`, `finding <n>`, `source: <file:line>`, `not reached: <why>` or `not judged: <why>`;
 - a Keyboard part per touched state: the pass's lines, each stop then `ok` or `finding <n>`;
 - the findings, numbered, each with its tile or `file:line`, what is wrong and the rule or check it breaks;
 - the cells not judged, and why;
-- `Engines: Chromium judged; Firefox and WebKit not judged`;
+- `Engines: Chromium judged; Firefox <n> judged, <m> not reached, <k> not judged; WebKit <n> judged, <m> not reached, <k> not judged` for a walk, a fix round, a rereview or a verify, counting the rows (`ships at no phone size` and `over the cap` are `not judged`); `Engines: Chromium judged; Firefox and WebKit not judged (<why>)` for a spot check or a run with no engine row judged or not reached;
 - the start and end times (`date -u +%FT%TZ`): `<run>` made (write it to `<run>/start.txt` then, a long run forgets it), `findings.md` written;
 - the failing audits, and the LCP breakdown when traced;
 - the run's image tokens, the sum of the rows.
