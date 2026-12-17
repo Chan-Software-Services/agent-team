@@ -70,7 +70,7 @@ describe("the browser toolkit", () => {
     assert.deepEqual(readdirSync(toolkit).sort(), [".claude-plugin", "README.md", "hooks", "roles", "skills"]);
     assert.deepEqual(readdirSync(join(toolkit, "roles")).sort(), ["builder.md", "reviewer.md"]);
     assert.deepEqual(readdirSync(join(toolkit, "skills")), ["ui-check"]);
-    assert.deepEqual(readdirSync(join(toolkit, "skills", "ui-check")).sort(), ["SKILL.md", "keyboard-pass.js", "rules"]);
+    assert.deepEqual(readdirSync(join(toolkit, "skills", "ui-check")).sort(), ["SKILL.md", "engine-tile.mjs", "keyboard-pass.js", "rules"]);
     assert.deepEqual(Object.keys(hooks.hooks), ["SessionStart"]);
     assert.equal(hooks.hooks.SessionStart.length, 1);
     assert.deepEqual(hooks.hooks.SessionStart[0].hooks, [{
