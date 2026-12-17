@@ -4988,6 +4988,12 @@ bounded() {
   bash -c 'until [[ -e f ]] || ((++n > 100)); do sleep 1; done'
   sh -c "until [ -e f ] || [ \$((n += 1)) -gt 100 ]; do sleep 1; done"
   "$BASH" -c 'for _ in {1..9}; do sleep 1; done'
+  bash -ec '
+    touch x
+    until [[ -e f ]] || ((++n > 100)); do sleep 1; done'
+  "$BASH" -c 'until [[ -e f ]] || ((++n > 100)); do sleep 1; done'
+  "${BASH}" -c 'until [[ -e f ]] || ((++n > 100)); do sleep 1; done'
+  until [[ -e f ]] || ((++n > 100)); do pause 0.1; done
   cat >"$dir/data" <<'DATA'
 until [[ -e f ]]; do sleep 1; done
 DATA

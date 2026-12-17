@@ -515,6 +515,24 @@ EOF
   [[ $stderr != *"$UNGUARDED"* && $stderr != *"$UNBOUND"* && $stderr != *"$UNNEGATED"* && $stderr != *"$UNBOUNDED"* ]]
 }
 
+@test "a staged test whose executables check stops is told so, with no finding" {
+  local check
+  git -C "${repo:?}" checkout -q -b feat/T1-thing
+  copy_bin "$repo/bin"
+  mkdir "$repo/tests"
+  for check in guard-paths bound-kills bare-negations bounded-waits; do
+    ln -s "$REPO_ROOT/tests/$check" "$repo/tests/$check"
+  done
+  ln -s "$REPO_ROOT/tests/helpers" "$repo/tests/helpers"
+  ln -s "$(shared test-executables-stops <<<$'#!/bin/sh\nexit 2')" "$repo/tests/test-executables"
+  git -C "${repo:?}" config core.hooksPath bin/hooks/git
+  stage_text tests/a.bash <<'EOF'
+true
+EOF
+  commit -1
+  assert_equal "$stderr" "pre-commit: refused: test-executables stopped with status 2 before judging the staged tests"
+}
+
 @test "a staged dangling symlink under tests/ commits" {
   git -C "${repo:?}" checkout -q -b feat/T1-thing
   mkdir "$repo/tests"
