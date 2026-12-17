@@ -14,7 +14,7 @@
 // steps, Firefox signed in by its own steps and WebKit's Secure cookie line, the blocked navigation,
 // each usage refusal before any browser starts (the browsers path is empty, so a command that went
 // on would say "unavailable"), a selector that matches nothing and a text that never shows, the
-// missing build, the call limit with no browser process left and a SIGINT or SIGTERM with no browser process or profile left, a redirect off localhost, a stale tile removed, and a typed
+// missing build, the call limit with no browser process left and a SIGINT or SIGTERM, one as the browser starts included, with no browser process or profile left, a redirect off localhost, a stale tile removed, and a typed
 // text kept out of a failure line.
 // And the skill's side (ticket 02): every engine-tile.mjs line SKILL.md names runs as written through
 // bash with CLAUDE_SKILL_DIR set and its placeholders filled, in each engine; each token figure of
@@ -143,10 +143,11 @@ function carrying(mark) {
     .split("\n").filter((line) => line.includes(mark)).map((line) => line.trim().split(/\s+/)[0]).filter((pid) => pid !== own);
 }
 
-// A call that is sent `signals` (each after `gap` ms, the first once the browser is up): its
-// { status, signal, stderr }, the pids still carrying its mark, and the playwright entries left in
-// the TMPDIR it ran in.
-async function signalled(t, engine, signals, gap) {
+// A call that is sent `signals` (each after `gap` ms, the first once the browser is up, or, with
+// `early`, as soon as Playwright has made the browser's profile directory, so as it starts it, and
+// the rest 50 ms after the browser's process shows): its { status, signal, stderr }, the pids still
+// carrying its mark, and the playwright entries left in the TMPDIR it ran in.
+async function signalled(t, engine, signals, gap, early = false) {
   const mark = `ENGINE_TILE_MARK_${process.pid}_${engine}_signal`;
   const own = tempDir("engine-tile-signal-tmp");
   const args = [command, "--engine", engine, "--viewport", "390x844x1", "--out", outFile("signal.png"), "--goto", url("/never"), "--wait", "never shows"];
@@ -155,11 +156,21 @@ async function signalled(t, engine, signals, gap) {
   let stderr = "";
   child.stderr.setEncoding("utf8").on("data", (chunk) => (stderr += chunk));
   const ended = new Promise((resolve) => child.on("close", (status, signal) => resolve({ status, signal })));
-  for (let tries = 0; carrying(mark).length < 2 && tries < 200; tries++) await sleep(100);
-  await sleep(1000);
-  for (const signal of signals) {
-    child.kill(signal);
-    await sleep(gap);
+  if (early) {
+    for (let tries = 0; !readdirSync(own).some((name) => name.startsWith("playwright")) && tries < 20000; tries++) await sleep(1);
+    child.kill(signals[0]);
+    for (let tries = 0; carrying(mark).length < 2 && child.exitCode === null && tries < 400; tries++) await sleep(5);
+    for (const signal of signals.slice(1)) {
+      await sleep(gap);
+      child.kill(signal);
+    }
+  } else {
+    for (let tries = 0; carrying(mark).length < 2 && tries < 200; tries++) await sleep(100);
+    await sleep(1000);
+    for (const signal of signals) {
+      child.kill(signal);
+      await sleep(gap);
+    }
   }
   const end = await ended;
   let left = carrying(mark);
@@ -368,6 +379,16 @@ describe("engine-tile", () => {
           assert.deepEqual(answer.leftovers, []);
         });
       }
+
+      test("a SIGTERM as the browser starts and a second one as it is up leaves nothing behind", async (t) => {
+        if (!(await has(t, engine))) return;
+        const answer = await signalled(t, engine, ["SIGTERM", "SIGTERM"], 50, true);
+        assert.equal(answer.signal, null, `ended by ${answer.signal}`);
+        assert.equal(answer.status, 1);
+        assert.equal(answer.stderr, `engine-tile: ${engine} stopped by SIGTERM\n`);
+        assert.deepEqual(answer.left, []);
+        assert.deepEqual(answer.leftovers, []);
+      });
 
       test("a page that redirects off localhost fails the step with the page's address, the other server reached once", async (t) => {
         if (!(await has(t, engine))) return;

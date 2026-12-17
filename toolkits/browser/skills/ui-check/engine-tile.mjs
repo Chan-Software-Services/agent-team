@@ -25,7 +25,9 @@
 // so its request reaches that server; a --goto so redirected then fails with `the page left
 // localhost for <url>`, and no tile is written of a page off localhost), signed in by its own
 // steps when the state needs it, closed before the command ends: on success, failure, the limit
-// and SIGINT or SIGTERM (a second signal ends it at once, the browser killed by the exit).
+// and SIGINT or SIGTERM (a second signal ends it at once, the browser killed by the exit); but a
+// SIGINT while the browser is starting may end by Playwright's own exit code 130, with no line,
+// the browser closed.
 // Once the usage checks pass, a file already at --out is removed, so a failed rerun leaves no tile
 // of an earlier call. After the last step it waits for document.fonts.ready (10 s) and writes the
 // viewport (never the full page), animations off and the caret hidden.
@@ -298,8 +300,9 @@ async function main() {
       return await finish(1, lineFor(`unavailable: could not start: ${firstLine(error)}`));
     }
     // Playwright's own SIGINT and SIGTERM handlers, added at launch, close the browsers and exit by
-    // their own code (130 for SIGINT), racing the command's: the command's alone end the call.
-    for (const signal of signals) for (const listener of process.listeners(signal)) if (!mine.has(listener)) process.off(signal, listener);
+    // their own code (130 for SIGINT), racing the command's: the command's alone end the call. Not
+    // once finish has begun: its listeners are then the ones in place, Playwright's stay behind them.
+    if (!finishing) for (const signal of signals) for (const listener of process.listeners(signal)) if (!mine.has(listener)) process.off(signal, listener);
     context = await browser.newContext(contextOptions(target));
     const unkept = watchSecureCookies(context);
     await guardContext(context, (address) => blocked.push(address));
