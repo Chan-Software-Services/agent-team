@@ -711,11 +711,14 @@ resets $fable UTC"
   assert_equal "$(jq -r '.machine, .windows.seven_day.used' "$state")" $'home-pc\n61.9'
   [[ ! -e $TEAM_HOME ]]
   # Nor when no setting names one. Then the zone cannot be read (team zone refuses with no team
-  # home), so the time is UTC with " UTC" after it when a team binary answers, as CI's TEAM_CLI
-  # is, and plain when none is found; either way it is the same instant.
+  # home, and with no team binary the zone is not asked at all), so the time is UTC with " UTC"
+  # after it, whichever of the two it is.
   rm -f "$state"
   run -0 --separate-stderr env -u TEAM_HOME "$REPO_ROOT/bin/team-quota" line <"$fixtures/full.json"
-  [[ $output == "Opus 5.5 · ctx 42% · 5h 23% · week 61% · Fable 91% · resets Fri 18:00"?(" UTC") ]]
+  assert_equal "$output" "Opus 5.5 · ctx 42% · 5h 23% · week 61% · Fable 91% · resets Fri 18:00 UTC"
+  rm -f "$state"
+  run -0 --separate-stderr env -u TEAM_HOME TEAM_CLI=/nonexistent/team "$REPO_ROOT/bin/team-quota" line <"$fixtures/full.json"
+  assert_equal "$output" "Opus 5.5 · ctx 42% · 5h 23% · week 61% · Fable 91% · resets Fri 18:00 UTC"
   assert_equal "$(jq -r .windows.seven_day.used "$state")" 61.9
 }
 

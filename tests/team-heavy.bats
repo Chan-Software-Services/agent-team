@@ -255,7 +255,7 @@ costs() {
   jq -c '[.kind, .peak_bytes, .cpu_seconds]' "$COSTS"
 }
 
-# Daniel's zone: the holder line's time is his wall time with his zone's offset, UTC's on a bad zone.json.
+# Daniel's zone: the holder line's time is their wall time with their zone's offset, UTC's on a bad zone.json.
 @test "the holder line's time is the wall time in Daniel's zone, and UTC's when zone.json is bad" {
   local epoch at
   printf '{"zone": "Pacific/Kiritimati"}\n' >"$TEAM_HOME/zone.json"

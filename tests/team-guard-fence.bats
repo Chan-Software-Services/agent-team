@@ -494,7 +494,7 @@ lease_decided_refused() {
   bash_call -0 "gh pr view 6"
 }
 
-# Daniel's zone: the hold's time is his wall time, and the UTC time with UTC after it when zone.json is bad.
+# Daniel's zone: the hold's time is their wall time, and the UTC time with UTC after it when zone.json is bad.
 @test "the offline hold names its time in Daniel's zone, read at each call, and in UTC marked when zone.json is bad" {
   mkdir -p "$state"
   echo '{"since": "2026-10-22T13:05:00Z", "posted": true}' >"$state/offline"

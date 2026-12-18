@@ -1286,7 +1286,7 @@ SH
   assert_equal "$(coordinator_lines | wc -l)" 3
 }
 
-# Daniel's zone: the times in a post are his wall time, and " UTC" follows each when zone.json is bad.
+# Daniel's zone: the times in a post are their wall time, and " UTC" follows each when zone.json is bad.
 @test "an alert's time is the wall time in Daniel's zone, and the UTC time with UTC after it when zone.json is bad" {
   printf '{"zone": "Pacific/Kiritimati"}\n' >"$TEAM_HOME/zone.json"
   run_bin -0 team-timers run
@@ -1310,6 +1310,23 @@ SH
   since=$(jq -r '.coordinator.since' "$record")
   jq -e --arg text "No coordinator session is live on home-pc since $(TZ=UTC date -d "$since" +%H:%M) UTC: workers' reports and your messages go unread until one runs. Start it with claude-coordinator." \
     '.content == $text' <<<"$(alerts_shown)"
+}
+
+# Daniel's zone: an edit that resolves an alert ends with the wall time in Daniel's zone, whichever the machine's.
+@test "an alert's resolved edit ends with Resolved at, the wall time in Daniel's zone" {
+  printf '{"zone": "Pacific/Kiritimati"}\n' >"$TEAM_HOME/zone.json"
+  run_bin -0 team-timers run
+  no_coordinator
+  run_bin -0 team-timers run
+  run_bin -0 team-timers run
+  stub_reply claude "$COORDINATOR"
+  local before after text
+  before=$(TZ=Pacific/Kiritimati date +%H:%M)
+  run_bin -0 team-timers run
+  after=$(TZ=Pacific/Kiritimati date +%H:%M)
+  text=$(jq -r .content <<<"$(alerts_shown)")
+  [[ $text == *$'\n'"-# Resolved at $before." || $text == *$'\n'"-# Resolved at $after." ]]
+  [[ $(date -u +%H:%M) != "$after" ]]
 }
 
 # The next read of the session list only, the coordinator step's (the run's first), runs the bash

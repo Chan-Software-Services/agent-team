@@ -1073,6 +1073,7 @@ Each row names the requirement and the step that builds it, and its note names t
 | 5b | An event kind the enum does not name is refused at every schema version but the two historical kinds of version 0, which are named (T767 Q19) | New |
 | 5b | With `teamd` down, `team` reads the records through a `teamd` one-shot, as `teamd ledger fold` is, never by a replay of its own (T767 Q25) | New |
 | 5b | A drill's run is a ledger event, its machine beside the health probes that read "due" (T767 Q24) | Ported, with the Drill rows moved here from step 7 |
+| 5b | The texts this step ports read Daniel's zone through `team_clock::zone`, with ` UTC` after a time on the fallback | Kept: T870, in `bin/lib/health.jq` and `bin/team-tickets`, tested by each script's bats file |
 | 5c | A rereview can follow a PR already handed off, on its current head | Paused: T654 |
 | 5c | A fix round that changes a code file, or resolves a merge of the base by hand, gets a rereview, never a verify | Kept: T660's proposal 2 |
 | 5c | A review whose findings are only notes passes, each note recorded for the next ticket's brief or a follow-up | Kept: T659 |
@@ -1096,6 +1097,7 @@ Each row names the requirement and the step that builds it, and its note names t
 | 5c | While a Mac holds the team, the bats suite runs on it each night, since CI runs it on Linux alone, and a night that did not pass is an item on the coordinator's list | Kept: T780's `bin/lib/nightly-suite`; at 5c, whose oracle is a replaced script's bats cases, since it runs effects and waits |
 | 5c | A cgroup's memory use is its working set plus its swap (memory.swap.current), a process's its proportional set size plus its proportional swap; the budget stays a share of RAM, and admission, the stow plan, the learned costs (measure footprint) and the statuses read that use, while the slice's MemoryHigh is held against the working set alone | Kept: T883 |
 | 5c | Every process in the team's slice runs at oom_score_adj 1000, raised by each placement and the heartbeat's sweep, and the gate daemon's unit sets OOMScoreAdjust=1000 | Kept: T883 |
+| 5c | The texts this step ports read Daniel's zone through `team_clock::zone`, with ` UTC` after a time on the fallback | Kept: T870, in `bin/team-quota`, `bin/team-capacity`, `bin/team-level`, `bin/lib/capacity.jq`, `bin/team-stack`, `bin/team-janitor` and `bin/lib/nightly-suite`'s window and night key, tested by each script's bats file |
 | 5c, 5d | Every git operation in a task worktree takes the worktree's git directory from the repository's own record, never from the worktree's .git file, and a launch, a hand-off, a slot's reuse and a close refuse a worktree whose .git file names another | Kept: T714 |
 | 5d | Several merges land at once, each from its own snapshot of the code's scripts, and the code checkout follows the base as each that merged its project ends | Kept: T729, changed: T933 |
 | 5d | A PR the merge queue merges although the checks of its own trial commit failed is said so, naming the failed jobs and their links, in the landing's result and again as the merge run ends, and the coordinator opens a fix task at once | Kept: T749's `merged-over-failure` in `bin/team-land` and `bin/team-merge` |
@@ -1117,6 +1119,7 @@ Each row names the requirement and the step that builds it, and its note names t
 | 5d | `merge`, `task_open`, `task_close`, `catch_up`, `checks`, `records_push` and `run_approved` are verbs of the coordinator and the engine, each reading the lease inside `teamd` | Ported: T779 |
 | 5d | `opened` carries a workspace and a deliverable ([The machines](#the-machines)) | T764 ticket 04 |
 | 5d | A small task with no approved ticket plan merges whole, its merged event logging no `phases_left`, and its builder's `pr` report reads no tickets, whatever tickets the builder wrote | Kept: `team-merge` by `whole_by_its_pr` in `bin/lib/ledger.jq`, tested by `tests/team-merge.bats`; `teamd`'s `pr` report by `team_model::plan::whole_by_its_pr`, which `crates/team-model/tests/plan.rs` holds equal to the jq rule |
+| 5d | The texts this step ports read Daniel's zone through `team_clock::zone`, with ` UTC` after a time on the fallback | Kept: T870, in `bin/lib/github-api.sh`, `bin/team-heavy`, `bin/team-open` and `bin/lib/records-push`, tested by each script's bats file |
 | 5e | The coordinator's mechanical rules are the engine's checks, and the manual keeps judgment only | Paused: T662; its inventory of the coordinator's 36 rules is this step's input |
 | 5e | A post is scanned for secrets, the owner's details and each project's real-data markers before it leaves, by patterns and values that are data `team-guard` reads | Kept: T682, the bash scanner, which the Rust posting commands of steps 3 and 4 run until then |
 | 5e | The tier table's action classes have ids a playbook step cites | T764 ticket 04 |
@@ -1128,7 +1131,10 @@ Each row names the requirement and the step that builds it, and its note names t
 | 6 | The API carries Daniel's verified message as a kind of its own, and files to and from a session | New |
 | 6 | The door renders what Daniel reads: the mention, Discord's markup and the time a message id holds are `door-discord`'s, and the core sends it typed jobs | New |
 | 6 | A Discord id is a type of its own in the door, a `Snowflake`, and the door's job dispatch, id arithmetic and multipart framing are split apart, as Discord's specifics move into it (T767 Q34) | New |
+| 6 | The texts this step ports read Daniel's zone through `team_clock::zone`, with ` UTC` after a time on the fallback | Kept: T870, in `bin/team-digest`'s zone source, tested by each script's bats file |
+| 7 | The texts this step ports read Daniel's zone through `team_clock::zone`, with ` UTC` after a time on the fallback | Kept: T870, in `bin/team-handoff` and `bin/team-timers`' outage and back posts, tested by each script's bats file |
 | 8 | Each session's writes are confined to its own roots by the kernel, on Linux | Kept: T586, this step's Linux half |
+| 8 | The texts this step ports read Daniel's zone through `team_clock::zone`, with ` UTC` after a time on the fallback | Kept: T870, in `bin/lib/doctor.d/216-zone.sh`, tested by each script's bats file |
 | 8 | The hook injection corpus is data that `team-guard`'s tests read ([Verification](#verification)) | Kept: T657 |
 | 8 | A write-confined session's git read that makes objects keeps them in a fresh directory of its own tmp, never in the shared git directory | Kept: T745's `bin/lib/git-tmp-objects` |
 | 8 | A refusal probe waits longer for a session that has more attempts to make | Kept: T750 |

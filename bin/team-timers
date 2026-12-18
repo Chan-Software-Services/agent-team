@@ -294,7 +294,7 @@
 #                     notice of the quota source (team notice judge), keyed
 #                     "<window>/<threshold>/<resets_at>", with the text "Claude usage: the week is
 #                     at 72%, past 70%; it resets Mon 14:30." ("the 5-hour window", "Fable's
-#                     week"; the reset as team-quota words it, in this machine's local time). The
+#                     week"; the reset as team-quota words it, in Daniel's zone). The
 #                     quota is a digest source: teamd keeps its notices for the posted
 #                     digest's Usage and warnings (bin/team-digest), never posted. A notice stays
 #                     until its window's reset comes, whatever later readings say, so a crossing is

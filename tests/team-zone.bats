@@ -136,3 +136,32 @@ fallback=1"
   assert_equal "$status $output" "0 Asia/Taipei
 fallback="
 }
+
+# team zone set, end to end: Daniel's own command line, the real teamd, the lease held, then the records push.
+@test "team zone set from the command line commits zone.json as one commit on origin's dev" {
+  local origin
+  origin=$(hold_lease)
+  "$TEAM_CLI" status >/dev/null
+  run --separate-stderr "$TEAM_CLI" zone set Asia/Taipei
+  assert_equal "$status" "0"
+  assert_equal "$stderr" ""
+  assert_contains "$output" "Daniel's zone: UTC -> Asia/Taipei; now "
+  assert_equal "$(git --git-dir="${origin:?}" log --format=%s dev | head -n 2)" "chore: Daniel's zone Asia/Taipei
+chore: start the team home"
+  assert_equal "$(git --git-dir="${origin:?}" show --format= --name-only dev)" "zone.json"
+  assert_equal "$(git --git-dir="${origin:?}" show dev:zone.json | jq -c .)" '{"zone":"Asia/Taipei","machines":{}}'
+}
+
+@test "team zone set with an origin it cannot reach still sets the zone: exit 0, the line on stderr, the file kept" {
+  local origin
+  origin=$(hold_lease)
+  "$TEAM_CLI" status >/dev/null
+  git -C "${TEAM_HOME:?}" remote set-url origin "$BATS_TEST_TMPDIR/gone.git"
+  run --separate-stderr "$TEAM_CLI" zone set Asia/Taipei
+  assert_equal "$status" "0"
+  assert_contains "$output" "Daniel's zone: UTC -> Asia/Taipei; now "
+  assert_contains "$stderr" "records-push: the zone is not on origin yet ("
+  assert_contains "$stderr" "the next checkpoint pushes it"
+  assert_equal "$(jq -r .zone "$TEAM_HOME/zone.json")" "Asia/Taipei"
+  assert_equal "$(git --git-dir="${origin:?}" log -1 --format=%s dev)" "chore: start the team home"
+}

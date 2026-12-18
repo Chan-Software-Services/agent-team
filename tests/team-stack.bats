@@ -1122,7 +1122,7 @@ SH
   assert_contains "$(cat "$dir/a.err" "$dir/b.err")" "at full (90%): 0.1 GiB of 0.1 GiB reserved, a stack of "
 }
 
-# Daniel's zone: the heavy-run lock's holder line holds his wall time and his zone's offset, UTC's on a bad zone.json.
+# Daniel's zone: the heavy-run lock's holder line holds their wall time and their zone's offset, UTC's on a bad zone.json.
 @test "the holder line team-stack writes in the heavy-run lock is the time in Daniel's zone, and UTC's when zone.json is bad" {
   local lock=$HOME/.local/state/agent-team/heavy.lock line epoch
   open_task T22

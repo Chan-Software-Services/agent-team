@@ -181,7 +181,7 @@ def iso_epoch:
   | (.d + "Z" | fromdateiso8601) - (if .z == "Z" then 0 else (.z | gsub(":"; "")) as $o
       | (($o[1:3] | tonumber) * 3600 + ($o[3:5] | tonumber) * 60) * (if $o[0:1] == "-" then -1 else 1 end) end);
 def is_number: type == "number" and isinfinite == false and isnan == false;
-# A time shown to Daniel: his day and time, in the zone of the jq process'"'"'s TZ, which the caller sets
+# A time shown to Daniel: their day and time, in the zone of the jq process'"'"'s TZ, which the caller sets
 # to Daniel'"'"'s zone (daniel_zone), with " UTC" after it when the caller'"'"'s DANIEL_ZONE_FALLBACK is set
 # (the zone could not be read).
 def clock: strflocaltime("%a %H:%M") + (if ($ENV.DANIEL_ZONE_FALLBACK // "") != "" then " UTC" else "" end);

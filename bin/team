@@ -22,6 +22,8 @@
 #   team check [--root <dir>] [--rule <id> | --write]
 #   team models --check [--file <path>] | resolve (--category <c> | --role <r> [--template <t>] [--load-check]) [--project <p>] [--path <p>] [--file <path>] | list [--json] [--project <p>] [--path <p>] [--file <path>] | templates
 #   team uptime [--json] | run
+#   team zone [--name | --json]
+#   team zone set <zone> [--machine <name>] [--from <message id>]
 #   team queue propose <id> --project <project> --summary <text> --body <file> [--kind <kind>] [--priority <1-4>] [--size S|M|L] [--path feature|bug|small|research] [--after <conditions>] [--waits <text>] [--from <tasks>] [--guarded <text>] [--alone yes|no] [--takes <ids>]
 #   team queue amend <id> [a field's option]... [--body <file>]
 #   team queue approve <id> (--message <message id> | --by coordinator --reason <text>) | drop <id> --reason <text>
@@ -45,7 +47,7 @@
 # binary), else the code checkout's target/release/team, built first when missing or stale
 # (team_cli_path, bin/lib/teamd.sh), with every argument as given and TEAM_HOME in its
 # environment, and TEAM_LIB, the checkout's bin/lib, from which team ask, team answer, team word
-# log, team inbox --post, team notice judge and team uptime run run ledger-push. team answers
+# log, team inbox --post, team notice judge and team uptime run run ledger-push, and team zone set runs records-push. team answers
 # --help, -h and --help=brief|full, with --json, itself, for every command; the launcher reads the
 # line only to let a help request through with no team home named.
 # team check reads the code checkout and no team home, so it too runs with none named.

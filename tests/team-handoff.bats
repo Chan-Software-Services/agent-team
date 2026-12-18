@@ -298,7 +298,7 @@ rm 81f08540"
   assert_equal "$(jq -r 'select(.event == "stowed") | .worktrees[0].head' "$BATS_TEST_TMPDIR/machines/laptop/team/ledger.jsonl")" "$head"
 }
 
-# Daniel's zone: the message's time is his wall time, and " UTC" follows it when zone.json is bad.
+# Daniel's zone: the message's time is their wall time, and " UTC" follows it when zone.json is bad.
 @test "the message's Released at time is the wall time in Daniel's zone, and the UTC time with UTC after it when zone.json is bad" {
   printf '{"zone": "Pacific/Kiritimati"}\n' >"$TEAM_HOME/zone.json"
   run_bin -0 team-handoff
