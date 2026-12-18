@@ -240,6 +240,9 @@ fn item_id(text: &str) -> bool {
             None => source_word(notice),
         };
     }
+    if let Some(todo) = text.strip_prefix("todo/") {
+        return todo_id(todo);
+    }
     let Some(request) = text.strip_prefix("request/") else {
         return false;
     };
@@ -251,10 +254,35 @@ fn item_id(text: &str) -> bool {
     }
 }
 
+fn todo_id(text: &str) -> bool {
+    let Some((time, key)) = text.split_once('-') else {
+        return false;
+    };
+    let bytes = time.as_bytes();
+    bytes.len() == 16
+        && bytes[8] == b'T'
+        && bytes[15] == b'Z'
+        && bytes[..8]
+            .iter()
+            .chain(&bytes[9..15])
+            .all(u8::is_ascii_digit)
+        && hex6(key)
+        && utc_second(&format!(
+            "{}-{}-{}T{}:{}:{}Z",
+            &time[..4],
+            &time[4..6],
+            &time[6..8],
+            &time[9..11],
+            &time[11..13],
+            &time[13..15]
+        ))
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum ItemKind {
     Request,
     Notice,
+    Todo,
 }
 
 impl ItemKind {
@@ -263,6 +291,7 @@ impl ItemKind {
         match self {
             ItemKind::Request => "request",
             ItemKind::Notice => "notice",
+            ItemKind::Todo => "todo",
         }
     }
 }
@@ -290,6 +319,8 @@ impl ItemId {
     pub fn kind(&self) -> ItemKind {
         if self.0.starts_with("notice/") {
             ItemKind::Notice
+        } else if self.0.starts_with("todo/") {
+            ItemKind::Todo
         } else {
             ItemKind::Request
         }
@@ -346,6 +377,12 @@ impl ActKey {
     #[must_use]
     pub fn answer(task: &TaskId, ask: &AskId, message: &DoorRef) -> ActKey {
         ActKey(format!("answered/{task}/{}/{ask}", message.id()))
+    }
+
+    #[must_use]
+    pub fn day(message: &DoorRef, verb: &str, args: &Value) -> ActKey {
+        let digest = sha256_hex(sorted(args).to_string().as_bytes());
+        ActKey(format!("day/{}/{verb}/{digest:.12}", message.id()))
     }
 
     #[must_use]
