@@ -10,7 +10,7 @@
 # The schedule is assistant/digest.json in the team home, {"times": ["HH:MM", ...]}: one to six
 # distinct wall times, 00:00 to 23:59, in any order, of Daniel's zone. The zone is not in the file:
 # it is Daniel's zone, read through daniel_zone_strict (sops/zone.md has its rules; a "zone" key
-# left in the file is ignored). When the zone cannot be read the digest refuses, naming team zone's
+# left in the file is read only while no zone.json exists). When the zone cannot be read the digest refuses, naming team zone's
 # own failure, and never runs on UTC. With no schedule file the digest is off. A file that breaks
 # a rule is one line on stderr, exit 1: "team-digest: assistant/digest.json: <field>: <why>", or
 # "...: not a JSON object"; an unreadable zone is "team-digest: team zone: <file>: <field>: <why>".

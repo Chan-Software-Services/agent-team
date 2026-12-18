@@ -9,7 +9,7 @@ The heartbeat's `digest` step runs `team-digest run` on the lease holder every r
 
 - The schedule is one records file in the team home, `assistant/digest.json`: `{"times": ["06:00", "12:00", "18:00"]}`.
 - With no such file the digest is off, and `team-digest next` says "the digest is off: no <team home>/assistant/digest.json".
-- The zone is Daniel's zone, read through `team zone`, never the machine's own; `sops/zone.md` has its rules and where Daniel changes it, and a `zone` key left in `assistant/digest.json` is ignored.
+- The zone is Daniel's zone, read through `team zone`, never the machine's own; `sops/zone.md` has its rules and where Daniel changes it, and a `zone` key left in `assistant/digest.json` is read only while no `zone.json` exists.
 - The times are one to six distinct wall times of that zone, `HH:MM` from 00:00 to 23:59, in any order.
 - A file that breaks a rule is one line, "team-digest: assistant/digest.json: <field>: <why>", and exit 1.
 - When Daniel's zone cannot be read, the digest refuses with one line naming `team zone`'s failure, "team-digest: team zone: zone.json: zone: <why>", and exit 1, and never runs on UTC (`sops/zone.md`).

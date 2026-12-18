@@ -365,7 +365,7 @@ ledger_push() {
 
 # Commit the records at <path>... (relative to the team home) alone as <message> and push the team
 # home's branch, as ledger_push does for the ledger, with <noun> naming what is not on origin yet
-# ("the ledger", "Daniel's zone") and <does> what a fenced machine or one that lost the lease
+# ("the ledger", "the zone") and <does> what a fenced machine or one that lost the lease
 # commits and pushes no <noun> of, in lease_refusal's words. It prints nothing on stdout and never
 # fails its caller; a failure is one line on stderr, "<script>: <noun> is not on origin yet
 # (<why>); the next checkpoint pushes it": records_push <noun> <does> <message> <path>...

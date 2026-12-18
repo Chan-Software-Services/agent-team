@@ -62,13 +62,12 @@ Each row was on the machine's zone before H372; the ticket is the one of T870 th
 
 Also following Daniel's zone:
 
-- `bin/team-digest` reads its zone from `daniel_zone`, no longer from `assistant/digest.json`, whose schema becomes `{"times": [...]}`; a `zone` key left there is ignored.
+- `bin/team-digest` reads its zone from `daniel_zone_strict`, no longer from `assistant/digest.json`, whose schema becomes `{"times": [...]}`; a `zone` key left there is read only as the bridge while no `zone.json` exists.
   It still picks the janitor's day file by the machine's date, since the janitor writes it by the machine's date.
 - The nightly suite's 01:00 to 03:59 window reads Daniel's zone (T870 Q5).
   Its night key, `nightly-suite/<date>.json`, is the date in Daniel's zone at the run's start, so a run and its record agree.
   This is the one day key that moves: a key in the machine's zone would name a night started at 01:00 in Daniel's zone by a date that can be the day before or after, so one night could take two keys or two nights one.
   Its retention cutoff counts back from the run's own night key by date arithmetic, so it follows the key with no change of its own.
-- The to-do day's date and the roll-over of the day list.
 
 ## What stays on the machine's zone
 
@@ -88,14 +87,14 @@ A clock or date text Daniel reads moves, whatever zone it names today.
 - Only the team's code reads these, so they keep the machine's zone: the janitor's, disk's and tmp's day files and their "today", the janitor's once-a-day step, the stacks' log directories, `team-resume`'s and `team-secrets`' stamps, and every log line.
 - `team-level tick`'s own line, "Resources: auto lowered the team to minor (30%) at 14:05: ...", stays on the machine's zone: the heartbeat logs it and posts it nowhere, and the digest makes its own text from the record in Daniel's zone.
 
-A session that compares a time the code shows (now in Daniel's zone) with its own `date` or a log line (the machine's zone) converts with `team zone --json`'s `offset`, in seconds east of UTC.
+A session that compares a time the code shows (now in Daniel's zone) with its own `date` or a log line (the machine's zone) converts with `team zone --json`'s `offset`, a signed `+HH:MM` text.
 
 ## Times a session writes
 
 No code makes these, so no code moves them, and each role prompt is held at its byte cap, so the rule lives here for a role change to cite later:
 
 - A time the coordinator tells Daniel (in an ask, a post or a thread) is in Daniel's zone.
-- A time the assistant tells Daniel in a reply is in Daniel's zone, from `team zone --json`'s `now` and `offset`; the assistant's `zone` and `day` skills say so.
+- A time the assistant tells Daniel in a reply is in Daniel's zone, from `team zone --json`'s `now` and `offset`.
 - The assistant's session is not launched with `TZ` set to Daniel's zone: every script it runs would inherit it and move the uses above that stay on the machine's zone (the janitor's day files, `team-digest`'s pick of them).
 
 ## The rule for a new time
@@ -106,7 +105,7 @@ No code makes these, so no code moves them, and each role prompt is held at its 
 
 ## How the zone changes
 
-- Daniel's message in Discord is the only authority; the assistant runs `team zone set <zone> --from <the message's id>` on it, and `teamd` reads the message back (Daniel's own, unedited, in `#assistant` or a thread under it, at most 24 hours old), validates the zone and writes `zone.json` atomically, keeping `machines` and dropping the digest's `zone`; the command commits and pushes it to the team home and prints `Daniel's zone: <old> -> <new>; now <ddd HH:MM> <new>`.
+- Daniel's word is the only authority: their message in Discord, which the assistant passes with `--from`, or their own command line; the assistant runs `team zone set <zone> --from <the message's id>` on it, and `teamd` reads the message back (Daniel's own, unedited, in `#assistant` or a thread under it, at most 24 hours old), validates the zone and writes `zone.json` atomically, keeping `machines` and dropping the digest's `zone`; the command commits and pushes it to the team home and prints `Daniel's zone: <old> -> <new>; now <ddd HH:MM> <new>`.
 - `team zone set <zone> --machine <name>` sets the zone a machine is meant to have and leaves Daniel's zone and the digest as they are; with no `zone.json` yet it writes nothing and exits 1.
 - Daniel at their own command line needs no `--from`; a work session, the coordinator and any other session are refused.
 - A change logs no ledger event: the file's git history is its record.
