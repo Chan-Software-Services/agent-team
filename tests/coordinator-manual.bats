@@ -676,6 +676,23 @@ $WORKER_INSTRUCTIONS"
   grep -qF '`team-handoff` moves the team off this machine' "$manual"
 }
 
+@test "the handoff skill posts the release text in #assistant too, in the thread that asked for the restart, read from the records before the release" {
+  local skill=$plugin/skills/handoff/SKILL.md post asking
+  post=$(grep -E '^6\. \*\*Post the final message\.\*\*' -A4 "$skill")
+  grep -qF 'in `#coordinator` word for word' <<<"$post"
+  grep -qF 'and in `#assistant` too' <<<"$post"
+  grep -qF 'in the thread that asked for the restart or handoff when the request came from one (step 3 found it), else at the bottom of `#assistant`' <<<"$post"
+  # The asking thread is read from the records, never typed from memory, and before the release.
+  asking=$(grep -E '^3\. \*\*Post\.\*\*' -A4 "$skill")
+  grep -qF '`daniel_channel` of the assistant'"'"'s open hand-off' <<<"$asking"
+  grep -qF '`team-assistant list --open --to coordinator`' <<<"$asking"
+  grep -qF 'a thread Daniel names or links in their own message in `#coordinator`' <<<"$asking"
+  grep -qF 'never one typed from memory' <<<"$asking"
+  # The same-machine case and the sops that repeat the post name the second place.
+  grep -qF 'and in `#assistant`' "$REPO_ROOT/sops/portability.md"
+  grep -qF '`#assistant`' <(grep -F 'posts "Released at ..."' "$REPO_ROOT/sops/drills.md")
+}
+
 @test "the resume skill holds the procedure in order: read, catch up on Discord, relaunch, log, post, clean up" {
   local skill=$plugin/skills/resume/SKILL.md steps
   steps=$(grep -oE '^[0-9]+\. \*\*[A-Za-z ]+\.\*\*' "$skill" | sed -E 's/^[0-9]+\. \*\*(.*)\.\*\*$/\1/' | paste -sd ,)

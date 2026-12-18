@@ -14,7 +14,7 @@ On Daniel's "shut down" (the PC goes down for a while and the team comes back on
 
 - Step 1 asks nothing about `team-resume --wait`, since no other machine takes the team: run `team-handoff --check` alone.
 - Step 5 runs `team-handoff --here`: the stacks are stopped, their data kept for the restart, instead of taken down.
-- Step 6's final post is still what it printed from `Released at`, whose first line now tells Daniel to run `team-resume` here after the restart.
+- Step 6's final post, in `#coordinator` and `#assistant` as in a move, is still what it printed from `Released at`, whose first line now tells Daniel to run `team-resume` here after the restart.
 
 Step 4 sends `ASSISTANT STOW` too, and waits for the assistant's answer as in a move, since `team-handoff --here` stops the assistant as well and the restart's `team-resume` starts it again from its stow note.
 
@@ -29,6 +29,8 @@ The level recorded in `level.jsonl` holds across the restart; `team-resume` then
    Exit 1 means this machine does not hold the lease, 75 that the lease is unconfirmed (GitHub unreachable, no `teamd` serving): tell Daniel the reason it printed and stop.
 2. **Stow yourself.** Follow the `stow` skill's walk through the conversation, so nothing you know lives only here.
 3. **Post.** In `#coordinator`: the handoff has started, and what is in flight (each open task, its phase and live workers, from `team-snapshot`).
+   Find the thread that asked for the restart or handoff now, from the records, before the release: the `daniel_channel` of the assistant's open hand-off that carried the request (`team-assistant list --open --to coordinator`, then `team-assistant show H<n>`), else a thread Daniel names or links in their own message in `#coordinator`, never one typed from memory.
+   With neither, the request came from no thread, and step 6 posts at the bottom of `#assistant`.
 4. **STOW the workers.** First run `team-stow --all --begin --cause handoff`, which logs each open task's `stowing`; then send `T<n> STOW` to each live worker, each ticket builder `T<n>-builder-NN` among them, and run nothing on each `paused` `stowed` report, which `teamd` has logged, never `team-next`, which would launch a fix round's builder here.
    Wait up to 10 minutes for every answer; a worker that has not answered by then is stopped by the handoff as it stands, before its checkpoint, which keeps its uncommitted work as `wip/<project>/T<n>` on the team home's origin for `team-resume` to apply on the other machine (untracked files that may hold a secret stay here, and the handoff names them).
    Name each one that did not answer in the final post.
@@ -41,7 +43,7 @@ The level recorded in `level.jsonl` holds across the restart; `team-resume` then
    A `teamd did not stop` line comes with exit 0, the lease released: post it with the rest, for Daniel to run the command it names before the machine shuts down.
    A failure stops it before the release with the reason: fix what it names (a diverged branch goes back to its builder's word, or Daniel's), then run `team-handoff` again, which picks up where it stopped.
    Exit 75: the lease is unconfirmed, another `team-handoff` runs or `team-stow` could not finish; clear what it names, then run it again.
-6. **Post the final message.** What `team-handoff` printed from `Released at` to its end goes in `#coordinator` word for word, with any worker that did not answer STOW.
+6. **Post the final message.** What `team-handoff` printed from `Released at` to its end goes in `#coordinator` word for word, with any worker that did not answer STOW, and in `#assistant` too, so the go to power off or restart reaches Daniel where they are talking: in the thread that asked for the restart or handoff when the request came from one (step 3 found it), else at the bottom of `#assistant`.
 7. **Retire.** Run `team-handoff --retire` right after the post, with nothing between, and end your turn: a few seconds later it stops and removes this session, and its Remote Control row with it.
    The other machine's wait starts its coordinator once it has taken the lease, and until this session stops, every worker there meets two sessions named `coordinator`.
    That coordinator's start asks for one `ListAgents` call, so a row of this session's still listed then is its `coordinator-twin` to raise.

@@ -175,7 +175,7 @@ The handoff and the steal need a second machine the team can run on.
   2. `team-doctor` on both machines shows no FAIL, and `team-drill status` on the PC is read for the record.
 - Out:
   3. On the second machine, Daniel runs `team-resume --wait` and waits for "this machine is ready".
-  4. Daniel says "hand off" to the coordinator on Discord; the `handoff` skill stows the workers, runs `team-handoff`, posts "Released at ..." and retires.
+  4. Daniel says "hand off" to the coordinator on Discord; the `handoff` skill stows the workers, runs `team-handoff`, posts "Released at ..." in `#coordinator` and `#assistant` and retires.
   5. The wait on the second machine ends: it pulls, applies the config, takes the lease, enables the heartbeat, re-homes each open worktree, writes its report and starts the coordinator, which Daniel pins.
   6. On Daniel's word, the coordinator there relaunches only the trivial task's builder and leaves the other tasks stowed.
   7. Check there: `team lease status` names the second machine at an epoch one higher; the resume report has no failure; the builder's resume brief names the handoff; the builder makes one commit and pushes it; a message of Daniel's in `#coordinator` is answered from there; the coordinator there lists no other session named `coordinator` in its `ListAgents`; `team-timers health` is healthy after one heartbeat (5 minutes).
