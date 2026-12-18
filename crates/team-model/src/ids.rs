@@ -258,24 +258,32 @@ fn todo_id(text: &str) -> bool {
     let Some((time, key)) = text.split_once('-') else {
         return false;
     };
-    let bytes = time.as_bytes();
-    bytes.len() == 16
-        && bytes[8] == b'T'
-        && bytes[15] == b'Z'
-        && bytes[..8]
-            .iter()
-            .chain(&bytes[9..15])
-            .all(u8::is_ascii_digit)
-        && hex6(key)
-        && utc_second(&format!(
-            "{}-{}-{}T{}:{}:{}Z",
-            &time[..4],
-            &time[4..6],
-            &time[6..8],
-            &time[9..11],
-            &time[11..13],
-            &time[13..15]
-        ))
+    let Some((date, clock)) = time.split_once('T') else {
+        return false;
+    };
+    let Some(clock) = clock.strip_suffix('Z') else {
+        return false;
+    };
+    let digits = |part: &str, len: usize| {
+        part.len() == len && part.bytes().all(|byte| byte.is_ascii_digit())
+    };
+    let part = |text: &str, from: usize, to: usize| text.get(from..to).map(str::to_owned);
+    if !digits(date, 8) || !digits(clock, 6) || !hex6(key) {
+        return false;
+    }
+    match (
+        part(date, 0, 4),
+        part(date, 4, 6),
+        part(date, 6, 8),
+        part(clock, 0, 2),
+        part(clock, 2, 4),
+        part(clock, 4, 6),
+    ) {
+        (Some(year), Some(month), Some(day), Some(hour), Some(minute), Some(second)) => {
+            utc_second(&format!("{year}-{month}-{day}T{hour}:{minute}:{second}Z"))
+        }
+        _ => false,
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
