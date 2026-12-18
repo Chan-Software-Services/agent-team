@@ -275,7 +275,7 @@ FOOT="-# Answer by number in #coordinator, or in the linked thread; the four wor
 @test "draft prints every section from its source, in order, for the period since the last 24 hours" {
   draft_views
   stub_reply team "**Waiting on you**
-- **1** T4 Four: ready to merge <https://github.com/owner/proj/pull/4> - unblocks 2 (1 task, 1 PR)
+- **1** T4 Four: ready to merge at abc1234 <https://github.com/owner/proj/pull/4> - unblocks 2 (1 task, 1 PR)
 - **3** T20 Cache design: topic under way <#2020> - unblocks 0
 $RANKED
 -# Owed you: T4 the reply"
@@ -302,7 +302,7 @@ $RANKED
   assert_equal "$output" "**Digest: overnight progress**, Wed 2026-11-25 06:00 Asia/Taipei
 
 **Waiting on you**
-- **1** T4 Four: ready to merge <https://github.com/owner/proj/pull/4>
+- **1** T4 Four: ready to merge at abc1234 <https://github.com/owner/proj/pull/4>
 - **3** T20 Cache design: topic under way <#2020>
 $RANKED
 -# Owed you: T4 the reply
@@ -362,7 +362,7 @@ https://discord.com/api/v10/channels/2121"
 @test "draft shows each item's unblocks at the before the night slot alone, when over 0, and the foot only when something waits" {
   draft_views
   stub_reply team "**Waiting on you**
-- **1** T4 Four: ready to merge <https://github.com/owner/proj/pull/4> - unblocks 2 (1 task, 1 PR)
+- **1** T4 Four: ready to merge at abc1234 <https://github.com/owner/proj/pull/4> - unblocks 2 (1 task, 1 PR)
 - **2** T5 keep: Keep (it) - unblocks 1 (1 task)
 - **3** Assistant: the thing - unblocks 0
 $RANKED"
@@ -371,7 +371,7 @@ $RANKED"
   assert_equal "$(sed -n 1,7p <<<"$output")" "**Digest: before the night**, Wed 2026-11-25 18:00 Asia/Taipei
 
 **Waiting on you**
-- **1** T4 Four: ready to merge <https://github.com/owner/proj/pull/4> - unblocks 2 (1 task, 1 PR)
+- **1** T4 Four: ready to merge at abc1234 <https://github.com/owner/proj/pull/4> - unblocks 2 (1 task, 1 PR)
 - **2** T5 keep: Keep (it) - unblocks 1 (1 task)
 - **3** Assistant: the thing
 $RANKED"
@@ -381,7 +381,7 @@ $RANKED"
   assert_equal "$(sed -n 1,7p <<<"$output")" "**Digest: check-in**, Wed 2026-11-25 12:00 Asia/Taipei
 
 **Waiting on you**
-- **1** T4 Four: ready to merge <https://github.com/owner/proj/pull/4>
+- **1** T4 Four: ready to merge at abc1234 <https://github.com/owner/proj/pull/4>
 - **2** T5 keep: Keep (it)
 - **3** Assistant: the thing
 $RANKED"

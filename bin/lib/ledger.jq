@@ -3013,7 +3013,8 @@ def blocked_on_counts:
 # withdrawn}. items, each with the key teamd's inbox numbers it by: the open asks ({key: "ask <task> <id>
 # <the asked's ts>", kind: "ask", task, title, id, text (its first line), thread (the task's
 # conversation's id when it was asked), message (the question's message id)}), then the PRs ready to
-# merge ({key: "pr <url, its trailing slash dropped>", kind: "pr", task, title, url}), as
+# merge ({key: "pr <url, its trailing slash dropped>", kind: "pr", task, title, url, head: the
+# PR's latest logged head (pr_heads'), null when none}), as
 # merge_ready_prs has them over $own (own_projects' {projects, listed, app}, or null),
 # then the interviews under way ({key: "interview <task> <thread>", kind: "interview", task, title,
 # thread}, and topic: true for a topic's, its thread while the topic is open, which holds no task),
@@ -3054,6 +3055,7 @@ def inbox_items($own; $tickets):
       + [.[] | . as $t | .events as $events | $events | merge_ready_prs($withdrawals; $own)[] | .url
         | rtrimstr("/") as $url
         | {key: "pr \($url)", kind: "pr", task: $t.task, title: $t.title, url: .,
+           head: ($events | pr_heads($url) | last | .head),
            since: ([$events[] | select(.event == "pr" and (.url | strings | rtrimstr("/")) == $url) | .ts] | first),
            unblocks: unblocks($t.task; true; 1)}]
       + [.[] | select(.events | interview_under_way and (qc_walk.thread != "interview"))
@@ -3092,7 +3094,9 @@ def digest_waiting($unblocks):
 # withdrawals, each {key, rule, item, task, text, link, since, unblocks, name}. text and link are
 # the words of the item's line in waiting.md (in guild $guild, null when unknown), split at the link
 # it shows in <>, without the number, what the answer unblocks or the line's "-# "; item is the
-# request's id, and name the words team inbox --item prints for the item.
+# request's id, and name the words team inbox --item prints for the item. A PR's text ends "ready to
+# merge at <head7>" and its name "pr <task> <url> at <head7>", the first 7 characters of the head the
+# list asks on, so a word binds to the head it showed (neither says it for a PR with no head).
 def inbox_candidates($own; $tickets; $guild):
   def named: .task + if .title == null then "" else " \(.title | clip(80))" end;
   def zero: {tasks: 0, tickets: 0, prs: 0};
@@ -3106,7 +3110,7 @@ def inbox_candidates($own; $tickets; $guild):
           else "request/\($rule)/\(.task)/\(.thread)" end),
         task,
         text: (if .kind == "ask" then "\(.task) \(.id): \(.text | clip(150))"
-          elif .kind == "pr" then "\(named): ready to merge"
+          elif .kind == "pr" then "\(named): ready to merge" + (if .head == null then "" else " at \(.head[:7])" end)
           elif .kind == "walk" then "\(named): walk under way"
           else "\(named): \($rule) under way" end),
         link: (if .kind == "ask" then
@@ -3118,7 +3122,7 @@ def inbox_candidates($own; $tickets; $guild):
           else "#\(.thread)" end),
         since, unblocks: (zero + .unblocks),
         name: (if .kind == "ask" then "ask \(.task) \(.id)"
-          elif .kind == "pr" then "pr \(.task) \(.url)"
+          elif .kind == "pr" then "pr \(.task) \(.url)" + (if .head == null then "" else " at \(.head[:7])" end)
           elif .kind == "walk" then "walk \(.task)" + if .thread == null then "" else " \(.thread)" end
           else "\(.kind) \(.task) \(.thread)" end)}]
   + [.withdrawn[]

@@ -7,10 +7,11 @@
 # "withdrawal T<n> <ts>"); rule ask, merge-ready, interview, topic, walk or withdrawal; item the
 # request's id (request/T<n>/<id>/<asked's ts>, request/pr/<url>,
 # request/interview|topic/T<n>/<thread>, request/walk/T<n>/<start>), null for a withdrawal; text
-# the line's words before its link; link what the line shows in <>, or null; since when it began;
+# the line's words before its link (a PR's end "ready to merge at <head7>", the head it asks on);
+# link what the line shows in <>, or null; since when it began;
 # unblocks {tasks, tickets, prs}, as the inbox counts them, with team-tickets run once per task;
-# name the words team inbox --item prints for it, null for a withdrawal. inbox_candidates in
-# bin/lib/ledger.jq reads them from the ledger.
+# name the words team inbox --item prints for it ("pr T<n> <url> at <head7>" for a PR), null for a
+# withdrawal. inbox_candidates in bin/lib/ledger.jq reads them from the ledger.
 # teamd runs it, with TEAM_HOME set and bounded at 60 seconds, at its start, at each heartbeat
 # mark, after an append of a kind below (once 30 seconds have passed since its last background run),
 # and at once when a client asks for the inbox after such an append or before it has answered once;

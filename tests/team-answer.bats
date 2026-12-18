@@ -553,7 +553,7 @@ TABLE
   cp "$TEAM_HOME/ledger.jsonl" "$BATS_TEST_TMPDIR/ledger"
   message "$COORDINATOR" 1564000000000000010 757 "2 yes, 4 yes, $ours_n yes, $theirs_n yes"
   run_bin -1 --separate-stderr team answer --item 2 1564000000000000010
-  assert_equal "$stderr" "item 2 is T9's PR https://github.com/o/r/pull/9, which Daniel's word merges: on a merge word, log team-log T9 merge-approved url=https://github.com/o/r/pull/9 message=1564000000000000010 head=<the full sha you asked on>, then run team-merge T9"
+  assert_equal "$stderr" "item 2 is T9's PR https://github.com/o/r/pull/9, which Daniel's word merges: on a merge word, log team-log T9 merge-approved url=https://github.com/o/r/pull/9 message=1564000000000000010 head=9999999 item=2, then run team-merge T9"
   run_bin -1 --separate-stderr team answer --item 4 1564000000000000010
   assert_equal "$stderr" "item 4 is T10's interview, which Daniel answers in <#1010>; nothing is logged"
   run_bin -1 --separate-stderr team answer --item "$ours_n" 1564000000000000010
