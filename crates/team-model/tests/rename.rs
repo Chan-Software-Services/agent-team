@@ -209,9 +209,6 @@ fn each_field_version_1_types_as_an_id_is_a_door_reference_in_its_new_name() {
     }
 }
 
-// Kinds added after version 2 began with a door reference in message or channel and none of the
-// teamd-only kinds' footing (merge-delegated is teamd's word, merge-delegation-withdrawn team-log's
-// and team-merge's), so no line of one is ever at version 0 or 1.
 const ADDED_AT_VERSION_2: &[&str] = &["merge-delegated", "merge-delegation-withdrawn"];
 
 #[test]
