@@ -551,6 +551,7 @@ The assistant is a conversation session; it starts researchers, never planners o
 On Daniel's word it starts a topic session for a long design or research conversation (H175).
 The digest is posted three times a day from the records, and a ping is kept for what needs Daniel's answer and for real alerts (H176).
 The digest's schedule is the clock port's ([Ports and adapters](#ports-and-adapters)).
+`teamd` posts the inbox's list in `#coordinator` itself at most once an hour, when a PR ready to merge at a head the last list there did not show has joined it, on the machine that holds the lease (T938 Q1).
 
 Handoff between machines is a hard requirement, and macOS is a host (H1 d1).
 The lease's machine and decision table are `team_model::lease`, and `team-core`'s lease module, the writer and the fence run them; `team_model::lease::State` is read by the API's wire and the writer, and only tests read `Status`, with `Holding` and `TABLE`, so each command reads the lease record's own fields.
@@ -1788,5 +1789,6 @@ An id is a hand-off or a task of the team home, with the answer's own label wher
 | T812 spec | An image leaves a fetch's sandbox as raw pixels, and the dependency `png` | - | [ADR 2026-12-14-an-image-leaves-a-fetchs-sandbox-as-raw-pixels](adr/2026-12-14-an-image-leaves-a-fetchs-sandbox-as-raw-pixels.md) |
 | T815 | The workspace's lints deny every panic they can see outside a test, indexing, slicing and `unreachable!` included, and a release build panics on an arithmetic overflow | - | [Crates and their rules](#crates-and-their-rules) |
 | T830 Q1 | The consultant's definition and the consult skill are code, under `claude/`, which `team-config apply` installs with `models.toml`'s model | - | [ADR 2026-12-15-a-recommendation-reaches-daniel-only-with-a-consult](adr/2026-12-15-a-recommendation-reaches-daniel-only-with-a-consult.md) |
+| T938 Q1 | `teamd` posts the inbox's list in `#coordinator` itself at most once an hour, when a PR ready to merge at a head the last list there did not show has joined it | - | [The engine and its processes](#the-engine-and-its-processes) |
 
 <!-- /data: decisions -->
