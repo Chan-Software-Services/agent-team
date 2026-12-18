@@ -684,8 +684,8 @@ $WORKER_INSTRUCTIONS"
   grep -qF 'in the thread that asked for the restart or handoff when the request came from one (step 3 found it), else at the bottom of `#assistant`' <<<"$post"
   # The asking thread is read from the records, never typed from memory, and before the release.
   asking=$(grep -E '^3\. \*\*Post\.\*\*' -A4 "$skill")
-  grep -qF '`daniel_channel` of the assistant'"'"'s open hand-off' <<<"$asking"
-  grep -qF '`team-assistant list --open --to coordinator`' <<<"$asking"
+  grep -qF 'answered or not' <<<"$asking"
+  grep -qF '`team-assistant list --to coordinator --channel`' <<<"$asking"
   grep -qF 'a thread Daniel names or links in their own message in `#coordinator`' <<<"$asking"
   grep -qF 'never one typed from memory' <<<"$asking"
   # The same-machine case and the sops that repeat the post name the second place.

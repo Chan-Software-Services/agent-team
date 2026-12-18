@@ -576,6 +576,30 @@ H3 note assistant->coordinator 2026-11-14T10:02:00Z open"
   assert_contains "$output" "usage: team-assistant"
 }
 
+@test "list --channel prints the thread of the latest hand-off to the coordinator that names one, answered or not" {
+  mkdir -p "$TEAM_HOME/assistant"
+  # No log, and a log with no hand-off naming a thread: nothing.
+  run_bin -0 team-assistant list --to coordinator --channel
+  assert_equal "$output" ""
+  printf '%s\n' '{"ts":"2026-11-14T10:00:00Z","id":"H1","event":"sent","kind":"note","from":"assistant","to":"coordinator"}' \
+    >"$TEAM_HOME/assistant/handoffs.jsonl"
+  run_bin -0 team-assistant list --to coordinator --channel
+  assert_equal "$output" ""
+  # A note naming thread 222, already answered, is still found; a later one to the assistant is not
+  # chosen, and an earlier thread loses to a later one.
+  printf '%s\n' '{"ts":"2026-11-14T10:01:00Z","id":"H2","event":"sent","kind":"note","from":"assistant","to":"coordinator","daniel_message":"110","daniel_channel":"221"}' \
+    '{"ts":"2026-11-14T10:02:00Z","id":"H3","event":"sent","kind":"note","from":"assistant","to":"coordinator","daniel_message":"111","daniel_channel":"222"}' \
+    '{"ts":"2026-11-14T10:03:00Z","id":"H3","event":"answered","by":"coordinator"}' \
+    '{"ts":"2026-11-14T10:04:00Z","id":"H4","event":"sent","kind":"walkthrough","from":"coordinator","to":"assistant","daniel_message":"112","daniel_channel":"333"}' \
+    >>"$TEAM_HOME/assistant/handoffs.jsonl"
+  run_bin -0 team-assistant list --open --to coordinator --channel
+  assert_equal "$output" "221"
+  run_bin -0 team-assistant list --to coordinator --channel
+  assert_equal "$output" "222"
+  run_bin -2 team-assistant list --json --channel
+  assert_contains "$output" "usage: team-assistant"
+}
+
 # The stub Discord's calls that open a thread, as "<path> <body>", one per line.
 opens() {
   [[ ! -e $DISCORD_STUB_DIR/calls.jsonl ]] ||
