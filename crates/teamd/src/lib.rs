@@ -27,3 +27,4 @@ pub mod uptime;
 pub mod watch;
 pub mod watchdog;
 pub mod words;
+pub mod zone;

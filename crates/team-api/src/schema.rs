@@ -23,7 +23,8 @@ use crate::wire::{
     PostInboxAnswer, PostInboxRequest, PostRequest, QueueAmendRequest, QueueAnswer,
     QueueApproveRequest, QueueChangeAnswer, QueueDropRequest, QueueProposeRequest, QueueSetRequest,
     QueueTakeRequest, ReadWordAnswer, ReadWordRequest, ReportShowAnswer, SessionsAnswer, Status,
-    StreamFrame, UptakeAnswer, UptakeQuery, UptimeRunAnswer, UptimeStatusAnswer,
+    StreamFrame, UptakeAnswer, UptakeQuery, UptimeRunAnswer, UptimeStatusAnswer, ZoneSetAnswer,
+    ZoneSetRequest,
 };
 
 pub const SCHEMA_FILE: &str = "crates/team-api/api-v1.schema.json";
@@ -296,6 +297,10 @@ fn types(verb: Verb, generator: &mut SchemaGenerator) -> (Option<Value>, Option<
         Verb::MemoryTicket => (
             Some(generator.subschema_for::<MemoryTicketRequest>().to_value()),
             Some(generator.subschema_for::<MemoryTicketAnswer>().to_value()),
+        ),
+        Verb::ZoneSet => (
+            Some(generator.subschema_for::<ZoneSetRequest>().to_value()),
+            Some(generator.subschema_for::<ZoneSetAnswer>().to_value()),
         ),
     }
 }

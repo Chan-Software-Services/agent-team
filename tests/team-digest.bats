@@ -1,6 +1,6 @@
 #!/usr/bin/env bats
-# team-digest: the posted digest's schedule, read from the team home's assistant/digest.json, and
-# its next slots in the schedule's zone and in UTC, whatever the machine's own zone; its draft, from
+# team-digest: the posted digest's times, read from the team home's assistant/digest.json, and
+# its next slots in Daniel's zone (zone.json) and in UTC, whatever the machine's own zone; its draft, from
 # each source stubbed; and its run, which posts each slot's digest once through the real team inbox
 # --post --assistant, through the test's door to the stub Discord (discord_stub).
 
@@ -17,9 +17,10 @@ setup() {
   export TEAM_DIGEST_NOW=1795530900
 }
 
-# Write the schedule: a zone and the times, as a JSON list's insides: write_schedule <zone> <times>
+# Write Daniel's zone and the schedule's times, as a JSON list's insides: write_schedule <zone> <times>
 write_schedule() {
-  printf '{"zone": "%s", "times": [%s]}\n' "$1" "$2" >"$schedule"
+  printf '{"zone": "%s"}\n' "$1" >"$TEAM_HOME/zone.json"
+  printf '{"times": [%s]}\n' "$2" >"$schedule"
 }
 
 @test "--help names next, draft and run, the posted digest and the clock seam TEAM_DIGEST_NOW" {
@@ -135,17 +136,6 @@ write_schedule() {
     assert_equal "$status" 1
     assert_equal "$output" "team-digest: assistant/digest.json: $1"
   }
-  write_schedule Mars/Olympus '"06:00"'
-  check 'zone: "Mars/Olympus" has no zoneinfo file /usr/share/zoneinfo/Mars/Olympus'
-  write_schedule Asia '"06:00"'
-  check 'zone: "Asia" has no zoneinfo file /usr/share/zoneinfo/Asia'
-  local zone
-  for zone in ../../../etc/passwd 'Asia/Taipei;id' 'Asia Taipei' '+08:00' ''; do
-    write_schedule "$zone" '"06:00"'
-    check "zone: \"$zone\" is no zone name: an IANA name holds only letters, digits, _, -, + and /"
-  done
-  echo '{"times": ["06:00"]}' >"$schedule"
-  check 'zone: missing or not a string'
   write_schedule Asia/Taipei '"6:00"'
   check 'times: "6:00" is no time: a time is HH:MM from 00:00 to 23:59'
   write_schedule Asia/Taipei '"06:00", "24:00"'
@@ -158,12 +148,87 @@ write_schedule() {
   check 'times: 0 times, and the list takes 1 to 6'
   write_schedule Asia/Taipei '"01:00", "02:00", "03:00", "04:00", "05:00", "06:00", "07:00"'
   check 'times: 7 times, and the list takes 1 to 6'
-  echo '{"zone": "Asia/Taipei", "times": "06:00"}' >"$schedule"
+  echo '{"times": "06:00"}' >"$schedule"
+  check 'times: missing or not a list'
+  echo '{"zone": "Asia/Taipei"}' >"$schedule"
   check 'times: missing or not a list'
   echo 'zone: Asia/Taipei' >"$schedule"
   check 'not a JSON object'
   echo '[]' >"$schedule"
   check 'not a JSON object'
+}
+
+@test "the digest's zone is Daniel's zone: a zone.json that breaks a rule refuses, naming team zone's line" {
+  local zone
+  write_schedule Asia/Taipei '"06:00"'
+  for zone in Mars/Olympus Asia 'Asia/Taipei;id' 'Asia Taipei' '+08:00' ''; do
+    printf '{"zone": "%s"}\n' "$zone" >"$TEAM_HOME/zone.json"
+    run_bin team-digest next
+    assert_equal "$status" 1
+    assert_equal "$output" "team-digest: team zone: zone.json: zone: \"$zone\" is not an IANA zone name (letters, digits, _, -, + and / only, one the zone database knows, as Asia/Taipei)"
+  done
+  echo '{"machines": {}}' >"$TEAM_HOME/zone.json"
+  run_bin team-digest next
+  assert_equal "$status" 1
+  assert_equal "$output" "team-digest: team zone: zone.json: zone: missing, Daniel's zone is one IANA name"
+  echo 'not json' >"$TEAM_HOME/zone.json"
+  run_bin team-digest draft
+  assert_equal "$status" 1
+  assert_contains "$output" "team-digest: team zone: zone.json: file: not JSON"
+  run_bin team-digest run
+  assert_equal "$status" 1
+  assert_contains "$output" "team-digest: team zone: zone.json: file: not JSON"
+}
+
+@test "an old team with no zone command refuses the digest naming its failure, and never runs on UTC" {
+  write_schedule Asia/Taipei '"06:00"'
+  local stub
+  stub=$(shared old-team <<'EOF'
+#!/usr/bin/env bash
+echo "error: unrecognized subcommand 'zone'" >&2
+exit 2
+EOF
+  )
+  TEAM_CLI=$stub run_bin team-digest next
+  assert_equal "$status" 1
+  assert_equal "$output" "team-digest: team zone: error: unrecognized subcommand 'zone'"
+  TEAM_CLI=$stub run_bin team-digest run
+  assert_equal "$status" 1
+  assert_contains "$output" "team-digest: team zone: error: unrecognized subcommand 'zone'"
+  [[ ! -e $TEAM_HOME/assistant/digest-posted ]]
+}
+
+@test "zone.json sets the zone and digest.json's zone, if any, is ignored" {
+  echo '{"zone": "America/New_York", "times": ["06:00"]}' >"$schedule"
+  echo '{"zone": "Asia/Taipei"}' >"$TEAM_HOME/zone.json"
+  run_bin team-digest next
+  assert_equal "$status" 0
+  assert_contains "$output" "2026-11-25 06:00 Asia/Taipei = 2026-11-24 22:00 UTC"
+}
+
+@test "with no zone.json, digest.json's zone is read as before (the bridge)" {
+  echo '{"zone": "Asia/Taipei", "times": ["06:00"]}' >"$schedule"
+  run_bin team-digest next
+  assert_equal "$status" 0
+  assert_contains "$output" "2026-11-25 06:00 Asia/Taipei = 2026-11-24 22:00 UTC"
+}
+
+@test "with no zone.json, a digest.json zone that breaks a rule is still refused" {
+  echo '{"zone": "Mars/Olympus", "times": ["06:00"]}' >"$schedule"
+  run_bin team-digest next
+  assert_equal "$status" 1
+  assert_contains "$output" "team-digest: team zone: assistant/digest.json: zone: \"Mars/Olympus\" is not an IANA zone name"
+}
+
+@test "a digest.json of times alone is valid, and one with no times is still refused" {
+  echo '{"zone": "Asia/Taipei"}' >"$TEAM_HOME/zone.json"
+  echo '{"times": ["06:00", "18:30"]}' >"$schedule"
+  run_bin team-digest next
+  assert_equal "$status" 0
+  echo '{}' >"$schedule"
+  run_bin team-digest next
+  assert_equal "$status" 1
+  assert_equal "$output" "team-digest: assistant/digest.json: times: missing or not a list"
 }
 
 @test "TEAM_DIGEST_NOW must be seconds since the epoch, and a subcommand is needed" {

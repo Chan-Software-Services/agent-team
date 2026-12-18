@@ -27,6 +27,7 @@ mod status;
 mod uptake;
 mod uptime;
 mod word;
+mod zone;
 
 use std::ffi::OsString;
 use std::io::{self, Read, Write};
@@ -425,6 +426,20 @@ enum Group {
             allow_hyphen_values = true,
             trailing_var_arg = true,
             help = "--check, resolve, list or templates, with their options"
+        )]
+        words: Vec<OsString>,
+    },
+    #[command(
+        about = "Show or set Daniel's zone, the one time zone every time shown to Daniel is in: zone.json in the team home.",
+        after_long_help = zone::HELP
+    )]
+    Zone {
+        #[arg(
+            value_name = "ARGUMENTS",
+            num_args = 0..,
+            allow_hyphen_values = true,
+            trailing_var_arg = true,
+            help = "[--name | --json] or set <zone> [--machine <name>] [--from <message id>]"
         )]
         words: Vec<OsString>,
     },
@@ -1370,6 +1385,12 @@ fn run(
         }
         Group::Project { words } => Ok(project::run(&env.project, || platform(os), &words, out)),
         Group::Models { words } => Ok(models::run(&env.models, || platform(os), &words, out)),
+        Group::Zone { words } => Ok(zone::run(
+            || platform(os),
+            &team_clock::SystemClock,
+            &words,
+            out,
+        )),
         Group::Check { words } => Ok(check::run(&env.check, || shared_platform(os), &words, out)),
         Group::Fetch(asked) => Ok(fetch::run(platform(os)?.as_ref(), &env.fetch, &asked, out)?),
         Group::FetchInside { program } => Ok(fetch::inside(program)?),
@@ -1588,6 +1609,7 @@ mod tests {
                 &["team", "project"],
                 &["team", "check"],
                 &["team", "models"],
+                &["team", "zone"],
             ]
             .map(|path| path
                 .iter()

@@ -298,6 +298,21 @@ rm 81f08540"
   assert_equal "$(jq -r 'select(.event == "stowed") | .worktrees[0].head' "$BATS_TEST_TMPDIR/machines/laptop/team/ledger.jsonl")" "$head"
 }
 
+# Daniel's zone: the message's time is their wall time, and " UTC" follows it when zone.json is bad.
+@test "the message's Released at time is the wall time in Daniel's zone, and the UTC time with UTC after it when zone.json is bad" {
+  printf '{"zone": "Pacific/Kiritimati"}\n' >"$TEAM_HOME/zone.json"
+  run_bin -0 team-handoff
+  local written
+  written=$(jq -r .written_at "$HOME/.local/state/agent-team/lease.json")
+  assert_equal "${lines[-3]}" "Released at $(TZ=Pacific/Kiritimati date -d "$written" +%H:%M) from home-pc. The \`team-resume --wait\` started on the other machine takes the team now; with none running there, run \`team-resume\` there."
+  # The zone's time is not the machine's (UTC).
+  [[ $(TZ=Pacific/Kiritimati date -d "$written" +%H:%M) != "$(date -u -d "$written" +%H:%M)" ]]
+
+  printf 'not json\n' >"$TEAM_HOME/zone.json"
+  run_bin -0 team-handoff
+  assert_equal "${lines[-3]}" "Released at $(date -u -d "$written" +%H:%M) UTC from home-pc. The \`team-resume --wait\` started on the other machine takes the team now; with none running there, run \`team-resume\` there."
+}
+
 @test "a handoff's release leaves the lease released with the anchor of the handoff's commit" {
   local commit lines
   run_bin -0 --separate-stderr team-handoff

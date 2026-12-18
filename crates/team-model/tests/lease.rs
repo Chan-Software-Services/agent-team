@@ -8,6 +8,7 @@
 
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
+use std::sync::LazyLock;
 
 use proptest::prelude::*;
 use serde_json::{Value, json};
@@ -20,6 +21,9 @@ use team_model::lease::{
     accept_ledger_ask, anchor, append_refusal, decide, fence_verdict, observe, release, renew,
     steal, steal_accepting, table_row, take,
 };
+use team_model::zone::Shown;
+
+static PARIS: LazyLock<Shown> = LazyLock::new(|| Shown::named("Europe/Paris").expect("a zone"));
 
 const ME: &str = "box";
 const OTHER: &str = "mac";
@@ -1383,7 +1387,7 @@ fn judge(fixture: &Fixture, role: Role, call: Call<'_>) -> Judged {
         record: &fixture.record,
         probe: &fixture.probe,
         now: fixture.now,
-        utc_offset: 3600,
+        zone: &PARIS,
     };
     fence_verdict(&input, role, call)
 }
@@ -1813,7 +1817,7 @@ fn input(fixture: &Fixture) -> FenceInput<'_> {
         record: &fixture.record,
         probe: &fixture.probe,
         now: fixture.now,
-        utc_offset: 3600,
+        zone: &PARIS,
     }
 }
 
@@ -2061,4 +2065,41 @@ fn a_machine_with_no_lease_record_appends_until_its_probe_has_seen_a_lease() {
             );
         }
     }
+}
+
+#[test]
+fn a_clock_is_the_zones_wall_time_at_that_instant() {
+    let kiritimati = Shown::named("Pacific/Kiritimati").expect("a zone");
+    let at = time("2026-12-04T09:41:00Z");
+    assert_eq!(at.clock(&kiritimati), "23:41");
+    assert_eq!(at.clock(&Shown::utc()), "09:41");
+    assert_eq!(at.clock(&Shown::fallback()), "09:41 UTC");
+}
+
+#[test]
+fn a_clock_across_a_daylight_saving_change_uses_the_offset_at_its_instant() {
+    let paris = Shown::named("Europe/Paris").expect("a zone");
+    assert_eq!(time("2026-03-29T00:30:00Z").clock(&paris), "01:30");
+    assert_eq!(time("2026-03-29T01:30:00Z").clock(&paris), "03:30");
+    assert_eq!(time("2026-10-25T00:30:00Z").clock(&paris), "02:30");
+    assert_eq!(time("2026-10-25T01:30:00Z").clock(&paris), "02:30");
+}
+
+#[test]
+fn an_offline_hold_names_its_time_in_the_zone_given() {
+    let fixture = offline();
+    let word = |zone: &Shown| {
+        let input = FenceInput {
+            zone,
+            ..input(&fixture)
+        };
+        let judged = fence_verdict(&input, Role::Worker, Call::Bash(&[Act::Gh]));
+        refused(&judged).1
+    };
+    let kiritimati = Shown::named("Pacific/Kiritimati").expect("a zone");
+    assert_eq!(word(&kiritimati), HOLDING.replace("10:41", "23:41"));
+    assert_eq!(
+        word(&Shown::fallback()),
+        HOLDING.replace("10:41", "09:41 UTC")
+    );
 }
