@@ -795,3 +795,14 @@ fn a_digest_notice_takes_each_judgings_text_through_an_item_surfaced_in_the_dige
         (State::Open, "/tmp on m1 is 61% full", None)
     );
 }
+
+#[test]
+fn an_open_to_do_is_not_a_standing_notice() {
+    let held = replayed(
+        &[json!({"ts": TAKEN, "task": "team", "event": "item-opened",
+        "item": "todo/20261209T080000Z-a1b2c3", "kind": "todo", "owes": "daniel", "waits": "daniel",
+        "text": "pay the bill", "where": "https://discord.com/channels/1/2/3",
+        "since": "2026-12-09"})],
+    );
+    assert!(held.is_empty(), "{held:?}");
+}
