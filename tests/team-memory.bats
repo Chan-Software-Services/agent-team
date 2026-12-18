@@ -110,6 +110,59 @@ agent-team-t1-memory-archived-one proposed fact agent-team: read from the archiv
   assert_contains "$output" "$FACT_ID approved fact agent-team: count effects from claim to settle, filed memory/agent-team/drain-at-the-claim.md"
 }
 
+# A project's directory with the topic notes ci and tests, and the index that links them.
+keep_topics() {
+  local dir=$TEAM_HOME/memory/agent-team topic
+  mkdir -p "$dir"
+  for topic in ci tests; do
+    printf -- '---\nname: topic-%s\ndescription: "%s: an area"\nmetadata:\n  type: reference\n---\n' \
+      "$topic" "$topic" >"$dir/topic-$topic.md"
+  done
+  printf -- '- [ci: an area](topic-ci.md)\n- [tests: an area](topic-tests.md)\n' >"$dir/MEMORY.md"
+}
+
+@test "approve --topic files the line in the topic note and leaves MEMORY.md as it was" {
+  run_bin -0 team memory collect T1 --file "agent-team:$memories"
+  keep_topics
+  index=$(cat "$TEAM_HOME/memory/agent-team/MEMORY.md")
+
+  run_bin -0 team memory approve "$FACT_ID" --topic ci
+  assert_equal "$output" "filed memory/agent-team/drain-at-the-claim.md"
+  assert_equal "$(cat "$TEAM_HOME/memory/agent-team/drain-at-the-claim.md")" "$FACT"
+  assert_equal "$(tail -n 1 "$TEAM_HOME/memory/agent-team/topic-ci.md")" \
+    "- [count effects from claim to settle](drain-at-the-claim.md)"
+  assert_equal "$(grep -c drain-at-the-claim "$TEAM_HOME/memory/agent-team/topic-tests.md" || true)" "0"
+  assert_equal "$(cat "$TEAM_HOME/memory/agent-team/MEMORY.md")" "$index"
+  [[ -z $(ls -A "$TEAM_HOME/.scratch/memory-filing") ]]
+
+  run_bin -0 team memory drop "$FACT_ID" --reason "it was wrong"
+  assert_equal "$(grep -c drain-at-the-claim "$TEAM_HOME/memory/agent-team/topic-ci.md" || true)" "0"
+}
+
+@test "approve on a project that keeps topic notes is refused with no topic, an unknown one or both flags, logging nothing" {
+  run_bin -0 team memory collect T1 --file "agent-team:$memories"
+  keep_topics
+
+  run_bin -1 --separate-stderr team memory approve "$FACT_ID"
+  assert_contains "$stderr" "agent-team keeps topic notes: file $FACT_ID with --topic <name> (ci, tests), or with --standalone for a line in MEMORY.md"
+  run_bin -1 --separate-stderr team memory approve "$FACT_ID" --topic nope
+  assert_contains "$stderr" "memory/agent-team/topic-nope.md is no topic note; its topics are ci, tests"
+  run_bin -1 --separate-stderr team memory approve "$FACT_ID" --topic ci --standalone
+  assert_contains "$stderr" "--topic and --standalone are exclusive"
+  assert_equal "$(logged proposal-approved)" ""
+  [[ ! -e $TEAM_HOME/memory/agent-team/drain-at-the-claim.md ]]
+  [[ ! -e $TEAM_HOME/.scratch/memory-filing ]] || [[ -z $(ls -A "$TEAM_HOME/.scratch/memory-filing") ]]
+
+  run_bin -0 team memory approve "$FACT_ID" --standalone
+  assert_contains "$(cat "$TEAM_HOME/memory/agent-team/MEMORY.md")" "(drain-at-the-claim.md) - A handler cut"
+}
+
+@test "approve --help gives --topic and --standalone" {
+  run_bin -0 team memory approve --help
+  assert_contains "$output" "--topic <NAME>"
+  assert_contains "$output" "--standalone"
+}
+
 @test "a memory the content scan refuses is neither approved nor filed" {
   printf -- '---\nname: leaky\ndescription: a token\n---\n\nThe token is %s.\n' "$(secret_for github-token)" \
     >"$BATS_TEST_TMPDIR/leaky.md"
@@ -168,10 +221,84 @@ removed memory/agent-team/drain-at-the-claim.md"
   assert_equal "$(grep -c drain-at-the-claim "$TEAM_HOME/memory/agent-team/MEMORY.md")" "1"
 }
 
+@test "regroup --print-map, edited to move a memory to a new topic and applied with --map, gives the expected note and index; --dry-run writes nothing" {
+  dir=$TEAM_HOME/memory/agent-team
+  mkdir -p "$dir"
+  for name in one two three; do
+    printf -- '---\nname: %s\ndescription: the %s fact\n---\n\nBody of %s.\n' "$name" "$name" "$name" >"$dir/$name.md"
+  done
+  printf -- '- [the one fact](one.md)\n- [the two fact](two.md)\n- [the three fact](three.md)\n' >"$dir/MEMORY.md"
+
+  run_bin -0 --separate-stderr team memory regroup agent-team --print-map
+  assert_equal "$output" "one	index
+two	index
+three	index
+# reached by no index line:"
+  map=$BATS_TEST_TMPDIR/map.tsv
+  printf 'topic\tarea\tOne area\ntopic\tother\tAnother area\n' >"$map"
+  printf 'one\tarea\ntwo\tother\nthree\tretire\tits fact has ended\n' >>"$map"
+  before=$(cd "$dir" && cat -- *.md)
+
+  run_bin -0 team memory regroup agent-team --map "$map" --dry-run
+  assert_equal "$output" "dry run: nothing written
+topic-area.md: 1 memories, 103 bytes
+topic-other.md: 1 memories, 108 bytes
+MEMORY.md: 2 lines, 60 characters
+retired three: its fact has ended"
+  assert_equal "$(cd "$dir" && cat -- *.md)" "$before"
+  [[ ! -e $dir/topic-area.md ]]
+
+  run_bin -0 team memory regroup agent-team --map "$map"
+  assert_equal "$(cat "$dir/MEMORY.md")" "- [One area](topic-area.md)
+- [Another area](topic-other.md)"
+  assert_equal "$(tail -n 1 "$dir/topic-area.md")" "- [the one fact](one.md)"
+  assert_equal "$(tail -n 1 "$dir/topic-other.md")" "- [the two fact](two.md)"
+  [[ ! -e $dir/three.md ]]
+  run_bin -0 team memory regroup agent-team --print-map
+  assert_equal "$output" "topic	area	One area
+topic	other	Another area
+one	area
+two	other
+# reached by no index line:"
+
+  run_bin -1 --separate-stderr team memory regroup agent-team --map "$BATS_TEST_TMPDIR/none.tsv"
+  assert_contains "$stderr" "none.tsv is not there"
+  printf 'topic\tarea\tOne area\n' >"$map"
+  run_bin -1 --separate-stderr team memory regroup agent-team --map "$map"
+  assert_contains "$stderr" "memory/agent-team/one.md has no row in the map"
+  assert_contains "$stderr" "memory/agent-team/two.md has no row in the map"
+  run_bin -0 --separate-stderr team memory regroup --help
+  assert_contains "$output" "--print-map"
+}
+
+@test "check reads the team home with no teamd: exit 0 on a clean index, exit 1 naming each finding, --json with the same status" {
+  dir=$TEAM_HOME/memory/agent-team
+  mkdir -p "$dir"
+  for name in one two; do
+    printf -- '---\nname: %s\ndescription: the %s fact\n---\n\nBody of %s.\n' "$name" "$name" "$name" >"$dir/$name.md"
+  done
+  printf -- '- [the one fact](one.md)\n- [the two fact](two.md)\n' >"$dir/MEMORY.md"
+  mkdir -p "$TEAM_HOME/memory/coordinator"
+  printf -- '- [gone](gone.md)\n' >"$TEAM_HOME/memory/coordinator/MEMORY.md"
+
+  run_bin -1 team memory check
+  assert_equal "$output" "agent-team: MEMORY.md 2 lines, 49 characters
+coordinator: MEMORY.md 1 line, 17 characters
+coordinator: MEMORY.md links gone.md, which is missing"
+  run_bin -0 team memory check agent-team
+  assert_equal "$output" "agent-team: MEMORY.md 2 lines, 49 characters"
+  run_bin -1 team memory check --json
+  assert_equal "$(jq -c '[.limits.lines, .limits.note_bytes, (.projects | map(.project))]' <<<"$output")" '[200,4096,["agent-team","coordinator"]]'
+  assert_equal "$(jq -c '.projects[1].missing' <<<"$output")" '[{"file":"MEMORY.md","link":"gone.md"}]'
+  run_bin -0 --separate-stderr team memory check --help=full
+  assert_contains "$output" "Exits 0 with no finding, 1 with any"
+}
+
 @test "each memory verb is refused to a worker session, logging nothing" {
   run_bin -0 team memory collect T1 --file "agent-team:$memories"
   refuses_workers "keeps no memory" "$REPO_ROOT/bin/team" memory collect T1 --file "agent-team:$memories"
   refuses_workers "keeps no memory" "$REPO_ROOT/bin/team" memory approve "$FACT_ID"
   refuses_workers "keeps no memory" "$REPO_ROOT/bin/team" memory drop "$FACT_ID" --reason r
+  refuses_workers "keeps no memory" "$REPO_ROOT/bin/team" memory regroup agent-team --map "$memories"
   refuses_workers "keeps no memory" "$REPO_ROOT/bin/team" memory ticket "$RULE_ID" --summary x
 }

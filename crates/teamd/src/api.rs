@@ -586,6 +586,10 @@ async fn answer(
             let request = read(request.into_body()).await?;
             json(&detached(shared, |shared| memory::drop(shared, request)).await?)
         }
+        Target::MemoryRegroup => {
+            let request = read(request.into_body()).await?;
+            json(&detached(shared, |shared| memory::regroup(shared, request)).await?)
+        }
         Target::MemoryTicket => {
             let request = read(request.into_body()).await?;
             json(&detached(shared, |shared| memory::ticket(shared, request)).await?)
