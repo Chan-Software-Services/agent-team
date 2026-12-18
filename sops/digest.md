@@ -12,7 +12,7 @@ The heartbeat's `digest` step runs `team-digest run` on the lease holder every r
 - The zone is Daniel's zone, read through `team zone`, never the machine's own; `sops/zone.md` has its rules and where Daniel changes it, and a `zone` key left in `assistant/digest.json` is read only while no `zone.json` exists.
 - The times are one to six distinct wall times of that zone, `HH:MM` from 00:00 to 23:59, in any order.
 - A file that breaks a rule is one line, "team-digest: assistant/digest.json: <field>: <why>", and exit 1.
-- When Daniel's zone cannot be read, the digest refuses with one line naming `team zone`'s failure, "team-digest: team zone: zone.json: zone: <why>", and exit 1, and never runs on UTC (`sops/zone.md`).
+- When Daniel's zone cannot be read, the digest refuses with one line naming `team zone`'s failure (for a bad zone name in `zone.json`, "team-digest: team zone: zone.json: zone: <why>") and exit 1, and never runs on UTC (`sops/zone.md`).
 - Each slot's instant is its wall time in the zone, converted by GNU `date` under `TZ=<zone>`, so the machine's own `TZ` or `/etc/timezone` changes nothing.
 - A slot's label follows its place in the day: the first time "overnight progress", the last "before the night", any between "check-in", and a lone time "check-in".
 - A wall time a clock change skips takes the offset before the change, and one it repeats takes the first; `next` says either in the slot's line.
