@@ -1539,9 +1539,8 @@ fn a_merged_may_carry_the_word_it_carried_and_the_delegation_and_a_merge_approve
         CONTRACT.append_problems(&with, "team-merge"),
         Vec::<String>::new()
     );
-    let delegated = merged(
-        json!({"approval": "default", "delegation": {"door": "discord", "id": "1001"}}),
-    );
+    let delegated =
+        merged(json!({"approval": "default", "delegation": {"door": "discord", "id": "1001"}}));
     assert_eq!(
         CONTRACT.append_problems(&delegated, "team-merge"),
         Vec::<String>::new()
