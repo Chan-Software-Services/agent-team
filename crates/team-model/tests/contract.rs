@@ -1448,10 +1448,10 @@ fn the_standing_word_and_the_breakers_kinds_have_their_writers_fields_and_inbox_
         assert_eq!((spec.inbox, spec.push), (inbox, push), "{kind}");
         assert!(spec.retired.is_none(), "{kind}");
     }
-    let id = json!({"door": "discord", "id": "1500000000000000001"});
+    let id = json!({"door": "discord", "id": "1001"});
     let delegated = standing_word_line(
         "merge-delegated",
-        json!({"message": id, "channel": id, "act_key": "merge-delegated/T1/1500000000000000001/0123456789ab"}),
+        json!({"message": id, "channel": id, "act_key": "merge-delegated/T1/1001/0123456789ab"}),
     );
     assert_eq!(
         CONTRACT.append_problems(&delegated, "teamd"),
@@ -1540,7 +1540,7 @@ fn a_merged_may_carry_the_word_it_carried_and_the_delegation_and_a_merge_approve
         Vec::<String>::new()
     );
     let delegated = merged(
-        json!({"approval": "default", "delegation": {"door": "discord", "id": "1500000000000000001"}}),
+        json!({"approval": "default", "delegation": {"door": "discord", "id": "1001"}}),
     );
     assert_eq!(
         CONTRACT.append_problems(&delegated, "team-merge"),
@@ -1549,7 +1549,7 @@ fn a_merged_may_carry_the_word_it_carried_and_the_delegation_and_a_merge_approve
     let approved = |item: Value| {
         standing_word_line(
             "merge-approved",
-            json!({"url": "https://github.com/o/r/pull/1", "message": {"door": "discord", "id": "1500000000000000001"}, "head": "a".repeat(40), "item": item}),
+            json!({"url": "https://github.com/o/r/pull/1", "message": {"door": "discord", "id": "1001"}, "head": "a".repeat(40), "item": item}),
         )
     };
     assert_eq!(
