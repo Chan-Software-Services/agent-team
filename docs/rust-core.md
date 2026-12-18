@@ -1571,6 +1571,7 @@ The config in `bin/lib/` is in the library's table above; this table holds the r
 | `Cargo.toml` | the code | the workspace | `none` | - | The virtual workspace: its members under `crates/`, its shared package keys and lints, and the release profile, whose `overflow-checks` makes an overflow a panic |
 | `Cargo.lock` | the code | the workspace | `none` | - | Committed; `tests/run rust` builds with `--locked` |
 | `clippy.toml` | the code | the workspace | `none` | - | Where a test may unwrap, expect, panic and index |
+| `.config/nextest.toml` | the code | the workspace | `none` | - | The `report-all` profile, which `rust-macos.yml` selects so its run lists every failing test, where nextest's default profile stops at the first |
 | `deny.toml` | the code | the workspace | `none` | - | The dependency policy `tests/run rust` holds the workspace to with `cargo-deny` |
 | `comment-check.toml` | the code | `comment-check` | `none` | - | Config: the paths the checker reads, and the `[width]` table's for `comment-check width` |
 | `comment-check-baseline.json` | the code | `comment-check` | `none` | - | Config: the comment baseline, which `comment-check baseline` rewrites |
