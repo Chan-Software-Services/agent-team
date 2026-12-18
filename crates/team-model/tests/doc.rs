@@ -5,7 +5,7 @@ use std::path::Path;
 
 use team_model::check::doc::{
     decision_problems, port_problems, problems as doc_problems, retired_name_problems,
-    step_problems,
+    step_problems, step_rows,
 };
 use team_model::check::{Problem, Tree};
 use team_model::rules::{self, Rule};
@@ -123,6 +123,38 @@ fn the_real_docs_steps_rise_each_needs_earlier_steps_only_and_each_is_done_by_a_
 {
     let found = step_problems("docs/rust-core.md", &real_doc());
     assert_eq!(line_and_reason(&found), Vec::<String>::new());
+}
+
+#[test]
+fn the_real_docs_steps_are_read_with_the_task_each_is_done_by() {
+    let rows = step_rows(&real_doc()).expect("the real doc's steps table reads");
+    let pairs: Vec<(&str, &str)> = rows
+        .iter()
+        .map(|row| (row.step.as_str(), row.done_by.as_str()))
+        .collect();
+    assert!(pairs.len() >= 10, "the table's rows: {pairs:?}");
+    assert!(pairs.contains(&("5b", "-")), "{pairs:?}");
+    assert!(pairs.contains(&("7a", "T716")), "{pairs:?}");
+    assert_eq!(pairs.first().map(|pair| pair.0), Some("0"));
+}
+
+#[test]
+fn a_doc_with_no_steps_markers_gives_the_reason_the_table_was_not_read() {
+    let why = step_rows(&text(&["# a doc", "no table here"])).expect_err("no markers");
+    assert_eq!(why, "no table sits between markers named steps");
+}
+
+#[test]
+fn a_steps_table_without_a_done_by_column_gives_the_reason() {
+    let doc = text(&[
+        "<!-- data: steps -->",
+        "| Step | What | Needs |",
+        "| --- | --- | --- |",
+        "| 0 | a | - |",
+        "<!-- /data: steps -->",
+    ]);
+    let why = step_rows(&doc).expect_err("no column");
+    assert_eq!(why, "the table has no Done by column");
 }
 
 #[test]
@@ -280,6 +312,48 @@ fn a_decision_in_two_rows_landing_nowhere_cited_twice_elsewhere_or_nowhere_is_na
             "28: H8 is superseded, but no other row supersedes it",
             "29: H10 lands in #open, which is no second-level heading",
             "30: H11 lands in neither a link to a section, an ADR's link nor superseded",
+        ])
+    );
+}
+
+#[test]
+fn a_decision_landing_in_a_dated_adr_is_linked_by_its_name_and_a_label_other_than_the_file_is_named()
+ {
+    let tree = Memory::default().file(
+        "docs/adr/2026-12-16-dated-way.md",
+        &text(&[
+            "---",
+            "layer: implementation",
+            "kind: adr",
+            "describes: [bin/x]",
+            "verified: 2026-12-16",
+            "sources: [H1, H2, H3]",
+            "status: accepted",
+            "---",
+            "",
+            "# A dated way",
+        ]),
+    );
+    let doc = text(&[
+        "# Doc",
+        "",
+        "## Decisions index",
+        "",
+        "<!-- data: decisions -->",
+        "",
+        "| Id | Says | Supersedes | Lands in |",
+        "| - | - | - | - |",
+        "| H1 | x | - | [ADR 2026-12-16-dated-way](adr/2026-12-16-dated-way.md) |",
+        "| H2 | x | - | [ADR 2026-12-16](adr/2026-12-16-dated-way.md) |",
+        "| H3 | x | - | [ADR 2026-12-17-dated-way](adr/2026-12-16-dated-way.md) |",
+        "",
+        "<!-- /data: decisions -->",
+    ]);
+    assert_eq!(
+        line_and_reason(&decision_problems(&tree, "docs/doc.md", &doc)),
+        expected(&[
+            "10: H2 lands in neither a link to a section, an ADR's link nor superseded",
+            "11: H3 lands in neither a link to a section, an ADR's link nor superseded",
         ])
     );
 }

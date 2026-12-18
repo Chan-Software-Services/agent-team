@@ -2,7 +2,7 @@ use std::collections::BTreeMap;
 
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
-use serde_json::{Map, Value, json};
+use serde_json::Value;
 
 use crate::ids::Ts;
 
@@ -247,40 +247,14 @@ pub struct Verdict {
 }
 
 #[must_use]
-pub fn tool_schema() -> Value {
-    let generated = schemars::schema_for!(Body).to_value();
-    let fields: Vec<Value> = generated
-        .get("oneOf")
-        .and_then(Value::as_array)
-        .into_iter()
-        .flatten()
-        .filter_map(|variant| variant.pointer("/properties/fields").cloned())
-        .collect();
-    let mut schema = Map::new();
-    schema.insert("type".to_owned(), json!("object"));
-    schema.insert(
-        "properties".to_owned(),
-        json!({
-            "kind": {"type": "string", "enum": KINDS},
-            "fields": {"oneOf": fields},
-        }),
-    );
-    schema.insert("required".to_owned(), json!(["kind", "fields"]));
-    schema.insert("additionalProperties".to_owned(), json!(false));
-    if let Some(defs) = generated.get("$defs") {
-        schema.insert("$defs".to_owned(), defs.clone());
-    }
-    Value::Object(schema)
-}
-
-#[must_use]
 pub fn is_report_id(id: &str) -> bool {
-    let bytes = id.as_bytes();
-    let digits = |range: std::ops::Range<usize>| bytes[range].iter().all(u8::is_ascii_digit);
-    bytes.len() == 23
-        && digits(0..8)
+    let Ok(bytes) = <&[u8; 23]>::try_from(id.as_bytes()) else {
+        return false;
+    };
+    let digits = |part: &[u8]| part.iter().all(u8::is_ascii_digit);
+    digits(&bytes[0..8])
         && bytes[8] == b'T'
-        && digits(9..15)
+        && digits(&bytes[9..15])
         && bytes[15..17] == *b"Z-"
         && bytes[17..]
             .iter()

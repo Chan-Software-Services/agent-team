@@ -1,14 +1,18 @@
 use std::collections::HashMap;
 use std::sync::LazyLock;
 
-use regex::{Regex, RegexBuilder};
+use regex::Regex;
 use serde::Serialize;
 use serde::ser::SerializeMap;
 use serde_json::{Map, Number, Value};
 
-use crate::canonical::RepoMoves;
+use crate::canonical::{RepoMoves, as_read};
+use crate::event::{
+    Answered, Asked, Blocked, Done, Held, Launch, MergeApproved, MergePreapproved, Merged, Opened,
+    Paused, Resumed, StowFailed, Stowed, Stowing, TicketDone, Waiting, WorktreeAdded,
+};
 use crate::ids::TEAM_TASK;
-use crate::rename::{door_id, wire_upcast};
+use crate::rename::door_id;
 
 macro_rules! named {
     ($($name:ident { $($variant:ident = $wire:literal),+ $(,)? }),+ $(,)?) => {
@@ -117,6 +121,17 @@ named! {
         Stowed = "stowed",
         Failed = "failed",
     },
+    PlanRule {
+        None = "none",
+        Any = "any",
+        Daniel = "daniel",
+    },
+    Deliverable {
+        Pr = "pr",
+        PrWithProof = "pr-with-proof",
+        Report = "report",
+        Answer = "answer",
+    },
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -146,12 +161,21 @@ pub struct DefaultRow {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct PathRow {
+    pub path: &'static str,
+    pub start: Phase,
+    pub plan: PlanRule,
+    pub deliverable: Deliverable,
+    pub proposal: bool,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Table {
     pub about: &'static [&'static str],
     pub asked_parks_from: &'static str,
     pub lifecycle_from: Option<&'static str>,
     pub refusing_writers: &'static [&'static str],
-    pub start: &'static [(&'static str, Phase)],
+    pub paths: &'static [PathRow],
     pub phases: &'static [Phase],
     pub default: DefaultRow,
     pub kinds: &'static [KindRow],
@@ -172,6 +196,22 @@ const fn row(
         status,
         phases: None,
         effect,
+    }
+}
+
+const fn path_row(
+    path: &'static str,
+    start: Phase,
+    plan: PlanRule,
+    deliverable: Deliverable,
+    proposal: bool,
+) -> PathRow {
+    PathRow {
+        path,
+        start,
+        plan,
+        deliverable,
+        proposal,
     }
 }
 
@@ -202,7 +242,7 @@ pub static TABLE: Table = Table {
     about: &[
         "The task lifecycle's table: which ledger event kinds a task takes in each status and phase, and what each does to the task's state, read by the lifecycle fold in bin/lib/ledger.jq (import \"lifecycle\" as $lifecycle).",
         "status is the task's status before the event: unknown (no event yet), legacy (events but no opened), open (opened, not closed), closed; closed-own-retro is a closed retro taking its own retro-change (the event's retro is this task).",
-        "phases is every work phase in order; start gives the phase an opened sets by its path, planning for a path it does not list.",
+        "phases is every work phase in order; paths gives each task path, in the order a listing or an error names them, the phase an opened sets by it (start, planning for a path it does not list), who approves its plan before a builder or reviewer launches while it is planning (plan: none, no plan is waited for; any, a plan approval by Daniel or the coordinator; daniel, one by Daniel alone), its deliverable (deliverable: pr, a PR merged; pr-with-proof, a PR merged that carries an audited proof; report, a report filed; answer, an answer relayed) and whether a proposal of the queue may carry it (proposal).",
         "kinds gives each kind the statuses it is taken in (status) and the phases (phases, null for any), each defaulting to default's, and its effect, the fold's step for it; a kind it does not list takes default, and no effect. A refusal of a task not opened lists the kinds it takes in this order.",
         "causes gives each park cause (a held, blocked, waiting or paused's cause field) the kinds it is logged on (kinds); what a launch does to it (launch: any, any launch ends it; role, a launch of the park's role ends it, or any launch when the park names no role; never), a park of a ticket's builder (one whose session is a ticket launch's, or a room refusal of brief-build-NN or a relaunch's brief-resume-build-NN while ticket NN's worktree is open) ending at a launch only when the launch is of that ticket, whatever its cause; whether a resumed id=<park> ends it (resume: id; daniel, only with message, Daniel's word; never, as an ask's wait, which only its ask's answer ends); whether resumed all=true ends it (all); and the team-time class of its time (class, a phase of bin/lib/time.jq's time_phases), class_by_on true when an on the line names is read as park_class reads it, the class standing for a line with none; class_by_words true when the line is read whole as park_class reads it, its kind, on and reason, since a worker's own words say what it waits on (a denial, the gate, the machine, another task), the class being park_class's for words it reads as nothing else.",
         "Who logs each: daniel-hold team-log, a held with message; ask an asked (team ask, or team-log by hand), which parks by itself, the fold adding its wait, and on an old line a waiting with ask=<id>, which takes that wait's place; daniel and outside team-log, a waiting on Daniel or on any other; task and denial team-log, a blocked on a task or for a denial; worker a worker's blocked, need-toolkit or other paused report (teamd), or team-log by hand; room team-worker, its exit 75; stow, coordinator-hold and offline a worker's paused report, its why stowed, held or offline; limit, machine and shutdown team-log, the usage limit, the machine's load or Docker, the machine off or handed over.",
@@ -214,14 +254,63 @@ pub static TABLE: Table = Table {
     asked_parks_from: "2026-11-12T12:00:00Z",
     lifecycle_from: Some("2026-11-15T11:58:29Z"),
     refusing_writers: &["team-log", "team-ui"],
-    start: &[
-        ("feature", Phase::Planning),
-        ("research", Phase::Planning),
-        ("retro", Phase::Planning),
-        ("architecture", Phase::Planning),
-        ("small", Phase::Building),
-        ("bug", Phase::Building),
-        ("topic", Phase::Planning),
+    paths: &[
+        path_row(
+            "feature",
+            Phase::Planning,
+            PlanRule::Any,
+            Deliverable::Pr,
+            true,
+        ),
+        path_row(
+            "bug",
+            Phase::Building,
+            PlanRule::None,
+            Deliverable::Pr,
+            true,
+        ),
+        path_row(
+            "small",
+            Phase::Building,
+            PlanRule::None,
+            Deliverable::Pr,
+            true,
+        ),
+        path_row(
+            "research",
+            Phase::Planning,
+            PlanRule::None,
+            Deliverable::Report,
+            true,
+        ),
+        path_row(
+            "retro",
+            Phase::Planning,
+            PlanRule::None,
+            Deliverable::Report,
+            false,
+        ),
+        path_row(
+            "architecture",
+            Phase::Planning,
+            PlanRule::None,
+            Deliverable::Report,
+            false,
+        ),
+        path_row(
+            "topic",
+            Phase::Planning,
+            PlanRule::None,
+            Deliverable::Answer,
+            false,
+        ),
+        path_row(
+            "optimize",
+            Phase::Planning,
+            PlanRule::Daniel,
+            Deliverable::PrWithProof,
+            false,
+        ),
     ],
     phases: Phase::ALL,
     default: DefaultRow {
@@ -436,6 +525,31 @@ impl KindRow {
     }
 }
 
+impl PathRow {
+    #[must_use]
+    pub fn to_json(&self) -> Value {
+        let mut row = Map::new();
+        row.insert("start".to_owned(), Value::from(self.start.name()));
+        row.insert("plan".to_owned(), Value::from(self.plan.name()));
+        row.insert(
+            "deliverable".to_owned(),
+            Value::from(self.deliverable.name()),
+        );
+        row.insert("proposal".to_owned(), Value::from(self.proposal));
+        Value::Object(row)
+    }
+
+    #[must_use]
+    pub fn waits_for_a_plan(&self) -> bool {
+        matches!(self.plan, PlanRule::Any | PlanRule::Daniel)
+    }
+
+    #[must_use]
+    pub fn merges_a_pr(&self) -> bool {
+        matches!(self.deliverable, Deliverable::Pr | Deliverable::PrWithProof)
+    }
+}
+
 impl CauseRow {
     #[must_use]
     pub fn to_json(&self) -> Value {
@@ -474,11 +588,11 @@ impl Table {
             strings(self.refusing_writers),
         );
         table.insert(
-            "start".to_owned(),
+            "paths".to_owned(),
             Value::Object(
-                self.start
+                self.paths
                     .iter()
-                    .map(|(path, phase)| ((*path).to_owned(), Value::from(phase.name())))
+                    .map(|row| (row.path.to_owned(), row.to_json()))
                     .collect(),
             ),
         );
@@ -555,11 +669,36 @@ impl Table {
     }
 
     #[must_use]
-    pub fn start_phase(&self, path: &str) -> Phase {
-        self.start
+    pub fn path(&self, path: &str) -> Option<&PathRow> {
+        self.paths.iter().find(|row| row.path == path)
+    }
+
+    #[must_use]
+    pub fn path_names(&self) -> Vec<&'static str> {
+        self.paths.iter().map(|row| row.path).collect()
+    }
+
+    #[must_use]
+    pub fn proposal_paths(&self) -> Vec<&'static str> {
+        self.paths
             .iter()
-            .find(|(name, _)| *name == path)
-            .map_or(Phase::Planning, |(_, phase)| *phase)
+            .filter(|row| row.proposal)
+            .map(|row| row.path)
+            .collect()
+    }
+
+    #[must_use]
+    pub fn merge_paths(&self) -> Vec<&'static str> {
+        self.paths
+            .iter()
+            .filter(|row| row.merges_a_pr())
+            .map(|row| row.path)
+            .collect()
+    }
+
+    #[must_use]
+    pub fn start_phase(&self, path: &str) -> Phase {
+        self.path(path).map_or(Phase::Planning, |row| row.start)
     }
 
     #[must_use]
@@ -661,19 +800,21 @@ impl Table {
                             pr.merged = true;
                         }
                     }
-                    if state.prs.iter().all(|pr| pr.merged) {
-                        state.round_over();
-                        let left = matches!(get(event, "phases_left"), Value::Array(left) if !left.is_empty());
-                        state.move_to(
-                            if left {
-                                Phase::MergedPart
-                            } else {
-                                Phase::Merged
-                            },
-                            ts,
-                        );
-                    } else {
-                        state.review_phase(ts, REVIEW_FROM);
+                    if !state.waits_in_planning() {
+                        if state.prs.iter().all(|pr| pr.merged) {
+                            state.round_over();
+                            let left = matches!(get(event, "phases_left"), Value::Array(left) if !left.is_empty());
+                            state.move_to(
+                                if left {
+                                    Phase::MergedPart
+                                } else {
+                                    Phase::Merged
+                                },
+                                ts,
+                            );
+                        } else {
+                            state.review_phase(ts, REVIEW_FROM);
+                        }
                     }
                 }
                 Effect::Ask => self.ask(state, event, ts, index),
@@ -712,7 +853,7 @@ impl Table {
                 }
                 Effect::Worktree => {
                     if let Value::String(ticket) = get(event, "ticket") {
-                        if is(get(event, "event"), "worktree-added") {
+                        if is(get(event, "event"), WorktreeAdded::KIND) {
                             if !state.ticket_worktrees.contains(ticket) {
                                 state.ticket_worktrees.push(ticket.clone());
                             }
@@ -834,7 +975,9 @@ impl Table {
             merged: old.is_some_and(|old| same(&old.url, url) && old.merged),
             verdict,
         });
-        state.review_phase(ts, self.phases);
+        if !state.waits_in_planning() {
+            state.review_phase(ts, self.phases);
+        }
     }
 
     fn ask(&self, state: &mut LifecycleState, event: &Value, ts: &Value, index: u64) {
@@ -852,10 +995,10 @@ impl Table {
         if to_string(ts).as_str() < self.asked_parks_from {
             return;
         }
-        let count = state.counts.bump("asked");
+        let count = state.counts.bump(Asked::KIND);
         state.parks.push(Park {
             id: format!("asked-{count}"),
-            kind: "waiting".to_owned(),
+            kind: Waiting::KIND.to_owned(),
             cause: ParkCause::Known(Cause::Ask),
             typed: true,
             on: Value::from("Daniel"),
@@ -875,7 +1018,7 @@ impl Table {
     fn settle(&self, state: &mut LifecycleState, event: &Value) {
         let moves = RepoMoves::embedded();
         state.asks.retain(|ask| !settles(moves, event, ask));
-        if is(get(event, "event"), "merge-approved") {
+        if is(get(event, "event"), MergeApproved::KIND) {
             state.parks.retain(|park| !park.old_wait_on_daniel());
         }
         let asks = &state.asks;
@@ -888,7 +1031,7 @@ impl Table {
         let kind = text(get(event, "event"));
         let count = state.counts.bump(&kind);
         let ask = get(event, "ask");
-        if kind == "waiting" && is(get(event, "cause"), "ask") && !ask.is_null() {
+        if kind == Waiting::KIND && is(get(event, "cause"), "ask") && !ask.is_null() {
             state
                 .parks
                 .retain(|park| !(park.origin.asked() && same(&park.ask, ask)));
@@ -939,7 +1082,7 @@ impl Table {
                     LaunchRule::Role => park.role.is_null() || same(&park.role, get(event, "role")),
                     LaunchRule::Never => false,
                 },
-                Some(_) | None => park.kind != "held",
+                Some(_) | None => park.kind != Held::KIND,
             }
     }
 
@@ -986,7 +1129,7 @@ impl Table {
                     "{task} is not opened (no opened event), and it takes only {} before its opened, not {kind}",
                     listed(&self.kinds_taken(state.status), "and")
                 ),
-                Status::Open | Status::ClosedOwnRetro if kind == "opened" => {
+                Status::Open | Status::ClosedOwnRetro if kind == Opened::KIND => {
                     format!("{task} is opened already, at {}", text(&state.opened_at))
                 }
                 Status::Open | Status::ClosedOwnRetro => {
@@ -1016,7 +1159,7 @@ impl Table {
                 causes.join(", ")
             ));
         }
-        if kind == "held"
+        if kind == Held::KIND
             && let Some(hold) = state
                 .parks
                 .iter()
@@ -1029,7 +1172,7 @@ impl Table {
             ));
         }
         let id = get(event, "id");
-        if kind == "resumed" && !id.is_null() {
+        if kind == Resumed::KIND && !id.is_null() {
             match state.parks.iter().find(|park| is(id, &park.id)) {
                 None => {
                     let standing: Vec<&str> =
@@ -1063,7 +1206,16 @@ impl Table {
                 Some(_) => {}
             }
         }
-        if kind == "launch" {
+        if kind == "plan-approved"
+            && text(get(event, "by")) != "Daniel"
+            && let Value::String(path) = &state.path
+            && TABLE
+                .path(path)
+                .is_some_and(|row| row.plan == PlanRule::Daniel)
+        {
+            problems.push(daniel_only_refusal(&task, path));
+        }
+        if kind == Launch::KIND {
             let ticket = launch_ticket(get(event, "ticket"), get(event, "brief"))
                 .map_or(Value::Null, Value::from);
             problems.extend(state.refusal(
@@ -1078,14 +1230,14 @@ impl Table {
             .stow
             .as_ref()
             .filter(|stow| stow.state == StowState::Stowing);
-        if kind == "stowing" {
+        if kind == Stowing::KIND {
             if let Some(stow) = stowing {
                 problems.push(format!(
                     "{task} is stowing already, since {}",
                     text(&stow.since)
                 ));
             }
-        } else if (kind == "stowed" || kind == "stow-failed") && stowing.is_none() {
+        } else if (kind == Stowed::KIND || kind == StowFailed::KIND) && stowing.is_none() {
             problems.push(format!("{kind} with no stowing of {task} standing"));
         }
         problems
@@ -1112,7 +1264,7 @@ impl Table {
             let Ok(event) = serde_json::from_str::<Value>(raw) else {
                 continue;
             };
-            let event = wire_upcast(&event);
+            let event = as_read(&event);
             let (Value::String(task), Value::String(kind)) =
                 (get(&event, "task"), get(&event, "event"))
             else {
@@ -1153,17 +1305,6 @@ fn raw_lines(ledger: &str) -> impl Iterator<Item = &str> {
 
 const REVIEW_FROM: &[Phase] = &[Phase::Building, Phase::InReview, Phase::AwaitingMerge];
 
-fn regex(pattern: &str) -> Option<Regex> {
-    Regex::new(pattern).ok()
-}
-
-fn regex_i(pattern: &str) -> Option<Regex> {
-    RegexBuilder::new(pattern)
-        .case_insensitive(true)
-        .build()
-        .ok()
-}
-
 struct Pattern(LazyLock<Option<Regex>>);
 
 impl Pattern {
@@ -1178,33 +1319,32 @@ impl Pattern {
     }
 }
 
-static REPORT_READY: Pattern = Pattern(LazyLock::new(|| regex(r"\A(review-ready|merged) ")));
-static PR_REPO: Pattern = Pattern(LazyLock::new(|| {
-    regex(r"\Ahttps://github\.com/([^/]+/[^/]+)/")
-}));
-static PR_NUMBER: Pattern = Pattern(LazyLock::new(|| regex(r"/pull/([0-9]+)/?\n?\z")));
-static BLANK: Pattern = Pattern(LazyLock::new(|| regex(r"\A\s*\n?\z")));
-static STOWED_WORD: Pattern = Pattern(LazyLock::new(|| regex_i(r"\Astowed\b")));
-static NO_ROOM: Pattern = Pattern(LazyLock::new(|| regex_i("no room")));
-static LIMIT: Pattern = Pattern(LazyLock::new(|| {
-    regex_i("(usage|token|weekly|session) limit")
-}));
-static SHUTDOWN: Pattern = Pattern(LazyLock::new(|| {
-    regex_i("stowed|shutdown|OS update|handoff")
-}));
-static ASK_REASON: Pattern = Pattern(LazyLock::new(|| regex(r"\Aask \S+\n?\z")));
-static TASK_ON: Pattern = Pattern(LazyLock::new(|| regex(r"\At[0-9]+\n?\z")));
-static DENIAL: Pattern = Pattern(LazyLock::new(|| {
-    regex_i("denied|refused|deny rule|denial|permission prompt|auto mode")
-}));
-static MACHINE: Pattern = Pattern(LazyLock::new(|| {
-    regex_i("load|memory|docker|daemon|restart|outage")
-}));
-static ROOM_ROLE: Pattern = Pattern(LazyLock::new(|| regex("session:([a-z]+)")));
-static BUILD_BRIEF: Pattern = Pattern(LazyLock::new(|| {
-    regex(r"\Abrief-(resume-)?build-(?<n>[0-9]{2})(-[0-9]+)?\n?\z")
-}));
-static HTTP: Pattern = Pattern(LazyLock::new(|| regex(r"\Ahttps?://")));
+macro_rules! patterns {
+    ($($name:ident = $source:literal;)+) => {
+        $(static $name: Pattern = Pattern(LazyLock::new(|| Regex::new($source).ok()));)+
+
+        #[cfg(test)]
+        static PATTERNS: &[(&str, &Pattern)] = &[$((stringify!($name), &$name),)+];
+    };
+}
+
+patterns! {
+    REPORT_READY = r"\A(review-ready|merged) ";
+    PR_REPO = r"\Ahttps://github\.com/([^/]+/[^/]+)/";
+    PR_NUMBER = r"/pull/([0-9]+)/?\n?\z";
+    BLANK = r"\A\s*\n?\z";
+    STOWED_WORD = r"(?i)\Astowed\b";
+    NO_ROOM = "(?i)no room";
+    LIMIT = "(?i)(usage|token|weekly|session) limit";
+    SHUTDOWN = "(?i)stowed|shutdown|OS update|handoff";
+    ASK_REASON = r"\Aask \S+\n?\z";
+    TASK_ON = r"\At[0-9]+\n?\z";
+    DENIAL = "(?i)denied|refused|deny rule|denial|permission prompt|auto mode";
+    MACHINE = "(?i)load|memory|docker|daemon|restart|outage";
+    ROOM_ROLE = "session:([a-z]+)";
+    BUILD_BRIEF = r"\Abrief-(resume-)?build-(?<n>[0-9]{2})(-[0-9]+)?\n?\z";
+    HTTP = r"\Ahttps?://";
+}
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum ParkCause {
@@ -1283,7 +1423,7 @@ impl Park {
 
     #[must_use]
     pub fn old_wait_on_daniel(&self) -> bool {
-        self.kind == "waiting"
+        self.kind == Waiting::KIND
             && !self.typed
             && (self.cause.is(Cause::Daniel) || self.cause.is(Cause::Ask))
     }
@@ -1524,12 +1664,18 @@ impl LifecycleState {
             self.ended_builder = Some(builder.ended());
         }
     }
+    fn waits_in_planning(&self) -> bool {
+        self.phase == Phase::Planning
+            && self.approval != Some(Approval::Approved)
+            && matches!(&self.path, Value::String(path) if TABLE.path(path).is_some_and(|row| row.plan == PlanRule::Daniel))
+    }
 
     fn builds_again(&self) -> bool {
         matches!(
             self.phase,
             Phase::Planning | Phase::MergedPart | Phase::Merged
         ) && self.approval != Some(Approval::Withdrawn)
+            && !self.waits_in_planning()
     }
 
     fn verdict(&self, head: &Value) -> Value {
@@ -1646,15 +1792,35 @@ impl LifecycleState {
                     "{task}'s plan approval was withdrawn at {ts} in Discord message {message}, so it takes no {} until Daniel approves the plan again (plan-approved by=Daniel)",
                     text(role)
                 ));
-            } else if is(&self.path, "feature") && self.phase == Phase::Planning {
+            } else if self.phase == Phase::Planning
+                && let Value::String(path) = &self.path
+                && TABLE.path(path).is_some_and(PathRow::waits_for_a_plan)
+            {
                 refusals.push(format!(
-                    "{task} is a feature task with no approved plan (no plan-approved), so it takes no {} yet",
+                    "{task} is {} {path} task with no approved plan (no plan-approved), so it takes no {} yet",
+                    article(path),
                     text(role)
                 ));
             }
         }
         refusals
     }
+}
+
+fn article(path: &str) -> &'static str {
+    if path.starts_with(['a', 'e', 'i', 'o', 'u']) {
+        "an"
+    } else {
+        "a"
+    }
+}
+
+#[must_use]
+pub fn daniel_only_refusal(task: &str, path: &str) -> String {
+    let article = article(path);
+    format!(
+        "{task} is {article} {path} task, whose plan only Daniel approves: ask them with team ask {task} plan --file <question>, then team-log {task} plan-approved by=Daniel ask=<id> message=<id>"
+    )
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -1680,7 +1846,7 @@ pub fn legacy_cause(event: &Value) -> Cause {
     let who = on.to_ascii_lowercase();
     let both = format!("{reason} {on}");
     let kind = get(event, "event");
-    if is(kind, "paused") && STOWED_WORD.is_match(&reason) {
+    if is(kind, Paused::KIND) && STOWED_WORD.is_match(&reason) {
         Cause::Stow
     } else if NO_ROOM.is_match(&reason) {
         Cause::Room
@@ -1688,21 +1854,21 @@ pub fn legacy_cause(event: &Value) -> Cause {
         Cause::Limit
     } else if SHUTDOWN.is_match(&reason) {
         Cause::Shutdown
-    } else if is(kind, "held") {
+    } else if is(kind, Held::KIND) {
         Cause::DanielHold
-    } else if is(kind, "waiting") && ASK_REASON.is_match(&reason) {
+    } else if is(kind, Waiting::KIND) && ASK_REASON.is_match(&reason) {
         Cause::Ask
-    } else if is(kind, "waiting") && (who == "daniel" || who.is_empty()) {
+    } else if is(kind, Waiting::KIND) && (who == "daniel" || who.is_empty()) {
         Cause::Daniel
-    } else if is(kind, "waiting") {
+    } else if is(kind, Waiting::KIND) {
         Cause::Outside
-    } else if is(kind, "blocked") && TASK_ON.is_match(&who) {
+    } else if is(kind, Blocked::KIND) && TASK_ON.is_match(&who) {
         Cause::Task
-    } else if is(kind, "blocked") && DENIAL.is_match(&reason) {
+    } else if is(kind, Blocked::KIND) && DENIAL.is_match(&reason) {
         Cause::Denial
-    } else if is(kind, "blocked") {
+    } else if is(kind, Blocked::KIND) {
         Cause::Worker
-    } else if is(kind, "paused") && MACHINE.is_match(&both) {
+    } else if is(kind, Paused::KIND) && MACHINE.is_match(&both) {
         Cause::Machine
     } else {
         Cause::Worker
@@ -1775,17 +1941,18 @@ pub fn launch_ticket(ticket: &Value, brief: &Value) -> Option<String> {
 fn ends_launch(event: &Value, launch: &Running) -> bool {
     let kind = get(event, "event");
     if launch.ticket.is_null() {
-        (is(kind, "done") && same(get(event, "role"), &launch.role))
-            || (is(kind, "review") && is(&launch.role, "reviewer"))
-            || ((is(kind, "ticket-done") || is(kind, "pr")) && is(&launch.role, "builder"))
+        (is(kind, Done::KIND) && same(get(event, "role"), &launch.role))
+            || (is(kind, crate::event::Review::KIND) && is(&launch.role, "reviewer"))
+            || ((is(kind, TicketDone::KIND) || is(kind, crate::event::Pr::KIND))
+                && is(&launch.role, "builder"))
     } else {
-        (is(kind, "done") && same(get(event, "session"), &launch.session))
-            || (is(kind, "ticket-done") && same(get(event, "ticket"), &launch.ticket))
+        (is(kind, Done::KIND) && same(get(event, "session"), &launch.session))
+            || (is(kind, TicketDone::KIND) && same(get(event, "ticket"), &launch.ticket))
     }
 }
 
 fn merged_names(event: &Value, pr: &Pr, prs: &[Pr]) -> bool {
-    if !is(get(event, "event"), "merged") {
+    if !is(get(event, "event"), Merged::KIND) {
         return false;
     }
     let url = get(event, "url");
@@ -1804,28 +1971,33 @@ fn merged_names(event: &Value, pr: &Pr, prs: &[Pr]) -> bool {
 
 fn settles(moves: &RepoMoves, event: &Value, ask: &Ask) -> bool {
     let kind = get(event, "event");
-    if is(kind, "answered") && same(get(event, "id"), &ask.id) {
+    if is(kind, Answered::KIND) && same(get(event, "id"), &ask.id) {
         return true;
     }
-    if is(kind, "merge-preapproved") && same(get(event, "ask"), &ask.id) {
+    if is(kind, MergePreapproved::KIND) && same(get(event, "ask"), &ask.id) {
         return true;
     }
     let Value::String(url) = get(event, "url") else {
         return false;
     };
-    if !is(kind, "merge-approved") || !ask.script.is_null() || !HTTP.is_match(url) {
+    if !is(kind, MergeApproved::KIND) || !ask.script.is_null() || !HTTP.is_match(url) {
         return false;
     }
     let url = moves.canonical_url(url);
     let url = url.strip_suffix('/').unwrap_or(&url);
     let asked = moves.canonical_text(&to_string(&alt(&ask.text, Value::from(""))));
-    let mut from = 0;
-    while let Some(found) = asked.get(from..).and_then(|rest| rest.find(url)) {
-        let at = from + found;
-        if !asked[at + url.len()..].starts_with(|next: char| next.is_ascii_digit()) {
+    let mut rest = asked.as_str();
+    while let Some(at) = rest.find(url) {
+        let found = rest.get(at..).unwrap_or_default();
+        if !found
+            .strip_prefix(url)
+            .is_some_and(|after| after.starts_with(|next: char| next.is_ascii_digit()))
+        {
             return true;
         }
-        from = at + asked[at..].chars().next().map_or(1, char::len_utf8);
+        let mut characters = found.chars();
+        characters.next();
+        rest = characters.as_str();
     }
     false
 }
@@ -1936,5 +2108,20 @@ pub(crate) fn same(a: &Value, b: &Value) -> bool {
             | Value::Object(_),
             _,
         ) => false,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn every_pattern_compiles() {
+        let broken: Vec<&str> = PATTERNS
+            .iter()
+            .filter(|(_, pattern)| pattern.0.is_none())
+            .map(|(name, _)| *name)
+            .collect();
+        assert_eq!(broken, Vec::<&str>::new(), "patterns that do not compile");
     }
 }

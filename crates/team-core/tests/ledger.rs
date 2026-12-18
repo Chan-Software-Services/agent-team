@@ -1,4 +1,8 @@
 #![cfg(test)]
+#![allow(
+    clippy::string_slice,
+    reason = "a failed expectation is the test's report"
+)]
 
 use std::fs::{self, Permissions};
 use std::os::unix::fs::PermissionsExt;
@@ -9,7 +13,7 @@ use std::time::{Duration, Instant};
 use serde_json::{Value, json};
 use team_core::ledger::{
     self, Appended, Cut, LOCK, TAIL_BYTES, TORN_WAIT, check, check_contract, check_lifecycle,
-    compact, cut_torn, cut_torn_within, fold, lifecycle_from, task_events, written,
+    compact, cut_torn, cut_torn_within, fold, last_event, lifecycle_from, task_events, written,
 };
 use team_core::writer::{Batch, Request, Writer};
 use team_model::chain::{self, sha256_hex};
@@ -1285,6 +1289,21 @@ fn task_events_gives_one_tasks_lines_in_ledger_order_and_none_with_no_ledger() {
 }
 
 #[test]
+fn task_events_and_by_task_read_a_moved_repos_url_as_its_new_owners() {
+    let home = Home::new();
+    home.write(concat!(
+        r#"{"ts":"2026-12-01T00:00:00Z","task":"T1","event":"pr","url":"https://github.com/chanjdaniel/agent-team/pull/7","head":"1111111"}"#,
+        "\n"
+    ));
+    let new_owners = "https://github.com/Chan-Software-Services/agent-team/pull/7";
+    let events = task_events(&home.platform, &home.ledger(), "T1").expect("T1's lines");
+    assert_eq!(events[0]["url"], new_owners);
+    let tasks = ledger::by_task(&home.platform, &home.ledger()).expect("the tasks");
+    assert_eq!(tasks[0].0, "T1");
+    assert_eq!(tasks[0].1[0]["url"], new_owners);
+}
+
+#[test]
 fn every_reader_refuses_a_newer_version_line() {
     let home = Home::new();
     home.write("{\"task\":\"T1\"}\n{\"task\":\"T1\",\"event\":\"x\",\"v\":3}\n");
@@ -1330,4 +1349,41 @@ fn every_reader_refuses_a_ledger_that_does_not_exist() {
             )
         );
     }
+}
+
+#[test]
+fn last_event_gives_the_ledgers_latest_matching_line_over_every_task_and_none_with_no_ledger() {
+    let home = Home::new();
+    fn answered(task: &str) -> impl Fn(&Value) -> bool + '_ {
+        move |line: &Value| {
+            line.get("event").and_then(Value::as_str) == Some("answered")
+                && line.get("task").and_then(Value::as_str) == Some(task)
+        }
+    }
+    assert_eq!(
+        last_event(&home.platform, &home.ledger(), answered("T2")).expect("no ledger"),
+        None
+    );
+    let first =
+        r#"{"ts":"2026-12-01T00:00:02Z","task":"T2","event":"answered","id":"a","answer":"1"}"#;
+    let second =
+        r#"{"ts":"2026-12-01T00:00:03Z","task":"T2","event":"answered","id":"b","answer":"2"}"#;
+    home.write(&format!("{first}\n{QUEUED}\nnot json\n{second}\n{RAN}\n"));
+    assert_eq!(
+        last_event(&home.platform, &home.ledger(), answered("T2")).expect("T2's answer"),
+        Some(serde_json::from_str(second).expect("JSON"))
+    );
+    assert_eq!(
+        last_event(&home.platform, &home.ledger(), answered("T3")).expect("none"),
+        None
+    );
+    home.write(&format!(
+        "{first}\n{{\"task\":\"T1\",\"event\":\"x\",\"v\":3}}\n"
+    ));
+    assert_eq!(
+        last_event(&home.platform, &home.ledger(), answered("T2"))
+            .expect_err("a newer line")
+            .class,
+        Class::Unavailable
+    );
 }

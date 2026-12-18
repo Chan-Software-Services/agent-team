@@ -20,9 +20,14 @@ zone_is() {
 
 # fake_team <body>: a team of the test's own as TEAM_CLI, which logs its arguments, then runs <body>.
 fake_team() {
-  printf '#!/usr/bin/env bash\necho "$*" >>%q\n%s\n' "$calls" "$1" >"$BATS_TEST_TMPDIR/fake-team"
-  chmod +x "$BATS_TEST_TMPDIR/fake-team"
-  export TEAM_CLI=$BATS_TEST_TMPDIR/fake-team
+  export FAKE_TEAM_LOG=$calls FAKE_TEAM_BODY=$1
+  TEAM_CLI=$(shared fake-team <<'EOF'
+#!/usr/bin/env bash
+echo "$*" >>"$FAKE_TEAM_LOG"
+eval "$FAKE_TEAM_BODY"
+EOF
+  )
+  export TEAM_CLI
 }
 
 # in_script <body>: <body>, run in a Bash that has sourced the library, as one process.
@@ -100,8 +105,11 @@ fallback=1"
   assert_equal "$status $output" "0 UTC
 fallback=1"
   mkdir -p "$code/target/release"
-  printf '#!/bin/sh\necho Asia/Taipei\n' >"$code/target/release/team"
-  chmod +x "$code/target/release/team"
+  ln -f "$(shared team-says-taipei <<'EOF'
+#!/bin/sh
+echo Asia/Taipei
+EOF
+  )" "$code/target/release/team"
   touch -d '1 hour ago' "$code/target/release/team"
   run --separate-stderr bash -c 'source "$1/bin/lib/team.sh"; daniel_zone 1; echo "fallback=$DANIEL_ZONE_FALLBACK"' _ "$code"
   assert_equal "$status $output" "0 UTC

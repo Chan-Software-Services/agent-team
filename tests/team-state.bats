@@ -543,6 +543,20 @@ TOML
   assert_equal "$(phase_of T14)" merged
 }
 
+@test "a branch-renamed that replaces the PR shows its branch as the PR's replaced, until the new PR's report" {
+  open_task
+  event T14 pr '{url: "https://github.com/owner/proj/pull/5", head: "1111111"}'
+  event T14 branch-renamed '{project: "proj", branch: "feat/T14-tooling-v2", replaces: "https://github.com/owner/proj/pull/5"}'
+  stub_github '{"number": 5, "state": "OPEN", "baseRefName": "main", "headRefOid": "1111111"}' '[]' '[]'
+  run_bin -0 team-state T14 --json
+  assert_equal "$(jq -c '.pr | [.number, .replaced]' <<<"$output")" '[5,"feat/T14-tooling-v2"]'
+  # The new PR's report makes it the task's PR, and the old one is no longer replaced.
+  event T14 pr '{url: "https://github.com/owner/proj/pull/6", head: "2222222"}'
+  stub_github '{"number": 6, "state": "OPEN", "baseRefName": "main", "headRefOid": "2222222"}' '[]' '[]'
+  run_bin -0 team-state T14 --json
+  assert_equal "$(jq -c '.pr | [.number, .ledger_head, has("replaced")]' <<<"$output")" '[6,"2222222",false]'
+}
+
 @test "a rewrite moves only the head of the PR it started from" {
   open_task
   github_down

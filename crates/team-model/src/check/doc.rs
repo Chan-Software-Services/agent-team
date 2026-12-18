@@ -38,12 +38,11 @@ fn is_separator(row: &str) -> bool {
     loop {
         let trimmed = rest.trim_start_matches(' ');
         let trimmed = trimmed.strip_prefix(':').unwrap_or(trimmed);
-        let dashes = trimmed.len() - trimmed.trim_start_matches('-').len();
-        if dashes == 0 {
+        let after = trimmed.trim_start_matches('-');
+        if after.len() == trimmed.len() {
             break;
         }
-        let trimmed = &trimmed[dashes..];
-        let trimmed = trimmed.strip_prefix(':').unwrap_or(trimmed);
+        let trimmed = after.strip_prefix(':').unwrap_or(after);
         match trimmed.trim_start_matches(' ').strip_prefix('|') {
             Some(next) => {
                 rest = next;
@@ -219,13 +218,13 @@ pub fn retired_name_problems(
     let mut scan = |path: &str, lines: Vec<(usize, &str)>| {
         for (number, line) in lines {
             let text = line.to_lowercase();
-            for (index, term) in lowered.iter().enumerate() {
-                if text.contains(term.as_str()) {
+            for (term, lower) in terms.iter().zip(&lowered) {
+                if text.contains(lower.as_str()) {
                     found.push(problem(
                         path,
                         NO_RETIRED_NAME,
                         number,
-                        format!("{} is a retired name", terms[index]),
+                        format!("{term} is a retired name"),
                     ));
                 }
             }
@@ -255,49 +254,37 @@ fn slug(text: &str) -> String {
 }
 
 fn cites(line: &str) -> Vec<String> {
-    let bytes = line.as_bytes();
     let mut found = Vec::new();
-    let mut at = 0;
-    while at < bytes.len() {
-        if bytes[at] == b'('
-            && let Some(end) = cite_end(bytes, at)
-        {
-            found.push(line[at + 1..end].to_owned());
-            at = end + 1;
-        } else {
-            at += 1;
-        }
+    let mut rest = line;
+    while let Some((_, opened)) = rest.split_once('(') {
+        rest = match opened.split_once(')') {
+            Some((inside, after)) if is_cite(inside) => {
+                found.push(inside.to_owned());
+                after
+            }
+            _ => opened,
+        };
     }
     found
 }
 
-fn cite_end(bytes: &[u8], open: usize) -> Option<usize> {
-    let mut at = open + 1;
-    if !matches!(bytes.get(at), Some(b'H' | b'T')) {
-        return None;
+fn is_cite(inside: &str) -> bool {
+    let Some(numbered) = inside.strip_prefix(['H', 'T']) else {
+        return false;
+    };
+    let after = numbered.trim_start_matches(|digit: char| digit.is_ascii_digit());
+    if after.len() == numbered.len() {
+        return false;
     }
-    at += 1;
-    let digits = at;
-    while bytes.get(at).is_some_and(u8::is_ascii_digit) {
-        at += 1;
-    }
-    if at == digits {
-        return None;
-    }
-    if bytes.get(at) == Some(&b' ') {
-        at += 1;
-        let word = at;
-        while bytes
-            .get(at)
-            .is_some_and(|byte| byte.is_ascii_alphanumeric() || *byte == b'-')
-        {
-            at += 1;
+    match after.strip_prefix(' ') {
+        Some(word) => {
+            !word.is_empty()
+                && word
+                    .chars()
+                    .all(|letter| letter.is_ascii_alphanumeric() || letter == '-')
         }
-        if at == word {
-            return None;
-        }
+        None => after.is_empty(),
     }
-    (bytes.get(at) == Some(&b')')).then_some(at)
 }
 
 fn adr_sources(text: &str) -> HashSet<String> {
@@ -347,30 +334,64 @@ fn landing(cell: &str) -> (String, String, String) {
         return (target.to_owned(), String::new(), String::new());
     }
     if let Some(rest) = cell.strip_prefix("[ADR ")
-        && let Some((number, link)) = rest.split_once("](adr/")
+        && let Some((label, link)) = rest.split_once("](adr/")
         && let Some(file) = link.strip_suffix(')')
-        && number.len() == 4
-        && number.bytes().all(|byte| byte.is_ascii_digit())
-        && file.starts_with(number)
-        && let Some(slug) = file[4..]
-            .strip_prefix('-')
-            .and_then(|rest| rest.strip_suffix(".md"))
-        && !slug.is_empty()
-        && slug
-            .chars()
-            .all(|letter| letter.is_ascii_lowercase() || letter.is_ascii_digit() || letter == '-')
+        && let Some(stem) = file.strip_suffix(".md")
+        && adr_label_names(label, stem)
     {
-        return ("adr".to_owned(), format!("adr/{file}"), number.to_owned());
+        return ("adr".to_owned(), format!("adr/{file}"), label.to_owned());
     }
     (String::new(), String::new(), String::new())
+}
+
+fn is_kebab(slug: &str) -> bool {
+    !slug.is_empty()
+        && slug.split('-').all(|word| {
+            !word.is_empty()
+                && word
+                    .chars()
+                    .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit())
+        })
+}
+
+fn adr_label_names(label: &str, stem: &str) -> bool {
+    let digits = |text: &str, length: usize| {
+        text.len() == length && text.bytes().all(|byte| byte.is_ascii_digit())
+    };
+    if digits(label, 4) {
+        return stem
+            .strip_prefix(label)
+            .and_then(|rest| rest.strip_prefix('-'))
+            .is_some_and(is_kebab);
+    }
+    let parts: Vec<&str> = stem.splitn(4, '-').collect();
+    label == stem
+        && matches!(parts.as_slice(), [year, month, day, slug]
+            if digits(year, 4) && digits(month, 2) && digits(day, 2) && is_kebab(slug))
 }
 
 fn names_id(cell: &str, id: &str) -> bool {
     let word = |letter: char| letter.is_ascii_alphanumeric() || letter == '-';
     cell.match_indices(id).any(|(at, _)| {
-        !cell[..at].chars().next_back().is_some_and(word)
-            && !cell[at + id.len()..].chars().next().is_some_and(word)
+        !cell
+            .get(..at)
+            .and_then(|before| before.chars().next_back())
+            .is_some_and(word)
+            && !cell
+                .get(at + id.len()..)
+                .and_then(|after| after.chars().next())
+                .is_some_and(word)
     })
+}
+
+struct Decision {
+    id: String,
+    line: usize,
+    row: usize,
+    lands: String,
+    adr_path: String,
+    adr_number: String,
+    heading: String,
 }
 
 #[must_use]
@@ -378,12 +399,7 @@ pub fn decision_problems(tree: &dyn Tree, doc_path: &str, doc: &str) -> Vec<Prob
     let table = data_rows(doc, "decisions");
     let mut reader = Reader::new(&["Id", "Supersedes", "Lands in"]);
     let mut found: Vec<Found> = Vec::new();
-    let mut ids: Vec<String> = Vec::new();
-    let mut id_line: HashMap<String, usize> = HashMap::new();
-    let mut id_row: HashMap<String, usize> = HashMap::new();
-    let mut lands: HashMap<String, String> = HashMap::new();
-    let mut adr_of: HashMap<String, String> = HashMap::new();
-    let mut adr_number_of: HashMap<String, String> = HashMap::new();
+    let mut decisions: Vec<Decision> = Vec::new();
     let mut supersedes: Vec<String> = Vec::new();
     for (line, text) in &table.rows {
         let Some(cells) = reader.row(*line, text, &mut found) else {
@@ -397,18 +413,22 @@ pub fn decision_problems(tree: &dyn Tree, doc_path: &str, doc: &str) -> Vec<Prob
             continue;
         }
         for id in id_cell.split(", ") {
-            if let Some(first) = id_line.get(id) {
-                found.push((*line, format!("{id} is in two rows, first on line {first}")));
+            if let Some(first) = decisions.iter().find(|decision| decision.id == id) {
+                found.push((
+                    *line,
+                    format!("{id} is in two rows, first on line {}", first.line),
+                ));
                 continue;
             }
-            ids.push(id.to_owned());
-            id_line.insert(id.to_owned(), *line);
-            id_row.insert(id.to_owned(), row);
-            lands.insert(id.to_owned(), where_.clone());
-            if where_ == "adr" {
-                adr_of.insert(id.to_owned(), adr_path.clone());
-                adr_number_of.insert(id.to_owned(), adr_number.clone());
-            }
+            decisions.push(Decision {
+                id: id.to_owned(),
+                line: *line,
+                row,
+                lands: where_.clone(),
+                adr_path: adr_path.clone(),
+                adr_number: adr_number.clone(),
+                heading: String::new(),
+            });
             if where_.is_empty() {
                 found.push((
                     *line,
@@ -437,11 +457,10 @@ pub fn decision_problems(tree: &dyn Tree, doc_path: &str, doc: &str) -> Vec<Prob
 
     let dir = doc_path.rsplit_once('/').map_or("", |(dir, _)| dir);
     let mut adr_read: HashMap<String, Option<HashSet<String>>> = HashMap::new();
-    for id in &ids {
-        let where_ = lands[id].clone();
-        let line = id_line[id];
-        if where_ == "adr" {
-            let path = &adr_of[id];
+    for decision in &mut decisions {
+        let (id, line) = (&decision.id, decision.line);
+        if decision.lands == "adr" {
+            let path = &decision.adr_path;
             let sources = adr_read.entry(path.clone()).or_insert_with(|| {
                 let full = if dir.is_empty() {
                     path.clone()
@@ -460,39 +479,45 @@ pub fn decision_problems(tree: &dyn Tree, doc_path: &str, doc: &str) -> Vec<Prob
             }
             continue;
         }
-        if !where_.is_empty() && where_ != "superseded" && !headings.contains_key(&where_) {
-            found.push((
-                line,
-                format!("{id} lands in #{where_}, which is no second-level heading"),
-            ));
-            lands.insert(id.clone(), String::new());
+        if !decision.lands.is_empty() && decision.lands != "superseded" {
+            match headings.get(&decision.lands) {
+                Some(title) => decision.heading.clone_from(title),
+                None => {
+                    found.push((
+                        line,
+                        format!(
+                            "{id} lands in #{}, which is no second-level heading",
+                            decision.lands
+                        ),
+                    ));
+                    decision.lands = String::new();
+                }
+            }
         }
     }
 
     let mut times: HashMap<String, usize> = HashMap::new();
     let mut cited_at: HashMap<String, usize> = HashMap::new();
     for (id, line, in_section) in &cited {
-        if !id_line.contains_key(id) {
+        let Some(decision) = decisions.iter().find(|decision| decision.id == *id) else {
             found.push((
                 *line,
                 format!("{id} is cited, but no row of the decisions index has it"),
             ));
             continue;
-        }
+        };
         *times.entry(id.clone()).or_insert(0) += 1;
-        let where_ = lands[id].as_str();
-        let reason = match where_ {
+        let reason = match decision.lands.as_str() {
             "" => continue,
             "superseded" => format!("{id} is cited, but it is superseded"),
             "decisions-index" => format!("{id} is cited, but it lands in the decisions index"),
-            "adr" => format!("{id} is cited, but it lands in ADR {}", adr_number_of[id]),
-            _ if in_section != where_ => {
-                let here = if in_section.is_empty() {
-                    "the opening".to_owned()
-                } else {
-                    headings[in_section].clone()
+            "adr" => format!("{id} is cited, but it lands in ADR {}", decision.adr_number),
+            where_ if in_section != where_ => {
+                let here = match headings.get(in_section) {
+                    Some(title) if !in_section.is_empty() => title.clone(),
+                    _ => "the opening".to_owned(),
                 };
-                format!("{id} is cited in {here}, but lands in {}", headings[where_])
+                format!("{id} is cited in {here}, but lands in {}", decision.heading)
             }
             _ => match cited_at.get(id) {
                 Some(first) => format!("{id} is cited again, first on line {first}"),
@@ -505,14 +530,14 @@ pub fn decision_problems(tree: &dyn Tree, doc_path: &str, doc: &str) -> Vec<Prob
         found.push((*line, reason));
     }
 
-    for id in &ids {
-        let where_ = lands[id].as_str();
+    for decision in &decisions {
+        let (id, where_) = (&decision.id, decision.lands.as_str());
         if !matches!(where_, "" | "superseded" | "decisions-index" | "adr")
             && !times.contains_key(id)
         {
             found.push((
-                id_line[id],
-                format!("{id} is cited nowhere, but lands in {}", headings[where_]),
+                decision.line,
+                format!("{id} is cited nowhere, but lands in {}", decision.heading),
             ));
         }
         if where_ != "superseded" {
@@ -521,10 +546,10 @@ pub fn decision_problems(tree: &dyn Tree, doc_path: &str, doc: &str) -> Vec<Prob
         let named = supersedes
             .iter()
             .enumerate()
-            .any(|(row, cell)| row != id_row[id] && names_id(cell, id));
+            .any(|(row, cell)| row != decision.row && names_id(cell, id));
         if !named {
             found.push((
-                id_line[id],
+                decision.line,
                 format!("{id} is superseded, but no other row supersedes it"),
             ));
         }
@@ -545,8 +570,8 @@ const PORT_LABELS: [&str; 7] = [
 fn item_label(line: &str) -> Option<&str> {
     let rest = line.trim_start_matches(' ');
     let rest = rest.strip_prefix(['-', '*'])?.strip_prefix(" **")?;
-    let end = rest.find('*')?;
-    (end > 0 && rest[end..].starts_with("**")).then(|| &rest[..end])
+    let (label, after) = rest.split_once('*')?;
+    (!label.is_empty() && after.starts_with('*')).then_some(label)
 }
 
 #[must_use]
@@ -555,7 +580,7 @@ pub fn port_problems(doc_path: &str, doc: &str) -> Vec<Problem> {
     let (mut in_ports, mut section_line, mut ports) = (false, 0, 0);
     let mut port: Option<(String, usize)> = None;
     let mut seen: BTreeMap<&str, usize> = BTreeMap::new();
-    let mut last: Option<usize> = None;
+    let mut last: Option<(usize, &str)> = None;
     let finish = |port: &mut Option<(String, usize)>,
                   seen: &BTreeMap<&str, usize>,
                   found: &mut Vec<Found>| {
@@ -594,23 +619,26 @@ pub fn port_problems(doc_path: &str, doc: &str) -> Vec<Problem> {
         let Some(label) = item_label(line) else {
             continue;
         };
-        let Some(rank) = PORT_LABELS.iter().position(|known| *known == label) else {
+        let Some((rank, known)) = PORT_LABELS
+            .into_iter()
+            .enumerate()
+            .find(|(_, known)| *known == label)
+        else {
             continue;
         };
-        if let Some(first) = seen.get(PORT_LABELS[rank]) {
+        if let Some(first) = seen.get(known) {
             found.push((
                 number,
                 format!("{name} has {label} again, first on line {first}"),
             ));
             continue;
         }
-        seen.insert(PORT_LABELS[rank], number);
+        seen.insert(known, number);
         match last {
-            Some(before) if rank < before => found.push((
-                number,
-                format!("{name} has {label} after {}", PORT_LABELS[before]),
-            )),
-            _ => last = Some(rank),
+            Some((before, earlier)) if rank < before => {
+                found.push((number, format!("{name} has {label} after {earlier}")))
+            }
+            _ => last = Some((rank, known)),
         }
     }
     finish(&mut port, &seen, &mut found);
@@ -664,6 +692,33 @@ fn need_like(entry: &str) -> bool {
         None => entry,
     };
     step_like(step)
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct StepRow {
+    pub step: String,
+    pub done_by: String,
+}
+
+pub fn step_rows(doc: &str) -> Result<Vec<StepRow>, String> {
+    let table = data_rows(doc, "steps");
+    let mut reader = Reader::new(&["Step", "Done by"]);
+    let mut found: Vec<Found> = Vec::new();
+    let mut rows = Vec::new();
+    for (line, text) in &table.rows {
+        let Some(cells) = reader.row(*line, text, &mut found) else {
+            continue;
+        };
+        rows.push(StepRow {
+            step: reader.cell(&cells, "Step"),
+            done_by: reader.cell(&cells, "Done by"),
+        });
+    }
+    found.extend(table.problems);
+    match found.into_iter().next() {
+        Some((_, why)) => Err(why),
+        None => Ok(rows),
+    }
 }
 
 #[must_use]

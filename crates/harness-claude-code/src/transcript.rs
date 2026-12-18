@@ -52,7 +52,7 @@ struct Call {
     limit: Option<StallLimit>,
     since: String,
     at: f64,
-    subagent: bool,
+    agent: Option<String>,
 }
 
 #[derive(Default)]
@@ -63,6 +63,7 @@ struct Calls {
     call_of_task: BTreeMap<String, String>,
     stopped_tasks: BTreeMap<String, String>,
     ended: BTreeSet<String>,
+    ended_agents: BTreeMap<String, f64>,
 }
 
 impl Calls {
@@ -136,14 +137,22 @@ fn transcript_paths(projects: &Path, session_id: &str) -> Vec<PathBuf> {
     own.chain(subagents).collect()
 }
 
-fn in_subagents(projects: &Path, path: &Path) -> bool {
+fn subagent_id(projects: &Path, path: &Path) -> Option<String> {
     let tail = path
         .as_os_str()
         .as_bytes()
         .get(projects.as_os_str().len()..)
         .unwrap_or_default();
-    tail.windows(b"/subagents/".len())
+    if !tail
+        .windows(b"/subagents/".len())
         .any(|window| window == b"/subagents/")
+    {
+        return None;
+    }
+    let stem = path.file_stem().and_then(|stem| stem.to_str());
+    Some(stem.map_or_else(String::new, |stem| {
+        stem.strip_prefix("agent-").unwrap_or(stem).to_owned()
+    }))
 }
 
 fn truthy(value: &Value) -> bool {
@@ -160,17 +169,16 @@ fn truthy(value: &Value) -> bool {
 fn noticed_ids(text: &str) -> Vec<String> {
     let mut found = Vec::new();
     let mut rest = text;
-    while let Some(open) = rest.find(NOTICE_OPEN) {
-        let inside = &rest[open + NOTICE_OPEN.len()..];
+    while let Some((_, inside)) = rest.split_once(NOTICE_OPEN) {
         let length = inside
             .find(|character: char| character == '<' || is_space(character))
             .unwrap_or(inside.len());
-        let id = &inside[..length];
-        if (1..=LONGEST_NOTICED_ID).contains(&id.chars().count())
-            && inside[length..].starts_with(NOTICE_CLOSE)
+        if let Some((id, after)) = inside.split_at_checked(length)
+            && (1..=LONGEST_NOTICED_ID).contains(&id.chars().count())
+            && let Some(after) = after.strip_prefix(NOTICE_CLOSE)
         {
             found.push(id.to_owned());
-            rest = &inside[length + NOTICE_CLOSE.len()..];
+            rest = after;
         } else {
             rest = inside;
         }
@@ -276,7 +284,7 @@ fn each_line(
     }
 }
 
-fn read_line(raw: &[u8], started: f64, subagent: bool, calls: &mut Calls) {
+fn read_line(raw: &[u8], started: f64, agent: Option<&str>, calls: &mut Calls) {
     let names_a_call = |needle: &[u8]| raw.windows(needle.len()).any(|window| window == needle);
     if !names_a_call(b"tool_use") && !names_a_call(b"tool-use-id") {
         return;
@@ -317,7 +325,7 @@ fn read_line(raw: &[u8], started: f64, subagent: bool, calls: &mut Calls) {
                     limit: command.and_then(StallLimit::of),
                     since: since.to_owned(),
                     at,
-                    subagent,
+                    agent: agent.map(str::to_owned),
                 },
             );
         } else if kind == Some("tool_result")
@@ -333,6 +341,17 @@ fn read_line(raw: &[u8], started: f64, subagent: bool, calls: &mut Calls) {
                 }
             } else {
                 calls.ended.insert(id.clone());
+                if field("status").and_then(Value::as_str) == Some("completed")
+                    && let Some(agent) = field("agentId").and_then(Value::as_str)
+                {
+                    let stamp = line
+                        .get("timestamp")
+                        .and_then(Value::as_str)
+                        .and_then(epoch_seconds)
+                        .unwrap_or(f64::INFINITY);
+                    let latest = calls.ended_agents.entry(agent.to_owned()).or_insert(stamp);
+                    *latest = latest.max(stamp);
+                }
                 if let Some(task) = field("task_id").and_then(Value::as_str) {
                     calls.stopped_tasks.insert(id.clone(), task.to_owned());
                 }
@@ -349,13 +368,13 @@ fn read_line(raw: &[u8], started: f64, subagent: bool, calls: &mut Calls) {
 fn read_calls(
     path: &Path,
     started: f64,
-    subagent: bool,
+    agent: Option<&str>,
     longest: usize,
     time_left: &TimeLeft<'_>,
     calls: &mut Calls,
 ) -> Result<(), Error> {
     each_line(path, longest, time_left, |raw| {
-        read_line(raw, started, subagent, calls);
+        read_line(raw, started, agent, calls);
     })
 }
 
@@ -451,6 +470,123 @@ fn read_tool_calls(
     Ok(end_context)
 }
 
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct AgentRun {
+    pub prompts: Vec<String>,
+    pub tool_uses: u64,
+    pub model: Option<String>,
+    pub last_reply: Option<String>,
+    pub handback: Option<String>,
+}
+
+const HANDBACK_TOOL: &str = "SubagentHandback";
+const HANDBACK_REMINDER: &str =
+    "<system-reminder>\nYour final report is delivered through SubagentHandback";
+const HANDBACK_BOUNCE: &str = "[handback-send-enforce] Your report has not been delivered.";
+const RETRY_NUDGE: &str =
+    "The previous response failed to produce a valid tool call. Please retry the tool call now.";
+const TASK_NOTIFICATION: &str = "task-notification";
+
+fn harness_note(line: &Map<String, Value>, content: &Value) -> bool {
+    if line.get("isMeta") != Some(&Value::Bool(true)) {
+        return false;
+    }
+    let from_a_task = line
+        .get("origin")
+        .and_then(|origin| origin.get("kind"))
+        .and_then(Value::as_str)
+        == Some(TASK_NOTIFICATION);
+    let text = content.as_str().map(str::trim);
+    from_a_task
+        || text == Some(RETRY_NUDGE)
+        || text.is_some_and(|text| {
+            text.starts_with(HANDBACK_REMINDER) || text.starts_with(HANDBACK_BOUNCE)
+        })
+}
+
+fn text_of(content: &Value) -> Option<String> {
+    let text = match content {
+        Value::String(text) => text.clone(),
+        Value::Array(parts) => parts
+            .iter()
+            .filter_map(Value::as_object)
+            .filter(|part| part.get("type").and_then(Value::as_str) == Some("text"))
+            .filter_map(|part| part.get("text").and_then(Value::as_str))
+            .collect::<Vec<_>>()
+            .join("\n"),
+        Value::Null | Value::Bool(_) | Value::Number(_) | Value::Object(_) => return None,
+    };
+    (!text.trim().is_empty()).then_some(text)
+}
+
+fn read_agent_line(raw: &[u8], run: &mut AgentRun) {
+    let Ok(Value::Object(line)) = serde_json::from_slice::<Value>(raw) else {
+        return;
+    };
+    let Some(message) = line.get("message").and_then(Value::as_object) else {
+        return;
+    };
+    let Some(content) = message.get("content") else {
+        return;
+    };
+    let parts = content.as_array().map_or(&[][..], Vec::as_slice);
+    let has = |kind: &str| {
+        parts
+            .iter()
+            .filter_map(Value::as_object)
+            .any(|part| part.get("type").and_then(Value::as_str) == Some(kind))
+    };
+    let is_harness_note = harness_note(&line, content);
+    match line.get("type").and_then(Value::as_str) {
+        Some("user") if !has("tool_result") && !is_harness_note => {
+            run.prompts.extend(text_of(content));
+        }
+        Some("assistant") => {
+            let mut uses = 0_u64;
+            for part in parts
+                .iter()
+                .filter_map(Value::as_object)
+                .filter(|part| part.get("type").and_then(Value::as_str) == Some("tool_use"))
+            {
+                if part.get("name").and_then(Value::as_str) == Some(HANDBACK_TOOL) {
+                    let report = part
+                        .get("input")
+                        .and_then(|input| input.get("message"))
+                        .and_then(Value::as_str)
+                        .filter(|report| !report.trim().is_empty());
+                    if let Some(report) = report {
+                        run.handback = Some(report.to_owned());
+                    }
+                } else {
+                    uses = uses.saturating_add(1);
+                }
+            }
+            run.tool_uses = run.tool_uses.saturating_add(uses);
+            if let Some(model) = message
+                .get("model")
+                .and_then(Value::as_str)
+                .filter(|model| !model.is_empty() && !model.starts_with('<'))
+            {
+                run.model = Some(model.to_owned());
+            }
+            if let Some(text) = text_of(content) {
+                run.last_reply = Some(text);
+            }
+        }
+        _ => {}
+    }
+}
+
+pub fn agent_run(path: &Path, limit: Duration) -> Result<AgentRun, Error> {
+    fs::metadata(path).map_err(|error| unavailable(FileAction::Read, path, &error))?;
+    let time_left = TimeLeft::of("the agent transcript", limit);
+    let mut run = AgentRun::default();
+    each_line(path, LONGEST_LINE, &time_left, |raw| {
+        read_agent_line(raw, &mut run);
+    })?;
+    Ok(run)
+}
+
 pub fn tool_calls(
     projects: &Path,
     harness_id: &str,
@@ -497,8 +633,10 @@ pub fn activity(
     let mut paths = Vec::new();
     let mut newest: Option<f64> = None;
     for path in transcript_paths(projects, session_id) {
-        let Ok(modified) = fs::metadata(&path).and_then(|metadata| metadata.modified()) else {
-            continue;
+        let modified = match fs::metadata(&path).and_then(|metadata| metadata.modified()) {
+            Ok(modified) => modified,
+            Err(error) if error.kind() == io::ErrorKind::NotFound => continue,
+            Err(error) => return Err(unavailable(FileAction::Read, &path, &error)),
         };
         let modified = epoch(modified);
         newest = Some(newest.map_or(modified, |newest| newest.max(modified)));
@@ -526,7 +664,7 @@ pub fn activity(
         read_calls(
             path,
             started,
-            in_subagents(projects, path),
+            subagent_id(projects, path).as_deref(),
             LONGEST_LINE,
             &time_left,
             &mut calls,
@@ -538,12 +676,19 @@ pub fn activity(
         mut by_id,
         background,
         ended,
+        ended_agents,
         ..
     } = calls;
     let mut running: Vec<(String, Call)> = order
         .into_iter()
         .filter(|id| !ended.contains(id))
         .filter_map(|id| by_id.remove(&id).map(|call| (id, call)))
+        .filter(|(_, call)| {
+            call.agent
+                .as_ref()
+                .and_then(|agent| ended_agents.get(agent))
+                .is_none_or(|ended_at| call.at > *ended_at)
+        })
         .collect();
     running.sort_by(|(_, one), (_, other)| one.at.total_cmp(&other.at));
     Ok(Some(Activity {
@@ -558,7 +703,7 @@ pub fn activity(
                     background: background.contains(&id),
                     since: call.since,
                     seconds: whole_seconds(now - call.at),
-                    subagent: call.subagent,
+                    subagent: call.agent.is_some(),
                 })
                 .collect(),
         ),
@@ -726,7 +871,7 @@ mod tests {
         let mut calls = Calls::default();
         let warnings = Warnings::default();
         tracing::subscriber::with_default(warnings.clone(), || {
-            read_calls(&path, 0.0, false, longest, &time_left, &mut calls).expect("the read");
+            read_calls(&path, 0.0, None, longest, &time_left, &mut calls).expect("the read");
         });
         assert_eq!(calls.order, ["toolu_1", "toolu_3"]);
         assert_eq!(warnings.0.load(Ordering::SeqCst), 1);

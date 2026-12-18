@@ -3,7 +3,7 @@
 use std::path::PathBuf;
 
 use serde_json::{Value, json};
-use team_model::canonical::{REPO_MOVES_JSON, RepoMoves};
+use team_model::canonical::{REPO_MOVES_JSON, RepoMoves, as_read};
 
 fn fixture() -> Value {
     let path = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/canonical.json");
@@ -148,4 +148,16 @@ fn no_moves_leave_every_string_as_it_is() {
         "https://github.com/a/one"
     );
     assert!(RepoMoves::parse("{}").is_err());
+}
+
+#[test]
+fn a_line_reads_in_the_current_names_with_its_url_under_the_current_owner() {
+    let line = json!({"ts": "2026-10-22T01:00:00Z", "task": "T12", "event": "thread",
+        "discord_thread": "11", "url": "https://github.com/chanjdaniel/agent-team/pull/7"});
+    let read = as_read(&line);
+    assert_eq!(read["event"], json!("conversation"));
+    assert_eq!(
+        read["url"],
+        json!("https://github.com/Chan-Software-Services/agent-team/pull/7")
+    );
 }

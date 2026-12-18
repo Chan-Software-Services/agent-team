@@ -164,6 +164,26 @@ pub(crate) async fn attachments(
     .await
 }
 
+pub(crate) async fn records(
+    shared: &Arc<Shared>,
+    files: Vec<(String, Vec<u8>)>,
+) -> Result<Vec<StagedAttachment>, Error> {
+    blocking(shared, move |directory| {
+        files
+            .into_iter()
+            .map(|(name, bytes)| {
+                Ok(StagedAttachment {
+                    size: u64::try_from(bytes.len()).unwrap_or(u64::MAX),
+                    copy: Staged::within(directory, &bytes)?,
+                    real: PathBuf::from(&name),
+                    name,
+                })
+            })
+            .collect()
+    })
+    .await
+}
+
 struct Image {
     name: String,
     opened: Opened,

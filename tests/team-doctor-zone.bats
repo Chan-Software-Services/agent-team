@@ -28,9 +28,13 @@ bridge_zone() {
 
 # an_old_team: a team with no zone command, as TEAM_CLI.
 an_old_team() {
-  local stub=$BATS_TEST_TMPDIR/old-team
-  printf '#!/usr/bin/env bash\necho "error: unrecognized subcommand '"'zone'"'" >&2\nexit 2\n' >"$stub"
-  chmod +x "$stub"
+  local stub
+  stub=$(shared old-team <<'EOF'
+#!/usr/bin/env bash
+echo "error: unrecognized subcommand 'zone'" >&2
+exit 2
+EOF
+  )
   export TEAM_CLI=$stub
 }
 

@@ -1,6 +1,6 @@
 #![cfg(test)]
 
-use team_fetch::failure::{Failure, Tool};
+use team_fetch::failure::{ChromeWas, Failure, Tool};
 use team_fetch::link::{Host, Kind};
 use team_fetch::text::Line;
 use team_model::error::{Class, DoorReason, Error, Reason};
@@ -51,6 +51,39 @@ fn each_failure_says_its_sentence_in_its_class() {
         (
             Failure::KindNotRead(Kind::Web),
             "the fetcher reads no web page yet",
+        ),
+        (
+            Failure::NoVideo(Kind::Paper),
+            "frames come from a reel or a YouTube video, and this link is a paper",
+        ),
+        (
+            Failure::NoVideo(Kind::Web),
+            "frames come from a reel or a YouTube video, and this link is a web page",
+        ),
+        (
+            Failure::NoSuchVideo {
+                videos: 2,
+                asked: 3,
+            },
+            "this link has 2 videos, so there is no video 3",
+        ),
+        (
+            Failure::NoSuchVideo {
+                videos: 1,
+                asked: 2,
+            },
+            "this link has one video, so there is no video 2",
+        ),
+        (
+            Failure::NoSuchVideo {
+                videos: 0,
+                asked: 1,
+            },
+            "this link has no video to look at",
+        ),
+        (
+            Failure::PastTheEnd,
+            "the video ends before every time asked for",
         ),
     ];
     let unavailable = [
@@ -112,8 +145,27 @@ fn each_failure_says_its_sentence_in_its_class() {
             "example.org gave no usable answer (yt-dlp exited 1)",
         ),
         (
+            Failure::ShareNotResolved {
+                host: host(),
+                chrome: ChromeWas::Missing,
+            },
+            "example.org gave no usable answer (curl exited 0), and Chrome is not installed here, so the share link could not be resolved",
+        ),
+        (
+            Failure::ShareNotResolved {
+                host: host(),
+                chrome: ChromeWas::NoReel,
+            },
+            "example.org gave no usable answer (curl exited 0), and Chrome gave no reel address for it",
+        ),
+        (
             Failure::NothingReadable,
             "nothing readable was found at this link",
+        ),
+        (Failure::NoFrame, "no frame could be read from this video"),
+        (
+            Failure::NoChanges,
+            "the changes of this video's picture could not be read",
         ),
     ];
 
@@ -184,7 +236,25 @@ fn each_failure_has_its_own_name_for_the_log() {
             },
             "no_usable_answer",
         ),
+        (
+            Failure::ShareNotResolved {
+                host: host(),
+                chrome: ChromeWas::Missing,
+            },
+            "no_usable_answer",
+        ),
         (Failure::NothingReadable, "nothing_readable"),
+        (Failure::NoVideo(Kind::Paper), "no_video"),
+        (
+            Failure::NoSuchVideo {
+                videos: 1,
+                asked: 2,
+            },
+            "no_such_video",
+        ),
+        (Failure::PastTheEnd, "past_the_end"),
+        (Failure::NoFrame, "no_frame"),
+        (Failure::NoChanges, "no_changes"),
     ];
     for (failure, name) in named {
         assert_eq!(failure.name(), name);

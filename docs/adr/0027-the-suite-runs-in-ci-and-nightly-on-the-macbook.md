@@ -2,7 +2,7 @@
 layer: implementation
 kind: adr
 describes: [tests/run, .github/workflows/ci.yml, bin/lib/nightly-suite]
-verified: 2026-12-11
+verified: 2026-12-16
 sources: [memory/coordinator/agent-team-design-decisions.md, T767 Q18, T780 Q1]
 status: accepted
 ---
@@ -14,9 +14,9 @@ GitHub's billing stays off, and this repository is public, so its Linux runners 
 CI runs none of the bash suite on macOS, so a script that fails only there is found by nobody while the MacBook holds the team.
 
 The whole suite runs in CI, on GitHub's free runners, for every head that is checked.
-On the machine, a worker runs only the checks its own change touches: the shellcheck of the scripts it changed and the test files it wrote or changed, each alone.
+On the machine, a worker runs only the checks its own change touches, each alone, as `tests/README.md` says.
 One run is the exception: the bats suite on the MacBook, once a night, only while it holds the team, under the heavy-run lock and a time limit.
-Where a project's CI is not free, local checks are preferred instead.
+A project with no CI keeps its own whole-suite run or `local_checks` until it moves to CI-only, as `sops/ci-only.md` says.
 
 ## Consequences
 

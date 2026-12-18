@@ -22,6 +22,7 @@ compile_error!(
 
 pub(crate) const CLASSES_LIMIT: Duration = Duration::from_secs(10);
 const READER: &str = "fence_rules.py";
+const END_LINE: &str = "end\n";
 
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub(crate) struct Settings {
@@ -144,7 +145,7 @@ impl World for Host<'_> {
                 "{READER} gave no answer within {} seconds",
                 CLASSES_LIMIT.as_secs()
             )),
-            Some(status) if status.success() => Ok(finished.stdout),
+            Some(status) if status.success() => answer_without_its_end(&finished.stdout),
             Some(status) => Err(last_line(&finished.stderr)
                 .or_else(|| last_line(&finished.stdout))
                 .map_or_else(|| format!("{READER} exited {status}"), str::to_owned)),
@@ -175,6 +176,14 @@ impl World for Host<'_> {
             zone: crate::zone::shown(platform),
         }
     }
+}
+
+fn answer_without_its_end(stdout: &str) -> Result<String, String> {
+    stdout
+        .strip_suffix(END_LINE)
+        .filter(|rest| rest.is_empty() || rest.ends_with('\n'))
+        .map(str::to_owned)
+        .ok_or_else(|| format!("{READER} ended its answer without its end line"))
 }
 
 fn reading<T: DeserializeOwned>(platform: &dyn Platform, path: &Path) -> Reading<T> {

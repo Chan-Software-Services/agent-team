@@ -587,8 +587,11 @@ EOF
   run --separate-stderr "$code/bin/team-quota" line <"$fixtures/full.json"
   assert_equal "$status $output" "0 Opus 5.5 · ctx 42% · 5h 23% · week 61% · Fable 91% · resets Fri 18:00 UTC"
   mkdir -p "$code/target/release"
-  printf '#!/bin/sh\necho Asia/Kolkata\n' >"$code/target/release/team"
-  chmod +x "$code/target/release/team"
+  ln -f "$(shared team-says-kolkata <<'EOF'
+#!/bin/sh
+echo Asia/Kolkata
+EOF
+  )" "$code/target/release/team"
   touch -d '1 hour ago' "$code/target/release/team"
   run --separate-stderr "$code/bin/team-quota" line <"$fixtures/full.json"
   assert_equal "$status $output" "0 Opus 5.5 · ctx 42% · 5h 23% · week 61% · Fable 91% · resets Fri 18:00 UTC"

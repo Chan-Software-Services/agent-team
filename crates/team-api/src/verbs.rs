@@ -51,6 +51,9 @@ const QUEUE_IMPORT: &str = "/v1/queue/import";
 const FINDINGS_RECORD: &str = "/v1/findings/record";
 const FINDINGS_TRIAGE: &str = "/v1/findings/triage";
 const FINDINGS_LIST: &str = "/v1/findings";
+const CONSULT_RECORD: &str = "/v1/consults/record";
+const CONSULT_LIST: &str = "/v1/consults";
+const CONSULT_CHECK: &str = "/v1/consults/check";
 const MEMORY_COLLECT: &str = "/v1/memory/collect";
 const MEMORY_LIST: &str = "/v1/memory";
 const MEMORY_APPROVE: &str = "/v1/memory/approve";
@@ -105,6 +108,9 @@ pub fn route(verb: Verb) -> (Method, &'static str) {
         Verb::FindingsRecord => (Method::Post, FINDINGS_RECORD),
         Verb::FindingsTriage => (Method::Post, FINDINGS_TRIAGE),
         Verb::FindingsList => (Method::Get, FINDINGS_LIST),
+        Verb::ConsultRecord => (Method::Post, CONSULT_RECORD),
+        Verb::ConsultList => (Method::Get, CONSULT_LIST),
+        Verb::ConsultCheck => (Method::Post, CONSULT_CHECK),
         Verb::MemoryCollect => (Method::Post, MEMORY_COLLECT),
         Verb::MemoryList => (Method::Get, MEMORY_LIST),
         Verb::MemoryApprove => (Method::Post, MEMORY_APPROVE),
@@ -189,6 +195,9 @@ pub enum Target {
     FindingsRecord,
     FindingsTriage,
     FindingsList,
+    ConsultRecord,
+    ConsultList,
+    ConsultCheck,
     MemoryCollect,
     MemoryList,
     MemoryApprove,
@@ -245,6 +254,9 @@ impl Target {
             Target::FindingsRecord => Verb::FindingsRecord,
             Target::FindingsTriage => Verb::FindingsTriage,
             Target::FindingsList => Verb::FindingsList,
+            Target::ConsultRecord => Verb::ConsultRecord,
+            Target::ConsultList => Verb::ConsultList,
+            Target::ConsultCheck => Verb::ConsultCheck,
             Target::MemoryCollect => Verb::MemoryCollect,
             Target::MemoryList => Verb::MemoryList,
             Target::MemoryApprove => Verb::MemoryApprove,
@@ -306,6 +318,9 @@ impl Target {
             | Target::FindingsRecord
             | Target::FindingsTriage
             | Target::FindingsList
+            | Target::ConsultRecord
+            | Target::ConsultList
+            | Target::ConsultCheck
             | Target::MemoryCollect
             | Target::MemoryList
             | Target::MemoryApprove
@@ -360,6 +375,9 @@ impl Target {
             FINDINGS_RECORD => Target::FindingsRecord,
             FINDINGS_TRIAGE => Target::FindingsTriage,
             FINDINGS_LIST => Target::FindingsList,
+            CONSULT_RECORD => Target::ConsultRecord,
+            CONSULT_LIST => Target::ConsultList,
+            CONSULT_CHECK => Target::ConsultCheck,
             MEMORY_COLLECT => Target::MemoryCollect,
             MEMORY_LIST => Target::MemoryList,
             MEMORY_APPROVE => Target::MemoryApprove,

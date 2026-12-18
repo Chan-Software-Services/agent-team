@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 
 use team_model::codegraph::{
     BuiltinServer, Channel, Filter, INDEX, LaunchFacts, Search, SimpleCommand, builtin_servers,
-    query_call, reminder, reminder_due, simple_commands, tree_searches,
+    bundled_launcher, query_call, reminder, reminder_due, simple_commands, tree_searches,
 };
 use team_model::role::Role;
 
@@ -474,6 +474,7 @@ fn team() -> BuiltinServer {
 
 fn codegraph() -> BuiltinServer {
     BuiltinServer::CodeGraph {
+        launcher: PathBuf::from("/code/bin/team"),
         program: PathBuf::from("/usr/bin/codegraph"),
         worktree: PathBuf::from("/work/tree"),
     }
@@ -515,4 +516,39 @@ fn the_built_in_servers_are_team_for_every_role_but_topic_and_codegraph_for_an_i
             "{role:?} indexed {indexed} codegraph {program:?}"
         );
     }
+}
+
+#[test]
+fn the_bundled_launcher_is_beside_the_npm_shim_for_each_os_and_architecture() {
+    let shim = Path::new("/n/lib/node_modules/@colbymchenry/codegraph/dist/npm-shim.js");
+    for (os, arch, package) in [
+        ("linux", "x86_64", "codegraph-linux-x64"),
+        ("linux", "aarch64", "codegraph-linux-arm64"),
+        ("macos", "x86_64", "codegraph-darwin-x64"),
+        ("macos", "aarch64", "codegraph-darwin-arm64"),
+    ] {
+        assert_eq!(
+            bundled_launcher(shim, os, arch),
+            Some(PathBuf::from(format!(
+                "/n/lib/node_modules/@colbymchenry/codegraph/dist/node_modules/@colbymchenry/{package}/bin/codegraph"
+            ))),
+            "{os} {arch}"
+        );
+    }
+}
+
+#[test]
+fn no_bundled_launcher_for_another_file_name_or_an_unmapped_os_or_architecture() {
+    let shim = Path::new("/n/dist/npm-shim.js");
+    assert_eq!(
+        bundled_launcher(Path::new("/usr/bin/codegraph"), "linux", "x86_64"),
+        None
+    );
+    assert_eq!(
+        bundled_launcher(Path::new("/n/dist/npm-shim.mjs"), "linux", "x86_64"),
+        None
+    );
+    assert_eq!(bundled_launcher(Path::new("/"), "linux", "x86_64"), None);
+    assert_eq!(bundled_launcher(shim, "windows", "x86_64"), None);
+    assert_eq!(bundled_launcher(shim, "linux", "riscv64"), None);
 }

@@ -65,6 +65,18 @@ pub struct Mark {
     pub replays: u64,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Cause {
+    Outside,
+    Stale,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Replayed {
+    pub lines: u64,
+    pub cause: Cause,
+}
+
 #[derive(Debug)]
 pub struct Writer {
     home: PathBuf,
@@ -134,14 +146,29 @@ impl Writer {
         }
     }
 
-    pub fn refresh(&mut self, platform: &dyn Platform) -> Result<Option<u64>, Error> {
-        if !self.stale && platform.file_state(&self.ledger())? == self.state {
+    pub fn refresh(&mut self, platform: &dyn Platform) -> Result<Option<Replayed>, Error> {
+        let cause = if self.stale {
+            Cause::Stale
+        } else if platform.file_state(&self.ledger())? == self.state {
             return Ok(None);
-        }
+        } else {
+            Cause::Outside
+        };
+        self.replayed(platform, cause).map(Some)
+    }
+
+    fn replayed(&mut self, platform: &dyn Platform, cause: Cause) -> Result<Replayed, Error> {
         self.replay_whole(platform)?;
-        let total = self.replay.report.total;
-        tracing::info!("the ledger changed outside teamd: replayed {total} lines");
-        Ok(Some(total))
+        let lines = self.replay.report.total;
+        match cause {
+            Cause::Outside => {
+                tracing::info!("the ledger changed outside teamd: replayed {lines} lines");
+            }
+            Cause::Stale => {
+                tracing::info!("the writer's own state was stale: replayed {lines} lines");
+            }
+        }
+        Ok(Replayed { lines, cause })
     }
 
     pub fn append(&mut self, platform: &dyn Platform, request: &Request) -> Result<Answer, Error> {
@@ -222,7 +249,7 @@ impl Writer {
     fn catch_up(&mut self, platform: &dyn Platform, locked: &Locked) -> Result<(), Error> {
         if self.refresh(platform)?.is_none() && locked.tail_head(platform)? != self.replay.prev {
             self.stale = true;
-            self.refresh(platform)?;
+            self.replayed(platform, Cause::Outside)?;
         }
         Ok(())
     }
@@ -409,7 +436,13 @@ mod tests {
         writer.settle(platform.file_state(&writer.ledger()), &[line.to_owned()]);
         assert!(writer.stale);
         assert_eq!(writer.replay().report.total, 0);
-        assert_eq!(writer.refresh(&platform).expect("the refresh"), Some(1));
+        assert_eq!(
+            writer.refresh(&platform).expect("the refresh"),
+            Some(Replayed {
+                lines: 1,
+                cause: Cause::Stale
+            })
+        );
         assert!(!writer.stale);
     }
 }

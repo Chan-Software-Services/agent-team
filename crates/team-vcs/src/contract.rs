@@ -512,7 +512,9 @@ fn record<'a>(bytes: &'a [u8], parent: Option<&'a str>) -> Record<'a> {
 fn written(answer: Result<RecordWrite, Error>) -> String {
     match answer.expect("the write is answered") {
         RecordWrite::Written(tip) => tip,
-        other @ (RecordWrite::Rejected(_) | RecordWrite::Unreachable(_)) => {
+        other @ (RecordWrite::Rejected(_)
+        | RecordWrite::Unreachable(_)
+        | RecordWrite::LoginRefused(_)) => {
             panic!("the record is not written: {other:?}")
         }
     }
@@ -556,7 +558,9 @@ pub fn a_write_on_a_stale_parent_is_rejected_never_forced<S: Subject>() {
             .expect("the write is answered")
         {
             RecordWrite::Rejected(reason) => assert!(!reason.is_empty(), "a rejection says why"),
-            other @ (RecordWrite::Written(_) | RecordWrite::Unreachable(_)) => {
+            other @ (RecordWrite::Written(_)
+            | RecordWrite::Unreachable(_)
+            | RecordWrite::LoginRefused(_)) => {
                 panic!("a write on {parent:?} is not rejected: {other:?}")
             }
         }

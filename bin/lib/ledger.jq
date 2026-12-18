@@ -125,8 +125,9 @@ def review_sent_back:
 
 # The notes a logged review queues for its task's review-notes follow-up, each {n, scope, design},
 # as a stream: its change numbers, then its before ones, less its sent_back, which a pass has none
-# of; design is true for a note its design lists, one that names a design smell, for the
-# architecture review. team-next runs team findings record for a review with any, which records them.
+# of; design is true for a note its design lists, one that names a design smell, which is held for
+# the architecture review where the project's design_watch is true. team-next runs team findings
+# record for a review with any, which records them.
 def queued_notes:
   def numbered($scope): arrays | .[] | tonumber? | {n: ., $scope};
   [.sent_back | numbered("") | .n] as $back
@@ -557,6 +558,12 @@ def lifecycle_round_over:
   | if $builder == null then .
     else .running |= map(select(.round | not)) | .ended_builder = ($builder | lifecycle_ended_builder) end;
 
+# Whether the task waits in planning for Daniel's plan approval (its path's plan is daniel):
+# a builder's launch, a ticket-done and a pr leave it in planning until Daniel's plan-approved.
+def lifecycle_waits_in_planning:
+  .phase == "planning" and .approval != "approved"
+  and (lifecycle_table.paths[.path // ""].plan // "none") == "daniel";
+
 # The state after the event $e: its status (legacy once it has an event), then the effect the
 # table gives its kind: open (an opened of an unknown or legacy task: open, its path, the start
 # phase), close, approve (approval approved, planning to building), withdraw (approval withdrawn,
@@ -564,7 +571,8 @@ def lifecycle_round_over:
 # unless the approval is withdrawn; every launch ends the parks a launch ends, and the stow, and
 # marks passed each ask its past_ask names and each standing wait on one), build (a
 # ticket-done: the same moves), done (a builder's whose report starts review-ready or merged moves
-# building to in-review), pr, review and rewrite (the PRs, then the review phase: a pr's from any
+# building to in-review; a launch, a ticket-done and a pr leave a task in planning while it
+# lifecycle_waits_in_planning), pr, review and rewrite (the PRs, then the review phase: a pr's from any
 # phase, a review's or a rewrite's from building, in-review or awaiting-merge, a rewrite's only
 # when the task has a PR, since no review is under way without one), merge (its PR
 # merged; with none open, merged-part when it names a non-empty phases_left, else merged; else the
@@ -584,7 +592,7 @@ def lifecycle_step($e):
     | if $effect == "open" then
         if IN(.status; "unknown", "legacy") then
           .status = "open" | .path = $e.path | .opened_at = $e.ts
-          | lifecycle_move(lifecycle_table.start[$e.path // ""] // "planning"; $e.ts) | .since = $e.ts
+          | lifecycle_move(lifecycle_table.paths[$e.path // ""].start // "planning"; $e.ts) | .since = $e.ts
         else . end
       elif $effect == "close" then .status = "closed"
       elif $effect == "approve" then
@@ -595,7 +603,7 @@ def lifecycle_step($e):
         | if .phase == "building" then lifecycle_move("planning"; $e.ts) else . end
       elif $effect == "launch" then
         ($e.past_ask // []) as $past
-        | (if $e.role == "builder" and IN(.phase; "planning", "merged-part", "merged") and .approval != "withdrawn"
+        | (if $e.role == "builder" and IN(.phase; "planning", "merged-part", "merged") and .approval != "withdrawn" and (lifecycle_waits_in_planning | not)
            then lifecycle_move("building"; $e.ts) else . end)
         | .asks |= map(if IN(.id; $past[]) then .passed = true else . end)
         | .parks |= map(select(lifecycle_launch_ends($e) | not) | if .ask != null and IN(.ask; $past[]) then .passed = true else . end)
@@ -608,7 +616,7 @@ def lifecycle_step($e):
             | if $e.role == "builder" and ($e.ticket // null) == null then .ended_builder = null else . end
           end
       elif $effect == "build" then
-        if IN(.phase; "planning", "merged-part", "merged") and .approval != "withdrawn" then lifecycle_move("building"; $e.ts) else . end
+        if IN(.phase; "planning", "merged-part", "merged") and .approval != "withdrawn" and (lifecycle_waits_in_planning | not) then lifecycle_move("building"; $e.ts) else . end
       elif $effect == "done" then
         if $e.role == "builder" and .phase == "building" and ($e.report // "" | tostring | test("^(review-ready|merged) "))
         then lifecycle_move("in-review"; $e.ts) else . end
@@ -619,7 +627,7 @@ def lifecycle_step($e):
           + [{url: $e.url, repo: $repo, head: $e.head,
               number: (first($e.url | strings | capture("/pull/(?<n>[0-9]+)/?$") | .n | tonumber) // null),
               merged: ($old != null and $old.url == $e.url and $old.merged), verdict: lifecycle_verdict($e.head)}]
-        | lifecycle_review_phase($e.ts; lifecycle_table.phases)
+        | if lifecycle_waits_in_planning then . else lifecycle_review_phase($e.ts; lifecycle_table.phases) end
       elif $effect == "review" then
         .reviews += [{head: $e.head, verdict: $e.verdict}]
         | .prs |= map(if same_head(.head; $e.head) then .verdict = $e.verdict else . end)
@@ -633,7 +641,8 @@ def lifecycle_step($e):
       elif $effect == "merge" then
         .prs as $prs
         | .prs |= map(if merged_names($e; $prs) then .merged = true else . end)
-        | if lifecycle_open_prs == [] then
+        | if lifecycle_waits_in_planning then .
+          elif lifecycle_open_prs == [] then
             lifecycle_round_over
             | lifecycle_move(if ($e.phases_left | type) == "array" and $e.phases_left != [] then "merged-part" else "merged" end; $e.ts)
           else lifecycle_review_phase($e.ts) end
@@ -699,8 +708,9 @@ def lifecycle: reduce .[] as $e (lifecycle_start; lifecycle_step($e));
 #      one that names tickets only for a launch of one of them ($ticket, the launch's
 #      launch_ticket, null for none), and each $past id that is no open ask;
 #   4. a builder or reviewer of a task, on any path and in any phase, whose plan approval is
-#      withdrawn, naming the withdrawal; else of a feature task still planning (its work phase
-#      planning: no plan-approved, builder launch or ticket-done yet).
+#      withdrawn, naming the withdrawal; else of a task of a path whose paths row waits for a plan
+#      (plan any or daniel) still planning (its work phase planning: no plan-approved, builder
+#      launch or ticket-done yet).
 def lifecycle_launch_refusal($task; $role; $past; $hint; $ticket):
   if .status == "closed" then "\($task) is closed"
   elif .status != "open" then "\($task) is not open: the ledger has no opened event for it"
@@ -716,8 +726,8 @@ def lifecycle_launch_refusal($task; $role; $past; $hint; $ticket):
      end),
     (if IN($role; "builder", "reviewer") and .approval == "withdrawn" then
        "\($task)'s plan approval was withdrawn at \(.withdrawal.ts) in Discord message \(.withdrawal.message | door_id), so it takes no \($role) until Daniel approves the plan again (plan-approved by=Daniel)"
-     elif IN($role; "builder", "reviewer") and .path == "feature" and .phase == "planning" then
-       "\($task) is a feature task with no approved plan (no plan-approved), so it takes no \($role) yet"
+     elif IN($role; "builder", "reviewer") and .phase == "planning" and (lifecycle_table.paths[.path // ""].plan // "none") != "none" then
+       "\($task) is \(.path | if test("^[aeiou]") then "an" else "a" end) \(.path) task with no approved plan (no plan-approved), so it takes no \($role) yet"
      else empty end)
   end;
 def lifecycle_launch_refusal($task; $role; $past; $hint): lifecycle_launch_refusal($task; $role; $past; $hint; null);
@@ -736,8 +746,8 @@ def launch_refusal($task; $role; $past): launch_refusal($task; $role; $past; fal
 # (a kind of effect park) with no cause, naming the causes the table gives its kind, a held while
 # Daniel's hold (a park of cause daniel-hold) stands, and a resumed whose id names no standing
 # park, an ask's wait, or Daniel's hold with no message: every resumed id= the fold would
-# not end; a launch lifecycle_launch_refusal refuses, by its role and past_ask, so the guard and
-# the table cannot disagree; and a stowing while one stands, or a stowed or stow-failed with no
+# not end; a plan-approved not by Daniel on a path whose plan is daniel; a launch
+# lifecycle_launch_refusal refuses, by its role and past_ask, so the guard and the table cannot disagree; and a stowing while one stands, or a stowed or stow-failed with no
 # stowing standing. A kind the table does not list takes default. A line of the team_task is no
 # task's: nothing.
 def lifecycle_problems($e):
@@ -769,6 +779,9 @@ def lifecycle_problems($e):
            "\($e.id) is Daniel's hold, which only a resumed with message, Daniel's word, lifts"
          else empty end
      else empty end),
+    (if $e.event == "plan-approved" and $e.by != "Daniel" and ($t.paths[.path // ""].plan // "none") == "daniel" then
+       "\($e.task) is \(.path | if test("^[aeiou]") then "an" else "a" end) \(.path) task, whose plan only Daniel approves: ask them with team ask \($e.task) plan --file <question>, then team-log \($e.task) plan-approved by=Daniel ask=<id> message=<id>"
+     else empty end),
     (if $e.event == "launch" then lifecycle_launch_refusal($e.task; $e.role // ""; $e.past_ask // []; false; $e | launch_ticket) else empty end),
     (if $e.event == "stowing" and .stow.state == "stowing" then "\($e.task) is stowing already, since \(.stow.since)"
      elif IN($e.event; "stowed", "stow-failed") and .stow.state != "stowing" then "\($e.event) with no stowing of \($e.task) standing"
@@ -784,9 +797,10 @@ def lifecycle_problems($e):
 def transition_problems($e): lifecycle | lifecycle_problems($e);
 
 # The replay of a ledger read as raw lines (jq -nR) against the table, in one pass: each line that
-# is a JSON object with a task and an event checked against its task's state before it
-# (lifecycle_problems), then folded into it; a line of the team_task is counted and skipped, and
-# any other line is team-log --check's to name. As
+# is a JSON object with a task and an event, read as ledger_events reads it (canonical_event, then
+# wire_upcast), checked against its task's state before it (lifecycle_problems), then folded into
+# it; a line of the team_task is counted and skipped, and any other line is team-log --check's to
+# name. As
 # {total (the lines), from (the table's lifecycle_from), bad: [{line, task, event, ts, problems}]}.
 def check_lifecycle:
   reduce inputs as $raw ({total: 0, tasks: {}, bad: []};
@@ -794,7 +808,7 @@ def check_lifecycle:
     | (if $raw | test("^\\s*$") then null else (try ($raw | fromjson) catch null) end) as $e
     | if ($e | type) == "object" and ($e.task | type) == "string" and ($e.event | type) == "string"
          and $e.task != team_task then
-        ($e | wire_upcast) as $e
+        ($e | canonical_event | wire_upcast) as $e
         | (.tasks[$e.task] // lifecycle_start) as $state
         | [$state | lifecycle_problems($e)] as $problems
         | (if $problems == [] then . else .bad += [{line: .total, task: $e.task, event: $e.event, ts: $e.ts, problems: $problems}] end)
@@ -819,6 +833,29 @@ def merge_args($url):
 
 # The head the ledger knows for the PR at $url, from task_prs.
 def pr_head($url): task_prs | map(select(.url == $url)) | last | .head;
+
+# The branch the task's PR at $url is being replaced by, over the task's events: the branch of the
+# latest branch-renamed whose replaces is $url (a trailing slash aside), while no pr event of that
+# PR's repository follows it (the new PR's report ends the replacement); else null. A pass on the
+# new branch's head is then a pass with no PR, the old PR staying open.
+def replaced_by($url):
+  def pr_repo: strings | rtrimstr("/") | sub("/pull/[0-9]+$"; "") | ascii_downcase;
+  ($url | rtrimstr("/")) as $at
+  | ([to_entries[] | select(.value.event == "branch-renamed" and (.value.replaces | strings | rtrimstr("/")) == $at)] | last) as $r
+  | if $r == null or any(.[$r.key + 1:][]; .event == "pr" and (.url | pr_repo) == ($url | pr_repo)) then null
+    else $r.value.branch end;
+
+# The url of the PR the PR at $new replaces, over the task's events: the replaces of the latest
+# branch-renamed that has one, in $new's repository, when no pr event of that repository other than
+# $new's follows it (so a rerun after the new PR's report is logged finds it still); else null.
+def replaced_by_pr($new):
+  def pr_repo: strings | rtrimstr("/") | sub("/pull/[0-9]+$"; "") | ascii_downcase;
+  ($new | rtrimstr("/")) as $at
+  | ([to_entries[] | select(.value.event == "branch-renamed" and (.value.replaces | strings | pr_repo) == ($new | pr_repo))] | last) as $r
+  | if $r == null or ($r.value.replaces | rtrimstr("/")) == $at
+      or any(.[$r.key + 1:][]; .event == "pr" and (.url | strings | rtrimstr("/")) != $at and (.url | pr_repo) == ($new | pr_repo))
+    then null
+    else $r.value.replaces end;
 
 # Whether a PR of task_prs (the input) has a merged event among $events naming it (merged_names
 # among $prs, the task's PRs).
@@ -1255,7 +1292,8 @@ def plan_approval:
 # the plan it approved) names no spec.md, the file a ticket plan's approval records beside
 # plan.md (team-log), so any ticket its builder wrote for itself is not a phase to build, and a
 # merge of its PR leaves no phase. A spec.md the approval records makes a ticket plan, whoever
-# wrote it.
+# wrote it. team_model::plan::whole_by_its_pr (crates/team-model/src/plan.rs) is its twin, which
+# teamd's pr report reads, and crates/team-model/tests/plan.rs holds the two equal.
 def whole_by_its_pr:
   ([.[] | select(.event == "opened") | .path] | first) == "small"
   and ([.[] | select(.event == "plan-approved")] | last | (.plan // {}) | keys | any(. == "spec.md" or endswith("/spec.md")) | not);
@@ -1455,21 +1493,32 @@ def bypass_text($on):
     then "has bypass actors that cannot be read, so who may merge past its required checks is not known"
     else "lets \(.actors | join(", ")) merge past its required checks" end;
 
+# Whether a failure entry of team-ci-wait's is a job that has not completed, so no failure of any
+# class: infrastructure of kind queued (waiting for a runner), stuck (still pending though its run
+# completed) or missing (not reported while a workflow run there was open). team-ci-wait lists
+# them when its own clock ran out first, but the run may still pass, so a PR the queue merges
+# after is no merge over a failure, and one it drops on its check timeout is one to enqueue again.
+def pending_job:
+  .class == "infrastructure" and (.kind | IN("queued", "stuck", "missing"));
+# A list of failure entries without its jobs not completed.
+def completed_failures:
+  map(select(pending_job | not));
+
 # Whether the merge queue dropped a PR for a runner backlog, a dequeued event or team-land's result
-# as input (its reason and failed): no failure of the PR's own (class pr) and no rules failure, and
-# either the reason is checks_timed_out, the queue's check timeout, whatever follows a ";", or at
-# least one failure is infrastructure of kind queued or missing and every other is one too or a
-# roll-up. The checks waited on runners, so a plain run again meets the same wait.
+# as input (its reason and failed): no rules failure, and either a job not completed (pending_job)
+# stands in the list, which beats a failure of the PR's own listed beside it, since the trial run
+# was still going when the queue gave up and the next run shows whether that failure holds, or the
+# reason is checks_timed_out, the queue's check timeout, whatever follows a ";", with no failure of
+# the PR's own. The checks waited on runners, so a plain run again meets the same wait.
 def runner_backlog:
-  def waited: .class == "infrastructure" and (.kind | IN("queued", "missing"));
   (.failed // []) as $f
-  | (any($f[]; .class | IN("pr", "rules")) | not)
-    and (((.reason // "") | split(";") | .[0]) == "checks_timed_out"
-      or (any($f[]; waited) and all($f[]; waited or .class == "rollup")));
+  | (any($f[]; .class == "rules") | not)
+    and (any($f[]; pending_job)
+      or (((.reason // "") | split(";") | .[0]) == "checks_timed_out" and (any($f[]; .class == "pr") | not)));
 # The next step after such a drop, the one team-merge, team-next --ci and team-sweep's merge-due
 # name, $merge being what team-merge is given (merge_args).
 def runner_step($repo; $merge):
-  "the runners are behind, with nothing of the PR's to fix: tell Daniel, who may raise the check timeout of \($repo)'s merge queue while the backlog stands, and run team-merge \($merge) again once they say the runners are back";
+  "the queue gave up waiting on checks the runners had not run: tell Daniel, who may raise the check timeout of \($repo)'s merge queue while the backlog stands, and run team-merge \($merge) again once they say the runners are back";
 
 # One line for each failure of a list (the input) a PR merged over, as team-land and team-merge say
 # them: "  <name> failed[ as <class>][ (<step>)][: <link>]", or "was not reported" for a check that
@@ -1490,7 +1539,8 @@ def merged_over_lines:
 # no PR), the PR left the queue with no team-merge to log its dequeued, a push having dropped it,
 # and it is null.
 # round_due says the queue dropped the PR for a failure of its own on the trial merge (a failed of
-# class pr) with no pr event of the URL and no review of the task since: the head passed what the
+# class pr, with no job not completed beside it unless a rules failure stands too: runner_backlog)
+# with no pr event of the URL and no review of the task since: the head passed what the
 # trial merge failed, so it is the builder's merge-base round, then a rereview, never a second
 # enqueue of the same head; beside a rules failure too, since the queue cancels the rest of a trial
 # commit it gives up, so a roll-up whose shards it cancelled reads as the rules' once no run is
@@ -1501,7 +1551,7 @@ def merged_over_lines:
 # runs there, so the fix is the base's rules or a workflow's merge_group trigger, then a
 # team-merge, whose queued ends it.
 # runners_due says the queue dropped the PR for a runner backlog (runner_backlog), with no pr event
-# of the URL and no review of the task since: nothing of the PR's is to fix, so team-merge runs
+# of the URL and no review of the task since: the trial run did not finish, so team-merge runs
 # again once the runners are back, and its queued ends it.
 def queue_state($url):
   ($url | rtrimstr("/")) as $u
@@ -1515,7 +1565,7 @@ def queue_state($url):
         if any($since[]; (.head | type) == "string" and (same_head(.head; $e.head) | not)) then null
         else {state: "queued", since: $e.ts, head: $e.head} end
       elif $e.event == "dequeued" then
-        ($since == [] and any($e.failed[]?; .class == "pr")) as $round
+        ($since == [] and any($e.failed[]?; .class == "pr") and ($e | runner_backlog | not)) as $round
         | {state: "dequeued", since: $e.ts, reason: $e.reason, head: $e.head, failed: ($e.failed // []),
            round_due: $round, rules_due: ($since == [] and ($round | not) and any($e.failed[]?; .class == "rules")),
            runners_due: ($since == [] and ($e | runner_backlog))}
@@ -1621,7 +1671,7 @@ def pr_review_project($events):
 # head followed so far (team-catch-up logs from as the reviewed head, so a second catch-up names
 # the passed head again; reviewed_head's rule, forward), else reviewed; state the outcome of the
 # latest ci of head on the PR logged after the pass and that catch-up (passed, failed,
-# infrastructure or pending), waiting when none, and waiting again after a failed one once a
+# infrastructure, pending or conflict), waiting when none, and waiting again after a failed one once a
 # builder's done follows it with no pr of the PR at another head between them (the round's
 # answer on the same head: a rerun that passed); since the
 # ts of the latest of the pass, that catch-up, each ci and ci-rerun of head on the PR logged after
@@ -2684,7 +2734,7 @@ def sweep($sessions; $plan; $activity; $own; $health; $self; $landing; $queued; 
     + [$health | health_findings];
 
 # The findings team-sweep adds after sweep's, from the views it reads beside the ledger: team queue
-# list --json's object ($queue), its findings (queue-ready, queue) as team queue made them, then
+# list --json's object ($queue), its findings (queue-ready, queue, queue-review-due) as team queue made them, then
 # team-current check --json's ($current), one current-stale finding naming each item whose task
 # closed, and each until item on a task T<m> merged that closed with no merge (its closed entry's
 # task being T<m>), counting items by id, so an item with both entries is one, then team-current due --json's for the coordinator's list ($due), one current-due finding
@@ -2877,7 +2927,7 @@ def snapshot_text:
    | if $w != null and $w.error == null then
        (if $w.total == 0 then "Waiting on Daniel: nothing"
         else "Waiting on Daniel (\($w.total)), ranked by what each answer unblocks:", ($w.lines[] | "  " + . | clip(200)),
-          (if $w.total > ($w.lines | length) then "  and \($w.total - ($w.lines | length)) more in waiting.md" else empty end)
+          (if $w.total > ($w.lines | length) then "  and \($w.total - ($w.lines | length)) more: team inbox --lines" else empty end)
         end),
        ($w.owed[] | "  Owed you: " + . | clip(200))
      else

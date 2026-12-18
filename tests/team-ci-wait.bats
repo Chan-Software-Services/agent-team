@@ -410,6 +410,94 @@ team-ci-wait: the checks on a1b2c3d did not pass:
   the PR's: test was not reported for 2 minutes, and the project requires it"
 }
 
+# mergeable <look> <true|false|null>: the PR as GitHub shows it from <look> on with its mergeable
+# field set (true: no conflict with the base, false: a conflict, null: GitHub still computing it),
+# the rest as the latest answer at or before that look gave it.
+mergeable() {
+  local m=$1
+  while [[ ! -e $GH_DIR/view.$m ]]; do m=$((m - 1)); done
+  answer "$1" view "$(jq -c --argjson mergeable "$2" '.mergeable = $mergeable' "$GH_DIR/view.$m")"
+}
+
+@test "a PR that conflicts with its base, where no required check ran, ends as a conflict, not as the PR's failed checks" {
+  required test build
+  mergeable 0 false
+  answer 0 checks none
+  both "$url"
+  assert_equal "$status" 1
+  assert_equal "$(ended_at)" 4
+  assert_equal "$text_output" "team-ci-wait: waiting on the checks of owner/proj#217 at a1b2c3d
+team-ci-wait: owner/proj#217 conflicts with dev at a1b2c3d, so no workflow ran its required checks test and build: merge dev into the branch, then wait on the new head's checks"
+  assert_equal "$(jq -r .outcome <<<"$output")" conflict
+  assert_equal "$(jq -c .failures <<<"$output")" "[]"
+}
+
+@test "a conflicting PR whose required checks all ran is judged by them as today" {
+  required test
+  mergeable 0 false
+  checks 0 "$(check test SUCCESS 7001)"
+  run_bin team-ci-wait "$url"
+  assert_equal "$status" 0
+  assert_contains "$output" "every check passed on a1b2c3d: test passed"
+}
+
+@test "a conflicting PR with a failed check, and a required check not listed, ends as failed: a conflict is judged on passed checks alone" {
+  required test build
+  mergeable 0 false
+  checks 0 "$(check test FAILURE 7001 81)"
+  job 0 81 runner-1 "Run the tests=failure"
+  run_bin team-ci-wait --json "$url"
+  assert_equal "$status" 1
+  assert_equal "$(jq -r .outcome <<<"$output")" failed
+}
+
+@test "a PR whose mergeable GitHub has not computed yet is read again: once it is mergeable, the wait goes on to its checks" {
+  required test
+  mergeable 0 null
+  mergeable 2 true
+  checks 0 "$(check test IN_PROGRESS 7001)"
+  workflow_run 0 7001 in_progress
+  head_runs 0 7001:CI:in_progress
+  checks 3 "$(check test SUCCESS 7001)"
+  head_runs 3 7001:CI:completed
+  run_bin team-ci-wait --json "$url"
+  assert_equal "$status" 0
+  assert_equal "$(jq -r .outcome <<<"$output")" passed
+}
+
+@test "a PR whose mergeable stays uncomputed past the settle is not taken as a conflict on a read of null; one that turns false is" {
+  required test
+  mergeable 0 null
+  answer 0 checks none
+  mergeable 6 false
+  run_bin team-ci-wait --json "$url"
+  assert_equal "$status" 1
+  assert_equal "$(jq -r .outcome <<<"$output")" conflict
+  # The settle's 2 minutes of looks passed at look 4 with the field still null: the wait read again
+  # until GitHub said, and ended at the look that did.
+  assert_equal "$(ended_at)" 6
+}
+
+@test "a PR whose mergeable stays null for a further 2 minutes after the settle ends as before, as the PR's missing check" {
+  required test
+  mergeable 0 null
+  answer 0 checks none
+  run_bin team-ci-wait --json "$url"
+  assert_equal "$status" 1
+  assert_equal "$(jq -r .outcome <<<"$output")" failed
+  assert_equal "$(ended_at)" 8
+}
+
+@test "a required check never reported on a PR that does not conflict stays the PR's failure" {
+  required test
+  mergeable 0 true
+  answer 0 checks none
+  run_bin team-ci-wait --json "$url"
+  assert_equal "$status" 1
+  assert_equal "$(jq -r .outcome <<<"$output")" failed
+  assert_equal "$(ended_at)" 4
+}
+
 @test "a required check listed in time, skipped ones too, passes; agent-review, set at a reviewer's verdict, is never missed" {
   required test docs agent-review
   checks 0 "$(check test IN_PROGRESS 7001)"
@@ -1213,6 +1301,19 @@ team-ci-wait: the checks on a1b2c3d did not pass:
 team-ci-wait: the checks on a1b2c3d did not pass:
   infrastructure: future-clock never started: no runner took it (https://github.com/owner/proj/actions/runs/7001/job/75); rerun it with gh run rerun 7001 --job 75 --repo owner/proj, then run team-ci-wait again
   roll-up: test, of future-clock, left out"
+  # A shard of future-clock's matrix, named as test-shards' are, makes the roll-up of test too.
+  checks 0 "$(check test FAILURE 7001 71)" "$(check "test-shards (1)" SUCCESS 7001 72)" "$(check "future-clock (1)" SUCCESS 7001 73)" \
+    "$(check "future-clock (2)" FAILURE 7001 75)"
+  job 0 75 "" "Set up job=skipped" "Run tests/run bats --clock-ahead 365=skipped"
+  run_bin team-ci-wait "$url"
+  assert_equal "$status" 1
+  assert_contains "$output" "  roll-up: test, of future-clock (2), left out"
+  # A check only named like future-clock makes none.
+  checks 0 "$(check test FAILURE 7001 71)" "$(check "future-clockwise (2)" FAILURE 7001 75)"
+  job 0 71 "GitHub Actions 3" "Set up job=success" "Every shard and the future clock passed=failure"
+  run_bin team-ci-wait "$url"
+  assert_equal "$status" 1
+  assert_contains "$output" "  the PR's: test failed: https://github.com/owner/proj/actions/runs/7001/job/71"
   # A future-clock of another run makes no roll-up of test.
   checks 0 "$(check test FAILURE 7001 71)" "$(check future-clock FAILURE 7002 75)"
   job 0 71 "GitHub Actions 3" "Set up job=success" "Every shard and the future clock passed=failure"
@@ -1414,6 +1515,67 @@ team-ci-wait: the checks on a1b2c3d did not pass:
   assert_equal "$status" 1
   assert_contains "$output" "the PR's: e2e shard 4/10 failed"
   # No file of the PR is read when no log showed apt's failure.
+  if grep -F 'pulls/217/files' "$GH_DIR/calls"; then return 1; fi
+}
+
+# advisory_fetch <log>: check rust failed in run 7001's job 71, a rust job of agent-team's CI of
+# 2026-12-16 (tests/fixtures/ci-wait/advisory-fetch-job.json), its first failing step "Check what
+# the change reaches", and GitHub gives its log as <log> (a file).
+advisory_fetch() {
+  checks 0 "$(check rust FAILURE 7001 71)"
+  answer 0 job-71 "$(cat "$BATS_TEST_DIRNAME/fixtures/ci-wait/advisory-fetch-job.json")"
+  answer 0 log-71 "$(cat "${1:-$BATS_TEST_DIRNAME/fixtures/ci-wait/advisory-fetch.log}")"
+}
+
+@test "a step whose cargo-deny could not fetch the advisory database in every try is infrastructure, when the PR touches neither .github/, deny.toml nor tests/run" {
+  advisory_fetch
+  answer 0 files $'crates/team-core/src/lib.rs\nREADME.md'
+  both "$url"
+  assert_equal "$text_status" 1
+  assert_equal "$text_output" "team-ci-wait: waiting on the checks of owner/proj#217 at a1b2c3d
+team-ci-wait: the checks on a1b2c3d did not pass:
+  infrastructure: rust failed in setup, at its step \"Check what the change reaches\", where cargo-deny could not fetch the advisory database (https://github.com/owner/proj/actions/runs/7001/job/71); rerun it with gh run rerun 7001 --job 71 --repo owner/proj, then run team-ci-wait again"
+  assert_equal "$(jq -c '.failures[] | [.name, .class, .kind, .step, .rerun]' <<<"$output")" \
+    '["rust","infrastructure","setup","Check what the change reaches","gh run rerun 7001 --job 71 --repo owner/proj"]'
+  assert_equal "$(grep -c -F 'actions/jobs/71/logs' "$GH_DIR/calls")" 2
+  assert_equal "$(grep -c -F 'pulls/217/files' "$GH_DIR/calls")" 2
+}
+
+@test "the advisory database's fetch failure stays the PR's when the PR touches .github/, deny.toml or tests/run, or its files cannot be read" {
+  local files
+  for files in $'src/lib.rs\n.github/workflows/ci.yml' $'src/lib.rs\ndeny.toml' $'src/lib.rs\ntests/run' fail; do
+    echo 0 >"$GH_DIR/look"
+    advisory_fetch
+    answer 0 files "$files"
+    run_bin team-ci-wait "$url"
+    assert_equal "$status" 1
+    assert_equal "$output" "team-ci-wait: waiting on the checks of owner/proj#217 at a1b2c3d
+team-ci-wait: the checks on a1b2c3d did not pass:
+  the PR's: rust failed: https://github.com/owner/proj/actions/runs/7001/job/71"
+  done
+}
+
+@test "a failure of the advisories check stays the PR's, and so does a fetch failure that never reached the last try" {
+  local log
+  # A real advisory: the check reads the database and refuses a crate, with no fetch failing.
+  log=$BATS_TEST_TMPDIR/advisory.log
+  sed -e '/RustSec\/advisory-db with cli/,/trying again/d' -e '/^2026-12-16T15:44:55/d' \
+    -e 's|^\(2026-12-16T15:44:56\.3296459Z \)rust: infrastructure: .*|\1error[vulnerability]: RUSTSEC-2099-0001\n\1rust: cargo-deny --locked --config deny.toml check failed|' \
+    "$BATS_TEST_DIRNAME/fixtures/ci-wait/advisory-fetch.log" >"$log"
+  advisory_fetch "$log"
+  answer 0 files src/lib.rs
+  run_bin team-ci-wait "$url"
+  assert_equal "$status" 1
+  assert_contains "$output" "the PR's: rust failed"
+  # The marker line is not the step's last words: another command's output follows it.
+  echo 0 >"$GH_DIR/look"
+  sed 's|^\(2026-12-16T15:44:56\.3301180Z \)tests/run rust: 5m 46s|\1tests/run rust: 5m 46s\n\1one\n\1two\n\1three|' \
+    "$BATS_TEST_DIRNAME/fixtures/ci-wait/advisory-fetch.log" >"$log"
+  advisory_fetch "$log"
+  answer 0 files src/lib.rs
+  run_bin team-ci-wait "$url"
+  assert_contains "$output" "the PR's: rust failed"
+  # No file of the PR is read when no log showed the marker.
   if grep -F 'pulls/217/files' "$GH_DIR/calls"; then return 1; fi
 }
 
@@ -2640,6 +2802,29 @@ team-ci-wait: the checks on a1b2c3d did not pass:
   assert_equal "$(grep -c -x 'api repos/owner/proj/actions/jobs/71' "$GH_DIR/calls")" 1
   assert_equal "$(grep -c -F 'actions/jobs/71/logs' "$GH_DIR/calls")" 1
   assert_equal "$(grep -c -F "api repos/owner/proj/compare/dev...$head" "$GH_DIR/calls")" 1
+}
+
+# T745's note 2: the log read comes at the first look that lists the job failed, and a log GitHub does
+# not serve yet must not class an apt fetch failure as the branch's own.
+
+@test "--run keeps the wait past a failed job whose log is not read yet, reads it at the next look and classes it as infrastructure" {
+  the_run 0 in_progress
+  run_jobs 0 "$(run_job "e2e shard 4/10" completed failure 71)" "$(run_job lint in_progress "" 70)"
+  answer 0 job-71 "$(cat "$BATS_TEST_DIRNAME/fixtures/ci-wait/apt-mirror-job.json")"
+  answer 0 log-71 fail
+  answer 1 log-71 "$(cat "$BATS_TEST_DIRNAME/fixtures/ci-wait/apt-mirror.log")"
+  answer 0 compare '{"files": [{"filename": "src/app.ts"}]}'
+  the_run 3 completed failure
+  run_jobs 3 "$(run_job "e2e shard 4/10" completed failure 71)" "$(run_job lint completed success 70)"
+  run_bin team-ci-wait --run "$run_url" "$head"
+  assert_equal "$status" 1
+  # No end at look 0, where the log could not be read, nor at any look before the run completed.
+  assert_equal "$(ended_at)" 3
+  assert_contains "$output" "infrastructure: e2e shard 4/10 failed in setup, at its step \"Run ./.github/actions/e2e-stack\", where apt could not fetch the runner's packages"
+  [[ $output != *"the branch's: e2e shard 4/10"* ]]
+  [[ $output != *"still running"* ]]
+  # The read that failed was made again at the next look, and the log that was read was read once.
+  assert_equal "$(grep -c -F 'actions/jobs/71/logs' "$GH_DIR/calls")" 2
 }
 
 @test "--run reads no class of a failed job whose job read fails, and ends at the next look that reads it" {

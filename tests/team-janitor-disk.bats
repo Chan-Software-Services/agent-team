@@ -17,6 +17,9 @@ setup() {
   STATE=$HOME/.local/state/agent-team
   DAY_FILE=$STATE/janitor/disk-$(date +%F).md
   RECORD=$STATE/janitor/disk.json
+  # The fixture registry holds no project with the rust toolkit, so the Rust part has nothing to
+  # read until rust_registry gives it one.
+  cp "$BATS_TEST_DIRNAME/fixtures/projects.toml" "$TEAM_HOME/projects.toml"
   # The Go build cache is a fixture of the test's own, absent until go_cache makes it.
   GC=$BATS_TEST_TMPDIR/go-build
   export TEAM_GO_CACHE=$GC
@@ -423,10 +426,10 @@ EOF
 
 @test "the record adds up the day's clearings, starts again on a new day, and status reads it back, changing nothing" {
   run_bin -0 team-janitor disk status
-  assert_equal "$output" "no Go build cache at $GC; 0 job tmps cleared today (0 MB)"
+  assert_equal "$output" "no Go build cache at $GC; no Rust build output; 0 job tmps cleared today (0 MB)"
   run_bin -0 team-janitor disk status --json
   assert_equal "$(jq -c . <<<"$output")" \
-    "{\"schema\":\"team-disk-status/1\",\"go\":{\"path\":null,\"kb\":null,\"cap_kb\":10485760,\"over_cap\":false,\"trimmed_today\":{\"entries\":0,\"kb\":0},\"none\":\"no Go build cache at $GC\"},"'"jobs":{"cleared_today":{"count":0,"kb":0}},"last_run":null}'
+    "{\"schema\":\"team-disk-status/1\",\"go\":{\"path\":null,\"kb\":null,\"cap_kb\":10485760,\"over_cap\":false,\"trimmed_today\":{\"entries\":0,\"kb\":0},\"none\":\"no Go build cache at $GC\"},"'"rust":{"kb":null,"cap_kb":41943040,"over_cap":false,"worktrees":0,"largest":null,"trimmed_today":{"dirs":0,"kb":0}},"jobs":{"cleared_today":{"count":0,"kb":0}},"last_run":null}'
   [[ ! -e $STATE ]]
 
   launch T9 builder afaf0001
@@ -437,7 +440,7 @@ EOF
   kb=$(($(kb_of afaf0001) * 2))
   run_bin -0 team-janitor disk
   run_bin -0 team-janitor disk status
-  assert_equal "$output" "no Go build cache at $GC; 1 job tmp cleared today (2 MB)"
+  assert_equal "$output" "no Go build cache at $GC; no Rust build output; 1 job tmp cleared today (2 MB)"
   job afaf0002
   run_bin -0 team-janitor disk
   local at
@@ -446,7 +449,7 @@ EOF
   local before
   before=$(files_state)
   run_bin -0 team-janitor disk status
-  assert_equal "$output" "no Go build cache at $GC; 2 job tmps cleared today (4 MB)"
+  assert_equal "$output" "no Go build cache at $GC; no Rust build output; 2 job tmps cleared today (4 MB)"
   run_bin -0 team-janitor disk status --json
   assert_equal "$(jq -c '{jobs, last_run}' <<<"$output")" "{\"jobs\":{\"cleared_today\":{\"count\":2,\"kb\":$kb}},\"last_run\":\"$at\"}"
   assert_equal "$(files_state)" "$before"
@@ -457,7 +460,7 @@ EOF
   jq '.at = "2026-01-01T12:00:00Z"' "$RECORD" >"$RECORD.edit"
   mv "$RECORD.edit" "$RECORD"
   run_bin -0 team-janitor disk status
-  assert_equal "$output" "no Go build cache at $GC; 0 job tmps cleared today (0 MB)"
+  assert_equal "$output" "no Go build cache at $GC; no Rust build output; 0 job tmps cleared today (0 MB)"
   run_bin -0 team-janitor disk
   assert_equal "$(jq -c .jobs.cleared_today "$RECORD")" '{"count":0,"kb":0}'
 }
@@ -606,7 +609,7 @@ not_entries_kept() {
   assert_equal "$(jq .ok "$RECORD")" true
 
   run_bin -0 team-janitor disk status
-  assert_equal "$output" "Go build cache $(mb "$after") of its $(mb "$cap") cap at $GC; 0 job tmps cleared today (0 MB)"
+  assert_equal "$output" "Go build cache $(mb "$after") of its $(mb "$cap") cap at $GC; no Rust build output; 0 job tmps cleared today (0 MB)"
   run_bin -0 team-janitor disk status --json
   assert_equal "$(jq -c .go <<<"$output")" \
     "{\"path\":\"$GC\",\"kb\":$after,\"cap_kb\":$cap,\"over_cap\":false,\"trimmed_today\":{\"entries\":5,\"kb\":$((before - after))},\"none\":null}"
@@ -636,7 +639,7 @@ not_entries_kept() {
   local before
   before=$(files_state)
   TEAM_GO_CACHE_CAP_KB=1024 run_bin -0 team-janitor disk status
-  assert_equal "$output" "Go build cache $(mb "$kb") of its 1 MB cap at $GC; 0 job tmps cleared today (0 MB)"
+  assert_equal "$output" "Go build cache $(mb "$kb") of its 1 MB cap at $GC; no Rust build output; 0 job tmps cleared today (0 MB)"
   TEAM_GO_CACHE_CAP_KB=1024 run_bin -0 team-janitor disk status --json
   assert_equal "$(jq -c '.go | {kb, cap_kb, over_cap}' <<<"$output")" "{\"kb\":$kb,\"cap_kb\":1024,\"over_cap\":true}"
   assert_equal "$(files_state)" "$before"
@@ -644,7 +647,7 @@ not_entries_kept() {
   # With its default cap, the line says 10.0 GiB.
   unset TEAM_GO_CACHE_CAP_KB
   run_bin -0 team-janitor disk status
-  assert_equal "$output" "Go build cache $(mb "$kb") of its 10.0 GiB cap at $GC; 0 job tmps cleared today (0 MB)"
+  assert_equal "$output" "Go build cache $(mb "$kb") of its 10.0 GiB cap at $GC; no Rust build output; 0 job tmps cleared today (0 MB)"
 }
 
 @test "when only recently used entries keep the Go build cache over its cap, the run says so once a local day, failing nothing" {
@@ -703,7 +706,7 @@ the Go build cache $GC holds $(mb "$after"), over its $(mb "$cap") cap, the rest
   [[ -f $GC/01/01000001-a ]]
   assert_equal "$(jq -c '{ok, path: .go.path}' "$RECORD")" '{"ok":false,"path":null}'
   run_bin -0 team-janitor disk status
-  assert_equal "$output" "no Go build cache at $GC (no Go README); 1 job tmp cleared today (2 MB)"
+  assert_equal "$output" "no Go build cache at $GC (no Go README); no Rust build output; 1 job tmp cleared today (2 MB)"
 
   # A README of another first line is no Go README either.
   go_cache "This directory holds something else."
@@ -763,15 +766,15 @@ STUB
 
   # TEAM_GO_CACHE wins over go env.
   run_bin -0 team-janitor disk status
-  assert_equal "$output" "Go build cache $(mb "$(gc_kb)") of its 10.0 GiB cap at $GC; 0 job tmps cleared today (0 MB)"
+  assert_equal "$output" "Go build cache $(mb "$(gc_kb)") of its 10.0 GiB cap at $GC; no Rust build output; 0 job tmps cleared today (0 MB)"
   # Set but empty, it is off.
   TEAM_GO_CACHE='' run_bin -0 team-janitor disk status
-  assert_equal "$output" "no Go build cache (GOCACHE is off); 0 job tmps cleared today (0 MB)"
+  assert_equal "$output" "no Go build cache (GOCACHE is off); no Rust build output; 0 job tmps cleared today (0 MB)"
 
   unset TEAM_GO_CACHE
   echo "$GC" >"$BATS_TEST_TMPDIR/gocache"
   run_bin -0 team-janitor disk status
-  assert_equal "$output" "Go build cache $(mb "$(gc_kb)") of its 10.0 GiB cap at $GC; 0 job tmps cleared today (0 MB)"
+  assert_equal "$output" "Go build cache $(mb "$(gc_kb)") of its 10.0 GiB cap at $GC; no Rust build output; 0 job tmps cleared today (0 MB)"
   # go env names the cache the run trims too.
   go_entry 01/01000001-a 400 $((3 * 1440))
   go_entry 02/02000002-a 400 $((2 * 1440))
@@ -788,24 +791,24 @@ STUB
     '{"path":null,"kb":null,"cap_kb":10485760,"over_cap":false,"trimmed_today":{"entries":2,"kb":'"$(jq .go.trimmed_today.kb "$RECORD")"'},"none":"no Go build cache (GOCACHE is off)"}'
   : >"$BATS_TEST_TMPDIR/gocache"
   run_bin -0 team-janitor disk status
-  assert_equal "$output" "no Go build cache (GOCACHE is off); 0 job tmps cleared today (0 MB)"
+  assert_equal "$output" "no Go build cache (GOCACHE is off); no Rust build output; 0 job tmps cleared today (0 MB)"
 
   # Where go env does not answer, Go's own default: GOCACHE, else the user cache directory.
   touch "$BATS_TEST_TMPDIR/go.fail"
   stub_command uname
   stub_reply uname Linux
   GOCACHE=$GC run_bin -0 team-janitor disk status
-  assert_equal "$output" "Go build cache $(mb "$(gc_kb)") of its 10.0 GiB cap at $GC; 0 job tmps cleared today (0 MB)"
+  assert_equal "$output" "Go build cache $(mb "$(gc_kb)") of its 10.0 GiB cap at $GC; no Rust build output; 0 job tmps cleared today (0 MB)"
   XDG_CACHE_HOME=$BATS_TEST_TMPDIR/xdg run_bin -0 --separate-stderr team-janitor disk
   assert_equal "$output" ""
   assert_equal "$stderr" ""
   run_bin -0 team-janitor disk status
-  assert_equal "$output" "no Go build cache at $HOME/.cache/go-build; 0 job tmps cleared today (0 MB)"
+  assert_equal "$output" "no Go build cache at $HOME/.cache/go-build; no Rust build output; 0 job tmps cleared today (0 MB)"
   XDG_CACHE_HOME=$BATS_TEST_TMPDIR/xdg run_bin -0 team-janitor disk status
-  assert_equal "$output" "no Go build cache at $BATS_TEST_TMPDIR/xdg/go-build; 0 job tmps cleared today (0 MB)"
+  assert_equal "$output" "no Go build cache at $BATS_TEST_TMPDIR/xdg/go-build; no Rust build output; 0 job tmps cleared today (0 MB)"
   as_macos
   run_bin -0 team-janitor disk status
-  assert_equal "$output" "no Go build cache at $HOME/Library/Caches/go-build; 0 job tmps cleared today (0 MB)"
+  assert_equal "$output" "no Go build cache at $HOME/Library/Caches/go-build; no Rust build output; 0 job tmps cleared today (0 MB)"
 }
 
 @test "the Go cap and keep window are whole numbers" {
@@ -815,4 +818,401 @@ STUB
   assert_contains "$output" "TEAM_GO_CACHE_CAP_KB is '10G'"
   TEAM_GO_CACHE_KEEP_MINUTES=2h run_bin -1 team-janitor disk
   assert_contains "$output" "TEAM_GO_CACHE_KEEP_MINUTES is '2h', not a whole number of minutes"
+}
+
+# The Rust part. The registry is a sandbox one of two projects, rusty (the rust toolkit, a git pool
+# of worktrees 1 and 2) and plain (no toolkit), under the sandbox's HOME; a profile directory is a
+# fixture of real bytes (head -c, never sparse) under a slot's target/, aged with touch -d, and the
+# runs take a cap of a few hundred kilobytes (TEAM_RUST_TARGET_CAP_KB). No build runs.
+
+# rust_registry: the sandbox registry, in place of the fixture one.
+rust_registry() {
+  local name toolkits
+  : >"$TEAM_HOME/projects.toml"
+  for name in rusty plain; do
+    toolkits='[]'
+    [[ $name != rusty ]] || toolkits='["rust"]'
+    cat >>"$TEAM_HOME/projects.toml" <<TOML
+[$name]
+repo = "o/$name"
+path = "projects/$name"
+base = "main"
+delivery = "direct-pr"
+merge_method = "merge"
+required_checks = []
+task_dir = ".scratch/task"
+docs = []
+toolkits = $toolkits
+
+[$name.pool]
+provider = "git"
+slots = ["projects/$name/.claude/worktrees/1", "projects/$name/.claude/worktrees/2"]
+
+TOML
+  done
+  RUSTY=$HOME/projects/rusty
+}
+
+# rust_dir <worktree> <profile> <kb> <minutes since its last build> [<project>]: the profile
+# directory <profile> under the <project>'s (rusty) worktree <worktree>'s target/, with cargo's
+# lock file and <kb> kilobytes in deps/, all last modified <minutes> ago.
+rust_dir() {
+  local dir=$HOME/projects/${5:-rusty}/.claude/worktrees/$1/target/$2
+  mkdir -p "$dir/deps"
+  : >"$dir/.cargo-lock"
+  head -c $(($3 * 1024)) /dev/zero >"$dir/deps/libx.rlib"
+  find "$dir" -exec touch -d "$4 minutes ago" {} +
+}
+
+# The path of profile directory <profile> in rusty's worktree <worktree>.
+rust_path() {
+  echo "$RUSTY/.claude/worktrees/$1/target/$2"
+}
+
+# rust_kb: the kilobytes du counts in every profile directory of rusty, as the run reads them.
+rust_kb() {
+  local kb=0 dir
+  for dir in "$RUSTY"/.claude/worktrees/*/target/*/; do
+    [[ -f $dir/.cargo-lock ]] || continue
+    kb=$((kb + $(du -sk "$dir" | cut -f 1)))
+  done
+  echo "$kb"
+}
+
+# rust_cap <kb>: the cap the runs of this test take (TEAM_RUST_TARGET_CAP_KB).
+rust_cap() {
+  export TEAM_RUST_TARGET_CAP_KB=$1
+}
+
+# The UTC minute profile directory <path> was last built, as the trim line names it.
+built_at() {
+  date -u -d "@$(find "$1" -maxdepth 3 -printf '%T@\n' | sort -n | tail -n 1 | cut -d . -f 1)" +%FT%H:%MZ
+}
+
+# seven_dirs: seven 400 KB profile directories in rusty's two worktrees, built 5, 4, 3 and 2 days
+# ago (1/debug, 1/release, 2/debug, 2/release), 1 day ago (2/bench), 30 minutes ago (1/check), and
+# one (1/deep) whose own time is 6 days old but which holds a file built just now, three levels in.
+seven_dirs() {
+  rust_registry
+  rust_dir 1 debug 400 $((5 * 1440))
+  rust_dir 1 release 400 $((4 * 1440))
+  rust_dir 2 debug 400 $((3 * 1440))
+  rust_dir 2 release 400 $((2 * 1440))
+  rust_dir 2 bench 400 1440
+  rust_dir 1 check 400 30
+  rust_dir 1 deep 400 $((6 * 1440))
+  mkdir -p "$(rust_path 1 deep)/build/pkg"
+  echo new >"$(rust_path 1 deep)/build/pkg/new"
+  # Aged with touch -d too, so the file is built just now on the clock the test runs under.
+  find "$(rust_path 1 deep)/build" -exec touch -d '1 minute ago' {} +
+}
+
+@test "over its cap, team-janitor disk trims Rust build output to 80% of it, oldest build first, keeping what was built in the last 2 hours" {
+  seven_dirs
+  local before cap after since paths
+  before=$(rust_kb)
+  # 1000 KB over the cap, so the trim to 80% of it takes the four oldest profile directories.
+  cap=$((before - 1000))
+  rust_cap "$cap"
+  since=$(built_at "$(rust_path 2 release)")
+  paths="$(rust_path 1 debug), $(rust_path 1 release), $(rust_path 2 debug), $(rust_path 2 release)"
+
+  run_bin -0 --separate-stderr team-janitor disk
+  after=$(rust_kb)
+  assert_equal "$stderr" ""
+  assert_equal "$output" \
+    "trimmed Rust build output from $(mb "$before") to $(mb "$after"): 4 build directories unused since $since ($paths)"
+  ((after <= cap * 80 / 100))
+  [[ ! -e $(rust_path 1 debug) && ! -e $(rust_path 1 release) && ! -e $(rust_path 2 debug) && ! -e $(rust_path 2 release) ]]
+  # The newest build, the one a file three levels in made newest, and the rest of the old stay.
+  [[ -f $(rust_path 2 bench)/.cargo-lock && -f $(rust_path 1 check)/.cargo-lock && -f $(rust_path 1 deep)/build/pkg/new ]]
+  # The worktrees and their target/ directories are not entries.
+  [[ -d $RUSTY/.claude/worktrees/1/target && -d $RUSTY/.claude/worktrees/2/target ]]
+  assert_equal "$(find "$RUSTY" -name '.team-janitor-trim.*')" ""
+  grep -Eq "^- [0-9]{2}:[0-9]{2} trimmed Rust build output from " "$DAY_FILE"
+  assert_equal "$(jq -c .rust "$RECORD")" \
+    "{\"kb\":$after,\"cap_kb\":$cap,\"worktrees\":2,\"largest\":{\"worktree\":\"$RUSTY/.claude/worktrees/1\",\"kb\":$(($(du -sk "$(rust_path 1 check)" | cut -f 1) + $(du -sk "$(rust_path 1 deep)" | cut -f 1)))},\"trimmed_today\":{\"dirs\":4,\"kb\":$((before - after))},\"over_cap_said\":null}"
+  assert_equal "$(jq .ok "$RECORD")" true
+
+  run_bin -0 team-janitor disk status
+  assert_equal "$output" "no Go build cache at $GC; Rust build output $(mb "$after") of its $(mb "$cap") cap in 2 worktrees; 0 job tmps cleared today (0 MB)"
+  run_bin -0 team-janitor disk status --json
+  assert_equal "$(jq -c .rust <<<"$output")" \
+    "{\"kb\":$after,\"cap_kb\":$cap,\"over_cap\":false,\"worktrees\":2,\"largest\":$(jq -c .rust.largest "$RECORD"),\"trimmed_today\":{\"dirs\":4,\"kb\":$((before - after))}}"
+
+  # Under the cap now, a second run trims nothing, and the day's total stands.
+  run_bin -0 team-janitor disk
+  assert_equal "$output" ""
+  assert_equal "$(jq -c .rust.trimmed_today "$RECORD")" "{\"dirs\":4,\"kb\":$((before - after))}"
+}
+
+@test "at or under its cap, Rust build output is left whole and the run prints nothing; status says it against the cap" {
+  seven_dirs
+  local kb
+  kb=$(rust_kb)
+  rust_cap "$kb"
+  run_bin -0 --separate-stderr team-janitor disk
+  assert_equal "$output" ""
+  assert_equal "$stderr" ""
+  assert_equal "$(rust_kb)" "$kb"
+  assert_equal "$(jq -c '.rust | {kb, cap_kb, trimmed_today}' "$RECORD")" "{\"kb\":$kb,\"cap_kb\":$kb,\"trimmed_today\":{\"dirs\":0,\"kb\":0}}"
+  [[ ! -e $DAY_FILE ]]
+
+  TEAM_RUST_TARGET_CAP_KB=1024 run_bin -0 team-janitor disk status
+  assert_equal "$output" "no Go build cache at $GC; Rust build output $(mb "$kb") of its 1 MB cap in 2 worktrees; 0 job tmps cleared today (0 MB)"
+  TEAM_RUST_TARGET_CAP_KB=1024 run_bin -0 team-janitor disk status --json
+  assert_equal "$(jq -c '.rust | {kb, cap_kb, over_cap}' <<<"$output")" "{\"kb\":$kb,\"cap_kb\":1024,\"over_cap\":true}"
+
+  # With its default cap, the line says 40.0 GiB.
+  unset TEAM_RUST_TARGET_CAP_KB
+  run_bin -0 team-janitor disk status
+  assert_equal "$output" "no Go build cache at $GC; Rust build output $(mb "$kb") of its 40.0 GiB cap in 2 worktrees; 0 job tmps cleared today (0 MB)"
+}
+
+@test "when only recent or used Rust build output keeps it over its cap, the run says so once a local day, failing nothing" {
+  rust_registry
+  rust_dir 1 debug 400 $((3 * 1440))
+  rust_dir 1 release 400 $((2 * 1440))
+  rust_dir 2 debug 400 30
+  rust_dir 2 release 400 30
+  rust_dir 2 bench 400 30
+  rust_dir 2 check 400 30
+  local before cap since after
+  before=$(rust_kb)
+  # Removing both old directories still leaves it over the cap.
+  cap=$((before - 4 * 400))
+  rust_cap "$cap"
+  since=$(built_at "$(rust_path 1 release)")
+
+  run_bin -0 --separate-stderr team-janitor disk
+  after=$(rust_kb)
+  assert_equal "$stderr" ""
+  assert_equal "$output" "trimmed Rust build output from $(mb "$before") to $(mb "$after"): 2 build directories unused since $since ($(rust_path 1 debug), $(rust_path 1 release))
+Rust build output holds $(mb "$after") in 1 worktree, over its $(mb "$cap") cap, the rest built in the last 2 h or in use; kept"
+  [[ -f $(rust_path 2 debug)/.cargo-lock && -f $(rust_path 2 check)/.cargo-lock ]]
+  grep -Fq "over its $(mb "$cap") cap, the rest built in the last 2 h or in use; kept" "$DAY_FILE"
+  assert_equal "$(jq -r .rust.over_cap_said "$RECORD")" "$(date +%F)"
+  assert_equal "$(jq .ok "$RECORD")" true
+
+  # Said once a day: the next run is quiet.
+  run_bin -0 team-janitor disk
+  assert_equal "$output" ""
+  run_bin -0 team-janitor disk status --json
+  assert_equal "$(jq .rust.over_cap <<<"$output")" true
+
+  # Said on an earlier day: said again.
+  jq '.rust.over_cap_said = "2026-01-01"' "$RECORD" >"$RECORD.edit"
+  mv "$RECORD.edit" "$RECORD"
+  run_bin -0 team-janitor disk
+  assert_equal "$output" "Rust build output holds $(mb "$after") in 1 worktree, over its $(mb "$cap") cap, the rest built in the last 2 h or in use; kept"
+
+  # TEAM_RUST_TARGET_KEEP_MINUTES replaces the 2 hours: kept for 10 minutes only, the rest may go.
+  TEAM_RUST_TARGET_KEEP_MINUTES=10 run_bin -0 team-janitor disk
+  assert_contains "$output" "trimmed Rust build output from "
+  (($(rust_kb) <= cap * 80 / 100))
+}
+
+@test "a profile directory a cargo holds locked, or a live process works in, is kept however old" {
+  rust_registry
+  rust_dir 1 debug 400 $((5 * 1440))
+  rust_dir 1 release 400 $((5 * 1440))
+  rust_dir 2 debug 400 $((5 * 1440))
+  rust_dir 2 release 400 $((5 * 1440))
+  rust_dir 2 bench 400 $((5 * 1440))
+  local before
+  before=$(rust_kb)
+  rust_cap $((before / 4))
+  # A build holds the build lock of 1/debug, until the test stops it.
+  (
+    exec {fd}>"$(rust_path 1 debug)/.cargo-build-lock"
+    flock -n "$fd" || exit 9
+    touch "$BATS_TEST_TMPDIR/locked"
+    exec sleep 300
+  ) >/dev/null 2>&1 3>&- &
+  started
+  local tries=0
+  until [[ -e $BATS_TEST_TMPDIR/locked ]]; do
+    tries=$((tries + 1))
+    ((tries < 100)) || { echo "the lock was never taken" >&2; false; }
+    sleep 0.1
+  done
+  # A shell whose working directory is in 1/release.
+  (cd "$(rust_path 1 release)" && exec sleep 301) >/dev/null 2>&1 3>&- &
+  started
+  running $! "sleep 301"
+
+  run_bin -0 --separate-stderr team-janitor disk
+  assert_equal "$stderr" ""
+  [[ -f $(rust_path 1 debug)/.cargo-lock && -f $(rust_path 1 release)/.cargo-lock ]]
+  # Removing every other one is the most it can do: it is still over the cap, the held ones being
+  # most of what is left.
+  [[ ! -e $(rust_path 2 debug) && ! -e $(rust_path 2 release) && ! -e $(rust_path 2 bench) ]]
+  assert_contains "$output" "trimmed Rust build output from $(mb "$before") to "
+  assert_contains "$output" "3 build directories"
+  assert_contains "$output" "the rest built in the last 2 h or in use; kept"
+}
+
+@test "Rust build output of a project without the rust toolkit, of a primary checkout, of a link and through a link is never touched" {
+  rust_registry
+  rust_dir 1 debug 400 $((5 * 1440))
+  rust_dir 2 debug 400 $((5 * 1440))
+  # A project without the rust toolkit, its worktree's profile directory old and big.
+  rust_dir 1 debug 400 $((5 * 1440)) plain
+  # The primary checkout's own target/.
+  mkdir -p "$RUSTY/target/debug"
+  : >"$RUSTY/target/debug/.cargo-lock"
+  head -c 409600 /dev/zero >"$RUSTY/target/debug/libx.rlib"
+  touch -d '5 days ago' "$RUSTY/target/debug" "$RUSTY/target/debug/.cargo-lock" "$RUSTY/target/debug/libx.rlib"
+  # A worktree whose target is a link to a directory outside it, and an entry that is a link.
+  mkdir -p "$BATS_TEST_TMPDIR/outside/target-dir/debug" "$BATS_TEST_TMPDIR/outside/entry"
+  : >"$BATS_TEST_TMPDIR/outside/target-dir/debug/.cargo-lock"
+  head -c 409600 /dev/zero >"$BATS_TEST_TMPDIR/outside/target-dir/debug/libx.rlib"
+  : >"$BATS_TEST_TMPDIR/outside/entry/.cargo-lock"
+  head -c 409600 /dev/zero >"$BATS_TEST_TMPDIR/outside/entry/libx.rlib"
+  find "$BATS_TEST_TMPDIR/outside" -exec touch -d '5 days ago' {} +
+  mkdir -p "$RUSTY/.claude/worktrees/3"
+  ln -s "$BATS_TEST_TMPDIR/outside/target-dir" "$RUSTY/.claude/worktrees/3/target"
+  ln -s "$BATS_TEST_TMPDIR/outside/entry" "$RUSTY/.claude/worktrees/2/target/linked"
+  # A worktree that is itself a link to one outside the project.
+  mkdir -p "$BATS_TEST_TMPDIR/outside/slot/target"
+  cp -a "$BATS_TEST_TMPDIR/outside/entry" "$BATS_TEST_TMPDIR/outside/slot/target/debug"
+  ln -s "$BATS_TEST_TMPDIR/outside/slot" "$RUSTY/.claude/worktrees/4"
+  # A directory with no .cargo-lock is no profile directory.
+  mkdir -p "$RUSTY/.claude/worktrees/1/target/notes"
+  head -c 409600 /dev/zero >"$RUSTY/.claude/worktrees/1/target/notes/data"
+  touch -d '5 days ago' "$RUSTY/.claude/worktrees/1/target/notes" "$RUSTY/.claude/worktrees/1/target/notes/data"
+  rust_cap 100
+
+  run_bin -0 --separate-stderr team-janitor disk
+  assert_equal "$stderr" ""
+  # Only the two real profile directories of the rust project's worktrees were its to trim.
+  [[ ! -e $(rust_path 1 debug) && ! -e $(rust_path 2 debug) ]]
+  assert_contains "$output" "2 build directories"
+  [[ -f $HOME/projects/plain/.claude/worktrees/1/target/debug/deps/libx.rlib ]]
+  [[ -f $RUSTY/target/debug/libx.rlib ]]
+  [[ -f $BATS_TEST_TMPDIR/outside/target-dir/debug/libx.rlib && -f $BATS_TEST_TMPDIR/outside/entry/libx.rlib ]]
+  [[ -L $RUSTY/.claude/worktrees/3/target && -L $RUSTY/.claude/worktrees/2/target/linked && -L $RUSTY/.claude/worktrees/4 ]]
+  [[ -f $BATS_TEST_TMPDIR/outside/slot/target/debug/libx.rlib && -f $RUSTY/.claude/worktrees/1/target/notes/data ]]
+}
+
+@test "a .team-janitor-trim directory a stopped run left is removed and counted, a link of that name is left" {
+  seven_dirs
+  local left=$RUSTY/.claude/worktrees/1/target/.team-janitor-trim.4242.debug
+  mkdir -p "$left/deps"
+  head -c 204800 /dev/zero >"$left/deps/libx.rlib"
+  chmod -R a-w "$left"
+  ln -s "$BATS_TEST_TMPDIR/outside" "$RUSTY/.claude/worktrees/2/target/.team-janitor-trim.1.link"
+  mkdir -p "$BATS_TEST_TMPDIR/outside"
+  echo keep >"$BATS_TEST_TMPDIR/outside/file"
+  rust_cap $(($(rust_kb) * 2))
+
+  run_bin -0 --separate-stderr team-janitor disk
+  assert_equal "$output" ""
+  assert_equal "$stderr" ""
+  [[ ! -e $left ]]
+  [[ -L $RUSTY/.claude/worktrees/2/target/.team-janitor-trim.1.link && -f $BATS_TEST_TMPDIR/outside/file ]]
+  assert_equal "$(jq -c '.rust.trimmed_today | {dirs}' "$RECORD")" '{"dirs":1}'
+  # The leftover is not part of what stands.
+  assert_equal "$(jq .rust.kb "$RECORD")" "$(rust_kb)"
+}
+
+@test "team-janitor disk --dry-run says what it would trim in Rust build output and removes nothing" {
+  seven_dirs
+  local before cap old since
+  before=$(rust_kb)
+  cap=$((before - 1000))
+  rust_cap "$cap"
+  old=$(du -sk "$(rust_path 1 debug)" "$(rust_path 1 release)" "$(rust_path 2 debug)" "$(rust_path 2 release)" | awk '{ kb += $1 } END { print kb }')
+  since=$(built_at "$(rust_path 2 release)")
+
+  run_bin -0 --separate-stderr team-janitor disk --dry-run
+  assert_equal "$stderr" ""
+  assert_equal "$output" "would trim Rust build output from $(mb "$before") to $(mb $((before - old))): 4 build directories unused since $since ($(rust_path 1 debug), $(rust_path 1 release), $(rust_path 2 debug), $(rust_path 2 release))"
+  assert_equal "$(rust_kb)" "$before"
+  assert_equal "$(find "$RUSTY" -name '.team-janitor-trim.*')" ""
+  [[ ! -e $STATE ]]
+}
+
+@test "a project registry that cannot be read fails the Rust part alone: the Go part still trims and the run exits 1" {
+  go_cache
+  go_entry 01/01000001-a 400 $((3 * 1440))
+  go_entry 02/02000002-a 400 $((2 * 1440))
+  go_cap $(($(gc_kb) - 400))
+  echo 'this is = = not toml' >"$TEAM_HOME/projects.toml"
+
+  run_bin -1 --separate-stderr team-janitor disk
+  assert_contains "$output" "trimmed the Go build cache $GC from "
+  [[ $stderr == "team-janitor: cannot read the project registry: "* ]]
+  assert_equal "$(wc -l <<<"$stderr")" 1
+  [[ ! -e $GC/01/01000001-a ]]
+  assert_equal "$(jq -c '{ok, kb: .rust.kb}' "$RECORD")" '{"ok":false,"kb":null}'
+
+  # With no registry at all, the same.
+  rm "$TEAM_HOME/projects.toml"
+  run_bin -1 --separate-stderr team-janitor disk
+  [[ $stderr == "team-janitor: cannot read the project registry: "* ]]
+  # Status reads the same, saying so on stderr and no Rust build output on stdout.
+  run_bin -0 --separate-stderr team-janitor disk status
+  [[ $stderr == "team-janitor: cannot read the project registry: "* ]]
+  assert_contains "$output" "; no Rust build output; "
+}
+
+@test "when the processes cannot be read, no Rust build output is removed and the run exits 1 saying why" {
+  seven_dirs
+  rust_cap $(($(rust_kb) - 1000))
+  # What the reading of the processes runs on each platform: tr over /proc's text on Linux, lsof
+  # on macOS.
+  if [[ $(uname -s) == Darwin ]]; then fails_on_call lsof; else fails_on_call tr '\0'; fi
+  run_bin -1 --separate-stderr team-janitor disk
+  assert_equal "$output" ""
+  [[ $stderr == "team-janitor: could not read this user's processes, so no Rust build output was trimmed: "* ]]
+  [[ -f $(rust_path 1 debug)/.cargo-lock && -f $(rust_path 2 release)/.cargo-lock ]]
+  [[ ! -e $DAY_FILE ]]
+  assert_equal "$(jq .ok "$RECORD")" false
+}
+
+@test "a removal that fails is said on stderr, fails the run, and the other directories go on" {
+  seven_dirs
+  rust_cap $(($(rust_kb) - 1000))
+  # The rename of 1/debug fails, whoever asks for it.
+  stub_command mv
+  stub_script mv <<'STUB'
+if [[ $* == *"/worktrees/1/target/debug"* ]]; then
+  echo "mv: cannot move: Device or resource busy" >&2
+  exit 1
+fi
+exec "$(command -v -p mv)" "$@"
+STUB
+  run_bin -1 --separate-stderr team-janitor disk
+  assert_contains "$stderr" "team-janitor: could not trim $(rust_path 1 debug): mv: cannot move: Device or resource busy"
+  [[ -f $(rust_path 1 debug)/.cargo-lock ]]
+  [[ ! -e $(rust_path 1 release) && ! -e $(rust_path 2 debug) ]]
+  assert_equal "$(jq .ok "$RECORD")" false
+  # The trim line, the day's file and the record name and count the three that went, not 1/debug.
+  assert_contains "$output" "3 build directories unused since"
+  assert_contains "$output" "($(rust_path 1 release), $(rust_path 2 debug), $(rust_path 2 release))"
+  [[ $output != *"$(rust_path 1 debug)"* ]]
+  grep -Fq "3 build directories unused since" "$DAY_FILE"
+  assert_equal "$(grep -cF -- "$(rust_path 1 debug)" "$DAY_FILE" || true)" 0
+  assert_equal "$(jq .rust.trimmed_today.dirs "$RECORD")" 3
+}
+
+@test "the Rust cap and keep window are whole numbers" {
+  rust_registry
+  TEAM_RUST_TARGET_CAP_KB=40G run_bin -1 team-janitor disk
+  assert_contains "$output" "TEAM_RUST_TARGET_CAP_KB is '40G', not a whole number of kilobytes"
+  TEAM_RUST_TARGET_CAP_KB=40G run_bin -1 team-janitor disk status
+  assert_contains "$output" "TEAM_RUST_TARGET_CAP_KB is '40G'"
+  TEAM_RUST_TARGET_KEEP_MINUTES=2h run_bin -1 team-janitor disk
+  assert_contains "$output" "TEAM_RUST_TARGET_KEEP_MINUTES is '2h', not a whole number of minutes"
+}
+
+@test "with no Rust project, status says there is no Rust build output and the record holds a null total" {
+  run_bin -0 --separate-stderr team-janitor disk
+  assert_equal "$output" ""
+  assert_equal "$(jq -c .rust "$RECORD")" \
+    '{"kb":null,"cap_kb":41943040,"worktrees":0,"largest":null,"trimmed_today":{"dirs":0,"kb":0},"over_cap_said":null}'
+  rust_registry
+  run_bin -0 team-janitor disk status
+  assert_equal "$output" "no Go build cache at $GC; no Rust build output; 0 job tmps cleared today (0 MB)"
 }

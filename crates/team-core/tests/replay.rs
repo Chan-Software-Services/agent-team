@@ -212,6 +212,24 @@ fn the_effect_table_names_a_settle_with_no_claim_and_counts_the_standing_claims(
 }
 
 #[test]
+fn a_voided_word_logged_again_is_listed_as_void() {
+    let approved = r#"{"ts":"2026-12-01T00:00:02Z","task":"T1","event":"merge-approved","url":"https://github.com/o/r/pull/1","message":{"door":"discord","id":"103"}}"#;
+    let voided = r#"{"ts":"2026-12-01T00:00:03Z","task":"T1","event":"word-voided","word":"merge-approved/T1/103","reason":"edited"}"#;
+    let ledger = format!("{OPENED}\n{approved}\n{voided}\n{approved}\n");
+    let replay = replayed(&ledger);
+    let words: Vec<_> = replay
+        .report
+        .bad
+        .iter()
+        .filter(|bad| bad.machine == Machine::Word)
+        .collect();
+    assert_eq!(words.len(), 1, "{:?}", replay.report.bad);
+    assert_eq!(words[0].line, 4);
+    assert_eq!(words[0].event, "merge-approved");
+    assert_eq!(words[0].problems, ["word merge-approved/T1/103 is void"]);
+}
+
+#[test]
 fn a_replay_shares_each_part_a_line_leaves_alone_and_copies_the_one_it_changes() {
     let mut replay = replayed(&format!("{OPENED}\n"));
     let held = replay.clone();
@@ -320,6 +338,60 @@ fn a_launch_line_with_a_role_that_is_none_of_the_eight_is_unreadable_and_names_i
     assert!(skipped[0].1.contains("worker"), "{skipped:?}");
     assert_eq!(replay.sessions.all().len(), 1);
     assert_eq!(replay.sessions.all()[0].role, Role::Builder);
+}
+
+#[test]
+fn the_key_index_holds_each_words_act_key_as_its_append_answered() {
+    let message = json!({"door": "discord", "id": "1001"});
+    let first = json!({"ts": "2026-12-01T00:00:01Z", "task": "T1", "event": "merge-approved",
+        "url": "https://github.com/o/r/pull/1", "message": message,
+        "act_key": "merge-approved/T1/1001/0123456789ab"});
+    let second = json!({"ts": "2026-12-01T00:00:02Z", "task": "T1", "event": "merge-approved",
+        "url": "https://github.com/o/r/pull/2", "message": message,
+        "act_key": "merge-approved/T1/1001/ba9876543210"});
+    let unkeyed = json!({"ts": "2026-12-01T00:00:03Z", "task": "T1", "event": "resumed",
+        "id": "hold", "message": {"door": "discord", "id": "1002"}});
+    let ledger = format!("{OPENED}\n{first}\n{second}\n{unkeyed}\n");
+    let replay = replayed(&ledger);
+    let mut keys: Vec<&String> = replay.keys.keys().collect();
+    keys.sort();
+    assert_eq!(
+        keys,
+        [
+            "merge-approved/T1/1001/0123456789ab",
+            "merge-approved/T1/1001/ba9876543210"
+        ]
+    );
+    for held in replay.keys.values() {
+        assert_eq!(
+            *held,
+            Appended {
+                push: true,
+                inbox: true,
+                task: "T1".to_owned(),
+                kind: "merge-approved".to_owned(),
+                warnings: Vec::new(),
+            }
+        );
+    }
+}
+
+#[test]
+fn the_key_index_holds_a_door_posts_claim_key_and_no_other_effects() {
+    let post = json!({"ts": "2026-12-01T00:00:01Z", "task": "T1", "event": "effect-claimed",
+        "effect": "door-post", "target": "1500", "key": "post-0123456789abcdef0123456789abcdef"});
+    let settled = json!({"ts": "2026-12-01T00:00:02Z", "task": "T1", "event": "effect-settled",
+        "effect": "door-post", "target": "1500", "key": "post-0123456789abcdef0123456789abcdef",
+        "outcome": "done"});
+    let notice = json!({"ts": "2026-12-01T00:00:03Z", "task": "T1", "event": "effect-claimed",
+        "effect": "session-send", "target": "builder", "key": "notice-1"});
+    let ledger = format!("{OPENED}\n{post}\n{settled}\n{notice}\n");
+    let replay = replayed(&ledger);
+    let keys: Vec<&String> = replay.keys.keys().collect();
+    assert_eq!(keys, ["post-0123456789abcdef0123456789abcdef"]);
+    let held = &replay.keys["post-0123456789abcdef0123456789abcdef"];
+    assert_eq!(held.task, "T1");
+    assert_eq!(held.kind, "effect-claimed");
 }
 
 #[test]

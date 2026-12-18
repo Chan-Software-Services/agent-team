@@ -3,6 +3,7 @@ use std::cell::OnceCell;
 use serde_json::{Map, Value};
 use team_model::effect::{EffectInput, EffectKey, EffectKind, Effects};
 use team_model::error::Error;
+use team_model::ids::DoorRef;
 use team_vcs::vcs::Vcs;
 
 use crate::replay::Replay;
@@ -62,6 +63,36 @@ pub fn settle(
     settle: &Settle,
     ts: &str,
 ) -> Result<String, Error> {
+    settled(effects, task, key, settle, ts, None)
+}
+
+pub fn settle_posted(
+    effects: &mut Effects,
+    task: &str,
+    key: &EffectKey,
+    settle: &Settle,
+    messages: &[DoorRef],
+    ts: &str,
+) -> Result<String, Error> {
+    let messages = (*settle == Settle::Done).then(|| {
+        Value::Array(
+            messages
+                .iter()
+                .map(|message| serde_json::to_value(message).unwrap_or(Value::Null))
+                .collect(),
+        )
+    });
+    settled(effects, task, key, settle, ts, messages)
+}
+
+fn settled(
+    effects: &mut Effects,
+    task: &str,
+    key: &EffectKey,
+    settle: &Settle,
+    ts: &str,
+    messages: Option<Value>,
+) -> Result<String, Error> {
     let (input, outcome, detail) = match settle {
         Settle::Done => (EffectInput::SettleDone, "done", None),
         Settle::Failed(detail) => (EffectInput::SettleFailed, "failed", Some(detail)),
@@ -69,10 +100,53 @@ pub fn settle(
     effects.step(key, input)?;
     let mut extra = Map::new();
     extra.insert("outcome".to_owned(), Value::from(outcome));
+    if let Some(messages) = messages {
+        extra.insert("messages".to_owned(), messages);
+    }
     if let Some(detail) = detail {
         extra.insert("detail".to_owned(), Value::from(detail.as_str()));
     }
     Ok(line(task, "effect-settled", key, ts, extra))
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Sent {
+    Done(Vec<DoorRef>),
+    Failed(String),
+    Standing(EffectKey),
+}
+
+#[must_use]
+pub fn sent(events: &[Value], key: &str) -> Option<Sent> {
+    let posted = |event: &Value, kind: &str| {
+        event.get("event").and_then(Value::as_str) == Some(kind)
+            && event.get("effect").and_then(Value::as_str) == Some(EffectKind::DoorPost.word())
+            && event.get("key").and_then(Value::as_str) == Some(key)
+    };
+    let mut rest = events.iter();
+    let claim = rest.find(|event| posted(event, "effect-claimed"))?;
+    let Some(settle) = rest.find(|event| posted(event, "effect-settled")) else {
+        return Some(Sent::Standing(EffectKey {
+            effect: EffectKind::DoorPost.into(),
+            target: text(claim, "target").to_owned(),
+            key: key.to_owned(),
+        }));
+    };
+    if text(settle, "outcome") == "done" {
+        let messages = settle
+            .get("messages")
+            .and_then(Value::as_array)
+            .into_iter()
+            .flatten()
+            .filter_map(|message| serde_json::from_value::<DoorRef>(message.clone()).ok())
+            .collect();
+        return Some(Sent::Done(messages));
+    }
+    Some(Sent::Failed(text(settle, "detail").to_owned()))
+}
+
+fn text<'value>(value: &'value Value, field: &str) -> &'value str {
+    value.get(field).and_then(Value::as_str).unwrap_or_default()
 }
 
 fn line(task: &str, event: &str, key: &EffectKey, ts: &str, extra: Map<String, Value>) -> String {

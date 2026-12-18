@@ -164,9 +164,11 @@
 #                     300 s with the commands it runs, killed 10 s later ("checkpoint: failed:
 #                     timed out after 300 s"; a git call of its own with its own 60 s limit ends by
 #                     that; given --deadline 120, it begins no worktree past 120 s, so its records
-#                     commit begins inside the limit), and a checkpoint that fails, times out or
-#                     exits 75 (the lease unconfirmed: GitHub unreachable, no teamd serving; or
-#                     another checkpoint still running) is a failed step.
+#                     commit begins inside the limit, and a worktree so skipped is a note, not a
+#                     failure, until the checkpoints have skipped it for an hour), and a
+#                     checkpoint that fails, times out or exits 75 (the lease unconfirmed: GitHub
+#                     unreachable, no teamd serving; or another checkpoint still running) is a
+#                     failed step.
 #              ledger  On the holder, after the checkpoint step: one pass over ledger.jsonl that
 #                     counts its lines that are not JSON objects, by line number, and reads the
 #                     time of the last line someone attending logged (bin/lib/health.jq's
@@ -330,10 +332,13 @@
 #                     step's ("github: core/70/2026-11-16T07:27:14Z: kept for the digest"). A read
 #                     that fails, prints no reading or is stopped ("github: failed: gh api
 #                     rate_limit timed out after 20 s", "gh api rate_limit on the worker login
-#                     <name>: ..." for the worker login's), a bin/lib/worker-login that is not one
-#                     login=<name> line, a worker login named but not on this machine and a
-#                     judging that fails each fail the step, never the run, the other login's reading still written and
-#                     judged, so 12 runs in a row are the step-github alert. Like every step on the
+#                     <name>: ..." for the worker login's), a worker login named but not on this
+#                     machine and a judging that fails each fail the step, never the run, the
+#                     other login's reading still written and judged, so 12 runs in a row are the
+#                     step-github alert. A bin/lib/worker-login that is not one login=<name> line
+#                     is no such failure: the lease step reads it first and fails, which ends the
+#                     run before this step, and this step's own refusal of it is met only when
+#                     the file changes between the two steps. Like every step on the
 #                     holder, it makes no read on a run that is offline, fenced or off the lease.
 #              tmp    On the holder, after the github step, every run, with no setting: team-janitor
 #                     tmp, which removes the team's stale leftovers from /tmp and /var/tmp and keeps
@@ -347,8 +352,9 @@
 #                     stopped after 120 s, killed 10 s later ("tmp: failed: timed out after 120 s").
 #              disk   On the holder, after the tmp step, every run, with no setting: team-janitor
 #                     disk, which empties the job tmp of each team session nothing will wake again
-#                     or that has been quiet for a day, and trims the Go build cache to 8 GiB once it
-#                     passes 10 GiB (bin/team-janitor's header and sops/disk.md say how). Each line
+#                     or that has been quiet for a day, trims the Go build cache to 8 GiB once it passes
+#                     10 GiB, and trims the worktrees' Rust build output to 32 GiB once it passes
+#                     40 GiB (bin/team-janitor's header and sops/disk.md say how). Each line
 #                     it prints is logged ("disk: cleared the job tmp of T422's builder 0f178ea8
 #                     (9.5 GiB; done and idle 26 h)"), and a quiet run logs nothing. A team-janitor
 #                     disk that fails (a clearing or a trim, a session list or ledger it cannot
@@ -1506,9 +1512,10 @@ def github_text($t):
 # that login's budget.json (bin/lib/github-api.sh's gh_use_login), and each crossing of 70% or 90% of
 # an hour's limit a notice of the github source, judged by teamd with no holding as the quota's are,
 # kept for the posted digest, never posted, and closed when its reset passes. A read that fails or
-# is stopped, a bin/lib/worker-login that is not one login=<name> line, a worker login named but
-# not on this machine and a judging that fails fail the step alone, never the run; the other
-# login's reading is still written and judged.
+# is stopped, a worker login named but not on this machine and a judging that fails fail the step
+# alone, never the run; the other login's reading is still written and judged. A bin/lib/worker-login
+# that is not one login=<name> line fails the lease step first, which ends the run before this step,
+# so the step's own refusal of it is met only when the file changes between the two.
 github_step() {
   local why='' clock readings='[]' on_login account='' problem out unlogged session_dir=$GITHUB_API_DIR
   local resource limit remaining used reset spenders kept wanted
@@ -1617,9 +1624,9 @@ finished_step() {
     finished_warning "cannot read the live session list (claude agents --json), so no finished session was stopped"
     return 0
   fi
-  if ! finished=$(ledger_jq 'ledger_events | by_task as $tasks | plan_tasks($sessions)[] | .task as $task | .finished[]
+  if ! finished=$(ledger_jq 'ledger_events | by_task as $tasks | $sessions_f[0] as $sessions | plan_tasks($sessions)[] | .task as $task | .finished[]
       | select(.role != "planner" or any($tasks[$task][]; .event == "plan-approved")) | [$task, .role, .session] | @tsv' \
-    -nRr --argjson sessions "$sessions" "$ledger" 2>"$err"); then
+    -nRr --slurpfile sessions_f <(printf '%s\n' "$sessions") "$ledger" 2>"$err"); then
     finished_warning "cannot read $ledger ($(first_error)), so no finished session was stopped"
     return 0
   fi

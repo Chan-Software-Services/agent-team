@@ -23,6 +23,12 @@ Where a task's work happens: a git worktree is one kind, a scratch directory ano
 **Deliverable**:
 What ends a task, each kind with its own check: a PR merged, a report filed, an answer relayed, a decision recorded, an outside effect done.
 
+**Path**:
+How a task runs: its start phase, who approves its plan, and its deliverable, one row of the lifecycle table.
+
+**Proof**:
+A written lower bound on an optimize task's metric under its stated cost model, with the measurement achieved and the gap, in a project's `docs/proofs/` beside the code it covers, audited by a consult.
+
 **Outline**:
 The coordinator's short statement of a task when it opens it, `plan.md` today.
 
@@ -57,6 +63,13 @@ A work session's typed message to the engine (done, a PR, a question, blocked), 
 **Harness**:
 The program a model session runs in, Claude Code or OpenCode.
 
+**Consult**:
+A fresh, tool-less judgment of a recommendation's packet, recorded by its harness's hook, never by its author; its record is cited where the recommendation reaches Daniel.
+_Avoid_: second opinion.
+
+**Consultant**:
+The subagent that judges a consult's packet alone, with no tools and no instruction files.
+
 ### Items
 
 **Item**:
@@ -83,6 +96,10 @@ _Avoid_: `list_waiting`
 
 **The queue**:
 The task queue, the proposals approved and not yet opened.
+
+**Queue review**:
+The weekly re-check, after the allowance's weekly reset, of every waiting proposal's wait.
+It ends in one list of what waits on Daniel.
 
 **Body store**:
 The write-once files of proposals' bodies, each named by its sha256, which the ledger's events name.
@@ -149,6 +166,12 @@ Something the core does outside itself: a push, a merge, a post, a launch.
 **Claim**:
 The event that says an effect is about to be tried; its **settle** says how it ended.
 
+**Act key**:
+What names one act, so that a retry of it is known: a word's or an answer's, made from the act and recorded on its ledger line.
+
+**Call id**:
+What the `team` command makes for one run of a post or an ask, and sends again when it retries that run.
+
 **Seam**:
 Where the core meets something outside it; its kinds are the ports and the API.
 _Avoid_: two seams
@@ -160,7 +183,13 @@ A seam inside the process: a trait the core calls, with adapters and a fake.
 One implementation of a port, for one outside system.
 
 **Fetcher**:
-An adapter of the Fetchers port, which turns one kind of link into text and a record.
+An adapter of the Fetchers port, which turns one kind of link into text and a record, and a reel's, a photo post's or a video's into images too.
+
+**Frame**:
+One still of a video at a time the assistant named.
+
+**Picture**:
+One image of a photo post, named by its place in the post.
 
 **Stage**:
 One program run in a fetch's sandbox.
@@ -191,7 +220,7 @@ A review's plain note naming a design smell, queued for the architecture review.
 A task held on Daniel's answer at a PR's 3rd, 6th or later third review with findings, or at the churn alarm, in a project that sets `design_watch`.
 
 **ADR**:
-One recorded decision under `docs/adr/`, cited by its number.
+One recorded decision under `docs/adr/`, cited by its file name, and by its number too when it has one (0001 to 0030).
 
 **Comment checker**:
 `comment-check`, the tool that holds a repository's files to its comment baseline and its ADRs to the code they name.

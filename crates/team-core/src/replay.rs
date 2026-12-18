@@ -4,20 +4,20 @@ use std::sync::Arc;
 
 use serde::Serialize;
 use serde_json::Value;
-use team_model::canonical::RepoMoves;
+use team_model::canonical::as_read;
 use team_model::chain::{self, Break};
 use team_model::contract::CONTRACT;
-use team_model::effect::{EffectInput, EffectKey, Effects};
+use team_model::effect::{EffectInput, EffectKey, EffectKind, Effects};
 use team_model::error::Error;
 use team_model::event::{Event, EventKind};
 use team_model::lifecycle::{LifecycleState, Status, TABLE};
 use team_model::plan::{Plan, PlanEvent};
-use team_model::rename::wire_upcast;
 use team_model::session::Sessions;
 use team_model::upcast;
 use team_model::word::WordInput;
 use team_platform::Platform;
 
+use crate::consults::Consults;
 use crate::conversations::Conversations;
 use crate::findings::Findings;
 use crate::items::Items;
@@ -41,6 +41,7 @@ pub enum Machine {
     Word,
     Proposal,
     Finding,
+    Session,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -96,6 +97,7 @@ pub struct Replay {
     pub conversations: Conversations,
     pub queue: Queue,
     pub findings: Findings,
+    pub consults: Consults,
 }
 
 impl Replay {
@@ -134,6 +136,7 @@ impl Replay {
             conversations: Conversations::new(),
             queue: Queue::new(),
             findings: Findings::new(),
+            consults: Consults::new(),
         }
     }
 
@@ -165,7 +168,7 @@ impl Replay {
         {
             *self.report.versions.entry(version.to_string()).or_default() += 1;
         }
-        let value = &RepoMoves::embedded().canonical_event(&wire_upcast(value));
+        let value = &as_read(value);
         let task = text(value, "task");
         let kind = text(value, "event");
         if !kind.is_empty() {
@@ -176,6 +179,19 @@ impl Replay {
                 .entry(report.to_owned())
                 .or_insert_with(|| answered(task, kind));
             recorded::fold(&mut self.reports, value);
+        }
+        if let Some(act) = value.get("act_key").and_then(Value::as_str) {
+            self.keys
+                .entry(act.to_owned())
+                .or_insert_with(|| answered(task, kind));
+        }
+        if kind == "effect-claimed"
+            && text(value, "effect") == EffectKind::DoorPost.word()
+            && let Some(key) = value.get("key").and_then(Value::as_str)
+        {
+            self.keys
+                .entry(key.to_owned())
+                .or_insert_with(|| answered(task, kind));
         }
         self.queue.name(value);
         let mut refusal = |machine: Machine, problems: Vec<String>| {
@@ -221,8 +237,10 @@ impl Replay {
                 {
                     refusal(Machine::Effect, vec![error.to_string()]);
                 }
-                if moves_sessions(&event) {
-                    Arc::make_mut(&mut self.sessions).apply(&event);
+                if moves_sessions(&event)
+                    && let Err(error) = Arc::make_mut(&mut self.sessions).apply(&event)
+                {
+                    refusal(Machine::Session, vec![error.to_string()]);
                 }
                 self.conversations.apply(&event);
                 if let Some(Err(error)) = self.items.apply(number, &event) {
@@ -244,6 +262,7 @@ impl Replay {
                 for error in self.findings.apply(&event) {
                     refusal(Machine::Finding, vec![error.to_string()]);
                 }
+                self.consults.apply(&event);
             }
             Err(error) => self.note_unreadable(number, reader_problem(&error)),
         }

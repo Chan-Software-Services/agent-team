@@ -153,6 +153,37 @@ $three docs: message only
   assert_equal "$(git -C "${wt:?}" rev-parse origin/dev)" "$(git -C "${wt:?}" rev-parse HEAD~1)"
 }
 
+@test "its fetch of the base waits for another fetch of the same ref into the project's checkout instead of refusing it" {
+  # origin's dev moves ahead of the remote-tracking ref, so the first fetch to run has a ref to update.
+  commit "feat: on dev" a
+  local stale
+  stale=$(git -C "${wt:?}" rev-parse origin/dev)
+  git -C "${wt:?}" push -q origin HEAD:dev
+  git -C "${wt:?}" update-ref refs/remotes/origin/dev "$stale"
+  commit "feat: mine" b
+  # A hook that holds each remote-tracking ref update for 3 seconds once git has locked the ref.
+  mkdir -p "${primary:?}/.git/hooks"
+  cat >"$primary/.git/hooks/reference-transaction" <<SH
+#!/usr/bin/env bash
+if [[ \$1 == prepared ]] && grep -q ' refs/remotes/origin/' ; then : >"$BATS_TEST_TMPDIR/ref-held"; sleep 3; fi
+exit 0
+SH
+  chmod +x "$primary/.git/hooks/reference-transaction"
+  # The project's own fetch, under the fetch lock as team-merge's is, holding the ref.
+  bash -c 'source "$1/bin/lib/team.sh"; fetch_locked "$2" git -C "$2" fetch -q origin dev' _ "$REPO_ROOT" "$primary" 3>&- &
+  local pid=$! tries=0
+  until [[ -e $BATS_TEST_TMPDIR/ref-held ]] || ((++tries > 600)); do
+    kill -0 "$pid" 2>/dev/null || break
+    sleep 0.05
+  done
+  ((tries <= 600)) || { echo "the fetch never held the ref ($BATS_TEST_TMPDIR/ref-held) in 30 seconds" >&2; return 1; }
+  run_bin -0 --separate-stderr team-clean-messages "$wt" --check
+  local rc=0
+  wait "$pid" || rc=$?
+  assert_equal "$rc" 0
+  assert_contains "$stderr" "nothing to clean: the 1 commit of origin/dev..feat/T7-thing"
+}
+
 @test "a rewrite changes only messages, keeps trees, people and dates, and moves the branch" {
   commit "feat: one" a
   commit "$attributed" b

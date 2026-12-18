@@ -5,9 +5,10 @@ Usage: python3 -I fence_rules.py   (the hook's input JSON on stdin)
 
 team guard fence (crates/team-guard) runs this file once per Bash call it does not pass at once,
 and decides by the lines it prints: one class per line, each once, in CLASSES' order, for each
-class of command the call runs, and nothing when it runs none. It reads tool_input.command from the hook's input
-and walks each simple command the call runs, as command_text.call_commands yields them, the walk
-bin/lib/command_rules.py reads for command-guard: past the wrappers (env, command, nohup, time,
+class of command the call runs, and none when it runs none, then, when it exits 0, the line "end".
+An answer without that last line is refused, so a reader left empty or cut short fails closed.
+It reads tool_input.command from the hook's input and walks each simple command the call runs, as
+command_text.call_commands yields them, the walk bin/lib/command_rules.py reads for command-guard: past the wrappers (env, command, nohup, time,
 timeout, xargs and the rest), into the strings a shell's -c, eval and find -exec run, what is
 piped into a shell, a substitution, a group, a function's body and a script the call writes and
 runs. So a command is read where the call runs it, never where the call only names it: in a
@@ -61,6 +62,9 @@ sys.dont_write_bytecode = True
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from command_text import call_commands, command_name, heads_behind  # noqa: E402
 
+# The last line of every answer: team guard fence refuses an answer without it, so a reader that
+# exits 0 and prints nothing, or is cut short, fails closed instead of passing the call.
+END = "end"
 # git's own options whose value is the next word.
 GIT_VALUED = frozenset("-C -c --git-dir --work-tree --namespace --super-prefix --config-env --attr-source".split())
 # The classes a command's name alone decides.
@@ -180,7 +184,7 @@ def main():
     except Exception as error:  # noqa: BLE001 - a guard that cannot decide refuses
         sys.stderr.write(f"fence_rules.py: {type(error).__name__}: {error}\n")
         return 1
-    sys.stdout.write("".join(name + "\n" for name in found))
+    sys.stdout.write("".join(name + "\n" for name in found) + END + "\n")
     return 0
 
 

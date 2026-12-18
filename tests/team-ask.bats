@@ -257,8 +257,8 @@ team effect-settled done"
   local png=$BATS_TEST_TMPDIR/tickets.png
   printf '\x89PNG\r\n\x1a\n\0\0\0\rIHDR' >"$png"
   printf '\x89PNG\r\n\x1a\n\0\0\0\rIHDR' >"$BATS_TEST_TMPDIR/second.png"
-  run_bin -0 --separate-stderr team ask T7 plan --file "$BATS_TEST_TMPDIR/q.md" --attach "$png" --attach "$BATS_TEST_TMPDIR/second.png"
-  assert_equal "$(jq -c 'del(.ping)' <<<"$output")" '{"task":"T7","id":"plan","question":["1561000000000001001"]}'
+  run_bin -0 --separate-stderr team ask T7 sign-in --file "$BATS_TEST_TMPDIR/q.md" --attach "$png" --attach "$BATS_TEST_TMPDIR/second.png"
+  assert_equal "$(jq -c 'del(.ping)' <<<"$output")" '{"task":"T7","id":"sign-in","question":["1561000000000001001"]}'
   # The stub Discord's ids count each image too, so the ping's is a later one.
   [[ $(jq -r .ping <<<"$output") =~ ^15610000000000010[0-9][0-9]$ && $(jq -r .ping <<<"$output") != 1561000000000001001 ]]
   assert_equal "$stderr" ""
@@ -267,7 +267,7 @@ team effect-settled done"
   assert_equal "$(discord_posts | jq -c '[.path, .body.content, .files]')" \
     '["channels/2222/messages","Which of the two sign-in limits stays?  \n\nFive tries a minute, or ten an hour.",["tickets.png","second.png"]]
 ["channels/1562486564871995482/messages","<@757> T7 has a question for you in <#2222>: Which of the two sign-in limits stays?",null]'
-  assert_equal "$(logged | jq -c 'select(.event != "attachment-posted")')" '{"task":"T7","event":"asked","id":"plan","text":"Which of the two sign-in limits stays?","message":{"door":"discord","id":"1561000000000001001"}}'
+  assert_equal "$(logged | jq -c 'select(.event != "attachment-posted")')" '{"task":"T7","event":"asked","id":"sign-in","text":"Which of the two sign-in limits stays?","message":{"door":"discord","id":"1561000000000001001"}}'
   assert_equal "$(logged | jq -c 'select(.event == "attachment-posted") | [.conversation_kind, .conversation.id, .message.id, .file]')" \
     '["task","2222","1561000000000001001","tickets.png"]
 ["task","2222","1561000000000001001","second.png"]'
@@ -276,7 +276,7 @@ team effect-settled done"
 }
 
 @test "an image team post refuses posts nothing and logs nothing" {
-  run_bin -1 --separate-stderr team ask T7 plan --file "$BATS_TEST_TMPDIR/q.md" --attach "$BATS_TEST_TMPDIR/none.png"
+  run_bin -1 --separate-stderr team ask T7 sign-in --file "$BATS_TEST_TMPDIR/q.md" --attach "$BATS_TEST_TMPDIR/none.png"
   assert_equal "$output" ""
   assert_equal "$stderr" "no image to attach: $BATS_TEST_TMPDIR/none.png"
   assert_equal "$(discord_posts)" ""
@@ -451,4 +451,9 @@ content-scan checks: arguments, input, secrets, owner, real-data; refused at rea
   assert_equal "${lines[0]}" "Ask Daniel a question in the task's conversation and ping #coordinator"
   assert_contains "$output" "team ask --file <QUESTION> [--from <ROLE>] [--script <PATH>] [--tickets <NN,...>] [--attach <IMAGE>]... <TASK> <ID>"
   assert_contains "$output" "--tickets <NN,...>"
+  run_bin -0 team ask --help=full
+  assert_contains "$output" "or the command's own wait for the answer, 310 s for an ask, passes with none), the command sends the ask again under its call id after 1, 2, 4, 8 and 15 s"
+  assert_contains "$output" "A send begun within those 60 s waits out its own 310 s before the command gives up"
+  assert_contains "$output" "Exits 1 refused, or when 60 s pass with the answer still lost (\"teamd has not answered the ask in <n>s"
+  assert_contains "$output" "75 when the first connection to teamd fails, sending nothing"
 }

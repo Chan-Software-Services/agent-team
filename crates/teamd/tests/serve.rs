@@ -1,4 +1,8 @@
 #![cfg(test)]
+#![allow(
+    clippy::string_slice,
+    reason = "a failed expectation is the test's report"
+)]
 
 mod common;
 mod support;
@@ -16,19 +20,21 @@ use std::path::{Path, PathBuf};
 use std::process::{Child, Command, ExitStatus, Output, Stdio};
 use std::sync::Arc;
 use std::thread;
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime};
 
 use serde_json::{Value, json};
 use team_api::client::{Client, ClientError, Events, REPORT_WAIT};
 use team_api::wire::{
     Activity, AnswerAskAnswer, AnswerAskRequest, AppendRequest, AskAnswer, AskRequest,
     ConversationArchiveRequest, ConversationKind, ConversationOpenRequest, Fenced, LeaseAccept,
-    LeaseAnchor, LeaseOutcome, LeaseTakeRequest, LogWordRequest, NamedSession, PostRequest, PostTo,
-    ReadWordAnswer, ReadWordRequest, ReplayStatus, StreamFrame, Unextended, UptakeQuery,
-    UptakeStopRule, UptakeTool, WordMessage, canonical_home, socket_path,
+    LeaseAnchor, LeaseOutcome, LeaseTakeRequest, LogWordAnswer, LogWordRequest, NamedSession,
+    OweDoneRequest, PostRequest, PostTo, PushDue, ReadWordAnswer, ReadWordRequest, ReplayStatus,
+    StreamFrame, Unextended, UptakeQuery, UptakeStopRule, UptakeTool, WordMessage, canonical_home,
+    socket_path,
 };
 use team_clock::{Clock, SystemClock};
 use team_core::effects::Claim;
+use team_model::authority::Principal;
 use team_model::chain;
 use team_model::effect::{EffectKey, EffectKind};
 use team_model::error::Class;
@@ -687,7 +693,7 @@ fn a_rewritten_line_and_one_that_is_not_json_are_counted_and_logged_and_hold_no_
     assert!(log.contains("2 break the chain, 1 are unreadable"), "{log}");
     for named in [
         "line 3 breaks the chain: prev is ",
-        "line 4 breaks the chain: carries no v after the chain began at line 1",
+        "line 4 breaks the chain: is not a JSON object, so the chain that began at line 1 is broken here",
         "line 4 is unreadable: not JSON",
     ] {
         assert_warned_once(&log, named);
@@ -949,7 +955,7 @@ fn unreachable_origin(home: &Home) {
             "http://127.0.0.1:9/agent-team.git",
         ],
     ] {
-        let status = Command::new("git")
+        let status = isolated_git()
             .arg("-C")
             .arg(home.records())
             .args(arguments)
@@ -1067,8 +1073,19 @@ fn a_holder_whose_ledger_does_not_extend_the_anchor_refuses_appends_and_says_so_
     assert_eq!(said(&terminate(&mut service)).0, Some(0));
 }
 
+fn isolated_git() -> Command {
+    let mut command = Command::new("git");
+    command
+        .env("GIT_CONFIG_GLOBAL", "/dev/null")
+        .env("GIT_CONFIG_NOSYSTEM", "1")
+        .env_remove("GIT_DIR")
+        .env_remove("GIT_WORK_TREE")
+        .env_remove("GIT_INDEX_FILE");
+    command
+}
+
 fn git(directory: &Path, arguments: &[&str], input: Option<&[u8]>) -> String {
-    let mut child = Command::new("git")
+    let mut child = isolated_git()
         .arg("-C")
         .arg(directory)
         .args(arguments)
@@ -2168,7 +2185,7 @@ fn link_tool(bin: &Path, name: &str) {
     let tool = std::env::split_paths(&std::env::var_os("PATH").expect("the tests' PATH"))
         .map(|directory| directory.join(name))
         .find(|tool| tool.is_file())
-        .expect("the tool on the tests' PATH");
+        .unwrap_or_else(|| panic!("{name} is not on the tests' PATH"));
     std::os::unix::fs::symlink(tool, bin.join(name)).expect("the tool beside the stubs");
 }
 
@@ -2532,16 +2549,18 @@ fn uptake_counts_the_ledgers_launches_over_the_transcripts_the_harness_finds() {
         .expect_err("a split after until is refused");
     assert_eq!(outside.class(), Class::Refused);
     assert_eq!(outside.reason_id(), "split_outside_window");
-    let unreadable = client
-        .uptake(&UptakeQuery {
-            tool: UptakeTool::Codegraph,
-            project: None,
-            since: Some("yesterday".to_owned()),
-            until: None,
-            split: None,
-        })
-        .expect_err("a time that is no timestamp is refused");
-    assert_eq!(unreadable.class(), Class::Refused);
+    for since in ["yesterday", "2026-13-99T99:99:99Z"] {
+        let unreadable = client
+            .uptake(&UptakeQuery {
+                tool: UptakeTool::Codegraph,
+                project: None,
+                since: Some(since.to_owned()),
+                until: None,
+                split: None,
+            })
+            .expect_err("a time that is no timestamp is refused");
+        assert_eq!(unreadable.class(), Class::Refused, "{since}");
+    }
 
     let output = terminate(&mut service);
     assert_eq!(said(&output).0, Some(0), "{}", said(&output).2);
@@ -2643,6 +2662,7 @@ fn post_to_t1(home: &Home, text: &str, attach: Vec<PathBuf>) -> PostRequest {
         file: Some(file),
         attach,
         retract: None,
+        call: None,
     }
 }
 
@@ -2670,7 +2690,8 @@ fn effect_lines(home: &Home) -> Vec<Value> {
 }
 
 #[test]
-fn a_post_runs_the_doors_post_job_and_appends_its_settle_and_each_attachment_under_its_key() {
+fn a_post_runs_the_doors_post_job_and_appends_its_claim_under_its_key_then_its_settle_with_the_messages()
+ {
     let (home, token) = door_home();
     let image = home.root.join("shot.png");
     fs::write(&image, b"\x89PNG\r\n\x1a\nnot really").expect("the image");
@@ -2725,7 +2746,11 @@ fn a_post_runs_the_doors_post_job_and_appends_its_settle_and_each_attachment_und
         effect_lines(&home),
         [
             json!({"task": "T1", "event": "effect-claimed", "effect": "door-post", "target": "500", "key": key}),
-            json!({"task": "T1", "event": "effect-settled", "effect": "door-post", "target": "500", "outcome": "done"}),
+            json!({
+                "task": "T1", "event": "effect-settled", "effect": "door-post", "target": "500",
+                "outcome": "done",
+                "messages": [{"door": "discord", "id": "601"}, {"door": "discord", "id": "602"}],
+            }),
             json!({
                 "task": "T1", "event": "attachment-posted", "conversation_kind": "task",
                 "conversation": {"door": "discord", "id": "500"},
@@ -2736,6 +2761,342 @@ fn a_post_runs_the_doors_post_job_and_appends_its_settle_and_each_attachment_und
     let settled = &ledger_lines(&home)[2];
     assert_eq!(settled["key"], json!(key));
     assert_eq!(said(&terminate(&mut service)).0, Some(0));
+}
+
+const CALL: &str = "0123456789abcdef0123456789abcdef";
+const OTHER_CALL: &str = "fedcba9876543210fedcba9876543210";
+
+fn post_called(home: &Home, call: &str, text: &str) -> PostRequest {
+    PostRequest {
+        call: Some(call.to_owned()),
+        ..post_to_t1(home, text, Vec::new())
+    }
+}
+
+fn posted_through(
+    home: &Home,
+    door: &Client,
+    jobs: &mut Events,
+    request: PostRequest,
+    message: &str,
+) -> team_api::wire::PostAnswer {
+    let caller = post_in_thread(home, request);
+    let job = door_job(door, jobs);
+    assert_eq!(job.kind(), team_api::wire::DoorJobKind::Post);
+    door.door_result(
+        &job.id,
+        &door_answer(&json!({"messages": [{"door": "discord", "id": message}]})),
+    )
+    .expect("the result is taken");
+    caller.join().expect("the caller ends").expect("the post")
+}
+
+fn post_lines(home: &Home, kind: &str) -> Vec<Value> {
+    lines_of(home, kind)
+        .into_iter()
+        .filter(|line| line["effect"] == "door-post")
+        .collect()
+}
+
+fn sent_once(detail: &str) -> String {
+    format!(
+        "the post to T1's thread was sent once already and is not sent again: {detail}; look there before you run the command again"
+    )
+}
+
+#[test]
+fn a_post_sent_again_under_its_call_id_goes_out_once_and_is_answered_as_the_first_time_across_a_restart()
+ {
+    let (home, token) = door_home();
+    let mut service = serve_on_path(&home);
+    let client = home.connect(&mut service);
+    let door =
+        Client::connect_as_door(&home.agent_runtime(), &home.records(), &token).expect("the door");
+    let mut jobs = door.events(None).expect("the door's stream");
+    let first = posted_through(
+        &home,
+        &door,
+        &mut jobs,
+        post_called(&home, CALL, "the text"),
+        "601",
+    );
+    assert_eq!(first.post, format!("post-{CALL}"));
+    assert_eq!(first.messages, ["601"]);
+
+    let before = home.text();
+    let again = client
+        .post(&post_called(&home, CALL, "the text"))
+        .expect("the post sent again is answered with no door job");
+    assert_eq!(again, first);
+    assert_eq!(home.text(), before);
+    assert_eq!(said(&terminate(&mut service)).0, Some(0));
+
+    let mut service = serve_on_path(&home);
+    let client = home.connect(&mut service);
+    let restarted = client
+        .post(&post_called(&home, CALL, "the text"))
+        .expect("the post sent again after a restart");
+    assert_eq!(restarted, first);
+    assert_eq!(home.text(), before);
+    assert_eq!(post_lines(&home, "effect-claimed").len(), 1);
+    assert_eq!(post_lines(&home, "effect-settled").len(), 1);
+    assert_eq!(said(&terminate(&mut service)).0, Some(0));
+}
+
+#[test]
+fn two_posts_of_one_text_under_two_call_ids_or_none_go_out_twice() {
+    let (home, token) = door_home();
+    let mut service = serve_on_path(&home);
+    home.connect(&mut service);
+    let door =
+        Client::connect_as_door(&home.agent_runtime(), &home.records(), &token).expect("the door");
+    let mut jobs = door.events(None).expect("the door's stream");
+    let answers = [
+        (post_called(&home, CALL, "the text"), "601"),
+        (post_called(&home, OTHER_CALL, "the text"), "602"),
+        (post_to_t1(&home, "the text", Vec::new()), "603"),
+        (post_to_t1(&home, "the text", Vec::new()), "604"),
+    ]
+    .map(|(request, message)| posted_through(&home, &door, &mut jobs, request, message));
+    let messages: Vec<&str> = answers
+        .iter()
+        .flat_map(|answer| answer.messages.iter().map(String::as_str))
+        .collect();
+    assert_eq!(messages, ["601", "602", "603", "604"]);
+    let keys: HashSet<Value> = post_lines(&home, "effect-claimed")
+        .into_iter()
+        .map(|line| line["key"].clone())
+        .collect();
+    assert_eq!(keys.len(), 4, "{keys:?}");
+    assert!(keys.contains(&json!(format!("post-{CALL}"))));
+    assert!(keys.contains(&json!(format!("post-{OTHER_CALL}"))));
+    assert_eq!(said(&terminate(&mut service)).0, Some(0));
+}
+
+#[test]
+fn two_sends_of_one_post_at_once_give_one_door_job_and_both_the_same_answer() {
+    let (home, token) = door_home();
+    let mut service = serve_on_path(&home);
+    home.connect(&mut service);
+    let door =
+        Client::connect_as_door(&home.agent_runtime(), &home.records(), &token).expect("the door");
+    let mut jobs = door.events(None).expect("the door's stream");
+    let one = post_in_thread(&home, post_called(&home, CALL, "the text"));
+    let job = door_job(&door, &mut jobs);
+    let two = post_in_thread(&home, post_called(&home, CALL, "the text"));
+    thread::sleep(Duration::from_millis(500));
+    door.door_result(
+        &job.id,
+        &door_answer(&json!({"messages": [{"door": "discord", "id": "601"}]})),
+    )
+    .expect("the result is taken");
+    let first = one.join().expect("the caller ends").expect("the post");
+    let second = two.join().expect("the caller ends").expect("the post");
+    assert_eq!(first.messages, ["601"]);
+    assert_eq!(second, first);
+    assert_eq!(post_lines(&home, "effect-claimed").len(), 1);
+    assert_eq!(post_lines(&home, "effect-settled").len(), 1);
+    assert_eq!(said(&terminate(&mut service)).0, Some(0));
+}
+
+#[test]
+fn a_post_whose_teamd_was_killed_before_its_settle_is_refused_on_its_retry_and_its_notice_still_opens()
+ {
+    let (home, token) = door_home();
+    home.name_machine("box-1");
+    home.lease_record("box-1", State::Released);
+    lease_on_origin(
+        &home,
+        &released_on_origin(Anchor::of(home.text().as_bytes())),
+    );
+    let mut service = serve_holding(&home);
+    let client = home.connect(&mut service);
+    client
+        .lease_take(&LeaseTakeRequest::default())
+        .expect("the take");
+    let door =
+        Client::connect_as_door(&home.agent_runtime(), &home.records(), &token).expect("the door");
+    let mut jobs = door.events(None).expect("the door's stream");
+    let caller = post_in_thread(&home, post_called(&home, CALL, "the text"));
+    door_job(&door, &mut jobs);
+    service.kill().expect("teamd is killed");
+    let _status = service.wait();
+    caller
+        .join()
+        .expect("the caller ends")
+        .expect_err("the caller loses its post");
+
+    let mut again = serve_holding(&home);
+    let client = home.connect(&mut again);
+    let door =
+        Client::connect_as_door(&home.agent_runtime(), &home.records(), &token).expect("the door");
+    let mut jobs = door.events(None).expect("the door's stream");
+    let refused = client
+        .post(&post_called(&home, CALL, "the text"))
+        .expect_err("the retry is refused");
+    assert_eq!(
+        (refused.class(), refused.to_string()),
+        (Class::Refused, sent_once(INTERRUPTED))
+    );
+    let notice = door_job(&door, &mut jobs);
+    assert_eq!(notice.kind(), team_api::wire::DoorJobKind::Post);
+    assert_ne!(
+        notice.work.fields().expect("its fields")["text"],
+        json!("the text")
+    );
+    let key = json!(format!("post-{CALL}"));
+    let opened = lines_of(&home, "item-opened");
+    assert_eq!(opened.len(), 1, "{}", home.text());
+    assert_eq!(opened[0]["key"], json!(format!("500/post-{CALL}")));
+    let claims: Vec<Value> = post_lines(&home, "effect-claimed")
+        .into_iter()
+        .filter(|line| line["key"] == key)
+        .collect();
+    assert_eq!(claims.len(), 1, "{}", home.text());
+    door.door_result(
+        &notice.id,
+        &door_answer(&json!({"messages": [{"door": "discord", "id": "601"}]})),
+    )
+    .expect("the notice's result is taken");
+    assert_eq!(said(&terminate(&mut again)).0, Some(0));
+}
+
+const REFUSED_DETAIL: &str =
+    "door-discord could not do the post to T1's thread: Missing Permissions";
+
+#[test]
+fn a_post_the_door_refused_is_refused_on_its_retry_with_the_doors_reason_and_no_job() {
+    let (home, token) = door_home();
+    let mut service = serve_on_path(&home);
+    let client = home.connect(&mut service);
+    let door =
+        Client::connect_as_door(&home.agent_runtime(), &home.records(), &token).expect("the door");
+    let mut jobs = door.events(None).expect("the door's stream");
+    let caller = post_in_thread(&home, post_called(&home, CALL, "the text"));
+    let job = door_job(&door, &mut jobs);
+    door.door_result(
+        &job.id,
+        &door_answer(&json!({"failure": {"class": "refused", "reason": "Missing Permissions"}})),
+    )
+    .expect("the failure is taken");
+    let first = caller
+        .join()
+        .expect("the caller ends")
+        .expect_err("the door refused the post");
+    assert_eq!(first.class(), Class::Refused);
+    let settled = post_lines(&home, "effect-settled");
+    assert_eq!(settled.len(), 1);
+    assert_eq!(settled[0]["outcome"], json!("failed"));
+    assert_eq!(settled[0]["detail"], json!(REFUSED_DETAIL));
+    assert_eq!(settled[0].get("messages"), None, "{}", settled[0]);
+
+    let before = home.text();
+    let again = client
+        .post(&post_called(&home, CALL, "the text"))
+        .expect_err("the retry is refused with no job");
+    assert_eq!(
+        (again.class(), again.to_string()),
+        (Class::Refused, sent_once(REFUSED_DETAIL))
+    );
+    assert_eq!(home.text(), before);
+    assert_eq!(said(&terminate(&mut service)).0, Some(0));
+}
+
+#[test]
+fn a_retry_is_answered_when_its_text_is_gone_and_when_the_lease_is_lost() {
+    let (home, token) = door_home();
+    let mut service = serve_on_path(&home);
+    let client = home.connect(&mut service);
+    let door =
+        Client::connect_as_door(&home.agent_runtime(), &home.records(), &token).expect("the door");
+    let mut jobs = door.events(None).expect("the door's stream");
+    let request = post_called(&home, CALL, "the text");
+    let first = posted_through(&home, &door, &mut jobs, request.clone(), "601");
+    let before = home.text();
+
+    fs::remove_file(home.root.join("post.txt")).expect("the text is gone");
+    let gone = client
+        .post(&request)
+        .expect("a retry needs not its text's file");
+    assert_eq!(gone, first);
+    home.fence("2026-12-07T09:00:00Z");
+    let fenced = client
+        .post(&request)
+        .expect("a retry is answered on a fenced machine");
+    assert_eq!(fenced, first);
+    assert_eq!(home.text(), before);
+    assert_eq!(said(&terminate(&mut service)).0, Some(0));
+}
+
+#[test]
+fn a_call_id_of_another_shape_or_whose_claim_is_another_tasks_is_refused() {
+    let (home, _token) = door_home();
+    home.append_outside(&format!(
+        r#"{{"ts":"2026-12-07T10:01:00Z","task":"T2","event":"effect-claimed","effect":"door-post","target":"900","key":"post-{OTHER_CALL}"}}"#
+    ));
+    home.append_outside(&format!(
+        r#"{{"ts":"2026-12-07T10:02:00Z","task":"T2","event":"effect-settled","effect":"door-post","target":"900","key":"post-{OTHER_CALL}","outcome":"done","messages":[{{"door":"discord","id":"901"}}]}}"#
+    ));
+    let mut service = serve_on_path(&home);
+    let client = home.connect(&mut service);
+    let before = home.text();
+    for shape in ["abc", &CALL.to_uppercase(), &format!("{CALL}0")] {
+        let refused = client
+            .post(&post_called(&home, shape, "the text"))
+            .expect_err("a call id of another shape is refused");
+        assert_eq!(
+            (refused.class(), refused.to_string()),
+            (
+                Class::Refused,
+                format!("'{shape}' is not a call id: a call id is 32 lowercase hex digits")
+            )
+        );
+    }
+    let others = client
+        .post(&post_called(&home, OTHER_CALL, "the text"))
+        .expect_err("another task's call id is refused");
+    assert_eq!(
+        (others.class(), others.to_string()),
+        (
+            Class::Refused,
+            format!("call id {OTHER_CALL} is another call's in the ledger")
+        )
+    );
+    assert_eq!(home.text(), before);
+    assert_eq!(said(&terminate(&mut service)).0, Some(0));
+}
+
+#[test]
+fn a_claim_that_stands_with_no_settle_within_the_wait_is_refused_as_maybe_gone() {
+    let (home, _token) = door_home();
+    home.append_outside(&format!(
+        r#"{{"ts":"2026-12-07T10:01:00Z","task":"T1","event":"effect-claimed","effect":"door-post","target":"500","key":"post-{CALL}"}}"#
+    ));
+    hold_here(&home, FRESH);
+    let platform = fake_platform(&home);
+    let before = home.text();
+    current_thread().block_on(async {
+        let (rechecks, _wanted) = Rechecks::channel();
+        let wait = Duration::from_millis(200);
+        let (shared, _jobs, _published) = in_process_waiting(&home, platform, rechecks, wait);
+        let started = Instant::now();
+        let error = teamd::posts::post(
+            shared,
+            Principal::DanielAtCommandLine,
+            post_called(&home, CALL, "the text"),
+        )
+        .await
+        .expect_err("a claim with no settle is refused");
+        assert!(started.elapsed() >= wait, "{:?}", started.elapsed());
+        assert_eq!(
+            (error.class, error.to_string()),
+            (
+                Class::Refused,
+                sent_once("its end is not recorded, so it may have gone")
+            )
+        );
+    });
+    assert_eq!(home.text(), before);
 }
 
 #[test]
@@ -3065,6 +3426,60 @@ fn a_post_with_a_file_of_5_mib_reaches_the_door_with_its_deadline_40_seconds_awa
     .expect("the result is taken");
     let answer = caller.join().expect("the caller ends").expect("the post");
     assert_eq!(answer.messages, ["601"]);
+    assert_eq!(said(&terminate(&mut service)).0, Some(0));
+}
+
+#[test]
+fn an_ask_with_a_file_of_5_mib_reaches_the_door_with_its_questions_deadline_38_to_40_seconds_away()
+{
+    let (home, token) = asking_home();
+    let image = home.root.join("big.png");
+    let mut bytes = IMAGE.to_vec();
+    bytes.resize(5 * 1024 * 1024, 0);
+    fs::write(&image, &bytes).expect("the image");
+    let mut service = serve_on_path(&home);
+    home.connect(&mut service);
+    let door =
+        Client::connect_as_door(&home.agent_runtime(), &home.records(), &token).expect("the door");
+    let mut jobs = door.events(None).expect("the door's stream");
+    let file = home.root.join("question.md");
+    fs::write(&file, "Which name?\n").expect("the question");
+    let request = AskRequest {
+        task: "T1".to_owned(),
+        id: "q1".to_owned(),
+        file,
+        from: None,
+        script: None,
+        tickets: Vec::new(),
+        call: None,
+        attach: vec![image],
+    };
+    let (runtime, records) = (home.agent_runtime(), home.records());
+    let caller = thread::spawn(move || Client::connect(&runtime, &records)?.ask(&request));
+
+    let question = door_job(&door, &mut jobs);
+    let deadline: team_clock::Timestamp = question.deadline.parse().expect("a time");
+    let left = deadline.as_millisecond() - SystemClock.now().as_millisecond();
+    assert!(
+        (38_000..=40_000).contains(&left),
+        "{} is {left} ms away",
+        question.deadline
+    );
+    door.door_result(
+        &question.id,
+        &door_answer(&json!({
+            "messages": [{"door": "discord", "id": QUESTION.to_string()}],
+            "attachments": [{"message": {"door": "discord", "id": QUESTION.to_string()}, "name": "big.png"}],
+        })),
+    )
+    .expect("the question's result is taken");
+    let ping = door_job(&door, &mut jobs);
+    door.door_result(
+        &ping.id,
+        &door_answer(&json!({"messages": [{"door": "discord", "id": PING.to_string()}]})),
+    )
+    .expect("the ping's result is taken");
+    caller.join().expect("the caller ends").expect("the ask");
     assert_eq!(said(&terminate(&mut service)).0, Some(0));
 }
 
@@ -3441,17 +3856,27 @@ fn bounded(mut found: Value, since: &str) -> Value {
     found
 }
 
-fn answer_q1(home: &Home) -> thread::JoinHandle<Result<AnswerAskAnswer, ClientError>> {
-    let runtime = home.agent_runtime();
-    let records = home.records();
-    let request = AnswerAskRequest {
+fn q1_from(message: u64) -> AnswerAskRequest {
+    AnswerAskRequest {
         task: Some("T1".to_owned()),
         id: Some("q1".to_owned()),
         item: None,
-        message: REPLY.to_string(),
+        message: message.to_string(),
         channel: None,
-    };
+    }
+}
+
+fn answering(
+    home: &Home,
+    request: AnswerAskRequest,
+) -> thread::JoinHandle<Result<AnswerAskAnswer, ClientError>> {
+    let runtime = home.agent_runtime();
+    let records = home.records();
     thread::spawn(move || Client::connect(&runtime, &records)?.answer_ask(&request))
+}
+
+fn answer_q1(home: &Home) -> thread::JoinHandle<Result<AnswerAskAnswer, ClientError>> {
+    answering(home, q1_from(REPLY))
 }
 
 #[test]
@@ -3472,6 +3897,7 @@ fn an_ask_posts_the_question_and_the_ping_through_the_door_and_logs_both_surfaci
         script: None,
         tickets: vec!["03".to_owned()],
         attach: Vec::new(),
+        call: None,
     };
     let runtime = home.agent_runtime();
     let records = home.records();
@@ -3561,9 +3987,472 @@ fn an_ask_posts_the_question_and_the_ping_through_the_door_and_logs_both_surfaci
                 "task": "T1", "event": "item-surfaced", "item": item,
                 "place": "coordinator", "messages": [{"door": "discord", "id": PING.to_string()}],
             }),
-            json!({"task": "T1", "event": "effect-settled", "effect": "door-post", "target": "500", "outcome": "done"}),
+            json!({"task": "T1", "event": "effect-settled", "effect": "door-post", "target": "500", "outcome": "done",
+                "messages": [question_ref, {"door": "discord", "id": PING.to_string()}]}),
         ]
     );
+    assert_eq!(said(&terminate(&mut service)).0, Some(0));
+}
+
+const CONSULT_CHOOSE: &str =
+    "Mode: choose\nTask: T1\nQuestion: Which name?\nOptions:\nA. The old one\nB. The new one\n";
+const CONSULT_CHOOSE_VERDICT: &str = "```verdict\nranking: A, B\nmargin: clear\nreason: the old one is known\nweakest: one quote\n```\n";
+const CONSULT_AUDIT: &str = "Mode: audit\nTask: T1\nClaim: The plan covers every story\nNegation: The plan leaves a story out\n";
+const CONSULT_AUDIT_VERDICT: &str =
+    "```verdict\nstronger: claim\nreason: every story is named\nweakest: one source\n```\n";
+
+fn consulted(home: &Home, packet: &str, verdict: &str) -> String {
+    let answer = Client::connect(&home.agent_runtime(), &home.records())
+        .expect("a client")
+        .consult_record(&team_api::wire::ConsultRecordRequest {
+            packet: Some(packet.to_owned()),
+            verdict: Some(verdict.to_owned()),
+            tools: Some(0),
+            prompts: Some(1),
+            model: Some("claude-opus-5-5".to_owned()),
+            agent: Some("a1b2c3".to_owned()),
+            session: "0a1b2c3d-4e5f-6789-abcd-ef0123456789".to_owned(),
+            role: Some("coordinator".to_owned()),
+            task: Some("T1".to_owned()),
+        })
+        .expect("the consult is recorded");
+    assert_eq!(answer.outcome, "recorded", "{:?}", answer.why);
+    answer.reference.expect("its ref")
+}
+
+fn team_consulted(home: &Home, packet: &str, verdict: &str) -> String {
+    let packet = packet.replace("Task: T1\n", "");
+    let answer = Client::connect(&home.agent_runtime(), &home.records())
+        .expect("a client")
+        .consult_record(&team_api::wire::ConsultRecordRequest {
+            packet: Some(packet),
+            verdict: Some(verdict.to_owned()),
+            tools: Some(0),
+            prompts: Some(1),
+            model: Some("claude-opus-5-5".to_owned()),
+            agent: Some("a1b2c3".to_owned()),
+            session: "0a1b2c3d-4e5f-6789-abcd-ef0123456789".to_owned(),
+            role: Some("coordinator".to_owned()),
+            task: Some("team".to_owned()),
+        })
+        .expect("the consult is recorded");
+    assert_eq!(answer.outcome, "recorded", "{:?}", answer.why);
+    answer.reference.expect("its ref")
+}
+
+fn ask_text_in_thread(
+    home: &Home,
+    id: &str,
+    text: &str,
+) -> thread::JoinHandle<Result<AskAnswer, ClientError>> {
+    let file = home.root.join("question.md");
+    fs::write(&file, text).expect("the question");
+    let request = AskRequest {
+        task: "T1".to_owned(),
+        id: id.to_owned(),
+        file,
+        from: None,
+        script: None,
+        tickets: Vec::new(),
+        attach: Vec::new(),
+        call: None,
+    };
+    let runtime = home.agent_runtime();
+    let records = home.records();
+    thread::spawn(move || Client::connect(&runtime, &records)?.ask(&request))
+}
+
+fn refusal_of(caller: thread::JoinHandle<Result<AskAnswer, ClientError>>) -> (String, String) {
+    let error = caller
+        .join()
+        .expect("the ask ends")
+        .expect_err("the ask is refused");
+    (error.reason_id().to_owned(), error.to_string())
+}
+
+fn consult_record_file(home: &Home, reference: &str) -> PathBuf {
+    let dir = home.records().join("tasks/T1/consults");
+    fs::read_dir(&dir)
+        .expect("the consults directory")
+        .map(|entry| entry.expect("an entry").path())
+        .find(|path| {
+            path.file_name()
+                .and_then(|name| name.to_str())
+                .is_some_and(|name| name.starts_with(reference))
+        })
+        .expect("the record file")
+}
+
+fn answer_posts(door: &Client, jobs: &mut Events, count: usize) {
+    for index in 0..count {
+        let job = door_job(door, jobs);
+        let id = 700 + index;
+        door.door_result(
+            &job.id,
+            &door_answer(&json!({"messages": [{"door": "discord", "id": id.to_string()}]})),
+        )
+        .expect("the post's result is taken");
+    }
+}
+
+#[test]
+fn an_ask_with_a_recommended_line_and_no_consult_is_refused_and_nothing_is_appended_or_posted() {
+    let (home, _token) = asking_home();
+    let mut service = serve_on_path(&home);
+    home.connect(&mut service);
+    let before = home.text();
+    let refused = refusal_of(ask_text_in_thread(
+        &home,
+        "q1",
+        "Which name?\n\nRecommended: A, the old one\n",
+    ));
+    assert_eq!(refused.0, "ask_refused");
+    assert!(
+        refused
+            .1
+            .contains("line 3: Recommended: has no Consult: line after it"),
+        "{}",
+        refused.1
+    );
+    assert_eq!(home.text(), before);
+    assert_eq!(said(&terminate(&mut service)).0, Some(0));
+}
+
+#[test]
+fn an_ask_citing_a_consult_posts_it_rendered_with_its_record_attached_and_logs_consult_cited_in_the_batch()
+ {
+    let (home, token) = asking_home();
+    let mut service = serve_on_path(&home);
+    home.connect(&mut service);
+    let reference = consulted(&home, CONSULT_CHOOSE, CONSULT_CHOOSE_VERDICT);
+    let record = consult_record_file(&home, &reference);
+    let name = record
+        .file_name()
+        .and_then(|name| name.to_str())
+        .expect("its name")
+        .to_owned();
+    let door =
+        Client::connect_as_door(&home.agent_runtime(), &home.records(), &token).expect("the door");
+    let mut jobs = door.events(None).expect("the door's stream");
+    let before = ledger_lines(&home).len();
+    let text =
+        format!("Which name?\n\nRecommended: A, the old one\nConsult: {reference} recommends A\n");
+    let caller = ask_text_in_thread(&home, "q1", &text);
+    let question = door_job(&door, &mut jobs);
+    let fields = question.work.fields().expect("its fields");
+    assert_eq!(
+        fields["text"],
+        json!(format!(
+            "Which name?\n\nRecommended: A, the old one\nConsulted (choose): holds; weakest point: one quote; record tasks/T1/consults/{name} (attached)"
+        ))
+    );
+    assert_eq!(fields["attachments"][0]["name"], json!(name));
+    let staged = PathBuf::from(fields["attachments"][0]["path"].as_str().expect("a path"));
+    assert_eq!(
+        fs::read(&staged).expect("the staged record"),
+        fs::read(&record).expect("the record")
+    );
+    door.door_result(
+        &question.id,
+        &door_answer(&json!({
+            "messages": [{"door": "discord", "id": QUESTION.to_string()}],
+            "attachments": [{"message": {"door": "discord", "id": QUESTION.to_string()}, "name": name}],
+        })),
+    )
+    .expect("the question's result is taken");
+    let ping = door_job(&door, &mut jobs);
+    door.door_result(
+        &ping.id,
+        &door_answer(&json!({"messages": [{"door": "discord", "id": PING.to_string()}]})),
+    )
+    .expect("the ping's result is taken");
+    caller.join().expect("the caller ends").expect("the ask");
+
+    let lines = ledger_lines(&home);
+    let events: Vec<&str> = lines[before..]
+        .iter()
+        .map(|line| line["event"].as_str().expect("an event"))
+        .collect();
+    assert_eq!(
+        events,
+        [
+            "effect-claimed",
+            "asked",
+            "consult-cited",
+            "item-surfaced",
+            "item-surfaced",
+            "effect-settled"
+        ]
+    );
+    let cited = &lines[before + 2];
+    assert_eq!(cited["task"], json!("T1"));
+    assert_eq!(cited["recommends"], json!("A"));
+    assert_eq!(cited["by"], json!("ask q1"));
+    assert_eq!(
+        cited["record"].as_str().expect("its record"),
+        name.trim_end_matches(".md")
+    );
+    assert_eq!(cited["ts"], lines[before + 1]["ts"]);
+    assert_eq!(said(&terminate(&mut service)).0, Some(0));
+}
+
+#[test]
+fn a_record_cited_for_another_label_is_refused_and_for_the_same_label_passes() {
+    let (home, token) = asking_home();
+    let mut service = serve_on_path(&home);
+    home.connect(&mut service);
+    let reference = consulted(&home, CONSULT_CHOOSE, CONSULT_CHOOSE_VERDICT);
+    let door =
+        Client::connect_as_door(&home.agent_runtime(), &home.records(), &token).expect("the door");
+    let mut jobs = door.events(None).expect("the door's stream");
+    let ask_for = |label: &str| {
+        format!("Which name?\n\nRecommended: {label}\nConsult: {reference} recommends {label}\n")
+    };
+    let first = ask_text_in_thread(&home, "q1", &ask_for("A"));
+    answer_posts(&door, &mut jobs, 2);
+    first
+        .join()
+        .expect("the caller ends")
+        .expect("the first ask");
+    let before = home.text();
+    let refused = refusal_of(ask_text_in_thread(&home, "q2", &ask_for("B")));
+    assert_eq!(refused.0, "ask_refused");
+    assert!(
+        refused.1.contains("was cited for A") && refused.1.contains("needs a fresh consult"),
+        "{}",
+        refused.1
+    );
+    assert_eq!(home.text(), before);
+    let again = ask_text_in_thread(&home, "q3", &ask_for("A"));
+    answer_posts(&door, &mut jobs, 2);
+    again
+        .join()
+        .expect("the caller ends")
+        .expect("the same label passes");
+    assert_eq!(said(&terminate(&mut service)).0, Some(0));
+}
+
+#[test]
+fn a_record_file_edited_by_hand_is_refused_and_nothing_is_appended() {
+    let (home, _token) = asking_home();
+    let mut service = serve_on_path(&home);
+    home.connect(&mut service);
+    let reference = consulted(&home, CONSULT_CHOOSE, CONSULT_CHOOSE_VERDICT);
+    let record = consult_record_file(&home, &reference);
+    let mut bytes = fs::read(&record).expect("the record");
+    bytes.extend_from_slice(b"\nedited\n");
+    fs::set_permissions(&record, fs::Permissions::from_mode(0o644)).expect("writable");
+    fs::write(&record, bytes).expect("the edit");
+    let before = home.text();
+    let refused = refusal_of(ask_text_in_thread(
+        &home,
+        "q1",
+        &format!("Which name?\n\nRecommended: A\nConsult: {reference} recommends A\n"),
+    ));
+    assert_eq!(refused.0, "ask_refused");
+    assert!(
+        refused.1.contains(&format!(
+            "record {reference} does not match its hash: it was changed by hand"
+        )),
+        "{}",
+        refused.1
+    );
+    assert_eq!(home.text(), before);
+    assert_eq!(said(&terminate(&mut service)).0, Some(0));
+}
+
+fn plan_home() -> (Home, String, PathBuf) {
+    let (home, token) = door_home();
+    let worktree = home.root.join("work/T1");
+    let task_dir = worktree.join(".scratch/task");
+    fs::create_dir_all(&task_dir).expect("the task directory");
+    home.append_outside(&OPENED.replace("/work/T1", worktree.to_str().expect("a path")));
+    (home, token, task_dir)
+}
+
+fn modified_at(path: &Path, shift: Duration, later: bool) {
+    let at = if later {
+        SystemTime::now() + shift
+    } else {
+        SystemTime::now() - shift
+    };
+    fs::File::options()
+        .write(true)
+        .open(path)
+        .expect("the file opens")
+        .set_modified(at)
+        .expect("its time is set");
+}
+
+#[test]
+fn a_plan_ask_needs_an_audit_consult_as_new_as_its_files_and_a_question_needs_none() {
+    let (home, token, task_dir) = plan_home();
+    let mut service = serve_on_path(&home);
+    home.connect(&mut service);
+    let door =
+        Client::connect_as_door(&home.agent_runtime(), &home.records(), &token).expect("the door");
+    let mut jobs = door.events(None).expect("the door's stream");
+    let spec = task_dir.join("spec.md");
+    fs::write(&spec, "The spec.\n").expect("the spec");
+    modified_at(&spec, Duration::from_secs(3600), false);
+    let before = home.text();
+    for id in ["plan", "plan2", "plan-p5"] {
+        let refused = refusal_of(ask_text_in_thread(&home, id, "The plan is ready.\n"));
+        assert_eq!(refused.0, "ask_refused", "{id}");
+        assert!(
+            refused.1.contains(&format!(
+                "plan ask {id} needs a Consult: line of an audit that recommends claim"
+            )),
+            "{}",
+            refused.1
+        );
+    }
+    assert_eq!(home.text(), before);
+
+    let audit = consulted(&home, CONSULT_AUDIT, CONSULT_AUDIT_VERDICT);
+    let before = home.text();
+    modified_at(&spec, Duration::from_secs(3600), true);
+    let cited = format!("The plan is ready.\n\nConsult: {audit} recommends claim\n");
+    let stale = refusal_of(ask_text_in_thread(&home, "plan2", &cited));
+    assert_eq!(stale.0, "ask_refused");
+    assert!(
+        stale.1.contains("the plan's spec.md changed at ")
+            && stale.1.contains(&format!("after consult {audit} at ")),
+        "{}",
+        stale.1
+    );
+    assert_eq!(home.text(), before);
+
+    modified_at(&spec, Duration::from_secs(3600), false);
+    let fresh = ask_text_in_thread(&home, "plan2", &cited);
+    answer_posts(&door, &mut jobs, 2);
+    fresh
+        .join()
+        .expect("the caller ends")
+        .expect("the plan ask");
+
+    let plain = ask_text_in_thread(&home, "q1", "Which name?\n");
+    answer_posts(&door, &mut jobs, 2);
+    plain
+        .join()
+        .expect("the caller ends")
+        .expect("the question");
+    assert_eq!(said(&terminate(&mut service)).0, Some(0));
+}
+
+#[test]
+fn a_plan_ask_checked_by_consult_check_meets_the_same_newer_files_rule() {
+    let (home, _token, task_dir) = plan_home();
+    let mut service = serve_on_path(&home);
+    home.connect(&mut service);
+    let spec = task_dir.join("spec.md");
+    fs::write(&spec, "The spec.\n").expect("the spec");
+    modified_at(&spec, Duration::from_secs(3600), false);
+    let audit = consulted(&home, CONSULT_AUDIT, CONSULT_AUDIT_VERDICT);
+    let checking = |id: &str| {
+        Client::connect(&home.agent_runtime(), &home.records())
+            .expect("a client")
+            .consult_check(&team_api::wire::ConsultCheckRequest {
+                purpose: "ask".to_owned(),
+                of: id.to_owned(),
+                text: format!("The plan is ready.\n\nConsult: {audit} recommends claim\n"),
+                report: None,
+                task: Some("T1".to_owned()),
+            })
+    };
+    modified_at(&spec, Duration::from_secs(3600), true);
+    let before = home.text();
+    let stale = checking("plan2").expect_err("the spec is newer than the audit");
+    assert!(
+        stale.to_string().contains("the plan's spec.md changed at ")
+            && stale
+                .to_string()
+                .contains(&format!("after consult {audit} at ")),
+        "{stale}"
+    );
+    assert_eq!(home.text(), before, "a refused check logs nothing");
+
+    modified_at(&spec, Duration::from_secs(3600), false);
+    checking("plan2").expect("the audit is newer than the files");
+    checking("q1").expect("a question needs no audit and no newer files");
+    assert_eq!(said(&terminate(&mut service)).0, Some(0));
+}
+
+#[test]
+fn a_team_ask_checks_its_consult_lines_and_cites_the_record_on_team() {
+    let (home, token) = asking_home();
+    let mut service = serve_on_path(&home);
+    home.connect(&mut service);
+    let door =
+        Client::connect_as_door(&home.agent_runtime(), &home.records(), &token).expect("the door");
+    let mut jobs = door.events(None).expect("the door's stream");
+    let file = home.root.join("question.md");
+    let asking = |text: &str| {
+        fs::write(&file, text).expect("the question");
+        AskRequest {
+            task: "team".to_owned(),
+            id: "q1".to_owned(),
+            file: file.clone(),
+            from: None,
+            script: None,
+            tickets: Vec::new(),
+            attach: Vec::new(),
+            call: None,
+        }
+    };
+    let client = Client::connect(&home.agent_runtime(), &home.records()).expect("a client");
+    let before = home.text();
+    let refused = client
+        .ask(&asking("Which name?\n\nRecommended: A\n"))
+        .expect_err("a recommendation with no consult");
+    assert!(
+        refused
+            .to_string()
+            .contains("line 3: Recommended: has no Consult: line after it"),
+        "{refused}"
+    );
+    assert_eq!(home.text(), before);
+
+    let reference = team_consulted(&home, CONSULT_CHOOSE, CONSULT_CHOOSE_VERDICT);
+    let request = asking(&format!(
+        "Which name?\n\nRecommended: A\nConsult: {reference} recommends A\n"
+    ));
+    let runtime = home.agent_runtime();
+    let records = home.records();
+    let caller = thread::spawn(move || Client::connect(&runtime, &records)?.ask(&request));
+    let post = door_job(&door, &mut jobs);
+    let fields = post.work.fields().expect("its fields");
+    let name = reference.to_string();
+    let attached = fields["attachments"][0]["name"].as_str().expect("a name");
+    assert!(
+        attached.starts_with(&name) && attached.ends_with(".md"),
+        "{attached}"
+    );
+    assert!(
+        fields["text"]
+            .as_str()
+            .expect("its text")
+            .contains("Consulted (choose): holds"),
+        "{fields:?}"
+    );
+    door.door_result(
+        &post.id,
+        &door_answer(&json!({
+            "messages": [{"door": "discord", "id": QUESTION.to_string()}],
+            "attachments": [{"message": {"door": "discord", "id": QUESTION.to_string()}, "name": attached}],
+        })),
+    )
+    .expect("the post's result is taken");
+    caller.join().expect("the caller ends").expect("the ask");
+    let lines = ledger_lines(&home);
+    let cited: Vec<&Value> = lines
+        .iter()
+        .filter(|line| line["event"] == "consult-cited")
+        .collect();
+    assert_eq!(cited.len(), 1);
+    assert_eq!(cited[0]["task"], json!("team"));
+    assert_eq!(cited[0]["by"], json!("ask q1"));
+    assert_eq!(cited[0]["recommends"], json!("A"));
     assert_eq!(said(&terminate(&mut service)).0, Some(0));
 }
 
@@ -3578,6 +4467,7 @@ fn ask_in_thread(home: &Home, id: &str) -> thread::JoinHandle<Result<AskAnswer, 
         script: None,
         tickets: Vec::new(),
         attach: Vec::new(),
+        call: None,
     };
     let runtime = home.agent_runtime();
     let records = home.records();
@@ -3718,6 +4608,7 @@ fn a_team_ask_posts_once_in_coordinator_and_opens_a_request_daniel_owes_the_coor
             script: None,
             tickets,
             attach: Vec::new(),
+            call: None,
         }
     };
     let client = Client::connect(&home.agent_runtime(), &home.records()).expect("a client");
@@ -3800,7 +4691,8 @@ fn a_team_ask_posts_once_in_coordinator_and_opens_a_request_daniel_owes_the_coor
         [
             json!({"task": "team", "event": "item-surfaced", "item": item, "place": "coordinator",
                 "messages": [{"door": "discord", "id": QUESTION.to_string()}]}),
-            json!({"task": "team", "event": "effect-settled", "effect": "door-post", "target": "coordinator", "outcome": "done"}),
+            json!({"task": "team", "event": "effect-settled", "effect": "door-post", "target": "coordinator", "outcome": "done",
+                "messages": [{"door": "discord", "id": QUESTION.to_string()}]}),
         ]
     );
     let inbox = client.list_inbox().expect("the inbox");
@@ -3820,6 +4712,445 @@ fn a_team_ask_posts_once_in_coordinator_and_opens_a_request_daniel_owes_the_coor
         again.to_string(),
         "the team's ask q1 is open still: team owe done its id first, or ask with another id"
     );
+    assert_eq!(said(&terminate(&mut service)).0, Some(0));
+}
+
+const THIRD_CALL: &str = "0a1b2c3d4e5f60718293a4b5c6d7e8f9";
+const T1_ASK: &str = "T1's ask q1";
+
+fn ask_called(home: &Home, task: &str, call: &str) -> AskRequest {
+    let file = home.root.join("question.md");
+    fs::write(&file, "Which name?\n").expect("the question");
+    AskRequest {
+        task: task.to_owned(),
+        id: "q1".to_owned(),
+        file,
+        from: None,
+        script: None,
+        tickets: Vec::new(),
+        attach: Vec::new(),
+        call: Some(call.to_owned()),
+    }
+}
+
+fn asking(home: &Home, request: AskRequest) -> thread::JoinHandle<Result<AskAnswer, ClientError>> {
+    let runtime = home.agent_runtime();
+    let records = home.records();
+    thread::spawn(move || Client::connect(&runtime, &records)?.ask(&request))
+}
+
+fn went_as(ids: &[&str]) -> team_api::wire::DoorJobResult {
+    let messages: Vec<Value> = ids
+        .iter()
+        .map(|id| json!({"door": "discord", "id": id}))
+        .collect();
+    door_answer(&json!({ "messages": messages }))
+}
+
+fn asked_through(
+    home: &Home,
+    door: &Client,
+    jobs: &mut Events,
+    request: AskRequest,
+    posts: &[&[&str]],
+) -> AskAnswer {
+    let caller = asking(home, request);
+    for ids in posts {
+        let job = door_job(door, jobs);
+        assert_eq!(job.kind(), team_api::wire::DoorJobKind::Post);
+        door.door_result(&job.id, &went_as(ids))
+            .expect("the result is taken");
+    }
+    caller.join().expect("the caller ends").expect("the ask")
+}
+
+fn ask_sent_once(what: &str, detail: &str) -> String {
+    format!(
+        "{what} was sent once already and is not sent again: {detail}; look there before you run the command again"
+    )
+}
+
+fn keyed(home: &Home, kind: &str, key: &str) -> usize {
+    lines_of(home, kind)
+        .iter()
+        .filter(|line| line["key"] == key)
+        .count()
+}
+
+#[test]
+fn an_ask_sent_again_under_its_call_id_posts_its_question_and_ping_once_and_is_answered_as_the_first_time_across_a_restart()
+ {
+    let (home, token) = asking_home();
+    let mut service = serve_on_path(&home);
+    let client = home.connect(&mut service);
+    let door =
+        Client::connect_as_door(&home.agent_runtime(), &home.records(), &token).expect("the door");
+    let mut jobs = door.events(None).expect("the door's stream");
+    let first = asked_through(
+        &home,
+        &door,
+        &mut jobs,
+        ask_called(&home, "T1", CALL),
+        &[&["601"], &["602"]],
+    );
+    assert_eq!(
+        (
+            first.question.clone(),
+            first.ping.as_str(),
+            first.item.clone()
+        ),
+        (vec!["601".to_owned()], "602", None)
+    );
+
+    let before = home.text();
+    let again = client
+        .ask(&ask_called(&home, "T1", CALL))
+        .expect("the ask sent again is answered with no door job");
+    assert_eq!(again, first);
+    assert_eq!(home.text(), before);
+    assert_eq!(said(&terminate(&mut service)).0, Some(0));
+
+    let mut service = serve_on_path(&home);
+    let client = home.connect(&mut service);
+    let restarted = client
+        .ask(&ask_called(&home, "T1", CALL))
+        .expect("the ask sent again after a restart");
+    assert_eq!(restarted, first);
+    assert_eq!(home.text(), before);
+    assert_eq!(lines_of(&home, "asked").len(), 1);
+    let key = format!("ask-{CALL}");
+    assert_eq!(keyed(&home, "effect-claimed", &key), 1);
+    assert_eq!(keyed(&home, "effect-settled", &key), 1);
+    assert_eq!(said(&terminate(&mut service)).0, Some(0));
+}
+
+#[test]
+fn an_ask_sent_again_is_pushed_as_its_own_batch_was_whatever_else_shares_its_time() {
+    let (home, token) = asking_home();
+    let mut service = serve_on_path(&home);
+    let client = home.connect(&mut service);
+    let door =
+        Client::connect_as_door(&home.agent_runtime(), &home.records(), &token).expect("the door");
+    let mut jobs = door.events(None).expect("the door's stream");
+    let first = asked_through(
+        &home,
+        &door,
+        &mut jobs,
+        ask_called(&home, "T1", CALL),
+        &[&["601"], &["602"]],
+    );
+    let key = format!("ask-{CALL}");
+    let settled = lines_of(&home, "effect-settled")
+        .into_iter()
+        .find(|line| line["key"] == key.as_str())
+        .expect("the ask's settle");
+    home.append_outside(
+        &json!({"ts": settled["ts"], "task": "T1", "event": "ran", "id": "a1", "exit": 0})
+            .to_string(),
+    );
+
+    let again = client
+        .ask(&ask_called(&home, "T1", CALL))
+        .expect("the ask sent again is answered with no door job");
+    assert_eq!(again.push, first.push);
+    assert_eq!(again, first);
+    assert_eq!(said(&terminate(&mut service)).0, Some(0));
+}
+
+#[test]
+fn a_team_ask_sent_again_under_its_call_id_posts_once_and_names_its_item_while_open_and_once_done()
+{
+    let (home, token) = asking_home();
+    let mut service = serve_on_path(&home);
+    let client = home.connect(&mut service);
+    let door =
+        Client::connect_as_door(&home.agent_runtime(), &home.records(), &token).expect("the door");
+    let mut jobs = door.events(None).expect("the door's stream");
+    let first = asked_through(
+        &home,
+        &door,
+        &mut jobs,
+        ask_called(&home, "team", CALL),
+        &[&["601"]],
+    );
+    let hex = first.item.clone().expect("the request's id");
+    assert_eq!(
+        (first.question.clone(), first.ping.as_str()),
+        (vec!["601".to_owned()], "601")
+    );
+
+    let before = home.text();
+    let open = client
+        .ask(&ask_called(&home, "team", CALL))
+        .expect("the ask sent again while its request is open");
+    assert_eq!(open, first);
+    assert_eq!(home.text(), before);
+    client
+        .owe_done(&OweDoneRequest {
+            by: "coordinator".to_owned(),
+            id: hex,
+        })
+        .expect("the request is done");
+    let done = home.text();
+    let closed = client
+        .ask(&ask_called(&home, "team", CALL))
+        .expect("the ask sent again once its request is done");
+    assert_eq!(closed, first);
+    assert_eq!(home.text(), done);
+    assert_eq!(said(&terminate(&mut service)).0, Some(0));
+
+    let mut service = serve_on_path(&home);
+    let client = home.connect(&mut service);
+    let restarted = client
+        .ask(&ask_called(&home, "team", CALL))
+        .expect("the ask sent again after a restart");
+    assert_eq!(restarted, first);
+    assert_eq!(home.text(), done);
+    assert_eq!(keyed(&home, "item-opened", "ask q1"), 1);
+    let key = format!("ask-{CALL}");
+    assert_eq!(keyed(&home, "effect-claimed", &key), 1);
+    assert_eq!(keyed(&home, "effect-settled", &key), 1);
+    assert_eq!(said(&terminate(&mut service)).0, Some(0));
+}
+
+#[test]
+fn a_retried_ask_names_the_questions_messages_and_the_ping_apart() {
+    let (home, token) = asking_home();
+    let mut service = serve_on_path(&home);
+    let client = home.connect(&mut service);
+    let door =
+        Client::connect_as_door(&home.agent_runtime(), &home.records(), &token).expect("the door");
+    let mut jobs = door.events(None).expect("the door's stream");
+    let task = asked_through(
+        &home,
+        &door,
+        &mut jobs,
+        ask_called(&home, "T1", CALL),
+        &[&["601", "602"], &["603"]],
+    );
+    assert_eq!(
+        (task.question.clone(), task.ping.as_str()),
+        (vec!["601".to_owned(), "602".to_owned()], "603")
+    );
+    let team = asked_through(
+        &home,
+        &door,
+        &mut jobs,
+        ask_called(&home, "team", OTHER_CALL),
+        &[&["604", "605"]],
+    );
+    assert_eq!(
+        (team.question.clone(), team.ping.as_str()),
+        (vec!["604".to_owned(), "605".to_owned()], "604")
+    );
+    let before = home.text();
+    let again = client
+        .ask(&ask_called(&home, "T1", CALL))
+        .expect("the task's ask sent again");
+    assert_eq!(again, task);
+    let again = client
+        .ask(&ask_called(&home, "team", OTHER_CALL))
+        .expect("the team's ask sent again");
+    assert_eq!(again, team);
+    assert_eq!(home.text(), before);
+    assert_eq!(said(&terminate(&mut service)).0, Some(0));
+}
+
+#[test]
+fn two_asks_of_one_id_and_text_under_two_call_ids_are_two_asks_and_the_teams_second_is_refused_while_open()
+ {
+    let (home, token) = asking_home();
+    let mut service = serve_on_path(&home);
+    let client = home.connect(&mut service);
+    let door =
+        Client::connect_as_door(&home.agent_runtime(), &home.records(), &token).expect("the door");
+    let mut jobs = door.events(None).expect("the door's stream");
+    let one = asked_through(
+        &home,
+        &door,
+        &mut jobs,
+        ask_called(&home, "T1", CALL),
+        &[&["601"], &["602"]],
+    );
+    let two = asked_through(
+        &home,
+        &door,
+        &mut jobs,
+        ask_called(&home, "T1", OTHER_CALL),
+        &[&["603"], &["604"]],
+    );
+    assert_eq!((one.ping.as_str(), two.ping.as_str()), ("602", "604"));
+    assert_eq!(lines_of(&home, "asked").len(), 2);
+
+    asked_through(
+        &home,
+        &door,
+        &mut jobs,
+        ask_called(&home, "team", THIRD_CALL),
+        &[&["605"]],
+    );
+    let before = home.text();
+    let refused = client
+        .ask(&ask_called(&home, "team", OTHER_CALL))
+        .expect_err("the team's ask q1 is open");
+    assert_eq!(
+        (refused.class(), refused.to_string()),
+        (
+            Class::Refused,
+            "the team's ask q1 is open still: team owe done its id first, or ask with another id"
+                .to_owned()
+        )
+    );
+    assert_eq!(home.text(), before);
+    assert_eq!(said(&terminate(&mut service)).0, Some(0));
+}
+
+#[test]
+fn an_ask_whose_teamd_was_killed_between_its_question_and_its_ping_is_refused_on_its_retry_and_posts_nothing_more()
+ {
+    let (home, token) = asking_home();
+    home.name_machine("box-1");
+    home.lease_record("box-1", State::Released);
+    lease_on_origin(
+        &home,
+        &released_on_origin(Anchor::of(home.text().as_bytes())),
+    );
+    let mut service = serve_holding(&home);
+    let client = home.connect(&mut service);
+    client
+        .lease_take(&LeaseTakeRequest::default())
+        .expect("the take");
+    let door =
+        Client::connect_as_door(&home.agent_runtime(), &home.records(), &token).expect("the door");
+    let mut jobs = door.events(None).expect("the door's stream");
+    let caller = asking(&home, ask_called(&home, "T1", CALL));
+    let question = door_job(&door, &mut jobs);
+    door.door_result(&question.id, &went_as(&["601"]))
+        .expect("the question's result is taken");
+    door_job(&door, &mut jobs);
+    service.kill().expect("teamd is killed");
+    let _status = service.wait();
+    caller
+        .join()
+        .expect("the caller ends")
+        .expect_err("the caller loses its ask");
+
+    let mut again = serve_holding(&home);
+    let client = home.connect(&mut again);
+    let door =
+        Client::connect_as_door(&home.agent_runtime(), &home.records(), &token).expect("the door");
+    let mut jobs = door.events(None).expect("the door's stream");
+    let refused = client
+        .ask(&ask_called(&home, "T1", CALL))
+        .expect_err("the retry is refused");
+    assert_eq!(
+        (refused.class(), refused.reason_id(), refused.to_string()),
+        (
+            Class::Refused,
+            "sent_already",
+            ask_sent_once(T1_ASK, INTERRUPTED)
+        )
+    );
+    let notice = door_job(&door, &mut jobs);
+    let text = notice.work.fields().expect("its fields")["text"].clone();
+    assert!(
+        !text
+            .as_str()
+            .is_some_and(|text| text.starts_with("Which name?") || text.starts_with("T1 has")),
+        "{text}"
+    );
+    let opened = lines_of(&home, "item-opened");
+    assert_eq!(opened.len(), 1, "{}", home.text());
+    assert_eq!(opened[0]["key"], json!(format!("500/ask-{CALL}")));
+    assert_eq!(lines_of(&home, "asked").len(), 0);
+    assert_eq!(keyed(&home, "effect-claimed", &format!("ask-{CALL}")), 1);
+    door.door_result(&notice.id, &went_as(&["602"]))
+        .expect("the notice's result is taken");
+    assert_eq!(said(&terminate(&mut again)).0, Some(0));
+}
+
+#[test]
+fn an_ask_whose_ping_the_door_refused_is_refused_on_its_retry_with_the_settles_detail() {
+    let (home, token) = asking_home();
+    let mut service = serve_on_path(&home);
+    let client = home.connect(&mut service);
+    let door =
+        Client::connect_as_door(&home.agent_runtime(), &home.records(), &token).expect("the door");
+    let mut jobs = door.events(None).expect("the door's stream");
+    let caller = asking(&home, ask_called(&home, "T1", CALL));
+    let question = door_job(&door, &mut jobs);
+    door.door_result(&question.id, &went_as(&["601"]))
+        .expect("the question's result is taken");
+    let ping = door_job(&door, &mut jobs);
+    door.door_result(
+        &ping.id,
+        &door_answer(&json!({"failure": {"class": "refused", "reason": "Missing Permissions"}})),
+    )
+    .expect("the ping's failure is taken");
+    caller
+        .join()
+        .expect("the caller ends")
+        .expect_err("the door refused the ping");
+
+    let before = home.text();
+    let again = client
+        .ask(&ask_called(&home, "T1", CALL))
+        .expect_err("the retry is refused with no job");
+    assert_eq!(
+        (again.class(), again.to_string()),
+        (
+            Class::Refused,
+            ask_sent_once(
+                T1_ASK,
+                "door-discord could not do the post to #coordinator: Missing Permissions: 601"
+            )
+        )
+    );
+    assert_eq!(home.text(), before);
+    assert_eq!(said(&terminate(&mut service)).0, Some(0));
+}
+
+#[test]
+fn an_asks_retry_is_answered_when_its_file_is_gone_the_lease_is_lost_or_the_task_is_closed() {
+    let (home, token) = asking_home();
+    let mut service = serve_on_path(&home);
+    let client = home.connect(&mut service);
+    let door =
+        Client::connect_as_door(&home.agent_runtime(), &home.records(), &token).expect("the door");
+    let mut jobs = door.events(None).expect("the door's stream");
+    let task = asked_through(
+        &home,
+        &door,
+        &mut jobs,
+        ask_called(&home, "T1", CALL),
+        &[&["601"], &["602"]],
+    );
+    let team = asked_through(
+        &home,
+        &door,
+        &mut jobs,
+        ask_called(&home, "team", OTHER_CALL),
+        &[&["603"]],
+    );
+    let (task_ask, team_ask) = (
+        ask_called(&home, "T1", CALL),
+        ask_called(&home, "team", OTHER_CALL),
+    );
+    let before = home.text();
+
+    fs::remove_file(home.root.join("question.md")).expect("the question is gone");
+    assert_eq!(client.ask(&task_ask).expect("the task's, file gone"), task);
+    assert_eq!(client.ask(&team_ask).expect("the team's, file gone"), team);
+    home.fence("2026-12-07T09:00:00Z");
+    assert_eq!(client.ask(&task_ask).expect("the task's, fenced"), task);
+    assert_eq!(client.ask(&team_ask).expect("the team's, fenced"), team);
+    assert_eq!(home.text(), before);
+    home.append_outside(
+        r#"{"ts":"2026-12-07T10:09:00Z","task":"T1","event":"closed","archive":[],"returned":[],"kept":[]}"#,
+    );
+    let closed = home.text();
+    assert_eq!(client.ask(&task_ask).expect("the task's, closed"), task);
+    assert_eq!(home.text(), closed);
     assert_eq!(said(&terminate(&mut service)).0, Some(0));
 }
 
@@ -3874,8 +5205,233 @@ fn an_answer_reads_daniels_message_through_the_door_and_logs_answered_once_verif
         json!({
             "task": "T1", "event": "answered", "id": "q1", "answer": "The new one.",
             "message": {"door": "discord", "id": REPLY.to_string()},
+            "act_key": format!("answered/T1/{REPLY}/q1"),
         })
     );
+    assert_eq!(said(&terminate(&mut service)).0, Some(0));
+}
+
+const WAITING_ON_Q1: &str = r#"{"ts":"2026-12-07T10:01:01Z","task":"T1","event":"waiting","on":"Daniel","reason":"ask q1"}"#;
+
+fn read_answered(door: &Client, jobs: &mut Events) {
+    let read = door_job(door, jobs);
+    assert_eq!(read.kind(), team_api::wire::DoorJobKind::ReadSource);
+    door.door_result(
+        &read.id,
+        &door_answer(&bounded(
+            found(true, false, QUESTION_TIME, "500"),
+            QUESTION_TIME,
+        )),
+    )
+    .expect("the read's result is taken");
+}
+
+fn answered_through(
+    home: &Home,
+    door: &Client,
+    jobs: &mut Events,
+    request: AnswerAskRequest,
+) -> AnswerAskAnswer {
+    let caller = answering(home, request);
+    read_answered(door, jobs);
+    caller.join().expect("the caller ends").expect("the answer")
+}
+
+fn answered_again(home: &Home, request: AnswerAskRequest) -> Result<AnswerAskAnswer, ClientError> {
+    answering(home, request).join().expect("the caller ends")
+}
+
+fn q1_resumed(text: &str) -> AnswerAskAnswer {
+    let mut answer = q1_answer(text);
+    if let Some(push) = &mut answer.push {
+        push.kinds.push("resumed".to_owned());
+    }
+    answer
+}
+
+fn q1_answer(text: &str) -> AnswerAskAnswer {
+    AnswerAskAnswer {
+        task: "T1".to_owned(),
+        id: "q1".to_owned(),
+        text: vec![text.to_owned()],
+        push: Some(PushDue {
+            tasks: vec!["T1".to_owned()],
+            kinds: vec!["answered".to_owned()],
+        }),
+    }
+}
+
+#[test]
+fn an_answer_sent_again_is_answered_as_the_first_time_with_no_read_and_one_line_across_a_restart_and_a_close()
+ {
+    let (home, token) = asking_home();
+    home.append_outside(&asked_line());
+    home.append_outside(WAITING_ON_Q1);
+    let mut service = serve_on_path(&home);
+    home.connect(&mut service);
+    let door =
+        Client::connect_as_door(&home.agent_runtime(), &home.records(), &token).expect("the door");
+    let mut jobs = door.events(None).expect("the door's stream");
+    let first = answered_through(&home, &door, &mut jobs, q1_from(REPLY));
+    assert_eq!(first, q1_resumed("The new one."));
+    let answered = lines_of(&home, "answered");
+    assert_eq!(answered.len(), 1);
+    assert_eq!(answered[0]["act_key"], format!("answered/T1/{REPLY}/q1"));
+    let resumed = lines_of(&home, "resumed");
+    assert_eq!(resumed.len(), 1);
+    assert_eq!(resumed[0].get("act_key"), None, "{resumed:?}");
+
+    let before = home.text();
+    let again = answered_again(&home, q1_from(REPLY)).expect("the answer sent again, with no read");
+    assert_eq!(again, first);
+    assert_eq!(home.text(), before);
+    assert_eq!(said(&terminate(&mut service)).0, Some(0));
+
+    let mut service = serve_on_path(&home);
+    home.connect(&mut service);
+    let restarted = answered_again(&home, q1_from(REPLY))
+        .expect("the answer sent again with no door to read it");
+    assert_eq!(restarted, first);
+    home.append_outside(
+        r#"{"ts":"2026-12-07T10:09:00Z","task":"T1","event":"closed","archive":[],"returned":[],"kept":[]}"#,
+    );
+    let before = home.text();
+    let closed = answered_again(&home, q1_from(REPLY)).expect("the answer sent again once closed");
+    assert_eq!(closed, first);
+    assert_eq!(home.text(), before);
+    assert_eq!(said(&terminate(&mut service)).0, Some(0));
+}
+
+#[test]
+fn two_sends_of_one_answer_at_once_log_one_line_and_both_get_the_answer() {
+    let (home, token) = asking_home();
+    home.append_outside(&asked_line());
+    home.append_outside(WAITING_ON_Q1);
+    let mut service = serve_on_path(&home);
+    home.connect(&mut service);
+    let door =
+        Client::connect_as_door(&home.agent_runtime(), &home.records(), &token).expect("the door");
+    let mut jobs = door.events(None).expect("the door's stream");
+    let one = answering(&home, q1_from(REPLY));
+    let first_read = door_job(&door, &mut jobs);
+    let two = answering(&home, q1_from(REPLY));
+    let second_read = door_job(&door, &mut jobs);
+    for read in [first_read, second_read] {
+        door.door_result(
+            &read.id,
+            &door_answer(&bounded(
+                found(true, false, QUESTION_TIME, "500"),
+                QUESTION_TIME,
+            )),
+        )
+        .expect("the read's result is taken");
+    }
+    for caller in [one, two] {
+        assert_eq!(
+            caller.join().expect("the caller ends").expect("the answer"),
+            q1_resumed("The new one.")
+        );
+    }
+    assert_eq!(lines_of(&home, "answered").len(), 1);
+    assert_eq!(lines_of(&home, "resumed").len(), 1);
+    assert_eq!(said(&terminate(&mut service)).0, Some(0));
+}
+
+#[test]
+fn a_second_message_for_the_same_ask_logs_a_second_answered_line() {
+    let (home, token) = asking_home();
+    home.append_outside(&asked_line());
+    let mut service = serve_on_path(&home);
+    home.connect(&mut service);
+    let door =
+        Client::connect_as_door(&home.agent_runtime(), &home.records(), &token).expect("the door");
+    let mut jobs = door.events(None).expect("the door's stream");
+    let later = message_id(1_793_195_476_293, 100);
+    for message in [REPLY, later] {
+        answered_through(&home, &door, &mut jobs, q1_from(message));
+    }
+    let keys: Vec<Value> = lines_of(&home, "answered")
+        .into_iter()
+        .map(|line| line["act_key"].clone())
+        .collect();
+    assert_eq!(
+        keys,
+        vec![
+            json!(format!("answered/T1/{REPLY}/q1")),
+            json!(format!("answered/T1/{later}/q1")),
+        ]
+    );
+    assert_eq!(said(&terminate(&mut service)).0, Some(0));
+}
+
+#[test]
+fn an_answered_line_with_no_act_key_keeps_todays_refusal_of_its_message() {
+    let (home, _token) = asking_home();
+    home.append_outside(&asked_line());
+    home.append_outside(&format!(
+        r#"{{"ts":"2026-12-07T10:02:00Z","task":"T1","event":"answered","id":"q1","answer":"The new one.","message":{{"door":"discord","id":"{REPLY}"}}}}"#
+    ));
+    let mut service = serve_on_path(&home);
+    home.connect(&mut service);
+    let before = home.text();
+    let refusal = answered_again(&home, q1_from(REPLY)).expect_err("an old line's message");
+    assert_eq!(
+        refusal.to_string(),
+        format!("T1 already logged answered id=q1 from Discord message {REPLY}")
+    );
+    assert_eq!(home.text(), before);
+    assert_eq!(said(&terminate(&mut service)).0, Some(0));
+}
+
+#[test]
+fn an_answer_whose_word_was_voided_since_is_refused_on_its_retry_and_nothing_is_logged() {
+    let (home, token) = asking_home();
+    home.append_outside(&asked_line());
+    let mut service = serve_on_path(&home);
+    home.connect(&mut service);
+    let door =
+        Client::connect_as_door(&home.agent_runtime(), &home.records(), &token).expect("the door");
+    let mut jobs = door.events(None).expect("the door's stream");
+    answered_through(&home, &door, &mut jobs, q1_from(REPLY));
+    home.append_outside(&format!(
+        r#"{{"ts":"2026-12-07T10:04:00Z","task":"T1","event":"word-voided","word":"answered/T1/{REPLY}","reason":"edited"}}"#
+    ));
+    let before = home.text();
+    let refusal = answered_again(&home, q1_from(REPLY)).expect_err("a voided answer");
+    assert_eq!(
+        refusal.to_string(),
+        format!("word answered/T1/{REPLY} is void")
+    );
+    assert_eq!(home.text(), before);
+    assert_eq!(said(&terminate(&mut service)).0, Some(0));
+}
+
+#[test]
+fn an_answer_by_number_sent_again_after_its_item_left_the_list_prints_its_part_and_without_the_number_the_whole()
+ {
+    let (home, _token) = asking_home();
+    home.append_outside(&asked_line());
+    home.append_outside(&format!(
+        r#"{{"ts":"2026-12-07T10:02:00Z","task":"T1","event":"answered","id":"q1","answer":"3 yes, 5 no","message":{{"door":"discord","id":"{REPLY}"}},"item":3,"act_key":"answered/T1/{REPLY}/q1"}}"#
+    ));
+    let mut service = serve_on_path(&home);
+    home.connect(&mut service);
+    let before = home.text();
+    let numbered = AnswerAskRequest {
+        task: None,
+        id: None,
+        item: Some(3),
+        ..q1_from(REPLY)
+    };
+    assert_eq!(
+        answered_again(&home, numbered).expect("the answer by number, with no list or read"),
+        q1_answer("yes")
+    );
+    assert_eq!(
+        answered_again(&home, q1_from(REPLY)).expect("the answer by its ask, with no read"),
+        q1_answer("3 yes, 5 no")
+    );
+    assert_eq!(home.text(), before);
     assert_eq!(said(&terminate(&mut service)).0, Some(0));
 }
 
@@ -4029,6 +5585,23 @@ fn team_word_read_reads_daniels_message_through_the_door_in_the_kinds_places_and
     let door =
         Client::connect_as_door(&home.agent_runtime(), &home.records(), &token).expect("the door");
     let mut jobs = door.events(None).expect("the door's stream");
+    for since in ["yesterday", "2026-13-99T99:99:99Z", "2026-02-31T10:00:00Z"] {
+        let refusal = read_word_in_thread(
+            &home,
+            ReadWordRequest {
+                since: Some(since.to_owned()),
+                ..merge_word_request()
+            },
+        )
+        .join()
+        .expect("the caller ends")
+        .expect_err("a since that is no time is refused before the door reads");
+        assert_eq!(refusal.class(), Class::Refused, "{refusal}");
+        assert_eq!(
+            refusal.to_string(),
+            format!("--since {since} is neither a UTC time nor a Discord message id")
+        );
+    }
     let caller = read_word_in_thread(&home, merge_word_request());
     let read = door_job(&door, &mut jobs);
     assert_eq!(read.kind(), team_api::wire::DoorJobKind::ReadSource);
@@ -4220,6 +5793,15 @@ fn team_word_log_appends_the_word_once_verified_and_logs_nothing_on_a_refusal() 
     for stamp in ["v", "prev", "key"] {
         object.remove(stamp);
     }
+    let act = object.remove("act_key").expect("the word's act key");
+    let act = act.as_str().expect("a string");
+    let digest = act
+        .strip_prefix(&format!("merge-approved/T1/{MERGE_WORD}/"))
+        .expect("the word id first");
+    assert!(
+        digest.len() == 12 && digest.bytes().all(|b| b.is_ascii_hexdigit()),
+        "{act}"
+    );
     assert_eq!(
         logged,
         json!({
@@ -4236,6 +5818,220 @@ fn team_word_log_appends_the_word_once_verified_and_logs_nothing_on_a_refusal() 
         })
         .expect_err("the coordinator's approval");
     assert_eq!(coordinators.class(), Class::Refused, "{coordinators}");
+    assert_eq!(said(&terminate(&mut service)).0, Some(0));
+}
+
+fn log_word_in_thread(
+    home: &Home,
+    line: Value,
+) -> thread::JoinHandle<Result<LogWordAnswer, ClientError>> {
+    let runtime = home.agent_runtime();
+    let records = home.records();
+    thread::spawn(move || Client::connect(&runtime, &records)?.log_word(&LogWordRequest { line }))
+}
+
+fn log_word(home: &Home, line: Value) -> Result<LogWordAnswer, ClientError> {
+    Client::connect(&home.agent_runtime(), &home.records())
+        .expect("a client")
+        .log_word(&LogWordRequest { line })
+}
+
+fn merge_word_on(pr: u32, head: &str) -> Value {
+    json!({
+        "ts": "2026-12-07T10:06:00Z", "task": "T1", "event": "merge-approved",
+        "url": format!("https://github.com/owner/proj/pull/{pr}"), "message": MERGE_WORD.to_string(), "head": head,
+    })
+}
+
+fn logged_word(home: &Home, door: &Client, jobs: &mut Events, line: Value) -> LogWordAnswer {
+    let caller = log_word_in_thread(home, line);
+    let read = door_job(door, jobs);
+    assert_eq!(read.kind(), team_api::wire::DoorJobKind::ReadSource);
+    door.door_result(
+        &read.id,
+        &door_answer(&found(true, false, "2026-12-07T10:05:00Z", "500")),
+    )
+    .expect("the read's result is taken");
+    caller.join().expect("the caller ends").expect("the word")
+}
+
+fn lines_of(home: &Home, kind: &str) -> Vec<Value> {
+    ledger_lines(home)
+        .into_iter()
+        .filter(|line| line["event"] == kind)
+        .collect()
+}
+
+fn merge_answer() -> LogWordAnswer {
+    LogWordAnswer {
+        word: format!("merge-approved/T1/{MERGE_WORD}"),
+        push: Some(PushDue {
+            tasks: vec!["T1".to_owned()],
+            kinds: vec!["merge-approved".to_owned()],
+        }),
+    }
+}
+
+#[test]
+fn a_word_logged_again_is_answered_as_the_first_time_with_no_read_and_no_second_line_across_a_restart_too()
+ {
+    let (home, token) = asking_home();
+    home.append_outside(PR);
+    let mut service = serve_on_path(&home);
+    home.connect(&mut service);
+    let door =
+        Client::connect_as_door(&home.agent_runtime(), &home.records(), &token).expect("the door");
+    let mut jobs = door.events(None).expect("the door's stream");
+    let line = merge_word_on(7, "abcdef1234567");
+    let first = logged_word(&home, &door, &mut jobs, line.clone());
+    assert_eq!(first, merge_answer());
+    let logged = lines_of(&home, "merge-approved");
+    assert_eq!(logged.len(), 1);
+    let key = logged[0]["act_key"].as_str().expect("the word's act key");
+    assert!(
+        key.starts_with(&format!("merge-approved/T1/{MERGE_WORD}/")),
+        "{key}"
+    );
+
+    let again = log_word(&home, line.clone()).expect("the word logged again, with no read");
+    assert_eq!(again, first);
+    assert_eq!(lines_of(&home, "merge-approved"), logged);
+
+    let mut keyed = line.clone();
+    keyed["act_key"] = json!(key);
+    let before = home.text();
+    let refusal = log_word(&home, keyed).expect_err("a line that holds an act key");
+    assert_eq!(refusal.class(), Class::Refused, "{refusal}");
+    assert_eq!(refusal.to_string(), "act_key is teamd's to write");
+    assert_eq!(home.text(), before);
+    assert_eq!(said(&terminate(&mut service)).0, Some(0));
+
+    let mut service = serve_on_path(&home);
+    home.connect(&mut service);
+    let restarted = log_word(&home, line).expect("the word logged again with no door to read it");
+    assert_eq!(restarted, first);
+    assert_eq!(lines_of(&home, "merge-approved"), logged);
+    assert_eq!(said(&terminate(&mut service)).0, Some(0));
+}
+
+#[test]
+fn two_logs_of_one_word_at_once_log_one_line_and_both_get_its_push() {
+    let (home, token) = asking_home();
+    home.append_outside(PR);
+    let mut service = serve_on_path(&home);
+    home.connect(&mut service);
+    let door =
+        Client::connect_as_door(&home.agent_runtime(), &home.records(), &token).expect("the door");
+    let mut jobs = door.events(None).expect("the door's stream");
+    let line = merge_word_on(7, "abcdef1234567");
+    let one = log_word_in_thread(&home, line.clone());
+    let first_read = door_job(&door, &mut jobs);
+    let two = log_word_in_thread(&home, line);
+    let second_read = door_job(&door, &mut jobs);
+    for read in [first_read, second_read] {
+        door.door_result(
+            &read.id,
+            &door_answer(&found(true, false, "2026-12-07T10:05:00Z", "500")),
+        )
+        .expect("the read's result is taken");
+    }
+    for caller in [one, two] {
+        assert_eq!(
+            caller.join().expect("the caller ends").expect("the word"),
+            merge_answer()
+        );
+    }
+    assert_eq!(lines_of(&home, "merge-approved").len(), 1);
+    assert_eq!(said(&terminate(&mut service)).0, Some(0));
+}
+
+#[test]
+fn one_message_that_approves_two_prs_logs_two_lines_under_two_act_keys() {
+    let (home, token) = asking_home();
+    home.append_outside(PR);
+    home.append_outside(
+        r#"{"ts":"2026-12-07T10:02:30Z","task":"T1","event":"pr","url":"https://github.com/owner/proj/pull/8","head":"abcdef7654321"}"#,
+    );
+    let mut service = serve_on_path(&home);
+    home.connect(&mut service);
+    let door =
+        Client::connect_as_door(&home.agent_runtime(), &home.records(), &token).expect("the door");
+    let mut jobs = door.events(None).expect("the door's stream");
+    for (pr, head) in [(7, "abcdef1234567"), (8, "abcdef7654321")] {
+        assert_eq!(
+            logged_word(&home, &door, &mut jobs, merge_word_on(pr, head)),
+            merge_answer()
+        );
+    }
+    let logged = lines_of(&home, "merge-approved");
+    let keys: HashSet<&str> = logged
+        .iter()
+        .map(|line| line["act_key"].as_str().expect("an act key"))
+        .collect();
+    assert_eq!((logged.len(), keys.len()), (2, 2), "{logged:?}");
+    assert_eq!(said(&terminate(&mut service)).0, Some(0));
+}
+
+#[test]
+fn a_word_voided_since_it_was_logged_is_refused_on_its_retry_and_nothing_is_logged() {
+    let (home, token) = asking_home();
+    home.append_outside(PR);
+    let mut service = serve_on_path(&home);
+    home.connect(&mut service);
+    let door =
+        Client::connect_as_door(&home.agent_runtime(), &home.records(), &token).expect("the door");
+    let mut jobs = door.events(None).expect("the door's stream");
+    let line = merge_word_on(7, "abcdef1234567");
+    logged_word(&home, &door, &mut jobs, line.clone());
+    home.append_outside(&voided_merge_word());
+    let before = home.text();
+    let refusal = log_word(&home, line).expect_err("a voided word");
+    assert_eq!(
+        refusal.to_string(),
+        format!("word merge-approved/T1/{MERGE_WORD} is void")
+    );
+    assert_eq!(home.text(), before);
+    assert_eq!(said(&terminate(&mut service)).0, Some(0));
+}
+
+#[test]
+fn a_merge_default_restored_withdrawn_and_restored_again_with_the_first_message_logs_no_second_restore()
+ {
+    let (home, token) = asking_home();
+    let withdrawn = |ts: &str, message: u64| {
+        format!(
+            r#"{{"ts":"{ts}","task":"T1","event":"merge-default-withdrawn","scope":"task","message":{{"door":"discord","id":"{message}"}},"channel":{{"door":"discord","id":"500"}}}}"#
+        )
+    };
+    home.append_outside(&withdrawn("2026-12-07T10:04:00Z", PLAN_WORD));
+    let mut service = serve_on_path(&home);
+    home.connect(&mut service);
+    let door =
+        Client::connect_as_door(&home.agent_runtime(), &home.records(), &token).expect("the door");
+    let mut jobs = door.events(None).expect("the door's stream");
+    let restore = |ts: &str| {
+        json!({
+            "ts": ts, "task": "T1", "event": "merge-default-restored", "scope": "task",
+            "message": MERGE_WORD.to_string(), "channel": "500",
+        })
+    };
+    let first = logged_word(&home, &door, &mut jobs, restore("2026-12-07T10:06:00Z"));
+    assert_eq!(
+        first,
+        LogWordAnswer {
+            word: format!("merge-default-restored/T1/{MERGE_WORD}"),
+            push: Some(PushDue {
+                tasks: vec!["T1".to_owned()],
+                kinds: vec!["merge-default-restored".to_owned()],
+            }),
+        }
+    );
+    home.append_outside(&withdrawn("2026-12-07T10:07:00Z", DELETED_WORD));
+    let again = log_word(&home, restore("2026-12-07T10:08:00Z"))
+        .expect("the first restore's word, answered as logged");
+    assert_eq!(again, first);
+    assert_eq!(lines_of(&home, "merge-default-restored").len(), 1);
+    assert_eq!(lines_of(&home, "merge-default-withdrawn").len(), 2);
     assert_eq!(said(&terminate(&mut service)).0, Some(0));
 }
 
@@ -4663,6 +6459,21 @@ fn in_process(
     platform: Arc<FakePlatform>,
     rechecks: Rechecks,
 ) -> (Arc<Shared>, mpsc::Receiver<Job>) {
+    let (shared, queue, _published) =
+        in_process_waiting(home, platform, rechecks, team_core::door::SETTLE_WAIT);
+    (shared, queue)
+}
+
+fn in_process_waiting(
+    home: &Home,
+    platform: Arc<FakePlatform>,
+    rechecks: Rechecks,
+    settle_wait: Duration,
+) -> (
+    Arc<Shared>,
+    mpsc::Receiver<Job>,
+    watch::Sender<Arc<Snapshot>>,
+) {
     let (jobs, queue) = mpsc::channel(16);
     let replayed = team_core::replay::replay(home.text().as_bytes()).expect("the ledger replays");
     let snapshot = Snapshot {
@@ -4686,8 +6497,10 @@ fn in_process(
     };
     let mut parts = support::parts(&platform, home.records(), home.root.clone());
     parts.identity.started_at = ago(FRESH);
-    let shared = parts.detached(jobs, watch::channel(Arc::new(snapshot)).1, rechecks);
-    (Arc::new(shared), queue)
+    parts.settle_wait = settle_wait;
+    let (published, snapshot) = watch::channel(Arc::new(snapshot));
+    let shared = parts.detached(jobs, snapshot, rechecks);
+    (Arc::new(shared), queue, published)
 }
 
 async fn wait_for_passes(platform: &FakePlatform, probe: &Path, passes: usize) {
@@ -4960,4 +6773,135 @@ fn a_report_notice_reaches_a_coordinator_whose_socket_is_bound_outside_teamd_s_o
 
     let output = terminate(&mut service);
     assert_eq!(said(&output).0, Some(0), "{}", said(&output).2);
+}
+
+#[test]
+fn an_append_under_a_reports_id_is_refused_and_that_report_is_logged_when_it_comes() {
+    let home = Home::new();
+    let worktree = home.root.join("work/T1-01");
+    fs::write(home.ledger(), opened_and_launched(&worktree)).expect("the ledger");
+    let bin = home.stub_claude(&listed(std::process::id()));
+    let mut service = serve_with(&home, &bin);
+    let client = home.connect(&mut service);
+
+    let before = home.text();
+    let refused = client
+        .append(&append(RAN, Some(REPORT_ID)))
+        .expect_err("an append under a report's id");
+    assert_eq!(refused.reason_id(), "append_key_reserved", "{refused}");
+    assert_eq!(refused.class(), Class::Refused, "{refused}");
+    assert_eq!(
+        refused.to_string(),
+        format!(
+            "append key {REPORT_ID} is a report's id, which only that report's own path appends under"
+        )
+    );
+    assert_eq!(home.text(), before);
+
+    let answered = client
+        .report(&unnamed(REPORT_ID, "the base is gone"), REPORT_WAIT)
+        .expect("the verdict");
+    assert_eq!(
+        serde_json::to_value(&answered).expect("the verdict")["outcome"],
+        "recorded"
+    );
+    assert_eq!(lines_of_report(&home, REPORT_ID), 1);
+    assert_eq!(last_line(&home)["report_id"], REPORT_ID);
+    assert_eq!(said(&terminate(&mut service)).0, Some(0));
+}
+
+fn word_key() -> String {
+    let (home, token) = asking_home();
+    home.append_outside(PR);
+    let mut service = serve_on_path(&home);
+    home.connect(&mut service);
+    let door =
+        Client::connect_as_door(&home.agent_runtime(), &home.records(), &token).expect("the door");
+    let mut jobs = door.events(None).expect("the door's stream");
+    logged_word(&home, &door, &mut jobs, merge_word_on(7, "abcdef1234567"));
+    let key = lines_of(&home, "merge-approved")[0]["act_key"]
+        .as_str()
+        .expect("the word's act key")
+        .to_owned();
+    assert_eq!(said(&terminate(&mut service)).0, Some(0));
+    key
+}
+
+#[test]
+fn an_append_under_the_key_of_a_word_or_an_answer_still_to_come_takes_nothing_from_that_act() {
+    let word = word_key();
+    let (home, token) = asking_home();
+    home.append_outside(PR);
+    home.append_outside(&asked_line());
+    home.append_outside(WAITING_ON_Q1);
+    let mut service = serve_on_path(&home);
+    let client = home.connect(&mut service);
+    let answer = format!("answered/T1/{REPLY}/q1");
+    for key in [&word, &answer] {
+        let appended = client.append(&append(RAN, Some(key))).expect("the append");
+        assert!(!appended.already, "{key}");
+    }
+    assert_eq!(lines_of(&home, "ran").len(), 2);
+
+    let door =
+        Client::connect_as_door(&home.agent_runtime(), &home.records(), &token).expect("the door");
+    let mut jobs = door.events(None).expect("the door's stream");
+    let logged = logged_word(&home, &door, &mut jobs, merge_word_on(7, "abcdef1234567"));
+    assert_eq!(logged, merge_answer());
+    let words = lines_of(&home, "merge-approved");
+    assert_eq!(words.len(), 1);
+    assert_eq!(words[0]["act_key"], word);
+
+    let answered = answered_through(&home, &door, &mut jobs, q1_from(REPLY));
+    assert_eq!(
+        (answered.id.as_str(), answered.text.as_slice()),
+        ("q1", ["The new one.".to_owned()].as_slice())
+    );
+    let answers = lines_of(&home, "answered");
+    assert_eq!(answers.len(), 1);
+    assert_eq!(answers[0]["act_key"], answer);
+    assert_eq!(said(&terminate(&mut service)).0, Some(0));
+}
+
+#[test]
+fn an_append_under_the_key_of_a_post_or_an_ask_still_to_come_takes_nothing_from_that_act() {
+    let (home, token) = asking_home();
+    let mut service = serve_on_path(&home);
+    let client = home.connect(&mut service);
+    let post = format!("post-{CALL}");
+    let ask = format!("ask-{OTHER_CALL}");
+    let door =
+        Client::connect_as_door(&home.agent_runtime(), &home.records(), &token).expect("the door");
+    let mut jobs = door.events(None).expect("the door's stream");
+    for key in [&post, &ask] {
+        let appended = client.append(&append(RAN, Some(key))).expect("the append");
+        assert!(!appended.already, "{key}");
+    }
+    assert_eq!(lines_of(&home, "ran").len(), 2);
+
+    let posted = posted_through(
+        &home,
+        &door,
+        &mut jobs,
+        post_called(&home, CALL, "the text"),
+        "601",
+    );
+    assert_eq!(
+        (posted.post.as_str(), posted.messages.as_slice()),
+        (post.as_str(), ["601".to_owned()].as_slice())
+    );
+    assert_eq!(keyed(&home, "effect-claimed", &post), 1);
+    assert_eq!(keyed(&home, "effect-settled", &post), 1);
+
+    asked_through(
+        &home,
+        &door,
+        &mut jobs,
+        ask_called(&home, "T1", OTHER_CALL),
+        &[&["602"], &["603"]],
+    );
+    assert_eq!(keyed(&home, "effect-claimed", &ask), 1);
+    assert_eq!(keyed(&home, "effect-settled", &ask), 1);
+    assert_eq!(lines_of(&home, "asked").len(), 1);
+    assert_eq!(said(&terminate(&mut service)).0, Some(0));
 }

@@ -1,5 +1,6 @@
 #![allow(
     clippy::expect_used,
+    clippy::indexing_slicing,
     clippy::panic,
     reason = "a failed expectation is the test's report"
 )]
@@ -465,6 +466,60 @@ fn only_a_stop_s_own_result_that_succeeded_ends_a_background_call() {
     }
 }
 
+fn agent_result(id: &str, status: &str, agent: &str) -> Value {
+    call_result(
+        id,
+        "the agent's last word",
+        &json!({"status": status, "agentId": agent, "prompt": "do it"}),
+    )
+}
+
+#[test]
+fn a_subagent_that_finished_takes_its_background_call_with_it_and_one_that_only_launched_does_not()
+{
+    let subagent = [
+        background_call("toolu_9", "make"),
+        background_result("toolu_9", "b9"),
+    ];
+    let finished = [
+        started_call("toolu_1", "Agent", &json!({"prompt": "do it"})),
+        agent_result("toolu_1", "completed", "a1"),
+    ];
+    assert_eq!(running_calls(&finished, &subagent), []);
+
+    let launched = [
+        started_call("toolu_1", "Agent", &json!({"prompt": "do it"})),
+        agent_result("toolu_1", "async_launched", "a1"),
+    ];
+    assert_eq!(
+        commands(&running_calls(&launched, &subagent)),
+        [Some("make")]
+    );
+
+    let other = [
+        started_call("toolu_1", "Agent", &json!({"prompt": "do it"})),
+        agent_result("toolu_1", "completed", "a2"),
+    ];
+    assert_eq!(commands(&running_calls(&other, &subagent)), [Some("make")]);
+}
+
+#[test]
+fn a_subagent_continued_after_it_completed_has_its_later_calls_running() {
+    let own = [
+        started_call("toolu_1", "Agent", &json!({"prompt": "do it"})),
+        agent_result("toolu_1", "completed", "a1"),
+    ];
+    let mut later = background_call("toolu_9", "make");
+    later["timestamp"] = json!("2026-12-10T01:05:00.000Z");
+    let subagent = [
+        background_call("toolu_8", "earlier"),
+        background_result("toolu_8", "b8"),
+        later,
+        background_result("toolu_9", "b9"),
+    ];
+    assert_eq!(commands(&running_calls(&own, &subagent)), [Some("make")]);
+}
+
 fn unread(path: &Path, failure: &Error) {
     assert_eq!(failure.class, Class::Unavailable, "{failure}");
     let Reason::Platform(PlatformReason::PathUnavailable {
@@ -523,5 +578,32 @@ fn a_transcript_that_does_not_read_to_its_end_is_an_error_and_none_is_still_none
         &harness
             .read_transcript(&session, Duration::ZERO, LIMIT)
             .expect_err("the main transcript does not read"),
+    );
+}
+
+#[test]
+fn a_transcript_that_is_found_but_cannot_be_stat_ed_is_unavailable() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let (_root, harness) = stub_harness();
+    let project = harness.places().projects.join("-home-w");
+    let main = project.join(format!("{SESSION_ID}.jsonl"));
+    fs::create_dir_all(&project).expect("the project directory");
+    write_lines(&main, &[background_call("toolu_1", "make")]);
+    let session = SessionListing {
+        session_id: Some(SESSION_ID.to_owned()),
+        started_at: Some(0),
+        ..SessionListing::default()
+    };
+    fs::set_permissions(&project, fs::Permissions::from_mode(0o644)).expect("no execute bit");
+    let stat = fs::metadata(&main);
+    let read = harness.read_transcript(&session, Duration::ZERO, LIMIT);
+    fs::set_permissions(&project, fs::Permissions::from_mode(0o755)).expect("the bit back");
+    if stat.is_ok() {
+        return;
+    }
+    unread(
+        &main,
+        &read.expect_err("the main transcript cannot be stat'ed"),
     );
 }

@@ -17,20 +17,22 @@ use tokio::task::JoinHandle;
 use crate::verbs::{Method, Target};
 use crate::wire::{
     AdoptInboxAnswer, AnswerAskAnswer, AnswerAskRequest, AppendAnswer, AppendRequest, AskAnswer,
-    AskRequest, ConversationArchiveAnswer, ConversationArchiveRequest, ConversationOpenAnswer,
-    ConversationOpenRequest, DoorJobResult, DoorResultAnswer, ErrorBody, ErrorEnvelope,
-    FindingsListAnswer, FindingsRecordAnswer, FindingsRecordRequest, FindingsTriageAnswer,
-    FindingsTriageRequest, FrameFault, Hello, InboxAnswer, LeaseAnchorRequest, LeaseAnswer,
-    LeaseCheckAnswer, LeaseReleaseRequest, LeaseStatusAnswer, LeaseTakeRequest, LogWordAnswer,
-    LogWordRequest, MemoryApproveAnswer, MemoryApproveRequest, MemoryCollectAnswer,
-    MemoryCollectRequest, MemoryDropAnswer, MemoryDropRequest, MemoryListAnswer,
-    MemoryTicketAnswer, MemoryTicketRequest, NoticeJudgeAnswer, NoticeJudgeRequest,
-    NoticeListAnswer, OweAddAnswer, OweAddRequest, OweDoneAnswer, OweDoneRequest, OweRenewAnswer,
-    OweRenewRequest, PostAnswer, PostInboxAnswer, PostInboxRequest, PostRequest, QueueAmendRequest,
-    QueueAnswer, QueueApproveRequest, QueueChangeAnswer, QueueDropRequest, QueueProposeRequest,
-    QueueSetRequest, QueueTakeRequest, ReadWordAnswer, ReadWordRequest, ReportShowAnswer,
-    SessionsAnswer, Status, StreamFrame, UnreadJob, UptakeAnswer, UptakeQuery, UptimeRunAnswer,
-    UptimeStatusAnswer, ZoneSetAnswer, ZoneSetRequest, canonical_home, socket_path,
+    AskRequest, ConsultCheckAnswer, ConsultCheckRequest, ConsultListAnswer, ConsultListQuery,
+    ConsultRecordAnswer, ConsultRecordRequest, ConversationArchiveAnswer,
+    ConversationArchiveRequest, ConversationOpenAnswer, ConversationOpenRequest, DoorJobResult,
+    DoorResultAnswer, ErrorBody, ErrorEnvelope, FindingsListAnswer, FindingsRecordAnswer,
+    FindingsRecordRequest, FindingsTriageAnswer, FindingsTriageRequest, FrameFault, Hello,
+    InboxAnswer, LeaseAnchorRequest, LeaseAnswer, LeaseCheckAnswer, LeaseReleaseRequest,
+    LeaseStatusAnswer, LeaseTakeRequest, LogWordAnswer, LogWordRequest, MemoryApproveAnswer,
+    MemoryApproveRequest, MemoryCollectAnswer, MemoryCollectRequest, MemoryDropAnswer,
+    MemoryDropRequest, MemoryListAnswer, MemoryTicketAnswer, MemoryTicketRequest,
+    NoticeJudgeAnswer, NoticeJudgeRequest, NoticeListAnswer, OweAddAnswer, OweAddRequest,
+    OweDoneAnswer, OweDoneRequest, OweRenewAnswer, OweRenewRequest, PostAnswer, PostInboxAnswer,
+    PostInboxRequest, PostRequest, QueueAmendRequest, QueueAnswer, QueueApproveRequest,
+    QueueChangeAnswer, QueueDropRequest, QueueProposeRequest, QueueSetRequest, QueueTakeRequest,
+    ReadWordAnswer, ReadWordRequest, ReportShowAnswer, SessionsAnswer, Status, StreamFrame,
+    UnreadJob, UptakeAnswer, UptakeQuery, UptimeRunAnswer, UptimeStatusAnswer, ZoneSetAnswer,
+    ZoneSetRequest, canonical_home, socket_path,
 };
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -109,6 +111,7 @@ const ASK_WAIT: Duration = Duration::from_secs(30 + 30 + POST_JOB + DOOR_JOB + 3
 const ANSWER_ASK_WAIT: Duration = Duration::from_secs(60 + 30 + DOOR_JOB + 30);
 const WORD_WAIT: Duration = Duration::from_secs(60 + DOOR_JOB + 30);
 const QUEUE_WAIT: Duration = Duration::from_secs(30 + 30);
+const CONSULT_WAIT: Duration = Duration::from_secs(30 + 30);
 const FINDINGS_WAIT: Duration = Duration::from_secs(30 + 30 + 30);
 const QUEUE_CHANGE_WAIT: Duration = Duration::from_secs(30 + 30 + 30);
 const QUEUE_APPROVE_WAIT: Duration = Duration::from_secs(120 + 30 + 30);
@@ -185,6 +188,7 @@ impl Client {
                 &socket,
                 token.as_deref(),
                 &Target::Hello,
+                "",
                 None,
                 wait,
             ))
@@ -386,6 +390,32 @@ impl Client {
 
     pub fn findings_list(&self) -> Result<FindingsListAnswer, ClientError> {
         self.call(&Target::FindingsList, None, QUEUE_WAIT)
+    }
+
+    pub fn consult_record(
+        &self,
+        request: &ConsultRecordRequest,
+    ) -> Result<ConsultRecordAnswer, ClientError> {
+        self.call(
+            &Target::ConsultRecord,
+            Some(body(request, &self.socket)?),
+            CONSULT_WAIT,
+        )
+    }
+
+    pub fn consult_check(
+        &self,
+        request: &ConsultCheckRequest,
+    ) -> Result<ConsultCheckAnswer, ClientError> {
+        self.call(
+            &Target::ConsultCheck,
+            Some(body(request, &self.socket)?),
+            CONSULT_WAIT,
+        )
+    }
+
+    pub fn consult_list(&self, query: &ConsultListQuery) -> Result<ConsultListAnswer, ClientError> {
+        self.call_at(&Target::ConsultList, &query.to_query(), None, QUEUE_WAIT)
     }
 
     pub fn post_inbox(&self, request: &PostInboxRequest) -> Result<PostInboxAnswer, ClientError> {
@@ -616,11 +646,22 @@ impl Client {
         body: Option<Vec<u8>>,
         wait: Duration,
     ) -> Result<T, ClientError> {
+        self.call_at(target, "", body, wait)
+    }
+
+    fn call_at<T: DeserializeOwned>(
+        &self,
+        target: &Target,
+        query: &str,
+        body: Option<Vec<u8>>,
+        wait: Duration,
+    ) -> Result<T, ClientError> {
         self.runtime
             .block_on(exchange(
                 &self.socket,
                 self.token.as_deref(),
                 target,
+                query,
                 body,
                 wait,
             ))
@@ -759,10 +800,11 @@ async fn exchange<T: DeserializeOwned>(
     socket: &Path,
     token: Option<&str>,
     target: &Target,
+    query: &str,
     body: Option<Vec<u8>>,
     wait: Duration,
 ) -> Result<T, Failure> {
-    match tokio::time::timeout(wait, round_trip(socket, token, target, body)).await {
+    match tokio::time::timeout(wait, round_trip(socket, token, target, query, body)).await {
         Ok(answer) => read(answer?),
         Err(_elapsed) => Err(no_answer(wait)),
     }
@@ -784,13 +826,21 @@ async fn round_trip(
     socket: &Path,
     token: Option<&str>,
     target: &Target,
+    query: &str,
     body: Option<Vec<u8>>,
 ) -> Result<(StatusCode, Bytes), Failure> {
     let method = match target.method() {
         Method::Get => hyper::Method::GET,
         Method::Post => hyper::Method::POST,
     };
-    let (response, driver) = send(socket, token, method, &target.path(), body).await?;
+    let (response, driver) = send(
+        socket,
+        token,
+        method,
+        &format!("{}{query}", target.path()),
+        body,
+    )
+    .await?;
     let status = response.status();
     let bytes = collect(response).await;
     driver.abort();

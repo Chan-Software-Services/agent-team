@@ -3,7 +3,7 @@ use std::path::PathBuf;
 
 use serde_json::Value;
 use team_model::error::{ConfigReason, Error, FileAction, PlatformReason, Reason};
-use team_model::models::{self, CATEGORIES, FILE, Mode, Models, PATHS, RESUMES, TEMPLATES};
+use team_model::models::{self, CATEGORIES, FILE, Mode, Models, RESUMES, TEMPLATES, paths};
 use team_model::registry::python_json;
 use team_platform::Platform;
 
@@ -68,11 +68,13 @@ The categories, each falling back through its parent (the part before its last d
     ops.load-check             ops of T0
   topic                        topic, a topic session (team-topic), and a brief of no template
     topic.load-check           a topic session of T0
+  consultant                   the consultant subagent definition, filled in by team-config apply;
+                               no launch, so no project or path, and no --role takes it
 The templates resume and resume-crash take the category of the brief they resume, which
 team-worker reads, so resolve refuses them; --role alone gives the role's own category, and
 --load-check <role>.load-check, whatever template of that role is given. The coordinator, the
-assistant and the load-check categories launch with no project and no path, so a line naming
-either for them is refused, since it would never match.
+assistant, the consultant and the load-check categories launch with no project and no path, so a
+line naming either for them is refused, since it would never match.
 
 Precedence: each axis (model, effort, subagent model, subagent effort) is resolved on its own,
 to the most specific matching line that names it. A line matches a launch when its category is
@@ -122,9 +124,9 @@ fn options(args: &[String], allowed: &[(&str, bool)]) -> Result<Given, String> {
     let mut known = vec![("--file", true), ("--project", true), ("--path", true)];
     known.extend_from_slice(allowed);
     let mut given = Given(Vec::new());
-    let mut index = 0;
-    while index < args.len() {
-        let option = args[index].as_str();
+    let mut args = args.iter();
+    while let Some(option) = args.next() {
+        let option = option.as_str();
         let Some((_, takes)) = known.iter().find(|(name, _)| *name == option) else {
             return Err(format!("unknown option '{option}'"));
         };
@@ -132,16 +134,14 @@ fn options(args: &[String], allowed: &[(&str, bool)]) -> Result<Given, String> {
             return Err(format!("{option} given twice"));
         }
         if *takes {
-            match args.get(index + 1) {
+            match args.next() {
                 Some(value) if !value.is_empty() => {
                     given.0.push((option.to_owned(), Some(value.clone())));
                 }
                 _ => return Err(format!("{option} needs a value")),
             }
-            index += 2;
         } else {
             given.0.push((option.to_owned(), None));
-            index += 1;
         }
     }
     if let Some(project) = given.value("--project")
@@ -150,11 +150,11 @@ fn options(args: &[String], allowed: &[(&str, bool)]) -> Result<Given, String> {
         return Err(format!("--project '{project}' is not a registry name"));
     }
     if let Some(path) = given.value("--path")
-        && !PATHS.contains(&path)
+        && !paths().contains(&path)
     {
         return Err(format!(
             "--path '{path}' is not one of {}",
-            PATHS.join(", ")
+            paths().join(", ")
         ));
     }
     Ok(given)

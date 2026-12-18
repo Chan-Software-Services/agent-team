@@ -220,6 +220,8 @@ pub const TEAMD_KINDS: &[&str] = &[
     "finding-recorded",
     "finding-triaged",
     "finding-expired",
+    "consulted",
+    "consult-cited",
     "ledger-accepted",
 ];
 
@@ -231,6 +233,7 @@ pub const TEAM_KINDS: &[&str] = &[
     "proposal-approved",
     "proposal-dropped",
     "proposal-expired",
+    "queue-reviewed",
     "ledger-accepted",
 ];
 
@@ -263,9 +266,11 @@ pub const TEAM_OR_TASK_KINDS: &[&str] = &[
     "word-voided",
     "word-deferred",
     "word-confirmed",
+    "consulted",
+    "consult-cited",
 ];
 
-pub const TEAM_ABOUT: &str = "item-numbered, inbox-posted, proposal-proposed, proposal-amended, proposal-approved, proposal-dropped, proposal-expired and ledger-accepted are the team's, not a task's: their lines carry the task team, the one task that is not T<n>, which the lifecycle table does not check and every reader that lists tasks skips; an effect's, an item's and a word's kinds (effect-claimed, effect-settled, item-opened, item-surfaced, item-reminded, item-expired, item-closed, word-voided, word-deferred, word-confirmed) take either a task or team, for an effect, an item or a word of the team's own (as a post to #coordinator), and no other kind takes team.";
+pub const TEAM_ABOUT: &str = "item-numbered, inbox-posted, proposal-proposed, proposal-amended, proposal-approved, proposal-dropped, proposal-expired, queue-reviewed and ledger-accepted are the team's, not a task's: their lines carry the task team, the one task that is not T<n>, which the lifecycle table does not check and every reader that lists tasks skips; an effect's, an item's, a word's and a consult's kinds (effect-claimed, effect-settled, item-opened, item-surfaced, item-reminded, item-expired, item-closed, word-voided, word-deferred, word-confirmed, consulted, consult-cited) take either a task or team, for an effect, an item or a word of the team's own (as a post to #coordinator) and a consult recorded or cited on no open task, and no other kind takes team.";
 
 pub const REPORT_KINDS: &[&str] = &[
     "question",
@@ -298,6 +303,22 @@ const REPORT_WRITERS: &[(&str, &str)] = &[
 ];
 
 pub const REPORT_ID_ABOUT: &str = "report_id, report_kind and report_session, on each kind a worker's report appends, are the ledger's record of the report teamd appended it from (team mcp's report tool, over teamd's socket): report_id its id and the key it appended it under, so a report is logged once whatever restart comes between; report_kind its kind, one of the report tool's fourteen; report_session the session of the launch that sent it, as its launch gives it; teamd alone writes them, from step 3, and team_core::reports::recorded reads a report's lines back by them.";
+
+pub const ACT_KEY_FIELD: (&str, FieldType) = ("act_key", FieldType::String);
+
+const ACT_KEY_WRITER: (&str, &str) = (ACT_KEY_FIELD.0, "teamd");
+
+pub const ACT_KEY_KINDS: &[&str] = &[
+    "answered",
+    "merge-approved",
+    "plan-approved",
+    "merge-default-restored",
+    "resumed",
+    "retro-schedule",
+    "architecture-schedule",
+];
+
+pub const ACT_KEY_ABOUT: &str = "act_key, on the kinds that record a word of Daniel's (answered, merge-approved, plan-approved, merge-default-restored, resumed, retro-schedule and architecture-schedule), is the key teamd appended the line under, so a word is logged once whatever restart comes between: for a word team word log logs, <word id>/<digest>, the word id <kind>/<task>/<message id> and the digest the first 12 hex digits of the sha256 of the line less ts, its fields sorted by name at every depth, as compact JSON, and for an answer team answer logs, answered/<task>/<message id>/<ask id>, with no digest, the resumed logged beside it carrying none; teamd alone writes it and on no other kind, a line given to team word log holding it is refused, and a retry of the word finds its line by it and logs nothing.";
 
 pub const APPENDED_FIELDS_REFUSAL: &str = "v and prev are written by the Rust append, not given";
 
@@ -407,6 +428,11 @@ impl Contract {
             return vec![APPENDED_FIELDS_REFUSAL.to_owned()];
         }
         let event = field(line, "event").map_or_else(|| "null".to_owned(), jq_text);
+        if line.get(ACT_KEY_FIELD.0).is_some() && !ACT_KEY_KINDS.contains(&event.as_str()) {
+            return vec![format!(
+                "{event} takes no act_key: teamd writes it on a word's kind alone"
+            )];
+        }
         let kind = self.kind(&event);
         let writers = kind.map_or(&[][..], KindSpec::writers);
         if !writers.is_empty() && !writers.contains(&writer) {
@@ -454,7 +480,9 @@ pub fn line_problems(line: &Value) -> Vec<String> {
         .map(|key| format!("missing {key}"))
         .collect();
     if let Some(ts) = object.get("ts")
-        && !ts.as_str().is_some_and(utc_time)
+        && !ts
+            .as_str()
+            .is_some_and(|text| crate::time::utc(text).is_some())
     {
         problems.push("ts must be a UTC time like 2026-10-22T01:00:00Z".to_owned());
     }
@@ -630,19 +658,6 @@ fn jq_text(value: &Value) -> String {
     }
 }
 
-fn utc_time(text: &str) -> bool {
-    const SHAPE: &[u8] = b"0000-00-00T00:00:00Z";
-    let text = text.as_bytes();
-    text.len() == SHAPE.len()
-        && text.iter().zip(SHAPE).all(|(byte, shape)| {
-            if *shape == b'0' {
-                byte.is_ascii_digit()
-            } else {
-                byte == shape
-            }
-        })
-}
-
 fn task_id(text: &str) -> bool {
     text.strip_prefix('T').is_some_and(|number| {
         number.starts_with(['1', '2', '3', '4', '5', '6', '7', '8', '9'])
@@ -665,6 +680,7 @@ const ABOUT: &[&str] = &[
     CHAIN_ABOUT,
     WIRE_ABOUT,
     REPORT_ID_ABOUT,
+    ACT_KEY_ABOUT,
     READ_BY,
 ];
 
@@ -676,7 +692,7 @@ const KINDS: &[KindSpec] = &[
         push: false,
         retired: None,
         about: Some(
-            "story is the backlog story the task builds (team-open --story), which team-merge marks done; builder_model is the task's builder model, on which team-worker launches every builder of the task, in each of its projects' worktrees, until a builder launched on --model switches it: team-open --builder-model's, absent on a task opened since 2026-11-24 without it, whose builders take models.toml's line, the config's word, at each launch; default (none named: the same) on one opened from 2026-11-17 with neither it nor a registry builder line, a named model on one opened then with a registry builder line; absent on a task opened before 2026-11-17, whose builders take the model of its latest builder launch when that one was on a named --model or logged a model with no model_from, else the config's line at each launch; message and channel, on a task of the path topic alone, are door's references to Daniel's message asking for the topic and the channel it is in (#assistant or a thread under it), which team-open read from Discord and held to TOPIC_REQUEST_MAX_AGE, so no other task's open may name the same message",
+            "story is the backlog story the task builds (team-open --story), which team-merge marks done; builder_model is the task's builder model, on which team-worker launches every builder of the task, in each of its projects' worktrees, until a builder launched on --model switches it: team-open --builder-model's, absent on a task opened since 2026-11-24 without it, whose builders take models.toml's line, the config's word, at each launch; default (none named: the same) on one opened from 2026-11-17 with neither it nor a registry builder line, a named model on one opened then with a registry builder line; absent on a task opened before 2026-11-17, whose builders take the model of its latest builder launch when that one was on a named --model or logged a model with no model_from, else the config's line at each launch; message and channel, on a task of the path topic or optimize alone, are door's references to Daniel's message asking for the task and the channel it is in (#assistant or a thread under it, or #coordinator for an optimize task), which team-open read from Discord, a topic's held to TOPIC_REQUEST_MAX_AGE, so no other task's open may name the same message",
         ),
         required: &[
             ("project", FieldType::String),
@@ -696,8 +712,8 @@ const KINDS: &[KindSpec] = &[
         ],
         field_writers: &[],
         field_when: &[
-            ("message", &[("path", &["topic"])]),
-            ("channel", &[("path", &["topic"])]),
+            ("message", &[("path", &["topic", "optimize"])]),
+            ("channel", &[("path", &["topic", "optimize"])]),
         ],
         one_of: &[],
     },
@@ -1116,8 +1132,12 @@ const KINDS: &[KindSpec] = &[
             "Daniel's answer to the asked of its id; message: a door's reference to the message teamd read it from and verified for team answer, its one writer, never logged twice for one ask; item: the waiting list's number Daniel's message answered it by, logged by teamd for team answer --item alone",
         ),
         required: &[("id", FieldType::String), ("answer", FieldType::String)],
-        optional: &[("message", FieldType::Id), ("item", FieldType::Number)],
-        field_writers: &[("item", "teamd"), ("message", "teamd")],
+        optional: &[
+            ("message", FieldType::Id),
+            ("item", FieldType::Number),
+            ACT_KEY_FIELD,
+        ],
+        field_writers: &[("item", "teamd"), ("message", "teamd"), ACT_KEY_WRITER],
         field_when: &[],
         one_of: &[],
     },
@@ -1182,8 +1202,9 @@ const KINDS: &[KindSpec] = &[
             ("plan", FieldType::Object),
             ("scope", FieldType::Array),
             ("parallel", FieldType::String),
+            ACT_KEY_FIELD,
         ],
-        field_writers: &[("message", "teamd")],
+        field_writers: &[("message", "teamd"), ACT_KEY_WRITER],
         field_when: &[
             ("ask", &[("by", &["Daniel"])]),
             ("message", &[("by", &["Daniel"])]),
@@ -1349,8 +1370,9 @@ const KINDS: &[KindSpec] = &[
             ("all", FieldType::Boolean),
             ("message", FieldType::Id),
             ("brief", FieldType::String),
+            ACT_KEY_FIELD,
         ],
-        field_writers: &[("message", "teamd")],
+        field_writers: &[("message", "teamd"), ACT_KEY_WRITER],
         field_when: &[],
         one_of: &[],
     },
@@ -1443,14 +1465,14 @@ const KINDS: &[KindSpec] = &[
         push: false,
         retired: None,
         about: Some(
-            "one per end of a wait on a PR's checks after a pass, and per findings round's look at them: url is the PR's; head the full sha waited on; outcome passed (the checks passed), failed (a failure of the PR's own), infrastructure (infrastructure failures with no rerun left) or pending (team-ci-wait's 90-minute deadline); failed each failure's {name, class, kind, link, step}, as team-ci-wait --json gives them, the roll-ups among them; look true for the findings round's look (team-ci-wait --look) on the head the round replaces, absent for a wait; checks_wait in bin/lib/ledger.jq reads the latest one of the head a pass waits on",
+            "one per end of a wait on a PR's checks after a pass, and per findings round's look at them: url is the PR's; head the full sha waited on; outcome passed (the checks passed), failed (a failure of the PR's own), infrastructure (infrastructure failures with no rerun left), pending (team-ci-wait's 90-minute deadline) or conflict (the PR conflicts with its base, so no workflow ran its required checks: no failure of its checks, and the wait ends there until a new pass); failed each failure's {name, class, kind, link, step}, as team-ci-wait --json gives them, the roll-ups among them; look true for the findings round's look (team-ci-wait --look) on the head the round replaces, absent for a wait; checks_wait in bin/lib/ledger.jq reads the latest one of the head a pass waits on",
         ),
         required: &[
             ("url", FieldType::String),
             ("head", FieldType::String),
             (
                 "outcome",
-                FieldType::OneOf(&["passed", "failed", "infrastructure", "pending"]),
+                FieldType::OneOf(&["passed", "failed", "infrastructure", "pending", "conflict"]),
             ),
         ],
         optional: &[("failed", FieldType::Array), ("look", FieldType::Boolean)],
@@ -1489,8 +1511,8 @@ const KINDS: &[KindSpec] = &[
             "Daniel's word on the PR, appended by teamd for team word log (team-log's line) once its verifier read message back, at url, one of the task's pr events, at head, the full sha the ask named, which a pr event of url, or a review of the task since url's first pr event, logged, its message sent no earlier than the first of those that logged it; team-log requires head of every new line, and earlier lines without it hold for any head; legacy lines name only the number",
         ),
         required: &[("url", FieldType::String), ("message", FieldType::Id)],
-        optional: &[("head", FieldType::String)],
-        field_writers: &[],
+        optional: &[("head", FieldType::String), ACT_KEY_FIELD],
+        field_writers: &[ACT_KEY_WRITER],
         field_when: &[],
         one_of: &[],
     },
@@ -1608,8 +1630,8 @@ const KINDS: &[KindSpec] = &[
             ("message", FieldType::Id),
             ("channel", FieldType::Id),
         ],
-        optional: &[],
-        field_writers: &[],
+        optional: &[ACT_KEY_FIELD],
+        field_writers: &[ACT_KEY_WRITER],
         field_when: &[],
         one_of: &[],
     },
@@ -1620,13 +1642,18 @@ const KINDS: &[KindSpec] = &[
         push: false,
         retired: None,
         about: Some(
-            "the task's branch in project is branch from now on, as when the gate rewrote the remote branch and the builder carried its commits to a new one; the latest opened, worktree-added or branch-renamed of the project names the task's branch there",
+            "the task's branch in project is branch from now on, as when the gate rewrote the remote branch and the builder carried its commits to a new one; the latest opened, worktree-added or branch-renamed of the project names the task's branch there; replaces, the url of the task's PR the branch's PR will replace while it stays open, makes a pass on the branch's head a pass with no PR until the task's next pr in that repository",
         ),
         required: &[
             ("project", FieldType::String),
             ("branch", FieldType::String),
         ],
-        optional: &REPORT_FIELDS,
+        optional: &[
+            ("replaces", FieldType::String),
+            REPORT_ID_FIELD,
+            REPORT_KIND_FIELD,
+            REPORT_SESSION_FIELD,
+        ],
         field_writers: REPORT_WRITERS,
         field_when: &[],
         one_of: &[],
@@ -1657,8 +1684,8 @@ const KINDS: &[KindSpec] = &[
             ("every_hours", FieldType::Number),
             ("message", FieldType::Id),
         ],
-        optional: &[],
-        field_writers: &[],
+        optional: &[ACT_KEY_FIELD],
+        field_writers: &[ACT_KEY_WRITER],
         field_when: &[],
         one_of: &[],
     },
@@ -1675,8 +1702,8 @@ const KINDS: &[KindSpec] = &[
             ("every_hours", FieldType::Number),
             ("message", FieldType::Id),
         ],
-        optional: &[],
-        field_writers: &[],
+        optional: &[ACT_KEY_FIELD],
+        field_writers: &[ACT_KEY_WRITER],
         field_when: &[],
         one_of: &[],
     },
@@ -1939,7 +1966,7 @@ const KINDS: &[KindSpec] = &[
         push: false,
         retired: None,
         about: Some(
-            "how the claimed effect of that key ended; written by teamd alone, from step 3",
+            "how the claimed effect of that key ended; messages, on a done door post, the door's references ({door, id}) of every message it posted, in order, by which teamd answers a retry of the post; written by teamd alone, from step 3",
         ),
         required: &[
             ("effect", FieldType::String),
@@ -1947,9 +1974,15 @@ const KINDS: &[KindSpec] = &[
             ("key", FieldType::String),
             ("outcome", FieldType::OneOf(&["done", "failed"])),
         ],
-        optional: &[("detail", FieldType::String)],
+        optional: &[
+            ("detail", FieldType::String),
+            ("messages", FieldType::Array),
+        ],
         field_writers: &[],
-        field_when: &[],
+        field_when: &[(
+            "messages",
+            &[("outcome", &["done"]), ("effect", &["door-post"])],
+        )],
         one_of: &[],
     },
     KindSpec {
@@ -2057,7 +2090,7 @@ const KINDS: &[KindSpec] = &[
         push: false,
         retired: None,
         about: Some(
-            "the item ended: reason, answered, settled (its close condition held), done, ended (its problem ended), expired or superseded (a later item took its place); message, a door's reference to the message that closed it, when one did; written by teamd alone, from step 4",
+            "the item ended: reason, answered, settled (its close condition held), done, ended (its problem ended), expired or superseded (a later item took its place); message, a door's reference to the message that closed it, when one did; answer, the verified text of that message, for an ask of the team's own it answered; written by teamd alone, from step 4",
         ),
         required: &[
             ("item", FieldType::String),
@@ -2073,7 +2106,7 @@ const KINDS: &[KindSpec] = &[
                 ]),
             ),
         ],
-        optional: &[("message", FieldType::Id)],
+        optional: &[("message", FieldType::Id), ("answer", FieldType::String)],
         field_writers: &[],
         field_when: &[],
         one_of: &[],
@@ -2170,7 +2203,7 @@ const KINDS: &[KindSpec] = &[
         push: false,
         retired: None,
         about: Some(
-            "a proposal, work put forward for the queue, by its id, a slug no other proposal of the ledger has (team_model::ids::ProposalId): kind, work, review-notes (a task's plain notes), redesign, or fact or rule (a memory); priority 1 to 4, 1 first; body the sha256 of its body file, proposals/<body>.md in the team home; after the conditions it waits for, waits what else it waits for in words, from the tasks it came from, guarded the guarded areas it touches, alone whether it runs with its project's other tasks held, and takes the proposals it carries; written by teamd alone, from step 4",
+            "a proposal, work put forward for the queue, by its id, a slug no other proposal of the ledger has (team_model::ids::ProposalId): kind, work, review-notes (a task's plain notes), redesign, or fact or rule (a memory); priority 1 to 4, 1 first; body the sha256 of its body file, proposals/<body>.md in the team home; after the conditions it waits for, waits what else it waits for in words, from the tasks it came from, guarded the guarded areas it touches, path the path its task opens on when it is not the size's, alone whether it runs with its project's other tasks held, and takes the proposals it carries; written by teamd alone, from step 4",
         ),
         required: &[
             ("proposal", FieldType::String),
@@ -2185,6 +2218,7 @@ const KINDS: &[KindSpec] = &[
             ("body", FieldType::String),
         ],
         optional: &[
+            ("path", FieldType::String),
             ("after", FieldType::Array),
             ("waits", FieldType::String),
             ("from", FieldType::Array),
@@ -2203,7 +2237,7 @@ const KINDS: &[KindSpec] = &[
         push: false,
         retired: None,
         about: Some(
-            "a proposed or approved proposal's fields changed, its state kept: each field changed, with its new value, and no other; an empty list, an empty waits or guarded, or alone false takes the field away; body the sha256 of its new body file, which an approval given before it does not cover; written by teamd alone, from step 4",
+            "a proposed or approved proposal's fields changed, its state kept: each field changed, with its new value, and no other; an empty list, an empty waits, guarded or path, or alone false takes the field away; body the sha256 of its new body file, which an approval given before it does not cover; written by teamd alone, from step 4",
         ),
         required: &[("proposal", FieldType::String)],
         optional: &[
@@ -2215,6 +2249,7 @@ const KINDS: &[KindSpec] = &[
             ("summary", FieldType::String),
             ("priority", FieldType::Number),
             ("size", FieldType::OneOf(&["S", "M", "L"])),
+            ("path", FieldType::String),
             ("body", FieldType::String),
             ("after", FieldType::Array),
             ("waits", FieldType::String),
@@ -2297,6 +2332,21 @@ const KINDS: &[KindSpec] = &[
         one_of: &[],
     },
     KindSpec {
+        name: "queue-reviewed",
+        writer: Writers::One("team"),
+        inbox: false,
+        push: true,
+        retired: None,
+        about: Some(
+            "A queue review was done, logged by team queue review --done; the latest across the ledger is when the queue was last reviewed, which team queue list's queue-review-due line reads; handoff, when given, is the H<n> of the hand-off the review wrote",
+        ),
+        required: &[],
+        optional: &[("handoff", FieldType::String)],
+        field_writers: &[],
+        field_when: &[],
+        one_of: &[],
+    },
+    KindSpec {
         name: "finding-recorded",
         writer: Writers::One("teamd"),
         inbox: false,
@@ -2344,6 +2394,71 @@ const KINDS: &[KindSpec] = &[
             "a recorded finding no triage reached in time; written by teamd alone, from step 4",
         ),
         required: &[("finding", FieldType::String)],
+        optional: &[],
+        field_writers: &[],
+        field_when: &[],
+        one_of: &[],
+    },
+    KindSpec {
+        name: "consulted",
+        writer: Writers::One("teamd"),
+        inbox: false,
+        push: false,
+        retired: None,
+        about: Some(
+            "a consult taken by consult_record: outcome recorded, its record file named by record, the sha256 of the file in the task's consults/ or, on no open task, the team home's (the task is then team), with first, the choose's first-ranked label, and margin (clear or close), or stronger (claim, negation or neither) for an audit; or outcome refused, with why, and no file; mode is unknown when the packet could not be read; the packet's and the verdict's text are never in a line; written by teamd alone, from step 8",
+        ),
+        required: &[
+            ("outcome", FieldType::OneOf(&["recorded", "refused"])),
+            ("mode", FieldType::OneOf(&["choose", "audit", "unknown"])),
+            ("session", FieldType::String),
+        ],
+        optional: &[
+            ("role", FieldType::String),
+            ("model", FieldType::String),
+            ("agent", FieldType::String),
+            ("record", FieldType::String),
+            ("first", FieldType::String),
+            ("margin", FieldType::OneOf(&["clear", "close"])),
+            (
+                "stronger",
+                FieldType::OneOf(&["claim", "negation", "neither"]),
+            ),
+            ("why", FieldType::String),
+        ],
+        field_writers: &[],
+        field_when: &[
+            ("record", &[("outcome", &["recorded"])]),
+            (
+                "first",
+                &[("outcome", &["recorded"]), ("mode", &["choose"])],
+            ),
+            (
+                "margin",
+                &[("outcome", &["recorded"]), ("mode", &["choose"])],
+            ),
+            (
+                "stronger",
+                &[("outcome", &["recorded"]), ("mode", &["audit"])],
+            ),
+            ("why", &[("outcome", &["refused"])]),
+        ],
+        one_of: &[],
+    },
+    KindSpec {
+        name: "consult-cited",
+        writer: Writers::One("teamd"),
+        inbox: false,
+        push: false,
+        retired: None,
+        about: Some(
+            "a consult's record cited in an ask or a hand-off: record is the sha256 of the record file, recommends the label the text recommended (an option letter, claim or negation), by the citing text (ask <id> or handoff <kind>); the task is the ask's or hand-off's, or team; one record cited for another label is refused by the check; written by teamd alone, from step 8",
+        ),
+        required: &[
+            ("record", FieldType::String),
+            ("recommends", FieldType::String),
+            ("by", FieldType::String),
+        ],
         optional: &[],
         field_writers: &[],
         field_when: &[],

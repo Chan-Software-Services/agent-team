@@ -1,16 +1,17 @@
 use std::hash::{BuildHasher, Hasher};
 use std::io::{BufRead, Write};
-use std::path::PathBuf;
-use std::time::{Duration, Instant, SystemTime};
+use std::time::{Duration, SystemTime};
 
 use serde_json::{Value, json};
 use team_api::client::{Client, ClientError, REPORT_WAIT};
-use team_model::error::{Class, Error, FileAction, PlatformReason};
+use team_api::report_tool::tool_schema;
+use team_model::error::{Class, Error};
 use team_model::ids::{TaskId, Ts};
-use team_model::report::{Body, Outcome, Report, Verdict, report_id, tool_schema};
+use team_model::report::{Body, Outcome, Report, Verdict, report_id};
 use team_platform::Platform;
 
-const PROTOCOL: &str = "2025-06-18";
+use crate::resend::{Clock, Resend, Sent, Sleeper};
+use crate::stdio_mcp::{self, text};
 
 const TOOL: &str = "report";
 
@@ -19,37 +20,9 @@ const LOAD_CHECK_TASK: &str = "T0";
 const LOAD_CHECK_REFUSAL: &str =
     "refused: T0 is the load check, which has no task to report to: nothing was sent";
 
-const RESEND_WAITS: [u64; 5] = [1, 2, 4, 8, 15];
-
-const LAST_RESEND_WAIT: u64 = 15;
-
 const SEND_AT_LEAST: Duration = Duration::from_secs(1);
 
 const TOOL_DESCRIPTION: &str = "Send the coordinator a report: its kind and that kind's fields. The answer says what was recorded, or each problem that refused it.";
-
-pub trait Clock {
-    fn now(&self) -> Instant;
-}
-
-pub trait Sleeper {
-    fn sleep(&self, wait: Duration);
-}
-
-pub struct SystemClock;
-
-impl Clock for SystemClock {
-    fn now(&self) -> Instant {
-        Instant::now()
-    }
-}
-
-pub struct ThreadSleeper;
-
-impl Sleeper for ThreadSleeper {
-    fn sleep(&self, wait: Duration) {
-        std::thread::sleep(wait);
-    }
-}
 
 pub struct Server<'a> {
     pub platform: &'a dyn Platform,
@@ -71,78 +44,36 @@ pub fn task_of(text: String) -> Result<Option<TaskId>, Error> {
 
 impl Server<'_> {
     pub fn serve(&mut self, input: &mut dyn BufRead, output: &mut dyn Write) -> Result<(), Error> {
-        let mut line = String::new();
-        loop {
-            line.clear();
-            let read = input
-                .read_line(&mut line)
-                .map_err(|error| stream_failed(FileAction::Read, "/dev/stdin", &error))?;
-            if read == 0 {
-                return Ok(());
-            }
-            if line.trim().is_empty() {
-                continue;
-            }
+        while let Some(line) = stdio_mcp::next_line(input)? {
             if let Some(answer) = self.answer(&line) {
-                writeln!(output, "{answer}")
-                    .and_then(|()| output.flush())
-                    .map_err(|error| stream_failed(FileAction::Append, "/dev/stdout", &error))?;
+                stdio_mcp::write_answer(output, &answer)?;
             }
         }
+        Ok(())
     }
 
     fn answer(&mut self, line: &str) -> Option<Value> {
-        let request: Value = match serde_json::from_str(line) {
+        let request = match stdio_mcp::parse(line) {
             Ok(request) => request,
-            Err(cause) => {
-                return Some(failure(
-                    &Value::Null,
-                    -32700,
-                    &format!("parse error: {cause}"),
-                ));
-            }
+            Err(refusal) => return Some(refusal),
         };
-        let id = request.get("id")?.clone();
-        let params = request.get("params").cloned().unwrap_or(Value::Null);
-        let result = match request.get("method").and_then(Value::as_str) {
-            Some("initialize") => json!({
-                "protocolVersion": params
-                    .get("protocolVersion")
-                    .and_then(Value::as_str)
-                    .unwrap_or(PROTOCOL),
-                "capabilities": {"tools": {}},
-                "serverInfo": {"name": "team", "version": env!("CARGO_PKG_VERSION")},
-            }),
+        let id = request.id?;
+        let params = request.params;
+        let result = match request.method.as_deref() {
+            Some("initialize") => stdio_mcp::initialize(&params, "team", None),
             Some("ping") => json!({}),
-            Some("tools/list") => json!({
-                "tools": [{
-                    "name": TOOL,
-                    "description": TOOL_DESCRIPTION,
-                    "inputSchema": tool_schema(),
-                }],
-            }),
+            Some("tools/list") => stdio_mcp::tools_list(json!({
+                "name": TOOL,
+                "description": TOOL_DESCRIPTION,
+                "inputSchema": tool_schema(),
+            })),
             Some("tools/call") => match params.get("name").and_then(Value::as_str) {
                 Some(TOOL) => self.call(params.get("arguments").cloned().unwrap_or(Value::Null)),
-                other => {
-                    return Some(failure(
-                        &id,
-                        -32602,
-                        &format!(
-                            "no tool {}: the one tool is {TOOL}",
-                            other.unwrap_or("named")
-                        ),
-                    ));
-                }
+                other => return Some(stdio_mcp::no_tool(&id, other, TOOL)),
             },
-            other => {
-                return Some(failure(
-                    &id,
-                    -32601,
-                    &format!("no method {}", other.unwrap_or("named")),
-                ));
-            }
+            other => return Some(stdio_mcp::no_method(&id, other)),
         };
-        Some(json!({"jsonrpc": "2.0", "id": id, "result": result}))
+        Some(stdio_mcp::result(&id, result))
     }
 
     fn call(&mut self, arguments: Value) -> Value {
@@ -154,42 +85,37 @@ impl Server<'_> {
             return text(LOAD_CHECK_REFUSAL, true);
         };
         let report = self.unanswered_or_new(&task, body);
-        let began = self.clock.now();
-        let mut waits = RESEND_WAITS
-            .into_iter()
-            .chain(std::iter::repeat(LAST_RESEND_WAIT));
-        loop {
-            let left = self
-                .resend_for
-                .saturating_sub(self.clock.now().saturating_duration_since(began));
-            let error = match self.send(&report, left.clamp(SEND_AT_LEAST, REPORT_WAIT)) {
-                Ok(verdict) => {
-                    self.answered(&report);
-                    return said(&verdict);
-                }
-                Err(error) if error.class() == Class::Refused => {
-                    self.answered(&report);
-                    return text(&format!("refused: {error}"), true);
-                }
-                Err(error) => error,
-            };
-            let passed = self.clock.now().saturating_duration_since(began);
-            match waits.next() {
-                Some(wait) if passed < self.resend_for => {
-                    self.sleeper
-                        .sleep(Duration::from_secs(wait).min(self.resend_for - passed));
-                }
-                Some(_) | None => {
-                    return text(
-                        &format!(
-                            "teamd has not answered report {id} in {seconds}s: {error}; it is not recorded yet; report it again with the same kind and fields once teamd serves, which sends it under the same id so it is logged once, and meanwhile follow sops/worker-events.md's \"Report tool\"",
-                            id = report.id,
-                            seconds = passed.as_secs(),
-                        ),
-                        true,
-                    );
-                }
+        let resend = Resend {
+            clock: self.clock,
+            sleeper: self.sleeper,
+            resend_for: self.resend_for,
+        };
+        let sent =
+            resend.send(
+                |left| match self.send(&report, left.clamp(SEND_AT_LEAST, REPORT_WAIT)) {
+                    Ok(verdict) => Sent::Answered(Ok(verdict)),
+                    Err(error) if error.class() == Class::Refused => Sent::Answered(Err(error)),
+                    Err(error) => Sent::Lost(error),
+                },
+            );
+        match sent {
+            Ok(Ok(verdict)) => {
+                self.answered(&report);
+                said(&verdict)
             }
+            Ok(Err(error)) => {
+                self.answered(&report);
+                text(&format!("refused: {error}"), true)
+            }
+            Err(unanswered) => text(
+                &format!(
+                    "teamd has not answered report {id} in {seconds}s: {error}; it is not recorded yet; report it again with the same kind and fields once teamd serves, which sends it under the same id so it is logged once, and meanwhile follow sops/worker-events.md's \"Report tool\"",
+                    id = report.id,
+                    seconds = unanswered.passed.as_secs(),
+                    error = unanswered.cause,
+                ),
+                true,
+            ),
         }
     }
 
@@ -241,14 +167,6 @@ fn said(verdict: &Verdict) -> Value {
     }
 }
 
-fn text(words: &str, error: bool) -> Value {
-    json!({"content": [{"type": "text", "text": words}], "isError": error})
-}
-
-fn failure(id: &Value, code: i64, message: &str) -> Value {
-    json!({"jsonrpc": "2.0", "id": id, "error": {"code": code, "message": message}})
-}
-
 fn random(now: SystemTime) -> u32 {
     let mut hasher = std::collections::hash_map::RandomState::new().build_hasher();
     hasher.write_u128(
@@ -260,19 +178,13 @@ fn random(now: SystemTime) -> u32 {
     u32::try_from(hasher.finish() & 0x00ff_ffff).unwrap_or(0)
 }
 
-fn stream_failed(action: FileAction, path: impl Into<PathBuf>, error: &std::io::Error) -> Error {
-    Error::from(PlatformReason::PathUnavailable {
-        action,
-        path: path.into(),
-        cause: error.to_string(),
-    })
-}
-
 #[cfg(test)]
 mod tests {
     use team_platform::fake::{FakePlatform, Operation};
 
     use super::*;
+    use crate::resend::{SystemClock, ThreadSleeper};
+    use crate::stdio_mcp::PROTOCOL;
 
     fn exchange(platform: &FakePlatform, lines: &[Value]) -> Vec<Value> {
         let mut server = Server {

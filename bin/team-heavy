@@ -48,14 +48,14 @@
 #         --scope --collect`; when systemd's user manager does not answer or systemd-run cannot
 #         start the scope, it says so once on stderr and runs in the process group alone.
 #         At its end it appends one cost line {at, kind: "heavy:<kind>", peak_bytes, cpu_seconds,
-#         seconds, measure: "working_set"} to ~/.local/state/agent-team/capacity/costs.jsonl,
+#         seconds, measure: "footprint"} to ~/.local/state/agent-team/capacity/costs.jsonl,
 #         which team-capacity costs learns from: the kind is --kind (tests/run gives tests-run,
 #         team-checks checks:<project>), else the label's first word, its file name when it is a
 #         path (a script's kind is the same from every checkout, and no path goes in costs.jsonl);
 #         the peak is the highest of its memory's samples, taken every 10 seconds from the first
 #         look that reads any (every tenth of a second until then). In a scope each sample is the
-#         scope's working set (its cgroup's memory.current less its reclaimable page cache,
-#         bin/lib/working-set.awk), one more read inside it as the command ends, and the CPU its
+#         scope's footprint (its cgroup's memory.current less its reclaimable page cache, plus its
+#         memory.swap.current, bin/lib/working-set.awk), one more read inside it as the command ends, and the CPU its
 #         CPUUsageNSec, read there too; elsewhere each sample is the resident memory of its
 #         process tree (its process group and every descendant of the command, one in a group of
 #         its own included, as under GNU timeout), and the CPU the time its processes took. A run
@@ -219,13 +219,14 @@ tree_use() {
     }'
 }
 
-# The working set of the scope <unit>'s cgroup (bin/lib/working-set.awk), in bytes, 0 while it
-# cannot be read.
+# The footprint of the scope <unit>'s cgroup, its working set plus its swap (bin/lib/working-set.awk),
+# in bytes, 0 while it cannot be read.
 scope_use() {
-  local now
+  local now key set swap
   now=$(printf 'scope\t%s\n' "$(systemctl --user show -P ControlGroup "$1" 2>/dev/null)" |
     awk -F '\t' -v root="${TEAM_CGROUP_ROOT:-}" -f "$TEAM_LIB/working-set.awk")
-  echo "${now#*$'\t'}" | grep -x '[0-9][0-9]*' || echo 0
+  IFS=$'\t' read -r key set swap <<<"$now" || true
+  if [[ $set =~ ^[0-9]+$ && $swap =~ ^[0-9]+$ ]]; then echo "$((set + swap))"; else echo 0; fi
 }
 
 # Sample the memory of process group <pgid>, as <measure> <argument>... prints it in bytes, into
@@ -274,14 +275,14 @@ room_for() {
   return 1
 }
 
-# Append the cost line {at, kind, peak_bytes, cpu_seconds, seconds, measure: "working_set"}; a
+# Append the cost line {at, kind, peak_bytes, cpu_seconds, seconds, measure: "footprint"}; a
 # failure is a line on stderr.
 write_cost() {
   local kind=$1 peak=$2 cpu=$3 seconds=$4 err
   if ! err=$({ mkdir -p "${COSTS%/*}" &&
     jq -cn --arg at "$(date -u +%FT%TZ)" --arg kind "heavy:$kind" --argjson peak "$peak" --argjson cpu "$cpu" \
       --argjson seconds "$seconds" '{at: $at, kind: $kind, peak_bytes: $peak, cpu_seconds: ($cpu * 100 | round / 100),
-        seconds: $seconds, measure: "working_set"}' >>"$COSTS"; } 2>&1); then
+        seconds: $seconds, measure: "footprint"}' >>"$COSTS"; } 2>&1); then
     echo "${0##*/}: could not write the cost sample to ${COSTS/#"$HOME"\//\~/}: ${err:-unknown error}" >&2
   fi
 }
@@ -488,8 +489,8 @@ cmd_run() {
   if ((stopping)); then
     echo "${0##*/}: the run was stopped, so it leaves no cost sample" >&2
   elif [[ -n $unit ]]; then
-    # The highest of the samples and the last, the scope's as the command ended.
-    peak=$({ cat "$tmp/peak" 2>/dev/null; sed -n 's/^scope\t\([0-9][0-9]*\)$/\1/p' "$tmp/scope" 2>/dev/null; } |
+    # The highest of the samples and the last, the scope's working set plus its swap as the command ended.
+    peak=$({ cat "$tmp/peak" 2>/dev/null; awk -F '\t' '$1 == "scope" && $2 ~ /^[0-9]+$/ && $3 ~ /^[0-9]+$/ { printf "%.0f\n", $2 + $3 }' "$tmp/scope" 2>/dev/null; } |
       sort -n | tail -n 1)
     cpu=$(sed -n 's/^CPUUsageNSec=\([0-9][0-9]*\)$/\1/p' "$tmp/scope" 2>/dev/null || true)
     if [[ -n $peak ]] && ((peak > 0)); then

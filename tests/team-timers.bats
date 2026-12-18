@@ -826,6 +826,18 @@ checkpoint: failed: team home: not on a branch, so the records are not committed
 # repository and a file over 1 MiB, which the checkpoint's archive leaves out, each named; and
 # make the team home's origin refuse every wip ref, so its snapshot push fails.
 open_task_refused_wip() {
+  open_task
+  local dir=$HOME/slots/home/1/.scratch/task
+  git init -q "$dir/clone"
+  head -c 2M /dev/zero >"$dir/big.bin"
+  printf '#!/bin/sh\nwhile read old new ref; do case $ref in refs/heads/wip/*) echo "the test refuses wip" >&2; exit 1 ;; esac; done\n' \
+    >"$origin/hooks/pre-receive"
+  chmod +x "$origin/hooks/pre-receive"
+}
+
+# A task's worktree of the registered project home, with a task directory in it, for a checkpoint to
+# snapshot.
+open_task() {
   make_repo home >/dev/null
   printf '.scratch/\n' >"$HOME/projects/home/.gitignore"
   git -C "${HOME:?}/projects/home" add .gitignore
@@ -849,20 +861,55 @@ provider = "git"
 slots = ["slots/home/1"]
 TOML
   scan_values_empty
-  # The task's thread opens through the door on the stub Discord.
   discord_stub 1563000000000000001
   stub_script curl <<'SH'
 [[ ! -f $STUB_FIXTURES/inbox.sh ]] || source "$STUB_FIXTURES/inbox.sh"
 echo '{"id":"1563000000000000001"}'
 SH
   run_bin -0 team-open home feature feat work "Do the work"
-  local dir=$HOME/slots/home/1/.scratch/task
-  git init -q "$dir/clone"
-  head -c 2M /dev/zero >"$dir/big.bin"
-  echo "spec" >"$dir/spec.md"
-  printf '#!/bin/sh\nwhile read old new ref; do case $ref in refs/heads/wip/*) echo "the test refuses wip" >&2; exit 1 ;; esac; done\n' \
-    >"$origin/hooks/pre-receive"
-  chmod +x "$origin/hooks/pre-receive"
+  echo "spec" >"$HOME/slots/home/1/.scratch/task/spec.md"
+}
+
+@test "a worktree skipped at the checkpoint's deadline is no failed step while its snapshot is under an hour old, and is one, reaching the health view and the sweep, once it is an hour old" {
+  local state=$HOME/.local/state/agent-team
+  open_task
+  # The heartbeat's checkpoint is the real one, given a deadline of 0 s in place of 120: the
+  # worktree is skipped, the records committed.
+  CODE_CHECKOUT=$BATS_TEST_TMPDIR/code
+  mkdir -p "$CODE_CHECKOUT"
+  copy_bin "$CODE_CHECKOUT/bin"
+  mv "$CODE_CHECKOUT/bin/team-checkpoint" "$CODE_CHECKOUT/bin/team-checkpoint-real"
+  printf '#!/usr/bin/env bash\nexec "$(dirname "$0")/team-checkpoint-real" --deadline 0\n' >"$CODE_CHECKOUT/bin/team-checkpoint"
+  chmod +x "$CODE_CHECKOUT/bin/team-checkpoint"
+  run_bin -0 team-timers run
+  assert_contains "$output" " checkpoint: T1 home: skipped: the checkpoint has run "
+  [[ ! -e $state/heartbeat-failures.log && -e $state/last-checkpoint ]]
+  assert_equal "$(jq -r '.steps | has("checkpoint")' "$state/health.json")" false
+  # Run after run skips it, its first skip kept from the first run, and no run is a failure: the
+  # health view has no problem, and the sweep, whose open task has no worker, a finding of its
+  # own, none of the checkpoint's.
+  touch -d '-5 minutes' "$state/last-checkpoint"
+  run_bin -0 team-timers run
+  assert_contains "$output" " checkpoint: T1 home: skipped: the checkpoint has run "
+  [[ ! -e $state/heartbeat-failures.log && -e $state/checkpoint-first ]]
+  touch -d '-5 minutes' "$state/last-checkpoint"
+  run_bin -0 team-timers run
+  run_bin -0 team-timers health --json
+  jq -e '.problems == []' <<<"$output"
+  run_bin -1 team-sweep --json
+  jq -e 'all(.[]; .kind != "checkpoint-stale")' <<<"$output"
+
+  # An hour and ten minutes of skips in a row make its snapshot that old: a failed step.
+  printf 'T1 home\t%s\n' "$(($(date +%s) - 4201))" >"$state/checkpoint-first"
+  touch -d '-5 minutes' "$state/last-checkpoint"
+  run_bin -1 team-timers run
+  assert_contains "$(cat "$state/heartbeat-failures.log")" " checkpoint: failed: T1 home: skipped at the deadline of each checkpoint for 70 minutes"
+  touch -d '-5 minutes' "$state/last-checkpoint"
+  run_bin -1 team-timers run
+  run_bin -1 team-timers health --json
+  jq -e '.problems[] | select(.key == "checkpoint") | .alerting and .sweep == "checkpoint-stale"' <<<"$output"
+  run_bin -1 team-sweep --json
+  jq -e 'any(.[]; .kind == "checkpoint-stale" and (.text | contains("T1 home")))' <<<"$output"
 }
 
 @test "a failed checkpoint logs its own failure lines, never the archive's notes, which are ordinary lines" {
@@ -2508,18 +2555,21 @@ EOF
   jq -cn --arg at "$(date -u -d '1 minute ago' +%FT%TZ)" \
     '{at: $at, os: "linux", memory: {total: 34359738368, available: 25769803776, team: 0, others: 8589934592}, cpu: null}' \
     >"$HOME/.local/state/agent-team/capacity/readings.jsonl"
-  # Each step's limit is about 14 times what it takes here to reach its docker call (capacity
-  # 0.07 s, level 0.28 s, which first checks the lease and reads the budget), so CI's macOS runner,
-  # about 4 times slower, still reaches it before the step stops; all well inside their own 30 s
-  # for Docker.
-  TEAM_TIMERS_CAPACITY_SECONDS=1 TEAM_TIMERS_LEVEL_SECONDS=4 TEAM_TIMERS_SWEEP_SECONDS=1 \
-    TEAM_TIMERS_JANITOR_SECONDS=1 run_bin -1 team-timers run
+  # Each step's limit starts when the step does, and the step must still reach its docker call
+  # before it is stopped, which a loaded runner delays by seconds (32 copies of this test on 10
+  # cores left a step stopped before its call, with 1 s for capacity, sweep and janitor and 4 s for
+  # level, about 14 times what they take on an idle machine). So each limit is a generous 6 s (the
+  # level step's 4 times that, since it first checks the lease and reads the budget), all well
+  # inside their own 30 s for Docker; the hung calls stay until the limit, which makes this test take
+  # their sum, 42 s, still under the run's 120 s limit from setup.
+  TEAM_TIMERS_CAPACITY_SECONDS=6 TEAM_TIMERS_LEVEL_SECONDS=24 TEAM_TIMERS_SWEEP_SECONDS=6 \
+    TEAM_TIMERS_JANITOR_SECONDS=6 run_bin -1 team-timers run
   assert_equal "$output" "$(cat "$log")"
   assert_equal "$(steps "$output")" "lease checkpoint capacity level stacks janitor"
-  [[ $(grep ' capacity: ' <<<"$output") =~ ^[0-9T:Z-]+" capacity: failed: timed out after 1 s"$ ]]
-  [[ $(grep ' level: ' <<<"$output") =~ ^[0-9T:Z-]+" level: failed: timed out after 4 s"$ ]]
-  [[ $(grep ' stacks: ' <<<"$output") =~ ^[0-9T:Z-]+" stacks: failed: timed out after 1 s"$ ]]
-  [[ $(tail -n 1 <<<"$output") =~ ^[0-9T:Z-]+" janitor: failed: timed out after 1 s"$ ]]
+  [[ $(grep ' capacity: ' <<<"$output") =~ ^[0-9T:Z-]+" capacity: failed: timed out after 6 s"$ ]]
+  [[ $(grep ' level: ' <<<"$output") =~ ^[0-9T:Z-]+" level: failed: timed out after 24 s"$ ]]
+  [[ $(grep ' stacks: ' <<<"$output") =~ ^[0-9T:Z-]+" stacks: failed: timed out after 6 s"$ ]]
+  [[ $(tail -n 1 <<<"$output") =~ ^[0-9T:Z-]+" janitor: failed: timed out after 6 s"$ ]]
   # Nothing they started is left waiting, and the janitor stopped wrote no report, so the next
   # run starts it again.
   local pid

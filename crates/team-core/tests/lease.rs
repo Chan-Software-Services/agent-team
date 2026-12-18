@@ -141,7 +141,10 @@ impl World {
             .expect("the fake reads")
         {
             RecordRead::Found { tip, .. } => Some(tip),
-            RecordRead::Absent | RecordRead::NoRemote | RecordRead::Unreachable(_) => None,
+            RecordRead::Absent
+            | RecordRead::NoRemote
+            | RecordRead::Unreachable(_)
+            | RecordRead::LoginRefused(_) => None,
         }
     }
 
@@ -164,7 +167,9 @@ impl World {
             .expect("the fake writes")
         {
             RecordWrite::Written(tip) => tip,
-            other @ (RecordWrite::Rejected(_) | RecordWrite::Unreachable(_)) => {
+            other @ (RecordWrite::Rejected(_)
+            | RecordWrite::Unreachable(_)
+            | RecordWrite::LoginRefused(_)) => {
                 panic!("the seed was not written: {other:?}")
             }
         }
@@ -177,7 +182,10 @@ impl World {
             .expect("the fake reads")
         {
             RecordRead::Found { tip, bytes } => Lease::parse(&tip, &bytes).expect("a lease"),
-            other @ (RecordRead::Absent | RecordRead::NoRemote | RecordRead::Unreachable(_)) => {
+            other @ (RecordRead::Absent
+            | RecordRead::NoRemote
+            | RecordRead::Unreachable(_)
+            | RecordRead::LoginRefused(_)) => {
                 panic!("origin holds no lease: {other:?}")
             }
         }
@@ -235,7 +243,10 @@ impl World {
             .expect("the fake reads")
         {
             RecordRead::Found { tip, .. } => Some(tip),
-            RecordRead::Absent | RecordRead::NoRemote | RecordRead::Unreachable(_) => None,
+            RecordRead::Absent
+            | RecordRead::NoRemote
+            | RecordRead::Unreachable(_)
+            | RecordRead::LoginRefused(_) => None,
         };
         match self
             .vcs
@@ -253,7 +264,9 @@ impl World {
             .expect("the fake writes")
         {
             RecordWrite::Written(tip) => tip,
-            other @ (RecordWrite::Rejected(_) | RecordWrite::Unreachable(_)) => {
+            other @ (RecordWrite::Rejected(_)
+            | RecordWrite::Unreachable(_)
+            | RecordWrite::LoginRefused(_)) => {
                 panic!("the ledger was not written: {other:?}")
             }
         }
@@ -739,6 +752,7 @@ fn an_accepting_steal_asks_for_the_holder_then_the_count_and_takes_the_lease_on_
         Ask::AcceptLedger {
             lines: 1,
             anchor: Anchor::of(LEDGER_THREE.as_bytes()),
+            extends: false,
         }
     );
     assert_eq!(
@@ -1002,6 +1016,7 @@ enum Mode {
     Race,
     Reject,
     Unanswered,
+    LoginRefused,
     Crash,
 }
 
@@ -1095,6 +1110,7 @@ impl Vcs for Wrapped<'_> {
                 self.writes.get()
             ))),
             Mode::Unanswered => Ok(RecordWrite::Unreachable("the push timed out".to_owned())),
+            Mode::LoginRefused => Ok(RecordWrite::LoginRefused(REFUSED.to_owned())),
             Mode::Crash => {
                 self.inner.write_record(repo, remote, ref_name, record)?;
                 Err(Error::from(VcsReason::CommandFailed {
@@ -1197,6 +1213,79 @@ fn an_unreachable_origin_is_unavailable_and_never_a_fence() {
         (probe.reachable, probe.lease.map(|lease| lease.epoch)),
         (false, Some(2))
     );
+}
+
+const REFUSED: &str = "git ls-remote: records login: the token file holds no fine-grained token";
+
+#[test]
+fn a_refused_records_login_is_its_own_refusal_and_never_a_fence() {
+    let world = World::with_sessions(vec![session(Some("c1"), "coordinator", None)]);
+    world.mine(&held(MACHINE, 2, FRESH));
+    world.leases().probe().expect("probed");
+    world.origin(&held("laptop", 3, FRESH));
+    world.vcs.set_login_refused(Some(REFUSED));
+    for (what, error) in [
+        (
+            "nothing changed",
+            world.leases().renew().expect_err("refused"),
+        ),
+        (
+            "nothing changed",
+            world.leases().take().expect_err("refused"),
+        ),
+    ] {
+        assert_eq!(
+            (error.class, &error.reason),
+            (
+                Class::Refused,
+                &Reason::from(LeaseReason::RecordsLoginRefused {
+                    reason: REFUSED.to_owned(),
+                    what: what.to_owned(),
+                })
+            )
+        );
+    }
+    let shown = world.leases().status().expect("shown");
+    let unconfirmed = shown.unconfirmed.expect("unconfirmed");
+    assert_eq!(
+        (unconfirmed.class, unconfirmed.reason),
+        (
+            Class::Refused,
+            Reason::from(LeaseReason::RecordsLoginRefused {
+                reason: REFUSED.to_owned(),
+                what: "showing the last known lease, unconfirmed".to_owned(),
+            })
+        )
+    );
+    assert!(!world.fenced());
+    assert_eq!(world.live(), ["coordinator"]);
+    let probe = world.probe();
+    assert_eq!(
+        (probe.reachable, probe.lease.map(|lease| lease.epoch)),
+        (false, Some(2)),
+        "the probe is written as for an unreachable origin"
+    );
+}
+
+#[test]
+fn a_write_whose_login_is_refused_says_so_and_may_not_have_changed_the_lease() {
+    let world = World::new();
+    let refused = Wrapped::new(&world, Mode::LoginRefused);
+    let error = world
+        .leases_on(&refused, &world.harness)
+        .take()
+        .expect_err("refused");
+    assert_eq!(
+        (error.class, &error.reason),
+        (
+            Class::Refused,
+            &Reason::from(LeaseReason::RecordsLoginRefused {
+                reason: REFUSED.to_owned(),
+                what: UNANSWERED.to_owned(),
+            })
+        )
+    );
+    assert_eq!(refused.writes.get(), 1);
 }
 
 #[test]

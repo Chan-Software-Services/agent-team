@@ -4,9 +4,12 @@
 # test tagged wall-clock is not run there and is named, a jq whose now the shim does not move is
 # refused, a change touching no bats file says so and passes, a changed fixture selects the bats
 # files naming it (directly, by a directory, through a helper), a change to tests/run, tests/shards
-# or the shim selects this file, the empty tree selects every file, and macOS, a missing cc and a
-# malformed command line are refused. Each runs in a checkout of its own, with this checkout's bin/, tests/run,
-# tests/shards and shim, and the vendored bats. The cases that build the shim need Linux and cc,
+# or the shim selects this file, the empty tree selects every file, --shard <k>/<n> splits the
+# touched files by tests/shards' weights (the shards' lists together the unsharded one, each file in
+# one shard, a shard with none passing with its own line, and so over the count tests/shards plan
+# --files plans for them), and macOS, a missing cc and a malformed command line are refused. Each
+# runs in a checkout of its own, with this checkout's bin/, tests/run, tests/shards and shim, and
+# the vendored bats. The cases that build the shim need Linux and cc,
 # and those that run a file under it a dynamically linked jq too, which the test shards' jq is not;
 # each skips without them unless CLOCK_TESTS=require, which CI's future-clock job sets.
 
@@ -80,7 +83,7 @@ path_without() {
 }
 
 # The usage line tests/run prints on a malformed command line.
-clock_usage="run: usage: tests/run [shellcheck [--changed [<base>] [--list]]|bats [--shard <k>/<n> [--list]|--changed [<base>] [--list]|--clock-ahead <days> --touched <base> [--list]]|toolkits|rust [--changed [<base>] [--list]]]"
+clock_usage="run: usage: tests/run [shellcheck [--changed [<base>] [--list]]|bats [--shard <k>/<n> [--list]|--changed [<base>] [--list]|--clock-ahead <days> --touched <base> [--shard <k>/<n>] [--list]]|toolkits|rust [--changed [<base>] [--list]]]"
 
 @test "a test comparing a date 30 days ahead with the clock passes with no shift and fails a year ahead" {
   needs_shim jq
@@ -231,6 +234,116 @@ SH
   assert_equal "$output" $'tests/later.bats\ntests/other.bats'
 }
 
+# clock_checkout's checkout with four more bats files of different sizes, tagged base again, so
+# that tests/shards, which weighs files by their bytes with no timings, splits the six unevenly.
+shard_checkout() {
+  local copy=$1 n
+  clock_checkout "$copy"
+  for n in 1 2 3 4; do
+    printf '@test "any date %s" {\n  true\n}\n%s' "$n" "$(printf '# padding\n%.0s' $(seq 1 $((n * 40))))" >"$copy/tests/more$n.bats"
+  done
+  git -C "${copy:?}" add -A
+  git -C "${copy:?}" commit -qm 'more files'
+  git -C "${copy:?}" tag -f base >/dev/null
+}
+
+@test "--shard <k>/<n> lists the touched files as tests/shards splits them, the shards' lists together the unsharded list, each file once" {
+  local copy=$BATS_TEST_TMPDIR/copy empty n k all='' shards='' clock_files
+  shard_checkout "$copy"
+  empty=$(git -C "${copy:?}" hash-object -t tree /dev/null)
+  run -0 --separate-stderr "$copy/tests/run" bats --clock-ahead 365 --touched "$empty" --list
+  all=$output
+  assert_equal "$(wc -l <<<"$all")" 6
+  for n in 1 2 3 4; do
+    shards=''
+    for ((k = 1; k <= n; k++)); do
+      run -0 --separate-stderr "$copy/tests/run" bats --clock-ahead 365 --touched "$empty" --shard "$k/$n" --list
+      shards+=${output:+$output$'\n'}
+    done
+    # The same files, sorted, with no file twice.
+    assert_equal "$(LC_ALL=C sort <<<"${shards%$'\n'}")" "$all"
+  done
+  # One shard of one is the whole list, and each file is in the shard tests/shards gives it, which
+  # tests/run bats --shard says too (the touched files being all of them here).
+  run -0 --separate-stderr "$copy/tests/run" bats --clock-ahead 365 --touched "$empty" --shard 1/1 --list
+  assert_equal "$(LC_ALL=C sort <<<"$output")" "$all"
+  for k in 1 2 3; do
+    run -0 --separate-stderr "$copy/tests/run" bats --clock-ahead 365 --touched "$empty" --shard "$k/3" --list
+    clock_files=$output
+    run -0 --separate-stderr "$copy/tests/run" bats --shard "$k/3" --list
+    assert_equal "$clock_files" "$(grep -xF -f <(echo "$all") <<<"$output")"
+  done
+  # A shard lists only the files a change touches, not its whole share of the suite.
+  echo '# touched' >>"$copy/tests/more1.bats"
+  git -C "${copy:?}" commit -qam touch
+  shards=''
+  for k in 1 2 3; do
+    run -0 --separate-stderr "$copy/tests/run" bats --clock-ahead 365 --touched base --shard "$k/3" --list
+    shards+=$output
+  done
+  assert_equal "$shards" tests/more1.bats
+}
+
+# future-clock's count comes from tests/shards plan over the files the change touches, and the
+# shards of that count together list those files, each once, as the job runs them.
+@test "the shards tests/shards plan --files plans for the touched files together list them, each once" {
+  local copy=$BATS_TEST_TMPDIR/copy empty plan n k shards all
+  shard_checkout "$copy"
+  empty=$(git -C "${copy:?}" hash-object -t tree /dev/null)
+  # Two light files touched: one shard, which lists both.
+  echo '# touched' >>"$copy/tests/more1.bats"
+  echo '# touched' >>"$copy/tests/more2.bats"
+  git -C "${copy:?}" commit -qam touch
+  run -0 --separate-stderr "$copy/tests/run" bats --clock-ahead 365 --touched base --list
+  all=$output
+  printf '%s\n' "$all" >"$copy/touched"
+  assert_equal "$all" $'tests/more1.bats\ntests/more2.bats'
+  plan=$(GITHUB_ACTIONS='' "$copy/tests/shards" plan 2 --files "$copy/touched" 2>/dev/null)
+  assert_equal "$plan" $'count=1\nshards=[1]'
+  run -0 --separate-stderr "$copy/tests/run" bats --clock-ahead 365 --touched base --shard 1/1 --list
+  assert_equal "$(LC_ALL=C sort <<<"$output")" "$all"
+  # Every file touched, with timings that make one shard too long: the plan's own count of shards
+  # lists each file once.
+  run -0 --separate-stderr "$copy/tests/run" bats --clock-ahead 365 --touched "$empty" --list
+  all=$output
+  printf '%s\n' "$all" >"$copy/touched"
+  printf 'file\tlinux\tmacos\n' >"$copy/timings.tsv"
+  while IFS= read -r k; do printf '%s\t1000\t1000\n' "$k"; done <<<"$all" >>"$copy/timings.tsv"
+  plan=$(TESTS_TIMINGS=$copy/timings.tsv GITHUB_ACTIONS='' "$copy/tests/shards" plan 1 --files "$copy/touched" 2>/dev/null)
+  n=$(sed -n 's/^count=//p' <<<"$plan")
+  ((n > 1)) || { echo "six files of 1000 seconds, one at once, plan $n shard" >&2; return 1; }
+  shards=''
+  for ((k = 1; k <= n; k++)); do
+    TESTS_TIMINGS=$copy/timings.tsv run -0 --separate-stderr "$copy/tests/run" bats --clock-ahead 365 --touched "$empty" --shard "$k/$n" --list
+    shards+=${output:+$output$'\n'}
+  done
+  assert_equal "$(LC_ALL=C sort <<<"${shards%$'\n'}")" "$all"
+}
+
+@test "a shard with no touched file prints its own line and passes, the shard with one runs it" {
+  needs_shim jq
+  local copy=$BATS_TEST_TMPDIR/copy k have='' none=''
+  shard_checkout "$copy"
+  echo '# touched' >>"$copy/tests/more1.bats"
+  git -C "${copy:?}" commit -qam touch
+  for k in 1 2 3; do
+    run -0 --separate-stderr "$copy/tests/run" bats --clock-ahead 365 --touched base --shard "$k/3" --list
+    if [[ -n $output ]]; then have=$k; else none+="$k "; fi
+  done
+  [[ -n $have && -n $none ]]
+  for k in $none; do
+    run -0 --separate-stderr "$copy/tests/run" bats --clock-ahead 365 --touched base --shard "$k/3"
+    assert_equal "$(head -n 1 <<<"$output")" "clock-ahead: no bats file touched in shard $k/3 since base"
+    [[ $output != *"tests passed"* ]]
+  done
+  run -0 --separate-stderr "$copy/tests/run" bats --clock-ahead 365 --touched base --shard "$have/3"
+  assert_equal "$(head -n 2 <<<"$output")" $'clock-ahead 365 days: 1 of 6 files touched in shard '"$have"$'/3 since base\n  tests/more1.bats'
+  assert_contains "$output" "bats: 1 tests passed; 0 of 1 files failed"
+  # A shard past the count of touched files, and of files.
+  run -0 --separate-stderr "$copy/tests/run" bats --clock-ahead 365 --touched base --shard 9/9
+  assert_equal "$(head -n 1 <<<"$output")" "clock-ahead: no bats file touched in shard 9/9 since base"
+}
+
 @test "macOS, any other system but Linux, and a missing cc are refused with their reasons, before any file runs" {
   local copy=$BATS_TEST_TMPDIR/copy stubs
   clock_checkout "$copy"
@@ -256,7 +369,12 @@ SH
   clock_checkout "$copy"
   for args in '--clock-ahead' '--clock-ahead 365' '--clock-ahead 0 --touched base' '--clock-ahead 365x --touched base' \
     '--clock-ahead 100000 --touched base' '--clock-ahead 365 --base base' '--clock-ahead 365 --touched' \
-    '--clock-ahead 365 --touched base --list x' '--clock-ahead 365 --touched base --shard 1/3'; do
+    '--clock-ahead 365 --touched base --list x' '--clock-ahead 365 --touched base --shard' \
+    '--clock-ahead 365 --touched base --shard 0/3' '--clock-ahead 365 --touched base --shard 4/3' \
+    '--clock-ahead 365 --touched base --shard 1' '--clock-ahead 365 --touched base --shard a/b' \
+    '--clock-ahead 365 --touched base --shard 1/3x' '--clock-ahead 365 --touched base --shard 1/3 x' \
+    '--clock-ahead 365 --touched base --shard 1/3 --list x' '--clock-ahead 365 --touched base --list --shard 1/3' \
+    '--clock-ahead 365 --touched base --shard 1/3 --shard 2/3'; do
     # shellcheck disable=SC2086 # each case's words
     run -2 --separate-stderr "$copy/tests/run" bats $args
     assert_equal "$stderr" "$clock_usage"

@@ -336,9 +336,11 @@ warnings() {
   [[ -f $report ]] || report=/dev/null
   [[ -f $levels ]] || levels=/dev/null
   awk '$0 == "## Alerts" { on = 1; next } /^## / { on = 0 } on && /^- /' "$report" >"$scratch/alerts"
-  TZ=$ZONE LC_ALL=C jq -nc -L "$TEAM_LIB" --argjson notices "$notices" --rawfile alerts "$scratch/alerts" \
+  printf '%s\n' "$notices" >"$scratch/warnings-notices"
+  TZ=$ZONE LC_ALL=C jq -nc -L "$TEAM_LIB" --slurpfile notices_f "$scratch/warnings-notices" --rawfile alerts "$scratch/alerts" \
     --rawfile levels "$levels" --argjson since "$1" --argjson now "$NOW" '
     include "capacity"; include "stack";
+    $notices_f[0] as $notices |
     def at: .ts | strings | try fromdateiso8601 catch null;
     def shown: at | strflocaltime("%a %H:%M");
     (if $notices.error != null then ["-# Usage and warnings unread: \($notices.error)"]
@@ -374,7 +376,10 @@ topics() {
     fi
     last+=("$found")
   done < <(jq -r '.[].thread' <<<"$open")
-  jq -c --argjson sessions "$sessions" --argjson last "$(printf '%s\n' "${last[@]}" | jq -cs .)" '
+  printf '%s\n' "$sessions" >"$scratch/topics-sessions"
+  printf '%s\n' "${last[@]}" | jq -cs . >"$scratch/topics-last"
+  jq -c --slurpfile sessions_f "$scratch/topics-sessions" --slurpfile last_f "$scratch/topics-last" '
+    $sessions_f[0] as $sessions | $last_f[0] as $last |
     [to_entries[] | .key as $i | .value
      | {task, title, thread,
         session: (if $sessions == null then "unknown"
@@ -435,6 +440,13 @@ compose() {
       "$DIGESTS" 2>/dev/null) || since=$((NOW - PERIOD_SECONDS))
   fi
 
+  # Each view reaches the program by file, never as an argument, which Linux refuses at 128 KB.
+  printf '%s\n' "$inbox" >"$scratch/inbox.json"
+  printf '%s\n' "$sweep" >"$scratch/sweep.json"
+  printf '%s\n' "$uptime" >"$scratch/uptime.json"
+  printf '%s\n' "$queue" >"$scratch/queue.json"
+  warnings "$since" >"$scratch/warnings.json"
+
   ledger_jq '
     def capped($n): if length > $n then .[:$n] + ["- and \(length - $n) more"] else . end;
     def unread($section): "-# \($section) unread: \(.error)";
@@ -444,6 +456,8 @@ compose() {
         elif $s < 172800 then "\($s / 3600 | floor) h ago" else "\($s / 86400 | floor) days ago" end;
     def named: .task + if .title == null then "" else " \(.title | clip(80))" end;
     $tasks[0] as $tasks
+    | $inbox_f[0] as $inbox | $sweep_f[0] as $sweep | $uptime_f[0] as $uptime | $queue_f[0] as $queue
+    | $warnings_f[0] as $warnings
     | ($tasks | map_values(map(select(.event == "opened")) | first | .title)) as $titles
     | [$tasks[][]] as $events
     | [[$head],
@@ -473,9 +487,9 @@ compose() {
           + if .last == null then "unknown" else (.last | ago) end)
         | if . == [] then [] else ["**Topics**"] + . end)]
     | if $post then .[2:] else . end | map(select(. != []) | join("\n")) | join("\n\n")' -nr \
-    --slurpfile tasks "$scratch/tasks" --argjson inbox "$inbox" --argjson sweep "$sweep" \
-    --argjson uptime "$uptime" --argjson queue "$queue" --slurpfile topics "$scratch/topics" \
-    --arg head "$(head_line "$1" "$2" "$3")" --arg week "$(week_line "$quota")" --argjson warnings "$(warnings "$since")" \
+    --slurpfile tasks "$scratch/tasks" --slurpfile inbox_f "$scratch/inbox.json" --slurpfile sweep_f "$scratch/sweep.json" \
+    --slurpfile uptime_f "$scratch/uptime.json" --slurpfile queue_f "$scratch/queue.json" --slurpfile topics "$scratch/topics" \
+    --arg head "$(head_line "$1" "$2" "$3")" --arg week "$(week_line "$quota")" --slurpfile warnings_f "$scratch/warnings.json" \
     --argjson night "$([[ $2 == "before the night" ]] && echo true || echo false)" \
     --argjson since "$since" --argjson now "$NOW" --argjson cap "$LIST_CAP" --argjson stuck "$STUCK_CAP" \
     --argjson post "$([[ $4 == post ]] && echo true || echo false)"

@@ -182,9 +182,13 @@ write_schedule() {
 
 @test "an old team with no zone command refuses the digest naming its failure, and never runs on UTC" {
   write_schedule Asia/Taipei '"06:00"'
-  local stub=$BATS_TEST_TMPDIR/old-team
-  printf '#!/usr/bin/env bash\necho "error: unrecognized subcommand '"'zone'"'" >&2\nexit 2\n' >"$stub"
-  chmod +x "$stub"
+  local stub
+  stub=$(shared old-team <<'EOF'
+#!/usr/bin/env bash
+echo "error: unrecognized subcommand 'zone'" >&2
+exit 2
+EOF
+  )
   TEAM_CLI=$stub run_bin team-digest next
   assert_equal "$status" 1
   assert_equal "$output" "team-digest: team zone: error: unrecognized subcommand 'zone'"
@@ -399,6 +403,25 @@ Production: all 2 checks up, last checked 05:55
   assert_equal "$(stub_calls team-quota)" '["status","--json"]'
   assert_equal "$(stub_calls curl | jq -r '.[-1]')" "https://discord.com/api/v10/channels/2020
 https://discord.com/api/v10/channels/2121"
+}
+
+# Linux refuses one argument over 128 KB, and a queue view of 131,436 bytes stopped the sweep; the
+# digest passes its views to jq by file, so a view of over 256 KB still reads.
+@test "draft reads a queue, a sweep and a notice list of over 256 KB, each by file, not as an argument to jq" {
+  draft_views
+  event 2026-11-24T14:02:00Z team proposal-proposed '{proposal: "top"}'
+  head -c 300000 /dev/zero | tr '\0' x >"$BATS_TEST_TMPDIR/pad"
+  jq -cn --rawfile pad "$BATS_TEST_TMPDIR/pad" '{schema: "team-queue/2", waiting: [], opened: [], pad: $pad,
+    ready: [{proposal: "top", project: "proj", priority: 1, size: "S", summary: "the fix"}]}' >"$STUB_FIXTURES/queue.json"
+  jq -cn --rawfile pad "$BATS_TEST_TMPDIR/pad" '{notices: [{text: "a notice"}], pad: $pad}' >"$STUB_FIXTURES/team-notices.json"
+  stub_reply team-sweep "$(jq -cn --rawfile pad "$BATS_TEST_TMPDIR/pad" '[{task: "T5", kind: "silent", text: "T5 silent: T5-builder quiet for 40 min", pad: $pad}]')" 1
+  [[ $(wc -c <"$STUB_FIXTURES/queue.json") -gt 262144 ]]
+  [[ $(stat -c %s "$BATS_TEST_TMPDIR/pad") -gt 262144 ]]
+  run_bin -0 --separate-stderr team-digest draft
+  assert_equal "$stderr" ""
+  assert_contains "$output" "- Queue: 1 ready; next: top (proj, priority 1, S): the fix"
+  assert_contains "$output" "- T5 silent: T5-builder quiet for 40 min"
+  assert_contains "$output" "- a notice"
 }
 
 @test "draft shows each item's unblocks at the before the night slot alone, when over 0, and the foot only when something waits" {

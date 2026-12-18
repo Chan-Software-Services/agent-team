@@ -7,7 +7,7 @@ use team_model::role::Role;
 use team_model::session::TaskSession;
 
 use super::simple::{Check, Events, one, text_value};
-use super::{Fields, Sender, event_value, wrong_sender};
+use super::{Fields, Sender, event_value, is_sha, pr_url, wrong_sender};
 
 const SERIOUS: [&str; 4] = ["blocking", "correctness", "security", "real-data"];
 const FINDING_KINDS: [&str; 6] = [
@@ -54,11 +54,13 @@ pub struct Reviewed {
 pub fn sends_back(pending: &[Value]) -> bool {
     pending
         .iter()
-        .filter(|event| event["event"] == "review")
+        .filter(|event| event.get("event").is_some_and(|kind| kind == "review"))
         .any(|review| {
             SERIOUS.iter().any(|kind| {
-                review["findings"][*kind]
-                    .as_u64()
+                review
+                    .get("findings")
+                    .and_then(|findings| findings.get(*kind))
+                    .and_then(Value::as_u64)
                     .is_some_and(|count| count > 0)
             })
         })
@@ -75,7 +77,7 @@ pub fn verdict(
     };
     let target = report.target.trim();
     app_sender(sender, facts).map_err(|problem| vec![problem])?;
-    if report.verdict == ReviewWord::Pass && !sha(target) && !pr_url(target) {
+    if report.verdict == ReviewWord::Pass && !is_sha(target) && pr_url(target).is_none() {
         return Err(vec![format!(
             "the verdict report's pass takes a PR url or a head of 7 to 40 hex digits, got '{target}'"
         )]);
@@ -99,7 +101,7 @@ pub fn verdict(
         .and_then(|brief| facts.heads.get(brief));
     let head = match recorded {
         Some(head) => head.clone(),
-        None if report.verdict == ReviewWord::Pass && sha(target) => target.to_owned(),
+        None if report.verdict == ReviewWord::Pass && is_sha(target) => target.to_owned(),
         None => return Err(vec![unknown_head(sender, report.verdict, target)]),
     };
     let memory = review_problems(sender, word, report)?;
@@ -242,26 +244,6 @@ pub fn done(sender: &Sender, done: &Done) -> Events {
             ("report", text_value(report)),
         ],
     )
-}
-
-fn sha(text: &str) -> bool {
-    (7..=40).contains(&text.len())
-        && text
-            .bytes()
-            .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
-}
-
-pub(super) const PULL_HOST: &str = "https://github.com/";
-
-fn pr_url(text: &str) -> bool {
-    let Some(rest) = text.strip_prefix(PULL_HOST) else {
-        return false;
-    };
-    let rest = rest.strip_suffix('/').unwrap_or(rest);
-    let parts: Vec<&str> = rest.split('/').collect();
-    let word = |part: &str| !part.is_empty() && !part.contains(char::is_whitespace);
-    matches!(parts.as_slice(), [owner, repo, "pull", number]
-        if word(owner) && word(repo) && !number.is_empty() && number.bytes().all(|byte| byte.is_ascii_digit()))
 }
 
 fn pair_key(key: &str) -> bool {
@@ -546,7 +528,7 @@ fn typed_value(name: &str, raw: &str, want: Option<FieldType>) -> Result<Value, 
     } else if matches!(
         want,
         Some(FieldType::OneOf(_) | FieldType::String | FieldType::Id | FieldType::Digits)
-    ) || name.starts_with("discord_")
+    ) || matches!(name, "message" | "channel" | "conversation")
         || long_whole(raw)
     {
         Value::from(raw)
@@ -600,9 +582,8 @@ fn key_values(name: &str, pairs: &[String]) -> Result<Value, Vec<String>> {
 }
 
 fn key_value(pair: &str) -> Option<(&str, &str)> {
-    let colon = pair.find(':')?;
-    let key = pair[..colon].trim_end();
-    let value = pair[colon + 1..].trim_start();
+    let (key, value) = pair.split_once(':')?;
+    let (key, value) = (key.trim_end(), value.trim_start());
     (!key.is_empty() && !value.is_empty() && !value.contains('\n')).then_some((key, value))
 }
 

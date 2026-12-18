@@ -65,7 +65,7 @@ channel_reads() {
   run_bin -0 --separate-stderr team answer T7 sign-in 1564000000000000001
   assert_equal "$output" $'Five a minute.\n\n  Keep "ten an hour" for the API, `not` the site.  '
   assert_equal "$stderr" ""
-  assert_equal "$(logged)" '{"task":"T7","event":"answered","id":"sign-in","answer":"Five a minute.\n\n  Keep \"ten an hour\" for the API, `not` the site.  ","message":{"door":"discord","id":"1564000000000000001"}}
+  assert_equal "$(logged)" '{"task":"T7","event":"answered","id":"sign-in","answer":"Five a minute.\n\n  Keep \"ten an hour\" for the API, `not` the site.  ","message":{"door":"discord","id":"1564000000000000001"},"act_key":"answered/T7/1564000000000000001/sign-in"}
 {"task":"T7","event":"resumed","id":"waiting-1"}'
   assert_equal "$(looked_in)" "2222"
   TEAM_HOME=$TEAM_HOME run "$REPO_ROOT/bin/team-log" --check
@@ -147,10 +147,12 @@ resumed"
   assert_equal "$(cat "$TEAM_HOME/ledger.jsonl")" "$before"
 }
 
-@test "the same message for the same ask is refused the second time; another message adds to the answer" {
-  run_bin -0 team answer T7 sign-in 1564000000000000001
-  run_bin -1 --separate-stderr team answer T7 sign-in 1564000000000000001
-  assert_equal "$stderr" "T7 already logged answered id=sign-in from Discord message 1564000000000000001"
+@test "the same message for the same ask is answered the second time as the first, logging nothing; another message adds to the answer" {
+  run_bin -0 --separate-stderr team answer T7 sign-in 1564000000000000001
+  local first=$output
+  run_bin -0 --separate-stderr team answer T7 sign-in 1564000000000000001
+  assert_equal "$output" "$first"
+  assert_equal "$stderr" ""
   assert_equal "$(reads | wc -l)" "1"
   message 2222 1564000000000000002 757 "(added) And reset it daily."
   run_bin -0 team answer T7 sign-in 1564000000000000002
@@ -171,12 +173,14 @@ answered 1564000000000000002"
 
 @test "an old wait on the ask still standing is ended by a resumed naming it, whatever stands beside it" {
   # The setup's wait has no cause, as team-ask logged it before it typed one: a resumed id= ends it
-  # alone, past any later park, which stays.
+  # alone, past any later park, which stays. Each ledger is put in place under a teamd that reads it
+  # afresh, since the one before it holds the answer's act_key.
   local park
   for park in \
     '{"event":"paused","cause":"stow","reason":"stowed"}' \
     '{"event":"waiting","on":"Daniel","reason":"ask reset"}' \
     '{"event":"pr","url":"https://github.com/o/r/pull/1","head":"a1b2c3d"}'; do
+    teamd_test_stop
     head -n 4 "$TEAM_HOME/ledger.jsonl" >"$TEAM_HOME/l"
     jq -c '. + {ts: "2026-10-01T10:00:04Z", task: "T7"}' <<<"$park" >>"$TEAM_HOME/l"
     mv "$TEAM_HOME/l" "$TEAM_HOME/ledger.jsonl"
@@ -187,6 +191,7 @@ answered 1564000000000000002"
   for park in \
     '{"event":"launch","role":"builder","session":"s","worktree":"/w/7","toolkits":[]}' \
     '{"event":"resumed"}'; do
+    teamd_test_stop
     head -n 4 "$TEAM_HOME/ledger.jsonl" >"$TEAM_HOME/l"
     jq -c '. + {ts: "2026-10-01T10:00:04Z", task: "T7"}' <<<"$park" >>"$TEAM_HOME/l"
     mv "$TEAM_HOME/l" "$TEAM_HOME/ledger.jsonl"
@@ -284,7 +289,7 @@ channel() {
   assert_equal "$(looked_in)" "$ASSISTANT_THREAD"
   assert_equal "$(channel_reads | head -n 1)" "$ASSISTANT_THREAD"
   assert_equal "$(logged | jq -c 'select(.event == "answered")')" \
-    '{"task":"T7","event":"answered","id":"sign-in","answer":"Five a minute.","message":{"door":"discord","id":"1564000000000000001"}}'
+    '{"task":"T7","event":"answered","id":"sign-in","answer":"Five a minute.","message":{"door":"discord","id":"1564000000000000001"},"act_key":"answered/T7/1564000000000000001/sign-in"}'
   # #assistant itself is read with no channel lookup.
   message "$ASSISTANT" 1564000000000000002 757 "Ten a minute."
   run_bin -0 team answer T7 sign-in 1564000000000000002 --channel "$ASSISTANT"
@@ -389,10 +394,10 @@ logged_since() {
   run_bin -0 --separate-stderr team answer --item 5 1564000000000000010
   assert_equal "$output" "no"
   assert_equal "$stderr" ""
-  assert_equal "$(logged_since)" '{"task":"T7","event":"answered","id":"sign-in","answer":"3 yes, 5 no","message":{"door":"discord","id":"1564000000000000010"},"item":3}
+  assert_equal "$(logged_since)" '{"task":"T7","event":"answered","id":"sign-in","answer":"3 yes, 5 no","message":{"door":"discord","id":"1564000000000000010"},"act_key":"answered/T7/1564000000000000010/sign-in","item":3}
 {"task":"T7","event":"resumed","id":"waiting-1"}
 {"task":"team","event":"item-closed","item":"request/T7/sign-in/2026-10-01T10:00:02Z","reason":"settled"}
-{"task":"T8","event":"answered","id":"port","answer":"3 yes, 5 no","message":{"door":"discord","id":"1564000000000000010"},"item":5}
+{"task":"T8","event":"answered","id":"port","answer":"3 yes, 5 no","message":{"door":"discord","id":"1564000000000000010"},"act_key":"answered/T8/1564000000000000010/port","item":5}
 {"task":"T8","event":"resumed","id":"waiting-1"}'
   # The second --item's read of the inbox closes T7's answered ask. Each task's thread is looked in
   # first, then #coordinator.
@@ -405,9 +410,48 @@ $COORDINATOR"
   # The answered asks leave the list, and what stands keeps its number.
   run_bin -0 team inbox --json
   assert_equal "$(jq -r '[.items[] | "\(.number) \(.task)"] | join(", ")' <<<"$output")" "2 T9, 4 T10"
-  # A number answered leaves the list.
-  run_bin -1 --separate-stderr team answer --item 5 1564000000000000010
+  # A number answered leaves the list, and the same answer sent again is found by its item and
+  # message in the ledger: its part printed, with no read and nothing logged.
+  run_bin -1 --separate-stderr team inbox --item 5
   assert_equal "$stderr" "no item 5 waits; the list holds 2 and 4"
+  local read_before logged_before
+  read_before=$(reads | wc -l)
+  logged_before=$(wc -l <"$TEAM_HOME/ledger.jsonl")
+  run_bin -0 --separate-stderr team answer --item 5 1564000000000000010
+  assert_equal "$output" "no"
+  assert_equal "$stderr" ""
+  run_bin -0 --separate-stderr team answer T8 port 1564000000000000010
+  assert_equal "$output" "3 yes, 5 no"
+  assert_equal "$stderr" ""
+  assert_equal "$(reads | wc -l)" "$read_before"
+  assert_equal "$(wc -l <"$TEAM_HOME/ledger.jsonl")" "$logged_before"
+}
+
+@test "an answer by number sent again after its number came to name another item is the first answer, and the other item stands" {
+  listed
+  message "$COORDINATOR" 1564000000000000010 757 "3 yes"
+  run_bin -0 --separate-stderr team answer --item 3 1564000000000000010
+  assert_equal "$output" "yes"
+  # T8 asks again, and a list left so numbers its new ask 3.
+  teamd_test_stop
+  cat >>"$TEAM_HOME/ledger.jsonl" <<'LEDGER'
+{"ts":"2026-10-01T10:00:05Z","task":"T8","event":"asked","id":"colour","text":"Which colour?"}
+LEDGER
+  jq -n '{schema: "team-waiting/1", withdrawn: [], owed: [], posted: null, items: [
+    {n: 3, key: "ask T8 colour 2026-10-01T10:00:05Z"}]}' >"$TEAM_HOME/waiting.json"
+  run_bin -0 team inbox --adopt
+  run_bin -0 team inbox --item 3
+  assert_equal "$output" "ask T8 colour"
+  local read_before logged_before
+  read_before=$(reads | wc -l)
+  logged_before=$(wc -l <"$TEAM_HOME/ledger.jsonl")
+  run_bin -0 --separate-stderr team answer --item 3 1564000000000000010
+  assert_equal "$output" "yes"
+  assert_equal "$stderr" ""
+  assert_equal "$(reads | wc -l)" "$read_before"
+  assert_equal "$(wc -l <"$TEAM_HOME/ledger.jsonl")" "$logged_before"
+  run_bin -0 team inbox --item 3
+  assert_equal "$output" "ask T8 colour"
 }
 
 @test "a reply's numbered parts are read as Daniel types them, each number's part printed" {
@@ -513,7 +557,7 @@ TABLE
   run_bin -1 --separate-stderr team answer --item 4 1564000000000000010
   assert_equal "$stderr" "item 4 is T10's interview, which Daniel answers in <#1010>; nothing is logged"
   run_bin -1 --separate-stderr team answer --item "$ours_n" 1564000000000000010
-  assert_equal "$stderr" "item $ours_n is the coordinator's ask $ours_id, a request with no asked, which no answer is logged for by number: answer an ask of the team's own with team answer team <ask id> <message id>, else act on the answer, then team owe done $ours_id"
+  assert_equal "$stderr" "item $ours_n is the coordinator's ask $ours_id, a request with no asked, which no answer is logged for by number: act on the answer, then team owe done $ours_id"
   run_bin -1 --separate-stderr team answer --item "$theirs_n" 1564000000000000010
   assert_equal "$stderr" "item $theirs_n is the assistant's ask $theirs_id, a request with no asked, which no answer is logged for and only the assistant dones: hand it the answer with team-assistant send note"
   assert_equal "$(reads)" ""
@@ -610,7 +654,7 @@ LEDGER
   assert_equal "${lines[0]}" "Log Daniel's answer to an ask, read back from their message"
   assert_contains "$output" "team answer [--channel <CHANNEL>] [--item <N>] <ARGUMENTS>..."
   run_bin -0 team answer --help=full
-  assert_contains "$output" "T<n> <id> <message>, or <message> with --item"
+  assert_contains "$output" "(T<n> | team) <id> <message id>, or <message id> with --item"
 }
 
 @test "the answered and the resumed logged with it are pushed to origin at once, in one commit" {
@@ -650,15 +694,24 @@ logged_after_team_ask() {
   run_bin -0 --separate-stderr team answer team sign-in 1564000000000000020
   assert_equal "$output" "Five a minute."
   assert_equal "$stderr" ""
-  assert_equal "$(logged_after_team_ask | jq -r 'select(.event == "item-closed") | [.task, .event, .reason, .message.id] | join(" ")')" \
-    "team item-closed answered 1564000000000000020"
+  assert_equal "$(logged_after_team_ask | jq -r 'select(.event == "item-closed") | [.task, .event, .reason, .message.id, .answer] | join(" | ")')" \
+    "team | item-closed | answered | 1564000000000000020 | Five a minute."
   TEAM_HOME=$TEAM_HOME run "$REPO_ROOT/bin/team-log" --check
   assert_equal "$status" 0
   run_bin -0 team inbox
   assert_equal "$(waiting_items_shown | grep -c "Which cache does the team keep")" 0
-  # An ask answered is answered once.
-  run_bin -1 --separate-stderr team answer team sign-in 1564000000000000020
+  # The same command run again answers as the first run did and logs nothing.
+  local before
+  before=$(wc -l <"$TEAM_HOME/ledger.jsonl")
+  run_bin -0 --separate-stderr team answer team sign-in 1564000000000000020
+  assert_equal "$output" "Five a minute."
+  assert_equal "$stderr" ""
+  assert_equal "$(wc -l <"$TEAM_HOME/ledger.jsonl")" "$before"
+  # An ask answered is answered once: another message is refused.
+  message "$COORDINATOR" 1564000000000000023 757 "Six a minute."
+  run_bin -1 --separate-stderr team answer team sign-in 1564000000000000023
   assert_equal "$stderr" "team has no open ask sign-in; its asks: none"
+  assert_equal "$(wc -l <"$TEAM_HOME/ledger.jsonl")" "$before"
 }
 
 @test "an ask of the team's own is answered from a thread under #assistant with --channel" {
@@ -684,6 +737,53 @@ logged_after_team_ask() {
   assert_equal "$stderr" "message 1564000000000000022 is not Daniel's: its author is daniel (999)"
   message "$COORDINATOR" 1560000000000000001 757 "Old."
   run_bin -1 --separate-stderr team answer team sign-in 1560000000000000001
-  assert_contains "$stderr" "1560000000000000001"
+  local question
+  question=$(jq -r 'select(.event == "item-opened" and .key == "ask sign-in") | .where | ltrimstr("Discord ")' "$TEAM_HOME/ledger.jsonl")
+  assert_equal "$stderr" "message 1560000000000000001 was sent before the team's question sign-in (message $question)"
   assert_equal "$(logged_after_team_ask | jq -r 'select(.event == "item-closed") | .item')" ""
+}
+
+@test "an ask of the team's own is answered by its number, as by its id, closed as answered with the message and the answer's text" {
+  team_asked sign-in
+  run_bin -0 team inbox --json
+  local n
+  n=$(jq -r '.items[] | select(.name | startswith("note team ")) | .number' <<<"$output")
+  message "$COORDINATOR" 1564000000000000020 757 "$n Five a minute."
+  run_bin -0 --separate-stderr team answer --item "$n" 1564000000000000020
+  assert_equal "$output" "$n Five a minute."
+  assert_equal "$stderr" ""
+  assert_equal "$(logged_after_team_ask | jq -r 'select(.event == "item-closed") | [.task, .event, .reason, .message.id, .answer] | join(" | ")')" \
+    "team | item-closed | answered | 1564000000000000020 | $n Five a minute."
+  TEAM_HOME=$TEAM_HOME run "$REPO_ROOT/bin/team-log" --check
+  assert_equal "$status" 0
+  run_bin -0 team inbox
+  assert_equal "$(waiting_items_shown | grep -c "Which cache does the team keep")" 0
+}
+
+@test "an ask of the team's own is not answered by a number its message does not name, as a task's ask is not, and nothing is logged" {
+  team_asked sign-in
+  run_bin -0 team inbox --json
+  local n
+  n=$(jq -r '.items[] | select(.name | startswith("note team ")) | .number' <<<"$output")
+  local other=$((n + 1))
+  message "$COORDINATOR" 1564000000000000020 757 "$other yes"
+  run_bin -1 --separate-stderr team answer --item "$n" 1564000000000000020
+  assert_equal "$stderr" "Discord message 1564000000000000020 names no item $n (it names $other); log it with team answer team sign-in 1564000000000000020 if it answers that ask"
+  assert_equal "$(logged_after_team_ask | jq -r 'select(.event == "item-closed") | .event')" ""
+}
+
+@test "a note of a task's, or of the team's that is no ask of its own, is refused by its number with no team form, nothing read or logged" {
+  local end=" | review 2026-10-04 | added 2026-10-01T10:00:00Z"
+  local task_note="- ask T9 Open it? | 1563000000000000045$end"
+  run_bin -0 team owe import --list coordinator "$task_note"
+  local id
+  id=$(printf '%s' "${task_note#- }" | sha256sum | cut -c1-6)
+  run_bin -0 team inbox --json
+  local n
+  # shellcheck disable=SC2031 # output is set by bats' run
+  n=$(jq -r --arg name "note T9 $id" '.items[] | select(.name == $name) | .number' <<<"$output")
+  message "$COORDINATOR" 1564000000000000020 757 "$n yes"
+  run_bin -1 --separate-stderr team answer --item "$n" 1564000000000000020
+  assert_equal "$stderr" "item $n is the coordinator's ask $id, a request with no asked, which no answer is logged for by number: act on the answer, then team owe done $id"
+  assert_equal "$(reads)" ""
 }

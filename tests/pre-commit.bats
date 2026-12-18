@@ -3,8 +3,11 @@
 # repository changes only through pull requests and never takes records: every commit on dev or
 # main is refused, and on any other branch a commit that adds or changes a records path
 # (bin/lib/records). They refuse a secret-shaped line where gitleaks is on PATH, a staged doc that
-# team check refuses, and staged tests that tests/guard-paths --check or tests/bound-kills refuses
-# (the doc's rules are team check's own, so a stub team stands for it but in one test).
+# team check refuses, and staged tests that tests/guard-paths --check, tests/bound-kills,
+# tests/bare-negations, tests/bounded-waits or tests/test-executables --staged refuses (the doc's
+# rules are team check's own, so a stub team stands for it but in one test), and a commit that
+# stages Rust or the comment checker's settings, where comment-check check and cargo fmt --all
+# --check are on PATH and fail.
 # tests/pre-push.bats covers the commits that skip these hooks.
 
 # shellcheck disable=SC2030,SC2031 # each test is a subshell of its own, so what one sets is its own
@@ -34,7 +37,7 @@ commit() {
 # Refused for the records named, one per line: assert_records <path>...
 assert_records() {
   assert_equal "$stderr" "pre-commit: refused: records (ledger.jsonl, level.jsonl, drills.jsonl, sessions.jsonl, waiting.md, waiting.json, manual-steps.md, \
-assistant/, projects.toml, models.toml, zone.json, autocompact-trial, tasks/, projects/, memory/, machine/, usage/, proposals/) live in the team home, never in the code \
+assistant/, projects.toml, models.toml, zone.json, autocompact-trial, tasks/, projects/, memory/, machine/, usage/, proposals/, consults/) live in the team home, never in the code \
 repository; unstage them (git restore --staged -- <path>):$(printf '\n  %s' "$@")"
 }
 
@@ -117,7 +120,7 @@ by fast-forward from dev"
   git -C "${repo:?}" checkout -q -b feat/T1-work dev
   run -1 --separate-stderr git -C "${repo:?}" merge -q --no-ff -m "Merge feat/T1-records" feat/T1-records
   assert_equal "${stderr%$'\n'Not committing merge*}" "pre-merge-commit: refused: records (ledger.jsonl, level.jsonl, drills.jsonl, sessions.jsonl, waiting.md, waiting.json, manual-steps.md, \
-assistant/, projects.toml, models.toml, zone.json, autocompact-trial, tasks/, projects/, memory/, machine/, usage/, proposals/) live in the team home, never in the code \
+assistant/, projects.toml, models.toml, zone.json, autocompact-trial, tasks/, projects/, memory/, machine/, usage/, proposals/, consults/) live in the team home, never in the code \
 repository; unstage them (git restore --staged -- <path>):
   tasks/T1/plan.md"
   git -C "${repo:?}" merge --abort
@@ -186,24 +189,6 @@ fast-forward to it (git pull --ff-only)"
   assert_contains "$stderr" "nothing is committed on dev"
 }
 
-# PATH with no gitleaks on it, each directory that holds one linked into a copy without it:
-# without_gitleaks
-without_gitleaks() {
-  local dir copy n=0 path=''
-  local -a parts
-  IFS=: read -ra parts <<<"$PATH"
-  for dir in "${parts[@]}"; do
-    if [[ -x $dir/gitleaks ]]; then
-      copy=$BATS_TEST_TMPDIR/no-gitleaks/$((n++))
-      mkdir -p "$copy"
-      find "$dir" -mindepth 1 -maxdepth 1 ! -name gitleaks -exec ln -s {} "$copy"/ \;
-      dir=$copy
-    fi
-    path+=${path:+:}$dir
-  done
-  PATH=$path
-}
-
 # Stage a file holding a GitHub-token-shaped line, built here from parts at run time so no
 # committed file holds one: stage_token <path>
 stage_token() {
@@ -212,10 +197,10 @@ stage_token() {
   git -C "${repo:?}" add -- "$1"
 }
 
-@test "with gitleaks on PATH, the hook runs it on the staged change in the top level and refuses on its finding" {
+@test "with gitleaks on PATH, the hook runs it on the staged change and refuses on its finding" {
   git -C "${repo:?}" checkout -q -b feat/T1-thing
   stub_command gitleaks
-  stub_reply gitleaks "Finding: token = REDACTED" 1
+  stub_reply gitleaks "Finding: token = REDACTED" 3
   stage bin/team-open
   mkdir "$repo/sub"
   run -1 --separate-stderr git -C "${repo:?}/sub" commit -q -m "chore: test"
@@ -223,23 +208,30 @@ stage_token() {
 pre-commit: refused: the staged change holds a secret-shaped line, which CI's data job refuses in every \
 commit of a PR; build the fixture from parts at run time (as fixture addresses use the fixture domains), \
 then stage it again"
-  assert_equal "$(stub_calls gitleaks)" '["git","--pre-commit","--staged","--no-banner","--redact=100","."]'
-  # A gitleaks that stops with another status is no verdict on the change, and says so.
+  assert_equal "$(stub_calls gitleaks)" '["git","--pre-commit","--staged","--no-banner","--verbose","--exit-code","3","--redact=100","."]'
+  # A gitleaks that stops with another status is no verdict on the change, and says so: its own
+  # fatal errors exit 1, which is no finding.
   stub_reply gitleaks "boom" 126
   commit -1
   assert_equal "$stderr" "boom
 pre-commit: refused: gitleaks stopped with status 126 before judging the staged change"
+  stub_reply gitleaks "unknown command" 1
+  commit -1
+  assert_equal "$stderr" "unknown command
+pre-commit: refused: gitleaks stopped with status 1 before judging the staged change"
   stub_reply gitleaks "" 0
   commit -0
 }
 
 @test "a staged token-shaped line is refused with the real gitleaks, and a plain change commits" {
-  command -v gitleaks >/dev/null || skip "no gitleaks installed"
+  needs_command gitleaks "the case runs the real one on a staged token"
   git -C "${repo:?}" checkout -q -b feat/T1-thing
   stage_token config.txt
   commit -1
   assert_contains "$stderr" "pre-commit: refused: the staged change holds a secret-shaped line, which CI's data job refuses"
   assert_contains "$stderr" "build the fixture from parts at run time"
+  assert_contains "$stderr" "config.txt"
+  assert_contains "$stderr" "REDACTED"
   [[ $stderr != *"$(secret_for github-token)"* ]]
   git -C "${repo:?}" restore --staged -- config.txt
   stage bin/team-open
@@ -249,7 +241,7 @@ pre-commit: refused: gitleaks stopped with status 126 before judging the staged 
 @test "with no gitleaks on PATH, a token-shaped line commits, as on a machine without it" {
   git -C "${repo:?}" checkout -q -b feat/T1-thing
   stage_token config.txt
-  without_gitleaks
+  without_command gitleaks
   run -127 gitleaks
   commit -0
   assert_equal "$stderr" ""
@@ -257,7 +249,7 @@ pre-commit: refused: gitleaks stopped with status 126 before judging the staged 
 
 @test "a merge commit that stops for nothing meets the gitleaks check too" {
   stub_command gitleaks
-  stub_reply gitleaks "Finding: token = REDACTED" 1
+  stub_reply gitleaks "Finding: token = REDACTED" 3
   git -C "${repo:?}" checkout -q -b feat/T1-a
   stage bin/team-open
   git -C "${repo:?}" -c core.hooksPath= commit -q -m "chore: a"
@@ -275,9 +267,15 @@ stage_text() {
   git -C "${repo:?}" add -- "$1"
 }
 
-# What each of the tests' two static checks refuses with, ahead of its own lines.
+# What each of the tests' static checks refuses with, ahead of its own lines.
 UNGUARDED="refused: a test hands git or rm -r a path variable that may be empty; tests/guard-paths <file> rewrites it:"
 UNBOUND="refused: a test may kill a process it did not start:"
+UNNEGATED="refused: a test has a ! command errexit ignores:"
+UNBOUNDED="refused: a test's polling loop has no deadline:"
+OWN_EXECUTABLE="refused: a test makes an executable of its own:"
+EXECUTABLE_FIX='a test makes its own executable, which macOS assesses on its first run (tests/README.md, macOS); link a shared one (shared, stub_command or copy_bin in tests/helpers/common.bash)'
+WAIT_FIX='a until loop that sleeps has no deadline, so a wait that never ends hangs until the test'"'"'s time limit (none in a bats run by hand); bound it, as "until <cond> || ((++tries > <n>)); do sleep <s>; done", and fail after it naming what it waited for'
+NEGATION_FIX='errexit ignores a ! command whose status nothing reads, so the test cannot fail on it; write "! <cmd> || return 1" (saying on stderr what failed), "run ! <cmd>", or make it the block'"'"'s last command'
 
 @test "a staged test that hands git an unguarded path variable is refused by file and line" {
   git -C "${repo:?}" checkout -q -b feat/T1-thing
@@ -301,6 +299,81 @@ EOF
   commit -1
   assert_equal "$stderr" "pre-commit: $UNBOUND
   tests/helpers/stop.bash:2: pkill -f server: bound by neither its owner (-u or -U) nor the test's own temporary directory (\$BATS_TEST_TMPDIR or \$BATS_FILE_TMPDIR in a word of its pipeline), and its pids may reach the kill at tests/helpers/stop.bash:2"
+}
+
+@test "a staged test with a ! command errexit ignores is refused by file and line, and one that reads it commits" {
+  git -C "${repo:?}" checkout -q -b feat/T1-thing
+  stage_text tests/a.bats <<'EOF'
+asserts_nothing() {
+  ! grep -q x file
+  true
+}
+EOF
+  commit -1
+  assert_equal "$stderr" "pre-commit: $UNNEGATED
+  tests/a.bats:2: ! grep -q: $NEGATION_FIX"
+  stage_text tests/a.bats <<'EOF'
+asserts() {
+  ! grep -q x file || return 1
+  if ! grep -q y file; then :; fi
+  run ! grep -q z file
+  ! grep -q w file
+}
+EOF
+  commit -0
+}
+
+@test "a staged test with a polling loop that has no deadline is refused by file and line, and one that bounds it commits" {
+  git -C "${repo:?}" checkout -q -b feat/T1-thing
+  stage_text tests/a.bats <<'EOF'
+waits() {
+  until [[ -e "$1" ]]; do sleep 0.1; done
+}
+EOF
+  commit -1
+  assert_equal "$stderr" "pre-commit: $UNBOUNDED
+  tests/a.bats:2: $WAIT_FIX"
+  stage_text tests/a.bats <<'EOF'
+waits() {
+  local tries=0
+  until [[ -e "$1" ]] || ((++tries > 300)); do sleep 0.1; done
+  [[ -e "$1" ]] || { echo "$1 never appeared" >&2; return 1; }
+}
+EOF
+  commit -0
+}
+
+@test "a staged test that makes an executable of its own is refused by file and line, and a moved or renamed one commits" {
+  git -C "${repo:?}" checkout -q -b feat/T1-thing
+  stage_text tests/a.bats <<'EOF'
+helper() {
+  chmod +x "$stub"
+}
+EOF
+  git -C "${repo:?}" commit -q --no-verify -m "chore: an old executable"
+  # A new line that makes one is refused, as the index holds it and not the working tree.
+  stage_text tests/b.bats <<'EOF'
+make() {
+  chmod +x "$stub"
+}
+EOF
+  echo changed >>"$repo/tests/b.bats"
+  commit -1
+  assert_equal "$stderr" "pre-commit: $OWN_EXECUTABLE
+  tests/b.bats:2: chmod: $EXECUTABLE_FIX"
+  # The same function moved to another file, its name unchanged: a move, which commits.
+  stage_text tests/a.bats <<'EOF'
+true
+EOF
+  stage_text tests/b.bats <<'EOF'
+helper() {
+  chmod +x "$stub"
+}
+EOF
+  commit -0
+  # A renamed file adds no line.
+  git -C "${repo:?}" mv tests/b.bats tests/c.bats
+  commit -0
 }
 
 @test "a commit that breaks both rules is told of both at once" {
@@ -397,7 +470,7 @@ EOF
   commit -0
 }
 
-@test "a checkout without the two checks commits a test they would refuse" {
+@test "a checkout without the checks commits a test they would refuse" {
   git -C "${repo:?}" config --unset core.hooksPath
   cp -R "$REPO_ROOT/bin" "$repo/bin"
   git -C "${repo:?}" add bin
@@ -424,6 +497,60 @@ EOF
   run -1 --separate-stderr git -C "${repo:?}" merge -q --no-ff --no-edit side
   assert_contains "$stderr" "pre-merge-commit: $UNGUARDED
   tests/a.bash:1: git -C \"\$dir\" status"
+}
+
+@test "a commit with no staged test makes no temporary file, whatever TMPDIR names" {
+  git -C "${repo:?}" checkout -q -b feat/T1-thing
+  stage src/a.txt
+  TMPDIR=$BATS_TEST_TMPDIR/no-such-dir commit -0
+  assert_equal "$stderr" ""
+}
+
+@test "a staged test no check can read is refused by both, naming each stop and no finding" {
+  git -C "${repo:?}" checkout -q -b feat/T1-thing
+  printf '\xff\xfe not utf-8\n' | stage_text tests/a.bash
+  commit -1
+  assert_contains "$stderr" $'\npre-commit: refused: guard-paths stopped with status 1 before judging the staged tests\n'
+  assert_contains "$stderr" $'\npre-commit: refused: bound-kills stopped with status 1 before judging the staged tests'
+  assert_contains "$stderr" $'\npre-commit: refused: bare-negations stopped with status 1 before judging the staged tests'
+  assert_contains "$stderr" $'\npre-commit: refused: bounded-waits stopped with status 1 before judging the staged tests'
+  [[ $stderr != *"$UNGUARDED"* && $stderr != *"$UNBOUND"* && $stderr != *"$UNNEGATED"* && $stderr != *"$UNBOUNDED"* ]]
+}
+
+@test "a staged test whose executables check stops is told so, with no finding" {
+  local check
+  git -C "${repo:?}" checkout -q -b feat/T1-thing
+  copy_bin "$repo/bin"
+  mkdir "$repo/tests"
+  for check in guard-paths bound-kills bare-negations bounded-waits; do
+    ln -s "$REPO_ROOT/tests/$check" "$repo/tests/$check"
+  done
+  ln -s "$REPO_ROOT/tests/helpers" "$repo/tests/helpers"
+  ln -s "$(shared test-executables-stops <<<$'#!/bin/sh\nexit 2')" "$repo/tests/test-executables"
+  git -C "${repo:?}" config core.hooksPath bin/hooks/git
+  stage_text tests/a.bash <<'EOF'
+true
+EOF
+  commit -1
+  assert_equal "$stderr" "pre-commit: refused: test-executables stopped with status 2 before judging the staged tests"
+}
+
+@test "a staged dangling symlink under tests/ commits" {
+  git -C "${repo:?}" checkout -q -b feat/T1-thing
+  mkdir "$repo/tests"
+  ln -s nowhere "$repo/tests/link.sh"
+  git -C "${repo:?}" add tests/link.sh
+  commit -0
+}
+
+@test "a staged test whose path holds a space is refused by its whole path and line" {
+  git -C "${repo:?}" checkout -q -b feat/T1-thing
+  stage_text "tests/a b.bash" <<'EOT'
+git -C "$dir" status
+EOT
+  commit -1
+  assert_equal "$stderr" "pre-commit: $UNGUARDED
+  tests/a b.bash:1: git -C \"\$dir\" status"
 }
 
 # A team of the test's own, as TEAM_CLI: it appends its arguments as a line to
@@ -481,7 +608,7 @@ EOF
 @test "a commit that stages none of the doc's paths does not run team check" {
   git -C "${repo:?}" checkout -q -b feat/T1-thing
   team_stub 1 <<<'docs/rust-core.md:1: doc.steps: refused'
-  stage bin/team-open docs/other.md crates/team-model/src/lib.rs
+  stage bin/team-open docs/other.md crates/team-model/Cargo.toml
   commit -0
   assert_equal "$stderr" ""
   [[ ! -e $BATS_TEST_TMPDIR/team-ran ]]
@@ -533,4 +660,100 @@ EOF
   git -C "${repo:?}" checkout -q feat/T1-thing
   run -1 --separate-stderr git -C "${repo:?}" merge -q --no-ff --no-edit side
   assert_contains "$stderr" "pre-merge-commit: $DOC_REFUSAL"
+}
+
+# The Rust tree's two checks: comment-check check and cargo fmt --all --check, each a stub that logs
+# its call and answers as stub_reply says, unless a test installs the real ones.
+rust_stubs() {
+  stub_command comment-check cargo
+  stub_reply comment-check "" 0
+  stub_reply cargo "" 0
+}
+
+RUST_REFUSAL="refused: comment-check check fails:"
+
+@test "a commit that stages a Rust file runs both checks and passes with them" {
+  git -C "${repo:?}" checkout -q -b feat/T1-thing
+  rust_stubs
+  stage crates/a/src/lib.rs
+  commit -0
+  assert_equal "$stderr" ""
+  assert_equal "$(stub_calls comment-check)" '["check"]'
+  assert_equal "$(stub_calls cargo)" '["fmt","--all","--check"]'
+}
+
+@test "a failing comment checker or cargo fmt refuses the commit with its lines, and both are told at once" {
+  git -C "${repo:?}" checkout -q -b feat/T1-thing
+  rust_stubs
+  stage crates/a/src/lib.rs
+  stub_reply comment-check "crates/a/src/lib.rs: 3 comment lines, 0 allowed" 1
+  commit -1
+  assert_equal "$stderr" "pre-commit: $RUST_REFUSAL
+  crates/a/src/lib.rs: 3 comment lines, 0 allowed"
+  stub_reply comment-check "" 0
+  stub_reply cargo "Diff in crates/a/src/lib.rs:1:" 1
+  commit -1
+  assert_equal "$stderr" "pre-commit: refused: cargo fmt --all --check fails:
+  Diff in crates/a/src/lib.rs:1:"
+  stub_reply comment-check "comments" 1
+  commit -1
+  assert_contains "$stderr" "pre-commit: $RUST_REFUSAL
+  comments"
+  assert_contains "$stderr" "pre-commit: refused: cargo fmt --all --check fails:"
+  stub_reply comment-check "" 0
+  stub_reply cargo "" 0
+  commit -0
+}
+
+@test "the comment checker's own settings and a Rust file anywhere stage the checks; no other path does" {
+  git -C "${repo:?}" checkout -q -b feat/T1-thing
+  rust_stubs
+  stage bin/team-open docs/other.md crates/a/Cargo.toml src/rust.txt "a dir/lib.rs.md"
+  commit -0
+  assert_equal "$stderr" ""
+  assert_equal "$(stub_calls comment-check)$(stub_calls cargo)" ""
+  stage comment-check.toml
+  commit -0
+  assert_equal "$(stub_calls comment-check)" '["check"]'
+  stage comment-check-baseline.json
+  commit -0
+  assert_equal "$(stub_calls comment-check | wc -l)" 2
+  stage "a dir/lib.rs"
+  commit -0
+  assert_equal "$(stub_calls cargo | wc -l)" 3
+  # A deleted Rust file is no staged Rust.
+  git -C "${repo:?}" rm -q "a dir/lib.rs"
+  commit -0
+  assert_equal "$(stub_calls cargo | wc -l)" 3
+}
+
+@test "with no comment-check or no cargo on PATH, that check is skipped with a line on stderr and the commit goes through" {
+  git -C "${repo:?}" checkout -q -b feat/T1-thing
+  rust_stubs
+  without_command comment-check
+  stage crates/a/src/lib.rs
+  commit -0
+  assert_equal "$stderr" "pre-commit: skipped comment-check check, which CI's rust job runs: no comment-check on PATH"
+  assert_equal "$(stub_calls cargo)" '["fmt","--all","--check"]'
+  stub_reply cargo "" 0
+  without_command cargo
+  stage crates/a/src/lib.rs
+  commit -0
+  assert_contains "$stderr" "pre-commit: skipped cargo fmt --all --check, which CI's rust job runs: no cargo on PATH"
+}
+
+@test "a staged Rust file sorting first among thousands of paths still runs both checks" {
+  git -C "${repo:?}" checkout -q -b feat/T1-thing
+  rust_stubs
+  local dir=$repo/bulk i
+  mkdir -p "$dir"
+  for i in $(seq 3000); do
+    : >"$dir/a-path-of-more-than-forty-characters-number-$i"
+  done
+  : >"$repo/a.rs"
+  git -C "${repo:?}" add -A -- bulk a.rs
+  commit -0
+  assert_equal "$stderr" ""
+  assert_equal "$(stub_calls comment-check)" '["check"]'
+  assert_equal "$(stub_calls cargo)" '["fmt","--all","--check"]'
 }

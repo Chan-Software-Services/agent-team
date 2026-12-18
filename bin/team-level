@@ -14,14 +14,17 @@
 #          cores, and what bounds each: the share, or what the other programs leave), what the
 #          team's live work uses and reserves, split as team-capacity status --json splits it,
 #          and the last change, who made it and when. With no reading of the last 10 minutes it
-#          first takes one (team-capacity status), unless --stored. With --json one object:
+#          first takes one (team-capacity status), unless --stored. The use line reads "the team
+#          uses 5.0 GiB, 1.0 GiB of it in swap, and 2.5 cores (the reading at 10:00)": a
+#          team processes' swap counts as use, and the swap part is always said.
+#          With --json one object:
 #          {schema: "team-level/1", machine, mode, level, share, says (the acknowledgement's
 #          words), budget: {memory_bytes (null with no reading), cores, bound_by: {memory,
 #          cores}, each "share" or "others"}, reserved_bytes,
 #          reserved_split ({sessions_use, spike_allowance, admissions, stacks, heavy_runs, gates},
 #          the bytes of each part team-capacity status --json splits what is reserved into),
 #          reserved (each item team-capacity status --json reserves: {part, kind, task, name,
-#          estimate_bytes, use_bytes, bytes}), use: {memory_bytes, cores}, reading ({at, total,
+#          estimate_bytes, use_bytes, bytes}), use: {memory_bytes (the team's RAM plus its swap), swap_bytes (the swap part), cores}, reading ({at, total,
 #          others_memory, cpus, others_cores} of the newest reading, null with none), settings
 #          (capacity.json's, with its defaults), cpus (the machine's cores), last_change (the
 #          last record, or null)}.
@@ -185,13 +188,13 @@ state() {
   jq -r "$1" "$work/state.json"
 }
 
-# The slice's use, its cgroup's working set (bin/lib/working-set.awk) in bytes, or null when it
-# cannot be read.
+# The slice's use, its cgroup's working set (bin/lib/working-set.awk's second field) in bytes, or
+# null when it cannot be read; its swap (the third) is left out, since the limits it sets are RAM's.
 slice_use() {
   local out
   out=$(printf 'slice\t%s\n' "$(systemctl --user show -P ControlGroup "$SLICE" 2>/dev/null || true)" |
     awk -F '\t' -v root="${TEAM_CGROUP_ROOT:-}" -f "$TEAM_LIB/working-set.awk")
-  out=${out#*$'\t'}
+  IFS=$'\t' read -r _ out _ <<<"$out" || true
   if [[ $out =~ ^[0-9]+$ ]]; then echo "$out"; else echo null; fi
 }
 

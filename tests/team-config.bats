@@ -9,6 +9,8 @@ load helpers/common
 setup() {
   sandbox
   make_team_home >/dev/null
+  # The code checkout is the test's own, so what the real one ships under claude/ never joins a test.
+  code_checkout
   shared=$TEAM_HOME/machine/claude
   mkdir -p "$shared/skills/tdd" "$shared/skills/wizard/references"
   echo "Never use the em dash." >"$shared/CLAUDE.md"
@@ -391,4 +393,109 @@ skill deploy local only"
   run_bin -2 team-config apply --full
   run_bin -2 team-config push
   run_bin -2 team-config own --full
+}
+
+# The code checkout of the test ships the agent consultant, with a model and an effort to fill in,
+# and the skill consult; models.toml names the consultant's model and effort.
+ship_consultant() {
+  mkdir -p "$CODE_CHECKOUT/claude/agents" "$CODE_CHECKOUT/claude/skills/consult/references"
+  printf '%s\n' '---' 'name: consultant' 'model: @MODEL@' 'effort: @EFFORT@' '---' \
+    'Read @TEAM_CODE@/sops/consult.md & answer.' >"$CODE_CHECKOUT/claude/agents/consultant.md"
+  printf '%s\n' '---' 'name: consult' '---' >"$CODE_CHECKOUT/claude/skills/consult/SKILL.md"
+  echo "How to ask." >"$CODE_CHECKOUT/claude/skills/consult/references/ask.md"
+  printf '%s\n' '"default" = { model = "opus", effort = "high" }' \
+    '"consultant" = { model = "sonnet", effort = "xhigh" }' >"$TEAM_HOME/models.toml"
+}
+
+@test "apply installs the code's agent with its model, effort and the code checkout filled in, and its skill as is" {
+  ship_consultant
+  run_bin -1 team-config diff
+  assert_equal "$output" "skill consult missing
+agent consultant missing"
+  run_bin -0 team-config apply
+  assert_equal "$output" "installed skill consult
+installed agent consultant"
+  assert_equal "$(cat "$HOME/.claude/agents/consultant.md")" "---
+name: consultant
+model: sonnet
+effort: xhigh
+---
+Read $CODE_CHECKOUT/sops/consult.md & answer."
+  diff -r "$CODE_CHECKOUT/claude/skills/consult" "$HOME/.claude/skills/consult"
+  run_bin -0 team-config diff
+  assert_equal "$output" ""
+  run_bin -0 team-config apply
+  assert_equal "$output" "nothing to apply"
+  assert_equal "$(backups)" ""
+}
+
+@test "apply drops the effort: line of an agent whose effort is default, and keeps one in the body" {
+  ship_consultant
+  printf '%s\n' '"default" = { model = "opus" }' >"$TEAM_HOME/models.toml"
+  printf 'effort: kept in the body\n' >>"$CODE_CHECKOUT/claude/agents/consultant.md"
+  run_bin -0 team-config apply
+  assert_equal "$(cat "$HOME/.claude/agents/consultant.md")" "---
+name: consultant
+model: opus
+---
+Read $CODE_CHECKOUT/sops/consult.md & answer.
+effort: kept in the body"
+}
+
+@test "apply refuses an agent whose model is none or default, installs the rest and exits 1" {
+  ship_consultant
+  echo '"default" = { effort = "high" }' >"$TEAM_HOME/models.toml"
+  run_bin -1 --separate-stderr team-config diff
+  assert_equal "$output" "skill consult missing
+agent consultant no model"
+  run_bin -1 --separate-stderr team-config apply
+  assert_equal "$output" "installed skill consult"
+  assert_equal "$stderr" "team-config: agent consultant: models.toml names no model for consultant"
+  [[ ! -e $HOME/.claude/agents/consultant.md ]]
+}
+
+@test "diff names a changed agent and a changed skill of the code, with --full's unified diff of the rendered file" {
+  ship_consultant
+  run_bin -0 team-config apply
+  echo "Changed here." >>"$HOME/.claude/agents/consultant.md"
+  echo "Changed here." >>"$HOME/.claude/skills/consult/references/ask.md"
+  run_bin -1 team-config diff
+  assert_equal "$output" "skill consult differs
+agent consultant differs"
+  run_bin -1 team-config diff --full
+  assert_contains "$output" "+Changed here."
+  # A change in models.toml reaches the agent at the next apply.
+  sed -i 's/"consultant" = .*/"consultant" = { model = "haiku", effort = "low" }/' "$TEAM_HOME/models.toml"
+  run_bin -1 team-config diff
+  assert_contains "$output" "agent consultant differs"
+  run_bin -0 team-config apply
+  assert_contains "$(cat "$HOME/.claude/agents/consultant.md")" "model: haiku"
+  assert_equal "$(backups | wc -l)" "1"
+  assert_contains "$(cat "$(backups)/agents/consultant.md")" "Changed here."
+}
+
+@test "diff names a skill of machine/claude/skills/ that the code also ships, and capture copies no code item" {
+  ship_consultant
+  run_bin -0 team-config apply
+  mkdir -p "$shared/skills/consult"
+  echo "Old." >"$shared/skills/consult/SKILL.md"
+  run_bin -1 team-config diff
+  assert_equal "$output" "skill consult is the code's: remove it from machine/claude/"
+  echo "Changed here." >>"$HOME/.claude/skills/consult/SKILL.md"
+  echo "Changed here." >>"$HOME/.claude/agents/consultant.md"
+  mkdir -p "$HOME/.claude/skills/retro"
+  echo "Look back." >"$HOME/.claude/skills/retro/SKILL.md"
+  run_bin -0 team-config capture
+  assert_equal "$output" "captured skill retro (new)"
+  assert_equal "$(cat "$shared/skills/consult/SKILL.md")" "Old."
+  [[ ! -e $shared/agents ]]
+}
+
+@test "an agent file is rendered whatever characters the code checkout's path holds" {
+  ship_consultant
+  mkdir -p "$BATS_TEST_TMPDIR/a&b"
+  cp -R "$CODE_CHECKOUT" "$BATS_TEST_TMPDIR/a&b/code"
+  CODE_CHECKOUT=$BATS_TEST_TMPDIR/a\&b/code
+  run_bin -0 team-config apply
+  assert_contains "$(cat "$HOME/.claude/agents/consultant.md")" "Read $CODE_CHECKOUT/sops/consult.md & answer."
 }

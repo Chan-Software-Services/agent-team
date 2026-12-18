@@ -19,6 +19,9 @@
 # when the file is absent), which claude agents --json --all lists as done. Before it, each
 # treehouse project's lease is rehearsed on a fake pool (helpers/treehouse); the registry has no
 # treehouse project unless a test adds one.
+# The context form also fails a role whose first reply listed no consultant agent or no consult skill
+# ("FAIL <role>: the consultant agent was not listed", "... the consult skill was not listed"), from the
+# agent_listing_delta and skill_listing lines of tests/fixtures/load-check-context/<role>.jsonl.
 
 load helpers/common
 load helpers/load-check
@@ -192,10 +195,33 @@ team_lines() {
   chmod +x "$BATS_TEST_TMPDIR/git-log/git"
   PATH=$BATS_TEST_TMPDIR/git-log:$PATH run_bin -0 team-load-check
   assert_equal "${lines[-1]}" PASS
-  # team-worker's launch reads, at the least, and the autoMode check's settings of the code project.
+  # The first line proves team-worker's launch ran git in the worktree, so the last has calls to
+  # hold; the second proves the autoMode check found the worktree's project, since claude ran under
+  # that project's settings, so a lookup that went through git would be among the calls the last
+  # line holds.
   grep -F -- "-C $wt " "$BATS_TEST_TMPDIR/git-log/calls" | grep -qF ' fetch '
-  [[ -f $TEAM_HOME/tasks/T0/settings.planner.code.json ]]
+  stub_calls claude | grep -qF "settings.planner.code.json\",\"auto-mode\""
   assert_equal "$(grep -F -- "-C $wt " "$BATS_TEST_TMPDIR/git-log/calls" | grep -vF "$code/.git/worktrees/1|-C $wt " || true)" ""
+}
+
+@test "every git call the ops load check makes in its worktree takes its git directory from the repository's record" {
+  ops_setup
+  # A FAIL of another project's is what makes the run look up the project its worktree is in, to
+  # tell it from that one's own.
+  doctor_results FAIL 'branches site'
+  local real
+  real=$(command -v git)
+  mkdir "$BATS_TEST_TMPDIR/git-log"
+  printf '#!/bin/sh\nprintf "%%s|%%s\\n" "${GIT_DIR-}" "$*" >>"%s"\nexec "%s" "$@"\n' \
+    "$BATS_TEST_TMPDIR/git-log/calls" "$real" >"$BATS_TEST_TMPDIR/git-log/git"
+  chmod +x "$BATS_TEST_TMPDIR/git-log/git"
+  PATH=$BATS_TEST_TMPDIR/git-log:$PATH run_bin -0 team-load-check --role ops --worktree "$wt" --request "$(ops_request "$OPS_COORDINATOR")" --toolkit prod-read
+  assert_equal "${lines[-1]}" PASS
+  # The first line proves the run called git in the worktree, so the second has calls to hold;
+  # it fails if any of them reads through the .git file, as a lookup of the worktree's project
+  # through git would.
+  grep -qF -- "-C $wt " "$BATS_TEST_TMPDIR/git-log/calls"
+  assert_equal "$(grep -F -- "-C $wt " "$BATS_TEST_TMPDIR/git-log/calls" | grep -vF "$HOME/projects/proj/.git/worktrees/proj-1|-C $wt " || true)" ""
 }
 
 @test "an effective autoMode that lacks a team line, or no config at all, fails the check" {
@@ -1818,6 +1844,7 @@ read_calls() {
 # exists) and makes its job tmp, and fails when $STUB_FIXTURES/fail-<role> exists; claude agents lists each until claude rm,
 # 'idle', or 'gone' with $STUB_FIXTURES/gone-<role>; claude mcp list, which claude-assistant runs,
 # lists no server.
+# Each fixture lists the consultant agent (an agent_listing_delta) and the consult skill before its first reply.
 
 # context_setup: the stub for the context form
 context_setup() {
@@ -1882,9 +1909,9 @@ own_context_fixtures() {
   run_bin -0 team-load-check --context
   assert_equal "${lines[0]}" "PASS machine: named"
   assert_contains "$output" "role      context  skills  deferred tools  MCP servers
-planner     42006       3               4            1
-builder     51004       5               4            2
-reviewer    45003       2               3            1"
+planner     42006       4               4            1
+builder     51004       6               4            2
+reviewer    45003       3               3            1"
   assert_equal "${lines[-1]}" PASS
   local role
   for role in planner builder reviewer; do
@@ -1910,7 +1937,7 @@ reviewer    45003       2               3            1"
 @test "the context form measures one role with --role, and refuses ops" {
   context_setup
   run_bin -0 team-load-check --context --role reviewer
-  assert_contains "$output" "reviewer    45003       2               3            1"
+  assert_contains "$output" "reviewer    45003       3               3            1"
   [[ $output != *planner* ]]
   [[ ! -e $BATS_TEST_TMPDIR/launch-planner ]]
 
@@ -1928,7 +1955,7 @@ reviewer    45003       2               3            1"
   run_bin -0 team-load-check --context --role assistant
   assert_contains "$output" "load check: assistant 4d4d4d4d started"
   assert_contains "$output" "role       context  skills  deferred tools  MCP servers
-assistant    39005       4               5            0"
+assistant    39005       5               5            0"
   # Bypass mode has no autoMode to read.
   assert_contains "$output" "load check: the assistant runs in bypass mode, so it has no effective autoMode to check"
   [[ ! -e $BATS_TEST_TMPDIR/automode-cwd ]]
@@ -1960,7 +1987,7 @@ assistant    39005       4               5            0"
   run_bin -0 team-load-check --context --role topic
   assert_contains "$output" "load check: topic 5e5e5e5e started"
   assert_contains "$output" "role      context  skills  deferred tools  MCP servers
-topic       38007       2               3            0"
+topic       38007       3               3            0"
   assert_equal "$(cat "$BATS_TEST_TMPDIR/launch-topic")" "$(printf '%s\n' "$wt" 'Reply with OK and nothing else.')"
   # team-worker's launch: the session T0-topic, under the settings it generated from settings/topic.json.
   assert_contains "$(cat "$BATS_TEST_TMPDIR/argv-topic")" "T0-topic"
@@ -1990,7 +2017,7 @@ topic       38007       2               3            0"
   echo '{"type":"attachment","attachment":{"type":"deferred_tools_delta","addedNames":["mcp__served__look","mcp__spare__look"],"removedNames":[]}}' \
     >>"$fixtures/reviewer.jsonl"
   run_bin -1 team-load-check --context --toolkit served
-  assert_contains "$output" "builder     51004       5               6            4"
+  assert_contains "$output" "builder     51004       6               6            4"
   assert_contains "$output" "FAIL planner: toolkit served brought no tools from its MCP server served"
   assert_contains "$output" "FAIL planner: toolkit served brought no tools from its MCP server spare"
   assert_contains "$output" "FAIL reviewer: toolkit served brought no tools from its MCP server served"
@@ -2022,6 +2049,33 @@ topic       38007       2               3            0"
   assert_equal "${lines[-1]}" "load check FAILED"
   assert_equal "$(stub_calls claude | jq -r 'select(.[0] == "rm") | .[1]')" "$(printf '%s\n' 1a1a1a1a 2b2b2b2b 3c3c3c3c)"
   left_nothing
+}
+
+@test "in the context form, a role whose first reply listed no consultant agent or no consult skill fails, naming what is missing" {
+  context_setup
+  own_context_fixtures
+  local fixtures=$BATS_TEST_TMPDIR/context-fixtures
+  # The builder lists no consultant, the reviewer no consult skill, the planner neither before its
+  # first reply; the planner's later listing of both does not count.
+  sed -i '/agent_listing_delta/d' "$fixtures/builder.jsonl" "$fixtures/planner.jsonl"
+  sed -i 's/,"consult"\]/]/' "$fixtures/reviewer.jsonl" "$fixtures/planner.jsonl"
+  echo '{"type":"attachment","attachment":{"type":"agent_listing_delta","addedTypes":["consultant"]}}' >>"$fixtures/planner.jsonl"
+  echo '{"type":"attachment","attachment":{"type":"skill_listing","skillCount":1,"names":["consult"]}}' >>"$fixtures/planner.jsonl"
+  run_bin -1 team-load-check --context
+  assert_contains "$output" "FAIL builder: the consultant agent was not listed"
+  assert_contains "$output" "FAIL reviewer: the consult skill was not listed"
+  assert_contains "$output" "FAIL planner: the consultant agent was not listed"
+  assert_contains "$output" "FAIL planner: the consult skill was not listed"
+  [[ $output != *"FAIL builder: the consult skill"* && $output != *"FAIL reviewer: the consultant"* ]]
+  [[ $output != *"FAIL assistant"* && $output != *"FAIL topic"* ]]
+  assert_equal "${lines[-1]}" "load check FAILED"
+
+  # Every role listing both passes.
+  rm "$STUB_FIXTURES"/launched-* "$STUB_FIXTURES"/removed-*
+  CONTEXT_FIXTURES=$BATS_TEST_DIRNAME/fixtures/load-check-context
+  run_bin -0 team-load-check --context
+  [[ $output != *"was not listed"* ]]
+  assert_equal "${lines[-1]}" PASS
 }
 
 @test "a launch that fails midway in the context form still removes the sessions already started" {
@@ -2144,7 +2198,7 @@ pr_checkout() {
   run_bin -0 --separate-stderr team-load-check --context
   assert_equal "${lines[1]}" "FAIL gate-agent: broken; fix: repair it"
   assert_contains "$output" "role      context  skills  deferred tools  MCP servers
-planner     42006       3               4            1"
+planner     42006       4               4            1"
   assert_equal "$stderr" "$(going_on gate-agent)"
   assert_equal "${lines[-1]}" PASS
 }

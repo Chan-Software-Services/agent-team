@@ -20,7 +20,7 @@ declare -gA FORMAT=(
   [chrome-devtools-axi]='%s'
   [chrome-devtools-mcp]='%s'
   [lavish-axi]='%s'
-  [opencode]='%s'
+  [opencode]='opencode v%s'
   [bun]='%s'
   [treehouse]='v%s'
   [comment-check]='comment-check %s'
@@ -144,7 +144,7 @@ EOF
   printf '%s\n' 'agent: opencode' 'agent_path_override:' "  opencode: $HOME/.no-mistakes/bin/opencode-gate" \
     'log_level: info' >"$HOME/.no-mistakes/config.yaml"
   # opencode's run, which the gate-agent line's probe makes through that wrapper: the fake of
-  # helpers/fake-opencode.mjs, which runs the wrapper's plugins as opencode 1 does.
+  # helpers/fake-opencode.mjs, which runs the wrapper's plugins as OpenCode 2 does.
   tool_stub opencode
   printf '[[ ${1:-} != run ]] || exec node %q "$@"\n' "$REPO_ROOT/tests/helpers/fake-opencode.mjs" >"$TOOL_ANSWERS/opencode.wrap.sh"
 
@@ -293,7 +293,8 @@ else
   echo "repo not initialized (run 'no-mistakes init' first)"
 fi
 EOF
-  "$REPO_ROOT/bin/team-config" apply >/dev/null
+  # From the test's own code checkout when it has one, so the code's real claude/ files are not installed here.
+  "${CODE_CHECKOUT:-$REPO_ROOT}/bin/team-config" apply >/dev/null
   # /tmp, under the sandbox's system root: a tmpfs, a tenth full.
   mkdir -p "$TEAM_SYSTEM_ROOT/tmp"
   export TEAM_TMP_DF=$BATS_TEST_TMPDIR/tmp-df
@@ -524,7 +525,8 @@ tools_at() {
   done <<<"$rows"
 }
 
-# The sandbox runs as macOS (as_macos), with the heartbeat's LaunchAgents enabled.
+# The sandbox runs as macOS (as_macos), with the heartbeat enabled (team-timers enable: teamd's
+# service and agent-team.caffeinate).
 on_macos() {
   as_macos
   echo arm64 >"$STUB_FIXTURES/uname-m.out"
@@ -676,6 +678,8 @@ installed_from() {
   shift
   [[ $(cat "$STUB_FIXTURES/uname.out" 2>/dev/null) != Darwin ]] || os=macos
   while IFS=$'\t' read -r name _ _ source; do
+    # A move from another package (npm uninstall -g <old> && npm install -g <new>) is its install.
+    [[ $source != 'npm uninstall -g '* ]] || source=${source#* && }
     [[ $source == "$prefix"* ]] || continue
     all=1
     for pkg in ${source#"$prefix"}; do among "$pkg" "$@" || all=0; done

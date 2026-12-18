@@ -51,7 +51,8 @@ COSTS='' ADMITTED=''
 hold() {
   "$REPO_ROOT/bin/team-heavy" run --label "$1" -- bash -c '
     touch "$0/held"
-    until [[ -e $0/release ]]; do sleep 0.1; done
+    for _ in {1..600}; do [[ -e $0/release ]] && break; sleep 0.1; done
+    [[ -e $0/release ]] || { echo "hold: $0/release never appeared" >&2; exit 1; }
     echo "$1" >>"$0/order"' "$BATS_TEST_TMPDIR" "$1" >/dev/null 2>&1 3>&- &
   started
   wait_for "$BATS_TEST_TMPDIR/held"
@@ -232,6 +233,8 @@ fake_scopes() {
     mkdir -p "$dir"
     echo $((bytes + cache)) >"$dir/memory.current"
     printf 'anon %d\nfile %d\nshmem 0\n' "$bytes" "$cache" >"$dir/memory.stat"
+    # With SCOPE_SWAP set, each scope's cgroup also holds that much swap.
+    [[ -z ${SCOPE_SWAP:-} ]] || echo "$SCOPE_SWAP" >"$dir/memory.swap.current"
   done
   stub_script systemctl <<SH
 case \$2 in
@@ -313,7 +316,7 @@ costs() {
   assert_equal "$(costs | sed -n 3p)" '["heavy:true",3221225472,12.5]'
   run_bin -0 team-heavy status
   assert_equal "$output" free
-  assert_equal "$(jq -r .measure "$COSTS" | sort -u)" working_set
+  assert_equal "$(jq -r .measure "$COSTS" | sort -u)" footprint
 }
 
 @test "on Linux a run's peak is the highest working set its scope's samples saw, not its last" {
@@ -324,6 +327,16 @@ costs() {
     bash -c 'for ((i = 0; i < 200; i++)); do [[ -e $0 ]] && exit 0; sleep 0.1; done; exit 1' "$BATS_TEST_TMPDIR/looked"
   assert_equal "$stderr" ""
   assert_equal "$(costs)" '["heavy:tests-run",5368709120,1]'
+}
+
+@test "on Linux a run's peak counts its scope's swap with its working set" {
+  # The scope holds 3 GiB in use and 2 GiB swapped out: the run cost 5 GiB, not 3.
+  SCOPE_SWAP=2147483648 fake_scopes 3221225472 1000000000
+  run_bin -0 --separate-stderr team-heavy run --kind tests-run -- \
+    bash -c 'for ((i = 0; i < 200; i++)); do [[ -e $0 ]] && exit 0; sleep 0.1; done; exit 1' "$BATS_TEST_TMPDIR/looked"
+  assert_equal "$stderr" ""
+  assert_equal "$(costs)" '["heavy:tests-run",5368709120,1]'
+  assert_equal "$(jq -r .measure "$COSTS")" footprint
 }
 
 @test "on Linux a look still reading when the run ends keeps its sample" {
@@ -425,7 +438,7 @@ stoppable() {
     AGENT_TEAM_TASK=$1 "$REPO_ROOT/bin/team-heavy" run --label "suite of $1" -- bash -c "$trap"'
       sleep 300 & echo $! >"$0/child"
       echo $$ >"$0/cmd"
-      while :; do sleep 0.1; done' "$BATS_TEST_TMPDIR" >/dev/null 2>"$BATS_TEST_TMPDIR/run.err" 3>&- || rc=$?
+      for _ in {1..6000}; do sleep 0.1; done' "$BATS_TEST_TMPDIR" >/dev/null 2>"$BATS_TEST_TMPDIR/run.err" 3>&- || rc=$?
     echo "$rc" >"$BATS_TEST_TMPDIR/run.rc"
   ) 3>&- &
   started
@@ -600,6 +613,7 @@ SH
     sleep 30 & echo "$$ $!" >"$0/pids.part" && mv "$0/pids.part" "$0/pids"
     wait' "$BATS_TEST_TMPDIR" >/dev/null 2>"$BATS_TEST_TMPDIR/run.err" 3>&- &
   pid=$!
+  started
   set +m
   wait_for "$BATS_TEST_TMPDIR/pids"
   for ((i = 0; i < 50; i++)); do

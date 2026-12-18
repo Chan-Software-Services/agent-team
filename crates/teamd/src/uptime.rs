@@ -907,13 +907,7 @@ async fn round(shared: &Arc<Shared>) -> Result<UptimeRunAnswer, Error> {
             .map(|closed| closed_line(&closed.notice.id, closed.why, &now).to_string()),
     );
     if !logged.is_empty() {
-        match append_all(
-            shared,
-            logged,
-            &format!("notice-{SOURCE}-{}", posts::random_hex()?),
-        )
-        .await
-        {
+        match append_all(shared, logged, None).await {
             Ok(batched) => answer.push = push_due(&batched),
             Err(error) => {
                 answer
@@ -983,17 +977,7 @@ async fn act(
         .map(|key| effects::claim(&mut machine, task.as_str(), key, &now))
         .collect();
     let claimed = match claims {
-        Ok(lines) => {
-            posts::claim_all(
-                shared,
-                lines,
-                &format!(
-                    "notice-{SOURCE}-claim-{}",
-                    posts::random_hex().unwrap_or_default()
-                ),
-            )
-            .await
-        }
+        Ok(lines) => posts::claim_all(shared, lines).await,
         Err(error) => Err(error),
     };
     let _acting = match claimed {
@@ -1038,16 +1022,7 @@ async fn act(
     posted.ok = ok;
     posted.message = message.map(|message| message.id().to_owned());
     posted.reason = outcome.failure;
-    match append_all(
-        shared,
-        lines,
-        &format!(
-            "notice-{SOURCE}-{}",
-            posts::random_hex().unwrap_or_default()
-        ),
-    )
-    .await
-    {
+    match append_all(shared, lines, None).await {
         Ok(batched) => (posted, push_due(&batched)),
         Err(error) => {
             posted.reason = Some(format!(

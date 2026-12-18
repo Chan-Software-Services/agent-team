@@ -19,8 +19,6 @@ pub const PROBE: &str = "probe.json";
 pub const OFFLINE: &str = "offline";
 pub const FENCE: &str = "fenced";
 
-const DAY: i64 = 86_400;
-
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct Time(i64);
 
@@ -42,80 +40,18 @@ impl Time {
 
     #[must_use]
     pub fn parse(text: &str) -> Option<Self> {
-        let bytes = text.as_bytes();
-        if bytes.len() != 20 {
-            return None;
-        }
-        let shape = bytes.iter().enumerate().all(|(at, byte)| match at {
-            4 | 7 => *byte == b'-',
-            10 => *byte == b'T',
-            13 | 16 => *byte == b':',
-            19 => *byte == b'Z',
-            _ => byte.is_ascii_digit(),
-        });
-        if !shape {
-            return None;
-        }
-        let number = |from: usize, to: usize| -> Option<i64> { text.get(from..to)?.parse().ok() };
-        let year = number(0, 4)?;
-        let month = number(5, 7)?;
-        let day = number(8, 10)?;
-        let hour = number(11, 13)?;
-        let minute = number(14, 16)?;
-        let second = number(17, 19)?;
-        let fits = (1..=12).contains(&month)
-            && (1..=31).contains(&day)
-            && hour < 24
-            && minute < 60
-            && second <= 60;
-        fits.then(|| {
-            Self(days_from_civil(year, month, day) * DAY + hour * 3600 + minute * 60 + second)
-        })
+        crate::time::utc(text).map(|time| Self(time.as_second()))
     }
 
     #[must_use]
     pub fn iso(self) -> String {
-        let (year, month, day) = civil_from_days(self.0.div_euclid(DAY));
-        let of_day = self.0.rem_euclid(DAY);
-        format!(
-            "{year:04}-{month:02}-{day:02}T{:02}:{:02}:{:02}Z",
-            of_day / 3600,
-            of_day % 3600 / 60,
-            of_day % 60
-        )
+        crate::time::whole_second(self.0).to_string()
     }
 
     #[must_use]
     pub fn clock(self, zone: &Shown) -> String {
         Timestamp::from_second(self.0).map_or_else(|_| self.iso(), |at| zone.clock(at))
     }
-}
-
-fn days_from_civil(year: i64, month: i64, day: i64) -> i64 {
-    let year = if month <= 2 { year - 1 } else { year };
-    let era = year.div_euclid(400);
-    let of_era = year - era * 400;
-    let shifted = (month + 9) % 12;
-    let of_year = (153 * shifted + 2) / 5 + day - 1;
-    let of_cycle = of_era * 365 + of_era / 4 - of_era / 100 + of_year;
-    era * 146_097 + of_cycle - 719_468
-}
-
-fn civil_from_days(days: i64) -> (i64, i64, i64) {
-    let days = days + 719_468;
-    let era = days.div_euclid(146_097);
-    let of_cycle = days - era * 146_097;
-    let of_era = (of_cycle - of_cycle / 1460 + of_cycle / 36_524 - of_cycle / 146_096) / 365;
-    let of_year = of_cycle - (365 * of_era + of_era / 4 - of_era / 100);
-    let shifted = (5 * of_year + 2) / 153;
-    let day = of_year - (153 * shifted + 2) / 5 + 1;
-    let month = if shifted < 10 {
-        shifted + 3
-    } else {
-        shifted - 9
-    };
-    let year = of_era + era * 400;
-    (if month <= 2 { year + 1 } else { year }, month, day)
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -663,6 +599,7 @@ pub enum Ask {
     AcceptLedger {
         lines: u64,
         anchor: Anchor,
+        extends: bool,
     },
 }
 
@@ -681,9 +618,11 @@ impl Ask {
 
     #[must_use]
     pub fn accept_ledger(seen: &Seen, ledger: &[u8]) -> Self {
+        let anchor = seen.lease.anchor_or_unanchored();
         Ask::AcceptLedger {
             lines: Anchor::of(ledger).lines,
-            anchor: seen.lease.anchor_or_unanchored(),
+            extends: anchor.extends(ledger),
+            anchor,
         }
     }
 
@@ -703,8 +642,17 @@ impl Ask {
                 Age(*age_minutes),
                 freshness(*stale)
             ),
-            Ask::AcceptLedger { lines, anchor } => format!(
-                "The team home's ledger has {lines} lines and does not extend the lease's anchor (line {}, head {}).\nType its line count to accept it as the team's record: ",
+            Ask::AcceptLedger {
+                lines,
+                anchor,
+                extends,
+            } => format!(
+                "The team home's ledger has {lines} lines and {} the lease's anchor (line {}, head {}).\nType its line count to accept it as the team's record: ",
+                if *extends {
+                    "extends"
+                } else {
+                    "does not extend"
+                },
                 anchor.lines,
                 short(&anchor.head)
             ),
@@ -847,8 +795,19 @@ fn fencing(seen: &Seen, result: Result<Outcome, Error>) -> Result<Outcome, Error
             let (fenced, seen) = fenced_by(seen);
             Ok(Outcome::FenceAndAsk { fenced, seen, ask })
         }
-        _ if seen.lost() => Ok(fence_of(seen)),
-        _ => result,
+        Ok(
+            Outcome::Nothing(_)
+            | Outcome::Fence { .. }
+            | Outcome::Ask(_)
+            | Outcome::FenceAndAsk { .. },
+        )
+        | Err(_) => {
+            if seen.lost() {
+                Ok(fence_of(seen))
+            } else {
+                result
+            }
+        }
     }
 }
 
@@ -1975,9 +1934,9 @@ impl FenceInput<'_> {
         };
         let record = self.record.read();
         let record_mine = record.is_some_and(|record| record.holder.as_deref() == Some(machine));
-        let lost = lease.holder.as_deref() != Some(machine)
+        let not_the_holder = lease.holder.as_deref() != Some(machine)
             || (record_mine && record.is_some_and(|record| lease.epoch > record.epoch));
-        if lost {
+        if not_the_holder {
             return Err(Block::Refuse(Reason::from(LeaseReason::LeaseRefusalLost {
                 machine: machine.to_owned(),
                 holder: lease.holder.clone().unwrap_or_else(|| "null".to_owned()),

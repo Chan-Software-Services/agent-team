@@ -34,7 +34,7 @@
 # them (macOS), and one or two scripts are never more than two checks, which the lock's wait, up to
 # hours behind a suite, would cost more than.
 #
-# Usage: tests/run [shellcheck [--changed [<base>] [--list]]|bats [--shard <k>/<n> [--list]|--changed [<base>] [--list]|--clock-ahead <days> --touched <base> [--list]]|toolkits|rust [--changed [<base>] [--list]]]
+# Usage: tests/run [shellcheck [--changed [<base>] [--list]]|bats [--shard <k>/<n> [--list]|--changed [<base>] [--list]|--clock-ahead <days> --touched <base> [--shard <k>/<n>] [--list]]|toolkits|rust [--changed [<base>] [--list]]]
 #        (default: all four)
 # With --changed, shellcheck checks only the shell scripts a change touches, in seconds, as a
 # builder does on its machine while CI checks every script: each shell script among the paths
@@ -101,12 +101,26 @@
 # times the kernel writes on files) is not run; it names each such test of the files it runs, as
 # "tests/<name>.bats: <test> # not run: tagged wall-clock", after the file lines. What the shim
 # moves and what it does not, its header says.
+# With --shard <k>/<n> after --touched <base>, --clock-ahead runs shard k of n of those files, as
+# tests/shards splits the whole list by each file's seconds in CI (TESTS_TIMINGS' file, else
+# tests/timings.tsv), checked as bats --shard checks it, as CI's future-clock job runs in as many
+# shards as its touched files need (tests/shards plan --files, which counts only those files toward
+# each shard's end of this same split); --list prints that shard's touched files, slowest first,
+# so the shards' lists together are the unsharded one, no file twice. A shard with no touched file
+# prints "clock-ahead: no bats file touched in shard <k>/<n> since <base>" and passes.
 # The rust part checks the Cargo workspace at the root in ten steps, each printed first as
 # "rust: <step>", stopping at the first that fails with "rust: <step> failed": cargo fmt --all
 # --check; cargo clippy --workspace --all-targets --locked -- -D warnings; cargo nextest run
 # --workspace --locked --no-tests=pass, with TEAM_CLI at the workspace's target/debug/team unless set, which the scripts a
 # test runs read the registry through; cargo test --doc --workspace --locked (nextest runs no doc
-# test); cargo-deny --locked --config deny.toml check, which fetches the advisory database; the
+# test); cargo-deny --locked --config deny.toml check, run --offline on the advisory database that
+# cargo-deny --locked --config deny.toml fetch db fetched first, after cargo fetch --locked has
+# taken the crates that --offline would not download; the db fetch is in up to 3 tries, each under
+# a 120 s timeout, RUST_FETCH_PAUSE seconds (10) apart: a fetch that fails each try, on the network,
+# ends the step with "rust: infrastructure: cargo-deny could not fetch the advisory database in 3
+# tries", which team-ci-wait reads as the runner's, and a fetch that fails for another reason, or a
+# check that finds an advisory, ends it with "rust: cargo-deny --locked --config deny.toml check
+# failed", the change's; the
 # policy's refusal, cargo-deny --offline on tests/fixtures/rust-deny with the root's deny.toml,
 # which passes only when it fails naming refused-license and GPL-3.0-only; "the crate rules
 # hold", tests/crate-rules on the workspace's dependency graph; "the comment checker holds the Rust
@@ -128,7 +142,7 @@
 # rust-toolchain.toml, comment-check.toml, comment-check-baseline.json, tests/run, tests/crate-rules,
 # tests/rust-tree-rules, its list tests/rust-tree-exceptions, tests/rust-reads, .github/workflows/ci.yml,
 # .github/workflows/rust-macos.yml, bin/lib/ledger-contract.json, bin/lib/lifecycle.json,
-# CONTEXT.md, docs/rust-core.md and anything under docs/adr/ (which team-model's doc and rules tests
+# CONTEXT.md, templates/proof.md (which team-model's proof test reads), docs/rust-core.md and anything under docs/adr/ (which team-model's doc and rules tests
 # read), bin/lib/upcast.jq and
 # bin/lib/repo-moves.json (which crates generate or embed, so a hand edit runs
 # the drift tests), bin/lib/fence_rules.py (whose classes a test of team-guard holds to its own) and
@@ -166,8 +180,10 @@ root=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 team_home_report=1
 # shellcheck source=bin/lib/team.sh
 source "$root/bin/lib/team.sh" "$@"
+# shellcheck source=bin/lib/shell-files.sh
+source "$root/bin/lib/shell-files.sh"
 
-usage="usage: tests/run [shellcheck [--changed [<base>] [--list]]|bats [--shard <k>/<n> [--list]|--changed [<base>] [--list]|--clock-ahead <days> --touched <base> [--list]]|toolkits|rust [--changed [<base>] [--list]]]"
+usage="usage: tests/run [shellcheck [--changed [<base>] [--list]]|bats [--shard <k>/<n> [--list]|--changed [<base>] [--list]|--clock-ahead <days> --touched <base> [--shard <k>/<n>] [--list]]|toolkits|rust [--changed [<base>] [--list]]]"
 what=${1:-all} shard='' changed='' base='' list='' clock=''
 if [[ ($what == bats || $what == shellcheck || $what == rust) && $# -gt 1 && $2 == --changed ]]; then
   changed=1 base=origin/dev
@@ -182,9 +198,19 @@ if [[ ($what == bats || $what == shellcheck || $what == rust) && $# -gt 1 && $2 
     usage_error "--changed: no commit $base; $usage"
   fi
 elif [[ $what == bats && $# -gt 1 && $2 == --clock-ahead ]]; then
-  [[ ($# -eq 5 || ($# -eq 6 && $6 == --list)) && $3 =~ ^[1-9][0-9]{0,4}$ && $4 == --touched ]] || usage_error "$usage"
+  [[ $# -ge 5 && $3 =~ ^[1-9][0-9]{0,4}$ && $4 == --touched ]] || usage_error "$usage"
   clock=$3 base=$5
-  [[ $# -eq 5 ]] || list=1
+  rest=("${@:6}")
+  if [[ ${#rest[@]} -ge 2 && ${rest[0]} == --shard ]]; then
+    if ! [[ ${rest[1]} =~ ^([1-9][0-9]*)/([1-9][0-9]*)$ ]] || ((BASH_REMATCH[1] > BASH_REMATCH[2])); then
+      usage_error "$usage"
+    fi
+    shard=${rest[1]} rest=("${rest[@]:2}")
+  fi
+  if [[ ${#rest[@]} -gt 0 ]]; then
+    [[ ${#rest[@]} -eq 1 && ${rest[0]} == --list ]] || usage_error "$usage"
+    list=1
+  fi
   git -C "${root:?}" rev-parse --verify --quiet "$base^{tree}" >/dev/null || usage_error "--touched: no commit or tree $base; $usage"
   if [[ -z $list ]]; then
     case $(uname -s) in
@@ -231,16 +257,13 @@ if [[ $what != shellcheck && $what != rust && -z $list ]]; then
   under_heavy_lock
 fi
 
-# Every file under bin/, tests/, servers/ and toolkits/ that is a shell script by its shebang or
-# extension.
+# Every shell file (bin/lib/shell-files.sh's shape: *.sh, *.bash, *.bats or a sh or bash shebang)
+# under bin/, tests/, servers/ and toolkits/. This scope is shellcheck's own, wider than the tests'
+# source files the pre-commit hook and tests/helpers/shell_source.py read: it keeps tests/fixtures/,
+# whose scripts run in tests, and leaves out tests/vendor, servers/node_modules and servers/.*.
 shell_scripts() {
-  local file
-  while IFS= read -r file; do
-    if [[ $file == *.sh || $file == *.bash || $file == *.bats ]] ||
-      head -n 1 "$root/$file" | grep -Eq '^#!.*\b(ba)?sh\b'; then
-      echo "$file"
-    fi
-  done < <(cd "$root" && find bin tests servers toolkits \( -path tests/vendor -o -path servers/node_modules -o -path 'servers/.*' \) -prune -o -type f -print | sort)
+  (cd "$root" && find bin tests servers toolkits \( -path tests/vendor -o -path servers/node_modules -o -path 'servers/.*' \) -prune -o -type f -print0 | sort -z) |
+    shell_files_among "$root" | tr '\0' '\n'
 }
 
 # The tests/*.bats files to run, the slowest first (so none of them starts last), one path per
@@ -311,10 +334,12 @@ changed_scripts() {
     }' | LC_ALL=C sort
 }
 
-# The paths --changed starts from (see the header), one per line, relative to the checkout.
+# The paths --changed starts from (see the header), one per line, relative to the checkout. It
+# returns the status of a failing git diff (a base with no merge base with HEAD, say) before it
+# lists the working tree, so its callers' || return 1 fail the run on an unread change.
 changed_paths() {
   local entry
-  git -C "${root:?}" diff --name-only --no-renames "$base...HEAD"
+  git -C "${root:?}" diff --name-only --no-renames "$base...HEAD" || return
   while IFS= read -r -d '' entry; do
     echo "${entry:3}"
     # A rename or copy's entry is followed by its source's path.
@@ -556,7 +581,7 @@ run_shellcheck() {
   [[ ! -t 1 ]] || color=--color=always
   # shellcheck disable=SC2016 # expanded by each script's bash
   for i in "${!scripts[@]}"; do printf '%s\0%s\0' "$i" "${scripts[i]}"; done |
-    (cd "$root" && xargs -0 -n 2 -P "$count" bash -c '
+    (cd "$root" && xargs -0 -r -n 2 -P "$count" bash -c '
       rc=0
       shellcheck -x ${1:+"$1"} "$3" >"$0/$2" 2>&1 || rc=$?
       ((rc < 2)) || echo "shellcheck: $3 ended $rc" >>"$0/$2"
@@ -566,7 +591,7 @@ run_shellcheck() {
 }
 
 # The Rust paths (see the header), as an extended regular expression on a path from the root.
-rust_paths='^(Cargo\.toml|Cargo\.lock|clippy\.toml|deny\.toml|CONTEXT\.md|docs/(rust-core\.md|adr/.+)|rust-toolchain\.toml|comment-check(\.toml|-baseline\.json)|tests/(run|crate-rules|rust-reads|rust-tree-(rules|exceptions))|\.github/workflows/(ci|rust-macos)\.yml|bin/team-(level|tickets|timers)|bin/lib/((ledger-contract|lifecycle|repo-moves|stall-limits)\.json|(ledger|time|upcast)\.jq|(command_text|fence_rules)\.py|(github-login|platform|team|teamd|temp-files)\.sh|tools\.lock|content-scan|discord-channels|inbox-rules|post-checks|worker-login)|tests/fixtures/ledger-(2026-10-23\.jsonl|shapes/.+)|(crates|servers|tests/fixtures/(comment-check|fold|reports/builder|rust-deny)|toolkits/rust|tests/toolkits/fixtures/rust-crate)/.+)$'
+rust_paths='^(Cargo\.toml|Cargo\.lock|clippy\.toml|deny\.toml|CONTEXT\.md|templates/proof\.md|docs/(rust-core\.md|adr/.+)|rust-toolchain\.toml|comment-check(\.toml|-baseline\.json)|tests/(run|crate-rules|rust-reads|rust-tree-(rules|exceptions))|\.github/workflows/(ci|rust-macos)\.yml|bin/team-(level|tickets|timers)|bin/lib/((ledger-contract|lifecycle|repo-moves|stall-limits)\.json|(ledger|time|upcast)\.jq|(command_text|fence_rules)\.py|(github-login|platform|team|teamd|temp-files)\.sh|tools\.lock|content-scan|discord-channels|inbox-rules|post-checks|worker-login)|tests/fixtures/ledger-(2026-10-23\.jsonl|shapes/.+)|(crates|servers|tests/fixtures/(comment-check|fold|reports/builder|rust-deny)|toolkits/rust|tests/toolkits/fixtures/rust-crate)/.+)$'
 
 # The changed Rust paths, one per line, sorted (see the header).
 changed_rust_paths() {
@@ -575,10 +600,37 @@ changed_rust_paths() {
   grep -E -- "$rust_paths" <<<"$paths" || (($? == 1))
 }
 
+# Fetches the RustSec advisory database into cargo-deny's cache, up to 3 tries of at most 120
+# seconds each, RUST_FETCH_PAUSE seconds (default 10) apart. A try that fails for what cargo-deny
+# words as a failure to fetch the advisory database, or that runs out its seconds, is tried again;
+# 3 such tries print one line, "rust: infrastructure: cargo-deny could not fetch the advisory
+# database in 3 tries", which bin/team-ci-wait reads in a job's log as infrastructure, since the
+# network and not the change failed; any other failure ends the step as the step's own.
+fetch_advisories() {
+  local tries=3 try=1 out rc pause=${RUST_FETCH_PAUSE:-10}
+  while :; do
+    rc=0
+    out=$(timeout 120 cargo-deny --locked --config deny.toml fetch db 2>&1) || rc=$?
+    ((rc == 0)) && { [[ -z $out ]] || printf '%s\n' "$out"; return 0; }
+    printf '%s\n' "$out"
+    if ((rc != 124)) && [[ $out != *"failed to fetch advisory database"* ]]; then
+      echo "rust: cargo-deny --locked --config deny.toml check failed"
+      return 1
+    fi
+    if ((try >= tries)); then
+      echo "rust: infrastructure: cargo-deny could not fetch the advisory database in $tries tries"
+      return 1
+    fi
+    echo "rust: cargo-deny fetch db: try $try of $tries failed, trying again"
+    sleep "$pause"
+    try=$((try + 1))
+  done
+}
+
 # The Rust check's ten steps in the root, each named on a line of its own first, stopping at the
 # first that fails, naming it (see the header).
 run_rust() {
-  local tool missing=() count step deny_out deny_rc
+  local tool missing=() count step cmd deny_out deny_rc
   for tool in cargo cargo-nextest cargo-deny comment-check; do
     command -v "$tool" >/dev/null || missing+=("$tool")
   done
@@ -603,9 +655,19 @@ run_rust() {
     'cargo test --doc --workspace --locked' \
     'cargo-deny --locked --config deny.toml check'; do
     echo "rust: $step"
+    # The check reads the advisory database offline, from the copy fetch_advisories took, so a
+    # network that fails once costs a retry and one that stays down is named for what it is.
+    # --offline also stops cargo from downloading a crate, and the check walks every target's
+    # crates, so cargo fetch (which cargo retries on its own) takes them first.
+    cmd=$step
+    if [[ $step == cargo-deny* ]]; then
+      fetch_advisories || return 1
+      cargo fetch --locked || { echo "rust: $step failed"; return 1; }
+      cmd='cargo-deny --locked --offline --config deny.toml check'
+    fi
     # Each step is a fixed command of words with no quoting, split on its blanks.
     # shellcheck disable=SC2086
-    $step || { echo "rust: $step failed"; return 1; }
+    $cmd || { echo "rust: $step failed"; return 1; }
   done
   step="the policy refuses tests/fixtures/rust-deny's refused-license (GPL-3.0-only)"
   echo "rust: $step"
@@ -714,11 +776,12 @@ run_bats() {
   bats_files >"$out/files" || { echo "bats: tests/shards could not split the files"; return 1; }
   if [[ -n $clock ]]; then
     if [[ ! -s $out/files ]]; then
-      echo "clock-ahead: no bats file touched since $base"
+      echo "clock-ahead: no bats file touched${shard:+ in shard $shard} since $base"
       return 0
     fi
-    echo "clock-ahead $clock days: $(wc -l <"$out/files") of $(find "$root/tests" -maxdepth 1 -name '*.bats' | wc -l) files touched since $base"
+    echo "clock-ahead $clock days: $(wc -l <"$out/files") of $(find "$root/tests" -maxdepth 1 -name '*.bats' | wc -l) files touched${shard:+ in shard $shard} since $base"
     mapfile -t names <<<"$selected"
+    if [[ -n $shard ]]; then mapfile -t names <"$out/files" && names=("${names[@]#"$root/"}"); fi
     printf '  %s\n' "${names[@]}"
     clock_shim "$out" || return 1
     tags='!wall-clock'
@@ -796,7 +859,13 @@ elif [[ -n $clock ]]; then
   selected=$(clock_selection | LC_ALL=C sort -u) || die "could not read the paths changed since $base"
 fi
 if [[ -n $list && -n $changed$clock ]]; then
-  [[ -z $selected ]] || echo "$selected"
+  if [[ -n $shard ]]; then
+    # A --clock-ahead shard's own files, in the order its shard runs them.
+    files=$(bats_files) || die "tests/shards could not split the files"
+    while IFS= read -r file; do [[ -z $file ]] || echo "${file#"$root/"}"; done <<<"$files"
+  elif [[ -n $selected ]]; then
+    echo "$selected"
+  fi
   exit
 elif [[ -n $list ]]; then
   files=$(bats_files) || die "tests/shards could not split the files"

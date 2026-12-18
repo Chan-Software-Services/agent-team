@@ -59,6 +59,27 @@ mod fake_records {
     }
 
     #[test]
+    fn a_fake_set_login_refused_answers_records_as_refused_until_set_back() {
+        let vcs = fake();
+        let home = Path::new("/nowhere");
+        vcs.set_login_refused(Some("the login is refused"));
+        assert_eq!(
+            vcs.write_record(home, "origin", REF, record(b"one", None))
+                .ok(),
+            Some(RecordWrite::LoginRefused("the login is refused".to_owned()))
+        );
+        assert_eq!(
+            vcs.read_record(home, "origin", REF, FILE).ok(),
+            Some(RecordRead::LoginRefused("the login is refused".to_owned()))
+        );
+        vcs.set_login_refused(None);
+        assert_eq!(
+            vcs.read_record(home, "origin", REF, FILE).ok(),
+            Some(RecordRead::Absent)
+        );
+    }
+
+    #[test]
     fn a_fake_set_unreachable_answers_records_as_unreachable_until_set_back() {
         let vcs = fake();
         let home = Path::new("/nowhere");

@@ -276,8 +276,8 @@ if [[ $1 == api && $2 == -i ]]; then
   github_request "$@"
   case $GITHUB_ENDPOINT in
     repos/owner/proj/pulls/9)
-      github_answer 200 "$(jq -cn --arg h "$GH_HEAD" '{number: 9, state: "open", merged: false,
-        head: {sha: $h, ref: "feat/T7-toil"}, base: {ref: "main"}}')" ;;
+      github_answer 200 "$(jq -cn --arg h "$GH_HEAD" --arg r "${GH_REF-feat/T7-toil}" '{number: 9, state: "open", merged: false,
+        head: {sha: $h, ref: $r}, base: {ref: "main"}}')" ;;
     "repos/owner/proj/commits/$GH_HEAD/check-runs?filter=latest&per_page=100")
       github_answer 200 '{"total_count": 0, "check_runs": []}' ;;
     "repos/owner/proj/commits/$GH_HEAD/status?per_page=100")
@@ -289,14 +289,17 @@ if [[ $1 == api && $2 == -i ]]; then
   echo "unplanned gh call: $*" >&2
   exit 1
 fi
+one_file='[{"filename": "one.txt"}]'
 case "$*" in
   "pr view 9 --repo owner/proj --json number,state,baseRefName,headRefOid,headRefName,changedFiles")
-    jq -cn --arg h "$GH_HEAD" '{number: 9, state: "OPEN", baseRefName: "main", headRefOid: $h, headRefName: "feat/T7-toil",
+    jq -cn --arg h "$GH_HEAD" --arg r "${GH_REF-feat/T7-toil}" '{number: 9, state: "OPEN", baseRefName: "main", headRefOid: $h, headRefName: $r,
       changedFiles: 1}' ;;
   "pr checks 9 --repo owner/proj --required"*) echo '[]' ;;
   "pr checks 9 --repo owner/proj"*) echo "$GH_CHECKS" ;;
   "api repos/owner/proj/compare/main...$GH_HEAD --jq .behind_by") echo "$GH_BEHIND" ;;
-  "api repos/owner/proj/pulls/9/files --paginate") echo '[{"filename": "one.txt"}]' ;;
+  "api repos/owner/proj/pulls/9/files --paginate")
+    [[ -z ${GH_FILES_DOWN:-} ]] || { echo "gh: HTTP 502: Bad Gateway" >&2; exit 1; }
+    echo "${GH_FILES:-$one_file}" ;;
   "api repos/owner/proj/commits/$GH_HEAD/check-runs?check_name=agent-review&filter=latest&per_page=100")
     echo '{"total_count": 0, "check_runs": []}' ;;
   "api repos/owner/proj/commits/$GH_HEAD/status") echo '{"state": "pending", "statuses": []}' ;;

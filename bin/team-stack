@@ -31,7 +31,8 @@
 # (team project --find path), and must have a stack block. Its stack is the one the stack
 # block's compose wrapper resolves for the worktree, named by <wrapper> config --format json,
 # made of the containers, volumes and networks Docker labels with that Compose project. Each
-# refuses a stack that is not the team's (any of its objects not of class team), and first
+# refuses a stack that is not the team's (any of its objects not of class team), but for the
+# worktree's own stack started outside team-stack ("An unlabelled stack" below), and first
 # clears the caller's COMPOSE_PROJECT_NAME, COMPOSE_FILE, TH_DIR, TH_PORTS, every TH_*_PORT and
 # the TEAM_* variables, so an exported identity never redirects it. The wrapper runs from the
 # worktree with TH_DIR set and, after the config call, the five TEAM_* variables: the labels
@@ -43,10 +44,25 @@
 # COMPOSE_PROJECT_NAME=<stack>-<name> and TH_PORTS=auto, so Docker assigns its ports. An
 # instance is the worktree's task's like its stack, started with TEAM_KIND=e2e, and admitted,
 # seeded and taken down as a stack is.
+# An unlabelled stack: the worktree's own stack (its wrapper's project, or its instance's) that
+#           was started outside team-stack, a session's own compose run or a Compose recreate that
+#           dropped the labels, is the open task's to take down. It is when the ledger gives the
+#           worktree to exactly one open task, every container's working_dir label names the
+#           worktree (same_path; a stack with no container passes on its name), at least one
+#           object carries no team label, and every other object is class team of that task: none
+#           of another owner, another task or class gate. down, and up before it starts, say on
+#           stderr "team-stack: <project> in <worktree> carries no team labels on <n> of its <m>
+#           objects, so it was started outside team-stack; taking it down as <task>'s", then take
+#           it down as a team stack's (logs saved, up's as <task>-<project>-<service>.log). env,
+#           seed and stop refuse it with those words, then "; team-stack down removes it, or
+#           team-stack up starts it again as <task>'s, its data removed". Any other stack that is
+#           not the team's, a returned slot's included (no open task), is refused as above, and ls,
+#           sweep and reap act on it as before.
 # up        Starts the stack of the worktree's task: the open task (opened or added, not returned,
 #           not closed) whose ledger worktree is this one, however spelled, else --task, which must
 #           name an open task and agree with the ledger. A team stack of another task is taken
-#           down first, as down does, its logs saved as <its task>-<project>-<service>.log. Then
+#           down first, as down does, its logs saved as <its task>-<project>-<service>.log; an
+#           unlabelled stack of the worktree too, its logs saved under the open task. Then
 #           <wrapper> up -d --wait, a new stack with TEAM_OWNER=agent-team, TEAM_TASK,
 #           TEAM_KIND=dev, TEAM_WORKTREE (the worktree) and an empty TEAM_EXPIRES; then the stack
 #           block's seed command as seed runs it, unless --no-seed: for a new stack, none of whose
@@ -626,20 +642,27 @@ resolve_worktree() {
   stack_blocks >"$WORK/stacks.json" || exit 1
 }
 
+# The open tasks the ledger gives the worktree <path> (same_path), in OPEN_TASKS; none when the
+# ledger is missing or cannot be read, since it never dies: worktree_open_tasks <path>
+worktree_open_tasks() {
+  local wt task path
+  wt=$(realpath -m -- "$1")
+  OPEN_TASKS=()
+  [[ -e $TEAM_HOME/ledger.jsonl ]] || return 0
+  while IFS=$'\t' read -r task path; do
+    if same_path "$path" "$wt" && [[ " ${OPEN_TASKS[*]-} " != *" $task "* ]]; then OPEN_TASKS+=("$task"); fi
+  done < <(ledger_jq '[inputs | fromjson? | select(type == "object" and (.task | type) == "string")] as $events
+    | [$events | group_by(.task)[] | select(task_status == "open") | .[0].task] as $open
+    | open_worktrees($events[]; $home) | select(.task | IN($open[])) | [.task, .worktree] | @tsv' \
+    -nrR "$TEAM_HOME/ledger.jsonl" || true)
+}
+
 # The task of the worktree WT into TASK: the open task the ledger gives it (same_path), else
 # <given>, which must be open and agree with the ledger: resolve_task <given or "">
 resolve_task() {
-  local given=$1 wt task path
-  local -a found=()
-  wt=$(realpath -m -- "$WT")
-  if [[ -e $TEAM_HOME/ledger.jsonl ]]; then
-    while IFS=$'\t' read -r task path; do
-      if same_path "$path" "$wt" && [[ " ${found[*]} " != *" $task "* ]]; then found+=("$task"); fi
-    done < <(ledger_jq '[inputs | fromjson? | select(type == "object" and (.task | type) == "string")] as $events
-      | [$events | group_by(.task)[] | select(task_status == "open") | .[0].task] as $open
-      | open_worktrees($events[]; $home) | select(.task | IN($open[])) | [.task, .worktree] | @tsv' \
-      -nrR "$TEAM_HOME/ledger.jsonl")
-  fi
+  local given=$1
+  worktree_open_tasks "$WT"
+  local -a found=(${OPEN_TASKS[@]+"${OPEN_TASKS[@]}"})
   ((${#found[@]} <= 1)) || die "the ledger gives $WT to more than one open task: ${found[*]}"
   if [[ -n $given ]]; then
     open_task_events "$given" >/dev/null || exit 1
@@ -731,6 +754,7 @@ stack_state() {
        + [$networks[0][] | {type: "network", name: .Name, labels: .Labels}]
       | map(. + {class: owner_class(.labels; $project; $stacks; $gated)})) as $objects
     | {exists: ($objects != []), running: any($containers[]; .State.Running),
+       shape: unlabelled_shape($objects), unlabelled: false, task: "",
        class: (first($objects[] | select(.class != "team") | .class) // "team"),
        classes: ([$objects[].class] | unique),
        labels: (first($objects[].labels) // {} | . as $labels
@@ -743,15 +767,54 @@ stack_state() {
     --arg project "$STACK_NAME" --arg gate_root "$GATE_WORKTREES" --argjson keys "$(printf '%s\n' "${LABEL_KEYS[@]}" | jq -Rcs 'split("\n")[:-1]')" \
     --slurpfile containers "$WORK/stack-containers.json" --slurpfile volumes "$WORK/stack-volumes.json" \
     --slurpfile networks "$WORK/stack-networks.json" --slurpfile stacks "$WORK/stacks.json" >"$WORK/stack.json"
+  if [[ -n ${WT:-} ]] && jq -e '.exists and .class != "team" and .shape.bare > 0' "$WORK/stack.json" >/dev/null; then
+    mark_unlabelled
+  fi
 }
 
-# Whether the stack exists, refusing one that is not the team's.
+# Mark the stack in $WORK/stack.json (unlabelled: true, task: the open task) when it is the
+# worktree WT's own, started outside team-stack, so the open task's to take down: the ledger gives
+# WT to exactly one open task, and every container was started in WT (Compose's working_dir
+# label, same_path; a stack with none passes on its name, which the caller took from the wrapper).
+# See own_unlabelled in bin/lib/stack.jq for the rest. A stack of any other kind is left as it is.
+mark_unlabelled() {
+  local dir task='' named=true
+  worktree_open_tasks "$WT"
+  ((${#OPEN_TASKS[@]} == 1)) || return 0
+  task=${OPEN_TASKS[0]}
+  while IFS= read -r dir; do
+    same_path "$dir" "$WT" || { named=false; break; }
+  done < <(jq -r '.[] | (.Config.Labels // {})["com.docker.compose.project.working_dir"] // ""' "$WORK/stack-containers.json")
+  jq -L "$TEAM_LIB" 'include "stack"; if own_unlabelled(.shape; $task; $named) then .unlabelled = true | .task = $task else . end' \
+    --arg task "$task" --argjson named "$named" "$WORK/stack.json" >"$WORK/stack.marked" &&
+    mv "$WORK/stack.marked" "$WORK/stack.json"
+}
+
+# Whether the stack is one started outside team-stack that is its worktree's own (see
+# mark_unlabelled).
+stack_unlabelled() { jq -e .unlabelled "$WORK/stack.json" >/dev/null; }
+
+# The words for a stack started outside team-stack: the project in its worktree, what it lacks.
+unlabelled_words() {
+  jq -r --arg project "$STACK_NAME" --arg wt "$WT" \
+    '"\($project) in \($wt) carries no team labels on \(.shape.bare) of its \(.shape.total) objects, so it was started outside team-stack"' \
+    "$WORK/stack.json"
+}
+
+# Whether the stack exists, refusing one that is not the team's. A worktree's own stack started
+# outside team-stack (stack_unlabelled) passes, for the caller to take down or refuse.
 team_stack_exists() {
   local class
   jq -e .exists "$WORK/stack.json" >/dev/null || return 1
   class=$(jq -r .class "$WORK/stack.json")
-  [[ $class == team ]] ||
+  [[ $class == team ]] || stack_unlabelled ||
     die "$STACK_NAME is not the team's (class $class), so team-stack leaves it alone: team-stack ls shows it, and removing it is Daniel's or the coordinator's call"
+}
+
+# Refuse a command that needs a team stack when the stack is a started-outside one:
+# refuse_unlabelled
+refuse_unlabelled() {
+  ! stack_unlabelled || die "$(unlabelled_words); team-stack down removes it, or $(up_command) starts it again as $(jq -r .task "$WORK/stack.json")'s, its data removed"
 }
 
 # The stack's labels, read back from its objects, into LABELS.
@@ -1145,7 +1208,13 @@ cmd_up() {
   stack_config
   stack_state
   if team_stack_exists; then
-    if [[ $(jq -c .tasks "$WORK/stack.json") == "[\"$TASK\"]" ]]; then
+    if stack_unlabelled; then
+      # Started outside team-stack, so taken down and started again as the task's, its data lost.
+      echo "${0##*/}: $(unlabelled_words); taking it down as $(jq -r .task "$WORK/stack.json")'s" >&2
+      net_wait "$STACK_NAME is taken down"
+      teardown "$WT/$TASK_DIR/stack-logs" "$TASK-"
+      net_unlock
+    elif [[ $(jq -c .tasks "$WORK/stack.json") == "[\"$TASK\"]" ]]; then
       read_back_labels
       fresh=''
     else
@@ -1682,6 +1751,7 @@ stack_command() {
     esac
     return 0
   fi
+  if [[ $cmd != down ]]; then refuse_unlabelled; fi
   read_back_labels
   case $cmd in
     env)
@@ -1699,6 +1769,7 @@ stack_command() {
       echo "${0##*/}: $STACK_NAME is stopped, its data kept"
       ;;
     down)
+      if stack_unlabelled; then echo "${0##*/}: $(unlabelled_words); taking it down as $(jq -r .task "$WORK/stack.json")'s" >&2; fi
       teardown "$WT/$TASK_DIR/stack-logs" ''
       echo "${0##*/}: $STACK_NAME is removed, its logs in $TEARDOWN_LOGS"
       ;;

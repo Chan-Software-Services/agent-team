@@ -536,7 +536,8 @@ compose port web 80"
 
 @test "a stack that is not the team's is refused by every subcommand, naming it and its class" {
   open_task T22
-  hand_stack
+  # Another owner's labels: the rule for an unlabelled stack does not reach it.
+  hand_stack TEAM_OWNER=daniel TEAM_TASK=T22
   local before cmd
   before=$(docker_calls | wc -l)
   for cmd in up env seed stop down; do
@@ -545,7 +546,140 @@ compose port web 80"
   done
   # Only reads since: nothing started, stopped or removed.
   assert_equal "$(docker_calls | tail -n "+$((before + 1))" | grep -Ev "$READ_ONLY|config --format json" || true)" ""
+  assert_equal "$(stack_labels | jq -r .owner)" daniel
+}
+
+# The worktree's own stack as it is left without team labels: "bare" is wrapper-started with no
+# TEAM_* variables, "recreated" has its containers recreated without the labels while its volume
+# and network are T22's, and "volumes" is a volume left by a stack whose containers and network
+# are gone. The labels of the "recreated" stack's volume and network are T22's.
+unlabelled_stack() {
+  case $1 in
+    bare) hand_stack ;;
+    recreated)
+      hand_stack TEAM_OWNER=agent-team TEAM_TASK=T22 TEAM_KIND=dev TEAM_WORKTREE="$STACK_WORKTREE" TEAM_EXPIRES=
+      docker_state containers 'map(.Config.Labels |= with_entries(select(.key | startswith("io.github.chanjdaniel.team.") | not)))'
+      ;;
+    volumes)
+      hand_stack
+      docker_state containers '[]'
+      docker_state networks '[]'
+      ;;
+  esac
+}
+
+# The note team-stack prints for an unlabelled stack of <bare> of its <total> objects, as the open
+# task T22's.
+unlabelled_note() {
+  echo "team-stack: $PROJECT in $STACK_WORKTREE carries no team labels on $1 of its $2 objects, so it was started outside team-stack; taking it down as T22's"
+}
+
+# The counts <bare> and <total> of each shape's objects.
+unlabelled_counts() {
+  case $1 in
+    bare) echo "3 3" ;;
+    recreated) echo "1 3" ;;
+    volumes) echo "1 1" ;;
+  esac
+}
+
+@test "down takes down the worktree's unlabelled stack as its open task's, whatever is left of it, its logs saved" {
+  local shape counts
+  for shape in bare recreated volumes; do
+    unlabelled_stack "$shape"
+    open_task T22
+    local anonymous=''
+    [[ $shape == volumes ]] || anonymous=$(stack_anonymous)
+    counts=$(unlabelled_counts "$shape")
+    run_bin -0 --separate-stderr team-stack down --worktree "$STACK_WORKTREE"
+    # shellcheck disable=SC2086
+    assert_equal "$stderr" "$(unlabelled_note $counts)"
+    assert_equal "$output" "team-stack: $PROJECT is removed, its logs in $STACK_WORKTREE/.scratch/task/stack-logs"
+    assert_equal "$(stack_left "$anonymous")" ""
+    docker_calls | grep -F "compose -p $PROJECT down -v --remove-orphans"
+    [[ $shape == volumes ]] || [[ -s $STACK_WORKTREE/.scratch/task/stack-logs/$PROJECT-web.log ]]
+    : >"$TEAM_HOME/ledger.jsonl"
+  done
+}
+
+@test "up takes down the worktree's unlabelled stack first, its logs saved under the task, and starts a fresh, seeded one" {
+  local shape counts
+  for shape in bare recreated volumes; do
+    unlabelled_stack "$shape"
+    open_task T22
+    counts=$(unlabelled_counts "$shape")
+    run_bin -0 --separate-stderr team-stack up --worktree "$STACK_WORKTREE"
+    # shellcheck disable=SC2086
+    assert_contains "$stderr" "$(unlabelled_note $counts)"
+    [[ $shape == volumes ]] || assert_equal "$(cat "$STACK_WORKTREE/.scratch/task/stack-logs/T22-$PROJECT-web.log")" \
+      "web-1  | 2026-10-24T09:00:00.000000000Z $PROJECT's web started"
+    assert_equal "$(stack_labels | jq -r .task)" T22
+    assert_equal "$(jq -r --arg n "${PROJECT}_data" '.[] | select(.Name == $n) | .Labels["io.github.chanjdaniel.team.task"]' "$DOCKER_STATE/volumes.json")" T22
+    assert_contains "$output" "seeded: a new database"
+    run_bin -0 team-stack down --worktree "$STACK_WORKTREE"
+    : >"$TEAM_HOME/ledger.jsonl"
+  done
+}
+
+@test "env, seed and stop refuse the worktree's unlabelled stack, naming how to remove or restart it, and touch nothing" {
+  unlabelled_stack bare
+  open_task T22
+  local before cmd
+  before=$(docker_calls | wc -l)
+  for cmd in env seed stop; do
+    run_bin -1 --separate-stderr team-stack "$cmd" --worktree "$STACK_WORKTREE"
+    assert_equal "$stderr" "team-stack: $PROJECT in $STACK_WORKTREE carries no team labels on 3 of its 3 objects, so it was started outside team-stack; team-stack down removes it, or team-stack up starts it again as T22's, its data removed"
+  done
+  assert_equal "$(docker_calls | tail -n "+$((before + 1))" | grep -Ev "$READ_ONLY|config --format json" || true)" ""
   assert_equal "$(stack_labels | jq -r .owner)" ""
+}
+
+@test "a returned slot's unlabelled stack is still refused: no open task holds the worktree" {
+  hand_stack
+  open_task T22
+  task_event T22 closed
+  local cmd
+  for cmd in up down env seed stop; do
+    run_bin -1 --separate-stderr team-stack "$cmd" --worktree "$STACK_WORKTREE"
+    [[ $stderr == *"is not the team's (class unowned)"* || $stderr == *"no open task holds $STACK_WORKTREE"* ]]
+  done
+  assert_equal "$(docker_calls | grep -c ' down ' || true)" 0
+  assert_equal "$(stack_labels | jq -r .owner)" ""
+}
+
+# shellcheck disable=SC2030 # the test sets stderr for itself; the helper below sets its own
+@test "an unlabelled stack whose container names another working directory is still refused" {
+  open_task T22
+  hand_stack
+  docker_state containers '(.[].Config.Labels["com.docker.compose.project.working_dir"]) = "/elsewhere"'
+  run_bin -1 --separate-stderr team-stack down --worktree "$STACK_WORKTREE"
+  assert_equal "$stderr" "team-stack: $PROJECT is not the team's (class unowned), so team-stack leaves it alone: team-stack ls shows it, and removing it is Daniel's or the coordinator's call"
+  assert_equal "$(docker_calls | grep -c ' down ' || true)" 0
+}
+
+# The fixture's stack, unlabelled but for its volume, whose team labels are set by the jq filter
+# <labels> (an object merged into the volume's labels), is refused by down, which removes nothing.
+refused_with_volume_labels() {
+  open_task T22
+  hand_stack
+  docker_state volumes 'map(if .Name == $name then .Labels += $labels else . end)' \
+    --arg name "${PROJECT}_data" --argjson labels "$1"
+  run_bin -1 --separate-stderr team-stack down --worktree "$STACK_WORKTREE"
+  # shellcheck disable=SC2031 # set by the run above, in this function
+  [[ $stderr == "team-stack: $PROJECT is not the team's (class "* ]]
+  assert_equal "$(docker_calls | grep -c ' down ' || true)" 0
+}
+
+@test "an unlabelled stack with a volume of another task is still refused" {
+  refused_with_volume_labels '{"io.github.chanjdaniel.team.owner": "agent-team", "io.github.chanjdaniel.team.task": "T7"}'
+}
+
+@test "an unlabelled stack with a volume of another owner is still refused" {
+  refused_with_volume_labels '{"io.github.chanjdaniel.team.owner": "daniel", "io.github.chanjdaniel.team.task": "T22"}'
+}
+
+@test "an unlabelled stack with a gate-class object is still refused" {
+  refused_with_volume_labels '{"io.github.chanjdaniel.team.kind": "gate"}'
 }
 
 @test "up takes down a team stack of another task first, its logs saved under that task, and starts a fresh one" {
@@ -962,7 +1096,7 @@ free"
   # Room for one 64 MiB stack, not two.
   capacity_room $((100 * MIB))
   stack_settings '{"wait_minutes": 0}'
-  local dir=$BATS_TEST_TMPDIR a b
+  local dir=$BATS_TEST_TMPDIR a b tries=0
   # b starts while a is inside its up --no-start, holding the admission lock, so b's admission
   # always comes second. Both run as under a heavy run (TEAM_HEAVY_HELD), so neither takes the
   # heavy-run lock for its network: with wait_minutes 0, b would else stop at the lock a holds for
@@ -976,8 +1110,8 @@ SH
   chmod +x "$first/scripts/compose.sh"
   TEAM_HEAVY_HELD=1 "$REPO_ROOT/bin/team-stack" up --worktree "$first" --no-seed >"$dir/a.out" 2>"$dir/a.err" &
   a=$!
-  while [[ ! -e $dir/in-up ]] && kill -0 "$a" 2>/dev/null; do sleep 0.1; done
-  [[ -e $dir/in-up ]]
+  until [[ -e $dir/in-up ]] || ! kill -0 "$a" 2>/dev/null || ((++tries > 300)); do sleep 0.1; done
+  [[ -e $dir/in-up ]] || { echo "the first team-stack up never reached its up --no-start ($dir/in-up)" >&2; return 1; }
   TEAM_HEAVY_HELD=1 "$REPO_ROOT/bin/team-stack" up --worktree "$STACK_WORKTREE" --no-seed >"$dir/b.out" 2>"$dir/b.err" &
   b=$!
   local status_a=0 status_b=0
@@ -2541,7 +2675,7 @@ $PROJECT-web.log"
 team-stack: $PROJECT has no stack, so there is nothing to remove"
   project_gone "$PROJECT-a"
   run_bin -0 team-stack up --worktree "$STACK_WORKTREE" --instance a --no-seed
-  hand_stack
+  hand_stack TEAM_OWNER=daniel
   run_bin -1 --separate-stderr team-stack down --worktree "$STACK_WORKTREE"
   assert_contains "$stderr" "$PROJECT is not the team's (class unowned)"
   assert_equal "$(state_of "$PROJECT-a")" running
@@ -2551,9 +2685,10 @@ team-stack: $PROJECT has no stack, so there is nothing to remove"
   open_task T22
   run_bin -0 team-stack up --worktree "$STACK_WORKTREE" --no-seed
   run_bin -0 team-stack up --worktree "$STACK_WORKTREE" --instance a --no-seed
-  # A hand-made volume of the instance's project, with no team labels.
+  # A hand-made volume of the instance's project, of another owner.
   docker_state volumes '. + [{Name: "\($p)_extra", CreatedAt: "2026-10-24T09:00:00+00:00", Driver: "local", Scope: "local",
-    Size: "0B", Mountpoint: "/var/lib/docker/volumes/\($p)_extra/_data", Labels: {"com.docker.compose.project": $p}}]' \
+    Size: "0B", Mountpoint: "/var/lib/docker/volumes/\($p)_extra/_data",
+    Labels: {"com.docker.compose.project": $p, "io.github.chanjdaniel.team.owner": "daniel"}}]' \
     --arg p "$PROJECT-a"
   run_bin -1 --separate-stderr team-stack down --worktree "$STACK_WORKTREE"
   assert_equal "$stderr" "team-stack: $PROJECT-a is not the team's (class unowned), so team-stack leaves it alone: team-stack ls shows it, and removing it is Daniel's or the coordinator's call"
@@ -2568,7 +2703,7 @@ team-stack: $PROJECT has no stack, so there is nothing to remove"
   [[ -s $STACK_WORKTREE/.scratch/task/stack-logs/T7-$PROJECT-a-web.log ]]
   assert_equal "$output" "team-stack: $PROJECT-a is up for T22, seeded: a new database"
   assert_equal "$(labels_of "$PROJECT-a" | jq -r '"\(.task) \(.kind)"')" "T22 e2e"
-  hand_instance "$PROJECT-b"
+  hand_instance "$PROJECT-b" TEAM_OWNER=daniel
   run_bin -1 --separate-stderr team-stack up --worktree "$STACK_WORKTREE" --instance b
   assert_contains "$stderr" "$PROJECT-b is not the team's (class unowned)"
 }

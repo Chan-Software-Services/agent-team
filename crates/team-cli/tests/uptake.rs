@@ -1,5 +1,9 @@
 #![cfg(test)]
 #![cfg(unix)]
+#![allow(
+    clippy::string_slice,
+    reason = "a failed expectation is the test's report"
+)]
 
 mod common;
 
@@ -14,7 +18,7 @@ use team_api::wire::{
 use team_model::error::{ClockReason, Error};
 
 struct Fixture {
-    _root: common::Home,
+    _root: tempfile::TempDir,
     user: PathBuf,
     runtime: PathBuf,
     home: PathBuf,

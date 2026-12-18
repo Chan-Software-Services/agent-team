@@ -1,6 +1,7 @@
 #![forbid(unsafe_code)]
 
 pub mod clock;
+#[cfg(feature = "contract-suite")]
 pub mod contract;
 pub mod fake;
 pub mod schedule;

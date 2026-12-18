@@ -11,17 +11,18 @@
     "A kind's one_of lists sets of fields of which a line carries exactly one, as [[\"text\", \"chars\"]]: a line holding none of a set (an empty string counting as none), or more than one, is refused.",
     "Lines from strict_from on must meet their kind's fields; earlier lines are legacy and only need ts, task and event.",
     "Legacy lines keep shapes no kind has now: closes by hand with no lists, and plan-ready, which is not a kind, since a planner's report is done and a plan put to Daniel is asked.",
-    "item-numbered, inbox-posted, proposal-proposed, proposal-amended, proposal-approved, proposal-dropped, proposal-expired and ledger-accepted are the team's, not a task's: their lines carry the task team, the one task that is not T<n>, which the lifecycle table does not check and every reader that lists tasks skips; an effect's, an item's and a word's kinds (effect-claimed, effect-settled, item-opened, item-surfaced, item-reminded, item-expired, item-closed, word-voided, word-deferred, word-confirmed) take either a task or team, for an effect, an item or a word of the team's own (as a post to #coordinator), and no other kind takes team.",
+    "item-numbered, inbox-posted, proposal-proposed, proposal-amended, proposal-approved, proposal-dropped, proposal-expired, queue-reviewed and ledger-accepted are the team's, not a task's: their lines carry the task team, the one task that is not T<n>, which the lifecycle table does not check and every reader that lists tasks skips; an effect's, an item's, a word's and a consult's kinds (effect-claimed, effect-settled, item-opened, item-surfaced, item-reminded, item-expired, item-closed, word-voided, word-deferred, word-confirmed, consulted, consult-cited) take either a task or team, for an effect, an item or a word of the team's own (as a post to #coordinator) and a consult recorded or cited on no open task, and no other kind takes team.",
     "Every line appended by teamd ledger append carries v, its schema version (2), and prev, the hash chain: the sha256, in lowercase hex, of the line before it when that line carries v, else of every byte of the ledger before it; a line with no v is version 0, and one written after the first chained line is named by team-log --check as written outside the Rust append.",
     "Version 2 names kinds and fields door-neutrally (conversation, message, channel, conversation_kind, conversations) and writes a door's reference as an object; teamd reads a version 0 or 1 line through team-model's upcaster (team_model::rename, which bin/lib/upcast.jq's wire_upcast is generated from), and teamd ledger append refuses a kind or field in version 1's name, naming the new one, and writes version 2, a reference's digits made the object.",
     "report_id, report_kind and report_session, on each kind a worker's report appends, are the ledger's record of the report teamd appended it from (team mcp's report tool, over teamd's socket): report_id its id and the key it appended it under, so a report is logged once whatever restart comes between; report_kind its kind, one of the report tool's fourteen; report_session the session of the launch that sent it, as its launch gives it; teamd alone writes them, from step 3, and team_core::reports::recorded reads a report's lines back by them.",
+    "act_key, on the kinds that record a word of Daniel's (answered, merge-approved, plan-approved, merge-default-restored, resumed, retro-schedule and architecture-schedule), is the key teamd appended the line under, so a word is logged once whatever restart comes between: for a word team word log logs, <word id>/<digest>, the word id <kind>/<task>/<message id> and the digest the first 12 hex digits of the sha256 of the line less ts, its fields sorted by name at every depth, as compact JSON, and for an answer team answer logs, answered/<task>/<message id>/<ask id>, with no digest, the resumed logged beside it carrying none; teamd alone writes it and on no other kind, a line given to team word log holding it is refused, and a retry of the word finds its line by it and logs nothing.",
     "Applied by teamd ledger append and ledger check, which ledger_append in bin/lib/team.sh and team-log call, read by bin/lib/ledger.jq's readers and printed by team-log --help."
   ],
   "strict_from": "2026-10-23T00:00:00Z",
   "kinds": {
     "opened": {
       "writer": "team-open",
-      "about": "story is the backlog story the task builds (team-open --story), which team-merge marks done; builder_model is the task's builder model, on which team-worker launches every builder of the task, in each of its projects' worktrees, until a builder launched on --model switches it: team-open --builder-model's, absent on a task opened since 2026-11-24 without it, whose builders take models.toml's line, the config's word, at each launch; default (none named: the same) on one opened from 2026-11-17 with neither it nor a registry builder line, a named model on one opened then with a registry builder line; absent on a task opened before 2026-11-17, whose builders take the model of its latest builder launch when that one was on a named --model or logged a model with no model_from, else the config's line at each launch; message and channel, on a task of the path topic alone, are door's references to Daniel's message asking for the topic and the channel it is in (#assistant or a thread under it), which team-open read from Discord and held to TOPIC_REQUEST_MAX_AGE, so no other task's open may name the same message",
+      "about": "story is the backlog story the task builds (team-open --story), which team-merge marks done; builder_model is the task's builder model, on which team-worker launches every builder of the task, in each of its projects' worktrees, until a builder launched on --model switches it: team-open --builder-model's, absent on a task opened since 2026-11-24 without it, whose builders take models.toml's line, the config's word, at each launch; default (none named: the same) on one opened from 2026-11-17 with neither it nor a registry builder line, a named model on one opened then with a registry builder line; absent on a task opened before 2026-11-17, whose builders take the model of its latest builder launch when that one was on a named --model or logged a model with no model_from, else the config's line at each launch; message and channel, on a task of the path topic or optimize alone, are door's references to Daniel's message asking for the task and the channel it is in (#assistant or a thread under it, or #coordinator for an optimize task), which team-open read from Discord, a topic's held to TOPIC_REQUEST_MAX_AGE, so no other task's open may name the same message",
       "required": {
         "project": "string",
         "path": "string",
@@ -41,12 +42,14 @@
       "field_when": {
         "message": {
           "path": [
-            "topic"
+            "topic",
+            "optimize"
           ]
         },
         "channel": {
           "path": [
-            "topic"
+            "topic",
+            "optimize"
           ]
         }
       }
@@ -483,11 +486,13 @@
       },
       "optional": {
         "message": "id",
-        "item": "number"
+        "item": "number",
+        "act_key": "string"
       },
       "field_writers": {
         "item": "teamd",
-        "message": "teamd"
+        "message": "teamd",
+        "act_key": "teamd"
       }
     },
     "handoff": {
@@ -541,10 +546,12 @@
         "message": "id",
         "plan": "object",
         "scope": "array",
-        "parallel": "string"
+        "parallel": "string",
+        "act_key": "string"
       },
       "field_writers": {
-        "message": "teamd"
+        "message": "teamd",
+        "act_key": "teamd"
       },
       "field_when": {
         "ask": {
@@ -751,10 +758,12 @@
         "id": "string",
         "all": "boolean",
         "message": "id",
-        "brief": "string"
+        "brief": "string",
+        "act_key": "string"
       },
       "field_writers": {
-        "message": "teamd"
+        "message": "teamd",
+        "act_key": "teamd"
       }
     },
     "pr": {
@@ -872,7 +881,7 @@
     },
     "ci": {
       "writer": "team-log",
-      "about": "one per end of a wait on a PR's checks after a pass, and per findings round's look at them: url is the PR's; head the full sha waited on; outcome passed (the checks passed), failed (a failure of the PR's own), infrastructure (infrastructure failures with no rerun left) or pending (team-ci-wait's 90-minute deadline); failed each failure's {name, class, kind, link, step}, as team-ci-wait --json gives them, the roll-ups among them; look true for the findings round's look (team-ci-wait --look) on the head the round replaces, absent for a wait; checks_wait in bin/lib/ledger.jq reads the latest one of the head a pass waits on",
+      "about": "one per end of a wait on a PR's checks after a pass, and per findings round's look at them: url is the PR's; head the full sha waited on; outcome passed (the checks passed), failed (a failure of the PR's own), infrastructure (infrastructure failures with no rerun left), pending (team-ci-wait's 90-minute deadline) or conflict (the PR conflicts with its base, so no workflow ran its required checks: no failure of its checks, and the wait ends there until a new pass); failed each failure's {name, class, kind, link, step}, as team-ci-wait --json gives them, the roll-ups among them; look true for the findings round's look (team-ci-wait --look) on the head the round replaces, absent for a wait; checks_wait in bin/lib/ledger.jq reads the latest one of the head a pass waits on",
       "required": {
         "url": "string",
         "head": "string",
@@ -880,7 +889,8 @@
           "passed",
           "failed",
           "infrastructure",
-          "pending"
+          "pending",
+          "conflict"
         ]
       },
       "optional": {
@@ -909,7 +919,11 @@
         "message": "id"
       },
       "optional": {
-        "head": "string"
+        "head": "string",
+        "act_key": "string"
+      },
+      "field_writers": {
+        "act_key": "teamd"
       }
     },
     "merge-preapproved": {
@@ -976,6 +990,12 @@
         "scope": "string",
         "message": "id",
         "channel": "id"
+      },
+      "optional": {
+        "act_key": "string"
+      },
+      "field_writers": {
+        "act_key": "teamd"
       }
     },
     "branch-renamed": {
@@ -983,12 +1003,13 @@
         "team-log",
         "teamd"
       ],
-      "about": "the task's branch in project is branch from now on, as when the gate rewrote the remote branch and the builder carried its commits to a new one; the latest opened, worktree-added or branch-renamed of the project names the task's branch there",
+      "about": "the task's branch in project is branch from now on, as when the gate rewrote the remote branch and the builder carried its commits to a new one; the latest opened, worktree-added or branch-renamed of the project names the task's branch there; replaces, the url of the task's PR the branch's PR will replace while it stays open, makes a pass on the branch's head a pass with no PR until the task's next pr in that repository",
       "required": {
         "project": "string",
         "branch": "string"
       },
       "optional": {
+        "replaces": "string",
         "report_id": "string",
         "report_kind": [
           "question",
@@ -1055,6 +1076,12 @@
       "required": {
         "every_hours": "number",
         "message": "id"
+      },
+      "optional": {
+        "act_key": "string"
+      },
+      "field_writers": {
+        "act_key": "teamd"
       }
     },
     "architecture-schedule": {
@@ -1064,6 +1091,12 @@
       "required": {
         "every_hours": "number",
         "message": "id"
+      },
+      "optional": {
+        "act_key": "string"
+      },
+      "field_writers": {
+        "act_key": "teamd"
       }
     },
     "retro-change": {
@@ -1251,7 +1284,7 @@
     },
     "effect-settled": {
       "writer": "teamd",
-      "about": "how the claimed effect of that key ended; written by teamd alone, from step 3",
+      "about": "how the claimed effect of that key ended; messages, on a done door post, the door's references ({door, id}) of every message it posted, in order, by which teamd answers a retry of the post; written by teamd alone, from step 3",
       "required": {
         "effect": "string",
         "target": "string",
@@ -1262,7 +1295,18 @@
         ]
       },
       "optional": {
-        "detail": "string"
+        "detail": "string",
+        "messages": "array"
+      },
+      "field_when": {
+        "messages": {
+          "outcome": [
+            "done"
+          ],
+          "effect": [
+            "door-post"
+          ]
+        }
       }
     },
     "item-opened": {
@@ -1337,7 +1381,7 @@
     },
     "item-closed": {
       "writer": "teamd",
-      "about": "the item ended: reason, answered, settled (its close condition held), done, ended (its problem ended), expired or superseded (a later item took its place); message, a door's reference to the message that closed it, when one did; written by teamd alone, from step 4",
+      "about": "the item ended: reason, answered, settled (its close condition held), done, ended (its problem ended), expired or superseded (a later item took its place); message, a door's reference to the message that closed it, when one did; answer, the verified text of that message, for an ask of the team's own it answered; written by teamd alone, from step 4",
       "required": {
         "item": "string",
         "reason": [
@@ -1350,7 +1394,8 @@
         ]
       },
       "optional": {
-        "message": "id"
+        "message": "id",
+        "answer": "string"
       }
     },
     "item-numbered": {
@@ -1404,7 +1449,7 @@
     },
     "proposal-proposed": {
       "writer": "teamd",
-      "about": "a proposal, work put forward for the queue, by its id, a slug no other proposal of the ledger has (team_model::ids::ProposalId): kind, work, review-notes (a task's plain notes), redesign, or fact or rule (a memory); priority 1 to 4, 1 first; body the sha256 of its body file, proposals/<body>.md in the team home; after the conditions it waits for, waits what else it waits for in words, from the tasks it came from, guarded the guarded areas it touches, alone whether it runs with its project's other tasks held, and takes the proposals it carries; written by teamd alone, from step 4",
+      "about": "a proposal, work put forward for the queue, by its id, a slug no other proposal of the ledger has (team_model::ids::ProposalId): kind, work, review-notes (a task's plain notes), redesign, or fact or rule (a memory); priority 1 to 4, 1 first; body the sha256 of its body file, proposals/<body>.md in the team home; after the conditions it waits for, waits what else it waits for in words, from the tasks it came from, guarded the guarded areas it touches, path the path its task opens on when it is not the size's, alone whether it runs with its project's other tasks held, and takes the proposals it carries; written by teamd alone, from step 4",
       "required": {
         "proposal": "string",
         "kind": [
@@ -1425,6 +1470,7 @@
         "body": "string"
       },
       "optional": {
+        "path": "string",
         "after": "array",
         "waits": "string",
         "from": "array",
@@ -1435,7 +1481,7 @@
     },
     "proposal-amended": {
       "writer": "teamd",
-      "about": "a proposed or approved proposal's fields changed, its state kept: each field changed, with its new value, and no other; an empty list, an empty waits or guarded, or alone false takes the field away; body the sha256 of its new body file, which an approval given before it does not cover; written by teamd alone, from step 4",
+      "about": "a proposed or approved proposal's fields changed, its state kept: each field changed, with its new value, and no other; an empty list, an empty waits, guarded or path, or alone false takes the field away; body the sha256 of its new body file, which an approval given before it does not cover; written by teamd alone, from step 4",
       "required": {
         "proposal": "string"
       },
@@ -1455,6 +1501,7 @@
           "M",
           "L"
         ],
+        "path": "string",
         "body": "string",
         "after": "array",
         "waits": "string",
@@ -1510,6 +1557,15 @@
         "proposal": "string"
       }
     },
+    "queue-reviewed": {
+      "writer": "team",
+      "push": true,
+      "about": "A queue review was done, logged by team queue review --done; the latest across the ledger is when the queue was last reviewed, which team queue list's queue-review-due line reads; handoff, when given, is the H<n> of the hand-off the review wrote",
+      "required": {},
+      "optional": {
+        "handoff": "string"
+      }
+    },
     "finding-recorded": {
       "writer": "teamd",
       "about": "a plain note of a review that was not sent back, by its finding id, <task>/<the review's ts>/<its number in the review> (team_model::ids::FindingId), waiting in proposal, the task's review-notes proposal, for its fate; note, here no free text but the list of the review that names it, change or before; design, whether the review's design lists it; written by teamd alone, from step 4",
@@ -1551,6 +1607,84 @@
       "about": "a recorded finding no triage reached in time; written by teamd alone, from step 4",
       "required": {
         "finding": "string"
+      }
+    },
+    "consulted": {
+      "writer": "teamd",
+      "about": "a consult taken by consult_record: outcome recorded, its record file named by record, the sha256 of the file in the task's consults/ or, on no open task, the team home's (the task is then team), with first, the choose's first-ranked label, and margin (clear or close), or stronger (claim, negation or neither) for an audit; or outcome refused, with why, and no file; mode is unknown when the packet could not be read; the packet's and the verdict's text are never in a line; written by teamd alone, from step 8",
+      "required": {
+        "outcome": [
+          "recorded",
+          "refused"
+        ],
+        "mode": [
+          "choose",
+          "audit",
+          "unknown"
+        ],
+        "session": "string"
+      },
+      "optional": {
+        "role": "string",
+        "model": "string",
+        "agent": "string",
+        "record": "string",
+        "first": "string",
+        "margin": [
+          "clear",
+          "close"
+        ],
+        "stronger": [
+          "claim",
+          "negation",
+          "neither"
+        ],
+        "why": "string"
+      },
+      "field_when": {
+        "record": {
+          "outcome": [
+            "recorded"
+          ]
+        },
+        "first": {
+          "outcome": [
+            "recorded"
+          ],
+          "mode": [
+            "choose"
+          ]
+        },
+        "margin": {
+          "outcome": [
+            "recorded"
+          ],
+          "mode": [
+            "choose"
+          ]
+        },
+        "stronger": {
+          "outcome": [
+            "recorded"
+          ],
+          "mode": [
+            "audit"
+          ]
+        },
+        "why": {
+          "outcome": [
+            "refused"
+          ]
+        }
+      }
+    },
+    "consult-cited": {
+      "writer": "teamd",
+      "about": "a consult's record cited in an ask or a hand-off: record is the sha256 of the record file, recommends the label the text recommended (an option letter, claim or negation), by the citing text (ask <id> or handoff <kind>); the task is the ask's or hand-off's, or team; one record cited for another label is refused by the check; written by teamd alone, from step 8",
+      "required": {
+        "record": "string",
+        "recommends": "string",
+        "by": "string"
       }
     },
     "ledger-accepted": {

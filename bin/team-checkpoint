@@ -20,20 +20,27 @@
 # the first error line it gave (git's, rsync's or the registry's), and stops no other worktree nor
 # any later step; its archive and its snapshot are made apart, so either is still made when the
 # other failed. With --deadline, once the checkpoint has run that many seconds (its lock wait
-# included), each worktree not yet begun is skipped as a failure, "<label>: skipped: the
-# checkpoint has run <n> s, past its <seconds> s deadline for worktrees, ...", and its label kept
-# in ~/.local/state/agent-team/checkpoint-first for the next checkpoint to take first. A
-# worktree's label is "T<n> <project>", a ticket worktree's (team-open --ticket) "T<n>
-# <project>--NN", in its lines and in that file. The heartbeat
+# included), each worktree not yet begun is skipped, "<label>: skipped: the checkpoint has run
+# <n> s, past its <seconds> s deadline for worktrees, ...", and its label kept, with the time it
+# was first skipped in a row, in ~/.local/state/agent-team/checkpoint-first for the next checkpoint
+# to take first. That skip is a note on stdout, no failure, while the worktree has been skipped
+# for under an hour (SNAPSHOT_BOUND_SECONDS), since the next checkpoint takes it first and the
+# snapshot it has is that young; skipped for an hour or more in a row, it is a failure, "<label>:
+# skipped at the deadline of each checkpoint for <n> minutes, ...". A worktree's label is "T<n>
+# <project>", a ticket worktree's (team-open --ticket) "T<n> <project>--NN", in its lines and in
+# that file, whose lines are "<label>", a tab and the epoch second of the first skip, which counts
+# as this run's start when it is missing or more than a minute ahead of the clock. The heartbeat
 # gives 120, two fifths of its 300 s limit for the checkpoint (bin/team-timers): a worktree begun
 # by then makes at most two origin calls of 60 s each, so the records commit below begins inside
 # that limit, and a slow GitHub costs the worktrees left, never the records. Without it (team-stow,
 # team-handoff, by hand), every worktree is taken, however long they take.
 #   1. A worktree that is missing, on another branch than its recorded one (a ticket worktree's
 #      ticket branch), or locked by a running git command (index.lock) is skipped with a line
-#      saying why; one that no registered project's repository (nor the code checkout's) records
-#      as a linked worktree, as when its project is gone from the registry, counts as missing,
-#      with no git run in it.
+#      saying why, and the checkpoint still exits 0; one on disk that no registered project's
+#      repository (nor the code checkout's) records as a linked worktree, as when its project is
+#      gone from the registry, is skipped as "<path> is no linked worktree of a registered
+#      project's repository or of the code checkout's", and one inside a worktree, not at its
+#      root, as "<path> is inside the worktree <root>, not its root", each with no git run in it.
 #   2. Its task directory is mirrored into tasks/T<n>/scratch/ (the project the task was opened
 #      in) or tasks/T<n>/scratch-<project>/ (one added later), a ticket worktree's into its task
 #      worktree's with --NN after it (scratch--03), as team-close does; a missing or
@@ -71,7 +78,7 @@
 # Then, in the team home, the ledger's lock held: commits every records path bin/lib/records lists
 # (the ledger, level.jsonl, sessions.jsonl, drills.jsonl, tasks/ with the scratch archives, plans,
 # briefs and their records and tasks/current.md or its removal, projects/, projects.toml,
-# models.toml, memory/, machine/, usage/, proposals/ and manual-steps.md), less what git ignores, as
+# models.toml, memory/, machine/, usage/, proposals/, consults/ and manual-steps.md), less what git ignores, as
 # "chore: checkpoint" on the branch checked out (dev), leaving whatever else is staged as it was,
 # and pushes the branch when it is ahead of origin's.
 # When that one commit fails (a path the team home's hook refuses: an image, an address at a
@@ -79,10 +86,13 @@
 # first, then each other in name order, each alone as "chore: checkpoint <group>", a group being a
 # top-level records entry, or under tasks/ the entry one level down (tasks/T5/, tasks/current.md):
 # a group still refused is one failure naming it and the hook's first line, and stays uncommitted
-# for the next checkpoint, and every other is committed and pushed. A rejected push fetches
-# and replays the commits origin lacks onto origin's branch when they apply cleanly and no local
-# change is in the way (what is staged stays staged), then pushes again; else they stay unpushed
-# and it says why. No change, no commit and no push.
+# for the next checkpoint, and every other is committed and pushed. The pushes of one machine's
+# records go one at a time, under a lock of their own. A rejected push fetches origin's branch;
+# when origin's tip is already in the branch it pushes again as it is, else it replays the
+# commits origin lacks onto origin's branch, leaving out one whose change origin holds under
+# another id, when they apply cleanly and no local change is in the way (what is staged stays
+# staged), then pushes again; else they stay unpushed and it says why. No change, no commit and
+# no push.
 # Then, once the ledger's commit or this one pushed the branch, team lease anchor --commit <the
 # commit origin's branch is at> writes that commit's ledger end into the lease, so the lease names
 # one origin has, its line prefixed "lease: "; a checkpoint that pushed nothing anchors nothing,
@@ -129,8 +139,12 @@ machine=$(machine_name) || exit 1
 bin=$(dirname "$TEAM_LIB")
 state=$HOME/.local/state/agent-team
 last=$state/last-checkpoint
-# The worktrees the last checkpoint skipped at its deadline, "<task> <project>" a line, taken first.
+# The worktrees the last checkpoint skipped at its deadline, "<label>", a tab and the epoch second
+# of the first of the checkpoints in a row that skipped it, a line each, taken first.
 first=$state/checkpoint-first
+# Seconds a worktree may be skipped at the deadline checkpoint after checkpoint before that is a
+# failure: its newest snapshot is then about that old.
+SNAPSHOT_BOUND_SECONDS=3600
 scratch=$(team_mktemp -d)
 NET_ERR=$scratch/err
 failed=0
@@ -188,8 +202,12 @@ warn() {
 skip_reason() {
   local wt=$1 branch=$2 current
   why=''
-  if [[ ! -d $wt ]] || ! worktree_git_dir "$wt" || ! same_path "$WORKTREE_ROOT" "$wt"; then
+  if [[ ! -d $wt ]]; then
     why="$wt is missing"
+  elif ! worktree_git_dir "$wt"; then
+    why=$WORKTREE_GIT_WHY
+  elif ! same_path "$WORKTREE_ROOT" "$wt"; then
+    why="$wt is inside the worktree $WORKTREE_ROOT, not its root"
   elif ! current=$(wt_git "$wt" symbolic-ref -q --short HEAD); then
     why="$wt is on a detached HEAD, not $branch"
   elif [[ $current != "$branch" ]]; then
@@ -199,15 +217,9 @@ skip_reason() {
   fi
 }
 
-# The branch this checkpoint pushed to the team home's origin, once a commit_records line of <out>
-# says it pushed one ("... and pushed dev"), else nothing: pushes_in <out>
+# The branch this checkpoint pushed to the team home's origin, once a commit_records step did
+# (RECORDS_PUSHED, which it sets), else nothing.
 pushed=''
-pushes_in() {
-  local line
-  while IFS= read -r line; do
-    [[ ! $line =~ ^"team home: ".*" pushed "([^ ]+)$ ]] || pushed=${BASH_REMATCH[1]}
-  done <<<"$1"
-}
 
 # Why a command failed, from its stderr in the file <err>: its first fatal or error line, else its
 # first line, git's "fatal: " or "error: " or a team command's "team: " or "team-<name>: " cut,
@@ -290,13 +302,13 @@ snapshot() {
 
 # The ledger first, alone, so no worktree, however slow or broken, keeps it from origin.
 rc=0
-out=$(commit_records "chore: checkpoint ledger" ledger.jsonl level.jsonl sessions.jsonl) || rc=$?
+{ commit_records "chore: checkpoint ledger" ledger.jsonl level.jsonl sessions.jsonl || rc=$?; } >"$scratch/ledger-out"
+[[ -z $RECORDS_PUSHED ]] || pushed=$RECORDS_PUSHED
 while IFS= read -r line; do
   line=${line/#"team home: nothing to commit"/"team home: nothing new in the ledger"}
   say "$line"
-done < <(grep . <<<"$out")
+done < <(grep . "$scratch/ledger-out")
 ((rc == 0)) || failed=1
-pushes_in "$out"
 
 # Each open worktree of each open task, as {task, project, branch, worktree, archive, ticket}, with
 # its label, "T<n> <project>", a ticket worktree's "T<n> <project>--NN", and its wip branch.
@@ -312,16 +324,31 @@ fi
 # Those the last checkpoint skipped at its deadline first, in its order, then the rest.
 if [[ -s $first ]] && ((${#worktrees[@]})); then
   mapfile -t worktrees < <(printf '%s\n' "${worktrees[@]}" |
-    jq -c --rawfile first "$first" -n '($first | split("\n") | map(select(. != ""))) as $first
+    jq -c --rawfile first "$first" -n '($first | split("\n") | map(select(. != "") | split("\t")[0])) as $first
       | [inputs] | sort_by(.label as $l | ($first | index($l)) // ($first | length)) | .[]')
+fi
+
+# When each worktree in $first was first skipped in a row; a line with no time (an older file), or
+# one stamped more than a minute ahead of the clock (it ran fast, then was set back), is now.
+declare -A skipped_since=()
+if [[ -s $first ]]; then
+  while IFS=$'\t' read -r label since; do
+    [[ -z $label ]] || skipped_since[$label]=$([[ $since =~ ^[0-9]+$ ]] && ((since <= start + 60)) && echo "$since" || echo "$start")
+  done <"$first"
 fi
 
 skipped=()
 for wt_json in "${worktrees[@]}"; do
   IFS=$'\t' read -r task project branch wt archive label wip < <(jq -r '[.task, .project, .branch, .worktree, .archive, .label, .wip] | @tsv' <<<"$wt_json")
   if [[ -n $deadline ]] && ((SECONDS >= deadline)); then
-    fail "$label: skipped: the checkpoint has run $SECONDS s, past its $deadline s deadline for worktrees, so the records are committed in time; the next checkpoint takes it first"
-    skipped+=("$label")
+    since=${skipped_since[$label]:-$start}
+    skipped+=("$label"$'\t'"$since")
+    late=$(($(date +%s) - since))
+    if ((late >= SNAPSHOT_BOUND_SECONDS)); then
+      fail "$label: skipped at the deadline of each checkpoint for $((late / 60)) minutes, so its snapshot is as old: the checkpoint has run $SECONDS s, past its $deadline s deadline for worktrees"
+    else
+      say "$label: skipped: the checkpoint has run $SECONDS s, past its $deadline s deadline for worktrees, so the records are committed in time; the next checkpoint takes it first"
+    fi
     continue
   fi
   skip_reason "$wt" "$branch"
@@ -355,14 +382,13 @@ while IFS= read -r line; do say "usage: $line"; done < <(grep . <<<"$out")
 ((rc == 0)) || warn usage "$(sed -n '1s/^team-tokens: //p' "$scratch/tokens-err"); the next checkpoint exports it"
 
 # The team home's records, every one: commit them, group by group should the one commit fail, then
-# push the branch when it is ahead of origin's. Its lines are kept, and said once it is done, for the
-# anchor's step to read whether it pushed.
+# push the branch when it is ahead of origin's. Its lines are kept, and said once it is done; whether
+# it pushed is RECORDS_PUSHED, for the anchor's step.
 {
   records_by_group=1 commit_records "chore: checkpoint" || failed=1
 } >"$scratch/records-out"
-out=$(<"$scratch/records-out")
-while IFS= read -r line; do say "$line"; done < <(grep . <<<"$out")
-pushes_in "$out"
+[[ -z $RECORDS_PUSHED ]] || pushed=$RECORDS_PUSHED
+while IFS= read -r line; do say "$line"; done < <(grep . "$scratch/records-out")
 
 # The lease's anchor, once this checkpoint pushed the branch: the ledger at the commit origin's
 # branch is at, which this clone's push left in its tracking ref.

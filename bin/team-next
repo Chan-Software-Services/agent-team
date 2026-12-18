@@ -101,7 +101,8 @@
 # task worktree, as every git call team-next makes in a task or ticket worktree, runs with the git
 # directory the repository's record gives (wt_git, bin/lib/team.sh), and a worktree that no
 # repository's record names is refused, exit 1, with why; one whose .git file names another git
-# directory is refused only before a review round goes to the live builder.
+# directory is refused by team-next's own check before each hand-off of a review's work to the live
+# builder, and a launch in it is refused by team-worker.
 # A built ticket (team-tickets: logged done, but in a ticket worktree still open, so not on the task
 # branch) of the phase being built comes first. The task branch of its project takes none of the
 # phase's tickets while an earlier phase of the project has not merged there (no merged of the
@@ -244,6 +245,14 @@
 # code. It launches as a reviewer with the toolkits of the task's latest reviewer launch, else of
 # its latest builder launch, among its launches in the hand-off's project (launch_in), else among
 # all its launches.
+# When the PR report is of the PR a branch-renamed of the same repository replaces (its replaces,
+# logged by the coordinator while the old PR stood open: replaced_by_pr in bin/lib/ledger.jq), the
+# new PR is the task's PR from the report on, and once the events are logged the old one is closed
+# with the comment "Replaced by <new url>" and "closed <old url>, replaced by <new url>" printed; an
+# old PR that is not open is left as it is and said, and one GitHub will not close, or will not
+# say the state of, prints the gh pr close command to run, which holds the hand-off up no more. A
+# rerun after the report is logged, before the reviewer is launched, closes it the same way until a
+# later PR of the repository.
 # A reviewer's DONE pass or DONE findings launches nothing: refused, before anything is logged,
 # when the task has no plan-approved, a DONE findings without --sent-back, a pass that counts a
 # blocking, correctness, security or real-data finding with no --sent-back list of the numbers
@@ -282,8 +291,10 @@
 # "checks: arm team-next T<n> --ci with Bash run_in_background unless it is already running: it
 # waits on the checks of <url> at <short>, then prints the merge ask or hands a red check back as
 # a round".
-# For a pass with no PR (a review-ready, a gated or Disclosure task's, or a later phase's whose
-# earlier PR GitHub says is merged), the message telling the holder to go on with its delivery.
+# For a pass with no PR (a review-ready, a gated or Disclosure task's, a later phase's whose
+# earlier PR GitHub says is merged, or one on the head of a branch replacing the task's open PR, which
+# a branch-renamed's replaces names and the new PR's report ends), the message telling the holder to
+# go on with its delivery; the replaced PR's head is not compared.
 # For findings, or a pass that sent some back (which team-log logs as findings): the message for
 # the holder under the mark (its name, the findings sent back and the findings file the report names,
 # for a pass the newest of review.md and rereview*.md in the holder's task directory, as
@@ -360,6 +371,20 @@
 #                    back", exit 1; a lease refusal, a run it cannot read, a rerun GitHub refuses
 #                    or a run that does not start: "blocked: <the reason>: <each link>", exit 1,
 #                    nothing logged for that check
+#   conflict         the PR conflicts with its base, so no workflow ran its required checks: once
+#                    team-state shows the PR open at that head (as for passed, a later head the
+#                    moved line, exit 75 when GitHub cannot be read, "<url> is merged: its checks
+#                    no longer matter", exit 0, when merged), logs ci outcome=conflict of the head,
+#                    which ends the wait in the ledger, never ci outcome=failed, with no report and
+#                    no round for checks, then prints the merge base step of the merge line below
+#                    for the PR at the head waited on, never
+#                    team-catch-up or the merge line: the builder-merge-base brief for the holder
+#                    under the mark, else a fresh builder, then a rereview, with "conflicting with
+#                    <base> on GitHub" in place of the behind count for a PR the compare shows not
+#                    behind and "(GitHub reports it conflicting, though the merge is clean here)"
+#                    after it when the merge is clean in the primary checkout; the checks wait of
+#                    the PR (checks_wait) is then in state conflict, so it is no wait to arm and no
+#                    ci-due finding, until a later pass starts one
 #   deadline         logs ci outcome=pending, then "re-arm: the checks of <short> are still
 #                    pending after 90 minutes (<team-ci-wait's text>): run team-next T<n> --ci
 #                    again with Bash run_in_background", exit 75
@@ -371,6 +396,18 @@
 #   offline
 # A team-ci-wait that prints no such object (a refused command line) has its output printed and
 # its exit code, else 1.
+# A task whose deliverable is pr-with-proof, or whose PR lists a docs/proofs/*.md file, has its
+# proofs judged by proof_check in bin/lib/team.sh (the PR's head and its base fetched into the
+# project's primary checkout, nothing logged; no proof changed reads no teamd): a problem (a proof
+# missing, misshapen, covering a path the head lacks, or with no audit, a stale one or one bound to
+# another blob) is "merge proof: <url> at <head>: <problems>" in place of the merge line, with its
+# remedy on the next line: for audit problems alone, write each packet with team proof packet, audit
+# it by the consult skill and run team-next again; for a proof the review passed though it lacked
+# it, the rereview brief for the reviewer. When every audit stands, the merge line carries each
+# "; proof <path>: audit <outcome>, weakest point: <text>", and a split or reversed audit turns the
+# default word's merge into a merge ask that adds "; the audit of <path> is <outcome>, so the default
+# word does not hold: <reason>". Teamd not answering, the PR's files unreadable or its branch and the
+# base not fetchable is exit 75 with no more logged than the ci end, as for the other steps.
 # The merge line: "merge ask: <full PR URL> at <head>, agent-review <state>, checks green" (or
 # the failing, pending and missing checks; the state the reviewer App's check's, review_check in
 # bin/lib/team.sh's pr_part, on a project whose agent-review the reviewer App posts (own_bar);
@@ -403,7 +440,8 @@
 # builder-merge-base brief for the holder under the mark, else a fresh builder, after the holder's STOW
 # when it is live, with "conflicts on <files>" after the behind count for a conflict, or "(whether
 # the merge is clean is not known: <why>)" when the fetch or git fails. A PR the merge queue dropped
-# for a failure of its own on the trial merge that no pr event of its URL and no review of the task
+# for a failure of its own on the trial merge, with no job not completed beside it unless a rules
+# failure stands too (runner_backlog), that no pr event of its URL and no review of the task
 # followed (queue_state's round_due in bin/lib/ledger.jq) gets that brief's step too, whatever its
 # base: "merge base: <url> failed <checks> on the merge queue's trial merge, which dropped it at
 # <ts>, so the builder fixes it on the branch (step 6): ...", never the merge line, which would
@@ -419,8 +457,8 @@
 # bin/lib/ledger.jq), never the merge line nor the merge-base step, since the trial merge cannot be
 # judged until every required check runs there. A PR the merge queue dropped for a runner backlog,
 # with no pr event of its URL and no review of the task since (queue_state's runners_due), gets
-# "merge runners: <url> was dropped by the merge queue at <ts>: the runners are behind, with
-# nothing of the PR's to fix: tell Daniel, who may raise the check timeout of <repo>'s merge queue
+# "merge runners: <url> was dropped by the merge queue at <ts>: the queue gave up waiting on
+# checks the runners had not run: tell Daniel, who may raise the check timeout of <repo>'s merge queue
 # while the backlog stands, and run team-merge T<n> again once they say the runners are back" (the
 # step as team-merge words it, runner_step in bin/lib/ledger.jq) where the merge line would be,
 # behind its base on a base with a merge queue too; the builder-merge-base step above comes first,
@@ -726,7 +764,7 @@ notes_clause() {
 # read_state's variables and the task's events: the merge ask or the default word's merge, or for a
 # PR behind its base the merge base step (see the header).
 merge_line() {
-  local url target caught behind_by project primary rc fetched merged step risky default own withdrawals no_catch_up trial rules runners repo notes
+  local url target caught behind_by project primary rc fetch_error merged step risky default own withdrawals no_catch_up trial rules runners repo notes missing
   url=$pr_url
   caught='' no_catch_up=''
   # What each step below that names team-merge gives it to act on this PR.
@@ -752,10 +790,11 @@ merge_line() {
     -r --arg url "${url%/}") || exit 1
   if [[ -n $trial ]]; then
     behind_by=$trial
-  elif ((behind > 0)); then
+  elif ((behind > 0)) || [[ -n ${conflicting:-} ]]; then
     # Whether the reviewed head merges the base cleanly, read in the project's primary checkout once
     # the PR's branch and the base are fetched: clean is team-catch-up's, else the holder's step.
     behind_by="$behind behind $base"
+    ((behind > 0)) || behind_by="conflicting with $base on GitHub"
     if [[ -z $pr_project ]]; then
       behind_by+=" (whether the merge is clean is not known: the PR's repo is no registered project's)"
     else
@@ -764,12 +803,15 @@ merge_line() {
       rc=0
       if [[ -z $branch ]]; then
         behind_by+=" (whether the merge is clean is not known: GitHub did not name the PR's branch)"
-      elif ! fetched=$(git -C "$primary" fetch -q origin "+refs/heads/$branch:refs/remotes/origin/$branch" \
-        "+refs/heads/$base:refs/remotes/origin/$base" 2>&1); then
-        behind_by+=" (whether the merge is clean is not known: the PR's branch $branch and $base cannot be fetched into $primary: $(grep -m1 . <<<"$fetched" || echo "git fetch failed"))"
+      elif fetch_error=$(team_mktemp) && ! fetch_locked --stderr "$fetch_error" "$primary" git -C "$primary" fetch -q origin "+refs/heads/$branch:refs/remotes/origin/$branch" \
+        "+refs/heads/$base:refs/remotes/origin/$base" >/dev/null; then
+        behind_by+=" (whether the merge is clean is not known: the PR's branch $branch and $base cannot be fetched into $primary: $(grep -m1 . "$fetch_error" || echo "git fetch failed"))"
       elif merged=$(base_merge "$primary" "$live_head" "origin/$base") || rc=$?; ((rc == 0)); then
         # A base with a merge queue tests the PR merged onto what is ahead of it: no catch-up.
-        if [[ $queue == true ]]; then
+        if [[ -n ${conflicting:-} ]]; then
+          # GitHub says it conflicts: a clean merge here is no catch-up's to make, so the builder's step.
+          behind_by+=" (GitHub reports it conflicting, though the merge is clean here)"
+        elif [[ $queue == true ]]; then
           no_catch_up=1
         else
           echo "merge base: $url is $behind_by, and merges it cleanly: run team-catch-up $task, which needs no rereview (step 6)"
@@ -782,7 +824,7 @@ merge_line() {
       fi
     fi
   fi
-  if [[ -n $trial ]] || ((behind > 0)); then
+  if [[ -n $trial ]] || ((behind > 0)) || [[ -n ${conflicting:-} ]]; then
     if [[ -z $caught && -z $no_catch_up ]]; then
       step="merge base: $url is $behind_by, so it merges $base first (step 6):"
       [[ -z $trial ]] || step="merge base: $url $behind_by, so the builder fixes it on the branch (step 6):"
@@ -803,6 +845,56 @@ merge_line() {
       -r --arg url "${url%/}" --arg repo "$repo" --arg merge "$target") || exit 1
     if [[ -n $runners ]]; then
       echo "merge runners: $url $runners"
+      return 0
+    fi
+  fi
+  # The PR's proofs (proof_check, in the project's primary checkout once the PR's branch and the base
+  # are fetched there): a problem is the merge proof step in place of the merge line, whatever the
+  # task's path, and none leaves each proof's audit to the line below; no proof changed reads no teamd.
+  proof='{"problems": [], "audit_problems": [], "proofs": []}'
+  rc=0
+  if [[ -n $pr_project && -n $branch && -n $reviewed ]]; then
+    step=$(proof_wanted "$task" "$repo" "${url##*/}") || rc=$?
+    if ((rc == 2)); then
+      echo "${0##*/}: merge proof: the PR's files cannot be read from GitHub: $step; run team-next $task --ci again" >&2
+      exit 75
+    fi
+  else
+    rc=1
+    missing=''
+    [[ -n $pr_project ]] || missing+=', the PR of no registered project'
+    [[ -n $branch ]] || missing+=', the PR logged with no branch'
+    [[ -n $reviewed ]] || missing+=', no review of a head'
+    if [[ -n $missing && $(task_event_array "$task" | ledger_jq \
+      '(map(select(.event == "opened")) | last | .path // "") as $path | lifecycle_table.paths[$path].deliverable // ""' -r) == pr-with-proof ]]; then
+      echo "merge proof: $url cannot have its proof checked: ${missing#, }, so the merge line is held until the PR is logged with its project and branch and the head is reviewed"
+      return 0
+    fi
+  fi
+  if ((rc == 0)); then
+    primary=$(team_project "$pr_project" path)
+    fetch_error=$(team_mktemp) || exit 1
+    if ! fetch_locked --stderr "$fetch_error" "$primary" git -C "$primary" fetch -q origin "+refs/heads/$branch:refs/remotes/origin/$branch" \
+      "+refs/heads/$base:refs/remotes/origin/$base" >/dev/null; then
+      echo "${0##*/}: merge proof: the PR's branch $branch and $base cannot be fetched into $primary: $(grep -m1 . "$fetch_error" || echo "git fetch failed"); run team-next $task --ci again" >&2
+      exit 75
+    fi
+    team_tmp_rm "$fetch_error"
+    rc=0
+    proof=$(proof_check "$task" "$primary" "origin/$base" "$reviewed") || rc=$?
+    if ((rc == 75)); then
+      echo "${0##*/}: teamd does not answer, so the proofs of $url cannot be checked: run team-next $task --ci again" >&2
+      exit 75
+    fi
+    ((rc == 0)) || exit 1
+    step=$(jq -r '.problems | join("; ")' <<<"$proof") || exit 1
+    if [[ -n $step ]]; then
+      echo "merge proof: $url at ${reviewed:0:8}: $step"
+      if jq -e '.problems == .audit_problems' >/dev/null <<<"$proof"; then
+        echo "write each packet with team proof packet, audit it by the consult skill, then run team-next $task --ci again"
+      else
+        echo "the review passed a PR that lacks its proof: write the problems to a file, render team-brief $task rereview --set-file since=<that file> and launch it with team-worker $task reviewer $(jq -r 'map(select(.event == "opened")) | last | .worktree' <<<"$events")"
+      fi
       return 0
     fi
   fi
@@ -844,16 +936,20 @@ merge_line() {
           | add // "") end) as $facts
     | ($default != null and $default.applies and ($default.own == false or $default.own.app != null)) as $applies
     | (if $applies then ", so the default word does not hold" else "" end) as $held
+    | [$proof.proofs[] | select(.audit.outcome != "holds")] as $unaudited
+    | ([$proof.proofs[] | "; proof \(.path): audit \(.audit.outcome), weakest point: \(.audit.weakest)"] | add // "") as $audits
     | [($review.guarded // [])[] | select(IN(guarded_areas[]))] as $guarded
     | (if $caught != "" then "then, once the checks pass on its merge: " else "" end)
-    + if $default.holds == true then "merge on the default word: run team-merge \($merge) for \($facts)"
+    + if $default.holds == true and $unaudited == [] then "merge on the default word: run team-merge \($merge) for \($facts)"
       else "merge ask: \($facts)" end
+    + $audits
+    + (if $default.holds == true then ([$unaudited[] | "; the audit of \(.path) is \(.audit.outcome), so the default word does not hold: \(.audit.reason | gsub("\\s+"; " "))"] | add // "") else "" end)
     + (if $guarded == [] then ""
        else "; the review found guarded areas: \($guarded | join(", "))\($held)" end)
     + (if $held != "" and $risky != [] then "; \($risky | and_text)\($held)" else "" end)
     + $notes' \
     -r --arg merge "$target" --argjson review "$review" --argjson risky "$risky" --arg caught "$caught" \
-    --arg notes "$notes" --argjson default "$default" --arg at "$reviewed" <<<"$state"
+    --arg notes "$notes" --argjson default "$default" --argjson proof "$proof" --arg at "$reviewed" <<<"$state"
 }
 
 events=$(task_event_array "$task")
@@ -1056,6 +1152,27 @@ if [[ -n $ci ]]; then
         echo "report $report"
         log_ci failed "failed=$(jq -c '.failures | map({name, class, kind, link, step})' <<<"$ended")"
         round_line "the failed checks $(and_list "$names") of $wait_short in $report"
+        exit 0
+        ;;
+      conflict)
+        # The PR conflicts with its base, so no workflow ran: no failure of its checks, so a ci of
+        # outcome conflict, which ends the wait in the ledger, and the builder's merge-base step in
+        # place of a round, a catch-up or the merge line.
+        review=$wait_review
+        read_state "$wait_project"
+        if [[ $pr_error == true ]]; then
+          echo "${0##*/}: GitHub cannot be read for $pr_url ($pr_reason); run the same command again" >&2
+          exit 75
+        fi
+        if [[ $pr == null ]]; then
+          echo "${0##*/}: $wait_url is merged: its checks no longer matter"
+          exit 0
+        fi
+        same_commit "$live_head" "$wait_head" || moved_line "$live_head"
+        log_ci conflict
+        reviewed=${wait_from:-$live_head}
+        conflicting=1
+        merge_line
         exit 0
         ;;
       deadline)
@@ -1354,6 +1471,31 @@ launch_kits() {
     | [.toolkits[]?] | join("\n")' -r --arg role "$1" --arg project "$2" <<<"$events"
 }
 
+# close_replaced <old pr url> <new pr url>: the PR a branch replaced, closed with a comment linking
+# the new PR, once the new PR's report is logged; an old PR already closed or merged is left as it
+# is, and one GitHub will not close prints the command to run, which holds nothing up.
+close_replaced() {
+  local old=${1%/} new=$2 repo number state out
+  if [[ ! $old =~ ^https://github\.com/([^/]+/[^/]+)/pull/([0-9]+)$ ]]; then
+    echo "did not close $old, which is no GitHub pull request URL, though $new replaces it"
+    return 0
+  fi
+  repo=${BASH_REMATCH[1]} number=${BASH_REMATCH[2]}
+  if ! state=$(bounded 60 gh pr view "$number" --repo "$repo" --json state --jq .state 2>/dev/null); then
+    echo "could not read $old, which $new replaces; close it with: gh pr close $number --repo $repo --comment 'Replaced by $new'"
+    return 0
+  fi
+  if [[ $state != OPEN ]]; then
+    echo "left $old as it is ($state), which $new replaces"
+    return 0
+  fi
+  if out=$(bounded 60 gh pr close "$number" --repo "$repo" --comment "Replaced by $new" 2>&1); then
+    echo "closed $old, replaced by $new"
+  else
+    echo "could not close $old ($(grep -m1 . <<<"$out" || echo "gh failed")); close it with: gh pr close $number --repo $repo --comment 'Replaced by $new'"
+  fi
+}
+
 # hand_off <role> <template> <name> <project> <worktree> [<team-brief option>...]: renders the
 # brief (refused when a launch read it, with --force when one exists that none did), logs the
 # events, and launches <role> in <worktree> with the toolkits launch_kits gives <role> in
@@ -1366,6 +1508,7 @@ hand_off() {
 
   brief=$(sibling team-brief "$task" "$template" --project "$project" --name "$name" "${@:6}" "${force[@]}") || exit
   log_events
+  [[ -z ${replaced_old:-} ]] || close_replaced "$replaced_old" "$url"
   echo "brief $brief"
   id=$(sibling team-worker "$task" "$role" "$worktree" "${toolkits[@]}" -- "Read your brief at $brief") || {
     status=$?
@@ -1462,7 +1605,7 @@ launch_ticket() {
 # checkpoint (crash), and snapshot, read from the newest resume report ($report, team-resume's,
 # or null) written since that launch, its entry of the ticket's worktree; with none, a worktree
 # not moved here since the launch stayed in place, and one moved has its snapshot unknown.
-relaunch_prog='. as $events
+relaunch_prog='$sessions_f[0] as $sessions | . as $events
   | latest_stowed as $stowed
   | ($report | if . != null and any(.tasks[]?; .task == $task) then . else null end) as $report
   | built_tickets($home) as $built
@@ -1518,7 +1661,7 @@ relaunch() {
   [[ -z $file ]] || report=$(jq -c . "$TEAM_HOME/tasks/$file" 2>/dev/null) || report=null
   machine=$(machine_name) || exit 1
   plan=$(ledger_jq "$relaunch_prog" -c --arg task "$task" --arg machine "$machine" \
-    --argjson running "$running_json" --argjson sessions "$LIVE_SESSIONS" --argjson report "$report" <<<"$(task_event_array "$task")") || exit
+    --argjson running "$running_json" --slurpfile sessions_f <(printf '%s\n' "$LIVE_SESSIONS") --argjson report "$report" <<<"$(task_event_array "$task")") || exit
   [[ -z $plan ]] || mapfile -t entries <<<"$plan"
   for ((i = 0; i < ${#entries[@]}; i++)); do
     entry=${entries[i]}
@@ -1618,7 +1761,7 @@ base_due() {
   [[ -z $dirty ]] ||
     die "$why the task worktree $wt has uncommitted changes ($dirty), so $branch is not brought to origin/$base and $stop: commit or remove them, then run team-next $task --fill again"
   NET_ERR=$(team_mktemp)
-  wt_run "$wt" origin_git -C "$wt" fetch -q --no-write-fetch-head origin "+refs/heads/$base:refs/remotes/origin/$base" || rc=$?
+  wt_run "$wt" fetch_locked --stderr "$NET_ERR" "$wt" origin_git -C "$wt" fetch -q --no-write-fetch-head origin "+refs/heads/$base:refs/remotes/origin/$base" || rc=$?
   if ((rc != 0)); then
     echo "${0##*/}: $why origin's $base cannot be fetched into $wt ($(origin_reason "$rc")), so $branch is not brought to it and $stop: run team-next $task --fill again once it can be" >&2
     team_tmp_rm "$NET_ERR"
@@ -2098,6 +2241,10 @@ design_pause() {
 if [[ $handoff == verdict ]]; then
   # The verdict's project is its sender's launch's (team-log refuses a pass on another's PR).
   read_state "$launch_project"
+  # A PR a branch is replacing (branch-renamed's replaces) is no PR for the verdict, which is on
+  # the new branch's head: the old PR's head is not compared and no App check is posted on it.
+  replaced=$(jq -r '.pr | objects | .replaced // empty' <<<"$state") || exit
+  if [[ -n $replaced ]]; then pr=null; fi
   if [[ $kind == "DONE pass" && $pr != null ]]; then
     # A pass is taken only on the PR's head as GitHub has it now.
     if [[ $pr_error == true ]]; then
@@ -2291,6 +2438,12 @@ if [[ $handoff == review ]]; then
     done
     name=rereview-$k
   fi
+  # The PR a branch replaces (branch-renamed's replaces): the new PR's report is the task's PR from
+  # now on, and the old one is closed with a link to it once the report is logged.
+  replaced_old=''
+  if [[ $kind == PR ]]; then
+    replaced_old=$(ledger_jq 'replaced_by_pr($new) // empty' -r --arg new "$url" <<<"$events") || exit
+  fi
   hand_off reviewer "$template" "$name" "$project" "$worktree" "${sets[@]}"
   exit 0
 fi
@@ -2430,7 +2583,7 @@ integrate() {
   busy=$(phase_busy "$launch_project" "$own_phase" "$tickets") || exit
   is_built=$(ledger_jq 'built_tickets($home) | any(.[]; . == $t)' -r --arg t "$ticket" <<<"$events")
   if [[ $is_built == true ]] ||
-    ! jq -e --argjson e "$events" 'any(.events[] | select(.event.event == "ticket-done" and .at != null);
+    ! jq -e --slurpfile e_f <(printf '%s\n' "$events") '$e_f[0] as $e | any(.events[] | select(.event.event == "ticket-done" and .at != null);
       .event.ticket as $t | any($e[.at:][]; .event == "ticket-done" and .ticket == $t and .head != null))' <<<"$held" >/dev/null; then
     ticket_line=$(ledger_jq '[open_worktrees(.[]; $home) | select(.project == $p and (.ticket == $t or .ticket == null))]
       | [(map(select(.ticket == $t)) | last), (map(select(.ticket == null)) | last)]

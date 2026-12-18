@@ -113,6 +113,7 @@ impl Machine {
     fn door_spec(&self) -> ServiceSpec {
         service::door_spec(
             &self.platform.team_home().expect("the team home"),
+            &self.platform.runtime_dir(),
             &self.code(),
         )
         .expect("the door's spec")
@@ -900,7 +901,7 @@ fn ensure_door(machine: &Machine) -> Ensured {
 }
 
 #[test]
-fn the_doors_unit_runs_the_checkouts_door_discord_serve_with_the_team_home_and_no_watchdog() {
+fn the_doors_unit_runs_door_discord_serve_with_the_team_home_and_teamds_runtime_directory() {
     let machine = Machine::new();
     let spec = machine.door_spec();
     assert_eq!(spec.name, "agent-team-door-discord");
@@ -908,10 +909,17 @@ fn the_doors_unit_runs_the_checkouts_door_discord_serve_with_the_team_home_and_n
     assert_eq!(spec.args, vec!["serve".to_owned()]);
     assert_eq!(
         spec.environment,
-        vec![(
-            "TEAM_HOME".to_owned(),
-            machine.root.join("records").display().to_string()
-        )]
+        vec![
+            (
+                "TEAM_HOME".to_owned(),
+                machine.root.join("records").display().to_string()
+            ),
+            (
+                "TEAM_RUNTIME_DIR".to_owned(),
+                machine.root.join("run/agent-team").display().to_string()
+            ),
+        ],
+        "the runtime directory is the platform's, whole, with its agent-team"
     );
     assert_eq!(spec.working_directory, None);
     assert_eq!(
@@ -985,6 +993,32 @@ fn ensure_installs_starts_and_keeps_the_doors_unit_current_saying_each_in_its_ow
     assert!(
         !machine.installed(),
         "the door's ensure leaves teamd's unit alone"
+    );
+}
+
+#[test]
+fn ensure_rewrites_a_doors_unit_with_the_team_home_alone_and_restarts_the_door() {
+    let machine = Machine::new();
+    let mut old = machine.door_spec();
+    old.environment.retain(|(name, _)| name == "TEAM_HOME");
+    machine.platform.service_install(&old).expect("installed");
+    machine
+        .platform
+        .service_start(DOOR_NAME)
+        .expect("the door started");
+    let first = machine.door_pid().expect("a pid");
+    assert_eq!(
+        ensure_door(&machine).line(Unit::DoorDiscord),
+        "door-discord's unit rewritten and door-discord restarted"
+    );
+    assert_eq!(
+        machine.platform.services()[DOOR_NAME].spec,
+        machine.door_spec()
+    );
+    assert_ne!(machine.door_pid(), Some(first));
+    assert_eq!(
+        ensure_door(&machine).line(Unit::DoorDiscord),
+        "door-discord is running and current"
     );
 }
 
@@ -1479,6 +1513,42 @@ fn a_stop_whose_teamd_never_goes_is_still_active_at_the_limit() {
             format!("agent-team-teamd is still active after its stop (pid {pid})")
         )
     );
+}
+
+fn never_drains(run: fn(&Machine, Duration) -> Result<(), Error>) {
+    let machine = Machine::new();
+    running_current(&machine);
+    let pid = machine.pid().expect("a pid");
+    machine.platform.drain_stops();
+    let limit = Duration::from_secs(1);
+    let began = Instant::now();
+    let error = run(&machine, limit).expect_err("the old teamd never goes");
+    assert!(began.elapsed() >= limit && began.elapsed() < SOON);
+    assert_eq!(
+        (error.class, error.reason.id(), error.to_string()),
+        (
+            Class::Unavailable,
+            "service_still_active",
+            format!("agent-team-teamd is still active after its stop (pid {pid})")
+        )
+    );
+}
+
+#[test]
+fn a_restart_within_a_limit_fails_at_that_limit_when_the_old_teamd_never_drains() {
+    never_drains(|machine, limit| service::restart_within(&machine.platform, limit).map(drop));
+}
+
+#[test]
+fn an_ensure_within_a_limit_fails_at_that_limit_when_the_old_teamd_never_drains() {
+    never_drains(|machine, limit| {
+        let started = machine.platform.services()[NAME]
+            .status
+            .since
+            .expect("its start");
+        machine.replace_binary_modified(started - hours(1));
+        service::ensure_within(&machine.platform, &machine.spec(), UnitPath::Kept, limit).map(drop)
+    });
 }
 
 #[test]

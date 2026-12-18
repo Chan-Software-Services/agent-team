@@ -1,0 +1,246 @@
+#!/usr/bin/env python3
+# Names each while or until loop in the tests' source that polls with sleep or pause and has no
+# deadline, so a wait that never ends hangs until the test's time limit (and forever in a bats run
+# by hand): a deadline turns a hang into a failure that says what the test waited for.
+# A loop is a while or until command to its matching done, nested loops and all. It polls when a
+# command in its condition or body runs sleep or pause (past the reserved words it follows, its
+# assignments and the wrappers builtin, command, env, exec, nice, nohup, run (bats'), setsid, sudo,
+# time, timeout and xargs), but for one in the body of a function defined inside the loop. It has a
+# deadline when its condition or body holds one of: a comparison (a (( ... )) with <, <=, > or >=;
+# a [[ ... ]], [ ... ] or test with -lt, -le, -gt or -ge) of a counter the same loop raises (++v,
+# v++, v+=<n> or v=$((v + <n>)) in its condition or body) or of SECONDS, EPOCHSECONDS or
+# EPOCHREALTIME; or a call of under_seconds (tests/helpers/common.bash). So a comparison that is
+# the wait's own condition, as in "until (( $(wc -l <log) >= 3 )); do sleep 0.1; done", is no
+# deadline. A for loop is not judged: its list bounds it.
+# It reads the file's own shell as the lexer tests/helpers/shell_source.py reads it (as
+# tests/guard-paths, tests/bound-kills and tests/bare-negations do): a comment is left as it is, a
+# single-quoted string is not code. It reads two kinds more as shell, a nested read at the file's
+# own line numbers: the text of a bash -c string (the word bash, sh, $BASH or ${BASH}, quoted or
+# not, as a command or as the argument of one, as in team-heavy run -- bash -c '...'; then an
+# option cluster holding c, as -c or -ec; then the string, a word of single- or double-quoted
+# pieces, as '...' or "$trap"'...', a double-quoted piece with its \", \\, \$ and \` unescaped),
+# and the body of a quoted heredoc whose first line is a shebang naming sh or bash, a stub the test
+# writes and then runs; an unquoted heredoc's body the lexer reads as code anyway. It does not read
+# a loop in a string built at run time (a variable's value, an eval) or in a heredoc body with no
+# shell shebang (data, or a program in another language).
+# The files are every tracked shell file under tests/ but tests/vendor/ and tests/fixtures/, by
+# bin/lib/shell-files.sh's rule (.sh, .bash or .bats, or a sh or bash shebang), or those given.
+#
+# Usage: tests/bounded-waits [<file>...]   print each such loop as "<file>:<line>: a <while|until>
+#                                          loop that sleeps has no deadline, ..." and exit 1, or
+#                                          exit 0 with nothing printed; exit 2 on a usage error
+# tests/repo.bats runs it on the tree, and the git pre-commit hook on the staged tests.
+
+import os
+import re
+import sys
+
+sys.dont_write_bytecode = True
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.realpath(__file__)), "helpers"))
+from shell_source import (RESERVED, Lexer, check_main, line_finder, raw, running,  # noqa: E402
+                          unquoted)
+
+FIX = ("{kind} loop that sleeps has no deadline, so a wait that never ends hangs until the test's "
+       "time limit (none in a bats run by hand); bound it, as \"until <cond> || ((++tries > <n>)); "
+       "do sleep <s>; done\", and fail after it naming what it waited for")
+POLLS = {"sleep", "pause"}
+SHELLS = {"bash", "sh", "$BASH", "${BASH}"}
+CLOCKS = ("SECONDS", "EPOCHSECONDS", "EPOCHREALTIME")
+ARITH_COMPARE = re.compile(r"(?<![<>])(<=?|>=?)(?![<>=])|(?<![<>])(<|>)=")
+TEST_COMPARE = {"-lt", "-le", "-gt", "-ge"}
+FUNCTION = re.compile(r"^([ \t]*)(?:function[ \t]+[\w:.-]+|[\w:.-]+[ \t]*\([ \t]*\))[ \t]*(?:\([ \t]*\)[ \t]*)?\{")
+SHEBANG = re.compile(r"^#![ \t]*(?:/\S*/)?(?:env[ \t]+(?:-\S+[ \t]+)*)?(?:ba)?sh\b")
+
+
+class Reader(Lexer):
+    """The shared lexer, which also notes where each quoted heredoc's body lies in its text."""
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.quoted = []
+
+    def bodies(self):
+        for marker, tabs, quoted in self.pending:
+            if quoted:
+                start, offset = self.i, 0
+                while start + offset < len(self.text):
+                    eol = self.text.find("\n", start + offset)
+                    eol = len(self.text) if eol < 0 else eol
+                    line = self.text[start + offset:eol]
+                    if (line.lstrip("\t") if tabs else line) == marker:
+                        break
+                    offset = eol + 1 - start
+                self.quoted.append((start, min(start + offset, len(self.text))))
+        super().bodies()
+
+
+def string_of(word, text):
+    """The text a word of quoted pieces holds, the pieces joined: a single-quoted one as it is, a
+    double-quoted one with its escaped quote, backslash, dollar and backtick unescaped and an
+    expansion in it left as written; and the position its first line is read from. None for a word
+    with no quote."""
+    s = raw(text, word)
+    if not re.search("['\"]", s):
+        return None
+    out, i = [], 0
+    while i < len(s):
+        c = s[i]
+        if c == "'":
+            close = s.find("'", i + 1)
+            close = len(s) if close < 0 else close
+            out.append(s[i + 1:close])
+            i = close + 1
+        elif c == '"':
+            j = i + 1
+            while j < len(s) and s[j] != '"':
+                j += 2 if s[j] == "\\" else 1
+            out.append(re.sub(r'\\(["\\$`])', r"\1", s[i + 1:j]))
+            i = j + 1
+        else:
+            out.append(s[i + 1] if c == "\\" and i + 1 < len(s) else c)
+            i += 2 if c == "\\" else 1
+    return "".join(out), word.start
+
+
+def c_strings(words, text):
+    """The shell text of each bash -c string a command holds, with its position: a word that is
+    bash, sh, $BASH or ${BASH} (as the command or an argument of a wrapper, as in team-heavy run --
+    bash -c '...'), options after it, one a cluster holding c, then the string."""
+    found = []
+    for k, word in enumerate(words):
+        name = unquoted(raw(text, word))
+        if os.path.basename(name) not in SHELLS and name not in SHELLS:
+            continue
+        for j in range(k + 1, len(words) - 1):
+            option = unquoted(raw(text, words[j]))
+            if re.match(r"^-[A-Za-z]*c[A-Za-z]*$", option):
+                got = string_of(words[j + 1], text)
+                if got:
+                    found.append(got)
+                break
+            if not option.startswith("-"):
+                break
+    return found
+
+
+def raised(words):
+    """The counters a loop's words raise: ++v, v++, v+=<n> and v=$((v + <n>))."""
+    found = set()
+    for w in words:
+        for m in re.finditer(r"\+\+\s*\$?\{?([A-Za-z_]\w*)|([A-Za-z_]\w*)\s*(?:\+\+|\+=)", w):
+            found.add(m.group(1) or m.group(2))
+        for m in re.finditer(r"([A-Za-z_]\w*)=\$\(\(\s*\$?\{?\1\}?\s*\+", w):
+            found.add(m.group(1))
+    return found
+
+
+def mentions(words, names):
+    return any(re.search(rf"(?<![\w]){re.escape(n)}(?![\w])", w) for w in words for n in names)
+
+
+def has_deadline(commands, text):
+    """Whether the loop's commands hold a comparison of a counter they raise, or of the clock, or
+    a call of under_seconds."""
+    spoken = [[raw(text, w) for w in cmd] for cmd in commands]
+    flat = [w for words in spoken for w in words]
+    counters = raised(flat) | set(CLOCKS)
+    for words in spoken:
+        run = running([unquoted(w) for w in words])
+        if run and run[0] == "under_seconds":
+            return True
+        k = 0
+        while k < len(words) and words[k] in RESERVED:
+            k += 1
+        words = words[k:]
+        first = words[0] if words else ""
+        if first.startswith("((") and ARITH_COMPARE.search(first) and mentions([first], counters):
+            return True
+        # "[[ ... ]]", "[ ... ]" and "test": a -lt, -le, -gt or -ge beside a counter or the clock.
+        if first in ("[[", "[", "test") and TEST_COMPARE & set(words) and mentions(words, counters):
+            return True
+    return False
+
+
+def loops(text, line_of):
+    """The reader, every command of the text, and each while or until loop of it as (its keyword,
+    the offsets of the keyword and its done, its first line)."""
+    reader = Reader(text, line_of=line_of)
+    commands = reader.run()
+    spans = []
+    stack = {}
+    for cmd in commands:
+        words = [raw(text, w) for w in cmd]
+        k = 0
+        while k < len(words) and words[k] in RESERVED - {"done", "while", "until"}:
+            k += 1
+        if k >= len(words):
+            continue
+        head = stack.setdefault(cmd.group, [])
+        if words[k] in ("while", "until", "for", "select"):
+            head.append((words[k], cmd[k].start, cmd[k].line))
+        elif words[k] == "done" and head:
+            kind, start, line = head.pop()
+            if kind in ("while", "until"):
+                spans.append((kind, start, cmd[k].end, line))
+    return reader, commands, spans
+
+
+def function_bodies(text):
+    """The spans of the function definitions of the text: from a definition's opening line to the
+    line that closes it at its own indent."""
+    spans = []
+    lines = text.split("\n")
+    offsets = [0]
+    for line in lines:
+        offsets.append(offsets[-1] + len(line) + 1)
+    n = 0
+    while n < len(lines):
+        m = FUNCTION.match(lines[n])
+        if m and not lines[n].rstrip().endswith("}"):
+            close = next((j for j in range(n + 1, len(lines)) if lines[j].rstrip() == m.group(1) + "}"),
+                         None)
+            if close is not None:
+                spans.append((offsets[n], offsets[close + 1]))
+        n += 1
+    return spans
+
+
+def judge(text, line_of):
+    """Each unbounded polling loop of the shell text: (line, kind)."""
+    reader, commands, spans = loops(text, line_of)
+    functions = function_bodies(text)
+    found = []
+    for kind, start, end, line in spans:
+        inside = [c for c in commands if c and start <= c[0].start < end]
+        # A function defined inside the loop is not the loop's own wait.
+        inside = [c for c in inside
+                  if not any(start < f0 <= c[0].start < f1 for f0, f1 in functions)]
+        polls = any((run := running([unquoted(raw(text, w)) for w in c])) and
+                    os.path.basename(run[0]) in POLLS for c in inside)
+        if polls and not has_deadline(inside, text):
+            found.append((line, kind))
+    # What the text holds that is shell too: a bash -c string, and a quoted heredoc's body.
+    for cmd in commands:
+        for inner, at in c_strings(cmd, text):
+            first = line_of(at)
+            found += judge(inner, lambda p, inner=inner, first=first: first + inner.count("\n", 0, p))
+    for start, end in reader.quoted:
+        body = text[start:end]
+        if SHEBANG.match(body):
+            first = line_of(start)
+            found += judge(body, lambda p, body=body, first=first: first + body.count("\n", 0, p))
+    return found
+
+
+def findings(path, text):
+    """Each unbounded polling loop of the file: (line, the finding's what)."""
+    found = judge(text, line_finder(text))
+    return sorted(set((line, FIX.format(kind=f"a {kind}")) for line, kind in found))
+
+
+def main(argv):
+    return check_main("tests/bounded-waits", __file__, argv, findings)
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

@@ -31,8 +31,8 @@
 # - A pull request that changes a doctor line is checked by the main checkout's line, which may
 #   fail a machine already switched to the pull request's set-up; run that load check from dev
 #   after the merge.
-# - A toolkit whose server is in servers/node_modules starts it from the worktree's, so run the
-#   worktree's servers/install before a load check with that toolkit.
+# - Run the worktree's servers/install before a load check with --toolkit: toolkit servers load
+#   their packages from there.
 #
 # Usage: team-load-check [--codegraph] [--toolkit <name>]...
 #        team-load-check --context [--codegraph] [--role planner|builder|reviewer|topic|assistant] [--toolkit <name>]...
@@ -60,18 +60,20 @@
 # The --startup form is a settings change's acceptance, on the checkout --at names, by default this
 # script's own. --role names one role with a settings/<role>.json there, by default every one but
 # worker. For each role it renders the permissions as team-worker would for task T0, with no
-# project's facts for the @PROJECT_*@ placeholders (bin/lib/role-settings.jq), and starts one
-# claude -p turn of haiku under them, in auto mode, with a fixed prompt, in an empty temporary
-# directory, with no tool, no other setting source, no MCP server and no saved session. The settings it gives that turn hold those permissions and switch off the
-# claude.ai connectors and the skill and plugin sync, so no hook, status line, env or helper of the
-# checkout runs. To the permissions it adds a canary deny rule Claude Code warns of, and it prints
-# as FAIL each line of the start's stderr that names a permission or a rule, but the canary's. A
-# start that does not warn of the canary fails, as does one claude ends in an error or does not end
-# within 120 s. It leases no slot, makes no worktree, records no drill and writes nothing in the
-# team home. Its last line is PASS (exit 0) or "load check FAILED" (exit 1). --toolkit,
-# --worktree, --request, --context or --probe with it, --at without it, a --role that is worker or
-# has no settings there, and a checkout with no settings/worker.json or no role's settings beside
-# it are each a malformed command line (exit 2).
+# project's facts for the @PROJECT_*@ placeholders (bin/lib/role-settings.jq, this script's own, not
+# the --at checkout's, so a change to the rendering is checked by the PR's own script run by hand),
+# and starts one claude -p turn of haiku under them, in auto mode, with a fixed prompt, in an empty
+# temporary directory, with no tool, no other setting source, no MCP server and no saved session.
+# The settings it gives that turn hold those permissions and switch off the claude.ai connectors and
+# the skill and plugin sync, so no hook, status line, env or helper of the checkout runs. To the
+# permissions it adds a canary deny rule Claude Code warns of, and it prints as FAIL each line of
+# the start's stderr that names a permission or a rule, but the canary's. A start that does not warn
+# of the canary fails, as does one claude ends in an error or does not end within 120 s. It leases
+# no slot, makes no worktree, records no drill and writes nothing in the team home. Its last line is
+# PASS (exit 0) or "load check FAILED" (exit 1). --toolkit, --worktree, --request, --context or
+# --probe with it, --at without it, a --role that is worker or has no settings there, and a checkout
+# with no settings/worker.json or no role's settings beside it are each a malformed command line
+# (exit 2).
 #
 # The planner form first rehearses a lease of each project whose pool is treehouse: the project's
 # lease command leases a slot from the primary checkout to a holder of this run's own,
@@ -175,6 +177,13 @@
 #   FAIL topic: cannot render its built-in MCP servers, so they are unchecked: <its last error line>
 # and a role CodeGraph's server was not rendered for that listed an mcp__codegraph__ tool has it
 # named under "FAIL <role>: MCP tools from outside the toolkits:".
+# Each role's session must also have listed the consultant agent, in an agent_listing_delta before
+# its first reply whose addedTypes names consultant, and the consult skill, in a skill_listing
+# before it whose names include consult, each missing one a FAIL line beside its row (the
+# claude/ files team-config apply installs):
+#   FAIL builder: the consultant agent was not listed
+#   FAIL builder: the consult skill was not listed
+# Only these two facts leave the transcript, as its counts do.
 # Every session is stopped and removed, and the worktree with them, on every path.
 # Run from a checkout, it measures that checkout's roles, settings and toolkits, so a run on dev and
 # one on a PR's head give a change's before and after. The coordinator runs it: workers may not
@@ -438,7 +447,7 @@ set -euo pipefail
 source "$(dirname "${BASH_SOURCE[0]}")/lib/team.sh" "$@"
 why=$(worker_refusal "" "runs no team-load-check") && die "$why"
 
-home=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
+home=$TEAM_CODE
 # The read session's launcher, or the one TEAM_ASSISTANT_READ names (the tests' seam).
 read_launcher=${TEAM_ASSISTANT_READ:-$home/bin/claude-assistant-read}
 usage="usage: team-load-check [--codegraph] [--toolkit <name>]... | team-load-check --context [--codegraph] [--role <role>] [--toolkit <name>]... | team-load-check --probe [--role <role>] | team-load-check --startup [--role <role>] [--at <checkout>] | team-load-check --role ops --worktree <path> --request <link> --toolkit <name>... | team-load-check --role assistant-read --request <link> --toolkit <name>..."
@@ -1307,6 +1316,16 @@ first_reply() {
     | map(tostring) | join(" ")' "$1" 2>/dev/null
 }
 
+# consult_listed <transcript>: '<agent> <skill>', each yes or no: whether an agent_listing_delta before
+# the first reply names consultant in its addedTypes, and a skill_listing before it names consult.
+# Only these two facts leave the transcript.
+consult_listed() {
+  jq -rs "$reply_jq"' reply_index as $i | seen($i) as $seen
+    | [([$seen[] | select(.type == "agent_listing_delta") | .addedTypes[]?] | any(. == "consultant")),
+       ([$seen[] | select(.type == "skill_listing") | .names[]?] | any(. == "consult"))]
+    | map(if . then "yes" else "no" end) | join(" ")' "$1" 2>/dev/null
+}
+
 # mcp_servers <transcript>: the MCP servers whose tools the session listed before its first reply,
 # one per line, to compare with the given toolkits' and never to print.
 mcp_servers() {
@@ -1334,7 +1353,7 @@ launch_role() {
 # context_check: one session per role in context_roles, each asked only to reply OK, and a row per
 # role of what its first reply carried.
 context_check() {
-  local r id s transcript figures servers tools stray tool finding kit server rows=()
+  local r id s transcript figures listed servers tools stray tool finding kit server rows=()
   local -A launched=()
   load_worktree
   build_index || return 0
@@ -1358,6 +1377,9 @@ context_check() {
     done
     if [[ -n $figures ]]; then
       rows+=("$r $figures")
+      listed=$(consult_listed "$transcript") || listed='no no'
+      [[ ${listed% *} == yes ]] || { echo "FAIL $r: the consultant agent was not listed"; fail=1; }
+      [[ ${listed#* } == yes ]] || { echo "FAIL $r: the consult skill was not listed"; fail=1; }
       servers=$(mcp_servers "$transcript")
       for kit in "${expected[@]}"; do
         for server in $(declared_servers "$kit" "$r"); do

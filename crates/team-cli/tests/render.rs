@@ -103,9 +103,10 @@ fn team_server() -> Value {
 
 fn codegraph_server(program: &Path, worktree: &Path) -> Value {
     json!({
-        "command": program,
-        "args": ["serve", "--mcp", "--path", worktree, "--no-telemetry"],
+        "command": LAUNCHER,
+        "args": ["codegraph-mcp", "--worktree", worktree, "--program", program],
         "env": {"CODEGRAPH_TELEMETRY": "0", "DO_NOT_TRACK": "1"},
+        "timeout": 120_000,
         "alwaysLoad": true
     })
 }
@@ -264,4 +265,65 @@ fn a_malformed_line_exits_2() {
         assert!(output.stdout.is_empty(), "{words:?}");
         assert!(!output.stderr.is_empty(), "{words:?}");
     }
+}
+
+fn npm_layout(tree: &Tree, bundled: bool) -> PathBuf {
+    let os = match std::env::consts::OS {
+        "macos" => "darwin",
+        other => other,
+    };
+    let arch = match std::env::consts::ARCH {
+        "x86_64" => "x64",
+        "aarch64" => "arm64",
+        other => other,
+    };
+    let package = tree
+        .dir
+        .path()
+        .join("npm/lib/node_modules/@colbymchenry/codegraph");
+    fs::create_dir_all(&package).expect("package");
+    let shim = package.join("npm-shim.js");
+    fs::write(&shim, "#!/usr/bin/env node\n").expect("shim");
+    fs::set_permissions(&shim, fs::Permissions::from_mode(0o755)).expect("mode");
+    let found = tree.dir.path().join("npm/bin");
+    fs::create_dir_all(&found).expect("bin");
+    if !found.join("codegraph").exists() {
+        std::os::unix::fs::symlink(&shim, found.join("codegraph")).expect("link");
+    }
+    let launcher = package.join(format!(
+        "node_modules/@colbymchenry/codegraph-{os}-{arch}/bin/codegraph"
+    ));
+    if bundled {
+        fs::create_dir_all(launcher.parent().expect("parent")).expect("bundle");
+        fs::write(&launcher, "#!/bin/sh\nexit 0\n").expect("launcher");
+        fs::set_permissions(&launcher, fs::Permissions::from_mode(0o755)).expect("mode");
+    }
+    launcher
+}
+
+#[test]
+fn the_npm_packages_bundled_launcher_is_the_program_when_present_else_the_found_program() {
+    let tree = Tree::indexed();
+    let launcher = PathBuf::from(LAUNCHER);
+    let bundle = npm_layout(&tree, false);
+    let alias = tree.dir.path().join("alias");
+    std::os::unix::fs::symlink(tree.dir.path().join("npm"), &alias).expect("alias");
+    let path = alias.join("bin").into_os_string();
+    let found = alias.join("bin/codegraph");
+    let output = render("builder", &tree.root(), &launcher, &tree.home(), &path);
+    assert_eq!(
+        printed(&output, "an npm shim with no bundle")["mcpServers"]["codegraph"],
+        codegraph_server(&found, &tree.root())
+    );
+
+    npm_layout(&tree, true);
+    let output = render("builder", &tree.root(), &launcher, &tree.home(), &path);
+    let rendered = printed(&output, "an npm shim with its bundle");
+    assert_eq!(
+        rendered["mcpServers"]["codegraph"],
+        codegraph_server(
+            &fs::canonicalize(&bundle).expect("real bundle"),
+            &tree.root()
+        )
+    );
 }

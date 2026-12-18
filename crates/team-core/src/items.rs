@@ -2,15 +2,17 @@ pub mod inbox;
 pub mod notices;
 pub mod owes;
 
-use std::collections::{BTreeSet, HashMap};
+use std::collections::BTreeSet;
 use std::path::Path;
 
 use serde_json::Value;
+use team_model::contract::ACT_KEY_FIELD;
 use team_model::error::Error;
 use team_model::event::Event;
 use team_model::ids::{ItemId, TaskId};
-use team_model::item::{self, ItemState};
+use team_model::item::{self, Asked, ItemState};
 use team_model::lifecycle::TABLE;
+use team_model::store::Store;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Item {
@@ -23,9 +25,8 @@ pub struct Item {
 
 #[derive(Debug, Clone, Default)]
 pub struct Items {
-    machine: item::Items,
-    held: Vec<Item>,
-    index: HashMap<ItemId, usize>,
+    held: Store<ItemId, Item>,
+    asked: Asked,
 }
 
 impl Items {
@@ -35,26 +36,25 @@ impl Items {
     }
 
     pub fn apply(&mut self, line: u64, event: &Event) -> Option<Result<ItemState, Error>> {
-        let (id, _) = self.machine.input(event)?;
-        let stepped = self.machine.apply(event)?;
-        if let Ok(state) = &stepped {
-            match self.index.get(&id) {
-                Some(&at) => {
-                    if let Some(item) = self.held.get_mut(at) {
-                        item.state = *state;
-                        item.changed = line;
-                    }
+        let (id, input) = self.asked.input(event)?;
+        let stepped = item::step(self.get(&id).map(|item| item.state), &id, input);
+        if let Ok(state) = stepped {
+            self.asked.opened(event, &id);
+            match self.held.get_mut(&id) {
+                Some(item) => {
+                    item.state = state;
+                    item.changed = line;
                 }
-                None => {
-                    self.index.insert(id.clone(), self.held.len());
-                    self.held.push(Item {
+                None => self.held.put(
+                    id.clone(),
+                    Item {
                         id,
                         task: event.task.clone(),
-                        state: *state,
+                        state,
                         opened: line,
                         changed: line,
-                    });
-                }
+                    },
+                ),
             }
         }
         Some(stepped)
@@ -62,12 +62,12 @@ impl Items {
 
     #[must_use]
     pub fn get(&self, id: &ItemId) -> Option<&Item> {
-        self.index.get(id).and_then(|&at| self.held.get(at))
+        self.held.get(id)
     }
 
     #[must_use]
     pub fn all(&self) -> &[Item] {
-        &self.held
+        self.held.values()
     }
 }
 
@@ -329,6 +329,14 @@ pub fn local_path(path: &str, home: &str) -> String {
 
 #[must_use]
 pub fn open_worktrees(events: &[Value], home: &str) -> Vec<String> {
+    open_worktrees_by_project(events, home)
+        .into_iter()
+        .map(|(_, worktree)| worktree)
+        .collect()
+}
+
+#[must_use]
+pub fn open_worktrees_by_project(events: &[Value], home: &str) -> Vec<(String, String)> {
     let field = |event: &Value, name: &str| event.get(name).cloned().unwrap_or(Value::Null);
     let local = |event: &Value, name: &str| match event.get(name) {
         Some(Value::String(path)) => Value::String(local_path(path, home)),
@@ -366,7 +374,12 @@ pub fn open_worktrees(events: &[Value], home: &str) -> Vec<String> {
         }
     }
     open.into_iter()
-        .filter_map(|[_, _, worktree, _]| worktree.as_str().map(str::to_owned))
+        .filter_map(|[project, _, worktree, _]| {
+            Some((
+                project.as_str().unwrap_or_default().to_owned(),
+                worktree.as_str()?.to_owned(),
+            ))
+        })
         .collect()
 }
 
@@ -405,6 +418,62 @@ pub fn answered_from(events: &[Value], id: &str, message: &str) -> bool {
             && event.get("id").and_then(Value::as_str) == Some(id)
             && event.get("message").map(door_id) == Some(message.to_owned())
     })
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Act<'a> {
+    Logged {
+        event: &'a Value,
+        after: &'a [Value],
+    },
+    Voided,
+}
+
+#[must_use]
+pub fn act<'a>(events: &'a [Value], key: &str, word: &str) -> Option<Act<'a>> {
+    let mut rest = events.iter();
+    let logged =
+        rest.find(|event| event.get(ACT_KEY_FIELD.0).and_then(Value::as_str) == Some(key))?;
+    let after = rest.as_slice();
+    let voided = std::iter::once(logged).chain(after).any(|event| {
+        kind(event) == Some("word-voided")
+            && event.get("word").and_then(Value::as_str) == Some(word)
+    });
+    Some(if voided {
+        Act::Voided
+    } else {
+        Act::Logged {
+            event: logged,
+            after,
+        }
+    })
+}
+
+#[must_use]
+pub fn answered_by_number(event: &Value, message: &str, item: u32) -> bool {
+    kind(event) == Some("answered")
+        && event.get(ACT_KEY_FIELD.0).is_some()
+        && event.get("message").map(door_id) == Some(message.to_owned())
+        && event.get("item").and_then(Value::as_u64) == Some(u64::from(item))
+}
+
+pub fn answer_text(answer: &str, item: Option<u32>) -> Result<Vec<String>, Vec<u32>> {
+    let Some(number) = item else {
+        return Ok(vec![answer.to_owned()]);
+    };
+    let parts = numbered_parts(answer);
+    let mine: Vec<String> = parts
+        .iter()
+        .filter(|part| part.n == number)
+        .map(|part| part.text.clone())
+        .collect();
+    if !mine.is_empty() {
+        return Ok(mine);
+    }
+    let mut named: Vec<u32> = parts.iter().map(|part| part.n).collect();
+    named.sort_unstable();
+    named.dedup();
+    Err(named)
 }
 
 #[must_use]

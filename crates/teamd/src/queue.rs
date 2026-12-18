@@ -2,7 +2,8 @@ use std::sync::Arc;
 use std::time::SystemTime;
 
 use team_api::wire::{
-    QueueAfter, QueueAnswer, QueueItem, QueueLeft, QueueProblem, QueueTask, QueueWait,
+    QueueAfter, QueueAnswer, QueueFindingsClock, QueueItem, QueueLeft, QueueNamed, QueueProblem,
+    QueueReviewed, QueueTask, QueueWait,
 };
 use team_core::bodies::{self, Changed, STORE};
 use team_core::fence::{self, Holds};
@@ -48,6 +49,7 @@ pub struct Seen {
     pub view: View,
     pub changed: Vec<Changed>,
     pub tasks: Vec<OpenTask>,
+    pub reviewed: Option<QueueReviewed>,
 }
 
 pub fn read(platform: &dyn Platform, replay: &Replay, reading: Reading) -> Result<Seen, Error> {
@@ -98,6 +100,10 @@ pub fn read(platform: &dyn Platform, replay: &Replay, reading: Reading) -> Resul
         view,
         changed: outside.store.changed,
         tasks: queue::open_task_facts(replay),
+        reviewed: replay.queue.reviewed().map(|reviewed| QueueReviewed {
+            ts: reviewed.ts.clone(),
+            handoff: reviewed.handoff.clone(),
+        }),
     })
 }
 
@@ -180,11 +186,22 @@ pub(crate) async fn projects(shared: &Arc<Shared>) -> Result<Vec<String>, String
 
 pub async fn list(shared: Arc<Shared>) -> Result<QueueAnswer, Error> {
     let seen = seen(&shared, Pass::Read).await?;
-    Ok(answer(&seen.view, &seen.tasks, SystemTime::now()))
+    Ok(answer(
+        &seen.view,
+        &seen.tasks,
+        seen.reviewed,
+        SystemTime::now(),
+    ))
 }
 
-fn answer(view: &View, tasks: &[OpenTask], now: SystemTime) -> QueueAnswer {
+fn answer(
+    view: &View,
+    tasks: &[OpenTask],
+    reviewed: Option<QueueReviewed>,
+    now: SystemTime,
+) -> QueueAnswer {
     QueueAnswer {
+        reviewed,
         tasks: tasks
             .iter()
             .map(|open| QueueTask {
@@ -244,18 +261,35 @@ fn shown(item: &Item, rank: Option<usize>, now: SystemTime) -> QueueItem {
         proposed: item.proposed.as_str().to_owned(),
         priority: item.priority.clone(),
         size: item.size.as_str().to_owned(),
+        path: item.path.clone(),
         after: item
             .after
             .iter()
             .map(|after| QueueAfter {
                 condition: after.condition.clone(),
                 met: after.met,
+                never: after.never,
             })
             .collect(),
         waits: item.waits.as_ref().map(|wait| QueueWait {
             text: wait.text.clone(),
             since: wait.since.as_str().to_owned(),
             days: wait.days(now),
+        }),
+        named: item
+            .named
+            .iter()
+            .map(|named| QueueNamed {
+                text: named.text.clone(),
+                kind: named.kind.to_owned(),
+                state: named.state.map(str::to_owned),
+                merges: named.merges,
+            })
+            .collect(),
+        expires: item.expires.clone(),
+        findings: item.findings.as_ref().map(|clock| QueueFindingsClock {
+            pending: clock.pending,
+            first: clock.first.clone(),
         }),
         from: texts(&item.from),
         opened: item.opened.as_ref().map(ToString::to_string),

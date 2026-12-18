@@ -3,11 +3,13 @@ use std::collections::{BTreeMap, BTreeSet, HashSet};
 use jiff::Timestamp;
 use serde_json::{Map, Value, json};
 use team_model::error::{Error, ItemReason};
-use team_model::event::{FindingFate, FindingNote, ProposalApprovedBy, ProposalKind, ProposalSize};
+use team_model::event::{
+    FindingFate, FindingNote, ProposalApprovedBy, ProposalKind, ProposalSize, proposal_paths,
+};
 use team_model::ids::{BodyHash, DoorRef, FindingId, ProposalId, TEAM_TASK, TaskId, Ts};
 use team_model::proposal::{ProposalInput, ProposalState};
 
-use crate::queue::View;
+use crate::queue::{View, after_form};
 use crate::replay::Replay;
 
 pub const EXPIRE_DAYS: i64 = 30;
@@ -33,6 +35,7 @@ pub struct Fields {
     pub summary: Option<String>,
     pub priority: Option<u64>,
     pub size: Option<ProposalSize>,
+    pub path: Option<String>,
     pub after: Option<Vec<String>>,
     pub waits: Option<String>,
     pub from: Option<Vec<TaskId>>,
@@ -65,6 +68,9 @@ impl Fields {
         }
         if let Some(size) = self.size {
             put("size", json!(size.as_str()));
+        }
+        if let Some(path) = self.path.as_ref().filter(|path| every || !path.is_empty()) {
+            put("path", json!(path));
         }
         let listed = |values: &[String]| every || !values.is_empty();
         if let Some(after) = self.after.as_ref().filter(|after| listed(after)) {
@@ -127,6 +133,15 @@ impl Fields {
         {
             problems.push(format!("priority {priority} is not 1, 2, 3 or 4"));
         }
+        if let Some(path) = &self.path
+            && !path.is_empty()
+            && !proposal_paths().contains(&path.as_str())
+        {
+            problems.push(format!(
+                "path {path} is not {}",
+                proposal_paths().join(", ")
+            ));
+        }
         if let Some(waits) = &self.waits {
             one_line("waits line", waits, &mut problems);
         }
@@ -137,6 +152,8 @@ impl Fields {
             for condition in after {
                 if condition.trim().is_empty() || condition.contains([',', '\n', '\r']) {
                     problems.push(format!("after condition '{condition}' is no one condition"));
+                } else {
+                    problems.extend(after_form(condition));
                 }
             }
         }
@@ -565,6 +582,7 @@ fn merge(into: &mut Fields, from: Fields) {
         summary,
         priority,
         size,
+        path,
         after,
         waits,
         from: tasks,
@@ -577,6 +595,7 @@ fn merge(into: &mut Fields, from: Fields) {
     into.summary = summary.or(into.summary.take());
     into.priority = priority.or(into.priority);
     into.size = size.or(into.size);
+    into.path = path.or(into.path.take());
     into.after = after.or(into.after.take());
     into.waits = waits.or(into.waits.take());
     into.from = tasks.or(into.from.take());
@@ -632,8 +651,9 @@ pub fn set(replay: &Replay, table: &str, projects: &Projects, at: &Ts) -> Result
             ));
             continue;
         }
-        let Ok(proposal) = ProposalId::new(cells[0]) else {
-            refusals.push(format!("{number}: {} is no proposal id", cells[0]));
+        let id = cells.first().copied().unwrap_or_default();
+        let Ok(proposal) = ProposalId::new(id) else {
+            refusals.push(format!("{number}: {id} is no proposal id"));
             continue;
         };
         if !done.insert(proposal.clone()) {
@@ -753,14 +773,14 @@ fn front(text: &str) -> Result<Front, String> {
         return Err("it opens with no front matter, a \"---\" line".to_owned());
     };
     let mut keys: Vec<(String, String)> = Vec::new();
-    let mut offset = 0;
-    for line in rest.split_inclusive('\n') {
-        offset += line.len();
-        let line = line.trim_end_matches('\n');
+    let mut rest = rest;
+    while !rest.is_empty() {
+        let (line, after) = rest.split_once('\n').unwrap_or((rest, ""));
+        rest = after;
         if line == "---" {
             return Ok(Front {
                 keys,
-                body: rest[offset..].to_owned(),
+                body: rest.to_owned(),
             });
         }
         let Some((key, value)) = line.split_once(':') else {
@@ -1034,6 +1054,7 @@ pub fn import(
         summary: Some(summary),
         priority: Some(priority),
         size: Some(size),
+        path: None,
         after: Some(after),
         waits: waits.filter(|_| !waiting).map(str::to_owned),
         from: Some(from.clone()),
@@ -1118,4 +1139,26 @@ pub fn import(
         events,
         lines,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_queue_files_front_matter_may_close_on_its_last_line_with_no_newline_after_it() {
+        let Ok(closed) = front("---\nsummary: one\n---") else {
+            panic!("a closing line with no newline after it closes the front matter");
+        };
+        assert_eq!(closed.keys, [("summary".to_owned(), "one".to_owned())]);
+        assert_eq!(closed.body, "");
+        let Ok(with_body) = front("---\nsummary: one\n---\nthe body\nno newline") else {
+            panic!("a body follows the closing line");
+        };
+        assert_eq!(with_body.body, "the body\nno newline");
+        assert_eq!(
+            front("---\nsummary: one").err().as_deref(),
+            Some("its front matter has no closing \"---\" line")
+        );
+    }
 }

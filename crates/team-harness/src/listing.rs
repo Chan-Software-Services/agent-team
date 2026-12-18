@@ -131,11 +131,16 @@ fn runs_after_space_or_slash(command: &str, words: &[&str]) -> bool {
         return false;
     };
     command.match_indices(first).any(|(start, _)| {
-        let opens = command[..start]
+        let Some((before, after)) = command.split_at_checked(start) else {
+            return false;
+        };
+        let opens = before
             .chars()
             .next_back()
             .is_none_or(|before| is_space(before) || before == '/');
-        let mut tail = &command[start + first.len()..];
+        let Some(mut tail) = after.strip_prefix(first) else {
+            return false;
+        };
         for word in rest {
             let spaced = tail.trim_start_matches(is_space);
             if spaced.len() == tail.len() {
@@ -154,14 +159,17 @@ fn has_word(command: &str, word: &str) -> bool {
     let inside =
         |character: char| character.is_ascii_alphanumeric() || matches!(character, '_' | '-');
     command.match_indices(word).any(|(start, _)| {
-        command[..start]
-            .chars()
-            .next_back()
-            .is_none_or(|before| !inside(before))
-            && command[start + word.len()..]
-                .chars()
-                .next()
-                .is_none_or(|after| !inside(after))
+        command
+            .split_at_checked(start)
+            .is_some_and(|(before, after)| {
+                before
+                    .chars()
+                    .next_back()
+                    .is_none_or(|before| !inside(before))
+                    && after.strip_prefix(word).is_some_and(|after| {
+                        after.chars().next().is_none_or(|after| !inside(after))
+                    })
+            })
     })
 }
 
@@ -180,17 +188,17 @@ fn without_leading_cd(line: &str) -> Option<&str> {
         return None;
     }
     let quoted = |quote: char| {
-        directory.strip_prefix(quote).and_then(|inner| {
-            inner
-                .find(quote)
-                .map(|end| &inner[end + quote.len_utf8()..])
-        })
+        directory
+            .strip_prefix(quote)
+            .and_then(|inner| inner.split_once(quote).map(|(_, after)| after))
     };
     let bare = {
         let end = directory
             .find(|character: char| is_space(character) || matches!(character, ';' | '&'))
             .unwrap_or(directory.len());
-        (end > 0).then(|| &directory[end..])
+        directory
+            .split_at_checked(end)
+            .and_then(|(name, after)| (!name.is_empty()).then_some(after))
     };
     [quoted('"'), quoted('\''), bare]
         .into_iter()
@@ -225,6 +233,11 @@ pub struct Activity {
 
 #[cfg(test)]
 mod tests {
+    #![allow(
+        clippy::string_slice,
+        reason = "a failed expectation is the test's report"
+    )]
+
     use serde_json::json;
 
     use super::{SessionListing, StallLimit, shown_command};
@@ -312,6 +325,7 @@ mod tests {
             ("cd \"a\"b; make", "make"),
             ("cd /w || make", "cd /w || make"),
             ("cd; make", "cd; make"),
+            ("cd ; make", "cd ; make"),
             ("cdx /w; make", "cdx /w; make"),
             ("cd /w & make", "cd /w & make"),
             ("cd /w ;", ""),

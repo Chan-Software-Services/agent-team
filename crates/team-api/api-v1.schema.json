@@ -442,6 +442,36 @@
         "$ref": "#/$defs/MemoryTicketAnswer"
       }
     },
+    "consult_record": {
+      "method": "POST",
+      "path": "/v1/consults/record",
+      "request": {
+        "$ref": "#/$defs/ConsultRecordRequest"
+      },
+      "answer": {
+        "$ref": "#/$defs/ConsultRecordAnswer"
+      }
+    },
+    "consult_list": {
+      "method": "GET",
+      "path": "/v1/consults",
+      "request": {
+        "$ref": "#/$defs/ConsultListQuery"
+      },
+      "answer": {
+        "$ref": "#/$defs/ConsultListAnswer"
+      }
+    },
+    "consult_check": {
+      "method": "POST",
+      "path": "/v1/consults/check",
+      "request": {
+        "$ref": "#/$defs/ConsultCheckRequest"
+      },
+      "answer": {
+        "$ref": "#/$defs/ConsultCheckAnswer"
+      }
+    },
     "zone_set": {
       "method": "POST",
       "path": "/v1/zone/set",
@@ -2011,6 +2041,7 @@
             "answer_not_serialized",
             "answer_refused",
             "answer_unreadable",
+            "append_key_reserved",
             "append_without_lease",
             "appended_but_missing",
             "ask_line_unreadable",
@@ -2018,9 +2049,11 @@
             "ask_refused",
             "assistant_refused",
             "body_changed",
+            "call_id_others",
             "caller_gone",
             "command_failed",
             "command_timed_out",
+            "consults_refused",
             "conversation_refused",
             "current_directory_unreadable",
             "date_out_of_range",
@@ -2050,6 +2083,7 @@
             "inbox_refused",
             "invalid_ask_id",
             "invalid_body_hash",
+            "invalid_call_id",
             "invalid_external_id",
             "invalid_finding_id",
             "invalid_handoff_id",
@@ -2117,6 +2151,7 @@
             "no_such_report",
             "no_such_route",
             "no_such_session",
+            "no_table_row",
             "not_a_door",
             "not_a_json_object",
             "not_a_pr_url",
@@ -2147,6 +2182,7 @@
             "proposal_proposed_already",
             "queue_refused",
             "random_bytes_unavailable",
+            "records_login_refused",
             "registry_missing",
             "registry_not_toml",
             "registry_problems",
@@ -2158,9 +2194,12 @@
             "request_unreadable",
             "reviewer_app_malformed",
             "reviewer_app_repos_malformed",
+            "runtime_dir_unnamed",
             "runtime_failed",
             "runtime_not_built",
             "send_failed",
+            "send_unanswered",
+            "sent_already",
             "service_binary_missing",
             "service_command_failed",
             "service_not_installed",
@@ -2203,7 +2242,6 @@
             "word_deleted",
             "word_edited",
             "word_has_no_text",
-            "word_logged_already",
             "word_never_logged",
             "word_not_daniels",
             "word_not_deferred",
@@ -3006,6 +3044,12 @@
             "string",
             "null"
           ]
+        },
+        "call": {
+          "type": [
+            "string",
+            "null"
+          ]
         }
       },
       "required": [
@@ -3153,6 +3197,12 @@
           "items": {
             "type": "string"
           }
+        },
+        "call": {
+          "type": [
+            "string",
+            "null"
+          ]
         }
       },
       "required": [
@@ -4481,6 +4531,16 @@
             "$ref": "#/$defs/QueueTask"
           },
           "default": []
+        },
+        "reviewed": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/QueueReviewed"
+            },
+            {
+              "type": "null"
+            }
+          ]
         }
       },
       "required": [
@@ -4532,6 +4592,12 @@
         "size": {
           "type": "string"
         },
+        "path": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
         "after": {
           "type": "array",
           "items": {
@@ -4542,6 +4608,28 @@
           "anyOf": [
             {
               "$ref": "#/$defs/QueueWait"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "named": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/QueueNamed"
+          }
+        },
+        "expires": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "findings": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/QueueFindingsClock"
             },
             {
               "type": "null"
@@ -4627,6 +4715,9 @@
         },
         "met": {
           "type": "boolean"
+        },
+        "never": {
+          "type": "boolean"
         }
       },
       "required": [
@@ -4653,6 +4744,47 @@
         "text",
         "since",
         "days"
+      ]
+    },
+    "QueueNamed": {
+      "type": "object",
+      "properties": {
+        "text": {
+          "type": "string"
+        },
+        "kind": {
+          "type": "string"
+        },
+        "state": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "merges": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "text",
+        "kind"
+      ]
+    },
+    "QueueFindingsClock": {
+      "type": "object",
+      "properties": {
+        "pending": {
+          "type": "integer",
+          "format": "uint",
+          "minimum": 0
+        },
+        "first": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "pending",
+        "first"
       ]
     },
     "QueueLeft": {
@@ -4723,6 +4855,23 @@
         "unstaffed"
       ]
     },
+    "QueueReviewed": {
+      "type": "object",
+      "properties": {
+        "ts": {
+          "type": "string"
+        },
+        "handoff": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "ts"
+      ]
+    },
     "QueueProposeRequest": {
       "type": "object",
       "properties": {
@@ -4772,6 +4921,12 @@
           "minimum": 0
         },
         "size": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "path": {
           "type": [
             "string",
             "null"
@@ -5365,6 +5520,254 @@
       "required": [
         "proposal",
         "kind"
+      ]
+    },
+    "ConsultRecordRequest": {
+      "type": "object",
+      "properties": {
+        "packet": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "verdict": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "tools": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint64",
+          "minimum": 0
+        },
+        "prompts": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint64",
+          "minimum": 0
+        },
+        "model": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "agent": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "session": {
+          "type": "string"
+        },
+        "role": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "task": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "session"
+      ]
+    },
+    "ConsultRecordAnswer": {
+      "type": "object",
+      "properties": {
+        "outcome": {
+          "type": "string"
+        },
+        "reference": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "why": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "task": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "outcome",
+        "task"
+      ]
+    },
+    "ConsultListQuery": {
+      "type": "object",
+      "properties": {
+        "task": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "session": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "ref": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      }
+    },
+    "ConsultListAnswer": {
+      "type": "object",
+      "properties": {
+        "consults": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/ConsultListed"
+          }
+        }
+      },
+      "required": [
+        "consults"
+      ]
+    },
+    "ConsultListed": {
+      "type": "object",
+      "properties": {
+        "reference": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "record": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "task": {
+          "type": "string"
+        },
+        "recorded": {
+          "type": "string"
+        },
+        "mode": {
+          "type": "string"
+        },
+        "outcome": {
+          "type": "string"
+        },
+        "session": {
+          "type": "string"
+        },
+        "role": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "model": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "first": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "margin": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "stronger": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "summary": {
+          "type": "string"
+        },
+        "text": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "task",
+        "recorded",
+        "mode",
+        "outcome",
+        "session",
+        "summary"
+      ]
+    },
+    "ConsultCheckRequest": {
+      "type": "object",
+      "properties": {
+        "purpose": {
+          "type": "string"
+        },
+        "of": {
+          "type": "string"
+        },
+        "text": {
+          "type": "string"
+        },
+        "report": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "task": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "purpose",
+        "of",
+        "text"
+      ]
+    },
+    "ConsultCheckAnswer": {
+      "type": "object",
+      "properties": {
+        "text": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "text"
       ]
     },
     "ZoneSetRequest": {

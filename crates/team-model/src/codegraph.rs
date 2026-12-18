@@ -187,6 +187,7 @@ pub enum BuiltinServer {
         session: String,
     },
     CodeGraph {
+        launcher: PathBuf,
         program: PathBuf,
         worktree: PathBuf,
     },
@@ -216,11 +217,35 @@ pub fn builtin_servers(role: Role, facts: &LaunchFacts) -> Vec<BuiltinServer> {
     }
     if let (true, true, Some(program)) = (role.reads_code(), facts.indexed, &facts.codegraph) {
         servers.push(BuiltinServer::CodeGraph {
+            launcher: facts.launcher.clone(),
             program: program.clone(),
             worktree: facts.worktree.clone(),
         });
     }
     servers
+}
+
+#[must_use]
+pub fn bundled_launcher(real: &Path, os: &str, arch: &str) -> Option<PathBuf> {
+    if real.file_name()? != "npm-shim.js" {
+        return None;
+    }
+    let os = match os {
+        "linux" => "linux",
+        "macos" => "darwin",
+        _ => return None,
+    };
+    let arch = match arch {
+        "x86_64" => "x64",
+        "aarch64" => "arm64",
+        _ => return None,
+    };
+    Some(
+        real.parent()?
+            .join("node_modules/@colbymchenry")
+            .join(format!("codegraph-{os}-{arch}"))
+            .join("bin/codegraph"),
+    )
 }
 
 pub fn simple_commands(command: &str) -> Vec<SimpleCommand> {

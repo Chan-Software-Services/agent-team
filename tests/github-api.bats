@@ -173,13 +173,17 @@ $e 200"
   # Another reader holds the entry's lock until the test releases it.
   # shellcheck disable=SC2016
   bash -c 'exec 9>>"$1" && flock -n 9 && : >"$2/held" &&
-    while [[ ! -e $2/release ]]; do sleep 0.05; done' _ "$lock" "$out" >/dev/null 2>&1 3>&- &
+    for _ in {1..600}; do [[ -e $2/release ]] && break; sleep 0.05; done' _ "$lock" "$out" >/dev/null 2>&1 3>&- &
   holder=$!
-  while [[ ! -e $out/held ]]; do kill -0 "$holder"; sleep 0.05; done
+  local tries=0
+  until [[ -e $out/held ]] || ((++tries > 600)); do kill -0 "$holder"; sleep 0.05; done
+  [[ -e $out/held ]] || { echo "the lock holder never wrote $out/held" >&2; return 1; }
   "$reader" gh_read "$out" body "$ep" >"$out/report" 2>&1 3>&- &
   waiter=$!
   # The waiter has read the entry's fetched and blocks on the lock.
-  until pgrep -P "$waiter" -x flock >/dev/null; do kill -0 "$waiter"; sleep 0.05; done
+  tries=0
+  until pgrep -P "$waiter" -x flock >/dev/null || ((++tries > 600)); do kill -0 "$waiter"; sleep 0.05; done
+  pgrep -P "$waiter" -x flock >/dev/null || { echo "the reader never blocked on the entry's lock" >&2; return 1; }
   # What the other's write leaves when it stops after its first step: no ETag, fetched 0.
   jq -cn --arg e "$ep" '{endpoint: $e, etag: null, fetched: 0, status: 200}' >"$state/cache/$(key "$ep").json"
   : >"$out/release"

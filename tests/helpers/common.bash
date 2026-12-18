@@ -29,8 +29,9 @@ bats_require_minimum_version 1.5.0
 # TESTS_DIR is its tests/, whatever a test names REPO_ROOT later.
 REPO_ROOT=$(cd "${BASH_SOURCE[0]%/*}/../.." && pwd)
 TESTS_DIR=$REPO_ROOT/tests
-# The checkout bats was started from and the home it was started with, which a binary built for the
-# run is resolved with, whatever a test later does to REPO_ROOT (login_off_checkout) and HOME (sandbox).
+# The checkout these helpers are in (REPO_ROOT at load) and the home bats was started with, which a
+# binary built for the run is resolved with, whatever a test later does to REPO_ROOT
+# (login_off_checkout) and HOME (sandbox).
 RUN_CHECKOUT=$REPO_ROOT RUN_HOME=$HOME
 
 # The scripts' platform rules apply to the tests too: on macOS, .bats files get the GNU tools.
@@ -39,6 +40,9 @@ source "$REPO_ROOT/bin/lib/platform.sh"
 # The teardown_file of every bats file, which ends what its tests left running.
 # shellcheck source=tests/helpers/leftovers.bash
 source "$TESTS_DIR/helpers/leftovers.bash"
+# Where a test's teamd serve keeps its lock and socket (teamd_test_key, teamd_test_instance, teamd_test_socket).
+# shellcheck source=tests/helpers/teamd-paths.bash
+source "$TESTS_DIR/helpers/teamd-paths.bash"
 PAUSE_SLEEP=$(type -P sleep)
 FAKE_DISCORD_TOKEN=fake-discord-token-for-tests
 
@@ -49,9 +53,10 @@ FAKE_DISCORD_TOKEN=fake-discord-token-for-tests
 # or team_cli_path in this checkout with the real home, building both under their lock when the
 # one asked for is missing or stale (bin/lib/teamd.sh). Each is resolved once per bats run, by
 # the first file to load this one, and kept in the run's directory. door-discord is resolved at the
-# first discord_stub, which resolves it as teamd and team are, in the checkout the run was started
-# from (RUN_CHECKOUT) with the home it was started with (RUN_HOME), never a test's copy of the
-# checkout (login_off_checkout) or its sandbox's home, so no test builds one in its copy and the run builds it at most once. When one cannot be, its
+# first discord_stub, which resolves it as teamd and team are, in the checkout these helpers are in
+# (RUN_CHECKOUT) with the home bats was started with (RUN_HOME), never a test's copy of the
+# checkout (login_off_checkout) or its sandbox's home, so no test builds one in its copy and the
+# run builds it at most once. When one cannot be, its
 # TEAMD_FOR_TESTS or TEAM_CLI_FOR_TESTS is a stand-in that fails naming why, so only the tests
 # that run it fail.
 # prebuilt_for_tests <binary> <variable> <path function>: prints the path.
@@ -179,6 +184,37 @@ shared_make() {
 link_shared() {
   shared_make "$1" "$2"
   cp -Rl "$BATS_RUN_TMPDIR/shared/$1" "$3"
+}
+
+# needs_command <command> <why>: for a test that needs a tool CI installs. With <command> on PATH it
+# returns; else under CI=true it fails the test with "<command> is not on PATH, and CI installs it:
+# <why>", so a job that lost the install shows a failure and not a skip; else it skips with "no
+# <command> on PATH", as on a developer's machine without the tool.
+needs_command() {
+  command -v "$1" >/dev/null && return 0
+  if [[ ${CI:-} == true ]]; then
+    echo "$1 is not on PATH, and CI installs it: $2" >&2
+    return 1
+  fi
+  skip "no $1 on PATH"
+}
+
+# without_command <command>: PATH with no <command> on it, each directory that holds one linked
+# into a copy without it.
+without_command() {
+  local dir copy n=0 path=''
+  local -a parts
+  IFS=: read -ra parts <<<"$PATH"
+  for dir in "${parts[@]}"; do
+    if [[ -x $dir/$1 ]]; then
+      copy=$BATS_TEST_TMPDIR/no-$1/$((n++))
+      mkdir -p "$copy"
+      find "$dir" -mindepth 1 -maxdepth 1 ! -name "$1" -exec ln -s {} "$copy"/ \;
+      dir=$copy
+    fi
+    path+=${path:+:}$dir
+  done
+  PATH=$path
 }
 
 # stub_command <cmd>...: each <cmd> on the sandbox's PATH is the logging stub, tests/helpers/stub.
@@ -481,18 +517,24 @@ pause() {
 # teamd_test_stop: end TEAM_HOME's teamd serve, which the test's first append started
 # (tests/helpers/teamd-for-tests), at once: TERM to the pid its instance lock names, then wait for it
 # to let the lock go and then for the process to be gone (or a zombie its parent has yet to reap),
-# which it is not the moment the lock is free. The waits are on those events and on no clock: teamd's
+# which it is not the moment the lock is free, read with the machine's ps (command -p), which a test's
+# ps stub, answering every pid as a live process, would keep waiting. The waits are on those events and on no clock: teamd's
 # own stop may take as long as the bounds on its drain, loops, writer, lease watch, connections and
-# runtime allow, and a loaded machine stretches it, so a test that stops it is bounded by the
-# runner's per-test timeout alone. Nothing when none serves the home.
+# runtime allow, and a loaded machine stretches it, so the wait on the process has a bound of 30
+# seconds that only turns a hang into a failure, saying what it waited for. Nothing when none
+# serves the home.
 teamd_test_stop() {
-  local instance pid stat
+  local instance pid stat tries=0
   instance=$(teamd_test_instance) || return 0
   [[ -e $instance ]] && ! flock -n "$instance" true || return 0
   read -r pid <"$instance" || return 0
   kill -TERM "$pid" 2>/dev/null || return 0
   flock "$instance" true
-  while stat=$(ps -o stat= -p "$pid" || true); [[ -n $stat && $stat != Z* ]]; do
+  while stat=$(command -p ps -o stat= -p "$pid" || true); [[ -n $stat && $stat != Z* ]]; do
+    if ((++tries > 600)); then
+      echo "teamd_test_stop: teamd (pid $pid) still ran 30 seconds after TERM" >&2
+      return 1
+    fi
     pause 0.05
   done
 }
@@ -601,16 +643,6 @@ mcp_report() {
     echo "mcp_report: team report show $1 $id --json failed" >&2
     return 1
   }
-}
-
-# teamd_test_instance: the path of the instance lock of TEAM_HOME's teamd serve, under HOME's
-# state directory, named by the first 12 hex of the sha256 of the home's resolved path; a failure
-# when the home cannot be resolved.
-teamd_test_instance() {
-  local resolved key
-  resolved=$(cd -P -- "$TEAM_HOME" 2>/dev/null && pwd -P) || return 1
-  read -r key _ < <(printf %s "$resolved" | sha256sum)
-  printf '%s\n' "$HOME/.local/state/agent-team/teamd-${key:0:12}.lock"
 }
 
 # seeded_probe: the path of the lease watch's probe when tests/helpers/team-for-tests wrote it, which
@@ -1227,9 +1259,11 @@ fake_has_main() {
 # (teamd_test_stop), which the unit's would otherwise refuse to serve beside, and it runs as that
 # one does (tests/helpers/teamd-start.bash). It serves <n> seconds late when the test wrote <n> to
 # <state>/serves-after, its pid the same before and after. The door serves the home under <state>,
-# where no teamd answers it, so it runs no job of the test's.
+# with <state>/run its runtime directory, where no teamd answers it, so it runs no job of the
+# test's.
 fake_main_start() {
   local serving=(serve --idle-exit 120) late=() session=() setsid home=$1/teamd-home path=$PATH
+  local runtime=$1/run
   [[ -n $3 ]] || return 0
   if [[ ${2%.service} == agent-team-teamd ]]; then
     serving+=(--no-heartbeat --no-inbox --no-lease-watch ${CODE_CHECKOUT:+--code "$CODE_CHECKOUT"})
@@ -1242,33 +1276,38 @@ fake_main_start() {
   # macOS has no setsid.
   if setsid=$(command -v setsid); then session=("$setsid"); fi
   mkdir -p "$home"
-  PATH=$path TEAM_HOME=$home ${session[@]+"${session[@]}"} ${late[@]+"${late[@]}"} "$3" "${serving[@]}" \
+  PATH=$path TEAM_HOME=$home TEAM_RUNTIME_DIR=$runtime ${session[@]+"${session[@]}"} ${late[@]+"${late[@]}"} "$3" "${serving[@]}" \
     </dev/null >"$1/${2%.service}-main.log" 2>&1 3>&- 4>&- 5>&- 6>&- 7>&- 8>&- 9>&- &
   echo "$!" >"$1/$2.MainPID"
 }
 
 # fake_main_stop <state> <name>: end the main process fake_main_start gave service <name>, if any,
-# and return once it is gone, as systemd's stop does: a new teamd is refused the home while the old
-# one holds it. One still there 10 seconds after TERM ends the stub as failed.
+# and return once it is gone (or a zombie its parent has yet to reap), as systemd's stop does: a new
+# teamd is refused the home while the old one holds it. The wait is on that event and on no clock, as
+# teamd_test_stop's is, since a loaded machine stretches a process's stop: a bound of 30 seconds
+# only turns a hang into a failure.
 fake_main_stop() {
-  local pid tick
+  local pid stat tries=0
   pid=$(cat "$1/$2.MainPID" 2>/dev/null) || return 0
   rm -f "$1/$2.MainPID"
   [[ $pid =~ ^[0-9]+$ ]] && kill "$pid" 2>/dev/null || return 0
-  # command -p keeps a test's sleep stub out of the wait.
-  for ((tick = 0; tick < 200; tick++)); do
-    kill -0 "$pid" 2>/dev/null || return 0
+  # command -p keeps a test's ps and sleep stubs out of the wait.
+  while kill -0 "$pid" 2>/dev/null; do
+    stat=$(command -p ps -o stat= -p "$pid" || true)
+    [[ -n $stat && $stat != Z* ]] || return 0
+    if ((++tries > 600)); then
+      echo "fake_main_stop: process $pid of $2 still ran 30 seconds after TERM" >&2
+      return 1
+    fi
     command -p sleep 0.05
   done
-  echo "fake_main_stop: $2's main process $pid still runs 10 seconds after TERM" >&2
-  exit 1
 }
 
 # fake_service_lines: what both service manager stubs start with, the functions above and what they
 # call and read.
 fake_service_lines() {
   declare -p PAUSE_SLEEP TESTS_DIR
-  declare -f pause teamd_test_instance teamd_test_stop fake_has_main fake_main_start fake_main_stop
+  declare -f pause teamd_test_key teamd_test_instance_path teamd_test_instance teamd_test_stop fake_has_main fake_main_start fake_main_stop
 }
 
 # Make the systemctl and launchctl stubs behave as the user's systemd and launchd would, each
@@ -1788,12 +1827,13 @@ ledger_anchor() {
     '{lines: $lines, head: $head}'
 }
 
-# Rewrite the lease on the team home's origin as if its holder last renewed <minutes> ago: a new
-# commit on the branch, so a renewal, which makes the lease stale on no machine (unrenewed does).
+# Rewrite the lease on the team home's origin as if its holder last renewed <minutes> ago, or, for
+# `null`, with no renewal time at all, as a lease edited by hand may be: a new commit on the
+# branch, so a renewal, which makes the lease stale on no machine (unrenewed does).
 age_lease() {
   local origin blob tree commit
   origin=$BATS_TEST_TMPDIR/origin/agent-team.git
-  blob=$(lease_json | jq -c --argjson m "$1" '.renewed_at = (now - $m * 60 | floor | todate)' |
+  blob=$(lease_json | jq -c --argjson m "$1" '.renewed_at = if $m == null then null else (now - $m * 60 | floor | todate) end' |
     git -C "${origin:?}" hash-object -w --stdin)
   tree=$(printf '100644 blob %s\tlease.json\n' "$blob" | git -C "${origin:?}" mktree)
   commit=$(git -C "${origin:?}" commit-tree "$tree" -p lease -m "test: age the lease")
@@ -2058,24 +2098,32 @@ guard_settings_files() {
 # hold_merge_lock <task>: a process that holds the task's merge lock as team-merge does, the file
 # open and locked, until the test kills it; prints its pid once the lock is held.
 hold_merge_lock() {
-  local lock=$HOME/.local/state/agent-team/merge/$1.lock pid
+  local lock=$HOME/.local/state/agent-team/merge/$1.lock pid tries=0
   mkdir -p "${lock%/*}"
   rm -f "$lock.held"
   # shellcheck disable=SC2016
   bash -c 'exec 9>>"$1" && flock -n 9 && : >"$1.held" && exec sleep 600' _ "$lock" >/dev/null 2>&1 3>&- &
   pid=$!
-  while [[ ! -e $lock.held ]]; do
+  until [[ -e $lock.held ]] || ((++tries > 600)); do
     kill -0 "$pid" 2>/dev/null || return 1
     sleep 0.05
   done
+  [[ -e $lock.held ]] || { echo "hold_merge_lock: $lock.held never appeared" >&2; return 1; }
   echo "$pid"
 }
 
 # release_merge_lock <pid>: ends hold_merge_lock's process <pid>, and returns once it is gone, so
 # the lock is free.
 release_merge_lock() {
+  local tries=0
   kill "$1"
-  while kill -0 "$1" 2>/dev/null; do sleep 0.05; done
+  while kill -0 "$1" 2>/dev/null; do
+    if ((++tries > 600)); then
+      echo "release_merge_lock: process $1 still ran 30 seconds after TERM" >&2
+      return 1
+    fi
+    sleep 0.05
+  done
 }
 
 assert_equal() {

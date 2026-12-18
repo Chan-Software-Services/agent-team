@@ -1,6 +1,7 @@
 #![forbid(unsafe_code)]
 
 pub mod bodies;
+pub mod consults;
 pub mod conversations;
 pub mod door;
 pub mod door_act;

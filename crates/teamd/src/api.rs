@@ -18,9 +18,9 @@ use team_api::verbs::{Method, Target};
 use team_api::wire::DoorJobResult;
 use team_api::wire::{
     API_VERSION, AppendAnswer, AppendRequest, CallLimit, EffectsStatus, ErrorEnvelope, Fenced,
-    Hello, LeaseAnchor, LeaseAnswer, LeaseOutcome, LedgerStatus, NamedSession, ReplayStatus,
-    ReportShowAnswer, Running, ScheduleStatus, SessionRow, SessionsAnswer, Status, Unextended,
-    http_status,
+    Hello, LeaseAnchor, LeaseAnswer, LeaseOutcome, LeaseTakeRequest, LedgerStatus, NamedSession,
+    ReplayStatus, ReportShowAnswer, Running, ScheduleStatus, SessionRow, SessionsAnswer, Status,
+    Unextended, http_status,
 };
 use team_core::conversations::TaskConversations;
 use team_core::effects::Claim;
@@ -56,7 +56,7 @@ use crate::uptake;
 use crate::uptime;
 use crate::words::{self, Recheck, Rechecks};
 use crate::zone;
-use crate::{findings, inbox, inbox_post, memory, notices, owes, queue, queue_verbs};
+use crate::{consults, findings, inbox, inbox_post, memory, notices, owes, queue, queue_verbs};
 
 const BODY_LIMIT: usize = 1024 * 1024;
 const JSON: &str = "application/json";
@@ -96,6 +96,10 @@ pub enum Job {
     Findings(
         findings::Change,
         oneshot::Sender<Result<findings::Changed, Error>>,
+    ),
+    Consults(
+        consults::Change,
+        oneshot::Sender<Result<consults::Changed, Error>>,
     ),
     QueueChange(
         queue_verbs::Change,
@@ -206,6 +210,7 @@ pub struct Shared {
     pub doors: Doors,
     pub staging: PathBuf,
     pub keep_alive: Duration,
+    pub settle_wait: Duration,
     pub rechecks: Rechecks,
     pub inbox: inbox::Keeper,
     pub interrupted: notices::Interrupted,
@@ -431,22 +436,37 @@ async fn answer(
             let report = read(request.into_body()).await?;
             json(&reports::take(shared, caller.pid, report).await?)
         }
-        Target::LeaseStatus => json(&shared.lease.status().await?),
-        Target::LeaseCheck => json(&shared.lease.check().await?),
-        Target::LeaseTake => json(&take(shared, request.into_body()).await?),
-        Target::LeaseRenew => json(&shared.lease.renew().await?),
-        Target::LeaseRelease => json(
-            &shared
-                .lease
-                .release(read(request.into_body()).await?)
+        Target::LeaseStatus => {
+            json(&detached(shared, |shared| async move { shared.lease.status().await }).await?)
+        }
+        Target::LeaseCheck => {
+            json(&detached(shared, |shared| async move { shared.lease.check().await }).await?)
+        }
+        Target::LeaseTake => {
+            let request = read(request.into_body()).await?;
+            json(&detached(shared, |shared| take(shared, request)).await?)
+        }
+        Target::LeaseRenew => {
+            json(&detached(shared, |shared| async move { shared.lease.renew().await }).await?)
+        }
+        Target::LeaseRelease => {
+            let request = read(request.into_body()).await?;
+            json(
+                &detached(shared, |shared| async move {
+                    shared.lease.release(request).await
+                })
                 .await?,
-        ),
-        Target::LeaseAnchor => json(
-            &shared
-                .lease
-                .anchor(read(request.into_body()).await?)
+            )
+        }
+        Target::LeaseAnchor => {
+            let request = read(request.into_body()).await?;
+            json(
+                &detached(shared, |shared| async move {
+                    shared.lease.anchor(request).await
+                })
                 .await?,
-        ),
+            )
+        }
         Target::Post => {
             let request = read(request.into_body()).await?;
             json(&detached(shared, |shared| posts::post(shared, sender, request)).await?)
@@ -536,6 +556,19 @@ async fn answer(
             json(&detached(shared, |shared| findings::triage(shared, request)).await?)
         }
         Target::FindingsList => json(&detached(shared, findings::list).await?),
+        Target::ConsultRecord => {
+            let request = read(request.into_body()).await?;
+            json(&detached(shared, |shared| consults::record(shared, request)).await?)
+        }
+        Target::ConsultCheck => {
+            let request = read(request.into_body()).await?;
+            json(&detached(shared, |shared| consults::check(shared, request)).await?)
+        }
+        Target::ConsultList => {
+            let query = team_api::wire::ConsultListQuery::parse(request.uri().query())
+                .map_err(|why| Error::from(team_model::error::ItemReason::ConsultsRefused(why)))?;
+            json(&detached(shared, |shared| consults::list(shared, query)).await?)
+        }
         Target::MemoryCollect => {
             let request = read(request.into_body()).await?;
             json(&detached(shared, |shared| memory::collect(shared, request)).await?)
@@ -806,8 +839,8 @@ async fn read<T: DeserializeOwned>(body: Incoming) -> Result<T, Error> {
         .map_err(|error| Error::from(TeamdReason::RequestUnreadable(error.to_string())))
 }
 
-async fn take(shared: &Shared, body: Incoming) -> Result<LeaseAnswer, Error> {
-    let taken = shared.lease.take(read(body).await?).await?;
+async fn take(shared: Arc<Shared>, request: LeaseTakeRequest) -> Result<LeaseAnswer, Error> {
+    let taken = shared.lease.take(request).await?;
     let mut answer = taken.answer;
     if answer.outcome == LeaseOutcome::Written {
         shared.rechecks.want(Recheck::All);
@@ -820,7 +853,7 @@ async fn take(shared: &Shared, body: Incoming) -> Result<LeaseAnswer, Error> {
             wait: None,
             key: None,
         };
-        if let Err(error) = submit(shared, request, None).await {
+        if let Err(error) = submit(&shared, request, None).await {
             let unappended = format!(
                 "the lease is taken, but teamd did not append its {} line: {error}",
                 lease::ACCEPTED_KIND
@@ -862,11 +895,18 @@ async fn append(
     if request.writer == lease::WRITER {
         return Err(Error::from(TeamdReason::WriterIsTeamd));
     }
+    if let Some(key) = request
+        .key
+        .as_deref()
+        .filter(|key| team_model::report::is_report_id(key))
+    {
+        return Err(Error::from(TeamdReason::AppendKeyReserved(key.to_owned())));
+    }
     let job = Request {
         writer: request.writer,
         event: ledger::compact(&request.event),
         wait: request.wait_seconds.map(Duration::from_secs),
-        key: request.key,
+        key: request.key.map(|key| format!("wire/{key}")),
     };
     let answer = submit(shared, job, hangup).await?;
     Ok(AppendAnswer {

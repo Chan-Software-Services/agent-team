@@ -7,6 +7,7 @@
 load helpers/common
 load helpers/github-api
 load helpers/team-next
+load helpers/proof
 
 setup() {
   team_next_sandbox
@@ -108,6 +109,66 @@ then, once the checks pass on its merge: merge on the default word: run team-mer
     "merge base: $url is 3 behind main, and merges it cleanly: run team-catch-up T7, which needs no rereview (step 6)
 then, once the checks pass on its merge: merge ask: $url at $sha; the review found guarded areas: ci, so the default word does not hold; plain notes queued in proposal proj-t7-review-notes: n4 **note**: four.; n5 **note**: five.; say so in the ask"
   assert_equal "$(outside_calls)" ""
+}
+
+@test "--ci's wait ending as a conflict on a PR the compare shows not behind, whose merge is clean here, still gets the builder-merge-base step" {
+  on_origin
+  reviewing "$sha"
+  pr_on_github "$sha" 0
+  live b0000001 120000
+  sends_verdict reviewer pass "$url"
+  ci_wait_ends passed "$sha"
+  run_bin -0 --separate-stderr team-next T7 --report "$id"
+  ci_wait_ends conflict "$sha" 1 "team-ci-wait: $url conflicts with main at ${sha:0:7}, so no workflow ran its required checks test: merge main into the branch, then wait on the new head's checks"
+  run_bin -0 --separate-stderr team-next T7 --ci
+  assert_equal "$output" "logged ci url=$url head=$sha outcome=conflict
+merge base: $url is conflicting with main on GitHub (GitHub reports it conflicting, though the merge is clean here), so it merges main first (step 6): render team-brief T7 builder-merge-base, send its path to T7-builder (b0000001, 120k) and log team-log T7 resumed brief=<its file name without .md>, which holds team-sweep's merge-due"
+  assert_equal "$(ci_logged)" "[\"$url\",\"$sha\",\"conflict\"]"
+}
+
+@test "--ci's wait ending as a conflict prints the builder-merge-base step, never a fix round, and logs ci outcome conflict, which ends the wait" {
+  on_origin one.txt "dev's own text"
+  reviewing "$sha"
+  pr_on_github "$sha" 3
+  live b0000001 120000
+  sends_verdict reviewer pass "$url"
+  ci_wait_ends passed "$sha"
+  run_bin -0 --separate-stderr team-next T7 --report "$id"
+  ci_wait_ends conflict "$sha" 1 "team-ci-wait: $url conflicts with main at ${sha:0:7}, so no workflow ran its required checks test: merge main into the branch, then wait on the new head's checks"
+  run_bin -0 --separate-stderr team-next T7 --ci
+  assert_equal "$output" "logged ci url=$url head=$sha outcome=conflict
+merge base: $url is 3 behind main and conflicts on one.txt, so it merges main first (step 6): render team-brief T7 builder-merge-base, send its path to T7-builder (b0000001, 120k) and log team-log T7 resumed brief=<its file name without .md>, which holds team-sweep's merge-due"
+  assert_equal "$(ci_logged)" "[\"$url\",\"$sha\",\"conflict\"]"
+  [[ ! -e $TEAM_HOME/tasks/T7/ci-${sha:0:8}.md ]]
+  # The ledger shows the wait ended: no wait to arm in the snapshot and no ci-due finding to raise.
+  run_bin -0 --separate-stderr team-state T7 --json
+  assert_equal "$(jq -r .checks_wait.state <<<"$output")" conflict
+  run_bin -0 --separate-stderr team-snapshot
+  [[ $output != *"Checks waits to arm"* ]]
+  # Past 250k, the holder stows and a fresh builder takes the brief.
+  live b0000001 260000
+  run_bin -0 --separate-stderr team-next T7 --ci
+  assert_equal "$(tail -n 1 <<<"$output")" \
+    "merge base: $url is 3 behind main and conflicts on one.txt, so it merges main first (step 6): send T7 STOW to T7-builder (b0000001, 260k), then launch a fresh builder on team-brief T7 builder-merge-base"
+}
+
+@test "--ci's wait ending as a conflict with GitHub unreadable is exit 75 asking for the same command again, nothing logged" {
+  on_origin one.txt "dev's own text"
+  reviewing "$sha"
+  pr_on_github "$sha" 3
+  live b0000001 120000
+  sends_verdict reviewer pass "$url"
+  ci_wait_ends passed "$sha"
+  run_bin -0 --separate-stderr team-next T7 --report "$id"
+  ci_wait_ends conflict "$sha" 1 "team-ci-wait: $url conflicts with main at ${sha:0:7}, so no workflow ran its required checks test: merge main into the branch, then wait on the new head's checks"
+  stub_script gh <<'SH'
+echo "gh: error connecting to api.github.com" >&2
+exit 1
+SH
+  run_bin -75 --separate-stderr team-next T7 --ci
+  assert_contains "$stderr" "team-next: GitHub cannot be read for $url ("
+  assert_contains "$stderr" "); run the same command again"
+  assert_equal "$(ci_logged)" ""
 }
 
 @test "--ci on a PR behind its base that conflicts with it prints the builder-merge-base step naming the files" {
@@ -237,7 +298,7 @@ then, once the checks pass on its merge: merge ask: $url at $sha; the review fou
   assert_equal "$(tail -n 1 <<<"$output")" "$merge_line"
   # runners_line <time>: the line after a runner backlog drop at <time>.
   runners_line() {
-    echo "merge runners: $url was dropped by the merge queue at $1: the runners are behind, with nothing of the PR's to fix: tell Daniel, who may raise the check timeout of owner/proj's merge queue while the backlog stands, and run team-merge T7 again once they say the runners are back"
+    echo "merge runners: $url was dropped by the merge queue at $1: the queue gave up waiting on checks the runners had not run: tell Daniel, who may raise the check timeout of owner/proj's merge queue while the backlog stands, and run team-merge T7 again once they say the runners are back"
   }
   jq -cn --arg url "$url" --arg head "$sha" '{ts: "2026-10-23T09:00:00Z", task: "T7", event: "queued", url: $url, head: $head, project: "proj"},
     {ts: "2026-10-23T10:00:00Z", task: "T7", event: "dequeued", url: $url, head: $head, reason: "failed_checks",
@@ -258,6 +319,15 @@ then, once the checks pass on its merge: merge ask: $url at $sha; the review fou
     >>"$TEAM_HOME/ledger.jsonl"
   run_bin -0 --separate-stderr team-next T7 --ci
   assert_equal "$(tail -n 1 <<<"$output")" "$(runners_line 2026-10-23T11:00:00Z)"
+  # A completed failure of its own beside a job still queued: the trial run did not finish, so the
+  # runners' step and no merge-base round.
+  jq -cn --arg url "$url" --arg head "$sha" '{ts: "2026-10-23T11:30:00Z", task: "T7", event: "dequeued", url: $url, head: $head, reason: "checks_timed_out",
+      failed: [{name: "knowledge-graph", class: "pr", kind: "failed", link: "", step: "No comment above the baseline"},
+        {name: "e2e shard 1/2", class: "infrastructure", kind: "queued", link: "", step: ""}]}' \
+    >>"$TEAM_HOME/ledger.jsonl"
+  run_bin -0 --separate-stderr team-next T7 --ci
+  assert_equal "$(tail -n 1 <<<"$output")" "$(runners_line 2026-10-23T11:30:00Z)"
+  [[ $output != *"merge base:"* ]]
   # Any other drop, as a setup failure's: the merge line as before.
   jq -cn --arg url "$url" --arg head "$sha" '{ts: "2026-10-23T12:00:00Z", task: "T7", event: "dequeued", url: $url, head: $head, reason: "failed_checks",
       failed: [{name: "lint", class: "infrastructure", kind: "setup", link: "", step: "Set up job"}]}' \
@@ -297,7 +367,7 @@ then, once the checks pass on its merge: merge ask: $url at $sha; the review fou
     >>"$TEAM_HOME/ledger.jsonl"
   run_bin -0 --separate-stderr team-next T7 --ci
   assert_equal "$(tail -n 1 <<<"$output")" \
-    "merge runners: $url was dropped by the merge queue at 2026-10-23T10:00:00Z: the runners are behind, with nothing of the PR's to fix: tell Daniel, who may raise the check timeout of owner/proj's merge queue while the backlog stands, and run team-merge T7 --pr $url again once they say the runners are back"
+    "merge runners: $url was dropped by the merge queue at 2026-10-23T10:00:00Z: the queue gave up waiting on checks the runners had not run: tell Daniel, who may raise the check timeout of owner/proj's merge queue while the backlog stands, and run team-merge T7 --pr $url again once they say the runners are back"
   jq -cn --arg url "$url" --arg head "$sha" '{ts: "2026-10-23T11:00:00Z", task: "T7", event: "dequeued", url: $url, head: $head, reason: "failed_checks",
       failed: [{name: "lint", class: "infrastructure", kind: "setup", link: "", step: "Set up job"}]}' \
     >>"$TEAM_HOME/ledger.jsonl"
@@ -488,4 +558,172 @@ merge on the default word: run team-merge T7 for $url at $sha, agent-review succ
   pr_on_github "$sha" 0 "[${macos/BUCKET/pass}]"
   run_bin -0 --separate-stderr team-next T7 --ci
   assert_equal "$(tail -n 1 <<<"$output")" "merge ask: $url at $sha, agent-review success, checks green"
+}
+
+# proof_pr <covers>...: T7's PR holds the proof docs/proofs/scan.md covering those paths, pushed, the
+# reviewer's pass and the checks' end logged for its head.
+proof_pr() {
+  proof_commit docs/proofs/scan.md "$(proof_text T7 "$@")"
+  reviewing "$sha"
+  pr_on_github "$sha"
+  sends_verdict reviewer pass "$url"
+}
+
+@test "--ci on an optimize PR with no proof prints merge proof: with the rereview step, logging only the ci end" {
+  as_optimize
+  on_origin
+  reviewing "$sha"
+  pr_on_github "$sha"
+  sends_verdict reviewer pass "$url"
+  ci_wait_ends passed "$sha"
+  run_bin -0 --separate-stderr team-next T7 --report "$id"
+  before=$(wc -l <"$TEAM_HOME/ledger.jsonl")
+  run_bin -0 --separate-stderr team-next T7 --ci
+  assert_contains "$output" "merge proof: $url at ${sha:0:8}: the PR adds or changes no proof under docs/proofs/, which an optimize task's PR carries"
+  assert_contains "$output" "team-brief T7 rereview --set-file since="
+  [[ $output != *"merge on the default word"* && $output != *"merge ask"* ]]
+  assert_equal "$(ci_logged)" "[\"$url\",\"$sha\",\"passed\"]"
+  assert_equal "$(($(wc -l <"$TEAM_HOME/ledger.jsonl") - before))" 1
+}
+
+# proof_gate <covers>...: the optimize PR holding the proof, pushed, its checks ended passed, then
+# --ci's merge line in $output.
+proof_gate() {
+  as_optimize
+  on_origin
+  proof_pr "$@"
+  passed --report "$id"
+}
+
+@test "--ci on an optimize PR whose proof lacks a section prints merge proof: naming it, with the rereview step" {
+  proof_text T7 | sed '/^## Gap/,$d' >"$BATS_TEST_TMPDIR/short"
+  as_optimize
+  on_origin
+  proof_commit docs/proofs/scan.md "$(<"$BATS_TEST_TMPDIR/short")"
+  reviewing "$sha"
+  pr_on_github "$sha"
+  sends_verdict reviewer pass "$url"
+  passed --report "$id"
+  assert_contains "$output" "merge proof: $url at ${sha:0:8}: docs/proofs/scan.md: "
+  assert_contains "$output" "Gap"
+  assert_contains "$output" "team-brief T7 rereview --set-file since="
+}
+
+@test "--ci on an optimize PR whose proof covers a path its head lacks prints merge proof: naming both, with the rereview step" {
+  proof_gate src/missing.rs
+  assert_contains "$output" "merge proof: $url at ${sha:0:8}: docs/proofs/scan.md covers src/missing.rs, which ${sha:0:8} does not hold"
+  assert_contains "$output" "team-brief T7 rereview --set-file since="
+}
+
+@test "--ci on an optimize PR whose proof has no audit prints merge proof: with the consult step, logging nothing, until it is audited, when a rerun prints the merge line" {
+  proof_gate
+  assert_contains "$output" "merge proof: $url at ${sha:0:8}: "
+  assert_contains "$output" "docs/proofs/scan.md"
+  assert_contains "$output" "audit it by the consult skill, then run team-next T7 --ci again"
+  [[ $output != *"rereview"* ]]
+  before=$(wc -l <"$TEAM_HOME/ledger.jsonl")
+  run_bin -0 --separate-stderr team-next T7 --ci
+  assert_contains "$output" "merge proof: "
+  assert_equal "$(wc -l <"$TEAM_HOME/ledger.jsonl")" "$before"
+  proof_audit T7 docs/proofs/scan.md claim
+  run_bin -0 --separate-stderr team-next T7 --ci
+  assert_equal "$(tail -n 1 <<<"$output")" \
+    "merge on the default word: run team-merge T7 for $url at $sha, agent-review success, checks green; proof docs/proofs/scan.md: audit holds, weakest point: one run only"
+}
+
+@test "--ci on an optimize PR whose audit is of another blob, or of an altered claim, prints merge proof: with the consult step" {
+  proof_gate
+  proof_audit T7 docs/proofs/scan.md claim 0000000000000000000000000000000000000000
+  run_bin -0 --separate-stderr team-next T7 --ci
+  assert_contains "$output" "merge proof: $url at ${sha:0:8}: "
+  assert_contains "$output" "names blob 000000000000, not the head's"
+  assert_contains "$output" "audit it by the consult skill"
+  proof_audit T7 docs/proofs/scan.md claim "" altered
+  run_bin -0 --separate-stderr team-next T7 --ci
+  assert_contains "$output" "merge proof: $url at ${sha:0:8}: "
+  assert_contains "$output" "words its claim or negation otherwise than team proof packet writes them"
+  assert_contains "$output" "audit it by the consult skill"
+}
+
+@test "--ci on an audited optimize PR: a split or reversed audit turns the default word into a merge ask with the consultant's reason, and the audit line stays" {
+  proof_gate
+  proof_audit T7 docs/proofs/scan.md neither
+  run_bin -0 --separate-stderr team-next T7 --ci
+  assert_equal "$(tail -n 1 <<<"$output")" \
+    "merge ask: $url at $sha, agent-review success, checks green; proof docs/proofs/scan.md: audit split, weakest point: one run only; the audit of docs/proofs/scan.md is split, so the default word does not hold: the argument is neither"
+  proof_audit T7 docs/proofs/scan.md negation
+  run_bin -0 --separate-stderr team-next T7 --ci
+  assert_contains "$(tail -n 1 <<<"$output")" "merge ask: "
+  assert_contains "$(tail -n 1 <<<"$output")" "audit reversed"
+}
+
+@test "--ci on a feature PR that changes a proof unaudited prints merge proof:, as an optimize task's does" {
+  on_origin
+  proof_pr
+  passed --report "$id"
+  assert_contains "$output" "merge proof: $url at ${sha:0:8}: "
+  assert_contains "$output" "audit it by the consult skill"
+}
+
+@test "--ci on a feature PR that changes no proof keeps its merge line and reads no proof from teamd" {
+  on_origin
+  reviewing "$sha"
+  pr_on_github "$sha"
+  sends_verdict reviewer pass "$url"
+  team_logged
+  passed --report "$id"
+  assert_equal "$(tail -n 1 <<<"$output")" \
+    "merge on the default word: run team-merge T7 for $url at $sha, agent-review success, checks green"
+  [[ $(team_calls) != *proof* ]]
+}
+
+@test "--ci on a feature PR holding an unaudited file one level below docs/proofs/<slug>.md keeps its merge line and reads no proof" {
+  on_origin
+  proof_commit docs/proofs/sub/x.md "$(proof_text T7)"
+  reviewing "$sha"
+  pr_on_github "$sha"
+  sends_verdict reviewer pass "$url"
+  team_logged
+  export GH_FILES='[{"filename": "docs/proofs/sub/x.md"}]'
+  passed --report "$id"
+  assert_equal "$(tail -n 1 <<<"$output")" \
+    "merge on the default word: run team-merge T7 for $url at $sha, agent-review success, checks green"
+  [[ $(team_calls) != *proof* ]]
+}
+
+@test "--ci on a PR whose file list GitHub cannot give exits 75 and logs nothing, so the proof gate is not skipped" {
+  on_origin
+  reviewing "$sha"
+  pr_on_github "$sha"
+  sends_verdict reviewer pass "$url"
+  passed --report "$id"
+  before=$(wc -l <"$TEAM_HOME/ledger.jsonl")
+  export GH_FILES_DOWN=1
+  run_bin -75 --separate-stderr team-next T7 --ci
+  assert_contains "$stderr" "the PR's files cannot be read from GitHub"
+  assert_equal "$(wc -l <"$TEAM_HOME/ledger.jsonl")" "$before"
+  [[ $output != *"merge on the default word"* && $output != *"merge ask"* ]]
+}
+
+@test "--ci on a PR whose branch cannot be fetched for the proof gate exits 75 and logs nothing more" {
+  as_optimize
+  on_origin
+  proof_pr
+  passed --report "$id"
+  before=$(wc -l <"$TEAM_HOME/ledger.jsonl")
+  git -C "${BATS_TEST_TMPDIR:?}/origin/proj.git" branch -D feat/T7-toil >/dev/null
+  run_bin -75 --separate-stderr team-next T7 --ci
+  assert_contains "$stderr" "cannot be fetched"
+  assert_equal "$(wc -l <"$TEAM_HOME/ledger.jsonl")" "$before"
+}
+
+@test "--ci on an optimize PR whose branch GitHub does not name prints merge proof: naming what is missing, not a merge line" {
+  as_optimize
+  on_origin
+  reviewing "$sha"
+  GH_REF="" pr_on_github "$sha"
+  sends_verdict reviewer pass "$url"
+  GH_REF="" passed --report "$id"
+  assert_contains "$output" "merge proof: $url cannot have its proof checked: the PR logged with no branch"
+  [[ $output != *"merge on the default word"* && $output != *"merge ask"* ]]
 }

@@ -72,6 +72,7 @@ fn retract(home: &Home, message: &str) -> thread::JoinHandle<Result<PostAnswer, 
         file: None,
         attach: Vec::new(),
         retract: Some(message.to_owned()),
+        call: None,
     };
     thread::spawn(move || Client::connect(&runtime, &records)?.post(&request))
 }
@@ -86,6 +87,7 @@ fn post(home: &Home) -> thread::JoinHandle<Result<PostAnswer, ClientError>> {
         file: Some(file),
         attach: Vec::new(),
         retract: None,
+        call: None,
     };
     thread::spawn(move || Client::connect(&runtime, &records)?.post(&request))
 }
@@ -604,4 +606,40 @@ fn during_a_drain_an_opening_is_refused_as_teamd_not_running_and_logs_nothing() 
         .expect("the post's result is taken");
     caller.join().expect("the caller ends").expect("the post");
     assert_eq!(service.wait(END_WAIT).code(), Some(0));
+}
+
+#[test]
+fn a_fenced_machine_opens_no_conversation_of_any_kind_and_makes_no_door_job() {
+    let home = held(&[OPENED]);
+    home.fence("2026-12-07T09:00:00Z");
+    let mut service = home.serve();
+    let (door, mut jobs) = home.door();
+    let before = home.text();
+    for (kind, task, says) in [
+        (
+            ConversationKind::Task,
+            Some("T1"),
+            "posts nothing to Discord; the coordinator on the holder answers there.",
+        ),
+        (
+            ConversationKind::Assistant,
+            None,
+            "posts nothing to Discord; the assistant on the holder answers #assistant.",
+        ),
+        (
+            ConversationKind::Interview,
+            Some("T1"),
+            "opens no interview thread; the coordinator on the holder does.",
+        ),
+    ] {
+        let refused = open(&home, opening(kind, task))
+            .join()
+            .expect("the caller ends")
+            .expect_err("a fenced machine opens nothing");
+        assert_eq!(refused.class(), Class::Refused, "{kind:?}: {refused}");
+        assert!(refused.to_string().ends_with(says), "{kind:?}: {refused}");
+        no_job_within(&door, &mut jobs, QUIET);
+    }
+    assert_eq!(home.text(), before);
+    assert_eq!(service.stop().code(), Some(0));
 }

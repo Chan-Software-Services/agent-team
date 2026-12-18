@@ -317,10 +317,11 @@ assert_nothing_written() {
 @test "its settings deny every rule of the coordinator's and the Discord token and access files, and its command-guard the coordinator's acts and GitHub's writes" {
   local settings=$REPO_ROOT/assistant.settings.json command
   # But for the tools the coordinator denies only to keep their definitions out of its context,
-  # and its rules on its GitHub login, a force push and a cd into ~/.config/agent-team, which the
-  # assistant's command-guard hook holds instead, command by command.
+  # and its rules on gh api's ways to make a repository, its GitHub login, a force push and a cd
+  # into ~/.config/agent-team, which the assistant's command-guard hook holds instead, command by
+  # command.
   assert_equal "$(jq -r --slurpfile a "$settings" '.permissions.deny - $a[0].permissions.deny | .[]' "$REPO_ROOT/coordinator.settings.json" | paste -sd ' ')" \
-    "Artifact ArtifactComments ArtifactData ReportFindings ScheduleWakeup TaskCreate TaskGet TaskList TaskUpdate Workflow Bash(*GH_CONFIG_DIR*) Bash(*GH_TOKEN*) Bash(*GITHUB_TOKEN*) Bash(*env -i*) Bash(*env --i*) Bash(*env - *) Bash(*exec -c*) Bash(git push --force*) Bash(git push -f*) Bash(git push * --force*) Bash(git push * -f*) Bash(git push * +*) Bash(git -C * push --force*) Bash(git -C * push -f*) Bash(git -C * push * --force*) Bash(git -C * push * -f*) Bash(git -C * push * +*) Bash(cd *.config/agent-team*) Bash(pushd *.config/agent-team*)"
+    "Artifact ArtifactComments ArtifactData ReportFindings ScheduleWakeup TaskCreate TaskGet TaskList TaskUpdate Workflow Bash(gh api*user/repos*) Bash(gh api*orgs/*/repos*) Bash(gh api*/generate*) Bash(gh api*/forks*) Bash(gh api*createRepository*) Bash(gh api*cloneTemplateRepository*) Bash(gh api*forkRepository*) Bash(*GH_CONFIG_DIR*) Bash(*GH_TOKEN*) Bash(*GITHUB_TOKEN*) Bash(*env -i*) Bash(*env --i*) Bash(*env - *) Bash(*exec -c*) Bash(git push --force*) Bash(git push -f*) Bash(git push * --force*) Bash(git push * -f*) Bash(git push * +*) Bash(git -C * push --force*) Bash(git -C * push -f*) Bash(git -C * push * --force*) Bash(git -C * push * -f*) Bash(git -C * push * +*) Bash(cd *.config/agent-team*) Bash(pushd *.config/agent-team*)"
   # shellcheck disable=SC2088 # ~ is part of the command as an agent types it
   for command in "cat ~/.claude/channels/discord/.env" "cat $HOME/.claude/channels/discord/access.json" \
     "ls ~/.claude/channels/discord/" "cat ~/.claude/channels/discord-assistant/.env" \
@@ -701,9 +702,10 @@ $(with_flags "$(launch_argv)" --model haiku --effort high)"
 
 @test "its role triggers exactly its plugin's skills, and its header names the plugin" {
   local role=$REPO_ROOT/roles/assistant.md skills=$REPO_ROOT/plugins/assistant-skills/skills
-  # Each "`<name>` skill" the role names, against each directory of the plugin's skills.
+  # Each "`<name>` skill" the role names, against each directory of the plugin's skills and the code's consult skill (in claude/skills, which every role may name).
   assert_equal "$(grep -oE '`[a-z]+(-[a-z]+)*` skill' "$role" | sed -E 's/^`([^`]*)`.*/\1/' | sort -u | paste -sd ' ')" \
-    "$(cd "$skills" && find . -mindepth 1 -maxdepth 1 -type d -printf '%P\n' | sort | paste -sd ' ')"
+    "$( (cd "$skills" && find . -mindepth 1 -maxdepth 1 -type d -printf '%P\n'; echo consult) | sort | paste -sd ' ')"
+  [[ -d $REPO_ROOT/claude/skills/consult ]]
   grep -qF '`walk` skill' "$role"
   run_bin -0 claude-assistant --help
   assert_contains "$(tr -s ' \n' '  ' <<<"$output")" "its skills, walk, load from plugins/assistant-skills; no other session loads them"

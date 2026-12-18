@@ -24,12 +24,23 @@ fn server_entry(server: &BuiltinServer) -> (&'static str, Value) {
                 "args": ["mcp", "--task", task, "--session", session],
             }),
         ),
-        BuiltinServer::CodeGraph { program, worktree } => (
+        BuiltinServer::CodeGraph {
+            launcher,
+            program,
+            worktree,
+        } => (
             server.name(),
             json!({
-                "command": program.to_string_lossy(),
-                "args": ["serve", "--mcp", "--path", worktree.to_string_lossy(), "--no-telemetry"],
+                "command": launcher.to_string_lossy(),
+                "args": [
+                    "codegraph-mcp",
+                    "--worktree",
+                    worktree.to_string_lossy(),
+                    "--program",
+                    program.to_string_lossy(),
+                ],
                 "env": {"CODEGRAPH_TELEMETRY": "0", "DO_NOT_TRACK": "1"},
+                "timeout": 120_000,
                 "alwaysLoad": true,
             }),
         ),

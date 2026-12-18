@@ -3,31 +3,37 @@
 mod common;
 
 use std::fs;
+use std::num::NonZeroUsize;
 use std::path::Path;
 use std::sync::Mutex;
 use std::thread;
 use std::time::Duration;
 
 use common::{
-    Machine, SPOKEN, YT_DLP_FLAGS, arguments, converted, missing, probed, programs, spoken,
-    value_of,
+    HEARD, Machine, SPOKEN, YT_DLP_FLAGS, arguments, converted, missing, probed, programs,
+    readings, spoken, still, value_of,
 };
 use fetch_sites::fake::{FakeRunner, Recorded};
+use fetch_sites::hosts::Reach;
 use fetch_sites::pins::{WHISPER, YT_DLP};
 use fetch_sites::reel::Reel;
 use fetch_sites::stage::{Ending, Ran, Runner, Stage};
 use serde_json::{Value, json};
 use team_clock::{Clock, FakeClock, Timestamp};
 use team_fetch::contract::{HOSTILE_TEXT, HOSTILE_TITLE, Scene, Subject};
-use team_fetch::failure::{Failure, Tool};
+use team_fetch::failure::{ChromeWas, Failure, Tool};
 use team_fetch::fetcher::{Capability, Fetcher};
 use team_fetch::link::{Host, Kind, Link};
+use team_fetch::moment::Look;
 use team_fetch::record::Fetched;
 use team_platform::Platform;
 
 const REEL: &str = "https://www.instagram.com/reel/Cinvented01/?igsh=abc";
 const POST: &str = "https://www.instagram.com/p/Cinvented04/";
 const CAPTION: &str = "How to fold a paper lantern in four steps.\n\n1. Fold the sheet in half.\n2. Cut the slits.\n3. Roll it.\n4. Glue the handle.";
+
+const FOLD: &str = "[00:00:01.200 --> 00:00:02.000]  Fold the sheet.\n";
+const GLUE: &str = "[00:00:03.900 --> 00:00:05.000]  Glue the handle.\n";
 
 const START: i64 = 1_790_000_000;
 
@@ -113,11 +119,15 @@ const TOO_LONG: &str = "no transcript: it is longer than 60 minutes";
 const NO_AUDIO: &str = "no whole transcript: some audio could not be had or written down";
 
 fn caption_alone(visit: &Visit, link: &str, why: &str, ran: &[&str]) {
+    caption_saying(visit, link, &[why], ran);
+}
+
+fn caption_saying(visit: &Visit, link: &str, said: &[&str], ran: &[&str]) {
     let fetched = visit.fetch(link).unwrap();
-    assert_eq!(fetched.text.as_str(), CAPTION, "{why}");
-    assert_eq!(missing(&fetched), [why]);
+    assert_eq!(fetched.text.as_str(), CAPTION, "{said:?}");
+    assert_eq!(missing(&fetched), said);
     assert_eq!(fetched.source, "yt-dlp caption");
-    assert_eq!(programs(&visit.stages()), ran, "{why}");
+    assert_eq!(programs(&visit.stages()), ran, "{said:?}");
 }
 
 const AN_HOUR: u64 = 60 * 60;
@@ -168,7 +178,7 @@ fn a_reel_gives_its_caption_and_its_speech_and_instagram_is_asked_for_it_once() 
 
     assert_eq!(
         fetched.text.as_str(),
-        format!("{CAPTION}\n\nTranscript:\nStart with a square sheet.\nFold it in half.")
+        format!("{CAPTION}\n\nTranscript:\n{HEARD}")
     );
     assert_eq!(missing(&fetched), [""; 0]);
     assert_eq!(fetched.source, "yt-dlp audio");
@@ -245,6 +255,117 @@ fn a_reel_gives_its_caption_and_its_speech_and_instagram_is_asked_for_it_once() 
             .map(|stage| stage.network.is_some())
             .collect::<Vec<_>>(),
         [true, true, false, false, false]
+    );
+    let threads = value_of(&stages[4], "-t");
+    assert_eq!(
+        arguments(&stages[4]),
+        [
+            "-l",
+            "auto",
+            "-np",
+            "-sns",
+            "--vad",
+            "-vm",
+            "/tools/voice-model",
+            "-m",
+            "/tools/speech-model",
+            "-t",
+            threads,
+            "-f",
+            "audio-1.wav",
+        ]
+    );
+}
+
+fn transcribed(words: &str) -> Result<Fetched, Failure> {
+    let visit = Visit::new([
+        wordless("reel.json"),
+        audio(1),
+        probed(),
+        converted(1, 12),
+        spoken(words),
+    ]);
+    visit.fetch(REEL)
+}
+
+#[test]
+fn each_line_of_speech_has_its_time_rounded_down() {
+    let words = concat!(
+        "[00:00:00.999 --> 00:00:02.000]   Start with a square sheet.  \n",
+        "[00:00:59.999 --> 00:01:02.000]Fold it in half.\n",
+        "[00:01:00.000 --> 00:01:03.000]  Crease it.\n",
+        "[01:02:05.500 --> 01:02:07.000]  Then open it.\n",
+    );
+
+    let fetched = transcribed(words).unwrap();
+
+    assert_eq!(
+        fetched.text.as_str(),
+        "Transcript:\n0:00 Start with a square sheet.\n0:59 Fold it in half.\n1:00 Crease it.\n1:02:05 Then open it."
+    );
+}
+
+#[test]
+fn a_stamp_with_no_words_is_dropped_and_a_line_with_no_stamp_is_kept() {
+    let words = concat!(
+        "[00:00:01.000 --> 00:00:02.000]   \n",
+        "  a line with no stamp  \n",
+        "[00:00:04.000 --> 00:00:05.000]  Fold it.\n",
+        "[00:00:06.000] not a whole stamp\n",
+        "[00:00:07.000 -> 00:00:08.000]  an arrow that is not one\n",
+        "[0:00:09.000 --> 00:00:10.000]  an hour of one digit\n",
+        "[00:00:11.00 --> 00:00:12.000]  a fraction of two digits\n",
+        "[00:60:13.000 --> 00:00:14.000]  sixty minutes\n",
+    );
+
+    let fetched = transcribed(words).unwrap();
+
+    assert_eq!(
+        fetched.text.as_str(),
+        concat!(
+            "Transcript:\n",
+            "a line with no stamp\n",
+            "0:04 Fold it.\n",
+            "[00:00:06.000] not a whole stamp\n",
+            "[00:00:07.000 -> 00:00:08.000]  an arrow that is not one\n",
+            "[0:00:09.000 --> 00:00:10.000]  an hour of one digit\n",
+            "[00:00:11.00 --> 00:00:12.000]  a fraction of two digits\n",
+            "[00:60:13.000 --> 00:00:14.000]  sixty minutes",
+        )
+    );
+}
+
+#[test]
+fn words_that_look_like_a_stamp_after_the_real_one_stay_words() {
+    let words =
+        "[00:00:03.000 --> 00:00:04.000]  [00:00:09.000 --> 00:00:10.000] is what it printed\n";
+
+    let fetched = transcribed(words).unwrap();
+
+    assert_eq!(
+        fetched.text.as_str(),
+        "Transcript:\n0:03 [00:00:09.000 --> 00:00:10.000] is what it printed"
+    );
+}
+
+#[test]
+fn sound_with_stamps_and_no_words_is_no_speech() {
+    let words = "[00:00:00.000 --> 00:00:02.000]  \n\n[00:00:02.000 --> 00:00:04.000]\n";
+
+    assert_eq!(transcribed(words).unwrap_err(), Failure::NothingReadable);
+
+    let visit = Visit::new([
+        answer("reel.json"),
+        audio(1),
+        probed(),
+        converted(1, 12),
+        spoken(words),
+    ]);
+    caption_alone(
+        &visit,
+        REEL,
+        "no speech was found in the audio",
+        &["yt-dlp", "yt-dlp", "ffprobe", "ffmpeg", "whisper-cli"],
     );
 }
 
@@ -482,17 +603,39 @@ fn two_fetches_at_once_space_their_requests_and_take_turns_at_the_speech() {
 const PHOTO: &str = "https://www.instagram.com/p/Cinvented03/";
 const PHOTOS: &str = "https://www.instagram.com/p/Cinvented05/";
 
+const A_PICTURE: &str = "the post's picture was not read";
+
 #[test]
-fn a_post_of_photos_alone_is_whole_with_its_caption() {
-    for (link, name) in [(PHOTO, "photo.json"), (PHOTOS, "photos.json")] {
+fn a_post_whose_pictures_list_no_address_is_its_caption_and_says_they_were_not_read() {
+    for (link, name, why) in [
+        (PHOTO, "photo.json", A_PICTURE),
+        (PHOTOS, "photos.json", "the post's 2 pictures were not read"),
+    ] {
         let visit = Visit::new([answer(name)]);
 
         let fetched = visit.fetch(link).unwrap();
 
         assert_eq!(fetched.text.as_str(), CAPTION);
-        assert_eq!(missing(&fetched), [""; 0], "{name}");
+        assert_eq!(missing(&fetched), [why], "{name}");
+        assert_eq!(
+            fetched
+                .missing
+                .iter()
+                .map(|part| part.name())
+                .collect::<Vec<_>>(),
+            ["pictures"]
+        );
         assert_eq!(fetched.source, "yt-dlp caption");
         assert_eq!(programs(&visit.stages()), ["yt-dlp"]);
+    }
+}
+
+#[test]
+fn a_post_of_photos_with_no_caption_is_still_nothing_readable() {
+    for (link, name) in [(PHOTO, "photo.json"), (PHOTOS, "photos.json")] {
+        let visit = Visit::new([wordless(name)]);
+
+        assert_eq!(visit.fetch(link).unwrap_err(), Failure::NothingReadable);
     }
 }
 
@@ -508,7 +651,18 @@ fn a_video_the_site_gave_no_file_of_is_never_taken_for_a_photo() {
 }
 
 #[test]
-fn a_post_of_several_videos_gives_each_ones_speech_in_order() {
+fn a_reel_is_never_counted_a_picture_even_with_no_file_and_no_length() {
+    for name in ["reel.json", "photo.json"] {
+        let visit = Visit::new([altered(name, |answer| {
+            answer["formats"] = json!([]);
+            answer["duration"] = Value::Null;
+        })]);
+        caption_alone(&visit, REEL, NO_SOUND, &["yt-dlp"]);
+    }
+}
+
+#[test]
+fn a_post_of_two_videos_and_a_photo_gives_both_speeches_and_names_the_unread_picture() {
     let visit = Visit::new([
         answer("several.json"),
         audio(1).leaving_length("audio-1", 60 * 1024 * 1024),
@@ -517,8 +671,8 @@ fn a_post_of_several_videos_gives_each_ones_speech_in_order() {
         probed(),
         converted(1, 12),
         converted(2, 20),
-        spoken(" Fold the sheet.\n"),
-        spoken(" Glue the handle.\n"),
+        spoken(FOLD),
+        spoken(GLUE),
     ]);
 
     let fetched = visit.fetch(POST).unwrap();
@@ -526,10 +680,10 @@ fn a_post_of_several_videos_gives_each_ones_speech_in_order() {
     assert_eq!(
         fetched.text.as_str(),
         format!(
-            "{CAPTION}\n\nTranscript of video 1:\nFold the sheet.\n\nTranscript of video 2:\nGlue the handle."
+            "{CAPTION}\n\nTranscript of video 1:\n0:01 Fold the sheet.\n\nTranscript of video 2:\n0:03 Glue the handle."
         )
     );
-    assert_eq!(missing(&fetched), [""; 0]);
+    assert_eq!(missing(&fetched), [A_PICTURE]);
     let stages = visit.stages();
     let most = |stage| value_of(stage, "--max-filesize");
     assert_eq!(most(&stages[1]), "104857600");
@@ -571,23 +725,26 @@ fn the_limits_count_a_posts_videos_together() {
         probed(),
         audio(2).leaving_length("audio-2", 40 * 1024 * 1024 + 1),
         converted(1, 12),
-        spoken(" Fold the sheet.\n"),
+        spoken(FOLD),
     ]);
     let fetched = too_many_bytes.fetch(POST).unwrap();
     assert_eq!(
         fetched.text.as_str(),
-        format!("{CAPTION}\n\nTranscript of video 1:\nFold the sheet.")
+        format!("{CAPTION}\n\nTranscript of video 1:\n0:01 Fold the sheet.")
     );
-    assert_eq!(missing(&fetched), [NO_AUDIO]);
+    assert_eq!(missing(&fetched), [NO_AUDIO, A_PICTURE]);
 
     let none_left = Visit::new([
         answer("several.json"),
         audio(1).leaving_length("audio-1", 100 * 1024 * 1024),
         probed(),
         converted(1, 12),
-        spoken(" Fold the sheet.\n"),
+        spoken(FOLD),
     ]);
-    assert_eq!(missing(&none_left.fetch(POST).unwrap()), [NO_AUDIO]);
+    assert_eq!(
+        missing(&none_left.fetch(POST).unwrap()),
+        [NO_AUDIO, A_PICTURE]
+    );
 
     let too_long = Visit::new([
         answer("several.json"),
@@ -598,10 +755,10 @@ fn the_limits_count_a_posts_videos_together() {
         converted(1, AN_HOUR - 10),
         converted(2, 11),
     ]);
-    caption_alone(
+    caption_saying(
         &too_long,
         POST,
-        TOO_LONG,
+        &[TOO_LONG, A_PICTURE],
         &[
             "yt-dlp", "yt-dlp", "ffprobe", "yt-dlp", "ffprobe", "ffmpeg", "ffmpeg",
         ],
@@ -682,7 +839,7 @@ fn a_reel_yt_dlp_is_not_given_says_why() {
 fn a_wall_or_a_limit_met_at_the_audio_leaves_the_caption_and_ends_the_asking() {
     for words in [RATE_LIMITS[1], LOGIN_WALLS[2]] {
         let visit = Visit::new([answer("several.json"), failing(words)]);
-        caption_alone(&visit, POST, NO_AUDIO, &["yt-dlp", "yt-dlp"]);
+        caption_saying(&visit, POST, &[NO_AUDIO, A_PICTURE], &["yt-dlp", "yt-dlp"]);
 
         let after_one = Visit::new([
             answer("several.json"),
@@ -690,11 +847,11 @@ fn a_wall_or_a_limit_met_at_the_audio_leaves_the_caption_and_ends_the_asking() {
             probed(),
             failing(words),
             converted(1, 12),
-            spoken(" Fold the sheet.\n"),
+            spoken(FOLD),
         ]);
         let fetched = after_one.fetch(POST).unwrap();
         assert_eq!(fetched.source, "yt-dlp audio");
-        assert_eq!(missing(&fetched), [NO_AUDIO]);
+        assert_eq!(missing(&fetched), [NO_AUDIO, A_PICTURE]);
     }
 }
 
@@ -709,12 +866,12 @@ fn speech_with_no_caption_is_still_a_text() {
         audio(1),
         probed(),
         converted(1, 12),
-        spoken(" Fold the sheet.\n"),
+        spoken(FOLD),
     ]);
 
     let fetched = visit.fetch(REEL).unwrap();
 
-    assert_eq!(fetched.text.as_str(), "Transcript:\nFold the sheet.");
+    assert_eq!(fetched.text.as_str(), "Transcript:\n0:01 Fold the sheet.");
     assert_eq!(missing(&fetched), [""; 0]);
 }
 
@@ -847,7 +1004,7 @@ fn a_share_link_is_followed_once_to_its_reel() {
             "--connect-timeout",
             "20",
             "--user-agent",
-            "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/156.0.0.0 Safari/537.36",
+            "link-fetcher/1",
             "--proto",
             "=https",
             "--output",
@@ -862,6 +1019,28 @@ fn a_share_link_is_followed_once_to_its_reel() {
         arguments(&stages[1]).last(),
         Some(&"https://www.instagram.com/reel/Cinvented01/")
     );
+}
+
+#[test]
+fn a_share_link_as_instagram_hands_it_out_reads_the_post_it_redirects_to() {
+    let handed = "https://www.instagram.com/share/Binvented10";
+    for (to, read) in [
+        (
+            "https://www.instagram.com/p/Cinvented02/?utm_source=ig_web_copy_link&igsh=MzRlODBiNWFlZA==",
+            "https://www.instagram.com/p/Cinvented02/",
+        ),
+        (
+            "https://www.instagram.com/reel/Cinvented03/?igsh=MzRlODBiNWFlZA%3D%3D",
+            "https://www.instagram.com/reel/Cinvented03/",
+        ),
+    ] {
+        let visit = Visit::new([leading_to(302, to), answer("silent.json")]);
+
+        let fetched = visit.fetch(handed).unwrap();
+
+        assert_eq!(fetched.text.as_str(), CAPTION);
+        assert_eq!(fetched.link.address(), read);
+    }
 }
 
 #[test]
@@ -894,10 +1073,6 @@ fn a_share_link_that_leads_to_no_reel_says_why() {
         (leading_to(404, ""), gone(404)),
         (leading_to(410, ""), gone(410)),
         (leading_to(302, "https://192.168.1.1/reel/a/"), private),
-        (leading_to(302, SHARE), no_answer(0)),
-        (leading_to(302, "https://example.org/a-page"), no_answer(0)),
-        (leading_to(200, ""), no_answer(0)),
-        (Recorded::printing("nonsense"), no_answer(0)),
         (leading_to(0, "").exiting(7), no_answer(7)),
         (
             Recorded::printing("").ending(Ending::OverTime),
@@ -915,6 +1090,232 @@ fn a_share_link_that_leads_to_no_reel_says_why() {
     }
 }
 
+fn browsed(head: &str) -> Recorded {
+    Recorded::printing(format!(
+        "<html><head>{head}</head><body><div id=\"mount_0_0\"></div></body></html>"
+    ))
+    .reaching("www.instagram.com")
+    .reaching("static.cdninstagram.com")
+}
+
+fn sharing(address: &str) -> Recorded {
+    browsed(&format!(
+        r#"<meta property="og:site_name" content="Instagram"><meta property="og:url" content="{address}">"#
+    ))
+}
+
+fn not_resolved(chrome: ChromeWas) -> Failure {
+    Failure::ShareNotResolved {
+        host: instagram(),
+        chrome,
+    }
+}
+
+#[test]
+fn a_share_link_whose_redirect_is_instagrams_error_route_is_resolved_in_chrome() {
+    for (resolved, read) in [
+        (
+            "https://www.instagram.com/someone/reel/Cinvented01/",
+            "https://www.instagram.com/reel/Cinvented01/",
+        ),
+        (
+            "https://www.instagram.com/p/Cinvented02/?img_index=1",
+            "https://www.instagram.com/p/Cinvented02/",
+        ),
+    ] {
+        let visit = Visit::new([
+            leading_to(200, ""),
+            sharing(resolved),
+            answer("silent.json"),
+        ]);
+
+        let fetched = visit.fetch(SHARE).unwrap();
+
+        assert_eq!(fetched.text.as_str(), CAPTION);
+        assert_eq!(fetched.link.address(), read);
+        assert_eq!(
+            fetched.hosts,
+            [instagram(), Host::parse("static.cdninstagram.com").unwrap()]
+        );
+        let stages = visit.stages();
+        assert_eq!(programs(&stages), ["curl", "google-chrome", "yt-dlp"]);
+        assert_eq!(arguments(&stages[2]).last(), Some(&read));
+    }
+}
+
+#[test]
+fn chrome_resolves_a_share_link_with_a_fresh_profile_the_sites_only_and_no_login() {
+    let visit = Visit::new([
+        leading_to(200, ""),
+        sharing("https://www.instagram.com/someone/reel/Cinvented01/"),
+        answer("silent.json"),
+    ]);
+
+    visit.fetch(SHARE).unwrap();
+
+    let stages = visit.stages();
+    let args = arguments(&stages[1]);
+    assert_eq!(args.last(), Some(&SHARE));
+    for flag in [
+        "--headless",
+        "--no-sandbox",
+        "--dump-dom",
+        "--proxy-server=http://127.0.0.1:3128",
+        "--user-agent=Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/156.0.0.0 Safari/537.36",
+    ] {
+        assert!(args.contains(&flag), "{flag} in {args:?}");
+    }
+    for own in [
+        "--user-data-dir",
+        "--cookie",
+        "--password",
+        "--remote-debugging",
+    ] {
+        assert!(!args.iter().any(|arg| arg.starts_with(own)), "{own}");
+    }
+    assert_eq!(
+        stages[1].network,
+        Some(Reach::of(Kind::Reel)),
+        "Chrome reaches Instagram's sites and no others"
+    );
+    assert_eq!(*visit.asked.lock().unwrap(), [0, 7, 14]);
+}
+
+#[test]
+fn the_canonical_link_stands_in_when_the_page_has_no_og_url() {
+    let visit = Visit::new([
+        leading_to(200, ""),
+        browsed(r#"<link rel="canonical" href="https://www.instagram.com/reel/Cinvented01/">"#),
+        answer("silent.json"),
+    ]);
+
+    let fetched = visit.fetch(SHARE).unwrap();
+
+    assert_eq!(
+        fetched.link.address(),
+        "https://www.instagram.com/reel/Cinvented01/"
+    );
+}
+
+#[test]
+fn a_redirect_that_leads_nowhere_usable_is_resolved_in_chrome_too() {
+    for first in [
+        leading_to(302, SHARE),
+        leading_to(302, "https://example.org/a-page"),
+        leading_to(200, ""),
+        Recorded::printing("nonsense"),
+    ] {
+        let visit = Visit::new([
+            first,
+            sharing("https://www.instagram.com/p/Cinvented02/"),
+            answer("silent.json"),
+        ]);
+
+        let fetched = visit.fetch(SHARE).unwrap();
+
+        assert_eq!(
+            fetched.link.address(),
+            "https://www.instagram.com/p/Cinvented02/"
+        );
+    }
+}
+
+#[test]
+fn a_share_link_whose_redirect_works_never_starts_chrome() {
+    let visit = Visit::new([
+        leading_to(
+            302,
+            "https://www.instagram.com/reel/Cinvented01/?igsh=abc%3D",
+        ),
+        answer("silent.json"),
+    ]);
+
+    visit.fetch(SHARE).unwrap();
+
+    assert_eq!(programs(&visit.stages()), ["curl", "yt-dlp"]);
+}
+
+#[test]
+fn a_walls_or_failures_redirect_never_starts_chrome() {
+    for first in [
+        leading_to(
+            302,
+            "https://www.instagram.com/accounts/login/?next=/reel/a/",
+        ),
+        leading_to(401, ""),
+        leading_to(404, ""),
+        leading_to(429, ""),
+        leading_to(0, "").exiting(7),
+        Recorded::printing("").ending(Ending::OverTime),
+    ] {
+        let visit = Visit::new([first]);
+
+        visit.fetch(SHARE).unwrap_err();
+
+        assert_eq!(programs(&visit.stages()), ["curl"]);
+    }
+}
+
+#[test]
+fn a_chrome_that_resolves_nothing_ends_with_the_same_exit_and_says_so() {
+    let elsewhere = sharing("https://example.org/someone/reel/Cinvented01/");
+    let a_share = sharing(SHARE);
+    let no_meta = browsed("");
+    let chromes = [
+        elsewhere,
+        a_share,
+        no_meta,
+        Recorded::printing(""),
+        browsed("").exiting(133),
+        browsed("").ending(Ending::OverTime),
+        browsed("").ending(Ending::OverBytes),
+        sharing("https://www.instagram.com/reel/Cinvented01/").exiting(1),
+    ];
+    for chrome in chromes {
+        let visit = Visit::new([leading_to(200, ""), chrome]);
+
+        assert_eq!(
+            visit.fetch(SHARE).unwrap_err(),
+            not_resolved(ChromeWas::NoReel)
+        );
+        assert_eq!(programs(&visit.stages()), ["curl", "google-chrome"]);
+    }
+    let without = Visit::on(
+        Machine::without(&["bin/google-chrome"]),
+        [leading_to(200, "")],
+    );
+
+    assert_eq!(
+        without.fetch(SHARE).unwrap_err(),
+        not_resolved(ChromeWas::Missing)
+    );
+    assert_eq!(programs(&without.stages()), ["curl"]);
+}
+
+#[test]
+fn a_share_link_chrome_lands_on_a_login_page_is_a_login_wall() {
+    let visit = Visit::new([
+        leading_to(200, ""),
+        sharing("https://www.instagram.com/accounts/login/?next=/reel/a/"),
+    ]);
+
+    assert_eq!(
+        visit.fetch(SHARE).unwrap_err(),
+        Failure::LoginWall { host: instagram() }
+    );
+}
+
+#[test]
+fn a_chrome_that_reaches_a_private_address_ends_the_fetch() {
+    let private = leading_to(200, "");
+    let visit = Visit::new([private, browsed("").refusing("10.0.0.1")]);
+
+    assert!(matches!(
+        visit.fetch(SHARE).unwrap_err(),
+        Failure::PrivateAddress { .. }
+    ));
+}
+
 struct Reels;
 
 impl Fetcher for Visit {
@@ -929,6 +1330,11 @@ impl Fetcher for Visit {
     fn fetch(&self, link: &Link) -> Result<Fetched, Failure> {
         let work = tempfile::tempdir().unwrap();
         self.adapter(work.path()).fetch(link)
+    }
+
+    fn look(&self, link: &Link, video: NonZeroUsize, look: &Look) -> Result<Fetched, Failure> {
+        let work = tempfile::tempdir().unwrap();
+        self.adapter(work.path()).look(link, video, look)
     }
 }
 
@@ -951,6 +1357,17 @@ impl Subject for Reels {
         };
         match scene {
             Scene::Readable => Visit::new(said(SPOKEN)),
+            Scene::Looked => Visit::new([
+                answer("reel.json"),
+                Recorded::printing("").leaving("video", "moving pictures"),
+                still(2, 1, [1, 2, 3]),
+                still(1, 2, [4, 5, 6]),
+            ]),
+            Scene::Changed => Visit::new([
+                answer("reel.json"),
+                Recorded::printing("").leaving("video", "moving pictures"),
+                readings(10, "0", &[]),
+            ]),
             Scene::Empty => Visit::new([wordless("silent.json")]),
             Scene::LoginWall => Visit::new([failing(LOGIN_WALLS[0])]),
             Scene::PrivateAddress => Visit::new([answer("reel.json").refusing("10.0.0.1")]),

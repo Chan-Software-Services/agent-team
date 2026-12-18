@@ -8,17 +8,20 @@ use serde_json::{Number, Value};
 use team_model::error::Error;
 use team_model::event::{Event, EventKind, ProposalKind, ProposalSize};
 use team_model::ids::{BodyHash, ProposalId, TaskId, Ts};
-use team_model::lifecycle::{Cause, LifecycleState, ParkOrigin, Phase, Status};
+use team_model::lifecycle::{Cause, LifecycleState, ParkOrigin, PathRow, Phase, Status, TABLE};
 use team_model::proposal::{Fact, Proposal, ProposalState, Proposals, Rank, Readiness, readiness};
 
 use crate::bodies::Store;
 use crate::replay::Replay;
 
+mod waits;
+
+pub use waits::{Clock, Named};
+
 pub const FILE: &str = "tasks/queue.md";
 pub const GRACE: Duration = Duration::from_secs(900);
 const CITED: &str = "From the queue: `";
 const CITED_FILE: &str = "tasks/queued/";
-const BUILT_BY_MERGING: &[&str] = &["feature", "bug", "small"];
 const HEADER: &str = "# Queued work\n\nWritten by `teamd` from the ledger, after each proposal event and at each heartbeat mark; change a proposal with `team queue`, never this file.\n";
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -40,6 +43,7 @@ struct Fields {
     summary: String,
     priority: Number,
     size: ProposalSize,
+    path: Option<String>,
     after: Vec<String>,
     waits: Option<Wait>,
     from: Vec<TaskId>,
@@ -71,8 +75,15 @@ pub struct End {
     pub ts: String,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Reviewed {
+    pub ts: String,
+    pub handoff: Option<String>,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct Queue {
+    reviewed: Option<Reviewed>,
     proposals: Proposals,
     fields: HashMap<ProposalId, Fields>,
     named: HashSet<BodyHash>,
@@ -87,6 +98,11 @@ impl Queue {
     #[must_use]
     pub fn new() -> Queue {
         Queue::default()
+    }
+
+    #[must_use]
+    pub fn reviewed(&self) -> Option<&Reviewed> {
+        self.reviewed.as_ref()
     }
 
     #[must_use]
@@ -231,6 +247,12 @@ impl Queue {
     }
 
     pub(crate) fn apply(&mut self, event: &Event) -> Option<Result<ProposalState, Error>> {
+        if let EventKind::QueueReviewed(reviewed) = &event.kind {
+            self.reviewed = Some(Reviewed {
+                ts: event.ts.as_str().to_owned(),
+                handoff: reviewed.handoff.clone(),
+            });
+        }
         let applied = self.proposals.apply(event)?;
         if applied.is_ok() {
             self.take(event);
@@ -253,6 +275,7 @@ impl Queue {
                     summary: proposed.summary.clone(),
                     priority: proposed.priority.clone(),
                     size: proposed.size,
+                    path: proposed.path.as_deref().and_then(said),
                     after: proposed.after.clone().unwrap_or_default(),
                     waits: proposed.waits.as_deref().and_then(wait),
                     from: proposed.from.clone().unwrap_or_default(),
@@ -278,6 +301,9 @@ impl Queue {
             set(&mut fields.takes, amended.takes.as_ref());
             if let Some(guarded) = &amended.guarded {
                 fields.guarded = said(guarded);
+            }
+            if let Some(path) = &amended.path {
+                fields.path = said(path);
             }
             if amended.body.is_some() {
                 fields.body_set = event.ts.clone();
@@ -369,6 +395,16 @@ impl Condition {
     }
 }
 
+#[must_use]
+pub fn after_form(text: &str) -> Option<String> {
+    (Condition::of(text) == Condition::Malformed).then(|| {
+        format!(
+            "after {} is not T<n> merged, T<n> phase <k> merged, T<n> closed, a YYYY-MM-DD date or a proposal's id",
+            quoted(text)
+        )
+    })
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Outside {
     pub projects: Result<Vec<String>, String>,
@@ -382,6 +418,7 @@ pub struct Outside {
 pub struct After {
     pub condition: String,
     pub met: bool,
+    pub never: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -395,6 +432,7 @@ pub struct Item {
     pub proposed: Ts,
     pub priority: Number,
     pub size: ProposalSize,
+    pub path: Option<String>,
     pub after: Vec<After>,
     pub waits: Option<Wait>,
     pub from: Vec<TaskId>,
@@ -406,6 +444,9 @@ pub struct Item {
     pub unblocks: usize,
     pub reasons: Vec<String>,
     pub problems: Vec<String>,
+    pub named: Vec<Named>,
+    pub expires: Option<String>,
+    pub findings: Option<Clock>,
     pub readiness: Readiness,
 }
 
@@ -534,6 +575,7 @@ struct Fold<'fold> {
     open: HashSet<TaskId>,
     queued: BTreeMap<&'fold ProposalId, Standing<'fold>>,
     left: HashMap<&'fold ProposalId, End>,
+    clocks: HashMap<ProposalId, Clock>,
 }
 
 #[must_use]
@@ -600,14 +642,17 @@ fn whole(replay: &Replay, task: &str) -> bool {
     })
 }
 
+fn builds_by_merging(state: &LifecycleState) -> bool {
+    state
+        .path
+        .as_str()
+        .is_some_and(|path| TABLE.path(path).is_some_and(PathRow::merges_a_pr))
+}
+
 #[must_use]
 pub fn unbuilt<'replay>(replay: &'replay Replay, task: &str) -> Option<&'replay str> {
     let (facts, state) = facts(replay, task)?;
-    let merges = state
-        .path
-        .as_str()
-        .is_some_and(|path| BUILT_BY_MERGING.contains(&path));
-    (merges && !whole(replay, task))
+    (builds_by_merging(state) && !whole(replay, task))
         .then(|| facts.closed.last().map(String::as_str))
         .flatten()
 }
@@ -621,6 +666,7 @@ impl<'fold> Fold<'fold> {
             open: open_tasks(replay).into_iter().collect(),
             queued: BTreeMap::new(),
             left: HashMap::new(),
+            clocks: waits::clocks(replay),
         };
         for proposal in replay.queue.proposals.proposals() {
             if matches!(
@@ -683,6 +729,13 @@ impl<'fold> Fold<'fold> {
         whole(self.replay, task)
     }
 
+    fn merges(&self, task: &str) -> bool {
+        self.replay
+            .lifecycles
+            .get(task)
+            .is_none_or(builds_by_merging)
+    }
+
     fn unbuilt(&self, task: &str) -> Option<&str> {
         unbuilt(self.replay, task)
     }
@@ -737,9 +790,13 @@ impl<'fold> Fold<'fold> {
             .collect();
         let after: Vec<After> = conditions
             .iter()
-            .map(|(text, condition)| After {
-                condition: (*text).clone(),
-                met: self.met(condition),
+            .map(|(text, condition)| {
+                let met = self.met(condition);
+                After {
+                    condition: (*text).clone(),
+                    met,
+                    never: !met && fields.opened.is_none() && self.never(condition),
+                }
             })
             .collect();
         let taken = self
@@ -789,6 +846,19 @@ impl<'fold> Fold<'fold> {
         .into_iter()
         .filter_map(|(holds, fact)| holds.then_some(fact))
         .collect();
+        let unopened = fields.opened.is_none();
+        let named = fields
+            .waits
+            .as_ref()
+            .filter(|_| unopened)
+            .map(|wait| self.named(&proposal.id, &wait.text))
+            .unwrap_or_default();
+        let expires = (unopened && proposal.state == ProposalState::Proposed)
+            .then(|| waits::expires(&fields.proposed))
+            .flatten();
+        let findings = unopened
+            .then(|| self.clocks.get(&proposal.id).cloned())
+            .flatten();
         Item {
             id: proposal.id.clone(),
             kind: proposal.kind,
@@ -799,6 +869,7 @@ impl<'fold> Fold<'fold> {
             proposed: fields.proposed.clone(),
             priority: fields.priority.clone(),
             size: fields.size,
+            path: fields.path.clone(),
             after,
             waits: fields.waits.clone(),
             from: fields.from.clone(),
@@ -810,6 +881,9 @@ impl<'fold> Fold<'fold> {
             unblocks: self.unblocks(&proposal.id),
             reasons,
             problems,
+            named,
+            expires,
+            findings,
             readiness: readiness(proposal.state, &facts).unwrap_or(Readiness::Unranked),
         }
     }
@@ -913,10 +987,7 @@ impl<'fold> Fold<'fold> {
             | Condition::Phase(..)
             | Condition::Closed(_)
             | Condition::Date(_) => None,
-            Condition::Malformed => Some(format!(
-                "after {} is not T<n> merged, T<n> phase <k> merged, T<n> closed, a YYYY-MM-DD date or a proposal's id",
-                quoted(text)
-            )),
+            Condition::Malformed => after_form(text),
             Condition::Left(id) if self.queued.contains_key(id) || self.left.contains_key(id) => {
                 None
             }
@@ -1022,9 +1093,13 @@ impl Item {
             .guarded
             .as_ref()
             .map_or(String::new(), |guarded| format!(", guarded: {guarded}"));
+        let path = self
+            .path
+            .as_ref()
+            .map_or(String::new(), |path| format!(", path: {path}"));
         let alone = if self.alone { ", alone" } else { "" };
         format!(
-            "({}, priority {}, {}{guarded}{alone})",
+            "({}, priority {}, {}{path}{guarded}{alone})",
             self.project,
             self.priority,
             self.size.as_str()

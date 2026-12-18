@@ -403,17 +403,32 @@ SH
 # shared, as a team-merge does from its start, or exclusive, as one does while it follows, until
 # the test kills it (release_merge_lock); prints its pid once the lock is held.
 hold_code_lock() {
-  local lock=$HOME/.local/state/agent-team/merge/code-follow.lock pid
+  local lock=$HOME/.local/state/agent-team/merge/code-follow.lock pid tries=0
   mkdir -p "${lock%/*}"
   rm -f "$lock.held"
   # shellcheck disable=SC2016
   bash -c 'exec 9>>"$1" && flock "$2" -n 9 && : >"$1.held" && exec sleep 600' _ "$lock" "$1" >/dev/null 2>&1 3>&- &
   pid=$!
-  while [[ ! -e $lock.held ]]; do
+  until [[ -e $lock.held ]] || ((++tries > 600)); do
     kill -0 "$pid" 2>/dev/null || return 1
     sleep 0.05
   done
+  [[ -e $lock.held ]] || { echo "hold_code_lock: $lock.held never appeared" >&2; return 1; }
   echo "$pid"
+}
+
+# A reference-transaction hook in the code checkout that holds each update of a remote-tracking
+# ref for 3 seconds once git has locked it (the "prepared" state), so two fetches of one ref
+# at once always meet, where they would otherwise meet by chance: slow_ref_updates
+slow_ref_updates() {
+  local hook=${code:?}/.git/hooks/reference-transaction
+  mkdir -p "${hook%/*}"
+  cat >"$hook" <<'SH'
+#!/usr/bin/env bash
+if [[ $1 == prepared ]] && grep -q ' refs/remotes/origin/' ; then sleep 3; fi
+exit 0
+SH
+  chmod +x "$hook"
 }
 
 # Two team-merge T14 runs at once, from the code checkout, each past gh pr merge only once both

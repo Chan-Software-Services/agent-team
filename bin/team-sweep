@@ -66,10 +66,13 @@
 #                  written for longer than its limit (stall_limits in bin/lib/ledger.jq), the
 #                  largest of its running calls', each read from its whole command: 180 minutes for
 #                  a command with no-mistakes as a word (the gate), 110 for one that runs
-#                  team-ci-wait (which ends by about 100), none for one that runs team-thread wait (an
-#                  interview's wait on Daniel), else 50, and 50 when none runs. A running call is a
+#                  team-ci-wait (which ends by about 100), 205 for one that runs team-ci-run (ci_run),
+#                  none for one that runs team-thread wait (an interview's wait on Daniel), else 50,
+#                  and 50 when none runs. A running call is a
 #                  tool call started since the session's startedAt with no result yet, or in the
-#                  background with no task notification yet and no TaskStop that stopped it. "<name>
+#                  background with no task notification yet and no TaskStop that stopped it; a
+#                  subagent's call made no later than the completed result of its Agent call is not
+#                  running. "<name>
 #                  <short id> has written nothing for <h>h<mm>m" (or <m>m under an hour), then ',
 #                  waiting on "<command>" (Bash, in the background, running <h>h<mm>m)' for the newest
 #                  foreground call (it holds the turn) or else the oldest, "Bash in a subagent" for a
@@ -121,9 +124,9 @@
 #                  with no pr event of it and no review since (queue_state's runners_due), is said
 #                  after "with no ask open" as "; the merge queue dropped <url> at <the dequeued's
 #                  time>", and the next step is the runners' in team-merge's words (runner_step in
-#                  bin/lib/ledger.jq), "next: the runners are behind, with nothing of the PR's to
-#                  fix: tell Daniel, who may raise the check timeout of <repo>'s merge queue while
-#                  the backlog stands, and run team-merge T<n> again once they say the runners are
+#                  bin/lib/ledger.jq), "next: the queue gave up waiting on checks the runners
+#                  had not run: tell Daniel, who may raise the check timeout of <repo>'s merge
+#                  queue while the backlog stands, and run team-merge T<n> again once they say the runners are
 #                  back; on a refusal, ...", one such step for each PR so dropped, after "run
 #                  team-merge T<n>" for each PR named that was not, "; " between them. In this
 #                  finding, queue-wait and trial-rules, "team-merge T<n>" is "team-merge T<n>
@@ -291,6 +294,10 @@
 #                  problems: "queue: <n> problem(s) in the queue: <the first two>; next: fix each
 #                  proposal team queue check names"; or, when team queue fails or prints no
 #                  team-queue/2 view, "queue: <its last line on stderr>: fix what team queue names"
+#   queue-review-due  after queue, with task and session null: team queue list's, once the week's
+#                  reset has passed with no queue review since it, or, with no quota reading, 7
+#                  days after the last review: the due line, then "run the queue-review skill"
+#                  (team queue review --help has its words)
 #   current-stale  after it, with task and session null: the current items whose task closed, and
 #                  the until items on a task T<m> merged that closed with no merge (each by T<m>),
 #                  as team-current check --json names them: "current: <n> item(s) name a closed task:
@@ -588,8 +595,6 @@ look() {
   current=$(cat "$plan_file.current")
   due=$(cat "$plan_file.due")
   handoffs=$(cat "$plan_file.handoffs")
-  rm -f "$plan_file" "$plan_file.sessions" "$plan_file.health" "$plan_file.activity" \
-    "$plan_file.queue" "$plan_file.current" "$plan_file.due" "$plan_file.handoffs"
   [[ -n $queue ]] || queue='{"error": "team queue list printed nothing"}'
   [[ -n $current ]] || current='{"error": "team-current check printed nothing"}'
   [[ -n $due ]] || due='{"error": "team-current due printed nothing"}'
@@ -603,26 +608,44 @@ look() {
     landing=$(merge_locks_held)
     # The steps table of docs/rust-core.md, by one awk, for the architecture-due finding.
     steps=$(rust_core_steps)
+    # Each value that grows with the records reaches the program by file, never as an argument,
+    # since Linux refuses an argument of 128 KB or more.
+    printf '%s\n' "$sessions" >"$plan_file.sessions"
+    printf '%s\n' "$plan" >"$plan_file"
+    printf '%s\n' "$activity" >"$plan_file.activity"
+    printf '%s\n' "$health" >"$plan_file.health"
+    printf '%s\n' "$landing" >"$plan_file.landing"
+    printf '%s\n' "$queue" >"$plan_file.queue"
+    printf '%s\n' "$current" >"$plan_file.current"
+    printf '%s\n' "$due" >"$plan_file.due"
+    printf '%s\n' "$handoffs" >"$plan_file.handoffs"
+    printf '%s' "$steps" >"$plan_file.steps"
     # One compile of ledger.jq, with architecture.jq, holds the sweep and the views' findings, the
     # architecture-due finding among them. It reads the registry only
     # when an open task awaits merge with its plan approved: until $own is read, the program says
     # "own-needed" for such a ledger, and runs again with the registry's projects.
     while :; do
-      found=$(ledger_jq --include architecture 'ledger_events
+      printf '%s\n' "$own" >"$plan_file.own"
+      found=$(ledger_jq --include architecture '$sessions_f[0] as $sessions | $plan_f[0] as $plan | $activity_f[0] as $activity
+          | $own_f[0] as $own | $health_f[0] as $health | $landing_f[0] as $landing | $queue_f[0] as $queue
+          | $current_f[0] as $current | $due_f[0] as $due | $handoffs_f[0] as $handoffs
+          | ledger_events
           | if $own_read == false and default_may_hold then "own-needed"
             else sweep($sessions; $plan; $activity; $own; $health; $self; $landing; [queued_logged($queued)];
                 [architecture_status(architecture_steps($steps)) | architecture_due_finding])
               + sweep_views($queue; $current; $due; $handoffs; $at | if . == "" then now else fromdate end) end' -nRc \
-        --argjson sessions "$sessions" --argjson plan "$plan" --argjson activity "$activity" --argjson own "$own" \
-        --argjson own_read "$own_read" --argjson health "$health" --arg self "${CLAUDE_CODE_SESSION_ID:-}" \
-        --argjson landing "$landing" --argjson queue "$queue" --argjson current "$current" --argjson due "$due" \
-        --argjson handoffs "$handoffs" --arg at "$SWEEP_NOW" --arg steps "$steps" \
+        --slurpfile sessions_f "$plan_file.sessions" --slurpfile plan_f "$plan_file" --slurpfile activity_f "$plan_file.activity" \
+        --slurpfile own_f "$plan_file.own" --argjson own_read "$own_read" --slurpfile health_f "$plan_file.health" \
+        --arg self "${CLAUDE_CODE_SESSION_ID:-}" --slurpfile landing_f "$plan_file.landing" \
+        --slurpfile queue_f "$plan_file.queue" --slurpfile current_f "$plan_file.current" --slurpfile due_f "$plan_file.due" \
+        --slurpfile handoffs_f "$plan_file.handoffs" --arg at "$SWEEP_NOW" --rawfile steps "$plan_file.steps" \
         --rawfile queued <(printf '%s\n' "$queued") "$ledger") || rc=$?
       [[ $found == '"own-needed"' ]] || break
       own=$(TMPDIR=$run_tmp own_registry)
       own_read=true
     done
   fi
+  rm -f "$plan_file" "$plan_file".{sessions,health,activity,queue,current,due,handoffs,landing,steps,own}
   # A failed sweep fails the look with its exit code, once its scripts are waited for and its
   # files gone: --wait calls it as a condition, where set -e stops nothing.
   ((rc == 0)) || return "$rc"
@@ -642,7 +665,7 @@ code_sums() {
 # The paths, from the code checkout's root, whose sums differ between the lists $1 and $2 (one
 # missing from either among them), joined by ", ": changed_code <sums> <sums>
 changed_code() {
-  awk -v root="$(dirname "$(dirname "$TEAM_LIB")")/" '
+  awk -v root="$TEAM_CODE/" '
     NR == FNR { was[$3] = $1 " " $2; next }
     { if (was[$3] != $1 " " $2) out[$3] = 1; delete was[$3] }
     END { for (p in was) out[p] = 1; for (p in out) print substr(p, length(root) + 1) }' \

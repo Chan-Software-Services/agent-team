@@ -72,7 +72,8 @@
 #   pauses     each design-<head8> asked in the window: its time, task, title, id, whether Daniel
 #              answered it (by now), and its task's PR then, or no PR
 #   merged     each merged in the window: its time, task, title and PR url
-#   ADRs       each docs/adr/NNNN-*.md of this code checkout: its number, status, first # heading
+#   ADRs       each docs/adr/NNNN-*.md of this code checkout (a dated one's name is
+#              YYYY-MM-DD-*.md, so its number is the name without .md): its number, status, first # heading
 #              and describes
 #   guard      while step 8's Done by (its first part's, 8a, when the row is split) names no task,
 #              the commits touching the guard family, the paths ADR 0014 describes, in the window
@@ -249,7 +250,7 @@ fi
 
 # The digest reads, besides the ledger: the code checkout's port map tables, ADRs and history, and
 # the team home's queue and review reports.
-code=$(dirname "$(dirname "$TEAM_LIB")")
+code=$TEAM_CODE
 work=$(team_mktemp -d)
 : >"$work/log"
 : >"$work/lines"

@@ -20,9 +20,9 @@
 #                                list names but its own denied, and the worker login's
 #                                environment when bin/lib/worker-login names one; refuses, before
 #                                writing anything, while that login is not on this machine.
-#   launch_skills_off <settings> <plugin directory>
+#   launch_skills_off <settings> <directory>...
 #                                turns off, in the written settings, each of the user's personal
-#                                skills but one named as a skill of the plugin.
+#                                skills but one named as a skill of any directory given.
 #   launch_models <category> <settings>
 #                                resolves the category's line of the team home's models.toml
 #                                (team models resolve), writes its subagent fields into the
@@ -111,7 +111,7 @@ launch_settings() {
     kept=$(jq -ce 'if type == "array" and all(type == "string") then . else empty end' "$connectors" 2>/dev/null) ||
       die "cannot read the connectors to keep, $connectors (a JSON list of names), so the connectors to deny are unknown"
   fi
-  code=$(dirname "$(dirname "$TEAM_LIB")")
+  code=$TEAM_CODE
   named=(--arg @TEAM_CODE@ "$code")
   for pair; do
     [[ $pair =~ ^(@[A-Z_]+@)=(.*)$ ]] || die "launch_settings: not a substitution @<KEY>@=<value>: $pair"
@@ -151,20 +151,23 @@ launch_settings() {
   mv -f "$settings.$$" "$settings"
 }
 
-# launch_skills_off <settings> <plugin directory>: sets, in the settings launch_settings wrote,
+# launch_skills_off <settings> <directory>...: sets, in the settings launch_settings wrote,
 # skillOverrides.<name> to "off" for each personal skill of the user, so the session's skill
 # listing holds none of them and one the user adds later is off at the next launch. A personal
 # skill is a directory of ${CLAUDE_CONFIG_DIR:-~/.claude}/skills that holds a SKILL.md, and its
 # names are the directory's and, when its frontmatter has a name line, that one's too, so it is
 # off whichever of the two Claude Code lists it by. A name the settings already override keeps its
-# value, and a name <plugin directory>/skills holds gets no entry, since an override by a bare
-# name may reach the plugin's skill of that name. Written whole, then moved into place.
+# value, and a name any <directory>/skills holds (a plugin's, or the code's claude/) gets no entry,
+# since an override by a bare name may reach that skill. Written whole, then moved into place.
 launch_skills_off() {
-  local settings=$1 plugin=$2 dir line skill_name
+  local settings=$1 kept dir line skill_name
+  shift
   local -a skill_names=() found=()
   local -A skills_kept=()
-  for dir in "$plugin"/skills/*/; do
-    [[ ! -d $dir ]] || skills_kept[$(basename "$dir")]=1
+  for kept in "$@"; do
+    for dir in "$kept"/skills/*/; do
+      [[ ! -d $dir ]] || skills_kept[$(basename "$dir")]=1
+    done
   done
   for dir in "${CLAUDE_CONFIG_DIR:-$HOME/.claude}"/skills/*/; do
     [[ -f ${dir}SKILL.md ]] || continue

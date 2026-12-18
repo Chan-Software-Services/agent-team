@@ -128,6 +128,60 @@ wait_for() {
   assert_equal "$(section Alerts)" "- disk: 120.0 GB free of 1.0 TB (11.7%) on the file system of /var/lib/docker, under 15% or 50 GB"
 }
 
+# The disk record of the last team-janitor disk run, as the disk alert reads its Rust part:
+# disk_record <kb> <worktree> <largest kb> <seconds ago>; <worktree> is made a directory.
+disk_record() {
+  mkdir -p "$2"
+  jq -n --arg at "$(date -u -d "@$(($(date +%s) - $4))" +%FT%TZ)" --argjson kb "$1" --arg worktree "$2" --argjson largest "$3" \
+    '{schema: "team-disk/1", at: $at, ok: true,
+      rust: {kb: $kb, cap_kb: 41943040, worktrees: 2, largest: {worktree: $worktree, kb: $largest},
+        trimmed_today: {dirs: 0, kb: 0}, over_cap_said: null}}' >"$JANITOR/disk.json"
+}
+
+@test "a disk alert names Rust build output when it is a tenth of the used space, in the worktree that holds the most" {
+  # On macOS the alert's directory is the home directory, which the fixture worktrees share a
+  # device with; the stub df's used space is 102.4 GB.
+  as_macos
+  disk_free_gb 40
+  local alert="disk: 40.0 GB free of 1.0 TB (3.9%) on the file system of $HOME, under 15% or 50 GB"
+  local worktree=$HOME/projects/rusty/.claude/worktrees/1
+  # No record: the alert as it was.
+  run_bin -0 team-janitor
+  assert_equal "$(section Alerts)" "- $alert"
+  mkdir -p "$JANITOR"
+  # A tenth of the used space and the worktree on the disk's device: the clause.
+  disk_record 20000000 "$worktree" 15000000 60
+  run_bin -0 team-janitor
+  assert_equal "$(section Alerts)" "- $alert; Rust build output holds 20.5 GB of it, the most in $worktree (15.4 GB); team-janitor disk trims it past its cap"
+  [[ $output == *"1 alert: $alert; Rust build output holds 20.5 GB of it"* ]]
+  # Exactly a tenth is enough.
+  disk_record 10000000 "$worktree" 9000000 60
+  run_bin -0 team-janitor
+  assert_equal "$(section Alerts)" "- $alert; Rust build output holds 10.2 GB of it, the most in $worktree (9.2 GB); team-janitor disk trims it past its cap"
+  # A record 25 hours old, a total under a tenth, a worktree on another device (/proc's), a null
+  # total and no largest worktree: the alert as it was.
+  disk_record 20000000 "$worktree" 15000000 $((25 * 3600))
+  run_bin -0 team-janitor
+  assert_equal "$(section Alerts)" "- $alert"
+  disk_record 9999999 "$worktree" 9000000 60
+  run_bin -0 team-janitor
+  assert_equal "$(section Alerts)" "- $alert"
+  disk_record 20000000 /proc 15000000 60
+  run_bin -0 team-janitor
+  assert_equal "$(section Alerts)" "- $alert"
+  jq '.rust.kb = null' "$JANITOR/disk.json" >"$JANITOR/disk.new" && mv "$JANITOR/disk.new" "$JANITOR/disk.json"
+  run_bin -0 team-janitor
+  assert_equal "$(section Alerts)" "- $alert"
+  jq '.rust.kb = 20000000 | .rust.largest = null' "$JANITOR/disk.json" >"$JANITOR/disk.new" && mv "$JANITOR/disk.new" "$JANITOR/disk.json"
+  run_bin -0 team-janitor
+  assert_equal "$(section Alerts)" "- $alert"
+  # Plenty of room is no alert, Rust output or not.
+  disk_record 20000000 "$worktree" 15000000 60
+  disk_free_gb 400
+  run_bin -0 team-janitor
+  assert_equal "$(section Alerts)" "None."
+}
+
 @test "on macOS the disk is the home directory's, where Docker Desktop keeps its disk image" {
   as_macos
   disk_free_gb 40

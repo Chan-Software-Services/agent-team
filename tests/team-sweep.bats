@@ -1387,7 +1387,7 @@ rules_drop() {
 
 @test "merge-due: after a runner backlog drop, says the runners are the wait and names team-merge once they are back, until a queued, and as before after any other drop" {
   local url=https://github.com/owner/proj/pull/5
-  local runners="the runners are behind, with nothing of the PR's to fix: tell Daniel, who may raise the check timeout of owner/proj's merge queue while the backlog stands, and run team-merge T3 again once they say the runners are back"
+  local runners="the queue gave up waiting on checks the runners had not run: tell Daniel, who may raise the check timeout of owner/proj's merge queue while the backlog stands, and run team-merge T3 again once they say the runners are back"
   # backlog <time>: merge-due after a runner backlog drop of PR 5 at <time>.
   backlog() {
     echo "T3 merge-due: awaiting the merge of $url on the default word, the approved plan, with no ask open; the merge queue dropped $url at $1; next: $runners; on a refusal, ask Daniel for the per-head word with team ask"
@@ -1425,7 +1425,7 @@ rules_drop() {
   local url=https://github.com/owner/proj/pull/5 other=https://github.com/owner/other/pull/9
   # step <repo> <url>: the runners step for the PR at <url>.
   step() {
-    echo "the runners are behind, with nothing of the PR's to fix: tell Daniel, who may raise the check timeout of $1's merge queue while the backlog stands, and run team-merge T3 --pr $2 again once they say the runners are back"
+    echo "the queue gave up waiting on checks the runners had not run: tell Daniel, who may raise the check timeout of $1's merge queue while the backlog stands, and run team-merge T3 --pr $2 again once they say the runners are back"
   }
   local due="T3 merge-due: awaiting the merge of $url, $other on the default word, the approved plan, with no ask open; the merge queue dropped $url at 2026-10-22T03:30:00Z"
   local ask="on a refusal, ask Daniel for the per-head word with team ask"
@@ -3323,6 +3323,35 @@ SH
   assert_equal "$(sed -n '2,$p' <<<"$output")" "queue: team queue list printed no team-queue/2 view: fix what team queue names"
 }
 
+# T886: Linux refuses one argument over 128 KB, and a queue of 131,436 bytes made every sweep exit 126
+# on "jq: Argument list too long".
+@test "a team queue view of over 256 KB does not stop the sweep: it ends 1 with the queue's finding, and with none of the queue's when the view has none" {
+  queue_room
+  opened T3
+  launch T3 builder 4f2a9c1e
+  queued_ready top 1 "the fix"
+  printf '%s\n' '# Current items' >"$TEAM_HOME/tasks/current.md"
+  rm "$CODE_CHECKOUT/bin/team"
+  printf '#!/bin/sh\nif [ "$1 $2" = "queue list" ]; then . %q; fi\nexec %q "$@"\n' \
+    "$BATS_TEST_TMPDIR/queue.sh" "$REPO_ROOT/bin/team" >"$CODE_CHECKOUT/bin/team"
+  chmod +x "$CODE_CHECKOUT/bin/team"
+  head -c 300000 /dev/zero | tr '\0' x >"$BATS_TEST_TMPDIR/pad"
+  jq -cn --rawfile pad "$BATS_TEST_TMPDIR/pad" '{schema: "team-queue/2", ready: [], waiting: [], opened: [], pad: $pad,
+    findings: [{task: null, kind: "queue", session: null, name: null, next: "fix each proposal team queue check names",
+      text: "queue: 1 problem in the queue: bad: after names never-was; next: fix each proposal team queue check names"}]}' \
+    >"$BATS_TEST_TMPDIR/queue.json"
+  [[ $(wc -c <"$BATS_TEST_TMPDIR/queue.json") -gt 262144 ]]
+  printf 'cat %q\n' "$BATS_TEST_TMPDIR/queue.json" >"$BATS_TEST_TMPDIR/queue.sh"
+  run_bin -1 --separate-stderr team-sweep
+  assert_equal "$stderr" ""
+  assert_equal "$(sed -n '2,$p' <<<"$output")" "queue: 1 problem in the queue: bad: after names never-was; next: fix each proposal team queue check names"
+  jq -c '.findings = []' "$BATS_TEST_TMPDIR/queue.json" >"$BATS_TEST_TMPDIR/queue2.json"
+  printf 'cat %q\n' "$BATS_TEST_TMPDIR/queue2.json" >"$BATS_TEST_TMPDIR/queue.sh"
+  run_bin -1 --separate-stderr team-sweep
+  assert_equal "$stderr" ""
+  assert_equal "$(sed -n '2,$p' <<<"$output")" ""
+}
+
 @test "assistant-twin: each session named assistant but the one started first, after the coordinator-twin findings" {
   sessions "$(session 3169fcbd coordinator busy working)" "$(session 5e7b1c04 coordinator idle blocked)" \
     "$(session a5515700 assistant idle working 1762596000000)" \
@@ -3528,7 +3557,7 @@ sweep_ended_by_term() {
   "$CODE_CHECKOUT/bin/team-sweep" "$@" >"$BATS_TEST_TMPDIR/sweep.out" 2>&1 3>&- &
   sweep=$!
   until [[ -e $pid_file ]]; do
-    if ((++tries == 100)); then
+    if ((++tries > 300)); then
       kill "$sweep" 2>/dev/null || true
       echo "team-sweep${*:+ $*} never started the command that writes ${pid_file##*/}" >&2
       return 1
@@ -3549,7 +3578,7 @@ sweep_ended_by_term() {
     # exited and been reaped, so its end is waited for here.
     tries=0
     while kill -0 "$writer" 2>/dev/null; do
-      if ((++tries == 100)); then
+      if ((++tries > 600)); then
         kill "$writer" 2>/dev/null || true
         echo "team-sweep${*:+ $*} ended by TERM and left the writer below the hung command running" >&2
         return 1

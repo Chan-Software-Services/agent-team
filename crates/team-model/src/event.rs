@@ -5,6 +5,7 @@ use serde_json::{Map, Number, Value};
 
 use crate::contract::FieldType;
 use crate::ids::{BodyHash, DoorRef, FindingId, ItemId, ProposalId, TaskId, Ts, WordId, digits};
+use crate::lifecycle::TABLE;
 use crate::role::Role;
 
 pub trait WireField {
@@ -235,6 +236,11 @@ impl WireField for ProposalSize {
     const FIELD_TYPE: FieldType = FieldType::OneOf(Self::CHOICES);
 }
 
+#[must_use]
+pub fn proposal_paths() -> Vec<&'static str> {
+    TABLE.proposal_paths()
+}
+
 pub type FieldSpec = (&'static str, FieldType, bool);
 
 macro_rules! events {
@@ -397,6 +403,24 @@ one_of! {
         Design = "design",
         Drop = "drop",
     },
+    ConsultOutcome {
+        Recorded = "recorded",
+        Refused = "refused",
+    },
+    ConsultMode {
+        Choose = "choose",
+        Audit = "audit",
+        Unknown = "unknown",
+    },
+    ConsultMargin {
+        Clear = "clear",
+        Close = "close",
+    },
+    ConsultStronger {
+        Claim = "claim",
+        Negation = "negation",
+        Neither = "neither",
+    },
     HeldCause {
         DanielHold = "daniel-hold",
     },
@@ -429,6 +453,7 @@ one_of! {
         Failed = "failed",
         Infrastructure = "infrastructure",
         Pending = "pending",
+        Conflict = "conflict",
     },
     StowingCause {
         Level = "level",
@@ -684,6 +709,7 @@ events! {
         answer: String = "answer",
         message: Option<DoorRef> = "message",
         item: Option<Number> = "item",
+        act_key: Option<String> = "act_key",
         note: Option<String> = "note",
     },
     Handoff = "handoff" {
@@ -705,6 +731,7 @@ events! {
         plan: Option<Map<String, Value>> = "plan",
         scope: Option<Vec<Value>> = "scope",
         parallel: Option<String> = "parallel",
+        act_key: Option<String> = "act_key",
         note: Option<String> = "note",
     },
     PlanApprovalWithdrawn = "plan-approval-withdrawn" {
@@ -766,6 +793,7 @@ events! {
         all: Option<bool> = "all",
         message: Option<DoorRef> = "message",
         brief: Option<String> = "brief",
+        act_key: Option<String> = "act_key",
         note: Option<String> = "note",
     },
     Pr = "pr" {
@@ -823,6 +851,7 @@ events! {
         url: String = "url",
         message: DoorRef = "message",
         head: Option<String> = "head",
+        act_key: Option<String> = "act_key",
         note: Option<String> = "note",
     },
     MergePreapproved = "merge-preapproved" {
@@ -859,11 +888,13 @@ events! {
         scope: String = "scope",
         message: DoorRef = "message",
         channel: DoorRef = "channel",
+        act_key: Option<String> = "act_key",
         note: Option<String> = "note",
     },
     BranchRenamed = "branch-renamed" {
         project: String = "project",
         branch: String = "branch",
+        replaces: Option<String> = "replaces",
         report_id: Option<String> = "report_id",
         report_kind: Option<ReportKind> = "report_kind",
         report_session: Option<String> = "report_session",
@@ -879,11 +910,13 @@ events! {
     RetroSchedule = "retro-schedule" {
         every_hours: Number = "every_hours",
         message: DoorRef = "message",
+        act_key: Option<String> = "act_key",
         note: Option<String> = "note",
     },
     ArchitectureSchedule = "architecture-schedule" {
         every_hours: Number = "every_hours",
         message: DoorRef = "message",
+        act_key: Option<String> = "act_key",
         note: Option<String> = "note",
     },
     RetroChange = "retro-change" {
@@ -980,6 +1013,7 @@ events! {
         key: String = "key",
         outcome: EffectSettledOutcome = "outcome",
         detail: Option<String> = "detail",
+        messages: Option<Vec<DoorRef>> = "messages",
         note: Option<String> = "note",
     },
     ItemOpened = "item-opened" {
@@ -1022,6 +1056,7 @@ events! {
         item: ItemId = "item",
         reason: ItemClosedReason = "reason",
         message: Option<DoorRef> = "message",
+        answer: Option<String> = "answer",
         note: Option<String> = "note",
     },
     ItemNumbered = "item-numbered" {
@@ -1057,6 +1092,7 @@ events! {
         priority: Number = "priority",
         size: ProposalSize = "size",
         body: BodyHash = "body",
+        path: Option<String> = "path",
         after: Option<Vec<String>> = "after",
         waits: Option<String> = "waits",
         from: Option<Vec<TaskId>> = "from",
@@ -1072,6 +1108,7 @@ events! {
         summary: Option<String> = "summary",
         priority: Option<Number> = "priority",
         size: Option<ProposalSize> = "size",
+        path: Option<String> = "path",
         body: Option<BodyHash> = "body",
         after: Option<Vec<String>> = "after",
         waits: Option<String> = "waits",
@@ -1100,6 +1137,10 @@ events! {
         proposal: ProposalId = "proposal",
         note: Option<String> = "note",
     },
+    QueueReviewed = "queue-reviewed" {
+        handoff: Option<String> = "handoff",
+        note: Option<String> = "note",
+    },
     FindingRecorded = "finding-recorded" {
         finding: FindingId = "finding",
         proposal: ProposalId = "proposal",
@@ -1114,6 +1155,26 @@ events! {
     },
     FindingExpired = "finding-expired" {
         finding: FindingId = "finding",
+        note: Option<String> = "note",
+    },
+    Consulted = "consulted" {
+        outcome: ConsultOutcome = "outcome",
+        mode: ConsultMode = "mode",
+        session: String = "session",
+        role: Option<String> = "role",
+        model: Option<String> = "model",
+        agent: Option<String> = "agent",
+        record: Option<BodyHash> = "record",
+        first: Option<String> = "first",
+        margin: Option<ConsultMargin> = "margin",
+        stronger: Option<ConsultStronger> = "stronger",
+        why: Option<String> = "why",
+        note: Option<String> = "note",
+    },
+    ConsultCited = "consult-cited" {
+        record: BodyHash = "record",
+        recommends: String = "recommends",
+        by: String = "by",
         note: Option<String> = "note",
     },
     LedgerAccepted = "ledger-accepted" {

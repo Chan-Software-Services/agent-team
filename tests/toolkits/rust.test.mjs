@@ -19,6 +19,11 @@
 // wildcard finding on the review case's diff.
 // The skill's section on ids, with the search it gives the reviewer run on a repository of the
 // test's own.
+// The build output: two copies of a small workspace at two paths, each into its own target/, share a
+// vendored dependency's compile through a sccache server of the test's own (a socket and a cache in
+// its directory), which skips, saying why, where sccache or that toolchain is missing, unless
+// RUST_TOOLKIT_TESTS=require; and no tracked file outside tests/ and docs/ sets a shared target or
+// build directory.
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { accessSync, constants, cpSync, existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync,
@@ -245,7 +250,7 @@ describe("the rust-core skill", () => {
     const [comments = "", root = ""] = rules();
     for (const [rule, phrases] of [
       [comments, ["`.rs` file under `crates/`", "(`///`, `//!`)",
-        "a constant's source goes into its name or a named constant", "`docs/adr/NNNN-slug.md`",
+        "a constant's source goes into its name or a named constant", "`docs/adr/YYYY-MM-DD-slug.md`",
         "in Conventioner's format", "team queue item", "a fixed allowlist `comment-check` holds",
         "never one made by judgment", "license headers", "files with a generated-file marker",
         "`comment-check` enforces the rule by `comment-check-baseline.json`, a per-file count of comment lines that only goes down, the Rust tree's at zero",
@@ -1141,5 +1146,80 @@ describe("the rust toolkit's evals, on the real cargo", () => {
     assert.match(warning, /^warning: wildcard matches only a single variant/);
     assert.match(warning, /^\d+ \| +_ => false,$/m);
     assert.match(warning, /help: try: `Kind::Reopened`/);
+  });
+});
+
+// Where build output lives: each checkout keeps cargo's default target/, and what two checkouts
+// share is sccache's cache of a registry dependency's compile, never a target directory.
+describe("the rust toolkit's build output, per worktree with sccache sharing the dependencies", () => {
+  const sccache = (() => {
+    const found = spawnSync("sh", ["-c", "command -v sccache"], { encoding: "utf8" }).stdout.trim();
+    return found ? { skip: false, dir: dirname(found) } : { skip: "no sccache on PATH" };
+  })();
+  const skip = required ? false : realCargo.skip || sccache.skip;
+
+  // A workspace at `root`: one crate depending on `dep` from a directory source, a vendored registry
+  // at one absolute path (as a registry crate's source is under ~/.cargo), so cargo compiles the
+  // dependency without incremental compilation, offline.
+  function workspace(root, vendor) {
+    mkdirSync(join(root, ".cargo"), { recursive: true });
+    mkdirSync(join(root, "crates", "app", "src"), { recursive: true });
+    cpSync(join(repoRoot, "rust-toolchain.toml"), join(root, "rust-toolchain.toml"));
+    writeFileSync(join(root, "Cargo.toml"), '[workspace]\nmembers = ["crates/app"]\nresolver = "2"\n');
+    writeFileSync(join(root, "crates", "app", "Cargo.toml"),
+      '[package]\nname = "app"\nversion = "0.1.0"\nedition = "2021"\n\n[dependencies]\ndep = "1.0.0"\n');
+    writeFileSync(join(root, "crates", "app", "src", "lib.rs"), "pub fn two() -> u32 {\n    dep::one() + 1\n}\n");
+    writeFileSync(join(root, ".cargo", "config.toml"),
+      `[source.crates-io]\nreplace-with = "vendored"\n\n[source.vendored]\ndirectory = "${vendor}"\n`);
+  }
+
+  test("two checkouts at two paths each keep their own target/ and share the dependency's compile", { skip }, () => {
+    if (realCargo.skip) assert.fail(`RUST_TOOLKIT_TESTS=require, and ${realCargo.skip}`);
+    if (sccache.skip) assert.fail(`RUST_TOOLKIT_TESTS=require, and ${sccache.skip}`);
+    const base = realpathSync(tempDir("sc"));
+    const vendor = join(base, "vendor");
+    mkdirSync(join(vendor, "dep-1.0.0", "src"), { recursive: true });
+    writeFileSync(join(vendor, "dep-1.0.0", ".cargo-checksum.json"), '{"files":{},"package":null}\n');
+    writeFileSync(join(vendor, "dep-1.0.0", "Cargo.toml"), '[package]\nname = "dep"\nversion = "1.0.0"\nedition = "2021"\n');
+    writeFileSync(join(vendor, "dep-1.0.0", "src", "lib.rs"), "pub fn one() -> u32 {\n    1\n}\n");
+    const copies = ["a", "b"].map((name) => join(base, name));
+    for (const copy of copies) workspace(copy, vendor);
+
+    const socket = join(base, "sock");
+    const env = {
+      HOME: process.env.HOME,
+      PATH: [realCargo.dir, sccache.dir, testPath({ withOp: false })].join(delimiter),
+      RUSTUP_AUTO_INSTALL: "0",
+      RUSTC_WRAPPER: "sccache",
+      SCCACHE_DIR: join(base, "cache"),
+      SCCACHE_SERVER_UDS: socket,
+    };
+    for (const name of ["CARGO_HOME", "RUSTUP_HOME"]) if (process.env[name]) env[name] = process.env[name];
+    assert.ok(!("CARGO_TARGET_DIR" in env));
+    const run = (command, args, cwd) => spawnSync(command, args, { cwd, encoding: "utf8", env, timeout: 120000 });
+    const hits = () => {
+      const shown = run("sccache", ["--show-stats", "--stats-format=json"], base);
+      assert.equal(shown.status, 0, shown.stderr);
+      return Object.values(JSON.parse(shown.stdout).stats.cache_hits.counts).reduce((sum, n) => sum + n, 0);
+    };
+    try {
+      const first = run("cargo", ["build", "--offline"], copies[0]);
+      assert.equal(first.status, 0, first.stderr);
+      assert.equal(hits(), 0, "the first build found a hit in an empty cache");
+      const second = run("cargo", ["build", "--offline"], copies[1]);
+      assert.equal(second.status, 0, second.stderr);
+      assert.ok(hits() >= 1, "the second checkout's build shared none of the first's compiles");
+      assert.ok(existsSync(socket), "the build did not use the server on the test's own socket");
+      for (const copy of copies) assert.ok(existsSync(join(copy, "target", "debug")), `${copy} has no target/debug of its own`);
+    } finally {
+      const stopped = run("sccache", ["--stop-server"], base);
+      assert.equal(stopped.status, 0, stopped.stderr);
+    }
+  });
+
+  test("no tracked file outside tests/ and docs/ sets a shared target or build directory", () => {
+    const found = spawnSync("git", ["grep", "-I", "-l", "-E", "CARGO_TARGET_DIR|CARGO_BUILD_BUILD_DIR|build-dir", "--", ".", ":!tests", ":!docs"],
+      { cwd: repoRoot, encoding: "utf8" });
+    assert.equal(found.status, 1, `these tracked files name a target or build directory setting: ${found.stdout}${found.stderr}`);
   });
 });

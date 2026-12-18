@@ -175,7 +175,7 @@ pub async fn post(
     if !ids.is_empty() {
         lines.push(posted_line(place, &ids, &shown(&listed, &sent)).to_string());
     }
-    let batched = append_all(&shared, lines, &id).await?;
+    let batched = append_all(&shared, lines, None).await?;
     drop(showing);
     if let Some((named, failure)) = failure {
         return Err(match failure {
@@ -244,22 +244,24 @@ fn is_item(line: &str) -> bool {
 fn without_unblocks(line: &str, zero_only: bool) -> &str {
     const MARK: &str = " - unblocks ";
     line.match_indices(MARK)
-        .map(|(at, _)| at)
-        .find(|&at| {
-            let rest = &line[at + MARK.len()..];
+        .find_map(|(at, _)| {
+            let (before, rest) = line.split_at_checked(at)?;
+            let rest = rest.strip_prefix(MARK)?;
             let digits = rest.bytes().take_while(u8::is_ascii_digit).count();
             let (count, after) = rest.split_at(digits);
-            if zero_only {
-                return count == "0" && after.is_empty();
-            }
-            digits > 0
-                && (after.is_empty()
-                    || after
-                        .strip_prefix(" (")
-                        .and_then(|inner| inner.strip_suffix(')'))
-                        .is_some_and(|inner| !inner.contains(['(', ')'])))
+            let cuts = if zero_only {
+                count == "0" && after.is_empty()
+            } else {
+                digits > 0
+                    && (after.is_empty()
+                        || after
+                            .strip_prefix(" (")
+                            .and_then(|inner| inner.strip_suffix(')'))
+                            .is_some_and(|inner| !inner.contains(['(', ')'])))
+            };
+            cuts.then_some(before)
         })
-        .map_or(line, |at| &line[..at])
+        .unwrap_or(line)
 }
 
 #[must_use]
@@ -369,7 +371,7 @@ async fn resources(
             return Ok(None);
         }
     };
-    let Some(says) = level["says"].as_str() else {
+    let Some(says) = level.get("says").and_then(Value::as_str) else {
         return Ok(None);
     };
     let stowed = stowed(shared).await?;
@@ -482,7 +484,7 @@ pub fn health_view(stdout: &str) -> Option<Option<String>> {
         .into_iter::<Value>()
         .next()?
         .ok()?;
-    if view["schema"] != "team-health/1" {
+    if view.get("schema").and_then(Value::as_str) != Some("team-health/1") {
         return None;
     }
     match view.get("line") {
@@ -530,13 +532,14 @@ fn guild(shared: &Shared, channel: Option<&str>) -> Option<String> {
     let kept: Value =
         serde_json::from_slice(&fs::read(shared.platform.state_dir().join(GUILD_FILE)).ok()?)
             .ok()?;
-    if digits(&kept["channel"]).as_deref() != channel {
+    if digits(kept.get("channel")).as_deref() != channel {
         return None;
     }
-    digits(&kept["guild"])
+    digits(kept.get("guild"))
 }
 
-fn digits(value: &Value) -> Option<String> {
+fn digits(value: Option<&Value>) -> Option<String> {
+    let value = value?;
     let text = value
         .as_str()
         .map(str::to_owned)

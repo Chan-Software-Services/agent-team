@@ -114,7 +114,10 @@
 # review/direct-pr partial, rereview and verify, is how the reviewer sets agent-review on the head
 # it reviewed: templates/briefs/review-status/reviewer-app.md, no status, on a project whose
 # agent-review the reviewer App posts (own_bar in bin/lib/team.sh), else commit-status.md, the
-# team-review-status command. A {{> review-rules}} line, in the
+# team-review-status command. A {{> spec-sections}} line, in planner-feature, planner-interview and
+# builder-fix, is the sections a spec carries for team-tickets --check, from
+# templates/briefs/spec-sections/sections.md, the one place that lists them, but for its lines that
+# start "   On agent-team, ", which only the team's own project (own_project) gets. A {{> review-rules}} line, in the
 # reviewer, rereview and verify templates where their checks are listed, is the project's standing
 # review rules, the team home's projects/<project>/review-rules.md: the coordinator's records,
 # never code, read as written before the placeholders, so they may use any, and put in as a
@@ -181,7 +184,7 @@
 # instruction_files' are, at most 30 then "- and <n> more in <the files>"; with none, one line
 # saying so. A git failure of the helper's is refused: "cannot list the dropped tests
 # <range> changes in <worktree> (<git's reason>)".
-# The git these four derived facts read in the worktree, the fetches and bin/lib/review_facts.py's
+# The git these five derived facts read in the worktree, the fetches and bin/lib/review_facts.py's
 # included, runs with the git directory the repository's record gives (wt_git and wt_run in
 # bin/lib/team.sh), never one the worktree's .git file names; a worktree no repository's record
 # names is refused as "cannot read the worktree <worktree> to derive <keys>: not a git checkout".
@@ -195,10 +198,23 @@
 # <task_dir>/spec.md names it (or that there is no spec.md), and each manifest it cannot read, at the commit it cannot; at most 30 then "- and <n>
 # more in <the manifests>"; with none, one line saying so. A git failure is refused: "cannot list
 # the dependencies <range> changes in <worktree> (<git's reason>)".
+# proofs, in the same templates, is derived the same way and never set: bin/lib/review_facts.py
+# proofs (its header gives what a proof is and covers) reads the same range's changes against the
+# proofs under docs/proofs/ at the head, and each proof whose covered file the range changes or
+# whose covered directory holds a changed file, each the range edits (so it needs a fresh audit)
+# or deletes, and each it cannot read, at the commit it cannot, is a list item, paths code spans as
+# instruction_files' are, at most 30 then "- and <n> more in <the proofs>"; with none, one line
+# saying so. A git failure is refused: "cannot list the proofs <range> changes in <worktree>
+# (<git's reason>)".
+# A {{> path}} line, in the planner, builder, reviewer, rereview and verify templates (and the
+# before-pr/ ones), stands for the task's path partial, templates/briefs/path/<path>/<role>.md, the
+# role the template's own (planner-*, builder-* or reviewer, rereview and verify), set apart as a
+# paragraph of its own; a path with no such file, as feature has none, leaves the line out, and the
+# blank line before it.
 # Refused, exit 1 with nothing written: an unknown template, a task that is not open (no opened
 # event, or closed) or has no open worktree, a placeholder left unfilled (each named), a --set key
-# no placeholder uses, a --set of a task fact, of instruction_files, of dropped_tests or of
-# dependencies, and an existing brief without --force.
+# no placeholder uses, a --set of a task fact, of instruction_files, of dropped_tests, of
+# dependencies or of proofs, and an existing brief without --force.
 # Prints the brief's path, ready for team-worker's first prompt, and writes its record beside it,
 # tasks/T<n>/brief[-<suffix>].json, replaced with it: {template, project, values}, values holding
 # every placeholder the brief fills but the task's facts, as filled, given or derived.
@@ -206,7 +222,7 @@ set -euo pipefail
 source "$(dirname "${BASH_SOURCE[0]}")/lib/team.sh" "$@"
 
 # Templates are code: they come from this checkout, beside bin/.
-code=$(dirname "$(dirname "$TEAM_LIB")")
+code=$TEAM_CODE
 briefs=$code/templates/briefs
 usage="usage: team-brief T<n> <template> [--project <name>] [--ticket <NN>] [--toolkit <name>]... [--set key=value]... [--set-file key=path]... [--name <suffix>] [--force]"
 fact_keys=(task title path project repo base branch worktree task_dir plan thread interview_thread team_home team_code team_bin local_checks tests ui task_branch task_worktree parallel captures ci pause)
@@ -267,7 +283,7 @@ for key in "${fact_keys[@]}"; do
   [[ ! -v sets[$key] ]] ||
     die "$key is one of the task's facts, filled from the ledger and the registry; it cannot be set"
 done
-for key in instruction_files dropped_tests dependencies; do
+for key in instruction_files dropped_tests dependencies proofs; do
   [[ ! -v sets[$key] ]] ||
     die "$key is derived by git from the base and the head the brief names; it cannot be set"
 done
@@ -522,7 +538,7 @@ fi
 template_file=$briefs/$template.md
 [[ -z $before_pr || ! -f $briefs/before-pr/$template.md ]] || template_file=$briefs/before-pr/$template.md
 text=$(<"$template_file")
-mapfile -t partials < <(grep -oE '\{\{> [a-z]+\}\}' <<<"$text" | sed 's/^{{> //; s/}}$//' | sort -u)
+mapfile -t partials < <(grep -oE '\{\{> [a-z]+\}\}' <<<"$text" | sed 's/^{{> //; s/}}$//' | grep -vx path | sort -u || true)
 if ((${#partials[@]})); then
   for partial in "${partials[@]}"; do
     partial_delivery=$delivery
@@ -534,6 +550,42 @@ if ((${#partials[@]})); then
     [[ -f $partial_file ]] || die "no $partial partial for $project's delivery '$partial_delivery'"
     text=${text//"{{> $partial}}"/"$(<"$partial_file")"}
   done
+fi
+
+# The task's path partial in place of a {{> path}} line: templates/briefs/path/<path>/<role>.md, the
+# role the template's own, a paragraph of its own; with no such file (the feature path has none),
+# the line is left out, and no blank line stays in its place.
+path_line='{{> path}}'
+if grep -qxF -- "$path_line" <<<"$text"; then
+  case $template in
+    planner-*) partial_role=planner ;;
+    builder-*) partial_role=builder ;;
+    reviewer | rereview | verify) partial_role=reviewer ;;
+    *) die "the template $template has no role to read a path partial for" ;;
+  esac
+  path_file=$briefs/path/$path/$partial_role.md
+  kept=()
+  while IFS= read -r row; do
+    if [[ $row == "$path_line" ]]; then
+      [[ ! -f $path_file ]] || kept+=('' "$(<"$path_file")")
+    else
+      kept+=("$row")
+    fi
+  done <<<"$text"
+  text=$(printf '%s\n' "${kept[@]}")
+fi
+
+# The spec sections `team-tickets --check` requires, in place of a {{> spec-sections}} line: the one
+# list, templates/briefs/spec-sections/sections.md, the planners' briefs and builder-fix's alike.
+# Each of its lines that starts "   On agent-team, " is the team's own project's (own_project), left
+# out for any other.
+spec_sections_line='{{> spec-sections}}'
+if grep -qxF -- "$spec_sections_line" <<<"$text"; then
+  spec_sections=$(<"$briefs/spec-sections/sections.md")
+  if ! own_project "$project"; then
+    spec_sections=$(grep -v '^   On agent-team, ' <<<"$spec_sections" || true)
+  fi
+  text=${text//"$spec_sections_line"/"$spec_sections"}
 fi
 
 # The agent-review a reviewer posts in place of a {{> review-status}} line: none, where the
@@ -598,14 +650,14 @@ file=$TEAM_HOME/tasks/$task/brief${name:+-$name}.md record=${file%.md}.json
 
 # Every placeholder needs a value, and every --set value a placeholder. A derivable placeholder
 # the caller does not set is derived below; since is always derived, the caller's added after it,
-# and instruction_files, dropped_tests and dependencies always derived, never set.
+# and instruction_files, dropped_tests, dependencies and proofs always derived, never set.
 mapfile -t used < <(grep -oE '\{\{[a-z][a-z0-9_]*\}\}' <<<"$text" | sed 's/^{{//; s/}}$//' | sort -u)
 derivable=(reviewed pr head since findings findings_file goal)
 uses() { [[ " ${used[*]} " == *" $1 "* ]]; }
 missing=() unused=() derive=()
 declare -A why=()
 for key in "${used[@]}"; do
-  if [[ $key == since || $key == instruction_files || $key == dropped_tests || $key == dependencies ]]; then
+  if [[ $key == since || $key == instruction_files || $key == dropped_tests || $key == dependencies || $key == proofs ]]; then
     derive+=("$key")
   elif [[ -v sets[$key] ]]; then
     values[$key]=${sets[$key]}
@@ -721,7 +773,7 @@ if deriving since; then
     underivable since "derived from reviewed and head"
   fi
 fi
-for key in instruction_files dropped_tests dependencies; do
+for key in instruction_files dropped_tests dependencies proofs; do
   if deriving "$key" && [[ ! -v values[head] ]]; then
     underivable "$key" "derived from head"
   fi
@@ -738,10 +790,10 @@ if ((${#missing[@]})); then
   die "$message"
 fi
 
-# The worktree's git, for the derived since, instruction_files, dropped_tests and dependencies: the
+# The worktree's git, for the derived since, instruction_files, dropped_tests, dependencies and proofs: the
 # base fetched, and the heads they read fetched too when the worktree lacks them.
 git_keys=()
-for key in since instruction_files dropped_tests dependencies; do
+for key in since instruction_files dropped_tests dependencies proofs; do
   ! deriving "$key" || git_keys+=("$key")
 done
 if ((${#git_keys[@]})); then
@@ -756,14 +808,15 @@ if ((${#git_keys[@]})); then
     die "cannot read the worktree $(tilde "$wt") to derive $deriving_git: not a git checkout"
   fi
   export GIT_TERMINAL_PROMPT=0
-  if ! fetched=$(wt_git "$wt" fetch --quiet origin "+refs/heads/$base:refs/remotes/origin/$base" 2>&1); then
-    echo "${0##*/}: cannot fetch origin/$base into $(tilde "$wt") ($(head -n 1 <<<"$fetched")); try again later" >&2
+  fetch_error=$(team_mktemp)
+  if ! wt_run "$wt" fetch_locked --stderr "$fetch_error" "$wt" git -C "$wt" fetch --quiet origin "+refs/heads/$base:refs/remotes/origin/$base" >/dev/null; then
+    echo "${0##*/}: cannot fetch origin/$base into $(tilde "$wt") ($(head -n 1 "$fetch_error")); try again later" >&2
     exit 75
   fi
   for key in "${heads[@]}"; do
     sha=${values[$key]}
     wt_git "$wt" rev-parse --verify --quiet "$sha^{commit}" >/dev/null ||
-      wt_git "$wt" fetch --quiet origin "$sha" >/dev/null 2>&1 || true
+      wt_run "$wt" fetch_locked "$wt" git -C "$wt" fetch --quiet origin "$sha" >/dev/null 2>&1 || true
     wt_git "$wt" rev-parse --verify --quiet "$sha^{commit}" >/dev/null ||
       die "$key $sha is in neither $(tilde "$wt") nor its origin; --set $key= to a commit it holds"
   done
@@ -857,6 +910,35 @@ if deriving dropped_tests; then
     else
       (.[30:] | map(.file) | unique) as $rest
       | "`\($shown)` drops these tests:\n\n" + (.[:30] | map(item) | join("\n"))
+        + (if $rest == [] then "" else "\n- and \(length - 30) more in \($rest | map(span) | join(", "))" end)
+    end' <<<"$facts")
+fi
+
+# The derived proofs: each proof under docs/proofs/ the head's range touches, edits or deletes against
+# the base, as the reviewer's diff origin/<base>...<head> has it, read by bin/lib/review_facts.py from
+# git alone.
+if deriving proofs; then
+  shown="origin/$base...$head"
+  said=$(team_mktemp)
+  if ! facts=$(wt_run "$wt" python3 -I "$TEAM_LIB/review_facts.py" proofs "$wt" "refs/remotes/origin/$base" "$head" 2>"$said"); then
+    reason=$(tail -n 1 "$said")
+    team_tmp_rm "$said"
+    die "cannot list the proofs $shown changes in $(tilde "$wt") (${reason:-bin/lib/review_facts.py failed})"
+  fi
+  team_tmp_rm "$said"
+  values[proofs]=$(jq -r --arg shown "$shown" '
+    def span: if test("[[:cntrl:]`]") then "`\(tojson | gsub("`"; "\\u0060"))`" else "`\(.)`" end;
+    def item:
+      "- \(.file | span)" + (
+        if .kind == "touches" then " covers \(.covers | span), which this change touches: say in `review.md` whether its model, bound and measurement still hold; a proof this change breaks is **blocking**, fixed by updating the proof with a fresh audit, or the change"
+        elif .kind == "edited" then ", which this change edits, so it needs a fresh audit before the merge (`team proof packet`)"
+        elif .kind == "deleted" then ", which this change deletes: say in `review.md` why the bound no longer needs stating, else it is **blocking**"
+        else ": cannot be read at `\(.at)`: read its diff by hand" end);
+    if length == 0 then
+      "`\($shown)` touches no code a proof under `docs/proofs/` covers, and edits or deletes no proof."
+    else
+      (.[30:] | map(.file) | unique) as $rest
+      | "`\($shown)` touches code these proofs cover, or edits or deletes them:\n\n" + (.[:30] | map(item) | join("\n"))
         + (if $rest == [] then "" else "\n- and \(length - 30) more in \($rest | map(span) | join(", "))" end)
     end' <<<"$facts")
 fi
