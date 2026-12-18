@@ -40,7 +40,12 @@
 # one of the task's pr events (a trailing slash aside), or with no head, or a head neither a pr
 # event of that url nor a review of the task since its first pr event logged (heads compare by
 # the shorter one's prefix, at least 7 characters), or whose message, a Discord id, was
-# sent before the first of those events that logged the head; so is an asked with a script or a
+# sent before the first of those events that logged the head; head takes 7 to 40 hex characters, as
+# the waiting list shows a head's first 7, and the line logs the full sha of the one head the PR's
+# pr events, and the reviews since, logged that begins with them, refusing none ("no logged head of <url>
+# begins with <prefix>") and several ("<prefix> names more than one logged head of <url>: give
+# more characters"); item=<n>, the waiting list's number Daniel's message answered by in #coordinator, is
+# logged as a number and refused unless it is a whole number from 1 to 999; so is an asked with a script or a
 # sha256, which only team ask --script logs, with the question that names both; so is an
 # answered that names a message, whatever its value, since only team answer logs one,
 # having read the message and checked it is Daniel's (an answered with no message, given at the
@@ -69,7 +74,14 @@
 # with its reason: merge-preapproved,
 # merge-preapproval-withdrawn, merge-standing and merge-standing-withdrawn, retired by T276, since
 # the approved plan is the merge word, which merge-default-withdrawn withdraws; --check still passes
-# the lines logged before. A merge-default-withdrawn, Daniel's withdrawal of the default merge word,
+# the lines logged before. A merge-delegated, Daniel's standing merge word (message=<id>
+# channel=<id>), is logged by team word log like the other granting words, and refused when its
+# channel is not #coordinator's channel, when either id is no Discord id, and while a standing word
+# stands ("Daniel's standing merge word already stands, since <ts> in Discord message <id>"); a
+# merge-delegation-withdrawn (message=<id> channel=<id>) is appended at once and never read back,
+# refused when either id is no Discord id, when its channel is neither #coordinator's nor the task's
+# latest thread, and when no standing word stands (the latest of the two kinds over the whole
+# ledger is a merge-delegated); both are pushed at once. A merge-default-withdrawn, Daniel's withdrawal of the default merge word,
 # or a merge-default-restored, its giving back (scope=<task|project|all> message=<id>
 # channel=<id>), is refused when its scope is neither task (the task it is logged under),
 # all (every project) nor a project team project --list names, when it is task on a closed task,
@@ -133,7 +145,7 @@
 #   team-log T<n> ci-rerun url=<url> head=<sha> check=<name> run=<id> job=<id>
 # as the contract's table below says of each field; run and job are kept as strings of digits.
 # Daniel's granting words, a merge-approved, their plan-approved, a merge-default-restored, a
-# resumed with a message, a retro-schedule and an architecture-schedule, are checked as above and
+# merge-delegated, a resumed with a message, a retro-schedule and an architecture-schedule, are checked as above and
 # then logged by team word log, which has teamd read the message back through the door
 # (door-discord) and run its verifier for the word's kind (team_model::verify's table: Daniel's
 # by allowFrom, unedited, sent no earlier than its bound, in a place the kind counts in), append
@@ -141,7 +153,7 @@
 # exit 1, and exit 75 when teamd or the door cannot read the message, logging nothing either way.
 # An event of a kind the contract marks pushed at once (Daniel's word: answered, plan-approved,
 # plan-approval-withdrawn, merge-approved, merge-default-withdrawn, merge-default-restored,
-# retro-schedule, architecture-schedule) is committed and pushed to the team home's origin
+# merge-delegated, merge-delegation-withdrawn, retro-schedule, architecture-schedule) is committed and pushed to the team home's origin
 # before team-log ends (ledger_push in bin/lib/team.sh); a push that fails, or
 # one not tried while the team holds offline, is one line on stderr, and the exit stays 0.
 # --check checks a ledger (default: the team home's) by teamd ledger check-contract: every line is
@@ -357,8 +369,34 @@ esac
 # does, and a head that PR's pr events, or the task's reviews since its first one, logged (pr_heads
 # in bin/lib/ledger.jq), its message sent no earlier than the first of them, as team-merge holds;
 # the URL is compared with each moved repo under its new owner (canonical_url), as the events are.
+[[ $event != merge-approved || -z ${seen[item]:-} || ${seen[item]} =~ ^[1-9][0-9]{0,2}$ ]] ||
+  die "item ${seen[item]} is not a whole number from 1 to 999: item is the waiting list's number Daniel's message answered by"
 if [[ $event == merge-approved && -n ${seen[url]:-} ]]; then
   task_events_once
+  # The posted list shows a head's first 7 characters: head= takes 7 to 40 hex characters, and the
+  # line logs the full sha of the one head the PR's pr events and the reviews since logged
+  # that begins with them (a PR with no logged head is refused below, naming its pr events). The heads are the
+  # ones the check below accepts, the pr events' and the reviews' since: the waiting list shows
+  # only those, so a head only a ci event logged is no head Daniel is asked on.
+  if [[ ${seen[head]:-} =~ ^[0-9a-f]{7,39}$ ]]; then
+    expanded=$(ledger_jq '
+      ($url | canonical_url) as $url
+      | [pr_heads($url)[].head]
+      | if . == [] then empty
+        else map(select(type == "string" and startswith($prefix))) | unique
+          | if length == 0 then "no logged head of \($url) begins with \($prefix)"
+            elif length > 1 then "\($prefix) names more than one logged head of \($url): give more characters"
+            else "=" + first end end' \
+      -r --arg url "${seen[url]}" --arg prefix "${seen[head]}" <<<"$TASK_EVENTS")
+    case $expanded in
+      '') ;;
+      =*)
+        seen[head]=${expanded#=}
+        typed=$(jq -c --arg head "${seen[head]}" '.head = $head' <<<"$typed")
+        ;;
+      *) die "$expanded" ;;
+    esac
+  fi
   problem=$(ledger_jq '
     . as $all
     | ($url | canonical_url) as $url
@@ -508,6 +546,34 @@ if [[ $event == merge-default-withdrawn || $event == merge-default-restored ]]; 
   fi
 fi
 
+# Daniel's standing merge word, merge-delegated, counts in #coordinator alone, and its withdrawal
+# names a message in #coordinator or the task's latest thread, as a withdrawal of the default word
+# does; the word needs none standing, its withdrawal one (delegation in bin/lib/ledger.jq, over the
+# whole ledger).
+if [[ $event == merge-delegated || $event == merge-delegation-withdrawn ]]; then
+  for key in message channel; do
+    [[ ${seen[$key]:-} =~ ^[1-9][0-9]{0,18}$ ]] || die "$event needs $key, a Discord id, got '${seen[$key]:-}'"
+  done
+  channel=${seen[channel]}
+  if [[ $event == merge-delegated ]]; then
+    [[ $channel == "$COORDINATOR_CHANNEL" ]] ||
+      die "channel $channel is not #coordinator's channel, $COORDINATOR_CHANNEL: Daniel's standing merge word counts only there"
+  elif [[ $channel != "$COORDINATOR_CHANNEL" ]]; then
+    task_events_once
+    thread=$(jq -r '[.[] | select(.event == "conversation") | (.conversation | if type == "object" then .id else . end) | select(. != null) | tostring] | last // empty' <<<"$TASK_EVENTS")
+    [[ $channel == "$thread" ]] ||
+      die "channel $channel is neither #coordinator's channel, $COORDINATOR_CHANNEL, nor $task's thread$(if [[ -n $thread ]]; then echo ", $thread"; else echo ": it has none"; fi)"
+  fi
+  ledger=$TEAM_HOME/ledger.jsonl
+  [[ -e $ledger ]] || ledger=/dev/null
+  standing=$(ledger_jq '[inputs | fromjson? | objects] | delegation | select(. != null) | "\(.ts) \(.message | door_id)"' -nrR <"$ledger")
+  if [[ $event == merge-delegated ]]; then
+    [[ -z $standing ]] || die "Daniel's standing merge word already stands, since ${standing% *} in Discord message ${standing#* }"
+  else
+    [[ -n $standing ]] || die "no standing merge word stands, so merge-delegation-withdrawn withdraws nothing"
+  fi
+fi
+
 # The task's new branch in one of its projects names the task, as team-close holds a worktree's
 # branch to, is a branch name git takes, and is not its branch there now.
 if [[ $event == branch-renamed && -n ${seen[project]:-} && -n ${seen[branch]:-} ]]; then
@@ -638,12 +704,12 @@ base_merge_note() {
     | "team-log: \($task) gate run \(.run) re-gates a base merge, which the gated delivery brief asks no gate run for: a merge of the base is re-reviewed and checked by CI"' <<<"$1" >&2
 }
 
-# Daniel's granting words (merge-approved, their plan-approved, merge-default-restored, a resumed
+# Daniel's granting words (merge-approved, their plan-approved, merge-default-restored, merge-delegated, a resumed
 # with a message, retro-schedule and architecture-schedule) are logged by team word log, which has
 # teamd read the message back through the door, verify it and append the line under writer teamd,
 # then push; a refusal logs nothing. The rest are team-log's own appends.
 granting() {
-  jq -e '.event as $e | ($e | IN("merge-approved", "merge-default-restored", "retro-schedule", "architecture-schedule"))
+  jq -e '.event as $e | ($e | IN("merge-approved", "merge-default-restored", "merge-delegated", "retro-schedule", "architecture-schedule"))
     or ($e == "plan-approved" and .by == "Daniel") or ($e == "resumed" and .message != null)' <<<"$1" >/dev/null
 }
 

@@ -303,6 +303,7 @@ pub const WORD_KINDS: &[&str] = &[
     "merge-approved",
     "plan-approved",
     "merge-default-restored",
+    "merge-delegated",
     "resumed",
     "retro-schedule",
     "architecture-schedule",

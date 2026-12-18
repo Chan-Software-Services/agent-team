@@ -1355,6 +1355,13 @@ def default_events:
          .task as $t | .thread = ([$all[] | select(.task == $t and .event == "conversation") | .conversation | door_id | tostring] | last)
        else . end];
 
+# Daniel's standing merge word, the latest merge-delegated or merge-delegation-withdrawn of the
+# events (an array of the whole ledger's, or the events default_events and its callers gather), when
+# that is a merge-delegated, else null: a second merge-delegated after a withdrawal gives it again.
+def delegation:
+  [.[] | select(.event == "merge-delegated" or .event == "merge-delegation-withdrawn")] | last
+  | if . != null and .event == "merge-delegated" then . else null end;
+
 # Whether the repo, <owner>/<name>, is one of $listed, the list's repositories each at the end of
 # its moves (as review_app_repos in team.sh prints them, or own_bar and own_projects make them of
 # review_app_repo_lines'): compared at the end of its moves (canonical_repo) and in

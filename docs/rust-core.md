@@ -246,7 +246,7 @@ Each word has its own validity rule:
 
 | Word | Validity rule |
 | - | - |
-| The merge word for a head | That exact head, or a head that adds only clean merges of the base to it |
+| The merge word for a head | That exact head, a head that adds only clean merges of the base to it, or, on the team's own project with the reviewer App on, a head the branch's own commits reach from it, while neither head changes a path on the guarded list or had a review naming a guarded area, the new head's latest review passed, no review of the task counted a security or real-data finding or left out its counts, and the default merge word is not withdrawn |
 | The default merge word, an approved plan | The plan's digest, with the PR inside its scope and off the guarded list |
 | A plan approval | The plan's digest |
 | A script's yes | Single use, bound to the approved bytes |
@@ -256,6 +256,7 @@ Each word has its own validity rule:
 | An answer to a request | Bound to that request |
 | A hold's lift | Bound to that hold |
 | A default merge word's restore | Bound to its scope |
+| Daniel's standing merge word | Bound to the team's own project while the reviewer App is on, until it is withdrawn |
 | A schedule word | Bound to its kind |
 | A proposal approval | The proposal's body hash |
 
@@ -386,7 +387,7 @@ A retry of a post that ended failed, or whose end is not recorded, is refused an
 Such a post or ask ends in 1 and never in 75, since 75 tells its caller to run it again.
 A key a client sends on `append` lasts one run of `teamd`, under a name of its own, and one in the shape of a report's id is refused, as `append_key_reserved`.
 bash's appends send no key, nor does a `teamd` batch whose key would be made new for each append, so each action step 5c moves into the engine carries a key its ledger line records.
-A word of Daniel's that `team word log` appends carries its key in `act_key`, which `teamd` alone writes and only on the seven word kinds: the word's id and the first 12 hex of the sha256 of the line less its `ts`, keys sorted, so a word logged again, across a restart too, is answered as the first time was, with no read at the door and nothing logged, and one voided since is refused as void.
+A word of Daniel's that `team word log` appends carries its key in `act_key`, which `teamd` alone writes and only on the eight word kinds: the word's id and the first 12 hex of the sha256 of the line less its `ts`, keys sorted, so a word logged again, across a restart too, is answered as the first time was, with no read at the door and nothing logged, and one voided since is refused as void.
 An answer `team answer` logs carries `answered/<task>/<message>/<ask>` in `act_key`, with no digest, so a second message for the same ask is a second answer; the answer sent again is answered from its line, its text and its push, before the task's open check, the lease and the door, so a closed task or a lost lease does not change it; with `--item` it finds the line by the message and the item over the whole ledger before it reads the inbox's numbers, so a retry needs no number still listed; the `resumed` logged beside it carries no key, and an `answered` from before `act_key` keeps its refusal.
 A post `team post` sends carries a call id, 32 lowercase hex digits the command makes once per run (or `teamd` makes when none comes), and its door-post claim's key is `post-<call>`; before the post's file, place, lease and scan checks `teamd` looks the key up in the task's lines, and a done settle answers the retry with the settle's `messages`, the door's references in order, a failed one refuses it as sent once already with the settle's detail, and a claim that stands is waited on for up to 90 seconds and then refused as one whose end is not recorded, so a retry, after a restart too, never posts twice; two sends at once claim once, the second answered from the first's settle, and a call id whose claim is another task's is refused.
 `team post` sends a call whose answer is lost (the connection drops, `teamd` answers that it is stopping, or the client's own wait for the verb's answer, 245 seconds for a post and 310 for an ask, passes with none) again under the same id after 1, 2, 4, 8 and 15 seconds, then every 15, for 60 seconds from the first loss, by the resend module `team mcp`'s reports use too, and then exits 1, though a send begun within those 60 seconds waits out its verb's whole wait first; a first connection that fails exits 75 at once, sending nothing, and a `--retract` carries no call id and is not sent again.
@@ -1437,9 +1438,13 @@ Every kind is a variant of `team-model`'s event enum; the column says what write
 | `launch` | `team-worker` | `team-core` (the session machine) | `harness` |
 | `ledger-accepted` | `teamd` | `team-core`'s lease module, on Daniel's typed word | `vcs` |
 | `merge-approved` | `teamd` | `give_merge_word` | `api` |
+| `merge-breaker-tripped` | `team-merge` | `team-core` | `vcs` |
 | `merge-default-restored` | `teamd` | `team-core`, on Daniel's word | `api` |
 | `merge-default-withdrawn` | `team-log` | `withdraw_approval` | `api` |
+| `merge-delegated` | `teamd` | `team-core`, on Daniel's word | `api` |
+| `merge-delegation-withdrawn` | `team-log`, `team-merge` | `withdraw_approval` | `api` |
 | The four retired merge-word kinds, which `sops/merging.md` names under "The retired words" | none: retired | none: retired, read only | `none` |
+| `merge-word-refused` | `team-merge` | `team-core` | `vcs` |
 | `merged` | `team-merge` | `team-core` | `vcs` |
 | `opened` | `team-open` | `team-core`; a topic's by `topic_open`, on Daniel's word | `api` |
 | `paused` | `team-log`, `team-worker`, `teamd` | `team-core` | `none` |

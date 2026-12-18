@@ -209,6 +209,11 @@ fn each_field_version_1_types_as_an_id_is_a_door_reference_in_its_new_name() {
     }
 }
 
+// Kinds added after version 2 began with a door reference in message or channel and none of the
+// teamd-only kinds' footing (merge-delegated is teamd's word, merge-delegation-withdrawn team-log's
+// and team-merge's), so no line of one is ever at version 0 or 1.
+const ADDED_AT_VERSION_2: &[&str] = &["merge-delegated", "merge-delegation-withdrawn"];
+
 #[test]
 fn each_door_reference_is_an_id_of_the_contract_or_a_list_of_them() {
     for reference in REFERENCES {
@@ -229,7 +234,8 @@ fn each_door_reference_is_an_id_of_the_contract_or_a_list_of_them() {
         for kind in kinds {
             assert!(
                 VERSION_1["kinds"][old_kind(kind)].is_object()
-                    || (reference.on == On::Every && TEAMD_KINDS.contains(&kind)),
+                    || (reference.on == On::Every
+                        && (TEAMD_KINDS.contains(&kind) || ADDED_AT_VERSION_2.contains(&kind))),
                 "{kind} is a kind of no version 1 name, and no kind teamd writes at version 2"
             );
             let want = match reference.shape {

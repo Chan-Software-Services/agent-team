@@ -161,6 +161,10 @@ merge-standing team-log project message channel
 merge-standing-withdrawn team-log project message channel
 merge-default-withdrawn team-log scope message channel
 merge-default-restored teamd scope message channel
+merge-delegated teamd message channel
+merge-delegation-withdrawn team-log,team-merge message channel
+merge-breaker-tripped team-merge scope url merge merged_at revert reverted_at
+merge-word-refused team-merge url head word reasons
 branch-renamed team-log,teamd project branch
 failed team-log,teamd reason
 retro-schedule teamd every_hours message
@@ -271,12 +275,12 @@ TABLE
   done
   grep -Eq '^  merge-default-withdrawn +team-log +scope, message \(id\), channel \(id\); pushed at once  \(Daniel withdrew the default merge word.*task, the task the line is logged under.*the latest of the two whose scope covers it .*decides.*\)$' <<<"$output"
   grep -Eq '^  merge-default-restored +teamd +scope, message \(id\), channel \(id\); optional act_key; pushed at once  \(Daniel gave the default merge word back.*teamd appends it for team word log once its verifier reads the message there as Daniel.s, unedited, and so does team-merge before it acts.*\)$' <<<"$output"
-  grep -Eq '^  merged +team-merge +pr \(number\), merge, head, by; optional .*approval \(head\|default\|plan\|standing\), phases_left \(list of whole numbers\), check_run \(number\); pushed at once  \(approval: .*\)$' <<<"$output"
+  grep -Eq '^  merged +team-merge +pr \(number\), merge, head, by; optional .*approval \(head\|default\|plan\|standing\), carried, delegation \(id\), phases_left \(list of whole numbers\), check_run \(number\); pushed at once  \(approval: .*\)$' <<<"$output"
   grep -Eq '^  gate-run +team-log, teamd +run, head, outcome \(pushed\|red\|aborted\|stopped-green\); optional cause \(review\|notes\|gate-finding\|load\|tooling\|base-merge\|other\), minutes \(object\), approved \(list\), report_id, report_kind \(question\|blocked\|allowed-way\|need-toolkit\|paused\|failed\|injection\|ticket-done\|review-ready\|merged-base\|pr\|verdict\|gate\|done\), report_session  \(.*approved the ids of the parks the builder approved itself.*\)$' <<<"$output"
   grep -Eq '^  closed +team-close +archive \(list\), returned \(list\), kept \(list\); optional conversations \(list\); pushed at once  \(.*legacy.*conversations: door.s references to the task.s conversations .*bin/lib/threads\.sh.*\)$' <<<"$output"
   grep -Eq '^  walk-message +team-thread, team-ui +-; optional message \(id\)  \(a message of Daniel.s on the walk that is on.*never its words.*\)$' <<<"$output"
   grep -Eq '^  walk +team-ui +state \(on\|off\); optional conversation_kind \(interview\), reseeded \(id\), reseeded_port \(number\)  \(a manual QC walk of the task.*team-ui --walk.*\)$' <<<"$output"
-  grep -Eq '^  merge-approved +teamd +url, message \(id\); optional head, act_key; pushed at once  \(.*team-log requires head of every new line.*\)$' <<<"$output"
+  grep -Eq '^  merge-approved +teamd +url, message \(id\); optional head, item \(number\), act_key; pushed at once  \(.*team-log requires head of every new line.*\)$' <<<"$output"
   grep -Eq '^  launch +team-worker +role \(coordinator\|assistant\|assistant-read\|planner\|builder\|reviewer\|ops\|topic\), session, worktree, toolkits \(list\); optional project, branch, machine, category, model, model_from \(task\|launch\|config\|registry\|settings\|default\), effort, effort_from \(config\|settings\|default\), subagent_model, subagent_effort, request, message \(id\), brief, template, admission, past_ask \(list\), ticket, autocompact, autocompact_arm  \(request is the link to Daniel.s message, on an ops launch, and message a door.s reference to it, a message no other ops launch ran on \(team-worker refuses one that did\), which only an ops launch carries; category is the session.s category in the team home.s models.toml .*; model is the model the session was launched on, and model_from where it came from: .*config \(the line of models.toml for its category.*; effort is the effort the session was launched on, and effort_from where it came from: config .*; autocompact is the auto-compaction window the builder launched with .*; autocompact_arm is the arm of the builders. autocompaction trial the builder ran in .*; admission is the id of the capacity admission the launch was made on \(team-capacity admit.s first line\), absent on T0, ops and a launch from before 2026-11-11; past_ask is the ids of the open asks the launch went past \(team-worker --past-ask\), which then park nothing, absent when it names none; ticket is the two-digit number of the ticket whose ticket worktree a builder launched in .*\)$' <<<"$output"
   grep -Eq '^  answered +team-log, teamd +id, answer; optional message \(id\), item \(number\), act_key; pushed at once  \(Daniel.s answer to the asked of its id; .*never logged twice for one ask; item: .*team answer --item alone\)$' <<<"$output"
   grep -Eq '^  asked +team-log, teamd +id, text; optional message \(id\), script, sha256, tickets \(list\)  \(a decision put to Daniel, which parks the task by itself until it is answered .*script and sha256: .*together.*team-run-approved.*tickets: .*team ask --tickets.*\)$' <<<"$output"
@@ -656,8 +660,8 @@ $TEAM_HOME/ledger.jsonl: 3 of 7 lines break the ledger contract"
     run_bin -0 team-log T14 "$kind" "${args[@]}" "note=why $kind"
     count=$((count + 1))
     assert_equal "$(tail -n 1 "$TEAM_HOME/ledger.jsonl" | jq -r '.event + " " + .note')" "$kind why $kind"
-  done < <(jq -r '.kinds | to_entries[] | select(([.value.writer] | flatten | index("team-log")) or (.key | IN("merge-approved", "merge-default-restored", "retro-schedule", "architecture-schedule"))) | select(.value.retired | not) | .key' "$CONTRACT")
-  assert_equal "$count" "27"
+  done < <(jq -r '.kinds | to_entries[] | select(([.value.writer] | flatten | index("team-log")) or (.key | IN("merge-approved", "merge-default-restored", "merge-delegated", "retro-schedule", "architecture-schedule"))) | select(.value.retired | not) | .key' "$CONTRACT")
+  assert_equal "$count" "29"
   run_bin -0 team-log --check
 }
 
@@ -928,9 +932,7 @@ LINES
   run_bin -1 team-log T14 merge-approved url=$five message=1563
   assert_contains "$output" "merge-approved needs head, the full sha of the PR's head Daniel was asked on"
   run_bin -1 team-log T14 merge-approved url=$five message=1563 head=e4f5a6b7
-  assert_equal "$output" "team-log: head e4f5a6b7 is not a head the pr events of $five, or the reviews since, logged:
-  a1b2c3d
-  0123456789abcdef0123456789abcdef01234567"
+  assert_equal "$output" "team-log: no logged head of $five begins with e4f5a6b7"
   run_bin -1 team-log T14 merge-approved url=$five message=1563 head=a1b2c3
   assert_equal "$(logged_after 2 | wc -l)" "3"
   run_bin -0 team-log T14 merge-approved url=$five message="$(soon)" head=A1B2C3D4E5F60718293A4B5C6D7E8F9012345678
@@ -948,9 +950,7 @@ LINES
   run_bin -0 team-log T14 review verdict=pass head=$fix
   run_bin -0 team-log T14 merge-approved url=$five message="$(soon)" head=$fix
   run_bin -1 team-log T14 merge-approved url=$five message="$(soon)" head=c3d4e5f
-  assert_contains "$output" "team-log: head c3d4e5f is not a head the pr events of $five, or the reviews since, logged:
-  a1b2c3d
-  $fix"
+  assert_contains "$output" "team-log: no logged head of $five begins with c3d4e5f"
 }
 
 @test "merge-approved's message must be sent no earlier than the first event that logged its head" {
@@ -1040,8 +1040,7 @@ NEW_FIVE=https://github.com/Chan-Software-Services/agent-team/pull/5
   assert_equal "$(tail -n 1 "$TEAM_HOME/ledger.jsonl" | jq -r .url)" "$NEW_FIVE"
   # A head no pr event of the PR logged is refused under either owner, naming the PR under the new.
   run_bin -1 team-log T14 merge-approved url=$OLD_FIVE message="$(soon)" head=e4f5a6b
-  assert_equal "$output" "team-log: head e4f5a6b is not a head the pr events of $NEW_FIVE, or the reviews since, logged:
-  $head"
+  assert_equal "$output" "team-log: no logged head of $NEW_FIVE begins with e4f5a6b"
 }
 
 # T14 opened in proj, with its worktree at $BATS_TEST_TMPDIR/wt holding the task directory
@@ -2203,11 +2202,11 @@ origin_subject() {
     else
       assert_equal "$(git -C "${team_origin:?}" rev-parse dev)" "$tip"
     fi
-  done < <(jq -r '.kinds | to_entries[] | select(([.value.writer] | flatten | index("team-log")) or (.key | IN("merge-approved", "merge-default-restored", "retro-schedule", "architecture-schedule"))) | select(.value.retired | not) | .key' "$CONTRACT")
+  done < <(jq -r '.kinds | to_entries[] | select(([.value.writer] | flatten | index("team-log")) or (.key | IN("merge-approved", "merge-default-restored", "merge-delegated", "retro-schedule", "architecture-schedule"))) | select(.value.retired | not) | .key' "$CONTRACT")
   # The answered among them is one given at the terminal, with no message, and the
   # plan-approved the coordinator's, which the plan-approval-withdrawn after it withdraws, and the
   # merge-default-restored gives back the task's default word the merge-default-withdrawn withdrew.
-  assert_equal "${pushed[*]}" "answered plan-approved plan-approval-withdrawn merge-approved merge-default-withdrawn merge-default-restored retro-schedule architecture-schedule"
+  assert_equal "${pushed[*]}" "answered plan-approved plan-approval-withdrawn merge-approved merge-default-withdrawn merge-default-restored merge-delegated merge-delegation-withdrawn retro-schedule architecture-schedule"
   [[ ! -e $HOME/.local/state/agent-team/last-checkpoint ]]
 }
 
@@ -2410,4 +2409,75 @@ T14_state() {
   run_bin -0 --separate-stderr team-log T14 resumed id=held-1 message=1567157155797139610
   assert_equal "$stderr" ""
   assert_equal "$(T14_state)" '["planning",["waiting-1"]]'
+}
+
+@test "merge-delegated is Daniel's standing merge word: #coordinator alone, none standing already, and its withdrawal needs one" {
+  opened_task T14
+  thread T14 1563000000000000001
+  local said=(message="$(soon)" channel="$COORDINATOR") first
+  run_bin -1 team-log T14 merge-delegated message="$(soon)"
+  assert_contains "$output" "merge-delegated needs channel"
+  run_bin -1 team-log T14 merge-delegated message=x channel=$COORDINATOR
+  assert_contains "$output" "message"
+  run_bin -1 team-log T14 merge-delegated message="$(soon)" channel=1563000000000000001
+  assert_equal "$output" "team-log: channel 1563000000000000001 is not #coordinator's channel, $COORDINATOR: Daniel's standing merge word counts only there"
+  run_bin -1 team-log T14 merge-delegation-withdrawn "${said[@]}"
+  assert_equal "$output" "team-log: no standing merge word stands, so merge-delegation-withdrawn withdraws nothing"
+  first=$(soon)
+  run_bin -0 team-log T14 merge-delegated message="$first" channel=$COORDINATOR
+  assert_equal "$(tail -n 1 "$TEAM_HOME/ledger.jsonl" | jq -c 'del(.ts, .v, .prev, .act_key)')" \
+    "{\"task\":\"T14\",\"event\":\"merge-delegated\",\"message\":{\"door\":\"discord\",\"id\":\"$first\"},\"channel\":{\"door\":\"discord\",\"id\":\"$COORDINATOR\"}}"
+  # A second word, on any task, while one stands.
+  run_bin -1 team-log T14 merge-delegated "${said[@]}"
+  assert_contains "$output" "team-log: Daniel's standing merge word already stands, since "
+  assert_contains "$output" " in Discord message $first"
+  opened_task T15
+  run_bin -1 team-log T15 merge-delegated "${said[@]}"
+  assert_contains "$output" "in Discord message $first"
+  # Its withdrawal counts in #coordinator or the task's latest thread, and no other channel.
+  run_bin -1 team-log T14 merge-delegation-withdrawn message="$(soon)" channel=1999
+  assert_contains "$output" "channel 1999 is neither #coordinator's channel, $COORDINATOR, nor T14's thread, 1563000000000000001"
+  run_bin -1 team-log T15 merge-delegation-withdrawn message="$(soon)" channel=1563000000000000001
+  assert_contains "$output" "nor T15's thread, 1563000000000000000"
+  run_bin -0 team-log T14 merge-delegation-withdrawn message="$(soon)" channel=1563000000000000001
+  run_bin -1 team-log T14 merge-delegation-withdrawn "${said[@]}"
+  assert_equal "$output" "team-log: no standing merge word stands, so merge-delegation-withdrawn withdraws nothing"
+  # After the withdrawal a new word may stand, and a withdrawal in #coordinator ends it.
+  run_bin -0 team-log T14 merge-delegated "${said[@]}"
+  run_bin -0 team-log T15 merge-delegation-withdrawn message="$(soon)" channel=$COORDINATOR
+  run_bin -1 team-log T15 merge-delegation-withdrawn message="$(soon)" channel=$COORDINATOR
+}
+
+@test "merge-approved's item is the waiting list's number, a whole number from 1 to 999 logged as a number" {
+  opened_task T14
+  local five=https://github.com/owner/proj/pull/5 bad
+  run_bin -0 team-log T14 pr url=$five head=a1b2c3d4e5f60718293a4b5c6d7e8f9012345678
+  for bad in 0 1000 -1 x 1.5 01; do
+    run_bin -1 team-log T14 merge-approved url=$five message="$(soon)" head=a1b2c3d4e5f60718293a4b5c6d7e8f9012345678 item=$bad
+    assert_contains "$output" "item $bad is not a whole number from 1 to 999"
+  done
+  run_bin -0 team-log T14 merge-approved url=$five message="$(soon)" head=a1b2c3d4e5f60718293a4b5c6d7e8f9012345678 item=12
+  assert_equal "$(tail -n 1 "$TEAM_HOME/ledger.jsonl" | jq -c '[.item, (.item | type)]')" '[12,"number"]'
+  run_bin -0 team-log --check
+}
+
+@test "merge-approved's head takes 7 to 40 hex characters and logs the full sha of the one logged head of the PR that begins with them" {
+  opened_task T14
+  local five=https://github.com/owner/proj/pull/5 one=a1b2c3d4e5f60718293a4b5c6d7e8f9012345678 two=a1b2c3d9e5f60718293a4b5c6d7e8f9012345678
+  run_bin -0 team-log T14 pr url=$five head=$one
+  run_bin -0 team-log T14 review verdict=pass head=$two
+  run_bin -0 team-log T14 review verdict=findings head=0123456789abcdef0123456789abcdef01234567
+  run_bin -0 team-log T14 merge-approved url=$five message="$(soon)" head=a1b2c3d4
+  assert_equal "$(tail -n 1 "$TEAM_HOME/ledger.jsonl" | jq -r .head)" "$one"
+  run_bin -0 team-log T14 merge-approved url=$five message="$(soon)" head=0123456
+  assert_equal "$(tail -n 1 "$TEAM_HOME/ledger.jsonl" | jq -r .head)" 0123456789abcdef0123456789abcdef01234567
+  run_bin -0 team-log T14 merge-approved url=$five message="$(soon)" head=$two
+  assert_equal "$(tail -n 1 "$TEAM_HOME/ledger.jsonl" | jq -r .head)" "$two"
+  # Two logged heads begin with the same characters, and none with another's.
+  run_bin -1 team-log T14 merge-approved url=$five message="$(soon)" head=a1b2c3d
+  assert_equal "$output" "team-log: a1b2c3d names more than one logged head of $five: give more characters"
+  run_bin -1 team-log T14 merge-approved url=$five message="$(soon)" head=ffffffff
+  assert_equal "$output" "team-log: no logged head of $five begins with ffffffff"
+  run_bin -1 team-log T14 merge-approved url=$five message="$(soon)" head=a1b2c3
+  run_bin -0 team-log --check
 }

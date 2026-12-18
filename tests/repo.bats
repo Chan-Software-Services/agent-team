@@ -643,7 +643,7 @@ probe_denies() {
 @test "every inbox kind is a trigger of bin/lib/inbox-rules" {
   local contract=$REPO_ROOT/bin/lib/ledger-contract.json kind missing=() triggers
   assert_equal "$(jq -r '[.kinds | to_entries[] | select(.value.inbox == true) | .key] | sort | join(" ")' "$contract")" \
-    "answered asked blocked closed dequeued done interview-conversation merge-approved merge-default-restored merge-default-withdrawn merged plan-approval-withdrawn plan-approved pr queued resumed review ticket-done waiting walk"
+    "answered asked blocked closed dequeued done interview-conversation merge-approved merge-breaker-tripped merge-default-restored merge-default-withdrawn merge-delegated merge-delegation-withdrawn merge-word-refused merged plan-approval-withdrawn plan-approved pr queued resumed review ticket-done waiting walk"
   triggers=" $(sed -n '/^# Triggers:$/,/^#$/p' "$REPO_ROOT/bin/lib/inbox-rules" | sed -n 's/^#   //p' | tr '\n' ' ') "
   for kind in $(jq -r '.kinds | to_entries[] | select(.value.inbox == true) | .key' "$contract"); do
     [[ $triggers == *" $kind "* ]] || missing+=("$kind")
@@ -661,7 +661,7 @@ probe_denies() {
 @test "every writer of a push kind calls ledger_push" {
   local contract=$REPO_ROOT/bin/lib/ledger-contract.json writer missing=()
   assert_equal "$(jq -r '[.kinds | to_entries[] | select(.value.push == true) | .key] | sort | join(" ")' "$contract")" \
-    "answered architecture-schedule closed inbox-posted merge-approved merge-default-restored merge-default-withdrawn merge-preapproval-withdrawn merge-preapproved merge-standing merge-standing-withdrawn merged plan-approval-withdrawn plan-approved proposal-approved queue-reviewed ran retro-schedule"
+    "answered architecture-schedule closed inbox-posted merge-approved merge-breaker-tripped merge-default-restored merge-default-withdrawn merge-delegated merge-delegation-withdrawn merge-preapproval-withdrawn merge-preapproved merge-standing merge-standing-withdrawn merged plan-approval-withdrawn plan-approved proposal-approved queue-reviewed ran retro-schedule"
   for writer in $(jq -r '[.kinds[] | select(.push == true) | .writer] | flatten | unique | map(if . == "teamd" or . == "team" then "lib/ledger-push" else . end) | .[]' "$contract"); do
     grep -qE '^[[:space:]]*ledger_push$' "$REPO_ROOT/bin/$writer" || missing+=("$writer")
   done

@@ -126,6 +126,9 @@ fn logged_message(kind: &EventKind) -> Option<&DoorRef> {
     if let EventKind::MergeDefaultRestored(restored) = kind {
         return Some(&restored.message);
     }
+    if let EventKind::MergeDelegated(delegated) = kind {
+        return Some(&delegated.message);
+    }
     if let EventKind::Resumed(resumed) = kind {
         return resumed.message.as_ref();
     }

@@ -20,7 +20,8 @@
 #   paused held waiting blocked stowing stowed stow-failed pr review merged queued dequeued
 #   trial-marked trial-unmarked ticket-done plan-approved plan-approval-withdrawn merge-approved
 #   merge-preapproved merge-preapproval-withdrawn merge-standing merge-standing-withdrawn
-#   merge-default-withdrawn merge-default-restored word-voided word-deferred word-confirmed walk
+#   merge-default-withdrawn merge-default-restored merge-delegated merge-delegation-withdrawn
+#   merge-breaker-tripped merge-word-refused word-voided word-deferred word-confirmed walk
 #   walk-message
 #
 # Usage: inbox-rules

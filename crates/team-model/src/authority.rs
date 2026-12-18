@@ -31,6 +31,7 @@ pub enum WordKind {
     RequestAnswer,
     HoldLift,
     DefaultRestore,
+    MergeDelegation,
     Schedule,
     ProposalApproval,
 }
@@ -47,6 +48,7 @@ impl WordKind {
         WordKind::RequestAnswer,
         WordKind::HoldLift,
         WordKind::DefaultRestore,
+        WordKind::MergeDelegation,
         WordKind::Schedule,
         WordKind::ProposalApproval,
     ];
@@ -64,6 +66,7 @@ impl WordKind {
             WordKind::RequestAnswer => "an answer",
             WordKind::HoldLift => "a hold's lift",
             WordKind::DefaultRestore => "a default merge word's restore",
+            WordKind::MergeDelegation => "Daniel's standing merge word",
             WordKind::Schedule => "a schedule word",
             WordKind::ProposalApproval => "a proposal approval",
         }
@@ -85,7 +88,7 @@ impl WordKind {
             WordKind::PermissionAnswer => ValidityRule::SingleUseBoundToRequest,
             WordKind::RequestAnswer => ValidityRule::BoundToRequest,
             WordKind::HoldLift => ValidityRule::BoundToHold,
-            WordKind::DefaultRestore => ValidityRule::BoundToScope,
+            WordKind::DefaultRestore | WordKind::MergeDelegation => ValidityRule::BoundToScope,
             WordKind::Schedule => ValidityRule::BoundToScheduleKind,
             WordKind::ProposalApproval => ValidityRule::ProposalBodyHash,
         }
@@ -145,6 +148,10 @@ pub const VALIDITY: &[ValidityRow] = &[
     ValidityRow {
         rule: "authority.validity.default-restore",
         word: WordKind::DefaultRestore,
+    },
+    ValidityRow {
+        rule: "authority.validity.merge-delegation",
+        word: WordKind::MergeDelegation,
     },
     ValidityRow {
         rule: "authority.validity.schedule",
@@ -691,6 +698,7 @@ mod tests {
                 (WordKind::RequestAnswer, ValidityRule::BoundToRequest),
                 (WordKind::HoldLift, ValidityRule::BoundToHold),
                 (WordKind::DefaultRestore, ValidityRule::BoundToScope),
+                (WordKind::MergeDelegation, ValidityRule::BoundToScope),
                 (WordKind::Schedule, ValidityRule::BoundToScheduleKind),
                 (WordKind::ProposalApproval, ValidityRule::ProposalBodyHash),
             ]
