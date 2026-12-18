@@ -312,7 +312,7 @@ SH
   event T14 review '{head: "a1b2c3d4", verdict: "pass"}'
   run_bin -0 team inbox
   assert_equal "$(waiting_items_shown | head -n 1)" \
-    "- **1** T14 The tooling: ready to merge <https://github.com/owner/proj/pull/5> - unblocks 2 (1 task, 1 PR)"
+    "- **1** T14 The tooling: ready to merge at a1b2c3d <https://github.com/owner/proj/pull/5> - unblocks 2 (1 task, 1 PR)"
   event T14 merge-approved '{url: "https://github.com/owner/proj/pull/5", message: "1562661774950400000", head: "a1b2c3d4"}'
   run_bin -0 --separate-stderr team-merge T14
   [[ $stderr != *"waiting.md"* ]]
