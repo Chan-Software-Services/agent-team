@@ -139,7 +139,7 @@
 # bar; once it passes 5 minutes or 4 GiB of peak memory on home-pc, the task that sees it puts it
 # under team-heavy. With --changed, it runs only when a Rust path changed since <base>
 # (the paths bats --changed starts from): Cargo.toml, Cargo.lock, clippy.toml, deny.toml,
-# rust-toolchain.toml, comment-check.toml, comment-check-baseline.json, tests/run, tests/crate-rules,
+# rust-toolchain.toml, .config/nextest.toml, comment-check.toml, comment-check-baseline.json, tests/run, tests/crate-rules,
 # tests/rust-tree-rules, its list tests/rust-tree-exceptions, tests/rust-reads, .github/workflows/ci.yml,
 # .github/workflows/rust-macos.yml, bin/lib/ledger-contract.json, bin/lib/lifecycle.json,
 # CONTEXT.md, templates/proof.md (which team-model's proof test reads), docs/rust-core.md and anything under docs/adr/ (which team-model's doc and rules tests
@@ -591,7 +591,7 @@ run_shellcheck() {
 }
 
 # The Rust paths (see the header), as an extended regular expression on a path from the root.
-rust_paths='^(Cargo\.toml|Cargo\.lock|clippy\.toml|deny\.toml|CONTEXT\.md|templates/proof\.md|docs/(rust-core\.md|adr/.+)|rust-toolchain\.toml|comment-check(\.toml|-baseline\.json)|tests/(run|crate-rules|rust-reads|rust-tree-(rules|exceptions))|\.github/workflows/(ci|rust-macos)\.yml|bin/team-(level|tickets|timers)|bin/lib/((ledger-contract|lifecycle|repo-moves|stall-limits)\.json|(ledger|time|upcast)\.jq|(command_text|fence_rules)\.py|(github-login|platform|team|teamd|temp-files)\.sh|tools\.lock|content-scan|discord-channels|inbox-rules|post-checks|worker-login)|tests/fixtures/ledger-(2026-10-23\.jsonl|shapes/.+)|(crates|servers|tests/fixtures/(comment-check|fold|reports/builder|rust-deny)|toolkits/rust|tests/toolkits/fixtures/rust-crate)/.+)$'
+rust_paths='^(Cargo\.toml|Cargo\.lock|clippy\.toml|deny\.toml|CONTEXT\.md|templates/proof\.md|docs/(rust-core\.md|adr/.+)|rust-toolchain\.toml|\.config/nextest\.toml|comment-check(\.toml|-baseline\.json)|tests/(run|crate-rules|rust-reads|rust-tree-(rules|exceptions))|\.github/workflows/(ci|rust-macos)\.yml|bin/team-(level|tickets|timers)|bin/lib/((ledger-contract|lifecycle|repo-moves|stall-limits)\.json|(ledger|time|upcast)\.jq|(command_text|fence_rules)\.py|(github-login|platform|team|teamd|temp-files)\.sh|tools\.lock|content-scan|discord-channels|inbox-rules|post-checks|worker-login)|tests/fixtures/ledger-(2026-10-23\.jsonl|shapes/.+)|(crates|servers|tests/fixtures/(comment-check|fold|reports/builder|rust-deny)|toolkits/rust|tests/toolkits/fixtures/rust-crate)/.+)$'
 
 # The changed Rust paths, one per line, sorted (see the header).
 changed_rust_paths() {
