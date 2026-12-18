@@ -1249,7 +1249,7 @@ release_stopped_admissions() {
 costs_inputs() {
   local file
   roles=()
-  for file in "${TEAM_LIB%/*}"/../roles/*.md; do
+  for file in "$TEAM_CODE"/roles/*.md; do
     [[ -f $file ]] || continue
     file=${file##*/}
     [[ $file == coordinator.md || $file == assistant.md || $file == assistant-read.md ]] || roles+=("${file%.md}")

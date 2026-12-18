@@ -520,16 +520,21 @@ pause() {
 # which it is not the moment the lock is free, read with the machine's ps (command -p), which a test's
 # ps stub, answering every pid as a live process, would keep waiting. The waits are on those events and on no clock: teamd's
 # own stop may take as long as the bounds on its drain, loops, writer, lease watch, connections and
-# runtime allow, and a loaded machine stretches it, so a test that stops it is bounded by the
-# runner's per-test timeout alone. Nothing when none serves the home.
+# runtime allow, and a loaded machine stretches it, so the wait on the process has a bound of 30
+# seconds that only turns a hang into a failure, saying what it waited for. Nothing when none
+# serves the home.
 teamd_test_stop() {
-  local instance pid stat
+  local instance pid stat tries=0
   instance=$(teamd_test_instance) || return 0
   [[ -e $instance ]] && ! flock -n "$instance" true || return 0
   read -r pid <"$instance" || return 0
   kill -TERM "$pid" 2>/dev/null || return 0
   flock "$instance" true
   while stat=$(command -p ps -o stat= -p "$pid" || true); [[ -n $stat && $stat != Z* ]]; do
+    if ((++tries > 600)); then
+      echo "teamd_test_stop: teamd (pid $pid) still ran 30 seconds after TERM" >&2
+      return 1
+    fi
     pause 0.05
   done
 }
@@ -1279,10 +1284,10 @@ fake_main_start() {
 # fake_main_stop <state> <name>: end the main process fake_main_start gave service <name>, if any,
 # and return once it is gone (or a zombie its parent has yet to reap), as systemd's stop does: a new
 # teamd is refused the home while the old one holds it. The wait is on that event and on no clock, as
-# teamd_test_stop's is, since a loaded machine stretches a process's stop: the runner's per-test
-# timeout bounds it.
+# teamd_test_stop's is, since a loaded machine stretches a process's stop: a bound of 30 seconds
+# only turns a hang into a failure.
 fake_main_stop() {
-  local pid stat
+  local pid stat tries=0
   pid=$(cat "$1/$2.MainPID" 2>/dev/null) || return 0
   rm -f "$1/$2.MainPID"
   [[ $pid =~ ^[0-9]+$ ]] && kill "$pid" 2>/dev/null || return 0
@@ -1290,6 +1295,10 @@ fake_main_stop() {
   while kill -0 "$pid" 2>/dev/null; do
     stat=$(command -p ps -o stat= -p "$pid" || true)
     [[ -n $stat && $stat != Z* ]] || return 0
+    if ((++tries > 600)); then
+      echo "fake_main_stop: process $pid of $2 still ran 30 seconds after TERM" >&2
+      return 1
+    fi
     command -p sleep 0.05
   done
 }
@@ -2089,24 +2098,32 @@ guard_settings_files() {
 # hold_merge_lock <task>: a process that holds the task's merge lock as team-merge does, the file
 # open and locked, until the test kills it; prints its pid once the lock is held.
 hold_merge_lock() {
-  local lock=$HOME/.local/state/agent-team/merge/$1.lock pid
+  local lock=$HOME/.local/state/agent-team/merge/$1.lock pid tries=0
   mkdir -p "${lock%/*}"
   rm -f "$lock.held"
   # shellcheck disable=SC2016
   bash -c 'exec 9>>"$1" && flock -n 9 && : >"$1.held" && exec sleep 600' _ "$lock" >/dev/null 2>&1 3>&- &
   pid=$!
-  while [[ ! -e $lock.held ]]; do
+  until [[ -e $lock.held ]] || ((++tries > 600)); do
     kill -0 "$pid" 2>/dev/null || return 1
     sleep 0.05
   done
+  [[ -e $lock.held ]] || { echo "hold_merge_lock: $lock.held never appeared" >&2; return 1; }
   echo "$pid"
 }
 
 # release_merge_lock <pid>: ends hold_merge_lock's process <pid>, and returns once it is gone, so
 # the lock is free.
 release_merge_lock() {
+  local tries=0
   kill "$1"
-  while kill -0 "$1" 2>/dev/null; do sleep 0.05; done
+  while kill -0 "$1" 2>/dev/null; do
+    if ((++tries > 600)); then
+      echo "release_merge_lock: process $1 still ran 30 seconds after TERM" >&2
+      return 1
+    fi
+    sleep 0.05
+  done
 }
 
 assert_equal() {

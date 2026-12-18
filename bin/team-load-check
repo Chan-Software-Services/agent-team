@@ -45,8 +45,7 @@
 # prod-read, or with prod-read and prod-write (in any order); any other is a malformed command line
 # (exit 2), its usage line naming them. A
 # toolkit team-worker refuses one of the form's roles (toolkit_refusal in bin/lib/team.sh: the
-# coordinator and frontend toolkits, prod-* and vercel-read outside the ops form, and design
-# outside a builder (`--context --role builder` is its one form)) is refused
+# coordinator and frontend toolkits, and prod-* and vercel-read outside the ops form) is refused
 # at once, with team-worker's message, as a malformed command line (exit 2), before the doctor
 # runs.
 # The ops form needs --request <link>, the link to Daniel's message in #coordinator asking for this
@@ -448,7 +447,7 @@ set -euo pipefail
 source "$(dirname "${BASH_SOURCE[0]}")/lib/team.sh" "$@"
 why=$(worker_refusal "" "runs no team-load-check") && die "$why"
 
-home=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
+home=$TEAM_CODE
 # The read session's launcher, or the one TEAM_ASSISTANT_READ names (the tests' seam).
 read_launcher=${TEAM_ASSISTANT_READ:-$home/bin/claude-assistant-read}
 usage="usage: team-load-check [--codegraph] [--toolkit <name>]... | team-load-check --context [--codegraph] [--role <role>] [--toolkit <name>]... | team-load-check --probe [--role <role>] | team-load-check --startup [--role <role>] [--at <checkout>] | team-load-check --role ops --worktree <path> --request <link> --toolkit <name>... | team-load-check --role assistant-read --request <link> --toolkit <name>..."

@@ -64,7 +64,7 @@ topic 5858"
 manual_lines=119
 # manual_bytes: the manual's bytes are at most it, and it is set to them whenever they change.
 # Daniel's word of 2026-12-15 (T830 Q2) raised it, from 29665, by the consult line of "Skills" alone.
-manual_bytes=29800
+manual_bytes=29773
 # manual_slack: how far under manual_bytes the bytes may fall before the cap must follow them
 # down, so a reworded sentence needs no new constant and the cap never keeps room to grow into.
 manual_slack=100
@@ -213,11 +213,11 @@ manual_task_numbers() {
   assert_equal "${unnamed[*]}" ""
 }
 
-@test "the manual triggers exactly the plugin's skills, architecture-review, design-pause, handoff, level, queue-review, recover-worker, resume, retro, stow, status-report and ui-intake, and the code's consult" {
+@test "the manual triggers exactly the plugin's skills, architecture-review, design-pause, handoff, level, optimize, queue-review, recover-worker, resume, retro, stow, status-report and ui-intake, and the code's consult" {
   local skill dir
-  assert_equal "$(triggered_skills | paste -sd ' ')" "architecture-review consult design-pause handoff level queue-review recover-worker resume retro status-report stow ui-intake"
+  assert_equal "$(triggered_skills | paste -sd ' ')" "architecture-review consult design-pause handoff level optimize queue-review recover-worker resume retro status-report stow ui-intake"
   assert_equal "$(cd "$plugin/skills" && find . -mindepth 1 -maxdepth 1 -type d -printf '%P\n' | sort | paste -sd ' ')" \
-    "architecture-review design-pause handoff level queue-review recover-worker resume retro status-report stow ui-intake"
+    "architecture-review design-pause handoff level optimize queue-review recover-worker resume retro status-report stow ui-intake"
   for skill in $(triggered_skills); do
     # consult is the code's claude/ skill, which team-config apply installs; the rest are the plugin's.
     dir=$plugin/skills

@@ -93,7 +93,8 @@ confined_log() {
 # test starts inherits it: hold_lock <file>
 hold_lock() {
   local tries=0
-  flock -x "$1" sh -c 'until [ -e "$1" ]; do sleep 0.05; done' sh "$BATS_TEST_TMPDIR/release" 3>&- &
+  flock -x "$1" sh -c 'n=0; until [ -e "$1" ] || [ $((n += 1)) -gt 600 ]; do sleep 0.05; done
+    [ -e "$1" ] || { echo "hold_lock: $1 never appeared" >&2; exit 1; }' sh "$BATS_TEST_TMPDIR/release" 3>&- &
   HOLDER=$!
   while flock -n "$1" true && ((++tries < 200)); do sleep 0.05; done
 }

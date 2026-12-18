@@ -199,17 +199,6 @@ launched T7-builder c0000001"
   assert_equal "$(bg_calls)" ""
 }
 
-@test "a builder hand-off carries the design toolkit forward beside the others, since a builder may load it" {
-  sed -i 's/^toolkits = \["browser"\]$/toolkits = ["browser", "design"]/' "$TEAM_HOME/projects.toml"
-  launched b0000002 brief-build-01 '["browser","design"]'
-  sends builder ticket-done ticket=01 commits="[\"$sha\"]" "line=done"
-  run_bin -0 team-next T7 --report "$id"
-  assert_contains "$output" "launched T7-builder c0000001"
-  [[ $output != *"leaves out"* ]]
-  assert_equal "$(logged_from 1 | jq -c 'select(.event == "launch" and .session == "c0000001") | .toolkits')" '["browser","design"]'
-  assert_equal "$(bg_calls | jq -c '[index("--plugin-dir") as $i | .[$i:$i + 4] | map(split("/")[-1])]')" '[["--plugin-dir","browser","--plugin-dir","design"]]'
-}
-
 @test "a deliverer's brief a launch already read is kept, and the next deliverer takes the next free name" {
   # Every other ticket done and the deliverer launched once; then 01 is built again.
   for n in 02 03 04; do event ticket-done "$(jq -cn --arg n "$n" '{ticket: $n, commits: ["0123456"]}')"; done

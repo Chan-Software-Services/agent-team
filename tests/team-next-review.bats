@@ -50,7 +50,8 @@ launched T7-reviewer c0000001"
     "$(jq -cnS --arg url "$url" --arg h "$sha" '{template: "reviewer", values: {checks: "1. team-next launches the reviewer.", head: $h, pr: $url,
       instruction_files: "`origin/main...\($h)` changes no instruction or session-settings file: no `CLAUDE.md`, `AGENTS.md` or `CLAUDE.local.md` at any depth, and no path under a `.claude/` directory.",
       dropped_tests: "`origin/main...\($h)` removes, skips and focuses no test it can read: no `@test` (bats), `it(` or `test(` (JavaScript and TypeScript), `def test_` (Python) or `func Test` (Go) is gone, and no skip or focus marker is added.",
-      dependencies: "`origin/main...\($h)` adds and changes no direct dependency in a `package.json`, `requirements*.in`, `requirements*.txt` or `go.mod`, lock files aside."}}')"
+      dependencies: "`origin/main...\($h)` adds and changes no direct dependency in a `package.json`, `requirements*.in`, `requirements*.txt` or `go.mod`, lock files aside.",
+      proofs: "`origin/main...\($h)` touches no code a proof under `docs/proofs/` covers, and edits or deletes no proof."}}')"
   grep -qF "review \`origin/main...$sha\`" "$TEAM_HOME/tasks/T7/brief-review.md"
   grep -qxF "1. team-next launches the reviewer." "$TEAM_HOME/tasks/T7/brief-review.md"
   assert_equal "$(bg_calls | jq -r 'last')" "Read your brief at $TEAM_HOME/tasks/T7/brief-review.md"
@@ -77,21 +78,6 @@ launched T7-reviewer c0000001"
   assert_equal "$(logged_from $((count + 1)) | jq -c 'select(.event == "launch") | {role, toolkits}')" \
     '{"role":"reviewer","toolkits":["codegraph"]}'
   assert_equal "$(bg_calls | jq -r 'index("--plugin-dir") as $i | .[$i + 1]')" "$REPO_ROOT/toolkits/codegraph"
-}
-
-# T874: the design toolkit is a builder's alone, so a hand-off to a reviewer does not carry it.
-@test "a reviewer hand-off leaves out the design toolkit the builder carried, saying so, and launches with the rest" {
-  local count
-  sed -i 's/^toolkits = \["browser"\]$/toolkits = ["browser", "design"]/' "$TEAM_HOME/projects.toml"
-  launched b0000002 brief '["browser","design"]'
-  on_github 9 "$sha"
-  sends builder pr "url=$url"
-  count=$(wc -l <"$TEAM_HOME/ledger.jsonl")
-  run_bin -0 --separate-stderr team-next T7 --checks "$(checks)" --report "$id"
-  assert_contains "$stderr" "leaves out toolkit design: toolkit 'design' is for the builder role only: Anthropic's frontend-design skill, for a builder of a new screen"
-  assert_contains "$output" "launched T7-reviewer c0000001"
-  assert_equal "$(logged_from $((count + 1)) | jq -c 'select(.event == "launch") | {role, toolkits}')" '{"role":"reviewer","toolkits":["browser"]}'
-  assert_equal "$(bg_calls | jq -c '[.[] | select(startswith("/") and test("/toolkits/")) | split("/")[-1]]')" '["browser"]'
 }
 
 @test "one builder's PR of tickets it built with no DONE <NN> logs a ticket-done of each, carried by the PR, before the pr" {

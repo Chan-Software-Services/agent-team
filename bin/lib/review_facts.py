@@ -3,6 +3,7 @@ r"""The facts of a diff that a review brief lists for its reviewer, read from gi
 
 Usage: python3 -I review_facts.py tests <worktree> <base ref> <head>
        python3 -I review_facts.py dependencies <worktree> <base ref> <head> <spec path>
+       python3 -I review_facts.py proofs <worktree> <base ref> <head>
 
 Every subcommand reads the diff team-brief's reviewer reads, git diff <base ref>...<head> in
 <worktree>, and each file's text at the merge base and at the head with git cat-file, never the
@@ -76,6 +77,20 @@ and its kind, in the order of the paths, then within a manifest in its head orde
                                     a manifest whose text cannot be read (not a blob, not UTF-8,
                                     or a package.json that is not a JSON object) at the commit
                                     "at", the first 8 characters of its sha
+
+proofs: the proofs the diff touches, edits or deletes. A proof is a file docs/proofs/<name>.md
+(one level, no deeper). Its covers are the entries of the bracketed covers: list in its frontmatter
+(the lines between a first line --- and the next), read at the head with git cat-file; an entry
+ending in / covers each path under it, any other entry that one path. Each item is an object with
+the proof's path and its kind, in the order of the paths, then within a proof in the order below:
+  {"file", "kind": "touches", "covers"}  the first of its covers that a changed path (a rename's
+                                         old or new name) is, or lies under
+  {"file", "kind": "edited"}             the diff adds it, changes it, or renames or copies it to
+                                         this path
+  {"file", "kind": "deleted"}            the diff deletes it, or renames it away
+  {"file", "kind": "unreadable", "at"}   a proof at the head that is no blob, is not UTF-8, or has
+                                         no covers to read, so what it covers is unknown, at the
+                                         commit "at", the first 8 characters of its sha
 
 Exit codes: 0 printed, 1 a git failure (no merge base, a bad head), with git's reason as the one
 line on stderr, 2 a malformed command line.
@@ -437,7 +452,62 @@ def dependencies(worktree, base_ref, head, spec_path):
     return items
 
 
-SUBCOMMANDS = {"tests": (dropped_tests, ()), "dependencies": (dependencies, ("<spec path>",))}
+PROOF_PATH = re.compile(r"^docs/proofs/[^/]+\.md$")
+PROOF_KINDS = ("touches", "edited", "deleted", "unreadable")
+
+
+def proof_covers(text):
+    """The covers list of a proof's frontmatter, or None when it has none to read."""
+    lines = text.splitlines()
+    if not lines or lines[0].strip() != "---":
+        return None
+    for line in lines[1:]:
+        if line.strip() == "---":
+            return None
+        match = re.match(r"covers:\s*\[(.*)\]\s*$", line)
+        if match:
+            return [entry.strip() for entry in match.group(1).split(",") if entry.strip()] or None
+    return None
+
+
+def covered(entry, path):
+    """True when path is the covered file, or lies under the covered directory (one ending in /)."""
+    return path.startswith(entry) if entry.endswith("/") else path == entry
+
+
+def proofs(worktree, base_ref, head):
+    merge_base, changes = changed_paths(worktree, base_ref, head)
+    head_sha = git(worktree, "rev-parse", "--verify", f"{head}^{{commit}}").decode().strip()
+    paths = [path for _, old, new in changes for path in (old, new)]
+    edited = {new for status, _, new in changes if status in "AMRC"}
+    deleted = {old for status, old, _ in changes if status in "DR"}
+    listing = git(worktree, "ls-tree", "-r", "--name-only", "-z", head_sha, "--", "docs/proofs/")
+    at_head = set(listing.decode("utf-8", "surrogateescape").split("\0")) - {""}
+    items = []
+    for proof in sorted(p for p in at_head | edited | deleted if PROOF_PATH.match(p)):
+        found = []
+        if proof in at_head:
+            text = text_at(worktree, head_sha, proof)
+            covers = None if text is None else proof_covers(text)
+            if covers is None:
+                found.append({"file": proof, "kind": "unreadable", "at": head_sha[:8]})
+            for entry in covers or ():
+                if any(covered(entry, path) for path in paths):
+                    found.append({"file": proof, "kind": "touches", "covers": entry})
+                    break
+        if proof in edited:
+            found.append({"file": proof, "kind": "edited"})
+        if proof in deleted and proof not in at_head:
+            found.append({"file": proof, "kind": "deleted"})
+        items.extend(sorted(found, key=lambda item: PROOF_KINDS.index(item["kind"])))
+    return items
+
+
+SUBCOMMANDS = {
+    "tests": (dropped_tests, ()),
+    "dependencies": (dependencies, ("<spec path>",)),
+    "proofs": (proofs, ()),
+}
 
 
 def main(argv):

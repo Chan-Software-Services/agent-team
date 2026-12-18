@@ -99,6 +99,7 @@ fn the_table_transcribes_origin_devs_contract_and_adds_only_the_effect_kinds_the
     as_before_the_door(&mut generated, &origin);
     as_before_requests(&mut generated, &origin);
     as_before_the_launch_role(&mut generated, &origin);
+    as_before_optimize(&mut generated, &origin);
     let Some(object) = generated.as_object_mut() else {
         unreachable!("the contract is an object");
     };
@@ -230,6 +231,14 @@ fn as_before_the_launch_role(generated: &mut Value, origin: &Value) {
     let role = &mut generated["kinds"]["launch"]["required"]["role"];
     assert_eq!(*role, json!(Role::CHOICES));
     *role = origin["kinds"]["launch"]["required"]["role"].clone();
+}
+
+fn as_before_optimize(generated: &mut Value, origin: &Value) {
+    let spec = &mut generated["kinds"]["opened"]["field_when"];
+    for field in ["discord_message", "discord_channel"] {
+        assert_eq!(spec[field]["path"], json!(["topic", "optimize"]), "{field}");
+        spec[field] = origin["kinds"]["opened"]["field_when"][field].clone();
+    }
 }
 
 fn as_before_requests(generated: &mut Value, origin: &Value) {

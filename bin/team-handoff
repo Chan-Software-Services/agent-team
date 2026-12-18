@@ -354,7 +354,7 @@ if out=$( (exec {lock_fd}>&- && teamd_run service stop && printf '%s\n' "$TEAMD_
 else
   stop_why=$(first_error)
   echo "team-handoff: teamd: $stop_why; the lease is released" >&2
-  code=$(dirname "$bin")
+  code=$TEAM_CODE
   teamd_line="teamd did not stop: $stop_why; run \`${code/#"$HOME"/\~}/target/release/teamd service stop\` before the machine shuts down."
 fi
 

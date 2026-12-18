@@ -39,6 +39,7 @@ For a task with worktrees in two repositories, each repository's tickets, its ow
 4. Run `{{team_bin}}/team-tickets {{task}} --check` and fix each line it names.
 5. Audit the plan by the `consult` skill once `team-tickets --check` passes, its record the newest change of the task: a plan file changed after it needs a fresh one, since the coordinator's plan ask cites it.
 6. Report `done` with `report` `{{task_dir}}/spec.md`.
+{{> path}}
 
 ## Rules
 

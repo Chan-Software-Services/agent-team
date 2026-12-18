@@ -250,7 +250,7 @@ fi
 
 # The digest reads, besides the ledger: the code checkout's port map tables, ADRs and history, and
 # the team home's queue and review reports.
-code=$(dirname "$(dirname "$TEAM_LIB")")
+code=$TEAM_CODE
 work=$(team_mktemp -d)
 : >"$work/log"
 : >"$work/lines"

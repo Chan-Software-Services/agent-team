@@ -70,7 +70,15 @@
 # "## Standing text" section as well: each role prompt it changes, its bytes at the base against
 # its cap in tests/coordinator-manual.bats (ROLE_CAPS, or manual_bytes and manual_lines for
 # roles/coordinator.md), the bytes it adds and cuts, and where it goes over, the cut or the raise
-# asked of Daniel; a spec whose scope.txt names no role prompt needs none.
+# (covered by a line Daniel approved for that prompt, or asked of Daniel); a spec whose scope.txt
+# names no role prompt needs none.
+# A task whose path's deliverable is a PR with a proof (optimize, in bin/lib/lifecycle.json) has
+# its spec.md held the same way to one "## Metric and cost model" section as well, whose body holds
+# a list item (a "none" line is no answer here) and a code span naming a docs/proofs/ path, the
+# proof doc the plan will write; it refuses a spec with no such section, a second one, an empty
+# one and one naming no such path, the missing and the empty one saying what the section holds: the
+# metric (what is counted and in what unit), the cost model (the model the bound is proved under),
+# the code the proof covers and the proof doc's path. A spec of any other path needs none.
 # A task directory of a project whose design_watch is true (team project) and whose worktree (the
 # open worktree it is in) holds a "docs/adr/" directory is held the same way to one "## Design"
 # section, saying the project keeps ADRs (docs/adr/): answer the design question ("does this add a
@@ -236,33 +244,38 @@ read_lines() {
 }
 
 
-# Each "## Failure modes and assumptions", "## Rust core", "## Standing text" and "## Design"
-# section of the spec files, outside fenced code blocks, as "<file>\t<line>\t<1 when its body
-# holds a list item or a none line, else 0>\t<failure, rust, standing or design>", its body
-# running to the next heading of level 1 or 2:
+# Each "## Failure modes and assumptions", "## Rust core", "## Standing text", "## Design" and
+# "## Metric and cost model" section of the spec files, outside fenced code blocks, as
+# "<file>\t<line>\t<1 when its body holds a list item or a none line, else 0>\t<failure, rust,
+# standing, design or metric>\t<1 when it holds a list item, else 0>\t<1 when it holds a code span
+# naming a docs/proofs/ path, else 0>", its body running to the next heading of level 1 or 2:
 # read_sections <file>...
 read_sections() {
   awk '
-    function emit() { if (open) printf "%s\t%d\t%d\t%s\n", file, line, items, name; open = 0 }
+    function emit() { if (open) printf "%s\t%d\t%d\t%s\t%d\t%d\n", file, line, items, name, listed, proof; open = 0 }
     FNR == 1 { emit(); fence = 0 }
     { text = $0; sub(/\r$/, "", text) }
     text ~ /^[[:space:]]*(```|~~~)/ { fence = !fence; next }
     fence { next }
     tolower(text) ~ /^## failure modes and assumptions[[:space:]]*$/ {
-      emit(); open = 1; file = FILENAME; line = FNR; items = 0; name = "failure"; next
+      emit(); open = 1; file = FILENAME; line = FNR; items = 0; listed = 0; proof = 0; name = "failure"; next
     }
     tolower(text) ~ /^## rust core[[:space:]]*$/ {
-      emit(); open = 1; file = FILENAME; line = FNR; items = 0; name = "rust"; next
+      emit(); open = 1; file = FILENAME; line = FNR; items = 0; listed = 0; proof = 0; name = "rust"; next
     }
     tolower(text) ~ /^## standing text[[:space:]]*$/ {
-      emit(); open = 1; file = FILENAME; line = FNR; items = 0; name = "standing"; next
+      emit(); open = 1; file = FILENAME; line = FNR; items = 0; listed = 0; proof = 0; name = "standing"; next
     }
     tolower(text) ~ /^## design[[:space:]]*$/ {
-      emit(); open = 1; file = FILENAME; line = FNR; items = 0; name = "design"; next
+      emit(); open = 1; file = FILENAME; line = FNR; items = 0; listed = 0; proof = 0; name = "design"; next
+    }
+    tolower(text) ~ /^## metric and cost model[[:space:]]*$/ {
+      emit(); open = 1; file = FILENAME; line = FNR; items = 0; listed = 0; proof = 0; name = "metric"; next
     }
     text ~ /^##?([[:space:]]|$)/ { emit(); next }
-    open && (text ~ /^[[:space:]]*([-*+]|[0-9]+\.)[[:space:]]+[^[:space:]]/ ||
-             tolower(text) ~ /^[[:space:]]*none\.?[[:space:]]*$/) { items = 1 }
+    open && text ~ /^[[:space:]]*([-*+]|[0-9]+\.)[[:space:]]+[^[:space:]]/ { items = 1; listed = 1 }
+    open && tolower(text) ~ /^[[:space:]]*none\.?[[:space:]]*$/ { items = 1 }
+    open && text ~ /`[^` ]*docs\/proofs\/[^` ]+`/ { proof = 1 }
     END { emit() }' "$@"
 }
 
@@ -294,6 +307,18 @@ def standing_section: "## Standing text";
 # Whether the scope lines $lines (null with no scope.txt) name a role prompt: roles/ or roles/<name>.md.
 def names_role_prompt($lines): [($lines // [])[] | .path | select(test("^roles/([^/]+\\.md)?$"))] != [];
 def design_section: "## Design";
+def metric_section: "## Metric and cost model";
+# The problems of the spec $spec's metric section: a missing one, a second one, one with no list
+# item, and one naming no docs/proofs/ path in a code span.
+def metric_problems($spec):
+  "what the section holds: the metric (what is counted and in what unit), the cost model (the model the bound is proved under), the code the proof covers and the proof doc's path under docs/proofs/ in a code span" as $holds
+  | [$sections[] | select(.file == $spec and .name == "metric")]
+  | if . == [] then "\($spec): no \(metric_section) section: an optimize task's spec says \($holds)"
+    else .[0].line as $first | to_entries[] | .key as $k | .value
+      | (select($k > 0) | "\(where(.)): a second \(metric_section) section (the first is line \($first))"),
+        (select(.listed | not) | "\(where(.)): the \(metric_section) section is empty: list \($holds)"),
+        (select(.listed and (.proof | not)) | "\(where(.)): the \(metric_section) section names no docs/proofs/ path: name the proof doc the plan will write in a code span, as `docs/proofs/<name>.md`")
+    end;
 # The problems of the spec $spec's sections named $name, headed $heading, with $missing the reason
 # when it has none: a missing section, a second one, an empty one.
 def section_problems($spec; $name; $heading; $missing):
@@ -401,8 +426,9 @@ def cycle($g; $start):
         else .spec as $spec
           | section_problems($spec; "failure"; failure_section; "list each failure mode the change must handle with its handling and the test that proves it, and each assumption not verified that would change the design, or none"),
             (select(.own) | section_problems($spec; "rust"; rust_section; "on the team's own project, say where the change lands in docs/rust-core.md (its crate, seam and config) and the lines of that doc it adds or changes, or none")),
-            (select(.own and names_role_prompt($scope_of[$dir])) | section_problems($spec; "standing"; standing_section; "a spec whose scope.txt names a role prompt says, for each role prompt it changes, its bytes at the base, its cap in tests/coordinator-manual.bats (ROLE_CAPS, or manual_bytes and manual_lines for roles/coordinator.md), the bytes the change adds and cuts, and where it goes over, the cut that pays for it or the raise it asks Daniel for")),
-            (select(.adr) | section_problems($spec; "design"; design_section; "the project keeps ADRs (docs/adr/): answer the design question, and name the ADRs the plan follows, contradicts or adds, or none"))
+            (select(.own and names_role_prompt($scope_of[$dir])) | section_problems($spec; "standing"; standing_section; "a spec whose scope.txt names a role prompt says, for each role prompt it changes, its bytes at the base, its cap in tests/coordinator-manual.bats (ROLE_CAPS, or manual_bytes and manual_lines for roles/coordinator.md), the bytes the change adds and cuts, and where it goes over, the cut that pays for it, or the raise: covered by a line Daniel approved for that prompt, or asked of Daniel")),
+            (select(.adr) | section_problems($spec; "design"; design_section; "the project keeps ADRs (docs/adr/): answer the design question, and name the ADRs the plan follows, contradicts or adds, or none")),
+            (select($proof != "") | metric_problems($spec))
         end)
   ] as $problems
 | ($events | to_entries) as $indexed
@@ -444,14 +470,19 @@ JQ
 mode=text
 [[ -z $json$html_set$graph ]] || mode=json
 built=$(ledger_jq 'built_tickets($home)' -c <<<"$events")
+# The task's path when its deliverable is a PR with a proof (bin/lib/lifecycle.json: optimize), whose
+# spec --check holds to a Metric and cost model section; else nothing.
+proof=''
+[[ -z $check ]] ||
+  proof=$(ledger_jq 'map(select(.event == "opened")) | last | .path // "" | select((lifecycle_table.paths[.].deliverable // "") == "pr-with-proof")' -r <<<"$events")
 out=$(jq -r --argjson built "$built" --arg task "$task" --arg files_tsv "$files_tsv" --arg marks_tsv "$marks_tsv" --arg dirs_tsv "$dirs_tsv" \
-  --arg scope_tsv "$scope_tsv" --arg sections_tsv "$sections_tsv" --arg check "$check" --arg me "${0##*/}" \
+  --arg scope_tsv "$scope_tsv" --arg sections_tsv "$sections_tsv" --arg check "$check" --arg proof "$proof" --arg me "${0##*/}" \
   --arg mode "$mode" '
   def rows: split("\n") | map(select(. != "") | split("\t"));
   ($files_tsv | rows | map({project: .[0], file: .[1], dir: .[2]})) as $files
   | ($dirs_tsv | rows | map({project: .[0], dir: .[1], scope: (.[2] // ""), spec: (.[3] // ""), own: (.[4] == "1"), adr: (.[5] == "1")})) as $dirs
   | ($scope_tsv | rows | map({file: .[0], line: (.[1] | tonumber), path: .[2]})) as $scope
-  | ($sections_tsv | rows | map({file: .[0], line: (.[1] | tonumber), items: (.[2] == "1"), name: .[3]})) as $sections
+  | ($sections_tsv | rows | map({file: .[0], line: (.[1] | tonumber), items: (.[2] == "1"), name: .[3], listed: (.[4] == "1"), proof: (.[5] == "1")})) as $sections
   | ($marks_tsv | rows | map({file: .[0], line: (.[1] | tonumber), label: .[2], good: (.[3] == "1"), value: .[4]})) as $marks
   | ('"$program"')
   | "\(.problems | length) \(.tickets | length)",
@@ -478,7 +509,9 @@ if [[ -n $check ]]; then
   ((own_any == 0)) || own_line=", and the Rust core section on the team's own project"
   adr_line=''
   ((adr_any == 0)) || adr_line=", and the Design section where the project keeps ADRs"
-  ((count == 0)) || echo "$task: $count tickets, every Blocked by:, Waits for:, Phase:, Touches: and Parallel: line well-formed, and the spec's failure modes section present$own_line$adr_line"
+  proof_line=''
+  [[ -z $proof ]] || proof_line=", and the Metric and cost model section of an optimize task"
+  ((count == 0)) || echo "$task: $count tickets, every Blocked by:, Waits for:, Phase:, Touches: and Parallel: line well-formed, and the spec's failure modes section present$own_line$adr_line$proof_line"
   exit 0
 fi
 

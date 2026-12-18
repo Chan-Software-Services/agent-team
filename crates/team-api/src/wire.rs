@@ -1480,6 +1480,10 @@ pub struct MemoryApproveRequest {
     pub id: String,
     #[serde(default)]
     pub rule: bool,
+    #[serde(default)]
+    pub topic: Option<String>,
+    #[serde(default)]
+    pub standalone: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
@@ -1501,6 +1505,21 @@ pub struct MemoryDropRequest {
 pub struct MemoryDropAnswer {
     pub proposal: String,
     pub unfiled: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct MemoryRegroupRequest {
+    pub project: String,
+    pub map: String,
+    #[serde(default)]
+    pub dry_run: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct MemoryRegroupAnswer {
+    pub lines: Vec<String>,
+    #[serde(default)]
+    pub warnings: Vec<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]

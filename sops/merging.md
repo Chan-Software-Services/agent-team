@@ -54,6 +54,7 @@ The default word, the unattended one, needs:
 - the latest review of the head passed and logged `guarded` naming none of the six areas, where a head `team-catch-up` made (its `caught-up` event) and no review names stands on the review of the head it was made from, once git shows it adds only clean merges of the base to it;
 - no review of the task counted a security or real-data finding, fixed or not, or left out its finding counts;
 - GitHub's paged list of the PR's files read in full, every changed path within the approval's `scope` when it has one, and no changed path (or a rename's old path) on the short list for the PR's project.
+- for a task whose deliverable is `pr-with-proof`, or whose PR changes a `docs/proofs/*.md` file, every proof passing `proof_check` in `bin/lib/team.sh` with an audit that holds: a split or reversed audit (`stronger: neither` or `negation`) leaves the default word unmet, with "ask Daniel for the per-head word, showing the proof and the consultant's verdict side by side", and `team-next T<n> --ci` prints a merge ask carrying the audit line instead of the default word's merge.
 
 A legacy approval, a `plan-approved` logged before T276 with no `plan`, has no hash to compare and no scope, and reads as the coordinator's whatever its `by` says.
 
@@ -111,7 +112,8 @@ On a base whose rules have a merge queue (`queue` in `base_rules` of `bin/lib/te
 - `team-land` is the landing alone and holds no word of its own, so the coordinator never runs it: `coordinator.settings.json` denies its Bash call of it, and `team guard fence` blocks it on a machine that lost the lease, as it blocks `team-merge`; `team-merge` and the drill start it themselves.
 - The run ends when the queue does, so the coordinator runs `team-merge T<n>` with Bash `run_in_background` there.
 - Several PRs ready at once each get their own `team-merge T<n>` at once, each in its own background call, never a chain: the queue builds two entries and merges up to five together, and an entry in the queue gets its `agent-review` only from its own run.
-  The runs share the code checkout safely: each holds `~/.local/state/agent-team/merge/code-follow.lock` shared from its start, and the checkout's fast-forward waits for it exclusive, so it follows the base only as the last run still landing ends, whatever that run's project and however it ends but by a signal, and a run started meanwhile waits for the follow; an earlier run that merged the code checkout's project, or ends while its follow is due, says "the code checkout <path> follows the base when the last team-merge landing ends (still landing: <tasks>)".
+  The runs share the code checkout safely: each copies the checkout's `bin/` at its start, under a shared hold of `~/.local/state/agent-team/merge/code-follow.lock`, and runs from the copy, so a landing runs none of the scripts the checkout's moves change; the `team` and `teamd` binaries it calls stay the checkout's.
+  The checkout's fast-forward waits for that lock exclusive, which a run holds while it copies, checks, merges and logs but not while it lands, so the checkout follows the base as each run that merged its project ends, or the next run to end when the follow was left due, whatever is landing meanwhile; a run started while it follows waits for the follow.
   - Merged: `merged` is logged with the queue's merge commit, and the story, the posts and the code checkout's fast-forward follow as after any merge.
   - Merged over a failure: the queue merges a PR whose own trial commit failed a check when another entry's group, built beside it, passed and GitHub merged them together.
     `team-land` then ends `merged` with a `reason` that begins `merged-over-failure:` and `failed` naming the jobs, and prints each with its link, which holds the run; `team-merge` logs `merged` as for any merge and says the same at once and again as its run ends, so a background run's last lines show it.
@@ -189,6 +191,9 @@ On a base whose rules have a merge queue (`queue` in `base_rules` of `bin/lib/te
 - On any word, a PR of agent-team with the reviewer App on whose head lacks the App's own `agent-review` check run passed.
 - On the default word, a PR that touches the short list for its project, or whose reviewer named one of its six areas (CI, migrations, the deploy, permissions, secrets, or the team's own guardrails), or whose task ever counted a security or real-data finding, or that changes a path outside the approval's scope: these come back to Daniel for the per-head word.
 - On the default word, a PR whose plan changed since its approval, until it is approved again.
+- On any word, a PR of a task whose deliverable is `pr-with-proof`, or that changes a `docs/proofs/*.md` file, with a proof `proof_check` finds wanting: missing, misshapen, covering a path the head lacks, or with no audit, a stale one or one bound to another blob.
+  `team-next T<n> --ci` prints `merge proof:` with the remedy in place of the merge line, and `team-merge` refuses before any effect.
+  The per-head word merges past a split or reversed audit, since it is Daniel's own reading of the proof, but never past a missing or stale one; with `teamd` not answering, `team-merge --holds` exits 75.
 
 ## What the coordinator does
 
