@@ -114,7 +114,8 @@ fn json_has_every_field() {
     );
     let now = value["now"].as_str().expect("now");
     assert!(
-        now[4..].starts_with(value["day"].as_str().expect("day")),
+        now.get(4..)
+            .is_some_and(|rest| rest.starts_with(value["day"].as_str().expect("day"))),
         "{now}"
     );
 }
