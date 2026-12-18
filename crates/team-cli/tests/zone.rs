@@ -157,7 +157,7 @@ fn with_neither_file_it_is_utc_from_the_default() {
 
 #[test]
 fn a_bad_zone_json_is_one_line_and_exit_1_in_every_form() {
-    let cases: [(&str, String); 5] = [
+    let cases: [(&str, String); 8] = [
         (
             "not json",
             "team zone: zone.json: file: not JSON: ".to_owned(),
@@ -173,6 +173,18 @@ fn a_bad_zone_json_is_one_line_and_exit_1_in_every_form() {
         (
             r#"{"zone": "Mars/Olympus"}"#,
             format!("team zone: zone.json: zone: \"Mars/Olympus\" {RULE}\n"),
+        ),
+        (
+            r#"{"zone": "asia/taipei"}"#,
+            format!("team zone: zone.json: zone: \"asia/taipei\" {RULE}\n"),
+        ),
+        (
+            r#"{"zone": "ASIA/TAIPEI"}"#,
+            format!("team zone: zone.json: zone: \"ASIA/TAIPEI\" {RULE}\n"),
+        ),
+        (
+            r#"{"zone": "Etc/Unknown"}"#,
+            format!("team zone: zone.json: zone: \"Etc/Unknown\" {RULE}\n"),
         ),
         (
             r#"{"zone": "Asia/Taipei", "machines": {"home-pc": "Taipei"}}"#,

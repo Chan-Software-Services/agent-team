@@ -91,6 +91,9 @@ impl Shown {
             return Err(broken());
         }
         let zone = TimeZone::get(name).map_err(|_| broken())?;
+        if zone.is_unknown() || zone.iana_name() != Some(name) {
+            return Err(broken());
+        }
         Ok(Self {
             zone,
             name: name.to_owned(),

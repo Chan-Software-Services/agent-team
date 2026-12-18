@@ -5,7 +5,7 @@ use team_api::wire::{ReadWordRequest, ZonePush, ZoneSetAnswer, ZoneSetRequest};
 use team_clock::{Clock, SystemClock, Timestamp};
 use team_core::sessions::ASSISTANT;
 use team_model::error::{Error, TeamdReason, WordReason};
-use team_model::zone::{DIGEST_FILE, Daniel, FILE, Shown};
+use team_model::zone::{Config, DIGEST_FILE, Daniel, FILE, Shown};
 use tokio::sync::Mutex;
 
 use crate::api::Shared;
@@ -165,9 +165,15 @@ impl Files {
     }
 
     fn daniel(&self, zone: &str, now: Timestamp) -> Result<Change, Error> {
-        let before = Daniel::choose(self.zone.as_deref(), self.digest.as_deref())
-            .map_err(|problem| refused(&problem.to_string()))?
-            .shown;
+        let before = match Daniel::choose(self.zone.as_deref(), self.digest.as_deref()) {
+            Ok(daniel) => Ok(daniel.shown),
+            Err(problem) if problem.field == "zone" => Err(problem),
+            Err(problem) => {
+                return Err(refused(&format!(
+                    "{problem}: fix it by hand in the records, then run team zone set"
+                )));
+            }
+        };
         let after = Shown::named(zone).map_err(|why| refused(&why))?;
         let mut file = match &self.zone {
             Some(text) => object(text)?,
@@ -178,20 +184,31 @@ impl Files {
             }
         };
         file.shift_insert(0, "zone".to_owned(), Value::String(zone.to_owned()));
-        let mut writes = vec![(FILE, bytes(&Value::Object(file)))];
+        let file = Value::Object(file);
+        if before.is_err() {
+            Config::parse(&file.to_string()).map_err(|problem| {
+                refused(&format!(
+                    "{problem}: fix it by hand in the records, then run team zone set"
+                ))
+            })?;
+        }
+        let mut writes = vec![(FILE, bytes(&file))];
         let mut paths = vec![FILE.to_owned()];
         if let Some(rewritten) = self.digest.as_deref().and_then(without_zone) {
             writes.push((DIGEST_FILE, bytes(&rewritten)));
             paths.push(DIGEST_FILE.to_owned());
         }
         let stamp = after.stamp(now);
+        let (old, old_day) = match &before {
+            Ok(shown) => (shown.name().to_owned(), Some(shown.day(now))),
+            Err(problem) => (problem.to_string(), None),
+        };
         let mut lines = vec![format!(
-            "Daniel's zone: {} -> {zone}; now {} {} {zone}",
-            before.name(),
+            "Daniel's zone: {old} -> {zone}; now {} {} {zone}",
             stamp.get(..3).unwrap_or_default(),
             after.clock(now),
         )];
-        if before.day(now) != after.day(now) {
+        if old_day.as_deref() != Some(after.day(now).as_str()) {
             lines.push(format!("the day is now {}", after.day(now)));
         }
         Ok(Change {

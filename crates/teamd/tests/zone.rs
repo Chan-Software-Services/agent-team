@@ -501,11 +501,59 @@ fn an_unknown_zone_or_an_offset_is_refused_with_nothing_written() {
     home.write(THE_FILE, OLD_ZONE);
     home.write(THE_DIGEST, OLD_DIGEST);
     let _service = home.serve();
-    for zone in ["Mars/Olympus", "+08:00", "Taipei", "Asia/Taipei ", ""] {
+    for zone in [
+        "Mars/Olympus",
+        "+08:00",
+        "Taipei",
+        "Asia/Taipei ",
+        "",
+        "asia/taipei",
+        "ASIA/TAIPEI",
+        "Etc/Unknown",
+    ] {
         let refused = home.set(zone).expect_err("a zone teamd cannot use");
         assert_eq!(refused.class(), Class::Refused, "{zone:?}: {refused}");
         unchanged(&home, Some(OLD_ZONE), Some(OLD_DIGEST));
     }
+}
+
+#[test]
+fn a_set_replaces_an_old_zone_that_is_no_longer_a_zone_and_keeps_the_machines() {
+    let home = Home::new(&Session::CommandLine);
+    home.write(
+        THE_FILE,
+        "{\"zone\": \"Mars/Olympus\", \"machines\": {\"box-2\": \"Europe/Paris\"}}\n",
+    );
+    let _service = home.serve();
+    let answer = home.set("Asia/Taipei").expect("the set");
+    assert_eq!(
+        home.json(THE_FILE),
+        json!({"zone": "Asia/Taipei", "machines": {"box-2": "Europe/Paris"}})
+    );
+    assert!(
+        answer.lines[0].starts_with(
+            "Daniel's zone: zone.json: zone: \"Mars/Olympus\" is not an IANA zone name"
+        ) && answer.lines[0].contains(" -> Asia/Taipei; now "),
+        "{:?}",
+        answer.lines
+    );
+    assert_eq!(answer.push.paths, [THE_FILE]);
+}
+
+#[test]
+fn a_set_does_not_carry_another_fault_of_zone_json_into_the_new_file() {
+    let home = Home::new(&Session::CommandLine);
+    let both = "{\"zone\": \"Mars/Olympus\", \"machines\": {\"box-2\": \"Taipei\"}}\n";
+    home.write(THE_FILE, both);
+    let _service = home.serve();
+    let refused = home.set("Asia/Taipei").expect_err("a file with two faults");
+    assert_eq!(refused.class(), Class::Refused, "{refused}");
+    assert!(
+        refused.to_string().contains("machines.box-2")
+            && refused.to_string().contains("fix it by hand"),
+        "{refused}"
+    );
+    assert_eq!(home.read(THE_FILE).as_deref(), Some(both));
 }
 
 #[test]
