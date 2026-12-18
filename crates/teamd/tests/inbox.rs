@@ -655,7 +655,7 @@ fn a_number_naming_a_pr_is_refused_with_the_log_line_for_the_head_its_name_shows
                 task: None,
                 id: None,
                 item: Some(1),
-                message: "1564000000000000010".to_owned(),
+                message: "1001".to_owned(),
                 channel: None,
             })
             .expect_err("a PR's number is refused");
@@ -666,7 +666,7 @@ fn a_number_naming_a_pr_is_refused_with_the_log_line_for_the_head_its_name_shows
         (
             Class::Refused,
             format!(
-                "item 1 is T9's PR {url}, which Daniel's word merges: on a merge word, log team-log T9 merge-approved url={url} message=1564000000000000010 {head}, then run team-merge T9"
+                "item 1 is T9's PR {url}, which Daniel's word merges: on a merge word, log team-log T9 merge-approved url={url} message=1001 {head}, then run team-merge T9"
             ),
         )
     };
