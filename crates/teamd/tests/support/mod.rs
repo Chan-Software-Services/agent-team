@@ -96,6 +96,7 @@ pub fn parts(platform: &Arc<FakePlatform>, home: PathBuf, code: PathBuf) -> Part
         notice_poll: team_core::sessions::POLL_EVERY,
         lease_watch: false,
         inbox: false,
+        merge_list: teamd::merge_list::Spacing::default(),
     }
 }
 

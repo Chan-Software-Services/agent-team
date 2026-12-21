@@ -49,6 +49,7 @@ pub struct Parts {
     pub notice_poll: Duration,
     pub lease_watch: bool,
     pub inbox: bool,
+    pub merge_list: crate::merge_list::Spacing,
 }
 
 impl Parts {
@@ -234,6 +235,7 @@ pub async fn serve_on<O: Outside>(parts: Parts, mut outside: O) -> Result<(), Er
     let (beats, beating) = watch::channel(beat);
     let lease_on = parts.lease_watch;
     let inbox_on = parts.inbox;
+    let merge_spacing = parts.merge_list;
     let (rechecks, wanted) = Rechecks::channel();
     let shared = Arc::new(assemble(
         parts,
@@ -263,6 +265,13 @@ pub async fn serve_on<O: Outside>(parts: Parts, mut outside: O) -> Result<(), Er
     });
     let keeping =
         inbox_on.then(|| tokio::spawn(crate::inbox::keep(Arc::clone(&shared), stopping.clone())));
+    let merging = inbox_on.then(|| {
+        tokio::spawn(crate::merge_list::keep(
+            Arc::clone(&shared),
+            merge_spacing,
+            stopping.clone(),
+        ))
+    });
     let queue_beat = Arc::new(Notify::new());
     let queueing = tokio::spawn(queue::keep(
         Arc::clone(&shared),
@@ -340,6 +349,7 @@ pub async fn serve_on<O: Outside>(parts: Parts, mut outside: O) -> Result<(), Er
     let mut loops = Vec::new();
     loops.extend(rechecking.map(|rechecking| ("the re-check of Daniel's words", rechecking)));
     loops.extend(keeping.map(|keeping| ("the inbox's keeping", keeping)));
+    loops.extend(merging.map(|merging| ("the merge list's keeping", merging)));
     loops.push(("the queue's keeping", queueing));
     loops.push(("the filing of staged memories", filing));
     loops.push(("the notices to the coordinator", notifying));
