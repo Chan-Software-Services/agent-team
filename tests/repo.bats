@@ -2185,8 +2185,6 @@ coordinator_deny_gaps() {
   [[ $header == *"$sentence"* ]] || echo "the header does not say: $sentence"
 }
 
-# The coordinator runs in bypass mode, so its deny rules, the workers' own for these families, and
-# dev's protection on GitHub are all that stop it; its launcher's header names only what holds.
 # The VPS's SSH and root settings: speed bumps, so a mistaken session does not lock Daniel out.
 @test "every session is denied editing ~/.ssh, naming it in a shell and running sudo by its path" {
   local command new=$BATS_TEST_TMPDIR/new-rules.json
@@ -2222,6 +2220,8 @@ coordinator_deny_gaps() {
   done
 }
 
+# The coordinator runs in bypass mode, so its deny rules, the workers' own for these families, and
+# dev's protection on GitHub are all that stop it; its launcher's header names only what holds.
 @test "the coordinator's settings deny each family of commands its launcher's header names, in the workers' rules" {
   local coordinator=$REPO_ROOT/coordinator.settings.json launcher=$REPO_ROOT/bin/claude-coordinator
   local rules missing command bad=$BATS_TEST_TMPDIR/settings.json
