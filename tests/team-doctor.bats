@@ -683,6 +683,14 @@ repos/Chan-Software-Services/Conventioner/rulesets/27548362"
   tools_at arch
   run_bin -0 team-doctor
   assert_equal "$(line_of plugins)" "PASS plugins: every marketplace and plugin of plugins.txt is installed"
+  # A built-in plugin comes and goes with a flag of Claude Code's: one still listed, its flag off,
+  # is a config difference naming its removal, never a missing plugin.
+  cp "$TEAM_HOME/machine/claude/plugins.txt" "$BATS_TEST_TMPDIR/plugins.txt"
+  echo 'plugin cc-plugin-easel@builtin' >>"$TEAM_HOME/machine/claude/plugins.txt"
+  run_bin -0 team-doctor
+  assert_equal "$(line_of plugins)" "PASS plugins: every marketplace and plugin of plugins.txt is installed"
+  assert_equal "$(line_of config)" "WARN config: plugin cc-plugin-easel@builtin is built in: remove it from plugins.txt; fix: team-config diff --full, then team-config apply (take the team home's) or team-config capture (keep this machine's)"
+  cp "$BATS_TEST_TMPDIR/plugins.txt" "$TEAM_HOME/machine/claude/plugins.txt"
   echo '[]' >"$STUB_FIXTURES/marketplaces.json"
   echo '[{"id": "discord@claude-plugins-official", "scope": "user", "enabled": false},
     {"id": "ponder@claude-plugins-official", "scope": "user", "enabled": true}]' >"$STUB_FIXTURES/plugins.json"
