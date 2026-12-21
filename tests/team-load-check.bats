@@ -2680,7 +2680,8 @@ SH
   assert_contains "$output" "team-load-check [--codegraph] [--toolkit <name>]..."
   assert_contains "$output" "FAIL: the built-in MCP server <name> brought no tools"
   assert_contains "$output" "FAIL: --codegraph could not build the worktree's index: codegraph is not on PATH"
-  assert_contains "$output" "FAIL: --codegraph could not build the worktree's index: codegraph init exited <n>: <its last error line>"
+  assert_contains "$output" "FAIL: --codegraph could not build the worktree's index: codegraph init exited <n>: <its last
+    error line>"
   assert_contains "$output" "FAIL: --codegraph could not build the worktree's index: codegraph init did not end within <s> s"
   assert_contains "$output" "FAIL: the session did not list mcp__codegraph__codegraph_explore"
   assert_contains "$output" "FAIL: codegraph_explore was deferred behind ToolSearch, not loaded"

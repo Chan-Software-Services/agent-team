@@ -588,14 +588,15 @@ UNCONFINED="so this command runs unconfined; the text guard alone holds it"
   [[ ! -e $WT/ran && -z $output ]]
 }
 
-USAGE="Usage: python3 -I confine.py [--root <dir>]... [--session <file>] [--shell] [--entry shell|prefix] -- <command or the shell's arguments>"
+USAGE="Usage: python3 -I confine.py [--root <dir>]... [--session <file>] [--shell] [--entry shell|prefix]
+         -- <command or the shell's arguments>"
 
 @test "the wrapper's command line: --help is its docstring, --abi the kernel's version, the command's status its own" {
   local line
   session_dir
   confined "$WT" --help
   assert_equal "$status" 0
-  assert_equal "${lines[0]}" "Runs a command where the kernel refuses a delete or a rename outside its roots, or a write outside its write set."
+  assert_equal "${lines[0]} ${lines[1]}" "Runs a command where the kernel refuses a delete or a rename outside its roots, or a write outside its write set."
   assert_contains "$output" "$USAGE"
   confined "$WT" --abi
   assert_equal "$status" 0
@@ -613,7 +614,7 @@ USAGE="Usage: python3 -I confine.py [--root <dir>]... [--session <file>] [--shel
     # shellcheck disable=SC2086  # each line is a command line's words
     confined "$WT" $line
     assert_equal "$line: $status" "$line: 2"
-    assert_equal "${stderr%%$'\n'*}" "$USAGE"
+    assert_equal "$(head -n 2 <<<"$stderr")" "$USAGE"
     assert_equal "$output" ""
   done
 }

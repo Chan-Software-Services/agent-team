@@ -613,7 +613,8 @@ $TEAM_HOME/tasks/T9/ui/capture-2"
 @test "--help documents --walk, what a walk is for, and that the ledger records it" {
   run_bin -0 team-ui --help
   assert_contains "$output" "Usage: team-ui T<n> [--capture [--note-file <file>]] [--attach <file>]...
-       team-ui T<n> --walk start [--in interview [--reseeded <message id>]] | --walk stop | --walk status"
+       team-ui T<n> --walk start [--in interview [--reseeded <message id>]] | --walk stop |
+         --walk status"
   assert_contains "$output" "manual QC walk"
   assert_contains "$output" "walk event in the ledger"
   assert_contains "$output" "D1 of T216's report"
