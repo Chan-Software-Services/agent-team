@@ -786,6 +786,7 @@ stage_check() {
     [[ $TEAM_HOME_FROM != none ]] || covered+=("team home")
   fi
   step '^team home history$' FAIL
+  step '^git identity$' FAIL
   step '^claude login$' FAIL
   step '^github login$' FAIL ", then gh auth setup-git"
   step '^docker$' FAIL
