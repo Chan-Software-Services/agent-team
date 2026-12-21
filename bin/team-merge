@@ -40,8 +40,15 @@
 #   as no approved plan, a withdrawal naming when and in which message); on the team's own project
 #   (own_project: agent-team by name, by path or by repo) with the reviewer App off (no
 #   bin/lib/review-app) its one reason is that it merges unattended only behind the reviewer App's
-#   check, which is not set up, nothing more read; with the App on, the approval is Daniel's (the
-#   coordinator's or a legacy one is refused, naming that it needs Daniel's) and the base's rules
+#   check, which is not set up, nothing more read; with the App on, the approval is Daniel's, or the
+#   coordinator's while Daniel's standing merge word stands (merge-delegated, with no
+#   merge-delegation-withdrawn after it, over the whole ledger), read back at the merge as Daniel's
+#   and unedited in #coordinator (team word read, kind delegate): a word that does not read back is
+#   voided, so this run logs merge-delegation-withdrawn (message, channel, and reason "Daniel's
+#   standing merge word, Discord message <id>, does not read back: <why>") before it refuses, while
+#   a door that cannot be reached logs nothing and is a reason that cannot be told now; the
+#   coordinator's approval with no standing word, and a legacy approval, are refused, naming it,
+#   and the base's rules
 #   (base_rules in bin/lib/team.sh: its classic protection and its rulesets) require agent-review
 #   from the App's id, with classic protection enforcing its required checks for everyone and no
 #   ruleset read with a bypass actor, each refused naming what is missing, and the rest holds as
@@ -80,7 +87,18 @@
 #   secrets), as it is or with its camelCase humps split off by underscores, each one named with its
 #   areas; a per-head word that holds never reads it; a refusal on it lists the per-head word's
 #   reasons too when a merge-approved names the PR (or the task logged no plan approval either),
-#   each reason once, and ends with a line saying to ask Daniel for the per-head word on the head;
+#   each reason once, and ends with a line saying the PR joins the waiting list, which asks Daniel
+#   for the per-head word, and to ask nothing in the thread: when the ledger showed the default
+#   word holding for the PR at its head and a reason that can be told now refuses it here (the
+#   short list, the scope, the plan's files, the branch, a catch-up head, the reviewer App's pin, a
+#   proof audit, a standing word that does not read back), a run without --holds first appends
+#   merge-word-refused (word default, url, head, reasons: the texts of those reasons) once for the
+#   head, since the ledger then asks for the PR as it does, which a new head, a plan-approved or
+#   branch-renamed of the task, a merge-delegated or a covering merge-default-restored ends; a line
+#   that could not be appended says so ("its refusal was not logged: run team-merge <task> again,
+#   which logs it"), and when every reason of the default word cannot be told now nothing is logged
+#   ("whether Daniel's default word holds cannot be told now: run team-merge <task> again once it
+#   can; ask nothing"), a --holds run logging nothing either way;
 #   and every check every merge gets: the PR is open, not a draft, does not conflict, and targets
 #   the project's base; the PR's body holds no open box (a line starting - [ ] ) from its first
 #   line ## Before the merge word to its end, the first one named; every required check (the base's
@@ -115,9 +133,9 @@
 # problems), covering a path the head lacks, or with no audit, a stale one or one bound to another
 # blob, is refused with the problems as team-next names them, before any effect. A task whose PR
 # changes no proof, and whose deliverable is not pr-with-proof, runs no team proof check. The default word holds for such a PR
-# only when every audit holds: on a split or reversed audit it is refused with "ask Daniel for the
-# per-head word, showing the proof and the consultant's verdict side by side", and the per-head
-# word merges past it. A team proof check that cannot be asked (teamd not answering) is untold:
+# only when every audit holds: on a split or reversed audit it is refused with "the waiting list
+# asks Daniel for the per-head word; post the proof and the consultant's verdict side by side in
+# the task's thread with the merge line's notes", and the per-head word merges past it. A team proof check that cannot be asked (teamd not answering) is untold:
 # exit 75 under --holds, 1 on a plain run.
 # On a base with a merge queue (base_rules' queue), run it with Bash run_in_background, since it
 # ends only when the queue does. The checks above are the same, a PR behind its base still no reason
@@ -216,8 +234,10 @@
 # --<merge_method> --match-head-commit <head>, never --auto or --admin; the PR is read again and must be merged (if gh left it open with
 # auto-merge on, auto-merge is turned off and it is exit 1); then merged is appended with pr, merge,
 # head, by (naming the Discord message and its author, or "the plan the coordinator approved at
-# <ts>"), project, branch, message and channel (Daniel's message, left out on a plan
-# the coordinator approved), url (the PR's), approval (head for the per-head word, default for the
+# <ts>", then ", under Daniel's standing merge word (Discord message <id>)" when it rests on it),
+# project, branch, message and channel (Daniel's message, left out on a plan
+# the coordinator approved), delegation (the standing merge word's message, on a merge on a plan the
+# coordinator approved, which the circuit breaker counts as unattended), url (the PR's), approval (head for the per-head word, default for the
 # default one), local_checks (the commands that passed on head) when there were any, check_run (the
 # reviewer App's agent-review check run's id, on a project whose agent-review the reviewer App
 # posts (own_bar)), and phases_left, the phases of the task with a ticket not done, as team-tickets
@@ -240,7 +260,8 @@
 # URL, the approval it merged on ("on the plan you approved," Daniel's message as a link, its guild
 # the one ~/.local/state/agent-team/inbox.json keeps, else #coordinator's channel's, its channel the one the
 # message was read in, with none the message named and a line on stderr saying why; or "on the plan
-# the coordinator approved at <ts>"), the merge commit, and how to revert: the PR page's Revert
+# the coordinator approved at <ts>, under your standing merge word <link>", the link built so, with
+# the standing word's channel), the merge commit, and how to revert: the PR page's Revert
 # button, or on the base git revert -m 1 <merge> for a merge, git revert <merge> for a squash, and
 # for a rebase git revert <merge>~<n>..<merge>, the PR's n commits less its merges; with no thread,
 # it posts nothing, saying so on stderr. A post that fails (teamd refuses it on a fenced machine,
@@ -805,8 +826,14 @@ fi
 # files_read is set once GitHub's list of the PR's files is read in full, PR_CHANGED then holding
 # its paths.
 files_read=''
+# ledger_holds is set when the ledger alone shows the default word holding for the PR at its head,
+# so a refusal of it here is one team-merge alone can see (merge-word-refused); delegation, the
+# door's reference to the standing merge word a merge on the coordinator's approval rests on, and
+# voided its standing merge-delegated event when that word does not read back.
+ledger_holds='' delegation='' voided=''
 if ! jq -e .applies <<<"$head_word" >/dev/null || ((${#head_reasons[@]})); then
   word=default message='' by='' channel=''
+  if jq -e '.applies and (.reasons | length == 0)' <<<"$default_word" >/dev/null; then ledger_holds=1; fi
   add_reasons default_reasons '.reasons[]' <<<"$default_word"
   if jq -e .applies <<<"$default_word" >/dev/null && [[ -z $own_off ]]; then
     # The plan's files now, hashed as team-log hashed them at the approval (plan_files).
@@ -850,6 +877,27 @@ if ! jq -e .applies <<<"$head_word" >/dev/null || ((${#head_reasons[@]})); then
       fi
     else
       by="the plan the coordinator approved at $(jq -r .facts.ts <<<"$default_word")"
+      # On the team's own project that approval merges only under Daniel's standing merge word,
+      # which merge_authority found standing on the ledger and which is read back here, at each
+      # merge that rests on it, since teamd's re-check would leave an edit unseen for days: a word
+      # that is not Daniel's, edited, deleted or out of place is voided (merge-delegation-withdrawn,
+      # logged when this run refuses), a door that cannot be reached is a reason that cannot be
+      # told now.
+      word_event=$(jq -c '.facts.delegation // empty' <<<"$default_word")
+      if [[ -n $word_event ]]; then
+        word_id=$(jq -r '.message | if type == "object" then .id else . end | tostring' <<<"$word_event")
+        rc=0
+        daniel_message "$word_id" delegate "" >/dev/null 2>"$scratch/delegation" || rc=$?
+        if ((rc == 0)); then
+          delegation=$word_id
+          by="$by, under Daniel's standing merge word (Discord message $word_id)"
+        elif ((rc == 1)); then
+          voided=$word_event
+          default_reasons+=("Daniel's standing merge word, Discord message $word_id, does not read back: $(grep -m 1 . "$scratch/delegation" || echo "team word read refused it")")
+        else
+          later default_reasons "Daniel's standing merge word, Discord message $word_id, cannot be read back now: $(grep -m 1 . "$scratch/delegation" || echo "team word read exited $rc")"
+        fi
+      fi
     fi
     if [[ -n $head ]]; then
       # GitHub holds the App's check only once the base's rules require agent-review from the App's
@@ -945,7 +993,7 @@ if [[ -n $want_proof ]]; then
       add_reasons merge_reasons '.problems[]' <<<"$proof"
       if [[ $word == default ]]; then
         add_reasons default_reasons '.proofs[] | select(.audit != null and .audit.outcome != "holds")
-          | "the audit of \(.path) is \(.audit.outcome): ask Daniel for the per-head word, showing the proof and the consultant'"'"'s verdict side by side"' <<<"$proof"
+          | "the audit of \(.path) is \(.audit.outcome): the waiting list asks Daniel for the per-head word; post the proof and the consultant'"'"'s verdict side by side in the task'"'"'s thread with the merge line'"'"'s notes"' <<<"$proof"
       fi
     fi
   fi
@@ -995,15 +1043,16 @@ refuse_on_problems() {
     return 0
   fi
   ((${#reasons[@]})) || return 0
+  local foot=''
+  if [[ -n $unheld ]]; then
+    log_default_refusal
+    foot=$REFUSAL_FOOT
+  fi
   {
     echo "team-merge: $task cannot merge PR #$number, so nothing changed:"
     printf '  %s\n' "${reasons[@]}"
     if [[ -n ${attributed:-} ]]; then echo "  (team-clean-messages <worktree> strips them; push its rewrite and wait for the checks again)"; fi
-    if [[ -n $unheld ]]; then
-      local on="the PR's head"
-      if [[ -n $head ]]; then on="the head ${head:0:7}"; fi
-      echo "  (Daniel's default word does not hold: ask them for the per-head word on $on with team ask, naming $url)"
-    fi
+    if [[ -n $foot ]]; then echo "  ($foot)"; fi
   } >&2
   for reason in "${reasons[@]}"; do
     [[ -n ${untold_reasons[$reason]:-} ]] || untold=''
@@ -1032,6 +1081,79 @@ refuse_on_problems() {
     log_dequeued "PR #$number left the merge queue while no team-merge waited on it" '[]' "$(jq -r .head <<<"$standing")"
   fi
   exit 1
+}
+# Append <event>, a line of the kind <kind> (push: 1 when the contract pushes it at once), as
+# ledger_append does but failing with the reason in APPEND_ERROR in place of ending the run, so a
+# refusal that cannot be logged still says so: ledger_try <event> <kind> [<push>]
+APPEND_ERROR=''
+ledger_try() {
+  local said
+  if said=$( (ledger_append "$1") 2>&1 >/dev/null); then
+    [[ -z $said ]] || printf '%s\n' "$said" >&2
+    LEDGER_TASKS+=("$task")
+    LEDGER_KINDS+=("$2")
+    [[ -z ${3:-} ]] || LEDGER_PUSH_DUE=1
+  else
+    APPEND_ERROR=$(tail -n 1 <<<"$said")
+    return 1
+  fi
+}
+# What a refusal of the default word logs, when it is run without --holds: the standing merge word
+# that did not read back is withdrawn (merge-delegation-withdrawn, with its reason, pushed at once),
+# and a default word the ledger showed holding is refused (merge-word-refused, once: the ledger
+# then says it does not hold, so a run again finds none to log), so every reader asks for the PR at
+# this head and the waiting list lists it; a reason that cannot be told now, or a refusal with no
+# head to name, logs nothing. Prints the last line of the refusal, in the words of what it logged
+# or did not (default_reasons, untold_reasons, voided, ledger_holds and head are the run's), in
+# REFUSAL_FOOT: log_default_refusal
+log_default_refusal() {
+  REFUSAL_FOOT=''
+  local told=() reason target on="the PR's head" failed=''
+  target=$(merge_target)
+  if [[ -n $head ]]; then on="${url} at ${head:0:7}"; fi
+  for reason in "${default_reasons[@]}"; do
+    [[ -n ${untold_reasons[$reason]:-} ]] || told+=("$reason")
+  done
+  if ((${#told[@]} == 0)); then
+    REFUSAL_FOOT="whether Daniel's default word holds cannot be told now: run team-merge $target again once it can; ask nothing"
+    return 0
+  fi
+  if [[ -n $holds ]]; then
+    REFUSAL_FOOT="Daniel's default word does not hold: a run without --holds logs the refusal, so $on joins the waiting list, which asks Daniel for the per-head word; ask nothing in the thread"
+    return 0
+  fi
+  if [[ -n $voided ]]; then
+    local why
+    why=${told[0]}
+    for reason in "${told[@]}"; do
+      [[ $reason != "Daniel's standing merge word, Discord message "*"does not read back: "* ]] || why=$reason
+    done
+    if ! ledger_try "$(jq -cn --arg task "$task" --arg reason "$why" --argjson word "$voided" \
+      '{ts: (now | todate), task: $task, event: "merge-delegation-withdrawn", message: ($word.message | if type == "object" then .id else . end | tostring),
+        channel: ($word.channel | if type == "object" then .id else . end | tostring), reason: $reason}')" merge-delegation-withdrawn 1; then
+      failed="the standing merge word's withdrawal was not logged ($APPEND_ERROR), so the readers still count it"
+    else
+      # The withdrawal is what every reader now reads, so no merge-word-refused repeats it.
+      ledger_holds=''
+    fi
+  fi
+  if [[ -z $ledger_holds || -z $head ]]; then
+    if [[ -n $failed ]]; then
+      REFUSAL_FOOT="Daniel's default word does not hold, and $failed: run team-merge $target again, which logs it"
+    else
+      REFUSAL_FOOT="Daniel's default word does not hold: the ledger says so, so $on is on the waiting list, which asks Daniel for the per-head word; ask nothing in the thread"
+    fi
+  elif ledger_try "$(jq -cn --arg task "$task" --arg url "$url" --arg head "$head" --argjson reasons "$(printf '%s\n' "${told[@]}" | jq -R . | jq -cs .)" \
+    '{ts: (now | todate), task: $task, event: "merge-word-refused", url: $url, head: $head, word: "default", reasons: $reasons}')" merge-word-refused; then
+    if [[ -n $failed ]]; then
+      REFUSAL_FOOT="Daniel's default word does not hold, and $failed: run team-merge $target again, which logs it"
+    else
+      REFUSAL_FOOT="Daniel's default word does not hold: the refusal is logged, so $on joins the waiting list, which asks Daniel for the per-head word; ask nothing in the thread"
+    fi
+  else
+    REFUSAL_FOOT="Daniel's default word does not hold, and its refusal was not logged ($APPEND_ERROR): run team-merge $target again, which logs it"
+  fi
+  ledger_push
 }
 # The dequeued event of the PR, with <reason>, the failures of team-land's result when given (a
 # JSON list), and the head that was enqueued, the PR's head as read unless <head> names another,
@@ -1288,12 +1410,13 @@ if same_path "$(team_project "$project" path)" "$code"; then code_merged_base=$b
 team_exit_trap 'status=$?; ((status == 0)) || echo "team-merge: PR #$number is merged (merge $merge), but its merged event was not logged" >&2; code_follow_at_exit "$status"'
 ledger_append "$(jq -cn --arg task "$task" --argjson pr "$number" --arg merge "$merge" --arg head "$head" \
   --arg by "$by" --arg project "$project" --arg branch "$branch" --arg message "$message" --arg channel "$channel" \
-  --arg url "$url" --arg approval "$word" --argjson checks "$(printf '%s\n' "${local_checks[@]}" | jq -R . | jq -cs 'map(select(. != ""))')" \
+  --arg url "$url" --arg approval "$word" --arg delegation "$delegation" --argjson checks "$(printf '%s\n' "${local_checks[@]}" | jq -R . | jq -cs 'map(select(. != ""))')" \
   --argjson left "${phases_left:-null}" --argjson check_run "$(jq '.review_check_run // null' <<<"$facts")" \
   '{ts: (now | todate), task: $task, event: "merged", pr: $pr, merge: $merge, head: $head, by: $by,
     project: $project, branch: $branch}
     + if $message == "" then {} else {message: $message, channel: $channel} end
     + {url: $url} + if $approval == "" then {} else {approval: $approval} end
+    + if $delegation == "" then {} else {delegation: $delegation} end
     + if $check_run == null then {} else {check_run: $check_run} end
     + if $checks == [] then {} else {local_checks: $checks} end
     + if $left == null then {} else {phases_left: $left} end')"
@@ -1379,19 +1502,28 @@ fi
 if [[ $word == default && -z $thread ]]; then
   echo "team-merge: $task has no Discord thread, so Daniel hears of the merge in the posted digest alone" >&2
 elif [[ $word == default ]]; then
-  if [[ -n $message ]]; then
-    # Daniel's message as a link, which needs the guild: the one inbox.json keeps, else Discord's.
+  # Daniel's message as a link, which needs the guild: the one inbox.json keeps, else Discord's.
+  # Printed as the link, or the message's words when none is known, which says why on stderr:
+  # message_link <channel> <message> <words>
+  message_link() {
+    local guild reply
     guild=$(jq -r --arg c "$COORDINATOR_CHANNEL" 'select((.channel | tostring) == $c) | .guild | tostring | select(test("^[0-9]+$"))' \
       "$HOME/.local/state/agent-team/inbox.json" 2>/dev/null) || guild=''
     if [[ -z $guild ]] && reply=$(discord_api "channels/$COORDINATOR_CHANNEL" --max-time 20 2>"$scratch/guild"); then
       guild=$(jq -r '.guild_id | strings | select(test("^[0-9]+$"))' <<<"$reply" 2>/dev/null) || guild=''
     fi
     if [[ -n $guild ]]; then
-      on="the plan you approved, https://discord.com/channels/$guild/$channel/$message"
+      echo "https://discord.com/channels/$guild/$1/$2"
     else
-      on="the plan you approved, $by"
+      echo "$3"
       echo "team-merge: the post names Daniel's message without a link: Discord named no guild for #coordinator: $(grep -m 1 . "$scratch/guild" 2>/dev/null || echo "its channel names none")" >&2
     fi
+  }
+  if [[ -n $message ]]; then
+    on="the plan you approved, $(message_link "$channel" "$message" "$by")"
+  elif [[ -n $delegation ]]; then
+    on="$(jq -r .facts.ts <<<"$default_word")"
+    on="the plan the coordinator approved at $on, under your standing merge word $(message_link "$(jq -r '.channel | if type == "object" then .id else . end | tostring' <<<"$word_event")" "$delegation" "(Discord message $delegation)")"
   else
     on=$by
   fi

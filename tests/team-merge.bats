@@ -1663,7 +1663,7 @@ SH
   daniel_said 1562631575961600000 1563 "merge it"
   review "$head" findings
   refused "message 1562631575961600000 was sent before 2026-10-22T02:00:00Z, the pr event of https://github.com/owner/proj/pull/5, so it is not Daniel's word on this PR" \
-    "the latest review of the head ${head:0:7}, at 2026-10-22T02:00:00Z, is findings, not pass" "$(ask_per_head)"
+    "the latest review of the head ${head:0:7}, at 2026-10-22T02:00:00Z, is findings, not pass" "$(ask_per_head ledger)"
   [[ $stderr != *"no merge-approved"* ]]
 }
 

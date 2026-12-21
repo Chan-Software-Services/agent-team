@@ -419,10 +419,13 @@
 # approved plan, holds on the ledger for the PR at the reviewed head, read once the ci is logged
 # (merge_authority in bin/lib/ledger.jq, the derivation team-merge, team-state and team-sweep
 # read: the plan approved and not withdrawn, the PR's project not the team's own by own_project
-# in bin/lib/team.sh, or the team's own on a plan Daniel approved with the reviewer App on, the
-# default not withdrawn for the task, its project or every project, the task's branch logged, the
+# in bin/lib/team.sh, or the team's own with the reviewer App on, on a plan Daniel approved or one
+# the coordinator approved while Daniel's standing merge word, merge-delegated, stands, the default
+# not withdrawn for the task, its project or every project, the task's branch logged, the
 # review found no guarded area and no review of the task counted a security or real-data finding
-# or logged no counts); on a merge ask, each guarded area of the six bin/lib/guarded names and
+# or logged no counts, and no merge-word-refused of team-merge's default word names the head and
+# stands, so a PR team-merge refused for what the ledger cannot show is a merge ask from then on);
+# on a merge ask, each guarded area of the six bin/lib/guarded names and
 # each such review named, with ", so the default word does not hold" while the plan stands
 # approved on a project not the team's own, or the team's own with the reviewer App on; and at the
 # end of either, when team findings list --json holds a finding of the task, pending or kept, in a

@@ -811,8 +811,8 @@ retired_words='merge_with_plan|merge-preapprov|merge-standing|plan-time|standing
   grep -qF '`@<project>`' "$sop"
   grep -qF '`@own`' "$sop"
   # The texts the scripts print, as the SOP quotes them.
-  grep -qF '"(Daniel'"'"'s default word does not hold: ask them for the per-head word on the head <short head> with team ask, naming <url>)"' "$sop"
-  grep -qF '(Daniel'"'"'s default word does not hold: ask them for the per-head word on $on with team ask, naming $url)' "$REPO_ROOT/bin/team-merge"
+  grep -qF '"(Daniel'"'"'s default word does not hold: the refusal is logged, so <url> at <short head> joins the waiting list, which asks Daniel for the per-head word; ask nothing in the thread)"' "$sop"
+  grep -qF 'Daniel'"'"'s default word does not hold: the refusal is logged, so $on joins the waiting list, which asks Daniel for the per-head word; ask nothing in the thread' "$REPO_ROOT/bin/team-merge"
   grep -qF '"merge on the default word: run team-merge T<n> for ..."' "$sop"
   grep -qF '"merge on the default word: run team-merge \($merge) for \($facts)"' "$REPO_ROOT/bin/team-next"
   for line in 'default word covers it' 'default word withdrawn' 'default word does not cover it: '; do
@@ -826,7 +826,8 @@ retired_words='merge_with_plan|merge-preapprov|merge-standing|plan-time|standing
   grep -qF '"Default merge word withdrawn for <T<n>, project <name> or every project> since <ts> (Discord message <id>, <task>)"' "$sop"
   grep -qF '"Default merge word withdrawn for \(default_scope_text) since \(.ts) (Discord message \(.message | door_id), \(.task))"' "$REPO_ROOT/bin/lib/ledger.jq"
   grep -qF '"on the plan you approved, <link>" or "on the plan the coordinator approved at <ts>"' "$sop"
-  grep -qF 'on="the plan you approved, https://discord.com/channels/' "$REPO_ROOT/bin/team-merge"
+  grep -qF 'on="the plan you approved, $(message_link ' "$REPO_ROOT/bin/team-merge"
+  grep -qF ', under your standing merge word $(message_link ' "$REPO_ROOT/bin/team-merge"
   grep -qF 'the plan the coordinator approved at' "$REPO_ROOT/bin/team-merge"
   grep -qF "the team's own project merges unattended only behind the reviewer App's check, which is not set up" "$sop"
   grep -qF "the team's own project merges unattended only behind the reviewer App's check, which is not set up" "$REPO_ROOT/bin/lib/ledger.jq"

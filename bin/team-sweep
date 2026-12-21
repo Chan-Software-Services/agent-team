@@ -99,16 +99,19 @@
 #                  holds on the ledger (merge_authority in bin/lib/ledger.jq, the derivation
 #                  team-merge and team-state read too: the plan approved and not withdrawn, the
 #                  PR's project, its latest pr event's or else the task's opened one's, not the
-#                  team's own, by own_project in bin/lib/team.sh, or the team's own on a plan
-#                  Daniel approved with the reviewer App on, the default not withdrawn for the
+#                  team's own, by own_project in bin/lib/team.sh, or the team's own with the
+#                  reviewer App on, on a plan Daniel approved or one the coordinator approved
+#                  while Daniel's standing merge word stands (merge-delegated, not withdrawn by a
+#                  merge-delegation-withdrawn), the default not withdrawn for the
 #                  task, its project or every project by the latest merge-default-withdrawn or
 #                  merge-default-restored of any task covering it, the task's branch logged, and
 #                  the latest review of the latest head the task logged for the PR a pass that
 #                  found no guarded area, with no review of the task that counted a security or
-#                  real-data finding or left its counts out), with session null:
+#                  real-data finding or left its counts out, and no merge-word-refused of the
+#                  default word that names the head and stands), with session null:
 #                  "awaiting the merge of <those PRs' URLs> on the default word, the approved
-#                  plan, with no ask open; next: run team-merge T<n>; on a refusal, ask Daniel for
-#                  the per-head word with team ask", and no other finding of the task's but a
+#                  plan, with no ask open; next: run team-merge T<n>; on a refusal, the PR joins
+#                  the waiting list", and no other finding of the task's but a
 #                  waiting-input for a dialog open. GitHub,
 #                  Discord and the plan's files are not read: team-merge says when a changed path
 #                  is guarded or outside the plan's scope, the plan changed since its approval, or

@@ -537,7 +537,7 @@ null'
   # The coordinator's approval and a passing review: the default word holds, its facts what team-merge checks.
   assert_equal "$(printf '%s\n' "$coordinator" "$pass" | authority_of false '.word, .words[1].facts')" \
     'default
-{"by":"coordinator","ts":"2026-11-01T00:02:00Z","legacy":false,"plan":{"tasks/T1/plan.md":"cd34"},"scope":["src/"],"branch":"feat/T1-x","restored":null,"withdrawn":null}'
+{"by":"coordinator","ts":"2026-11-01T00:02:00Z","legacy":false,"plan":{"tasks/T1/plan.md":"cd34"},"scope":["src/"],"branch":"feat/T1-x","restored":null,"withdrawn":null,"delegation":null}'
   # Daniel's approval names the ask it answers, as logged before it.
   assert_equal "$(printf '%s\n' "$asked" "$daniel" "$pass" | authority_of false '.words[1].facts | [.by, .ask, .message, .asked.ts]')" \
     '["Daniel","plan",{"door":"discord","id":"1563"},"2026-11-01T00:02:00Z"]'
@@ -567,7 +567,7 @@ merge-approved names the head 0fedcba, which no pr event of https://github.com/o
     'default
 []'
   assert_equal "$(printf '%s\n' "$coordinator" | authority_of '{"own": true, "app": 123456}' '.words[1].reasons[]')" \
-    "the team's own project merges unattended only on a plan Daniel approved, and the coordinator approved T1's at 2026-11-01T00:02:00Z: ask Daniel to approve it
+    "the team's own project merges unattended on a plan the coordinator approved only under Daniel's standing merge word, which is not given: ask Daniel to approve T1's plan, or for the per-head word
 no review of the head a1b2c3d is logged, so no reviewer has passed it"
   assert_equal "$(printf '%s\n' '{"event": "plan-approved", "by": "Daniel"}' "$pass" | authority_of '{"own": true, "app": 123456}' '.words[1].reasons[]')" \
     "the team's own project merges unattended only on a plan Daniel approved, and T1's approval at 2026-11-01T00:02:00Z is a legacy one, logged with no plan: ask Daniel to approve it"

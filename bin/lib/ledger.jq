@@ -301,6 +301,37 @@ def pr_heads($url):
 # $head may be sent.
 def head_logged($url; $head): first(pr_heads($url)[] | select(same_head(.head; $head))) // null;
 
+# The milliseconds since the epoch a Discord id (a snowflake) was made at: its bits above the low 22,
+# counted from 2015-01-01.
+def snowflake_ms: (tonumber / 4194304 | floor) + 1420070400000;
+
+# The lists Daniel may be reading when a word of theirs at $at_ms (milliseconds, from the id of their
+# message) names $url at $head, by number $number (null for a word with no item): over the ledger's
+# events, the latest inbox-posted (any place) posted at least 15 minutes before the word, if any, and
+# each one posted after it and before the word, each {id, ms, ts, numbered, shows} in time order, the
+# id and time those of the list's first message (a snowflake's time, so no clock of the team's enters).
+# numbered: the list numbers an item $number (true of every list for a word with no item); shows: the
+# list has the PR's merge item (request/pr/<url>) with a line naming the head, "at <head7>", under
+# $number, or at any number for a word with no item. A list whose numbered is false is not one the
+# number could have meant.
+def list_shown($url; $head; $number; $at_ms):
+  ($url | canonical_url | rtrimstr("/")) as $url
+  | ($head | ascii_downcase | .[0:7]) as $head7
+  | ([.[] | select(.event == "inbox-posted")
+      | ((.messages // [])[0] | door_id | tostring) as $id
+      | select($id | test("^[1-9][0-9]{0,18}$"))
+      | {id: $id, ms: ($id | snowflake_ms), items: (.items // [])}
+      | select(.ms < $at_ms)] | sort_by(.ms)) as $posts
+  | ([$posts[] | select(.ms <= $at_ms - 900000)] | last) as $old
+  | [$posts[] | select($old == null or .ms >= $old.ms)
+      | .items as $items
+      | {id, ms, ts: (.ms / 1000 | floor | todate),
+         numbered: ($number == null or any($items[]; .number == $number)),
+         shows: any($items[]; ($number == null or .number == $number)
+           and ((.item // "") | ltrimstr("request/pr/") | canonical_url | rtrimstr("/")) == $url
+           and ((.item // "") | startswith("request/pr/"))
+           and ((.line // "") | contains("at \($head7) ")))}];
+
 # Whether this event, logged after the ask $ask (an asked event, or the fold's record of one),
 # settles it: the answered with its id, or for history a merge-preapproved with it (a kind retired
 # by T276), or, for an ask with no script, a merge-approved whose url (a trailing slash aside) the
@@ -1331,7 +1362,7 @@ def task_projects:
 # project), and no task with each project a scope or a task names, and with none.
 def default_prs($extra; $projects):
   ([.[], $extra[] | select(.scope == "task") | .task] | unique) as $tasks
-  | ([(.[], $extra[] | .scope | select(. != "task" and . != "all")), ($tasks[] | $projects[.] // [] | .[])] | unique + [""]) as $names
+  | ([(.[], $extra[] | .scope | strings | select(. != "task" and . != "all")), ($tasks[] | $projects[.] // [] | .[])] | unique + [""]) as $names
   | [($tasks[] | . as $t | ($projects[$t] // [] | if . == [] then [""] else . end) | .[] | {task: $t, project: .}),
      ($names[] | {task: "", project: .})];
 
@@ -1356,23 +1387,29 @@ def default_withdrawals($projects):
      | select(.event == "merge-default-withdrawn")]
   | unique_by(.i) | map(del(.i));
 
-# The ledger's merge-default-withdrawn and merge-default-restored events, over every ledger event
-# as an array, in ledger order, each giving back with thread, the id of the latest conversation of
-# the task it was logged under (a string, or null), where its message may be read back: merge_authority's
-# $withdrawals.
+# The ledger's merge-default-withdrawn, merge-default-restored, merge-delegated,
+# merge-delegation-withdrawn and merge-breaker-tripped events, over every ledger event as an array,
+# in ledger order, each giving back with thread, the id of the latest conversation of the task it
+# was logged under (a string, or null), where its message may be read back: merge_authority's
+# $withdrawals, which default_cover and default_withdrawals read for the default word's two kinds
+# alone, delegation for Daniel's standing word, and default_refusal for the clearing of a refusal.
 def default_events:
   . as $all
-  | [$all[] | select(.event == "merge-default-withdrawn" or .event == "merge-default-restored")
+  | [$all[] | select(.event | IN("merge-default-withdrawn", "merge-default-restored", "merge-delegated", "merge-delegation-withdrawn", "merge-breaker-tripped"))
      | if .event == "merge-default-restored" then
          .task as $t | .thread = ([$all[] | select(.task == $t and .event == "conversation") | .conversation | door_id | tostring] | last)
        else . end];
+
+# The latest merge-delegated or merge-delegation-withdrawn of the events, or null: the word as it
+# last stood or was withdrawn, whose withdrawal merge_authority names in its reason.
+def delegation_last:
+  [.[] | select(.event == "merge-delegated" or .event == "merge-delegation-withdrawn")] | last;
 
 # Daniel's standing merge word, the latest merge-delegated or merge-delegation-withdrawn of the
 # events (an array of the whole ledger's, or the events default_events and its callers gather), when
 # that is a merge-delegated, else null: a second merge-delegated after a withdrawal gives it again.
 def delegation:
-  [.[] | select(.event == "merge-delegated" or .event == "merge-delegation-withdrawn")] | last
-  | if . != null and .event == "merge-delegated" then . else null end;
+  delegation_last | if . != null and .event == "merge-delegated" then . else null end;
 
 # Whether the repo, <owner>/<name>, is one of $listed, the list's repositories each at the end of
 # its moves (as review_app_repos in team.sh prints them, or own_bar and own_projects make them of
@@ -1810,6 +1847,25 @@ def unattended_review_reasons($head):
          | "\($review)counted \(join(" and ")): such a finding on the task, even fixed, comes back to Daniel"
        end);
 
+# The merge-word-refused of the PR $url with word "default" that still stands for the head $head, over
+# the task's events: the latest of the PR names $head (same_head), and no event that records its
+# cause fixed was logged after it: a plan-approved or branch-renamed of the task (later in the
+# events), a merge-delegated or a merge-default-restored covering the PR (default_covers, in
+# $withdrawals, default_events', whose events are told apart by their ts, strictly later, since the
+# ledger's order holds only within a task), or null. A cause the ledger cannot show (the short list,
+# a proof audit, the App's pin) ends with a new head, which names another head.
+def default_refusal($url; $head; $project; $withdrawals):
+  . as $events
+  | (first($events[] | .task | strings) // "") as $task
+  | ([to_entries[] | .value + {i: .key}
+      | select(.event == "merge-word-refused" and (.word // "default") == "default" and (.url | strings | rtrimstr("/")) == $url)]
+     | last) as $refused
+  | if $refused == null or ($refused.head | same_head(.; $head) | not) then null
+    elif any($events[$refused.i + 1:][]; .event == "plan-approved" or .event == "branch-renamed") then null
+    elif any($withdrawals[]; .ts > $refused.ts
+          and (.event == "merge-delegated" or (.event == "merge-default-restored" and default_covers($task; $project)))) then null
+    else $refused end;
+
 # The words PR $url of $project at the head $head may merge on, from the task's events (as an
 # array) alone, every reader's one derivation of them: {words, word}, words the per-head word and
 # then the default word, in the order team-merge tries them, each {word: "head" or "default",
@@ -1830,14 +1886,19 @@ def unattended_review_reasons($head):
 # The default word, the approved plan, applies while plan_approval is approved; its reasons: no
 # approval, or one withdrawn; on the team's own project with the App off, the one reason that it
 # merges unattended only behind the reviewer App's check, which is not set up; else, on the team's
-# own project, that the approval is not Daniel's (the coordinator's, or a legacy one), and on
+# own project, that the approval is a legacy one, or the coordinator's while Daniel's standing merge
+# word does not stand (delegation over $withdrawals; never given, or withdrawn, naming when and in
+# which message), and on
 # every project that the default is withdrawn for the task, $project or every project (the latest
 # of $withdrawals covering the PR, default_cover, is a withdrawal), that the task logged no branch
-# for $project, and
-# unattended_review_reasons($head). Its facts, null unless it applies: the approval's by, ts,
+# for $project, unattended_review_reasons($head), and last that team-merge refused the default
+# word for $head and the refusal stands (default_refusal). Its facts, null unless it applies: the
+# approval's by, ts,
 # legacy, plan and scope, branch (task_branch), restored (that latest event when it is a giving
 # back, whose message team-merge reads back, else null), withdrawn (that latest event when it is a
-# withdrawal, else null), and for Daniel's approval its ask,
+# withdrawal, else null), delegation (the standing merge-delegated when the approval is the
+# coordinator's on the team's own project and the word stands, whose message team-merge reads back,
+# else null), and for Daniel's approval its ask,
 # message and asked (the latest asked of that id before the approval, or null).
 # A word holds on the ledger when it applies with no reason; team-merge checks what the ledger
 # cannot show (Discord, git, the plan's files and GitHub's) before it merges on one.
@@ -1860,6 +1921,10 @@ def merge_authority($url; $head; $project; $own; $withdrawals):
   | plan_approval as $plan
   | ([to_entries[] | select(.value.event == "plan-approved")] | last | .key) as $at
   | ($withdrawals | default_cover(first($events[] | .task | strings) // ""; $project)) as $cover
+  | ($withdrawals | delegation_last) as $standing_last
+  | (if $standing_last != null and $standing_last.event == "merge-delegation-withdrawn" then $standing_last else null end) as $standing
+  | (if ($own | own_bar_own) and $plan.state == "approved" and $plan.by != "Daniel" and ($plan.legacy | not)
+        and $own.app != null then $withdrawals | delegation else null end) as $delegated
   | {word: "default", applies: ($plan.state == "approved"),
      reasons: (if $plan == null then ["\($task) has no approved plan: no plan-approved is logged"]
                elif $plan.state == "withdrawn" then
@@ -1868,20 +1933,28 @@ def merge_authority($url; $head; $project; $own; $withdrawals):
                  ["\($task)'s plan approval, Discord message \($plan.message | door_id), is a word the re-check \($events | word_unstood("plan-approved/\($task)/\($plan.message | door_id)")): ask Daniel to approve the plan again"]
                elif ($own | own_bar_own) and $own.app == null then
                  ["the team's own project merges unattended only behind the reviewer App's check, which is not set up"]
-               else [(select($own | own_bar_own) | "the team's own project merges unattended only on a plan Daniel approved, and "
-                       + if $plan.legacy then "\($task)'s approval at \($plan.ts) is a legacy one, logged with no plan: ask Daniel to approve it"
-                         elif $plan.by != "Daniel" then "the coordinator approved \($task)'s at \($plan.ts): ask Daniel to approve it"
+               else [(select($own | own_bar_own)
+                       | if $plan.legacy then
+                           "the team's own project merges unattended only on a plan Daniel approved, and \($task)'s approval at \($plan.ts) is a legacy one, logged with no plan: ask Daniel to approve it"
+                         elif $plan.by != "Daniel" and $delegated == null then
+                           "the team's own project merges unattended on a plan the coordinator approved only under Daniel's standing merge word, which "
+                           + (if $standing == null then "is not given"
+                              else "Daniel withdrew at \($standing.ts) in Discord message \($standing.message | door_id)" end)
+                           + ": ask Daniel to approve \($task)'s plan, or for the per-head word"
                          else empty end),
                      ($cover | select(.event == "merge-default-withdrawn")
                        | "the default word was withdrawn for \(default_scope_text) at \(.ts) in Discord message \(.message | door_id), and not given back since"),
                      (task_branch($project) | select(. == null)
                        | "\($task) logged no branch for \($project): no opened, worktree-added or branch-renamed event of it"),
-                     unattended_review_reasons($head)] end),
+                     unattended_review_reasons($head),
+                     ($events | default_refusal($url; $head; $project; $withdrawals) | select(. != null)
+                       | "team-merge refused the default word at \(.head[:7]) at \(.ts): \(.reasons | join("; ")): ask Daniel for the per-head word")] end),
      facts: (if $plan.state != "approved" then null
              else {by: $plan.by, ts: $plan.ts, legacy: $plan.legacy, plan: $plan.plan, scope: $plan.scope,
                    branch: task_branch($project),
                    restored: (if $cover.event == "merge-default-restored" then $cover else null end),
-                   withdrawn: (if $cover.event == "merge-default-withdrawn" then $cover else null end)}
+                   withdrawn: (if $cover.event == "merge-default-withdrawn" then $cover else null end),
+                   delegation: $delegated}
                + if $plan.by == "Daniel" then
                    {ask: $plan.ask, message: $plan.message, asked: ($events[:$at] | latest_asked($plan.ask)),
                     unstood: (if ($plan.word // "logged") == "logged" then null
@@ -2141,7 +2214,7 @@ def merge_due_finding($withdrawals; $sessions; $own; $landing):
       | finding($task; "merge-due"; null; null;
           "awaiting the merge of \($due | join(", ")) on the default word, the approved plan, with no ask open"
             + ($behind | map("; the merge queue dropped \(.url) at \(.since)") | add // "");
-          "\(merge_due_step($due; [$behind[].url])); on a refusal, ask Daniel for the per-head word with team ask")
+          "\(merge_due_step($due; [$behind[].url])); on a refusal, the PR joins the waiting list")
     else empty end;
 
 # The queued events among $lines, lines of the ledger as one text, one {task, url, since} each:
@@ -2850,7 +2923,7 @@ def snapshot_denials:
 # (null when $level is {error}), $production as production, the open tasks' denials of the last
 # day (snapshot_denials) as denials, and $queue (team queue list --json's object, {error}, or null
 # with no proposal) as queue, less its findings.
-def snapshot($tasks; $states; $level; $withdrawn; $sessions; $prs; $items; $production; $waiting; $queue):
+def snapshot($tasks; $states; $level; $withdrawn; $delegated; $sessions; $prs; $items; $production; $waiting; $queue):
   team_sessions($tasks; $sessions) as $team
   | ($tasks | awaiting_resume) as $stowed
   | {schema: "team-snapshot/1",
@@ -2859,6 +2932,7 @@ def snapshot($tasks; $states; $level; $withdrawn; $sessions; $prs; $items; $prod
      awaiting_resume: $stowed,
      resources: resources_line($level; $stowed),
      default_withdrawn: $withdrawn,
+     merge_delegated: $delegated,
      production: $production,
      denials: ($tasks | snapshot_denials),
      sessions: [$team[] | select(.task_state == "open") | del(.task_state)],
@@ -2892,7 +2966,8 @@ def checks_waits_to_arm:
 # last on its line). After the open tasks, one line per checks wait to arm (checks_waits_to_arm):
 # "Checks waits to arm unless running: team-next T<n> --ci (<url> at <short>, since <ts>)", none
 # when there is none. After the resources line, one line per withdrawal of the default merge word
-# that stands. The Production line, after them, is teamd's status line (team uptime), or "Production
+# that stands, then, while Daniel's standing merge word stands, "Standing merge word for the team's own
+# project since <ts> (Discord message <id>, <the task it was logged under>)". The Production line, after them, is teamd's status line (team uptime), or "Production
 # unreadable: <error>", and there is none when no project has a check. The denials line follows it,
 # "Denials gone past in the last day: <n>: T<n> <role> <what>: <why>; ...", cut at 200 columns, and
 # there is none with no denial; each newline in it is a space. The queue's line ends it, cut at
@@ -2909,6 +2984,8 @@ def snapshot_text:
   (.resources // "Resources unreadable: \(.level.error // "team-level said nothing")" | clip(200)),
   ((.default_withdrawn // [])[]
    | "Default merge word withdrawn for \(default_scope_text) since \(.ts) (Discord message \(.message | door_id), \(.task))" | clip(120)),
+  (.merge_delegated | select(. != null)
+   | "Standing merge word for the team's own project since \(.ts) (Discord message \(.message | door_id), \(.task))" | clip(120)),
   (.production // {}
    | if .line | type == "string" then .line | clip(200)
      elif .error != null then "Production unreadable: \(.error)" | clip(200)

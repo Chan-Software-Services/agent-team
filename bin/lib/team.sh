@@ -2695,13 +2695,14 @@ review_app_api() {
   printf 'header = "Authorization: Bearer %s"\n' "$3" | curl "${args[@]}" "https://api.github.com/$2"
 }
 
-# The ledger's merge-default-withdrawn and merge-default-restored events, every task's, as one JSON
-# array (default_events in bin/lib/ledger.jq: each giving back with the thread of the task it was
-# logged under), merge_authority's $withdrawals; the whole ledger is read only once a line names
-# either kind: default_events_json
+# The ledger's merge-default-withdrawn, merge-default-restored, merge-delegated,
+# merge-delegation-withdrawn and merge-breaker-tripped events, every task's, as one JSON array
+# (default_events in bin/lib/ledger.jq: each giving back with the thread of the task it was logged
+# under), merge_authority's $withdrawals; the whole ledger is read only once a line names one of
+# the kinds: default_events_json
 default_events_json() {
   local ledger=$TEAM_HOME/ledger.jsonl
-  if [[ ! -e $ledger ]] || ! grep -qF merge-default- "$ledger"; then
+  if [[ ! -e $ledger ]] || ! grep -qE 'merge-(default-|delegat|breaker-)' "$ledger"; then
     echo '[]'
     return
   fi

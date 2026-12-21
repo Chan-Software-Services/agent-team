@@ -45,7 +45,16 @@
 # pr events, and the reviews since, logged that begins with them, refusing none ("no logged head of <url>
 # begins with <prefix>") and several ("<prefix> names more than one logged head of <url>: give
 # more characters"); item=<n>, the waiting list's number Daniel's message answered by in #coordinator, is
-# logged as a number and refused unless it is a whole number from 1 to 999; so is an asked with a script or a
+# logged as a number and refused unless it is a whole number from 1 to 999; a merge-approved whose
+# message was sent in #coordinator is held to the lists Daniel may have been reading (list_shown in
+# bin/lib/ledger.jq, over the Discord ids' times, no clock of the team's): the latest inbox-posted
+# at least 15 minutes before the message and each one posted after it and before it; with
+# item=<n> it is logged only when every one of those lists that numbers an item <n> shows the PR's
+# merge item there at the word's head, and at least one does, and with no item only when each
+# shows the PR at the head at any number, else it is refused ("item <n> is not <url> at <head7> in
+# every list Daniel may have been reading that numbers it at Discord message <id> (<the lists'
+# times>): ask again, it stays on the list", or "no list was posted before Discord message <id>");
+# a word in the task's thread is not held to the lists, and item is refused on it. Also refused is an asked with a script or a
 # sha256, which only team ask --script logs, with the question that names both; so is an
 # answered that names a message, whatever its value, since only team answer logs one,
 # having read the message and checked it is Daniel's (an answered with no message, given at the
@@ -423,6 +432,51 @@ if [[ $event == merge-approved && -n ${seen[url]:-} ]]; then
     ((sent >= $(date -ud "${logged% *}" +%s))) ||
       die "Discord message $message was sent at $(date -ud "@$sent" +%FT%TZ), before the ${logged#* } event that first logged head ${seen[head]} at ${logged% *}, so it is not Daniel's word on that head"
   fi
+fi
+
+# Daniel sees a head in #coordinator only through a list the waiting list's merge items were posted
+# in, and may be reading an older list when a newer one arrives, so a word of theirs there is held to
+# the lists they may be reading (list_shown in bin/lib/ledger.jq, over the ids' times): the latest
+# inbox-posted at least 15 minutes before the message, and each one posted after it and before the
+# message. A word with item=<n> is logged only when every one of those lists that numbers an item <n>
+# shows the PR's merge item there at the word's head, and at least one does; one with no item only
+# when each shows it at the head at any number. A word in the task's thread is not held to the lists,
+# and refuses item, which names a number of the list in #coordinator. The channel is read back from
+# the message through the door (team word read), which refuses what is not Daniel's word: that
+# refusal is left to team word log, and a door that cannot be reached refuses the line here.
+if [[ $event == merge-approved && -n ${seen[url]:-} && ${seen[message]:-} =~ ^[1-9][0-9]{0,18}$ ]]; then
+  message=${seen[message]}
+  status=0
+  read_back=$(daniel_message "$message" merge "$task") || status=$?
+  case $status in
+    0)
+      if [[ $(jq -r '.channel | tostring' <<<"$read_back") != "$COORDINATOR_CHANNEL" ]]; then
+        [[ -z ${seen[item]:-} ]] ||
+          die "item names a number of the list in #coordinator, and this word came in a task's thread"
+      else
+        at_ms=$(((10#$message >> 22) + 1420070400000))
+        lists=$(ledger_jq '[inputs | fromjson? | objects] | list_shown($url; $head; $number; $at_ms)' -nRc \
+          --arg url "${seen[url]}" --arg head "${seen[head]}" --argjson at_ms "$at_ms" \
+          --argjson number "${seen[item]:-null}" <"$TEAM_HOME/ledger.jsonl") || die "the lists Daniel may have been reading could not be read"
+        head7=${seen[head]:0:7}
+        head7=${head7,,}
+        what="${seen[url]} at $head7"
+        [[ -z ${seen[item]:-} ]] || what="item ${seen[item]} is not $what"
+        if [[ $lists == '[]' ]]; then
+          die "no list was posted before Discord message $message: ask again once one is"
+        fi
+        refusal=$(jq -r --arg what "$what" --arg item "${seen[item]:-}" --arg message "$message" '
+          (map(select(.numbered))) as $meant
+          | if ($item != "" and $meant == []) or any($meant[]; .shows | not) then
+              (if $item != "" then $what else "\($what) is not" end) + " in every list Daniel may have been reading"
+              + (if $item != "" then " that numbers it" else "" end) + " at Discord message \($message) (\(map(.ts) | join(", "))): ask again, it stays on the list"
+            else empty end' <<<"$lists")
+        [[ -z $refusal ]] || die "$refusal"
+      fi
+      ;;
+    1) ;;
+    *) die "Discord message $message could not be read through the door, so the lists Daniel may have been reading cannot be told: try again once it can" ;;
+  esac
 fi
 
 # A plan approval says who approved which plan: Daniel, answering an ask the task logged in a

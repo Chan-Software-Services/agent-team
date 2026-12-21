@@ -212,17 +212,22 @@ approved_by() {
 }
 
 # Run team-merge expecting a refusal: exit 1, stderr naming every reason given, gh pr merge never
-# called and nothing appended to the ledger.
-# shellcheck disable=SC2154 # bats' run sets output and stderr
+# called and nothing appended to the ledger but what a refusal of the default word logs
+# (ledger_but_refusals), whose merge-word-refused lines it keeps in $refusals and takes out.
+# shellcheck disable=SC2154,SC2034 # bats' run sets output and stderr; the tests read refusals
 refused() {
   local before reason
-  before=$(cat "$TEAM_HOME/ledger.jsonl")
+  before=$(ledger_but_refusals)
   run_bin -1 --separate-stderr team-merge T14
   assert_equal "$output" ""
   assert_contains "$stderr" "team-merge: T14 cannot merge PR #5, so nothing changed:"
   for reason in "$@"; do assert_contains "$stderr" "  $reason"; done
   no_merge_call
-  assert_equal "$(cat "$TEAM_HOME/ledger.jsonl")" "$before"
+  assert_equal "$(ledger_but_refusals)" "$before"
+  # The refusals this run logged, kept in $refusals, and dropped, so a refusal that follows on the
+  # same head is as the first was (the ledger shows a standing refusal as a reason of its own).
+  refusals=$(word_refusals)
+  jq -c 'select(.event != "merge-word-refused")' "$TEAM_HOME/ledger.jsonl" >"$TEAM_HOME/l" && mv "$TEAM_HOME/l" "$TEAM_HOME/ledger.jsonl"
 }
 
 no_merge_call() {
@@ -518,9 +523,31 @@ passed() {
     findings: {blocking: 0, correctness: 0, security: 0, \"real-data\": 0, \"note-change\": 0, \"note-before\": 0}, guarded: []}"
 }
 
-# The line a refusal on the default word ends with.
+# The line a refusal on the default word ends with: ask_per_head [<kind>], kind logged (the default,
+# a refusal only team-merge could see, which it logged as merge-word-refused), ledger (a reason the
+# ledger shows, which every reader already asks for), unlogged (the append failed) or untold (every
+# reason of the default word cannot be told now).
 ask_per_head() {
-  echo "(Daniel's default word does not hold: ask them for the per-head word on the head ${head:0:7} with team ask, naming https://github.com/owner/proj/pull/5)"
+  case ${1:-logged} in
+    logged) echo "(Daniel's default word does not hold: the refusal is logged, so https://github.com/owner/proj/pull/5 at ${head:0:7} joins the waiting list, which asks Daniel for the per-head word; ask nothing in the thread)" ;;
+    ledger) echo "(Daniel's default word does not hold: the ledger says so, so https://github.com/owner/proj/pull/5 at ${head:0:7} is on the waiting list, which asks Daniel for the per-head word; ask nothing in the thread)" ;;
+    holds) echo "(Daniel's default word does not hold: a run without --holds logs the refusal, so https://github.com/owner/proj/pull/5 at ${head:0:7} joins the waiting list, which asks Daniel for the per-head word; ask nothing in the thread)" ;;
+    unlogged) echo "(Daniel's default word does not hold, and its refusal was not logged (" ;;
+    untold) echo "(whether Daniel's default word holds cannot be told now: run team-merge T14 again once it can; ask nothing)" ;;
+  esac
+}
+
+# The refusals team-merge logged, as merge-word-refused lines without their ts, one per line:
+# word_refusals
+word_refusals() {
+  jq -c 'select(.event == "merge-word-refused") | del(.ts, .v, .prev)' "$TEAM_HOME/ledger.jsonl"
+}
+
+# The ledger without the lines a refusal of the default word logs (merge-word-refused, and
+# merge-delegation-withdrawn with a reason, which only team-merge writes): the lines a refusal
+# leaves no other trace in.
+ledger_but_refusals() {
+  jq -c 'select(.event != "merge-word-refused" and (.event != "merge-delegation-withdrawn" or .reason == null))' "$TEAM_HOME/ledger.jsonl"
 }
 
 # The post after a default merge on the plan <on> ("the coordinator approved at <ts>", or for

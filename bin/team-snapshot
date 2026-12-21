@@ -21,7 +21,9 @@
 # or merge-default-restored, of any task, covering some PR; default_withdrawals in
 # bin/lib/ledger.jq), in ledger order: "Default merge word withdrawn for <the task, project
 # <name> or every project> since <ts> (Discord message <id>, <the task it was logged under>)", and
-# none while no withdrawal stands. The Production line follows them, team uptime --json's line
+# none while no withdrawal stands; then, while Daniel's standing merge word stands (merge-delegated,
+# with no merge-delegation-withdrawn after it), "Standing merge word for the team's own project since
+# <ts> (Discord message <id>, <the task it was logged under>)". The Production line follows them, team uptime --json's line
 # (teamd's last counts; it makes no request): "Production: all 2 checks up, last checked 14:05",
 # or each check not up, such as "Production: conventioner api down since 13:40: HTTP 503; 1 more
 # up, last checked 14:05", "Production unreadable: <error>" when team uptime fails, and no line
@@ -56,7 +58,8 @@
 # tasks stowed, waiting to resume, in task number order), resources (the resources line, null when
 # level is {error}), default_withdrawn (each withdrawal of the default merge word that stands, as
 # its merge-default-withdrawn event in version 2's names, as ledger_events reads it, in ledger
-# order), production (team uptime --json's object, its line null with no check, or {error}
+# order), merge_delegated (Daniel's standing merge word while it stands, its merge-delegated event
+# as ledger_events reads it, else null), production (team uptime --json's object, its line null with no check, or {error}
 # with the last line team uptime said when it fails), denials (the denials line's events, each {task, ts, role, what, why}, newest first),
 # sessions ({task, role, name, session, status, state, logged}, with ticket after role
 # for a ticket's builder, T<n>-builder-NN), strays (the same with
@@ -201,11 +204,13 @@ fi
 # The withdrawals of the default merge word that stand.
 ledger_jq 'ledger_events | task_projects as $projects | default_events | default_withdrawals($projects)' -nRc \
   "$ledger" >"$tmp/withdrawn"
-snapshot=$(ledger_jq '$sessions_f[0] as $sessions | snapshot($tasks[0]; $states[0]; $level[0]; $withdrawn[0]; $sessions; $prs[0]; $items[0]; $production[0];
+# Daniel's standing merge word, while it stands (the latest merge-delegated, no withdrawal after it), or null.
+ledger_jq 'ledger_events | default_events | delegation' -nRc "$ledger" >"$tmp/delegated"
+snapshot=$(ledger_jq '$sessions_f[0] as $sessions | snapshot($tasks[0]; $states[0]; $level[0]; $withdrawn[0]; $delegated[0]; $sessions; $prs[0]; $items[0]; $production[0];
     $waiting; $queue[0])' -nc --argjson waiting "$waiting" \
   --slurpfile tasks "$tmp/tasks" --slurpfile states "$tmp/states" --slurpfile production "$tmp/production" \
   --slurpfile queue "$tmp/queue" \
-  --slurpfile level "$tmp/level" --slurpfile withdrawn "$tmp/withdrawn" --slurpfile sessions_f <(printf '%s\n' "$LIVE_SESSIONS") \
+  --slurpfile level "$tmp/level" --slurpfile withdrawn "$tmp/withdrawn" --slurpfile delegated "$tmp/delegated" --slurpfile sessions_f <(printf '%s\n' "$LIVE_SESSIONS") \
   --slurpfile prs "$tmp/prs" --slurpfile items "$tmp/items")
 
 if [[ -n $json ]]; then
