@@ -199,6 +199,8 @@ pub struct ReviewVerdict {
     pub guarded: Vec<String>,
     #[serde(default)]
     pub widening: Vec<u32>,
+    #[serde(default)]
+    pub checks: Vec<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub memory: Option<String>,
 }

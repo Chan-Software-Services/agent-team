@@ -1786,6 +1786,13 @@
           },
           "default": []
         },
+        "checks": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "default": []
+        },
         "memory": {
           "type": [
             "string",
