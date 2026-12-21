@@ -6236,6 +6236,25 @@ briefs_without_gotchas() {
   done
 }
 
+# A builder, planner or reviewer refused with no allowed way named takes only a way of
+# sops/denials.md: each of their denial sections points at it, and the short list holds it, so a
+# change to what they may take comes back for Daniel's per-head word (T955).
+@test "the builder's, planner's and reviewer's denial sections name sops/denials.md, which has its four sections and is a guardrail" {
+  local role section patterns
+  for role in builder planner reviewer; do
+    section=$(awk '$0 == "## When something is denied" { on = 1; next } /^## / { on = 0 } on' "$REPO_ROOT/roles/$role.md")
+    [[ $section == *'`~/agent-team/sops/denials.md`'* ]] ||
+      { echo "roles/$role.md's denial section does not name sops/denials.md" >&2; return 1; }
+  done
+  assert_equal "$(grep -E '^##? ' "$REPO_ROOT/sops/denials.md")" "$(
+    printf '%s\n' "# SOP: a denial's standing ways" '## When a standing way applies' '## The ways' \
+      '## What it never covers' '## What you report'
+  )"
+  patterns=$(sed -n 's/^guardrails@own //p' "$REPO_ROOT/bin/lib/guarded")
+  grep -Eiqx -f <(printf '%s\n' "$patterns") <<<sops/denials.md ||
+    { echo "bin/lib/guarded holds no guardrails@own line for sops/denials.md" >&2; return 1; }
+}
+
 # The names team-janitor tmp may remove (bin/lib/tmp-leftovers): each line a maker, a project of
 # the registry fixture or bats, and an expression that begins with at least 6 literal characters
 # and holds no |, so no alternation widens it past that beginning, and none is a name another

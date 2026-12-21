@@ -36,4 +36,4 @@ Such a session reads it when a write is refused, by the kernel or by `command-gu
 - Your launch fetched the base, and a review's brief fetched the head it names when the worktree's repository lacked it, so your own `git fetch` is refused, and is no `blocked` report unless your brief needs a ref it lacks.
 - Run `git show` or `git log` with `--remerge-diff`, and `git merge-tree --write-tree`, as `~/agent-team/bin/lib/git-tmp-objects <the words after git>`: the objects they make go to a directory in your session's tmp, removed when it ends, not to the shared git directory your confinement refuses.
 - A refused write is a `blocked` report, never another way: no broker, no file another program reads, no other command.
-  The one exception is an allowed way a hook's refusal names, where your role's "When something is denied" lets you take it; a kernel refusal names none.
+  The exceptions are an allowed way a hook's refusal names, where your role's "When something is denied" lets you take it, and a planner's or reviewer's standing way of `sops/denials.md`; a kernel refusal has neither.

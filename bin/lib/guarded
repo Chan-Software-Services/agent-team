@@ -76,6 +76,7 @@ guardrails@own bin/lib/(team\.sh|guard\.sh|temp-files\.sh|platform\.sh|launch\.s
 guardrails@own bin/team-(next|catch-up|review-check|land)
 guardrails@own bin/team
 guardrails@own roles/.*
+guardrails@own sops/denials\.md
 guardrails@own (.*/)?(deny\.toml|rust-toolchain(\.toml)?|\.cargo/config(\.toml)?)
 guardrails@own bin/lib/teamd\.sh
 guardrails@own crates/[^/]+/src/.*
