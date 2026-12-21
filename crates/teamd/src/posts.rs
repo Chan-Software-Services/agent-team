@@ -101,7 +101,7 @@ async fn release_line(shared: &Arc<Shared>, request: &PostRequest) -> Result<Pos
         .map_err(|error| Error::from(TeamdReason::RuntimeFailed(error.to_string())))?;
     if !released {
         return Err(refused(
-            "a release line is posted only by the machine that just released the lease",
+            "a release line is posted only by the machine whose lease record says it released the lease",
         ));
     }
     lease_refusal(shared, ASSISTANT_POSTS).await?;

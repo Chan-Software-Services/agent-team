@@ -137,10 +137,10 @@ run_of() {
 
 @test "a release line is refused from a machine that did not just release the lease, and from one with no lease record" {
   run_bin -1 --separate-stderr team post --assistant --release --file "$BATS_TEST_TMPDIR/q.md"
-  assert_equal "$stderr" "a release line is posted only by the machine that just released the lease"
+  assert_equal "$stderr" "a release line is posted only by the machine whose lease record says it released the lease"
   hold_lease >/dev/null
   run_bin -1 --separate-stderr team post --assistant --release --file "$BATS_TEST_TMPDIR/q.md"
-  assert_equal "$stderr" "a release line is posted only by the machine that just released the lease"
+  assert_equal "$stderr" "a release line is posted only by the machine whose lease record says it released the lease"
   [[ ! -e $DISCORD_STUB_DIR/calls.jsonl ]]
 }
 

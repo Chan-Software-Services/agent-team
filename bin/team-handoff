@@ -47,9 +47,10 @@
 #                  --release): in the thread --thread <id> names, the Discord id of the thread
 #                  that asked for the restart, else in the channel, "assistant: posted the release
 #                  line". teamd, which still serves, posts it, with no ledger line, since the
-#                  ledger takes none once the lease is released; the handoff's progress records
-#                  it, so a run again posts it no second time. A post that fails is said ("team-handoff:
-#                  assistant post: <why>; the handoff goes on") and tried again by a run again.
+#                  ledger takes none once the lease is released; the handoff's progress records a
+#                  post that succeeded, so a run again after it posts it no second time. A post
+#                  that fails is said ("team-handoff: assistant post: <why>; the handoff goes
+#                  on") and tried again by a run again.
 #                  Then teamd service stop, "teamd: <its line>": teamd, which the release goes through,
 #                  stopped once the lease is released and checked stopped, so the next boot, or
 #                  team-resume, starts it on the current binary; on every run that gets here. One
@@ -365,8 +366,8 @@ else
 fi
 # 8. The release line first, once in #assistant, in the thread that asked when there is one: posted by teamd,
 # which still serves, as an unlogged post, since the ledger takes no line once the lease is released
-# (team post --assistant --release). A failed post is said, in one line, and the handoff goes on; its
-# record, which a run again reads, keeps it from being posted twice.
+# (team post --assistant --release). A failed post is said, in one line, and the handoff goes on; the
+# record of a post that succeeded, which a run again reads, keeps that post from being made twice.
 if [[ $posted != true ]]; then
   line_file=$(team_mktemp)
   printf '%s\n' "$message" >"$line_file"

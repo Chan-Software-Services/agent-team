@@ -643,7 +643,7 @@ fn a_release_line_is_refused_unless_this_machine_just_released_the_lease_and_no_
     let mut service = home.serve();
     let client = home.connect(&mut service);
     let before = home.text();
-    let words = "a release line is posted only by the machine that just released the lease";
+    let words = "a release line is posted only by the machine whose lease record says it released the lease";
 
     let no_record = client
         .post(&release_line(&line, Some("777")))

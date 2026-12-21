@@ -68,9 +68,9 @@
 # --open only those not answered, --to only those to that session; --json prints them as one list
 # of {id, kind, from, to, sent, answered (its time, or null), task (the answer's, else the
 # send's, or null)}; --channel prints instead the daniel_channel of the latest of those chosen that
-# names one, answered or not (the thread Daniel was talking in), or nothing when none does, for the
-# handoff skill's find of the thread that asked for a restart. It reads handoffs.jsonl alone and
-# never writes.
+# names one, answered or not (the channel or thread Daniel was talking in), or nothing when none
+# does, for the handoff skill's find of the thread that asked for a restart. It reads
+# handoffs.jsonl alone and never writes.
 #
 # thread, the assistant's alone, opens a public thread under #assistant, or from Daniel's message
 # <message id> there, named <title> cut at 100 characters, through team conversation open

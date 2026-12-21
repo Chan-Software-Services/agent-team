@@ -690,7 +690,9 @@ $WORKER_INSTRUCTIONS"
   asking=$(grep -E '^3\. \*\*Post\.\*\*' -A4 "$skill")
   grep -qF 'answered or not' <<<"$asking"
   grep -qF '`team-assistant list --to coordinator --channel`' <<<"$asking"
-  grep -qF 'a thread Daniel names or links in their own message in `#coordinator`' <<<"$asking"
+  grep -qF 'A thread Daniel names or links in their own message in `#coordinator` wins' <<<"$asking"
+  # A hand-off's thread is taken only when the hand-off is about this request, so an unrelated old thread is not.
+  grep -qF 'only when that hand-off (`team-assistant show H<n>`) is about this restart or handoff' <<<"$asking"
   grep -qF 'never one typed from memory' <<<"$asking"
   # The same-machine case and the sops that repeat the post name the second place.
   grep -qF 'has already posted the release line in `#assistant`' "$REPO_ROOT/sops/portability.md"
