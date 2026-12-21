@@ -14,14 +14,14 @@
 #
 # It provides:
 #   shell_file_shape <file>
-#                       succeeds when <file> is a shell file by the name or the first line, whatever its
-#                       directory.
-#   tests_source_paths  reads paths, NUL-terminated, relative to the repository's root, and writes those
-#                       under tests/ but tests/vendor/ and tests/fixtures/, NUL-terminated, whatever the
-#                       files are.
+#                       succeeds when <file> is a shell file by the name or the first line, whatever
+#                       its directory.
+#   tests_source_paths  reads paths, NUL-terminated, relative to the repository's root, and writes
+#                       those under tests/ but tests/vendor/ and tests/fixtures/, NUL-terminated,
+#                       whatever the files are.
 #   shell_files_among <root>
-#                       reads paths, NUL-terminated, relative to <root> and writes those that are shell
-#                       files by shell_file_shape, NUL-terminated, in the order read.
+#                       reads paths, NUL-terminated, relative to <root> and writes those that are
+#                       shell files by shell_file_shape, NUL-terminated, in the order read.
 # The tests' source files, then, are tests_source_paths | shell_files_among <root>.
 # shellcheck shell=bash
 

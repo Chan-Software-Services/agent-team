@@ -102,7 +102,8 @@
 #                      do (the heartbeat's gh api rate_limit reading); a write that cannot be made
 #                      is skipped.
 #   gh_limit_text <until> <resource> <kind>
-#                      the one wording of a limit, until in Daniel's zone (daniel_clock: " UTC" after it on the fallback).
+#                      the one wording of a limit, until in Daniel's zone (daniel_clock: " UTC"
+#                      after it on the fallback).
 #   gh_interval <base seconds> [<resource>...]
 #                      prints the seconds to wait before the next look: the greatest of <base>
 #                      and, for each resource (default core) whose budget.json reset is ahead,

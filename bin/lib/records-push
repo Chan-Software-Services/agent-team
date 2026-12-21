@@ -6,8 +6,8 @@
 #
 # Usage: records-push <noun> <does> <message> <path>...
 #   <noun>     what is not on origin yet when the push fails, as "the zone"
-#   <does>     what a fenced machine or one that lost the lease commits and pushes none of, as "commits
-#              and pushes no zone", in lease_refusal's words
+#   <does>     what a fenced machine or one that lost the lease commits and pushes none of, as
+#              "commits and pushes no zone", in lease_refusal's words
 #   <message>  the commit's message, as "chore: Daniel's zone Asia/Taipei"
 #   <path>     a record to commit, relative to the team home, repeatable (at least one)
 # When the records cannot reach origin now (GitHub unreachable while the team holds, a machine that

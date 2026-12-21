@@ -289,27 +289,27 @@
 # by hand, carried from an earlier launch or added as below, since
 # the list keeps MCP servers and production access per project, and a skills-only toolkit starts
 # neither of them, only adding skills and agents, whose frontmatters hold only the keys below.
-# Skills-only is read from the toolkit's own files at each launch (skills_only_toolkit
-# below), and holds exactly when its directory's entries are only .claude-plugin/, README.md,
-# agents/, skills/ and evals/, each optional and none a symbolic link (so no .mcp.json, .lsp.json,
-# hooks/, scripts/, commands/, bin/, settings.json or roles/, whose role files the launch appends
-# to the system prompt, below); .claude-plugin/ holds only plugin.json, an
-# object whose keys are only name, version, description and author; agents/ holds only *.md files
-# and skills/ only <name>/SKILL.md files, none a symbolic link; each of those files holds no NUL
-# byte and opens with a frontmatter, a first line of --- and then only spaces and tabs, with
-# nothing before it, which ends at a line of --- and then only spaces; every line between holds
-# only printable ASCII, a carriage return at its end aside, and each of them that is not blank, a comment or
-# indented opens with name, description, tools, model, omitClaudeMd or argument-hint and a colon,
-# the first of them not indented, and none has hooks or mcpServers before a colon or opens with ?
-# (a YAML explicit key), so a file this cannot read with certainty is a doubt; evals/, which no
-# session loads, may hold anything. No skill file holds an exclamation mark anywhere, since Claude
-# Code runs a command a skill's text writes with one, and looks for it after filling the skill's
-# arguments in; settings/worker.json's disableSkillShellExecution turns that off, so this is a
-# second layer. The toolkit's name, each skill directory's and each agent file's before its .md
-# hold only lowercase letters, digits and dashes, since Claude Code's text of a skill opens with
-# the skill directory's path, where a name could write such a command. A toolkit
-# that fails any of these is checked against the project's list like every other, so one that
-# gains a server, a hook or a script comes back under it on its own.
+# Skills-only is read from the toolkit's own files at each launch (skills_only_toolkit below), and
+# holds exactly when its directory's entries are only .claude-plugin/, README.md, agents/, skills/
+# and evals/, each optional and none a symbolic link (so no .mcp.json, .lsp.json, hooks/, scripts/,
+# commands/, bin/, settings.json or roles/, whose role files the launch appends to the system
+# prompt, below); .claude-plugin/ holds only plugin.json, an object whose keys are only name,
+# version, description and author; agents/ holds only *.md files and skills/ only <name>/SKILL.md
+# files, none a symbolic link; each of those files holds no NUL byte and opens with a frontmatter, a
+# first line of --- and then only spaces and tabs, with nothing before it, which ends at a line of
+# --- and then only spaces; every line between holds only printable ASCII, a carriage return at its
+# end aside, and each of them that is not blank, a comment or indented opens with name, description,
+# tools, model, omitClaudeMd or argument-hint and a colon, the first of them not indented, and none
+# has hooks or mcpServers before a colon or opens with ? (a YAML explicit key), so a file this
+# cannot read with certainty is a doubt; evals/, which no session loads, may hold anything. No
+# skill file holds an exclamation mark anywhere, since Claude Code runs a command a skill's text
+# writes with one, and looks for it after filling the skill's arguments in;
+# settings/worker.json's disableSkillShellExecution turns that off, so this is a second layer.
+# The toolkit's name, each skill directory's and each agent file's before its .md hold only
+# lowercase letters, digits and dashes, since Claude Code's text of a skill opens with the skill
+# directory's path, where a name could write such a command. A toolkit that fails any of these is
+# checked against the project's list like every other, so one that gains a server, a hook or a
+# script comes back under it on its own.
 # A builder's launch whose brief's template is builder-deliver, builder-round or builder-fix gets
 # the delivery toolkits, spec-review alone, added after any it was given, each once, and logs them
 # in its toolkits with the rest; a launch of any other template or role adds none.
@@ -1151,7 +1151,8 @@ jq -s -L "$TEAM_LIB" --arg code "$code" --arg task "$task" --arg taskdir "$taskd
 
 # MCP servers come from the chosen toolkits, and the team's own below; a toolkit's
 # mcp-roles.json names the roles a server of its starts for ({"<server>": ["builder", ...]}), and
-# a server it does not name starts for every role. An ops launch's servers are each given AGENT_TEAM_ROLE=ops in their own
+# a server it does not name starts for every role. An ops launch's servers are each given
+# AGENT_TEAM_ROLE=ops in their own
 # environment, which the 1Password read they share (servers/op-secret.mjs) refuses to run without.
 mcp=$taskdir/mcp.$stem.json
 plugin_args=()

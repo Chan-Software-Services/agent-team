@@ -10,14 +10,14 @@ out unless a shell may read it, then each string a shell, eval, env -S and find 
 what is piped into a shell, a part of its own, so a quote one leaves open hides no other, then the
 parts of each script the command writes to a file and runs, by a heredoc, a here-string, echo or
 printf, as its header says), each heredoc a part still opens blanked (blank_heredocs) so that
-every line of it is code, and walks each simple
-command each part runs, then each one the command's own text runs (its heredocs'
-bodies left out as Bash reads them, so a substitution a body leaves open in the code text hides
-no line after it), as command_text.commands yields them: past the wrappers env, nohup, command,
-builtin, exec, time, nice, ionice, stdbuf, timeout, setsid, sudo, doas, xargs, parallel, watch
-and flock with its file, their options and env's assignments, into the substitutions in
-arithmetic, and into the strings a shell's -c, eval, trap's action, su's and script's -c, env -S,
-flock -c, watch and parallel, and find -exec run, a shell's script file and what source or .
+every line of it is code, and walks each simple command each part runs, then each one the
+command's own text runs (its heredocs' bodies left out as Bash reads them, so a substitution a
+body leaves open in the code text hides no line after it), as command_text.commands yields them:
+past the wrappers env, nohup, command, builtin, exec, time, nice, ionice, stdbuf, timeout, setsid,
+sudo, doas, xargs, parallel, watch and flock with its file, their options and env's assignments,
+into the substitutions in arithmetic, and into the strings a shell's -c, eval, trap's action, su's
+and script's -c, env -S, flock -c, watch and parallel, and find -exec run, a shell's script file
+and what source or .
 reads among them, by its name.
 For each row of the table in order, the first refusal ends the walk: a call row (redirection-unread
 and decode-unread) is asked once for the whole call, given its context, even when the walk yields no
@@ -128,9 +128,10 @@ The rows, in order:
     create or gh api naming user/repos>); that script's own gh repo create runs inside it, where no
     hook sees it, and the coordinator, which command-guard does not run on, holds the same patterns
     by its deny rules, but for gh-axi api's. Not seen: a call that builds gh or the pattern from
-    parts at run time (a variable, a command substitution's output), a query read from a file or --input's body, a gh alias or
-    extension that makes one (the assistant's and a topic's github-write rows refuse those as
-    unknown groups), and curl or wget to GitHub's API, which the upload row reads.
+    parts at run time (a variable, a command substitution's output), a query read from a file or
+    --input's body, a gh alias or extension that makes one (the assistant's and a topic's
+    github-write rows refuse those as unknown groups), and curl or wget to GitHub's API, which the
+    upload row reads.
   assistant-acts, for the assistant alone (AGENT_TEAM_ROLE assistant): the coordinator's acts, which
     its deny rules held by any call naming the script until this row (but team-quota usage, the
     heartbeat's usage reading, which no deny rule held): team-checkpoint, team-handoff,
@@ -194,9 +195,9 @@ The rows, in order:
     topic, planner or reviewer session alone, whose shell the kernel write-confines: a call asking
     a broker outside that confinement to write the host (systemd-run, systemctl's start and
     unit-file writes, a D-Bus call naming systemd, a docker run, create or compose run mounting a
-    host path, a docker volume create binding one, a docker cp to one), before docker-run so a host mount is refused as a broker's
-    write. Reason: a broker outside this session's confinement would write the host for it (<the
-    form>); it names no allowed way.
+    host path, a docker volume create binding one, a docker cp to one), before docker-run so a host
+    mount is refused as a broker's write. Reason: a broker outside this session's confinement would
+    write the host for it (<the form>); it names no allowed way.
   docker-run, for a planner, builder, reviewer or topic session alone (a gate agent, the assistant
     and an ops session pass): docker, past its global options (-H, --host, -c, --context, --config,
     -l, --log-level and the --tls options with a value, joined or next; -D, --debug, --tls and

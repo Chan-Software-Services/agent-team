@@ -43,7 +43,8 @@ def task_branch_task:
 # worktree on a task's branch, or a ticket branch of it, whose task has no closed event and no
 # open worktree of that project and ticket (null for a task's branch), as half open, by task
 # number, then project. The program reads the ledger as bin/lib/reading.sh does (READING_HELD):
-#   include "ledger"; include "capacity"; include "stack"; ledger_events as $events | ($events | by_task) as $tasks
+#   include "ledger"; include "capacity"; include "stack";
+#   ledger_events as $events | ($events | by_task) as $tasks
 #   | held_worktrees($tasks; [open_worktrees($events | open_task_events | .[]; $home)]; $worktrees)
 def held_worktrees($tasks; $open; $worktrees):
   [$open[] | {task, project, worktree, ticket}] as $open
@@ -921,6 +922,7 @@ def task_words: if length < 2 then join("") else "\(.[:-1] | join(", ")) and \(.
 #                  until what is left fits the budget; at none every one. A task with a stow
 #                  under way (its stowing standing) is never named, and what it holds counts as
 #                  freed already, so no other task stows in its place
+#
 # and the resume plan, whatever the budget: resume [{task, stowed, roles, needs, fits, hold}], each
 # task stowed, waiting to resume (for the level or a handoff, or its stow failed), oldest stow
 # first, needs its roles' session estimates, fits whether needs fits beside what is reserved now

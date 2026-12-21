@@ -54,14 +54,16 @@
 #   (task, logged under the PR's task; the PR's project; or all) is not a withdrawal, which is
 #   refused naming its scope, time and message, never read, and one that is a giving back holds only
 #   when team word read (kind restore) reads its message back as Daniel's, unedited, in
-#   #coordinator or the thread of the task it was logged under, else it is refused naming why; the plan's files now (plan_files in
+#   #coordinator or the thread of the task it was logged under, else it is refused naming why; the
+#   plan's files now (plan_files in
 #   bin/lib/team.sh: tasks/T<n>/plan.md, and spec.md and scope.txt in the task directory of its
 #   first project's worktree) hash as the approval recorded, each one that differs, is new or is
 #   gone named, to approve it again, and files that cannot be read are refused (a legacy approval,
 #   logged before T276 with no plan, has none to compare and no scope, and reads as the
 #   coordinator's); an approval of Daniel's has its message sent no earlier than the latest
 #   asked of the id it answers logged before it, read back as a merge-approved's is (kind plan),
-#   and is not a word the re-check voided or deferred, which is refused before the read; the PR's head branch is the task's branch for the project (its latest opened, worktree-added
+#   and is not a word the re-check voided or deferred, which is refused before the read; the PR's
+#   head branch is the task's branch for the project (its latest opened, worktree-added
 #   or branch-renamed event's, so a branch the gate made the builder move to counts once the
 #   coordinator logs it); the latest review of the head (by the shorter prefix) has verdict pass and
 #   logged guarded as an empty list (one that left it out, or named one of the six areas, is
@@ -169,9 +171,9 @@
 #             when GitHub's reason is checks_timed_out (the queue's check timeout) with no failure
 #             of the PR's own, and in either case no rules failure, that the queue gave up waiting
 #             on checks the runners had not run, since the trial run was still going and a failure
-#             that holds shows when it ends: "the queue gave up waiting on checks the runners had not
-#             run: tell Daniel, who may raise the check timeout of <repo>'s merge queue while the
-#             backlog stands, and run team-merge T<n> again once they say the runners are back",
+#             that holds shows when it ends: "the queue gave up waiting on checks the runners had
+#             not run: tell Daniel, who may raise the check timeout of <repo>'s merge queue while
+#             the backlog stands, and run team-merge T<n> again once they say the runners are back",
 #             ending as team-next --ci's infrastructure end does (runner_backlog and runner_step
 #             in bin/lib/ledger.jq, which team-next --ci's merge line and team-sweep's merge-due
 #             read too); else with a failure of the PR's own, the builder-merge-base brief, since
@@ -236,16 +238,17 @@
 # cannot be marked (no such file, no front matter, a pr: line that is no [...] list) is said on
 # stderr with why; the merge stands and the exit stays 0. Then, on the default word
 # only, team post (bin/team) posts one message to the task's thread and none to #coordinator (the posted
-# digest, bin/team-digest, lists the merge in #assistant): the task, the PR's
-# URL, the approval it merged on ("on the plan you approved," Daniel's message as a link, its guild
-# the one ~/.local/state/agent-team/inbox.json keeps, else #coordinator's channel's, its channel the one the
+# digest, bin/team-digest, lists the merge in #assistant): the task, the PR's URL, the approval it
+# merged on ("on the plan you approved," Daniel's message as a link, its guild the one
+# ~/.local/state/agent-team/inbox.json keeps, else #coordinator's channel's, its channel the one the
 # message was read in, with none the message named and a line on stderr saying why; or "on the plan
 # the coordinator approved at <ts>"), the merge commit, and how to revert: the PR page's Revert
 # button, or on the base git revert -m 1 <merge> for a merge, git revert <merge> for a squash, and
 # for a rebase git revert <merge>~<n>..<merge>, the PR's n commits less its merges; with no thread,
-# it posts nothing, saying so on stderr. A post that fails (teamd refuses it on a fenced machine,
-# or door-discord is down or Discord refuses it) is said on stderr with its full text, for the
-# coordinator to post with team post; the merge stands and the exit stays 0. A per-head merge posts nothing.
+# it posts nothing, saying so on stderr. A post that fails (teamd refuses it on a fenced machine, or
+# door-discord is down or Discord refuses it) is said on stderr with its full text, for the
+# coordinator to post with team post; the merge stands and the exit stays 0. A per-head merge posts
+# nothing.
 # Then, when the project's primary checkout is the code checkout, that checkout follows the base,
 # so merged code reaches the scripts, whatever other team-merge is landing. Every run holds
 # ~/.local/state/agent-team/merge/code-follow.lock shared from its start, after the worker check,

@@ -540,7 +540,8 @@ local_path() {
 # The paths of the task directory <dir> that have no place in the team home's history, so its
 # archive leaves them out, each as "<why>\t<path>" (relative to <dir>), NUL-terminated, in this
 # order, sorted within each:
-#   UI capture         a top-level ui/ (a frontend capture's files stay on the machine that took them)
+#   UI capture         a top-level ui/ (a frontend capture's files stay on the machine that took
+#                      them)
 #   stack logs         a top-level stack-logs/, where team-stack down saves each service's log
 #                      tail: for the builder at the time, never the records
 #   Lighthouse reports a ui-check run's lighthouse/, ui-check/<run>/lighthouse (its failing
@@ -1149,7 +1150,8 @@ lease_gate() {
 # <project>. A success is kept for the process, so a script calls it once in its top-level shell
 # before its git in the worktree, and the calls in its command substitutions read it:
 # worktree_git_dir <path> [<project>]
-# shellcheck disable=SC2034 # WORKTREE_ROOT, WORKTREE_GIT_DIR and WORKTREE_GIT_WHY are the caller's to read
+# shellcheck disable=SC2034 # WORKTREE_ROOT, WORKTREE_GIT_DIR and WORKTREE_GIT_WHY are the caller's
+# to read
 declare -gA WORKTREE_GIT_FOUND=() WORKTREE_GIT_COMMONS=()
 worktree_git_dir() {
   local path=$1 project=${2:-} want key name checkout common record line root best=0 i
@@ -3018,9 +3020,9 @@ clean_base_merges() {
 # entry's headCommit (or the PR has no entry); the entry is UNMERGEABLE; <sha> has not exactly two
 # parents; its second parent is not the PR's head; its first parent does not hold the entry's
 # baseCommit; its tree is not the clean merge of its parents as GitHub makes it, with no merge
-# driver of the project's own (host_merge); the project's
-# merge_method is not merge, since the proof is of a merge commit. An entry or a commit that
-# cannot be read prints why and returns 2: queue_commit_problems <project> <repo> <number> <sha>
+# driver of the project's own (host_merge); the project's merge_method is not merge, since the proof
+# is of a merge commit. An entry or a commit that cannot be read prints why and returns 2:
+# queue_commit_problems <project> <repo> <number> <sha>
 queue_commit_problems() {
   local queue_project=$1 queue_repo=$2 queue_number=$3 queue_sha=$4 queue_dir queue_rc=0 queue_out
   queue_dir=$(team_mktemp -d) || return 2

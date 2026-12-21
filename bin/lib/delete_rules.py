@@ -7,10 +7,9 @@ and its allowed way, as kill_rules.py's are.
 bin/lib/session_records.py reads a Bash call's words as paths by this file's reading of an
 operand, below: expand (a word as the paths the shell may make of it, read with no command it
 stands at, so a variable it names, and one named in that one's value, is each value it is given
-wherever its assignment stands), reachable (the
-directories a relative one is read against, as Bases, those of _candidates or, past a cd it cannot
-follow, the rest) and Unread, which either raises, and find_paths (find's start paths among its
-words).
+wherever its assignment stands), reachable (the directories a relative one is read against, as
+Bases, those of _candidates or, past a cd it cannot follow, the rest) and Unread, which either
+raises, and find_paths (find's start paths among its words).
 bin/lib/command_rules.py's team-home-git and team-home-write rows read where a git command runs by
 directories (bases_at: the directories a relative path of one command is read from, in a plain
 sequence the cwd and each cd before it in order, else those of _candidates; or reachable's), and
@@ -69,28 +68,27 @@ unquoted brace lists expanded):
     variable's value where that is assigned): one behind no wrapper at the top level of the text
     the reading stands in, before the pipeline holding it there, itself in no pipeline of more
     than one command, that begins its and-or list and that list ends with a ; (an & sends it all
-    to the background), or is joined to that pipeline by && alone, not right after a ||; a bare one, or one
-    of export, declare, typeset or readonly with no word before it but another assignment, a --
-    or, for declare and typeset, an option of -g, -r, -t and -x (any other may change the value or
-    assign nothing), never local, which outside a function assigns nothing; for a command in
+    to the background), or is joined to that pipeline by && alone, not right after a ||; a bare one,
+    or one of export, declare, typeset or readonly with no word before it but another assignment, a
+    -- or, for declare and typeset, an option of -g, -r, -t and -x (any other may change the value
+    or assign nothing), never local, which outside a function assigns nothing; for a command in
     trap's action, one so before the trap in the text around counts too. Any other counts for
-    nothing: one in a subshell, a group, a compound command, a function or a string another
-    process runs (a shell's -c), one after && or || in a list the reading does not stand in, one
-    right after || in its own, and one after the reading; and a code part, eval's string among them, is
-    read alone, so a command of it holds only its own. A command string the shell around expands
-    before it runs (a -c, eval or trap string whose word as written holds a $ or a backtick outside
-    single quotes, or one inside such a string) holds none of its own: the commands of an eval or
-    trap string are read before the command that runs it, and those of a string another process
-    runs, or of a code part that is one, hold none. Bash's dynamic variables (FUNCNAME,
-    BASH_SOURCE, DIRSTACK, RANDOM and the rest of DYNAMIC), whose value it keeps whatever is
-    assigned, and its read-only ones (UID, EUID, PPID and the rest of READ_ONLY), which a declarer
-    fails to assign, are unread; a value that is $(mktemp ...) or
-    `mktemp ...` alone is the new path mktemp makes: its template under -p <dir> or --tmpdir=<dir>;
-    its template's name under $TMPDIR (/tmp when it is empty) with -t, --tmpdir alone or no
-    template (tmp.XXXXXXXXXX); else its template as written, relative to the cwd when relative; a
-    value with a blank, or that starts with (, an array, is unread, and so is a variable assigned
-    before a command on its line (X=1 rm -rf "$X", env X=1 ...), which the shell expands before the
-    assignment;
+    nothing: one in a subshell, a group, a compound command, a function or a string another process
+    runs (a shell's -c), one after && or || in a list the reading does not stand in, one right after
+    || in its own, and one after the reading; and a code part, eval's string among them, is read
+    alone, so a command of it holds only its own. A command string the shell around expands before
+    it runs (a -c, eval or trap string whose word as written holds a $ or a backtick outside single
+    quotes, or one inside such a string) holds none of its own: the commands of an eval or trap
+    string are read before the command that runs it, and those of a string another process runs, or
+    of a code part that is one, hold none. Bash's dynamic variables (FUNCNAME, BASH_SOURCE,
+    DIRSTACK, RANDOM and the rest of DYNAMIC), whose value it keeps whatever is assigned, and its
+    read-only ones (UID, EUID, PPID and the rest of READ_ONLY), which a declarer fails to assign,
+    are unread; a value that is $(mktemp ...) or `mktemp ...` alone is the new path mktemp makes:
+    its template under -p <dir> or --tmpdir=<dir>; its template's name under $TMPDIR (/tmp when it
+    is empty) with -t, --tmpdir alone or no template (tmp.XXXXXXXXXX); else its template as written,
+    relative to the cwd when relative; a value with a blank, or that starts with (, an array, is
+    unread, and so is a variable assigned before a command on its line (X=1 rm -rf "$X", env X=1
+    ...), which the shell expands before the assignment;
   - any other $, a backtick, $( or <( or >( left in it makes it unread, and so does a variable
     while the call names IFS otherwise than as a use, since that may split its value;
   - a path under /proc or /dev is unread, since /proc/self and /dev/fd name the guard's own

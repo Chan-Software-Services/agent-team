@@ -26,8 +26,9 @@
 #               --set-file about= what Daniel asked for; team-topic open writes it)
 #   --project   the project whose worktree the brief is for; required when the task has open
 #               worktrees in two projects
-#   --ticket    two digits: the brief is for ticket NN's open ticket worktree (team-open --ticket's),
-#               in its project, so worktree and branch are that worktree's; it fills ticket, which a
+#   --ticket    two digits: the brief is for ticket NN's open ticket worktree (team-open
+#               --ticket's), in its project, so worktree and branch are that worktree's; it fills
+#               ticket, which a
 #               --set ticket= may repeat but not change; refused when NN has no open ticket worktree
 #               or --project names another project
 #   --toolkit   a toolkit of this checkout's toolkits/ the brief's session launches with, for a

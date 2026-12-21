@@ -1,4 +1,5 @@
-"""command-guard's broker row: a call asking a broker outside the session's confinement to write the host.
+"""command-guard's broker row: a call asking a broker outside the session's confinement to write the
+host.
 
 bin/lib/command_rules.py puts ROWS in its table after the cd-secrets row, before the docker-run
 row, so a docker run that binds a host path is refused as a broker's write. A topic, planner or

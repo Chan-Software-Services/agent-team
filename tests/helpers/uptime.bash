@@ -5,14 +5,17 @@
 #   base=$(uptime_server)           the stub production, http://127.0.0.1:<port>
 #   uptime_check conventioner api "$base/api" '"status":"ok"'
 #   uptime_answer api 200 '{"status":"ok"}'
+#
 # and kill the servers in teardown with uptime_teardown.
 #
 # uptime_server            starts tests/helpers/http-check.py on a free port of 127.0.0.1, serving
 #                          $UPTIME_DIR ($BATS_TEST_TMPDIR/uptime), its pid a line of
 #                          $BATS_TEST_TMPDIR/http.pids, and prints its base URL
+#
 # uptime_answer <name> <status> <body>
 #                          GET /<name> answers <status> with <body>, from the next request on
 # uptime_hang <name>       GET /<name> answers only after 60 s
+#
 # uptime_requests          each request the stub served, one JSON line {path, method, headers}
 # uptime_check <project> <name> <url> <expect>
 #                          appends an [[<project>.uptime]] table to the sandbox's registry
@@ -27,6 +30,7 @@
 #                          what the stub curl's https://github.com/ answers from the next fetch on
 # uptime_posts             the text of each post teamd made in #coordinator, in order (a post of
 #                          several checks is a line each)
+#
 # uptime_holder [<machine>]
 #                          names this machine <machine> (default home-pc) and writes the lease
 #                          record team lease leaves on its holder, with no origin

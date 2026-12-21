@@ -5,22 +5,25 @@
 # rules of tests/helpers/discord-threads.bash generalized:
 #   GET channels/<id>             <dir>/channel-<id>.json, 404 without one.
 #   GET channels/<c>/messages/<m> <dir>/message-<c>-<m>.json, 404 without one.
-#   GET users/@me                 <dir>/user.json, else the bot's user, {id: DISCORD_STUB_BOT, bot: true}.
-#   GET guilds/<g>/threads/active {threads: [...]}, each thread's channel file (type 11) not archived.
-#   POST channels/<c>/messages    a message of the bot's with the next id, its content and its files'
-#                                 names as attachments, written as its message file and answered; a
-#                                 JSON body or multipart/form-data's payload_json and files[n].
+#   GET users/@me                 <dir>/user.json, else the bot's user, {id: DISCORD_STUB_BOT, bot:
+#                                 true}.
+#   GET guilds/<g>/threads/active {threads: [...]}, each thread's channel file (type 11) not
+#     archived.
+#   POST channels/<c>/messages    a message of the bot's with the next id, its content and its
+#                                 files' names as attachments, written as its message file and
+#                                 answered; a JSON body or multipart/form-data's payload_json and
+#                                 files[n].
 #   PATCH channels/<c>/messages/<m>
 #                                 the message file's content replaced, 404 without one.
 #   DELETE channels/<c>/messages/<m>
 #                                 the message file removed and 204, 404 without one.
 #   POST channels/<p>/threads, POST channels/<p>/messages/<m>/threads
-#                                 a thread's channel file (type 11, parent_id <p>, its name) with the
-#                                 next id, answered.
-#   PATCH channels/<id>           with {"archived": true}: the thread marked archived in its file and
-#                                 its id added to <dir>/archived; a 403 once <dir>/refuse-<id> exists,
-#                                 and one 429 (retry-after: 0) while <dir>/limit-<id> exists, which
-#                                 that answer removes.
+#                                 a thread's channel file (type 11, parent_id <p>, its name) with
+#                                 the next id, answered.
+#   PATCH channels/<id>           with {"archived": true}: the thread marked archived in its file
+#                                 and its id added to <dir>/archived; a 403 once <dir>/refuse-<id>
+#                                 exists, and one 429 (retry-after: 0) while <dir>/limit-<id>
+#                                 exists, which that answer removes.
 #   anything else                 404, {"message": "Unknown route", "code": 0}.
 # A <dir>/answer-<METHOD>-<path, its slashes as _>.json, {status, body, retry_after?}, answers that
 # route in place of the rules, removed once answered unless it holds "keep": true; with "after": <n>

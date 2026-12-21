@@ -1,14 +1,14 @@
-# disk          `team-janitor disk status --json`: what the Go build cache and Rust build output hold
-#               against their caps and how many job tmps team-janitor disk cleared today. Passes
-#               with the status' line ("Go build cache 3.2 GiB of its 10.0 GiB cap at
-#               ~/.cache/go-build; Rust build output 12.3 GiB of its 40.0 GiB cap in 6 worktrees;
-#               4 job tmps cleared today (2.1 GiB)", or "no Go build cache (GOCACHE is off)" and the
+# disk          `team-janitor disk status --json`: what the Go build cache and Rust build output
+#               hold against their caps and how many job tmps team-janitor disk cleared today.
+#               Passes with the status' line ("Go build cache 3.2 GiB of its 10.0 GiB cap at
+#               ~/.cache/go-build; Rust build output 12.3 GiB of its 40.0 GiB cap in 6 worktrees; 4
+#               job tmps cleared today (2.1 GiB)", or "no Go build cache (GOCACHE is off)" and the
 #               like in the Go part's place, "no Rust build output" in the Rust part's); warns when
 #               the cache or the Rust build output is over its cap, ", over its cap" after each part
 #               that is, with its fix (team-janitor disk trims it; team-janitor disk status names
 #               it), and when the status does not answer, naming its first error; never fails, since
-#               the heartbeat's disk step trims both and a full disk fails the runs that write to it,
-#               not the team.
+#               the heartbeat's disk step trims both and a full disk fails the runs that write to
+#               it, not the team.
 # shellcheck shell=bash
 # shellcheck disable=SC2154 # bin and err, the doctor's
 

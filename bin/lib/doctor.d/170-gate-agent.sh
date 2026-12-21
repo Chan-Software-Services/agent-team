@@ -24,9 +24,9 @@
 #               ${HOME} or ~ expanded as the hook's shell does, is that file), so the gate's
 #               agents may kill or delete what is not their own; and when an item right after the
 #               sources is no flag, which claude takes as an argument of its own (the second half
-#               of an unquoted project,local in a flow list). Any other agent, or none (auto would pick whichever
-#               agent no-mistakes finds first), fails. Only those keys of the file are read (none
-#               holds a credential), and none of the rest printed.
+#               of an unquoted project,local in a flow list). Any other agent, or none (auto would
+#               pick whichever agent no-mistakes finds first), fails. Only those keys of the file
+#               are read (none holds a credential), and none of the rest printed.
 # shellcheck shell=bash
 # shellcheck disable=SC2154 # bin and scratch, the doctor's
 # reads state from: 030-tools.sh

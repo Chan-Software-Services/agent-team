@@ -46,9 +46,10 @@ add_reply() {
 #   130 minutes on) of 1.23 and a compaction to 40k of 0.34, and its subagent's 0.14 (a five-minute
 #   write); T1's planner p1 (0.5, 0.19), builder b1 (0.5, its subagent's 0.3), builder b2 (0.5,
 #   0.12; its launch, a relaunch after a stow, names no machine), builder b3 (0.5), reviewer r1 on
-#   Sonnet 5.5 (0.25, its launch naming the model sonnet) and reviewer r2 (0.5), whose pass after r1's findings is a re-review; T0's
-#   builder t0, a load-check session k0 and an unlaunched worktree's u0 (0.08 each); and Daniel's own
-#   d0 on Haiku 5.5, a 200k input at its long-prompt price (0.105);
+#   Sonnet 5.5 (0.25, its launch naming the model sonnet) and reviewer r2 (0.5), whose pass after
+#   r1's findings is a re-review; T0's
+#   builder t0, a load-check session k0 and an unlaunched worktree's u0 (0.08 each); and
+#   Daniel's own d0 on Haiku 5.5, a 200k input at its long-prompt price (0.105);
 # - laptop, 2026-10-21: the coordinator c1 (0.34) and T2's builder l1 (0.5, then 0.12 at 15:30,
 #   opening a fourth 5-hour block); T2's reviewer l2 was launched and has no replies.
 # In all 21 replies, 6.855 $w, in 13 sessions; 17 ledger events from the first reply on.
@@ -596,8 +597,8 @@ launch_row() {
 # - T5's builder b5, no brief and no window logged: 150k, 70k (a compaction at 09:10), 140k, 60k (a
 #   second, from 140k), then 200k and 90k (a third, from 200k): its first at 09:10 starts the count,
 #   so five replies after, 0.112 $w; no event after;
-# - T6's builder c6: 300k, an error reply with no usage, then 400k, past the mark with no drop: long,
-#   not compacted;
+# - T6's builder c6: 300k, an error reply with no usage, then 400k, past the mark with no drop:
+#   long, not compacted;
 # - T6's builder d6: 90k then 20k (under 100k before, so no compaction) and 150k then 75k (exactly
 #   half, so no compaction);
 # - T6's reviewer e6, which compacts: not a builder's;

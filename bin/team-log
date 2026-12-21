@@ -22,8 +22,10 @@
 # sent_back=5,6, guarded=ci,secrets), each item trimmed, an empty item refused, and
 # none is the empty list (guarded=none).
 # A list of whole numbers stores each item of a comma list, and each numeric string of a JSON list, as a number, and refuses one that is no whole number, naming it.
-# An object field takes a JSON object, or key:value pairs separated by commas (findings=blocking:0,correctness:1,security:0,real-data:0,note-change:2,note-before:0),
-# each trimmed, a value a number when it reads as one; a list or object value that starts with [ or { is read only as JSON.
+# An object field takes a JSON object, or key:value pairs separated by commas
+# (findings=blocking:0,correctness:1,security:0,real-data:0,note-change:2,note-before:0), each
+# trimmed, a value a number when it reads as one; a list or object value that starts with [ or { is
+# read only as JSON.
 # Any other value is stored as JSON when it parses as JSON (a number, true) and as a string
 # otherwise; a field the contract types as a string, a choice or an id, a door reference (message,
 # channel, conversation), and a whole number of 16 digits or more (which a JSON number cannot hold
@@ -65,7 +67,8 @@
 # whose path's plan only Daniel approves (plan daniel in bin/lib/lifecycle.json, the optimize
 # path) is refused, after the checks of its form, "T<n> is an optimize task, whose plan only Daniel
 # approves: ask them with team ask T<n> plan --file <question>, then team-log T<n> plan-approved
-# by=Daniel ask=<id> message=<id>", logging nothing; Daniel's is logged. On a topic task (path topic,
+# by=Daniel ask=<id> message=<id>", logging nothing; Daniel's is logged. On a topic task (path
+# topic,
 # team-topic's), which has no plan, PR or merge, plan-approved, plan-approval-withdrawn,
 # merge-approved and merge-preapproved are refused first, "T<n> is a topic, which has no plan or
 # PR, so it takes no <kind>", so no plan approval or merge word is ever logged on a topic. A kind
@@ -133,7 +136,8 @@
 # A gate-run whose cause is base-merge and whose outcome is not aborted is logged
 # with one line on stderr saying the gated delivery brief asks no gate run for a base merge.
 # A wait on a PR's checks after a pass logs each of its ends and each rerun it makes as
-#   team-log T<n> ci url=<url> head=<sha> outcome=<passed|failed|infrastructure|pending> [failed=<JSON array>] [look=true]
+#   team-log T<n> ci url=<url> head=<sha> outcome=<passed|failed|infrastructure|pending>
+#     [failed=<JSON array>] [look=true]
 #   team-log T<n> ci-rerun url=<url> head=<sha> check=<name> run=<id> job=<id>
 # as the contract's table below says of each field; run and job are kept as strings of digits.
 # Daniel's granting words, a merge-approved, their plan-approved, a merge-default-restored, a

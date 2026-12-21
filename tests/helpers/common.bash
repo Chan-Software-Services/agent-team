@@ -1994,17 +1994,17 @@ unwrapped() {
   printf '%s' "$rest"
 }
 
-# The texts Claude Code 2.1.316 matches a Bash deny or ask rule against for <command>, one per
-# line, so a test can tell what it refuses: the command, and each of its subcommands (split as
-# subcommands says), each also with its leading variable assignments and wrappers (as unwrapped
-# says) stripped one at a time, each step a text of its own, and the last with its first word's
-# directory dropped, so a rule naming a bare command also matches it run by path or behind
-# `nohup`, `timeout 5`, `command`, `sudo` or `env A=1`. Allow rules strip less; this models deny rules.
-# Not modelled: an assignment's quoted value holding a space (`A="x y" cmd`), the quotes Claude
-# Code drops when it rejoins a stripped command's words, the redirections it drops before
-# matching, and the rarer wrappers it also strips (doas, pkexec, watch, ionice, setsid, taskset,
-# chrt, strace, ltrace, flock, script, unshare, nsenter, stdbuf, noglob, and the command string
-# of `env -S` or `flock -c`); a "stays allowed" test of such a form proves nothing: deny_forms <command>
+# The texts Claude Code 2.1.316 matches a Bash deny or ask rule against for <command>, one per line,
+# so a test can tell what it refuses: the command, and each of its subcommands (split as subcommands
+# says), each also with its leading variable assignments and wrappers (as unwrapped says) stripped
+# one at a time, each step a text of its own, and the last with its first word's directory dropped,
+# so a rule naming a bare command also matches it run by path or behind `nohup`, `timeout 5`,
+# `command`, `sudo` or `env A=1`. Allow rules strip less; this models deny rules.
+# Not modelled: an assignment's quoted value holding a space (`A="x y" cmd`), the quotes Claude Code
+# drops when it rejoins a stripped command's words, the redirections it drops before matching, and
+# the rarer wrappers it also strips (doas, pkexec, watch, ionice, setsid, taskset, chrt, strace,
+# ltrace, flock, script, unshare, nsenter, stdbuf, noglob, and the command string of `env -S` or
+# `flock -c`); a "stays allowed" test of such a form proves nothing: deny_forms <command>
 deny_forms() {
   local whole=$1 part command next
   printf '%s\n' "$whole"

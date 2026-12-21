@@ -9,6 +9,7 @@
 # target/release/door-discord (the checkout is TEAM_CODE, below), built together, so one
 # build serves all three, by
 #   cargo build --release --locked --bin teamd --bin team --bin door-discord -q
+#
 # under an exclusive flock on target/teamd-build.lock, cargo's output in target/teamd-build.log.
 # A binary is current when no source is newer than it: no file or directory under crates/, nor
 # Cargo.toml, Cargo.lock, rust-toolchain.toml or bin/lib/repo-moves.json. A build that succeeds
@@ -70,8 +71,10 @@
 # name before it, for the caller to die with or say, <binary> being teamd, team or door-discord
 # (teamd_build's is teamd):
 #   <binary> is being built (target/teamd-build.lock); try again once it ends
-#   <binary> is stale: <the reason, as teamd_stale's>; a script with no wait builds it, or run cargo build --release --locked --bin <binary> in <checkout>
-#   cannot build <binary>: <the log's last line>; the log: <path>; run cargo build --release --locked --bin <binary> in <checkout>
+#   <binary> is stale: <the reason, as teamd_stale's>; a script with no wait builds it, or run cargo
+#     build --release --locked --bin <binary> in <checkout>
+#   cannot build <binary>: <the log's last line>; the log: <path>; run cargo build --release
+#     --locked --bin <binary> in <checkout>
 #   TEAM_TEAMD names <path>, which is not an executable file
 #   TEAM_CLI names <path>, which is not an executable file
 #   TEAM_DOOR_DISCORD names <path>, which is not an executable file

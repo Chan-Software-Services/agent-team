@@ -176,7 +176,8 @@ refused() {
   assert_contains "$output" "       claude-assistant-read end"
   assert_contains "$output" "no read session to end"
   assert_contains "$output" "ops-log.md"
-  assert_contains "$output" "       claude-assistant-read start --load-check --request <link> --toolkit <kit> [--toolkit <kit>] --file <prompt>"
+  assert_contains "$output" "       claude-assistant-read start --load-check --request <link> --toolkit <kit> [--toolkit <kit>]
+         --file <prompt>"
   assert_contains "$output" "       claude-assistant-read end --load-check"
   assert_contains "$output" ".claude/worktrees/T0-assistant-read"
   assert_contains "$output" "ops-requests"

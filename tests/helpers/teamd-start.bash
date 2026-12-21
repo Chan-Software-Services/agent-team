@@ -27,17 +27,16 @@
 # heartbeat the test did not ask for) --no-lease-watch (so the
 # service reads no origin and writes no probe.json the test did not ask for), --no-inbox unless
 # TEAMD_TEST_INBOX is set (so the inbox's rules run only when the test asks for the inbox, and
-# append nothing to a ledger the test did not ask for), and --code
-# CODE_CHECKOUT when the test made its own code checkout (so a report's scripts
-# and the reviewer App files it reads are the test's, as they were when the
-# service started) with stdin from /dev/null, stdout and stderr to $BATS_TEST_TMPDIR/teamd-<key>.log
-# and every other descriptor
-# closed (fd 3 included, so bats never waits on it), then at most 30 seconds for its socket, where it
-# answers hello. The service ends on its own 10 seconds after its last request; teamd_test_stop ends
-# it at once, and leftovers.bash once the file's tests have ended. The next start cuts a torn last
-# line, as teamd's every start does. A service that exits before it serves (a newer ledger) is said
-# with its log's last line, and the launcher exits as it did; one that never answers is exit 75. A
-# home that cannot be resolved starts nothing, left to the client to refuse in its words.
+# append nothing to a ledger the test did not ask for), and --code CODE_CHECKOUT when the test made
+# its own code checkout (so a report's scripts and the reviewer App files it reads are the test's,
+# as they were when the service started) with stdin from /dev/null, stdout and stderr to
+# $BATS_TEST_TMPDIR/teamd-<key>.log and every other descriptor closed (fd 3 included, so bats never
+# waits on it), then at most 30 seconds for its socket, where it answers hello. The service ends on
+# its own 10 seconds after its last request; teamd_test_stop ends it at once, and leftovers.bash
+# once the file's tests have ended. The next start cuts a torn last line, as teamd's every start
+# does. A service that exits before it serves (a newer ledger) is said with its log's last line, and
+# the launcher exits as it did; one that never answers is exit 75. A home that cannot be resolved
+# starts nothing, left to the client to refuse in its words.
 #
 # teamd_test_runtime_dir (tests/helpers/teamd-paths.bash) prints the directory the service serves its
 # socket in, which door-for-tests names to the door as TEAM_RUNTIME_DIR.

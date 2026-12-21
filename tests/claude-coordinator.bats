@@ -216,7 +216,8 @@ assert_not_launched() {
 
 @test "every skill its manual and its skills name is one of its own plugin's, since the launch hides every other" {
   local skill named=0
-  # The names keeps_named's pattern finds: `/<skill>`, skills/<skill>/SKILL.md and the `<skill>` skill.
+  # The names keeps_named's pattern finds: `/<skill>`, skills/<skill>/SKILL.md and the `<skill>`
+  # skill.
   while IFS= read -r skill; do
     named=$((named + 1))
     # The launch also keeps the code's claude/skills (consult), which team-config apply installs.

@@ -42,15 +42,15 @@
 # --look, or else past the deadline's. It counts its clocks in seconds, so a test steps it with a
 # stub sleep: the grace and the deadline count every second it slept (elapsed), and each other clock
 # (stuck, queued, settled, failing) adds the look interval slept before each look that counts for
-# it, so each ends at its minutes whatever the interval. It reads GitHub's
-# REST API through bin/lib/github-api.sh's reader alone (gh_read, and gh_call where an answer
-# cannot be cached), which logs each request for <repo>#<n> (with --run, <repo> run <id>): every
-# process of the machine shares its cache, and it asks again with the answer's ETag, so a read of
-# an unchanged answer is a 304, which costs nothing against GitHub's limit. Its own subject's
-# reads (the PR, its head's checks and runs, a run and its jobs) ask GitHub every look (OWN_FRESH,
-# 0 s), so a wait begun seconds after a rerun never ends on the answer an earlier wait cached; the
-# repository's runs in progress, the one read every wait on the repository makes, are read once in
-# 20 s among them all, whichever wait makes it.
+# it, so each ends at its minutes whatever the interval. It reads GitHub's REST API through
+# bin/lib/github-api.sh's reader alone (gh_read, and gh_call where an answer cannot be cached),
+# which logs each request for <repo>#<n> (with --run, <repo> run <id>): every process of the machine
+# shares its cache, and it asks again with the answer's ETag, so a read of an unchanged answer is a
+# 304, which costs nothing against GitHub's limit. Its own subject's reads (the PR, its head's
+# checks and runs, a run and its jobs) ask GitHub every look (OWN_FRESH, 0 s), so a wait begun
+# seconds after a rerun never ends on the answer an earlier wait cached; the repository's runs in
+# progress, the one read every wait on the repository makes, are read once in 20 s among them all,
+# whichever wait makes it.
 # Each look reads, at repos/<repo>/:
 #   pulls/<n>                                     the PR's state (merged, closed or open), head
 #                                                 and mergeable (below, "A conflicting PR")
@@ -77,11 +77,11 @@
 # at the next. Of each failure that is still the PR's at a step of the job's own, it then reads the
 # job's log once (actions/jobs/<job id>/logs, through gh_call with gh api's
 # --allow-escape-sequences, since a log holds the runner's colours); and only when one of those
-# logs shows apt's or cargo-deny's fetch failure (below), the change's paths once: the PR's (pulls/<n>/files,
-# every page), or with --run the branch's from the project's base (compare/<base>...<head>).
-# A workflow run of the head that is not completed holds the wait whatever the checks show, since
-# in a re-run's or a push's first seconds the head's checks may list only another workflow's, and
-# an earlier attempt's failure may yet be replaced.
+# logs shows apt's or cargo-deny's fetch failure (below), the change's paths once: the PR's
+# (pulls/<n>/files, every page), or with --run the branch's from the project's base
+# (compare/<base>...<head>). A workflow run of the head that is not completed holds the wait
+# whatever the checks show, since in a re-run's or a push's first seconds the head's checks may list
+# only another workflow's, and an earlier attempt's failure may yet be replaced.
 # A run GitHub does not list yet holds nothing, so a reading of no check, or of every check passed,
 # counts only once it has stood for 2 minutes of looks (SETTLE_SECONDS), with no run open and no new
 # check listed: until then any of these restarts it. The required checks are the project's
@@ -164,15 +164,14 @@
 # it nor its run holds the wait any more. Something else runs at a look when GitHub lists more
 # workflow runs of the repository in progress than the look's own open runs that are (those of the
 # checks no merge waits on among them), or a check of the look is in_progress in an Actions run not
-# completed (a stuck one's job runs nowhere, and a
-# check from outside Actions takes no runner): such a look
-# holds every queued clock at its count, since a job may wait well past 20 minutes for one of the
-# plan's runners while the team's other runs hold them, and only one queued while nothing runs is
-# one no runner took; the deadline bounds the wait all the same. A look whose gh call
-# fails reads no state: it neither starts nor advances the stuck, the queued or the standing
-# clock, while the deadline counts every sleep. A pending check from outside Actions (no run in
-# its link) is never queued, and is waited on until it concludes or the deadline; agent-review is
-# a check like any other, unless --no-agent-review leaves it out.
+# completed (a stuck one's job runs nowhere, and a check from outside Actions takes no runner): such
+# a look holds every queued clock at its count, since a job may wait well past 20 minutes for one of
+# the plan's runners while the team's other runs hold them, and only one queued while nothing runs
+# is one no runner took; the deadline bounds the wait all the same. A look whose gh call fails reads
+# no state: it neither starts nor advances the stuck, the queued or the standing clock, while the
+# deadline counts every sleep. A pending check from outside Actions (no run in its link) is never
+# queued, and is waited on until it concludes or the deadline; agent-review is a check like any
+# other, unless --no-agent-review leaves it out.
 # A failure's text keeps the first line, "the checks on <short> did not pass:", and gives each
 # check its own line, led by its class, the PR's first, then rules, then infrastructure, then
 # roll-ups:
@@ -205,9 +204,9 @@
 #                   the network: that step's first ##[error] line comes after that line, with at
 #                   most 3 other lines between, and the change touches neither .github/ nor
 #                   deny.toml nor a path the step names, as for apt (a real advisory fails
-#                   without that line, so stays the PR's); and each queued or stuck check: each line names its link and the gh run
-#                   rerun (for a queued one, gh run cancel first) to run before running
-#                   team-ci-wait again;
+#                   without that line, so stays the PR's); and each queued or stuck check: each line
+#                   names its link and the gh run rerun (for a queued one, gh run cancel first) to
+#                   run before running team-ci-wait again;
 #                   and with --merge-group, a required check not listed on the trial commit while a
 #                   workflow run of it is still open (queued, waiting or in progress):
 #                   "infrastructure: <name> was not reported on the trial commit while its workflow
@@ -331,6 +330,7 @@
 #                                                      job end nothing while the run is open
 #   a gh call failing at every look for 5 minutes,     exit 75, as for a PR
 #   the deadline, or the team holding offline
+#
 # --look and --json are as for a PR, a look's outcome pending while the run is not completed.
 # Exit 0 the checks passed, 1 they did not or the wait no longer applies, 2 a malformed command
 # line, 75 try again later.

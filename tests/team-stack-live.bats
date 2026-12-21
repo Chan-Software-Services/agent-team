@@ -51,7 +51,8 @@ setup() {
   for where in .services.web .volumes.data .networks.default; do
     assert_equal "$(jq -cS "$where.labels | with_entries(select(.key | startswith(\"io.github.chanjdaniel.team.\")) | .key |= ltrimstr(\"io.github.chanjdaniel.team.\"))" <<<"$config")" "$expected"
   done
-  # Unset, every label is empty; with TH_PORTS=auto the caller names the project and Docker picks the port.
+  # Unset, every label is empty; with TH_PORTS=auto the caller names the project and Docker picks
+  # the port.
   config=$(cd "$STACK_WORKTREE" && COMPOSE_PROJECT_NAME=stackfix-shop-1-a TH_PORTS=auto TH_DIR=$STACK_WORKTREE \
     scripts/compose.sh config --format json)
   assert_equal "$(jq -r .name <<<"$config")" stackfix-shop-1-a

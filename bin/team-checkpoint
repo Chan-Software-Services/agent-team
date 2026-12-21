@@ -50,15 +50,15 @@
 #      project, which skips its archive alone.
 #   3. Its work is kept on the team home's origin, never the project's (which may be public), as
 #      refs/heads/wip/<project>/T<n> (a ticket worktree's wip/<project>/T<n>--NN, so a task's
-#      worktrees never overwrite each other's), pushed from the worktree to that origin's URL in place of
-#      what is there (the one forced push, a script's, never on a task branch, and no PR's head;
-#      a project's first push sends its history there once): its uncommitted changes (tracked or
-#      untracked; ignored files excluded) as a snapshot commit, built from a temporary index with
+#      worktrees never overwrite each other's), pushed from the worktree to that origin's URL in
+#      place of what is there (the one forced push, a script's, never on a task branch, and no PR's
+#      head; a project's first push sends its history there once): its uncommitted changes (tracked
+#      or untracked; ignored files excluded) as a snapshot commit, built from a temporary index with
 #      the worktree's HEAD as parent; every git call in the worktree takes its git directory from
-#      the repository's record (wt_git, bin/lib/team.sh), never from its .git file; untracked files that may hold a secret (a name starting
-#      with .env or ending with .pem or .key, or the end of a target in machine/secrets.json) are
-#      left out, each named on a line; with none, the branch head itself, so a branch never
-#      pushed is kept too and an older snapshot is gone.
+#      the repository's record (wt_git, bin/lib/team.sh), never from its .git file; untracked files
+#      that may hold a secret (a name starting with .env or ending with .pem or .key, or the end of
+#      a target in machine/secrets.json) are left out, each named on a line; with none, the branch
+#      head itself, so a branch never pushed is kept too and an older snapshot is gone.
 #      A wip ref already that head, or a snapshot with the same tree and parent, is
 #      left alone. The worktree's files, index, branch and stash are never touched, and its
 #      files are read running no command its repository's config names (no core.fsmonitor, no

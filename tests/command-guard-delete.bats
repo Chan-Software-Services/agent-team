@@ -242,7 +242,8 @@ refuses_wrapped() {
     "cd worktree || rm -rf x"
   refuses "a recursive delete of $up/x, $OUTSIDE: x is relative, read from $up, where cd .. leaves the call" \
     "$CD_WAY" "true && cd src; cd ..; rm -rf x"
-  # A cd after || is skipped when what stands before it succeeds, && after it or not: (a || cd) && rm.
+  # A cd after || is skipped when what stands before it succeeds, && after it or not: (a || cd) &&
+  # rm.
   refuses "a recursive delete of $OUT/x, $OUTSIDE: x is relative, read from $OUT, where cd $OUT may leave the call" \
     "$CD_WAY" "cd $OUT; true || cd $JOB/tmp && rm -rf x" "cd $OUT; true && false || cd $JOB/tmp && rm -rf x"
   passes "cd $OUT; true || true && cd $JOB/tmp && rm -rf x"

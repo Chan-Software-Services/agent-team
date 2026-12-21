@@ -22,6 +22,7 @@
 #   Removed                 the reaper's removals, each with its size and rule, the ones that
 #                           failed, and its summary
 #   Kept as not the team's  what the reaper kept that is not the team's, with size and age
+#
 # and prints the report as one paragraph, alerts first.
 # The alerts, by kind:
 #   disk     under 15% or under 50 GB free on that file system; with "; Rust build output holds
@@ -81,6 +82,7 @@
 # Each removal is one line on stdout, with the entry's size (du, in MB below 1024 MB, else in GiB)
 # and its age (in minutes below 120, else in whole hours):
 #   removed /tmp/nm-cli-home-123 (373 MB, untouched 5 h; no-mistakes)
+#
 # whose last part is the list line's maker, "T367 is closed" for the task rule, or "a gate
 # session's tmp" for the gate rule, and the same line, as "- HH:MM <line>" in local time, is
 # appended to the day's file, ~/.local/state/agent-team/janitor/tmp-<local date>.md, made with the
@@ -115,6 +117,7 @@
 #   /tmp is 52% full (8.3 GiB of 16.0 GiB), past 50%
 #   largest: <name> <size>
 #   removed today: <n> (<the day's file>)
+#
 # the first line "/tmp is on <type>, not a memory file system, so it is not judged" for any type
 # but tmpfs, and on macOS. --json prints it as team-tmp/1: {schema, root (the /tmp root resolved),
 # type, judged, size and used (bytes), percent (whole, rounded down), quota (whether the mount
@@ -160,6 +163,7 @@
 # be real directories of this user's; the tmp directory itself is kept, with its mode, so a woken
 # session still finds it. Each clearing is one line on stdout, with the tmp's size (du):
 #   cleared the job tmp of T422's builder 0f178ea8 (9.5 GiB; done and idle 26 h)
+#
 # and the same line, as "- HH:MM <line>" in local time, is appended to the day's file,
 # ~/.local/state/agent-team/janitor/disk-<local date>.md, made with the title "# Disk cleared on
 # <machine>, <date>" at the day's first line. A job part that clears nothing prints nothing. A
@@ -182,10 +186,13 @@
 # anything else. A file goes with rm -f, a directory made writable first with rm -rf
 # --one-file-system; Go reads a missing entry as a cache miss. The trim is one line, the newest
 # removed entry's mtime in UTC as its "since":
-#   trimmed the Go build cache /home/d/.cache/go-build from 14.2 GiB to 8.0 GiB: 31204 entries unused since 2026-11-20T03:12Z
+#   trimmed the Go build cache /home/d/.cache/go-build from 14.2 GiB to 8.0 GiB: 31204 entries
+#     unused since 2026-11-20T03:12Z
+#
 # and when what is left is still over the cap, every older entry gone, it says so once a local
 # day, which is no failure:
-#   the Go build cache <path> holds 12.1 GiB, over its 10.0 GiB cap, the rest used in the last 2 h; kept
+#   the Go build cache <path> holds 12.1 GiB, over its 10.0 GiB cap, the rest used in the last 2 h;
+#     kept
 # Each goes in the day's file too. Why a size cap on every run: Go itself drops only entries
 # unused for 5 days and has no cap, so a busy day of builds (21 GiB of no-mistakes' in one day)
 # grew it to 51 GiB, while go clean -cache would throw away what builds use now.
@@ -211,10 +218,13 @@
 # newest picked directory's mtime in UTC as its "since" and the removed paths last (one a cargo
 # took the lock of meanwhile, or whose rename failed, is not named or counted, one renamed away
 # whose removal failed is, and with none renamed away there is no line):
-#   trimmed Rust build output from 61.3 GiB to 30.2 GiB: 3 build directories unused since 2026-12-15T01:12Z (/home/d/agent-team/.claude/worktrees/11/target/debug, ...)
+#   trimmed Rust build output from 61.3 GiB to 30.2 GiB: 3 build directories unused since
+#     2026-12-15T01:12Z (/home/d/agent-team/.claude/worktrees/11/target/debug, ...)
+#
 # and when what is left is still over the cap, every older directory gone, it says so once a local
 # day, which is no failure:
-#   Rust build output holds 45.0 GiB in 6 worktrees, over its 40.0 GiB cap, the rest built in the last 2 h or in use; kept
+#   Rust build output holds 45.0 GiB in 6 worktrees, over its 40.0 GiB cap, the rest built in the
+#     last 2 h or in use; kept
 # Each goes in the day's file too. A removal that fails is said on stderr ("team-janitor: could
 # not trim <directory>: <the last line>") and the others go on. When the project registry cannot be
 # read, the Rust part alone says "team-janitor: cannot read the project registry: <its first error
@@ -240,6 +250,7 @@
 # record for today's totals, all zero when it is missing or of an earlier local date, as
 #   Go build cache <size> of its <cap> cap at <path>; Rust build output <size> of its <cap> cap in
 #   <n> worktrees; <n> job tmps cleared today (<size>)
+#
 # (one line), with "no Rust build output" for the Rust part when there is none, and its "in <n>
 # worktrees" as "in 1 worktree" for one; a registry that cannot be read is said on stderr, as above,
 # and its part is "no Rust build output".

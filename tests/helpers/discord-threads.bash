@@ -5,8 +5,8 @@
 # Discord's DISCORD_STUB_DIR, so a thread the door archives reads as archived to the curl stub.
 #   GET channels/<id>             answers $DISCORD_DIR/channel-<id>.json (404 without one);
 #                                 #coordinator's names the guild, GUILD.
-#   GET users/@me                 the bot's user, BOT, which owns each thread the thread helper makes
-#                                 unless told another owner.
+#   GET users/@me                 the bot's user, BOT, which owns each thread the thread helper
+#                                 makes unless told another owner.
 #   GET guilds/GUILD/threads/active
 #                                 {threads: [...]}, each channel file of a thread (type 11) not
 #                                 archived, as Discord lists them, in no order.

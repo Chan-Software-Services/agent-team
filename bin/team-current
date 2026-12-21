@@ -257,7 +257,8 @@ end_problems() {
 }
 
 # Split an item line into its parts: kind, task, text, where, end and added (end and added empty
-# when absent), short (the line up to its where) and bars (how many " | " it holds): parse_item <line>
+# when absent), short (the line up to its where) and bars (how many " | " it holds): parse_item
+# <line>
 parse_item() {
   local rest=${1#- } part
   local -a parts=()

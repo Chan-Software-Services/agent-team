@@ -1,5 +1,7 @@
 #!/usr/bin/env bats
-# shellcheck disable=SC2154 # wt, sha, url, id, url_other and head_other are helpers/team-next.bash's
+# shellcheck disable=SC2154 # wt, sha, url, id, url_other and head_other are
+# helpers/team-next.bash's
+#
 # team-next with the reviewer App on, whose check it posts after a verdict, and with a task's PRs
 # and workers in two repositories, each verdict, round and wait read from its own repository's.
 # The sandbox is helpers/team-next's.

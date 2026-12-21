@@ -1124,7 +1124,8 @@ team-merge: the heartbeat did not move into teamd: "
   local units=$HOME/.config/systemd/user stub=$BATS_TEST_TMPDIR/teamd-stub
   mkdir -p "$units"
   printf '[Timer]\nOnCalendar=*:0/5\n' >"$units/agent-team-heartbeat.timer"
-  # Only `service ensure` is a stand-in: every other call, the ledger's appends among them, is teamd's own.
+  # Only `service ensure` is a stand-in: every other call, the ledger's appends among them, is
+  # teamd's own.
   cat >"$stub" <<SH
 #!/usr/bin/env bash
 if [[ \$1 == service && \$2 == ensure ]]; then

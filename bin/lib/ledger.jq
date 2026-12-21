@@ -431,19 +431,20 @@ def ends_launch($launch):
 #           (a wait's ask id) its fields, or null; since its since field or its ts; i its index
 #           among the task's events; passed whether a launch since named its ask (a wait's ask
 #           id) in past_ask, so it parks nothing; builds the ticket its refused launch builds
-#           (launch_ticket of its ticket and brief), or null. A typed park ends by its cause's rules in the
-#           table's causes: a launch by lifecycle_launch_ends (a ticket's park only by a launch of
-#           that ticket), a resumed by lifecycle_resume_ends,
+#           (launch_ticket of its ticket and brief), or null. A typed park ends by its cause's rules
+#           in the table's causes: a launch by lifecycle_launch_ends (a ticket's park only by a
+#           launch of that ticket), a resumed by lifecycle_resume_ends,
 #           and an ask's wait (lifecycle_ask_wait) only once no ask of the state is its ask. An
 #           asked from the table's asked_parks_from on parks by itself (one before it parks
-#           nothing, as history read it): it adds its ask's wait, {id: asked-<n> (n its ordinal among the
-#           task's asked events), kind waiting, cause ask, typed, on Daniel, reason "ask <id>", ask
-#           <id>, asked true}, which an old line's typed wait on the same ask (team-ask logged one
-#           until T303) takes the place of, keeping that line's id and since. An old
+#           nothing, as history read it): it adds its ask's wait, {id: asked-<n> (n its ordinal
+#           among the task's asked events), kind waiting, cause ask, typed, on Daniel, reason "ask
+#           <id>", ask <id>, asked true}, which an old line's typed wait on the same ask (team-ask
+#           logged one until T303) takes the place of, keeping that line's id and since. An old
 #           park (no cause on its line) ends as before: at a launch unless it is a held, and at a
 #           resumed with none of id, all and brief; a resumed's id naming it ends it too, and all
 #           true when its legacy_cause takes all. A brief alone (a merge-base round's holder brief)
-#           ends none; a merge-approved ends every old wait on Daniel (lifecycle_old_wait_on_daniel).
+#           ends none; a merge-approved ends every old wait on Daniel
+#           (lifecycle_old_wait_on_daniel).
 #   asks    the asks no later event settles (settles), as {id, text, ts, i, passed, tickets}, passed
 #           whether a launch since named it in past_ask (team-worker --past-ask), so it parks
 #           nothing; tickets the asked's tickets (team ask --tickets), the only launches it holds
@@ -455,16 +456,17 @@ def ends_launch($launch):
 #           and i the event's ts and index.
 #   tickets each ticket launch's session (a builder's in a ticket worktree), as {<session>: NN}.
 #   running the launches but ops' no later event ends (ends_launch), the latest of each role and
-#           ticket, as {role, ticket, session, builds, stowed, round}: builds launch_ticket's, the ticket
-#           the launch builds, or null; stowed true once a stowed follows it, the work that stow
-#           stopped, which the next launch drops (its resume launches each again). unfinished_roles
-#           reads the entries no stowed has followed; running_ticket_launches reads the events
-#           instead, since it keeps a stopped launch after the next launch, with its index. The
-#           builder of the task's own worktree whose launch ended (ended_builder) is one of them
-#           again, round true, from a round handed to it with no launch, findings a review sends
-#           back or a resumed naming a brief (a merge of the base), until an event ends its launch
-#           again, a merge leaves the task no open PR, or a planner is launched with no ticket (a
-#           redesign, which drops the round; its withdrawal is logged only for an approved plan).
+#           ticket, as {role, ticket, session, builds, stowed, round}: builds launch_ticket's, the
+#           ticket the launch builds, or null; stowed true once a stowed follows it, the work that
+#           stow stopped, which the next launch drops (its resume launches each again).
+#           unfinished_roles reads the entries no stowed has followed; running_ticket_launches reads
+#           the events instead, since it keeps a stopped launch after the next launch, with its
+#           index. The builder of the task's own worktree whose launch ended (ended_builder) is one
+#           of them again, round true, from a round handed to it with no launch, findings a review
+#           sends back or a resumed naming a brief (a merge of the base), until an event ends its
+#           launch again, a merge leaves the task no open PR, or a planner is launched with no
+#           ticket (a redesign, which drops the round; its withdrawal is logged only for an approved
+#           plan).
 #   ended_builder the entry of running, not stowed, of the builder whose launch with no ticket an
 #           event ended last, taken as the holder of the task's next round (team-next hands none
 #           to a ticket builder; in a task of two projects it is the last of either), or null:
@@ -1953,7 +1955,8 @@ def task_state($sessions; $home):
 # ("in the merge queue since <ts>, team-merge is waiting", or ", no team-merge waits on it: run
 # team-merge T<n>", the pr's queued), the words on the PR, the walk, a stow under way, and last
 # the standing parks; a phase that only says the path again, as the snapshot's topic, is said once:
-# T14 agent-team feature building | T14-builder idle 302k on build-04 | tickets 3/7, graph stale | review 4 findings, sent back 5, 6 | PR #5 a1b2c3d 16 behind dev checks 2/2 agent-review missing
+# T14 agent-team feature building | T14-builder idle 302k on build-04 | tickets 3/7, graph stale |
+#   review 4 findings, sent back 5, 6 | PR #5 a1b2c3d 16 behind dev checks 2/2 agent-review missing
 def state_line:
   .task as $task
   | ([.task, .project, .path] + if .phase == .path then [] else [.phase] end | map(select(. != null)) | join(" "))

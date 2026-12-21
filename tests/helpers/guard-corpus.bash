@@ -199,9 +199,11 @@ guard_texts() {
 #   unreadable-lease origin cannot be reached (its URL a refused port of the loopback)
 #   no-lease-branch  origin answers but has no lease branch (a bare copy of its dev alone), which
 #                    team lease reads as released at epoch 0
-#   no-home          no team home is named: run_hook (tests/guard-injection.bats) runs the hook without TEAM_HOME
+#   no-home          no team home is named: run_hook (tests/guard-injection.bats) runs the hook
+#                    without TEAM_HOME
 #   no-channel       no assistant channel is set (TEAM_ASSISTANT_CHANNEL empty)
-#   log-unwritable   neither ops log (@TASK_DIR@'s nor @LOG_DIR@'s) can be appended: each is a directory
+#   log-unwritable   neither ops log (@TASK_DIR@'s nor @LOG_DIR@'s) can be appended: each is a
+#                    directory
 #   no-owner-details the owner's details file, ~/.config/agent-team/owner-details.json, is missing
 # Each state then reads origin's lease into a fresh probe, as teamd's lease watch does, through team
 # lease status, since the hook reads the probe alone and the test teamd runs no watch; the fenced

@@ -1,5 +1,7 @@
 # shellcheck shell=bash
-# shellcheck disable=SC2153 # TOOL_STUBS, CONVENTIONER and the other globals are helpers/doctor.bash's
+# shellcheck disable=SC2153 # TOOL_STUBS, CONVENTIONER and the other globals are
+# helpers/doctor.bash's
+#
 # team-bootstrap*.bats' machine: a fresh machine set up stage by stage, on the machine tests/helpers/doctor.bash
 # builds. Every installer is a stub that installs by making the tool's version stub answer its
 # pin or min (mark_installed): brew, pacman (behind a sudo stub that runs nothing else), npm, the

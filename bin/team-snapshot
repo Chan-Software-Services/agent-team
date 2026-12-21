@@ -9,7 +9,8 @@
 # line, which carries its progress (the brief each live worker is on, the tickets done of its
 # total, the latest review and how far its PR is behind its base), so the coordinator's
 # session-start digest shows where each task is; an open topic (path topic, team-topic's), whose
-# phase no event moves, shows "topic" in place of its phase, "T5 agent-team topic | T5-topic idle". After them, one line for each open task whose
+# phase no event moves, shows "topic" in place of its phase, "T5 agent-team topic | T5-topic idle".
+# After them, one line for each open task whose
 # latest pass's checks no wait has ended (team-state's checks_wait waiting or pending): "Checks
 # waits to arm unless running: team-next T<n> --ci (<url> at <short>, since <ts>)", none when there
 # is none. The resources line follows, as the list

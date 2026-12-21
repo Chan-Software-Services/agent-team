@@ -25,9 +25,9 @@
 # a code_scanning rule; disabled while --setup pushes.
 #
 # The drill itself, in order:
-#   it reads dev's rules (gh api repos/<repo>/rules/branches/dev --paginate) and stops, with nothing opened
-#   or recorded, unless they hold a merge queue that merges with MERGE and require agent-review
-#   from the App bin/lib/review-app names;
+#   it reads dev's rules (gh api repos/<repo>/rules/branches/dev --paginate) and stops, with nothing
+#   opened or recorded, unless they hold a merge queue that merges with MERGE and require
+#   agent-review from the App bin/lib/review-app names;
 #   it clones dev and stops the same way when dev lacks .github/workflows/codeql.yml, or CodeQL's
 #   default setup reads configured (gh api repos/<repo>/code-scanning/default-setup), since it
 #   refuses the workflow's uploads and runs nothing on a trial commit; a default setup that cannot

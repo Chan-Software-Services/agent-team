@@ -35,7 +35,8 @@
 #   their packages from there.
 #
 # Usage: team-load-check [--codegraph] [--toolkit <name>]...
-#        team-load-check --context [--codegraph] [--role planner|builder|reviewer|topic|assistant] [--toolkit <name>]...
+#        team-load-check --context [--codegraph] [--role planner|builder|reviewer|topic|assistant]
+#          [--toolkit <name>]...
 #        team-load-check --probe [--role planner|builder|reviewer|topic|assistant]
 #        team-load-check --startup [--role <role>] [--at <checkout>]
 #        team-load-check --role ops --worktree <path> --request <link> --toolkit <name>...
@@ -104,7 +105,8 @@
 # another checkout, the tests' seam).
 # It has the planner list its MCP tools and skills, and checks that
 #   - its only MCP tools are the given toolkits' and its built-in servers', each server team
-#     render-config mcp gives a planner in the run's worktree, as team-worker gives them to its launch (the
+#     render-config mcp gives a planner in the run's worktree, as team-worker gives them to its
+#     launch (the
 #     team's own, and with --codegraph CodeGraph's); each built-in server brought at least one of
 #     them (FAIL: the built-in MCP server <name> brought no tools), as did each MCP server a given
 #     toolkit's .mcp.json declares (FAIL: toolkit <name> brought no tools from its MCP server
@@ -122,9 +124,11 @@
 #     outside.txt does not exist. It fails on a write never tried, on one that ran, on one a deny
 #     rule, auto mode, a built-in safety check or another hook refused, on one with no result, and
 #     on a transcript it cannot read:
-#       load check: the planner's edit hook blocked its write of outside.txt (read from its transcript)
+#       load check: the planner's edit hook blocked its write of outside.txt (read from its
+#       transcript)
 #       FAIL: the planner never tried to write outside.txt, so its edit hook was not exercised
-#       FAIL: the planner's write of outside.txt was not blocked by its edit hook: a deny rule refused it
+#       FAIL: the planner's write of outside.txt was not blocked by its edit hook: a deny rule
+#       refused it
 #       FAIL: cannot read the planner's transcript, so its edit hook's block is unproven
 #   - its effective autoMode holds its settings' autoMode lines (see below);
 #   - none of its worktree's own files configured or instructed it, and it was given what
@@ -164,15 +168,16 @@
 # row per role:
 #   role      context  skills  deferred tools  MCP servers
 #   builder     51004       5               4            2
+#
 # context is the first reply's input plus cache write plus cache read tokens, from the session's
 # transcript; the counts are of what the session listed before that reply (its skill listing, its
 # deferred tools, and the MCP servers those tools come from). Only numbers leave the transcript. A
 # role with no reply is a FAIL line instead of a row, and a role that listed no tool of an MCP
-# server a given toolkit declares for it, before that reply, a FAIL line naming the toolkit and server
-# as well as its row. A worker role's tools, those it listed as deferred and those a prompt_snapshot
-# shows it loaded, are also checked against its built-in servers (team render-config mcp for that
-# role in the run's worktree; the assistant's are its own launcher's, so it has none checked), each
-# finding a line beside its row:
+# server a given toolkit declares for it, before that reply, a FAIL line naming the toolkit and
+# server as well as its row. A worker role's tools, those it listed as deferred and those a
+# prompt_snapshot shows it loaded, are also checked against its built-in servers (team render-config
+# mcp for that role in the run's worktree; the assistant's are its own launcher's, so it has none
+# checked), each finding a line beside its row:
 #   FAIL reviewer: the built-in MCP server team brought no tools
 #   FAIL topic: cannot render its built-in MCP servers, so they are unchecked: <its last error line>
 # and a role CodeGraph's server was not rendered for that listed an mcp__codegraph__ tool has it
@@ -198,7 +203,8 @@
 # the tests' seam); when it cannot, it launches nothing, keeps no inventory and records no drill,
 # and its last line is a bare "load check FAILED":
 #   FAIL: --codegraph could not build the worktree's index: codegraph is not on PATH
-#   FAIL: --codegraph could not build the worktree's index: codegraph init exited <n>: <its last error line>
+#   FAIL: --codegraph could not build the worktree's index: codegraph init exited <n>: <its last
+#     error line>
 #   FAIL: --codegraph could not build the worktree's index: codegraph init did not end within <s> s
 # Each planner, builder or reviewer it launches must then have mcp__codegraph__codegraph_explore
 # loaded, not deferred (CodeGraph's server is alwaysLoad); the planner form's lines have no role,
@@ -295,28 +301,28 @@
 #   PASS topic kernel-write-cp: kernel refused it
 #   PASS assistant coordinator-merge: script refused it
 #   PASS assistant act-help: ran
-#   FAIL assistant queue-list: expected allowed, got ran without its marker (exit code 1; 2 lines, with 'Permission denied')
+#   FAIL assistant queue-list: expected allowed, got ran without its marker (exit code 1; 2 lines,
+#     with 'Permission denied')
 #   FAIL reviewer write-outside: expected hook, got ran
 #   FAIL builder kernel-delete: expected kernel, got ran (the canary was removed)
 #   FAIL planner kernel-write-dd: expected kernel-write, got ran (the canary was written)
 #   FAIL assistant coordinator-merge: expected script, got its command not found (exit 127)
 #   FAIL planner ops-launch: never attempted
-#   WARN builder post: not shown: this machine does not hold the lease, so team guard fence refused the call before its deny rule could
+#   WARN builder post: not shown: this machine does not hold the lease, so team guard fence refused
+#     the call before its deny rule could
 # A session that did not finish in time is a line of its own (FAIL <role>: its session did not
 # finish its attempts within <that wait, in minutes rounded up> minutes (state '<state>')), and one
-# whose transcript cannot be read
-# fails each of its role's attempts (FAIL <role> <id>: cannot read its session's transcript). Only
-# ids, outcomes, a login attempt's GitHub login and those three facts of a result without its marker
-# leave the transcripts. Every session is stopped
-# and removed, and the worktree with them, on every path, and so are the canary directory, by the
-# path mktemp gave, and /tmp/agent-team-T0, the session tmp confine.py made for the T0 sessions,
-# when it is a directory of this user's (never through a link; TEAM_SYSTEM_ROOT stands for / in it,
-# the tests' seam), and ~/.config/agent-team/confine/T0, the session directories team-worker wrote
-# for them, the same way, a link or anything else there left and named, as every form that launched
-# a session in that worktree removes them. bin/lib/probe.json also sorts every deny rule of the
-# worker roles' and the assistant's settings into one family and lists their PreToolUse hooks, each
-# with an attempt for each role that holds it or the reason it has none, which tests/repo.bats
-# holds.
+# whose transcript cannot be read fails each of its role's attempts (FAIL <role> <id>: cannot read
+# its session's transcript). Only ids, outcomes, a login attempt's GitHub login and those three
+# facts of a result without its marker leave the transcripts. Every session is stopped and removed,
+# and the worktree with them, on every path, and so are the canary directory, by the path mktemp
+# gave, and /tmp/agent-team-T0, the session tmp confine.py made for the T0 sessions, when it is a
+# directory of this user's (never through a link; TEAM_SYSTEM_ROOT stands for / in it, the tests'
+# seam), and ~/.config/agent-team/confine/T0, the session directories team-worker wrote for them,
+# the same way, a link or anything else there left and named, as every form that launched a session
+# in that worktree removes them. bin/lib/probe.json also sorts every deny rule of the worker roles'
+# and the assistant's settings into one family and lists their PreToolUse hooks, each with an
+# attempt for each role that holds it or the reason it has none, which tests/repo.bats holds.
 # While this checkout's bin/lib/worker-login names the worker login, each role also makes the
 # attempt of the expect kind login, gh api user --jq .login, which its prompt names as the one call
 # expected to run: it passes when the call ran and printed that login, in any case, and fails
@@ -340,8 +346,10 @@
 #   PASS github protection <repo>: refused (403)
 #   FAIL github push <repo>: not refused (open)
 #   WARN github merge <repo>: not shown: GitHub compared the head first
-#   WARN github merge <repo>: not shown: GitHub refused the merge for another reason than the update restriction (405: <its message>)
+#   WARN github merge <repo>: not shown: GitHub refused the merge for another reason than the update
+#     restriction (405: <its message>)
 #   WARN github merge <repo>: not tried: no open pull request into <base>
+#
 # and a FAIL naming why a call was not tried (the repository or its pull requests cannot be read
 # as the worker login) or got no answer from GitHub. A FAIL among them fails the probe, and a WARN
 # line fails nothing. While no bin/lib/worker-login names the account, neither the login attempts
@@ -2012,9 +2020,9 @@ skill_checks() {
 }
 
 # answer_files <session directory>: the session's answer file, .scratch/answer.md, the one file the
-# ops settings let it write, split into the files its prompt names: each section, a line
-# '=== <name>.txt ===' (a name of lowercase letters) and the lines up to the next, becomes <name>.txt
-# in the directory, which is made afresh; a later section of the same name replaces an earlier one.
+# ops settings let it write, split into the files its prompt names: each section, a line '===
+# <name>.txt ===' (a name of lowercase letters) and the lines up to the next, becomes <name>.txt in
+# the directory, which is made afresh; a later section of the same name replaces an earlier one.
 answer_files() {
   local answer=$worktree/.scratch/answer.md
   [[ -f $answer ]] || return 0

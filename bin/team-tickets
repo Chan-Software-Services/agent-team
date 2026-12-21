@@ -12,9 +12,11 @@
 #   Blocked by: None
 #   **Blocked by:** 01, 03
 #   Waits for: T171 merged
+#
 # and at most one Phase: line, the phase of a task split into phases whose PR it goes in, a whole
 # number from 1, phase 1 without one (a blocker is in the ticket's phase or an earlier one):
 #   Phase: 2
+#
 # and at most one Touches: line, the paths of the task directory's scope.txt the ticket changes,
 # each a file or a directory ending in /, with no leading /, no . or .. segment, no glob, no
 # backtick and no space, joined by ", " (a ticket with none is never named for a shared path):

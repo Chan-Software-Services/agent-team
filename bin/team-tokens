@@ -35,8 +35,8 @@
 #                    output
 #   models, machines replies, tokens, $w and the first and last day of each
 #   roles            sessions, replies, tokens by type and $w per role (coordinator, assistant,
-#                    planner, builder, reviewer, ops, topic, unlaunched, team-test, daniel), with the
-#                    share of it from subagents
+#                    planner, builder, reviewer, ops, topic, unlaunched, team-test, daniel), with
+#                    the share of it from subagents
 #   projects, tasks  $w per project; per task its tokens, $w, its planners', builders' and
 #                    reviewers' $w, its launches per machine, merges, tickets done and reviews in
 #                    the window, and whether it is closed by --until
@@ -93,12 +93,12 @@
 #                    (a launch on the settings' model since 2026-11-17 is in its word's row, opus
 #                    say, and one before in default, so one baseline is two rows:
 #                    sops/model-trials.md); and the window's builder and reviewer launches, but T0's
-#                    (team-test's), by project (the launch's, else its task's) and the toolkits each carried (its
-#                    launch event's toolkits, sorted and deduplicated, none for an empty list or
-#                    none named), with how many have replies and, over those, a builder's tickets
-#                    done by --until (a ticket done is its task's latest builder launch's), a
-#                    reviewer's reviews and those with findings, their $w and $w per ticket or per
-#                    review
+#                    (team-test's), by project (the launch's, else its task's) and the toolkits each
+#                    carried (its launch event's toolkits, sorted and deduplicated, none for an
+#                    empty list or none named), with how many have replies and, over those, a
+#                    builder's tickets done by --until (a ticket done is its task's latest builder
+#                    launch's), a reviewer's reviews and those with findings, their $w and $w per
+#                    ticket or per review
 #   relaunches       a launch of a role for a task while that role's previous session there
 #                    finished nothing (no done; for a builder no ticket-done, for a reviewer no
 #                    review), by what came between, with the new session's warm-up (its first 10

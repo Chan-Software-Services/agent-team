@@ -16,6 +16,7 @@
 #   stats.json        docker stats --no-stream --format json of the running containers
 #   info.json         docker info --format json, trimmed
 #   events.json       the events docker events gives (docker_event), none to begin with
+#
 # The calls it answers, each from that state as Docker would:
 #   compose ls [--all] --format json    the Compose projects of the containers, running ones
 #                                       only without --all, with Compose's status and files

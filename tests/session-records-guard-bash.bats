@@ -1,5 +1,8 @@
 #!/usr/bin/env bats
-# shellcheck disable=SC2154,SC2088,SC2016,SC2030,SC2031 # output and stderr are set by bats' run; a ~ or a $ is part of a command as an agent types it; each test is a subshell of its own, so what one sets is its own
+# shellcheck disable=SC2154,SC2088,SC2016,SC2030,SC2031 # output and stderr are set by bats' run; a
+# ~ or a $ is part of a command as an agent types it; each test is a subshell of its own, so what
+# one sets is its own
+#
 # hooks/session-records-guard on Bash: a worker's Bash call is held to the same table of
 # session-record places (bin/lib/session_records.py) as its Read, Grep and Glob. A call is refused
 # when a path one of its commands spells lies in a place and is not the session's own entry

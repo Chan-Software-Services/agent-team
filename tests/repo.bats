@@ -3118,9 +3118,11 @@ ci_needed() {
 
 # A narrower include, or an exclude, turns the comment checker off for the files left out with every
 # other check green, check --base never reading a config. Held to its exact text, so loosening it
-# shows as a changed test.
-@test "comment-check.toml has the comment checker read all of crates/ and leave nothing out" {
-  assert_equal "$(cat "$REPO_ROOT/comment-check.toml")" 'include = ["crates/"]'
+# shows as a changed test. The [width] table is the paths its width command holds: all of bin/ and
+# tests/ but their vendored and fixture directories.
+@test "comment-check.toml has the comment checker read all of crates/ and its width command all of bin/ and tests/ but their vendored and fixture directories" {
+  assert_equal "$(cat "$REPO_ROOT/comment-check.toml")" \
+    $'include = ["crates/"]\n\n[width]\ninclude = ["bin/", "tests/"]\nexclude = ["bin/lib/vendor/", "tests/vendor/", "tests/fixtures/"]'
 }
 
 # Hold that a Rust job, <block> of <workflow>, installs comment-check before tests/run rust by

@@ -5,9 +5,9 @@
 # wrapper, in a string a shell or eval runs, in a heredoc or here-string a shell reads, piped into
 # a shell), each naming its allowed way with a worker's suffix or a gate agent's, which the
 # assistant gets too; the session's own jobs, signal 0, kill -l and the reads, commits and data
-# that only name a kill pass; and a literal
-# PID passes only when its process is gone, or is the user's, is not the hook's own session or an
-# ancestor of it, and works inside the worktree or the job's tmp, each proven on real processes.
+# that only name a kill pass; and a literal PID passes only when its process is gone, or is the
+# user's, is not the hook's own session or an ancestor of it, and works inside the worktree or the
+# job's tmp, each proven on real processes.
 
 load helpers/common
 

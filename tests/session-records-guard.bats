@@ -1,5 +1,8 @@
 #!/usr/bin/env bats
-# shellcheck disable=SC2154,SC2088,SC2030,SC2031 # output and stderr are set by bats' run; a ~ is part of a path as an agent types it; each test is a subshell of its own, so what one sets is its own
+# shellcheck disable=SC2154,SC2088,SC2030,SC2031 # output and stderr are set by bats' run; a ~ is
+# part of a path as an agent types it; each test is a subshell of its own, so what one sets is its
+# own
+#
 # hooks/session-records-guard on Read, Grep and Glob: of the session-record places its table
 # (bin/lib/session_records.py) lists, a session reaches only its own entry in a place keyed by its
 # session or job id (~/.claude/projects, Claude Code's temporary directory, ~/.claude/jobs, tasks

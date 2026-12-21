@@ -53,11 +53,11 @@
 #      machine takes the team now; with none running there, run `team-resume` there.", or with
 #      --here "Released at 14:05 from home-pc for a restart here. After the restart, run
 #      `team-resume` here.", then "teamd is stopped: the next boot, or `team-resume`, starts it on
-#      the current binary.", or "teamd did not stop: <why>; run `<this checkout>/target/release/teamd
-#      service stop` before the machine shuts down.", then "Config captured: CLAUDE.md (new),
-#      skills/stow (changed)." naming what step 4 captured, or "Config captured: nothing.", then a
-#      line for each thing it did not capture ("Config: settings.json left to Daniel: it has an env
-#      key, which may hold a secret.").
+#      the current binary.", or "teamd did not stop: <why>; run `<this
+#      checkout>/target/release/teamd service stop` before the machine shuts down.", then "Config
+#      captured: CLAUDE.md (new), skills/stow (changed)." naming what step 4 captured, or "Config
+#      captured: nothing.", then a line for each thing it did not capture ("Config: settings.json
+#      left to Daniel: it has an env key, which may hold a secret.").
 #      --json prints {machine, epoch, released_at, here, message, teamd, captured, tasks} instead,
 #      here true for --here, message being the release line, teamd the message's teamd line,
 #      captured its config lines, tasks each open task's latest stowed from this machine as {task,

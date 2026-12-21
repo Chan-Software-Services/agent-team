@@ -3,20 +3,21 @@
 
 Usage: python3 -I command_text.py                  (the command on stdin; prints the text on stdout)
        python3 -I command_text.py --commands       (the command on stdin; prints its walk, below)
-       python3 -I command_text.py --redirections   (the command on stdin; prints its redirections' targets)
+       python3 -I command_text.py --redirections   (the command on stdin; prints its redirections'
+                                                    targets)
 
 bin/lib/command_rules.py, the rule table bin/hooks/command-guard runs, imports call_commands,
 each simple command a call runs (code_parts, blank_heredocs and commands, the walk, together),
 from it, with heads and the other readings of where a command's name may stand, as
-bin/lib/fence_rules.py, team guard fence's reader, does; its kill rows, kill_rules.py,
-import command_name, heads_behind and short_cluster, and its delete rows, delete_rules.py, those
-with the walk, simple_commands, plain_sequence (a call's commands in the order they run, below),
-places and top_pipelines (where each command stands, below) with SAME, expanded_scripts (the
-heredoc bodies, here-strings and piped text a shell reads as its script after the shell running
-the command expanded them), expanded_strings (the command strings code_parts adds that it
-expanded first) and expanding_words (the words it expands), find's FIND_EXEC, SHELLS, the option
-readers and unquoted; outbound.py imports commands and the option readers long_options and
-short_cluster, and team-tokens without_heredocs.
+bin/lib/fence_rules.py, team guard fence's reader, does; its kill rows, kill_rules.py, import
+command_name, heads_behind and short_cluster, and its delete rows, delete_rules.py, those with the
+walk, simple_commands, plain_sequence (a call's commands in the order they run, below), places and
+top_pipelines (where each command stands, below) with SAME, expanded_scripts (the heredoc bodies,
+here-strings and piped text a shell reads as its script after the shell running the command
+expanded them), expanded_strings (the command strings code_parts adds that it expanded first) and
+expanding_words (the words it expands), find's FIND_EXEC, SHELLS, the option readers and unquoted;
+outbound.py imports commands and the option readers long_options and short_cluster, and
+team-tokens without_heredocs.
 bin/lib/session_records.py, bin/hooks/session-records-guard's table, imports call_commands,
 command_name, the option readers long_options and short_cluster, and redirection_targets, each
 file the call redirects from or to over the same parts, which --redirections prints as one JSON
@@ -61,9 +62,9 @@ The text it prints is the command with:
     each added on a line of its own.
 A shell here is a pipeline segment one of whose simple commands, as the walk below reads it (its
 assignments, redirections and the wrappers' options passed, its words' quotes removed, its
-$'...' escapes decoded and its braces expanded), or a command that one runs (its string, its find -exec),
-is bash, sh, zsh, dash, ksh or source by any path, or . with a file; a compound command's body
-(if, a loop, case, { ... }) is part of the segment it stands in; or a segment a group or
+$'...' escapes decoded and its braces expanded), or a command that one runs (its string, its find
+-exec), is bash, sh, zsh, dash, ksh or source by any path, or . with a file; a compound command's
+body (if, a loop, case, { ... }) is part of the segment it stands in; or a segment a group or
 substitution in which starts one, as (bash) or tee >(bash) does; so a shell or . named as an
 argument feeds it nothing.
 The words it adds of a command piped into a shell split at a separator inside quotes too: a walk
@@ -93,8 +94,8 @@ A word of the walk is the one Bash makes of it: its quotes removed (a $"..." loc
 its text as written), a backslash-newline dropped, a $'...' string's escapes decoded (\\x70,
 \\160, \\u, \\cX), and, but for an assignment before a command's name, its unquoted brace lists
 and ranges expanded into words ({pkill,-f,x} is pkill -f x; an empty one dropped; past 4096 words
-it raises); one a $'...' escape or a range made is a Word, whose written keeps its
-escapes and its range as they are written.
+it raises); one a $'...' escape or a range made is a Word, whose written keeps its escapes and its
+range as they are written.
 commands(text), which --commands prints as one JSON line each, yields a Command for each simple
 command the text runs (simple_commands: those in a group, a substitution, a pipeline or a list
 too): the assignments before its name, env's and an array element's (X[0]=1, its subscript one
@@ -132,11 +133,11 @@ its segments one simple command, none holds a group, substitution, compound comm
 none is sent to the background or run after ! or coproc, and no command of it runs a string, a
 find -exec, a script file or a sourced file; else None.
 places(text) maps each Command of the walk but a script file's or a sourced file's to each
-Place it stands at: the text it is a simple
-command of (the text walked, or a command string), the pipeline at that text's top level holding
-it, and for a string whether the shell itself runs it (SAME: eval's, trap's action, with no
-wrapper of its own but a bare command or builtin and not run by find -exec) or another process does
-(CHILD), with the Place of the command that runs it; what find -exec runs stands where find does.
+Place it stands at: the text it is a simple command of (the text walked, or a command string), the
+pipeline at that text's top level holding it, and for a string whether the shell itself runs it
+(SAME: eval's, trap's action, with no wrapper of its own but a bare command or builtin and not run
+by find -exec) or another process does (CHILD), with the Place of the command that runs it; what
+find -exec runs stands where find does.
 top_pipelines(text) gives each pipeline at the text's top level, in order, with its separator
 after it and its Command when the shell runs that command itself, in its place: its one segment
 one simple command, starting with none of the reserved words LEADING holds and defining no

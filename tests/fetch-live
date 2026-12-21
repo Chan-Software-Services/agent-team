@@ -24,9 +24,10 @@
 #   two frames of that reel, at the first and the last time of its transcript, come back as PNG
 #   images;
 #   the times that reel's picture changes at come back, at least one;
-#   every picture of the photo post it is given comes back as a PNG image, and none is named missing;
-#   the Rust blog's post on Rust 1.0, whose old address needs JavaScript to reach it, comes back with
-#   at least 500 characters of text;
+#   every picture of the photo post it is given comes back as a PNG image, and none is named
+#   missing;
+#   the Rust blog's post on Rust 1.0, whose old address needs JavaScript to reach it, comes back
+#   with at least 500 characters of text;
 #   "Attention Is All You Need" on arXiv comes back with the text of its PDF;
 #   "Deep learning" in Nature, by its DOI, comes back with its abstract at least;
 #   "Me at the zoo", YouTube's first video, comes back with a transcript;

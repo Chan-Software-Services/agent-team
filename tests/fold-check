@@ -16,6 +16,7 @@
 #   <ledger>: <n> tasks: the Rust fold agrees with the jq fold
 #   <ledger>: check-lifecycle agrees, <b> of <total> lines break the table
 #   <ledger>: replay-check agrees, <b> of <total> lines break a table
+#
 # where the last <b> counts the lines that break any of the replay's tables, the lifecycle's, the
 # plan's or the effects'.
 # Otherwise, for the fold, "<ledger>: the Rust fold differs from the jq fold for <k> of <n>

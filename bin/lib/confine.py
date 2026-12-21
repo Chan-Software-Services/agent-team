@@ -1,7 +1,9 @@
 #!/usr/bin/env python3
-"""Runs a command where the kernel refuses a delete or a rename outside its roots, or a write outside its write set.
+"""Runs a command where the kernel refuses a delete or a rename outside its roots, or a write
+outside its write set.
 
-Usage: python3 -I confine.py [--root <dir>]... [--session <file>] [--shell] [--entry shell|prefix] -- <command or the shell's arguments>
+Usage: python3 -I confine.py [--root <dir>]... [--session <file>] [--shell] [--entry shell|prefix]
+         -- <command or the shell's arguments>
        python3 -I confine.py --abi
 
   --root <dir>      a directory under which removing and renaming stay allowed; one that is no
@@ -97,17 +99,17 @@ The write domain's claim: a topic, planner or reviewer session changes nothing o
 write set its launcher wrote, though a later program that runs outside the domain may act on what
 it changed inside it (below); its session file and its program bash, under ~/.config/agent-team,
 are in no set, since no entry may be under a directory of kept.
-Not held: a broker outside the domain, which writes the host for
-the session wherever it is asked (systemd-run, the Docker daemon's bind mounts and docker cp,
-ssh), since connecting to a Unix socket by path is no Landlock right, and which the command-guard
-rows refuse instead; signals; whatever the command does inside its set, which includes the
-worktree's .git file: the team's scripts never read it to find the git directory, but take it
-from the repository's worktrees/<id>/gitdir record, and a launch, a hand-off, a slot's reuse and
-a close refuse a worktree whose .git file names another; a .git file rewritten after such a check
-and before a session's git, as by a planner or reviewer still busy in the same worktree when a
-builder starts (team-worker stops idle sessions whose work is handed on and waits up to 60 s for
-a busy one whose work is handed on, and the next check refuses); and treehouse's pool-wide reads
-(treehouse status) of a leased slot whose .git file changed.
+Not held: a broker outside the domain, which writes the host for the session wherever it is asked
+(systemd-run, the Docker daemon's bind mounts and docker cp, ssh), since connecting to a Unix
+socket by path is no Landlock right, and which the command-guard rows refuse instead; signals;
+whatever the command does inside its set, which includes the worktree's .git file: the team's
+scripts never read it to find the git directory, but take it from the repository's
+worktrees/<id>/gitdir record, and a launch, a hand-off, a slot's reuse and a close refuse a
+worktree whose .git file names another; a .git file rewritten after such a check and before a
+session's git, as by a planner or reviewer still busy in the same worktree when a builder starts
+(team-worker stops idle sessions whose work is handed on and waits up to 60 s for a busy one whose
+work is handed on, and the next check refuses); and treehouse's pool-wide reads (treehouse status)
+of a leased slot whose .git file changed.
 The write domain needs ABI 3 (TRUNCATE): on ABI 2 a session file with writes enters the
 remove-only domain from the roots above, and stderr says "confine: this kernel's Landlock (ABI
 2) cannot hold writes, so this command's writes are held by the text guard alone", once per
@@ -141,16 +143,17 @@ variable for that. A --root or another session file narrows nothing there, and a
 sandbox already holds gets no profile of the team's and no notice, though the variables of its
 domain, AGENT_TEAM_CONFINE_WRITES and AGENT_TEAM_LEDGER_RELAY among them, are set for it as in the
 team's own profile, so they do not say there that its writes are held.
-On macOS, with the switch on or off, --shell gives the shell --noprofile before the words, so a login
-shell, as Claude Code's shell snapshot is, reads no profile file: macOS's /etc/profile runs
+On macOS, with the switch on or off, --shell gives the shell --noprofile before the words, so a
+login shell, as Claude Code's shell snapshot is, reads no profile file: macOS's /etc/profile runs
 path_helper, which puts /usr/bin, with its bash 3.2 and Apple's git, ahead of the PATH the session
 was launched with. The user's own bash login files (~/.bash_profile, ~/.bash_login, ~/.profile,
 which an installer may write) are skipped on purpose too: a Mac user's login files are zsh's, and
 the team's tool directories reach a command through that PATH (team_tool_path), not through a login
-file. So a command there finds first what that PATH finds first. On Linux a login shell reads them, as the user's bash does.
+file. So a command there finds first what that PATH finds first. On Linux a login shell reads
+them, as the user's bash does.
 The command gets the variables of its domain, as on Linux, with the session tmp as
-MAC_CHROMIUM_TMPDIR too, which Chrome reads there in place of TMPDIR, and ~/Library/Caches/ms-playwright
-in place of a PLAYWRIGHT_BROWSERS_PATH the env object names.
+MAC_CHROMIUM_TMPDIR too, which Chrome reads there in place of TMPDIR, and
+~/Library/Caches/ms-playwright in place of a PLAYWRIGHT_BROWSERS_PATH the env object names.
 Chrome starts each of its processes in a sandbox of its own, which is refused inside this one, and
 it exits 1. So the command that enters a write domain's profile also gets --no-sandbox as a word of
 CHROME_DEVTOOLS_AXI_CHROME_ARGS, after what that holds, which chrome-devtools-axi's bridge hands
@@ -169,7 +172,8 @@ command some other sandbox already holds.
 Where the kernel has no Landlock, or only ABI 1 (no REFER), and on macOS with the switch off or
 no --session, the command runs unconfined, and stderr says so: "confine: this machine has no
 Landlock (ABI <n>), so this command runs unconfined; the text guard alone holds it", once per
-session tmp (the marker file .confine-unconfined in it), and every time when there is no session tmp.
+session tmp (the marker file .confine-unconfined in it), and every time when there is no session
+tmp.
 Any other failure to set up the domain (a rule that cannot be added, no_new_privs, entering the
 domain) exits 3 with "confine: <what failed>: <the error>" and never runs the command.
 

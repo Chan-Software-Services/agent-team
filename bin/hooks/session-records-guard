@@ -45,16 +45,20 @@
 # refused for Grep and Glob, whose search would walk every session's records, naming the first
 # place in order whose root is the path or lies under it, and passes for Read, which fails on a
 # directory by itself. The messages, after "Blocked by session-records-guard: ":
-#   <tool> of <path>: under <name> a session reads only <what it owns>, and this is another session's.
+#   <tool> of <path>: under <name> a session reads only <what it owns>, and this is another
+#     session's.
 #   <tool> of <path>: <name> holds every session's records, and a worker session reads none of it.
-#   <tool> rooted at <path> would search every session's records under <name>; give it a narrower path.
+#   <tool> rooted at <path> would search every session's records under <name>; give it a narrower
+#     path.
 # each with the path as the call gave it (a Glob's pattern, when the path is only its literal start).
 #
 # Of a session's own entries, <config>/projects/<project>/<sid>/subagents/ and what lies under it
 # are refused, to the file tools and to Bash: a subagent's .output in <temp> is a link to its
 # transcript there, and a worker's read through one has waited on Claude Code's own permission
 # prompt, which no worker can answer. The message:
-#   <tool> of <path>: it leads into this session's subagents' transcripts. A subagent's result comes back as the Agent tool's result or its completion notice, never from that file: wait for either, or ask the subagent with SendMessage.
+#   <tool> of <path>: it leads into this session's subagents' transcripts. A subagent's result comes
+#     back as the Agent tool's result or its completion notice, never from that file: wait for
+#     either, or ask the subagent with SendMessage.
 # with "a Bash command naming <word>" in place of "<tool> of <path>" for Bash. A Grep or Glob call,
 # or a Bash word with no glob, that only starts above that directory passes, as does a background
 # command's own .output, a plain file; a Bash glob is judged by its text alone, with the limit
@@ -99,9 +103,12 @@
 # temporary directory among them but as a recursive reader's root, below. Case folds as for the
 # file tools. The first refusal in the walk's order is reported, the redirections' targets after
 # every command's words:
-#   a Bash command naming <word>: under <name> a session reads only <what it owns>, and this is another session's.
-#   a Bash command naming <word>: <name> holds every session's records, and a worker session reads none of it.
-#   a Bash command naming <word> would reach every session's records under <name>; name a narrower path.
+#   a Bash command naming <word>: under <name> a session reads only <what it owns>, and this is
+#     another session's.
+#   a Bash command naming <word>: <name> holds every session's records, and a worker session reads
+#     none of it.
+#   a Bash command naming <word> would reach every session's records under <name>; name a narrower
+#     path.
 # each with the word as the walk read it, its quotes removed.
 #
 # A recursive reader is also refused when it is rooted above the config directory or the
@@ -117,7 +124,8 @@
 # root holding a glob is refused when the glob may match a directory above one. Its message
 # names the config directory's first place when the root lies above the config directory, else
 # the temporary directory:
-#   a Bash command reading <word> recursively would reach every session's records under <name>; name a narrower path.
+#   a Bash command reading <word> recursively would reach every session's records under <name>; name
+#     a narrower path.
 # What the call spells is all it reads: a symlink the same call makes, a path inside a program's
 # own string (a URL, python3 -c), any other program that walks a tree (ls -R, du, zip -r) and a
 # path computed when the command runs are outside this rule; and on a Mac, bsdtar's -H and -L

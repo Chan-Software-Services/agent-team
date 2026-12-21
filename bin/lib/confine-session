@@ -18,7 +18,9 @@
 #                 /opt/homebrew/bin/bash, /usr/local/bin/bash, /usr/bin/bash and /bin/bash, never
 #                 the one on PATH;
 #   bash          mode 500, three lines: #!/bin/sh, a comment, and
-#                 exec '<this checkout>/bin/lib/confine-shell' --session '<directory>/session.json' "$@"
+#                 exec '<this checkout>/bin/lib/confine-shell' --session '<directory>/session.json'
+#                 "$@"
+#
 # each written to a temporary name there and renamed into place, so a second write replaces the
 # first's files, and prints the program's path. team-worker names that program as the session's
 # CLAUDE_CODE_SHELL and CLAUDE_CODE_SHELL_PREFIX: it enters the domain from the roots in the file

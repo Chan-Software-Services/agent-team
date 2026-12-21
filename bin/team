@@ -4,43 +4,56 @@
 #   team status [--json]
 #   team lease status [--json] | check | renew | anchor --commit <sha>
 #   team lease take [--steal] [--accept-ledger] | release [--commit <sha>]
-#   team post [T<n> | --coordinator | --assistant | --interview T<n>] --file <text> [--attach <image>]...
+#   team post [T<n> | --coordinator | --assistant | --interview T<n>] --file <text> [--attach
+#     <image>]...
 #   team post --interview T<n> --retract <message id>
 #   team conversation open T<n> --name <name> [--interview | --topic]
 #   team conversation open --assistant --name <name> [--from <message id>]
 #   team conversation archive <id>
-#   team ask (T<n> | team) <id> --file <question> [--from <role>] [--script <path>] [--tickets <NN,...>] [--attach <image>]...
+#   team ask (T<n> | team) <id> --file <question> [--from <role>] [--script <path>] [--tickets
+#     <NN,...>] [--attach <image>]...
 #   team answer (T<n> | team) <id> <message id> [--channel <channel id>] | --item <n> <message id>
 #   team inbox [--lines | --item <n> | --json | --adopt]
 #   team inbox --post [--assistant [--head <file>] [--tail <file>] [--unblocks]]
-#   team owe add (T<n> | -) <text> --where <detail> (--until <condition> | --review | --review-by <date>) [--list coordinator|assistant]
+#   team owe add (T<n> | -) <text> --where <detail> (--until <condition> | --review | --review-by
+#     <date>) [--list coordinator|assistant]
 #   team owe done <id> | renew <id> (--review | --review-by <date>) --reason <text>
-#   team owe import --list coordinator|assistant <line>, team-current reconcile --migrate-requests's move of one line
+#   team owe import --list coordinator|assistant <line>, team-current reconcile --migrate-requests's
+#     move of one line
 #   team notice judge --source <source> --problems <file> [--remind <minutes>]
 #   team notice list [--digest] [--json]
 #   team project <name> [<key>] | --list | --find <key> <value> | --check
 #   team check [--root <dir>] [--rule <id> | --write]
-#   team models --check [--file <path>] | resolve (--category <c> | --role <r> [--template <t>] [--load-check]) [--project <p>] [--path <p>] [--file <path>] | list [--json] [--project <p>] [--path <p>] [--file <path>] | templates
+#   team models --check [--file <path>] | resolve (--category <c> | --role <r> [--template <t>]
+#     [--load-check]) [--project <p>] [--path <p>] [--file <path>] | list [--json] [--project <p>]
+#     [--path <p>] [--file <path>] | templates
 #   team uptime [--json] | run
 #   team zone [--name | --json]
 #   team zone set <zone> [--machine <name>] [--from <message id>]
-#   team queue propose <id> --project <project> --summary <text> --body <file> [--kind <kind>] [--priority <1-4>] [--size S|M|L] [--path feature|bug|small|research] [--after <conditions>] [--waits <text>] [--from <tasks>] [--guarded <text>] [--alone yes|no] [--takes <ids>]
+#   team queue propose <id> --project <project> --summary <text> --body <file> [--kind <kind>]
+#     [--priority <1-4>] [--size S|M|L] [--path feature|bug|small|research] [--after <conditions>]
+#     [--waits <text>] [--from <tasks>] [--guarded <text>] [--alone yes|no] [--takes <ids>]
 #   team queue amend <id> [a field's option]... [--body <file>]
-#   team queue approve <id> (--message <message id> | --by coordinator --reason <text>) | drop <id> --reason <text>
+#   team queue approve <id> (--message <message id> | --by coordinator --reason <text>) | drop <id>
+#     --reason <text>
 #   team queue take T<n> <id>... [--part] | set <table> | tidy | import
 #   team queue list [--json] [--plan <file>] | check
 #   team queue review [--json]
 #   team queue review --done [--handoff H<n>]
 #   team findings record T<n> <project> <review ts> <findings file or ->
-#   team findings triage <finding> (patch <proposal> | design <proposal> | drop) | list [--pending] [--json]
+#   team findings triage <finding> (patch <proposal> | design <proposal> | drop) | list [--pending]
+#     [--json]
 #   team memory collect T<n> [--file <project>:<path>]... | list [T<n>] [--json]
-#   team memory approve <id> [--rule] [--topic <name> | --standalone] | drop <id> --reason <text> | ticket <id> --summary <text>
+#   team memory approve <id> [--rule] [--topic <name> | --standalone] | drop <id> --reason <text> |
+#     ticket <id> --summary <text>
 #   team memory regroup <project> (--map <file> [--dry-run] | --print-map)
 #   team memory check [<project>...] [--json]
 #   team guard fence [--coordinator | --assistant]
 #   team hook codegraph-reminder | consult-record
-#   team render-config mcp --role <role> --task <task> --session <name> --worktree <path> --launcher <path>
-#   team uptake codegraph [--project <name>] [--since <time>] [--until <time>] [--split <time>] [--json]
+#   team render-config mcp --role <role> --task <task> --session <name> --worktree <path> --launcher
+#     <path>
+#   team uptake codegraph [--project <name>] [--since <time>] [--until <time>] [--split <time>]
+#     [--json]
 #   team fetch <link> [(--at <times> | --changes) [--video <n>]] [--json]
 #   team fetch --capabilities [--json] | --install | --stats [--json]
 #   team <command> --help[=brief|full] [--json]

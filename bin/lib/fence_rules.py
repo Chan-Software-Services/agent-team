@@ -8,14 +8,14 @@ and decides by the lines it prints: one class per line, each once, in CLASSES' o
 class of command the call runs, and none when it runs none, then, when it exits 0, the line "end".
 An answer without that last line is refused, so a reader left empty or cut short fails closed.
 It reads tool_input.command from the hook's input and walks each simple command the call runs, as
-command_text.call_commands yields them, the walk bin/lib/command_rules.py reads for command-guard: past the wrappers (env, command, nohup, time,
-timeout, xargs and the rest), into the strings a shell's -c, eval and find -exec run, what is
-piped into a shell, a substitution, a group, a function's body and a script the call writes and
-runs. So a command is read where the call runs it, never where the call only names it: in a
-heredoc's body no shell reads, a quoted argument, a commit message or a search pattern.
-A command's name is its first word's basename, its quotes removed, so a path or a quoted name is
-the name; and, as command_text.heads reads them, a word past a wrapper's options that the walk
-took as an option's value may be the name too.
+command_text.call_commands yields them, the walk bin/lib/command_rules.py reads for command-guard:
+past the wrappers (env, command, nohup, time, timeout, xargs and the rest), into the strings a
+shell's -c, eval and find -exec run, what is piped into a shell, a substitution, a group, a
+function's body and a script the call writes and runs. So a command is read where the call runs
+it, never where the call only names it: in a heredoc's body no shell reads, a quoted argument, a
+commit message or a search pattern. A command's name is its first word's basename, its quotes
+removed, so a path or a quoted name is the name; and, as command_text.heads reads them, a word
+past a wrapper's options that the walk took as an option's value may be the name too.
 A command behind command -v or -V is only looked up, and is in no class.
 The classes:
   push: git with push as its first word past git's own options, those that take a value (-C, -c,

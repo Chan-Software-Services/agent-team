@@ -5,16 +5,18 @@
 # ignores tasks/*/ui/, so no checkpoint or handoff carries it, and team-close removes it with the task.
 #
 # Usage: team-ui T<n> [--capture [--note-file <file>]] [--attach <file>]...
-#        team-ui T<n> --walk start [--in interview [--reseeded <message id>]] | --walk stop | --walk status
-#   --capture  Run the frontend toolkit's ui-capture into a new directory, tasks/T<n>/ui/capture-<k>/,
-#              k one more than the highest capture-<k> there (from 1), so no capture overwrites
-#              another: the page Daniel is on in the Agent Chrome (its URL, route, title, Vue
-#              route, screenshot, accessibility snapshot, console problems and failed requests),
-#              and the element selected in its DevTools Elements panel when there is one (its
-#              HTML, matched CSS, Vue source file and line, and screenshot); toolkits/frontend/
-#              README.md says which page it takes.
+#        team-ui T<n> --walk start [--in interview [--reseeded <message id>]] | --walk stop |
+#          --walk status
+#   --capture  Run the frontend toolkit's ui-capture into a new directory,
+#              tasks/T<n>/ui/capture-<k>/, k one more than the highest capture-<k> there (from 1),
+#              so no capture overwrites another: the page Daniel is on in the Agent Chrome (its URL,
+#              route, title, Vue route, screenshot, accessibility snapshot, console problems and
+#              failed requests), and the element selected in its DevTools Elements panel when there
+#              is one (its HTML, matched CSS, Vue source file and line, and screenshot);
+#              toolkits/frontend/ README.md says which page it takes.
 #   --note-file  Write the text of <file>, the words Daniel posted that the capture goes with, as
-#              the session taking it copied them, with the time, to note.md in the capture's directory.
+#              the session taking it copied them, with the time, to note.md in the capture's
+#              directory.
 #              A file, never the words on the command line, which a permission rule reads whole.
 #              The coordinator writes it to tasks/T<n>/ui/.note-<message id>, a name team-ui and
 #              team-brief list nowhere. A planner's hook refuses writes there, so a worker's note
@@ -55,10 +57,10 @@
 #              (reseeded, re-seeded, seeded), so that no other message of theirs is taken for it.
 #              It must also name the primary stack's port, the one number in it of 4 or 5 digits,
 #              from 1024 to 65535, with no letter joined to it and no dot before it (so
-#              127.0.0.1:5173 names 5173, and a date's year is a second number, which refuses). The walk event's
-#              reseeded and reseeded_port record them, the walk's lines above say so, and team post
-#              then lets that walk's captures leave from that one port, until the walk stops; a
-#              later start needs a new word.
+#              127.0.0.1:5173 names 5173, and a date's year is a second number, which refuses). The
+#              walk event's reseeded and reseeded_port record them, the walk's lines above say so,
+#              and team post then lets that walk's captures leave from that one port, until the walk
+#              stops; a later start needs a new word.
 # Refused, exit 1: a worker session, any task and any form (worker_refusal in bin/lib/team.sh), since
 # an image can leave the machine in a worker's team post, and the Agent Chrome may show real data;
 # the one exception is --capture, with or without --note-file, by a planner of the task while its

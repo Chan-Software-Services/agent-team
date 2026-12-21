@@ -248,11 +248,13 @@ TABLE
        team-log --check-lifecycle [<file>]"
   grep -Eq 'a comma list \(commits=a0017cce,9e0e3990' <<<"$output"
   grep -Eq 'none is the empty list' <<<"$output"
-  grep -Eq 'key:value pairs .*findings=blocking:0,correctness:1' <<<"$output"
+  grep -Eq 'key:value pairs separated by commas$' <<<"$output"
+  grep -Eq '^ *\(findings=blocking:0,correctness:1' <<<"$output"
   grep -Eq 'numbers \(a list of whole numbers\)' <<<"$output"
   [[ $output != *--fix-sent-back* ]]
   # The checks wait's two kinds, by their forms and their rows.
-  assert_contains "$output" "team-log T<n> ci url=<url> head=<sha> outcome=<passed|failed|infrastructure|pending> [failed=<JSON array>] [look=true]"
+  assert_contains "$output" "team-log T<n> ci url=<url> head=<sha> outcome=<passed|failed|infrastructure|pending>
+    [failed=<JSON array>] [look=true]"
   assert_contains "$output" "team-log T<n> ci-rerun url=<url> head=<sha> check=<name> run=<id> job=<id>"
   grep -Eq '^  ci +team-log +url, head, outcome \(passed\|failed\|infrastructure\|pending\|conflict\); optional failed \(list\), look \(boolean\)  \(.*\)$' <<<"$output"
   grep -Eq '^  ci-rerun +team-log +url, head, check, run \(digits\), job \(digits\)  \(.*\)$' <<<"$output"

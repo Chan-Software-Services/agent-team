@@ -21,7 +21,8 @@
 #                                         the bootstrap, not by apply
 # The code checkout this script runs from ships items of its own, which every machine takes from it
 # and none captures into machine/claude/:
-#   claude/agents/<name>.md               ~/.claude/agents/<name>.md, with @MODEL@ and @EFFORT@ filled
+#   claude/agents/<name>.md               ~/.claude/agents/<name>.md, with @MODEL@ and @EFFORT@
+#                                         filled
 #                                         in from `team models resolve --category <name>` and
 #                                         @TEAM_CODE@ with this checkout's absolute path; a model of
 #                                         none or default refuses that agent ("agent <name>:

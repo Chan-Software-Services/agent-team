@@ -44,14 +44,16 @@
 # one is missing, unreadable or invalid, naming it and the fix; an empty list is valid and means
 # nothing to look for, an explicit choice, and a missing file is never read as empty.
 #   The owner's details, ~/.config/agent-team/owner-details.json, mode 600, in no git repository:
-#     {"schema": "team-owner-details/1", "details": [{"id": "email", "kind": "text", "value": "..."}]}
+#     {"schema": "team-owner-details/1", "details": [{"id": "email", "kind": "text", "value":
+#       "..."}]}
 #     Create it with an editor and chmod 600 ~/.config/agent-team/owner-details.json, or, when the
 #     team home's machine/secrets.json lists it as owner-details, with team-secrets restore; save a
 #     new one with team-secrets save owner-details. With nothing to list:
 #     {"schema": "team-owner-details/1", "details": []}
 #   A project's real-data markers, projects/<project>/real-data-markers.json in the team home, one
 #   for each project team project --list names, committed with the records:
-#     {"schema": "team-real-data-markers/1", "markers": [{"id": "vendor-1", "kind": "text", "value": "..."}]}
+#     {"schema": "team-real-data-markers/1", "markers": [{"id": "vendor-1", "kind": "text", "value":
+#       "..."}]}
 #     A project with no real data: {"schema": "team-real-data-markers/1", "markers": []}
 # Each file is a JSON object with exactly its schema and its list, and each entry has exactly:
 #   id     1 to 40 lower-case letters, digits and dashes, once in the file; a refusal names it

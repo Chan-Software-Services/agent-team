@@ -1,5 +1,8 @@
 #!/usr/bin/env bats
-# shellcheck disable=SC2154,SC2034,SC2088 # wt, tmp, job and the reasons are helpers/scratch-hook.bash's, hook_tmpdir and hook_job its shell's; a ~ is part of a command as an agent types it
+# shellcheck disable=SC2154,SC2034,SC2088 # wt, tmp, job and the reasons are
+# helpers/scratch-hook.bash's, hook_tmpdir and hook_job its shell's; a ~ is part of a command as an
+# agent types it
+#
 # hooks/scratch-only-edits: what the hook follows through a command to work out where a target
 # lands: the directory the shell is in, and the values of the variables the command assigns once.
 # It follows both by the order rule: each command leaves the directories the shell may be in and

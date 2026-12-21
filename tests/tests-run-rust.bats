@@ -295,7 +295,8 @@ error: failed to read Cargo.lock"
   assert_contains "$stderr" "TEAM_JOBS is the count of scripts, bats files or cargo jobs to run at once, a whole number above 0, not '0'"
 }
 
-# The scripts a Rust test runs read the registry through `team project`, so the step that runs them names the workspace's own team.
+# The scripts a Rust test runs read the registry through `team project`, so the step that runs them
+# names the workspace's own team.
 @test "tests/run rust runs nextest with TEAM_CLI at the checkout's target/debug/team unless one is named" {
   local copy=$BATS_TEST_TMPDIR/copy
   rust_checkout "$copy"

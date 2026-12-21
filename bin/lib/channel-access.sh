@@ -12,7 +12,8 @@
 #                              roles, and sets channel_access_result to one of:
 #                                ok          the bot holds every named permission there
 #                                missing     it lacks some: channel_missing lists them, in order
-#                                not-text    the channel is no text channel: channel_type is its type
+#                                not-text    the channel is no text channel: channel_type is its
+#                                            type
 #                                refused     Discord refused a read (curl's (22), a 4xx or 5xx)
 #                                unanswered  Discord did not answer, or its answer was not JSON
 #                                unnamed     Discord named no server for the channel or no bot id

@@ -1,5 +1,7 @@
 #!/usr/bin/env bats
-# shellcheck disable=SC2030,SC2031 # guard_run moves a refusal's checks line out of bats' stderr; each test is a subshell of its own, so what one sets is its own
+# shellcheck disable=SC2030,SC2031 # guard_run moves a refusal's checks line out of bats' stderr;
+# each test is a subshell of its own, so what one sets is its own
+#
 # team guard fence (crates/team-guard): the PreToolUse hook that keeps a machine that lost the
 # lease quiet. It blocks the coordinator's Discord posts, and its git push, team-merge, team-land,
 # team-catch-up, team-open and team-close, when this machine is fenced or the lease on origin names

@@ -4,7 +4,8 @@
 # Usage: team-state T<n> [--json] [--project <name>]
 # Prints one line: the task, its project and path, its phase, its live workers, its progress and
 # its PR, as
-#   T14 agent-team feature building | T14-builder idle 302k on build-04 | tickets 3/7, graph stale | review 4 findings, sent back 5, 6 | PR #5 a1b2c3d 16 behind dev checks 2/2 agent-review missing
+#   T14 agent-team feature building | T14-builder idle 302k on build-04 | tickets 3/7, graph stale |
+#    review 4 findings, sent back 5, 6 | PR #5 a1b2c3d 16 behind dev checks 2/2 agent-review missing
 # each live worker by its session's name (T<n>-<role>, or T<n>-builder-NN for a builder in ticket
 # NN's worktree) with its status, its state unless working or unknown, its context in thousands
 # and the brief its launch logged, less "brief-"; then "tickets <done>/<total>" ("tickets <done>

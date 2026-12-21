@@ -26,6 +26,7 @@
 #
 # next: the next <n> slots after now (1 to 20, default 3), one per line,
 #   <local date> <HH:MM> <zone> = <UTC date> <HH:MM> UTC (<label>[; <clock change>])
+#
 # so 2026-11-25 06:00 Asia/Taipei = 2026-11-24 22:00 UTC (overnight progress), the clock change
 # "<HH:MM> does not occur that day" or "<HH:MM> occurs twice that day, the first taken". With no
 # schedule it prints "the digest is off: no <team home>/assistant/digest.json" and exits 0.

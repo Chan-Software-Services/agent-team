@@ -2,24 +2,29 @@
 # Open a task: its number, plan, worktree from the project's pool, Discord thread and ledger entry.
 #
 # Usage: team-open [--task T<n>] [--story E<nn>/F<nn>/S<nn>] [--builder-model <model>] <project> <path> <type> <slug> <title...>
-#        team-open [--task T<n>] --daniel <message id> --channel <channel id> <project> topic research <slug> <title...>
-#        team-open [--task T<n>] --daniel <message id> --channel <channel id> <project> optimize <type> <slug> <title...>
-#        team-open [--task T<n>] [--story E<nn>/F<nn>/S<nn>] [--builder-model <model>] --queued <id> [<project> <path> <type> <slug> <title...>]
+#        team-open [--task T<n>] --daniel <message id> --channel <channel id> <project> topic
+#          research <slug> <title...>
+#        team-open [--task T<n>] --daniel <message id> --channel <channel id> <project> optimize
+#          <type> <slug> <title...>
+#        team-open [--task T<n>] [--story E<nn>/F<nn>/S<nn>] [--builder-model <model>] --queued <id>
+#          [<project> <path> <type> <slug> <title...>]
 #        team-open --task T<n> --add <project> <type> <slug>
 #        team-open --task T<n> --resume <project> [--ticket <NN>]
 #        team-open --task T<n> --ticket <NN>
 #   project  a project in projects.toml (team project --list)
-#   path     a row of bin/lib/lifecycle.json's paths: feature | bug | small | research | retro | architecture | topic | optimize (retro marks a retro
-#            task for team-retro; architecture marks an architecture review task for
-#            bin/lib/architecture, which starts in planning; topic is a topic session's task, which
-#            team-topic open opens, below)
-#   type     the branch prefix: feat | fix | docs | chore | build | ci | test | refactor | perf | research
+#   path     a row of bin/lib/lifecycle.json's paths: feature | bug | small | research | retro |
+#            architecture | topic | optimize (retro marks a retro task for team-retro; architecture
+#            marks an architecture review task for bin/lib/architecture, which starts in planning;
+#            topic is a topic session's task, which team-topic open opens, below)
+#   type     the branch prefix: feat | fix | docs | chore | build | ci | test | refactor | perf |
+#            research
 #   slug     lower-case kebab case, at most 40 characters; the branch is <type>/T<n>-<slug>
 # Without --task, claims the next task number by creating tasks/T<n>/. With --task, opens that
 # task, keeping an existing tasks/T<n>/plan.md, and refuses a task that already has an opened
 # event; after a failure, re-running with --task finishes the half-open task in the slot that
 # holds its branch, unless that slot's .git file names another git directory than the repository
-# records for it (worktree_git_refusal in bin/lib/team.sh), which is refused, the slot left as it is.
+# records for it (worktree_git_refusal in bin/lib/team.sh), which is refused, the slot left as it
+# is.
 # Fetches the base in the primary checkout and puts a trusted slot on the branch from origin/<base>
 # (no upstream). Before taking a slot, in every form, the primary checkout follows the base, so the
 # lease and return commands run from it are current: on the base, with no local changes to tracked
