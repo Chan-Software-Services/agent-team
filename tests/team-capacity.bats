@@ -1648,6 +1648,21 @@ old_cost() {
   assert_equal "$(wc -l <"$STATE_DIR/readings.jsonl")" 2
 }
 
+@test "status shows the reading's time in Daniel's zone, and in UTC with UTC after it when zone.json is bad" {
+  sample_machine
+  mkdir -p "$HOME/.config/agent-team"
+  echo home-pc >"$HOME/.config/agent-team/machine"
+  run_bin -0 team-capacity status
+  local at
+  at=$(jq -r '.at' "$STATE_DIR/readings.jsonl")
+  printf '{"zone": "Pacific/Kiritimati"}\n' >"$TEAM_HOME/zone.json"
+  run_bin -0 team-capacity status --stored
+  assert_equal "${lines[0]%%: other*}" "home-pc at $(TZ=Pacific/Kiritimati date -d "$at" +%H:%M)"
+  printf 'not json\n' >"$TEAM_HOME/zone.json"
+  run_bin -0 team-capacity status --stored
+  assert_equal "${lines[0]%%: other*}" "home-pc at $(TZ=UTC date -d "$at" +%H:%M) UTC"
+}
+
 @test "status with no reading it can take says so on stderr and goes on with the stored ones" {
   cp "$BATS_TEST_DIRNAME/fixtures/projects.toml" "$TEAM_HOME/projects.toml"
   printf 'MemTotal:       33554432 kB\n' >"$TEAM_MEMINFO"

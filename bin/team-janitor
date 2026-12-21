@@ -425,9 +425,10 @@ if [[ -n $disk ]] && jq -e '.free < 50e9 or .percent < 15' <<<"$disk" >/dev/null
 fi
 now=$(date +%s)
 if docker events --since $((now - 86400)) --until "$now" --filter event=oom --format json >"$WORK/events" 2>"$WORK/events.err"; then
-  oom=$(jq -rs 'map(select(.Type == "container")) | if . == [] then empty else
+  daniel_zone >/dev/null
+  oom=$(TZ=$DANIEL_ZONE jq -rs --arg utc "${DANIEL_ZONE_FALLBACK:+ UTC}" 'map(select(.Type == "container")) | if . == [] then empty else
     "\(length) container\(if length == 1 then "" else "s" end) killed for memory in the last 24 hours: "
-    + (map("\(.Actor.Attributes.name // .Actor.ID[:12]) at \(.time | localtime | strftime("%H:%M"))") | join(", ")) end' "$WORK/events")
+    + (map("\(.Actor.Attributes.name // .Actor.ID[:12]) at \(.time | localtime | strftime("%H:%M"))\($utc)") | join(", ")) end' "$WORK/events")
   [[ -z $oom ]] || alert oom "$oom"
 else
   alert oom "not checked: docker events failed: $(last_reason "$WORK/events.err" "no reason given")"

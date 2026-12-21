@@ -115,6 +115,17 @@ $(catch_up_line)
 $(twin_line)"
 }
 
+@test "the hold's time is Daniel's wall time, and the UTC time with UTC after it when zone.json is bad" {
+  mkdir -p "$HOME/.local/state/agent-team"
+  echo '{"since": "2026-11-14T09:00:00Z"}' >"$HOME/.local/state/agent-team/offline"
+  printf '{"zone": "Pacific/Kiritimati"}\n' >"$TEAM_HOME/zone.json"
+  DISCORD_STATE_DIR=$HOME/.claude/channels/discord-assistant start
+  assert_equal "$(head -n 1 <<<"$output")" "GitHub is unreachable (since 23:00); the team is holding: keep talking with Daniel, and touch no GitHub (no gh, gh-axi or git push) until your Bash calls stop being held."
+  printf 'not json\n' >"$TEAM_HOME/zone.json"
+  DISCORD_STATE_DIR=$HOME/.claude/channels/discord-assistant start
+  assert_equal "$(head -n 1 <<<"$output")" "GitHub is unreachable (since 09:00 UTC); the team is holding: keep talking with Daniel, and touch no GitHub (no gh, gh-axi or git push) until your Bash calls stop being held."
+}
+
 @test "the list marks each item whose review date has come DUE, and a read that fails is said, the digest going on" {
   mkdir -p "$TEAM_HOME/assistant" "$TEAM_HOME/tasks"
   local past="- owe - the DNS walkthrough | 1563000000000000045 | review 2026-11-14 | added 2026-11-12T10:00:00Z"

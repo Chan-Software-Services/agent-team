@@ -205,6 +205,9 @@ _Avoid_: interface adapter, `adapter-discord`, `adapter-web`
 **Door job**:
 A piece of work `teamd` queues for a door on the event stream (read a word's source, post, edit), done by the door and answered with its result.
 
+**Topic note**:
+A memory file, `topic-<name>.md`, that lists the memories of one area, one line each; a project's `MEMORY.md` lists its topic notes.
+
 ### Design
 
 **Architecture review**:
@@ -227,6 +230,11 @@ One recorded decision under `docs/adr/`, cited by its file name, and by its numb
 
 **Comment baseline**:
 The committed count of each file's comment lines, which only goes down.
+
+### Time
+
+**Daniel's zone**:
+The one IANA time zone, in the team home's `zone.json`, that every day and clock time shown to Daniel is read in, changed from Discord.
 
 ## Retired senses
 

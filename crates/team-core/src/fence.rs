@@ -6,12 +6,14 @@ use team_model::error::{LeaseReason, Reason};
 use team_model::lease::{
     FENCE, FenceInput, Fenced, LocalLease, OFFLINE, Offline, PROBE, RECORD, Reading, State, Time,
 };
+use team_model::zone::Shown;
 use team_platform::{FileKind, Platform};
 
 #[must_use]
 pub fn lease_refusal(platform: &dyn Platform, does: &str) -> Option<Reason> {
     let directory = platform.state_dir();
     let now = now();
+    let zone = zone(platform);
     let stamped = |name: &str| -> Option<(Vec<u8>, Time)> {
         let path = directory.join(name);
         match platform.read(&path) {
@@ -35,7 +37,7 @@ pub fn lease_refusal(platform: &dyn Platform, does: &str) -> Option<Reason> {
         record: &record,
         probe: &probe,
         now,
-        utc_offset: utc_offset(),
+        zone: &zone,
     }
     .lease_refusal(does)
 }
@@ -131,12 +133,22 @@ fn homeless(platform: &dyn Platform) -> Option<String> {
     }
 }
 
-pub fn utc_offset() -> i64 {
-    i64::from(
-        jiff::tz::TimeZone::system()
-            .to_offset(jiff::Timestamp::now())
-            .seconds(),
-    )
+#[must_use]
+pub fn zone(platform: &dyn Platform) -> Shown {
+    let read = |name: &str| -> Result<Option<String>, String> {
+        let path = platform
+            .team_home()
+            .map_err(|error| error.to_string())?
+            .join(name);
+        match platform.read(&path) {
+            Ok(Some(bytes)) => String::from_utf8(bytes)
+                .map(Some)
+                .map_err(|_| "it is not UTF-8".to_owned()),
+            Ok(None) => Ok(None),
+            Err(error) => Err(error.to_string()),
+        }
+    };
+    team_clock::zone::shown(&read)
 }
 
 fn now() -> Time {

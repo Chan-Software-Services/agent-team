@@ -70,7 +70,7 @@ describe("the browser toolkit", () => {
     assert.deepEqual(readdirSync(toolkit).sort(), [".claude-plugin", "README.md", "hooks", "roles", "skills"]);
     assert.deepEqual(readdirSync(join(toolkit, "roles")).sort(), ["builder.md", "reviewer.md"]);
     assert.deepEqual(readdirSync(join(toolkit, "skills")), ["ui-check"]);
-    assert.deepEqual(readdirSync(join(toolkit, "skills", "ui-check")).sort(), ["SKILL.md", "keyboard-pass.js", "rules"]);
+    assert.deepEqual(readdirSync(join(toolkit, "skills", "ui-check")).sort(), ["SKILL.md", "engine-tile.mjs", "keyboard-pass.js", "rules"]);
     assert.deepEqual(Object.keys(hooks.hooks), ["SessionStart"]);
     assert.equal(hooks.hooks.SessionStart.length, 1);
     assert.deepEqual(hooks.hooks.SessionStart[0].hooks, [{
@@ -155,14 +155,15 @@ describe("the ui-check skill", () => {
   const frontmatter = skill.match(/^---\n([\s\S]*?)\n---\n/)?.[1] ?? "";
   const field = (name) => frontmatter.match(new RegExp(`^${name}: (.*)$`, "m"))?.[1];
 
-  test("is named ui-check, its description under 250 characters and its whole file under 15 kB", () => {
+  test("is named ui-check, its description under 250 characters and its whole file under 18 kB", () => {
     assert.equal(field("name"), "ui-check");
     const description = field("description");
     assert.ok(description, "the skill has no description");
     assert.ok(description.length < 250, `its description is ${description.length} characters`);
     assert.match(description, /before delivering or approving/);
+    assert.match(description, /the states, sizes, keyboard stops and engines it touches/);
     const size = Buffer.byteLength(skill);
-    assert.ok(size < 15360, `the skill is ${size} bytes`);
+    assert.ok(size < 18432, `the skill is ${size} bytes`);
   });
 
   // A skill of the same name in another plugin a session loads would bring the check to a session
@@ -230,14 +231,41 @@ describe("the ui-check skill", () => {
   // The Matrix heading, the order the cap cuts in, and what the record holds.
   test("names its cells, the order the cap cuts them in, the verdict words and what the record holds", () => {
     assert.match(skill, /^## Matrix$/m);
-    assert.match(skill, /Above it, cells give way in this order, the last first: siblings, sizes after the first, disabled cells, hover cells; first-size tiles, focus cells and keyboard passes stay\./);
+    assert.match(skill, /Above it, cells give way in this order, the last first: siblings and Firefox's design-width tiles, sizes after the first and engine tiles at the phone size, disabled cells, hover cells; first-size tiles, focus cells and keyboard passes stay; within a group, engine tiles go before Chromium's\./);
     for (const verdict of ["`pass`", "`finding <n>`", "`source: <file:line>`", "`not reached: <why>`", "`not judged: <why>`"]) {
       assert.ok(skill.includes(verdict), `the record names no verdict ${verdict}`);
     }
-    assert.match(skill, /^- `Engines: Chromium judged; Firefox and WebKit not judged`;$/m);
+    assert.match(skill, /^- `Engines: Chromium judged; Firefox <n> judged, <m> not reached, <k> not judged; WebKit <n> judged, <m> not reached, <k> not judged` for a walk, a fix round, a rereview or a verify, counting the rows/m);
+    assert.match(skill, /`Engines: Chromium judged; Firefox and WebKit not judged \(<why>\)` for a spot check/);
+    assert.doesNotMatch(skill, /`Engines: Chromium judged; Firefox and WebKit not judged`/);
     assert.match(skill, /start and end times/);
     assert.match(skill, /^- a Keyboard part per touched state/m);
     assert.match(skill, /the run's image tokens, the sum of the rows/);
+  });
+
+  // An engine tile is a cell of its own (decision 12 of T941): its name, its two sizes and the tiers
+  // that take it, and the engine tile's cost in the budget.
+  test("names the engine tile, its two sizes, its tiers and its cost, each cost as ceil(w/28) x ceil(h/28)", () => {
+    assert.match(skill, /named `<state>-<engine>-<width>x<height>\.png` by the size the page lays out at \(`1920x1080` for a tile taken at `1920x1080x0\.75`\)/);
+    assert.match(skill, /^- a screen that ships at a phone size: a Firefox tile and a WebKit tile at it, scale 1, mobile and touch \(`375x812x1,mobile,touch` when no sizes are named\);$/m);
+    assert.match(skill, /^- a screen that ships at no phone size: a Firefox tile at `<design width>x<height>x0\.75` only, and WebKit's row `not judged: ships at no phone size`\.$/m);
+    assert.match(skill, /A walk and judge takes each touched state's engine tiles; a fix round, a rereview or a verify, those of the cells the fixes touched; a spot check and a sibling, none\./);
+    const sentence = skill.match(/^An engine tile costs a tile at its viewport: ([\d,]+) tokens at `([^`]+)`, ([\d,]+) at `([^`]+)`\.$/m);
+    assert.ok(sentence, "the budget has no engine tile sentence");
+    for (const [tokens, viewport] of [[sentence[1], sentence[2]], [sentence[3], sentence[4]]]) {
+      const [width, height] = viewports[viewport];
+      assert.equal(Number(tokens.replaceAll(",", "")), Math.ceil(width / 28) * Math.ceil(height / 28), viewport);
+    }
+    assert.deepEqual([sentence[2], sentence[4]], ["390x844x1,mobile,touch", "1920x1080x0.75"]);
+  });
+
+  test("has an engine tile's last wait name text only the loaded state shows, never a label drawn while it loads", () => {
+    assert.match(skill, /`--wait` last, for text only the loaded state shows \(a row's name, a count\), never a label the page also draws while it loads/);
+  });
+
+  test("judges an engine tile against Chromium's tile of the same state and size, a finding naming its engine", () => {
+    const judge = skill.match(/^## Judge\n([\s\S]*?)\n## /m)?.[1] ?? "";
+    assert.match(judge, /^- An engine tile is judged against Chromium's tile of the same state and size \(Firefox's 0\.75 scale tile against Chromium's design-width one: the same layout, drawn smaller\), for breakage and drawn differences[^\n]*, not pixels; a finding names its engine\.$/m);
   });
 
   // The front-end AI smells a run looks for on the page, beside the layout checks. The section

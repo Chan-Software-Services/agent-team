@@ -27,6 +27,8 @@
 //                         the names of the launched engines the host reports available when
 //                         there are at least `least`; else null, the test failed under CI=true
 //                         and skipped elsewhere, as engine() does
+//   lacking(t, reason)    the same rule for a test with no host: fails under CI=true, else skips `t`
+//                         with the reason
 //   await proto.page(action, fields)   POST /v1/test/page's answer body for `action` ("metrics",
 //                         "navigate" with `url`, "close-browser", "popup" with `url`, "send" with
 //                         `message`), failing the test unless 200
@@ -126,7 +128,7 @@ export const noAgentChrome = "http://127.0.0.1:1";
 
 // The one rule for an engine the machine lacks: in CI every engine runs, so the test fails;
 // elsewhere it is skipped, with the reason.
-function lacking(test, reason) {
+export function lacking(test, reason) {
   if (process.env.CI === "true") assert.fail(`in CI every engine runs, but ${reason}`);
   test.skip(reason);
 }

@@ -9,7 +9,7 @@
 #        team-heavy stop [--task T<n>]
 #
 # run     Takes an exclusive flock on ~/.local/state/agent-team/heavy.lock, writes the holder's
-#         line into that file, "<label> (pid <pid>, T<n>) since <YYYY-MM-DD HH:MM:SS +zzzz>", the
+#         line into that file, "<label> (pid <pid>, T<n>) since <YYYY-MM-DD HH:MM:SS +zzzz>" (Daniel's zone), the
 #         task being AGENT_TEAM_TASK's (which every worker's settings set; without it the line
 #         has only the pid), and runs the command with TEAM_HEAVY_HELD set and the lock's
 #         descriptor closed, so nothing the command leaves running keeps the lock: it goes when
@@ -397,7 +397,8 @@ cmd_run() {
         exit 75
       }
     fi
-    printf '%s (pid %d%s) since %(%F %T %z)T\n' "$label" $$ "${task:+, $task}" -1 >"$LOCK"
+    # The time is Daniel's zone (date under TZ: printf's %(...)T keeps the zone this shell started in).
+    printf '%s (pid %d%s) since %s\n' "$label" $$ "${task:+, $task}" "$(TZ=$(daniel_zone) date '+%F %T %z')" >"$LOCK"
     room_for "$kind" "$task" "$fd" && break
     flock -u "$fd"
     left=$((deadline - EPOCHSECONDS))

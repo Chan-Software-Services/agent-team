@@ -55,7 +55,8 @@
 #                  team-resume, starts it on the current binary; on every run that gets here. One
 #                  that will not stop is said ("team-handoff: teamd: <why>; the lease is
 #                  released"), the step is not recorded done, and the handoff goes on.
-#   9. The message: "Released at 14:05 from home-pc. The `team-resume --wait` started on the other
+#   9. The message (its time Daniel's zone, with " UTC" after it when that cannot be read):
+#      "Released at 14:05 from home-pc. The `team-resume --wait` started on the other
 #      machine takes the team now; with none running there, run `team-resume` there.", or with
 #      --here "Released at 14:05 from home-pc for a restart here. After the restart, run
 #      `team-resume` here.", then "teamd is stopped: the next boot, or `team-resume`, starts it on
@@ -358,9 +359,9 @@ step_done 7
 released_at=$(jq -r '.written_at // empty' "$record" 2>/dev/null) || released_at=''
 [[ -n $released_at ]] || released_at=$(date -u +%FT%TZ)
 if [[ $here == true ]]; then
-  message="Released at $(date -d "$released_at" +%H:%M) from $machine for a restart here. After the restart, run \`team-resume\` here."
+  message="Released at $(daniel_clock "$released_at" || date -d "$released_at" +%H:%M) from $machine for a restart here. After the restart, run \`team-resume\` here."
 else
-  message="Released at $(date -d "$released_at" +%H:%M) from $machine. The \`team-resume --wait\` started on the other machine takes the team now; with none running there, run \`team-resume\` there."
+  message="Released at $(daniel_clock "$released_at" || date -d "$released_at" +%H:%M) from $machine. The \`team-resume --wait\` started on the other machine takes the team now; with none running there, run \`team-resume\` there."
 fi
 # 8. The release line first, once in #assistant, in the thread that asked when there is one: posted by teamd,
 # which still serves, as an unlogged post, since the ledger takes no line once the lease is released

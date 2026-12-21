@@ -153,7 +153,7 @@ The team stops while the Mac sleeps:
 
 CI runs the bats suite on Linux alone, so the Mac runs it each night while it holds the team (`bin/lib/nightly-suite`, whose header says what a run does):
 
-- The heartbeat starts a run from 01:00 to 03:59 of the local time, on the commit the code checkout is at, unless that date already has one, so a Mac asleep through those hours has none.
+- The heartbeat starts a run from 01:00 to 03:59 of Daniel's zone (`sops/zone.md`), on the commit the code checkout is at, unless that date already has one, so a Mac asleep through those hours has none.
   A run waits up to 60 minutes for room behind other heavy runs, and ends within 5 hours of its start.
 - Other work waits behind the run while it holds the heavy-run lock, which for a night's run can be until about 09:00.
   A `team-stack up` that must make a network exits 75 after `wait_minutes`, 15 by default.

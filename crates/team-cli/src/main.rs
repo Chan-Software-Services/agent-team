@@ -27,6 +27,7 @@ mod status;
 mod uptake;
 mod uptime;
 mod word;
+mod zone;
 
 use std::ffi::OsString;
 use std::io::{self, Read, Write};
@@ -438,6 +439,20 @@ enum Group {
             allow_hyphen_values = true,
             trailing_var_arg = true,
             help = "--check, resolve, list or templates, with their options"
+        )]
+        words: Vec<OsString>,
+    },
+    #[command(
+        about = "Show or set Daniel's zone, the one time zone every time shown to Daniel is in: zone.json in the team home.",
+        after_long_help = zone::HELP
+    )]
+    Zone {
+        #[arg(
+            value_name = "ARGUMENTS",
+            num_args = 0..,
+            allow_hyphen_values = true,
+            trailing_var_arg = true,
+            help = "[--name | --json] or set <zone> [--machine <name>] [--from <message id>]"
         )]
         words: Vec<OsString>,
     },
@@ -1363,8 +1378,8 @@ fn run(
         }
         Group::Memory(command) => {
             let platform = platform(os)?;
-            let text = memory::run(platform.as_ref(), command, out.stderr)?;
-            write_out(out, &text)
+            let (text, code) = memory::run(platform.as_ref(), command, out.stderr)?;
+            write_out(out, &text).map(|written| written.max(code))
         }
         Group::Guard(guard) => Ok(guard::fence(
             guard.role(),
@@ -1403,6 +1418,12 @@ fn run(
         }
         Group::Project { words } => Ok(project::run(&env.project, || platform(os), &words, out)),
         Group::Models { words } => Ok(models::run(&env.models, || platform(os), &words, out)),
+        Group::Zone { words } => Ok(zone::run(
+            || platform(os),
+            &team_clock::SystemClock,
+            &words,
+            out,
+        )),
         Group::Check { words } => Ok(check::run(&env.check, || shared_platform(os), &words, out)),
         Group::Fetch(asked) => Ok(fetch::run(platform(os)?.as_ref(), &env.fetch, &asked, out)?),
         Group::FetchInside { program } => Ok(fetch::inside(program)?),
@@ -1614,11 +1635,14 @@ mod tests {
                 &["team", "memory", "list"],
                 &["team", "memory", "approve"],
                 &["team", "memory", "drop"],
+                &["team", "memory", "regroup"],
+                &["team", "memory", "check"],
                 &["team", "memory", "ticket"],
                 &["team", "fetch"],
                 &["team", "project"],
                 &["team", "check"],
                 &["team", "models"],
+                &["team", "zone"],
             ]
             .map(|path| path
                 .iter()
@@ -2277,6 +2301,10 @@ mod tests {
             "team memory collect team",
             "team memory approve",
             "team memory drop a-slug",
+            "team memory regroup",
+            "team memory regroup agent-team",
+            "team memory regroup agent-team --map m.tsv --print-map",
+            "team memory regroup agent-team --print-map --dry-run",
             "team memory ticket a-slug",
             "team memory collect T7 --file agent-team",
             "team memory collect T7 --file :m.md",
