@@ -105,11 +105,12 @@
 # refused naming any before lists, since a before note is on code the PR did not change, and may
 # name a finding sent_back does not. A review's checks, the commands of the PR body's check boxes
 # the reviewer passed, are each a non-empty string on one line with no backtick, none given twice (a
-# command holding a comma takes the JSON list form). A park (waiting, blocked, paused, held) carries
-# a cause, one bin/lib/lifecycle.json's causes give its kind, and a cause= given is kept: a held is
-# daniel-hold, Daniel's hold, and is refused without message ("a held is Daniel's hold, and needs
-# message, the id of Daniel's message saying so"); a waiting on=Daniel (any case) is daniel, on
-# anyone else outside (ask is an asked's own wait, which it parks itself); a blocked on=T<m> is
+# command holding a comma takes the JSON list form), and are taken with either verdict, since a pass
+# whose findings go back is logged as findings with them. A park (waiting, blocked, paused, held)
+# carries a cause, one bin/lib/lifecycle.json's causes give its kind, and a cause= given is kept: a
+# held is daniel-hold, Daniel's hold, and is refused without message ("a held is Daniel's hold, and
+# needs message, the id of Daniel's message saying so"); a waiting on=Daniel (any case) is daniel,
+# on anyone else outside (ask is an asked's own wait, which it parks itself); a blocked on=T<m> is
 # task, any other worker (denial, for a denial that stops the work, is given); a paused has no
 # default and is refused without one ("a paused needs cause=, one of limit, machine, shutdown,
 # worker"). A park logged after the fact takes since=<UTC time>, when it began: no later than now

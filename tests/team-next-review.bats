@@ -57,9 +57,6 @@ launched T7-reviewer c0000001"
   assert_equal "$(bg_calls | wc -l)" 1
 }
 
-# The codegraph toolkit retired to a shim, but team-next carries a task's earlier launch toolkits
-# forward, so a hand-off of a task launched with it still asks team-worker for it: its project keeps
-# it listed until no open task's launches carry it.
 @test "the checks a reviewer's pass lists reach the review event, which team-merge reads" {
   local checks='["bin/check --url=https://o.test/?a=1,2","tests/probe"]'
   on_github 9 "$sha"
@@ -72,6 +69,9 @@ launched T7-reviewer c0000001"
     "$(jq -cn --arg h "$sha" --argjson checks "$checks" '{verdict: "pass", head: $h, checks: $checks}')"
 }
 
+# The codegraph toolkit retired to a shim, but team-next carries a task's earlier launch toolkits
+# forward, so a hand-off of a task launched with it still asks team-worker for it: its project keeps
+# it listed until no open task's launches carry it.
 @test "a reviewer hand-off carries the builder's codegraph toolkit, launched while the project lists it and refused once it does not" {
   local count
   launched b0000002 brief '["codegraph"]'
