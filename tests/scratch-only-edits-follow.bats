@@ -52,6 +52,48 @@ setup() {
   blocked $'mkdir -p src && cd src\ncmd > x' "$wt/src/x, $wt/x"
 }
 
+@test "a leading cd to a plain absolute directory that is there, joined by &&, cannot fail, so later lines are judged there alone" {
+  local dir=$wt/.scratch/task
+  mkdir "$tmp"
+  passes "cd $dir && cat > review.md <<'EOF'"$'\n# Review of $x, by a cd (and a pushd)\nEOF\ncat > rereview.md <<\'EOF\'\n# Rereview\nEOF' \
+    "cd $dir && ls"$'\necho hi > review.md' "cd $dir && false; echo hi >> review.md" "cd '$dir' && ls"$'\ncmd | tee a b' \
+    "cd \"$dir/\" && ls"$'\nif test -f a; then cmd > b; fi' "cd $dir && ls || cmd > out" "cd $tmp && ls"$'\ncmd > out'
+  # A target outside from there is named, and one from where a list run with & leaves the shell.
+  blocked "cd $dir && ls"$'\ncmd > ../../x' "$wt/x"
+  blocked "cd $HOME/elsewhere && ls"$'\ncmd > x' "$HOME/elsewhere/x"
+  blocked "cd $wt/src && ls"$'\ncmd > .scratch/x' "$wt/src/.scratch/x"
+  blocked "cd $dir && ls &"$'\ncmd > x' "$wt/x"
+  ln -s "$HOME/elsewhere" "$dir/out"
+  blocked "cd $dir && ls"$'\ncmd > out/x' "$dir/out/x"
+}
+
+@test "any other leading cd may still fail, so a later line's relative target is refused" {
+  local dir=$wt/.scratch/task cd rest
+  mkdir "$dir/closed" "$dir/tickets"
+  touch "$dir/file"
+  ln -s tickets "$dir/link"
+  for cd in "cd $dir/missing" "cd $dir/file" "cd $dir/link" "cd $dir/tickets/.." "cd $dir/./tickets" "cd $wt//.scratch" \
+    "cd $dir/ticket?" "cd $dir/{tickets,}" 'cd ~/wt/.scratch' 'cd .scratch/task' "cd -- $dir" "cd -P $dir" "cd $dir 2>/dev/null" \
+    "true && cd $dir" "{ cd $dir; }" "test -d x || cd $dir"; do
+    shell -2 "$cd && ls"$'\ncmd > x'
+    assert_contains "$stderr" 'refused at targets:'
+  done
+  # Root enters a directory of any mode.
+  if ((EUID)); then
+    chmod 600 "$dir/closed"
+    unknown "cd $dir/closed && ls"$'\ncmd > x' "x ($failed)"
+  fi
+  unknown "cd $dir; cmd > x" "x ($failed)"
+  unknown "cd $dir"$'\ncmd > x' "x ($failed)"
+  # Nothing after it may be a second cd, pushd or popd, a subshell, a substitution or a variable; a
+  # backquote is refused before the walk.
+  unread "cd $dir && echo \`ls\`"$'\ncmd > x' 'a backtick substitution'
+  for rest in 'cd tickets' 'pushd tickets' 'popd' '(ls)' 'echo $(ls)' 'echo $HOME' 'echo "${x}"' 'f() { ls; }'; do
+    shell -2 "cd $dir && $rest"$'\ncmd > x'
+    assert_contains "$stderr" 'refused at targets:'
+  done
+}
+
 @test "a cd the hook cannot follow loses the directory, and an absolute target or cd after it is judged" {
   local cd
   for cd in 'cd "$x"' 'cd -' 'pushd .scratch' 'popd' 'command cd .scratch' '/usr/bin/cd .scratch' 'cd a b' \

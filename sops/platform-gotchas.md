@@ -54,3 +54,9 @@ Seen: T24's force-push, where a Deploy labelled "dev 5694c2af" had deployed `mai
 Why: the sessions on a machine share `/tmp` and the process table, so a glob or a name match reaches other sessions' live files and processes, and a delete or kill the guards cannot read before it runs is refused, your own scratch's too; none is needed, since the job's tmp goes with the job and `team-close` archives the task directory, so kill only a process id you noted when you started it.
 
 Seen: T44's builder, whose `rm -rf` of every `bats-run-*` under `$TMPDIR` took other sessions' live test directories (ledger 2026-10-25T02:59:06Z); T687, T703 and T680, whose removals of their own scratch were refused (2026-12-02T14:45:12Z, 2026-12-04T02:42:18Z, 01:45:12Z).
+
+## Write a file with the Write tool, or by its absolute path under `.scratch/` spelled out in the redirect: never a relative redirect after a `cd`, never a path from a variable
+
+Why: a hook on planners, topic sessions and reviewers (`scratch-only-edits`) judges where each redirection and each `tee` lands before the command runs, and it refuses the whole call when it cannot tell, as with a relative target after a `cd` that may fail or with a variable whose value it does not know; it refuses the Write tool outside `.scratch/` too, the job's tmp included.
+
+Seen: 167 refusals from 2026-12-07 to 2026-12-21, 97 of them a relative target, nearly all after a `cd`, and 28 a path from a variable; T835's and T952's reviewers and T939's planner (ledger 2026-12-17T10:16:37Z to 16:20:25Z), and T969's planner (2026-12-21T22:27:18Z).

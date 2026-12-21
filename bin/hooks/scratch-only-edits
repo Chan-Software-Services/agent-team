@@ -225,7 +225,12 @@
 # command that may move the shell anywhere; one whose body holds such a command, outside a ( ) or a
 # substitution, makes the directory unknown from the definition on, since a call may come anywhere
 # after it. $PWD stands for each directory the shell may be in, and $OLDPWD is unknown. When the
-# shell may be in more than 16 directories, the directory is unknown.
+# shell may be in more than 16 directories, the directory is unknown. A sure cd leaves no failure:
+# the command's first words, cd and one absolute path of letters, digits, _, ., / and - alone, bare
+# or in one pair of quotes, joined to what follows by &&, where that path, but for one / at its end,
+# is a directory the hook may enter and its own real path (no symlink, ., .. or // in it), and the
+# rest of the command (outside a quoted here-document body that no shell may read as code) holds no
+# $ or ( and none of the words cd, pushd and popd.
 #
 # Following variables: the walk starts with HOME, TMPDIR and CLAUDE_JOB_DIR as the hook's own
 # environment sets them (one it does not set is unknown), and follows each variable the command
@@ -282,7 +287,8 @@
 # sed -i, git, an interpreter, sh -c, bash -c, ssh, xargs, find -exec, a tee, ln, link or cp named
 # through an expansion or a glob in a command the fast path allows unread), and a link such a
 # program copies or moves, rather than makes, before a write of the same command goes through it,
-# since the judge reads the filesystem as it is at the call; text run as shell code (eval, source,
+# since the judge reads the filesystem as it is at the call, as it does for a sure cd's directory,
+# which another process may remove before the cd runs; text run as shell code (eval, source,
 # ., trap actions, arithmetic over a variable whose value holds an array subscript with a
 # substitution in it, or assigns HOME, TMPDIR or CLAUDE_JOB_DIR, an expansion's value inside an
 # array subscript bash evaluates, and a value assigned to a variable with the integer or nameref
@@ -3395,6 +3401,7 @@ cd_env() {
   local e n=0 word=-1 phys=0 opts=1 i v d cands=() results=() vars='' searched ed ev unq=1 empties=0
   env_fail "$cur"
   ko=$fl
+  [[ $1 != "$sure_cd" ]] || ko=''
   env_lose "$cur"
   ok=$lo
   args_of "$1"
@@ -4190,6 +4197,19 @@ walk_list() {
     cur=$un
   done
 }
+
+# The S event of a sure cd (the header's "Following cd"), or empty.
+sure_cd=''
+sure_re='^[[:blank:]]*cd[[:blank:]]+(["'\'']?)(/[A-Za-z0-9_./-]*)(["'\'']?)[[:blank:]]*&&'
+if [[ $scan =~ $sure_re && ${BASH_REMATCH[1]} == "${BASH_REMATCH[3]}" ]]; then
+  dir=${BASH_REMATCH[2]}
+  text=${scan#*&&}
+  [[ $dir == / ]] || dir=${dir%/}
+  if [[ $text != *[\$\(]* && ! $text =~ (^|[^A-Za-z0-9_])(cd|pushd|popd)([^A-Za-z0-9_]|$) ]] &&
+    [[ -d $dir && -x $dir && $(realpath -e -- "$dir") == "$dir" ]]; then
+    sure_cd=${starts[0]}
+  fi
+fi
 
 ne=${#EK[@]} w=0
 canon "$cwd"
