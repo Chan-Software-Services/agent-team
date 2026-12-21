@@ -158,12 +158,13 @@ async function signalled(t, engine, signals, gap, when = "up") {
   let stderr = "";
   child.stderr.setEncoding("utf8").on("data", (chunk) => (stderr += chunk));
   const ended = new Promise((resolve) => child.on("close", (status, signal) => resolve({ status, signal })));
-  // The browser's command line names its profile, and Playwright makes that in a directory of the
-  // command's own, under the call's TMPDIR.
+  // The browser is the marked process started on Playwright's pipe: a launch runs other marked
+  // processes before it, and WebKit's command line names no profile.
   const browsing = () => {
     const marked = carrying(mark);
-    return carrying("_profile-", "cmdline").some((pid) => marked.includes(pid));
+    return carrying({ firefox: "-juggler-pipe", webkit: "--inspector-pipe" }[engine], "cmdline").some((pid) => marked.includes(pid));
   };
+  // Playwright makes the profile in a directory of the command's own, under the call's TMPDIR.
   const profiled = () => readdirSync(own).some((name) => {
     try {
       return readdirSync(join(own, name)).some((entry) => entry.startsWith("playwright"));
