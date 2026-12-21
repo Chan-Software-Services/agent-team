@@ -34,6 +34,7 @@ pub struct Todo {
     pub text: String,
     pub since: String,
     pub opened: Time,
+    pub closed: Option<Time>,
     pub reminded: bool,
     pub state: State,
     next: Option<usize>,
@@ -79,6 +80,15 @@ impl Step {
             EffectSettledOutcome::Failed => {
                 self.failed = Some((at, detail.cloned().unwrap_or_default()));
             }
+        }
+    }
+
+    fn reason(&self) -> String {
+        match &self.failed {
+            Some((_, detail)) if !detail.is_empty() => detail.clone(),
+            Some(_) => "it failed".to_owned(),
+            None if self.pending => "it is in flight".to_owned(),
+            None => "it is not tried yet".to_owned(),
         }
     }
 
@@ -162,6 +172,20 @@ impl Plan {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Listing {
+    pub day: String,
+    pub rows: Vec<Row>,
+    pub done: Vec<String>,
+    pub thread: Option<DoorRef>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Unsettled {
+    pub step: String,
+    pub reason: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Resolved {
     pub item: ItemId,
     pub text: String,
@@ -195,7 +219,7 @@ impl Todos {
                 todo.reminded = true;
             }
         } else if let EventKind::ItemClosed(closed) = &event.kind {
-            self.closed(closed);
+            self.closed(closed, at);
         } else if let EventKind::EffectClaimed(claimed) = &event.kind {
             if let Some(step) = self.step(&claimed.effect, &claimed.key) {
                 step.pending = true;
@@ -230,7 +254,7 @@ impl Todos {
         }
     }
 
-    fn closed(&mut self, closed: &ItemClosed) {
+    fn closed(&mut self, closed: &ItemClosed, when: Time) {
         let Some(at) = self.index.get(&closed.item).copied() else {
             return;
         };
@@ -245,6 +269,7 @@ impl Todos {
         };
         if let Some(todo) = self.held.get_mut(at) {
             todo.state = state;
+            todo.closed = Some(when);
         }
         self.pending_prev = (state == State::Superseded).then_some(at);
     }
@@ -296,6 +321,7 @@ impl Todos {
             text: opened.text.clone(),
             since,
             opened: at,
+            closed: None,
             reminded: false,
             state: State::Open,
             next: None,
@@ -367,6 +393,14 @@ impl Todos {
             + 1
     }
 
+    #[must_use]
+    pub fn number_on(&self, item: &ItemId, day: &str) -> Option<u64> {
+        self.given
+            .iter()
+            .rfind(|given| given.day == day && &given.item == item)
+            .map(|given| given.number)
+    }
+
     pub fn resolve(&self, number: u64, sent: Option<Time>) -> Result<Resolved, String> {
         let day = match sent {
             None => self.list_day(),
@@ -424,6 +458,96 @@ impl Todos {
             at = next.next;
         }
         found
+    }
+
+    #[must_use]
+    pub fn listing(&self, now: Time, zone: &Shown) -> Listing {
+        let day = self.today(now, zone);
+        let posted = self.days.get(&day).is_some_and(|day| day.post.done());
+        let rows = if posted {
+            self.posted_rows(&day)
+        } else {
+            self.rows(&day)
+        };
+        let done = self
+            .held
+            .iter()
+            .filter(|todo| {
+                todo.state == State::Done
+                    && todo
+                        .closed
+                        .is_some_and(|closed| zone_day(closed, zone) == day)
+            })
+            .map(|todo| todo.text.clone())
+            .collect();
+        Listing {
+            thread: self.days.get(&day).and_then(Day::thread),
+            day,
+            rows,
+            done,
+        }
+    }
+
+    #[must_use]
+    pub fn unsettled(&self, now: Time, zone: &Shown) -> Vec<Unsettled> {
+        let today = self.today(now, zone);
+        let mut steps = Vec::new();
+        for (date, day) in &self.days {
+            if date.as_str() < today.as_str() && day.thread.done() && !day.archive.done() {
+                steps.push(Unsettled {
+                    step: format!("archive {date}"),
+                    reason: day.archive.reason(),
+                });
+            }
+        }
+        let none = Day::default();
+        let day = self.days.get(&today).unwrap_or(&none);
+        let carries = !self.rows(&today).is_empty();
+        if !day.post.done() && (carries || day.post.pending) {
+            steps.push(Unsettled {
+                step: format!("post {today}"),
+                reason: day.post.reason(),
+            });
+        }
+        if (day.post.done() || carries) && !day.thread.done() && !day.thread.gone() {
+            steps.push(Unsettled {
+                step: format!("thread {today}"),
+                reason: day.thread.reason(),
+            });
+        }
+        steps
+    }
+
+    fn posted_rows(&self, day: &str) -> Vec<Row> {
+        let mut numbers: Vec<u64> = self
+            .given
+            .iter()
+            .filter(|given| given.day == day)
+            .map(|given| given.number)
+            .collect();
+        numbers.sort_unstable();
+        numbers.dedup();
+        numbers
+            .into_iter()
+            .filter_map(|number| {
+                let given = self
+                    .given
+                    .iter()
+                    .rfind(|given| given.day == day && given.number == number)?;
+                let todo = self.get(&given.item)?;
+                (todo.state == State::Open && todo.since.as_str() <= day).then(|| {
+                    let count = days(&todo.since, day) + 1;
+                    Row {
+                        item: todo.id.clone(),
+                        number,
+                        text: todo.text.clone(),
+                        count,
+                        asked: todo.reminded,
+                        asking: count >= ASK_AT && !todo.reminded,
+                    }
+                })
+            })
+            .collect()
     }
 
     #[must_use]
@@ -570,9 +694,15 @@ pub fn label(date: &str) -> String {
     )
 }
 
-fn row_line(row: &Row) -> String {
-    let asked = if row.asked { ", asked" } else { "" };
-    format!("{}. {} (day {}{asked})", row.number, row.text, row.count)
+#[must_use]
+pub fn row_line(row: &Row) -> String {
+    line(row.number, &row.text, row.count, row.asked)
+}
+
+#[must_use]
+pub fn line(number: u64, text: &str, count: i64, asked: bool) -> String {
+    let asked = if asked { ", asked" } else { "" };
+    format!("{number}. {text} (day {count}{asked})")
 }
 
 #[must_use]

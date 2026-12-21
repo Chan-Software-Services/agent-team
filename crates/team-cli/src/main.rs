@@ -445,7 +445,7 @@ enum Group {
         words: Vec<OsString>,
     },
     #[command(
-        about = "Show what the day list's roll-over would do, writing nothing: roll --dry-run.",
+        about = "Show or change Daniel's day list, the to-dos: add, done, keep, drop, date; roll --dry-run shows what the roll-over would do.",
         after_long_help = day::HELP
     )]
     Day {
@@ -454,7 +454,7 @@ enum Group {
             num_args = 0..,
             allow_hyphen_values = true,
             trailing_var_arg = true,
-            help = "roll --dry-run [--at <UTC time>] [--home <team home>]"
+            help = "[--json], add <text>, done|keep|drop <n>, date <n> <YYYY-MM-DD>, or roll --dry-run [--at <UTC time>] [--home <team home>]"
         )]
         words: Vec<OsString>,
     },

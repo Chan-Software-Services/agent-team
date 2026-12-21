@@ -528,7 +528,7 @@ fn posted_line(place: &str, ids: &[String], items: &[Value]) -> Value {
     })
 }
 
-fn guild(shared: &Shared, channel: Option<&str>) -> Option<String> {
+pub(crate) fn guild(shared: &Shared, channel: Option<&str>) -> Option<String> {
     let kept: Value =
         serde_json::from_slice(&fs::read(shared.platform.state_dir().join(GUILD_FILE)).ok()?)
             .ok()?;

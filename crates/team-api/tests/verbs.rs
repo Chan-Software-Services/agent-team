@@ -69,6 +69,12 @@ fn every_target() -> Vec<Target> {
         Target::ConsultList,
         Target::ConsultCheck,
         Target::ZoneSet,
+        Target::DayList,
+        Target::DayAdd,
+        Target::DayDone,
+        Target::DayKeep,
+        Target::DayDrop,
+        Target::DayDate,
     ]
 }
 
@@ -147,6 +153,12 @@ fn each_verb_has_the_specs_method_and_path() {
             (Verb::ConsultList, Method::Get, "/v1/consults"),
             (Verb::ConsultCheck, Method::Post, "/v1/consults/check"),
             (Verb::ZoneSet, Method::Post, "/v1/zone/set"),
+            (Verb::DayList, Method::Get, "/v1/day"),
+            (Verb::DayAdd, Method::Post, "/v1/day/add"),
+            (Verb::DayDone, Method::Post, "/v1/day/done"),
+            (Verb::DayKeep, Method::Post, "/v1/day/keep"),
+            (Verb::DayDrop, Method::Post, "/v1/day/drop"),
+            (Verb::DayDate, Method::Post, "/v1/day/date"),
         ]
         .map(|(verb, method, path)| (verb, method, path.to_owned()))
     );

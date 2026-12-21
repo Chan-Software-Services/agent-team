@@ -258,6 +258,9 @@ fn a_roll_drops_a_done_to_do_and_carries_an_open_one_with_its_next_number_and_co
         vec![row(1, "alpha", 1), row(2, "beta", 1), row(3, "gamma", 1)]
     );
     assert!(first.open.is_some(), "the thread opens from the head");
+    let todos = ledger.todos();
+    assert_eq!(todos.number_on(&beta, MON), Some(2));
+    assert_eq!(todos.number_on(&beta, TUE), None);
     ledger.close(&at(MON, "13:00:00"), &beta, "done");
     let second = ledger.roll(&at(TUE, "00:05:00"), &utc());
     assert_eq!(archived(&second), vec![MON.to_owned()]);
@@ -779,4 +782,88 @@ fn a_dropped_number_is_refused_as_dropped() {
         ledger.todos().resolve(1, None).expect_err("1 is dropped"),
         "1 on Mon 2026-12-14's list, \"alpha\", is already dropped"
     );
+}
+
+#[test]
+fn the_listing_shows_the_posted_days_open_rows_and_what_was_done_today() {
+    let mut ledger = Ledger::new();
+    ledger.open(&at(MON, "08:00:00"), "alpha", MON);
+    let beta = ledger.open(&at(MON, "08:01:00"), "beta", MON);
+    let gamma = ledger.open(&at(MON, "08:02:00"), "gamma", MON);
+    ledger.roll(&at(MON, "09:00:00"), &utc());
+    ledger.close(&at(MON, "10:00:00"), &beta, "done");
+    ledger.close(&at(MON, "10:30:00"), &gamma, "dropped");
+    let delta = ledger.open(&at(MON, "11:00:00"), "delta", MON);
+    ledger.number(&at(MON, "11:00:00"), &delta, 4, "8001");
+    let listing = ledger.todos().listing(time(MON, "12:00:00"), &utc());
+    assert_eq!(listing.day, MON);
+    let rows: Vec<(u64, &str, i64)> = listing
+        .rows
+        .iter()
+        .map(|row| (row.number, row.text.as_str(), row.count))
+        .collect();
+    assert_eq!(rows, vec![(1, "alpha", 1), (4, "delta", 1)]);
+    assert_eq!(listing.done, vec!["beta".to_owned()]);
+}
+
+#[test]
+fn the_listing_before_the_head_is_posted_is_the_rows_the_head_will_carry() {
+    let mut ledger = Ledger::new();
+    ledger.open(&at(MON, "08:00:00"), "alpha", MON);
+    ledger.open(&at(MON, "08:01:00"), "beta", MON);
+    let listing = ledger.todos().listing(time(MON, "08:30:00"), &utc());
+    assert_eq!(listing.day, MON);
+    let rows: Vec<(u64, &str)> = listing
+        .rows
+        .iter()
+        .map(|row| (row.number, row.text.as_str()))
+        .collect();
+    assert_eq!(rows, vec![(1, "alpha"), (2, "beta")]);
+    assert!(listing.thread.is_none());
+}
+
+#[test]
+fn a_kept_to_do_leaves_the_listing_and_a_dated_one_stays_out_until_its_day() {
+    let mut ledger = Ledger::new();
+    let alpha = ledger.open(&at(MON, "08:00:00"), "alpha", MON);
+    let beta = ledger.open(&at(MON, "08:01:00"), "beta", MON);
+    ledger.roll(&at(MON, "09:00:00"), &utc());
+    ledger.put_off(&at(MON, "10:00:00"), &alpha, WED);
+    ledger.keep(&at(MON, "10:01:00"), &beta, TUE, 2);
+    let listing = ledger.todos().listing(time(MON, "12:00:00"), &utc());
+    assert!(listing.rows.is_empty());
+    assert!(listing.done.is_empty());
+}
+
+#[test]
+fn the_unsettled_steps_name_each_failed_one_with_its_reason() {
+    let mut ledger = Ledger::new();
+    ledger.open(&at(MON, "08:00:00"), "alpha", MON);
+    assert!(
+        ledger
+            .todos()
+            .unsettled(time(MON, "08:30:00"), &utc())
+            .iter()
+            .any(|step| step.step == format!("thread {MON}")),
+        "a list that will carry rows has its thread to open"
+    );
+    ledger.head(&at(MON, "12:00:00"), MON);
+    ledger.failed(
+        &at(MON, "12:00:01"),
+        "conversation-open",
+        "day-thread",
+        MON,
+        "discord is down",
+    );
+    let steps = ledger.todos().unsettled(time(MON, "13:00:00"), &utc());
+    let thread = steps
+        .iter()
+        .find(|step| step.step == format!("thread {MON}"))
+        .expect("the thread step is unsettled");
+    assert!(
+        thread.reason.contains("discord is down"),
+        "{}",
+        thread.reason
+    );
+    assert!(steps.iter().all(|step| step.step != format!("post {MON}")));
 }

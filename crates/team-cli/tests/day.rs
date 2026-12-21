@@ -154,3 +154,77 @@ fn a_roll_without_dry_run_or_with_a_bad_time_is_a_usage_error() {
     assert_eq!(code, Some(2));
     assert!(err.contains("usage: team day"), "{err}");
 }
+
+const USAGE: &str = "usage: team day [--json]\n       team day add <text> [--item <1-10>] [--from <message id>]\n       team day done|keep|drop <n> [--from <message id>]\n       team day date <n> <YYYY-MM-DD> [--from <message id>]\n       team day roll --dry-run [--at <UTC time>] [--home <team home>]\n";
+
+#[test]
+fn a_malformed_change_is_exit_2_with_the_usage() {
+    for words in [
+        &["add"][..],
+        &["add", "two", "words"],
+        &["add", "Buy", "--item"],
+        &["add", "Buy", "--item", "x"],
+        &["add", "Buy", "--item", "1", "--item", "2"],
+        &["add", "Buy", "--bogus"],
+        &["done"],
+        &["done", "0"],
+        &["done", "x"],
+        &["keep", "1", "2"],
+        &["drop", "1", "--item", "2"],
+        &["done", "1", "--from", "0123"],
+        &["done", "1", "--from", "1", "--from", "2"],
+        &["date", "1"],
+        &["date", "1", "2026-12-31", "extra"],
+        &["--bogus"],
+        &["--json", "extra"],
+    ] {
+        let (code, out, err) = team(words, Some(&fixture()));
+        assert_eq!((code, out.as_str()), (Some(2), ""), "{words:?}: {err}");
+        assert!(err.starts_with("team day: "), "{words:?}: {err}");
+        assert!(err.ends_with(USAGE), "{words:?}: {err}");
+    }
+}
+
+#[test]
+fn the_list_and_each_change_with_no_teamd_answering_exit_75_and_write_nothing() {
+    let before = snapshot(&fixture());
+    for words in [
+        &[][..],
+        &["--json"],
+        &["add", "Buy stamps", "--from", "123456789"],
+        &["done", "1"],
+        &["keep", "1"],
+        &["drop", "1"],
+        &["date", "1", "2026-12-31"],
+    ] {
+        let (code, out, err) = team(words, Some(&fixture()));
+        assert_eq!((code, out.as_str()), (Some(75), ""), "{words:?}: {err}");
+        assert!(err.starts_with("team day: "), "{words:?}: {err}");
+    }
+    assert_eq!(snapshot(&fixture()), before);
+}
+
+#[test]
+fn the_help_names_each_form_its_refusals_and_the_head_post() {
+    let output = Command::new(env!("CARGO_BIN_EXE_team"))
+        .args(["day", "--help=full"])
+        .output()
+        .expect("team runs");
+    let help = String::from_utf8_lossy(&output.stdout);
+    for text in [
+        "team day [--json]",
+        "team day add <text> [--item <1-10>] [--from <message id>]",
+        "team day done <n> [--from <message id>]",
+        "team day keep <n> [--from <message id>]",
+        "team day drop <n> [--from <message id>]",
+        "team day date <n> <YYYY-MM-DD> [--from <message id>]",
+        "team day roll --dry-run",
+        "the assistant with no\n--from is refused",
+        "a <role> session\nkeeps no day list",
+        "**Day: <ddd YYYY-MM-DD>**",
+        "-# Open 3 days: <n>, <n>. Keep, drop or a\ndate?",
+        "- and <n> more",
+    ] {
+        assert!(help.contains(text), "{text}: {help}");
+    }
+}

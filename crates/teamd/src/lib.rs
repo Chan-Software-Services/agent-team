@@ -5,6 +5,7 @@ pub mod api;
 pub mod ask_consults;
 pub mod asks;
 pub mod consults;
+pub mod day;
 pub mod doors;
 pub mod findings;
 pub mod inbox;
