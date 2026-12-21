@@ -61,10 +61,67 @@ pub async fn post(
         .then_some(request.task.as_deref())
         .flatten();
     let worker = door::worker_post(&sender, interview_of)?;
+    if request.release || request.thread.is_some() {
+        if worker.is_some() {
+            return Err(refused("a worker posts no release line"));
+        }
+        return release_line(&shared, &request).await;
+    }
     match request.retract.clone() {
         Some(message) => retract(&shared, &request, &message).await,
         None => send(&shared, worker.as_ref(), &request).await,
     }
+}
+
+async fn release_line(shared: &Arc<Shared>, request: &PostRequest) -> Result<PostAnswer, Error> {
+    if !request.release {
+        return Err(refused(
+            "a thread is named only for a release line (--release)",
+        ));
+    }
+    if request.to != PostTo::Assistant
+        || request.task.is_some()
+        || request.retract.is_some()
+        || !request.attach.is_empty()
+    {
+        return Err(refused(
+            "a release line goes only to #assistant, with no task, image or retraction",
+        ));
+    }
+    let Some(file) = &request.file else {
+        return Err(refused("a post names its text's file (--file)"));
+    };
+    let place = match &request.thread {
+        Some(thread) => DoorPlace::Conversation(door_reference(thread, "thread", refused)?),
+        None => DoorPlace::Channel(DoorChannel::Assistant),
+    };
+    let platform = Arc::clone(&shared.platform);
+    let released = tokio::task::spawn_blocking(move || fence::released_here(platform.as_ref()))
+        .await
+        .map_err(|error| Error::from(TeamdReason::RuntimeFailed(error.to_string())))?;
+    if !released {
+        return Err(refused(
+            "a release line is posted only by the machine that just released the lease",
+        ));
+    }
+    lease_refusal(shared, ASSISTANT_POSTS).await?;
+    let text = staged::text(shared, file, HardLinks::Any).await?;
+    scan(shared, "team-post", None, &text.copy.path, &[]).await?;
+    let what = "the release line to #assistant";
+    let job = PostJob {
+        place,
+        text: text.text.clone(),
+        attachments: Vec::new(),
+        mentions: DoorMentions::Users,
+        mention_owner: false,
+        flags: 0,
+    };
+    let answer = run_within(shared, what, job, DEADLINE).await?;
+    let references = answer.messages.clone();
+    if let Some(failure) = &answer.failure {
+        return Err(door_failed(what, failure, &ids_of(&references)));
+    }
+    Ok(posted(format!("post-{}", fresh_call()?), &references))
 }
 
 async fn send(

@@ -116,6 +116,34 @@ run_of() {
   assert_equal "$(logged effect-settled | jq -r '[.task, .target, .outcome] | join(" ")')" $'team coordinator done\nteam assistant done'
 }
 
+@test "a release line goes to #assistant or its thread once the lease is released, with no ledger line, and a plain post stays refused" {
+  hold_lease >/dev/null
+  run_bin -0 team lease release
+  local before
+  before=$(<"$TEAM_HOME/ledger.jsonl")
+  # The ledger's writer appends nothing once the lease is released, which is why the line is not logged.
+  run_bin -1 --separate-stderr team post --assistant --file "$BATS_TEST_TMPDIR/q.md"
+  assert_contains "$stderr" "home-pc released the lease"
+  assert_equal "$(channels)" ""
+
+  run_bin -0 team post --assistant --release --file "$BATS_TEST_TMPDIR/q.md"
+  assert_equal "$output" "1561000000000001001"
+  run_bin -0 team post --assistant --release --thread 7777 --file "$BATS_TEST_TMPDIR/q.md"
+  assert_equal "$output" "1561000000000001002"
+  assert_equal "$(channels)" $'1570965039278596199\n7777'
+  assert_equal "$(posted | sort -u)" '"Which of the two sign-in limits stays?"'
+  assert_equal "$(<"$TEAM_HOME/ledger.jsonl")" "$before"
+}
+
+@test "a release line is refused from a machine that did not just release the lease, and from one with no lease record" {
+  run_bin -1 --separate-stderr team post --assistant --release --file "$BATS_TEST_TMPDIR/q.md"
+  assert_equal "$stderr" "a release line is posted only by the machine that just released the lease"
+  hold_lease >/dev/null
+  run_bin -1 --separate-stderr team post --assistant --release --file "$BATS_TEST_TMPDIR/q.md"
+  assert_equal "$stderr" "a release line is posted only by the machine that just released the lease"
+  [[ ! -e $DISCORD_STUB_DIR/calls.jsonl ]]
+}
+
 @test "a task with no thread is refused, naming the command that opens one, and nothing is posted or logged" {
   run_bin -1 --separate-stderr team post T8 --file "$BATS_TEST_TMPDIR/q.md"
   assert_equal "$stderr" "T8 has no Discord thread in the ledger; team conversation open T8 opens one"
@@ -141,7 +169,9 @@ run_of() {
     "--coordinator --assistant --file q.md" "T7 --interview T7 --file q.md" "T7 --file" "T7 T8 --file q.md" \
     "--coordinator --file q.md --attach s.png" "--assistant --file q.md --attach s.png" "T7 --retract 1" \
     "--coordinator --retract 1" "--interview T7 --retract" "--interview T7 --retract 1 --file q.md" \
-    "--interview T7 --retract 1 --attach s.png" "T7 --file q.md --thread task"; do
+    "--interview T7 --retract 1 --attach s.png" "T7 --file q.md --thread task" "--release --file q.md" \
+    "--coordinator --release --file q.md" "T7 --release --file q.md" "--assistant --file q.md --thread 7" \
+    "--assistant --release --file q.md --attach s.png" "--assistant --release --retract 1"; do
     # shellcheck disable=SC2086 # each case is its words
     run_bin -2 --separate-stderr team post $args
     [[ $stderr == "error: "* ]]

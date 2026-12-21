@@ -3,7 +3,7 @@
 # on the machine being left, once its workers have stowed (the coordinator's handoff skill sends
 # each live worker T<n> STOW first).
 #
-# Usage: team-handoff [--here] [--json] | --check | --retire
+# Usage: team-handoff [--here] [--json] [--thread <id>] | --check | --retire
 # One line per step; each step is idempotent, so a run interrupted anywhere, run again, finishes
 # the handoff. In order:
 #   1. lease       This machine holds the lease, confirmed against origin (team lease check), or
@@ -43,7 +43,14 @@
 #                  push left in the team home's tracking ref: the handoff's commit>, so the
 #                  released lease's anchor names the ledger end of the commit origin has, the
 #                  stowed events in it.
-#   8. teamd       teamd service stop, "teamd: <its line>": teamd, which the release goes through,
+#   8. post, teamd The release line, posted once in #assistant (team post --assistant
+#                  --release): in the thread --thread <id> names, the Discord id of the thread
+#                  that asked for the restart, else in the channel, "assistant: posted the release
+#                  line". teamd, which still serves, posts it, with no ledger line, since the
+#                  ledger takes none once the lease is released; the handoff's progress records
+#                  it, so a run again posts it no second time. A post that fails is said ("team-handoff:
+#                  assistant post: <why>; the handoff goes on") and tried again by a run again.
+#                  Then teamd service stop, "teamd: <its line>": teamd, which the release goes through,
 #                  stopped once the lease is released and checked stopped, so the next boot, or
 #                  team-resume, starts it on the current binary; on every run that gets here. One
 #                  that will not stop is said ("team-handoff: teamd: <why>; the lease is
@@ -68,7 +75,8 @@
 # --all, which also lists one whose turn is done), logging to retire.log; with none, or no session
 # list, it refuses.
 # In ~/.local/state/agent-team/: handoff.json, this handoff's progress (the lease's epoch and
-# taken_at, the last step done, whether it is --here's and what step 4 captured); handoff.lock,
+# taken_at, the last step done, whether it is --here's, what step 4 captured and whether the
+# release line is posted); handoff.lock,
 # one handoff at a time; retire.log.
 # TEAM_HANDOFF_STOP_AFTER=<n> exits 1 right after step n, as an interruption, and
 # TEAM_HANDOFF_RETIRE_SECONDS replaces --retire's 3 s (the tests' seams).
@@ -84,13 +92,14 @@ why=$(assistant_refusal "runs no team-handoff") && die "$why"
 NET_TIMEOUT=60
 RETIRE_SECONDS=${TEAM_HANDOFF_RETIRE_SECONDS:-3}
 
-usage="usage: team-handoff [--here] [--json] | --check | --retire"
-mode=run here=false
+usage="usage: team-handoff [--here] [--json] [--thread <id>] | --check | --retire"
+mode=run here=false thread=''
 while (($#)); do
   case $1 in
     --here) here=true ;;
     --json) [[ $mode == run ]] || usage_error "$usage"; mode=json ;;
-    --check | --retire) (($# == 1)) && [[ $mode == run && $here == false ]] || usage_error "$usage"; mode=${1#--} ;;
+    --thread) (($# >= 2)) && [[ $2 =~ ^[0-9]+$ ]] || usage_error "$usage"; thread=$2; shift ;;
+    --check | --retire) (($# == 1)) && [[ $mode == run && $here == false && -z $thread ]] || usage_error "$usage"; mode=${1#--} ;;
     *) usage_error "$usage" ;;
   esac
   shift
@@ -176,12 +185,12 @@ team() {
   TEAM_HOME=$TEAM_HOME "$bin/$1" "${@:2}" {lock_fd}>&-
 }
 
-# Write this handoff's progress: the last step done, whether it is --here's and what step 4
-# captured.
+# Write this handoff's progress: the last step done, whether it is --here's, what step 4 captured
+# and whether the release line is posted in #assistant.
 save_progress() {
   jq -n --argjson epoch "$epoch" --arg taken "$taken_at" --argjson n "$done_before" \
-    --argjson here "$here" --argjson config "$config" \
-    '{epoch: $epoch, taken_at: $taken, done: $n, here: $here, config: $config}' >"$progress.$$"
+    --argjson here "$here" --argjson config "$config" --argjson posted "$posted" \
+    '{epoch: $epoch, taken_at: $taken, done: $n, here: $here, config: $config, posted: $posted}' >"$progress.$$"
   mv -f "$progress.$$" "$progress"
 }
 
@@ -227,6 +236,7 @@ done_before=$(jq -r '.done' <<<"$saved")
 [[ $done_before =~ ^[0-9]+$ ]] || done_before=0
 config=$(jq -c '.config | objects' <<<"$saved")
 [[ -n $config ]] || config=null
+posted=$(jq -r '.posted // false' <<<"$saved")
 finished=''
 if ((held_rc)); then
   if jq -e --arg machine "$machine" '.state == "released" and .holder == $machine' <<<"$lease" >/dev/null &&
@@ -344,7 +354,33 @@ fi
 # reads it with no teamd.
 step_done 7
 
-# 8. teamd, once the lease it releases through is released. teamd_run dies on a failure, so it runs
+# The release line, built once the release is made: also the post's text and, in step 9, the message.
+released_at=$(jq -r '.written_at // empty' "$record" 2>/dev/null) || released_at=''
+[[ -n $released_at ]] || released_at=$(date -u +%FT%TZ)
+if [[ $here == true ]]; then
+  message="Released at $(date -d "$released_at" +%H:%M) from $machine for a restart here. After the restart, run \`team-resume\` here."
+else
+  message="Released at $(date -d "$released_at" +%H:%M) from $machine. The \`team-resume --wait\` started on the other machine takes the team now; with none running there, run \`team-resume\` there."
+fi
+# 8. The release line first, once in #assistant, in the thread that asked when there is one: posted by teamd,
+# which still serves, as an unlogged post, since the ledger takes no line once the lease is released
+# (team post --assistant --release). A failed post is said, in one line, and the handoff goes on; its
+# record, which a run again reads, keeps it from being posted twice.
+if [[ $posted != true ]]; then
+  line_file=$(team_mktemp)
+  printf '%s\n' "$message" >"$line_file"
+  rc=0
+  team team post --assistant --release ${thread:+--thread "$thread"} --file "$line_file" >/dev/null 2>"$err" || rc=$?
+  if ((rc == 0)); then
+    posted=true
+    save_progress
+    echo "assistant: posted the release line"
+  else
+    echo "team-handoff: assistant post: $(first_error); the handoff goes on" >&2
+  fi
+fi
+
+# Then teamd, once the lease it releases through is released. teamd_run dies on a failure, so it runs
 # in a subshell, which writes why to err.
 if out=$( (exec {lock_fd}>&- && teamd_run service stop && printf '%s\n' "$TEAMD_OUT") 2>"$err"); then
   cat "$err" >&2
@@ -359,13 +395,6 @@ else
 fi
 
 # 9. The message.
-released_at=$(jq -r '.written_at // empty' "$record" 2>/dev/null) || released_at=''
-[[ -n $released_at ]] || released_at=$(date -u +%FT%TZ)
-if [[ $here == true ]]; then
-  message="Released at $(date -d "$released_at" +%H:%M) from $machine for a restart here. After the restart, run \`team-resume\` here."
-else
-  message="Released at $(date -d "$released_at" +%H:%M) from $machine. The \`team-resume --wait\` started on the other machine takes the team now; with none running there, run \`team-resume\` there."
-fi
 # What step 4 captured and what it refused, as the message's config lines.
 captured=$(jq -c '[if . == null then "Config captured: unknown (no record of this handoff'"'"'s capture)."
   else "Config captured: \(.captured | if . == [] then "nothing" else join(", ") end).",

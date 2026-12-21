@@ -4,7 +4,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use serde::de::DeserializeOwned;
 use team_model::error::{LeaseReason, Reason};
 use team_model::lease::{
-    FENCE, FenceInput, Fenced, LocalLease, OFFLINE, Offline, PROBE, RECORD, Reading, Time,
+    FENCE, FenceInput, Fenced, LocalLease, OFFLINE, Offline, PROBE, RECORD, Reading, State, Time,
 };
 use team_platform::{FileKind, Platform};
 
@@ -80,6 +80,18 @@ pub fn holds_here(platform: &dyn Platform) -> Holds {
         Some(Reason::Lease(LeaseReason::LeaseRefusalUnread { .. })) => Holds::Unread,
         _ => Holds::Elsewhere,
     }
+}
+
+#[must_use]
+pub fn released_here(platform: &dyn Platform) -> bool {
+    let Ok(machine) = platform.machine() else {
+        return false;
+    };
+    matches!(
+        reading::<LocalLease>(platform, &platform.state_dir().join(RECORD)),
+        Reading::Read(lease)
+            if lease.state == State::Released && lease.holder.as_deref() == Some(machine.as_str())
+    )
 }
 
 #[must_use]

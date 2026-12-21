@@ -2663,6 +2663,8 @@ fn post_to_t1(home: &Home, text: &str, attach: Vec<PathBuf>) -> PostRequest {
         attach,
         retract: None,
         call: None,
+        thread: None,
+        release: false,
     }
 }
 
