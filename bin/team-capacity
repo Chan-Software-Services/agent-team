@@ -295,7 +295,8 @@
 #          session:builder at full (90%): a builder needs 0.5 GiB, 6.2 GiB of 20.0 GiB reserved";
 #          with none, or with the lock still held, it exits 75 with admit's reason, and with no
 #          budget it exits 1, as admit does
-#          (team-open asks it whether a new task fits).
+#          (team-open asks it whether a new task fits, and team-sweep whether a waiting one's launch
+#          does).
 # release  Ends the admission <admission id> (admit's first line) at once: under the exclusive
 #          flock on capacity.lock (a lock still held after 2 minutes is exit 75, naming it), it
 #          removes the entry with that id from admitted.json, printing "released admission <id>:

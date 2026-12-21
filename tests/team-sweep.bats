@@ -2597,7 +2597,7 @@ level_record() {
   level_record none
   run_bin -1 team-sweep
   assert_equal "$output" "level: over budget at none (0%): stow T2, then T1"
-  # The sweep never takes a reading.
+  # With no task waiting for room, the sweep takes no reading.
   assert_equal "$(cat "$HOME/.local/state/agent-team/capacity/readings.jsonl")" "$before"
 }
 
@@ -3140,6 +3140,11 @@ queue_room() {
 case $1 in
   plan) print_file "$STUB_FIXTURES/plan.json" ;;
   costs) print_file "$STUB_FIXTURES/costs.json" ;;
+  admit)
+    # The task is the last argument; the fixture file refused holds those with no room, one a line.
+    if [[ -e $STUB_FIXTURES/admit-broken ]]; then echo "team-capacity: capacity.json is broken" >&2; exit 1; fi
+    if grep -qx "${*: -1}" "$STUB_FIXTURES/refused" 2>/dev/null; then echo "no room for $4" >&2; exit 75; fi
+    echo "room for $4" ;;
   *) exit 9 ;;
 esac
 SH
@@ -3275,6 +3280,40 @@ current: 2 items name a closed task: $seven (T7, closed 2026-11-02), $eight (T8,
   printf '%s\n' '# Current items' '- watch T9 its checks | ledger 2026-11-01T07:08:11Z' >"$TEAM_HOME/tasks/current.md"
   run_bin -1 team-sweep --json
   assert_equal "$(jq -c 'map(.kind)' <<<"$output")" '["no-worker","queue-ready"]'
+}
+
+# admissions: each dry-run admission the stub team-capacity was asked for, as its arguments.
+admissions() {
+  stub_calls team-capacity | jq -r 'select(.[0] == "admit") | .[1:] | join(" ")'
+}
+
+@test "level: each waiting task that fits and nothing holds is dry-run admitted until one is, and only that one is named" {
+  local entry='{task: ., roles: ["builder"], fits: true, hold: null}'
+  queue_room "def entry: $entry;
+    .resume = [(\"T1\", \"T2\" | entry + {stowed: \"2026-10-22T04:00:00Z\"})]
+    | .launch = [(\"T3\" | entry + {fits: false}), (\"T4\" | entry + {hold: \"held\"}),
+                 (\"T5\", \"T6\", \"T7\" | entry + {roles: [\"reviewer\", \"builder\"], refused: \"2026-10-22T04:40:00Z\"})]"
+  printf '%s\n' T1 T2 T5 >"$STUB_FIXTURES/refused"
+  run_bin -1 --separate-stderr team-sweep
+  assert_equal "$stderr" ""
+  # A launch names the one role it was admitted for: the other is named once that one launched.
+  assert_equal "$output" "level: T6 has room again: launch its reviewer, refused for room at 2026-10-22T04:40:00Z"
+  assert_equal "$(admissions)" "--dry-run --kind session:builder --task T1
+--dry-run --kind session:builder --task T2
+--dry-run --kind session:reviewer --task T5
+--dry-run --kind session:reviewer --task T6"
+  # A relaunch admitted is named with all its roles, since one launch ends its stow.
+  : >"$STUB_CALLS/team-capacity.log"
+  queue_room '.resume = [{task: "T1", stowed: "2026-10-22T04:00:00Z", roles: ["builder", "reviewer"], fits: true, hold: null}]'
+  : >"$STUB_FIXTURES/refused"
+  run_bin -1 team-sweep
+  assert_equal "$output" "level: T1 fits again: relaunch its builder and reviewer"
+  assert_equal "$(admissions)" "--dry-run --kind session:builder --task T1"
+  # An admission that fails, not refuses, is the level finding naming its reason.
+  : >"$STUB_FIXTURES/admit-broken"
+  run_bin -1 --separate-stderr team-sweep
+  assert_equal "$output$stderr" "level: team-capacity: capacity.json is broken: fix what team-capacity names"
+  no_github
 }
 
 @test "a team queue or team-current that fails is its one-line finding, and the sweep still finds the rest" {

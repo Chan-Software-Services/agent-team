@@ -5,7 +5,8 @@
 #
 # Usage: team-sweep [--json | --wait]
 # Reads only ledger.jsonl, the steps table of this checkout's docs/rust-core.md, claude agents
-# --json, team-capacity plan --json (from the stored readings), team-timers health --json (the
+# --json, team-capacity plan --json (from the stored readings), team-capacity admit --dry-run for
+# the waiting tasks that plan says fit (below, at level-resume), team-timers health --json (the
 # health view, from the heartbeat's health record, the
 # lease record and the fence file, asked for at most 10 s, and only on a machine with a team
 # name), the registry and bin/lib/review-app while an open task awaits merge with its plan approved
@@ -16,8 +17,9 @@
 # while assistant/handoffs.jsonl exists, and, through
 # teamd session activity, the live sessions' transcripts: their modification times, and from a
 # session's quiet past the default limit only its times, tool names, tool call ids, commands and
-# background task marks (never GitHub, never a tool's output or a message's text, and never a new
-# reading of the machine's load), so it runs in about a second.
+# background task marks (never GitHub, never a tool's output or a message's text), so it runs in
+# about a second while no task waits for room. It reserves nothing, and takes a new reading of the
+# machine's load only through a dry-run admission, once the newest is over 10 minutes old.
 # A task is open when it has events and no closed; it is parked when its phase is held, blocked
 # or awaiting-merge, when it has an ask nothing settled (no answered or merge-preapproved with its
 # id and, unless it carries a script, no merge-approved whose url its text names; one that names
@@ -247,17 +249,23 @@
 #                  resume (for the level or a handoff), oldest stow first, whose roles' estimates
 #                  fit the budget again and that nothing holds (Daniel's hold or an ask no launch
 #                  went past, wherever logged, or a held, waiting or blocked logged after its stow
-#                  standing, until it ends): "level: T171 fits again: relaunch its builder"
+#                  standing, until it ends): "level: T171 fits again: relaunch its builder". A
+#                  task is named, here and by level-launch, only when team-capacity admit
+#                  --dry-run for the first of those roles admits it too, at most 20 s each: the
+#                  next one is asked after a refusal
 #   level-launch   after it, with task and session null: the first task whose launches were
 #                  refused for room (a standing paused of cause room, which team-worker logs
 #                  with its role on its exit 75, an old line's role read from its "no room for
 #                  session:<role>" words, and which a launch of its role, a ticket's refusal
 #                  only a launch of that ticket, or a resumed naming it or all=true ends), oldest
-#                  refusal first, whose roles fit again and that nothing
-#                  holds (as for level-resume, after its latest refusal): "level: T5
-#                  has room again: launch its reviewer, refused for room at <time>"
-#   level          in their place, with task and session null: team-capacity plan failed:
-#                  "level: <its last line on stderr>: fix what team-capacity names"
+#                  refusal first, whose roles fit again and that nothing holds (as for
+#                  level-resume, after its latest refusal), naming the first of those roles
+#                  alone, the one dry-run admitted: "level: T5 has room again: launch its
+#                  reviewer, refused for room at <time>"
+#   level          in their place, with task and session null: team-capacity plan failed, or an
+#                  admit --dry-run failed other than by refusing (exit 75) or timed out:
+#                  "level: <its last line on stderr, or that the dry run timed out>: fix what
+#                  team-capacity names"
 #   retro-due      after the level findings, with task and session null: a retro is due, as
 #                  team-retro status computes it (retros scheduled, no retro task open, the due
 #                  time past): "retro due since <time> (every <n>h, last retro <T<n> or none>):
@@ -474,6 +482,40 @@ level_plan() {
   rm -f "$out" "$err"
 }
 
+# The most one dry-run admission may take, in seconds; it may take a reading of the machine first.
+ADMIT_TIMEOUT=20
+
+# The plan <plan> (level_plan's) with fits false on each resume and launch entry that team-capacity
+# admit --dry-run refuses now, since the plan reads the stored reading and admission takes a newer
+# one once it is 10 minutes old: in each list it asks the entries that fit and nothing holds, in
+# order, for their first role, until one is admitted, which is the one level_findings names. Or
+# {error} as level_plan's when an admission fails other than by refusing: admitted_plan <plan>
+admitted_plan() {
+  local plan=$1 list task role err line rc
+  run_file err admit.err
+  for list in resume launch; do
+    while IFS=$'\t' read -r task role; do
+      rc=0
+      TEAM_HOME=$TEAM_HOME bounded "$ADMIT_TIMEOUT" "$(dirname "$TEAM_LIB")/team-capacity" admit --dry-run \
+        --kind "session:$role" --task "$task" >/dev/null 2>"$err" </dev/null || rc=$?
+      ((rc)) || break
+      if ((rc != 75)); then
+        if ((rc == 124)); then
+          line="team-capacity admit --dry-run timed out after $ADMIT_TIMEOUT s"
+        else
+          line=$(grep . "$err" | tail -n 1) || line="team-capacity admit --dry-run exited $rc with no reason given"
+        fi
+        jq -cn --arg error "${line//"$HOME/"/"~/"}" '{error: $error}'
+        rm -f "$err"
+        return
+      fi
+      plan=$(jq -c --arg list "$list" --arg task "$task" '(.[$list][] | select(.task == $task)).fits = false' <<<"$plan")
+    done < <(jq -r --arg list "$list" '.[$list] // [] | .[] | select(.fits and .hold == null) | [.task, .roles[0]] | @tsv' <<<"$plan")
+  done
+  rm -f "$err"
+  printf '%s\n' "$plan"
+}
+
 # The most team-timers health may take, in seconds; it reads three files.
 HEALTH_TIMEOUT=10
 
@@ -579,10 +621,12 @@ look() {
     TMPDIR=$run_tmp script_view team-queue/2 team queue list --json --plan "$plan_file" >"$plan_file.queue" &
     queue_pid=$!
   fi
-  wait "$health_pid" || true
+  # The queue reads the plan as team-capacity made it: the dry runs change only the level findings.
   plan=$(cat "$plan_file")
-  health=$(cat "$plan_file.health")
   [[ -n $plan ]] || plan='{"error": "team-capacity plan printed nothing"}'
+  plan=$(TMPDIR=$run_tmp admitted_plan "$plan")
+  wait "$health_pid" || true
+  health=$(cat "$plan_file.health")
   [[ -n $health ]] || health='{"error": "team-timers health printed nothing"}'
   wait "$activity_pid" || true
   activity=$(cat "$plan_file.activity")
