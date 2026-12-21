@@ -87,6 +87,9 @@ OWN_REASON="the team's own project merges unattended only behind the reviewer Ap
   default_word
   echo "# T14 spec, edited" >"$(SPEC)"
   refused "the plan changed since its approval at 2026-10-22T02:00:00Z (.scratch/task/spec.md): approve it again" "$(ask_per_head)"
+  echo docs/ >>"$BATS_TEST_TMPDIR/wt/.scratch/task/scope.txt"
+  refused "the plan changed since its approval at 2026-10-22T02:00:00Z (.scratch/task/spec.md, .scratch/task/scope.txt): approve it again" \
+    "$(ask_per_head)"
   rm "$BATS_TEST_TMPDIR/wt/.scratch/task/scope.txt"
   refused "the plan changed since its approval at 2026-10-22T02:00:00Z (.scratch/task/spec.md, .scratch/task/scope.txt): approve it again" \
     "$(ask_per_head)"
