@@ -1248,7 +1248,7 @@ ROLE_FILE=$REPO_ROOT/bin/lib/confine-writes
 
 # A linked worktree of a new repository as WT, its common git directory GIT with a refs/remotes
 # directory, two other task directories OTHER1 and OTHER2, and a server SERVER that prints its
-# TMPDIR.
+# TMPDIR and BREAKPAD_DUMP_LOCATION.
 role_box() {
   rmdir "${WT:?}"
   MAIN=$(make_repo main)
@@ -1259,7 +1259,7 @@ role_box() {
   mkdir -p "$OTHER1" "$OTHER2"
   SERVER=$BOX/server/index.js
   mkdir -p "$BOX/server"
-  echo 'console.log(process.env.TMPDIR);' >"$SERVER"
+  echo 'console.log(process.env.TMPDIR, process.env.BREAKPAD_DUMP_LOCATION);' >"$SERVER"
 }
 
 # The writer run for <role> with the test's values and every role option, then each <argument>
@@ -1525,19 +1525,26 @@ on_no_proc() {
   [[ ! -e $SDIR ]]
 }
 
-@test "confine-session write --role writes the Chrome server's wrapper, mode 400, which sets the session tmp as TMPDIR before the server runs" {
+@test "confine-session write --role writes the Chrome server's wrapper, mode 400, which sets the session tmp as TMPDIR, and a crash directory in it, before the server runs" {
   local what path
   role_box
   role_write reviewer
   assert_equal "$status" 0
   assert_equal "$(stat -c %a "$SDIR/chrome-devtools-mcp.mjs")" 400
-  assert_equal "$(<"$SDIR/chrome-devtools-mcp.mjs")" "// Written by confine-session for $TASK's builder.test--22: axi's Chrome server, with the session tmp as its TMPDIR.
+  assert_equal "$(<"$SDIR/chrome-devtools-mcp.mjs")" "// Written by confine-session for $TASK's builder.test--22: axi's Chrome server, with the session tmp as its TMPDIR and its browser's crash directory there.
+import { mkdirSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
 process.env.TMPDIR = '$STMP';
+mkdirSync('$STMP/chrome-crashes', { recursive: true });
+process.env.BREAKPAD_DUMP_LOCATION = '$STMP/chrome-crashes';
 await import(pathToFileURL('$SERVER').href);"
   command -v node >/dev/null || skip "no node on this machine"
-  run -0 env TMPDIR=/elsewhere node "$SDIR/chrome-devtools-mcp.mjs"
-  assert_equal "$output" "$STMP"
+  run -0 env TMPDIR=/elsewhere BREAKPAD_DUMP_LOCATION=/elsewhere node "$SDIR/chrome-devtools-mcp.mjs"
+  assert_equal "$output" "$STMP $STMP/chrome-crashes"
+  [[ -d $STMP/chrome-crashes ]]
+  # A session tmp that has the directory already starts the server again.
+  run -0 node "$SDIR/chrome-devtools-mcp.mjs"
+  assert_equal "$output" "$STMP $STMP/chrome-crashes"
   # A server path or session tmp holding a quote, a backslash or a newline is refused.
   for what in "a single quote:it's" 'a backslash:a\b' "a newline:a"$'\n'"b"; do
     path=$BOX/${what#*:}/index.js
