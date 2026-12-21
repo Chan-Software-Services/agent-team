@@ -77,7 +77,7 @@ pub fn built() -> Vec<Machine> {
             vec![group("", ProposalState::ALL, ProposalState::name)],
         ),
         machine(
-            "Item (request, attention item, notice, hand-off)",
+            "Item (request, attention item, notice, hand-off, to-do)",
             vec![group("", ItemState::ALL, ItemState::name)],
         ),
         machine(

@@ -8,9 +8,9 @@
       "dependencies": []
     },
     {
-      "name": "team-core",
+      "name": "teamd",
       "version": "0.1.0",
-      "id": "path+file:///work/crates/team-core#0.1.0",
+      "id": "path+file:///work/crates/teamd#0.1.0",
       "source": null,
       "dependencies": [
         {
@@ -36,18 +36,18 @@
           "path": "/work/crates/team-model"
         },
         {
-          "name": "team-core",
+          "name": "teamd",
           "source": null,
           "req": "*",
           "kind": null,
-          "path": "/work/crates/team-core"
+          "path": "/work/crates/teamd"
         }
       ]
     }
   ],
   "workspace_members": [
     "path+file:///work/crates/team-model#0.1.0",
-    "path+file:///work/crates/team-core#0.1.0",
+    "path+file:///work/crates/teamd#0.1.0",
     "path+file:///work/crates/team-cli#0.1.0"
   ],
   "workspace_root": "/work",

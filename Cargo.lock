@@ -1890,6 +1890,7 @@ dependencies = [
  "serde_json",
  "team-api",
  "team-clock",
+ "team-core",
  "team-fetch",
  "team-guard",
  "team-model",
