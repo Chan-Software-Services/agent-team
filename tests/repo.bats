@@ -1373,11 +1373,13 @@ SETTINGS=(coordinator.settings.json assistant.settings.json settings/worker.json
   assert_equal "$(jq -r '.packages["node_modules/chrome-devtools-axi"].version' "$REPO_ROOT/servers/package-lock.json")" "$pin"
 }
 
-# Fails unless servers/package-lock.json resolves <package> somewhere, and nowhere before <version>.
-lock_holds_none_before() { # <package> <version>
+# Fails unless servers/package-lock.json resolves <package> somewhere, and nowhere before <version>;
+# with <major>, only the copies of that major are read, as for a fix released on each line.
+lock_holds_none_before() { # <package> <version> [<major>]
   local versions version
-  versions=$(jq -r --arg key "node_modules/$1" '.packages | to_entries[]
-    | select(.key == $key or (.key | endswith("/" + $key))) | .value.version' "$REPO_ROOT/servers/package-lock.json")
+  versions=$(jq -r --arg key "node_modules/$1" --arg major "${3-}" '.packages | to_entries[]
+    | select(.key == $key or (.key | endswith("/" + $key))) | .value.version
+    | select($major == "" or startswith($major + "."))' "$REPO_ROOT/servers/package-lock.json")
   [[ -n $versions ]]
   for version in $versions; do
     echo "$1 $version" >&2
@@ -1422,6 +1424,18 @@ lock_holds_none_before() { # <package> <version>
 # which every package that asks for it allows.
 @test "servers/package-lock.json holds no ws before 8.23.2" {
   lock_holds_none_before ws 8.23.2
+}
+
+# servers/ takes vite 8.3.7 or later (GHSA-p4f5-76q4-ffq7).
+@test "servers/package-lock.json holds no vite before 8.3.7" {
+  lock_holds_none_before vite 8.3.7
+}
+
+# servers/ takes semver 7.8.6 or later, and 6.3.2 or later on the 6 line (GHSA-rfgr-cjwv-66j6),
+# which every package that asks for it allows.
+@test "servers/package-lock.json holds no semver 7 before 7.8.6, nor semver 6 before 6.3.2" {
+  lock_holds_none_before semver 7.8.6 7
+  lock_holds_none_before semver 6.3.2 6
 }
 
 # chrome-devtools-axi runs one bridge and browser per session name, and a session's Bash calls keep

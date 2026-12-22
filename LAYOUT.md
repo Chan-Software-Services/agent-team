@@ -215,7 +215,7 @@ One path per bullet and one thing per line of at most 300 characters, alphabetic
     - `mongodb`: the driver the prod-mongo server counts and checks its dumps with, at the version the pinned MongoDB MCP server installs.
     - `playwright-core`: the engine API of the frontend toolkit's prototyping host and the browser toolkit's engine tiles, whose own installer fetches its pinned Chromium, Firefox and WebKit, never `servers/install`.
     - `typescript`: TypeScript 7, which `effect-tsgo diagnostics` needs installed beside it, though `@effect/tsgo` declares no peer.
-    - `vite`: the Vite version that Foldkit app pins, which runs both fixture apps' dev servers.
+    - `vite`: the Vite that runs both fixture apps' dev servers, on the minor version that Foldkit app pins.
     - `vite-plugin-vue-devtools`: the plugin that brings the Vue inspector to the fixture Vue app, the one Conventioner runs.
     - `vue`: the Vue version of the fixture Vue app.
     - `vue-router`: that app's router, whose current route the `vue` adapter reads.
