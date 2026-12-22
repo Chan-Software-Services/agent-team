@@ -82,7 +82,7 @@ case $* in
     esac ;;
   'api repos/'*'/rules/branches/'*' --paginate')
     path=${2#repos/}
-    cat "$STUB_FIXTURES/branches/${path%/rules/branches/*}/${path##*/}.rules" ;;
+    cat "$STUB_FIXTURES/branches/${path%/rules/branches/*}/${path##*/}.rules" 2>/dev/null || echo '[]' ;;
   'api repos/'*'/rulesets/'*' --jq .current_user_can_bypass')
     path=${2#repos/}
     cat "$STUB_FIXTURES/branches/${path%/rulesets/*}/${path##*/}.bypass" ;;
@@ -402,10 +402,10 @@ EOF
 }
 
 @test "the worker login line fails a queued base unless a pull request, the queue and the App's check all hold the login" {
-  local fails="GitHub does not restrict dev on $CONVENTIONER_REPO to the owner" filter
+  local fails="GitHub does not restrict dev on $CONVENTIONER_REPO to the owner" filter fix
   # With the reviewer App off, no check of its holds a base.
   queued_rules "$CONVENTIONER_REPO" dev
-  fails_with "$fails" "$RULESET_FIX"
+  fails_with "$fails" "$DOC"
   review_app_on
   # Each of the three rules is needed, agent-review from the App's own id, and the deletion rule.
   for filter in 'map(select(.type != "pull_request"))' 'map(select(.type != "merge_queue"))' \
@@ -414,15 +414,21 @@ EOF
     '.[2].parameters.required_status_checks[1].integration_id = 15368' \
     '.[2].parameters.required_status_checks[1].context = "review"'; do
     queued_rules "$CONVENTIONER_REPO" dev "$filter"
-    fails_with "$fails" "$RULESET_FIX"
+    # team-repo-create adds no ruleset to a queued base, so it is the fix only with the queue gone.
+    fix=$DOC
+    [[ $filter != *'!= "merge_queue"'* ]] || fix=$RULESET_FIX
+    fails_with "$fails" "$fix"
   done
   # A ruleset the login can bypass, in any way, holds it to nothing.
   queued_rules "$CONVENTIONER_REPO" dev '.[2].ruleset_id = 32'
   echo pull_requests_only >"$STUB_FIXTURES/branches/$CONVENTIONER_REPO/32.bypass"
-  fails_with "$fails" "$RULESET_FIX"
+  fails_with "$fails" "$DOC"
   echo never >"$STUB_FIXTURES/branches/$CONVENTIONER_REPO/32.bypass"
   run_bin -0 team-doctor
   assert_equal "$(line_of 'worker login' | cut -d: -f1)" "PASS worker login"
+  # A held queued base with an open main: --setup-only reads the base, so it would add nothing.
+  branch_rules "$CONVENTIONER_REPO" main unprotected
+  fails_with "GitHub does not restrict main on $CONVENTIONER_REPO to the owner" "$DOC"
 }
 
 @test "the worker login line leaves out a main the repository does not have" {

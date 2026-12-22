@@ -220,7 +220,7 @@ add_ruleset() {
       ruleset_error=$(ruleset_reason)
       return 1
     fi
-    if jq -s -e 'add // [] | any(.[]; .type == "merge_queue")' <<<"$answer" >/dev/null; then
+    if github_queued "$answer"; then
       echo "$repo's $base is queued: a pull request, the queue and agent-review hold the worker login off it (sops/machine-setup.md, \"What holds each base and main\"), so no update ruleset is added"
       return 0
     fi
