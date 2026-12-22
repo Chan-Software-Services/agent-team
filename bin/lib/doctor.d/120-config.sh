@@ -1,10 +1,13 @@
 # config        `team-config diff`: warns on each way this machine's Claude config differs from
 #               the team home's machine/claude/, but for a marketplace or plugin missing here, an
-#               unanswered `claude plugin list` and memory. Its fix names each line of plugins.txt
-#               and each skill to remove from machine/claude/, which neither team-config apply nor
-#               capture does, and those two for any other difference.
+#               unanswered `claude plugin list` and memory. A built-in plugin (<name>@builtin) still
+#               listed in plugins.txt is such a difference, a warning that names its removal. Its
+#               fix names each line of plugins.txt and each skill to remove from machine/claude/,
+#               which neither team-config apply nor capture does, and those two for any other
+#               difference.
 # plugins       Fails while a marketplace or plugin of machine/claude/plugins.txt is missing here
-#               (`team-config diff`), with the commands that add them.
+#               (`team-config diff`), with the commands that add them. A built-in plugin is never
+#               missing, listed or not, so none is offered an install.
 # memory        `team-config diff`: warns while a registered project with its primary checkout
 #               here does not keep its auto memory in the team home's memory/<project>/.
 # shellcheck shell=bash

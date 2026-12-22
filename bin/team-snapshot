@@ -13,16 +13,21 @@
 # After them, one line for each open task whose latest pass's checks no wait has ended (team-state's
 # checks_wait waiting or pending): "Checks waits to arm unless running: team-next T<n> --ci (<url>
 # at <short>, since <ts>)", none when there is none. The resources line follows, as the list team
-# inbox --post posts says it: "Resources: manual, minor (30%): 9.2 GiB and 3.6 cores for the team;
-# 6.1 GiB reserved; T171 stowed, waiting to resume", from team-level status --stored --json (it
-# takes no reading), naming each open task whose latest stowed (for the level or a handoff) names
-# roles to relaunch and that no launch has followed. After it, one line per withdrawal of the
-# default merge word that stands (it is still the latest merge-default-withdrawn or
-# merge-default-restored, of any task, covering some PR; default_withdrawals in bin/lib/ledger.jq),
-# in ledger order: "Default merge word withdrawn for <the task, project <name> or every project>
-# since <ts> (Discord message <id>, <the task it was logged under>)", and none while no withdrawal
-# stands. The Production line follows them, team uptime --json's line (teamd's last counts; it makes
-# no request): "Production: all 2 checks up, last checked 14:05", or each check not up, such as
+# inbox --post posts says it: "Resources:
+# manual, minor (30%): 9.2 GiB and 3.6 cores for the team; 6.1 GiB reserved; T171 stowed, waiting to
+# resume", from team-level status --stored --json (it takes no reading), naming each open task whose
+# latest stowed (for the level or a handoff) names roles to relaunch and that no launch has
+# followed. After it, one line per withdrawal of the default merge word that stands (it is still the
+# latest merge-default-withdrawn, merge-breaker-tripped or merge-default-restored, of any task,
+# covering some PR; default_withdrawals in bin/lib/ledger.jq), in ledger order: "Default merge word
+# withdrawn for <the task, project <name> or every project> since <ts> (Discord message <id>, <the
+# task it was logged under>)", or for a trip of the circuit breaker "Default merge word off for
+# project <name> since <ts>: the circuit breaker (<the revert> reverted <url>, <the task of the
+# reverted merge>)", and none while no withdrawal stands; then, while Daniel's standing merge word
+# stands (merge-delegated, with no merge-delegation-withdrawn after it), "Standing merge word for
+# the team's own project since <ts> (Discord message <id>, <the task it was logged under>)". The
+# Production line follows them, team uptime --json's line (teamd's last counts; it makes no
+# request): "Production: all 2 checks up, last checked 14:05", or each check not up, such as
 # "Production: conventioner api down since 13:40: HTTP 503; 1 more up, last checked 14:05",
 # "Production unreadable: <error>" when team uptime fails, and no line when no project has a check.
 # The denials line follows it: "Denials gone past in the last day: <n>: T<n> <role> <what>:
@@ -53,17 +58,19 @@
 # last line team-level said when it fails, which the text says as "Resources unreadable: <error>"),
 # awaiting_resume (the open tasks stowed, waiting to resume, in task number order), resources (the
 # resources line, null when level is {error}), default_withdrawn (each withdrawal of the default
-# merge word that stands, as its merge-default-withdrawn event in version 2's names, as
-# ledger_events reads it, in ledger order), production (team uptime --json's object, its line null
-# with no check, or {error} with the last line team uptime said when it fails), denials (the denials
-# line's events, each {task, ts, role, what, why}, newest first), sessions ({task, role, name,
-# session, status, state, logged}, with ticket after role for a ticket's builder, T<n>-builder-NN),
-# strays (the same with task_state closed, unknown or load-check instead of logged), prs ({project,
-# repo, prs: [{number, title, url, branch, base, draft, task}]}, or {project, repo, error}),
-# pending_asks ({task, id, text, ts}), waiting ({lines, total, owed}: the inbox's first five items'
-# lines, how many it holds, and the owed replies as text; {error} when it cannot be read), items
-# (every current item, its "- " left off, as a string) and queue (team queue list --json's object
-# less its findings, {error} when it cannot be read, null while the ledger holds no proposal).
+# merge word that stands, as its merge-default-withdrawn or merge-breaker-tripped event in version
+# 2's names, as ledger_events reads it, in ledger order), merge_delegated (Daniel's standing merge
+# word while it stands, its merge-delegated event as ledger_events reads it, else null), production
+# (team uptime --json's object, its line null with no check, or {error} with the last line team
+# uptime said when it fails), denials (the denials line's events, each {task, ts, role, what, why},
+# newest first), sessions ({task, role, name, session, status, state, logged}, with ticket after
+# role for a ticket's builder, T<n>-builder-NN), strays (the same with task_state closed, unknown or
+# load-check instead of logged), prs ({project, repo, prs: [{number, title, url, branch, base,
+# draft, task}]}, or {project, repo, error}), pending_asks ({task, id, text, ts}), waiting ({lines,
+# total, owed}: the inbox's first five items' lines, how many it holds, and the owed replies as
+# text; {error} when it cannot be read), items (every current item, its "- " left off, as a string)
+# and queue (team queue list --json's object less its findings, {error} when it cannot be read, null
+# while the ledger holds no proposal).
 # GitHub failures never fail it: the affected part carries an error and the text says "GitHub
 # unavailable". Exit 1 when the session list or the list of projects cannot be read.
 set -euo pipefail
@@ -199,11 +206,14 @@ fi
 # The withdrawals of the default merge word that stand.
 ledger_jq 'ledger_events | task_projects as $projects | default_events | default_withdrawals($projects)' -nRc \
   "$ledger" >"$tmp/withdrawn"
-snapshot=$(ledger_jq '$sessions_f[0] as $sessions | snapshot($tasks[0]; $states[0]; $level[0]; $withdrawn[0]; $sessions; $prs[0]; $items[0]; $production[0];
+# Daniel's standing merge word, while it stands (the latest merge-delegated, no withdrawal after
+# it), or null.
+ledger_jq 'ledger_events | default_events | delegation' -nRc "$ledger" >"$tmp/delegated"
+snapshot=$(ledger_jq '$sessions_f[0] as $sessions | snapshot($tasks[0]; $states[0]; $level[0]; $withdrawn[0]; $delegated[0]; $sessions; $prs[0]; $items[0]; $production[0];
     $waiting; $queue[0])' -nc --argjson waiting "$waiting" \
   --slurpfile tasks "$tmp/tasks" --slurpfile states "$tmp/states" --slurpfile production "$tmp/production" \
   --slurpfile queue "$tmp/queue" \
-  --slurpfile level "$tmp/level" --slurpfile withdrawn "$tmp/withdrawn" --slurpfile sessions_f <(printf '%s\n' "$LIVE_SESSIONS") \
+  --slurpfile level "$tmp/level" --slurpfile withdrawn "$tmp/withdrawn" --slurpfile delegated "$tmp/delegated" --slurpfile sessions_f <(printf '%s\n' "$LIVE_SESSIONS") \
   --slurpfile prs "$tmp/prs" --slurpfile items "$tmp/items")
 
 if [[ -n $json ]]; then
