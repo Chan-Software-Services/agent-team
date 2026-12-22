@@ -57,8 +57,9 @@
 #   #coordinator or the thread of the task it was logged under, else it is refused naming why; the plan's files now (plan_files in
 #   bin/lib/team.sh: tasks/T<n>/plan.md, and spec.md and scope.txt in the task directory of its
 #   first project's worktree) hash as the approval recorded, each one that differs, is new or is
-#   gone named, to approve it again, and files that cannot be read are refused (a legacy approval,
-#   logged before T276 with no plan, has none to compare and no scope, and reads as the
+#   gone named, to approve it again, but for a small task's builder's own spec.md
+#   (builders_own_spec in bin/lib/ledger.jq) that the approval did not name, and files that cannot
+#   be read are refused (a legacy approval, logged before T276 with no plan, has none to compare and no scope, and reads as the
 #   coordinator's); an approval of Daniel's has its message sent no earlier than the latest
 #   asked of the id it answers logged before it, read back as a merge-approved's is (kind plan),
 #   and is not a word the re-check voided or deferred, which is refused before the read; the PR's head branch is the task's branch for the project (its latest opened, worktree-added
@@ -223,8 +224,9 @@
 # posts (own_bar)), and phases_left, the phases of the task with a ticket not done, as team-tickets
 # T<n> --json read them just before gh pr merge ([] when every ticket is done, so the task reads
 # merged, else merged-part); a task with no tickets logs none, a small task (its opened event's
-# path) whose latest plan-approved names no spec.md, so no ticket plan, logs none whatever tickets its
-# builder wrote for itself, and a team-tickets that fails logs none and says so on stderr, the
+# path) whose latest plan-approved names no spec.md, or whose spec.md is its builder's own, so no
+# ticket plan (whole_by_its_pr in bin/lib/ledger.jq), logs none whatever tickets its builder wrote
+# for itself, and a team-tickets that fails logs none and says so on stderr, the
 # merge going on. Prints {task, pr, merge, head, by}, then commits
 # the ledger and pushes it to the team home's origin at once, before any later step (ledger_push in
 # bin/lib/team.sh, which says on stderr when it is not on origin yet, the exit staying 0). Then,
@@ -809,9 +811,12 @@ if ! jq -e .applies <<<"$head_word" >/dev/null || ((${#head_reasons[@]})); then
   word=default message='' by='' channel=''
   add_reasons default_reasons '.reasons[]' <<<"$default_word"
   if jq -e .applies <<<"$default_word" >/dev/null && [[ -z $own_off ]]; then
-    # The plan's files now, hashed as team-log hashed them at the approval (plan_files).
+    # The plan's files now, hashed as team-log hashed them at the approval (plan_files), less a
+    # spec.md the approval did not name that is the small task's builder's own (builders_own_spec).
     if plan_now=$(plan_files "$task" 2>"$scratch/plan"); then
-      add_reasons default_reasons --argjson now "$plan_now" '.facts | . as $f | select(.plan != null) | .plan as $then
+      own_spec=$(ledger_jq builders_own_spec <<<"$events") || jq_failed $?
+      add_reasons default_reasons --argjson now "$plan_now" --argjson own_spec "$own_spec" '.facts | . as $f | select(.plan != null) | .plan as $then
+        | (if $own_spec then $now | with_entries(select((.key | endswith("/spec.md") | not) or (.key | in($then)))) else $now end) as $now
         | reduce (($then | keys_unsorted[]), ($now | keys_unsorted[])) as $k ([]; if IN(.[]; $k) then . else . + [$k] end)
         | map(select($then[.] != $now[.])) | select(length > 0)
         | "the plan changed since its approval at \($f.ts) (\(join(", "))): approve it again"' <<<"$default_word"

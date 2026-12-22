@@ -425,7 +425,7 @@ rust: cargo fmt --all --check"
   local copy=$BATS_TEST_TMPDIR/copy path
   rust_checkout "$copy"
   # A file of the copied bin/ is a link to the run's shared copy, so each is removed, not written into.
-  for path in Cargo.toml Cargo.lock clippy.toml deny.toml rust-toolchain.toml .github/workflows/ci.yml \
+  for path in Cargo.toml Cargo.lock clippy.toml deny.toml rust-toolchain.toml .config/nextest.toml .github/workflows/ci.yml \
     .github/workflows/rust-macos.yml crates/new/Cargo.toml tests/fixtures/rust-deny/Cargo.toml toolkits/rust/x \
     tests/toolkits/fixtures/rust-crate/src/lib.rs bin/lib/ledger-contract.json bin/lib/lifecycle.json \
     bin/lib/repo-moves.json bin/lib/fence_rules.py tests/crate-rules tests/rust-tree-rules tests/rust-tree-exceptions tests/rust-reads \
@@ -467,7 +467,8 @@ rust: cargo fmt --all --check"
   rm -f "${copy:?}/bin/lib/tools.lock"
   { cat "$REPO_ROOT/bin/lib/tools.lock" && echo; } >"$copy/bin/lib/tools.lock"
   run -0 --separate-stderr "$copy/tests/run" rust --changed base --list
-  assert_equal "$output" ".github/workflows/ci.yml
+  assert_equal "$output" ".config/nextest.toml
+.github/workflows/ci.yml
 .github/workflows/rust-macos.yml
 CONTEXT.md
 Cargo.lock

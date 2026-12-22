@@ -9,6 +9,7 @@ A new `bin/team-*` script is named in `roles/coordinator.md` too.
 One path per bullet and one thing per line of at most 300 characters, alphabetical within each list, so two PRs that add different things edit different lines.
 
 - `.codegraph/`: CodeGraph's index directory, its `.gitignore` tracked and everything else ignored, built and synced by `bin/hooks/codegraph-sync` before each planner's, builder's and reviewer's launch and at session start, and by each `codegraph_explore` call on the worktree that has the time left.
+- `.config/nextest.toml`: `cargo-nextest`'s one profile, `report-all`, which runs every test and lists every failure and which only `rust-macos.yml` selects, with `NEXTEST_PROFILE`; the profile every other run uses is nextest's default, which stops at the first failure.
 - `.github/workflows/`: GitHub's workflows, which `tests/README.md`'s "CI" section describes.
 - `assistant-read.settings.json`: the settings of the assistant's read session, which `claude-assistant-read` fills in: no shell or web, its one answer file, its production reads' log, Remote Control off and its role.
 - `assistant.settings.json`: the assistant's own settings, which `claude-assistant` fills in: its Discord state directory, its memory, its hooks and its denials.
