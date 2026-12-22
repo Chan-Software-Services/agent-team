@@ -2721,13 +2721,14 @@ def retro_due_finding:
      text: "retro due since \(.next) (every \(.schedule.every_hours)h, last retro \(.last.task // "none")): run the retro skill"};
 
 # team-sweep's level findings, from team-capacity plan --json's object (or {error} when it failed),
-# each with task and session null: level-stow while its stow list is not empty, naming the tasks
+# whose fits team-sweep's admitted_plan has made false where admission refuses, each with task and
+# session null: level-stow while its stow list is not empty, naming the tasks
 # newest first ("level: over budget at minor (30%): stow T174, then T171"); level-resume for the
 # first task stowed, waiting to resume, whose roles fit again and that nothing holds (its hold
 # null) ("level: T171 fits again: relaunch its builder"); level-launch for the first task whose
-# launches refused for room fit again and that nothing holds ("level: T5 has room again: launch
-# its reviewer, refused for room at <time>"); one level finding naming the error when
-# team-capacity failed.
+# launches refused for room fit again and that nothing holds, naming its first role alone ("level:
+# T5 has room again: launch its reviewer, refused for room at <time>"); one level finding naming
+# the error when team-capacity failed.
 def level_findings:
   def roles: if length < 2 then join("") else "\(.[:-1] | join(", ")) and \(.[-1])" end;
   if .error then
@@ -2740,7 +2741,7 @@ def level_findings:
     (first(.resume[] | select(.fits and .hold == null)) | "relaunch its \(.roles | roles)" as $next
      | {task: null, kind: "level-resume", session: null, name: null, next: $next,
         text: "level: \(.task) fits again: \($next)"}),
-    (first(.launch // [] | .[] | select(.fits and .hold == null)) | "launch its \(.roles | roles)" as $next
+    (first(.launch // [] | .[] | select(.fits and .hold == null)) | "launch its \(.roles[0])" as $next
      | {task: null, kind: "level-launch", session: null, name: null, next: $next,
         text: "level: \(.task) has room again: \($next), refused for room at \(.refused)"})
   end;

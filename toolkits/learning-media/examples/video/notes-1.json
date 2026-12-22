@@ -1,0 +1,18 @@
+[
+  {
+    "anchor": { "kind": "time", "seconds": 6.4, "stamp": "0:06", "scene": "Theorem" },
+    "text": "Keep the triangle on screen beside the formula, so I can see which side is c."
+  },
+  {
+    "anchor": { "kind": "time", "seconds": 8.2, "stamp": "0:08", "scene": "Proof" },
+    "text": "Where do 9, 16 and 25 come from? Label the sides 3, 4 and 5, and show each square as a side squared."
+  },
+  {
+    "anchor": { "kind": "time", "seconds": 8.6, "stamp": "0:08", "scene": "Proof" },
+    "text": "The three squares appear at once. Grow them one at a time, a's, then b's, then c's."
+  },
+  {
+    "anchor": null,
+    "text": "Each scene ends before I have read its last line. Hold the end of the theorem and the proof a second longer."
+  }
+]
