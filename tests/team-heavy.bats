@@ -9,6 +9,7 @@ setup() {
   sandbox
   COSTS=$HOME/.local/state/agent-team/capacity/costs.jsonl
   ADMITTED=$HOME/.local/state/agent-team/capacity/admitted.json
+  RUNS=$HOME/.local/state/agent-team/capacity/runs
   # A reading of the machine with room for a heavy run, so team-capacity admit takes none.
   capacity_room $((16 * 1073741824))
 }
@@ -44,7 +45,7 @@ wait_for() {
   return 1
 }
 
-COSTS='' ADMITTED=''
+COSTS='' ADMITTED='' RUNS=''
 
 # Start a run labelled <label> in the background that holds the lock until $BATS_TEST_TMPDIR/release
 # exists, and return once it holds it.
@@ -429,7 +430,7 @@ SH
 # Start a run for task <task> in the background whose command starts a sleep child, then holds
 # until stopped, and return once it runs: its pid and its child's are in $BATS_TEST_TMPDIR/cmd and
 # child, its stderr in run.err and its exit status, once it ends, in run.rc. With <ignore> set,
-# the command and its child ignore TERM.
+# the command and its child ignore TERM. Its team-heavy's pid is in heavy.
 stoppable() {
   local trap=''
   [[ -z ${2:-} ]] || trap="trap '' TERM;"
@@ -709,4 +710,170 @@ team-heavy: still no room after 0.04 minutes: no room for heavy:tests-run at ful
   run_bin -1 --separate-stderr team-heavy run --kind tests-run -- touch "$BATS_TEST_TMPDIR/ran"
   assert_equal "$stderr" "team-heavy: team-capacity admit failed for heavy:tests-run (exit 1): team-capacity: $HOME/.config/agent-team/capacity.json: heavy_gib must be a number above 0, not 0"
   [[ ! -e $BATS_TEST_TMPDIR/ran ]]
+}
+
+# The run table (bin/lib/runs.sh).
+
+# What `team-heavy runs --json` lists, through <jq filter>.
+runs() {
+  "$REPO_ROOT/bin/team-heavy" runs --json | jq -c "$1"
+}
+
+# Wait until <jq filter> holds of what `team-heavy runs --json` lists, up to 20 seconds.
+wait_runs() {
+  local i
+  for ((i = 0; i < 200; i++)); do
+    ! runs "$1" | grep -qx true || return 0
+    sleep 0.1
+  done
+  echo "wait_runs: never $1: $(runs .)" >&2
+  return 1
+}
+
+@test "a running heavy run is listed with its use, its times in Daniel's zone" {
+  run_bin -0 team-heavy runs
+  assert_equal "$output" "no run"
+  run_bin -0 team-heavy runs --json
+  assert_equal "$output" '{"schema":"team-heavy-runs/1","runs":[]}'
+  AGENT_TEAM_ROLE=builder stoppable T7
+  wait_runs '.runs[0].use > 0'
+
+  assert_equal "$(runs '.runs[] | [.kind, .seed_kind, .exclusive, .task, .role, .label, .state, .estimate_bytes, .asked]')" \
+    '["heavy:suite",null,true,"T7","builder","suite of T7","admitted",null,null]'
+  assert_equal "$(runs '.runs[0].pid')" "$(ps -o ppid= -p "$(cat "$BATS_TEST_TMPDIR/cmd")" | tr -d ' ')"
+  assert_equal "$(runs '.runs[0] | .peak >= .use and all(.since, .admitted; test("^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9:]{8}Z$"))')" true
+  local id
+  id=$(runs '.runs[0].id' | tr -d '"')
+  [[ $id =~ ^[0-9a-f]{12}$ ]]
+  [[ -f $RUNS/$id/lock && -f $RUNS/$id/entry.json ]]
+  [[ $(cat "$RUNS/$id/use") =~ ^[0-9]+\ [0-9]+$ ]]
+  DANIEL_ZONE=Asia/Kolkata run_bin -0 team-heavy runs
+  [[ $output =~ ^running\ heavy:suite\ \(pid\ [0-9]+,\ T7\)\ since\ [0-9-]{10}\ [0-9:]{8}\ \+0530:\ [0-9]+\.[0-9]\ GiB$ ]] ||
+    { echo "$output" && return 1; }
+
+  run_bin -0 team-heavy stop
+  wait_for "$BATS_TEST_TMPDIR/run.rc"
+}
+
+# Succeed once no process <pid>... is left, waiting up to 10 seconds.
+wait_gone() {
+  local i
+  for ((i = 0; i < 100; i++)); do
+    ! gone "$@" || return 0
+    sleep 0.1
+  done
+  echo "wait_gone: $* still run" >&2
+  return 1
+}
+
+@test "a run whose team-heavy got a KILL leaves no process of its command, and no entry, with a team home or none" {
+  fake_scopes 1 1
+  local home cmd child heavy
+  for home in "$TEAM_HOME" ''; do
+    [[ -n $home ]] || unset TEAM_HOME
+    rm -f "$BATS_TEST_TMPDIR"/{cmd,child,looked,run.rc}
+    TEAM_HEAVY_KILL_SECONDS=1 stoppable T7 ignore
+    cmd=$(cat "$BATS_TEST_TMPDIR/cmd") child=$(cat "$BATS_TEST_TMPDIR/child")
+    # team-heavy is the parent of the scope's shell, the command's parent; the table, read
+    # for the PID, lists nothing with no team home.
+    heavy=$(ps -o ppid= -p "$(ps -o ppid= -p "$cmd" | tr -d ' ')" | tr -d ' ')
+    [[ -z $home ]] || assert_equal "$(runs '.runs[0].pid')" "$heavy"
+    kill -KILL "$heavy"
+    wait_gone "$cmd" "$child"
+    wait_runs '.runs == []'
+    assert_equal "$(ls -A "$RUNS")" ""
+  done
+  assert_equal "$(stub_calls systemctl | jq -c 'select(.[1] == "stop")' | wc -l | tr -d ' ')" 2
+}
+
+@test "a run removes its own entry at every end: success, a failed command and a TERM" {
+  run_bin -0 team-heavy run -- true
+  assert_equal "$(ls -A "$RUNS")" ""
+  run_bin -3 team-heavy run -- bash -c 'exit 3'
+  assert_equal "$(ls -A "$RUNS")" ""
+  stoppable T7
+  kill -TERM "$(runs '.runs[0].pid')"
+  wait_for "$BATS_TEST_TMPDIR/run.rc"
+  wait_background
+  assert_equal "$(ls -A "$RUNS")" ""
+}
+
+@test "a run queued for the lock is listed so, and killed there it leaves no entry" {
+  local pid
+  hold first
+  "$REPO_ROOT/bin/team-heavy" run --label second -- true >/dev/null 2>&1 3>&- &
+  pid=$!
+  started
+  wait_runs '[.runs[] | [.label, .state]] == [["first", "admitted"], ["second", "queued"]]'
+  run_bin -0 team-heavy runs
+  [[ ${lines[1]} =~ ^queued\ heavy:second\ \(pid\ $pid\)\ since\ [0-9-]{10}\ [0-9:]{8}\ \+0000:\ waited\ [0-9]+\ s$ ]] ||
+    { echo "$output" && return 1; }
+  kill -KILL "$pid"
+  wait_runs '[.runs[].label] == ["first"]'
+}
+
+@test "a run waiting for room is listed so from the first time it asked, then as running" {
+  capacity_room $((16 * 1073741824)) none
+  TEAM_HEAVY_RECHECK_SECONDS=1 "$REPO_ROOT/bin/team-heavy" run --kind tests-run -- bash -c '
+    for _ in {1..600}; do [[ -e $0/release ]] && break; sleep 0.1; done' "$BATS_TEST_TMPDIR" >/dev/null 2>&1 3>&- &
+  started
+  wait_runs '.runs[0] | .state == "waiting" and .asked != null and .admitted == null'
+  local asked
+  asked=$(runs '.runs[0].asked')
+  run_bin -0 team-heavy runs
+  [[ $output =~ ^waiting\ heavy:tests-run\ \(pid\ [0-9]+\)\ since\ [0-9-]{10}\ [0-9:]{8}\ \+0000:\ waited\ [0-9]+\ s$ ]] ||
+    { echo "$output" && return 1; }
+  capacity_room $((16 * 1073741824)) full
+  wait_runs '.runs[0].state == "admitted"'
+  assert_equal "$(runs '.runs[0].asked')" "$asked"
+}
+
+@test "a run's command has its entry's id in TEAM_RUN_ENTRY, its lock not held, and - with no team home" {
+  run_bin -0 --separate-stderr team-heavy run -- bash -c 'echo "$TEAM_RUN_ENTRY"
+    "$0" runs --json | jq -r ".runs[].id"
+    find /proc/$$/fd -lname "*/capacity/runs/*" 2>/dev/null || true' "$REPO_ROOT/bin/team-heavy"
+  [[ ${lines[0]} =~ ^[0-9a-f]{12}$ ]]
+  assert_equal "$output" "${lines[0]}"$'\n'"${lines[0]}"
+  env -u TEAM_HOME "$REPO_ROOT/bin/team-heavy" run -- bash -c 'echo "$TEAM_RUN_ENTRY"; "$0" runs' \
+    "$REPO_ROOT/bin/team-heavy" >"$BATS_TEST_TMPDIR/out"
+  assert_equal "$(cat "$BATS_TEST_TMPDIR/out")" $'-\nno run'
+}
+
+@test "a run whose entry cannot be made fails, and runs nothing" {
+  mkdir -p "${RUNS%/*}"
+  touch "$RUNS"
+  run_bin -1 --separate-stderr team-heavy run -- touch "$BATS_TEST_TMPDIR/ran"
+  assert_contains "$stderr" "team-heavy: could not make this run's entry in the run table, ~/.local/state/agent-team/capacity/runs"
+  [[ ! -e $BATS_TEST_TMPDIR/ran ]]
+}
+
+@test "a listing removes a directory with no lock, and skips a held entry.json that is no entry until its lock is free" {
+  local bare=$RUNS/000000000000 held=$RUNS/111111111111 fd
+  mkdir -p "$bare" "$held"
+  echo '{}' >"$bare/entry.json"
+  echo '{"kind": 7' >"$held/entry.json"
+  exec {fd}>"$held/lock"
+  flock -n "$fd"
+  run_bin -0 team-heavy runs
+  assert_equal "$output" "no run"
+  [[ ! -e $bare && -d $held ]]
+
+  # A held entry, with the estimate a later run records.
+  jq -nc '{id: "111111111111", kind: "heavy:suite", seed_kind: null, exclusive: true, task: "T7", role: null,
+    label: "l", pid: 42, since: "2026-12-22T14:05:10Z", asked: null, state: "admitted",
+    estimate_bytes: 536870912, admitted: "2026-12-22T14:05:10Z"}' >"$held/entry.json"
+  echo "322122547 400000000" >"$held/use"
+  run_bin -0 team-heavy runs
+  assert_equal "$output" "running heavy:suite (pid 42, T7) since 2026-12-22 14:05:10 +0000: 0.3 GiB of 0.5 GiB"
+  assert_equal "$(runs '.runs[0] | [.use, .peak]')" '[322122547,400000000]'
+  # A use file that is no use reads as none.
+  echo junk >"$held/use"
+  assert_equal "$(runs '.runs[0] | [.use, .peak]')" '[0,0]'
+
+  exec {fd}>&-
+  run_bin -0 team-heavy runs
+  assert_equal "$output" "no run"
+  [[ ! -e $held ]]
+  run_bin -2 team-heavy runs --all
+  run_bin -2 team-heavy runs --json more
 }
