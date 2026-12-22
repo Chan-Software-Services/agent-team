@@ -67,7 +67,7 @@ On agent-team with the reviewer App on, the word also carries to a head that hol
 So a force-push or a rebase, which drops the word's head from the new one, a merge of a branch other than the base and a new guarded path each end the word.
 On another project, or with the reviewer App off, a commit of the branch's own ends it.
 A head the word does not carry to is refused with each reason, ending "the head moved past Daniel's word with <commit>: ask again".
-On agent-team, a refusal of the word at a head other than its own appends `merge-word-refused` (`word` `carried`) once for the head, so every reader then asks for the PR; a reason that cannot be told now, such as a failed fetch, is not logged.
+A refusal of a per-head word, on any project and at any head, appends `merge-word-refused` (`word` `carried`) once for the head, so every reader then asks for the PR; a reason that cannot be told now, such as a failed fetch, is not logged, and when no reason can be told now `team-merge` says to run it again.
 A merge on a carried word logs `approval` `head` and `carried`, the word's head.
 
 The default word, the unattended one, needs:
@@ -265,7 +265,7 @@ A merge on Daniel's own plan approval or on a per-head word at its own head is n
 
 ## What the coordinator does
 
-- On a reviewer's pass on a PR, `team-next` says to arm the checks wait, `team-next T<n> --ci` with Bash `run_in_background`; once the checks pass, that wait prints "merge on Daniel's carried word: run team-merge T<n> for ..." when Daniel's word on an earlier head carries on the ledger to the reviewed one, or "merge on the default word: run team-merge T<n> for ..." when the default word holds on the ledger for it, else the merge ask's facts, naming each of the six areas the review found and each review of the task that counted a security or real-data finding or logged no counts, with ", so the default word does not hold" while the plan stands approved on a project not the team's own, or on agent-team with the reviewer App on.
+- On a reviewer's pass on a PR, `team-next` says to arm the checks wait, `team-next T<n> --ci` with Bash `run_in_background`; once the checks pass, that wait prints "merge on Daniel's carried word: run team-merge T<n> for ..." when Daniel's word on an earlier head carries on the ledger to the reviewed one, or "merge on the default word: run team-merge T<n> for ..." when the default word holds on the ledger for it, or the carried word's line again when it does not and Daniel's word on an earlier head still stands on the ledger though it cannot carry there, which `team-merge` then merges on or refuses and lists, else the merge ask's facts, naming each of the six areas the review found and each review of the task that counted a security or real-data finding or logged no counts, with ", so the default word does not hold" while the plan stands approved on a project not the team's own, or on agent-team with the reviewer App on.
 - A failure of the PR's own goes back to the builder from that wait as a fix round, and an infrastructure failure is rerun once (a check with no runner for 20 minutes never), then named in a `blocked:` line.
   A round that reruns the failed check green on the same head ends with the builder's report, after which the checks wait waits on that head again, so arm `team-next T<n> --ci` once more.
   After each `team-catch-up`, the first or a later one, the wait is on the merge that catch-up made.

@@ -731,7 +731,7 @@ $WORKER_INSTRUCTIONS"
   grep -qF "A PR merges only on Daniel's per-head word or on the default word, the task's approved plan, unasked but never on a short-list path (\`bin/lib/guarded\`), a security or real-data finding, a changed plan, a withdrawal or a tripped breaker (\`~/agent-team/sops/merging.md\`); and never red:" <<<"$rule"
   grep -qF 'or when `team-next` or `team-state` says the default word covers it, run `team-merge T<n>` with no ask and tell them, naming those notes' <<<"$merge"
   grep -qF 'the default word holds for any head whose review passed, until the plan changes or Daniel withdraws it for the task, a project or all, `team-log T<n> merge-default-withdrawn scope=<task|project|all> message=<id> channel=<id>` (`merge-default-restored` gives it back, and lifts the breaker a revert trips);' <<<"$merge"
-  grep -qF 'on a refusal of the default word, the PR joins the list for Daniel'"'"'s per-head word (never ask in the thread), or approve a changed plan again as step 3 says;' <<<"$merge"
+  grep -qF 'on a logged refusal of a word, the PR joins the list for Daniel'"'"'s per-head word (never ask in the thread), or approve a changed plan again as step 3 says;' <<<"$merge"
   grep -qF 'and on agent-team through own commits under the carry'"'"'s rules (`sops/merging.md`);' <<<"$merge"
   grep -qF 'after a merge on the default word, post with `team post` the text of any post it says failed' <<<"$merge"
   # The texts the manual quotes are the scripts' own.

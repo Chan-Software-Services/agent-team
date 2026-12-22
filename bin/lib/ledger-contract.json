@@ -1064,7 +1064,7 @@
     "merge-word-refused": {
       "writer": "team-merge",
       "inbox": true,
-      "about": "team-merge refused a word (the default word on any project, a carried word on the team's own) for a reason the ledger alone cannot show, so the PR at head (a full sha) reaches Daniel for the per-head word: word default, the default merge word (the short list, the scope, a changed plan, the branch, a catch-up head, the reviewer App's pin, a proof audit, a giving back that did not read back), or carried, a per-head word carried through the branch's own commits, with carried the word's head, which only a carried refusal holds; reasons the texts of the refusal's reasons; logged once per PR, word and head while it stands, which it does while it names the PR's latest head and nothing that fixes its cause was logged after it",
+      "about": "team-merge refused a word, the default word or a per-head word, on any project, for a reason the ledger alone may not show, so the PR at head (a full sha) reaches Daniel for the per-head word: word default, the default merge word (the short list, the scope, a changed plan, the branch, a catch-up head, the reviewer App's pin, a proof audit, a giving back that did not read back), or carried, a per-head word, at its own head or one it does not reach, with carried the word's head when the word names one, which no default refusal holds; reasons the texts of the refusal's reasons; logged once per PR, word and head while it stands, which it does while it names the PR's latest head and nothing that fixes its cause was logged after it",
       "required": {
         "url": "string",
         "head": "string",

@@ -739,7 +739,7 @@ proj_moved() {
   run_bin -1 --separate-stderr team-merge T14
   chmod u+w "$TEAM_HOME/ledger.jsonl"
   assert_contains "$stderr" "  bin/team-merge is a guarded path (guardrails): a change there comes back to Daniel"
-  assert_contains "$stderr" "(Daniel's word does not carry to ${head:0:7}, and its refusal was not logged, so the readers still offer the merge ("
+  assert_contains "$stderr" "(Daniel's word does not hold for ${head:0:7}, and its refusal was not logged, so the readers still offer the merge ("
   assert_equal "$(word_refusals)" ""
 }
 
@@ -804,6 +804,18 @@ proj_moved() {
   assert_equal "$(merged_events | jq -r '[.merge, .carried] | join(" ")')" "$MERGE_SHA $approved"
 }
 
+@test "on agent-team a PR queued on a carried word, landed unwatched while origin cannot be fetched, is still logged as carried" {
+  carry_case
+  with_queue
+  event T14 queued "{url: \"https://github.com/owner/proj/pull/5\", head: \"$head\"}"
+  event T14 merge-default-withdrawn '{scope: "task", message: "1562692000000000100", channel: "1563"}'
+  MERGE_SHA=0123456789abcdef0123456789abcdef01234567
+  pr_field ".state = \"MERGED\" | .mergeCommit = {oid: \"$MERGE_SHA\"}"
+  git -C "${HOME:?}/projects/proj" remote set-url origin "$BATS_TEST_TMPDIR/gone.git"
+  run_bin -0 --separate-stderr team-merge T14
+  assert_equal "$(merged_events | jq -r '[.merge, .carried] | join(" ")')" "$MERGE_SHA $approved"
+}
+
 @test "with the reviewer App off, or on another project, a commit of the branch's own still ends Daniel's word" {
   carry_case
   review_app_off
@@ -825,7 +837,36 @@ proj_moved() {
   scan_values_empty
   run_bin -1 --separate-stderr team-merge T14
   assert_contains "$stderr" "  $moved"
-  assert_equal "$(word_refusals)" ""
+  # The ledger alone shows the word standing through the passing review of the new head, so the
+  # refusal is logged here as on the team's own project, and the waiting list asks.
+  run_bin -0 team inbox
+  assert_contains "$(waiting_items_shown)" "ready to merge at ${head:0:7}"
+  assert_equal "$(word_refusals | jq -r '.word + " " + (.reasons | join("; "))')" "carried $moved"
+}
+
+@test "Daniel's word at its own head that does not read back puts the PR on the waiting list" {
+  moved_head
+  passed
+  local message=$DISCORD_STUB_DIR/message-1563-1562661774950400000.json
+  jq '.edited_timestamp = "2026-10-22T05:00:00.000000+00:00"' "$message" >"$BATS_TEST_TMPDIR/message"
+  cp "$BATS_TEST_TMPDIR/message" "$message"
+  run_bin -1 --separate-stderr team-merge T14
+  assert_contains "$stderr" "message 1562661774950400000 was edited"
+  run_bin -0 team inbox
+  assert_contains "$(waiting_items_shown)" "ready to merge at ${head:0:7}"
+  assert_equal "$(word_refusals | jq -r '.word + " " + .head')" "carried $head"
+}
+
+@test "Daniel's word at its own head that cannot be read now says to run again, though the default word is refused for good" {
+  moved_head
+  reviewed "$head" pass '{guarded: ["ci"]}'
+  echo '{"allowFrom": "757"}' >"$HOME/.claude/channels/discord/access.json"
+  local before
+  before=$(cat "$TEAM_HOME/ledger.jsonl")
+  run_bin -1 --separate-stderr team-merge T14
+  assert_equal "$(tail -n 1 <<<"$stderr")" \
+    "  (whether Daniel's word holds for ${head:0:7} cannot be told now: run team-merge T14 again once it can; ask nothing)"
+  assert_equal "$(cat "$TEAM_HOME/ledger.jsonl")" "$before"
 }
 
 @test "Daniel's word on a head no pr event or review logged is refused without asking Discord" {

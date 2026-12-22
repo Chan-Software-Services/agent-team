@@ -482,6 +482,29 @@ merge on the default word: run team-merge T7 for $url at $sha, agent-review succ
   assert_equal "$(tail -n 1 <<<"$output")" "merge ask: $url at $fix, agent-review missing, checks green"
 }
 
+@test "--ci after a pass on a fix commit of a worded PR of another project says to run team-merge, unless the default word holds" {
+  reviewing "$sha"
+  pr_on_github "$sha"
+  sends_verdict reviewer pass "$url"
+  passed --report "$id"
+  event merge-approved "{url: \"$url\", head: \"$sha\", message: \"1563000000000000099\"}"
+  local fix
+  fix=$(commit two.txt "fix: after the word")
+  jq -cn --arg url "$url" --arg h "$fix" '{template: "reviewer", project: "proj", values: {pr: $url, head: $h}}' \
+    >"$TEAM_HOME/tasks/T7/brief-review.json"
+  launched r0000003 brief-review '["browser"]' reviewer
+  pr_on_github "$fix"
+  sends_verdict reviewer pass "$url"
+  passed --report "$id"
+  assert_contains "$(tail -n 1 <<<"$output")" "merge on the default word: run team-merge T7 for $url at $fix, "
+  # Where the default word does not hold, the ledger alone still shows the word standing, so the
+  # waiting list leaves the PR out: team-merge judges it, and its refusal is what puts it there.
+  launched r0000004 brief-review '["browser"]' reviewer
+  sends_verdict reviewer pass "$url" "guarded=[\"ci\"]"
+  passed --report "$id"
+  assert_contains "$(tail -n 1 <<<"$output")" "merge on Daniel's carried word: run team-merge T7 for $url at $fix, "
+}
+
 @test "a pass counting findings that go back prints no merge line: refused until --sent-back sends them, then routed as findings are" {
   local back count
   reviewing "$sha"

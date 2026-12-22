@@ -61,12 +61,14 @@
 #   (a withdrawal, or a trip of the circuit breaker, which this run reads first, so a failed fetch
 #   leaves it untold); and every audit of the proofs the PR carries holds; each condition that fails
 #   is a reason, followed by "the head moved past Daniel's word with <commit>: ask again";
-#   on the team's own project, a refusal of the word at a head other than the approval's (a
-#   force-push or a rebase too) appends merge-word-refused (word carried, url, head, carried: the
-#   approval's head, reasons: those that can be told now) once for the head, so every reader then
-#   asks for the PR; a run without --holds alone appends it, a line that could not be appended says
-#   so and to run team-merge again, and when no reason can be told now nothing is logged, the last
-#   line saying that whether the word carries cannot be told now and to ask nothing;
+#   a run refused with a per-head word that does not hold, on any project and at any head (the
+#   approval's own, or one the word does not reach: a force-push or a rebase too), appends
+#   merge-word-refused (word carried, url, head, carried: the approval's head, left out when the
+#   approval names none, reasons: the word's own that can be told now) once for the head, so every
+#   reader then asks for the PR; a run without --holds alone appends it, a line that could not be
+#   appended says so and to run team-merge again, and when no reason of the word can be told now
+#   nothing is logged, the last line saying that whether the word holds cannot be told now and to
+#   ask nothing;
 #   then, when no merge-approved names the PR or the per-head word does not hold for a reason of its
 #   own (never one of the checks every merge gets), the default word, the task's approved plan: its
 #   latest plan-approved or plan-approval-withdrawn is an approval (plan_approval; none is refused
@@ -320,9 +322,11 @@
 # not hold now and logs merged, with no local checks run and the base alone fetched, since GitHub may
 # have deleted the PR's branch; when the word does not hold now, merged
 # carries no approval or Discord message, its by names the queued event it stood on, and nothing is
-# posted; on the team's own project, a plan the coordinator approved, with no per-head word for the
-# PR, still logs delegation, the standing merge word of when it was queued, and a head with commits
-# of the branch's own past the approval's still logs carried, for the circuit breaker.
+# posted; on the team's own project, unless the head is the per-head word's own or adds only clean
+# merges of the base to it, or Daniel approved the plan it was queued on, it still logs for the
+# circuit breaker: carried, when the head holds the approval's or cannot be read, and delegation,
+# the standing merge word of when it was queued, when the plan approval that stood then was the
+# coordinator's.
 # On a base with no queue: first, so no PR is merged that the ledger cannot learn of, exit 1 with
 # nothing merged on a fenced machine (fence_reason in bin/lib/team.sh) or when team status (bin/team)
 # gets no answer from teamd, each said with its reason; then gh pr merge <number> --repo <repo>
@@ -1094,8 +1098,6 @@ if [[ -n $approved && -n $pr_ts && -n $head ]] &&
   if ! fetch_pr; then
     later head_reasons "the head ${head:0:7} cannot be fetched into $primary to check it against Daniel's word on ${approved:0:7}: $fetch_error"
   elif ! git -C "$primary" rev-parse --verify -q "$before_merge^{commit}" >/dev/null; then
-    # What cannot be read is counted as commits of the branch's own, which the breaker counts.
-    moved_by=$head
     later head_reasons "PR #$number's merge commit is not in $primary, so what the head ${head:0:7} adds to ${approved:0:7}, the head Daniel's word named, cannot be read"
   elif ! git -C "$primary" merge-base --is-ancestor "$approved" "$head" 2>/dev/null; then
     head_reasons+=("the head ${head:0:7} does not hold ${approved:0:7}, the head Daniel's word named: ask again")
@@ -1189,9 +1191,14 @@ if ! jq -e .applies <<<"$head_word" >/dev/null || ((${#head_reasons[@]})); then
       else
         default_reasons+=("$given, in channel $said_in, which is neither #coordinator nor $said_by's thread")
       fi
-      if [[ -n $place ]] &&
-        ! daniel_message "$(jq -r '(.message | if type == "object" then .id else . end) | tostring' <<<"$restored")" restore "$said_by" "$place" >/dev/null 2>"$scratch/restored"; then
-        default_reasons+=("$given, which does not read back: $(<"$scratch/restored")")
+      if [[ -n $place ]]; then
+        rc=0
+        daniel_message "$(jq -r '(.message | if type == "object" then .id else . end) | tostring' <<<"$restored")" restore "$said_by" "$place" >/dev/null 2>"$scratch/restored" || rc=$?
+        if ((rc == 1)); then
+          default_reasons+=("$given, which does not read back: $(<"$scratch/restored")")
+        elif ((rc != 0)); then
+          later default_reasons "$given, which cannot be read back now: $(<"$scratch/restored")"
+        fi
       fi
     fi
     if [[ $(jq -r .facts.by <<<"$default_word") == Daniel ]]; then
@@ -1249,7 +1256,7 @@ if ! jq -e .applies <<<"$head_word" >/dev/null || ((${#head_reasons[@]})); then
       reviewed=$(ledger_jq 'reviewed_head($head)' -r --arg head "$head" <<<"$events") || jq_failed $?
       if ! ledger_jq 'same_head($a; $b)' -ne --arg a "$reviewed" --arg b "$head" >/dev/null; then
         if ! fetch_pr; then
-          default_reasons+=("the head ${head:0:7} cannot be fetched into $primary to check it against the review of ${reviewed:0:7}, which team-catch-up made it from: $fetch_error")
+          later default_reasons "the head ${head:0:7} cannot be fetched into $primary to check it against the review of ${reviewed:0:7}, which team-catch-up made it from: $fetch_error"
         elif ! clean_base_merges "$primary" "$reviewed" "$head" "origin/$base" >"$scratch/clean"; then
           default_reasons+=("the head ${head:0:7} does not stand on the review of ${reviewed:0:7}, which team-catch-up made it from: $(<"$scratch/clean")")
         fi
@@ -1400,29 +1407,39 @@ refuse_on_problems() {
     fi
     if [[ -n $unheld || -z $by ]]; then
       word='' message='' channel='' by="the word team-merge queued it on at $queued_at, which does not hold now"
-      # A head with commits of the branch's own past the word's was queued on the carried word,
-      # which the circuit breaker counts whether or not it stands now.
-      if [[ -n $breaker && -n $moved_by ]]; then carried=$(git -C "$primary" rev-parse --verify "$approved^{commit}") || jq_failed $?; fi
-    fi
-    # With no per-head word for the PR, a coordinator's plan was queued on the standing merge word of
-    # then, which the circuit breaker counts whether or not it can still be read or stands.
-    if [[ -n $breaker && -z $delegation ]] && ! jq -e .applies <<<"$head_word" >/dev/null &&
-      ledger_jq 'plan_approval | . != null and .by != "Daniel"' -e <<<"$events" >/dev/null; then
-      delegation=$(jq -r --arg at "$queued_at" '[.[] | select(.event == "merge-delegated" and .ts <= $at)] | last
-        | .message // empty | if type == "object" then .id else . end' <<<"$withdrawals") || jq_failed $?
+      # The circuit breaker counts the merge unless it surely rested on Daniel's own word.
+      if [[ -n $breaker ]]; then
+        # It may have rested on an earlier head's word, carried through commits of the branch's own,
+        # unless git shows the head is that one with clean merges of the base alone, or has dropped
+        # it; what git cannot show counts.
+        if [[ -n $approved ]] &&
+          ! ledger_jq 'same_head($a; $b)' -ne --arg a "$approved" --arg b "$head" >/dev/null &&
+          ! clean_base_merges "$primary" "$approved" "$head" "$before_merge" >/dev/null &&
+          { git -C "$primary" merge-base --is-ancestor "$approved" "$head" 2>/dev/null ||
+            ! git -C "$primary" rev-parse --verify -q "$head^{commit}" >/dev/null; }; then
+          carried=$(git -C "$primary" rev-parse --verify -q "$approved^{commit}" || echo "$approved")
+        fi
+        # Or on Daniel's standing merge word, read as it and the plan approval were at the queueing,
+        # never as they are now; a withdrawal in the queued's own second counts as after it.
+        delegation=$(ledger_jq 'def stood: .ts < $at
+            or (.ts == $at and (IN(.event; "plan-approval-withdrawn", "merge-delegation-withdrawn") | not));
+          if [.[] | select(stood)] | plan_approval | . != null and .state == "approved" and .by != "Daniel"
+          then [$withdrawals[] | select(stood)] | delegation | .message // empty | door_id else empty end' \
+          -r --arg at "$queued_at" --argjson withdrawals "$withdrawals" <<<"$events") || jq_failed $?
+      fi
     fi
     return 0
   fi
   ((${#reasons[@]})) || return 0
   local foot=$check_foot
   if [[ -n $unheld ]]; then
-    log_carried_refusal
+    log_head_refusal
     log_default_refusal
     foot=$REFUSAL_FOOT
-    [[ ${carry_untold:-0} == 0 ]] ||
-      foot="whether Daniel's word carries to ${head:0:7} cannot be told now: run team-merge $(merge_target) again once it can; ask nothing"
-    [[ -z $carry_unlogged ]] ||
-      foot="Daniel's word does not carry to ${head:0:7}, and its refusal was not logged, so the readers still offer the merge ($carry_unlogged): run team-merge $(merge_target) again, which logs it"
+    [[ -z $head_untold ]] ||
+      foot="whether Daniel's word holds for ${head:0:7} cannot be told now: run team-merge $(merge_target) again once it can; ask nothing"
+    [[ -z $head_unlogged ]] ||
+      foot="Daniel's word does not hold for ${head:0:7}, and its refusal was not logged, so the readers still offer the merge ($head_unlogged): run team-merge $(merge_target) again, which logs it"
   fi
   {
     echo "team-merge: $task cannot merge PR #$number, so nothing changed:"
@@ -1522,31 +1539,33 @@ log_default_refusal() {
   fi
   ledger_push
 }
-# What a refusal of the per-head word at a head other than the word's own logs on the team's own
-# project: merge-word-refused (word "carried") with the word's reasons that can be told now, once
-# while the latest one stands for the head (carried_refusal in bin/lib/ledger.jq), so every reader
-# asks again; nothing under --holds, after a trip that could not be logged, or when no reason can be
-# told now. carry_unlogged says why an append failed, and carry_untold is set when the word could not
-# be judged for a head it might carry to: log_carried_refusal
-carry_unlogged='' carry_untold=''
-log_carried_refusal() {
-  local told=() reason standing_head from
-  [[ -n $breaker && -z $holds && -z $breaker_unlogged && -n $head && -n $approved ]] || return 0
-  ! ledger_jq 'same_head($a; $b)' -ne --arg a "$approved" --arg b "$head" >/dev/null || return 0
+# What a refusal of the per-head word logs, on every project and at every head: merge-word-refused
+# (word "carried", carried the word's head) with the word's reasons that can be told now, once while
+# the latest one stands for the head (carried_refusal in bin/lib/ledger.jq), so every reader asks
+# again and the waiting list lists the PR, which the ledger alone leaves out while the word names the
+# head or stands through the reviews since. Nothing when no merge-approved names the PR or the ledger
+# already shows its word voided or deferred, nor under --holds or after a trip that could not be
+# logged. head_untold is set when no reason of the word can be told now, and head_unlogged says why an
+# append failed: log_head_refusal
+head_untold='' head_unlogged=''
+log_head_refusal() {
+  local told=() reason standing_head from=''
+  jq -e '.applies and .facts.unstood == null' <<<"$head_word" >/dev/null && [[ -n $head ]] && ((${#head_reasons[@]})) || return 0
   for reason in "${head_reasons[@]}"; do
     [[ -n ${untold_reasons[$reason]:-} ]] || told+=("$reason")
   done
   if ((${#told[@]} == 0)); then
-    [[ -z $own_app ]] || carry_untold=${#head_reasons[@]}
+    head_untold=1
     return 0
   fi
+  [[ -z $holds && -z $breaker_unlogged ]] || return 0
   standing_head=$(ledger_jq 'carried_refusal($url) | .head // empty' -r --arg url "${url%/}" <<<"$events") || jq_failed $?
   ! ledger_jq 'same_head($a; $b)' -ne --arg a "$standing_head" --arg b "$head" >/dev/null || return 0
-  from=$(git -C "$primary" rev-parse --verify -q "$approved^{commit}" || echo "$approved")
+  [[ -z $approved ]] || from=$(git -C "$primary" rev-parse --verify -q "$approved^{commit}" || echo "$approved")
   ledger_try "$(jq -cn --arg task "$task" --arg url "$url" --arg head "$head" --arg from "$from" \
     --argjson reasons "$(printf '%s\n' "${told[@]}" | jq -R . | jq -cs .)" \
-    '{ts: (now | todate), task: $task, event: "merge-word-refused", url: $url, head: $head, word: "carried",
-      carried: $from, reasons: $reasons}')" merge-word-refused || carry_unlogged=$APPEND_ERROR
+    '{ts: (now | todate), task: $task, event: "merge-word-refused", url: $url, head: $head, word: "carried"}
+      + (if $from == "" then {} else {carried: $from} end) + {reasons: $reasons}')" merge-word-refused || head_unlogged=$APPEND_ERROR
   ledger_push
 }
 # What a failed pre-merge check printed, and the exit a refusal ends with: 75 for a check the

@@ -865,6 +865,24 @@ $(merge_post "$COORDINATOR_PLAN" "\`git revert $MERGE_SHA\`")"
   assert_equal "$stderr" "team-merge: teamd does not answer (teamd is not running for $TEAM_HOME: teamd service start, or team-timers enable to install it), so PR #5 was not merged"
 }
 
+@test "a giving back that cannot be read back now is a reason that cannot be told now: nothing is logged, and the next run merges" {
+  default_word
+  default_said withdrawn T9 all 1562676874444800000
+  default_said restored T9 all 1562692000000000000
+  discord_has 1562692000000000000
+  local access=$HOME/.claude/channels/discord/access.json before
+  cp "$access" "$BATS_TEST_TMPDIR/access"
+  echo '{"allowFrom": "757"}' >"$access"
+  before=$(cat "$TEAM_HOME/ledger.jsonl")
+  run_bin -1 --separate-stderr team-merge T14
+  assert_contains "$stderr" "in Discord message 1562692000000000000, which cannot be read back now: "
+  assert_contains "$stderr" "$(ask_per_head untold)"
+  assert_equal "$(cat "$TEAM_HOME/ledger.jsonl")" "$before"
+  cp "$BATS_TEST_TMPDIR/access" "$access"
+  run_bin -0 --separate-stderr team-merge T14
+  assert_equal "$(merged_events | jq -r .approval)" default
+}
+
 # The default word on a head team-catch-up made: PR #5 is A with what moved_head adds (<step>...),
 # the merge-approved gone, the plan approved, the review of A passed with no guarded area, and
 # caught-up naming the PR's head as made from A: caught_up_default <step>...
@@ -893,6 +911,21 @@ caught_up_default() {
     findings: {blocking: 1, correctness: 0, security: 0, "real-data": 0, "note-change": 0, "note-before": 0}, guarded: []}'
   refused "the latest review of the head ${approved:0:7} (caught up to ${head:0:7}), at 2026-10-22T05:00:00Z, is findings, not pass" \
     "$(ask_per_head ledger)"
+}
+
+@test "a caught-up head that cannot be fetched is a reason that cannot be told now: nothing is logged, and the next run merges" {
+  caught_up_default base
+  local primary=$HOME/projects/proj url before
+  url=$(git -C "${primary:?}" remote get-url origin)
+  git -C "${primary:?}" remote set-url origin "$BATS_TEST_TMPDIR/gone.git"
+  before=$(cat "$TEAM_HOME/ledger.jsonl")
+  run_bin -1 --separate-stderr team-merge T14
+  assert_contains "$stderr" "  the head ${head:0:7} cannot be fetched into "
+  assert_contains "$stderr" "$(ask_per_head untold)"
+  assert_equal "$(cat "$TEAM_HOME/ledger.jsonl")" "$before"
+  git -C "${primary:?}" remote set-url origin "$url"
+  run_bin -0 --separate-stderr team-merge T14
+  assert_equal "$(merged_events | jq -r .approval)" default
 }
 
 @test "a head a caught-up event names is refused on the default word when git shows its merge is not clean" {
@@ -1479,7 +1512,7 @@ This reverts commit $merged_as." "$(date -u -d '1 day ago' +%FT%TZ)"
   run_bin -1 --separate-stderr team-merge T14
   assert_contains "$stderr" "  the head ${head:0:7} cannot be fetched into "
   assert_equal "$(grep -c 'moved past' <<<"$stderr")" 0
-  assert_contains "$stderr" "(whether Daniel's word carries to ${head:0:7} cannot be told now: run team-merge T14 again once it can; ask nothing)"
+  assert_contains "$stderr" "(whether Daniel's word holds for ${head:0:7} cannot be told now: run team-merge T14 again once it can; ask nothing)"
   assert_equal "$(cat "$TEAM_HOME/ledger.jsonl")" "$before"
 }
 
@@ -1617,6 +1650,40 @@ This reverts commit $merged_as." '.[1] = {sha: "22222222222222222222222222222222
   git -C "${primary:?}" push -q origin dev
   event T9 merge-delegation-withdrawn "{message: \"1562692000000000200\", channel: \"$COORDINATOR\", reason: \"Daniel withdrew it\"}"
   pr_field ".state = \"MERGED\" | .mergeCommit = {oid: \"$MERGE_SHA\"}"
+  run_bin -0 --separate-stderr team-merge T14
+  assert_equal "$(merged_events | jq -r 'select(.task == "T14") | .delegation | if type == "object" then .id else . end')" 1562692000000000100
+}
+
+# T14's queued PR #5 landed by the queue with no team-merge waiting, GitHub naming its merge commit.
+landed_unwatched() {
+  git -C "${primary:?}" merge -q --no-ff -m "Merge pull request #5 from owner/feat/T14-tooling" feat/T14-tooling
+  git -C "${primary:?}" push -q origin dev
+  pr_field ".state = \"MERGED\" | .mergeCommit = {oid: \"$MERGE_SHA\"}"
+}
+
+@test "a PR queued on Daniel's plan approval, withdrawn before the queue landed it, is not logged under the standing word" {
+  breaker_repo
+  app_default Daniel
+  standing_word
+  with_queue
+  event T14 queued "{url: \"https://github.com/owner/proj/pull/5\", head: \"$head\"}"
+  ledger_line '{ts: "2026-10-22T06:00:00Z", task: "T14", event: "plan-approval-withdrawn", message: "1562692000000000300"}'
+  landed_unwatched
+  run_bin -0 --separate-stderr team-merge T14
+  assert_equal "$(merged_events | jq -c 'select(.task == "T14") | [.head, .delegation, .carried]')" "[\"$head\",null,null]"
+}
+
+@test "a PR queued on the standing word, its per-head word naming a head the branch dropped, landed unwatched, is logged as unattended" {
+  breaker_default
+  local dropped
+  dropped=$(git -C "${primary:?}" commit-tree "$head^{tree}" -p "$head^" -m "feat: rewritten away")
+  event T14 pr "{url: \"https://github.com/owner/proj/pull/5\", head: \"$dropped\", project: \"agent-team\"}"
+  event T14 merge-approved "{url: \"https://github.com/owner/proj/pull/5\", message: \"1562661774950400000\", head: \"$dropped\"}"
+  event T14 pr "{url: \"https://github.com/owner/proj/pull/5\", head: \"$head\", project: \"agent-team\"}"
+  with_queue
+  event T14 queued "{url: \"https://github.com/owner/proj/pull/5\", head: \"$head\"}"
+  event T9 merge-delegation-withdrawn "{message: \"1562692000000000200\", channel: \"$COORDINATOR\", reason: \"Daniel withdrew it\"}"
+  landed_unwatched
   run_bin -0 --separate-stderr team-merge T14
   assert_equal "$(merged_events | jq -r 'select(.task == "T14") | .delegation | if type == "object" then .id else . end')" 1562692000000000100
 }

@@ -3030,15 +3030,20 @@ breaker_trips() (
 # fetched both and <base ref>), changing no ref: every commit reachable from <head> but neither
 # from <from> nor from <base ref> has exactly two parents, the second an ancestor of <base ref>,
 # and the tree git merge-tree gives its parents with no conflict. Fails printing one line naming
-# the first commit (oldest first) that is not, and why, or that <head> does not hold <from>:
-# clean_base_merges <checkout> <from> <head> <base ref>
+# the first commit (oldest first) that is not, and why, that <head> does not hold <from>, or that
+# the commits cannot be listed: clean_base_merges <checkout> <from> <head> <base ref>
 clean_base_merges() {
-  local dir=$1 from=$2 head=$3 base=$4 commit parents tree rc
+  local dir=$1 from=$2 head=$3 base=$4 commits commit parents tree rc
   if ! git -C "$dir" merge-base --is-ancestor "$from" "$head" 2>/dev/null; then
     echo "${head:0:7} does not hold ${from:0:7}"
     return 1
   fi
+  if ! commits=$(git -C "$dir" rev-list --reverse "$head" "^$from" "^$base" 2>/dev/null); then
+    echo "the commits of ${head:0:7} past ${from:0:7} and $base cannot be listed"
+    return 1
+  fi
   while IFS= read -r commit; do
+    [[ -n $commit ]] || continue
     read -r -a parents <<<"$(git -C "$dir" rev-list --parents -n 1 "$commit")"
     parents=("${parents[@]:1}")
     if ((${#parents[@]} < 2)); then
@@ -3063,7 +3068,7 @@ clean_base_merges() {
       echo "${commit:0:7} changes more than the merge of its parents"
       return 1
     fi
-  done < <(git -C "$dir" rev-list --reverse "$head" "^$from" "^$base")
+  done <<<"$commits"
 }
 
 # The proof that <sha> is the merge queue's trial commit of PR <number> of <project>, in <repo>:

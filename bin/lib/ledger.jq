@@ -1983,7 +1983,7 @@ def merge_authority($url; $head; $project; $own; $withdrawals):
      else head_logged($url; $approved) end) as $logged
   | (first(if $approval == null then empty else $approval | word_of as $word | $events | word_unstood($word) end) // null) as $unstood
   | (first($events | carried_refusal($url) | select(. != null and same_head(.head; $head))
-           | "team-merge refused to carry Daniel's word to \(.head[:7]) at \(.ts): \(.reasons | join("; "))") // null) as $refused
+           | "team-merge refused \(if .carried != null and (.carried | same_head(.; $head)) then "Daniel's word at" else "to carry Daniel's word to" end) \(.head[:7]) at \(.ts): \(.reasons | join("; "))") // null) as $refused
   | {word: "head", applies: ($approval != null),
      reasons: (if $approval == null then ["no merge-approved event for \($url): Daniel's word is not recorded"]
                elif $unstood != null then ["merge-approved names Discord message \($approval.message | door_id), a word the re-check \($unstood): ask Daniel for the word again"]

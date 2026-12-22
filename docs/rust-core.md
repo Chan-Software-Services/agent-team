@@ -262,7 +262,7 @@ Each word has its own validity rule:
 | A schedule word | Bound to its kind |
 | A proposal approval | The proposal's body hash |
 
-The word that merges a head also runs, until it has passed once at that head and before the merge, in a fresh checkout of that head, each check its PR's body lists before the merge word that the review that stands for that head listed (T955 Q2), with the owner's environment under Daniel's per-head word on a head that adds no more than clean merges of the base to the one it names, and a cleaned one with a fresh home under the default word and on every other head a per-head word reaches, a carried word's among them (T955 Q3).
+The word that merges a head also runs, until it has passed once at that head and before the merge, in a fresh checkout of that head, each check its PR's body lists before the merge word that the review that stands for that head listed (T955 Q2), with the owner's environment under Daniel's per-head word and a cleaned one with a fresh home under the default word (T955 Q3), and with the cleaned one too under a per-head word on a head that adds more than clean merges of the base to the one it names, a carried word's among them (T938 Q3).
 
 The reference to a word's source, opaque to the core, lives in its `Attestation`, which the verifier builds and which no code reads again until step 5d builds the one evaluator, keyed on the rule, that `give_merge_word` and a proposal approval's body hash need; the rules that clean merges and single use state stay in `bin/team-merge` and `bin/lib/team.sh` until then.
 The door of its kind re-reads the source when the word is first logged, at every merge until step 5d (T738 Q5), and after a lease take, not before every action; `teamd` also re-checks every word in force at each of its starts, and only a merge word, Daniel's plan approval and a script's yes count as in force.
@@ -1819,6 +1819,7 @@ An id is a hand-off or a task of the team home, with the answer's own label wher
 | T938 Q1 | `teamd` posts the inbox's list in `#coordinator` itself at most once an hour, when a PR ready to merge at a head the last list post, the digest's included, did not show has joined it | - | [The engine and its processes](#the-engine-and-its-processes) |
 | T955 Q1 | A worker takes a standing way of `sops/denials.md` itself and reports it, as it takes a hook's named way | - | [What the kernel cannot hold](#what-the-kernel-cannot-hold) |
 | T955 Q2 | The word that merges a head runs that head's own listed pre-merge checks, through `team-merge` | - | [Authority](#authority) |
-| T955 Q3 | A pre-merge check runs with the owner's environment only under Daniel's per-head word, on a head that adds no more than clean merges of the base to the one it names, and else with a cleaned one with a fresh home | - | [Authority](#authority) |
+| T955 Q3 | A pre-merge check runs with the owner's environment only under Daniel's per-head word, and with a cleaned one with a fresh home under the default word | - | [Authority](#authority) |
+| T938 Q3 | Under a per-head word too, a pre-merge check runs with the cleaned environment on a head that adds more than clean merges of the base to the one the word names, a carried word's among them | - | [Authority](#authority) |
 
 <!-- /data: decisions -->
