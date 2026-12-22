@@ -3611,13 +3611,14 @@ EOF
 # waits on the hanging command whose pid is in <pid file>, end it with TERM, and check it ended by
 # the signal, that its end ended the hung command and the writer that command started
 # ($STUB_FIXTURES/writer.pid, when there is one) too, so nothing of the run still writes, and that
-# it left nothing under its TMPDIR.
+# it left nothing under its TMPDIR. A SWEEP_UNDER array is the command team-sweep runs under, which
+# TERM is then sent to.
 sweep_ended_by_term() {
   local pid_file=$1 sweep tries=0 code=0 hung writer
   shift
   rm -f "$pid_file" "$STUB_FIXTURES/writer.pid"
   guard_sandbox
-  "$CODE_CHECKOUT/bin/team-sweep" "$@" >"$BATS_TEST_TMPDIR/sweep.out" 2>&1 3>&- &
+  ${SWEEP_UNDER[@]+"${SWEEP_UNDER[@]}"} "$CODE_CHECKOUT/bin/team-sweep" "$@" >"$BATS_TEST_TMPDIR/sweep.out" 2>&1 3>&- &
   sweep=$!
   until [[ -e $pid_file ]]; do
     if ((++tries > 300)); then
@@ -3676,6 +3677,10 @@ sweep_ended_by_term() {
   sweep_ended_by_term "$STUB_FIXTURES/admit.pid"
   sweep_ended_by_term "$STUB_FIXTURES/admit.pid" --json
   sweep_ended_by_term "$STUB_FIXTURES/admit.pid" --wait
+  # The heartbeat's TERM is timeout's, which reaches the sweep's whole process group, its view of
+  # the dry runs too, but not the group of the timeout that bounds one of them.
+  local SWEEP_UNDER=(timeout 60)
+  sweep_ended_by_term "$STUB_FIXTURES/admit.pid" --json
 }
 
 @test "a look that ends normally leaves no file under its TMPDIR, in each mode" {

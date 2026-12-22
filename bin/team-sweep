@@ -492,9 +492,11 @@ ADMIT_TIMEOUT=${TEAM_SWEEP_ADMIT_SECONDS:-20}
 # one once it is 10 minutes old: in each list it asks the entries that fit and nothing holds, in
 # order, for their first role, until one is admitted, which is the one level_findings names. Or
 # {error} as level_plan's when an admission fails other than by refusing, or when the dry runs reach
-# ADMIT_TIMEOUT together: admitted_plan <plan>
+# ADMIT_TIMEOUT together. It runs as a view: timeout runs each dry run in a process group of its
+# own, which a TERM to the sweep's group (the heartbeat's time limit) misses, so TERM, INT and HUP
+# here are passed on to it, as docker_bounded does: admitted_plan <plan>
 admitted_plan() {
-  local plan=$1 list task role err line rc left deadline=$((SECONDS + ADMIT_TIMEOUT))
+  local plan=$1 list task role err line rc pid left deadline=$((SECONDS + ADMIT_TIMEOUT))
   run_file err admit.err
   for list in resume launch; do
     while IFS=$'\t' read -r task role; do
@@ -502,8 +504,13 @@ admitted_plan() {
       left=$((deadline - SECONDS)) rc=124
       if ((left > 0)); then
         rc=0
-        TEAM_HOME=$TEAM_HOME bounded "$left" "$(dirname "$TEAM_LIB")/team-capacity" admit --dry-run \
-          --kind "session:$role" --task "$task" >/dev/null 2>"$err" </dev/null || rc=$?
+        # Not bounded, whose pid in the background would be a subshell's, not timeout's.
+        TEAM_HOME=$TEAM_HOME timeout "$left" "$(dirname "$TEAM_LIB")/team-capacity" admit --dry-run \
+          --kind "session:$role" --task "$task" >/dev/null 2>"$err" </dev/null &
+        pid=$!
+        trap 'kill -TERM "$pid" 2>/dev/null; wait "$pid" || true; exit 143' TERM INT HUP
+        wait "$pid" || rc=$?
+        trap - TERM INT HUP
       fi
       ((rc)) || break
       if ((rc != 75)); then
