@@ -32,8 +32,8 @@
 #               the tool line checked (the same file, as nvm's link is) on both a login shell's
 #               PATH (the shell as no-mistakes finds it: $SHELL, else the user's entry, else bash,
 #               run with -l -i -c for bash and zsh and -l -c for any other, bounded to 30 s (TEAM_DOCTOR_LOGIN_SECONDS, for the tests),
-#               which prints one marker line with its PATH, so an rc file that prints is
-#               ignored), which the daemon takes when it starts, and the
+#               which prints a marker line with its PATH, the last such line read, so what an rc
+#               file prints before it is ignored), which the daemon takes when it starts, and the
 #               PATH the running daemon logged at its start (the last "daemon environment ready"
 #               line of ~/.no-mistakes/logs/daemon.log). Another file, or none, fails, naming the
 #               shadow and its version; a shadow of the login shell's PATH (a curl-installed
@@ -85,8 +85,8 @@ gate_guarded() {
 }
 
 # The login shell as no-mistakes finds it (internal/shellenv): $SHELL, else the user's entry, else
-# bash; and the PATH it gives, from the marker line it prints, which an rc file's own output cannot
-# fake. Sets gate_shell, gate_login_ok (0 when it gave no marker within 30 s) and gate_login_path:
+# bash; and the PATH it gives, from the last marker line in its output, so what an rc file prints
+# before the shell's own marker is ignored. Sets gate_shell, gate_login_ok (0 when it gave no marker within 30 s) and gate_login_path:
 # gate_login
 gate_login() {
   local line flags=(-l -c)

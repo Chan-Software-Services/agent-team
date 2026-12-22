@@ -406,7 +406,7 @@ registered_project() {
     echo "$rules" >"$STUB_FIXTURES/gh.rules"
     daniel_said "$word" "$COORDINATOR" "Set up example-repo."
     run_bin -0 team-repo-create --setup-only example-repo --word $((word++))
-    assert_contains "$output" "$REPO: has the ruleset worker cannot update base already, but GitHub applies no deletion and update rules to dev and main, which the doctor's worker login line asks for; it is left as it is"
+    assert_contains "$output" "$REPO: has the ruleset worker cannot update base already, but GitHub does not apply both a deletion rule and an update rule to dev and main, which the doctor's worker login line asks for; it is left as it is"
   done
   assert_equal "$(posts)" 1
 }

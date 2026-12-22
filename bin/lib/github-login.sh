@@ -118,8 +118,8 @@
 #                          line and team-repo-create both call it.
 #   github_queued <rules>  succeeds exactly when <rules>, the rules API's answer for a branch (each
 #                          page's array), holds a merge_queue rule, so the branch takes no update
-#                          ruleset: team-repo-create adds none there, and the worker login line
-#                          does not name it as the fix.
+#                          rule. When a project's base has one, team-repo-create --setup-only adds
+#                          no ruleset, and the worker login line does not name it as the fix.
 #   worker_unbypassed_ruleset <repo> <rules> <type>
 #                          prints the first ruleset of <repo> with a <type> rule among <rules> (the
 #                          rules API's array) that the worker login never bypasses, or nothing.

@@ -73,7 +73,8 @@
 #              install's drop-in); a daemon not running is left, a dry run says the restart it would
 #              run, and one a running pipeline refuses, or that fails otherwise, is said, with
 #              no-mistakes daemon restart (never --force) as the step once no gate runs, the stage
-#              going on, so the check stage's doctor run shows the gate daemon FAIL.
+#              going on, so the check stage's doctor run shows the gate daemon FAIL while the daemon
+#              still runs the old binary.
 #              Once the tool lines' fixes have run, a rustup with no default toolchain gets the
 #              channel rust-toolchain.toml pins as its default (rustup default <channel>), so cargo
 #              and rustc work outside the checkout too; a default already set is left.
@@ -577,8 +578,9 @@ stage_tools() {
 # Restart the gate's daemon onto the no-mistakes now installed, when <wanted> is 1 and
 # no-mistakes daemon status says it runs: never with --force, which would kill a gate run. A
 # restart a running pipeline refuses, or that fails otherwise, is said, with the step to take once
-# no gate runs, and the stage goes on, so the check stage's doctor run shows the gate daemon line failing. A dry run
-# says the restart it would run, when no-mistakes is there to ask: restart_gate_daemon <wanted>
+# no gate runs, and the stage goes on, so the check stage's doctor run shows the gate daemon line
+# failing while the daemon still runs the old binary. A dry run says the restart it would run, when
+# no-mistakes is there to ask: restart_gate_daemon <wanted>
 restart_gate_daemon() {
   local status rc=0 shown="no-mistakes daemon restart" out
   (($1)) || return 0

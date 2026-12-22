@@ -34,7 +34,7 @@
 # pushed with no force, writes the markers file when the team home lacks it, and adds the ruleset
 # above, naming refs/heads/<base> and refs/heads/main (the one when the base is main), to a
 # repository GitHub can restrict that has none of that name: it leaves one already there, saying so
-# when GitHub applies no deletion rule or no update rule to one of the two (a queued base aside),
+# when GitHub applies no deletion rule or no update rule to one of the two (a queued one aside),
 # adds none while <base>'s rules hold a merge_queue rule (the queue and agent-review hold the worker
 # login off a queued base, sops/machine-setup.md, "What holds each base and main"), and exits 1,
 # after the markers, when GitHub refuses it or does not answer. An added ruleset bypasses the
@@ -195,7 +195,7 @@ ruleset_body() {
 }
 
 # Set open to those of $base and main that GitHub applies no deletion rule or no update rule to,
-# joined by "and", leaving out a queued base, which takes no update rule. Fails, with
+# joined by "and", leaving out a queued one, which takes no update rule. Fails, with
 # ruleset_error, when GitHub does not answer: open_branches
 open_branches() {
   local branch rules branches=("$base") missing=()
@@ -237,7 +237,7 @@ add_ruleset() {
       if [[ -z $open ]]; then
         echo "$repo: has the ruleset $RULESET_NAME already"
       else
-        echo "$repo: has the ruleset $RULESET_NAME already, but GitHub applies no deletion and update rules to $open, which the doctor's worker login line asks for; it is left as it is, so correct it in the repository's ruleset settings"
+        echo "$repo: has the ruleset $RULESET_NAME already, but GitHub does not apply both a deletion rule and an update rule to $open, which the doctor's worker login line asks for; it is left as it is, so correct it in the repository's ruleset settings"
       fi
       return 0
     fi
