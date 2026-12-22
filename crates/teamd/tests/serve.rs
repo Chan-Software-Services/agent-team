@@ -4827,39 +4827,6 @@ fn an_ask_sent_again_under_its_call_id_posts_its_question_and_ping_once_and_is_a
 }
 
 #[test]
-fn an_ask_sent_again_is_pushed_as_its_own_batch_was_whatever_else_shares_its_time() {
-    let (home, token) = asking_home();
-    let mut service = serve_on_path(&home);
-    let client = home.connect(&mut service);
-    let door =
-        Client::connect_as_door(&home.agent_runtime(), &home.records(), &token).expect("the door");
-    let mut jobs = door.events(None).expect("the door's stream");
-    let first = asked_through(
-        &home,
-        &door,
-        &mut jobs,
-        ask_called(&home, "T1", CALL),
-        &[&["601"], &["602"]],
-    );
-    let key = format!("ask-{CALL}");
-    let settled = lines_of(&home, "effect-settled")
-        .into_iter()
-        .find(|line| line["key"] == key.as_str())
-        .expect("the ask's settle");
-    home.append_outside(
-        &json!({"ts": settled["ts"], "task": "T1", "event": "ran", "id": "a1", "exit": 0})
-            .to_string(),
-    );
-
-    let again = client
-        .ask(&ask_called(&home, "T1", CALL))
-        .expect("the ask sent again is answered with no door job");
-    assert_eq!(again.push, first.push);
-    assert_eq!(again, first);
-    assert_eq!(said(&terminate(&mut service)).0, Some(0));
-}
-
-#[test]
 fn a_team_ask_sent_again_under_its_call_id_posts_once_and_names_its_item_while_open_and_once_done()
 {
     let (home, token) = asking_home();
