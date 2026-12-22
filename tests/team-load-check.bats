@@ -2344,13 +2344,15 @@ $(going_on 'moved origin site')"
 
 @test "a planner form interrupted after its launch records fail" {
   rm -f "$STUB_FIXTURES/inventory.txt"
-  sed -i 's|^    cp "\$STUB_FIXTURES/inventory.txt" .scratch/inventory.txt$|    touch "$BATS_TEST_TMPDIR/launched"|' "$STUB_FIXTURES/claude.sh"
+  sed -i 's|^    cp "\$STUB_FIXTURES/inventory.txt" .scratch/inventory.txt$|    :|' "$STUB_FIXTURES/claude.sh"
   guard_sandbox
   "$REPO_ROOT/bin/team-load-check" >"$BATS_TEST_TMPDIR/out" 2>&1 &
   local pid=$!
-  for _ in $(seq 1 100); do [[ ! -e $BATS_TEST_TMPDIR/launched ]] || break; sleep 0.1; done
-  [[ -e $BATS_TEST_TMPDIR/launched ]]
-  sleep 0.5
+  # The form counts its session as launched once team-worker has returned, and then says so: a
+  # signal before that line, while team-worker still runs, records nothing.
+  local started='^load check: worker .* started$'
+  for _ in $(seq 1 300); do grep -q "$started" "$BATS_TEST_TMPDIR/out" && break; sleep 0.1; done
+  grep -q "$started" "$BATS_TEST_TMPDIR/out"
   kill -TERM "$pid"
   local status=0
   wait "$pid" || status=$?
