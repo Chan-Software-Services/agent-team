@@ -37,5 +37,5 @@ Never resume while GitHub is unreachable: say so to Daniel and wait.
 4. **Log.** `team-log T<n> resumed all=true` for each task paused for the handoff (its workers' `paused cause=stow`), once its workers run again; it ends every park but Daniel's hold and an ask's wait.
 5. **Post.** In `#coordinator`: each task that resumed (roles relaunched, worktrees moved, for a crash the checkpoint it resumed from, and whether each snapshot was applied), and each that did not, with the reason and what it waits on.
    Then whether the assistant started: a session named `assistant` in `claude agents --json` means `team-resume` started it after you, and Daniel talks to it in `#assistant` again.
-   With none, `team-resume` printed why in Daniel's terminal: say the assistant is not running, so `#assistant` goes unread, and that Daniel starts it with `claude-assistant` once that reason is fixed.
+   With none, `team-resume` printed why, in Daniel's terminal or, for a run the heartbeat started, in `~/.local/state/agent-team/coordinator-starts.log`: say the assistant is not running, so `#assistant` goes unread, and that Daniel starts it with `claude-assistant` once that reason is fixed.
 6. **Clean up.** Once everything in the report runs again, delete every report of the day, `tasks/resume-<date>-*.json`, the earlier runs' included: the ledger keeps each failure.
