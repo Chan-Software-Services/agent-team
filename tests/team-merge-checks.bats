@@ -462,7 +462,7 @@ seen() {
 
 @test "on a carried word a check sees the cleaned environment, and its failure asks for the per-head word on that head" {
   real_head
-  approved=$head own=''
+  approved=$head
   as_project agent-team
   app_on
   passed "$approved"
@@ -485,8 +485,8 @@ seen() {
   assert_equal "$(seen mark)" owner
 }
 
-@test "a per-head word keeps the owner's environment on a head that adds a clean merge of the base alone" {
-  real_head
+# dev moves on and is merged into the PR's branch, clean, the PR's head then: merged_base
+merged_base() {
   local primary=$HOME/projects/proj
   git -C "${primary:?}" commit -q --allow-empty -m "chore: base moves"
   git -C "${primary:?}" push -q origin dev
@@ -496,6 +496,11 @@ seen() {
   head=$(git -C "${primary:?}" rev-parse HEAD)
   git -C "${primary:?}" checkout -q dev
   green_pr
+}
+
+@test "a per-head word keeps the owner's environment on a head that adds a clean merge of the base alone" {
+  real_head
+  merged_base
   body "$(box "bin/check one")"
   reviewed "bin/check one"
   record_env
