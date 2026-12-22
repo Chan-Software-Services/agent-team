@@ -422,6 +422,10 @@ end_run() {
   fi
 }
 team_exit_trap end_run
+# timeout, which the heartbeat runs a sweep under, sends its TERM twice: to its child, then to its
+# child's group. The second would end the shell in the middle of end_run, so the first one has
+# every later signal ignored.
+trap 'trap "" TERM INT HUP; exit 143' TERM
 
 # A new empty file of the run, named for what it holds, its path in <var>: run_file <var> <name>
 # The shell makes it itself, with noclobber, so no process of the run's main shell writes into the

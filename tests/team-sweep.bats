@@ -3683,6 +3683,27 @@ sweep_ended_by_term() {
   sweep_ended_by_term "$STUB_FIXTURES/admit.pid" --json
 }
 
+# timeout, which the heartbeat runs a sweep under, sends its TERM twice, to its child and then to
+# the child's group, so the second can reach a sweep that is ending. The ps the end lists the
+# views' processes with sends it here.
+@test "a second TERM while a look ends does not stop it removing its files" {
+  queue_room
+  hanging_activity
+  export TEAM_PATH_FIRST=$BATS_TEST_TMPDIR/stubs
+  stub_command ps
+  stub_script ps <<'SH'
+if [[ "$*" == "-A -o pid=,ppid=" ]]; then
+  # The end's ps runs in a process substitution of the sweep's main shell.
+  sweep=$("$(command -pv ps)" -o ppid= -p "$PPID")
+  kill -TERM "${sweep// /}"
+  : >"$STUB_FIXTURES/second-term"
+fi
+exec "$(command -pv ps)" "$@"
+SH
+  sweep_ended_by_term "$STUB_FIXTURES/activity.pid"
+  [[ -e $STUB_FIXTURES/second-term ]]
+}
+
 @test "a look that ends normally leaves no file under its TMPDIR, in each mode" {
   queue_room
   handoff_sent H1 task assistant coordinator 45
