@@ -28,7 +28,7 @@ section() {
 # but the coordinator's, whose caps are below, is held, one line per role: its name and its cap in
 # bytes. The list is held to the roles/ directory, so a new role prompt fails until it has a cap.
 # The helper over_cap (tests/helpers/common.bash) words the failure, and tests/repo.bats tests its
-# message. Each cap is a ratchet: it only comes down. Each is its role's size after the cut by
+# message. Each cap is a ratchet: it only comes down, but on Daniel's word. Each is its role's size after the cut by
 # Daniel's rule, the assistant's under Daniel's 8 KB (sops/worker-events.md holds the rare events),
 # but the builder's and the topic's, which Daniel's words of 2026-12-01 and 2026-12-02 raised by
 # their "Compact instructions" sections alone (118 and 261 bytes), and the planner's and the
@@ -38,11 +38,13 @@ section() {
 # briefs' line on the heads they fetched, and Daniel's word of 2026-12-15 raised it to the role's
 # size with its 71-byte line that a finding names every other place in the change with the same
 # fault.
+# The assistant's cap then rose past Daniel's 8 KB, to 8212, on Daniel's word (T870 Q8), for the
+# line naming its `day` and `zone` skills.
 # A toolkit's duty for a role lives in toolkits/<kit>/roles/<role>.md, which team-worker appends
 # only for a session that loads that toolkit, and a built-in MCP server's in
 # roles/servers/<server>/<role>.md, which it appends only for a session whose MCP config holds that
 # server; no cap here holds either.
-ROLE_CAPS="assistant 8161
+ROLE_CAPS="assistant 8212
 assistant-read 4476
 builder 3882
 ops 5735
@@ -674,6 +676,31 @@ $WORKER_INSTRUCTIONS"
     grep -qF 'Step 4 sends `ASSISTANT STOW` too'
   grep -qF '`team-handoff --retire`' "$skill"
   grep -qF '`team-handoff` moves the team off this machine' "$manual"
+}
+
+@test "the handoff skill posts the release text in #assistant too, in the thread that asked for the restart, read from the records before the release" {
+  local skill=$plugin/skills/handoff/SKILL.md post asking run
+  post=$(grep -E '^6\. \*\*Post the final message\.\*\*' -A4 "$skill")
+  run=$(grep -E '^5\. \*\*Run\.\*\*' -A3 "$skill")
+  grep -qF 'in `#coordinator` word for word' <<<"$post"
+  grep -qF 'Post nothing in `#assistant` yourself' <<<"$post"
+  grep -qF '`team-handoff` has posted the release line there' <<<"$post"
+  # team-handoff posts the line, in the thread step 3 found when it is given one.
+  grep -qF '`team-handoff --thread <id>` with the Discord id of the thread step 3 found' <<<"$run"
+  grep -qF 'posts the release line in `#assistant` (in the thread given, else at the bottom' <<<"$run"
+  # No run records --thread, so a run again is told to name it.
+  grep -qF 'No run records `--thread`, so a run again, below, names the same one.' <<<"$run"
+  # The asking thread is read from the records, never typed from memory, and before the release.
+  asking=$(grep -E '^3\. \*\*Post\.\*\*' -A4 "$skill")
+  grep -qF 'answered or not' <<<"$asking"
+  grep -qF '`team-assistant list --to coordinator --channel`' <<<"$asking"
+  grep -qF 'A thread Daniel names or links in their own message in `#coordinator` wins' <<<"$asking"
+  # A hand-off's thread is taken only when the hand-off is about this request, so an unrelated old thread is not.
+  grep -qF 'only when that hand-off (`team-assistant show H<n>`) is about this restart or handoff' <<<"$asking"
+  grep -qF 'never one typed from memory' <<<"$asking"
+  # The same-machine case and the sops that repeat the post name the second place.
+  grep -qF 'has already posted the release line in `#assistant`' "$REPO_ROOT/sops/portability.md"
+  grep -qF '`#assistant`' <(grep -F 'posts "Released at ..."' "$REPO_ROOT/sops/drills.md")
 }
 
 @test "the resume skill holds the procedure in order: read, catch up on Discord, relaunch, log, post, clean up" {

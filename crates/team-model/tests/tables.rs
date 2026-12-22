@@ -170,7 +170,7 @@ fn the_real_source_has_every_enum_kind_sorted_and_the_machines_team_model_holds(
             "Task lifecycle",
             "Plan",
             "Proposal",
-            "Item (request, attention item, notice, hand-off)",
+            "Item (request, attention item, notice, hand-off, to-do)",
             "Finding",
             "Effect",
             "Word",

@@ -2220,8 +2220,9 @@ replay_records() {
 # The agent attribution lines no commit message may carry, one case-insensitive ERE over whole
 # lines: a Co-Authored-By naming Claude, Anthropic or an anthropic.com address (human co-authors
 # stay), a Claude-Session trailer, and the "Generated with Claude Code" line with or without its
-# emoji and link.
-ATTRIBUTION_RE='^[[:space:]]*(co-authored-by:(.*[^[:alnum:]])?(claude|anthropic)([^[:alnum:]].*)?|claude-session:.*|(🤖[[:space:]]*)?generated with (claude code|\[claude code\])([[:space:]]*\([^)]*\))?\.?)[[:space:]]*$'
+# emoji and link, and the statistics Claude Code adds after it in a pull request's line, "(42%
+# 3-shotted by <model>, 2 memories recalled)", whose model name may hold a parenthesis.
+ATTRIBUTION_RE='^[[:space:]]*(co-authored-by:(.*[^[:alnum:]])?(claude|anthropic)([^[:alnum:]].*)?|claude-session:.*|(🤖[[:space:]]*)?generated with (claude code|\[claude code\])([[:space:]]*\([^)]*\))?([[:space:]]*\([0-9]+% [0-9]+-shotted by .*\))?\.?)[[:space:]]*$'
 
 # Messages are matched as bytes (LC_ALL=C), so one in another encoding is read whole, never as
 # binary; a grep that fails (exit 2) fails the caller.

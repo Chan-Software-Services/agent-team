@@ -69,9 +69,9 @@ named() {
     "door-discord depends on team-model: a door depends on team-api alone"
 }
 
-@test "team-cli depending on team-core is named, with all it may depend on" {
+@test "team-cli depending on teamd is named, with all it may depend on" {
   named cli.json \
-    "team-cli depends on team-core: team-cli depends on team-api, team-guard, team-model, team-platform, team-clock, team-fetch, team-vcs, fetch-sites, harness-claude-code, vcs-github, comment-check and the OS's adapters alone"
+    "team-cli depends on teamd: team-cli depends on team-api, team-guard, team-model, team-core, team-platform, team-clock, team-fetch, team-vcs, fetch-sites, harness-claude-code, vcs-github, comment-check and the OS's adapters alone"
 }
 
 @test "a member that no row names is refused" {

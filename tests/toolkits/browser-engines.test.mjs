@@ -14,7 +14,7 @@
 // steps, Firefox signed in by its own steps and WebKit's Secure cookie line, the blocked navigation,
 // each usage refusal before any browser starts (the browsers path is empty, so a command that went
 // on would say "unavailable"), a selector that matches nothing and a text that never shows, the
-// missing build, the call limit with no browser process left and a SIGINT or SIGTERM, one as the browser starts included, with no browser process or profile left, a redirect off localhost, a stale tile removed, and a typed
+// missing build, the call limit with no browser process left and a SIGINT, SIGHUP or SIGTERM, one as the browser starts included, with no browser process left and nothing left in TMPDIR, a redirect off localhost, a stale tile removed, and a typed
 // text kept out of a failure line.
 // And the skill's side (ticket 02): every engine-tile.mjs line SKILL.md names runs as written through
 // bash with CLAUDE_SKILL_DIR set and its placeholders filled, in each engine; each token figure of
@@ -127,13 +127,14 @@ async function has(t, engine) {
   return false;
 }
 
-// The pids of every process other than this one whose starting environment holds `mark`.
-function carrying(mark) {
+// The pids of every process other than this one whose starting environment holds `mark`, or with
+// `of` "cmdline" whose command line does (ps's line holds both, so macOS needs no `of`).
+function carrying(mark, of = "environ") {
   const own = String(process.pid);
   if (process.platform === "linux") {
     return readdirSync("/proc").filter((name) => /^\d+$/.test(name) && name !== own).filter((pid) => {
       try {
-        return readFileSync(`/proc/${pid}/environ`, "utf8").includes(mark);
+        return readFileSync(`/proc/${pid}/${of}`, "utf8").includes(mark);
       } catch {
         return false; // gone, or another user's
       }
@@ -143,11 +144,11 @@ function carrying(mark) {
     .split("\n").filter((line) => line.includes(mark)).map((line) => line.trim().split(/\s+/)[0]).filter((pid) => pid !== own);
 }
 
-// A call that is sent `signals`, each after `gap` ms: its { status, signal, stderr }, the pids still
-// carrying its mark, and the playwright entries left in the TMPDIR it ran in. The first is sent at
-// `when`: "up", 1 s after the browser's process shows; "spawned", as soon as it shows, the launch
-// still pending; "making", as soon as Playwright has made the browser's profile directory, before
-// the process, the rest then sent once it shows.
+// A call that is sent `signals`, each after `gap` ms, the first `when` it is: "up", a second after
+// the browser's process shows; "spawned", as soon as that process shows, so before its launch has
+// returned; "early", as soon as Playwright has made the browser's profile directory, so as it starts
+// it, and then the rest, each after `gap` ms, once a second marked process shows. Its { status,
+// signal, stderr }, the pids still carrying its mark, and what is left in the TMPDIR it ran in.
 async function signalled(t, engine, signals, gap, when = "up") {
   const mark = `ENGINE_TILE_MARK_${process.pid}_${engine}_signal`;
   const own = tempDir("engine-tile-signal-tmp");
@@ -157,21 +158,35 @@ async function signalled(t, engine, signals, gap, when = "up") {
   let stderr = "";
   child.stderr.setEncoding("utf8").on("data", (chunk) => (stderr += chunk));
   const ended = new Promise((resolve) => child.on("close", (status, signal) => resolve({ status, signal })));
-  const shows = async () => {
-    for (let tries = 0; carrying(mark).length < 2 && child.exitCode === null && tries < 4000; tries++) await sleep(5);
+  // The browser is the marked process started on Playwright's pipe: a launch runs other marked
+  // processes before it, and WebKit's command line names no profile.
+  const browsing = () => {
+    const marked = carrying(mark);
+    return carrying({ firefox: "-juggler-pipe", webkit: "--inspector-pipe" }[engine], "cmdline").some((pid) => marked.includes(pid));
   };
-  if (when === "making") {
-    for (let tries = 0; !readdirSync(own).some((name) => name.startsWith("playwright")) && tries < 20000; tries++) await sleep(1);
+  // Playwright makes the profile in a directory of the command's own, under the call's TMPDIR.
+  const profiled = () => readdirSync(own).some((name) => {
+    try {
+      return readdirSync(join(own, name)).some((entry) => entry.startsWith("playwright"));
+    } catch {
+      return false; // not a directory, or gone
+    }
+  });
+  if (when === "early") {
+    for (let tries = 0; !profiled() && tries < 20000; tries++) await sleep(1);
     child.kill(signals[0]);
-    await shows();
+    for (let tries = 0; carrying(mark).length < 2 && child.exitCode === null && tries < 400; tries++) await sleep(5);
+    for (const signal of signals.slice(1)) {
+      await sleep(gap);
+      child.kill(signal);
+    }
   } else {
-    await shows();
+    for (let tries = 0; !browsing() && child.exitCode === null && tries < 4000; tries++) await sleep(5);
     if (when === "up") await sleep(1000);
-    child.kill(signals[0]);
-  }
-  for (const signal of signals.slice(1)) {
-    await sleep(gap);
-    child.kill(signal);
+    for (const signal of signals) {
+      child.kill(signal);
+      await sleep(gap);
+    }
   }
   const end = await ended;
   let left = carrying(mark);
@@ -179,7 +194,7 @@ async function signalled(t, engine, signals, gap, when = "up") {
     await sleep(100);
     left = carrying(mark);
   }
-  return { ...end, stderr, left, leftovers: readdirSync(own).filter((name) => name.startsWith("playwright")) };
+  return { ...end, stderr, left, leftovers: readdirSync(own) };
 }
 
 const signIn = (password) => [
@@ -358,9 +373,10 @@ describe("engine-tile", () => {
         if (!(await has(t, engine))) return;
         const mark = `ENGINE_TILE_MARK_${process.pid}_${engine}`;
         const file = outFile("limit.png");
-        const answer = await tile(t, engine, "390x844x1", file, ["--goto", url("/never"), "--wait", "never shows"], { ENGINE_TILE_LIMIT_MS: "3000", [mark]: "1" });
+        // Long enough for a loaded machine to start the browser, short of the wait step's own 15 s.
+        const answer = await tile(t, engine, "390x844x1", file, ["--goto", url("/never"), "--wait", "never shows"], { ENGINE_TILE_LIMIT_MS: "10000", [mark]: "1" });
         assert.equal(answer.status, 1);
-        assert.equal(answer.stderr, `engine-tile: ${engine} stopped after 3 s at step 2 (--wait never shows)\n`);
+        assert.equal(answer.stderr, `engine-tile: ${engine} stopped after 10 s at step 2 (--wait never shows)\n`);
         assert.equal(existsSync(file), false);
         let left = carrying(mark);
         for (let tries = 0; left.length && tries < 50; tries++) {
@@ -370,7 +386,7 @@ describe("engine-tile", () => {
         assert.deepEqual(left, []);
       });
 
-      for (const [name, signals, gap] of [["a SIGINT", ["SIGINT"], 0], ["a SIGTERM and a second one 50 ms later", ["SIGTERM", "SIGTERM"], 50]]) {
+      for (const [name, signals, gap] of [["a SIGINT", ["SIGINT"], 0], ["a SIGHUP", ["SIGHUP"], 0], ["a SIGTERM and a second one 50 ms later", ["SIGTERM", "SIGTERM"], 50]]) {
         test(`${name} ends the call with its line, no browser process and no profile left`, async (t) => {
           if (!(await has(t, engine))) return;
           const answer = await signalled(t, engine, signals, gap);
@@ -381,17 +397,24 @@ describe("engine-tile", () => {
         });
       }
 
-      for (const [name, signals, when] of [["a SIGINT as the browser starts", ["SIGINT"], "spawned"], ["a SIGTERM as the browser starts and a second one as it is up", ["SIGTERM", "SIGTERM"], "making"]]) {
-        test(`${name} ends the call with its line and leaves nothing behind`, async (t) => {
-          if (!(await has(t, engine))) return;
-          const answer = await signalled(t, engine, signals, 50, when);
-          assert.equal(answer.signal, null, `ended by ${answer.signal}`);
-          assert.equal(answer.stderr, `engine-tile: ${engine} stopped by ${signals[0]}\n`);
-          assert.equal(answer.status, 1);
-          assert.deepEqual(answer.left, []);
-          assert.deepEqual(answer.leftovers, []);
-        });
-      }
+      test("a SIGINT before the browser's launch has returned ends the call with its line", async (t) => {
+        if (!(await has(t, engine))) return;
+        const answer = await signalled(t, engine, ["SIGINT"], 0, "spawned");
+        assert.equal(answer.stderr, `engine-tile: ${engine} stopped by SIGINT\n`);
+        assert.equal(answer.status, 1, `ended by ${answer.signal}`);
+        assert.deepEqual(answer.left, []);
+        assert.deepEqual(answer.leftovers, []);
+      });
+
+      test("a SIGTERM as the browser starts and a second one as it is up leaves nothing behind", async (t) => {
+        if (!(await has(t, engine))) return;
+        const answer = await signalled(t, engine, ["SIGTERM", "SIGTERM"], 50, "early");
+        assert.equal(answer.signal, null, `ended by ${answer.signal}`);
+        assert.equal(answer.status, 1);
+        assert.equal(answer.stderr, `engine-tile: ${engine} stopped by SIGTERM\n`);
+        assert.deepEqual(answer.left, []);
+        assert.deepEqual(answer.leftovers, []);
+      });
 
       test("a page that redirects off localhost fails the step with the page's address, the other server reached once", async (t) => {
         if (!(await has(t, engine))) return;
@@ -406,10 +429,12 @@ describe("engine-tile", () => {
 
       test("a typed text never reaches a failure line", async (t) => {
         if (!(await has(t, engine))) return;
-        const secret = "hunter2-hunter2-hunter2-hunter2";
-        const answer = await tile(t, engine, "390x844x1", outFile("typed.png"), ["--goto", url("/slow"), "--click", `role=textbox[name="Notes"]`, "--type", secret, "--wait", "never shows"], { ENGINE_TILE_LIMIT_MS: "3000" });
+        // 40 s of typing at /slow's 200 ms a key: the limit falls inside it, however slowly a loaded
+        // machine starts the browser.
+        const secret = "hunter2-".repeat(25);
+        const answer = await tile(t, engine, "390x844x1", outFile("typed.png"), ["--goto", url("/slow"), "--click", `role=textbox[name="Notes"]`, "--type", secret, "--wait", "never shows"], { ENGINE_TILE_LIMIT_MS: "10000" });
         assert.equal(answer.status, 1);
-        assert.equal(answer.stderr, `engine-tile: ${engine} stopped after 3 s at step 3 (--type (${secret.length} characters))\n`);
+        assert.equal(answer.stderr, `engine-tile: ${engine} stopped after 10 s at step 3 (--type (${secret.length} characters))\n`);
         assert.equal(answer.stderr.includes("hunter2"), false);
       });
     });
@@ -530,12 +555,12 @@ describe("the lines of the ui-check skill that name engine-tile.mjs", () => {
 
   // Last in the file: by now every flag the file ran is in `ranFlags`.
   test("the skill names no flag of the command that this file has not run", async (t) => {
+    // Some flags are run only with an engine, so a machine with neither cannot judge.
+    const states = await Promise.all(engines.map((engine) => launchedDriver(engine, { headless: true }).available()));
+    if (!states.some((state) => state.available)) return lacking(t, "no engine is available to run the command's flags");
     const part = skill.match(/^Firefox and WebKit, after[\s\S]*?\n\nInteraction cells/m)?.[0] ?? "";
     const named = new Set([...part.matchAll(/--[a-z]+/g)].map(([flag]) => flag));
     assert.deepEqual([...named].sort(), ["--click", "--engine", "--goto", "--out", "--press", "--type", "--viewport", "--wait"]);
-    // A skipped engine's tests run none of their flags, and one engine's tests run them all.
-    const states = await Promise.all(engines.map((engine) => launchedDriver(engine, { headless: true }).available()));
-    if (!states.some((state) => state.available)) return lacking(t, "no engine is installed");
     for (const flag of named) assert.ok(ranFlags.has(flag), `${flag} is named by the skill and never run by this file`);
   });
 });

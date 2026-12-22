@@ -25,7 +25,9 @@
 // so its request reaches that server; a --goto so redirected then fails with `the page left
 // localhost for <url>`, and no tile is written of a page off localhost), signed in by its own
 // steps when the state needs it, closed before the command ends: on success, failure, the limit
-// and SIGINT or SIGTERM (a second signal ends it at once, the browser killed by the exit).
+// and SIGINT, SIGTERM or SIGHUP (a second signal ends it at once, the browser killed by the exit).
+// What the browser and Playwright keep in TMPDIR, the profile among it, goes in a directory of the
+// call's own there, which the exit removes.
 // Once the usage checks pass, a file already at --out is removed, so a failed rerun leaves no tile
 // of an earlier call. After the last step it waits for document.fonts.ready (10 s) and writes the
 // viewport (never the full page), animations off and the caret hidden.
@@ -44,7 +46,7 @@
 //                                                         http (<names>), and blocked a navigation
 //                                                         off localhost to <url>
 //   engine-tile: <engine> stopped after <s> s at step <n> (<step>)   the whole-call limit, 90 s
-//   engine-tile: <engine> stopped by <SIGINT|SIGTERM>
+//   engine-tile: <engine> stopped by <SIGINT|SIGTERM|SIGHUP>
 //   engine-tile: <engine> step <n> (<step>): the page left localhost for <url>   a redirect off localhost
 //
 // Step limits: --goto 30 s, --click 10 s, --wait 15 s, fonts 10 s. ENGINE_TILE_LIMIT_MS sets the
@@ -54,8 +56,9 @@
 // (toolkits/frontend/proto), imported from the checkout that holds this file, and this command
 // never calls its team-session gate: it drives no host, socket or window of Daniel's. Run
 // servers/install in that checkout first.
-import { readFileSync, rmSync, statSync, writeFileSync, writeSync } from "node:fs";
-import { dirname, resolve } from "node:path";
+import { mkdtempSync, readFileSync, rmSync, statSync, writeFileSync, writeSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { firstLine } from "../../../frontend/proto/first-line.mjs";
 import { checkLocalUrl, isLocalUrl } from "../../../frontend/proto/guards.mjs";
@@ -70,7 +73,7 @@ const screenshotTimeoutMs = 30_000;
 const callLimitMs = 90_000;
 const closeLimitMs = 15_000;
 
-const signals = ["SIGINT", "SIGTERM"];
+const signals = ["SIGINT", "SIGTERM", "SIGHUP"];
 const stepFlags = new Set(["--goto", "--click", "--type", "--press", "--wait"]);
 const onceFlags = new Set(["--engine", "--viewport", "--out"]);
 
@@ -236,6 +239,7 @@ async function main() {
   let browser = null;
   let launching = null;
   let context = null;
+  let scratch = null;
   let current = 0;
   let finishing = false;
   let written = false;
@@ -243,11 +247,13 @@ async function main() {
   const blocked = [];
   // The one write of the call's line, then the exit, whoever gets there first: finish, once the
   // browser is closed, or a second signal that will not wait for it. process.exit runs Playwright's
-  // exit handler, which kills the browser's process group and removes its profile, so an exit is
-  // all a hurried end needs.
+  // exit handler, which kills the browser's process group, and then the one added here, which
+  // removes the call's temporary directory, so an exit is all a hurried end needs.
   const end = (code, text) => {
     if (written) return;
     written = true;
+    // Added last, so it runs after Playwright's own, once the browser is killed.
+    if (scratch) process.on("exit", () => rmSync(scratch, { recursive: true, force: true, maxRetries: 5 }));
     try {
       writeSync(code === 0 ? 1 : 2, `${text}\n`);
     } finally {
@@ -291,9 +297,12 @@ async function main() {
     }
     if (!state.available) return await finish(1, lineFor(`unavailable: ${firstLine(state.reason)}`));
     try {
-      // The command's signal listeners alone end the call: Playwright's would exit by their own
-      // code (130 for SIGINT), with no line.
-      launching = driver.launch({ headless: true, ownSignals: true });
+      // Playwright and the browser make their temporary files under TMPDIR, read at the launch. A
+      // second signal can end the command before Playwright has removed the profile's.
+      scratch = mkdtempSync(join(tmpdir(), "engine-tile-"));
+      process.env.TMPDIR = scratch;
+      // The signals are the command's alone, from before the browser starts.
+      launching = driver.launch({ headless: true, handleSignals: false });
       browser = await launching;
     } catch (error) {
       return await finish(1, lineFor(`unavailable: could not start: ${firstLine(error)}`));

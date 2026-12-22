@@ -73,7 +73,7 @@ The subagent that judges a consult's packet alone, with no tools and no instruct
 ### Items
 
 **Item**:
-Something that waits on someone, of one of four kinds with one lifecycle: a request, an attention item, a notice or a hand-off.
+Something that waits on someone, of one of five kinds with one lifecycle: a request, an attention item, a notice, a hand-off or a to-do.
 
 **Request**:
 An item that waits on Daniel: a question, an approval, a manual step, a pick, a permission request.
@@ -89,6 +89,12 @@ _Avoid_: `Notifier`
 
 **Hand-off**:
 An item between the assistant and the coordinator.
+
+**To-do**:
+An item Daniel keeps for themself on their day list.
+
+**Day list**:
+Daniel's open to-dos of one day in their zone, posted in `#assistant` with its thread.
 
 **The inbox**:
 What waits on Daniel, a view of the open requests, which the API lists as `list_inbox`.
