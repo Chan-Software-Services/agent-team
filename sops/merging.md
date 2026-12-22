@@ -66,7 +66,7 @@ On agent-team with the reviewer App on, the word also carries to a head that hol
 
 So a force-push or a rebase, which drops the word's head from the new one, a merge of a branch other than the base and a new guarded path each end the word.
 On another project, or with the reviewer App off, a commit of the branch's own ends it.
-A head the word does not carry to is refused with each reason, ending "the head moved past Daniel's word with <commit>: ask again".
+A head that holds the word's head but that the word does not carry to is refused with each reason, ending "the head moved past Daniel's word with <commit>: ask again"; one that dropped it is refused with "the head <head7> does not hold <word7>, the head Daniel's word named: ask again".
 When a per-head word does not hold and the default word does not either, a `team-merge` run without `--holds` appends `merge-word-refused` (`word` `carried`) once for the head, on any project and at any head, so every reader then asks for the PR.
 It logs none for a word the ledger already shows voided or deferred, nor after a circuit breaker trip that could not be appended.
 A reason that cannot be told now, such as a failed fetch, is not logged, and when no reason can be told now `team-merge` says to run it again.
@@ -248,7 +248,7 @@ One landing is counted all the same: a queued PR the queue lands with no `team-m
 - A fetch that fails leaves the default word and a carry unable to be told now, and a trip that could not be appended refuses the default word and a carry, saying to run `team-merge` again.
 - Daniel lifts it by giving the default word back for the project or every project (`merge-default-restored`); the standing word is untouched, and the same revert trips nothing again.
 - The waiting list shows "Default merge word off for project <p> since <ts>: the circuit breaker, <revert7> reverted", linking the reverted PR, and `team-snapshot` "Default merge word off for project <p> since <ts>: the circuit breaker (<revert7> reverted <url>, <task>)".
-- A PR the queue landed while no `team-merge` waited still logs `delegation` or `carried`, so the breaker watches it.
+- A PR the queue landed on the standing word or a carried word while no `team-merge` waited still logs `delegation` or `carried`, so the breaker watches it.
 - A revert with no "This reverts commit" line, such as a fix by hand, trips nothing, so Daniel withdraws the default word by hand then.
 
 ## What never merges on any word

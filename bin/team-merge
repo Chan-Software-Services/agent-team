@@ -20,7 +20,8 @@
 # team-merge counts, and each new trip is appended (merge-breaker-tripped, logged under the task of
 # the reverted merge, pushed at once) and said on stderr, under --holds only counted. A trip
 # withdraws the default word for its project as merge-default-withdrawn does, until a
-# merge-default-restored gives it back; the per-head word merges as ever. A fetch that fails leaves
+# merge-default-restored gives it back, and ends every carry of a per-head word there; a per-head
+# word at its own head merges as ever. A fetch that fails leaves
 # the default word untold: "whether a revert of an unattended merge tripped the circuit breaker
 # cannot be told: <why>". A trip that could not be appended refuses the default word too, and says to
 # run team-merge again. Once a merged is logged, the merged PR's own commits are read the same way,
@@ -134,8 +135,8 @@
 #   read back, merge-delegation-withdrawn in its place; the ledger then asks for the PR as it does,
 #   until a new head, a plan-approved or branch-renamed of the task, a merge-delegated or a covering
 #   merge-default-restored ends it; a line
-#   that could not be appended says so ("its refusal was not logged: run team-merge <task> again,
-#   which logs it"), and when every reason of the default word cannot be told now nothing is logged
+#   that could not be appended says so ("its refusal was not logged (<why>): run team-merge <task>
+#   again, which logs it"), and when every reason of the default word cannot be told now nothing is logged
 #   ("whether Daniel's default word holds cannot be told now: run team-merge <task> again once it
 #   can; ask nothing"), a --holds run logging nothing either way;
 #   and every check every merge gets: the PR is open, not a draft, does not conflict, and targets
@@ -364,8 +365,8 @@
 # URL, the approval it merged on ("on the plan you approved," Daniel's message as a link, its guild
 # the one ~/.local/state/agent-team/inbox.json keeps, else #coordinator's channel's, its channel the one the
 # message was read in, with none the message named and a line on stderr saying why; or "on the plan
-# the coordinator approved at <ts>, under your standing merge word <link>", the link built so, with
-# the standing word's channel), the merge commit, and how to revert: the PR page's Revert
+# the coordinator approved at <ts>", followed on the team's own project by ", under your standing
+# merge word <link>", the link built so, with the standing word's channel), the merge commit, and how to revert: the PR page's Revert
 # button, or on the base git revert -m 1 <merge> for a merge, git revert <merge> for a squash, and
 # for a rebase git revert <merge>~<n>..<merge>, the PR's n commits less its merges; with no thread,
 # it posts nothing, saying so on stderr. A post that fails (teamd refuses it on a fenced machine,
@@ -1029,8 +1030,9 @@ unread_proofs() {
 # word's head, when every merge since is of the base, the reviews let it (carry_review_reasons; a
 # caught-up head standing on the review of the head it was made from only while git shows it adds
 # clean merges of the base alone), neither the PR's files at $head (pr_file_reasons) nor the paths
-# it changed at the word's head touch the short list, and the default word is not off for the task;
-# else why it does not joins head_reasons: judge_carry
+# it changed at the word's head touch the short list, the default word is not off for the task and
+# the circuit breaker can be told, and every audit of the proofs the PR carries holds; else why it
+# does not joins head_reasons: judge_carry
 carried=''
 judge_carry() {
   local merge parents parent said reviewed from off line reason rc=0 told=''
