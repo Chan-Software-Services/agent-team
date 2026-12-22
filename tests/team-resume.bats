@@ -1250,6 +1250,18 @@ EVENTS
   [[ ! -e $marker ]]
 }
 
+@test "a resume the heartbeat started leaves a heartbeat disabled under its doctor disabled" {
+  hand_off
+  on_machine laptop run_bin -0 team-timers enable
+  local flag=$laptop/home/.local/state/agent-team/heartbeat-enabled
+  [[ -e $flag ]]
+  sed -i '2i rm -f "$HOME/.local/state/agent-team/heartbeat-enabled"' "$TEAM_DOCTOR"
+
+  on_machine laptop run_bin -0 team-resume --unless-stopped
+  assert_contains "$output" "the heartbeat is disabled, and stays so"
+  [[ ! -e $flag ]]
+}
+
 # The heartbeat starts it from teamd's service, which has no terminal.
 @test "with no terminal and no input, a resume reaches its coordinator start" {
   command -v setsid >/dev/null || skip "no setsid to leave the terminal with"

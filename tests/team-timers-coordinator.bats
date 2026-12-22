@@ -32,6 +32,8 @@ setup() {
   stub_reply uname Linux
   state=$HOME/.local/state/agent-team
   mkdir -p "$state"
+  # The heartbeat is enabled, as on a host whose runs teamd makes.
+  touch "$state/heartbeat-enabled"
   record=$state/coordinator-restart.json
   inbox_discord
   inbox_guild_kept
@@ -59,7 +61,8 @@ desktop_host() {
 # claude over the job list in $jobs, as `claude agents --json --all` prints it: the plain list
 # leaves out the stopped and the processless, stop marks a job stopped and rm removes it. A file of
 # one of these names in $BATS_TEST_TMPDIR makes it misbehave: stop-fails, stop-does-nothing,
-# rm-fails, list-broken, list-breaks-at-stop, stop-ends-run (it kills the heartbeat's run).
+# rm-fails, list-broken, list-breaks-at-stop, list-disables (the list's read runs team-timers
+# disable, as Daniel may while a run is under way), stop-ends-run (it kills the heartbeat's run).
 fake_claude() {
   stub_script claude <<EOF
 jobs=$jobs
@@ -68,6 +71,7 @@ EOF
   cat >>"$STUB_FIXTURES/claude.sh" <<'EOF'
 case ${1:-} in
   agents)
+    [[ ! -e $flags/list-disables ]] || "$CODE_CHECKOUT/bin/team-timers" disable >/dev/null
     [[ ! -e $flags/list-broken ]] || { echo "the daemon does not answer" >&2; exit 1; }
     if [[ " $* " == *" --all "* ]]; then cat "$jobs"
     else jq -c '[.[] | select(.pid != null and .state != "stopped")]' "$jobs"; fi ;;
@@ -181,6 +185,46 @@ changed_jobs() {
   assert_equal "$(started team-resume)" '["--unless-stopped"]'
   assert_equal "$(counted)" "team-resume"
   assert_equal "$(stub_calls claude-coordinator)" ""
+}
+
+@test "a run's health record is on disk before the start it makes, so the start reads none from before the boot" {
+  local before=$((TEAM_BOOT_TIME - 3600)) at_start=$BATS_TEST_TMPDIR/health-at-start.json old
+  old=$(date -u -d "@$before" +%FT%TZ)
+  touch -d "@$before" "$state/last-checkpoint"
+  jq -n --arg at "$old" '{schema: "team-health/1", written: $at, last_checkpoint: $at}' >"$state/health.json"
+  stub_script team-resume <<EOF
+cp "$state/health.json" "$at_start.new" && mv "$at_start.new" "$at_start"
+EOF
+  # A sweep that holds the run until the start has read the record.
+  ln -f "$BATS_RUN_TMPDIR/shared/stub" "$CODE_CHECKOUT/bin/team-sweep"
+  stub_script team-sweep <<EOF
+for ((i = 0; i < 50; i++)); do
+  [[ ! -e $at_start ]] || break
+  command -p sleep 0.1
+done
+echo '[]'
+EOF
+  heartbeat
+  started team-resume >/dev/null
+  local end=$((SECONDS + 30))
+  until [[ -e $at_start ]]; do
+    if ((SECONDS >= end)); then
+      echo "team-resume did not copy the health record" >&2
+      return 1
+    fi
+    command -p sleep 0.1
+  done
+  assert_equal "$(jq -r .last_checkpoint "$at_start")" "$(date -u -r "$state/last-checkpoint" +%FT%TZ)"
+  [[ $(jq -r .last_checkpoint "$at_start") != "$old" ]]
+}
+
+@test "a run whose heartbeat is disabled under way starts and counts nothing" {
+  touch "$BATS_TEST_TMPDIR/list-disables"
+  heartbeat
+  [[ ! -e $state/heartbeat-enabled ]]
+  assert_contains "$said" "the heartbeat is disabled; it starts nothing (team-timers enable)"
+  assert_equal "$(counted)" ""
+  assert_equal "$(stub_calls team-resume)" ""
 }
 
 @test "a live coordinator is recorded and nothing starts, on the first run with no record too" {

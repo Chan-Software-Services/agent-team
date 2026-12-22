@@ -16,7 +16,7 @@
 #   A launchctl bootout of a job stops its running process, so nothing boots that old job out while
 #   a run of it is in progress: disable, enable and run below say how.
 #
-# Usage: team-timers enable | disable | status [--json] | health [--json] | run | watch [--once]
+# Usage: team-timers enable [--keep-disabled] | disable | status [--json] | health [--json] | run | watch [--once]
 #   enable   Runs `teamd service ensure --path`, which installs, rewrites (with this shell's PATH),
 #            starts or restarts teamd, then door-discord, as needed and says which, a line each,
 #            and writes heartbeat-enabled once teamd serves.
@@ -38,7 +38,10 @@
 #            removed, and unloads itself when its run in progress ends" for the old job, or "the
 #            heartbeat is already enabled: ..." when the flag was there, agent-team.caffeinate was
 #            already loaded as defined and no old job was found. Only on the machine that holds the
-#            lease, and only with Daniel's yes.
+#            lease, and only with Daniel's yes. With --keep-disabled (what team-resume
+#            --unless-stopped, the heartbeat's own start, runs) it never writes heartbeat-enabled,
+#            and with the flag absent it stops after teamd's lines, saying "the heartbeat is
+#            disabled, and stays so".
 #   disable  Stops the heartbeat. Nothing installed is fine ("the heartbeat is not installed;
 #            nothing to disable"). It removes heartbeat-enabled, leaving teamd serving and a run in
 #            progress to end on its own, and says "the heartbeat is disabled: teamd keeps serving
@@ -202,8 +205,9 @@
 #              coordinator  On the holder, after the queue step: one read of the live session list
 #                     (claude agents --json, 30 s and killed 10 s later) for a session named
 #                     coordinator and one named assistant, each by its exact name, so a worker whose
-#                     name merely holds the word is none. It logs nothing while each is live, and
-#                     each run with none "coordinator: no session named coordinator is live;
+#                     name merely holds the word is none. On a desktop host it logs nothing while
+#                     each is live; on any host it logs, each run with none, "coordinator: no
+#                     session named coordinator is live;
 #                     claude-coordinator starts one" (or "... named assistant is live;
 #                     claude-assistant starts one"), the health record keeping since when. A list
 #                     that cannot be read is the step failing ("coordinator: failed: cannot read the
@@ -255,8 +259,13 @@
 #                     (<why>); claude rm <id> by hand"), and the next run tries again. The start is
 #                     detached, in a session of its own that holds no lock of the run's, its output
 #                     appended to coordinator-starts.log. claude-coordinator --stop keeps the
-#                     coordinator stopped; team-timers disable stops every start, with the rest of
-#                     the heartbeat.
+#                     coordinator stopped. The sweep is looked at before any start, and the health
+#                     record is written before one is made, so the doctor team-resume runs reads
+#                     this run's record. Once team-timers disable has returned, a run makes no
+#                     start, one already under way included ("coordinator: the heartbeat is
+#                     disabled; it starts nothing (team-timers enable)"); a team-resume started
+#                     before goes on, its coordinator and assistant included, and leaves the
+#                     heartbeat disabled.
 #              alert  On the holder, after that write of the record, so before the janitor's
 #                     steps, and again at the run's end (a run its time limit stopped
 #                     included), never on a run that went offline, was refused its login, is
@@ -650,17 +659,19 @@ SERVICE=agent-team-heartbeat
 HEARTBEAT_LABEL=agent-team.heartbeat
 CAFFEINATE_LABEL=agent-team.caffeinate
 
-usage="usage: team-timers enable | disable | status [--json] | health [--json] | run | watch [--once]"
-command=${1:-} json=0 once=0
+usage="usage: team-timers enable [--keep-disabled] | disable | status [--json] | health [--json] | run | watch [--once]"
+command=${1:-} json=0 once=0 keep_disabled=0
 if [[ $command == @(disable|enable|run) ]] && why=$(assistant_refusal "runs no team-timers $command"); then die "$why"; fi
 case $command in
-  enable | disable | run) [[ $# -eq 1 ]] || usage_error "$usage" ;;
+  disable | run) [[ $# -eq 1 ]] || usage_error "$usage" ;;
+  enable) [[ $# -eq 1 || ($# -eq 2 && $2 == --keep-disabled) ]] || usage_error "$usage" ;;
   status | health) [[ $# -eq 1 || ($# -eq 2 && $2 == --json) ]] || usage_error "$usage" ;;
   watch) [[ $# -eq 1 || ($# -eq 2 && $2 == --once) ]] || usage_error "$usage" ;;
   *) usage_error "$usage" ;;
 esac
 [[ ${2:-} != --json ]] || json=1
 [[ ${2:-} != --once ]] || once=1
+[[ ${2:-} != --keep-disabled ]] || keep_disabled=1
 
 bin=$(dirname "$TEAM_LIB")
 program=$bin/team-timers
@@ -768,12 +779,21 @@ remove_timer() {
   removed_timer=1
 }
 
+# enable --keep-disabled, once teamd is ensured: whether the heartbeat is disabled, which enable then
+# says and leaves so. With the option enable never writes the flag, so one that disable removes
+# stays removed.
+left_disabled() {
+  ((keep_disabled)) && [[ ! -e $enabled_flag ]] || return 1
+  echo "the heartbeat is disabled, and stays so"
+}
+
 enable_systemd() {
   local already=0 removed=''
   teamd_run service ensure --path
   [[ -z $TEAMD_OUT ]] || printf '%s\n' "$TEAMD_OUT"
+  ! left_disabled || return 0
   [[ ! -e $enabled_flag ]] || already=1
-  : >>"$enabled_flag"
+  ((keep_disabled)) || : >>"$enabled_flag"
   remove_timer
   if ((already && !removed_timer)); then
     echo "the heartbeat is already enabled: teamd runs $program run every $INTERVAL minutes"
@@ -824,8 +844,9 @@ enable_launchd() {
   local already=0 changed=0 plist=$agents/$CAFFEINATE_LABEL.plist
   teamd_run service ensure --path
   [[ -z $TEAMD_OUT ]] || printf '%s\n' "$TEAMD_OUT"
+  ! left_disabled || return 0
   [[ ! -e $enabled_flag ]] || already=1
-  : >>"$enabled_flag"
+  ((keep_disabled)) || : >>"$enabled_flag"
   if write_if_changed "$(caffeinate_plist)" "$plist"; then
     ! loaded "$CAFFEINATE_LABEL" || launchctl bootout "$domain/$CAFFEINATE_LABEL"
     launchctl bootstrap "$domain" "$plist"
@@ -846,7 +867,7 @@ enable_launchd() {
 
 disable_systemd() {
   local found=0 removed=''
-  [[ ! -e $enabled_flag ]] || { rm -f "$enabled_flag" && found=1; }
+  [[ ! -e $enabled_flag ]] || { remove_flag && found=1; }
   remove_timer
   if ((!found && !removed_timer)); then
     echo "the heartbeat is not installed; nothing to disable"
@@ -860,7 +881,7 @@ disable_systemd() {
 # it at the next login, then its job; and the old heartbeat job removed without waiting.
 disable_launchd() {
   local found=0 caffeinate=''
-  [[ ! -e $enabled_flag ]] || { rm -f "$enabled_flag" && found=1; }
+  [[ ! -e $enabled_flag ]] || { remove_flag && found=1; }
   [[ ! -f $agents/$CAFFEINATE_LABEL.plist ]] || { rm -f "$agents/$CAFFEINATE_LABEL.plist" && caffeinate=1; }
   ! loaded "$CAFFEINATE_LABEL" || { launchctl bootout "$domain/$CAFFEINATE_LABEL" && caffeinate=1; }
   remove_old_job nowait
@@ -1987,13 +2008,38 @@ keep_restart() {
 
 # Start team-resume or claude-coordinator detached from the run, so it holds neither the run nor
 # its lock, the start counted on disk before it is made: heartbeat_start <script> <args...>
+# It holds a shared lock of the enabled flag over the start, which disable takes alone to remove
+# the flag (remove_flag), so no start is made once disable has returned, by a run already under way
+# either. Fails with nothing counted when the heartbeat is disabled.
 heartbeat_start() {
-  restart_set '.starts += [{at: $at, kind: $kind}]' --arg at "$(date -u +%FT%TZ)" --arg kind "$1"
-  keep_restart || return 1
-  if ! detached "$state/coordinator-starts.log" env -u TEAM_HEARTBEAT_JOB TEAM_HOME="$TEAM_HOME" "$bin/$1" "${@:2}"; then
-    problem coordinator "failed: cannot start $1"
+  local flag_fd
+  if [[ ! -e $enabled_flag ]] || ! exec {flag_fd}<"$enabled_flag" || ! flock -s "$flag_fd" ||
+    [[ ! -e $enabled_flag ]]; then
+    log coordinator "the heartbeat is disabled; it starts nothing (team-timers enable)"
     return 1
   fi
+  restart_set '.starts += [{at: $at, kind: $kind}]' --arg at "$(date -u +%FT%TZ)" --arg kind "$1"
+  if ! keep_restart; then
+    exec {flag_fd}<&-
+    return 1
+  fi
+  # team-resume's doctor reads the health record, so it is this run's before the start.
+  write_record ''
+  if ! detached "$state/coordinator-starts.log" env -u TEAM_HEARTBEAT_JOB TEAM_HOME="$TEAM_HOME" "$bin/$1" "${@:2}"; then
+    problem coordinator "failed: cannot start $1"
+    exec {flag_fd}<&-
+    return 1
+  fi
+  exec {flag_fd}<&-
+}
+
+# Remove the enabled flag, once no start heartbeat_start is making holds it.
+remove_flag() {
+  local flag_fd
+  exec {flag_fd}<"$enabled_flag"
+  flock "$flag_fd"
+  rm -f "$enabled_flag"
+  exec {flag_fd}<&-
 }
 
 # The ids of the jobs in $jobs, of the names given, that are neither stopped nor live.
@@ -2117,12 +2163,13 @@ start_missing() {
 
 # The coordinator step, on the holder after the queue step: one read of the live session list
 # (claude agents --json, FINISHED_CALL_TIMEOUT and killed KILL_SECONDS later) for a session named
-# coordinator and one named assistant, each by its exact name. Logs nothing while each is live,
-# and a problem line each run with none, the health record keeping since when; a list that cannot
-# be read is the step failing with that reason, concluding nothing about either. Never fails the
-# run. On a headless host the list is --all's, live is judged_jobs', and a coordinator that is
-# missing is started (start_missing); on any other it starts no session, since that launches one in
-# bypass mode, which is Daniel's to decide.
+# coordinator and one named assistant, each by its exact name. On a desktop host it logs nothing
+# while each is live; on any host it logs a problem line each run with none, the health record
+# keeping since when; a list that cannot be read is the step failing with that reason, concluding
+# nothing about either. Then the look at the sweep (sweep_findings). Never fails the run. On a
+# headless host the list is --all's, live is judged_jobs', and a coordinator that is missing is
+# started after that look (start_missing); on any other it starts no session, since that launches
+# one in bypass mode, which is Daniel's to decide.
 coordinator_step() {
   local all=() why sessions list_why name live jobs boot restart restart_record=$state/coordinator-restart.json
   ! host_headless || all=(--all)
@@ -2147,12 +2194,12 @@ coordinator_step() {
       problem coordinator "no session named $name is live; claude-$name starts one"
     fi
   done
+  sweep_findings
   if ((${#all[@]})); then
     restart=$(read_restart)
     start_missing
     keep_restart || true
   fi
-  sweep_findings
 }
 
 # The coordinator step's look at the sweep: team-sweep --json (COORDINATOR_SWEEP_TIMEOUT, killed

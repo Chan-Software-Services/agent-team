@@ -60,7 +60,8 @@
 #   7. config       team-config apply: the team's Claude config and each project's auto memory.
 #   8. lease        team lease take; with --steal, team lease take --steal on a lease another
 #                   machine holds, which asks for the holder's name typed on this terminal.
-#   9. heartbeat    team-timers enable.
+#   9. heartbeat    team-timers enable; with --unless-stopped, enable --keep-disabled, so a heartbeat
+#                   disabled since the run that started this resume stays disabled.
 #  10. worktrees    team-open --task T<n> --resume <project> for each open worktree of each open
 #                   task, its task worktrees first, then each ticket worktree with --ticket NN
 #                   (made from wip/<project>/T<n>--NN, team-open's header says how), one line
@@ -359,8 +360,8 @@ main() {
   echo "lease: $out"
   lease=$(read_lease)
 
-  # 9. The heartbeat.
-  out=$(team team-timers enable 2>"$err") || die "heartbeat: $(first_error); run team-resume again"
+  # 9. The heartbeat. Its own resume (--unless-stopped) leaves one disabled since disabled.
+  out=$(team team-timers enable ${unless_stopped[0]:+--keep-disabled} 2>"$err") || die "heartbeat: $(first_error); run team-resume again"
   echo "heartbeat: $out"
 
   # 10. Each open task's worktrees, made here.

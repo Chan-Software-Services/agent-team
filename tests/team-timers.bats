@@ -2816,7 +2816,7 @@ EOF2
     "watch --json" "watch --once --once"; do
     # shellcheck disable=SC2086 # each case is its words
     run_bin -2 --separate-stderr team-timers $args
-    assert_equal "$stderr" "team-timers: usage: team-timers enable | disable | status [--json] | health [--json] | run | watch [--once]"
+    assert_equal "$stderr" "team-timers: usage: team-timers enable [--keep-disabled] | disable | status [--json] | health [--json] | run | watch [--once]"
   done
 }
 
