@@ -143,6 +143,9 @@ A held lease this machine has itself watched go unrenewed for longer than its TT
 **Lease handoff**:
 Moving the team from one machine to another.
 
+**Headless host**:
+A Linux host that starts no graphical login, reached over SSH, such as the VPS; its user lingers, and its heartbeat starts a missing coordinator.
+
 **Principal**:
 Who calls the API: Daniel through a door, Daniel's user at the command line, a session, a door, or `teamd` itself.
 
