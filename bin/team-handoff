@@ -9,10 +9,10 @@
 #   1. lease       This machine holds the lease, confirmed against origin (team lease check), or
 #                  exit 1 (75 when the lease is unconfirmed: GitHub unreachable, no teamd serving)
 #                  with nothing changed. A handoff whose release is recorded (step 7) goes on to
-#                  steps 8 and 9, reading that release from this machine's own lease record
-#                  (~/.local/state/agent-team/lease.json, which teamd writes) and asking no teamd,
-#                  which it has stopped or is about to; one interrupted before that record was made
-#                  reads it through teamd. --check is this step alone.
+#                  steps 8 and 9, this step reading that release from this machine's own lease
+#                  record (~/.local/state/agent-team/lease.json, which teamd writes) with no
+#                  teamd, which the handoff has stopped or is about to; one interrupted before
+#                  that record was made reads it through teamd. --check is this step alone.
 #   2. stow        team-stow --all --cause handoff --down, its lines passed through: each open
 #                  task's branches checked against origin's before any of its sessions stops (a
 #                  diverged one refuses that task, its workers left running), its sessions
@@ -50,7 +50,10 @@
 #                  ledger takes none once the lease is released; the handoff's progress records a
 #                  post that succeeded, so a run again after it posts it no second time. A post
 #                  that fails is said ("team-handoff: assistant post: <why>; the handoff goes
-#                  on") and tried again by a run again.
+#                  on"). A run again tries it only through a teamd that is serving, and starts
+#                  none: with teamd stopped, as this step leaves it, the post fails again, and the
+#                  line is in step 9's message, for #coordinator. No run records --thread, so a
+#                  run again names the same one.
 #                  Then teamd service stop, "teamd: <its line>": teamd, which the release goes through,
 #                  stopped once the lease is released and checked stopped, so the next boot, or
 #                  team-resume, starts it on the current binary; on every run that gets here. One
@@ -217,7 +220,7 @@ recorded_release() {
 }
 
 # 1. The lease: held here, or released by this very handoff. Past its recorded release the handoff
-# has stopped teamd, or is about to, so a run again asks it nothing.
+# has stopped teamd, or is about to, so this step asks it nothing.
 held_rc=0 held_why=''
 if lease=$(recorded_release); then
   held_rc=1

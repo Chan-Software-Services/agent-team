@@ -561,6 +561,23 @@ team-handoff: stow: T1 is not stowed, as team-stow says; fix what it names, then
   assert_contains "$(discord_posts)" "for a restart here. After the restart, run \`team-resume\` here."
 }
 
+# --thread is this run's alone, kept in no record: after a run interrupted before the post, the line
+# goes where the run again's own --thread says.
+thread_after_interrupt() { # <channel the line goes to> <the run again's args>...
+  TEAM_HANDOFF_STOP_AFTER=6 run_bin -1 --separate-stderr team-handoff --thread 1577000000000000042
+  assert_equal "$(discord_posts)" ""
+  run_bin -0 --separate-stderr team-handoff "${@:2}"
+  assert_equal "$(discord_posts | cut -d' ' -f1)" "$1"
+}
+
+@test "a run again that names the same --thread posts the line there" {
+  thread_after_interrupt 1577000000000000042 --thread 1577000000000000042
+}
+
+@test "a run again without --thread posts the line in the channel" {
+  thread_after_interrupt "$ASSISTANT_CHANNEL"
+}
+
 @test "--thread takes digits and only a run that releases" {
   run_bin -2 --separate-stderr team-handoff --thread abc
   assert_equal "$stderr" "team-handoff: usage: team-handoff [--here] [--json] [--thread <id>] | --check | --retire"
@@ -570,7 +587,7 @@ team-handoff: stow: T1 is not stowed, as team-stow says; fix what it names, then
   assert_equal "$(discord_posts)" ""
 }
 
-@test "a post Discord refuses is said in one line, and the handoff goes on and a run again tries it once more" {
+@test "a post Discord refuses is said in one line and the handoff goes on; with teamd stopped, a run again posts nothing" {
   printf '%s\n' '{"status": 403, "body": {"message": "Missing Access", "code": 50001}}' \
     >"$DISCORD_STUB_DIR/answer-POST-channels_${ASSISTANT_CHANNEL}_messages.json"
   run_bin -0 --separate-stderr team-handoff
@@ -581,11 +598,14 @@ team-handoff: stow: T1 is not stowed, as team-stow says; fix what it names, then
   assert_equal "$(lease_json | jq -r .state)" released
   assert_equal "$(teamd_unit)" inactive
 
-  run_bin -0 --separate-stderr team-handoff
-  # The stub logs the refused call and then the posted one.
-  assert_equal "$(discord_posts | wc -l)" 2
-  assert_equal "$(discord_posts | cut -d' ' -f1 | sort -u)" "$ASSISTANT_CHANNEL"
-  assert_equal "$(jq -r .posted "$state/handoff.json")" true
+  # As the machine runs it: the handoff stopped teamd, and the binary itself starts none.
+  rm -f "$DISCORD_STUB_DIR/answer-POST-channels_${ASSISTANT_CHANNEL}_messages.json"
+  teamd_test_stop
+  TEAM_CLI=$TEAM_CLI_FOR_TESTS run_bin -0 --separate-stderr team-handoff
+  assert_equal "$stderr" "team-handoff: assistant post: teamd is not running for $TEAM_HOME: teamd service start, or team-timers enable to install it; the handoff goes on"
+  [[ ${lines[-3]} == "Released at "* ]]
+  assert_equal "$(discord_posts | wc -l)" 1
+  assert_equal "$(jq -r .posted "$state/handoff.json")" false
 }
 
 @test "a run again after the line was posted posts it no second time" {

@@ -686,6 +686,8 @@ $WORKER_INSTRUCTIONS"
   # team-handoff posts the line, in the thread step 3 found when it is given one.
   grep -qF '`team-handoff --thread <id>` with the Discord id of the thread step 3 found' <<<"$run"
   grep -qF 'posts the release line in `#assistant` (in the thread given, else at the bottom' <<<"$run"
+  # No run records --thread, so a run again is told to name it.
+  grep -qF 'No run records `--thread`, so a run again, below, names the same one.' <<<"$run"
   # The asking thread is read from the records, never typed from memory, and before the release.
   asking=$(grep -E '^3\. \*\*Post\.\*\*' -A4 "$skill")
   grep -qF 'answered or not' <<<"$asking"
