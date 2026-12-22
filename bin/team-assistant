@@ -6,7 +6,7 @@
 # Usage: team-assistant send <kind> --file <body> [--task T<n>] [--daniel <message id> --channel <channel id>] [--report <path>]
 #        team-assistant show H<n>
 #        team-assistant answer H<n> --file <text> [--task T<n>]
-#        team-assistant list [--open] [--to assistant|coordinator] [--json]
+#        team-assistant list [--open] [--to assistant|coordinator] [--json | --channel]
 #        team-assistant thread <title> [--from <message id>]
 #        team-assistant thread --close <thread id>
 # Run by the assistant (AGENT_TEAM_ROLE=assistant) and the coordinator (coordinator, or none set:
@@ -67,7 +67,10 @@
 # list prints one line per hand-off in number order, "H<n> <kind> <from>-><to> <sent> <open|answered>",
 # --open only those not answered, --to only those to that session; --json prints them as one list
 # of {id, kind, from, to, sent, answered (its time, or null), task (the answer's, else the
-# send's, or null)}. It reads handoffs.jsonl alone and never writes.
+# send's, or null)}; --channel prints instead the daniel_channel of the latest of those chosen that
+# names one, answered or not (the channel or thread Daniel was talking in), or nothing when none
+# does, for the handoff skill's find of the thread that asked for a restart. It reads
+# handoffs.jsonl alone and never writes.
 #
 # thread, the assistant's alone, opens a public thread under #assistant, or from Daniel's message
 # <message id> there, named <title> cut at 100 characters, through team conversation open
@@ -102,7 +105,7 @@ source "$(dirname "${BASH_SOURCE[0]}")/lib/team.sh" "$@"
 # shellcheck source=bin/lib/threads.sh
 source "$TEAM_LIB/threads.sh"
 
-USAGE="usage: team-assistant send <kind> --file <body> [--task T<n>] [--daniel <message id> --channel <channel id>] [--report <path>] | show H<n> | answer H<n> --file <text> [--task T<n>] | list [--open] [--to assistant|coordinator] [--json] | thread <title> [--from <message id>] | thread --close <thread id>"
+USAGE="usage: team-assistant send <kind> --file <body> [--task T<n>] [--daniel <message id> --channel <channel id>] [--report <path>] | show H<n> | answer H<n> --file <text> [--task T<n>] | list [--open] [--to assistant|coordinator] [--json | --channel] | thread <title> [--from <message id>] | thread --close <thread id>"
 rel_dir=assistant/handoffs
 log_rel=assistant/handoffs.jsonl
 log=$TEAM_HOME/$log_rel
@@ -455,11 +458,12 @@ case $command in
     ;;
 
   list)
-    open='' to='' json=''
+    open='' to='' json='' channel=''
     while (($#)); do
       case $1 in
         --open) open=1 ;;
-        --json) json=1 ;;
+        --json) [[ -z $channel ]] || usage_error "$USAGE"; json=1 ;;
+        --channel) [[ -z $json ]] || usage_error "$USAGE"; channel=1 ;;
         --to)
           (($# > 1)) && [[ $2 =~ ^(assistant|coordinator)$ ]] || usage_error "$USAGE"
           to=$2
@@ -471,7 +475,9 @@ case $command in
     done
     chosen=$(handoffs_json | jq -c --arg open "$open" --arg to "$to" \
       'map(select(($open == "" or .answered == null) and ($to == "" or .to == $to)))')
-    if [[ -n $json ]]; then
+    if [[ -n $channel ]]; then
+      jq -r 'map(select(.daniel_channel != null)) | last | .daniel_channel // empty' <<<"$chosen"
+    elif [[ -n $json ]]; then
       jq -c 'map({id, kind, from, to, sent, answered, task})' <<<"$chosen"
     else
       list_lines <<<"$chosen"

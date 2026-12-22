@@ -292,6 +292,8 @@ fn post_to_t1(served: &Served) -> PostRequest {
         attach: Vec::new(),
         retract: None,
         call: None,
+        thread: None,
+        release: false,
     }
 }
 
