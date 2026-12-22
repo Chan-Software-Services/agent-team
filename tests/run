@@ -137,29 +137,39 @@
 # took about 30 seconds on home-pc when measured on 2026-12-02 (six crates then), far under the bar;
 # once it passes 5 minutes or 4 GiB of peak memory on home-pc, the task that sees it puts it under
 # team-heavy. With --changed, it runs only when a Rust path changed since <base> (the paths bats
-# --changed starts from): Cargo.toml, Cargo.lock, clippy.toml, deny.toml, rust-toolchain.toml,
-# .config/nextest.toml, comment-check.toml, comment-check-baseline.json, tests/run,
-# tests/crate-rules, tests/rust-tree-rules, its list tests/rust-tree-exceptions, tests/rust-reads,
-# .github/workflows/ci.yml, .github/workflows/rust-macos.yml, bin/lib/ledger-contract.json,
-# bin/lib/lifecycle.json, CONTEXT.md, templates/proof.md (which team-model's proof test reads),
-# docs/rust-core.md and anything under docs/adr/ (which team-model's doc and rules tests read),
-# bin/lib/upcast.jq and bin/lib/repo-moves.json (which crates generate or embed, so a hand edit runs
-# the drift tests), bin/lib/fence_rules.py (whose classes a test of team-guard holds to its own) and
-# bin/lib/command_text.py (which it imports), bin/lib/tools.lock (which pins comment-check),
-# bin/lib/time.jq (which team-model's lifecycle test reads), bin/lib/ledger.jq and
-# bin/lib/stall-limits.json (which a jq -L bin/lib of team-core's tests includes), bin/lib/team.sh
-# and the four libraries it always sources, platform.sh, github-login.sh, temp-files.sh and teamd.sh
-# (which bin/team-tickets, run by team-core's report tests, sources), bin/team-tickets (which those
-# tests run), bin/team-timers (which teamd runs), bin/team-level, bin/lib/content-scan,
-# bin/lib/discord-channels, bin/lib/inbox-rules, bin/lib/post-checks and bin/lib/worker-login (which
-# teamd and door-discord run or read at run time from their code checkout; bin/team is not listed,
-# since only a bare "bin/team" literal reads it), tests/fixtures/ledger-2026-10-23.jsonl, anything
-# under tests/fixtures/ledger-shapes/ or tests/fixtures/reports/builder/ (which crates' tests read),
-# servers/ (which fetch-sites and team-cli mount), or anything under crates/,
-# tests/fixtures/comment-check/ (which comment-check's tests read), tests/fixtures/fold/ (whose
-# ledger crates' tests embed), tests/fixtures/rust-deny/, toolkits/rust/ or
-# tests/toolkits/fixtures/rust-crate/, printing them first, and otherwise prints "rust: no Rust path
-# changed, nothing to check" and passes; --list prints those paths, one per line, and runs nothing.
+# --changed starts from), printing those paths first, and otherwise prints "rust: no Rust path
+# changed, nothing to check" and passes; --list prints them, one per line, and runs nothing. The
+# Rust paths, each group with why it is one:
+# - Cargo.toml, Cargo.lock, clippy.toml, deny.toml, rust-toolchain.toml, .config/nextest.toml,
+#   comment-check.toml, comment-check-baseline.json and bin/lib/tools.lock (which pins
+#   comment-check): the settings of the check's tools;
+# - tests/run, tests/crate-rules, tests/rust-tree-rules, its list tests/rust-tree-exceptions and
+#   tests/rust-reads, the check's own code; .github/workflows/ci.yml and
+#   .github/workflows/rust-macos.yml, which run it; and tests/fixtures/rust-deny/, which its policy
+#   step refuses;
+# - anything under crates/, the workspace itself;
+# - bin/lib/ledger-contract.json, bin/lib/lifecycle.json, bin/lib/upcast.jq and
+#   bin/lib/repo-moves.json, which crates generate or embed, so a hand edit runs the drift tests;
+# - CONTEXT.md, docs/rust-core.md and anything under docs/adr/, which team-model's doc and rules
+#   tests read, and templates/proof.md, which team-model's proof test reads;
+# - bin/lib/fence_rules.py, whose classes a test of team-guard holds to its own, and
+#   bin/lib/command_text.py, which it imports;
+# - bin/lib/time.jq, which team-model's lifecycle test reads, and bin/lib/ledger.jq and
+#   bin/lib/stall-limits.json, which a jq -L bin/lib of team-core's tests includes;
+# - bin/team-tickets, which team-core's report tests run, and what it sources: bin/lib/team.sh and
+#   the four libraries that always sources, platform.sh, github-login.sh, temp-files.sh and
+#   teamd.sh;
+# - bin/team-timers, bin/team-level, bin/lib/content-scan, bin/lib/discord-channels,
+#   bin/lib/inbox-rules, bin/lib/post-checks, bin/lib/worker-login, bin/lib/review-app and
+#   bin/lib/review-app-repos, which the crates run or read at run time from their code checkout
+#   (bin/team is not listed, since only a bare "bin/team" literal reads it);
+# - tests/fixtures/ledger-2026-10-23.jsonl, tests/fixtures/ledger-shapes/,
+#   tests/fixtures/reports/builder/, tests/fixtures/comment-check/ and tests/fixtures/fold/, which
+#   crates' tests read or embed;
+# - servers/, which fetch-sites and team-cli mount;
+# - toolkits/rust/ and tests/toolkits/fixtures/rust-crate/, the Rust toolkit and its fixture crate,
+#   and every toolkit's .mcp.json, SKILL.md and agents/ files, which team-model's toolkit test
+#   reads.
 # After the bats, it names each file that took over 1.5 times and 60 seconds more than its seconds
 # in the timings for this platform, as a warning annotation under GitHub Actions, advising to find
 # what slowed it. TESTS_TIMINGS names the timings file it and tests/shards read (default
@@ -590,7 +600,7 @@ run_shellcheck() {
 }
 
 # The Rust paths (see the header), as an extended regular expression on a path from the root.
-rust_paths='^(Cargo\.toml|Cargo\.lock|clippy\.toml|deny\.toml|CONTEXT\.md|templates/proof\.md|docs/(rust-core\.md|adr/.+)|rust-toolchain\.toml|\.config/nextest\.toml|comment-check(\.toml|-baseline\.json)|tests/(run|crate-rules|rust-reads|rust-tree-(rules|exceptions))|\.github/workflows/(ci|rust-macos)\.yml|bin/team-(level|tickets|timers)|bin/lib/((ledger-contract|lifecycle|repo-moves|stall-limits)\.json|(ledger|time|upcast)\.jq|(command_text|fence_rules)\.py|(github-login|platform|team|teamd|temp-files)\.sh|tools\.lock|content-scan|discord-channels|inbox-rules|post-checks|worker-login)|tests/fixtures/ledger-(2026-10-23\.jsonl|shapes/.+)|(crates|servers|tests/fixtures/(comment-check|fold|reports/builder|rust-deny)|toolkits/rust|tests/toolkits/fixtures/rust-crate)/.+)$'
+rust_paths='^(Cargo\.toml|Cargo\.lock|clippy\.toml|deny\.toml|CONTEXT\.md|templates/proof\.md|docs/(rust-core\.md|adr/.+)|rust-toolchain\.toml|\.config/nextest\.toml|comment-check(\.toml|-baseline\.json)|tests/(run|crate-rules|rust-reads|rust-tree-(rules|exceptions))|\.github/workflows/(ci|rust-macos)\.yml|bin/team-(level|tickets|timers)|bin/lib/((ledger-contract|lifecycle|repo-moves|stall-limits)\.json|(ledger|time|upcast)\.jq|(command_text|fence_rules)\.py|(github-login|platform|team|teamd|temp-files)\.sh|tools\.lock|content-scan|discord-channels|inbox-rules|post-checks|review-app|review-app-repos|worker-login)|toolkits/.+/(\.mcp\.json|SKILL\.md|agents/.+)|tests/fixtures/ledger-(2026-10-23\.jsonl|shapes/.+)|(crates|servers|tests/fixtures/(comment-check|fold|reports/builder|rust-deny)|toolkits/rust|tests/toolkits/fixtures/rust-crate)/.+)$'
 
 # The changed Rust paths, one per line, sorted (see the header).
 changed_rust_paths() {

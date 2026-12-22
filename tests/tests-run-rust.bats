@@ -412,6 +412,39 @@ rust: cargo fmt --all --check"
 rust: cargo fmt --all --check"
 }
 
+# vcs-github reads both files of the reviewer App from the code checkout it is handed, and teamd's
+# intake test links the real bin/lib/review-app-repos into the one it serves.
+@test "tests/run rust --changed runs the steps on a change to bin/lib/review-app or bin/lib/review-app-repos alone" {
+  local copy=$BATS_TEST_TMPDIR/copy name
+  rust_checkout "$copy"
+  # The copied bin/ has neither file (copy_bin turns the App off), so each is a new one, committed
+  # into the base before the next.
+  for name in review-app review-app-repos; do
+    echo '# changed' >"$copy/bin/lib/$name"
+    run -0 --separate-stderr "$copy/tests/run" rust --changed base
+    assert_contains "$output" "rust --changed base: 1 Rust path changed
+  bin/lib/$name
+rust: cargo fmt --all --check"
+    git -C "${copy:?}" add -A
+    git -C "${copy:?}" commit -qm "add $name"
+    git -C "${copy:?}" tag -f base >/dev/null
+  done
+}
+
+# team-model's toolkit test reads each toolkit's .mcp.json, SKILL.md and agents/ files, which
+# tests/rust-reads cannot see behind its read of the directory.
+@test "tests/run rust --changed takes a toolkit's MCP servers, skills and agents as Rust paths, and no other file of it" {
+  local copy=$BATS_TEST_TMPDIR/copy path
+  rust_checkout "$copy"
+  for path in toolkits/other/.mcp.json toolkits/other/skills/one/SKILL.md toolkits/other/agents/two.md \
+    toolkits/other/README.md toolkits/other/lib/cli.mjs; do
+    mkdir -p "$copy/${path%/*}"
+    echo x >"$copy/$path"
+  done
+  run -0 --separate-stderr "$copy/tests/run" rust --changed base --list
+  assert_equal "$output" $'toolkits/other/.mcp.json\ntoolkits/other/agents/two.md\ntoolkits/other/skills/one/SKILL.md'
+}
+
 # team-core's and teamd's tests embed the fold fixture, so a change to it alone can break them.
 @test "tests/run rust --changed runs the steps on a change to the fold fixture alone" {
   local copy=$BATS_TEST_TMPDIR/copy
