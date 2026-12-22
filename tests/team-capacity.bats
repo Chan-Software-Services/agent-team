@@ -1799,19 +1799,25 @@ EOF
 
 @test "load: full since the earliest of the latest readings that are each full, at most 15 minutes apart and from now" {
   load_file '0 24.00 0 1/200 4242'
-  # since <expected minutes ago, or null>
+  # since <the line of the reading expected, or null> [<its line when the file holds one stamped
+  # ahead first>]
   since() {
-    local at=null
-    [[ $1 == null ]] || at=$(jq -s ".[$1].at" "$STATE_DIR/readings.jsonl")
+    local at=null line=${2:-$1}
+    [[ $line == null ]] || at=$(jq -s ".[$line].at" "$STATE_DIR/readings.jsonl")
     run_bin -0 team-capacity load --json
     assert_equal "$(jq -c .since <<<"$output")" "$at"
   }
   since null
   # All full: the oldest. A reading is judged at today's figure and its own cores.
   loaded_reading 30 24
-  loaded_reading 20 24
-  loaded_reading 5 12 8
+  loaded_reading 20 12 8
+  loaded_reading 5 24
   since 0
+  # Today's figure, not the default: at 2 per core the reading of 1.5 per core breaks the run.
+  mkdir -p "$HOME/.config/agent-team"
+  echo '{"load_per_core": 2}' >"$HOME/.config/agent-team/capacity.json"
+  since 2
+  rm "$HOME/.config/agent-team/capacity.json"
   # One under the figure starts the run again.
   rm "$STATE_DIR/readings.jsonl"
   loaded_reading 30 24
@@ -1836,6 +1842,13 @@ EOF
   loaded_reading 10 null
   loaded_reading 5 24
   since 3
+  # A reading stamped over 60 seconds ahead of the clock (put back since) is stale: it neither
+  # starts the run nor breaks it. One within those 60 seconds counts.
+  rm "$STATE_DIR/readings.jsonl"
+  loaded_reading -180 24
+  loaded_reading 10 24
+  loaded_reading -0.5 24
+  since 0 1
   # Not full now: no time, whatever the readings say.
   load_file '0 6.00 0 1/200 4242'
   run_bin -0 team-capacity load --json
@@ -1869,13 +1882,16 @@ EOF
 
 @test "status carries the load: cpu_load in its JSON, and its cpu line after the first" {
   cp "$BATS_TEST_DIRNAME/fixtures/projects.toml" "$TEAM_HOME/projects.toml"
-  busy_reading
+  busy_reading '.load = {five: 24, cpus: 12}'
   load_file '0 24.00 0 1/200 4242'
+  local at
+  at=$(jq -r .at "$STATE_DIR/readings.jsonl")
   run_bin -0 team-capacity status --stored
-  assert_equal "${lines[1]}" "cpu: the machine's cores are full: load 24 on 12 cores over 5 minutes, 2 per core, and new work waits at 1.5 or more"
+  assert_equal "${lines[1]}" "cpu: the machine's cores are full since $(date -d "$at" +%H:%M): load 24 on 12 cores over 5 minutes, 2 per core, and new work waits at 1.5 or more"
   assert_contains "${lines[2]}" "  T7: "
   run_bin -0 team-capacity status --stored --json
-  assert_equal "$(jq -c '.cpu_load | [.load, .cpus, .per_core, .figure, .full, .error]' <<<"$output")" '[24,12,2,1.5,true,null]'
+  assert_equal "$(jq -c '.cpu_load | [.load, .cpus, .per_core, .figure, .full, .since, .error]' <<<"$output")" \
+    "[24,12,2,1.5,true,\"$at\",null]"
 }
 
 @test "check --holding warns when the newest reading is over 15 minutes old, naming the heartbeat's log or its enable" {

@@ -113,14 +113,15 @@
 #          reason on stderr, exit 1, with nothing written: a command below that fails or prints
 #          what it cannot read is named. The machine's part (bin/lib/reading.sh) is {at (UTC,
 #          YYYY-MM-DDTHH:MM:SSZ), os, docker (whether Docker answered), load: {five, cpus}, the
-#          5-minute load average and the machine's cores (null when either cannot be read, the
-#          reading still going in), memory: {total, available, team, team_swap, others} in bytes,
-#          cpu: {cpus, seconds (since the snapshot), team, others} in cores busy, or null when the
-#          CPU was not read}. The load: the second number of /proc/loadavg on Linux, and of what
-#          LC_ALL=C sysctl -n vm.loadavg prints on macOS. The cores, here and wherever the
-#          machine's cores size a budget, are nproc --all's, never nproc's, which follows the
-#          cgroup's CPU quota. The memory: on Linux /proc/meminfo's
-#          MemTotal and MemAvailable; on macOS sysctl -n hw.memsize, and vm_stat's free,
+#          5-minute load average and the machine's cores (null when the load cannot be read, the
+#          reading still going in; with no count of the cores there is no reading), memory: {total,
+#          available, team, team_swap, others} in bytes, cpu: {cpus, seconds (since the snapshot),
+#          team, others} in cores busy, or null when the CPU was not read}. The load: the second
+#          number of /proc/loadavg on Linux, and of what LC_ALL=C sysctl -n vm.loadavg prints on
+#          macOS. The cores, here and wherever the machine's cores size a budget (but jobs, which
+#          asks how many processes to run), are nproc --all's, never nproc's, which follows the
+#          cgroup's CPU quota. The memory: on Linux /proc/meminfo's MemTotal and MemAvailable; on
+#          macOS sysctl -n hw.memsize, and vm_stat's free,
 #          inactive, speculative and purgeable pages times its page size. The processes are ps
 #          -A -o pid=,ppid=,rss=,time= with each one's working directory, from /proc/<pid>/cwd
 #          on Linux and one lsof -a -d cwd -Fpn on macOS (none when it cannot be read, another
@@ -210,13 +211,14 @@
 #          1.5 or more" (the time in Daniel's zone, left out with none), or, with the load unread,
 #          "the load average could not be read (<reason>), so memory alone decides". With --json
 #          the object {load, cpus, per_core (both at two decimals at most; null when unread),
-#          figure, full (false when unread), since (the time of the earliest reading of the
-#          unbroken run of latest readings that are each full at today's figure, each at most 15
-#          minutes after the one before and the newest at most 15 minutes old; null with none, or
-#          when not full now), error (the reason, else null), says}.
+#          figure, full (false when unread), since (the time of the earliest reading of the unbroken
+#          run of latest readings that are each full at today's figure, each at most 15 minutes
+#          after the one before and the newest at most 15 minutes old, one stamped over 60 seconds
+#          ahead of the clock left out; null with none, or when not full now), error (the reason,
+#          else null), says}.
 # status   The newest reading: a line with what other programs and the team use, then "cpu: " and
-#          load's line, then one per task
-#          with its use, its sessions and its stacks, and the gate while it runs a pipeline; then
+#          load's line, then one per task with its use, its sessions and its stacks, and the gate
+#          while it runs a pipeline; then
 #          the quota line, from team-quota status --json (Claude Code's reading of the plan's
 #          limits, the account's): "quota: week <n>% (resets <ddd HH:MM>), 5h <n>%, read <n> min
 #          ago", the week's reset as team-quota words it, "(reset at <ddd HH:MM>, since this

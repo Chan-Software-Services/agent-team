@@ -473,10 +473,11 @@ def cores_full($load; $cpus; $figure): $load / $cpus >= $figure - 1e-9;
 # earliest reading of the unbroken run of latest readings (<readings>, oldest first) whose load is
 # at or above it on that reading's cores, each at most 15 minutes before the one after it and the
 # newest at most 15 minutes before <now> (seconds), so time nobody read is never counted; null
-# when there is none. A reading with no load is not full.
+# when there is none. A reading with no load is not full. One stamped over 60 seconds ahead of
+# <now> (the clock put back since) is stale, as take_reading says, and left out.
 def load_full_since($figure; $readings; $now):
   def full: try cores_full(.load.five; .load.cpus; $figure) catch false;
-  ($readings | reverse) as $newest_first
+  ([$readings[] | select((.at | fromdateiso8601) <= $now + 60)] | reverse) as $newest_first
   | (first(range(0; $newest_first | length) as $i
        | (if $i == 0 then $now else $newest_first[$i - 1].at | fromdateiso8601 end) as $after
        | select(($newest_first[$i] | full | not) or $after - ($newest_first[$i].at | fromdateiso8601) > 900)
