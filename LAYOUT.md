@@ -185,7 +185,7 @@ One path per bullet and one thing per line of at most 300 characters, alphabetic
     - `tests/start_order.rs`: serves a home through `serve_on` with an `Outside` that records the socket accepting when `listening` runs, before `standing` is read.
     - `tests/support/mod.rs`: one served home on fakes, `Layout::serve` on `serve_on`, which the lease, stream, queue, serve and waits tests and `door-discord`'s stream tests share.
     - `tests/waits.rs`: the tests that held a real 30 s or 10 s, served in the process with the waits set short.
-  - `vcs-github/`: the Vcs adapter for GitHub, by `gh` and `git` as the worker or the owner login, whose capabilities report reads `bin/lib/review-app` and `bin/lib/review-app-repos`.
+  - `vcs-github/`: the Vcs adapter for GitHub, by `gh` and `git` as the worker or the owner login; its capabilities report reads `bin/lib/review-app` and `bin/lib/review-app-repos`.
 - `deny.toml`: the dependency policy, which `tests/run rust` holds the workspace to with `cargo-deny`: the licenses allowed, the advisories that fail, the bans and crates.io as the one source.
 - `docs/`: design docs, beside what a stranger reads first in `README.md`.
   - `adr/`: the team's architecture decisions, one file each, `NNNN-kebab-title.md` for 0001 to 0030 and `YYYY-MM-DD-kebab-title.md` after, and `README.md`, their bar, format, names and index of the numbered ones, which `tests/adr.bats` holds them to.
