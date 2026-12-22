@@ -23,7 +23,7 @@ team check [--root <dir>] [--rule <id> | --write]
                     The doc's tables are held too: docs/rust-core.md's port-map-kinds Kind and Writers the contract allows cells and its machines table's Machine and States cells for each machine team-model holds are the ones the event enum, the contract and the machines give, each path of the three script and library tables is in the checkout, each file under bin/ but bin/lib/vendor/ has a row or is under a directory's row, each path of a records row of the code is in the checkout, and a kind of port-map-new-kinds the enum has is in a row whose Step cell says in parentheses what is still to build. A Writers the contract allows or States cell that differs is named with \"run team check --write\".
                     --rule <id> prints that rule, its sentence, its home and its test, and checks it alone.
                     --write first rewrites the generated cells of docs/rust-core.md, those cells alone, by one atomic replace of the file, and prints \"team check: wrote docs/rust-core.md\" when it changed; a second run leaves the bytes as they are. It then checks as above, so a problem it cannot write (a kind with no row, rows out of order) is still named. It takes no --rule.
-Without --write it needs no team home and writes nothing.
+It never needs a team home, and writes only with --write.
 Exit 0 clean, 1 with problems (or a --root that is no directory, or git refusing the listing), 2 a malformed command line or a --rule that names no rule, 75 when git does not answer.";
 
 #[derive(Debug, Default)]
