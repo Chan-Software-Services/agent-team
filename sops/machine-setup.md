@@ -287,11 +287,16 @@ With the worker login on:
 A branch's pull request and required check rules hold what may be merged, never who merges it, and an account with the Write role may merge a pull request that meets them.
 So a ruleset holds the worker login off each `dev` and `main`, in one of two ways, by whether the branch has a merge queue.
 
-- A branch with no merge queue, a `main` or a base without one, carries one more ruleset, apart from its other rules, with the one rule "Restrict updates" (`update` in the API), whose bypass list holds the Repository admin role and, on a `main` that a release App advances, that App.
+- A branch with no merge queue, a `main` or a base without one, carries one more ruleset, apart from its other rules, that restricts updates ("Restrict updates", `update` in the API), whose bypass list holds the Repository admin role.
+  On a `main` that a release App advances, it holds that App too, in mode "Exempt".
   GitHub then refuses a push or a merge into the branch from every other account.
-  That ruleset is named `worker cannot update base`, holds the update, deletion and non-fast-forward rules on `refs/heads/<base>` and `refs/heads/main`, and bypasses the Repository admin role always.
-  `team-repo-create` adds it to a new public repository of an organisation, in its first form, and to a registered one that lacks it, as `team-repo-create --setup-only <project> --word <message id>` on Daniel's word, which leaves one already there, saying so when GitHub applies no deletion rule or no update rule, from any ruleset, to the base or `main` (one with a merge queue aside), and adds none to a queued base; on a private repository or a personal account's, which GitHub cannot restrict, it adds none and says so, and the doctor's `worker login` line warns there, as it always has.
-  Where a release App advances the project's `main`, add that App to the ruleset's bypass list after `--setup-only` adds it, or its releases stop.
+  On a base the role's mode is "Exempt", since `team-merge` merges on the owner login with a plain `gh pr merge`, which an "Always" bypass refuses: GitHub reads "Always" as a bypass the merger asks for, and `team-merge` never passes `--admin`.
+  On a `main` the team never merges into it is "Always": only Daniel moves that branch, each move asked for and audited.
+  Each branch has its own ruleset, `worker cannot update <base>` on the base with Repository admin "Exempt", and `worker cannot update main` on a `main` that is not the base with Repository admin "Always", each with the update, deletion and non-fast-forward rules on its one branch.
+  A repository whose one ruleset holds both branches, as agent-company's, intone_app's and bumbo's did until T954, has it narrowed to `main`, kept as made, and a base ruleset added, which the doctor's warning asks for.
+  `team-repo-create` adds those rulesets to a new public repository of an organisation, in its first form, and to a registered one that lacks them, as `team-repo-create --setup-only <project> --word <message id>` on Daniel's word, which adds none for a branch whose rules already hold an update rule, whatever that ruleset's name, and no base ruleset for a queued base.
+  On a private repository or a personal account's, which GitHub cannot restrict, it adds none and says so, and the doctor's `worker login` line warns there, as it always has.
+  Where a release App advances the project's `main`, add that App to the bypass list of `main`'s ruleset after `--setup-only` adds it, or its releases stop.
   The doctor's `worker login` FAIL for a public organisation repository whose branch no ruleset holds names that command as its fix, or this section when the project's base is queued.
 - A queued base carries no such rule, since the rule refuses GitHub's merge queue too, with "Cannot update this protected ref".
   There its rules, none of which the worker login may bypass, require a pull request, the merge queue and `agent-review` pinned to the reviewer App's id (`sops/merging.md`, "agent-team behind the reviewer App"), so nothing reaches the base but a pull request through the queue whose head that check passed.
@@ -302,6 +307,7 @@ Either way, the branch also needs the rule "Restrict deletions" (`deletion` in t
 
 Classic protection's "Restrict who can push to matching branches" is not used: the doctor and the probe read rulesets alone.
 The doctor's `worker login` line passes a branch when GitHub, asked as the worker login, says it can never bypass a deletion rule on it, and can never bypass an update rule on it or, on a queued base, any of those three rules, and, when the line passes, names each base it passed the second way.
+It warns where a base held by an update ruleset does not exempt the owner login, its fix being "Exempt" in that ruleset when the ruleset holds only the base, and, when it holds `main` too, the split above.
 A queued base whose `agent-review` is not yet pinned to the reviewer App keeps its update ruleset, and its queue lands nothing, until the pin; then the update ruleset is turned off, with none in its place.
 
 ### The steps, in order
@@ -311,7 +317,7 @@ Until the PR that commits `bin/lib/worker-login` merges, every session runs on t
 1. Daniel: create the machine account, with two-factor authentication, and give the coordinator its login.
 2. Daniel: invite it to the organization `Chan-Software-Services` as a member, set the organization's base permission to "No permission", and give it the Write role directly on each project's repository, so it reaches no other private repository, the records one included.
 3. Daniel, then the coordinator: Daniel transfers each project still under their personal account to the organization and gives the account Write on it; the coordinator edits the registry's `repo` of each, and the PR that commits `bin/lib/worker-login` adds each move to `bin/lib/repo-moves.json`.
-4. Daniel: hold the worker login off `dev` and `main` of each public project, as "What holds each base and `main`" above says: `team-repo-create --setup-only <project>` on Daniel's word adds the update ruleset to a base with no merge queue, and a queued base takes the queue's rules instead.
+4. Daniel: hold the worker login off `dev` and `main` of each public project, as "What holds each base and `main`" above says: `team-repo-create --setup-only <project>` on Daniel's word adds the update rulesets, Repository admin "Exempt" on a base with no merge queue and "Always" on a `main` that is not the base, and a queued base takes the queue's rules instead.
    On the Free plan GitHub holds a ruleset only for public repositories, so the doctor warns, never fails, for the rest.
 5. Daniel, signed in as the machine account: create one classic token with the scopes `repo`, `workflow` and `read:org`, expiring in a year.
    `gh auth login --with-token` refuses a classic token without `read:org`.

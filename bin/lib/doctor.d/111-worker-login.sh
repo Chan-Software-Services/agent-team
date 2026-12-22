@@ -18,11 +18,14 @@
 #               takes no such ruleset, sops/machine-setup.md's section. Passes naming each queued
 #               base the reviewer App's check holds, where the login can queue a pull request that
 #               check passed. Warns, where it would pass, on a token GitHub names no scopes for
-#               (no classic token), on each branch no ruleset holds it off, named, of a private
-#               repository or a personal account's, which GitHub cannot restrict, and on macOS
-#               with a no-mistakes project registered, since the gate's daemon there runs on the
-#               machine's own login. Every GitHub call is bounded to 30 s; the token is never
-#               printed.
+#               (no classic token), on each update ruleset of a base held off the worker login that
+#               does not exempt the owner login, as team-merge's plain merge needs
+#               (sops/machine-setup.md, "What holds each base and main"), on each branch no ruleset
+#               holds it off, named, of a private repository or a personal account's, which GitHub
+#               cannot restrict, and on macOS with a no-mistakes project registered, since the
+#               gate's daemon there runs on the machine's own login. It reads each such base's
+#               rules, and each of its update rulesets, on the owner login, and fails where that
+#               login cannot. Every GitHub call is bounded to 30 s; the token is never printed.
 # shellcheck shell=bash
 # shellcheck disable=SC2154 # err and os, the doctor's and the os check's
 # reads state from: 010-os.sh
@@ -58,10 +61,33 @@ git_token_login() {
   bounded 30 gh api user --jq .login
 }
 
+# The update rulesets of <base> that do not exempt the owner login, one "<id> <answer> <shared>"
+# line each, in id order, <shared> being main where the ruleset holds main beside another base, else
+# -. On failure, its reason is the first line of $err: worker_owner_bypass <repo> <base>
+worker_owner_bypass() {
+  local repo=$1 base=$2 rules ids ruleset id
+  rules=$(with_owner_login bounded 30 gh api "repos/$repo/rules/branches/$base" --paginate 2>"$err" </dev/null) || return 1
+  ids=$(jq -rs 'add // [] | map(select(.type == "update") | .ruleset_id) | unique[]' <<<"$rules" 2>"$err") || return 1
+  for id in $ids; do
+    ruleset=$(with_owner_login bounded 30 gh api "repos/$repo/rulesets/$id" 2>"$err" </dev/null) || return 1
+    jq -r --arg base "$base" --arg id "$id" 'select(.current_user_can_bypass != "exempt")
+      | (.conditions.ref_name.include // [] | index("refs/heads/main")) as $main
+      | "\($id) \(.current_user_can_bypass) \(if $base != "main" and $main != null then "main" else "-" end)"' \
+      <<<"$ruleset" 2>"$err" || return 1
+  done
+}
+
+# Adds one warning to the check's line, and its fix unless the line has it already, on the caller's
+# warn and warn_fix: worker_warn <item> [<fix>]
+worker_warn() {
+  warn+=("$1")
+  [[ -z ${2:-} || "; $warn_fix; " == *"; $2; "* ]] || warn_fix+=${warn_fix:+; }$2
+}
+
 worker_login_check() {
   local login problem helpers=() gh_helper reply headers body seen owner_login pushes scope scopes=() extra=() held
   local records project repo base facts refusal rules fix names=() branches=() branch warn=() warn_fix='' gate=0 count noun
-  local queued=() merges
+  local queued=() merges unexempt id bypass shared holds='as sops/machine-setup.md'\''s "What holds each base and main" says'
   local projects=() fix_new="a new token, as sops/machine-setup.md says" doc='sops/machine-setup.md, "The worker login"'
   local -A repo_of=() base_of=() facts_of=()
   if ! login=$(worker_login 2>"$err"); then
@@ -120,8 +146,7 @@ worker_login_check() {
   scope=$(grep -i -m1 '^x-oauth-scopes:' <<<"$headers" || true)
   # A token GitHub names no scopes for is no classic token, so its scopes cannot be read here.
   if [[ -z $scope ]]; then
-    warn+=("GitHub names no scopes for its token, so it is no classic token and its scopes go unchecked")
-    warn_fix=$fix_new
+    worker_warn "GitHub names no scopes for its token, so it is no classic token and its scopes go unchecked" "$fix_new"
   fi
   IFS=', ' read -ra scopes <<<"${scope#*:}"
   for scope in "${scopes[@]}"; do
@@ -189,6 +214,20 @@ worker_login_check() {
       fi
       [[ $refusal != open ]] || branches+=("$branch")
       [[ $refusal != 'queued ruleset '* ]] || queued+=("$branch on $repo")
+      # team-merge merges into the base on the owner login.
+      [[ $branch == "$base" && $refusal == 'ruleset '* ]] || continue
+      if ! unexempt=$(worker_owner_bypass "$repo" "$base"); then
+        report "worker login" FAIL "the rules of $base on $repo cannot be read from GitHub as the owner login: $(first_error)" \
+          "run team-doctor again once GitHub answers"
+        return
+      fi
+      while read -r id bypass shared; do
+        [[ -n $id ]] || continue
+        fix="Daniel sets Repository admin's bypass to Exempt in ruleset $id, $holds"
+        [[ $shared != main ]] ||
+          fix="Daniel adds a $base ruleset with Repository admin Exempt, then removes $base from ruleset $id's targets, keeping main as made, $holds"
+        worker_warn "team-merge cannot merge into $base on $repo: ruleset $id gives the owner login the bypass $bypass, not exempt" "$fix"
+      done <<<"$unexempt"
     done
     ((${#branches[@]})) || continue
     branch=$(printf '%s and ' "${branches[@]}" | sed 's/ and $//')
@@ -204,14 +243,13 @@ worker_login_check() {
       report "worker login" FAIL "GitHub does not restrict $branch on $repo to the owner" "$fix"
       return
     fi
-    warn+=("$repo: GitHub cannot restrict $branch here (a private repository, or a personal account's)")
-    warn_fix=$doc
+    worker_warn "$repo: GitHub cannot restrict $branch here (a private repository, or a personal account's)" "$doc"
   done
 
   count=${#projects[@]} noun=projects
   ((count != 1)) || noun=project
   if [[ $os == macos ]] && ((gate)); then
-    warn+=("the gate's daemon runs on the machine's own GitHub login on macOS")
+    worker_warn "the gate's daemon runs on the machine's own GitHub login on macOS"
   fi
   if ((${#warn[@]})); then
     report "worker login" WARN "$login: pushes to $count $noun and administers none, but $(printf '%s; ' "${warn[@]}" | sed 's/; $//')" "$warn_fix"
