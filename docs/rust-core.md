@@ -1522,7 +1522,6 @@ The effect kinds, which step 2 added, and the item, word, proposal and finding k
 | A session's life: resumed, stowed and ended beside `launch`, for every session kind | The session machine; what `sessions.jsonl` holds today | 5c (resumed, stowed and ended) |
 | An item's transitions: opened, surfaced, reminded, answered, expired, closed, for a request, an attention item, a notice and a hand-off | The item family; `asked`, `answered` and `handoff` are its first members; `item-opened`, `item-surfaced`, `item-reminded`, `item-expired` and `item-closed` are in the contract from step 4 | 4 (requests, notices), 5b (attention items), 6 (hand-offs) |
 | A permission request and its answer | A request with a single-use attestation | 6 |
-| A proposal's states, with the memory kinds `fact` and `rule`; a finding's fate | Proposals in place of queue files; the `proposal-*` and `finding-*` kinds are in the contract from step 4; `teamd` writes the `finding-*` kinds and a review-notes proposal's | 4 |
 | A topic closed | What `assistant/topics.jsonl` holds today | 6 |
 | A decision's links set or changed | Linked decisions | 6 |
 | A digest slot's posting, posted or skipped | What `assistant/digests.jsonl` holds today | 6 |
