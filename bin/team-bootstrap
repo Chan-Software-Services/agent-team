@@ -101,13 +101,14 @@
 #              lease. team-resume enables it when this machine takes the lease.
 #   check      The doctor again, then Daniel's remaining steps in order, one line each with its
 #              command (the machine's name, the team home's setting once ~/agent-team-records is
-#              there, the team home's re-clone while its history line fails, logins, lingering on
-#              a headless host, Docker access, the Docker veth sysctl, the 1Password app and
-#              team-secrets restore (on a headless host op signin in that terminal, with no app;
-#              each failing secret with its reason, the worker login's file while the worker login
-#              line names that step, the records login's while the team home login line does, and
-#              the gate's config.yaml while it is missing), #coordinator's group in the Discord
-#              plugin's access.json letting in only Daniel, the gate's config.yaml running the
+#              there, the team home's re-clone while its history line fails, git's identity,
+#              logins, lingering on a headless host, Docker access, the Docker veth sysctl, the
+#              1Password app and team-secrets restore (on a headless host op signin in that
+#              terminal, with no app; each failing secret with its reason, the worker login's
+#              file while the worker login line names that step, the records login's while the
+#              team home login line does, and the gate's config.yaml while it is missing),
+#              #coordinator's group in the Discord plugin's access.json letting in only Daniel,
+#              the interview channel, #assistant's channel, the gate's config.yaml running the
 #              gate on its opencode wrapper, trust in the team home, where the coordinator
 #              starts, and in each project root, Chrome, then the rest), the doctor's WARN and
 #              FAIL lines, and a summary: set up, or ready as a standby. Two or more roots claude
