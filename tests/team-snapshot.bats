@@ -78,10 +78,10 @@ sessions() {
   stub_reply claude "$(jq -cs . <<<"$*")"
 }
 
-# github: gh answers from files in $STUB_FIXTURES: prs-<owner>_<repo> for gh pr list (a repo
-# with no file fails like GitHub down), view-<n> for gh pr view, checks-<n> for both
-# gh pr checks calls (an empty list when absent), and compare for gh api's compare of a base and
-# head (failing when absent).
+# github: gh answers from files in $STUB_FIXTURES: prs-<owner>_<repo> for gh pr list (a repo with no
+# file fails like GitHub down), view-<n> for gh pr view, checks-<n> for both gh pr checks calls (an
+# empty list when absent), and compare for gh api's compare of a base and head (failing when
+# absent).
 github() {
   stub_script gh <<'EOF'
 repo='' number=''
@@ -481,7 +481,8 @@ said() {
   event "$1" "$2" "{ts: \"$5\", scope: \"$3\", message: \"$4\", channel: \"1562486564871995482\"}"
 }
 
-# The line of a withdrawal of the default word for <whom>, in <message> at <ts>, logged under <task>:
+# The line of a withdrawal of the default word for <whom>, in <message> at <ts>, logged under
+# <task>:
 # withdrawn_line <whom> <message> <ts> <task>
 withdrawn_line() {
   echo "Default merge word withdrawn for $1 since $3 (Discord message $2, $4)"
@@ -822,7 +823,8 @@ EOF
   echo "$output"
   # 50 lines at most.
   [[ ${#lines[@]} -le 50 ]]
-  # An open task's line and an item of what waits on Daniel are cut at 200 columns, any other at 120.
+  # An open task's line and an item of what waits on Daniel are cut at 200 columns, any other at
+  # 120.
   local line
   for line in $(section "Open tasks" | sed 1d | awk '{ print length($0) }'); do [[ $line -le 200 ]]; done
   for line in "${lines[@]}"; do [[ $line == "  T"[0-9]*" | "* || ($line == "  - **"* && ${#line} -le 200) || ${#line} -le 120 ]]; done

@@ -3,12 +3,11 @@
 # planner's post only from a page proved clear of real data, its port one of the task's own stack,
 # as the real team-stack env gives it on the stub docker, or the walk's start naming Daniel's word
 # that the primary stack on that port was just reseeded, which the real team-ui reads from the stub
-# Discord. The
-# capture's text and the post's text are scanned for a real email address, with bin/lib/data-check's
-# own rule. Every address at a real provider here is built from a variable, as tests/README.md's "The
-# sandbox" says. The planner posts as a process of its launch (as_launch), so the test's teamd takes
-# the post as that launch's and runs bin/lib/post-checks on its files; every post goes through the
-# test's door to the stub Discord.
+# Discord. The capture's text and the post's text are scanned for a real email address, with
+# bin/lib/data-check's own rule. Every address at a real provider here is built from a variable, as
+# tests/README.md's "The sandbox" says. The planner posts as a process of its launch (as_launch), so
+# the test's teamd takes the post as that launch's and runs bin/lib/post-checks on its files; every
+# post goes through the test's door to the stub Discord.
 
 load helpers/common
 load helpers/docker

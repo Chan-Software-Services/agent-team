@@ -16,6 +16,7 @@
 #   stats.json        docker stats --no-stream --format json of the running containers
 #   info.json         docker info --format json, trimmed
 #   events.json       the events docker events gives (docker_event), none to begin with
+#
 # The calls it answers, each from that state as Docker would:
 #   compose ls [--all] --format json    the Compose projects of the containers, running ones
 #                                       only without --all, with Compose's status and files
@@ -62,11 +63,10 @@
 # Any other call fails (exit 127), so a test never passes on an unplanned call.
 # docker_down makes every call fail as Docker does when its daemon does not answer, docker_hang
 # makes every call wait forever, as a CLI whose Docker Desktop VM is wedged does (docker_hang_call
-# <call> only that one call),
-# docker_fail <call> <message> makes one call (its key: "compose ls", "ps", "inspect",
-# "system df"...) fail with <message>, and docker_vanish <id> makes ps list a container that is
-# gone when it is inspected, and docker_leak <anonymous|network|container> makes compose down
-# leave the project's anonymous volumes, its networks or its containers behind, and
+# <call> only that one call), docker_fail <call> <message> makes one call (its key: "compose ls",
+# "ps", "inspect", "system df"...) fail with <message>, and docker_vanish <id> makes ps list a
+# container that is gone when it is inspected, and docker_leak <anonymous|network|container> makes
+# compose down leave the project's anonymous volumes, its networks or its containers behind, and
 # docker_refuse <name> <message> makes the removal of the volume, image or network <name> fail.
 # docker_created <volume|image|network|container> <name> <seconds ago> sets an object's creation
 # time in the form Docker gives it, docker_event <action> <container> <seconds ago> adds an event
@@ -185,8 +185,8 @@ reap_machine() {
   docker_created volume 05ab97f3ee4e69dfc7abe03f10bb3cb0115bfafead15e5f74babe7e369cda85e $((23 * 3600))
 }
 
-# Set the creation time of the object <name> (an image by repository:tag or id) to <seconds> ago,
-# in the form Docker gives each type: docker_created <volume|image|network|container> <name> <seconds>
+# Set the creation time of the object <name> (an image by repository:tag or id) to <seconds> ago, in
+# the form Docker gives each type: docker_created <volume|image|network|container> <name> <seconds>
 docker_created() {
   local -A field=([container]=Created [volume]=CreatedAt [network]=Created [image]=CreatedAt)
   local -A file=([container]=containers [volume]=volumes [network]=networks [image]=images)
@@ -212,11 +212,11 @@ docker_calls() {
 
 # stack_project <name>: a project the team manages stacks of, in the sandbox: a repository whose
 # primary checkout is $HOME/projects/<name> (make_repo), holding the fixture wrapper
-# (tests/fixtures/stack/) as scripts/compose.sh and its docker-compose.yml, a scripts/seed.sh
-# that says what it seeded ("seeded <project> on port <TH_WEB_PORT> for <TEAM_TASK> from <its
-# directory>"), with a linked
-# worktree at $HOME/worktrees/<name>-1 on the branch work, and registered in the sandbox's
-# projects.toml with a stack block naming the wrapper. Sets STACK_PRIMARY and STACK_WORKTREE.
+# (tests/fixtures/stack/) as scripts/compose.sh and its docker-compose.yml, a scripts/seed.sh that
+# says what it seeded ("seeded <project> on port <TH_WEB_PORT> for <TEAM_TASK> from <its
+# directory>"), with a linked worktree at $HOME/worktrees/<name>-1 on the branch work, and
+# registered in the sandbox's projects.toml with a stack block naming the wrapper. Sets
+# STACK_PRIMARY and STACK_WORKTREE.
 stack_project() {
   local name=$1
   STACK_PRIMARY=$(make_repo "$name")

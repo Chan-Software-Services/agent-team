@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """Check a rewritten repository against the one it was rewritten from, commit by commit.
 
-Usage: python3 verify.py <old-git-dir> <new-git-dir> <drop-list> <message-expressions> [--changed <path-suffix>]...
+Usage: python3 verify.py <old-git-dir> <new-git-dir> <drop-list> <message-expressions>
+       [--changed <path-suffix>]...
 
 T56's byte-identical check, run by team-records-rewrite. For every line of
 <new>/filter-repo/commit-map (old sha, new sha), the old commit read through <old>'s objects as an

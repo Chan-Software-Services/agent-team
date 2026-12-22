@@ -9,61 +9,59 @@
 # line, which carries its progress (the brief each live worker is on, the tickets done of its
 # total, the latest review and how far its PR is behind its base), so the coordinator's
 # session-start digest shows where each task is; an open topic (path topic, team-topic's), whose
-# phase no event moves, shows "topic" in place of its phase, "T5 agent-team topic | T5-topic idle". After them, one line for each open task whose
-# latest pass's checks no wait has ended (team-state's checks_wait waiting or pending): "Checks
-# waits to arm unless running: team-next T<n> --ci (<url> at <short>, since <ts>)", none when there
-# is none. The resources line follows, as the list
-# team inbox --post posts says it: "Resources: manual, minor (30%): 9.2 GiB and 3.6
-# cores for the team; 6.1 GiB reserved; T171 stowed, waiting to resume", from team-level status
-# --stored --json (it takes no reading), naming each open task whose latest stowed (for the level
-# or a handoff) names roles to relaunch and that no launch has followed. After it, one line per
-# withdrawal of the default merge word that stands (it is still the latest merge-default-withdrawn
-# or merge-default-restored, of any task, covering some PR; default_withdrawals in
-# bin/lib/ledger.jq), in ledger order: "Default merge word withdrawn for <the task, project
-# <name> or every project> since <ts> (Discord message <id>, <the task it was logged under>)", and
-# none while no withdrawal stands. The Production line follows them, team uptime --json's line
-# (teamd's last counts; it makes no request): "Production: all 2 checks up, last checked 14:05",
-# or each check not up, such as "Production: conventioner api down since 13:40: HTTP 503; 1 more
-# up, last checked 14:05", "Production unreadable: <error>" when team uptime fails, and no line
-# when no project has a check. The denials line follows it: "Denials gone past in the last day: <n>: T<n> <role> <what>:
+# phase no event moves, shows "topic" in place of its phase, "T5 agent-team topic | T5-topic idle".
+# After them, one line for each open task whose latest pass's checks no wait has ended (team-state's
+# checks_wait waiting or pending): "Checks waits to arm unless running: team-next T<n> --ci (<url>
+# at <short>, since <ts>)", none when there is none. The resources line follows, as the list team
+# inbox --post posts says it: "Resources: manual, minor (30%): 9.2 GiB and 3.6 cores for the team;
+# 6.1 GiB reserved; T171 stowed, waiting to resume", from team-level status --stored --json (it
+# takes no reading), naming each open task whose latest stowed (for the level or a handoff) names
+# roles to relaunch and that no launch has followed. After it, one line per withdrawal of the
+# default merge word that stands (it is still the latest merge-default-withdrawn or
+# merge-default-restored, of any task, covering some PR; default_withdrawals in bin/lib/ledger.jq),
+# in ledger order: "Default merge word withdrawn for <the task, project <name> or every project>
+# since <ts> (Discord message <id>, <the task it was logged under>)", and none while no withdrawal
+# stands. The Production line follows them, team uptime --json's line (teamd's last counts; it makes
+# no request): "Production: all 2 checks up, last checked 14:05", or each check not up, such as
+# "Production: conventioner api down since 13:40: HTTP 503; 1 more up, last checked 14:05",
+# "Production unreadable: <error>" when team uptime fails, and no line when no project has a check.
+# The denials line follows it: "Denials gone past in the last day: <n>: T<n> <role> <what>:
 # <why>; ...", the open tasks' denied events of the last 24 hours (a refusal a worker went past by
 # its allowed way, or a denial auto mode made), newest first, and no line when there is none. Live
-# team sessions are the sessions claude agents --json lists named like a team worker
-# (T<n>-<role>) whose task is open, marked when no launch in the ledger names them; strays are those
-# whose task is closed or not in the ledger, and the load check's T0 sessions. Open PRs come from gh
-# pr list for each project in projects.toml (the first 100). What waits on Daniel is teamd's
-# inbox (team inbox --json), ranked by what each answer unblocks: the text
-# shows "Waiting on Daniel (<n>), ranked by what each answer unblocks:" and its first five items'
-# lines, then "and <k> more: team inbox --lines" when there are more, or "Waiting on Daniel: nothing",
-# then each reply owed to Daniel as "Owed you: <its text>". With an inbox it cannot read ("Waiting
-# on Daniel unreadable: <why>"), it shows the pending asks instead, the open tasks'
-# asks with no answer, with their text. Current items are the lines of the team home's
-# tasks/current.md that start with "- " (what the coordinator holds that the ledger has no event
-# for), none when the file is missing; the text leaves out the queued ones, which are the queued
-# index's. Then the
-# queue's line, from team queue list --json (which reads team-capacity plan and costs itself):
+# team sessions are the sessions claude agents --json lists named like a team worker (T<n>-<role>)
+# whose task is open, marked when no launch in the ledger names them; strays are those whose task is
+# closed or not in the ledger, and the load check's T0 sessions. Open PRs come from gh pr list for
+# each project in projects.toml (the first 100). What waits on Daniel is teamd's inbox (team inbox
+# --json), ranked by what each answer unblocks: the text shows "Waiting on Daniel (<n>), ranked by
+# what each answer unblocks:" and its first five items' lines, then "and <k> more: team inbox
+# --lines" when there are more, or "Waiting on Daniel: nothing", then each reply owed to Daniel as
+# "Owed you: <its text>". With an inbox it cannot read ("Waiting on Daniel unreadable: <why>"), it
+# shows the pending asks instead, the open tasks' asks with no answer, with their text. Current
+# items are the lines of the team home's tasks/current.md that start with "- " (what the coordinator
+# holds that the ledger has no event for), none when the file is missing; the text leaves out the
+# queued ones, which are the queued index's. Then the queue's line, from team queue list --json
+# (which reads team-capacity plan and costs itself):
 # "Queue: <r> ready, <w> waiting, <o> opened; <the room's line>; next: <id> (<project>, priority
 # <p>, <size>): <summary>", "Queue: nothing ready; <w> waiting, <o> opened; <the room's line>", or
-# "Queue unreadable: <why>" (team queue's last line on stderr, its "team queue: " cut), and no
-# line while the ledger holds no proposal. Text lines are cut at 120 columns, an open task's, the resources
-# line, the Production line, the denials line, a waiting line, an item and the queue's line at
-# 200, and the text form shows the first 40 items, then how many more.
+# "Queue unreadable: <why>" (team queue's last line on stderr, its "team queue: " cut), and no line
+# while the ledger holds no proposal. Text lines are cut at 120 columns, an open task's, the
+# resources line, the Production line, the denials line, a waiting line, an item and the queue's
+# line at 200, and the text form shows the first 40 items, then how many more.
 # With --json, the versioned snapshot (schema team-snapshot/1): tasks (each team-state's JSON, a
 # topic's with phase "topic", or {task, error} when its state could not be told, as for a PR naming
-# an unregistered project),
-# level (team-level status --stored --json's object, or {error} with the last line team-level said
-# when it fails, which the text says as "Resources unreadable: <error>"), awaiting_resume (the open
-# tasks stowed, waiting to resume, in task number order), resources (the resources line, null when
-# level is {error}), default_withdrawn (each withdrawal of the default merge word that stands, as
-# its merge-default-withdrawn event in version 2's names, as ledger_events reads it, in ledger
-# order), production (team uptime --json's object, its line null with no check, or {error}
-# with the last line team uptime said when it fails), denials (the denials line's events, each {task, ts, role, what, why}, newest first),
-# sessions ({task, role, name, session, status, state, logged}, with ticket after role
-# for a ticket's builder, T<n>-builder-NN), strays (the same with
-# task_state closed, unknown or load-check instead of logged), prs ({project, repo, prs: [{number,
-# title, url, branch, base, draft, task}]}, or {project, repo, error}), pending_asks ({task, id,
-# text, ts}), waiting ({lines, total, owed}: the inbox's first five items' lines, how many it
-# holds, and the owed replies as text; {error} when it cannot be read), items
+# an unregistered project), level (team-level status --stored --json's object, or {error} with the
+# last line team-level said when it fails, which the text says as "Resources unreadable: <error>"),
+# awaiting_resume (the open tasks stowed, waiting to resume, in task number order), resources (the
+# resources line, null when level is {error}), default_withdrawn (each withdrawal of the default
+# merge word that stands, as its merge-default-withdrawn event in version 2's names, as
+# ledger_events reads it, in ledger order), production (team uptime --json's object, its line null
+# with no check, or {error} with the last line team uptime said when it fails), denials (the denials
+# line's events, each {task, ts, role, what, why}, newest first), sessions ({task, role, name,
+# session, status, state, logged}, with ticket after role for a ticket's builder, T<n>-builder-NN),
+# strays (the same with task_state closed, unknown or load-check instead of logged), prs ({project,
+# repo, prs: [{number, title, url, branch, base, draft, task}]}, or {project, repo, error}),
+# pending_asks ({task, id, text, ts}), waiting ({lines, total, owed}: the inbox's first five items'
+# lines, how many it holds, and the owed replies as text; {error} when it cannot be read), items
 # (every current item, its "- " left off, as a string) and queue (team queue list --json's object
 # less its findings, {error} when it cannot be read, null while the ledger holds no proposal).
 # GitHub failures never fail it: the affected part carries an error and the text says "GitHub

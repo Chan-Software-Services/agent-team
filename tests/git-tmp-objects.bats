@@ -1,6 +1,6 @@
 #!/usr/bin/env bats
-# bin/lib/git-tmp-objects: git show, git log and git merge-tree in a task worktree, with every object
-# git makes kept in a fresh directory of the caller's TMPDIR and removed at its end, so a
+# bin/lib/git-tmp-objects: git show, git log and git merge-tree in a task worktree, with every
+# object git makes kept in a fresh directory of the caller's TMPDIR and removed at its end, so a
 # write-confined session's remerge diff and merge-tree run though it may not write the shared git
 # directory. Tested by outcome: what git printed, its exit, the repository's object directory and
 # TMPDIR after it. The kernel's side is tests/confine.bats'.

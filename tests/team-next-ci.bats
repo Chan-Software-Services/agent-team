@@ -553,7 +553,8 @@ proposed_by_hand() {
 
 @test "after the new PR's report, a pass on it and --ci read the new PR, not the one it replaced" {
   local old=https://github.com/owner/proj/pull/8 text
-  # PR 8 stays open at a head GitHub is never asked for, the branch replacing it logged, then PR 9 reported.
+  # PR 8 stays open at a head GitHub is never asked for, the branch replacing it logged, then PR 9
+  # reported.
   event pr "$(jq -cn --arg url "$old" --arg h "$(commit old.txt "feat: the old PR's head")" '{url: $url, head: $h}')"
   event branch-renamed "$(jq -cn --arg url "$old" '{project: "proj", branch: "feat/T7-toil-v2", replaces: $url}')"
   reviewing "$sha"

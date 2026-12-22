@@ -18,14 +18,16 @@
 #                       prints what an exit with <status> ends the hook as, the checks line's words
 #                       after the guard's name, "<guard> refused at <at>" or "<guard> could not
 #                       decide at <at>", and nothing for 0 or before any check: for a hook that
-#                       records its refusal before it exits (bin/lib/content-scan.sh's denied event).
+#                       records its refusal before it exits (bin/lib/content-scan.sh's denied
+#                       event).
 # and the one EXIT trap, which does the rest, so no hook prints the line itself:
 #   - exit 0 is a pass, and prints nothing;
 #   - exit 2 is a refusal: after the hook's own message, one last line on stderr,
 #     "<guard> checks: <id>, <id>, ...; refused at <at>." or "...; could not decide at <at>.",
 #     <at> being the current check, or <check>:<row> when guard_at named a row;
 #   - any other exit, this library's own refusals, a failed command under set -e and guard_failed
-#     included, prints "Blocked by <guard>: it failed with exit <n> before it could decide, ...", then the
+#     included, prints "Blocked by <guard>: it failed with exit <n> before it could decide, ...",
+#     then the
 #     line, could not decide at the check current when it failed, and ends as an exit 2, so the
 #     call is blocked even where its settings entry does not block on a failure.
 # A hook that never calls guard_check prints no line and writes no report: only the failure's

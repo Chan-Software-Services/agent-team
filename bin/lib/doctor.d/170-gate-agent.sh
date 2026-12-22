@@ -25,23 +25,24 @@
 #               ${HOME} or ~ expanded as the hook's shell does, is that file), so the gate's
 #               agents may kill or delete what is not their own; and when an item right after the
 #               sources is no flag, which claude takes as an argument of its own (the second half
-#               of an unquoted project,local in a flow list). Any other agent, or none (auto would pick whichever
-#               agent no-mistakes finds first), fails. Only those keys of the file are read (none
-#               holds a credential), and none of the rest printed.
+#               of an unquoted project,local in a flow list). Any other agent, or none (auto would
+#               pick whichever agent no-mistakes finds first), fails. Only those keys of the file
+#               are read (none holds a credential), and none of the rest printed.
 #               On either gate, the gate's agent command (opencode, claude) must be the very file
-#               the tool line checked (the same file, as nvm's link is) on both a login shell's
-#               PATH (the shell as no-mistakes finds it: $SHELL, else the user's entry, else bash,
-#               run with -l -i -c for bash and zsh and -l -c for any other, bounded to 30 s (TEAM_DOCTOR_LOGIN_SECONDS, for the tests),
-#               which prints a marker line with its PATH, the last such line read, so what an rc
-#               file prints before it is ignored), which the daemon takes when it starts, and the
-#               PATH the running daemon logged at its start (the last "daemon environment ready"
-#               line of ~/.no-mistakes/logs/daemon.log). Another file, or none, fails, naming the
-#               shadow and its version; a shadow of the login shell's PATH (a curl-installed
-#               OpenCode in ~/.opencode/bin, first on PATH) is Daniel's to take off it, and one of
-#               the daemon's alone needs no-mistakes daemon restart once no gate runs, both fixes
-#               starting with Daniel, so the tools stage runs neither and --stage check lists them;
-#               the MacBook is checked for ~/.opencode/bin before its move. A login shell that
-#               does not answer, or a daemon that logged no start, warns.
+#               the tool line checked (the same file, as nvm's link is) on both a login shell's PATH
+#               (the shell as no-mistakes finds it: $SHELL, else the user's entry, else bash, run
+#               with -l -i -c for bash and zsh and -l -c for any other, bounded to 30 s
+#               (TEAM_DOCTOR_LOGIN_SECONDS, for the tests), which prints a marker line with its
+#               PATH, the last such line read, so what an rc file prints before it is ignored),
+#               which the daemon takes when it starts, and the PATH the running daemon logged at its
+#               start (the last "daemon environment ready" line of ~/.no-mistakes/logs/daemon.log).
+#               Another file, or none, fails, naming the shadow and its version; a shadow of the
+#               login shell's PATH (a curl-installed OpenCode in ~/.opencode/bin, first on PATH) is
+#               Daniel's to take off it, and one of the daemon's alone needs no-mistakes daemon
+#               restart once no gate runs, both fixes starting with Daniel, so the tools stage runs
+#               neither and --stage check lists them; the MacBook is checked for ~/.opencode/bin
+#               before its move. A login shell that does not answer, or a daemon that logged no
+#               start, warns.
 # shellcheck shell=bash
 # shellcheck disable=SC2154 # bin and scratch, the doctor's
 # reads state from: 030-tools.sh
@@ -86,7 +87,8 @@ gate_guarded() {
 
 # The login shell as no-mistakes finds it (internal/shellenv): $SHELL, else the user's entry, else
 # bash; and the PATH it gives, from the last marker line in its output, so what an rc file prints
-# before the shell's own marker is ignored. Sets gate_shell, gate_login_ok (0 when it gave no marker within 30 s) and gate_login_path:
+# before the shell's own marker is ignored. Sets gate_shell, gate_login_ok (0 when it gave no marker
+# within 30 s) and gate_login_path:
 # gate_login
 gate_login() {
   local line flags=(-l -c)

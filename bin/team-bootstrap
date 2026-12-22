@@ -8,8 +8,9 @@
 # Usage: team-bootstrap [--name <name>] [--home <path>] [--stage <stage>] [--dry-run]
 #   --name <name>    This machine's team name (laptop, home-pc: lower-case kebab case, never the
 #                    hostname), written once to ~/.config/agent-team/machine.
-#   --home <path>    The team home's checkout, relative to HOME unless absolute (agent-team-records),
-#                    written once to ~/.config/agent-team/home; it must be there already.
+#   --home <path>    The team home's checkout, relative to HOME unless absolute
+#                    (agent-team-records), written once to ~/.config/agent-team/home; it must be
+#                    there already.
 #   --stage <stage>  Run that one stage (the setup SOP's agent goes stage by stage); every stage but
 #                    preflight reads team-doctor first, and trust runs only this way.
 #   --dry-run        Say what each stage would run, and Daniel's steps, changing nothing.
@@ -26,8 +27,8 @@
 #              (git branch -r -d), local config and refs only, so its wip/* and salvage/* are
 #              never downloaded; then, while the team home login line fails over its config,
 #              removes the team home's own credential.https://github.com.helper, gives its own
-#              helper key for the records repository's URL (credential.<that URL>.helper) exactly two
-#              values, an empty one and the records login's (records_git_helpers,
+#              helper key for the records repository's URL (credential.<that URL>.helper) exactly
+#              two values, an empty one and the records login's (records_git_helpers,
 #              bin/lib/github-login.sh), and sets its credential.useHttpPath to true, so its git
 #              reaches the records on a login of its own from any session; while those keys are not
 #              set so and that login's file, ~/.config/agent-team/records-token, is not usable, it
@@ -55,10 +56,11 @@
 #              treehouse and comment-check release archives for this OS and CPU (comment-check
 #              into ~/.local/bin, no sudo), no-mistakes built from Daniel's fork at its pinned
 #              commit (with the packages stage's Go and make), rustup and then
-#              the Rust toolchain rust-toolchain.toml pins (its tool rust-toolchain line's fix, after
-#              rustup's in the doctor's order), cargo-nextest, sccache and cargo-deny from their
-#              release archives into ~/.cargo/bin, mongodump, mongorestore and mongoimport from
-#              MongoDB's Database Tools archive for this OS and CPU (into ~/.local/bin, no sudo),
+#              the Rust toolchain rust-toolchain.toml pins (its tool rust-toolchain line's fix,
+#              after rustup's in the doctor's order), cargo-nextest, sccache and cargo-deny from
+#              their release archives into ~/.cargo/bin, mongodump, mongorestore and mongoimport
+#              from MongoDB's Database Tools archive for this OS and CPU (into ~/.local/bin, no
+#              sudo),
 #              the 1Password CLI, opencode; then the gate's opencode wrapper,
 #              ~/.no-mistakes/bin/opencode-gate, while the gate-agent line asks for it (on any gate
 #              but a Claude one), and
@@ -88,8 +90,8 @@
 #              lock), then runs its teamd service ensure, which writes the door's token and
 #              installs, starts or restarts the user services agent-team-teamd and
 #              agent-team-door-discord (systemd user units on Linux, LaunchAgents on macOS) as
-#              they need; a line that fails on a service alone runs only the ensure. No line, no rust-toolchain.toml in the
-#              code checkout, builds nothing.
+#              they need; a line that fails on a service alone runs only the ensure. No line, no
+#              rust-toolchain.toml in the code checkout, builds nothing.
 #   projects   Each registered project with a failing checkout, origin, task dir or gate line:
 #              cloned from https://github.com/<repo>.git to its registry path, that exact origin
 #              (treehouse names its pool from it, so a treehouse project whose origin names a
@@ -455,7 +457,8 @@ stage_home() {
   fi
 }
 
-# Whether Homebrew installed the formula or cask <name> (with --cask, only a cask): brew_has [--cask] <name>
+# Whether Homebrew installed the formula or cask <name> (with --cask, only a cask): brew_has
+# [--cask] <name>
 brew_has() {
   if [[ $1 == --cask ]]; then
     brew list --cask --versions "$2" >/dev/null 2>&1
@@ -527,7 +530,8 @@ stage_tools() {
   # The pinned MCP servers (servers/install), after the Node they install with.
   while IFS=$'\t' read -r check verdict reason fix; do todo+=("$fix"); done < <(lines '^servers$')
   # The gate's daemon, restarted once the installs are done, after a no-mistakes install or while
-  # its line fails; the line's own fix is that restart, which this stage runs itself, never as a todo.
+  # its line fails; the line's own fix is that restart, which this stage runs itself, never as a
+  # todo.
   passes '^gate daemon$' || restart=1
   if ((${#todo[@]} + ${#commands[@]} == 0)); then
     restart_gate_daemon $restart
@@ -808,7 +812,8 @@ stage_heartbeat() {
 stage_check() {
   local steps=() covered=() untrusted=() check verdict reason fix secrets fails warns passed others
   ((!changed)) || run_doctor
-  # step <check ERE> <verdicts> [<more>]: one of Daniel's steps per matching line, its fix and <more>.
+  # step <check ERE> <verdicts> [<more>]: one of Daniel's steps per matching line, its fix and
+  # <more>.
   # A missing docker is the packages stage's, and config's missing files are apply's.
   step() {
     while IFS=$'\t' read -r check verdict reason fix; do

@@ -1,14 +1,17 @@
 # shellcheck shell=bash
-# shellcheck disable=SC2153 # TOOL_STUBS, CONVENTIONER and the other globals are helpers/doctor.bash's
-# team-bootstrap*.bats' machine: a fresh machine set up stage by stage, on the machine tests/helpers/doctor.bash
-# builds. Every installer is a stub that installs by making the tool's version stub answer its
-# pin or min (mark_installed): brew, pacman (behind a sudo stub that runs nothing else), npm, the
+# shellcheck disable=SC2153 # TOOL_STUBS, CONVENTIONER and the other globals are
+# helpers/doctor.bash's
+#
+# team-bootstrap*.bats' machine: a fresh machine set up stage by stage, on the machine
+# tests/helpers/doctor.bash builds. Every installer is a stub that installs by making the tool's
+# version stub answer its pin or min (mark_installed): brew, pacman (behind a sudo stub that runs
+# nothing else), npm, the
 # curl | bash installers and nvm's, the release archives (curl, sha256sum or shasum, tar), the
 # downloads' archives (the same, unzip, and the install of their binary into ~/.local/bin), the
 # fork's build (its clone, checkout, make build and install, logged to fork-build.log), the clones
 # (git clone of a GitHub URL comes from the test's bare origin of the same name), the no-mistakes
-# gate and claude's plugin commands. Nothing reaches this machine's own HOME, package
-# managers or GitHub.
+# gate and claude's plugin commands. Nothing reaches this machine's own HOME, package managers or
+# GitHub.
 # Load it after helpers/common and helpers/doctor, and call bootstrap_machine after sandbox.
 
 # The doctor's machine (doctor_machine) with the installers' stubs.
@@ -31,8 +34,8 @@ source "$REPO_ROOT/tests/helpers/doctor.bash"
 [[ $1 == -S && $2 == --needed && $3 == --noconfirm ]] || { echo "pacman stub: unplanned call: $*" >&2; exit 1; }
 installed_from "sudo pacman -S --needed " "${@:4}"
 EOF
-  # brew lists what it installed (brew-formulae and brew-casks in the fixtures, one "<name> <version>"
-  # each), and upgrades only that, as Homebrew does.
+  # brew lists what it installed (brew-formulae and brew-casks in the fixtures, one "<name>
+  # <version>" each), and upgrades only that, as Homebrew does.
   stub_script brew <<'EOF'
 source "$REPO_ROOT/tests/helpers/doctor.bash"
 kind=formulae
@@ -197,9 +200,10 @@ wrapper() {
   cat >"$TOOL_ANSWERS/$1.wrap.sh"
 }
 
-# A machine fresh from Daniel's first steps, running <os> (arch or macos): no tool of the lock,
-# no team name or team home setting, no lease record or heartbeat, none of the team's Claude config or plugins, no
-# project cloned, no secret, no 1Password app or browser, and the Docker daemon not reachable.
+# A machine fresh from Daniel's first steps, running <os> (arch or macos): no tool of the lock, no
+# team name or team home setting, no lease record or heartbeat, none of the team's Claude config or
+# plugins, no project cloned, no secret, no 1Password app or browser, and the Docker daemon not
+# reachable.
 # The team home is cloned with its dev guard on, and home-pc holds the lease.
 fresh() {
   "$REPO_ROOT/bin/team-timers" disable >/dev/null

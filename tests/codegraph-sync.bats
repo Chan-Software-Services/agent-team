@@ -51,8 +51,8 @@ exit 0
 EOF
 }
 
-# project [indexed] [<file> <content>]...: the project directory, $PROJECT, whose .codegraph/ holds only its
-# tracked .gitignore, or an index too, and each further file named, for the stub to read.
+# project [indexed] [<file> <content>]...: the project directory, $PROJECT, whose .codegraph/ holds
+# only its tracked .gitignore, or an index too, and each further file named, for the stub to read.
 project() {
   mkdir -p "$PROJECT/.codegraph"
   echo '*' >"$PROJECT/.codegraph/.gitignore"
@@ -171,8 +171,8 @@ status --json <dir>"
   done
 }
 
-# A stub codegraph as CodeGraph 1.6.5 answers a codegraph.db that is no SQLite file: status reads the
-# nearest indexed ancestor, here the project's parent, and init exits 1 until the file is moved
+# A stub codegraph as CodeGraph 1.6.5 answers a codegraph.db that is no SQLite file: status reads
+# the nearest indexed ancestor, here the project's parent, and init exits 1 until the file is moved
 # away, then builds a database with SQLite's header. A file of no bytes is an interrupted init's,
 # which init builds over.
 unopenable_db_stub() {

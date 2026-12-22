@@ -12,7 +12,8 @@
 #   the task's latest review event made in the PR's project (project_reviews in
 #   bin/lib/ledger.jq: a review is of the project its reviewer was launched in, and one logged with
 #   no reviewer's done counts in every project) has verdict pass and names the PR's head now (by
-#   the shorter prefix), or the head an earlier team-catch-up made it from (reviewed_head in bin/lib/ledger.jq,
+#   the shorter prefix), or the head an earlier team-catch-up made it from (reviewed_head in
+#   bin/lib/ledger.jq,
 #   when no review names the head itself);
 #   every required check (the base's rules, its protection's and its rulesets' required checks,
 #   base_rules in bin/lib/team.sh, gh pr checks --required and the project's required_checks) on
@@ -51,11 +52,11 @@
 # (team-review-check printed its id) is said as posted, with why, and is no failure.
 # Prints what it merged, then, when the head lacked required checks, "the head lacked the required
 # check(s) <names>, which the checks of the merge <short> must bring: team-merge refuses it while
-# one is missing", the merge's full sha, and last the next step: arm team-next T<n> --ci,
-# the checks wait on the merge, which then prints the merge ask at the reviewed head (or the
-# default word's merge, when it covers it).
-# The coordinator runs it; team guard fence blocks it on a machine that lost the lease, as its git push
-# and team-merge.
+# one is missing", the merge's full sha, and last the next step: arm team-next T<n> --ci, the checks
+# wait on the merge, which then prints the merge ask at the reviewed head (or the default word's
+# merge, when it covers it).
+# The coordinator runs it; team guard fence blocks it on a machine that lost the lease, as its git
+# push and team-merge.
 # Refused, exit 1, before it reads or changes anything: a worker session (an AGENT_TEAM_ROLE but
 # coordinator; worker_refusal in bin/lib/team.sh), in every form; --help still answers.
 set -euo pipefail

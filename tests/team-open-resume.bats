@@ -195,10 +195,10 @@ crash_elsewhere() {
   rehome_ledger
 }
 
-# restart_here: T1 opened in home on this machine, laptop, with a pushed commit, its builder launched
-# here and a checkpoint (checkpoint_of) pushed, archived; then laptop restarted with no handoff,
-# its builder having worked on since, so the live worktree holds more than the snapshot does
-# (feature.txt is "live"). Sets wt, branch, head and wip.
+# restart_here: T1 opened in home on this machine, laptop, with a pushed commit, its builder
+# launched here and a checkpoint (checkpoint_of) pushed, archived; then laptop restarted with no
+# handoff, its builder having worked on since, so the live worktree holds more than the snapshot
+# does (feature.txt is "live"). Sets wt, branch, head and wip.
 restart_here() {
   local opened
   opened=$(TEAM_HOME=$TEAM_HOME "$REPO_ROOT/bin/team-open" home feature feat work "Work in home" 2>/dev/null)
@@ -528,7 +528,8 @@ restored_from() {
   assert_equal "$(git -C "${wt:?}" rev-parse --abbrev-ref HEAD)" "$branch"
   assert_equal "$(git -C "${wt:?}" status --porcelain)" "$(printf '%s\n' " D README.md" " M feature.txt" "?? new.txt")"
 
-  # A re-run finds the branch here, at wip/home/T1's head: nothing to salvage, nothing applied twice.
+  # A re-run finds the branch here, at wip/home/T1's head: nothing to salvage, nothing applied
+  # twice.
   run_bin -0 --separate-stderr team-open --task T1 --resume home
   assert_contains "$stderr" "is already applied in $wt"
   assert_equal "$(git -C "${wt:?}" rev-parse HEAD)" "$mine"

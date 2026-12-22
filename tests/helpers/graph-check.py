@@ -4,8 +4,8 @@ Usage: python3 -I graph-check.py <page.html>
 Reads the page's SVG: its boxes, the rect elements of class "ticket", and its edges, the path
 elements of class "edge", whose d holds M and L commands only. For each straight segment of an
 edge that overlaps a box shrunk by 1 pixel on every side (Liang-Barsky clipping), so a segment
-that only starts or ends on a box's border is none, it prints
-"segment <x1>,<y1> -> <x2>,<y2> crosses box <ticket> at <x>,<y>".
+that only starts or ends on a box's border is none, it prints "segment <x1>,<y1> -> <x2>,<y2>
+crosses box <ticket> at <x>,<y>".
 Prints "<edges> edges, <boxes> boxes" last; exits 1 when any segment crosses a box, or when the
 page has no SVG or an edge's d holds another command.
 """

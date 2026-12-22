@@ -17,7 +17,8 @@
 # shellcheck disable=SC2154 # installed, os and scratch, the doctor's
 # reads state from: 010-os.sh 030-tools.sh
 
-# The elapsed seconds of ps's etime, [[dd-]hh:]mm:ss, or nothing for any other shape: etime_seconds <etime>
+# The elapsed seconds of ps's etime, [[dd-]hh:]mm:ss, or nothing for any other shape: etime_seconds
+# <etime>
 etime_seconds() {
   local days h m s rest=${1//[[:space:]]/}
   [[ $rest =~ ^(([0-9]+)-)?(([0-9]+):)?([0-9]+):([0-9]+)$ ]] || return 0

@@ -11,7 +11,8 @@ setup() {
   echo home-pc >"$HOME/.config/agent-team/machine"
   fixtures=$REPO_ROOT/tests/fixtures/quota
   state=$HOME/.local/state/agent-team/quota.json
-  # Times are shown in Daniel's zone: UTC here with no zone.json, so the text is the same everywhere.
+  # Times are shown in Daniel's zone: UTC here with no zone.json, so the text is the same
+  # everywhere.
   export TZ=UTC
 }
 
@@ -160,7 +161,8 @@ path_without() {
   # The failures' whys, the attempt record, --if-due, the exit codes and the test seam.
   local part
   for part in "team-quota usage [--if-due]" "claude is not on the PATH" "Claude Code gave no get_usage answer" \
-    "Claude Code exited <rc> before its get_usage answer" "refused get_usage: <its error text>" "[redacted]" \
+    "Claude Code exited <rc> before its get_usage answer" "refused get_usage: <its
+error text>" "[redacted]" \
     "holds no rate limits" "holds no model_scoped" "know (<field>)" "quota-usage.json" \
     "ok false with why" "QUOTA_USAGE_EVERY_MINUTES" "another usage read is running" "75 another usage read" \
     "TEAM_QUOTA_USAGE_SECONDS, a test seam"; do

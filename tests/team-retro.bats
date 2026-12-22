@@ -611,7 +611,8 @@ LINES
   run_bin -0 team-retro digest T10 --json
   assert_equal "$(jq -c '[.changes[] | select(.task == "T5" or .task == "T6") | [.task, .state]]' <<<"$output")" \
     '[["T5","open"],["T6","closed"]]'
-  # A retro after T10 lists T5, which closed in its window, and not T6, which a retro already reported.
+  # A retro after T10 lists T5, which closed in its window, and not T6, which a retro already
+  # reported.
   opened "$(at 06:00)" T11 retro "Retro four"
   run_bin -0 team-retro digest T11 --json
   assert_equal "$(jq -c '[.changes[] | [.task, .state]]' <<<"$output")" '[["T5","closed"],["T7","landed"]]'

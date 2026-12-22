@@ -1,5 +1,6 @@
 #!/usr/bin/env bats
-# team-stack's network changes and the heavy-run lock, on the stub docker (tests/helpers/docker.bash):
+# team-stack's network changes and the heavy-run lock, on the stub docker
+# (tests/helpers/docker.bash):
 # a step that makes or removes a stack's Docker network adds or deletes an address on the host,
 # which fails every request a browser on the machine has in flight (net::ERR_NETWORK_CHANGED),
 # so it takes the machine's heavy-run lock, ~/.local/state/agent-team/heavy.lock (the sandbox's),
@@ -110,7 +111,8 @@ stack_anonymous() {
   [[ $(sed -n 2p <<<"$calls") =~ ^compose\ up\ --no-start\ \|\ team-stack\ up\ \(pid\ [0-9]+,\ $PROJECT\)\ since\ [0-9]{4}-[0-9]{2}-[0-9]{2}\ [0-9:]{8}\ [+-][0-9]{4}$ ]]
   assert_equal "$(sed -n 3p <<<"$calls")" "compose up -d --wait | free"
   assert_equal "$output" "team-stack: $PROJECT is up for T22, not seeded: --no-seed"
-  # The holder line is not team-heavy's own form, so team-heavy stop never takes its pid for a run's.
+  # The holder line is not team-heavy's own form, so team-heavy stop never takes its pid for a
+  # run's.
   run_bin -0 team-heavy stop
   assert_equal "$output" "nothing to stop"
 }
@@ -194,7 +196,8 @@ stack_anonymous() {
     ! grep -q 'no room for' "$BATS_TEST_TMPDIR/up.err" || break
     sleep 0.05
   done
-  # A heavy run starts, then the level gives room: the up is admitted, finds the lock taken, and waits.
+  # A heavy run starts, then the level gives room: the up is admitted, finds the lock taken, and
+  # waits.
   hold_heavy
   capacity_room $((16 * 1073741824)) full
   for ((i = 0; i < 200; i++)); do

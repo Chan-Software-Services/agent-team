@@ -1,7 +1,10 @@
 #!/usr/bin/env bats
-# shellcheck disable=SC2153 # TOOL_STUBS, CONVENTIONER and the other globals are helpers/doctor.bash's
+# shellcheck disable=SC2153 # TOOL_STUBS, CONVENTIONER and the other globals are
+# helpers/doctor.bash's
+#
 # team-bootstrap: a fresh machine set up stage by stage, on the machine tests/helpers/bootstrap.bash
-# builds. This file: the tools stage's gate config and Rust tools, and the teamd, projects, config and heartbeat stages.
+# builds. This file: the tools stage's gate config and Rust tools, and the teamd, projects, config
+# and heartbeat stages.
 
 load helpers/common
 load helpers/doctor
@@ -142,7 +145,8 @@ daemon_restart_logged() {
   assert_contains "$output" "tools: restarted the gate's daemon onto the no-mistakes now installed"
   assert_equal "$(cat "$STUB_CALLS/no-mistakes-daemon.log")" "daemon restart"
 
-  # A pipeline refuses the restart: said with the step to take, the stage done, --force never passed.
+  # A pipeline refuses the restart: said with the step to take, the stage done, --force never
+  # passed.
   touch "$STUB_FIXTURES/restart-refused"
   : >"$STUB_CALLS/no-mistakes-daemon.log"
   run_bin -0 team-bootstrap --stage tools

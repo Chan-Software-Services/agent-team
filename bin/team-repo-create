@@ -15,12 +15,13 @@
 #     bin/lib/team.sh);
 #   - adds the ruleset "worker cannot update base" to an organisation's public repository, on the
 #     owner's login (gh api --method POST repos/<repo>/rulesets), and on any other, a private one or
-#     a personal account's, which GitHub cannot restrict (github_restricts in bin/lib/github-login.sh,
-#     the doctor's rule too), says why it adds none: it names refs/heads/dev and refs/heads/main,
-#     holds deletion, non_fast_forward and update rules, and lets the Repository admin role bypass
-#     it always, so the worker login can neither push to, merge into nor delete either branch and
-#     the doctor's worker login line passes. A POST GitHub refuses is said on stderr, naming
-#     --setup-only, which adds it later; the markers and the block still follow, and the exit is 1;
+#     a personal account's, which GitHub cannot restrict (github_restricts in
+#     bin/lib/github-login.sh, the doctor's rule too), says why it adds none: it names
+#     refs/heads/dev and refs/heads/main, holds deletion, non_fast_forward and update rules, and
+#     lets the Repository admin role bypass it always, so the worker login can neither push to,
+#     merge into nor delete either branch and the doctor's worker login line passes. A POST GitHub
+#     refuses is said on stderr, naming --setup-only, which adds it later; the markers and the block
+#     still follow, and the exit is 1;
 #   - prints the [<project>] block for projects.toml, which it never writes: team project only
 #     reads the registry, so the coordinator adds the block, with the docs, toolkits and checks the
 #     project needs, and registers it as ever, then the two steps after that: team-config apply on
@@ -38,9 +39,9 @@
 # adds none while <base>'s rules hold a merge_queue rule (the queue and agent-review hold the worker
 # login off a queued base, sops/machine-setup.md, "What holds each base and main"), and exits 1,
 # after the markers, when GitHub refuses it or does not answer. An added ruleset bypasses the
-# Repository admin role alone, so it says that a release App that advances main must be added to
-# the bypass list. It makes no other commit in the project's repository, and when
-# the .gitignore has both lines it makes none there.
+# Repository admin role alone, so it says that a release App that advances main must be added to the
+# bypass list. It makes no other commit in the project's repository, and when the .gitignore has
+# both lines it makes none there.
 # Each form runs only when every one of these holds, and otherwise refuses before any call to
 # GitHub but the check of <owner/name> itself:
 #   - the session is the coordinator's, the assistant's, or Daniel's own shell (no role): a
@@ -63,9 +64,10 @@
 # a repository. command-guard refuses a session's gh and gh-axi calls that make one (repo create
 # and fork, and gh api's repository endpoints and GraphQL mutations written in the command), and
 # the coordinator's deny rules match the same calls, but for gh-axi api's, and their reads too;
-# neither sees a query read from a file or --input's body, or a gh alias or extension that makes one.
-# Exit codes: 0 made; 1 refused, a step failed, or GitHub refused the ruleset; 2 a malformed command line; 75 Daniel's word
-# could not be read now (teamd or the door is down): try again later.
+# neither sees a query read from a file or --input's body, or a gh alias or extension that makes
+# one.
+# Exit codes: 0 made; 1 refused, a step failed, or GitHub refused the ruleset; 2 a malformed command
+# line; 75 Daniel's word could not be read now (teamd or the door is down): try again later.
 set -euo pipefail
 source "$(dirname "${BASH_SOURCE[0]}")/lib/team.sh" "$@"
 
@@ -212,9 +214,9 @@ open_branches() {
 }
 
 # Add the ruleset to $repo's $base and main where GitHub can restrict them (github_restricts), and
-# say what it did, or why it did nothing, on stdout. Succeeds then; fails, the first line of GitHub's
-# answer in ruleset_error, when a call to GitHub fails. With --setup-only it leaves a ruleset of that
-# name already there and adds none to a base whose rules hold a merge queue.
+# say what it did, or why it did nothing, on stdout. Succeeds then; fails, the first line of
+# GitHub's answer in ruleset_error, when a call to GitHub fails. With --setup-only it leaves a
+# ruleset of that name already there and adds none to a base whose rules hold a merge queue.
 ruleset_error=''
 add_ruleset() {
   local facts answer open

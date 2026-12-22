@@ -1,9 +1,9 @@
 #!/usr/bin/env bats
 # bin/lib/opencode-gate: the gate's opencode, installed as ~/.no-mistakes/bin/opencode-gate and
 # named by config.yaml's agent_path_override, run here with a fake opencode on PATH; and
-# bin/lib/opencode-guard/, the OpenCode 2 command-guard plugin it loads, whose execute.before handler
-# tests/helpers/opencode-driver.mjs calls as OpenCode 2 does through tests/helpers/opencode-host.mjs,
-# with this checkout's command-guard or a stand-in.
+# bin/lib/opencode-guard/, the OpenCode 2 command-guard plugin it loads, whose execute.before
+# handler tests/helpers/opencode-driver.mjs calls as OpenCode 2 does through
+# tests/helpers/opencode-host.mjs, with this checkout's command-guard or a stand-in.
 
 load helpers/common
 
@@ -135,7 +135,8 @@ EOF
   assert_contains "$output" "refused: Blocked by command-guard: a recursive delete of $BATS_TEST_TMPDIR/outside, which is outside"
   run -0 node "$DRIVER" "$GUARD_DIR" "$WT" "$WT" read '{"filePath":"/etc/hosts"}'
   assert_equal "$output" passed
-  # OpenCode 1's tool name is no shell call here: the plugin judges only what OpenCode 2 names shell.
+  # OpenCode 1's tool name is no shell call here: the plugin judges only what OpenCode 2 names
+  # shell.
   run -0 node "$DRIVER" "$GUARD_DIR" "$WT" "$WT" bash '{"command":"rm -r /load-check-probe-no-such-dir"}'
   assert_equal "$output" passed
 }
@@ -153,7 +154,8 @@ EOF
   run -0 node "$DRIVER" "$FAKE_PLUGIN" "$WT/src" "$WT" shell '{"command":"ls"}'
   assert_equal "$output" passed
   assert_equal "$(jq -r .cwd "$BATS_TEST_TMPDIR/input.json")" "$WT/src"
-  # An absolute workdir stands as it is; a project directory of / leaves command-guard its own lookup.
+  # An absolute workdir stands as it is; a project directory of / leaves command-guard its own
+  # lookup.
   run -0 env CLAUDE_PROJECT_DIR=/elsewhere node "$DRIVER" "$FAKE_PLUGIN" "$WT" / shell '{"command":"ls","workdir":"/abs"}'
   assert_equal "$output" passed
   assert_equal "$(jq -r .cwd "$BATS_TEST_TMPDIR/input.json")" /abs

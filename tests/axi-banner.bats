@@ -18,7 +18,8 @@ guarded() {
   printf '[ -n "$AGENT_TEAM_ROLE" ] || %s' "$1"
 }
 
-# user_settings <command>...: user settings whose SessionStart runs each command, as the machine's do.
+# user_settings <command>...: user settings whose SessionStart runs each command, as the machine's
+# do.
 user_settings() {
   jq -n '{hooks: {SessionStart: [$ARGS.positional[] | {matcher: "", hooks: [{type: "command", command: ., timeout: 10}]}],
     UserPromptSubmit: [{hooks: [{type: "command", command: "codegraph prompt-hook"}]}]}}' --args "$@" \

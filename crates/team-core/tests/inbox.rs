@@ -385,3 +385,15 @@ fn an_adoption_numbers_each_listed_item_as_waiting_json_did_and_the_latest_claim
     assert_eq!(numbers(&after), [(2, a.key), (1, b.key)]);
     assert_eq!(kinds(&after), Vec::<String>::new());
 }
+
+#[test]
+fn an_open_to_do_is_not_listed_and_nothing_closes_it() {
+    let mut ledger = Ledger::new();
+    ledger.log(json!({"task": "team", "event": "item-opened",
+        "item": "todo/20261208T090000Z-a1b2c3", "kind": "todo", "owes": "daniel", "waits": "daniel",
+        "text": "pay the bill", "where": "https://discord.com/channels/1/2/3",
+        "since": "2026-12-08"}));
+    let plan = ledger.run(&[]);
+    assert!(plan.listed.is_empty(), "{:?}", plan.listed);
+    assert!(plan.events.is_empty(), "{:?}", plan.events);
+}

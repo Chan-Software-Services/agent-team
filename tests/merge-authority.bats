@@ -29,8 +29,8 @@ launches() {
 
 # passes: r0000001's verdict report, a pass of $head with no guarded area and every findings count
 # 0, sent through team mcp over the socket of a fresh teamd serve that reads the ledger the case
-# wrote, as the session's report tool sends it; leaves the report's id in id, for
-# team-next T14 --report "$id".
+# wrote, as the session's report tool sends it; leaves the report's id in id, for team-next T14
+# --report "$id".
 passes() {
   teamd_test_stop
   mcp_report T14 r0000001 T14-reviewer "$(jq -cn --arg h "$head" '{kind: "verdict",
@@ -38,8 +38,8 @@ passes() {
       findings: {blocking: 0, correctness: 0, security: 0, "real-data": 0, "note-change": 0, "note-before": 0}}}')"
 }
 
-# Daniel's message <message> on the stub Discord, in channel <channel> (the task's thread by default),
-# from user 757: discord_has <message> [<channel>]
+# Daniel's message <message> on the stub Discord, in channel <channel> (the task's thread by
+# default), from user 757: discord_has <message> [<channel>]
 discord_has() {
   daniel_said "$1" "${2:-1563}"
 }
@@ -248,8 +248,8 @@ readers() {
   default_word Daniel
   event T14 answered '{id: "plan-T14", answer: "yes", message: "1562661774950400000"}'
   launches
-  # The check team-next posts at the pass is not on GitHub's stub, so the checks wait's line names it
-  # missing, as team-merge does.
+  # The check team-next posts at the pass is not on GitHub's stub, so the checks wait's line names
+  # it missing, as team-merge does.
   local review_shown=missing
   readers true '[]' refused "the reviewer App's agent-review check is missing on the head ${head:0:7}"
 }

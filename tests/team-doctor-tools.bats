@@ -28,15 +28,17 @@ every_tool_fails() {
         { echo "tool $name: $line" >&2; return 1; }
     fi
   done < <(lock_tools "$os")
-  # Nothing else fails: the doctor's own git, jq and date still work. Without op, the 1password
-  # line warns too, without docker the docker line points at its tool line, and without opencode
-  # the gate-agent line does, and without no-mistakes the gate daemon line warns. On macOS the confine line warns, as on any Mac.
+  # Nothing else fails: the doctor's own git, jq and date still work. Without op, the 1password line
+  # warns too, without docker the docker line points at its tool line, and without opencode the
+  # gate-agent line does, and without no-mistakes the gate daemon line warns. On macOS the confine
+  # line warns, as on any Mac.
   if [[ $version == - ]]; then
     assert_contains "$(line_of 1password)" "WARN 1password: op is not installed,"
     assert_equal "$(line_of docker)" "FAIL docker: docker is not installed; fix: the tool docker line's fix"
     assert_equal "$(line_of gate-agent)" "FAIL gate-agent: opencode is not installed, so the wrapper has nothing to run; fix: the tool opencode line's fix"
   else
-    # An opencode that is not version 2 is no gate: the wrapper refuses to start it, so the probe fails.
+    # An opencode that is not version 2 is no gate: the wrapper refuses to start it, so the probe
+    # fails.
     assert_contains "$(line_of gate-agent)" "FAIL gate-agent: config.yaml runs the gate on opencode through ~/.no-mistakes/bin/opencode-gate, but a probe of its command-guard plugin on a fake model failed: opencode never asked the probe's model for a reply (opencode exited 1, its last line: opencode-gate: opencode --version says opencode v$version, not OpenCode 2,"
   fi
   assert_equal "$(unpassed | grep -v '^.... tool ' | grep -v '^WARN 1password: op ' |

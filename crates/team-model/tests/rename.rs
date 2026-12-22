@@ -6,7 +6,7 @@ use std::sync::LazyLock;
 use serde_json::{Value, json};
 use team_model::contract::{CONTRACT, FieldType, TEAMD_KINDS};
 use team_model::rename::{
-    DOOR, FIELDS, GENERATED, KINDS, On, REFERENCES, Shape, VERSION, new_kind, upcast_jq,
+    ABOUT, DOOR, FIELDS, GENERATED, KINDS, On, REFERENCES, Shape, VERSION, new_kind, upcast_jq,
     version_1_names,
 };
 
@@ -250,13 +250,34 @@ fn each_door_reference_is_an_id_of_the_contract_or_a_list_of_them() {
 #[test]
 fn the_jq_module_carries_its_generated_marker_and_one_def() {
     let text = upcast_jq();
-    assert!(text.starts_with(&format!("# @generated {GENERATED}\n")));
+    assert!(text.starts_with("# @generated "));
     let defs: Vec<&str> = text
         .lines()
         .filter(|line| line.starts_with("def "))
         .collect();
     assert_eq!(defs, ["def wire_upcast:"]);
     assert!(text.ends_with("  else . end;\n"));
+}
+
+#[test]
+fn the_jq_module_header_stays_within_100_characters_and_keeps_every_word() {
+    let text = upcast_jq();
+    let header: Vec<&str> = text
+        .lines()
+        .take_while(|line| line.starts_with('#'))
+        .collect();
+    let wide: Vec<&&str> = header
+        .iter()
+        .filter(|line| line.chars().count() > 100)
+        .collect();
+    assert_eq!(wide, Vec::<&&str>::new());
+    let words: Vec<&str> = header
+        .iter()
+        .flat_map(|line| line.split_whitespace())
+        .filter(|word| *word != "#")
+        .collect();
+    let said = format!("@generated {GENERATED} {}", ABOUT.join(" "));
+    assert_eq!(words, said.split_whitespace().collect::<Vec<_>>());
 }
 
 #[test]

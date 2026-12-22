@@ -341,7 +341,8 @@ HTML
 2 edges, 1 boxes"
 }
 
-# Daniel's zone: the page's "As of" line is their wall time with no zone named, and " UTC" follows it only when zone.json is bad.
+# Daniel's zone: the page's "As of" line is their wall time with no zone named, and " UTC" follows
+# it only when zone.json is bad.
 @test "the page's As of line is the wall time in Daniel's zone, and the UTC time with UTC after it when zone.json is bad" {
   ticket 01-one "Blocked by: None"
   printf '{"zone": "Pacific/Kiritimati"}\n' >"$TEAM_HOME/zone.json"

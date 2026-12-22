@@ -22,9 +22,11 @@ use team_api::wire::{
     ReplayStatus, ReportShowAnswer, Running, ScheduleStatus, SessionRow, SessionsAnswer, Status,
     Unextended, http_status,
 };
+use team_clock::Clock;
 use team_core::conversations::TaskConversations;
 use team_core::effects::Claim;
 use team_core::items::notices::Notices;
+use team_core::items::todos::Todos;
 use team_core::ledger;
 use team_core::notice::Owed;
 use team_core::reports::recorded::Recorded;
@@ -46,6 +48,7 @@ use tokio::time::Instant;
 
 use crate::acting::Acting;
 use crate::asks;
+use crate::day;
 use crate::doors::Doors;
 use crate::lease::{self, LeaseService};
 use crate::post_sender;
@@ -83,6 +86,7 @@ pub enum Job {
         task: String,
         reply: oneshot::Sender<Result<Option<TaskConversations>, Error>>,
     },
+    Todos(oneshot::Sender<Result<Todos, Error>>),
     Inbox(
         inbox::Planning,
         oneshot::Sender<Result<inbox::Planned, Error>>,
@@ -216,7 +220,10 @@ pub struct Shared {
     pub interrupted: notices::Interrupted,
     pub acting: Acting,
     pub openings: tokio::sync::Mutex<()>,
+    pub clock: SharedClock,
 }
+
+pub type SharedClock = Arc<dyn Clock + Send + Sync>;
 
 pub type Observe = Arc<dyn Fn() -> Result<Vec<Listed>, Error> + Send + Sync>;
 
@@ -576,6 +583,27 @@ async fn answer(
         Target::ZoneSet => {
             let request = read(request.into_body()).await?;
             json(&detached(shared, |shared| zone::set(shared, caller.pid, request)).await?)
+        }
+        Target::DayList => json(&detached(shared, |shared| day::list(shared, caller.pid)).await?),
+        Target::DayAdd => {
+            let request = read(request.into_body()).await?;
+            json(&detached(shared, |shared| day::add(shared, caller.pid, request)).await?)
+        }
+        Target::DayDone => {
+            let request = read(request.into_body()).await?;
+            json(&detached(shared, |shared| day::done(shared, caller.pid, request)).await?)
+        }
+        Target::DayKeep => {
+            let request = read(request.into_body()).await?;
+            json(&detached(shared, |shared| day::keep(shared, caller.pid, request)).await?)
+        }
+        Target::DayDrop => {
+            let request = read(request.into_body()).await?;
+            json(&detached(shared, |shared| day::drop(shared, caller.pid, request)).await?)
+        }
+        Target::DayDate => {
+            let request = read(request.into_body()).await?;
+            json(&detached(shared, |shared| day::date(shared, caller.pid, request)).await?)
         }
         Target::MemoryList => json(&detached(shared, memory::list).await?),
         Target::MemoryApprove => {

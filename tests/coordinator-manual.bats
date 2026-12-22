@@ -28,21 +28,23 @@ section() {
 # but the coordinator's, whose caps are below, is held, one line per role: its name and its cap in
 # bytes. The list is held to the roles/ directory, so a new role prompt fails until it has a cap.
 # The helper over_cap (tests/helpers/common.bash) words the failure, and tests/repo.bats tests its
-# message. Each cap is a ratchet: it only comes down. Each is its role's size after the cut by
-# Daniel's rule, the assistant's under Daniel's 8 KB (sops/worker-events.md holds the rare events),
-# but the builder's and the topic's, which Daniel's words of 2026-12-01 and 2026-12-02 raised by
-# their "Compact instructions" sections alone (118 and 261 bytes), and the planner's and the
-# reviewer's, which Daniel's word of 2026-12-02 raised by their "When something is denied"
-# section's pointer to sops/confinement.md and when to read it alone (97 bytes each).
+# message. Each cap is a ratchet: it only comes down, but on Daniel's word. Each is its role's size
+# after the cut by Daniel's rule, the assistant's under Daniel's 8 KB (sops/worker-events.md holds
+# the rare events), but the builder's and the topic's, which Daniel's words of 2026-12-01 and
+# 2026-12-02 raised by their "Compact instructions" sections alone (118 and 261 bytes), and the
+# planner's and the reviewer's, which Daniel's word of 2026-12-02 raised by their "When something is
+# denied" section's pointer to sops/confinement.md and when to read it alone (97 bytes each).
 # The reviewer's then came down to its size when its "Fetch afresh" gave way to the review
 # briefs' line on the heads they fetched, and Daniel's word of 2026-12-15 raised it to the role's
 # size with its 71-byte line that a finding names every other place in the change with the same
 # fault.
+# The assistant's cap then rose past Daniel's 8 KB, to 8212, on Daniel's word (T870 Q8), for the
+# line naming its `day` and `zone` skills.
 # A toolkit's duty for a role lives in toolkits/<kit>/roles/<role>.md, which team-worker appends
 # only for a session that loads that toolkit, and a built-in MCP server's in
 # roles/servers/<server>/<role>.md, which it appends only for a session whose MCP config holds that
 # server; no cap here holds either.
-ROLE_CAPS="assistant 8161
+ROLE_CAPS="assistant 8212
 assistant-read 4476
 builder 3882
 ops 5735
@@ -63,7 +65,8 @@ topic 5858"
 # manual_lines: the manual's lines equal it, so a PR that adds a line removes one.
 manual_lines=119
 # manual_bytes: the manual's bytes are at most it, and it is set to them whenever they change.
-# Daniel's word of 2026-12-15 (T830 Q2) raised it, from 29665, by the consult line of "Skills" alone.
+# Daniel's word of 2026-12-15 (T830 Q2) raised it, from 29665, by the consult line of "Skills"
+# alone.
 manual_bytes=29770
 # manual_slack: how far under manual_bytes the bytes may fall before the cap must follow them
 # down, so a reworded sentence needs no new constant and the cap never keeps room to grow into.
@@ -185,7 +188,8 @@ manual_task_numbers() {
   grep -qF '`team-ui T<n> --walk start --in interview`' "$manual"
   grep -qF '`walk-stale`' "$manual"
   grep -qF 'interview and walk, is numbered' "$manual"
-  # The skill: when a walk is its planner's, how it starts and stops, and what the sweep's finding asks.
+  # The skill: when a walk is its planner's, how it starts and stops, and what the sweep's finding
+  # asks.
   grep -qF '`team-thread T<n> --interview`' "$intake"
   grep -qF '`team-ui T<n> --walk start --in interview`' "$intake"
   grep -qF '`team-brief T<n> planner-walk' "$intake"
@@ -219,7 +223,8 @@ manual_task_numbers() {
   assert_equal "$(cd "$plugin/skills" && find . -mindepth 1 -maxdepth 1 -type d -printf '%P\n' | sort | paste -sd ' ')" \
     "architecture-review design-pause handoff level optimize queue-review recover-worker resume retro status-report stow ui-intake"
   for skill in $(triggered_skills); do
-    # consult is the code's claude/ skill, which team-config apply installs; the rest are the plugin's.
+    # consult is the code's claude/ skill, which team-config apply installs; the rest are the
+    # plugin's.
     dir=$plugin/skills
     [[ $skill != consult ]] || dir=$REPO_ROOT/claude/skills
     # One line per trigger, so each stays a one-line pointer.
@@ -443,14 +448,15 @@ worker_roles() { roles | grep -vxe coordinator -e assistant -e assistant-read; }
   local discord rows
   discord=$(section coordinator Discord)
   # The Discord bullet: who Daniel's direct contact is, what goes to it, how, and the one line to
-  # Daniel; then a topic task, the assistant's, of which the coordinator keeps only the session
-  # and the lines it sends, which no report logs; and a worker's BLOCKED report-tool, which it answers.
+  # Daniel; then a topic task, the assistant's, of which the coordinator keeps only the session and
+  # the lines it sends, which no report logs; and a worker's BLOCKED report-tool, which it answers.
   grep -qxF -- "- Daniel's direct contact is the assistant in \`#assistant\`, which \`claude-assistant\` starts and you never hear: hand it each walkthrough, manual step, login or spike Daniel asks for, and each step needing their hands, with \`team-assistant send walkthrough\` or \`spike --file <body>\` and \`COORDINATOR H<n> <kind>\` sent to \`assistant\`, and send Daniel to \`#assistant\`. A topic task (\`team-topic\`) is the assistant's: open, plan, review, merge or ping none of it; stow, resume (\`resume\`, \`resume-crash\`) and recover its \`T<n>-topic\` session as any worker's, and log each \`T<n> PAUSED\`, \`BLOCKED\`, \`FAILED\` or \`INJECTION\` it sends, with \`team-log T<n> <kind> role=<its role> session=<its name>\` and its fields; on a worker's \`T<n> BLOCKED report-tool\`, run \`teamd service ensure\` till \`team status\` answers, tell it \"T<n> teamd serves: report again\", logging nothing; stow and resume one \`after teamd serves\`." <<<"$discord"
   # The coordinator no longer keeps manual-steps.md: each new step goes to the assistant, as the
   # Discord bullet above says how.
   grep -qxF -- "- You write directly only \`tasks/\`, the projects' \`memory/<project>/\`, and the ledger through the scripts; \`manual-steps.md\` is the assistant's, so a new step only Daniel can take goes to it (Discord)." "$manual"
   assert_equal "$(grep -c 'manual-steps\.md' "$manual")" 1
-  # The two rows: a hand-off from the assistant is read, acted on by kind and answered; its answer is read.
+  # The two rows: a hand-off from the assistant is read, acted on by kind and answered; its answer
+  # is read.
   rows=$(grep -E '^\| `ASSISTANT ' "$manual")
   assert_equal "$(wc -l <<<"$rows")" 2
   grep -qF '| `ASSISTANT H<n> <kind>`, the assistant'"'"'s hand-off | `team-assistant show H<n>` | Act by kind on Daniel'"'"'s message, which `show` prints verbatim: a `task` is `team-open` (`When: now`) or a proposal (`When: queue`), Fable for `Model: fable` (planner'"'"'s brief, `--builder-model`), another model a `models.toml` line (`team models --check`),' <<<"$rows"
@@ -551,7 +557,8 @@ $WORKER_INSTRUCTIONS"
 }
 
 # T232: an ops session with prod-mongo backs up through its skill, and the manual launches it and
-# offers a backup where OPERATIONS.md's rule needs one, and a rehearsal; restoring and an undo stay Daniel's own commands.
+# offers a backup where OPERATIONS.md's rule needs one, and a rehearsal; restoring and an undo stay
+# Daniel's own commands.
 @test "the ops role backs up only through prod-mongo's skill, and the 20-document rule holds with and without it" {
   local body skill=backing-up-production-data rehearsing=rehearsing-production-changes
   body=$(section ops 'Backups, rehearsals and checks (only with `prod-mongo`)')
@@ -571,7 +578,8 @@ $WORKER_INSTRUCTIONS"
   # The folder the deny rules name is the launcher's root.
   grep -qF '"Read(~/conventioner-backups/**)"' "$REPO_ROOT/settings/worker.json"
   grep -qE "root: .*conventioner-backups" "$REPO_ROOT/toolkits/prod-mongo/scripts/settings.mjs"
-  # The rule in both forms, at the end of the writes section; Daniel's own mongodump is no longer the only way.
+  # The rule in both forms, at the end of the writes section; Daniel's own mongodump is no longer
+  # the only way.
   body=$(section ops 'Writes (only with `prod-write`)')
   grep -qxF -- "More than 20 documents need a backup first (OPERATIONS.md's rule for a Flex cluster)." <<<"$body"
   grep -qxF -- "With \`prod-mongo\`, take it before step 2, as its skill says; without it, say in the question that a backup is needed first, and wait." <<<"$body"
@@ -626,7 +634,8 @@ $WORKER_INSTRUCTIONS"
   local name
   name=$(jq -r .name "$plugin/.claude-plugin/plugin.json")
   assert_equal "$name" coordinator-skills
-  # The forbidden pattern is the one grep -Ei line that fails a production, coordinator-only or assistant-only plugin.
+  # The forbidden pattern is the one grep -Ei line that fails a production, coordinator-only or
+  # assistant-only plugin.
   grep -E "grep -Eiq '[^']*\b$name\b[^']*'" "$REPO_ROOT/bin/team-load-check"
 }
 
@@ -693,7 +702,8 @@ $WORKER_INSTRUCTIONS"
   grep -qF 'answered or not' <<<"$asking"
   grep -qF '`team-assistant list --to coordinator --channel`' <<<"$asking"
   grep -qF 'A thread Daniel names or links in their own message in `#coordinator` wins' <<<"$asking"
-  # A hand-off's thread is taken only when the hand-off is about this request, so an unrelated old thread is not.
+  # A hand-off's thread is taken only when the hand-off is about this request, so an unrelated old
+  # thread is not.
   grep -qF 'only when that hand-off (`team-assistant show H<n>`) is about this restart or handoff' <<<"$asking"
   grep -qF 'never one typed from memory' <<<"$asking"
   # The same-machine case and the sops that repeat the post name the second place.
@@ -808,7 +818,8 @@ retired_words='merge_with_plan|merge-preapprov|merge-standing|plan-time|standing
   grep -qF '`team-merge --help` is the exact reference' "$sop"
   grep -qF '`merge_authority` in `bin/lib/ledger.jq`' "$sop"
   grep -qF 'def merge_authority($url; $head; $project; $own; $withdrawals):' "$REPO_ROOT/bin/lib/ledger.jq"
-  # The words' and the withdrawals' events, each written by team-log, and the commands that log them.
+  # The words' and the withdrawals' events, each written by team-log, and the commands that log
+  # them.
   for kind in merge-approved plan-approved plan-approval-withdrawn merge-default-withdrawn merge-default-restored; do
     grep -qF "\`$kind\`" "$sop"
   done
@@ -845,7 +856,8 @@ retired_words='merge_with_plan|merge-preapprov|merge-standing|plan-time|standing
     grep -qF "\" | $line" "$REPO_ROOT/bin/lib/ledger.jq"
   done
   grep -qF '("-# Default merge word withdrawn for <T<n>, project <name> or every project> since <link>")' "$sop"
-  # The inbox's rules give the withdrawal's text, and team-core's withdrawal_line marks it -# before its link.
+  # The inbox's rules give the withdrawal's text, and team-core's withdrawal_line marks it -# before
+  # its link.
   grep -qF 'text: ("Default merge word withdrawn for \(default_scope_text) since"' "$REPO_ROOT/bin/lib/ledger.jq"
   grep -qF 'format!("-# {}", candidate.shown())' "$REPO_ROOT/crates/team-core/src/items/inbox.rs"
   grep -qF '"Default merge word withdrawn for <T<n>, project <name> or every project> since <ts> (Discord message <id>, <task>)"' "$sop"
@@ -856,8 +868,8 @@ retired_words='merge_with_plan|merge-preapprov|merge-standing|plan-time|standing
   grep -qF "the team's own project merges unattended only behind the reviewer App's check, which is not set up" "$sop"
   grep -qF "the team's own project merges unattended only behind the reviewer App's check, which is not set up" "$REPO_ROOT/bin/lib/ledger.jq"
   grep -qF 'A release to `main`: it stays Daniel'"'"'s own' "$sop"
-  # Each merge kind the manual and the SOP name is a kind of the contract, written by team-log, or by
-  # teamd for the words team-log logs through team word log, but merge-due, team-sweep's finding.
+  # Each merge kind the manual and the SOP name is a kind of the contract, written by team-log, or
+  # by teamd for the words team-log logs through team word log, but merge-due, team-sweep's finding.
   grep -qF '`merge-due` finding' "$sop"
   grep -qF '"merge-due"' "$REPO_ROOT/bin/lib/ledger.jq"
   for kind in $(grep -ohE '`(merge|plan)-[a-z-]+`' "$manual" "$sop" | tr -d '`' | grep -vx merge-due | sort -u); do
@@ -889,9 +901,9 @@ retired_words='merge_with_plan|merge-preapprov|merge-standing|plan-time|standing
     [[ $brief != *verify ]] || before=empty
     assert_equal "$(grep -oF '`change` the change notes'"'"' numbers, `before` '"$before" "$REPO_ROOT/templates/briefs/$brief.md" | wc -l)" 1
   done
-  # Every round reports at the push, or once the CI run of its head that
-  # its brief has it wait on is green, and stops: no builder waits on the PR's checks or pushes a
-  # fix under a review, and a red check comes back as a fix round from the checks wait.
+  # Every round reports at the push, or once the CI run of its head that its brief has it wait on is
+  # green, and stops: no builder waits on the PR's checks or pushes a fix under a review, and a red
+  # check comes back as a fix round from the checks wait.
   grep -qF '   The delivery ends at the `pr` it reports (on a gated project, once the gate'"'"'s run, its ci step skipped, or the base'"'"'s merge after it has pushed), with no wait after it on the PR'"'"'s GitHub checks and nothing more pushed' \
     "$REPO_ROOT/templates/briefs/builder-round.md"
   # The PR body names no local checks, so the round has no line of them to bring up to date.
@@ -904,7 +916,8 @@ retired_words='merge_with_plan|merge-preapprov|merge-standing|plan-time|standing
   grep -qF 'Report nothing until it exits 0' "$REPO_ROOT/bin/team-brief"
   section builder 'What you do' | grep -qF 'and the tests your brief names whatever the skill says.'
   if section builder 'What you do' | grep -F -e 'tests/run' -e '--changed'; then return 1; fi
-  # Daniel's rule, 2026-11-15: no whole suite on the team's machine, in the reviewer's and the planner's roles too.
+  # Daniel's rule, 2026-11-15: no whole suite on the team's machine, in the reviewer's and the
+  # planner's roles too.
   section reviewer 'What you do' | grep -qxF -- '- Run no test suite on this machine (Daniel'"'"'s rule): a PR'"'"'s suite runs only in CI, which is the coordinator'"'"'s wait; run at most the local checks your brief names, with `team-checks`.'
   section planner 'What you do' | grep -qxF -- '- Explore freely: read code, run commands, the app and single tests, never a whole suite (CI runs it).'
   grep -qF 'Fix each finding on the branch as narrowly as it asks' "$REPO_ROOT/templates/briefs/builder-round.md"
@@ -923,7 +936,8 @@ retired_words='merge_with_plan|merge-preapprov|merge-standing|plan-time|standing
   local step
   step=$(grep -E '^5\. \*\*Review\.\*\*' "$manual")
   assert_contains "$step" "On a builder's \`pr\`, \`review-ready\` (gated or Disclosure, no PR) or \`merged-base\` report, \`team-next T<n> --report <id> --checks <file>\` launches a fresh reviewer"
-  # The direct-PR delivery sends that review-ready under a Disclosure section, as the builder's role says.
+  # The direct-PR delivery sends that review-ready under a Disclosure section, as the builder's role
+  # says.
   grep -qF 'Under a Disclosure section in a public repository, push nothing yet: report `review-ready` with `sha` the full sha of HEAD' \
     "$REPO_ROOT/templates/briefs/delivery/direct-pr.md"
   section builder 'What you do' | grep -qF 'When the plan has a Disclosure section, it binds every commit message, test name, comment, doc and PR text you write.'
@@ -1113,7 +1127,8 @@ retired_words='merge_with_plan|merge-preapprov|merge-standing|plan-time|standing
   assert_contains "$answer" '`team-open agent-team feature feat <slug> <title>`'
   assert_contains "$answer" 'propose `agent-team-adr-<slug>` with `team queue propose`'
   assert_contains "$answer" '`team-log T<n> architecture-schedule every_hours=<hours, 0 to stop> message=<id>`'
-  # The form the skill gives is the one team-log takes, which teamd appends once it read the message back.
+  # The form the skill gives is the one team-log takes, which teamd appends once it read the message
+  # back.
   grep -Eq '^  architecture-schedule +teamd +every_hours \(number\), message \(id\)' <<<"$("$REPO_ROOT/bin/team-log" --help)"
   act=$(awk '/^5\. \*\*Act\.\*\*/ { on = 1 } /^6\. / { on = 0 } on' "$skill")
   assert_contains "$act" 'propose the batch `agent-team-review-notes-<YYYY-MM-DD>`'
@@ -1287,7 +1302,8 @@ retired_words='merge_with_plan|merge-preapprov|merge-standing|plan-time|standing
   discord=$(section coordinator Discord)
   # The manual's Discord section: the thread, the file and who writes it, the post, the routing.
   grep -qxF -- "- Every task has its thread under \`#coordinator\`; the task's updates go there, and cross-task news in the assistant's digest." <<<"$discord"
-  # Pings narrow to what needs Daniel; the rest waits for the posted digest, which the assistant answers from.
+  # Pings narrow to what needs Daniel; the rest waits for the posted digest, which the assistant
+  # answers from.
   grep -qxF -- "- What reaches Daniel at once: asks, plans, merges ready, interviews, a worker stuck on Daniel, production down, the health alerts, and GitHub offline or refusing the login; everything else waits for your next reply or the digest." <<<"$discord"
   section assistant 'What you do' | grep -qxF -- "- The heartbeat posts the digest in \`#assistant\`; when Daniel asks what waits or replies to a digest, answer from \`team-digest draft\` and the records, and a numbered answer goes to \`#coordinator\`, which you tell them."
   grep -qxF -- "  What waits on Daniel, every open ask, PR ready to merge, interview and walk, is numbered in the team home's \`waiting.md\`, which \`teamd\` writes from the ledger whenever an event changes the list." <<<"$discord"
@@ -1315,7 +1331,8 @@ retired_words='merge_with_plan|merge-preapprov|merge-standing|plan-time|standing
 @test "reviewers and planners add the memories the hook keeps them from writing to their task directory, which the close proposes and the coordinator approves through team memory" {
   local line='- The hook refuses your memory directory: add each memory to `.scratch/task/memory.md` instead, in the memory format.'
   # The reviewer names the file in its verdict report's memory field, as the Talking line below
-  # says; the planner's done names none, since the coordinator reads the task directory's file at close.
+  # says; the planner's done names none, since the coordinator reads the task directory's file at
+  # close.
   grep -qxF -- "$line" <<<"$(section reviewer 'What you do')"
   grep -qxF -- "$line" <<<"$(section planner 'What you do')"
   grep -qF 'the `verdict` your brief gives, with `memory` `.scratch/task/memory.md` when you added a memory' "$REPO_ROOT/roles/reviewer.md"
@@ -1327,7 +1344,8 @@ retired_words='merge_with_plan|merge-preapprov|merge-standing|plan-time|standing
 }
 
 # After failed fixes the next one first tests what they all assumed: a redesign's planner, and the
-# builder of a narrowing or one more round, answers 1, 3 and 5; the architecture review's 2 has none.
+# builder of a narrowing or one more round, answers 1, 3 and 5; the architecture review's 2 has
+# none.
 @test "the design pause's answers 1, 3 and 5 name the shared assumption's step, and 2 does not" {
   local skill=$plugin/skills/design-pause/SKILL.md
   block() { awk -v from="$1" -v to="$2" 'index($0, from) == 1 { on = 1 } index($0, to) == 1 { on = 0 } on' "$skill"; }

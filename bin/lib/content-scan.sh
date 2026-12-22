@@ -1,7 +1,7 @@
-# The outbound content scanner's checks, sourced by its two fronts, bin/lib/content-scan (the posting
-# scripts' scanner) and bin/hooks/reply-scan (the Discord replies' hook), and by team-doctor's
-# content scan line, which reads the values files through the same readers so the two never
-# disagree on a file. It is no guard itself: each front sets team_guard before it sources
+# The outbound content scanner's checks, sourced by its two fronts, bin/lib/content-scan (the
+# posting scripts' scanner) and bin/hooks/reply-scan (the Discord replies' hook), and by
+# team-doctor's content scan line, which reads the values files through the same readers so the two
+# never disagree on a file. It is no guard itself: each front sets team_guard before it sources
 # bin/lib/team.sh, so bin/lib/guard.sh's checks line, report and exit trap are the front's.
 # bin/lib/content-scan's header documents the values files' schemas, the patterns and the rules
 # this file holds them to.
@@ -262,7 +262,8 @@ content_denial() {
   team_exit_trap 'content_exit $?'
 }
 
-# The front's exit action: the denied event of a refusal, then the guard's own: content_exit <status>
+# The front's exit action: the denied event of a refusal, then the guard's own: content_exit
+# <status>
 content_exit() {
   local status=$1 why events state event error
   if ((status != 0)) && [[ $CONTENT_TASK =~ ^T[1-9][0-9]*$ && -z $TEAM_HOME_PROBLEM && -d $TEAM_HOME ]]; then

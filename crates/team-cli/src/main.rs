@@ -4,6 +4,7 @@ mod ask;
 mod check;
 mod consult;
 mod conversation;
+mod day;
 mod fetch;
 mod findings;
 mod guard;
@@ -453,6 +454,20 @@ enum Group {
             allow_hyphen_values = true,
             trailing_var_arg = true,
             help = "[--name | --json] or set <zone> [--machine <name>] [--from <message id>]"
+        )]
+        words: Vec<OsString>,
+    },
+    #[command(
+        about = "Show or change Daniel's day list, the to-dos: add, done, keep, drop, date; roll --dry-run shows what the roll-over would do.",
+        after_long_help = day::HELP
+    )]
+    Day {
+        #[arg(
+            value_name = "ARGUMENTS",
+            num_args = 0..,
+            allow_hyphen_values = true,
+            trailing_var_arg = true,
+            help = "[--json], add <text>, done|keep|drop <n>, date <n> <YYYY-MM-DD>, or roll --dry-run [--at <UTC time>] [--home <team home>]"
         )]
         words: Vec<OsString>,
     },
@@ -1424,6 +1439,12 @@ fn run(
             &words,
             out,
         )),
+        Group::Day { words } => Ok(day::run(
+            || platform(os),
+            &team_clock::SystemClock,
+            &words,
+            out,
+        )),
         Group::Check { words } => Ok(check::run(&env.check, || shared_platform(os), &words, out)),
         Group::Fetch(asked) => Ok(fetch::run(platform(os)?.as_ref(), &env.fetch, &asked, out)?),
         Group::FetchInside { program } => Ok(fetch::inside(program)?),
@@ -1643,6 +1664,7 @@ mod tests {
                 &["team", "check"],
                 &["team", "models"],
                 &["team", "zone"],
+                &["team", "day"],
             ]
             .map(|path| path
                 .iter()

@@ -141,7 +141,8 @@ new_head() {
   worded "$head"
 }
 
-# PR #5's head becomes the checked-out feat/T14-tooling's, pushed, and dev is checked out: moved_head
+# PR #5's head becomes the checked-out feat/T14-tooling's, pushed, and dev is checked out:
+# moved_head
 moved_head() {
   local primary=$HOME/projects/proj
   git -C "${primary:?}" push -q origin feat/T14-tooling

@@ -54,7 +54,8 @@ drops() {
   done
 }
 
-# The redirection targets of <command> are exactly the <target>s, in order: redirects <command> <target>...
+# The redirection targets of <command> are exactly the <target>s, in order: redirects <command>
+# <target>...
 redirects() {
   local command=$1 expected=
   shift

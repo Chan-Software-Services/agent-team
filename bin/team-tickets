@@ -12,9 +12,11 @@
 #   Blocked by: None
 #   **Blocked by:** 01, 03
 #   Waits for: T171 merged
+#
 # and at most one Phase: line, the phase of a task split into phases whose PR it goes in, a whole
 # number from 1, phase 1 without one (a blocker is in the ticket's phase or an earlier one):
 #   Phase: 2
+#
 # and at most one Touches: line, the paths of the task directory's scope.txt the ticket changes,
 # each a file or a directory ending in /, with no leading /, no . or .. segment, no glob, no
 # backtick and no space, joined by ", " (a ticket with none is never named for a shared path):
@@ -34,13 +36,12 @@
 # and a Waits for: line, quoted) or ready (every blocker done).
 # It prints one line per ticket, "NN <state> <slug>", then ": session <id>" for running, ": not on
 # the task branch" for built, ": on <blockers not done>" for blocked and ": <its Waits for: text>"
-# for waiting; --json prints a list
-# of {ticket, slug, state, project, file, phase, blocked_by, waits_for, on, session, touches,
-# minutes}, waits_for and session null when there is none, touches the Touches: paths, null with no
-# line, and minutes a done ticket's build minutes: from the latest builder launch on brief-build-NN
-# to the first ticket-done of NN after it, rounded half up and at least 1, null for a ticket not done or
-# done with no launch before it (logged by hand). A task with no ticket files prints none (--json,
-# []), saying so on stderr.
+# for waiting; --json prints a list of {ticket, slug, state, project, file, phase, blocked_by,
+# waits_for, on, session, touches, minutes}, waits_for and session null when there is none, touches
+# the Touches: paths, null with no line, and minutes a done ticket's build minutes: from the latest
+# builder launch on brief-build-NN to the first ticket-done of NN after it, rounded half up and at
+# least 1, null for a ticket not done or done with no launch before it (logged by hand). A task with
+# no ticket files prints none (--json, []), saying so on stderr.
 # --check prints, as "<file>:<line>: <reason>" (the file alone when there is no line), and exits 1
 # on: a file in tickets/ not named NN-<slug>.md; a number two files share; a missing, second or
 # malformed Blocked by: line; a second or malformed Waits for:, Phase: or Touches: line; a blocker
@@ -54,24 +55,23 @@
 # the other is under), named once per pair at the higher-numbered ticket's Touches: line with the
 # first path both touch; and a second or malformed Parallel: line in spec.md, or one naming more
 # caps than the tickets have phases. The listing refuses such a set the same way. --check alone,
-# never the listing or --json, also holds each task directory with ticket files to one
-# "## Failure modes and assumptions" section in its spec.md, the heading matched in any case with
-# trailing blanks allowed and outside a fenced code block, whose body, to the next heading of
-# level 1 or 2 (its ### subsections are inside it), holds a list item ("-", "*", "+" or "1." and
-# text) or a line reading none (any case, an optional final period). It refuses, at
-# <dir>/spec.md or the section's line, a task directory with no spec.md, a spec with no such
-# section (saying what to list: each failure mode the change must handle with its handling and
-# its test, and each assumption not verified that would change the design, or none), a second
-# section and an empty one. A task directory of the team's own project (own_project, agent-team)
-# is held the same way to one "## Rust core" section as well, saying where the change lands in
-# docs/rust-core.md (its crate, seam and config) and the lines of that doc it adds or changes, or
-# none; another project's spec needs none. A task directory of the team's own project whose
-# scope.txt names a role prompt (a line roles/ or roles/<name>.md) is held the same way to one
-# "## Standing text" section as well: each role prompt it changes, its bytes at the base against
-# its cap in tests/coordinator-manual.bats (ROLE_CAPS, or manual_bytes and manual_lines for
-# roles/coordinator.md), the bytes it adds and cuts, and where it goes over, the cut or the raise
-# (covered by a line Daniel approved for that prompt, or asked of Daniel); a spec whose scope.txt
-# names no role prompt needs none.
+# never the listing or --json, also holds each task directory with ticket files to one "## Failure
+# modes and assumptions" section in its spec.md, the heading matched in any case with trailing
+# blanks allowed and outside a fenced code block, whose body, to the next heading of level 1 or 2
+# (its ### subsections are inside it), holds a list item ("-", "*", "+" or "1." and text) or a line
+# reading none (any case, an optional final period). It refuses, at <dir>/spec.md or the section's
+# line, a task directory with no spec.md, a spec with no such section (saying what to list: each
+# failure mode the change must handle with its handling and its test, and each assumption not
+# verified that would change the design, or none), a second section and an empty one. A task
+# directory of the team's own project (own_project, agent-team) is held the same way to one "## Rust
+# core" section as well, saying where the change lands in docs/rust-core.md (its crate, seam and
+# config) and the lines of that doc it adds or changes, or none; another project's spec needs none.
+# A task directory of the team's own project whose scope.txt names a role prompt (a line roles/ or
+# roles/<name>.md) is held the same way to one "## Standing text" section as well: each role prompt
+# it changes, its bytes at the base against its cap in tests/coordinator-manual.bats (ROLE_CAPS, or
+# manual_bytes and manual_lines for roles/coordinator.md), the bytes it adds and cuts, and where it
+# goes over, the cut or the raise (covered by a line Daniel approved for that prompt, or asked of
+# Daniel); a spec whose scope.txt names no role prompt needs none.
 # A task whose path's deliverable is a PR with a proof (optimize, in bin/lib/lifecycle.json) has
 # its spec.md held the same way to one "## Metric and cost model" section as well, whose body holds
 # a list item (a "none" line is no answer here) and a code span naming a docs/proofs/ path, the
@@ -470,8 +470,8 @@ JQ
 mode=text
 [[ -z $json$html_set$graph ]] || mode=json
 built=$(ledger_jq 'built_tickets($home)' -c <<<"$events")
-# The task's path when its deliverable is a PR with a proof (bin/lib/lifecycle.json: optimize), whose
-# spec --check holds to a Metric and cost model section; else nothing.
+# The task's path when its deliverable is a PR with a proof (bin/lib/lifecycle.json: optimize),
+# whose spec --check holds to a Metric and cost model section; else nothing.
 proof=''
 [[ -z $check ]] ||
   proof=$(ledger_jq 'map(select(.event == "opened")) | last | .path // "" | select((lifecycle_table.paths[.].deliverable // "") == "pr-with-proof")' -r <<<"$events")
@@ -522,7 +522,8 @@ write_page() {
   title=$(jq -r 'map(select(.event == "opened")) | last | .title // "" | tostring' <<<"$events")
   digest=$(tickets_digest <<<"$rest")
   tmp=$(team_mktemp "$2/.${1##*/}.XXXXXX")
-  # The "As of" time is Daniel's zone, with no zone named, and " UTC" after it only when the zone could not be read.
+  # The "As of" time is Daniel's zone, with no zone named, and " UTC" after it only when the zone
+  # could not be read.
   daniel_zone >/dev/null
   as_of=$(TZ=$DANIEL_ZONE date '+%Y-%m-%d %H:%M')${DANIEL_ZONE_FALLBACK:+ UTC}
   size=$(python3 -I "$TEAM_LIB/ticket_graph.py" --task "$task" --title "$title" \
@@ -536,7 +537,8 @@ if [[ -n $html_set ]]; then
   exit 0
 fi
 
-# The Chrome --graph screenshots the page with: bin/lib/chrome.sh's lookup, the doctor's chrome line's.
+# The Chrome --graph screenshots the page with: bin/lib/chrome.sh's lookup, the doctor's chrome
+# line's.
 # shellcheck source=bin/lib/chrome.sh
 source "$TEAM_LIB/chrome.sh"
 

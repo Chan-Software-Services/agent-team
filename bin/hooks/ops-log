@@ -31,13 +31,12 @@
 # above ("ops-log: this production call ran (or failed) but could not be logged to <log>; ...").
 #
 # Checks: arguments, input, log, in the order they run (bin/lib/guard.sh): arguments, its command
-# line; input, the event read as JSON naming a production tool and its hook event; log, the
-# event's line appended, its one row log:unwritten when it cannot be. A refusal's stderr ends with
-# one line naming the checks that ran and where it stopped,
-# "ops-log checks: arguments, input, log; refused at log:unwritten.", or
-# "...; could not decide at <check>." when it could not read its command line or the event, or
-# no team home is named; a pass prints nothing, and writes its checks to the report only when
-# TEAM_GUARD_REPORT names a file.
+# line; input, the event read as JSON naming a production tool and its hook event; log, the event's
+# line appended, its one row log:unwritten when it cannot be. A refusal's stderr ends with one line
+# naming the checks that ran and where it stopped, "ops-log checks: arguments, input, log; refused
+# at log:unwritten.", or "...; could not decide at <check>." when it could not read its command line
+# or the event, or no team home is named; a pass prints nothing, and writes its checks to the report
+# only when TEAM_GUARD_REPORT names a file.
 set -euo pipefail
 # A guard decides or refuses (bin/lib/team.sh): the library leaves the team home's problem to the
 # hook, which refuses with it once its checks have started, so the refusal ends with its line.
