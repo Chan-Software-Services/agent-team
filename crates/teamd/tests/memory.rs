@@ -12,8 +12,8 @@ use std::time::{Duration, Instant};
 use serde_json::{Value, json};
 use team_api::client::{Client, ClientError};
 use team_api::wire::{
-    MemoryApproveRequest, MemoryCollectAnswer, MemoryCollectRequest, MemoryDropRequest, MemoryFile,
-    MemoryTicketRequest,
+    MemoryApproveAnswer, MemoryApproveRequest, MemoryCollectAnswer, MemoryCollectRequest,
+    MemoryDropRequest, MemoryFile, MemoryTicketRequest,
 };
 use team_core::ledger::ledger_path;
 use team_model::error::Class;
@@ -256,12 +256,23 @@ impl Served {
     }
 
     fn approve(&self, id: &str, rule: bool) -> Result<String, ClientError> {
-        self.client
-            .memory_approve(&MemoryApproveRequest {
-                id: id.to_owned(),
-                rule,
-            })
+        self.approve_into(id, rule, None, false)
             .map(|answer| format!("{} {}", answer.file, answer.line))
+    }
+
+    fn approve_into(
+        &self,
+        id: &str,
+        rule: bool,
+        topic: Option<&str>,
+        standalone: bool,
+    ) -> Result<MemoryApproveAnswer, ClientError> {
+        self.client.memory_approve(&MemoryApproveRequest {
+            id: id.to_owned(),
+            rule,
+            topic: topic.map(str::to_owned),
+            standalone,
+        })
     }
 }
 
@@ -615,22 +626,236 @@ fn approve_refuses_a_memory_whose_project_is_no_directory_name() {
     assert_eq!(home.events("proposal-approved"), Vec::<Value>::new());
 }
 
+const NOTE: &str = "---
+name: topic-ci
+description: \"CI: runs and results\"
+metadata:
+  type: reference
+---
+";
+
+fn two_topics(home: &Home) {
+    home.write("memory/proj/topic-ci.md", NOTE);
+    home.write(
+        "memory/proj/topic-tests.md",
+        &NOTE.replace("topic-ci", "topic-tests"),
+    );
+    home.write(
+        "memory/proj/MEMORY.md",
+        "- [CI: runs and results](topic-ci.md)\n- [CI: runs and results](topic-tests.md)\n",
+    );
+}
+
 #[test]
 fn approve_warns_when_the_index_is_past_what_a_session_loads() {
-    let home = Home::new(&[opened("T7"), proposed(FACT_ID, "fact", FACT)]);
-    home.body(FACT);
+    let (home, served) = collected();
     home.write("memory/proj/MEMORY.md", &"- [a](a.md)\n".repeat(200));
-    let served = home.serve();
+    home.write("memory/proj/topic-ci.md", NOTE);
     let answer = served
-        .client
-        .memory_approve(&MemoryApproveRequest {
-            id: FACT_ID.to_owned(),
-            rule: false,
-        })
+        .approve_into(FACT_ID, false, Some("ci"), false)
         .expect("filed");
     assert_eq!(answer.warnings.len(), 1, "{:?}", answer.warnings);
     assert!(
+        answer.warnings[0].starts_with("memory/proj/MEMORY.md holds 200 lines and "),
+        "{:?}",
+        answer.warnings
+    );
+    assert!(
+        answer.warnings[0].contains("past the headroom of 150 lines or 18750 characters"),
+        "{:?}",
+        answer.warnings
+    );
+    home.write("memory/proj/MEMORY.md", &"- [a](a.md)\n".repeat(201));
+    let answer = served
+        .approve_into(RULE_ID, true, Some("ci"), false)
+        .expect("filed");
+    assert!(
         answer.warnings[0].starts_with("memory/proj/MEMORY.md holds 201 lines and "),
+        "{:?}",
+        answer.warnings
+    );
+    assert!(
+        answer.warnings[0].contains("past the 200 lines or 25000 characters a session loads"),
+        "{:?}",
+        answer.warnings
+    );
+}
+
+#[test]
+fn approve_with_a_topic_files_its_line_in_the_note_and_leaves_memory_md_as_it_was() {
+    let (home, served) = collected();
+    two_topics(&home);
+    let index = home.text("memory/proj/MEMORY.md");
+    let answer = served
+        .approve_into(FACT_ID, false, Some("ci"), false)
+        .expect("filed");
+    assert_eq!(answer.file, "memory/proj/drain-at-the-claim.md");
+    assert_eq!(
+        answer.line,
+        "- [count effects from claim to settle](drain-at-the-claim.md)"
+    );
+    assert_eq!(answer.warnings, Vec::<String>::new());
+    assert_eq!(
+        home.text("memory/proj/topic-ci.md"),
+        Some(format!(
+            "{NOTE}\n- [count effects from claim to settle](drain-at-the-claim.md)\n"
+        ))
+    );
+    assert_eq!(
+        home.text("memory/proj/topic-tests.md").as_deref(),
+        Some(NOTE.replace("topic-ci", "topic-tests").as_str())
+    );
+    assert_eq!(home.text("memory/proj/MEMORY.md"), index);
+    assert_eq!(
+        home.text("memory/proj/drain-at-the-claim.md").as_deref(),
+        Some(FACT)
+    );
+    assert_eq!(home.staged(), Vec::<String>::new());
+    assert_eq!(home.events("proposal-approved").len(), 1);
+}
+
+#[test]
+fn approve_on_a_project_with_topic_notes_refuses_what_names_no_place_and_stages_and_logs_nothing() {
+    let (home, served) = collected();
+    two_topics(&home);
+    let refused = |topic: Option<&str>, standalone: bool| {
+        served
+            .approve_into(FACT_ID, false, topic, standalone)
+            .map(|_| ())
+            .map_err(|error| (error.class(), error.to_string()))
+    };
+    assert_eq!(
+        refused(None, false),
+        Err((
+            Class::Refused,
+            format!(
+                "proj keeps topic notes: file {FACT_ID} with --topic <name> (ci, tests), or with --standalone for a line in MEMORY.md"
+            )
+        ))
+    );
+    assert_eq!(
+        refused(Some("nope"), false),
+        Err((
+            Class::Refused,
+            "memory/proj/topic-nope.md is no topic note; its topics are ci, tests: file it with --topic <one of them>, or add the topic with team memory regroup proj".to_owned()
+        ))
+    );
+    assert_eq!(
+        refused(Some("ci"), true),
+        Err((
+            Class::Refused,
+            format!(
+                "--topic and --standalone are exclusive: file {FACT_ID} in one topic note, or in MEMORY.md"
+            )
+        ))
+    );
+    assert_eq!(home.events("proposal-approved"), Vec::<Value>::new());
+    assert_eq!(home.staged(), Vec::<String>::new());
+    assert_eq!(home.scanned(), "");
+    assert_eq!(home.text("memory/proj/drain-at-the-claim.md"), None);
+}
+
+#[test]
+fn approve_with_a_topic_on_a_project_with_no_note_is_refused_naming_the_regroup() {
+    let (home, served) = collected();
+    let refused = served
+        .approve_into(FACT_ID, false, Some("ci"), false)
+        .map(|_| ())
+        .map_err(|error| error.to_string());
+    assert_eq!(
+        refused,
+        Err("memory/proj/topic-ci.md is no topic note; proj keeps no topic notes: file it with --topic <one of them>, or add the topic with team memory regroup proj".to_owned())
+    );
+    assert_eq!(home.events("proposal-approved"), Vec::<Value>::new());
+    assert_eq!(home.staged(), Vec::<String>::new());
+}
+
+#[test]
+fn approve_standalone_files_in_memory_md_and_is_refused_once_the_index_would_pass_its_headroom() {
+    let (home, served) = collected();
+    two_topics(&home);
+    let answer = served
+        .approve_into(FACT_ID, false, None, true)
+        .expect("standalone");
+    assert!(answer.line.contains(" - A handler cut"), "{}", answer.line);
+    let index = home.text("memory/proj/MEMORY.md").expect("the index");
+    assert!(index.contains("(drain-at-the-claim.md)"), "{index}");
+    assert!(
+        !home
+            .text("memory/proj/topic-ci.md")
+            .expect("the note")
+            .contains("drain-at-the-claim")
+    );
+
+    let full = "- [a](a.md)\n".repeat(150);
+    home.write("memory/proj/MEMORY.md", &full);
+    let refused = served
+        .approve_into(RULE_ID, true, None, true)
+        .map(|_| ())
+        .map_err(|error| (error.class(), error.to_string()));
+    let Err((Class::Refused, why)) = refused else {
+        panic!("not refused: {refused:?}");
+    };
+    assert!(
+        why.starts_with("memory/proj/MEMORY.md would hold 151 lines and "),
+        "{why}"
+    );
+    assert!(
+        why.ends_with(
+            "past the headroom of 150 lines or 18750 characters: file it with --topic <name>, or move lines into topic notes with team memory regroup proj"
+        ),
+        "{why}"
+    );
+    assert_eq!(home.text("memory/proj/MEMORY.md"), Some(full));
+    assert_eq!(home.events("proposal-approved").len(), 1);
+    assert_eq!(home.text("memory/proj/schema-binds.md"), None);
+    assert_eq!(home.staged(), Vec::<String>::new());
+}
+
+#[test]
+fn approve_with_neither_flag_on_a_project_with_no_note_files_as_before_while_there_is_room_and_refuses_past_it()
+ {
+    let (home, served) = collected();
+    served.approve(FACT_ID, false).expect("filed in MEMORY.md");
+    assert!(
+        home.text("memory/proj/MEMORY.md")
+            .expect("the index")
+            .contains("(drain-at-the-claim.md)")
+    );
+    home.write("memory/proj/MEMORY.md", &"- [a](a.md)\n".repeat(150));
+    let refused = served
+        .approve(RULE_ID, true)
+        .expect_err("past the headroom");
+    assert_eq!(refused.class(), Class::Refused);
+    assert!(
+        refused
+            .to_string()
+            .starts_with("memory/proj/MEMORY.md would hold 151 lines and "),
+        "{refused}"
+    );
+    assert_eq!(home.events("proposal-approved").len(), 1);
+}
+
+#[test]
+fn approve_warns_when_the_note_it_wrote_passes_4096_bytes_naming_the_regroup() {
+    let (home, served) = collected();
+    let filler: String = (0..40)
+        .map(|at| format!("- [{}](m{at}.md)\n", "x".repeat(100)))
+        .collect();
+    home.write("memory/proj/topic-ci.md", &format!("{NOTE}\n{filler}"));
+    let answer = served
+        .approve_into(FACT_ID, false, Some("ci"), false)
+        .expect("filed");
+    assert_eq!(answer.warnings.len(), 1, "{:?}", answer.warnings);
+    assert!(
+        answer.warnings[0].starts_with("memory/proj/topic-ci.md is 4"),
+        "{:?}",
+        answer.warnings
+    );
+    assert!(
+        answer.warnings[0].ends_with(
+            "bytes, past the 4096 bytes recall shows: split it with team memory regroup proj"
+        ),
         "{:?}",
         answer.warnings
     );
@@ -770,4 +995,266 @@ fn a_staged_approval_is_filed_once_at_the_next_start_and_a_memory_deleted_by_han
     assert_eq!(home.text("memory/proj/MEMORY.md").as_deref(), Some(index));
     assert_eq!(home.text("memory/proj/deleted-by-hand.md"), None);
     assert_eq!(home.events("proposal-approved").len(), 2);
+}
+
+#[test]
+fn drop_removes_a_filed_memorys_line_from_the_topic_note_that_lists_it_and_its_file() {
+    let (home, served) = collected();
+    two_topics(&home);
+    served
+        .approve_into(FACT_ID, false, Some("ci"), false)
+        .expect("filed in a topic");
+    served
+        .approve_into(RULE_ID, true, Some("ci"), false)
+        .expect("filed in the same topic");
+    let dropped = served
+        .client
+        .memory_drop(&MemoryDropRequest {
+            id: FACT_ID.to_owned(),
+            reason: "wrong".to_owned(),
+        })
+        .expect("dropped");
+    assert_eq!(
+        dropped.unfiled.as_deref(),
+        Some("memory/proj/drain-at-the-claim.md")
+    );
+    assert_eq!(home.text("memory/proj/drain-at-the-claim.md"), None);
+    assert_eq!(
+        home.text("memory/proj/topic-ci.md"),
+        Some(format!(
+            "{NOTE}\n- [the schema test binds every version](schema-binds.md)\n"
+        ))
+    );
+    assert!(
+        home.text("memory/proj/schema-binds.md").is_some(),
+        "the other memory stays"
+    );
+}
+
+#[test]
+fn a_staged_copy_with_a_topic_is_finished_into_that_topic_at_the_next_start_and_one_with_the_topic_gone_stays()
+ {
+    const LATER_ID: &str = "proj-t7-memory-later";
+    let later = FACT.replace("drain-at-the-claim", "later");
+    let home = Home::new(&[
+        opened("T7"),
+        proposed(FACT_ID, "fact", FACT),
+        approved(FACT_ID),
+        proposed(LATER_ID, "fact", &later),
+        approved(LATER_ID),
+    ]);
+    for text in [FACT, &later] {
+        home.body(text);
+    }
+    two_topics(&home);
+    let index = home.text("memory/proj/MEMORY.md");
+    home.write(&format!(".scratch/memory-filing/{FACT_ID}@ci.md"), FACT);
+    home.write(
+        &format!(".scratch/memory-filing/{LATER_ID}@gone.md"),
+        &later,
+    );
+    let served = home.serve();
+    until("the staged memory is finished", || {
+        home.text("memory/proj/drain-at-the-claim.md").is_some()
+    });
+    served
+        .client
+        .memory_list()
+        .expect("the list, once the start's one job has run");
+    assert_eq!(
+        home.text("memory/proj/topic-ci.md"),
+        Some(format!(
+            "{NOTE}\n- [count effects from claim to settle](drain-at-the-claim.md)\n"
+        ))
+    );
+    assert_eq!(home.text("memory/proj/MEMORY.md"), index);
+    assert_eq!(home.text("memory/proj/later.md"), None);
+    assert_eq!(home.staged(), [format!("{LATER_ID}@gone.md")]);
+}
+
+fn small(name: &str, description: &str) -> String {
+    format!(
+        "---\nname: {name}\ndescription: {description}\nmetadata:\n  type: project\n---\n\nThe fact of {name}.\n"
+    )
+}
+
+const MAP: &str = "# the map
+topic\tci\tCI: runs and results
+topic\tguards\tGuard hooks
+a\tci
+b\tguards
+c\tindex
+d\tretire\tits fact has ended
+gone\tretire\tnever there
+";
+
+fn regroup_home() -> (Home, Served) {
+    let home = Home::new(&[]);
+    for (name, description) in [
+        ("a", "the a fact"),
+        ("b", "the b fact"),
+        ("c", "the c fact"),
+        ("d", "the d fact"),
+    ] {
+        home.write(&format!("memory/proj/{name}.md"), &small(name, description));
+    }
+    home.write(
+        "memory/proj/topic-old.md",
+        "---\nname: topic-old\ndescription: \"Old\"\nmetadata:\n  type: reference\n---\n\n- [the a fact](a.md)\n",
+    );
+    home.write(
+        "memory/proj/MEMORY.md",
+        "- [Old](topic-old.md)\n- [the c fact: kept hook](c.md)\n- [the b fact](b.md)\n- [cut](b.m\n",
+    );
+    let served = home.serve();
+    (home, served)
+}
+
+impl Served {
+    fn regroup(
+        &self,
+        map: &str,
+        dry_run: bool,
+    ) -> Result<team_api::wire::MemoryRegroupAnswer, ClientError> {
+        self.client
+            .memory_regroup(&team_api::wire::MemoryRegroupRequest {
+                project: "proj".to_owned(),
+                map: map.to_owned(),
+                dry_run,
+            })
+    }
+}
+
+fn tree(home: &Home) -> Vec<(String, String)> {
+    let mut files: Vec<(String, String)> = fs::read_dir(home.records().join("memory/proj"))
+        .expect("the directory")
+        .filter_map(|entry| {
+            let path = entry.ok()?.path();
+            Some((
+                path.file_name()?.to_str()?.to_owned(),
+                fs::read_to_string(&path).ok()?,
+            ))
+        })
+        .collect();
+    files.sort();
+    files
+}
+
+#[test]
+fn regroup_writes_the_planned_notes_and_index_removes_what_the_map_drops_and_retires_and_says_so() {
+    let (home, served) = regroup_home();
+    let answer = served.regroup(MAP, false).expect("regrouped");
+    assert_eq!(
+        answer.lines,
+        [
+            "replaced a broken line of MEMORY.md: line 4",
+            "topic-ci.md: 1 memories, 109 bytes",
+            "topic-guards.md: 1 memories, 104 bytes",
+            "MEMORY.md: 3 lines, 102 characters",
+            "retired d: its fact has ended",
+            "retired gone: already gone",
+            "removed topic-old.md",
+        ]
+    );
+    assert_eq!(answer.warnings, Vec::<String>::new());
+    assert_eq!(
+        home.text("memory/proj/topic-ci.md").as_deref(),
+        Some(
+            "---\nname: topic-ci\ndescription: \"CI: runs and results\"\nmetadata:\n  type: reference\n---\n\n- [the a fact](a.md)\n"
+        )
+    );
+    assert_eq!(
+        home.text("memory/proj/MEMORY.md").as_deref(),
+        Some(
+            "- [CI: runs and results](topic-ci.md)\n- [Guard hooks](topic-guards.md)\n- [the c fact: kept hook](c.md)\n"
+        )
+    );
+    assert_eq!(home.text("memory/proj/topic-old.md"), None);
+    assert_eq!(home.text("memory/proj/d.md"), None);
+    assert!(home.text("memory/proj/a.md").is_some());
+}
+
+#[test]
+fn regroup_dry_run_says_so_first_prints_the_same_lines_and_changes_no_file() {
+    let (home, served) = regroup_home();
+    let before = tree(&home);
+    let dry = served.regroup(MAP, true).expect("planned");
+    assert_eq!(
+        dry.lines.first().map(String::as_str),
+        Some("dry run: nothing written")
+    );
+    assert_eq!(tree(&home), before);
+    let real = served.regroup(MAP, false).expect("regrouped");
+    assert_eq!(dry.lines[1..], real.lines[..]);
+}
+
+#[test]
+fn regroup_refuses_a_map_that_leaves_a_file_out_or_a_note_with_prose_and_writes_nothing() {
+    let (home, served) = regroup_home();
+    let before = tree(&home);
+    let short = MAP.replace("c\tindex\n", "");
+    let refused = served.regroup(&short, false).expect_err("refused");
+    assert_eq!(refused.class(), Class::Refused);
+    assert!(
+        refused
+            .to_string()
+            .contains("memory/proj/c.md has no row in the map"),
+        "{refused}"
+    );
+    home.write(
+        "memory/proj/topic-old.md",
+        "---\nname: topic-old\ndescription: \"Old\"\nmetadata:\n  type: reference\n---\n\nwords\n",
+    );
+    let prose = tree(&home);
+    let refused = served.regroup(MAP, false).expect_err("refused");
+    assert!(refused.to_string().contains("topic-old.md"), "{refused}");
+    assert_eq!(tree(&home), prose);
+    assert_ne!(prose, before);
+}
+
+#[test]
+fn regroup_applied_twice_gives_the_same_files_and_after_a_partial_run_ends_the_same() {
+    let (home, served) = regroup_home();
+    served.regroup(MAP, false).expect("regrouped");
+    let first = tree(&home);
+    served.regroup(MAP, false).expect("regrouped again");
+    assert_eq!(tree(&home), first);
+
+    let (stopped, served) = regroup_home();
+    fs::remove_file(stopped.records().join("memory/proj/d.md")).expect("d retired already");
+    stopped.write(
+        "memory/proj/topic-guards.md",
+        "---\nname: topic-guards\ndescription: \"Guard hooks\"\nmetadata:\n  type: reference\n---\n\n- [the b fact](b.md)\n",
+    );
+    let answer = served.regroup(MAP, false).expect("finished");
+    assert!(
+        answer.lines.contains(&"retired d: already gone".to_owned()),
+        "{:?}",
+        answer.lines
+    );
+    assert_eq!(tree(&stopped), first);
+}
+
+#[test]
+fn regroup_warns_of_a_topic_note_past_4096_bytes_and_still_writes_it() {
+    let home = Home::new(&[]);
+    let mut map = String::from("topic\tbig\tBig\n");
+    for number in 0..40 {
+        let name = format!("m{number}");
+        home.write(
+            &format!("memory/proj/{name}.md"),
+            &small(&name, &format!("{}{number}", "w".repeat(120))),
+        );
+        map.push_str(&format!("{name}\tbig\n"));
+    }
+    let served = home.serve();
+    let answer = served.regroup(&map, false).expect("regrouped");
+    assert_eq!(answer.warnings.len(), 1, "{:?}", answer.warnings);
+    assert!(
+        answer.warnings[0].starts_with("topic-big.md is ")
+            && answer.warnings[0].ends_with("split it with team memory regroup proj"),
+        "{:?}",
+        answer.warnings
+    );
+    assert!(home.text("memory/proj/topic-big.md").is_some());
 }

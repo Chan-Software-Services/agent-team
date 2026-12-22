@@ -55,6 +55,7 @@ use crate::stream::{self, EventBody};
 use crate::uptake;
 use crate::uptime;
 use crate::words::{self, Recheck, Rechecks};
+use crate::zone;
 use crate::{consults, findings, inbox, inbox_post, memory, notices, owes, queue, queue_verbs};
 
 const BODY_LIMIT: usize = 1024 * 1024;
@@ -572,6 +573,10 @@ async fn answer(
             let request = read(request.into_body()).await?;
             json(&detached(shared, |shared| memory::collect(shared, request)).await?)
         }
+        Target::ZoneSet => {
+            let request = read(request.into_body()).await?;
+            json(&detached(shared, |shared| zone::set(shared, caller.pid, request)).await?)
+        }
         Target::MemoryList => json(&detached(shared, memory::list).await?),
         Target::MemoryApprove => {
             let request = read(request.into_body()).await?;
@@ -580,6 +585,10 @@ async fn answer(
         Target::MemoryDrop => {
             let request = read(request.into_body()).await?;
             json(&detached(shared, |shared| memory::drop(shared, request)).await?)
+        }
+        Target::MemoryRegroup => {
+            let request = read(request.into_body()).await?;
+            json(&detached(shared, |shared| memory::regroup(shared, request)).await?)
         }
         Target::MemoryTicket => {
             let request = read(request.into_body()).await?;

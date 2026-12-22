@@ -71,7 +71,7 @@ replay-check"
 }
 
 @test "an oracle whose table starts the bug path elsewhere names the one task and its first differing path" {
-  sed -i 's/^    "bug": "building",$/    "bug": "planning",/' "$oracle/lifecycle.json"
+  sed -i '/^    "bug": {$/,/^    },$/ s/"start": "building"/"start": "planning"/' "$oracle/lifecycle.json"
   run -1 cmp -s "$REPO_ROOT/bin/lib/lifecycle.json" "$oracle/lifecycle.json"
   run -1 --separate-stderr "$REPO_ROOT/tests/fold-check" --oracle "$oracle" "$fixture"
   assert_equal "$output" "$fixture: the Rust fold differs from the jq fold for 1 of 12 tasks

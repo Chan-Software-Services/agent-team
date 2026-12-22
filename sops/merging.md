@@ -60,6 +60,7 @@ The default word, the unattended one, needs:
 - the latest review of the head passed and logged `guarded` naming none of the six areas, where a head `team-catch-up` made (its `caught-up` event) and no review names stands on the review of the head it was made from, once git shows it adds only clean merges of the base to it;
 - no review of the task counted a security or real-data finding, fixed or not, or left out its finding counts;
 - GitHub's paged list of the PR's files read in full, every changed path within the approval's `scope` when it has one, and no changed path (or a rename's old path) on the short list for the PR's project.
+- for a task whose deliverable is `pr-with-proof`, or whose PR changes a `docs/proofs/*.md` file, every proof passing `proof_check` in `bin/lib/team.sh` with an audit that holds: a split or reversed audit (`stronger: neither` or `negation`) leaves the default word unmet, with "ask Daniel for the per-head word, showing the proof and the consultant's verdict side by side", and `team-next T<n> --ci` prints a merge ask carrying the audit line instead of the default word's merge.
 
 A legacy approval, a `plan-approved` logged before T276 with no `plan`, has no hash to compare and no scope, and reads as the coordinator's whatever its `by` says.
 
@@ -196,6 +197,9 @@ On a base whose rules have a merge queue (`queue` in `base_rules` of `bin/lib/te
 - On any word, a PR of agent-team with the reviewer App on whose head lacks the App's own `agent-review` check run passed.
 - On the default word, a PR that touches the short list for its project, or whose reviewer named one of its six areas (CI, migrations, the deploy, permissions, secrets, or the team's own guardrails), or whose task ever counted a security or real-data finding, or that changes a path outside the approval's scope: these come back to Daniel for the per-head word.
 - On the default word, a PR whose plan changed since its approval, until it is approved again.
+- On any word, a PR of a task whose deliverable is `pr-with-proof`, or that changes a `docs/proofs/*.md` file, with a proof `proof_check` finds wanting: missing, misshapen, covering a path the head lacks, or with no audit, a stale one or one bound to another blob.
+  `team-next T<n> --ci` prints `merge proof:` with the remedy in place of the merge line, and `team-merge` refuses before any effect.
+  The per-head word merges past a split or reversed audit, since it is Daniel's own reading of the proof, but never past a missing or stale one; with `teamd` not answering, `team-merge --holds` exits 75.
 
 ## What the coordinator does
 

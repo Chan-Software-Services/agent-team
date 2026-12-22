@@ -334,17 +334,42 @@ fn a_meta_line_of_no_known_shape_is_a_prompt_so_a_continuation_is_counted() {
     );
 }
 
+const BOUNCE: &str = "[handback-send-enforce] Your report has not been delivered. Call SubagentHandback({message: <your full report>}) now; the call ends your run.";
+
 #[test]
-fn the_harness_hand_back_bounce_note_is_not_a_known_shape_so_it_counts() {
+fn the_harness_hand_back_bounce_note_after_a_reply_is_no_second_prompt() {
+    let run = run_of(&[
+        json!({"type": "user", "isMeta": null, "isSidechain": true, "promptId": "p1", "message": {"role": "user", "content": "packet"}}),
+        meta_line(&Value::Null, REMINDER),
+        reply("m", &json!([{"type": "text", "text": "a verdict"}])),
+        meta_line(&Value::Null, BOUNCE),
+        hand_back("h1", "the verdict, in full"),
+        user(
+            &json!([{"type": "tool_result", "tool_use_id": "h1", "content": "Report delivered to your caller."}]),
+        ),
+    ]);
+    assert_eq!(run.prompts, vec!["packet".to_owned()]);
+    assert_eq!(run.tool_uses, 0);
+    assert_eq!(run.handback.as_deref(), Some("the verdict, in full"));
+}
+
+#[test]
+fn only_a_meta_line_that_starts_with_the_bounce_tag_is_the_bounce_note() {
     let run = run_of(&[
         user(&json!("packet")),
         reply("m", &json!([{"type": "text", "text": "a verdict"}])),
-        meta_line(
-            &Value::Null,
-            "[handback-send-enforce] Your report has not been delivered. Call SubagentHandback({message: <your full report>}) now; the call ends your run.",
-        ),
+        user(&json!(BOUNCE)),
+        meta_line(&Value::Null, &format!("and then: {BOUNCE}")),
+        meta_line(&Value::Null, BOUNCE),
     ]);
-    assert_eq!(run.prompts.len(), 2);
+    assert_eq!(
+        run.prompts,
+        vec![
+            "packet".to_owned(),
+            BOUNCE.to_owned(),
+            format!("and then: {BOUNCE}"),
+        ]
+    );
 }
 
 #[test]

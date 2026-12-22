@@ -171,6 +171,23 @@ update_calls() {
   assert_contains "$output" "  last change: manual none by Daniel at "
 }
 
+@test "status shows the reading's and the last change's times in Daniel's zone, and in UTC with UTC after each when zone.json is bad" {
+  reading 1 8 2
+  run_bin -0 team-level minor
+  local at change
+  at=$(jq -r '.at' "$HOME/.local/state/agent-team/capacity/readings.jsonl")
+  change=$(jq -r '.ts' "$RECORD")
+  printf '{"zone": "Pacific/Kiritimati"}\n' >"$TEAM_HOME/zone.json"
+  run_bin -0 team-level status
+  assert_contains "$output" "(the reading at $(TZ=Pacific/Kiritimati date -d "$at" +%H:%M))"
+  assert_contains "$output" "  last change: manual minor by Daniel at $(TZ=Pacific/Kiritimati date -d "$change" '+%Y-%m-%d %H:%M') on home-pc"
+  [[ $output != *" UTC"* ]]
+  printf 'not json\n' >"$TEAM_HOME/zone.json"
+  run_bin -0 team-level status
+  assert_contains "$output" "(the reading at $(TZ=UTC date -d "$at" +%H:%M) UTC)"
+  assert_contains "$output" "  last change: manual minor by Daniel at $(TZ=UTC date -d "$change" '+%Y-%m-%d %H:%M') UTC on home-pc"
+}
+
 @test "status: the team's use is its RAM plus its swap, the swap said as part of it, and a reading stored before swap counted has none" {
   # The team's 3 GiB of RAM and 1.5 GiB of swap: 4.5 GiB in use, 1.5 GiB of it in swap.
   SWAP_GIB=1.5 reading 1 8 2

@@ -192,6 +192,9 @@ case "$1 $2" in
     elif [[ $2 =~ ^repos/[^/]+/([^/]+)/compare/([^.]+)\.\.\.(.+)$ && $3 == --jq && $4 == .behind_by ]]; then
       # How many commits the base has that the head lacks.
       git --git-dir "${ORIGINS:?}/${BASH_REMATCH[1]}.git" rev-list --count "${BASH_REMATCH[3]}..${BASH_REMATCH[2]}"
+    elif [[ $2 =~ ^repos/[^/]+/[^/]+/pulls/[0-9]+/files$ && $3 == --paginate ]]; then
+      # The merge gate's proof check reads the PR's files; these PRs change no proof.
+      echo '[{"filename": "one.txt"}]'
     elif [[ $2 =~ ^repos/([^/]+/([^/]+))/pulls/([0-9]+)/commits$ ]]; then
       file=$(pr_file "${BASH_REMATCH[1]}" "${BASH_REMATCH[3]}")
       git=(git --git-dir "${ORIGINS:?}/${BASH_REMATCH[2]}.git")

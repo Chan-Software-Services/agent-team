@@ -16,6 +16,7 @@ mod notice;
 mod owe;
 mod post;
 mod project;
+mod proof;
 mod queue;
 mod queue_list;
 mod queue_review;
@@ -26,6 +27,7 @@ mod status;
 mod uptake;
 mod uptime;
 mod word;
+mod zone;
 
 use std::ffi::OsString;
 use std::io::{self, Read, Write};
@@ -372,6 +374,11 @@ enum Group {
     Consult(consult::Command),
     #[command(
         subcommand,
+        about = "Check a proof doc and its audit, and write the audit's packet"
+    )]
+    Proof(proof::Command),
+    #[command(
+        subcommand,
         about = "Propose, approve and drop the memories a task's sessions wrote"
     )]
     Memory(memory::Command),
@@ -419,6 +426,20 @@ enum Group {
             allow_hyphen_values = true,
             trailing_var_arg = true,
             help = "--check, resolve, list or templates, with their options"
+        )]
+        words: Vec<OsString>,
+    },
+    #[command(
+        about = "Show or set Daniel's zone, the one time zone every time shown to Daniel is in: zone.json in the team home.",
+        after_long_help = zone::HELP
+    )]
+    Zone {
+        #[arg(
+            value_name = "ARGUMENTS",
+            num_args = 0..,
+            allow_hyphen_values = true,
+            trailing_var_arg = true,
+            help = "[--name | --json] or set <zone> [--machine <name>] [--from <message id>]"
         )]
         words: Vec<OsString>,
     },
@@ -484,7 +505,7 @@ enum RenderCommand {
 enum WordCommand {
     #[command(
         about = "Read a message back through the door and verify it as Daniel's word",
-        after_long_help = "Sends the read_word verb to teamd, which reads the message back through the door (door-discord's read-source) and runs the verifier for --kind, whose table in team_model::verify lists the places each kind counts in: answer, script-yes, merge, plan, restore, lift, schedule, ops, load-check, topic, assistant, production-read or reseed.\nWith --task, the task's conversations are its places; each --place, a channel id or a name ending in one (\"#coordinator 1562...\"), is where the door reads, refused for a kind that counts in its own places alone.\n--since takes a UTC time or a message id, and a word sent before it is refused.\nThe message must be Daniel's, never edited, and in a place its kind counts in.\nWrites nothing but stdout: one JSON line, {place, channel, who, message: {id, content, created}}.\nRefuses a work session (\"a <role> session reads no word of Daniel's\").\nExits 1 refused, 2 a malformed command line, 75 when teamd or the door cannot read it."
+        after_long_help = "Sends the read_word verb to teamd, which reads the message back through the door (door-discord's read-source) and runs the verifier for --kind, whose table in team_model::verify lists the places each kind counts in: answer, script-yes, merge, plan, restore, lift, schedule, ops, load-check, topic, optimize, assistant, production-read or reseed.\nWith --task, the task's conversations are its places; each --place, a channel id or a name ending in one (\"#coordinator 1562...\"), is where the door reads, refused for a kind that counts in its own places alone.\n--since takes a UTC time or a message id, and a word sent before it is refused.\nThe message must be Daniel's, never edited, and in a place its kind counts in.\nWrites nothing but stdout: one JSON line, {place, channel, who, message: {id, content, created}}.\nRefuses a work session (\"a <role> session reads no word of Daniel's\").\nExits 1 refused, 2 a malformed command line, 75 when teamd or the door cannot read it."
     )]
     Read {
         #[arg(value_name = "MESSAGE", help = "The message's id")]
@@ -1317,10 +1338,15 @@ fn run(
             let text = consult::run(platform.as_ref(), command)?;
             write_out(out, &text)
         }
+        Group::Proof(command) => {
+            let platform = platform(os)?;
+            let (text, code) = proof::run(platform.as_ref(), command)?;
+            write_out(out, &text).map(|written| written.max(code))
+        }
         Group::Memory(command) => {
             let platform = platform(os)?;
-            let text = memory::run(platform.as_ref(), command, out.stderr)?;
-            write_out(out, &text)
+            let (text, code) = memory::run(platform.as_ref(), command, out.stderr)?;
+            write_out(out, &text).map(|written| written.max(code))
         }
         Group::Guard(guard) => Ok(guard::fence(
             guard.role(),
@@ -1359,6 +1385,12 @@ fn run(
         }
         Group::Project { words } => Ok(project::run(&env.project, || platform(os), &words, out)),
         Group::Models { words } => Ok(models::run(&env.models, || platform(os), &words, out)),
+        Group::Zone { words } => Ok(zone::run(
+            || platform(os),
+            &team_clock::SystemClock,
+            &words,
+            out,
+        )),
         Group::Check { words } => Ok(check::run(&env.check, || shared_platform(os), &words, out)),
         Group::Fetch(asked) => Ok(fetch::run(platform(os)?.as_ref(), &env.fetch, &asked, out)?),
         Group::FetchInside { program } => Ok(fetch::inside(program)?),
@@ -1562,16 +1594,22 @@ mod tests {
                 &["team", "consult", "list"],
                 &["team", "consult", "show"],
                 &["team", "consult", "check"],
+                &["team", "proof"],
+                &["team", "proof", "check"],
+                &["team", "proof", "packet"],
                 &["team", "memory"],
                 &["team", "memory", "collect"],
                 &["team", "memory", "list"],
                 &["team", "memory", "approve"],
                 &["team", "memory", "drop"],
+                &["team", "memory", "regroup"],
+                &["team", "memory", "check"],
                 &["team", "memory", "ticket"],
                 &["team", "fetch"],
                 &["team", "project"],
                 &["team", "check"],
                 &["team", "models"],
+                &["team", "zone"],
             ]
             .map(|path| path
                 .iter()
@@ -2217,10 +2255,23 @@ mod tests {
             "team consult check",
             "team consult check --for ask",
             "team consult check --for handoff research",
+            "team proof",
+            "team proof check",
+            "team proof check --task 7 --path docs/proofs/a.md --blob 0123456789abcdef0123456789abcdef01234567 --file p.md",
+            "team proof check --task T7 --path /docs/proofs/a.md --blob 0123456789abcdef0123456789abcdef01234567 --file p.md",
+            "team proof check --task T7 --path docs/proofs/a.md --blob 0123456789ABCDEF0123456789abcdef01234567 --file p.md",
+            "team proof check --task T7 --path docs/proofs/a.md --blob 0123456789abcdef --file p.md",
+            "team proof check --task T7 --path docs/proofs/a.md --blob 0123456789abcdef0123456789abcdef01234567",
+            "team proof packet --task T7 --path docs/proofs/a.md --blob 0123456789abcdef0123456789abcdef01234567 --file p.md",
+            "team proof packet --task T7 --path docs/proofs/a.md --blob 0123456789abcdef0123456789abcdef01234567 --file p.md --head abc",
             "team memory collect",
             "team memory collect team",
             "team memory approve",
             "team memory drop a-slug",
+            "team memory regroup",
+            "team memory regroup agent-team",
+            "team memory regroup agent-team --map m.tsv --print-map",
+            "team memory regroup agent-team --print-map --dry-run",
             "team memory ticket a-slug",
             "team memory collect T7 --file agent-team",
             "team memory collect T7 --file :m.md",

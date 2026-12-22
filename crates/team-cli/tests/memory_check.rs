@@ -1,0 +1,140 @@
+#![cfg(test)]
+#![cfg(unix)]
+
+use std::path::Path;
+use std::process::Command;
+
+fn home() -> tempfile::TempDir {
+    tempfile::tempdir().expect("tempdir")
+}
+
+fn write(home: &Path, path: &str, text: &str) {
+    let path = home.join(path);
+    std::fs::create_dir_all(path.parent().expect("a parent")).expect("dir");
+    std::fs::write(path, text).expect("file");
+}
+
+fn memory(name: &str) -> String {
+    format!("---\nname: {name}\ndescription: the {name}\nmetadata:\n  type: fact\n---\n\nbody\n")
+}
+
+fn run(home: &Path, words: &[&str]) -> (Option<i32>, String, String) {
+    let output = Command::new(env!("CARGO_BIN_EXE_team"))
+        .args(["memory", "check"])
+        .args(words)
+        .env("HOME", home)
+        .env("TEAM_HOME", home)
+        .env_remove("XDG_RUNTIME_DIR")
+        .output()
+        .expect("team runs");
+    (
+        output.status.code(),
+        String::from_utf8_lossy(&output.stdout).into_owned(),
+        String::from_utf8_lossy(&output.stderr).into_owned(),
+    )
+}
+
+fn clean(home: &Path, project: &str) {
+    write(home, &format!("memory/{project}/a.md"), &memory("a"));
+    write(
+        home,
+        &format!("memory/{project}/MEMORY.md"),
+        "- [the a](a.md)\n",
+    );
+}
+
+#[test]
+fn a_clean_team_home_prints_one_summary_line_a_project_and_exits_0() {
+    let home = home();
+    clean(home.path(), "beta");
+    clean(home.path(), "alpha");
+    write(home.path(), "memory/loose/a.md", &memory("a"));
+    let (code, out, err) = run(home.path(), &[]);
+    assert_eq!(
+        (code, out.as_str(), err.as_str()),
+        (
+            Some(0),
+            "alpha: MEMORY.md 1 line, 15 characters\nbeta: MEMORY.md 1 line, 15 characters\n",
+            ""
+        )
+    );
+}
+
+#[test]
+fn a_team_home_with_no_memory_directory_prints_nothing_and_exits_0() {
+    let home = home();
+    assert_eq!(
+        run(home.path(), &[]),
+        (Some(0), String::new(), String::new())
+    );
+    let (code, out, _) = run(home.path(), &["--json"]);
+    let json: serde_json::Value = serde_json::from_str(&out).expect("json");
+    assert_eq!(
+        (code, json["projects"].clone()),
+        (Some(0), serde_json::json!([]))
+    );
+    assert_eq!(json["limits"]["note_bytes"], 4096);
+}
+
+#[test]
+fn each_finding_is_a_line_and_the_exit_status_is_1_with_the_json_printed() {
+    let home = home();
+    clean(home.path(), "alpha");
+    write(home.path(), "memory/alpha/b.md", &memory("b"));
+    write(
+        home.path(),
+        "memory/alpha/MEMORY.md",
+        "- [the a](a.md)\n- [gone](gone.md)\n- [cut](cut-is-aga...\n",
+    );
+    let (code, out, _) = run(home.path(), &["alpha"]);
+    assert_eq!(code, Some(1));
+    assert_eq!(
+        out,
+        "alpha: MEMORY.md 3 lines, 55 characters\nalpha: unreachable b.md\nalpha: MEMORY.md links gone.md, which is missing\nalpha: MEMORY.md line 3 is an index line with no whole link\n"
+    );
+    let (code, out, _) = run(home.path(), &["--json"]);
+    assert_eq!(code, Some(1));
+    let json: serde_json::Value = serde_json::from_str(&out).expect("json");
+    assert_eq!(json["limits"]["headroom_lines"], 150);
+    let alpha = &json["projects"][0];
+    assert_eq!(alpha["project"], "alpha");
+    assert_eq!(alpha["unreachable"], serde_json::json!(["b.md"]));
+    assert_eq!(
+        alpha["missing"],
+        serde_json::json!([{"file": "MEMORY.md", "link": "gone.md"}])
+    );
+    assert_eq!(
+        alpha["broken"],
+        serde_json::json!([{"file": "MEMORY.md", "line": 3}])
+    );
+    assert_eq!(alpha["index"]["past_cap"], false);
+}
+
+#[test]
+fn an_index_past_its_headroom_exits_1_and_a_named_project_with_no_index_reads_as_not_read() {
+    let home = home();
+    let lines: String = (0..151).map(|n| format!("- [m{n}](m{n}.md)\n")).collect();
+    write(home.path(), "memory/big/MEMORY.md", &lines);
+    for n in 0..151 {
+        write(home.path(), &format!("memory/big/m{n}.md"), &memory("m"));
+    }
+    let (code, out, _) = run(home.path(), &["big"]);
+    assert_eq!(code, Some(1));
+    assert!(
+        out.contains("big: MEMORY.md is past the headroom of 150 lines or 18,750 characters\n"),
+        "{out}"
+    );
+    let (code, out, _) = run(home.path(), &["empty"]);
+    assert_eq!(
+        (code, out.as_str()),
+        (Some(0), "empty: MEMORY.md not read\n")
+    );
+}
+
+#[test]
+fn a_project_that_is_no_name_is_refused() {
+    let home = home();
+    let (code, _, err) = run(home.path(), &["../x"]);
+    assert_eq!(code, Some(1));
+    assert!(err.contains("no directory name"), "{err}");
+}

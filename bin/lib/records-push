@@ -1,0 +1,26 @@
+#!/usr/bin/env bash
+# Commit named records of the team home and push them to its origin, for a team command whose change
+# teamd made and answered with the push due: team zone set runs it, with TEAM_HOME set, after
+# teamd wrote zone.json, its stderr passed through. It is records_push in bin/lib/team.sh, as
+# ledger-push is ledger_push, until the records' push moves into the engine.
+#
+# Usage: records-push <noun> <does> <message> <path>...
+#   <noun>     what is not on origin yet when the push fails, as "the zone"
+#   <does>     what a fenced machine or one that lost the lease commits and pushes none of, as "commits
+#              and pushes no zone", in lease_refusal's words
+#   <message>  the commit's message, as "chore: Daniel's zone Asia/Taipei"
+#   <path>     a record to commit, relative to the team home, repeatable (at least one)
+# When the records cannot reach origin now (GitHub unreachable while the team holds, a machine that
+# lost the lease, a failed commit or push), one line on stderr says <noun> is not on origin yet and
+# why, and all but the lease's line add that the next checkpoint pushes it. With no origin it does
+# nothing.
+# Exits 0 whether or not it pushed; 2 a malformed command line.
+set -euo pipefail
+source "$(dirname "${BASH_SOURCE[0]}")/team.sh" "$@"
+
+USAGE="usage: records-push <noun> <does> <message> <path>..."
+(($# >= 4)) || usage_error "$USAGE"
+for path in "${@:4}"; do
+  [[ $path =~ ^[A-Za-z0-9._][A-Za-z0-9._/-]*$ && $path != *..* ]] || usage_error "$USAGE"
+done
+records_push "$@"

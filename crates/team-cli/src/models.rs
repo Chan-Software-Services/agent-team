@@ -3,7 +3,7 @@ use std::path::PathBuf;
 
 use serde_json::Value;
 use team_model::error::{ConfigReason, Error, FileAction, PlatformReason, Reason};
-use team_model::models::{self, CATEGORIES, FILE, Mode, Models, PATHS, RESUMES, TEMPLATES};
+use team_model::models::{self, CATEGORIES, FILE, Mode, Models, RESUMES, TEMPLATES, paths};
 use team_model::registry::python_json;
 use team_platform::Platform;
 
@@ -150,11 +150,11 @@ fn options(args: &[String], allowed: &[(&str, bool)]) -> Result<Given, String> {
         return Err(format!("--project '{project}' is not a registry name"));
     }
     if let Some(path) = given.value("--path")
-        && !PATHS.contains(&path)
+        && !paths().contains(&path)
     {
         return Err(format!(
             "--path '{path}' is not one of {}",
-            PATHS.join(", ")
+            paths().join(", ")
         ));
     }
     Ok(given)

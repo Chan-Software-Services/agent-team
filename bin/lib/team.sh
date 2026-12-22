@@ -9,10 +9,10 @@
 # exported, so every script and every session it starts runs with that one PATH. It sets
 # TEAM_HOME (unless already set, the first line of ~/.config/agent-team/home under
 # HOME) and TEAM_HOME_FROM, answers --help with the calling script's header (then runs
-# the script's help_more, if it defined one before sourcing), and provides die, usage_error, team_project, ledger_jq, rust_core_steps, json_vars, email_kind, refused_emails, ledger_append, teamd_run, ledger_push,
+# the script's help_more, if it defined one before sourcing), and provides die, usage_error, team_project, daniel_zone, daniel_zone_strict, daniel_clock, ledger_jq, rust_core_steps, json_vars, email_kind, refused_emails, ledger_append, teamd_run, ledger_push, records_push,
 # task_events, task_event_array, known_task_events, open_task_events, task_status, task_worktrees, plan_task_dir, plan_files, script_place_refusal, local_path,
 # archive_left_out, rsync_rule, archive_task_dir, machine_name, os_release, team_os, claude_cache_dir, tool_dirs,
-# team_tool_path, fence_reason, offline_since, offline_hold, lease_refusal, worker_refusal, assistant_refusal, capture_refusal, toolkit_refusal, task_own_dirs, path_under, lease_reason, lease_gate, worktree_git_dir, wt_run, wt_git, worktree_git_mismatch, worktree_git_refusal, worktree_changes, memory_setting, same_path, bounded, detached, docker_bounded, docker_silence, trust_probe,
+# team_tool_path, fence_reason, offline_since, offline_hold, lease_refusal, worker_refusal, assistant_refusal, capture_refusal, toolkit_refusal, task_own_dirs, path_under, lease_reason, lease_gate, worktree_git_dir, wt_run, wt_git, proof_wanted, proof_check, worktree_git_mismatch, worktree_git_refusal, worktree_changes, memory_setting, same_path, bounded, detached, docker_bounded, docker_silence, trust_probe,
 # pool_name, pool_status, pool_entry, pool_slot, pool_slots, pool_trusted, pool_add_worktree, slot_changes, secret_paths, snapshot_left_out, inert_config, worktree_tree, snapshot_message, is_snapshot, wip_origin, borrow_objects,
 # only_records, records_list, records_pathspecs, origin_git, origin_reason, commit_records, records_pushed, records_push_locked, fast_forward, follow_base, render_template,
 # own_project, own_projects, own_bar, advisory_checks, review_app, review_app_repos, review_app_repo_lines, base64url, review_app_jwt, review_app_api, default_events_json, registered_pr, canonical_url, canonical_repo, origin_repo, moved_origin, pool_move_fix, team_home_url, attribution_lines, strip_attribution, live_sessions, session_context, machine_level, image_magic, image_type, discord_token, discord_api,
@@ -358,24 +358,35 @@ teamd_run() {
 # is, silently. Each script that writes a push kind calls it once, after its last event:
 # ledger_push
 ledger_push() {
-  local why err since
   [[ -n ${LEDGER_PUSH_DUE:-} ]] || return 0
   LEDGER_PUSH_DUE=''
+  records_push "the ledger" "commits and pushes no ledger" "chore: ledger ${LEDGER_TASKS[*]} ${LEDGER_KINDS[*]}" ledger.jsonl
+}
+
+# Commit the records at <path>... (relative to the team home) alone as <message> and push the team
+# home's branch, as ledger_push does for the ledger, with <noun> naming what is not on origin yet
+# ("the ledger", "the zone") and <does> what a fenced machine or one that lost the lease
+# commits and pushes no <noun> of, in lease_refusal's words. It prints nothing on stdout and never
+# fails its caller; a failure is one line on stderr, "<script>: <noun> is not on origin yet
+# (<why>); the next checkpoint pushes it": records_push <noun> <does> <message> <path>...
+records_push() {
+  local noun=$1 does=$2 message=$3 why err since
+  shift 3
   [[ -e $TEAM_HOME/.git ]] && git -C "$TEAM_HOME" remote get-url origin >/dev/null 2>&1 || return 0
   if ! fence_reason >/dev/null && since=$(offline_since); then
-    echo "${0##*/}: the ledger is not on origin yet (GitHub is unreachable since $(date -d "$since" +%H:%M), and the team is holding); the next checkpoint pushes it" >&2
+    echo "${0##*/}: $noun is not on origin yet (GitHub is unreachable since $(daniel_clock "$since"), and the team is holding); the next checkpoint pushes it" >&2
     return 0
   fi
-  if why=$(lease_refusal "commits and pushes no ledger"); then
-    echo "${0##*/}: the ledger is not on origin yet ($why)" >&2
+  if why=$(lease_refusal "$does"); then
+    echo "${0##*/}: $noun is not on origin yet ($why)" >&2
     return 0
   fi
   err=$(team_mktemp) || return 0
   team_tmp_add "$err.net"
-  if ! (NET_ERR=$err.net NET_TIMEOUT=20 commit_records "chore: ledger ${LEDGER_TASKS[*]} ${LEDGER_KINDS[*]}" ledger.jsonl \
+  if ! (NET_ERR=$err.net NET_TIMEOUT=20 commit_records "$message" "$@" \
     >/dev/null 2>"$err"); then
     why=$({ grep -m1 . "$err" || true; } | sed -E "s/^${0##*/}: team home: //; s/^committed [0-9a-f]+ [^;]*; //; s/:$//")
-    echo "${0##*/}: the ledger is not on origin yet (${why:-commit_records failed with no reason}); the next checkpoint pushes it" >&2
+    echo "${0##*/}: $noun is not on origin yet (${why:-commit_records failed with no reason}); the next checkpoint pushes it" >&2
   fi
   team_tmp_rm "$err" "$err.net"
   return 0
@@ -928,7 +939,7 @@ offline_hold() {
   since=$(offline_since) || return 1
   [[ ${1:-} != assistant ]] ||
     what="keep talking with Daniel, and touch no GitHub (no gh, gh-axi or git push) until your Bash calls stop being held."
-  echo "GitHub is unreachable (since $(date -d "$since" +%H:%M)); the team is holding: $what"
+  echo "GitHub is unreachable (since $(daniel_clock "$since")); the team is holding: $what"
 }
 
 # Print why this machine must not <does> ("posts nothing to Discord; ..."), or fail when it may:
@@ -1212,6 +1223,106 @@ wt_run() {
 # -C <path> keeps relative pathspecs as they were: wt_git <path> <git arguments...>
 wt_git() {
   wt_run "$1" git -C "$1" "${@:2}"
+}
+
+# Whether a PR's proofs are to be checked: 0 when <task>'s path has the deliverable pr-with-proof in
+# bin/lib/lifecycle.json (an optimize task, whose PR carries a proof) or GitHub lists a
+# docs/proofs/<slug>.md file, one level, among the PR's (a rename's old path too), 1 when neither, so
+# a PR with no proof reads no git and no teamd, and 2, with the reason on stdout, when GitHub's list
+# cannot be read:
+# proof_wanted <task> <repo> <number>
+proof_wanted() {
+  local task=$1 repo=$2 number=$3 dir rc
+  if [[ $(task_event_array "$task" | ledger_jq \
+    '(map(select(.event == "opened")) | last | .path // "") as $path | lifecycle_table.paths[$path].deliverable // ""' -r) == pr-with-proof ]]; then
+    return 0
+  fi
+  dir=$(team_mktemp -d) || return 2
+  if ! github "$dir" files api "repos/$repo/pulls/$number/files" --paginate; then
+    cat "$dir/error"
+    team_tmp_rm "$dir"
+    return 2
+  fi
+  rc=0
+  jq -se 'add // [] | any(.[]; (.filename, .previous_filename) | strings | test("^docs/proofs/[^/]+[.]md$"))' "$dir/files" >/dev/null || rc=$?
+  team_tmp_rm "$dir"
+  ((rc == 0)) && return 0
+  return 1
+}
+
+# The proofs a PR carries, checked: the merge gate of team-next --ci and team-merge. <checkout> is a
+# git checkout (a linked worktree or not) holding <head> and <base ref>; the proof docs are the
+# docs/proofs/*.md that <base ref>...<head> adds, modifies or renames (one it deletes is not
+# audited), each read at <head> and checked with team proof check against its recorded audits. With
+# none, no teamd is read and there is no problem, unless the task's path has the deliverable
+# pr-with-proof in bin/lib/lifecycle.json (an optimize task), whose PR carries a proof. A proof's
+# covered path that <head> lacks is a problem too. Prints one JSON object: {"problems": [...] (each
+# shape problem prefixed "<proof>: ", each missing covered path, each audit problem, as team proof
+# check words them), "audit_problems": [...] (the audit problems alone: an audit missing, unbound or
+# stale, which the consult skill mends, where the rest go back to the builder), "proofs": [each
+# proof's team proof check object]} and exits 0, whatever the problems. A git or team failure other
+# than team proof check's exit 1 is exit 1 with the reason on stderr, and 75, teamd not answering,
+# is passed on: proof_check <task> <checkout> <base ref> <head>
+proof_check() {
+  local task=$1 checkout=$2 base_ref=$3 head=$4 cli list doc docs=() deliverable proofs=() blob file out rc cover path
+  local proof_problems=() proof_audit_problems=() proof_entry proof_shape
+  deliverable=$(task_event_array "$task" | ledger_jq \
+    '(map(select(.event == "opened")) | last | .path // "") as $path | lifecycle_table.paths[$path].deliverable // ""' -r) ||
+    return 1
+  list=$(team_mktemp) || return 1
+  git -C "$checkout" diff -z --name-only --diff-filter=AMR "$base_ref...$head" -- ':(glob)docs/proofs/*.md' >"$list" || {
+    echo "${0##*/}: git diff of $base_ref...$head in $checkout failed" >&2
+    return 1
+  }
+  mapfile -d '' docs <"$list"
+  team_tmp_rm "$list"
+  if ((${#docs[@]} == 0)); then
+    if [[ $deliverable == pr-with-proof ]]; then
+      proof_problems+=("the PR adds or changes no proof under docs/proofs/, which an optimize task's PR carries")
+    fi
+    jq -cn --args '{problems: $ARGS.positional, audit_problems: [], proofs: []}' "${proof_problems[@]}"
+    return 0
+  fi
+  cli=$(team_cli_path) || return 1
+  for doc in "${docs[@]}"; do
+    blob=$(git -C "$checkout" rev-parse "$head:$doc") || {
+      echo "${0##*/}: $head does not hold $doc" >&2
+      return 1
+    }
+    file=$(team_mktemp) || return 1
+    git -C "$checkout" show "$head:$doc" >"$file" || {
+      echo "${0##*/}: git show of $head:$doc in $checkout failed" >&2
+      return 1
+    }
+    rc=0
+    out=$(TEAM_HOME=$TEAM_HOME "$cli" proof check --task "$task" --path "$doc" --blob "$blob" --file "$file") || rc=$?
+    team_tmp_rm "$file"
+    if ((rc == 75)); then return 75; fi
+    if ((rc > 1)) || ! jq -e '.path == $path' --arg path "$doc" <<<"$out" >/dev/null 2>&1; then
+      echo "${0##*/}: team proof check of $doc exited $rc: ${out:-no output}" >&2
+      return 1
+    fi
+    proofs+=("$out")
+    # The audit problem, when the audit is null, is the last of the problems, after the shape's.
+    proof_shape=$(jq -r 'if .audit == null then .problems[:-1] else .problems end | .[]' <<<"$out") || return 1
+    while IFS= read -r proof_entry; do
+      [[ -z $proof_entry ]] || proof_problems+=("$doc: $proof_entry")
+    done <<<"$proof_shape"
+    while IFS= read -r cover; do
+      [[ -n $cover ]] || continue
+      path=${cover%/}
+      git -C "$checkout" cat-file -e "$head:$path" 2>/dev/null ||
+        proof_problems+=("$doc covers $cover, which ${head:0:8} does not hold")
+    done < <(jq -r '.covers[]' <<<"$out")
+    proof_entry=$(jq -r 'if .audit == null then .problems[-1] else empty end' <<<"$out") || return 1
+    if [[ -n $proof_entry ]]; then
+      proof_problems+=("$proof_entry")
+      proof_audit_problems+=("$proof_entry")
+    fi
+  done
+  jq -cn --argjson audit "$(jq -cn '$ARGS.positional' --args "${proof_audit_problems[@]}")" \
+    --argjson proofs "$(jq -cs . < <(printf '%s\n' "${proofs[@]}"))" \
+    '{problems: ($ARGS.positional), audit_problems: $audit, proofs: $proofs}' --args "${proof_problems[@]}"
 }
 
 # What the .git file of the linked worktree at or containing <path> is when it does not name the git
@@ -2396,6 +2507,71 @@ team_models() {
   local cli
   cli=$(team_cli_path) || return 1
   TEAM_HOME=$TEAM_HOME TEAM_LIB=$TEAM_LIB "$cli" models "$@"
+}
+
+# Daniel's zone, the IANA name team zone --name (crates/team-cli) prints, once per process: the
+# name on stdout, and in DANIEL_ZONE, which a later call prints without asking again. A script's
+# Daniel-facing time is TZ=$(daniel_zone) date ...; $(...) is a subshell, so a script that wants
+# the answer kept, or DANIEL_ZONE_FALLBACK, calls daniel_zone >/dev/null once itself first.
+# daniel_zone [<seconds>]
+# Gives UTC and sets DANIEL_ZONE_FALLBACK to 1 when the zone cannot be read: no team binary, team
+# zone refusing a zone.json that breaks a rule, or an old team with no zone command. With no zone.json
+# and no digest zone it is UTC and no fallback (nothing is wrong). With <seconds> (a status line, a
+# hook) a missing or stale team is never built, the wait for a build lock is at most <seconds>, and
+# the call itself is bounded to 2 seconds, so it never holds its caller up.
+daniel_zone() {
+  if [[ -n ${DANIEL_ZONE:-} ]]; then
+    printf '%s\n' "$DANIEL_ZONE"
+    return 0
+  fi
+  local cli zone zone_bound=()
+  [[ -z ${1:-} ]] || zone_bound=(bounded 2)
+  # shellcheck disable=SC2034 # read by the script that sourced this library
+  DANIEL_ZONE_FALLBACK=''
+  if cli=$(team_cli_path ${1:+"$1"} 2>/dev/null) &&
+    zone=$(TEAM_HOME=$TEAM_HOME TEAM_LIB=$TEAM_LIB "${zone_bound[@]}" "$cli" zone --name 2>/dev/null) &&
+    [[ -n $zone ]]; then
+    DANIEL_ZONE=$zone
+  else
+    # shellcheck disable=SC2034 # read by the script that sourced this library
+    DANIEL_ZONE=UTC DANIEL_ZONE_FALLBACK=1
+  fi
+  printf '%s\n' "$DANIEL_ZONE"
+}
+
+# A time as hours and minutes in Daniel's zone, with " UTC" after it when the zone fell back to UTC
+# (daniel_zone): daniel_clock <time, as date -d reads it: a UTC time, "@<epoch seconds>">
+# Fails, printing nothing, when date cannot read <time>. In a $(...) it asks daniel_zone again
+# unless the script primed it with daniel_zone >/dev/null.
+daniel_clock() {
+  local clock_text
+  daniel_zone >/dev/null
+  clock_text=$(TZ=$DANIEL_ZONE date -d "$1" +%H:%M 2>/dev/null) || return 1
+  printf '%s%s\n' "$clock_text" "${DANIEL_ZONE_FALLBACK:+ UTC}"
+}
+
+# Daniel's zone for a script that cannot run on the fallback (the digest, the nightly suite's
+# window): daniel_zone_strict, called directly and never in $(...), which would lose what it sets.
+# On success it sets DANIEL_ZONE to the true zone and returns 0, printing nothing. When the zone
+# cannot be read it sets DANIEL_ZONE_WHY to one line naming team zone's own failure, "team zone:
+# zone.json: zone: ...", the first line of its stderr, or team_cli_path's line when there is no
+# team binary, and returns 1; the caller refuses with that line and never runs on UTC.
+daniel_zone_strict() {
+  local cli why
+  daniel_zone '' >/dev/null
+  DANIEL_ZONE_WHY=''
+  [[ -n ${DANIEL_ZONE_FALLBACK:-} ]] || return 0
+  if cli=$(team_cli_path 2>&1); then
+    why=$(TEAM_HOME=$TEAM_HOME TEAM_LIB=$TEAM_LIB "$cli" zone --name 2>&1 >/dev/null) || true
+  else
+    why=$cli
+  fi
+  why=${why%%$'\n'*}
+  [[ -n $why ]] || why="team zone: gave no zone"
+  [[ $why == "team zone: "* ]] || why="team zone: $why"
+  # shellcheck disable=SC2034 # read by the script that sourced this library
+  DANIEL_ZONE_WHY=$why
+  return 1
 }
 
 # Whether the registered project <name> is the team's own, which never merges on the default

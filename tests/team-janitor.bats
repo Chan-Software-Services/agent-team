@@ -206,6 +206,19 @@ disk_record() {
   assert_equal "$((until - since))" 86400
 }
 
+@test "the memory-kill alert's time is Daniel's wall time, and the UTC time with UTC after it when zone.json is bad" {
+  docker_event oom conventioner-2-backend-1 3600
+  printf '{"zone": "Pacific/Kiritimati"}\n' >"$TEAM_HOME/zone.json"
+  run_bin -0 team-janitor
+  local epoch
+  epoch=$(jq -r '.[0].time' "$DOCKER_STATE/events.json")
+  assert_equal "$(section Alerts)" "- oom: 1 container killed for memory in the last 24 hours: conventioner-2-backend-1 at $(TZ=Pacific/Kiritimati date -d "@$epoch" +%H:%M)"
+  [[ $(TZ=Pacific/Kiritimati date -d "@$epoch" +%H:%M) != "$(date -d "@$epoch" +%H:%M)" ]]
+  printf 'not json\n' >"$TEAM_HOME/zone.json"
+  run_bin -0 team-janitor
+  assert_equal "$(section Alerts)" "- oom: 1 container killed for memory in the last 24 hours: conventioner-2-backend-1 at $(TZ=UTC date -d "@$epoch" +%H:%M) UTC"
+}
+
 @test "admission waits adding up to more than an hour in the last 24 hours are an alert; an hour or less is not" {
   wait_for 40 30
   wait_for 20 600

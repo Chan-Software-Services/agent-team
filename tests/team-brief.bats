@@ -654,6 +654,10 @@ An assertion, test or check the change loosens counts as dropped too (a wider ma
 
 Name each listed dependency in `review.md` with its version; one `spec.md` does not name is `blocking`: the builder removes it, or the PR records Daniel's decision to keep it.
 
+## Proofs
+
+`origin/dev...@HEAD@` touches no code a proof under `docs/proofs/` covers, and edits or deletes no proof.
+
 ## GitHub checks
 
 There is no PR yet, so there are no GitHub checks to wait for: the no-mistakes gate runs once this review passes or its findings are fixed, and CI with it.
@@ -661,6 +665,8 @@ There is no PR yet, so there are no GitHub checks to wait for: the no-mistakes g
 ## Check, beyond what every review covers
 
 the checks
+
+A PR that raises a cap in `tests/coordinator-manual.bats` (`manual_bytes`, `manual_lines` or a `ROLE_CAPS` line) for a line Daniel already approved names that line in its body and where they approved it for that role prompt: check the quoted line is the approval's text for that prompt, the prompt grew from the base to the head by exactly that line's bytes with nothing else grown, and each cap raised equals the prompt's size at the head; growth beyond that line, a cap raised past the prompt's size, or a line with no such approval, is **blocking**: Daniel's separate cap ask stands for it.
 
 ## Deliver
 
@@ -1257,7 +1263,7 @@ $(names_fix)
   assert_contains "$brief" "- Report a \`verdict\`: \`verdict\` \`pass\` with \`target\` \`$head\`, or "
   assert_contains "$brief" "There is no PR yet, so there are no GitHub checks to wait for: under the plan's Disclosure section the builder pushes nothing until this review passes."
   refute_grep -e team-review -e team-ci-wait -e '/pull/' "$output"
-  assert_equal "$(jq -c '.values | del(.instruction_files, .dropped_tests, .dependencies)' "$TEAM_HOME/tasks/T14/brief-review.json")" \
+  assert_equal "$(jq -c '.values | del(.instruction_files, .dropped_tests, .dependencies, .proofs)' "$TEAM_HOME/tasks/T14/brief-review.json")" \
     "$(jq -cn --arg h "$head" '{checks: "the checks", head: $h}')"
   # A round on that review takes no PR either.
   event T14 review "$(jq -cn --arg h "$head" '{verdict: "findings", head: $h, sent_back: [2]}')"
@@ -1554,6 +1560,10 @@ An assertion, test or check the change loosens counts as dropped too (a wider ma
 
 Name each listed dependency in `review.md` with its version; one `spec.md` does not name is `blocking`: the builder removes it, or the PR records Daniel's decision to keep it.
 
+## Proofs
+
+`origin/main...def5678` touches no code a proof under `docs/proofs/` covers, and edits or deletes no proof.
+
 ## Check
 
 1. Run the project's local checks (none) on `def5678` with `@CODE@/bin/team-checks home def5678`, which runs them as `team-merge` does, in a fresh shared clone checked out at that head; every one must pass, and `.work/task/rereview.md` says which local checks passed (they set no GitHub status).
@@ -1743,16 +1753,16 @@ SINCE
   # A worktree no record of the repository names is refused.
   rm -rf "$(git -C "${wt:?}" rev-parse --absolute-git-dir)"
   run_bin -1 team-brief T14 rereview --name rereview-2 --set head="$head"
-  assert_equal "$output" "team-brief: cannot read the worktree ~/agent-team/.claude/worktrees/2 to derive since, instruction_files, dropped_tests and dependencies: not a git checkout"
+  assert_equal "$output" "team-brief: cannot read the worktree ~/agent-team/.claude/worktrees/2 to derive since, instruction_files, dropped_tests, dependencies and proofs: not a git checkout"
   assert_equal "$(task_files)" "$before"
 }
 
 @test "with no review and no pr, each derived fact is refused naming its --set, and a head the worktree lacks is refused" {
   open_task T14 home feature feat/T14-team-tooling agent-team/.claude/worktrees/2 "the team's tooling"
   run_bin -1 team-brief T14 rereview
-  assert_equal "$output" "team-brief: unfilled placeholders: dependencies, dropped_tests, head, instruction_files, pr, reviewed, since; nothing to derive them from: dependencies (derived from head), dropped_tests (derived from head), head (no pr to read it from; --set head=), instruction_files (derived from head), pr (T14 has no open PR in Chan-Software-Services/agent-team; --set pr=), reviewed (T14 has no review; --set reviewed=), since (derived from reviewed and head)"
+  assert_equal "$output" "team-brief: unfilled placeholders: dependencies, dropped_tests, head, instruction_files, pr, proofs, reviewed, since; nothing to derive them from: dependencies (derived from head), dropped_tests (derived from head), head (no pr to read it from; --set head=), instruction_files (derived from head), pr (T14 has no open PR in Chan-Software-Services/agent-team; --set pr=), proofs (derived from head), reviewed (T14 has no review; --set reviewed=), since (derived from reviewed and head)"
   run_bin -1 team-brief T14 rereview --set pr=not-a-url --set reviewed=abc1234
-  assert_equal "$output" "team-brief: unfilled placeholders: dependencies, dropped_tests, head, instruction_files, since; nothing to derive them from: dependencies (derived from head), dropped_tests (derived from head), head (not-a-url is not a GitHub pull request URL; --set head=), instruction_files (derived from head), since (derived from reviewed and head)"
+  assert_equal "$output" "team-brief: unfilled placeholders: dependencies, dropped_tests, head, instruction_files, proofs, since; nothing to derive them from: dependencies (derived from head), dropped_tests (derived from head), head (not-a-url is not a GitHub pull request URL; --set head=), instruction_files (derived from head), proofs (derived from head), since (derived from reviewed and head)"
   reviewed_branch T14 main
   run_bin -1 team-brief T14 rereview --set pr=https://github.com/Chan-Software-Services/agent-team/pull/9 \
     --set head=0123456789abcdef0123456789abcdef01234567
@@ -1943,7 +1953,7 @@ odd_names_branch() {
   # A worktree no record of the repository names.
   rm -rf "$(git -C "${wt:?}" rev-parse --absolute-git-dir)"
   run_bin -1 team-brief T14 verify --set pr=$pr --set head="$head"
-  assert_equal "$output" "team-brief: cannot read the worktree ~/agent-team/.claude/worktrees/2 to derive instruction_files, dropped_tests and dependencies: not a git checkout"
+  assert_equal "$output" "team-brief: cannot read the worktree ~/agent-team/.claude/worktrees/2 to derive instruction_files, dropped_tests, dependencies and proofs: not a git checkout"
   assert_equal "$(task_files)" "$before"
 }
 
@@ -1996,7 +2006,7 @@ odd_names_branch() {
   run_bin -0 team-brief T14 rereview
   record=$TEAM_HOME/tasks/T14/brief.json
   assert_equal "$(jq -c '{template, project, keys: (.values | keys)}' "$record")" \
-    '{"template":"rereview","project":"home","keys":["dependencies","dropped_tests","head","instruction_files","pr","reviewed","since"]}'
+    '{"template":"rereview","project":"home","keys":["dependencies","dropped_tests","head","instruction_files","pr","proofs","reviewed","since"]}'
   assert_equal "$(jq -r .values.head "$record") $(jq -r .values.reviewed "$record") $(jq -r .values.pr "$record")" \
     "$head $reviewed $pr"
   assert_contains "$(<"$TEAM_HOME/tasks/T14/brief.md")" "$(jq -r .values.since "$record")"
@@ -2088,6 +2098,67 @@ odd_names_branch() {
   run_fake T12 x --force
   assert_equal "$status" 0
   assert_equal "$(<"$TEAM_HOME/tasks/T12/brief.md")" $'one\ngated T12\n\nthe rules of T12\n\ntwo'
+}
+
+# The task's path partial, templates/briefs/path/<path>/<role>.md, stands for the {{> path}} line:
+# an optimize task's planner, builder and reviewer briefs hold theirs, a feature task's none.
+@test "{{> path}} is the task's path partial for the template's role, set apart as a paragraph, and with no partial leaves no blank line" {
+  fake_checkout
+  local dir=$code/templates/briefs/path/optimize template role
+  mkdir -p "$dir" "$code/templates/briefs/path/feature"
+  for role in planner builder reviewer; do echo "optimize $role of {{task}}" >"$dir/$role.md"; done
+  # A path directory with no file for the role leaves the line out too.
+  echo 'feature planner' >"$code/templates/briefs/path/feature/planner.md"
+  for template in planner-feature planner-interview builder-ticket builder-deliver builder-round reviewer rereview verify; do
+    printf '%s\n' 'one' '{{> path}}' '' 'two' >"$code/templates/briefs/$template.md"
+  done
+  open_task T40 home optimize perf/T40-faster-sort agent-team/.claude/worktrees/5 "a faster sort"
+  open_task T41 home feature feat/T41-a-feature agent-team/.claude/worktrees/6 "a feature"
+  for template in planner-feature:planner planner-interview:planner builder-ticket:builder builder-deliver:builder builder-round:builder reviewer:reviewer rereview:reviewer verify:reviewer; do
+    run_fake T40 "${template%%:*}" --name "${template%%:*}"
+    assert_equal "$status" 0
+    assert_equal "$(<"$TEAM_HOME/tasks/T40/brief-${template%%:*}.md")" $'one\n\noptimize '"${template##*:}"$' of T40\n\ntwo'
+  done
+  run_fake T41 builder-ticket
+  assert_equal "$status" 0
+  assert_equal "$(<"$TEAM_HOME/tasks/T41/brief.md")" $'one\n\ntwo'
+  run_fake T41 reviewer --force
+  assert_equal "$(<"$TEAM_HOME/tasks/T41/brief.md")" $'one\n\ntwo'
+  run_fake T41 planner-feature --force
+  assert_equal "$status" 0
+  assert_equal "$(<"$TEAM_HOME/tasks/T41/brief.md")" $'one\n\nfeature planner\n\ntwo'
+}
+
+@test "an optimize task's planner, builder and reviewer briefs hold their partial and a feature task's hold none" {
+  open_task T40 home optimize perf/T40-faster-sort agent-team/.claude/worktrees/5 "a faster sort"
+  open_task T41 home feature feat/T41-a-feature agent-team/.claude/worktrees/6 "a feature"
+  event T40 interview-conversation '{conversation: "1565400000000000040"}'
+  event T41 interview-conversation '{conversation: "1565400000000000041"}'
+  findings_files agent-team/.claude/worktrees/5 .work/task review.md
+  findings_files agent-team/.claude/worktrees/6 .work/task review.md
+  local template brief args
+  for template in planner-feature planner-interview builder-ticket builder-deliver builder-round; do
+    args=()
+    case $template in
+      planner-*) args+=(--set 'read=- `AGENTS.md`.') ;;&
+      builder-ticket) args+=(--set ticket=01) ;;
+      builder-deliver) args+=(--set goal=g) ;;
+      builder-round) args+=(--set goal=g --set pr=none --set findings=1) ;;
+    esac
+    run_bin -0 team-brief T40 "$template" --name "$template" "${args[@]}"
+    brief=$(<"$TEAM_HOME/tasks/T40/brief-$template.md")
+    assert_contains "$brief" "## This is an optimize task"
+    refute_grep -F '{{' "$TEAM_HOME/tasks/T40/brief-$template.md"
+    run_bin -0 team-brief T41 "$template" --name "$template" "${args[@]}"
+    brief=$(<"$TEAM_HOME/tasks/T41/brief-$template.md")
+    refute_grep -F 'optimize task' "$TEAM_HOME/tasks/T41/brief-$template.md"
+    # The line and the paragraph break before it are both gone: the section above ends with one
+    # blank line, then the Rules.
+    assert_contains "$brief" $'\n\n## Rules\n'
+    [[ $brief != *$'\n\n\n## Rules'* ]]
+  done
+  assert_contains "$(<"$TEAM_HOME/tasks/T40/brief-planner-feature.md")" "## Metric and cost model"
+  assert_contains "$(<"$TEAM_HOME/tasks/T40/brief-builder-ticket.md")" "team proof check --task T40"
 }
 
 # A gated builder approves the routine gate parks its brief names, records each approval, and

@@ -113,7 +113,7 @@
 #                    a rolling seven days; then the newest quota reading, team-quota status --json's
 #                    (Claude's own reading of the plan's limits, the week it counts included), now's
 #                    whatever --until, --task and --machine say: each window's use and reset (as
-#                    team-quota words it, in the machine's local time) and the reading's age, with
+#                    team-quota words it, in Daniel's zone) and the reading's age, with
 #                    team-quota's note under the table when it shows no fresh model window
 #                    ("model windows: none read yet, ..." and the like), or that there is no
 #                    reading yet, or that team-quota could not be read (it failed, printed no
