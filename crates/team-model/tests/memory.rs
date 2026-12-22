@@ -143,6 +143,28 @@ fn a_description_past_the_cap_is_cut_in_its_text_and_the_link_stays_whole() {
         assert_eq!(once.lines().count(), 1, "{length}");
         assert_eq!(memory::indexed(Some(&once), &long), once, "{length}");
     }
+    let accented = Memory {
+        description: "é".repeat(300),
+        ..split.memories[1].clone()
+    };
+    let line = memory::index_line(&accented);
+    assert_eq!(line, format!("- [{}...]({name}.md)", "é".repeat(172)));
+    assert_eq!(line.chars().count(), 200);
+}
+
+#[test]
+fn an_empty_description_with_a_name_past_the_cap_still_gives_the_link() {
+    let split = memory::split(TWO);
+    let huge = Memory {
+        name: "n".repeat(300),
+        description: String::new(),
+        first: Some("A first line.".to_owned()),
+        ..split.memories[1].clone()
+    };
+    assert_eq!(
+        memory::index_line(&huge),
+        format!("- []({}.md)", "n".repeat(300))
+    );
 }
 
 #[test]

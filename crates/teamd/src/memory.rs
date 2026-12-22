@@ -359,12 +359,8 @@ fn collected(
             Err(Unread::Link) => linked.push(format!(
                 "{place}: it is a link, so no memory of it is proposed"
             )),
-            Err(Unread::Missing)
-                if platform
-                    .file_state(&home.join(&place))
-                    .ok()
-                    .flatten()
-                    .is_none() => {}
+            Err(Unread::Missing) if matches!(platform.file_state(&home.join(&place)), Ok(None)) => {
+            }
             Err(Unread::Missing) => linked.push(format!(
                 "{place}: it cannot be read, so no memory of it is proposed"
             )),

@@ -441,6 +441,28 @@ fn collect_names_an_archived_memory_md_that_is_there_but_cannot_be_read_and_none
 }
 
 #[test]
+fn collect_names_an_archived_memory_md_it_cannot_look_at() {
+    let home = Home::new(&[opened("T7"), ticket_added("T7", "03")]);
+    let scratch = home.records().join("tasks/T7/scratch--03");
+    fs::create_dir_all(&scratch).expect("the archive");
+    fs::write(
+        scratch.join("memory.md"),
+        "---\nname: kept\ndescription: a fact\n---\n",
+    )
+    .expect("memory.md");
+    let served = home.serve();
+    fs::set_permissions(&scratch, fs::Permissions::from_mode(0o000)).expect("closed");
+    let answer = served.collect(&[]);
+    fs::set_permissions(&scratch, fs::Permissions::from_mode(0o700)).expect("opened again");
+    let answer = answer.expect("collected");
+    assert_eq!(answer.opened, Vec::<String>::new());
+    assert_eq!(
+        answer.unread,
+        ["tasks/T7/scratch--03/memory.md: it cannot be read, so no memory of it is proposed"]
+    );
+}
+
+#[test]
 fn approve_scans_and_files_a_fact_and_a_rule_only_with_rule_and_refuses_a_name_filed_already() {
     let (home, served) = collected();
     let refused = served.approve(RULE_ID, false).expect_err("a rule");

@@ -284,7 +284,7 @@ pub fn index_line(memory: &Memory) -> String {
     }
     let mut line = format!("{LINE_START}{}{link}", memory.description);
     if let Some(first) = &memory.first {
-        let room = LINE_CAP - fixed - description;
+        let room = text_room - description;
         let separator = " - ";
         if first.chars().count() + separator.len() <= room {
             line.push_str(separator);
