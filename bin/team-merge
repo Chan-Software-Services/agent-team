@@ -153,8 +153,8 @@
 #   bin/lib/team.sh), a
 #   commit status or another App's check run of that name refused as not the App's check, on every
 #   word, else the check or status gh pr checks shows; no commit of the PR carries an agent
-#   attribution line, and the list read ends at the head; and, for a project whose primary checkout
-#   is the code checkout this runs from, the merge of the head into origin's base leaves every file
+#   attribution line, nor does the PR's body, and the list read ends at the head; and, for a project
+#   whose primary checkout is the code checkout this runs from, the merge of the head into origin's base leaves every file
 #   the base's hooks run in place, or a shim there, since each session started before the merge
 #   keeps running them (bin/lib/hook-paths removed, on the PR's branch and the base fetched into
 #   that checkout).
@@ -743,6 +743,10 @@ else
       "$scratch/pr" >"$scratch/check-commands" || jq_failed $?
     mapfile -t check_commands <"$scratch/check-commands"
     [[ -z $box ]] || merge_reasons+=("PR #$number's body has steps before the merge word not done: $box; when each is done, tick it in the body and $(run_again)")
+    # An attribution line in the body, as in a commit message (attribution_lines, bin/lib/team.sh).
+    while IFS= read -r line; do
+      merge_reasons+=("PR #$number's body carries an attribution line: $line; edit the body to drop it and $(run_again)")
+    done < <(jq -r '.body // ""' "$scratch/pr" | tr -d '\r' | attribution_lines)
   fi
   # A base with a merge queue lands the PR through it: the team proves a trial commit only as a
   # merge commit, and a PR already in the queue is waited on, never enqueued twice.

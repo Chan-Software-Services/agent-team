@@ -535,7 +535,8 @@
     "wizard": "off"
   },
   "attribution": {
-    "commit": ""
+    "commit": "",
+    "pr": ""
   },
   "env": {
     "AGENT_TEAM_ROLE": "@ROLE@",

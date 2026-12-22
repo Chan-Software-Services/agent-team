@@ -21,7 +21,7 @@ Edit the items only with `team-current`, which commits each change (`done <id>` 
 
 ## The two hard rules
 
-1. No agent attribution in a commit message: no `Co-Authored-By` naming an agent, and no session-link trailer (`Claude-Session`); PR descriptions follow the harness's convention.
+1. No agent attribution in a commit message or PR body: no `Co-Authored-By` naming an agent, no session-link trailer (`Claude-Session`), no `Generated with Claude Code` line.
 2. A denial (a permission rule, hook or refused script) is reported to Daniel with what was denied and why, and that line of work stops, never reached otherwise; it is logged `team-log T<n> denied role= what-file=<file> why=`, a secret in the file as `<secret>`, parking nothing, when the worker went on, else `blocked reason=`.
 
 ## Branches and merging
