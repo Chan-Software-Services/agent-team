@@ -9,9 +9,10 @@ load helpers/common
 setup() {
   sandbox
   plugin=$REPO_ROOT/plugins/assistant-skills
-  skill=$plugin/skills/walk/SKILL.md
+  walk=$plugin/skills/walk/SKILL.md
   day=$plugin/skills/day/SKILL.md
   zone=$plugin/skills/zone/SKILL.md
+  skills=("$walk" "$day" "$zone")
   role=$REPO_ROOT/roles/assistant.md
 }
 
@@ -37,7 +38,7 @@ step_names() {
 }
 
 # The description of skill file $1, its frontmatter checked: named $2, one description line, and
-# neither invoker turned off.
+# neither invoker turned off. Sets the caller's `description` to it.
 frontmatter() {
   assert_equal "$(sed -n 1p "$1")" ---
   assert_equal "$(sed -n 2p "$1")" "name: $2"
@@ -74,7 +75,7 @@ holds_spans() {
 @test "skills/ holds day, walk and zone, walk's frontmatter named walk with a trigger description and both invokers left on" {
   assert_equal "$(cd "$plugin/skills" && find . -mindepth 1 -maxdepth 1 -printf '%P\n' | sort | paste -sd ' ')" 'day walk zone'
   local description
-  frontmatter "$skill" walk
+  frontmatter "$walk" walk
   assert_contains "$description" /walk
   assert_contains "$description" "walk me through what's waiting"
 }
@@ -97,21 +98,21 @@ holds_spans() {
 
 @test "its first sentence says the walk goes through what waits on Daniel, apart from a manual QC walk" {
   local first
-  first=$(awk '/^# Walk$/ { on = 1; next } on && NF { print; exit }' "$skill")
+  first=$(awk '/^# Walk$/ { on = 1; next } on && NF { print; exit }' "$walk")
   assert_contains "$first" 'Daniel through every item waiting on them'
   assert_contains "$first" 'no manual QC walk'
 }
 
 @test "its numbered bold steps are, in order, Sync, Collect, Order, Present, Route and Track" {
   local steps
-  steps=$(grep -oE '^[0-9]+\. \*\*[A-Za-z ]+\.\*\*' "$skill" | sed -E 's/^[0-9]+\. \*\*(.*)\.\*\*$/\1/' | paste -sd ,)
+  steps=$(grep -oE '^[0-9]+\. \*\*[A-Za-z ]+\.\*\*' "$walk" | sed -E 's/^[0-9]+\. \*\*(.*)\.\*\*$/\1/' | paste -sd ,)
   assert_equal "$steps" Sync,Collect,Order,Present,Route,Track
-  assert_equal "$(grep -oE '^[0-9]+\.' "$skill" | paste -sd ' ')" '1. 2. 3. 4. 5. 6.'
+  assert_equal "$(grep -oE '^[0-9]+\.' "$walk" | paste -sd ' ')" '1. 2. 3. 4. 5. 6.'
 }
 
 @test "the steps hold the commands and fields the spec gives them, and the Order step's fallback" {
   local span spans missing=()
-  spans=$(code_spans "$skill")
+  spans=$(code_spans "$walk")
   for span in 'team-snapshot --json' 'team-state T<n> --json' 'team-current reconcile' \
     "team-assistant thread \"Walk: <n> items waiting on you\" --from <Daniel's message id>" \
     'team-assistant send decision' '--daniel <their message id>' \
@@ -123,31 +124,31 @@ holds_spans() {
     grep -qF -- "$span" <<<"$spans" || missing+=("$span")
   done
   assert_equal "$(printf '%s\n' "${missing[@]}")" ""
-  grep -qxF "   When \`team inbox --json\` fails, the coordinator's items go oldest first." "$skill"
-  grep -qF "one hand-off per message of Daniel's: a message answering items of two tasks is one hand-off" "$skill"
-  grep -qF "A hand-off's body leaves out every item whose answer is one of those words" "$skill"
-  grep -qF 'closes the items of both lists whose condition holds' "$skill"
+  grep -qxF "   When \`team inbox --json\` fails, the coordinator's items go oldest first." "$walk"
+  grep -qF "one hand-off per message of Daniel's: a message answering items of two tasks is one hand-off" "$walk"
+  grep -qF "A hand-off's body leaves out every item whose answer is one of those words" "$walk"
+  grep -qF 'closes the items of both lists whose condition holds' "$walk"
   # An interview is re-checked by team-state's interview, interview_under_way's rule, never by its
   # phase, which stays planning after a planner's done and reads blocked or held under a park.
-  grep -qF 'for an interview, while its `interview` is not null' "$skill"
-  if grep -nF '`planning`' "$skill"; then
+  grep -qF 'for an interview, while its `interview` is not null' "$walk"
+  if grep -nF '`planning`' "$walk"; then
     echo "the skill re-checks an interview by its phase" >&2
     return 1
   fi
   # A PR is re-checked by when its latest word was given, never by merge_approved, which stays true
   # once any word is given, though a review since asks for it again.
-  if grep -nF merge_approved "$skill"; then
+  if grep -nF merge_approved "$walk"; then
     echo "the skill re-checks a PR on merge_approved" >&2
     return 1
   fi
-  grep -qx '## Starting again' "$skill"
-  grep -qF 'over Remote Control gets the answer to say it in `#assistant`' "$skill"
-  grep -qF 'With no item, reply where Daniel wrote that nothing waits on them' "$skill"
+  grep -qx '## Starting again' "$walk"
+  grep -qF 'over Remote Control gets the answer to say it in `#assistant`' "$walk"
+  grep -qF 'With no item, reply where Daniel wrote that nothing waits on them' "$walk"
 }
 
 @test "the walk's due manual steps are those whose day has come in Daniel's zone" {
-  grep -qF "(a date today or earlier in Daniel's zone, \`team zone --json\`'s \`day\`)" "$skill"
-  if grep -nF UTC "$skill"; then
+  grep -qF "(a date today or earlier in Daniel's zone, \`team zone --json\`'s \`day\`)" "$walk"
+  if grep -nF UTC "$walk"; then
     echo "the walk dates a manual step in UTC" >&2
     return 1
   fi
@@ -159,7 +160,7 @@ holds_spans() {
 }
 
 @test "the day skill's steps hold the commands the spec gives them" {
-  holds_spans "$day" 'team day' 'team day add "<text>" --item <k> --from <their message id>' \
+  holds_spans "$day" 'team day' "team day add '<text>' --item <k> --from <their message id>" \
     'team day done <n> --from <their message id>' 'team day keep <n> --from <their message id>' \
     'team day drop <n> --from <their message id>' 'team day date <n> <YYYY-MM-DD> --from <their message id>' \
     'team zone --json' 'assistant/today.md'
@@ -175,6 +176,12 @@ holds_spans() {
   assert_contains "$add" 'Name each to-do you added in your reply'
   assert_contains "$add" 'A suggestion of yours is said, never added'
   assert_contains "$add" 'Never put a team item'
+  # In single quotes the shell expands nothing of Daniel's words, as it would a $ or a backtick.
+  assert_contains "$add" "inside the single quotes, writing each \`'\` in them as \`'\\''\`"
+  if grep -nF 'team day add "' "$day"; then
+    echo "the skill quotes Daniel's words so that the shell expands them" >&2
+    return 1
+  fi
 }
 
 @test "the day skill retires assistant/today.md on a fresh message of Daniel's, deleting it only after the adds" {
@@ -184,7 +191,7 @@ holds_spans() {
   assert_contains "$retire" 'Show Daniel its open items'
   assert_contains "$retire" 'ask for a fresh message naming those to keep, before any `team day add`'
   assert_contains "$retire" 'Never cite an older message'
-  assert_contains "$retire" 'commit the team home'
+  assert_contains "$retire" "the team's checkpoint commits it, so you run no \`git commit\`"
   add_line=$(grep -n 'team day add' <<<"$retire" | tail -n 1 | cut -d: -f1)
   delete_line=$(grep -n 'delete the file' <<<"$retire" | cut -d: -f1)
   ((add_line < delete_line))
@@ -198,6 +205,8 @@ holds_spans() {
   assert_contains "$(step "$zone" Name)" 'IANA name'
   assert_contains "$(step "$zone" Name)" 'say it back'
   assert_contains "$(step "$zone" Tell)" 'the time now, the day and the digest'"'"'s next slots'
+  # Each of those lines gives its UTC time too, which the time rule below keeps from Daniel.
+  assert_contains "$(step "$zone" Tell)" "leaving out each line's UTC time"
 }
 
 @test "the day and zone skills say a time told to Daniel is in their zone, from team zone --json's now and offset" {
@@ -209,23 +218,23 @@ holds_spans() {
 
 @test "the walk takes the queue review's items as a fourth group, after the assistant's asks, and answers the hand-off" {
   local collect order sync route
-  sync=$(grep -F 'A queue item stands while' "$skill")
+  sync=$(grep -F 'A queue item stands while' "$walk")
   assert_contains "$sync" '`team queue list --json`'
   assert_contains "$sync" 'still waiting'
-  assert_contains "$(grep -F 'Every item waiting on Daniel' "$skill")" 'in four groups'
-  collect=$(grep -F "The queue's: each item" "$skill")
+  assert_contains "$(grep -F 'Every item waiting on Daniel' "$walk")" 'in four groups'
+  collect=$(grep -F "The queue's: each item" "$walk")
   assert_contains "$collect" '`## Waits on you`'
   assert_contains "$collect" 'whose body'"'"'s first line starts `# Queue review`'
   assert_contains "$collect" '`team-assistant list --open --to assistant --json`'
   assert_contains "$collect" '`team-assistant show H<n>`'
-  grep -qF "A proposal named in two such hand-offs is one item, the later hand-off's line winning." "$skill"
-  order=$(grep -F 'Then your asks, then' "$skill")
+  grep -qF "A proposal named in two such hand-offs is one item, the later hand-off's line winning." "$walk"
+  order=$(grep -F 'Then your asks, then' "$walk")
   assert_equal "$order" "   Then your asks, then the queue's items in their list's order, then the due manual steps, each in the order their file lists them."
-  route=$(grep -F 'Hand on an answer to a queue item' "$skill")
+  route=$(grep -F 'Hand on an answer to a queue item' "$walk")
   assert_contains "$route" '`team-assistant send decision --file <body> --daniel <their message id> --channel <the walk'"'"'s thread id>`'
   assert_contains "$route" 'no `--task`'
   assert_contains "$route" 'naming each proposal id'
-  route=$(grep -F 'Once every item of a queue-review hand-off' "$skill")
+  route=$(grep -F 'Once every item of a queue-review hand-off' "$walk")
   assert_contains "$route" 'answered or skipped twice'
   assert_contains "$route" '`team-assistant answer H<n> --file <answer>`'
   assert_contains "$route" '`H<m>` or "skipped"'
@@ -256,13 +265,23 @@ points_at_role() {
 }
 
 @test "each skill points at its sections of roles/assistant.md and holds no line of them" {
-  points_at_role "$skill" "Daniel's words" Hand-offs "Your list" Discord
+  points_at_role "$walk" "Daniel's words" Hand-offs "Your list" Discord
   points_at_role "$day" "What you do" Discord Hand-offs "Your list" "Your files"
   points_at_role "$zone" Discord "Machine changes"
 }
 
+# Adds to the caller's `problems` each option the code span $1 gives that $3, the --help of the
+# command $2, names nowhere.
+unnamed_options() {
+  local option
+  while IFS= read -r option; do
+    [[ -z $option ]] || grep -qF -- "$option" <<<"$3" ||
+      problems+=("\`$1\`: $2 --help names no $option")
+  done < <(grep -oE -- '(^| )--[a-z]+(-[a-z]+)*' <<<"$1" | tr -d ' ')
+}
+
 @test "every team-* command in a code span is a script in bin/ whose --help names each option the span gives it" {
-  local span cmd option checked=0 problems=()
+  local span cmd checked=0 problems=()
   while IFS= read -r span; do
     cmd=${span%% *}
     if [[ ! -x $REPO_ROOT/bin/$cmd ]]; then
@@ -271,17 +290,14 @@ points_at_role() {
     fi
     run_bin -0 "$cmd" --help
     checked=$((checked + 1))
-    while IFS= read -r option; do
-      [[ -z $option ]] || grep -qF -- "$option" <<<"$output" ||
-        problems+=("\`$span\`: $cmd --help names no $option")
-    done < <(grep -oE -- '(^| )--[a-z]+(-[a-z]+)*' <<<"$span" | tr -d ' ')
-  done < <(grep -ohE '`team-[a-z]+(-[a-z]+)*( [^`]*)?`' "$skill" "$day" "$zone" | tr -d '`')
+    unnamed_options "$span" "$cmd" "$output"
+  done < <(grep -ohE '`team-[a-z]+(-[a-z]+)*( [^`]*)?`' "${skills[@]}" | tr -d '`')
   assert_equal "$(printf '%s\n' "${problems[@]}")" ""
   ((checked > 10))
 }
 
 @test "every team day and team zone command in a code span is a form, with each option, that the command's --help gives" {
-  local span sub verb option checked=0 problems=()
+  local span sub verb checked=0 problems=()
   while IFS= read -r span; do
     read -r _ sub verb _ <<<"$span"
     run_bin -0 team "$sub" --help=full
@@ -289,11 +305,8 @@ points_at_role() {
     [[ $verb =~ ^[a-z]+$ ]] || verb=""
     grep -qE -- "team $sub${verb:+ (([a-z]+\|)*)$verb}" <<<"$output" ||
       problems+=("\`$span\`: team $sub --help gives no $verb form")
-    while IFS= read -r option; do
-      [[ -z $option ]] || grep -qF -- "$option" <<<"$output" ||
-        problems+=("\`$span\`: team $sub --help names no $option")
-    done < <(grep -oE -- '(^| )--[a-z]+(-[a-z]+)*' <<<"$span" | tr -d ' ')
-  done < <(grep -ohE '`team (day|zone)( [^`]*)?`' "$skill" "$day" "$zone" | tr -d '`')
+    unnamed_options "$span" "team $sub" "$output"
+  done < <(grep -ohE '`team (day|zone)( [^`]*)?`' "${skills[@]}" | tr -d '`')
   assert_equal "$(printf '%s\n' "${problems[@]}")" ""
   ((checked > 10))
 }
@@ -303,15 +316,15 @@ points_at_role() {
   while IFS= read -r span; do
     filled=$(sed -E 's/<[^>]*>/x/g' <<<"$span")
     bash -n <<<"$filled" 2>/dev/null || problems+=("\`$span\` does not parse as $filled")
-  done < <(grep -ohE '`team(-[a-z]+)*( [^`]*)?`' "$skill" "$day" "$zone" | tr -d '`')
+  done < <(grep -ohE '`team(-[a-z]+)*( [^`]*)?`' "${skills[@]}" | tr -d '`')
   assert_equal "$(printf '%s\n' "${problems[@]}")" ""
 }
 
 @test "it names none of the commands the assistant's guard refuses, and team inbox only as a read" {
   local refused inbox
-  refused=$(grep -nE '(^|[^[:alnum:]_/-])team-(ask|answer|log|run-approved|merge|thread)([^[:alnum:]_-]|$)' "$skill" "$day" "$zone" || true)
+  refused=$(grep -nE '(^|[^[:alnum:]_/-])team-(ask|answer|log|run-approved|merge|thread)([^[:alnum:]_-]|$)' "${skills[@]}" || true)
   assert_equal "$refused" ""
-  inbox=$(grep -nE 'team inbox[^`]*--(post|adopt)' "$skill" "$day" "$zone" || true)
+  inbox=$(grep -nE 'team inbox[^`]*--(post|adopt)' "${skills[@]}" || true)
   assert_equal "$inbox" ""
 }
 
@@ -319,13 +332,13 @@ points_at_role() {
   # A sentence ends in ". " after a word and before a capital, outside code spans; the
   # description is one YAML value, so it may hold two.
   local joined file
-  for file in "$skill" "$day" "$zone"; do
+  for file in "${skills[@]}"; do
     joined=$(sed -E 's/`[^`]*`//g' "$file" | grep -vE '^description: ' | grep -nE '[a-z)][.!?] +[A-Z]' || true)
     assert_equal "$joined" ""
   done
-  joined=$(grep -nEiw 'he|him|his|she|her|hers' "$skill" "$day" "$zone" || true)
+  joined=$(grep -nEiw 'he|him|his|she|her|hers' "${skills[@]}" || true)
   assert_equal "$joined" ""
-  joined=$(grep -n $'—' "$skill" "$day" "$zone" "$plugin/.claude-plugin/plugin.json" || true)
+  joined=$(grep -n $'—' "${skills[@]}" "$plugin/.claude-plugin/plugin.json" || true)
   assert_equal "$joined" ""
 }
 

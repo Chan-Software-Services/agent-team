@@ -17,5 +17,5 @@ Its rules are `roles/assistant.md`'s, and it copies no line of them: "Discord" f
    `<name>` is the machine's team name, such as `laptop`: the first line of its `~/.config/agent-team/machine`.
    A refusal says why: tell Daniel, and change nothing by another way.
    After exit 75, run the same command with the same message id.
-3. **Tell.** Run `team zone` and `team-digest next`, and tell Daniel their lines: the time now, the day and the digest's next slots.
+3. **Tell.** Run `team zone` and `team-digest next`, and tell Daniel their lines: the time now, the day and the digest's next slots, leaving out each line's UTC time.
    A time you tell Daniel is in Daniel's zone, from `team zone --json`'s `now` and `offset`, never the machine's clock or UTC.

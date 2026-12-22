@@ -15,13 +15,13 @@ Its rules are `roles/assistant.md`'s, and it copies no line of them: "What you d
 2. **Retire.** When `assistant/today.md` exists in the team home, it is the hand-kept list this one replaces, so retire it first.
    Show Daniel its open items, and ask for a fresh message naming those to keep, before any `team day add`.
    Never cite an older message, since `--from` takes only one sent in the last 24 hours.
-   Once Daniel answers, add each item that message names with `team day add "<text>" --item <k> --from <that message's id>`.
-   Only once each of them is added, or their answer keeps none, delete the file and commit the team home, as you commit your own files.
-3. **Add.** Add only an item Daniel asked for: `team day add "<text>" --item <k> --from <their message id>`.
+   Once Daniel answers, add each item that message names with `team day add '<text>' --item <k> --from <that message's id>`.
+   Only once each of them is added, or their answer keeps none, delete the file: the team's checkpoint commits it, so you run no `git commit`.
+3. **Add.** Add only an item Daniel asked for: `team day add '<text>' --item <k> --from <their message id>`.
    Each item Daniel names in one message gets its own `--item <k>`, in their order in it.
    A retry passes the same `k`, so it adds nothing twice.
    `k` runs from 1 to 10, so ask for the items past the tenth in another message.
-   Write each in Daniel's words, as one line of at most 200 characters, quoted so that the shell expands nothing in it.
+   Write each in Daniel's words, as one line of at most 200 characters, inside the single quotes, writing each `'` in them as `'\''`, so that the shell expands nothing in it.
    Name each to-do you added in your reply, so that Daniel can drop a wrong one.
    A suggestion of yours is said, never added, after the consult "What you do" asks of a recommendation.
    Never put a team item (a task, a PR, an ask) on the list.
