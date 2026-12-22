@@ -281,7 +281,7 @@ A dead assistant alone starts nothing.
   After a reboot under it the assistant is down too: `team-resume` starts both, and `claude-coordinator` the coordinator alone, so `claude-assistant` follows it.
 - A bare `claude stop` holds only until the next reboot.
 - `team-timers disable` turns the whole heartbeat off: once it returns, no run makes a start, one already under way included.
-  A `team-resume` started before goes on, its coordinator and assistant included, and leaves the heartbeat off.
+  A `team-resume` the heartbeat started before goes on, its coordinator and assistant included, and leaves the heartbeat off.
 
 ### What waits, and what is shared
 

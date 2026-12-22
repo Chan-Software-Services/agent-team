@@ -263,9 +263,9 @@
 #                     record is written before one is made, so the doctor team-resume runs reads
 #                     this run's record. Once team-timers disable has returned, a run makes no
 #                     start, one already under way included ("coordinator: the heartbeat is
-#                     disabled; it starts nothing (team-timers enable)"); a team-resume started
-#                     before goes on, its coordinator and assistant included, and leaves the
-#                     heartbeat disabled.
+#                     disabled; it starts nothing (team-timers enable)"); a team-resume the
+#                     heartbeat started before goes on, its coordinator and assistant included,
+#                     and leaves the heartbeat disabled.
 #              alert  On the holder, after that write of the record, so before the janitor's
 #                     steps, and again at the run's end (a run its time limit stopped
 #                     included), never on a run that went offline, was refused its login, is
