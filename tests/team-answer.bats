@@ -759,6 +759,37 @@ logged_after_team_ask() {
   assert_equal "$status" 0
   run_bin -0 team inbox
   assert_equal "$(waiting_items_shown | grep -c "Which cache does the team keep")" 0
+  # The same command run again answers as the first run did, from the message read again, and logs
+  # nothing, though the number is no longer listed.
+  local before read_before
+  before=$(wc -l <"$TEAM_HOME/ledger.jsonl")
+  read_before=$(reads | wc -l)
+  run_bin -0 --separate-stderr team answer --item "$n" 1564000000000000020
+  assert_equal "$output" "$n Five a minute."
+  assert_equal "$stderr" ""
+  assert_equal "$(reads | wc -l)" "$((read_before + 1))"
+  assert_equal "$(wc -l <"$TEAM_HOME/ledger.jsonl")" "$before"
+}
+
+@test "an answer by number to an ask of the team's own, sent again after its number came to name another ask of the team's, is the first answer, and the other ask stands" {
+  team_asked sign-in
+  run_bin -0 team inbox --json
+  local n
+  n=$(jq -r '.items[] | select(.name | startswith("note team ")) | .number' <<<"$output")
+  message "$COORDINATOR" 1564000000000000020 757 "$n Five a minute."
+  run_bin -0 team answer --item "$n" 1564000000000000020
+  team_asked colour
+  run_bin -0 team inbox --json
+  # shellcheck disable=SC2031 # output is set by bats' run
+  assert_equal "$(jq -r '.items[] | select(.name | startswith("note team ")) | .number' <<<"$output")" "$n"
+  local before
+  before=$(wc -l <"$TEAM_HOME/ledger.jsonl")
+  run_bin -0 --separate-stderr team answer --item "$n" 1564000000000000020
+  assert_equal "$output" "$n Five a minute."
+  assert_equal "$stderr" ""
+  assert_equal "$(wc -l <"$TEAM_HOME/ledger.jsonl")" "$before"
+  run_bin -0 team inbox --item "$n"
+  assert_contains "$output" "note team "
 }
 
 @test "an ask of the team's own is not answered by a number its message does not name, as a task's ask is not, and nothing is logged" {

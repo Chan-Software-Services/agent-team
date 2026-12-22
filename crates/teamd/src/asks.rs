@@ -10,7 +10,7 @@ use team_api::door::{
 use team_api::wire::{AnswerAskAnswer, AnswerAskRequest, AskAnswer, AskRequest, PushDue};
 use team_core::door::DEADLINE;
 use team_core::items;
-use team_core::items::owes::team_ask_key;
+use team_core::items::owes::{TEAM_ASK_KEY, team_ask_key};
 use team_core::writer::Batched;
 use team_core::{effects, ledger};
 use team_model::authority::{Principal, SessionKind};
@@ -716,12 +716,19 @@ pub async fn answer(
     let (task, id) = match request.item {
         Some(number) => match answered_by_number(&shared, number, message).await? {
             Some(found) => found,
-            None => match numbered(&shared, number, message).await? {
-                Numbered::Ask(task, id) => (task, id),
-                Numbered::Team(id) => {
+            None => {
+                let events = events_of(&shared, &TaskId::team()).await?;
+                let reference = DoorRef::discord(message)?;
+                if let Some(id) = team_answered_by_number(&events, number, &reference) {
                     return team_answer(&shared, &id, request).await;
                 }
-            },
+                match numbered(&shared, number, message).await? {
+                    Numbered::Ask(task, id) => (task, id),
+                    Numbered::Team(id) => {
+                        return team_answer(&shared, &id, request).await;
+                    }
+                }
+            }
         },
         None => (
             task_of(request.task.as_deref().unwrap_or_default(), answer_refused)?,
@@ -1047,6 +1054,29 @@ fn team_answered_from(events: &[Value], id: &str, message: &DoorRef) -> Option<(
                 opened["since"].as_str()?.to_owned(),
             ))
         })
+}
+
+fn team_answered_by_number(events: &[Value], number: u32, message: &DoorRef) -> Option<String> {
+    let message = json!(message);
+    events.iter().enumerate().rev().find_map(|(at, closed)| {
+        if closed["event"] != "item-closed"
+            || closed["reason"] != "answered"
+            || closed["message"] != message
+        {
+            return None;
+        }
+        let earlier = events.get(..at)?;
+        let last = |kind: &str| {
+            earlier
+                .iter()
+                .rfind(|event| event["event"] == kind && event["item"] == closed["item"])
+        };
+        if last("item-numbered")?["number"] != number {
+            return None;
+        }
+        let key = last("item-opened")?["key"].as_str()?;
+        key.strip_prefix(TEAM_ASK_KEY).map(str::to_owned)
+    })
 }
 
 enum Numbered {
