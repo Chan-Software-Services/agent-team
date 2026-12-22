@@ -198,22 +198,43 @@ fn without_code_spans(line: &str) -> String {
 #[must_use]
 pub fn citations(text: &str) -> Vec<Citation> {
     let mut found = Vec::new();
-    let mut fence: Option<(char, usize)> = None;
+    let mut items: Vec<usize> = Vec::new();
+    let mut fence: Option<(char, usize, usize)> = None;
     for (index, line) in text.lines().enumerate() {
-        if let Some((mark, run)) = fence {
-            if fence_of(line).is_some_and(|(next, longer)| next == mark && longer >= run)
-                && line.trim_start().trim_start_matches(mark).trim().is_empty()
-            {
-                fence = None;
+        let indent = line.len() - line.trim_start().len();
+        let blank = line.trim().is_empty();
+        if let Some((mark, run, column)) = fence {
+            if blank {
+                continue;
             }
-            continue;
+            if indent >= column {
+                if line.get(column..).is_some_and(|inside| {
+                    fence_of(inside).is_some_and(|(next, longer)| next == mark && longer >= run)
+                        && inside
+                            .trim_start()
+                            .trim_start_matches(mark)
+                            .trim()
+                            .is_empty()
+                }) {
+                    fence = None;
+                }
+                continue;
+            }
+            fence = None;
         }
-        if let Some(opened) = fence_of(line) {
-            fence = Some(opened);
+        if !blank {
+            items.retain(|column| *column <= indent);
+        }
+        let start = list_marker(line);
+        if start > indent {
+            items.push(start);
+        }
+        let column = items.last().copied().unwrap_or(0);
+        if let Some((mark, run)) = line.get(column..).and_then(fence_of) {
+            fence = Some((mark, run, column));
             continue;
         }
         let plain = without_code_spans(line);
-        let start = list_marker(line);
         let mut rest = plain.as_str();
         while let Some((before, cited)) = rest.split_once("[R:")
             && let Some((id, after)) = cited.split_once(']')

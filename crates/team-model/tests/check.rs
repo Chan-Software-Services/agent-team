@@ -244,6 +244,36 @@ fn a_line_that_states_a_rule_in_other_words_is_refused() {
 }
 
 #[test]
+fn a_fence_in_a_list_item_is_a_fence() {
+    for text in [
+        "- item\n\n    ```\n    [R:registry.nope]\n    ```\n",
+        "- item\n    - nested\n\n        ~~~\n        [R:registry.nope]\n\n        [R:registry.nope]\n        ~~~\n",
+        "10. item\n\n    ```\n    [R:registry.nope]\n    ```\n",
+        "- ```\n  [R:registry.nope]\n  ```\n",
+    ] {
+        assert_eq!(cited(text), Vec::<String>::new(), "{text}");
+    }
+}
+
+#[test]
+fn a_list_items_fence_closes_or_ends_with_its_item_and_hides_nothing_after_it() {
+    for (text, line) in [
+        ("- ```\n  a\n  ```\n[R:registry.nope]\n", 4),
+        ("- item\n\n  ```\n  never closed\n\n[R:registry.nope]\n", 6),
+        ("- item\n\ntext\n\n    ```\n[R:registry.nope]\n", 6),
+        ("- item\n\n\u{3000}[R:registry.nope]\n", 3),
+    ] {
+        assert_eq!(
+            cited(text),
+            [format!(
+                "docs/a.md:{line}: registry.nope: a citation names no rule of the registry"
+            )],
+            "{text}"
+        );
+    }
+}
+
+#[test]
 fn only_markdown_files_are_read_for_citations() {
     let tree = whole().file("src/notes.txt", "[R:registry.nope]\n");
     assert_eq!(problems(&rules(), &[], &tree).len(), 1);
