@@ -482,6 +482,18 @@ fn every_command_that_calls_teamd_prints_what_an_answered_error_says_and_exits_b
             ],
             vec!["queue", "set", &file],
             vec!["memory", "regroup", "--map", &file, "agent-team"],
+            vec![
+                "proof",
+                "check",
+                "--task",
+                "T1",
+                "--path",
+                "docs/proofs/a.md",
+                "--blob",
+                "0123456789012345678901234567890123456789",
+                "--file",
+                &file,
+            ],
         ];
         let lines = EVERY_COMMAND_THAT_CALLS_TEAMD
             .iter()
