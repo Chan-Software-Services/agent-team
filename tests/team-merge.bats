@@ -595,6 +595,237 @@ proj_moved() {
   refused "the head ${head:0:7} does not hold 0123456, the head Daniel's word named: ask again"
 }
 
+@test "on agent-team Daniel's word carries through a fix commit whose rereview passed clean, logging carried" {
+  carry_case
+  run_bin -0 --separate-stderr team-merge T14
+  assert_equal "$(merged_events | jq -r '[.head, .approval, .carried] | join(" ")')" "$head head $approved"
+  assert_equal "$(word_refusals)" ""
+  TEAM_HOME=$TEAM_HOME run "$REPO_ROOT/bin/team-log" --check
+  assert_equal "$status" 0
+}
+
+@test "on agent-team Daniel's word does not carry unless the fix's latest review passed after the word" {
+  worded_fix
+  carry_refused "no review of the head ${head:0:7} is logged, so no reviewer has passed it"
+  reviewed "$head" pass
+  reviewed "$head" findings
+  carry_refused "the latest review of the head ${head:0:7}, at 2026-10-22T02:00:00Z, is findings, not pass"
+  unreviewed
+  reviewed "$approved" pass
+  reviewed "$head" pass
+  word_again
+  carry_refused "the latest review of the head ${head:0:7}, at 2026-10-22T02:00:00Z, was logged before Daniel's word: review it again, or ask again"
+}
+
+@test "on agent-team Daniel's word does not carry when either head's review named a guarded area" {
+  worded_fix
+  reviewed "$head" pass '{guarded: ["guardrails"]}'
+  carry_refused "the latest review of the head ${head:0:7}, at 2026-10-22T02:00:00Z, found the change touching guarded areas: guardrails"
+  unreviewed
+  reviewed "$approved" pass '{guarded: ["secrets"]}'
+  reviewed "$head" pass
+  carry_refused "the latest review of the head ${approved:0:7}, at 2026-10-22T02:00:00Z, found the change touching guarded areas: secrets"
+}
+
+@test "on agent-team Daniel's word does not carry when any review of the task counted a security or real-data finding, or logged no counts" {
+  worded_fix
+  # Before the word, though every latest review passed clean.
+  unreviewed
+  reviewed "$approved" findings '{findings: {security: 1, "real-data": 0}}'
+  reviewed "$approved" pass
+  word_again
+  reviewed "$head" pass
+  carry_refused "the review of the head ${approved:0:7}, at 2026-10-22T02:00:00Z, counted 1 security finding: such a finding on the task, even fixed, comes back to Daniel"
+  unreviewed
+  reviewed "$approved" pass
+  reviewed "$head" findings '{findings: {security: 0, "real-data": 2}}'
+  reviewed "$head" pass
+  carry_refused "the review of the head ${head:0:7}, at 2026-10-22T02:00:00Z, counted 2 real-data findings: such a finding on the task, even fixed, comes back to Daniel"
+  unreviewed
+  reviewed "$approved" pass
+  event T14 review "{verdict: \"pass\", head: \"$head\", guarded: []}"
+  carry_refused "the review of the head ${head:0:7}, at 2026-10-22T02:00:00Z, logged no finding counts, so whether it found a security or real-data issue is not known"
+}
+
+@test "on agent-team Daniel's word does not carry when the fix touches the short list, or the head his word named did" {
+  carry_case bin/team-merge
+  carry_refused "bin/team-merge is a guarded path (guardrails): a change there comes back to Daniel"
+  # The word's head renames a short-list file away, which the fix's diff no longer shows.
+  local primary=$HOME/projects/proj
+  git -C "${primary:?}" checkout -q dev
+  mkdir -p "$primary/roles"
+  echo "a role" >"$primary/roles/builder.md"
+  git -C "${primary:?}" add roles/builder.md
+  git -C "${primary:?}" commit -q -m "feat: a role"
+  git -C "${primary:?}" push -q origin dev
+  git -C "${primary:?}" checkout -q feat/T14-tooling
+  git -C "${primary:?}" reset -q --hard dev
+  git -C "${primary:?}" mv roles/builder.md notes.md
+  git -C "${primary:?}" commit -q -m "feat: A again"
+  word_names "$(git -C "${primary:?}" rev-parse HEAD)"
+  git -C "${primary:?}" push -q -f origin feat/T14-tooling
+  : >"$TEAM_HOME/ledger.jsonl"
+  event T14 opened '{project: "agent-team", path: "feature", type: "feat", title: "The tooling",
+    branch: "feat/T14-tooling", base: "dev", base_sha: "0123456", worktree: "/w/1"}'
+  event T14 conversation '{conversation: "1563"}'
+  event T14 pr "{url: \"https://github.com/owner/proj/pull/5\", head: \"$approved\", project: \"agent-team\"}"
+  word_again
+  reviewed "$approved" pass
+  own_commit src/fix.py
+  reviewed "$head" pass
+  carry_refused "at ${approved:0:7}, the head Daniel's word named: roles/builder.md, renamed to notes.md, is a guarded path (guardrails): a change there comes back to Daniel"
+}
+
+@test "on agent-team Daniel's word does not carry while the default word is withdrawn for the task or a trip stands" {
+  carry_case
+  event T14 merge-default-withdrawn '{scope: "task", message: "1562692000000000100", channel: "1563"}'
+  carry_refused "Daniel's word does not carry through own commits while the default word is off: the default word was withdrawn for T14 at 2026-10-22T02:00:00Z in Discord message 1562692000000000100, and not given back since"
+  event T9 merge-breaker-tripped '{scope: "agent-team", url: "https://github.com/owner/proj/pull/3",
+    merge: "0123456789abcdef0123456789abcdef01234567", merged_at: "2026-10-21T00:00:00Z",
+    revert: "fedcba9876543210fedcba9876543210fedcba98", reverted_at: "2026-10-22T00:00:00Z"}'
+  carry_refused "Daniel's word does not carry through own commits while the default word is off: the circuit breaker tripped for project agent-team at 2026-10-22T02:00:00Z: fedcba9 reverted https://github.com/owner/proj/pull/3, merged unattended at 2026-10-21T00:00:00Z, within 7 days; Daniel gives the default word back with merge-default-restored"
+}
+
+@test "on agent-team Daniel's word does not carry through a merge of another branch" {
+  worded_fix
+  local primary=$HOME/projects/proj other
+  git -C "${primary:?}" checkout -q -b other dev
+  git -C "${primary:?}" commit -q --allow-empty -m "feat: another branch"
+  git -C "${primary:?}" push -q origin other
+  git -C "${primary:?}" checkout -q feat/T14-tooling
+  git -C "${primary:?}" merge -q --no-ff -m "Merge branch 'other'" other
+  other=$(git -C "${primary:?}" rev-parse HEAD)
+  git -C "${primary:?}" push -q origin feat/T14-tooling
+  git -C "${primary:?}" checkout -q dev
+  pr_head "$other" a.txt src/fix.py
+  reviewed "$head" pass
+  refused "the head moved past Daniel's word with ${other:0:7}, a merge of something other than dev: ask again"
+  assert_equal "$(jq -r .word <<<"$refusals")" carried
+}
+
+@test "on agent-team a word that carries does not after a force-push or a rebase, and the refusal is logged once for the head" {
+  carry_case
+  local primary=$HOME/projects/proj
+  git -C "${primary:?}" commit -q --allow-empty -m "feat: another task on dev"
+  git -C "${primary:?}" push -q origin dev
+  git -C "${primary:?}" checkout -q feat/T14-tooling
+  git -C "${primary:?}" rebase -q dev
+  local rewritten
+  rewritten=$(git -C "${primary:?}" rev-parse HEAD)
+  git -C "${primary:?}" push -q -f origin feat/T14-tooling
+  git -C "${primary:?}" checkout -q dev
+  pr_head "$rewritten" a.txt src/fix.py
+  reviewed "$head" pass
+  local moved="the head ${head:0:7} does not hold ${approved:0:7}, the head Daniel's word named: ask again"
+  run_bin -1 --separate-stderr team-merge T14
+  assert_contains "$stderr" "  $moved"
+  assert_equal "$(word_refusals)" "$(jq -cn --arg h "$head" --arg a "$approved" --arg r "$moved" '{task: "T14", event: "merge-word-refused",
+    url: "https://github.com/owner/proj/pull/5", head: $h, word: "carried", carried: $a, reasons: [$r]}')"
+  # Once per head: a run again says the same and logs nothing more.
+  run_bin -1 --separate-stderr team-merge T14
+  assert_contains "$stderr" "  $moved"
+  assert_equal "$(word_refusals | wc -l)" 1
+  TEAM_HOME=$TEAM_HOME run "$REPO_ROOT/bin/team-log" --check
+  assert_equal "$status" 0
+}
+
+@test "on agent-team a --holds run logs no refused carry, and one whose append fails says the readers still offer the merge" {
+  carry_case bin/team-merge
+  run_bin -1 --separate-stderr team-merge T14 --holds "$head"
+  assert_equal "$(word_refusals)" ""
+  chmod a-w "$TEAM_HOME/ledger.jsonl"
+  run_bin -1 --separate-stderr team-merge T14
+  chmod u+w "$TEAM_HOME/ledger.jsonl"
+  assert_contains "$stderr" "  bin/team-merge is a guarded path (guardrails): a change there comes back to Daniel"
+  assert_contains "$stderr" "(Daniel's word does not carry to ${head:0:7}, and its refusal was not logged, so the readers still offer the merge ("
+  assert_equal "$(word_refusals)" ""
+}
+
+@test "on agent-team a word carries through a fix commit and the clean catch-up of the base after its review" {
+  carry_case
+  local primary=$HOME/projects/proj from=$head caught
+  git -C "${primary:?}" commit -q --allow-empty -m "feat: another task on dev"
+  git -C "${primary:?}" push -q origin dev
+  git -C "${primary:?}" checkout -q feat/T14-tooling
+  git -C "${primary:?}" merge -q --no-ff -m "Merge origin/dev" dev
+  git -C "${primary:?}" push -q origin feat/T14-tooling
+  caught=$(git -C "${primary:?}" rev-parse HEAD)
+  git -C "${primary:?}" checkout -q dev
+  pr_head "$caught" a.txt src/fix.py
+  caught_up "$from"
+  run_bin -0 --separate-stderr team-merge T14
+  assert_equal "$(merged_events | jq -r '[.head, .approval, .carried] | join(" ")')" "$head head $approved"
+}
+
+@test "on agent-team a split proof audit refuses a carried word, and the word at the proof's own head merges past it" {
+  worded_fix
+  local primary=$HOME/projects/proj
+  own_commit docs/proofs/scan.md "$(proof_text T14 a.txt)"
+  as_optimize
+  git -C "${primary:?}" checkout -q feat/T14-tooling
+  wt=$primary
+  proof_audit T14 docs/proofs/scan.md neither
+  git -C "${primary:?}" checkout -q dev
+  reviewed "$head" pass
+  carry_refused "the audit of docs/proofs/scan.md is split: Daniel's word does not carry through own commits past it: ask again"
+  event T14 merge-approved "{url: \"https://github.com/owner/proj/pull/5\", message: \"1562661774950400000\", head: \"$head\"}"
+  run_bin -0 --separate-stderr team-merge T14
+  assert_equal "$(merged_events | jq -r '[.approval, .carried] | join(" ")')" "head "
+}
+
+@test "on agent-team a carried word whose message the door cannot read back now is refused and logs nothing" {
+  carry_case
+  local access=$HOME/.claude/channels/discord/access.json before
+  cp "$access" "$BATS_TEST_TMPDIR/access"
+  echo '{"allowFrom": "757"}' >"$access"
+  before=$(cat "$TEAM_HOME/ledger.jsonl")
+  run_bin -1 --separate-stderr team-merge T14
+  assert_equal "$(cat "$TEAM_HOME/ledger.jsonl")" "$before"
+  cp "$BATS_TEST_TMPDIR/access" "$access"
+  run_bin -0 --separate-stderr team-merge T14
+  assert_equal "$(merged_events | jq -r .carried)" "$approved"
+}
+
+@test "on agent-team a PR queued on a carried word, landed with no team-merge waiting after the default word was withdrawn, is logged as carried" {
+  carry_case
+  with_queue
+  event T14 queued "{url: \"https://github.com/owner/proj/pull/5\", head: \"$head\"}"
+  local primary=$HOME/projects/proj
+  # The queue's landing: the branch merged into dev, then deleted.
+  git -C "${primary:?}" merge -q --no-ff -m "Merge pull request #5 from owner/feat/T14-tooling" feat/T14-tooling
+  git -C "${primary:?}" push -q origin dev
+  git -C "${primary:?}" push -q origin --delete feat/T14-tooling
+  MERGE_SHA=$(git -C "${primary:?}" rev-parse HEAD)
+  event T14 merge-default-withdrawn '{scope: "task", message: "1562692000000000100", channel: "1563"}'
+  pr_field ".state = \"MERGED\" | .mergeCommit = {oid: \"$MERGE_SHA\"}"
+  run_bin -0 --separate-stderr team-merge T14
+  assert_equal "$(merged_events | jq -r '[.merge, .carried] | join(" ")')" "$MERGE_SHA $approved"
+}
+
+@test "with the reviewer App off, or on another project, a commit of the branch's own still ends Daniel's word" {
+  carry_case
+  review_app_off
+  local moved="the head moved past Daniel's word with ${own:0:7}: ask again"
+  run_bin -1 --separate-stderr team-merge T14
+  assert_contains "$stderr" "  $moved"
+  # On the team's own project the refusal is logged with the App off too, so the readers ask.
+  assert_equal "$(word_refusals | jq -r '.word + " " + (.reasons | join("; "))')" "carried $moved"
+  review_app_on
+  : >"$TEAM_HOME/ledger.jsonl"
+  event T14 opened '{project: "conventioner", path: "feature", type: "feat", title: "The tooling",
+    branch: "feat/T14-tooling", base: "dev", base_sha: "0123456", worktree: "/w/1"}'
+  event T14 conversation '{conversation: "1563"}'
+  event T14 pr "{url: \"https://github.com/owner/proj/pull/5\", head: \"$approved\", project: \"conventioner\"}"
+  word_again
+  reviewed "$approved" pass
+  reviewed "$head" pass
+  sed -i 's/^\[agent-team/[conventioner/' "$TEAM_HOME/projects.toml"
+  scan_values_empty
+  run_bin -1 --separate-stderr team-merge T14
+  assert_contains "$stderr" "  $moved"
+  assert_equal "$(word_refusals)" ""
+}
+
 @test "Daniel's word on a head no pr event or review logged is refused without asking Discord" {
   moved_head
   jq -c 'if .event == "merge-approved" then .head = "0123456789abcdef0123456789abcdef01234567" else . end' \

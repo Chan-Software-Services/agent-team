@@ -16,7 +16,7 @@
 # pool_name, pool_status, pool_entry, pool_slot, pool_slots, pool_trusted, pool_add_worktree, slot_changes, secret_paths, snapshot_left_out, inert_config, worktree_tree, snapshot_message, is_snapshot, wip_origin, borrow_objects,
 # only_records, records_list, records_pathspecs, origin_git, origin_reason, commit_records, records_pushed, records_push_locked, fast_forward, follow_base, render_template,
 # own_project, own_projects, own_bar, advisory_checks, review_app, review_app_repos, review_app_repo_lines, base64url, review_app_jwt, review_app_api, default_events_json, registered_pr, canonical_url, canonical_repo, origin_repo, moved_origin, pool_move_fix, team_home_url, attribution_lines, strip_attribution, live_sessions, session_context, machine_level, image_magic, image_type, discord_token, discord_api,
-# discord_link, daniel_message, assistant_place, interview_thread_task, topic_place, answer_message, github, base_rules, base_merge, host_merge, breaker_trips, clean_base_merges, queue_commit_problems, queue_commit_proof, dequeue_pr, without_merge_lock, fetch_locked, merge_lock_held, merge_locks_held, pr_task, review_refusal, pr_part, pr_file_reasons, tickets_digest, ticket_graph_dir, task_state_json, pr_merge_authority, loose_objects, pack_size, story_file and findings_file, and sets IMAGE_TYPE,
+# discord_link, daniel_message, assistant_place, interview_thread_task, topic_place, answer_message, github, base_rules, base_merge, host_merge, breaker_trips, clean_base_merges, queue_commit_problems, queue_commit_proof, dequeue_pr, without_merge_lock, fetch_locked, merge_lock_held, merge_locks_held, pr_task, review_refusal, pr_part, guarded_path_reasons, pr_file_reasons, tickets_digest, ticket_graph_dir, task_state_json, pr_merge_authority, loose_objects, pack_size, story_file and findings_file, and sets IMAGE_TYPE,
 # DATA_EMAIL, DATA_FILE_TYPE, DATA_PROVIDER, PACK_LOOSE, COORDINATOR_CHANNEL, INTERVIEW_CHANNEL, TOPIC_CHANNEL, ASSISTANT_CHANNEL, OPS_REQUEST_MAX_AGE,
 # TOPIC_REQUEST_MAX_AGE, TOPIC_MAX_OPEN, and
 # LEDGER_TASKS, LEDGER_KINDS and LEDGER_PUSH_DUE for ledger_push, and TEAMD_OUT for teamd_run.
@@ -3263,34 +3263,20 @@ pr_part() {
   fi
 }
 
-# Why the PR's changed files do not let the default word, given on no head, merge it
-# unasked, read from GitHub's paged list of the files of PR <number> in <repo>, of the registered
-# project <project>, using <dir> for gh's answers. The reasons, one per element of
-# PR_FILE_REASONS, none when the files allow it: the list cannot be read; it holds other than
-# <changed files> (the PR's changedFiles) files; a guarded pattern of bin/lib/guarded cannot be
-# read by grep -E; a path holds a line break; a path a guarded pattern that applies to <project>
-# matches (a line with no @, one whose @ names <project>, or @own when it is the team's own,
-# own_project), named with its areas. PR_CHANGED is the changed paths as a JSON list of {path}
-# and, for each rename's old path, {path, renamed}, [] when the list cannot be read, which returns
-# 1, and 2 when jq fails: pr_file_reasons <dir> <project> <repo> <number> <changed files>
-# shellcheck disable=SC2034 # PR_CHANGED is the caller's to read
-pr_file_reasons() {
-  local dir=$1 project=$2 repo=$3 number=$4 count=$5 listed paths humps field area applies own='' pattern lines form rc
-  local found matched out guarded=''
-  PR_FILE_REASONS=() PR_CHANGED='[]'
-  if ! github "$dir" files api "repos/$repo/pulls/$number/files" --paginate; then
-    PR_FILE_REASONS+=("GitHub cannot be read: $(<"$dir/error")")
-    return 1
-  fi
-  PR_CHANGED=$(jq -cs 'add // [] | [.[] | {path: .filename}, (select(.previous_filename) | {path: .previous_filename, renamed: .filename})]' \
-    "$dir/files") && listed=$(jq -s 'add // [] | length' "$dir/files") || return 2
-  [[ $listed == "$count" ]] ||
-    PR_FILE_REASONS+=("GitHub's list of PR #$number's files holds $listed files, not its $count changed files, so not every file could be checked")
+# Why the changed paths on stdin (PR_CHANGED's JSON: {path} and, for a rename's old path,
+# {path, renamed}) do not let a change to the registered project <project> merge unasked, one
+# reason a line, none when they allow it: a guarded pattern of bin/lib/guarded cannot be read by
+# grep -E; a path holds a line break; a path a guarded pattern that applies to <project> matches
+# (a line with no @, one whose @ names <project>, or @own when it is the team's own, own_project),
+# named with its areas. Fails when jq does: guarded_path_reasons <project>
+guarded_path_reasons() {
+  local project=$1 changed paths humps field area applies own='' pattern lines form rc found matched guarded=''
+  changed=$(cat)
   # Each guarded pattern's matches among the changed paths, as {path, area} lines: a path matches
   # as it is, or with each camelCase hump split off by an underscore (applicantSessionExpiry.ts
   # as applicant_Session_Expiry.ts, CSRFToken.ts as CSRF_Token.ts), so a pattern's words match
   # inside such a name. A path with a line break, which grep would read as two, is refused below.
-  paths=$(jq -r '.[].path' <<<"$PR_CHANGED")
+  paths=$(jq -r '.[].path' <<<"$changed") || return 1
   humps=$(sed -E 's/([[:lower:][:digit:]])([[:upper:]])/\1_\2/g; s/([[:upper:]])([[:upper:]][[:lower:]])/\1_\2/g' <<<"$paths")
   if own_project "$project"; then own=1; fi
   while read -r field pattern; do
@@ -3305,7 +3291,7 @@ pr_file_reasons() {
       rc=0
       found=$(grep -Eixn -e "$pattern" <<<"$form") || rc=$?
       if ((rc > 1)); then
-        PR_FILE_REASONS+=("the guarded pattern '$pattern' ($area) in bin/lib/guarded cannot be read by grep -E")
+        echo "the guarded pattern '$pattern' ($area) in bin/lib/guarded cannot be read by grep -E"
         break
       fi
       lines+=$(cut -d: -f1 <<<"$found")$'\n'
@@ -3313,13 +3299,36 @@ pr_file_reasons() {
     matched=$(awk 'NR == FNR { if ($0 != "") hit[$0]; next } FNR in hit' <(printf '%s' "$lines") <(printf '%s\n' "$paths"))
     guarded+=$(jq -cR --arg area "$area" 'select(. != "") | {path: ., area: $area}' <<<"$matched")$'\n'
   done <"$TEAM_LIB/guarded"
-  guarded=$(jq -cs . <<<"$guarded") || return 2
-  out=$(jq -r --argjson guarded "$guarded" '
+  guarded=$(jq -cs . <<<"$guarded") || return 1
+  jq -r --argjson guarded "$guarded" '
     def name: if .renamed then "\(.path), renamed to \(.renamed)," else .path end;
     (.[] | select(.path | test("\n")) | "\(.path | @json) holds a line break, so no guarded pattern can be matched against it"),
     (.[] | . as $file | [$guarded[] | select(.path == $file.path) | .area]
       | reduce .[] as $a ([]; if IN(.[]; $a) then . else . + [$a] end) | select(. != [])
-      | "\($file | name) is a guarded path (\(join(", "))): a change there comes back to Daniel")' <<<"$PR_CHANGED") || return 2
+      | "\($file | name) is a guarded path (\(join(", "))): a change there comes back to Daniel")' <<<"$changed"
+}
+
+# Why the PR's changed files do not let the default word, given on no head, merge it
+# unasked, read from GitHub's paged list of the files of PR <number> in <repo>, of the registered
+# project <project>, using <dir> for gh's answers. The reasons, one per element of
+# PR_FILE_REASONS, none when the files allow it: the list cannot be read; it holds other than
+# <changed files> (the PR's changedFiles) files; or guarded_path_reasons' on its paths. PR_CHANGED
+# is the changed paths as a JSON list of {path} and, for each rename's old path, {path, renamed},
+# [] when the list cannot be read, which returns 1, and 2 when jq fails:
+# pr_file_reasons <dir> <project> <repo> <number> <changed files>
+# shellcheck disable=SC2034 # PR_CHANGED is the caller's to read
+pr_file_reasons() {
+  local dir=$1 project=$2 repo=$3 number=$4 count=$5 listed out
+  PR_FILE_REASONS=() PR_CHANGED='[]'
+  if ! github "$dir" files api "repos/$repo/pulls/$number/files" --paginate; then
+    PR_FILE_REASONS+=("GitHub cannot be read: $(<"$dir/error")")
+    return 1
+  fi
+  PR_CHANGED=$(jq -cs 'add // [] | [.[] | {path: .filename}, (select(.previous_filename) | {path: .previous_filename, renamed: .filename})]' \
+    "$dir/files") && listed=$(jq -s 'add // [] | length' "$dir/files") || return 2
+  [[ $listed == "$count" ]] ||
+    PR_FILE_REASONS+=("GitHub's list of PR #$number's files holds $listed files, not its $count changed files, so not every file could be checked")
+  out=$(guarded_path_reasons "$project" <<<"$PR_CHANGED") || return 2
   if [[ -n $out ]]; then mapfile -t -O "${#PR_FILE_REASONS[@]}" PR_FILE_REASONS <<<"$out"; fi
 }
 

@@ -1357,3 +1357,43 @@ Nothing waits on you."
   run_bin -1 team inbox --item 999
 }
 
+
+# <task>'s PR <n> at the head aaaaaaa, passed with every findings count 0 and no guarded area,
+# Daniel's word on it, then a fix reviewed with findings (at most <counts> of them) and a second
+# reviewed clean at ccccccc: worded_then_fixed <task> <n> [<findings counts JSON object>]
+worded_then_fixed() {
+  local url=https://github.com/owner/proj/pull/$2 counts
+  counts=$(jq -cn --argjson more "${3:-{\}}" '{blocking: 0, correctness: 0, security: 0, "real-data": 0, "note-change": 0, "note-before": 0} + $more')
+  opened "$1" "Task $1" >>"$TEAM_HOME/ledger.jsonl"
+  log_events "{\"task\":\"$1\",\"event\":\"pr\",\"url\":\"$url\",\"head\":\"aaaaaaa\"}" \
+    "{\"task\":\"$1\",\"event\":\"review\",\"head\":\"aaaaaaa\",\"verdict\":\"pass\",\"guarded\":[],\"findings\":$counts}" \
+    "{\"task\":\"$1\",\"event\":\"merge-approved\",\"url\":\"$url\",\"message\":\"156400000000000000$2\",\"head\":\"aaaaaaa\"}" \
+    "{\"task\":\"$1\",\"event\":\"review\",\"head\":\"bbbbbbb\",\"verdict\":\"findings\",\"sent_back\":[\"1\"],\"findings\":$counts}" \
+    "{\"task\":\"$1\",\"event\":\"pr\",\"url\":\"$url\",\"head\":\"ccccccc\"}" \
+    "{\"task\":\"$1\",\"event\":\"review\",\"head\":\"ccccccc\",\"verdict\":\"pass\",\"guarded\":[],\"findings\":$counts}"
+}
+
+# The PRs the waiting list says are ready to merge, their tasks on one line.
+ready_tasks() {
+  run_bin -0 team inbox
+  waiting_items_shown | grep -o 'T[0-9]* Task T[0-9]*: ready to merge' | cut -d' ' -f1 | sort -V | tr '\n' ' '
+}
+
+@test "on the team's own project with the App on, the waiting list leaves out a PR whose word carries on the ledger and lists one whose word does not" {
+  review_app_on
+  worded_then_fixed T4 4
+  worded_then_fixed T6 6 '{"security": 1}'
+  worded_then_fixed T8 8
+  # team-merge refused to carry T8's word to its latest head.
+  log_events '{"task":"T8","event":"merge-word-refused","url":"https://github.com/owner/proj/pull/8","head":"ccccccc","word":"carried","carried":"aaaaaaa","reasons":["x"]}'
+  worded_then_fixed T12 12
+  log_events '{"task":"T12","event":"merge-default-withdrawn","scope":"task","message":"1564000000000000099","channel":"1562486564871995482"}'
+  assert_equal "$(ready_tasks)" "T6 T8 T12 "
+  # A head logged after a refusal is judged again.
+  log_events '{"task":"T8","event":"review","head":"ddddddd","verdict":"pass","guarded":[],"findings":{"blocking":0,"correctness":0,"security":0,"real-data":0,"note-change":0,"note-before":0}}'
+  assert_equal "$(ready_tasks)" "T6 T12 "
+  # With the App off the word carries nowhere.
+  review_app_off
+  log_events '{"task":"T4","event":"review","head":"eeeeeee","verdict":"pass"}'
+  assert_equal "$(ready_tasks)" "T4 T6 T8 T12 "
+}

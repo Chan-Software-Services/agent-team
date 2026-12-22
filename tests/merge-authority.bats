@@ -133,6 +133,30 @@ merged_by_team_merge() {
   fi
 }
 
+@test "a carried word: every reader says merge before team-merge's first try, which refuses and logs it, after which every reader asks" {
+  carry_case bin/team-merge
+  stub_reply claude '[]'
+  run_bin -0 team-state T14 --json
+  assert_equal "$(jq -c '.pr.merge_authority.words[0] | [.word, .holds, .reasons]' <<<"$output")" '["head",true,[]]'
+  run_bin -0 team inbox
+  [[ $(waiting_items_shown) != *"ready to merge"* ]]
+
+  local refusal="bin/team-merge is a guarded path (guardrails): a change there comes back to Daniel"
+  local moved="the head moved past Daniel's word with ${own:0:7}: ask again"
+  run_bin -1 --separate-stderr team-merge T14
+  assert_contains "$stderr" "  $refusal"
+  run_bin -0 team-state T14 --json
+  assert_equal "$(jq -c '.pr.merge_authority.words[0] | [.holds, .reasons]' <<<"$output")" \
+    "$(jq -cn --arg r "team-merge refused to carry Daniel's word to ${head:0:7} at $(jq -r 'select(.event == "merge-word-refused" and .word == "carried") | .ts' "$TEAM_HOME/ledger.jsonl"): $refusal; $moved" '[false, [$r]]')"
+  run_bin -0 team inbox
+  assert_contains "$(waiting_items_shown)" "T14 The tooling: ready to merge at ${head:0:7} <https://github.com/owner/proj/pull/5>"
+  # team-merge judges the head again, not repeating the readers' reason.
+  run_bin -1 --separate-stderr team-merge T14
+  assert_contains "$stderr" "  $refusal"
+  assert_contains "$stderr" "  $moved"
+  [[ $stderr != *"refused to carry"* ]]
+}
+
 @test "a coordinator's approval on a product project: the default word holds, and merges" {
   default_word coordinator
   launches

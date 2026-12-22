@@ -452,6 +452,37 @@ merge_ready_rounds() {
     '{"building":1,"review":1,"merging":0.5,"unattributed":2.5,"wait:daniel":1}'
 }
 
+@test "on the team's own project with the App on, a clean pass after a review that found something sets the carried word standing again, as the inbox reads it" {
+  local counts='findings: {blocking: 0, correctness: 0, security: 0, "real-data": 0, "note-change": 0, "note-before": 0}'
+  local url=https://github.com/chanjdaniel/agent-team/pull/30 rounds word
+  rounds=("01:00 pr {url: \"$url\", head: \"aaaaaaa\"}" '01:00 done {role: "builder", session: "s1"}'
+    '01:00 launch {role: "reviewer", session: "s2", worktree: "/w", toolkits: []}'
+    "02:00 review {verdict: \"pass\", head: \"aaaaaaa\", guarded: [], $counts}" '02:00 done {role: "reviewer", session: "s2"}')
+  word=("03:00 merge-approved {url: \"$url\", head: \"aaaaaaa\", message: \"1\"}"
+    "03:30 review {verdict: \"findings\", head: \"bbbbbbb\", sent_back: [\"1\"], $counts}")
+  local carried='{"building":1.5,"review":1,"merging":0.5,"unattributed":2,"wait:daniel":1}'
+  local asked='{"building":1.5,"review":1,"merging":0.5,"wait:daniel":3}'
+  t90_hours_of() { t90_hours 06:00 "${rounds[@]}" "${word[@]}" "$@"; }
+  local pass="04:00 review {verdict: \"pass\", head: \"ccccccc\", guarded: [], $counts}"
+  word+=("03:30 pr {url: \"$url\", head: \"ccccccc\"}")
+  # The App off, then another project of the team's: neither carries.
+  assert_equal "$(t90_hours_of "$pass")" "$asked"
+  review_app_on
+  assert_equal "$(t90_hours_of "$pass")" "$asked"
+  # proj's repo is the code checkout's origin, so it is the team's own, whatever its name.
+  git init -q "${CODE_CHECKOUT:?}"
+  git -C "${CODE_CHECKOUT:?}" remote add origin git@github.com:owner/p.git
+  printf '[p]\n' >"$TEAM_HOME/projects.toml"
+  printf '%s\n' 'repo = "owner/p"' 'path = "p"' 'base = "dev"' 'delivery = "direct-pr"' 'merge_method = "squash"' \
+    'required_checks = ["test"]' 'task_dir = ".scratch/task"' 'docs = []' 'toolkits = []' '[p.pool]' \
+    'provider = "git"' 'slots = ["slots/p/1"]' >>"$TEAM_HOME/projects.toml"
+  assert_equal "$(t90_hours_of "$pass")" "$carried"
+  # A guarded area in the pass, a security finding or a review with no counts keeps the wait.
+  assert_equal "$(t90_hours_of "${pass/guarded: \[\]/guarded: [\"ci\"]}")" "$asked"
+  assert_equal "$(t90_hours_of "${pass/security: 0/security: 1}")" "$asked"
+  assert_equal "$(t90_hours_of "04:00 review {verdict: \"pass\", head: \"ccccccc\", guarded: []}")" "$asked"
+}
+
 @test "a PR ready to merge while the default word stands is merging, and one sent back is building" {
   local rounds
   mapfile -t rounds < <(merge_ready_rounds)

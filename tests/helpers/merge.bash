@@ -287,6 +287,7 @@ SH
 # change of the merge's own, evil.txt) or "own" (a commit of the branch's own). The ledger's pr
 # event and Daniel's word name A, the PR's head is the branch's tip, and $approved is A, $own the
 # first commit of its own after A.
+# shellcheck disable=SC2120 # the test files pass the steps
 moved_head() {
   local primary step n=0
   primary=$(make_repo proj dev)
@@ -348,6 +349,81 @@ caught_up() {
 # A review of PR #5 at <head> with <verdict>, logged now: review <head> <verdict>
 review() {
   event T14 review "{verdict: \"$2\", head: \"$1\"}"
+}
+
+# A commit of the branch's own writing <line> (fix) to <file>, pushed, the PR's head from then on,
+# PR #5 green on it behind the reviewer App's check, listing a.txt and <file>, $own the first such
+# commit: own_commit <file> [<line>]
+own_commit() {
+  local primary=$HOME/projects/proj
+  git -C "${primary:?}" checkout -q feat/T14-tooling
+  mkdir -p "$(dirname "$primary/$1")"
+  echo "${2:-fix}" >>"$primary/$1"
+  git -C "${primary:?}" add "$1"
+  git -C "${primary:?}" commit -q -m "fix: after the ask"
+  local tip
+  tip=$(git -C "${primary:?}" rev-parse HEAD)
+  own=${own:-$tip}
+  git -C "${primary:?}" push -q origin feat/T14-tooling
+  git -C "${primary:?}" checkout -q dev
+  pr_head "$tip" a.txt "$1"
+}
+
+# <sha> is PR #5's head from then on, the PR green on it behind the reviewer App's check, listing
+# <path>...: pr_head <sha> <path>...
+pr_head() {
+  head=$1
+  shift
+  green_pr
+  files "$@"
+  app_runs "$(app_run 4242 success)"
+  pinned 123456 everyone
+}
+
+# T14's PR of agent-team (by name) with the reviewer App on, Daniel's word on the head A, which a
+# review passed clean, then a commit of the branch's own writing <file> (src/fix.py), not yet
+# reviewed: worded_fix [<file>]
+worded_fix() {
+  moved_head
+  as_project agent-team
+  app_on
+  passed "$approved"
+  own_commit "${1:-src/fix.py}"
+}
+
+# worded_fix, the fix's review passed clean: carry_case [<file>]
+carry_case() {
+  worded_fix "$@"
+  passed
+}
+
+# A review of <head> with <verdict>, its findings counted and no guarded area, and <jq object> of
+# fields in place of those: reviewed <head> <verdict> [<jq object>]
+reviewed() {
+  event T14 review "{verdict: \"$2\", head: \"$1\",
+    findings: {blocking: 0, correctness: 0, security: 0, \"real-data\": 0, \"note-change\": 0, \"note-before\": 0}, guarded: []} + (${3:-{\}})"
+}
+
+# team-merge refuses the carry, naming each <reason> and then the commit of the branch's own, and
+# logs the refusal of the carried word: carry_refused <reason>...
+carry_refused() {
+  refused "$@" "the head moved past Daniel's word with ${own:0:7}: ask again"
+  assert_equal "$(jq -r .word <<<"$refusals")" carried
+}
+
+# Drop the reviews the ledger holds: unreviewed
+unreviewed() {
+  jq -c 'select(.event != "review")' "$TEAM_HOME/ledger.jsonl" >"$TEAM_HOME/l" && mv "$TEAM_HOME/l" "$TEAM_HOME/ledger.jsonl"
+}
+
+# <sha> is the head Daniel's word names, $approved, from then on, with no commit of the branch's own
+# past it yet: word_names <sha>
+word_names() { approved=$1 own=''; }
+
+# Daniel's word on A, logged after what the ledger holds: word_again
+word_again() {
+  jq -c 'select(.event != "merge-approved")' "$TEAM_HOME/ledger.jsonl" >"$TEAM_HOME/l" && mv "$TEAM_HOME/l" "$TEAM_HOME/ledger.jsonl"
+  event T14 merge-approved "{url: \"https://github.com/owner/proj/pull/5\", message: \"1562661774950400000\", head: \"$approved\"}"
 }
 
 # The worktrees of proj's primary checkout, one path per line.

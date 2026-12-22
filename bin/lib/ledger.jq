@@ -1373,6 +1373,15 @@ def default_cover($task; $project):
 # <name>" or "every project".
 def default_scope_text: if .scope == "task" then .task elif .scope == "all" then "every project" else "project \(.scope)" end;
 
+# Why the covering event (default_cover) of a default word that is off (default_off) turned it off,
+# as text.
+def default_off_reason:
+  if .event == "merge-default-withdrawn" then
+    "the default word was withdrawn for \(default_scope_text) at \(.ts) in Discord message \(.message | door_id), and not given back since"
+  else
+    "the circuit breaker tripped for \(default_scope_text) at \(.ts): \(.revert[:7]) reverted \(.url), merged unattended at \(.merged_at), within 7 days; Daniel gives the default word back with merge-default-restored"
+  end;
+
 # Each task's projects, over every ledger event as an array: an object mapping each task an opened
 # or worktree-added names to the projects of those events, each once.
 def task_projects:
@@ -1870,6 +1879,18 @@ def unattended_review_reasons($head):
          | "\($review)counted \(join(" and ")): such a finding on the task, even fixed, comes back to Daniel"
        end);
 
+# Why the task's reviews do not let Daniel's word on the head $approved, the merge-approved at index
+# $at, carry to $head through commits of the branch's own, one string per reason, none when they do:
+# the latest review of reviewed_head($head) was logged before that event, then what
+# unattended_review_reasons says of $approved and of $head, each reason once.
+def carry_review_reasons($approved; $head; $at):
+  reviewed_head($head) as $reviewed
+  | ([to_entries[] | select(.value.event == "review" and same_head(.value.head; $reviewed))] | last) as $latest
+  | [(select($latest != null and $latest.key < $at)
+       | "the latest review of the head \($reviewed[:7]), at \($latest.value.ts), was logged before Daniel's word: review it again, or ask again"),
+     unattended_review_reasons($approved), unattended_review_reasons($head)]
+  | reduce .[] as $reason ([]; if IN(.[]; $reason) then . else . + [$reason] end) | .[];
+
 # The merge-word-refused of the PR $url with word "default" that still stands for the head $head, over
 # the task's events: the latest of the PR names $head (same_head), and no event that records its
 # cause fixed was logged after it: a plan-approved or branch-renamed of the task (later in the
@@ -1888,6 +1909,21 @@ def default_refusal($url; $head; $project; $withdrawals):
     elif any($withdrawals[]; .ts > $refused.ts
           and (.event == "merge-delegated" or (.event == "merge-default-restored" and default_covers($task; $project)))) then null
     else $refused end;
+
+# The merge-word-refused of the PR $url with word "carried" that stands, over the task's events (an
+# array): the latest logged after the PR's latest merge-approved, unless a head logged since by a pr
+# event of the PR or a review is another one (pr_heads), or null.
+def carried_refusal($url):
+  ($url | rtrimstr("/")) as $url
+  | . as $events
+  | ([to_entries[] | select(.value.event == "merge-approved" and (.value.url | strings | rtrimstr("/")) == $url) | .key]
+     | last) as $word
+  | ([to_entries[] | select(.value.event == "merge-word-refused" and .value.word == "carried"
+        and (.value.url | strings | rtrimstr("/")) == $url)] | last) as $refused
+  | if $refused == null or $word == null or $refused.key < $word then null
+    elif any($events[$refused.key + 1:][]; (.event == "review" or (.event == "pr" and (.url | strings | rtrimstr("/")) == $url))
+          and (.head | type) == "string" and (same_head(.head; $refused.value.head) | not)) then null
+    else $refused.value end;
 
 # The words PR $url of $project at the head $head may merge on, from the task's events (as an
 # array) alone, every reader's one derivation of them: {words, word}, words the per-head word and
@@ -1935,12 +1971,15 @@ def merge_authority($url; $head; $project; $own; $withdrawals):
      elif $approved == null then [.[] | select(.event == "pr" and (.url | strings | rtrimstr("/")) == $url)] | last
      else head_logged($url; $approved) end) as $logged
   | (first(if $approval == null then empty else $approval | word_of as $word | $events | word_unstood($word) end) // null) as $unstood
+  | (first($events | carried_refusal($url) | select(. != null and same_head(.head; $head))
+           | "team-merge refused to carry Daniel's word to \(.head[:7]) at \(.ts): \(.reasons | join("; "))") // null) as $refused
   | {word: "head", applies: ($approval != null),
      reasons: (if $approval == null then ["no merge-approved event for \($url): Daniel's word is not recorded"]
                elif $unstood != null then ["merge-approved names Discord message \($approval.message | door_id), a word the re-check \($unstood): ask Daniel for the word again"]
                elif $logged == null then ["merge-approved names the head \(($approved // "")[:7]), which no pr event of \($url), nor a review since, logged: ask again on the PR's head"]
-               else [] end),
-     facts: {approval: $approval, head: $approved, logged: (if $logged == null then null else $logged | {ts, event} end), unstood: $unstood}} as $per_head
+               else [] end + [$refused | strings]),
+     facts: {approval: $approval, head: $approved, logged: (if $logged == null then null else $logged | {ts, event} end), unstood: $unstood,
+             refused: $refused}} as $per_head
   | plan_approval as $plan
   | ([to_entries[] | select(.value.event == "plan-approved")] | last | .key) as $at
   | ($withdrawals | default_cover(first($events[] | .task | strings) // ""; $project)) as $cover
@@ -1965,10 +2004,7 @@ def merge_authority($url; $head; $project; $own; $withdrawals):
                               else "Daniel withdrew at \($standing.ts) in Discord message \($standing.message | door_id)" end)
                            + ": ask Daniel to approve \($task)'s plan, or for the per-head word"
                          else empty end),
-                     ($cover | select(.event == "merge-default-withdrawn")
-                       | "the default word was withdrawn for \(default_scope_text) at \(.ts) in Discord message \(.message | door_id), and not given back since"),
-                     ($cover | select(.event == "merge-breaker-tripped")
-                       | "the circuit breaker tripped for \(default_scope_text) at \(.ts): \(.revert[:7]) reverted \(.url), merged unattended at \(.merged_at), within 7 days; Daniel gives the default word back with merge-default-restored"),
+                     ($cover | select(. != null and default_off) | default_off_reason),
                      (task_branch($project) | select(. == null)
                        | "\($task) logged no branch for \($project): no opened, worktree-added or branch-renamed event of it"),
                      unattended_review_reasons($head),
@@ -3066,6 +3102,11 @@ def snapshot_text:
 # then.
 def default_may_hold: by_task | any(.[]; is_open and phase == "awaiting-merge" and plan_stands);
 
+# Whether Daniel's per-head word may carry for some PR (word_may_carry), over every ledger event as
+# an array: an open task awaits merge with a word of theirs logged. inbox-rules reads the registry
+# for own_in then too.
+def carry_may_hold: by_task | any(.[]; is_open and phase == "awaiting-merge" and any(.[]; .event == "merge-approved"));
+
 # The following defs serve bin/lib/inbox-rules, a task's events as an array, then every ledger
 # event as one.
 
@@ -3078,43 +3119,82 @@ def approves_pr($pr):
   .event == "merge-approved" and (.url | strings | rtrimstr("/")) == ($pr.url | rtrimstr("/"))
   and (.head == null or same_head(.head; $pr.head));
 
+# Whether the reviews let Daniel's word on the head $approved, the merge-approved at index $at,
+# carry past commits of the branch's own, as far as the ledger shows, over the task's events: the
+# latest review logged after the word passed and named no guarded area, and
+# unattended_review_reasons says nothing of $approved. That the commits are the branch's own and
+# keep off the short list is team-merge's to check.
+def carry_stands($approved; $at):
+  ([.[$at + 1:][] | select(.event == "review")] | last) as $latest
+  | $approved != null and $latest != null and $latest.verdict == "pass"
+    and ($latest.guarded | type) == "array" and all($latest.guarded[]; IN(guarded_areas[]) | not)
+    and [unattended_review_reasons($approved)] == [];
+
 # Whether Daniel's per-head word stands for the PR $pr (one of task_prs) on the task's events, as
 # sops/merging.md has it as far as the ledger shows: the latest merge-approved naming its url (a
 # trailing slash aside) names a head the ledger logged for it (head_logged), or none, as a legacy
-# line, its word is neither voided nor deferred (word_state), and no review logged after that event
-# has a verdict other than pass. So the word holds
-# through a merge of the base whose re-review passed, and a review that found something ends it;
-# that the new head adds only merges of the base stays team-merge's to check.
-def word_stands($pr):
+# line, its word is neither voided nor deferred (word_state), no refused carry of it stands
+# (carried_refusal), and no review logged after that event has a verdict other than pass, or $carry
+# (the word may carry through commits of the branch's own, as merge_ready_prs says) and
+# carry_stands does. So the word holds through a merge of the base whose re-review passed, and a review that found
+# something ends it unless it carries; that the new head adds only merges of the base, or what the
+# carry may, stays team-merge's to check.
+def word_stands($pr; $carry):
   ($pr.url | rtrimstr("/")) as $url
   | ([to_entries[] | select(.value.event == "merge-approved" and (.value.url | strings | rtrimstr("/")) == $url)]
      | last) as $approval
   | $approval != null
     and word_state($approval.value | word_of) == "logged"
     and ($approval.value.head == null or head_logged($url; $approval.value.head) != null)
-    and all(.[$approval.key + 1:][]; .event != "review" or .verdict == "pass");
+    and carried_refusal($url) == null
+    and (all(.[$approval.key + 1:][]; .event != "review" or .verdict == "pass")
+         or ($carry == true and carry_stands($approval.value.head; $approval.key)));
+
+# Whether Daniel's per-head word may carry through commits of the branch's own on a PR of $project,
+# held to the bar $bar (own_bar's or own_in's), over the task's events: the project is the team's
+# own with the reviewer App on and the default word is not off for the task there, over $withdrawals,
+# default_events'.
+def carry_allowed($bar; $project; $withdrawals):
+  (first(.[] | .task | strings) // "") as $task
+  | ($bar | own_bar_own and .app != null)
+    and ($withdrawals | default_cover($task; $project) | . == null or (default_off | not));
+
+# Whether Daniel's per-head word may carry to a later head of the PR $pr (one of task_prs), over the
+# task's events: carry_allowed for the PR's project, held to own_in of $own (own_projects'
+# {projects, listed, app}, or null, under which none carries).
+def word_may_carry($pr; $withdrawals; $own):
+  pr_project($pr.url) as $project
+  | $own != null and $project != null and carry_allowed(own_in($own; $project); $project; $withdrawals);
+
+# Whether the task's events still want Daniel's word for the PR $pr (one of task_prs): its refused
+# carry stands (carried_refusal), or no merge-approved names it at its head (approves_pr) with its
+# word neither voided nor deferred (word_state) and no per-head word stands for it (word_stands,
+# $carry as it takes it).
+def wants_word($pr; $carry):
+  . as $events
+  | carried_refusal($pr.url) != null
+    or ((any($events[]; approves_pr($pr) and (word_of as $word | $events | word_state($word)) == "logged")
+         or word_stands($pr; $carry)) | not);
 
 # The task's PRs that wait on Daniel's word to merge, from task_prs: none unless its phase is
-# awaiting-merge, then each not merged that no merge-approved names at its head (approves_pr) with
-# its word neither voided nor deferred (word_state), that
-# does not stand in the merge queue (queued_prs: its word was given, and team-merge is landing it),
-# that the queue did not drop for a failure of its own with no head logged since (trial_failed_prs:
-# the round is the builder's, and no word is asked on the head that failed its trial merge), nor for
-# a check the base's rules require and no workflow made on the trial commit (trial_rules_prs: the
-# fix is the base's rules or a workflow, and no word is asked until it is queued again, or a pr
-# event of it or a review of the task follows), whose per-head word does not stand (word_stands),
-# and whose default word does not hold on the ledger (default_holds over $withdrawals,
-# default_events', and $own, own_projects' {projects, listed, app}, the team's own, the projects the
-# reviewer App posts for beside them and the App;
-# with $own null, as when the registry cannot be read, none holds).
+# awaiting-merge, then each not merged that the task's events still want a word for (wants_word,
+# carrying where word_may_carry says over $own), that does not stand in the merge queue
+# (queued_prs: its word was given, and team-merge is landing it), that the queue did not drop for a
+# failure of its own with no head logged since (trial_failed_prs: the round is the builder's, and no
+# word is asked on the head that failed its trial merge), nor for a check the base's rules require
+# and no workflow made on the trial commit (trial_rules_prs: the fix is the base's rules or a
+# workflow, and no word is asked until it is queued again, or a pr event of it or a review of the
+# task follows), and whose default word does not hold on the ledger (default_holds over
+# $withdrawals, default_events', and $own, own_projects' {projects, listed, app}, the team's own,
+# the projects the reviewer App posts for beside them and the App; with $own null, as when the
+# registry cannot be read, none holds).
 def merge_ready_prs($withdrawals; $own):
   . as $events
   | task_prs as $prs
   | if phase != "awaiting-merge" then []
     else [$events | (queued_prs, trial_failed_prs, trial_rules_prs)[] | .url] as $queued
     | [$prs[] | select(pr_merged($events; $prs) | not) | select(.url | IN($queued[]) | not) | . as $pr
-      | select(any($events[]; approves_pr($pr) and (word_of as $word | $events | word_state($word)) == "logged")
-          or ($events | word_stands($pr)) | not)
+      | select($events | wants_word($pr; word_may_carry($pr; $withdrawals; $own)))
       | select($own != null and ($events | default_holds($pr; $withdrawals; $own)) | not)] end;
 
 # Each open task's count of the other open tasks blocked on it, over by_task's answer: {"T<n>": n},

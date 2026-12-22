@@ -1391,6 +1391,30 @@ This reverts commit $merged_as." "$(date -u -d '1 day ago' +%FT%TZ)"
   assert_equal "$(trips)" "$(trip)"
 }
 
+@test "a revert of an unattended merge on dev refuses a carried word in the run that logs its trip" {
+  carry_case
+  primary=$HOME/projects/proj
+  unattended
+  revert_merge
+  run_bin -1 --separate-stderr team-merge T14
+  assert_equal "$(trips)" "$(trip | jq -c 'del(.ts)')"
+  assert_contains "$stderr" "  Daniel's word does not carry through own commits while the default word is off: the circuit breaker tripped for project agent-team at "
+  assert_equal "$(word_refusals | jq -r .word)" carried
+  assert_equal "$(merged_events | jq -r 'select(.task == "T14")')" ""
+}
+
+@test "a fetch that fails refuses a carried word as one that cannot be told now, logging nothing" {
+  carry_case
+  git -C "${HOME:?}/projects/proj" remote set-url origin "$BATS_TEST_TMPDIR/gone.git"
+  local before
+  before=$(cat "$TEAM_HOME/ledger.jsonl")
+  run_bin -1 --separate-stderr team-merge T14
+  assert_contains "$stderr" "  the head ${head:0:7} cannot be fetched into "
+  assert_equal "$(grep -c 'moved past' <<<"$stderr")" 0
+  assert_contains "$stderr" "(whether Daniel's word carries to ${head:0:7} cannot be told now: run team-merge T14 again once it can; ask nothing)"
+  assert_equal "$(cat "$TEAM_HOME/ledger.jsonl")" "$before"
+}
+
 @test "a run on the per-head word at its own head logs the trip, says it and merges" {
   breaker_repo
   own_by_repo

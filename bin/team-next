@@ -415,7 +415,11 @@
 # waits on <name>, which failed (or was cancelled), so fix it in a task of its own", or "which is
 # still running, so read its end later and fix a failure in a task of its own"), <head> the PR's,
 # or after a team-catch-up the reviewed head it was made from, as team-catch-up's next line names
-# it, or "merge on the default word: run team-merge T<n> for ..." instead while the default word, the
+# it, or "merge on Daniel's carried word: run team-merge T<n> for ..." instead while the word Daniel
+# gave on an earlier head of the PR stands there (word_stands in bin/lib/ledger.jq) and may carry
+# through commits of the branch's own (carry_allowed: the team's own project with the reviewer App
+# on, the default word not off for the task), every audit standing, or else
+# "merge on the default word: run team-merge T<n> for ..." while the default word, the
 # approved plan, holds on the ledger for the PR at the reviewed head, read once the ci is logged
 # (merge_authority in bin/lib/ledger.jq, the derivation team-merge, team-state and team-sweep
 # read: the plan approved and not withdrawn, the PR's project not the team's own by own_project
@@ -913,13 +917,20 @@ merge_line() {
   # The default word on the reviewed head, from the task's events now the ci is logged
   # (merge_authority, as team-merge, team-state and team-sweep read it): null for a PR of no
   # registered project.
-  default=null
+  # And whether the word Daniel gave on an earlier head carries to it (word_stands, where it may).
+  default=null carried=false
   if [[ -n $pr_project ]]; then
     own=$(own_bar "$pr_project") || exit 1
     withdrawals=$(default_events_json) || exit 1
     default=$(task_event_array "$task" | ledger_jq 'merge_authority($url; $head; $project; $own; $withdrawals)
       | .words[] | select(.word == "default") | .own = $own' -c --arg url "${url%/}" --arg head "$reviewed" \
       --arg project "$pr_project" --argjson own "$own" --argjson withdrawals "$withdrawals") || exit 1
+    carried=$(task_event_array "$task" | ledger_jq '
+      ([.[] | select(.event == "merge-approved" and (.url | strings | rtrimstr("/")) == $url)] | last | .head) as $approved
+      | carry_allowed($own; $project; $withdrawals) as $carry
+      | $carry and $approved != null and (same_head($approved; $head) | not) and word_stands({url: $url}; $carry)' \
+      --arg url "${url%/}" --arg head "$reviewed" --arg project "$pr_project" --argjson own "$own" \
+      --argjson withdrawals "$withdrawals") || exit 1
   fi
   notes=''
   [[ -z $pr_project ]] || notes=$(notes_clause) || exit 1
@@ -943,7 +954,8 @@ merge_line() {
     | ([$proof.proofs[] | "; proof \(.path): audit \(.audit.outcome), weakest point: \(.audit.weakest)"] | add // "") as $audits
     | [($review.guarded // [])[] | select(IN(guarded_areas[]))] as $guarded
     | (if $caught != "" then "then, once the checks pass on its merge: " else "" end)
-    + if $default.holds == true and $unaudited == [] then "merge on the default word: run team-merge \($merge) for \($facts)"
+    + if $carried and $unaudited == [] then "merge on Daniel\u0027s carried word: run team-merge \($merge) for \($facts)"
+      elif $default.holds == true and $unaudited == [] then "merge on the default word: run team-merge \($merge) for \($facts)"
       else "merge ask: \($facts)" end
     + $audits
     + (if $default.holds == true then ([$unaudited[] | "; the audit of \(.path) is \(.audit.outcome), so the default word does not hold: \(.audit.reason | gsub("\\s+"; " "))"] | add // "") else "" end)
@@ -952,7 +964,8 @@ merge_line() {
     + (if $held != "" and $risky != [] then "; \($risky | and_text)\($held)" else "" end)
     + $notes' \
     -r --arg merge "$target" --argjson review "$review" --argjson risky "$risky" --arg caught "$caught" \
-    --arg notes "$notes" --argjson default "$default" --argjson proof "$proof" --arg at "$reviewed" <<<"$state"
+    --arg notes "$notes" --argjson default "$default" --argjson carried "$carried" --argjson proof "$proof" \
+    --arg at "$reviewed" <<<"$state"
 }
 
 events=$(task_event_array "$task")
