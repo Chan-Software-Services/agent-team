@@ -177,7 +177,7 @@ The table gives each machine its states, whether it is stored or derived, where 
 | Session | life `launched`, `resumed`, `stowed`, `ended`; activity `busy`, `idle`, `stalled`, `waiting-on-permission`, `gone` | Both | Its life typed in `team_model::session` from `launch`, `stowed` and `closed`, which `teamd` folds to find a report's sender (step 3); `sessions.jsonl`, the rules of `team-sweep` | 3, 5b, 5c |
 | Drill | Run, with its verdict; due derived | Stored | `drills.jsonl`, `bin/lib/drills.jq` | 5b |
 | Health problem | Raised, alerting after a count of runs or a time, cleared | Derived, from each probe run and the machine's record of the last one; outside the ledger | `bin/lib/health.jq` | 5b |
-| Lease and fence | `held`, `released` | Stored, in the lease's own record, outside the ledger; stale, lost, fenced and offline derived | `team_model::lease`, its machine and decision table; `team-core`'s lease module, which reads and writes its record; `teamd`'s lease watch; `team-timers`' offline and back steps | 7 |
+| Lease and fence | `held`, `released` | Stored, in the lease's own record, outside the ledger; stale and lost derived; fenced and offline stored in the machine's own flag files | `team_model::lease`, its machine and decision table; `team-core`'s lease module, which reads and writes its record; `teamd`'s lease watch; `team-timers`' offline and back steps | 7 |
 | Playbook step | Pending, waiting (a gate), running, done, failed, skipped, rolled back | Derived, from the run's step events | The release playbook's checklists, by hand | after |
 
 <!-- /data: machines -->
@@ -949,7 +949,7 @@ The core's tables of rules keep their own design and gain only a rule id on each
 - `team-guard`'s guard checks, listed in a table of `team-model` that `team-guard` reads.
 
 `team check` is one command of `team-cli`, which reads the checkout, and its pure logic is in `team-model`; CI runs it from step 5a.
-The comment checker's check that an ADR's paths and symbols still exist is `comment-check`'s, and `team check` resolves a Rust or Python file's symbols through the same function of its library, so `team-cli` depends on `comment-check`; a bash function, in a file `comment-check` reads as shell, a jq def and a bats test are found by the line that defines them.
+The comment checker's check that an ADR's paths and symbols still exist is `comment-check`'s, and `team check` resolves a Rust or Python file's symbols through the same function of its library, so `team-cli` depends on `comment-check`; a bash function, in a file other than a bats file that `comment-check` reads as shell, a jq def and a bats test are found by the line that defines them.
 
 The decision check is `teamd`'s from step 6.
 It opens an attention item for each superseded decision cited as current, in the docs, in the records' text (memory and the review rules) or among a rule's decisions, and for each decision whose `lands_in` resolves to nothing: a section anchor this doc no longer has, a task closed unmerged, a missing rule, or a path that does not cite it.
