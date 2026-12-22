@@ -1,0 +1,8 @@
+{
+  "name": "learning-media",
+  "version": "0.1.0",
+  "description": "For Daniel's own session: quizzes, interactive explainers and Manim videos made in rounds with Daniel, through the making-a-quiz, making-an-explainer and making-a-video skills and the media command. No MCP server or hook.",
+  "author": {
+    "name": "Daniel Chan"
+  }
+}
