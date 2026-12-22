@@ -87,7 +87,7 @@ pub struct Blocked {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 #[schemars(
-    description = "A guard refused what (one word, the refused tool or command) for why, and you took the allowed way it named, way, when it named one."
+    description = "A call of what (one word, the refused tool or command) was refused for why, and you took an allowed way: way, the one the refusal named or a standing way of sops/denials.md, when there is one to name."
 )]
 pub struct AllowedWay {
     pub what: String,
