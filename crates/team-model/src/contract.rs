@@ -1702,7 +1702,7 @@ const KINDS: &[KindSpec] = &[
         push: false,
         retired: None,
         about: Some(
-            "team-merge refused a word on the team's own project for a reason the ledger alone cannot show, so the PR at head (a full sha) reaches Daniel for the per-head word: word default, the default merge word (the short list, the scope, a changed plan, the branch, a catch-up head, the reviewer App's pin, a proof audit, a read-back that failed), or carried, a per-head word carried through the branch's own commits, with carried the word's head, which only a carried refusal holds; reasons the texts of the refusal's reasons; logged once per PR, word and head, and standing while it names the PR's latest head and nothing that fixes its cause was logged after it",
+            "team-merge refused a word (the default word on any project, a carried word on the team's own) for a reason the ledger alone cannot show, so the PR at head (a full sha) reaches Daniel for the per-head word: word default, the default merge word (the short list, the scope, a changed plan, the branch, a catch-up head, the reviewer App's pin, a proof audit, a giving back that did not read back), or carried, a per-head word carried through the branch's own commits, with carried the word's head, which only a carried refusal holds; reasons the texts of the refusal's reasons; logged once per PR, word and head while it stands, which it does while it names the PR's latest head and nothing that fixes its cause was logged after it",
         ),
         required: &[
             ("url", FieldType::String),

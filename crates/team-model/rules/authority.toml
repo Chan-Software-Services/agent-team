@@ -48,7 +48,7 @@ test = { file = "crates/team-model/tests/authority.rs", name = "daniel_through_t
 
 [[rule]]
 id = "authority.validity.merge-for-head"
-sentence = "A merge word is valid for that exact head, a head that adds only clean merges of the base to it, or, on the team's own project with the reviewer App on, a head the branch's own commits reach from it, while neither head changes a path on the guarded list or had a review naming a guarded area, the new head's latest review passed, no review of the task counted a security or real-data finding or left out its counts, and the default merge word is not withdrawn."
+sentence = "A merge word is valid for that exact head, a head that adds only clean merges of the base to it, or, on the team's own project with the reviewer App on, a head the branch's own commits reach from it, while neither head changes a path on the guarded list and neither head's latest review named a guarded area, the new head's latest review passed, no review of the task counted a security or real-data finding or left out its counts, and the default merge word is not withdrawn."
 decisions = ["H259 r2"]
 home = { table = "authority::VALIDITY" }
 test = { file = "crates/team-model/src/authority.rs", name = "each_word_has_the_docs_validity_rule_and_step_fours_four_more" }

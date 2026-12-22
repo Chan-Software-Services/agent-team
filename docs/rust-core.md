@@ -248,7 +248,7 @@ Each word has its own validity rule:
 
 | Word | Validity rule |
 | - | - |
-| The merge word for a head | That exact head, a head that adds only clean merges of the base to it, or, on the team's own project with the reviewer App on, a head the branch's own commits reach from it, while neither head changes a path on the guarded list or had a review naming a guarded area, the new head's latest review passed, no review of the task counted a security or real-data finding or left out its counts, and the default merge word is not withdrawn |
+| The merge word for a head | That exact head, a head that adds only clean merges of the base to it, or, on the team's own project with the reviewer App on, a head the branch's own commits reach from it, while neither head changes a path on the guarded list and neither head's latest review named a guarded area, the new head's latest review passed, no review of the task counted a security or real-data finding or left out its counts, and the default merge word is not withdrawn |
 | The default merge word, an approved plan | The plan's digest, with the PR inside its scope and off the guarded list |
 | A plan approval | The plan's digest |
 | A script's yes | Single use, bound to the approved bytes |
@@ -553,7 +553,7 @@ The assistant is a conversation session; it starts researchers, never planners o
 On Daniel's word it starts a topic session for a long design or research conversation (H175).
 The digest is posted three times a day from the records, and a ping is kept for what needs Daniel's answer and for real alerts (H176).
 The digest's schedule is the clock port's ([Ports and adapters](#ports-and-adapters)).
-`teamd` posts the inbox's list in `#coordinator` itself at most once an hour, when a PR ready to merge at a head the last list there did not show has joined it, on the machine that holds the lease (T938 Q1).
+`teamd` posts the inbox's list in `#coordinator` itself at most once an hour, when a PR ready to merge at a head the last list post, the digest's included, did not show has joined it, on the machine that holds the lease (T938 Q1).
 
 Handoff between machines is a hard requirement, and macOS is a host (H1 d1).
 The lease's machine and decision table are `team_model::lease`, and `team-core`'s lease module, the writer and the fence run them; `team_model::lease::State` is read by the API's wire and the writer, and only tests read `Status`, with `Holding` and `TABLE`, so each command reads the lease record's own fields.
@@ -1811,6 +1811,6 @@ An id is a hand-off or a task of the team home, with the answer's own label wher
 | T895 Q2 | An optimize proof's audit is a consult bound to the proof's blob, and an audit that holds merges on the default word, where a split or reversed one goes to Daniel | - | [ADR 2026-12-17-an-optimize-task-ends-in-an-audited-written-proof](adr/2026-12-17-an-optimize-task-ends-in-an-audited-written-proof.md) |
 | T895 Q3 | An optimize task opens only on a message of Daniel's, read back from Discord | - | [ADR 2026-12-17-an-optimize-task-ends-in-an-audited-written-proof](adr/2026-12-17-an-optimize-task-ends-in-an-audited-written-proof.md) |
 | T919 | CodeGraph's built-in server runs CodeGraph per call, a sync and then an explore, so no session holds a CodeGraph process between calls | - | [Ports and adapters](#ports-and-adapters) |
-| T938 Q1 | `teamd` posts the inbox's list in `#coordinator` itself at most once an hour, when a PR ready to merge at a head the last list there did not show has joined it | - | [The engine and its processes](#the-engine-and-its-processes) |
+| T938 Q1 | `teamd` posts the inbox's list in `#coordinator` itself at most once an hour, when a PR ready to merge at a head the last list post, the digest's included, did not show has joined it | - | [The engine and its processes](#the-engine-and-its-processes) |
 
 <!-- /data: decisions -->

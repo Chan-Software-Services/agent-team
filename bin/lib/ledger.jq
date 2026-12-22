@@ -1955,7 +1955,7 @@ def carried_refusal($url):
 # approval's by, ts,
 # legacy, plan and scope, branch (task_branch), restored (that latest event when it is a giving
 # back, whose message team-merge reads back, else null), withdrawn (that latest event when it is a
-# withdrawal, else null), delegation (the standing merge-delegated when the approval is the
+# withdrawal or a trip of the circuit breaker, else null), delegation (the standing merge-delegated when the approval is the
 # coordinator's on the team's own project and the word stands, whose message team-merge reads back,
 # else null), and for Daniel's approval its ask,
 # message and asked (the latest asked of that id before the approval, or null).

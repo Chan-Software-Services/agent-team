@@ -768,8 +768,8 @@ notes_clause() {
 }
 
 # merge_line: what is left once the checks of the reviewed head ($reviewed, in full) passed, from
-# read_state's variables and the task's events: the merge ask or the default word's merge, or for a
-# PR behind its base the merge base step (see the header).
+# read_state's variables and the task's events: the merge ask, or the merge on the default or a
+# carried word, or for a PR behind its base the merge base step (see the header).
 merge_line() {
   local url target caught behind_by project primary rc fetch_error merged step risky default own withdrawals no_catch_up trial rules runners repo notes missing
   url=$pr_url

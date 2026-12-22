@@ -225,8 +225,8 @@ approved_by() {
 }
 
 # Run team-merge expecting a refusal: exit 1, stderr naming every reason given, gh pr merge never
-# called and nothing appended to the ledger but what a refusal of the default word logs
-# (ledger_but_refusals), whose merge-word-refused lines it keeps in $refusals and takes out.
+# called and nothing appended to the ledger but what a refusal of the default word or of a carried
+# word logs (ledger_but_refusals), whose merge-word-refused lines it keeps in $refusals and takes out.
 # shellcheck disable=SC2154,SC2034 # bats' run sets output and stderr; the tests read refusals
 refused() {
   local before reason
@@ -614,8 +614,8 @@ passed() {
 
 # The line a refusal on the default word ends with: ask_per_head [<kind>], kind logged (the default,
 # a refusal only team-merge could see, which it logged as merge-word-refused), ledger (a reason the
-# ledger shows, which every reader already asks for), unlogged (the append failed) or untold (every
-# reason of the default word cannot be told now).
+# ledger shows, which every reader already asks for), holds (a --holds run, which logs nothing),
+# unlogged (the append failed) or untold (every reason of the default word cannot be told now).
 ask_per_head() {
   case ${1:-logged} in
     logged) echo "(Daniel's default word does not hold: the refusal is logged, so https://github.com/owner/proj/pull/5 at ${head:0:7} joins the waiting list, which asks Daniel for the per-head word; ask nothing in the thread)" ;;
@@ -632,8 +632,8 @@ word_refusals() {
   jq -c 'select(.event == "merge-word-refused") | del(.ts, .v, .prev)' "$TEAM_HOME/ledger.jsonl"
 }
 
-# The ledger without the lines a refusal of the default word logs (merge-word-refused, and
-# merge-delegation-withdrawn with a reason, which only team-merge writes): the lines a refusal
+# The ledger without the lines a refusal of the default word or of a carried word logs
+# (merge-word-refused, and merge-delegation-withdrawn with a reason, which only team-merge writes): the lines a refusal
 # leaves no other trace in.
 ledger_but_refusals() {
   jq -c 'select(.event != "merge-word-refused" and (.event != "merge-delegation-withdrawn" or .reason == null))' "$TEAM_HOME/ledger.jsonl"

@@ -125,10 +125,11 @@
 #   for the per-head word, and to ask nothing in the thread: when the ledger showed the default
 #   word holding for the PR at its head and a reason that can be told now refuses it here (the
 #   short list, the scope, the plan's files, the branch, a catch-up head, the reviewer App's pin, a
-#   proof audit, a standing word that does not read back), a run without --holds first appends
-#   merge-word-refused (word default, url, head, reasons: the texts of those reasons) once for the
-#   head, since the ledger then asks for the PR as it does, which a new head, a plan-approved or
-#   branch-renamed of the task, a merge-delegated or a covering merge-default-restored ends; a line
+#   proof audit), a run without --holds first appends merge-word-refused (word default, url, head,
+#   reasons: the texts of those reasons) once for the head, or, for a standing word that does not
+#   read back, merge-delegation-withdrawn in its place; the ledger then asks for the PR as it does,
+#   until a new head, a plan-approved or branch-renamed of the task, a merge-delegated or a covering
+#   merge-default-restored ends it; a line
 #   that could not be appended says so ("its refusal was not logged: run team-merge <task> again,
 #   which logs it"), and when every reason of the default word cannot be told now nothing is logged
 #   ("whether Daniel's default word holds cannot be told now: run team-merge <task> again once it
@@ -1314,8 +1315,8 @@ refuse_on_problems() {
 # that did not read back is withdrawn (merge-delegation-withdrawn, with its reason, pushed at once),
 # and a default word the ledger showed holding is refused (merge-word-refused, once: the ledger
 # then says it does not hold, so a run again finds none to log), so every reader asks for the PR at
-# this head and the waiting list lists it; a reason that cannot be told now, or a refusal with no
-# head to name, logs nothing. Prints the last line of the refusal, in the words of what it logged
+# this head and the waiting list lists it; a reason that cannot be told now logs nothing, and a
+# refusal with no head to name logs no merge-word-refused. Prints the last line of the refusal, in the words of what it logged
 # or did not (default_reasons, untold_reasons, voided, ledger_holds and head are the run's), in
 # REFUSAL_FOOT: log_default_refusal
 log_default_refusal() {
