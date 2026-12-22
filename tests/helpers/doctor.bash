@@ -68,6 +68,8 @@ declare -gA FORMAT=(
 # ~/.cache/go-build, absent until a test makes it (TEAM_GO_CACHE), never what the go stub says;
 # the hardware clock keeps UTC and this boot's journal shows no step back (timedatectl and
 # journalctl stubs);
+# zone.json sets Daniel's zone and home-pc's to Asia/Taipei, the zone this machine keeps
+# (machine_zone);
 # and a reading of the machine's load and one of the model windows were just taken, as a good
 # heartbeat run just ended.
 doctor_machine() {
@@ -247,6 +249,9 @@ EOF
   stub_reply timedatectl no
   stub_reply journalctl '{"__REALTIME_TIMESTAMP":"1767225601000000","__MONOTONIC_TIMESTAMP":"1000000"}
 {"__REALTIME_TIMESTAMP":"1767225602000000","__MONOTONIC_TIMESTAMP":"2000000"}'
+  # Daniel's zone is set, and this machine keeps the zone zone.json intends for it.
+  printf '%s\n' '{"zone": "Asia/Taipei", "machines": {"home-pc": "Asia/Taipei"}}' >"$TEAM_HOME/zone.json"
+  machine_zone Asia/Taipei
   # The team home's secrets manifest and its description (fixtures shaped like the real ones),
   # every secret in place with its mode, holding a dummy value; the 1Password app installed.
   cp "$BATS_TEST_DIRNAME/fixtures/secrets.json" "$BATS_TEST_DIRNAME/fixtures/secrets.md" "$TEAM_HOME/machine/"
@@ -627,6 +632,20 @@ veth_addr_gen_mode() {
 # The ids of the manifest's enabled secrets, in order.
 secret_ids() {
   jq -r '.secrets[] | select(.enabled != false) | .id' "$BATS_TEST_DIRNAME/fixtures/secrets.json"
+}
+
+# This machine's zone, as the zone line reads it: the stubbed timedatectl answers <zone> to
+# show -p Timezone --value (and what stub_reply set to any other question, "no" as doctor_machine stubs it), and
+# /etc/localtime under TEAM_SYSTEM_ROOT is a link into a zoneinfo/ directory at <zone>, as macOS
+# keeps it: machine_zone <zone>
+machine_zone() {
+  printf '%s\n' "$1" >"$STUB_FIXTURES/timezone"
+  stub_script timedatectl <<'STUB'
+if [[ $* == 'show -p Timezone --value' ]]; then echo "$(<"$STUB_FIXTURES/timezone")"; else cat "$STUB_FIXTURES/timedatectl.out"; exit "$(<"$STUB_FIXTURES/timedatectl.status")"; fi
+STUB
+  mkdir -p "$TEAM_SYSTEM_ROOT/etc"
+  rm -f "$TEAM_SYSTEM_ROOT/etc/localtime"
+  ln -s "/var/db/timezone/zoneinfo/$1" "$TEAM_SYSTEM_ROOT/etc/localtime"
 }
 
 # The doctor runs only the checks <file>... of bin/lib/doctor.d/ ("040-docker.sh") and those they

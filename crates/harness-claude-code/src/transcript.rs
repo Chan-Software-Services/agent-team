@@ -482,6 +482,7 @@ pub struct AgentRun {
 const HANDBACK_TOOL: &str = "SubagentHandback";
 const HANDBACK_REMINDER: &str =
     "<system-reminder>\nYour final report is delivered through SubagentHandback";
+const HANDBACK_BOUNCE: &str = "[handback-send-enforce] Your report has not been delivered.";
 const RETRY_NUDGE: &str =
     "The previous response failed to produce a valid tool call. Please retry the tool call now.";
 const TASK_NOTIFICATION: &str = "task-notification";
@@ -498,7 +499,9 @@ fn harness_note(line: &Map<String, Value>, content: &Value) -> bool {
     let text = content.as_str().map(str::trim);
     from_a_task
         || text == Some(RETRY_NUDGE)
-        || text.is_some_and(|text| text.starts_with(HANDBACK_REMINDER))
+        || text.is_some_and(|text| {
+            text.starts_with(HANDBACK_REMINDER) || text.starts_with(HANDBACK_BOUNCE)
+        })
 }
 
 fn text_of(content: &Value) -> Option<String> {

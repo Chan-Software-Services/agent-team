@@ -863,7 +863,7 @@ const KINDS: &[KindSpec] = &[
         push: true,
         retired: None,
         about: Some(
-            "approval: the word it merged on, head (a merge-approved of the PR at its head) or default (the task's approved plan), and for history plan (a merge-preapproved of its project, retired) or standing (Daniel's merge-standing, retired); by, message and channel name Daniel's message, door's references to it and its channel, or on a plan the coordinator approved, by says so with the approval's time and the two are left out; phases_left: the phases of the task with a ticket not done when the PR merged, from team-tickets, [] when every ticket was done, absent for a task with no tickets, whose tickets could not be read, or that is a small one with no approved ticket plan (its latest plan-approved names no spec.md), whose PR is its whole scope; a non-empty list makes the task a merged part (bin/lib/lifecycle.json), whose next phase is still to build; check_run: the id of the reviewer App's agent-review check run on the head, when the team's own project merged behind it",
+            "approval: the word it merged on, head (a merge-approved of the PR at its head) or default (the task's approved plan), and for history plan (a merge-preapproved of its project, retired) or standing (Daniel's merge-standing, retired); by, message and channel name Daniel's message, door's references to it and its channel, or on a plan the coordinator approved, by says so with the approval's time and the two are left out; phases_left: the phases of the task with a ticket not done when the PR merged, from team-tickets, [] when every ticket was done, absent for a task with no tickets, whose tickets could not be read, or that is a small one with no approved ticket plan (its latest plan-approved names no spec.md, or the spec.md is its builder's own: a builder launched before any approval named one, and no planner ever), whose PR is its whole scope; a non-empty list makes the task a merged part (bin/lib/lifecycle.json), whose next phase is still to build; check_run: the id of the reviewer App's agent-review check run on the head, when the team's own project merged behind it",
         ),
         required: &[
             ("pr", FieldType::Number),
@@ -1030,7 +1030,7 @@ const KINDS: &[KindSpec] = &[
         push: false,
         retired: None,
         about: Some(
-            "a worker's report; an ops session's carries report_chars, its report's length in characters, never its text, and relay, a door's reference to the coordinator's message that relayed it; a reviewer's that teamd appends from a verdict report carries review, the review it reports as teamd checked it (verdict, head, findings, and change, before, design, guarded, widening and memory when given), and target, the verdict report's target as sent",
+            "a worker's report; an ops session's carries report_chars, its report's length in characters, never its text, and relay, a door's reference to the coordinator's message that relayed it; a reviewer's that teamd appends from a verdict report carries review, the review it reports as teamd checked it (verdict, head, findings, and change, before, design, guarded, widening, checks and memory when given), and target, the verdict report's target as sent",
         ),
         required: &[("role", FieldType::String), ("session", FieldType::String)],
         optional: &[
@@ -1181,6 +1181,26 @@ const KINDS: &[KindSpec] = &[
             "an approved script run once its ask was answered: id the asked naming it, exit its exit code; its output is in the machine's ${XDG_STATE_HOME:-~/.local/state}/agent-team/runs/T<n>/<id>.log, never in the records",
         ),
         required: &[("id", FieldType::String), ("exit", FieldType::Number)],
+        optional: &[],
+        field_writers: &[],
+        field_when: &[],
+        one_of: &[],
+    },
+    KindSpec {
+        name: "pre-merge-check",
+        writer: Writers::One("team-merge"),
+        inbox: false,
+        push: false,
+        retired: None,
+        about: Some(
+            "a PR's own check, listed in its body before the merge word, run by team-merge in a fresh detached worktree of head on the word that merges that head: exit its exit code, 124 a timeout that TERM ended; its log is in the machine's ${XDG_CACHE_HOME:-~/.cache}/agent-team/pre-merge/, never in the records",
+        ),
+        required: &[
+            ("url", FieldType::String),
+            ("head", FieldType::String),
+            ("command", FieldType::String),
+            ("exit", FieldType::Number),
+        ],
         optional: &[],
         field_writers: &[],
         field_when: &[],
@@ -1396,7 +1416,7 @@ const KINDS: &[KindSpec] = &[
         push: false,
         retired: None,
         about: Some(
-            "verdict: findings whenever sent_back names a finding, whatever the reviewer's word, since a pass whose findings go back is not ready to merge (team-log logs it so); a review that counts no blocking, correctness, security or real-data finding is a pass, which team-log refuses as findings or with a sent_back; sent_back: the numbers of the findings sent back to the builder before the merge, each a blocking finding, a correctness, security or real-data note, or a plain note on a line the PR adds or changes, never one before lists; findings: the count of each kind, exactly blocking, correctness, security, real-data, note-change (plain notes on lines the PR adds or changes) and note-before (plain notes on code it did not change), each a whole number; change: the numbers of the plain notes on lines the PR adds or changes, each one not sent back queued as the task's review-notes follow-up; before: the numbers of the plain notes on code the PR did not change, each queued as a follow-up; design: the numbers of the plain notes that name a design smell, each in change or before, queued with the review's notes, held for the architecture review's triage where the project's design_watch is true, and never sent back; empty or absent for none; guarded: the guarded areas the reviewer found the change touching, each one of ci, migrations, deploy, permissions, secrets and guardrails (the team's own guards), the areas of bin/lib/guarded in its order, whose header says what each covers, empty for none; a review logged before T276 may name dependencies or settings, retired areas nothing holds a PR back for; widening: the numbers of the new findings that sit in what the last fix added for an earlier finding, so reverting that fix would end them, as a rereview marks them; empty for none; memory: the file in the task directory of the memories the reviewer added there for the coordinator to file in the project's memory at close, since the hook refuses a reviewer the memory directory; report: the id of the reviewer's verdict report the review was handed on from (team-next --report), whose done, appended by teamd under that report_id, names the reviewer's session and so the review's project; absent on a review from before reports",
+            "verdict: findings whenever sent_back names a finding, whatever the reviewer's word, since a pass whose findings go back is not ready to merge (team-log logs it so); a review that counts no blocking, correctness, security or real-data finding is a pass, which team-log refuses as findings or with a sent_back; sent_back: the numbers of the findings sent back to the builder before the merge, each a blocking finding, a correctness, security or real-data note, or a plain note on a line the PR adds or changes, never one before lists; findings: the count of each kind, exactly blocking, correctness, security, real-data, note-change (plain notes on lines the PR adds or changes) and note-before (plain notes on code it did not change), each a whole number; change: the numbers of the plain notes on lines the PR adds or changes, each one not sent back queued as the task's review-notes follow-up; before: the numbers of the plain notes on code the PR did not change, each queued as a follow-up; design: the numbers of the plain notes that name a design smell, each in change or before, queued with the review's notes, held for the architecture review's triage where the project's design_watch is true, and never sent back; empty or absent for none; guarded: the guarded areas the reviewer found the change touching, each one of ci, migrations, deploy, permissions, secrets and guardrails (the team's own guards), the areas of bin/lib/guarded in its order, whose header says what each covers, empty for none; a review logged before T276 may name dependencies or settings, retired areas nothing holds a PR back for; widening: the numbers of the new findings that sit in what the last fix added for an earlier finding, so reverting that fix would end them, as a rereview marks them; empty for none; checks: the exact commands of the PR body's check boxes the reviewer read and passed, which team-merge runs on the word that merges the head; empty or absent for none; memory: the file in the task directory of the memories the reviewer added there for the coordinator to file in the project's memory at close, since the hook refuses a reviewer the memory directory; report: the id of the reviewer's verdict report the review was handed on from (team-next --report), whose done, appended by teamd under that report_id, names the reviewer's session and so the review's project; absent on a review from before reports",
         ),
         required: &[
             ("verdict", FieldType::OneOf(&["pass", "findings"])),
@@ -1411,6 +1431,7 @@ const KINDS: &[KindSpec] = &[
             ("design", FieldType::Numbers),
             ("guarded", FieldType::Array),
             ("widening", FieldType::Numbers),
+            ("checks", FieldType::Array),
             ("memory", FieldType::String),
             ("report", FieldType::String),
         ],

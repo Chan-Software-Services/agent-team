@@ -61,7 +61,7 @@ def health_attending: [
   "opened", "worktree-added", "conversation", "interview-conversation", "launch", "worktree-returned",
   "closed", "merged", "queued", "dequeued", "queue-reviewed", "trial-unmarked", "trial-marked", "history-rewritten",
   "gate-lane-cleared", "caught-up", "done", "ticket-done", "question", "asked", "answered", "handoff",
-  "ran", "plan-approved", "plan-approval-withdrawn", "paused", "blocked", "held", "waiting", "resumed",
+  "ran", "pre-merge-check", "plan-approved", "plan-approval-withdrawn", "paused", "blocked", "held", "waiting", "resumed",
   "pr", "review", "gate-run", "ci", "ci-rerun", "merge-approved", "merge-default-withdrawn",
   "merge-default-restored", "branch-renamed", "failed", "retro-schedule", "architecture-schedule",
   "retro-change", "stowing", "stowed", "stow-failed", "worktree-moved", "injection", "rehome-failed",
@@ -207,9 +207,11 @@ def health_plain_rel($now):
 
 def health_runs: "\(.) run\(if . == 1 then "" else "s" end)";
 
-# A UTC time as this machine's local hours and minutes (TZ's), as the heartbeat's other posts
-# write it: health_clock
-def health_clock: health_epoch | strflocaltime("%H:%M");
+# A UTC time as hours and minutes in the zone of the jq process's TZ, which the caller sets to
+# Daniel's zone (bin/lib/team.sh's daniel_zone), as the heartbeat's other posts write it, with
+# " UTC" after it when the caller's DANIEL_ZONE_FALLBACK is set (the zone could not be read):
+# health_clock
+def health_clock: (health_epoch | strflocaltime("%H:%M")) + (if ($ENV.DANIEL_ZONE_FALLBACK // "") != "" then " UTC" else "" end);
 
 # Discord's limit on a message, less room for the line an alert's edit adds when it resolves.
 def health_alert_limit: 2000 - ("\n-# Resolved at 00:00." | length);

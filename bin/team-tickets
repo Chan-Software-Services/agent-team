@@ -70,7 +70,8 @@
 # "## Standing text" section as well: each role prompt it changes, its bytes at the base against
 # its cap in tests/coordinator-manual.bats (ROLE_CAPS, or manual_bytes and manual_lines for
 # roles/coordinator.md), the bytes it adds and cuts, and where it goes over, the cut or the raise
-# asked of Daniel; a spec whose scope.txt names no role prompt needs none.
+# (covered by a line Daniel approved for that prompt, or asked of Daniel); a spec whose scope.txt
+# names no role prompt needs none.
 # A task whose path's deliverable is a PR with a proof (optimize, in bin/lib/lifecycle.json) has
 # its spec.md held the same way to one "## Metric and cost model" section as well, whose body holds
 # a list item (a "none" line is no answer here) and a code span naming a docs/proofs/ path, the
@@ -425,7 +426,7 @@ def cycle($g; $start):
         else .spec as $spec
           | section_problems($spec; "failure"; failure_section; "list each failure mode the change must handle with its handling and the test that proves it, and each assumption not verified that would change the design, or none"),
             (select(.own) | section_problems($spec; "rust"; rust_section; "on the team's own project, say where the change lands in docs/rust-core.md (its crate, seam and config) and the lines of that doc it adds or changes, or none")),
-            (select(.own and names_role_prompt($scope_of[$dir])) | section_problems($spec; "standing"; standing_section; "a spec whose scope.txt names a role prompt says, for each role prompt it changes, its bytes at the base, its cap in tests/coordinator-manual.bats (ROLE_CAPS, or manual_bytes and manual_lines for roles/coordinator.md), the bytes the change adds and cuts, and where it goes over, the cut that pays for it or the raise it asks Daniel for")),
+            (select(.own and names_role_prompt($scope_of[$dir])) | section_problems($spec; "standing"; standing_section; "a spec whose scope.txt names a role prompt says, for each role prompt it changes, its bytes at the base, its cap in tests/coordinator-manual.bats (ROLE_CAPS, or manual_bytes and manual_lines for roles/coordinator.md), the bytes the change adds and cuts, and where it goes over, the cut that pays for it, or the raise: covered by a line Daniel approved for that prompt, or asked of Daniel")),
             (select(.adr) | section_problems($spec; "design"; design_section; "the project keeps ADRs (docs/adr/): answer the design question, and name the ADRs the plan follows, contradicts or adds, or none")),
             (select($proof != "") | metric_problems($spec))
         end)
@@ -517,12 +518,15 @@ fi
 # Write the page to <file> through a temporary file in <dir>, renamed over <file> once whole, and
 # set size to the page's "<width> <height>" in CSS pixels: write_page <file> <dir>
 write_page() {
-  local title digest tmp
+  local title digest tmp as_of
   title=$(jq -r 'map(select(.event == "opened")) | last | .title // "" | tostring' <<<"$events")
   digest=$(tickets_digest <<<"$rest")
   tmp=$(team_mktemp "$2/.${1##*/}.XXXXXX")
+  # The "As of" time is Daniel's zone, with no zone named, and " UTC" after it only when the zone could not be read.
+  daniel_zone >/dev/null
+  as_of=$(TZ=$DANIEL_ZONE date '+%Y-%m-%d %H:%M')${DANIEL_ZONE_FALLBACK:+ UTC}
   size=$(python3 -I "$TEAM_LIB/ticket_graph.py" --task "$task" --title "$title" \
-    --as-of "$(date -u '+%Y-%m-%d %H:%M')" --digest "$digest" --out "$tmp" <<<"$rest") ||
+    --as-of "$as_of" --digest "$digest" --out "$tmp" <<<"$rest") ||
     die "could not draw $task's tickets"
   mv -f -- "$tmp" "$1"
 }

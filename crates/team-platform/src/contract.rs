@@ -186,6 +186,13 @@ macro_rules! contract_suite {
         }
 
         #[test]
+        fn a_group_with_only_an_ended_member_is_signalled_without_error() {
+            $crate::contract::a_group_with_only_an_ended_member_is_signalled_without_error::<
+                $subject,
+            >();
+        }
+
+        #[test]
         fn a_wait_past_its_timeout_leaves_the_child_running() {
             $crate::contract::a_wait_past_its_timeout_leaves_the_child_running::<$subject>();
         }
@@ -1197,6 +1204,36 @@ pub fn a_spawned_tree_is_signalled_and_reaped_whole<S: Subject>() {
     until("the grandchild gone", || {
         (!process_exists(grandchild)).then_some(())
     });
+}
+
+fn process_has_ended_unreaped(pid: u32) -> bool {
+    let output = Command::new("ps")
+        .args(["-o", "stat=", "-p", &pid.to_string()])
+        .output()
+        .expect("ps runs");
+    String::from_utf8_lossy(&output.stdout)
+        .trim()
+        .starts_with('Z')
+}
+
+pub fn a_group_with_only_an_ended_member_is_signalled_without_error<S: Subject>() {
+    let root = root();
+    let subject = platform::<S>(root.path());
+    let mut child = subject
+        .spawn(&shell("exit 0", &[]))
+        .expect("the child spawns");
+    until("the child ended and not reaped", || {
+        process_has_ended_unreaped(child.id()).then_some(())
+    });
+    subject
+        .signal(&child, Signal::Kill)
+        .expect("a group of only ended members is signalled without error");
+    let waited = subject
+        .wait(&mut child, CHILD_PATIENCE)
+        .expect("the wait")
+        .expect("the child has ended");
+    assert!(waited.success());
+    subject.reap(child).expect("the child is reaped");
 }
 
 pub fn a_wait_past_its_timeout_leaves_the_child_running<S: Subject>() {

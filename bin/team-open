@@ -1177,7 +1177,7 @@ else
     [[ ! -f $templates/plan-path/$path.md ]] || path_sections="$(<"$templates/plan-path/$path.md")"$'\n\n'
     render_template "$(<"$templates/plan.md")" "$(jq -n --arg task "$task" --arg title "$title" \
       --arg project "$project" --arg path "$path" --arg base "$base" --arg branch "$branch" \
-      --arg date "$(date +%F)" --arg rust_core "$rust_core" \
+      --arg date "$(TZ=$(daniel_zone) date +%F)" --arg rust_core "$rust_core" \
       --arg path_sections "$path_sections" '$ARGS.named')" >"$plan"
   fi
 

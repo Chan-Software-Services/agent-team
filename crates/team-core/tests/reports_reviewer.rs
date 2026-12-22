@@ -426,6 +426,54 @@ fn an_empty_or_multi_line_memory_is_refused() {
     );
 }
 
+const CHECKS_REFUSED: &str = "the verdict's checks lists only the commands of check boxes a pass read, each once, on one line and with no backtick";
+
+#[test]
+fn a_passs_checks_are_recorded_in_the_dones_review_and_its_pending_review() {
+    let commands = json!(["bin/check-a", "tests/probe --url=https://o.test/?a=1&b=2"]);
+    let fields = with(clean("pass", "abc1234"), json!({"checks": commands}));
+    let reviewed = verdict(&reviewer(), &facts(), &report(fields)).unwrap();
+    assert_eq!(reviewed.events[0]["review"]["checks"], commands);
+    assert_eq!(pending(&reviewed)["checks"], commands);
+}
+
+#[test]
+fn a_verdict_with_no_checks_or_an_empty_list_records_none() {
+    for extra in [json!({}), json!({"checks": []})] {
+        let fields = with(clean("pass", "abc1234"), extra);
+        let reviewed = verdict(&reviewer(), &facts(), &report(fields)).unwrap();
+        assert_eq!(reviewed.events[0]["review"].get("checks"), None);
+    }
+}
+
+#[test]
+fn checks_that_are_not_distinct_one_line_commands_without_backticks_are_refused() {
+    for checks in [
+        json!([""]),
+        json!(["bin/check\nrm"]),
+        json!(["bin/check\rrm"]),
+        json!(["bin/`check`"]),
+        json!(["bin/check", "bin/check"]),
+    ] {
+        let fields = with(clean("pass", "abc1234"), json!({"checks": checks}));
+        assert_eq!(
+            refusal(&reviewer(), &facts(), fields),
+            [CHECKS_REFUSED],
+            "{checks}"
+        );
+    }
+}
+
+#[test]
+fn a_findings_verdict_lists_no_checks() {
+    let mut fields = with(
+        clean("findings", ".scratch/task/findings.md"),
+        json!({"checks": ["bin/check"]}),
+    );
+    fields["findings"]["blocking"] = json!(1);
+    assert_eq!(refusal(&reviewer(), &facts(), fields), [CHECKS_REFUSED]);
+}
+
 #[test]
 fn intake_hands_a_verdict_on_with_its_launch_and_its_review_reads_pending() {
     let sent = serde_json::from_value(json!({
