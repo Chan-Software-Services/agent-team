@@ -11,10 +11,13 @@ use team_core::items::todos::{self, Archive, Head, Open, Plan};
 use team_model::effect::{EffectKey, EffectKind, Effects};
 use team_model::error::Error;
 use team_model::ids::{DoorRef, TaskId};
+use team_model::lease::Time;
+use team_model::zone::Shown;
 
 use crate::acting::Token;
 use crate::api::Shared;
 use crate::day;
+use crate::notices;
 use crate::posts::{self, Failure};
 use crate::staged::Staged;
 
@@ -26,20 +29,26 @@ pub async fn beat(shared: Arc<Shared>) {
         return;
     }
     let _day = day::DAY.lock().await;
-    if let Err(error) = roll(&shared).await {
+    let ran = match day::zone_of(&shared).await {
+        Ok(zone) => roll(&shared, day::now(&shared), &zone).await,
+        Err(error) => Err(error),
+    };
+    if let Err(error) = ran {
         tracing::warn!("the day's rule did not finish, so the next beat runs it again: {error}");
     }
 }
 
-pub(crate) async fn roll(shared: &Arc<Shared>) -> Result<Option<String>, Error> {
-    let zone = day::zone_of(shared).await?;
-    let now = day::now(shared);
+pub(crate) async fn roll(
+    shared: &Arc<Shared>,
+    now: Time,
+    zone: &Shown,
+) -> Result<Option<String>, Error> {
     let Plan {
         archives,
         head,
         mut open,
         ..
-    } = day::read_todos(shared).await?.plan(now, &zone);
+    } = day::read_todos(shared).await?.plan(now, zone);
     for step in archives {
         archive(shared, step).await?;
     }
@@ -47,7 +56,7 @@ pub(crate) async fn roll(shared: &Arc<Shared>) -> Result<Option<String>, Error> 
         if let Some(why) = post(shared, head).await? {
             return Ok(Some(why));
         }
-        open = day::read_todos(shared).await?.plan(now, &zone).open;
+        open = day::read_todos(shared).await?.plan(now, zone).open;
     }
     if let Some(Open {
         day,
@@ -59,19 +68,19 @@ pub(crate) async fn roll(shared: &Arc<Shared>) -> Result<Option<String>, Error> 
     Ok(None)
 }
 
-struct Step {
+struct Claimed {
     key: EffectKey,
     effects: Effects,
     _acting: Token,
 }
 
-impl Step {
+impl Claimed {
     async fn claim(
         shared: &Arc<Shared>,
         effect: EffectKind,
         target: &str,
         key: String,
-    ) -> Result<Step, Error> {
+    ) -> Result<Claimed, Error> {
         let key = EffectKey {
             effect: effect.into(),
             target: target.to_owned(),
@@ -85,7 +94,7 @@ impl Step {
             &day::stamp(shared),
         )?;
         let acting = posts::claim(shared, claimed).await?;
-        Ok(Step {
+        Ok(Claimed {
             key,
             effects,
             _acting: acting,
@@ -137,7 +146,7 @@ fn not_found(failure: &Failure) -> bool {
 
 async fn archive(shared: &Arc<Shared>, step: Archive) -> Result<(), Error> {
     let Archive { day, thread } = step;
-    let claimed = Step::claim(
+    let claimed = Claimed::claim(
         shared,
         EffectKind::ConversationArchive,
         thread.id(),
@@ -164,28 +173,38 @@ async fn archive(shared: &Arc<Shared>, step: Archive) -> Result<(), Error> {
     claimed.settle(shared, &settle, &[], Vec::new()).await
 }
 
-async fn scanned(shared: &Arc<Shared>, text: &str) -> Result<(), Error> {
+async fn refusal(shared: &Arc<Shared>, text: &str) -> Result<Option<Error>, Error> {
     let staged = Staged::write(shared, text.as_bytes())?;
-    posts::scan_files(shared, SCANNED_AS, None, &[&staged.path]).await
+    match posts::scan_files(shared, SCANNED_AS, None, &[&staged.path]).await {
+        Ok(()) => Ok(None),
+        Err(error) if refused_the_text(&error) => Ok(Some(error)),
+        Err(error) => Err(error),
+    }
+}
+
+fn refused_the_text(error: &Error) -> bool {
+    notices::scan_why(&error.to_string()).is_some_and(|why| why.starts_with("refused at "))
 }
 
 async fn cleared(shared: &Arc<Shared>, head: &Head) -> Result<String, Error> {
-    if scanned(shared, &head.text).await.is_ok() {
+    if refusal(shared, &head.text).await?.is_none() {
         return Ok(head.text.clone());
     }
     let mut rows = head.rows.clone();
     for row in &mut rows {
-        if scanned(shared, &row.text).await.is_err() {
+        if refusal(shared, &row.text).await?.is_some() {
             WITHHELD.clone_into(&mut row.text);
         }
     }
     let text = todos::head_text(&head.day, &rows);
-    scanned(shared, &text).await?;
-    Ok(text)
+    match refusal(shared, &text).await? {
+        None => Ok(text),
+        Some(refused) => Err(refused),
+    }
 }
 
 async fn post(shared: &Arc<Shared>, head: Head) -> Result<Option<String>, Error> {
-    let claimed = Step::claim(
+    let claimed = Claimed::claim(
         shared,
         EffectKind::DoorPost,
         DoorChannel::Assistant.name(),
@@ -251,7 +270,7 @@ async fn post(shared: &Arc<Shared>, head: Head) -> Result<Option<String>, Error>
 }
 
 async fn thread(shared: &Arc<Shared>, day: &str, from: DoorRef) -> Result<(), Error> {
-    let claimed = Step::claim(
+    let claimed = Claimed::claim(
         shared,
         EffectKind::ConversationOpen,
         DoorChannel::Assistant.name(),

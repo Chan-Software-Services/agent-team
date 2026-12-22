@@ -5,7 +5,7 @@ mod support;
 use std::collections::HashMap;
 use std::fs;
 use std::io::Write;
-use std::os::unix::fs::symlink;
+use std::os::unix::fs::{PermissionsExt, symlink};
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
@@ -42,6 +42,7 @@ const HERE: &str = "here";
 const DENTIST: &str = "Call the dentist";
 const PASSPORT: &str = "Renew the passport";
 const TICKETS: &str = "Book the tickets";
+const OVERLAP: Duration = Duration::from_millis(300);
 const DOWN: &str = "Discord is down";
 
 fn at(day: &str, time: &str) -> String {
@@ -285,6 +286,7 @@ struct Town {
     script: Arc<Mutex<Script>>,
     runtime: tokio::runtime::Runtime,
     stop: Arc<AtomicBool>,
+    held: Arc<AtomicBool>,
     door: Option<JoinHandle<()>>,
 }
 
@@ -402,8 +404,10 @@ impl Town {
             .expect("the door connects");
         let script = Arc::new(Mutex::new(Script::default()));
         let stop = Arc::new(AtomicBool::new(false));
+        let held = Arc::new(AtomicBool::new(false));
         let door = {
             let (script, stop) = (Arc::clone(&script), Arc::clone(&stop));
+            let held = Arc::clone(&held);
             thread::spawn(move || {
                 let mut events = door.events(None).expect("the job stream");
                 while !stop.load(Ordering::SeqCst) {
@@ -411,6 +415,9 @@ impl Town {
                         Ok(Next::Frame(StreamFrame::Job { data })) => {
                             let DoorJob { id, work, .. } = data;
                             let answer = locked(&script).answer(&work);
+                            while held.load(Ordering::SeqCst) && !stop.load(Ordering::SeqCst) {
+                                thread::sleep(Duration::from_millis(5));
+                            }
                             door.door_result(&id, &answer).expect("teamd takes it");
                         }
                         Ok(Next::Ended) | Err(_) => break,
@@ -432,6 +439,7 @@ impl Town {
             script,
             runtime,
             stop,
+            held,
             door: Some(door),
         }
     }
@@ -463,6 +471,14 @@ impl Town {
         self.script()
             .words
             .insert(message.to_owned(), created.to_owned());
+    }
+
+    fn hold_door(&self) {
+        self.held.store(true, Ordering::SeqCst);
+    }
+
+    fn release_door(&self) {
+        self.held.store(false, Ordering::SeqCst);
     }
 
     fn set(&self, now: &str) {
@@ -879,9 +895,10 @@ fn the_first_add_of_a_day_posts_one_head_and_opens_one_thread_and_a_second_posts
 #[test]
 fn two_first_adds_at_once_post_one_head() {
     let town = Town::new(&[], &at(MON, "10:00"));
+    town.hold_door();
 
     thread::scope(|scope| {
-        let adds = [DENTIST, PASSPORT].map(|text| {
+        let add = |text: &'static str| {
             let client = town.client();
             scope.spawn(move || {
                 client.day_add(&DayAddRequest {
@@ -890,8 +907,14 @@ fn two_first_adds_at_once_post_one_head() {
                     from: None,
                 })
             })
-        });
-        for add in adds {
+        };
+        let first = add(DENTIST);
+        wait_for("the head post", || !town.heads().is_empty());
+        let second = add(PASSPORT);
+        thread::sleep(OVERLAP);
+        assert!(!second.is_finished(), "the second add waits for the first");
+        town.release_door();
+        for add in [first, second] {
             add.join().expect("an add ran").expect("added");
         }
     });
@@ -919,6 +942,8 @@ fn a_first_add_whose_head_post_fails_logs_its_to_do_once_and_leaves_one_head() {
     );
     assert_eq!(town.count("item-opened"), 1);
     assert_eq!(town.count("item-surfaced"), 0);
+    assert_eq!(refused(town.add(DENTIST, Some(word))), message);
+    assert_eq!(town.count("item-opened"), 1);
 
     town.script().post = None;
     let retried = town.add(DENTIST, Some(word)).expect("the retry answers");
@@ -926,9 +951,24 @@ fn a_first_add_whose_head_post_fails_logs_its_to_do_once_and_leaves_one_head() {
     assert_eq!(rows(&retried), [(1, DENTIST, 1, false)]);
     assert_eq!(town.count("item-opened"), 1);
     town.beat();
-    assert_eq!(town.heads().len(), 2, "the failed one and the posted one");
+    assert_eq!(town.heads().len(), 3, "two failed ones and the posted one");
     town.done_once(&format!("day-post/{MON}"));
     town.done_once(&format!("day-thread/{MON}"));
+}
+
+#[test]
+fn a_retried_done_while_the_head_post_fails_answers_from_its_logged_line() {
+    let word = "9000000000000001";
+    let town = Town::with_assistant(&monday(), &at(MON, "10:00"));
+    town.says(word, &at(MON, "09:59"));
+    town.done(1, Some(word)).expect("done");
+
+    town.set(&at(TUE, "00:05"));
+    town.script().post = Some(DoorFailureClass::Unavailable);
+    let retried = town.done(1, Some(word)).expect("the retry answers");
+
+    assert_eq!(retried.did.as_deref(), Some("done Call the dentist"));
+    assert_eq!(town.count("item-closed"), 1);
 }
 
 #[test]
@@ -1046,6 +1086,7 @@ fn a_zone_written_between_beats_rolls_a_date_once() {
 #[test]
 fn a_beat_and_an_add_together_after_midnight_roll_once() {
     let town = Town::new(&monday(), &at(TUE, "00:01"));
+    town.hold_door();
 
     thread::scope(|scope| {
         let client = town.client();
@@ -1056,7 +1097,12 @@ fn a_beat_and_an_add_together_after_midnight_roll_once() {
                 from: None,
             })
         });
-        town.beat();
+        wait_for("the archive", || !town.jobs().is_empty());
+        let beat = scope.spawn(|| town.beat());
+        thread::sleep(OVERLAP);
+        assert!(!beat.is_finished(), "the beat waits for the add");
+        town.release_door();
+        beat.join().expect("the beat ran");
         add.join().expect("the add ran").expect("added");
     });
 
@@ -1069,6 +1115,32 @@ fn a_beat_and_an_add_together_after_midnight_roll_once() {
             (3, TICKETS, 1, false)
         ]
     );
+}
+
+#[test]
+fn team_day_with_no_beat_after_midnight_rolls_first() {
+    let town = Town::new(&monday(), &at(TUE, "00:05"));
+
+    let listed = town.list();
+
+    assert_eq!(town.jobs(), rolled_to_tuesday());
+    assert_eq!(listed.day, TUE);
+}
+
+#[test]
+fn a_verb_that_midnight_overtakes_acts_on_the_day_its_rule_ran_for() {
+    let town = Town::new(&monday(), &at(TUE, "23:59"));
+    town.hold_door();
+
+    thread::scope(|scope| {
+        let client = town.client();
+        let list = scope.spawn(move || client.day_list());
+        wait_for("the archive", || !town.jobs().is_empty());
+        town.set(&at(WED, "00:00"));
+        town.release_door();
+        let listed = list.join().expect("the list ran").expect("listed");
+        assert_eq!(listed.day, TUE);
+    });
 }
 
 #[test]
@@ -1297,6 +1369,36 @@ fn a_head_claim_the_takeovers_reconciler_settles_failed_is_posted_again_once() {
             ("done".to_owned(), None)
         ]
     );
+}
+
+#[test]
+fn a_scan_that_could_not_decide_on_a_row_fails_the_post_and_withholds_nothing() {
+    let town = Town::new(&monday(), &at(TUE, "00:01"));
+    let library = town.served.shared.code.join("bin/lib");
+    fs::remove_file(&library).expect("the real scanner is unlinked");
+    fs::create_dir(&library).expect("a library of the test's own");
+    let scanner = library.join("content-scan");
+    fs::write(
+        &scanner,
+        "#!/bin/sh\n\
+         for file; do :; done\n\
+         if grep -q '^[*][*]Day' \"$file\"; then\n\
+         grep -q passport \"$file\" || exit 0\n\
+         echo 'content-scan checks: arguments, input, secrets; refused at secrets:github-token.' >&2\n\
+         exit 2\n\
+         fi\n\
+         echo 'content-scan checks: arguments, input; could not decide at input.' >&2\n\
+         exit 2\n",
+    )
+    .expect("a scanner that cannot read a row");
+    fs::set_permissions(&scanner, fs::Permissions::from_mode(0o755)).expect("its mode");
+
+    town.beat();
+
+    assert_eq!(town.heads(), Vec::<String>::new());
+    let settled = town.settles(&format!("day-post/{TUE}"));
+    assert_eq!(settled.len(), 1, "{settled:?}");
+    assert_eq!(settled[0].0, "failed");
 }
 
 #[test]

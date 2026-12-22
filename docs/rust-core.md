@@ -1441,12 +1441,12 @@ Every kind is a variant of `team-model`'s event enum; the column says what write
 | `inbox-posted` | `teamd` | a door through the API | `api` |
 | `injection` | `team-log`, `teamd` | a worker's report (step 3) | `none` |
 | `interview-conversation` | `teamd` | a door through the API | `api` |
-| `item-closed` | `teamd` | an item's closed transition (step 4 for requests and notices, 5b for attention items, 6 for hand-offs) | `api` |
+| `item-closed` | `teamd` | an item's closed transition (step 4 for requests and notices, T870 for to-dos, 5b for attention items, 6 for hand-offs) | `api` |
 | `item-expired` | `teamd` | an item's expired transition (step 4 for requests and notices, 5b for attention items, 6 for hand-offs) | `api` |
 | `item-numbered` | `teamd` | `teamd` | `api` |
-| `item-opened` | `teamd` | an item's opened transition (step 4 for requests and notices, 5b for attention items, 6 for hand-offs) | `api` |
-| `item-reminded` | `teamd` | an item's reminded transition (step 4 for requests and notices, 5b for attention items, 6 for hand-offs) | `api` |
-| `item-surfaced` | `teamd` | an item's surfaced transition (step 4 for requests and notices, 5b for attention items, 6 for hand-offs) | `api` |
+| `item-opened` | `teamd` | an item's opened transition (step 4 for requests and notices, T870 for to-dos, 5b for attention items, 6 for hand-offs) | `api` |
+| `item-reminded` | `teamd` | an item's reminded transition (step 4 for requests and notices, T870 for to-dos, 5b for attention items, 6 for hand-offs) | `api` |
+| `item-surfaced` | `teamd` | an item's surfaced transition (step 4 for requests and notices, T870 for to-dos, 5b for attention items, 6 for hand-offs) | `api` |
 | `launch` | `team-worker` | `team-core` (the session machine) | `harness` |
 | `ledger-accepted` | `teamd` | `team-core`'s lease module, on Daniel's typed word | `vcs` |
 | `merge-approved` | `teamd` | `give_merge_word` | `api` |

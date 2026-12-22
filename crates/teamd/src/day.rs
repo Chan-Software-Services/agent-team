@@ -74,9 +74,10 @@ pub async fn list(shared: Arc<Shared>, pid: Option<u32>) -> Result<DayAnswer, Er
     caller(&shared, pid).await?;
     posts::lease_refusal(&shared, DOES).await?;
     let _day = DAY.lock().await;
-    day_roll::roll(&shared).await?;
+    let zone = zone_of(&shared).await?;
+    let now = now(&shared);
+    day_roll::roll(&shared, now, &zone).await?;
     let todos = read_todos(&shared).await?;
-    let (now, zone) = (now(&shared), zone_of(&shared).await?);
     Ok(answer(None, &todos, now, &zone))
 }
 
@@ -163,21 +164,25 @@ async fn run(
         _ => None,
     };
     let _day = DAY.lock().await;
-    if let Some(why) = day_roll::roll(&shared).await? {
-        return Err(Error::from(ItemReason::DayNotPosted(format!(
-            "today's list could not be posted: {why}; nothing was changed, try again"
-        ))));
-    }
-    let todos = read_todos(&shared).await?;
     let zone = zone_of(&shared).await?;
     let now = now(&shared);
+    let unposted = day_roll::roll(&shared, now, &zone).await?;
+    let todos = read_todos(&shared).await?;
     let today = todos.today(now, &zone);
     within(&change, &today)?;
     let key = sent.as_ref().map(|sent| key(sent, &change)).transpose()?;
     if let Some(key) = &key
         && let Some(did) = logged(&shared, &todos, key, &change, &today).await?
     {
+        if let (Some(why), Change::Add { text, .. }) = (&unposted, &change) {
+            return Err(added_unposted(text, why));
+        }
         return Ok(answer(Some(did), &todos, now, &zone));
+    }
+    if let Some(why) = unposted {
+        return Err(Error::from(ItemReason::DayNotPosted(format!(
+            "today's list could not be posted: {why}; nothing was changed, try again"
+        ))));
     }
     let at = shared.clock.now();
     let ts = stamp(&shared);
@@ -195,15 +200,19 @@ async fn run(
     if let Change::Add { text, .. } = &change
         && todos.list_day() != Some(today.as_str())
     {
-        if let Some(why) = day_roll::roll(&shared).await? {
-            return Err(Error::from(ItemReason::DayNotPosted(format!(
-                "added \"{text}\", but the day's list could not be posted: {why}; the next beat posts it"
-            ))));
+        if let Some(why) = day_roll::roll(&shared, now, &zone).await? {
+            return Err(added_unposted(text, &why));
         }
         todos = read_todos(&shared).await?;
     }
     let did = did.numbered(&todos, &today);
     Ok(answer(Some(did), &todos, now, &zone))
+}
+
+fn added_unposted(text: &str, why: &str) -> Error {
+    Error::from(ItemReason::DayNotPosted(format!(
+        "added \"{text}\", but the day's list could not be posted: {why}; the next beat posts it"
+    )))
 }
 
 struct Lines<'a> {
