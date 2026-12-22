@@ -5,10 +5,45 @@
 # whose home or test does not exist.
 
 [[rule]]
+id = "config.registry-projects"
+sentence = "A projects.toml that defines no project is refused."
+decisions = []
+home = { file = "crates/team-model/src/registry.rs", symbol = "problems_of" }
+test = { file = "crates/team-model/tests/registry.rs", name = "a_registry_with_no_project_is_refused" }
+
+[[rule]]
+id = "config.registry-project-name"
+sentence = "A project's name in projects.toml is lowercase letters, digits and dashes."
+decisions = []
+home = { file = "crates/team-model/src/registry.rs", symbol = "problems_of" }
+test = { file = "crates/team-model/tests/registry.rs", name = "a_project_name_that_is_not_lowercase_letters_digits_and_dashes_is_refused" }
+
+[[rule]]
+id = "config.registry-reserved-name"
+sentence = "No project of projects.toml takes a name the team keeps for its own use."
+decisions = []
+home = { file = "crates/team-model/src/registry.rs", symbol = "problems_of" }
+test = { file = "crates/team-model/tests/registry.rs", name = "a_reserved_project_name_is_refused" }
+
+[[rule]]
+id = "config.registry-project-table"
+sentence = "Each project of projects.toml is a table."
+decisions = []
+home = { file = "crates/team-model/src/registry.rs", symbol = "problems_of" }
+test = { file = "crates/team-model/tests/registry.rs", name = "a_project_that_is_not_a_table_is_refused" }
+
+[[rule]]
+id = "config.registry-required-key"
+sentence = "A table of projects.toml that misses a required key is refused."
+decisions = []
+home = { file = "crates/team-model/src/registry.rs", symbol = "check_keys" }
+test = { file = "crates/team-model/tests/registry.rs", name = "a_missing_required_key_is_refused_for_each_key" }
+
+[[rule]]
 id = "config.registry-unknown-key"
 sentence = "A key of projects.toml that no reader knows is refused by the check alone and ignored by every other form."
 decisions = []
-home = { file = "crates/team-model/src/registry.rs", symbol = "problems_of" }
+home = { file = "crates/team-model/src/registry.rs", symbol = "check_keys" }
 test = { file = "crates/team-model/tests/registry.rs", name = "an_unknown_key_and_a_retired_key_are_refused_by_check_alone" }
 
 [[rule]]
@@ -33,11 +68,39 @@ home = { file = "crates/team-model/src/registry.rs", symbol = "analyse" }
 test = { file = "crates/team-model/tests/registry.rs", name = "a_file_that_is_not_toml_is_named_with_its_line_column_and_the_parsers_words" }
 
 [[rule]]
-id = "config.registry-key"
-sentence = "Each key of a project in projects.toml holds its type and its words, and a missing required key is refused."
+id = "config.registry-string-key"
+sentence = "The repo, path, base, delivery, merge_method and task_dir of a project in projects.toml, and the provider, lease and return of its pool, are each a string of the form or the words its key takes."
 decisions = []
 home = { file = "crates/team-model/src/registry.rs", symbol = "check_string" }
 test = { file = "crates/team-model/tests/registry.rs", name = "each_string_key_must_be_a_string_and_the_enums_paths_and_repo_are_held" }
+
+[[rule]]
+id = "config.registry-list-key"
+sentence = "A project's required_checks, docs and toolkits in projects.toml are each a list of strings, and each path of its docs is relative."
+decisions = []
+home = { file = "crates/team-model/src/registry.rs", symbol = "problems_of" }
+test = { file = "crates/team-model/tests/registry.rs", name = "each_list_key_must_be_a_list_of_strings" }
+
+[[rule]]
+id = "config.registry-command-key"
+sentence = "A project's local_checks in projects.toml is a list of commands, and each of them, like its changed_tests, is one line that is not empty."
+decisions = []
+home = { file = "crates/team-model/src/registry.rs", symbol = "problems_of" }
+test = { file = "crates/team-model/tests/registry.rs", name = "local_checks_and_changed_tests_hold_commands_of_one_line_each" }
+
+[[rule]]
+id = "config.registry-word-key"
+sentence = "A project's visibility and confine in projects.toml each hold one of their words, and its design_watch true or false."
+decisions = []
+home = { file = "crates/team-model/src/registry.rs", symbol = "problems_of" }
+test = { file = "crates/team-model/tests/registry.rs", name = "visibility_confine_and_design_watch_hold_their_words" }
+
+[[rule]]
+id = "config.registry-branch-ci"
+sentence = "A project's branch_ci in projects.toml is a workflow's file name and needs changed_tests and delivery = \"direct-pr\"."
+decisions = []
+home = { file = "crates/team-model/src/registry.rs", symbol = "problems_of" }
+test = { file = "crates/team-model/tests/registry.rs", name = "a_branch_ci_is_a_workflows_file_name_and_needs_changed_tests_and_direct_pr" }
 
 [[rule]]
 id = "config.registry-pool"
@@ -55,10 +118,17 @@ test = { file = "crates/team-model/tests/registry.rs", name = "a_stack_is_held_t
 
 [[rule]]
 id = "config.registry-uptime"
-sentence = "A project's production check in projects.toml is held to its keys, its address and its limit."
+sentence = "A project's production checks in projects.toml are a list of tables, each held to its keys, its name, its address and the text it expects."
 decisions = []
 home = { file = "crates/team-model/src/registry.rs", symbol = "check_uptime" }
-test = { file = "crates/team-model/tests/registry.rs", name = "a_production_check_is_held_to_its_keys_url_and_limit" }
+test = { file = "crates/team-model/tests/registry.rs", name = "a_production_check_is_held_to_its_keys_name_url_and_expected_text" }
+
+[[rule]]
+id = "config.registry-uptime-limit"
+sentence = "The projects of projects.toml hold no more production checks in all than one round of teamd's production checks fits."
+decisions = []
+home = { file = "crates/team-model/src/registry.rs", symbol = "problems_of" }
+test = { file = "crates/team-model/tests/registry.rs", name = "the_production_checks_of_all_projects_are_at_most_the_limit" }
 
 [[rule]]
 id = "config.models-unknown-field"
