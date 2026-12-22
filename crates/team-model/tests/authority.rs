@@ -154,6 +154,7 @@ fn the_verbs_are_steps_three_to_five_and_phases_two_to_fours_by_their_wire_names
             "consult_record",
             "consult_list",
             "consult_check",
+            "zone_set",
         ]
     );
 }
@@ -220,6 +221,7 @@ fn a_verb_whose_caller_is_resolved_to_its_session_says_what_a_worker_does_not_do
             ("consult_record", None),
             ("consult_list", None),
             ("consult_check", None),
+            ("zone_set", Some("keeps no zone")),
         ]
     );
 }

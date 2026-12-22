@@ -282,6 +282,7 @@ pub enum Verb {
     ConsultRecord,
     ConsultList,
     ConsultCheck,
+    ZoneSet,
 }
 
 impl Verb {
@@ -339,6 +340,7 @@ impl Verb {
         Verb::ConsultRecord,
         Verb::ConsultList,
         Verb::ConsultCheck,
+        Verb::ZoneSet,
     ];
 
     #[must_use]
@@ -397,6 +399,7 @@ impl Verb {
             Verb::ConsultRecord => "consult_record",
             Verb::ConsultList => "consult_list",
             Verb::ConsultCheck => "consult_check",
+            Verb::ZoneSet => "zone_set",
         }
     }
 
@@ -433,6 +436,7 @@ impl Verb {
             | Verb::MemoryDrop
             | Verb::MemoryRegroup
             | Verb::MemoryTicket => Some("keeps no memory"),
+            Verb::ZoneSet => Some("keeps no zone"),
             Verb::Hello
             | Verb::Append
             | Verb::Status
@@ -516,6 +520,7 @@ const COMMAND_LINE: &[Verb] = &[
     Verb::ConsultRecord,
     Verb::ConsultList,
     Verb::ConsultCheck,
+    Verb::ZoneSet,
 ];
 
 const READERS: &[Verb] = &[

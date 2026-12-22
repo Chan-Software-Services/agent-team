@@ -74,7 +74,8 @@ Serial 3 tickets; critical path 3 tickets: 01 → 02 → 03."
   assert_equal "$(texts header | sed '$d' | tail -n +4 | paste -sd' ')" \
     "No ticket has build minutes yet, so each weighs 1 and the totals count tickets."
   assert_equal "$(count 'class="minutes"')" 0
-  [[ $(texts header | tail -1) =~ ^As\ of\ [0-9]{4}-[0-9]{2}-[0-9]{2}\ [0-9]{2}:[0-9]{2}\ UTC\.$ ]]
+  # With no zone.json the zone is UTC, nothing wrong, so no zone is named.
+  [[ $(texts header | tail -1) =~ ^As\ of\ [0-9]{4}-[0-9]{2}-[0-9]{2}\ [0-9]{2}:[0-9]{2}\.$ ]]
   assert_equal "$(count 'class="phase"')" 1
   assert_contains "$(cat "$page")" ">phase 1</text>"
   no_crossing
@@ -340,6 +341,24 @@ HTML
 2 edges, 1 boxes"
 }
 
+# Daniel's zone: the page's "As of" line is their wall time with no zone named, and " UTC" follows it only when zone.json is bad.
+@test "the page's As of line is the wall time in Daniel's zone, and the UTC time with UTC after it when zone.json is bad" {
+  ticket 01-one "Blocked by: None"
+  printf '{"zone": "Pacific/Kiritimati"}\n' >"$TEAM_HOME/zone.json"
+  local before after line
+  before=$(TZ=Pacific/Kiritimati date '+%Y-%m-%d %H:%M')
+  draw
+  after=$(TZ=Pacific/Kiritimati date '+%Y-%m-%d %H:%M')
+  line=$(texts header | tail -1)
+  [[ $line == "As of $before." || $line == "As of $after." ]]
+  # The zone's time is not the machine's (UTC).
+  [[ $before != "$(date '+%Y-%m-%d %H:%M')" ]]
+
+  printf 'not json\n' >"$TEAM_HOME/zone.json"
+  draw
+  [[ $(texts header | tail -1) =~ ^As\ of\ [0-9]{4}-[0-9]{2}-[0-9]{2}\ [0-9]{2}:[0-9]{2}\ UTC\.$ ]]
+}
+
 @test "a task with no tickets gets a page saying so, with no legend and no graph" {
   rm -r "${tickets:?}"
   run_bin -0 --separate-stderr team-tickets T172 --html "$page"
@@ -347,7 +366,7 @@ HTML
   assert_equal "$stderr" "team-tickets: T172 has no tickets in its open worktrees"
   assert_equal "$(texts header | sed '$d')" "T172 toil
 No tickets in T172&#x27;s open worktrees."
-  [[ $(texts header | tail -1) == "As of "*" UTC." ]]
+  [[ $(texts header | tail -1) == "As of "*"." ]]
   assert_equal "$(count 'class="legend"') $(count 'class="ticket"') $(count 'class="phase"')" "0 0 0"
 }
 

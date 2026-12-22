@@ -5,9 +5,10 @@ use std::collections::BTreeMap;
 use team_core::items::notices::{self, Closed, Judging, Notice, Plan, State, Wanted, Why};
 use team_model::ids::DoorRef;
 use team_model::item::notice_id;
+use team_model::zone::Shown;
 use teamd::uptime::{
-    Check, Count, Counts, Fetched, PostKind, count, cut, dues, duration, fetched, gone, lines,
-    resumed, status, status_line, wanted,
+    Check, Count, Counts, Fetched, PostKind, clock, count, cut, dues, duration, fetched, gone,
+    lines, resumed, status, status_line, wanted,
 };
 
 const TAKEN: &str = "2026-12-09T06:00:00Z";
@@ -172,7 +173,7 @@ fn a_check_is_down_after_two_runs_or_while_its_notice_of_this_holding_stands() {
         std::slice::from_ref(&site),
         &[],
         (&[], Some(TAKEN)),
-        ("box", 0),
+        ("box", &Shown::utc()),
     );
     assert!(one.is_empty());
     let held = notice(&site.key(), State::Posted, "2026-12-09T07:00:00Z", TAKEN);
@@ -181,7 +182,7 @@ fn a_check_is_down_after_two_runs_or_while_its_notice_of_this_holding_stands() {
         std::slice::from_ref(&site),
         std::slice::from_ref(&held),
         (&[], Some(TAKEN)),
-        ("box", 0),
+        ("box", &Shown::utc()),
     );
     assert_eq!(
         standing
@@ -203,7 +204,7 @@ fn a_check_is_down_after_two_runs_or_while_its_notice_of_this_holding_stands() {
         std::slice::from_ref(&site),
         &[earlier],
         (&[], Some(TAKEN)),
-        ("box", 0),
+        ("box", &Shown::utc()),
     );
     assert!(past.is_empty());
     let twice = count(
@@ -217,14 +218,13 @@ fn a_check_is_down_after_two_runs_or_while_its_notice_of_this_holding_stands() {
         std::slice::from_ref(&site),
         &[],
         (&[], Some(TAKEN)),
-        ("box", 0),
+        ("box", &Shown::utc()),
     );
     assert_eq!(down.len(), 1);
     assert_eq!(down[0].since.as_deref(), Some("2026-12-09T08:00:00Z"));
 }
 
-#[test]
-fn a_round_posts_down_still_down_and_back_once_each_with_a_line_per_check_in_registry_order() {
+fn round_texts(zone: &Shown) -> Vec<String> {
     let (site, api, docs) = (check("site"), check("api"), check("docs"));
     let checks = [site.clone(), api.clone(), docs.clone()];
     let now = "2026-12-09T12:30:00Z";
@@ -254,28 +254,66 @@ fn a_round_posts_down_still_down_and_back_once_each_with_a_line_per_check_in_reg
         notice(&site.key(), State::Posted, "2026-12-09T08:00:00Z", TAKEN),
         notice(&docs.key(), State::Posted, "2026-12-09T11:00:00Z", TAKEN),
     ];
-    let want = wanted(&counts, &checks, &held, (&[], Some(TAKEN)), ("box", 0));
+    let want = wanted(&counts, &checks, &held, (&[], Some(TAKEN)), ("box", zone));
     let plan = planned(&held, &want, &[], now);
-    let due = dues(&plan, &counts, &checks, now, 0);
+    let due = dues(&plan, &counts, &checks, now, zone);
     let shown: Vec<(PostKind, String)> = due.iter().map(|due| (due.kind, due.text())).collect();
     assert_eq!(
-        shown,
-        vec![
-            (
-                PostKind::Down,
-                "Production down: proj api (<https://api.example/health>) since 12:00, 3 checks in a row from box: HTTP 502.".to_owned()
-            ),
-            (
-                PostKind::StillDown,
-                "Production still down: proj site (<https://site.example/health>) since 08:00, 4 hours 30 minutes: HTTP 502.".to_owned()
-            ),
-            (
-                PostKind::Back,
-                "Production back: proj docs (<https://docs.example/health>) answers again at 12:30, down since 11:00 (1 hour 30 minutes).".to_owned()
-            ),
-        ]
+        shown.iter().map(|(kind, _)| *kind).collect::<Vec<_>>(),
+        vec![PostKind::Down, PostKind::StillDown, PostKind::Back]
     );
     assert_eq!(due[1].keys(), vec![site.key()]);
+    shown.into_iter().map(|(_, text)| text).collect()
+}
+
+fn paris() -> Shown {
+    Shown::named("Europe/Paris").expect("a zone")
+}
+
+fn kiritimati() -> Shown {
+    Shown::named("Pacific/Kiritimati").expect("a zone")
+}
+
+#[test]
+fn a_round_posts_down_still_down_and_back_once_each_with_a_line_per_check_in_registry_order() {
+    assert_eq!(
+        round_texts(&Shown::utc()),
+        vec![
+            "Production down: proj api (<https://api.example/health>) since 12:00, 3 checks in a row from box: HTTP 502.".to_owned(),
+            "Production still down: proj site (<https://site.example/health>) since 08:00, 4 hours 30 minutes: HTTP 502.".to_owned(),
+            "Production back: proj docs (<https://docs.example/health>) answers again at 12:30, down since 11:00 (1 hour 30 minutes).".to_owned(),
+        ]
+    );
+}
+
+#[test]
+fn each_post_names_its_times_in_daniels_zone_and_the_utc_ones_say_so() {
+    assert_eq!(
+        round_texts(&kiritimati()),
+        vec![
+            "Production down: proj api (<https://api.example/health>) since 02:00, 3 checks in a row from box: HTTP 502.".to_owned(),
+            "Production still down: proj site (<https://site.example/health>) since 22:00, 4 hours 30 minutes: HTTP 502.".to_owned(),
+            "Production back: proj docs (<https://docs.example/health>) answers again at 02:30, down since 01:00 (1 hour 30 minutes).".to_owned(),
+        ]
+    );
+    assert_eq!(
+        round_texts(&Shown::fallback()),
+        vec![
+            "Production down: proj api (<https://api.example/health>) since 12:00 UTC, 3 checks in a row from box: HTTP 502.".to_owned(),
+            "Production still down: proj site (<https://site.example/health>) since 08:00 UTC, 4 hours 30 minutes: HTTP 502.".to_owned(),
+            "Production back: proj docs (<https://docs.example/health>) answers again at 12:30 UTC, down since 11:00 UTC (1 hour 30 minutes).".to_owned(),
+        ]
+    );
+}
+
+#[test]
+fn a_clock_across_a_daylight_saving_change_uses_the_offset_at_its_instant() {
+    let zone = paris();
+    assert_eq!(clock("2026-03-29T00:59:00Z", &zone), "01:59");
+    assert_eq!(clock("2026-03-29T01:00:00Z", &zone), "03:00");
+    assert_eq!(clock("2026-10-25T00:59:00Z", &zone), "02:59");
+    assert_eq!(clock("2026-10-25T01:00:00Z", &zone), "02:00");
+    assert_eq!(clock("not a time", &zone), "not a time");
 }
 
 #[test]
@@ -298,7 +336,7 @@ fn a_back_post_after_a_refused_one_and_a_failure_names_the_last_answer() {
         let up = count(previous, &checks, &results(&[(&site, good())]), now).counts;
         let held = resumed(vec![refused.clone()], &up);
         let plan = planned(&held, &[], &[], now);
-        dues(&plan, &up, &checks, now, 0)
+        dues(&plan, &up, &checks, now, &Shown::utc())
             .iter()
             .map(|due| due.text())
             .collect::<Vec<String>>()
@@ -434,7 +472,12 @@ fn the_status_names_each_checks_state_and_one_line_for_the_snapshot() {
     };
     add(&site, false, 2);
     add(&api, false, 1);
-    let shown = status(&[site.clone(), api.clone(), docs.clone()], &counts, &[], 0);
+    let shown = status(
+        &[site.clone(), api.clone(), docs.clone()],
+        &counts,
+        &[],
+        &Shown::utc(),
+    );
     assert_eq!(shown.schema, "team-uptime/1");
     assert_eq!(
         shown
@@ -467,12 +510,31 @@ fn the_status_names_each_checks_state_and_one_line_for_the_snapshot() {
             answered: None,
         },
     );
-    let all = status(std::slice::from_ref(&site), &up, &[], 0);
+    let all = status(std::slice::from_ref(&site), &up, &[], &Shown::utc());
     assert_eq!(
         all.line.as_deref(),
         Some("Production: all 1 check up, last checked 09:15")
     );
-    assert_eq!(status_line(&[], None, 0), None);
+    assert_eq!(status_line(&[], None, &Shown::utc()), None);
+    let far = status(
+        &[site.clone(), api.clone(), docs.clone()],
+        &counts,
+        &[],
+        &kiritimati(),
+    );
+    assert_eq!(
+        far.line.as_deref(),
+        Some(
+            "Production: proj site down since 23:00: HTTP 500; proj api failed once: HTTP 500; proj docs not checked yet, last checked 23:15"
+        )
+    );
+    let unread = status(&[site, api, docs], &counts, &[], &Shown::fallback());
+    assert_eq!(
+        unread.line.as_deref(),
+        Some(
+            "Production: proj site down since 09:00 UTC: HTTP 500; proj api failed once: HTTP 500; proj docs not checked yet, last checked 09:15 UTC"
+        )
+    );
 }
 
 #[test]

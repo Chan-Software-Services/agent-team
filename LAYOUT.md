@@ -9,6 +9,7 @@ A new `bin/team-*` script is named in `roles/coordinator.md` too.
 One path per bullet and one thing per line of at most 300 characters, alphabetical within each list, so two PRs that add different things edit different lines.
 
 - `.codegraph/`: CodeGraph's index directory, its `.gitignore` tracked and everything else ignored, built and synced by `bin/hooks/codegraph-sync` before each planner's, builder's and reviewer's launch and at session start, and by each `codegraph_explore` call on the worktree that has the time left.
+- `.config/nextest.toml`: `cargo-nextest`'s one profile, `report-all`, which runs every test and lists every failure and which only `rust-macos.yml` selects, with `NEXTEST_PROFILE`; the profile every other run uses is nextest's default, which stops at the first failure.
 - `.github/workflows/`: GitHub's workflows, which `tests/README.md`'s "CI" section describes.
 - `assistant-read.settings.json`: the settings of the assistant's read session, which `claude-assistant-read` fills in: no shell or web, its one answer file, its production reads' log, Remote Control off and its role.
 - `assistant.settings.json`: the assistant's own settings, which `claude-assistant` fills in: its Discord state directory, its memory, its hooks and its denials.
@@ -81,6 +82,7 @@ One path per bullet and one thing per line of at most 300 characters, alphabetic
     - `quota.sh`: the one Bash reader of `team-quota status --json`, its timeout and its reasons, which `team-capacity status` and the heartbeat's quota step take, and `team-tokens` keeps in Python.
     - `reading.sh`: one reading of the machine's load (its memory, its processes by directory and descent, the team's stacks), which `team-capacity sample` takes.
     - `records`: the team home's paths, which no tracked path matches.
+    - `records-push`: `records_push` for `team zone set`, which commits and pushes the named records after `teamd` wrote them, until the records' push moves into the engine.
     - `records-rewrite/`: `team-records-rewrite`'s drop list, message expression, S02 callback and `verify.py`.
     - `repo-moves.json`: the repositories that moved owner, each old `owner/name` to its new one with the date, a constant `ledger.jq` imports, so a PR URL under either owner is one PR to the ledger's event readers, and `team project` reads for `--find repo` and `--check`.
     - `review-app`: the reviewer App's id and slug, one `id=<n>` and one `slug=<s>` line, a committed constant; with no such file the App is off and agent-team merges on the per-head word alone.
@@ -140,7 +142,8 @@ One path per bullet and one thing per line of at most 300 characters, alphabetic
     - `src/resend.rs`: the sending again of a call whose answer is lost, which `team post`, `team ask` and `team mcp` share: the waits and the clock and sleeper a test stubs, with the 60 s window of `team post` and `team ask`.
     - `src/stdio_mcp.rs`: the line framing and the answers `team mcp` and `team codegraph-mcp` share: reading a request, writing a whole answer line, `initialize`, `tools/list` and the unknown-method and unknown-tool errors.
     - `src/uptake.rs`: `team uptake codegraph`, the API's `uptake` printed as a table by role.
-  - `team-clock/`: the Clock port: the trait, schedules in an IANA zone, deadlines, the system clock, the fake a test moves, and the contract suite both run.
+    - `src/zone.rs`: `team zone`, Daniel's zone read from the team home's `zone.json` (`--name`, `--json`), with no `teamd`; its tests are `tests/zone.rs`.
+  - `team-clock/`: the Clock port: the trait, schedules in an IANA zone, Daniel's zone read from the team home (`zone`), deadlines, the system clock, the fake a test moves, and the contract suite both run.
   - `team-core/`: the engine over ports: its `ledger` module (the append's contract, lifecycle check, hash chain, lock, `fsync`, checks and fold), the single writer, effects, replay with its conversations, items, words, door jobs, reports, sessions and the lease; only its tests use an adapter.
     - `spec/lease.qnt`: the lease's Quint spec, its seven invariants checked with Apalache by `tests/lease-spec`.
     - `src/bodies.rs`: the body store: a proposal's body written once under the team home's `proposals/`, named by its sha256, and its check.
@@ -154,7 +157,7 @@ One path per bullet and one thing per line of at most 300 characters, alphabetic
   - `team-fetch/`: the Fetchers port: a link's kind and its rebuilt address, the refused addresses, the failures and their words, the moments and looks, the cleaned text and the record, with the fake and the contract suite; it depends on `team-model` alone among members.
   - `team-guard/`: the guards' library, which `team-cli` runs as `team guard`: the guard input contract's reading, the fast path, the fence's checks over `team-model`'s lease verdict, the refusal words and the checks line; it depends on `team-model` and `serde_json` alone.
   - `team-harness/`: the Harness port: the session verbs, the session list's types, a session's tool calls (`tool_calls`, `ToolCall`, `SessionCalls`), the fake and the contract suite.
-  - `team-model/`: the record's types, no I/O: ids, references, errors (reasons by owner, a file each in `src/error/`), authority, the contract table, the event enum and upcaster, canonical URLs, lifecycle, and the plan, effect, item, word, proposal, finding, verifier, report and hash-chain types.
+  - `team-model/`: the record's types, no I/O: ids, references, errors (reasons by owner, a file each in `src/error/`), authority, the contract table, the event enum and upcaster, URLs, `zone`, lifecycle, and the plan, effect, item, word, proposal, finding, verifier, report and hash-chain types.
     - `rules/`: the rule registry's TOML files, one area each (`registry`, `config`, `authority`, `effects`, `doc` and `toolkits`), one `[[rule]]` each with its sentence, decisions, home and test; embedded by `src/rules.rs`, checked by `src/check.rs`; `authority.toml` is guarded.
     - `src/check/`: what `src/check.rs` reads beyond a rule's home and test: `doc.rs` the Rust core doc's four rules, `tables.rs` its generated and checked tables and `toolkits.rs` the toolkits' names.
     - `src/codegraph.rs`: the search reading, the indexed rule and the table of the launch's built-in MCP servers.
@@ -223,7 +226,7 @@ One path per bullet and one thing per line of at most 300 characters, alphabetic
   - `ci-only.md`: moving a project's whole test suite off the team's machine into required CI checks, only when its repository goes public on Daniel's word: the workflow's task, Daniel's steps at github.com, the proof and the registry edit.
   - `confinement.md`: what holds a write-confined session's writes and what does not: the kernel's write set, the scratch hook, the broker row, the ledger relay, ABI 2 and macOS, what a later program outside the domain trusts, and the session's rules.
   - `coordinator-manual.md`: what goes in a script, a coordinator skill, a brief template and the coordinator's manual, cheapest first, the manual's line and byte caps and what holds them down, and its no-task-number rule.
-  - `digest.md`: the posted digest in `#assistant`: the schedule file `assistant/digest.json`, its zone rule and how Daniel changes it, `team-digest next`, the sections and their sources, the heartbeat's run, the missed and duplicate rules, and what stopped pinging in `#coordinator`.
+  - `digest.md`: the posted digest in `#assistant`: the schedule file `assistant/digest.json` (times only; the zone is Daniel's) and how Daniel changes it, `team-digest next`, the sections and their sources, the heartbeat's run, the missed and duplicate rules, and what stopped pinging.
   - `disk.md`: what the team clears from its home directory so its disk does not fill, by what and when: the job tmps of finished sessions, the Go build cache's and the Rust build output's caps, the day's file, the record, the status and the test seams.
   - `docker.md`: the team's Docker stacks: labels, owner classes, the wrapper contract, `team-stack`'s subcommands, instances, admission, the idle sweep, the reaper, `team-janitor`'s daily report, the heartbeat's steps, the close teardown and the agents' rules.
   - `drills.md`: the drills, live runs of the paths the team's portability and guards rest on: the record in `drills.jsonl`, who runs one, and each drill's runbook, its steps, who takes each, its duration, what passes and how it is recorded.
@@ -242,6 +245,7 @@ One path per bullet and one thing per line of at most 300 characters, alphabetic
   - `tmp.md`: the team's temporary files: `team-janitor tmp`'s roots, rules and list and how a line is added, the session tmp and task-named scratch, what a run says and where, the warning, the heartbeat's step, the doctor's `tmp` line and the test seams.
   - `topic-sessions.md`: the assistant's steps for a topic session, which `roles/assistant.md` points at: when to offer one, its open, its messages and its close.
   - `worker-events.md`: what a worker or the assistant does on an event few of its sessions meet, which its role points at: a send that finds two coordinators, a STOW, a resume, GitHub unreachable, a HOLD and a RESUME, and a `report` tool missing or not answered ("Report tool").
+  - `zone.md`: Daniel's zone: `zone.json`, how scripts and Rust read it, each use of a machine's zone and whether it follows Daniel's, the rule for a new time, how the zone changes and the doctor's line.
 - `templates/`: the task plan and the worker briefs `team-open` and `team-brief` render.
   - `briefs/architecture.md`: the weekly architecture review's planner, who reads `bin/lib/architecture digest` and writes the report, its HTML page and the page's PNG.
   - `briefs/path/<path>/<role>.md`: the partial `team-brief` puts in for the `{{> path}}` line of a path's planner, builder and reviewer briefs; `optimize/` holds the metric, model, bound and proof duties; a path with no file leaves the line out.
@@ -349,6 +353,7 @@ One path per bullet and one thing per line of at most 300 characters, alphabetic
   - `tests/team-reports-reviewer.bats`: the reviewer's verdict, the gate, the plain done and an ops session's done end to end, each kind's events and refusals against its fixture's, a verdict's review held in its verdict's `pending`.
   - `tests/team-reports.bats`: a report end to end, `team mcp` on stdin to the test's own `teamd serve` to the ledger and the verdict, and each simple kind's events and refusals against its fixture's.
   - `tests/team-word.bats`: `team word read`: Daniel's word read back through `teamd`'s verifier and the test's door, counted in the places its kind counts in and refused in every other.
+  - `tests/team-zone.bats`: `daniel_zone` (`bin/lib/team.sh`): the zone of `zone.json` once per process, UTC with the fallback set on a bad file, an old `team` or none, and `daniel_zone 1` building nothing.
   - `tests/teamd-build.bats`: `bin/lib/teamd.sh` on a copied code tree with a stub `cargo`: when `teamd` is built, under its lock, and what a failed build, a held lock, a caller's wait and `TEAM_TEAMD` give.
   - `tests/teamd-service.bats`: `tests/helpers/teamd-for-tests` and `team-for-tests`: a test's first append or `team status` starts its own `teamd serve`, later ones reuse it, and it ends when stopped or idle; `teamd service` on the fake systemd, both units.
   - `tests/test-executables`: names each line a change adds to the tests' source that makes an executable (a `chmod +x`, an `install`, a `cp` of a program, a stub written), but a move, which macOS assesses on its first run.
@@ -390,6 +395,7 @@ The team home holds:
 | `waiting.json` | Written no more: a file left from before `teamd` kept the inbox, which the code checkout's follow adopts once (`team inbox --adopt`), its numbers then held in the ledger's `item-numbered` and `inbox-posted` lines |
 | `projects.toml` | The project registry, read only through `team project`, whose `--help=full` documents every key |
 | `models.toml` | The model config, the model and effort each session category launches on, one line per choice, read through `team models` (the doctor's `models` line also counts its keys), whose `--help=full` documents the line form, the categories and the precedence |
+| `zone.json` | Daniel's zone and each machine's intended zone, read through `team zone`; `team zone set` writes it, and with no file the zone is `assistant/digest.json`'s, else UTC (`sops/zone.md`) |
 | `autocompact-trial` | The builders' autocompaction trial's switch, `trial=on` or `trial=off`, no file for on, which `team-worker` reads at each task's builder launch (`sops/model-trials.md`, "The builders' autocompaction trial") |
 | `tasks/` | Each task's plan, briefs and archived scratch, and its consult records, `tasks/T<n>/consults/`; history, kept as written |
 | `tasks/leftover/` | A leased slot's task directory, copied to `<project>-<slot>/` by the doctor's leases fix before it returns the slot: a records commit carries it like any other record, nothing prunes it, and no archive of a task shares it |

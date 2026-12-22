@@ -243,6 +243,11 @@ One recorded decision under `docs/adr/`, cited by its file name, and by its numb
 **Comment baseline**:
 The committed count of each file's comment lines, which only goes down.
 
+### Time
+
+**Daniel's zone**:
+The one IANA time zone, in the team home's `zone.json`, that every day and clock time shown to Daniel is read in, changed from Discord.
+
 ## Retired senses
 
 Each of these words keeps its other meaning (T648 Q7 in `docs/rust-core.md`):

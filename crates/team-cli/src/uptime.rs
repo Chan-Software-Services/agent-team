@@ -4,6 +4,7 @@ use team_api::client::{Client, ClientError};
 use team_api::wire::{UptimeCheckShown, UptimeRunAnswer, UptimeStatusAnswer};
 use team_model::error::TeamdReason;
 use team_model::lease::Time;
+use team_model::zone::Shown;
 use team_platform::Platform;
 
 use crate::ask::after;
@@ -20,13 +21,12 @@ pub fn status(platform: &dyn Platform, json: bool) -> Result<String, ClientError
     if json {
         return json_line(&answer);
     }
-    Ok(shown(&answer, crate::guard::utc_offset()))
+    Ok(shown(&answer, &crate::zone::shown(platform)))
 }
 
 #[must_use]
-pub fn shown(answer: &UptimeStatusAnswer, utc_offset: i64) -> String {
-    let clock =
-        |at: &str| Time::parse(at).map_or_else(|| at.to_owned(), |time| time.clock(utc_offset));
+pub fn shown(answer: &UptimeStatusAnswer, zone: &Shown) -> String {
+    let clock = |at: &str| Time::parse(at).map_or_else(|| at.to_owned(), |time| time.clock(zone));
     answer
         .checks
         .iter()

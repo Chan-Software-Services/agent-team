@@ -518,7 +518,8 @@ impl Platform for MacPlatform {
             .and_then(Pid::from_raw)
             .ok_or_else(|| failed("it is not a process id".to_owned()))?;
         match kill_process_group(pid, signal_number(signal)) {
-            Ok(()) | Err(Errno::SRCH) => Ok(()),
+            Ok(()) => Ok(()),
+            Err(errno) if group_has_ended(errno) => Ok(()),
             Err(errno) => Err(failed(errno.to_string())),
         }
     }
@@ -530,6 +531,10 @@ impl Platform for MacPlatform {
     fn reap(&self, child: Child) -> Result<ExitStatus, Error> {
         process::reap(child)
     }
+}
+
+fn group_has_ended(errno: Errno) -> bool {
+    matches!(errno, Errno::SRCH | Errno::PERM)
 }
 
 #[cfg(test)]
