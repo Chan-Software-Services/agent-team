@@ -834,7 +834,7 @@ fn json_is_printed_as_pythons_dumps_does_with_an_indent_of_two() {
     let value = json!({"a": [], "b": {}, "c": ["é", "😀", "\u{7f}", "q\"\\\n\t\u{1}"], "d": [1, true, null, {"e": 2}]});
     assert_eq!(
         python_json(&value, true),
-        "{\n  \"a\": [],\n  \"b\": {},\n  \"c\": [\n    \"\\u00e9\",\n    \"\\ud83d\\ude00\",\n    \"\u{7f}\",\n    \"q\\\"\\\\\\n\\t\\u0001\"\n  ],\n  \"d\": [\n    1,\n    true,\n    null,\n    {\n      \"e\": 2\n    }\n  ]\n}"
+        "{\n  \"a\": [],\n  \"b\": {},\n  \"c\": [\n    \"\\u00e9\",\n    \"\\ud83d\\ude00\",\n    \"\\u007f\",\n    \"q\\\"\\\\\\n\\t\\u0001\"\n  ],\n  \"d\": [\n    1,\n    true,\n    null,\n    {\n      \"e\": 2\n    }\n  ]\n}"
     );
     assert_eq!(
         python_json(&json!(["a", {"b": 1}]), false),
