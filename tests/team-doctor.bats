@@ -690,7 +690,7 @@ repos/Chan-Software-Services/Conventioner/rulesets/27548362"
   assert_contains "$(line_of plugins)" "FAIL plugins: unknown, since team-config diff did not answer: no machine/claude/"
 }
 
-@test "the plugins line fails on each marketplace or plugin of plugins.txt missing here, with the commands that add them" {
+@test "the plugins line fails on each marketplace or plugin of plugins.txt missing here, with the commands that add them, and never on a built-in one" {
   only_checks 120-config.sh
   tools_at arch
   run_bin -0 team-doctor
@@ -702,6 +702,16 @@ repos/Chan-Software-Services/Conventioner/rulesets/27548362"
   run_bin -0 team-doctor
   assert_equal "$(line_of plugins)" "PASS plugins: every marketplace and plugin of plugins.txt is installed"
   assert_equal "$(line_of config)" "WARN config: plugin cc-plugin-easel@builtin is built in: remove it from plugins.txt; fix: remove the line plugin cc-plugin-easel@builtin from machine/claude/plugins.txt"
+  run ! grep -F "claude plugin install" <<<"$output"
+  # Its flag on it is the same, and one shown that plugins.txt does not list is no difference.
+  cp "$STUB_FIXTURES/plugins.json" "$BATS_TEST_TMPDIR/plugins.json"
+  jq '. + [{id: "cc-plugin-easel@builtin", scope: "user"}, {id: "cc-plugin-verbs@builtin", scope: "user"}]' \
+    "$BATS_TEST_TMPDIR/plugins.json" >"$STUB_FIXTURES/plugins.json"
+  run_bin -0 team-doctor
+  assert_equal "$(line_of plugins)" "PASS plugins: every marketplace and plugin of plugins.txt is installed"
+  assert_equal "$(line_of config)" "WARN config: plugin cc-plugin-easel@builtin is built in: remove it from plugins.txt; fix: remove the line plugin cc-plugin-easel@builtin from machine/claude/plugins.txt"
+  run ! grep -F "claude plugin install" <<<"$output"
+  cp "$BATS_TEST_TMPDIR/plugins.json" "$STUB_FIXTURES/plugins.json"
   cp "$HOME/.claude/settings.json" "$BATS_TEST_TMPDIR/settings.json"
   echo '{"model": "sonnet"}' >"$HOME/.claude/settings.json"
   run_bin -0 team-doctor
