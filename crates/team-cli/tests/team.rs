@@ -490,7 +490,7 @@ fn every_command_that_calls_teamd_prints_what_an_answered_error_says_and_exits_b
                 "--path",
                 "docs/proofs/a.md",
                 "--blob",
-                "0123456789012345678901234567890123456789",
+                "0123456789abcdef0123456789abcdef01234567",
                 "--file",
                 &file,
             ],
