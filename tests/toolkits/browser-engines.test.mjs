@@ -143,14 +143,18 @@ function carrying(mark) {
     .split("\n").filter((line) => line.includes(mark)).map((line) => line.trim().split(/\s+/)[0]).filter((pid) => pid !== own);
 }
 
-// A call that is sent `signals` (each after `gap` ms, the first once the browser is up, or, with
-// `early`, as soon as Playwright has made the browser's profile directory, so as it starts it, and
-// the rest 50 ms after the browser's process shows): its { status, signal, stderr }, the pids still
-// carrying its mark, and the playwright entries left in the TMPDIR it ran in.
+// A call that is sent `signals` (each after `gap` ms, the first a second after its page is asked for,
+// so with the launch returned and the call at its wait, or, with `early`, as soon as Playwright has
+// made the browser's profile directory, so as it starts it, and the rest 50 ms after the browser's
+// process shows): its { status, signal, stderr }, the pids still carrying its mark, and the
+// playwright entries left in the TMPDIR it ran in. Until the launch returns, Playwright's own SIGINT
+// handler may end the call with no line (engine-tile.mjs's header), and processes that show do not
+// say it has returned.
 async function signalled(t, engine, signals, gap, early = false) {
   const mark = `ENGINE_TILE_MARK_${process.pid}_${engine}_signal`;
   const own = tempDir("engine-tile-signal-tmp");
   const args = [command, "--engine", engine, "--viewport", "390x844x1", "--out", outFile("signal.png"), "--goto", url("/never"), "--wait", "never shows"];
+  const asked = requests.length;
   const child = spawn(process.execPath, args, { env: cleanEnvironment({ TMPDIR: own, [mark]: "1" }), stdio: ["ignore", "pipe", "pipe"] });
   t.after(() => child.kill("SIGKILL"));
   let stderr = "";
@@ -165,7 +169,7 @@ async function signalled(t, engine, signals, gap, early = false) {
       child.kill(signal);
     }
   } else {
-    for (let tries = 0; carrying(mark).length < 2 && tries < 200; tries++) await sleep(100);
+    for (let tries = 0; !requests.includes("GET /never", asked) && child.exitCode === null && tries < 2000; tries++) await sleep(10);
     await sleep(1000);
     for (const signal of signals) {
       child.kill(signal);
