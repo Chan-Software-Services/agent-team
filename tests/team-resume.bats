@@ -1197,16 +1197,42 @@ EVENTS
 
 @test "a malformed command line is a usage error, and a machine with no name is refused" {
   local args
-  for args in "--now" "--wait --steal" "extra"; do
+  for args in "--now" "--wait --steal" "extra" "--unless-stopped extra"; do
     # shellcheck disable=SC2086 # each case is its words
     on_machine laptop run_bin -2 --separate-stderr team-resume $args
-    assert_contains "$stderr" "usage: team-resume [--wait | --steal]"
+    assert_contains "$stderr" "usage: team-resume [--wait | --steal] [--unless-stopped]"
   done
   rm "$laptop/home/.config/agent-team/machine"
   on_machine laptop run_bin -1 --separate-stderr team-resume
   assert_contains "$stderr" "team-resume: this machine has no team name"
   run_bin -0 team-resume --help
-  assert_contains "$output" "Usage: team-resume [--wait | --steal]"
+  assert_contains "$output" "Usage: team-resume [--wait | --steal] [--unless-stopped]"
+}
+
+@test "--unless-stopped reaches claude-coordinator: a stopped coordinator is not started, and the marker stays" {
+  hand_off
+  local marker=$laptop/home/.local/state/agent-team/coordinator-stopped
+  mkdir -p "${marker%/*}"
+  echo '{"at": "2026-07-01T10:00:00Z"}' >"$marker"
+
+  on_machine laptop run_bin -1 --separate-stderr team-resume --unless-stopped
+  assert_contains "$stderr" "coordinator: the coordinator was stopped with --stop; run claude-coordinator to start it"
+  assert_equal "$(coordinator_launches)" ""
+  [[ -e $marker ]]
+
+  on_machine laptop run_bin -0 team-resume
+  assert_equal "$(coordinator_launches | wc -l)" 1
+  [[ ! -e $marker ]]
+}
+
+# The heartbeat starts it from teamd's service, which has no terminal.
+@test "with no terminal and no input, a resume reaches its coordinator start" {
+  command -v setsid >/dev/null || skip "no setsid to leave the terminal with"
+  hand_off
+
+  on_machine laptop run -0 --separate-stderr setsid --wait "${CODE_CHECKOUT:?}/bin/team-resume" --unless-stopped </dev/null
+  assert_contains "$output" "coordinator: started, with the resume skill and the report"
+  assert_equal "$(coordinator_launches | wc -l)" 1
 }
 
 # open_ticket <NN>: T1's ticket NN worktree beside its task worktree on home-pc (team-open
