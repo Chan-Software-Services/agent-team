@@ -118,6 +118,7 @@ Why whole profile directories: cargo reads a profile's `deps`, `build` and `incr
 - The step logs each line the command prints (`disk: cleared the job tmp of T422's builder 0f178ea8 (9.5 GiB; done and idle 26 h)`), and nothing on a quiet run.
 - A run that fails, or runs past its 180 s and is killed 10 s later, logs `disk: failed: <reason>`, the command's first line on stderr or `timed out after 180 s`; the later steps still run, the heartbeat run exits 1, and 12 failing runs in a row are the `step-disk` alert.
 - Why no setting, unlike the Docker janitor: like the `tmp` step it removes only what its rules prove nothing reads again, from this user's home, and Daniel asked for it.
+- On a disk alert the coordinator runs `team-janitor disk` by hand with no ask, since it removes only what the heartbeat's own step removes, and asks Daniel only about what is left, such as their own caches.
 
 ## The doctor's line
 
