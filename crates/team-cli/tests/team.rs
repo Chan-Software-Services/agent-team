@@ -13,7 +13,7 @@ use team_api::report_tool::tool_schema;
 use team_api::wire::{
     Activity, CallLimit, EffectsStatus, ErrorEnvelope, LedgerStatus, Life, NamedSession,
     ReplayStatus, ReportShowAnswer, Running, ScheduleStatus, SessionRow, SessionsAnswer, Status,
-    exit_code, http_status,
+    http_status,
 };
 use team_model::error::{Class, Error, IdReason, LedgerReason, ReportReason, TeamdReason};
 use team_model::report::{Outcome, Verdict};
@@ -297,7 +297,7 @@ fn each_error_class_the_service_answers_exits_by_its_code() {
         let output = team(&fixture, &["status"]);
 
         assert_eq!(output.status.code(), Some(i32::from(code)), "{class:?}");
-        assert_eq!(exit_code(&error), code);
+        assert_eq!(error.exit_code(), code);
         assert_eq!(text(&output.stdout), "");
         assert_eq!(text(&output.stderr), format!("{error}\n"), "{class:?}");
     }
