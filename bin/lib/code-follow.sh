@@ -1,4 +1,4 @@
-# The follow of the code checkout (the directory above this file's bin/): a move of it to origin's
+# The follow of the code checkout (TEAM_CODE, bin/lib/teamd.sh): a move of it to origin's
 # commit, then its binaries built and teamd service ensure run, so the running team keeps working.
 # Sourced after bin/lib/team.sh by every script that moves the code checkout, team-merge,
 # team-open and team-resume:
@@ -6,10 +6,18 @@
 #   source "$TEAM_LIB/code-follow.sh"
 #
 # Each holds CODE_FOLLOW_LOCK (~/.local/state/agent-team/merge/code-follow.lock) exclusive while
-# it follows, and team-merge holds it shared from its start, so no follow changes the code under a
-# running team-merge. CODE_FOLLOW_WAIT is the seconds a wait for it lasts (test seam:
+# it follows, and team-merge holds it shared while it copies the checkout's bin/ to run from
+# (code_snapshot) and while it checks, merges and logs, so no follow moves the code it copies or
+# restarts teamd under its calls. CODE_FOLLOW_WAIT is the seconds a wait for it lasts (test seam:
 # TEAM_MERGE_CODE_WAIT).
 # It provides:
+#   code_snapshot       copies the code checkout's bin/ into the bin/ of a new team_mktemp -d
+#                       directory, with a snapshot-of file there naming the checkout, and prints
+#                       the directory: a script run from that bin/ runs its sibling scripts and
+#                       libraries from the copy, and TEAM_CODE names the checkout still, so a
+#                       path through TEAM_CODE (the binaries in target/, roles/, a script under
+#                       TEAM_CODE/bin) reads the checkout as it now is. When it fails it
+#                       says why on stderr and returns 1, the directory gone.
 #   follow_code <when> <move> [<args>...]
 #                       runs <move>, a function that moves the code checkout by fast_forward
 #                       (follow_base, team-resume's level), and returns 1 when it fails. While it
@@ -69,11 +77,22 @@
 #                       CODE_FOLLOW_DUE; false when that cannot be written.
 # shellcheck shell=bash
 
-CODE_FOLLOW_CHECKOUT=$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd -P)
+CODE_FOLLOW_CHECKOUT=$(cd "$TEAM_CODE" && pwd -P)
 CODE_FOLLOW_LOCK=$HOME/.local/state/agent-team/merge/code-follow.lock
 CODE_FOLLOW_DUE=${CODE_FOLLOW_LOCK%/*}/code-follow-due
 # shellcheck disable=SC2034 # the caller's to read
 CODE_FOLLOW_WAIT=${TEAM_MERGE_CODE_WAIT:-300}
+
+code_snapshot() {
+  local dir error
+  dir=$(team_mktemp -d) || return 1
+  if ! error=$(cp -R -p -- "$TEAM_CODE/bin" "$dir/bin" 2>&1 && printf '%s\n' "$TEAM_CODE" >"$dir/snapshot-of" 2>&1); then
+    team_tmp_rm "$dir"
+    echo "${error:-cannot write $dir}" | tail -n 1 >&2
+    return 1
+  fi
+  printf '%s\n' "$dir"
+}
 
 code_follow_lock() {
   local how=(-n)

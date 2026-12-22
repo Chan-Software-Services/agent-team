@@ -1,8 +1,8 @@
 #!/usr/bin/env bats
 # tests/fetch-live, dry-run on a stub team: the links it fetches and the frames and changes it asks
-# for, in order, the photo post whose pictures it reads, the PASS or FAIL it gives each of the stub's answers, that it prints no fetched text,
-# no given link, no time's words and no image's path, and what it refuses. The real check reads real
-# links, which only the coordinator runs.
+# for, in order, the photo post whose pictures it reads, the PASS or FAIL it gives each of the
+# stub's answers, that it prints no fetched text, no given link, no time's words and no image's
+# path, and what it refuses. The real check reads real links, which only the coordinator runs.
 load helpers/common
 
 TEST_REEL=https://www.instagram.com/reel/Chunk8-jurw/

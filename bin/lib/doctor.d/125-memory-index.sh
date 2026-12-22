@@ -1,81 +1,93 @@
-# memory index  Each memory/*/MEMORY.md of the team home against Claude Code's load cap: a session
-#               loads the first 200 lines or 25KB of a MEMORY.md, whichever comes first
-#               (https://code.claude.com/docs/en/memory), and Claude Code 2.1.323 counts the 25KB
-#               as 25,000 characters of the trimmed text (UTF-16 code units, as JavaScript counts a
-#               string), cutting at the last whole line within them. Warns, never fails, so the
-#               load check and team-resume go on, naming each index past the cap with its lines,
-#               its characters and the line the cut falls at; the fix is to condense the index's
-#               lines to their hooks. Passes, naming the fullest, when each fits; passes when
-#               there is no index; warns naming an index it cannot read, and with no team home.
+# memory index  Each memory/*/MEMORY.md of the team home, as `team memory check --json` reads it:
+#               against Claude Code's load cap and the headroom kept below it, each memory file
+#               reached by a link line of the index or of a topic note it links, each link to a file
+#               that is there, each index line whole, and each topic note within the bytes Claude
+#               Code's recall shows. Every limit in its text is the answer's `limits`, and the
+#               check holds none of its own. Warns, never fails, so the load check and team-resume
+#               go on, with a reason and a fix for each finding; passes, naming the fullest index,
+#               when there is none; passes when there is no index; warns naming an index it cannot
+#               read, a team that cannot run (the fix is the teamd line's), and with no team home.
 #               Never prints a memory's text.
 # shellcheck shell=bash
+# shellcheck disable=SC2154 # err and first_error, the doctor's
 
-# One jq per index: its lines, its characters, the lines a session loads and how full it is.
-memory_lines=200 memory_chars=25000
 memory_commas='def commas: tostring | until(test("^[0-9]{4}") | not; sub("(?<a>[0-9])(?<b>[0-9]{3})(?<c>(,|$))"; "\(.a),\(.b)\(.c)"));'
-memory_reasons=() memory_over=() memory_unread=() memory_count=0 memory_fullest=''
+memory_cli_fix="build the team binary (team-doctor's teamd line), then run team-doctor again"
 if [[ -z $TEAM_HOME || ! -d $TEAM_HOME ]]; then
   report "memory index" WARN "no team home to read the memory indexes from (the team home line)" \
     "the team home line's fix, then run team-doctor again"
+elif ! memory_cli=$(team_cli_path 2>"$err"); then
+  report "memory index" WARN "team memory check cannot run: $(first_error)" "$memory_cli_fix"
 else
-  memory_chars_text=$(jq -nr --argjson chars "$memory_chars" "$memory_commas"' $chars | commas')
-  for memory_index in "$TEAM_HOME"/memory/*/MEMORY.md; do
-    [[ -f $memory_index ]] || continue
-    memory_path=${memory_index#"$TEAM_HOME"/}
-    memory_project=${memory_path#memory/} memory_project=${memory_project%/MEMORY.md}
-    if [[ ! -r $memory_index ]] || ! memory_view=$(jq -Rsr --argjson lines "$memory_lines" --argjson chars "$memory_chars" '
-      def units: [explode[] | if . > 65535 then 2 else 1 end] | add // 0;
-      '"$memory_commas"'
-      trim | split("\n") as $all
-      | ($all | length) as $n
-      # Where each of the first $lines lines ends, its newline there: a line loads when it ends
-      # within $chars.
-      | ([foreach ($all[:$lines][] | units) as $u (-1; . + 1 + $u)] | map(select(. <= $chars)) | length) as $kept
-      | (if $n == 0 then 0 else ($all | map(units) | add) + $n - 1 end) as $size
-      | (if $n > $lines or $size > $chars then "over" else "fits" end), $kept,
-        ([$n / $lines, $size / $chars] | max),
-        "\($n) \(if $n == 1 then "line" else "lines" end) and \($size | commas) characters"' "$memory_index" 2>/dev/null); then
-      memory_unread+=("$memory_path")
-      continue
-    fi
-    { read -r memory_verdict && read -r memory_kept && read -r memory_fill && read -r memory_counts; } <<<"$memory_view"
-    memory_count=$((memory_count + 1))
-    if [[ $memory_verdict == over ]]; then
-      memory_cap="past it too"
-      ((${#memory_reasons[@]})) || memory_cap="past Claude Code's load cap of $memory_lines lines or $memory_chars_text characters"
-      if ((memory_kept == 0)); then
-        memory_load="part of line 1 and the cut falls inside it"
-      elif ((memory_kept == 1)); then
-        memory_load="line 1 and the cut falls at line 2"
-      else
-        memory_load="lines 1 to $memory_kept and the cut falls at line $((memory_kept + 1))"
-      fi
-      memory_reasons+=("$memory_project's MEMORY.md is $memory_counts, $memory_cap, so its sessions load $memory_load")
-      memory_over+=("$memory_path")
-    elif [[ -z $memory_fullest ]] || jq -ne --argjson a "$memory_fill" --argjson b "$memory_fullest_fill" '$a > $b' >/dev/null; then
-      memory_fullest=$memory_project memory_fullest_counts=$memory_counts memory_fullest_fill=$memory_fill
-    fi
-  done
-  if ((${#memory_reasons[@]} + ${#memory_unread[@]})); then
-    memory_fix_texts=()
-    if ((${#memory_over[@]})); then
-      memory_over_list=$(printf '%s and ' "${memory_over[@]}")
-      memory_fix_texts+=("condense each line of ${memory_over_list% and } to its hook, one line per memory, so every memory loads")
-    fi
+  memory_status=0
+  memory_answer=$(TEAM_HOME=$TEAM_HOME TEAM_LIB=$TEAM_LIB "$memory_cli" memory check --json 2>"$err" </dev/null) || memory_status=$?
+  if ((memory_status > 1)) || ! jq -e '(.limits | type == "object") and (.projects | type == "array")' <<<"$memory_answer" >/dev/null 2>&1; then
+    memory_why=$(first_error)
+    [[ -n $memory_why ]] || memory_why="it exited $memory_status with no answer"
+    report "memory index" WARN "team memory check did not answer: $memory_why" "$memory_cli_fix"
+  else
+    memory_view=$(jq -c "$memory_commas"'
+      def uniq: reduce .[] as $x ([]; if index([$x]) then . else . + [$x] end);
+      def noun($n; $word): "\($n | commas) \($word)\(if $n == 1 then "" else "s" end)";
+      def counts: "\(noun(.lines; "line")) and \(.characters | commas) characters";
+      def names: if length <= 3 then join(", ") else "\(.[:3] | join(", ")) and \(length - 3) more" end;
+      def move($p): "move its lines into topic notes with team memory regroup \($p) --print-map, then --map";
+      .limits as $l
+      | ("past Claude Code'\''s load cap of \($l.lines | commas) lines or \($l.characters | commas) characters") as $cap
+      | [.projects[] | . as $p | ($p.unread) as $unread | $p.index as $i
+         | (if $i == null then empty
+            elif $i.past_cap then
+              {cap: true, fix: move($p.project),
+               reason: "\($p.project)'\''s MEMORY.md is \($i | counts), @CAP@, so its sessions load \(if $i.kept == 0 then "part of line 1 and the cut falls inside it" elif $i.kept == 1 then "line 1 and the cut falls at line 2" else "lines 1 to \($i.kept) and the cut falls at line \($i.kept + 1)" end)"}
+            elif $i.past_headroom then
+              {fix: move($p.project),
+               reason: "\($p.project)'\''s MEMORY.md is \($i | counts), past the headroom of \($l.headroom_lines | commas) lines or \($l.headroom_characters | commas) characters"}
+            else empty end),
+           (if $i == null then empty else $p.unreachable - $unread | select(length > 0)
+              | {reason: "\($p.project) has \(noun(length; "memory file")) no index line reaches: \(names)",
+                 fix: "list each in a topic note or MEMORY.md with team memory regroup \($p.project)"} end),
+           ($p.missing[] | {reason: "\($p.project)'\''s \(.file) links \(.link), which is missing", fix: "remove the line or restore the file"}),
+           ($p.broken[] | {reason: "\($p.project)'\''s \(.file) line \(.line) is an index line with no whole link",
+                           fix: "rebuild it with team memory regroup \($p.project) --print-map, then --map"}),
+           ($p.large[] | {reason: "\($p.project)'\''s \(.file) is \(.bytes | commas) bytes, past the \($l.note_bytes | commas) bytes Claude Code'\''s recall shows",
+                          fix: "split it into two topics with team memory regroup \($p.project)"})
+        ] as $findings
+      | (reduce $findings[] as $f ({seen: false, out: []};
+          . as $s
+          | if $f.cap then .out += [$f | .reason |= sub("@CAP@"; if $s.seen then "past it too" else $cap end)] | .seen = true
+            else .out += [$f] end) | .out) as $words
+      | [.projects[] | select(.index != null)
+         | {project, counts: (.index | counts), fill: ([.index.lines / $l.lines, .index.characters / $l.characters] | max)}] as $indexes
+      | {reasons: [$words[].reason], fixes: ([$words[].fix] | uniq),
+         unread: [.projects[] | . as $p | $p.unread[] | "memory/\($p.project)/\(.)"],
+         count: (.projects | length),
+         fullest: (reduce $indexes[] as $x (null; if . == null or $x.fill > .fill then $x else . end)),
+         lines: ($l.lines | commas), characters: ($l.characters | commas)}
+    ' <<<"$memory_answer")
+    mapfile -t memory_reasons < <(jq -r '.reasons[]' <<<"$memory_view")
+    mapfile -t memory_fix_texts < <(jq -r '.fixes[]' <<<"$memory_view")
+    mapfile -t memory_unread < <(jq -r '.unread[]' <<<"$memory_view")
     if ((${#memory_unread[@]})); then
       memory_unread_list=$(printf '%s and ' "${memory_unread[@]}")
       memory_reasons+=("${memory_unread_list% and } cannot be read")
       memory_fix_texts+=("make ${memory_unread_list% and } readable, then run team-doctor again")
     fi
-    memory_reason=$(printf '%s; ' "${memory_reasons[@]}")
-    memory_fix=$(printf '%s; ' "${memory_fix_texts[@]}")
-    report "memory index" WARN "${memory_reason%; }" "${memory_fix%; }"
-  elif ((memory_count == 0)); then
-    report "memory index" PASS "the team home has no memory/*/MEMORY.md, so no index to load"
-  else
-    memory_indexes="$memory_count memory indexes, each within"
-    memory_named="; the fullest, $memory_fullest's, is $memory_fullest_counts"
-    ((memory_count > 1)) || memory_indexes="1 memory index, within" memory_named="; $memory_fullest's is $memory_fullest_counts"
-    report "memory index" PASS "$memory_indexes Claude Code's load cap of $memory_lines lines and $memory_chars_text characters$memory_named"
+    if ((${#memory_reasons[@]})); then
+      memory_reason=$(printf '%s; ' "${memory_reasons[@]}")
+      memory_fix=$(printf '%s; ' "${memory_fix_texts[@]}")
+      report "memory index" WARN "${memory_reason%; }" "${memory_fix%; }"
+    elif [[ $(jq -r '.count' <<<"$memory_view") == 0 ]]; then
+      report "memory index" PASS "the team home has no memory/*/MEMORY.md, so no index to load"
+    else
+      memory_count=$(jq -r '.count' <<<"$memory_view")
+      memory_fullest=$(jq -r '.fullest.project' <<<"$memory_view")
+      memory_counts=$(jq -r '.fullest.counts' <<<"$memory_view")
+      memory_cap=$(jq -r '"load cap of \(.lines) lines and \(.characters) characters"' <<<"$memory_view")
+      if ((memory_count > 1)); then
+        report "memory index" PASS "$memory_count memory indexes, each within Claude Code's $memory_cap; the fullest, $memory_fullest's, is $memory_counts"
+      else
+        report "memory index" PASS "1 memory index, within Claude Code's $memory_cap; $memory_fullest's is $memory_counts"
+      fi
+    fi
   fi
 fi

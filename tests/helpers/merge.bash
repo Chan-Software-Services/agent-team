@@ -7,9 +7,8 @@
 # message 1562661774950400000 in T14's thread 1563 on the stub Discord (approved_by), the stub gh
 # (stub_gh) answering from $GH_DIR, the bot-token Discord calls' curl stub (stub_discord,
 # inbox_discord), the stub Discord (discord_stub) that team post's door posts to and team word read
-# reads from, and T14 open
-# with its thread, its pr event and its merge-approved (open_task). Each helper below says what it
-# sets or checks.
+# reads from, and T14 open with its thread, its pr event and its merge-approved (open_task). Each
+# helper below says what it sets or checks.
 # shellcheck shell=bash
 
 setup() {
@@ -56,8 +55,8 @@ event() {
   ledger_line --arg t "$1" --arg e "$2" "{ts: \"2026-10-22T02:00:00Z\", task: \$t, event: \$e} + (${3:-{\}})"
 }
 
-# T14 of proj with its thread 1563, PR #5 at the head and Daniel's word in message 1562661774950400000,
-# sent at 03:00, an hour after the pr event.
+# T14 of proj with its thread 1563, PR #5 at the head and Daniel's word in message
+# 1562661774950400000, sent at 03:00, an hour after the pr event.
 open_task() {
   event T14 opened '{project: "proj", path: "feature", type: "feat", title: "The tooling",
     branch: "feat/T14-tooling", base: "dev", base_sha: "0123456", worktree: "/w/1"}'
@@ -95,6 +94,20 @@ green_pr() {
   files src/tooling.py src/tooling_test.py
 }
 
+# The primary checkout the circuit breaker reads on the team's own project, unless the case made
+# one:
+# $primary on dev, with the task's branch and one commit of it on origin.
+proj_checkout() {
+  [[ ! -d $HOME/projects/proj ]] || return 0
+  primary=$(make_repo proj dev)
+  git -C "${primary:?}" checkout -q -b feat/T14-tooling
+  echo tooling >"${primary:?}/tool.py"
+  git -C "${primary:?}" add tool.py
+  git -C "${primary:?}" commit -q -m "feat: the tooling"
+  git -C "${primary:?}" push -q origin feat/T14-tooling
+  git -C "${primary:?}" checkout -q dev
+}
+
 # PR #5's changed files as GitHub lists them, one page, and its changed-file count to match:
 # files <path>... (<old>=><new> is a rename)
 files() {
@@ -122,7 +135,8 @@ checks() {
 # ruleset <id> from ruleset-<id>.json, which pinned and with_queue write; the GraphQL read of the
 # PR's queue entry from entry.json, which with_queue and in_queue write, after running entry.sh
 # when a test wrote one; a dequeue is kept in $GH_DIR/dequeues, its last argument, and fails with
-# dequeue.error's text when a test wrote one). pr merge marks the PR merged (or runs merge.sh when
+# dequeue.error's text when a test wrote one). pr edit keeps the body it was given (or fails with
+# edit.error's text when a test wrote one). pr merge marks the PR merged (or runs merge.sh when
 # a test wrote one); anything unplanned fails.
 stub_gh() {
   stub_script gh <<'EOF'
@@ -147,6 +161,10 @@ case "$*" in
   "api graphql "*)
     if [[ -f $GH_DIR/entry.sh ]]; then source "$GH_DIR/entry.sh"; fi
     cat "$GH_DIR/entry.json" ;;
+  "pr edit 5 --repo owner/proj --body-file "*)
+    if [[ -f $GH_DIR/edit.error ]]; then echo "gh: $(<"$GH_DIR/edit.error")" >&2; exit 1; fi
+    jq --rawfile body "${*: -1}" '.body = $body' "$GH_DIR/pr.json" >"$GH_DIR/pr.next"
+    mv "$GH_DIR/pr.next" "$GH_DIR/pr.json" ;;
   "pr merge 5 --repo owner/proj "*)
     if [[ -f $GH_DIR/merge.sh ]]; then source "$GH_DIR/merge.sh"; exit; fi
     jq --arg m "$MERGE_SHA" '.state = "MERGED" | .mergeCommit = {oid: $m}' "$GH_DIR/pr.json" >"$GH_DIR/pr.next"
@@ -158,8 +176,8 @@ EOF
 }
 
 # The fake Discord API of the bot-token calls: team-merge's read of #coordinator's guild goes to the
-# fake Discord of helpers/inbox, and any other fails as curl -f does on a 404. team post's go through the door to the stub Discord
-# (posted says what it took), as team word read's reads do.
+# fake Discord of helpers/inbox, and any other fails as curl -f does on a 404. team post's go
+# through the door to the stub Discord (posted says what it took), as team word read's reads do.
 stub_discord() {
   stub_script curl <<'EOF'
 [[ ! -f $STUB_FIXTURES/inbox.sh ]] || source "$STUB_FIXTURES/inbox.sh"
@@ -212,17 +230,23 @@ approved_by() {
 }
 
 # Run team-merge expecting a refusal: exit 1, stderr naming every reason given, gh pr merge never
-# called and nothing appended to the ledger.
-# shellcheck disable=SC2154 # bats' run sets output and stderr
+# called and nothing appended to the ledger but what a refusal of the default word or of a carried
+# word logs (ledger_but_refusals), whose merge-word-refused lines it keeps in $refusals and takes
+# out.
+# shellcheck disable=SC2154,SC2034 # bats' run sets output and stderr; the tests read refusals
 refused() {
   local before reason
-  before=$(cat "$TEAM_HOME/ledger.jsonl")
+  before=$(ledger_but_refusals)
   run_bin -1 --separate-stderr team-merge T14
   assert_equal "$output" ""
   assert_contains "$stderr" "team-merge: T14 cannot merge PR #5, so nothing changed:"
   for reason in "$@"; do assert_contains "$stderr" "  $reason"; done
   no_merge_call
-  assert_equal "$(cat "$TEAM_HOME/ledger.jsonl")" "$before"
+  assert_equal "$(ledger_but_refusals)" "$before"
+  # The refusals this run logged, kept in $refusals, and dropped, so a refusal that follows on the
+  # same head is as the first was (the ledger shows a standing refusal as a reason of its own).
+  refusals=$(word_refusals)
+  jq -c 'select(.event != "merge-word-refused")' "$TEAM_HOME/ledger.jsonl" >"$TEAM_HOME/l" && mv "$TEAM_HOME/l" "$TEAM_HOME/ledger.jsonl"
 }
 
 no_merge_call() {
@@ -269,6 +293,7 @@ SH
 # change of the merge's own, evil.txt) or "own" (a commit of the branch's own). The ledger's pr
 # event and Daniel's word name A, the PR's head is the branch's tip, and $approved is A, $own the
 # first commit of its own after A.
+# shellcheck disable=SC2120 # the test files pass the steps
 moved_head() {
   local primary step n=0
   primary=$(make_repo proj dev)
@@ -330,6 +355,81 @@ caught_up() {
 # A review of PR #5 at <head> with <verdict>, logged now: review <head> <verdict>
 review() {
   event T14 review "{verdict: \"$2\", head: \"$1\"}"
+}
+
+# A commit of the branch's own writing <line> (fix) to <file>, pushed, the PR's head from then on,
+# PR #5 green on it behind the reviewer App's check, listing a.txt and <file>, $own the first such
+# commit: own_commit <file> [<line>]
+own_commit() {
+  local primary=$HOME/projects/proj
+  git -C "${primary:?}" checkout -q feat/T14-tooling
+  mkdir -p "$(dirname "$primary/$1")"
+  echo "${2:-fix}" >>"$primary/$1"
+  git -C "${primary:?}" add "$1"
+  git -C "${primary:?}" commit -q -m "fix: after the ask"
+  local tip
+  tip=$(git -C "${primary:?}" rev-parse HEAD)
+  own=${own:-$tip}
+  git -C "${primary:?}" push -q origin feat/T14-tooling
+  git -C "${primary:?}" checkout -q dev
+  pr_head "$tip" a.txt "$1"
+}
+
+# <sha> is PR #5's head from then on, the PR green on it behind the reviewer App's check, listing
+# <path>...: pr_head <sha> <path>...
+pr_head() {
+  head=$1
+  shift
+  green_pr
+  files "$@"
+  app_runs "$(app_run 4242 success)"
+  pinned 123456 everyone
+}
+
+# T14's PR of agent-team (by name) with the reviewer App on, Daniel's word on the head A, which a
+# review passed clean, then a commit of the branch's own writing <file> (src/fix.py), not yet
+# reviewed: worded_fix [<file>]
+worded_fix() {
+  moved_head
+  as_project agent-team
+  app_on
+  passed "$approved"
+  own_commit "${1:-src/fix.py}"
+}
+
+# worded_fix, the fix's review passed clean: carry_case [<file>]
+carry_case() {
+  worded_fix "$@"
+  passed
+}
+
+# A review of <head> with <verdict>, its findings counted and no guarded area, and <jq object> of
+# fields in place of those: reviewed <head> <verdict> [<jq object>]
+reviewed() {
+  event T14 review "{verdict: \"$2\", head: \"$1\",
+    findings: {blocking: 0, correctness: 0, security: 0, \"real-data\": 0, \"note-change\": 0, \"note-before\": 0}, guarded: []} + (${3:-{\}})"
+}
+
+# team-merge refuses the carry, naming each <reason> and then the commit of the branch's own, and
+# logs the refusal of the carried word: carry_refused <reason>...
+carry_refused() {
+  refused "$@" "the head moved past Daniel's word with ${own:0:7}: ask again"
+  assert_equal "$(jq -r .word <<<"$refusals")" carried
+}
+
+# Drop the reviews the ledger holds: unreviewed
+unreviewed() {
+  jq -c 'select(.event != "review")' "$TEAM_HOME/ledger.jsonl" >"$TEAM_HOME/l" && mv "$TEAM_HOME/l" "$TEAM_HOME/ledger.jsonl"
+}
+
+# <sha> is the head Daniel's word names, $approved, from then on, with no commit of the branch's own
+# past it yet: word_names <sha>
+word_names() { approved=$1 own=''; }
+
+# Daniel's word on A, logged after what the ledger holds: word_again
+word_again() {
+  jq -c 'select(.event != "merge-approved")' "$TEAM_HOME/ledger.jsonl" >"$TEAM_HOME/l" && mv "$TEAM_HOME/l" "$TEAM_HOME/ledger.jsonl"
+  event T14 merge-approved "{url: \"https://github.com/owner/proj/pull/5\", message: \"1562661774950400000\", head: \"$approved\"}"
 }
 
 # The worktrees of proj's primary checkout, one path per line.
@@ -403,16 +503,17 @@ SH
 # shared, as a team-merge does from its start, or exclusive, as one does while it follows, until
 # the test kills it (release_merge_lock); prints its pid once the lock is held.
 hold_code_lock() {
-  local lock=$HOME/.local/state/agent-team/merge/code-follow.lock pid
+  local lock=$HOME/.local/state/agent-team/merge/code-follow.lock pid tries=0
   mkdir -p "${lock%/*}"
   rm -f "$lock.held"
   # shellcheck disable=SC2016
   bash -c 'exec 9>>"$1" && flock "$2" -n 9 && : >"$1.held" && exec sleep 600' _ "$lock" "$1" >/dev/null 2>&1 3>&- &
   pid=$!
-  while [[ ! -e $lock.held ]]; do
+  until [[ -e $lock.held ]] || ((++tries > 600)); do
     kill -0 "$pid" 2>/dev/null || return 1
     sleep 0.05
   done
+  [[ -e $lock.held ]] || { echo "hold_code_lock: $lock.held never appeared" >&2; return 1; }
   echo "$pid"
 }
 
@@ -511,15 +612,38 @@ plan_approved() {
       + if $scope == null then {} else {scope: $scope} end'
 }
 
-# A passing review of <head> (the PR's by default), its findings counted, logged now: passed [<head>]
+# A passing review of <head> (the PR's by default), its findings counted, logged now: passed
+# [<head>]
 passed() {
   event T14 review "{verdict: \"pass\", head: \"${1:-$head}\",
     findings: {blocking: 0, correctness: 0, security: 0, \"real-data\": 0, \"note-change\": 0, \"note-before\": 0}, guarded: []}"
 }
 
-# The line a refusal on the default word ends with.
+# The line a refusal on the default word ends with: ask_per_head [<kind>], kind logged (the default,
+# a refusal only team-merge could see, which it logged as merge-word-refused), ledger (a reason the
+# ledger shows, which every reader already asks for), holds (a --holds run, which logs nothing),
+# unlogged (the append failed) or untold (every reason of the default word cannot be told now).
 ask_per_head() {
-  echo "(Daniel's default word does not hold: ask them for the per-head word on the head ${head:0:7} with team ask, naming https://github.com/owner/proj/pull/5)"
+  case ${1:-logged} in
+    logged) echo "(Daniel's default word does not hold: the refusal is logged, so https://github.com/owner/proj/pull/5 at ${head:0:7} joins the waiting list, which asks Daniel for the per-head word; ask nothing in the thread)" ;;
+    ledger) echo "(Daniel's default word does not hold: the ledger says so, so https://github.com/owner/proj/pull/5 at ${head:0:7} is on the waiting list, which asks Daniel for the per-head word; ask nothing in the thread)" ;;
+    holds) echo "(Daniel's default word does not hold: a run without --holds logs the refusal, so https://github.com/owner/proj/pull/5 at ${head:0:7} joins the waiting list, which asks Daniel for the per-head word; ask nothing in the thread)" ;;
+    unlogged) echo "(Daniel's default word does not hold, and its refusal was not logged (" ;;
+    untold) echo "(whether Daniel's default word holds cannot be told now: run team-merge T14 again once it can; ask nothing)" ;;
+  esac
+}
+
+# The refusals team-merge logged, as merge-word-refused lines without their ts, one per line:
+# word_refusals
+word_refusals() {
+  jq -c 'select(.event == "merge-word-refused") | del(.ts, .v, .prev)' "$TEAM_HOME/ledger.jsonl"
+}
+
+# The ledger without the lines a refusal of the default word or of a carried word logs
+# (merge-word-refused, and merge-delegation-withdrawn with a reason, which only team-merge writes):
+# the lines a refusal leaves no other trace in.
+ledger_but_refusals() {
+  jq -c 'select(.event != "merge-word-refused" and (.event != "merge-delegation-withdrawn" or .reason == null))' "$TEAM_HOME/ledger.jsonl"
 }
 
 # The post after a default merge on the plan <on> ("the coordinator approved at <ts>", or for
@@ -635,7 +759,8 @@ pinned() {
   mv "$gh_dir/branch.next" "$gh_dir/branch.json"
 }
 
-# dev with no classic protection, as the branches API answers a branch only rulesets cover: unprotected
+# dev with no classic protection, as the branches API answers a branch only rulesets cover:
+# unprotected
 unprotected() {
   echo '{"name": "dev", "protected": true, "protection": {"enabled": false,
     "required_status_checks": {"enforcement_level": "off", "contexts": [], "checks": []}}}' >"$gh_dir/branch.json"

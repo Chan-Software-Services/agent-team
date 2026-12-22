@@ -97,7 +97,7 @@ reasons! {
         InvalidItemId(String) as (id) => "invalid_item_id", Refused, |formatter| {
             write!(
                 formatter,
-                "'{id}' is not an item id, which looks like request/<task>/<ask id>/<asked's time>, request/<task or team>/<6 hex>, request/pr/<PR url>, request/interview/<task>/<conversation>, request/topic/<task>/<conversation>, request/walk/<task>/<walk's start>, any of the last four followed by /<time it opened again>, notice/<source> or notice/<source>/<key>"
+                "'{id}' is not an item id, which looks like request/<task>/<ask id>/<asked's time>, request/<task or team>/<6 hex>, request/pr/<PR url>, request/interview/<task>/<conversation>, request/topic/<task>/<conversation>, request/walk/<task>/<walk's start>, any of the last four followed by /<time it opened again>, notice/<source>, notice/<source>/<key> or todo/<day and time>-<6 hex>"
             )
         };
         InvalidWordId(String) as (id) => "invalid_word_id", Refused, |formatter| {

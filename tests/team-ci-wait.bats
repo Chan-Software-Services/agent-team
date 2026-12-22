@@ -1,6 +1,6 @@
 #!/usr/bin/env bats
-# team-ci-wait: a wait on a PR's GitHub checks, or with --run on one workflow run's jobs, that always
-# ends, whatever GitHub shows.
+# team-ci-wait: a wait on a PR's GitHub checks, or with --run on one workflow run's jobs, that
+# always ends, whatever GitHub shows.
 
 load helpers/common
 load helpers/github-api
@@ -28,12 +28,12 @@ setup() {
   answer 0 branch '{"protected": false}'
 }
 
-# answer <look> <what> <answer>: from look <look> on, gh answers <what> (view, checks, runs, running,
-# run-<run id>, jobs-<run id>, job-<job id>, log-<job id> (the job's log, its text),
-# files (the PR's changed paths, one per line, as gh api --jq prints them) or compare) with
-# <answer>: JSON (for log-<job id> and files, text), "fail" (gh cannot reach GitHub),
-# "limited:<refusal>" (a refusal for the limit, github_limited's arguments: "limited:primary",
-# "limited:retry-after 60") or, for checks, "none" (no check run and no status).
+# answer <look> <what> <answer>: from look <look> on, gh answers <what> (view, checks, runs,
+# running, run-<run id>, jobs-<run id>, job-<job id>, log-<job id> (the job's log, its text), files
+# (the PR's changed paths, one per line, as gh api --jq prints them) or compare) with <answer>: JSON
+# (for log-<job id> and files, text), "fail" (gh cannot reach GitHub), "limited:<refusal>" (a
+# refusal for the limit, github_limited's arguments: "limited:primary", "limited:retry-after 60")
+# or, for checks, "none" (no check run and no status).
 answer() {
   printf '%s\n' "$3" >"$GH_DIR/$2.$1"
 }
@@ -71,7 +71,8 @@ checks() {
   answer "$look" checks "$(jq -cs . <<<"$*")"
 }
 
-# workflow_run <look> <run id> <status> [<conclusion>]: the workflow run as gh api shows it, from <look> on.
+# workflow_run <look> <run id> <status> [<conclusion>]: the workflow run as gh api shows it, from
+# <look> on.
 workflow_run() {
   answer "$1" "run-$2" "$(jq -cn --argjson id "$2" --arg status "$3" --arg conclusion "${4:-}" '{id: $id,
     status: $status, conclusion: (if $conclusion == "" then null else $conclusion end),
@@ -312,7 +313,8 @@ both() {
   [[ $output != *"still"* ]]
 }
 
-# During a re-run's first seconds, or a push's, gh pr checks may list only another workflow's checks.
+# During a re-run's first seconds, or a push's, gh pr checks may list only another workflow's
+# checks.
 @test "a workflow run still open on the head holds the wait past checks that all passed" {
   checks 0 "$(check zizmor-online SUCCESS 7002)"
   head_runs 0 7001:CI:queued 7002:Zizmor:completed
@@ -808,6 +810,18 @@ team-ci-wait: every check passed on 9f8e7d6: test passed"
   assert_equal "$status" 75
   assert_equal "$output" "team-ci-wait: GitHub is unreachable (since $(date -d 2026-10-22T13:05:00Z +%H:%M)); the team is holding: commit locally, write handoff.md, report paused offline (a topic sends T<n> PAUSED offline), and wait."
   assert_equal "$(stub_calls gh)" ""
+}
+
+@test "the hold's time is Daniel's wall time, and the UTC time with UTC after it when zone.json is bad" {
+  mkdir -p "$HOME/.local/state/agent-team"
+  echo '{"since": "2026-10-22T13:05:00Z", "posted": true}' >"$HOME/.local/state/agent-team/offline"
+  printf '{"zone": "Pacific/Kiritimati"}\n' >"$TEAM_HOME/zone.json"
+  run_bin team-ci-wait "$url"
+  assert_equal "$status" 75
+  assert_equal "$output" "team-ci-wait: GitHub is unreachable (since 03:05); the team is holding: commit locally, write handoff.md, report paused offline (a topic sends T<n> PAUSED offline), and wait."
+  printf 'not json\n' >"$TEAM_HOME/zone.json"
+  run_bin team-ci-wait "$url"
+  assert_equal "$output" "team-ci-wait: GitHub is unreachable (since 13:05 UTC); the team is holding: commit locally, write handoff.md, report paused offline (a topic sends T<n> PAUSED offline), and wait."
 }
 
 @test "a hold that starts during the wait ends it at the next look" {
@@ -1441,7 +1455,8 @@ team-ci-wait: the checks on a1b2c3d did not pass:
   answer 0 files scripts/chromium-packages.sh
   run_bin team-ci-wait "$url"
   assert_contains "$output" "the PR's: e2e shard 4/10 failed"
-  # Or a local action kept outside .github/, named by its directory, whose action.yml the PR changes.
+  # Or a local action kept outside .github/, named by its directory, whose action.yml the PR
+  # changes.
   echo 0 >"$GH_DIR/look"
   apt_mirror "$(apt_log 's|##\[group\]Run \./\.github/actions/e2e-stack|##[group]Run ./ci/actions/install-deps|')"
   answer 0 files ci/actions/install-deps/action.yml
@@ -1503,6 +1518,67 @@ team-ci-wait: the checks on a1b2c3d did not pass:
   assert_equal "$status" 1
   assert_contains "$output" "the PR's: e2e shard 4/10 failed"
   # No file of the PR is read when no log showed apt's failure.
+  if grep -F 'pulls/217/files' "$GH_DIR/calls"; then return 1; fi
+}
+
+# advisory_fetch <log>: check rust failed in run 7001's job 71, a rust job of agent-team's CI of
+# 2026-12-16 (tests/fixtures/ci-wait/advisory-fetch-job.json), its first failing step "Check what
+# the change reaches", and GitHub gives its log as <log> (a file).
+advisory_fetch() {
+  checks 0 "$(check rust FAILURE 7001 71)"
+  answer 0 job-71 "$(cat "$BATS_TEST_DIRNAME/fixtures/ci-wait/advisory-fetch-job.json")"
+  answer 0 log-71 "$(cat "${1:-$BATS_TEST_DIRNAME/fixtures/ci-wait/advisory-fetch.log}")"
+}
+
+@test "a step whose cargo-deny could not fetch the advisory database in every try is infrastructure, when the PR touches neither .github/, deny.toml nor tests/run" {
+  advisory_fetch
+  answer 0 files $'crates/team-core/src/lib.rs\nREADME.md'
+  both "$url"
+  assert_equal "$text_status" 1
+  assert_equal "$text_output" "team-ci-wait: waiting on the checks of owner/proj#217 at a1b2c3d
+team-ci-wait: the checks on a1b2c3d did not pass:
+  infrastructure: rust failed in setup, at its step \"Check what the change reaches\", where cargo-deny could not fetch the advisory database (https://github.com/owner/proj/actions/runs/7001/job/71); rerun it with gh run rerun 7001 --job 71 --repo owner/proj, then run team-ci-wait again"
+  assert_equal "$(jq -c '.failures[] | [.name, .class, .kind, .step, .rerun]' <<<"$output")" \
+    '["rust","infrastructure","setup","Check what the change reaches","gh run rerun 7001 --job 71 --repo owner/proj"]'
+  assert_equal "$(grep -c -F 'actions/jobs/71/logs' "$GH_DIR/calls")" 2
+  assert_equal "$(grep -c -F 'pulls/217/files' "$GH_DIR/calls")" 2
+}
+
+@test "the advisory database's fetch failure stays the PR's when the PR touches .github/, deny.toml or tests/run, or its files cannot be read" {
+  local files
+  for files in $'src/lib.rs\n.github/workflows/ci.yml' $'src/lib.rs\ndeny.toml' $'src/lib.rs\ntests/run' fail; do
+    echo 0 >"$GH_DIR/look"
+    advisory_fetch
+    answer 0 files "$files"
+    run_bin team-ci-wait "$url"
+    assert_equal "$status" 1
+    assert_equal "$output" "team-ci-wait: waiting on the checks of owner/proj#217 at a1b2c3d
+team-ci-wait: the checks on a1b2c3d did not pass:
+  the PR's: rust failed: https://github.com/owner/proj/actions/runs/7001/job/71"
+  done
+}
+
+@test "a failure of the advisories check stays the PR's, and so does a fetch failure that never reached the last try" {
+  local log
+  # A real advisory: the check reads the database and refuses a crate, with no fetch failing.
+  log=$BATS_TEST_TMPDIR/advisory.log
+  sed -e '/RustSec\/advisory-db with cli/,/trying again/d' -e '/^2026-12-16T15:44:55/d' \
+    -e 's|^\(2026-12-16T15:44:56\.3296459Z \)rust: infrastructure: .*|\1error[vulnerability]: RUSTSEC-2099-0001\n\1rust: cargo-deny --locked --config deny.toml check failed|' \
+    "$BATS_TEST_DIRNAME/fixtures/ci-wait/advisory-fetch.log" >"$log"
+  advisory_fetch "$log"
+  answer 0 files src/lib.rs
+  run_bin team-ci-wait "$url"
+  assert_equal "$status" 1
+  assert_contains "$output" "the PR's: rust failed"
+  # The marker line is not the step's last words: another command's output follows it.
+  echo 0 >"$GH_DIR/look"
+  sed 's|^\(2026-12-16T15:44:56\.3301180Z \)tests/run rust: 5m 46s|\1tests/run rust: 5m 46s\n\1one\n\1two\n\1three|' \
+    "$BATS_TEST_DIRNAME/fixtures/ci-wait/advisory-fetch.log" >"$log"
+  advisory_fetch "$log"
+  answer 0 files src/lib.rs
+  run_bin team-ci-wait "$url"
+  assert_contains "$output" "the PR's: rust failed"
+  # No file of the PR is read when no log showed the marker.
   if grep -F 'pulls/217/files' "$GH_DIR/calls"; then return 1; fi
 }
 
@@ -1574,7 +1650,8 @@ team-ci-wait: the checks on a1b2c3d did not pass:
   head_runs 0 7001:CI:queued
   run_bin team-ci-wait "$url"
   assert_equal "$status" 1
-  # With only queued things pending it looks every 60 s, so its 20 minutes are 20 looks past the first.
+  # With only queued things pending it looks every 60 s, so its 20 minutes are 20 looks past the
+  # first.
   assert_equal "$(ended_at)" 20
   assert_equal "$output" "team-ci-wait: waiting on the checks of owner/proj#217 at a1b2c3d
 team-ci-wait: the checks on a1b2c3d did not pass:
@@ -2390,7 +2467,8 @@ team-ci-wait: the checks on a1b2c3d did not pass:
   running 20 0
   TEAM_CI_WAIT_QUEUED_SECONDS=300 run_bin team-ci-wait "$url"
   assert_equal "$status" 1
-  # 20 looks held, then 5 minutes of looks counted, at 60 s a look while only queued things are pending.
+  # 20 looks held, then 5 minutes of looks counted, at 60 s a look while only queued things are
+  # pending.
   assert_equal "$(ended_at)" 24
   assert_contains "$output" "
   infrastructure: smoke-shards (1) is still queued after 5 minutes of looks: no runner took it"
@@ -2578,7 +2656,8 @@ team-ci-wait: the checks on a1b2c3d did not pass:
   assert_equal "$(ended_at)" 0
   assert_equal "$text_output" "team-ci-wait: the run 7001 is of 9999999, not a1b2c3d"
   assert_equal "$(jq -c '[.outcome, .head, .failures]' <<<"$output")" "[\"other-head\",\"$other\",[]]"
-  # A look that cannot read the run is no look at its head: the wait goes on to the first readable one.
+  # A look that cannot read the run is no look at its head: the wait goes on to the first readable
+  # one.
   answer 0 run-7001 fail
   the_run 2 in_progress "" "$other"
   echo 0 >"$GH_DIR/look"
@@ -2696,7 +2775,8 @@ team-ci-wait: the checks on a1b2c3d did not pass:
   # Its jobs were read once, at the first look that saw them, and kept for the end.
   assert_equal "$(grep -c -x 'api repos/owner/proj/actions/jobs/72' "$GH_DIR/calls")" 1
 
-  # A rerun's first seconds list the earlier attempt's failed job: no end until the new attempt's run completes.
+  # A rerun's first seconds list the earlier attempt's failed job: no end until the new attempt's
+  # run completes.
   answer 0 run-7001 "$(jq -c '.run_attempt = 2' "$GH_DIR/run-7001.0")"
   run_jobs 0 "$(run_job lint completed failure 70 | jq -c '.run_attempt = 1')"
   job 0 70 "GitHub Actions 1" "Set up job=success" "Run the lint=failure"
@@ -2731,8 +2811,8 @@ team-ci-wait: the checks on a1b2c3d did not pass:
   assert_equal "$(grep -c -F "api repos/owner/proj/compare/dev...$head" "$GH_DIR/calls")" 1
 }
 
-# T745's note 2: the log read comes at the first look that lists the job failed, and a log GitHub does
-# not serve yet must not class an apt fetch failure as the branch's own.
+# T745's note 2: the log read comes at the first look that lists the job failed, and a log GitHub
+# does not serve yet must not class an apt fetch failure as the branch's own.
 
 @test "--run keeps the wait past a failed job whose log is not read yet, reads it at the next look and classes it as infrastructure" {
   the_run 0 in_progress

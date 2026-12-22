@@ -28,20 +28,23 @@ every_tool_fails() {
         { echo "tool $name: $line" >&2; return 1; }
     fi
   done < <(lock_tools "$os")
-  # Nothing else fails: the doctor's own git, jq and date still work. Without op, the 1password
-  # line warns too, without docker the docker line points at its tool line, and without opencode
-  # the gate-agent line does. On macOS the confine line warns, as on any Mac.
+  # Nothing else fails: the doctor's own git, jq and date still work. Without op, the 1password line
+  # warns too, without docker the docker line points at its tool line, and without opencode the
+  # gate-agent line does, and without no-mistakes the gate daemon line warns. On macOS the confine
+  # line warns, as on any Mac.
   if [[ $version == - ]]; then
     assert_contains "$(line_of 1password)" "WARN 1password: op is not installed,"
     assert_equal "$(line_of docker)" "FAIL docker: docker is not installed; fix: the tool docker line's fix"
     assert_equal "$(line_of gate-agent)" "FAIL gate-agent: opencode is not installed, so the wrapper has nothing to run; fix: the tool opencode line's fix"
   else
-    # An opencode that is not version 2 is no gate: the wrapper refuses to start it, so the probe fails.
+    # An opencode that is not version 2 is no gate: the wrapper refuses to start it, so the probe
+    # fails.
     assert_contains "$(line_of gate-agent)" "FAIL gate-agent: config.yaml runs the gate on opencode through ~/.no-mistakes/bin/opencode-gate, but a probe of its command-guard plugin on a fake model failed: opencode never asked the probe's model for a reply (opencode exited 1, its last line: opencode-gate: opencode --version says opencode v$version, not OpenCode 2,"
   fi
   assert_equal "$(unpassed | grep -v '^.... tool ' | grep -v '^WARN 1password: op ' |
     grep -v '^FAIL docker: docker is not installed;' | grep -v '^FAIL gate-agent: opencode is not installed,' |
     grep -v '^FAIL gate-agent: config.yaml runs the gate on opencode through .*, not OpenCode 2,' |
+    grep -v '^WARN gate daemon: unknown, since no-mistakes is not installed;' |
     { [[ $os == macos ]] && grep -v '^WARN confine: this machine has no Landlock (ABI 0),' || cat; } || true)" ""
 }
 
@@ -153,7 +156,7 @@ lock_has_its_shape() {
     echo 'discord access'
     echo 'interview channel'
     echo 'assistant channel'
-    echo gate-agent
+    printf '%s\n' gate-agent 'gate daemon'
     printf '%s\n' "content scan owner's details" 'content scan conventioner' 'content scan site'
     echo records
     echo models
@@ -162,7 +165,7 @@ lock_has_its_shape() {
     echo captures
     echo 'heavy runs'
     project_checks
-    printf '%s\n' 'stack memory' clock hardware-clock lease heartbeat health 'quota model' resources tmp offline disk)
+    printf '%s\n' 'stack memory' clock hardware-clock zone lease heartbeat health 'quota model' resources tmp offline disk)
   assert_equal "$(checks)" "$expected"
   assert_equal "$(line_of os)" "PASS os: Arch Linux"
   assert_equal "$(line_of 'tool claude')" "PASS tool claude: $(lock_pin claude)"
@@ -182,7 +185,7 @@ lock_has_its_shape() {
   local state=$HOME/.fake-systemd old instance tick
   instance=$(TEAM_HOME=$state/teamd-home teamd_test_instance)
   for ((tick = 0; tick < 200; tick++)); do
-    [[ -e $instance ]] && ! flock -n "$instance" true && break
+    if [[ -e $instance ]] && ! flock -n "$instance" true; then break; fi
     pause 0.05
   done
   old=$(<"$state/agent-team-teamd.service.MainPID")
@@ -209,7 +212,7 @@ lock_has_its_shape() {
     echo 'discord access'
     echo 'interview channel'
     echo 'assistant channel'
-    echo gate-agent
+    printf '%s\n' gate-agent 'gate daemon'
     printf '%s\n' "content scan owner's details" 'content scan conventioner' 'content scan site'
     echo records
     echo models
@@ -218,7 +221,7 @@ lock_has_its_shape() {
     echo captures
     echo 'heavy runs'
     project_checks
-    printf '%s\n' 'stack memory' clock lease heartbeat health 'quota model' resources power tmp offline disk)
+    printf '%s\n' 'stack memory' clock zone lease heartbeat health 'quota model' resources power tmp offline disk)
   assert_equal "$(checks)" "$expected"
   assert_equal "$(line_of os)" "PASS os: macOS"
 }

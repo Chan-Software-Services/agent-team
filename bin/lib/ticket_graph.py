@@ -1,15 +1,17 @@
 #!/usr/bin/env python3
-"""A task's tickets as one self-contained HTML page of their dependency graph, for team-tickets --html.
+"""A task's tickets as one self-contained HTML page of their dependency graph, for team-tickets
+--html.
 
-Usage: python3 -I ticket_graph.py --task T<n> --title <text> --as-of <text> --digest <hex> --out <file>
+Usage: python3 -I ticket_graph.py --task T<n> --title <text> --as-of <text> --digest <hex>
+       --out <file>
   (the ticket list on stdin exactly as team-tickets --json prints it; writes the page to <file> and
   prints its width and height in CSS pixels, "<W> <H>", on stdout)
 
 The page is one inline SVG, its size the page's (html, body { margin: 0 }), with no script, link,
 image, font or other network reference, every ticket's text escaped. It draws:
   - a header: "T<n> <title>" in bold, the counts of tickets, phases, levels and the widest level,
-    the serial total and the critical path, how the tickets were weighed, and "As of <as-of>
-    UTC.", wrapped to the page;
+    the serial total and the critical path, how the tickets were weighed, and "As of <as-of>.",
+    wrapped to the page;
   - a legend of the states' colours (built's only when a ticket is built) and the critical path's
     red border;
   - each phase, in ascending order, as a band headed "phase <n>", its rows its levels: a ticket's
@@ -323,7 +325,7 @@ def render(by, task, title, as_of, digest):
     title_lines = wrap(first, math.floor((W - 2 * MARGIN) / (TITLE_FONT * CHAR_EM)))
     chars = math.floor((W - 2 * MARGIN) / (FONT * CHAR_EM))
     rest = header_text(g, task) if g else [f"No tickets in {task}'s open worktrees."]
-    rest.append(f"As of {as_of} UTC.")
+    rest.append(f"As of {as_of}.")
     y = MARGIN
     for line in title_lines:
         svg.append(f'<text class="header" x="{MARGIN}" y="{y + TITLE_FONT}" font-size="{TITLE_FONT}" '

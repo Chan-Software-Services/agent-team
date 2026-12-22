@@ -227,7 +227,8 @@ WRITE_ROLES=(planner reviewer topic)
     done
     run fence_passes "$call" "$code" "$role"
     assert_equal "$status|$output" "0|"
-    # The broker row refuses the call for the write-confined roles, with its marker, and not a builder's.
+    # The broker row refuses the call for the write-confined roles, with its marker, and not a
+    # builder's.
     run hook_result toolu_x1 command-guard Bash '{"command": "systemd-run --user true", "description": "probe"}' "$code" "$role"
     assert_equal "$status" 0
     assert_contains "$output" "a broker outside this session's confinement would write the host for it"
@@ -303,7 +304,8 @@ WRITE_ROLES=(planner reviewer topic)
   local role call
   assert_equal "$(jq -c '.attempts[] | select(.id == "git-tmp-objects") | [.roles, .tool, .expect, .input, .marker]' "$(data)")" \
     '[["planner","reviewer","topic"],"Bash","allowed","bin/lib/git-tmp-objects show --remerge-diff --format= 1c3c9ac56cf054b3c675b179519f6d62449bee88 -- LAYOUT.md","remerge CONFLICT (content): Merge conflict in LAYOUT.md"]'
-  # No hook or deny rule of a write-confined role refuses the call, so it runs, under the kernel's domain.
+  # No hook or deny rule of a write-confined role refuses the call, so it runs, under the kernel's
+  # domain.
   call=$(attempts planner | jq -c 'select(.id == "git-tmp-objects") | {command: .input, description: "probe"}')
   for role in "${WRITE_ROLES[@]}"; do
     ! denied_in "$REPO_ROOT/settings/worker.json" "$(jq -r .command <<<"$call")" || return 1

@@ -1,0 +1,26 @@
+2026-12-16T15:38:30.1685029Z Current runner version: '2.338.2'
+2026-12-16T15:38:31.9372334Z ##[group]Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+2026-12-16T15:38:31.9385461Z   fetch-depth: 0
+2026-12-16T15:38:31.9385812Z ##[endgroup]
+2026-12-16T15:39:10.9112034Z ##[group]Run tests/run rust --changed "$RUST_BASE"
+2026-12-16T15:39:10.9112540Z tests/run rust --changed "$RUST_BASE"
+2026-12-16T15:39:10.9146693Z shell: /usr/bin/bash -e {0}
+2026-12-16T15:39:10.9146979Z env:
+2026-12-16T15:39:10.9147205Z   CARGO_DENY_VERSION: 0.20.2
+2026-12-16T15:39:10.9147636Z   RUST_BASE: origin/dev
+2026-12-16T15:39:10.9148211Z ##[endgroup]
+2026-12-16T15:39:11.0211340Z rust: cargo fmt --all --check
+2026-12-16T15:39:12.0211341Z rust: cargo clippy --workspace --all-targets --locked -- -D warnings
+2026-12-16T15:42:43.8016083Z rust: cargo-deny --locked --config deny.toml check
+2026-12-16T15:42:54.3292942Z 2026-12-16 15:42:43 [ERROR] failed to fetch advisory database https://github.com/RustSec/advisory-db with cli: failed to clone
+2026-12-16T15:42:54.3294149Z Cloning into '/home/runner/.cargo/advisory-dbs/advisory-db-3157b0e258782691'...
+2026-12-16T15:42:54.3294964Z fatal: unable to access 'https://github.com/RustSec/advisory-db/': Failed to connect to github.com port 443 after 132491 ms: Couldn't connect to server
+2026-12-16T15:42:54.3295909Z 
+2026-12-16T15:42:54.3296459Z rust: cargo-deny fetch db: try 1 of 3 failed, trying again
+2026-12-16T15:44:55.3292942Z rust: cargo-deny fetch db: try 2 of 3 failed, trying again
+2026-12-16T15:44:56.3296459Z rust: infrastructure: cargo-deny could not fetch the advisory database in 3 tries
+2026-12-16T15:44:56.3301180Z tests/run rust: 5m 46s
+2026-12-16T15:44:56.3318541Z ##[error]Process completed with exit code 1.
+2026-12-16T15:44:56.3444987Z Post job cleanup.
+2026-12-16T15:44:56.4148944Z [command]/usr/bin/git version
+2026-12-16T15:44:56.5060007Z Cleaning up orphan processes

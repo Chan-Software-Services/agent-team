@@ -248,8 +248,9 @@ PY
 }
 
 # A Mac whose switch is on, to the doctor's copy of the wrapper, with a stand-in for its
-# sandbox-exec, since no test runs on a Mac's kernel, which does <what>: refuses the write the doctor
-# makes outside, as a Mac's kernel should; open confines nothing; unentered cannot enter a profile.
+# sandbox-exec, since no test runs on a Mac's kernel, which does <what>: refuses the write the
+# doctor makes outside, as a Mac's kernel should; open confines nothing; unentered cannot enter a
+# profile.
 # seatbelt_on refuses|open|unentered
 seatbelt_on() {
   on_macos

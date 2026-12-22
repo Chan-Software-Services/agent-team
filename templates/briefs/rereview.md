@@ -26,6 +26,10 @@ An assertion, test or check the change loosens counts as dropped too (a wider ma
 
 Name each listed dependency in `review.md` with its version; one `spec.md` does not name is `blocking`: the builder removes it, or the PR records Daniel's decision to keep it.
 
+## Proofs
+
+{{proofs}}
+
 ## Check
 
 1. Run the project's local checks ({{local_checks}}) on `{{head}}` with `{{team_bin}}/team-checks {{project}} {{head}}`, which runs them as `team-merge` does, in a fresh shared clone checked out at that head; every one must pass, and `{{task_dir}}/review.md` says which local checks passed (they set no GitHub status).
@@ -46,7 +50,9 @@ Name each listed dependency in `review.md` with its version; one `spec.md` does 
   Give in it the count of each kind among the findings that stand at `{{head}}`, its new ones and any earlier one sent back and not fixed, the plain notes as `note-change` and `note-before` (0 for none), each `note: design` counted with them by its scope, the numbers of the `change` notes it counts and of its new `before` notes, the numbers of the `note: design` ones among them, and the guarded areas the change touches, of `ci`, `migrations`, `deploy`, `permissions`, `secrets` and `guardrails`, by the paths `{{team_code}}/bin/lib/guarded` lists for the project or by what the code does in a file of any name (CI or the checks a PR must pass, a migration of production data, the deploy, auth or permission checks, secrets handling and, on agent-team, the team's guards), or none.
   Post that as one PR comment with this exact command, the only comment your settings allow: `{{team_bin}}/team-review-comment {{pr}} {{task_dir}}/rereview.md`.
 {{> review-status}}
-- Report a `verdict`: `verdict` `pass` with `target` `{{pr}}`, or `findings` with `target` `{{task_dir}}/review.md`; `findings` the count of each kind (`blocking`, `correctness`, `security`, `real-data`, `note-change` and `note-before`); `change` the change notes' numbers, `before` the before notes' numbers, `design` the design notes' numbers, `guarded` the areas and `widening` the widening findings' numbers, each list empty for none; the counts, numbers and areas as `{{task_dir}}/rereview.md` gives them.
+- Report a `verdict`: `verdict` `pass` with `target` `{{pr}}`, or `findings` with `target` `{{task_dir}}/review.md`; `findings` the count of each kind (`blocking`, `correctness`, `security`, `real-data`, `note-change` and `note-before`); `change` the change notes' numbers, `before` the before notes' numbers, `design` the design notes' numbers, `guarded` the areas and `widening` the widening findings' numbers, each list empty for none; `checks` the exact command of each check box (`` - [ ] check: `<command>` ``) under the PR body's `## Before the merge word` that you read and passed, empty for none and with a `findings` verdict; the counts, numbers and areas as `{{task_dir}}/rereview.md` gives them.
+  A check box whose code or command could read a secret, reach production, need Daniel at the PC, send anything out but plain reads of what it checks, or write outside its checkout and its tmp, or that uses any login (the owner's Claude Code and GitHub logins among them) on a head whose review names no guarded area, which the default word may merge, is a `note: security` finding and stays out of `checks`.
+{{> path}}
 
 ## Rules
 

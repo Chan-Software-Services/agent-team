@@ -71,7 +71,8 @@
 #          app; a process already at 1000 is left, and "raised <n> team process(es) to OOM
 #          priority 1000" is one stdout line unless --quiet or n is 0. A process that ended
 #          meanwhile, or has no oom_score_adj to read, is skipped, any other refusal is one line
-#          on stderr, and neither changes the exit status. macOS has no cgroups, so nothing is raised.
+#          on stderr, and neither changes the exit status. macOS has no cgroups, so nothing is
+#          raised.
 # check    What the doctor's resources line says, as {os, backend (systemd on Linux, macos on
 #          macOS), verdict (PASS, WARN or FAIL), reason, fix, problems: [{verdict, reason, fix}]}
 #          with --json, else the line "<verdict> <reason>" and "; fix: <fix>" when there is one,
@@ -112,10 +113,10 @@
 #          reason on stderr, exit 1, with nothing written: a command below that fails or prints
 #          what it cannot read is named. The machine's part (bin/lib/reading.sh) is {at (UTC,
 #          YYYY-MM-DDTHH:MM:SSZ), os, docker (whether Docker answered), memory: {total, available,
-#          team, team_swap, others} in bytes, cpu: {cpus, seconds (since the snapshot), team, others} in
-#          cores busy, or null when the CPU was not read}. The memory: on Linux /proc/meminfo's
-#          MemTotal and MemAvailable; on macOS sysctl -n hw.memsize, and vm_stat's free,
-#          inactive, speculative and purgeable pages times its page size. The processes are ps
+#          team, team_swap, others} in bytes, cpu: {cpus, seconds (since the snapshot), team,
+#          others} in cores busy, or null when the CPU was not read}. The memory: on Linux
+#          /proc/meminfo's MemTotal and MemAvailable; on macOS sysctl -n hw.memsize, and vm_stat's
+#          free, inactive, speculative and purgeable pages times its page size. The processes are ps
 #          -A -o pid=,ppid=,rss=,time= with each one's working directory, from /proc/<pid>/cwd
 #          on Linux and one lsof -a -d cwd -Fpn on macOS (none when it cannot be read, another
 #          user's), and on Linux its cgroup v2 path and its proportional set size
@@ -151,19 +152,19 @@
 #            sessions  whether the session list (claude agents --json) could be read
 #            tasks     per task with work here (a held worktree, a live team session, a running
 #                      team stack or a process in its slice), by number: {task, memory (bytes,
-#                      its swap included), swap (bytes, its slice's plus its processes' outside the slice, else its processes', 0 with none read),
-#                      cpu (cores busy since the snapshot, null without one), cpu_nsec (its slice's
-#                      CPUUsageNSec, null off Linux or with no slice), sessions: [{id, role,
-#                      memory, swap, cpu_seconds}], stacks: [{name, memory, cpu}]}. On Linux its
-#                      slice's working set plus swap and CPUUsageNSec (the CPU against the newest stored
-#                      reading's), plus the team processes outside the team's slice that are the
-#                      task's, plus its running team stacks (their task label); elsewhere, or with
-#                      no slice, every process that is the task's. A process is the task's when its
-#                      working directory is that task's held worktree or below it, or it descends
-#                      from one that is. A session's use is its scope's
-#                      (agent-team-T<n>-<id>.scope's working set plus swap and CPUUsageNSec, or
-#                      agent-team-T<n>-<id>-<pid>.scope's while its process runs there, as place
-#                      says, and none while it is read in neither) on Linux, else
+#                      its swap included), swap (bytes, its slice's plus its processes' outside the
+#                      slice, else its processes', 0 with none read), cpu (cores busy since the
+#                      snapshot, null without one), cpu_nsec (its slice's CPUUsageNSec, null off
+#                      Linux or with no slice), sessions: [{id, role, memory, swap, cpu_seconds}],
+#                      stacks: [{name, memory, cpu}]}. On Linux its slice's working set plus swap
+#                      and CPUUsageNSec (the CPU against the newest stored reading's), plus the team
+#                      processes outside the team's slice that are the task's, plus its running team
+#                      stacks (their task label); elsewhere, or with no slice, every process that is
+#                      the task's. A process is the task's when its working directory is that task's
+#                      held worktree or below it, or it descends from one that is. A session's use
+#                      is its scope's (agent-team-T<n>-<id>.scope's working set plus swap and
+#                      CPUUsageNSec, or agent-team-T<n>-<id>-<pid>.scope's while its process runs
+#                      there, as place says, and none while it is read in neither) on Linux, else
 #                      its process tree's memory (each process's as above: its proportional
 #                      set size on Linux where readable, else resident) and CPU seconds, but the
 #                      team-heavy that holds the heavy-run lock (its holder line's pid) and what
@@ -181,20 +182,21 @@
 #                      worktree label whether the gate runs a pipeline; null for a team stack)}
 #            heavy     the running heavy run, while a team-heavy holds the heavy-run lock: {pid (its
 #                      team-heavy's), memory (on Linux its scope's, agent-team-heavy-<pid>.scope's,
-#                      working set plus swap, else its tree's memory, each process's as above)}, else null
+#                      working set plus swap, else its tree's memory, each process's as above)},
+#                      else null
 #            gate      {running (a process works in a gate worktree, ~/.no-mistakes/worktrees/...),
-#                      memory, cpu_seconds}: on Linux the gate daemon unit's working set plus swap and
-#                      CPUUsageNSec, else the processes in ~/.no-mistakes and their descendants
+#                      memory, cpu_seconds}: on Linux the gate daemon unit's working set plus swap
+#                      and CPUUsageNSec, else the processes in ~/.no-mistakes and their descendants
 #          Then the cost samples: what it saw running is kept in
 #          ~/.local/state/agent-team/capacity/live.json, and each item that ended appends one line
 #          {at, kind, peak_bytes, cpu_seconds, seconds, measure ("docker" for a stack, its docker
-#          stats use, else "footprint", the working set plus the swap)} to costs.jsonl beside it: a session (session:<role>) the
-#          session list no longer has, its peak the highest use the readings saw and its CPU the
-#          last; a stack of a registered project (stack:<project>) Docker no longer runs, its peak
-#          the highest memory the readings saw; the gate (gate) once no pipeline runs, its peak the
-#          highest memory seen while one ran, its CPU the daemon's since the first reading that saw
-#          it run. seconds runs from the first reading that saw it to the last. A session list or
-#          Docker that did not answer ends nothing.
+#          stats use, else "footprint", the working set plus the swap)} to costs.jsonl beside it: a
+#          session (session:<role>) the session list no longer has, its peak the highest use the
+#          readings saw and its CPU the last; a stack of a registered project (stack:<project>)
+#          Docker no longer runs, its peak the highest memory the readings saw; the gate (gate) once
+#          no pipeline runs, its peak the highest memory seen while one ran, its CPU the daemon's
+#          since the first reading that saw it run. seconds runs from the first reading that saw it
+#          to the last. A session list or Docker that did not answer ends nothing.
 # status   The newest reading: a line with what other programs and the team use, then one per task
 #          with its use, its sessions and its stacks, and the gate while it runs a pipeline; then
 #          the quota line, from team-quota status --json (Claude Code's reading of the plan's
@@ -255,8 +257,8 @@
 #          stack by registered project with a stack block, the gate, then every other kind
 #          costs.jsonl has (heavy:<kind>, which team-heavy writes). Its samples are the
 #          lines in their kind's measure: a stack's "docker" (or none, a line from before, since
-#          docker stats never counted page cache), every other kind's "footprint" or "working_set" (a line
-#          from before swap was counted). From 5
+#          docker stats never counted page cache), every other kind's "footprint" or "working_set"
+#          (a line from before swap was counted). From 5
 #          samples the estimate is the 90th percentile (nearest rank) of the peaks of the last 20,
 #          plus 10%; before that the seed: session_gib, heavy_gib or gate_gib, and for a stack the
 #          sum of its services' mem_limits as the readings last saw it running (none before); but
@@ -295,7 +297,8 @@
 #          session:builder at full (90%): a builder needs 0.5 GiB, 6.2 GiB of 20.0 GiB reserved";
 #          with none, or with the lock still held, it exits 75 with admit's reason, and with no
 #          budget it exits 1, as admit does
-#          (team-open asks it whether a new task fits).
+#          (team-open asks it whether a new task fits, and team-sweep whether a waiting one's launch
+#          does).
 # release  Ends the admission <admission id> (admit's first line) at once: under the exclusive
 #          flock on capacity.lock (a lock still held after 2 minutes is exit 75, naming it), it
 #          removes the entry with that id from admitted.json, printing "released admission <id>:
@@ -335,10 +338,12 @@
 #          keeps it from being relaunched until it ends; then the tasks whose launches were
 #          refused for room with the refusal standing (refused_launches in bin/lib/ledger.jq),
 #          oldest refusal first, each with its roles' estimate, whether it fits and what holds it
-#          alike (after its latest refusal in the stow's place). Text: "Over budget at minor (30%): 14.5 GiB
+#          alike (after its latest refusal in the stow's place). Text: "Over budget at minor (30%):
+#          14.5 GiB
 #          reserved of 9.6 GiB.", then "  stop T1-reviewer aaaa0012, its work handed on: frees
 #          1.0 GiB", "  stop conventioner-3 of T3, no busy session in its worktree: frees
-#          3.0 GiB", "  stow T3: frees 4.0 GiB", then "Stowed, waiting to resume, oldest stow first:"
+#          3.0 GiB", "  stow T3: frees 4.0 GiB", then "Stowed, waiting to resume, oldest stow
+#          first:"
 #          and "  T6 (planner): needs 0.5 GiB, fits", a held one's line ending ", on hold, not
 #          relaunched: waiting on Daniel: <reason>", then "Refused for room, waiting to launch,
 #          oldest refusal first:" and its lines alike, a held one's ending ", on hold, not
@@ -382,13 +387,12 @@
 # docker update, and their memory within Docker Desktop's VM", its warnings and failures only
 # the any-OS ones, and sample reads each task's use by the working-directory rule alone.
 # Test seams: TEAM_CGROUP_ROOT stands for / where the user manager's cgroup.controllers and /proc
-# are read by place and check, and each unit's cgroup by sample, so the tests run on a tree of
-# their own; sample reads the machine
-# through its own seams: TEAM_MEMINFO names a file read in place of /proc/meminfo, and on macOS
-# of sysctl and vm_stat; TEAM_READING_PROCS a file of the processes read in place of ps and /proc
-# or lsof, one per line, tab-separated: pid, parent pid, its memory in KiB, cumulative CPU
-# seconds, working directory (empty when unreadable) and, optionally, its cgroup v2 path and, as
-# a seventh column, its proportional swap in KiB (a missing column is 0);
+# are read by place and check, and each unit's cgroup by sample, so the tests run on a tree of their
+# own; sample reads the machine through its own seams: TEAM_MEMINFO names a file read in place of
+# /proc/meminfo, and on macOS of sysctl and vm_stat; TEAM_READING_PROCS a file of the processes read
+# in place of ps and /proc or lsof, one per line, tab-separated: pid, parent pid, its memory in KiB,
+# cumulative CPU seconds, working directory (empty when unreadable) and, optionally, its cgroup v2
+# path and, as a seventh column, its proportional swap in KiB (a missing column is 0);
 # TEAM_READING_PSS, read only on Linux with no TEAM_READING_PROCS, a file of the processes'
 # proportional set sizes read in place of /proc/<pid>/smaps_rollup, one "<pid><TAB><KiB>" per
 # line with an optional third column, its proportional swap in KiB (a missing column is 0), a
@@ -713,7 +717,8 @@ session_pids() {
     done
 }
 
-# Ask the user manager to adopt <pid>... into <scope> in <slice>: start_scope <scope> <slice> <pid>...
+# Ask the user manager to adopt <pid>... into <scope> in <slice>: start_scope <scope> <slice>
+# <pid>...
 # The scope unloads once it ends, failed too (CollectMode), since a scope the kernel kills for
 # memory ends failed (OOMPolicy=stop) and would stay loaded until a reset-failed.
 start_scope() {
@@ -1242,14 +1247,13 @@ release_stopped_admissions() {
   mapfile -t -O "${#freed[@]}" freed < <(jq -r '.[].session' <<<"$stopped")
 }
 
-# The worker roles, those in roles/ but the coordinator's, the assistant's and its read
-# session's (claude-assistant-read), which no admission counts, into roles, and
-# with <read> true the registry (read_registry, whose failure leaves out what it could not read)
-# into registry, else [].
+# The worker roles, those in roles/ but the coordinator's, the assistant's and its read session's
+# (claude-assistant-read), which no admission counts, into roles, and with <read> true the registry
+# (read_registry, whose failure leaves out what it could not read) into registry, else [].
 costs_inputs() {
   local file
   roles=()
-  for file in "${TEAM_LIB%/*}"/../roles/*.md; do
+  for file in "$TEAM_CODE"/roles/*.md; do
     [[ -f $file ]] || continue
     file=${file##*/}
     [[ $file == coordinator.md || $file == assistant.md || $file == assistant-read.md ]] || roles+=("${file%.md}")
@@ -1292,7 +1296,9 @@ status() {
   ((stored)) || fresh_reading
   read_level_and_admitted || die "$(level_error)"
   quota_read "$QUOTA_SECONDS"
-  status_program '' "$stacks_seen" '
+  # The texts' times are Daniel's zone (capacity.jq's capacity_clock reads the jq process's TZ).
+  daniel_zone >/dev/null
+  TZ=$DANIEL_ZONE DANIEL_ZONE_FALLBACK=${DANIEL_ZONE_FALLBACK:-} status_program '' "$stacks_seen" '
     ($status + {quota: $quota, quota_error: (if $quota_error == "" then null else $quota_error end)}) as $status
     | if $json == 1 then $status else ($status | capacity_status_text), ($quota | capacity_quota_line($quota_error)) end' \
     -r --argjson json "$json" --argjson quota "$QUOTA_STATUS" --arg quota_error "$QUOTA_ERROR"

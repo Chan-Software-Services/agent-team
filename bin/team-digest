@@ -7,12 +7,15 @@
 #        team-digest draft [--slot <HH:MM>]
 #        team-digest run
 #
-# The schedule is assistant/digest.json in the team home, {"zone": "<IANA zone>", "times":
-# ["HH:MM", ...]}: the zone an IANA name, such as Asia/Taipei, whose zoneinfo file
-# /usr/share/zoneinfo/<zone> is a regular file and whose name holds only letters, digits, _, -, +
-# and /; the times one to six distinct wall times of that zone, 00:00 to 23:59, in any order.
-# With no such file the digest is off. A file that breaks a rule is one line on stderr, exit 1:
-# "team-digest: assistant/digest.json: <field>: <why>", or "...: not a JSON object".
+# The schedule is assistant/digest.json in the team home, {"times": ["HH:MM", ...]}: one to six
+# distinct wall times, 00:00 to 23:59, in any order, of Daniel's zone. The zone is not in the file:
+# it is Daniel's zone, read through daniel_zone_strict (sops/zone.md has its rules; a "zone" key
+# left in the file is read only while no zone.json exists). When the zone cannot be read the
+# digest refuses, naming team zone's own failure, and never runs on UTC. With no schedule file the
+# digest is off. A file that breaks a rule is one line on stderr, exit 1: "team-digest:
+# assistant/digest.json: <field>: <why>", or "...: not a JSON object"; a zone.json or digest zone
+# that breaks a rule is "team-digest: team zone: <file>: <field>: <why>", and a team without
+# zone or with no binary gives that failure's own line.
 #
 # A slot is one time of one day in the zone: its instant is that wall time converted to UTC by GNU
 # date under TZ=<zone>, never the machine's own zone or TZ. A wall time a clock change skips takes
@@ -23,6 +26,7 @@
 #
 # next: the next <n> slots after now (1 to 20, default 3), one per line,
 #   <local date> <HH:MM> <zone> = <UTC date> <HH:MM> UTC (<label>[; <clock change>])
+#
 # so 2026-11-25 06:00 Asia/Taipei = 2026-11-24 22:00 UTC (overnight progress), the clock change
 # "<HH:MM> does not occur that day" or "<HH:MM> occurs twice that day, the first taken". With no
 # schedule it prints "the digest is off: no <team home>/assistant/digest.json" and exits 0.
@@ -58,13 +62,14 @@
 #     ("unknown" when that cannot be read), and the last message's time from the thread's
 #     last_message_id, one GET channels/<thread> each, "last message unknown" when that fails.
 #   **Rulings**: each ruling of the period not trivial, any task's, the major ones first and then
-#     the minor, each group oldest first, "- <task> <title>: <level>: <what>; why: <why>; if wrong:
-#     <cost>", at most 10, then "- and <n> more"; then "-# <n> trivial, not listed" when n is over 0.
+#     the minor, each group oldest first, "- <task> <title>: <level>: <what>; why: <why>;
+#     if wrong: <cost>", at most 10, then "- and <n> more"; then "-# <n> trivial, not listed" when
+#     n is over 0.
 # The period is since the latest posted line of the team home's assistant/digests.jsonl, else the
-# last 24 hours. The merged and opened lists show at most 15, the findings 10 and the rulings 10, then "- and <n>
-# more"; a title is cut at 80 characters and a finding at 300. A source that fails but the topics'
-# (whose failures read "unknown", above) is one line in its section, "-# <section> unread: <its
-# last line on stderr>", and the draft still prints.
+# last 24 hours. The merged and opened lists show at most 15, the findings 10 and the rulings 10,
+# then "- and <n> more"; a title is cut at 80 characters and a finding at 300. A source that fails
+# but the topics' (whose failures read "unknown", above) is one line in its section, "-# <section>
+# unread: <its last line on stderr>", and the draft still prints.
 #
 # run: what team-timers' digest step runs on the lease holder each heartbeat (refused to a worker,
 # to the assistant and to a machine that is fenced or lost the lease, as lease_refusal words it,
@@ -80,7 +85,8 @@
 # "covered by the digest posted <at>" or "a later slot came due", and one line on stdout, "skipped
 # the <label> digest due <local date> <HH:MM> <zone>: <why>". The due slot posts as draft would show
 # it then, through team inbox --post --assistant (with --unblocks at the "before the night" slot),
-# which has teamd post it in #assistant and record the numbers shown: first a posting line {"slot", "state":
+# which has teamd post it in #assistant and record the numbers shown: first a posting line {"slot",
+# "state":
 # "posting", "machine", "at", "head", "late"}, then on success a posted line {"slot", "state":
 # "posted", "machine", "at", "messages", "late"}, each committed and pushed to the team home's
 # origin as it is written (a push that fails is one stderr line, "team-digest: the <slot> <state>
@@ -89,8 +95,9 @@
 # <zone>[, late]: <link>", each link as team inbox prints it. A slot is its UTC instant,
 # "2026-11-24T22:00:00Z"; machine is this machine's team name, null when it has none; at is now in
 # UTC; head is the post's first line. A refused post is one line, "team-digest: the <label> digest
-# due ... is not posted: <team inbox's reason>", exit 75 when team inbox's is (teamd or the door
-# not connected, Discord rate-limiting or failing with a 5xx), else 1, its posting line left. A run that finds a posting with no posted line after it reads #assistant's
+# due ... is not posted: <team inbox's reason>", exit 75 when team inbox's is (teamd or the door not
+# connected, Discord rate-limiting or failing with a 5xx), else 1, its posting line left. A run that
+# finds a posting with no posted line after it reads #assistant's
 # latest 50 messages (GET users/@me, then channels/<#assistant>/messages?limit=50): the bot's
 # message whose first line is the posting's head, with the bot's messages within 60 s after it, is
 # the post, recorded as posted, and pushed, with "found ... on Discord, posted by a run that stopped
@@ -130,26 +137,24 @@ NOW=${TEAM_DIGEST_NOW:-$(date +%s)}
 [[ $NOW =~ ^[0-9]+$ ]] || die "TEAM_DIGEST_NOW must be seconds since the epoch, not $NOW"
 
 # Read the schedule into ZONE and TIMES (sorted), or say the digest is off and return 1, or die
-# naming the rule the file breaks.
+# naming the rule the file breaks or why Daniel's zone cannot be read.
 read_schedule() {
   if [[ ! -f $SCHEDULE ]]; then
     echo "the digest is off: no $SCHEDULE"
     return 1
   fi
-  parse_schedule || die "assistant/digest.json: $PROBLEM"
+  parse_schedule || die "$PROBLEM"
 }
 
-# Read the schedule there is into ZONE and TIMES (sorted), or set PROBLEM to the rule it breaks
-# ("<field>: <why>") and fail.
+# Read the schedule there is into ZONE (Daniel's zone) and TIMES (sorted), or set PROBLEM to the
+# line to say, "assistant/digest.json: <field>: <why>" or "team zone: <why>", and fail. The times
+# are checked first, so a bad file is said as that file's.
 parse_schedule() {
   local checked
   PROBLEM=''
   checked=$(jq -r '
     def no_time: "times: \(tojson) is no time: a time is HH:MM from 00:00 to 23:59";
     if type != "object" then "not a JSON object"
-    elif (.zone | type) != "string" then "zone: missing or not a string"
-    elif (.zone | test("^[A-Za-z0-9_+/-]+$") | not)
-    then "zone: \(.zone | tojson) is no zone name: an IANA name holds only letters, digits, _, -, + and /"
     elif (.times | type) != "array" then "times: missing or not a list"
     elif (.times | length) < 1 or (.times | length) > 6
     then "times: \(.times | length) times, and the list takes 1 to 6"
@@ -158,15 +163,20 @@ parse_schedule() {
         | no_time) //
       (.times | group_by(.) | map(select(length > 1) | .[0]) | first
         | select(. != null) | "times: \(tojson) is listed twice") //
-      "ok \(.zone) \(.times | sort | join(" "))"
+      "ok \(.times | sort | join(" "))"
     end' "$SCHEDULE" 2>/dev/null) || checked="not a JSON object"
   if [[ $checked != "ok "* ]]; then
-    PROBLEM=$checked
+    PROBLEM="assistant/digest.json: $checked"
     return 1
   fi
-  read -r _ ZONE TIMES <<<"$checked"
+  read -r _ TIMES <<<"$checked"
+  if ! daniel_zone_strict; then
+    PROBLEM=$DANIEL_ZONE_WHY
+    return 1
+  fi
+  ZONE=$DANIEL_ZONE
   if [[ ! -f $ZONEINFO/$ZONE ]]; then
-    PROBLEM="zone: \"$ZONE\" has no zoneinfo file $ZONEINFO/$ZONE"
+    PROBLEM="team zone: $ZONE has no zoneinfo file $ZONEINFO/$ZONE"
     return 1
   fi
 }
@@ -615,7 +625,7 @@ run() {
     [[ $said_at =~ ^[0-9]+$ ]] || said_at=0
     ((NOW - said_at >= BAD_SAY_SECONDS || NOW < said_at)) || return 0
     echo "$NOW" >"$said"
-    die "assistant/digest.json: $PROBLEM"
+    die "$PROBLEM"
   fi
   rm -f "$said"
   scratch=$(team_mktemp -d)

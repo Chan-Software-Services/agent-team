@@ -5,6 +5,7 @@
 load helpers/common
 load helpers/inbox
 load helpers/merge
+load helpers/proof
 
 @test "a malformed command line is a usage error and an unknown task is refused" {
   run_bin -2 team-merge
@@ -143,7 +144,8 @@ in_worktree() {
   mv "$TEAM_HOME/l" "$TEAM_HOME/ledger.jsonl"
 }
 
-# A ticket of T14 in phase <phase>, finished (a ticket-done of it logged) when asked: ticket <NN> <phase> [finished]
+# A ticket of T14 in phase <phase>, finished (a ticket-done of it logged) when asked: ticket <NN>
+# <phase> [finished]
 ticket() {
   printf '# %s\n\n**Blocked by:** None\n\n**Phase:** %s\n' "$1" "$2" >"$wt/.scratch/task/tickets/$1-part.md"
   [[ ${3:-} != finished ]] || event T14 ticket-done "{ticket: \"$1\", commits: [\"abc1234\"]}"
@@ -210,13 +212,15 @@ ticket() {
 }
 
 # T14 as a small task whose approved plan is the coordinator's plan.md alone, as the coordinator
-# approves one before the builder is launched, then its builder writing one ticket of its own and
-# reporting its PR, never a ticket-done: small_task_with_own_ticket
+# approves one before the builder is launched, then its <role> (builder by default) launched and
+# writing one ticket, never a ticket-done: small_task_with_own_ticket [<role>]
 small_task_with_own_ticket() {
   in_worktree
   jq -c 'if .event == "opened" then .path = "small" else . end' "$TEAM_HOME/ledger.jsonl" >"$TEAM_HOME/l"
   mv "$TEAM_HOME/l" "$TEAM_HOME/ledger.jsonl"
   event T14 plan-approved '{by: "coordinator", plan: {"tasks/T14/plan.md": "0a1b2c3d"}}'
+  event T14 launch "{role: \"${1:-builder}\", session: \"b0000001\", worktree: \"$wt\", toolkits: [], project: \"proj\",
+    branch: \"feat/T14-tooling\", machine: \"m\", brief: \"brief\"}"
   printf '# 01\n\nBlocked by: None\n\n- [ ] wait for the exit\n' >"$wt/.scratch/task/tickets/01-wait-for-exit.md"
 }
 
@@ -265,24 +269,24 @@ SH
 1. next-item (proj, priority 2, S): next"
 }
 
-@test "a small task whose spec.md plan was approved and then withdrawn still has a ticket plan, so its merge on Daniel's head word names the phase left" {
-  small_task_with_own_ticket
+@test "a small task whose planner's spec.md was approved and then withdrawn still has a ticket plan, so its merge on Daniel's head word names the phase left" {
+  small_task_with_own_ticket planner
   event T14 plan-approved '{by: "coordinator", plan: {"tasks/T14/plan.md": "0a1b2c3d", ".scratch/task/spec.md": "4e5f6a7b"}}'
   event T14 plan-approval-withdrawn '{by: "Daniel", message: "1562661774950400001"}'
   run_bin -0 team-merge T14
   assert_equal "$(merged_events | jq -c .phases_left)" "[1]"
 }
 
-@test "a small task approved again with a spec.md its builder wrote has a ticket plan, so a ticket not done keeps its merge a part" {
+@test "a small task approved again with a spec.md its builder wrote has no ticket plan, so it merges whole" {
   small_task_with_own_ticket
   event T14 plan-approval-withdrawn '{by: "Daniel", message: "1562661774950400001"}'
   event T14 plan-approved '{by: "Daniel", ask: "plan-T14", message: "1562661774950400002", plan: {"tasks/T14/plan.md": "0a1b2c3d", ".scratch/task/spec.md": "4e5f6a7b"}}'
   run_bin -0 team-merge T14
-  assert_equal "$(merged_events | jq -c .phases_left)" "[1]"
+  assert_equal "$(merged_events | jq -c 'has("phases_left")')" false
 }
 
-@test "a small task whose approved plan names a spec.md has a ticket plan, so a ticket not done keeps its merge a part" {
-  small_task_with_own_ticket
+@test "a small task whose approved plan names its planner's spec.md has a ticket plan, so a ticket not done keeps its merge a part" {
+  small_task_with_own_ticket planner
   event T14 plan-approved '{by: "coordinator", plan: {"tasks/T14/plan.md": "0a1b2c3d", ".scratch/task/spec.md": "4e5f6a7b"}}'
   run_bin -0 team-merge T14
   assert_equal "$(merged_events | jq -c .phases_left)" "[1]"
@@ -312,7 +316,7 @@ SH
   event T14 review '{head: "a1b2c3d4", verdict: "pass"}'
   run_bin -0 team inbox
   assert_equal "$(waiting_items_shown | head -n 1)" \
-    "- **1** T14 The tooling: ready to merge <https://github.com/owner/proj/pull/5> - unblocks 2 (1 task, 1 PR)"
+    "- **1** T14 The tooling: ready to merge at a1b2c3d <https://github.com/owner/proj/pull/5> - unblocks 2 (1 task, 1 PR)"
   event T14 merge-approved '{url: "https://github.com/owner/proj/pull/5", message: "1562661774950400000", head: "a1b2c3d4"}'
   run_bin -0 --separate-stderr team-merge T14
   [[ $stderr != *"waiting.md"* ]]
@@ -594,6 +598,278 @@ proj_moved() {
   refused "the head ${head:0:7} does not hold 0123456, the head Daniel's word named: ask again"
 }
 
+@test "on agent-team Daniel's word carries through a fix commit whose rereview passed clean, logging carried" {
+  carry_case
+  run_bin -0 --separate-stderr team-merge T14
+  assert_equal "$(merged_events | jq -r '[.head, .approval, .carried] | join(" ")')" "$head head $approved"
+  assert_equal "$(word_refusals)" ""
+  TEAM_HOME=$TEAM_HOME run "$REPO_ROOT/bin/team-log" --check
+  assert_equal "$status" 0
+}
+
+@test "on agent-team Daniel's word does not carry unless the fix's latest review passed after the word" {
+  worded_fix
+  carry_refused "no review of the head ${head:0:7} is logged, so no reviewer has passed it"
+  reviewed "$head" pass
+  reviewed "$head" findings
+  carry_refused "the latest review of the head ${head:0:7}, at 2026-10-22T02:00:00Z, is findings, not pass"
+  unreviewed
+  reviewed "$approved" pass
+  reviewed "$head" pass
+  word_again
+  carry_refused "the latest review of the head ${head:0:7}, at 2026-10-22T02:00:00Z, was logged before Daniel's word: review it again, or ask again"
+}
+
+@test "on agent-team Daniel's word does not carry when either head's review named a guarded area" {
+  worded_fix
+  reviewed "$head" pass '{guarded: ["guardrails"]}'
+  carry_refused "the latest review of the head ${head:0:7}, at 2026-10-22T02:00:00Z, found the change touching guarded areas: guardrails"
+  unreviewed
+  reviewed "$approved" pass '{guarded: ["secrets"]}'
+  reviewed "$head" pass
+  carry_refused "the latest review of the head ${approved:0:7}, at 2026-10-22T02:00:00Z, found the change touching guarded areas: secrets"
+}
+
+@test "on agent-team Daniel's word does not carry when any review of the task counted a security or real-data finding, or logged no counts" {
+  worded_fix
+  # Before the word, though every latest review passed clean.
+  unreviewed
+  reviewed "$approved" findings '{findings: {security: 1, "real-data": 0}}'
+  reviewed "$approved" pass
+  word_again
+  reviewed "$head" pass
+  carry_refused "the review of the head ${approved:0:7}, at 2026-10-22T02:00:00Z, counted 1 security finding: such a finding on the task, even fixed, comes back to Daniel"
+  unreviewed
+  reviewed "$approved" pass
+  reviewed "$head" findings '{findings: {security: 0, "real-data": 2}}'
+  reviewed "$head" pass
+  carry_refused "the review of the head ${head:0:7}, at 2026-10-22T02:00:00Z, counted 2 real-data findings: such a finding on the task, even fixed, comes back to Daniel"
+  unreviewed
+  reviewed "$approved" pass
+  event T14 review "{verdict: \"pass\", head: \"$head\", guarded: []}"
+  carry_refused "the review of the head ${head:0:7}, at 2026-10-22T02:00:00Z, logged no finding counts, so whether it found a security or real-data issue is not known"
+}
+
+@test "on agent-team Daniel's word does not carry when the fix touches the short list, or the head his word named did" {
+  carry_case bin/team-merge
+  carry_refused "bin/team-merge is a guarded path (guardrails): a change there comes back to Daniel"
+  # The word's head renames a short-list file away, which the fix's diff no longer shows.
+  local primary=$HOME/projects/proj
+  git -C "${primary:?}" checkout -q dev
+  mkdir -p "$primary/roles"
+  echo "a role" >"$primary/roles/builder.md"
+  git -C "${primary:?}" add roles/builder.md
+  git -C "${primary:?}" commit -q -m "feat: a role"
+  git -C "${primary:?}" push -q origin dev
+  git -C "${primary:?}" checkout -q feat/T14-tooling
+  git -C "${primary:?}" reset -q --hard dev
+  git -C "${primary:?}" mv roles/builder.md notes.md
+  git -C "${primary:?}" commit -q -m "feat: A again"
+  word_names "$(git -C "${primary:?}" rev-parse HEAD)"
+  git -C "${primary:?}" push -q -f origin feat/T14-tooling
+  : >"$TEAM_HOME/ledger.jsonl"
+  event T14 opened '{project: "agent-team", path: "feature", type: "feat", title: "The tooling",
+    branch: "feat/T14-tooling", base: "dev", base_sha: "0123456", worktree: "/w/1"}'
+  event T14 conversation '{conversation: "1563"}'
+  event T14 pr "{url: \"https://github.com/owner/proj/pull/5\", head: \"$approved\", project: \"agent-team\"}"
+  word_again
+  reviewed "$approved" pass
+  own_commit src/fix.py
+  reviewed "$head" pass
+  carry_refused "at ${approved:0:7}, the head Daniel's word named: roles/builder.md, renamed to notes.md, is a guarded path (guardrails): a change there comes back to Daniel"
+}
+
+@test "on agent-team Daniel's word does not carry while the default word is withdrawn for the task or a trip stands" {
+  carry_case
+  event T14 merge-default-withdrawn '{scope: "task", message: "1562692000000000100", channel: "1563"}'
+  carry_refused "Daniel's word does not carry through own commits while the default word is off: the default word was withdrawn for T14 at 2026-10-22T02:00:00Z in Discord message 1562692000000000100, and not given back since"
+  event T9 merge-breaker-tripped '{scope: "agent-team", url: "https://github.com/owner/proj/pull/3",
+    merge: "0123456789abcdef0123456789abcdef01234567", merged_at: "2026-10-21T00:00:00Z",
+    revert: "fedcba9876543210fedcba9876543210fedcba98", reverted_at: "2026-10-22T00:00:00Z"}'
+  carry_refused "Daniel's word does not carry through own commits while the default word is off: the circuit breaker tripped for project agent-team at 2026-10-22T02:00:00Z: fedcba9 reverted https://github.com/owner/proj/pull/3, merged unattended at 2026-10-21T00:00:00Z, within 7 days; Daniel gives the default word back with merge-default-restored"
+}
+
+@test "on agent-team Daniel's word does not carry through a merge of another branch" {
+  worded_fix
+  local primary=$HOME/projects/proj other
+  git -C "${primary:?}" checkout -q -b other dev
+  git -C "${primary:?}" commit -q --allow-empty -m "feat: another branch"
+  git -C "${primary:?}" push -q origin other
+  git -C "${primary:?}" checkout -q feat/T14-tooling
+  git -C "${primary:?}" merge -q --no-ff -m "Merge branch 'other'" other
+  other=$(git -C "${primary:?}" rev-parse HEAD)
+  git -C "${primary:?}" push -q origin feat/T14-tooling
+  git -C "${primary:?}" checkout -q dev
+  pr_head "$other" a.txt src/fix.py
+  reviewed "$head" pass
+  refused "the head moved past Daniel's word with ${other:0:7}, a merge of something other than dev: ask again"
+  assert_equal "$(jq -r .word <<<"$refusals")" carried
+}
+
+@test "on agent-team a word that carries does not after a force-push or a rebase, and the refusal is logged once for the head" {
+  carry_case
+  local primary=$HOME/projects/proj
+  git -C "${primary:?}" commit -q --allow-empty -m "feat: another task on dev"
+  git -C "${primary:?}" push -q origin dev
+  git -C "${primary:?}" checkout -q feat/T14-tooling
+  git -C "${primary:?}" rebase -q dev
+  local rewritten
+  rewritten=$(git -C "${primary:?}" rev-parse HEAD)
+  git -C "${primary:?}" push -q -f origin feat/T14-tooling
+  git -C "${primary:?}" checkout -q dev
+  pr_head "$rewritten" a.txt src/fix.py
+  reviewed "$head" pass
+  local moved="the head ${head:0:7} does not hold ${approved:0:7}, the head Daniel's word named: ask again"
+  run_bin -1 --separate-stderr team-merge T14
+  assert_contains "$stderr" "  $moved"
+  assert_equal "$(word_refusals)" "$(jq -cn --arg h "$head" --arg a "$approved" --arg r "$moved" '{task: "T14", event: "merge-word-refused",
+    url: "https://github.com/owner/proj/pull/5", head: $h, word: "carried", carried: $a, reasons: [$r]}')"
+  # Once per head: a run again says the same and logs nothing more.
+  run_bin -1 --separate-stderr team-merge T14
+  assert_contains "$stderr" "  $moved"
+  assert_equal "$(word_refusals | wc -l)" 1
+  TEAM_HOME=$TEAM_HOME run "$REPO_ROOT/bin/team-log" --check
+  assert_equal "$status" 0
+}
+
+@test "on agent-team a --holds run logs no refused carry, and one whose append fails says the readers still offer the merge" {
+  carry_case bin/team-merge
+  run_bin -1 --separate-stderr team-merge T14 --holds "$head"
+  assert_equal "$(word_refusals)" ""
+  chmod a-w "$TEAM_HOME/ledger.jsonl"
+  run_bin -1 --separate-stderr team-merge T14
+  chmod u+w "$TEAM_HOME/ledger.jsonl"
+  assert_contains "$stderr" "  bin/team-merge is a guarded path (guardrails): a change there comes back to Daniel"
+  assert_contains "$stderr" "(Daniel's word does not hold for ${head:0:7}, and its refusal was not logged, so the readers still offer the merge ("
+  assert_equal "$(word_refusals)" ""
+}
+
+@test "on agent-team a word carries through a fix commit and the clean catch-up of the base after its review" {
+  carry_case
+  local primary=$HOME/projects/proj from=$head caught
+  git -C "${primary:?}" commit -q --allow-empty -m "feat: another task on dev"
+  git -C "${primary:?}" push -q origin dev
+  git -C "${primary:?}" checkout -q feat/T14-tooling
+  git -C "${primary:?}" merge -q --no-ff -m "Merge origin/dev" dev
+  git -C "${primary:?}" push -q origin feat/T14-tooling
+  caught=$(git -C "${primary:?}" rev-parse HEAD)
+  git -C "${primary:?}" checkout -q dev
+  pr_head "$caught" a.txt src/fix.py
+  caught_up "$from"
+  run_bin -0 --separate-stderr team-merge T14
+  assert_equal "$(merged_events | jq -r '[.head, .approval, .carried] | join(" ")')" "$head head $approved"
+}
+
+@test "on agent-team a split proof audit refuses a carried word, and the word at the proof's own head merges past it" {
+  worded_fix
+  local primary=$HOME/projects/proj
+  own_commit docs/proofs/scan.md "$(proof_text T14 a.txt)"
+  as_optimize
+  git -C "${primary:?}" checkout -q feat/T14-tooling
+  wt=$primary
+  proof_audit T14 docs/proofs/scan.md neither
+  git -C "${primary:?}" checkout -q dev
+  reviewed "$head" pass
+  carry_refused "the audit of docs/proofs/scan.md is split: Daniel's word does not carry through own commits past it: ask again"
+  event T14 merge-approved "{url: \"https://github.com/owner/proj/pull/5\", message: \"1562661774950400000\", head: \"$head\"}"
+  run_bin -0 --separate-stderr team-merge T14
+  assert_equal "$(merged_events | jq -r '[.approval, .carried] | join(" ")')" "head "
+}
+
+@test "on agent-team a carried word whose message the door cannot read back now is refused and logs nothing" {
+  carry_case
+  local access=$HOME/.claude/channels/discord/access.json before
+  cp "$access" "$BATS_TEST_TMPDIR/access"
+  echo '{"allowFrom": "757"}' >"$access"
+  before=$(cat "$TEAM_HOME/ledger.jsonl")
+  run_bin -1 --separate-stderr team-merge T14
+  assert_equal "$(cat "$TEAM_HOME/ledger.jsonl")" "$before"
+  cp "$BATS_TEST_TMPDIR/access" "$access"
+  run_bin -0 --separate-stderr team-merge T14
+  assert_equal "$(merged_events | jq -r .carried)" "$approved"
+}
+
+@test "on agent-team a PR queued on a carried word, landed with no team-merge waiting after the default word was withdrawn, is logged as carried" {
+  carry_case
+  with_queue
+  event T14 queued "{url: \"https://github.com/owner/proj/pull/5\", head: \"$head\"}"
+  local primary=$HOME/projects/proj
+  # The queue's landing: the branch merged into dev, then deleted.
+  git -C "${primary:?}" merge -q --no-ff -m "Merge pull request #5 from owner/feat/T14-tooling" feat/T14-tooling
+  git -C "${primary:?}" push -q origin dev
+  git -C "${primary:?}" push -q origin --delete feat/T14-tooling
+  MERGE_SHA=$(git -C "${primary:?}" rev-parse HEAD)
+  event T14 merge-default-withdrawn '{scope: "task", message: "1562692000000000100", channel: "1563"}'
+  pr_field ".state = \"MERGED\" | .mergeCommit = {oid: \"$MERGE_SHA\"}"
+  run_bin -0 --separate-stderr team-merge T14
+  assert_equal "$(merged_events | jq -r '[.merge, .carried] | join(" ")')" "$MERGE_SHA $approved"
+}
+
+@test "on agent-team a PR queued on a carried word, landed unwatched while origin cannot be fetched, is still logged as carried" {
+  carry_case
+  with_queue
+  event T14 queued "{url: \"https://github.com/owner/proj/pull/5\", head: \"$head\"}"
+  event T14 merge-default-withdrawn '{scope: "task", message: "1562692000000000100", channel: "1563"}'
+  MERGE_SHA=0123456789abcdef0123456789abcdef01234567
+  pr_field ".state = \"MERGED\" | .mergeCommit = {oid: \"$MERGE_SHA\"}"
+  git -C "${HOME:?}/projects/proj" remote set-url origin "$BATS_TEST_TMPDIR/gone.git"
+  run_bin -0 --separate-stderr team-merge T14
+  assert_equal "$(merged_events | jq -r '[.merge, .carried] | join(" ")')" "$MERGE_SHA $approved"
+}
+
+@test "with the reviewer App off, or on another project, a commit of the branch's own still ends Daniel's word" {
+  carry_case
+  review_app_off
+  local moved="the head moved past Daniel's word with ${own:0:7}: ask again"
+  run_bin -1 --separate-stderr team-merge T14
+  assert_contains "$stderr" "  $moved"
+  # On the team's own project the refusal is logged with the App off too, so the readers ask.
+  assert_equal "$(word_refusals | jq -r '.word + " " + (.reasons | join("; "))')" "carried $moved"
+  review_app_on
+  : >"$TEAM_HOME/ledger.jsonl"
+  event T14 opened '{project: "conventioner", path: "feature", type: "feat", title: "The tooling",
+    branch: "feat/T14-tooling", base: "dev", base_sha: "0123456", worktree: "/w/1"}'
+  event T14 conversation '{conversation: "1563"}'
+  event T14 pr "{url: \"https://github.com/owner/proj/pull/5\", head: \"$approved\", project: \"conventioner\"}"
+  word_again
+  reviewed "$approved" pass
+  reviewed "$head" pass
+  sed -i 's/^\[agent-team/[conventioner/' "$TEAM_HOME/projects.toml"
+  scan_values_empty
+  run_bin -1 --separate-stderr team-merge T14
+  assert_contains "$stderr" "  $moved"
+  # The ledger alone shows the word standing through the passing review of the new head, so the
+  # refusal is logged here as on the team's own project, and the waiting list asks.
+  run_bin -0 team inbox
+  assert_contains "$(waiting_items_shown)" "ready to merge at ${head:0:7}"
+  assert_equal "$(word_refusals | jq -r '.word + " " + (.reasons | join("; "))')" "carried $moved"
+}
+
+@test "Daniel's word at its own head that does not read back puts the PR on the waiting list" {
+  moved_head
+  passed
+  local message=$DISCORD_STUB_DIR/message-1563-1562661774950400000.json
+  jq '.edited_timestamp = "2026-10-22T05:00:00.000000+00:00"' "$message" >"$BATS_TEST_TMPDIR/message"
+  cp "$BATS_TEST_TMPDIR/message" "$message"
+  run_bin -1 --separate-stderr team-merge T14
+  assert_contains "$stderr" "message 1562661774950400000 was edited"
+  run_bin -0 team inbox
+  assert_contains "$(waiting_items_shown)" "ready to merge at ${head:0:7}"
+  assert_equal "$(word_refusals | jq -r '.word + " " + .head')" "carried $head"
+}
+
+@test "Daniel's word at its own head that cannot be read now says to run again, though the default word is refused for good" {
+  moved_head
+  reviewed "$head" pass '{guarded: ["ci"]}'
+  echo '{"allowFrom": "757"}' >"$HOME/.claude/channels/discord/access.json"
+  local before
+  before=$(cat "$TEAM_HOME/ledger.jsonl")
+  run_bin -1 --separate-stderr team-merge T14
+  assert_equal "$(tail -n 1 <<<"$stderr")" \
+    "  (whether Daniel's word holds for ${head:0:7} cannot be told now: run team-merge T14 again once it can; ask nothing)"
+  assert_equal "$(cat "$TEAM_HOME/ledger.jsonl")" "$before"
+}
+
 @test "Daniel's word on a head no pr event or review logged is refused without asking Discord" {
   moved_head
   jq -c 'if .event == "merge-approved" then .head = "0123456789abcdef0123456789abcdef01234567" else . end' \
@@ -706,6 +982,32 @@ proj_moved() {
   no_merge_call
 }
 
+@test "an attribution line in the PR's body is refused, naming the line, and a body without one passes" {
+  pr_field '.body = "Adds a check.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n"'
+  refused "PR #5's body carries an attribution line: 🤖 Generated with [Claude Code](https://claude.com/claude-code); edit the body to drop it and run team-merge again"
+  # A body edited in the browser keeps CRLF line ends.
+  pr_field '.body = "Adds a check.\r\n\r\nGenerated with Claude Code\r\n"'
+  refused "PR #5's body carries an attribution line: Generated with Claude Code; edit the body to drop it and run team-merge again"
+  pr_field '.body = "Adds a check.\n\nCo-Authored-By: Claude <noreply@anthropic.com>\n"'
+  refused "PR #5's body carries an attribution line: Co-Authored-By: Claude <noreply@anthropic.com>"
+  # The longer line Claude Code writes when it has session statistics, with and without its
+  # memories.
+  pr_field '.body = "Adds a check.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code) (42% 3-shotted by claude-opus-5-5, 2 memories recalled)\n"'
+  refused "PR #5's body carries an attribution line: 🤖 Generated with [Claude Code](https://claude.com/claude-code) (42% 3-shotted by claude-opus-5-5, 2 memories recalled)"
+  pr_field '.body = "Adds a check.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code) (42% 3-shotted by claude-opus-5-5)\n"'
+  refused "PR #5's body carries an attribution line: 🤖 Generated with [Claude Code](https://claude.com/claude-code) (42% 3-shotted by claude-opus-5-5)"
+  local body
+  for body in \
+    'null' \
+    '"Adds a check.\n\nGenerated with Claude Code (see the docs) and more\n"' \
+    '"Adds a check.\n\nA sentence that says it was generated with Claude Code, not a line of its own.\n"' \
+    '"Adds a check.\n\nCo-Authored-By: Ada Lovelace <ada@example.com>\n"'; do
+    pr_field ".body = $body"
+    run_bin -0 --separate-stderr team-merge T14 --holds "$head"
+  done
+  no_merge_call
+}
+
 @test "a PR whose base is not the project's base is refused, so main never changes here" {
   pr_field '.baseRefName = "main"'
   refused "PR #5 targets main, not proj's base dev"
@@ -715,7 +1017,8 @@ proj_moved() {
   checks '[{"name": "lint", "bucket": "pass", "state": "SUCCESS"},
     {"name": "agent-review", "bucket": "pass", "state": "SUCCESS"}]'
   refused "required check test is missing on the head"
-  # On a base with no queue, a head behind its base gets no catch-up step: that is the queue's alone.
+  # On a base with no queue, a head behind its base gets no catch-up step: that is the queue's
+  # alone.
   echo 3 >"$gh_dir/behind_by"
   refused "required check test is missing on the head"
   [[ $stderr != *team-catch-up* ]]
@@ -777,7 +1080,8 @@ proj_moved() {
 @test "a head that moves between the reads is refused" {
   jq '.headRefOid = "b2c3d4e5f60718293a4b5c6d7e8f901234567890"' "$gh_dir/pr.json" >"$gh_dir/pr-again.json"
   refused "the head moved while it was read (a1b2c3d, then b2c3d4e); run team-merge again"
-  # With another PR of the task, the reason names this one, as team-merge T14 alone takes the latest.
+  # With another PR of the task, the reason names this one, as team-merge T14 alone takes the
+  # latest.
   local url=https://github.com/owner/proj/pull/5
   second_pr
   run_bin -1 --separate-stderr team-merge T14 --pr "$url"
@@ -915,6 +1219,18 @@ EOF
   checks '[{"name": "test", "bucket": "fail", "state": "FAILURE"}, {"name": "agent-review", "bucket": "pass", "state": "SUCCESS"}]'
   refused "checks failing on the head: test"
   [[ ! -e $GH_DIR/ran ]]
+}
+
+@test "a default word withdrawn while the local checks run merges nothing" {
+  with_local_checks
+  default_word
+  echo "jq -cn '{ts: \"2026-10-22T04:00:00Z\", task: \"T14\", event: \"merge-default-withdrawn\", scope: \"task\", message: \"1562676874444800000\", channel: \"1563\"}' >>'$TEAM_HOME/ledger.jsonl'" \
+    >"$GH_DIR/check.extra"
+  run_bin -1 --separate-stderr team-merge T14
+  assert_contains "$stderr" "the default word was withdrawn for T14 at 2026-10-22T04:00:00Z in Discord message 1562676874444800000, and not given back since"
+  no_merge_call
+  assert_equal "$(merged_events)" ""
+  assert_equal "$(wc -l <"$GH_DIR/ran")" 1
 }
 
 @test "after a merge of its own project, the code checkout's base is fast-forwarded to origin's, untracked files aside" {
@@ -1123,7 +1439,8 @@ team-merge: the heartbeat did not move into teamd: "
   local units=$HOME/.config/systemd/user stub=$BATS_TEST_TMPDIR/teamd-stub
   mkdir -p "$units"
   printf '[Timer]\nOnCalendar=*:0/5\n' >"$units/agent-team-heartbeat.timer"
-  # Only `service ensure` is a stand-in: every other call, the ledger's appends among them, is teamd's own.
+  # Only `service ensure` is a stand-in: every other call, the ledger's appends among them, is
+  # teamd's own.
   cat >"$stub" <<SH
 #!/usr/bin/env bash
 if [[ \$1 == service && \$2 == ensure ]]; then
@@ -1283,23 +1600,65 @@ team-merge: teamd service ensure skipped: this machine is fenced since 2026-12-0
   release_merge_lock "$held"
   assert_equal "$(merged_events | wc -l)" 1
   assert_equal "$(git -C "${CODE_CHECKOUT:?}" rev-parse HEAD)" "$before"
-  [[ $stderr != *"code checkout"* && $stderr != *"still landing"* ]]
+  [[ $stderr != *"code checkout"* ]]
 }
 
-@test "while another task's team-merge is landing, a merge of the code checkout's project leaves the checkout for it, naming it, and the next team-merge to end follows it, however it ends" {
+# T14's team-merge landing PR #5 through the queue, from the code checkout, in the background: its
+# stub team-land notes the path it ran from in $GH_DIR/land.path, says it is landing by
+# $GH_DIR/landing, waits for a line on the fifo $GH_DIR/land.fifo, then notes what its own
+# bin/lib/land-marker holds in $GH_DIR/land.marker and ends as land says. The run's stdout, stderr
+# and exit are kept in $BATS_TEST_TMPDIR/landing.out, .err and .exit, and landing_pid is its pid,
+# once team-land is waiting: landing_in_background
+landing_in_background() {
+  with_queue
+  mkfifo "$GH_DIR/land.fifo"
+  cat - "$GH_DIR/land.sh" >"$GH_DIR/land.next" <<'SH'
+echo "$0" >"$GH_DIR/land.path"
+: >"$GH_DIR/landing"
+read -r _ <"$GH_DIR/land.fifo"
+cat "$(dirname "$0")/lib/land-marker" >"$GH_DIR/land.marker"
+SH
+  mv "$GH_DIR/land.next" "$GH_DIR/land.sh"
+  guard_sandbox || return 1
+  { rc=0
+    "$CODE_CHECKOUT/bin/team-merge" T14 >"$BATS_TEST_TMPDIR/landing.out" 2>"$BATS_TEST_TMPDIR/landing.err" || rc=$?
+    echo "$rc" >"$BATS_TEST_TMPDIR/landing.exit"; } 3>&- &
+  landing_pid=$!
+  local waited
+  for ((waited = 0; waited < 600; waited++)); do
+    [[ ! -e $GH_DIR/landing ]] || return 0
+    kill -0 "$landing_pid" 2>/dev/null || break
+    pause 0.05
+  done
+  echo "the landing run never reached team-land:" >&2
+  cat "$BATS_TEST_TMPDIR/landing.err" >&2
+  return 1
+}
+
+# landing_ends: the landing run's team-land goes on, and the run ends.
+landing_ends() {
+  [[ -n ${landing_pid:-} ]] || return 0
+  ! kill -0 "$landing_pid" 2>/dev/null || echo go >"$GH_DIR/land.fifo"
+  wait "$landing_pid" || true
+  landing_pid=''
+}
+
+# A landing run a failed test left waiting ends with it.
+teardown() {
+  landing_ends
+}
+
+@test "while another team-merge is landing, a team-merge that ends follows the code checkout at once, and the landing run ends from its own copy of bin/" {
   merging_the_code
-  before=$(git -C "${code:?}" rev-parse HEAD)
-  held=$(hold_merge_lock T99)
-  run_bin -0 --separate-stderr team-merge T14
-  release_merge_lock "$held"
-  assert_equal "$(merged_events | wc -l)" 1
-  assert_equal "$(git -C "${code:?}" rev-parse HEAD)" "$before"
-  assert_equal "$(grep -c 'code checkout' <<<"$stderr")" 1
-  assert_contains "$stderr" "team-merge: the code checkout $code follows the base when the last team-merge landing ends (still landing: T99)"
-  assert_equal "$(stub_calls cargo)" ""
-  # A run refused at once ends after it, so it follows the checkout, once.
-  run_bin -1 --separate-stderr team-merge T99
+  echo copied >"$code/bin/lib/land-marker"
+  landing_in_background
+  # Another PR of the code checkout's project merged meanwhile, its follow left due.
+  push_to_dev "$PROJ_ORIGIN" other-change.txt >/dev/null
   merge=$(git -C "${PROJ_ORIGIN:?}" rev-parse dev)
+  mkdir -p "$HOME/.local/state/agent-team/merge"
+  echo dev >"$HOME/.local/state/agent-team/merge/code-follow-due"
+  # A run refused at once ends while T14 is still landing, and follows the checkout, once.
+  run_bin -1 --separate-stderr team-merge T99
   assert_equal "$(git -C "${code:?}" rev-parse HEAD)" "$merge"
   assert_equal "$stderr" "team-merge: unknown task T99: the ledger has no events for it
 team-merge: the code checkout $code: dev fast-forwarded to ${merge:0:7}
@@ -1308,6 +1667,65 @@ team-merge: teamd installed and started as agent-team-teamd
 team-merge: door-discord installed and started as agent-team-door-discord"
   run_bin -1 --separate-stderr team-merge T99
   assert_equal "$stderr" "team-merge: unknown task T99: the ledger has no events for it"
+  # The follow changes the checkout's bin/ under the landing run, which reads none of it.
+  echo followed >"$code/bin/lib/land-marker"
+  landing_ends
+  assert_equal "$(cat "$BATS_TEST_TMPDIR/landing.exit")" 0
+  assert_equal "$(merged_events | wc -l)" 1
+  assert_equal "$(cat "$GH_DIR/land.marker")" copied
+  land_path=$(cat "$GH_DIR/land.path")
+  [[ $land_path == */bin/team-land && $land_path != "$code/"* ]]
+  # The copy goes with the run.
+  [[ ! -e ${land_path%/bin/team-land} ]]
+}
+
+@test "a landing holds no code lock, and as it ends the run waits for a follow before it reads and logs" {
+  merging_the_code
+  echo copied >"$code/bin/lib/land-marker"
+  landing_in_background
+  # Taken at once (no wait), so the landing holds none.
+  held=$(hold_code_lock -x)
+  echo go >"$GH_DIR/land.fifo"
+  for ((waited = 0; waited < 600; waited++)); do
+    [[ ! -e $GH_DIR/land.marker ]] || break
+    pause 0.05
+  done
+  [[ -e $GH_DIR/land.marker ]]
+  pause 1
+  kill -0 "$landing_pid"
+  assert_equal "$(merged_events | wc -l)" 0
+  release_merge_lock "$held"
+  wait "$landing_pid" || true
+  landing_pid=''
+  assert_equal "$(cat "$BATS_TEST_TMPDIR/landing.exit")" 0
+  assert_equal "$(merged_events | wc -l)" 1
+}
+
+@test "a team-merge that cannot copy the code checkout's bin/ is exit 75, changing nothing; a --holds run from a copy copies nothing, and waits for a follow" {
+  merging_the_code
+  # A team-merge's copy, as team-land's --holds runs meet it.
+  snap=$BATS_TEST_TMPDIR/snap
+  mkdir "$snap"
+  cp -R "$code/bin" "$snap/bin"
+  echo "$code" >"$snap/snapshot-of"
+  : >"$code/bin/lib/unreadable"
+  chmod 000 "$code/bin/lib/unreadable"
+  before=$(cat "$TEAM_HOME/ledger.jsonl")
+  run_bin -75 --separate-stderr team-merge T14
+  assert_equal "$stderr" "team-merge: cannot copy the code checkout's bin/ to run from (cp: cannot open '$code/bin/lib/unreadable' for reading: Permission denied); run team-merge T14 again"
+  assert_equal "$(stub_calls gh)" ""
+  assert_equal "$(cat "$TEAM_HOME/ledger.jsonl")" "$before"
+  guard_sandbox
+  run -0 --separate-stderr "$snap/bin/team-merge" T14 --holds "$head"
+  held=$(hold_code_lock -x)
+  # shellcheck disable=SC2030,SC2031 # this test's own
+  export TEAM_MERGE_CODE_WAIT=1
+  run -75 --separate-stderr "$snap/bin/team-merge" T14 --holds "$head"
+  release_merge_lock "$held"
+  assert_equal "$stderr" "team-merge: another team-merge is following the code checkout, and $HOME/.local/state/agent-team/merge/code-follow.lock stayed held past a wait of 1 seconds; run team-merge T14 --holds $head again"
+  # Not its run's copy, so it is left.
+  [[ -f $snap/bin/team-merge ]]
+  chmod 600 "$code/bin/lib/unreadable"
 }
 
 @test "two merges of the code checkout's project that end together follow one after the other: one fast-forwards, the other finds it up to date" {
@@ -1333,13 +1751,13 @@ team-merge: door-discord installed and started as agent-team-door-discord"
   merging_the_code
   before=$(git -C "${code:?}" rev-parse HEAD)
   held=$(hold_code_lock -s)
-  # shellcheck disable=SC2030 # the test's own wait, read by the run below
+  # shellcheck disable=SC2030,SC2031 # the test's own wait, read by the run below
   export TEAM_MERGE_CODE_WAIT=1
   run_bin -0 --separate-stderr team-merge T14
   release_merge_lock "$held"
   assert_equal "$(merged_events | wc -l)" 1
   assert_equal "$(git -C "${code:?}" rev-parse HEAD)" "$before"
-  assert_contains "$stderr" "team-merge: the code checkout $code follows the base when the last team-merge running ends (another team-merge held $HOME/.local/state/agent-team/merge/code-follow.lock past a wait of 1 seconds)"
+  assert_contains "$stderr" "team-merge: the code checkout $code follows the base when the next team-merge ends (another team-merge held $HOME/.local/state/agent-team/merge/code-follow.lock past a wait of 1 seconds)"
   assert_equal "$(stub_calls cargo)" ""
 }
 
@@ -1371,7 +1789,8 @@ rework_pr() {
 
 # The code checkout's base with tools/hook.sh hooked by the coordinator's settings and the shared
 # worker settings, pushed to origin's dev and followed by the code checkout, and PR #5's branch on
-# it with <change>, Bash run in the branch's clone, committed; after merging_the_code: hooking <change>
+# it with <change>, Bash run in the branch's clone, committed; after merging_the_code: hooking
+# <change>
 hooking() {
   local start=$BATS_TEST_TMPDIR/start
   mkdir -p "$start/tools" "$start/settings"
@@ -1497,9 +1916,9 @@ SH
   assert_contains "$stderr" "team-merge: the merge's follow changed the hooks of coordinator.settings.json, but the live sessions cannot be read (claude agents --json --all): relaunch every session that started with them"
 }
 
-@test "a per-head merge reads no file list" {
+@test "a per-head merge reads the file list once, for the proof gate alone" {
   run_bin -0 team-merge T14
-  [[ -z $(stub_calls gh | jq -c 'select(.[1] | test("/files$"))') ]]
+  assert_equal "$(stub_calls gh | jq -c 'select(.[1] | test("/files$"))' | wc -l)" 1
 }
 
 @test "a per-head word on an old head with a commit of its own since falls to the default word, which merges (T278 C6)" {
@@ -1525,7 +1944,8 @@ SH
   run_bin -0 team-merge T14
   assert_equal "$(merged_events | jq -r '[.approval, .message.id] | join(" ")')" "head 1562661774950400000"
   assert_equal "$(posts)" ""
-  [[ -z $(stub_calls gh | jq -c 'select(.[1] // "" | test("/files"))') ]]
+  # The one file read is the proof gate's, never the default word's paged one.
+  assert_equal "$(stub_calls gh | jq -c 'select(.[1] // "" | test("/files"))' | wc -l)" 1
 }
 
 @test "a per-head word that holds is refused for a red check alone, with no default reason and no ask line" {
@@ -1560,7 +1980,7 @@ SH
   daniel_said 1562631575961600000 1563 "merge it"
   review "$head" findings
   refused "message 1562631575961600000 was sent before 2026-10-22T02:00:00Z, the pr event of https://github.com/owner/proj/pull/5, so it is not Daniel's word on this PR" \
-    "the latest review of the head ${head:0:7}, at 2026-10-22T02:00:00Z, is findings, not pass" "$(ask_per_head)"
+    "the latest review of the head ${head:0:7}, at 2026-10-22T02:00:00Z, is findings, not pass" "$(ask_per_head ledger)"
   [[ $stderr != *"no merge-approved"* ]]
 }
 
@@ -1745,4 +2165,81 @@ macos_on_head() {
   mv "$TEAM_HOME/l" "$TEAM_HOME/ledger.jsonl"
   macos_on_head fail
   refused "checks failing on the head: rust-macos"
+}
+
+# merge_proof_pr [<covers>...]: PR #5 holds the proof docs/proofs/scan.md covering those paths, on
+# proj's origin, with the optimize path logged for T14.
+merge_proof_pr() {
+  merge_proof docs/proofs/scan.md "$(proof_text T14 "$@")"
+  as_optimize
+}
+
+@test "an optimize PR with no proof is refused before any effect, and a feature PR with no proof is merged as before" {
+  merge_proof src/tooling.py "print('x')"
+  as_optimize
+  team_logged
+  refused "the PR adds or changes no proof under docs/proofs/, which an optimize task's PR carries"
+  sed -i 's/"path":"optimize"/"path":"feature"/' "$TEAM_HOME/ledger.jsonl"
+  : >"$STUB_CALLS/team-logged.log"
+  run_bin -0 --separate-stderr team-merge T14
+  assert_equal "$(merged_events | wc -l)" 1
+  [[ $(team_calls) != *proof* ]]
+}
+
+@test "an optimize PR whose proof lacks a section, or covers a path its head lacks, is refused naming it" {
+  proof_text T14 | sed '/^## Gap/,$d' >"$BATS_TEST_TMPDIR/short"
+  merge_proof docs/proofs/scan.md "$(<"$BATS_TEST_TMPDIR/short")"
+  as_optimize
+  refused "docs/proofs/scan.md: "
+  assert_contains "$stderr" "Gap"
+  merge_proof_pr src/missing.rs
+  merge_again
+  refused "docs/proofs/scan.md covers src/missing.rs, which ${head:0:8} does not hold"
+}
+
+@test "an optimize PR whose proof has no audit, a stale one or an unbound one is refused, and merges once it is audited" {
+  merge_proof_pr
+  refused "no audit of docs/proofs/scan.md@"
+  proof_audit T14 docs/proofs/scan.md claim 0000000000000000000000000000000000000000
+  : >"$STUB_CALLS/gh.log"
+  run_bin -1 --separate-stderr team-merge T14
+  assert_contains "$stderr" "names blob 000000000000, not the head's"
+  proof_audit T14 docs/proofs/scan.md claim "" altered
+  : >"$STUB_CALLS/gh.log"
+  run_bin -1 --separate-stderr team-merge T14
+  assert_contains "$stderr" "words its claim or negation otherwise than team proof packet writes them"
+  no_merge_call
+  proof_audit T14 docs/proofs/scan.md claim
+  run_bin -0 --separate-stderr team-merge T14
+  assert_equal "$(merged_events | wc -l)" 1
+}
+
+@test "an optimize PR's merge is refused when teamd does not answer, and --holds says 75 since that cannot be told now" {
+  merge_proof_pr
+  stub_command team-down
+  printf '%s\n' 'if [[ $1 == proof ]]; then exit 75; fi' "exec \"$TEAM_CLI\" \"\$@\"" >"$STUB_FIXTURES/team-down.sh"
+  before=$(cat "$TEAM_HOME/ledger.jsonl")
+  TEAM_CLI=$BATS_TEST_TMPDIR/stubs/team-down run_bin -75 --separate-stderr team-merge T14 --holds "$head"
+  assert_contains "$stderr" "the proofs the PR carries cannot be checked: teamd does not answer"
+  TEAM_CLI=$BATS_TEST_TMPDIR/stubs/team-down run_bin -1 --separate-stderr team-merge T14
+  assert_contains "$stderr" "the proofs the PR carries cannot be checked: teamd does not answer"
+  no_merge_call
+  assert_equal "$(cat "$TEAM_HOME/ledger.jsonl")" "$before"
+}
+
+@test "the per-head word merges an optimize PR past a split or reversed audit" {
+  merge_proof_pr
+  proof_audit T14 docs/proofs/scan.md neither
+  run_bin -0 --separate-stderr team-merge T14
+  assert_equal "$(merged_events | jq -r .approval)" head
+  merge_again
+  proof_audit T14 docs/proofs/scan.md negation
+  run_bin -0 --separate-stderr team-merge T14
+  assert_equal "$(merged_events | jq -r .approval)" head
+}
+
+@test "a bug task's PR that changes a proof unaudited is refused as an optimize task's is" {
+  merge_proof_pr
+  sed -i 's/"path":"optimize"/"path":"bug"/' "$TEAM_HOME/ledger.jsonl"
+  refused "no audit of docs/proofs/scan.md@"
 }

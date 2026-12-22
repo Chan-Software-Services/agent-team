@@ -1,9 +1,9 @@
 #!/usr/bin/env bats
 # team-handoff: the machine being left stows every open task through team-stow (its workers'
 # sessions stopped, its stacks taken down, or only stopped with --here, a checkpoint, its task
-# branches pushed, one stowed each), stops and removes the assistant, captures its Claude config, commits and pushes the team
-# home, disables its heartbeat, releases the lease and stops teamd; then --retire removes the
-# coordinator.
+# branches pushed, one stowed each), stops and removes the assistant, captures its Claude config,
+# commits and pushes the team home, disables its heartbeat, releases the lease and stops teamd; then
+# --retire removes the coordinator.
 # One git-pool project, home, on a bare origin; home-pc holds the lease on the team home's bare
 # origin with its heartbeat enabled, and T1 is open there with a live builder (stubbed claude);
 # with_stack gives home a stack block and T1 a running stack (stubbed docker).
@@ -133,6 +133,17 @@ stowed_events() {
   jq -c 'select(.event == "stowed")' "$TEAM_HOME/ledger.jsonl"
 }
 
+# The content of each message the stub Discord was asked to post, "<channel> <content as JSON>", one
+# per line.
+discord_posts() {
+  [[ -e $DISCORD_STUB_DIR/calls.jsonl ]] || return 0
+  jq -r 'select(.method == "POST" and (.path | test("/messages$")))
+    | "\(.path | capture("channels/(?<c>[0-9]+)/messages$").c) \(.body.content | tojson)"' "$DISCORD_STUB_DIR/calls.jsonl"
+}
+
+# The stub Discord's channel for #assistant.
+ASSISTANT_CHANNEL=1570965039278596199
+
 # The subjects of the commits on the team home's origin, newest first.
 team_subjects() {
   git -C "${team_origin:?}" log --format=%s dev
@@ -202,8 +213,8 @@ rm 81f08540"
   assert_equal "$(stowed_events | wc -l)" 1
 }
 
-# Add a session named assistant, <id>, to the session list, in state <state> (done by default),
-# and with <listed> false listed only by agents --json --all: live_assistant <id> [<state> [<listed>]]
+# Add a session named assistant, <id>, to the session list, in state <state> (done by default), and
+# with <listed> false listed only by agents --json --all: live_assistant <id> [<state> [<listed>]]
 live_assistant() {
   jq --arg id "$1" --arg state "${2:-done}" --argjson listed "${3:-true}" \
     '. + [{id: $id, sessionId: "\($id)-1111", name: "assistant", status: "idle", state: $state, listed: $listed}]' \
@@ -296,6 +307,21 @@ rm 81f08540"
   on_machine laptop run -0 "$REPO_ROOT/bin/team" lease take
   assert_equal "$(lease_json | jq -c '[.holder, .epoch, .state]')" '["laptop",2,"held"]'
   assert_equal "$(jq -r 'select(.event == "stowed") | .worktrees[0].head' "$BATS_TEST_TMPDIR/machines/laptop/team/ledger.jsonl")" "$head"
+}
+
+# Daniel's zone: the message's time is their wall time, and " UTC" follows it when zone.json is bad.
+@test "the message's Released at time is the wall time in Daniel's zone, and the UTC time with UTC after it when zone.json is bad" {
+  printf '{"zone": "Pacific/Kiritimati"}\n' >"$TEAM_HOME/zone.json"
+  run_bin -0 team-handoff
+  local written
+  written=$(jq -r .written_at "$HOME/.local/state/agent-team/lease.json")
+  assert_equal "${lines[-3]}" "Released at $(TZ=Pacific/Kiritimati date -d "$written" +%H:%M) from home-pc. The \`team-resume --wait\` started on the other machine takes the team now; with none running there, run \`team-resume\` there."
+  # The zone's time is not the machine's (UTC).
+  [[ $(TZ=Pacific/Kiritimati date -d "$written" +%H:%M) != "$(date -u -d "$written" +%H:%M)" ]]
+
+  printf 'not json\n' >"$TEAM_HOME/zone.json"
+  run_bin -0 team-handoff
+  assert_equal "${lines[-3]}" "Released at $(date -u -d "$written" +%H:%M) UTC from home-pc. The \`team-resume --wait\` started on the other machine takes the team now; with none running there, run \`team-resume\` there."
 }
 
 @test "a handoff's release leaves the lease released with the anchor of the handoff's commit" {
@@ -514,6 +540,83 @@ team-handoff: stow: T1 is not stowed, as team-stow says; fix what it names, then
   assert_equal "$(jq -c .captured <<<"$output")" '["Config captured: CLAUDE.md (new)."]'
   assert_equal "$(jq -r .teamd <<<"$output")" "$STOPPED"
   assert_contains "$stderr" "teamd: agent-team-teamd stopped"
+}
+
+@test "the release line is posted in #assistant after the release and before teamd stops, and the ledger gains no line for it" {
+  run_bin -0 --separate-stderr team-handoff
+  assert_equal "$stderr" ""
+  [[ ${lines[-3]} == "Released at "* ]]
+  assert_equal "$(discord_posts)" "$ASSISTANT_CHANNEL $(jq -nc --arg m "${lines[-3]}" '$m')"
+  assert_equal "$(jq -r .done "$state/handoff.json")" 8
+  assert_equal "$(jq -r .posted "$state/handoff.json")" true
+  assert_equal "$(jq -r 'select(.event == "effect-claimed") | .target' "$TEAM_HOME/ledger.jsonl" | grep -c assistant || true)" 0
+  # The post goes through teamd, so it was made before the unit stopped.
+  assert_equal "$(teamd_unit)" inactive
+  assert_equal "$(grep -c 'release line\|Released at' "$TEAM_HOME/ledger.jsonl" || true)" 0
+}
+
+@test "--thread names the thread that asked for the restart, and the line goes there" {
+  run_bin -0 --separate-stderr team-handoff --here --thread 1577000000000000042
+  assert_equal "$stderr" ""
+  assert_equal "$(discord_posts | cut -d' ' -f1)" 1577000000000000042
+  assert_contains "$(discord_posts)" "for a restart here. After the restart, run \`team-resume\` here."
+}
+
+# --thread is this run's alone, kept in no record: after a run interrupted before the post, the line
+# goes where the run again's own --thread says.
+thread_after_interrupt() { # <channel the line goes to> <the run again's args>...
+  TEAM_HANDOFF_STOP_AFTER=6 run_bin -1 --separate-stderr team-handoff --thread 1577000000000000042
+  assert_equal "$(discord_posts)" ""
+  run_bin -0 --separate-stderr team-handoff "${@:2}"
+  assert_equal "$(discord_posts | cut -d' ' -f1)" "$1"
+}
+
+@test "a run again that names the same --thread posts the line there" {
+  thread_after_interrupt 1577000000000000042 --thread 1577000000000000042
+}
+
+@test "a run again without --thread posts the line in the channel" {
+  thread_after_interrupt "$ASSISTANT_CHANNEL"
+}
+
+@test "--thread takes digits and only a run that releases" {
+  run_bin -2 --separate-stderr team-handoff --thread abc
+  assert_equal "$stderr" "team-handoff: usage: team-handoff [--here] [--json] [--thread <id>] | --check | --retire"
+  run_bin -2 --separate-stderr team-handoff --thread
+  run_bin -2 --separate-stderr team-handoff --check --thread 1577000000000000042
+  run_bin -2 --separate-stderr team-handoff --retire --thread 1577000000000000042
+  assert_equal "$(discord_posts)" ""
+}
+
+@test "a post Discord refuses is said in one line and the handoff goes on; with teamd stopped, a run again posts nothing" {
+  printf '%s\n' '{"status": 403, "body": {"message": "Missing Access", "code": 50001}}' \
+    >"$DISCORD_STUB_DIR/answer-POST-channels_${ASSISTANT_CHANNEL}_messages.json"
+  run_bin -0 --separate-stderr team-handoff
+  [[ $stderr == "team-handoff: assistant post: "*"Missing Access"*"; the handoff goes on" ]]
+  assert_equal "$(wc -l <<<"$stderr")" 1
+  [[ ${lines[-3]} == "Released at "* ]]
+  assert_equal "$(jq -r .posted "$state/handoff.json")" false
+  assert_equal "$(lease_json | jq -r .state)" released
+  assert_equal "$(teamd_unit)" inactive
+
+  # As the machine runs it: the handoff stopped teamd, and the binary itself starts none.
+  rm -f "$DISCORD_STUB_DIR/answer-POST-channels_${ASSISTANT_CHANNEL}_messages.json"
+  teamd_test_stop
+  TEAM_CLI=$TEAM_CLI_FOR_TESTS run_bin -0 --separate-stderr team-handoff
+  assert_equal "$stderr" "team-handoff: assistant post: teamd is not running for $TEAM_HOME: teamd service start, or team-timers enable to install it; the handoff goes on"
+  [[ ${lines[-3]} == "Released at "* ]]
+  assert_equal "$(discord_posts | wc -l)" 1
+  assert_equal "$(jq -r .posted "$state/handoff.json")" false
+}
+
+@test "a run again after the line was posted posts it no second time" {
+  TEAM_HANDOFF_STOP_AFTER=8 run_bin -1 --separate-stderr team-handoff
+  assert_equal "$(discord_posts | wc -l)" 1
+  teamd_test_stop
+  run_bin -0 --separate-stderr team-handoff
+  assert_equal "$(discord_posts | wc -l)" 1
+  run_bin -0 --separate-stderr team-handoff
+  assert_equal "$(discord_posts | wc -l)" 1
 }
 
 @test "a teamd that will not stop is said, the message naming the command, and a run again stops it" {
@@ -826,7 +929,7 @@ rm 81f08540"
 
 @test "it needs a machine name, and refuses a malformed command line" {
   run_bin -2 team-handoff --now
-  assert_equal "$output" "team-handoff: usage: team-handoff [--here] [--json] | --check | --retire"
+  assert_equal "$output" "team-handoff: usage: team-handoff [--here] [--json] [--thread <id>] | --check | --retire"
   run_bin -2 team-handoff --check --json
   run_bin -2 team-handoff --here --check
   run_bin -2 team-handoff --retire --here

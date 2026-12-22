@@ -1,6 +1,7 @@
 # SOP: merging on Daniel's word
 
 Built by T186 (2026-11-02), to Daniel's standing order of 2026-11-01, and rebuilt by T276 (2026-11-12) on the approved plan.
+T938 (2026-12-22) added the standing merge word, the carry through the branch's own commits, the circuit breaker and the one list of guarded heads.
 `team-merge --help` is the exact reference for what each word holds the PR to, and `team-log --help` for each event's fields; this SOP says what the words are, how they are given and withdrawn, and what the coordinator does under each.
 
 ## The two words
@@ -10,10 +11,11 @@ A step `team-merge`, `team-next` or `team-sweep` prints that says to run `team-m
 
 | Word | Its event | Its fields | What it covers |
 | - | - | - | - |
-| Per head | `merge-approved` | `url`, `message`, `head` | One PR at the head the coordinator asked on, and through a merge of the base whose `rereview` passed, a clean one (`team-catch-up`), or the two in turn |
-| Default | `plan-approved`, withdrawn by `plan-approval-withdrawn` | `by` (`Daniel` or `coordinator`), Daniel's `ask` and `message`, and `plan` and `scope`, which `team-log` records itself; the withdrawal's `message` | The task's PRs, any head whose review passed, while the approval stands, the plan's files are unchanged and the default is not withdrawn for the task, its project or every project |
+| Per head | `merge-approved` | `url`, `message`, `head`, and `item`, the waiting list's number Daniel answered by | One PR at the head Daniel's word named, through a merge of the base whose `rereview` passed, a clean one (`team-catch-up`), or the two in turn, and on agent-team through the branch's own commits under the carry's conditions |
+| Default | `plan-approved`, withdrawn by `plan-approval-withdrawn` | `by` (`Daniel` or `coordinator`), Daniel's `ask` and `message`, and `plan` and `scope`, which `team-log` records itself; the withdrawal's `message` | The task's PRs, any head whose review passed, while the approval stands, the plan's files are unchanged and the default is not withdrawn for the task, its project or every project, a tripped circuit breaker included |
 
 The per-head word is Daniel's word on one head; the default word is the task's approved plan, which needs no word at merge time.
+Daniel's standing merge word is no third word for a PR: it only says that on agent-team the default word takes a plan the coordinator approved ("The standing word").
 `merge_authority` in `bin/lib/ledger.jq` derives both from the ledger, once, for `team-merge` and for every reader that says what `team-merge` would do: `team-next`, `team-state`, `team-sweep` and `bin/lib/inbox-rules`.
 
 ## The order `team-merge` tries them
@@ -27,9 +29,17 @@ A word that does not hold falls to the next only for its own reasons, never for 
 
 ## What each word holds the PR to
 
-Every merge, on either word, needs the checks every merge gets: the PR open, not a draft, not conflicting and on the project's base; no open box (a line starting `- [ ] `) from the first `## Before the merge word` line of the PR's body to the body's end; every required check present and passed on the head, none failing or pending (a check no merge waits on aside, see "The checks no merge waits on"); `agent-review` success on the head, which with the reviewer App on is the App's own check run on agent-team (see "agent-team behind the reviewer App") and on a project `bin/lib/review-app-repos` lists (see "Other projects behind the reviewer App"); no agent attribution line in its commits; and the project's local checks passing on the head through `team-checks`.
+Every merge, on either word, needs the checks every merge gets: the PR open, not a draft, not conflicting and on the project's base; no open box (a line starting `- [ ] `), a check box aside, from the first `## Before the merge word` line of the PR's body to the body's end; every required check present and passed on the head, none failing or pending (a check no merge waits on aside, see "The checks no merge waits on"); `agent-review` success on the head, which with the reviewer App on is the App's own check run on agent-team (see "agent-team behind the reviewer App") and on a project `bin/lib/review-app-repos` lists (see "Other projects behind the reviewer App"); no agent attribution line in its commits or its body; and the project's local checks passing on the head through `team-checks`.
 No Markdown is read there: no later heading, fenced block or HTML block ends that section, and a `## Before the merge word` line opens it also where a fenced or HTML block quotes it.
-An open box in it is a step to do before the merge: once it is done, whoever runs `team-merge` ticks it in the body and runs it again, and the builder who wrote it never ticks it.
+A check box there is a check of the PR's own code, which `team-merge` runs on the word that merges the head: once every other condition of the merge holds, in a fresh detached worktree of exactly that head, ticking the box on a pass and merging nothing on a failure.
+Its form is a line reading ``- [ ] check: `<command>` ``, or ticked, with any text after the closing backtick, and a tick is no proof of a run: the box is done only when the ledger holds a passing `pre-merge-check` of that command at that head.
+The command is words joined by single spaces, each matching `^[A-Za-z0-9_./:=,@+%?&#~-]+$`, the first a relative path with no `..` part and no leading `/` or `-`, naming a file of the head's tree with mode `100755`: no environment assignment, quote, redirection or other shell syntax, and it runs through no shell.
+It runs only when the review that stands for the head lists that exact command in its verdict's `checks`; else the merge is refused, and a `rereview` or a `verify` that lists it covers it.
+It runs with the owner's environment only under Daniel's per-head word on the head that word names, or on one that adds only clean merges of the base to it.
+It runs with a cleaned one with a fresh home under the default word, and on every other head a per-head word reaches, a carried word's among them, since Daniel has not seen what that head adds; there a check finds no login through its home or its environment (`team-merge --help` says what that environment does not hold).
+A check that fails there under a per-head word stops the merge, and the refusal says to ask Daniel for the per-head word on that head with `team ask` in the task's thread, which gives the next run the owner's environment; the waiting list does not ask, since the word still stands.
+Its log is under `${XDG_CACHE_HOME:-~/.cache}/agent-team/pre-merge/<task>/<head>/`, and a pass removes it.
+Every other open box in that section is a step to do before the merge: once it is done, whoever runs `team-merge` ticks it in the body and runs it again, and the builder who wrote it never ticks it.
 
 For the team's own code, the project whose primary checkout is the code checkout `team-merge` runs from, the checks every merge gets hold one more: the merge of the head into the base leaves every file that a hook in the base's settings runs where it is, still executable and still starting with `#!` if it did (`bin/lib/hook-paths removed`, which CI's `data` job runs too, on a pull request to `dev` and on a trial commit).
 A session reads its hooks as it starts, so a PR that moves a hooked script leaves a shim at the old path that calls the new command, and a later PR removes the shim once every session started before the move has been relaunched.
@@ -42,22 +52,46 @@ GitHub holds one more thing once `bin/lib/worker-login` names the worker login (
 Where a base carries an update rule the worker login never bypasses, GitHub refuses a merge into it by a session's login, the worker login, so a PR merges only through `team-merge`, which runs on the owner login whatever session runs it.
 On a queued base held with no update rule, since the merge queue cannot run under one, GitHub lets that login bring in only a pull request through the queue whose head carries the reviewer App's `agent-review`.
 
-The per-head word needs Daniel's message read back from Discord, in the task's thread or `#coordinator`, from an author in `allowFrom`, sent no earlier than the head was first logged, and the PR's head the approval's head, or one that adds only merges of the base since it, either with a passing review logged after the word, or made by `team-catch-up` from a head whose latest review is a pass logged after the word (git showing it adds only clean merges of the base to that head), or each clean (a merge of the base whose tree is `git merge-tree`'s of its parents, as `team-catch-up` makes it) with no review logged after the word that found something.
+The per-head word needs Daniel's message read back from Discord, in the task's thread or `#coordinator`, from an author in `allowFrom`, sent no earlier than the head it names was first logged.
+It holds for the PR at that head, or at one that adds only merges of the base since it, either with a passing review logged after the word, or made by `team-catch-up` from a head whose latest review is a pass logged after the word (git showing it adds only clean merges of the base to that head), or each clean (a merge of the base whose tree is `git merge-tree`'s of its parents, as `team-catch-up` makes it) with no review logged after the word that found something.
+
+On agent-team with the reviewer App on, the word also carries to a head that holds the word's head and adds commits of the branch's own, when all of these hold:
+
+- every merge commit since the word's head that the base does not hold is a merge of the base;
+- the latest review of the new head passed, was logged after the word and named no guarded area, the latest review of the word's head passed and named none either, and no review of the task, before the word or after it, counted a security or real-data finding or left out its counts (`carry_review_reasons` in `bin/lib/ledger.jq`);
+- a head `team-catch-up` made, standing on the review of the head it was made from, adds only clean merges of the base to that head;
+- neither the PR's files at the new head nor the paths the PR changed at the word's head, each rename's old path too, are on the short list;
+- the default word is not off for the task: no withdrawal covers it and no trip of the circuit breaker stands;
+- every audit of the proofs the PR carries holds, since a carried word is not Daniel's reading of the new head's proofs.
+
+So a force-push or a rebase, which drops the word's head from the new one, a merge of a branch other than the base and a new guarded path each end the word.
+On another project, or with the reviewer App off, a commit of the branch's own ends it.
+A head that holds the word's head but that the word does not carry to is refused with each reason, ending "the head moved past Daniel's word with <commit>: ask again"; one that dropped it is refused with "the head <head7> does not hold <word7>, the head Daniel's word named: ask again".
+When a per-head word does not hold and the default word does not either, a `team-merge` run without `--holds` appends `merge-word-refused` (`word` `carried`) once for the head, on any project and at any head, so every reader then asks for the PR.
+It logs none for a word the ledger already shows voided or deferred, nor after a circuit breaker trip that could not be appended.
+A reason that cannot be told now, such as a failed fetch, is not logged, and when no reason can be told now `team-merge` says to run it again.
+A merge on a carried word logs `approval` `head` and `carried`, the word's head.
 
 The default word, the unattended one, needs:
 
 - the task's plan approval standing: its latest `plan-approved` or `plan-approval-withdrawn` an approval (`plan_approval` in `bin/lib/ledger.jq`);
-- the default not withdrawn for the task, its project or every project, and a giving back that decides it read back from Discord (see "Withdrawing and giving back the default word");
-- the plan's files hashing as the approval recorded them (`plan_files` in `bin/lib/team.sh`), each one that differs, is new or is gone named: "the plan changed since its approval at <ts> (<files>): approve it again";
+- on agent-team, the approval Daniel's, or the coordinator's while Daniel's standing merge word stands ("The standing word"), and never a legacy one;
+- the default not withdrawn for the task, its project or every project, no trip of the circuit breaker standing, and a giving back that decides it read back from Discord (see "Withdrawing and giving back the default word");
+- the plan's files hashing as the approval recorded them (`plan_files` in `bin/lib/team.sh`), each one that differs, is new or is gone named: "the plan changed since its approval at <ts> (<files>): approve it again", but for a `spec.md` the approval did not name that a small task's builder wrote for itself (`builders_own_spec` in `bin/lib/ledger.jq`);
 - for an approval of Daniel's, their message sent no earlier than the ask it answers, read back from Discord in the task's thread or `#coordinator`, from an author in `allowFrom`;
 - the PR from the task's own branch for the project;
 - the latest review of the head passed and logged `guarded` naming none of the six areas, where a head `team-catch-up` made (its `caught-up` event) and no review names stands on the review of the head it was made from, once git shows it adds only clean merges of the base to it;
 - no review of the task counted a security or real-data finding, fixed or not, or left out its finding counts;
 - GitHub's paged list of the PR's files read in full, every changed path within the approval's `scope` when it has one, and no changed path (or a rename's old path) on the short list for the PR's project.
+- for a task whose deliverable is `pr-with-proof`, or whose PR changes a `docs/proofs/*.md` file, every proof passing `proof_check` in `bin/lib/team.sh` with an audit that holds: a split or reversed audit (`stronger: neither` or `negation`) leaves the default word unmet, with "the waiting list asks Daniel for the per-head word; post the proof and the consultant's verdict side by side in the task's thread with the merge line's notes", and `team-next T<n> --ci` prints a merge ask carrying the audit line instead of the default word's merge.
 
 A legacy approval, a `plan-approved` logged before T276 with no `plan`, has no hash to compare and no scope, and reads as the coordinator's whatever its `by` says.
 
 For agent-team, the team's own project (`own_project` in `bin/lib/team.sh`: by name, by its path being the code checkout, or by its repo being the code checkout's origin), the default word needs more, as "agent-team behind the reviewer App" says; while the App is off it has one reason, "the team's own project merges unattended only behind the reviewer App's check, which is not set up", and `team-merge` reads nothing more for it, so its PRs merge on the per-head word alone.
+
+The readers judge the default word on the ledger (`team-state` adding GitHub's branch and files, `team-next` the proofs' audits), so they can offer a merge that `team-merge` then refuses for what only it can see.
+When the ledger shows the default word holding for the PR at its head and `team-merge` refuses it for a reason that can be told now (the short list, the scope, the plan's files, the branch, a catch-up head, the reviewer App's pin, a proof audit or a giving back that does not read back), it appends `merge-word-refused` (`word` `default`) once for the head, on every project, or, for a standing word that does not read back, `merge-delegation-withdrawn` in its place, so every reader then asks for the PR.
+A new head ends that refusal, as does a later `plan-approved` or `branch-renamed` of the task, a `merge-delegated`, or a `merge-default-restored` covering the PR (`default_refusal` in `bin/lib/ledger.jq`).
 
 ## The checks no merge waits on
 
@@ -109,9 +143,10 @@ On a base whose rules have a merge queue (`queue` in `base_rules` of `bin/lib/te
   When that run takes the PR out while another `team-merge` waits on it, the waiting run ends on the drop and logs no second `dequeued`, unless `team-land` names failures on the trial commit, which its own `dequeued` then carries.
   A withdrawal logged after a trial commit got its `agent-review` is not seen until the next trial commit or the next `team-merge T<n>`, so after withdrawing a word for a queued PR the coordinator runs `team-merge T<n>`, which takes it out.
 - `team-land` is the landing alone and holds no word of its own, so the coordinator never runs it: `coordinator.settings.json` denies its Bash call of it, and `team guard fence` blocks it on a machine that lost the lease, as it blocks `team-merge`; `team-merge` and the drill start it themselves.
-- The run ends when the queue does, so the coordinator runs `team-merge T<n>` with Bash `run_in_background` there.
+- The run may run the PR's own checks and ends when the queue does, so the coordinator always runs `team-merge T<n>` with Bash `run_in_background`.
 - Several PRs ready at once each get their own `team-merge T<n>` at once, each in its own background call, never a chain: the queue builds two entries and merges up to five together, and an entry in the queue gets its `agent-review` only from its own run.
-  The runs share the code checkout safely: each holds `~/.local/state/agent-team/merge/code-follow.lock` shared from its start, and the checkout's fast-forward waits for it exclusive, so it follows the base only as the last run still landing ends, whatever that run's project and however it ends but by a signal, and a run started meanwhile waits for the follow; an earlier run that merged the code checkout's project, or ends while its follow is due, says "the code checkout <path> follows the base when the last team-merge landing ends (still landing: <tasks>)".
+  The runs share the code checkout safely: each copies the checkout's `bin/` at its start, under a shared hold of `~/.local/state/agent-team/merge/code-follow.lock`, and runs from the copy, so a landing runs none of the scripts the checkout's moves change; the `team` and `teamd` binaries it calls stay the checkout's.
+  The checkout's fast-forward waits for that lock exclusive, which a run holds while it copies, checks, merges and logs but not while it lands, so the checkout follows the base as each run that merged its project ends, or the next run to end when the follow was left due, whatever is landing meanwhile; a run started while it follows waits for the follow.
   - Merged: `merged` is logged with the queue's merge commit, and the story, the posts and the code checkout's fast-forward follow as after any merge.
   - Merged over a failure: the queue merges a PR whose own trial commit failed a check when another entry's group, built beside it, passed and GitHub merged them together.
     `team-land` then ends `merged` with a `reason` that begins `merged-over-failure:` and `failed` naming the jobs, and prints each with its link, which holds the run; `team-merge` logs `merged` as for any merge and says the same at once and again as its run ends, so a background run's last lines show it.
@@ -148,17 +183,17 @@ On a base whose rules have a merge queue (`queue` in `base_rules` of `bin/lib/te
 ## The plan approval
 
 - Daniel approves a plan through the plan ask, which lists `scope.txt` and says the approval is the merge word, and the coordinator logs their yes with `team-log T<n> plan-approved by=Daniel ask=<id> message=<id>`.
-- The coordinator approves a small plan itself with `team-log T<n> plan-approved by=coordinator`; on a product project that is the merge word, and on agent-team it starts the build alone.
+- The coordinator approves a small plan itself with `team-log T<n> plan-approved by=coordinator`; on a product project that is the merge word, and on agent-team it is one only while Daniel's standing merge word stands, and else starts the build alone.
 - `team-log` records what was approved itself, never from the command line: `plan`, each of `tasks/T<n>/plan.md` in the team home, and `spec.md` and `scope.txt` in the task directory of the worktree of the task's first project, each that exists there, to its sha256; and `scope`, `scope.txt`'s non-blank lines, each a clean repository path, a directory ending in `/`.
 - `team-log` refuses a `by` but the two, Daniel's approval with no `ask` or `message`, an ask the task never logged or a message sent before it, the coordinator's with either, a closed task, no `plan.md`, a task whose first project's worktree is not a directory on this machine, since its `spec.md` and `scope.txt` could not be hashed, and a second approval whose `by` and `plan` equal the one standing.
-- Once any of the files changes after the approval, the default word lapses, and `team-merge` names each file, until the plan is approved again, which on a product project the coordinator may do itself once it has read the change.
+- Once any of the files changes after the approval, a small task's builder's own new `spec.md` aside, the default word lapses, and `team-merge` names each file, until the plan is approved again, which the coordinator may do itself once it has read the change, where its approval is a merge word.
   A worktree that is not on this machine reads as a changed plan, so the merge runs on the machine that holds it.
 - Daniel withdraws a task's plan approval with a message, logged `team-log T<n> plan-approval-withdrawn message=<id>`, which `team-log` refuses when no approval stands: it stops the task's build, every hand-off of `team-next` and every builder or reviewer launch of `team-worker` refused naming it, and the default word with it, until Daniel approves the plan again, since `team-log` then refuses the coordinator's approval.
   It is a separate act from withdrawing the default word, which stops merges alone.
 
 ## The short list
 
-- `bin/lib/guarded` holds what still comes back to Daniel for the per-head word when a PR would merge on the default word; `team-merge` reads it from its own checkout, so a PR cannot loosen its own check.
+- `bin/lib/guarded` holds what still comes back to Daniel for the per-head word when a PR would merge on the default word or on a carried word; `team-merge` reads it from its own checkout, so a PR cannot loosen its own check.
 - Its six areas, in its order: `ci`, `migrations`, `deploy`, `permissions`, `secrets` and `guardrails` (`guarded_areas` in `bin/lib/ledger.jq`).
 - A line's area may be followed by `@<project>`, the registry name of the one project it applies to (Conventioner's auth code is `permissions@conventioner`), or `@own`, the team's own project (every agent-team line is `guardrails@own`); a line with no `@` applies to every project.
 - Each pattern is matched case-insensitively against the whole path, and again with its camelCase humps split off, each rename's old path too.
@@ -172,28 +207,69 @@ On a base whose rules have a merge queue (`queue` in `base_rules` of `bin/lib/te
 - The coordinator logs the withdrawal, a `merge-default-withdrawn`, with `team-log T<n> merge-default-withdrawn scope=<task|project|all> message=<id> channel=<id>`, and the giving back, a `merge-default-restored`, with `team-log T<n> merge-default-restored scope=<task|project|all> message=<id> channel=<id>`.
 - `scope=task` covers the PRs of the task it is logged under; a registered project's name, every task's PRs in that project; `all`, every project.
 - `T<n>` is the task in whose thread Daniel said it, or, said in `#coordinator`, the task it came up in or any open task; `channel` is where the message is.
-- For a PR, the latest of the two kinds whose scope covers it decides, over the whole ledger, and the default stands unless that is a withdrawal.
+- For a PR, the latest of the two kinds and the circuit breaker's trip (`merge-breaker-tripped`) whose scope covers it decides, over the whole ledger, and the default stands unless that is a withdrawal or a trip.
   So a giving back of `all` gives back every task and project withdrawn by name before it, and a withdrawal of `all` withdraws every project, whatever was given back before; to give back all but one project, give back `all`, then withdraw that one.
 - A withdrawal holds whatever message it names, since it only stops merges: `team-merge` never reads it back.
+- A withdrawal also ends the carry of a per-head word through the branch's own commits, and leaves a per-head word at its own head whole.
 - A giving back holds only when Discord shows its message from an author in `allowFrom`, in `#coordinator` or the thread of the task it was logged under; while the latest event that covers a PR is a giving back that does not read back, the default word does not hold for it.
-- `team-log` refuses a scope that is neither `task`, `all` nor a registered project, `task` on a closed task, a message or channel that is no Discord id, a channel that is neither `#coordinator`'s nor the task's latest thread, and a giving back when no PR it covers has a withdrawal as its latest covering event; a second withdrawal is logged, since it is harmless.
+- `team-log` refuses a scope that is neither `task`, `all` nor a registered project, `task` on a closed task, a message or channel that is no Discord id, a channel that is neither `#coordinator`'s nor the task's latest thread, and a giving back when no PR it covers has a withdrawal or a trip as its latest covering event; a second withdrawal is logged, since it is harmless.
 - `team project --check` refuses a project named `task`, `all` or `own`.
 - Nothing checks what Daniel's message says, so the coordinator logs only a message that withdraws or gives back the default word, and asks in one line when it leaves the scope unclear.
+
+## The standing word
+
+Daniel's standing merge word is one message of theirs in `#coordinator`: from then on, a plan the coordinator approved counts as the default word on agent-team, the team's own project, as Daniel's own plan approval does.
+It moves nothing guarded: the plan's files and scope, the short list, the review's areas and findings, the reviewer App's check and pin and the checks every merge gets hold as for Daniel's approval.
+It changes nothing on another project, or while the reviewer App is off.
+
+- The coordinator logs it with `team-log T<n> merge-delegated message=<id> channel=<id>`, which goes to `team word log`: `teamd` reads the message back as Daniel's and unedited in `#coordinator` and appends `merge-delegated`.
+- `T<n>` is the task it came up in or any task the ledger holds; every reader reads the word over the whole ledger.
+- `team-log` refuses it outside `#coordinator`, with an id that is no Discord id, or while a standing word stands.
+- It stands while the latest `merge-delegated` or `merge-delegation-withdrawn` of the whole ledger is a `merge-delegated`, so a new message gives it again after a withdrawal.
+- Daniel withdraws it with one message, in `#coordinator` or a task's thread, logged `team-log T<n> merge-delegation-withdrawn message=<id> channel=<id>`, `T<n>` being that thread's task for a message in one, appended at once and never read back, so stopping never waits on Discord.
+- `team-log` refuses a withdrawal when no standing word stands, or whose channel is neither `#coordinator`'s nor the task's latest thread.
+- Nothing checks what the message says, so the coordinator logs only a message that gives or withdraws the standing word.
+- `team-merge` reads the message back at each merge that rests on it.
+  A word that does not read back (not Daniel's, edited, deleted, out of place) refuses the default word, and `team-merge` appends `merge-delegation-withdrawn` itself, with the word's own message and `reason` why, so every reader stops counting it; Daniel gives it again with a new message.
+  A door that cannot be reached logs nothing: the merge cannot be told now, and the word stands.
+- While it stands, `team-snapshot` gives at session start "Standing merge word for the team's own project since <ts> (Discord message <id>, <task>)".
+- A merge on it logs `delegation`, the word's message, on its `merged` event, whose `by` names the word, and the thread's merge post says so with a link to the word.
+
+## The circuit breaker
+
+The circuit breaker watches the unattended merges of agent-team: a `merged` event with `delegation`, a merge on the coordinator's plan under the standing word, or with `carried`, a per-head word carried through commits Daniel did not see.
+A merge on Daniel's own plan approval or on a per-head word at its own head is not one, and no merge of another project is.
+One landing is counted all the same: a queued PR the queue lands with no `team-merge` waiting, on the coordinator's plan under the standing word as they stood at the queueing, is counted as the standing word's when the per-head word does not hold at the landing, even at the head that word names, since `queued` records no word.
+
+- A revert of an unattended merge within 7 days trips it: a commit whose message says "This reverts commit <sha>", naming the merge commit or a commit it brought in, that holds the merge commit and whose committer date is at most 7 days after it (`breaker_trips` in `bin/lib/team.sh`).
+- `team-merge` looks for one before it judges any word on agent-team, in the base's commits of the last 30 days, so a revert merged outside `team-merge` counts, and again in a PR's own commits once it has merged it, so a revert PR trips it as it merges.
+- It appends `merge-breaker-tripped` once for each revert, under the reverted merge's task, and says so; the coordinator tells Daniel at once.
+- A trip withdraws the default word for agent-team, as a `merge-default-withdrawn` of the project does, Daniel's own plan approvals included, and ends every carry there; a per-head word at its own head merges as ever.
+- A fetch that fails leaves the default word and a carry unable to be told now, and a trip that could not be appended refuses the default word and a carry, saying to run `team-merge` again.
+- Daniel lifts it by giving the default word back for the project or every project (`merge-default-restored`); the standing word is untouched, and the same revert trips nothing again.
+- The waiting list shows "Default merge word off for project <p> since <ts>: the circuit breaker, <revert7> reverted", linking the reverted PR, and `team-snapshot` "Default merge word off for project <p> since <ts>: the circuit breaker (<revert7> reverted <url>, <task>)".
+- A PR the queue landed on the standing word or a carried word while no `team-merge` waited still logs `delegation` or `carried`, so the breaker watches it.
+- A revert with no "This reverts commit" line, such as a fix by hand, trips nothing, so Daniel withdraws the default word by hand then.
 
 ## What never merges on any word
 
 - A release to `main`: it stays Daniel's own, outside `team-merge`.
 - With the worker login on, a merge by a session's own login into a base with an update rule it never bypasses, or into a queued base of a pull request without the reviewer App's `agent-review`: GitHub refuses both.
 - A PR with a required check missing or not passed, any check failing or pending (a check no merge waits on aside), or any other check every merge gets unmet.
-- On the default word, a PR of agent-team, the team's own project, until the reviewer App is set up and `dev`'s protection pins its check, or on a plan the coordinator approved, or one approved before T276: it merges on the per-head word.
+- On the default word, a PR of agent-team, the team's own project, until the reviewer App is set up and `dev`'s protection pins its check, on a plan the coordinator approved while Daniel's standing merge word does not stand, or on one approved before T276: it merges on the per-head word.
+- On the default word or a carried word, a PR for whose task the default word is withdrawn or the circuit breaker tripped.
+- On a carried word, a head that the carry's conditions do not reach ("What each word holds the PR to"): Daniel's word is asked again on it.
 - On any word, a PR of agent-team with the reviewer App on whose head lacks the App's own `agent-review` check run passed.
 - On the default word, a PR that touches the short list for its project, or whose reviewer named one of its six areas (CI, migrations, the deploy, permissions, secrets, or the team's own guardrails), or whose task ever counted a security or real-data finding, or that changes a path outside the approval's scope: these come back to Daniel for the per-head word.
 - On the default word, a PR whose plan changed since its approval, until it is approved again.
+- On any word, a PR of a task whose deliverable is `pr-with-proof`, or that changes a `docs/proofs/*.md` file, with a proof `proof_check` finds wanting: missing, misshapen, covering a path the head lacks, or with no audit, a stale one or one bound to another blob.
+  `team-next T<n> --ci` prints `merge proof:` with the remedy in place of the merge line, and `team-merge` refuses before any effect.
+  The per-head word merges past a split or reversed audit at its own head, since it is Daniel's own reading of the proof, but never past a missing or stale one; with `teamd` not answering, `team-merge --holds` exits 75.
 
 ## What the coordinator does
 
-- On a reviewer's pass on a PR, `team-next` says to arm the checks wait, `team-next T<n> --ci` with Bash `run_in_background`; once the checks pass, that wait prints "merge on the default word: run team-merge T<n> for ..." when the default word holds on the ledger for the reviewed head, else the merge ask's facts, naming each of the six areas the review found and each review of the task that counted a security or real-data finding or logged no counts, with ", so the default word does not hold" while the plan stands approved on a project not the team's own, or on agent-team with the reviewer App on.
-  Either line also ends with the task's rulings since its latest `merged` (any project), or since it opened with none: "; rulings: (1) <level>: <what>; why: <why>; if wrong: <cost> ...", at most 10 listed and the trivial ones counted, and a flag, "; with no ruling: questions ...; launches past asks ...", naming each worker question and each launch past an ask that no `ruling` answers; the coordinator passes both on to Daniel, in the ask on a merge ask and, on the default word's line, in its post to the task's thread with `team post T<n> --file <text>`.
+- On a reviewer's pass on a PR, `team-next` says to arm the checks wait, `team-next T<n> --ci` with Bash `run_in_background`; once the checks pass, that wait prints "merge on Daniel's carried word: run team-merge T<n> for ..." when Daniel's word on an earlier head carries on the ledger to the reviewed one, or "merge on the default word: run team-merge T<n> for ..." when the default word holds on the ledger for it, or the carried word's line again when it does not and Daniel's word on an earlier head still stands on the ledger though it cannot carry there, which `team-merge` then merges on or refuses and lists, else the merge ask's facts, naming each of the six areas the review found and each review of the task that counted a security or real-data finding or logged no counts, with ", so the default word does not hold" while the plan stands approved on a project not the team's own, or on agent-team with the reviewer App on.
+  Either line also ends with the task's rulings since its latest `merged` (any project), or since it opened with none: "; rulings: (1) <level>: <what>; why: <why>; if wrong: <cost> ...", at most 10 listed and the trivial ones counted, and a flag, "; with no ruling: questions ...; launches past asks ...", naming each worker question and each launch past an ask that no `ruling` answers; the coordinator passes both on to Daniel, in the ask on a merge ask and, on the default or a carried word's line, which has no ask, in its post to the task's thread with `team post T<n> --file <text>`.
 - A failure of the PR's own goes back to the builder from that wait as a fix round, and an infrastructure failure is rerun once (a check with no runner for 20 minutes never), then named in a `blocked:` line.
   A round that reruns the failed check green on the same head ends with the builder's report, after which the checks wait waits on that head again, so arm `team-next T<n> --ci` once more.
   After each `team-catch-up`, the first or a later one, the wait is on the merge that catch-up made.
@@ -206,25 +282,39 @@ On a base whose rules have a merge queue (`queue` in `base_rules` of `bin/lib/te
 - When a builder moves a task's work to a new branch for a new PR while its old PR stays open, log it before the reviewer passes the new head: `team-log T<n> branch-renamed project=<project> branch=<new branch> replaces=<old PR url>`.
   Until the builder's `pr` report names the new PR, a pass on the new branch's head is taken as a pass with no PR, which the old PR's head does not hold up, and the builder is told to go on; `team-next` on that `pr` report closes the old PR with a comment linking the new one (or prints the `gh pr close` command), and the new PR is the task's PR for `team-state`, the checks wait and `team-merge` from then on.
 - With the review passed and every check green, it names the review notes `team-next` queued, then:
-  - when `team-next` says to merge on the default word, or `team-state T<n>` says `default word covers it`, runs `team-merge T<n>` with no ask and tells Daniel those notes;
-  - otherwise asks Daniel in the task's thread to merge, with the full PR URL and those notes, and on their "merge it" logs `team-log T<n> merge-approved url=<PR url> message=<id> head=<the full sha it asked on>` and runs `team-merge T<n>`.
+  - when `team-next` says to merge on the default word or on Daniel's carried word, or `team-state T<n>` says `default word covers it`, runs `team-merge T<n>` with no ask and tells Daniel those notes;
+  - otherwise posts the merge line's notes in the task's thread with `team post`, asking nothing there, since the waiting list asks Daniel for the head.
+- Every head that needs Daniel's per-head word reaches them in one list, the waiting list's merge items, each "<task> <title>: ready to merge at <head7>".
+  A head whose pre-merge check failed in the cleaned environment under a per-head word is the exception: `team-merge` says to ask for its word in the task's thread.
+- `teamd` posts the whole list in `#coordinator` itself at most once an hour, when a head has joined it since the last list post, the digest's included, pinging Daniel (`crates/teamd/src/merge_list.rs`, on the machine that holds the lease).
+- The coordinator posts it with `team inbox --post` whenever Daniel asks what waits.
+- Daniel answers by number, or with "merge all", which is the per-head word for every merge item of the latest list posted before their message, each at the head that list named.
+  For each, the coordinator logs `team-log T<n> merge-approved url=<PR url> message=<id> head=<listed head> item=<n>`, with no `item` for "merge all" or a word naming the PR, and runs `team-merge T<n>`; `team-log` takes the listed 7 characters and logs the full sha.
+- An item keeps its number while it stays listed, but a freed number may go to another item.
+  So `team-log` holds a word in `#coordinator` to every list Daniel may be reading, the latest posted at least 15 minutes before the message and each posted after it: a word by number to the item that number names in each list that numbers it, and a word with no number to a head that each of them shows.
+  It refuses one that fails this, and the coordinator says in `#coordinator` which items were held back, which stay on the list for Daniel's next answer.
+  A word given in a task's thread is not held to the lists, and takes no `item`.
 - `team-state`'s line, shown while the task awaits merge with its plan approved, says `default word covers it`, `default word withdrawn` or `default word does not cover it: <the first reason>`; it adds GitHub's branch and files to the ledger's reasons, but reads neither the plan's files nor Daniel's message nor the checks, so it is the cue to try, never the merge's guarantee.
 - `team-sweep`'s `merge-due` finding wakes the coordinator for a task awaiting merge with no ask open, no pause and no wait, the checks of its latest pass logged passed by the checks wait, no merge-base round in flight (a builder launch or `resumed` naming a merge-base brief, with no review since and a worker on it live), and a PR not merged whose default word holds on the ledger at the latest head the task logged; it reads no GitHub, so a short-list path no reviewer named, a changed plan or a message that does not read back is `team-merge`'s to find.
 - Its `ci-due` finding names a pass whose checks no wait has ended, and none of them was rerun, for 100 minutes, to arm `team-next T<n> --ci` again unless it is running.
   A second `--ci` armed beside a running one says the wait is already running and ends, waiting on nothing (`team-next`'s per-task lock).
-- On a merge on the default word, `team-merge` posts it in the task's thread alone, with the approval it merged on, "on the plan you approved, <link>" or "on the plan the coordinator approved at <ts>", the merge commit and how to revert it, and the assistant's posted digest lists it under "Merged"; with no thread it posts nothing; the coordinator posts with `team post` the text of any post it says failed.
+- On a merge on the default word, `team-merge` posts it in the task's thread alone, with the approval it merged on, "on the plan you approved, <link>" or "on the plan the coordinator approved at <ts>", which on agent-team reads "on the plan the coordinator approved at <ts>, under your standing merge word <link>", the merge commit and how to revert it, and the assistant's posted digest lists it under "Merged"; with no thread it posts nothing; the coordinator posts with `team post` the text of any post it says failed.
   A per-head merge posts nothing.
 - On a refusal, `team-merge` names every reason it cannot merge, each once, and merges nothing.
-  When the default word does not hold, it lists the per-head word's reasons when a `merge-approved` names the PR (or the task logged no plan approval either), then the default word's, then the checks every merge gets, and ends with the ask: "(Daniel's default word does not hold: ask them for the per-head word on the head <short head> with team ask, naming <url>)"; the coordinator asks Daniel for the per-head word with `team ask`, its text naming the PR's URL, or approves a changed plan again, as "The plan approval" says.
+  When the default word does not hold, it lists the per-head word's reasons when a `merge-approved` names the PR (or the task logged no plan approval either), then the default word's, then the checks every merge gets, and ends with: "(Daniel's default word does not hold: the refusal is logged, so <url> at <short head> joins the waiting list, which asks Daniel for the per-head word; ask nothing in the thread)", or, when the ledger already shows the reason, with "the ledger says so, so <url> at <short head> is on the waiting list" in place of the refusal being logged; the coordinator asks nothing in the thread, since the waiting list asks Daniel for the per-head word, or approves a changed plan again, as "The plan approval" says.
+  A last line saying instead that the refusal was not logged, or that the word cannot be told now, says to run `team-merge` again.
   On a word that holds, only the checks every merge gets are listed, with no ask line: the coordinator fixes what they name.
+  A refusal for an attribution line in the PR's body is fixed by editing the body (`gh pr edit <url> --body-file <file>`), which moves no head.
+  No Markdown is read there either, so a line quoted inside a fenced code block counts too: a PR that documents the rule writes the phrase in backticks inside a sentence instead.
   A refusal for attribution lines is fixed first: `team-clean-messages <worktree>` strips them, its push, which the coordinator's settings deny it by hand, is the one line of a script it puts to Daniel with `team ask --script` and runs on their yes with `team-run-approved`, and the new head is reviewed again.
   On a branch the gate's mirror holds, it prints a second step after the push, `team-clean-messages <worktree> --clear-gate-lane`, which runs with the same OK once the push has landed, since the gate's next run would otherwise refuse the old commits.
   That step and the mirrors under `~/.no-mistakes/repos` are the coordinator's: `settings/worker.json` denies every worker the flag and any Bash call naming that path, and `coordinator.settings.json` denies neither.
-- After a merge word, a plan approval, or a withdrawal or giving back of either is logged, `teamd` rewrites the team home's `waiting.md`, and the list `team inbox --post` posts with it: it shows each withdrawal of the default word that stands ("-# Default merge word withdrawn for <T<n>, project <name> or every project> since <link>") and leaves out of its PRs ready to merge a PR the default word covers on the ledger, whose refusal comes back as an ask.
-  It also leaves out a PR whose per-head word stands on the ledger (`word_stands` in `bin/lib/ledger.jq`: the latest `merge-approved` naming its URL names a head the ledger logged for it, and no review logged since found something), so the word is not asked for again after a merge of the base whose re-review passed; that the new head adds only merges of the base stays `team-merge`'s to check, and `team-time` stops counting Daniel's wait on the same rule.
+- After a merge word, a refused word, a plan approval, the standing word, a trip, or a withdrawal or giving back is logged, `teamd` rewrites the team home's `waiting.md`, and the list `team inbox --post` posts with it: it shows each withdrawal of the default word that stands ("-# Default merge word withdrawn for <T<n>, project <name> or every project> since <link>"), a trip in its own words, and leaves out of its PRs ready to merge a PR the default word covers on the ledger, which a logged refusal of `team-merge` lists again.
+  It also leaves out a PR whose per-head word stands on the ledger (`word_stands` in `bin/lib/ledger.jq`: the latest `merge-approved` naming its URL names a head the ledger logged for it, and no review logged since found something, or the word may carry, its conditions that the ledger holds are met, and no refused carry stands), so the word is not asked for again after a merge of the base or a fix whose re-review passed.
+  What the ledger cannot show, the new head's commits and paths, stays `team-merge`'s to check, and `team-time` stops counting Daniel's wait on the same rule.
 - `team-snapshot` gives at session start one line per withdrawal of the default word that stands: "Default merge word withdrawn for <T<n>, project <name> or every project> since <ts> (Discord message <id>, <task>)".
 - While the reviewer App is off, no reader offers the default word for agent-team: `merge_authority` gives it the one reason above, so `team-next` prints the merge ask for its PRs, the sweep raises no `merge-due` for them, and `waiting.md` lists them.
-  With the App on, the readers offer it on a plan Daniel approved, as for a product project, and `team-merge` alone reads the App's check and the pin.
+  With the App on, the readers offer it on a plan Daniel approved, or on the coordinator's while the standing word stands, and `team-merge` alone reads the App's check, the pin and the standing word's message.
 
 ## agent-team behind the reviewer App
 
@@ -237,7 +327,7 @@ agent-team's PRs change the guards themselves, so it merges unattended only behi
 - `team-next` runs it on a reviewer's `verdict` report, which `teamd` takes only from the session of the latest reviewer launch in the verdict's project, so the reviews of a task's PRs in two repositories run beside each other, after logging the review; a failed post exits 1 with the command to run again, the review staying logged.
   `team-catch-up` runs it on its clean merge of the base, in place of `team-review-status`, which refuses on agent-team while the App is on; `team-land` runs its `--merge-group` form on each trial commit; the reviewer sends its verdict only.
 - `team-merge`, on every word, refuses an agent-team PR unless the App's latest `agent-review` check run on the exact head is `success`, and names a commit status or another App's check of that name as such ("agent-review on the head is a commit status by <creator>, not the reviewer App's check").
-  On the default word it also needs a plan Daniel approved (the coordinator's approval and a legacy one are refused, naming Daniel's approval) and `dev`'s rules, its classic protection and its rulesets as `base_rules` in `bin/lib/team.sh` reads them, requiring `agent-review` from the App's id, with classic protection enforcing its required checks for everyone and no ruleset with a bypass actor, and the `merged` event logs the App's check run id as `check_run`.
+  On the default word it also needs a plan Daniel approved, or the coordinator's under Daniel's standing merge word ("The standing word"), a legacy approval refused, and `dev`'s rules, its classic protection and its rulesets as `base_rules` in `bin/lib/team.sh` reads them, requiring `agent-review` from the App's id, with classic protection enforcing its required checks for everyone and no ruleset with a bypass actor, and the `merged` event logs the App's check run id as `check_run`.
 - `team-doctor`'s `review app` line passes saying the App is off with no `bin/lib/review-app`, and otherwise fails, naming the first thing wrong, unless the key is in place with mode 600 and the base's rules of each project that is the team's own pin `agent-review` to the committed id, in its classic protection or a ruleset, with classic protection's `enforcement_level` `everyone` and no bypass actor on a ruleset.
 
 What the App proves: that the coordinator's own scripts took a reviewer's verdict on that exact head, and GitHub then holds it, since a required check pinned to an App is met by no other source, administrators included.
@@ -298,7 +388,8 @@ The list lands in the PR that commits it; these steps hold Conventioner's `dev` 
 
 ## The retired words
 
-- T276 retired the plan-time word (`merge-preapproved`, withdrawn by `merge-preapproval-withdrawn`, for a project that opted in with the registry's `merge_with_plan`) and the standing word (`merge-standing`, withdrawn by `merge-standing-withdrawn`, for one project or all), and the default word stands in their place.
+- T276 retired the plan-time word (`merge-preapproved`, withdrawn by `merge-preapproval-withdrawn`, for a project that opted in with the registry's `merge_with_plan`) and the old standing word (`merge-standing`, withdrawn by `merge-standing-withdrawn`, for one project or all), and the default word stands in their place.
+- Daniel's standing merge word of T938 (`merge-delegated`) is another thing: it merges no PR by itself, and only says whose plan approval the default word takes.
 - `team-log` refuses a new line of any of the four kinds, naming the default word and its withdrawal; the contract keeps them, so `--check` still passes the lines logged before.
 - Those lines are history: `team-merge` reads none of them and no reader takes one for a merge word; a `merge-preapproved` still settles the ask of its id (`settles` in `bin/lib/ledger.jq`, read wherever an ask's state is), and `team-time` still reads the plan-time word's two kinds.
 - `team project --check` refuses `merge_with_plan` as retired, naming T276.

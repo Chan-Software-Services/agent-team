@@ -9,9 +9,9 @@
 #                            names; wt, the load check's worktree in it,
 #                            its first numbered worktree, .claude/worktrees/1;
 #                            TEAM_DOCTOR, a stub doctor answering --json with the results
-#                            doctor_results last wrote (a PASS of machine until a test calls it), and
-#                            failing when they hold a FAIL, as team-doctor does; the registry; and
-#                            the machine's name, home-pc, which team-drill records a run on
+#                            doctor_results last wrote (a PASS of machine until a test calls it),
+#                            and failing when they hold a FAIL, as team-doctor does; the registry;
+#                            and the machine's name, home-pc, which team-drill records a run on
 #   registry [<proj's pool>] projects.toml with the code checkout's own project, code, and a git
 #                            pool project, site, and, when given, proj, with that pool, listing
 #                            prod-read, prod-write and vercel-read (T0 takes no production toolkit

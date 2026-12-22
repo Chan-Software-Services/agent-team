@@ -115,6 +115,9 @@ reasons! {
         QueueRefused(String) as (why) => "queue_refused", Refused, |formatter| {
             formatter.write_str(why)
         };
+        DayNotPosted(String) as (why) => "day_not_posted", Unavailable, |formatter| {
+            formatter.write_str(why)
+        };
         AskLineUnreadable(String) as (cause) => "ask_line_unreadable", Bug, |formatter| {
             write!(
                 formatter,

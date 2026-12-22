@@ -109,6 +109,17 @@
 #                          requiring the check; absent when there is no such branch; else open.
 #                          Every read is bounded by bounded, bin/lib/team.sh's; fails with gh's
 #                          error on stderr when GitHub does not answer.
+#   github_restricts <repository JSON>
+#                          succeeds exactly when GitHub can restrict who updates a branch of the
+#                          repository the JSON (the repos API's answer) describes: a public
+#                          repository of an organisation, the only kind whose plan has rulesets
+#                          that hold a login off a branch; a private repository and a personal
+#                          account's cannot. The one home of that rule: the doctor's worker login
+#                          line and team-repo-create both call it.
+#   github_queued <rules>  succeeds exactly when <rules>, the rules API's answer for a branch (each
+#                          page's array), holds a merge_queue rule, so the branch takes no update
+#                          rule. When a project's base has one, team-repo-create --setup-only adds
+#                          no ruleset, and the worker login line does not name it as the fix.
 #   worker_unbypassed_ruleset <repo> <rules> <type>
 #                          prints the first ruleset of <repo> with a <type> rule among <rules> (the
 #                          rules API's array) that the worker login never bypasses, or nothing.
@@ -288,6 +299,17 @@ worker_branch_refusal() {
   echo open
 }
 
+# Whether GitHub can restrict a branch of the repository the JSON $1 describes (the header says
+# which): github_restricts <repository JSON>
+github_restricts() {
+  jq -e '.private != true and .owner.type == "Organization"' <<<"$1" >/dev/null 2>&1
+}
+
+# Whether a branch is behind a merge queue, from its rules read: github_queued <rules>
+github_queued() {
+  jq -s -e 'add // [] | any(.[]; .type == "merge_queue")' <<<"$1" >/dev/null
+}
+
 # The first ruleset of <repo> with a <type> rule among <rules> that the login never bypasses,
 # or nothing: worker_unbypassed_ruleset <repo> <rules> <type>
 worker_unbypassed_ruleset() {
@@ -355,8 +377,9 @@ records_git_helpers() {
 }
 
 # Whether git's stderr in <file> says the login was refused: login_refused_by <file>
-# Its patterns are LOGIN_REFUSED_BY_AS_IN_GITHUB_LOGIN_SH in crates/vcs-github/src/record.rs, which also takes the records
-# helper's own line, error: records login: ; a test in that file reads this pattern and fails when the two lists differ.
+# Its patterns are LOGIN_REFUSED_BY_AS_IN_GITHUB_LOGIN_SH in crates/vcs-github/src/record.rs, which
+# also takes the records helper's own line, error: records login: ; a test in that file reads this
+# pattern and fails when the two lists differ.
 login_refused_by() {
   grep -qiE 'authentication failed|could not read (username|password)|told us to quit|invalid username or password|permission denied \(publickey|returned error: 40[13]|repository not found|access denied|403 forbidden' "$1"
 }
@@ -396,12 +419,13 @@ records_git_options() {
 
 # The first fetch URL and the first push URL of the team home's origin, each where it names the
 # records repository (origin_repo, bin/lib/team.sh) written otherwise than that key's URL, git's
-# rewrite by a url.<base>.insteadOf or pushInsteadOf entry counted as a spelling: team_home_other_urls
-# One line each, four fields, tab-separated: the words git remote set-url takes before a URL, the URL,
-# the reason it is not the records repository's, and the fix when git remote set-url cannot make it
-# (empty when it can): git config --replace-all for an origin key that holds several values, which
-# set-url refuses to overwrite, and the git config --unset of each rewrite in a file for an origin that
-# is the records repository's URL as configured, or else a line saying to remove the entry.
+# rewrite by a url.<base>.insteadOf or pushInsteadOf entry counted as a spelling:
+# team_home_other_urls One line each, four fields, tab-separated: the words git remote set-url takes
+# before a URL, the URL, the reason it is not the records repository's, and the fix when git remote
+# set-url cannot make it (empty when it can): git config --replace-all for an origin key that holds
+# several values, which set-url refuses to overwrite, and the git config --unset of each rewrite in
+# a file for an origin that is the records repository's URL as configured, or else a line saying to
+# remove the entry.
 team_home_other_urls() {
   local records named fetch push entry words url repo key kind values=() reason fix
   records=$(team_home_url) && named=$(origin_repo "$records") || return 1

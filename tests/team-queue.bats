@@ -67,7 +67,8 @@ verbs_opened() {
   teamd_test_stop
 }
 
-# A merged of <task>, with phases_left <json> when given, at <ts>: merged <task> [<phases_left> [<ts>]]
+# A merged of <task>, with phases_left <json> when given, at <ts>: merged <task> [<phases_left>
+# [<ts>]]
 merged() {
   verbs_event "$1" merged "{url: \"https://github.com/owner/proj/pull/1\"}$([[ -z ${2:-} ]] || echo " + {phases_left: $2}")" "${3:-}"
 }
@@ -164,10 +165,15 @@ a-one: it takes itself"
   run_bin -2 --separate-stderr team queue propose a-one --project proj --summary "x" --body "$BATS_TEST_TMPDIR/body.md" --path topic
   assert_contains "$stderr" "topic is not a path, which is feature, bug, small, research"
   assert_equal "$(logged)" ""
+  run_bin -2 --separate-stderr team queue propose a-one --project proj --summary "x" --body "$BATS_TEST_TMPDIR/body.md" --path optimize
+  assert_contains "$stderr" "optimize is not a path, which is feature, bug, small, research"
+  assert_equal "$(logged)" ""
   run_bin -0 team queue propose a-one --project proj --summary "x" --body "$BATS_TEST_TMPDIR/body.md" --path research
   run_bin -0 team queue amend a-one --path bug
   run_bin -2 --separate-stderr team queue amend a-one --path topic
   assert_contains "$stderr" "topic is not a path"
+  run_bin -2 --separate-stderr team queue amend a-one --path optimize
+  assert_contains "$stderr" "optimize is not a path"
   run_bin -0 team queue approve a-one --by coordinator --reason "test"
   run_bin -0 team queue list --json
   assert_equal "$(jq -r '.ready[0].path' <<<"$output")" bug

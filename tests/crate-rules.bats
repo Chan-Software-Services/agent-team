@@ -1,10 +1,10 @@
 #!/usr/bin/env bats
 # tests/crate-rules, the crate rules of docs/rust-core.md held to the workspace's dependency graph:
 # a clean workspace (with a dev dependency and crates.io dependencies that would break a rule were
-# they read) passes, a fixture under tests/fixtures/crate-rules/ that breaks a row is named by crate,
-# dependency and what the crate may depend on, a member that no row names is refused, cargo metadata
-# is read with its flags in the checkout's root, and a failing cargo, a missing file and a malformed
-# command line are refused.
+# they read) passes, a fixture under tests/fixtures/crate-rules/ that breaks a row is named by
+# crate, dependency and what the crate may depend on, a member that no row names is refused, cargo
+# metadata is read with its flags in the checkout's root, and a failing cargo, a missing file and a
+# malformed command line are refused.
 
 load helpers/common
 
@@ -69,9 +69,9 @@ named() {
     "door-discord depends on team-model: a door depends on team-api alone"
 }
 
-@test "team-cli depending on team-core is named, with all it may depend on" {
+@test "team-cli depending on teamd is named, with all it may depend on" {
   named cli.json \
-    "team-cli depends on team-core: team-cli depends on team-api, team-guard, team-model, team-platform, team-clock, team-fetch, team-vcs, fetch-sites, harness-claude-code, vcs-github, comment-check and the OS's adapters alone"
+    "team-cli depends on teamd: team-cli depends on team-api, team-guard, team-model, team-core, team-platform, team-clock, team-fetch, team-vcs, fetch-sites, harness-claude-code, vcs-github, comment-check and the OS's adapters alone"
 }
 
 @test "a member that no row names is refused" {

@@ -5,15 +5,15 @@
 # and launchd alike (no-mistakes rewrites its service definition on each start, keeping only HOME,
 # PATH and proxy variables). team-doctor's gate-agent line checks both on an opencode gate.
 # It also loads the code's command-guard plugin, the directory ~/agent-team/bin/lib/opencode-guard/
-# (OpenCode 2 loads a plugin from a directory alone, its server.js), through OPENCODE_CONFIG_CONTENT,
-# whose plugins OpenCode adds to that config's, so the gate's agents run command-guard before each
-# shell call and Daniel's opencode-gate.json stays as it is. It starts opencode only when
-# opencode --version says version 2 (opencode v2.<n>.<n>, or a bare 2.<n>.<n>, the two forms
-# no-mistakes' own version probe takes), since the plugin is written for OpenCode 2's plugin API
-# and an opencode that fails to load a plugin only logs it and runs the agents unguarded; it runs
-# that check on every start, --version included, and prints nothing of its own on stdout. It
-# refuses to start opencode too when the plugin's server.js is not there, or when HOME holds a
-# quote or a backslash, which the JSON would need escaped.
+# (OpenCode 2 loads a plugin from a directory alone, its server.js), through
+# OPENCODE_CONFIG_CONTENT, whose plugins OpenCode adds to that config's, so the gate's agents run
+# command-guard before each shell call and Daniel's opencode-gate.json stays as it is. It starts
+# opencode only when opencode --version says version 2 (opencode v2.<n>.<n>, or a bare 2.<n>.<n>,
+# the two forms no-mistakes' own version probe takes), since the plugin is written for OpenCode 2's
+# plugin API and an opencode that fails to load a plugin only logs it and runs the agents unguarded;
+# it runs that check on every start, --version included, and prints nothing of its own on stdout. It
+# refuses to start opencode too when the plugin's server.js is not there, or when HOME holds a quote
+# or a backslash, which the JSON would need escaped.
 # The same content names the code's rules for the gate's agents, ~/agent-team/bin/lib/gate-rules.md,
 # as an instruction, which opencode adds to that config's instructions and reads into each agent's
 # system prompt, as gate-claude-settings.json's SessionStart hook does on a Claude gate.

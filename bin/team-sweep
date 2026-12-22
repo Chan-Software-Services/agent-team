@@ -5,19 +5,20 @@
 #
 # Usage: team-sweep [--json | --wait]
 # Reads only ledger.jsonl, the steps table of this checkout's docs/rust-core.md, claude agents
-# --json, team-capacity plan --json (from the stored readings), team-timers health --json (the
-# health view, from the heartbeat's health record, the
-# lease record and the fence file, asked for at most 10 s, and only on a machine with a team
-# name), the registry and bin/lib/review-app while an open task awaits merge with its plan approved
-# (which projects are the team's own and whether the reviewer App is on, for merge-due, below),
-# team queue list --json --plan <its plan> while the ledger holds a proposal (teamd's queue, the
-# registry and team-capacity costs --json), team-current check --json and team-current due --json --list
-# coordinator while tasks/current.md exists, team-assistant list --open --to coordinator --json
-# while assistant/handoffs.jsonl exists, and, through
-# teamd session activity, the live sessions' transcripts: their modification times, and from a
-# session's quiet past the default limit only its times, tool names, tool call ids, commands and
-# background task marks (never GitHub, never a tool's output or a message's text, and never a new
-# reading of the machine's load), so it runs in about a second.
+# --json, team-capacity plan --json (from the stored readings), team-capacity admit --dry-run for
+# the waiting tasks that plan says fit (below, at level-resume), team-timers health --json (the
+# health view, from the heartbeat's health record, the lease record and the fence file, asked for at
+# most 10 s, and only on a machine with a team name), the registry and bin/lib/review-app while an
+# open task awaits merge with its plan approved (which projects are the team's own and whether the
+# reviewer App is on, for merge-due, below), team queue list --json --plan <its plan> while the
+# ledger holds a proposal (teamd's queue, the registry and team-capacity costs --json), team-current
+# check --json and team-current due --json --list coordinator while tasks/current.md exists,
+# team-assistant list --open --to coordinator --json while assistant/handoffs.jsonl exists, and,
+# through teamd session activity, the live sessions' transcripts: their modification times, and from
+# a session's quiet past the default limit only its times, tool names, tool call ids, commands and
+# background task marks (never GitHub, never a tool's output or a message's text), so it runs in
+# about a second while no task waits for room. It reserves nothing, and takes a new reading of the
+# machine's load only through a dry-run admission, once the newest is over 10 minutes old.
 # A task is open when it has events and no closed; it is parked when its phase is held, blocked
 # or awaiting-merge, when it has an ask nothing settled (no answered or merge-preapproved with its
 # id and, unless it carries a script, no merge-approved whose url its text names; one that names
@@ -42,8 +43,8 @@
 #                  with a ticket not done) to start the next phase with team-next T<n> --fill
 #   waiting-input  a live session of an open task whose state is blocked. One with a dialog open
 #                  (its status waiting, or a waitingFor), a permission prompt say, is found whatever
-#                  parks the task and beside a merge-due, since nothing the task waits on answers it,
-#                  and its next step is the recover-worker skill's dialog rung, but for an ops
+#                  parks the task and beside a merge-due, since nothing the task waits on answers
+#                  it, and its next step is the recover-worker skill's dialog rung, but for an ops
 #                  session, whose production write prompt Daniel answers on their phone. Any other
 #                  is found only while the task is neither parked nor merge-due, and never, while
 #                  its status is idle with no waitingFor, a builder that delivered: a
@@ -66,49 +67,55 @@
 #                  written for longer than its limit (stall_limits in bin/lib/ledger.jq), the
 #                  largest of its running calls', each read from its whole command: 180 minutes for
 #                  a command with no-mistakes as a word (the gate), 110 for one that runs
-#                  team-ci-wait (which ends by about 100), 205 for one that runs team-ci-run (ci_run),
-#                  none for one that runs team-thread wait (an interview's wait on Daniel), else 50,
-#                  and 50 when none runs. A running call is a
+#                  team-ci-wait (which ends by about 100), 205 for one that runs team-ci-run
+#                  (ci_run), none for one that runs team-thread wait (an interview's wait on
+#                  Daniel), else 50, and 50 when none runs. A running call is a
 #                  tool call started since the session's startedAt with no result yet, or in the
 #                  background with no task notification yet and no TaskStop that stopped it; a
 #                  subagent's call made no later than the completed result of its Agent call is not
 #                  running. "<name>
 #                  <short id> has written nothing for <h>h<mm>m" (or <m>m under an hour), then ',
-#                  waiting on "<command>" (Bash, in the background, running <h>h<mm>m)' for the newest
-#                  foreground call (it holds the turn) or else the oldest, "Bash in a subagent" for a
-#                  subagent's, a tool other than Bash by its name, and ", and <n> more running" when
-#                  others run; or " with no tool call running". None for a session whose transcript
-#                  cannot be found
+#                  waiting on "<command>" (Bash, in the background, running <h>h<mm>m)' for the
+#                  newest foreground call (it holds the turn) or else the oldest, "Bash in a
+#                  subagent" for a subagent's, a tool other than Bash by its name, and ", and <n>
+#                  more running" when others run; or " with no tool call running". None for a
+#                  session whose transcript cannot be found
 #   stowing        an open task whose stowing (a stow under way: team-stow --begin, or a team-stow
 #                  run, logged it) has stood 30 minutes with no stowed or stow-failed, whatever
 #                  parks it, with session null: "stowing since <its time> (<cause>), with no
 #                  stowed; next: run team-stow T<n>, which finishes the stow or logs stow-failed"
 #   walk-stale     an open task, parked or not, with session null, whose walk is on with no message
-#                  from Daniel for over 4 hours (walk_holds in bin/lib/ledger.jq: since the latest of
-#                  its start and its walk-message events), so it no longer keeps its stack up or stows
-#                  last: "T<n> walk-stale: its walk has had no message from Daniel since <time>, over
-#                  4 hours, ...; next: ask Daniel whether it goes on: if not, team-ui T<n> --walk
-#                  stop; if so, team-ui T<n> --walk stop, then team-ui T<n> --walk start", with the
-#                  --in interview and --reseeded <a new message of Daniel's> that walk started with
+#                  from Daniel for over 4 hours (walk_holds in bin/lib/ledger.jq: since the latest
+#                  of its start and its walk-message events), so it no longer keeps its stack up or
+#                  stows last: "T<n> walk-stale: its walk has had no message from Daniel since
+#                  <time>, over 4 hours, ...; next: ask Daniel whether it goes on: if not, team-ui
+#                  T<n> --walk stop; if so, team-ui T<n> --walk stop, then team-ui T<n> --walk
+#                  start", with the --in interview and --reseeded <a new message of Daniel's> that
+#                  walk started with
 #   merge-due      an open task in awaiting-merge, with no ask nothing settled, no paused or
 #                  waiting standing, the checks of its latest pass passed (checks_wait in
 #                  bin/lib/ledger.jq, read from the ledger alone: team-next T<n> --ci logged a ci
-#                  of outcome passed for the head the pass waits on), no merge-base round in flight (its latest builder launch or
+#                  of outcome passed for the head the pass waits on), no merge-base round in flight
+#                  (its latest builder launch or
 #                  resumed naming a merge-base brief, with no review, caught-up or merged since and
 #                  a worker on it live with no done since) and a PR not merged whose default word
 #                  holds on the ledger (merge_authority in bin/lib/ledger.jq, the derivation
 #                  team-merge and team-state read too: the plan approved and not withdrawn, the
 #                  PR's project, its latest pr event's or else the task's opened one's, not the
-#                  team's own, by own_project in bin/lib/team.sh, or the team's own on a plan
-#                  Daniel approved with the reviewer App on, the default not withdrawn for the
-#                  task, its project or every project by the latest merge-default-withdrawn or
-#                  merge-default-restored of any task covering it, the task's branch logged, and
+#                  team's own, by own_project in bin/lib/team.sh, or the team's own with the
+#                  reviewer App on, on a plan Daniel approved or one the coordinator approved
+#                  while Daniel's standing merge word stands (merge-delegated, not withdrawn by a
+#                  merge-delegation-withdrawn), the default not withdrawn for the
+#                  task, its project or every project by the latest merge-default-withdrawn,
+#                  merge-breaker-tripped or merge-default-restored of any task covering it, the
+#                  task's branch logged, and
 #                  the latest review of the latest head the task logged for the PR a pass that
 #                  found no guarded area, with no review of the task that counted a security or
-#                  real-data finding or left its counts out), with session null:
+#                  real-data finding or left its counts out, and no merge-word-refused of the
+#                  default word that names the head and stands), with session null:
 #                  "awaiting the merge of <those PRs' URLs> on the default word, the approved
-#                  plan, with no ask open; next: run team-merge T<n>; on a refusal, ask Daniel for
-#                  the per-head word with team ask", and no other finding of the task's but a
+#                  plan, with no ask open; next: run team-merge T<n>; on a refusal, the PR joins
+#                  the waiting list", and no other finding of the task's but a
 #                  waiting-input for a dialog open. GitHub,
 #                  Discord and the plan's files are not read: team-merge says when a changed path
 #                  is guarded or outside the plan's scope, the plan changed since its approval, or
@@ -126,9 +133,9 @@
 #                  time>", and the next step is the runners' in team-merge's words (runner_step in
 #                  bin/lib/ledger.jq), "next: the queue gave up waiting on checks the runners
 #                  had not run: tell Daniel, who may raise the check timeout of <repo>'s merge
-#                  queue while the backlog stands, and run team-merge T<n> again once they say the runners are
-#                  back; on a refusal, ...", one such step for each PR so dropped, after "run
-#                  team-merge T<n>" for each PR named that was not, "; " between them. In this
+#                  queue while the backlog stands, and run team-merge T<n> again once they say the
+#                  runners are back; on a refusal, ...", one such step for each PR so dropped, after
+#                  "run team-merge T<n>" for each PR named that was not, "; " between them. In this
 #                  finding, queue-wait and trial-rules, "team-merge T<n>" is "team-merge T<n>
 #                  --pr <url>" of the PR in a task with more than one PR, or when the task's latest
 #                  pr event is another URL's, which team-merge T<n> alone would take (merge_args in
@@ -142,17 +149,18 @@
 #                  Bash run_in_background, which goes on waiting and logs how it ends", beside the
 #                  task's other findings
 #   trial-unmarked an open task's PR that stands in the merge queue, whose latest trial-unmarked
-#                  since its latest queued (team-land's: a trial commit it could not post agent-review
-#                  on for 10 minutes of looks) says the trial commit passed every other check, with
-#                  no trial-marked of the PR after it (unmarked_trial_prs in bin/lib/ledger.jq),
-#                  whatever parks the task and whether or not a team-merge waits on it, with session
-#                  null: "PR <url> has passed every other check on its merge queue trial commit
-#                  <short>, but has had no agent-review there since <since>: <reason>; next: fix what
-#                  that reason names (team-merge T<n> --pr <url> --holds <head> says it again, and
-#                  team-land logs each look in ~/.local/state/agent-team/merge/land/<owner>/<name>/
-#                  <n>.log), after which team-land posts agent-review at its next look; tell Daniel
-#                  if it is not yours to fix", beside the task's other findings; none while those
-#                  checks still run, which team-land logs as pending
+#                  since its latest queued (team-land's: a trial commit it could not post
+#                  agent-review on for 10 minutes of looks) says the trial commit passed every other
+#                  check, with no trial-marked of the PR after it (unmarked_trial_prs in
+#                  bin/lib/ledger.jq), whatever parks the task and whether or not a team-merge waits
+#                  on it, with session null: "PR <url> has passed every other check on its merge
+#                  queue trial commit <short>, but has had no agent-review there since <since>:
+#                  <reason>; next: fix what that reason names (team-merge T<n> --pr <url> --holds
+#                  <head> says it again, and team-land logs each look in
+#                  ~/.local/state/agent-team/merge/land/<owner>/<name>/ <n>.log), after which
+#                  team-land posts agent-review at its next look; tell Daniel if it is not yours to
+#                  fix", beside the task's other findings; none while those checks still run, which
+#                  team-land logs as pending
 #   trial-failed   an open task in awaiting-merge, with no ask open and nothing parking it and no
 #                  merge-base round in flight, whose PR the merge queue dropped for a failure of
 #                  its own on the trial merge (its latest queued, dequeued or merged is a dequeued
@@ -247,17 +255,24 @@
 #                  resume (for the level or a handoff), oldest stow first, whose roles' estimates
 #                  fit the budget again and that nothing holds (Daniel's hold or an ask no launch
 #                  went past, wherever logged, or a held, waiting or blocked logged after its stow
-#                  standing, until it ends): "level: T171 fits again: relaunch its builder"
+#                  standing, until it ends): "level: T171 fits again: relaunch its builder". A
+#                  task is named, here and by level-launch, only when team-capacity admit
+#                  --dry-run for the first of those roles admits it too, the next one asked after
+#                  a refusal; a look's dry runs together take at most 20 s
+#                  (TEAM_SWEEP_ADMIT_SECONDS replaces its seconds, the tests' seam)
 #   level-launch   after it, with task and session null: the first task whose launches were
 #                  refused for room (a standing paused of cause room, which team-worker logs
 #                  with its role on its exit 75, an old line's role read from its "no room for
 #                  session:<role>" words, and which a launch of its role, a ticket's refusal
 #                  only a launch of that ticket, or a resumed naming it or all=true ends), oldest
-#                  refusal first, whose roles fit again and that nothing
-#                  holds (as for level-resume, after its latest refusal): "level: T5
-#                  has room again: launch its reviewer, refused for room at <time>"
-#   level          in their place, with task and session null: team-capacity plan failed:
-#                  "level: <its last line on stderr>: fix what team-capacity names"
+#                  refusal first, whose roles fit again and that nothing holds (as for
+#                  level-resume, after its latest refusal), naming the first of those roles
+#                  alone, the one dry-run admitted: "level: T5 has room again: launch its
+#                  reviewer, refused for room at <time>"
+#   level          in their place, with task and session null: team-capacity plan failed, or an
+#                  admit --dry-run failed other than by refusing (exit 75), or the dry runs took
+#                  over their time: "level: <its last line on stderr, or that the dry run timed
+#                  out>: fix what team-capacity names"
 #   retro-due      after the level findings, with task and session null: a retro is due, as
 #                  team-retro status computes it (retros scheduled, no retro task open, the due
 #                  time past): "retro due since <time> (every <n>h, last retro <T<n> or none>):
@@ -300,9 +315,9 @@
 #                  (team queue review --help has its words)
 #   current-stale  after it, with task and session null: the current items whose task closed, and
 #                  the until items on a task T<m> merged that closed with no merge (each by T<m>),
-#                  as team-current check --json names them: "current: <n> item(s) name a closed task:
-#                  <id> (T181, closed 2026-11-02), ...; next: team-current done <id> for each that is
-#                  done, or add it again under an open task"
+#                  as team-current check --json names them: "current: <n> item(s) name a closed
+#                  task: <id> (T181, closed 2026-11-02), ...; next: team-current done <id> for each
+#                  that is done, or add it again under an open task"
 #   current        in its place, with task and session null: team-current check fails (an exit
 #                  above 1) or prints no team-current-check/1 view: "current: <its last line on
 #                  stderr>: fix what team-current names"; once only, when due fails too
@@ -322,21 +337,20 @@
 # Exit 0 with no findings (and nothing printed but --json's []), 1 with findings, and 1 with the
 # reason on stderr and nothing on stdout when the session list cannot be read.
 #
-# --wait is the coordinator's sweep watch, run with Bash run_in_background, which has no expiry
-# and wakes it once, when the command ends: it looks every 30 s and ends once a finding that was
-# not there at its first look has stood for three minutes, printing every finding in the text
-# form and exiting 0. A finding is its task, kind and session. One there at the first look (most
-# often the one just acted on) ends it only once it has stood for 30 minutes, at every readable
-# look since, so a worker that stays stuck is never left unwatched for long; one that clears
-# within three minutes (a no-worker between a DONE and the next launch) never ends it; either
-# one, once cleared, counts as new when it comes back. It exits 1 with the reason on stderr when
-# its looks fail for five minutes running (the session list unreadable, say): the failing look's
-# last "team-sweep: " line, else its last line on stderr, else "a look failed with exit <n> and
-# nothing on stderr". It exits 1 at the first failing look once its own code (this script and the
-# files of bin/lib, by their sums when it started) changed under it, since a merge leaves the
-# running watch's old code reading the new library: "<that reason>, after its code changed under
-# this watch (<the paths changed>): re-arm it to run the new code"; a change while its looks
-# still pass leaves it looking. Time is counted in
+# --wait is the coordinator's sweep watch, run with Bash run_in_background, which has no expiry and
+# wakes it once, when the command ends: it looks every 30 s and ends once a finding that was not
+# there at its first look has stood for three minutes, printing every finding in the text form and
+# exiting 0. A finding is its task, kind and session. One there at the first look (most often the
+# one just acted on) ends it only once it has stood for 30 minutes, at every readable look since, so
+# a worker that stays stuck is never left unwatched for long; one that clears within three minutes
+# (a no-worker between a DONE and the next launch) never ends it; either one, once cleared, counts
+# as new when it comes back. It exits 1 with the reason on stderr when its looks fail for five
+# minutes running (the session list unreadable, say): the failing look's last "team-sweep: " line,
+# else its last line on stderr, else "a look failed with exit <n> and nothing on stderr". It exits 1
+# at the first failing look once its own code (this script and the files of bin/lib, by their sums
+# when it started) changed under it, since a merge leaves the running watch's old code reading the
+# new library: "<that reason>, after its code changed under this watch (<the paths changed>): re-arm
+# it to run the new code"; a change while its looks still pass leaves it looking. Time is counted in
 # looks, WAIT_SECONDS apart (a test steps it with a stub sleep), and TEAM_SWEEP_BASELINE_SECONDS
 # replaces the 30 minutes' seconds (BASELINE_SECONDS, the tests' seam). Re-arm it after acting on
 # what it printed.
@@ -413,6 +427,10 @@ end_run() {
   fi
 }
 team_exit_trap end_run
+# timeout, which the heartbeat runs a sweep under, sends its TERM twice: to its child, then to its
+# child's group. The second would end the shell in the middle of end_run, so the first one has
+# every later TERM, INT and HUP ignored.
+trap 'trap "" TERM INT HUP; exit 143' TERM
 
 # A new empty file of the run, named for what it holds, its path in <var>: run_file <var> <name>
 # The shell makes it itself, with noclobber, so no process of the run's main shell writes into the
@@ -427,8 +445,9 @@ run_file() {
 }
 
 # The quiet time from which teamd session activity may read a session's transcripts: the default
-# stall limit (bin/lib/stall-limits.json, which stall_limits in bin/lib/ledger.jq reads too, and which
-# is read apart from ledger.jq so as not to compile it), since no session quieter than that is stalled.
+# stall limit (bin/lib/stall-limits.json, which stall_limits in bin/lib/ledger.jq reads too, and
+# which is read apart from ledger.jq so as not to compile it), since no session quieter than that is
+# stalled.
 parse_after=$(jq -r .default "$TEAM_LIB/stall-limits.json")
 
 # teamd session activity's object for the session list (a JSON array), as {sessions: <its
@@ -472,6 +491,53 @@ level_plan() {
     jq -cn --arg error "${line//"$HOME/"/"~/"}" '{error: $error}'
   fi
   rm -f "$out" "$err"
+}
+
+# The most a look's dry-run admissions may take together, in seconds (TEAM_SWEEP_ADMIT_SECONDS
+# replaces it, the tests' seam); one may take a reading of the machine first.
+ADMIT_TIMEOUT=${TEAM_SWEEP_ADMIT_SECONDS:-20}
+
+# The plan <plan> (level_plan's) with fits false on each resume and launch entry that team-capacity
+# admit --dry-run refuses now, since the plan reads the stored reading and admission takes a newer
+# one once it is 10 minutes old: in each list it asks the entries that fit and nothing holds, in
+# order, for their first role, until one is admitted, which is the one level_findings names. Or
+# {error} as level_plan's when an admission fails other than by refusing, or when the dry runs reach
+# ADMIT_TIMEOUT together. It runs as a view: timeout runs each dry run in a process group of its
+# own, which a TERM to the sweep's group (the heartbeat's time limit) misses, so TERM, INT and HUP
+# here are passed on to it, as docker_bounded does: admitted_plan <plan>
+admitted_plan() {
+  local plan=$1 list task role err line rc pid left deadline=$((SECONDS + ADMIT_TIMEOUT))
+  run_file err admit.err
+  for list in resume launch; do
+    while IFS=$'\t' read -r task role; do
+      # None is asked once the time is up, which counts as its time-out: timeout takes 0 as none.
+      left=$((deadline - SECONDS)) rc=124
+      if ((left > 0)); then
+        rc=0
+        # Not bounded, whose pid in the background would be a subshell's, not timeout's.
+        TEAM_HOME=$TEAM_HOME timeout "$left" "$(dirname "$TEAM_LIB")/team-capacity" admit --dry-run \
+          --kind "session:$role" --task "$task" >/dev/null 2>"$err" </dev/null &
+        pid=$!
+        trap 'kill -TERM "$pid" 2>/dev/null; wait "$pid" || true; exit 143' TERM INT HUP
+        wait "$pid" || rc=$?
+        trap - TERM INT HUP
+      fi
+      ((rc)) || break
+      if ((rc != 75)); then
+        if ((rc == 124)); then
+          line="team-capacity admit --dry-run timed out after $ADMIT_TIMEOUT s"
+        else
+          line=$(grep . "$err" | tail -n 1) || line="team-capacity admit --dry-run exited $rc with no reason given"
+        fi
+        jq -cn --arg error "${line//"$HOME/"/"~/"}" '{error: $error}'
+        rm -f "$err"
+        return
+      fi
+      plan=$(jq -c --arg list "$list" --arg task "$task" '(.[$list][] | select(.task == $task)).fits = false' <<<"$plan")
+    done < <(jq -r --arg list "$list" '.[$list] // [] | .[] | select(.fits and .hold == null) | [.task, .roles[0]] | @tsv' <<<"$plan")
+  done
+  rm -f "$err"
+  printf '%s\n' "$plan"
 }
 
 # The most team-timers health may take, in seconds; it reads three files.
@@ -548,7 +614,7 @@ own_registry() {
 # list cannot be read, and with the sweep's exit code when its jq fails.
 look() {
   local sessions plan activity plan_file health plan_pid health_pid activity_pid queue current
-  local due handoffs queue_pid='' current_pid='' due_pid='' handoffs_pid='' found queued landing rc=0
+  local due handoffs admit_pid queue_pid='' current_pid='' due_pid='' handoffs_pid='' found queued landing rc=0
   local own='{"projects": [], "app": null}' own_read=false steps
   sessions=$(LIVE_SESSIONS='' && live_sessions && printf '%s' "$LIVE_SESSIONS") || return 1
   run_file plan_file plan
@@ -579,10 +645,17 @@ look() {
     TMPDIR=$run_tmp script_view team-queue/2 team queue list --json --plan "$plan_file" >"$plan_file.queue" &
     queue_pid=$!
   fi
-  wait "$health_pid" || true
+  # The queue reads the plan as team-capacity made it: the dry runs change only the level findings,
+  # so their view writes a file of its own.
   plan=$(cat "$plan_file")
-  health=$(cat "$plan_file.health")
   [[ -n $plan ]] || plan='{"error": "team-capacity plan printed nothing"}'
+  TMPDIR=$run_tmp admitted_plan "$plan" >"$plan_file.admitted" &
+  admit_pid=$!
+  wait "$admit_pid" || true
+  plan=$(cat "$plan_file.admitted")
+  [[ -n $plan ]] || plan='{"error": "team-capacity admit --dry-run printed nothing"}'
+  wait "$health_pid" || true
+  health=$(cat "$plan_file.health")
   [[ -n $health ]] || health='{"error": "team-timers health printed nothing"}'
   wait "$activity_pid" || true
   activity=$(cat "$plan_file.activity")
@@ -621,9 +694,9 @@ look() {
     printf '%s\n' "$handoffs" >"$plan_file.handoffs"
     printf '%s' "$steps" >"$plan_file.steps"
     # One compile of ledger.jq, with architecture.jq, holds the sweep and the views' findings, the
-    # architecture-due finding among them. It reads the registry only
-    # when an open task awaits merge with its plan approved: until $own is read, the program says
-    # "own-needed" for such a ledger, and runs again with the registry's projects.
+    # architecture-due finding among them. It reads the registry only when an open task awaits merge
+    # with its plan approved: until $own is read, the program says "own-needed" for such a ledger,
+    # and runs again with the registry's projects.
     while :; do
       printf '%s\n' "$own" >"$plan_file.own"
       found=$(ledger_jq --include architecture '$sessions_f[0] as $sessions | $plan_f[0] as $plan | $activity_f[0] as $activity
@@ -645,7 +718,7 @@ look() {
       own_read=true
     done
   fi
-  rm -f "$plan_file" "$plan_file".{sessions,health,activity,queue,current,due,handoffs,landing,steps,own}
+  rm -f "$plan_file" "$plan_file".{sessions,health,activity,queue,current,due,handoffs,landing,steps,own,admitted}
   # A failed sweep fails the look with its exit code, once its scripts are waited for and its
   # files gone: --wait calls it as a condition, where set -e stops nothing.
   ((rc == 0)) || return "$rc"
@@ -665,7 +738,7 @@ code_sums() {
 # The paths, from the code checkout's root, whose sums differ between the lists $1 and $2 (one
 # missing from either among them), joined by ", ": changed_code <sums> <sums>
 changed_code() {
-  awk -v root="$(dirname "$(dirname "$TEAM_LIB")")/" '
+  awk -v root="$TEAM_CODE/" '
     NR == FNR { was[$3] = $1 " " $2; next }
     { if (was[$3] != $1 " " $2) out[$3] = 1; delete was[$3] }
     END { for (p in was) out[p] = 1; for (p in out) print substr(p, length(root) + 1) }' \

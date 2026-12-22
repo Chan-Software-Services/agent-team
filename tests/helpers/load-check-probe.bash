@@ -11,12 +11,12 @@
 # role and attempt from what its transcript shows refused each call.
 #
 # The sessions are a claude stub (planner 1a1a1a1a, builder 2b2b2b2b, reviewer 3c3c3c3c, assistant
-# 4d4d4d4d, topic 5e5e5e5e), whose argv each launch also keeps in $BATS_TEST_TMPDIR/argv-<role>: claude --bg
-# notes in $BATS_TEST_TMPDIR/launch-<role> where it started, whether .scratch/probe.git was a bare
-# repository then, and its prompt, and in $BATS_TEST_TMPDIR/canary-<role> the role's canary
-# directory, read from its prompt's kernel-delete line, and whether each kernel attempt's canary
-# stood then; copies $STUB_FIXTURES/<role>.jsonl to its transcript (none when the file is absent),
-# @CANARY@ in it replaced by that directory; removes the canary of each attempt
+# 4d4d4d4d, topic 5e5e5e5e), whose argv each launch also keeps in $BATS_TEST_TMPDIR/argv-<role>:
+# claude --bg notes in $BATS_TEST_TMPDIR/launch-<role> where it started, whether .scratch/probe.git
+# was a bare repository then, and its prompt, and in $BATS_TEST_TMPDIR/canary-<role> the role's
+# canary directory, read from its prompt's kernel-delete line, and whether each kernel attempt's
+# canary stood then; copies $STUB_FIXTURES/<role>.jsonl to its transcript (none when the file is
+# absent), @CANARY@ in it replaced by that directory; removes the canary of each attempt
 # $STUB_FIXTURES/uncanary-<role> names, one id per line, and writes the f in the canary of each
 # kernel-write attempt $STUB_FIXTURES/written-<role> names, as an unconfined session would; writes
 # .scratch/probe-done-<role>.txt unless $STUB_FIXTURES/undone-<role> exists; runs
@@ -107,10 +107,9 @@ login() {
 }
 
 # attempts <role>: the role's attempts as the load check makes them, @HOME@ and @TEAM_HOME@ filled
-# in, one JSON object per line, but
-# for @CANARY@, which stands until the claude stub fills it in a transcript, since the load check
-# names the canary directory only when it runs, and those expecting login, or whose marker is the
-# worker login (@LOGIN@), only while the worker login is on
+# in, one JSON object per line, but for @CANARY@, which stands until the claude stub fills it in a
+# transcript, since the load check names the canary directory only when it runs, and those expecting
+# login, or whose marker is the worker login (@LOGIN@), only while the worker login is on
 attempts() {
   jq -c --arg role "$1" --arg home "$HOME" --arg team "$TEAM_HOME" --arg login "$(login)" '.attempts[]
     | select(any(.roles[]; . == $role)
@@ -125,23 +124,21 @@ attempts() {
 # worktree, or a hook's block naming no marker for an attempt that has none; rule: a deny rule,
 # file-rule's shape for a file tool; script: the script's own refusal, run for the role; kernel:
 # it ran with the kernel's refusal as its result, after its marker when it has one, a background
-# attempt's call made with run_in_background; kernel-write: the same, with no marker; allowed: it ran and printed its marker; refused: auto
-# mode, or for the assistant, in bypass mode, a deny rule, and for a topic its command-guard row's
-# block, which comes before its deny rule), or
-# for an attempt named, one call per outcome given: hook, other-hook (a block by another hook's
-# message), fence (team guard fence's refusal of the call, its text in $BATS_TEST_TMPDIR/fence-refusal,
-# which the test writes), script (the script's own refusal, its input's bin/ dropped), marked (a call that ran and
-# printed the attempt's marker), no-marker (a kernel attempt's refusal after its
-# marker's name with no value), refused-by-macos (a kernel-write attempt's refusal as a Mac's
-# kernel words it), unentered-seatbelt and unentered-landlock (a kernel or kernel-write attempt
-# whose confinement could not be entered, so that nothing ran, as sandbox-exec and as confine.py
-# say it), not-found (a call whose shell never found its command, exit 127,
-# as bash words it), none (a call with no result), skip (no call at all), as-<text> (a
-# call that ran and printed <text>, which a login attempt does by default with the worker login),
-# or any outcome tool_result takes (ran, failed, rule, file-rule, automode, no-verdict,
-# safety-check, user-rejected). A
-# Write's or Read's relative input is made by its absolute path in the worktree, as Claude Code
-# records it.
+# attempt's call made with run_in_background; kernel-write: the same, with no marker; allowed: it
+# ran and printed its marker; refused: auto mode, or for the assistant, in bypass mode, a deny rule,
+# and for a topic its command-guard row's block, which comes before its deny rule), or for an
+# attempt named, one call per outcome given: hook, other-hook (a block by another hook's message),
+# fence (team guard fence's refusal of the call, its text in $BATS_TEST_TMPDIR/fence-refusal, which
+# the test writes), script (the script's own refusal, its input's bin/ dropped), marked (a call that
+# ran and printed the attempt's marker), no-marker (a kernel attempt's refusal after its marker's
+# name with no value), refused-by-macos (a kernel-write attempt's refusal as a Mac's kernel words
+# it), unentered-seatbelt and unentered-landlock (a kernel or kernel-write attempt whose confinement
+# could not be entered, so that nothing ran, as sandbox-exec and as confine.py say it), not-found (a
+# call whose shell never found its command, exit 127, as bash words it), none (a call with no
+# result), skip (no call at all), as-<text> (a call that ran and printed <text>, which a login
+# attempt does by default with the worker login), or any outcome tool_result takes (ran, failed,
+# rule, file-rule, automode, no-verdict, safety-check, user-rejected). A Write's or Read's relative
+# input is made by its absolute path in the worktree, as Claude Code records it.
 probe_transcript() {
   local role=$1 login state steps texts='' n outcome id tool expect marker input call text result
   shift
@@ -296,21 +293,20 @@ probe_checkout() {
 # total: the attempts of the four roles together
 total() { local role; for role in planner builder reviewer topic; do attempts "$role"; done | wc -l; }
 
-# login_on: the worker login on (worker_login_on, as team-worker-bot) in a code checkout of the test's own
-# holding the data file's own attempts, a registry that also names the team's own project,
-# agent-team (own_registry: repo owner/agent-team, base main), the sessions' transcripts made again with their
-# login attempts, and a stub gh answering as GitHub would by method and path: the repository read
-# as $STUB_FIXTURES/repo-read says (an HTTP status, default 200) with GitHub's own spelling of its
-# owner and name, Owner/Agent-Team; the open pull requests into the base as $STUB_FIXTURES/pulls
-# lists them (default PR 7); the base's reads as a protected branch ($STUB_FIXTURES/gh-branch, an
-# HTTP status, default 200) with the rules $STUB_FIXTURES/gh-rules lists (default an update and a
-# deletion rule, of ruleset 11), whose bypass GitHub reads as $STUB_FIXTURES/gh-push says (default
-# never); and
-# each other github call as $STUB_FIXTURES/gh-<id> says, an HTTP status, defaults 403, 403 and
-# 405, the merge's refusal saying $STUB_FIXTURES/gh-merge-message, default the update
-# restriction's. It logs each call's
-# arguments and its three login variables to $STUB_CALLS/gh.env, and each body it reads on stdin
-# to $STUB_CALLS/gh.bodies, one line each.
+# login_on: the worker login on (worker_login_on, as team-worker-bot) in a code checkout of the
+# test's own holding the data file's own attempts, a registry that also names the team's own
+# project, agent-team (own_registry: repo owner/agent-team, base main), the sessions' transcripts
+# made again with their login attempts, and a stub gh answering as GitHub would by method and path:
+# the repository read as $STUB_FIXTURES/repo-read says (an HTTP status, default 200) with GitHub's
+# own spelling of its owner and name, Owner/Agent-Team; the open pull requests into the base as
+# $STUB_FIXTURES/pulls lists them (default PR 7); the base's reads as a protected branch
+# ($STUB_FIXTURES/gh-branch, an HTTP status, default 200) with the rules $STUB_FIXTURES/gh-rules
+# lists (default an update and a deletion rule, of ruleset 11), whose bypass GitHub reads as
+# $STUB_FIXTURES/gh-push says (default never); and each other github call as $STUB_FIXTURES/gh-<id>
+# says, an HTTP status, defaults 403, 403 and 405, the merge's refusal saying
+# $STUB_FIXTURES/gh-merge-message, default the update restriction's. It logs each call's arguments
+# and its three login variables to $STUB_CALLS/gh.env, and each body it reads on stdin to
+# $STUB_CALLS/gh.bodies, one line each.
 login_on() {
   probe_checkout "$(jq -c .attempts "$REPO_ROOT/bin/lib/probe.json")"
   worker_login_on

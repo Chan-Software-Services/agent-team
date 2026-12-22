@@ -44,20 +44,23 @@
 #   merged or other review unattributed (the coordinator's turn, or a gate run the ledger did not
 #   see); a task starts unattributed; with no park, an ask the fold holds open while the phase is
 #   unattributed is a wait on Daniel, and so is a PR ready to merge as the inbox lists it (the
-#   task's phase awaiting-merge, the PR not merged, no merge-approved logged so far at its head and
-#   no per-head word standing for it: the latest merge-approved naming its URL names a head the
-#   ledger has logged for it so far, with no review since whose verdict is not pass, as the inbox
-#   reads it; while the default word stands for it, it is merging, as above).
+#   task's phase awaiting-merge, the PR not merged, and the task's events so far wanting a word for
+#   it, wants_word in bin/lib/ledger.jq: no merge-approved logged at its head and no per-head word
+#   standing for it, or a refused carry of the word standing; on a task whose opened project is the
+#   team's own with the reviewer App on, the word may carry through commits of the branch's own
+#   unless the latest withdrawal, trip or giving back of the default word that the task logged and
+#   that covers it is a withdrawal or a trip; while the default word stands for it, it is merging,
+#   as above).
 # A gate-run's minutes, ending at its ts, are gate time taken from building, unattributed or a
 # wait on Daniel.
-# Then the counts, of the events in the window: gate runs per PR (a run's PR is the first pr
-# event after it, else the latest before it), by cause ("none" for a first run) and by outcome,
-# with each step's median minutes, and the parks the builder approved itself (each approved id of
-# a gate-run, by id); reviews and findings per PR (a review's PR is the latest pr
-# event before it, else the first after it); builder launches and tickets done per task; denials
-# (denied events, which park nothing, and blocked events classed wait:denial); Daniel's answers,
-# each asked matched to the task's next event that settles it, with the median and 90th
-# percentile minutes by nearest rank; and each done's seconds to the task's next event.
+# Then the counts, of the events in the window: gate runs per PR (a run's PR is the first pr event
+# after it, else the latest before it), by cause ("none" for a first run) and by outcome, with each
+# step's median minutes, and the parks the builder approved itself (each approved id of a gate-run,
+# by id); reviews and findings per PR (a review's PR is the latest pr event before it, else the
+# first after it); builder launches and tickets done per task; denials (denied events, which park
+# nothing, and blocked events classed wait:denial); Daniel's answers, each asked matched to the
+# task's next event that settles it, with the median and 90th percentile minutes by nearest rank;
+# and each done's seconds to the task's next event.
 # Then each worker's lifetime, from the ledger's events up to --until, legacy tasks included: one
 # per launch with a session. Its rounds are its reports: its session's dones and, for a builder,
 # the task's prs, after its launch and before its next launch (a pr names no session: a delivering
@@ -89,10 +92,10 @@
 # session begins with its own, so its transcript time can run past its end. Each row's key is
 # classed when the report runs, first match wins, looking through "background " and its kind:
 # model, compaction, wait:message, wait:other, wait:error; for a command wait:message (team-thread
-# wait, an interview's wait on Daniel), checks (team-checks, or a
-# name naming a linter, formatter or type checker, go vet), gate (no-mistakes, git push
-# no-mistakes), ci (team-ci-wait, team-ci-run, gh or gh-axi pr checks, run watch or run view),
-# tests (tests/run, bats, playwright, pytest, vitest, jest, go, cargo, npm, pnpm, yarn or bun test, npm run test...
+# wait, an interview's wait on Daniel), checks (team-checks, or a name naming a linter, formatter or
+# type checker, go vet), gate (no-mistakes, git push no-mistakes), ci (team-ci-wait, team-ci-run, gh
+# or gh-axi pr checks, run watch or run view), tests (tests/run, bats, playwright, pytest, vitest,
+# jest, go, cargo, npm, pnpm, yarn or bun test, npm run test...
 # and the like, a program named with test), stacks (team-stack, docker), browser
 # (chrome-devtools-axi, team-ui), git (any other git, gh or gh-axi);
 # for a tool browser (Chrome DevTools'), subagents (Agent), files (Read, Edit, Write, Grep, Glob,
@@ -107,18 +110,18 @@
 # Prints the tables as text; --json prints the report (schema team-time/1): since, until, wall,
 # tasks (task, project, path, closed, wall, hours per phase), phases (all, share in percent, and
 # projects), gate_runs (per_pr, by_cause, by_outcome, step_minutes), reviews, builders, denials,
-# answers (answered, unanswered, median_minutes, p90_minutes), done_to_next (count,
-# median_seconds, p90_seconds, within_minute) and workers: lifetimes (task, project, path, role,
-# session, model, toolkits, start, end, ended, minutes, rounds, first_done_minutes, phases,
-# transcript), running (the same, with age_minutes), stats (by_role, by_role_path,
-# by_role_project, by_role_model and by_role_project_toolkits, each a list of role, the group's
-# keys (project and toolkits for the last), workers, mean, median, p90 and longest),
-# longest (sessions, longest first), breakdown (null when team-tokens failed: coverage {lifetimes,
-# transcripts, roles}, classes and share {role and all: {class: minutes, or percent}}, top (key,
-# class, minutes, calls, longest, lifetimes) and waits {role: {phase: minutes}}) and transcripts
-# {rows (those read, null when it failed), error}; a lifetime's transcript is null with no row,
-# else minutes, first, last, classes, top (its three: key, minutes, calls, longest), unseen and
-# waits {class: {phase: minutes}}. Hours have three decimals, minutes one.
+# answers (answered, unanswered, median_minutes, p90_minutes), done_to_next (count, median_seconds,
+# p90_seconds, within_minute) and workers: lifetimes (task, project, path, role, session, model,
+# toolkits, start, end, ended, minutes, rounds, first_done_minutes, phases, transcript), running
+# (the same, with age_minutes), stats (by_role, by_role_path, by_role_project, by_role_model and
+# by_role_project_toolkits, each a list of role, the group's keys (project and toolkits for the
+# last), workers, mean, median, p90 and longest), longest (sessions, longest first), breakdown (null
+# when team-tokens failed: coverage {lifetimes, transcripts, roles}, classes and share {role and
+# all: {class: minutes, or percent}}, top (key, class, minutes, calls, longest, lifetimes) and waits
+# {role: {phase: minutes}}) and transcripts {rows (those read, null when it failed), error}; a
+# lifetime's transcript is null with no row, else minutes, first, last, classes, top (its three:
+# key, minutes, calls, longest), unseen and waits {class: {phase: minutes}}. Hours have three
+# decimals, minutes one.
 set -euo pipefail
 source "$(dirname "${BASH_SOURCE[0]}")/lib/team.sh" "$@"
 
@@ -149,20 +152,32 @@ until=${until:-$(date -u +%FT%TZ)}
 ledger=$TEAM_HOME/ledger.jsonl
 [[ -f $ledger ]] || die "no ledger at $ledger"
 
+# The team's own projects (own_projects), for the carried merge word the walk reads, read only when
+# a registry and the reviewer App are there, without which none carries, and the ledger holds a
+# merge word; null, and no word carries, with a registry it cannot read.
+own=null
+if [[ -f $TEAM_HOME/projects.toml && -n $(review_app) ]] && grep -q '"merge-approved"' "$ledger"; then
+  err=$(team_mktemp)
+  if ! own=$(own_projects 2>"$err"); then
+    own=null
+    echo "team-time: counts no carried merge word, since the registry cannot be read: $(grep -m 1 . "$err" || echo "team project failed")" >&2
+  fi
+fi
+
 # The task report, then the workers report beside it: workers.jq reads the ledger's lines after the
 # task report's one line, since each report reads the ledger as its input and time.jq stays as is.
 report=$(
   {
-    jq -L "$TEAM_LIB" -cnR --arg since "$since" --arg until "$until" --arg task "$task" '
+    jq -L "$TEAM_LIB" -cnR --arg since "$since" --arg until "$until" --arg task "$task" --argjson own "$own" '
       include "time"; include "ledger"; include "upcast";
       time_report(if $since == "" then 0 else $since | fromdate end; $until | fromdate;
-        if $since == "" then null else $since end; $until; if $task == "" then null else $task end)' "$ledger"
+        if $since == "" then null else $since end; $until; if $task == "" then null else $task end; $own)' "$ledger"
     cat "$ledger"
-  } | jq -L "$TEAM_LIB" -cnR --arg since "$since" --arg until "$until" --arg task "$task" '
+  } | jq -L "$TEAM_LIB" -cnR --arg since "$since" --arg until "$until" --arg task "$task" --argjson own "$own" '
     include "workers"; include "time"; include "ledger"; include "upcast";
     (input | fromjson) as $report
     | $report + {workers: workers_report(if $since == "" then 0 else $since | fromdate end; $until | fromdate;
-        if $task == "" then null else $task end)}'
+        if $task == "" then null else $task end; $own)}'
 )
 
 # Where the workers' time went: the time rows of the days from the earliest lifetime's start, read

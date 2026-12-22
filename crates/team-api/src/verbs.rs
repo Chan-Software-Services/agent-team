@@ -58,7 +58,15 @@ const MEMORY_COLLECT: &str = "/v1/memory/collect";
 const MEMORY_LIST: &str = "/v1/memory";
 const MEMORY_APPROVE: &str = "/v1/memory/approve";
 const MEMORY_DROP: &str = "/v1/memory/drop";
+const MEMORY_REGROUP: &str = "/v1/memory/regroup";
 const MEMORY_TICKET: &str = "/v1/memory/ticket";
+const ZONE_SET: &str = "/v1/zone/set";
+const DAY_LIST: &str = "/v1/day";
+const DAY_ADD: &str = "/v1/day/add";
+const DAY_DONE: &str = "/v1/day/done";
+const DAY_KEEP: &str = "/v1/day/keep";
+const DAY_DROP: &str = "/v1/day/drop";
+const DAY_DATE: &str = "/v1/day/date";
 
 #[must_use]
 pub fn route(verb: Verb) -> (Method, &'static str) {
@@ -114,7 +122,15 @@ pub fn route(verb: Verb) -> (Method, &'static str) {
         Verb::MemoryList => (Method::Get, MEMORY_LIST),
         Verb::MemoryApprove => (Method::Post, MEMORY_APPROVE),
         Verb::MemoryDrop => (Method::Post, MEMORY_DROP),
+        Verb::MemoryRegroup => (Method::Post, MEMORY_REGROUP),
         Verb::MemoryTicket => (Method::Post, MEMORY_TICKET),
+        Verb::ZoneSet => (Method::Post, ZONE_SET),
+        Verb::DayList => (Method::Get, DAY_LIST),
+        Verb::DayAdd => (Method::Post, DAY_ADD),
+        Verb::DayDone => (Method::Post, DAY_DONE),
+        Verb::DayKeep => (Method::Post, DAY_KEEP),
+        Verb::DayDrop => (Method::Post, DAY_DROP),
+        Verb::DayDate => (Method::Post, DAY_DATE),
     }
 }
 
@@ -200,7 +216,15 @@ pub enum Target {
     MemoryList,
     MemoryApprove,
     MemoryDrop,
+    MemoryRegroup,
     MemoryTicket,
+    ZoneSet,
+    DayList,
+    DayAdd,
+    DayDone,
+    DayKeep,
+    DayDrop,
+    DayDate,
 }
 
 impl Target {
@@ -258,7 +282,15 @@ impl Target {
             Target::MemoryList => Verb::MemoryList,
             Target::MemoryApprove => Verb::MemoryApprove,
             Target::MemoryDrop => Verb::MemoryDrop,
+            Target::MemoryRegroup => Verb::MemoryRegroup,
             Target::MemoryTicket => Verb::MemoryTicket,
+            Target::ZoneSet => Verb::ZoneSet,
+            Target::DayList => Verb::DayList,
+            Target::DayAdd => Verb::DayAdd,
+            Target::DayDone => Verb::DayDone,
+            Target::DayKeep => Verb::DayKeep,
+            Target::DayDrop => Verb::DayDrop,
+            Target::DayDate => Verb::DayDate,
         }
     }
 
@@ -321,7 +353,15 @@ impl Target {
             | Target::MemoryList
             | Target::MemoryApprove
             | Target::MemoryDrop
-            | Target::MemoryTicket => route(self.verb()).1.to_owned(),
+            | Target::MemoryRegroup
+            | Target::MemoryTicket
+            | Target::ZoneSet
+            | Target::DayList
+            | Target::DayAdd
+            | Target::DayDone
+            | Target::DayKeep
+            | Target::DayDrop
+            | Target::DayDate => route(self.verb()).1.to_owned(),
         }
     }
 
@@ -377,7 +417,15 @@ impl Target {
             MEMORY_LIST => Target::MemoryList,
             MEMORY_APPROVE => Target::MemoryApprove,
             MEMORY_DROP => Target::MemoryDrop,
+            MEMORY_REGROUP => Target::MemoryRegroup,
             MEMORY_TICKET => Target::MemoryTicket,
+            ZONE_SET => Target::ZoneSet,
+            DAY_LIST => Target::DayList,
+            DAY_ADD => Target::DayAdd,
+            DAY_DONE => Target::DayDone,
+            DAY_KEEP => Target::DayKeep,
+            DAY_DROP => Target::DayDrop,
+            DAY_DATE => Target::DayDate,
             other => report(other).or_else(|| door_result(other))?,
         };
         (target.method() == method).then_some(target)

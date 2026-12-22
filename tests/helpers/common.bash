@@ -40,24 +40,24 @@ source "$REPO_ROOT/bin/lib/platform.sh"
 # The teardown_file of every bats file, which ends what its tests left running.
 # shellcheck source=tests/helpers/leftovers.bash
 source "$TESTS_DIR/helpers/leftovers.bash"
-# Where a test's teamd serve keeps its lock and socket (teamd_test_key, teamd_test_instance, teamd_test_socket).
+# Where a test's teamd serve keeps its lock and socket (teamd_test_key, teamd_test_instance,
+# teamd_test_socket).
 # shellcheck source=tests/helpers/teamd-paths.bash
 source "$TESTS_DIR/helpers/teamd-paths.bash"
 PAUSE_SLEEP=$(type -P sleep)
 FAKE_DISCORD_TOKEN=fake-discord-token-for-tests
 
-# The one teamd and the one team every test runs, which the sandbox exports as TEAMD_FOR_TESTS
-# and TEAM_CLI_FOR_TESTS (behind TEAM_TEAMD's and TEAM_CLI's launchers), so no test builds them
-# and no copy of bin/ looks for a target/: each variable as the suite was started with, when it
-# names an executable (CI's teamd job's binaries), else teamd_path
-# or team_cli_path in this checkout with the real home, building both under their lock when the
-# one asked for is missing or stale (bin/lib/teamd.sh). Each is resolved once per bats run, by
-# the first file to load this one, and kept in the run's directory. door-discord is resolved at the
-# first discord_stub, which resolves it as teamd and team are, in the checkout these helpers are in
-# (RUN_CHECKOUT) with the home bats was started with (RUN_HOME), never a test's copy of the
-# checkout (login_off_checkout) or its sandbox's home, so no test builds one in its copy and the
-# run builds it at most once. When one cannot be, its
-# TEAMD_FOR_TESTS or TEAM_CLI_FOR_TESTS is a stand-in that fails naming why, so only the tests
+# The one teamd and the one team every test runs, which the sandbox exports as TEAMD_FOR_TESTS and
+# TEAM_CLI_FOR_TESTS (behind TEAM_TEAMD's and TEAM_CLI's launchers), so no test builds them and no
+# copy of bin/ looks for a target/: each variable as the suite was started with, when it names an
+# executable (CI's teamd job's binaries), else teamd_path or team_cli_path in this checkout with the
+# real home, building both under their lock when the one asked for is missing or stale
+# (bin/lib/teamd.sh). Each is resolved once per bats run, by the first file to load this one, and
+# kept in the run's directory. door-discord is resolved at the first discord_stub, which resolves it
+# as teamd and team are, in the checkout these helpers are in (RUN_CHECKOUT) with the home bats was
+# started with (RUN_HOME), never a test's copy of the checkout (login_off_checkout) or its sandbox's
+# home, so no test builds one in its copy and the run builds it at most once. When one cannot be,
+# its TEAMD_FOR_TESTS or TEAM_CLI_FOR_TESTS is a stand-in that fails naming why, so only the tests
 # that run it fail.
 # prebuilt_for_tests <binary> <variable> <path function>: prints the path.
 prebuilt_for_tests() {
@@ -472,7 +472,8 @@ run_bin() {
 # origin), else a clone on dev of a bare origin standing in for GitHub, CODE_ORIGIN
 # ($BATS_TEST_TMPDIR/code-origin.git), with one commit. Either way it gets a copy of the code the
 # scripts read from their checkout (bin/, roles/, settings/, templates/, plugins/, toolkits/,
-# coordinator.settings.json and assistant.settings.json), which git ignores there: code_checkout [<checkout>]
+# coordinator.settings.json and assistant.settings.json), which git ignores there: code_checkout
+# [<checkout>]
 code_checkout() {
   export CODE_CHECKOUT CODE_ORIGIN
   if [[ -n ${1:-} ]]; then
@@ -515,21 +516,26 @@ pause() {
 }
 
 # teamd_test_stop: end TEAM_HOME's teamd serve, which the test's first append started
-# (tests/helpers/teamd-for-tests), at once: TERM to the pid its instance lock names, then wait for it
-# to let the lock go and then for the process to be gone (or a zombie its parent has yet to reap),
-# which it is not the moment the lock is free, read with the machine's ps (command -p), which a test's
-# ps stub, answering every pid as a live process, would keep waiting. The waits are on those events and on no clock: teamd's
-# own stop may take as long as the bounds on its drain, loops, writer, lease watch, connections and
-# runtime allow, and a loaded machine stretches it, so a test that stops it is bounded by the
-# runner's per-test timeout alone. Nothing when none serves the home.
+# (tests/helpers/teamd-for-tests), at once: TERM to the pid its instance lock names, then wait for
+# it to let the lock go and then for the process to be gone (or a zombie its parent has yet to
+# reap), which it is not the moment the lock is free, read with the machine's ps (command -p), which
+# a test's ps stub, answering every pid as a live process, would keep waiting. The waits are on
+# those events and on no clock: teamd's own stop may take as long as the bounds on its drain, loops,
+# writer, lease watch, connections and runtime allow, and a loaded machine stretches it, so the wait
+# on the process has a bound of 30 seconds that only turns a hang into a failure, saying what it
+# waited for. Nothing when none serves the home.
 teamd_test_stop() {
-  local instance pid stat
+  local instance pid stat tries=0
   instance=$(teamd_test_instance) || return 0
   [[ -e $instance ]] && ! flock -n "$instance" true || return 0
   read -r pid <"$instance" || return 0
   kill -TERM "$pid" 2>/dev/null || return 0
   flock "$instance" true
   while stat=$(command -p ps -o stat= -p "$pid" || true); [[ -n $stat && $stat != Z* ]]; do
+    if ((++tries > 600)); then
+      echo "teamd_test_stop: teamd (pid $pid) still ran 30 seconds after TERM" >&2
+      return 1
+    fi
     pause 0.05
   done
 }
@@ -589,8 +595,8 @@ refuses_workers() {
     jq -cn "($launches) as [\$role, \$session]
       | {ts: \"2026-10-01T10:00:06Z\", task: \"T7\", event: \"launch\", role: \$role, session: \$session, worktree: \"/w/7\", toolkits: []}" \
       >>"$ledger"
-    # Lines written outside teamd are known to its sessions only once a job of its writer replays them,
-    # which a read of the queue sends, so no refusal below waits on a pass of teamd's own.
+    # Lines written outside teamd are known to its sessions only once a job of its writer replays
+    # them, which a read of the queue sends, so no refusal below waits on a pass of teamd's own.
     "$REPO_ROOT/bin/team" queue list >/dev/null 2>&1 || true
   fi
   before=$(cat "$ledger")
@@ -640,8 +646,9 @@ mcp_report() {
   }
 }
 
-# seeded_probe: the path of the lease watch's probe when tests/helpers/team-for-tests wrote it, which
-# it does afresh at each call of teamd's gate; nothing when there is none or the test wrote it.
+# seeded_probe: the path of the lease watch's probe when tests/helpers/team-for-tests wrote it,
+# which it does afresh at each call of teamd's gate; nothing when there is none or the test wrote
+# it.
 seeded_probe() {
   local probe=$HOME/.local/state/agent-team/probe.json
   if [[ -e $probe && $(<"$probe") =~ '"seeded":'\ ?true ]]; then printf '%s\n' "$probe"; fi
@@ -983,9 +990,9 @@ queued_line() {
   printf 'From the queue: `%s`: a summary\n' "$@"
 }
 
-# queue_proposal <ts> <id> [<jq object of fields>]: a proposal logged by hand at <ts>, a work item of
-# project proj, "the <id>", priority 1, size S, but for the fields given, its body "# <id>" in the
-# proposals store; then the test's teamd stops, so the next call starts one that reads it.
+# queue_proposal <ts> <id> [<jq object of fields>]: a proposal logged by hand at <ts>, a work item
+# of project proj, "the <id>", priority 1, size S, but for the fields given, its body "# <id>" in
+# the proposals store; then the test's teamd stops, so the next call starts one that reads it.
 queue_proposal() {
   local body hash
   body="# $2"
@@ -1093,7 +1100,8 @@ message_reads() {
     jq -r 'select(.method == "GET") | .path | capture("^channels/(?<c>[0-9]+)/messages/(?<m>[0-9]+)$") | "\(.c) \(.m)"' "$DISCORD_STUB_DIR/calls.jsonl"
 }
 
-# thread_opens: the threads the stub Discord was asked to open, one {parent, name} per line in order.
+# thread_opens: the threads the stub Discord was asked to open, one {parent, name} per line in
+# order.
 thread_opens() {
   jq -c 'select(.method == "POST" and (.path | endswith("/threads")))
     | {parent: (.path | split("/")[1]), name: .body.name}' "$DISCORD_STUB_DIR/calls.jsonl" 2>/dev/null || true
@@ -1110,6 +1118,35 @@ thread_refused() {
 stub_reply() {
   printf '%s\n' "$2" >"$STUB_FIXTURES/$1.out"
   echo "${3:-0}" >"$STUB_FIXTURES/$1.status"
+}
+
+# comment_check_stub [<version>]: comment-check as a stub answering --version with <version>, the
+# one tools.lock pins by default, width as width_reply says and every other call as stub_reply does,
+# each with nothing and exit 0 until a test says otherwise, so no commit a test makes meets the
+# machine's own comment-check.
+comment_check_stub() {
+  local version=${1:-$(comment_check_pin)}
+  stub_command comment-check
+  stub_script comment-check <<EOF
+[[ \${1:-} != --version ]] || { echo 'comment-check $version'; exit 0; }
+[[ \${1:-} != width ]] || fixture+=.width
+print_file "\$fixture.out"
+exit "\$(<"\$fixture.status")"
+EOF
+  stub_reply comment-check "" 0
+  width_reply ""
+}
+
+# The stub comment-check's width prints <stdout> and exits with <status> (default 0).
+width_reply() {
+  stub_reply comment-check.width "$@"
+}
+
+# The version of comment-check tools.lock pins.
+comment_check_pin() {
+  jq -L "$REPO_ROOT/bin/lib" -r \
+    'include "tools"; .tools[] | select(.name == "comment-check") | release_version | ltrimstr("v")' \
+    "$REPO_ROOT/bin/lib/tools.lock"
 }
 
 # The stub <cmd> runs the Bash read from stdin, with the call's arguments as "$@".
@@ -1144,7 +1181,8 @@ EOF
 }
 
 # A git on PATH whose every fetch leaves a process behind, holding every descriptor the fetch was
-# given but its standard streams and bats' fd 3, its pid in $GH_DIR/left-behind: leave_behind_on_fetch
+# given but its standard streams and bats' fd 3, its pid in $GH_DIR/left-behind:
+# leave_behind_on_fetch
 leave_behind_on_fetch() {
   command -v git >"$STUB_FIXTURES/git.real"
   # shellcheck disable=SC2030 # each test's own, read by the scripts it runs
@@ -1278,11 +1316,11 @@ fake_main_start() {
 
 # fake_main_stop <state> <name>: end the main process fake_main_start gave service <name>, if any,
 # and return once it is gone (or a zombie its parent has yet to reap), as systemd's stop does: a new
-# teamd is refused the home while the old one holds it. The wait is on that event and on no clock, as
-# teamd_test_stop's is, since a loaded machine stretches a process's stop: the runner's per-test
-# timeout bounds it.
+# teamd is refused the home while the old one holds it. The wait is on that event and on no clock,
+# as teamd_test_stop's is, since a loaded machine stretches a process's stop: a bound of 30 seconds
+# only turns a hang into a failure.
 fake_main_stop() {
-  local pid stat
+  local pid stat tries=0
   pid=$(cat "$1/$2.MainPID" 2>/dev/null) || return 0
   rm -f "$1/$2.MainPID"
   [[ $pid =~ ^[0-9]+$ ]] && kill "$pid" 2>/dev/null || return 0
@@ -1290,6 +1328,10 @@ fake_main_stop() {
   while kill -0 "$pid" 2>/dev/null; do
     stat=$(command -p ps -o stat= -p "$pid" || true)
     [[ -n $stat && $stat != Z* ]] || return 0
+    if ((++tries > 600)); then
+      echo "fake_main_stop: process $pid of $2 still ran 30 seconds after TERM" >&2
+      return 1
+    fi
     command -p sleep 0.05
   done
 }
@@ -1304,24 +1346,24 @@ fake_service_lines() {
 # Make the systemctl and launchctl stubs behave as the user's systemd and launchd would, each
 # machine's units kept under its own HOME: systemctl --user daemon-reload, enable, disable (with
 # --now), start, stop, restart, is-enabled and is-active on unit files under ~/.config/systemd/user
-# (start and restart keeping the time as ExecMainStartTimestamp), show -P
-# <property> [<unit>], which answers the manager's Version as 262 and a unit's property from
-# ~/.fake-systemd/<unit>.<property> (empty without one), a test's to write, and show -p
-# <property>,... <unit>..., one block of <property>=<value> lines per unit as systemd prints
+# (start and restart keeping the time as ExecMainStartTimestamp), show -P <property> [<unit>], which
+# answers the manager's Version as 262 and a unit's property from ~/.fake-systemd/<unit>.<property>
+# (empty without one), a test's to write, and show -p <property>,... <unit>..., one block of
+# <property>=<value> lines per unit as systemd prints
 # them, a blank line between (the units before -p or after it, --timestamp=unix ignored), Id the
 # unit's name and a property with no file LoadState loaded or not-found by its unit file,
-# ActiveState active or inactive by enable --now, start and stop, NeedDaemonReload yes when the
-# unit file differs from the copy the last daemon-reload kept in ~/.fake-systemd/<unit>.loaded,
-# else no (a test changes that copy to stand for a unit replaced and never reloaded),
-# UnitFileState enabled or disabled by enable and disable, "[not set]" for a Memory or CPU
-# one (a unit that is not running), else empty, and set-property --runtime <unit>
+# ActiveState active or inactive by enable --now, start and stop, NeedDaemonReload yes when the unit
+# file differs from the copy the last daemon-reload kept in ~/.fake-systemd/<unit>.loaded, else no
+# (a test changes that copy to stand for a unit replaced and never reloaded), UnitFileState enabled
+# or disabled by enable and disable, "[not set]" for a Memory or CPU one (a unit that is not
+# running), else empty, and set-property --runtime <unit>
 # <property>=<value>... on a unit file there, which keeps each value for show (CPUQuota=<n>% as
-# CPUQuotaPerSecUSec, in systemd's form: 360% is 3.600000s); every call fails as a
-# user manager that does not answer once ~/.fake-systemd/down exists; launchctl
-# bootstrap gui/<uid> <plist>, bootout gui/<uid>/<label>, print gui/<uid> and print
-# gui/<uid>/<label>, refusing as launchctl does a bootstrap of a loaded job or a bootout or print
-# of one not loaded, and keeping in ~/.fake-launchd/heartbeat-calls, for each bootstrap and bootout
-# of agent-team.heartbeat, whether the run's lock was held then and the heartbeat's plist there.
+# CPUQuotaPerSecUSec, in systemd's form: 360% is 3.600000s); every call fails as a user manager that
+# does not answer once ~/.fake-systemd/down exists; launchctl bootstrap gui/<uid> <plist>, bootout
+# gui/<uid>/<label>, print gui/<uid> and print gui/<uid>/<label>, refusing as launchctl does a
+# bootstrap of a loaded job or a bootout or print of one not loaded, and keeping in
+# ~/.fake-launchd/heartbeat-calls, for each bootstrap and bootout of agent-team.heartbeat, whether
+# the run's lock was held then and the heartbeat's plist there.
 # A started teamd or door-discord has a main process (fake_main_start), whose pid is the unit's
 # MainPID (0 once that process ended, as systemd says it) and the job's print's; any other
 # loaded job's print gives 4242.
@@ -1785,9 +1827,10 @@ lease_json() {
   git -C "${origin:?}" show lease:lease.json
 }
 
-# date_ledger <minutes> [<filter>]: date every event of the ledger <minutes> ago, as if it had always
-# been so, with the jq <filter> applied to each, $at that time: the lease's anchor (on origin's lease
-# branch and in probe.json) moves to the rewritten ledger, so teamd still appends to it.
+# date_ledger <minutes> [<filter>]: date every event of the ledger <minutes> ago, as if it had
+# always been so, with the jq <filter> applied to each, $at that time: the lease's anchor (on
+# origin's lease branch and in probe.json) moves to the rewritten ledger, so teamd still appends to
+# it.
 date_ledger() {
   local file=$TEAM_HOME/ledger.jsonl probe=$HOME/.local/state/agent-team/probe.json anchor origin blob tree commit
   [[ -s $file ]] || return 0
@@ -1842,9 +1885,9 @@ unrenewed() {
 }
 
 # Build a second machine named <name> (make_team_home first): its own HOME, with this HOME's git
-# identity and Discord token and its own machine name, its own team home cloned from the team
-# home's origin as SETUP.md clones it (dev and lease only), and a clone at <its HOME>/projects/<repo> of every other bare origin made so
-# far (make_repo). Run commands there with on_machine.
+# identity and Discord token and its own machine name, its own team home cloned from the team home's
+# origin as SETUP.md clones it (dev and lease only), and a clone at <its HOME>/projects/<repo> of
+# every other bare origin made so far (make_repo). Run commands there with on_machine.
 make_machine() {
   local name=$1 root origin repo
   root=$BATS_TEST_TMPDIR/machines/$name
@@ -1871,9 +1914,9 @@ on_machine() {
   HOME=$root/home TEAM_HOME=$root/team "${@:2}"
 }
 
-# typed [<expect> <line>]... -- <command> [<arg>...]: runs <command>, a program and never a function,
-# on a pseudo-terminal of its own (tests/helpers/terminal.py), which its /dev/tty opens, and types
-# each <line> once the terminal shows its <expect>. What the terminal showed is left in
+# typed [<expect> <line>]... -- <command> [<arg>...]: runs <command>, a program and never a
+# function, on a pseudo-terminal of its own (tests/helpers/terminal.py), which its /dev/tty opens,
+# and types each <line> once the terminal shows its <expect>. What the terminal showed is left in
 # $BATS_TEST_TMPDIR/terminal, and the command's own stdout, stderr and exit code are typed's, so a
 # test runs it under run and reads the two apart. A command with no terminal is setsid --wait's.
 typed() {
@@ -1985,17 +2028,17 @@ unwrapped() {
   printf '%s' "$rest"
 }
 
-# The texts Claude Code 2.1.316 matches a Bash deny or ask rule against for <command>, one per
-# line, so a test can tell what it refuses: the command, and each of its subcommands (split as
-# subcommands says), each also with its leading variable assignments and wrappers (as unwrapped
-# says) stripped one at a time, each step a text of its own, and the last with its first word's
-# directory dropped, so a rule naming a bare command also matches it run by path or behind
-# `nohup`, `timeout 5`, `command`, `sudo` or `env A=1`. Allow rules strip less; this models deny rules.
-# Not modelled: an assignment's quoted value holding a space (`A="x y" cmd`), the quotes Claude
-# Code drops when it rejoins a stripped command's words, the redirections it drops before
-# matching, and the rarer wrappers it also strips (doas, pkexec, watch, ionice, setsid, taskset,
-# chrt, strace, ltrace, flock, script, unshare, nsenter, stdbuf, noglob, and the command string
-# of `env -S` or `flock -c`); a "stays allowed" test of such a form proves nothing: deny_forms <command>
+# The texts Claude Code 2.1.316 matches a Bash deny or ask rule against for <command>, one per line,
+# so a test can tell what it refuses: the command, and each of its subcommands (split as subcommands
+# says), each also with its leading variable assignments and wrappers (as unwrapped says) stripped
+# one at a time, each step a text of its own, and the last with its first word's directory dropped,
+# so a rule naming a bare command also matches it run by path or behind `nohup`, `timeout 5`,
+# `command`, `sudo` or `env A=1`. Allow rules strip less; this models deny rules.
+# Not modelled: an assignment's quoted value holding a space (`A="x y" cmd`), the quotes Claude Code
+# drops when it rejoins a stripped command's words, the redirections it drops before matching, and
+# the rarer wrappers it also strips (doas, pkexec, watch, ionice, setsid, taskset, chrt, strace,
+# ltrace, flock, script, unshare, nsenter, stdbuf, noglob, and the command string of `env -S` or
+# `flock -c`); a "stays allowed" test of such a form proves nothing: deny_forms <command>
 deny_forms() {
   local whole=$1 part command next
   printf '%s\n' "$whole"
@@ -2089,24 +2132,32 @@ guard_settings_files() {
 # hold_merge_lock <task>: a process that holds the task's merge lock as team-merge does, the file
 # open and locked, until the test kills it; prints its pid once the lock is held.
 hold_merge_lock() {
-  local lock=$HOME/.local/state/agent-team/merge/$1.lock pid
+  local lock=$HOME/.local/state/agent-team/merge/$1.lock pid tries=0
   mkdir -p "${lock%/*}"
   rm -f "$lock.held"
   # shellcheck disable=SC2016
   bash -c 'exec 9>>"$1" && flock -n 9 && : >"$1.held" && exec sleep 600' _ "$lock" >/dev/null 2>&1 3>&- &
   pid=$!
-  while [[ ! -e $lock.held ]]; do
+  until [[ -e $lock.held ]] || ((++tries > 600)); do
     kill -0 "$pid" 2>/dev/null || return 1
     sleep 0.05
   done
+  [[ -e $lock.held ]] || { echo "hold_merge_lock: $lock.held never appeared" >&2; return 1; }
   echo "$pid"
 }
 
 # release_merge_lock <pid>: ends hold_merge_lock's process <pid>, and returns once it is gone, so
 # the lock is free.
 release_merge_lock() {
+  local tries=0
   kill "$1"
-  while kill -0 "$1" 2>/dev/null; do sleep 0.05; done
+  while kill -0 "$1" 2>/dev/null; do
+    if ((++tries > 600)); then
+      echo "release_merge_lock: process $1 still ran 30 seconds after TERM" >&2
+      return 1
+    fi
+    sleep 0.05
+  done
 }
 
 assert_equal() {

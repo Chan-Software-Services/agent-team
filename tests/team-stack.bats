@@ -145,7 +145,8 @@ t74eval_classes() {
   assert_equal "$(class_of volumes nmtest-12822_backend_sessions)" gate
   assert_equal "$(class_of volumes conventioner_mongodb_data)" unowned
   assert_equal "$(class_of volumes scratch-data)" unowned
-  # Each anonymous volume: one mounted by T7's MongoDB, the gate's frontend, Daniel's two, and two loose ones.
+  # Each anonymous volume: one mounted by T7's MongoDB, the gate's frontend, Daniel's two, and two
+  # loose ones.
   assert_equal "$(jq -c '[.volumes[] | select(.anonymous) | [.class, .attached, .project, .size_bytes]] | sort' <<<"$output")" \
     '[["anonymous",false,null,0],["anonymous",false,null,210900000],["gate",true,"nmtest-1895520",210900000],["team",true,"conventioner-2",0],["unowned",true,"conventioner",0],["unowned",true,"conventioner",210900000]]'
   assert_equal "$(jq -c '.volumes[] | select(.name == "conventioner-2_mongodb_data") | [.project, .attached, .size_bytes, .task, .kind]' <<<"$output")" \
@@ -1096,7 +1097,7 @@ free"
   # Room for one 64 MiB stack, not two.
   capacity_room $((100 * MIB))
   stack_settings '{"wait_minutes": 0}'
-  local dir=$BATS_TEST_TMPDIR a b
+  local dir=$BATS_TEST_TMPDIR a b tries=0
   # b starts while a is inside its up --no-start, holding the admission lock, so b's admission
   # always comes second. Both run as under a heavy run (TEAM_HEAVY_HELD), so neither takes the
   # heavy-run lock for its network: with wait_minutes 0, b would else stop at the lock a holds for
@@ -1110,8 +1111,8 @@ SH
   chmod +x "$first/scripts/compose.sh"
   TEAM_HEAVY_HELD=1 "$REPO_ROOT/bin/team-stack" up --worktree "$first" --no-seed >"$dir/a.out" 2>"$dir/a.err" &
   a=$!
-  while [[ ! -e $dir/in-up ]] && kill -0 "$a" 2>/dev/null; do sleep 0.1; done
-  [[ -e $dir/in-up ]]
+  until [[ -e $dir/in-up ]] || ! kill -0 "$a" 2>/dev/null || ((++tries > 300)); do sleep 0.1; done
+  [[ -e $dir/in-up ]] || { echo "the first team-stack up never reached its up --no-start ($dir/in-up)" >&2; return 1; }
   TEAM_HEAVY_HELD=1 "$REPO_ROOT/bin/team-stack" up --worktree "$STACK_WORKTREE" --no-seed >"$dir/b.out" 2>"$dir/b.err" &
   b=$!
   local status_a=0 status_b=0
@@ -1120,6 +1121,27 @@ SH
   assert_equal "$(printf '%s\n' "$status_a" "$status_b" | sort -n | paste -sd ' ')" "0 75"
   assert_equal "$(ups)" 1
   assert_contains "$(cat "$dir/a.err" "$dir/b.err")" "at full (90%): 0.1 GiB of 0.1 GiB reserved, a stack of "
+}
+
+# Daniel's zone: the heavy-run lock's holder line holds their wall time and their zone's offset,
+# UTC's on a bad zone.json.
+@test "the holder line team-stack writes in the heavy-run lock is the time in Daniel's zone, and UTC's when zone.json is bad" {
+  local lock=$HOME/.local/state/agent-team/heavy.lock line epoch
+  open_task T22
+  printf '{"zone": "Pacific/Kiritimati"}\n' >"$TEAM_HOME/zone.json"
+  epoch=$(date +%s)
+  run_bin -0 team-stack up --worktree "$STACK_WORKTREE"
+  line=$(<"$lock")
+  [[ $line =~ ^team-stack\ up\ \(pid\ [0-9]+,\ [^\)]+\)\ since\ ([0-9-]{10}\ [0-9:]{8})\ \+1400$ ]]
+  # It is the zone's wall time at the run: read back at the zone's offset, it is that very time.
+  local at
+  at=$(date -d "${BASH_REMATCH[1]} +1400" +%s)
+  ((at >= epoch && at <= $(date +%s)))
+
+  printf 'not json\n' >"$TEAM_HOME/zone.json"
+  run_bin -0 team-stack down --worktree "$STACK_WORKTREE"
+  run_bin -0 team-stack up --worktree "$STACK_WORKTREE"
+  [[ $(<"$lock") =~ ^team-stack\ up\ \(pid\ [0-9]+,\ [^\)]+\)\ since\ [0-9-]{10}\ [0-9:]{8}\ \+0000$ ]]
 }
 
 @test "a re-up of a running stack is admitted without a check, and a stopped one is counted as new" {
@@ -1190,7 +1212,8 @@ admission_ids() {
   jq -r '.[].id' "$HOME/.local/state/agent-team/capacity/admitted.json" 2>/dev/null || true
 }
 
-# What team-capacity status --json reserves for stacks, one compact [part, kind, admission] per line.
+# What team-capacity status --json reserves for stacks, one compact [part, kind, admission] per
+# line.
 stack_reservations() {
   "$REPO_ROOT/bin/team-capacity" status --json |
     jq -c '.reserved.items[] | select((.kind // "") | startswith("stack:")) | [.part, .kind, .admission]'
@@ -2075,8 +2098,8 @@ records.lock"
 
 # reap, on the fixture machine: conventioner-4's worktree is gone, nmtest-1895520 is past its
 # expires and nmtest-12822 is a gate stack from before the labels, made on 2026-10-21. The other
-# objects whose rules depend on their age are made young by reap_machine (tests/helpers/docker.bash),
-# and each test ages the ones it needs.
+# objects whose rules depend on their age are made young by reap_machine
+# (tests/helpers/docker.bash), and each test ages the ones it needs.
 
 # The fixture's unattached anonymous volumes, the old and young ones once a test ages them.
 OLD_ANONYMOUS=d34171881feb5b31166cdd67ec7d406dc769ac4c3c5dafb72ee98f6ef0a9e7ce
@@ -2295,7 +2318,8 @@ image conventioner/frontend:oldest (team, 534.0 MB): no container uses it, it wa
   run_bin -0 --separate-stderr team-stack reap --apply --legacy
   assert_contains "$(removals)" "image nmfix-abc:latest (legacy, 534.0 MB): a legacy image no container uses (--legacy)"
   assert_contains "$(docker_calls)" "image rm nmfix-abc:latest"
-  # nmtest-12822-backend is legacy too, but its gate stack's container used it when the reaper looked.
+  # nmtest-12822-backend is legacy too, but its gate stack's container used it when the reaper
+  # looked.
   [[ $(removals) != *nmtest-12822-backend* ]]
   jq -e 'any(.[]; .Repository == "nmtest-12822-backend")' "$DOCKER_STATE/images.json" >/dev/null
   assert_equal "$(jq '[.[] | select(.Repository == "nmfix-abc")] | length' "$DOCKER_STATE/images.json")" 0
@@ -2554,7 +2578,8 @@ export TH_WEB_PORT=$a"
   [[ ! -e $STACK_WORKTREE/.scratch/task/stack-logs/$PROJECT-web.log ]]
   project_gone "$PROJECT-a"
   assert_equal "$(state_of "$PROJECT")" running
-  # Each config call learns the worktree's stack's name first; every other wrapper call is the instance's.
+  # Each config call learns the worktree's stack's name first; every other wrapper call is the
+  # instance's.
   assert_equal "$(wrapper_calls_since "$n" | grep -v "^compose config --format json $PROJECT -$" | sort -u)" \
     "compose config --format json $PROJECT-a auto
 compose port web 80 $PROJECT-a auto"

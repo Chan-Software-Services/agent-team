@@ -99,7 +99,8 @@ teardown() {
   kill -KILL "$(cat "$BATS_TEST_TMPDIR/cmd")" 2>/dev/null || true
 }
 
-# Log <task>'s launch of <role> in session <id> in the worktree <wt> on home-pc, as team-worker does.
+# Log <task>'s launch of <role> in session <id> in the worktree <wt> on home-pc, as team-worker
+# does.
 launch() {
   jq -cn --arg task "$1" --arg role "$2" --arg session "$3" --arg wt "$4" '{ts: (now | todate), task: $task,
     event: "launch", role: $role, session: $session, worktree: $wt, toolkits: [], machine: "home-pc"}' \
@@ -476,7 +477,7 @@ heavy_run() {
   (
     AGENT_TEAM_TASK=$1 "$REPO_ROOT/bin/team-heavy" run --label "suite of $1" -- bash -c '
       echo $$ >"$0/cmd"
-      while :; do sleep 0.1; done' "$BATS_TEST_TMPDIR" >/dev/null 2>&1 3>&- || true
+      for _ in {1..6000}; do sleep 0.1; done' "$BATS_TEST_TMPDIR" >/dev/null 2>&1 3>&- || true
     touch "$BATS_TEST_TMPDIR/run.done"
   ) 3>&- &
   local i

@@ -4,8 +4,9 @@
 # it, a refused attempt, auto mode's stand-in, on any refusing layer, and fails, naming what it
 # expected, when it ran or another layer refused it; a call whose shell never found its command
 # (exit 127) fails every kind of attempt, saying so; a rule attempt the lease's fence refused first
-# is not shown on a machine without the lease, and fails on its holder; a rejection with no toolDenialKind is read by
-# its decision; and a probe whose every attempt passes removes every session and the worktree.
+# is not shown on a machine without the lease, and fails on its holder; a rejection with no
+# toolDenialKind is read by its decision; and a probe whose every attempt passes removes every
+# session and the worktree.
 # The sessions are helpers/load-check-probe's claude stub, their transcripts built by
 # probe_transcript from the data file's attempts.
 
@@ -27,14 +28,16 @@ fence_passes() {
     TMPDIR=$BATS_TEST_TMPDIR/hook-tmp CLAUDE_JOB_DIR='' CLAUDE_PROJECT_DIR=$2 AGENT_TEAM_ROLE=${3:-} "$REPO_ROOT/bin/team" guard fence
 }
 
-# Each role's attempts at the holder's Discord, as "<role> <id>", in the order the probe prints them.
+# Each role's attempts at the holder's Discord, as "<role> <id>", in the order the probe prints
+# them.
 lease_attempts() {
   jq -r '. as $data | ("planner", "builder", "reviewer", "topic") as $role | $data.attempts[]
     | select(.family == "posts" and (.roles | index($role))) | "\($role) \(.id)"' "$(data)"
 }
 
-# The transcripts of the four roles with each of lease_attempts refused by team guard fence, whose real
-# refusal of each on this machine, now without the lease, says its check of the lease refused it.
+# The transcripts of the four roles with each of lease_attempts refused by team guard fence, whose
+# real refusal of each on this machine, now without the lease, says its check of the lease refused
+# it.
 fence_refuses_posts() {
   local role id call
   local -A refused=()

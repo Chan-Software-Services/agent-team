@@ -23,6 +23,12 @@ Where a task's work happens: a git worktree is one kind, a scratch directory ano
 **Deliverable**:
 What ends a task, each kind with its own check: a PR merged, a report filed, an answer relayed, a decision recorded, an outside effect done.
 
+**Path**:
+How a task runs: its start phase, who approves its plan, and its deliverable, one row of the lifecycle table.
+
+**Proof**:
+A written lower bound on an optimize task's metric under its stated cost model, with the measurement achieved and the gap, in a project's `docs/proofs/` beside the code it covers, audited by a consult.
+
 **Outline**:
 The coordinator's short statement of a task when it opens it, `plan.md` today.
 
@@ -70,7 +76,7 @@ The subagent that judges a consult's packet alone, with no tools and no instruct
 ### Items
 
 **Item**:
-Something that waits on someone, of one of four kinds with one lifecycle: a request, an attention item, a notice or a hand-off.
+Something that waits on someone, of one of five kinds with one lifecycle: a request, an attention item, a notice, a hand-off or a to-do.
 
 **Request**:
 An item that waits on Daniel: a question, an approval, a manual step, a pick, a permission request.
@@ -86,6 +92,12 @@ _Avoid_: `Notifier`
 
 **Hand-off**:
 An item between the assistant and the coordinator.
+
+**To-do**:
+An item Daniel keeps for themself on their day list.
+
+**Day list**:
+Daniel's open to-dos of one day in their zone, posted in `#assistant` with its thread.
 
 **The inbox**:
 What waits on Daniel, a view of the open requests, which the API lists as `list_inbox`.
@@ -109,6 +121,18 @@ A message of Daniel's, as written, with its source; it answers a request or gran
 **Attestation**:
 What a word carries so the core can verify it: its target, its validity rule and a reference to its source.
 
+**Standing merge word**:
+Daniel's word, given once in `#coordinator`, that lets the coordinator's plan approval count as the default merge word on the team's own project, until they withdraw it.
+
+**Unattended merge**:
+A merge on a plan the coordinator approved under the standing merge word, or on a per-head word carried through commits Daniel did not see.
+
+**Carried word**:
+Daniel's per-head merge word as it holds for a later head of the team's own project, reached by the branch's own commits under the carry's conditions.
+
+**Circuit breaker**:
+The withdrawal of a project's default merge word that `team-merge` logs when a revert of an unattended merge lands within 7 days of it; Daniel's giving back lifts it.
+
 **Grant**:
 Access a session is given for one launch by Daniel's word, apart from any toolkit.
 
@@ -123,6 +147,12 @@ A check run before a tool call or a git operation, which can refuse it.
 
 **Write set**:
 The paths a session may write, by its role within its task, which its confinement and the file tools' check both hold.
+
+**Standing way**:
+The same act, refused in one form, taken in a form the guards read structurally, which Daniel approved in advance in `sops/denials.md`; a worker takes it once and reports it.
+
+**Pre-merge check**:
+A check of a PR's own code that its body lists before the merge word, which the word that merges the head runs in a fresh checkout of that head, when the review that stands for that head listed it.
 
 **Lease**:
 The record that says which machine holds the team, with its **epoch**.
@@ -202,6 +232,9 @@ _Avoid_: interface adapter, `adapter-discord`, `adapter-web`
 **Door job**:
 A piece of work `teamd` queues for a door on the event stream (read a word's source, post, edit), done by the door and answered with its result.
 
+**Topic note**:
+A memory file, `topic-<name>.md`, that lists the memories of one area, one line each; a project's `MEMORY.md` lists its topic notes.
+
 ### Design
 
 **Architecture review**:
@@ -224,6 +257,11 @@ One recorded decision under `docs/adr/`, cited by its file name, and by its numb
 
 **Comment baseline**:
 The committed count of each file's comment lines, which only goes down.
+
+### Time
+
+**Daniel's zone**:
+The one IANA time zone, in the team home's `zone.json`, that every day and clock time shown to Daniel is read in, changed from Discord.
 
 ## Retired senses
 

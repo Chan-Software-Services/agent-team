@@ -9,10 +9,10 @@
 #   --file    the post's text: its path as the post names it (team post makes it absolute), the real
 #             path teamd read it at, and teamd's copy of the text as it is posted
 #   --attach  an image sent with it, by the same first two, repeatable
-# The text must be inside the task's own directory (<worktree>/<task_dir> of its open worktrees), and
-# each image there too, or be page.png or element.png of a capture cleared below; both judged by the
-# real path. teamd has already refused a link, a second hard link and an image that is none by its
-# first bytes. Nothing else in tasks/T<n>/ui/ leaves in a worker's post: the top of ui/ holds
+# The text must be inside the task's own directory (<worktree>/<task_dir> of its open worktrees),
+# and each image there too, or be page.png or element.png of a capture cleared below; both judged by
+# the real path. teamd has already refused a link, a second hard link and an image that is none by
+# its first bytes. Nothing else in tasks/T<n>/ui/ leaves in a worker's post: the top of ui/ holds
 # Daniel's own images, a flat capture an older team-ui left, and files team-ui --attach copied from
 # another channel, which nothing here clears. These go by path, and a copy is a new file that no
 # path check can see. The text's copy is scanned by data-check's rule (refused_emails code in
@@ -26,8 +26,8 @@
 # since that start. Then every other file in the capture must be a plain file, and is scanned by
 # the same rule as the text. The scan cannot see a name, or anything in an image, so the page's
 # origin is the guard and the scan a backstop.
-# Each refusal names the path as given and, for an address, the capture, the file and the kind, never
-# the value, and leaves the capture in place.
+# Each refusal names the path as given and, for an address, the capture, the file and the kind,
+# never the value, and leaves the capture in place.
 # Exit 0 passes, printing nothing; 1 refuses, its one line on stderr, which teamd gives as the
 # post's refusal; 2 a malformed command line.
 set -euo pipefail
@@ -52,8 +52,8 @@ refuse() {
   exit 1
 }
 
-# The ports of the task's own stack, read at most once, and why a worktree of it gave none, from what
-# team-stack env gives each of its open worktrees.
+# The ports of the task's own stack, read at most once, and why a worktree of it gave none, from
+# what team-stack env gives each of its open worktrees.
 OWN_PORTS=() OWN_PORTS_READ=0 OWN_PORTS_WHY=''
 read_own_ports() {
   local worktree out line owner ports

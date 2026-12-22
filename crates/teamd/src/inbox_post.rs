@@ -37,6 +37,14 @@ pub async fn post(
     shared: Arc<Shared>,
     request: PostInboxRequest,
 ) -> Result<PostInboxAnswer, Error> {
+    post_list(shared, request, false).await
+}
+
+pub async fn post_list(
+    shared: Arc<Shared>,
+    request: PostInboxRequest,
+    mention_owner: bool,
+) -> Result<PostInboxAnswer, Error> {
     let digest = match &request.assistant {
         Some(digest) => Some((
             read_part("--head", &digest.head)?,
@@ -117,8 +125,12 @@ pub async fn post(
             place: DoorPlace::Channel(channel),
             text: text.clone(),
             attachments: Vec::new(),
-            mentions: DoorMentions::None,
-            mention_owner: false,
+            mentions: if mention_owner && index == 0 {
+                DoorMentions::Users
+            } else {
+                DoorMentions::None
+            },
+            mention_owner: mention_owner && index == 0,
             flags: SUPPRESS_EMBEDS,
         };
         let answered = posts::run(&shared, &named, job).await;
@@ -528,7 +540,7 @@ fn posted_line(place: &str, ids: &[String], items: &[Value]) -> Value {
     })
 }
 
-fn guild(shared: &Shared, channel: Option<&str>) -> Option<String> {
+pub(crate) fn guild(shared: &Shared, channel: Option<&str>) -> Option<String> {
     let kept: Value =
         serde_json::from_slice(&fs::read(shared.platform.state_dir().join(GUILD_FILE)).ok()?)
             .ok()?;

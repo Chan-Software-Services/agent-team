@@ -89,7 +89,8 @@ after_opened() {
   append_as team-thread '{"a": 1} {"b": 2}'
   assert_equal "$status" "1"
   assert_equal "$output" 'team-thread: not one JSON object for the ledger: {"a": 1} {"b": 2}'
-  # Two lines with an address go through the data check's teamd ledger check, and are one refusal too.
+  # Two lines with an address go through the data check's teamd ledger check, and are one refusal
+  # too.
   append_as team-thread $'{"a": "x@example.com"}\n{"b": 2}'
   assert_equal "$status" "1"
   assert_equal "$output" $'team-thread: not one JSON object for the ledger: {"a": "x@example.com"}\n{"b": 2}'
@@ -372,10 +373,11 @@ approval_of() {
 
 # merge_authority over the events read from stdin, as approval_of reads them, for PR 5 of proj at
 # the head a1b2c3d4e5, held to the bar <own> (merge_authority's $own, as own_bar gives it: false,
-# the team's own project as {"own": true, "app": <the reviewer App's id or null>}, or a project
-# the App posts for beside it as {"own": false, "app": <the App's id>}), with the ledger's
+# the team's own project as {"own": true, "app": <the reviewer App's id or null>}, or a project the
+# App posts for beside it as {"own": false, "app": <the App's id>}), with the ledger's
 # merge-default-withdrawn and merge-default-restored events <withdrawals> (a JSON array, default
-# none, read in version 2's names too), a string printed raw: authority_of [<own>] [<filter>] [<withdrawals>]
+# none, read in version 2's names too), a string printed raw: authority_of [<own>] [<filter>]
+# [<withdrawals>]
 authority_of() {
   jq -L "$REPO_ROOT/bin/lib" -src --argjson own "${1:-false}" --argjson withdrawals "${3:-[]}" 'include "ledger"; include "upcast";
     [{event: "opened", path: "feature", project: "proj", branch: "feat/T1-x", worktree: "/w/1"},
@@ -411,7 +413,8 @@ rerun_of() {
   local up='{"event": "caught-up", "url": "https://github.com/o/p/pull/5", "from": "a1b2c3d4", "head": "b2c3d4e5", "base": "0f0f0f0f"}'
   local up2='{"event": "caught-up", "url": "https://github.com/o/p/pull/5/", "from": "b2c3d4e5", "head": "c3d4e5f6", "base": "0e0e0e0e"}'
   local merged='{"event": "merged", "pr": 5, "url": "https://github.com/o/p/pull/5", "merge": "m1", "head": "a1b2c3d4", "by": "Daniel"}'
-  # waiting_on <head> <since> <state> [<reruns>]: the value expected of a wait on PR 5, reviewed at a1b2c3d4.
+  # waiting_on <head> <since> <state> [<reruns>]: the value expected of a wait on PR 5, reviewed at
+  # a1b2c3d4.
   waiting_on() {
     jq -cn --arg url "$url" --arg head "$1" --arg since "2026-11-01T00:0$2:00Z" --arg state "$3" --argjson reruns "${4:-[]}" \
       '{url: $url, reviewed: "a1b2c3d4", head: $head, since: $since, state: $state, reruns: $reruns}'
@@ -467,7 +470,8 @@ rerun_of() {
   local pr='{"event": "pr", "url": "https://github.com/o/p/pull/5", "head": "a1b2c3d4"}'
   local pass='{"event": "review", "verdict": "pass", "head": "a1b2c3d4"}'
   local up='{"event": "caught-up", "url": "https://github.com/o/p/pull/5", "from": "a1b2c3d4", "head": "b2c3d4e5", "base": "0f0f0f0f"}'
-  # team-catch-up logs from as the reviewed head, however many catch-ups came before it (T276's PR 115).
+  # team-catch-up logs from as the reviewed head, however many catch-ups came before it (T276's PR
+  # 115).
   local again='{"event": "caught-up", "url": "https://github.com/o/p/pull/5", "from": "a1b2c3d4e5f6", "head": "d4e5f6a7", "base": "0d0d0d0d"}'
   local round='{"event": "done", "role": "builder", "session": "b0000001", "report": "ci passed: test-shards (2) was a flake, rerun green"}'
   waiting_on() {
@@ -534,10 +538,11 @@ rerun_of() {
   assert_equal "$(authority_of false "$words" </dev/null)" \
     '[["head",false,false,["no merge-approved event for https://github.com/o/p/pull/5: Daniel'"'"'s word is not recorded"]],["default",false,false,["T1 has no approved plan: no plan-approved is logged"]]]
 null'
-  # The coordinator's approval and a passing review: the default word holds, its facts what team-merge checks.
+  # The coordinator's approval and a passing review: the default word holds, its facts what
+  # team-merge checks.
   assert_equal "$(printf '%s\n' "$coordinator" "$pass" | authority_of false '.word, .words[1].facts')" \
     'default
-{"by":"coordinator","ts":"2026-11-01T00:02:00Z","legacy":false,"plan":{"tasks/T1/plan.md":"cd34"},"scope":["src/"],"branch":"feat/T1-x","restored":null,"withdrawn":null}'
+{"by":"coordinator","ts":"2026-11-01T00:02:00Z","legacy":false,"plan":{"tasks/T1/plan.md":"cd34"},"scope":["src/"],"branch":"feat/T1-x","restored":null,"withdrawn":null,"delegation":null}'
   # Daniel's approval names the ask it answers, as logged before it.
   assert_equal "$(printf '%s\n' "$asked" "$daniel" "$pass" | authority_of false '.words[1].facts | [.by, .ask, .message, .asked.ts]')" \
     '["Daniel","plan",{"door":"discord","id":"1563"},"2026-11-01T00:02:00Z"]'
@@ -567,7 +572,7 @@ merge-approved names the head 0fedcba, which no pr event of https://github.com/o
     'default
 []'
   assert_equal "$(printf '%s\n' "$coordinator" | authority_of '{"own": true, "app": 123456}' '.words[1].reasons[]')" \
-    "the team's own project merges unattended only on a plan Daniel approved, and the coordinator approved T1's at 2026-11-01T00:02:00Z: ask Daniel to approve it
+    "the team's own project merges unattended on a plan the coordinator approved only under Daniel's standing merge word, which is not given: ask Daniel to approve T1's plan, or for the per-head word
 no review of the head a1b2c3d is logged, so no reviewer has passed it"
   assert_equal "$(printf '%s\n' '{"event": "plan-approved", "by": "Daniel"}' "$pass" | authority_of '{"own": true, "app": 123456}' '.words[1].reasons[]')" \
     "the team's own project merges unattended only on a plan Daniel approved, and T1's approval at 2026-11-01T00:02:00Z is a legacy one, logged with no plan: ask Daniel to approve it"
@@ -1158,6 +1163,39 @@ SCRIPT
   assert_equal "$status" "0"
   assert_equal "$output" "went on"
   assert_equal "$stderr" "team-log: the ledger is not on origin yet (commit_records failed with no reason); the next checkpoint pushes it"
+}
+
+@test "records-push commits and pushes the named records with the message, and never fails its caller: no origin or a bad command line" {
+  git init -q --bare -b dev "$BATS_TEST_TMPDIR/origin.git"
+  git -C "${TEAM_HOME:?}" init -q -b dev
+  git -C "${TEAM_HOME:?}" -c user.name=t -c user.email=t@example.com commit -q --allow-empty -m init
+  guard_sandbox
+  run --separate-stderr "$REPO_ROOT/bin/lib/records-push" "the zone" "commits and pushes no zone" "chore: Daniel's zone Asia/Taipei" zone.json
+  assert_equal "$status" "0"
+  printf '{"zone": "Asia/Taipei"}\n' >"$TEAM_HOME/zone.json"
+  run --separate-stderr "$REPO_ROOT/bin/lib/records-push" "the zone" "commits and pushes no zone" "chore: Daniel's zone Asia/Taipei" zone.json
+  assert_equal "$status" "0"
+  assert_equal "$stderr" ""
+  assert_equal "$(git -C "${TEAM_HOME:?}" log -1 --format=%s)" "init"
+  git -C "${TEAM_HOME:?}" remote add origin "$BATS_TEST_TMPDIR/origin.git"
+  printf '{"zone": "Europe/London"}\n' >"$TEAM_HOME/zone.json"
+  run --separate-stderr "$REPO_ROOT/bin/lib/records-push" "the zone" "commits and pushes no zone" "chore: Daniel's zone Europe/London" zone.json
+  assert_equal "$status" "0"
+  assert_equal "$stderr" ""
+  assert_equal "$(git --git-dir="${BATS_TEST_TMPDIR:?}/origin.git" log -1 --format=%s dev)" "chore: Daniel's zone Europe/London"
+  git -C "${TEAM_HOME:?}" remote set-url origin "$BATS_TEST_TMPDIR/gone.git"
+  printf '{"zone": "Asia/Tokyo"}\n' >"$TEAM_HOME/zone.json"
+  run --separate-stderr "$REPO_ROOT/bin/lib/records-push" "the zone" "commits and pushes no zone" "chore: Daniel's zone Asia/Tokyo" zone.json
+  assert_equal "$status" "0"
+  assert_contains "$stderr" "records-push: the zone is not on origin yet ("
+  assert_contains "$stderr" "the next checkpoint pushes it"
+  assert_equal "$(cat "$TEAM_HOME/zone.json")" '{"zone": "Asia/Tokyo"}'
+  for words in "a b c" "a b c ../x" "a b c /abs"; do
+    # shellcheck disable=SC2086
+    run --separate-stderr "$REPO_ROOT/bin/lib/records-push" $words
+    assert_equal "$status" "2"
+    assert_contains "$stderr" "usage: records-push <noun> <does> <message> <path>..."
+  done
 }
 
 @test "commit_records sets RECORDS_PUSHED to the branch it pushed, and to empty when it pushed nothing" {

@@ -3,11 +3,11 @@
 # team-next: a worker's report taken to the task's next step. Its checks refuse with nothing
 # changed; it logs the report's pending review through team-log once, and a builder's DONE <NN>
 # launches the next ready ticket's builder, or the deliverer once every ticket is done, through
-# team-brief and team-worker. A ticket builder's DONE is tests/team-next-integrate.bats', the review hand-off
-# tests/team-next-review.bats', the verdicts tests/team-next-verdicts.bats', the checks wait
-# tests/team-next-ci.bats', what a passed wait prints tests/team-next-merge.bats', two repositories
-# and the reviewer App tests/team-next-repos.bats', and --fill tests/team-next-tickets.bats'; the
-# sandbox is helpers/team-next's.
+# team-brief and team-worker. A ticket builder's DONE is tests/team-next-integrate.bats', the review
+# hand-off tests/team-next-review.bats', the verdicts tests/team-next-verdicts.bats', the checks
+# wait tests/team-next-ci.bats', what a passed wait prints tests/team-next-merge.bats', two
+# repositories and the reviewer App tests/team-next-repos.bats', and --fill
+# tests/team-next-tickets.bats'; the sandbox is helpers/team-next's.
 
 load helpers/common
 load helpers/github-api
@@ -197,17 +197,6 @@ launched T7-builder c0000001"
   assert_contains "$output" "team-worker: toolkit 'browser' is not one of proj's toolkits in projects.toml (it lists none): a new toolkit for a project takes Daniel's yes, then its name in that project's toolkits line in projects.toml"
   assert_equal "$(logged_from $((count + 1)) | jq -r .event | tr '\n' ' ')" "ticket-done done "
   assert_equal "$(bg_calls)" ""
-}
-
-@test "a builder hand-off carries the design toolkit forward beside the others, since a builder may load it" {
-  sed -i 's/^toolkits = \["browser"\]$/toolkits = ["browser", "design"]/' "$TEAM_HOME/projects.toml"
-  launched b0000002 brief-build-01 '["browser","design"]'
-  sends builder ticket-done ticket=01 commits="[\"$sha\"]" "line=done"
-  run_bin -0 team-next T7 --report "$id"
-  assert_contains "$output" "launched T7-builder c0000001"
-  [[ $output != *"leaves out"* ]]
-  assert_equal "$(logged_from 1 | jq -c 'select(.event == "launch" and .session == "c0000001") | .toolkits')" '["browser","design"]'
-  assert_equal "$(bg_calls | jq -c '[index("--plugin-dir") as $i | .[$i:$i + 4] | map(split("/")[-1])]')" '[["--plugin-dir","browser","--plugin-dir","design"]]'
 }
 
 @test "a deliverer's brief a launch already read is kept, and the next deliverer takes the next free name" {

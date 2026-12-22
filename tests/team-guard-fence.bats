@@ -1,5 +1,7 @@
 #!/usr/bin/env bats
-# shellcheck disable=SC2030,SC2031 # guard_run moves a refusal's checks line out of bats' stderr; each test is a subshell of its own, so what one sets is its own
+# shellcheck disable=SC2030,SC2031 # guard_run moves a refusal's checks line out of bats' stderr;
+# each test is a subshell of its own, so what one sets is its own
+#
 # team guard fence (crates/team-guard): the PreToolUse hook that keeps a machine that lost the
 # lease quiet. It blocks the coordinator's Discord posts, and its git push, team-merge, team-land,
 # team-catch-up, team-open and team-close, when this machine is fenced or the lease on origin names
@@ -36,7 +38,8 @@ EOF
 }
 
 # A run of the hook, judged as a guard's: a pass prints nothing, and a refusal's last stderr line is
-# its checks line, which is moved to checks, leaving the hook's message in stderr: guard_run <args>...
+# its checks line, which is moved to checks, leaving the hook's message in stderr: guard_run
+# <args>...
 guard_run() {
   run_bin "$@"
   checks=''
@@ -64,7 +67,8 @@ bash_call() {
   hook "$1" Bash "$(jq -cn --arg c "$2" '{command: $c}')"
 }
 
-# The hook on the coordinator's Bash call <command>, with --coordinator: coordinator_call <status> <command>
+# The hook on the coordinator's Bash call <command>, with --coordinator: coordinator_call <status>
+# <command>
 coordinator_call() {
   guard_run "$1" --separate-stderr team guard fence --coordinator <<<"$(jq -cn --arg c "$2" \
     '{hook_event_name: "PreToolUse", cwd: env.HOME, tool_name: "Bash", tool_input: {command: $c}}')"
@@ -218,7 +222,8 @@ lease_decided_refused() {
   local checked
   checked=$(jq -r .checked_at "$state/probe.json")
   lease_decided_refused "$(unread "this machine's lease probe $state/probe.json was last written at $checked, over 180 seconds ago, so teamd's lease watch is not running" home-pc "report it as BLOCKED and do not reach it another way.")"
-  # A clock that jumped ahead and back leaves a probe from the future, which no dead watch may pass on.
+  # A clock that jumped ahead and back leaves a probe from the future, which no dead watch may pass
+  # on.
   age_probe -30
   reply -0
   age_probe -28800
@@ -494,6 +499,23 @@ lease_decided_refused() {
   bash_call -0 "gh pr view 6"
 }
 
+# Daniel's zone: the hold's time is their wall time, and the UTC time with UTC after it when
+# zone.json is bad.
+@test "the offline hold names its time in Daniel's zone, read at each call, and in UTC marked when zone.json is bad" {
+  mkdir -p "$state"
+  echo '{"since": "2026-10-22T13:05:00Z", "posted": true}' >"$state/offline"
+  printf '{"zone": "Pacific/Kiritimati"}\n' >"$TEAM_HOME/zone.json"
+  local hold="; the team is holding: commit locally, write handoff.md, report paused offline (a topic sends T<n> PAUSED offline), and wait."
+  bash_call -2 "git push"
+  assert_equal "$stderr" "Blocked: GitHub is unreachable (since 03:05)$hold"
+  printf '{"zone": "Asia/Kolkata"}\n' >"$TEAM_HOME/zone.json"
+  bash_call -2 "git push"
+  assert_equal "$stderr" "Blocked: GitHub is unreachable (since 18:35)$hold"
+  printf 'not json\n' >"$TEAM_HOME/zone.json"
+  bash_call -2 "git push"
+  assert_equal "$stderr" "Blocked: GitHub is unreachable (since 13:05 UTC)$hold"
+}
+
 @test "while the team holds offline, a worker's team-ci-wait is blocked with the hold, as gh is; otherwise it passes" {
   local command pr=https://github.com/me/shop/pull/6
   local waits=("team-ci-wait $pr" "/home/x/agent-team/bin/team-ci-wait $pr" "cd wt && team-ci-wait $pr"
@@ -734,7 +756,8 @@ lease_decided_refused() {
   done
 }
 
-# The hook on the assistant's Bash call <command>, with --assistant: assistant_call <status> <command>
+# The hook on the assistant's Bash call <command>, with --assistant: assistant_call <status>
+# <command>
 assistant_call() {
   guard_run "$1" --separate-stderr team guard fence --assistant <<<"$(jq -cn --arg c "$2" \
     '{hook_event_name: "PreToolUse", cwd: env.TEAM_HOME, tool_name: "Bash", tool_input: {command: $c}}')"
@@ -782,7 +805,8 @@ assistant_call() {
     assert_equal "$stderr" "Blocked: home-pc is fenced since 2026-10-22T14:00:00Z (holder seen laptop, epoch 2): a fenced machine posts nothing to Discord; the assistant on the holder answers #assistant."
   done
 
-  # A worker's and the coordinator's Bash are not the assistant's: its scripts are not theirs to gate.
+  # A worker's and the coordinator's Bash are not the assistant's: its scripts are not theirs to
+  # gate.
   rm "$state/fenced"
   bash_call -0 "team-current"
   coordinator_call -0 "team-assistant list"

@@ -34,11 +34,13 @@ named! {
         Merge = "merge",
         Plan = "plan",
         Restore = "restore",
+        Delegate = "delegate",
         Lift = "lift",
         Schedule = "schedule",
         Ops = "ops",
         LoadCheck = "load-check",
         Topic = "topic",
+        Optimize = "optimize",
         Assistant = "assistant",
         ProductionRead = "production-read",
         Reseed = "reseed",
@@ -66,13 +68,16 @@ impl ReadKind {
     #[must_use]
     pub fn word(self) -> WordKind {
         match self {
-            ReadKind::Answer | ReadKind::Topic | ReadKind::Assistant | ReadKind::Reseed => {
-                WordKind::RequestAnswer
-            }
+            ReadKind::Answer
+            | ReadKind::Topic
+            | ReadKind::Optimize
+            | ReadKind::Assistant
+            | ReadKind::Reseed => WordKind::RequestAnswer,
             ReadKind::ScriptYes => WordKind::ScriptYes,
             ReadKind::Merge => WordKind::MergeForHead,
             ReadKind::Plan => WordKind::PlanApproval,
             ReadKind::Restore => WordKind::DefaultRestore,
+            ReadKind::Delegate => WordKind::MergeDelegation,
             ReadKind::Lift => WordKind::HoldLift,
             ReadKind::Schedule => WordKind::Schedule,
             ReadKind::Ops | ReadKind::LoadCheck | ReadKind::ProductionRead => WordKind::OpsLink,
@@ -85,6 +90,7 @@ impl ReadKind {
             ReadKind::Ops => "an ops request",
             ReadKind::LoadCheck => "a load check's request",
             ReadKind::Topic => "a topic's request",
+            ReadKind::Optimize => "an optimize request",
             ReadKind::Assistant => "Daniel's word to the assistant",
             ReadKind::ProductionRead => "a production read's request",
             ReadKind::Reseed => "a reseed word",
@@ -93,6 +99,7 @@ impl ReadKind {
             | ReadKind::Merge
             | ReadKind::Plan
             | ReadKind::Restore
+            | ReadKind::Delegate
             | ReadKind::Lift
             | ReadKind::Schedule => self.word().name(),
         }
@@ -106,10 +113,18 @@ impl ReadKind {
             | ReadKind::Plan
             | ReadKind::Lift
             | ReadKind::Schedule => (TASK_OR_COORDINATOR, Named::Refused),
+            ReadKind::Delegate => (&[PlaceRule::Role(Role::Coordinator)], Named::Refused),
             ReadKind::Restore => (COORDINATOR_OR_LATEST, Named::Counts),
             ReadKind::Ops => (COORDINATOR_OR_LATEST, Named::Reads),
             ReadKind::LoadCheck => (&[PlaceRule::Role(Role::Coordinator)], Named::Reads),
             ReadKind::Topic | ReadKind::ProductionRead => (ASSISTANT, Named::Reads),
+            ReadKind::Optimize => (
+                &[
+                    PlaceRule::Role(Role::Assistant),
+                    PlaceRule::Role(Role::Coordinator),
+                ],
+                Named::Reads,
+            ),
             ReadKind::Assistant => (
                 &[
                     PlaceRule::Role(Role::Assistant),
@@ -139,11 +154,13 @@ impl ReadKind {
             | ReadKind::Merge
             | ReadKind::Plan
             | ReadKind::Restore
+            | ReadKind::Delegate
             | ReadKind::Lift
             | ReadKind::Schedule
             | ReadKind::Ops
             | ReadKind::LoadCheck
             | ReadKind::Topic
+            | ReadKind::Optimize
             | ReadKind::Assistant
             | ReadKind::ProductionRead => Vec::new(),
         };

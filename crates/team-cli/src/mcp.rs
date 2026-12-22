@@ -1,19 +1,17 @@
 use std::hash::{BuildHasher, Hasher};
 use std::io::{BufRead, Write};
-use std::path::PathBuf;
 use std::time::{Duration, SystemTime};
 
 use serde_json::{Value, json};
 use team_api::client::{Client, ClientError, REPORT_WAIT};
 use team_api::report_tool::tool_schema;
-use team_model::error::{Class, Error, FileAction, PlatformReason};
+use team_model::error::{Class, Error};
 use team_model::ids::{TaskId, Ts};
 use team_model::report::{Body, Outcome, Report, Verdict, report_id};
 use team_platform::Platform;
 
 use crate::resend::{Clock, Resend, Sent, Sleeper};
-
-const PROTOCOL: &str = "2025-06-18";
+use crate::stdio_mcp::{self, text};
 
 const TOOL: &str = "report";
 
@@ -46,78 +44,36 @@ pub fn task_of(text: String) -> Result<Option<TaskId>, Error> {
 
 impl Server<'_> {
     pub fn serve(&mut self, input: &mut dyn BufRead, output: &mut dyn Write) -> Result<(), Error> {
-        let mut line = String::new();
-        loop {
-            line.clear();
-            let read = input
-                .read_line(&mut line)
-                .map_err(|error| stream_failed(FileAction::Read, "/dev/stdin", &error))?;
-            if read == 0 {
-                return Ok(());
-            }
-            if line.trim().is_empty() {
-                continue;
-            }
+        while let Some(line) = stdio_mcp::next_line(input)? {
             if let Some(answer) = self.answer(&line) {
-                writeln!(output, "{answer}")
-                    .and_then(|()| output.flush())
-                    .map_err(|error| stream_failed(FileAction::Append, "/dev/stdout", &error))?;
+                stdio_mcp::write_answer(output, &answer)?;
             }
         }
+        Ok(())
     }
 
     fn answer(&mut self, line: &str) -> Option<Value> {
-        let request: Value = match serde_json::from_str(line) {
+        let request = match stdio_mcp::parse(line) {
             Ok(request) => request,
-            Err(cause) => {
-                return Some(failure(
-                    &Value::Null,
-                    -32700,
-                    &format!("parse error: {cause}"),
-                ));
-            }
+            Err(refusal) => return Some(refusal),
         };
-        let id = request.get("id")?.clone();
-        let params = request.get("params").cloned().unwrap_or(Value::Null);
-        let result = match request.get("method").and_then(Value::as_str) {
-            Some("initialize") => json!({
-                "protocolVersion": params
-                    .get("protocolVersion")
-                    .and_then(Value::as_str)
-                    .unwrap_or(PROTOCOL),
-                "capabilities": {"tools": {}},
-                "serverInfo": {"name": "team", "version": env!("CARGO_PKG_VERSION")},
-            }),
+        let id = request.id?;
+        let params = request.params;
+        let result = match request.method.as_deref() {
+            Some("initialize") => stdio_mcp::initialize(&params, "team", None),
             Some("ping") => json!({}),
-            Some("tools/list") => json!({
-                "tools": [{
-                    "name": TOOL,
-                    "description": TOOL_DESCRIPTION,
-                    "inputSchema": tool_schema(),
-                }],
-            }),
+            Some("tools/list") => stdio_mcp::tools_list(json!({
+                "name": TOOL,
+                "description": TOOL_DESCRIPTION,
+                "inputSchema": tool_schema(),
+            })),
             Some("tools/call") => match params.get("name").and_then(Value::as_str) {
                 Some(TOOL) => self.call(params.get("arguments").cloned().unwrap_or(Value::Null)),
-                other => {
-                    return Some(failure(
-                        &id,
-                        -32602,
-                        &format!(
-                            "no tool {}: the one tool is {TOOL}",
-                            other.unwrap_or("named")
-                        ),
-                    ));
-                }
+                other => return Some(stdio_mcp::no_tool(&id, other, TOOL)),
             },
-            other => {
-                return Some(failure(
-                    &id,
-                    -32601,
-                    &format!("no method {}", other.unwrap_or("named")),
-                ));
-            }
+            other => return Some(stdio_mcp::no_method(&id, other)),
         };
-        Some(json!({"jsonrpc": "2.0", "id": id, "result": result}))
+        Some(stdio_mcp::result(&id, result))
     }
 
     fn call(&mut self, arguments: Value) -> Value {
@@ -211,14 +167,6 @@ fn said(verdict: &Verdict) -> Value {
     }
 }
 
-fn text(words: &str, error: bool) -> Value {
-    json!({"content": [{"type": "text", "text": words}], "isError": error})
-}
-
-fn failure(id: &Value, code: i64, message: &str) -> Value {
-    json!({"jsonrpc": "2.0", "id": id, "error": {"code": code, "message": message}})
-}
-
 fn random(now: SystemTime) -> u32 {
     let mut hasher = std::collections::hash_map::RandomState::new().build_hasher();
     hasher.write_u128(
@@ -230,20 +178,13 @@ fn random(now: SystemTime) -> u32 {
     u32::try_from(hasher.finish() & 0x00ff_ffff).unwrap_or(0)
 }
 
-fn stream_failed(action: FileAction, path: impl Into<PathBuf>, error: &std::io::Error) -> Error {
-    Error::from(PlatformReason::PathUnavailable {
-        action,
-        path: path.into(),
-        cause: error.to_string(),
-    })
-}
-
 #[cfg(test)]
 mod tests {
     use team_platform::fake::{FakePlatform, Operation};
 
     use super::*;
     use crate::resend::{SystemClock, ThreadSleeper};
+    use crate::stdio_mcp::PROTOCOL;
 
     fn exchange(platform: &FakePlatform, lines: &[Value]) -> Vec<Value> {
         let mut server = Server {

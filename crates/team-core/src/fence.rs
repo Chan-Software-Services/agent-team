@@ -4,14 +4,16 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use serde::de::DeserializeOwned;
 use team_model::error::{LeaseReason, Reason};
 use team_model::lease::{
-    FENCE, FenceInput, Fenced, LocalLease, OFFLINE, Offline, PROBE, RECORD, Reading, Time,
+    FENCE, FenceInput, Fenced, LocalLease, OFFLINE, Offline, PROBE, RECORD, Reading, State, Time,
 };
+use team_model::zone::Shown;
 use team_platform::{FileKind, Platform};
 
 #[must_use]
 pub fn lease_refusal(platform: &dyn Platform, does: &str) -> Option<Reason> {
     let directory = platform.state_dir();
     let now = now();
+    let zone = zone(platform);
     let stamped = |name: &str| -> Option<(Vec<u8>, Time)> {
         let path = directory.join(name);
         match platform.read(&path) {
@@ -35,7 +37,7 @@ pub fn lease_refusal(platform: &dyn Platform, does: &str) -> Option<Reason> {
         record: &record,
         probe: &probe,
         now,
-        utc_offset: utc_offset(),
+        zone: &zone,
     }
     .lease_refusal(does)
 }
@@ -83,6 +85,18 @@ pub fn holds_here(platform: &dyn Platform) -> Holds {
 }
 
 #[must_use]
+pub fn released_here(platform: &dyn Platform) -> bool {
+    let Ok(machine) = platform.machine() else {
+        return false;
+    };
+    matches!(
+        reading::<LocalLease>(platform, &platform.state_dir().join(RECORD)),
+        Reading::Read(lease)
+            if lease.state == State::Released && lease.holder.as_deref() == Some(machine.as_str())
+    )
+}
+
+#[must_use]
 pub fn held_or_unleased(platform: &dyn Platform) -> Holds {
     match reading::<LocalLease>(platform, &platform.state_dir().join(RECORD)) {
         Reading::Absent => match lease_refusal(platform, "") {
@@ -119,12 +133,22 @@ fn homeless(platform: &dyn Platform) -> Option<String> {
     }
 }
 
-pub fn utc_offset() -> i64 {
-    i64::from(
-        jiff::tz::TimeZone::system()
-            .to_offset(jiff::Timestamp::now())
-            .seconds(),
-    )
+#[must_use]
+pub fn zone(platform: &dyn Platform) -> Shown {
+    let read = |name: &str| -> Result<Option<String>, String> {
+        let path = platform
+            .team_home()
+            .map_err(|error| error.to_string())?
+            .join(name);
+        match platform.read(&path) {
+            Ok(Some(bytes)) => String::from_utf8(bytes)
+                .map(Some)
+                .map_err(|_| "it is not UTF-8".to_owned()),
+            Ok(None) => Ok(None),
+            Err(error) => Err(error.to_string()),
+        }
+    };
+    team_clock::zone::shown(&read)
 }
 
 fn now() -> Time {

@@ -4,6 +4,7 @@ mod ask;
 mod check;
 mod consult;
 mod conversation;
+mod day;
 mod fetch;
 mod findings;
 mod guard;
@@ -16,6 +17,7 @@ mod notice;
 mod owe;
 mod post;
 mod project;
+mod proof;
 mod queue;
 mod queue_list;
 mod queue_review;
@@ -26,9 +28,11 @@ mod status;
 mod uptake;
 mod uptime;
 mod word;
+mod zone;
 
 use std::ffi::OsString;
 use std::io::{self, Read, Write};
+use std::os::fd::AsFd;
 use std::path::PathBuf;
 use std::process::ExitCode;
 use std::sync::Arc;
@@ -37,7 +41,7 @@ use clap::{CommandFactory, FromArgMatches, Parser, Subcommand};
 use team_api::client::ClientError;
 use team_api::help;
 use team_api::wire::{DigestPost, PostInboxRequest, UptakeQuery, UptakeTool};
-use team_cli::{mcp, resend};
+use team_cli::{codegraph_mcp, mcp, resend};
 use team_model::error::{Error, FileAction, PlatformReason};
 use team_model::ids::TaskId;
 use team_model::lease::Role;
@@ -106,6 +110,49 @@ enum Group {
             help = "How long a report teamd does not answer is sent again under its id, in whole seconds from 1; 120 when not given"
         )]
         resend_for: u64,
+    },
+    #[command(
+        name = "codegraph-mcp",
+        about = "Serve a stand-in CodeGraph MCP server over stdio for one worktree",
+        after_long_help = "Reads MCP requests on stdin, one JSON-RPC message a line, and writes MCP answers on stdout, one whole line at a time.\nServes one tool, codegraph_explore (query, maxFiles, projectPath), which runs CodeGraph afresh for each call, since CodeGraph's own server holds a database connection a second server in the same worktree would fight over.\nA call runs --program's sync on the root (projectPath, a relative one taken from --worktree, else --worktree) when the root is --worktree or inside it, for at most --sync-seconds and at most the call's time left less 15 seconds, then its explore -p <root> [--max-files <n>] -- <query>, for at most --explore-seconds and at most the time left, at least 1 second; each step runs in --worktree with CODEGRAPH_TELEMETRY=0 and DO_NOT_TRACK=1 and no stdin, and a root outside --worktree is never synced.\nA call answers CodeGraph's explore text, cut at 200,000 bytes; a sync that fails or ends late puts a note before it, and an explore that fails, ends late or cannot be started is an error result that says to go on with grep and reads.\nCalls run one at a time, in the order they arrived; one that waited so long behind others that fewer than 5 seconds of its --call-seconds are left, after a wait of at least 1 second, answers an error asking for the call again, and runs nothing.\nA notifications/cancelled for a call drops it unanswered, queued or running, and stops its running step; the end of stdin stops the running step and ends the server with exit 0.\nA missing or blank query is an error result and runs nothing.\nRefuses, exiting 1 with one line on stderr and nothing on stdout: a --worktree or --program that is not an absolute path, and a --worktree that is not a directory.\nExits 2 for a malformed command line."
+    )]
+    CodegraphMcp {
+        #[arg(
+            long,
+            value_name = "DIR",
+            help = "The worktree CodeGraph is run in, an absolute path"
+        )]
+        worktree: PathBuf,
+        #[arg(
+            long,
+            value_name = "PATH",
+            help = "The codegraph program, an absolute path"
+        )]
+        program: PathBuf,
+        #[arg(
+            long = "call-seconds",
+            value_name = "SECONDS",
+            default_value_t = 110,
+            value_parser = clap::value_parser!(u64).range(1..),
+            help = "The time one call has from its arrival, in whole seconds from 1; 110 when not given"
+        )]
+        call_seconds: u64,
+        #[arg(
+            long = "sync-seconds",
+            value_name = "SECONDS",
+            default_value_t = 40,
+            value_parser = clap::value_parser!(u64).range(1..),
+            help = "The most a call's sync runs, in whole seconds from 1; 40 when not given"
+        )]
+        sync_seconds: u64,
+        #[arg(
+            long = "explore-seconds",
+            value_name = "SECONDS",
+            default_value_t = 60,
+            value_parser = clap::value_parser!(u64).range(1..),
+            help = "The most a call's explore runs, in whole seconds from 1; 60 when not given"
+        )]
+        explore_seconds: u64,
     },
     #[command(
         subcommand,
@@ -194,7 +241,7 @@ enum Group {
     Word(WordCommand),
     #[command(
         about = "Post a text through the door to a task's conversation, #coordinator, #assistant or an interview",
-        after_long_help = "Sends the post verb to teamd, which reads the text's file and each image once, into copies of its own, checks and scans those copies (the text with its trailing blank lines and spaces dropped, and the images' names, by bin/lib/content-scan --what team-post), claims the door-post effect, has door-discord post the copies and appends the settle, with the messages' ids, and each image's attachment-posted, in one batch.\nPrints each message's id, one per line, or \"retracted <id>\" for --retract.\nEach run sends a call id of its own, which teamd keys the claim by, so a send of the same call again gets the first one's answer and the door posts once; a --retract carries none.\nWhen teamd's answer is lost (the connection drops, teamd answers that it is stopping, or the command's own wait for the answer, 245 s for a post, passes with none), the command sends the post again under its call id after 1, 2, 4, 8 and 15 s, then every 15 s, for 60 s from the first loss, and prints what the answer says as if it came the first time; any other answer, and a --retract, are not sent again.\nA send begun within those 60 s waits out its own 245 s before the command gives up, so it can exit 1 well after 60 s from the first loss.\nA retry of a post whose end teamd did not record, as when teamd was killed during it, is refused with \"was sent once already and is not sent again\", and so is a retry of one the door refused, with the door's reason.\nRefuses, posting nothing: a text that is missing, blank, over 256 KiB, a link or no regular file, an image that is missing, empty, over 20 MiB, a link, no regular file, not a PNG, JPEG, WebP or GIF by its first bytes or named with a control character, images that together take over 100 MiB, an image to a channel, a task with no conversation logged, a machine that is fenced or lost the lease, and a text the content scan refuses.\nA work session's post, known by its process (one under a launch's Claude process is that launch's), goes only to its own task's interview conversation, a planner's question or a topic session's message, or retracts one of its images there; teamd refuses a file of it with a second hard link, runs bin/lib/post-checks' place and address rules on it before the scan, and refuses any other: \"a <role> posts only to its own task's interview conversation\".\nExits 1 refused, or when 60 s pass with the answer still lost (\"teamd has not answered the post in <n>s: <why>; it may have gone, so look there before you run the command again\"), 2 a malformed command line, 75 when the first connection to teamd fails, sending nothing, or door-discord does not answer (door-discord down: \"door-discord is not connected: <what> was not done; nothing is logged\", and only the post's failed settle is logged)."
+        after_long_help = "Sends the post verb to teamd, which reads the text's file and each image once, into copies of its own, checks and scans those copies (the text with its trailing blank lines and spaces dropped, and the images' names, by bin/lib/content-scan --what team-post), claims the door-post effect, has door-discord post the copies and appends the settle, with the messages' ids, and each image's attachment-posted, in one batch.\nPrints each message's id, one per line, or \"retracted <id>\" for --retract.\nEach run sends a call id of its own, which teamd keys the claim by, so a send of the same call again gets the first one's answer and the door posts once; a --retract and a --release carry none.\nWhen teamd's answer is lost (the connection drops, teamd answers that it is stopping, or the command's own wait for the answer, 245 s for a post, passes with none), the command sends the post again under its call id after 1, 2, 4, 8 and 15 s, then every 15 s, for 60 s from the first loss, and prints what the answer says as if it came the first time; any other answer, a --retract and a --release are not sent again.\nA send begun within those 60 s waits out its own 245 s before the command gives up, so it can exit 1 well after 60 s from the first loss.\nA retry of a post whose end teamd did not record, as when teamd was killed during it, is refused with \"was sent once already and is not sent again\", and so is a retry of one the door refused, with the door's reason.\nRefuses, posting nothing: a text that is missing, blank, over 256 KiB, a link or no regular file, an image that is missing, empty, over 20 MiB, a link, no regular file, not a PNG, JPEG, WebP or GIF by its first bytes or named with a control character, images that together take over 100 MiB, an image to a channel, a task with no conversation logged, a machine that is fenced or lost the lease, and a text the content scan refuses.\nA work session's post, known by its process (one under a launch's Claude process is that launch's), goes only to its own task's interview conversation, a planner's question or a topic session's message, or retracts one of its images there; teamd refuses a file of it with a second hard link, runs bin/lib/post-checks' place and address rules on it before the scan, and refuses any other: \"a <role> posts only to its own task's interview conversation\".\n--assistant --release [--thread <id>] posts a release line, the text in --file, in #assistant or in the thread of that Discord id, and is the one post that logs nothing: the ledger takes no line once this machine has released the lease, so teamd claims no effect, appends no settle and keeps no call id, and the command is never sent again. teamd refuses it unless this machine's record says it released the lease and the fence finds no other machine holding it or ahead of it, and refuses a work session, a task, an image, a retraction and a thread that is no Discord id; the text is scanned (bin/lib/content-scan --what team-post) and door-discord is the only way out. Prints the message's id.\nExits 1 refused, or when 60 s pass with the answer still lost (\"teamd has not answered the post in <n>s: <why>; it may have gone, so look there before you run the command again\"), 2 a malformed command line, 75 when the first connection to teamd fails, sending nothing, or door-discord does not answer (door-discord down: \"door-discord is not connected: <what> was not done; nothing is logged\", and only the post's failed settle is logged)."
     )]
     Post {
         #[arg(
@@ -230,6 +277,19 @@ enum Group {
             help = "Delete a message the ledger records as carrying images in the task's interview conversation, and log attachment-retracted"
         )]
         retract: Option<String>,
+        #[arg(
+            long,
+            value_name = "THREAD",
+            help = "With --release, the thread, by its Discord id, the release line goes to"
+        )]
+        thread: Option<String>,
+        #[arg(
+            long,
+            requires = "assistant",
+            conflicts_with_all = ["coordinator", "task", "interview", "attach", "retract"],
+            help = "Post a release line to #assistant, which the machine whose lease record says it released the lease posts, and logs nothing"
+        )]
+        release: bool,
     },
     #[command(
         subcommand,
@@ -238,7 +298,7 @@ enum Group {
     Conversation(ConversationCommand),
     #[command(
         about = "Print the inbox, what waits on Daniel, as teamd numbers it",
-        after_long_help = "Reads teamd's list_inbox answer: the items waiting on Daniel, numbered and in rank order, with the owes, the withdrawals and the ranking line; teamd runs bin/lib/inbox-rules first when an append of a kind it reads came since its last run, and writes waiting.md in the team home from the answer after each change. On a machine that does not hold the lease, or cannot read who does, teamd logs no number and no close and leaves waiting.md as it is.\nPrints \"wrote waiting.md: <n> items\", or \"waiting.md is not written, since <why>: <n> items\", <why> being \"this machine does not hold the lease\", that who holds it could not be read, or \"it could not be written: <error>\", or with --lines the list as #coordinator shows it, with --json the answer as one JSON object, with --item <n> the name of item n (\"ask T<n> <id>\", \"pr T<n> <url>\", \"walk T<n>[ <thread>]\", \"interview T<n> <thread>\" for an interview or a topic, or \"note <T<n>|team> <id>[ assistant]\" for an ask moved from the current lists).\nWhen the rules last failed or passed 60 seconds it says on stderr \"the derived items are as of <time>: <why>\", but not with --json, whose answer holds both, or --item.\n--adopt numbers once from a waiting.json left in the team home, logging an item-numbered for each of its items still listed and an inbox-posted for its post, deletes the file and prints what it numbered; with no file it does nothing.\n--post posts the list in #coordinator as new messages at the bottom, each at most 2000 characters cut only between lines, with no mention and flags 4 so no link shows a preview: the list's lines, the resources line from bin/team-level status --stored --json naming each open task stowed and waiting to resume, the health line from bin/team-timers health --json on a named machine, then the foot (\"-# Answer by number, as \\\"1 yes, 2 no\\\"; posted <t:<now>:R>\" when anything waits, else \"-# Posted <t:<now>:R>\"). --post --assistant --head <file> --tail <file> posts the digest's form in #assistant instead: the head's text, the list with each item's \" - unblocks <n> (...)\" dropped (with --unblocks, only \" - unblocks 0\") and, when anything waits, the line saying where an answer counts, then the tail's text, a blank line between each two that are not empty, with no resources, health or foot line. teamd scans the whole post once (bin/lib/content-scan --what team-inbox) before the first message, claims door-post, posts each message through door-discord, and logs the settle and an inbox-posted of the messages that went and the items their lines showed, whose numbers no new item takes from the listing on until the next post; then it prints \"wrote waiting.md: <n> items\" and \"posted <link>\" for each message (its https://discord.com/channels/... link in the guild ~/.local/state/agent-team/inbox.json keeps for #coordinator, else \"message <id> in #coordinator\" or \"#assistant\"), and pushes the ledger as team ask does. A line that is left out or unknown says why on stderr (\"team inbox: leaves out the resources line, since team-level status failed: <why>\", \"team inbox: shows the health as unknown, ...\"). A post is refused from a work session, on a fenced machine or one that lost the lease, a head or tail it cannot read, a scan that refuses, and a door that cannot post (exit 75 when it is not connected, rate-limited or Discord fails with a 5xx); a message that fails after others went logs those that went.\nRefuses --item <n> no item holds, saying what the list holds, or what the last post showed as n, --item <n> whose latest post showed another item as n, a plain team inbox while bin/lib/inbox-rules has not answered since teamd started (\"waiting.md is not written: <why>\"), an adopt from a work session, and one on a machine that does not hold the lease or cannot read who does.\nExits 1 refused, 2 a malformed command line, 75 when teamd does not answer."
+        after_long_help = "Reads teamd's list_inbox answer: the items waiting on Daniel, numbered and in rank order, with the owes, the withdrawals and the ranking line; teamd runs bin/lib/inbox-rules first when an append of a kind it reads came since its last run, and writes waiting.md in the team home from the answer after each change. On a machine that does not hold the lease, or cannot read who does, teamd logs no number and no close and leaves waiting.md as it is.\nPrints \"wrote waiting.md: <n> items\", or \"waiting.md is not written, since <why>: <n> items\", <why> being \"this machine does not hold the lease\", that who holds it could not be read, or \"it could not be written: <error>\", or with --lines the list as #coordinator shows it, with --json the answer as one JSON object, with --item <n> the name of item n (\"ask T<n> <id>\", \"pr T<n> <url>[ at <head7>]\", \"walk T<n>[ <thread>]\", \"interview T<n> <thread>\" for an interview or a topic, or \"note <T<n>|team> <id>[ assistant]\" for an ask moved from the current lists).\nWhen the rules last failed or passed 60 seconds it says on stderr \"the derived items are as of <time>: <why>\", but not with --json, whose answer holds both, or --item.\n--adopt numbers once from a waiting.json left in the team home, logging an item-numbered for each of its items still listed and an inbox-posted for its post, deletes the file and prints what it numbered; with no file it does nothing.\n--post posts the list in #coordinator as new messages at the bottom, each at most 2000 characters cut only between lines, with no mention and flags 4 so no link shows a preview: the list's lines, the resources line from bin/team-level status --stored --json naming each open task stowed and waiting to resume, the health line from bin/team-timers health --json on a named machine, then the foot (\"-# Answer by number, as \\\"1 yes, 2 no\\\"; posted <t:<now>:R>\" when anything waits, else \"-# Posted <t:<now>:R>\"). --post --assistant --head <file> --tail <file> posts the digest's form in #assistant instead: the head's text, the list with each item's \" - unblocks <n> (...)\" dropped (with --unblocks, only \" - unblocks 0\") and, when anything waits, the line saying where an answer counts, then the tail's text, a blank line between each two that are not empty, with no resources, health or foot line. teamd scans the whole post once (bin/lib/content-scan --what team-inbox) before the first message, claims door-post, posts each message through door-discord, and logs the settle and an inbox-posted of the messages that went and the items their lines showed, whose numbers no new item takes from the listing on until the next post; then it prints \"wrote waiting.md: <n> items\" and \"posted <link>\" for each message (its https://discord.com/channels/... link in the guild ~/.local/state/agent-team/inbox.json keeps for #coordinator, else \"message <id> in #coordinator\" or \"#assistant\"), and pushes the ledger as team ask does. A line that is left out or unknown says why on stderr (\"team inbox: leaves out the resources line, since team-level status failed: <why>\", \"team inbox: shows the health as unknown, ...\"). A post is refused from a work session, on a fenced machine or one that lost the lease, a head or tail it cannot read, a scan that refuses, and a door that cannot post (exit 75 when it is not connected, rate-limited or Discord fails with a 5xx); a message that fails after others went logs those that went.\nRefuses --item <n> no item holds, saying what the list holds, or what the last post showed as n, --item <n> whose latest post showed another item as n, a plain team inbox while bin/lib/inbox-rules has not answered since teamd started (\"waiting.md is not written: <why>\"), an adopt from a work session, and one on a machine that does not hold the lease or cannot read who does.\nExits 1 refused, 2 a malformed command line, 75 when teamd does not answer."
     )]
     Inbox {
         #[arg(long, conflicts_with_all = ["item", "json", "adopt", "post"], help = "Print the list as #coordinator shows it")]
@@ -328,6 +388,11 @@ enum Group {
     Consult(consult::Command),
     #[command(
         subcommand,
+        about = "Check a proof doc and its audit, and write the audit's packet"
+    )]
+    Proof(proof::Command),
+    #[command(
+        subcommand,
         about = "Propose, approve and drop the memories a task's sessions wrote"
     )]
     Memory(memory::Command),
@@ -379,6 +444,34 @@ enum Group {
         words: Vec<OsString>,
     },
     #[command(
+        about = "Show or set Daniel's zone, the one time zone every time shown to Daniel is in: zone.json in the team home.",
+        after_long_help = zone::HELP
+    )]
+    Zone {
+        #[arg(
+            value_name = "ARGUMENTS",
+            num_args = 0..,
+            allow_hyphen_values = true,
+            trailing_var_arg = true,
+            help = "[--name | --json] or set <zone> [--machine <name>] [--from <message id>]"
+        )]
+        words: Vec<OsString>,
+    },
+    #[command(
+        about = "Show or change Daniel's day list, the to-dos: add, done, keep, drop, date; roll --dry-run shows what the roll-over would do.",
+        after_long_help = day::HELP
+    )]
+    Day {
+        #[arg(
+            value_name = "ARGUMENTS",
+            num_args = 0..,
+            allow_hyphen_values = true,
+            trailing_var_arg = true,
+            help = "[--json], add <text>, done|keep|drop <n>, date <n> <YYYY-MM-DD>, or roll --dry-run [--at <UTC time>] [--home <team home>]"
+        )]
+        words: Vec<OsString>,
+    },
+    #[command(
         name = "fetch-inside",
         hide = true,
         about = "Run one program inside the fetcher's sandbox; not for use by hand",
@@ -408,7 +501,7 @@ enum UptimeCommand {
 enum RenderCommand {
     #[command(
         about = "Print the launch's built-in MCP servers in Claude Code's format",
-        after_long_help = "Reads whether --worktree holds .codegraph/codegraph.db as a regular file and where PATH finds codegraph; it needs no team home and no teamd, and runs nothing.\nPrints one JSON object and a newline: mcpServers holds team, the team's messaging server run as --launcher mcp, for every role but topic, and codegraph, CodeGraph's read-only MCP server at codegraph's absolute path, always loaded and with telemetry off, for a planner, builder or reviewer whose worktree is indexed when codegraph is found.\nRefuses, exiting 1 with one line on stderr, an unknown role, a relative --worktree or --launcher, and a worktree that is not a directory."
+        after_long_help = "Reads whether --worktree holds .codegraph/codegraph.db as a regular file and where PATH finds codegraph; it needs no team home and no teamd, and runs nothing.\nPrints one JSON object and a newline: mcpServers holds team, the team's messaging server run as --launcher mcp, for every role but topic, and codegraph, the team's stand-in for CodeGraph's read-only MCP server, run as --launcher codegraph-mcp with --worktree and codegraph's absolute path as --program, which runs CodeGraph for each call, a sync and then an explore, and keeps no CodeGraph process between calls, always loaded and with telemetry off, for a planner, builder or reviewer whose worktree is indexed when codegraph is found.\nRefuses, exiting 1 with one line on stderr, an unknown role, a relative --worktree or --launcher, and a worktree that is not a directory."
     )]
     Mcp {
         #[arg(
@@ -440,7 +533,7 @@ enum RenderCommand {
 enum WordCommand {
     #[command(
         about = "Read a message back through the door and verify it as Daniel's word",
-        after_long_help = "Sends the read_word verb to teamd, which reads the message back through the door (door-discord's read-source) and runs the verifier for --kind, whose table in team_model::verify lists the places each kind counts in: answer, script-yes, merge, plan, restore, lift, schedule, ops, load-check, topic, assistant, production-read or reseed.\nWith --task, the task's conversations are its places; each --place, a channel id or a name ending in one (\"#coordinator 1562...\"), is where the door reads, refused for a kind that counts in its own places alone.\n--since takes a UTC time or a message id, and a word sent before it is refused.\nThe message must be Daniel's, never edited, and in a place its kind counts in.\nWrites nothing but stdout: one JSON line, {place, channel, who, message: {id, content, created}}.\nRefuses a work session (\"a <role> session reads no word of Daniel's\").\nExits 1 refused, 2 a malformed command line, 75 when teamd or the door cannot read it."
+        after_long_help = "Sends the read_word verb to teamd, which reads the message back through the door (door-discord's read-source) and runs the verifier for --kind, whose table in team_model::verify lists the places each kind counts in: answer, script-yes, merge, plan, restore, lift, schedule, ops, load-check, topic, optimize, assistant, production-read or reseed.\nWith --task, the task's conversations are its places; each --place, a channel id or a name ending in one (\"#coordinator 1562...\"), is where the door reads, refused for a kind that counts in its own places alone.\n--since takes a UTC time or a message id, and a word sent before it is refused.\nThe message must be Daniel's, never edited, and in a place its kind counts in.\nWrites nothing but stdout: one JSON line, {place, channel, who, message: {id, content, created}}.\nRefuses a work session (\"a <role> session reads no word of Daniel's\").\nExits 1 refused, 2 a malformed command line, 75 when teamd or the door cannot read it."
     )]
     Read {
         #[arg(value_name = "MESSAGE", help = "The message's id")]
@@ -460,7 +553,7 @@ enum WordCommand {
     },
     #[command(
         about = "Log a granting word of Daniel's after reading it back and verifying it",
-        after_long_help = "bin/team-log's way to log a granting word: merge-approved, Daniel's plan-approved, merge-default-restored, resumed with a message, retro-schedule or architecture-schedule.\nSends the log_word verb to teamd, which reads the line's message back through the door, verifies it with the kind's places and its bound (a merge-approved's message sent no earlier than the event that first logged its head, a plan-approved's than its ask), and appends the line under writer teamd with its act_key, the word's id and a digest of the line less its ts.\nA word already logged, under the same act_key, is answered as the first time was, with no read and nothing logged, across a restart of teamd too; one voided since is refused as void.\nThen runs bin/lib/ledger-push when teamd's answer says push.\nRefuses, logging nothing: any other line, a line that holds act_key, a word the verifier refuses, a machine that is fenced or lost the lease, and a work session.\nExits 1 refused, 2 a malformed command line, 75 when teamd or the door cannot read it."
+        after_long_help = "bin/team-log's way to log a granting word: merge-approved, Daniel's plan-approved, merge-default-restored, merge-delegated, resumed with a message, retro-schedule or architecture-schedule.\nSends the log_word verb to teamd, which reads the line's message back through the door, verifies it with the kind's places and its bound (a merge-approved's message sent no earlier than the event that first logged its head, a plan-approved's than its ask), and appends the line under writer teamd with its act_key, the word's id and a digest of the line less its ts.\nA word already logged, under the same act_key, is answered as the first time was, with no read and nothing logged, across a restart of teamd too; one voided since is refused as void.\nThen runs bin/lib/ledger-push when teamd's answer says push.\nRefuses, logging nothing: any other line, a line that holds act_key, a word the verifier refuses, a machine that is fenced or lost the lease, and a work session.\nExits 1 refused, 2 a malformed command line, 75 when teamd or the door cannot read it."
     )]
     Log {
         #[arg(value_name = "LINE", help = "The word's ledger line, as JSON")]
@@ -852,6 +945,18 @@ fn parse(arguments: &[OsString], stderr: &mut dyn Write) -> Result<Command, u8> 
 
 impl Command {
     fn checked(self) -> Result<Self, clap::Error> {
+        if let Group::Post {
+            thread: Some(_),
+            release: false,
+            ..
+        } = &self.group
+        {
+            return Err(usage_of(
+                "post",
+                clap::error::ErrorKind::MissingRequiredArgument,
+                "--thread is for a release line: it needs --assistant --release",
+            ));
+        }
         if let Group::Answer { words, item, .. } = &self.group {
             let wanted = if item.is_some() { 1 } else { 3 };
             if words.len() != wanted {
@@ -881,10 +986,14 @@ impl Command {
 type WordCheck = fn(&str) -> Result<String, String>;
 
 fn answer_usage(kind: clap::error::ErrorKind, message: &str) -> clap::Error {
+    usage_of("answer", kind, message)
+}
+
+fn usage_of(command: &str, kind: clap::error::ErrorKind, message: &str) -> clap::Error {
     let mut team = cli();
     team.build();
-    match team.find_subcommand_mut("answer") {
-        Some(answer) => answer.error(kind, message),
+    match team.find_subcommand_mut(command) {
+        Some(found) => found.error(kind, message),
         None => team.error(kind, message),
     }
 }
@@ -976,6 +1085,35 @@ fn run(
             };
             let text = uptake::run(platform(os)?.as_ref(), &query, json)?;
             write_out(out, &text)
+        }
+        Group::CodegraphMcp {
+            worktree,
+            program,
+            call_seconds,
+            sync_seconds,
+            explore_seconds,
+        } => {
+            let settings = codegraph_mcp::Settings::checked(
+                worktree,
+                program,
+                std::time::Duration::from_secs(call_seconds),
+                std::time::Duration::from_secs(sync_seconds),
+                std::time::Duration::from_secs(explore_seconds),
+            )?;
+            let platform = shared_platform(os)?;
+            let own_stdout_for_the_worker_thread = io::stdout()
+                .as_fd()
+                .try_clone_to_owned()
+                .map(std::fs::File::from)
+                .map_err(|error| output_failed(&error))?;
+            codegraph_mcp::serve(
+                platform.as_ref(),
+                &settings,
+                &mut io::BufReader::new(stdin),
+                own_stdout_for_the_worker_thread,
+            )
+            .map(|()| 0)
+            .map_err(ClientError::from)
         }
         Group::Mcp {
             task,
@@ -1080,6 +1218,8 @@ fn run(
             file,
             attach,
             retract,
+            thread,
+            release,
         } => {
             let platform = platform(os)?;
             let text = post::run(
@@ -1097,6 +1237,8 @@ fn run(
                     file,
                     attach,
                     retract,
+                    thread,
+                    release,
                 },
             )?;
             write_out(out, &text)
@@ -1244,10 +1386,15 @@ fn run(
             let text = consult::run(platform.as_ref(), command)?;
             write_out(out, &text)
         }
+        Group::Proof(command) => {
+            let platform = platform(os)?;
+            let (text, code) = proof::run(platform.as_ref(), command)?;
+            write_out(out, &text).map(|written| written.max(code))
+        }
         Group::Memory(command) => {
             let platform = platform(os)?;
-            let text = memory::run(platform.as_ref(), command, out.stderr)?;
-            write_out(out, &text)
+            let (text, code) = memory::run(platform.as_ref(), command, out.stderr)?;
+            write_out(out, &text).map(|written| written.max(code))
         }
         Group::Guard(guard) => Ok(guard::fence(
             guard.role(),
@@ -1286,6 +1433,18 @@ fn run(
         }
         Group::Project { words } => Ok(project::run(&env.project, || platform(os), &words, out)),
         Group::Models { words } => Ok(models::run(&env.models, || platform(os), &words, out)),
+        Group::Zone { words } => Ok(zone::run(
+            || platform(os),
+            &team_clock::SystemClock,
+            &words,
+            out,
+        )),
+        Group::Day { words } => Ok(day::run(
+            || platform(os),
+            &team_clock::SystemClock,
+            &words,
+            out,
+        )),
         Group::Check { words } => Ok(check::run(&env.check, || shared_platform(os), &words, out)),
         Group::Fetch(asked) => Ok(fetch::run(platform(os)?.as_ref(), &env.fetch, &asked, out)?),
         Group::FetchInside { program } => Ok(fetch::inside(program)?),
@@ -1439,6 +1598,7 @@ mod tests {
                 &["team", "uptake"],
                 &["team", "uptake", "codegraph"],
                 &["team", "mcp"],
+                &["team", "codegraph-mcp"],
                 &["team", "guard"],
                 &["team", "guard", "fence"],
                 &["team", "hook"],
@@ -1488,16 +1648,23 @@ mod tests {
                 &["team", "consult", "list"],
                 &["team", "consult", "show"],
                 &["team", "consult", "check"],
+                &["team", "proof"],
+                &["team", "proof", "check"],
+                &["team", "proof", "packet"],
                 &["team", "memory"],
                 &["team", "memory", "collect"],
                 &["team", "memory", "list"],
                 &["team", "memory", "approve"],
                 &["team", "memory", "drop"],
+                &["team", "memory", "regroup"],
+                &["team", "memory", "check"],
                 &["team", "memory", "ticket"],
                 &["team", "fetch"],
                 &["team", "project"],
                 &["team", "check"],
                 &["team", "models"],
+                &["team", "zone"],
+                &["team", "day"],
             ]
             .map(|path| path
                 .iter()
@@ -1646,6 +1813,71 @@ mod tests {
             let code = parse(&words(line), &mut stderr).expect_err("malformed");
             assert_eq!(code, 2, "{line:?}");
             assert!(!stderr.is_empty(), "{line:?}");
+        }
+    }
+
+    #[test]
+    fn codegraph_mcp_takes_its_seconds_whole_from_1_with_110_40_60_when_not_given() {
+        let base = [
+            "team",
+            "codegraph-mcp",
+            "--worktree",
+            "/w",
+            "--program",
+            "/p",
+        ];
+        let command = parse(&words(&base), &mut Vec::new()).expect("parses");
+        assert!(
+            matches!(
+                command.group,
+                Group::CodegraphMcp {
+                    call_seconds: 110,
+                    sync_seconds: 40,
+                    explore_seconds: 60,
+                    ..
+                }
+            ),
+            "{command:?}"
+        );
+        let mut line = base.to_vec();
+        line.extend([
+            "--call-seconds",
+            "7",
+            "--sync-seconds",
+            "3",
+            "--explore-seconds",
+            "9",
+        ]);
+        let command = parse(&words(&line), &mut Vec::new()).expect("parses");
+        assert!(
+            matches!(
+                command.group,
+                Group::CodegraphMcp {
+                    call_seconds: 7,
+                    sync_seconds: 3,
+                    explore_seconds: 9,
+                    ..
+                }
+            ),
+            "{command:?}"
+        );
+        for option in ["--call-seconds", "--sync-seconds", "--explore-seconds"] {
+            for bad in ["0", "-1", "1.5", "soon"] {
+                let mut line = base.to_vec();
+                line.extend([option, bad]);
+                let mut stderr = Vec::new();
+                let code = parse(&words(&line), &mut stderr).expect_err("refused");
+                assert_eq!(code, 2, "{option} {bad}");
+            }
+        }
+        for level in ["--help", "--help=full"] {
+            let line = ["team", "codegraph-mcp", level].map(str::to_owned);
+            let (code, stdout, _) = helped(&line);
+            assert_eq!(code, Some(0));
+            assert!(
+                stdout.contains("--explore-seconds <SECONDS>"),
+                "{level}: {stdout}"
+            );
         }
     }
 
@@ -2078,10 +2310,23 @@ mod tests {
             "team consult check",
             "team consult check --for ask",
             "team consult check --for handoff research",
+            "team proof",
+            "team proof check",
+            "team proof check --task 7 --path docs/proofs/a.md --blob 0123456789abcdef0123456789abcdef01234567 --file p.md",
+            "team proof check --task T7 --path /docs/proofs/a.md --blob 0123456789abcdef0123456789abcdef01234567 --file p.md",
+            "team proof check --task T7 --path docs/proofs/a.md --blob 0123456789ABCDEF0123456789abcdef01234567 --file p.md",
+            "team proof check --task T7 --path docs/proofs/a.md --blob 0123456789abcdef --file p.md",
+            "team proof check --task T7 --path docs/proofs/a.md --blob 0123456789abcdef0123456789abcdef01234567",
+            "team proof packet --task T7 --path docs/proofs/a.md --blob 0123456789abcdef0123456789abcdef01234567 --file p.md",
+            "team proof packet --task T7 --path docs/proofs/a.md --blob 0123456789abcdef0123456789abcdef01234567 --file p.md --head abc",
             "team memory collect",
             "team memory collect team",
             "team memory approve",
             "team memory drop a-slug",
+            "team memory regroup",
+            "team memory regroup agent-team",
+            "team memory regroup agent-team --map m.tsv --print-map",
+            "team memory regroup agent-team --print-map --dry-run",
             "team memory ticket a-slug",
             "team memory collect T7 --file agent-team",
             "team memory collect T7 --file :m.md",
@@ -2140,6 +2385,62 @@ mod tests {
                 )
             );
             assert_eq!(error.exit_code(), 75);
+        }
+    }
+
+    #[test]
+    fn a_release_line_takes_only_assistant_and_a_thread_only_with_release() {
+        for line in [
+            &["team", "post", "T7", "--file", "q.md", "--thread", "7"][..],
+            &[
+                "team",
+                "post",
+                "--assistant",
+                "--file",
+                "q.md",
+                "--thread",
+                "7",
+            ],
+            &["team", "post", "--release", "--file", "q.md"],
+            &[
+                "team",
+                "post",
+                "--coordinator",
+                "--release",
+                "--file",
+                "q.md",
+            ],
+            &["team", "post", "T7", "--release", "--file", "q.md"],
+            &[
+                "team",
+                "post",
+                "--assistant",
+                "--release",
+                "--file",
+                "q.md",
+                "--attach",
+                "s.png",
+            ],
+        ] {
+            let mut stderr = Vec::new();
+            let refused =
+                parse(&words(line), &mut stderr).expect_err(&format!("{line:?} is refused"));
+            assert_eq!(refused, 2, "{line:?}");
+        }
+        for line in [
+            &["team", "post", "--assistant", "--release", "--file", "q.md"][..],
+            &[
+                "team",
+                "post",
+                "--assistant",
+                "--release",
+                "--thread",
+                "7",
+                "--file",
+                "q.md",
+            ],
+        ] {
+            assert!(parse(&words(line), &mut Vec::new()).is_ok(), "{line:?}");
         }
     }
 }

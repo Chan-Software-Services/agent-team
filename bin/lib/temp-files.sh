@@ -14,6 +14,10 @@
 #   team_tmp_add <path>...
 #                       has each path removed when the script exits too: a name built on one
 #                       team_mktemp made (<path>.error), or a file a command is about to write.
+#   team_tmp_keep <path>...
+#                       drops each path from the list, so neither the exit nor team_tmp_clean
+#                       removes it: a path a script hands to the process it execs, which takes it
+#                       on (team-merge's copy of the code checkout's bin/).
 #   team_tmp_rm <path>...
 #                       removes each path now, recursively: the end of a file a function made for
 #                       one call, in a script that runs on.
@@ -60,6 +64,13 @@ team_mktemp() {
 
 team_tmp_add() {
   (($# == 0)) || printf '%s\n' "$@" >>"$_team_tmp_list"
+}
+
+team_tmp_keep() {
+  local _tk_left
+  (($# > 0)) && [[ -f $_team_tmp_list ]] || return 0
+  _tk_left=$(grep -vxF -f <(printf '%s\n' "$@") "$_team_tmp_list") || true
+  printf '%s' "${_tk_left:+$_tk_left$'\n'}" >"$_team_tmp_list"
 }
 
 team_tmp_rm() {

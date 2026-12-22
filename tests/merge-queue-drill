@@ -25,9 +25,9 @@
 # a code_scanning rule; disabled while --setup pushes.
 #
 # The drill itself, in order:
-#   it reads dev's rules (gh api repos/<repo>/rules/branches/dev --paginate) and stops, with nothing opened
-#   or recorded, unless they hold a merge queue that merges with MERGE and require agent-review
-#   from the App bin/lib/review-app names;
+#   it reads dev's rules (gh api repos/<repo>/rules/branches/dev --paginate) and stops, with nothing
+#   opened or recorded, unless they hold a merge queue that merges with MERGE and require
+#   agent-review from the App bin/lib/review-app names;
 #   it clones dev and stops the same way when dev lacks .github/workflows/codeql.yml, or CodeQL's
 #   default setup reads configured (gh api repos/<repo>/code-scanning/default-setup), since it
 #   refuses the workflow's uploads and runs nothing on a trial commit; a default setup that cannot
@@ -386,7 +386,14 @@ done
 queue_branches() {
   git ls-remote "$remote" 'refs/heads/gh-readonly-queue/*' 2>/dev/null | tr '\t' ' ' >>"$sandbox/queue-branches" || true
 }
+# Each team-land ends by its own deadline, so one still running a minute past it hung: stop.
+landing_limit=$((${TEAM_LAND_DEADLINE_SECONDS:-1800} + 60))
+landing_from=$SECONDS
 while kill -0 "${pids[0]}" 2>/dev/null || kill -0 "${pids[1]}" 2>/dev/null; do
+  if ((SECONDS - landing_from > landing_limit)); then
+    kill "${pids[@]}" 2>/dev/null || true
+    stop "a team-land still ran $landing_limit seconds after it began, past its own deadline"
+  fi
   queue_branches
   sleep 3
 done
@@ -469,7 +476,8 @@ required_checks() {
   }
   [[ -z $why ]]
 }
-# all_reported <i>: every check dev's rules require reported on the trial commit, whatever its result.
+# all_reported <i>: every check dev's rules require reported on the trial commit, whatever its
+# result.
 all_reported() {
   trial_jq "$1" 'all($required[]; seen(.) != [])' | grep -qx true
 }

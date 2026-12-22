@@ -50,11 +50,24 @@ launched T7-reviewer c0000001"
     "$(jq -cnS --arg url "$url" --arg h "$sha" '{template: "reviewer", values: {checks: "1. team-next launches the reviewer.", head: $h, pr: $url,
       instruction_files: "`origin/main...\($h)` changes no instruction or session-settings file: no `CLAUDE.md`, `AGENTS.md` or `CLAUDE.local.md` at any depth, and no path under a `.claude/` directory.",
       dropped_tests: "`origin/main...\($h)` removes, skips and focuses no test it can read: no `@test` (bats), `it(` or `test(` (JavaScript and TypeScript), `def test_` (Python) or `func Test` (Go) is gone, and no skip or focus marker is added.",
-      dependencies: "`origin/main...\($h)` adds and changes no direct dependency in a `package.json`, `requirements*.in`, `requirements*.txt` or `go.mod`, lock files aside."}}')"
+      dependencies: "`origin/main...\($h)` adds and changes no direct dependency in a `package.json`, `requirements*.in`, `requirements*.txt` or `go.mod`, lock files aside.",
+      proofs: "`origin/main...\($h)` touches no code a proof under `docs/proofs/` covers, and edits or deletes no proof."}}')"
   grep -qF "review \`origin/main...$sha\`" "$TEAM_HOME/tasks/T7/brief-review.md"
   grep -qxF "1. team-next launches the reviewer." "$TEAM_HOME/tasks/T7/brief-review.md"
   assert_equal "$(bg_calls | jq -r 'last')" "Read your brief at $TEAM_HOME/tasks/T7/brief-review.md"
   assert_equal "$(bg_calls | wc -l)" 1
+}
+
+@test "the checks a reviewer's pass lists reach the review event, which team-merge reads" {
+  local checks='["bin/check --url=https://o.test/?a=1,2","tests/probe"]'
+  on_github 9 "$sha"
+  sends builder pr "url=$url"
+  run_bin -0 --separate-stderr team-next T7 --checks "$(checks)" --report "$id"
+  pr_on_github "$sha"
+  sends_verdict reviewer pass "$url" "checks=$checks"
+  run_bin -0 --separate-stderr team-next T7 --report "$id"
+  assert_equal "$(jq -c 'select(.event == "review") | {verdict, head, checks}' "$TEAM_HOME/ledger.jsonl")" \
+    "$(jq -cn --arg h "$sha" --argjson checks "$checks" '{verdict: "pass", head: $h, checks: $checks}')"
 }
 
 # The codegraph toolkit retired to a shim, but team-next carries a task's earlier launch toolkits
@@ -77,21 +90,6 @@ launched T7-reviewer c0000001"
   assert_equal "$(logged_from $((count + 1)) | jq -c 'select(.event == "launch") | {role, toolkits}')" \
     '{"role":"reviewer","toolkits":["codegraph"]}'
   assert_equal "$(bg_calls | jq -r 'index("--plugin-dir") as $i | .[$i + 1]')" "$REPO_ROOT/toolkits/codegraph"
-}
-
-# T874: the design toolkit is a builder's alone, so a hand-off to a reviewer does not carry it.
-@test "a reviewer hand-off leaves out the design toolkit the builder carried, saying so, and launches with the rest" {
-  local count
-  sed -i 's/^toolkits = \["browser"\]$/toolkits = ["browser", "design"]/' "$TEAM_HOME/projects.toml"
-  launched b0000002 brief '["browser","design"]'
-  on_github 9 "$sha"
-  sends builder pr "url=$url"
-  count=$(wc -l <"$TEAM_HOME/ledger.jsonl")
-  run_bin -0 --separate-stderr team-next T7 --checks "$(checks)" --report "$id"
-  assert_contains "$stderr" "leaves out toolkit design: toolkit 'design' is for the builder role only: Anthropic's frontend-design skill, for a builder of a new screen"
-  assert_contains "$output" "launched T7-reviewer c0000001"
-  assert_equal "$(logged_from $((count + 1)) | jq -c 'select(.event == "launch") | {role, toolkits}')" '{"role":"reviewer","toolkits":["browser"]}'
-  assert_equal "$(bg_calls | jq -c '[.[] | select(startswith("/") and test("/toolkits/")) | split("/")[-1]]')" '["browser"]'
 }
 
 @test "one builder's PR of tickets it built with no DONE <NN> logs a ticket-done of each, carried by the PR, before the pr" {
@@ -221,7 +219,8 @@ launched T7-reviewer c0000001"
   assert_equal "$(record review-2 | jq -c '{template, pr: .values.pr, head: .values.head, checks: .values.checks}')" \
     "$(jq -cn --arg url "$url2" --arg h "$head2" '{template: "reviewer", pr: $url, head: $h, checks: "1. team-next launches the reviewer."}')"
 
-  # Phase 2's review is the latest since the merge: its next PR is a rereview, and takes no --checks.
+  # Phase 2's review is the latest since the merge: its next PR is a rereview, and takes no
+  # --checks.
   review_logged findings "$head2" '[1]' '{"blocking": 1}'
   fix=$(commit phase2-fix.txt "fix: finding 1")
   on_github 10 "$fix"
@@ -375,7 +374,8 @@ launched T7-reviewer c0000001"
 @test "a direct-PR Disclosure task's DONE review-ready launches the review of the local head before any push; with no Disclosure it is refused" {
   local head
   head=$(commit two.txt "feat: ticket 02")
-  # The plan's Disclosure section is a comment only, as the template leaves it: not a Disclosure task.
+  # The plan's Disclosure section is a comment only, as the template leaves it: not a Disclosure
+  # task.
   printf '%s\n' "" "## Disclosure" "" "<!-- Only for a security change; delete otherwise. -->" >>"$TEAM_HOME/tasks/T7/plan.md"
   sends builder review-ready "sha=$head"
   run_bin -1 --separate-stderr team-next T7 --checks "$(checks)" --report "$id"
@@ -537,8 +537,8 @@ launched T7-reviewer c0000001"
   grep -E '^\| `pr` \| `team-next` \| It starts the review \(step 5\)' "$manual"
 }
 
-# github_with_old_pr <old state> [<close exit>]: on_github's PRs, PR 9 as GitHub has it in <old state>, and closing it exits
-# <close exit> (0 by default).
+# github_with_old_pr <old state> [<close exit>]: on_github's PRs, PR 9 as GitHub has it in <old
+# state>, and closing it exits <close exit> (0 by default).
 github_with_old_pr() {
   echo "$1" >"$STUB_FIXTURES/state-9"
   echo "${2:-0}" >"$STUB_FIXTURES/close-exit"
@@ -558,7 +558,8 @@ cat "$STUB_FIXTURES/github-$3"
 SH
 }
 
-# replaced_task: T7's PR 9 is logged, unreviewed, and the coordinator has logged its work moved to a new branch replacing it.
+# replaced_task: T7's PR 9 is logged, unreviewed, and the coordinator has logged its work moved to a
+# new branch replacing it.
 replaced_task() {
   local old
   old=$(commit old.txt "feat: the old PR's head")

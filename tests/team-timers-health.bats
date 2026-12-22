@@ -1,9 +1,9 @@
 #!/usr/bin/env bats
 # team-timers' health: the record every heartbeat run writes (health.json) and the view
 # `team-timers health [--json]` makes of it, the lease record and now (bin/lib/health.jq). The
-# heartbeat suite's setup: home-pc holds the lease on a bare origin, the stub claude lists one
-# live session, the coordinator, and the service managers are fakes. Time is stepped by dating the record's and the
-# lease record's times and by the thresholds' seams, never by sleeping.
+# heartbeat suite's setup: home-pc holds the lease on a bare origin, the stub claude lists one live
+# session, the coordinator, and the service managers are fakes. Time is stepped by dating the
+# record's and the lease record's times and by the thresholds' seams, never by sleeping.
 
 load helpers/common
 load helpers/inbox
@@ -1286,6 +1286,51 @@ SH
   assert_equal "$(coordinator_lines | wc -l)" 3
 }
 
+# Daniel's zone: the times in a post are their wall time, and " UTC" follows each when zone.json is
+# bad.
+@test "an alert's time is the wall time in Daniel's zone, and the UTC time with UTC after it when zone.json is bad" {
+  printf '{"zone": "Pacific/Kiritimati"}\n' >"$TEAM_HOME/zone.json"
+  run_bin -0 team-timers run
+  no_coordinator
+  run_bin -0 team-timers run
+  run_bin -0 team-timers run
+  local since
+  since=$(jq -r '.coordinator.since' "$record")
+  jq -e --arg text "No coordinator session is live on home-pc since $(TZ=Pacific/Kiritimati date -d "$since" +%H:%M): workers' reports and your messages go unread until one runs. Start it with claude-coordinator." \
+    '.content == $text' <<<"$(alerts_shown)"
+  # The line's own time is Daniel's too: the zone's, never the machine's UTC.
+  [[ $(TZ=Pacific/Kiritimati date -d "$since" +%H:%M) != "$(clock "$since")" ]]
+
+  # A bad zone.json: the UTC time, marked.
+  printf 'not json\n' >"$TEAM_HOME/zone.json"
+  stub_reply claude "$COORDINATOR"
+  run_bin -0 team-timers run
+  no_coordinator
+  run_bin -0 team-timers run
+  run_bin -0 team-timers run
+  since=$(jq -r '.coordinator.since' "$record")
+  jq -e --arg text "No coordinator session is live on home-pc since $(TZ=UTC date -d "$since" +%H:%M) UTC: workers' reports and your messages go unread until one runs. Start it with claude-coordinator." \
+    '.content == $text' <<<"$(alerts_shown)"
+}
+
+# Daniel's zone: an edit that resolves an alert ends with the wall time in Daniel's zone, whichever
+# the machine's.
+@test "an alert's resolved edit ends with Resolved at, the wall time in Daniel's zone" {
+  printf '{"zone": "Pacific/Kiritimati"}\n' >"$TEAM_HOME/zone.json"
+  run_bin -0 team-timers run
+  no_coordinator
+  run_bin -0 team-timers run
+  run_bin -0 team-timers run
+  stub_reply claude "$COORDINATOR"
+  local before after text
+  before=$(TZ=Pacific/Kiritimati date +%H:%M)
+  run_bin -0 team-timers run
+  after=$(TZ=Pacific/Kiritimati date +%H:%M)
+  text=$(jq -r .content <<<"$(alerts_shown)")
+  [[ $text == *$'\n'"-# Resolved at $before." || $text == *$'\n'"-# Resolved at $after." ]]
+  [[ $(date -u +%H:%M) != "$after" ]]
+}
+
 # The next read of the session list only, the coordinator step's (the run's first), runs the bash
 # read from stdin, which exits; every later call answers as stub_reply set it.
 next_list() {
@@ -1387,8 +1432,8 @@ SH
 # The unattended findings: the coordinator step's team-sweep --json, each finding dated from the
 # first run that saw it, and the alert once one has stood an hour with nothing logged since.
 
-# The live session list with the coordinator, the assistant and a worker of a task the ledger does not hold, which
-# the sweep finds stray at every look; STRAYS has two such workers.
+# The live session list with the coordinator, the assistant and a worker of a task the ledger does
+# not hold, which the sweep finds stray at every look; STRAYS has two such workers.
 STRAY='[{"id": "c0ffee00", "name": "coordinator", "status": "idle"}, {"id": "a5515700", "name": "assistant", "status": "idle"}, {"id": "9a9a9a9a", "name": "T9-builder", "status": "idle"}]'
 STRAYS='[{"id": "c0ffee00", "name": "coordinator", "status": "idle"}, {"id": "a5515700", "name": "assistant", "status": "idle"}, {"id": "8a8a8a8a", "name": "T8-builder", "status": "idle"}, {"id": "9a9a9a9a", "name": "T9-builder", "status": "idle"}]'
 
@@ -1542,7 +1587,7 @@ JSON
 JSON
   # What teamd writes of its own accord, a rule's approval, an expiry, the findings beat's drop and
   # an opening, which the heartbeat's tidy logs in the same shape as team queue take, is no one
-  # attending.
+  # attending; nor is a to-do's opening or its close, which is the day list's, not an owe.
   while IFS= read -r line; do
     assert_equal "$line $(jq -c '{ts: "t"} + .' <<<"$line" | scan)" "$line null"
   done <<'JSON'
@@ -1550,14 +1595,17 @@ JSON
 {"task": "team", "event": "proposal-expired", "proposal": "a-slug"}
 {"task": "team", "event": "proposal-dropped", "proposal": "a-slug", "reason": "its findings were all let go or expired"}
 {"task": "T1", "event": "proposal-opened", "proposal": "a-slug"}
+{"task": "team", "event": "item-opened", "item": "todo/20261214T080000Z-a1b2c3", "kind": "todo", "owes": "daniel", "waits": "daniel", "text": "pay the bill", "since": "2026-12-14"}
+{"task": "team", "event": "item-closed", "item": "todo/20261214T080000Z-a1b2c3", "reason": "done"}
 JSON
-  # The findings beat's reason is team-core's findings::DROPPED, which health.jq matches by its words.
+  # The findings beat's reason is team-core's findings::DROPPED, which health.jq matches by its
+  # words.
   grep -qxF 'pub const DROPPED: &str = "its findings were all let go or expired";' \
     "$REPO_ROOT/crates/team-core/src/findings.rs"
   # A kind the contract gains is placed here or among the attending kinds, so neither is forgotten.
   assert_equal "$(jq -rn 'include "health"; input.kinds | keys - health_attending | join(" ")' -L "$REPO_ROOT/bin/lib" \
     "$REPO_ROOT/bin/lib/ledger-contract.json")" \
-    "consult-cited consulted denied effect-claimed effect-settled finding-expired inbox-posted item-closed item-expired item-numbered item-opened item-reminded item-surfaced merge-preapproval-withdrawn merge-preapproved merge-standing merge-standing-withdrawn proposal-approved proposal-dropped proposal-expired proposal-opened word-confirmed word-deferred word-voided"
+    "consult-cited consulted denied effect-claimed effect-settled finding-expired inbox-posted item-closed item-expired item-numbered item-opened item-reminded item-surfaced merge-breaker-tripped merge-preapproval-withdrawn merge-preapproved merge-standing merge-standing-withdrawn merge-word-refused proposal-approved proposal-dropped proposal-expired proposal-opened word-confirmed word-deferred word-voided"
 }
 
 @test "a finding that cleared for one run is dated from its return, and none is unattended while no coordinator is live, which the coordinator alert says" {
@@ -1746,7 +1794,8 @@ SH
   stub_reply claude "$STRAY"
   run_bin -0 team-timers run
   date_ledger 120
-  # The run before took 18 minutes: it looked 20 minutes ago and ended 2 minutes ago, missing no slot.
+  # The run before took 18 minutes: it looked 20 minutes ago and ended 2 minutes ago, missing no
+  # slot.
   date_record '.findings[].since = ago(61) | .findings_at = ago(20) | .last_run.start = ago(20) | .last_run.end = ago(2)'
   run_bin -0 team-timers run
   view

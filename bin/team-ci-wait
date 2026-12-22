@@ -42,15 +42,15 @@
 # --look, or else past the deadline's. It counts its clocks in seconds, so a test steps it with a
 # stub sleep: the grace and the deadline count every second it slept (elapsed), and each other clock
 # (stuck, queued, settled, failing) adds the look interval slept before each look that counts for
-# it, so each ends at its minutes whatever the interval. It reads GitHub's
-# REST API through bin/lib/github-api.sh's reader alone (gh_read, and gh_call where an answer
-# cannot be cached), which logs each request for <repo>#<n> (with --run, <repo> run <id>): every
-# process of the machine shares its cache, and it asks again with the answer's ETag, so a read of
-# an unchanged answer is a 304, which costs nothing against GitHub's limit. Its own subject's
-# reads (the PR, its head's checks and runs, a run and its jobs) ask GitHub every look (OWN_FRESH,
-# 0 s), so a wait begun seconds after a rerun never ends on the answer an earlier wait cached; the
-# repository's runs in progress, the one read every wait on the repository makes, are read once in
-# 20 s among them all, whichever wait makes it.
+# it, so each ends at its minutes whatever the interval. It reads GitHub's REST API through
+# bin/lib/github-api.sh's reader alone (gh_read, and gh_call where an answer cannot be cached),
+# which logs each request for <repo>#<n> (with --run, <repo> run <id>): every process of the machine
+# shares its cache, and it asks again with the answer's ETag, so a read of an unchanged answer is a
+# 304, which costs nothing against GitHub's limit. Its own subject's reads (the PR, its head's
+# checks and runs, a run and its jobs) ask GitHub every look (OWN_FRESH, 0 s), so a wait begun
+# seconds after a rerun never ends on the answer an earlier wait cached; the repository's runs in
+# progress, the one read every wait on the repository makes, are read once in 20 s among them all,
+# whichever wait makes it.
 # Each look reads, at repos/<repo>/:
 #   pulls/<n>                                     the PR's state (merged, closed or open), head
 #                                                 and mergeable (below, "A conflicting PR")
@@ -77,11 +77,11 @@
 # at the next. Of each failure that is still the PR's at a step of the job's own, it then reads the
 # job's log once (actions/jobs/<job id>/logs, through gh_call with gh api's
 # --allow-escape-sequences, since a log holds the runner's colours); and only when one of those
-# logs shows apt's fetch failure (below), the change's paths once: the PR's (pulls/<n>/files,
-# every page), or with --run the branch's from the project's base (compare/<base>...<head>).
-# A workflow run of the head that is not completed holds the wait whatever the checks show, since
-# in a re-run's or a push's first seconds the head's checks may list only another workflow's, and
-# an earlier attempt's failure may yet be replaced.
+# logs shows apt's or cargo-deny's fetch failure (below), the change's paths once: the PR's
+# (pulls/<n>/files, every page), or with --run the branch's from the project's base
+# (compare/<base>...<head>). A workflow run of the head that is not completed holds the wait
+# whatever the checks show, since in a re-run's or a push's first seconds the head's checks may list
+# only another workflow's, and an earlier attempt's failure may yet be replaced.
 # A run GitHub does not list yet holds nothing, so a reading of no check, or of every check passed,
 # counts only once it has stood for 2 minutes of looks (SETTLE_SECONDS), with no run open and no new
 # check listed: until then any of these restarts it. The required checks are the project's
@@ -110,7 +110,7 @@
 # --merge-group), as the reader's limit.json of its login records it, the wait sends nothing and
 # sleeps it out, to a second past its until (at most to the deadline), then looks: the first sleep
 # for each until prints one line on stderr, "team-ci-wait: <the limit's text>; waiting for it, then
-# looking again", the text naming the limit, primary or secondary, its reset in local time, and
+# looking again", the text naming the limit, primary or secondary, its reset in Daniel's zone, and
 # that it is no outage. A limit's sleep counts toward the grace and the deadline alone, and a read
 # the limit refuses ends its look as a failed read does, but neither starts nor advances the
 # failing clock: a limit never ends the wait but at its deadline, which, with GitHub not read yet,
@@ -164,15 +164,14 @@
 # it nor its run holds the wait any more. Something else runs at a look when GitHub lists more
 # workflow runs of the repository in progress than the look's own open runs that are (those of the
 # checks no merge waits on among them), or a check of the look is in_progress in an Actions run not
-# completed (a stuck one's job runs nowhere, and a
-# check from outside Actions takes no runner): such a look
-# holds every queued clock at its count, since a job may wait well past 20 minutes for one of the
-# plan's runners while the team's other runs hold them, and only one queued while nothing runs is
-# one no runner took; the deadline bounds the wait all the same. A look whose gh call
-# fails reads no state: it neither starts nor advances the stuck, the queued or the standing
-# clock, while the deadline counts every sleep. A pending check from outside Actions (no run in
-# its link) is never queued, and is waited on until it concludes or the deadline; agent-review is
-# a check like any other, unless --no-agent-review leaves it out.
+# completed (a stuck one's job runs nowhere, and a check from outside Actions takes no runner): such
+# a look holds every queued clock at its count, since a job may wait well past 20 minutes for one of
+# the plan's runners while the team's other runs hold them, and only one queued while nothing runs
+# is one no runner took; the deadline bounds the wait all the same. A look whose gh call fails reads
+# no state: it neither starts nor advances the stuck, the queued or the standing clock, while the
+# deadline counts every sleep. A pending check from outside Actions (no run in its link) is never
+# queued, and is waited on until it concludes or the deadline; agent-review is a check like any
+# other, unless --no-agent-review leaves it out.
 # A failure's text keeps the first line, "the checks on <short> did not pass:", and gives each
 # check its own line, led by its class, the PR's first, then rules, then infrastructure, then
 # roll-ups:
@@ -199,9 +198,15 @@
 #                   action's action.yml kept elsewhere, or the root's action.yml for an action
 #                   run as ./; step_paths below); paths that cannot be read, or as many as
 #                   GitHub lists at most, 3000 of a PR's or 300 of a compare's, count as touching
-#                   them; and each queued or stuck check: each line names its link and the gh run
-#                   rerun (for a queued one, gh run cancel first) to run before running
-#                   team-ci-wait again;
+#                   them; or one whose first failing step ended on tests/run's own line "rust:
+#                   infrastructure: cargo-deny could not fetch the advisory database in <n>
+#                   tries", which it prints after its retries of cargo-deny fetch db all failed on
+#                   the network: that step's first ##[error] line comes after that line, with at
+#                   most 3 other lines between, and the change touches neither .github/ nor
+#                   deny.toml nor a path the step names, as for apt (a real advisory fails
+#                   without that line, so stays the PR's); and each queued or stuck check: each line
+#                   names its link and the gh run rerun (for a queued one, gh run cancel first) to
+#                   run before running team-ci-wait again;
 #                   and with --merge-group, a required check not listed on the trial commit while a
 #                   workflow run of it is still open (queued, waiting or in progress):
 #                   "infrastructure: <name> was not reported on the trial commit while its workflow
@@ -224,17 +229,17 @@
 #                   it" for one of the registry's alone), a check from outside Actions, and a
 #                   check whose job could not be read, so said
 # Every class is a failure, since the head is not green.
-# A conflicting PR: GitHub runs no workflow of a PR that conflicts with its base, so a required check
-# that never ran says nothing of the PR's own checks. Where the reading above would end on a required
-# check not listed, on a PR's head with no --look, --merge-group or --run, the look's pulls/<n> says
-# whether the PR's mergeable is false: then the wait ends at that look, exit 1 with outcome conflict,
-# "<repo>#<n> conflicts with <base> at <short>, so no workflow ran its required checks <names>: merge
-# <base> into the branch, then wait on the new head's checks", and failures []. A mergeable GitHub
-# has not computed yet (null) is read again at the looks after the one at which that reading stood,
-# for 2 minutes of them (SETTLE_SECONDS), and is no conflict on any read of null: after those, or
-# with a pulls/<n> answer that has no mergeable at all, the end is as above, the PR's. A conflict is
-# judged only on a reading of every reported check passed or skipped; a failed one ends the wait as
-# a failure, whatever the PR's mergeable.
+# A conflicting PR: GitHub runs no workflow of a PR that conflicts with its base, so a required
+# check that never ran says nothing of the PR's own checks. Where the reading above would end on a
+# required check not listed, on a PR's head with no --look, --merge-group or --run, the look's
+# pulls/<n> says whether the PR's mergeable is false: then the wait ends at that look, exit 1 with
+# outcome conflict, "<repo>#<n> conflicts with <base> at <short>, so no workflow ran its required
+# checks <names>: merge <base> into the branch, then wait on the new head's checks", and failures
+# []. A mergeable GitHub has not computed yet (null) is read again at the looks after the one at
+# which that reading stood, for 2 minutes of them (SETTLE_SECONDS), and is no conflict on any read
+# of null: after those, or with a pulls/<n> answer that has no mergeable at all, the end is as
+# above, the PR's. A conflict is judged only on a reading of every reported check passed or skipped;
+# a failed one ends the wait as a failure, whatever the PR's mergeable.
 # --look ends at the first readable look whose head is <sha>, keeping the grace for a push: it
 # prints no starting line, and its text names each failed or cancelled check, classed as above, then
 # the checks still pending and each open workflow run as the deadline names them ("  still pending:
@@ -249,18 +254,18 @@
 # 75 (unreadable), "team-ci-wait: <the limit's text>: look again after it".
 # --json's object is {schema: "team-ci-wait/1", outcome, head, text, failures, limited_until}:
 # outcome one of passed, none, failed, conflict (the PR conflicts with its base, above), other-head
-# (still not <sha> after the grace), moved, closed
-# (merged or closed), deadline, unreadable (gh failing for its 5 minutes, a look's grace, a rate
-# limit past a look's grace, or the deadline with no readable look), offline, and with --look
-# pending; head the PR's head at the last readable look, null before
-# one; text what the end prints without --json, the starting line left out; failures each failure
-# of a failed end, in the text's order, as {name, class (pr, rules, infrastructure or rollup), kind
-# (failed, cancelled, missing, never-started, setup, queued, stuck or rollup), state (the check's,
-# lowercase, null for a missing one), link, run, job (the Actions run and job ids as numbers, else
-# null), step (the first failing step's name, else null), rerun (the command its line gives, else
-# null), and on a missing one but an infrastructure one source, what requires the check: rules
-# when the base's rules do, else required_checks, the project's alone}, and [] on any other end
-# but a closed one with --merge-group, whose failures are those of the look that saw the PR merged;
+# (still not <sha> after the grace), moved, closed (merged or closed), deadline, unreadable (gh
+# failing for its 5 minutes, a look's grace, a rate limit past a look's grace, or the deadline with
+# no readable look), offline, and with --look pending; head the PR's head at the last readable look,
+# null before one; text what the end prints without --json, the starting line left out; failures
+# each failure of a failed end, in the text's order, as {name, class (pr, rules, infrastructure or
+# rollup), kind (failed, cancelled, missing, never-started, setup, queued, stuck or rollup), state
+# (the check's, lowercase, null for a missing one), link, run, job (the Actions run and job ids as
+# numbers, else null), step (the first failing step's name, else null), rerun (the command its line
+# gives, else null), and on a missing one but an infrastructure one source, what requires the check:
+# rules when the base's rules do, else required_checks, the project's alone}, and [] on any other
+# end but a closed one with --merge-group, whose failures are those of the look that saw the PR
+# merged;
 # limited_until the until of the last rate limit the wait met, as a UTC time
 # (2026-11-16T07:27:14Z), else null.
 # --merge-group waits on the trial commit the merge queue built for the PR, with the same clocks,
@@ -275,16 +280,16 @@
 # whole wait. Once the entry's head commit is no longer <trial sha> (the queue rebuilt the entry
 # onto another trial commit, landed it or dropped it), the wait ends at that look: on a merged or
 # closed PR as on a head, but that a merged PR's closed end lists in failures each check of the
-# trial commit that has failed at that look, with no wait on the rest; when a check of the trial commit failed, as a failure, exit 1, the
-# cancelled and pending checks of that look left out, since the queue cancels the rest of a commit
-# it gives up, and each required check no check of the look lists (a cancelled or pending one counts
-# as listed) named in its class (infrastructure while a workflow run of that look is still open,
-# else the rules'), that reading first held for 2 minutes of looks as above; else exit 1
-# (other-head), naming where the entry is. A <sha> after the URL is refused with it. With --look it
-# takes one readable look at the trial commit, as for a PR, with no grace, for team-land to say
-# whether a trial commit it cannot mark is green on its other checks: a required check no check of
-# the look lists is named pending, "<name> (not reported)", and an entry no longer on the trial
-# commit ends the look at once, with no settle.
+# trial commit that has failed at that look, with no wait on the rest; when a check of the trial
+# commit failed, as a failure, exit 1, the cancelled and pending checks of that look left out, since
+# the queue cancels the rest of a commit it gives up, and each required check no check of the look
+# lists (a cancelled or pending one counts as listed) named in its class (infrastructure while a
+# workflow run of that look is still open, else the rules'), that reading first held for 2 minutes
+# of looks as above; else exit 1 (other-head), naming where the entry is. A <sha> after the URL is
+# refused with it. With --look it takes one readable look at the trial commit, as for a PR, with no
+# grace, for team-land to say whether a trial commit it cannot mark is green on its other checks: a
+# required check no check of the look lists is named pending, "<name> (not reported)", and an entry
+# no longer on the trial commit ends the look at once, with no settle.
 # With --run, the wait is on the one workflow run, read as a PR's checks are, but for what follows.
 # Each look reads, through the reader as above, the run (repos/<repo>/actions/runs/<id>), its jobs,
 # the latest attempt's (repos/<repo>/actions/runs/<id>/jobs?per_page=100), and the repository's runs
@@ -295,18 +300,18 @@
 # changes, and there is no PR to be merged, closed or moved: a run whose head is not <sha> ends the
 # wait at the first readable look, exit 1 (other-head), with no grace. The run holds the wait while
 # it is not completed, with no job listed too, but for a job failed as the branch's own (below);
-# once it is completed, a reading with nothing pending
-# counts at once, with no 2 minutes, since a completed run's jobs are final until a rerun, which
-# needs a wait of its own. A completed run with a job still pending is held, and that job is stuck
-# after 5 minutes. The required checks are the project's required_checks alone, with no rules read,
-# and one the completed run does not list is a failure, but for a run of another workflow than the
-# project's branch_ci, when it names one, which answers for its own jobs alone. A run that completed
-# with a conclusion that is no pass, with no job failed, cancelled or pending to say why (a workflow
-# that never started, a cancel before any job), is a failure of the branch's own, named by its
-# workflow with the run's link. Its texts: the starting line names the run, "waiting on CI run <id>
-# of <repo> at <short>"; the class "the PR's" reads "the branch's" (--json's class stays pr); and
-# wherever a line says to run team-ci-wait again it says to wait on the run again, since its caller
-# may be team-ci-run. Its ends, at the earliest look where one holds:
+# once it is completed, a reading with nothing pending counts at once, with no 2 minutes, since a
+# completed run's jobs are final until a rerun, which needs a wait of its own. A completed run with
+# a job still pending is held, and that job is stuck after 5 minutes. The required checks are the
+# project's required_checks alone, with no rules read, and one the completed run does not list is a
+# failure, but for a run of another workflow than the project's branch_ci, when it names one, which
+# answers for its own jobs alone. A run that completed with a conclusion that is no pass, with no
+# job failed, cancelled or pending to say why (a workflow that never started, a cancel before any
+# job), is a failure of the branch's own, named by its workflow with the run's link. Its texts: the
+# starting line names the run, "waiting on CI run <id> of <repo> at <short>"; the class "the PR's"
+# reads "the branch's" (--json's class stays pr); and wherever a line says to run team-ci-wait again
+# it says to wait on the run again, since its caller may be team-ci-run. Its ends, at the earliest
+# look where one holds:
 #   the run's head is not <sha>                        exit 1, naming both short heads
 #   the run completed, no job pending, every job       exit 0, naming each (with no job at all and
 #   passed or skipped, every required check listed     none required, saying so: outcome none)
@@ -325,6 +330,7 @@
 #                                                      job end nothing while the run is open
 #   a gh call failing at every look for 5 minutes,     exit 75, as for a PR
 #   the deadline, or the team holding offline
+#
 # --look and --json are as for a PR, a look's outcome pending while the run is not completed.
 # Exit 0 the checks passed, 1 they did not or the wait no longer applies, 2 a malformed command
 # line, 75 try again later.
@@ -505,9 +511,10 @@ read_look() {
 # a check, its state the conclusion once completed else its status (pending when GitHub gives it
 # none), its link the job's page, its attempt its run_attempt, and a pending one's run the run
 # itself; the reading's attempt the run's run_attempt, and run_name and run_link the run's name and
-# page; state always OPEN, since a run is never merged or closed. A run that completed with a conclusion that is no pass, and no job
-# failed, cancelled or pending to say why (a workflow that never started, a cancel before any job),
-# is itself a failed or cancelled check, by the workflow's name with the run's link.
+# page; state always OPEN, since a run is never merged or closed. A run that completed with a
+# conclusion that is no pass, and no job failed, cancelled or pending to say why (a workflow that
+# never started, a cancel before any job), is itself a failed or cancelled check, by the workflow's
+# name with the run's link.
 read_run() {
   gh_read "$dir" wf-run "repos/$repo/actions/runs/$run_id" "$OWN_FRESH" || return
   gh_read "$dir" wf-jobs "repos/$repo/actions/runs/$run_id/jobs?per_page=100" "$OWN_FRESH" || return
@@ -620,13 +627,14 @@ tick() {
 # ran out their clocks, $jobs each Actions job read by its id, $fetched the ids of the jobs whose
 # failing step's log shows apt could not fetch the runner's packages (apt_fetch_failed), when the
 # change touches neither .github/ nor a path the step names and its paths could be read in full
-# (change_touches_ci), $repo, and the mode's $whose and $again. unpassed is each check
-# that did not pass, failed, cancelled, stuck or queued, with its run_id and job_id from its Actions
-# job link (else null) and shards, the names of the checks of its run, failed, cancelled, stuck or
-# queued, that make a failed or cancelled check a roll-up of them: those whose names begin with its
-# name and "-shard" or " shard", and those rollup_needs names, alone or with " (" and a matrix
-# value after, the checks a roll-up needs beside its shards. classed is each of them as
-# {name, class, kind, state, link, run, job, step, rerun, line}, line its text.
+# (change_touches_ci), $advisory the same for the jobs whose step's log shows cargo-deny could not
+# fetch the advisory database (advisory_fetch_failed), $repo, and the mode's $whose and $again.
+# unpassed is each check that did not pass, failed, cancelled, stuck or queued, with its run_id and
+# job_id from its Actions job link (else null) and shards, the names of the checks of its run,
+# failed, cancelled, stuck or queued, that make a failed or cancelled check a roll-up of them: those
+# whose names begin with its name and "-shard" or " shard", and those rollup_needs names, alone or
+# with " (" and a matrix value after, the checks a roll-up needs beside its shards. classed is each
+# of them as {name, class, kind, state, link, run, job, step, rerun, line}, line its text.
 CLASSES='
   def ids: (.link | capture("/actions/runs/(?<run>[0-9]+)/job/(?<job>[0-9]+)")
     | {run_id: (.run | tonumber), job_id: (.job | tonumber)}) // {run_id: null, job_id: null};
@@ -666,6 +674,9 @@ CLASSES='
       elif .bucket == "fail" and $step != null and (.job_id | tostring | IN($fetched[])) then
         {class: "infrastructure", kind: "setup", step: $step, rerun: $rerun,
          line: "infrastructure: \(.name) failed in setup, at its step \"\($step)\", where apt could not fetch the runner\u0027s packages (\($link)); rerun it with \($rerun), then \($again)"}
+      elif .bucket == "fail" and $step != null and (.job_id | tostring | IN($advisory[])) then
+        {class: "infrastructure", kind: "setup", step: $step, rerun: $rerun,
+         line: "infrastructure: \(.name) failed in setup, at its step \"\($step)\", where cargo-deny could not fetch the advisory database (\($link)); rerun it with \($rerun), then \($again)"}
       else
         {class: "pr", kind: (if .bucket == "fail" then "failed" else "cancelled" end), step: $step,
          line: ("\($whose): \(.name) " + (if .bucket == "fail" then "failed" else "was cancelled" end) + ": \($link)"
@@ -689,6 +700,21 @@ apt_fetch_failed() {
     text ~ /^##\[error\]/ { found = fetch && since <= 3; exit }
     text ~ /^##\[(group|endgroup|start-action|end-action)/ { fetch = 0; next }
     text ~ /^E: (Failed to fetch |Unable to fetch some archives|Some index files failed to download)/ { fetch = 1; since = 0; next }
+    { since++ }
+    END { exit !found }' "$1"
+}
+
+# advisory_fetch_failed <log> <started at> <completed at>: whether a job's log, as for
+# apt_fetch_failed, shows its step of that span failing because cargo-deny could not fetch the
+# RustSec advisory database: the step's first ##[error] line comes after the line tests/run rust
+# prints when every try of the fetch failed ("rust: infrastructure: cargo-deny could not fetch the
+# advisory database in <n> tries"), with at most 3 other lines between them (the step's time).
+advisory_fetch_failed() {
+  LC_ALL=C awk -v from="${2:0:19}" -v to="${3:0:19}" '
+    { at = substr($0, 1, 19); text = substr($0, index($0, " ") + 1) }
+    at < from || at > to { next }
+    text ~ /^##\[error\]/ { found = fetch && since <= 3; exit }
+    text ~ /^rust: infrastructure: cargo-deny could not fetch the advisory database in [0-9]+ tries$/ { fetch = 1; since = 0; next }
     { since++ }
     END { exit !found }' "$1"
 }
@@ -723,16 +749,18 @@ step_paths() {
     }' "$1"
 }
 
-# change_touches_ci: whether the change under the wait may have caused its own runner's packages to
-# fail to fetch: a changed path under .github/ (a workflow, an action, an install list or an apt
-# source written there), or one that is a path in $dir/named (step_paths' of each step that failed
-# on apt's fetch, a script it runs being an install list too), ends in / and such a path, is
-# what such a path ends in after a / ($GITHUB_WORKSPACE/scripts/x.sh), or starts with such a path
-# and / (a file of a directory the step names, as a local action's action.yml under the
-# ./ci/actions/install-deps it runs), or paths that cannot be read or may be cut short (GitHub
-# lists at most 3000 of a PR's, and 300 of a compare's). The change is the PR's (with --merge-group
-# too), or with --run the branch's from the project's base (compare <base>...<head>), its paths read
-# once for the wait: a read that fails counts as touching them, and is made again at the next call.
+# change_touches_ci: whether the change under the wait may have caused its own fetch to fail, of its
+# runner's packages or of the advisory database: a changed path under .github/ (a workflow, an
+# action, an install list or an apt source written there), or one that is a path in $dir/named
+# (step_paths' of each step that failed on a fetch, a script it runs being an install list too, and
+# deny.toml, whose [advisories] table sets how cargo-deny reads the database, for one that failed on
+# the advisory database's), ends in / and such a path, is what such a path ends in after a /
+# ($GITHUB_WORKSPACE/scripts/x.sh), or starts with such a path and / (a file of a directory the step
+# names, as a local action's action.yml under the ./ci/actions/install-deps it runs), or paths that
+# cannot be read or may be cut short (GitHub lists at most 3000 of a PR's, and 300 of a compare's).
+# The change is the PR's (with --merge-group too), or with --run the branch's from the project's
+# base (compare <base>...<head>), its paths read once for the wait: a read that fails counts as
+# touching them, and is made again at the next call.
 change_touches_ci() {
   local most
   if [[ -n $run_id ]]; then
@@ -760,15 +788,15 @@ change_touches_ci() {
 
 # hold_jobs: reads, once each for the wait, the Actions job of each failed or cancelled check of the
 # last readable look that is not a roll-up, into $dir/jobs, one {<job id>: <job>} a line; a read
-# that fails is made again at the next call. Then, once each, the log of each failure still the
-# PR's at a step of the job's own, noting in $dir/apt each job whose step failed on apt's fetch and
-# in $dir/named the paths that step names (step_paths). A log is held only once read: one whose read
-# fails is made again at the next call, and its job is listed in $dir/unread (one JSON string a line,
-# written afresh each call), as a job whose log is unread may yet class as infrastructure. So a job
-# read at an early look is kept for the end.
+# that fails is made again at the next call. Then, once each, the log of each failure still the PR's
+# at a step of the job's own, noting in $dir/apt each job whose step failed on apt's fetch and in
+# $dir/named the paths that step names (step_paths). A log is held only once read: one whose read
+# fails is made again at the next call, and its job is listed in $dir/unread (one JSON string a
+# line, written afresh each call), as a job whose log is unread may yet class as infrastructure. So
+# a job read at an early look is kept for the end.
 hold_jobs() {
   local id from to
-  touch "$dir/jobs" "$dir/apt" "$dir/named"
+  touch "$dir/jobs" "$dir/apt" "$dir/advisory" "$dir/named"
   : >"$dir/unread"
   mkdir -p "$dir/held"
   while IFS= read -r id; do
@@ -778,7 +806,7 @@ hold_jobs() {
       : >"$dir/held/job-$id"
     fi
   done < <(jq -r --argjson stuck "$stuck_json" --argjson queued "$queued_json" --arg repo "$repo" \
-    --arg queued_span "" --arg whose "" --arg again "" --argjson jobs '{}' --argjson fetched '[]' "$CLASSES"'
+    --arg queued_span "" --arg whose "" --arg again "" --argjson jobs '{}' --argjson fetched '[]' --argjson advisory '[]' "$CLASSES"'
     unpassed | select(.shards == [] and (.bucket == "fail" or .bucket == "cancel") and .job_id != null) | .job_id' "$dir/look")
   while IFS=$'\t' read -r id from to; do
     [[ ! -e $dir/held/log-$id ]] || continue
@@ -787,13 +815,16 @@ hold_jobs() {
       if apt_fetch_failed "$dir/log-$id" "$from" "$to"; then
         echo "\"$id\"" >>"$dir/apt"
         step_paths "$dir/log-$id" "$from" "$to" >>"$dir/named"
+      elif advisory_fetch_failed "$dir/log-$id" "$from" "$to"; then
+        echo "\"$id\"" >>"$dir/advisory"
+        { echo deny.toml; step_paths "$dir/log-$id" "$from" "$to"; } >>"$dir/named"
       fi
     else
       echo "\"$id\"" >>"$dir/unread"
     fi
   done < <(jq -r --argjson stuck "$stuck_json" --argjson queued "$queued_json" --arg repo "$repo" \
     --arg queued_span "" --arg whose "" --arg again "" --argjson jobs "$(jq -s 'add // {}' "$dir/jobs")" \
-    --argjson fetched '[]' "$CLASSES"'
+    --argjson fetched '[]' --argjson advisory '[]' "$CLASSES"'
     classed | select(.class == "pr" and .kind == "failed" and .step != null)
     | ([$jobs[.job | tostring].steps[] | select(.conclusion == "failure")] | sort_by(.number) | .[0]) as $s
     | select(($s.started_at // "") != "" and ($s.completed_at // "") != "")
@@ -803,18 +834,20 @@ hold_jobs() {
 # classify <missing>: $dir/classed, each check the last readable look did not pass, classed from the
 # jobs hold_jobs read, and each required check in the JSON array <missing> (with --merge-group, each
 # of class infrastructure while a workflow run of the look is open, else rules), the PR's (with
-# --run, the branch's) first, then rules, then infrastructure, then roll-ups, as
-# {name, class, kind, state, link, run, job, step, rerun, line}. A failure whose step failed on
-# apt's fetch is infrastructure, unless the change may have caused it (change_touches_ci).
+# --run, the branch's) first, then rules, then infrastructure, then roll-ups, as {name, class, kind,
+# state, link, run, job, step, rerun, line}. A failure whose step failed on apt's fetch, or
+# cargo-deny's of the advisory database, is infrastructure, unless the change may have caused it
+# (change_touches_ci).
 classify() {
-  local fetched
+  local fetched advisory
   fetched=$(jq -cs . "$dir/apt")
-  if [[ $fetched != '[]' ]] && change_touches_ci; then fetched='[]'; fi
+  advisory=$(jq -cs . "$dir/advisory")
+  if [[ $fetched != '[]' || $advisory != '[]' ]] && change_touches_ci; then fetched='[]' advisory='[]'; fi
   jq -c --argjson stuck "$stuck_json" --argjson queued "$queued_json" --argjson missing "$1" --arg repo "$repo" \
     --arg queued_span "$(span "$QUEUED_SECONDS")" --arg whose "$whose" --arg again "$again" \
     --arg unreported "$([[ -n $run_id ]] || echo " for $(span "$SETTLE_SECONDS")")" \
     --arg base "$base" --argjson group "$([[ -n $group ]] && echo true || echo false)" --argjson rules "$rules_required" \
-    --argjson jobs "$(jq -s 'add // {}' "$dir/jobs")" --argjson fetched "$fetched" "$CLASSES"'
+    --argjson jobs "$(jq -s 'add // {}' "$dir/jobs")" --argjson fetched "$fetched" --argjson advisory "$advisory" "$CLASSES"'
     (.open_runs != []) as $open_runs
     | (.open_runs | if length == 1 then "its workflow run \(.[0].id) (\(.[0].name)) is still \(.[0].status)"
       else "its workflow runs " + (map("\(.id) (\(.name), \(.status))") | (.[:-1] | join(", ")) + " and " + .[-1])
@@ -1150,7 +1183,8 @@ while :; do
         if [[ $unlisted != '[]' ]]; then
           # On a PR's head, a required check that never ran may be no failure of the PR's: GitHub
           # runs no workflow of a PR that conflicts with its base. A mergeable GitHub has not
-          # computed yet is read again for SETTLE_SECONDS of looks after the first, then taken as no conflict.
+          # computed yet is read again for SETTLE_SECONDS of looks after the first, then taken as no
+          # conflict.
           if [[ -z $group && -z $run_id ]]; then
             case $(jq -r '.mergeable' "$dir/look") in
               conflicting)

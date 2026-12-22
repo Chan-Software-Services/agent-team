@@ -1,8 +1,8 @@
 #!/usr/bin/env bats
 # shellcheck disable=SC2154 # wt, sha, url and id are helpers/team-next.bash's
 # team-next's verdicts: a reviewer's findings verdict goes back to the holding builder as a round,
-# with the findings round's look at the reviewed head, the design pause and the fix round's stow, and
-# a pass with no PR yet sends the builder on. The sandbox is helpers/team-next's.
+# with the findings round's look at the reviewed head, the design pause and the fix round's stow,
+# and a pass with no PR yet sends the builder on. The sandbox is helpers/team-next's.
 
 load helpers/common
 load helpers/github-api
@@ -587,8 +587,9 @@ rereviewing() {
   answered "$fix" '**3**'
   run_bin -0 --separate-stderr team-next T7 --sent-back 3,4 --report "$id"
   assert_equal "$(tail -n 1 <<<"$output")" "$(answered_line "$fix" "$(fix_line "3 and 4" .scratch/task/rereview-2.md)$(pause_step)")"
-  # An answer by the waiting list's number is read from its own part, a task id before the number is no number,
-  # and an answer that holds no one number says so and carries the step, never the plain line.
+  # An answer by the waiting list's number is read from its own part, a task id before the number is
+  # no number, and an answer that holds no one number says so and carries the step, never the plain
+  # line.
   answered "$fix" $'1. yes\n2. **3**' 2
   run_bin -0 --separate-stderr team-next T7 --sent-back 3,4 --report "$id"
   assert_equal "$(tail -n 1 <<<"$output")" "$(answered_line "$fix" "$(fix_line "3 and 4" .scratch/task/rereview-2.md)$(pause_step)")"

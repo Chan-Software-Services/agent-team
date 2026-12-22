@@ -20,8 +20,8 @@ team_next_sandbox() {
   sandbox
   login_off_checkout
   hold_lease home-pc >/dev/null
-  # #coordinator's guild in inbox.json, which a default merge's link to Daniel's message reads, so it
-  # calls Discord for nothing.
+  # #coordinator's guild in inbox.json, which a default merge's link to Daniel's message reads, so
+  # it calls Discord for nothing.
   mkdir -p "$HOME/.local/state/agent-team"
   echo '{"channel":"1562486564871995482","guild":"1560000000000000000"}' >"$HOME/.local/state/agent-team/inbox.json"
   primary=$(make_repo proj)
@@ -55,9 +55,9 @@ TOML
   launched b0000001 brief-build-01 '["browser"]'
   sha=$(commit one.txt "feat: ticket 01")
   # Each launch prints the next session id, c0000001, c0000002...; the session list is
-  # $STUB_FIXTURES/agents, else empty, so team-worker stops nothing. Once $STUB_FIXTURES/fail-once exists, the next launch
-  # fails and removes it. While $STUB_FIXTURES/launches-live exists, each launch joins the session
-  # list, idle, and rm takes a session off it.
+  # $STUB_FIXTURES/agents, else empty, so team-worker stops nothing. Once $STUB_FIXTURES/fail-once
+  # exists, the next launch fails and removes it. While $STUB_FIXTURES/launches-live exists, each
+  # launch joins the session list, idle, and rm takes a session off it.
   stub_script claude <<'EOF'
 if [[ $* == "agents --json" ]]; then cat "$STUB_FIXTURES/agents" 2>/dev/null || echo '[]'; exit 0; fi
 if [[ $1 == rm && -e $STUB_FIXTURES/launches-live && -e $STUB_FIXTURES/agents ]]; then
@@ -107,7 +107,8 @@ commit() {
   git -C "${wt:?}" rev-parse HEAD
 }
 
-# The ledger's T7 lines from the n-th on, without ts, v, prev and the report fields teamd adds (report_id, report_kind, report_session).
+# The ledger's T7 lines from the n-th on, without ts, v, prev and the report fields teamd adds
+# (report_id, report_kind, report_session).
 logged_from() {
   tail -n +"$1" "$TEAM_HOME/ledger.jsonl" | jq -c 'del(.ts, .v, .prev, .report_id, .report_kind, .report_session)'
 }
@@ -254,16 +255,15 @@ checks() {
 }
 
 
-# pr_on_github <head> [<behind_by>] [<checks as JSON>]: the gh stub answers team-state's reads
-# of PR 9 (open, against main, at <head>), its checks (agent-review passed by default), its
-# required checks (none), the compare of main with <head> (0 behind by default), the real
-# team-ci-wait's look at it through the reader (gh api -i, answered through
-# tests/helpers/github-api.bash: the PR's state and head, its checks as the head's commit statuses
-# with no check run, no workflow run of the head and none of the repository in progress), so a
-# findings round's look ends on its first look, and, read only with
-# the reviewer App on, the head's agent-review check runs and commit statuses (none). With GH_QUEUE
-# set, it answers the reads of main's rules too, a ruleset with a merge queue; else those fail, as
-# a base whose rules cannot be read.
+# pr_on_github <head> [<behind_by>] [<checks as JSON>]: the gh stub answers team-state's reads of PR
+# 9 (open, against main, at <head>), its checks (agent-review passed by default), its required
+# checks (none), the compare of main with <head> (0 behind by default), the real team-ci-wait's look
+# at it through the reader (gh api -i, answered through tests/helpers/github-api.bash: the PR's
+# state and head, its checks as the head's commit statuses with no check run, no workflow run of the
+# head and none of the repository in progress), so a findings round's look ends on its first look,
+# and, read only with the reviewer App on, the head's agent-review check runs and commit statuses
+# (none). With GH_QUEUE set, it answers the reads of main's rules too, a ruleset with a merge queue;
+# else those fail, as a base whose rules cannot be read.
 pr_on_github() {
   export GH_HEAD=$1 GH_BEHIND=${2:-0}
   export GH_CHECKS=${3:-'[{"name": "agent-review", "bucket": "pass", "state": "SUCCESS"}]'}
@@ -276,8 +276,8 @@ if [[ $1 == api && $2 == -i ]]; then
   github_request "$@"
   case $GITHUB_ENDPOINT in
     repos/owner/proj/pulls/9)
-      github_answer 200 "$(jq -cn --arg h "$GH_HEAD" '{number: 9, state: "open", merged: false,
-        head: {sha: $h, ref: "feat/T7-toil"}, base: {ref: "main"}}')" ;;
+      github_answer 200 "$(jq -cn --arg h "$GH_HEAD" --arg r "${GH_REF-feat/T7-toil}" '{number: 9, state: "open", merged: false,
+        head: {sha: $h, ref: $r}, base: {ref: "main"}}')" ;;
     "repos/owner/proj/commits/$GH_HEAD/check-runs?filter=latest&per_page=100")
       github_answer 200 '{"total_count": 0, "check_runs": []}' ;;
     "repos/owner/proj/commits/$GH_HEAD/status?per_page=100")
@@ -289,14 +289,17 @@ if [[ $1 == api && $2 == -i ]]; then
   echo "unplanned gh call: $*" >&2
   exit 1
 fi
+one_file='[{"filename": "one.txt"}]'
 case "$*" in
   "pr view 9 --repo owner/proj --json number,state,baseRefName,headRefOid,headRefName,changedFiles")
-    jq -cn --arg h "$GH_HEAD" '{number: 9, state: "OPEN", baseRefName: "main", headRefOid: $h, headRefName: "feat/T7-toil",
+    jq -cn --arg h "$GH_HEAD" --arg r "${GH_REF-feat/T7-toil}" '{number: 9, state: "OPEN", baseRefName: "main", headRefOid: $h, headRefName: $r,
       changedFiles: 1}' ;;
   "pr checks 9 --repo owner/proj --required"*) echo '[]' ;;
   "pr checks 9 --repo owner/proj"*) echo "$GH_CHECKS" ;;
   "api repos/owner/proj/compare/main...$GH_HEAD --jq .behind_by") echo "$GH_BEHIND" ;;
-  "api repos/owner/proj/pulls/9/files --paginate") echo '[{"filename": "one.txt"}]' ;;
+  "api repos/owner/proj/pulls/9/files --paginate")
+    [[ -z ${GH_FILES_DOWN:-} ]] || { echo "gh: HTTP 502: Bad Gateway" >&2; exit 1; }
+    echo "${GH_FILES:-$one_file}" ;;
   "api repos/owner/proj/commits/$GH_HEAD/check-runs?check_name=agent-review&filter=latest&per_page=100")
     echo '{"total_count": 0, "check_runs": []}' ;;
   "api repos/owner/proj/commits/$GH_HEAD/status") echo '{"state": "pending", "statuses": []}' ;;
@@ -441,7 +444,8 @@ answered_line() {
   echo "Daniel answered design-${1:0:8}: for redesign follow the design-pause skill; for narrow, revert or one more round: $2"
 }
 
-# pause_step: what a holder's round message ends with once Daniel answered the design pause with 3 or 5.
+# pause_step: what a holder's round message ends with once Daniel answered the design pause with 3
+# or 5.
 pause_step() {
   echo "; before the first fix, name the one thing the failed fixes all assumed, test it on its own, and write the assumption, the test and what it showed in .scratch/task/build-notes/design-pause.md, which the next review reads first"
 }
@@ -494,18 +498,21 @@ jq -cn --arg id "$2" '{task: "T7", id: $id, question: ["1570000000000000001"], p
 SH
 }
 
-# ask_calls: the words of each team ask call ask_stub's launcher took, after ask, a JSON array a line.
+# ask_calls: the words of each team ask call ask_stub's launcher took, after ask, a JSON array a
+# line.
 ask_calls() {
   stub_calls team | jq -c 'select(.[0] == "ask") | .[1:]'
 }
 
-# answered <head> [<answer text> [<item>]]: Daniel's answer to the ask design-<head8>, logged as team answer logs it.
+# answered <head> [<answer text> [<item>]]: Daniel's answer to the ask design-<head8>, logged as
+# team answer logs it.
 answered() {
   event answered "$(jq -cn --arg id "design-${1:0:8}" --arg a "${2:-5}" --argjson item "${3:-null}" \
     '{id: $id, answer: $a, message: "1570000000000000003"} + (if $item == null then {} else {item: $item} end)')"
 }
 
-# ff_step: the step a holder's fix message on PR 9 ends with, bringing feat/T7-toil to the PR's head.
+# ff_step: the step a holder's fix message on PR 9 ends with, bringing feat/T7-toil to the PR's
+# head.
 ff_step() {
   echo "; before you start, bring the branch to the PR's head with \`git fetch origin && git merge --ff-only origin/feat/T7-toil\`, and send T7 BLOCKED <git's reason> if it fails"
 }
@@ -586,7 +593,8 @@ sends_verdict() {
     fields: ($fields | .findings = {blocking: 0, correctness: 0, security: 0, "real-data": 0, "note-change": 0, "note-before": 0} + (.findings // {}))}')"
 }
 
-# report_fields <JSON object> [<field>=<value>]...: the object with each field set as sends reads it.
+# report_fields <JSON object> [<field>=<value>]...: the object with each field set as sends reads
+# it.
 report_fields() {
   local field fields=$1
   for field in "${@:2}"; do

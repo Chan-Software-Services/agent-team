@@ -149,10 +149,18 @@ fn the_verbs_are_steps_three_to_five_and_phases_two_to_fours_by_their_wire_names
             "memory_list",
             "memory_approve",
             "memory_drop",
+            "memory_regroup",
             "memory_ticket",
             "consult_record",
             "consult_list",
             "consult_check",
+            "zone_set",
+            "day_list",
+            "day_add",
+            "day_done",
+            "day_keep",
+            "day_drop",
+            "day_date",
         ]
     );
 }
@@ -214,10 +222,18 @@ fn a_verb_whose_caller_is_resolved_to_its_session_says_what_a_worker_does_not_do
             ("memory_list", None),
             ("memory_approve", Some("keeps no memory")),
             ("memory_drop", Some("keeps no memory")),
+            ("memory_regroup", Some("keeps no memory")),
             ("memory_ticket", Some("keeps no memory")),
             ("consult_record", None),
             ("consult_list", None),
             ("consult_check", None),
+            ("zone_set", Some("keeps no zone")),
+            ("day_list", Some("keeps no day list")),
+            ("day_add", Some("keeps no day list")),
+            ("day_done", Some("keeps no day list")),
+            ("day_keep", Some("keeps no day list")),
+            ("day_drop", Some("keeps no day list")),
+            ("day_date", Some("keeps no day list")),
         ]
     );
 }

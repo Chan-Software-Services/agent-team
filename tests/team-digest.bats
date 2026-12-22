@@ -1,8 +1,8 @@
 #!/usr/bin/env bats
-# team-digest: the posted digest's schedule, read from the team home's assistant/digest.json, and
-# its next slots in the schedule's zone and in UTC, whatever the machine's own zone; its draft, from
-# each source stubbed; and its run, which posts each slot's digest once through the real team inbox
-# --post --assistant, through the test's door to the stub Discord (discord_stub).
+# team-digest: the posted digest's times, read from the team home's assistant/digest.json, and its
+# next slots in Daniel's zone (zone.json) and in UTC, whatever the machine's own zone; its draft,
+# from each source stubbed; and its run, which posts each slot's digest once through the real team
+# inbox --post --assistant, through the test's door to the stub Discord (discord_stub).
 
 load helpers/common
 load helpers/inbox
@@ -17,9 +17,11 @@ setup() {
   export TEAM_DIGEST_NOW=1795530900
 }
 
-# Write the schedule: a zone and the times, as a JSON list's insides: write_schedule <zone> <times>
+# Write Daniel's zone and the schedule's times, as a JSON list's insides: write_schedule <zone>
+# <times>
 write_schedule() {
-  printf '{"zone": "%s", "times": [%s]}\n' "$1" "$2" >"$schedule"
+  printf '{"zone": "%s"}\n' "$1" >"$TEAM_HOME/zone.json"
+  printf '{"times": [%s]}\n' "$2" >"$schedule"
 }
 
 @test "--help names next, draft and run, the posted digest and the clock seam TEAM_DIGEST_NOW" {
@@ -116,7 +118,8 @@ write_schedule() {
   assert_equal "$output" $'2026-03-08 01:30 America/New_York = 2026-03-08 06:30 UTC (overnight progress)
 2026-03-08 03:30 America/New_York = 2026-03-08 07:30 UTC (before the night; 02:30 does not occur that day)
 2026-03-09 01:30 America/New_York = 2026-03-09 05:30 UTC (overnight progress)'
-  # 2026-10-31T12:00:00Z: the clocks go from 02:00 back to 01:00 on 2026-11-01, so 01:30 comes twice.
+  # 2026-10-31T12:00:00Z: the clocks go from 02:00 back to 01:00 on 2026-11-01, so 01:30 comes
+  # twice.
   TEAM_DIGEST_NOW=$(date -ud 2026-10-31T12:00:00Z +%s) run_bin team-digest next --count 2
   assert_equal "$status" 0
   assert_equal "$output" $'2026-11-01 01:30 America/New_York = 2026-11-01 05:30 UTC (overnight progress; 01:30 occurs twice that day, the first taken)
@@ -135,17 +138,6 @@ write_schedule() {
     assert_equal "$status" 1
     assert_equal "$output" "team-digest: assistant/digest.json: $1"
   }
-  write_schedule Mars/Olympus '"06:00"'
-  check 'zone: "Mars/Olympus" has no zoneinfo file /usr/share/zoneinfo/Mars/Olympus'
-  write_schedule Asia '"06:00"'
-  check 'zone: "Asia" has no zoneinfo file /usr/share/zoneinfo/Asia'
-  local zone
-  for zone in ../../../etc/passwd 'Asia/Taipei;id' 'Asia Taipei' '+08:00' ''; do
-    write_schedule "$zone" '"06:00"'
-    check "zone: \"$zone\" is no zone name: an IANA name holds only letters, digits, _, -, + and /"
-  done
-  echo '{"times": ["06:00"]}' >"$schedule"
-  check 'zone: missing or not a string'
   write_schedule Asia/Taipei '"6:00"'
   check 'times: "6:00" is no time: a time is HH:MM from 00:00 to 23:59'
   write_schedule Asia/Taipei '"06:00", "24:00"'
@@ -158,12 +150,87 @@ write_schedule() {
   check 'times: 0 times, and the list takes 1 to 6'
   write_schedule Asia/Taipei '"01:00", "02:00", "03:00", "04:00", "05:00", "06:00", "07:00"'
   check 'times: 7 times, and the list takes 1 to 6'
-  echo '{"zone": "Asia/Taipei", "times": "06:00"}' >"$schedule"
+  echo '{"times": "06:00"}' >"$schedule"
+  check 'times: missing or not a list'
+  echo '{"zone": "Asia/Taipei"}' >"$schedule"
   check 'times: missing or not a list'
   echo 'zone: Asia/Taipei' >"$schedule"
   check 'not a JSON object'
   echo '[]' >"$schedule"
   check 'not a JSON object'
+}
+
+@test "the digest's zone is Daniel's zone: a zone.json that breaks a rule refuses, naming team zone's line" {
+  local zone
+  write_schedule Asia/Taipei '"06:00"'
+  for zone in Mars/Olympus Asia 'Asia/Taipei;id' 'Asia Taipei' '+08:00' ''; do
+    printf '{"zone": "%s"}\n' "$zone" >"$TEAM_HOME/zone.json"
+    run_bin team-digest next
+    assert_equal "$status" 1
+    assert_equal "$output" "team-digest: team zone: zone.json: zone: \"$zone\" is not an IANA zone name (letters, digits, _, -, + and / only, one the zone database knows, as Asia/Taipei)"
+  done
+  echo '{"machines": {}}' >"$TEAM_HOME/zone.json"
+  run_bin team-digest next
+  assert_equal "$status" 1
+  assert_equal "$output" "team-digest: team zone: zone.json: zone: missing, Daniel's zone is one IANA name"
+  echo 'not json' >"$TEAM_HOME/zone.json"
+  run_bin team-digest draft
+  assert_equal "$status" 1
+  assert_contains "$output" "team-digest: team zone: zone.json: file: not JSON"
+  run_bin team-digest run
+  assert_equal "$status" 1
+  assert_contains "$output" "team-digest: team zone: zone.json: file: not JSON"
+}
+
+@test "an old team with no zone command refuses the digest naming its failure, and never runs on UTC" {
+  write_schedule Asia/Taipei '"06:00"'
+  local stub
+  stub=$(shared old-team <<'EOF'
+#!/usr/bin/env bash
+echo "error: unrecognized subcommand 'zone'" >&2
+exit 2
+EOF
+  )
+  TEAM_CLI=$stub run_bin team-digest next
+  assert_equal "$status" 1
+  assert_equal "$output" "team-digest: team zone: error: unrecognized subcommand 'zone'"
+  TEAM_CLI=$stub run_bin team-digest run
+  assert_equal "$status" 1
+  assert_contains "$output" "team-digest: team zone: error: unrecognized subcommand 'zone'"
+  [[ ! -e $TEAM_HOME/assistant/digest-posted ]]
+}
+
+@test "zone.json sets the zone and digest.json's zone, if any, is ignored" {
+  echo '{"zone": "America/New_York", "times": ["06:00"]}' >"$schedule"
+  echo '{"zone": "Asia/Taipei"}' >"$TEAM_HOME/zone.json"
+  run_bin team-digest next
+  assert_equal "$status" 0
+  assert_contains "$output" "2026-11-25 06:00 Asia/Taipei = 2026-11-24 22:00 UTC"
+}
+
+@test "with no zone.json, digest.json's zone is read as before (the bridge)" {
+  echo '{"zone": "Asia/Taipei", "times": ["06:00"]}' >"$schedule"
+  run_bin team-digest next
+  assert_equal "$status" 0
+  assert_contains "$output" "2026-11-25 06:00 Asia/Taipei = 2026-11-24 22:00 UTC"
+}
+
+@test "with no zone.json, a digest.json zone that breaks a rule is still refused" {
+  echo '{"zone": "Mars/Olympus", "times": ["06:00"]}' >"$schedule"
+  run_bin team-digest next
+  assert_equal "$status" 1
+  assert_contains "$output" "team-digest: team zone: assistant/digest.json: zone: \"Mars/Olympus\" is not an IANA zone name"
+}
+
+@test "a digest.json of times alone is valid, and one with no times is still refused" {
+  echo '{"zone": "Asia/Taipei"}' >"$TEAM_HOME/zone.json"
+  echo '{"times": ["06:00", "18:30"]}' >"$schedule"
+  run_bin team-digest next
+  assert_equal "$status" 0
+  echo '{}' >"$schedule"
+  run_bin team-digest next
+  assert_equal "$status" 1
+  assert_equal "$output" "team-digest: assistant/digest.json: times: missing or not a list"
 }
 
 @test "TEAM_DIGEST_NOW must be seconds since the epoch, and a subcommand is needed" {
@@ -191,9 +258,9 @@ write_schedule() {
 # The draft's sources, each a stub: team-digest runs from a code checkout of the test's own whose
 # team (for team inbox, team notice, team uptime and team queue), team-sweep and team-quota are the
 # logging stub, answering with nothing waiting, no finding, production up (production_reply), the
-# week 62% used and no queue, as no proposal in the ledger asks for one; the live session
-# list is empty and Discord answers GET channels/<id> from $STUB_FIXTURES/threads/<id>.json, any
-# other call failing as a 404 does.
+# week 62% used and no queue, as no proposal in the ledger asks for one; the live session list is
+# empty and Discord answers GET channels/<id> from $STUB_FIXTURES/threads/<id>.json, any other call
+# failing as a 404 does.
 draft_views() {
   write_schedule Asia/Taipei '"06:00", "12:00", "18:00"'
   # 2026-11-24T22:02:00Z, Wednesday 06:02 in Taipei, two minutes after the overnight slot.
@@ -247,7 +314,8 @@ production_reply() {
     >"$STUB_FIXTURES/production.json"
 }
 
-# Append an event of <task> at <ts> to the ledger: event <ts> <task> <kind> [<jq object of its fields>]
+# Append an event of <task> at <ts> to the ledger: event <ts> <task> <kind> [<jq object of its
+# fields>]
 event() {
   jq -nc --arg ts "$1" --arg task "$2" --arg kind "$3" "{ts: \$ts, task: \$task, event: \$kind} + (${4:-{\}})" \
     >>"$TEAM_HOME/ledger.jsonl"
@@ -264,7 +332,8 @@ message_id() {
   echo $((((TEAM_DIGEST_NOW - $1) * 1000 - 1420070400000) << 22))
 }
 
-# The thread <id>'s answer to GET channels/<id>, its last message <seconds> before now: thread_last <id> <seconds>
+# The thread <id>'s answer to GET channels/<id>, its last message <seconds> before now: thread_last
+# <id> <seconds>
 thread_last() {
   printf '{"id": "%s", "type": 11, "last_message_id": "%s"}\n' "$1" "$(message_id "$2")" >"$STUB_FIXTURES/threads/$1.json"
 }
@@ -275,7 +344,7 @@ FOOT="-# Answer by number in #coordinator, or in the linked thread; the four wor
 @test "draft prints every section from its source, in order, for the period since the last 24 hours" {
   draft_views
   stub_reply team "**Waiting on you**
-- **1** T4 Four: ready to merge <https://github.com/owner/proj/pull/4> - unblocks 2 (1 task, 1 PR)
+- **1** T4 Four: ready to merge at abc1234 <https://github.com/owner/proj/pull/4> - unblocks 2 (1 task, 1 PR)
 - **3** T20 Cache design: topic under way <#2020> - unblocks 0
 $RANKED
 -# Owed you: T4 the reply"
@@ -302,7 +371,7 @@ $RANKED
   assert_equal "$output" "**Digest: overnight progress**, Wed 2026-11-25 06:00 Asia/Taipei
 
 **Waiting on you**
-- **1** T4 Four: ready to merge <https://github.com/owner/proj/pull/4>
+- **1** T4 Four: ready to merge at abc1234 <https://github.com/owner/proj/pull/4>
 - **3** T20 Cache design: topic under way <#2020>
 $RANKED
 -# Owed you: T4 the reply
@@ -362,7 +431,7 @@ https://discord.com/api/v10/channels/2121"
 @test "draft shows each item's unblocks at the before the night slot alone, when over 0, and the foot only when something waits" {
   draft_views
   stub_reply team "**Waiting on you**
-- **1** T4 Four: ready to merge <https://github.com/owner/proj/pull/4> - unblocks 2 (1 task, 1 PR)
+- **1** T4 Four: ready to merge at abc1234 <https://github.com/owner/proj/pull/4> - unblocks 2 (1 task, 1 PR)
 - **2** T5 keep: Keep (it) - unblocks 1 (1 task)
 - **3** Assistant: the thing - unblocks 0
 $RANKED"
@@ -371,7 +440,7 @@ $RANKED"
   assert_equal "$(sed -n 1,7p <<<"$output")" "**Digest: before the night**, Wed 2026-11-25 18:00 Asia/Taipei
 
 **Waiting on you**
-- **1** T4 Four: ready to merge <https://github.com/owner/proj/pull/4> - unblocks 2 (1 task, 1 PR)
+- **1** T4 Four: ready to merge at abc1234 <https://github.com/owner/proj/pull/4> - unblocks 2 (1 task, 1 PR)
 - **2** T5 keep: Keep (it) - unblocks 1 (1 task)
 - **3** Assistant: the thing
 $RANKED"
@@ -381,7 +450,7 @@ $RANKED"
   assert_equal "$(sed -n 1,7p <<<"$output")" "**Digest: check-in**, Wed 2026-11-25 12:00 Asia/Taipei
 
 **Waiting on you**
-- **1** T4 Four: ready to merge <https://github.com/owner/proj/pull/4>
+- **1** T4 Four: ready to merge at abc1234 <https://github.com/owner/proj/pull/4>
 - **2** T5 keep: Keep (it)
 - **3** Assistant: the thing
 $RANKED"
@@ -427,7 +496,8 @@ $(for i in $(seq 30 44); do echo "- T$i Task $i: <https://github.com/owner/proj/
   assert_equal "$(sed -n '/^\*\*Stuck/,/^$/p' <<<"$output")" "**Stuck**
 $(for i in $(seq 50 59); do echo "- T$i silent"; done)
 - and 2 more"
-  # A digest posted at 13:30Z leaves the merges after it, and a posting line or a bad line counts for nothing.
+  # A digest posted at 13:30Z leaves the merges after it, and a posting line or a bad line counts
+  # for nothing.
   printf '%s\n' '{"slot": "2026-11-24T10:00:00Z", "state": "posted", "machine": "home-pc", "at": "2026-11-24T13:30:00Z", "messages": ["1"]}' \
     '{"slot": "2026-11-24T22:00:00Z", "state": "posting", "machine": "home-pc", "at": "2026-11-24T22:00:30Z"}' 'not json' \
     >"$TEAM_HOME/assistant/digests.jsonl"
@@ -613,7 +683,8 @@ ASSISTANT=1570965039278596199
 AT_0559=1795557540 AT_0600=1795557600 AT_0700=1795561200 AT_0859=1795568340 AT_0901=1795568460
 HEAD_0600="**Digest: overnight progress**, Wed 2026-11-25 06:00 Asia/Taipei"
 
-# A posted line of the slot at the UTC instant <slot>, as a run on home-pc writes it: posted_slot <slot>
+# A posted line of the slot at the UTC instant <slot>, as a run on home-pc writes it: posted_slot
+# <slot>
 posted_slot() {
   jq -nc --arg slot "$1" '{slot: $slot, state: "posted", machine: "home-pc", at: $slot, messages: ["1568000000000000001"], late: false}' \
     >>"$TEAM_HOME/assistant/digests.jsonl"
@@ -932,7 +1003,8 @@ ruling() {
   event "$1" "$2" ruling "{on: \"other\", level: \"$3\", what: \"$4\", why: \"${5:-y}\", cost: \"${6:-c}\"}"
 }
 
-# The Rulings section of the draft text <draft>, from its heading to its blank line: rulings_section <draft>
+# The Rulings section of the draft text <draft>, from its heading to its blank line: rulings_section
+# <draft>
 rulings_section() {
   sed -n '/^\*\*Rulings/,/^$/p' <<<"$1" | sed '${/^$/d}'
 }

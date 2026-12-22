@@ -133,11 +133,11 @@
       "from": "release",
       "release": {
         "repo": "Chan-Software-Services/agent-team",
-        "tag": "comment-check-v0.1.0",
+        "tag": "comment-check-v0.2.0",
         "sha256": {
-          "linux-amd64": "e3cb1291c7ca270b2a4061c73dca2de1688703dea23b8bb7e17bdc6a1e0367d0",
-          "darwin-arm64": "a4ce0a67afd6ed809124cfa711a112e884dbff16204a98b4d97b0365b68064d1",
-          "darwin-amd64": "5dd1c1d9012f98870870e507b984427daeb34f98ee5a3c0421430c421d5891bf"
+          "linux-amd64": "14631681b90719fb01d2ccfc580236efea8d29b7783ae8681678f841b6f9c72f",
+          "darwin-arm64": "652ff1d9ee3dee716880a9a45169423307fa3b51bddd69c80118f678f8ba7c34",
+          "darwin-amd64": "d626557f616e3303f95bdb9903d6ca3aec29cc81f1e183c3d7889af7dc7b5c07"
         }
       },
       "dir": {
@@ -149,6 +149,7 @@
       "name": "no-mistakes",
       "version_cmd": "no-mistakes --version",
       "version_pattern": "no-mistakes version v([0-9]+\\.[0-9]+\\.[0-9]+[^ ]*)",
+      "note": "The doctor's gate-agent line reads the daemon's log line daemon environment ready (its path= value) in ~/.no-mistakes/logs/daemon.log, and its gate daemon line and the tools stage's restart read no-mistakes daemon status's line daemon running (pid <n>), so a pin move rechecks both against the new build.",
       "from": "fork",
       "release": {
         "repo": "kunchenguid/no-mistakes",
@@ -161,8 +162,8 @@
       },
       "fork": {
         "repo": "Chan-Software-Services/no-mistakes",
-        "commit": "a544ba66594682fb8a0594de77f45ed519a41381",
-        "version": "1.84.0-36-ga544ba6"
+        "commit": "2b1eec302c25d475b3634cd8277e6ac0b2d398e5",
+        "version": "1.84.0-257-g2b1eec3"
       },
       "dir": {
         "arch": "~/.no-mistakes/bin",

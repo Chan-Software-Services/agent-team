@@ -134,7 +134,8 @@ def architecture_row($map):
   . as $path | first($map[] | select(.path as $row | $path | architecture_under([$row]))) // null;
 
 # Whether a file, with its port map row, is in an architecture review's scope (H313 Q2): under
-# crates/, its row's step - or after, or no row; a step's number means that step ports or deletes it.
+# crates/, its row's step - or after, or no row; a step's number means that step ports or deletes
+# it.
 def architecture_in_scope($row): startswith("crates/") or $row == null or ($row.step | IN("-", "after"));
 
 

@@ -20,16 +20,16 @@
 # /usage shows and usage reads (below), so a status line reading's models stay empty, though the
 # line still reads a model_scoped a later Claude Code may give it. A window or model window with a
 # field missing or of another type is left out, never the whole reading.
-# line: the status line command, which settings/worker.json and coordinator.settings.json set
-# (and the shared user config, for Daniel's own sessions). It reads Claude Code's JSON on stdin,
-# giving up on input still open after QUOTA_READ_SECONDS, and prints one line: the model's display
-# name, "ctx <n>%" (the context window's use), "5h <n>%", "week <n>%", "<name> <n>%" for each model
-# window, then "resets <ddd HH:MM>" (the week's reset in the machine's local time), each part left
-# out when absent, joined by " · ", every percentage rounded down. Then, when the reading differs
-# from this machine's last one (a window's or model window's whole percent, any resets_at, or a
-# window that appeared or went), it appends it to the team home's
-# usage/<machine>/quota/<YYYY-MM-DD>.jsonl (its UTC day), which team-checkpoint commits with the
-# other usage files, then writes it to ~/.local/state/agent-team/quota.json, the machine's latest;
+# line: the status line command, which settings/worker.json and coordinator.settings.json set (and
+# the shared user config, for Daniel's own sessions). It reads Claude Code's JSON on stdin, giving
+# up on input still open after QUOTA_READ_SECONDS, and prints one line: the model's display name,
+# "ctx <n>%" (the context window's use), "5h <n>%", "week <n>%", "<name> <n>%" for each model
+# window, then "resets <ddd HH:MM>" (the week's reset in Daniel's zone), each part left out when
+# absent, joined by " · ", every percentage rounded down. Then, when the reading differs from this
+# machine's last one (a window's or model window's whole percent, any resets_at, or a window that
+# appeared or went), it appends it to the team home's usage/<machine>/quota/<YYYY-MM-DD>.jsonl (its
+# UTC day), which team-checkpoint commits with the other usage files, then writes it to
+# ~/.local/state/agent-team/quota.json, the machine's latest;
 # both under the lock quota.lock beside that file, taken without waiting (flock -n), the write
 # skipped when another session holds it. A reading with no window at all (rate_limits null or
 # absent: an API key, or a session before its first reply) is never written. With no team home,
@@ -43,74 +43,74 @@
 # fresh empty directory it removes afterwards while it is still empty (rmdir), bounded by timeout
 # (QUOTA_USAGE_SECONDS, then a kill QUOTA_USAGE_KILL_SECONDS later). It sends the control request
 # initialize, as the SDK does first, then get_usage with skip_behaviors (the SDK's experimental
-# usage_EXPERIMENTAL_MAY_CHANGE_DO_NOT_RELY_ON_THIS_API_YET, whose shape may change),
-# reads lines until that answer, every other line ignored, then closes Claude Code's input and
-# waits for it; TEAM_QUOTA_USAGE_SECONDS, a test seam, sets QUOTA_USAGE_SECONDS. Claude Code
-# fetches the usage with its own login, reusing its own answer for a minute: no team code reads a
-# credential file or ~/.claude.json, or sees a token, and the answer as it came is never printed,
-# logged or recorded. A good answer's rate_limits holds model_scoped as a list: usage keeps its
-# five_hour and seven_day windows ({used: utilization, resets_at}) and each model_scoped entry
-# ({name: display_name, used: utilization, resets_at}), utilization a number from 0 to 1000 and
-# resets_at an ISO time, each one whose utilization or resets_at is null left out, as /usage leaves
-# it out; every other key of rate_limits (Sonnet's, Opus's and the OAuth apps' weeks, spend and
-# overage) is dropped unread. Its reading is {at, machine, source: "usage", windows, models}, at
-# the time the read began, source telling it from a status line reading, which has none; it is
-# appended to the same day file as the line's, with a team home and a machine name, every read,
-# since its at is what says the model window is fresh, and never to quota.json. After each attempt it writes the attempt record
+# usage_EXPERIMENTAL_MAY_CHANGE_DO_NOT_RELY_ON_THIS_API_YET, whose shape may change), reads lines
+# until that answer, every other line ignored, then closes Claude Code's input and waits for it;
+# TEAM_QUOTA_USAGE_SECONDS, a test seam, sets QUOTA_USAGE_SECONDS. Claude Code fetches the usage
+# with its own login, reusing its own answer for a minute: no team code reads a credential file or
+# ~/.claude.json, or sees a token, and the answer as it came is never printed, logged or recorded. A
+# good answer's rate_limits holds model_scoped as a list: usage keeps its five_hour and seven_day
+# windows ({used: utilization, resets_at}) and each model_scoped entry ({name: display_name, used:
+# utilization, resets_at}), utilization a number from 0 to 1000 and resets_at an ISO time, each one
+# whose utilization or resets_at is null left out, as /usage leaves it out; every other key of
+# rate_limits (Sonnet's, Opus's and the OAuth apps' weeks, spend and overage) is dropped unread. Its
+# reading is {at, machine, source: "usage", windows, models}, at the time the read began, source
+# telling it from a status line reading, which has none; it is appended to the same day file as the
+# line's, with a team home and a machine name, every read, since its at is what says the model
+# window is fresh, and never to quota.json. After each attempt it writes the attempt record
 # ~/.local/state/agent-team/quota-usage.json, {at, ok, why, reading: the last good reading, or
 # null}, ok false with why on a failure, the reading's only home with no team home or no machine
 # name; the attempt holds the lock quota-usage.lock beside it, taken without waiting and closed in
 # Claude Code, so two reads never run at once and nothing Claude Code leaves running holds it:
-# while another holds it, usage prints "another usage read is running" on
-# stderr, changes nothing and exits 75. It prints "model windows read: <name> <n>% (resets <ddd
-# HH:MM>)" for each model window, joined by ", ", or "model windows read: none, Claude Code's
-# answer gives no model's own week" for an empty model_scoped, and exits 0. A failure records no
-# reading, keeps the last good one in the attempt record, prints "model windows not read: <why>"
-# and exits 1, the why one of: "claude is not on the PATH"; "Claude Code gave no get_usage answer
-# within <QUOTA_USAGE_SECONDS> s"; "Claude Code exited <rc> before its get_usage answer"; "Claude
-# Code refused get_usage: <its error text>" (control characters as spaces, sk-ant- and every
-# character of [A-Za-z0-9_-] after it, and every run of 32 or more of those, as [redacted], cut at
-# 200 characters; "an error with no text" with none); "Claude Code's answer holds no rate limits
-# (its usage fetch failed, or this login has no claude.ai plan)" (rate_limits null or absent, or no
-# window and no model once the nulls are left out); "Claude Code's answer holds no model_scoped, so
-# it could not tell the model windows"; or "Claude Code's answer is in a shape team-quota does not
-# know (<field>)", <field> rate_limits, model_scoped (not a list), model_scoped entry, five_hour or
-# seven_day (not an object or null, or a field of the wrong type or out of range), one wrong window
-# or entry refusing the whole answer. With --if-due it reads only when due, with no attempt record
-# or its at at least QUOTA_USAGE_EVERY_MINUTES less QUOTA_USAGE_SLACK_SECONDS (the heartbeat's
-# slack) ago, printing nothing and exiting 0 when not, and
-# prints its line only when the outcome differs from the last attempt's (none, ok changed, or
-# another why), so the heartbeat logs each change once; the models' numbers are no part of it.
+# while another holds it, usage prints "another usage read is running" on stderr, changes nothing
+# and exits 75. It prints "model windows read: <name> <n>% (resets <ddd HH:MM>)" for each model
+# window, joined by ", ", or "model windows read: none, Claude Code's answer gives no model's own
+# week" for an empty model_scoped, and exits 0. A failure records no reading, keeps the last good
+# one in the attempt record, prints "model windows not read: <why>" and exits 1, the why one of:
+# "claude is not on the PATH"; "Claude Code gave no get_usage answer within <QUOTA_USAGE_SECONDS>
+# s"; "Claude Code exited <rc> before its get_usage answer"; "Claude Code refused get_usage: <its
+# error text>" (control characters as spaces, sk-ant- and every character of [A-Za-z0-9_-] after it,
+# and every run of 32 or more of those, as [redacted], cut at 200 characters; "an error with no
+# text" with none); "Claude Code's answer holds no rate limits (its usage fetch failed, or this
+# login has no claude.ai plan)" (rate_limits null or absent, or no window and no model once the
+# nulls are left out); "Claude Code's answer holds no model_scoped, so it could not tell the model
+# windows"; or "Claude Code's answer is in a shape team-quota does not know (<field>)", <field>
+# rate_limits, model_scoped (not a list), model_scoped entry, five_hour or seven_day (not an object
+# or null, or a field of the wrong type or out of range), one wrong window or entry refusing the
+# whole answer. With --if-due it reads only when due, with no attempt record or its at at least
+# QUOTA_USAGE_EVERY_MINUTES less QUOTA_USAGE_SLACK_SECONDS (the heartbeat's slack) ago, printing
+# nothing and exiting 0 when not, and prints its line only when the outcome differs from the last
+# attempt's (none, ok changed, or another why), so the heartbeat logs each change once; the models'
+# numbers are no part of it.
 # status: the windows reading, the newest reading with a window across every machine's
 # usage/*/quota/ (each machine's newest day file that holds one, an older one standing when a newer
 # holds none), this machine's state file and its usage attempt record's reading, by its at; a stored
 # window or model window that breaks the rules above is left out, and a line that is not a reading,
 # or is left with no window, is skipped. The model reading apart, the newest usage reading or
 # reading holding a model window in each machine's newer of its latest two day files that holds one
-# (a read just before midnight UTC is found once the line has opened the next day's), the state
-# file and the attempt record's reading: the one source of model windows, fresh at most
+# (a read just before midnight UTC is found once the line has opened the next day's), the state file
+# and the attempt record's reading: the one source of model windows, fresh at most
 # QUOTA_MODEL_FRESH_MINUTES old. It prints "read on <machine> <n> min ago" (": stale, over 180
 # minutes old" past QUOTA_FRESH_MINUTES), then one line per window, five_hour, seven_day, every
 # other window by name, then, while the model reading is fresh, each of its model windows as
 # model:<name>: "<name> <n>% (<reset_text>)", with ", past <thresholds>" for the thresholds it has
 # crossed and, on a model window, "; read <n> min ago", the model reading's own age; then the model
 # note when there is one. A window's reset_text is "resets <ddd HH:MM>", or "reset at <ddd HH:MM>,
-# since this reading" once that time has passed, in the machine's local time: the words every
-# reader of the status shows. A window crosses a threshold of QUOTA_THRESHOLDS when its use is at
-# least the threshold and it has not reset since the reading. The model note, whenever no fresh
-# model window is shown, ends "; a rule on a model's week falls back to seven_day": "model windows:
+# since this reading" once that time has passed, in Daniel's zone (UTC, marked " UTC", when it
+# cannot be read): the words every reader of the status shows. A window crosses a threshold of
+# QUOTA_THRESHOLDS when its use is at least the threshold and it has not reset since the reading.
+# The model note, whenever no fresh model window is shown, ends "; a rule on a model's week falls
+# back to seven_day": "model windows:
 # none read yet (team-quota usage reads them from Claude Code, every <QUOTA_USAGE_EVERY_MINUTES>
-# minutes on the heartbeat)",
-# "model windows: none fresh, the last read <n> min ago on <machine>", or "model windows: none,
-# Claude Code's usage read <n> min ago on <machine> gives no model's own week", and, when this
-# machine's last usage read failed, "; the last read here failed: <why>" after it. With no reading
-# anywhere it prints "no quota reading yet: no session has shown a status line since team-quota
-# was set up". With --json (schema team-quota/1): {schema, reading (the windows reading, or null),
-# age_minutes (or null), fresh (age_minutes at most 180), windows: [{name, used, resets_at, reset
-# (true once resets_at has passed), reset_text, crossed}], model_reading (or null),
-# model_age_minutes (or null), model_fresh, model_problem (the why of this machine's last usage
-# read when it failed, else null), model_note (or null)}; with no reading at all, model_note is
-# null unless model_problem is set.
+# minutes on the heartbeat)", "model windows: none fresh, the last read <n> min ago on <machine>",
+# or "model windows: none, Claude Code's usage read <n> min ago on <machine> gives no model's own
+# week", and, when this machine's last usage read failed, "; the last read here failed: <why>" after
+# it. With no reading anywhere it prints "no quota reading yet: no session has shown a status line
+# since team-quota was set up". With --json (schema team-quota/1): {schema, reading (the windows
+# reading, or null), age_minutes (or null), fresh (age_minutes at most 180), windows: [{name, used,
+# resets_at, reset (true once resets_at has passed), reset_text, crossed}], model_reading (or null),
+# model_age_minutes (or null), model_fresh, model_problem (the why of this machine's last usage read
+# when it failed, else null), model_note (or null)}; with no reading at all, model_note is null
+# unless model_problem is set.
 # status reads only, and like line and usage it needs no team home: with none it reads this
 # machine's state files alone.
 # An assistant session is refused usage, the heartbeat's act (assistant_refusal in bin/lib/team.sh,
@@ -181,8 +181,10 @@ def iso_epoch:
   | (.d + "Z" | fromdateiso8601) - (if .z == "Z" then 0 else (.z | gsub(":"; "")) as $o
       | (($o[1:3] | tonumber) * 3600 + ($o[3:5] | tonumber) * 60) * (if $o[0:1] == "-" then -1 else 1 end) end);
 def is_number: type == "number" and isinfinite == false and isnan == false;
-# A time shown to Daniel: the machine'"'"'s local day and time.
-def clock: strflocaltime("%a %H:%M");
+# A time shown to Daniel: their day and time, in the zone of the jq process'"'"'s TZ, which the
+# caller sets to Daniel'"'"'s zone (daniel_zone), with " UTC" after it when the caller'"'"'s
+# DANIEL_ZONE_FALLBACK is set (the zone could not be read).
+def clock: strflocaltime("%a %H:%M") + (if ($ENV.DANIEL_ZONE_FALLBACK // "") != "" then " UTC" else "" end);
 '
 
 # The status line, then the reading's windows and models as one compact JSON line, from Claude
@@ -246,7 +248,10 @@ record() {
 quota_line() {
   local input='' out='' line='' reading='' model='"display_name"[[:space:]]*:[[:space:]]*"([^"]*)"'
   IFS= read -r -d '' -t "$QUOTA_READ_SECONDS" input || true
-  if out=$(LC_ALL=C jq -r "$LINE_JQ" <<<"$input" 2>/dev/null) && [[ $out == *$'\n'* ]]; then
+  # Daniel's zone for the reset times: with a stale or missing team binary nothing is built here and
+  # they are UTC, marked, until another call has rebuilt it.
+  daniel_zone 1 >/dev/null
+  if out=$(TZ=$DANIEL_ZONE DANIEL_ZONE_FALLBACK=${DANIEL_ZONE_FALLBACK:-} LC_ALL=C jq -r "$LINE_JQ" <<<"$input" 2>/dev/null) && [[ $out == *$'\n'* ]]; then
     line=${out%%$'\n'*} reading=${out#*$'\n'}
   elif [[ $input =~ $model ]]; then
     line=${BASH_REMATCH[1]}
@@ -422,7 +427,8 @@ quota_usage() {
         echo "team-quota: the reading could not be appended to $file; the attempt record keeps it" >&2
       fi
     fi
-    line=$(LC_ALL=C jq -r "$USAGE_LINE_JQ" <<<"$reading")
+    daniel_zone >/dev/null
+    line=$(TZ=$DANIEL_ZONE DANIEL_ZONE_FALLBACK=${DANIEL_ZONE_FALLBACK:-} LC_ALL=C jq -r "$USAGE_LINE_JQ" <<<"$reading")
   else
     ok=false why=$(jq -c .why <<<"$result") rc=1
     kept=$(jq -c '.reading // null' <<<"$last")
@@ -540,7 +546,8 @@ quota_status() {
   if [[ -f $USAGE_STATE ]]; then
     problem=$(jq -c 'if .ok == false and (.why | type) == "string" then .why else null end' "$USAGE_STATE" 2>/dev/null) || problem=null
   fi
-  status=$(LC_ALL=C jq -c --argjson thresholds "$QUOTA_THRESHOLDS" --argjson fresh "$QUOTA_FRESH_MINUTES" \
+  daniel_zone >/dev/null
+  status=$(TZ=$DANIEL_ZONE DANIEL_ZONE_FALLBACK=${DANIEL_ZONE_FALLBACK:-} LC_ALL=C jq -c --argjson thresholds "$QUOTA_THRESHOLDS" --argjson fresh "$QUOTA_FRESH_MINUTES" \
     --argjson model "$model" --argjson model_fresh "$QUOTA_MODEL_FRESH_MINUTES" --argjson problem "$problem" \
     --argjson every "$QUOTA_USAGE_EVERY_MINUTES" \
     "$STATUS_JQ" <<<"$windows")

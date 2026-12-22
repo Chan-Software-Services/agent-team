@@ -9,7 +9,7 @@ setup() {
   sandbox
   mkdir -p "$HOME/.config/agent-team"
   echo home-pc >"$HOME/.config/agent-team/machine"
-  # The reading's resets are shown in the machine's local time: UTC here.
+  # The reading's resets are shown in Daniel's zone: UTC here with no zone.json.
   export TZ=UTC
 }
 
@@ -44,6 +44,16 @@ fake_quota() {
   assert_equal "$stderr" ""
   assert_equal "$output" "$(printf '%s\n' "home-pc: no reading of the machine's load yet" \
     "quota: week 72% (resets Mon 09:00), 5h 23%, read 12 min ago")"
+}
+
+@test "the quota line's reset is in Daniel's zone, and in UTC with UTC after it when zone.json is bad" {
+  reading 12 "$WEEK"
+  printf '{"zone": "Pacific/Kiritimati"}\n' >"$TEAM_HOME/zone.json"
+  run_bin -0 team-capacity status --stored
+  assert_equal "${lines[-1]}" "quota: week 72% (resets Mon 23:00), 5h 23%, read 12 min ago"
+  printf 'not json\n' >"$TEAM_HOME/zone.json"
+  run_bin -0 team-capacity status --stored
+  assert_equal "${lines[-1]}" "quota: week 72% (resets Mon 09:00 UTC), 5h 23%, read 12 min ago"
 }
 
 @test "status takes a reading of the load first and still ends with the quota line" {

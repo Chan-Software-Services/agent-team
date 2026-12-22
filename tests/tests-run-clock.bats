@@ -6,10 +6,11 @@
 # files naming it (directly, by a directory, through a helper), a change to tests/run, tests/shards
 # or the shim selects this file, the empty tree selects every file, --shard <k>/<n> splits the
 # touched files by tests/shards' weights (the shards' lists together the unsharded one, each file in
-# one shard, a shard with none passing with its own line), and macOS, a missing cc and a
-# malformed command line are refused. Each runs in a checkout of its own, with this checkout's bin/, tests/run,
-# tests/shards and shim, and the vendored bats. The cases that build the shim need Linux and cc,
-# and those that run a file under it a dynamically linked jq too, which the test shards' jq is not;
+# one shard, a shard with none passing with its own line, and so over the count tests/shards plan
+# --files plans for them), and macOS, a missing cc and a malformed command line are refused. Each
+# runs in a checkout of its own, with this checkout's bin/, tests/run, tests/shards and shim, and
+# the vendored bats. The cases that build the shim need Linux and cc, and those that run a file
+# under it a dynamically linked jq too, which the test shards' jq is not;
 # each skips without them unless CLOCK_TESTS=require, which CI's future-clock job sets.
 
 load helpers/common
@@ -281,6 +282,42 @@ shard_checkout() {
     shards+=$output
   done
   assert_equal "$shards" tests/more1.bats
+}
+
+# future-clock's count comes from tests/shards plan over the files the change touches, and the
+# shards of that count together list those files, each once, as the job runs them.
+@test "the shards tests/shards plan --files plans for the touched files together list them, each once" {
+  local copy=$BATS_TEST_TMPDIR/copy empty plan n k shards all
+  shard_checkout "$copy"
+  empty=$(git -C "${copy:?}" hash-object -t tree /dev/null)
+  # Two light files touched: one shard, which lists both.
+  echo '# touched' >>"$copy/tests/more1.bats"
+  echo '# touched' >>"$copy/tests/more2.bats"
+  git -C "${copy:?}" commit -qam touch
+  run -0 --separate-stderr "$copy/tests/run" bats --clock-ahead 365 --touched base --list
+  all=$output
+  printf '%s\n' "$all" >"$copy/touched"
+  assert_equal "$all" $'tests/more1.bats\ntests/more2.bats'
+  plan=$(GITHUB_ACTIONS='' "$copy/tests/shards" plan 2 --files "$copy/touched" 2>/dev/null)
+  assert_equal "$plan" $'count=1\nshards=[1]'
+  run -0 --separate-stderr "$copy/tests/run" bats --clock-ahead 365 --touched base --shard 1/1 --list
+  assert_equal "$(LC_ALL=C sort <<<"$output")" "$all"
+  # Every file touched, with timings that make one shard too long: the plan's own count of shards
+  # lists each file once.
+  run -0 --separate-stderr "$copy/tests/run" bats --clock-ahead 365 --touched "$empty" --list
+  all=$output
+  printf '%s\n' "$all" >"$copy/touched"
+  printf 'file\tlinux\tmacos\n' >"$copy/timings.tsv"
+  while IFS= read -r k; do printf '%s\t1000\t1000\n' "$k"; done <<<"$all" >>"$copy/timings.tsv"
+  plan=$(TESTS_TIMINGS=$copy/timings.tsv GITHUB_ACTIONS='' "$copy/tests/shards" plan 1 --files "$copy/touched" 2>/dev/null)
+  n=$(sed -n 's/^count=//p' <<<"$plan")
+  ((n > 1)) || { echo "six files of 1000 seconds, one at once, plan $n shard" >&2; return 1; }
+  shards=''
+  for ((k = 1; k <= n; k++)); do
+    TESTS_TIMINGS=$copy/timings.tsv run -0 --separate-stderr "$copy/tests/run" bats --clock-ahead 365 --touched "$empty" --shard "$k/$n" --list
+    shards+=${output:+$output$'\n'}
+  done
+  assert_equal "$(LC_ALL=C sort <<<"${shards%$'\n'}")" "$all"
 }
 
 @test "a shard with no touched file prints its own line and passes, the shard with one runs it" {

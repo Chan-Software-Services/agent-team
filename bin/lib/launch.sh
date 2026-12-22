@@ -87,14 +87,14 @@ launch_singleton() {
 # moved into place. In every string of both, @TEAM_CODE@ names this checkout, and each extra
 # @<KEY>@ its value.
 # The servers denied are every one that `claude mcp list`, run in the working directory, names,
-# but the MCP template's own, those of a plugin the settings enable (plugin:<plugin>:<server>),
-# and the claude.ai connectors <connectors> keeps, a JSON list of names, by exact name (none when
-# it is empty). Dies when <connectors> is named but is not such a list, so a missing file never
-# denies every connector unsaid. Each line of the list is "<name>: <what it runs> - <health>", and a name
+# but the MCP template's own, those of a plugin the settings enable (plugin:<plugin>:<server>), and
+# the claude.ai connectors <connectors> keeps, a JSON list of names, by exact name (none when it is
+# empty). Dies when <connectors> is named but is not such a list, so a missing file never denies
+# every connector unsaid. Each line of the list is "<name>: <what it runs> - <health>", and a name
 # holds no ": ". Dies when the list fails, and when it printed a line but named no server in its
-# format, naming its first line, since a changed format would deny nothing; an empty list, or
-# Claude Code's "No MCP servers configured." line, denies none. The list's health check starts
-# the servers, so they get no lock.
+# format, naming its first line, since a changed format would deny nothing; an empty list, or Claude
+# Code's "No MCP servers configured." line, denies none. The list's health check starts the servers,
+# so they get no lock.
 # With the worker login on (bin/lib/github-login.sh), the settings' env gains worker_login_env's
 # pairs, so gh and git in the session answer as that login; with it off, the settings are the
 # template's alone. Before writing anything it refuses, with the reader's message, a malformed
@@ -111,7 +111,7 @@ launch_settings() {
     kept=$(jq -ce 'if type == "array" and all(type == "string") then . else empty end' "$connectors" 2>/dev/null) ||
       die "cannot read the connectors to keep, $connectors (a JSON list of names), so the connectors to deny are unknown"
   fi
-  code=$(dirname "$(dirname "$TEAM_LIB")")
+  code=$TEAM_CODE
   named=(--arg @TEAM_CODE@ "$code")
   for pair; do
     [[ $pair =~ ^(@[A-Z_]+@)=(.*)$ ]] || die "launch_settings: not a substitution @<KEY>@=<value>: $pair"
@@ -206,8 +206,9 @@ source "$LAUNCH_LIB/teamd.sh"
 # An axis no line names is the settings' word, as Claude Code reads it, logged settings: the model
 # an ANTHROPIC_MODEL in the env of <settings>, then of the user settings
 # (${CLAUDE_CONFIG_DIR:-~/.claude}/settings.json), then their model key in that order; the effort
-# a CLAUDE_CODE_EFFORT_LEVEL in the env of each, then each one's modelSettings.<the model>.effortLevel,
-# then each one's effortLevel; with none, Claude Code's own default, logged default.
+# a CLAUDE_CODE_EFFORT_LEVEL in the env of each, then each one's modelSettings.<the
+# model>.effortLevel, then each one's effortLevel; with none, Claude Code's own default, logged
+# default.
 # A missing file names nothing. A file that does not read (team models exits non-zero, its first
 # line a problem of the file, "models.toml: ...") is a warning on stderr, "<script>: models.toml
 # does not read: <its first line>; launching on the settings' model"; any other failure of

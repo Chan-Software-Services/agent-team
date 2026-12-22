@@ -31,6 +31,7 @@ pub enum WordKind {
     RequestAnswer,
     HoldLift,
     DefaultRestore,
+    MergeDelegation,
     Schedule,
     ProposalApproval,
 }
@@ -47,6 +48,7 @@ impl WordKind {
         WordKind::RequestAnswer,
         WordKind::HoldLift,
         WordKind::DefaultRestore,
+        WordKind::MergeDelegation,
         WordKind::Schedule,
         WordKind::ProposalApproval,
     ];
@@ -64,6 +66,7 @@ impl WordKind {
             WordKind::RequestAnswer => "an answer",
             WordKind::HoldLift => "a hold's lift",
             WordKind::DefaultRestore => "a default merge word's restore",
+            WordKind::MergeDelegation => "Daniel's standing merge word",
             WordKind::Schedule => "a schedule word",
             WordKind::ProposalApproval => "a proposal approval",
         }
@@ -85,7 +88,7 @@ impl WordKind {
             WordKind::PermissionAnswer => ValidityRule::SingleUseBoundToRequest,
             WordKind::RequestAnswer => ValidityRule::BoundToRequest,
             WordKind::HoldLift => ValidityRule::BoundToHold,
-            WordKind::DefaultRestore => ValidityRule::BoundToScope,
+            WordKind::DefaultRestore | WordKind::MergeDelegation => ValidityRule::BoundToScope,
             WordKind::Schedule => ValidityRule::BoundToScheduleKind,
             WordKind::ProposalApproval => ValidityRule::ProposalBodyHash,
         }
@@ -145,6 +148,10 @@ pub const VALIDITY: &[ValidityRow] = &[
     ValidityRow {
         rule: "authority.validity.default-restore",
         word: WordKind::DefaultRestore,
+    },
+    ValidityRow {
+        rule: "authority.validity.merge-delegation",
+        word: WordKind::MergeDelegation,
     },
     ValidityRow {
         rule: "authority.validity.schedule",
@@ -270,10 +277,18 @@ pub enum Verb {
     MemoryList,
     MemoryApprove,
     MemoryDrop,
+    MemoryRegroup,
     MemoryTicket,
     ConsultRecord,
     ConsultList,
     ConsultCheck,
+    ZoneSet,
+    DayList,
+    DayAdd,
+    DayDone,
+    DayKeep,
+    DayDrop,
+    DayDate,
 }
 
 impl Verb {
@@ -326,10 +341,18 @@ impl Verb {
         Verb::MemoryList,
         Verb::MemoryApprove,
         Verb::MemoryDrop,
+        Verb::MemoryRegroup,
         Verb::MemoryTicket,
         Verb::ConsultRecord,
         Verb::ConsultList,
         Verb::ConsultCheck,
+        Verb::ZoneSet,
+        Verb::DayList,
+        Verb::DayAdd,
+        Verb::DayDone,
+        Verb::DayKeep,
+        Verb::DayDrop,
+        Verb::DayDate,
     ];
 
     #[must_use]
@@ -383,10 +406,18 @@ impl Verb {
             Verb::MemoryList => "memory_list",
             Verb::MemoryApprove => "memory_approve",
             Verb::MemoryDrop => "memory_drop",
+            Verb::MemoryRegroup => "memory_regroup",
             Verb::MemoryTicket => "memory_ticket",
             Verb::ConsultRecord => "consult_record",
             Verb::ConsultList => "consult_list",
             Verb::ConsultCheck => "consult_check",
+            Verb::ZoneSet => "zone_set",
+            Verb::DayList => "day_list",
+            Verb::DayAdd => "day_add",
+            Verb::DayDone => "day_done",
+            Verb::DayKeep => "day_keep",
+            Verb::DayDrop => "day_drop",
+            Verb::DayDate => "day_date",
         }
     }
 
@@ -418,9 +449,18 @@ impl Verb {
             | Verb::QueueTidy
             | Verb::QueueImport => Some("keeps no queue"),
             Verb::FindingsRecord | Verb::FindingsTriage => Some("keeps no findings"),
-            Verb::MemoryCollect | Verb::MemoryApprove | Verb::MemoryDrop | Verb::MemoryTicket => {
-                Some("keeps no memory")
-            }
+            Verb::MemoryCollect
+            | Verb::MemoryApprove
+            | Verb::MemoryDrop
+            | Verb::MemoryRegroup
+            | Verb::MemoryTicket => Some("keeps no memory"),
+            Verb::ZoneSet => Some("keeps no zone"),
+            Verb::DayList
+            | Verb::DayAdd
+            | Verb::DayDone
+            | Verb::DayKeep
+            | Verb::DayDrop
+            | Verb::DayDate => Some("keeps no day list"),
             Verb::Hello
             | Verb::Append
             | Verb::Status
@@ -499,10 +539,18 @@ const COMMAND_LINE: &[Verb] = &[
     Verb::MemoryList,
     Verb::MemoryApprove,
     Verb::MemoryDrop,
+    Verb::MemoryRegroup,
     Verb::MemoryTicket,
     Verb::ConsultRecord,
     Verb::ConsultList,
     Verb::ConsultCheck,
+    Verb::ZoneSet,
+    Verb::DayList,
+    Verb::DayAdd,
+    Verb::DayDone,
+    Verb::DayKeep,
+    Verb::DayDrop,
+    Verb::DayDate,
 ];
 
 const READERS: &[Verb] = &[
@@ -691,6 +739,7 @@ mod tests {
                 (WordKind::RequestAnswer, ValidityRule::BoundToRequest),
                 (WordKind::HoldLift, ValidityRule::BoundToHold),
                 (WordKind::DefaultRestore, ValidityRule::BoundToScope),
+                (WordKind::MergeDelegation, ValidityRule::BoundToScope),
                 (WordKind::Schedule, ValidityRule::BoundToScheduleKind),
                 (WordKind::ProposalApproval, ValidityRule::ProposalBodyHash),
             ]

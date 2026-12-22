@@ -3,9 +3,9 @@
 #               team guard fence, alone, with --coordinator and with --assistant) on one
 #               harmless call (ls), the assistant's Discord guard (assistant-discord-guard) on a
 #               read of #assistant itself (fetch_messages of ASSISTANT_CHANNEL, which asks
-#               Discord nothing), the Discord replies' content scan (reply-scan) on a harmless reply (the text
-#               "team-doctor probe", no files), which reads the owner's details, the registry
-#               and each project's real-data markers as the coordinator's replies do, so a
+#               Discord nothing), the Discord replies' content scan (reply-scan) on a harmless reply
+#               (the text "team-doctor probe", no files), which reads the owner's details, the
+#               registry and each project's real-data markers as the coordinator's replies do, so a
 #               missing team home, registry or values file fails this line, and the workers'
 #               session records guard (session-records-guard) on a Read outside the session
 #               records (of a file in the doctor's scratch directory) as well, each within its

@@ -22,7 +22,8 @@
 # (<slot>/target/<profile>, one holding .cargo-lock), least recently built first, down to 32 GiB,
 # never one built in the last 2 hours, one a process names or one a cargo holds locked. It runs
 # after the Go part, and a registry that cannot be read fails it alone.
-# Each store of capped size (the Go build cache, Rust build output) runs on one policy, disk_trim_store <store>:
+# Each store of capped size (the Go build cache, Rust build output) runs on one policy,
+# disk_trim_store <store>:
 # measure the store, return at or under its cap, pick the oldest entries last used before the keep
 # window's cutoff until 80% of the cap is reached, remove them (or say it would), measure again,
 # print and record the trim line, and say the over-cap line once a local day. A store is the

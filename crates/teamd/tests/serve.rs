@@ -2663,6 +2663,8 @@ fn post_to_t1(home: &Home, text: &str, attach: Vec<PathBuf>) -> PostRequest {
         attach,
         retract: None,
         call: None,
+        thread: None,
+        release: false,
     }
 }
 
@@ -6032,6 +6034,78 @@ fn a_merge_default_restored_withdrawn_and_restored_again_with_the_first_message_
     assert_eq!(again, first);
     assert_eq!(lines_of(&home, "merge-default-restored").len(), 1);
     assert_eq!(lines_of(&home, "merge-default-withdrawn").len(), 2);
+    assert_eq!(said(&terminate(&mut service)).0, Some(0));
+}
+
+fn found_in(role: &str, conversation: &str) -> Value {
+    let mut read = found(true, false, "2026-12-07T10:05:00Z", conversation);
+    read["place"]["role"] = json!(role);
+    read
+}
+
+fn delegation(message: u64, channel: &str) -> Value {
+    json!({
+        "ts": "2026-12-07T10:06:00Z", "task": "T1", "event": "merge-delegated",
+        "message": message.to_string(), "channel": channel,
+    })
+}
+
+#[test]
+fn a_merge_delegated_read_back_from_coordinator_is_logged_with_its_act_key_and_one_from_a_thread_is_refused()
+ {
+    let (home, token) = asking_home();
+    let mut service = serve_on_path(&home);
+    home.connect(&mut service);
+    let door =
+        Client::connect_as_door(&home.agent_runtime(), &home.records(), &token).expect("the door");
+    let mut jobs = door.events(None).expect("the door's stream");
+
+    let caller = log_word_in_thread(&home, delegation(MERGE_WORD, "500"));
+    let read = door_job(&door, &mut jobs);
+    door.door_result(&read.id, &door_answer(&found_in("other", "500")))
+        .expect("the read's result is taken");
+    let refusal = caller
+        .join()
+        .expect("the caller ends")
+        .expect_err("a word from a task's thread");
+    assert_eq!(refusal.class(), Class::Refused, "{refusal}");
+    assert!(refusal.to_string().contains("#coordinator"), "{refusal}");
+    assert!(lines_of(&home, "merge-delegated").is_empty());
+
+    let caller = log_word_in_thread(&home, delegation(MERGE_WORD, "500"));
+    let read = door_job(&door, &mut jobs);
+    door.door_result(&read.id, &door_answer(&found_in("coordinator", "500")))
+        .expect("the read's result is taken");
+    let first = caller.join().expect("the caller ends").expect("the word");
+    assert_eq!(
+        first,
+        LogWordAnswer {
+            word: format!("merge-delegated/T1/{MERGE_WORD}"),
+            push: Some(PushDue {
+                tasks: vec!["T1".to_owned()],
+                kinds: vec!["merge-delegated".to_owned()],
+            }),
+        }
+    );
+    let logged = lines_of(&home, "merge-delegated");
+    assert_eq!(logged.len(), 1, "{logged:?}");
+    assert_eq!(
+        logged[0]["act_key"]
+            .as_str()
+            .map(|key| key.starts_with(&format!("merge-delegated/T1/{MERGE_WORD}/"))),
+        Some(true),
+        "{logged:?}"
+    );
+    assert_eq!(
+        log_word(&home, delegation(MERGE_WORD, "500")).expect("the word logged again"),
+        first
+    );
+    assert_eq!(lines_of(&home, "merge-delegated").len(), 1);
+
+    let refusal = log_word(&home, delegation(MERGE_WORD + 1, "not-a-channel"))
+        .expect_err("a channel that is no Discord id");
+    assert_eq!(refusal.class(), Class::Refused, "{refusal}");
+    assert!(refusal.to_string().contains("channel"), "{refusal}");
     assert_eq!(said(&terminate(&mut service)).0, Some(0));
 }
 

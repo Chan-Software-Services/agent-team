@@ -10,6 +10,7 @@ Task directory: `{{task_dir}}/` in the worktree (excluded from git): `spec.md`, 
 1. Read `{{task_dir}}/spec.md` and every note in `{{task_dir}}/build-notes/`; the boxes of {{tickets}} are ticked, or the ticket says why not.
 
 {{> delivery}}
+{{> path}}
 
 ## Rules
 

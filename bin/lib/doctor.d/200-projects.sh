@@ -55,16 +55,16 @@
 
 # team project refuses a missing or broken registry itself, the first problem first.
 
-# The slots line of <project>, whose registered slots <slot>... are all in the treehouse pool
-# <pool> of the checkout <path>: each slot of the pool (pool_slots) and each other numbered
-# folder beside them, by number. A slot that is a worktree of the checkout, as the checkout's
-# record says (worktree_git_dir), whose .git file names the git directory that record gives
+# The slots line of <project>, whose registered slots <slot>... are all in the treehouse pool <pool>
+# of the checkout <path>: each slot of the pool (pool_slots) and each other numbered folder beside
+# them, by number. A slot that is a worktree of the checkout, as the checkout's record says
+# (worktree_git_dir), whose .git file names the git directory that record gives
 # (worktree_git_mismatch), or missing (treehouse makes it), is the team's; a slot the record names
 # whose .git exists but whose file does not warns with what that file is, as worktree_git_mismatch
 # words it, and how to restore it; one the record names whose folder is not empty but has no .git
-# gets "holds no git worktree" like any such folder; one that is a worktree of another clone, which treehouse leases only
-# to that clone, warns, with how many are the team's; so does an empty folder, which treehouse
-# numbers new slots past.
+# gets "holds no git worktree" like any such folder; one that is a worktree of another clone, which
+# treehouse leases only to that clone, warns, with how many are the team's; so does an empty folder,
+# which treehouse numbers new slots past.
 check_slot_owners() {
   local project=$1 path=$2 pool=$3 slot n dir mine common clone line ours=0 all=0 found=() others='' rest='' reason fix
   mine=$(git -C "$path" rev-parse --path-format=absolute --git-common-dir)

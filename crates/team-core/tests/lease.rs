@@ -1628,6 +1628,33 @@ fn the_fence_reads_the_team_home_and_a_marks_time_through_the_port() {
 }
 
 #[test]
+fn the_zone_is_read_from_the_team_home_afresh_at_each_call() {
+    let world = World::new();
+    let root = world.root.path();
+    let environment = Environment {
+        team_home: Some(world.home.clone().into_os_string()),
+        ..Environment::inside(root)
+    };
+    let platform = FakePlatform::with_environment(root, environment).expect("the fake platform");
+    let zone = || fence::zone(&platform);
+    let at = at("2026-12-04T09:41:00Z");
+    assert_eq!(zone().clock(at), "09:41");
+    assert!(!zone().is_fallback());
+    fs::write(
+        world.home.join("zone.json"),
+        r#"{"zone": "Pacific/Kiritimati"}"#,
+    )
+    .expect("zone.json");
+    assert_eq!(zone().clock(at), "23:41");
+    fs::write(world.home.join("zone.json"), r#"{"zone": "Asia/Kolkata"}"#).expect("zone.json");
+    assert_eq!(zone().clock(at), "15:11");
+    fs::write(world.home.join("zone.json"), r#"{"zone": "+08:00"}"#).expect("zone.json");
+    assert_eq!(zone().clock(at), "09:41 UTC");
+    fs::write(world.home.join("zone.json"), [0xff, 0xfe]).expect("zone.json");
+    assert_eq!(zone().clock(at), "09:41 UTC");
+}
+
+#[test]
 fn a_crash_after_the_push_leaves_a_state_the_next_read_corrects() {
     let world = World::new();
     let crashing = Wrapped::new(&world, Mode::Crash);

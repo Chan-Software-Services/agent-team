@@ -1,9 +1,10 @@
 #!/usr/bin/env bats
 # shellcheck disable=SC2154 # wt, sha, url and primary are helpers/team-next.bash's
-# team-next on a ticket builder's ticket-done report from its ticket worktree: the task branch fast-forwarded
-# to it under the task's lock, its ticket and notes copied back, the worktree returned and the
-# fill run, or the line to send when it cannot be; and a task worktree builder's ticket-done at a
-# cap above 1. The sandbox is helpers/team-next's, and each report reaches teamd through its sends.
+# team-next on a ticket builder's ticket-done report from its ticket worktree: the task branch
+# fast-forwarded to it under the task's lock, its ticket and notes copied back, the worktree
+# returned and the fill run, or the line to send when it cannot be; and a task worktree builder's
+# ticket-done at a cap above 1. The sandbox is helpers/team-next's, and each report reaches teamd
+# through its sends.
 
 load helpers/common
 load helpers/github-api
@@ -96,7 +97,8 @@ refs() {
   echo "more" >"$tw/.scratch/task/build-notes/02-more.md"
   echo "not 02's" >"$tw/.scratch/task/build-notes/03.md"
   sends builder:02 ticket-done ticket=02 commits="[\"${head:0:8}\"]" "line=the second"
-  # teamd logged the report's ticket-done, with no head; the integration logs it again with its head.
+  # teamd logged the report's ticket-done, with no head; the integration logs it again with its
+  # head.
   count=$(wc -l <"$TEAM_HOME/ledger.jsonl")
   run_bin -0 --separate-stderr team-next T7 --report "$id"
   assert_equal "$output" "integrated ticket 02: feat/T7-toil ${old:0:8}..${head:0:8} in $wt
@@ -323,7 +325,7 @@ already logged done role=builder session=c0000001"
 }
 
 @test "an integration finding the task's lock held past its wait is exit 75 with nothing changed, and a malformed wait exit 2" {
-  local h2 lock before pid
+  local h2 lock before pid tries=0
   integrate_ready
   h2=$(built 02 two.txt)
   sends builder:02 ticket-done ticket=02 commits="[\"$h2\"]" "line=two"
@@ -334,7 +336,8 @@ already logged done role=builder session=c0000001"
   flock "$lock" -c "touch '$BATS_TEST_TMPDIR/held'
     for _ in \$(seq 600); do [[ -e '$BATS_TEST_TMPDIR/release' ]] && break; sleep 0.1; done" 3>&- &
   pid=$!
-  until [[ -e $BATS_TEST_TMPDIR/held ]]; do sleep 0.1; done
+  until [[ -e $BATS_TEST_TMPDIR/held ]] || ((++tries > 300)); do sleep 0.1; done
+  [[ -e $BATS_TEST_TMPDIR/held ]] || { echo "the lock holder never touched $BATS_TEST_TMPDIR/held" >&2; return 1; }
   before=$(state)$'\n'$(refs)
   TEAM_NEXT_LOCK_SECONDS=0 run_bin -75 --separate-stderr team-next T7 --report "$id"
   touch "$BATS_TEST_TMPDIR/release"
@@ -346,7 +349,7 @@ already logged done role=builder session=c0000001"
 }
 
 @test "two integrations of one report wait on the lock while it is held, then take it in turn, the second reading the first's ticket-done" {
-  local h2 lock before holder first second
+  local h2 lock before holder first second tries=0
   integrate_ready
   h2=$(built 02 two.txt)
   sends builder:02 ticket-done ticket=02 commits="[\"$h2\"]" "line=two"
@@ -356,7 +359,8 @@ already logged done role=builder session=c0000001"
   touch "$BATS_TEST_TMPDIR/hold"
   flock "$lock" -c "touch '$BATS_TEST_TMPDIR/held'; while [[ -e '$BATS_TEST_TMPDIR/hold' ]]; do sleep 0.1; done" 3>&- &
   holder=$!
-  until [[ -e $BATS_TEST_TMPDIR/held ]]; do sleep 0.1; done
+  until [[ -e $BATS_TEST_TMPDIR/held ]] || ((++tries > 300)); do sleep 0.1; done
+  [[ -e $BATS_TEST_TMPDIR/held ]] || { echo "the lock holder never touched $BATS_TEST_TMPDIR/held" >&2; return 1; }
   before=$(state)$'\n'$(refs)
   "$REPO_ROOT/bin/team-next" T7 --report "$id" >"$BATS_TEST_TMPDIR/first" 2>&1 3>&- &
   first=$!
@@ -371,7 +375,8 @@ already logged done role=builder session=c0000001"
   wait "$holder"
   wait "$first"
   wait "$second"
-  # One integrated it; the other, taking the lock after, read its ticket-done and logged nothing twice:
+  # One integrated it; the other, taking the lock after, read its ticket-done and logged nothing
+  # twice:
   # the ledger holds teamd's ticket-done of the report, with no head, and the one with its head.
   assert_equal "$(cat "$BATS_TEST_TMPDIR/first" "$BATS_TEST_TMPDIR/second" | grep -c '^integrated ticket 02: ')" 1
   assert_equal "$(cat "$BATS_TEST_TMPDIR/first" "$BATS_TEST_TMPDIR/second" | grep -c '^already logged ticket-done ')" 1
@@ -590,8 +595,8 @@ tickets 02, 03 are built and not on feat/T7-toil, so no ticket of phase 2 is lau
 }
 
 
-# built_free: T7 after two_phases with 02 built (its report handed on) and phase 1 merged, so the task
-# branch is free and --fill is to ask 02's builder; 02's worktree is tw2.
+# built_free: T7 after two_phases with 02 built (its report handed on) and phase 1 merged, so the
+# task branch is free and --fill is to ask 02's builder; 02's worktree is tw2.
 built_free() {
   two_phases
   h2=$(built 02 two.txt)
@@ -638,8 +643,8 @@ built_free() {
   h2=$(built 02 two.txt)
   sends builder:02 ticket-done ticket=02 commits="[\"$h2\"]" "line=two"
   run_bin -0 team-next T7 --report "$id"
-  # The cap lowered to 1, and a ready ticket added: 03's builder was running, so 05 would go into the
-  # held task worktree.
+  # The cap lowered to 1, and a ready ticket added: 03's builder was running, so 05 would go into
+  # the held task worktree.
   event plan-approved '{by: "Daniel", parallel: "1"}'
   ticket 05-fifth "Blocked by: None" "Phase: 2"
   h3=$(built 03 three.txt)

@@ -5,6 +5,7 @@ use serde_json::{Map, Number, Value};
 
 use crate::contract::FieldType;
 use crate::ids::{BodyHash, DoorRef, FindingId, ItemId, ProposalId, TaskId, Ts, WordId, digits};
+use crate::lifecycle::TABLE;
 use crate::role::Role;
 
 pub trait WireField {
@@ -235,7 +236,10 @@ impl WireField for ProposalSize {
     const FIELD_TYPE: FieldType = FieldType::OneOf(Self::CHOICES);
 }
 
-pub const PROPOSAL_PATHS: &[&str] = &["feature", "bug", "small", "research"];
+#[must_use]
+pub fn proposal_paths() -> Vec<&'static str> {
+    TABLE.proposal_paths()
+}
 
 pub type FieldSpec = (&'static str, FieldType, bool);
 
@@ -335,6 +339,10 @@ one_of! {
         Default = "default",
         Plan = "plan",
         Standing = "standing",
+    },
+    MergeWordRefusedWord {
+        Default = "default",
+        Carried = "carried",
     },
     TrialUnmarkedChecks {
         Passed = "passed",
@@ -491,6 +499,7 @@ one_of! {
     ItemOpenedKind {
         Request = "request",
         Notice = "notice",
+        Todo = "todo",
     },
     ItemOpenedOwes {
         Daniel = "daniel",
@@ -517,6 +526,7 @@ one_of! {
         Ended = "ended",
         Expired = "expired",
         Superseded = "superseded",
+        Dropped = "dropped",
     },
     InboxPostedPlace {
         Coordinator = "coordinator",
@@ -615,6 +625,8 @@ events! {
         url: Option<String> = "url",
         local_checks: Option<Vec<Value>> = "local_checks",
         approval: Option<MergedApproval> = "approval",
+        carried: Option<String> = "carried",
+        delegation: Option<DoorRef> = "delegation",
         phases_left: Option<Vec<u64>> = "phases_left",
         check_run: Option<Number> = "check_run",
         note: Option<String> = "note",
@@ -731,6 +743,13 @@ events! {
         exit: Number = "exit",
         note: Option<String> = "note",
     },
+    PreMergeCheck = "pre-merge-check" {
+        url: String = "url",
+        head: String = "head",
+        command: String = "command",
+        exit: Number = "exit",
+        note: Option<String> = "note",
+    },
     PlanApproved = "plan-approved" {
         by: PlanApprovedBy = "by",
         ask: Option<String> = "ask",
@@ -822,6 +841,7 @@ events! {
         design: Option<Vec<u64>> = "design",
         guarded: Option<Vec<Value>> = "guarded",
         widening: Option<Vec<u64>> = "widening",
+        checks: Option<Vec<Value>> = "checks",
         memory: Option<String> = "memory",
         report: Option<String> = "report",
         note: Option<String> = "note",
@@ -858,6 +878,7 @@ events! {
         url: String = "url",
         message: DoorRef = "message",
         head: Option<String> = "head",
+        item: Option<Number> = "item",
         act_key: Option<String> = "act_key",
         note: Option<String> = "note",
     },
@@ -896,6 +917,35 @@ events! {
         message: DoorRef = "message",
         channel: DoorRef = "channel",
         act_key: Option<String> = "act_key",
+        note: Option<String> = "note",
+    },
+    MergeDelegated = "merge-delegated" {
+        message: DoorRef = "message",
+        channel: DoorRef = "channel",
+        act_key: Option<String> = "act_key",
+        note: Option<String> = "note",
+    },
+    MergeDelegationWithdrawn = "merge-delegation-withdrawn" {
+        message: DoorRef = "message",
+        channel: DoorRef = "channel",
+        reason: Option<String> = "reason",
+        note: Option<String> = "note",
+    },
+    MergeBreakerTripped = "merge-breaker-tripped" {
+        scope: String = "scope",
+        url: String = "url",
+        merge: String = "merge",
+        merged_at: String = "merged_at",
+        revert: String = "revert",
+        reverted_at: String = "reverted_at",
+        note: Option<String> = "note",
+    },
+    MergeWordRefused = "merge-word-refused" {
+        url: String = "url",
+        head: String = "head",
+        word: MergeWordRefusedWord = "word",
+        reasons: Vec<Value> = "reasons",
+        carried: Option<String> = "carried",
         note: Option<String> = "note",
     },
     BranchRenamed = "branch-renamed" {
@@ -1048,6 +1098,7 @@ events! {
         since: Option<String> = "since",
         detail: Option<String> = "detail",
         holding: Option<String> = "holding",
+        act_key: Option<String> = "act_key",
         note: Option<String> = "note",
     },
     ItemSurfaced = "item-surfaced" {
@@ -1073,6 +1124,7 @@ events! {
         reason: ItemClosedReason = "reason",
         message: Option<DoorRef> = "message",
         answer: Option<String> = "answer",
+        act_key: Option<String> = "act_key",
         note: Option<String> = "note",
     },
     ItemNumbered = "item-numbered" {
