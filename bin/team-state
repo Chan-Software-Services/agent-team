@@ -101,7 +101,7 @@
 # standing word's included, are not read back, the plan's files are not hashed and the checks are not
 # judged. While awaiting merge with the plan approved (the default word applies), the text form says
 # the first that holds of "default word covers it", "default word withdrawn" (the default withdrawn
-# for the task, its project or every project) and "default word does not cover it: <the first
+# for the task, its project or every project, or by the circuit breaker's trip) and "default word does not cover it: <the first
 # reason>" (with " (and <n> more)" for more), before the walk and the parks.
 # waiting is the task's latest standing waiting (on, reason, since), or null. parks are the task's standing parks (held, blocked, waiting, paused) in the order logged,
 # each {id, kind, cause, on, reason, since, passed}: id <kind>-<n>, the park's ordinal among the

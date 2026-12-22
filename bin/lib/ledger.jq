@@ -1333,20 +1333,43 @@ def whole_by_its_pr:
 # that word is neither voided nor deferred.
 def plan_stands: plan_approval | . != null and .state == "approved" and (.word // "logged") == "logged";
 
-# Whether a merge-default-withdrawn or merge-default-restored covers the PRs of task $task in
-# project $project: its scope is task and it is logged under $task, its scope is $project, or all.
+# Whether a merge-default-withdrawn, merge-default-restored or merge-breaker-tripped covers the PRs of
+# task $task in project $project: its scope is task and it is logged under $task, its scope is
+# $project, or all.
 # An empty $task or $project names none, so a scope of that kind never covers it.
 def default_covers($task; $project):
   (.scope == "task" and .task == $task and $task != "") or (.scope == $project and $project != "") or .scope == "all";
 
-# The latest merge-default-withdrawn or merge-default-restored of the events (any array, every
+# The circuit breaker (H463). Each candidate commit of the input ({sha, date, message}, date its
+# committer date in UTC) whose message says it reverts one or more commits, "This reverts commit <7
+# to 40 hex>" anywhere in a line, the sha ended by a character that is no hex digit or by the line's
+# end: "<sha> <date> <date in epoch seconds> <each sha it names>".
+def breaker_candidates:
+  [.message | scan("This reverts commit ([0-9a-fA-F]{7,40})(?![0-9a-fA-F])") | .[0] | ascii_downcase] as $named
+  | select($named != [])
+  | "\(.sha) \(.date) \(.date | fromdate) \($named | unique | join(" "))";
+
+# What the breaker reads of the ledger, over every event as an array: "known <sha>" for each revert
+# a merge-breaker-tripped names, then "merge <merge commit> <task> <url> <ts>" for each unattended
+# merge of $project, one whose merged holds delegation or carried, the latest first.
+def breaker_ledger($project):
+  (.[] | select(.event == "merge-breaker-tripped") | "known \(.revert)"),
+  ([.[] | select(.event == "merged" and .project == $project and (.delegation != null or .carried != null)
+       and (.merge | type) == "string")]
+   | reverse[] | "merge \(.merge) \(.task) \(.url) \(.ts)");
+
+# Whether the event withdraws the default word for its scope until a merge-default-restored gives it
+# back: Daniel's own withdrawal, or the circuit breaker's trip.
+def default_off: .event == "merge-default-withdrawn" or .event == "merge-breaker-tripped";
+
+# The latest withdrawal (default_off) or merge-default-restored of the events (any array, every
 # task's) that covers the PRs of task $task in $project (default_covers), or null: the one that
 # decides whether the default word stands for them, which it does unless that is a withdrawal.
 def default_cover($task; $project):
-  [.[] | select((.event == "merge-default-withdrawn" or .event == "merge-default-restored") and default_covers($task; $project))]
+  [.[] | select((default_off or .event == "merge-default-restored") and default_covers($task; $project))]
   | last;
 
-# Who a merge-default-withdrawn or merge-default-restored is for, as text: its task, "project
+# Who a withdrawal of the default word or a merge-default-restored is for, as text: its task, "project
 # <name>" or "every project".
 def default_scope_text: if .scope == "task" then .task elif .scope == "all" then "every project" else "project \(.scope)" end;
 
@@ -1356,7 +1379,7 @@ def task_projects:
   [.[] | select((.event == "opened" or .event == "worktree-added") and (.task | type) == "string")]
   | group_by(.task) | map({key: .[0].task, value: (map(.project | strings) | unique)}) | from_entries;
 
-# The PRs, as {task, project} ("" for none), whose default word the merge-default-withdrawn and
+# The PRs, as {task, project} ("" for none), whose default word the withdrawals and
 # merge-default-restored events (the input, every task's) and the events $extra may decide: each
 # task a scope task names with each of its projects in $projects (task_projects; none known: no
 # project), and no task with each project a scope or a task names, and with none.
@@ -1367,24 +1390,24 @@ def default_prs($extra; $projects):
      ($names[] | {task: "", project: .})];
 
 # Whether a merge-default-restored of $restore ({task, scope}) would give the default word back
-# anywhere, over the ledger's merge-default-withdrawn and merge-default-restored events (an array,
-# every task's): whether some PR it covers (default_prs) has a withdrawal as the latest event
+# anywhere, over the ledger's default_events (an array, every task's): whether some PR it covers
+# (default_prs) has a withdrawal as the latest event
 # covering it (default_cover). $projects is task_projects'.
 def default_restore_withdrawn($restore; $projects):
   . as $events
   | any(default_prs([$restore]; $projects)[];
       . as $pr | ($restore | default_covers($pr.task; $pr.project))
-      and ($events | default_cover($pr.task; $pr.project) | .event == "merge-default-withdrawn"));
+      and ($events | default_cover($pr.task; $pr.project) | default_off));
 
-# The withdrawals of the default word that stand, over the ledger's merge-default-withdrawn and
-# merge-default-restored events (an array, every task's), in ledger order: each that is still the
+# The withdrawals of the default word (default_off) that stand, over the ledger's default_events (an
+# array, every task's), in ledger order: each that is still the
 # latest event covering some PR (default_prs, default_cover), so a giving back of all ends every
 # withdrawal before it, a project's ends that project's and its tasks', and a task's that task's,
 # and a withdrawal of all leaves no earlier one standing. $projects is task_projects'.
 def default_withdrawals($projects):
   [to_entries[] | .value + {i: .key}] as $events
   | [default_prs([]; $projects)[] | . as $pr | $events | default_cover($pr.task; $pr.project)
-     | select(.event == "merge-default-withdrawn")]
+     | select(default_off)]
   | unique_by(.i) | map(del(.i));
 
 # The ledger's merge-default-withdrawn, merge-default-restored, merge-delegated,
@@ -1392,7 +1415,7 @@ def default_withdrawals($projects):
 # in ledger order, each giving back with thread, the id of the latest conversation of the task it
 # was logged under (a string, or null), where its message may be read back: merge_authority's
 # $withdrawals, which default_cover and default_withdrawals read for the default word's two kinds
-# alone, delegation for Daniel's standing word, and default_refusal for the clearing of a refusal.
+# and the breaker's trips alone, delegation for Daniel's standing word, and default_refusal for the clearing of a refusal.
 def default_events:
   . as $all
   | [$all[] | select(.event | IN("merge-default-withdrawn", "merge-default-restored", "merge-delegated", "merge-delegation-withdrawn", "merge-breaker-tripped"))
@@ -1875,7 +1898,7 @@ def default_refusal($url; $head; $project; $withdrawals):
 # agent-review the App posts beside it (bin/lib/review-app-repos), which gets exactly the reasons
 # any other project gets, since what differs for it is GitHub's check, which team-merge reads; else
 # false. Its two own-project reasons read own, never the value's truth; $withdrawals is the ledger's
-# merge-default-withdrawn and merge-default-restored events, every task's, in ledger order, each
+# default_events, every task's, in ledger order, each
 # giving back with thread, the latest thread of the task it was logged under, when team-merge adds
 # it.
 # The per-head word applies when a merge-approved names $url (the latest counts, a trailing slash
@@ -1890,7 +1913,7 @@ def default_refusal($url; $head; $project; $withdrawals):
 # word does not stand (delegation over $withdrawals; never given, or withdrawn, naming when and in
 # which message), and on
 # every project that the default is withdrawn for the task, $project or every project (the latest
-# of $withdrawals covering the PR, default_cover, is a withdrawal), that the task logged no branch
+# of $withdrawals covering the PR, default_cover, is a withdrawal or a trip of the circuit breaker), that the task logged no branch
 # for $project, unattended_review_reasons($head), and last that team-merge refused the default
 # word for $head and the refusal stands (default_refusal). Its facts, null unless it applies: the
 # approval's by, ts,
@@ -1944,6 +1967,8 @@ def merge_authority($url; $head; $project; $own; $withdrawals):
                          else empty end),
                      ($cover | select(.event == "merge-default-withdrawn")
                        | "the default word was withdrawn for \(default_scope_text) at \(.ts) in Discord message \(.message | door_id), and not given back since"),
+                     ($cover | select(.event == "merge-breaker-tripped")
+                       | "the circuit breaker tripped for \(default_scope_text) at \(.ts): \(.revert[:7]) reverted \(.url), merged unattended at \(.merged_at), within 7 days; Daniel gives the default word back with merge-default-restored"),
                      (task_branch($project) | select(. == null)
                        | "\($task) logged no branch for \($project): no opened, worktree-added or branch-renamed event of it"),
                      unattended_review_reasons($head),
@@ -1953,7 +1978,7 @@ def merge_authority($url; $head; $project; $own; $withdrawals):
              else {by: $plan.by, ts: $plan.ts, legacy: $plan.legacy, plan: $plan.plan, scope: $plan.scope,
                    branch: task_branch($project),
                    restored: (if $cover.event == "merge-default-restored" then $cover else null end),
-                   withdrawn: (if $cover.event == "merge-default-withdrawn" then $cover else null end),
+                   withdrawn: (if $cover != null and ($cover | default_off) then $cover else null end),
                    delegation: $delegated}
                + if $plan.by == "Daniel" then
                    {ask: $plan.ask, message: $plan.message, asked: ($events[:$at] | latest_asked($plan.ask)),
@@ -2983,7 +3008,9 @@ def snapshot_text:
    | "Checks waits to arm unless running: team-next \(.task) --ci (\(.url) at \(.head[:8]), since \(.since))" | clip(200)),
   (.resources // "Resources unreadable: \(.level.error // "team-level said nothing")" | clip(200)),
   ((.default_withdrawn // [])[]
-   | "Default merge word withdrawn for \(default_scope_text) since \(.ts) (Discord message \(.message | door_id), \(.task))" | clip(120)),
+   | if .event == "merge-breaker-tripped" then
+       "Default merge word off for \(default_scope_text) since \(.ts): the circuit breaker (\(.revert[:7]) reverted \(.url), \(.task))" | clip(200)
+     else "Default merge word withdrawn for \(default_scope_text) since \(.ts) (Discord message \(.message | door_id), \(.task))" | clip(120) end),
   (.merge_delegated | select(. != null)
    | "Standing merge word for the team's own project since \(.ts) (Discord message \(.message | door_id), \(.task))" | clip(120)),
   (.production // {}
@@ -3117,7 +3144,8 @@ def blocked_on_counts:
 # has none), else both are 0, as for a topic, which holds no task; prs is 1 for a PR ready to merge
 # and for an ask whose text names one of its task's PRs not merged, else 0. withdrawn: the
 # withdrawals of the default merge word that stand (default_withdrawals), in ledger order, each
-# {task, scope, ts, message, channel}, the door references of its message and channel.
+# {task, scope, ts, message, channel}, the door references of its message and channel, or for a trip
+# of the circuit breaker {task, scope, ts, url, revert}.
 def inbox_items($own; $tickets):
   default_events as $withdrawals
   | ($withdrawals | default_withdrawals(task_projects)) as $withdrawn
@@ -3159,7 +3187,9 @@ def inbox_items($own; $tickets):
         | {key: "walk \(.task) \($walk.since)", kind: "walk", task, title,
            thread: (.events | map(select(.event == $kind) | .conversation | door_id | strings) | last), since: $walk.since,
            unblocks: unblocks(.task; true; 0)}]),
-     withdrawn: [$withdrawn[] | {task, scope, ts, message, channel}]};
+     withdrawn: [$withdrawn[]
+       | if .event == "merge-breaker-tripped" then {task, scope, ts, url, revert}
+         else {task, scope, ts, message, channel} end]};
 
 # What an item's answer unblocks, as one count: the sum of its unblocks.
 def waiting_rank: [.unblocks // {} | .[] | numbers] | add // 0;
@@ -3215,12 +3245,16 @@ def inbox_candidates($own; $tickets; $guild):
           elif .kind == "walk" then "walk \(.task)" + if .thread == null then "" else " \(.thread)" end
           else "\(.kind) \(.task) \(.thread)" end)}]
   + [.withdrawn[]
-     | {key: "withdrawal \(.task) \(.ts)", rule: "withdrawal", item: null, task,
-        text: ("Default merge word withdrawn for \(default_scope_text) since"
-          + if $guild == null then " message \(.message | door_id) in" else "" end),
-        link: (if $guild != null then "https://discord.com/channels/\($guild)/\(.channel | door_id)/\(.message | door_id)"
-          else "#\(.channel | door_id)" end),
-        since: .ts, unblocks: zero, name: null}];
+     | {key: "withdrawal \(.task) \(.ts)", rule: "withdrawal", item: null, task, since: .ts, unblocks: zero, name: null}
+       + if .revert != null then
+           {text: "Default merge word off for \(default_scope_text) since \(.ts): the circuit breaker, \(.revert[:7]) reverted",
+            link: .url}
+         else
+           {text: ("Default merge word withdrawn for \(default_scope_text) since"
+              + if $guild == null then " message \(.message | door_id) in" else "" end),
+            link: (if $guild != null then "https://discord.com/channels/\($guild)/\(.channel | door_id)/\(.message | door_id)"
+              else "#\(.channel | door_id)" end)}
+         end];
 
 # The following defs serve team-retro, over every ledger event as one array.
 

@@ -10,7 +10,20 @@
 # team-merge T<n> alone would take (merge_args in bin/lib/ledger.jq, read as the step is said), or
 # when the ledger cannot be read then; a moved head's reason, "run team-merge again", names both
 # only in those cases.
-# Checks first, changing nothing, each failure a reason.
+# Checks first, changing nothing but what is said below (the circuit breaker, a refused word), each
+# failure a reason.
+# The circuit breaker, read on the team's own project alone (own_project), turns the default word
+# off for a project once an unattended merge of it (a merged with delegation or carried) is
+# reverted within 7 days (breaker_trips in bin/lib/team.sh). Before any word is judged, once the
+# PR's branch and the base are fetched into the primary checkout, each commit of origin's base of
+# the last 30 days whose message says "This reverts commit" is read, so a revert merged outside
+# team-merge counts, and each new trip is appended (merge-breaker-tripped, logged under the task of
+# the reverted merge, pushed at once) and said on stderr, under --holds only counted. A trip
+# withdraws the default word for its project as merge-default-withdrawn does, until a
+# merge-default-restored gives it back; the per-head word merges as ever. A fetch that fails leaves
+# the default word untold: "whether a revert of an unattended merge tripped the circuit breaker
+# cannot be told: <why>". Once a merged is logged, the merged PR's own commits are read the same
+# way, so a revert PR trips as it merges, the exit still 0.
 # Two words may merge it, read from the ledger by merge_authority in bin/lib/ledger.jq (the
 # derivation every reader shares) and tried in this order, the first that holds merging it:
 #   Daniel's per-head word, when a merge-approved event names the PR's url (the latest counts; a
@@ -56,10 +69,11 @@
 #   (own_bar: bin/lib/review-app-repos lists its repo, while the App is on), the approval may be
 #   the coordinator's, as on any other project, and the base's rules must pin agent-review to the
 #   App in the same way, the pin's reason naming the project; then the default is not withdrawn
-#   for the PR: the latest merge-default-withdrawn or merge-default-restored of the whole ledger
-#   whose scope covers it
-#   (task, logged under the PR's task; the PR's project; or all) is not a withdrawal, which is
-#   refused naming its scope, time and message, never read, and one that is a giving back holds only
+#   for the PR: the latest merge-default-withdrawn, merge-breaker-tripped or merge-default-restored
+#   of the whole ledger whose scope covers it
+#   (task, logged under the PR's task; the PR's project; or all) is neither a withdrawal, which is
+#   refused naming its scope, time and message, never read, nor a trip of the circuit breaker,
+#   refused naming the revert and the reverted merge, and one that is a giving back holds only
 #   when team word read (kind restore) reads its message back as Daniel's, unedited, in
 #   #coordinator or the thread of the task it was logged under, else it is refused naming why; the plan's files now (plan_files in
 #   bin/lib/team.sh: tasks/T<n>/plan.md, and spec.md and scope.txt in the task directory of its
@@ -225,7 +239,8 @@
 # task's latest queued, with no dequeued or merged of the PR since, names the head (else it logs
 # one), and goes on waiting. Run on a PR GitHub shows merged at the head such a standing queued
 # names, which the queue landed while no team-merge waited, it refuses nothing: it says what does
-# not hold now and logs merged, with no local checks run; when the word does not hold now, merged
+# not hold now and logs merged, with no local checks run and the base alone fetched, since GitHub may
+# have deleted the PR's branch; when the word does not hold now, merged
 # carries no approval or Discord message, its by names the queued event it stood on, and nothing is
 # posted.
 # On a base with no queue: first, so no PR is merged that the ledger cannot learn of, exit 1 with
@@ -691,23 +706,103 @@ else
   done < <(jq -r '.[].sha' <<<"$commits")
 fi
 
+# Append <event>, a line of the kind <kind> (push: 1 when the contract pushes it at once), as
+# ledger_append does but failing with the reason in APPEND_ERROR in place of ending the run, so a
+# refusal that cannot be logged still says so: ledger_try <event> <kind> [<push>]
+APPEND_ERROR=''
+ledger_try() {
+  local said
+  if said=$( (ledger_append "$1") 2>&1 >/dev/null); then
+    [[ -z $said ]] || printf '%s\n' "$said" >&2
+    LEDGER_TASKS+=("$task")
+    LEDGER_KINDS+=("$2")
+    [[ -z ${3:-} ]] || LEDGER_PUSH_DUE=1
+  else
+    APPEND_ERROR=$(tail -n 1 <<<"$said")
+    return 1
+  fi
+}
+# The PR's branch and the base fetched from origin into the project's primary checkout, once, for
+# the git checks of the heads and the circuit breaker; the base alone for a PR the queue landed,
+# whose branch GitHub may have deleted and whose head the base holds. Fails with fetch_error saying
+# why: fetch_pr
+primary=$(team_project "$project" path) fetched='' fetch_error=''
+fetch_pr() {
+  if [[ -z $fetched ]]; then
+    local refs=("+refs/heads/$base:refs/remotes/origin/$base")
+    [[ -n $landed ]] || refs+=("+refs/heads/$branch:refs/remotes/origin/$branch")
+    if without_merge_lock fetch_locked --stderr "$scratch/fetch-error" "$primary" git -C "$primary" fetch -q origin "${refs[@]}"; then
+      fetched=ok
+    else
+      fetched=failed fetch_error=$(grep -m1 . "$scratch/fetch-error" || echo "git fetch failed")
+    fi
+  fi
+  [[ $fetched == ok ]]
+}
+
+# The bar the PR's project is held to (own_bar): false; the team's own ({"own": true}) with the
+# reviewer App's id, null while it is off; or a project whose agent-review the App posts beside it
+# ({"own": false}, bin/lib/review-app-repos) with the App's id. own_off is set for the team's own
+# project with the App off, own_app to the App's id for a project whose agent-review the App
+# posts, the team's own or a listed one, and breaker on the team's own project, the only one the
+# circuit breaker reads.
+own=$(own_bar "$project") || exit 1
+own_off='' own_app='' breaker=''
+if [[ $own != false ]]; then
+  own_app=$(jq -r '.app // empty' <<<"$own")
+  if jq -e .own <<<"$own" >/dev/null; then
+    breaker=1
+    if [[ -z $own_app ]]; then own_off=1; fi
+  fi
+fi
+
+# The circuit breaker: each revert among the candidate commits of the file <candidates>
+# (breaker_trips' input) that no merge-breaker-tripped names yet is appended and said, or under
+# --holds, which changes nothing, only counted. BREAKER_TRIPS takes each, with its ts, as a JSON
+# list, whether or not it was appended. Fails when the trips cannot be told: breaker_scan <candidates>
+BREAKER_TRIPS='[]'
+breaker_scan() {
+  local trips line trip
+  trips=$(breaker_trips "$primary" "$project" <"$1") || return 1
+  while IFS= read -r line; do
+    [[ -n $line ]] || continue
+    trip=$(jq -c '{ts: (now | todate)} + .' <<<"$line") || return 1
+    BREAKER_TRIPS=$(jq -c --argjson trip "$trip" '. + [$trip]' <<<"$BREAKER_TRIPS") || return 1
+    [[ -z $holds ]] || continue
+    if ledger_try "$trip" merge-breaker-tripped 1; then
+      jq -r '"team-merge: the circuit breaker tripped for \(.scope): \(.revert[:7]) reverts \(.url), merged unattended at \(.merged_at), so the default word is off there until Daniel gives it back (team-log \(.task) merge-default-restored scope=\(.scope) message=<id> channel=<id>): tell Daniel"' <<<"$trip" >&2
+    else
+      echo "team-merge: the circuit breaker's trip for $(jq -r '"\(.revert[:7]) reverting \(.url)"' <<<"$trip") was not logged ($APPEND_ERROR): run team-merge $(merge_target) again, which logs it" >&2
+    fi
+  done <<<"$trips"
+  ledger_push
+}
+# Before any word is judged, the base's reverts of the last 30 days, one merged outside team-merge
+# among them, so no default merge goes through on a base holding a revert no trip names yet.
+breaker_untold=''
+if [[ -n $breaker && -n $branch ]]; then
+  if ! fetch_pr; then
+    breaker_untold=$fetch_error
+  elif ! TZ=UTC git -C "$primary" log -z --reverse --since-as-filter='30 days ago' --fixed-strings --grep='This reverts commit' \
+    --date='format-local:%Y-%m-%dT%H:%M:%SZ' --format='%H%x00%cd%x00%B' "origin/$base" -- 2>"$scratch/reverts-error" |
+    jq -Rsc 'split("\u0000") as $f | range(($f | length) / 3 | floor) as $i | {sha: $f[3 * $i], date: $f[3 * $i + 1], message: $f[3 * $i + 2]}' >"$scratch/reverts"; then
+    breaker_untold=$(grep -m1 . "$scratch/reverts-error" || echo "git log of origin/$base failed")
+  elif ! breaker_scan "$scratch/reverts" 2>"$scratch/breaker-error"; then
+    breaker_untold=$(grep -m1 . "$scratch/breaker-error" || echo "the reverts on origin/$base could not be read")
+  else
+    cat "$scratch/breaker-error" >&2
+  fi
+fi
+
 # The words, read from the ledger alone by merge_authority in bin/lib/ledger.jq, the one
 # derivation every reader shares, on the head GitHub shows (or, when GitHub cannot be read, the
 # PR's latest logged head); what the ledger cannot show is checked below, word by word.
 # The default word's withdrawals and givings back, every task's, each giving back with thread, the
 # latest thread of the task it was logged under, where its message may be read back.
 withdrawals=$(default_events_json) || jq_failed $?
-# The bar the PR's project is held to (own_bar): false; the team's own ({"own": true}) with the
-# reviewer App's id, null while it is off; or a project whose agent-review the App posts beside it
-# ({"own": false}, bin/lib/review-app-repos) with the App's id. own_off is set for the team's own
-# project with the App off, and own_app to the App's id for a project whose agent-review the App
-# posts, the team's own or a listed one.
-own=$(own_bar "$project") || exit 1
-own_off='' own_app=''
-if [[ $own != false ]]; then
-  own_app=$(jq -r '.app // empty' <<<"$own")
-  if [[ -z $own_app ]]; then own_off=1; fi
-fi
+# The breaker's trips this run counts but did not append (--holds, or an append that failed).
+withdrawals=$(jq -c --argjson new "$BREAKER_TRIPS" '. as $all
+  | . + [$new[] | select(.revert as $r | any($all[]; .revert == $r) | not)]' <<<"$withdrawals") || jq_failed $?
 authority=$(ledger_jq 'merge_authority($url; $head; $project; $own; $withdrawals)' -c --arg url "${url%/}" \
   --arg head "${head:-$(jq -r '.head // ""' <<<"$pr")}" --arg project "$project" --argjson own "$own" \
   --argjson withdrawals "$withdrawals" <<<"$events") || jq_failed $?
@@ -738,21 +833,6 @@ word_from() {
   fi
 }
 
-# The PR's branch and the base fetched from origin into the project's primary checkout, once, for
-# the git checks of the heads; fails with fetch_error saying why: fetch_pr
-primary=$(team_project "$project" path) fetched='' fetch_error=''
-fetch_pr() {
-  if [[ -z $fetched ]]; then
-    if without_merge_lock fetch_locked --stderr "$scratch/fetch-error" "$primary" git -C "$primary" fetch -q origin "+refs/heads/$branch:refs/remotes/origin/$branch" \
-      "+refs/heads/$base:refs/remotes/origin/$base"; then
-      fetched=ok
-    else
-      fetched=failed fetch_error=$(grep -m1 . "$scratch/fetch-error" || echo "git fetch failed")
-    fi
-  fi
-  [[ $fetched == ok ]]
-}
-
 # The per-head word, when a merge-approved names the PR: its message sent since the first pr or
 # review event that logged the head it names (a legacy one names none: the PR's latest pr event).
 # A number alone names a PR in any repo, so it never counts.
@@ -781,9 +861,9 @@ if [[ -n $approved && -n $pr_ts && -n $head ]] &&
   elif ! git -C "$primary" merge-base --is-ancestor "$approved" "$head" 2>/dev/null; then
     head_reasons+=("the head ${head:0:7} does not hold ${approved:0:7}, the head Daniel's word named: ask again")
   else
-    own=$(git -C "$primary" rev-list --reverse --no-merges "$head" "^$approved" "^origin/$base")
-    if [[ -n $own ]]; then
-      head_reasons+=("the head moved past Daniel's word with ${own:0:7}: ask again")
+    moved_by=$(git -C "$primary" rev-list --reverse --no-merges "$head" "^$approved" "^origin/$base")
+    if [[ -n $moved_by ]]; then
+      head_reasons+=("the head moved past Daniel's word with ${moved_by:0:7}: ask again")
     elif ! ledger_jq 'any(.[$approval.i + 1:][]; .event == "review" and .verdict == "pass" and same_head(.head; $head))' \
       -e --argjson approval "$approval" --arg head "$head" <<<"$events" >/dev/null && ! {
       reviewed=$(ledger_jq 'reviewed_head($head)' -r --arg head "$head" <<<"$events") || jq_failed $?
@@ -836,6 +916,8 @@ if ! jq -e .applies <<<"$head_word" >/dev/null || ((${#head_reasons[@]})); then
   if jq -e '.applies and (.reasons | length == 0)' <<<"$default_word" >/dev/null; then ledger_holds=1; fi
   add_reasons default_reasons '.reasons[]' <<<"$default_word"
   if jq -e .applies <<<"$default_word" >/dev/null && [[ -z $own_off ]]; then
+    [[ -z $breaker_untold ]] ||
+      later default_reasons "whether a revert of an unattended merge tripped the circuit breaker cannot be told: $breaker_untold"
     # The plan's files now, hashed as team-log hashed them at the approval (plan_files).
     if plan_now=$(plan_files "$task" 2>"$scratch/plan"); then
       add_reasons default_reasons --argjson now "$plan_now" '.facts | . as $f | select(.plan != null) | .plan as $then
@@ -1081,22 +1163,6 @@ refuse_on_problems() {
     log_dequeued "PR #$number left the merge queue while no team-merge waited on it" '[]' "$(jq -r .head <<<"$standing")"
   fi
   exit 1
-}
-# Append <event>, a line of the kind <kind> (push: 1 when the contract pushes it at once), as
-# ledger_append does but failing with the reason in APPEND_ERROR in place of ending the run, so a
-# refusal that cannot be logged still says so: ledger_try <event> <kind> [<push>]
-APPEND_ERROR=''
-ledger_try() {
-  local said
-  if said=$( (ledger_append "$1") 2>&1 >/dev/null); then
-    [[ -z $said ]] || printf '%s\n' "$said" >&2
-    LEDGER_TASKS+=("$task")
-    LEDGER_KINDS+=("$2")
-    [[ -z ${3:-} ]] || LEDGER_PUSH_DUE=1
-  else
-    APPEND_ERROR=$(tail -n 1 <<<"$said")
-    return 1
-  fi
 }
 # What a refusal of the default word logs, when it is run without --holds: the standing merge word
 # that did not read back is withdrawn (merge-delegation-withdrawn, with its reason, pushed at once),
@@ -1425,6 +1491,14 @@ jq -n --arg task "$task" --arg url "$url" --arg merge "$merge" --arg head "$head
   '{task: $task, pr: $url, merge: $merge, head: $head, by: $by}'
 # Pushed now, before the steps that follow, so none of them failing can keep it off origin.
 ledger_push
+# The circuit breaker again, over the merged PR's own commits, so a revert PR trips as it merges. The
+# merge stands, so nothing here fails the run: the next run reads the base again.
+if [[ -n $breaker ]]; then
+  if ! { jq -c '.[] | {sha, date: .commit.committer.date, message: .commit.message}' <<<"$commits" >"$scratch/reverts" &&
+    breaker_scan "$scratch/reverts"; }; then
+    echo "team-merge: PR #$number is merged, but whether it reverts an unattended merge cannot be told: the next team-merge run reads $base and trips the circuit breaker if it does" >&2
+  fi
+fi
 # The merge is logged: the task's lock is let go, so nothing the steps below start holds it.
 if [[ -n $lock_fd ]]; then
   exec {lock_fd}>&-

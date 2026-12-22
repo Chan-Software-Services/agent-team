@@ -100,7 +100,8 @@
 # all (every project) nor a project team project --list names, when it is task on a closed task,
 # when its message or channel is no Discord id, and when its channel is
 # neither #coordinator's channel nor the task's latest thread, naming both; a merge-default-restored
-# is refused too when no PR it covers has a withdrawal as the latest of the two kinds covering it,
+# is refused too when no PR it covers has a withdrawal, or a trip of the circuit breaker
+# (merge-breaker-tripped), as the latest of these covering it,
 # over the whole ledger (a task's PRs in each project of its opened and worktree-added events;
 # default_restore_withdrawn in bin/lib/ledger.jq). A branch-renamed, the task's new branch in a
 # project after the gate rewrote the remote one, is refused when its project is not one of the

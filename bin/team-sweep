@@ -103,8 +103,8 @@
 #                  reviewer App on, on a plan Daniel approved or one the coordinator approved
 #                  while Daniel's standing merge word stands (merge-delegated, not withdrawn by a
 #                  merge-delegation-withdrawn), the default not withdrawn for the
-#                  task, its project or every project by the latest merge-default-withdrawn or
-#                  merge-default-restored of any task covering it, the task's branch logged, and
+#                  task, its project or every project by the latest merge-default-withdrawn,
+#                  merge-breaker-tripped or merge-default-restored of any task covering it, the task's branch logged, and
 #                  the latest review of the latest head the task logged for the PR a pass that
 #                  found no guarded area, with no review of the task that counted a security or
 #                  real-data finding or left its counts out, and no merge-word-refused of the

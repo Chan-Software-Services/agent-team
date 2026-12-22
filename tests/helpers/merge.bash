@@ -95,6 +95,19 @@ green_pr() {
   files src/tooling.py src/tooling_test.py
 }
 
+# The primary checkout the circuit breaker reads on the team's own project, unless the case made one:
+# $primary on dev, with the task's branch and one commit of it on origin.
+proj_checkout() {
+  [[ ! -d $HOME/projects/proj ]] || return 0
+  primary=$(make_repo proj dev)
+  git -C "${primary:?}" checkout -q -b feat/T14-tooling
+  echo tooling >"${primary:?}/tool.py"
+  git -C "${primary:?}" add tool.py
+  git -C "${primary:?}" commit -q -m "feat: the tooling"
+  git -C "${primary:?}" push -q origin feat/T14-tooling
+  git -C "${primary:?}" checkout -q dev
+}
+
 # PR #5's changed files as GitHub lists them, one page, and its changed-file count to match:
 # files <path>... (<old>=><new> is a rename)
 files() {

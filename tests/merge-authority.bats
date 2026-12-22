@@ -242,6 +242,7 @@ merged_by_team_merge() {
 @test "Daniel's approval on the team's own project, with the reviewer App on: the default word holds for every reader, and merges behind the App's check" {
   as_project agent-team
   app_on
+  proj_checkout
   default_word Daniel
   event T14 answered '{id: "plan-T14", answer: "yes", message: "1562661774950400000"}'
   launches
@@ -260,6 +261,7 @@ merged_by_team_merge() {
     open_task
     as_project agent-team
     app_on
+    proj_checkout
     default_word coordinator
     if [[ $by == legacy ]]; then
       jq -c 'if .event == "plan-approved" then {ts, task, event, by: "Daniel"} else . end' "$TEAM_HOME/ledger.jsonl" >"$TEAM_HOME/l"
@@ -278,6 +280,7 @@ merged_by_team_merge() {
 standing_case() {
   as_project agent-team
   app_on
+  proj_checkout
   default_word coordinator
   event T9 merge-delegated "{message: \"1562692000000000100\", channel: \"$COORDINATOR\"}"
   discord_has 1562692000000000100 "$COORDINATOR"
@@ -379,6 +382,7 @@ standing_case() {
   as_project agent-team
   app_on
   app_runs
+  proj_checkout
   default_word Daniel
   event T14 answered '{id: "plan-T14", answer: "yes", message: "1562661774950400000"}'
   launches

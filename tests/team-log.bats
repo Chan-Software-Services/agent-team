@@ -1492,6 +1492,18 @@ merge-default-withdrawn T15 task
 merge-default-restored T14 all"
 }
 
+@test "merge-default-restored gives back the default word a trip of the circuit breaker took from its project" {
+  plan_registry
+  opened_task T14
+  local said=(message="$(soon)" channel="$COORDINATOR")
+  jq -cn '{ts: (now | todate), task: "T14", event: "merge-breaker-tripped", scope: "proj", url: "https://github.com/owner/proj/pull/3",
+    merge: "1111111111111111111111111111111111111111", merged_at: "2026-10-22T03:00:00Z",
+    revert: "abcdef0123456789abcdef0123456789abcdef01", reverted_at: "2026-10-22T04:00:00Z"}' >>"$TEAM_HOME/ledger.jsonl"
+  run_bin -0 team-log T14 merge-default-restored scope=proj "${said[@]}"
+  run_bin -1 team-log T14 merge-default-restored scope=proj "${said[@]}"
+  assert_equal "$output" "team-log: no withdrawal of the default word stands that scope=proj of T14 covers, so merge-default-restored gives nothing back"
+}
+
 @test "branch-renamed records the task's new branch for one of its projects, which names the task and is not its branch now" {
   opened T14 proj
   opened T14 lib worktree-added

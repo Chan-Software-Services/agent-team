@@ -1,5 +1,6 @@
 #!/usr/bin/env bats
 # shellcheck disable=SC2154 # head, approved, own, gh_dir and discord are helpers/merge.bash's
+# shellcheck disable=SC2030,SC2031 # each test is a subshell of its own, so what one sets is its own
 # team-merge on the default word, the task's approved plan: a ready PR merges with no other word,
 # and one the word does not hold for comes back to Daniel as the per-head ask.
 
@@ -855,6 +856,7 @@ app_default() {
   as_project agent-team
   app_on
   default_word "${1:-Daniel}"
+  proj_checkout
 }
 
 # The reasons the default word gives the team's own project with the App on, for a plan not
@@ -1187,4 +1189,296 @@ default_proof() {
   sed -i 's/"path":"optimize"/"path":"bug"/' "$TEAM_HOME/ledger.jsonl"
   : >"$STUB_CALLS/gh.log"
   refused "no audit of docs/proofs/scan.md@"
+}
+
+# The circuit breaker. proj's primary checkout ($primary) a real repository, dev its base, and PR
+# #5's head a commit on origin's feat/T14-tooling: breaker_repo
+breaker_repo() {
+  proj_checkout
+  head=$(git -C "${primary:?}" rev-parse feat/T14-tooling)
+  green_pr
+}
+
+# A commit in $primary writing a line to <file>, with <message>: commit_file <file> <message>
+commit_file() {
+  echo "$2" >>"${primary:?}/$1"
+  git -C "${primary:?}" add "$1"
+  git -C "${primary:?}" commit -q -m "$2"
+}
+
+# T9's PR #3 of <project> ($UNATTENDED_PROJECT, else agent-team) merged into origin's dev as a
+# merge commit bringing one commit in, the merge made at <date> (now by default), and its merged
+# event under Daniel's standing merge word, or with <fields> in place of that: unattended
+# [<fields>] [<date>]. Sets merged_as (the merge commit) and brought (the commit it brought in).
+unattended() {
+  local project=${UNATTENDED_PROJECT:-agent-team} fields=${1:-'approval: "default", delegation: {door: "discord", id: "1562692000000000100"}'}
+  git -C "${primary:?}" checkout -q -b feat/T9-change dev
+  commit_file t9.py "feat: T9's change"
+  brought=$(git -C "${primary:?}" rev-parse HEAD)
+  git -C "${primary:?}" checkout -q dev
+  GIT_COMMITTER_DATE=${2:-$(date -u +%FT%TZ)} git -C "${primary:?}" merge -q --no-ff -m "Merge pull request #3 from owner/feat/T9-change" feat/T9-change
+  git -C "${primary:?}" push -q origin dev
+  merged_as=$(git -C "${primary:?}" rev-parse HEAD)
+  event T9 opened "{project: \"$project\", path: \"feature\", type: \"feat\", title: \"The change\",
+    branch: \"feat/T9-change\", base: \"dev\", base_sha: \"0123456\", worktree: \"/w/9\"}"
+  event T9 merged "{pr: 3, url: \"https://github.com/owner/proj/pull/3\", merge: \"$merged_as\", head: \"$brought\",
+    by: \"the plan\", project: \"$project\", branch: \"feat/T9-change\", $fields}"
+}
+
+# A commit on origin's dev with <message>, made at <date> (now by default): on_dev <message>
+# [<date>]. Sets reverting, its sha.
+on_dev() {
+  GIT_COMMITTER_DATE=${2:-$(date -u +%FT%TZ)} git -C "${primary:?}" commit -q --allow-empty -m "$1"
+  git -C "${primary:?}" push -q origin dev
+  reverting=$(git -C "${primary:?}" rev-parse HEAD)
+}
+
+# git revert -m 1 of the unattended merge on origin's dev, its message git's own. Sets reverting.
+revert_merge() {
+  git -C "${primary:?}" revert -m 1 --no-edit "$merged_as" >/dev/null
+  git -C "${primary:?}" push -q origin dev
+  reverting=$(git -C "${primary:?}" rev-parse HEAD)
+}
+
+# The breaker's trips as logged, without their ts, one per line.
+trips() {
+  jq -c 'select(.event == "merge-breaker-tripped") | del(.ts, .v, .prev)' "$TEAM_HOME/ledger.jsonl"
+}
+
+# The trip of the unattended merge by $reverting, as logged without its ts: trip [<project>] [<merged_at>]
+trip() {
+  jq -cn --arg p "${1:-agent-team}" --arg m "$merged_as" --arg at "${2:-2026-10-22T02:00:00Z}" --arg r "$reverting" \
+    --arg rat "$(TZ=UTC git -C "${primary:?}" log -1 --date='format-local:%Y-%m-%dT%H:%M:%SZ' --format=%cd "$reverting")" \
+    '{task: "T9", event: "merge-breaker-tripped", scope: $p, url: "https://github.com/owner/proj/pull/3", merge: $m,
+      merged_at: $at, revert: $r, reverted_at: $rat}'
+}
+
+# The reason a trip by $reverting gives, from its sha on: tripped_reason
+tripped_reason() {
+  echo "${reverting:0:7} reverted https://github.com/owner/proj/pull/3, merged unattended at 2026-10-22T02:00:00Z, within 7 days; Daniel gives the default word back with merge-default-restored"
+}
+
+# agent-team's PR #5 on the default word, the coordinator's plan under Daniel's standing word, the
+# primary checkout real, with an unattended merge on dev: breaker_default
+breaker_default() {
+  breaker_repo
+  app_default coordinator
+  standing_word
+  unattended
+}
+
+# team-merge on the default word refuses nothing for the breaker and logs no trip.
+no_trip() {
+  run_bin -0 --separate-stderr team-merge T14
+  assert_equal "$(merged_events | jq -r 'select(.task == "T14") | .approval')" default
+  assert_equal "$(trips)" ""
+  [[ $stderr != *"circuit breaker"* ]]
+}
+
+# PR #5 is the revert of the unattended merge: its branch from dev with the merge, holding the revert
+# commit $reverting, which GitHub lists among the PR's commits.
+revert_pr() {
+  git -C "${primary:?}" checkout -q -B feat/T14-tooling dev
+  git -C "${primary:?}" revert -m 1 --no-edit "$merged_as" >/dev/null
+  git -C "${primary:?}" push -q -f origin feat/T14-tooling
+  head=$(git -C "${primary:?}" rev-parse HEAD)
+  reverting=$head
+  git -C "${primary:?}" checkout -q dev
+  green_pr
+  jq --arg m "$(git -C "${primary:?}" log -1 --format=%B "$head")" \
+    --arg d "$(TZ=UTC git -C "${primary:?}" log -1 --date='format-local:%Y-%m-%dT%H:%M:%SZ' --format=%cd "$head")" \
+    '.[1].commit = {message: $m, committer: {date: $d}}' "$gh_dir/commits.json" >"$gh_dir/commits.next"
+  mv "$gh_dir/commits.next" "$gh_dir/commits.json"
+}
+
+@test "git revert -m 1 of an unattended merge on dev trips the circuit breaker before the next default merge, which is refused" {
+  breaker_default
+  # The merged event's clock runs ahead of the commits', which bounds nothing.
+  jq -c --arg at "$(date -u -d '+8 hours' +%FT%TZ)" 'if .event == "merged" then .ts = $at else . end' \
+    "$TEAM_HOME/ledger.jsonl" >"$TEAM_HOME/l" && mv "$TEAM_HOME/l" "$TEAM_HOME/ledger.jsonl"
+  local at
+  at=$(jq -r 'select(.event == "merged") | .ts' "$TEAM_HOME/ledger.jsonl")
+  revert_merge
+  run_bin -1 --separate-stderr team-merge T14
+  no_merge_call
+  assert_equal "$(trips)" "$(trip agent-team "$at")"
+  assert_contains "$stderr" "  the circuit breaker tripped for project agent-team at "
+  assert_contains "$stderr" "${reverting:0:7} reverted https://github.com/owner/proj/pull/3, merged unattended at $at, within 7 days; Daniel gives the default word back with merge-default-restored"
+  assert_contains "$stderr" "$(ask_per_head ledger)"
+  assert_equal "$(word_refusals)" ""
+  TEAM_HOME=$TEAM_HOME run "$REPO_ROOT/bin/team-log" --check
+  assert_equal "$status" 0
+}
+
+@test "a hand-written revert naming a commit the unattended merge brought in by 8 characters, and going on, trips" {
+  breaker_default
+  on_dev "fix: undo the change
+
+This reverts commit ${brought:0:8}, whose rule was wrong."
+  run_bin -1 --separate-stderr team-merge T14
+  assert_equal "$(trips)" "$(trip)"
+  assert_contains "$stderr" "$(tripped_reason)"
+}
+
+@test "a commit naming the merge that does not hold it trips nothing" {
+  breaker_repo
+  app_default coordinator
+  standing_word
+  # A branch from before the merge, merged in after it.
+  git -C "${primary:?}" checkout -q -b feat/T8-early dev
+  unattended
+  git -C "${primary:?}" checkout -q feat/T8-early
+  git -C "${primary:?}" commit -q --allow-empty -m "fix: something else
+
+This reverts commit $merged_as."
+  git -C "${primary:?}" checkout -q dev
+  git -C "${primary:?}" merge -q --no-ff -m "Merge pull request #2 from owner/feat/T8-early" feat/T8-early
+  git -C "${primary:?}" push -q origin dev
+  no_trip
+}
+
+@test "a branch's revert of its own earlier commit, merged with it, trips nothing" {
+  breaker_repo
+  app_default coordinator
+  standing_word
+  git -C "${primary:?}" checkout -q -b feat/T9-change dev
+  commit_file t9.py "feat: T9's change"
+  git -C "${primary:?}" revert --no-edit HEAD >/dev/null
+  git -C "${primary:?}" checkout -q dev
+  git -C "${primary:?}" merge -q --no-ff -m "Merge pull request #3 from owner/feat/T9-change" feat/T9-change
+  git -C "${primary:?}" push -q origin dev
+  event T9 opened '{project: "agent-team", path: "feature", type: "feat", title: "The change",
+    branch: "feat/T9-change", base: "dev", base_sha: "0123456", worktree: "/w/9"}'
+  event T9 merged "{pr: 3, url: \"https://github.com/owner/proj/pull/3\", merge: \"$(git -C "${primary:?}" rev-parse HEAD)\",
+    project: \"agent-team\", approval: \"default\", delegation: {door: \"discord\", id: \"1562692000000000100\"}}"
+  no_trip
+}
+
+@test "a revert more than 7 days after the merge, or of a merge on the per-head word, on Daniel's own plan approval or of another project, trips nothing" {
+  breaker_repo
+  app_default coordinator
+  standing_word
+  local before fields
+  before=$(cat "$TEAM_HOME/ledger.jsonl")
+  # Made 8 days after its merge, by the two commits' committer dates.
+  unattended '' "$(date -u -d '9 days ago' +%FT%TZ)"
+  on_dev "revert: it
+
+This reverts commit $merged_as." "$(date -u -d '1 day ago' +%FT%TZ)"
+  no_trip
+  for fields in 'approval: "head"' 'approval: "default"' conventioner; do
+    merge_again
+    pinned 123456 everyone
+    printf '%s\n' "$before" >"$TEAM_HOME/ledger.jsonl"
+    git -C "${primary:?}" branch -q -M feat/T9-change "feat/T9-done-$RANDOM"
+    if [[ $fields == conventioner ]]; then
+      UNATTENDED_PROJECT=conventioner unattended
+    else
+      unattended "$fields"
+    fi
+    revert_merge
+    no_trip
+  done
+}
+
+@test "a revert of a merge on a carried word trips" {
+  breaker_repo
+  app_default coordinator
+  standing_word
+  unattended 'approval: "head", carried: {from: "0123456"}'
+  revert_merge
+  run_bin -1 --separate-stderr team-merge T14
+  assert_equal "$(trips)" "$(trip)"
+}
+
+@test "a run on the per-head word at its own head logs the trip, says it and merges" {
+  breaker_repo
+  own_by_repo
+  plan_md T14
+  event T14 plan-approved '{by: "Daniel"}'
+  UNATTENDED_PROJECT=proj unattended
+  revert_merge
+  run_bin -0 --separate-stderr team-merge T14
+  assert_equal "$(trips)" "$(trip proj)"
+  assert_contains "$stderr" "team-merge: the circuit breaker tripped for proj: ${reverting:0:7} reverts https://github.com/owner/proj/pull/3, merged unattended at 2026-10-22T02:00:00Z, so the default word is off there until Daniel gives it back (team-log T9 merge-default-restored scope=proj message=<id> channel=<id>): tell Daniel"
+  assert_equal "$(merged_events | jq -r 'select(.task == "T14") | .approval')" head
+}
+
+@test "a --holds run refuses the default word on a new revert and appends nothing, and the next run appends the trip" {
+  breaker_default
+  revert_merge
+  local before
+  before=$(cat "$TEAM_HOME/ledger.jsonl")
+  run_bin -1 --separate-stderr team-merge T14 --holds "$head"
+  assert_contains "$stderr" "$(tripped_reason)"
+  assert_equal "$(cat "$TEAM_HOME/ledger.jsonl")" "$before"
+  run_bin -1 --separate-stderr team-merge T14
+  assert_equal "$(trips)" "$(trip)"
+}
+
+@test "a second run, and a run after Daniel gives the default word back, trip nothing more, and the giving back lifts the trip" {
+  breaker_default
+  revert_merge
+  run_bin -1 --separate-stderr team-merge T14
+  run_bin -1 --separate-stderr team-merge T14
+  assert_equal "$(trips)" "$(trip)"
+  assert_contains "$stderr" "$(tripped_reason)"
+  discord_has 1562692000000000000
+  TEAM_HOME=$TEAM_HOME run "$REPO_ROOT/bin/team-log" T9 merge-default-restored scope=agent-team message=1562692000000000000 "channel=$COORDINATOR"
+  assert_equal "$status" 0
+  run_bin -0 --separate-stderr team-merge T14
+  assert_equal "$(trips)" "$(trip)"
+  assert_equal "$(merged_events | jq -r 'select(.task == "T14") | .approval')" default
+}
+
+@test "a fetch that fails refuses the default word as one that cannot be told now, and leaves a per-head word as it is" {
+  breaker_default
+  git -C "${primary:?}" remote set-url origin "$BATS_TEST_TMPDIR/gone.git"
+  local before
+  before=$(cat "$TEAM_HOME/ledger.jsonl")
+  run_bin -1 --separate-stderr team-merge T14
+  assert_contains "$stderr" "  whether a revert of an unattended merge tripped the circuit breaker cannot be told: fatal: "
+  assert_contains "$stderr" "$(ask_per_head untold)"
+  assert_equal "$(cat "$TEAM_HOME/ledger.jsonl")" "$before"
+  event T14 merge-approved '{url: "https://github.com/owner/proj/pull/5", message: "1562661774950400000"}'
+  run_bin -0 --separate-stderr team-merge T14
+  assert_equal "$(merged_events | jq -r 'select(.task == "T14") | .approval')" head
+}
+
+@test "merging a revert PR of an unattended merge trips the circuit breaker after the merge, which stands" {
+  breaker_repo
+  unattended
+  revert_pr
+  app_default coordinator
+  standing_word
+  run_bin -0 --separate-stderr team-merge T14
+  assert_equal "$(merged_events | jq -r 'select(.task == "T14") | .approval')" default
+  assert_equal "$(trips)" "$(trip)"
+  assert_equal "$(jq -r 'select(.event == "merged" or .event == "merge-breaker-tripped") | .task + " " + .event' "$TEAM_HOME/ledger.jsonl" | paste -sd,)" \
+    "T9 merged,T14 merged,T9 merge-breaker-tripped"
+  assert_contains "$stderr" "team-merge: the circuit breaker tripped for agent-team: ${head:0:7} reverts https://github.com/owner/proj/pull/3, merged unattended at 2026-10-22T02:00:00Z, so the default word is off there until Daniel gives it back (team-log T9 merge-default-restored scope=agent-team message=<id> channel=<id>): tell Daniel"
+}
+
+@test "a PR the queue landed, its branch deleted on origin, is logged merged on the default word, the breaker read from the base" {
+  breaker_default
+  with_queue
+  event T14 queued "{url: \"https://github.com/owner/proj/pull/5\", head: \"$head\"}"
+  # The queue's landing: the branch merged into dev, then deleted.
+  git -C "${primary:?}" merge -q --no-ff -m "Merge pull request #5 from owner/feat/T14-tooling" feat/T14-tooling
+  git -C "${primary:?}" push -q origin dev
+  git -C "${primary:?}" push -q origin --delete feat/T14-tooling
+  pr_field ".state = \"MERGED\" | .mergeCommit = {oid: \"$MERGE_SHA\"}"
+  run_bin -0 --separate-stderr team-merge T14
+  assert_equal "$(merged_events | jq -r 'select(.task == "T14") | .approval')" default
+  [[ $stderr != *"cannot be told"* ]]
+}
+
+@test "with the reviewer App on, an agent-team PR whose head moved past the per-head word still tries the default word" {
+  moved_head own
+  app_default
+  event T14 merge-approved "{url: \"https://github.com/owner/proj/pull/5\", message: \"1562661774950400000\", head: \"$approved\"}"
+  pinned none everyone
+  run_bin -1 --separate-stderr team-merge T14
+  assert_contains "$stderr" "  the head moved past Daniel's word with ${own:0:7}: ask again"
+  assert_contains "$stderr" "  dev's protection and rulesets do not require agent-review from the reviewer App 123456"
 }

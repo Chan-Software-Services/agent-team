@@ -1040,6 +1040,26 @@ $RANKED
 Nothing waits on you."
 }
 
+@test "a trip of the circuit breaker is named after the items, linking the reverted PR, and its project's PRs are listed until it is given back" {
+  registry
+  approved_pr T4 proj 4
+  run_bin -0 team inbox
+  assert_equal "$(waiting_items_shown | grep -c 'pull/4')" 0
+  log_events "$(jq -nc '{task: "T4", event: "merge-breaker-tripped", ts: "2026-10-22T05:00:00Z", scope: "proj",
+    url: "https://github.com/owner/proj/pull/3", merge: "1111111111111111111111111111111111111111", merged_at: "2026-10-22T03:00:00Z",
+    revert: "abcdef0123456789abcdef0123456789abcdef01", reverted_at: "2026-10-22T04:00:00Z"}')"
+  run_bin -0 --separate-stderr team inbox
+  assert_equal "$stderr" ""
+  assert_equal "$(waiting_shown)" "**Waiting on you**
+- **1** T4 Task T4: ready to merge at abc1234 <https://github.com/owner/proj/pull/4> - unblocks 2 (1 task, 1 PR)
+$RANKED
+-# Default merge word off for project proj since 2026-10-22T05:00:00Z: the circuit breaker, abcdef0 reverted <https://github.com/owner/proj/pull/3>"
+  said merge-default-restored proj 1564100000000000003
+  run_bin -0 team inbox
+  assert_equal "$(waiting_shown)" "**Waiting on you**
+Nothing waits on you."
+}
+
 @test "the retired words' events are history: they leave no PR out and name nothing" {
   registry
   ready_pr T4 proj 4
