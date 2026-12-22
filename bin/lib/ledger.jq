@@ -1318,16 +1318,27 @@ def plan_approval:
          word: (if $legacy or .by != "Daniel" or .message == null then null
                 else word_of as $word | $events | word_state($word) end)} end;
 
+# Whether a plan-approved names a spec.md among the plan's files it recorded (team-log).
+def names_spec: (.plan // {}) | keys | any(. == "spec.md" or endswith("/spec.md"));
+
+# Whether the task is a small one (its opened event's path) whose spec.md is its builder's own: a
+# builder was launched before any plan-approved named a spec.md, and no planner ever was, so the
+# spec and tickets in its task directory are the builder's notes on the approved plan.
+def builders_own_spec:
+  ([.[] | select(.event == "opened") | .path] | first) == "small"
+  and (any(.[]; .event == "launch" and .role == "planner") | not)
+  and ([.[] | select((.event == "launch" and .role == "builder") or (.event == "plan-approved" and names_spec))]
+       | first | .event) == "launch";
+
 # Whether the task is a small one whose PR is its whole scope, with no approved ticket plan: its
-# opened event's path is small and its latest plan-approved (a withdrawal after it does not undo
-# the plan it approved) names no spec.md, the file a ticket plan's approval records beside
-# plan.md (team-log), so any ticket its builder wrote for itself is not a phase to build, and a
-# merge of its PR leaves no phase. A spec.md the approval records makes a ticket plan, whoever
-# wrote it. team_model::plan::whole_by_its_pr (crates/team-model/src/plan.rs) is its twin, which
+# opened event's path is small, and its latest plan-approved (a withdrawal after it does not undo
+# the plan it approved) names no spec.md, or the spec.md is its builder's own (builders_own_spec),
+# so any ticket its builder wrote for itself is not a phase to build, and a merge of its PR leaves
+# no phase. team_model::plan::whole_by_its_pr (crates/team-model/src/plan.rs) is its twin, which
 # teamd's pr report reads, and crates/team-model/tests/plan.rs holds the two equal.
 def whole_by_its_pr:
   ([.[] | select(.event == "opened") | .path] | first) == "small"
-  and ([.[] | select(.event == "plan-approved")] | last | (.plan // {}) | keys | any(. == "spec.md" or endswith("/spec.md")) | not);
+  and (([.[] | select(.event == "plan-approved")] | last | names_spec | not) or builders_own_spec);
 
 # Whether the task's plan approval stands: plan_approval is approved and, when it is Daniel's word,
 # that word is neither voided nor deferred.

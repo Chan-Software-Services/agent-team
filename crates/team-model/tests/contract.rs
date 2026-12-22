@@ -780,6 +780,38 @@ fn the_consult_cited_kind_has_the_specs_fields_and_takes_team_or_a_task() {
 }
 
 #[test]
+fn the_pre_merge_check_kind_is_team_merges_line_of_one_checks_run() {
+    let spec = CONTRACT
+        .kind("pre-merge-check")
+        .expect("the pre-merge-check kind");
+    assert!(!spec.push);
+    assert!(!spec.inbox);
+    assert_eq!(
+        fields_of("pre-merge-check"),
+        json!({"writer": "team-merge",
+               "required": {"url": "string", "head": "string", "command": "string",
+                            "exit": "number"}})
+    );
+    let line = json!({"ts": "2026-12-21T00:00:00Z", "task": "T1", "event": "pre-merge-check",
+                      "url": "https://github.com/o/r/pull/1",
+                      "head": "0123456789abcdef0123456789abcdef01234567",
+                      "command": "bin/check --all", "exit": 124});
+    assert_eq!(
+        CONTRACT.append_problems(&line, "team-merge"),
+        Vec::<String>::new()
+    );
+    assert_eq!(
+        CONTRACT.append_problems(&line, "team-log"),
+        ["pre-merge-check events are written by team-merge, not team-log"]
+    );
+}
+
+#[test]
+fn a_review_may_list_the_checks_it_passed() {
+    assert_eq!(fields_of("review")["optional"]["checks"], json!("array"));
+}
+
+#[test]
 fn a_finding_recorded_by_its_list_takes_no_free_note_and_one_with_design_false_is_whole() {
     let line = |note: &str| {
         json!({"ts": "2026-12-11T00:00:00Z", "task": "T680", "event": "finding-recorded",
@@ -972,7 +1004,7 @@ fn every_kind_has_exactly_one_variant_and_every_variant_one_kind() {
     let variants: Vec<&str> = KINDS.iter().map(|(kind, _, _)| *kind).collect();
     assert_eq!(variants, table);
     assert_eq!(table.iter().collect::<BTreeSet<_>>().len(), table.len());
-    assert_eq!(table.len(), 87);
+    assert_eq!(table.len(), 88);
     for (kind, variant, _) in KINDS {
         assert_eq!(*variant, camel(kind), "{kind}");
     }

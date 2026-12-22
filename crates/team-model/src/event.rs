@@ -730,6 +730,13 @@ events! {
         exit: Number = "exit",
         note: Option<String> = "note",
     },
+    PreMergeCheck = "pre-merge-check" {
+        url: String = "url",
+        head: String = "head",
+        command: String = "command",
+        exit: Number = "exit",
+        note: Option<String> = "note",
+    },
     PlanApproved = "plan-approved" {
         by: PlanApprovedBy = "by",
         ask: Option<String> = "ask",
@@ -821,6 +828,7 @@ events! {
         design: Option<Vec<u64>> = "design",
         guarded: Option<Vec<Value>> = "guarded",
         widening: Option<Vec<u64>> = "widening",
+        checks: Option<Vec<Value>> = "checks",
         memory: Option<String> = "memory",
         report: Option<String> = "report",
         note: Option<String> = "note",

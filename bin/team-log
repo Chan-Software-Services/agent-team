@@ -129,21 +129,23 @@
 # status its reviewer set itself would still read failed. A review's widening, the numbers of a
 # rereview's new findings in what the last fix added, distinct whole numbers above 0 too, is
 # refused naming any before lists, since a before note is on code the PR did not change, and may
-# name a finding sent_back does not. A park (waiting, blocked, paused, held) carries a cause, one
-# bin/lib/lifecycle.json's causes give its kind, and a cause= given is kept: a held is
-# daniel-hold, Daniel's hold, and is refused without message
-# ("a held is Daniel's hold, and needs message, the id of Daniel's message saying so"); a
-# waiting on=Daniel (any case) is daniel, on anyone else outside (ask is an asked's own wait, which
-# it parks itself); a blocked on=T<m> is task, any other worker (denial, for a denial that stops the
-# work, is given); a paused has no default and is refused without one ("a paused needs cause=, one
-# of limit, machine, shutdown, worker"). A park logged after the fact takes since=<UTC time>, when
-# it began: no later than now and no earlier than the task's latest event, or it is refused naming
-# both times; no other kind takes since. A resumed names what it ends, and is refused with none of
-# id, all=true and brief
+# name a finding sent_back does not. A review's checks, the commands of the PR body's check boxes
+# the reviewer passed, are each a non-empty string on one line with no backtick, none given twice (a
+# command holding a comma takes the JSON list form), and are taken with either verdict, since a pass
+# whose findings go back is logged as findings with them. A park (waiting, blocked, paused, held)
+# carries a cause, one bin/lib/lifecycle.json's causes give its kind, and a cause= given is kept: a
+# held is daniel-hold, Daniel's hold, and is refused without message ("a held is Daniel's hold, and
+# needs message, the id of Daniel's message saying so"); a waiting on=Daniel (any case) is daniel,
+# on anyone else outside (ask is an asked's own wait, which it parks itself); a blocked on=T<m> is
+# task, any other worker (denial, for a denial that stops the work, is given); a paused has no
+# default and is refused without one ("a paused needs cause=, one of limit, machine, shutdown,
+# worker"). A park logged after the fact takes since=<UTC time>, when it began: no later than now
+# and no earlier than the task's latest event, or it is refused naming both times; no other kind
+# takes since. A resumed names what it ends, and is refused with none of id, all=true and brief
 # ("resumed needs id=<a standing park>, all=true or brief=<brief>; team-state T<n> lists the
-# standing parks"): id=<park> ends that park, Daniel's hold only with message, their word
-# lifting it, and never an ask's wait, which its ask's answer ends; all=true every standing park
-# whose cause in bin/lib/lifecycle.json takes all (all but Daniel's hold and an ask's wait);
+# standing parks"): id=<park> ends that park, Daniel's hold only with message, their word lifting
+# it, and never an ask's wait, which its ask's answer ends; all=true every standing park whose cause
+# in bin/lib/lifecycle.json takes all (all but Daniel's hold and an ask's wait);
 # brief=<brief> alone, a merge-base round's holder brief, none. The lifecycle table names a resumed
 # id= the fold would not end (of no standing park, of an ask's wait, of Daniel's hold with no
 # message) and a held while Daniel's hold stands, warned or refused as above.
@@ -656,8 +658,8 @@ if [[ $event == branch-renamed && -n ${seen[project]:-} && -n ${seen[branch]:-} 
   fi
 fi
 
-# A review's finding counts, note lists, design notes, widening findings and guarded areas, as the
-# reviewer's verdict gives them, and what its counts let it send back.
+# A review's finding counts, note lists, design notes, widening findings, checks and guarded areas,
+# as the reviewer's verdict gives them, and what its counts let it send back.
 if [[ $event == review ]]; then
   problem=$(ledger_jq '
     def listed: (.[:-1] | join(", ")) + " and " + last;
@@ -671,6 +673,7 @@ if [[ $event == review ]]; then
     | $line.guarded as $g
     | $line.widening as $w
     | $line.design as $d
+    | $line.checks as $k
     | (if ($f | type) == "object" then [$f | findings_problems] == [] else false end) as $f_ok
     | (if ($c | type) == "array" then [$c | finding_numbers_problems] == [] else false end) as $c_ok
     | (if ($b | type) == "array" then [$b | finding_numbers_problems] == [] else false end) as $b_ok
@@ -715,6 +718,11 @@ if [[ $event == review ]]; then
       ($w | arrays | [finding_numbers_problems] | select(. != [])
         | "widening lists the numbers of the findings in what the last fix added, each a whole number above 0, once:" + lines),
       also_before("widening"; $w),
+      ($k | arrays
+        | [(.[] | select(type != "string" or . == "" or test("[\n\r`]")) | "\(tojson): not a command"),
+           (group_by(.)[] | select(length > 1) | "\(first | tojson): listed twice")]
+        | select(. != [])
+        | "checks lists the commands of the check boxes the reviewer passed, each once, on one line and with no backtick:" + lines),
       ($g | arrays | [guarded_problems] | select(. != [])
         | "guarded lists the guarded areas the change touches, each one of \(guarded_areas | listed):" + lines)' \
     -nr --arg task "$task" --arg word "${seen[verdict]:-}" --argjson line "$typed")

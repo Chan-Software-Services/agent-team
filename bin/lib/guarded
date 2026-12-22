@@ -28,7 +28,8 @@
 # claude-assistant and their shared bin/lib/launch.sh, and claude-assistant-read, which starts the
 # assistant's production read), the lease, the hooks and the guard hooks' checks report and exit
 # trap (bin/lib/guard.sh), the library's one EXIT trap that runs it (bin/lib/temp-files.sh), the
-# permission settings, the role prompts,
+# permission settings, the role prompts and sops/denials.md, the standing ways a worker takes after
+# a refusal, which widen what a role may do,
 # the ledger contract and the lifecycle table (lifecycle.json) the ledger holds events to, and the
 # Rust append that applies them: bin/lib/teamd.sh, which picks the binary bash runs, bin/team,
 # which runs the team binary, the sources of every crate and the rule file of the authority
@@ -76,6 +77,7 @@ guardrails@own bin/lib/(team\.sh|guard\.sh|temp-files\.sh|platform\.sh|launch\.s
 guardrails@own bin/team-(next|catch-up|review-check|land)
 guardrails@own bin/team
 guardrails@own roles/.*
+guardrails@own sops/denials\.md
 guardrails@own (.*/)?(deny\.toml|rust-toolchain(\.toml)?|\.cargo/config(\.toml)?)
 guardrails@own bin/lib/teamd\.sh
 guardrails@own crates/[^/]+/src/.*

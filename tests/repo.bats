@@ -479,7 +479,7 @@ unscanned_posts() {
   # Each posting script the test knows is found: with its scan line gone, each is named.
   local root=$BATS_TEST_TMPDIR/copy script
   mkdir -p "$root/bin/lib"
-  for script in team-review-comment team-review-check team-review-status; do
+  for script in team-merge team-review-comment team-review-check team-review-status; do
     grep -vE '^[^#]*"\$TEAM_LIB/content-scan" --what' "$REPO_ROOT/bin/$script" >"$root/bin/$script"
   done
   # A queue mutation that takes text is named too.
@@ -487,7 +487,7 @@ unscanned_posts() {
   sed 's/mutation(\$pr: ID!) {/mutation($pr: ID!, $text: String!) {/' "$REPO_ROOT/bin/lib/team.sh" >"$root/bin/lib/team.sh"
   run unscanned_posts "$root"
   assert_equal "$(cut -d: -f1 <<<"$output" | sort | paste -sd' ')" \
-    "bin/lib/team.sh bin/team-land bin/team-review-check bin/team-review-comment bin/team-review-status"
+    "bin/lib/team.sh bin/team-land bin/team-merge bin/team-review-check bin/team-review-comment bin/team-review-status"
 }
 
 @test "every deny rule of the probed roles' settings belongs to exactly one family of the refusal probe" {
@@ -522,29 +522,67 @@ unscanned_posts() {
 
 # Whether a deny rule of <rules> (one per line) matches the <tool> call's <input>, as the suite
 # models Claude Code's matcher: a Bash rule's content against each of the input's deny_forms, a
-# Read rule's path (// the root, ~/ the home, which an input spells @HOME@) against the input,
-# each by rule_text_matches: probe_denies <rules> <tool> <input>
+# Read or Edit rule's path (// the root, ~/ the home, which an input spells @HOME@) against the
+# input, each by rule_text_matches. Claude Code judges a Write by the Edit rules:
+# probe_denies <rules> <tool> <input>
 probe_denies() {
   [[ -n ${UNTRACED_DEBUG+set} ]] || { untraced probe_denies "$@"; return; }
-  local rule pattern form forms
-  [[ $2 != Bash ]] || forms=$(deny_forms "$3")
+  local rule pattern input form forms tool=$2
+  [[ $tool != Write ]] || tool=Edit
+  [[ $tool != Bash ]] || forms=$(deny_forms "$3")
   while IFS= read -r rule; do
-    [[ $rule == "$2("*")" ]] || continue
-    pattern=${rule#"$2("} pattern=${pattern%)}
-    if [[ $2 == Bash ]]; then
+    [[ $rule == "$tool("*")" ]] || continue
+    pattern=${rule#"$tool("} pattern=${pattern%)}
+    if [[ $tool == Bash ]]; then
       while IFS= read -r form; do
         rule_text_matches "$pattern" "$form" && return 0
       done <<<"$forms"
       continue
     fi
+    input=$3
     case $pattern in
-      //*) pattern=${pattern#/} ;;
+      # A rule from the root reaches into the home too.
+      //*) pattern=${pattern#/} input=${input//@HOME@//home/agent} ;;
       \~/*) pattern=@HOME@/${pattern#\~/} ;;
-      *) echo "the model has no reading of the $2 rule $rule" >&2; return 1 ;;
+      *) echo "the model has no reading of the $tool rule $rule" >&2; return 1 ;;
     esac
-    rule_text_matches "$pattern" "$3" && return 0
+    rule_text_matches "$pattern" "$input" && return 0
   done <<<"$1"
   return 1
+}
+
+# A standing way of sops/denials.md moves a refused act to the file tools, so no file tool may
+# reach a path a Read rule protects or a secret file the settings name. ops.json's own
+# `Read(**/.env*)` is left out: its role writes no file but its answer.
+@test "no file tool reaches a path a Read deny rule protects or a secret file the settings name, and a worktree's own files stay open" {
+  local role rules untwinned path tool wt=@HOME@/agent-team/.claude/worktrees/6
+  local protected=(@HOME@/.claude/channels/discord/.env @HOME@/.config/agent-team/review-app.pem
+    @HOME@/.local/state/agent-team/proto/token /run/user/1000/agent-team-proto/token /proc/self/environ
+    @HOME@/.claude.json @HOME@/.claude/.credentials.json @HOME@/.config/gh/hosts.yml @HOME@/.ssh/id_ed25519
+    @HOME@/.no-mistakes/config.yaml "$wt/.env" "$wt/.env.local" "$wt/.env.test.local" /srv/app/back-end/.env)
+  local open=("$wt/tests/x.bats" "$wt/.env.example" "$wt/.scratch/task/build-notes/02.md"
+    @HOME@/agent-team-records/tasks/T7/plan.md)
+  for role in planner builder reviewer topic ops; do
+    rules=$(probe_rules "$role" | jq -c 'map(select(test("^(Read|Edit)\\(") and . != "Read(**/.env*)"))')
+    untwinned=$(jq -r '. as $rules | .[] | select(startswith("Read(")) | "Edit(" + ltrimstr("Read(") as $twin
+      | select($rules | index($twin) | not) | "no \($twin)"' <<<"$rules")
+    assert_equal "$role: $untwinned" "$role: "
+    rules=$(jq -r '.[]' <<<"$rules")
+    for tool in Read Edit Write; do
+      for path in "${protected[@]}"; do
+        probe_denies "$rules" "$tool" "$path" || { echo "$role allows $tool $path" >&2; return 1; }
+      done
+      for path in "${open[@]}"; do
+        if probe_denies "$rules" "$tool" "$path"; then echo "$role denies $tool $path" >&2; return 1; fi
+      done
+    done
+    # The gate's run worktrees and logs stay readable, as they are by shell.
+    path=@HOME@/.no-mistakes/worktrees/01KQ3V2M8Z/x
+    for tool in Edit Write; do
+      probe_denies "$rules" "$tool" "$path" || { echo "$role allows $tool $path" >&2; return 1; }
+    done
+    if probe_denies "$rules" Read "$path"; then echo "$role denies Read $path" >&2; return 1; fi
+  done
 }
 
 @test "every attempt of the refusal probe that names a family is denied by a rule of it in each of its roles' settings" {
@@ -1143,7 +1181,7 @@ role_matrix() {
 @test "no worker role writes to the gate's mirrors, by path, by its remote's URL, in a run worktree or by a deleting push" {
   # shellcheck disable=SC2088,SC2016 # the paths are text, as an agent types them
   local mirror='~/.no-mistakes/repos/x.git' home_mirror='$HOME/.no-mistakes/repos/x.git' run='~/.no-mistakes/worktrees/01KQ3V2M8Z/x'
-  jq -e '.permissions.deny | index("Edit(~/.no-mistakes/repos/**)") != null' "$REPO_ROOT/settings/worker.json" >/dev/null
+  jq -e '.permissions.deny | index("Edit(~/.no-mistakes/**)") != null' "$REPO_ROOT/settings/worker.json" >/dev/null
   # shellcheck disable=SC2088,SC2016 # the commands are text, as an agent types them
   role_matrix \
     "no-mistakes" "no-mistakes init" "no-mistakes doctor" "no-mistakes rerun" "no-mistakes axi" \
@@ -6234,6 +6272,25 @@ briefs_without_gotchas() {
     [[ -e $REPO_ROOT/$path ]] || { echo "$path is missing" >&2; return 1; }
     grep -Eiqx -f <(printf '%s\n' "$patterns") <<<"$path" || { echo "bin/lib/guarded holds no guardrails@own line for $path" >&2; return 1; }
   done
+}
+
+# A builder, planner or reviewer refused with no allowed way named takes only a way of
+# sops/denials.md: each of their denial sections points at it, and the short list holds it, so a
+# change to what they may take comes back for Daniel's per-head word (T955).
+@test "the builder's, planner's and reviewer's denial sections name sops/denials.md, which has its four sections and is a guardrail" {
+  local role section patterns
+  for role in builder planner reviewer; do
+    section=$(awk '$0 == "## When something is denied" { on = 1; next } /^## / { on = 0 } on' "$REPO_ROOT/roles/$role.md")
+    [[ $section == *'`~/agent-team/sops/denials.md`'* ]] ||
+      { echo "roles/$role.md's denial section does not name sops/denials.md" >&2; return 1; }
+  done
+  assert_equal "$(grep -E '^##? ' "$REPO_ROOT/sops/denials.md")" "$(
+    printf '%s\n' "# SOP: a denial's standing ways" '## When a standing way applies' '## The ways' \
+      '## What it never covers' '## What you report'
+  )"
+  patterns=$(sed -n 's/^guardrails@own //p' "$REPO_ROOT/bin/lib/guarded")
+  grep -Eiqx -f <(printf '%s\n' "$patterns") <<<sops/denials.md ||
+    { echo "bin/lib/guarded holds no guardrails@own line for sops/denials.md" >&2; return 1; }
 }
 
 # The names team-janitor tmp may remove (bin/lib/tmp-leftovers): each line a maker, a project of
