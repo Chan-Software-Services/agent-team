@@ -71,9 +71,9 @@
 #              tool no-mistakes line's install or while the doctor's gate daemon line failed, so
 #              the new binary runs without a reboot (on Linux the restart keeps team-capacity
 #              install's drop-in); a daemon not running is left, a dry run says the restart it would
-#              run, and one a running pipeline refuses is said, with no-mistakes daemon restart
-#              (never --force) as the step once no gate runs, the stage going on, so the check
-#              stage's doctor run shows the gate daemon FAIL.
+#              run, and one a running pipeline refuses, or that fails otherwise, is said, with
+#              no-mistakes daemon restart (never --force) as the step once no gate runs, the stage
+#              going on, so the check stage's doctor run shows the gate daemon FAIL.
 #              Once the tool lines' fixes have run, a rustup with no default toolchain gets the
 #              channel rust-toolchain.toml pins as its default (rustup default <channel>), so cargo
 #              and rustc work outside the checkout too; a default already set is left.
@@ -576,8 +576,8 @@ stage_tools() {
 
 # Restart the gate's daemon onto the no-mistakes now installed, when <wanted> is 1 and
 # no-mistakes daemon status says it runs: never with --force, which would kill a gate run. A
-# restart a running pipeline refuses is said, with the step to take once no gate runs, and the
-# stage goes on, so the check stage's doctor run shows the gate daemon line failing. A dry run
+# restart a running pipeline refuses, or that fails otherwise, is said, with the step to take once
+# no gate runs, and the stage goes on, so the check stage's doctor run shows the gate daemon line failing. A dry run
 # says the restart it would run, when no-mistakes is there to ask: restart_gate_daemon <wanted>
 restart_gate_daemon() {
   local status rc=0 shown="no-mistakes daemon restart" out
@@ -595,9 +595,15 @@ restart_gate_daemon() {
   out=$(bounded 120 no-mistakes daemon restart 2>&1 </dev/null) || rc=$?
   printf '%s\n' "$out" >>"$log"
   if ((rc)); then
-    say "the gate's daemon runs a pipeline ($shown: $(grep -m1 . <<<"$out" || echo "exit $rc, no output")), so it keeps the old no-mistakes until it restarts: once no gate runs, run no-mistakes daemon restart (never --force)"
+    local why then="once no gate runs, run no-mistakes daemon restart (never --force)"
+    why="$shown: $(grep -m1 . <<<"$out" || echo "exit $rc, no output")"
+    if [[ $out == *pipeline* ]]; then
+      say "the gate's daemon runs a pipeline ($why), so it keeps the old no-mistakes until it restarts: $then"
+    else
+      say "the gate's daemon did not restart ($why), so it may keep the old no-mistakes until it does: $then"
+    fi
   else
-    say "restarted the gate's daemon onto the no-mistakes just installed"
+    say "restarted the gate's daemon onto the no-mistakes now installed"
   fi
   changed=1
 }
