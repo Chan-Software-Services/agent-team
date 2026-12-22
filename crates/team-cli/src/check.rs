@@ -234,16 +234,14 @@ fn look(
             Some(rule)
         }
     };
-    let root = match &asked.root {
-        Some(root) => root.clone(),
-        None => default_root().ok_or_else(|| {
-            Error::from(PlatformReason::PathUnavailable {
-                action: team_model::error::FileAction::Read,
-                path: crate::ask::lib(),
-                cause: "TEAM_LIB names no directory inside a checkout".to_owned(),
-            })
-        })?,
-    };
+    let code = default_root().ok_or_else(|| {
+        Error::from(PlatformReason::PathUnavailable {
+            action: team_model::error::FileAction::Read,
+            path: crate::ask::lib(),
+            cause: "TEAM_LIB names no directory inside a checkout".to_owned(),
+        })
+    })?;
+    let root = asked.root.clone().unwrap_or_else(|| code.clone());
     if !root.is_dir() {
         let _ignored = writeln!(
             out.stderr,
@@ -257,7 +255,7 @@ fn look(
         .clone()
         .ok_or_else(|| Error::from(PlatformReason::HomeUnset))?;
     let platform = platform()?;
-    let vcs = GitHub::new(&GitHubSettings::new(&home, &root), platform.clone())?;
+    let vcs = GitHub::new(&GitHubSettings::new(&home, &code), platform.clone())?;
     let tree = Checkout {
         files: vcs.files(&root)?,
         root,
