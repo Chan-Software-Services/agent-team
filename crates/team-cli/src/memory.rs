@@ -8,7 +8,7 @@ use team_api::wire::{
     MemoryApproveRequest, MemoryCollectRequest, MemoryDropRequest, MemoryFile, MemoryItem,
     MemoryRegroupRequest, MemoryTicketRequest,
 };
-use team_core::memory::{indexed_projects, read_directory};
+use team_core::memory::{has_index, indexed_projects, read_directory};
 use team_model::error::{ItemReason, TeamdReason};
 use team_model::ids::{ProposalId, TaskId};
 use team_model::memory as rules;
@@ -116,7 +116,7 @@ pub enum Command {
     },
     #[command(
         about = "Check each project's memory index against its caps, and every memory's reachability",
-        after_long_help = "Reads the team home with no teamd, memory/<project>/ for each project named, or each memory/<name>/ that holds a MEMORY.md when none is: its MEMORY.md against the 200 lines or 25,000 characters a session loads and the headroom of 150 lines or 18,750 characters, every memory file reached by a link line in MEMORY.md or in a topic note it links, each link whose file is missing, each index line with no whole link, and each topic note past the 4,096 bytes Claude Code's recall shows.\nPrints \"<project>: MEMORY.md <n> lines, <c> characters\" and a line for each finding: \"<project>: unreachable <file>\", \"<project>: <file> links <target>, which is missing\", \"<project>: <file> line <n> is an index line with no whole link\", \"<project>: <file> is <b> bytes, past the 4,096 bytes recall shows\", \"<project>: <file> cannot be read\", and the index past its cap or its headroom.\n--json prints {limits: {lines, characters, headroom_lines, headroom_characters, note_bytes}, projects}, each project {project, index: {lines, characters, kept, past_cap, past_headroom} or null, unreachable, missing: [{file, link}], broken: [{file, line}], large: [{file, bytes}], unread}.\nExits 0 with no finding, 1 with any (the JSON is still printed), 2 a malformed command line, 75 when memory/ or a project's directory cannot be read, naming it."
+        after_long_help = "Reads the team home with no teamd, memory/<project>/ for each project named, or each memory/<name>/ that holds a MEMORY.md when none is: its MEMORY.md against the 200 lines or 25,000 characters a session loads and the headroom of 150 lines or 18,750 characters, every memory file reached by a link line in MEMORY.md or in a topic note it links, each link whose file is missing, each index line with no whole link, and each topic note past the 4,096 bytes Claude Code's recall shows.\nPrints \"<project>: MEMORY.md <n> lines, <c> characters\" and a line for each finding: \"<project>: unreachable <file>\", \"<project>: <file> links <target>, which is missing\", \"<project>: <file> line <n> is an index line with no whole link\", \"<project>: <file> is <b> bytes, past the 4,096 bytes recall shows\", \"<project>: <file> cannot be read\", and the index past its cap or its headroom.\n--json prints {limits: {lines, characters, headroom_lines, headroom_characters, note_bytes}, projects}, each project {project, index: {lines, characters, kept, past_cap, past_headroom} or null, unreachable, missing: [{file, link}], broken: [{file, line}], large: [{file, bytes}], unread}.\nExits 0 with no finding, 1 with any (the JSON is still printed), 2 a malformed command line, 75 when memory/ or a project's directory cannot be read, or a project's MEMORY.md is a link that leads nowhere, naming it."
     )]
     Check {
         #[arg(
@@ -258,6 +258,9 @@ fn checked(
         indexed_projects(platform, &home)?
     } else {
         platform.directories_in(&home.join(rules::DIRECTORY))?;
+        for project in projects {
+            has_index(platform, &home, project)?;
+        }
         projects.to_vec()
     };
     let mut reports = Vec::new();

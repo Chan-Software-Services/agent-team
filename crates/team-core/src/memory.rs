@@ -238,11 +238,29 @@ pub fn indexed_projects(platform: &dyn Platform, home: &Path) -> Result<Vec<Stri
         let Some(project) = path.file_name().and_then(|name| name.to_str()) else {
             continue;
         };
-        if valid_name(project) && platform.file_state(&path.join(INDEX))?.is_some() {
+        if valid_name(project) && has_index(platform, home, project)? {
             projects.push(project.to_owned());
         }
     }
     Ok(projects)
+}
+
+pub fn has_index(platform: &dyn Platform, home: &Path, project: &str) -> Result<bool, Error> {
+    let directory = home.join(directory(project)?);
+    let index = directory.join(INDEX);
+    if platform.file_state(&index)?.is_some() {
+        return Ok(true);
+    }
+    refuse_dead_link(platform, &directory)?;
+    refuse_dead_link(platform, &index)?;
+    Ok(false)
+}
+
+fn refuse_dead_link(platform: &dyn Platform, path: &Path) -> Result<(), Error> {
+    if platform.file_state(path)?.is_none() {
+        platform.directories_in(path)?;
+    }
+    Ok(())
 }
 
 pub fn read_directory(
@@ -250,8 +268,10 @@ pub fn read_directory(
     home: &Path,
     project: &str,
 ) -> Result<Directory, Error> {
+    let path = home.join(directory(project)?);
+    refuse_dead_link(platform, &path)?;
     let mut files = Vec::new();
-    for path in platform.files_in(&home.join(directory(project)?))? {
+    for path in platform.files_in(&path)? {
         let Some(name) = path.file_name().and_then(|name| name.to_str()) else {
             continue;
         };

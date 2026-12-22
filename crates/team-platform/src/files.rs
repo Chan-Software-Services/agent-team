@@ -179,7 +179,7 @@ pub fn directories_in(directory: &Path) -> Result<Vec<PathBuf>, Error> {
         match fs::metadata(&path) {
             Ok(metadata) if metadata.is_dir() => directories.push(path),
             Ok(_) => {}
-            Err(error) if error.kind() == io::ErrorKind::NotFound => {}
+            Err(error) if error.kind() == io::ErrorKind::NotFound => directories.push(path),
             Err(error) => return Err(fail(&path, error)),
         }
     }

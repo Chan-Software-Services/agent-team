@@ -784,8 +784,13 @@ pub fn a_directorys_directories_are_listed_in_name_order_with_those_it_links<S: 
     }
     assert_eq!(
         subject.directories_in(&memory).expect("its directories"),
-        ["a", "b", "d"].map(|name| memory.join(name))
+        ["a", "b", "d", "f"].map(|name| memory.join(name))
     );
+    let dangling = memory.join("f");
+    let refused = subject
+        .directories_in(&dangling)
+        .expect_err("a link to nothing holds no directories");
+    refused_at(refused, FileAction::Read, &dangling);
 
     let refused = subject
         .directories_in(&file)

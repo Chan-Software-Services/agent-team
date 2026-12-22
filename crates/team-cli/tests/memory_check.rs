@@ -19,8 +19,12 @@ fn memory(name: &str) -> String {
 }
 
 fn run(home: &Path, words: &[&str]) -> (Option<i32>, String, String) {
+    team(home, &[&["check"], words].concat())
+}
+
+fn team(home: &Path, words: &[&str]) -> (Option<i32>, String, String) {
     let output = Command::new(env!("CARGO_BIN_EXE_team"))
-        .args(["memory", "check"])
+        .arg("memory")
         .args(words)
         .env("HOME", home)
         .env("TEAM_HOME", home)
@@ -190,6 +194,43 @@ fn a_memory_link_that_leads_nowhere_fails_the_check_and_is_named() {
         assert_eq!((code, out.as_str()), (Some(75), ""));
         assert!(
             err.contains(&format!("could not read {}:", memory.display())),
+            "{err}"
+        );
+    }
+}
+
+#[test]
+fn a_project_link_that_leads_nowhere_fails_the_check_and_the_printed_map_and_is_named() {
+    let home = home();
+    clean(home.path(), "beta");
+    let alpha = home.path().join("memory/alpha");
+    std::os::unix::fs::symlink(home.path().join("gone"), &alpha).expect("the link");
+    for words in [
+        &["check"][..],
+        &["check", "alpha"],
+        &["regroup", "alpha", "--print-map"],
+    ] {
+        let (code, out, err) = team(home.path(), words);
+        assert_eq!((code, out.as_str()), (Some(75), ""), "{words:?}");
+        assert!(
+            err.contains(&format!("could not read {}:", alpha.display())),
+            "{err}"
+        );
+    }
+    assert_eq!(run(home.path(), &["beta"]).0, Some(0));
+}
+
+#[test]
+fn an_index_link_that_leads_nowhere_fails_the_check_and_is_named() {
+    let home = home();
+    write(home.path(), "memory/alpha/a.md", &memory("a"));
+    let index = home.path().join("memory/alpha/MEMORY.md");
+    std::os::unix::fs::symlink(home.path().join("gone"), &index).expect("the link");
+    for words in [&[][..], &["alpha"]] {
+        let (code, out, err) = run(home.path(), words);
+        assert_eq!((code, out.as_str()), (Some(75), ""), "{words:?}");
+        assert!(
+            err.contains(&format!("could not read {}:", index.display())),
             "{err}"
         );
     }
