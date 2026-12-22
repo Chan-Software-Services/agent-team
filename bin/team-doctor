@@ -32,8 +32,9 @@ platform_report=1
 # Nor a team home setting that names no directory: the team home line reports it.
 # shellcheck disable=SC2034 # read by bin/lib/team.sh
 team_home_report=1
-# --help ends with the checks: each file of bin/lib/doctor.d/ begins with its lines of the list,
-# then a directive of shellcheck's, its reason's lines among them, and a line of what it reads.
+# --help ends with the checks: each file of bin/lib/doctor.d/ begins with its lines of the list.
+# Its shellcheck directives, a reason's further lines among them, and a line naming what it reads
+# from another check are no part of them.
 help_more() {
   local check
   for check in "$(dirname "${BASH_SOURCE[0]}")"/lib/doctor.d/*.sh; do
