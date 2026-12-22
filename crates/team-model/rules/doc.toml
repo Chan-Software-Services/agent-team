@@ -29,7 +29,7 @@ test = { file = "crates/team-model/tests/doc.rs", name = "a_port_subsection_miss
 
 [[rule]]
 id = "doc.steps"
-sentence = "Each step of the Rust core doc's steps table is a whole number, with a lower-case letter or without but never both for one number, and comes after the step above it; its Needs is - or earlier steps joined by a comma, and its Done by is - or a task id."
+sentence = "Each step of the Rust core doc's steps table is a whole number, with a lower-case letter or without but never both for one number, and comes after the step above it; its Needs is - or earlier steps or their phases joined by a comma, and its Done by is - or a task id."
 decisions = ["T648 Q8"]
 home = { file = "crates/team-model/src/check/doc.rs", symbol = "step_problems" }
 test = { file = "crates/team-model/tests/doc.rs", name = "a_step_that_needs_itself_a_later_step_or_one_not_in_the_table_is_named" }

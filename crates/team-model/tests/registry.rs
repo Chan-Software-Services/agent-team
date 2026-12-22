@@ -542,6 +542,24 @@ fn visibility_confine_and_design_watch_hold_their_words() {
 }
 
 #[test]
+fn a_pool_slot_is_listed_once_and_belongs_to_one_project() {
+    refused_with(
+        &changed(
+            "slots = [\"beta/.claude/worktrees/1\"]",
+            "slots = [\"b/1\", \"b/./1\"]",
+        ),
+        &["beta.pool.slots: 'b/./1' is listed twice"],
+    );
+    refused_with(
+        &changed(
+            "slots = [\"beta/.claude/worktrees/1\"]",
+            "slots = [\".treehouse//alpha/1/alpha\"]",
+        ),
+        &["beta.pool.slots: '.treehouse//alpha/1/alpha' is already a slot of alpha"],
+    );
+}
+
+#[test]
 fn a_pool_is_held_to_its_provider() {
     refused_with(
         &changed(
@@ -583,20 +601,6 @@ fn a_pool_is_held_to_its_provider() {
     refused_with(
         &changed("slots = [\"beta/.claude/worktrees/1\"]", "slots = [\"/x\"]"),
         &["beta.pool.slots: '/x' must be a relative path"],
-    );
-    refused_with(
-        &changed(
-            "slots = [\"beta/.claude/worktrees/1\"]",
-            "slots = [\"b/1\", \"b/./1\"]",
-        ),
-        &["beta.pool.slots: 'b/./1' is listed twice"],
-    );
-    refused_with(
-        &changed(
-            "slots = [\"beta/.claude/worktrees/1\"]",
-            "slots = [\".treehouse//alpha/1/alpha\"]",
-        ),
-        &["beta.pool.slots: '.treehouse//alpha/1/alpha' is already a slot of alpha"],
     );
     refused_with(
         &changed("lease = \"scripts/lease.sh\"", "lease = 3"),

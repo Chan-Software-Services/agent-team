@@ -13,7 +13,7 @@ test = { file = "crates/team-model/tests/registry.rs", name = "a_registry_with_n
 
 [[rule]]
 id = "config.registry-project-name"
-sentence = "A project's name in projects.toml is lowercase letters, digits and dashes."
+sentence = "A project's name in projects.toml is lowercase letters, digits and dashes, and does not begin with a dash."
 decisions = []
 home = { file = "crates/team-model/src/registry.rs", symbol = "problems_of" }
 test = { file = "crates/team-model/tests/registry.rs", name = "a_project_name_that_is_not_lowercase_letters_digits_and_dashes_is_refused" }
@@ -104,10 +104,17 @@ test = { file = "crates/team-model/tests/registry.rs", name = "a_branch_ci_is_a_
 
 [[rule]]
 id = "config.registry-pool"
-sentence = "A project's pool in projects.toml is held to its provider's keys."
+sentence = "A project's pool in projects.toml is a table held to its provider's keys, and its slots are a list of relative paths."
 decisions = []
 home = { file = "crates/team-model/src/registry.rs", symbol = "check_pool" }
 test = { file = "crates/team-model/tests/registry.rs", name = "a_pool_is_held_to_its_provider" }
+
+[[rule]]
+id = "config.registry-pool-slot"
+sentence = "A slot of a pool in projects.toml is listed once and belongs to one project."
+decisions = []
+home = { file = "crates/team-model/src/registry.rs", symbol = "check_pool" }
+test = { file = "crates/team-model/tests/registry.rs", name = "a_pool_slot_is_listed_once_and_belongs_to_one_project" }
 
 [[rule]]
 id = "config.registry-stack"
