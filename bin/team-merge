@@ -125,9 +125,10 @@
 # ~/.local/state/agent-team/merge/checks/T<n>.lock, whose file holds its pid, never the task's merge
 # lock: a run that finds it held exits 75, running nothing.
 # Each check runs from the root of a fresh detached worktree of exactly the head (git worktree prune
-# then add in the primary checkout, no hook run; removed after it and however the run ends), with no
-# input, under team-heavy, stopped by timeout after TEAM_MERGE_CHECK_SECONDS (default 1800), its
-# TMPDIR a fresh directory. Under Daniel's per-head word the rest of its environment is team-merge's.
+# then add in the primary checkout, no hook run; removed after it and however the run ends but by
+# SIGKILL), with no input, under team-heavy, stopped by timeout after TEAM_MERGE_CHECK_SECONDS
+# (default 1800), its TMPDIR a fresh directory. Under Daniel's per-head word the rest of its
+# environment is team-merge's.
 # Under the default word, on any project, it holds only PATH, LANG, USER, TMPDIR, a HOME and the
 # XDG_*_HOME under a second fresh directory, GIT_CONFIG_NOSYSTEM=1, GIT_CONFIG_GLOBAL=/dev/null,
 # GIT_TERMINAL_PROMPT=0, GIT_SSH_COMMAND=false, CLAUDE_CONFIG_DIR the fresh home's .claude,
@@ -140,14 +141,14 @@
 # holds reads (bin/lib/confine.py handles no read right), so every build and test a builder runs of a
 # PR's code has the same reach today.
 # A check's output goes to ${XDG_CACHE_HOME:-~/.cache}/agent-team/pre-merge/T<n>/<head>/
-# <n>-<command slug>.log, readable by the owner alone, removed on a pass; a run with a check box
-# removes the logs there over 30 days old. A check the heavy-run lock kept from starting logs nothing
-# and is exit 75; every other that started logs pre-merge-check (url, head, command, exit, 124 a
-# timeout). Then the head is read again, and a move refuses, as does a review logged meanwhile that
-# no longer passes every check box; a pass ticks its box (the body, once the outbound content scan
-# (bin/lib/content-scan) passes it, by gh pr edit --body-file; a tick that fails is said, and the
-# next run ticks it); a failure refuses with the log's path, the lines that name a failure and the
-# last 20 lines.
+# <n>-<command slug>.log, readable by the owner alone, removed on a pass; a run that comes to the
+# check boxes, every other condition holding, removes the logs there over 30 days old. A check the
+# heavy-run lock kept from starting logs nothing and is exit 75; every other that started and ended
+# logs pre-merge-check (url, head, command, exit, 124 a timeout that TERM ended). Then the head is
+# read again, and a move refuses, as does a review logged meanwhile that no longer passes every
+# check box; a pass ticks its box (the body, once the outbound content scan (bin/lib/content-scan)
+# passes it, by gh pr edit --body-file; a tick that fails is said, and the next run ticks it); a
+# failure refuses with the log's path, the lines that name a failure and the last 20 lines.
 # Any failure is exit 1 with every reason, and gh pr merge is never called.
 # A task whose deliverable is pr-with-proof (the optimize path), or whose PR lists a docs/proofs/*.md
 # file, has each proof the PR adds, changes or renames judged by proof_check in bin/lib/team.sh, on

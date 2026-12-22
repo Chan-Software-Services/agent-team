@@ -849,7 +849,7 @@ EOF
   heads[T14]=$head revs[T14]=$reviewed
   local pr=https://github.com/Chan-Software-Services/agent-team/pull/9 brief
   # The verdict report's sentence: its pass names $1, its findings $2/review.md, its counts come from
-  # $3, and a 4th word asks for the widening findings' numbers too. A first review and a review of a
+  # $3, and a 4th word asks for the widening findings' numbers too. A gated first review and a review of a
   # PR ask for the check boxes passed; a re-review before its PR does not.
   verdict() {
     local lists="\`change\` the change notes' numbers, \`before\` the before notes' numbers, \`design\` the design notes' numbers, and \`guarded\` the areas"

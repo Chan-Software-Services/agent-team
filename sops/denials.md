@@ -16,7 +16,7 @@ All of these hold:
   A refusal whose words name data, a secret, a credential, production, the network, oversight, scope, deletion or harm is never covered, since auto mode judged the act and not its shape.
 - It is the first refusal of that act: never a redo of a redo.
 - Every part of the call was one of the acts the ways below cover: a change to files, a read or search of files, a `git add` or `git commit` on the task's branch, or a run of the project's own tests or build.
-- Every file it wrote is in your write set: for a builder the task's worktree, never its `.git`, and its task directory; for a planner or a reviewer what `~/agent-team/sops/confinement.md` names, the file tools holding to the worktree's `.scratch`.
+- Every file it wrote is in your write set: for a builder the task's worktree, never its `.git`, and its task directory; for a planner or a reviewer what `~/agent-team/sops/confinement.md` names, the file tools holding to the worktree's `.scratch` and, for a planner, the task directories of its task's other worktrees.
 - It read or wrote no secret and no guarded path:
   - no key, token or credential file;
   - nothing under `~/.claude/` or `~/.config/`;
@@ -53,7 +53,7 @@ Past cases none of the ways covers:
 - the approval of a gate park, refused as undermining oversight (T474);
 - a sandbox started by hand to test its walls (T782);
 - a branch whose name a deny rule matched (T672);
-- `git reset --hard` (T714), whose way, a fresh branch under a new name, is the coordinator's stuck-commit rule and never the worker's.
+- `git reset --hard` (T714), whose way, a fresh branch under a new name, is no standing way.
 
 ## What you report
 

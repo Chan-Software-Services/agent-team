@@ -131,7 +131,7 @@ The paths a session may write, by its role within its task, which its confinemen
 The same act, refused in one form, taken in a form the guards read structurally, which Daniel approved in advance in `sops/denials.md`; a worker takes it once and reports it.
 
 **Pre-merge check**:
-A check of a PR's own code that its body lists before the merge word, which the word that merges the head runs in a fresh checkout of that head, when the review of that head listed it.
+A check of a PR's own code that its body lists before the merge word, which the word that merges the head runs in a fresh checkout of that head, when the review that stands for that head listed it.
 
 **Lease**:
 The record that says which machine holds the team, with its **epoch**.

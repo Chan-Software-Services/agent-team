@@ -33,7 +33,7 @@ A check box there is a check of the PR's own code, which `team-merge` runs on th
 Its form is a line reading ``- [ ] check: `<command>` ``, or ticked, with any text after the closing backtick, and a tick is no proof of a run: the box is done only when the ledger holds a passing `pre-merge-check` of that command at that head.
 The command is words joined by single spaces, each matching `^[A-Za-z0-9_./:=,@+%?&#~-]+$`, the first a relative path with no `..` part and no leading `/` or `-`, naming a file of the head's tree with mode `100755`: no environment assignment, quote, redirection or other shell syntax, and it runs through no shell.
 It runs only when the review that stands for the head lists that exact command in its verdict's `checks`; else the merge is refused, and a `rereview` or a `verify` that lists it covers it.
-It runs with the owner's environment under Daniel's per-head word and with a cleaned one with a fresh home under the default word, where a check that needs a login fails (`team-merge --help` says what that environment does not hold).
+It runs with the owner's environment under Daniel's per-head word and with a cleaned one with a fresh home under the default word, where a check finds no login through its home or its environment (`team-merge --help` says what that environment does not hold).
 Its log is under `${XDG_CACHE_HOME:-~/.cache}/agent-team/pre-merge/<task>/<head>/`, and a pass removes it.
 Every other open box in that section is a step to do before the merge: once it is done, whoever runs `team-merge` ticks it in the body and runs it again, and the builder who wrote it never ticks it.
 

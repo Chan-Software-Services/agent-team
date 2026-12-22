@@ -83,7 +83,7 @@ with_checks() {
   reviewed "$@"
 }
 
-# The ledger's pre-merge-check events, one {head, command, exit} per line.
+# The ledger's pre-merge-check events, one {url, head, command, exit} per line.
 check_events() {
   jq -c 'select(.event == "pre-merge-check") | {url, head, command, exit}' "$TEAM_HOME/ledger.jsonl"
 }
