@@ -760,6 +760,9 @@ THREAD=1563000000000000009
   interview_thread T7
   # A walk started while the host still had a screen.
   run_bin -0 team-ui T9 --walk start
+  # Only a Linux host is ever headless, and the suite runs on a Mac too.
+  stub_command uname
+  stub_reply uname Linux
   stub_script systemctl <<'STUB'
 [[ $* != get-default ]] || echo multi-user.target
 STUB

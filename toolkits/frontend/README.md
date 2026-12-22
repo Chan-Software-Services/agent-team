@@ -83,6 +83,7 @@ It is one long-lived local process per user, started by the first `scripts/proto
 It is for Daniel's own sessions alone: the CLI, the bridge and the host refuse a team session (`AGENT_TEAM_ROLE` set) before they read anything.
 Its window needs a screen: on Linux with neither `DISPLAY` nor `WAYLAND_DISPLAY` set, and `PROTO_HEADLESS` not `1`, the host refuses to open or switch a window before it launches any browser, so on a headless host prototyping waits.
 `proto capture`, `status`, `targets` and `stop` work there as anywhere.
+The host keeps those variables as it started with them, so one started with no display goes on refusing: `proto stop` it, then open from a shell that has one.
 
 At the laptop, in the project's checkout, with its dev server running:
 

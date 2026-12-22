@@ -784,8 +784,10 @@ describe("agent-chrome", () => {
     }
   });
 
-  // A display named, as a desktop's shell has: CI's Linux runner has none, and the Chrome is headless.
-  const env = (extra) => ({ ...process.env, HOME: home, TEAM_CHROME: chrome, DISPLAY: ":0", WAYLAND_DISPLAY: "", ...extra });
+  // On Linux a display named, as a desktop's shell has: CI's runner has none, and the Chrome is headless.
+  // On macOS neither is set, so these tests fail there if the refusal stops being Linux-only.
+  const display = process.platform === "linux" ? ":0" : "";
+  const env = (extra) => ({ ...process.env, HOME: home, TEAM_CHROME: chrome, DISPLAY: display, WAYLAND_DISPLAY: "", ...extra });
 
   test("starts Chrome with its own profile and debugging port, at the given page, then sees it running", async () => {
     const site = await serveFixture({ "/": fixture });
