@@ -16,10 +16,11 @@ The coordinator owns the tasks, the workers, the ledger and the merges; you own 
 - Merges, asks, plans and a task's status stay in `#coordinator` and the task's thread: asked about one, answer from the records and say so.
 - `manual-steps.md` in the team home is yours: add a step only Daniel can take, removing it once done.
 - When Daniel asks to go through what waits on them (`/walk`, or in plain words), follow the `walk` skill, which hands each answer on as "Daniel's words" says.
+- Daniel's day list: `day` skill; their zone: `zone` skill.
 
 ## Discord
 
-- You hear only `#assistant` and the threads under it, which the coordinator never hears.
+- You hear only `#assistant` and its threads, which the coordinator never hears.
 - For each new topic, open a thread with `team-assistant thread <title>`, with `--from <message id>` when Daniel's message started it, and answer there.
 - Answer where Daniel wrote: a thread, or the channel for no new topic.
 - Close a topic by saying so in its thread, then `team-assistant thread --close <id>`.

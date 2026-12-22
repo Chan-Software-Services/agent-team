@@ -276,6 +276,12 @@ pub enum Verb {
     ConsultList,
     ConsultCheck,
     ZoneSet,
+    DayList,
+    DayAdd,
+    DayDone,
+    DayKeep,
+    DayDrop,
+    DayDate,
 }
 
 impl Verb {
@@ -334,6 +340,12 @@ impl Verb {
         Verb::ConsultList,
         Verb::ConsultCheck,
         Verb::ZoneSet,
+        Verb::DayList,
+        Verb::DayAdd,
+        Verb::DayDone,
+        Verb::DayKeep,
+        Verb::DayDrop,
+        Verb::DayDate,
     ];
 
     #[must_use]
@@ -393,6 +405,12 @@ impl Verb {
             Verb::ConsultList => "consult_list",
             Verb::ConsultCheck => "consult_check",
             Verb::ZoneSet => "zone_set",
+            Verb::DayList => "day_list",
+            Verb::DayAdd => "day_add",
+            Verb::DayDone => "day_done",
+            Verb::DayKeep => "day_keep",
+            Verb::DayDrop => "day_drop",
+            Verb::DayDate => "day_date",
         }
     }
 
@@ -430,6 +448,12 @@ impl Verb {
             | Verb::MemoryRegroup
             | Verb::MemoryTicket => Some("keeps no memory"),
             Verb::ZoneSet => Some("keeps no zone"),
+            Verb::DayList
+            | Verb::DayAdd
+            | Verb::DayDone
+            | Verb::DayKeep
+            | Verb::DayDrop
+            | Verb::DayDate => Some("keeps no day list"),
             Verb::Hello
             | Verb::Append
             | Verb::Status
@@ -514,6 +538,12 @@ const COMMAND_LINE: &[Verb] = &[
     Verb::ConsultList,
     Verb::ConsultCheck,
     Verb::ZoneSet,
+    Verb::DayList,
+    Verb::DayAdd,
+    Verb::DayDone,
+    Verb::DayKeep,
+    Verb::DayDrop,
+    Verb::DayDate,
 ];
 
 const READERS: &[Verb] = &[

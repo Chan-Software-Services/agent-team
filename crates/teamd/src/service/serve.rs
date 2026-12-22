@@ -19,8 +19,8 @@ use tokio::time::error::Elapsed;
 use super::writing::{self, Standing};
 use crate::acting::{Acting, STOP};
 use crate::api::{
-    self, Activity, HarnessFactory, Identity, Job, Observe, Publisher, Shared, SharedPlatform,
-    Snapshot, VcsFactory,
+    self, Activity, HarnessFactory, Identity, Job, Observe, Publisher, Shared, SharedClock,
+    SharedPlatform, Snapshot, VcsFactory,
 };
 use crate::doors::Doors;
 use crate::inbox::Keeper;
@@ -49,6 +49,7 @@ pub struct Parts {
     pub notice_poll: Duration,
     pub lease_watch: bool,
     pub inbox: bool,
+    pub clock: SharedClock,
 }
 
 impl Parts {
@@ -116,6 +117,7 @@ fn assemble(parts: Parts, channels: Channels) -> Shared {
         interrupted: Interrupted::default(),
         acting,
         openings: tokio::sync::Mutex::default(),
+        clock: parts.clock,
     }
 }
 
@@ -141,6 +143,7 @@ impl Running<'_> {
         self.queue_beat.notify_one();
         tokio::spawn(notices::beat(Arc::clone(shared)));
         tokio::spawn(uptime::beat(Arc::clone(shared)));
+        tokio::spawn(crate::day_roll::beat(Arc::clone(shared)));
         tokio::spawn(findings::beat(Arc::clone(shared)));
         tokio::spawn(queue_verbs::beat(Arc::clone(shared)));
     }

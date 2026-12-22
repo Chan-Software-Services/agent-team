@@ -25,6 +25,8 @@
 #   team uptime [--json] | run
 #   team zone [--name | --json]
 #   team zone set <zone> [--machine <name>] [--from <message id>]
+#   team day [--json] | add <text> [--item <1-10>] [--from <message id>] | done|keep|drop <n> [--from <message id>] | date <n> <YYYY-MM-DD> [--from <message id>]
+#   team day roll --dry-run [--at <UTC time>] [--home <team home>]
 #   team queue propose <id> --project <project> --summary <text> --body <file> [--kind <kind>] [--priority <1-4>] [--size S|M|L] [--path feature|bug|small|research] [--after <conditions>] [--waits <text>] [--from <tasks>] [--guarded <text>] [--alone yes|no] [--takes <ids>]
 #   team queue amend <id> [a field's option]... [--body <file>]
 #   team queue approve <id> (--message <message id> | --by coordinator --reason <text>) | drop <id> --reason <text>

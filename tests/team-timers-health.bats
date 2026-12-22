@@ -1584,7 +1584,7 @@ JSON
 JSON
   # What teamd writes of its own accord, a rule's approval, an expiry, the findings beat's drop and
   # an opening, which the heartbeat's tidy logs in the same shape as team queue take, is no one
-  # attending.
+  # attending; nor is a to-do's opening or its close, which is the day list's, not an owe.
   while IFS= read -r line; do
     assert_equal "$line $(jq -c '{ts: "t"} + .' <<<"$line" | scan)" "$line null"
   done <<'JSON'
@@ -1592,6 +1592,8 @@ JSON
 {"task": "team", "event": "proposal-expired", "proposal": "a-slug"}
 {"task": "team", "event": "proposal-dropped", "proposal": "a-slug", "reason": "its findings were all let go or expired"}
 {"task": "T1", "event": "proposal-opened", "proposal": "a-slug"}
+{"task": "team", "event": "item-opened", "item": "todo/20261214T080000Z-a1b2c3", "kind": "todo", "owes": "daniel", "waits": "daniel", "text": "pay the bill", "since": "2026-12-14"}
+{"task": "team", "event": "item-closed", "item": "todo/20261214T080000Z-a1b2c3", "reason": "done"}
 JSON
   # The findings beat's reason is team-core's findings::DROPPED, which health.jq matches by its words.
   grep -qxF 'pub const DROPPED: &str = "its findings were all let go or expired";' \

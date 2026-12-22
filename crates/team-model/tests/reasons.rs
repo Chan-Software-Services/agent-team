@@ -1166,7 +1166,7 @@ fn cases() -> Vec<(Reason, &'static str, Class, &'static str)> {
             Reason::from(IdReason::InvalidItemId("request/T1".to_owned())),
             "invalid_item_id",
             Class::Refused,
-            "'request/T1' is not an item id, which looks like request/<task>/<ask id>/<asked's time>, request/<task or team>/<6 hex>, request/pr/<PR url>, request/interview/<task>/<conversation>, request/topic/<task>/<conversation>, request/walk/<task>/<walk's start>, any of the last four followed by /<time it opened again>, notice/<source> or notice/<source>/<key>",
+            "'request/T1' is not an item id, which looks like request/<task>/<ask id>/<asked's time>, request/<task or team>/<6 hex>, request/pr/<PR url>, request/interview/<task>/<conversation>, request/topic/<task>/<conversation>, request/walk/<task>/<walk's start>, any of the last four followed by /<time it opened again>, notice/<source>, notice/<source>/<key> or todo/<day and time>-<6 hex>",
         ),
         (
             Reason::from(IdReason::InvalidWordId("held/T1/2".to_owned())),
@@ -1743,6 +1743,14 @@ fn cases() -> Vec<(Reason, &'static str, Class, &'static str)> {
             "queue_refused",
             Class::Refused,
             "nothing queued",
+        ),
+        (
+            Reason::from(ItemReason::DayNotPosted(
+                "today's list could not be posted".to_owned(),
+            )),
+            "day_not_posted",
+            Class::Unavailable,
+            "today's list could not be posted",
         ),
         (
             Reason::from(ItemReason::AskLineUnreadable("expected value".to_owned())),

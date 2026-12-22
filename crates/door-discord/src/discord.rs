@@ -60,6 +60,12 @@ pub fn base_from(named: Option<String>) -> Result<String, String> {
     }
 }
 
+enum Leeway {
+    Strict,
+    OneResend,
+    Refusal(u64),
+}
+
 enum Sent {
     Answered(StatusCode, Option<f64>, Bytes),
     Unanswered(DoorFailure),
@@ -143,7 +149,20 @@ impl Api {
         body: &Body,
         deadline: Timestamp,
     ) -> Result<Value, DoorFailure> {
-        self.exchange(token, method, path, body, deadline, 0)
+        self.exchange(token, method, path, body, deadline, Leeway::Strict)
+            .map(Option::unwrap_or_default)
+    }
+
+    pub fn call_unless_coded(
+        &self,
+        token: &Secret,
+        method: &Method,
+        path: &str,
+        body: &Body,
+        deadline: Timestamp,
+        code: u64,
+    ) -> Result<Option<Value>, DoorFailure> {
+        self.exchange(token, method, path, body, deadline, Leeway::Refusal(code))
     }
 
     pub fn call_again_if_unanswered(
@@ -154,7 +173,8 @@ impl Api {
         body: &Body,
         deadline: Timestamp,
     ) -> Result<Value, DoorFailure> {
-        self.exchange(token, method, path, body, deadline, 1)
+        self.exchange(token, method, path, body, deadline, Leeway::OneResend)
+            .map(Option::unwrap_or_default)
     }
 
     fn exchange(
@@ -164,11 +184,12 @@ impl Api {
         path: &str,
         body: &Body,
         deadline: Timestamp,
-        mut resends: u8,
-    ) -> Result<Value, DoorFailure> {
+        leeway: Leeway,
+    ) -> Result<Option<Value>, DoorFailure> {
         let what = format!("{method} {path}");
         let left = Duration::try_from(deadline.duration_since(self.now())).unwrap_or_default();
         let until = Instant::now() + left;
+        let mut resends = u8::from(matches!(leeway, Leeway::OneResend));
         loop {
             if Instant::now() >= until {
                 return Err(DoorFailure::new(
@@ -186,9 +207,9 @@ impl Api {
             };
             if status.is_success() {
                 return if bytes.is_empty() {
-                    Ok(Value::Null)
+                    Ok(Some(Value::Null))
                 } else {
-                    serde_json::from_slice(&bytes).map_err(|cause| {
+                    serde_json::from_slice(&bytes).map(Some).map_err(|cause| {
                         DoorFailure::new(
                             DoorFailureClass::Unavailable,
                             format!("Discord's answer to {what} is not JSON: {cause}"),
@@ -222,6 +243,9 @@ impl Api {
                     DoorFailureClass::Unavailable,
                     format!("Discord failed {what} ({status}){said}"),
                 ));
+            }
+            if matches!(leeway, Leeway::Refusal(excused) if code(&bytes) == Some(excused)) {
+                return Ok(None);
             }
             return Err(DoorFailure::new(
                 DoorFailureClass::Refused,
@@ -317,6 +341,13 @@ fn chain(error: &dyn std::error::Error) -> String {
         source = cause.source();
     }
     text
+}
+
+fn code(bytes: &Bytes) -> Option<u64> {
+    serde_json::from_slice::<Value>(bytes)
+        .ok()?
+        .get("code")?
+        .as_u64()
 }
 
 fn said(bytes: &Bytes) -> String {

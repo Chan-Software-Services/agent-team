@@ -491,6 +491,63 @@
       "answer": {
         "$ref": "#/$defs/ZoneSetAnswer"
       }
+    },
+    "day_list": {
+      "method": "GET",
+      "path": "/v1/day",
+      "answer": {
+        "$ref": "#/$defs/DayAnswer"
+      }
+    },
+    "day_add": {
+      "method": "POST",
+      "path": "/v1/day/add",
+      "request": {
+        "$ref": "#/$defs/DayAddRequest"
+      },
+      "answer": {
+        "$ref": "#/$defs/DayAnswer"
+      }
+    },
+    "day_done": {
+      "method": "POST",
+      "path": "/v1/day/done",
+      "request": {
+        "$ref": "#/$defs/DayNumberRequest"
+      },
+      "answer": {
+        "$ref": "#/$defs/DayAnswer"
+      }
+    },
+    "day_keep": {
+      "method": "POST",
+      "path": "/v1/day/keep",
+      "request": {
+        "$ref": "#/$defs/DayNumberRequest"
+      },
+      "answer": {
+        "$ref": "#/$defs/DayAnswer"
+      }
+    },
+    "day_drop": {
+      "method": "POST",
+      "path": "/v1/day/drop",
+      "request": {
+        "$ref": "#/$defs/DayNumberRequest"
+      },
+      "answer": {
+        "$ref": "#/$defs/DayAnswer"
+      }
+    },
+    "day_date": {
+      "method": "POST",
+      "path": "/v1/day/date",
+      "request": {
+        "$ref": "#/$defs/DayDateRequest"
+      },
+      "answer": {
+        "$ref": "#/$defs/DayAnswer"
+      }
     }
   },
   "error": {
@@ -2074,6 +2131,7 @@
             "conversation_refused",
             "current_directory_unreadable",
             "date_out_of_range",
+            "day_not_posted",
             "door_did_not_answer",
             "door_failed",
             "door_failed_bug",
@@ -5904,6 +5962,169 @@
       "required": [
         "message",
         "paths"
+      ]
+    },
+    "DayAnswer": {
+      "type": "object",
+      "properties": {
+        "did": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "day": {
+          "type": "string"
+        },
+        "zone": {
+          "type": "string"
+        },
+        "fallback": {
+          "type": "boolean"
+        },
+        "thread": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "thread_gone": {
+          "type": "boolean"
+        },
+        "todos": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/DayTodo"
+          }
+        },
+        "done": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "not_done": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/DayUnsettled"
+          }
+        }
+      },
+      "required": [
+        "day",
+        "zone",
+        "fallback",
+        "todos",
+        "done",
+        "not_done"
+      ]
+    },
+    "DayTodo": {
+      "type": "object",
+      "properties": {
+        "number": {
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0
+        },
+        "text": {
+          "type": "string"
+        },
+        "count": {
+          "type": "integer",
+          "format": "int64"
+        },
+        "asked": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "number",
+        "text",
+        "count",
+        "asked"
+      ]
+    },
+    "DayUnsettled": {
+      "type": "object",
+      "properties": {
+        "step": {
+          "type": "string"
+        },
+        "reason": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "step",
+        "reason"
+      ]
+    },
+    "DayAddRequest": {
+      "type": "object",
+      "properties": {
+        "text": {
+          "type": "string"
+        },
+        "item": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint64",
+          "minimum": 0
+        },
+        "from": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "text"
+      ]
+    },
+    "DayNumberRequest": {
+      "type": "object",
+      "properties": {
+        "n": {
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0
+        },
+        "from": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "n"
+      ]
+    },
+    "DayDateRequest": {
+      "type": "object",
+      "properties": {
+        "n": {
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0
+        },
+        "date": {
+          "type": "string"
+        },
+        "from": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "n",
+        "date"
       ]
     },
     "ErrorEnvelope": {
