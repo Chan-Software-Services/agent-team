@@ -48,7 +48,7 @@ fn a_python_symbol_is_found_by_the_comment_checks_resolver() {
 }
 
 #[test]
-fn a_bash_function_is_found_by_its_line_with_or_without_the_function_word() {
+fn a_bash_function_is_found_by_its_parentheses_with_or_without_the_function_word() {
     let (_dir, tree) = checkout(&[
         (
             "bin/lib/a.sh",
@@ -93,8 +93,19 @@ fn a_bats_test_is_found_by_its_name_in_either_quote() {
 
 #[test]
 fn a_file_of_no_known_form_defines_no_symbol_and_a_text_reads_only_a_file_there() {
-    let (_dir, tree) = checkout(&[("docs/a.md", "run_it() {\n")]);
-    assert!(tree.has_symbol("docs/a.md", "run_it"));
+    let (_dir, tree) = checkout(&[
+        ("docs/a.md", "run_it() {\n"),
+        ("bin/notes", "run_it() {\n"),
+        ("bin/tool", "#!/usr/bin/env python3\nrun_it() {\n"),
+        ("bin/plain", "#!/bin/sh\nrun_it() {\n"),
+        ("lib/a.bash", "run_it() {\n"),
+    ]);
+    for path in ["docs/a.md", "bin/notes", "bin/tool", "bin/gone"] {
+        assert!(!tree.has_symbol(path, "run_it"), "{path}");
+    }
+    for path in ["bin/plain", "lib/a.bash"] {
+        assert!(tree.has_symbol(path, "run_it"), "{path}");
+    }
     assert_eq!(tree.text("docs/a.md").as_deref(), Some("run_it() {\n"));
     assert_eq!(tree.text("docs/gone.md"), None);
 }
