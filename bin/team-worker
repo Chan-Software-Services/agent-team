@@ -233,12 +233,16 @@
 # instead of downloading into ~/.rustup, which is no root, and for a write-confined session
 # CLAUDE_CODE_TMPDIR, the session tmp, where Claude Code writes each call's working directory
 # file, and CHROME_DEVTOOLS_AXI_MCP_PATH, the session directory's chrome-devtools-mcp.mjs, which
-# starts the server settings/worker.json names with the session tmp as its TMPDIR. Once claude
-# --bg has printed the session's id, confine-session job records its job tmp,
-# ~/.claude/jobs/<id>/tmp, as a root; when that fails the launch stands, with a warning that its
-# commands cannot remove or rename there. A builder with "off" or no key has an env holding none
-# of them and no directory written, and ops, which has no shell, never has either. The roles'
-# hooks are in exec form (a command with "args"), which Claude Code runs without the prefix.
+# starts the server settings/worker.json names with the session tmp as its TMPDIR and a directory
+# in it for its browser's crash database. Once claude --bg has printed the session's id,
+# confine-session job records its job tmp, ~/.claude/jobs/<id>/tmp, as a root; when that fails the
+# launch stands, with a warning that its commands cannot remove or rename there. A builder with
+# "off" or no key has an env holding none of them and no directory written, and ops, which has no
+# shell, never has either. The roles' hooks are in exec form (a command with "args"), which Claude
+# Code runs without the prefix.
+# Every session's env, confined or not, also holds CHROME_DEVTOOLS_AXI_EXECUTABLE_PATH, the
+# browser team-doctor's chrome line finds (bin/lib/chrome.sh), on Linux when it finds one and
+# /opt/google/chrome/chrome, the one place chrome-devtools-mcp looks, is no executable file.
 # The merged settings and MCP config are generated into tasks/<task>/ (gitignored), as
 # settings.<role>.<project>.json and mcp.<role>.<project>.json for a planner, builder, reviewer or
 # topic session with a project (so a task's sessions on two projects' worktrees never share one),
@@ -374,6 +378,8 @@ source "$(dirname "${BASH_SOURCE[0]}")/lib/team.sh" "$@"
 source "$TEAM_LIB/context-mark.sh"
 # shellcheck source=bin/lib/autocompact-trial.sh
 source "$TEAM_LIB/autocompact-trial.sh"
+# shellcheck source=bin/lib/chrome.sh
+source "$TEAM_LIB/chrome.sh"
 why=$(worker_refusal "" "launches no session") && die "$why"
 
 # Roles, settings, toolkits and hooks are code: they come from this checkout, beside bin/.
@@ -1127,13 +1133,23 @@ if [[ $task != T0 && -n $launch_project && $role =~ ^(planner|builder|reviewer)$
   fi
 fi
 
+# chrome-devtools-mcp looks for Google Chrome alone, in one place, so on a Linux host without it
+# axi is told which browser the machine has (see the header).
+browser_env='{}'
+mcp_chrome=${TEAM_SYSTEM_ROOT:-}/opt/google/chrome/chrome
+if [[ $TEAM_KERNEL != Darwin && ! (-f $mcp_chrome && -x $mcp_chrome) ]]; then
+  browser=$(chrome_path)
+  [[ -z $browser ]] ||
+    browser_env=$(jq -cn --arg path "$(chrome_binary "$browser")" '{CHROME_DEVTOOLS_AXI_EXECUTABLE_PATH: $path}')
+fi
+
 # Role settings layered on the shared worker settings (layered in bin/lib/role-settings.jq). On
 # the worker login, env gains its variables and autoMode.environment its line, after the
 # placeholders are filled. T0's planner, builder and reviewer get Remote Control off (see the
 # header).
 settings=$taskdir/settings.$stem.json
 jq -s -L "$TEAM_LIB" --arg code "$code" --arg task "$task" --arg taskdir "$taskdir" --arg worktree "$worktree" --arg role "$role" --arg session "$name" --argjson facts "$facts" \
-  --arg memory "$memory" --arg shell_program "$shell_program" --argjson write_env "$write_env" --argjson stack_env "$stack_env" \
+  --arg memory "$memory" --arg shell_program "$shell_program" --argjson write_env "$write_env" --argjson stack_env "$stack_env" --argjson browser_env "$browser_env" \
   --arg subagent_model "$subagent_model" --arg subagent_effort "$subagent_effort" \
   --argjson login_env "$login_env" --arg login_line "$login_line" 'include "role-settings";
   layered(.[0]; .[1])
@@ -1143,6 +1159,7 @@ jq -s -L "$TEAM_LIB" --arg code "$code" --arg task "$task" --arg taskdir "$taskd
   | if $shell_program != "" then .env += {CLAUDE_CODE_SHELL: $shell_program, CLAUDE_CODE_SHELL_PREFIX: $shell_program, RUSTUP_AUTO_INSTALL: "0"} else . end
   | .env += $write_env
   | .env += $stack_env
+  | .env += $browser_env
   | if $subagent_model != "" then .env += {CLAUDE_CODE_SUBAGENT_MODEL: $subagent_model} else . end
   | if $subagent_effort != "" then .env += {CLAUDE_CODE_SUBAGENT_EFFORT: $subagent_effort} else . end
   | '"$substitute"'
