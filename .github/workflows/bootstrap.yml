@@ -4,6 +4,9 @@
 # and ends at the first step only Daniel can take (the GitHub login the project clones need, at
 # the latest, since the runner's gh is signed in to nothing); its last line is the drill-record
 # line from which team-drill import <run id> records the job's run in the team home's drills.jsonl.
+# The runner cannot clone the private team home, so the drill makes a stand-in at
+# ~/agent-team-records: a local repository with the fixture registry's agent-team tables alone, no
+# secret and none of the team's records.
 name: Bootstrap
 
 on:
