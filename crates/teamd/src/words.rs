@@ -309,10 +309,19 @@ fn granting(
             }
             Ok((ReadKind::Restore, vec![DoorRef::discord(channel)?], None))
         }
+        "merge-delegated" => {
+            let channel = line.get("channel").map(items::door_id).unwrap_or_default();
+            if !discord_id(&channel) {
+                return Err(refused(&format!(
+                    "merge-delegated names channel '{channel}', which is not a Discord channel id"
+                )));
+            }
+            Ok((ReadKind::Delegate, Vec::new(), None))
+        }
         "resumed" => Ok((ReadKind::Lift, Vec::new(), None)),
         "retro-schedule" | "architecture-schedule" => Ok((ReadKind::Schedule, Vec::new(), None)),
         _ => Err(refused(&format!(
-            "{event} is not a word of Daniel's team word log reads back; the granting words are merge-approved, Daniel's plan-approved, merge-default-restored, resumed with a message, retro-schedule and architecture-schedule"
+            "{event} is not a word of Daniel's team word log reads back; the granting words are merge-approved, Daniel's plan-approved, merge-default-restored, merge-delegated, resumed with a message, retro-schedule and architecture-schedule"
         ))),
     }
 }

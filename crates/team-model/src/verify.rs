@@ -34,6 +34,7 @@ named! {
         Merge = "merge",
         Plan = "plan",
         Restore = "restore",
+        Delegate = "delegate",
         Lift = "lift",
         Schedule = "schedule",
         Ops = "ops",
@@ -76,6 +77,7 @@ impl ReadKind {
             ReadKind::Merge => WordKind::MergeForHead,
             ReadKind::Plan => WordKind::PlanApproval,
             ReadKind::Restore => WordKind::DefaultRestore,
+            ReadKind::Delegate => WordKind::MergeDelegation,
             ReadKind::Lift => WordKind::HoldLift,
             ReadKind::Schedule => WordKind::Schedule,
             ReadKind::Ops | ReadKind::LoadCheck | ReadKind::ProductionRead => WordKind::OpsLink,
@@ -97,6 +99,7 @@ impl ReadKind {
             | ReadKind::Merge
             | ReadKind::Plan
             | ReadKind::Restore
+            | ReadKind::Delegate
             | ReadKind::Lift
             | ReadKind::Schedule => self.word().name(),
         }
@@ -110,6 +113,7 @@ impl ReadKind {
             | ReadKind::Plan
             | ReadKind::Lift
             | ReadKind::Schedule => (TASK_OR_COORDINATOR, Named::Refused),
+            ReadKind::Delegate => (&[PlaceRule::Role(Role::Coordinator)], Named::Refused),
             ReadKind::Restore => (COORDINATOR_OR_LATEST, Named::Counts),
             ReadKind::Ops => (COORDINATOR_OR_LATEST, Named::Reads),
             ReadKind::LoadCheck => (&[PlaceRule::Role(Role::Coordinator)], Named::Reads),
@@ -150,6 +154,7 @@ impl ReadKind {
             | ReadKind::Merge
             | ReadKind::Plan
             | ReadKind::Restore
+            | ReadKind::Delegate
             | ReadKind::Lift
             | ReadKind::Schedule
             | ReadKind::Ops

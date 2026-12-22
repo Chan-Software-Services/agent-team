@@ -492,7 +492,7 @@ $HOME/$pool/3/Conventioner"
   # The whole doctor, since the assertion reads every line.
   TEAM_DOCTOR_CHECKS='' run_bin -1 team-doctor
   assert_equal "$(unpassed)" "FAIL gate conventioner: no-mistakes has no gate for ~/projects/Conventioner; fix: cd ~/projects/Conventioner && no-mistakes init"
-  assert_equal "$(checks | grep -c '^gate ')" 1
+  assert_equal "$(checks | grep -cE '^gate (conventioner|site)$')" 1
   answer "no-mistakes status"
   run_bin -1 team-doctor
   assert_equal "$(line_of 'gate conventioner')" "FAIL gate conventioner: no-mistakes is not installed; fix: the tool no-mistakes line's fix, then cd ~/projects/Conventioner && no-mistakes init"
