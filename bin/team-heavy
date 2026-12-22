@@ -266,14 +266,16 @@ sample_peak() {
   # Its sleep stays in its group.
   set +m
   trap 'ended=1; [[ -z $nap ]] || kill "$nap" 2>/dev/null' TERM
-  while [[ -z $ended ]] && kill -0 -- "-$pgid" 2>/dev/null; do
-    # A ps that fails reads as a team-heavy still there.
+  while [[ -z $ended ]]; do
+    # Asked ahead of the group: one that empties once team-heavy is gone still leaves its scope to
+    # stop. A ps that fails reads as a team-heavy still there.
     parent=$(ps -o ppid= -p "$me" 2>/dev/null) || parent=$$
     if ((parent != $$)); then
       trap '' INT TERM HUP
       kill_tree "$pgid"
       return
     fi
+    kill -0 -- "-$pgid" 2>/dev/null || break
     now=$("$@")
     if ((now > peak)); then peak=$now && echo "$peak" >"$file"; fi
     [[ -z $RUNS_ID ]] || runs_use "$RUNS_ID" "$now" "$peak"
@@ -291,14 +293,23 @@ has_team_home() {
   [[ -z $TEAM_HOME_PROBLEM && -n $TEAM_HOME && -d $TEAM_HOME ]]
 }
 
+# without_locks <command> [<argument>...]: become the command with this run's locks closed, for a
+# subshell ahead of a command that may wait: a process that still holds one, the subshell of a
+# $(...) among them, keeps its lock held after a KILL of team-heavy.
+without_locks() {
+  [[ -z $RUNS_FD ]] || exec {RUNS_FD}>&-
+  [[ -z $LOCK_FD ]] || exec {LOCK_FD}>&-
+  exec "$@"
+}
+
 # table <bin/lib/runs.sh function> [<argument>...]: call it with capacity.lock held, which is
 # never held across a wait for anything else: team-capacity admit takes it.
 table() {
   local lock rc=0
   exec {lock}>>"$TABLE_LOCK" || return 1
-  flock -w 120 -x "$lock" || {
+  (without_locks flock -w 120 -x "$lock") || {
     echo "${0##*/}: another admission still holds ${TABLE_LOCK/#"$HOME"/\~} after 2 minutes" >&2
-    exit 75
+    return 1
   }
   "$@" || rc=$?
   exec {lock}>&-
@@ -313,17 +324,17 @@ entry() {
 }
 
 # Whether the run of <kind> for <task> ("" for none) fits the level's budget, asking team-capacity
-# admit while this run holds the lock on <fd>, with no team home always; the reason it does not in
+# admit while this run holds the heavy-run lock, with no team home always; the reason it does not in
 # ROOM_WHY; the id of the admission it gets in ADMISSION, admit's first line, which the exit
 # handler releases. An admission that fails otherwise fails the run.
 room_for() {
-  local kind=$1 task=$2 fd=$3 rc=0 err out
+  local kind=$1 task=$2 rc=0 err out
   local -a args=(admit --kind "heavy:$kind")
   ROOM_WHY=''
   has_team_home || return 0
   [[ -z $task ]] || args+=(--task "$task")
   [[ -n $ADMIT_ERRORS ]] || ADMIT_ERRORS=$(team_mktemp)
-  out=$(TEAM_HOME=$TEAM_HOME "$(dirname "${BASH_SOURCE[0]}")/team-capacity" "${args[@]}" 2>"$ADMIT_ERRORS" {RUNS_FD}>&- {fd}>&-) || rc=$?
+  out=$(TEAM_HOME=$TEAM_HOME without_locks "$(dirname "${BASH_SOURCE[0]}")/team-capacity" "${args[@]}" 2>"$ADMIT_ERRORS") || rc=$?
   err=$(<"$ADMIT_ERRORS")
   if ((rc == 0)); then
     [[ ${out%%$'\n'*} =~ ^[0-9a-f]{12}$ ]] ||
@@ -351,6 +362,8 @@ write_cost() {
 # The run's state, for the signal handler: the command's pid (its process group's id), $! as it was
 # ahead of the command's start, its scope and whether a stop was asked.
 child='' prior_bg='' unit='' stopping=0
+# The descriptor of the heavy-run lock, empty until it is opened.
+LOCK_FD=''
 
 # The run's state: its admission's id, for the exit handler, and the file of admit's stderr, each
 # empty until it is made.
@@ -363,7 +376,7 @@ ADMISSION='' ADMIT_ERRORS=''
 run_exit() {
   local out
   if [[ -n $ADMISSION ]] &&
-    ! out=$(TEAM_HOME=$TEAM_HOME "$(dirname "${BASH_SOURCE[0]}")/team-capacity" release "$ADMISSION" 2>&1 >/dev/null); then
+    ! out=$(TEAM_HOME=$TEAM_HOME without_locks "$(dirname "${BASH_SOURCE[0]}")/team-capacity" release "$ADMISSION" 2>&1 >/dev/null); then
     echo "${0##*/}: warning: could not release admission $ADMISSION: $(grep . <<<"$out" | tail -n 1 || echo "team-capacity release failed"); it ends 10 minutes after it was made" >&2
   fi
   # A subshell, so a table that stays locked leaves the run's exit status.
@@ -404,7 +417,7 @@ kill_tree() {
 }
 
 cmd_run() {
-  local wait=${TEAM_HEAVY_WAIT_MINUTES:-180} label='' kind='' fd rc=0 task='' slice=agent-team.slice why=''
+  local wait=${TEAM_HEAVY_WAIT_MINUTES:-180} label='' kind='' rc=0 task='' slice=agent-team.slice why=''
   local started start peak cpu status sampler='' deadline left said_lock='' said_room='' wait_seconds
   while (($#)); do
     case $1 in
@@ -452,11 +465,11 @@ cmd_run() {
     exec {RUNS_FD}</dev/null
   fi
   # Read-write, so opening it never empties the holder's line a waiting run reads.
-  exec {fd}<>"$LOCK"
+  exec {LOCK_FD}<>"$LOCK"
   deadline=$((EPOCHSECONDS + wait_seconds))
   # Take the lock, then ask for room; with none, let the lock go and ask again within the wait.
   while :; do
-    if ! take_lock "$fd"; then
+    if ! take_lock "$LOCK_FD"; then
       ((wait_seconds > 0)) || { echo "${0##*/}: the heavy-run lock is held by $(holder)" >&2 && exit 75; }
       if [[ -z $said_lock ]]; then
         echo "${0##*/}: waiting up to $wait minutes for the heavy-run lock, held by $(holder)" >&2
@@ -465,7 +478,7 @@ cmd_run() {
       left=$((deadline - EPOCHSECONDS))
       ((left > 0)) || left=0
       entry runs_state queued
-      flock -w "$left" -x "$fd" {RUNS_FD}>&- || {
+      flock -w "$left" -x "$LOCK_FD" {RUNS_FD}>&- || {
         echo "${0##*/}: the heavy-run lock is still held after $wait minutes, by $(holder)" >&2
         exit 75
       }
@@ -473,9 +486,9 @@ cmd_run() {
     entry runs_state waiting
     # The time is Daniel's zone (date under TZ: printf's %(...)T keeps the zone this shell started in).
     printf '%s (pid %d%s) since %s\n' "$label" $$ "${task:+, $task}" "$(TZ=$(daniel_zone) date '+%F %T %z')" >"$LOCK"
-    room_for "$kind" "$task" "$fd" && break
+    room_for "$kind" "$task" && break
     entry runs_asked
-    flock -u "$fd"
+    flock -u "$LOCK_FD"
     left=$((deadline - EPOCHSECONDS))
     if ((left <= 0)); then
       if [[ -z $said_room ]]; then
@@ -522,9 +535,9 @@ cmd_run() {
         { systemctl --user show -p CPUUsageNSec "$1"
           printf "scope\t%s\n" "$(systemctl --user show -P ControlGroup "$1")" | awk -F "\t" -v root="$4" -f "$3"
         } >"$2" 2>/dev/null; exit "$rc"' \
-      "$started" "$unit" "$tmp/scope" "$TEAM_LIB/working-set.awk" "${TEAM_CGROUP_ROOT:-}" "$@" {RUNS_FD}>&- {fd}>&- &
+      "$started" "$unit" "$tmp/scope" "$TEAM_LIB/working-set.awk" "${TEAM_CGROUP_ROOT:-}" "$@" {RUNS_FD}>&- {LOCK_FD}>&- &
     child=$!
-    sample_peak "$child" "$tmp/peak" scope_use "$unit" </dev/null {fd}>&- &
+    sample_peak "$child" "$tmp/peak" scope_use "$unit" </dev/null {LOCK_FD}>&- &
     sampler=$!
     set +m
     wait "$child" || rc=$?
@@ -544,9 +557,9 @@ cmd_run() {
     prior_bg=${!-} child=''
     ((!stopping)) || end_unstarted
     [[ -z $why ]] || echo "${0##*/}: $why" >&2
-    TEAM_HEAVY_HELD=1 TEAM_RUN_ENTRY=${RUNS_ID:--} "$@" {RUNS_FD}>&- {fd}>&- &
+    TEAM_HEAVY_HELD=1 TEAM_RUN_ENTRY=${RUNS_ID:--} "$@" {RUNS_FD}>&- {LOCK_FD}>&- &
     child=$!
-    sample_peak "$child" "$tmp/peak" tree_use "$child" </dev/null {fd}>&- &
+    sample_peak "$child" "$tmp/peak" tree_use "$child" </dev/null {LOCK_FD}>&- &
     sampler=$!
     set +m
     wait "$child" || rc=$?

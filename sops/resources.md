@@ -207,10 +207,10 @@ A line from before T883 has the measure `working_set`, the working set without t
 | `session:<role>` | the session list no longer has the session | the highest footprint the readings saw its scope use (its tree's memory elsewhere) |
 | `stack:<project>` | Docker no longer runs the stack | the highest memory the readings saw it use |
 | `gate` | no gate pipeline runs | the highest memory its daemon used while one ran |
-| `heavy:<kind>` | `team-heavy run` ends | the highest of its scope's footprint, sampled every 10 seconds from the first look that reads any and once more inside the scope as the command ends (elsewhere its process tree's resident memory, its process group and every descendant of the command, one GNU `timeout` moved to a group of its own included, sampled the same way) |
+| `heavy:<kind>` | `team-heavy run` ends | the highest of its scope's footprint, sampled every 2 seconds from the first look that reads any and once more inside the scope as the command ends (elsewhere its process tree's resident memory, its process group and every descendant of the command, one GNU `timeout` moved to a group of its own included, sampled the same way) |
 
 A session list or a Docker that did not answer ends nothing, so a hiccup never writes a false sample.
-The readings are 5 minutes apart, so a session's peak is what they saw, and a session shorter than that may never be seen; a heavy run's samples are 10 seconds apart, so a spike shorter than that may be missed.
+The readings are 5 minutes apart, so a session's peak is what they saw, and a session shorter than that may never be seen; a heavy run's samples are 2 seconds apart, so a spike shorter than that may be missed.
 The kernel's own `MemoryPeak` is not used, since it counts the page cache: a builder's learned 3.2 to 3.7 GiB on 2026-11-09 came from it, while the readings saw builders at 0.1 to 0.9 GiB.
 A stack's kind needs its registered project, read from the held worktree its `worktree` label names, so a gate's stack has none and writes no sample.
 

@@ -430,7 +430,7 @@ SH
 # Start a run for task <task> in the background whose command starts a sleep child, then holds
 # until stopped, and return once it runs: its pid and its child's are in $BATS_TEST_TMPDIR/cmd and
 # child, its stderr in run.err and its exit status, once it ends, in run.rc. With <ignore> set,
-# the command and its child ignore TERM. Its team-heavy's pid is in heavy.
+# the command and its child ignore TERM.
 stoppable() {
   local trap=''
   [[ -z ${2:-} ]] || trap="trap '' TERM;"
@@ -784,6 +784,108 @@ wait_gone() {
     assert_equal "$(ls -A "$RUNS")" ""
   done
   assert_equal "$(stub_calls systemctl | jq -c 'select(.[1] == "stop")' | wc -l | tr -d ' ')" 2
+}
+
+# Succeed once a process below <pid> has <text> in its arguments, waiting up to 20 seconds.
+wait_below() {
+  local i pid up
+  for ((i = 0; i < 200; i++)); do
+    for pid in $(own_pids); do
+      [[ $(ps -o args= -p "$pid") == *"$2"* ]] || continue
+      up=$(ps -o ppid= -p "$pid" | tr -d ' ')
+      while ((up > 1)); do
+        ((up != $1)) || return 0
+        up=$(ps -o ppid= -p "$up" | tr -d ' ')
+      done
+    done
+    sleep 0.1
+  done
+  echo "wait_below: nothing below $1 ran $2" >&2
+  return 1
+}
+
+# Succeed when the heavy-run lock and the lock file <path> are free, or are within 5 seconds.
+locks_free() {
+  flock -w 5 -x "$HOME/.local/state/agent-team/capacity/heavy.lock" true && flock -w 5 -x "$1" true
+}
+
+@test "a run killed while it waits on capacity.lock frees its own locks at once" {
+  local pid entry table
+  capacity_room $((16 * 1073741824)) none
+  TEAM_HEAVY_RECHECK_SECONDS=3 "$REPO_ROOT/bin/team-heavy" run -- true >/dev/null 2>&1 3>&- &
+  pid=$!
+  started
+  wait_runs '.runs[0].state == "waiting"'
+  entry=$RUNS/$(runs '.runs[0].id' | tr -d '"')/lock
+  # Its next asking blocks on the table.
+  wait_below "$pid" "sleep 3"
+  exec {table}>>"$HOME/.local/state/agent-team/capacity.lock"
+  flock "$table"
+  wait_below "$pid" "flock -w 120"
+  kill -KILL "$pid"
+  locks_free "$entry"
+  exec {table}>&-
+}
+
+@test "a run killed while it releases its admission frees its own locks at once" {
+  local pid entry table
+  "$REPO_ROOT/bin/team-heavy" run -- bash -c '
+    for _ in {1..600}; do [[ -e $0/release ]] && break; sleep 0.1; done' "$BATS_TEST_TMPDIR" >/dev/null 2>&1 3>&- &
+  pid=$!
+  started
+  wait_runs '.runs[0].state == "admitted"'
+  entry=$RUNS/$(runs '.runs[0].id' | tr -d '"')/lock
+  exec {table}>>"$HOME/.local/state/agent-team/capacity.lock"
+  flock "$table"
+  touch "$BATS_TEST_TMPDIR/release"
+  wait_below "$pid" "team-capacity release"
+  kill -KILL "$pid"
+  locks_free "$entry"
+  exec {table}>&-
+}
+
+@test "a run killed while team-capacity admit reads the machine frees its own locks at once" {
+  local pid entry
+  # No stored reading, so admit takes one, which needs a registry and waits on a meminfo nothing
+  # has written yet.
+  cp "$TESTS_DIR/fixtures/projects.toml" "$TEAM_HOME/projects.toml"
+  rm "$HOME/.local/state/agent-team/capacity/readings.jsonl" "$TEAM_MEMINFO"
+  mkfifo "$TEAM_MEMINFO"
+  "$REPO_ROOT/bin/team-heavy" run -- true >/dev/null 2>&1 3>&- &
+  pid=$!
+  wait_below "$pid" 'MemAvailable:'
+  entry=$(echo "$RUNS"/*/lock)
+  kill -KILL "$pid"
+  locks_free "$entry"
+  # Let the orphaned reading end.
+  timeout 10 bash -c 'echo "MemTotal: 1 kB" >"$1"' _ "$TEAM_MEMINFO"
+}
+
+@test "a run whose team-heavy got a KILL has its scope stopped though its command's group emptied" {
+  local cmd shell heavy i
+  fake_scopes 1 1
+  TEAM_HEAVY_KILL_SECONDS=1 stoppable T7
+  cmd=$(cat "$BATS_TEST_TMPDIR/cmd")
+  shell=$(ps -o ppid= -p "$cmd" | tr -d ' ')
+  heavy=$(ps -o ppid= -p "$shell" | tr -d ' ')
+  # What a scope holds outside that group, such as a timeout's command, lives on.
+  kill -KILL -- "$heavy" "-$shell"
+  for ((i = 0; i < 100; i++)); do
+    ! stub_calls systemctl | jq -e 'select(.[1] == "stop")' >/dev/null || break
+    sleep 0.1
+  done
+  ((i < 100)) || {
+    echo "the scope was never stopped" >&2
+    false
+  }
+}
+
+@test "a run whose table stays locked for 2 minutes cannot make its entry, so it fails with exit 1" {
+  # The wait for capacity.lock running out, as flock -w 120 ends after 2 minutes.
+  fails_on_call flock 120
+  run_bin -1 --separate-stderr team-heavy run -- true
+  assert_contains "$stderr" "another admission still holds ~/.local/state/agent-team/capacity.lock after 2 minutes"
+  assert_contains "$stderr" "could not make this run's entry in the run table"
 }
 
 @test "a run removes its own entry at every end: success, a failed command and a TERM" {
