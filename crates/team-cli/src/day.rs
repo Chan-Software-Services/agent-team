@@ -30,8 +30,8 @@ team day add <text> [--item <1-10>] [--from <message id>]
 team day done <n> [--from <message id>]
 team day keep <n> [--from <message id>]
 team day drop <n> [--from <message id>]
-                    finishes, keeps or drops the to-do with that number on the list Daniel read; keep restarts it as day 1 on
-                    the next list and prints "kept <n>. <text>"; a retry of the same message and number logs nothing
+                    finishes, keeps or drops the to-do with that number on the list Daniel read; keep restarts its count as day 1
+                    today and prints "kept <n>. <text>"; a retry of the same message and number logs nothing
 team day date <n> <YYYY-MM-DD> [--from <message id>]
                     puts the to-do off to that date, which is after today and at most a year away, and prints
                     "put off <n>. <text> to <date>"; the to-do stays off the list until then
@@ -44,7 +44,7 @@ keeps no day list: that is the coordinator's; send it your message"). A machine 
 refused as a post is, with the fence's words. A number that is not on the list, a text that is empty, longer than one line or
 over 200 characters, an --item out of 1 to 10 and a date that is not after today are refused with nothing logged.
 The head post of a day reads "**Day: <ddd YYYY-MM-DD>**", each open to-do as a row, and "-# Open 3 days: <n>, <n>. Keep, drop or a
-date?" for those open that long; it is cut at 2000 characters with "- and <n> more".
+date?" for those open that long and not asked about yet; it is cut at 2000 characters with "- and <n> more".
 team day roll --dry-run [--at <UTC time>] [--home <team home>]
                     replays the team home's ledger itself and prints what the day's roll-over at that instant would
                     do, writing and posting nothing: the lines, each only when it applies,

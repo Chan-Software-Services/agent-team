@@ -147,8 +147,8 @@ function carrying(mark, of = "environ") {
 // A call that is sent `signals`, each after `gap` ms, the first `when` it is: "up", a second after
 // the browser's process shows; "spawned", as soon as that process shows, so before its launch has
 // returned; "early", as soon as Playwright has made the browser's profile directory, so as it starts
-// it, and then the rest 50 ms after the browser's process shows. Its { status, signal, stderr }, the
-// pids still carrying its mark, and what is left in the TMPDIR it ran in.
+// it, and then the rest, each after `gap` ms, once a second marked process shows. Its { status,
+// signal, stderr }, the pids still carrying its mark, and what is left in the TMPDIR it ran in.
 async function signalled(t, engine, signals, gap, when = "up") {
   const mark = `ENGINE_TILE_MARK_${process.pid}_${engine}_signal`;
   const own = tempDir("engine-tile-signal-tmp");
@@ -554,7 +554,10 @@ describe("the lines of the ui-check skill that name engine-tile.mjs", () => {
   });
 
   // Last in the file: by now every flag the file ran is in `ranFlags`.
-  test("the skill names no flag of the command that this file has not run", () => {
+  test("the skill names no flag of the command that this file has not run", async (t) => {
+    // Some flags are run only with an engine, so a machine with neither cannot judge.
+    const states = await Promise.all(engines.map((engine) => launchedDriver(engine, { headless: true }).available()));
+    if (!states.some((state) => state.available)) return lacking(t, "no engine is available to run the command's flags");
     const part = skill.match(/^Firefox and WebKit, after[\s\S]*?\n\nInteraction cells/m)?.[0] ?? "";
     const named = new Set([...part.matchAll(/--[a-z]+/g)].map(([flag]) => flag));
     assert.deepEqual([...named].sort(), ["--click", "--engine", "--goto", "--out", "--press", "--type", "--viewport", "--wait"]);

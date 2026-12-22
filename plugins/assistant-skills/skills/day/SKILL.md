@@ -11,7 +11,7 @@ Its rules are `roles/assistant.md`'s, and it copies no line of them: "What you d
 1. **Read.** Before any change or answer, run `team day` first.
    It prints the day, each open to-do with its number and its day count, and what was done today.
    Tell Daniel each `Not done:` line it prints.
-   Exit 75 means `teamd` did not answer or the day's list could not be posted: tell Daniel what it said, and try again later.
+   Exit 75 means `teamd` did not answer, or, from a change, that the day's list could not be posted: tell Daniel what it said, and try again later.
 2. **Retire.** When `assistant/today.md` exists in the team home, it is the hand-kept list this one replaces, so retire it first.
    Show Daniel its open items, and ask for a fresh message naming those to keep, before any `team day add`.
    Never cite an older message, since `--from` takes only one sent in the last 24 hours.
