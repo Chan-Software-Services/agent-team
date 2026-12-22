@@ -1,6 +1,5 @@
 # os            Arch Linux (ID or ID_LIKE arch in /etc/os-release) or macOS; on any other OS
-#               it fails and no tool is checked. An Arch host with no graphical login reads
-#               headless.
+#               it fails and no tool is checked. An Arch host with no graphical login is headless.
 # shellcheck shell=bash
 # shellcheck disable=SC2034 # os, for the later checks
 
