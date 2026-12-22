@@ -919,7 +919,7 @@ alert: checkpoint: the post to #coordinator failed (Discord failed POST channels
   local started tick
   touch "$state/heartbeat-enabled" "$BATS_TEST_TMPDIR/hold"
   # The session list cannot be read, and the heartbeat run's own read of it, its coordinator step,
-  # waits while the hold is there.
+  # waits while the hold is there, for at most that read's 30 s.
   stub_script claude <<'SH'
 if [[ -n ${TEAM_HEARTBEAT_JOB:-} && -e $BATS_TEST_TMPDIR/hold ]]; then
   : >"$BATS_TEST_TMPDIR/held"
