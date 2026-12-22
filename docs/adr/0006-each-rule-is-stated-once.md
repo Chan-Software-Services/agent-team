@@ -12,7 +12,7 @@ status: accepted
 The Rust core's design doc had grown five rounds of amendments, with decisions kept in three trackers and the same decision copied in four places.
 A change reached some copies and not others, so the doc came to contradict itself.
 
-A rule or a decision has one home, and every other mention cites it: a decision by its hand-off or task id, a rule of the registry by its rule id, a term by its glossary entry, an ADR by its number.
+A rule or a decision has one home, and every other mention cites it: a decision by its hand-off or task id, a rule of the registry by its rule id, a term by its glossary entry, an ADR by a link to its file, and by its number too when it has one.
 A table that restates data is generated from its source or checked against it, never kept as a hand copy.
 
 This is the sixth of the seven principles every decision of the Rust core passes, and a proposal that fails it is changed, or the principle is, by Daniel.
