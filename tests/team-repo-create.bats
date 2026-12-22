@@ -66,6 +66,8 @@ if [[ $1 == api ]]; then
       cat "$STUB_FIXTURES/gh.rules-$branch" 2>/dev/null || echo '[]'
       exit 0 ;;
   esac
+  [[ $# -ne 2 || ! -e $STUB_FIXTURES/gh.fails-facts ]] ||
+    { cat "$STUB_FIXTURES/gh.fails-facts" >&2; exit 1; }
   repo=${2#repos/}
   [[ -d $github/$repo.git ]] || { echo 'gh: Not Found (HTTP 404)' >&2; exit 1; }
   jq -n --arg visibility "$(cat "$github/$repo.git/visibility" 2>/dev/null)" \
@@ -411,6 +413,14 @@ registered_project() {
   assert_equal "$(gh_calls | grep -c -- "^api --method POST ")" 1
   made_it public
   assert_equal "$(tail -n 3 <<<"$output")" "$(after_registration)"
+}
+
+@test "a first form that cannot read the new repository names the rulesets --setup-only adds" {
+  daniel_said "$WORD" "$COORDINATOR" "$ASK"
+  echo 'gh: Server Error (HTTP 500)' >"$STUB_FIXTURES/gh.fails-facts"
+  run_bin -1 --separate-stderr team-repo-create "$REPO" "$CLONE" --public --word "$WORD"
+  assert_contains "$stderr" "team-repo-create: made $REPO, but cannot add the rulesets (gh: Server Error (HTTP 500)); once it is registered, team-repo-create --setup-only example-repo adds them"
+  assert_equal "$(posts)" 0
 }
 
 @test "after GitHub refuses main's ruleset in the first form, --setup-only adds main's alone" {

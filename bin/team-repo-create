@@ -206,7 +206,7 @@ ruleset_body() {
 # it adds none for a branch whose rules hold an update rule already, nor for a queued base.
 # It succeeds unless a call to GitHub fails; then ruleset_error holds the first line of GitHub's
 # answer and ruleset_what what it could not add.
-ruleset_what='the rulesets' ruleset_error=''
+ruleset_what='the rulesets' ruleset_them=them ruleset_error=''
 add_rulesets() {
   local facts rules held branch mode branches=("$base") wanted=()
   ruleset_reason() { grep -m 1 . "$scratch/ruleset" || echo "gh exited with no reason"; }
@@ -243,7 +243,7 @@ add_rulesets() {
     mode=always
     [[ $branch != "$base" ]] || mode=exempt
     ruleset_body "$branch" "$mode" >"$scratch/ruleset.json"
-    ruleset_what="the ruleset $(jq -r .name "$scratch/ruleset.json")"
+    ruleset_what="the ruleset $(jq -r .name "$scratch/ruleset.json")" ruleset_them=it
     if ! gh api --method POST "repos/$repo/rulesets" --input "$scratch/ruleset.json" >/dev/null 2>"$scratch/ruleset"; then
       ruleset_error=$(ruleset_reason)
       return 1
@@ -311,7 +311,7 @@ echo "made $repo ($visibility), with dev its default branch holding $(git -C "$p
 rc=0
 add_rulesets || {
   rc=1
-  echo "${0##*/}: made $repo, but cannot add $ruleset_what ($ruleset_error); once it is registered, team-repo-create --setup-only $project adds it" >&2
+  echo "${0##*/}: made $repo, but cannot add $ruleset_what ($ruleset_error); once it is registered, team-repo-create --setup-only $project adds $ruleset_them" >&2
 }
 markers
 cat <<EOF
