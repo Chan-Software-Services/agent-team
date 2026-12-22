@@ -3143,6 +3143,15 @@ case $1 in
   admit)
     # The task is the last argument; the fixture file refused holds those with no room, one a line.
     if [[ -e $STUB_FIXTURES/admit-broken ]]; then echo "team-capacity: capacity.json is broken" >&2; exit 1; fi
+    # admit-timeout exits as a dry run that timeout ended, admit-slow takes 2 s before its answer,
+    # and admit-hangs hangs, its pid in admit.pid, as hanging_activity's does.
+    if [[ -e $STUB_FIXTURES/admit-timeout ]]; then exit 124; fi
+    if [[ -e $STUB_FIXTURES/admit-slow ]]; then "$(command -pv sleep)" 2; fi
+    if [[ -e $STUB_FIXTURES/admit-hangs ]]; then
+      echo "$$" >"$STUB_FIXTURES/admit.pid.new"
+      mv "$STUB_FIXTURES/admit.pid.new" "$STUB_FIXTURES/admit.pid"
+      exec "$(command -pv sleep)" 30
+    fi
     if grep -qx "${*: -1}" "$STUB_FIXTURES/refused" 2>/dev/null; then echo "no room for $4" >&2; exit 75; fi
     echo "room for $4" ;;
   *) exit 9 ;;
@@ -3313,7 +3322,22 @@ admissions() {
   : >"$STUB_FIXTURES/admit-broken"
   run_bin -1 --separate-stderr team-sweep
   assert_equal "$output$stderr" "level: team-capacity: capacity.json is broken: fix what team-capacity names"
+  # So is one that times out.
+  rm "$STUB_FIXTURES/admit-broken"
+  : >"$STUB_FIXTURES/admit-timeout"
+  run_bin -1 --separate-stderr team-sweep
+  assert_equal "$output$stderr" "level: team-capacity admit --dry-run timed out after 20 s: fix what team-capacity names"
   no_github
+}
+
+@test "level: the dry runs of one look share one time bound, and reaching it is the level finding" {
+  queue_room '.launch = [("T1", "T2", "T3") | {task: ., roles: ["reviewer"], fits: true, hold: null, refused: "2026-10-22T04:40:00Z"}]'
+  printf '%s\n' T1 T2 T3 >"$STUB_FIXTURES/refused"
+  : >"$STUB_FIXTURES/admit-slow"
+  # Each refusal takes 2 s, within the bound alone, but not the three of them together.
+  TEAM_SWEEP_ADMIT_SECONDS=3 run_bin -1 --separate-stderr team-sweep
+  assert_equal "$output$stderr" "level: team-capacity admit --dry-run timed out after 3 s: fix what team-capacity names"
+  assert_equal "$(admissions | grep -c 'task T3')" 0
 }
 
 @test "a team queue or team-current that fails is its one-line finding, and the sweep still finds the rest" {
@@ -3644,6 +3668,14 @@ sweep_ended_by_term() {
   sweep_ended_by_term "$STUB_FIXTURES/activity.pid"
   sweep_ended_by_term "$STUB_FIXTURES/activity.pid" --json
   sweep_ended_by_term "$STUB_FIXTURES/activity.pid" --wait
+}
+
+@test "a look ended by TERM while it dry-run admits a waiting task ends the admission and leaves no file under its TMPDIR, in each mode" {
+  queue_room '.launch = [{task: "T5", refused: "2026-10-22T04:40:00Z", roles: ["reviewer"], fits: true, hold: null}]'
+  : >"$STUB_FIXTURES/admit-hangs"
+  sweep_ended_by_term "$STUB_FIXTURES/admit.pid"
+  sweep_ended_by_term "$STUB_FIXTURES/admit.pid" --json
+  sweep_ended_by_term "$STUB_FIXTURES/admit.pid" --wait
 }
 
 @test "a look that ends normally leaves no file under its TMPDIR, in each mode" {

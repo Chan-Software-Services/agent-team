@@ -251,8 +251,9 @@
 #                  went past, wherever logged, or a held, waiting or blocked logged after its stow
 #                  standing, until it ends): "level: T171 fits again: relaunch its builder". A
 #                  task is named, here and by level-launch, only when team-capacity admit
-#                  --dry-run for the first of those roles admits it too, at most 20 s each: the
-#                  next one is asked after a refusal
+#                  --dry-run for the first of those roles admits it too, the next one asked after
+#                  a refusal; a look's dry runs together take at most 20 s
+#                  (TEAM_SWEEP_ADMIT_SECONDS replaces its seconds, the tests' seam)
 #   level-launch   after it, with task and session null: the first task whose launches were
 #                  refused for room (a standing paused of cause room, which team-worker logs
 #                  with its role on its exit 75, an old line's role read from its "no room for
@@ -263,9 +264,9 @@
 #                  alone, the one dry-run admitted: "level: T5 has room again: launch its
 #                  reviewer, refused for room at <time>"
 #   level          in their place, with task and session null: team-capacity plan failed, or an
-#                  admit --dry-run failed other than by refusing (exit 75) or timed out:
-#                  "level: <its last line on stderr, or that the dry run timed out>: fix what
-#                  team-capacity names"
+#                  admit --dry-run failed other than by refusing (exit 75), or the dry runs took
+#                  over their time: "level: <its last line on stderr, or that the dry run timed
+#                  out>: fix what team-capacity names"
 #   retro-due      after the level findings, with task and session null: a retro is due, as
 #                  team-retro status computes it (retros scheduled, no retro task open, the due
 #                  time past): "retro due since <time> (every <n>h, last retro <T<n> or none>):
@@ -482,22 +483,28 @@ level_plan() {
   rm -f "$out" "$err"
 }
 
-# The most one dry-run admission may take, in seconds; it may take a reading of the machine first.
-ADMIT_TIMEOUT=20
+# The most a look's dry-run admissions may take together, in seconds (TEAM_SWEEP_ADMIT_SECONDS
+# replaces it, the tests' seam); one may take a reading of the machine first.
+ADMIT_TIMEOUT=${TEAM_SWEEP_ADMIT_SECONDS:-20}
 
 # The plan <plan> (level_plan's) with fits false on each resume and launch entry that team-capacity
 # admit --dry-run refuses now, since the plan reads the stored reading and admission takes a newer
 # one once it is 10 minutes old: in each list it asks the entries that fit and nothing holds, in
 # order, for their first role, until one is admitted, which is the one level_findings names. Or
-# {error} as level_plan's when an admission fails other than by refusing: admitted_plan <plan>
+# {error} as level_plan's when an admission fails other than by refusing, or when the dry runs reach
+# ADMIT_TIMEOUT together: admitted_plan <plan>
 admitted_plan() {
-  local plan=$1 list task role err line rc
+  local plan=$1 list task role err line rc left deadline=$((SECONDS + ADMIT_TIMEOUT))
   run_file err admit.err
   for list in resume launch; do
     while IFS=$'\t' read -r task role; do
-      rc=0
-      TEAM_HOME=$TEAM_HOME bounded "$ADMIT_TIMEOUT" "$(dirname "$TEAM_LIB")/team-capacity" admit --dry-run \
-        --kind "session:$role" --task "$task" >/dev/null 2>"$err" </dev/null || rc=$?
+      # None is asked once the time is up, which counts as its time-out: timeout takes 0 as none.
+      left=$((deadline - SECONDS)) rc=124
+      if ((left > 0)); then
+        rc=0
+        TEAM_HOME=$TEAM_HOME bounded "$left" "$(dirname "$TEAM_LIB")/team-capacity" admit --dry-run \
+          --kind "session:$role" --task "$task" >/dev/null 2>"$err" </dev/null || rc=$?
+      fi
       ((rc)) || break
       if ((rc != 75)); then
         if ((rc == 124)); then
@@ -590,7 +597,7 @@ own_registry() {
 # list cannot be read, and with the sweep's exit code when its jq fails.
 look() {
   local sessions plan activity plan_file health plan_pid health_pid activity_pid queue current
-  local due handoffs queue_pid='' current_pid='' due_pid='' handoffs_pid='' found queued landing rc=0
+  local due handoffs admit_pid queue_pid='' current_pid='' due_pid='' handoffs_pid='' found queued landing rc=0
   local own='{"projects": [], "app": null}' own_read=false steps
   sessions=$(LIVE_SESSIONS='' && live_sessions && printf '%s' "$LIVE_SESSIONS") || return 1
   run_file plan_file plan
@@ -621,10 +628,15 @@ look() {
     TMPDIR=$run_tmp script_view team-queue/2 team queue list --json --plan "$plan_file" >"$plan_file.queue" &
     queue_pid=$!
   fi
-  # The queue reads the plan as team-capacity made it: the dry runs change only the level findings.
+  # The queue reads the plan as team-capacity made it: the dry runs change only the level findings,
+  # so their view writes a file of its own.
   plan=$(cat "$plan_file")
   [[ -n $plan ]] || plan='{"error": "team-capacity plan printed nothing"}'
-  plan=$(TMPDIR=$run_tmp admitted_plan "$plan")
+  TMPDIR=$run_tmp admitted_plan "$plan" >"$plan_file.admitted" &
+  admit_pid=$!
+  wait "$admit_pid" || true
+  plan=$(cat "$plan_file.admitted")
+  [[ -n $plan ]] || plan='{"error": "team-capacity admit --dry-run printed nothing"}'
   wait "$health_pid" || true
   health=$(cat "$plan_file.health")
   [[ -n $health ]] || health='{"error": "team-timers health printed nothing"}'
@@ -689,7 +701,7 @@ look() {
       own_read=true
     done
   fi
-  rm -f "$plan_file" "$plan_file".{sessions,health,activity,queue,current,due,handoffs,landing,steps,own}
+  rm -f "$plan_file" "$plan_file".{sessions,health,activity,queue,current,due,handoffs,landing,steps,own,admitted}
   # A failed sweep fails the look with its exit code, once its scripts are waited for and its
   # files gone: --wait calls it as a condition, where set -e stops nothing.
   ((rc == 0)) || return "$rc"

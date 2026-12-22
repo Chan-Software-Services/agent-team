@@ -342,7 +342,8 @@ Any other wait or block logged before the stow does not hold it, since it was th
 A launch refused with 75 for a task that is not stowed waits the same way: while a `paused` refusing it for room stands (its cause `room` and its role, as `team-worker` logs them, or on an old line as `park_cause` in `bin/lib/ledger.jq` reads its "no room for session:<role>" words), the plan's launch list holds it, oldest refusal first, and `level-launch` names the first whose roles fit, that is not on hold and whose first role `team-capacity admit --dry-run` admits, naming that role alone ("level: T5 has room again: launch its reviewer, refused for room at <time>"), until a launch of its role, a `resumed id=<its park>` or a `resumed all=true` ends the refusal.
 Such a task is on hold by the same rule, its latest refusal in the stow's place (`hold_since` in `bin/lib/ledger.jq`), and the plan's line for it ends ", on hold, not launched: <what holds it>".
 The plan reads the stored reading, and a dry-run admission takes a newer one once it is 10 minutes old, so the sweep names no task whose first role the admission would refuse on it; a relaunch's other roles are not checked, and room that goes between the finding and the launch is still refused with 75.
-A `team-capacity plan` that fails, or a dry-run admission that fails other than by refusing, is one `level` finding naming its reason, in their place.
+A look's dry runs together take at most 20 s.
+A `team-capacity plan` that fails, a dry-run admission that fails other than by refusing, or dry runs that reach that bound are one `level` finding naming the reason, in their place.
 
 ## OOM priority
 
