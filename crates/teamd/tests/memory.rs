@@ -715,6 +715,29 @@ fn approve_with_a_topic_files_its_line_in_the_note_and_leaves_memory_md_as_it_wa
 }
 
 #[test]
+fn approve_files_into_a_note_with_a_capital_prefix_and_warns_about_that_file() {
+    let (home, served) = collected();
+    home.write(
+        "memory/proj/Topic-ci.md",
+        &format!("{NOTE}\n{}", "- [a](a.md)\n".repeat(400)),
+    );
+    let answer = served
+        .approve_into(FACT_ID, false, Some("ci"), false)
+        .expect("filed");
+    let note = home.text("memory/proj/Topic-ci.md").expect("the note");
+    assert!(note.contains("](drain-at-the-claim.md)"), "{note}");
+    assert_eq!(home.text("memory/proj/topic-ci.md"), None);
+    assert!(
+        answer
+            .warnings
+            .iter()
+            .any(|warning| warning.starts_with("memory/proj/Topic-ci.md is ")),
+        "{:?}",
+        answer.warnings
+    );
+}
+
+#[test]
 fn approve_on_a_project_with_topic_notes_refuses_what_names_no_place_and_stages_and_logs_nothing() {
     let (home, served) = collected();
     two_topics(&home);

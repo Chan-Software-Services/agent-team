@@ -380,6 +380,30 @@ fn the_topics_of_a_project_are_its_topic_notes_by_name() {
 }
 
 #[test]
+fn a_topic_note_is_listed_and_finished_into_whatever_the_case_of_its_prefix() {
+    let home = Home::new();
+    let first = memory::split(TWO).memories.remove(0);
+    let proposal = id("proj-t7-memory-drain-at-the-claim");
+    let filing = home.filing();
+    let note = note_in(&home, "ci", &[]);
+    std::fs::rename(
+        home.home.join("memory/proj/topic-ci.md"),
+        home.home.join("memory/proj/Topic-ci.md"),
+    )
+    .expect("a capital");
+    assert_eq!(filing.topics("proj").expect("topics"), ["ci"]);
+    filing.stage(&proposal, &first, Some("ci")).expect("staged");
+    filing
+        .finish(&proposal, "proj", Some("ci"))
+        .expect("finished");
+    assert_eq!(
+        home.text("memory/proj/Topic-ci.md"),
+        Some(format!("{note}\n{}\n", memory::topic_line(&first)))
+    );
+    assert_eq!(home.text("memory/proj/topic-ci.md"), None);
+}
+
+#[test]
 fn unfiling_removes_the_memorys_line_from_memory_md_and_every_topic_note() {
     let home = Home::new();
     let first = memory::split(TWO).memories.remove(0);

@@ -610,7 +610,7 @@ fn approved(
     let index = memory::index(&found.project)?;
     let mut warnings = Vec::new();
     if let Some(topic) = &found.topic {
-        let note = memory::topic_file(topic);
+        let note = filing.topic_note_file(&found.project, topic)?;
         let path = Path::new(memory::DIRECTORY)
             .join(&found.project)
             .join(&note);

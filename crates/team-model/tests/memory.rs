@@ -447,6 +447,41 @@ fn a_map_parses_its_topics_and_rows_in_order_skipping_comments_and_blanks() {
 }
 
 #[test]
+fn regroup_refuses_a_memory_whose_front_matter_names_another_file() {
+    let home = Home::new();
+    write(&home, "memory/proj/x.md", &described("y", "a fact"));
+    write(&home, "memory/proj/MEMORY.md", "");
+    let problems = memory::regroup(
+        &directory(&home),
+        &parse("topic\tt\tT\nx\tt\n").expect("a map"),
+    )
+    .expect_err("a refusal");
+    assert_eq!(
+        problems,
+        ["memory/proj/x.md's front matter names it y, whose file is y.md"]
+    );
+}
+
+#[test]
+fn a_topic_note_whose_front_matter_names_another_file_is_refused() {
+    for file in ["topic-a.md", "Topic-b.md"] {
+        let home = Home::new();
+        write(
+            &home,
+            &format!("memory/proj/{file}"),
+            &memory::topic_note("b", "B", &[]).expect("a note"),
+        );
+        write(&home, "memory/proj/MEMORY.md", "");
+        let refusal = format!("{file}'s front matter names it topic-b, whose file is topic-b.md");
+        let map = parse("topic\tb\tB\n").expect("a map");
+        let problems = memory::regroup(&directory(&home), &map).expect_err("a refusal");
+        assert_eq!(problems, [refusal.as_str()]);
+        let problems = memory::printed_map(&directory(&home)).expect_err("a refusal");
+        assert_eq!(problems, [refusal.as_str()]);
+    }
+}
+
+#[test]
 fn a_map_is_refused_with_every_problem_named_by_line() {
     let text = "topic\tguards\tGuard\n\
 one\tguards\textra\n\
@@ -466,7 +501,10 @@ topic\tindex\tx\n";
             problem.starts_with(&format!("line {number}: ")) && problem.contains(part)
         })
     };
-    assert!(named(2, "not 3"));
+    assert!(named(
+        2,
+        "the second field of a 3-field memory row must be retire, not guards"
+    ));
     assert!(named(3, "field 2 is empty"));
     assert!(named(4, "no memory name"));
     assert!(named(5, "starts with topic-"));
@@ -806,6 +844,64 @@ fn the_printed_map_applied_changes_nothing_but_to_reach_each_unreachable_memory(
             .nth(1)
             .unwrap_or("")
             .contains("five")
+    );
+}
+
+#[test]
+fn the_printed_map_keeps_every_topic_note_however_often_the_index_links_it() {
+    let home = clean();
+    write(
+        &home,
+        "memory/proj/five.md",
+        &described("five", "the fifth"),
+    );
+    write(
+        &home,
+        "memory/proj/topic-loose.md",
+        &memory::topic_note("loose", "Loose", &["- [the fifth](five.md)".to_owned()])
+            .expect("a note"),
+    );
+    let index = files(&home)["MEMORY.md"].clone();
+    write(
+        &home,
+        "memory/proj/MEMORY.md",
+        &format!("{index}- [again](topic-guards.md)\n"),
+    );
+    let printed = memory::printed_map(&directory(&home)).expect("a map");
+    assert_eq!(
+        printed,
+        "topic\tguards\tGuard hooks: rows\ntopic\tempty\tNothing yet\ntopic\tloose\tLoose\none\tguards\ntwo\tguards\nfive\tloose\nthree\tindex\n# reached by no index line:\n"
+    );
+    let before = files(&home);
+    let plan =
+        memory::regroup(&directory(&home), &parse(&printed).expect("a map")).expect("a plan");
+    assert_eq!(plan.remove, Vec::<String>::new());
+    apply(&home, &plan);
+    let after = files(&home);
+    let changed: Vec<&String> = after
+        .iter()
+        .filter(|(file, text)| before.get(*file) != Some(*text))
+        .map(|(file, _)| file)
+        .collect();
+    assert_eq!(changed, ["MEMORY.md"]);
+    assert!(memory::check(&directory(&home)).clean());
+}
+
+#[test]
+fn the_printed_map_names_the_second_note_that_loses_a_memory_two_notes_list() {
+    let home = clean();
+    write(
+        &home,
+        "memory/proj/topic-loose.md",
+        &memory::topic_note("loose", "Loose", &["- [the first fact](one.md)".to_owned()])
+            .expect("a note"),
+    );
+    let printed = memory::printed_map(&directory(&home)).expect("a map");
+    assert!(printed.contains("\none\tguards\n"), "{printed}");
+    assert!(!printed.contains("one\tloose"), "{printed}");
+    assert!(
+        printed.contains("\n# topic-loose.md lists one, which topic-guards.md lists already: applying this map drops it from topic-loose.md\n"),
+        "{printed}"
     );
 }
 

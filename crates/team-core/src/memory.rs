@@ -1,3 +1,4 @@
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 use team_model::error::Error;
@@ -95,18 +96,37 @@ impl Filing<'_> {
     }
 
     pub fn topics(&self, project: &str) -> Result<Vec<String>, Error> {
-        let mut topics: Vec<String> = self
+        Ok(self.topic_notes(project)?.into_keys().collect())
+    }
+
+    pub fn topic_note_file(&self, project: &str, topic: &str) -> Result<String, Error> {
+        Ok(self
+            .topic_notes(project)?
+            .remove(topic)
+            .unwrap_or_else(|| topic_file(topic)))
+    }
+
+    fn topic_notes(&self, project: &str) -> Result<BTreeMap<String, String>, Error> {
+        let mut notes = BTreeMap::new();
+        for path in self
             .platform
             .files_in(&self.home.join(directory(project)?))?
-            .iter()
-            .filter_map(|path| {
-                let name = path.file_name()?.to_str()?.strip_suffix(".md")?;
-                let topic = name.strip_prefix(TOPIC)?;
-                valid_name(topic).then(|| topic.to_owned())
-            })
-            .collect();
-        topics.sort();
-        Ok(topics)
+        {
+            let Some(file) = path.file_name().and_then(|file| file.to_str()) else {
+                continue;
+            };
+            let Some(topic) = topic_of(file) else {
+                continue;
+            };
+            if file == topic_file(topic) {
+                notes.insert(topic.to_owned(), file.to_owned());
+            } else {
+                notes
+                    .entry(topic.to_owned())
+                    .or_insert_with(|| file.to_owned());
+            }
+        }
+        Ok(notes)
     }
 
     pub fn finish(
@@ -131,7 +151,8 @@ impl Filing<'_> {
                 (path, there, wanted)
             }
             Some(topic) => {
-                let path = directory(project)?.join(topic_file(topic));
+                let note = self.topic_note_file(project, topic)?;
+                let path = directory(project)?.join(note);
                 let Some(there) = self.text(&path)? else {
                     return Err(refused(format!(
                         "{} is gone: the topic {topic} was dropped before {proposal} was filed; add it with team memory regroup {project}, or drop the proposal",
