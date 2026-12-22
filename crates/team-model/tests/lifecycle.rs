@@ -319,6 +319,20 @@ fn the_table_transcribes_origin_devs_lifecycle_json_but_who_logs_a_workers_park_
         "refusing_writers".to_owned(),
         json!(["team-answer", "team-log", "team-ui"]),
     );
+    if let Some(Value::Object(kinds)) = object.get_mut("kinds") {
+        for kind in [
+            "merge-delegated",
+            "merge-delegation-withdrawn",
+            "merge-breaker-tripped",
+            "merge-word-refused",
+        ] {
+            assert_eq!(
+                kinds.shift_remove(kind),
+                Some(json!({"status": ["open", "closed"]})),
+                "{kind}"
+            );
+        }
+    }
     if let Some(Value::Array(about)) = object.get_mut("about") {
         let before = about.len();
         about.retain(|line| line.as_str() != Some(TEAM_ABOUT));
@@ -1239,6 +1253,26 @@ fn a_closed_task_takes_no_event_but_a_team_wide_word_and_a_closed_retros_own_ret
             )
             .is_empty()
     );
+    for (kind, line) in [
+        (
+            "merge-delegated",
+            json!({"message": {"door": "discord", "id": "1"}, "channel": {"door": "discord", "id": "2"}}),
+        ),
+        (
+            "merge-delegation-withdrawn",
+            json!({"message": {"door": "discord", "id": "1"}, "channel": {"door": "discord", "id": "2"}}),
+        ),
+        (
+            "merge-breaker-tripped",
+            json!({"scope": "proj", "url": "u", "merge": "a", "merged_at": "t", "revert": "b", "reverted_at": "t"}),
+        ),
+        (
+            "merge-word-refused",
+            json!({"url": "u", "head": "a", "word": "default", "reasons": []}),
+        ),
+    ] {
+        assert!(ledger.problems(kind, line).is_empty(), "{kind}");
+    }
     for kind in ["retro-schedule", "architecture-schedule"] {
         assert!(
             ledger

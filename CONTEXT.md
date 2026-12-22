@@ -118,6 +118,18 @@ A message of Daniel's, as written, with its source; it answers a request or gran
 **Attestation**:
 What a word carries so the core can verify it: its target, its validity rule and a reference to its source.
 
+**Standing merge word**:
+Daniel's word, given once in `#coordinator`, that lets the coordinator's plan approval count as the default merge word on the team's own project, until they withdraw it.
+
+**Unattended merge**:
+A merge on a plan the coordinator approved under the standing merge word, or on a per-head word carried through commits Daniel did not see.
+
+**Carried word**:
+Daniel's per-head merge word as it holds for a later head of the team's own project, reached by the branch's own commits under the carry's conditions.
+
+**Circuit breaker**:
+The withdrawal of a project's default merge word that `team-merge` logs when a revert of an unattended merge lands within 7 days of it; Daniel's giving back lifts it.
+
 **Grant**:
 Access a session is given for one launch by Daniel's word, apart from any toolkit.
 

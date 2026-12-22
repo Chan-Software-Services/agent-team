@@ -83,22 +83,27 @@
 # ~/.local/state/agent-team/merge/T<n>.lock, read without taking it (merge_lock_held in
 # bin/lib/team.sh); the text form says, after the checks wait, "in the merge queue since <since>,
 # team-merge is waiting", or ", no team-merge waits on it: run team-merge T<n>".
-# merge_authority is the words the PR may merge on, as merge_authority in bin/lib/ledger.jq
-# derives them for team-merge, team-sweep, team-next and teamd's inbox alike: null for a PR of no
-# registered project, else {words, word}, words the per-head word and then the default word, each
-# {word: "head" or "default", applies, holds, reasons, facts}, and word the first that holds, or
-# null. It is read from the task's events, every task's merge-default-withdrawn and
-# merge-default-restored, and the bar the PR's project is held to (own_bar in bin/lib/team.sh:
+# merge_authority is the words the PR may merge on, as merge_authority in bin/lib/ledger.jq derives
+# them for team-merge, team-sweep, team-next and teamd's inbox alike: null for a PR of no registered
+# project, else {words, word}, words the per-head word and then the default word, each {word: "head"
+# or "default", applies, holds, reasons, facts}, and word the first that holds, or null. It is read
+# from the task's events, every task's merge-default-withdrawn, merge-default-restored,
+# merge-delegated, merge-delegation-withdrawn and merge-breaker-tripped (so the default word of the
+# team's own project counts a plan the coordinator approved while Daniel's standing merge word
+# stands), and the bar the PR's project is held to (own_bar in bin/lib/team.sh:
 # whether it is the team's own, and whether the reviewer App posts its agent-review), on the head
 # GitHub shows. Only while the phase is awaiting-merge and the default word holds on the ledger, the
 # reasons team-merge would find in GitHub's view are added to it (GitHub unreadable, the PR from a
 # branch not the task's, GitHub's list of the PR's files not read in full, a guarded path of
 # bin/lib/guarded, a path outside the approved plan's scope), and its holds and the word follow
-# them; Daniel's messages are not read back, the plan's files are not hashed and the checks are not
-# judged. While awaiting merge with the plan approved (the default word applies), the text form says
-# the first that holds of "default word covers it", "default word withdrawn" (the default withdrawn
-# for the task, its project or every project) and "default word does not cover it: <the first
-# reason>" (with " (and <n> more)" for more), before the walk and the parks.
+# them, and a merge-word-refused of the default word that names the head and stands is a reason of
+# the default word (team-merge logs it for a refusal only it can see); Daniel's messages, the
+# standing word's included, are not read back, the plan's files are not hashed and the checks are
+# not judged. While awaiting merge with the plan approved (the default word applies), the text form
+# says the first that holds of "default word covers it", "default word withdrawn" (the default
+# withdrawn for the task, its project or every project, or by the circuit breaker's trip) and
+# "default word does not cover it: <the first reason>" (with " (and <n> more)" for more), before the
+# walk and the parks.
 # waiting is the task's latest standing waiting (on, reason, since), or null. parks are the task's
 # standing parks (held, blocked, waiting, paused) in the order logged, each {id, kind, cause, on,
 # reason, since, passed}: id <kind>-<n>, the park's ordinal among the task's events of its kind;

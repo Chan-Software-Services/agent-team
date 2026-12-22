@@ -48,7 +48,7 @@ test = { file = "crates/team-model/tests/authority.rs", name = "daniel_through_t
 
 [[rule]]
 id = "authority.validity.merge-for-head"
-sentence = "A merge word is valid for that exact head, or a head that adds only clean merges of the base to it."
+sentence = "A merge word is valid for that exact head, a head that adds only clean merges of the base to it, or, on the team's own project with the reviewer App on, a head the branch's own commits and merges of the base alone reach from it, while neither head changes a path on the guarded list and neither head's latest review named a guarded area, each head's latest review passed, the new head's after the word, no review of the task counted a security or real-data finding or left out its counts, every audit of the proofs the PR carries holds, and the default merge word is not withdrawn."
 decisions = ["H259 r2"]
 home = { table = "authority::VALIDITY" }
 test = { file = "crates/team-model/src/authority.rs", name = "each_word_has_the_docs_validity_rule_and_step_fours_four_more" }
@@ -112,6 +112,13 @@ test = { file = "crates/team-model/src/authority.rs", name = "each_word_has_the_
 [[rule]]
 id = "authority.validity.default-restore"
 sentence = "A default merge word's restore is valid for its scope."
+decisions = ["H259 r2"]
+home = { table = "authority::VALIDITY" }
+test = { file = "crates/team-model/src/authority.rs", name = "each_word_has_the_docs_validity_rule_and_step_fours_four_more" }
+
+[[rule]]
+id = "authority.validity.merge-delegation"
+sentence = "Daniel's standing merge word is valid for the team's own project, while the reviewer App guards its merges, until it is withdrawn."
 decisions = ["H259 r2"]
 home = { table = "authority::VALIDITY" }
 test = { file = "crates/team-model/src/authority.rs", name = "each_word_has_the_docs_validity_rule_and_step_fours_four_more" }

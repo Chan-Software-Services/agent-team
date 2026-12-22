@@ -248,7 +248,7 @@ Each word has its own validity rule:
 
 | Word | Validity rule |
 | - | - |
-| The merge word for a head | That exact head, or a head that adds only clean merges of the base to it |
+| The merge word for a head | That exact head, a head that adds only clean merges of the base to it, or, on the team's own project with the reviewer App on, a head the branch's own commits and merges of the base alone reach from it, while neither head changes a path on the guarded list and neither head's latest review named a guarded area, each head's latest review passed, the new head's after the word, no review of the task counted a security or real-data finding or left out its counts, every audit of the proofs the PR carries holds, and the default merge word is not withdrawn |
 | The default merge word, an approved plan | The plan's digest, with the PR inside its scope and off the guarded list |
 | A plan approval | The plan's digest |
 | A script's yes | Single use, bound to the approved bytes |
@@ -258,10 +258,11 @@ Each word has its own validity rule:
 | An answer to a request | Bound to that request |
 | A hold's lift | Bound to that hold |
 | A default merge word's restore | Bound to its scope |
+| Daniel's standing merge word | Bound to the team's own project while the reviewer App is on, until it is withdrawn |
 | A schedule word | Bound to its kind |
 | A proposal approval | The proposal's body hash |
 
-The word that merges a head also runs, until it has passed once at that head and before the merge, in a fresh checkout of that head, each check its PR's body lists before the merge word that the review that stands for that head listed (T955 Q2), with the owner's environment under Daniel's per-head word and a cleaned one with a fresh home under the default word (T955 Q3).
+The word that merges a head also runs, until it has passed once at that head and before the merge, in a fresh checkout of that head, each check its PR's body lists before the merge word that the review that stands for that head listed (T955 Q2), with the owner's environment under Daniel's per-head word and a cleaned one with a fresh home under the default word (T955 Q3), and with the cleaned one too under a per-head word on a head that adds more than clean merges of the base to the one it names, a carried word's among them (T938 Q3).
 
 The reference to a word's source, opaque to the core, lives in its `Attestation`, which the verifier builds and which no code reads again until step 5d builds the one evaluator, keyed on the rule, that `give_merge_word` and a proposal approval's body hash need; the rules that clean merges and single use state stay in `bin/team-merge` and `bin/lib/team.sh` until then.
 The door of its kind re-reads the source when the word is first logged, at every merge until step 5d (T738 Q5), and after a lease take, not before every action; `teamd` also re-checks every word in force at each of its starts, and only a merge word, Daniel's plan approval and a script's yes count as in force.
@@ -393,7 +394,7 @@ A retry of a post that ended failed, or whose end is not recorded, is refused an
 Such a post or ask ends in 1 and never in 75, since 75 tells its caller to run it again.
 A key a client sends on `append` lasts one run of `teamd`, under a name of its own, and one in the shape of a report's id is refused, as `append_key_reserved`.
 bash's appends send no key, nor does a `teamd` batch whose key would be made new for each append, so each action step 5c moves into the engine carries a key its ledger line records.
-A word of Daniel's that `team word log` appends carries its key in `act_key`, which `teamd` alone writes and only on the seven word kinds: the word's id and the first 12 hex of the sha256 of the line less its `ts`, keys sorted, so a word logged again, across a restart too, is answered as the first time was, with no read at the door and nothing logged, and one voided since is refused as void.
+A word of Daniel's that `team word log` appends carries its key in `act_key`, which `teamd` alone writes and only on the eight word kinds and on `item-opened` and `item-closed`: the word's id and the first 12 hex of the sha256 of the line less its `ts`, keys sorted, so a word logged again, across a restart too, is answered as the first time was, with no read at the door and nothing logged, and one voided since is refused as void.
 An answer `team answer` logs carries `answered/<task>/<message>/<ask>` in `act_key`, with no digest, so a second message for the same ask is a second answer; the answer sent again is answered from its line, its text and its push, before the task's open check, the lease and the door, so a closed task or a lost lease does not change it; with `--item` it finds the line by the message and the item over the whole ledger before it reads the inbox's numbers, so a retry needs no number still listed; the `resumed` logged beside it carries no key, and an `answered` from before `act_key` keeps its refusal.
 A post `team post` sends, but for a `--retract` and the release line ([ADR 0005](adr/0005-effects-are-claimed-and-settled.md#the-one-exception)), carries a call id, 32 lowercase hex digits the command makes once per run (or `teamd` makes when none comes), and its door-post claim's key is `post-<call>`; before the post's file, place, lease and scan checks `teamd` looks the key up in the task's lines, and a done settle answers the retry with the settle's `messages`, the door's references in order, a failed one refuses it as sent once already with the settle's detail, and a claim that stands is waited on for up to 90 seconds and then refused as one whose end is not recorded, so a retry, after a restart too, never posts twice; two sends at once claim once, the second answered from the first's settle, and a call id whose claim is another task's is refused.
 `team post` sends a call whose answer is lost (the connection drops, `teamd` answers that it is stopping, or the client's own wait for the verb's answer, 245 seconds for a post and 310 for an ask, passes with none) again under the same id after 1, 2, 4, 8 and 15 seconds, then every 15, for 60 seconds from the first loss, by the resend module `team mcp`'s reports use too, and then exits 1, though a send begun within those 60 seconds waits out its verb's whole wait first; a first connection that fails exits 75 at once, sending nothing, and a `--retract` and a `--release` line carry no call id and are not sent again.
@@ -558,6 +559,7 @@ The assistant is a conversation session; it starts researchers, never planners o
 On Daniel's word it starts a topic session for a long design or research conversation (H175).
 The digest is posted three times a day from the records, and a ping is kept for what needs Daniel's answer and for real alerts (H176).
 The digest's schedule is the clock port's ([Ports and adapters](#ports-and-adapters)).
+`teamd` posts the inbox's list in `#coordinator` itself at most once an hour, when a PR ready to merge at a head the last list post, the digest's included, did not show has joined it, on the machine that holds the lease (T938 Q1).
 The day list's roll-over is `teamd`'s rule at each heartbeat mark on the machine that holds the lease, at midnight in Daniel's zone, and each `team day` verb that `teamd` serves runs it first.
 
 Handoff between machines is a hard requirement, and macOS is a host (H1 d1).
@@ -1121,6 +1123,7 @@ Each row names the requirement and the step that builds it, and its note names t
 | 5d | The reviewer App posts `agent-review` for each repository a committed, guarded list names beside the team's own, whose merges are then held to that check while the project keeps its own default word | Kept: T687's `bin/lib/review-app-repos` |
 | 5d, 8 | A change that would leave a script the running sessions' hooks run gone or unable to run, with no shim in its place, is refused on its pull request and at its merge, and a merge that changed a session's hooks names the sessions to relaunch | Kept: T736's `bin/lib/hook-paths` and `team-merge` |
 | 5d | A PR's proofs are checked at its merge: each proof under `docs/proofs/` that it adds, changes or renames has its shape, its covered paths at the head and a holding audit bound to its blob at the head, and a split or reversed audit leaves only the per-head word | Kept: T895's `proof_check` in `bin/lib/team.sh` |
+| 5d | On the team's own project a coordinator-approved plan is the default word under Daniel's standing merge word, Daniel's per-head word carries through the branch's own commits once the new head's review passes clean, where the word's head's review passed too, while neither head changes a path on the guarded list or has a review that named a guarded area, no review of the task counted a security or real-data finding or left out its counts, every audit of the proofs the PR carries holds and the default word stands, and a revert of an unattended merge within 7 days withdraws the project's default word until Daniel gives it back | Kept: T938, tested by `tests/team-merge-default.bats` and `tests/team-merge.bats` |
 | 5d | The gate is reached through the Vcs port, as a git remote and a status read, with no port of its own (T767 Q7) | Ported |
 | 5d | No session holds a GitHub login: it reads through `github_get` (GET alone, a REST path under a registered repository, no GraphQL, the answer marked as outside text) and writes through `push`, `pr_open`, `pr_edit` and `review_post`, each held to the caller's own task and the content scan; a script still in bash reads through the same verb | New: T779 |
 | 5d | `push` sends the task's own branch to the origin or to the gate, fast-forward only, and refuses on a fenced machine or while offline; `fetch` brings a branch or a pull request of the task's repository | New: T779 |
@@ -1130,7 +1133,7 @@ Each row names the requirement and the step that builds it, and its note names t
 | 5d | `opened` carries a workspace and a deliverable ([The machines](#the-machines)) | T764 ticket 04 |
 | 5d | A small task with no approved ticket plan merges whole, its merged event logging no `phases_left`, and its builder's `pr` report reads no tickets, whatever spec and tickets the builder wrote, an approval after its launch that records that spec included | Kept: `team-merge` by `whole_by_its_pr` in `bin/lib/ledger.jq`, tested by `tests/team-merge.bats`; `teamd`'s `pr` report by `team_model::plan::whole_by_its_pr`, which `crates/team-model/tests/plan.rs` holds equal to the jq rule |
 | 5d | The texts this step ports read Daniel's zone through `team_clock::zone`, with ` UTC` after a time on the fallback | Kept: T870, in `bin/lib/github-api.sh`, `bin/team-heavy`, `bin/team-open` and `bin/lib/records-push`, tested by each script's bats file |
-| 5d | A check a PR's body lists before the merge word runs in a fresh detached worktree of the head the merge's word covers, under the heavy-run lock, once every other condition holds, and only when the review that stands for that head listed it, with the owner's environment under Daniel's per-head word and a cleaned one with a fresh home under the default word; a failure merges nothing | Kept: T955's pre-merge checks in `bin/team-merge` |
+| 5d | A check a PR's body lists before the merge word runs in a fresh detached worktree of the head the merge's word covers, under the heavy-run lock, once every other condition holds, and only when the review that stands for that head listed it, with the owner's environment under Daniel's per-head word on a head that adds no more than clean merges of the base to the one it names, else a cleaned one with a fresh home; a failure merges nothing | Kept: T955's pre-merge checks in `bin/team-merge` |
 | 5e | The coordinator's mechanical rules are the engine's checks, and the manual keeps judgment only | Paused: T662; its inventory of the coordinator's 36 rules is this step's input |
 | 5e | A post is scanned for secrets, the owner's details and each project's real-data markers before it leaves, by patterns and values that are data `team-guard` reads | Kept: T682, the bash scanner, which the Rust posting commands of steps 3 and 4 run until then |
 | 5e | The tier table's action classes have ids a playbook step cites | T764 ticket 04 |
@@ -1258,7 +1261,7 @@ A row added for a path or a kind the tables lack follows the first line of this 
 | `bin/team-proc` | `team-platform` | `platform` | 5c | A process's counters, for sessions denied `/proc` |
 | `bin/team-quota` | `team-core` | `provider` | 5c | |
 | `bin/team-records-rewrite` | `team-cli` | `vcs` | 8 | A one-off cutover; may retire instead |
-| `bin/team-repo-create` | `team-core` | `vcs`, `api` | 5d | A new project's repository, its set-up commit and its empty real-data markers; it reads Daniel's word through `team word read`, step 4's verifier, as `team-merge` does |
+| `bin/team-repo-create` | `team-core` | `vcs`, `api` | 5d | A new project's repository, its set-up commit, its base ruleset and its empty real-data markers; it reads Daniel's word through `team word read`, step 4's verifier, as `team-merge` does |
 | `bin/team-resume` | `team-core` | `platform`, `vcs` | 7 | The lease, taken through `team lease`; Rust at step 7's phase 3, after 2026-12-18 |
 | `bin/team-retro` | `team-core` | `none` | 5b | |
 | `bin/team-review-check` | `team-core` | `vcs` | 5d | The reviewer App's check |
@@ -1460,9 +1463,13 @@ Every kind is a variant of `team-model`'s event enum; the column says what write
 | `launch` | `team-worker` | `team-core` (the session machine) | `harness` |
 | `ledger-accepted` | `teamd` | `team-core`'s lease module, on Daniel's typed word | `vcs` |
 | `merge-approved` | `teamd` | `give_merge_word` | `api` |
+| `merge-breaker-tripped` | `team-merge` | `team-core` | `vcs` |
 | `merge-default-restored` | `teamd` | `team-core`, on Daniel's word | `api` |
 | `merge-default-withdrawn` | `team-log` | `withdraw_approval` | `api` |
+| `merge-delegated` | `teamd` | `team-core`, on Daniel's word | `api` |
+| `merge-delegation-withdrawn` | `team-log`, `team-merge` | `withdraw_approval` | `api` |
 | The four retired merge-word kinds, which `sops/merging.md` names under "The retired words" | none: retired | none: retired, read only | `none` |
+| `merge-word-refused` | `team-merge` | `team-core` | `vcs` |
 | `merged` | `team-merge` | `team-core` | `vcs` |
 | `opened` | `team-open` | `team-core`; a topic's by `topic_open`, on Daniel's word | `api` |
 | `paused` | `team-log`, `team-worker`, `teamd` | `team-core` | `none` |
@@ -1817,8 +1824,10 @@ An id is a hand-off or a task of the team home, with the answer's own label wher
 | T895 Q2 | An optimize proof's audit is a consult bound to the proof's blob, and an audit that holds merges on the default word, where a split or reversed one goes to Daniel | - | [ADR 2026-12-17-an-optimize-task-ends-in-an-audited-written-proof](adr/2026-12-17-an-optimize-task-ends-in-an-audited-written-proof.md) |
 | T895 Q3 | An optimize task opens only on a message of Daniel's, read back from Discord | - | [ADR 2026-12-17-an-optimize-task-ends-in-an-audited-written-proof](adr/2026-12-17-an-optimize-task-ends-in-an-audited-written-proof.md) |
 | T919 | CodeGraph's built-in server runs CodeGraph per call, a sync and then an explore, so no session holds a CodeGraph process between calls | - | [Ports and adapters](#ports-and-adapters) |
+| T938 Q1 | `teamd` posts the inbox's list in `#coordinator` itself at most once an hour, when a PR ready to merge at a head the last list post, the digest's included, did not show has joined it | - | [The engine and its processes](#the-engine-and-its-processes) |
 | T955 Q1 | A worker takes a standing way of `sops/denials.md` itself and reports it, as it takes a hook's named way | - | [What the kernel cannot hold](#what-the-kernel-cannot-hold) |
 | T955 Q2 | The word that merges a head runs that head's own listed pre-merge checks, through `team-merge` | - | [Authority](#authority) |
 | T955 Q3 | A pre-merge check runs with the owner's environment only under Daniel's per-head word, and with a cleaned one with a fresh home under the default word | - | [Authority](#authority) |
+| T938 Q3 | Under a per-head word too, a pre-merge check runs with the cleaned environment on a head that adds more than clean merges of the base to the one the word names, a carried word's among them | - | [Authority](#authority) |
 
 <!-- /data: decisions -->

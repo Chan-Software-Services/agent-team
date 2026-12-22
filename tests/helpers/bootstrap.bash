@@ -17,7 +17,7 @@
 # The doctor's machine (doctor_machine) with the installers' stubs.
 bootstrap_machine() {
   doctor_machine
-  export REPO_ROOT SHELL=/bin/bash
+  export REPO_ROOT
   installers
 }
 
@@ -143,6 +143,9 @@ echo "$PWD" >>"$STUB_FIXTURES/gates"
 echo "$PWD" >>"$STUB_CALLS/no-mistakes-init.log"
 EOF
 
+  # no-mistakes daemon restart restarts nothing, and logs the call (never the real daemon's).
+  printf '%s\n' 'echo "$*" >>"$STUB_CALLS/no-mistakes-daemon.log"' >"$TOOL_ANSWERS/no-mistakes/daemon_restart.sh"
+
   # Version stubs that also stand in for what the release archives' commands and the fork's
   # build do: the fork's clone is an empty directory its checkout and make build go along with.
   wrapper git <<EOF
@@ -208,7 +211,7 @@ fresh() {
   if [[ $1 == macos ]]; then
     on_macos
     "$REPO_ROOT/bin/team-timers" disable >/dev/null
-    export SHELL=/bin/zsh
+    export SHELL=${SHELL%/*}/zsh
   fi
   tools_at "$1" -
   rm -rf "${HOME:?}/.claude/settings.json" "${HOME:?}/.claude/skills" "${HOME:?}/.no-mistakes" "${CONVENTIONER:?}" "${SITE:?}"
