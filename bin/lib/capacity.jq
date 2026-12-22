@@ -12,11 +12,12 @@ include "stack";
 # with its default and its kind (settings_problems in stack.jq).
 def capacity_defaults:
   {full_share: 0.9, minor_share: 0.3, reserve_gib: 4, reserve_cores: 1, auto_full_free: 0.5, auto_none_below: 0.15,
-   rise_minutes: 15, session_gib: 0.5, heavy_gib: 5, gate_gib: 2.2, min_cores: 1, min_gib: 2};
+   rise_minutes: 15, session_gib: 0.5, heavy_gib: 5, gate_gib: 2.2, min_cores: 1, min_gib: 2,
+   load_per_core: 1.5};
 def capacity_kinds:
   {full_share: "share", minor_share: "share", reserve_gib: "amount", reserve_cores: "amount", auto_full_free: "fraction",
    auto_none_below: "fraction", rise_minutes: "amount", session_gib: "positive", heavy_gib: "positive",
-   gate_gib: "positive", min_cores: "positive", min_gib: "positive"};
+   gate_gib: "positive", min_cores: "positive", min_gib: "positive", load_per_core: "positive"};
 
 # What is wrong with capacity.json's JSON values (read with jq -s), to follow its name, as
 # settings_problems says it.
@@ -112,10 +113,11 @@ def reading_stacks_cpu($in):
   [$in.stacks.projects // [] | .[] | select(.class == "team" or .class == "gate") | .cpu_percent // 0] | add // 0 | . / 100;
 
 # A reading of the machine's load, from $in: {at (UTC, YYYY-MM-DDTHH:MM:SSZ), os, total and
-# available (memory, in bytes), cpus, procs ([{pid, ppid, kib (its memory in KiB: its
-# proportional set size on Linux where readable, else its resident set size), seconds (cumulative
-# CPU), cwd ("" when unreadable), cgroup ("" when unread), swap (its proportional swap in KiB,
-# absent as 0)}]), paths (the team paths), stacks
+# available (memory, in bytes), cpus, load ({five, cpus}, the 5-minute load average and the
+# machine's cores, or null when unread, kept as given), procs ([{pid, ppid, kib (its memory in KiB:
+# its proportional set size on Linux where readable, else its resident set size), seconds
+# (cumulative CPU), cwd ("" when unreadable), cgroup ("" when unread), swap (its proportional swap
+# in KiB, absent as 0)}]), paths (the team paths), stacks
 # (team-stack ls --json's object, or null when Docker did not answer), previous (null, or
 # {seconds: the time since the previous snapshot, procs: {"<pid>": its CPU seconds then}})}. The
 # team's processes are those whose directory is a team path or below one, and every descendant
@@ -130,7 +132,7 @@ def machine_reading($in):
   | reading_stacks_cpu($in) as $stacks_cpu
   | (([$procs[] | select(.team) | .kib * 1024] | add // 0) + $stacks_memory) as $team
   | ([$procs[] | select(.team) | (.swap // 0) * 1024] | add // 0) as $team_swap
-  | {at: $in.at, os: $in.os, docker: ($in.stacks != null),
+  | {at: $in.at, os: $in.os, docker: ($in.stacks != null), load: $in.load,
      memory: {total: $in.total, available: $in.available, team: $team, team_swap: $team_swap,
               others: ([$in.total - $in.available - $team, 0] | max)},
      cpu: (if $in.previous == null then null
@@ -463,26 +465,69 @@ def capacity_clock: capacity_time + capacity_zone_mark;
 # <cores> with two decimal places at most, and its noun.
 def cores_text: "\(.) core\(if . == 1 then "" else "s" end)";
 
-# team-capacity status's lines from its team-capacity/1 object: what the other programs and the
-# team use at the newest reading, then each task's use, its sessions and its stacks, and the gate
-# while it runs a pipeline.
+# Whether the load <load> on <cpus> cores is at or above <figure> per core, unrounded; the margin
+# keeps a load exactly at a figure that binary floats cannot hold (4.8 on 12 at 0.4) full.
+def cores_full($load; $cpus; $figure): $load / $cpus >= $figure - 1e-9;
+
+# Since when the machine's cores have been full at <figure> per core: the time (its at) of the
+# earliest reading of the unbroken run of latest readings (<readings>, oldest first) whose load is
+# at or above it on that reading's cores, each at most 15 minutes before the one after it and the
+# newest at most 15 minutes before <now> (seconds), so time nobody read is never counted; null
+# when there is none. A reading with no load is not full.
+def load_full_since($figure; $readings; $now):
+  def full: try cores_full(.load.five; .load.cpus; $figure) catch false;
+  ($readings | reverse) as $newest_first
+  | (first(range(0; $newest_first | length) as $i
+       | (if $i == 0 then $now else $newest_first[$i - 1].at | fromdateiso8601 end) as $after
+       | select(($newest_first[$i] | full | not) or $after - ($newest_first[$i].at | fromdateiso8601) > 900)
+       | $i)
+     // ($newest_first | length)) as $run
+  | if $run == 0 then null else $newest_first[$run - 1].at end;
+
+# The load and whether the machine's cores are full, the one judge of the load: from the settings
+# <settings> (capacity_settings), the 5-minute load average <load> (a number, or the reason it
+# could not be read, a string), the machine's cores <cpus> (null when unread), the stored readings
+# <readings> (stored_readings' .readings) and the time <now> (seconds): {load, cpus, per_core,
+# figure (load_per_core), full (the unrounded load per core at or above the figure, false with no
+# load), since (load_full_since's while full, else null), error (the reason, else null), says}.
+# says names the time in the zone of the jq process's TZ, Daniel's (capacity_clock).
+def cpu_load($settings; $load; $cpus; $readings; $now):
+  $settings.load_per_core as $figure
+  | (if ($load | type) == "number" then $load / $cpus else null end) as $per_core
+  | ($per_core != null and cores_full($load; $cpus; $figure)) as $full
+  | {load: (if $per_core == null then null else $load | hundredths end), cpus: $cpus,
+     per_core: (if $per_core == null then null else $per_core | hundredths end), figure: $figure, full: $full,
+     since: (if $full then load_full_since($figure; $readings; $now) else null end),
+     error: (if $per_core == null then $load else null end)}
+  | . + {says: (if .error != null then "the load average could not be read (\(.error)), so memory alone decides"
+                else "load \(.load) on \(.cpus | cores_text) over 5 minutes, \(.per_core) per core" as $read
+                  | if .full then "the machine's cores are full"
+                      + (if .since == null then "" else " since \({at: .since} | capacity_clock)" end)
+                      + ": \($read), and new work waits at \(.figure) or more"
+                    else "\($read); new work waits at \(.figure) or more" end
+                end)};
+
+# team-capacity status's lines from its team-capacity/1 object with its cpu_load: what the other
+# programs and the team use at the newest reading, the load now, then each task's use, its
+# sessions and its stacks, and the gate while it runs a pipeline.
 def capacity_status_text:
   # A part's swap, said after its memory only when it is at least 0.05 GiB (what gib prints as 0.1).
   def in_swap: if . != null and . >= 0.05 * 1073741824 then " (\(. | gib) in swap)" else "" end;
   .reading as $r
   | (.machine // "this machine") as $machine
-  | if $r == null then "\($machine): no reading of the machine's load yet"
+  | (if $r == null then "\($machine): no reading of the machine's load yet"
     else
       "\($machine) at \($r | capacity_clock): other programs use \($r.memory.others | gib) of \($r.memory.total | gib)"
         + (if $r.cpu == null then "" else " and \($r.cpu.others) of \($r.cpu.cpus | cores_text)" end)
         + "; the team \($r.memory.team + ($r.memory.team_swap // 0) | gib) (\($r.memory.team_swap // 0 | gib) in swap)" + (if $r.cpu == null then "" else " and \($r.cpu.team | cores_text)" end)
-        + (if .stale then " (the newest reading, over 15 minutes old)" else "" end),
-      ($r.tasks // [] | .[]
+        + (if .stale then " (the newest reading, over 15 minutes old)" else "" end)
+    end),
+    "cpu: \(.cpu_load.says)",
+    ($r.tasks // [] | .[]
        | "  \(.task): \(.memory | gib)\(.swap | in_swap)" + (if .cpu == null then "" else ", \(.cpu | cores_text)" end)
          + ([(.sessions[] | "\(.role) \(.id) \(.memory | gib)\(.swap | in_swap)"), (.stacks[] | "stack \(.name) \(.memory | gib)")]
             | if . == [] then "" else "; " + join(", ") end)),
-      (select($r.gate.running // false) | "  gate: running a pipeline, \($r.gate.memory | gib)")
-    end;
+    (select($r.gate.running // false) | "  gate: running a pipeline, \($r.gate.memory | gib)");
 
 # team-capacity status's quota line from team-quota status --json's object (team-quota/1), or null
 # when team-quota could not be read, <why> saying why: the week's use and reset (its reset_text,

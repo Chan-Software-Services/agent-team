@@ -8,6 +8,7 @@
 #        team-capacity place [--quiet] [<session id>...]
 #        team-capacity check [--json] [--holding] [--heartbeat enabled|disabled]
 #        team-capacity sample
+#        team-capacity load [--json]
 #        team-capacity status [--json] [--stored]
 #        team-capacity costs [--json]
 #        team-capacity admit --kind <kind> [--task T<n>] [--name <stack name>] [--seed-bytes <n>]
@@ -111,9 +112,14 @@
 #          seconds ahead of the clock (put back since) is stale. A reading it cannot take is its
 #          reason on stderr, exit 1, with nothing written: a command below that fails or prints
 #          what it cannot read is named. The machine's part (bin/lib/reading.sh) is {at (UTC,
-#          YYYY-MM-DDTHH:MM:SSZ), os, docker (whether Docker answered), memory: {total, available,
-#          team, team_swap, others} in bytes, cpu: {cpus, seconds (since the snapshot), team, others} in
-#          cores busy, or null when the CPU was not read}. The memory: on Linux /proc/meminfo's
+#          YYYY-MM-DDTHH:MM:SSZ), os, docker (whether Docker answered), load: {five, cpus}, the
+#          5-minute load average and the machine's cores (null when either cannot be read, the
+#          reading still going in), memory: {total, available, team, team_swap, others} in bytes,
+#          cpu: {cpus, seconds (since the snapshot), team, others} in cores busy, or null when the
+#          CPU was not read}. The load: the second number of /proc/loadavg on Linux, and of what
+#          LC_ALL=C sysctl -n vm.loadavg prints on macOS. The cores, here and wherever the
+#          machine's cores size a budget, are nproc --all's, never nproc's, which follows the
+#          cgroup's CPU quota. The memory: on Linux /proc/meminfo's
 #          MemTotal and MemAvailable; on macOS sysctl -n hw.memsize, and vm_stat's free,
 #          inactive, speculative and purgeable pages times its page size. The processes are ps
 #          -A -o pid=,ppid=,rss=,time= with each one's working directory, from /proc/<pid>/cwd
@@ -195,7 +201,21 @@
 #          highest memory seen while one ran, its CPU the daemon's since the first reading that saw
 #          it run. seconds runs from the first reading that saw it to the last. A session list or
 #          Docker that did not answer ends nothing.
-# status   The newest reading: a line with what other programs and the team use, then one per task
+# load     The 5-minute load average over the machine's cores, and whether the cores are full: at
+#          load_per_core or more per core, judged unrounded. It reads the settings, the load now
+#          and the stored readings, takes no reading and no lock, and exits 0 whatever it finds
+#          but malformed settings (1). It prints one line, "load 4.8 on 12 cores over 5 minutes,
+#          0.4 per core; new work waits at 1.5 or more", or full, "the machine's cores are full
+#          since 22:19: load 29.02 on 8 cores over 5 minutes, 3.63 per core, and new work waits at
+#          1.5 or more" (the time in Daniel's zone, left out with none), or, with the load unread,
+#          "the load average could not be read (<reason>), so memory alone decides". With --json
+#          the object {load, cpus, per_core (both at two decimals at most; null when unread),
+#          figure, full (false when unread), since (the time of the earliest reading of the
+#          unbroken run of latest readings that are each full at today's figure, each at most 15
+#          minutes after the one before and the newest at most 15 minutes old; null with none, or
+#          when not full now), error (the reason, else null), says}.
+# status   The newest reading: a line with what other programs and the team use, then "cpu: " and
+#          load's line, then one per task
 #          with its use, its sessions and its stacks, and the gate while it runs a pipeline; then
 #          the quota line, from team-quota status --json (Claude Code's reading of the plan's
 #          limits, the account's): "quota: week <n>% (resets <ddd HH:MM>), 5h <n>%, read <n> min
@@ -209,9 +229,10 @@
 #          "team-capacity/1", machine (null without a name), settings (every key below, and from:
 #          each key's source, "capacity.json" or "default"), stale (true with no reading, or the
 #          newest more than 15 minutes old), reading (the newest, as sample writes it, or null),
-#          reserved: {bytes (the total), sessions_use, spike_allowance, admissions, stacks,
-#          heavy_runs, gates (the bytes of each part, 0 with none), items: [{part, kind, task, name,
-#          estimate_bytes, use_bytes, bytes, and on an item that is an admission or stands for one,
+#          cpu_load (load --json's object, the load read now), reserved: {bytes (the total),
+#          sessions_use, spike_allowance, admissions, stacks, heavy_runs, gates (the bytes of each
+#          part, 0 with none), items: [{part, kind, task, name, estimate_bytes, use_bytes, bytes,
+#          and on an item that is an admission or stands for one,
 #          an admissions item or a stack or heavy run an admission names, admission: its id, null
 #          for one with none}]}, room: {mode, level (the team home's level.jsonl's, manual full with
 #          none), share, budget_bytes (the memory budget, as team-level says it), bytes (the budget
@@ -374,8 +395,9 @@
 #   gate_gib         above 0, default 2.2: a gate run's seed cost, until learned
 #   min_cores        above 0, default 1: the CPU quota's floor
 #   min_gib          above 0, default 2: the slice's MemoryHigh floor
+#   load_per_core    above 0, default 1.5: the load per core at which the cores are full
 # A file that is not one JSON object, a key of the wrong kind and an unknown key are refused by
-# sample, status and costs, naming each (exit 1).
+# sample, load, status and costs, naming each (exit 1).
 #
 # On macOS, which has no cgroups, install and place change nothing and say so once on stderr,
 # check passes with "macOS backend, admission and stow only: no cgroups, so no hard CPU or memory
@@ -384,7 +406,8 @@
 # the any-OS ones, and sample reads each task's use by the working-directory rule alone.
 # Test seams: TEAM_CGROUP_ROOT stands for / where the user manager's cgroup.controllers and /proc
 # are read by place and check, and each unit's cgroup by sample, so the tests run on a tree of
-# their own; sample reads the machine
+# their own; TEAM_LOADAVG names a file read in place of /proc/loadavg and of sysctl's
+# vm.loadavg, in the former's form (macOS's braces are dropped too); sample reads the machine
 # through its own seams: TEAM_MEMINFO names a file read in place of /proc/meminfo, and on macOS
 # of sysctl and vm_stat; TEAM_READING_PROCS a file of the processes read in place of ps and /proc
 # or lsof, one per line, tab-separated: pid, parent pid, its memory in KiB, cumulative CPU
@@ -394,8 +417,8 @@
 # proportional set sizes read in place of /proc/<pid>/smaps_rollup, one "<pid><TAB><KiB>" per
 # line with an optional third column, its proportional swap in KiB (a missing column is 0), a
 # process it does not list counting by its resident memory;
-# TEAM_READING_CPUS the CPU count in place of nproc's; and TEAM_READING_DOCKER_SECONDS the 30
-# seconds team-stack ls is given.
+# TEAM_READING_CPUS the machine's cores in place of nproc --all's (and of nproc's for jobs); and
+# TEAM_READING_DOCKER_SECONDS the 30 seconds team-stack ls is given.
 # An assistant session is refused install and place, the coordinator's acts (assistant_refusal in
 # bin/lib/team.sh, beside command-guard's assistant-acts row); its other subcommands and --help
 # still answer.
@@ -410,7 +433,7 @@ source "$TEAM_LIB/reading.sh"
 # shellcheck source=bin/lib/quota.sh
 source "$TEAM_LIB/quota.sh"
 
-USAGE="usage: team-capacity install | place [--quiet] [<session id>...] | check [--json] [--holding] [--heartbeat enabled|disabled] | sample | status [--json] [--stored] | costs [--json] | admit --kind <kind> [--task T<n>] [--name <stack name>] [--seed-bytes <n>] [--freed <session id>]... [--dry-run] | release <admission id> | plan [--json] [--sessions <file>] | jobs [--verbose]"
+USAGE="usage: team-capacity install | place [--quiet] [<session id>...] | check [--json] [--holding] [--heartbeat enabled|disabled] | sample | load [--json] | status [--json] [--stored] | costs [--json] | admit --kind <kind> [--task T<n>] [--name <stack name>] [--seed-bytes <n>] [--freed <session id>]... [--dry-run] | release <admission id> | plan [--json] [--sessions <file>] | jobs [--verbose]"
 [[ $# -ge 1 ]] || usage_error "$USAGE"
 command=$1
 shift
@@ -437,7 +460,7 @@ case $command in
     [[ $PLACE_SECONDS =~ ^[0-9]+$ ]] ||
       usage_error "TEAM_CAPACITY_PLACE_SECONDS must be a whole number of seconds, not '$PLACE_SECONDS'"
     ;;
-  check | status | costs | plan)
+  check | load | status | costs | plan)
     while [[ $# -gt 0 ]]; do
       case $command:$1 in
         *:--json) json=1 ;;
@@ -999,7 +1022,7 @@ slice_quota() {
 # quota theirs (each a WARN, fixed by team-level apply). The words are those team-level status
 # --json --stored says, made here as team-level makes them (level_state).
 level_problems() {
-  local manager=$1 out state applied quota want
+  local manager=$1 out state applied quota want cpus
   LEVEL_SAYS=''
   if ! GIVEN=$(read_settings 2>"$work/err" && printf '%s' "$GIVEN"); then
     out=$(cat "$work/err")
@@ -1016,10 +1039,14 @@ level_problems() {
     fi
     return 0
   fi
+  if ! cpus=$(machine_cpus); then
+    problem FAIL "the level: $cpus" "fix what it names, then run team-doctor again"
+    return 0
+  fi
   # Two lines: the level's words, and its mode and level.
   if ! state=$(status_program '' "$stacks_seen" '
     level_state($level[0]; $status; $readings | split("\n") | stored_readings | .readings; $cpus)
-    | .says, "\(.mode) \(.level)"' -r --argjson cpus "${TEAM_READING_CPUS:-$(nproc)}" 2>"$work/err"); then
+    | .says, "\(.mode) \(.level)"' -r --argjson cpus "$cpus" 2>"$work/err"); then
     problem FAIL "the level: $(grep -m1 . "$work/err" || echo "could not size the budget")" "fix what it names, then run team-doctor again"
     return 0
   fi
@@ -1288,17 +1315,35 @@ status_program() {
     | $tail" --args ${roles[@]+"${roles[@]}"}
 }
 
+# The load now with its verdict, as the header's load says.
+load_report() {
+  local load
+  read_settings
+  load=$(load_now)
+  # says' time is Daniel's zone (capacity.jq's capacity_clock reads the jq process's TZ).
+  daniel_zone >/dev/null
+  { cat "$READINGS" 2>/dev/null || true; } | TZ=$DANIEL_ZONE DANIEL_ZONE_FALLBACK=${DANIEL_ZONE_FALLBACK:-} \
+    jq -Rnr -L "$TEAM_LIB" --argjson given "$GIVEN" --argjson load "$load" --argjson json "$json" '
+    include "capacity"; include "stack";
+    cpu_load($given | capacity_settings; $load.five // $load.error; $load.cpus; [inputs] | stored_readings | .readings; now)
+    | if $json == 1 then . else .says end'
+}
+
 status() {
+  local load
   read_settings
   ((stored)) || fresh_reading
   read_level_and_admitted || die "$(level_error)"
+  load=$(load_now)
   quota_read "$QUOTA_SECONDS"
   # The texts' times are Daniel's zone (capacity.jq's capacity_clock reads the jq process's TZ).
   daniel_zone >/dev/null
   TZ=$DANIEL_ZONE DANIEL_ZONE_FALLBACK=${DANIEL_ZONE_FALLBACK:-} status_program '' "$stacks_seen" '
-    ($status + {quota: $quota, quota_error: (if $quota_error == "" then null else $quota_error end)}) as $status
+    ($status + {quota: $quota, quota_error: (if $quota_error == "" then null else $quota_error end),
+                cpu_load: cpu_load($status.settings; $load.five // $load.error; $load.cpus;
+                                   $readings | split("\n") | stored_readings | .readings; now)}) as $status
     | if $json == 1 then $status else ($status | capacity_status_text), ($quota | capacity_quota_line($quota_error)) end' \
-    -r --argjson json "$json" --argjson quota "$QUOTA_STATUS" --arg quota_error "$QUOTA_ERROR"
+    -r --argjson json "$json" --argjson quota "$QUOTA_STATUS" --arg quota_error "$QUOTA_ERROR" --argjson load "$load"
 }
 
 # The estimates, team-capacity-costs/1, into $work/costs.json: the roles and, with no argument or
@@ -1491,6 +1536,7 @@ case $command in
   place) place ;;
   release) release ;;
   sample) sample ;;
+  load) load_report ;;
   status | costs | admit | check | plan | jobs)
     work=$(team_mktemp -d)
     if [[ $command == jobs ]]; then jobs_count; else "$command"; fi

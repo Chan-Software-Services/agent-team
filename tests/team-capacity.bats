@@ -98,7 +98,7 @@ placements() {
 
 @test "a malformed command line is a usage error" {
   run_bin -2 team-capacity
-  assert_contains "$output" "usage: team-capacity install | place [--quiet] [<session id>...] | check [--json] [--holding] [--heartbeat enabled|disabled] | sample | status [--json] [--stored] | costs [--json]"
+  assert_contains "$output" "usage: team-capacity install | place [--quiet] [<session id>...] | check [--json] [--holding] [--heartbeat enabled|disabled] | sample | load [--json] | status [--json] [--stored] | costs [--json]"
   run_bin -2 team-capacity nope
   assert_contains "$output" "unknown subcommand 'nope'"
   run_bin -2 team-capacity install now
@@ -1585,7 +1585,7 @@ old_cost() {
   echo '{"full_share": 1.5, "session_gib": 0, "slots": 3}' >"$file"
   for sub in sample status costs; do
     run_bin -1 --separate-stderr team-capacity "$sub"
-    assert_equal "$stderr" "team-capacity: $file: full_share must be a number above 0 and at most 1, not 1.5; session_gib must be a number above 0, not 0; slots is not a setting (they are: full_share, minor_share, reserve_gib, reserve_cores, auto_full_free, auto_none_below, rise_minutes, session_gib, heavy_gib, gate_gib, min_cores, min_gib)"
+    assert_equal "$stderr" "team-capacity: $file: full_share must be a number above 0 and at most 1, not 1.5; session_gib must be a number above 0, not 0; slots is not a setting (they are: full_share, minor_share, reserve_gib, reserve_cores, auto_full_free, auto_none_below, rise_minutes, session_gib, heavy_gib, gate_gib, min_cores, min_gib, load_per_core)"
   done
   echo '[1]' >"$file"
   run_bin -1 --separate-stderr team-capacity status
@@ -1632,6 +1632,7 @@ old_cost() {
   local at
   at=$(jq -r '.at | fromdateiso8601 | strflocaltime("%H:%M")' "$STATE_DIR/readings.jsonl")
   assert_equal "$output" "$(printf '%s\n' "home-pc at $at: other programs use 6.0 GiB of 32.0 GiB; the team 2.0 GiB (0.0 GiB in swap)" \
+    "cpu: load 6 on 12 cores over 5 minutes, 0.5 per core; new work waits at 1.5 or more" \
     "  T7: 1.1 GiB; builder a1b2c3d4 0.5 GiB, stack conventioner-2 0.6 GiB" "  T9: 0.0 GiB" \
     "  gate: running a pipeline, 0.6 GiB" "quota: no reading")"
   run_bin -0 team-capacity status --json
@@ -1668,9 +1669,213 @@ old_cost() {
   printf 'MemTotal:       33554432 kB\n' >"$TEAM_MEMINFO"
   run_bin -0 --separate-stderr team-capacity status
   assert_equal "$stderr" "team-capacity: took no reading of the machine's load: no MemTotal and MemAvailable in $TEAM_MEMINFO"
-  assert_equal "$output" "$(printf '%s\n' "this machine: no reading of the machine's load yet" "quota: no reading")"
+  assert_equal "$output" "$(printf '%s\n' "this machine: no reading of the machine's load yet" \
+    "cpu: load 6 on 12 cores over 5 minutes, 0.5 per core; new work waits at 1.5 or more" "quota: no reading")"
   run_bin -0 team-capacity status --stored --json
   assert_equal "$(jq -c '[.stale, .reading]' <<<"$output")" '[true,null]'
+}
+
+# load_file <line>: the load file read in place of the machine's own (TEAM_LOADAVG), holding <line>.
+load_file() {
+  echo "$1" >"$TEAM_LOADAVG"
+}
+
+# loaded_reading <minutes ago> <5-minute load, or null> [<cores>]: a stored reading of that age
+# whose load is that on <cores> (12), or null; with no load key at all for "none".
+loaded_reading() {
+  mkdir -p "$STATE_DIR"
+  jq -cn --argjson ago "$1" --arg five "$2" --argjson cpus "${3:-12}" '
+    {at: (now - $ago * 60 | floor | todate), memory: {total: 1, others: 0}, cpu: null}
+    + if $five == "none" then {} else {load: (if $five == "null" then null else {five: ($five | tonumber), cpus: $cpus} end)} end' \
+    >>"$STATE_DIR/readings.jsonl"
+}
+
+@test "load: the load file's second number over the machine's cores, said and as JSON, taking no reading and no lock" {
+  load_file '1.00 4.80 9.00 1/200 4242'
+  mkdir -p "$HOME/.local/state/agent-team"
+  local fd
+  exec {fd}>>"$HOME/.local/state/agent-team/capacity.lock"
+  flock -x "$fd"
+  run_bin -0 --separate-stderr team-capacity load
+  assert_equal "$output$stderr" "load 4.8 on 12 cores over 5 minutes, 0.4 per core; new work waits at 1.5 or more"
+  run_bin -0 team-capacity load --json
+  assert_equal "$(jq -c . <<<"$output")" '{"load":4.8,"cpus":12,"per_core":0.4,"figure":1.5,"full":false,"since":null,"error":null,"says":"load 4.8 on 12 cores over 5 minutes, 0.4 per core; new work waits at 1.5 or more"}'
+  [[ ! -e $STATE_DIR/readings.jsonl ]]
+  run_bin -2 team-capacity load now
+  assert_contains "$output" "unexpected argument 'now'"
+}
+
+@test "load: the cores are full at load_per_core per core exactly, not just under it, and capacity.json sets the figure" {
+  load_file '0 18.00 0 1/200 4242'
+  run_bin -0 team-capacity load --json
+  assert_equal "$(jq -c '[.full, .per_core]' <<<"$output")" '[true,1.5]'
+  run_bin -0 team-capacity load
+  assert_equal "$output" "the machine's cores are full: load 18 on 12 cores over 5 minutes, 1.5 per core, and new work waits at 1.5 or more"
+  # Judged unrounded: 1.499 per core is shown as 1.5 and is not full.
+  load_file '0 17.99 0 1/200 4242'
+  run_bin -0 team-capacity load --json
+  assert_equal "$(jq -c '[.full, .per_core]' <<<"$output")" '[false,1.5]'
+  mkdir -p "$HOME/.config/agent-team"
+  echo '{"load_per_core": 0.4}' >"$HOME/.config/agent-team/capacity.json"
+  load_file '0 4.80 0 1/200 4242'
+  run_bin -0 team-capacity load
+  assert_equal "$output" "the machine's cores are full: load 4.8 on 12 cores over 5 minutes, 0.4 per core, and new work waits at 0.4 or more"
+  local bad
+  for bad in 0 -1 '"1.5"'; do
+    echo "{\"load_per_core\": $bad}" >"$HOME/.config/agent-team/capacity.json"
+    run_bin -1 --separate-stderr team-capacity load
+    assert_equal "$stderr" "team-capacity: $HOME/.config/agent-team/capacity.json: load_per_core must be a number above 0, not $bad"
+  done
+}
+
+@test "load: macOS's braces are dropped, from the load file and from sysctl -n vm.loadavg in the C locale" {
+  load_file '{ 1.20 2.40 3.00 }'
+  run_bin -0 team-capacity load
+  assert_equal "$output" "load 2.4 on 12 cores over 5 minutes, 0.2 per core; new work waits at 1.5 or more"
+  as_macos
+  stub_command sysctl
+  stub_script sysctl <<'EOF'
+[[ $* == "-n vm.loadavg" && ${LC_ALL:-} == C ]] || { echo "sysctl stub: unplanned call: $* (LC_ALL=${LC_ALL:-})" >&2; exit 127; }
+echo "{ 1.00 36.00 3.00 }"
+EOF
+  unset TEAM_LOADAVG
+  run_bin -0 --separate-stderr team-capacity load
+  assert_equal "$output$stderr" "the machine's cores are full: load 36 on 12 cores over 5 minutes, 3 per core, and new work waits at 1.5 or more"
+  stub_script sysctl <<'EOF'
+echo "sysctl: unknown oid 'vm.loadavg'" >&2
+exit 1
+EOF
+  run_bin -0 team-capacity load
+  assert_equal "$output" "the load average could not be read (sysctl -n vm.loadavg failed: sysctl: unknown oid 'vm.loadavg'), so memory alone decides"
+}
+
+@test "load: a load file that is missing, empty or words, or cores that cannot be read, are said with the reason" {
+  local line
+  rm "$TEAM_LOADAVG"
+  run_bin -0 team-capacity load
+  assert_equal "$output" "the load average could not be read ($TEAM_LOADAVG cannot be read), so memory alone decides"
+  run_bin -0 team-capacity load --json
+  assert_equal "$(jq -c '[.load, .per_core, .full, .since, .error]' <<<"$output")" \
+    "[null,null,false,null,\"$TEAM_LOADAVG cannot be read\"]"
+  for line in '' 'one two three' '1.00 2.00'; do
+    load_file "$line"
+    run_bin -0 team-capacity load
+    assert_equal "$output" "the load average could not be read ($TEAM_LOADAVG does not hold three load averages), so memory alone decides"
+  done
+  load_file '6.00 6.00 6.00 1/200 4242'
+  unset TEAM_READING_CPUS
+  stub_command nproc
+  stub_script nproc <<'EOF'
+exit 1
+EOF
+  run_bin -0 team-capacity load
+  assert_equal "$output" "the load average could not be read (nproc --all could not count the machine's cores), so memory alone decides"
+}
+
+@test "load: the machine's cores are nproc --all's, never the cgroup's share, in the load, the reading, check and team-level, and jobs keeps nproc" {
+  cp "$BATS_TEST_DIRNAME/fixtures/projects.toml" "$TEAM_HOME/projects.toml"
+  unset TEAM_READING_CPUS
+  stub_command nproc
+  stub_script nproc <<'EOF'
+if [[ $* == --all ]]; then echo 8; else echo 7; fi
+EOF
+  run_bin -0 team-capacity load --json
+  assert_equal "$(jq -c .cpus <<<"$output")" 8
+  run_bin -0 team-capacity sample
+  age_by 120
+  run_bin -0 team-capacity sample
+  assert_equal "$(tail -n 1 "$STATE_DIR/readings.jsonl" | jq -c '[.load.cpus, .cpu.cpus]')" '[8,8]'
+  # With no reading of the CPU, the budget is the share of the machine's cores.
+  jq -c '.cpu = null' "$STATE_DIR/readings.jsonl" >"$STATE_DIR/readings.new"
+  mv "$STATE_DIR/readings.new" "$STATE_DIR/readings.jsonl"
+  run_bin -1 team-capacity check
+  assert_contains "$output" " and 7.2 cores for the team; "
+  run_bin -0 team-level status --stored --json
+  assert_equal "$(jq -c '[.cpus, .budget.cores]' <<<"$output")" '[8,7.2]'
+  rm "$STATE_DIR/readings.jsonl"
+  run_bin -0 team-capacity jobs
+  assert_equal "$output" 7
+}
+
+@test "load: full since the earliest of the latest readings that are each full, at most 15 minutes apart and from now" {
+  load_file '0 24.00 0 1/200 4242'
+  # since <expected minutes ago, or null>
+  since() {
+    local at=null
+    [[ $1 == null ]] || at=$(jq -s ".[$1].at" "$STATE_DIR/readings.jsonl")
+    run_bin -0 team-capacity load --json
+    assert_equal "$(jq -c .since <<<"$output")" "$at"
+  }
+  since null
+  # All full: the oldest. A reading is judged at today's figure and its own cores.
+  loaded_reading 30 24
+  loaded_reading 20 24
+  loaded_reading 5 12 8
+  since 0
+  # One under the figure starts the run again.
+  rm "$STATE_DIR/readings.jsonl"
+  loaded_reading 30 24
+  loaded_reading 20 17
+  loaded_reading 10 24
+  since 2
+  # A gap of 16 minutes breaks it.
+  rm "$STATE_DIR/readings.jsonl"
+  loaded_reading 36 24
+  loaded_reading 20 24
+  loaded_reading 4 24
+  since 2
+  # A newest reading 16 minutes old leaves none.
+  rm "$STATE_DIR/readings.jsonl"
+  loaded_reading 26 24
+  loaded_reading 16 24
+  since null
+  # A reading with no load, or a null one, is not full.
+  rm "$STATE_DIR/readings.jsonl"
+  loaded_reading 20 24
+  loaded_reading 15 none
+  loaded_reading 10 null
+  loaded_reading 5 24
+  since 3
+  # Not full now: no time, whatever the readings say.
+  load_file '0 6.00 0 1/200 4242'
+  run_bin -0 team-capacity load --json
+  assert_equal "$(jq -c .since <<<"$output")" null
+}
+
+@test "load: the time the cores have been full since is Daniel's zone's, and UTC with UTC after it when zone.json is bad" {
+  load_file '0 29.02 0 1/200 4242'
+  loaded_reading 10 24
+  local at
+  at=$(jq -r .at "$STATE_DIR/readings.jsonl")
+  printf '{"zone": "Pacific/Kiritimati"}\n' >"$TEAM_HOME/zone.json"
+  TEAM_READING_CPUS=8 run_bin -0 team-capacity load
+  assert_equal "$output" "the machine's cores are full since $(TZ=Pacific/Kiritimati date -d "$at" +%H:%M): load 29.02 on 8 cores over 5 minutes, 3.63 per core, and new work waits at 1.5 or more"
+  printf 'not json\n' >"$TEAM_HOME/zone.json"
+  TEAM_READING_CPUS=8 run_bin -0 --separate-stderr team-capacity load
+  assert_contains "$output" "cores are full since $(TZ=UTC date -d "$at" +%H:%M) UTC: load 29.02"
+}
+
+@test "sample: each reading keeps the 5-minute load and the machine's cores, or null when it cannot be read, the reading still going in" {
+  cp "$BATS_TEST_DIRNAME/fixtures/projects.toml" "$TEAM_HOME/projects.toml"
+  load_file '1.00 4.80 9.00 1/200 4242'
+  run_bin -0 team-capacity sample
+  assert_equal "$(jq -c .load "$STATE_DIR/readings.jsonl")" '{"five":4.8,"cpus":12}'
+  age_by 120
+  rm "$TEAM_LOADAVG"
+  run_bin -0 --separate-stderr team-capacity sample
+  assert_equal "$output$stderr" ""
+  assert_equal "$(tail -n 1 "$STATE_DIR/readings.jsonl" | jq -c '[has("load"), .load, .memory.total > 0]')" '[true,null,true]'
+}
+
+@test "status carries the load: cpu_load in its JSON, and its cpu line after the first" {
+  cp "$BATS_TEST_DIRNAME/fixtures/projects.toml" "$TEAM_HOME/projects.toml"
+  busy_reading
+  load_file '0 24.00 0 1/200 4242'
+  run_bin -0 team-capacity status --stored
+  assert_equal "${lines[1]}" "cpu: the machine's cores are full: load 24 on 12 cores over 5 minutes, 2 per core, and new work waits at 1.5 or more"
+  assert_contains "${lines[2]}" "  T7: "
+  run_bin -0 team-capacity status --stored --json
+  assert_equal "$(jq -c '.cpu_load | [.load, .cpus, .per_core, .figure, .full, .error]' <<<"$output")" '[24,12,2,1.5,true,null]'
 }
 
 @test "check --holding warns when the newest reading is over 15 minutes old, naming the heartbeat's log or its enable" {

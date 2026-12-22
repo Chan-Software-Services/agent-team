@@ -13,6 +13,14 @@
 #                     of {project, branch, worktree}) and ledger (the ledger, or /dev/null)
 #   READING_HELD      the jq program of the worktrees held, from the ledger as raw lines,
 #                     $worktrees and $home (held_worktrees in capacity.jq)
+#   machine_cpus      prints the machine's cores: TEAM_READING_CPUS, else nproc --all, never plain
+#                     nproc, which follows the cgroup's CPU quota; with no count, the reason,
+#                     returning 1
+#   cpu_load_now      prints the 5-minute load average: the second number of /proc/loadavg on
+#                     Linux, and of what LC_ALL=C sysctl -n vm.loadavg prints on macOS, its braces
+#                     dropped; when it cannot be read, a one-line reason, returning 1
+#   load_now          prints the load as JSON: {five, cpus} (cpu_load_now's and machine_cpus'),
+#                     or {error} with the reason either could not be read
 #   take_reading <dir> <build>
 #                     sets the reading's context (reading_context) and takes the reading into
 #                     <dir>/readings.jsonl (kept to the last 24 hours, a
@@ -28,9 +36,10 @@
 # (/proc/<pid>/smaps_rollup's Pss), so pages the team's processes share count once, else its
 # resident set size, as ps says it; macOS has no PSS. Its swap is its proportional swap
 # (smaps_rollup's SwapPss, read by the same grep), 0 where the line is absent and on macOS.
-# Test seams: TEAM_MEMINFO, TEAM_READING_PROCS (its lines may carry a sixth column, the process's
-# cgroup v2 path, and a seventh, its swap in KiB, a missing one 0), TEAM_READING_PSS (on Linux
-# with no TEAM_READING_PROCS, a file read in place of /proc's PSS and SwapPss, one
+# Test seams: TEAM_LOADAVG (a file read in place of either system's load average, in /proc/loadavg's
+# form), TEAM_MEMINFO, TEAM_READING_PROCS (its lines may carry a sixth column, the process's cgroup
+# v2 path, and a seventh, its swap in KiB, a missing one 0), TEAM_READING_PSS (on Linux with no
+# TEAM_READING_PROCS, a file read in place of /proc's PSS and SwapPss, one
 # "<pid><TAB><KiB>[<TAB><swap KiB>]" per line), TEAM_READING_CPUS and TEAM_READING_DOCKER_SECONDS,
 # as team-capacity --help says.
 # shellcheck shell=bash
@@ -173,11 +182,60 @@ macos_memory() {
   echo "$total $available"
 }
 
+# The machine's cores, as the header's machine_cpus says.
+machine_cpus() {
+  local cpus=${TEAM_READING_CPUS:-}
+  [[ -n $cpus ]] || cpus=$(nproc --all 2>/dev/null) || cpus=''
+  if [[ ! $cpus =~ ^[1-9][0-9]*$ ]]; then
+    echo "nproc --all could not count the machine's cores"
+    return 1
+  fi
+  echo "$cpus"
+}
+
+# The 5-minute load average, as the header's cpu_load_now says.
+cpu_load_now() {
+  local from=${TEAM_LOADAVG:-} text one five fifteen number='^[0-9]+(\.[0-9]+)?$'
+  if [[ -z $from && $(uname -s) == Darwin ]]; then
+    from='sysctl -n vm.loadavg'
+    text=$(LC_ALL=C sysctl -n vm.loadavg 2>&1) || {
+      echo "$from failed: $(grep -m1 . <<<"$text" || echo "no reason given")"
+      return 1
+    }
+  else
+    from=${from:-/proc/loadavg}
+    text=$(cat "$from" 2>/dev/null) || {
+      echo "$from cannot be read"
+      return 1
+    }
+  fi
+  # macOS puts braces around the three.
+  text=${text//[\{\}]/}
+  read -r one five fifteen _ <<<"$text" || true
+  if [[ ! $one =~ $number || ! $five =~ $number || ! $fifteen =~ $number ]]; then
+    echo "$from does not hold three load averages"
+    return 1
+  fi
+  echo "$five"
+}
+
+# The load and the cores it is over, as the header's load_now says.
+load_now() {
+  local five cpus
+  if ! five=$(cpu_load_now); then
+    jq -cn --arg error "$five" '{$error}'
+  elif ! cpus=$(machine_cpus); then
+    jq -cn --arg error "$cpus" '{$error}'
+  else
+    jq -cn --arg five "$five" --argjson cpus "$cpus" '{five: ($five | tonumber + 0), cpus: $cpus}'
+  fi
+}
+
 # Take one reading of the machine's load into <dir>, its line printed by <build>, as the header
 # says: take_reading <dir> <build>
 take_reading() {
   local dir=$1 build=$2 readings=$1/readings.jsonl snapshot=$1/procs.tsv
-  local os meminfo memory total available cpus age=null snapshot_read=/dev/null stacks=null line fresh slots provider primary held_count
+  local os meminfo memory total available cpus load age=null snapshot_read=/dev/null stacks=null line fresh slots provider primary held_count
   local caller_action
   caller_action=$(team_exit_action)
   local -a paths=() resolved=() registered=()
@@ -241,7 +299,8 @@ fi'
     memory=$(macos_memory) || exit 1
     read -r total available <<<"$memory"
   fi
-  cpus=${TEAM_READING_CPUS:-$(nproc)}
+  cpus=$(machine_cpus) || die "$cpus"
+  load=$(load_now)
 
   if [[ -n ${TEAM_READING_PROCS:-} ]]; then
     cp "$TEAM_READING_PROCS" "$work/procs"
@@ -287,10 +346,11 @@ fi'
   team_exit_trap "${caller_action:--}"
 
   jq -nc --arg at "$(date -u -d "@$now" +%FT%TZ)" --argjson total "$total" \
-    --argjson available "$available" --argjson cpus "$cpus" --slurpfile procs "$work/procs.json" \
+    --argjson available "$available" --argjson cpus "$cpus" --argjson load "$load" --slurpfile procs "$work/procs.json" \
     --argjson stacks "$stacks" --argjson age "$age" --rawfile snapshot "$snapshot_read" \
     --arg os "$os" '
-    {at: $at, os: $os, total: $total, available: $available, cpus: $cpus, procs: $procs[0],
+    {at: $at, os: $os, total: $total, available: $available, cpus: $cpus,
+     load: (if $load.error then null else $load end), procs: $procs[0],
      paths: ([$ARGS.positional[] | select(. != "/")] | unique), stacks: $stacks,
      previous: (if $age == null then null
                 else {seconds: $age, procs: ([$snapshot | splits("\n") | split("\t") | select(length >= 2)
