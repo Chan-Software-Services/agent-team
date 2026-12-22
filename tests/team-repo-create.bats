@@ -377,6 +377,8 @@ registered_project() {
   daniel_said "$WORD" "$COORDINATOR" "$ASK"
   run_bin -0 team-repo-create "$REPO" "$CLONE" --public --word "$WORD"
   assert_equal "$(posts)" 2
+  # A new repository holds no rule yet, so the first form reads none.
+  assert_equal "$(gh_calls | grep -c 'rules/branches')" 0
   assert_equal "$(gh_calls | grep -c -- "^api --method POST repos/$REPO/rulesets --input ")" 2
   assert_equal "$(posted_ruleset 0)" "$(fixture_ruleset dev)"
   assert_equal "$(posted_ruleset 1)" "$(fixture_ruleset main)"
@@ -472,7 +474,8 @@ registered_project() {
 @test "--setup-only adds only the base's ruleset where main alone holds an update rule, naming the lowest ruleset" {
   registered_project
   echo '[{"type": "deletion", "ruleset_id": 5}]' >"$STUB_FIXTURES/gh.rules-dev"
-  echo '[{"type": "update", "ruleset_id": 91}, {"type": "update", "ruleset_id": 12}]' \
+  # main's rules come in two pages, an array each, and hold an update rule with no deletion rule.
+  printf '%s\n' '[{"type": "update", "ruleset_id": 91}]' '[{"type": "update", "ruleset_id": 12}]' \
     >"$STUB_FIXTURES/gh.rules-main"
   run_bin -0 team-repo-create --setup-only example-repo --word "$WORD"
   assert_equal "$(posts)" 1

@@ -40,9 +40,10 @@
 # too, and then the only one) and one for refs/heads/main ("always"). It first reads each of those
 # branches' rules (gh api repos/<repo>/rules/branches/<branch>) and adds no ruleset for a branch
 # whose rules already hold an update rule, naming the ruleset that holds it, whatever its name, so
-# a second run adds nothing, nor one for a base whose rules hold a merge_queue rule (the queue and
-# agent-review hold the worker login off a queued base, sops/machine-setup.md, "What holds each
-# base and main"). It exits 1, after the markers, when GitHub refuses a ruleset or does not answer.
+# a second run adds nothing. Nor does it add one for a base whose rules hold a merge_queue rule
+# (the queue and agent-review hold the worker login off a queued base, sops/machine-setup.md, "What
+# holds each base and main"). It exits 1, after the markers, when GitHub refuses a ruleset or does
+# not answer.
 # Once it adds main's ruleset, it says that a release App that advances main must be added to that
 # ruleset's bypass list. It makes no other commit in the project's repository, and when the
 # .gitignore has both lines it makes none there.
@@ -203,8 +204,8 @@ ruleset_body() {
 # Add $base's ruleset, then main's when the base is not main, to $repo where GitHub can restrict
 # them (github_restricts), and say what it did, or why it did nothing, on stdout. With --setup-only
 # it adds none for a branch whose rules hold an update rule already, nor for a queued base.
-# Succeeds then; fails when a call to GitHub fails, with the first line of GitHub's answer in
-# ruleset_error and what it could not add in ruleset_what.
+# It succeeds unless a call to GitHub fails; then ruleset_error holds the first line of GitHub's
+# answer and ruleset_what what it could not add.
 ruleset_what='the rulesets' ruleset_error=''
 add_rulesets() {
   local facts rules held branch mode branches=("$base") wanted=()
