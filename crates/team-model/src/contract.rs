@@ -1193,7 +1193,7 @@ const KINDS: &[KindSpec] = &[
         push: false,
         retired: None,
         about: Some(
-            "a PR's own check, listed in its body before the merge word, run by team-merge in a fresh detached worktree of head on the word that merges that head: exit its exit code, 124 a timeout; its log is in the machine's ${XDG_CACHE_HOME:-~/.cache}/agent-team/pre-merge/, never in the records",
+            "a PR's own check, listed in its body before the merge word, run by team-merge in a fresh detached worktree of head on the word that merges that head: exit its exit code, 124 a timeout that TERM ended; its log is in the machine's ${XDG_CACHE_HOME:-~/.cache}/agent-team/pre-merge/, never in the records",
         ),
         required: &[
             ("url", FieldType::String),
