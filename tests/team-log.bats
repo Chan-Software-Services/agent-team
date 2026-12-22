@@ -572,7 +572,7 @@ LINES
   message=$(soon)
   list_everything
   run_bin -0 team-log T14 merge-approved url=https://github.com/Chan-Software-Services/agent-team/pull/5 message="$message" head=1234567
-  assert_equal "$(logged_after 2 | jq -c 'del(.act_key)')" "$(
+  assert_equal "$(logged_after 2 | jq -c 'select(.event != "inbox-posted") | del(.act_key)')" "$(
     cat <<LINES
 {"task":"T14","event":"ticket-done","ticket":"12","commits":["1234567"]}
 {"task":"T14","event":"pr","url":"https://github.com/Chan-Software-Services/agent-team/pull/5","head":"1234567","note":"true"}
@@ -664,7 +664,7 @@ $TEAM_HOME/ledger.jsonl: 3 of 7 lines break the ledger contract"
     assert_equal "$(tail -n 1 "$TEAM_HOME/ledger.jsonl" | jq -r '.event + " " + .note')" "$kind why $kind"
   done < <(jq -r '.kinds | to_entries[] | select(([.value.writer] | flatten | index("team-log")) or (.key | IN("merge-approved", "merge-default-restored", "merge-delegated", "retro-schedule", "architecture-schedule"))) | select(.value.retired | not) | .key' "$CONTRACT")
   assert_equal "$count" "29"
-  check_without_lists
+  check_passes_unchained
 }
 
 @test "a malformed task id is a usage error with nothing appended" {
@@ -941,7 +941,7 @@ LINES
   list_everything
   run_bin -0 team-log T14 merge-approved url=$five message="$(soon)" head=A1B2C3D4E5F60718293A4B5C6D7E8F9012345678
   run_bin -0 team-log T14 merge-approved url=$five/ message="$(soon)" head=0123456789abcdef0123456789abcdef01234567
-  check_without_lists
+  check_passes_unchained
 }
 
 @test "merge-approved may name a fix head a review logged after the PR's first pr event, with no pr event of its own" {
@@ -952,7 +952,7 @@ LINES
   run_bin -0 team-log T14 pr url=$five head=a1b2c3d
   run_bin -0 team-log T14 review verdict=findings head=a1b2c3d
   run_bin -0 team-log T14 review verdict=pass head=$fix
-  list_everything
+  listed 20 "1 $five b2c3d4e"
   run_bin -0 team-log T14 merge-approved url=$five message="$(soon)" head=$fix
   run_bin -1 team-log T14 merge-approved url=$five message="$(soon)" head=c3d4e5f
   assert_contains "$output" "team-log: no logged head of $five begins with c3d4e5f"
@@ -1029,7 +1029,7 @@ NEW_FIVE=https://github.com/Chan-Software-Services/agent-team/pull/5
   run_bin -0 team-log T14 pr url=https://github.com/owner/proj/pull/5 head=$head
   assert_equal "$(tail -n 2 "$TEAM_HOME/ledger.jsonl" | jq -r .url)" \
     "https://github.com/chanjdaniel/agent-teamx/pull/5"$'\n'"https://github.com/owner/proj/pull/5"
-  check_without_lists
+  check_passes_unchained
 }
 
 @test "merge-approved under either owner holds on a PR the ledger logged under the other, at a head its pr event logged" {
@@ -2217,6 +2217,7 @@ origin_subject() {
       (select($k == "paused") | "cause=limit"), (select($k == "held") | "message=\($soon)"),
       (select($k == "resumed") | "all=true"),
       (.kinds[$k].one_of // [] | .[] | "\(.[0])=x y")' "$CONTRACT")
+    [[ $kind != merge-approved ]] || list_everything
     tip=$(git -C "${team_origin:?}" rev-parse dev)
     run_bin -0 --separate-stderr team-log T14 "$kind" "${args[@]}"
     assert_equal "$output" ""
@@ -2481,13 +2482,14 @@ T14_state() {
   opened_task T14
   local five=https://github.com/owner/proj/pull/5 bad
   run_bin -0 team-log T14 pr url=$five head=a1b2c3d4e5f60718293a4b5c6d7e8f9012345678
+  listed 20 "12 $five a1b2c3d"
   for bad in 0 1000 -1 x 1.5 01; do
     run_bin -1 team-log T14 merge-approved url=$five message="$(soon)" head=a1b2c3d4e5f60718293a4b5c6d7e8f9012345678 item=$bad
     assert_contains "$output" "item $bad is not a whole number from 1 to 999"
   done
   run_bin -0 team-log T14 merge-approved url=$five message="$(soon)" head=a1b2c3d4e5f60718293a4b5c6d7e8f9012345678 item=12
   assert_equal "$(tail -n 1 "$TEAM_HOME/ledger.jsonl" | jq -c '[.item, (.item | type)]')" '[12,"number"]'
-  run_bin -0 team-log --check
+  check_passes_unchained
 }
 
 @test "merge-approved's head takes 7 to 40 hex characters and logs the full sha of the one logged head of the PR that begins with them" {
@@ -2496,6 +2498,8 @@ T14_state() {
   run_bin -0 team-log T14 pr url=$five head=$one
   run_bin -0 team-log T14 review verdict=pass head=$two
   run_bin -0 team-log T14 review verdict=findings head=0123456789abcdef0123456789abcdef01234567
+  # one and two share their first 7 characters, the head a list's line shows.
+  listed 20 "1 $five a1b2c3d" "2 $five 0123456"
   run_bin -0 team-log T14 merge-approved url=$five message="$(soon)" head=a1b2c3d4
   assert_equal "$(tail -n 1 "$TEAM_HOME/ledger.jsonl" | jq -r .head)" "$one"
   run_bin -0 team-log T14 merge-approved url=$five message="$(soon)" head=0123456
@@ -2508,18 +2512,20 @@ T14_state() {
   run_bin -1 team-log T14 merge-approved url=$five message="$(soon)" head=ffffffff
   assert_equal "$output" "team-log: no logged head of $five begins with ffffffff"
   run_bin -1 team-log T14 merge-approved url=$five message="$(soon)" head=a1b2c3
-  run_bin -0 team-log --check
+  check_passes_unchained
 }
 
 # A list the inbox posted <minutes> minutes ago in #coordinator, its first message a Discord id of
 # that time (the time the list rule reads), showing each item given, "<number> <url> <head7>": a
 # merge item of that PR, its line naming the head, under that number: listed <minutes> <item>...
 listed() {
-  local minutes=$1 id items=() item
+  local minutes=$1 id items=() item number url head7
   shift
   id=$(((($(date -u +%s) - minutes * 60 - 1420070400) * 1000) << 22))
   for item in "$@"; do
-    read -r number url head7 <<<"$item"
+    # The number is the first word and the head the last, so the url between them may hold a space.
+    number=${item%% *} head7=${item##* } url=${item#* }
+    url=${url% *}
     items+=("$(jq -cn --argjson n "$number" --arg url "$url" --arg head "$head7" \
       '{number: $n, item: "request/pr/\($url)", line: "T14 The tooling: ready to merge at \($head) \($url)"}')")
   done
@@ -2594,23 +2600,14 @@ listed() {
   run_bin -0 team-log T14 merge-approved url=$five message="$(soon)" head=$one item=1
 }
 
-# One list posted 20 minutes ago in #coordinator that shows every PR the ledger's pr and review
-# events log at each of its heads, so a word of Daniel's in #coordinator is held to a list that
-# shows the head it names: list_everything
+# One list posted 20 minutes ago in #coordinator that shows every PR the ledger's pr events log, at
+# each head they log, so a word of Daniel's in #coordinator is held to a list that shows the head it
+# names; a head only a review logged is shown by the test that logs it, with listed: list_everything
 list_everything() {
   local item items=()
   while read -r item; do
     items+=("$item")
   done < <(jq -rsc '[.[] | select(.event == "pr" and (.url | type) == "string") | {url, head: (.head | .[0:7])}] | unique | to_entries[]
     | "\(.key + 1) \(.value.url) \(.value.head)"' "$TEAM_HOME/ledger.jsonl")
-  # A review's head is shown under its PR when it names one of the PR's earlier heads' prefix: the
-  # reviews of other heads are added by the test that logs them.
   listed 20 "${items[@]}"
-}
-
-# team-log --check over the ledger without the lists a test wrote by hand (listed), which teamd
-# alone writes and whose lines carry no chain: check_without_lists
-check_without_lists() {
-  jq -c 'select(.event != "inbox-posted")' "$TEAM_HOME/ledger.jsonl" >"$BATS_TEST_TMPDIR/ledger-no-lists.jsonl"
-  run_bin -0 team-log --check "$BATS_TEST_TMPDIR/ledger-no-lists.jsonl"
 }
