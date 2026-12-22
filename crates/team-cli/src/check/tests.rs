@@ -92,7 +92,7 @@ fn a_bats_test_is_found_by_its_name_in_either_quote() {
 }
 
 #[test]
-fn a_file_of_no_known_form_defines_no_symbol_and_a_text_reads_only_a_file_there() {
+fn the_bash_form_reads_a_shell_script_alone_and_a_text_reads_only_a_file_there() {
     let (_dir, tree) = checkout(&[
         ("docs/a.md", "run_it() {\n"),
         ("bin/notes", "run_it() {\n"),

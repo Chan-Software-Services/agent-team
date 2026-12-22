@@ -185,8 +185,8 @@ fn read_toolkit(
                 )),
             },
             ["agents", folders @ .., file] if let Some(stem) = file.strip_suffix(".md") => {
-                match text() {
-                    Some(text) => {
+                match text().ok_or_else(|| "it cannot be read".to_owned()) {
+                    Ok(text) => {
                         let (listed, line) =
                             front_matter_name(&text).unwrap_or_else(|_| (stem.to_owned(), 1));
                         let mut segments = folders.to_vec();
@@ -198,10 +198,10 @@ fn read_toolkit(
                             line,
                         });
                     }
-                    None => found.push(problem(
+                    Err(why) => found.push(problem(
                         path,
                         1,
-                        format!("an agent of toolkit {name} does not read: it cannot be read"),
+                        format!("an agent of toolkit {name} does not read: {why}"),
                     )),
                 }
             }
