@@ -89,7 +89,7 @@ gate_guarded() {
 # fake. Sets gate_shell, gate_login_ok (0 when it gave no marker within 30 s) and gate_login_path:
 # gate_login
 gate_login() {
-  local out='' line flags=(-l -c) detach=()
+  local line flags=(-l -c)
   gate_shell=${SHELL:-}
   if [[ -z $gate_shell ]]; then
     case $(uname) in
@@ -100,12 +100,20 @@ gate_login() {
   fi
   case ${gate_shell##*/} in bash | zsh) flags=(-l -i -c) ;; esac
   gate_login_ok=0 gate_login_path='' gate_seconds=${TEAM_DOCTOR_LOGIN_SECONDS:-30}
-  # setsid, where there is one, so an interactive shell finds no terminal to wait on.
-  ! command -v setsid >/dev/null || detach=(setsid)
-  out=$(bounded "$gate_seconds" "${detach[@]}" "$gate_shell" "${flags[@]}" 'printf "\nAGENT_TEAM_PATH=%s\n" "$PATH"' </dev/null 2>/dev/null) || true
+  # A session of its own, so an interactive shell finds no terminal to wait on; the whole process
+  # group killed at the bound, since that shell ignores SIGTERM; and the output to a file, so what
+  # the rc file leaves running holds nothing up. python3, since macOS has no setsid.
+  python3 -I -c 'import os, signal, subprocess, sys
+shell = subprocess.Popen(sys.argv[2:], start_new_session=True)
+try:
+    shell.wait(float(sys.argv[1]))
+finally:
+    if shell.returncode is None:
+        os.killpg(shell.pid, signal.SIGKILL)' "$gate_seconds" "$gate_shell" "${flags[@]}" \
+    'printf "\nAGENT_TEAM_PATH=%s\n" "$PATH"' </dev/null >"$scratch/login" 2>/dev/null || true
   while IFS= read -r line; do
     [[ $line != AGENT_TEAM_PATH=* ]] || gate_login_ok=1 gate_login_path=${line#AGENT_TEAM_PATH=}
-  done <<<"$out"
+  done <"$scratch/login"
 }
 
 # The PATH the running daemon logged at its start: the last line of its log with the message
@@ -141,7 +149,7 @@ gate_version() {
 # warns, so an unanswering login shell hides no shadow the daemon's log shows: gate_agent_path
 # <agent>
 gate_agent_path() {
-  local agent=$1 checked login_found daemon_found why fix dir restart
+  local agent=$1 checked login_found daemon_found why takes fix dir search restart
   checked=$(command -v "$agent" 2>/dev/null) || return 1
   restart="Daniel or the coordinator runs no-mistakes daemon restart (never --force) once no gate runs"
   gate_login
@@ -149,19 +157,24 @@ gate_agent_path() {
   login_found=$( (PATH=$gate_login_path; type -P "$agent") 2>/dev/null || true)
   daemon_found=$( (PATH=$gate_daemon_path; type -P "$agent") 2>/dev/null || true)
   if ((gate_login_ok)) && [[ -z $login_found || ! $login_found -ef $checked ]]; then
+    takes="takes that PATH when it starts"
     if [[ -n $login_found ]]; then
       why="finds $(tilde "$login_found") ($(gate_version "$login_found")) before the $agent the tool $agent line checked, $(tilde "$checked")"
       dir=$(tilde "${login_found%/*}")
-      fix="Daniel takes $dir off PATH: removes the line of their shell's rc file that puts it there (grep -n '$dir' ~/.bashrc or ~/.zshrc"
+      # The rc file may name a directory under HOME by its absolute path, $HOME or ~, so the
+      # search is for the part after HOME.
+      search=${login_found%/*}
+      fix="Daniel takes $dir off PATH: removes the line of their shell's rc file that puts it there (grep -nsF '${search#"$HOME"/}' ~/.bashrc ~/.zshrc"
       [[ $agent != opencode ]] || fix+="; OpenCode's own curl installer writes one under \"# opencode\""
       fix+=")"
       [[ $agent != opencode ]] || fix+=" and, for OpenCode's curl install, the directory ~/.opencode/bin"
       fix+="; then no-mistakes daemon restart (never --force) once no gate runs"
     else
       why="finds no $agent, not the $agent the tool $agent line checked, $(tilde "$checked")"
+      takes+=", with the well-known directories it lacks, such as ~/.local/bin, that no-mistakes adds"
       fix="Daniel puts $(tilde "${checked%/*}") on the PATH their shell's rc file sets; then no-mistakes daemon restart (never --force) once no gate runs"
     fi
-    report gate-agent FAIL "config.yaml runs the gate on $agent, but a login shell's PATH (${gate_shell##*/} -l) $why; the gate's daemon takes that PATH when it starts" "$fix"
+    report gate-agent FAIL "config.yaml runs the gate on $agent, but a login shell's PATH (${gate_shell##*/} -l) $why; the gate's daemon $takes" "$fix"
   elif ((gate_daemon_ok)) && [[ -z $daemon_found || ! $daemon_found -ef $checked ]]; then
     if [[ -n $daemon_found ]]; then
       why="finds $(tilde "$daemon_found") ($(gate_version "$daemon_found")) before $(tilde "$checked")"

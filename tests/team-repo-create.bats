@@ -393,10 +393,22 @@ registered_project() {
   assert_equal "$(posts)" 1
   assert_equal "$(posted_ruleset)" "$(fixture_ruleset)"
   assert_contains "$output" "added the ruleset worker cannot update base to $REPO"
+  assert_contains "$output" "where a release App advances main, add that App to the ruleset's bypass list, or its releases stop"
+  jq .rules "$REPO_ROOT/tests/fixtures/worker-cannot-update-base-ruleset.json" >"$STUB_FIXTURES/gh.rules"
   daniel_said $((WORD + 1)) "$COORDINATOR" "Set up example-repo."
   run_bin -0 team-repo-create --setup-only example-repo --word $((WORD + 1))
   assert_equal "$(posts)" 1
-  assert_contains "$output" "$REPO: has the ruleset worker cannot update base already"
+  assert_equal "$(grep 'ruleset' <<<"$output")" "$REPO: has the ruleset worker cannot update base already"
+  # One of that name that does not hold the branches, disabled or short of a rule, is left as it
+  # is and said to be.
+  local rules word=$((WORD + 2))
+  for rules in '[]' '[{"type": "update"}]' '[{"type": "deletion"}]'; do
+    echo "$rules" >"$STUB_FIXTURES/gh.rules"
+    daniel_said "$word" "$COORDINATOR" "Set up example-repo."
+    run_bin -0 team-repo-create --setup-only example-repo --word $((word++))
+    assert_contains "$output" "$REPO: has the ruleset worker cannot update base already, but GitHub applies no deletion and update rules to dev and main, which the doctor's worker login line asks for; it is left as it is"
+  done
+  assert_equal "$(posts)" 1
 }
 
 @test "--setup-only on a base of main names that branch alone in the ruleset" {

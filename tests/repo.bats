@@ -501,11 +501,16 @@ unscanned_posts() {
   # A queue mutation that takes text is named too.
   sed 's/expectedHeadOid: \$head}/expectedHeadOid: $head, commitHeadline: $text}/' "$REPO_ROOT/bin/team-land" >"$root/bin/team-land"
   sed 's/mutation(\$pr: ID!) {/mutation($pr: ID!, $text: String!) {/' "$REPO_ROOT/bin/lib/team.sh" >"$root/bin/lib/team.sh"
-  # A POST of the ruleset from another body, or a second post, is named too.
+  # A POST of the ruleset from another body is named too.
   sed -i 's|--input "\$scratch/ruleset.json"|--input "$scratch/reply"|' "$root/bin/team-repo-create"
   run unscanned_posts "$root"
   assert_equal "$(cut -d: -f1 <<<"$output" | sort | paste -sd' ')" \
     "bin/lib/team.sh bin/team-land bin/team-merge bin/team-repo-create bin/team-review-check bin/team-review-comment bin/team-review-status"
+  # A second post on a line of its own, beside the ruleset's, is named too.
+  sed -i -e 's|--input "\$scratch/reply"|--input "$scratch/ruleset.json"|' \
+    -e '$a gh api --method POST "repos/$repo/issues" -f title="$project" >/dev/null' "$root/bin/team-repo-create"
+  run unscanned_posts "$root"
+  assert_contains "$output" "bin/team-repo-create:"
 }
 
 @test "every deny rule of the probed roles' settings belongs to exactly one family of the refusal probe" {

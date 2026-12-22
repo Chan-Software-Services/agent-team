@@ -374,10 +374,10 @@ EOF
   # the worker login, which is not the Repository admin role, bypasses it never.
   for ref in $(jq -r '.conditions.ref_name.include[]' "$REPO_ROOT/tests/fixtures/worker-cannot-update-base-ruleset.json"); do
     branch=${ref#refs/heads/}
-    jq '[.rules[] | . + {ruleset_id: 29810309}]' "$REPO_ROOT/tests/fixtures/worker-cannot-update-base-ruleset.json" \
+    jq '[.rules[] | . + {ruleset_id: 4100001}]' "$REPO_ROOT/tests/fixtures/worker-cannot-update-base-ruleset.json" \
       >"$dir/$branch.rules"
   done
-  echo never >"$dir/29810309.bypass"
+  echo never >"$dir/4100001.bypass"
   run_bin -0 team-doctor
   assert_equal "$(line_of 'worker login' | cut -d: -f1)" "PASS worker login"
 }

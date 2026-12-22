@@ -498,11 +498,11 @@ curl_opencode() {
   curl_opencode "$dir"
   login_path "$dir:$PATH"
   run_bin -1 team-doctor
-  assert_equal "$(line_of gate-agent)" "FAIL gate-agent: config.yaml runs the gate on opencode, but a login shell's PATH ($shell -l) finds ~/.opencode/bin/opencode (1.18.30) before the opencode the tool opencode line checked, $checked; the gate's daemon takes that PATH when it starts; fix: Daniel takes ~/.opencode/bin off PATH: removes the line of their shell's rc file that puts it there (grep -n '~/.opencode/bin' ~/.bashrc or ~/.zshrc; OpenCode's own curl installer writes one under \"# opencode\") and, for OpenCode's curl install, the directory ~/.opencode/bin; then no-mistakes daemon restart (never --force) once no gate runs"
+  assert_equal "$(line_of gate-agent)" "FAIL gate-agent: config.yaml runs the gate on opencode, but a login shell's PATH ($shell -l) finds ~/.opencode/bin/opencode (1.18.30) before the opencode the tool opencode line checked, $checked; the gate's daemon takes that PATH when it starts; fix: Daniel takes ~/.opencode/bin off PATH: removes the line of their shell's rc file that puts it there (grep -nsF '.opencode/bin' ~/.bashrc ~/.zshrc; OpenCode's own curl installer writes one under \"# opencode\") and, for OpenCode's curl install, the directory ~/.opencode/bin; then no-mistakes daemon restart (never --force) once no gate runs"
   # A login shell that finds no opencode at all.
   login_path "/usr/bin:/bin"
   run_bin -1 team-doctor
-  assert_contains "$(line_of gate-agent)" "FAIL gate-agent: config.yaml runs the gate on opencode, but a login shell's PATH ($shell -l) finds no opencode, not the opencode the tool opencode line checked, $checked;"
+  assert_contains "$(line_of gate-agent)" "FAIL gate-agent: config.yaml runs the gate on opencode, but a login shell's PATH ($shell -l) finds no opencode, not the opencode the tool opencode line checked, $checked; the gate's daemon takes that PATH when it starts, with the well-known directories it lacks, such as ~/.local/bin, that no-mistakes adds; fix: "
   # The login shell right, the running daemon's logged PATH still finding the shadow.
   rm "$STUB_FIXTURES/login-path"
   daemon_path "$dir:$PATH"
@@ -573,6 +573,66 @@ curl_opencode() {
   assert_contains "$(line_of gate-agent)" "but the gate's daemon started with a PATH that finds ${spaced/#"$HOME"/\~}/opencode (1.18.30) before"
 }
 
+# Daniel's login shell for real: the machine's bash, run interactive, reading the sandbox's
+# .bash_profile, which sets the test's PATH and then runs <lines>: real_login_shell <lines>
+real_login_shell() {
+  mkdir -p "$BATS_TEST_TMPDIR/real-shell"
+  ln -sf "$(command -v bash)" "$BATS_TEST_TMPDIR/real-shell/bash"
+  export SHELL=$BATS_TEST_TMPDIR/real-shell/bash
+  printf 'export PATH=%q\n%s\n' "$PATH" "$1" >"$HOME/.bash_profile"
+}
+
+@test "on an opencode gate the gate-agent line ends a real login shell at its bound, and waits on nothing the rc file left running" {
+  only_checks 170-gate-agent.sh
+  tools_at arch
+  local setsid late=$BATS_TEST_TMPDIR/late job=$BATS_TEST_TMPDIR/job leader=$BATS_TEST_TMPDIR/leader start
+  for setsid in there gone; do
+    [[ $setsid == there ]] || without_command setsid
+    rm -f "$leader"
+    # An rc file that hangs: the shell, which ignores SIGTERM, is killed with what it started.
+    real_login_shell "(sleep 3; : >'$late') &
+sleep 60"
+    start=$SECONDS
+    TEAM_DOCTOR_LOGIN_SECONDS=1 run -0 timeout -k 2 25 "$CODE_CHECKOUT/bin/team-doctor"
+    ((SECONDS - start < 20))
+    assert_contains "$(line_of gate-agent)" "did not answer within 1 s,"
+    sleep 3
+    [[ ! -e $late ]]
+    # One that leaves a job holding the shell's output, and goes on: the shell has answered. The
+    # shell leads a session of its own, so it has no controlling terminal.
+    real_login_shell "sleep 60 &
+echo \$! >'$job'
+python3 -c 'import os, sys; sys.exit(os.getsid(0) != os.getppid())' && : >'$leader'"
+    start=$SECONDS
+    TEAM_DOCTOR_LOGIN_SECONDS=10 run -0 timeout -k 2 40 "$CODE_CHECKOUT/bin/team-doctor"
+    ((SECONDS - start < 30))
+    assert_contains "$(line_of gate-agent)" "PASS gate-agent: "
+    [[ -e $leader ]]
+    kill "$(<"$job")"
+  done
+}
+
+# The grep the gate-agent FAIL's fix gives, as printed: fix_grep
+fix_grep() {
+  [[ $(line_of gate-agent) =~ \((grep\ [^\;\)]*) ]] && printf '%s\n' "${BASH_REMATCH[1]}"
+}
+
+@test "the grep the gate-agent fix gives finds the rc file's line, however it names the home directory" {
+  only_checks 170-gate-agent.sh
+  tools_at arch
+  local dir=$HOME/.opencode/bin search line
+  curl_opencode "$dir"
+  login_path "$dir:$PATH"
+  run_bin -1 team-doctor
+  search=$(fix_grep)
+  # OpenCode's curl installer writes the absolute directory; a hand-written line may not.
+  for line in "export PATH=$dir:\$PATH" 'export PATH=$HOME/.opencode/bin:$PATH' 'export PATH=~/.opencode/bin:$PATH'; do
+    printf '%s\n' '# opencode' "$line" >"$HOME/.bashrc"
+    run bash -c "$search"
+    assert_contains "$output" "$line"
+  done
+}
+
 @test "on a Claude gate the gate-agent line fails while a login shell's PATH or the daemon's finds another claude, before it reads the flags" {
   only_checks 170-gate-agent.sh
   tools_at arch
@@ -586,7 +646,7 @@ curl_opencode() {
   assert_contains "$(line_of gate-agent)" "FAIL gate-agent: ~/.no-mistakes/config.yaml runs the gate on claude, but its agent_args_override.claude lacks"
   login_path "$shadow:$PATH"
   run_bin -1 team-doctor
-  assert_equal "$(line_of gate-agent)" "FAIL gate-agent: config.yaml runs the gate on claude, but a login shell's PATH ($shell -l) finds ${shadow/#"$HOME"/\~}/claude (2.0.1 (Claude Code)) before the claude the tool claude line checked, ${checked/#"$HOME"/\~}; the gate's daemon takes that PATH when it starts; fix: Daniel takes ${shadow/#"$HOME"/\~} off PATH: removes the line of their shell's rc file that puts it there (grep -n '${shadow/#"$HOME"/\~}' ~/.bashrc or ~/.zshrc); then no-mistakes daemon restart (never --force) once no gate runs"
+  assert_equal "$(line_of gate-agent)" "FAIL gate-agent: config.yaml runs the gate on claude, but a login shell's PATH ($shell -l) finds ${shadow/#"$HOME"/\~}/claude (2.0.1 (Claude Code)) before the claude the tool claude line checked, ${checked/#"$HOME"/\~}; the gate's daemon takes that PATH when it starts; fix: Daniel takes ${shadow/#"$HOME"/\~} off PATH: removes the line of their shell's rc file that puts it there (grep -nsF '${shadow#"$HOME"/}' ~/.bashrc ~/.zshrc); then no-mistakes daemon restart (never --force) once no gate runs"
   rm "$STUB_FIXTURES/login-path"
   daemon_path "$shadow:$PATH"
   run_bin -1 team-doctor

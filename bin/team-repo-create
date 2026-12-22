@@ -33,10 +33,13 @@
 # .gitignore of the project's base branch only the set-up lines it lacks, in the set-up commit,
 # pushed with no force, writes the markers file when the team home lacks it, and adds the ruleset
 # above, naming refs/heads/<base> and refs/heads/main (the one when the base is main), to a
-# repository GitHub can restrict that has none of that name: it leaves one already there, adds none
-# while <base>'s rules hold a merge_queue rule (the queue and agent-review hold the worker login off
-# a queued base, sops/machine-setup.md, "What holds each base and main"), and exits 1, after the
-# markers, when GitHub refuses it. It makes no other commit in the project's repository, and when
+# repository GitHub can restrict that has none of that name: it leaves one already there, saying so
+# when GitHub applies no deletion rule or no update rule to one of the two (a queued base aside),
+# adds none while <base>'s rules hold a merge_queue rule (the queue and agent-review hold the worker
+# login off a queued base, sops/machine-setup.md, "What holds each base and main"), and exits 1,
+# after the markers, when GitHub refuses it or does not answer. An added ruleset bypasses the
+# Repository admin role alone, so it says that a release App that advances main must be added to
+# the bypass list. It makes no other commit in the project's repository, and when
 # the .gitignore has both lines it makes none there.
 # Each form runs only when every one of these holds, and otherwise refuses before any call to
 # GitHub but the check of <owner/name> itself:
@@ -191,13 +194,30 @@ ruleset_body() {
     bypass_actors: [{actor_id: 5, actor_type: "RepositoryRole", bypass_mode: "always"}]}'
 }
 
+# Set open to those of $base and main that GitHub applies no deletion rule or no update rule to,
+# joined by "and", leaving out a queued base, which takes no update rule. Fails, with
+# ruleset_error, when GitHub does not answer: open_branches
+open_branches() {
+  local branch rules branches=("$base") missing=()
+  [[ $base == main ]] || branches+=(main)
+  for branch in "${branches[@]}"; do
+    if ! rules=$(gh api "repos/$repo/rules/branches/$branch" --paginate 2>"$scratch/ruleset"); then
+      ruleset_error=$(ruleset_reason)
+      return 1
+    fi
+    ! github_queued "$rules" || continue
+    jq -s -e 'add // [] | map(.type) | contains(["deletion", "update"])' <<<"$rules" >/dev/null || missing+=("$branch")
+  done
+  open=${missing[*]} open=${open// / and }
+}
+
 # Add the ruleset to $repo's $base and main where GitHub can restrict them (github_restricts), and
 # say what it did, or why it did nothing, on stdout. Succeeds then; fails, the first line of GitHub's
 # answer in ruleset_error, when a call to GitHub fails. With --setup-only it leaves a ruleset of that
 # name already there and adds none to a base whose rules hold a merge queue.
 ruleset_error=''
 add_ruleset() {
-  local facts answer
+  local facts answer open
   ruleset_reason() { grep -m 1 . "$scratch/ruleset" || echo "gh exited with no reason"; }
   if ! facts=$(gh api "repos/$repo" 2>"$scratch/ruleset"); then
     ruleset_error=$(ruleset_reason)
@@ -213,7 +233,12 @@ add_ruleset() {
       return 1
     fi
     if jq -s -e --arg name "$RULESET_NAME" 'add // [] | any(.[]; .name == $name)' <<<"$answer" >/dev/null; then
-      echo "$repo: has the ruleset $RULESET_NAME already"
+      open_branches || return 1
+      if [[ -z $open ]]; then
+        echo "$repo: has the ruleset $RULESET_NAME already"
+      else
+        echo "$repo: has the ruleset $RULESET_NAME already, but GitHub applies no deletion and update rules to $open, which the doctor's worker login line asks for; it is left as it is, so correct it in the repository's ruleset settings"
+      fi
       return 0
     fi
     if ! answer=$(gh api "repos/$repo/rules/branches/$base" --paginate 2>"$scratch/ruleset"); then
@@ -231,6 +256,8 @@ add_ruleset() {
     return 1
   fi
   echo "added the ruleset $RULESET_NAME to $repo, holding the worker login off $(jq -r '.conditions.ref_name.include | map(sub("^refs/heads/"; "")) | join(" and ")' "$scratch/ruleset.json")"
+  [[ -z $setup_only ]] ||
+    echo "where a release App advances main, add that App to the ruleset's bypass list, or its releases stop"
 }
 
 if [[ -n $setup_only ]]; then
