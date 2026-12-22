@@ -148,7 +148,7 @@ lock_has_its_shape() {
   assert_contains "$(line_of 'team home push')" "WARN team home push: the worker login is off, "
   local expected
   expected=$(printf '%s\n' os; lock_tools arch | cut -f1 | sed 's/^/tool /'
-    printf '%s\n' docker 'docker veth' chrome servers machine 'team home' 'moved origins' 'moved origin conventioner' 'moved origin site' 'team home fetch' 'team home history' 'team home pack' 'team home login' 'git identity' 'git hooks' 'guard hooks' confine 'records hooks' 'claude login' 'github login' 'worker login' 'review app' 'merge queue' 'team home push' config plugins memory 'memory index' discord 'own settings' 1password
+    printf '%s\n' linger docker 'docker veth' chrome servers machine 'team home' 'moved origins' 'moved origin conventioner' 'moved origin site' 'team home fetch' 'team home history' 'team home pack' 'team home login' 'git identity' 'git hooks' 'guard hooks' confine 'records hooks' 'claude login' 'github login' 'worker login' 'review app' 'merge queue' 'team home push' config plugins memory 'memory index' discord 'own settings' 1password
     secret_ids | sed 's/^/secret /'
     echo 'discord access'
     echo 'interview channel'

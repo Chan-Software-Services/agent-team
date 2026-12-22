@@ -14,7 +14,8 @@
 #                    preflight reads team-doctor first, and trust runs only this way.
 #   --dry-run        Say what each stage would run, and Daniel's steps, changing nothing.
 # The stages, in order, each line prefixed by its name:
-#   preflight  The OS is Arch Linux or macOS; on macOS the Xcode Command Line Tools and Homebrew
+#   preflight  The OS is Arch Linux or macOS, and a headless host (no graphical login) is said to
+#              be one; on macOS the Xcode Command Line Tools and Homebrew
 #              are installed; jq, git and Python 3.11, which the team's scripts need to run at
 #              all, are installed (pacman, with sudo, or brew, Python as the lock's python@3.12).
 #   machine    The doctor's machine line: writes --name; then writes --home, unless the setting
@@ -100,9 +101,10 @@
 #              lease. team-resume enables it when this machine takes the lease.
 #   check      The doctor again, then Daniel's remaining steps in order, one line each with its
 #              command (the machine's name, the team home's setting once ~/agent-team-records is
-#              there, the team home's re-clone while its history line fails, logins, Docker
-#              access, the Docker veth sysctl, the 1Password app and team-secrets restore (each
-#              failing secret with its reason, the worker login's file while the worker login
+#              there, the team home's re-clone while its history line fails, logins, lingering on
+#              a headless host, Docker access, the Docker veth sysctl, the 1Password app and
+#              team-secrets restore (on a headless host op signin in that terminal, with no app;
+#              each failing secret with its reason, the worker login's file while the worker login
 #              line names that step, the records login's while the team home login line does, and
 #              the gate's config.yaml while it is missing), #coordinator's group in the Discord
 #              plugin's access.json letting in only Daniel, the gate's config.yaml running the
@@ -263,6 +265,7 @@ unique() {
 stage_preflight() {
   local missing=()
   if [[ $os == macos ]]; then say macOS; else say "$(os_release PRETTY_NAME | grep . || echo 'Arch Linux')"; fi
+  ! host_headless || say "headless: no graphical login"
   if [[ $os == macos ]]; then
     xcode-select -p >/dev/null 2>&1 ||
       daniel "install the Xcode Command Line Tools: run xcode-select --install and accept its dialog; then team-bootstrap again"
@@ -789,6 +792,7 @@ stage_check() {
   step '^git identity$' FAIL
   step '^claude login$' FAIL
   step '^github login$' FAIL ", then gh auth setup-git"
+  step '^linger$' FAIL
   step '^docker$' FAIL
   step '^docker veth$' WARN
   step '^1password$' WARN
@@ -804,8 +808,15 @@ stage_check() {
     covered+=("team home login")
     if passes '^secret records-token$'; then secrets+="${secrets:+; }records-token: $reason"; fi
   fi
-  [[ -z $secrets ]] ||
-    steps+=("secrets: with the 1Password app signed in and its CLI integration on, in your own terminal, not through an agent: $(tilde "$bin/team-secrets") restore ($secrets)")
+  if [[ -n $secrets ]]; then
+    local restore
+    restore="$(tilde "$bin/team-secrets") restore ($secrets)"
+    if host_headless; then
+      steps+=("secrets: in your own terminal (your SSH session), not through an agent: eval \$(op signin) (the first time, op account add), then $restore")
+    else
+      steps+=("secrets: with the 1Password app signed in and its CLI integration on, in your own terminal, not through an agent: $restore")
+    fi
+  fi
   # A missing or empty access.json is the secrets step's.
   if lines '^discord access$' | grep -qF "the secret discord-access-json line's fix"; then
     covered+=("discord access")

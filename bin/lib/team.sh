@@ -11,7 +11,7 @@
 # HOME) and TEAM_HOME_FROM, answers --help with the calling script's header (then runs
 # the script's help_more, if it defined one before sourcing), and provides die, usage_error, team_project, daniel_zone, daniel_zone_strict, daniel_clock, ledger_jq, rust_core_steps, json_vars, email_kind, refused_emails, ledger_append, teamd_run, ledger_push, records_push,
 # task_events, task_event_array, known_task_events, open_task_events, task_status, task_worktrees, plan_task_dir, plan_files, script_place_refusal, local_path,
-# archive_left_out, rsync_rule, archive_task_dir, machine_name, os_release, team_os, claude_cache_dir, tool_dirs,
+# archive_left_out, rsync_rule, archive_task_dir, machine_name, os_release, team_os, host_headless, claude_cache_dir, tool_dirs,
 # team_tool_path, fence_reason, offline_since, offline_hold, lease_refusal, worker_refusal, assistant_refusal, capture_refusal, toolkit_refusal, task_own_dirs, path_under, lease_reason, lease_gate, worktree_git_dir, wt_run, wt_git, proof_wanted, proof_check, worktree_git_mismatch, worktree_git_refusal, worktree_changes, memory_setting, same_path, bounded, detached, docker_bounded, docker_silence, trust_probe,
 # pool_name, pool_status, pool_entry, pool_slot, pool_slots, pool_trusted, pool_add_worktree, slot_changes, secret_paths, snapshot_left_out, inert_config, worktree_tree, snapshot_message, is_snapshot, wip_origin, borrow_objects,
 # only_records, records_list, records_pathspecs, origin_git, origin_reason, commit_records, records_pushed, records_push_locked, fast_forward, follow_base, render_template,
@@ -854,6 +854,29 @@ team_os() {
     Linux) [[ $(os_release ID) == arch || " $(os_release ID_LIKE) " == *" arch "* ]] && echo arch ;;
     *) return 1 ;;
   esac
+}
+
+# Whether this host has no graphical login: Linux whose systemd default target is
+# multi-user.target, or graphical.target with no display-manager.service. Anything else, a
+# systemctl that fails, says nothing or takes over 10 s included, is a desktop. It asks systemd
+# once per process.
+team_headless=
+host_headless() {
+  local target state
+  if [[ -z $team_headless ]]; then
+    team_headless=no
+    if [[ ${TEAM_KERNEL:-$(uname -s)} == Linux ]] &&
+      target=$(bounded 10 systemctl get-default 2>/dev/null </dev/null); then
+      case $target in
+        multi-user.target) team_headless=yes ;;
+        graphical.target)
+          state=$(bounded 10 systemctl show -p LoadState --value display-manager.service 2>/dev/null </dev/null) &&
+            [[ $state == not-found ]] && team_headless=yes
+          ;;
+      esac
+    fi
+  fi
+  [[ $team_headless == yes ]]
 }
 
 # Claude Code's cache directory, where it keeps each project's MCP logs: env-paths' cache of

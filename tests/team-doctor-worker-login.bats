@@ -452,8 +452,10 @@ repos/owner/site/rulesets/12"
   assert_equal "$(cut -d' ' -f1 "$STUB_CALLS/gh.env" | LC_ALL=C sort | uniq -c | sed 's/^ *//')" "18 $worker
 1 GH_CONFIG_DIR=<unset>"
   assert_equal "$(grep -c "GH_TOKEN=<fixture-token-of-team-worker-bot>" "$STUB_CALLS/gh.env")" 1
-  # Every gh call, and git's, went through timeout 30; git's helper call is git's own.
-  assert_equal "$(stub_calls timeout | jq -r '.[0:2] | join(" ")' | LC_ALL=C sort | uniq -c | sed 's/^ *//')" "18 30 gh
+  # Every gh call, and git's, went through timeout 30; git's helper call is git's own. The os
+  # line's one question to systemd, whether the host is headless, has 10 s.
+  assert_equal "$(stub_calls timeout | jq -r '.[0:2] | join(" ")' | LC_ALL=C sort | uniq -c | sed 's/^ *//')" "1 10 systemctl
+18 30 gh
 1 30 git"
 }
 
