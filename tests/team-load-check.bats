@@ -2210,6 +2210,14 @@ planner     42006       4               4            1"
   assert_equal "${lines[-1]}" PASS
 }
 
+@test "a gate daemon FAIL bears on no session either, and the context form goes on" {
+  context_setup
+  doctor_results FAIL 'gate daemon'
+  run_bin -0 --separate-stderr team-load-check --context
+  assert_equal "$stderr" "$(going_on 'gate daemon')"
+  assert_equal "${lines[-1]}" PASS
+}
+
 @test "a FAIL of the code checkout's own project stops the load check before any worktree, as does every FAIL but another project's and the gate's" {
   # The code checkout's own project is the one at its main checkout, run from a linked worktree.
   git -C "${code:?}" worktree add -q --detach "$HOME/code-wt"

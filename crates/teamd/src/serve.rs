@@ -101,6 +101,7 @@ fn serve(platform: SharedPlatform, serving: Serving) -> Result<(), Error> {
             notice_poll: POLL_EVERY,
             lease_watch: serving.lease_watch,
             inbox: serving.inbox,
+            merge_list: teamd::merge_list::Spacing::default(),
             clock: Arc::new(SystemClock),
         };
         service::serve_on(parts, outside).await

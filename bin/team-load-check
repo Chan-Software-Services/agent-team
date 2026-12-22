@@ -13,13 +13,13 @@
 #
 # Every form but --startup runs team-doctor first (--json, printing each line as the doctor does),
 # and stops there, leasing and launching nothing, on a FAIL that bears on a session it starts: any
-# FAIL but the gate's (gate-agent) and the per-project lines (checkout, origin, moved origin, task
-# dir, gate, slots, leases, trust, branches, changes) of a project other than the code checkout's
-# own, past which it goes on, naming each on stderr; the planner form also stops on a checkout, task
-# dir, slots or leases FAIL of a treehouse project, whose lease it rehearses, and the ops form on
-# any per-project FAIL of the project its worktree is in. The doctor's moved origins line, of the
-# code checkout and the team home, stops every form. TEAM_DOCTOR names the doctor to run instead
-# (the tests' seam), which answers --json.
+# FAIL but the gate's (gate-agent, gate daemon) and the per-project lines (checkout, origin, moved
+# origin, task dir, gate, slots, leases, trust, branches, changes) of a project other than the code
+# checkout's own, past which it goes on, naming each on stderr; the planner form also stops on a
+# checkout, task dir, slots or leases FAIL of a treehouse project, whose lease it rehearses, and the
+# ops form on any per-project FAIL of the project its worktree is in. The doctor's moved origins
+# line, of the code checkout and the team home, stops every form. TEAM_DOCTOR names the doctor to
+# run instead (the tests' seam), which answers --json.
 #
 # The doctor it runs is the main checkout's bin/team-doctor, so run from a linked worktree, as a
 # pull request's is, it checks the machine as the main checkout set it up (the teamd service,
@@ -687,7 +687,7 @@ fi
 # goes_on <check>: whether a doctor FAIL of <check> bears on no session this form starts
 goes_on() {
   local check=$1 line project lease
-  [[ $check != gate-agent ]] || return 0
+  [[ $check != @(gate-agent|gate daemon) ]] || return 0
   for line in "${project_lines[@]}"; do
     [[ $check == "$line "* ]] || continue
     project=${check#"$line "}
