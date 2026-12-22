@@ -751,8 +751,7 @@ fn a_ledger_that_cannot_be_written_is_unavailable() {
 fn a_ledger_that_cannot_be_appended_to_names_the_ledger_and_the_cause() {
     let home = Home::new();
     home.write("");
-    fs::set_permissions(home.ledger(), Permissions::from_mode(0o444))
-        .expect("the ledger is made read only");
+    home.platform.fail_next_append(&home.ledger());
 
     let error = home
         .append("team-merge", QUEUED)
@@ -764,7 +763,7 @@ fn a_ledger_that_cannot_be_appended_to_names_the_ledger_and_the_cause() {
         (
             Class::Unavailable,
             format!(
-                "could not append the event to the ledger under its lock: could not append to {}: Permission denied (os error 13)",
+                "could not append the event to the ledger under its lock: could not append to {}: the fake platform fails this append",
                 home.ledger().display()
             )
         )
