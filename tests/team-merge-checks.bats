@@ -137,13 +137,19 @@ new_head() {
   local primary=$HOME/projects/proj
   git -C "${primary:?}" checkout -q feat/T14-tooling
   git -C "${primary:?}" commit -q --allow-empty -m "fix: one more"
+  moved_head
+  worded "$head"
+}
+
+# PR #5's head becomes the checked-out feat/T14-tooling's, pushed, and dev is checked out: moved_head
+moved_head() {
+  local primary=$HOME/projects/proj
   git -C "${primary:?}" push -q origin feat/T14-tooling
   head=$(git -C "${primary:?}" rev-parse HEAD)
   git -C "${primary:?}" checkout -q dev
   pr_field ".headRefOid = \"$head\""
   jq --arg h "$head" '.[-1].sha = $h' "$gh_dir/commits.json" >"$gh_dir/commits.next"
   mv "$gh_dir/commits.next" "$gh_dir/commits.json"
-  worded "$head"
 }
 
 # team-merge T14 in a process group of its own, in the background, its stderr in
@@ -277,12 +283,7 @@ unlisted() {
   git -C "${primary:?}" push -q origin dev
   git -C "${primary:?}" checkout -q feat/T14-tooling
   git -C "${primary:?}" merge -q --no-ff -m "Merge origin/dev" dev
-  git -C "${primary:?}" push -q origin feat/T14-tooling
-  head=$(git -C "${primary:?}" rev-parse HEAD)
-  git -C "${primary:?}" checkout -q dev
-  pr_field ".headRefOid = \"$head\""
-  jq --arg h "$head" '.[-1].sha = $h' "$gh_dir/commits.json" >"$gh_dir/commits.next"
-  mv "$gh_dir/commits.next" "$gh_dir/commits.json"
+  moved_head
   caught_up "$from" "$head"
   run_bin -0 --separate-stderr team-merge T14
   assert_equal "$(ran | cut -d' ' -f2-)" "$head one"
