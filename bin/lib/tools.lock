@@ -446,6 +446,15 @@
       }
     },
     {
+      "name": "gcc",
+      "version_cmd": "gcc --version",
+      "version_pattern": "^gcc \\(GCC\\) ([0-9]+\\.[0-9]+\\.[0-9]+)",
+      "min": "10.0.0",
+      "source": {
+        "arch": "sudo pacman -S --needed gcc"
+      }
+    },
+    {
       "name": "make",
       "version_cmd": "make --version",
       "version_pattern": "^GNU Make ([0-9]+\\.[0-9]+(\\.[0-9]+)?)",

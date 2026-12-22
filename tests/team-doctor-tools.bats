@@ -85,7 +85,7 @@ lock_has_its_shape() {
   lock_has_its_shape
   local os both=(claude node codegraph gh-axi chrome-devtools-axi chrome-devtools-mcp lavish-axi opencode bun
     treehouse comment-check no-mistakes rustup cargo-nextest sccache cargo-deny mongodump mongorestore mongoimport op git jq tmux gh rsync docker docker-compose python bash go)
-  local mac_only=(coreutils findutils gnu-sed grep flock) arch_only=(make unzip)
+  local mac_only=(coreutils findutils gnu-sed grep flock) arch_only=(gcc make unzip)
   for os in arch macos; do
     local expected=("${both[@]}")
     if [[ $os == arch ]]; then expected+=("${arch_only[@]}"); else expected+=("${mac_only[@]}"); fi
@@ -109,6 +109,10 @@ lock_has_its_shape() {
   # The fork builds with Go (its go.mod's version) and make, from the OS packages.
   assert_equal "$(jq -r '[.tools[] | select(.name | IN("go", "make")) | "\(.name)>=\(.min):\(.source | keys | join(","))"] | join(" ")' "$LOCK")" \
     "go>=1.25.0:arch,macos make>=4.0:arch"
+  # teamd's build compiles C (the libc and ring crates), and a fresh Arch machine has no compiler;
+  # macOS's is the Command Line Tools', which the bootstrap's preflight asks for.
+  assert_equal "$(jq -r '[.tools[] | select(.name == "gcc") | "\(.name)>=\(.min):\(.source | keys | join(","))"] | join(" ")' "$LOCK")" \
+    "gcc>=10.0.0:arch"
   assert_equal "$(jq -r '[.tools[] | select(.pin_mismatch) | "\(.name)=\(.pin_mismatch)"] | join(" ")' "$LOCK")" "claude=WARN rustup=WARN"
   # Claude Code also has a floor, the first version whose hooks honour onFailure, and rustup the
   # first whose toolchain install with no toolchain installs rust-toolchain.toml's.
