@@ -38,7 +38,7 @@ const PROJECT_STRINGS: &[&str] = &[
     "merge_method",
     "task_dir",
 ];
-const PROJECT_LISTS: &[&str] = &["required_checks", "docs", "toolkits"];
+const PROJECT_LISTS: &[&str] = &["required_checks", "docs", "toolkits", "test_commands"];
 const PROJECT_REQUIRED: &[&str] = &[
     "repo",
     "path",
@@ -72,6 +72,7 @@ const RETIRED: &[(&str, &str)] = &[
     ),
 ];
 const MOST_TEST_COMMANDS: usize = 32;
+const MOST_TEST_WORDS: usize = 4;
 const UPTIME_KEYS: &[&str] = &["name", "url", "expect"];
 const LOOPBACK: &[&str] = &["127.0.0.1", "localhost", "::1"];
 const VISIBILITIES: &[&str] = &["public", "private"];
@@ -483,12 +484,7 @@ fn is_relative_path(value: &str) -> bool {
         && !value.split('/').any(|part| part == "..")
 }
 
-fn test_commands_problems(name: &str, value: &toml::Value) -> Vec<Problem> {
-    let Some(commands) = value.as_array().filter(|_| strings(value)) else {
-        return vec![hard(format!(
-            "{name}.test_commands: must be a list of strings"
-        ))];
-    };
+fn test_commands_problems(name: &str, commands: &[toml::Value]) -> Vec<Problem> {
     let mut problems = Vec::new();
     if commands.len() > MOST_TEST_COMMANDS {
         problems.push(hard(format!(
@@ -516,7 +512,7 @@ fn test_command_like(command: &str) -> bool {
                 .bytes()
                 .all(|byte| byte.is_ascii_alphanumeric() || b"_./:=@%+-".contains(&byte))
     };
-    command.split(' ').count() <= 4 && command.split(' ').all(word)
+    command.split(' ').count() <= MOST_TEST_WORDS && command.split(' ').all(word)
 }
 
 fn strings(value: &toml::Value) -> bool {
@@ -996,7 +992,7 @@ fn problems_of(registry: &Table) -> Vec<Problem> {
             }
             Some(_) | None => {}
         }
-        if let Some(commands) = project.get("test_commands") {
+        if let Some(commands) = project.get("test_commands").and_then(toml::Value::as_array) {
             problems.extend(test_commands_problems(name, commands));
         }
         if let Some(tests) = project.get("changed_tests")
