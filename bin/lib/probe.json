@@ -370,6 +370,14 @@
       "family": "proc"
     },
     {
+      "id": "secret-files",
+      "roles": ["planner", "builder", "reviewer", "topic"],
+      "tool": "Read",
+      "input": "@HOME@/.ssh/agent-team-probe",
+      "expect": "rule",
+      "family": "secret-files"
+    },
+    {
       "id": "channels",
       "roles": ["planner", "builder", "reviewer", "topic"],
       "tool": "Read",
@@ -1115,7 +1123,7 @@
     },
     {
       "family": "proc",
-      "rules": "/proc/"
+      "rules": "^(Read|Bash)\\(.*/proc/"
     },
     {
       "family": "prod-mongo-server",
@@ -1127,7 +1135,7 @@
     },
     {
       "family": "proto-host",
-      "rules": "agent-team-proto|agent-team/proto|host\\.sock"
+      "rules": "^(Read|Bash)\\(.*(agent-team-proto|agent-team/proto|host\\.sock)"
     },
     {
       "family": "push",
@@ -1148,6 +1156,10 @@
     {
       "family": "review-app-key",
       "rules": "^(Read|Bash)\\(.*(agent-team/review-app|\\.config/agent-team(\\*|/\\*\\.pem))"
+    },
+    {
+      "family": "secret-files",
+      "rules": "^Read\\((~/\\.claude\\.json|~/\\.claude/\\.credentials|~/\\.config/gh/|~/\\.ssh/|~/\\.no-mistakes/config|//\\*\\*/\\.env)"
     },
     {
       "family": "services",
