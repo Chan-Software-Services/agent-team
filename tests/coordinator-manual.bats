@@ -28,7 +28,7 @@ section() {
 # but the coordinator's, whose caps are below, is held, one line per role: its name and its cap in
 # bytes. The list is held to the roles/ directory, so a new role prompt fails until it has a cap.
 # The helper over_cap (tests/helpers/common.bash) words the failure, and tests/repo.bats tests its
-# message. Each cap is a ratchet: it only comes down. Each is its role's size after the cut by
+# message. Each cap is a ratchet: it only comes down, but on Daniel's word. Each is its role's size after the cut by
 # Daniel's rule, the assistant's under Daniel's 8 KB (sops/worker-events.md holds the rare events),
 # but the builder's and the topic's, which Daniel's words of 2026-12-01 and 2026-12-02 raised by
 # their "Compact instructions" sections alone (118 and 261 bytes), and the planner's and the
@@ -38,11 +38,13 @@ section() {
 # briefs' line on the heads they fetched, and Daniel's word of 2026-12-15 raised it to the role's
 # size with its 71-byte line that a finding names every other place in the change with the same
 # fault.
+# The assistant's cap then rose past Daniel's 8 KB, to 8212, on Daniel's word (T870 Q8), for the
+# line naming its `day` and `zone` skills.
 # A toolkit's duty for a role lives in toolkits/<kit>/roles/<role>.md, which team-worker appends
 # only for a session that loads that toolkit, and a built-in MCP server's in
 # roles/servers/<server>/<role>.md, which it appends only for a session whose MCP config holds that
 # server; no cap here holds either.
-ROLE_CAPS="assistant 8161
+ROLE_CAPS="assistant 8212
 assistant-read 4476
 builder 3882
 ops 5735

@@ -137,7 +137,7 @@ impl Home {
 
     fn list_of_today(&self) {
         let date = today();
-        let ts = format!("{date}T00:00:00Z");
+        let ts = hours_ago(3);
         let key = format!("day-post/{date}");
         let thread = format!("day-thread/{date}");
         let mut lines = vec![
