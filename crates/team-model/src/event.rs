@@ -488,6 +488,7 @@ one_of! {
     ItemOpenedKind {
         Request = "request",
         Notice = "notice",
+        Todo = "todo",
     },
     ItemOpenedOwes {
         Daniel = "daniel",
@@ -514,6 +515,7 @@ one_of! {
         Ended = "ended",
         Expired = "expired",
         Superseded = "superseded",
+        Dropped = "dropped",
     },
     InboxPostedPlace {
         Coordinator = "coordinator",
@@ -1076,6 +1078,7 @@ events! {
         since: Option<String> = "since",
         detail: Option<String> = "detail",
         holding: Option<String> = "holding",
+        act_key: Option<String> = "act_key",
         note: Option<String> = "note",
     },
     ItemSurfaced = "item-surfaced" {
@@ -1101,6 +1104,7 @@ events! {
         reason: ItemClosedReason = "reason",
         message: Option<DoorRef> = "message",
         answer: Option<String> = "answer",
+        act_key: Option<String> = "act_key",
         note: Option<String> = "note",
     },
     ItemNumbered = "item-numbered" {

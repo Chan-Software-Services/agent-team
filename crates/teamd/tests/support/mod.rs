@@ -12,6 +12,7 @@ use std::time::{Duration, Instant};
 
 use team_api::client::Client;
 use team_api::wire::canonical_home;
+use team_clock::SystemClock;
 use team_core::ledger::ledger_path;
 use team_model::error::{Error, TeamdReason};
 use team_platform::Platform;
@@ -97,6 +98,7 @@ pub fn parts(platform: &Arc<FakePlatform>, home: PathBuf, code: PathBuf) -> Part
         lease_watch: false,
         inbox: false,
         merge_list: teamd::merge_list::Spacing::default(),
+        clock: Arc::new(SystemClock),
     }
 }
 

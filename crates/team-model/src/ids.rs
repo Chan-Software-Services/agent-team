@@ -240,6 +240,9 @@ fn item_id(text: &str) -> bool {
             None => source_word(notice),
         };
     }
+    if let Some(todo) = text.strip_prefix("todo/") {
+        return todo_id(todo);
+    }
     let Some(request) = text.strip_prefix("request/") else {
         return false;
     };
@@ -251,10 +254,43 @@ fn item_id(text: &str) -> bool {
     }
 }
 
+fn todo_id(text: &str) -> bool {
+    let Some((time, key)) = text.split_once('-') else {
+        return false;
+    };
+    let Some((date, clock)) = time.split_once('T') else {
+        return false;
+    };
+    let Some(clock) = clock.strip_suffix('Z') else {
+        return false;
+    };
+    let digits = |part: &str, len: usize| {
+        part.len() == len && part.bytes().all(|byte| byte.is_ascii_digit())
+    };
+    let part = |text: &str, from: usize, to: usize| text.get(from..to).map(str::to_owned);
+    if !digits(date, 8) || !digits(clock, 6) || !hex6(key) {
+        return false;
+    }
+    match (
+        part(date, 0, 4),
+        part(date, 4, 6),
+        part(date, 6, 8),
+        part(clock, 0, 2),
+        part(clock, 2, 4),
+        part(clock, 4, 6),
+    ) {
+        (Some(year), Some(month), Some(day), Some(hour), Some(minute), Some(second)) => {
+            utc_second(&format!("{year}-{month}-{day}T{hour}:{minute}:{second}Z"))
+        }
+        _ => false,
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum ItemKind {
     Request,
     Notice,
+    Todo,
 }
 
 impl ItemKind {
@@ -263,6 +299,7 @@ impl ItemKind {
         match self {
             ItemKind::Request => "request",
             ItemKind::Notice => "notice",
+            ItemKind::Todo => "todo",
         }
     }
 }
@@ -290,6 +327,8 @@ impl ItemId {
     pub fn kind(&self) -> ItemKind {
         if self.0.starts_with("notice/") {
             ItemKind::Notice
+        } else if self.0.starts_with("todo/") {
+            ItemKind::Todo
         } else {
             ItemKind::Request
         }
@@ -347,6 +386,12 @@ impl ActKey {
     #[must_use]
     pub fn answer(task: &TaskId, ask: &AskId, message: &DoorRef) -> ActKey {
         ActKey(format!("answered/{task}/{}/{ask}", message.id()))
+    }
+
+    #[must_use]
+    pub fn day(message: &DoorRef, verb: &str, args: &Value) -> ActKey {
+        let digest = sha256_hex(sorted(args).to_string().as_bytes());
+        ActKey(format!("day/{}/{verb}/{digest:.12}", message.id()))
     }
 
     #[must_use]

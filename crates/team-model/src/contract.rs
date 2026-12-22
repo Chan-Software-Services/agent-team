@@ -318,9 +318,11 @@ pub const ACT_KEY_KINDS: &[&str] = &[
     "resumed",
     "retro-schedule",
     "architecture-schedule",
+    "item-opened",
+    "item-closed",
 ];
 
-pub const ACT_KEY_ABOUT: &str = "act_key, on the kinds that record a word of Daniel's (answered, merge-approved, plan-approved, merge-default-restored, merge-delegated, resumed, retro-schedule and architecture-schedule), is the key teamd appended the line under, so a word is logged once whatever restart comes between: for a word team word log logs, <word id>/<digest>, the word id <kind>/<task>/<message id> and the digest the first 12 hex digits of the sha256 of the line less ts, its fields sorted by name at every depth, as compact JSON, and for an answer team answer logs, answered/<task>/<message id>/<ask id>, with no digest, the resumed logged beside it carrying none; teamd alone writes it and on no other kind, a line given to team word log holding it is refused, and a retry of the word finds its line by it and logs nothing.";
+pub const ACT_KEY_ABOUT: &str = "act_key, on the kinds that record a word of Daniel's (answered, merge-approved, plan-approved, merge-default-restored, merge-delegated, resumed, retro-schedule and architecture-schedule) and, for a day verb run on a message of Daniel's (--from), on the item-opened line an add writes and the item-closed line a done, keep, drop or date writes, is the key teamd appended the line under, so a word is logged once whatever restart comes between: for a word team word log logs, <word id>/<digest>, the word id <kind>/<task>/<message id> and the digest the first 12 hex digits of the sha256 of the line less ts, its fields sorted by name at every depth, as compact JSON, for an answer team answer logs, answered/<task>/<message id>/<ask id>, with no digest, the resumed logged beside it carrying none, and for a day verb, day/<message id>/<verb>/<digest>, the digest the first 12 hex digits of the sha256 of the verb's arguments (of an add's, its item and not its text), sorted, as compact JSON; teamd alone writes it and on no other kind, a line given to team word log holding it is refused, and a retry of the word finds its line by it and logs nothing.";
 
 pub const APPENDED_FIELDS_REFUSAL: &str = "v and prev are written by the Rust append, not given";
 
@@ -432,7 +434,7 @@ impl Contract {
         let event = field(line, "event").map_or_else(|| "null".to_owned(), jq_text);
         if line.get(ACT_KEY_FIELD.0).is_some() && !ACT_KEY_KINDS.contains(&event.as_str()) {
             return vec![format!(
-                "{event} takes no act_key: teamd writes it on a word's kind alone"
+                "{event} takes no act_key: teamd writes it on a word's kind and on an item's open and close alone"
             )];
         }
         let kind = self.kind(&event);
@@ -2093,11 +2095,11 @@ const KINDS: &[KindSpec] = &[
         push: false,
         retired: None,
         about: Some(
-            "a request (it waits on someone) or a notice (it tells Daniel of a standing problem) opened, by its item id (team_model::ids::ItemId); owes, who owes the answer; waits, who waits on it; text, what it asks or tells; where, close, review, priority, rule, source, key, since, detail and holding, the kind's own data (a request's place and close condition, a notice's rule, source, key, start, detail and holding, the lease's taken_at it opened in); a task's asked opens its request too, with no item-opened; written by teamd alone, from step 4",
+            "a request (it waits on someone), a notice (it tells Daniel of a standing problem) or a to-do (a line on Daniel's day list) opened, by its item id (team_model::ids::ItemId); owes, who owes the answer; waits, who waits on it; text, what it asks or tells or what is to be done; where, close, review, priority, rule, source, key, since, detail and holding, the kind's own data (a request's place and close condition, a notice's rule, source, key, start, detail and holding, the lease's taken_at it opened in, a to-do's since, the day its count starts from: the day it was added or last kept, or the date it was put off to); a task's asked opens its request too, with no item-opened; written by teamd alone, from step 4",
         ),
         required: &[
             ("item", FieldType::String),
-            ("kind", FieldType::OneOf(&["request", "notice"])),
+            ("kind", FieldType::OneOf(&["request", "notice", "todo"])),
             (
                 "owes",
                 FieldType::OneOf(&["daniel", "coordinator", "assistant"]),
@@ -2119,8 +2121,9 @@ const KINDS: &[KindSpec] = &[
             ("since", FieldType::String),
             ("detail", FieldType::String),
             ("holding", FieldType::String),
+            ACT_KEY_FIELD,
         ],
-        field_writers: &[],
+        field_writers: &[ACT_KEY_WRITER],
         field_when: &[],
         one_of: &[],
     },
@@ -2131,7 +2134,7 @@ const KINDS: &[KindSpec] = &[
         push: false,
         retired: None,
         about: Some(
-            "the item was put before whoever it waits on: place, where (the task's conversation, #coordinator, #assistant, the inbox, or the posted digest, for a notice of a digest source, whose line carries no messages and whose text is what the digest lists from then on); messages, door's references to the messages that carry it; conversation, a door's reference to the conversation they are in; number, its number in the inbox; text, a notice's post as it went out, or the digest's text, when it is not item-opened's text; written by teamd alone, from step 4",
+            "the item was put before whoever it waits on: place, where (the task's conversation, #coordinator, #assistant, the inbox, or the posted digest, for a notice of a digest source, whose line carries no messages and whose text is what the digest lists from then on); messages, door's references to the messages that carry it; conversation, a door's reference to the conversation they are in; number, its number in the inbox, or a to-do's number on its day's list; text, a notice's post as it went out, or the digest's text, when it is not item-opened's text; written by teamd alone, from step 4",
         ),
         required: &[
             ("item", FieldType::String),
@@ -2191,7 +2194,7 @@ const KINDS: &[KindSpec] = &[
         push: false,
         retired: None,
         about: Some(
-            "the item ended: reason, answered, settled (its close condition held), done, ended (its problem ended), expired or superseded (a later item took its place); message, a door's reference to the message that closed it, when one did; answer, the verified text of that message, for an ask of the team's own it answered; written by teamd alone, from step 4",
+            "the item ended: reason, answered, settled (its close condition held), done, ended (its problem ended), expired, superseded (a later item took its place) or dropped (Daniel took a to-do off the list without doing it); message, a door's reference to the message that closed it, when one did; answer, the verified text of that message, for an ask of the team's own it answered; written by teamd alone, from step 4",
         ),
         required: &[
             ("item", FieldType::String),
@@ -2204,11 +2207,16 @@ const KINDS: &[KindSpec] = &[
                     "ended",
                     "expired",
                     "superseded",
+                    "dropped",
                 ]),
             ),
         ],
-        optional: &[("message", FieldType::Id), ("answer", FieldType::String)],
-        field_writers: &[],
+        optional: &[
+            ("message", FieldType::Id),
+            ("answer", FieldType::String),
+            ACT_KEY_FIELD,
+        ],
+        field_writers: &[ACT_KEY_WRITER],
         field_when: &[],
         one_of: &[],
     },

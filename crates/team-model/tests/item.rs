@@ -228,6 +228,8 @@ fn an_item_id_takes_each_of_the_specs_forms_and_refuses_the_rest() -> Result<(),
         ("notice/door-discord/outage", ItemKind::Notice),
         ("notice/ci/run:42", ItemKind::Notice),
         ("notice/janitor", ItemKind::Notice),
+        ("todo/20261209T093000Z-a0f3c9", ItemKind::Todo),
+        ("todo/20261231T235959Z-000000", ItemKind::Todo),
     ] {
         let item = id(text)?;
         assert_eq!(item.as_str(), text);
@@ -271,6 +273,14 @@ fn an_item_id_takes_each_of_the_specs_forms_and_refuses_the_rest() -> Result<(),
         "notice/door/",
         "notice/door/two words",
         "question/T1/a0f3c9",
+        "todo/",
+        "todo/20261209T093000Z",
+        "todo/20261209T093000Z-a0f3c",
+        "todo/20261209T093000Z-A0F3C9",
+        "todo/2026-12-09T09:30:00Z-a0f3c9",
+        "todo/20261309T093000Z-a0f3c9",
+        "todo/20261209T093000-a0f3c9",
+        "todo/20261209T093000Z-a0f3c9/2026-12-08T01:00:00Z",
     ] {
         assert_eq!(
             ItemId::new(text).map_err(|error| (error.class, error.reason)),
@@ -284,7 +294,7 @@ fn an_item_id_takes_each_of_the_specs_forms_and_refuses_the_rest() -> Result<(),
     let refused = ItemId::new("request").map_err(|error| error.to_string());
     assert_eq!(
         refused,
-        Err("'request' is not an item id, which looks like request/<task>/<ask id>/<asked's time>, request/<task or team>/<6 hex>, request/pr/<PR url>, request/interview/<task>/<conversation>, request/topic/<task>/<conversation>, request/walk/<task>/<walk's start>, any of the last four followed by /<time it opened again>, notice/<source> or notice/<source>/<key>".to_owned())
+        Err("'request' is not an item id, which looks like request/<task>/<ask id>/<asked's time>, request/<task or team>/<6 hex>, request/pr/<PR url>, request/interview/<task>/<conversation>, request/topic/<task>/<conversation>, request/walk/<task>/<walk's start>, any of the last four followed by /<time it opened again>, notice/<source>, notice/<source>/<key> or todo/<day and time>-<6 hex>".to_owned())
     );
     Ok(())
 }

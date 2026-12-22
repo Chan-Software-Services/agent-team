@@ -169,7 +169,7 @@ The table gives each machine its states, whether it is stored or derived, where 
 | Plan | plan `drafted`, `approved`, `withdrawn`; version `approved`, `replaced`, `withdrawn` | Stored | `plan-approved` and its withdrawal | 2 |
 | Ticket | Blocked, waiting, ready, running, done | Derived, from the plan's files, the launches and `ticket-done` | `bin/team-tickets` | 5b |
 | Proposal | `proposed`, `approved`, `opened`, `dropped`, `expired` | Stored; its readiness in the queue (waiting, ready, taken) derived | `team_model::proposal`, which `teamd` writes through `team queue` and `team findings record`, its readiness `team_core::queue`'s | 4 |
-| Item (request, attention item, notice, hand-off) | `opened`, `surfaced`, `reminded`, `answered`, `expired`, `closed` | Stored | `team_model::item` for requests and notices; the problems `team-sweep` derives, `team-assistant`, `team-current`'s `next` and `watch` | 4 (requests, notices), 5b, 6 |
+| Item (request, attention item, notice, hand-off, to-do) | `opened`, `surfaced`, `reminded`, `answered`, `expired`, `closed` | Stored | `team_model::item` for requests, notices and to-dos; the problems `team-sweep` derives, `team-assistant`, `team-current`'s `next` and `watch` | 4 (requests, notices), 5b, 6 |
 | Finding | `pending`, `kept`, `let-go`, `expired`, `sent-back` | Stored | `team_model::finding`, written by `teamd` (`team findings record` and `triage`, the heartbeat's expiry) | 4 |
 | Effect | `claimed`, `done`, `failed` | Stored | Its kinds and machine, built at step 2, written by `teamd` alone | 2, 3, 5c |
 | Action | Started, running a step, waiting, ended (done, failed, stopped) | Stored | none: every lifecycle action is a blocking script today | 5c |
@@ -182,7 +182,7 @@ The table gives each machine its states, whether it is stored or derived, where 
 
 <!-- /data: machines -->
 
-Requests, attention items, notices and hand-offs are four kinds of one item with one lifecycle (opened, surfaced, reminded, answered or expired, closed) and per-kind data: who owes, who waits, a priority, an expiry, a target.
+Requests, attention items, notices, hand-offs and to-dos are five kinds of one item with one lifecycle (opened, surfaced, reminded, answered or expired, closed) and per-kind data: who owes, who waits, a priority, an expiry, a target.
 Current items retire into requests at step 4, and health problems stay their own machine, since nobody answers one (H273 Q11).
 The asks and owes of `tasks/current.md` and `assistant/current.md` are requests from step 4, `team ask` and `team owe`, and `team-current` refuses them, keeping only `next` and `watch` until step 5b's attention items take those too (T738 Q1).
 
@@ -560,6 +560,7 @@ On Daniel's word it starts a topic session for a long design or research convers
 The digest is posted three times a day from the records, and a ping is kept for what needs Daniel's answer and for real alerts (H176).
 The digest's schedule is the clock port's ([Ports and adapters](#ports-and-adapters)).
 `teamd` posts the inbox's list in `#coordinator` itself at most once an hour, when a PR ready to merge at a head the last list post, the digest's included, did not show has joined it, on the machine that holds the lease (T938 Q1).
+The day list's roll-over is `teamd`'s rule at each heartbeat mark on the machine that holds the lease, at midnight in Daniel's zone, and each `team day` verb that `teamd` serves runs it first.
 
 Handoff between machines is a hard requirement, and macOS is a host (H1 d1).
 The lease's machine and decision table are `team_model::lease`, and `team-core`'s lease module, the writer and the fence run them; `team_model::lease::State` is read by the API's wire and the writer, and only tests read `Status`, with `Holding` and `TABLE`, so each command reads the lease record's own fields.
@@ -782,7 +783,7 @@ The first half is built, a service of its own beside `teamd` ([The engine and it
 
 The API has a command side and an event side.
 The command side is typed requests with typed refusals.
-The built verbs are `hello`, `append`, `status` (`teamd`'s own health alone), `sessions`, `report_show`, `uptake`, `report`, the six `lease_*` verbs (`lease_status`, `lease_check`, `lease_take`, `lease_renew`, `lease_release` and `lease_anchor`), `events`, `door_result`, `post`, `conversation_open`, `conversation_archive`, `ask`, `answer_ask`, `read_word`, `log_word`, `list_inbox`, `adopt_inbox`, `post_inbox`, `owe_add`, `owe_done`, `owe_renew`, `notice_judge`, `notice_list`, `uptime_status`, `uptime_run`, `consult_record`, `consult_list` and `consult_check`; `append` and `log_word` carry untyped JSON, which the generated schema cannot hold against a breaking change.
+The built verbs include `hello`, `append`, `status` (`teamd`'s own health alone), `sessions`, `report_show`, `uptake`, `report`, the six `lease_*` verbs (`lease_status`, `lease_check`, `lease_take`, `lease_renew`, `lease_release` and `lease_anchor`), `events`, `door_result`, `post`, `conversation_open`, `conversation_archive`, `ask`, `answer_ask`, `read_word`, `log_word`, `list_inbox`, `adopt_inbox`, `post_inbox`, `owe_add`, `owe_done`, `owe_renew`, `notice_judge`, `notice_list`, `uptime_status`, `uptime_run`, `consult_record`, `consult_list`, `consult_check`, and the six day-list verbs `day_list`, `day_add`, `day_done`, `day_keep`, `day_drop` and `day_date`; `append` and `log_word` carry untyped JSON, which the generated schema cannot hold against a breaking change.
 The design's other names have a step: `approve_plan` and `withdraw_approval` at step 5b and `give_merge_word` at step 5d are the typed forms that replace `log_word`, `hand_off_lease` is `lease_release` and `lease_take`, built at step 7's phases 1 and 2 and ported in 7b, `answer_permission` and `send_to_session` are step 6's, and the task verbs, which return a task's state, are step 5b's read model views, and of the verbs step 8 needs ([What the kernel cannot hold](#what-the-kernel-cannot-hold)), `stack`, `process_stop` and `ops_record` are step 5c's and `github_get`, `push`, `pr_open`, `pr_edit` and `review_post` are step 5d's.
 The event side is a resumable stream by sequence number, built at step 4 as `GET /v1/events?after=<line>`, Server-Sent Events of two frames: `ledger`, a ledger line with its line number as the frame's id, and `job`, a door job for the door that asked.
 A door job (read a word's source, post, edit, retract, open or archive a conversation) is queued by `teamd`, sent on its door's stream and answered on `door_result`; a job no door takes in time answers its caller unavailable ([ADR 0021](adr/0021-teamd-never-calls-a-door.md)).
@@ -834,7 +835,7 @@ A proposal, which each step confirms for its own crates:
 | `team-guard` | A library, run as `team guard` by a harness's hook and git's hooks: the tier table, taint, the check of a file tool's path and the fence check, of which step 7 holds the fence ([ADR 0016](adr/0016-team-guard-is-a-library-run-as-team-guard.md)); on Linux it is to read no shell command from step 8, the fence's included ([What the kernel cannot hold](#what-the-kernel-cannot-hold)) | `team-model` |
 | `team-api` | The API's wire types, its schema, the report tool's input schema and its client | `team-model` |
 | `teamd` | From step 2 the one-shot `teamd ledger` and `teamd generate` commands bash calls; from step 3 the service: wires `team-core` to one adapter per port and serves the API | any member |
-| `team-cli` | The `team` command, a client of the API, which reads the config files itself and the ledger and its projections only when `teamd` is down; `team project`, `team models`, `team zone` and `team check`, which read the config and the code checkout themselves, and `team memory regroup --print-map` and `team memory check`, which read a project's memory directory itself; and `team guard`, `team hook`, `team render-config`, `team uptake` and `team fetch` | `team-api`, `team-guard`, `team-model`, `team-platform`, `team-clock`, `team-fetch`, `team-vcs`, `fetch-sites`, `harness-claude-code`, `vcs-github`, `comment-check` and the OS's adapter |
+| `team-cli` | The `team` command, a client of the API, which reads the config files itself and the ledger and its projections only when `teamd` is down; `team project`, `team models`, `team zone` and `team check`, which read the config and the code checkout themselves, `team day roll --dry-run`, which replays a team home's ledger itself through `team-core`'s fold (`team day`'s list and its `add`, `done`, `keep`, `drop` and `date` are clients of `teamd`), and `team memory regroup --print-map` and `team memory check`, which read a project's memory directory itself; and `team guard`, `team hook`, `team render-config`, `team uptake` and `team fetch` | `team-api`, `team-guard`, `team-model`, `team-core`, `team-platform`, `team-clock`, `team-fetch`, `team-vcs`, `fetch-sites`, `harness-claude-code`, `vcs-github`, `comment-check` and the OS's adapter |
 | `door-discord`, `door-web` later | One door each, a separate process | `team-api` only |
 | `comment-check` | The comment checker: comment lines per file by tree-sitter grammars, the fixed allowlist, the baseline and the ADR check, and the width of `#` comment lines and Python module docstrings (`comment-check width`), shell, jq and awk files read by text; a tool a repository's CI runs from its release, outside the engine | nothing |
 
@@ -1451,12 +1452,12 @@ Every kind is a variant of `team-model`'s event enum; the column says what write
 | `inbox-posted` | `teamd` | a door through the API | `api` |
 | `injection` | `team-log`, `teamd` | a worker's report (step 3) | `none` |
 | `interview-conversation` | `teamd` | a door through the API | `api` |
-| `item-closed` | `teamd` | an item's closed transition (step 4 for requests and notices, 5b for attention items, 6 for hand-offs) | `api` |
+| `item-closed` | `teamd` | an item's closed transition (step 4 for requests and notices, T870 for to-dos, 5b for attention items, 6 for hand-offs) | `api` |
 | `item-expired` | `teamd` | an item's expired transition (step 4 for requests and notices, 5b for attention items, 6 for hand-offs) | `api` |
 | `item-numbered` | `teamd` | `teamd` | `api` |
-| `item-opened` | `teamd` | an item's opened transition (step 4 for requests and notices, 5b for attention items, 6 for hand-offs) | `api` |
-| `item-reminded` | `teamd` | an item's reminded transition (step 4 for requests and notices, 5b for attention items, 6 for hand-offs) | `api` |
-| `item-surfaced` | `teamd` | an item's surfaced transition (step 4 for requests and notices, 5b for attention items, 6 for hand-offs) | `api` |
+| `item-opened` | `teamd` | an item's opened transition (step 4 for requests and notices, T870 for to-dos, 5b for attention items, 6 for hand-offs) | `api` |
+| `item-reminded` | `teamd` | an item's reminded transition (step 4 for requests and notices, T870 for to-dos, 5b for attention items, 6 for hand-offs) | `api` |
+| `item-surfaced` | `teamd` | an item's surfaced transition (step 4 for requests and notices, T870 for to-dos, 5b for attention items, 6 for hand-offs) | `api` |
 | `launch` | `team-worker` | `team-core` (the session machine) | `harness` |
 | `ledger-accepted` | `teamd` | `team-core`'s lease module, on Daniel's typed word | `vcs` |
 | `merge-approved` | `teamd` | `give_merge_word` | `api` |

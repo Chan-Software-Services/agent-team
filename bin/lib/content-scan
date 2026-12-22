@@ -36,10 +36,10 @@
 #   real-data  each entry of the markers file of each project team project --list names, in its
 #              order, refused at real-data:<project>, the message naming the marker's id
 # A session whose AGENT_TEAM_ROLE is assistant passes after secrets, and so does --what
-# team-assistant, the title of a thread under #assistant, which teamd scans with no role; every
-# other, and the owner's own shell with no role, runs all three. Before any check the Unicode format and invisible
-# characters are removed (U+00AD, U+200B to U+200F, U+202A to U+202E, U+2060 to U+2064, U+FEFF),
-# so a value split by one still matches.
+# team-assistant, the title of a thread under #assistant or the head post of a day's list, which
+# teamd scans with no role; every other, and the owner's own shell with no role, runs all three.
+# Before any check the Unicode format and invisible characters are removed (U+00AD, U+200B to
+# U+200F, U+202A to U+202E, U+2060 to U+2064, U+FEFF), so a value split by one still matches.
 #
 # The values files: the scanner refuses every post, could not decide at owner or real-data, while
 # one is missing, unreadable or invalid, naming it and the fix; an empty list is valid and means

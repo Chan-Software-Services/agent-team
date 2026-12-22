@@ -829,7 +829,8 @@ fn a_finding_recorded_by_its_list_takes_no_free_note_and_one_with_design_false_i
 }
 
 #[test]
-fn the_eight_word_kinds_take_an_act_key_that_teamd_alone_writes() {
+fn the_eight_word_kinds_and_the_two_item_lines_a_day_verb_writes_take_an_act_key_that_teamd_alone_writes()
+ {
     assert_eq!(
         ACT_KEY_KINDS,
         [
@@ -841,6 +842,8 @@ fn the_eight_word_kinds_take_an_act_key_that_teamd_alone_writes() {
             "resumed",
             "retro-schedule",
             "architecture-schedule",
+            "item-opened",
+            "item-closed",
         ]
     );
     for spec in CONTRACT.kinds {
@@ -899,7 +902,9 @@ fn the_eight_word_kinds_take_an_act_key_that_teamd_alone_writes() {
     for writer in ["team-log", "teamd"] {
         assert_eq!(
             CONTRACT.append_problems(&pr, writer),
-            ["pr takes no act_key: teamd writes it on a word's kind alone"],
+            [
+                "pr takes no act_key: teamd writes it on a word's kind and on an item's open and close alone"
+            ],
             "{writer}"
         );
     }
@@ -1599,5 +1604,38 @@ fn a_merged_may_carry_the_word_it_carried_and_the_delegation_and_a_merge_approve
     assert_eq!(
         CONTRACT.append_problems(&approved(json!("3")), "teamd"),
         ["item must be a number, got a string"]
+    );
+}
+
+#[test]
+fn a_todo_opens_and_a_dropped_closes_as_teamd_alone_writes_them_with_the_day_verbs_act_key() {
+    let opened = json!({
+        "ts": "2026-12-09T09:30:00Z", "task": "team", "event": "item-opened",
+        "item": "todo/20261209T093000Z-a0f3c9", "kind": "todo", "owes": "daniel",
+        "waits": "daniel", "text": "renew the passport", "since": "2026-12-09",
+        "act_key": "day/1001/add/8a90f2b60908",
+    });
+    assert_eq!(
+        CONTRACT.append_problems(&opened, "teamd"),
+        Vec::<String>::new()
+    );
+    assert_eq!(
+        CONTRACT.append_problems(&opened, "team-log"),
+        ["item-opened events are written by teamd, not team-log"]
+    );
+    let closed = json!({
+        "ts": "2026-12-10T09:30:00Z", "task": "team", "event": "item-closed",
+        "item": "todo/20261209T093000Z-a0f3c9", "reason": "dropped",
+        "act_key": "day/1002/drop/8a90f2b60908",
+    });
+    assert_eq!(
+        CONTRACT.append_problems(&closed, "teamd"),
+        Vec::<String>::new()
+    );
+    let mut other = closed.clone();
+    other["reason"] = json!("forgotten");
+    assert_eq!(
+        CONTRACT.append_problems(&other, "teamd"),
+        ["reason must be one of answered, settled, done, ended, expired, superseded, dropped"]
     );
 }
