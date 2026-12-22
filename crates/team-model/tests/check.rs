@@ -274,6 +274,36 @@ fn a_list_items_fence_closes_or_ends_with_its_item_and_hides_nothing_after_it() 
 }
 
 #[test]
+fn a_code_span_of_three_backticks_at_a_lines_start_opens_no_fence() {
+    for (text, line) in [
+        ("```x``` is the form.\n[R:registry.nope]\n", 2),
+        ("- ```x``` is the form.\n  [R:registry.nope]\n", 2),
+        ("- item\n\n    ```x``` is the form.\n[R:registry.nope]\n", 4),
+        ("```x``` [R:registry.nope]\n", 1),
+    ] {
+        assert_eq!(
+            cited(text),
+            [format!(
+                "docs/a.md:{line}: registry.nope: a citation names no rule of the registry"
+            )],
+            "{text}"
+        );
+    }
+}
+
+#[test]
+fn a_fence_after_a_wide_list_marker_or_a_thematic_break_is_read_at_its_own_column() {
+    for text in [
+        "-   item\n\n  ```\n[R:registry.nope]\n  ```\n",
+        "* * *\n\n  ```\n[R:registry.nope]\n  ```\n",
+        "- - -\n\n  ```\n[R:registry.nope]\n  ```\n",
+        "-   item\n\n       ```\n       [R:registry.nope]\n       ```\n",
+    ] {
+        assert_eq!(cited(text), Vec::<String>::new(), "{text}");
+    }
+}
+
+#[test]
 fn only_markdown_files_are_read_for_citations() {
     let tree = whole().file("src/notes.txt", "[R:registry.nope]\n");
     assert_eq!(problems(&rules(), &[], &tree).len(), 1);
