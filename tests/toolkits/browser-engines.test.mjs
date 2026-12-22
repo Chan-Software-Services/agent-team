@@ -143,11 +143,12 @@ function carrying(mark) {
     .split("\n").filter((line) => line.includes(mark)).map((line) => line.trim().split(/\s+/)[0]).filter((pid) => pid !== own);
 }
 
-// A call that is sent `signals` (each after `gap` ms, the first once the browser is up, or, with
-// `early`, as soon as Playwright has made the browser's profile directory, so as it starts it, and
-// the rest 50 ms after the browser's process shows): its { status, signal, stderr }, the pids still
-// carrying its mark, and the playwright entries left in the TMPDIR it ran in.
-async function signalled(t, engine, signals, gap, early = false) {
+// A call that is sent `signals`, each after `gap` ms: its { status, signal, stderr }, the pids still
+// carrying its mark, and the playwright entries left in the TMPDIR it ran in. The first is sent at
+// `when`: "up", 1 s after the browser's process shows; "spawned", as soon as it shows, the launch
+// still pending; "making", as soon as Playwright has made the browser's profile directory, before
+// the process, the rest then sent once it shows.
+async function signalled(t, engine, signals, gap, when = "up") {
   const mark = `ENGINE_TILE_MARK_${process.pid}_${engine}_signal`;
   const own = tempDir("engine-tile-signal-tmp");
   const args = [command, "--engine", engine, "--viewport", "390x844x1", "--out", outFile("signal.png"), "--goto", url("/never"), "--wait", "never shows"];
@@ -156,21 +157,21 @@ async function signalled(t, engine, signals, gap, early = false) {
   let stderr = "";
   child.stderr.setEncoding("utf8").on("data", (chunk) => (stderr += chunk));
   const ended = new Promise((resolve) => child.on("close", (status, signal) => resolve({ status, signal })));
-  if (early) {
+  const shows = async () => {
+    for (let tries = 0; carrying(mark).length < 2 && child.exitCode === null && tries < 4000; tries++) await sleep(5);
+  };
+  if (when === "making") {
     for (let tries = 0; !readdirSync(own).some((name) => name.startsWith("playwright")) && tries < 20000; tries++) await sleep(1);
     child.kill(signals[0]);
-    for (let tries = 0; carrying(mark).length < 2 && child.exitCode === null && tries < 400; tries++) await sleep(5);
-    for (const signal of signals.slice(1)) {
-      await sleep(gap);
-      child.kill(signal);
-    }
+    await shows();
   } else {
-    for (let tries = 0; carrying(mark).length < 2 && tries < 200; tries++) await sleep(100);
-    await sleep(1000);
-    for (const signal of signals) {
-      child.kill(signal);
-      await sleep(gap);
-    }
+    await shows();
+    if (when === "up") await sleep(1000);
+    child.kill(signals[0]);
+  }
+  for (const signal of signals.slice(1)) {
+    await sleep(gap);
+    child.kill(signal);
   }
   const end = await ended;
   let left = carrying(mark);
@@ -380,15 +381,17 @@ describe("engine-tile", () => {
         });
       }
 
-      test("a SIGTERM as the browser starts and a second one as it is up leaves nothing behind", async (t) => {
-        if (!(await has(t, engine))) return;
-        const answer = await signalled(t, engine, ["SIGTERM", "SIGTERM"], 50, true);
-        assert.equal(answer.signal, null, `ended by ${answer.signal}`);
-        assert.equal(answer.status, 1);
-        assert.equal(answer.stderr, `engine-tile: ${engine} stopped by SIGTERM\n`);
-        assert.deepEqual(answer.left, []);
-        assert.deepEqual(answer.leftovers, []);
-      });
+      for (const [name, signals, when] of [["a SIGINT as the browser starts", ["SIGINT"], "spawned"], ["a SIGTERM as the browser starts and a second one as it is up", ["SIGTERM", "SIGTERM"], "making"]]) {
+        test(`${name} ends the call with its line and leaves nothing behind`, async (t) => {
+          if (!(await has(t, engine))) return;
+          const answer = await signalled(t, engine, signals, 50, when);
+          assert.equal(answer.signal, null, `ended by ${answer.signal}`);
+          assert.equal(answer.stderr, `engine-tile: ${engine} stopped by ${signals[0]}\n`);
+          assert.equal(answer.status, 1);
+          assert.deepEqual(answer.left, []);
+          assert.deepEqual(answer.leftovers, []);
+        });
+      }
 
       test("a page that redirects off localhost fails the step with the page's address, the other server reached once", async (t) => {
         if (!(await has(t, engine))) return;

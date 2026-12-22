@@ -11,9 +11,11 @@
 //                              pinned build's executable is missing, or, for WebKit on Linux, when
 //                              webkit-libs.mjs's check names a soname it lacks (run at every
 //                              reading), each naming `proto install`
-//   await driver.launch({ headless })   a browser of the engine, launched headed or headless
-//                              (the driver's own setting by default), as open launches one; the
-//                              capture (capture.mjs) launches its own headless
+//   await driver.launch({ headless, ownSignals })
+//                              a browser of the engine, launched headed or headless (the driver's
+//                              own setting by default), as open launches one; the capture
+//                              (capture.mjs) launches its own headless; with `ownSignals`,
+//                              Playwright handles no SIGINT or SIGTERM, which are the caller's
 //   const window = await driver.open(url, target, storageState, hooks)
 //                              a browser launched headed (headless with `headless`) with one
 //                              window in it, as window.reopen makes one; on any failure the
@@ -107,7 +109,7 @@ const answerTimeoutMs = 5_000;
 export function launchedDriver(name, { headless = false } = {}) {
   const type = () => playwright()[name];
   const version = () => pinnedBrowsers().find((browser) => browser.name === name).browserVersion;
-  const launch = ({ headless: launchHeadless = headless } = {}) => type().launch({ headless: launchHeadless, timeout: loadTimeoutMs, ...(name === "chromium" ? { channel: "chromium" } : {}) });
+  const launch = ({ headless: launchHeadless = headless, ownSignals = false } = {}) => type().launch({ headless: launchHeadless, timeout: loadTimeoutMs, ...(ownSignals ? { handleSIGINT: false, handleSIGTERM: false } : {}), ...(name === "chromium" ? { channel: "chromium" } : {}) });
   return {
     name,
     capabilities: {
