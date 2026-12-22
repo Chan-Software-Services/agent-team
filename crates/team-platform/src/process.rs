@@ -425,6 +425,12 @@ pub fn ancestry_unreadable(pid: u32, cause: &str) -> Error {
     )))
 }
 
+pub fn start_unreadable(pid: u32, cause: &str) -> Error {
+    Error::from(PlatformReason::PeerUnreadable(format!(
+        "when process {pid} started could not be read: {cause}"
+    )))
+}
+
 pub fn sockets_unreadable(pid: u32, cause: &str) -> Error {
     Error::from(PlatformReason::PeerUnreadable(format!(
         "the sockets process {pid} has bound could not be read: {cause}"
@@ -445,4 +451,21 @@ pub fn parent_listed_by(ps: &Path, pid: u32) -> Result<Option<u32>, Error> {
         .parse()
         .map(Some)
         .map_err(|error| ancestry_unreadable(pid, &format!("ps printed no pid: {error}")))
+}
+
+pub fn start_listed_by(ps: &Path, pid: u32) -> Result<Option<String>, Error> {
+    let output = Command::new(ps)
+        .args(["-o", "stat=,lstart=", "-p", &pid.to_string()])
+        .env("LC_ALL", "C")
+        .env("TZ", "UTC0")
+        .output()
+        .map_err(|error| start_unreadable(pid, &error.to_string()))?;
+    let listed = String::from_utf8_lossy(&output.stdout);
+    match listed.trim().split_once(char::is_whitespace) {
+        Some((state, start)) if output.status.success() => {
+            Ok((!state.starts_with('Z')).then(|| start.trim().to_owned()))
+        }
+        None if output.status.code() == Some(1) && listed.trim().is_empty() => Ok(None),
+        _ => Err(start_unreadable(pid, "ps did not list its state and start")),
+    }
 }

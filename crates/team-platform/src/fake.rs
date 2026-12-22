@@ -113,6 +113,9 @@ pub enum Operation {
     Ancestry {
         pid: u32,
     },
+    ProcessStarted {
+        pid: u32,
+    },
     BoundSockets {
         pid: u32,
         limit: Duration,
@@ -169,6 +172,7 @@ struct Tables {
     parents: BTreeMap<u32, u32>,
     bound: BTreeMap<u32, Vec<PathBuf>>,
     bound_sockets_fail: bool,
+    process_start_fail: bool,
     bound_sockets_delay: Duration,
     next_pid: u32,
     file_state_fails: bool,
@@ -276,6 +280,10 @@ impl FakePlatform {
 
     pub fn delay_bound_sockets(&self, delay: Duration) {
         self.tables().bound_sockets_delay = delay;
+    }
+
+    pub fn fail_next_process_start(&self) {
+        self.tables().process_start_fail = true;
     }
 
     pub fn fail_next_file_state(&self) {
@@ -734,6 +742,28 @@ impl Platform for FakePlatform {
             Some(parent) => Ok(Some(*parent)),
             None => process::parent_listed_by(Path::new(PS), at),
         })
+    }
+
+    fn process_started(&self, pid: u32) -> Result<Option<String>, Error> {
+        self.record(Operation::ProcessStarted { pid });
+        if mem::take(&mut self.tables().process_start_fail) {
+            return Err(process::start_unreadable(
+                pid,
+                "the fake platform fails this read",
+            ));
+        }
+        let scripted = {
+            let tables = self.tables();
+            tables
+                .processes
+                .iter()
+                .any(|(id, spec)| *id == pid && tables.scripted.contains_key(&spec.program))
+        };
+        if scripted {
+            Ok(None)
+        } else {
+            process::start_listed_by(Path::new(PS), pid)
+        }
     }
 
     fn bound_sockets(&self, pid: u32, limit: Duration) -> Result<Vec<PathBuf>, Error> {

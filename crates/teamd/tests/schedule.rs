@@ -561,14 +561,10 @@ fn a_run_that_cannot_start_is_logged_and_the_schedule_goes_on() {
 }
 
 #[test]
-fn the_scheduler_never_writes_the_ledger_or_any_file() {
-    let machine = Machine::new("2026-12-03T12:03:20Z");
-    machine.enable();
-    machine.platform.script_exit(&machine.program(), 0);
-    let mut scheduler = machine.scheduler();
-    machine.start(&mut scheduler);
-    machine.set("2026-12-03T12:05:00Z");
-    machine.tick(&mut scheduler);
+fn the_scheduler_writes_no_ledger_and_no_file_but_its_note_of_the_run() {
+    let machine = Machine::new("2026-12-03T12:04:00Z");
+    let (mut scheduler, release, _run) = a_run_under_way(&machine);
+    finish_the_run(&machine, &mut scheduler, &release);
     let writes: Vec<Operation> = machine
         .platform
         .operations()
@@ -586,9 +582,19 @@ fn the_scheduler_never_writes_the_ledger_or_any_file() {
             )
         })
         .collect();
-    assert_eq!(writes, Vec::new());
+    let note = machine.state().join("heartbeat-run.json");
+    assert!(
+        matches!(
+            writes.as_slice(),
+            [
+                Operation::ReplaceAtomically { path: noted, .. },
+                Operation::Remove { path: forgotten },
+            ] if *noted == note && *forgotten == note
+        ),
+        "{writes:?}"
+    );
     assert!(!machine.root.join("records/ledger.jsonl").exists());
-    assert_eq!(machine.spawned().len(), 2);
+    assert_eq!(machine.spawned().len(), 1);
     assert!(
         machine
             .platform
@@ -987,4 +993,171 @@ fn the_session_list_is_read_only_while_a_notice_or_a_claim_is_pending() {
         resuming.notices.pending(&[], &effects_of(&resuming)),
         "a claim left standing is pending until it is settled"
     );
+}
+
+fn finish_the_run(machine: &Machine, scheduler: &mut Scheduler, release: &Path) -> Vec<String> {
+    fs::write(release, "").expect("the release");
+    let deadline = Instant::now() + Duration::from_secs(10);
+    let mut lines = Vec::new();
+    while scheduler.beating().is_some() {
+        assert!(Instant::now() < deadline, "the run never ended: {lines:?}");
+        thread::sleep(Duration::from_millis(20));
+        lines.extend(machine.tick(scheduler).lines);
+    }
+    lines
+}
+
+fn a_run_under_way(machine: &Machine) -> (Scheduler, PathBuf, u32) {
+    machine.enable();
+    machine.last_run("2026-12-03T12:00:00Z");
+    let release = machine.blocking_program();
+    let mut scheduler = machine.scheduler();
+    machine.start(&mut scheduler);
+    machine.set("2026-12-03T12:05:00Z");
+    machine.tick(&mut scheduler);
+    let run = scheduler.beating().expect("a run under way");
+    (scheduler, release, run)
+}
+
+#[test]
+fn a_run_that_outlives_its_teamd_is_the_next_ones_run_and_no_second_one_starts() {
+    let machine = Machine::new("2026-12-03T12:04:00Z");
+    let (first, release, run) = a_run_under_way(&machine);
+    drop(first);
+
+    machine.set("2026-12-03T12:11:00Z");
+    let mut next = machine.scheduler();
+    assert_eq!(
+        machine.start(&mut next),
+        vec![format!(
+            "heartbeat: the run started at 2026-12-03T12:05:00Z, pid {run}, is still going"
+        )]
+    );
+    assert_eq!(next.beating(), Some(run));
+    machine.set("2026-12-03T12:15:00Z");
+    assert_eq!(
+        machine.tick(&mut next).lines,
+        vec![
+            "heartbeat: the mark at 2026-12-03T12:15:00Z was skipped: the run started at 2026-12-03T12:05:00Z is still going"
+        ]
+    );
+    assert_eq!(machine.spawned().len(), 1);
+
+    assert_eq!(
+        finish_the_run(&machine, &mut next, &release),
+        vec![
+            "heartbeat: the run started at 2026-12-03T12:05:00Z ended at 2026-12-03T12:15:00Z, and it is not this teamd's child, so its exit is not known"
+        ]
+    );
+    assert_eq!(
+        next.status(),
+        ScheduleStatus {
+            last_run: Some("2026-12-03T12:05:00Z".to_owned()),
+            last_exit: None,
+        }
+    );
+    machine.set("2026-12-03T12:20:00Z");
+    machine.tick(&mut next);
+    assert_eq!(machine.spawned().len(), 2);
+}
+
+#[test]
+fn a_disabled_heartbeat_still_knows_the_run_that_outlived_its_teamd() {
+    let machine = Machine::new("2026-12-03T12:04:00Z");
+    let (first, release, run) = a_run_under_way(&machine);
+    drop(first);
+    fs::remove_file(machine.state().join("heartbeat-enabled")).expect("the flag");
+
+    let mut next = machine.scheduler();
+    machine.start(&mut next);
+    assert_eq!(next.beating(), Some(run));
+    finish_the_run(&machine, &mut next, &release);
+    assert_eq!(machine.spawned().len(), 1);
+}
+
+#[test]
+fn a_run_that_died_with_its_teamd_does_not_hold_the_next_heartbeat_back() {
+    let machine = Machine::new("2026-12-03T12:04:00Z");
+    let (mut first, release, run) = a_run_under_way(&machine);
+    let noted = fs::read(machine.state().join("heartbeat-run.json")).expect("the run is noted");
+    finish_the_run(&machine, &mut first, &release);
+    assert!(
+        !machine.state().join("heartbeat-run.json").exists(),
+        "an ended run stays noted"
+    );
+    fs::write(machine.state().join("heartbeat-run.json"), noted).expect("the run noted again");
+    drop(first);
+
+    fs::remove_file(release).expect("the release");
+    machine.set("2026-12-03T12:11:00Z");
+    let mut next = machine.scheduler();
+    let lines = machine.start(&mut next);
+    assert_eq!(machine.spawned().len(), 2, "{lines:?}");
+    assert_ne!(next.beating(), Some(run));
+}
+
+#[test]
+fn another_process_given_the_noted_pid_is_not_taken_for_the_run() {
+    let machine = Machine::new("2026-12-03T12:04:00Z");
+    machine.enable();
+    machine.platform.script_exit(&machine.program(), 0);
+    let noted = json!({
+        "pid": std::process::id(),
+        "process_started": "a process that has gone",
+        "start": "2026-12-03T12:00:00Z",
+    });
+    fs::write(
+        machine.state().join("heartbeat-run.json"),
+        noted.to_string(),
+    )
+    .expect("the noted run");
+
+    let mut scheduler = machine.scheduler();
+    machine.start(&mut scheduler);
+    assert_eq!(machine.spawned().len(), 1);
+    assert!(!machine.state().join("heartbeat-run.json").exists());
+}
+
+#[test]
+fn one_failed_look_at_a_run_taken_over_does_not_drop_it() {
+    let machine = Machine::new("2026-12-03T12:04:00Z");
+    let (first, release, run) = a_run_under_way(&machine);
+    drop(first);
+    let mut next = machine.scheduler();
+    machine.start(&mut next);
+
+    machine.platform.fail_next_process_start();
+    let lines = machine.tick(&mut next).lines;
+    assert_eq!(lines.len(), 1, "{lines:?}");
+    assert!(
+        lines[0].starts_with(
+            "heartbeat: the run started at 2026-12-03T12:05:00Z could not be looked for: "
+        ),
+        "{lines:?}"
+    );
+    assert_eq!(next.beating(), Some(run));
+    assert!(machine.state().join("heartbeat-run.json").exists());
+
+    finish_the_run(&machine, &mut next, &release);
+    assert_eq!(machine.spawned().len(), 1);
+}
+
+#[test]
+fn a_noted_run_not_readable_at_the_start_holds_the_next_one_back_and_is_no_caller_until_seen() {
+    let machine = Machine::new("2026-12-03T12:04:00Z");
+    let (first, release, run) = a_run_under_way(&machine);
+    drop(first);
+
+    machine.set("2026-12-03T12:11:00Z");
+    machine.platform.fail_next_process_start();
+    let mut next = machine.scheduler();
+    let lines = machine.start(&mut next);
+    assert_eq!(lines.len(), 1, "{lines:?}");
+    assert_eq!(machine.spawned().len(), 1, "{lines:?}");
+    assert_eq!(next.beating(), None);
+
+    machine.tick(&mut next);
+    assert_eq!(next.beating(), Some(run));
+    finish_the_run(&machine, &mut next, &release);
+    assert_eq!(machine.spawned().len(), 1);
 }

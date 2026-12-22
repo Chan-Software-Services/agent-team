@@ -35,6 +35,11 @@ setup() {
 COORDINATOR='[{"id": "c0ffee00", "name": "coordinator", "status": "idle"}, {"id": "a5515700", "name": "assistant", "status": "idle"}]'
 
 teardown() {
+  # A heartbeat run a test holds is let go and waited for, so a failing test leaves none running.
+  if [[ -e $BATS_TEST_TMPDIR/hold ]]; then
+    rm "$BATS_TEST_TMPDIR/hold"
+    flock -w 60 "$HOME/.local/state/agent-team/heartbeat.lock" true
+  fi
   [[ ! -f $BATS_TEST_TMPDIR/http.pids ]] || xargs kill <"$BATS_TEST_TMPDIR/http.pids" 2>/dev/null || true
 }
 
@@ -908,6 +913,41 @@ alert: checkpoint: the post to #coordinator failed (Discord failed POST channels
   stub_reply claude "$COORDINATOR"
   teamd_heartbeat
   assert_equal "$(open_alerts)" ""
+}
+
+@test "a heartbeat run that outlives its teamd is the next teamd's heartbeat: no run is started beside it, and its alerts are judged" {
+  local started tick
+  touch "$state/heartbeat-enabled" "$BATS_TEST_TMPDIR/hold"
+  # The session list cannot be read, and the heartbeat run's own read of it, its coordinator step,
+  # waits while the hold is there.
+  stub_script claude <<'SH'
+if [[ -n ${TEAM_HEARTBEAT_JOB:-} && -e $BATS_TEST_TMPDIR/hold ]]; then
+  : >"$BATS_TEST_TMPDIR/held"
+  for ((tick = 0; tick < 1200; tick++)); do
+    [[ -e $BATS_TEST_TMPDIR/hold ]] || break
+    command -p sleep 0.05
+  done
+fi
+echo "cannot reach the daemon"
+exit 1
+SH
+  TEAMD_TEST_HEARTBEAT=1 TEAMD_TEST_IDLE_EXIT=60 run_bin -0 team status
+  for ((tick = 0; tick < 600; tick++)); do
+    [[ ! -e $BATS_TEST_TMPDIR/held ]] || break
+    pause 0.1
+  done
+  [[ -e $BATS_TEST_TMPDIR/held ]]
+  started=$(heartbeats_started)
+
+  teamd_test_stop
+  TEAMD_TEST_HEARTBEAT=1 TEAMD_TEST_IDLE_EXIT=60 run_bin -0 team status
+  assert_equal "$(heartbeats_started)" "$started"
+
+  rm "$BATS_TEST_TMPDIR/hold"
+  flock -w 60 "$state/heartbeat.lock" true
+  jq -e '.last_run.end != null' "$record" >/dev/null
+  assert_equal "$(alert_lines | grep 'cannot judge' || true)" ""
+  assert_equal "$(grep -c 'another run is still going' "$log" || true)" 0
 }
 
 @test "a process under teamd's heartbeat that has left its kernel session, as every Claude session does, is not taken for the heartbeat" {
