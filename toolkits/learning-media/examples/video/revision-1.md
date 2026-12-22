@@ -1,0 +1,4 @@
+- n1-1: The Theorem scene now keeps the labelled triangle at the left, at 60%, with the formula beside it on the right.
+- n1-2: The Proof scene labels the sides `a = 3`, `b = 4` and `c = 5`, and each square holds its side squared, `3^2 = 9`, `4^2 = 16` and `5^2 = 25`.
+- n1-3: The squares now grow from their centres one at a time, `a`'s, then `b`'s, then `c`'s, 0.8 seconds each.
+- n1-4: The Theorem and Proof scenes hold their last frame for 2 seconds instead of 1; the Intro is unchanged, so its render came from Manim's cache.

@@ -1,0 +1,4 @@
+- n1-1: The caption now says the grey cells are the ones already ruled out, and the found cell is filled in.
+- n1-2: "What it needs" now walks a search for 4 in the unsorted list 9, 2, 7, 4, 1: the middle, 7, is more than 4, so the right half goes and 4 with it, and the search reports 4 missing.
+- n1-3: "How many steps" now says reading a million items one by one takes up to a million steps, against binary search's 20.
+- n1-4: Each step's line in the demo now ends with how many items are still in play.

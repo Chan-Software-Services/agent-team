@@ -1,0 +1,425 @@
+<!doctype html>
+<!-- The binary search explainer, the learning-media toolkit's worked example, made from the explainer's template.
+Adapted from analyticalmonk/explain-this (commit f64dab45), skills/creating-explainers/assets/article-template.html,
+with its web font link removed, system fonts, a dark scheme, the Content-Security-Policy and a figure that fits 390 px.
+Copyright (c) 2026 analyticalmonk, MIT licence; NOTICE.md holds it. -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:">
+<title>Binary search</title>
+<style>
+*, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+:root {
+  color-scheme: light dark;
+  --text: #2b2a28;
+  --text-secondary: #5f5c57;
+  --text-tertiary: #77736d;
+  --bg: #faf8f4;
+  --surface: #ffffff;
+  --surface-soft: rgba(0, 0, 0, 0.03);
+  --link: #004276;
+  --border: rgba(0, 0, 0, 0.12);
+  --content-width: 720px;
+  --sidebar-width: 220px;
+
+  --font-serif: Charter, "Bitstream Charter", "Sitka Text", Cambria, Georgia, serif;
+  --font-mono: ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace;
+  --font-sans: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+
+  /* One accent per explainer, with its light and dark forms; blue here. */
+  --accent: #2563eb;
+  --accent-light: #eff6ff;
+  --accent-border: #bfdbfe;
+  --accent-dark: #1e40af;
+  --on-accent: #ffffff;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --text: #e8e6e1;
+    --text-secondary: #b5b1aa;
+    --text-tertiary: #959089;
+    --bg: #17181b;
+    --surface: #202227;
+    --surface-soft: rgba(255, 255, 255, 0.04);
+    --link: #8ab4ff;
+    --border: rgba(255, 255, 255, 0.14);
+    --accent: #7aa2ff;
+    --accent-light: #1c2540;
+    --accent-border: #33457a;
+    --accent-dark: #b9ccff;
+    --on-accent: #0d1220;
+  }
+}
+
+html { font-size: 18px; -webkit-font-smoothing: antialiased; }
+body { font-family: var(--font-serif); background: var(--bg); color: var(--text); line-height: 1.75; }
+
+/* Page wrapper */
+.page-wrapper {
+  max-width: calc(var(--content-width) + var(--sidebar-width) + 80px);
+  margin: 0 auto; padding: 0 24px;
+  display: flex; gap: 40px;
+}
+
+/* Sidebar */
+.sidebar {
+  width: var(--sidebar-width); flex-shrink: 0;
+  padding-top: 2.5rem;
+  position: sticky; top: 24px;
+  height: fit-content;
+  max-height: calc(100vh - 48px);
+  overflow-y: auto;
+}
+#toc { display: flex; flex-direction: column; gap: 1px; }
+#toc a {
+  font-family: var(--font-sans); font-size: 0.72rem;
+  color: var(--text-secondary); text-decoration: none;
+  padding: 4px 12px;
+  border-left: 2px solid transparent;
+  display: block;
+}
+#toc a.sub { padding-left: 24px; font-size: 0.68rem; color: var(--text-tertiary); }
+#toc a:hover { color: var(--text); }
+#toc a.active { color: var(--accent-dark); border-left-color: var(--accent); font-weight: 600; }
+
+/* Main content */
+.content { flex: 1; min-width: 0; max-width: var(--content-width); padding-bottom: 6rem; }
+
+/* Article header */
+.article-header { padding: 3rem 0 2rem; border-bottom: 1px solid var(--border); margin-bottom: 2rem; }
+.overline {
+  font-family: var(--font-sans);
+  font-size: 0.7rem; font-weight: 600;
+  text-transform: uppercase; letter-spacing: 0.08em;
+  color: var(--accent);
+  margin-bottom: 0.75rem;
+}
+h1 { font-size: 2.8rem; font-weight: 700; line-height: 1.1; letter-spacing: -0.02em; margin-bottom: 1rem; }
+.article-subtitle { font-size: 1.2rem; font-style: italic; color: var(--text-secondary); line-height: 1.55; }
+.article-meta-header {
+  font-family: var(--font-sans); font-size: 0.72rem;
+  color: var(--text-tertiary);
+  margin-top: 1.5rem;
+  display: flex; gap: 16px; flex-wrap: wrap;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  @keyframes fadeInUp {
+    from { opacity: 0; transform: translateY(12px); }
+    to { opacity: 1; transform: translateY(0); }
+  }
+  h1 { animation: fadeInUp 0.7s ease 0.2s both; }
+  .article-subtitle { animation: fadeInUp 0.7s ease 0.3s both; }
+}
+
+/* Sections */
+section { margin-top: 2.5rem; }
+h2 { font-size: 1.65rem; font-weight: 600; line-height: 1.25; letter-spacing: -0.01em; margin-bottom: 1rem; padding-top: 0.5rem; }
+h3 { font-size: 1.25rem; font-weight: 600; line-height: 1.3; margin-top: 1.8rem; margin-bottom: 0.75rem; }
+p { margin-bottom: 1rem; }
+.lead { font-size: 1.15rem; color: var(--text-secondary); line-height: 1.7; }
+a { color: var(--link); }
+
+/* Formulas: the browser's own MathML */
+math { font-size: 1.1em; }
+math[display="block"] { margin: 1.2rem 0; overflow-x: auto; overflow-y: hidden; }
+
+/* Code */
+code { font-family: var(--font-mono); font-size: 0.82em; background: var(--surface-soft); padding: 0.15em 0.4em; border-radius: 3px; }
+.code-block {
+  background: #2c2c2c; color: #e0e0e0;
+  font-family: var(--font-mono); font-size: 0.75rem;
+  line-height: 1.7;
+  padding: 1.2rem 1.5rem; border-radius: 6px;
+  overflow-x: auto; margin: 1.2rem 0;
+  white-space: pre;
+}
+
+/* Callout */
+.callout {
+  border-left: 3px solid var(--accent);
+  background: var(--accent-light);
+  padding: 1rem 1.25rem;
+  border-radius: 0 6px 6px 0;
+  margin: 1.5rem 0;
+  font-size: 0.95rem;
+}
+.callout strong { color: var(--accent-dark); }
+
+/* Figures */
+.figure { margin: 2.5rem 0; border: 1px solid var(--border); border-radius: 8px; overflow: hidden; background: var(--surface); }
+.figure-label {
+  font-family: var(--font-sans);
+  font-size: 0.65rem; font-weight: 600;
+  text-transform: uppercase; letter-spacing: 0.06em;
+  color: var(--text-tertiary);
+  padding: 0.75rem 1rem 0;
+}
+.figure-canvas-wrap { width: 100%; padding: 0.5rem 1rem; }
+.figure-canvas-wrap canvas { display: block; width: 100%; }
+.figure-controls {
+  display: flex; align-items: center; gap: 0.5rem;
+  padding: 0.6rem 1rem;
+  background: var(--surface-soft);
+  border-top: 1px solid var(--border);
+  flex-wrap: wrap;
+}
+.ctrl-btn {
+  font-family: var(--font-sans);
+  font-size: 0.8rem; font-weight: 500;
+  min-height: 40px; min-width: 40px;
+  padding: 0.4rem 0.9rem;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--surface);
+  color: var(--text);
+  cursor: pointer;
+}
+.ctrl-btn:hover { border-color: var(--text-tertiary); }
+.ctrl-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.ctrl-btn.primary { background: var(--accent); color: var(--on-accent); border-color: var(--accent); }
+.ctrl-btn.primary:hover { background: var(--accent-dark); border-color: var(--accent-dark); }
+.ctrl-btn:disabled { opacity: 0.5; cursor: default; }
+.ctrl-label { font-family: var(--font-sans); font-size: 0.8rem; color: var(--text-secondary); }
+.figure-caption {
+  font-family: var(--font-sans);
+  font-size: 0.8rem; color: var(--text-secondary);
+  padding: 0.6rem 1rem 0.75rem;
+  border-top: 1px solid var(--border);
+  line-height: 1.55;
+}
+
+/* Footer */
+.article-footer {
+  max-width: calc(var(--content-width) + var(--sidebar-width) + 80px);
+  margin: 0 auto;
+  padding: 2rem 24px 4rem;
+  border-top: 1px solid var(--border);
+}
+.article-footer p { font-family: var(--font-sans); font-size: 0.75rem; color: var(--text-tertiary); line-height: 1.7; }
+
+/* Narrow screens */
+@media (max-width: 1060px) {
+  .sidebar { display: none; }
+  .page-wrapper { display: block; }
+  .content { max-width: 100%; }
+}
+@media (max-width: 600px) {
+  html { font-size: 16px; }
+  .page-wrapper { padding: 0 16px; }
+  .article-footer { padding: 2rem 16px 4rem; }
+  h1 { font-size: 2rem; }
+}
+
+/* The demo: the list as a row of cells, the range still searched in full colour */
+.demo-list {
+  list-style: none;
+  display: grid; grid-template-columns: repeat(16, minmax(0, 1fr)); gap: 4px;
+  padding: 1rem;
+}
+.demo-list li {
+  font-family: var(--font-mono); font-size: 0.72rem;
+  text-align: center;
+  padding: 0.45rem 0 0.3rem;
+  border: 1px solid var(--border); border-radius: 4px;
+  background: var(--surface);
+}
+.demo-list li small { display: block; font-size: 0.58rem; color: var(--text-tertiary); }
+.demo-list li.out { opacity: 0.3; }
+.demo-list li.mid { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); background: var(--accent-light); }
+.demo-list li.hit { background: var(--accent); color: var(--on-accent); border-color: var(--accent); }
+.demo-list li.hit small { color: var(--on-accent); }
+.demo-target {
+  font-family: var(--font-sans); font-size: 0.9rem;
+  width: 5.5rem; min-height: 40px;
+  padding: 0.3rem 0.5rem;
+  border: 1px solid var(--border); border-radius: 6px;
+  background: var(--surface); color: var(--text);
+}
+.demo-target:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.demo-status { font-family: var(--font-sans); font-size: 0.85rem; padding: 0.6rem 1rem 0; min-height: 2.4rem; }
+@media (max-width: 600px) {
+  .demo-list { grid-template-columns: repeat(8, minmax(0, 1fr)); padding: 0.75rem; }
+}
+</style>
+</head>
+<body>
+
+<div class="page-wrapper">
+  <aside class="sidebar">
+    <nav id="toc" aria-label="Sections">
+      <a href="#guess">Guess the middle</a>
+      <a href="#halving">Watch the range halve</a>
+      <a href="#demo" class="sub">The demo</a>
+      <a href="#steps">How many steps</a>
+      <a href="#needs">What it needs</a>
+    </nav>
+  </aside>
+
+  <main class="content">
+    <header class="article-header">
+      <div class="overline">Algorithms</div>
+      <h1>Binary search</h1>
+      <p class="article-subtitle">How to find one item in a sorted list of a million by looking at only twenty of them.</p>
+      <div class="article-meta-header">
+        <span>4 min read</span>
+        <span>1 interactive figure</span>
+      </div>
+    </header>
+
+    <section id="guess">
+      <h2>Guess the middle</h2>
+      <p class="lead">I am thinking of a number from 1 to 100, and after each guess I say only "higher" or "lower". What should you guess first?</p>
+      <p>You could start at 1 and count up, and you might need a hundred guesses. Guess 50 instead, and whatever I answer, half the numbers are gone. Guess the middle of what is left, and half of that goes too. Seven guesses are always enough, because seven halvings take a hundred numbers down to one.</p>
+      <p>Binary search is that game played on a sorted list. You look at the middle item and compare it with the one you want. If they match, you are done. If the middle is smaller, the item can only be to its right, so the left half goes; if it is larger, the right half goes. Then you do it again on the half that is left.</p>
+    </section>
+
+    <section id="halving">
+      <h2>Watch the range halve</h2>
+      <p>The demo below holds sixteen numbers in order. Type one of them as the target and press Step. Each step looks at the middle of the range still in play, outlined, and greys out the half that cannot hold the target.</p>
+
+      <div class="figure" id="demo" data-size="16" data-last="85">
+        <div class="figure-label">Figure 1 - Binary search on sixteen numbers</div>
+        <ol class="demo-list" id="demo-list" aria-label="The sorted list"></ol>
+        <p class="demo-status" id="demo-status" aria-live="polite">Type a target from the list and press Step.</p>
+        <div class="figure-controls">
+          <label class="ctrl-label" for="demo-target">Target</label>
+          <input class="demo-target" id="demo-target" type="number" inputmode="numeric" value="62">
+          <button type="button" class="ctrl-btn primary" id="demo-step">Step</button>
+          <button type="button" class="ctrl-btn" id="demo-reset">Reset</button>
+        </div>
+        <div class="figure-caption">The <strong>outlined cell</strong> is the middle of the range still in play, the <strong>grey cells</strong> are ruled out, and the <strong>filled cell</strong> is the target once it is found. The small number under each value is its position.</div>
+      </div>
+
+      <p>Try 62: the middle of the sixteen is 34, which is smaller, so the left eight go. The middle of the right eight is 58, still smaller, so four more go. Then 70, too big, and then 62 itself. Four steps, where reading the list from the left would have taken thirteen.</p>
+    </section>
+
+    <section id="steps">
+      <h2>How many steps</h2>
+      <p>Each step at least halves the range, so the question is how many times you can halve a list of <var>n</var> items before one is left. That is the base-2 logarithm of <var>n</var>, rounded down, and one more step looks at the last item:</p>
+      <math display="block">
+        <mrow>
+          <mtext>steps</mtext><mo>&#x2264;</mo>
+          <mrow><mo>&#x230A;</mo><msub><mi>log</mi><mn>2</mn></msub><mo>&#x2061;</mo><mi>n</mi><mo>&#x230B;</mo></mrow>
+          <mo>+</mo><mn>1</mn>
+        </mrow>
+      </math>
+      <p>For the sixteen numbers in the demo that is 4 + 1 = 5 steps, which is what the last number, 85, takes. For a million items it is 19 + 1 = 20 steps. Doubling the list adds one step.</p>
+      <p>Reading the list one item at a time from the start can take as many steps as there are items: sixteen for the demo, and a million for a million. Binary search does the million in twenty.</p>
+      <div class="callout"><strong>The key idea:</strong> every comparison throws away half of what is left, so the work grows with the number of digits in <var>n</var>, not with <var>n</var>.</div>
+    </section>
+
+    <section id="needs">
+      <h2>What it needs</h2>
+      <p>Binary search works only on a sorted list. The step that throws away half the list trusts that everything left of the middle is smaller and everything right of it is larger; in an unsorted list that is not true, and the search can throw away the half that holds the target.</p>
+      <p>Search for 4 in the unsorted list 9, 2, 7, 4, 1. The middle is 7, more than 4, so the right half goes, and 4 goes with it. The middle of what is left is 9, also more than 4, and then nothing is left: the search says 4 is missing when it is right there.</p>
+      <p>It also needs to reach the middle item in one move, as an array does. On a linked list, reaching the middle means walking to it, and the walking costs more than the search saves.</p>
+    </section>
+  </main>
+</div>
+
+<footer class="article-footer">
+  <p>Sources: Donald E. Knuth, The Art of Computer Programming, volume 3, Sorting and Searching, second edition, section 6.2.1, on binary search and its count of comparisons. The step counts are worked out in the text.</p>
+</footer>
+
+<script>
+// ========== Figure 1: binary search on sixteen numbers ==========
+// The range in play is lo..hi; each step looks at the middle and drops the half that cannot
+// hold the target.
+(function () {
+  const figure = document.getElementById("demo");
+  const values = [3, 8, 12, 17, 21, 26, 30, 34, 39, 45, 51, 58, 62, 70, 77, 85];
+  const list = document.getElementById("demo-list");
+  const status = document.getElementById("demo-status");
+  const input = document.getElementById("demo-target");
+  const stepButton = document.getElementById("demo-step");
+  const cells = values.map((value, i) => {
+    const cell = document.createElement("li");
+    cell.innerHTML = `${value}<small>${i + 1}</small>`;
+    list.append(cell);
+    return cell;
+  });
+  figure.dataset.size = String(values.length);
+  figure.dataset.last = String(values[values.length - 1]);
+  let state;
+
+  function reset() {
+    state = { lo: 0, hi: values.length - 1, mid: null, steps: 0, done: false };
+    for (const cell of cells) cell.className = "";
+    stepButton.disabled = false;
+    status.textContent = "Type a target from the list and press Step.";
+  }
+
+  function step() {
+    if (state.done) return;
+    const target = Number(input.value);
+    if (input.value.trim() === "" || !Number.isInteger(target)) {
+      status.textContent = "Type a whole number to look for.";
+      return;
+    }
+    const mid = Math.floor((state.lo + state.hi) / 2);
+    state.steps += 1;
+    state.mid = mid;
+    const value = values[mid];
+    if (value === target) {
+      state.done = true;
+      status.textContent = `Step ${state.steps}: the middle is ${value}. Found it at position ${mid + 1} after ${state.steps} steps.`;
+    } else if (value < target) {
+      state.lo = mid + 1;
+      status.textContent = `Step ${state.steps}: the middle, ${value}, is less than ${target}, so it and everything left of it go; ${left()} left.`;
+    } else {
+      state.hi = mid - 1;
+      status.textContent = `Step ${state.steps}: the middle, ${value}, is more than ${target}, so it and everything right of it go; ${left()} left.`;
+    }
+    if (!state.done && state.lo > state.hi) {
+      state.done = true;
+      status.textContent = `${target} is not in the list: after ${state.steps} steps no range is left.`;
+    }
+    stepButton.disabled = state.done;
+    draw();
+  }
+
+  function left() {
+    const n = Math.max(0, state.hi - state.lo + 1);
+    return n === 1 ? "1 item" : `${n} items`;
+  }
+
+  function draw() {
+    cells.forEach((cell, i) => {
+      const hit = state.done && i === state.mid && values[i] === Number(input.value);
+      cell.className = hit ? "hit" : i === state.mid ? "mid" : i < state.lo || i > state.hi ? "out" : "";
+    });
+  }
+
+  stepButton.addEventListener("click", step);
+  document.getElementById("demo-reset").addEventListener("click", reset);
+  input.addEventListener("input", reset);
+  reset();
+})();
+
+// ========== The sidebar ==========
+// Marks the contents link of the section in view; it reads the links from #toc.
+(function () {
+  const links = [...document.querySelectorAll("#toc a")];
+  const sections = links
+    .map((link) => ({ link, el: document.getElementById(link.getAttribute("href").slice(1)) }))
+    .filter((entry) => entry.el);
+
+  function update() {
+    const y = window.scrollY + 80;
+    let current = sections[0];
+    for (const entry of sections) if (entry.el.offsetTop <= y) current = entry;
+    for (const link of links) link.classList.toggle("active", current?.link === link);
+  }
+
+  window.addEventListener("scroll", update, { passive: true });
+  update();
+})();
+</script>
+
+</body>
+</html>
