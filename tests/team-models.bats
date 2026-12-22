@@ -56,8 +56,8 @@ case_0() {
   assert_contains "$output" "reviewer.rereview          rereview"
   assert_contains "$output" "planner.retro              retro"
   assert_contains "$output" "planner.architecture       architecture"
-  assert_contains "$output" "research, retro,
-architecture or topic. A bare dotted key"
+  assert_contains "$output" "a path is a row of bin/lib/lifecycle.json's paths, as
+team-open's header lists them. A bare dotted key"
   assert_contains "$output" "Specificity is compared in order: the category's depth"
 }
 
