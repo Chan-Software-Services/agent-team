@@ -20,6 +20,7 @@ def wire_upcast:
     | (if has("conversation") then .["conversation"] |= door_reference else . end)
     | (if has("message") then .["message"] |= door_reference else . end)
     | (if has("channel") then .["channel"] |= door_reference else . end)
+    | (if ($kind | IN("merged")) and has("delegation") then .["delegation"] |= door_reference else . end)
     | (if ($kind | IN("done")) and has("relay") then .["relay"] |= door_reference else . end)
     | (if ($kind | IN("walk")) and has("reseeded") then .["reseeded"] |= door_reference else . end)
     | (if ($kind | IN("closed")) and has("conversations") then .["conversations"] |= door_references else . end)

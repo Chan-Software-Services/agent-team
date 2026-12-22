@@ -203,7 +203,7 @@ inbox_down() {
   run_bin -0 team-snapshot --json
   local snapshot=$output
   assert_equal "$(jq -r .schema <<<"$snapshot")" "team-snapshot/1"
-  assert_equal "$(jq -c 'keys_unsorted' <<<"$snapshot")" '["schema","tasks","level","awaiting_resume","resources","default_withdrawn","production","denials","sessions","strays","prs","pending_asks","waiting","items","queue"]'
+  assert_equal "$(jq -c 'keys_unsorted' <<<"$snapshot")" '["schema","tasks","level","awaiting_resume","resources","default_withdrawn","merge_delegated","production","denials","sessions","strays","prs","pending_asks","waiting","items","queue"]'
   assert_equal "$(jq -r '.tasks | map(.task) | join(" ")' <<<"$snapshot")" "T3 T4"
   run_bin -0 team-state T3 --json
   assert_equal "$(jq -c '.tasks[0]' <<<"$snapshot")" "$(jq -c . <<<"$output")"
@@ -519,6 +519,49 @@ Live team sessions: none"
   event T4 merge-standing '{project: "all", message: "1564100000000000005", channel: "1562486564871995482"}'
   run_bin -0 team-snapshot
   [[ $output != *"merge word"* ]]
+}
+
+@test "a trip of the circuit breaker has a line in place of a withdrawal's until the default word is given back" {
+  reserve_agent_team
+  open_prs owner/proj '[]'
+  opened T3
+  event T3 merge-breaker-tripped '{ts: "2026-10-22T05:00:00Z", scope: "proj", url: "https://github.com/owner/proj/pull/3",
+    merge: "1111111111111111111111111111111111111111", merged_at: "2026-10-22T03:00:00Z",
+    revert: "abcdef0123456789abcdef0123456789abcdef01", reverted_at: "2026-10-22T04:00:00Z"}'
+  run_bin -0 team-snapshot
+  assert_equal "$(sed -n 4,5p <<<"$output")" "Default merge word off for project proj since 2026-10-22T05:00:00Z: the circuit breaker (abcdef0 reverted https://github.com/owner/proj/pull/3, T3)
+Live team sessions: none"
+  run_bin -0 team-snapshot --json
+  assert_equal "$(jq -c '.default_withdrawn | map([.event, .scope, .revert[:7]])' <<<"$output")" '[["merge-breaker-tripped","proj","abcdef0"]]'
+  said T3 merge-default-restored proj 1564100000000000001 2026-10-22T06:00:00Z
+  run_bin -0 team-snapshot
+  assert_equal "$(sed -n 4p <<<"$output")" "Live team sessions: none"
+}
+
+@test "Daniel's standing merge word has a line after the withdrawals while it stands, and --json holds its event" {
+  reserve_agent_team
+  open_prs owner/proj '[]'
+  open_prs owner/conv '[]'
+  opened T3
+  run_bin -0 team-snapshot
+  [[ $output != *"Standing merge word"* ]]
+  run_bin -0 team-snapshot --json
+  assert_equal "$(jq -c .merge_delegated <<<"$output")" null
+  said T3 merge-default-withdrawn task 1564100000000000001 2026-10-22T03:00:00Z
+  event T3 merge-delegated '{ts: "2026-10-22T04:00:00Z", message: "1564100000000000002", channel: "1562486564871995482"}'
+  run_bin -0 team-snapshot
+  assert_equal "$(sed -n 4,6p <<<"$output")" "$(withdrawn_line T3 1564100000000000001 2026-10-22T03:00:00Z T3)
+Standing merge word for the team's own project since 2026-10-22T04:00:00Z (Discord message 1564100000000000002, T3)
+Live team sessions: none"
+  run_bin -0 team-snapshot --json
+  assert_equal "$(jq -c '.merge_delegated | [.task, .message.id]' <<<"$output")" '["T3","1564100000000000002"]'
+  # Its withdrawal ends the line; given again, it stands again.
+  event T3 merge-delegation-withdrawn '{ts: "2026-10-22T05:00:00Z", message: "1564100000000000003", channel: "1562486564871995482", reason: "Daniel withdrew it"}'
+  run_bin -0 team-snapshot
+  [[ $output != *"Standing merge word"* ]]
+  event T3 merge-delegated '{ts: "2026-10-22T06:00:00Z", message: "1564100000000000004", channel: "1562486564871995482"}'
+  run_bin -0 team-snapshot
+  assert_contains "$output" "Standing merge word for the team's own project since 2026-10-22T06:00:00Z (Discord message 1564100000000000004, T3)"
 }
 
 # production_check <project> <name>: an [[<project>.uptime]] check of the registry, on the loopback

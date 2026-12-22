@@ -11,7 +11,7 @@ use std::time::{Duration, Instant};
 
 use serde_json::{Value, json};
 use team_api::client::Client;
-use team_api::wire::{AppendRequest, InboxAnswer};
+use team_api::wire::{AnswerAskRequest, AppendRequest, InboxAnswer};
 use team_model::error::Class;
 
 const START_WAIT: Duration = Duration::from_secs(20);
@@ -222,6 +222,14 @@ fn walk() -> Value {
     json!({"key": "walk T14 2026-12-08T09:00:00Z", "rule": "walk", "item": WALK, "task": "T14",
         "text": "T14 Fourteen: walk under way", "link": null, "since": "2026-12-08T09:00:00Z",
         "unblocks": {"tasks": 1, "tickets": 0, "prs": 0}, "name": "walk T14"})
+}
+
+fn merge_ready(task: &str, name: &str) -> Value {
+    let url = "https://github.com/o/r/pull/9";
+    json!({"key": format!("pr {url}"), "rule": "merge-ready", "item": format!("request/pr/{url}"),
+        "task": task, "text": format!("{task} Nine: ready to merge"), "link": url,
+        "since": "2026-12-08T08:00:00Z", "unblocks": {"tasks": 1, "tickets": 0, "prs": 1},
+        "name": name})
 }
 
 fn withdrawal() -> Value {
@@ -632,4 +640,42 @@ fn the_kinds_that_trigger_the_rules_are_read_from_their_header_and_a_header_nami
     );
     assert_eq!(teamd::inbox::triggers("#!/bin/sh\n# Triggers:\n#\n"), None);
     assert_eq!(teamd::inbox::triggers("#!/bin/sh\n# Usage: x\n"), None);
+}
+
+#[test]
+fn a_number_naming_a_pr_is_refused_with_the_log_line_for_the_head_its_name_shows() {
+    let home = Home::new();
+    let url = "https://github.com/o/r/pull/9";
+    let by_number = |home: &Home, name: &str| {
+        home.rules(&json!([merge_ready("T9", name)]));
+        let mut service = home.serve(false);
+        let client = home.connect(&mut service);
+        let error = client
+            .answer_ask(&AnswerAskRequest {
+                task: None,
+                id: None,
+                item: Some(1),
+                message: "1001".to_owned(),
+                channel: None,
+            })
+            .expect_err("a PR's number is refused");
+        stop(&mut service);
+        (error.class(), error.to_string())
+    };
+    let log = |head: &str| {
+        (
+            Class::Refused,
+            format!(
+                "item 1 is T9's PR {url}, which Daniel's word merges: on a merge word, log team-log T9 merge-approved url={url} message=1001 {head}, then run team-merge T9"
+            ),
+        )
+    };
+    assert_eq!(
+        by_number(&home, &format!("pr T9 {url} at 9999999")),
+        log("head=9999999 item=1")
+    );
+    assert_eq!(
+        by_number(&Home::new(), &format!("pr T9 {url}")),
+        log("head=<the full sha you asked on>")
+    );
 }
