@@ -133,6 +133,7 @@ One path per bullet and one thing per line of at most 300 characters, alphabetic
     - `src/check.rs`: `team check`, the rule registry's and the doc's tables' check, with `--write`, over the checkout at `--root` (the code checkout by default): the real `Tree` over git's file list and the symbol finders, with `src/check/tests.rs`.
     - `src/codegraph_mcp.rs`: `team codegraph-mcp`, the stand-in for CodeGraph's MCP server: one `codegraph_explore` tool that syncs the index and runs `codegraph explore` under per-call time limits, in arrival order.
     - `src/consult.rs`: `team consult list`, `show` and `check`: `consult_list` printed a line per consult or as JSON, a record's file, and `consult_check`'s text rendered.
+    - `src/day.rs`: `team day`: the list and `add`, `done`, `keep`, `drop` and `date` as the API's `day_*` verbs, printed as the day's list or as JSON, and `roll --dry-run`, which replays the team home's ledger itself; its tests are `tests/day.rs`.
     - `src/fetch.rs`: `team fetch` and the hidden `team fetch-inside`, the link fetcher's command over `team-fetch`'s port and `fetch-sites`, with `src/fetch/`: what it keeps and tidies in the machine's state (`kept.rs`), its log and `--stats` (`log.rs`) and its tests.
     - `src/hook.rs`: `team hook codegraph-reminder`, the search reminder hook `settings/worker.json` runs, which refuses nothing, and `team hook consult-record`, the consultant's SubagentStop hook, which sends the finished consult to teamd and always exits 0.
     - `src/memory.rs`: `team memory`'s local reads, which need no `teamd`: `regroup --print-map` and `check` (`--json`), over `team-model`'s memory rules and the team home's directory, and its verbs' arguments.
@@ -172,6 +173,8 @@ One path per bullet and one thing per line of at most 300 characters, alphabetic
   - `teamd/`: the `teamd` binary, wiring `team-core` to adapters: `teamd serve` on its socket, heartbeat, watchdog, reports, notices, door jobs, reconcile and these; `teamd service`, units, the door's token; `teamd ledger`, client, checks; `generate`, `session`, `vcs`; elsewhere `generate` alone.
     - `src/ask_consults.rs`: the consult check `ask` and `team_ask` run on a question before anything is posted: its `Consult:` lines against the ledger's consults, the plan's files and the record files, and the `consult-cited` lines the ask logs.
     - `src/consults.rs`: `team consult`'s verbs, `consult_record`, which writes a good consult's record file once and logs a `consulted` line for it or for its refusal, `consult_list` and `consult_check`, which checks a text's consult lines and logs its citations.
+    - `src/day.rs`: `team day`'s verbs, `day_list`, `day_add`, `day_done`, `day_keep`, `day_drop` and `day_date`, each under one day lock, and each but `day_list` on Daniel's word at the command line or an assistant's `--from` their message; its tests are `tests/day.rs`.
+    - `src/day_roll.rs`: the day's rule, run at each heartbeat mark on the lease holder and first by every day verb: it archives the ended day's thread, posts today's head with the 3-day questions and opens its thread; its tests are `tests/day_roll.rs`.
     - `src/findings.rs`: `team findings`' verbs, record, triage and list.
     - `src/lease.rs`: the lease verbs and the one reading the lease watch (`src/watch.rs`, which `teamd serve --no-lease-watch` turns off) takes each minute.
     - `src/memory.rs`: `team memory`'s verbs, collect, list, approve (`--topic` or `--standalone`), drop, regroup (`--map`) and ticket.
@@ -189,7 +192,7 @@ One path per bullet and one thing per line of at most 300 characters, alphabetic
   - `rust-core.md`: the Rust core's design: principles, the glossary's link to `CONTEXT.md`, the record, the machines, authority, effects, the engine, the ports and the API, the crates, the order of work, what is open, the port map of each script, event kind and config file, the decisions index.
 - `LAYOUT.md`: this file, where the layout's lines and the team home's table live, which `CLAUDE.md` points to.
 - `LICENSE`: the Apache License 2.0; vendored bats-core, git filter-repo and the browser toolkit's rule lists keep their own.
-- `plugins/assistant-skills/`: skills loaded only into the assistant by `bin/claude-assistant`: `walk`, through what waits on Daniel one item at a time.
+- `plugins/assistant-skills/`: skills loaded only into the assistant by `bin/claude-assistant`: `day`, Daniel's day list of to-dos, `walk`, through what waits on Daniel one item at a time, and `zone`, their time zone.
 - `plugins/coordinator-skills/`: skills loaded only into the coordinator by `bin/claude-coordinator`.
 - `README.md`, `SETUP.md`: what a stranger reads first, with the sentence Daniel types on a new machine, and the agent's entry point for "set up as host".
 - `roles/`: the role prompts each session's system prompt is appended with, one per role, the coordinator's, the assistant's and its read session's included; `team-worker` follows a planner's, builder's, reviewer's or topic's with its project's root `CLAUDE.md` and `AGENTS.md` at `origin/<base>`.
@@ -215,7 +218,7 @@ One path per bullet and one thing per line of at most 300 characters, alphabetic
     - `mongodb`: the driver the prod-mongo server counts and checks its dumps with, at the version the pinned MongoDB MCP server installs.
     - `playwright-core`: the engine API of the frontend toolkit's prototyping host and the browser toolkit's engine tiles, whose own installer fetches its pinned Chromium, Firefox and WebKit, never `servers/install`.
     - `typescript`: TypeScript 7, which `effect-tsgo diagnostics` needs installed beside it, though `@effect/tsgo` declares no peer.
-    - `vite`: the Vite version that Foldkit app pins, which runs both fixture apps' dev servers.
+    - `vite`: the Vite that runs both fixture apps' dev servers, on the minor version that Foldkit app pins.
     - `vite-plugin-vue-devtools`: the plugin that brings the Vue inspector to the fixture Vue app, the one Conventioner runs.
     - `vue`: the Vue version of the fixture Vue app.
     - `vue-router`: that app's router, whose current route the `vue` adapter reads.

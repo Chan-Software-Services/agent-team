@@ -4,6 +4,7 @@ mod ask;
 mod check;
 mod consult;
 mod conversation;
+mod day;
 mod fetch;
 mod findings;
 mod guard;
@@ -240,7 +241,7 @@ enum Group {
     Word(WordCommand),
     #[command(
         about = "Post a text through the door to a task's conversation, #coordinator, #assistant or an interview",
-        after_long_help = "Sends the post verb to teamd, which reads the text's file and each image once, into copies of its own, checks and scans those copies (the text with its trailing blank lines and spaces dropped, and the images' names, by bin/lib/content-scan --what team-post), claims the door-post effect, has door-discord post the copies and appends the settle, with the messages' ids, and each image's attachment-posted, in one batch.\nPrints each message's id, one per line, or \"retracted <id>\" for --retract.\nEach run sends a call id of its own, which teamd keys the claim by, so a send of the same call again gets the first one's answer and the door posts once; a --retract carries none.\nWhen teamd's answer is lost (the connection drops, teamd answers that it is stopping, or the command's own wait for the answer, 245 s for a post, passes with none), the command sends the post again under its call id after 1, 2, 4, 8 and 15 s, then every 15 s, for 60 s from the first loss, and prints what the answer says as if it came the first time; any other answer, and a --retract, are not sent again.\nA send begun within those 60 s waits out its own 245 s before the command gives up, so it can exit 1 well after 60 s from the first loss.\nA retry of a post whose end teamd did not record, as when teamd was killed during it, is refused with \"was sent once already and is not sent again\", and so is a retry of one the door refused, with the door's reason.\nRefuses, posting nothing: a text that is missing, blank, over 256 KiB, a link or no regular file, an image that is missing, empty, over 20 MiB, a link, no regular file, not a PNG, JPEG, WebP or GIF by its first bytes or named with a control character, images that together take over 100 MiB, an image to a channel, a task with no conversation logged, a machine that is fenced or lost the lease, and a text the content scan refuses.\nA work session's post, known by its process (one under a launch's Claude process is that launch's), goes only to its own task's interview conversation, a planner's question or a topic session's message, or retracts one of its images there; teamd refuses a file of it with a second hard link, runs bin/lib/post-checks' place and address rules on it before the scan, and refuses any other: \"a <role> posts only to its own task's interview conversation\".\nExits 1 refused, or when 60 s pass with the answer still lost (\"teamd has not answered the post in <n>s: <why>; it may have gone, so look there before you run the command again\"), 2 a malformed command line, 75 when the first connection to teamd fails, sending nothing, or door-discord does not answer (door-discord down: \"door-discord is not connected: <what> was not done; nothing is logged\", and only the post's failed settle is logged)."
+        after_long_help = "Sends the post verb to teamd, which reads the text's file and each image once, into copies of its own, checks and scans those copies (the text with its trailing blank lines and spaces dropped, and the images' names, by bin/lib/content-scan --what team-post), claims the door-post effect, has door-discord post the copies and appends the settle, with the messages' ids, and each image's attachment-posted, in one batch.\nPrints each message's id, one per line, or \"retracted <id>\" for --retract.\nEach run sends a call id of its own, which teamd keys the claim by, so a send of the same call again gets the first one's answer and the door posts once; a --retract and a --release carry none.\nWhen teamd's answer is lost (the connection drops, teamd answers that it is stopping, or the command's own wait for the answer, 245 s for a post, passes with none), the command sends the post again under its call id after 1, 2, 4, 8 and 15 s, then every 15 s, for 60 s from the first loss, and prints what the answer says as if it came the first time; any other answer, a --retract and a --release are not sent again.\nA send begun within those 60 s waits out its own 245 s before the command gives up, so it can exit 1 well after 60 s from the first loss.\nA retry of a post whose end teamd did not record, as when teamd was killed during it, is refused with \"was sent once already and is not sent again\", and so is a retry of one the door refused, with the door's reason.\nRefuses, posting nothing: a text that is missing, blank, over 256 KiB, a link or no regular file, an image that is missing, empty, over 20 MiB, a link, no regular file, not a PNG, JPEG, WebP or GIF by its first bytes or named with a control character, images that together take over 100 MiB, an image to a channel, a task with no conversation logged, a machine that is fenced or lost the lease, and a text the content scan refuses.\nA work session's post, known by its process (one under a launch's Claude process is that launch's), goes only to its own task's interview conversation, a planner's question or a topic session's message, or retracts one of its images there; teamd refuses a file of it with a second hard link, runs bin/lib/post-checks' place and address rules on it before the scan, and refuses any other: \"a <role> posts only to its own task's interview conversation\".\n--assistant --release [--thread <id>] posts a release line, the text in --file, in #assistant or in the thread of that Discord id, and is the one post that logs nothing: the ledger takes no line once this machine has released the lease, so teamd claims no effect, appends no settle and keeps no call id, and the command is never sent again. teamd refuses it unless this machine's record says it released the lease and the fence finds no other machine holding it or ahead of it, and refuses a work session, a task, an image, a retraction and a thread that is no Discord id; the text is scanned (bin/lib/content-scan --what team-post) and door-discord is the only way out. Prints the message's id.\nExits 1 refused, or when 60 s pass with the answer still lost (\"teamd has not answered the post in <n>s: <why>; it may have gone, so look there before you run the command again\"), 2 a malformed command line, 75 when the first connection to teamd fails, sending nothing, or door-discord does not answer (door-discord down: \"door-discord is not connected: <what> was not done; nothing is logged\", and only the post's failed settle is logged)."
     )]
     Post {
         #[arg(
@@ -276,6 +277,19 @@ enum Group {
             help = "Delete a message the ledger records as carrying images in the task's interview conversation, and log attachment-retracted"
         )]
         retract: Option<String>,
+        #[arg(
+            long,
+            value_name = "THREAD",
+            help = "With --release, the thread, by its Discord id, the release line goes to"
+        )]
+        thread: Option<String>,
+        #[arg(
+            long,
+            requires = "assistant",
+            conflicts_with_all = ["coordinator", "task", "interview", "attach", "retract"],
+            help = "Post a release line to #assistant, which the machine whose lease record says it released the lease posts, and logs nothing"
+        )]
+        release: bool,
     },
     #[command(
         subcommand,
@@ -440,6 +454,20 @@ enum Group {
             allow_hyphen_values = true,
             trailing_var_arg = true,
             help = "[--name | --json] or set <zone> [--machine <name>] [--from <message id>]"
+        )]
+        words: Vec<OsString>,
+    },
+    #[command(
+        about = "Show or change Daniel's day list, the to-dos: add, done, keep, drop, date; roll --dry-run shows what the roll-over would do.",
+        after_long_help = day::HELP
+    )]
+    Day {
+        #[arg(
+            value_name = "ARGUMENTS",
+            num_args = 0..,
+            allow_hyphen_values = true,
+            trailing_var_arg = true,
+            help = "[--json], add <text>, done|keep|drop <n>, date <n> <YYYY-MM-DD>, or roll --dry-run [--at <UTC time>] [--home <team home>]"
         )]
         words: Vec<OsString>,
     },
@@ -917,6 +945,18 @@ fn parse(arguments: &[OsString], stderr: &mut dyn Write) -> Result<Command, u8> 
 
 impl Command {
     fn checked(self) -> Result<Self, clap::Error> {
+        if let Group::Post {
+            thread: Some(_),
+            release: false,
+            ..
+        } = &self.group
+        {
+            return Err(usage_of(
+                "post",
+                clap::error::ErrorKind::MissingRequiredArgument,
+                "--thread is for a release line: it needs --assistant --release",
+            ));
+        }
         if let Group::Answer { words, item, .. } = &self.group {
             let wanted = if item.is_some() { 1 } else { 3 };
             if words.len() != wanted {
@@ -946,10 +986,14 @@ impl Command {
 type WordCheck = fn(&str) -> Result<String, String>;
 
 fn answer_usage(kind: clap::error::ErrorKind, message: &str) -> clap::Error {
+    usage_of("answer", kind, message)
+}
+
+fn usage_of(command: &str, kind: clap::error::ErrorKind, message: &str) -> clap::Error {
     let mut team = cli();
     team.build();
-    match team.find_subcommand_mut("answer") {
-        Some(answer) => answer.error(kind, message),
+    match team.find_subcommand_mut(command) {
+        Some(found) => found.error(kind, message),
         None => team.error(kind, message),
     }
 }
@@ -1174,6 +1218,8 @@ fn run(
             file,
             attach,
             retract,
+            thread,
+            release,
         } => {
             let platform = platform(os)?;
             let text = post::run(
@@ -1191,6 +1237,8 @@ fn run(
                     file,
                     attach,
                     retract,
+                    thread,
+                    release,
                 },
             )?;
             write_out(out, &text)
@@ -1386,6 +1434,12 @@ fn run(
         Group::Project { words } => Ok(project::run(&env.project, || platform(os), &words, out)),
         Group::Models { words } => Ok(models::run(&env.models, || platform(os), &words, out)),
         Group::Zone { words } => Ok(zone::run(
+            || platform(os),
+            &team_clock::SystemClock,
+            &words,
+            out,
+        )),
+        Group::Day { words } => Ok(day::run(
             || platform(os),
             &team_clock::SystemClock,
             &words,
@@ -1610,6 +1664,7 @@ mod tests {
                 &["team", "check"],
                 &["team", "models"],
                 &["team", "zone"],
+                &["team", "day"],
             ]
             .map(|path| path
                 .iter()
@@ -2330,6 +2385,62 @@ mod tests {
                 )
             );
             assert_eq!(error.exit_code(), 75);
+        }
+    }
+
+    #[test]
+    fn a_release_line_takes_only_assistant_and_a_thread_only_with_release() {
+        for line in [
+            &["team", "post", "T7", "--file", "q.md", "--thread", "7"][..],
+            &[
+                "team",
+                "post",
+                "--assistant",
+                "--file",
+                "q.md",
+                "--thread",
+                "7",
+            ],
+            &["team", "post", "--release", "--file", "q.md"],
+            &[
+                "team",
+                "post",
+                "--coordinator",
+                "--release",
+                "--file",
+                "q.md",
+            ],
+            &["team", "post", "T7", "--release", "--file", "q.md"],
+            &[
+                "team",
+                "post",
+                "--assistant",
+                "--release",
+                "--file",
+                "q.md",
+                "--attach",
+                "s.png",
+            ],
+        ] {
+            let mut stderr = Vec::new();
+            let refused =
+                parse(&words(line), &mut stderr).expect_err(&format!("{line:?} is refused"));
+            assert_eq!(refused, 2, "{line:?}");
+        }
+        for line in [
+            &["team", "post", "--assistant", "--release", "--file", "q.md"][..],
+            &[
+                "team",
+                "post",
+                "--assistant",
+                "--release",
+                "--thread",
+                "7",
+                "--file",
+                "q.md",
+            ],
+        ] {
+            assert!(parse(&words(line), &mut Vec::new()).is_ok(), "{line:?}");
         }
     }
 }

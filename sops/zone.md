@@ -68,6 +68,8 @@ Also following Daniel's zone:
   Its night key, `nightly-suite/<date>.json`, is the date in Daniel's zone at the run's start, so a run and its record agree.
   This is the one day key that moves: a key in the machine's zone would name a night started at 01:00 in Daniel's zone by a date that can be the day before or after, so one night could take two keys or two nights one.
   Its retention cutoff counts back from the run's own night key by date arithmetic, so it follows the key with no change of its own.
+- The day list (`team day`) is by Daniel's days: its day, the `Day:` head post, the roll-over at midnight and the 3-day count.
+  The dates it records are dates in Daniel's zone too: a to-do's `since`, and the date ending its `day-post/`, `day-thread/` and `day-archive/` effect keys.
 
 ## What stays on the machine's zone
 

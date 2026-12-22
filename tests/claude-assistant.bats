@@ -708,7 +708,10 @@ $(with_flags "$(launch_argv)" --model haiku --effort high)"
   assert_equal "$(grep -oE '`[a-z]+(-[a-z]+)*` skill' "$role" | sed -E 's/^`([^`]*)`.*/\1/' | sort -u | paste -sd ' ')" \
     "$( (cd "$skills" && find . -mindepth 1 -maxdepth 1 -type d -printf '%P\n'; echo consult) | sort | paste -sd ' ')"
   [[ -d $REPO_ROOT/claude/skills/consult ]]
-  grep -qF '`walk` skill' "$role"
+  local skill
+  for skill in day walk zone; do
+    grep -qF "\`$skill\` skill" "$role"
+  done
   run_bin -0 claude-assistant --help
-  assert_contains "$(tr -s ' \n' '  ' <<<"$output")" "its skills, walk, load from plugins/assistant-skills; no other session loads them"
+  assert_contains "$(tr -s ' \n' '  ' <<<"$output")" "its skills, day, walk and zone, load from plugins/assistant-skills; no other session loads them"
 }

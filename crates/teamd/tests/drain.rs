@@ -41,6 +41,8 @@ impl Home {
             attach: Vec::new(),
             retract: None,
             call: None,
+            thread: None,
+            release: false,
         }
     }
 

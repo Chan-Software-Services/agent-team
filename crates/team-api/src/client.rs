@@ -19,20 +19,21 @@ use crate::wire::{
     AdoptInboxAnswer, AnswerAskAnswer, AnswerAskRequest, AppendAnswer, AppendRequest, AskAnswer,
     AskRequest, ConsultCheckAnswer, ConsultCheckRequest, ConsultListAnswer, ConsultListQuery,
     ConsultRecordAnswer, ConsultRecordRequest, ConversationArchiveAnswer,
-    ConversationArchiveRequest, ConversationOpenAnswer, ConversationOpenRequest, DoorJobResult,
-    DoorResultAnswer, ErrorBody, ErrorEnvelope, FindingsListAnswer, FindingsRecordAnswer,
-    FindingsRecordRequest, FindingsTriageAnswer, FindingsTriageRequest, FrameFault, Hello,
-    InboxAnswer, LeaseAnchorRequest, LeaseAnswer, LeaseCheckAnswer, LeaseReleaseRequest,
-    LeaseStatusAnswer, LeaseTakeRequest, LogWordAnswer, LogWordRequest, MemoryApproveAnswer,
-    MemoryApproveRequest, MemoryCollectAnswer, MemoryCollectRequest, MemoryDropAnswer,
-    MemoryDropRequest, MemoryListAnswer, MemoryRegroupAnswer, MemoryRegroupRequest,
-    MemoryTicketAnswer, MemoryTicketRequest, NoticeJudgeAnswer, NoticeJudgeRequest,
-    NoticeListAnswer, OweAddAnswer, OweAddRequest, OweDoneAnswer, OweDoneRequest, OweRenewAnswer,
-    OweRenewRequest, PostAnswer, PostInboxAnswer, PostInboxRequest, PostRequest, QueueAmendRequest,
-    QueueAnswer, QueueApproveRequest, QueueChangeAnswer, QueueDropRequest, QueueProposeRequest,
-    QueueSetRequest, QueueTakeRequest, ReadWordAnswer, ReadWordRequest, ReportShowAnswer,
-    SessionsAnswer, Status, StreamFrame, UnreadJob, UptakeAnswer, UptakeQuery, UptimeRunAnswer,
-    UptimeStatusAnswer, ZoneSetAnswer, ZoneSetRequest, canonical_home, socket_path,
+    ConversationArchiveRequest, ConversationOpenAnswer, ConversationOpenRequest, DayAddRequest,
+    DayAnswer, DayDateRequest, DayNumberRequest, DoorJobResult, DoorResultAnswer, ErrorBody,
+    ErrorEnvelope, FindingsListAnswer, FindingsRecordAnswer, FindingsRecordRequest,
+    FindingsTriageAnswer, FindingsTriageRequest, FrameFault, Hello, InboxAnswer,
+    LeaseAnchorRequest, LeaseAnswer, LeaseCheckAnswer, LeaseReleaseRequest, LeaseStatusAnswer,
+    LeaseTakeRequest, LogWordAnswer, LogWordRequest, MemoryApproveAnswer, MemoryApproveRequest,
+    MemoryCollectAnswer, MemoryCollectRequest, MemoryDropAnswer, MemoryDropRequest,
+    MemoryListAnswer, MemoryRegroupAnswer, MemoryRegroupRequest, MemoryTicketAnswer,
+    MemoryTicketRequest, NoticeJudgeAnswer, NoticeJudgeRequest, NoticeListAnswer, OweAddAnswer,
+    OweAddRequest, OweDoneAnswer, OweDoneRequest, OweRenewAnswer, OweRenewRequest, PostAnswer,
+    PostInboxAnswer, PostInboxRequest, PostRequest, QueueAmendRequest, QueueAnswer,
+    QueueApproveRequest, QueueChangeAnswer, QueueDropRequest, QueueProposeRequest, QueueSetRequest,
+    QueueTakeRequest, ReadWordAnswer, ReadWordRequest, ReportShowAnswer, SessionsAnswer, Status,
+    StreamFrame, UnreadJob, UptakeAnswer, UptakeQuery, UptimeRunAnswer, UptimeStatusAnswer,
+    ZoneSetAnswer, ZoneSetRequest, canonical_home, socket_path,
 };
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -122,6 +123,8 @@ const POST_INBOX_WAIT: Duration = Duration::from_secs(60 + 30 + 30 + 10 + 30 + D
 const UPTIME_RUN_WAIT: Duration = Duration::from_secs(60 + 2 * 20 + 3 * (30 + DOOR_JOB + 30));
 const OWE_WAIT: Duration = Duration::from_secs(30 + 30);
 const ZONE_WAIT: Duration = Duration::from_secs(30 + 30);
+const DAY_ROLL: u64 = DOOR_JOB + POST_JOB + DOOR_JOB;
+const DAY_WAIT: Duration = Duration::from_secs(30 + 2 * DAY_ROLL + 30 + 30);
 const MEMORY_WAIT: Duration = Duration::from_secs(30 + 30 + 30);
 const LEASE_WAIT: Duration = Duration::from_secs(30 + 120 + 10 * 60 * 2);
 pub const UPTAKE_WAIT: Duration = Duration::from_secs(10 * 60);
@@ -521,6 +524,50 @@ impl Client {
             &Target::ZoneSet,
             Some(body(request, &self.socket)?),
             ZONE_WAIT,
+        )
+    }
+
+    pub fn day_list(&self) -> Result<DayAnswer, ClientError> {
+        self.call(&Target::DayList, None, DAY_WAIT)
+    }
+
+    pub fn day_add(&self, request: &DayAddRequest) -> Result<DayAnswer, ClientError> {
+        self.call(
+            &Target::DayAdd,
+            Some(body(request, &self.socket)?),
+            DAY_WAIT,
+        )
+    }
+
+    pub fn day_done(&self, request: &DayNumberRequest) -> Result<DayAnswer, ClientError> {
+        self.call(
+            &Target::DayDone,
+            Some(body(request, &self.socket)?),
+            DAY_WAIT,
+        )
+    }
+
+    pub fn day_keep(&self, request: &DayNumberRequest) -> Result<DayAnswer, ClientError> {
+        self.call(
+            &Target::DayKeep,
+            Some(body(request, &self.socket)?),
+            DAY_WAIT,
+        )
+    }
+
+    pub fn day_drop(&self, request: &DayNumberRequest) -> Result<DayAnswer, ClientError> {
+        self.call(
+            &Target::DayDrop,
+            Some(body(request, &self.socket)?),
+            DAY_WAIT,
+        )
+    }
+
+    pub fn day_date(&self, request: &DayDateRequest) -> Result<DayAnswer, ClientError> {
+        self.call(
+            &Target::DayDate,
+            Some(body(request, &self.socket)?),
+            DAY_WAIT,
         )
     }
 
