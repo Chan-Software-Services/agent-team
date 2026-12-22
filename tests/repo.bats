@@ -3166,7 +3166,7 @@ installs_comment_check() {
 
 # The rust job checks the Cargo workspace on Linux: on a pull request and a merge queue's trial
 # commit only what reaches a Rust path since the base the data job reads its range from, so it
-# reports on every PR and passes at once on any other, and by hand the whole workspace; its
+# reports on every PR and skips that check on any other, and by hand the whole workspace; its
 # cargo-nextest and cargo-deny are tools.lock's pins, each archive checked by the lock's SHA-256,
 # and its comment-check is installed by the lock's own command.
 @test "CI's rust job runs tests/run rust on what a change reaches, whole by hand, with tools.lock's cargo-nextest, cargo-deny and comment-check and the pinned toolchain" {
