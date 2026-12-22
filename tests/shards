@@ -20,9 +20,10 @@
 #                                         update), and a run is planned by the run before it, so
 #                                         a runner 1.67 times as slow as that run's median reaches
 #                                         the test-shards job's 50-minute limit, with its setup
-#                                         steps still to count; of 40 CI runs up to 2026-12-15 the
-#                                         slowest job was 1.54 times its predecessor's median, so
-#                                         its shard ended in 46 minutes.
+#                                         steps still to count; of the 29 of 40 CI runs up to
+#                                         2026-12-15 with an earlier successful run in the sample,
+#                                         the slowest job was 1.54 times its predecessor's median,
+#                                         so its shard ended in 46 minutes.
 #                                         Prints "count=<n>" and "shards=[1,...,<n>]", the lines
 #                                         CI's shard-plan job writes to GITHUB_OUTPUT, and on stderr
 #                                         each shard's minutes, rounded up to a tenth, and files; a
@@ -130,7 +131,7 @@ update() {
   if [[ -f $timings ]]; then cp "$timings" "$scratch/before"; else : >"$scratch/before"; fi
   median_speed "$scratch/before" <"$scratch/seconds" >"$scratch/even"
   {
-    echo "# The seconds each bats file took on Linux in CI run $run (head ${sha:0:7}, $created),"
+    echo "# The seconds each bats file took on Linux, at the median job's speed, in CI run $run (head ${sha:0:7}, $created),"
     echo "# and on macOS as the timings before it had them, since CI runs no bats on macOS; tests/shards update rewrites it."
     printf 'file\tlinux\tmacos\n'
     awk -F'\t' '
