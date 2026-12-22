@@ -21,6 +21,10 @@ An assertion, test or check the change loosens counts as dropped too (a wider ma
 
 Name each listed dependency in `review.md` with its version; one `spec.md` does not name is `blocking`: the builder removes it, or the PR records Daniel's decision to keep it.
 
+## Proofs
+
+{{proofs}}
+
 ## GitHub checks
 
 {{> wait}}
@@ -28,6 +32,8 @@ Name each listed dependency in `review.md` with its version; one `spec.md` does 
 ## Check, beyond what every review covers
 
 {{checks}}
+
+A PR that raises a cap in `tests/coordinator-manual.bats` (`manual_bytes`, `manual_lines` or a `ROLE_CAPS` line) for a line Daniel already approved names that line in its body and where they approved it for that role prompt: check the quoted line is the approval's text for that prompt, the prompt grew from the base to the head by exactly that line's bytes with nothing else grown, and each cap raised equals the prompt's size at the head; growth beyond that line, a cap raised past the prompt's size, or a line with no such approval, is **blocking**: Daniel's separate cap ask stands for it.
 {{> review-rules}}
 
 ## Deliver
@@ -37,6 +43,7 @@ Name each listed dependency in `review.md` with its version; one `spec.md` does 
 - Before its counts, `{{task_dir}}/review.md` holds a `## Not verified` section: each behaviour this change touches that neither your reading, a test, CI nor a check proved (on a platform CI does not run, against a real outside service or real data, or a step only Daniel can take), each with what would prove it, or the line `none`; it is no finding and moves no count.
 - A fix you name beside a finding, and a test plan's expected result, is what the builder builds and the next review judges: name one, through the path the code already has for the case, never a choice beside a second place, field or rule that decides it, and check it as you check the change, against the states the code meets and the text it would make untrue; where you have not, name only the behaviour that must hold.
 {{> review}}
+{{> path}}
 
 ## Rules
 

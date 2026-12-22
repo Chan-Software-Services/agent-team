@@ -17,13 +17,14 @@ use crate::wire::{
     LeaseAnchorRequest, LeaseAnswer, LeaseCheckAnswer, LeaseReleaseRequest, LeaseStatusAnswer,
     LeaseTakeRequest, LogWordAnswer, LogWordRequest, MemoryApproveAnswer, MemoryApproveRequest,
     MemoryCollectAnswer, MemoryCollectRequest, MemoryDropAnswer, MemoryDropRequest,
-    MemoryListAnswer, MemoryTicketAnswer, MemoryTicketRequest, NoticeJudgeAnswer,
-    NoticeJudgeRequest, NoticeListAnswer, OweAddAnswer, OweAddRequest, OweDoneAnswer,
-    OweDoneRequest, OweRenewAnswer, OweRenewRequest, PostAnswer, PostInboxAnswer, PostInboxRequest,
-    PostRequest, QueueAmendRequest, QueueAnswer, QueueApproveRequest, QueueChangeAnswer,
-    QueueDropRequest, QueueProposeRequest, QueueSetRequest, QueueTakeRequest, ReadWordAnswer,
-    ReadWordRequest, ReportShowAnswer, SessionsAnswer, Status, StreamFrame, UptakeAnswer,
-    UptakeQuery, UptimeRunAnswer, UptimeStatusAnswer,
+    MemoryListAnswer, MemoryRegroupAnswer, MemoryRegroupRequest, MemoryTicketAnswer,
+    MemoryTicketRequest, NoticeJudgeAnswer, NoticeJudgeRequest, NoticeListAnswer, OweAddAnswer,
+    OweAddRequest, OweDoneAnswer, OweDoneRequest, OweRenewAnswer, OweRenewRequest, PostAnswer,
+    PostInboxAnswer, PostInboxRequest, PostRequest, QueueAmendRequest, QueueAnswer,
+    QueueApproveRequest, QueueChangeAnswer, QueueDropRequest, QueueProposeRequest, QueueSetRequest,
+    QueueTakeRequest, ReadWordAnswer, ReadWordRequest, ReportShowAnswer, SessionsAnswer, Status,
+    StreamFrame, UptakeAnswer, UptakeQuery, UptimeRunAnswer, UptimeStatusAnswer, ZoneSetAnswer,
+    ZoneSetRequest,
 };
 
 pub const SCHEMA_FILE: &str = "crates/team-api/api-v1.schema.json";
@@ -289,9 +290,17 @@ fn types(verb: Verb, generator: &mut SchemaGenerator) -> (Option<Value>, Option<
             Some(generator.subschema_for::<MemoryDropRequest>().to_value()),
             Some(generator.subschema_for::<MemoryDropAnswer>().to_value()),
         ),
+        Verb::MemoryRegroup => (
+            Some(generator.subschema_for::<MemoryRegroupRequest>().to_value()),
+            Some(generator.subschema_for::<MemoryRegroupAnswer>().to_value()),
+        ),
         Verb::MemoryTicket => (
             Some(generator.subschema_for::<MemoryTicketRequest>().to_value()),
             Some(generator.subschema_for::<MemoryTicketAnswer>().to_value()),
+        ),
+        Verb::ZoneSet => (
+            Some(generator.subschema_for::<ZoneSetRequest>().to_value()),
+            Some(generator.subschema_for::<ZoneSetAnswer>().to_value()),
         ),
     }
 }

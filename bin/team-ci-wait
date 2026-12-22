@@ -77,7 +77,7 @@
 # at the next. Of each failure that is still the PR's at a step of the job's own, it then reads the
 # job's log once (actions/jobs/<job id>/logs, through gh_call with gh api's
 # --allow-escape-sequences, since a log holds the runner's colours); and only when one of those
-# logs shows apt's fetch failure (below), the change's paths once: the PR's (pulls/<n>/files,
+# logs shows apt's or cargo-deny's fetch failure (below), the change's paths once: the PR's (pulls/<n>/files,
 # every page), or with --run the branch's from the project's base (compare/<base>...<head>).
 # A workflow run of the head that is not completed holds the wait whatever the checks show, since
 # in a re-run's or a push's first seconds the head's checks may list only another workflow's, and
@@ -110,7 +110,7 @@
 # --merge-group), as the reader's limit.json of its login records it, the wait sends nothing and
 # sleeps it out, to a second past its until (at most to the deadline), then looks: the first sleep
 # for each until prints one line on stderr, "team-ci-wait: <the limit's text>; waiting for it, then
-# looking again", the text naming the limit, primary or secondary, its reset in local time, and
+# looking again", the text naming the limit, primary or secondary, its reset in Daniel's zone, and
 # that it is no outage. A limit's sleep counts toward the grace and the deadline alone, and a read
 # the limit refuses ends its look as a failed read does, but neither starts nor advances the
 # failing clock: a limit never ends the wait but at its deadline, which, with GitHub not read yet,
@@ -199,7 +199,13 @@
 #                   action's action.yml kept elsewhere, or the root's action.yml for an action
 #                   run as ./; step_paths below); paths that cannot be read, or as many as
 #                   GitHub lists at most, 3000 of a PR's or 300 of a compare's, count as touching
-#                   them; and each queued or stuck check: each line names its link and the gh run
+#                   them; or one whose first failing step ended on tests/run's own line "rust:
+#                   infrastructure: cargo-deny could not fetch the advisory database in <n>
+#                   tries", which it prints after its retries of cargo-deny fetch db all failed on
+#                   the network: that step's first ##[error] line comes after that line, with at
+#                   most 3 other lines between, and the change touches neither .github/ nor
+#                   deny.toml nor a path the step names, as for apt (a real advisory fails
+#                   without that line, so stays the PR's); and each queued or stuck check: each line names its link and the gh run
 #                   rerun (for a queued one, gh run cancel first) to run before running
 #                   team-ci-wait again;
 #                   and with --merge-group, a required check not listed on the trial commit while a
@@ -620,7 +626,8 @@ tick() {
 # ran out their clocks, $jobs each Actions job read by its id, $fetched the ids of the jobs whose
 # failing step's log shows apt could not fetch the runner's packages (apt_fetch_failed), when the
 # change touches neither .github/ nor a path the step names and its paths could be read in full
-# (change_touches_ci), $repo, and the mode's $whose and $again. unpassed is each check
+# (change_touches_ci), $advisory the same for the jobs whose step's log shows cargo-deny could not
+# fetch the advisory database (advisory_fetch_failed), $repo, and the mode's $whose and $again. unpassed is each check
 # that did not pass, failed, cancelled, stuck or queued, with its run_id and job_id from its Actions
 # job link (else null) and shards, the names of the checks of its run, failed, cancelled, stuck or
 # queued, that make a failed or cancelled check a roll-up of them: those whose names begin with its
@@ -666,6 +673,9 @@ CLASSES='
       elif .bucket == "fail" and $step != null and (.job_id | tostring | IN($fetched[])) then
         {class: "infrastructure", kind: "setup", step: $step, rerun: $rerun,
          line: "infrastructure: \(.name) failed in setup, at its step \"\($step)\", where apt could not fetch the runner\u0027s packages (\($link)); rerun it with \($rerun), then \($again)"}
+      elif .bucket == "fail" and $step != null and (.job_id | tostring | IN($advisory[])) then
+        {class: "infrastructure", kind: "setup", step: $step, rerun: $rerun,
+         line: "infrastructure: \(.name) failed in setup, at its step \"\($step)\", where cargo-deny could not fetch the advisory database (\($link)); rerun it with \($rerun), then \($again)"}
       else
         {class: "pr", kind: (if .bucket == "fail" then "failed" else "cancelled" end), step: $step,
          line: ("\($whose): \(.name) " + (if .bucket == "fail" then "failed" else "was cancelled" end) + ": \($link)"
@@ -689,6 +699,21 @@ apt_fetch_failed() {
     text ~ /^##\[error\]/ { found = fetch && since <= 3; exit }
     text ~ /^##\[(group|endgroup|start-action|end-action)/ { fetch = 0; next }
     text ~ /^E: (Failed to fetch |Unable to fetch some archives|Some index files failed to download)/ { fetch = 1; since = 0; next }
+    { since++ }
+    END { exit !found }' "$1"
+}
+
+# advisory_fetch_failed <log> <started at> <completed at>: whether a job's log, as for
+# apt_fetch_failed, shows its step of that span failing because cargo-deny could not fetch the
+# RustSec advisory database: the step's first ##[error] line comes after the line tests/run rust
+# prints when every try of the fetch failed ("rust: infrastructure: cargo-deny could not fetch the
+# advisory database in <n> tries"), with at most 3 other lines between them (the step's time).
+advisory_fetch_failed() {
+  LC_ALL=C awk -v from="${2:0:19}" -v to="${3:0:19}" '
+    { at = substr($0, 1, 19); text = substr($0, index($0, " ") + 1) }
+    at < from || at > to { next }
+    text ~ /^##\[error\]/ { found = fetch && since <= 3; exit }
+    text ~ /^rust: infrastructure: cargo-deny could not fetch the advisory database in [0-9]+ tries$/ { fetch = 1; since = 0; next }
     { since++ }
     END { exit !found }' "$1"
 }
@@ -723,10 +748,11 @@ step_paths() {
     }' "$1"
 }
 
-# change_touches_ci: whether the change under the wait may have caused its own runner's packages to
-# fail to fetch: a changed path under .github/ (a workflow, an action, an install list or an apt
-# source written there), or one that is a path in $dir/named (step_paths' of each step that failed
-# on apt's fetch, a script it runs being an install list too), ends in / and such a path, is
+# change_touches_ci: whether the change under the wait may have caused its own fetch to fail, of
+# its runner's packages or of the advisory database: a changed path under .github/ (a workflow, an
+# action, an install list or an apt source written there), or one that is a path in $dir/named
+# (step_paths' of each step that failed on a fetch, a script it runs being an install list too, and
+# deny.toml, whose [advisories] table sets how cargo-deny reads the database, for one that failed on the advisory database's), ends in / and such a path, is
 # what such a path ends in after a / ($GITHUB_WORKSPACE/scripts/x.sh), or starts with such a path
 # and / (a file of a directory the step names, as a local action's action.yml under the
 # ./ci/actions/install-deps it runs), or paths that cannot be read or may be cut short (GitHub
@@ -768,7 +794,7 @@ change_touches_ci() {
 # read at an early look is kept for the end.
 hold_jobs() {
   local id from to
-  touch "$dir/jobs" "$dir/apt" "$dir/named"
+  touch "$dir/jobs" "$dir/apt" "$dir/advisory" "$dir/named"
   : >"$dir/unread"
   mkdir -p "$dir/held"
   while IFS= read -r id; do
@@ -778,7 +804,7 @@ hold_jobs() {
       : >"$dir/held/job-$id"
     fi
   done < <(jq -r --argjson stuck "$stuck_json" --argjson queued "$queued_json" --arg repo "$repo" \
-    --arg queued_span "" --arg whose "" --arg again "" --argjson jobs '{}' --argjson fetched '[]' "$CLASSES"'
+    --arg queued_span "" --arg whose "" --arg again "" --argjson jobs '{}' --argjson fetched '[]' --argjson advisory '[]' "$CLASSES"'
     unpassed | select(.shards == [] and (.bucket == "fail" or .bucket == "cancel") and .job_id != null) | .job_id' "$dir/look")
   while IFS=$'\t' read -r id from to; do
     [[ ! -e $dir/held/log-$id ]] || continue
@@ -787,13 +813,16 @@ hold_jobs() {
       if apt_fetch_failed "$dir/log-$id" "$from" "$to"; then
         echo "\"$id\"" >>"$dir/apt"
         step_paths "$dir/log-$id" "$from" "$to" >>"$dir/named"
+      elif advisory_fetch_failed "$dir/log-$id" "$from" "$to"; then
+        echo "\"$id\"" >>"$dir/advisory"
+        { echo deny.toml; step_paths "$dir/log-$id" "$from" "$to"; } >>"$dir/named"
       fi
     else
       echo "\"$id\"" >>"$dir/unread"
     fi
   done < <(jq -r --argjson stuck "$stuck_json" --argjson queued "$queued_json" --arg repo "$repo" \
     --arg queued_span "" --arg whose "" --arg again "" --argjson jobs "$(jq -s 'add // {}' "$dir/jobs")" \
-    --argjson fetched '[]' "$CLASSES"'
+    --argjson fetched '[]' --argjson advisory '[]' "$CLASSES"'
     classed | select(.class == "pr" and .kind == "failed" and .step != null)
     | ([$jobs[.job | tostring].steps[] | select(.conclusion == "failure")] | sort_by(.number) | .[0]) as $s
     | select(($s.started_at // "") != "" and ($s.completed_at // "") != "")
@@ -805,16 +834,18 @@ hold_jobs() {
 # of class infrastructure while a workflow run of the look is open, else rules), the PR's (with
 # --run, the branch's) first, then rules, then infrastructure, then roll-ups, as
 # {name, class, kind, state, link, run, job, step, rerun, line}. A failure whose step failed on
-# apt's fetch is infrastructure, unless the change may have caused it (change_touches_ci).
+# apt's fetch, or cargo-deny's of the advisory database, is infrastructure, unless the change may
+# have caused it (change_touches_ci).
 classify() {
-  local fetched
+  local fetched advisory
   fetched=$(jq -cs . "$dir/apt")
-  if [[ $fetched != '[]' ]] && change_touches_ci; then fetched='[]'; fi
+  advisory=$(jq -cs . "$dir/advisory")
+  if [[ $fetched != '[]' || $advisory != '[]' ]] && change_touches_ci; then fetched='[]' advisory='[]'; fi
   jq -c --argjson stuck "$stuck_json" --argjson queued "$queued_json" --argjson missing "$1" --arg repo "$repo" \
     --arg queued_span "$(span "$QUEUED_SECONDS")" --arg whose "$whose" --arg again "$again" \
     --arg unreported "$([[ -n $run_id ]] || echo " for $(span "$SETTLE_SECONDS")")" \
     --arg base "$base" --argjson group "$([[ -n $group ]] && echo true || echo false)" --argjson rules "$rules_required" \
-    --argjson jobs "$(jq -s 'add // {}' "$dir/jobs")" --argjson fetched "$fetched" "$CLASSES"'
+    --argjson jobs "$(jq -s 'add // {}' "$dir/jobs")" --argjson fetched "$fetched" --argjson advisory "$advisory" "$CLASSES"'
     (.open_runs != []) as $open_runs
     | (.open_runs | if length == 1 then "its workflow run \(.[0].id) (\(.[0].name)) is still \(.[0].status)"
       else "its workflow runs " + (map("\(.id) (\(.name), \(.status))") | (.[:-1] | join(", ")) + " and " + .[-1])

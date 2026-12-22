@@ -810,6 +810,18 @@ team-ci-wait: every check passed on 9f8e7d6: test passed"
   assert_equal "$(stub_calls gh)" ""
 }
 
+@test "the hold's time is Daniel's wall time, and the UTC time with UTC after it when zone.json is bad" {
+  mkdir -p "$HOME/.local/state/agent-team"
+  echo '{"since": "2026-10-22T13:05:00Z", "posted": true}' >"$HOME/.local/state/agent-team/offline"
+  printf '{"zone": "Pacific/Kiritimati"}\n' >"$TEAM_HOME/zone.json"
+  run_bin team-ci-wait "$url"
+  assert_equal "$status" 75
+  assert_equal "$output" "team-ci-wait: GitHub is unreachable (since 03:05); the team is holding: commit locally, write handoff.md, report paused offline (a topic sends T<n> PAUSED offline), and wait."
+  printf 'not json\n' >"$TEAM_HOME/zone.json"
+  run_bin team-ci-wait "$url"
+  assert_equal "$output" "team-ci-wait: GitHub is unreachable (since 13:05 UTC); the team is holding: commit locally, write handoff.md, report paused offline (a topic sends T<n> PAUSED offline), and wait."
+}
+
 @test "a hold that starts during the wait ends it at the next look" {
   checks 0 "$(check test PENDING)"
   stub_script sleep <<EOF
@@ -1503,6 +1515,67 @@ team-ci-wait: the checks on a1b2c3d did not pass:
   assert_equal "$status" 1
   assert_contains "$output" "the PR's: e2e shard 4/10 failed"
   # No file of the PR is read when no log showed apt's failure.
+  if grep -F 'pulls/217/files' "$GH_DIR/calls"; then return 1; fi
+}
+
+# advisory_fetch <log>: check rust failed in run 7001's job 71, a rust job of agent-team's CI of
+# 2026-12-16 (tests/fixtures/ci-wait/advisory-fetch-job.json), its first failing step "Check what
+# the change reaches", and GitHub gives its log as <log> (a file).
+advisory_fetch() {
+  checks 0 "$(check rust FAILURE 7001 71)"
+  answer 0 job-71 "$(cat "$BATS_TEST_DIRNAME/fixtures/ci-wait/advisory-fetch-job.json")"
+  answer 0 log-71 "$(cat "${1:-$BATS_TEST_DIRNAME/fixtures/ci-wait/advisory-fetch.log}")"
+}
+
+@test "a step whose cargo-deny could not fetch the advisory database in every try is infrastructure, when the PR touches neither .github/, deny.toml nor tests/run" {
+  advisory_fetch
+  answer 0 files $'crates/team-core/src/lib.rs\nREADME.md'
+  both "$url"
+  assert_equal "$text_status" 1
+  assert_equal "$text_output" "team-ci-wait: waiting on the checks of owner/proj#217 at a1b2c3d
+team-ci-wait: the checks on a1b2c3d did not pass:
+  infrastructure: rust failed in setup, at its step \"Check what the change reaches\", where cargo-deny could not fetch the advisory database (https://github.com/owner/proj/actions/runs/7001/job/71); rerun it with gh run rerun 7001 --job 71 --repo owner/proj, then run team-ci-wait again"
+  assert_equal "$(jq -c '.failures[] | [.name, .class, .kind, .step, .rerun]' <<<"$output")" \
+    '["rust","infrastructure","setup","Check what the change reaches","gh run rerun 7001 --job 71 --repo owner/proj"]'
+  assert_equal "$(grep -c -F 'actions/jobs/71/logs' "$GH_DIR/calls")" 2
+  assert_equal "$(grep -c -F 'pulls/217/files' "$GH_DIR/calls")" 2
+}
+
+@test "the advisory database's fetch failure stays the PR's when the PR touches .github/, deny.toml or tests/run, or its files cannot be read" {
+  local files
+  for files in $'src/lib.rs\n.github/workflows/ci.yml' $'src/lib.rs\ndeny.toml' $'src/lib.rs\ntests/run' fail; do
+    echo 0 >"$GH_DIR/look"
+    advisory_fetch
+    answer 0 files "$files"
+    run_bin team-ci-wait "$url"
+    assert_equal "$status" 1
+    assert_equal "$output" "team-ci-wait: waiting on the checks of owner/proj#217 at a1b2c3d
+team-ci-wait: the checks on a1b2c3d did not pass:
+  the PR's: rust failed: https://github.com/owner/proj/actions/runs/7001/job/71"
+  done
+}
+
+@test "a failure of the advisories check stays the PR's, and so does a fetch failure that never reached the last try" {
+  local log
+  # A real advisory: the check reads the database and refuses a crate, with no fetch failing.
+  log=$BATS_TEST_TMPDIR/advisory.log
+  sed -e '/RustSec\/advisory-db with cli/,/trying again/d' -e '/^2026-12-16T15:44:55/d' \
+    -e 's|^\(2026-12-16T15:44:56\.3296459Z \)rust: infrastructure: .*|\1error[vulnerability]: RUSTSEC-2099-0001\n\1rust: cargo-deny --locked --config deny.toml check failed|' \
+    "$BATS_TEST_DIRNAME/fixtures/ci-wait/advisory-fetch.log" >"$log"
+  advisory_fetch "$log"
+  answer 0 files src/lib.rs
+  run_bin team-ci-wait "$url"
+  assert_equal "$status" 1
+  assert_contains "$output" "the PR's: rust failed"
+  # The marker line is not the step's last words: another command's output follows it.
+  echo 0 >"$GH_DIR/look"
+  sed 's|^\(2026-12-16T15:44:56\.3301180Z \)tests/run rust: 5m 46s|\1tests/run rust: 5m 46s\n\1one\n\1two\n\1three|' \
+    "$BATS_TEST_DIRNAME/fixtures/ci-wait/advisory-fetch.log" >"$log"
+  advisory_fetch "$log"
+  answer 0 files src/lib.rs
+  run_bin team-ci-wait "$url"
+  assert_contains "$output" "the PR's: rust failed"
+  # No file of the PR is read when no log showed the marker.
   if grep -F 'pulls/217/files' "$GH_DIR/calls"; then return 1; fi
 }
 

@@ -13,6 +13,7 @@ pub mod socket;
 
 use std::path::{Path, PathBuf};
 use std::process::ExitStatus;
+use std::sync::atomic::AtomicBool;
 use std::time::Duration;
 
 use team_model::error::Error;
@@ -61,12 +62,20 @@ pub trait Platform {
     fn listen(&self, path: &Path) -> Result<Listener, Error>;
     fn peer(&self, stream: &UnixStream) -> Result<Peer, Error>;
     fn ancestry(&self, pid: u32) -> Result<Vec<u32>, Error>;
-    fn bound_sockets(&self, pid: u32) -> Result<Vec<PathBuf>, Error>;
+    fn bound_sockets(&self, pid: u32, limit: Duration) -> Result<Vec<PathBuf>, Error>;
     fn spawn(&self, spec: &ProcessSpec) -> Result<Child, Error>;
     fn signal(&self, child: &Child, signal: Signal) -> Result<(), Error>;
     fn wait(&self, child: &mut Child, timeout: Duration) -> Result<Option<ExitStatus>, Error>;
     fn reap(&self, child: Child) -> Result<ExitStatus, Error>;
     fn finish(&self, child: Child, limit: Option<Duration>) -> Result<Finished, Error> {
-        process::finish(self, child, limit)
+        self.finish_or_stop(child, limit, &AtomicBool::new(false))
+    }
+    fn finish_or_stop(
+        &self,
+        child: Child,
+        limit: Option<Duration>,
+        stop: &AtomicBool,
+    ) -> Result<Finished, Error> {
+        process::finish_or_stop(self, child, limit, stop)
     }
 }

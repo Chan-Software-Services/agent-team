@@ -1,8 +1,0 @@
-{
-  "name": "design",
-  "version": "0.1.0",
-  "description": "For a builder of a new screen: Anthropic's frontend-design skill, vendored at a pinned commit, which pushes a layout toward a distinct look within the brief's own words. No MCP server, hook or script.",
-  "author": {
-    "name": "Daniel Chan"
-  }
-}

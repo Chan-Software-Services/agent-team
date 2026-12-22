@@ -16,8 +16,9 @@
 #               attribution.pr are empty (bin/lib/gate-claude-settings.json), since the user
 #               settings are what turn commit and PR attribution off; with no --settings at all
 #               and nothing else lacking it only warns, so a resume goes on until Daniel adds it,
-#               since team-merge still refuses a commit or a PR body that carries the line, while a --settings naming a file that is not there or
-#               leaves attribution on fails. It also warns, the gate still running, when a
+#               since team-merge still refuses a commit or a PR body that carries the line, while
+#               a --settings naming a file that is not there or leaves attribution on fails. It
+#               also warns, the gate still running, when a
 #               --settings file runs no command-guard on Bash that is this checkout's
 #               bin/hooks/command-guard (a PreToolUse command hook on a matcher of none, *, or a
 #               |-list naming Bash, whose command's first word, unquoted and with a leading $HOME,
@@ -153,7 +154,7 @@ elif [[ $agent == opencode ]]; then
   # The probe (bin/lib/opencode-probe.mjs): the installed wrapper on a fake loopback model, its
   # HOME's agent-team this checkout, must refuse a denied shell call through the plugin.
   gate_probe_rc=0
-  gate_probe=$(bounded 120 node "$bin/lib/opencode-probe.mjs" "$wrapper" "$(cd "$bin/.." && pwd)" "$scratch/opencode-probe" 90 2>&1) ||
+  gate_probe=$(bounded 120 node "$bin/lib/opencode-probe.mjs" "$wrapper" "$TEAM_CODE" "$scratch/opencode-probe" 90 2>&1) ||
     gate_probe_rc=$?
   if ((gate_probe_rc == 0)); then
     report gate-agent PASS "config.yaml runs the gate on opencode through $(tilde "$wrapper"), the code's bin/lib/opencode-gate, opencode is installed, and its command-guard plugin refused a probe's denied shell call"

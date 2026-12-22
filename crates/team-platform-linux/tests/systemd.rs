@@ -519,6 +519,12 @@ fn a_service_survives_a_logout_when_its_user_lingers() {
     assert!(platform.capabilities().service_watchdog);
 }
 
+#[test]
+fn a_service_command_goes_on_after_the_wait_for_it_is_cut() {
+    let platform = LinuxPlatform::new(Environment::inside(&std::env::temp_dir()));
+    assert!(platform.capabilities().service_command_goes_on);
+}
+
 struct Sleeper(process::Child);
 
 impl Drop for Sleeper {

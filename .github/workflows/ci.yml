@@ -13,9 +13,11 @@
 # TEAM_DOOR_DISCORD, so no bats run builds them; test waits on it with the shard jobs.
 # future-clock runs the bats files a change touches with the wall clock a year ahead
 # (tests/run bats --clock-ahead 365 --touched <base> --shard <k>/<n>), so a test that will fail on
-# a later date fails in the PR that writes it, sharded as test-shards is, each shard running its
-# share of the touched files; by hand, its clock-base input names the base, the empty tree's
-# 4b825dc642cb6eb9a060e54bf8d69288fbee4904 for every bats file.
+# a later date fails in the PR that writes it, each shard running its share of the touched files;
+# its count of shards follows those files, not the suite (shard-plan, below), one for a few light
+# files and up to as many as test-shards for a change touching most of the suite; by hand, its
+# clock-base input names the base, the empty tree's 4b825dc642cb6eb9a060e54bf8d69288fbee4904 for
+# every bats file.
 # The shards split the bats files by each file's seconds in the latest successful CI run, which
 # shard-plan reads through the Actions API (tests/shards update --to) and hands every shard as the
 # timings artifact, which each names by TESTS_TIMINGS beside the committed tests/timings.tsv, so
@@ -27,7 +29,8 @@
 # runner's CPUs, the image the shards run on), which test-shards takes as its matrix: the fewest,
 # from 3 to 8, whose largest ends within 30 minutes by seconds at the speed of the median runner
 # of the run that wrote them (tests/shards update), so a runner 1.67 times as slow as that reaches
-# the shard job's 50 minutes; a shard still over at 8 is a warning annotation.
+# the shard job's 50 minutes; a shard still over at 8 is a warning annotation. future-clock's count
+# is planned the same way over its touched files alone (tests/shards plan --files), from 1.
 # A newer run cancels an older one of the same event and ref, a pull request's (its
 # refs/pull/<n>/merge) or a branch's dispatched one, never a run of another event, which
 # team-ci-run may be waiting on, and never a merge queue's trial commit. Every curl this file runs
@@ -99,19 +102,24 @@ jobs:
 
   # The timings the shards split by: each bats file's seconds in the latest successful CI run,
   # else the committed tests/timings.tsv, with one warning naming why; and the count of shards
-  # that keeps each within its budget by them (tests/shards plan).
+  # that keeps each within its budget by them (tests/shards plan), and, for future-clock, the base
+  # it runs the files touched since and the count of shards those files need (plan --files).
   shard-plan:
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     outputs:
       count: ${{ steps.plan.outputs.count }}
       shards: ${{ steps.plan.outputs.shards }}
+      clock_base: ${{ steps.base.outputs.base }}
+      clock_count: ${{ steps.clock.outputs.count }}
+      clock_shards: ${{ steps.clock.outputs.shards }}
     permissions:
       contents: read # the checkout
       actions: read # the latest successful run's shard jobs and their logs
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          fetch-depth: 0
           persist-credentials: false
       - name: Read the latest successful run's timings
         env:
@@ -129,6 +137,30 @@ jobs:
         id: plan
         run: |
           TESTS_TIMINGS=timings/timings.tsv tests/shards plan "$(nproc)" >>"$GITHUB_OUTPUT"
+      # A pull request's checkout is its merge commit, built on the base branch as it is now, while
+      # its base sha is the base when the PR was last pushed: the merge's first parent is the base
+      # whose diff is the PR's own. The base reaches the job's outputs only as a full sha, so an
+      # input holding a newline sets none.
+      - name: Name future-clock's base
+        id: base
+        env:
+          EVENT: ${{ github.event_name }}
+          QUEUE_BASE_SHA: ${{ github.event.merge_group.base_sha }}
+          INPUT_BASE: ${{ inputs.clock-base }}
+        run: |
+          base=${QUEUE_BASE_SHA:-$INPUT_BASE}
+          [[ $EVENT != pull_request ]] || base=$(git rev-parse HEAD^1)
+          [[ -n $base ]] || base=$(git merge-base origin/dev HEAD)
+          [[ $base =~ ^[0-9a-f]{40}$ ]] || { echo "the base is no full commit or tree sha: $base" >&2; exit 1; }
+          echo "base=$base" >>"$GITHUB_OUTPUT"
+      # future-clock's shards: as many as the files it touches need, one with none.
+      - name: Plan future-clock's shards
+        id: clock
+        env:
+          CLOCK_BASE: ${{ steps.base.outputs.base }}
+        run: |
+          tests/run bats --clock-ahead 365 --touched "$CLOCK_BASE" --list >touched.txt
+          TESTS_TIMINGS=timings/timings.tsv tests/shards plan "$(nproc)" --files touched.txt >>"$GITHUB_OUTPUT"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: timings
@@ -183,6 +215,8 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          # Deep enough for HEAD^1, the base tests/repo.bats judges the tests' executables from.
+          fetch-depth: 2
           persist-credentials: false
       # The runner's own jq is 1.7.1, older than any team machine's; bin/lib/tools.lock's floor is
       # the version installed here, which tests/repo.bats holds.
@@ -222,9 +256,9 @@ jobs:
   # tests/tests-run-clock.bats when it changes tests/run, tests/shards or the shim, with the wall
   # clock a year ahead (tests/helpers/clockshift.c), the tests tagged wall-clock not run. The base
   # is the one the PR's merge commit was built on, the merge queue's, else the clock-base input or
-  # origin/dev's merge base. It runs in shard-plan's shards as test-shards does, each shard the
-  # touched files tests/shards gives it, so a change touching most of the suite ends with its
-  # shards, and its limit is the shards'.
+  # origin/dev's merge base, named by shard-plan. It runs in as many shards as shard-plan plans for
+  # the touched files (one for a few light files, up to as many as test-shards for most of the suite),
+  # each the touched files tests/shards gives it, and its limit is the shards'.
   future-clock:
     runs-on: ubuntu-24.04
     timeout-minutes: 50
@@ -232,10 +266,11 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: ${{ fromJSON(needs.shard-plan.outputs.shards) }}
+        shard: ${{ fromJSON(needs.shard-plan.outputs.clock_shards) }}
     env:
       SHARD: ${{ matrix.shard }}
-      SHARDS: ${{ needs.shard-plan.outputs.count }}
+      SHARDS: ${{ needs.shard-plan.outputs.clock_count }}
+      CLOCK_BASE: ${{ needs.shard-plan.outputs.clock_base }}
       JQ_VERSION: 1.8.1
       JQ_SOURCE_SHA256: 2be64e7129cecb11d5906290eba10af694fb9e3e7f9fc208a311dc33ca837eb0
       ONIG_VERSION: 6.9.10
@@ -272,21 +307,6 @@ jobs:
       # The real gitleaks, which tests/pre-commit.bats runs a case on and fails without under CI=true.
       - name: Install the pinned gitleaks
         run: tests/ci-gitleaks "$RUNNER_TEMP/gitleaks-bin"
-      # A pull request's checkout is its merge commit, built on the base branch as it is now, while
-      # its base sha is the base when the PR was last pushed: the merge's first parent is the base
-      # whose diff is the PR's own. The base reaches the job's environment only as a full sha, so
-      # an input holding a newline sets no variable.
-      - name: Name the base
-        env:
-          EVENT: ${{ github.event_name }}
-          QUEUE_BASE_SHA: ${{ github.event.merge_group.base_sha }}
-          INPUT_BASE: ${{ inputs.clock-base }}
-        run: |
-          base=${QUEUE_BASE_SHA:-$INPUT_BASE}
-          [[ $EVENT != pull_request ]] || base=$(git rev-parse HEAD^1)
-          [[ -n $base ]] || base=$(git merge-base origin/dev HEAD)
-          [[ $base =~ ^[0-9a-f]{40}$ ]] || { echo "the base is no full commit or tree sha: $base" >&2; exit 1; }
-          echo "CLOCK_BASE=$base" >>"$GITHUB_ENV"
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: timings
@@ -427,6 +447,12 @@ jobs:
           bash -c "$fix"
           echo "$HOME/.cargo/bin" >>"$GITHUB_PATH"
           sccache --version
+      # The tests pull Docker Hub's mongo and python images, which Docker Hub counts against the
+      # runner's shared address and has refused with toomanyrequests; the daemon asks Google's
+      # mirror, mirror.gcr.io, first (tests/docker-hub-mirror), and the step fails unless the
+      # daemon reports it.
+      - name: Pull Docker Hub's images through mirror.gcr.io
+        run: tests/docker-hub-mirror
       - run: tests/run toolkits
       # What a binary built beside the code checkout takes for its code directory, which only the
       # real cargo shows. The bats shards do not set AGENT_TEAM_REAL_CARGO, so their runs of this
@@ -621,7 +647,7 @@ jobs:
       - name: No real email address, image or package tree in what the PR adds
         run: bin/lib/data-check code "$PR_BASE" "$PR_HEAD"
       # A pull request's checkout is its merge commit, whose first parent is the base as it is now
-      # (future-clock's note); a trial commit's base is the merge group's, and by hand it is
+      # (shard-plan's note on future-clock's base); a trial commit's base is the merge group's, and by hand it is
       # origin/dev's merge base.
       - name: No hooked script taken from a running session
         if: github.base_ref != 'main' && github.event.merge_group.base_ref != 'refs/heads/main'

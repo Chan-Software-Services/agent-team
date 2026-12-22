@@ -6,6 +6,7 @@ use std::os::unix::process::ExitStatusExt;
 use std::path::{Component, Path, PathBuf};
 use std::process::{Command, ExitStatus};
 use std::sync::{Mutex, PoisonError};
+use std::thread;
 use std::time::{Duration, SystemTime};
 
 use team_model::error::{Error, FileAction, PlatformReason};
@@ -114,6 +115,7 @@ pub enum Operation {
     },
     BoundSockets {
         pid: u32,
+        limit: Duration,
     },
     Spawn {
         spec: ProcessSpec,
@@ -166,6 +168,8 @@ struct Tables {
     peer: Option<Peer>,
     parents: BTreeMap<u32, u32>,
     bound: BTreeMap<u32, Vec<PathBuf>>,
+    bound_sockets_fail: bool,
+    bound_sockets_delay: Duration,
     next_pid: u32,
     file_state_fails: bool,
     service_notify_fails: bool,
@@ -264,6 +268,14 @@ impl FakePlatform {
 
     pub fn set_bound_sockets(&self, pid: u32, sockets: Vec<PathBuf>) {
         self.tables().bound.insert(pid, sockets);
+    }
+
+    pub fn fail_next_bound_sockets(&self) {
+        self.tables().bound_sockets_fail = true;
+    }
+
+    pub fn delay_bound_sockets(&self, delay: Duration) {
+        self.tables().bound_sockets_delay = delay;
     }
 
     pub fn fail_next_file_state(&self) {
@@ -724,8 +736,18 @@ impl Platform for FakePlatform {
         })
     }
 
-    fn bound_sockets(&self, pid: u32) -> Result<Vec<PathBuf>, Error> {
-        self.record(Operation::BoundSockets { pid });
+    fn bound_sockets(&self, pid: u32, limit: Duration) -> Result<Vec<PathBuf>, Error> {
+        self.record(Operation::BoundSockets { pid, limit });
+        let delay = self.tables().bound_sockets_delay;
+        if !delay.is_zero() {
+            thread::sleep(delay);
+        }
+        if mem::take(&mut self.tables().bound_sockets_fail) {
+            return Err(process::sockets_unreadable(
+                pid,
+                "the fake platform fails this read",
+            ));
+        }
         Ok(self.tables().bound.get(&pid).cloned().unwrap_or_default())
     }
 
@@ -769,7 +791,7 @@ impl Platform for FakePlatform {
             .output()
             .map_err(|error| failed(error.to_string()))?;
         let stderr = String::from_utf8_lossy(&output.stderr);
-        if output.status.success() || stderr.contains("No such process") {
+        if output.status.success() || group_has_ended(&stderr) {
             Ok(())
         } else {
             Err(failed(stderr.trim().to_owned()))
@@ -788,6 +810,10 @@ impl Platform for FakePlatform {
         self.record(Operation::Reap { pid: child.id() });
         process::reap(child)
     }
+}
+
+fn group_has_ended(kill_stderr: &str) -> bool {
+    kill_stderr.contains("No such process") || kill_stderr.contains("Operation not permitted")
 }
 
 fn failed_read(path: &Path) -> Error {

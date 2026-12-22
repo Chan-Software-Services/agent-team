@@ -135,6 +135,9 @@ pub fn verdict(
     if !report.widening.is_empty() {
         fields.push(("widening".to_owned(), Value::from(report.widening.clone())));
     }
+    if !report.checks.is_empty() {
+        fields.push(("checks".to_owned(), Value::from(report.checks.clone())));
+    }
     fields.extend(memory.map(|memory| ("memory".to_owned(), Value::from(memory))));
     let done = vec![
         ("role".to_owned(), text_value("reviewer")),
@@ -452,6 +455,9 @@ fn review_problems(
             lines(&guarded)
         ));
     }
+    if !report.checks.is_empty() && (word == "findings" || !distinct_commands(&report.checks)) {
+        problems.push("the verdict's checks lists only the commands of check boxes a pass read, each once, on one line and with no backtick".to_owned());
+    }
     let mut check = Check::new("verdict");
     let memory = report
         .memory
@@ -465,6 +471,13 @@ fn review_problems(
     } else {
         Err(problems)
     }
+}
+
+fn distinct_commands(checks: &[String]) -> bool {
+    let mut seen = BTreeSet::new();
+    checks.iter().all(|command| {
+        !command.is_empty() && !command.contains(['\n', '\r', '`']) && seen.insert(command)
+    })
 }
 
 fn number_problems(list: &[u32]) -> Vec<String> {

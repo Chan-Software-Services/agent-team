@@ -30,6 +30,7 @@ rust-toolchain.toml
 Cargo.toml
 Cargo.lock
 clippy.toml
+.config/nextest.toml
 deny.toml
 comment-check.toml
 comment-check-baseline.json

@@ -176,11 +176,12 @@ SH
   chmod +x "$primary/.git/hooks/reference-transaction"
   # The project's own fetch, under the fetch lock as team-merge's is, holding the ref.
   bash -c 'source "$1/bin/lib/team.sh"; fetch_locked "$2" git -C "$2" fetch -q origin dev' _ "$REPO_ROOT" "$primary" 3>&- &
-  local pid=$!
-  until [[ -e $BATS_TEST_TMPDIR/ref-held ]]; do
+  local pid=$! tries=0
+  until [[ -e $BATS_TEST_TMPDIR/ref-held ]] || ((++tries > 600)); do
     kill -0 "$pid" 2>/dev/null || break
     sleep 0.05
   done
+  ((tries <= 600)) || { echo "the fetch never held the ref ($BATS_TEST_TMPDIR/ref-held) in 30 seconds" >&2; return 1; }
   run_bin -0 --separate-stderr team-clean-messages "$wt" --check
   local rc=0
   wait "$pid" || rc=$?

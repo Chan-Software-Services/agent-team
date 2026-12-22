@@ -494,6 +494,22 @@ lease_decided_refused() {
   bash_call -0 "gh pr view 6"
 }
 
+# Daniel's zone: the hold's time is their wall time, and the UTC time with UTC after it when zone.json is bad.
+@test "the offline hold names its time in Daniel's zone, read at each call, and in UTC marked when zone.json is bad" {
+  mkdir -p "$state"
+  echo '{"since": "2026-10-22T13:05:00Z", "posted": true}' >"$state/offline"
+  printf '{"zone": "Pacific/Kiritimati"}\n' >"$TEAM_HOME/zone.json"
+  local hold="; the team is holding: commit locally, write handoff.md, report paused offline (a topic sends T<n> PAUSED offline), and wait."
+  bash_call -2 "git push"
+  assert_equal "$stderr" "Blocked: GitHub is unreachable (since 03:05)$hold"
+  printf '{"zone": "Asia/Kolkata"}\n' >"$TEAM_HOME/zone.json"
+  bash_call -2 "git push"
+  assert_equal "$stderr" "Blocked: GitHub is unreachable (since 18:35)$hold"
+  printf 'not json\n' >"$TEAM_HOME/zone.json"
+  bash_call -2 "git push"
+  assert_equal "$stderr" "Blocked: GitHub is unreachable (since 13:05 UTC)$hold"
+}
+
 @test "while the team holds offline, a worker's team-ci-wait is blocked with the hold, as gh is; otherwise it passes" {
   local command pr=https://github.com/me/shop/pull/6
   local waits=("team-ci-wait $pr" "/home/x/agent-team/bin/team-ci-wait $pr" "cd wt && team-ci-wait $pr"
@@ -923,6 +939,21 @@ reader_is() {
   ((SECONDS < 25))
 }
 
+@test "a fenced machine refuses a push when its reader ends no answer, empty or with a class and no end line" {
+  local why="Blocked: team guard fence could not read the command (fence_rules.py ended its answer without its end line); a guard that cannot decide refuses, so report it as BLOCKED and do not reach it another way."
+  fence
+  reader_is ''
+  bash_call -2 "git push"
+  assert_equal "$stderr" "$why"
+  assert_equal "$checks" "team guard fence checks: arguments, input, command, triggers, classes; could not decide at classes."
+  reader_is 'print("push")'
+  bash_call -2 "git push"
+  assert_equal "$stderr" "$why"
+  reader_is 'print("push"); print("end")'
+  bash_call -2 "git push"
+  assert_equal "$checks" "team guard fence checks: arguments, input, command, triggers, classes, fence; refused at fence:push."
+}
+
 unknown_class_refusal() {
   assert_equal "$stderr" "Blocked: team guard fence could not read the command (fence_rules.py named a class this team does not know, \"force_push\", so the team binary and bin/lib are not of one version); a guard that cannot decide refuses, so report it as BLOCKED and do not reach it another way."
   assert_equal "$checks" "team guard fence checks: arguments, input, command, triggers, classes; could not decide at classes."
@@ -930,13 +961,13 @@ unknown_class_refusal() {
 
 @test "a fenced machine refuses a command whose reader names only a class this team does not know" {
   fence
-  reader_is 'print("force_push")'
+  reader_is 'print("force_push"); print("end")'
   bash_call -2 "git push"
   unknown_class_refusal
 }
 
 @test "the machine holding the lease refuses a class this team does not know, beside one it does" {
-  reader_is 'print("push"); print("force_push")'
+  reader_is 'print("push"); print("force_push"); print("end")'
   coordinator_call -2 "git push"
   unknown_class_refusal
 }

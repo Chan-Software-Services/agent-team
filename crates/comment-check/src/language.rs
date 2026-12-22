@@ -189,7 +189,7 @@ fn no_blocks(_: Node<'_>, _: &str) -> Vec<Result<Block, String>> {
     Vec::new()
 }
 
-fn is_python_docstring(statement: Node<'_>) -> bool {
+pub(crate) fn is_python_docstring(statement: Node<'_>) -> bool {
     statement.kind() == "expression_statement"
         && matches!(
             code_children(statement).as_slice(),

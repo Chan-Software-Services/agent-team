@@ -529,6 +529,7 @@ fn small_task_ledgers() -> Vec<(&'static str, Vec<Value>, bool)> {
     };
     let plain_plan =
         |minute: u32| approved(minute, json!({"by": "Daniel", "plan": {"plan.md": "aa11"}}));
+    let launch = |minute: u32, role: &str| event(minute, "launch", json!({"role": role}));
     vec![
         ("no approval at all", vec![opened("small")], true),
         (
@@ -569,6 +570,62 @@ fn small_task_ledgers() -> Vec<(&'static str, Vec<Value>, bool)> {
             ],
             false,
         ),
+        (
+            "its builder's own spec, approved again",
+            vec![
+                opened("small"),
+                plain_plan(1),
+                launch(2, "builder"),
+                ticket_plan(3),
+            ],
+            true,
+        ),
+        (
+            "its builder's own spec, first approved after the launch",
+            vec![opened("small"), launch(1, "builder"), ticket_plan(2)],
+            true,
+        ),
+        (
+            "a ticket plan approved before its builder",
+            vec![
+                opened("small"),
+                ticket_plan(1),
+                launch(2, "builder"),
+                ticket_plan(3),
+            ],
+            false,
+        ),
+        (
+            "a planner's ticket plan",
+            vec![
+                opened("small"),
+                launch(1, "planner"),
+                ticket_plan(2),
+                launch(3, "builder"),
+            ],
+            false,
+        ),
+        (
+            "a planner launched after the builder",
+            vec![
+                opened("small"),
+                plain_plan(1),
+                launch(2, "builder"),
+                launch(3, "planner"),
+                ticket_plan(4),
+            ],
+            false,
+        ),
+        (
+            "a reviewer's launch makes no builder's spec",
+            vec![opened("small"), launch(1, "reviewer"), ticket_plan(2)],
+            false,
+        ),
+        (
+            "a feature whose builder was launched before its ticket plan",
+            vec![opened("feature"), launch(1, "builder"), ticket_plan(2)],
+            false,
+        ),
         ("a feature", vec![opened("feature")], false),
         (
             "a bug with a plan",
@@ -585,7 +642,7 @@ fn small_task_ledgers() -> Vec<(&'static str, Vec<Value>, bool)> {
 }
 
 #[test]
-fn a_small_task_is_whole_by_its_pr_unless_its_latest_approval_names_a_spec() {
+fn a_small_task_is_whole_by_its_pr_unless_its_latest_approval_names_a_spec_not_its_builders_own() {
     for (name, events, want) in small_task_ledgers() {
         assert_eq!(whole_by_its_pr(&events), want, "{name}");
     }

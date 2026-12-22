@@ -6,6 +6,7 @@
 load helpers/common
 load helpers/inbox
 load helpers/merge
+load helpers/proof
 
 COORDINATOR=1562486564871995482
 
@@ -86,6 +87,9 @@ OWN_REASON="the team's own project merges unattended only behind the reviewer Ap
   default_word
   echo "# T14 spec, edited" >"$(SPEC)"
   refused "the plan changed since its approval at 2026-10-22T02:00:00Z (.scratch/task/spec.md): approve it again" "$(ask_per_head)"
+  echo docs/ >>"$BATS_TEST_TMPDIR/wt/.scratch/task/scope.txt"
+  refused "the plan changed since its approval at 2026-10-22T02:00:00Z (.scratch/task/spec.md, .scratch/task/scope.txt): approve it again" \
+    "$(ask_per_head)"
   rm "$BATS_TEST_TMPDIR/wt/.scratch/task/scope.txt"
   refused "the plan changed since its approval at 2026-10-22T02:00:00Z (.scratch/task/spec.md, .scratch/task/scope.txt): approve it again" \
     "$(ask_per_head)"
@@ -97,6 +101,71 @@ OWN_REASON="the team's own project merges unattended only behind the reviewer Ap
   scope src/
   run_bin -0 team-merge T14
   assert_equal "$(merged_events | jq -r .approval)" default
+}
+
+# T14 as a small fix: the coordinator approves its plan.md alone, and its one builder, launched on
+# it, then writes its own spec.md and a ticket it never reports done: small_fix
+small_fix() {
+  local task_dir=$BATS_TEST_TMPDIR/wt/.scratch/task
+  default_word
+  rm "$task_dir/spec.md" "$task_dir/scope.txt"
+  jq -c 'select(.event != "plan-approved") | if .event == "opened" then .path = "small" else . end' \
+    "$TEAM_HOME/ledger.jsonl" >"$TEAM_HOME/l"
+  mv "$TEAM_HOME/l" "$TEAM_HOME/ledger.jsonl"
+  plan_approved coordinator
+  launched builder b0000001
+  mkdir -p "$task_dir/tickets"
+  echo "# the builder's own spec" >"$task_dir/spec.md"
+  printf '# 01\n\nBlocked by: None\n\n- [x] the fix\n' >"$task_dir/tickets/01-the-fix.md"
+}
+
+# A launch of T14's <role> as session <id>: launched <role> <id>
+launched() {
+  event T14 launch "{role: \"$1\", session: \"$2\", worktree: \"$BATS_TEST_TMPDIR/wt\", toolkits: [], project: \"proj\",
+    branch: \"feat/T14-tooling\", machine: \"m\", brief: \"brief\"}"
+}
+
+@test "a small fix whose builder wrote its own spec and ticket merges on its approved plan, as the whole task" {
+  small_fix
+  run_bin -0 --separate-stderr team-merge T14
+  assert_equal "$(merged_events | jq -c '[.approval, has("phases_left")]')" '["default",false]'
+  stub_reply claude "[]"
+  run_bin -0 team-state T14 --json
+  assert_equal "$(jq -r .phase <<<"$output")" merged
+}
+
+@test "a small fix approved again once its builder wrote its own spec and ticket still merges as the whole task" {
+  small_fix
+  run_bin -0 team-log T14 plan-approved by=coordinator
+  assert_equal "$(jq -c 'select(.event == "plan-approved") | .plan | keys' "$TEAM_HOME/ledger.jsonl" | tail -n 1)" \
+    '[".scratch/task/spec.md","tasks/T14/plan.md"]'
+  run_bin -0 --separate-stderr team-merge T14
+  assert_equal "$(merged_events | jq -c '[.approval, has("phases_left")]')" '["default",false]'
+}
+
+@test "a small fix's own spec excuses no other change of its plan: plan.md, a new scope.txt, or a spec.md its approval named" {
+  small_fix
+  echo "# T14 plan, edited" >"$TEAM_HOME/tasks/T14/plan.md"
+  refused "the plan changed since its approval at 2026-10-22T02:00:00Z (tasks/T14/plan.md): approve it again" "$(ask_per_head)"
+  echo src/ >"$BATS_TEST_TMPDIR/wt/.scratch/task/scope.txt"
+  refused "the plan changed since its approval at 2026-10-22T02:00:00Z (tasks/T14/plan.md, .scratch/task/scope.txt): approve it again" \
+    "$(ask_per_head)"
+  plan_approved coordinator
+  echo "# the builder's own spec, edited" >"$(SPEC)"
+  refused "the plan changed since its approval at 2026-10-22T02:00:00Z (.scratch/task/spec.md): approve it again" "$(ask_per_head)"
+}
+
+@test "a new spec.md is a changed plan on a small task a planner was launched for" {
+  small_fix
+  launched planner a0000001
+  refused "the plan changed since its approval at 2026-10-22T02:00:00Z (.scratch/task/spec.md): approve it again" "$(ask_per_head)"
+}
+
+@test "a new spec.md is a changed plan on a feature" {
+  small_fix
+  jq -c 'if .event == "opened" then .path = "feature" else . end' "$TEAM_HOME/ledger.jsonl" >"$TEAM_HOME/l"
+  mv "$TEAM_HOME/l" "$TEAM_HOME/ledger.jsonl"
+  refused "the plan changed since its approval at 2026-10-22T02:00:00Z (.scratch/task/spec.md): approve it again" "$(ask_per_head)"
 }
 
 @test "a plan whose worktree is not on this machine is refused as changed, since its spec and scope cannot be read" {
@@ -249,18 +318,20 @@ discord_has() {
 }
 
 @test "the team's own project is refused on the default word by repo, by name and by path, with any approval, reading nothing more" {
-  local by
+  local by before
   own_by_repo
   for by in coordinator Daniel legacy; do
     default_word "${by/legacy/coordinator}"
     if [[ $by == legacy ]]; then event T14 plan-approved '{by: "Daniel"}'; fi
     files src/tooling.py .github/workflows/test.yml
     echo "# changed" >"$(SPEC)"
+    before=$(stub_calls gh | jq -c 'select(.[1] // "" | test("/files"))' | wc -l)
     refused "$OWN_REASON" "$(ask_per_head)"
     # Its one reason: no check of the plan, Daniel's message, the reviews or the paths.
     assert_equal "$(grep -c '^  ' <<<"$stderr")" 2
     assert_equal "$(reads)" ""
-    [[ -z $(stub_calls gh | jq -c 'select(.[1] // "" | test("/files"))') ]]
+    # The one file read is the proof gate's, which a per-head word needs too.
+    assert_equal "$(($(stub_calls gh | jq -c 'select(.[1] // "" | test("/files"))' | wc -l) - before))" 1
   done
 }
 
@@ -999,5 +1070,44 @@ OWN_LEGACY="the team's own project merges unattended only on a plan Daniel appro
   default_word Daniel
   refused "$OWN_REASON" "$(ask_per_head)"
   assert_equal "$(grep -c '^  ' <<<"$stderr")" 2
-  [[ -z $(stub_calls gh | jq -c 'select(.[1] // "" | test("/commits/|/files"))') ]]
+  [[ -z $(stub_calls gh | jq -c 'select(.[1] // "" | test("/commits/"))') ]]
+  assert_equal "$(stub_calls gh | jq -c 'select(.[1] // "" | test("/files"))' | wc -l)" 1
+}
+
+# default_proof <audit stronger>: the default word on PR #5, which holds the proof
+# docs/proofs/scan.md, audited as <stronger> says (claim, neither or negation), the
+# plan's scope taking in docs/.
+default_proof() {
+  merge_proof docs/proofs/scan.md "$(proof_text T14)"
+  default_word
+  scope src/ docs/
+  as_optimize
+  proof_audit T14 docs/proofs/scan.md "$1"
+}
+
+@test "an optimize PR whose audit holds merges on the default word" {
+  default_proof claim
+  run_bin -0 --separate-stderr team-merge T14
+  assert_equal "$(merged_events | jq -r .approval)" default
+}
+
+@test "the default word is refused on a split or reversed audit, coming back to Daniel for the per-head word" {
+  default_proof neither
+  refused "the audit of docs/proofs/scan.md is split: ask Daniel for the per-head word, showing the proof and the consultant's verdict side by side" \
+    "$(ask_per_head)"
+  merge_again
+  proof_audit T14 docs/proofs/scan.md negation
+  refused "the audit of docs/proofs/scan.md is reversed: ask Daniel for the per-head word, showing the proof and the consultant's verdict side by side" \
+    "$(ask_per_head)"
+}
+
+@test "the default word is refused on an optimize PR with no audit, and a bug task's PR changing a proof unaudited" {
+  merge_proof docs/proofs/scan.md "$(proof_text T14)"
+  default_word
+  scope src/ docs/
+  as_optimize
+  refused "no audit of docs/proofs/scan.md@"
+  sed -i 's/"path":"optimize"/"path":"bug"/' "$TEAM_HOME/ledger.jsonl"
+  : >"$STUB_CALLS/gh.log"
+  refused "no audit of docs/proofs/scan.md@"
 }

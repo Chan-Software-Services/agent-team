@@ -1096,7 +1096,7 @@ free"
   # Room for one 64 MiB stack, not two.
   capacity_room $((100 * MIB))
   stack_settings '{"wait_minutes": 0}'
-  local dir=$BATS_TEST_TMPDIR a b
+  local dir=$BATS_TEST_TMPDIR a b tries=0
   # b starts while a is inside its up --no-start, holding the admission lock, so b's admission
   # always comes second. Both run as under a heavy run (TEAM_HEAVY_HELD), so neither takes the
   # heavy-run lock for its network: with wait_minutes 0, b would else stop at the lock a holds for
@@ -1110,8 +1110,8 @@ SH
   chmod +x "$first/scripts/compose.sh"
   TEAM_HEAVY_HELD=1 "$REPO_ROOT/bin/team-stack" up --worktree "$first" --no-seed >"$dir/a.out" 2>"$dir/a.err" &
   a=$!
-  while [[ ! -e $dir/in-up ]] && kill -0 "$a" 2>/dev/null; do sleep 0.1; done
-  [[ -e $dir/in-up ]]
+  until [[ -e $dir/in-up ]] || ! kill -0 "$a" 2>/dev/null || ((++tries > 300)); do sleep 0.1; done
+  [[ -e $dir/in-up ]] || { echo "the first team-stack up never reached its up --no-start ($dir/in-up)" >&2; return 1; }
   TEAM_HEAVY_HELD=1 "$REPO_ROOT/bin/team-stack" up --worktree "$STACK_WORKTREE" --no-seed >"$dir/b.out" 2>"$dir/b.err" &
   b=$!
   local status_a=0 status_b=0
@@ -1120,6 +1120,26 @@ SH
   assert_equal "$(printf '%s\n' "$status_a" "$status_b" | sort -n | paste -sd ' ')" "0 75"
   assert_equal "$(ups)" 1
   assert_contains "$(cat "$dir/a.err" "$dir/b.err")" "at full (90%): 0.1 GiB of 0.1 GiB reserved, a stack of "
+}
+
+# Daniel's zone: the heavy-run lock's holder line holds their wall time and their zone's offset, UTC's on a bad zone.json.
+@test "the holder line team-stack writes in the heavy-run lock is the time in Daniel's zone, and UTC's when zone.json is bad" {
+  local lock=$HOME/.local/state/agent-team/heavy.lock line epoch
+  open_task T22
+  printf '{"zone": "Pacific/Kiritimati"}\n' >"$TEAM_HOME/zone.json"
+  epoch=$(date +%s)
+  run_bin -0 team-stack up --worktree "$STACK_WORKTREE"
+  line=$(<"$lock")
+  [[ $line =~ ^team-stack\ up\ \(pid\ [0-9]+,\ [^\)]+\)\ since\ ([0-9-]{10}\ [0-9:]{8})\ \+1400$ ]]
+  # It is the zone's wall time at the run: read back at the zone's offset, it is that very time.
+  local at
+  at=$(date -d "${BASH_REMATCH[1]} +1400" +%s)
+  ((at >= epoch && at <= $(date +%s)))
+
+  printf 'not json\n' >"$TEAM_HOME/zone.json"
+  run_bin -0 team-stack down --worktree "$STACK_WORKTREE"
+  run_bin -0 team-stack up --worktree "$STACK_WORKTREE"
+  [[ $(<"$lock") =~ ^team-stack\ up\ \(pid\ [0-9]+,\ [^\)]+\)\ since\ [0-9-]{10}\ [0-9:]{8}\ \+0000$ ]]
 }
 
 @test "a re-up of a running stack is admitted without a check, and a stopped one is counted as new" {

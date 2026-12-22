@@ -550,3 +550,21 @@ proposed_by_hand() {
   assert_contains "$output" "so once a check and head until Daniel's word re-arms it after the blocked"
   assert_contains "$output" "writes to GitHub are the reviewer App's check at a verdict and --ci's reruns."
 }
+
+@test "after the new PR's report, a pass on it and --ci read the new PR, not the one it replaced" {
+  local old=https://github.com/owner/proj/pull/8 text
+  # PR 8 stays open at a head GitHub is never asked for, the branch replacing it logged, then PR 9 reported.
+  event pr "$(jq -cn --arg url "$old" --arg h "$(commit old.txt "feat: the old PR's head")" '{url: $url, head: $h}')"
+  event branch-renamed "$(jq -cn --arg url "$old" '{project: "proj", branch: "feat/T7-toil-v2", replaces: $url}')"
+  reviewing "$sha"
+  pr_on_github "$sha"
+  sends_verdict reviewer pass "$url"
+  run_bin -0 --separate-stderr team-next T7 --report "$id"
+  assert_contains "$output" "logged review verdict=pass head=$sha"
+  assert_contains "$output" "$(arm_line "$sha")"
+  text="team-ci-wait: 90 minutes, and checks still pending on ${sha:0:7}: test (in_progress, run 7 in_progress): run team-ci-wait again to wait on them, or report BLOCKED"
+  ci_wait_ends deadline "$sha" 75 "$text"
+  run_bin -75 --separate-stderr team-next T7 --ci
+  assert_contains "$output" "logged ci url=$url head=$sha outcome=pending"
+  assert_equal "$(ci_logged)" "[\"$url\",\"$sha\",\"pending\"]"
+}

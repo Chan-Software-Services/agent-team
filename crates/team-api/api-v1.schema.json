@@ -432,6 +432,16 @@
         "$ref": "#/$defs/MemoryDropAnswer"
       }
     },
+    "memory_regroup": {
+      "method": "POST",
+      "path": "/v1/memory/regroup",
+      "request": {
+        "$ref": "#/$defs/MemoryRegroupRequest"
+      },
+      "answer": {
+        "$ref": "#/$defs/MemoryRegroupAnswer"
+      }
+    },
     "memory_ticket": {
       "method": "POST",
       "path": "/v1/memory/ticket",
@@ -470,6 +480,16 @@
       },
       "answer": {
         "$ref": "#/$defs/ConsultCheckAnswer"
+      }
+    },
+    "zone_set": {
+      "method": "POST",
+      "path": "/v1/zone/set",
+      "request": {
+        "$ref": "#/$defs/ZoneSetRequest"
+      },
+      "answer": {
+        "$ref": "#/$defs/ZoneSetAnswer"
       }
     }
   },
@@ -1563,7 +1583,7 @@
         "what",
         "why"
       ],
-      "description": "A guard refused what (one word, the refused tool or command) for why, and you took the allowed way it named, way, when it named one."
+      "description": "A call of what (one word, the refused tool or command) was refused for why, and you took an allowed way: way, the one the refusal named or a standing way of sops/denials.md, when there is one to name."
     },
     "NeedToolkit": {
       "type": "object",
@@ -1783,6 +1803,13 @@
             "type": "integer",
             "format": "uint32",
             "minimum": 0
+          },
+          "default": []
+        },
+        "checks": {
+          "type": "array",
+          "items": {
+            "type": "string"
           },
           "default": []
         },
@@ -5418,6 +5445,17 @@
         "rule": {
           "type": "boolean",
           "default": false
+        },
+        "topic": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null
+        },
+        "standalone": {
+          "type": "boolean",
+          "default": false
         }
       },
       "required": [
@@ -5480,6 +5518,46 @@
       },
       "required": [
         "proposal"
+      ]
+    },
+    "MemoryRegroupRequest": {
+      "type": "object",
+      "properties": {
+        "project": {
+          "type": "string"
+        },
+        "map": {
+          "type": "string"
+        },
+        "dry_run": {
+          "type": "boolean",
+          "default": false
+        }
+      },
+      "required": [
+        "project",
+        "map"
+      ]
+    },
+    "MemoryRegroupAnswer": {
+      "type": "object",
+      "properties": {
+        "lines": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "warnings": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "default": []
+        }
+      },
+      "required": [
+        "lines"
       ]
     },
     "MemoryTicketRequest": {
@@ -5758,6 +5836,65 @@
       },
       "required": [
         "text"
+      ]
+    },
+    "ZoneSetRequest": {
+      "type": "object",
+      "properties": {
+        "zone": {
+          "type": "string"
+        },
+        "machine": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "from": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "zone"
+      ]
+    },
+    "ZoneSetAnswer": {
+      "type": "object",
+      "properties": {
+        "lines": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "push": {
+          "$ref": "#/$defs/ZonePush"
+        }
+      },
+      "required": [
+        "lines",
+        "push"
+      ]
+    },
+    "ZonePush": {
+      "type": "object",
+      "properties": {
+        "message": {
+          "type": "string"
+        },
+        "paths": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      "required": [
+        "message",
+        "paths"
       ]
     },
     "ErrorEnvelope": {

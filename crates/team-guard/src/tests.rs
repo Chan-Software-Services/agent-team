@@ -2,6 +2,7 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 
 use team_model::lease::{Act, Fenced, Offline, Probe, Reading, Role, State, Time};
+use team_model::zone::Shown;
 
 use super::{CLASSES, Decision, Outcome, Records, UnknownClass, World, acts, fence, triggers};
 
@@ -46,7 +47,7 @@ fn holder(machine: &str) -> Records {
         record: Reading::Absent,
         probe: probe(NOW, machine, 3),
         now: now(),
-        utc_offset: 0,
+        zone: Shown::utc(),
     }
 }
 
@@ -378,7 +379,7 @@ fn an_offline_hold_refuses_a_workers_push_with_its_local_clock() {
         br#"{"since": "2026-12-05T09:15:00Z"}"#,
         now(),
     ));
-    records.utc_offset = 3600;
+    records.zone = Shown::named("Europe/Paris").expect("a zone");
     let outcome = fence(
         Role::Worker,
         &bash("gh pr view"),

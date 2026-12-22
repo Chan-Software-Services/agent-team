@@ -83,7 +83,7 @@ fn the_generated_contract_is_pretty_json_with_its_marker_first_and_a_final_newli
 const ORIGIN_DEVS_READ_BY_BEFORE_TEAMD: &str = "Read by ledger_append in bin/lib/team.sh (through bin/lib/ledger.jq) and printed by team-log --help.";
 
 #[test]
-fn the_table_transcribes_origin_devs_contract_and_adds_only_the_effect_kinds_the_report_id_the_act_key_the_chain_line_rewording_who_applies_it_the_reviews_report_the_round_in_stoweds_roles_and_version_2s_names()
+fn the_table_transcribes_origin_devs_contract_and_adds_only_the_effect_kinds_the_report_id_the_act_key_the_chain_line_rewording_who_applies_it_the_reviews_report_the_round_in_stoweds_roles_version_2s_names_and_branch_renameds_replaces()
  {
     let mut origin = parse(&repo_file("tests/fixtures/ledger-contract-origin.json"));
     let mut generated = parse(&contract_json());
@@ -93,10 +93,12 @@ fn the_table_transcribes_origin_devs_contract_and_adds_only_the_effect_kinds_the
     as_before_reports(&mut generated, &origin);
     as_before_rounds(&mut generated, &origin);
     as_before_word_log(&mut generated, &origin);
+    as_before_replaces(&mut generated, &origin);
     as_before_version_2(&mut generated, &origin);
     as_before_the_door(&mut generated, &origin);
     as_before_requests(&mut generated, &origin);
     as_before_the_launch_role(&mut generated, &origin);
+    as_before_optimize(&mut generated, &origin);
     let Some(object) = generated.as_object_mut() else {
         unreachable!("the contract is an object");
     };
@@ -180,10 +182,31 @@ fn as_before_the_door(generated: &mut Value, origin: &Value) {
     }
 }
 
+fn as_before_replaces(generated: &mut Value, origin: &Value) {
+    let spec = &mut generated["kinds"]["branch-renamed"];
+    assert_eq!(spec["optional"]["replaces"], json!("string"));
+    if let Some(Value::Object(optional)) = spec.get_mut("optional") {
+        optional.shift_remove("replaces");
+        if optional.is_empty() {
+            spec.as_object_mut()
+                .map(|kind| kind.shift_remove("optional"));
+        }
+    }
+    spec["about"] = origin["kinds"]["branch-renamed"]["about"].clone();
+}
+
 fn as_before_the_launch_role(generated: &mut Value, origin: &Value) {
     let role = &mut generated["kinds"]["launch"]["required"]["role"];
     assert_eq!(*role, json!(Role::CHOICES));
     *role = origin["kinds"]["launch"]["required"]["role"].clone();
+}
+
+fn as_before_optimize(generated: &mut Value, origin: &Value) {
+    let spec = &mut generated["kinds"]["opened"]["field_when"];
+    for field in ["discord_message", "discord_channel"] {
+        assert_eq!(spec[field]["path"], json!(["topic", "optimize"]), "{field}");
+        spec[field] = origin["kinds"]["opened"]["field_when"][field].clone();
+    }
 }
 
 fn as_before_requests(generated: &mut Value, origin: &Value) {
@@ -725,6 +748,38 @@ fn the_consult_cited_kind_has_the_specs_fields_and_takes_team_or_a_task() {
 }
 
 #[test]
+fn the_pre_merge_check_kind_is_team_merges_line_of_one_checks_run() {
+    let spec = CONTRACT
+        .kind("pre-merge-check")
+        .expect("the pre-merge-check kind");
+    assert!(!spec.push);
+    assert!(!spec.inbox);
+    assert_eq!(
+        fields_of("pre-merge-check"),
+        json!({"writer": "team-merge",
+               "required": {"url": "string", "head": "string", "command": "string",
+                            "exit": "number"}})
+    );
+    let line = json!({"ts": "2026-12-21T00:00:00Z", "task": "T1", "event": "pre-merge-check",
+                      "url": "https://github.com/o/r/pull/1",
+                      "head": "0123456789abcdef0123456789abcdef01234567",
+                      "command": "bin/check --all", "exit": 124});
+    assert_eq!(
+        CONTRACT.append_problems(&line, "team-merge"),
+        Vec::<String>::new()
+    );
+    assert_eq!(
+        CONTRACT.append_problems(&line, "team-log"),
+        ["pre-merge-check events are written by team-merge, not team-log"]
+    );
+}
+
+#[test]
+fn a_review_may_list_the_checks_it_passed() {
+    assert_eq!(fields_of("review")["optional"]["checks"], json!("array"));
+}
+
+#[test]
 fn a_finding_recorded_by_its_list_takes_no_free_note_and_one_with_design_false_is_whole() {
     let line = |note: &str| {
         json!({"ts": "2026-12-11T00:00:00Z", "task": "T680", "event": "finding-recorded",
@@ -916,7 +971,7 @@ fn every_kind_has_exactly_one_variant_and_every_variant_one_kind() {
     let variants: Vec<&str> = KINDS.iter().map(|(kind, _, _)| *kind).collect();
     assert_eq!(variants, table);
     assert_eq!(table.iter().collect::<BTreeSet<_>>().len(), table.len());
-    assert_eq!(table.len(), 83);
+    assert_eq!(table.len(), 84);
     for (kind, variant, _) in KINDS {
         assert_eq!(*variant, camel(kind), "{kind}");
     }

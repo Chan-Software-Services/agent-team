@@ -111,7 +111,7 @@ launch_settings() {
     kept=$(jq -ce 'if type == "array" and all(type == "string") then . else empty end' "$connectors" 2>/dev/null) ||
       die "cannot read the connectors to keep, $connectors (a JSON list of names), so the connectors to deny are unknown"
   fi
-  code=$(dirname "$(dirname "$TEAM_LIB")")
+  code=$TEAM_CODE
   named=(--arg @TEAM_CODE@ "$code")
   for pair; do
     [[ $pair =~ ^(@[A-Z_]+@)=(.*)$ ]] || die "launch_settings: not a substitution @<KEY>@=<value>: $pair"

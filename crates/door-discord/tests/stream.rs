@@ -143,14 +143,18 @@ fn a_post_job_teamd_queues_goes_to_discord_through_the_door_and_its_answer_comes
         &format!("POST channels/{COORDINATOR}/messages"),
         vec![ok(json!({"id": "900"}))],
     );
-    let door = start_door(&teamd, &discord, Duration::from_secs(1));
-    let DoorJobResult(answer) = teamd
-        .run(
-            DoorJobKind::Post,
-            json!({"place": "coordinator", "text": "hello from teamd"}),
-            Duration::from_secs(15),
-        )
-        .expect("the door answers");
+    let (door, answered) = thread::scope(|scope| {
+        let job = scope.spawn(|| {
+            teamd.run(
+                DoorJobKind::Post,
+                json!({"place": "coordinator", "text": "hello from teamd"}),
+                Duration::from_secs(15),
+            )
+        });
+        let door = start_door(&teamd, &discord, Duration::from_secs(1));
+        (door, job.join().expect("the job's thread ends"))
+    });
+    let DoorJobResult(answer) = answered.expect("the door answers");
     assert_eq!(
         Value::Object(answer),
         json!({"messages": [{"door": "discord", "id": "900"}], "attachments": []})
@@ -205,9 +209,14 @@ fn the_door_keeps_trying_until_its_token_is_there_and_then_takes_its_job() {
             serve::serve_with(&door, &stream, None, Backoff::of(&[RETRY; 600]));
         });
     });
+    let warning = "cannot connect to teamd's stream";
+    let deadline = Instant::now() + Duration::from_secs(15);
     loop {
-        let line = heard.recv().expect("the door logs before it has a token");
-        if line.contains("cannot connect to teamd's stream") {
+        let left = deadline.saturating_duration_since(Instant::now());
+        let line = heard.recv_timeout(left).unwrap_or_else(|gone| {
+            panic!("the door logged no line with {warning:?} in 15 s: {gone}")
+        });
+        if line.contains(warning) {
             break;
         }
     }

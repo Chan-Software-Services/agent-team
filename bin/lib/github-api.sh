@@ -102,7 +102,7 @@
 #                      do (the heartbeat's gh api rate_limit reading); a write that cannot be made
 #                      is skipped.
 #   gh_limit_text <until> <resource> <kind>
-#                      the one wording of a limit, until in this machine's local time.
+#                      the one wording of a limit, until in Daniel's zone (daniel_clock: " UTC" after it on the fallback).
 #   gh_interval <base seconds> [<resource>...]
 #                      prints the seconds to wait before the next look: the greatest of <base>
 #                      and, for each resource (default core) whose budget.json reset is ahead,
@@ -146,7 +146,7 @@ gh_utc() {
 
 gh_limit_text() {
   local gh_at gh_what
-  gh_at=$(date -d "@$1" +%H:%M)
+  gh_at=$(daniel_clock "@$1")
   if [[ $3 == secondary ]]; then
     echo "GitHub's secondary rate limit holds the team's requests until $gh_at; this is no outage"
     return

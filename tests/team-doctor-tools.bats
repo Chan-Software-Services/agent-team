@@ -162,7 +162,7 @@ lock_has_its_shape() {
     echo captures
     echo 'heavy runs'
     project_checks
-    printf '%s\n' 'stack memory' clock hardware-clock lease heartbeat health 'quota model' resources tmp offline disk)
+    printf '%s\n' 'stack memory' clock hardware-clock zone lease heartbeat health 'quota model' resources tmp offline disk)
   assert_equal "$(checks)" "$expected"
   assert_equal "$(line_of os)" "PASS os: Arch Linux"
   assert_equal "$(line_of 'tool claude')" "PASS tool claude: $(lock_pin claude)"
@@ -182,7 +182,7 @@ lock_has_its_shape() {
   local state=$HOME/.fake-systemd old instance tick
   instance=$(TEAM_HOME=$state/teamd-home teamd_test_instance)
   for ((tick = 0; tick < 200; tick++)); do
-    [[ -e $instance ]] && ! flock -n "$instance" true && break
+    if [[ -e $instance ]] && ! flock -n "$instance" true; then break; fi
     pause 0.05
   done
   old=$(<"$state/agent-team-teamd.service.MainPID")
@@ -218,7 +218,7 @@ lock_has_its_shape() {
     echo captures
     echo 'heavy runs'
     project_checks
-    printf '%s\n' 'stack memory' clock lease heartbeat health 'quota model' resources power tmp offline disk)
+    printf '%s\n' 'stack memory' clock zone lease heartbeat health 'quota model' resources power tmp offline disk)
   assert_equal "$(checks)" "$expected"
   assert_equal "$(line_of os)" "PASS os: macOS"
 }

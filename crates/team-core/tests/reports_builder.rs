@@ -578,13 +578,14 @@ fn a_small_tasks_pr_with_its_own_touches_note_and_no_scope_file_is_taken() {
 }
 
 #[test]
-fn a_small_tasks_pr_with_an_approved_ticket_plan_still_has_its_tickets_read() {
+fn a_small_tasks_pr_with_its_planners_approved_ticket_plan_still_has_its_tickets_read() {
     let world = World::new();
     let ledger = world
         .ledger()
         .replacen("\"path\":\"feature\"", "\"path\":\"small\"", 1);
     fs::write(world.home().join("ledger.jsonl"), ledger).unwrap();
     world.append(&[
+        json!({"task": "T7", "event": "launch", "role": "planner", "session": "p0000001"}),
         json!({"task": "T7", "event": "plan-approved", "by": "Daniel",
         "plan": {"plan.md": "aa11", "spec.md": "bb22"}}),
     ]);

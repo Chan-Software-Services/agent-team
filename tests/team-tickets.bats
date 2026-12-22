@@ -6,8 +6,9 @@
 # path outside scope.txt, two tickets that may build at once and share a path, and a spec without
 # one ## Failure modes and assumptions section holding an item, a spec of the team's own project
 # without one ## Rust core section holding one (and one ## Standing text section when its scope.txt
-# names a role prompt), and a spec of a project with design_watch whose
-# worktree keeps docs/adr/ without one ## Design section holding one. The fixture tickets are T172's as
+# names a role prompt), a spec of a project with design_watch whose
+# worktree keeps docs/adr/ without one ## Design section holding one, and a spec of an optimize task
+# without one ## Metric and cost model section holding an item and a docs/proofs/ path. The fixture tickets are T172's as
 # planned (tests/fixtures/tickets-T172/), with no builder's ticks or notes, beside a stand-in
 # spec.md holding that section, and a small set with Touches: lines, its scope.txt and spec.md
 # (tests/fixtures/tickets-touches/); each test's ledger says which are done.
@@ -554,7 +555,7 @@ Blocked by: None
 
 @test "--check holds a spec of the team's own project whose scope.txt names a role prompt to one ## Standing text section, and asks nothing of any other" {
   local section="## Standing text" own=$BATS_TEST_TMPDIR/own spec scope
-  local missing="no $section section: a spec whose scope.txt names a role prompt says, for each role prompt it changes, its bytes at the base, its cap in tests/coordinator-manual.bats (ROLE_CAPS, or manual_bytes and manual_lines for roles/coordinator.md), the bytes the change adds and cuts, and where it goes over, the cut that pays for it or the raise it asks Daniel for"
+  local missing="no $section section: a spec whose scope.txt names a role prompt says, for each role prompt it changes, its bytes at the base, its cap in tests/coordinator-manual.bats (ROLE_CAPS, or manual_bytes and manual_lines for roles/coordinator.md), the bytes the change adds and cuts, and where it goes over, the cut that pays for it, or the raise: covered by a line Daniel approved for that prompt, or asked of Daniel"
   local clean="T172: 20 tickets, every Blocked by:, Waits for:, Phase:, Touches: and Parallel: line well-formed, and the spec's failure modes section present, and the Rust core section on the team's own project"
   cat >>"$TEAM_HOME/projects.toml" <<'TOML'
 
@@ -791,7 +792,7 @@ team-tickets: $wt2/.work/task/scope.txt:3: bin/team-c is in no ticket's Touches:
   assert_contains "$(cat "$REPO_ROOT/roles/coordinator.md")" '`team-tickets T<n>` shows'
 }
 
-@test "each build-path planner brief asks for the failure modes section, right after the decisions line, and the Rust core and Standing text sections" {
+@test "each build-path planner brief asks for the failure modes section, right after the decisions line, and, on the team's own project alone, the Rust core and Standing text sections" {
   mkdir -p "$TEAM_HOME/tasks/T172"
   event T172 conversation '{conversation: "1563000000000000012"}'
   event T172 interview-conversation '{conversation: "1565400000000000012"}'
@@ -799,13 +800,85 @@ team-tickets: $wt2/.work/task/scope.txt:3: bin/team-c is in no ticket's Touches:
   decisions='and end with the line `Left to the builder: none`, or each choice left open and why.'
   failure='   Between its Implementation Decisions and its Testing Decisions it has a `## Failure modes and assumptions` section, which `team-tickets --check` requires: each way the change can fail that it must handle (a crash mid-step, a rerun, two runs at once, a record or a service missing), with its handling and the test that proves it, and each assumption you could not verify that would change the design if wrong, or `none`; leave out what would change nothing.'
   rust='   On agent-team, the team'"'"'s own project, read `docs/rust-core.md` first, and give the spec a `## Rust core` section, which `team-tickets --check` requires there: where the change lands in the Rust core (its crate, seam and config) and the lines of `docs/rust-core.md` it adds or changes, which a ticket changes in the doc, or `none`.'
-  standing='   On agent-team, when `scope.txt` names a role prompt (`roles/<name>.md`), give the spec a `## Standing text` section, which `team-tickets --check` requires there: each such prompt'"'"'s bytes now against its cap in `tests/coordinator-manual.bats` (`ROLE_CAPS`, or manual_bytes and manual_lines for roles/coordinator.md), the bytes the change adds and cuts, and where it goes over, the cut that pays for it or the cap raise, which you put to Daniel as a question before you report `done`.'
+  standing='   On agent-team, when `scope.txt` names a role prompt (`roles/<name>.md`), give the spec a `## Standing text` section, which `team-tickets --check` requires there: each such prompt'"'"'s bytes now against its cap in `tests/coordinator-manual.bats` (`ROLE_CAPS`, or manual_bytes and manual_lines for roles/coordinator.md), the bytes the change adds and cuts, and where it goes over, the cut that pays for it or the cap raise: growth by exactly a line Daniel already approved in a plan, spec or hand-off that named that prompt is written here as covered, quoting the line and saying where they approved it and that it named the prompt, and is asked of nobody, a cap it would go over set to the prompt'"'"'s size at the head; any other raise, a line approved for another file included, you put to Daniel as a question before you report `done`.'
+  # The project's own spec sections come from one file (templates/briefs/spec-sections/): proj, which
+  # is not the team's own project, gets the failure modes line and no Rust core or Standing text line.
+  cat >>"$TEAM_HOME/projects.toml" <<'TOML'
+
+[agent-team]
+repo = "owner/agent-team"
+path = "projects/agent-team"
+base = "dev"
+delivery = "direct-pr"
+merge_method = "merge"
+required_checks = []
+task_dir = ".scratch/task"
+docs = []
+toolkits = []
+
+[agent-team.pool]
+provider = "git"
+slots = ["projects/agent-team-slots/1"]
+TOML
+  mkdir -p "$TEAM_HOME/tasks/T173"
+  event T173 opened "$(jq -cn --arg wt "$BATS_TEST_TMPDIR/own" '{project: "agent-team", path: "feature", type: "feat", title: "own",
+    branch: "feat/T173-own", base: "dev", base_sha: "aba9d074", worktree: $wt}')"
+  event T173 conversation '{conversation: "1563000000000000013"}'
+  event T173 interview-conversation '{conversation: "1565400000000000013"}'
   for template in planner-feature planner-interview; do
     run_bin -0 team-brief T172 "$template" --name "$template" --set 'read=- `AGENTS.md`.'
+    grep -A1 -F -- "$decisions" "$output" | tail -n 1 | grep -qxF -- "$failure" ||
+      { echo "$template lacks the failure modes line after the decisions line" >&2; cat "$output" >&2; return 1; }
+    if grep -qF -e "## Rust core" -e "## Standing text" "$output"; then
+      echo "$template names the team's own sections on another project" >&2; return 1
+    fi
+    run_bin -0 team-brief T173 "$template" --name "$template" --set 'read=- `AGENTS.md`.'
     grep -A1 -F -- "$decisions" "$output" | tail -n 1 | grep -qxF -- "$failure" ||
       { echo "$template lacks the failure modes line after the decisions line" >&2; cat "$output" >&2; return 1; }
     grep -qxF -- "$rust" "$output" || { echo "$template lacks the Rust core line" >&2; cat "$output" >&2; return 1; }
     grep -A1 -xF -- "$rust" "$output" | tail -n 1 | grep -qxF -- "$standing" ||
       { echo "$template lacks the Standing text line after the Rust core line" >&2; cat "$output" >&2; return 1; }
   done
+}
+
+@test "--check holds an optimize task's spec to one ## Metric and cost model section naming a docs/proofs/ path, and asks nothing of a feature spec" {
+  local section="## Metric and cost model" spec=$task_dir/spec.md
+  local clean="T172: 19 tickets, every Blocked by:, Waits for:, Phase:, Touches: and Parallel: line well-formed, and the spec's failure modes section present, and the Metric and cost model section of an optimize task"
+  local holds="what the section holds: the metric (what is counted and in what unit), the cost model (the model the bound is proved under), the code the proof covers and the proof doc's path under docs/proofs/ in a code span"
+  # A feature spec is asked nothing, with or without the section.
+  run_bin -0 --separate-stderr team-tickets T172 --check
+  [[ $output != *"Metric and cost model"* ]]
+  event T172 opened "$(jq -cn --arg wt "$wt" '{project: "proj", path: "optimize", type: "perf", title: "toil",
+    branch: "feat/T172-toil", base: "dev", base_sha: "aba9d074", worktree: $wt, message: "1", channel: "2"}')" 2026-11-01T11:00:00Z
+  # Missing: the section only in prose or in a fence, or as a level-3 heading.
+  spec_file "$spec" "### Metric and cost model" "" "- steps" "" "The ## Metric and cost model section is required." '```' "$section" "- in the fence" '```'
+  run_bin -1 --separate-stderr team-tickets T172 --check
+  assert_equal "$stderr" "team-tickets: $spec: no $section section: an optimize task's spec says $holds"
+  # A second section is named at its line, after the first.
+  spec_file "$spec" "$section" "" '- steps, in `docs/proofs/a.md`' "" "$section" "" '- again, in `docs/proofs/b.md`'
+  run_bin -1 --separate-stderr team-tickets T172 --check
+  assert_equal "$stderr" "team-tickets: $spec:7: a second $section section (the first is line 3)"
+  # An empty one: prose, a none line (no answer here), or nothing before the next heading.
+  local body
+  for body in "" "Nothing here." "none" "-"; do
+    spec_file "$spec" "$section" "" "$body"
+    run_bin -1 --separate-stderr team-tickets T172 --check
+    assert_equal "$stderr" "team-tickets: $spec:3: the $section section is empty: list $holds"
+  done
+  # A list with no docs/proofs/ path in a code span: a bare path, or another directory's.
+  for body in "- steps, in docs/proofs/a.md" '- steps, in `docs/adr/a.md`' '- steps, in `docs/proofs/`'; do
+    spec_file "$spec" "$section" "" "$body"
+    run_bin -1 --separate-stderr team-tickets T172 --check
+    assert_equal "$stderr" "team-tickets: $spec:3: the $section section names no docs/proofs/ path: name the proof doc the plan will write in a code span, as \`docs/proofs/<name>.md\`"
+  done
+  # A good one, in any case, with the path in a later line or a later item.
+  spec_file "$spec" "## METRIC and cost MODEL  " "" "- steps counted per call, in calls" "- the proof: \`docs/proofs/steps.md\`"
+  run_bin -0 --separate-stderr team-tickets T172 --check
+  assert_equal "$output" "$clean"
+  # Another path's task, whose later opened line is a feature's, is asked nothing again.
+  event T172 opened "$(jq -cn --arg wt "$wt" '{project: "proj", path: "feature", type: "feat", title: "toil",
+    branch: "feat/T172-toil", base: "dev", base_sha: "aba9d074", worktree: $wt}')" 2026-11-01T12:00:00Z
+  spec_file "$spec"
+  run_bin -0 --separate-stderr team-tickets T172 --check
+  [[ $output != *"Metric and cost model"* ]]
 }

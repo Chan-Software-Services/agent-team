@@ -33,6 +33,10 @@ The skill's `## Rule lists` section says how a run reads them and how it reports
 | `impeccable/LICENSE` | `02bb8c3b4e70190e3986c0404ad2fd8d639b4f534252d82379cc1b502b6d1812` |
 | `impeccable/NOTICE.md` | `8c71f64b2cfcfedcb927ae7e3ef2220279f5c516611d3f5487b291add8cc1308` |
 
+## Where the design document overrides a list
+
+Vercel's "Title Case for headings/buttons" loses to a design document that asks for sentence case (Conventioner's `docs/design-system.md`), so a ui-check run files the design document's way as correct and Title Case as the finding.
+
 ## Bumping a pin
 
 1. Clone the upstream repository and check out the new commit, never a branch.

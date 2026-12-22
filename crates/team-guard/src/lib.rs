@@ -8,6 +8,7 @@ use team_model::lease::{
     Act, Call, FenceInput, Fenced, LocalLease, Offline, Probe, Reading, Role, Time, Verdict,
     fence_verdict,
 };
+use team_model::zone::Shown;
 
 pub const NAME: &str = "team guard fence";
 pub const USAGE: &str = "usage: team guard fence [--coordinator | --assistant]";
@@ -42,7 +43,7 @@ pub struct Records {
     pub record: Reading<LocalLease>,
     pub probe: Reading<Probe>,
     pub now: Time,
-    pub utc_offset: i64,
+    pub zone: Shown,
 }
 
 impl Records {
@@ -57,7 +58,7 @@ impl Records {
             record: &self.record,
             probe: &self.probe,
             now: self.now,
-            utc_offset: self.utc_offset,
+            zone: &self.zone,
         }
     }
 }

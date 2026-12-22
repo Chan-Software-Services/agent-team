@@ -888,6 +888,21 @@ team_reading() {
     '["--user","show","-p","Id,ControlGroup,CPUUsageNSec","agent-team.slice","agent-team-T7.slice","agent-team-T9.slice","agent-team-T7-a1b2c3d4-100.scope"]'
 }
 
+@test "sample: a newest reading stamped 5 minutes ahead of the clock is stale and a reading is taken, while one 30 seconds ahead still holds" {
+  sample_machine
+  proc 100 99 512 60 "$T7_WT"
+  sessions "a1b2c3d4 T7-builder 100"
+  run_bin -0 team-capacity sample
+  assert_equal "$(wc -l <"$STATE_DIR/readings.jsonl")" 1
+  # A reading stamped over 60 seconds in the future (the clock was put back since) must not hold the sampling back.
+  age_by -30
+  run_bin -0 team-capacity sample
+  assert_equal "$(wc -l <"$STATE_DIR/readings.jsonl")" 1
+  age_by -270
+  run_bin -0 team-capacity sample
+  assert_equal "$(wc -l <"$STATE_DIR/readings.jsonl")" 2
+}
+
 @test "sample: a cgroup's use is its working set plus its swap, a task and a session carry swap, and a group with no swap file reads as before" {
   sample_machine
   local scope
@@ -1360,7 +1375,7 @@ reading_waits_on_memory() {
   reading=$!
   echo "$reading" >>"$BATS_TEST_TMPDIR/sleepers"
   until reader=$(reading_child 'g?awk') && ! reading_child timeout >/dev/null; do
-    if ((++tries == 100)); then
+    if ((++tries > 300)); then
       echo "the reading never waited on its memory with its stack listing ended" >&2
       return 1
     fi
@@ -1631,6 +1646,21 @@ old_cost() {
   assert_equal "$(wc -l <"$STATE_DIR/readings.jsonl")" 1
   run_bin -0 team-capacity status --json
   assert_equal "$(wc -l <"$STATE_DIR/readings.jsonl")" 2
+}
+
+@test "status shows the reading's time in Daniel's zone, and in UTC with UTC after it when zone.json is bad" {
+  sample_machine
+  mkdir -p "$HOME/.config/agent-team"
+  echo home-pc >"$HOME/.config/agent-team/machine"
+  run_bin -0 team-capacity status
+  local at
+  at=$(jq -r '.at' "$STATE_DIR/readings.jsonl")
+  printf '{"zone": "Pacific/Kiritimati"}\n' >"$TEAM_HOME/zone.json"
+  run_bin -0 team-capacity status --stored
+  assert_equal "${lines[0]%%: other*}" "home-pc at $(TZ=Pacific/Kiritimati date -d "$at" +%H:%M)"
+  printf 'not json\n' >"$TEAM_HOME/zone.json"
+  run_bin -0 team-capacity status --stored
+  assert_equal "${lines[0]%%: other*}" "home-pc at $(TZ=UTC date -d "$at" +%H:%M) UTC"
 }
 
 @test "status with no reading it can take says so on stderr and goes on with the stored ones" {

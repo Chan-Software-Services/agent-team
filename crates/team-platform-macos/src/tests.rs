@@ -741,7 +741,10 @@ fn a_process_with_no_unix_sockets_has_bound_none() {
     stub(&launchd.path("lsof"), "exit 1\n");
     launchd.platform.lsof = launchd.path("lsof");
     assert_eq!(
-        launchd.platform.bound_sockets(4242).expect("no sockets"),
+        launchd
+            .platform
+            .bound_sockets(4242, LIMIT)
+            .expect("no sockets"),
         Vec::<PathBuf>::new()
     );
 }
@@ -754,8 +757,34 @@ fn an_lsof_that_fails_loudly_or_is_missing_leaves_the_sockets_unread() {
         "echo 'lsof: permission denied' >&2\nexit 1\n",
     );
     launchd.platform.lsof = launchd.path("lsof");
-    let failure = launchd.platform.bound_sockets(4242).expect_err("unread");
+    let failure = launchd
+        .platform
+        .bound_sockets(4242, LIMIT)
+        .expect_err("unread");
     assert_eq!(failure.class, Class::Unavailable);
     launchd.platform.lsof = launchd.path("missing-lsof");
-    assert!(launchd.platform.bound_sockets(4242).is_err());
+    assert!(launchd.platform.bound_sockets(4242, LIMIT).is_err());
+}
+
+#[test]
+fn an_lsof_that_outlasts_the_sends_limit_fails_at_that_limit() {
+    let mut launchd = Launchd::new();
+    stub(&launchd.path("lsof"), "exec sleep 30\n");
+    launchd.platform.lsof = launchd.path("lsof");
+    let began = Instant::now();
+    let failure = launchd
+        .platform
+        .bound_sockets(4242, Duration::from_millis(500))
+        .expect_err("a list that took longer than the limit");
+    assert!(
+        (Duration::from_millis(500)..Duration::from_secs(5)).contains(&began.elapsed()),
+        "{:?}",
+        began.elapsed()
+    );
+    assert_eq!(failure.class, Class::Unavailable);
+    let text = failure.to_string();
+    assert!(
+        text.starts_with("the sockets process 4242 has bound could not be read: "),
+        "{text}"
+    );
 }

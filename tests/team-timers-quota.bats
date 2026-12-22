@@ -33,8 +33,8 @@ setup() {
   discord_stub
   # GitHub answers the github step's gh api rate_limit with an idle hour, and nothing else.
   github_heartbeat_stub
-  # The posts' times are this machine's local time: a zone off UTC by a half hour shows it.
-  export TZ=Asia/Kolkata
+  # The posts' resets are Daniel's zone, not the machine's (UTC here): a zone off UTC by a half hour shows it.
+  printf '{"zone": "Asia/Kolkata"}\n' >"$TEAM_HOME/zone.json"
   usage_read_now
 }
 
@@ -59,9 +59,9 @@ alerts_posted() {
   door_alerts
 }
 
-# A reset time as the posts show it: this machine's local day and time.
+# A reset time as the posts show it: Daniel's day and time (zone.json's zone).
 local_clock() {
-  LC_ALL=C date -d "$1" '+%a %H:%M'
+  LC_ALL=C TZ=$(jq -r .zone "$TEAM_HOME/zone.json") date -d "$1" '+%a %H:%M'
 }
 
 # The quota notices teamd keeps, as team notice list --json shows them.

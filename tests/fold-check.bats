@@ -1,7 +1,8 @@
 #!/usr/bin/env bats
 # tests/fold-check: the Rust fold (teamd ledger fold, check-lifecycle and replay-check, on the
 # suite's teamd, TEAM_TEAMD) against the jq oracle's over tests/fixtures/fold/ledger.jsonl, a synthetic ledger
-# of every schema version reaching every effect, cause and path of the lifecycle table: the two agree, and an
+# of every schema version reaching every effect, cause and path of the lifecycle table, and over
+# tests/fixtures/ledger-shapes/v0-v1.jsonl, one line of each shape of versions 0 and 1: the two agree, and an
 # oracle copy with one line changed is named by task and path, never by an event's content, and exits 1;
 # tests/fixtures/fold/teamd-rewriting-replay-check stands in for teamd to make replay-check alone
 # differ, break a plan or fail. With TEAM_TEAMD unset, as a session runs it, it folds with the
@@ -21,6 +22,15 @@ setup() {
   assert_equal "$output" "$fixture: 12 tasks: the Rust fold agrees with the jq fold
 $fixture: check-lifecycle agrees, 34 of 149 lines break the table
 $fixture: replay-check agrees, 34 of 149 lines break a table"
+  assert_equal "$stderr" ""
+}
+
+@test "the Rust fold, check-lifecycle and replay-check agree with the jq oracle on the ledger shapes of versions 0 and 1" {
+  local shapes=$REPO_ROOT/tests/fixtures/ledger-shapes/v0-v1.jsonl
+  run -0 --separate-stderr "$REPO_ROOT/tests/fold-check" "$shapes"
+  assert_equal "$output" "$shapes: 48 tasks: the Rust fold agrees with the jq fold
+$shapes: check-lifecycle agrees, 46 of 48 lines break the table
+$shapes: replay-check agrees, 46 of 48 lines break a table"
   assert_equal "$stderr" ""
 }
 
@@ -61,7 +71,7 @@ replay-check"
 }
 
 @test "an oracle whose table starts the bug path elsewhere names the one task and its first differing path" {
-  sed -i 's/^    "bug": "building",$/    "bug": "planning",/' "$oracle/lifecycle.json"
+  sed -i '/^    "bug": {$/,/^    },$/ s/"start": "building"/"start": "planning"/' "$oracle/lifecycle.json"
   run -1 cmp -s "$REPO_ROOT/bin/lib/lifecycle.json" "$oracle/lifecycle.json"
   run -1 --separate-stderr "$REPO_ROOT/tests/fold-check" --oracle "$oracle" "$fixture"
   assert_equal "$output" "$fixture: the Rust fold differs from the jq fold for 1 of 12 tasks

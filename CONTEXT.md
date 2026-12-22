@@ -23,6 +23,12 @@ Where a task's work happens: a git worktree is one kind, a scratch directory ano
 **Deliverable**:
 What ends a task, each kind with its own check: a PR merged, a report filed, an answer relayed, a decision recorded, an outside effect done.
 
+**Path**:
+How a task runs: its start phase, who approves its plan, and its deliverable, one row of the lifecycle table.
+
+**Proof**:
+A written lower bound on an optimize task's metric under its stated cost model, with the measurement achieved and the gap, in a project's `docs/proofs/` beside the code it covers, audited by a consult.
+
 **Outline**:
 The coordinator's short statement of a task when it opens it, `plan.md` today.
 
@@ -121,6 +127,12 @@ A check run before a tool call or a git operation, which can refuse it.
 **Write set**:
 The paths a session may write, by its role within its task, which its confinement and the file tools' check both hold.
 
+**Standing way**:
+The same act, refused in one form, taken in a form the guards read structurally, which Daniel approved in advance in `sops/denials.md`; a worker takes it once and reports it.
+
+**Pre-merge check**:
+A check of a PR's own code that its body lists before the merge word, which the word that merges the head runs in a fresh checkout of that head, when the review that stands for that head listed it.
+
 **Lease**:
 The record that says which machine holds the team, with its **epoch**.
 The **fence** is what stops a machine that no longer holds it.
@@ -199,6 +211,9 @@ _Avoid_: interface adapter, `adapter-discord`, `adapter-web`
 **Door job**:
 A piece of work `teamd` queues for a door on the event stream (read a word's source, post, edit), done by the door and answered with its result.
 
+**Topic note**:
+A memory file, `topic-<name>.md`, that lists the memories of one area, one line each; a project's `MEMORY.md` lists its topic notes.
+
 ### Design
 
 **Architecture review**:
@@ -221,6 +236,11 @@ One recorded decision under `docs/adr/`, cited by its file name, and by its numb
 
 **Comment baseline**:
 The committed count of each file's comment lines, which only goes down.
+
+### Time
+
+**Daniel's zone**:
+The one IANA time zone, in the team home's `zone.json`, that every day and clock time shown to Daniel is read in, changed from Discord.
 
 ## Retired senses
 

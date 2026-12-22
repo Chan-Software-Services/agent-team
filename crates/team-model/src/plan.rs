@@ -321,27 +321,42 @@ fn word_id(event: &Value, message: &Value) -> Option<WordId> {
     WordId::of(PlanEvent::Approved.name(), &task, &door).ok()
 }
 
+fn names_spec(approval: &Value) -> bool {
+    approval
+        .get("plan")
+        .and_then(Value::as_object)
+        .is_some_and(|files| {
+            files
+                .keys()
+                .any(|name| name == "spec.md" || name.ends_with("/spec.md"))
+        })
+}
+
 #[must_use]
 pub fn whole_by_its_pr<'event>(events: impl IntoIterator<Item = &'event Value>) -> bool {
     let mut small = None;
-    let mut ticket_plan = false;
+    let mut spec_approved = false;
+    let mut builders_spec = None;
+    let mut planned = false;
     for event in events {
+        let role = event.get("role").and_then(Value::as_str);
         match event.get("event").and_then(Value::as_str) {
             Some("opened") if small.is_none() => {
                 small = Some(event.get("path").and_then(Value::as_str) == Some("small"));
             }
+            Some("launch") if role == Some("planner") => planned = true,
+            Some("launch") if role == Some("builder") => {
+                builders_spec.get_or_insert(true);
+            }
             Some("plan-approved") => {
-                ticket_plan = event
-                    .get("plan")
-                    .and_then(Value::as_object)
-                    .is_some_and(|files| {
-                        files
-                            .keys()
-                            .any(|name| name == "spec.md" || name.ends_with("/spec.md"))
-                    });
+                spec_approved = names_spec(event);
+                if spec_approved {
+                    builders_spec.get_or_insert(false);
+                }
             }
             _ => {}
         }
     }
-    small == Some(true) && !ticket_plan
+    let builders_own_spec = builders_spec == Some(true) && !planned;
+    small == Some(true) && (!spec_approved || builders_own_spec)
 }

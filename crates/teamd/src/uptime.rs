@@ -18,6 +18,7 @@ use team_model::error::{Error, LeaseReason, TeamdReason};
 use team_model::ids::{DoorRef, TaskId};
 use team_model::item::NoticeSource;
 use team_model::lease::Time;
+use team_model::zone::Shown;
 use team_platform::{ProcessSpec, Stdio};
 
 use crate::api::Shared;
@@ -177,8 +178,8 @@ pub fn duration(minutes: i64) -> String {
 }
 
 #[must_use]
-pub fn clock(at: &str, utc_offset: i64) -> String {
-    Time::parse(at).map_or_else(|| at.to_owned(), |time| time.clock(utc_offset))
+pub fn clock(at: &str, zone: &Shown) -> String {
+    Time::parse(at).map_or_else(|| at.to_owned(), |time| time.clock(zone))
 }
 
 fn sentence(reason: Option<&str>) -> &str {
@@ -301,7 +302,7 @@ pub fn wanted(
     checks: &[Check],
     standing: &[Notice],
     (gone, taken_at): (&[String], Option<&str>),
-    (machine, utc_offset): (&str, i64),
+    (machine, zone): (&str, &Shown),
 ) -> Vec<Wanted> {
     checks
         .iter()
@@ -319,7 +320,7 @@ pub fn wanted(
                 .and_then(|notice| notice.since.clone())
                 .or_else(|| count.since.clone());
             Some(Wanted {
-                text: down_text(check, count, since.as_deref(), (machine, utc_offset)),
+                text: down_text(check, count, since.as_deref(), (machine, zone)),
                 key,
                 since: count.since.clone(),
                 detail: None,
@@ -333,14 +334,14 @@ pub fn down_text(
     check: &Check,
     count: &Count,
     since: Option<&str>,
-    (machine, utc_offset): (&str, i64),
+    (machine, zone): (&str, &Shown),
 ) -> String {
     format!(
         "Production down: {} {} (<{}>) since {}, {} checks in a row from {machine}: {}.",
         check.project,
         check.name,
         check.url,
-        clock(since.unwrap_or(&count.checked), utc_offset),
+        clock(since.unwrap_or(&count.checked), zone),
         count.failures,
         sentence(count.reason.as_deref())
     )
@@ -352,7 +353,7 @@ pub fn still_text(
     count: &Count,
     notice: &Notice,
     now: &str,
-    utc_offset: i64,
+    zone: &Shown,
 ) -> String {
     let since = notice.since.as_deref().unwrap_or(&notice.opened);
     format!(
@@ -360,14 +361,14 @@ pub fn still_text(
         check.project,
         check.name,
         check.url,
-        clock(since, utc_offset),
+        clock(since, zone),
         duration(minutes_between(since, now).unwrap_or_default()),
         sentence(count.reason.as_deref())
     )
 }
 
 #[must_use]
-pub fn back_text(check: &Check, notice: &Notice, now: &str, utc_offset: i64) -> String {
+pub fn back_text(check: &Check, notice: &Notice, now: &str, zone: &Shown) -> String {
     let since = notice.since.as_deref().unwrap_or(&notice.opened);
     let ended = notice.ended.as_deref().unwrap_or(now);
     format!(
@@ -375,20 +376,14 @@ pub fn back_text(check: &Check, notice: &Notice, now: &str, utc_offset: i64) -> 
         check.project,
         check.name,
         check.url,
-        clock(ended, utc_offset),
-        clock(since, utc_offset),
+        clock(ended, zone),
+        clock(since, zone),
         duration(minutes_between(since, ended).unwrap_or_default())
     )
 }
 
 #[must_use]
-pub fn dues(
-    plan: &Plan,
-    counts: &Counts,
-    checks: &[Check],
-    now: &str,
-    utc_offset: i64,
-) -> Vec<Due> {
+pub fn dues(plan: &Plan, counts: &Counts, checks: &[Check], now: &str, zone: &Shown) -> Vec<Due> {
     let rank = |key: &str| checks.iter().position(|check| check.key() == key);
     [Do::Post, Do::Remind, Do::End]
         .into_iter()
@@ -416,9 +411,9 @@ pub fn dues(
                         let Some(count) = counts.checks.get(&notice.key) else {
                             continue;
                         };
-                        still_text(check, count, notice, now, utc_offset)
+                        still_text(check, count, notice, now, zone)
                     }
-                    Do::End => back_text(check, notice, now, utc_offset),
+                    Do::End => back_text(check, notice, now, zone),
                 };
                 due.notices.push(notice.clone());
                 due.texts.push(text);
@@ -482,7 +477,7 @@ pub fn status(
     checks: &[Check],
     counts: &Counts,
     standing: &[Notice],
-    utc_offset: i64,
+    zone: &Shown,
 ) -> UptimeStatusAnswer {
     let rows: Vec<UptimeCheckShown> = checks
         .iter()
@@ -543,7 +538,7 @@ pub fn status(
     UptimeStatusAnswer {
         schema: SCHEMA.to_owned(),
         written: counts.written.clone(),
-        line: status_line(&rows, counts.written.as_deref(), utc_offset),
+        line: status_line(&rows, counts.written.as_deref(), zone),
         checks: rows,
     }
 }
@@ -560,7 +555,7 @@ pub fn failing_since(row: &UptimeCheckShown) -> Option<&str> {
 pub fn status_line(
     rows: &[UptimeCheckShown],
     written: Option<&str>,
-    utc_offset: i64,
+    zone: &Shown,
 ) -> Option<String> {
     if rows.is_empty() {
         return None;
@@ -573,7 +568,7 @@ pub fn status_line(
                 "{} {} down since {}: {}",
                 row.project,
                 row.name,
-                failing_since(row).map_or_else(String::new, |at| clock(at, utc_offset)),
+                failing_since(row).map_or_else(String::new, |at| clock(at, zone)),
                 row.reason.as_deref().unwrap_or_default()
             ),
             "failing" => format!(
@@ -599,7 +594,7 @@ pub fn status_line(
         }
     }
     if let Some(written) = written {
-        line.push_str(&format!(", last checked {}", clock(written, utc_offset)));
+        line.push_str(&format!(", last checked {}", clock(written, zone)));
     }
     Some(cut(&line, LINE_CUT))
 }
@@ -759,7 +754,12 @@ pub async fn status_of(shared: Arc<Shared>) -> Result<UptimeStatusAnswer, Error>
     drop(JUDGING.lock().await);
     let counts = counts();
     let standing = resumed(standing(&shared), &counts);
-    Ok(status(&checks, &counts, &standing, fence::utc_offset()))
+    Ok(status(
+        &checks,
+        &counts,
+        &standing,
+        &fence::zone(shared.platform.as_ref()),
+    ))
 }
 
 pub async fn run(shared: Arc<Shared>) -> Result<UptimeRunAnswer, Error> {
@@ -870,14 +870,14 @@ async fn round(shared: &Arc<Shared>) -> Result<UptimeRunAnswer, Error> {
         .platform
         .machine()
         .unwrap_or_else(|_| "this machine".to_owned());
-    let offset = fence::utc_offset();
+    let zone = fence::zone(shared.platform.as_ref());
     let gone = gone(&held, &checks, &counted.dropped);
     let wanted = wanted(
         &counted.counts,
         &checks,
         &held,
         (&gone, taken_at.as_deref()),
-        (&machine, offset),
+        (&machine, &zone),
     );
     let used = shared.snapshot.borrow().notices.clone();
     let plan = notices::plan(
@@ -917,7 +917,7 @@ async fn round(shared: &Arc<Shared>) -> Result<UptimeRunAnswer, Error> {
             }
         }
     }
-    for due in dues(&plan, &counted.counts, &checks, &now, offset) {
+    for due in dues(&plan, &counted.counts, &checks, &now, &zone) {
         let (posted, more) = act(shared, row, &due).await;
         if more.is_some() {
             answer.push = more;

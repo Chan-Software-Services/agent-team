@@ -76,8 +76,9 @@
 #          of 12 cores", reading: {at, total, others_memory, cpus, others_cores, free, pick}}, the
 #          reading the newest for a drop and the newest of the lowest pick for a rise; it is
 #          printed as one line, "Resources: auto lowered the team to minor (30%) at 14:05: other
-#          programs use ...; T171 and T174 stow" (raised, likewise; the time this machine's local
-#          time; the stow part as the acknowledgement's), which the heartbeat logs; it is posted
+#          programs use ...; T171 and T174 stow" (raised, likewise; the time is this machine's local
+#          time, where status's times are Daniel's zone; the stow part as the acknowledgement's),
+#          which the heartbeat logs; it is posted
 #          nowhere, and the posted digest (bin/team-digest) lists the period's changes from
 #          level.jsonl. With no reading of the last 15 minutes it records nothing and says so.
 #          In both modes it then applies the limits, as apply does, on stdout saying nothing of
@@ -416,7 +417,8 @@ case $command in
     if ((json)); then
       cat "$work/state.json"
     else
-      jq -r -L "$TEAM_LIB" 'include "capacity"; include "stack"; level_status_text' "$work/state.json"
+      daniel_zone >/dev/null
+      TZ=$DANIEL_ZONE DANIEL_ZONE_FALLBACK=${DANIEL_ZONE_FALLBACK:-} jq -r -L "$TEAM_LIB" 'include "capacity"; include "stack"; level_status_text' "$work/state.json"
     fi
     ;;
   full | minor | none) record "$command" ;;

@@ -33,7 +33,7 @@ fn every_kind_of_the_table_reads_and_writes_as_kind_and_fields() {
         json!({"kind": "merged-base", "fields": {"base": "dev", "sha": "abc1234", "conflicts": []}}),
         json!({"kind": "pr", "fields": {"url": "https://github.com/o/r/pull/1"}}),
         json!({"kind": "pr", "fields": {"url": "https://github.com/o/r/pull/1", "merged": {"base": "dev", "conflicts": ["a.rs"]}}}),
-        json!({"kind": "verdict", "fields": {"verdict": "pass", "target": "abc1234", "findings": {"blocking": 0}, "change": [1], "before": [], "design": [], "guarded": ["ci"], "widening": [], "memory": "memory.md"}}),
+        json!({"kind": "verdict", "fields": {"verdict": "pass", "target": "abc1234", "findings": {"blocking": 0}, "change": [1], "before": [], "design": [], "guarded": ["ci"], "widening": [], "checks": ["bin/check"], "memory": "memory.md"}}),
         json!({"kind": "verdict", "fields": {"verdict": "findings", "target": "review.md", "findings": {"blocking": 1}, "guarded": []}}),
         json!({"kind": "gate", "fields": {"pairs": {"run": "r1", "outcome": "pushed"}}}),
         json!({"kind": "done", "fields": {"report": "all green"}}),

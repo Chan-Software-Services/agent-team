@@ -61,7 +61,11 @@
 # and a second approval whose by, plan and parallel equal the one standing (plan_approval in
 # bin/lib/ledger.jq). A plan-approval-withdrawn (message=<id>, Daniel's message, which
 # team-log takes as named, since a withdrawal only stops work) is refused for a closed task, a
-# message that is no Discord id, and when no approval stands. On a topic task (path topic,
+# message that is no Discord id, and when no approval stands. A coordinator's plan-approved on a task
+# whose path's plan only Daniel approves (plan daniel in bin/lib/lifecycle.json, the optimize
+# path) is refused, after the checks of its form, "T<n> is an optimize task, whose plan only Daniel
+# approves: ask them with team ask T<n> plan --file <question>, then team-log T<n> plan-approved
+# by=Daniel ask=<id> message=<id>", logging nothing; Daniel's is logged. On a topic task (path topic,
 # team-topic's), which has no plan, PR or merge, plan-approved, plan-approval-withdrawn,
 # merge-approved and merge-preapproved are refused first, "T<n> is a topic, which has no plan or
 # PR, so it takes no <kind>", so no plan approval or merge word is ever logged on a topic. A kind
@@ -81,8 +85,10 @@
 # project after the gate rewrote the remote one, is refused when its project is not one of the
 # task's opened or worktree-added events, its branch is the task's there now (the latest opened,
 # worktree-added or branch-renamed of the project), does not name the task, or is no branch name git
-# takes (git check-ref-format --branch). A review whose sent_back names any finding is logged with
-# verdict findings, a pass's too, since a pass whose findings go back before the merge is not ready
+# takes (git check-ref-format --branch), or when its replaces, the url of a PR the new branch's PR
+# will replace while that PR stays open, is none of the task's PRs (a pass on the branch's head is
+# then a pass with no PR until the task's next pr event of that repository). A review whose
+# sent_back names any finding is logged with verdict findings, a pass's too, since a pass whose findings go back before the merge is not ready
 # to merge. A review's findings, when given, must count exactly blocking, correctness, security,
 # real-data, note-change and note-before, each a whole number, and its guarded list only ci,
 # migrations, deploy, permissions, secrets and guardrails, the areas of bin/lib/guarded
@@ -101,21 +107,23 @@
 # status its reviewer set itself would still read failed. A review's widening, the numbers of a
 # rereview's new findings in what the last fix added, distinct whole numbers above 0 too, is
 # refused naming any before lists, since a before note is on code the PR did not change, and may
-# name a finding sent_back does not. A park (waiting, blocked, paused, held) carries a cause, one
-# bin/lib/lifecycle.json's causes give its kind, and a cause= given is kept: a held is
-# daniel-hold, Daniel's hold, and is refused without message
-# ("a held is Daniel's hold, and needs message, the id of Daniel's message saying so"); a
-# waiting on=Daniel (any case) is daniel, on anyone else outside (ask is an asked's own wait, which
-# it parks itself); a blocked on=T<m> is task, any other worker (denial, for a denial that stops the
-# work, is given); a paused has no default and is refused without one ("a paused needs cause=, one
-# of limit, machine, shutdown, worker"). A park logged after the fact takes since=<UTC time>, when
-# it began: no later than now and no earlier than the task's latest event, or it is refused naming
-# both times; no other kind takes since. A resumed names what it ends, and is refused with none of
-# id, all=true and brief
+# name a finding sent_back does not. A review's checks, the commands of the PR body's check boxes
+# the reviewer passed, are each a non-empty string on one line with no backtick, none given twice (a
+# command holding a comma takes the JSON list form), and are taken with either verdict, since a pass
+# whose findings go back is logged as findings with them. A park (waiting, blocked, paused, held)
+# carries a cause, one bin/lib/lifecycle.json's causes give its kind, and a cause= given is kept: a
+# held is daniel-hold, Daniel's hold, and is refused without message ("a held is Daniel's hold, and
+# needs message, the id of Daniel's message saying so"); a waiting on=Daniel (any case) is daniel,
+# on anyone else outside (ask is an asked's own wait, which it parks itself); a blocked on=T<m> is
+# task, any other worker (denial, for a denial that stops the work, is given); a paused has no
+# default and is refused without one ("a paused needs cause=, one of limit, machine, shutdown,
+# worker"). A park logged after the fact takes since=<UTC time>, when it began: no later than now
+# and no earlier than the task's latest event, or it is refused naming both times; no other kind
+# takes since. A resumed names what it ends, and is refused with none of id, all=true and brief
 # ("resumed needs id=<a standing park>, all=true or brief=<brief>; team-state T<n> lists the
-# standing parks"): id=<park> ends that park, Daniel's hold only with message, their word
-# lifting it, and never an ask's wait, which its ask's answer ends; all=true every standing park
-# whose cause in bin/lib/lifecycle.json takes all (all but Daniel's hold and an ask's wait);
+# standing parks"): id=<park> ends that park, Daniel's hold only with message, their word lifting
+# it, and never an ask's wait, which its ask's answer ends; all=true every standing park whose cause
+# in bin/lib/lifecycle.json takes all (all but Daniel's hold and an ask's wait);
 # brief=<brief> alone, a merge-base round's holder brief, none. The lifecycle table names a resumed
 # id= the fold would not end (of no standing park, of an ask's wait, of Daniel's hold with no
 # message) and a held while Daniel's hold stands, warned or refused as above.
@@ -424,6 +432,11 @@ if [[ $event == plan-approved ]]; then
     for key in ask message; do
       [[ -z ${seen[$key]:-} ]] || die "the coordinator's approval takes no $key, which only Daniel's names: team-log $task plan-approved by=coordinator"
     done
+    # A path whose plan only Daniel approves (bin/lib/lifecycle.json): the append guard refuses this too,
+    # but this is the first, friendliest word.
+    daniel_path=$(ledger_jq 'map(select(.event == "opened")) | last | .path // "" | select((lifecycle_table.paths[.].plan // "none") == "daniel")' -r <<<"$TASK_EVENTS")
+    [[ -z $daniel_path ]] ||
+      die "$task is $([[ $daniel_path =~ ^[aeiou] ]] && echo an || echo a) $daniel_path task, whose plan only Daniel approves: ask them with team ask $task plan --file <question>, then team-log $task plan-approved by=Daniel ask=<id> message=<id>"
     withdrawn=$(ledger_jq 'plan_approval | select(.state == "withdrawn") | "\(.ts) in Discord message \(.message | door_id)"' -r <<<"$TASK_EVENTS")
     [[ -z $withdrawn ]] ||
       die "$task's plan approval was withdrawn at $withdrawn, so only Daniel approves it again: team-log $task plan-approved by=Daniel ask=<id> message=<id>"
@@ -517,10 +530,15 @@ if [[ $event == branch-renamed && -n ${seen[project]:-} && -n ${seen[branch]:-} 
   [[ $branch =~ (^|[^[:alnum:]])$task($|[^[:digit:]]) ]] || die "$branch does not name $task, as a branch of its worktree must"
   git check-ref-format --branch "$branch" >/dev/null 2>&1 ||
     die "$branch is not a branch name git takes (git check-ref-format --branch)"
+  # replaces names the task's PR the branch's PR will replace while it stays open.
+  if [[ -n ${seen[replaces]:-} ]]; then
+    [[ $(ledger_jq 'task_prs | any(.url | rtrimstr("/") == ($url | rtrimstr("/")))' -r --arg url "${seen[replaces]}" <<<"$TASK_EVENTS") == true ]] ||
+      die "replaces=${seen[replaces]} is none of $task's PRs (its pr events), so no branch replaces it"
+  fi
 fi
 
-# A review's finding counts, note lists, design notes, widening findings and guarded areas, as the
-# reviewer's verdict gives them, and what its counts let it send back.
+# A review's finding counts, note lists, design notes, widening findings, checks and guarded areas,
+# as the reviewer's verdict gives them, and what its counts let it send back.
 if [[ $event == review ]]; then
   problem=$(ledger_jq '
     def listed: (.[:-1] | join(", ")) + " and " + last;
@@ -534,6 +552,7 @@ if [[ $event == review ]]; then
     | $line.guarded as $g
     | $line.widening as $w
     | $line.design as $d
+    | $line.checks as $k
     | (if ($f | type) == "object" then [$f | findings_problems] == [] else false end) as $f_ok
     | (if ($c | type) == "array" then [$c | finding_numbers_problems] == [] else false end) as $c_ok
     | (if ($b | type) == "array" then [$b | finding_numbers_problems] == [] else false end) as $b_ok
@@ -578,6 +597,11 @@ if [[ $event == review ]]; then
       ($w | arrays | [finding_numbers_problems] | select(. != [])
         | "widening lists the numbers of the findings in what the last fix added, each a whole number above 0, once:" + lines),
       also_before("widening"; $w),
+      ($k | arrays
+        | [(.[] | select(type != "string" or . == "" or test("[\n\r`]")) | "\(tojson): not a command"),
+           (group_by(.)[] | select(length > 1) | "\(first | tojson): listed twice")]
+        | select(. != [])
+        | "checks lists the commands of the check boxes the reviewer passed, each once, on one line and with no backtick:" + lines),
       ($g | arrays | [guarded_problems] | select(. != [])
         | "guarded lists the guarded areas the change touches, each one of \(guarded_areas | listed):" + lines)' \
     -nr --arg task "$task" --arg word "${seen[verdict]:-}" --argjson line "$typed")

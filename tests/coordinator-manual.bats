@@ -64,7 +64,7 @@ topic 5858"
 manual_lines=119
 # manual_bytes: the manual's bytes are at most it, and it is set to them whenever they change.
 # Daniel's word of 2026-12-15 (T830 Q2) raised it, from 29665, by the consult line of "Skills" alone.
-manual_bytes=29800
+manual_bytes=29770
 # manual_slack: how far under manual_bytes the bytes may fall before the cap must follow them
 # down, so a reworded sentence needs no new constant and the cap never keeps room to grow into.
 manual_slack=100
@@ -213,11 +213,11 @@ manual_task_numbers() {
   assert_equal "${unnamed[*]}" ""
 }
 
-@test "the manual triggers exactly the plugin's skills, architecture-review, design-pause, handoff, level, queue-review, recover-worker, resume, retro, stow, status-report and ui-intake, and the code's consult" {
+@test "the manual triggers exactly the plugin's skills, architecture-review, design-pause, handoff, level, optimize, queue-review, recover-worker, resume, retro, stow, status-report and ui-intake, and the code's consult" {
   local skill dir
-  assert_equal "$(triggered_skills | paste -sd ' ')" "architecture-review consult design-pause handoff level queue-review recover-worker resume retro status-report stow ui-intake"
+  assert_equal "$(triggered_skills | paste -sd ' ')" "architecture-review consult design-pause handoff level optimize queue-review recover-worker resume retro status-report stow ui-intake"
   assert_equal "$(cd "$plugin/skills" && find . -mindepth 1 -maxdepth 1 -type d -printf '%P\n' | sort | paste -sd ' ')" \
-    "architecture-review design-pause handoff level queue-review recover-worker resume retro status-report stow ui-intake"
+    "architecture-review design-pause handoff level optimize queue-review recover-worker resume retro status-report stow ui-intake"
   for skill in $(triggered_skills); do
     # consult is the code's claude/ skill, which team-config apply installs; the rest are the plugin's.
     dir=$plugin/skills
@@ -1193,11 +1193,14 @@ retired_words='merge_with_plan|merge-preapprov|merge-standing|plan-time|standing
 }
 
 @test "a worker goes on by the allowed way a command-guard or scratch-only-edits refusal names and reports it, which the coordinator logs denied and lists in its status report" {
-  # Each worker role says it in the same words, right after its denial section's first sentence: a
-  # work session reports it through its report tool, the topic session, which has none, sends it as a
-  # message line, and the read session reports to the assistant, as READ, and parks nothing as it has
-  # no task.
+  # Each worker role says it right after its denial section's first sentence: a work session reports
+  # it through its report tool, the topic session, which has none, sends it as a message line, and
+  # the read session reports to the assistant, as READ, and parks nothing as it has no task. The
+  # builder, the planner and the reviewer also take the standing ways of sops/denials.md (T955), so
+  # their sentence and the one after it name those too.
   local report="When a \`command-guard\` or \`scratch-only-edits\` refusal names an allowed way, take it and go on, and still report \`allowed-way\` with the refusal and the way you took, which parks nothing; any other refusal is as above."
+  local standing="When a \`command-guard\` or \`scratch-only-edits\` refusal, or \`~/agent-team/sops/denials.md\` for any refusal, names an allowed way, take it and report \`allowed-way\` with the refusal and the way, which parks nothing; else as above."
+  local never="Never reach the same result a way neither names (command, tool or path): a denial is the team's guardrail, only Daniel lifts it."
   local sentence="When a \`command-guard\` or \`scratch-only-edits\` refusal names an allowed way, take it and go on, and still send \`T<n> BLOCKED <that hook> <its reason>; took its allowed way\`, optionally followed by the way you took in parentheses, which parks nothing; any other refusal is as above."
   local read_sentence=${sentence/'T<n> BLOCKED'/READ BLOCKED} role want carriers=()
   read_sentence=${read_sentence/', which parks nothing'/}
@@ -1209,7 +1212,11 @@ retired_words='merge_with_plan|merge-preapprov|merge-standing|plan-time|standing
     case $role in
       assistant-read) want=$read_sentence ;;
       topic) want=$sentence ;;
-      *) want=$report ;;
+      ops) want=$report ;;
+      *)
+        want=$standing
+        assert_equal "$(section "$role" 'When something is denied' | sed -n 3p)" "$never"
+        ;;
     esac
     assert_equal "$(section "$role" 'When something is denied' | sed -n 2p)" "$want"
   done

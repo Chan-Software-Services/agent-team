@@ -5,6 +5,7 @@ use serde_json::{Map, Number, Value};
 
 use crate::contract::FieldType;
 use crate::ids::{BodyHash, DoorRef, FindingId, ItemId, ProposalId, TaskId, Ts, WordId, digits};
+use crate::lifecycle::TABLE;
 use crate::role::Role;
 
 pub trait WireField {
@@ -235,7 +236,10 @@ impl WireField for ProposalSize {
     const FIELD_TYPE: FieldType = FieldType::OneOf(Self::CHOICES);
 }
 
-pub const PROPOSAL_PATHS: &[&str] = &["feature", "bug", "small", "research"];
+#[must_use]
+pub fn proposal_paths() -> Vec<&'static str> {
+    TABLE.proposal_paths()
+}
 
 pub type FieldSpec = (&'static str, FieldType, bool);
 
@@ -720,6 +724,13 @@ events! {
         exit: Number = "exit",
         note: Option<String> = "note",
     },
+    PreMergeCheck = "pre-merge-check" {
+        url: String = "url",
+        head: String = "head",
+        command: String = "command",
+        exit: Number = "exit",
+        note: Option<String> = "note",
+    },
     PlanApproved = "plan-approved" {
         by: PlanApprovedBy = "by",
         ask: Option<String> = "ask",
@@ -811,6 +822,7 @@ events! {
         design: Option<Vec<u64>> = "design",
         guarded: Option<Vec<Value>> = "guarded",
         widening: Option<Vec<u64>> = "widening",
+        checks: Option<Vec<Value>> = "checks",
         memory: Option<String> = "memory",
         report: Option<String> = "report",
         note: Option<String> = "note",
@@ -890,6 +902,7 @@ events! {
     BranchRenamed = "branch-renamed" {
         project: String = "project",
         branch: String = "branch",
+        replaces: Option<String> = "replaces",
         report_id: Option<String> = "report_id",
         report_kind: Option<ReportKind> = "report_kind",
         report_session: Option<String> = "report_session",

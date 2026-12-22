@@ -473,24 +473,25 @@ impl Platform for MacPlatform {
         })
     }
 
-    fn bound_sockets(&self, pid: u32) -> Result<Vec<PathBuf>, Error> {
-        let ran = self
-            .run(
-                &self.lsof,
-                &[
-                    "-n",
-                    "-P",
-                    "-w",
-                    "-a",
-                    "-p",
-                    &pid.to_string(),
-                    "-U",
-                    "-F",
-                    "n",
-                ],
-                &[("LC_ALL", "C")],
-            )
-            .map_err(|error| process::sockets_unreadable(pid, &error.to_string()))?;
+    fn bound_sockets(&self, pid: u32, limit: Duration) -> Result<Vec<PathBuf>, Error> {
+        let ran = launchd::run(
+            self,
+            &self.lsof,
+            &[
+                "-n",
+                "-P",
+                "-w",
+                "-a",
+                "-p",
+                &pid.to_string(),
+                "-U",
+                "-F",
+                "n",
+            ],
+            &[("LC_ALL", "C")],
+            limit.min(LIMIT),
+        )
+        .map_err(|error| process::sockets_unreadable(pid, &error.to_string()))?;
         if ran.status.success() || (ran.stdout.is_empty() && ran.stderr.is_empty()) {
             return Ok(launchd::parse_lsof_sockets(&ran.stdout));
         }
@@ -517,7 +518,8 @@ impl Platform for MacPlatform {
             .and_then(Pid::from_raw)
             .ok_or_else(|| failed("it is not a process id".to_owned()))?;
         match kill_process_group(pid, signal_number(signal)) {
-            Ok(()) | Err(Errno::SRCH) => Ok(()),
+            Ok(()) => Ok(()),
+            Err(errno) if group_has_ended(errno) => Ok(()),
             Err(errno) => Err(failed(errno.to_string())),
         }
     }
@@ -529,6 +531,10 @@ impl Platform for MacPlatform {
     fn reap(&self, child: Child) -> Result<ExitStatus, Error> {
         process::reap(child)
     }
+}
+
+fn group_has_ended(errno: Errno) -> bool {
+    matches!(errno, Errno::SRCH | Errno::PERM)
 }
 
 #[cfg(test)]

@@ -76,6 +76,24 @@ advance_origin() {
   run_bin -0 team-log --check
 }
 
+# Daniel's zone: the plan's date is the day there. +14 and -11 are 25 hours apart, so their dates always differ and the machine's (UTC) is at most one of them.
+@test "the plan's date is the day in Daniel's zone, and UTC's when zone.json is bad" {
+  local plan1=$TEAM_HOME/tasks/T1/plan.md plan2=$TEAM_HOME/tasks/T2/plan.md plan3=$TEAM_HOME/tasks/T3/plan.md
+  local east west
+  printf '{"zone": "Pacific/Kiritimati"}\n' >"$TEAM_HOME/zone.json"
+  east=$(TZ=Pacific/Kiritimati date +%F)
+  run_bin -0 team-open proj bug fix one "First"
+  assert_equal "$(sed -n 3p "$plan1")" "High-level plan, by the coordinator, $east."
+  printf '{"zone": "Pacific/Pago_Pago"}\n' >"$TEAM_HOME/zone.json"
+  west=$(TZ=Pacific/Pago_Pago date +%F)
+  run_bin -0 team-open proj bug fix two "Second"
+  assert_equal "$(sed -n 3p "$plan2")" "High-level plan, by the coordinator, $west."
+  [[ $east != "$west" ]]
+  printf 'not json\n' >"$TEAM_HOME/zone.json"
+  run_bin -0 team-open proj bug fix three "Third"
+  assert_equal "$(sed -n 3p "$plan3")" "High-level plan, by the coordinator, $(date -u +%F)."
+}
+
 @test "the plan is written from the template with the task's facts" {
   run_bin -0 team-open proj bug fix sign-in-limit "Rate-limit sign-in & codes"
   local plan=$TEAM_HOME/tasks/T1/plan.md
@@ -124,7 +142,7 @@ $(cat "$REPO_ROOT/templates/plan-rust-core.md")
   assert_equal "$(jq -r '[.path, .branch] | join(" ")' <<<"$output")" "architecture research/T1-architecture-2026-12-07"
   assert_equal "$(events opened | jq -r '[.path, .type, .title] | join(" ")')" "architecture research Architecture review 2026-12-07"
   assert_equal "$(sed -n 5p "$TEAM_HOME/tasks/T1/plan.md")" 'Path: architecture.'
-  # ledger.jq's fold starts it in planning, by bin/lib/lifecycle.json's start.
+  # ledger.jq's fold starts it in planning, by bin/lib/lifecycle.json's paths table.
   assert_equal "$(jq -rs -L "$REPO_ROOT/bin/lib" 'include "ledger"; include "upcast"; map(select(.task == "T1")) | [lifecycle.path, phase] | join(" ")' \
     "$TEAM_HOME/ledger.jsonl")" "architecture planning"
   run_bin -0 team-log --check
@@ -254,7 +272,7 @@ TOML
   run_bin -2 team-open --task 13 proj feature feat slug "Title"
   assert_contains "$output" "task must look like T<n>, got '13'"
   run_bin -2 team-open proj hotfix feat slug "Title"
-  assert_contains "$output" "path must be feature, bug, small, research, retro, architecture or topic, got 'hotfix'"
+  assert_contains "$output" "path must be feature, bug, small, research, retro, architecture, topic or optimize, got 'hotfix'"
   run_bin -2 team-open proj feature feature slug "Title"
   assert_contains "$output" "type must be feat, fix, docs, chore, build, ci, test, refactor, perf or research, got 'feature'"
   local slug
@@ -1215,11 +1233,11 @@ topic_open_logged() {
   run_bin -2 --separate-stderr team-open --channel "$TOPIC_THREAD" proj topic research ingest "Ingest"
   assert_contains "$stderr" "a topic needs Daniel's message asking for it"
   run_bin -2 --separate-stderr team-open --daniel "$word" --channel "$TOPIC_THREAD" proj feature feat ingest "Ingest"
-  assert_equal "$stderr" "team-open: --daniel and --channel go only with the path topic: usage: team-open [--task T<n>] --daniel <message id> --channel <channel id> <project> topic research <slug> <title...>"
+  assert_equal "$stderr" "team-open: --daniel and --channel go only with the paths topic and optimize: usage: team-open [--task T<n>] --daniel <message id> --channel <channel id> <project> topic research <slug> <title...>, or usage: team-open [--task T<n>] --daniel <message id> --channel <channel id> <project> optimize <type> <slug> <title...>"
   run_bin -2 --separate-stderr team-open --daniel "$word" proj research research ingest "Ingest"
-  assert_contains "$stderr" "--daniel and --channel go only with the path topic"
+  assert_contains "$stderr" "--daniel and --channel go only with the paths topic and optimize"
   run_bin -2 --separate-stderr team-open --task T7 --daniel "$word" --channel "$TOPIC_THREAD" --add proj research more
-  assert_contains "$stderr" "--daniel and --channel go only with the path topic"
+  assert_contains "$stderr" "--daniel and --channel go only with the paths topic and optimize"
   run_bin -2 --separate-stderr team-open --daniel "$word" --channel "$TOPIC_THREAD" proj topic feat ingest "Ingest"
   assert_equal "$stderr" "team-open: a topic's type is research, got 'feat'"
   run_bin -2 --separate-stderr team-open --daniel abc --channel "$TOPIC_THREAD" proj topic research ingest "Ingest"
@@ -1324,6 +1342,19 @@ topic_open_logged() {
   run_bin -0 team-log --check
 }
 
+@test "a topic open with Daniel's word unreadable exits 75, taking nothing, and opens once it can be read" {
+  topic_discord
+  local word before
+  word=$(topic_word "$TOPIC_THREAD")
+  before=$(taken_state)
+  mv "$HOME/.claude/channels/discord/access.json" "$BATS_TEST_TMPDIR/access.json"
+  run_bin -75 --separate-stderr team-open --daniel "$word" --channel "$TOPIC_THREAD" proj topic research ingest "Ingest"
+  assert_contains "$stderr" "cannot read allowFrom"
+  assert_equal "$(taken_state)" "$before"
+  mv "$BATS_TEST_TMPDIR/access.json" "$HOME/.claude/channels/discord/access.json"
+  run_bin -0 --separate-stderr team-open --daniel "$word" --channel "$TOPIC_THREAD" proj topic research ingest "Ingest"
+}
+
 @test "a topic open waits on the open lock, then exits 75, taking nothing" {
   topic_discord
   local word before held
@@ -1356,4 +1387,168 @@ topic_open_logged() {
   run_bin -0 --separate-stderr team-open --task T1 --daniel "$new" --channel "$TOPIC_THREAD" proj topic research release-checklist "The release checklist"
   assert_equal "$(jq -r '"\(.task) \(.worktree) \(.message)"' <<<"$output")" "T1 $slots/1 $new"
   assert_equal "$(events opened | jq -r .message.id)" "$new"
+}
+
+# An optimize task's word: #coordinator (the stub's default channel for daniel_said and
+# TEAM_COORDINATOR_CHANNEL, which a sandbox leaves unset) or #assistant and the threads under it.
+OPTIMIZE_COORDINATOR=1562486564871995482
+
+optimize_discord() {
+  topic_discord
+  export TEAM_COORDINATOR_CHANNEL=$OPTIMIZE_COORDINATOR
+}
+
+@test "an optimize task opens in planning on Daniel's word in #assistant's thread, with its plan, thread and the word on opened" {
+  optimize_discord
+  local word worktree=$slots/1 base_sha
+  word=$(topic_word "$TOPIC_THREAD")
+  run_bin -0 --separate-stderr team-open --daniel "$word" --channel "$TOPIC_THREAD" proj optimize perf cut-startup "Cut the startup cost"
+  base_sha=$(git -C "${primary:?}" rev-parse origin/main)
+  assert_equal "$(jq -c 'del(.thread)' <<<"$output")" "$(jq -cn --arg wt "$worktree" --arg sha "$base_sha" --arg home "$TEAM_HOME" \
+    --arg m "$word" --arg c "$TOPIC_THREAD" '{
+    task: "T1", project: "proj", path: "optimize", title: "Cut the startup cost",
+    branch: "perf/T1-cut-startup", base: "main", base_sha: $sha, worktree: $wt,
+    task_dir: "\($wt)/.scratch/task", plan: "\($home)/tasks/T1/plan.md", builder_model: "default",
+    message: $m, channel: $c}')"
+  assert_equal "$(events opened | jq -c '{path, type, message, channel}')" \
+    "{\"path\":\"optimize\",\"type\":\"perf\",\"message\":{\"door\":\"discord\",\"id\":\"$word\"},\"channel\":{\"door\":\"discord\",\"id\":\"$TOPIC_THREAD\"}}"
+  assert_equal "$(thread_opens | jq -r .parent)" "$OPTIMIZE_COORDINATOR"
+  assert_equal "$(message_reads)" "$TOPIC_THREAD $word"
+  run_bin -0 team-log --check
+  # The plan holds the metric and the proof before Not in scope, none of its sections unfilled.
+  local plan=$TEAM_HOME/tasks/T1/plan.md
+  assert_equal "$(grep '^## ' "$plan")" "$(printf '%s\n' '## Goal' '## Why' '## Scope' '## Acceptance criteria' '## Metric and cost model' '## Proof' '## Not in scope' '## Disclosure')"
+  assert_contains "$(cat "$plan")" "$(cat "$REPO_ROOT/templates/plan-path/optimize.md")
+
+## Not in scope"
+  run grep -c '{{' "$plan"
+  assert_equal "$output" "0"
+}
+
+@test "an optimize task opens on Daniel's word in #coordinator, and the plan of the team's own project has the Rust core after its proof" {
+  optimize_discord
+  sed -i 's/^\[proj/[agent-team/' "$TEAM_HOME/projects.toml"
+  scan_values_empty
+  local word
+  word=$(topic_word "$OPTIMIZE_COORDINATOR")
+  run_bin -0 --separate-stderr team-open --daniel "$word" --channel "$OPTIMIZE_COORDINATOR" agent-team optimize perf cut-startup "Cut the startup cost"
+  assert_equal "$(jq -r '"\(.task) \(.path) \(.channel)"' <<<"$output")" "T1 optimize $OPTIMIZE_COORDINATOR"
+  assert_equal "$(message_reads)" "$OPTIMIZE_COORDINATOR $word"
+  assert_equal "$(grep '^## ' "$TEAM_HOME/tasks/T1/plan.md")" \
+    "$(printf '%s\n' '## Goal' '## Why' '## Scope' '## Acceptance criteria' '## Metric and cost model' '## Proof' '## Rust core' '## Not in scope' '## Disclosure')"
+  run_bin -0 team-log --check
+}
+
+@test "a feature plan holds neither the metric section nor the proof" {
+  run_bin -0 team-open proj feature feat plain "Plain"
+  run grep -c 'Metric and cost model\|## Proof' "$TEAM_HOME/tasks/T1/plan.md"
+  assert_equal "$output" "0"
+}
+
+@test "an optimize open without Daniel's message or channel is refused with its usage, taking nothing" {
+  optimize_discord
+  local word
+  word=$(topic_word "$TOPIC_THREAD")
+  run_bin -2 --separate-stderr team-open proj optimize perf cut-startup "Cut"
+  assert_equal "$stderr" "team-open: an optimize task needs Daniel's message asking for it: usage: team-open [--task T<n>] --daniel <message id> --channel <channel id> <project> optimize <type> <slug> <title...>"
+  run_bin -2 --separate-stderr team-open --daniel "$word" proj optimize perf cut-startup "Cut"
+  assert_contains "$stderr" "an optimize task needs Daniel's message asking for it"
+  run_bin -2 --separate-stderr team-open --channel "$TOPIC_THREAD" proj optimize perf cut-startup "Cut"
+  assert_contains "$stderr" "an optimize task needs Daniel's message asking for it"
+  assert_equal "$(ls "$TEAM_HOME/tasks" 2>/dev/null)" ""
+}
+
+@test "an optimize word not Daniel's, edited, in another channel or used is refused before anything is taken" {
+  optimize_discord
+  local word before
+  before=$(taken_state)
+  word=$(topic_word --author 999 "$OPTIMIZE_COORDINATOR")
+  run_bin -1 --separate-stderr team-open --daniel "$word" --channel "$OPTIMIZE_COORDINATOR" proj optimize perf cut "Cut"
+  assert_equal "$stderr" "team-open: Discord message $word in channel $OPTIMIZE_COORDINATOR cannot open an optimize task: message $word is not Daniel's: its author is daniel (999)"
+  assert_equal "$(taken_state)" "$before"
+
+  word=$(topic_word "$TOPIC_THREAD")
+  jq '.edited_timestamp = "2026-11-24T10:05:00+00:00"' "$(topic_message "$TOPIC_THREAD" "$word")" >"$DISCORD_STUB_DIR/edited.json"
+  mv "$DISCORD_STUB_DIR/edited.json" "$(topic_message "$TOPIC_THREAD" "$word")"
+  run_bin -1 --separate-stderr team-open --daniel "$word" --channel "$TOPIC_THREAD" proj optimize perf cut "Cut"
+  assert_contains "$stderr" "cannot open an optimize task: message $word was edited"
+  assert_equal "$(taken_state)" "$before"
+
+  # A channel that is neither #coordinator nor under #assistant.
+  word=$(topic_word "$TOPIC_OTHER")
+  run_bin -1 --separate-stderr team-open --daniel "$word" --channel "$TOPIC_OTHER" proj optimize perf cut "Cut"
+  assert_contains "$stderr" "cannot open an optimize task: channel $TOPIC_OTHER is neither #assistant ($TOPIC_ASSISTANT) nor a thread under it"
+  assert_equal "$(taken_state)" "$before"
+
+  # The message is not where it was said to be sent.
+  word=$(topic_word "$TOPIC_THREAD")
+  rm "$(topic_message "$TOPIC_THREAD" "$word")"
+  run_bin -1 --separate-stderr team-open --daniel "$word" --channel "$TOPIC_THREAD" proj optimize perf cut "Cut"
+  assert_contains "$stderr" "cannot open an optimize task: message $word is not in"
+  assert_equal "$(taken_state)" "$before"
+
+  # A message another task's opened names, here a topic's.
+  word=$(topic_word "$TOPIC_THREAD")
+  topic_open_logged T4 "$word"
+  before=$(taken_state)
+  run_bin -1 --separate-stderr team-open --daniel "$word" --channel "$TOPIC_THREAD" proj optimize perf cut "Cut"
+  assert_equal "$stderr" "team-open: Discord message $word in channel $TOPIC_THREAD cannot open an optimize task: message $word already opened T4"
+  assert_equal "$(taken_state)" "$before"
+}
+
+@test "an optimize open with Daniel's word unreadable exits 75, taking nothing, and a word older than an hour is no refusal" {
+  optimize_discord
+  local word before
+  word=$(topic_word --ago 7200 "$TOPIC_THREAD")
+  before=$(taken_state)
+  mv "$HOME/.claude/channels/discord/access.json" "$BATS_TEST_TMPDIR/access.json"
+  run_bin -75 --separate-stderr team-open --daniel "$word" --channel "$TOPIC_THREAD" proj optimize perf cut "Cut"
+  assert_contains "$stderr" "cannot read allowFrom"
+  assert_equal "$(taken_state)" "$before"
+  mv "$BATS_TEST_TMPDIR/access.json" "$HOME/.claude/channels/discord/access.json"
+  # No age limit: a word two hours old opens it.
+  run_bin -0 --separate-stderr team-open --daniel "$word" --channel "$TOPIC_THREAD" proj optimize perf cut "Cut"
+}
+
+@test "an optimize task's worktree made again on this machine with --resume reads no word of Daniel's and refuses nothing" {
+  optimize_discord
+  local word reads
+  word=$(topic_word "$TOPIC_THREAD")
+  run_bin -0 --separate-stderr team-open --daniel "$word" --channel "$TOPIC_THREAD" proj optimize perf cut-startup "Cut the startup cost"
+  reads=$(message_reads)
+  git -C "${primary:?}" worktree remove --force "$slots/1"
+  run_bin -0 --separate-stderr team-open --task T1 --resume proj
+  assert_equal "$(jq -r '"\(.task) \(.branch)"' <<<"$output")" "T1 perf/T1-cut-startup"
+  assert_equal "$(git -C "${slots:?}/1" rev-parse --abbrev-ref HEAD)" "perf/T1-cut-startup"
+  assert_equal "$(message_reads)" "$reads"
+  [[ $stderr != *"message"* ]]
+}
+
+@test "an optimize task counts against no cap of topics, and a topic's cap counts no optimize task" {
+  optimize_discord
+  local word
+  topic_open_logged T3 1571000000000000301
+  topic_open_logged T5 1571000000000000302
+  word=$(topic_word "$TOPIC_THREAD")
+  run_bin -0 --separate-stderr team-open --daniel "$word" --channel "$TOPIC_THREAD" proj optimize perf cut "Cut"
+  word=$(topic_word "$TOPIC_THREAD")
+  run_bin -1 --separate-stderr team-open --daniel "$word" --channel "$TOPIC_THREAD" proj topic research ingest "Ingest"
+  assert_contains "$stderr" "two topic sessions are open (T3, T5)"
+}
+
+@test "an optimize task left half open says its rerun reads Daniel's word again, and finishes with it" {
+  optimize_discord
+  local word
+  word=$(topic_word "$TOPIC_THREAD")
+  : >>"$TEAM_HOME/ledger.jsonl"
+  chmod a-w "$TEAM_HOME/ledger.jsonl"
+  # The ledger cannot be written, which an optimize task meets at its thread (a topic has none): exit 75.
+  run_bin -75 --separate-stderr team-open --daniel "$word" --channel "$TOPIC_THREAD" proj optimize perf cut-startup "Cut the startup cost"
+  chmod u+w "$TEAM_HOME/ledger.jsonl"
+  assert_contains "$stderr" "team-open: T1 is half open in $slots/1; finish it with: team-open --task T1 --daniel $word --channel $TOPIC_THREAD proj optimize perf cut-startup Cut\\ the\\ startup\\ cost"
+  assert_contains "$stderr" "that rerun reads Daniel's message $word again"
+  [[ $stderr != *"over an hour old"* ]]
+  run_bin -0 --separate-stderr team-open --task T1 --daniel "$word" --channel "$TOPIC_THREAD" proj optimize perf cut-startup "Cut the startup cost"
+  assert_equal "$(jq -r '"\(.task) \(.worktree)"' <<<"$output")" "T1 $slots/1"
+  assert_equal "$(events opened | jq -r .message.id)" "$word"
 }
