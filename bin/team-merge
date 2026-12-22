@@ -144,9 +144,10 @@
 # removes the logs there over 30 days old. A check the heavy-run lock kept from starting logs nothing
 # and is exit 75; every other that started logs pre-merge-check (url, head, command, exit, 124 a
 # timeout). Then the head is read again, and a move refuses, as does a review logged meanwhile that
-# no longer passes every check box; a pass ticks its box (gh pr edit --body-file; a tick that fails
-# is said, and the next run ticks it); a failure refuses with the log's path, the lines that name a
-# failure and the last 20 lines.
+# no longer passes every check box; a pass ticks its box (the body, once the outbound content scan
+# (bin/lib/content-scan) passes it, by gh pr edit --body-file; a tick that fails is said, and the
+# next run ticks it); a failure refuses with the log's path, the lines that name a failure and the
+# last 20 lines.
 # Any failure is exit 1 with every reason, and gh pr merge is never called.
 # Run it with Bash run_in_background, since a check may run up to its timeout and, on a base with a
 # merge queue, the run ends only when the queue does.
@@ -1208,7 +1209,8 @@ tick_box() {
           | if $i != null and . >= $i and ($line | startswith($open)) then "- [x] " + $line[6:] else $line end]
       | select(. != $lines) | join("\n")' "$scratch/tick" >"$scratch/body" || jq_failed $?
     [[ -s $scratch/body ]] || return 0
-    gh pr edit "$number" --repo "$repo" --body-file "$scratch/body" >/dev/null 2>"$scratch/error" ||
+    TEAM_HOME=$TEAM_HOME "$TEAM_LIB/content-scan" --what team-merge --task "$task" --file "$scratch/body" </dev/null 2>"$scratch/error" &&
+      gh pr edit "$number" --repo "$repo" --body-file "$scratch/body" >/dev/null 2>"$scratch/error" ||
       why=$(grep -m1 . "$scratch/error" || echo "gh pr edit failed")
   fi
   [[ -z $why ]] ||

@@ -190,6 +190,18 @@ in_background() {
   assert_equal "$(merged_events | jq -r .head)" "$head"
 }
 
+@test "a tick is not sent for a body the content scan refuses" {
+  with_checks "bin/check one"
+  # Built here, so the file holds no token-shaped text.
+  local token
+  token=ghp_$(printf 'a%.0s' {1..36})
+  BODY="$(pr_body)
+$token" pr_field '.body = env.BODY'
+  run_bin -0 --separate-stderr team-merge T14
+  assert_contains "$stderr" "passed on ${head:0:7}, but cannot be ticked (Blocked: the post holds what looks like a secret"
+  assert_contains "$(pr_body)" '- [ ] check: `bin/check one`'
+}
+
 @test "a new head runs a passed check again" {
   with_checks "bin/check one" "bin/check two"
   check_does '[[ $1 != two ]] || exit 1'

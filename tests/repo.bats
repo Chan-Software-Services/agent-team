@@ -479,7 +479,7 @@ unscanned_posts() {
   # Each posting script the test knows is found: with its scan line gone, each is named.
   local root=$BATS_TEST_TMPDIR/copy script
   mkdir -p "$root/bin/lib"
-  for script in team-review-comment team-review-check team-review-status; do
+  for script in team-merge team-review-comment team-review-check team-review-status; do
     grep -vE '^[^#]*"\$TEAM_LIB/content-scan" --what' "$REPO_ROOT/bin/$script" >"$root/bin/$script"
   done
   # A queue mutation that takes text is named too.
@@ -487,7 +487,7 @@ unscanned_posts() {
   sed 's/mutation(\$pr: ID!) {/mutation($pr: ID!, $text: String!) {/' "$REPO_ROOT/bin/lib/team.sh" >"$root/bin/lib/team.sh"
   run unscanned_posts "$root"
   assert_equal "$(cut -d: -f1 <<<"$output" | sort | paste -sd' ')" \
-    "bin/lib/team.sh bin/team-land bin/team-review-check bin/team-review-comment bin/team-review-status"
+    "bin/lib/team.sh bin/team-land bin/team-merge bin/team-review-check bin/team-review-comment bin/team-review-status"
 }
 
 @test "every deny rule of the probed roles' settings belongs to exactly one family of the refusal probe" {
