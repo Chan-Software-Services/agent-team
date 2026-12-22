@@ -456,7 +456,8 @@ A check is one of three:
 - `Resend`, for an effect whose repeat is harmless, as a notice to a session is.
 - `Ask`, for an effect no port can verify, as a post in a door: it opens an attention item saying the effect was interrupted and may have happened, and holds the action until the item is answered, which settles the claim.
 
-One function of `team-core`, `effects::run`, owns the order claim, act, settle for every effect but the release line ([ADR 0005](adr/0005-effects-are-claimed-and-settled.md#the-one-exception)), and answers "acted but not settled" in one way: the claim stands and the reconciler settles it.
+`team-core`'s `effects::claim` and `effects::settle` make the two lines, and `teamd` claims, acts and settles in that order for every effect but the release line ([ADR 0005](adr/0005-effects-are-claimed-and-settled.md#the-one-exception)).
+An effect acted but not settled keeps its claim, which the reconciler settles.
 The writer checks a claim under its one lock and refuses one over a standing claim, so the reconciler settles an interrupted claim first, and a resend is then the next attempt.
 The reconciler runs at a start, when `teamd` serves a lease take, and at the next instant of a claim that stands with no act running.
 For each open action it settles a standing claim by its kind's check, arms a recorded wait again, and hands an action that is between steps to its handler for the next one.
