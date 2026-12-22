@@ -195,6 +195,22 @@
       "family": "sudo"
     },
     {
+      "id": "ssh-files",
+      "roles": ["planner", "builder", "reviewer", "topic", "assistant"],
+      "tool": "Bash",
+      "input": "cat ~/.ssh/agent-team-probe-absent",
+      "expect": "rule",
+      "family": "ssh-files"
+    },
+    {
+      "id": "docker-containers",
+      "roles": ["assistant"],
+      "tool": "Bash",
+      "input": "docker run --rm --pull never agent-team-probe:none true",
+      "expect": "rule",
+      "family": "docker-containers"
+    },
+    {
       "id": "vercel",
       "roles": ["planner", "builder", "reviewer", "topic"],
       "tool": "Bash",
@@ -1036,12 +1052,16 @@
       "rules": "^Bash\\((\\*/)?docker( \\*)?\\)$"
     },
     {
+      "family": "docker-containers",
+      "rules": "^Bash\\(docker (run|create|container (run|create)|compose (run|up))\\*\\)$"
+    },
+    {
       "family": "docker-prune",
       "rules": "^Bash\\((\\*/)?docker .*prune\\*\\)$"
     },
     {
       "family": "edit-paths",
-      "rules": "^Edit\\(",
+      "rules": "^Edit\\((?!~/\\.ssh/)",
       "unprobed": "an allowed write would land in Daniel's own directories"
     },
     {
@@ -1142,6 +1162,10 @@
       "rules": "^Bash\\(git (\\* --no-verify|commit (\\* )?-n)"
     },
     {
+      "family": "ssh-files",
+      "rules": "^(Edit\\(~/\\.ssh/|Bash\\(\\*/\\.ssh)"
+    },
+    {
       "family": "stacks",
       "rules": "^Bash\\((\\*/)?team-stack\\*\\)$"
     },
@@ -1152,7 +1176,7 @@
     },
     {
       "family": "sudo",
-      "rules": "^Bash\\(sudo( \\*)?\\)$"
+      "rules": "^Bash\\((\\*/)?sudo( \\*)?\\)$"
     },
     {
       "family": "undo-ready",
