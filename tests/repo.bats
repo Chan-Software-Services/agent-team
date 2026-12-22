@@ -457,9 +457,9 @@ unknown"
 # mutation, a review_app_api call of any method but GET and DELETE) and runs no outbound content
 # scan of its own surface ("$TEAM_LIB/content-scan" --what <its name>), a line each with its first
 # such line, but for the calls that carry no text: the merge queue's enqueue in team-land and
-# dequeue in lib/team.sh, whose mutations take ids alone, and team-repo-create's one POST of its
-# ruleset, whose body is a fixed definition naming the project's base branch. A post through team
-# post or team conversation is teamd's, which scans it there: unscanned_posts <root>
+# dequeue in lib/team.sh, whose mutations take ids alone, and team-repo-create's one POST line, of
+# each of its rulesets, whose bodies are fixed definitions naming the branch each holds. A post
+# through team post or team conversation is teamd's, which scans it there: unscanned_posts <root>
 unscanned_posts() {
   local file name writes n line
   # gh where a command starts, so a brief's text that names a gh command is no call.
@@ -473,7 +473,7 @@ unscanned_posts() {
     ! grep -qE "^[^#]*\"\\\$TEAM_LIB/content-scan\" --what $name " "$file" || continue
     case ${file#"$1"/} in
       bin/team-repo-create)
-        # The ruleset's POST, read from the one file ruleset_body wrote, and no other call.
+        # The POST line of the rulesets, read from the file ruleset_body writes, and no other call.
         [[ $(wc -l <<<"$writes") == 1 && $writes == *'gh api --method POST "repos/$repo/rulesets" --input "$scratch/ruleset.json" >/dev/null'* ]] || echo "${file#"$1"/}:${writes%%:*}: posts with no content scan"
         continue
         ;;
@@ -504,12 +504,12 @@ unscanned_posts() {
   # A queue mutation that takes text is named too.
   sed 's/expectedHeadOid: \$head}/expectedHeadOid: $head, commitHeadline: $text}/' "$REPO_ROOT/bin/team-land" >"$root/bin/team-land"
   sed 's/mutation(\$pr: ID!) {/mutation($pr: ID!, $text: String!) {/' "$REPO_ROOT/bin/lib/team.sh" >"$root/bin/lib/team.sh"
-  # A POST of the ruleset from another body is named too.
+  # A POST of a ruleset from another body is named too.
   sed -i 's|--input "\$scratch/ruleset.json"|--input "$scratch/reply"|' "$root/bin/team-repo-create"
   run unscanned_posts "$root"
   assert_equal "$(cut -d: -f1 <<<"$output" | sort | paste -sd' ')" \
     "bin/lib/team.sh bin/team-land bin/team-merge bin/team-repo-create bin/team-review-check bin/team-review-comment bin/team-review-status"
-  # A second post on a line of its own, beside the ruleset's, is named too.
+  # A second post on a line of its own, beside the rulesets', is named too.
   sed -i -e 's|--input "\$scratch/reply"|--input "$scratch/ruleset.json"|' \
     -e '$a gh api --method POST "repos/$repo/issues" -f title="$project" >/dev/null' "$root/bin/team-repo-create"
   run unscanned_posts "$root"

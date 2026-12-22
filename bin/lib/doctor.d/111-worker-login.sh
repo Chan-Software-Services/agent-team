@@ -14,18 +14,19 @@
 #               open), so it could push to it, merge into it or delete it, where github_restricts
 #               (bin/lib/github-login.sh, which team-repo-create uses too) says GitHub can restrict
 #               the repository, the fix being team-repo-create --setup-only on Daniel's word, which
-#               adds the ruleset worker cannot update base, or, where the base is queued and so
-#               takes no such ruleset, sops/machine-setup.md's section. Passes naming each queued
-#               base the reviewer App's check holds, where the login can queue a pull request that
-#               check passed. Warns, where it would pass, on a token GitHub names no scopes for
-#               (no classic token), on each update ruleset of a base held off the worker login that
-#               does not exempt the owner login, as team-merge's plain merge needs
-#               (sops/machine-setup.md, "What holds each base and main"), on each branch no ruleset
-#               holds it off, named, of a private repository or a personal account's, which GitHub
-#               cannot restrict, and on macOS with a no-mistakes project registered, since the
-#               gate's daemon there runs on the machine's own login. It reads each such base's
-#               rules, and each of its update rulesets, on the owner login, and fails where that
-#               login cannot. Every GitHub call is bounded to 30 s; the token is never printed.
+#               adds the rulesets that hold the worker login off the base and main, or, where the
+#               base is queued and so takes no update ruleset, sops/machine-setup.md's section.
+#               Passes naming each queued base the reviewer App's check holds, where the login can
+#               queue a pull request that check passed. Warns, where it would pass, on a token
+#               GitHub names no scopes for (no classic token), on each update ruleset of a base
+#               held off the worker login that does not exempt the owner login, as team-merge's
+#               plain merge needs (sops/machine-setup.md, "What holds each base and main"), on
+#               each branch no ruleset holds it off, named, of a private repository or a personal
+#               account's, which GitHub cannot restrict, and on macOS with a no-mistakes project
+#               registered, since the gate's daemon there runs on the machine's own login. It
+#               reads each such base's rules, and each of its update rulesets, on the owner login,
+#               and fails where that login cannot. Every GitHub call is bounded to 30 s; the token
+#               is never printed.
 # shellcheck shell=bash
 # shellcheck disable=SC2154 # err and os, the doctor's and the os check's
 # reads state from: 010-os.sh
@@ -238,7 +239,8 @@ worker_login_check() {
           "run team-doctor again once GitHub answers"
         return
       fi
-      fix="on Daniel's word, team-repo-create --setup-only $project --word <message id> adds the ruleset worker cannot update base, as $doc says"
+      printf -v fix '%s and ' "${names[@]}"
+      fix="on Daniel's word, team-repo-create --setup-only $project --word <message id> adds the rulesets that hold the worker login off ${fix% and }, as $doc says"
       ! github_queued "$rules" || fix=$doc
       report "worker login" FAIL "GitHub does not restrict $branch on $repo to the owner" "$fix"
       return

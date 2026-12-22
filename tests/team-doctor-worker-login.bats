@@ -12,7 +12,7 @@ load helpers/doctor
 
 CONVENTIONER_REPO=Chan-Software-Services/Conventioner
 DOC='sops/machine-setup.md, "The worker login"'
-RULESET_FIX="on Daniel's word, team-repo-create --setup-only conventioner --word <message id> adds the ruleset worker cannot update base, as $DOC says"
+RULESET_FIX="on Daniel's word, team-repo-create --setup-only conventioner --word <message id> adds the rulesets that hold the worker login off dev and main, as $DOC says"
 NEW_TOKEN='fix: a new token, as sops/machine-setup.md says'
 
 setup() {
@@ -376,20 +376,32 @@ EOF
   assert_equal "$(line_of 'worker login' | cut -d: -f1)" "PASS worker login"
 }
 
-@test "the worker login line passes the branches of the ruleset team-repo-create posts, as GitHub answers its rules" {
-  local dir=$STUB_FIXTURES/branches/$CONVENTIONER_REPO ref branch
-  # The branches start with no rule, so only the ruleset clears the FAIL.
+@test "the worker login line's ruleset fix names main alone where main is the base" {
+  repo_facts owner/site public Organization push
+  branch_rules owner/site main unprotected
+  fails_with "GitHub does not restrict main on owner/site to the owner" \
+    "on Daniel's word, team-repo-create --setup-only site --word <message id> adds the rulesets that hold the worker login off main, as $DOC says"
+}
+
+@test "the worker login line passes the rulesets team-repo-create posts, as GitHub answers their rules" {
+  local dir=$STUB_FIXTURES/branches/$CONVENTIONER_REPO ref branch fixture id=4100001
+  # The branches start with no rule, so only the rulesets clear the FAIL.
   branch_rules "$CONVENTIONER_REPO" dev unprotected
   branch_rules "$CONVENTIONER_REPO" main unprotected
   fails_with "GitHub does not restrict dev and main on $CONVENTIONER_REPO to the owner" "$RULESET_FIX"
-  # GitHub answers each branch the ruleset names with its rules, each carrying the ruleset's id, and
-  # the worker login, which is not the Repository admin role, bypasses it never.
-  for ref in $(jq -r '.conditions.ref_name.include[]' "$REPO_ROOT/tests/fixtures/worker-cannot-update-base-ruleset.json"); do
-    branch=${ref#refs/heads/}
-    jq '[.rules[] | . + {ruleset_id: 4100001}]' "$REPO_ROOT/tests/fixtures/worker-cannot-update-base-ruleset.json" \
-      >"$dir/$branch.rules"
+  # GitHub answers each branch a ruleset names with its rules, each carrying the ruleset's id,
+  # answers the owner login, an admin, the ruleset's own bypass mode, and the worker login, which is
+  # not the Repository admin role, bypasses it never.
+  for fixture in "$REPO_ROOT"/tests/fixtures/worker-cannot-update-{dev,main}-ruleset.json; do
+    for ref in $(jq -r '.conditions.ref_name.include[]' "$fixture"); do
+      branch=${ref#refs/heads/}
+      jq --argjson id "$id" '[.rules[] | . + {ruleset_id: $id}]' "$fixture" >"$dir/$branch.rules"
+    done
+    jq -r '.bypass_actors[0].bypass_mode' "$fixture" >"$dir/$id.owner-bypass"
+    jq -c '.conditions.ref_name.include' "$fixture" >"$dir/$id.include"
+    echo never >"$dir/$id.bypass"
+    id=$((id + 1))
   done
-  echo never >"$dir/4100001.bypass"
   run_bin -0 team-doctor
   assert_equal "$(line_of 'worker login' | cut -d: -f1)" "PASS worker login"
 }
