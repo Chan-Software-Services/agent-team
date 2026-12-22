@@ -137,6 +137,10 @@ EOF
   export TOOL_STUBS=$BATS_TEST_TMPDIR/tools
   mkdir -p "$TOOL_STUBS/answers"
   export REAL_PATH=$PATH TOOL_ANSWERS=$TOOL_STUBS/answers PATH=$TOOL_STUBS:$PATH
+  # A test's own commit in the code checkout runs pre-commit, which runs comment-check width when
+  # the version it reads is the pinned one, as tools_at answers: width is answered too, so no commit
+  # meets the machine's own comment-check, or its absence.
+  answer "comment-check width --staged" ""
 
   # The gate's opencode wrapper, installed and named by config.yaml as the install step says.
   mkdir -p "$HOME/.no-mistakes/bin"
