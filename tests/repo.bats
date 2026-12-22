@@ -1617,6 +1617,26 @@ skill_shell_files() {
   done
 }
 
+# Claude Code's retry watchdog keeps a request that hits a usage limit waiting for the reset, and
+# rechecks every 15 minutes for a limit lifted early. The one cap set is on subagents: one whose
+# model's reset is over 6 hours away fails at once, so it does not hold its parent for days. No
+# other cap is set, since each (the watchdog's MAX_WAIT_MS and MAX_USAGE_LIMIT_WAIT_MS, and
+# CLAUDE_CODE_MAX_RETRIES) could cut short the wait for the reset, and
+# CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC would turn the recheck off:
+# https://code.claude.com/docs/en/errors.md#tune-retry-behavior
+# The worker file alone sets them for the roles, each role's file being laid over it.
+@test "the worker, coordinator and assistant settings wait out a usage limit, with no cap but the subagents' on a model's limit" {
+  local retry='(.env // {}) | with_entries(select(.key | test("^CLAUDE_CODE_(RETRY_WATCHDOG|MAX_RETRIES$|DISABLE_NONESSENTIAL_TRAFFIC$)")))'
+  local file
+  for file in "${SETTINGS[@]}"; do
+    assert_equal "$file $(jq -cS "$retry" "$REPO_ROOT/$file")" \
+      "$file {\"CLAUDE_CODE_RETRY_WATCHDOG\":\"1\",\"CLAUDE_CODE_RETRY_WATCHDOG_MAX_SUBAGENT_MODEL_LIMIT_WAIT_MS\":\"21600000\",\"CLAUDE_CODE_RETRY_WATCHDOG_USAGE_LIMIT_RECHECK_MS\":\"900000\"}"
+  done
+  for file in "$REPO_ROOT"/settings/*.json; do
+    [[ $file == */worker.json ]] || assert_equal "${file##*/} $(jq -c "$retry" "$file")" "${file##*/} {}"
+  done
+}
+
 # Claude Code requests the one-hour prompt cache for the main conversation only by default, on a
 # subscription within plan usage, and five minutes on usage credits; the team's sessions wait 5 to
 # 60 minutes on CI and messages, so the workers, the coordinator and the assistant pin one hour

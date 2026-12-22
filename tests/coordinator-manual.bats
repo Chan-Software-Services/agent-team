@@ -1017,6 +1017,15 @@ retired_words='merge_with_plan|merge-preapprov|merge-standing|plan-time|standing
   grep -qF 'session=<its 8-character session id>' "$skills/recover-worker/SKILL.md"
 }
 
+@test "the recover-worker skill leaves a session waiting out a usage limit alone, and looks before it relaunches one after the reset" {
+  local skill=$plugin/skills/recover-worker/SKILL.md
+  grep -qF 'Use it too when a usage limit has stopped workers or may be holding them, whatever the sweep calls them.' "$skill"
+  grep -qF 'After a usage limit'"'"'s reset, look before you relaunch: a session may have waited the limit out itself' "$skill"
+  grep -qF 'log `team-log T<n> paused cause=limit reason="usage limit: <which limit, and when it resets>"`' "$skill"
+  grep -qF 'or `team-quota status` shows the week, the 5-hour window or its model'"'"'s own week at 100% with the reset ahead' "$skill"
+  grep -qF '`team-current add watch - "end the usage limit parks, then see that their workers write" --where "<the park ids>, reset <time>" --review-by <the reset'"'"'s date, UTC>`' "$skill"
+}
+
 @test "the level skill holds Daniel's words, the stows and the relaunches, and the manual points at it" {
   local skill=$plugin/skills/level/SKILL.md
   grep -qF 'run `team-level <word> --message <id>`' "$skill"
