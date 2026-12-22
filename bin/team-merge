@@ -152,9 +152,10 @@
 # passes it, by gh pr edit --body-file; a tick that fails is said, and the next run ticks it); a
 # failure refuses with the log's path, the lines that name a failure and the last 20 lines.
 # Any failure is exit 1 with every reason, and gh pr merge is never called.
-# The words are read before the first check, which may be hours before the merge: on a base with no
-# merge queue, a run that took the checks' lock holds the merge once more right before gh pr merge,
-# through --holds, and ends as that run does, with its reasons, when it does not exit 0.
+# The words are read before the local checks and the PR's own, which may be hours before the merge:
+# on a base with no merge queue, a run that ran local checks, or took the checks' lock, holds the
+# merge once more right before gh pr merge, through --holds, and ends as that run does, with its
+# reasons, when it does not exit 0.
 # A task whose deliverable is pr-with-proof (the optimize path), or whose PR lists a docs/proofs/*.md
 # file, has each proof the PR adds, changes or renames judged by proof_check in bin/lib/team.sh, on
 # the PR's head fetched into the primary checkout: a proof missing, misshapen (team proof check's
@@ -334,7 +335,7 @@
 # head is not <head> among them, and so is a run that ends before it judged (a die: the task's
 # events, the registry or jq failing); 75 every reason is one that cannot be told now, as above.
 # team-land runs it before it posts agent-review on a trial commit, and takes the PR out of the
-# queue on exit 1; team-merge runs it itself after the PR's own checks, as above.
+# queue on exit 1; team-merge runs it itself after the local checks and the PR's own, as above.
 # Exit 0 merged, another team-merge is landing the PR or logged it merged; 1 refused, the merge
 # failed, or the queue dropped the PR; 2 a malformed command line; 75 the PR is still in the
 # queue, or in none with nothing merged, or another team-merge held the code checkout's lock past
@@ -1569,9 +1570,10 @@ else
   if ! TEAM_HOME=$TEAM_HOME "$(dirname "$TEAM_LIB")/team" status >/dev/null 2>"$scratch/teamd-status"; then
     die "teamd does not answer ($(grep . "$scratch/teamd-status" | tail -n 1 || echo "team status failed")), so PR #$number was not merged"
   fi
-  # The words were read before the checks, which may have run for hours: a run that took their
-  # lock holds the merge once more, since with no queue nothing else reads them again.
-  if [[ -n $checks_fd ]]; then
+  # The words were read before the checks, the local ones and the PR's own, which may have run for
+  # hours: a run that ran either holds the merge once more, since with no queue nothing else reads
+  # them again.
+  if [[ -n $checks_fd ]] || ((${#local_checks[@]})); then
     rc=0
     TEAM_HOME=$TEAM_HOME without_merge_lock without_checks_lock "$(dirname "$TEAM_LIB")/team-merge" "$task" \
       --pr "$url" --holds "$head" </dev/null >/dev/null 2>"$scratch/hold" || rc=$?

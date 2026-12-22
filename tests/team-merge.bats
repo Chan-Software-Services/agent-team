@@ -918,6 +918,18 @@ EOF
   [[ ! -e $GH_DIR/ran ]]
 }
 
+@test "a default word withdrawn while the local checks run merges nothing" {
+  with_local_checks
+  default_word
+  echo "jq -cn '{ts: \"2026-10-22T04:00:00Z\", task: \"T14\", event: \"merge-default-withdrawn\", scope: \"task\", message: \"1562676874444800000\", channel: \"1563\"}' >>'$TEAM_HOME/ledger.jsonl'" \
+    >"$GH_DIR/check.extra"
+  run_bin -1 --separate-stderr team-merge T14
+  assert_contains "$stderr" "the default word was withdrawn for T14 at 2026-10-22T04:00:00Z in Discord message 1562676874444800000, and not given back since"
+  no_merge_call
+  assert_equal "$(merged_events)" ""
+  assert_equal "$(wc -l <"$GH_DIR/ran")" 1
+}
+
 @test "after a merge of its own project, the code checkout's base is fast-forwarded to origin's, untracked files aside" {
   merging_the_code
   echo "a note" >"$code/notes.txt"
