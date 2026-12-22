@@ -10,6 +10,7 @@ This file says what follows Daniel's zone and what stays on the machine's, the r
 - `zone.json` in the team home is `{"zone": "<IANA name>", "machines": {"<machine>": "<IANA name>"}}`.
   `zone` is Daniel's zone.
   `machines` names the zone each machine is meant to be set to, which the doctor's `zone` line checks.
+  A zone's name is written in the zone database's own spelling, as `Asia/Taipei`: the same name in another case is refused.
 - With no `zone.json`, the zone is the `zone` of `assistant/digest.json` (the bridge, source `assistant/digest.json`), else UTC (source `default`).
 - A `zone.json` that breaks a rule is refused: `team zone` exits 1 with one line, `team zone: <file>: <field>: <why>`.
 
