@@ -552,6 +552,7 @@ The assistant is a conversation session; it starts researchers, never planners o
 On Daniel's word it starts a topic session for a long design or research conversation (H175).
 The digest is posted three times a day from the records, and a ping is kept for what needs Daniel's answer and for real alerts (H176).
 The digest's schedule is the clock port's ([Ports and adapters](#ports-and-adapters)).
+The day list's roll-over is `teamd`'s rule at each heartbeat mark on the machine that holds the lease, at midnight in Daniel's zone, and each `team day` verb that `teamd` serves runs it first.
 
 Handoff between machines is a hard requirement, and macOS is a host (H1 d1).
 The lease's machine and decision table are `team_model::lease`, and `team-core`'s lease module, the writer and the fence run them; `team_model::lease::State` is read by the API's wire and the writer, and only tests read `Status`, with `Holding` and `TABLE`, so each command reads the lease record's own fields.

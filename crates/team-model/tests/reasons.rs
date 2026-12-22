@@ -1745,6 +1745,14 @@ fn cases() -> Vec<(Reason, &'static str, Class, &'static str)> {
             "nothing queued",
         ),
         (
+            Reason::from(ItemReason::DayNotPosted(
+                "today's list could not be posted".to_owned(),
+            )),
+            "day_not_posted",
+            Class::Unavailable,
+            "today's list could not be posted",
+        ),
+        (
             Reason::from(ItemReason::AskLineUnreadable("expected value".to_owned())),
             "ask_line_unreadable",
             Class::Bug,

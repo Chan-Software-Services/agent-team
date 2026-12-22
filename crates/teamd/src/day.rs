@@ -7,19 +7,19 @@ use team_api::wire::{
     DayAddRequest, DayAnswer, DayDateRequest, DayNumberRequest, DayTodo, DayUnsettled,
     ReadWordAnswer, ReadWordRequest,
 };
-use team_clock::{Clock, SystemClock, Timestamp, zone};
+use team_clock::{Timestamp, zone};
 use team_core::items::todos::{Resolved, Todos};
 use team_core::items::{self, Act};
 use team_core::sessions::{ASSISTANT, COORDINATOR};
 use team_model::contract::ACT_KEY_FIELD;
-use team_model::error::{Error, TeamdReason, WordReason};
+use team_model::error::{Error, ItemReason, TeamdReason, WordReason};
 use team_model::ids::{ActKey, DoorRef, ItemId, TaskId};
 use team_model::lease::Time;
 use team_model::zone::Shown;
 use tokio::sync::{Mutex, oneshot};
 
 use crate::api::{Job, Shared};
-use crate::{inbox_post, post_sender, posts, words};
+use crate::{day_roll, inbox_post, post_sender, posts, words};
 
 const DOES: &str = "keeps no day list";
 const READ_KIND: &str = "assistant";
@@ -74,8 +74,9 @@ pub async fn list(shared: Arc<Shared>, pid: Option<u32>) -> Result<DayAnswer, Er
     caller(&shared, pid).await?;
     posts::lease_refusal(&shared, DOES).await?;
     let _day = DAY.lock().await;
+    day_roll::roll(&shared).await?;
     let todos = read_todos(&shared).await?;
-    let (now, zone) = (now(), zone_of(&shared).await?);
+    let (now, zone) = (now(&shared), zone_of(&shared).await?);
     Ok(answer(None, &todos, now, &zone))
 }
 
@@ -162,9 +163,14 @@ async fn run(
         _ => None,
     };
     let _day = DAY.lock().await;
+    if let Some(why) = day_roll::roll(&shared).await? {
+        return Err(Error::from(ItemReason::DayNotPosted(format!(
+            "today's list could not be posted: {why}; nothing was changed, try again"
+        ))));
+    }
     let todos = read_todos(&shared).await?;
     let zone = zone_of(&shared).await?;
-    let now = now();
+    let now = now(&shared);
     let today = todos.today(now, &zone);
     within(&change, &today)?;
     let key = sent.as_ref().map(|sent| key(sent, &change)).transpose()?;
@@ -173,7 +179,11 @@ async fn run(
     {
         return Ok(answer(Some(did), &todos, now, &zone));
     }
+    let at = shared.clock.now();
+    let ts = stamp(&shared);
     let lines = Lines {
+        at,
+        now: &ts,
         todos: &todos,
         today: &today,
         sent: sent.as_ref(),
@@ -181,12 +191,24 @@ async fn run(
     };
     let (events, did) = lines.build(&change)?;
     posts::append_all(&shared, events, key.as_ref().map(ActKey::as_str)).await?;
-    let todos = read_todos(&shared).await?;
+    let mut todos = read_todos(&shared).await?;
+    if let Change::Add { text, .. } = &change
+        && todos.list_day() != Some(today.as_str())
+    {
+        if let Some(why) = day_roll::roll(&shared).await? {
+            return Err(Error::from(ItemReason::DayNotPosted(format!(
+                "added \"{text}\", but the day's list could not be posted: {why}; the next beat posts it"
+            ))));
+        }
+        todos = read_todos(&shared).await?;
+    }
     let did = did.numbered(&todos, &today);
     Ok(answer(Some(did), &todos, now, &zone))
 }
 
 struct Lines<'a> {
+    at: Timestamp,
+    now: &'a str,
     todos: &'a Todos,
     today: &'a str,
     sent: Option<&'a Sent>,
@@ -238,7 +260,7 @@ impl Lines<'_> {
 
     fn add(&self, text: &str) -> Result<(Vec<String>, Did), Error> {
         let item = self.fresh()?;
-        let ts = posts::now();
+        let ts = self.now.to_owned();
         let mut events = vec![self.opened(&ts, &item, text, self.today, true)];
         let mut number = None;
         if self.todos.list_day() == Some(self.today) {
@@ -269,7 +291,7 @@ impl Lines<'_> {
 
     fn close(&self, n: u64, reason: &str, verb: &'static str) -> Result<(Vec<String>, Did), Error> {
         let resolved = self.resolve(n)?;
-        let ts = posts::now();
+        let ts = self.now.to_owned();
         let events = vec![self.closed(&ts, &resolved.item, reason, true)];
         Ok((
             events,
@@ -286,7 +308,7 @@ impl Lines<'_> {
     fn again(&self, n: u64, since: &str, verb: &'static str) -> Result<(Vec<String>, Did), Error> {
         let resolved = self.resolve(n)?;
         let item = self.fresh()?;
-        let ts = posts::now();
+        let ts = self.now.to_owned();
         let mut events = vec![
             self.closed(&ts, &resolved.item, "superseded", true),
             self.opened(&ts, &item, &resolved.text, since, false),
@@ -321,7 +343,7 @@ impl Lines<'_> {
     }
 
     fn fresh(&self) -> Result<ItemId, Error> {
-        let stamp = SystemClock.now().strftime("%Y%m%dT%H%M%SZ").to_string();
+        let stamp = self.at.strftime("%Y%m%dT%H%M%SZ").to_string();
         let hex = posts::random_hex()?;
         ItemId::new(format!("todo/{stamp}-{}", hex.get(..6).unwrap_or(&hex)))
     }
@@ -360,7 +382,7 @@ impl Lines<'_> {
     }
 }
 
-fn surfaced(ts: &str, item: &ItemId, number: u64, message: &DoorRef) -> String {
+pub(crate) fn surfaced(ts: &str, item: &ItemId, number: u64, message: &DoorRef) -> String {
     json!({
         "ts": ts, "task": "team", "event": "item-surfaced", "item": item.as_str(),
         "place": "assistant", "messages": [{"door": "discord", "id": message.id()}],
@@ -465,7 +487,7 @@ async fn caller(shared: &Arc<Shared>, pid: Option<u32>) -> Result<Caller, Error>
 }
 
 async fn word(shared: &Arc<Shared>, message: &str) -> Result<Sent, Error> {
-    let now = SystemClock.now();
+    let now = shared.clock.now();
     let since = Timestamp::from_second(now.as_second() - WORD_AGE_SECONDS)
         .map_err(|error| refused(&format!("cannot work out 24 hours back: {error}")))?;
     let read: ReadWordAnswer = words::read(
@@ -542,11 +564,15 @@ fn within(change: &Change, today: &str) -> Result<(), Error> {
     Ok(())
 }
 
-fn now() -> Time {
-    Time::from_seconds(SystemClock.now().as_second())
+pub(crate) fn now(shared: &Shared) -> Time {
+    Time::from_seconds(shared.clock.now().as_second())
 }
 
-async fn zone_of(shared: &Arc<Shared>) -> Result<Shown, Error> {
+pub(crate) fn stamp(shared: &Shared) -> String {
+    format!("{:.0}", shared.clock.now())
+}
+
+pub(crate) async fn zone_of(shared: &Arc<Shared>) -> Result<Shown, Error> {
     let platform = Arc::clone(&shared.platform);
     let home = shared.identity.team_home.clone();
     tokio::task::spawn_blocking(move || {
@@ -562,7 +588,7 @@ async fn zone_of(shared: &Arc<Shared>) -> Result<Shown, Error> {
     .map_err(|error| Error::from(TeamdReason::RuntimeFailed(error.to_string())))
 }
 
-async fn read_todos(shared: &Arc<Shared>) -> Result<Todos, Error> {
+pub(crate) async fn read_todos(shared: &Arc<Shared>) -> Result<Todos, Error> {
     let (reply, answered) = oneshot::channel();
     let stopped = || {
         Error::from(TeamdReason::TeamdNotRunning(
@@ -585,6 +611,7 @@ fn answer(did: Option<String>, todos: &Todos, now: Time, zone: &Shown) -> DayAns
         zone: zone.name().to_owned(),
         fallback: zone.is_fallback(),
         thread: listing.thread.map(|thread| thread.id().to_owned()),
+        thread_gone: listing.thread_gone,
         todos: listing
             .rows
             .into_iter()

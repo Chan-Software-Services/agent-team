@@ -19,9 +19,10 @@ const USAGE: &str = "usage: team day [--json]\n       team day add <text> [--ite
 pub const HELP: &str = r#"Forms:
 team day [--json]   the day list, through teamd: "Day: <ddd YYYY-MM-DD>" (the day in Daniel's zone, with " UTC" after it only when
                     the zone could not be read and UTC is the fallback), "thread: <the thread's Discord id>" when the day's thread is open,
+                    or "Thread: none, the day's post was deleted" when the head post it would open on is gone,
                     each open to-do as "<n>. <text> (day <k>[, asked])", "Done today:" with the to-dos finished since the
                     day began, and "Not done: <step>: <reason>" for each roll-over step still unsettled; --json is one object
-                    with did, day, zone, fallback, thread, todos, done and not_done
+                    with did, day, zone, fallback, thread, thread_gone (only when true), todos, done and not_done
 team day add <text> [--item <1-10>] [--from <message id>]
                     adds a to-do, one line of at most 200 characters; --item is the place of the item in Daniel's message the
                     text came from, 1 to 10, 1 when left out; the same message and --item added again logs nothing and answers
@@ -59,8 +60,11 @@ team day roll --dry-run [--at <UTC time>] [--home <team home>]
 --home              the team home to read, whose ledger.jsonl and zone.json it reads; $TEAM_HOME, else the usual home, when left out
 
 A roll that is not a dry run is the day's rule at a beat or in a day verb, which teamd runs; this command has no other form for it.
+Every form above but roll runs that rule first. When today's head post fails, add, done, keep, drop and date change nothing and exit
+75, and bare team day lists the failure under "Not done:"; an add on a day with nothing to post before it is logged, and when the
+post it then asks for fails, it exits 75 saying so and the next beat posts it.
 Exit 0 done, 1 the ledger or zone.json could not be read, broke a rule or a change was refused, 2 a malformed command line, 75 teamd
-did not answer."#;
+did not answer or today's list could not be posted."#;
 
 struct Roll {
     at: Option<String>,
@@ -304,6 +308,8 @@ fn shown(answer: &DayAnswer) -> Vec<String> {
     let mut lines = vec![format!("Day: {}{utc}", label(&answer.day))];
     if let Some(thread) = &answer.thread {
         lines.push(format!("thread: {thread}"));
+    } else if answer.thread_gone {
+        lines.push("Thread: none, the day's post was deleted".to_owned());
     }
     if answer.todos.is_empty() {
         lines.push("no open to-dos".to_owned());
@@ -434,6 +440,7 @@ mod tests {
             zone: "Asia/Taipei".to_owned(),
             fallback: false,
             thread: Some("123456789".to_owned()),
+            thread_gone: false,
             todos: vec![
                 DayTodo {
                     number: 1,
@@ -470,6 +477,14 @@ mod tests {
                 "Not done: head post: the guild is not known",
             ]
         );
+    }
+
+    #[test]
+    fn a_thread_whose_post_was_deleted_is_said_to_be_none() {
+        let mut gone = answer();
+        gone.thread = None;
+        gone.thread_gone = true;
+        assert_eq!(shown(&gone)[1], "Thread: none, the day's post was deleted");
     }
 
     #[test]

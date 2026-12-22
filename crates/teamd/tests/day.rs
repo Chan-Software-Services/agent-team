@@ -137,13 +137,19 @@ impl Home {
 
     fn list_of_today(&self) {
         let date = today();
-        let ts = format!("{date}T00:00:01Z");
+        let ts = format!("{date}T00:00:00Z");
         let key = format!("day-post/{date}");
+        let thread = format!("day-thread/{date}");
         let mut lines = vec![
             json!({"ts": ts, "task": "team", "event": "effect-claimed", "effect": "door-post",
                 "target": "assistant", "key": key}),
             json!({"ts": ts, "task": "team", "event": "effect-settled", "effect": "door-post",
                 "target": "assistant", "key": key, "outcome": "done", "messages": [head_message()]}),
+            json!({"ts": ts, "task": "team", "event": "effect-claimed",
+                "effect": "conversation-open", "target": "assistant", "key": thread}),
+            json!({"ts": ts, "task": "team", "event": "effect-settled",
+                "effect": "conversation-open", "target": "assistant", "key": thread,
+                "outcome": "done"}),
         ];
         for (n, (stem, text)) in [("a1b2c3", DENTIST), ("d4e5f6", PASSPORT)]
             .into_iter()
@@ -447,7 +453,7 @@ fn on_message(
 }
 
 fn by_daniel(home: &Home, token: &str, call: &Call) -> Result<DayAnswer, ClientError> {
-    on_message(home, token, call, &found(true, false, &hours_ago(2)))
+    on_message(home, token, call, &found(true, false, &hours_ago(0)))
 }
 
 fn command_line(home: &Home, call: &Call) -> Result<DayAnswer, ClientError> {
@@ -503,24 +509,51 @@ fn a_mid_day_add_from_the_command_line_logs_the_to_do_and_its_next_number_and_no
     assert_eq!(answer.day, today());
     assert_eq!(answer.zone, "UTC");
     assert!(!answer.fallback);
-    assert!(
-        events_of(&home.ledger(), "effect-claimed")
-            .iter()
-            .all(|line| line["key"] == format!("day-post/{}", today())),
-        "the add posts nothing"
-    );
 }
 
 #[test]
-fn an_add_on_a_day_with_no_head_only_logs_the_to_do() {
+fn an_add_on_a_day_with_no_head_logs_the_to_do_and_posts_the_days_list() {
     let home = Home::new(&Session::CommandLine);
+    let token = home.token();
     let _service = home.serve();
-    let answer = command_line(&home, &Call::Add("  Buy stamps  ", None)).expect("the add");
+    let door =
+        Client::connect_as_door(&home.agent_runtime(), &home.records(), &token).expect("the door");
+    let mut jobs = door.events(None).expect("the door's stream");
+    let (runtime, records) = (home.agent_runtime(), home.records());
+    let caller = thread::spawn(move || {
+        Call::Add("  Buy stamps  ", None).run(&Client::connect(&runtime, &records)?, None)
+    });
+    let head = json!({"door": "discord", "id": head_message()});
+    for (field, starts, answered) in [
+        (
+            "text",
+            "**Day: ",
+            json!({"messages": [head], "attachments": []}),
+        ),
+        ("name", "Day: ", json!({"conversation": head})),
+    ] {
+        let job = door_job(&door, &mut jobs);
+        let said = job.work.fields().expect("its fields")[field].clone();
+        assert!(
+            said.as_str().is_some_and(|said| said.starts_with(starts)),
+            "{said}"
+        );
+        door.door_result(
+            &job.id,
+            &DoorJobResult(answered.as_object().expect("an object").clone()),
+        )
+        .expect("the result is taken");
+    }
+    let answer = caller.join().expect("the caller ends").expect("the add");
+
+    assert_eq!(answer.did.as_deref(), Some("added 1. Buy stamps"));
+    assert_eq!(texts(&answer), [(1, "Buy stamps")]);
     let logged = home.ledger();
-    assert_eq!(logged.len(), 1, "{logged:?}");
     assert_eq!(logged[0]["event"], "item-opened");
     assert_eq!(logged[0]["text"], "Buy stamps");
-    assert_eq!(answer.did.as_deref(), Some("added Buy stamps"));
+    assert_eq!(events_of(&logged, "item-opened").len(), 1);
+    assert_eq!(events_of(&logged, "item-surfaced").len(), 1);
+    assert_eq!(events_of(&logged, "effect-claimed").len(), 2);
 }
 
 #[test]
@@ -752,10 +785,10 @@ fn a_done_on_a_number_after_a_keep_closes_the_kept_to_do_for_a_message_sent_befo
     home.list_of_today();
     let token = home.token();
     let _service = home.serve();
+    let sent_before = found(true, false, &hours_ago(0));
     let kept = command_line_as_daniel(&home, &Call::Keep(2));
     kept.expect("the keep");
     let before = home.ledger().len();
-    let sent_before = found(true, false, &hours_ago(1));
     let answer = on_message(&home, &token, &Call::Done(2), &sent_before).expect("the done");
     let logged = home.logged_since(before);
     assert_eq!(logged.len(), 1, "{logged:?}");

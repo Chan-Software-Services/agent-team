@@ -22,6 +22,7 @@ use team_api::wire::{
     ReplayStatus, ReportShowAnswer, Running, ScheduleStatus, SessionRow, SessionsAnswer, Status,
     Unextended, http_status,
 };
+use team_clock::Clock;
 use team_core::conversations::TaskConversations;
 use team_core::effects::Claim;
 use team_core::items::notices::Notices;
@@ -219,7 +220,10 @@ pub struct Shared {
     pub interrupted: notices::Interrupted,
     pub acting: Acting,
     pub openings: tokio::sync::Mutex<()>,
+    pub clock: SharedClock,
 }
+
+pub type SharedClock = Arc<dyn Clock + Send + Sync>;
 
 pub type Observe = Arc<dyn Fn() -> Result<Vec<Listed>, Error> + Send + Sync>;
 

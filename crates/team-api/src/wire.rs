@@ -1602,6 +1602,8 @@ pub struct DayAnswer {
     pub fallback: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub thread: Option<String>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub thread_gone: bool,
     pub todos: Vec<DayTodo>,
     pub done: Vec<String>,
     pub not_done: Vec<DayUnsettled>,

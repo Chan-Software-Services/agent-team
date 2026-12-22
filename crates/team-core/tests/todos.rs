@@ -6,7 +6,7 @@
 
 use serde_json::{Value, json};
 use team_core::items::todos::{self, Plan, Todos};
-use team_core::replay;
+use team_core::{door_act, replay};
 use team_model::ids::{DoorRef, ItemId};
 use team_model::lease::Time;
 use team_model::zone::Shown;
@@ -503,6 +503,23 @@ fn a_failed_thread_open_is_planned_again_an_hour_after_its_failed_settle() {
     let due = ledger.plan(time(MON, "13:00:01"), &utc());
     let open = due.open.expect("the open is planned again");
     assert_eq!(open.day, MON);
+    assert_eq!(open.from, Some(door("9001")));
+}
+
+#[test]
+fn a_thread_open_the_reconciler_settled_as_interrupted_is_planned_again_at_once() {
+    let mut ledger = Ledger::new();
+    ledger.open(&at(MON, "08:00:00"), "alpha", MON);
+    ledger.head(&at(MON, "12:00:00"), MON);
+    ledger.failed(
+        &at(MON, "12:00:01"),
+        "conversation-open",
+        "day-thread",
+        MON,
+        door_act::OPEN_INTERRUPTED,
+    );
+    let due = ledger.plan(time(MON, "12:00:02"), &utc());
+    let open = due.open.expect("the open is planned again");
     assert_eq!(open.from, Some(door("9001")));
 }
 

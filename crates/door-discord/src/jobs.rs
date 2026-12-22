@@ -20,6 +20,7 @@ use crate::discord::{Api, Body};
 pub const NAME_LIMIT: usize = 100;
 pub const ARCHIVE_MINUTES: u64 = 1440;
 pub const PUBLIC_THREAD: u64 = 11;
+const THREAD_EXISTS: u64 = 160_004;
 pub const DISCORD_EPOCH_MS: i64 = 1_420_070_400_000;
 const NONCE_ID_CHARACTERS: usize = 20;
 const THREAD_TYPES: [u64; 3] = [10, 11, 12];
@@ -484,22 +485,32 @@ impl Door {
                     "a conversation's name is blank",
                 ));
             }
-            let (path, body) = match &job.from_message {
-                Some(message) => (
-                    format!(
-                        "channels/{parent}/messages/{}/threads",
-                        discord_id(message, "message")?
-                    ),
-                    json!({"name": name, "auto_archive_duration": ARCHIVE_MINUTES}),
-                ),
-                None => (
-                    format!("channels/{parent}/threads"),
-                    json!({"name": name, "type": PUBLIC_THREAD, "auto_archive_duration": ARCHIVE_MINUTES}),
-                ),
+            let reply = match &job.from_message {
+                Some(message) => {
+                    let message = discord_id(message, "message")?;
+                    let body = json!({"name": name, "auto_archive_duration": ARCHIVE_MINUTES});
+                    self.api
+                        .call_unless_coded(
+                            &token,
+                            &Method::POST,
+                            &format!("channels/{parent}/messages/{message}/threads"),
+                            &Body::Json(body),
+                            deadline,
+                            THREAD_EXISTS,
+                        )?
+                        .unwrap_or_else(|| json!({"id": message}))
+                }
+                None => {
+                    let body = json!({"name": name, "type": PUBLIC_THREAD, "auto_archive_duration": ARCHIVE_MINUTES});
+                    self.api.call(
+                        &token,
+                        &Method::POST,
+                        &format!("channels/{parent}/threads"),
+                        &Body::Json(body),
+                        deadline,
+                    )?
+                }
             };
-            let reply = self
-                .api
-                .call(&token, &Method::POST, &path, &Body::Json(body), deadline)?;
             reply
                 .get("id")
                 .and_then(Value::as_str)

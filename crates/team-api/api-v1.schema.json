@@ -2124,6 +2124,7 @@
             "conversation_refused",
             "current_directory_unreadable",
             "date_out_of_range",
+            "day_not_posted",
             "door_did_not_answer",
             "door_failed",
             "door_failed_bug",
@@ -5970,6 +5971,9 @@
             "string",
             "null"
           ]
+        },
+        "thread_gone": {
+          "type": "boolean"
         },
         "todos": {
           "type": "array",

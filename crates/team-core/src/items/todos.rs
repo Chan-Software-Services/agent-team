@@ -11,14 +11,16 @@ use team_model::ids::{DoorRef, ItemId, ItemKind};
 use team_model::lease::Time;
 use team_model::zone::Shown;
 
+use crate::door_act;
+
 pub const LIMIT: usize = 2000;
 pub const POST_GONE: &str = "the day's post is gone, so the day has no thread";
 pub const RETRY_SECONDS: i64 = 3600;
 pub const ASK_AT: i64 = 4;
 
-const POST_KEY: &str = "day-post";
-const THREAD_KEY: &str = "day-thread";
-const ARCHIVE_KEY: &str = "day-archive";
+pub const POST_KEY: &str = "day-post";
+pub const THREAD_KEY: &str = "day-thread";
+pub const ARCHIVE_KEY: &str = "day-archive";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum State {
@@ -95,10 +97,9 @@ impl Step {
     fn retryable(&self, now: Time) -> bool {
         !self.done()
             && !self.pending
-            && self
-                .failed
-                .as_ref()
-                .is_none_or(|(at, _)| now.seconds() - at.seconds() >= RETRY_SECONDS)
+            && self.failed.as_ref().is_none_or(|(at, why)| {
+                why == door_act::OPEN_INTERRUPTED || now.seconds() - at.seconds() >= RETRY_SECONDS
+            })
     }
 }
 
@@ -177,6 +178,7 @@ pub struct Listing {
     pub rows: Vec<Row>,
     pub done: Vec<String>,
     pub thread: Option<DoorRef>,
+    pub thread_gone: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -482,6 +484,7 @@ impl Todos {
             .collect();
         Listing {
             thread: self.days.get(&day).and_then(Day::thread),
+            thread_gone: self.days.get(&day).is_some_and(|day| day.thread.gone()),
             day,
             rows,
             done,
