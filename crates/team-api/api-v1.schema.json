@@ -1722,7 +1722,7 @@
         "ticket",
         "commits"
       ],
-      "description": "A builder's ticket landed: its number, its commits and a line."
+      "description": "A ticket landed, from a builder launched on that ticket: its number, its commits and a line."
     },
     "ReviewReady": {
       "type": "object",

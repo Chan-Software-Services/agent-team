@@ -152,6 +152,24 @@ launched T7-builder c0000001"
     T7 --report "$id"
 }
 
+@test "a whole-task builder's ticket-done is refused with nothing logged or launched, and its pr report is taken" {
+  local count
+  event launch "$(jq -cn --arg wt "$wt" '{role: "builder", session: "b0000005", worktree: $wt, toolkits: [], project: "proj",
+    branch: "feat/T7-toil", machine: "home-pc", brief: "brief", template: "builder-fix"}')"
+  pr_on_github "$sha"
+  teamd_reads_github
+  count=$(wc -l <"$TEAM_HOME/ledger.jsonl")
+  sends b0000005 ticket-done ticket=01 commits="[\"$sha\"]" "line=01 lands"
+  teamd_refused "go on with the next ticket"
+  assert_equal "$(logged_from $((count + 1)))" ""
+  assert_equal "$(bg_calls)" ""
+  sends b0000005 pr "url=$url"
+  assert_equal "$(logged_from $((count + 1)) | jq -r .event)" pr
+  run_bin -0 --separate-stderr team-next T7 --report "$id" --checks "$(checks)"
+  assert_equal "$(bg_calls | grep -c .)" 1
+  assert_equal "$(logged_from $((count + 1)) | jq -r 'select(.event == "launch") | .role')" reviewer
+}
+
 @test "a later phase's deliverer is deliver-p<n>, and --next is refused while a phase's deliverer is due" {
   ticket 02-second "Blocked by: 01" "Phase: 2"
   ticket 03-third "Blocked by: None" "Phase: 3"
