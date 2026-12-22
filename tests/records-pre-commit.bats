@@ -103,7 +103,8 @@ out of git; take each out, then commit again:
   record models.toml '"default" = { model = "opus" }'
   commit -1
   assert_contains "${stderr%%$'\n'*}" "refused: the staged models.toml does not read"
-  # A commit of named paths only (commit_records' --only, GIT_LITERAL_PATHSPECS) reads its own index.
+  # A commit of named paths only (commit_records' --only, GIT_LITERAL_PATHSPECS) reads its own
+  # index.
   record models.toml '"default" = { model = "opus", effort = "huge" }'
   run -1 --separate-stderr env GIT_LITERAL_PATHSPECS=1 git -C "${TEAM_HOME:?}" commit -q -m "chore: records" --only -- models.toml
   assert_equal "$stderr" "pre-commit: refused: the staged models.toml does not read, so every worker launch from it would be refused; fix each line team models --check names, then commit again:

@@ -1,7 +1,9 @@
 #!/usr/bin/env python3
-"""A task's tickets as one self-contained HTML page of their dependency graph, for team-tickets --html.
+"""A task's tickets as one self-contained HTML page of their dependency graph, for team-tickets
+--html.
 
-Usage: python3 -I ticket_graph.py --task T<n> --title <text> --as-of <text> --digest <hex> --out <file>
+Usage: python3 -I ticket_graph.py --task T<n> --title <text> --as-of <text> --digest <hex>
+       --out <file>
   (the ticket list on stdin exactly as team-tickets --json prints it; writes the page to <file> and
   prints its width and height in CSS pixels, "<W> <H>", on stdout)
 

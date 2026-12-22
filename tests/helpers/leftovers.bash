@@ -16,10 +16,10 @@ teardown_file() {
   untraced end_test_processes
 }
 
-# end_test_processes: end each process the file's tests left running (file_processes) and wait
-# until it is gone: a service (TEST_SERVICES) or the sleep of bats' own time limit
-# (countdown_sleep) by TERM at once, and KILL after 5 seconds; any other is given TESTS_LEFTOVER_SECONDS (default 10) to end by itself, after which it is named with its
-# test, killed, and the function fails.
+# end_test_processes: end each process the file's tests left running (file_processes) and wait until
+# it is gone: a service (TEST_SERVICES) or the sleep of bats' own time limit (countdown_sleep) by
+# TERM at once, and KILL after 5 seconds; any other is given TESTS_LEFTOVER_SECONDS (default 10) to
+# end by itself, after which it is named with its test, killed, and the function fails.
 end_test_processes() {
   local pid test args tick found failed=0 grace=$((10 * ${TESTS_LEFTOVER_SECONDS:-10}))
   for ((tick = 0; tick <= grace + 100; tick++)); do

@@ -2,11 +2,11 @@
 # team-resume: the machine taking the team over reads the lease, runs the doctor, waits for or
 # refuses another machine's fresh lease, pulls the team home and the code checkout, applies the
 # config, takes the lease, enables the heartbeat, makes each open task's worktrees here, writes the
-# report and starts the coordinator, then the assistant. Two machines: home-pc (this sandbox's HOME) opens T1 in a git
-# pool project, home, with a live builder and a pushed commit; laptop (make_machine) resumes, from
-# a code checkout of the test's own (code_checkout). The doctor is a stub (TEAM_DOCTOR) whose lines
-# a test sets; claude is a stub with a session list per machine, and each machine's coordinator
-# Discord access file names Daniel, so claude-assistant starts.
+# report and starts the coordinator, then the assistant. Two machines: home-pc (this sandbox's HOME)
+# opens T1 in a git pool project, home, with a live builder and a pushed commit; laptop
+# (make_machine) resumes, from a code checkout of the test's own (code_checkout). The doctor is a
+# stub (TEAM_DOCTOR) whose lines a test sets; claude is a stub with a session list per machine, and
+# each machine's coordinator Discord access file names Daniel, so claude-assistant starts.
 
 load helpers/common
 load helpers/treehouse

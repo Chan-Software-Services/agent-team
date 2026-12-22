@@ -7,9 +7,8 @@
 # Discord no longer archives a thread on its auto_archive_duration, which now says only how long a
 # quiet thread stays in the channel list, so the team archives its own threads once their work is
 # done, under one rule: a thread is archived only when the inbox teamd keeps (the list waiting.md
-# shows, its owed replies included) names nothing of it and its last message is at
-# least a day old. An archived thread stays readable and searchable, and a new message opens it
-# again. It provides:
+# shows, its owed replies included) names nothing of it and its last message is at least a day old.
+# An archived thread stays readable and searchable, and a new message opens it again. It provides:
 #   THREAD_QUIET_SECONDS    how old a thread's last message must be before it is archived: a day.
 #   THREAD_FENCE            what a machine that is fenced or lost the lease does not do here, for
 #                           lease_refusal: "archives no thread; the coordinator on the holder does."

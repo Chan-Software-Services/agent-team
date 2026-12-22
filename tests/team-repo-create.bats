@@ -1,11 +1,11 @@
 #!/usr/bin/env bats
 # team-repo-create: a new project's repository made on Daniel's word, read back from Discord with
 # the checks of team answer's reply, in the caller's own channels (#coordinator or a task's thread
-# for the coordinator, #assistant or a thread under it for the assistant) and naming the
-# repository, or the project for --setup-only; its set-up commit on dev, made
-# the default branch, cloned to the path given; the project's empty real-data markers committed to
-# the team home; and the projects.toml block printed. gh is a stub whose repositories are bare
-# repositories under $GITHUB, so every outward call is seen and none leaves the test.
+# for the coordinator, #assistant or a thread under it for the assistant) and naming the repository,
+# or the project for --setup-only; its set-up commit on dev, made the default branch, cloned to the
+# path given; the project's empty real-data markers committed to the team home; and the
+# projects.toml block printed. gh is a stub whose repositories are bare repositories under $GITHUB,
+# so every outward call is seen and none leaves the test.
 
 load helpers/common
 

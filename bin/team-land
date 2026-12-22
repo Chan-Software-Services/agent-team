@@ -142,8 +142,8 @@ base=$(team_project "$project" base)
 
 dir=$(team_mktemp -d)
 echo '[]' >"$dir/failed"
-# The PR's look log, beside the merge lock, bounded as the run starts: its last LOG_LINES lines kept,
-# and every look log untouched for LOG_DAYS removed; neither failing stops the landing.
+# The PR's look log, beside the merge lock, bounded as the run starts: its last LOG_LINES lines
+# kept, and every look log untouched for LOG_DAYS removed; neither failing stops the landing.
 LOG_LINES=1000
 LOG_DAYS=30
 land_logs=$HOME/.local/state/agent-team/merge/land
@@ -377,9 +377,9 @@ post() {
   return 1
 }
 
-# Wait on the checks of the trial commit <sha> with team-ci-wait, for what is left of the
-# deadline; sets ci_outcome, and keeps the failures of a failed end, or of a closed one that the queue
-# merged over a failed check, in $dir/failed.
+# Wait on the checks of the trial commit <sha> with team-ci-wait, for what is left of the deadline;
+# sets ci_outcome, and keeps the failures of a failed end, or of a closed one that the queue merged
+# over a failed check, in $dir/failed.
 ci_wait() {
   local left=$((DEADLINE_SECONDS - SECONDS)) out
   ((left > 0)) || left=0
@@ -391,7 +391,8 @@ ci_wait() {
     return 0
   fi
   if [[ $ci_outcome == failed || $ci_outcome == closed ]]; then
-    # closed carries failures only when the queue merged the PR with a failed check on its trial commit.
+    # closed carries failures only when the queue merged the PR with a failed check on its trial
+    # commit.
     jq -c '.failures | map({name, class, kind, link, step} + if .source then {source} else {} end)' <<<"$out" >"$dir/failed"
   fi
   note "the checks of the trial commit ${1:0:7}: $ci_outcome"
@@ -443,7 +444,8 @@ while :; do
       finish refused 1 "$url was merged at ${head:0:7}, not at the head ${land_head:0:7} this run lands: check it on GitHub"
     elif [[ $state == MERGED ]]; then
       note "$url merged as ${merge:0:7}"
-      # A job not completed when the wait ended may have finished and passed since: it is no failure.
+      # A job not completed when the wait ended may have finished and passed since: it is no
+      # failure.
       ledger_jq 'completed_failures' -c "$dir/failed" >"$dir/failed.completed" && mv "$dir/failed.completed" "$dir/failed"
       if [[ $(jq length "$dir/failed") != 0 ]]; then over_failure; fi
       finish merged 0 "" "$merge"

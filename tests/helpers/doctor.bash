@@ -1,12 +1,12 @@
 # A machine as team-doctor sees it, for the tests of the doctor and of what acts on its lines
 # (team-bootstrap): load it after helpers/common, and call doctor_machine after sandbox. run_bin
-# then runs a copy of bin/ in a code checkout of its own ($CODE_CHECKOUT), whose git config the
-# git hooks line reads, never this checkout's. Every
-# tool in bin/lib/tools.lock is then a version stub on PATH ($TOOL_STUBS) that answers its
-# version_cmd as the real tool does and hands every other call to the real command (or the
-# sandbox's logging stub), so the doctor's own git, jq and date keep working while a tool reads as
-# missing or old. A stubbed uname picks the OS: Linux with an Arch os-release file, or Darwin with
-# a fake Homebrew prefix. The stubs' own scripts may source this file too, for mark_installed.
+# then runs a copy of bin/ in a code checkout of its own ($CODE_CHECKOUT), whose git config the git
+# hooks line reads, never this checkout's. Every tool in bin/lib/tools.lock is then a version stub
+# on PATH ($TOOL_STUBS) that answers its version_cmd as the real tool does and hands every other
+# call to the real command (or the sandbox's logging stub), so the doctor's own git, jq and date
+# keep working while a tool reads as missing or old. A stubbed uname picks the OS: Linux with an
+# Arch os-release file, or Darwin with a fake Homebrew prefix. The stubs' own scripts may source
+# this file too, for mark_installed.
 # shellcheck shell=bash
 
 LOCK=$REPO_ROOT/bin/lib/tools.lock
@@ -59,11 +59,11 @@ declare -gA FORMAT=(
 
 # Set up the doctor's machine (team-doctor*.bats' every test starts here): home-pc holds the lease
 # with its heartbeat enabled, every tool answers nothing yet (tools_at gives them versions), the
-# team's Claude config and plugins are installed, so are the pinned MCP servers, every secret is
-# in place (access.json letting only Daniel's fixture id in #coordinator), the gate's opencode
-# wrapper is installed and config.yaml runs the gate on it, two projects are registered and
-# cloned as the bootstrap clones them,
-# ~/.config/agent-team/home names the team home, and its core.hooksPath the code's records-git;
+# team's Claude config and plugins are installed, so are the pinned MCP servers, every secret is in
+# place (access.json letting only Daniel's fixture id in #coordinator), the gate's opencode wrapper
+# is installed and config.yaml runs the gate on it, two projects are registered and cloned as the
+# bootstrap clones them, ~/.config/agent-team/home names the team home, and its core.hooksPath the
+# code's records-git;
 # the user manager delegates cpu and memory and the team's slice is installed (team-capacity);
 # /tmp is a memory file system a tenth full (tmp_reading); the Go build cache is the sandbox's
 # ~/.cache/go-build, absent until a test makes it (TEAM_GO_CACHE), never what the go stub says;
@@ -138,6 +138,10 @@ EOF
   export TOOL_STUBS=$BATS_TEST_TMPDIR/tools
   mkdir -p "$TOOL_STUBS/answers"
   export REAL_PATH=$PATH TOOL_ANSWERS=$TOOL_STUBS/answers PATH=$TOOL_STUBS:$PATH
+  # A test's own commit in the code checkout runs pre-commit, which runs comment-check width when
+  # the version it reads is the pinned one, as tools_at answers: width is answered too, so no commit
+  # meets the machine's own comment-check, or its absence.
+  answer "comment-check width --staged" ""
 
   # The gate's opencode wrapper, installed and named by config.yaml as the install step says.
   mkdir -p "$HOME/.no-mistakes/bin"
@@ -294,7 +298,8 @@ else
   echo "repo not initialized (run 'no-mistakes init' first)"
 fi
 EOF
-  # From the test's own code checkout when it has one, so the code's real claude/ files are not installed here.
+  # From the test's own code checkout when it has one, so the code's real claude/ files are not
+  # installed here.
   "${CODE_CHECKOUT:-$REPO_ROOT}/bin/team-config" apply >/dev/null
   # /tmp, under the sandbox's system root: a tmpfs, a tenth full.
   mkdir -p "$TEAM_SYSTEM_ROOT/tmp"
@@ -412,11 +417,11 @@ printf 'HTTP/2 200\r\ndate: %s\r\nserver: github.com\r\n\r\n' \
 EOF
 }
 
-# The version stub for <command>, made once: it answers an argument list it has an answer for
-# (an <args>.sh answer is a script, sourced), exits 127 as a missing command for one marked
-# missing, and runs the real command otherwise, after $TOOL_ANSWERS/<command>.wrap.sh when there
-# is one (helpers/bootstrap.bash's wrappers), which may handle the call itself. Every version stub is
-# one shared script (helpers/common's shared), named as its command.
+# The version stub for <command>, made once: it answers an argument list it has an answer for (an
+# <args>.sh answer is a script, sourced), exits 127 as a missing command for one marked missing, and
+# runs the real command otherwise, after $TOOL_ANSWERS/<command>.wrap.sh when there is one
+# (helpers/bootstrap.bash's wrappers), which may handle the call itself. Every version stub is one
+# shared script (helpers/common's shared), named as its command.
 tool_stub() {
   [[ ! -e $TOOL_STUBS/$1 ]] || return 0
   [[ -d $TOOL_ANSWERS/$1 ]] || mkdir -p "$TOOL_ANSWERS/$1"
@@ -552,9 +557,9 @@ secret_ids() {
   jq -r '.secrets[] | select(.enabled != false) | .id' "$BATS_TEST_DIRNAME/fixtures/secrets.json"
 }
 
-# This machine's zone, as the zone line reads it: the stubbed timedatectl answers <zone> to
-# show -p Timezone --value (and what stub_reply set to any other question, "no" as doctor_machine stubs it), and
-# /etc/localtime under TEAM_SYSTEM_ROOT is a link into a zoneinfo/ directory at <zone>, as macOS
+# This machine's zone, as the zone line reads it: the stubbed timedatectl answers <zone> to show -p
+# Timezone --value (and what stub_reply set to any other question, "no" as doctor_machine stubs it),
+# and /etc/localtime under TEAM_SYSTEM_ROOT is a link into a zoneinfo/ directory at <zone>, as macOS
 # keeps it: machine_zone <zone>
 machine_zone() {
   printf '%s\n' "$1" >"$STUB_FIXTURES/timezone"

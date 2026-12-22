@@ -2,13 +2,12 @@
 # team-timers' tmp step: on the holder after the github step and before the disk step, the real
 # team-janitor tmp, whose sweep and warning run against the two roots under the sandbox's
 # TEAM_SYSTEM_ROOT ($TMP_ROOT and $VAR_ROOT), never the machine's /tmp, with the /tmp root's file
-# system the reading TEAM_TMP_DF names (10% of 16 GiB unless a test writes another). The
-# heartbeat suite's setup: home-pc holds the lease on a bare origin, the stub claude lists the
-# coordinator and the assistant, a usage read of the model windows was just taken
-# (usage_read_now), so the quota step starts no Claude Code and logs nothing, the service managers
-# are fakes, GitHub is tests/helpers/github-api.bash's heartbeat stub (an idle hour), and
-# the scripts' own reads of Discord are the inbox helper's fake. There is no stack.json: the step
-# has no setting.
+# system the reading TEAM_TMP_DF names (10% of 16 GiB unless a test writes another). The heartbeat
+# suite's setup: home-pc holds the lease on a bare origin, the stub claude lists the coordinator and
+# the assistant, a usage read of the model windows was just taken (usage_read_now), so the quota
+# step starts no Claude Code and logs nothing, the service managers are fakes, GitHub is
+# tests/helpers/github-api.bash's heartbeat stub (an idle hour), and the scripts' own reads of
+# Discord are the inbox helper's fake. There is no stack.json: the step has no setting.
 
 load helpers/common
 load helpers/inbox
@@ -170,8 +169,9 @@ removed $VAR_ROOT/git-template-4 (0 MB, untouched 2 h; no-mistakes)"
 echo "$$" >"$BATS_TEST_TMPDIR/janitor.pid"
 exec sleep 3000
 EOF
-  # The step is stopped when the run returns: a janitor not stopped would hold the run, and the test, for
-  # 3,000 s, past any test limit, so no stopwatch judges it and a loaded machine fails nothing.
+  # The step is stopped when the run returns: a janitor not stopped would hold the run, and the
+  # test, for 3,000 s, past any test limit, so no stopwatch judges it and a loaded machine fails
+  # nothing.
   TEAM_TIMERS_TMP_SECONDS=1 TEAM_TIMERS_KILL_SECONDS=1 run_bin -1 team-timers run
   [[ -s $BATS_TEST_TMPDIR/janitor.pid ]]
   if kill -0 "$(cat "$BATS_TEST_TMPDIR/janitor.pid")" 2>/dev/null; then false; fi

@@ -350,7 +350,8 @@ docker_stub_team_labels() {
     | with_entries(.key |= "io.github.chanjdaniel.team." + . | .value |= ($ENV[.] // ""))'
 }
 
-# Replace the state file <file> with jq's <filter> of it: docker_stub_update <file> <filter> [jq options...]
+# Replace the state file <file> with jq's <filter> of it: docker_stub_update <file> <filter> [jq
+# options...]
 docker_stub_update() {
   local file=$DOCKER_STATE/$1.json filter=$2
   shift 2
@@ -471,8 +472,9 @@ docker_stub_compose_port() {
   echo "$published"
 }
 
-# compose -p <project> logs --no-color --timestamps <service>: $DOCKER_STATE/logs/<project>-<service>.log
-# when a test wrote one, else one line; a service with no container is refused as Compose does.
+# compose -p <project> logs --no-color --timestamps <service>:
+# $DOCKER_STATE/logs/<project>-<service>.log when a test wrote one, else one line; a service with no
+# container is refused as Compose does.
 docker_stub_compose_logs() {
   if [[ $# -ne 3 ]] || ! docker_stub_options 2 "$1" "$2" --no-color --timestamps; then docker_stub_unplanned; fi
   local project service=$3

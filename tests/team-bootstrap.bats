@@ -1,5 +1,7 @@
 #!/usr/bin/env bats
-# shellcheck disable=SC2153 # TOOL_STUBS, CONVENTIONER and the other globals are helpers/doctor.bash's
+# shellcheck disable=SC2153 # TOOL_STUBS, CONVENTIONER and the other globals are
+# helpers/doctor.bash's
+#
 # team-bootstrap: a fresh machine set up stage by stage, on the machine tests/helpers/bootstrap.bash
 # builds. This file: whole runs, --dry-run, --stage and the usage;
 # team-bootstrap-*.bats hold the rest.
@@ -155,7 +157,8 @@ trust site"
   calls=$(install_calls)
   run_bin -1 team-bootstrap
   assert_equal "$(install_calls)" "$calls"
-  # Every stage is done, but for the preflight's OS line and the team home's fetch, which runs each time.
+  # Every stage is done, but for the preflight's OS line and the team home's fetch, which runs each
+  # time.
   assert_equal "$(grep -v '^check: ' <<<"$output" | grep -v ': done')" "preflight: macOS
 machine: running: git -C $TEAM_HOME fetch origin"
   assert_equal "$(stage_lines check | grep -c '^Daniel')" 7

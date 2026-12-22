@@ -60,8 +60,8 @@
 #   7. config       team-config apply: the team's Claude config and each project's auto memory.
 #   8. lease        team lease take; with --steal, team lease take --steal on a lease another
 #                   machine holds, which asks for the holder's name typed on this terminal.
-#   9. heartbeat    team-timers enable; with --unless-stopped, enable --keep-disabled, so a heartbeat
-#                   disabled since the run that started this resume stays disabled.
+#   9. heartbeat    team-timers enable; with --unless-stopped, enable --keep-disabled, so a
+#                   heartbeat disabled since the run that started this resume stays disabled.
 #  10. worktrees    team-open --task T<n> --resume <project> for each open worktree of each open
 #                   task, its task worktrees first, then each ticket worktree with --ticket NN
 #                   (made from wip/<project>/T<n>--NN, team-open's header says how), one line
@@ -92,8 +92,8 @@
 #                   -2, -3 ... after it should a report of that second exist), one per run, so a
 #                   run never overwrites an earlier one: {machine, epoch, stolen_from,
 #                   written_at, tasks}, each task {task, here, stowed, crashed, unstowed,
-#                   worktrees, failures}: here true for a same-machine resume (crashed null and stowed's
-#                   machine this one), stowed the task's latest stowed event ({ts, machine,
+#                   worktrees, failures}: here true for a same-machine resume (crashed null and
+#                   stowed's machine this one), stowed the task's latest stowed event ({ts, machine,
 #                   roles, sessions, note}, roles its unfinished work, sessions the sessions the
 #                   handoff stopped) or null,
 #                   crashed null or {machine, checkpoint, roles}: the machine it crashed on, the

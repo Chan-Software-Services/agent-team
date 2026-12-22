@@ -1,9 +1,9 @@
 # interview channel
-#               Fails unless the interview channel (the interview line of bin/lib/discord-channels) is set,
-#               has no group in the Discord plugin's access.json (so the plugin delivers none of
-#               its threads' messages to the coordinator), is a text channel, and lets the bot see
-#               it, read its history, open public threads, post in them and attach images: the
-#               bot's roles and the channel's overwrites, read with the bot token through the
+#               Fails unless the interview channel (the interview line of bin/lib/discord-channels)
+#               is set, has no group in the Discord plugin's access.json (so the plugin delivers
+#               none of its threads' messages to the coordinator), is a text channel, and lets the
+#               bot see it, read its history, open public threads, post in them and attach images:
+#               the bot's roles and the channel's overwrites, read with the bot token through the
 #               Discord API (bin/lib/channel-access.sh). Warns when Discord does not answer.
 # shellcheck shell=bash
 # shellcheck source=bin/lib/channel-access.sh

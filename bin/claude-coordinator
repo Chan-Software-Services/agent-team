@@ -14,8 +14,9 @@
 #
 # The manual, roles/coordinator.md, is appended to the system prompt, and the coordinator's own
 # skills (architecture-review, design-pause, handoff, level, recover-worker, resume, retro,
-# status-report, stow, ui-intake) load from plugins/coordinator-skills; no worker loads either. Its settings are coordinator.settings.json with @TEAM_CODE@ (in its hook
-# commands) naming this checkout, written to ~/.local/state/agent-team/coordinator.settings.json;
+# status-report, stow, ui-intake) load from plugins/coordinator-skills; no worker loads either. Its
+# settings are coordinator.settings.json with @TEAM_CODE@ (in its hook commands) naming this
+# checkout, written to ~/.local/state/agent-team/coordinator.settings.json;
 # the manual, the skills, the settings and the hooks all come from this script's checkout.
 # Its session runs on the worker login when bin/lib/worker-login names one, by its settings' env
 # (launch_settings in bin/lib/launch.sh), and the launch refuses (exit 1) while that login is not
@@ -61,8 +62,8 @@
 # claude.ai (syncClaudeAiSkills) and the ones bundled with Claude Code (disableBundledSkills) and
 # keep the Discord plugin's two for Daniel to type, and the launch turns off every personal skill
 # in ${CLAUDE_CONFIG_DIR:-~/.claude}/skills but one with the name of a skill of its own or of the
-# code's claude/skills
-# (launch_skills_off in bin/lib/launch.sh), so one Daniel adds later is off at the next launch.
+# code's claude/skills (launch_skills_off in bin/lib/launch.sh), so one Daniel adds later is off at
+# the next launch.
 #
 # Only on the lease holder: it refuses (exit 1) unless `team lease check` confirms against origin
 # that this machine holds the lease, naming the holder, or, while the lease is unconfirmed (GitHub

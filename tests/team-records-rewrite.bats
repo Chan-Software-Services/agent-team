@@ -103,7 +103,8 @@ failures: 0"
   [[ $output != *"--force-with-lease"* ]]
   assert_equal "$(cat "$work/summary.txt")" "$output"
 
-  # The rewritten dev: only the records, the S02 story naming the fixture alone, the message scrubbed.
+  # The rewritten dev: only the records, the S02 story naming the fixture alone, the message
+  # scrubbed.
   local rw=$work/rewrite.git
   assert_equal "$(git -C "${rw:?}" for-each-ref --format='%(refname)')" "refs/heads/dev
 refs/heads/lease"

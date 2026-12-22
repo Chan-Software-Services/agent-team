@@ -9,7 +9,8 @@ load helpers/common
 setup() {
   sandbox
   make_team_home >/dev/null
-  # The code checkout is the test's own, so what the real one ships under claude/ never joins a test.
+  # The code checkout is the test's own, so what the real one ships under claude/ never joins a
+  # test.
   code_checkout
   shared=$TEAM_HOME/machine/claude
   mkdir -p "$shared/skills/tdd" "$shared/skills/wizard/references"
@@ -141,7 +142,8 @@ plugin ponder@claude-plugins-official not in plugins.txt"
   plugins_installed discord@claude-plugins-official mongodb-atlas@claude-plugins-official cc-plugin-easel@builtin
   run_bin -1 team-config diff
   assert_equal "$output" "plugin cc-plugin-easel@builtin is built in: remove it from plugins.txt"
-  # A capture that rewrites plugins.txt for another plugin keeps the listed line: it removes nothing.
+  # A capture that rewrites plugins.txt for another plugin keeps the listed line: it removes
+  # nothing.
   plugins_installed discord@claude-plugins-official mongodb-atlas@claude-plugins-official \
     ponder@claude-plugins-official cc-plugin-easel@builtin
   run_bin -0 team-config capture

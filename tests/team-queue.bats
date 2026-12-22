@@ -67,7 +67,8 @@ verbs_opened() {
   teamd_test_stop
 }
 
-# A merged of <task>, with phases_left <json> when given, at <ts>: merged <task> [<phases_left> [<ts>]]
+# A merged of <task>, with phases_left <json> when given, at <ts>: merged <task> [<phases_left>
+# [<ts>]]
 merged() {
   verbs_event "$1" merged "{url: \"https://github.com/owner/proj/pull/1\"}$([[ -z ${2:-} ]] || echo " + {phases_left: $2}")" "${3:-}"
 }

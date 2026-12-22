@@ -34,8 +34,9 @@
 # status shows the latest night, or says that none is recorded; --json prints its record, or null.
 #
 # The record is ~/.local/state/agent-team/nightly-suite/<night>.json, the night being the date in
-# Daniel's zone when the run starts (the one day key that follows it, sops/zone.md), with the run's output in <night>.log beside it. A run replaces an
-# earlier one of the same night, and removes the records and logs older than 14 nights. Its fields:
+# Daniel's zone when the run starts (the one day key that follows it, sops/zone.md), with the run's
+# output in <night>.log beside it. A run replaces an earlier one of the same night, and removes the
+# records and logs older than 14 nights. Its fields:
 #   schema        "nightly-suite/1"
 #   night         YYYY-MM-DD
 #   head          the commit's full sha
@@ -145,7 +146,8 @@ refuse_second() {
   exit 75
 }
 
-# Write the run's record, replaced whole: write_record [<outcome> <reason> <failed files, a line each>]
+# Write the run's record, replaced whole: write_record [<outcome> <reason> <failed files, a line
+# each>]
 write_record() {
   local tmp
   tmp=$(team_mktemp "$NIGHTS/.record.XXXXXX")

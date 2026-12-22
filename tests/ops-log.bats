@@ -144,7 +144,8 @@ READ_INPUT='{"database":"conventioner","collection":"markets","filter":{"phase":
   [[ ! -e $log ]]
   run_bin -0 hooks/ops-log --help
   assert_contains "$output" "Checks: arguments, input, log"
-  assert_contains "$output" "ops-log checks: arguments, input, log; refused at log:unwritten."
+  assert_contains "$output" "ops-log checks: arguments, input, log; refused
+at log:unwritten."
 }
 
 @test "a logged call passes in silence, and writes its checks to the report only when one is named" {

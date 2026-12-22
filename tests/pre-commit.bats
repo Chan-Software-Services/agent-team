@@ -7,7 +7,8 @@
 # tests/bare-negations, tests/bounded-waits or tests/test-executables --staged refuses (the doc's
 # rules are team check's own, so a stub team stands for it but in one test), and a commit that
 # stages Rust or the comment checker's settings, where comment-check check and cargo fmt --all
-# --check are on PATH and fail.
+# --check are on PATH and fail. And they refuse what comment-check width --staged refuses, by a
+# comment-check of the version tools.lock pins, which a stub stands for in every test.
 # tests/pre-push.bats covers the commits that skip these hooks.
 
 # shellcheck disable=SC2030,SC2031 # each test is a subshell of its own, so what one sets is its own
@@ -15,6 +16,7 @@ load helpers/common
 
 setup() {
   sandbox
+  comment_check_stub
   repo=$(make_repo home dev)
   git -C "${repo:?}" config core.hooksPath "$REPO_ROOT/bin/hooks/git"
 }
@@ -662,12 +664,85 @@ EOF
   assert_contains "$stderr" "pre-merge-commit: $DOC_REFUSAL"
 }
 
+WIDTH_REFUSAL="refused: a comment line is over 100 characters or cut short mid-sentence; \
+comment-check width --fix <file> rewraps it"
+NO_WIDTH="skipped comment-check width, which holds the width of bin/ and tests/ comment lines:"
+
+@test "a commit the comment checker's width refuses is refused by its findings, staging no test" {
+  git -C "${repo:?}" checkout -q -b feat/T1-thing
+  stage bin/team-open
+  local found="bin/team-open:3: 120 characters, over the 100 a comment line may hold; comment-check \
+width --fix bin/team-open rewraps it"
+  width_reply "$found
+bin/team-open:9: cut short mid-sentence; rewrap it by hand" 1
+  commit -1
+  assert_equal "$stderr" "pre-commit: $WIDTH_REFUSAL:
+  $found
+  bin/team-open:9: cut short mid-sentence; rewrap it by hand"
+  assert_equal "$(stub_calls comment-check)" '["--version"]
+["width","--staged"]'
+  width_reply "" 0
+  commit -0
+  assert_equal "$stderr" ""
+}
+
+@test "a refused width and a refused test are both told, and a merge commit meets the width too" {
+  git -C "${repo:?}" checkout -q -b feat/T1-thing
+  stage_text tests/a.bash <<'EOF'
+git -C "$dir" status
+EOF
+  width_reply "tests/a.bash:1: a finding" 1
+  commit -1
+  assert_contains "$stderr" "pre-commit: $WIDTH_REFUSAL:
+  tests/a.bash:1: a finding"
+  assert_contains "$stderr" "pre-commit: $UNGUARDED
+  tests/a.bash:1: git -C \"\$dir\" status"
+  git -C "${repo:?}" reset -q
+  git -C "${repo:?}" checkout -q -b side dev
+  stage bin/team-close
+  git -C "${repo:?}" commit -q --no-verify -m "chore: side"
+  git -C "${repo:?}" checkout -q feat/T1-thing
+  run -1 --separate-stderr git -C "${repo:?}" merge -q --no-ff --no-edit side
+  assert_contains "$stderr" "pre-merge-commit: $WIDTH_REFUSAL"
+}
+
+@test "a comment checker that stops before judging the staged files refuses the commit, and says so" {
+  git -C "${repo:?}" checkout -q -b feat/T1-thing
+  stage bin/team-open
+  width_reply "" 2
+  commit -1
+  assert_equal "$stderr" "pre-commit: refused: comment-check width stopped with status 2 before \
+judging the staged files"
+}
+
+@test "with no comment-check of the pinned version on PATH, the width is skipped with a line on stderr and the commit goes through" {
+  git -C "${repo:?}" checkout -q -b feat/T1-thing
+  local pinned
+  pinned=$(comment_check_pin)
+  comment_check_stub 0.1.0
+  width_reply "a finding" 1
+  stage bin/team-open
+  commit -0
+  assert_equal "$stderr" "pre-commit: $NO_WIDTH comment-check 0.1.0, not the pinned $pinned; \
+team-doctor names the install"
+  assert_equal "$(stub_calls comment-check)" '["--version"]'
+  without_command comment-check
+  stage bin/team-open
+  commit -0
+  assert_equal "$stderr" "pre-commit: $NO_WIDTH no comment-check on PATH, not the pinned $pinned; \
+team-doctor names the install"
+}
+
 # The Rust tree's two checks: comment-check check and cargo fmt --all --check, each a stub that logs
 # its call and answers as stub_reply says, unless a test installs the real ones.
 rust_stubs() {
-  stub_command comment-check cargo
-  stub_reply comment-check "" 0
+  stub_command cargo
   stub_reply cargo "" 0
+}
+
+# The comment checker's calls but the two the width's run makes on every commit.
+check_calls() {
+  stub_calls comment-check | grep -vxF -e '["--version"]' -e '["width","--staged"]' || true
 }
 
 RUST_REFUSAL="refused: comment-check check fails:"
@@ -678,7 +753,7 @@ RUST_REFUSAL="refused: comment-check check fails:"
   stage crates/a/src/lib.rs
   commit -0
   assert_equal "$stderr" ""
-  assert_equal "$(stub_calls comment-check)" '["check"]'
+  assert_equal "$(check_calls)" '["check"]'
   assert_equal "$(stub_calls cargo)" '["fmt","--all","--check"]'
 }
 
@@ -711,13 +786,13 @@ RUST_REFUSAL="refused: comment-check check fails:"
   stage bin/team-open docs/other.md crates/a/Cargo.toml src/rust.txt "a dir/lib.rs.md"
   commit -0
   assert_equal "$stderr" ""
-  assert_equal "$(stub_calls comment-check)$(stub_calls cargo)" ""
+  assert_equal "$(check_calls)$(stub_calls cargo)" ""
   stage comment-check.toml
   commit -0
-  assert_equal "$(stub_calls comment-check)" '["check"]'
+  assert_equal "$(check_calls)" '["check"]'
   stage comment-check-baseline.json
   commit -0
-  assert_equal "$(stub_calls comment-check | wc -l)" 2
+  assert_equal "$(check_calls | wc -l)" 2
   stage "a dir/lib.rs"
   commit -0
   assert_equal "$(stub_calls cargo | wc -l)" 3
@@ -733,7 +808,8 @@ RUST_REFUSAL="refused: comment-check check fails:"
   without_command comment-check
   stage crates/a/src/lib.rs
   commit -0
-  assert_equal "$stderr" "pre-commit: skipped comment-check check, which CI's rust job runs: no comment-check on PATH"
+  assert_equal "$stderr" "pre-commit: $NO_WIDTH no comment-check on PATH, not the pinned $(comment_check_pin); team-doctor names the install
+pre-commit: skipped comment-check check, which CI's rust job runs: no comment-check on PATH"
   assert_equal "$(stub_calls cargo)" '["fmt","--all","--check"]'
   stub_reply cargo "" 0
   without_command cargo
@@ -754,6 +830,6 @@ RUST_REFUSAL="refused: comment-check check fails:"
   git -C "${repo:?}" add -A -- bulk a.rs
   commit -0
   assert_equal "$stderr" ""
-  assert_equal "$(stub_calls comment-check)" '["check"]'
+  assert_equal "$(check_calls)" '["check"]'
   assert_equal "$(stub_calls cargo)" '["fmt","--all","--check"]'
 }

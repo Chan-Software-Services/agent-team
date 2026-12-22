@@ -4,28 +4,49 @@
 #
 # Before anything else, a working directory that no longer exists (a folder deleted under the
 # caller's shell) is left for HOME, saying so on stderr, since Claude Code, Node and others fail
-# without one. It then applies bin/lib/platform.sh (Bash 5 or later; on macOS, Homebrew's GNU tools first on
-# PATH), and after --help puts the tool directories of bin/lib/tools.lock on PATH (team_tool_path),
-# exported, so every script and every session it starts runs with that one PATH. It sets
-# TEAM_HOME (unless already set, the first line of ~/.config/agent-team/home under
-# HOME) and TEAM_HOME_FROM, answers --help with the calling script's header (then runs
-# the script's help_more, if it defined one before sourcing), and provides die, usage_error, team_project, daniel_zone, daniel_zone_strict, daniel_clock, ledger_jq, rust_core_steps, json_vars, email_kind, refused_emails, ledger_append, teamd_run, ledger_push, records_push,
-# task_events, task_event_array, known_task_events, open_task_events, task_status, task_worktrees, plan_task_dir, plan_files, script_place_refusal, local_path,
-# archive_left_out, rsync_rule, archive_task_dir, machine_name, os_release, team_os, host_headless, claude_cache_dir, tool_dirs,
-# team_tool_path, fence_reason, offline_since, offline_hold, lease_refusal, worker_refusal, assistant_refusal, capture_refusal, toolkit_refusal, task_own_dirs, path_under, lease_reason, lease_gate, worktree_git_dir, wt_run, wt_git, proof_wanted, proof_check, worktree_git_mismatch, worktree_git_refusal, worktree_changes, memory_setting, same_path, bounded, detached, docker_bounded, docker_silence, trust_probe,
-# pool_name, pool_status, pool_entry, pool_slot, pool_slots, pool_trusted, pool_add_worktree, slot_changes, secret_paths, snapshot_left_out, inert_config, worktree_tree, snapshot_message, is_snapshot, wip_origin, borrow_objects,
-# only_records, records_list, records_pathspecs, origin_git, origin_reason, commit_records, records_pushed, records_push_locked, fast_forward, follow_base, render_template,
-# own_project, own_projects, own_bar, advisory_checks, review_app, review_app_repos, review_app_repo_lines, base64url, review_app_jwt, review_app_api, default_events_json, registered_pr, canonical_url, canonical_repo, origin_repo, moved_origin, pool_move_fix, team_home_url, attribution_lines, strip_attribution, live_sessions, session_context, machine_level, image_magic, image_type, discord_token, discord_api,
-# discord_link, daniel_message, assistant_place, interview_thread_task, topic_place, answer_message, github, base_rules, base_merge, host_merge, clean_base_merges, queue_commit_problems, queue_commit_proof, dequeue_pr, without_merge_lock, fetch_locked, merge_lock_held, merge_locks_held, pr_task, review_refusal, pr_part, pr_file_reasons, tickets_digest, ticket_graph_dir, task_state_json, pr_merge_authority, loose_objects, pack_size, story_file and findings_file, and sets IMAGE_TYPE,
-# DATA_EMAIL, DATA_FILE_TYPE, DATA_PROVIDER, PACK_LOOSE, COORDINATOR_CHANNEL, INTERVIEW_CHANNEL, TOPIC_CHANNEL, ASSISTANT_CHANNEL, OPS_REQUEST_MAX_AGE,
-# TOPIC_REQUEST_MAX_AGE, TOPIC_MAX_OPEN, and
-# LEDGER_TASKS, LEDGER_KINDS and LEDGER_PUSH_DUE for ledger_push, and TEAMD_OUT for teamd_run.
-# It sources bin/lib/github-login.sh, whose header lists what it provides: the GitHub logins' functions and arrays,
-# and bin/lib/temp-files.sh, whose header lists its own: team_mktemp, team_tmp_add, team_tmp_keep, team_tmp_rm, team_tmp_clean, team_exit_trap and team_exit_action;
-# and bin/lib/teamd.sh, whose header lists its own: teamd_path, team_cli_path, door_discord_path, teamd_build, teamd_stale,
-# teamd_current, teamd_sources_changed, teamd_prebuild and teamd_move, and TEAM_CODE, the code checkout, and TEAM_SNAPSHOT;
-# and, in a guard hook, bin/lib/guard.sh, whose header lists its own: guard_check, guard_undecided, guard_at, guard_failed and guard_outcome;
-# and, in a write-confined session's ledger_append, bin/lib/ledger-relay.sh, whose header lists its own.
+# without one. It then applies bin/lib/platform.sh (Bash 5 or later; on macOS, Homebrew's GNU tools
+# first on PATH), and after --help puts the tool directories of bin/lib/tools.lock on PATH
+# (team_tool_path), exported, so every script and every session it starts runs with that one PATH.
+# It sets TEAM_HOME (unless already set, the first line of ~/.config/agent-team/home under HOME) and
+# TEAM_HOME_FROM, answers --help with the calling script's header (then runs the script's help_more,
+# if it defined one before sourcing), and provides die, usage_error, team_project, daniel_zone,
+# daniel_zone_strict, daniel_clock, ledger_jq, rust_core_steps, json_vars, email_kind,
+# refused_emails, ledger_append, teamd_run, ledger_push, records_push, task_events,
+# task_event_array, known_task_events, open_task_events, task_status, task_worktrees, plan_task_dir,
+# plan_files, script_place_refusal, local_path, archive_left_out, rsync_rule, archive_task_dir,
+# machine_name, os_release, team_os, host_headless, claude_cache_dir, tool_dirs, team_tool_path,
+# fence_reason, offline_since, offline_hold, lease_refusal, worker_refusal, assistant_refusal,
+# capture_refusal, toolkit_refusal, task_own_dirs, path_under, lease_reason, lease_gate,
+# worktree_git_dir, wt_run, wt_git, proof_wanted, proof_check, worktree_git_mismatch,
+# worktree_git_refusal, worktree_changes, memory_setting, same_path, bounded, detached,
+# docker_bounded, docker_silence, trust_probe, pool_name, pool_status, pool_entry, pool_slot,
+# pool_slots, pool_trusted, pool_add_worktree, slot_changes, secret_paths, snapshot_left_out,
+# inert_config, worktree_tree, snapshot_message, is_snapshot, wip_origin, borrow_objects,
+# only_records, records_list, records_pathspecs, origin_git, origin_reason, commit_records,
+# records_pushed, records_push_locked, fast_forward, follow_base, render_template, own_project,
+# own_projects, own_bar, advisory_checks, review_app, review_app_repos, review_app_repo_lines,
+# base64url, review_app_jwt, review_app_api, default_events_json, registered_pr, canonical_url,
+# canonical_repo, origin_repo, moved_origin, pool_move_fix, team_home_url, attribution_lines,
+# strip_attribution, live_sessions, session_context, machine_level, image_magic, image_type,
+# discord_token, discord_api, discord_link, daniel_message, assistant_place, interview_thread_task,
+# topic_place, answer_message, github, base_rules, base_merge, host_merge, clean_base_merges,
+# queue_commit_problems, queue_commit_proof, dequeue_pr, without_merge_lock, fetch_locked,
+# merge_lock_held, merge_locks_held, pr_task, review_refusal, pr_part, pr_file_reasons,
+# tickets_digest, ticket_graph_dir, task_state_json, pr_merge_authority, loose_objects, pack_size,
+# story_file and findings_file, and sets IMAGE_TYPE, DATA_EMAIL, DATA_FILE_TYPE, DATA_PROVIDER,
+# PACK_LOOSE, COORDINATOR_CHANNEL, INTERVIEW_CHANNEL, TOPIC_CHANNEL, ASSISTANT_CHANNEL,
+# OPS_REQUEST_MAX_AGE, TOPIC_REQUEST_MAX_AGE, TOPIC_MAX_OPEN, and LEDGER_TASKS, LEDGER_KINDS and
+# LEDGER_PUSH_DUE for ledger_push, and TEAMD_OUT for teamd_run.
+# It sources bin/lib/github-login.sh, whose header lists what it provides: the GitHub logins'
+# functions and arrays, and bin/lib/temp-files.sh, whose header lists its own: team_mktemp,
+# team_tmp_add, team_tmp_keep, team_tmp_rm, team_tmp_clean, team_exit_trap and team_exit_action;
+# and bin/lib/teamd.sh, whose header lists its own: teamd_path, team_cli_path, door_discord_path,
+# teamd_build, teamd_stale, teamd_current, teamd_sources_changed, teamd_prebuild and teamd_move, and
+# TEAM_CODE, the code checkout, and TEAM_SNAPSHOT;
+# and, in a guard hook, bin/lib/guard.sh, whose header lists its own: guard_check, guard_undecided,
+# guard_at, guard_failed and guard_outcome;
+# and, in a write-confined session's ledger_append, bin/lib/ledger-relay.sh, whose header lists its
+# own.
 # Exit codes: 0 done, 1 refused or a check failed, 2 usage error, 75 try again later; a guard hook
 # that sets team_guard (below) exits 2 for every exit of its but 0.
 # shellcheck shell=bash
@@ -77,7 +98,8 @@ elif [[ -z ${TEAM_HOME:-} ]]; then
 fi
 # This library's directory, which holds the ledger contract: code, never the team home's data.
 TEAM_LIB=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
-# The GitHub logins, the worker login's and the owner's: where each lives and how a script runs gh on it.
+# The GitHub logins, the worker login's and the owner's: where each lives and how a script runs gh
+# on it.
 # shellcheck source=bin/lib/github-login.sh
 source "$TEAM_LIB/github-login.sh"
 # Temporary files that go however the script ends, and the script's own exit action beside them.
@@ -156,11 +178,10 @@ rust_core_steps() {
 # Read several values of one JSON document on stdin into shell variables, in one jq run: each
 # <name> is set to its <filter>'s first output as text (a string as it is, null or no output
 # empty, anything else compact JSON), with its trailing newlines stripped, as $(jq -r <filter>)
-# strips them; the options after -- go to jq (-s, --arg, -L), and with
-# --ledger it runs as ledger_jq, with the ledger's definitions and $contract. When jq fails (input
-# that is not JSON), it fails with jq's status and sets nothing; with no document on stdin, it
-# fails with 1 and sets nothing. The caller's local variables are
-# set, so long as none is named _jv_*:
+# strips them; the options after -- go to jq (-s, --arg, -L), and with --ledger it runs as
+# ledger_jq, with the ledger's definitions and $contract. When jq fails (input that is not JSON), it
+# fails with jq's status and sets nothing; with no document on stdin, it fails with 1 and sets
+# nothing. The caller's local variables are set, so long as none is named _jv_*:
 # json_vars [--ledger] <name>=<filter>... [-- <jq option>...] <<<"$json"
 json_vars() {
   local _jv_filter='' _jv_out _jv_i _jv_run=jq
@@ -250,20 +271,21 @@ LEDGER_TASKS=() LEDGER_KINDS=() LEDGER_PUSH_DUE=''
 # bin/lib/teamd.sh), which takes an exclusive lock beside the ledger, ledger.jsonl.lock, the one
 # bash's flock and team-current take, so two scripts never interleave a line. The append is the
 # running teamd serve's, which teamd ledger append asks (crates/teamd/src/client.rs), and an append
-# while it is down dies with "teamd is not running for <home>: ...". The event must meet
-# the ledger contract (team-model's table, generated as bin/lib/ledger-contract.json), the calling
-# script must be its kind's writer, and it may not hold v or prev, which teamd writes: it appends
-# the event's compact line, its keys in the order given, with "v" (the version team-model's
-# rename.rs names, 2) and "prev" (the hash chain) after them. No string in it may hold what the
-# records hook refuses (an address at a public provider), since the ledger is append-only and
-# that line would fail every later commit of it: an event that holds an address is first refused
-# here when it holds no object or more than one, then checked against the contract by teamd ledger
-# check, then for the address, so the refusals come in the order they always did. These checks read
-# the event alone, before the lock.
+# while it is down dies with "teamd is not running for <home>: ...". The event must meet the ledger
+# contract (team-model's table, generated as bin/lib/ledger-contract.json), the calling script must
+# be its kind's writer, and it may not hold v or prev, which teamd writes: it appends the event's
+# compact line, its keys in the order given, with "v" (the version team-model's rename.rs names, 2)
+# and "prev" (the hash chain) after them. No string in it may hold what the records hook refuses (an
+# address at a public provider), since the ledger is append-only and that line would fail every
+# later commit of it: an event that holds an address is first refused here when it holds no object
+# or more than one, then checked against the contract by teamd ledger check, then for the address,
+# so the refusals come in the order they always did. These checks read the event alone, before the
+# lock.
 # Under the lock, the event of a writer in bin/lib/lifecycle.json's refusing_writers is checked
 # against the task's state in the replay teamd's writer holds, not the ledger read afresh, so no
-# other writer appends between the check and the append. An event the table takes is appended with nothing
-# said. One it refuses is, from the table's lifecycle_from on, refused, "refusing a ledger event:
+# other writer appends between the check and the append. An event the table takes is appended with
+# nothing said. One it refuses is, from the table's lifecycle_from on, refused, "refusing a ledger
+# event:
 # lifecycle: <problems joined by ; >", with nothing appended; the table's is 2026-11-15T11:58:29Z,
 # so it refuses every event logged now. With a lifecycle_from that is null or after the event's
 # ts, as a test sets one through TEAM_LIFECYCLE_FROM, it is appended with one line on stderr per
@@ -466,9 +488,9 @@ machine_level() {
   team_tmp_rm "$out" "$err"
 }
 
-# A task's open worktrees (opened and added, minus returned), one compact
-# {task, project, branch, worktree, ticket} per line, ticket null but for a ticket worktree
-# (open_worktrees in bin/lib/ledger.jq), each worktree a path on this machine (local_path):
+# A task's open worktrees (opened and added, minus returned), one compact {task, project, branch,
+# worktree, ticket} per line, ticket null but for a ticket worktree (open_worktrees in
+# bin/lib/ledger.jq), each worktree a path on this machine (local_path):
 # task_worktrees T<n>
 task_worktrees() {
   [[ ! -e $TEAM_HOME/ledger.jsonl ]] ||
@@ -540,7 +562,8 @@ local_path() {
 # The paths of the task directory <dir> that have no place in the team home's history, so its
 # archive leaves them out, each as "<why>\t<path>" (relative to <dir>), NUL-terminated, in this
 # order, sorted within each:
-#   UI capture         a top-level ui/ (a frontend capture's files stay on the machine that took them)
+#   UI capture         a top-level ui/ (a frontend capture's files stay on the machine that took
+#                      them)
 #   stack logs         a top-level stack-logs/, where team-stack down saves each service's log
 #                      tail: for the builder at the time, never the records
 #   Lighthouse reports a ui-check run's lighthouse/, ui-check/<run>/lighthouse (its failing
@@ -973,10 +996,10 @@ offline_hold() {
 # acts on nothing the holder owns, even before its heartbeat fences it. Origin is asked at most once
 # a minute (team lease status, whose teamd caches it in ~/.local/state/agent-team/probe.json:
 # {"checked_at": "<UTC time>", "reachable": true, "tip": "<commit>", "lease": {...},
-# "unchanged_seconds": <how long this machine has seen that tip>}); a machine
-# with no name or no origin, no reading from team lease status, an unreachable origin, a lease
-# commit whose lease.json teamd could not read, a lease it cannot judge, or a lease record it cannot
-# read while origin names this machine, passes the lease part, since the heartbeat owns offline;
+# "unchanged_seconds": <how long this machine has seen that tip>}); a machine with no name or no
+# origin, no reading from team lease status, an unreachable origin, a lease commit whose lease.json
+# teamd could not read, a lease it cannot judge, or a lease record it cannot read while origin names
+# this machine, passes the lease part, since the heartbeat owns offline;
 # in a session, team guard fence refuses the call then, a guard that cannot decide. A reachable
 # origin with no lease branch reads as released, which is no cause. The scripts that act for the
 # holder call it: lease_refusal <does>
@@ -992,16 +1015,17 @@ lease_refusal() {
   fi
 }
 
-# Print why this session may not <does>, which is the coordinator's, or fail when it may: a worker session (its
-# settings' AGENT_TEAM_ROLE names a role other than the coordinator, "an assistant session" for the
-# assistant's; Daniel's own shell and the heartbeat set none) may not, except a planner or a topic
-# session on its own task (its settings' AGENT_TEAM_TASK) when the caller passes --interview, for
-# the interview thread's post, wait and history, and the assistant
-# when the caller passes --read, for a read-only form of a coordinator's script (team-log --check and --check-lifecycle), which reads what the
-# coordinator reads and writes nothing; a call passes one or the other. Worker settings
-# deny most of the same commands by their bare name, and command-guard refuses team ask,
-# team answer, team inbox --post and --adopt, team-thread T<n>, team-thread archive and team-run-approved by any path where a command
-# starts; this holds where both miss a spelling:
+# Print why this session may not <does>, which is the coordinator's, or fail when it may: a worker
+# session (its settings' AGENT_TEAM_ROLE names a role other than the coordinator, "an assistant
+# session" for the assistant's; Daniel's own shell and the heartbeat set none) may not, except a
+# planner or a topic session on its own task (its settings' AGENT_TEAM_TASK) when the caller passes
+# --interview, for the interview thread's post, wait and history, and the assistant when the caller
+# passes --read, for a read-only form of a coordinator's script (team-log --check and
+# --check-lifecycle), which reads what the coordinator reads and writes nothing; a call passes one
+# or the other. Worker settings deny most of the same commands by their bare name, and command-guard
+# refuses team ask, team answer, team inbox --post and --adopt, team-thread T<n>, team-thread
+# archive and team-run-approved by any path where a command starts; this holds where both miss a
+# spelling:
 # worker_refusal <task or ""> <does> [--interview | --read]
 worker_refusal() {
   local role=${AGENT_TEAM_ROLE:-} own=${AGENT_TEAM_TASK:-}
@@ -1031,10 +1055,10 @@ assistant_refusal() {
 
 # Print why this session may not read the Agent Chrome for <task>, or fail when it may: only a
 # worker session is held, and the one worker that may is a planner of <task> (its settings'
-# AGENT_TEAM_TASK) while that task's walk is on in its interview thread, by Daniel's decision
-# (D1 of T216's report, 2026-11-04): that planner captures the page Daniel drives, read-only. A ledger
-# that cannot be read refuses. team-ui --capture and the frontend toolkit's ui-capture both ask
-# it: capture_refusal <task>
+# AGENT_TEAM_TASK) while that task's walk is on in its interview thread, by Daniel's decision (D1 of
+# T216's report, 2026-11-04): that planner captures the page Daniel drives, read-only. A ledger that
+# cannot be read refuses. team-ui --capture and the frontend toolkit's ui-capture both ask it:
+# capture_refusal <task>
 capture_refusal() {
   local task=$1 role=${AGENT_TEAM_ROLE:-} own=${AGENT_TEAM_TASK:-}
   [[ -n $role && $role != coordinator ]] || return 1
@@ -1172,7 +1196,8 @@ lease_gate() {
 # <project>. A success is kept for the process, so a script calls it once in its top-level shell
 # before its git in the worktree, and the calls in its command substitutions read it:
 # worktree_git_dir <path> [<project>]
-# shellcheck disable=SC2034 # WORKTREE_ROOT, WORKTREE_GIT_DIR and WORKTREE_GIT_WHY are the caller's to read
+# shellcheck disable=SC2034 # WORKTREE_ROOT, WORKTREE_GIT_DIR and WORKTREE_GIT_WHY are the caller's
+# to read
 declare -gA WORKTREE_GIT_FOUND=() WORKTREE_GIT_COMMONS=()
 worktree_git_dir() {
   local path=$1 project=${2:-} want key name checkout common record line root best=0 i
@@ -1198,7 +1223,8 @@ worktree_git_dir() {
     WORKTREE_GIT_COMMONS[x$project]=''
     for checkout in "${wt_checkouts[@]}"; do
       [[ -n $checkout ]] || continue
-      # A caller's own GIT_DIR (wt_run's, around a function that resolves again) is not this checkout's.
+      # A caller's own GIT_DIR (wt_run's, around a function that resolves again) is not this
+      # checkout's.
       common=$(unset GIT_DIR GIT_WORK_TREE GIT_COMMON_DIR GIT_INDEX_FILE
         git -C "$checkout" rev-parse --path-format=absolute --git-common-dir 2>/dev/null) || continue
       WORKTREE_GIT_COMMONS[x$project]+=$common$'\n'
@@ -1250,9 +1276,9 @@ wt_git() {
 
 # Whether a PR's proofs are to be checked: 0 when <task>'s path has the deliverable pr-with-proof in
 # bin/lib/lifecycle.json (an optimize task, whose PR carries a proof) or GitHub lists a
-# docs/proofs/<slug>.md file, one level, among the PR's (a rename's old path too), 1 when neither, so
-# a PR with no proof reads no git and no teamd, and 2, with the reason on stdout, when GitHub's list
-# cannot be read:
+# docs/proofs/<slug>.md file, one level, among the PR's (a rename's old path too), 1 when neither,
+# so a PR with no proof reads no git and no teamd, and 2, with the reason on stdout, when GitHub's
+# list cannot be read:
 # proof_wanted <task> <repo> <number>
 proof_wanted() {
   local task=$1 repo=$2 number=$3 dir rc
@@ -1523,7 +1549,8 @@ trust_probe() {
 }
 
 # The pool treehouse names for the checkout <path> with origin <url>: <path's folder name>-<the
-# first 3 bytes of the SHA-256 of the URL, in hex> (treehouse's ResolvePoolDir): pool_name <path> <url>
+# first 3 bytes of the SHA-256 of the URL, in hex> (treehouse's ResolvePoolDir): pool_name <path>
+# <url>
 pool_name() {
   printf '%s-%s\n' "${1##*/}" "$(printf '%s' "$2" | sha256sum | cut -c1-6)"
 }
@@ -1532,7 +1559,8 @@ pool_name() {
 # reports it: one compact {path, status, holder, name, processes} per slot, path its real path,
 # holder its lease holder ("" while nobody leases it; status leased, available, dirty or another
 # of treehouse's), name the slot's and processes how many processes run in it.
-# Fails, printing nothing, when treehouse does not answer within 30 s with a JSON array: pool_status <primary>
+# Fails, printing nothing, when treehouse does not answer within 30 s with a JSON array: pool_status
+# <primary>
 pool_status() {
   local out path resolved=()
   out=$(cd "$1" && bounded 30 treehouse status --json 2>/dev/null </dev/null) ||
@@ -1680,8 +1708,9 @@ pool_entry() {
   return 1
 }
 
-# What keeps the leased slot <slot> from taking a task, as team-open checks it: worktree_git_refusal's
-# line, then worktree_changes' lines, then "a non-empty task directory <task_dir>: <names>";
+# What keeps the leased slot <slot> from taking a task, as team-open checks it:
+# worktree_git_refusal's line, then worktree_changes' lines, then "a non-empty task directory
+# <task_dir>: <names>";
 # nothing when it is clean. Fails, printing why, when no repository's record names <slot> as a
 # linked worktree, or when the record that does is not the primary checkout <primary>'s:
 # slot_changes <primary> <slot> <task_dir>
@@ -1878,12 +1907,12 @@ origin_reason() {
 }
 
 # Commit every records path (records_pathspecs) in the team home as <message>, on the branch checked
-# out, then push the branch when it is ahead of origin's (or origin's is unknown). The commit is made
-# under the ledger's lock and holds the changed records alone, what git ignores left out, so
+# out, then push the branch when it is ahead of origin's (or origin's is unknown). The commit is
+# made under the ledger's lock and holds the changed records alone, what git ignores left out, so
 # whatever else is staged stays staged; the team home's hooks run, and a path they refuse fails the
-# commit. When the caller sets records_by_group and that one commit fails, it commits group by
-# group instead (records_commit_groups), so a refused path keeps only its own group out, and
-# pushes what it committed. The pushes of one machine go one at a time, under a lock of their own
+# commit. When the caller sets records_by_group and that one commit fails, it commits group by group
+# instead (records_commit_groups), so a refused path keeps only its own group out, and pushes what
+# it committed. The pushes of one machine go one at a time, under a lock of their own
 # (records_push_locked, never the ledger's, which a slow GitHub would hold), and a push waits for it
 # NET_TIMEOUT seconds at most, else leaves its commit for the next push. A push origin rejects
 # fetches its branch and, when origin's tip is not already in the branch, replays the commits it
@@ -1896,7 +1925,8 @@ origin_reason() {
 # when it fails, nothing is committed and its status is returned. Network calls go through
 # origin_git, so NET_ERR must name a file. It sets RECORDS_PUSHED, a global, to the branch it pushed
 # (its "and pushed <branch>" line), and to empty when it pushed nothing (a branch origin already
-# holds, with a commit made or without, or a push that failed); a caller that reads it runs commit_records in its own
+# holds, with a commit made or without, or a push that failed); a caller that reads it runs
+# commit_records in its own
 # shell, never in a $(...) or a pipe, whose copy of the variable is gone with it:
 # commit_records <message> [<path>...]
 commit_records() {
@@ -2298,9 +2328,9 @@ ASSISTANT_CHANNEL=${TEAM_ASSISTANT_CHANNEL-${_team_channels[assistant]:-}}
 unset _team_channels _team_channel_line
 
 # Print the type of the image whose bytes are on stdin, by its first 16, png, jpeg, gif, webp, bmp,
-# tiff, ico or heif, or nothing: the images the data rules refuse (data-check) and the archive leaves
-# out (archive_left_out), whatever a file's name, which image_type below narrows to those a worker
-# may post: image_magic <bytes
+# tiff, ico or heif, or nothing: the images the data rules refuse (data-check) and the archive
+# leaves out (archive_left_out), whatever a file's name, which image_type below narrows to those a
+# worker may post: image_magic <bytes
 image_magic() {
   local hex
   hex=$(head -c 16 | od -An -tx1 | tr -d ' \n')
@@ -2402,7 +2432,8 @@ assistant_thread_of() {
       and ((.parent_id // "") | tostring) == $parent' >/dev/null 2>&1 <<<"$1"
 }
 
-# Add thread <id> to the thread list (ASSISTANT_THREADS) unless it is there: assistant_thread_keep <id>
+# Add thread <id> to the thread list (ASSISTANT_THREADS) unless it is there: assistant_thread_keep
+# <id>
 assistant_thread_keep() {
   grep -qxF -- "$1" "$ASSISTANT_THREADS" 2>/dev/null && return 0
   mkdir -p "${ASSISTANT_THREADS%/*}" && echo "$1" >>"$ASSISTANT_THREADS"
@@ -2449,13 +2480,14 @@ interview_thread_task() {
 }
 
 # The daniel_message place of the Discord channel <id> when it is a topic's thread: the latest
-# interview-conversation of a topic task (its latest opened's path topic) that is open, and, read from
-# Discord (GET channels/<id>) every time, a thread (type 10, 11 or 12) whose parent is the topic
-# channel (TOPIC_CHANNEL); "the topic thread <id> of T<n>". With --closed, a closed topic's latest
-# thread is taken too, for a word read again after it was taken (team-assistant show). Fails with
-# the one reason on stderr: no task's interview-conversation names it, its task is no topic, it is an
-# earlier thread of the topic, the topic is closed, no topic channel is set (TEAM_TOPIC_CHANNEL
-# empty), or Discord cannot read it or puts it elsewhere. assistant_place keeps its own rule;
+# interview-conversation of a topic task (its latest opened's path topic) that is open, and, read
+# from Discord (GET channels/<id>) every time, a thread (type 10, 11 or 12) whose parent is the
+# topic channel (TOPIC_CHANNEL); "the topic thread <id> of T<n>". With --closed, a closed topic's
+# latest thread is taken too, for a word read again after it was taken (team-assistant show). Fails
+# with the one reason on stderr: no task's interview-conversation names it, its task is no topic, it
+# is an earlier thread of the topic, the topic is closed, no topic channel is set
+# (TEAM_TOPIC_CHANNEL empty), or Discord cannot read it or puts it elsewhere. assistant_place keeps
+# its own rule;
 # team-assistant holds Daniel's word to either: topic_place <id> [--closed]
 topic_place() {
   local channel=$1 closed=${2:-} task path topic latest status reply error
@@ -2514,9 +2546,9 @@ answer_message() {
 }
 
 # The project registry, through team project (crates/team-cli), the binary team_cli_path names, run
-# as one process with no launcher between: team_project [<arguments>...]
-# team project refuses a broken registry itself, with every problem on stderr; with no team binary
-# and none to build, this fails with team_cli_path's one line.
+# as one process with no launcher between: team_project [<arguments>...] team project refuses a
+# broken registry itself, with every problem on stderr; with no team binary and none to build, this
+# fails with team_cli_path's one line.
 team_project() {
   local cli
   cli=$(team_cli_path) || return 1
@@ -2525,6 +2557,7 @@ team_project() {
 
 # The model config, through team models (crates/team-cli), run as team_project runs team project:
 # team_models [<arguments>...]
+#
 # team models names the file's own problems itself, each on stderr as "models.toml: ..."; with no
 # team binary and none to build, this fails with team_cli_path's one line.
 team_models() {
@@ -2539,10 +2572,10 @@ team_models() {
 # the answer kept, or DANIEL_ZONE_FALLBACK, calls daniel_zone >/dev/null once itself first.
 # daniel_zone [<seconds>]
 # Gives UTC and sets DANIEL_ZONE_FALLBACK to 1 when the zone cannot be read: no team binary, team
-# zone refusing a zone.json that breaks a rule, or an old team with no zone command. With no zone.json
-# and no digest zone it is UTC and no fallback (nothing is wrong). With <seconds> (a status line, a
-# hook) a missing or stale team is never built, the wait for a build lock is at most <seconds>, and
-# the call itself is bounded to 2 seconds, so it never holds its caller up.
+# zone refusing a zone.json that breaks a rule, or an old team with no zone command. With no
+# zone.json and no digest zone it is UTC and no fallback (nothing is wrong). With <seconds> (a
+# status line, a hook) a missing or stale team is never built, the wait for a build lock is at most
+# <seconds>, and the call itself is bounded to 2 seconds, so it never holds its caller up.
 daniel_zone() {
   if [[ -n ${DANIEL_ZONE:-} ]]; then
     printf '%s\n' "$DANIEL_ZONE"
@@ -2867,16 +2900,16 @@ pool_move_fix() {
     "$1" "$1" "$(canonical_repo "$2")"
 }
 
-# The URL the team home is cloned from, https://github.com/<repo>.git, its repo the end of the
-# move of agent-team-records in bin/lib/repo-moves.json, so no script spells its owner: team_home_url
+# The URL the team home is cloned from, https://github.com/<repo>.git, its repo the end of the move
+# of agent-team-records in bin/lib/repo-moves.json, so no script spells its owner: team_home_url
 team_home_url() {
   ledger_jq '[repo_moves[] | select(.from | ascii_downcase | endswith("/agent-team-records")) | .to | canonical_repo][0]
     // error("bin/lib/repo-moves.json has no move of agent-team-records") | "https://github.com/\(.).git"' -nr
 }
 
 # Run gh, keeping its JSON in <dir>/<name>: github <dir> <name> <gh arguments...>
-# On failure, false with the reason in <dir>/error. "No checks reported" is an empty list,
-# and gh pr checks' exit 8 (checks pending) is a success when it printed the list.
+# On failure, false with the reason in <dir>/error. "No checks reported" is an empty list, and gh pr
+# checks' exit 8 (checks pending) is a success when it printed the list.
 github() {
   local dir=$1 name=$2 status=0
   shift 2
@@ -2898,12 +2931,11 @@ github() {
 # A base's rules, read from GitHub: its classic protection (branches/<base>), the active rulesets'
 # rules (rules/branches/<base>, every page), and the bypass actors of each ruleset whose rules
 # require a check or a queue (rulesets/<id>), each read given 30 seconds. A branch GitHub calls
-# unprotected (protected false, which a ruleset's rule on it turns true as classic protection
-# does) has no rules to read, and none are asked for, since GitHub refuses that read on a private
-# repository whose plan has no rulesets. Prints one JSON object,
-# base_rules in bin/lib/ledger.jq says its keys (required, strict, queue, classic, bypass and
-# bypass_by); fails printing on stderr the call GitHub refused and its first error line, as
-# github does: base_rules <repo> <base>
+# unprotected (protected false, which a ruleset's rule on it turns true as classic protection does)
+# has no rules to read, and none are asked for, since GitHub refuses that read on a private
+# repository whose plan has no rulesets. Prints one JSON object, base_rules in bin/lib/ledger.jq
+# says its keys (required, strict, queue, classic, bypass and bypass_by); fails printing on stderr
+# the call GitHub refused and its first error line, as github does: base_rules <repo> <base>
 base_rules() (
   local rules_repo=$1 rules_base=$2 rules_dir rules_id rules_rc rules_ids
   rules_dir=$(team_mktemp -d) || exit 1
@@ -2968,10 +3000,10 @@ merge_judged() {
 # The merge of <base ref> into <head> as the base's host makes it, a merge that runs no merge
 # driver of the project's or the user's own, where base_merge runs each one <checkout> registers:
 # judged by git merge-tree in a bare repository made for it and removed after, which reads
-# <checkout>'s objects (as its alternate), never writes them, and sees no git configuration but
-# its own, made from no template directory, so a path whose attribute names such a driver is
-# merged as text. It prints and returns
-# as base_merge does, a repository that cannot be made among the failures that return 2:
+# <checkout>'s objects (as its alternate), never writes them, and sees no git configuration but its
+# own, made from no template directory, so a path whose attribute names such a driver is merged as
+# text. It prints and returns as base_merge does, a repository that cannot be made among the
+# failures that return 2:
 # host_merge <checkout> <head> <base ref>
 host_merge() {
   local host_objects host_dir host_rc=0
@@ -3042,9 +3074,9 @@ clean_base_merges() {
 # entry's headCommit (or the PR has no entry); the entry is UNMERGEABLE; <sha> has not exactly two
 # parents; its second parent is not the PR's head; its first parent does not hold the entry's
 # baseCommit; its tree is not the clean merge of its parents as GitHub makes it, with no merge
-# driver of the project's own (host_merge); the project's
-# merge_method is not merge, since the proof is of a merge commit. An entry or a commit that
-# cannot be read prints why and returns 2: queue_commit_problems <project> <repo> <number> <sha>
+# driver of the project's own (host_merge); the project's merge_method is not merge, since the proof
+# is of a merge commit. An entry or a commit that cannot be read prints why and returns 2:
+# queue_commit_problems <project> <repo> <number> <sha>
 queue_commit_problems() {
   local queue_project=$1 queue_repo=$2 queue_number=$3 queue_sha=$4 queue_dir queue_rc=0 queue_out
   queue_dir=$(team_mktemp -d) || return 2
@@ -3306,16 +3338,16 @@ pr_part() {
   fi
 }
 
-# Why the PR's changed files do not let the default word, given on no head, merge it
-# unasked, read from GitHub's paged list of the files of PR <number> in <repo>, of the registered
-# project <project>, using <dir> for gh's answers. The reasons, one per element of
-# PR_FILE_REASONS, none when the files allow it: the list cannot be read; it holds other than
-# <changed files> (the PR's changedFiles) files; a guarded pattern of bin/lib/guarded cannot be
-# read by grep -E; a path holds a line break; a path a guarded pattern that applies to <project>
-# matches (a line with no @, one whose @ names <project>, or @own when it is the team's own,
-# own_project), named with its areas. PR_CHANGED is the changed paths as a JSON list of {path}
-# and, for each rename's old path, {path, renamed}, [] when the list cannot be read, which returns
-# 1, and 2 when jq fails: pr_file_reasons <dir> <project> <repo> <number> <changed files>
+# Why the PR's changed files do not let the default word, given on no head, merge it unasked, read
+# from GitHub's paged list of the files of PR <number> in <repo>, of the registered project
+# <project>, using <dir> for gh's answers. The reasons, one per element of PR_FILE_REASONS, none
+# when the files allow it: the list cannot be read; it holds other than <changed files> (the PR's
+# changedFiles) files; a guarded pattern of bin/lib/guarded cannot be read by grep -E; a path holds
+# a line break; a path a guarded pattern that applies to <project> matches (a line with no @, one
+# whose @ names <project>, or @own when it is the team's own, own_project), named with its areas.
+# PR_CHANGED is the changed paths as a JSON list of {path} and, for each rename's old path, {path,
+# renamed}, [] when the list cannot be read, which returns 1, and 2 when jq fails: pr_file_reasons
+# <dir> <project> <repo> <number> <changed files>
 # shellcheck disable=SC2034 # PR_CHANGED is the caller's to read
 pr_file_reasons() {
   local dir=$1 project=$2 repo=$3 number=$4 count=$5 listed paths humps field area applies own='' pattern lines form rc
@@ -3471,7 +3503,8 @@ merge_lock_held() {
   [[ -f $lock ]] || return 1
   real=$(realpath -- "$lock") || return 1
   if [[ -d $proc/self/fd ]]; then
-    # Counted, never cut short: find fails on another user's processes, and the count stands all the same.
+    # Counted, never cut short: find fails on another user's processes, and the count stands all the
+    # same.
     (($(find "$proc"/[0-9]*/fd -maxdepth 1 -type l -printf '%l\n' 2>/dev/null | grep -cxF -- "$real" || true) > 0))
   else
     [[ -n $(lsof -t -- "$real" 2>/dev/null) ]]

@@ -4,17 +4,18 @@
 # in a process group (and on Linux a systemd scope) of its own, so its cost is measured and the
 # whole of it can be stopped.
 #
-# Usage: team-heavy run [--wait <minutes>] [--label <text>] [--kind <kind>] -- <command> [<argument>...]
+# Usage: team-heavy run [--wait <minutes>] [--label <text>] [--kind <kind>] -- <command>
+#          [<argument>...]
 #        team-heavy status
 #        team-heavy stop [--task T<n>]
 #
 # run     Takes an exclusive flock on ~/.local/state/agent-team/heavy.lock, writes the holder's
-#         line into that file, "<label> (pid <pid>, T<n>) since <YYYY-MM-DD HH:MM:SS +zzzz>" (Daniel's zone), the
-#         task being AGENT_TEAM_TASK's (which every worker's settings set; without it the line
-#         has only the pid), and runs the command with TEAM_HEAVY_HELD set and the lock's
-#         descriptor closed, so nothing the command leaves running keeps the lock: it goes when
-#         team-heavy ends, and team-heavy exits with the command's status. The label defaults to
-#         the command's words and the directory it runs in (~ for the home directory).
+#         line into that file, "<label> (pid <pid>, T<n>) since <YYYY-MM-DD HH:MM:SS +zzzz>"
+#         (Daniel's zone), the task being AGENT_TEAM_TASK's (which every worker's settings set;
+#         without it the line has only the pid), and runs the command with TEAM_HEAVY_HELD set and
+#         the lock's descriptor closed, so nothing the command leaves running keeps the lock: it
+#         goes when team-heavy ends, and team-heavy exits with the command's status. The label
+#         defaults to the command's words and the directory it runs in (~ for the home directory).
 #         Conventioner's scripts/e2e-lock.sh takes the same file with its own form, "<who> since
 #         <time>", and team-stack takes it for each step that makes or removes a stack's network,
 #         "team-stack <subcommand> (pid <pid>, <project>) since <time>", which status reads as
@@ -55,13 +56,13 @@
 #         the peak is the highest of its memory's samples, taken every 10 seconds from the first
 #         look that reads any (every tenth of a second until then). In a scope each sample is the
 #         scope's footprint (its cgroup's memory.current less its reclaimable page cache, plus its
-#         memory.swap.current, bin/lib/working-set.awk), one more read inside it as the command ends, and the CPU its
-#         CPUUsageNSec, read there too; elsewhere each sample is the resident memory of its
-#         process tree (its process group and every descendant of the command, one in a group of
-#         its own included, as under GNU timeout), and the CPU the time its processes took. A run
-#         that was stopped, or whose memory no look read, leaves no sample, said on stderr, and a
-#         sample that cannot be written is a line on stderr: neither changes the exit status.
-#         An INT, TERM or HUP to team-heavy (a Ctrl-C in its terminal, or stop) ends the
+#         memory.swap.current, bin/lib/working-set.awk), one more read inside it as the command
+#         ends, and the CPU its CPUUsageNSec, read there too; elsewhere each sample is the resident
+#         memory of its process tree (its process group and every descendant of the command, one in
+#         a group of its own included, as under GNU timeout), and the CPU the time its processes
+#         took. A run that was stopped, or whose memory no look read, leaves no sample, said on
+#         stderr, and a sample that cannot be written is a line on stderr: neither changes the exit
+#         status. An INT, TERM or HUP to team-heavy (a Ctrl-C in its terminal, or stop) ends the
 #         command's whole tree, as stop says, and team-heavy then exits with the command's status;
 #         one that lands as the run is about to start its command starts none, and exits 143.
 #         Under a run already (TEAM_HEAVY_HELD set), the command runs at once, inside its parent's
@@ -219,8 +220,8 @@ tree_use() {
     }'
 }
 
-# The footprint of the scope <unit>'s cgroup, its working set plus its swap (bin/lib/working-set.awk),
-# in bytes, 0 while it cannot be read.
+# The footprint of the scope <unit>'s cgroup, its working set plus its swap
+# (bin/lib/working-set.awk), in bytes, 0 while it cannot be read.
 scope_use() {
   local now key set swap
   now=$(printf 'scope\t%s\n' "$(systemctl --user show -P ControlGroup "$1" 2>/dev/null)" |
@@ -295,9 +296,9 @@ child='' prior_bg='' unit='' stopping=0
 # empty until it is made.
 ADMISSION='' ADMIT_ERRORS=''
 
-# The exit action, on every end of a run, success included: the admission released (a
-# heavy run's reserves only while its lock is held, so this keeps admitted.json from holding
-# finished runs; a release that fails is one line on stderr, the exit status the run's).
+# The exit action, on every end of a run, success included: the admission released (a heavy run's
+# reserves only while its lock is held, so this keeps admitted.json from holding finished runs; a
+# release that fails is one line on stderr, the exit status the run's).
 run_exit() {
   local out
   if [[ -n $ADMISSION ]] &&
@@ -397,7 +398,8 @@ cmd_run() {
         exit 75
       }
     fi
-    # The time is Daniel's zone (date under TZ: printf's %(...)T keeps the zone this shell started in).
+    # The time is Daniel's zone (date under TZ: printf's %(...)T keeps the zone this shell started
+    # in).
     printf '%s (pid %d%s) since %s\n' "$label" $$ "${task:+, $task}" "$(TZ=$(daniel_zone) date '+%F %T %z')" >"$LOCK"
     room_for "$kind" "$task" "$fd" && break
     flock -u "$fd"
@@ -489,7 +491,8 @@ cmd_run() {
   if ((stopping)); then
     echo "${0##*/}: the run was stopped, so it leaves no cost sample" >&2
   elif [[ -n $unit ]]; then
-    # The highest of the samples and the last, the scope's working set plus its swap as the command ended.
+    # The highest of the samples and the last, the scope's working set plus its swap as the command
+    # ended.
     peak=$({ cat "$tmp/peak" 2>/dev/null; awk -F '\t' '$1 == "scope" && $2 ~ /^[0-9]+$/ && $3 ~ /^[0-9]+$/ { printf "%.0f\n", $2 + $3 }' "$tmp/scope" 2>/dev/null; } |
       sort -n | tail -n 1)
     cpu=$(sed -n 's/^CPUUsageNSec=\([0-9][0-9]*\)$/\1/p' "$tmp/scope" 2>/dev/null || true)

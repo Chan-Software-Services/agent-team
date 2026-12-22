@@ -6,9 +6,10 @@
 #   source "$(dirname "${BASH_SOURCE[0]}")/teamd.sh"
 #
 # The binaries are the code checkout's target/release/teamd, target/release/team and
-# target/release/door-discord (the checkout is TEAM_CODE, below), built together, so one
-# build serves all three, by
+# target/release/door-discord (the checkout is TEAM_CODE, below), built together, so one build
+# serves all three, by
 #   cargo build --release --locked --bin teamd --bin team --bin door-discord -q
+#
 # under an exclusive flock on target/teamd-build.lock, cargo's output in target/teamd-build.log.
 # A binary is current when no source is newer than it: no file or directory under crates/, nor
 # Cargo.toml, Cargo.lock, rust-toolchain.toml or bin/lib/repo-moves.json. A build that succeeds
@@ -23,7 +24,8 @@
 # It sets TEAM_CODE, the code checkout: the directory above this file's bin/, or, when that
 # directory is a copy of a checkout's bin/ that a team-merge runs from (code_snapshot in
 # bin/lib/code-follow.sh), the checkout its snapshot-of file names; and TEAM_SNAPSHOT, that copy's
-# directory, else empty. team-merge, and each script it runs from that copy, reads the code checkout as TEAM_CODE.
+# directory, else empty. team-merge, and each script it runs from that copy, reads the code checkout
+# as TEAM_CODE.
 # It provides:
 #   teamd_path [<seconds>]
 #                       prints the path of the teamd to run. With TEAM_TEAMD set (the tests' and
@@ -70,8 +72,10 @@
 # name before it, for the caller to die with or say, <binary> being teamd, team or door-discord
 # (teamd_build's is teamd):
 #   <binary> is being built (target/teamd-build.lock); try again once it ends
-#   <binary> is stale: <the reason, as teamd_stale's>; a script with no wait builds it, or run cargo build --release --locked --bin <binary> in <checkout>
-#   cannot build <binary>: <the log's last line>; the log: <path>; run cargo build --release --locked --bin <binary> in <checkout>
+#   <binary> is stale: <the reason, as teamd_stale's>; a script with no wait builds it, or run cargo
+#     build --release --locked --bin <binary> in <checkout>
+#   cannot build <binary>: <the log's last line>; the log: <path>; run cargo build --release
+#     --locked --bin <binary> in <checkout>
 #   TEAM_TEAMD names <path>, which is not an executable file
 #   TEAM_CLI names <path>, which is not an executable file
 #   TEAM_DOOR_DISCORD names <path>, which is not an executable file
@@ -135,7 +139,8 @@ _teamd_await_lock() {
   exec {fd}>&-
 }
 
-# Build all three under the lock, for <binary>: _teamd_locked_build <binary> <if-stale|always> [<seconds>]
+# Build all three under the lock, for <binary>: _teamd_locked_build <binary> <if-stale|always>
+# [<seconds>]
 _teamd_locked_build() {
   local target=$TEAM_CODE/target teamd_wait=() fd rc=0 last built
   local log=$target/teamd-build.log started=$target/teamd-build.started

@@ -255,7 +255,8 @@ costs() {
   jq -c '[.kind, .peak_bytes, .cpu_seconds]' "$COSTS"
 }
 
-# Daniel's zone: the holder line's time is their wall time with their zone's offset, UTC's on a bad zone.json.
+# Daniel's zone: the holder line's time is their wall time with their zone's offset, UTC's on a bad
+# zone.json.
 @test "the holder line's time is the wall time in Daniel's zone, and UTC's when zone.json is bad" {
   local epoch at
   printf '{"zone": "Pacific/Kiritimati"}\n' >"$TEAM_HOME/zone.json"
@@ -382,7 +383,8 @@ costs() {
 
 @test "a first look that reads no memory looks again soon, so a short run still leaves its sample" {
   as_macos
-  # On macOS a process just forked can read as no memory; the first look reads that, every later one the machine.
+  # On macOS a process just forked can read as no memory; the first look reads that, every later one
+  # the machine.
   local real_ps first_look=$BATS_TEST_TMPDIR/first-look
   real_ps=$(command -v ps)
   stub_command ps

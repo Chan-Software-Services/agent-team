@@ -22,9 +22,11 @@ link_script() {
 }
 
 # A checkout of its own at <copy>, committed and tagged base: this checkout's bin/, tests/run,
-# tests/crate-rules, tests/rust-tree-rules and tests/rust-reads, and a crate that keeps the Rust tree's rules, with a bin/team-heavy that logs to $STUB_CALLS/team-heavy and refuses, so a
-# part that takes the lock shows, and a bin/team-capacity whose jobs is 7. The Rust tools are stubs: cargo and
-# cargo-deny log each call, and the jobs and wrapper each step sees, to $STUB_CALLS/rust-env;
+# tests/crate-rules, tests/rust-tree-rules and tests/rust-reads, and a crate that keeps the Rust
+# tree's rules, with a bin/team-heavy that logs to $STUB_CALLS/team-heavy and refuses, so a part
+# that takes the lock shows, and a bin/team-capacity whose jobs is 7. The Rust tools are stubs:
+# cargo and cargo-deny log each call, and the jobs and wrapper each step sees, to
+# $STUB_CALLS/rust-env;
 # cargo-deny refuses the fixture's crate as the real one does (exit 4, naming it and its license)
 # when run --offline first, fails its first N fetch calls as a blocked network does (exit 1, naming
 # the advisory database) with N the line in $STUB_FIXTURES/fetch-failures (none without one), and
@@ -295,7 +297,8 @@ error: failed to read Cargo.lock"
   assert_contains "$stderr" "TEAM_JOBS is the count of scripts, bats files or cargo jobs to run at once, a whole number above 0, not '0'"
 }
 
-# The scripts a Rust test runs read the registry through `team project`, so the step that runs them names the workspace's own team.
+# The scripts a Rust test runs read the registry through `team project`, so the step that runs them
+# names the workspace's own team.
 @test "tests/run rust runs nextest with TEAM_CLI at the checkout's target/debug/team unless one is named" {
   local copy=$BATS_TEST_TMPDIR/copy
   rust_checkout "$copy"
@@ -424,7 +427,8 @@ rust: cargo fmt --all --check"
 @test "tests/run rust --changed takes each Rust path of the list, and refuses a base that is no commit and any other word" {
   local copy=$BATS_TEST_TMPDIR/copy path
   rust_checkout "$copy"
-  # A file of the copied bin/ is a link to the run's shared copy, so each is removed, not written into.
+  # A file of the copied bin/ is a link to the run's shared copy, so each is removed, not written
+  # into.
   for path in Cargo.toml Cargo.lock clippy.toml deny.toml rust-toolchain.toml .config/nextest.toml .github/workflows/ci.yml \
     .github/workflows/rust-macos.yml crates/new/Cargo.toml tests/fixtures/rust-deny/Cargo.toml toolkits/rust/x \
     tests/toolkits/fixtures/rust-crate/src/lib.rs bin/lib/ledger-contract.json bin/lib/lifecycle.json \
@@ -436,8 +440,8 @@ rust: cargo fmt --all --check"
     bin/team-level bin/team-tickets bin/lib/upcast.jq bin/lib/content-scan bin/lib/discord-channels bin/lib/post-checks \
     bin/lib/worker-login; do
     mkdir -p "$copy/$(dirname "$path")"
-    # The script the run is, a shell library it sources and a Python module keep their text and gain a
-    # comment line.
+    # The script the run is, a shell library it sources and a Python module keep their text and gain
+    # a comment line.
     if [[ $path == *.sh || $path == *.py || $path == tests/run ]]; then
       cat "$copy/$path" >"$BATS_TEST_TMPDIR/keep"
       rm -f "${copy:?}/$path"

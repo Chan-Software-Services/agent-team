@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""session-records-guard's table and rule: whether a worker's call reaches another session's records.
+"""session-records-guard's table and rule: whether a worker's call reaches another session's
+records.
 
 Usage: python3 -I session_records.py   (the hook's input JSON on stdin)
 
@@ -12,9 +13,9 @@ every-session (a place that holds every session's records), too-wide (a search o
 keyed place's root, the config directory or above a place), recursive (a recursive reader rooted
 above the config or the temporary directory), subagent-transcript (a path into the session's own
 subagents' transcripts), or unreadable (input it cannot read, which the hook gives as could not
-decide). Any error of its own exits 1 with one line on stderr,
-"session_records.py: <ErrorType>: <message>", so the hook refuses: a guard that cannot decide
-refuses. It reads nothing of the team home.
+decide). Any error of its own exits 1 with one line on stderr, "session_records.py: <ErrorType>:
+<message>", so the hook refuses: a guard that cannot decide refuses. It reads nothing of the team
+home.
 
 places() builds the table of every session-record place, in the order a refusal picks its place by;
 the hook's header says what each holds, what a session owns there, which paths of a call are
@@ -169,7 +170,8 @@ def places(env, session):
         return lambda parts: bool(session) and len(parts) > 1 and parts[1] in (session, session + ".jsonl")
 
     def subagents_directory(parts):
-        # <project>/<own>/subagents, which a subagent's .output in the temporary directory links into.
+        # <project>/<own>/subagents, which a subagent's .output in the temporary directory links
+        # into.
         return len(parts) > 2 and parts[2] == "subagents"
 
     def first_is(names):
@@ -377,7 +379,8 @@ def judge_recursive(path, word, globbed, guarded):
             continue
         names = root[len(at.rstrip("/")) + 1:].split("/")
         pattern = [part.lower() for part in rest] if fold else rest
-        # The start itself, with no glob, or each directory between it and the root the glob may match.
+        # The start itself, with no glob, or each directory between it and the root the glob may
+        # match.
         if not rest or any(all(left == "**" for left in remainder)
                            for k in range(1, len(names)) for remainder in reaches(pattern, names[:k])):
             return ("recursive", f"a Bash command reading {word} recursively would reach every session's records under "

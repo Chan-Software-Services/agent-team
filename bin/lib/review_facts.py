@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-r"""The facts of a diff that a review brief lists for its reviewer, read from git alone, for team-brief.
+r"""The facts of a diff that a review brief lists for its reviewer, read from git alone, for
+team-brief.
 
 Usage: python3 -I review_facts.py tests <worktree> <base ref> <head>
        python3 -I review_facts.py dependencies <worktree> <base ref> <head> <spec path>
@@ -24,8 +25,8 @@ A test is removed when the changed test files' head texts declare its name fewer
 base texts do, listed once in each file whose head declares it fewer times than its base, in the
 order of the paths, until that shortfall is spent; so a test moved between files is not listed, a
 renamed one is, and so is one removed while another of its name stays; one whose file the diff
-deletes is removed with its file. Skip and focus markers are counted in
-each changed test file, head against base, by its language:
+deletes is removed with its file. Skip and focus markers are counted in each changed test file,
+head against base, by its language:
   skip   JavaScript \b(it|test|describe)\.(skip|todo)\s*\( and \bx(it|test|describe)\s*\(;
          Python @pytest\.mark\.(skip|skipif|xfail)\b and
          @unittest\.(skip|skipIf|skipUnless|expectedFailure)\b; Go \bt\.Skip(Now|f)?\s*\(;

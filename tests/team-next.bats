@@ -3,11 +3,11 @@
 # team-next: a worker's report taken to the task's next step. Its checks refuse with nothing
 # changed; it logs the report's pending review through team-log once, and a builder's DONE <NN>
 # launches the next ready ticket's builder, or the deliverer once every ticket is done, through
-# team-brief and team-worker. A ticket builder's DONE is tests/team-next-integrate.bats', the review hand-off
-# tests/team-next-review.bats', the verdicts tests/team-next-verdicts.bats', the checks wait
-# tests/team-next-ci.bats', what a passed wait prints tests/team-next-merge.bats', two repositories
-# and the reviewer App tests/team-next-repos.bats', and --fill tests/team-next-tickets.bats'; the
-# sandbox is helpers/team-next's.
+# team-brief and team-worker. A ticket builder's DONE is tests/team-next-integrate.bats', the review
+# hand-off tests/team-next-review.bats', the verdicts tests/team-next-verdicts.bats', the checks
+# wait tests/team-next-ci.bats', what a passed wait prints tests/team-next-merge.bats', two
+# repositories and the reviewer App tests/team-next-repos.bats', and --fill
+# tests/team-next-tickets.bats'; the sandbox is helpers/team-next's.
 
 load helpers/common
 load helpers/github-api

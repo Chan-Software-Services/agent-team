@@ -145,7 +145,8 @@ t74eval_classes() {
   assert_equal "$(class_of volumes nmtest-12822_backend_sessions)" gate
   assert_equal "$(class_of volumes conventioner_mongodb_data)" unowned
   assert_equal "$(class_of volumes scratch-data)" unowned
-  # Each anonymous volume: one mounted by T7's MongoDB, the gate's frontend, Daniel's two, and two loose ones.
+  # Each anonymous volume: one mounted by T7's MongoDB, the gate's frontend, Daniel's two, and two
+  # loose ones.
   assert_equal "$(jq -c '[.volumes[] | select(.anonymous) | [.class, .attached, .project, .size_bytes]] | sort' <<<"$output")" \
     '[["anonymous",false,null,0],["anonymous",false,null,210900000],["gate",true,"nmtest-1895520",210900000],["team",true,"conventioner-2",0],["unowned",true,"conventioner",0],["unowned",true,"conventioner",210900000]]'
   assert_equal "$(jq -c '.volumes[] | select(.name == "conventioner-2_mongodb_data") | [.project, .attached, .size_bytes, .task, .kind]' <<<"$output")" \
@@ -1122,7 +1123,8 @@ SH
   assert_contains "$(cat "$dir/a.err" "$dir/b.err")" "at full (90%): 0.1 GiB of 0.1 GiB reserved, a stack of "
 }
 
-# Daniel's zone: the heavy-run lock's holder line holds their wall time and their zone's offset, UTC's on a bad zone.json.
+# Daniel's zone: the heavy-run lock's holder line holds their wall time and their zone's offset,
+# UTC's on a bad zone.json.
 @test "the holder line team-stack writes in the heavy-run lock is the time in Daniel's zone, and UTC's when zone.json is bad" {
   local lock=$HOME/.local/state/agent-team/heavy.lock line epoch
   open_task T22
@@ -1210,7 +1212,8 @@ admission_ids() {
   jq -r '.[].id' "$HOME/.local/state/agent-team/capacity/admitted.json" 2>/dev/null || true
 }
 
-# What team-capacity status --json reserves for stacks, one compact [part, kind, admission] per line.
+# What team-capacity status --json reserves for stacks, one compact [part, kind, admission] per
+# line.
 stack_reservations() {
   "$REPO_ROOT/bin/team-capacity" status --json |
     jq -c '.reserved.items[] | select((.kind // "") | startswith("stack:")) | [.part, .kind, .admission]'
@@ -2095,8 +2098,8 @@ records.lock"
 
 # reap, on the fixture machine: conventioner-4's worktree is gone, nmtest-1895520 is past its
 # expires and nmtest-12822 is a gate stack from before the labels, made on 2026-10-21. The other
-# objects whose rules depend on their age are made young by reap_machine (tests/helpers/docker.bash),
-# and each test ages the ones it needs.
+# objects whose rules depend on their age are made young by reap_machine
+# (tests/helpers/docker.bash), and each test ages the ones it needs.
 
 # The fixture's unattached anonymous volumes, the old and young ones once a test ages them.
 OLD_ANONYMOUS=d34171881feb5b31166cdd67ec7d406dc769ac4c3c5dafb72ee98f6ef0a9e7ce
@@ -2315,7 +2318,8 @@ image conventioner/frontend:oldest (team, 534.0 MB): no container uses it, it wa
   run_bin -0 --separate-stderr team-stack reap --apply --legacy
   assert_contains "$(removals)" "image nmfix-abc:latest (legacy, 534.0 MB): a legacy image no container uses (--legacy)"
   assert_contains "$(docker_calls)" "image rm nmfix-abc:latest"
-  # nmtest-12822-backend is legacy too, but its gate stack's container used it when the reaper looked.
+  # nmtest-12822-backend is legacy too, but its gate stack's container used it when the reaper
+  # looked.
   [[ $(removals) != *nmtest-12822-backend* ]]
   jq -e 'any(.[]; .Repository == "nmtest-12822-backend")' "$DOCKER_STATE/images.json" >/dev/null
   assert_equal "$(jq '[.[] | select(.Repository == "nmfix-abc")] | length' "$DOCKER_STATE/images.json")" 0
@@ -2574,7 +2578,8 @@ export TH_WEB_PORT=$a"
   [[ ! -e $STACK_WORKTREE/.scratch/task/stack-logs/$PROJECT-web.log ]]
   project_gone "$PROJECT-a"
   assert_equal "$(state_of "$PROJECT")" running
-  # Each config call learns the worktree's stack's name first; every other wrapper call is the instance's.
+  # Each config call learns the worktree's stack's name first; every other wrapper call is the
+  # instance's.
   assert_equal "$(wrapper_calls_since "$n" | grep -v "^compose config --format json $PROJECT -$" | sort -u)" \
     "compose config --format json $PROJECT-a auto
 compose port web 80 $PROJECT-a auto"

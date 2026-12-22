@@ -1,5 +1,6 @@
 #!/usr/bin/env bats
-# team-checks: a project's local checks, run in a fresh shared clone of a head, as team-merge runs them.
+# team-checks: a project's local checks, run in a fresh shared clone of a head, as team-merge runs
+# them.
 
 load helpers/common
 
@@ -226,7 +227,8 @@ SH
   registry '["./go.sh"]'
 }
 
-# Without team-heavy's own notes, which a check's log holds beside the check's lines and differ by machine.
+# Without team-heavy's own notes, which a check's log holds beside the check's lines and differ by
+# machine.
 check_lines() {
   grep -v '^ *team-heavy: ' || true
 }
