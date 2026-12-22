@@ -184,12 +184,27 @@ fn read_toolkit(
                     format!("a skill of toolkit {name} does not read: {why}"),
                 )),
             },
-            ["agents", file] if file.ends_with(".md") => shipped.push(Shipped {
-                kind: Kind::Agent,
-                name: file.trim_end_matches(".md").to_owned(),
-                path: path.clone(),
-                line: 1,
-            }),
+            ["agents", folders @ .., file] if let Some(stem) = file.strip_suffix(".md") => {
+                match text() {
+                    Some(text) => {
+                        let (listed, line) =
+                            front_matter_name(&text).unwrap_or_else(|_| (stem.to_owned(), 1));
+                        let mut segments = folders.to_vec();
+                        segments.push(&listed);
+                        shipped.push(Shipped {
+                            kind: Kind::Agent,
+                            name: segments.join(":"),
+                            path: path.clone(),
+                            line,
+                        });
+                    }
+                    None => found.push(problem(
+                        path,
+                        1,
+                        format!("an agent of toolkit {name} does not read: it cannot be read"),
+                    )),
+                }
+            }
             _ => {}
         }
     }
