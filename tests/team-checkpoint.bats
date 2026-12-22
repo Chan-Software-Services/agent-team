@@ -1477,41 +1477,103 @@ STUB
   assert_equal "$(git -C "${team_origin:?}" merge-base "$theirs" dev)" "$theirs"
 }
 
-@test "a commit origin already holds under another id is dropped from the replay, so a split dev heals on the next checkpoint" {
-  run_bin -0 team-open home feature feat work "Do the work"
-  # A pending commit of this machine, and the same change on the same parent that origin holds under
-  # another id: what a replay that raced another push left behind.
-  local parent theirs
+@test "a ledger commit origin already holds under another id is dropped from the replay, so a split dev heals on the next checkpoint with no ledger line lost or doubled" {
+  # A pending ledger commit of this machine, and the same line on the same parent that origin holds
+  # under another id: what a replay that raced another push left behind.
+  local parent theirs both own
+  both='{"ts":"2026-10-22T02:00:00Z","task":"T1","event":"plan-approved","by":"coordinator"}'
+  own='{"ts":"2026-10-22T03:00:00Z","task":"T1","event":"resumed"}'
   parent=$(team_tip)
-  mkdir -p "$TEAM_HOME/tasks"
-  echo "level one" >"$TEAM_HOME/tasks/current.md"
-  git -C "${TEAM_HOME:?}" add tasks/current.md
-  git -C "${TEAM_HOME:?}" commit -q -m "chore: current"
+  echo "$both" >>"$TEAM_HOME/ledger.jsonl"
+  git -C "${TEAM_HOME:?}" commit -q -m "chore: ledger T1 plan-approved" -- ledger.jsonl
   make_machine laptop
-  on_machine laptop bash -c 'mkdir -p "$TEAM_HOME/tasks" && echo "level one" >"$TEAM_HOME/tasks/current.md" &&
-    git -C "${TEAM_HOME:?}" add tasks/current.md && GIT_COMMITTER_DATE="2030-01-01T00:00:00Z" git -C "${TEAM_HOME:?}" commit -q -m "chore: current" &&
+  # shellcheck disable=SC2016
+  BOTH=$both on_machine laptop bash -c 'printf "%s\n" "$BOTH" >>"${TEAM_HOME:?}/ledger.jsonl" &&
+    GIT_COMMITTER_DATE="2030-01-01T00:00:00Z" git -C "${TEAM_HOME:?}" commit -q -m "chore: ledger T1 plan-approved" -- ledger.jsonl &&
     git -C "${TEAM_HOME:?}" push -q origin dev'
   theirs=$(team_tip)
   [[ $(git -C "${TEAM_HOME:?}" rev-parse HEAD) != "$theirs" ]]
+  # The line this checkpoint commits itself.
+  echo "$own" >>"$TEAM_HOME/ledger.jsonl"
 
   run_bin -0 --separate-stderr team-checkpoint --force
   assert_equal "$stderr" ""
-  # Origin holds what the laptop pushed, with its change only once, and this machine is on origin's
-  # tip.
-  assert_equal "$(git -C "${team_origin:?}" log --format=%s "$parent..dev" | grep -c '^chore: current$')" 1
+  # Origin holds the line both machines committed once, then the checkpoint's own, and this machine
+  # is on origin's tip.
+  assert_equal "$(git -C "${team_origin:?}" show dev:ledger.jsonl | grep -xF -e "$both" -e "$own")" "$both
+$own"
+  assert_equal "$(git -C "${team_origin:?}" log --format=%s "$parent..dev" | grep -c '^chore: ledger T1 plan-approved$')" 1
   assert_equal "$(git -C "${TEAM_HOME:?}" merge-base --is-ancestor "$theirs" HEAD && echo yes)" yes
   assert_equal "$(git -C "${TEAM_HOME:?}" rev-parse HEAD)" "$(team_tip)"
-  assert_equal "$(git -C "${TEAM_HOME:?}" log --format=%s "$parent..HEAD" | grep -c '^chore: current$')" 1
 }
 
 @test "two commits of the records in one process each push, the first leaving no push lock held" {
   run_bin -0 team-open home feature feat work "Do the work"
   # NET_TIMEOUT 3 makes a push that waits on a lock its own process still holds fail in seconds.
   run -0 --separate-stderr env NET_TIMEOUT=3 bash -c 'source "$1/bin/lib/team.sh" && NET_ERR=$(team_mktemp) &&
-    for n in 1 2; do echo "note $n" >"$TEAM_HOME/tasks/note$n.md" && git -C "$TEAM_HOME" add "tasks/note$n.md" &&
+    for n in 1 2; do echo "note $n" >"${TEAM_HOME:?}/tasks/note$n.md" && git -C "${TEAM_HOME:?}" add "tasks/note$n.md" &&
       commit_records "chore: note $n" "tasks/note$n.md" || exit 1; done' _ "$REPO_ROOT"
   assert_equal "$stderr" ""
   assert_equal "$(git -C "${team_origin:?}" log --format=%s -2 dev | paste -sd ,)" "chore: note 2,chore: note 1"
+}
+
+@test "a push of the records that waits out another's lock keeps its commit, and the next checkpoint pushes it" {
+  local gitdir theirs holder waited
+  gitdir=$(git -C "${TEAM_HOME:?}" rev-parse --absolute-git-dir)
+  theirs=$(team_tip)
+  # shellcheck disable=SC2016
+  bash -c 'exec 9>>"$1" && flock -n 9 && : >"$1.held" && exec sleep 600' _ "$gitdir/records-push.lock" >/dev/null 2>&1 3>&- &
+  holder=$!
+  for ((waited = 0; waited < 600; waited++)); do
+    [[ ! -e $gitdir/records-push.lock.held ]] || break
+    pause 0.05
+  done
+  [[ -e $gitdir/records-push.lock.held ]]
+  mkdir -p "$TEAM_HOME/tasks"
+  # shellcheck disable=SC2016
+  run --separate-stderr env NET_TIMEOUT=2 bash -c 'source "$1/bin/lib/team.sh" && NET_ERR=$(team_mktemp) &&
+    echo "a note" >"${TEAM_HOME:?}/tasks/note.md" && commit_records "chore: a note" tasks/note.md' commit-note "$REPO_ROOT"
+  kill "$holder"
+  wait "$holder" || true
+  assert_equal "$status" 1
+  assert_equal "$stderr" "commit-note: team home: committed $(git -C "${TEAM_HOME:?}" rev-parse --short HEAD) chore: a note; cannot push dev: another push of the records held its lock for 2s"
+  assert_equal "$(git -C "${TEAM_HOME:?}" log -1 --format=%s)" "chore: a note"
+  assert_equal "$(team_tip)" "$theirs"
+
+  run_bin -0 team-checkpoint --force
+  assert_equal "$(git -C "${team_origin:?}" show dev:tasks/note.md)" "a note"
+}
+
+@test "a push that finds, once it has the lock, that its holder pushed the branch pushes nothing" {
+  local gitdir holder waited
+  gitdir=$(git -C "${TEAM_HOME:?}" rev-parse --absolute-git-dir)
+  log_pushes
+  mkdir -p "$TEAM_HOME/tasks"
+  # The holder pushes the branch once the waiter has committed to it, then lets the lock go.
+  # shellcheck disable=SC2016
+  bash -c 'exec 9>>"$1" && flock -n 9 && : >"$1.held" || exit 1
+    for ((i = 0; i < 600; i++)); do
+      [[ $(git -C "${TEAM_HOME:?}" log -1 --format=%s) != "chore: a note" ]] || break
+      sleep 0.05
+    done
+    git -C "${TEAM_HOME:?}" push -q origin dev' _ "$gitdir/records-push.lock" >/dev/null 2>&1 3>&- &
+  holder=$!
+  for ((waited = 0; waited < 600; waited++)); do
+    [[ ! -e $gitdir/records-push.lock.held ]] || break
+    pause 0.05
+  done
+  [[ -e $gitdir/records-push.lock.held ]]
+  # shellcheck disable=SC2016
+  run -0 --separate-stderr bash -c 'source "$1/bin/lib/team.sh" && NET_ERR=$(team_mktemp) &&
+    echo "a note" >"${TEAM_HOME:?}/tasks/note.md" && commit_records "chore: a note" tasks/note.md &&
+    echo "pushed <$RECORDS_PUSHED>"' commit-note "$REPO_ROOT"
+  wait "$holder"
+  assert_equal "$stderr" ""
+  assert_equal "$output" "team home: committed $(git -C "${TEAM_HOME:?}" rev-parse --short HEAD) chore: a note
+pushed <>"
+  # The holder's push, and no other.
+  assert_equal "$(wc -l <"$STUB_CALLS/git-push.log")" 1
+  assert_equal "$(git -C "${TEAM_HOME:?}" rev-parse HEAD)" "$(team_tip)"
 }
 
 @test "a commit that conflicts with origin's is left unpushed with a message" {

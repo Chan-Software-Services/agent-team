@@ -320,14 +320,18 @@ SH
   run_bin -0 --separate-stderr team-next T7 --ci
   assert_equal "$(tail -n 1 <<<"$output")" "$(runners_line 2026-10-23T11:00:00Z)"
   # A completed failure of its own beside a job still queued: the trial run did not finish, so the
-  # runners' step and no merge-base round.
-  jq -cn --arg url "$url" --arg head "$sha" '{ts: "2026-10-23T11:30:00Z", task: "T7", event: "dequeued", url: $url, head: $head, reason: "checks_timed_out",
-      failed: [{name: "knowledge-graph", class: "pr", kind: "failed", link: "", step: "No comment above the baseline"},
-        {name: "e2e shard 1/2", class: "infrastructure", kind: "queued", link: "", step: ""}]}' \
-    >>"$TEAM_HOME/ledger.jsonl"
-  run_bin -0 --separate-stderr team-next T7 --ci
-  assert_equal "$(tail -n 1 <<<"$output")" "$(runners_line 2026-10-23T11:30:00Z)"
-  [[ $output != *"merge base:"* ]]
+  # runners' step and no merge-base round, whichever reason GitHub gave.
+  local reason at=2026-10-23T11:30:00Z
+  for reason in checks_timed_out failed_checks; do
+    jq -cn --arg url "$url" --arg head "$sha" --arg reason "$reason" --arg at "$at" '{ts: $at, task: "T7", event: "dequeued", url: $url, head: $head, reason: $reason,
+        failed: [{name: "knowledge-graph", class: "pr", kind: "failed", link: "", step: "No comment above the baseline"},
+          {name: "e2e shard 1/2", class: "infrastructure", kind: "queued", link: "", step: ""}]}' \
+      >>"$TEAM_HOME/ledger.jsonl"
+    run_bin -0 --separate-stderr team-next T7 --ci
+    assert_equal "$(tail -n 1 <<<"$output")" "$(runners_line "$at")"
+    [[ $output != *"merge base:"* ]]
+    at=2026-10-23T11:45:00Z
+  done
   # Any other drop, as a setup failure's: the merge line as before.
   jq -cn --arg url "$url" --arg head "$sha" '{ts: "2026-10-23T12:00:00Z", task: "T7", event: "dequeued", url: $url, head: $head, reason: "failed_checks",
       failed: [{name: "lint", class: "infrastructure", kind: "setup", link: "", step: "Set up job"}]}' \

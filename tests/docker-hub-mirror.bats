@@ -73,6 +73,30 @@ EOF
   assert_contains "$output" "(it reports: none)"
 }
 
+@test "a daemon that does not restart fails the step with systemctl's status, before Docker is asked" {
+  stub_script systemctl <<'EOF'
+echo 'Job for docker.service failed.' >&2
+exit 3
+EOF
+  run "$SCRIPT"
+  assert_equal "$status" 3
+  assert_contains "$output" 'Job for docker.service failed.'
+  [[ $output != *"are pulled through"* ]]
+  [[ ! -e $STUB_CALLS/docker.log ]]
+}
+
+@test "a daemon that does not answer after its restart fails the step with docker info's status and words" {
+  stub_script docker <<'EOF'
+echo 'Cannot connect to the Docker daemon' >&2
+exit 1
+EOF
+  run "$SCRIPT"
+  assert_equal "$status" 1
+  assert_contains "$output" 'Cannot connect to the Docker daemon'
+  [[ $output != *"are pulled through"* && $output != *"does not report"* ]]
+  assert_equal "$(stub_calls systemctl)" '["restart","docker"]'
+}
+
 @test "a settings file that is not JSON is left as it was, and the daemon is not restarted" {
   mkdir -p "${DOCKER_HUB_MIRROR_DAEMON_JSON%/*}"
   echo 'not json' >"$DOCKER_HUB_MIRROR_DAEMON_JSON"
