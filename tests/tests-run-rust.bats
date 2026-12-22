@@ -438,7 +438,7 @@ rust: cargo fmt --all --check"
     tests/fixtures/comment-check/baseline/src/lib.rs tests/fixtures/fold/ledger.jsonl \
     comment-check.toml comment-check-baseline.json CONTEXT.md docs/rust-core.md docs/adr/0001-x.md tests/run \
     bin/team-level bin/team-tickets bin/lib/upcast.jq bin/lib/content-scan bin/lib/discord-channels bin/lib/post-checks \
-    bin/lib/worker-login; do
+    bin/lib/worker-login roles/new.md; do
     mkdir -p "$copy/$(dirname "$path")"
     # The script the run is, a shell library it sources and a Python module keep their text and gain
     # a comment line.
@@ -466,6 +466,7 @@ rust: cargo fmt --all --check"
   echo x >"$copy/tests/rust-tree-rules.bats"
   echo x >"$copy/tests/rust-reads.bats"
   echo x >"$copy/servers.md"
+  echo x >"$copy/roles.md"
   echo x >"$copy/bin/team-timers.bak"
   # The lock pins the comment checker. It stays valid JSON, since the library reads it.
   rm -f "${copy:?}/bin/lib/tools.lock"
@@ -507,6 +508,7 @@ crates/new/Cargo.toml
 deny.toml
 docs/adr/0001-x.md
 docs/rust-core.md
+roles/new.md
 rust-toolchain.toml
 servers/fetch-extract.mjs
 tests/crate-rules
