@@ -171,13 +171,13 @@ The table gives each machine its states, whether it is stored or derived, where 
 | Proposal | `proposed`, `approved`, `opened`, `dropped`, `expired` | Stored; its readiness in the queue (waiting, ready, taken) derived | `team_model::proposal`, which `teamd` writes through `team queue` and `team findings record`, its readiness `team_core::queue`'s | 4 |
 | Item (request, attention item, notice, hand-off, to-do) | `opened`, `surfaced`, `reminded`, `answered`, `expired`, `closed` | Stored | `team_model::item` for requests, notices and to-dos; the problems `team-sweep` derives, `team-assistant`, `team-current`'s `next` and `watch` | 4 (requests, notices), 5b, 6 |
 | Finding | `pending`, `kept`, `let-go`, `expired`, `sent-back` | Stored | `team_model::finding`, written by `teamd` (`team findings record` and `triage`, the heartbeat's expiry) | 4 |
-| Effect | `claimed`, `done`, `failed` | Stored | Its kinds and machine, built at step 2, written by `teamd` alone | 2, 3, 5c |
+| Effect | `claimed`, `done`, `failed` | Stored; interrupted derived, a claim with no settle at a start or takeover | Its kinds and machine, built at step 2, written by `teamd` alone | 2, 3, 5c |
 | Action | Started, running a step, waiting, ended (done, failed, stopped) | Stored | none: every lifecycle action is a blocking script today | 5c |
 | Word | `logged`, `deferred`, `voided` | Stored | `team_model::word`, built | 4 |
 | Session | life `launched`, `resumed`, `stowed`, `ended`; activity `busy`, `idle`, `stalled`, `waiting-on-permission`, `gone` | Both | Its life typed in `team_model::session` from `launch`, `stowed` and `closed`, which `teamd` folds to find a report's sender (step 3); `sessions.jsonl`, the rules of `team-sweep` | 3, 5b, 5c |
 | Drill | Run, with its verdict; due derived | Stored | `drills.jsonl`, `bin/lib/drills.jq` | 5b |
 | Health problem | Raised, alerting after a count of runs or a time, cleared | Derived, from each probe run and the machine's record of the last one; outside the ledger | `bin/lib/health.jq` | 5b |
-| Lease and fence | `held`, `released` | Stored, in the lease's own record, outside the ledger | `team_model::lease`, its machine and decision table; `team-core`'s lease module, which reads and writes its record; `teamd`'s lease watch; `team-timers`' offline and back steps | 7 |
+| Lease and fence | `held`, `released` | Stored, in the lease's own record, outside the ledger; stale, lost, fenced and offline derived | `team_model::lease`, its machine and decision table; `team-core`'s lease module, which reads and writes its record; `teamd`'s lease watch; `team-timers`' offline and back steps | 7 |
 | Playbook step | Pending, waiting (a gate), running, done, failed, skipped, rolled back | Derived, from the run's step events | The release playbook's checklists, by hand | after |
 
 <!-- /data: machines -->
