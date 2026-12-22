@@ -257,6 +257,20 @@ EOF2
   assert_contains "$output" "check: doctor: FAIL team home history: $reason; fix: $fix"
 }
 
+@test "check lists a git with no author name or email as Daniel's step, right after the team home's re-clone and ahead of the logins" {
+  tools_at arch
+  rewrite_origin_dev
+  git -C "${TEAM_HOME:?}" fetch -q origin
+  git config --global --remove-section user
+  stub_script gh <<'EOF2'
+exit 1
+EOF2
+  run_bin -1 team-bootstrap --stage check
+  assert_contains "$(stage_lines check | grep -m1 '^Daniel 1: ')" "Daniel 1: team home history: "
+  assert_equal "$(stage_lines check | grep '^Daniel 2: ')" "Daniel 2: git identity: git config --global user.name '<your name>' && git config --global user.email '<the address the other machines use>' (git has no author name and email, so the lease, the records and every worker's commit fail)"
+  assert_contains "$(stage_lines check | grep '^Daniel 3: ')" "Daniel 3: github login: "
+}
+
 @test "--home writes the team home's setting once, relative to HOME, and never over another or for a missing checkout" {
   fresh arch
   # Until ~/agent-team-records is cloned the check stage asks for no setting, which --home would refuse.

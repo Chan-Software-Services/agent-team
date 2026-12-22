@@ -474,6 +474,23 @@ lease: home-pc holds the lease (renewed 300 min ago, seen unchanged here for 0 m
   assert_equal "$(coordinator_launches)" ""
 }
 
+@test "--wait on a machine whose git has no author name or email refuses before the ready line, while the other machine still holds the team" {
+  git config --file "${laptop:?}/home/.gitconfig" --remove-section user
+  local before
+  before=$(laptop_state)
+
+  # The real doctor, not setup's stub. Under timeout: a resume the doctor lets through waits for
+  # good on home-pc's lease.
+  on_machine laptop run -1 --separate-stderr env TEAM_DOCTOR="$REPO_ROOT/bin/team-doctor" \
+    TEAM_DOCTOR_CHECKS=089-git-identity.sh timeout 60 "$CODE_CHECKOUT/bin/team-resume" --wait
+  assert_equal "$stderr" "team-resume: team-doctor reports what this machine lacks; fix each, then run team-resume again (nothing changed, unless a lease read fenced this machine):
+  FAIL git identity: git has no author name and email, so the lease, the records and every worker's commit fail; fix: git config --global user.name '<your name>' && git config --global user.email '<the address the other machines use>'"
+  [[ $output != *'this machine is ready'* ]]
+  assert_equal "$(lease_json | jq -c '[.holder, .state]')" '["home-pc","held"]'
+  assert_equal "$(laptop_state)" "$before"
+  assert_equal "$(coordinator_launches)" ""
+}
+
 @test "--wait refuses before the wait a team home with commits origin's lacks, which the handoff's push would leave diverged" {
   echo "mine" >"$laptop/team/mine.md"
   git -C "${laptop:?}/team" add mine.md
