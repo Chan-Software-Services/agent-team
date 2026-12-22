@@ -118,14 +118,14 @@ test = { file = "crates/team-model/tests/registry.rs", name = "a_pool_slot_is_li
 
 [[rule]]
 id = "config.registry-stack"
-sentence = "A project's stack in projects.toml is held to its keys and its patterns."
+sentence = "A project's stack in projects.toml is a table whose compose and seed are relative paths, whose log_services, images and legacy_images are lists of strings, and whose legacy_gate and legacy_images patterns are valid."
 decisions = []
 home = { file = "crates/team-model/src/registry.rs", symbol = "check_stack" }
 test = { file = "crates/team-model/tests/registry.rs", name = "a_stack_is_held_to_its_keys_and_patterns" }
 
 [[rule]]
 id = "config.registry-uptime"
-sentence = "A project's production checks in projects.toml are a list of tables, each held to its keys, its name, its address and the text it expects."
+sentence = "A project's production checks in projects.toml are a list of tables, each held to its keys, its name, its address and the text it expects, and no two of a project's checks share a name."
 decisions = []
 home = { file = "crates/team-model/src/registry.rs", symbol = "check_uptime" }
 test = { file = "crates/team-model/tests/registry.rs", name = "a_production_check_is_held_to_its_keys_name_url_and_expected_text" }
