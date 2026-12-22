@@ -137,7 +137,7 @@ impl Home {
 
     fn list_of_today(&self) {
         let date = today();
-        let ts = format!("{date}T00:00:01Z");
+        let ts = hours_ago(3);
         let key = format!("day-post/{date}");
         let mut lines = vec![
             json!({"ts": ts, "task": "team", "event": "effect-claimed", "effect": "door-post",
