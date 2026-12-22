@@ -22,7 +22,6 @@ The safety lives at those gates, not in watching every round.
 ## Consequences
 
 - A merge happens only on a word recorded in the ledger, which `team-merge` checks: Daniel's word for the PR's head, read back from the message it names, or the task's approved plan, which must be Daniel's on the team's own project.
-  `team-merge` refuses the plan's word in the cases its header (`bin/team-merge`) lists, and then it takes Daniel's word for the PR's head.
 - On the team's own project the coordinator's approval of a small plan starts the build and nothing more, as `roles/coordinator.md` step 3 says, so Daniel's word is still needed for the merge.
 - `team-next` decides the next step of a task from the ledger and asks Daniel only where one of these gates is reached.
 - A step that needs Daniel parks its task with an ask, and the rest of the team goes on.
