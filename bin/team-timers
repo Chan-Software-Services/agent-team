@@ -1439,17 +1439,11 @@ quota_usage_read() {
   esac
 }
 
-# The quota step, on the holder after the alert step, as the header's quota says: first the usage
-# read, then the crossings of team-quota status --json (bin/lib/quota.sh's quota_read) as notices
-# of the quota source, which teamd judges (team notice judge) with no holding, since a crossing is
-# the team's, not a lease's; each kept for the posted digest, never posted, and closed when its
-# window resets. A team-quota status that fails or is stopped and a judging that fails fail the
-# step; the usage read never does.
 # Bring the ledger in line with the week of the quota status just read (QUOTA_STATUS), with no
 # state of its own (week_stop_events, bin/lib/ledger.jq), and log what it appended. The first
 # append that fails ends it, its reason in WEEK_STOP_ERROR, empty when none failed.
 week_stop() {
-  local ledger=$TEAM_HOME/ledger.jsonl week lines kind event start=$SECONDS logged=0 of='' tasks
+  local ledger=$TEAM_HOME/ledger.jsonl week lines kind event start logged=0 appended='' tasks done_line
   WEEK_STOP_ERROR=''
   [[ -e $ledger ]] || ledger=/dev/null
   week=$(jq -c .week <<<"$QUOTA_STATUS")
@@ -1458,6 +1452,7 @@ week_stop() {
     WEEK_STOP_ERROR="cannot read the ledger for the week's stop: $(first_error)"
     return 0
   fi
+  start=$SECONDS
   while read -r kind event; do
     [[ -n $kind ]] || continue
     ((SECONDS - start < WEEK_STOP_TIMEOUT)) || break
@@ -1466,17 +1461,25 @@ week_stop() {
       WEEK_STOP_ERROR="cannot log the week's stop: $(first_error)"
       break
     fi
-    of=$kind logged=$((logged + 1))
+    appended=$kind logged=$((logged + 1))
   done <<<"$lines"
   ((logged)) || return 0
   tasks="$logged tasks"
   ((logged != 1)) || tasks='1 task'
-  case $of in
-  paused) log quota "seven_day/$(jq -r .resets_at <<<"$week"): logged the limit on $tasks" ;;
-  resumed) log quota "seven_day/$(jq -r .resets_at <<<"$week"): the week is back, resumed $tasks" ;;
+  case $appended in
+  paused) done_line="logged the limit on $tasks" ;;
+  resumed) done_line="the week is back, resumed $tasks" ;;
   esac
+  log quota "seven_day/$(jq -r .resets_at <<<"$week"): $done_line"
 }
 
+# The quota step, on the holder after the alert step, as the header's quota says: first the usage
+# read, then the crossings of team-quota status --json (bin/lib/quota.sh's quota_read) as notices
+# of the quota source, which teamd judges (team notice judge) with no holding, since a crossing is
+# the team's, not a lease's; each kept for the posted digest, never posted, and closed when its
+# window resets. Last, the week's stop or its end in the ledger (week_stop). A team-quota status
+# that fails or is stopped, a judging that fails and a ledger read or append that fails fail the
+# step; the usage read never does.
 quota_step() {
   local why='' kept wanted
   quota_usage_read {run_fd}>&-

@@ -750,7 +750,7 @@ At each start on a machine that holds the lease or where no lease is known yet, 
 - **Operations**: the models and their prices; the plan's usage windows, or a spend budget; the price of a usage record.
 - **Adapters**: `provider-anthropic` now, the subscription's five-hour and weekly windows, read through Claude Code's own usage request and status line; a spend budget on an API key later, if Daniel names one.
 - **The fake**: windows a test sets.
-- **The contract tests**: a window past its limit refuses a launch; a reading that cannot be had is unavailable, never a pass; a window at its limit is logged as a park of each task with unfinished work, ended once the window is back.
+- **The contract tests**: a window past its limit refuses a launch; a reading that cannot be had is unavailable, never a pass; a week at its limit is logged as a park of each task with unfinished work, ended once the week is back.
 - **The capabilities report**: whether windows exist or only spend, and how fresh a reading is.
 - **Known gaps**: the usage request is Claude Code's private interface and may change in any release.
 

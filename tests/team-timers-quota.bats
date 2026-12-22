@@ -398,11 +398,16 @@ task_event() {
     >>"$TEAM_HOME/ledger.jsonl"
 }
 
-# An open task, and with <role>, a launch of it that no event has ended: running_task <task>
-# [<role>]
+# A launch of <role> on <task> that no event has ended: launched <task> <role> [<session>]
+launched() {
+  task_event "$1" launch "{role: \"$2\", session: \"${3:-$1-$2}\", worktree: \"/w/$1\", toolkits: []}"
+}
+
+# An open task, and with <role>, a launch of it: running_task <task> [<role>]
 running_task() {
-  task_event "$1" opened '{project: "proj", path: "bug"}'
-  [[ -z ${2:-} ]] || task_event "$1" launch "{role: \"$2\", session: \"$1-$2\"}"
+  task_event "$1" opened "{project: \"proj\", path: \"bug\", type: \"fix\", title: \"X\", branch: \"fix/$1-x\",
+    base: \"dev\", base_sha: \"0000000000000000000000000000000000000000\", worktree: \"/w/$1\"}"
+  [[ -z ${2:-} ]] || launched "$1" "$2"
 }
 
 # The ledger's paused and resumed lines, one per line, without ts, v and prev.
@@ -524,6 +529,17 @@ stopped() {
   assert_equal "$(stop_log)" "quota: seven_day/$week_resets: logged the limit on 1 task"
 }
 
+@test "with no reading of the week, a standing stop park stays and nothing is logged" {
+  running_task T1 builder
+  stopped T1 "$(date -u -d '-1 hour' +%FT%TZ)"
+  local out
+  out=$(parks)
+
+  run_bin -0 team-timers run
+  assert_equal "$(parks)" "$out"
+  assert_equal "$(stop_log)" ""
+}
+
 @test "a second run logs nothing, and nor does a week at 99% with no stop park standing" {
   running_task T1 builder
   reading 99
@@ -558,9 +574,10 @@ T1 paused
 T4 paused"
 
   # The launch ends T1's stop park, and the week is still out.
-  task_event T1 launch '{role: "builder", session: "T1-builder-2"}'
+  launched T1 builder T1-builder-2
   run_bin -0 team-timers run
   assert_equal "$(parks | jq -r '"\(.task) \(.event)"' | tail -n +7)" "T1 paused"
+  check_passes_unchained
 }
 
 @test "a usage limit logged by hand is never resumed by the step" {
@@ -625,6 +642,7 @@ SH
   refusing_teamd T4
   TEAM_TEAMD=$REFUSING_TEAMD run_bin -1 team-timers run
   grep -E "quota: failed: cannot judge the quota notices: claude agents --json failed: [^;]*; cannot log the week's stop: .*refused for the test$" "$log"
+  check_passes_unchained
 }
 
 @test "team-time gives the stop's hours to the usage limit" {
