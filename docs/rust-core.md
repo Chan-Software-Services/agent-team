@@ -182,7 +182,7 @@ The table gives each machine its states, whether it is stored or derived, where 
 
 <!-- /data: machines -->
 
-Requests, attention items, notices and hand-offs are four kinds of one item with one lifecycle (opened, surfaced, reminded, answered or expired, closed) and per-kind data: who owes, who waits, a priority, an expiry, a target.
+Requests, attention items, notices, hand-offs and to-dos are five kinds of one item with one lifecycle (opened, surfaced, reminded, answered or expired, closed) and per-kind data: who owes, who waits, a priority, an expiry, a target.
 Current items retire into requests at step 4, and health problems stay their own machine, since nobody answers one (H273 Q11).
 The asks and owes of `tasks/current.md` and `assistant/current.md` are requests from step 4, `team ask` and `team owe`, and `team-current` refuses them, keeping only `next` and `watch` until step 5b's attention items take those too (T738 Q1).
 

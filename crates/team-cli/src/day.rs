@@ -44,7 +44,9 @@ keeps no day list: that is the coordinator's; send it your message"). A machine 
 refused as a post is, with the fence's words. A number that is not on the list, a text that is empty, longer than one line or
 over 200 characters, an --item out of 1 to 10 and a date that is not after today are refused with nothing logged.
 The head post of a day reads "**Day: <ddd YYYY-MM-DD>**", each open to-do as a row, and "-# Open 3 days: <n>, <n>. Keep, drop or a
-date?" for those open that long and not asked about yet; it is cut at 2000 characters with "- and <n> more".
+date?" for those open that long and not asked about yet; it is cut at 2000 characters with "- and <n> more" for the rows the
+question does not name, and when the rows it names pass 2000 characters alone they all stay and the post goes in parts. A to-do
+whose text the content scan refuses reads "(withheld: it looks like a secret)" there.
 team day roll --dry-run [--at <UTC time>] [--home <team home>]
                     replays the team home's ledger itself and prints what the day's roll-over at that instant would
                     do, writing and posting nothing: the lines, each only when it applies,

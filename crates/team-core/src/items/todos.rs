@@ -35,10 +35,10 @@ pub struct Todo {
     pub id: ItemId,
     pub text: String,
     pub since: String,
-    pub opened: Time,
     pub closed: Option<Time>,
     pub reminded: bool,
     pub state: State,
+    closed_on: Option<String>,
     next: Option<usize>,
     dated: bool,
 }
@@ -49,6 +49,7 @@ struct Given {
     day: String,
     number: u64,
     at: Time,
+    message: Option<DoorRef>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -159,7 +160,6 @@ pub struct Open {
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct Plan {
     pub today: String,
-    pub due: bool,
     pub archives: Vec<Archive>,
     pub head: Option<Head>,
     pub open: Option<Open>,
@@ -252,6 +252,7 @@ impl Todos {
                 day,
                 number,
                 at,
+                message: surfaced.messages.first().cloned(),
             });
         }
     }
@@ -269,9 +270,11 @@ impl Todos {
             | ItemClosedReason::Ended
             | ItemClosedReason::Expired => State::Done,
         };
+        let closed_on = self.list_day().map(str::to_owned);
         if let Some(todo) = self.held.get_mut(at) {
             todo.state = state;
             todo.closed = Some(when);
+            todo.closed_on = closed_on;
         }
         self.pending_prev = (state == State::Superseded).then_some(at);
     }
@@ -322,10 +325,10 @@ impl Todos {
             id: opened.item.clone(),
             text: opened.text.clone(),
             since,
-            opened: at,
             closed: None,
             reminded: false,
             state: State::Open,
+            closed_on: None,
             next: None,
             dated,
         });
@@ -352,11 +355,6 @@ impl Todos {
     }
 
     #[must_use]
-    pub fn all(&self) -> &[Todo] {
-        &self.held
-    }
-
-    #[must_use]
     pub fn day(&self, date: &str) -> Option<&Day> {
         self.days.get(date)
     }
@@ -380,11 +378,6 @@ impl Todos {
     }
 
     #[must_use]
-    pub fn due(&self, now: Time, zone: &Shown) -> bool {
-        zone_day(now, zone).as_str() > self.list_day().unwrap_or_default()
-    }
-
-    #[must_use]
     pub fn next_number(&self, day: &str) -> u64 {
         self.given
             .iter()
@@ -401,6 +394,14 @@ impl Todos {
             .iter()
             .rfind(|given| given.day == day && &given.item == item)
             .map(|given| given.number)
+    }
+
+    #[must_use]
+    pub fn message_on(&self, item: &ItemId, day: &str) -> Option<&DoorRef> {
+        self.given
+            .iter()
+            .rfind(|given| given.day == day && &given.item == item)
+            .and_then(|given| given.message.as_ref())
     }
 
     pub fn resolve(&self, number: u64, sent: Option<Time>) -> Result<Resolved, String> {
@@ -436,30 +437,31 @@ impl Todos {
                 holder.text
             )
         };
-        match holder.state {
+        let kept = self
+            .later(holder)
+            .take_while(|later| !later.dated)
+            .last()
+            .unwrap_or(holder);
+        if let Some(put_off) = self.later(kept).filter(|later| later.dated).last() {
+            return Err(refusal(&format!("put off to {}", put_off.since)));
+        }
+        match kept.state {
             State::Open => Ok(Resolved {
-                item: holder.id.clone(),
-                text: holder.text.clone(),
+                item: kept.id.clone(),
+                text: kept.text.clone(),
                 day: day.to_owned(),
                 number,
             }),
-            State::Done => Err(refusal("done")),
+            State::Done | State::Superseded => Err(refusal("done")),
             State::Dropped => Err(refusal("dropped")),
-            State::Superseded => match self.latest(holder) {
-                Some(later) => Err(refusal(&format!("put off to {}", later.since))),
-                None => Err(refusal("done")),
-            },
         }
     }
 
-    fn latest<'held>(&'held self, todo: &'held Todo) -> Option<&'held Todo> {
-        let mut found = None;
-        let mut at = todo.next;
-        while let Some(next) = at.and_then(|next| self.held.get(next)) {
-            found = Some(next);
-            at = next.next;
-        }
-        found
+    fn later<'held>(&'held self, todo: &'held Todo) -> impl Iterator<Item = &'held Todo> {
+        std::iter::successors(Some(todo), |todo| {
+            todo.next.and_then(|next| self.held.get(next))
+        })
+        .skip(1)
     }
 
     #[must_use]
@@ -476,9 +478,10 @@ impl Todos {
             .iter()
             .filter(|todo| {
                 todo.state == State::Done
-                    && todo
-                        .closed
-                        .is_some_and(|closed| zone_day(closed, zone) == day)
+                    && todo.closed.is_some_and(|closed| {
+                        let shown = zone_day(closed, zone);
+                        todo.closed_on.as_ref().max(Some(&shown)) == Some(&day)
+                    })
             })
             .map(|todo| todo.text.clone())
             .collect();
@@ -558,7 +561,6 @@ impl Todos {
         let today = self.today(now, zone);
         let mut plan = Plan {
             today: today.clone(),
-            due: self.due(now, zone),
             ..Plan::default()
         };
         for (date, day) in &self.days {

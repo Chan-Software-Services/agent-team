@@ -125,15 +125,12 @@ pub async fn date(
     pid: Option<u32>,
     request: DayDateRequest,
 ) -> Result<DayAnswer, Error> {
-    date_of(&request.date)?;
+    let date = date_of(&request.date)?.to_string();
     run(
         shared,
         pid,
         request.from,
-        Change::Date {
-            n: request.n,
-            date: request.date,
-        },
+        Change::Date { n: request.n, date },
     )
     .await
 }
@@ -169,16 +166,16 @@ async fn run(
     let unposted = day_roll::roll(&shared, now, &zone).await?;
     let todos = read_todos(&shared).await?;
     let today = todos.today(now, &zone);
-    within(&change, &today)?;
     let key = sent.as_ref().map(|sent| key(sent, &change)).transpose()?;
     if let Some(key) = &key
         && let Some(did) = logged(&shared, &todos, key, &change, &today).await?
     {
-        if let (Some(why), Change::Add { text, .. }) = (&unposted, &change) {
-            return Err(added_unposted(text, why));
+        if let (Some(why), Change::Add { .. }) = (&unposted, &change) {
+            return Err(added_unposted(&did.text, why));
         }
-        return Ok(answer(Some(did), &todos, now, &zone));
+        return Ok(answer(Some(did.line()), &todos, now, &zone));
     }
+    within(&change, &today)?;
     if let Some(why) = unposted {
         return Err(Error::from(ItemReason::DayNotPosted(format!(
             "today's list could not be posted: {why}; nothing was changed, try again"
@@ -325,12 +322,9 @@ impl Lines<'_> {
         let mut number = None;
         if verb == "keep"
             && let Some(held) = self.todos.number_on(&resolved.item, self.today)
-            && let Some(message) = self
-                .todos
-                .day(self.today)
-                .and_then(|day| day.message().cloned())
+            && let Some(message) = self.todos.message_on(&resolved.item, self.today)
         {
-            events.push(surfaced(&ts, &item, held, &message));
+            events.push(surfaced(&ts, &item, held, message));
             number = Some(held);
         }
         Ok((
@@ -406,7 +400,7 @@ async fn logged(
     key: &ActKey,
     change: &Change,
     today: &str,
-) -> Result<Option<String>, Error> {
+) -> Result<Option<Did>, Error> {
     let events = crate::asks::events_of(shared, &TaskId::team()).await?;
     let word = key
         .as_str()
@@ -439,16 +433,13 @@ async fn logged(
         Change::Keep { n } => (number.or(Some(*n)), None),
         Change::Add { .. } | Change::Done { .. } | Change::Drop { .. } => (number, None),
     };
-    Ok(Some(
-        Did {
-            verb: change.verb(),
-            text,
-            item: None,
-            number,
-            date,
-        }
-        .line(),
-    ))
+    Ok(Some(Did {
+        verb: change.verb(),
+        text,
+        item: None,
+        number,
+        date,
+    }))
 }
 
 fn follow(

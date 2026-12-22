@@ -387,7 +387,6 @@ fn a_zone_change_that_moves_the_date_back_rolls_nothing_and_one_forward_rolls_on
     assert_eq!(todos.list_day(), Some(WED));
     let change = time("2026-12-15", "18:00:00");
     assert_eq!(todos.today(change, &los_angeles), WED);
-    assert!(!todos.due(change, &los_angeles));
     assert!(ledger.plan(change, &los_angeles).is_empty());
     assert_eq!(todos.next_number(WED), 3);
     let sent = time("2026-12-15", "16:30:00");
@@ -395,9 +394,13 @@ fn a_zone_change_that_moves_the_date_back_rolls_nothing_and_one_forward_rolls_on
     assert_eq!(resolved.text, "beta");
     assert_eq!(resolved.day, WED);
     let next = time("2026-12-16", "08:00:00");
-    assert!(!todos.due(next, &los_angeles), "LA is still on Tuesday");
+    assert!(
+        ledger.plan(next, &los_angeles).is_empty(),
+        "LA is still on Tuesday"
+    );
     let forward = time("2026-12-17", "08:00:00");
-    assert!(todos.due(forward, &los_angeles));
+    let rolled = ledger.plan(forward, &los_angeles);
+    assert_eq!(rolled.head.map(|head| head.day), Some(THU.to_owned()));
     let mut ahead = Ledger::new();
     ahead.open(&at(MON, "08:00:00"), "alpha", MON);
     ahead.roll(&at(MON, "12:00:00"), &los_angeles);
@@ -431,6 +434,23 @@ fn a_zone_change_keeps_today_at_the_list_day_for_an_add_and_a_number_sent_before
         todos.resolve(1, Some(sent)).expect("1 on D+2").day,
         WED.to_owned()
     );
+}
+
+#[test]
+fn a_to_do_done_after_a_zone_change_moved_the_date_back_is_done_today() {
+    let taipei = zone("Asia/Taipei");
+    let los_angeles = zone("America/Los_Angeles");
+    let mut ledger = Ledger::new();
+    let alpha = ledger.open(&at(MON, "08:00:00"), "alpha", MON);
+    ledger.roll(&at(MON, "12:00:00"), &taipei);
+    ledger.roll(&at(TUE, "01:00:00"), &taipei);
+    ledger.roll(&at("2026-12-15", "16:05:00"), &taipei);
+    ledger.close(&at("2026-12-15", "20:00:00"), &alpha, "done");
+    let listing = ledger
+        .todos()
+        .listing(time("2026-12-15", "20:01:00"), &los_angeles);
+    assert_eq!(listing.day, WED);
+    assert_eq!(listing.done, vec!["alpha".to_owned()]);
 }
 
 #[test]

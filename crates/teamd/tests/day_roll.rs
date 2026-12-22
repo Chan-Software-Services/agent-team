@@ -20,7 +20,7 @@ use team_api::door::{
     PostAnswer, result,
 };
 use team_api::wire::{
-    DayAddRequest, DayAnswer, DayNumberRequest, DoorJob, DoorJobResult, StreamFrame,
+    DayAddRequest, DayAnswer, DayDateRequest, DayNumberRequest, DoorJob, DoorJobResult, StreamFrame,
 };
 use team_clock::{Clock, FakeClock, SystemClock, Timestamp};
 use team_core::door_post;
@@ -569,6 +569,21 @@ impl Town {
         })
     }
 
+    fn keep(&self, n: u64, from: Option<&str>) -> Result<DayAnswer, ClientError> {
+        self.client().day_keep(&DayNumberRequest {
+            n,
+            from: from.map(str::to_owned),
+        })
+    }
+
+    fn date(&self, n: u64, date: &str, from: Option<&str>) -> Result<DayAnswer, ClientError> {
+        self.client().day_date(&DayDateRequest {
+            n,
+            date: date.to_owned(),
+            from: from.map(str::to_owned),
+        })
+    }
+
     fn done(&self, n: u64, from: Option<&str>) -> Result<DayAnswer, ClientError> {
         self.client().day_done(&DayNumberRequest {
             n,
@@ -942,7 +957,7 @@ fn a_first_add_whose_head_post_fails_logs_its_to_do_once_and_leaves_one_head() {
     );
     assert_eq!(town.count("item-opened"), 1);
     assert_eq!(town.count("item-surfaced"), 0);
-    assert_eq!(refused(town.add(DENTIST, Some(word))), message);
+    assert_eq!(refused(town.add("Ring the dentist", Some(word))), message);
     assert_eq!(town.count("item-opened"), 1);
 
     town.script().post = None;
@@ -1192,6 +1207,37 @@ fn a_done_sent_before_midnight_closes_the_number_of_yesterdays_list_after_the_ro
 }
 
 #[test]
+fn a_date_to_tomorrow_retried_on_that_day_answers_as_it_did_first() {
+    let word = "9000000000000001";
+    let town = Town::with_assistant(&monday(), &at(MON, "23:59"));
+    town.says(word, &at(MON, "23:58"));
+    let first = town.date(2, TUE, Some(word)).expect("put off");
+
+    town.set(&at(TUE, "00:01"));
+    let retried = town.date(2, TUE, Some(word)).expect("the retry answers");
+
+    assert_eq!(retried.did, first.did);
+    assert_eq!(town.count("item-opened"), 3);
+    assert_eq!(town.count("item-closed"), 1);
+}
+
+#[test]
+fn a_keep_and_a_done_both_sent_before_midnight_and_run_after_it_close_the_kept_to_do() {
+    let keep = "9000000000000001";
+    let done = "9000000000000002";
+    let town = Town::with_assistant(&monday(), &at(TUE, "00:05"));
+    town.says(keep, &at(MON, "23:58"));
+    town.says(done, &at(MON, "23:59"));
+    town.keep(2, Some(keep)).expect("kept");
+
+    let answer = town.done(2, Some(done)).expect("closed");
+
+    assert_eq!(answer.done, [PASSPORT]);
+    assert_eq!(rows(&answer), [(1, DENTIST, 4, true)]);
+    assert_eq!(town.count("item-closed"), 2);
+}
+
+#[test]
 fn a_verb_logs_nothing_when_todays_head_cannot_be_posted() {
     let town = Town::new(&monday(), &at(TUE, "00:05"));
     town.script().post = Some(DoorFailureClass::Unavailable);
@@ -1369,6 +1415,17 @@ fn a_head_claim_the_takeovers_reconciler_settles_failed_is_posted_again_once() {
             ("done".to_owned(), None)
         ]
     );
+    wait_for("the notice that the first head may have gone out", || {
+        town.events().iter().any(|line| {
+            line["event"] == "item-opened"
+                && line["key"] == format!("assistant/day-post/{TUE}")
+                && line["text"].as_str().is_some_and(|text| {
+                    text.starts_with(&format!(
+                        "teamd stopped during a post to assistant (day-post/{TUE}), so it may not have gone out"
+                    ))
+                })
+        })
+    });
 }
 
 #[test]

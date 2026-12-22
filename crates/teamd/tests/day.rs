@@ -682,6 +682,26 @@ fn the_assistant_adds_on_daniels_own_message_with_a_key_a_link_and_that_message(
 }
 
 #[test]
+fn a_keep_of_a_mid_day_add_gives_the_kept_to_do_the_adds_message() {
+    let home = Home::new(&Session::Named("assistant"));
+    home.list_of_today();
+    let token = home.token();
+    let _service = home.serve();
+    by_daniel(&home, &token, &Call::Add("Buy stamps", Some(1))).expect("the add");
+    let before = home.ledger().len();
+
+    command_line_as_daniel(&home, &Call::Keep(3)).expect("the keep");
+
+    let logged = home.logged_since(before);
+    let surfaced = events_of(&logged, "item-surfaced");
+    assert_eq!(surfaced.len(), 1, "{logged:?}");
+    assert_eq!(
+        surfaced[0]["messages"],
+        json!([{"door": "discord", "id": message()}])
+    );
+}
+
+#[test]
 fn a_retry_with_the_same_message_and_item_logs_nothing_and_answers_with_the_first_text() {
     let home = Home::new(&Session::Named("assistant"));
     home.list_of_today();
@@ -777,6 +797,20 @@ fn a_number_that_is_not_on_the_list_and_a_date_that_is_not_after_today_are_refus
         assert_refused_with(&refused, words);
     }
     assert_eq!(home.ledger().len(), before);
+}
+
+#[test]
+fn a_date_written_without_dashes_is_logged_in_the_dashed_form() {
+    let home = Home::new(&Session::CommandLine);
+    home.list_of_today();
+    let _service = home.serve();
+    let later = in_days(3);
+
+    command_line(&home, &Call::Date(1, later.replace('-', ""))).expect("the date");
+
+    let ledger = home.ledger();
+    let put_off = events_of(&ledger, "item-opened");
+    assert_eq!(put_off.last().expect("the later to-do")["since"], later);
 }
 
 #[test]
