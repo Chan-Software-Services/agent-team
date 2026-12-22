@@ -10,7 +10,7 @@ Its rules are `roles/assistant.md`'s, and it copies no line of them: "Discord" f
 
 1. **Name.** To only see the zone, go to step 3.
    Turn the place Daniel names into an IANA name, as `Europe/Lisbon` for Lisbon, and say it back to them.
-   An offset such as `+01:00` or a city's name alone is refused.
+   An offset such as `+01:00`, or a city's name that is not itself an IANA name, such as `Taipei`, is refused.
    When the place has more than one zone, ask which.
 2. **Set.** Run `team zone set <zone> --from <their message id>`.
    For the zone a machine is meant to be in, run `team zone set <zone> --machine <name> --from <their message id>` instead, which leaves Daniel's zone as it is.

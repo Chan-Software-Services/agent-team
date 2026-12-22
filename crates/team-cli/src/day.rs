@@ -22,7 +22,7 @@ team day [--json]   the day list, through teamd: "Day: <ddd YYYY-MM-DD>" (the da
                     or "Thread: none, the day's post was deleted" when the head post it would open on is gone,
                     each open to-do as "<n>. <text> (day <k>[, asked])", "Done today:" with the to-dos finished since the
                     day began, and "Not done: <step>: <reason>" for each roll-over step still unsettled; --json is one object
-                    with did, day, zone, fallback, thread, thread_gone (only when true), todos, done and not_done
+                    with day, zone, fallback, thread (only when open), thread_gone (only when true), todos, done and not_done
 team day add <text> [--item <1-10>] [--from <message id>]
                     adds a to-do, one line of at most 200 characters; --item is the place of the item in Daniel's message the
                     text came from, 1 to 10, 1 when left out; the same message and --item added again logs nothing and answers
@@ -52,7 +52,8 @@ team day roll --dry-run [--at <UTC time>] [--home <team home>]
                     do, writing and posting nothing: the lines, each only when it applies,
                       dry run at <UTC time>: <ddd YYYY-MM-DD> in <zone>   the day the instant falls on in Daniel's zone
                       day ended: <ddd YYYY-MM-DD>                          the last list's day, when it is before that day
-                      archive: the thread of <ddd YYYY-MM-DD>, <door ref>       one for each earlier day whose thread is still to archive
+                      archive: the thread of <ddd YYYY-MM-DD>, <door ref>       one for each earlier day whose thread is still to archive,
+                                                                                but one in flight or that failed within the hour
                       carry: <n>. <text> (day <k>[, asked])                one for each to-do on the new list, in its new number
                       question: <n>. <text>                                one for each to-do the 3-day question asks
                       post:                                                the head post's text, each line indented two spaces
