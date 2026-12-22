@@ -24,8 +24,9 @@ else
   if ((memory_status > 1)) || ! jq -e '(.limits | type == "object") and (.projects | type == "array")' <<<"$memory_answer" >/dev/null 2>&1; then
     memory_why=$(first_error)
     [[ -n $memory_why ]] || memory_why="it exited $memory_status with no answer"
-    ((memory_status != 75)) || memory_cli_fix="make what it names readable, then run team-doctor again"
-    report "memory index" WARN "team memory check did not answer: $memory_why" "$memory_cli_fix"
+    memory_fix=$memory_cli_fix
+    ((memory_status != 75)) || memory_fix="make what it names readable, then run team-doctor again"
+    report "memory index" WARN "team memory check did not answer: $memory_why" "$memory_fix"
   else
     memory_view=$(jq -c "$memory_commas"'
       def uniq: reduce .[] as $x ([]; if index([$x]) then . else . + [$x] end);

@@ -165,7 +165,12 @@ pub fn directories_in(directory: &Path) -> Result<Vec<PathBuf>, Error> {
     let fail = |path: &Path, error: io::Error| unavailable(FileAction::Read, path, &error);
     let entries = match fs::read_dir(directory) {
         Ok(entries) => entries,
-        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(Vec::new()),
+        Err(error)
+            if error.kind() == io::ErrorKind::NotFound
+                && fs::symlink_metadata(directory).is_err() =>
+        {
+            return Ok(Vec::new());
+        }
         Err(error) => return Err(fail(directory, error)),
     };
     let mut directories = Vec::new();

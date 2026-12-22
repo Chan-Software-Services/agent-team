@@ -173,3 +173,16 @@ fn a_memory_path_that_is_a_file_fails_the_check_and_is_named() {
         "{err}"
     );
 }
+
+#[test]
+fn a_memory_link_that_leads_nowhere_fails_the_check_and_is_named() {
+    let home = home();
+    let memory = home.path().join("memory");
+    std::os::unix::fs::symlink(home.path().join("gone"), &memory).expect("the link");
+    let (code, out, err) = run(home.path(), &[]);
+    assert_eq!((code, out.as_str()), (Some(75), ""));
+    assert!(
+        err.contains(&format!("could not read {}:", memory.display())),
+        "{err}"
+    );
+}

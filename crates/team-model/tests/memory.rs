@@ -880,8 +880,7 @@ fn the_printed_map_keeps_every_topic_note_however_often_the_index_links_it() {
     write(
         &home,
         "memory/proj/topic-loose.md",
-        &memory::topic_note("loose", "Loose", &["- [the fifth](five.md)".to_owned()])
-            .expect("a note"),
+        "---\nname: topic-loose\ndescription: Loose\nmetadata:\n  type: reference\n  originSessionId: 5e1f\n---\n\n- [what the fifth is, by hand](five.md)\n\n- [the fifth again](five.md)\n",
     );
     let index = files(&home)["MEMORY.md"].clone();
     write(
@@ -968,6 +967,43 @@ fn the_printed_map_names_what_it_skips_and_refuses_a_note_with_prose() {
     );
     write(&home, "memory/proj/MEMORY.md", "- [p](topic-p.md)\n");
     assert!(memory::printed_map(&directory(&home)).is_err());
+    write(&home, "memory/proj/MEMORY.md", "- [one](one.md)\n");
+    assert_eq!(
+        memory::printed_map(&directory(&home)).expect_err("unlinked"),
+        ["topic-p.md line 5 is prose, not a line starting \"- [\""]
+    );
+}
+
+#[test]
+fn the_printed_map_refuses_a_directory_with_a_file_that_cannot_be_read() {
+    let unread = Directory::new(
+        "proj",
+        [("one.md".to_owned(), None), ("topic-p.md".to_owned(), None)],
+    );
+    assert_eq!(
+        memory::printed_map(&unread).expect_err("unread"),
+        ["one.md cannot be read", "topic-p.md cannot be read"]
+    );
+}
+
+#[test]
+fn the_printed_map_says_a_line_to_a_missing_memory_is_dropped_and_regroup_drops_it() {
+    let home = clean();
+    let note = files(&home)["topic-guards.md"].clone();
+    write(
+        &home,
+        "memory/proj/topic-guards.md",
+        &format!("{note}- [gone](ghost.md)\n"),
+    );
+    let printed = memory::printed_map(&directory(&home)).expect("a map");
+    assert!(
+        printed.contains("\n# topic-guards.md lists ghost, which has no file: applying this map drops it from topic-guards.md\n"),
+        "{printed}"
+    );
+    let plan =
+        memory::regroup(&directory(&home), &parse(&printed).expect("a map")).expect("a plan");
+    apply(&home, &plan);
+    assert_eq!(files(&home)["topic-guards.md"], note);
 }
 
 fn clean() -> Home {

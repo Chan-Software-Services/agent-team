@@ -504,16 +504,16 @@ pub fn read_topic(file: &str, text: &str) -> Result<Topic, String> {
     Ok(topic)
 }
 
+fn misnamed(file: &str, name: &str) -> String {
+    format!("{file}'s front matter names it {name}, whose file is {name}.md")
+}
+
 fn read_note(file: &str, text: &str) -> Result<Topic, String> {
     let topic = read_topic(file, text)?;
-    let named = topic_file(&topic.name);
-    if file == named {
+    if file == topic_file(&topic.name) {
         Ok(topic)
     } else {
-        Err(format!(
-            "{file}'s front matter names it {TOPIC}{}, whose file is {named}",
-            topic.name
-        ))
+        Err(misnamed(file, &format!("{TOPIC}{}", topic.name)))
     }
 }
 
@@ -738,13 +738,32 @@ fn stem(file: &str) -> &str {
     file.strip_suffix(".md").unwrap_or(file)
 }
 
+fn says(file: &str, text: &str, description: &str, memories: &[&str]) -> bool {
+    read_note(file, text).is_ok_and(|note| {
+        let mut seen = BTreeSet::new();
+        note.description == description
+            && note.broken.is_empty()
+            && note
+                .entries
+                .iter()
+                .map(|entry| entry.memory.as_str())
+                .filter(|memory| seen.insert(*memory))
+                .eq(memories.iter().copied())
+    })
+}
+
+fn unread(directory: &Directory) -> Vec<String> {
+    directory
+        .unread
+        .iter()
+        .map(|file| format!("{file} cannot be read"))
+        .collect()
+}
+
 pub fn regroup(directory: &Directory, map: &Map) -> Result<Plan, Vec<String>> {
     let project = &directory.project;
-    let mut problems: Vec<String> = Vec::new();
+    let mut problems = unread(directory);
     let mut replaced: Vec<String> = Vec::new();
-    for file in &directory.unread {
-        problems.push(format!("{file} cannot be read"));
-    }
     let kept: BTreeSet<String> = map
         .topics
         .iter()
@@ -800,10 +819,9 @@ pub fn regroup(directory: &Directory, map: &Map) -> Result<Plan, Vec<String>> {
                 Ok(memory) if memory.name == row.memory => {
                     described.insert(&row.memory, memory);
                 }
-                Ok(memory) => problems.push(format!(
-                    "memory/{project}/{file}'s front matter names it {}, whose file is {}.md",
-                    memory.name, memory.name
-                )),
+                Ok(memory) => {
+                    problems.push(misnamed(&format!("memory/{project}/{file}"), &memory.name))
+                }
                 Err(why) => problems.push(format!("memory/{project}/{file} is no memory: {why}")),
             },
         }
@@ -813,16 +831,23 @@ pub fn regroup(directory: &Directory, map: &Map) -> Result<Plan, Vec<String>> {
     let mut warnings: Vec<String> = Vec::new();
     let mut index_lines: Vec<String> = Vec::new();
     for topic in &map.topics {
-        let entries: Vec<String> = map
+        let filed: Vec<&Memory> = map
             .rows
             .iter()
             .filter(|row| row.place == Place::Topic(topic.name.clone()))
             .filter_map(|row| described.get(row.memory.as_str()))
-            .map(topic_line)
             .collect();
+        let entries: Vec<String> = filed.iter().copied().map(topic_line).collect();
         match topic_note(&topic.name, &topic.description, &entries) {
-            Ok(text) => {
+            Ok(built) => {
                 let file = topic_file(&topic.name);
+                let names: Vec<&str> = filed.iter().map(|memory| memory.name.as_str()).collect();
+                let text = directory
+                    .files
+                    .get(&file)
+                    .filter(|text| says(&file, text, &topic.description, &names))
+                    .cloned()
+                    .unwrap_or(built);
                 lines.push(format!(
                     "{file}: {} memories, {} bytes",
                     entries.len(),
@@ -1146,7 +1171,7 @@ pub fn printed_map(directory: &Directory) -> Result<String, Vec<String>> {
     let mut standalone: Vec<&str> = Vec::new();
     let mut notes: Vec<String> = Vec::new();
     let mut listed: BTreeMap<String, String> = BTreeMap::new();
-    let mut problems: Vec<String> = Vec::new();
+    let mut problems = unread(directory);
     let present = |name: &str| directory.files.contains_key(&format!("{name}.md"));
     if let Some(index) = directory.files.get(INDEX) {
         for (_, item) in items(index) {
@@ -1161,9 +1186,9 @@ pub fn printed_map(directory: &Directory) -> Result<String, Vec<String>> {
             }
         }
     }
-    let mut read: BTreeSet<&str> = BTreeSet::new();
+    let mut printed: BTreeSet<&str> = BTreeSet::new();
     for (file, text) in linked_notes.into_iter().chain(directory.notes()) {
-        if !read.insert(file) {
+        if !printed.insert(file) {
             continue;
         }
         match read_note(file, text) {
@@ -1175,7 +1200,9 @@ pub fn printed_map(directory: &Directory) -> Result<String, Vec<String>> {
                 for entry in topic.entries {
                     let memory = entry.memory;
                     if !present(&memory) {
-                        notes.push(format!("# {file} lists {memory}, which has no file"));
+                        notes.push(format!(
+                            "# {file} lists {memory}, which has no file: applying this map drops it from {file}"
+                        ));
                         continue;
                     }
                     match listed.get(&memory) {
