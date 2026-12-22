@@ -127,11 +127,7 @@ fn status(
     let answer = connected.and_then(|client| client.lease_status());
     match answer {
         Ok(answer) => {
-            let unconfirmed = answer.unconfirmed.map(|error| ClientError::Answered {
-                class: error.class.into(),
-                reason: error.reason,
-                message: error.message,
-            });
+            let unconfirmed = answer.unconfirmed.map(ClientError::from);
             shown(
                 &answer.lease,
                 json,
