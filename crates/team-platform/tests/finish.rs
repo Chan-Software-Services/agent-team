@@ -93,6 +93,9 @@ impl Platform for Failing {
     fn files_in(&self, directory: &Path) -> Result<Vec<PathBuf>, Error> {
         self.inner.files_in(directory)
     }
+    fn directories_in(&self, directory: &Path) -> Result<Vec<PathBuf>, Error> {
+        self.inner.directories_in(directory)
+    }
     fn remove(&self, path: &Path) -> Result<(), Error> {
         self.inner.remove(path)
     }

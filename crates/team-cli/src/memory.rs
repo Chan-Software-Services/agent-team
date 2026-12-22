@@ -8,9 +8,10 @@ use team_api::wire::{
     MemoryApproveRequest, MemoryCollectRequest, MemoryDropRequest, MemoryFile, MemoryItem,
     MemoryRegroupRequest, MemoryTicketRequest,
 };
+use team_core::memory::{indexed_projects, read_directory};
 use team_model::error::{ItemReason, TeamdReason};
 use team_model::ids::{ProposalId, TaskId};
-use team_model::memory::{self as rules, Directory};
+use team_model::memory as rules;
 use team_platform::Platform;
 
 use crate::queue::{proposal, task};
@@ -115,7 +116,7 @@ pub enum Command {
     },
     #[command(
         about = "Check each project's memory index against its caps, and every memory's reachability",
-        after_long_help = "Reads the team home with no teamd, memory/<project>/ for each project named, or each memory/<name>/ that holds a MEMORY.md when none is: its MEMORY.md against the 200 lines or 25,000 characters a session loads and the headroom of 150 lines or 18,750 characters, every memory file reached by a link line in MEMORY.md or in a topic note it links, each link whose file is missing, each index line with no whole link, and each topic note past the 4,096 bytes Claude Code's recall shows.\nPrints \"<project>: MEMORY.md <n> lines, <c> characters\" and a line for each finding: \"<project>: unreachable <file>\", \"<project>: <file> links <target>, which is missing\", \"<project>: <file> line <n> is an index line with no whole link\", \"<project>: <file> is <b> bytes, past the 4,096 bytes recall shows\", \"<project>: <file> cannot be read\", and the index past its cap or its headroom.\n--json prints {limits: {lines, characters, headroom_lines, headroom_characters, note_bytes}, projects}, each project {project, index: {lines, characters, kept, past_cap, past_headroom} or null, unreachable, missing: [{file, link}], broken: [{file, line}], large: [{file, bytes}], unread}.\nExits 0 with no finding, 1 with any (the JSON is still printed), 2 a malformed command line."
+        after_long_help = "Reads the team home with no teamd, memory/<project>/ for each project named, or each memory/<name>/ that holds a MEMORY.md when none is: its MEMORY.md against the 200 lines or 25,000 characters a session loads and the headroom of 150 lines or 18,750 characters, every memory file reached by a link line in MEMORY.md or in a topic note it links, each link whose file is missing, each index line with no whole link, and each topic note past the 4,096 bytes Claude Code's recall shows.\nPrints \"<project>: MEMORY.md <n> lines, <c> characters\" and a line for each finding: \"<project>: unreachable <file>\", \"<project>: <file> links <target>, which is missing\", \"<project>: <file> line <n> is an index line with no whole link\", \"<project>: <file> is <b> bytes, past the 4,096 bytes recall shows\", \"<project>: <file> cannot be read\", and the index past its cap or its headroom.\n--json prints {limits: {lines, characters, headroom_lines, headroom_characters, note_bytes}, projects}, each project {project, index: {lines, characters, kept, past_cap, past_headroom} or null, unreachable, missing: [{file, link}], broken: [{file, line}], large: [{file, bytes}], unread}.\nExits 0 with no finding, 1 with any (the JSON is still printed), 2 a malformed command line, 75 when memory/ or a project's directory cannot be read, naming it."
     )]
     Check {
         #[arg(
@@ -241,57 +242,10 @@ fn regroup(
         .collect())
 }
 
-fn directory(
-    platform: &dyn Platform,
-    home: &std::path::Path,
-    project: &str,
-) -> Result<Directory, ClientError> {
-    let mut files = Vec::new();
-    for path in platform.files_in(&home.join(rules::directory(project)?))? {
-        let Some(name) = path.file_name().and_then(|name| name.to_str()) else {
-            continue;
-        };
-        if !Directory::wanted(name) {
-            continue;
-        }
-        match platform.read(&path) {
-            Ok(Some(bytes)) => files.push((
-                name.to_owned(),
-                Some(String::from_utf8_lossy(&bytes).into_owned()),
-            )),
-            Ok(None) => {}
-            Err(_) => files.push((name.to_owned(), None)),
-        }
-    }
-    Ok(Directory::new(project, files))
-}
-
 fn printed(platform: &dyn Platform, project: &str) -> Result<String, ClientError> {
     let home = platform.team_home()?;
-    rules::printed_map(&directory(platform, &home, project)?)
+    rules::printed_map(&read_directory(platform, &home, project)?)
         .map_err(|problems| ClientError::local(ItemReason::MemoryRefused(problems.join("\n"))))
-}
-
-fn indexed_projects(
-    platform: &dyn Platform,
-    home: &std::path::Path,
-) -> Result<Vec<String>, ClientError> {
-    let root = home.join(rules::DIRECTORY);
-    let mut projects = Vec::new();
-    for entry in std::fs::read_dir(&root).into_iter().flatten().flatten() {
-        let Some(project) = entry.file_name().to_str().map(str::to_owned) else {
-            continue;
-        };
-        if rules::valid_name(&project)
-            && platform
-                .file_state(&root.join(&project).join(rules::INDEX))?
-                .is_some()
-        {
-            projects.push(project);
-        }
-    }
-    projects.sort();
-    Ok(projects)
 }
 
 fn checked(
@@ -309,7 +263,7 @@ fn checked(
     for project in &projects {
         reports.push((
             project.clone(),
-            rules::check(&directory(platform, &home, project)?),
+            rules::check(&read_directory(platform, &home, project)?),
         ));
     }
     let code = u8::from(reports.iter().any(|(_, report)| !report.clean()));

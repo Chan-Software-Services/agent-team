@@ -438,3 +438,27 @@ fn the_directory_reader_lists_a_projects_top_level_md_files_with_their_text() {
     assert!(directory.unread.is_empty(), "{:?}", directory.unread);
     assert!(memory::read_directory(&home.platform, &home.home, "bad/name").is_err());
 }
+
+#[test]
+fn the_indexed_projects_are_the_directories_under_memory_that_hold_an_index() {
+    let home = Home::new();
+    let indexed = || memory::indexed_projects(&home.platform, &home.home);
+    assert_eq!(indexed().expect("no memory/"), Vec::<String>::new());
+    for path in [
+        "memory/beta/MEMORY.md",
+        "memory/alpha/MEMORY.md",
+        "memory/loose/a.md",
+        "memory/MEMORY.md",
+    ] {
+        let path = home.home.join(path);
+        std::fs::create_dir_all(path.parent().expect("a parent")).expect("the directory");
+        std::fs::write(path, "").expect("a file");
+    }
+    assert_eq!(indexed().expect("the projects"), ["alpha", "beta"]);
+    std::fs::remove_dir_all(home.home.join("memory")).expect("removed");
+    std::fs::write(home.home.join("memory"), "").expect("a file in its place");
+    assert_eq!(
+        indexed().expect_err("no directory").class,
+        Class::Unavailable
+    );
+}

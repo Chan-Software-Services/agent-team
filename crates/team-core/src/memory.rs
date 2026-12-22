@@ -211,6 +211,19 @@ fn noted(path: &Path, text: &str, memory: &Memory) -> Result<String, Error> {
     Ok(wanted)
 }
 
+pub fn indexed_projects(platform: &dyn Platform, home: &Path) -> Result<Vec<String>, Error> {
+    let mut projects = Vec::new();
+    for path in platform.directories_in(&home.join(DIRECTORY))? {
+        let Some(project) = path.file_name().and_then(|name| name.to_str()) else {
+            continue;
+        };
+        if valid_name(project) && platform.file_state(&path.join(INDEX))?.is_some() {
+            projects.push(project.to_owned());
+        }
+    }
+    Ok(projects)
+}
+
 pub fn read_directory(
     platform: &dyn Platform,
     home: &Path,

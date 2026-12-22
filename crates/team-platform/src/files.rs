@@ -161,6 +161,27 @@ pub fn files_in(directory: &Path) -> Result<Vec<PathBuf>, Error> {
     Ok(files)
 }
 
+pub fn directories_in(directory: &Path) -> Result<Vec<PathBuf>, Error> {
+    let fail = |path: &Path, error: io::Error| unavailable(FileAction::Read, path, &error);
+    let entries = match fs::read_dir(directory) {
+        Ok(entries) => entries,
+        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(Vec::new()),
+        Err(error) => return Err(fail(directory, error)),
+    };
+    let mut directories = Vec::new();
+    for entry in entries {
+        let path = entry.map_err(|error| fail(directory, error))?.path();
+        match fs::metadata(&path) {
+            Ok(metadata) if metadata.is_dir() => directories.push(path),
+            Ok(_) => {}
+            Err(error) if error.kind() == io::ErrorKind::NotFound => {}
+            Err(error) => return Err(fail(&path, error)),
+        }
+    }
+    directories.sort_unstable();
+    Ok(directories)
+}
+
 pub fn remove(path: &Path) -> Result<(), Error> {
     match fs::remove_file(path) {
         Ok(()) => Ok(()),

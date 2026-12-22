@@ -138,3 +138,38 @@ fn a_project_that_is_no_name_is_refused() {
     assert_eq!(code, Some(1));
     assert!(err.contains("no directory name"), "{err}");
 }
+
+fn set_mode(path: &Path, mode: u32) {
+    use std::os::unix::fs::PermissionsExt;
+    std::fs::set_permissions(path, std::fs::Permissions::from_mode(mode)).expect("the mode");
+}
+
+#[test]
+fn a_memory_directory_that_cannot_be_read_fails_the_check_and_is_named() {
+    let home = home();
+    clean(home.path(), "alpha");
+    let memory = home.path().join("memory");
+    set_mode(&memory, 0o000);
+    let runs = [run(home.path(), &[]), run(home.path(), &["--json"])];
+    set_mode(&memory, 0o755);
+    for (code, out, err) in runs {
+        assert_eq!((code, out.as_str()), (Some(75), ""));
+        assert!(
+            err.contains(&format!("could not read {}:", memory.display())),
+            "{err}"
+        );
+    }
+}
+
+#[test]
+fn a_memory_path_that_is_a_file_fails_the_check_and_is_named() {
+    let home = home();
+    write(home.path(), "memory", "not a directory\n");
+    let (code, out, err) = run(home.path(), &[]);
+    assert_eq!((code, out.as_str()), (Some(75), ""));
+    let memory = home.path().join("memory");
+    assert!(
+        err.contains(&format!("could not read {}:", memory.display())),
+        "{err}"
+    );
+}

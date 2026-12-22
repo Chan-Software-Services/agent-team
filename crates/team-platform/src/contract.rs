@@ -136,6 +136,11 @@ macro_rules! contract_suite {
         }
 
         #[test]
+        fn a_directorys_directories_are_listed_in_name_order_with_those_it_links() {
+            $crate::contract::a_directorys_directories_are_listed_in_name_order_with_those_it_links::<$subject>();
+        }
+
+        #[test]
         fn missing_directories_are_created_and_present_ones_kept() {
             $crate::contract::missing_directories_are_created_and_present_ones_kept::<$subject>();
         }
@@ -756,6 +761,44 @@ pub fn a_directorys_files_are_listed_in_name_order_without_its_links_and_directo
     let file = store.join("a.md");
     let refused = subject.files_in(&file).expect_err("a file holds no files");
     refused_at(refused, FileAction::Read, &file);
+}
+
+pub fn a_directorys_directories_are_listed_in_name_order_with_those_it_links<S: Subject>() {
+    let root = root();
+    let subject = platform::<S>(root.path());
+    let memory = root.path().join("memory");
+    assert_eq!(
+        subject
+            .directories_in(&memory)
+            .expect("an absent directory"),
+        Vec::<PathBuf>::new()
+    );
+    fs::create_dir(&memory).expect("the directory");
+    for name in ["b", "a"] {
+        fs::create_dir(memory.join(name)).expect("a directory in it");
+    }
+    let file = memory.join("c.md");
+    fs::write(&file, "c").expect("a file in it");
+    for (target, link) in [("a", "d"), ("c.md", "e"), ("gone", "f")] {
+        symlink(memory.join(target), memory.join(link)).expect("a link in it");
+    }
+    assert_eq!(
+        subject.directories_in(&memory).expect("its directories"),
+        ["a", "b", "d"].map(|name| memory.join(name))
+    );
+
+    let refused = subject
+        .directories_in(&file)
+        .expect_err("a file holds no directories");
+    refused_at(refused, FileAction::Read, &file);
+    set_mode(&memory, 0o000);
+    let refused = subject.directories_in(&memory);
+    set_mode(&memory, 0o700);
+    refused_at(
+        refused.expect_err("an unreadable directory"),
+        FileAction::Read,
+        &memory,
+    );
 }
 
 pub fn missing_directories_are_created_and_present_ones_kept<S: Subject>() {
