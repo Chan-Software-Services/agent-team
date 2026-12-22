@@ -29,7 +29,7 @@ const NOT_JSON: &str = "not JSON";
 
 const GONE_CHECK_EVERY: Duration = Duration::from_millis(100);
 
-pub const TORN_WAIT: Duration = Duration::from_secs(10);
+const TORN_WAIT: Duration = Duration::from_secs(10);
 
 const TORN_NAME_DIGITS: usize = 12;
 
