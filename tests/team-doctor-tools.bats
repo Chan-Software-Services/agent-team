@@ -109,7 +109,7 @@ lock_has_its_shape() {
   # The fork builds with Go (its go.mod's version) and make, from the OS packages.
   assert_equal "$(jq -r '[.tools[] | select(.name | IN("go", "make")) | "\(.name)>=\(.min):\(.source | keys | join(","))"] | join(" ")' "$LOCK")" \
     "go>=1.25.0:arch,macos make>=4.0:arch"
-  # teamd's build compiles C (the libc and ring crates), and a fresh Arch machine has no compiler;
+  # teamd's build compiles C (the ring crate), and a fresh Arch machine has no compiler;
   # macOS's is the Command Line Tools', which the bootstrap's preflight asks for.
   assert_equal "$(jq -r '[.tools[] | select(.name == "gcc") | "\(.name)>=\(.min):\(.source | keys | join(","))"] | join(" ")' "$LOCK")" \
     "gcc>=10.0.0:arch"

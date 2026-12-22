@@ -529,10 +529,13 @@ describe("the lines of the ui-check skill that name engine-tile.mjs", () => {
   });
 
   // Last in the file: by now every flag the file ran is in `ranFlags`.
-  test("the skill names no flag of the command that this file has not run", () => {
+  test("the skill names no flag of the command that this file has not run", async (t) => {
     const part = skill.match(/^Firefox and WebKit, after[\s\S]*?\n\nInteraction cells/m)?.[0] ?? "";
     const named = new Set([...part.matchAll(/--[a-z]+/g)].map(([flag]) => flag));
     assert.deepEqual([...named].sort(), ["--click", "--engine", "--goto", "--out", "--press", "--type", "--viewport", "--wait"]);
+    // A skipped engine's tests run none of their flags, and one engine's tests run them all.
+    const states = await Promise.all(engines.map((engine) => launchedDriver(engine, { headless: true }).available()));
+    if (!states.some((state) => state.available)) return lacking(t, "no engine is installed");
     for (const flag of named) assert.ok(ranFlags.has(flag), `${flag} is named by the skill and never run by this file`);
   });
 });
