@@ -39,6 +39,7 @@ pub struct Keeper {
     triggers: Option<Vec<String>>,
     kept: Mutex<Kept>,
     beat: Notify,
+    answered: Notify,
     showing: std::sync::Mutex<BTreeMap<u64, Vec<u32>>>,
 }
 
@@ -82,12 +83,17 @@ impl Keeper {
             triggers,
             kept: Mutex::new(Kept::default()),
             beat: Notify::new(),
+            answered: Notify::new(),
             showing: std::sync::Mutex::default(),
         }
     }
 
     pub fn beat(&self) {
         self.beat.notify_one();
+    }
+
+    pub async fn answered(&self) {
+        self.answered.notified().await;
     }
 
     fn showing(&self) -> MutexGuard<'_, BTreeMap<u64, Vec<u32>>> {
@@ -288,6 +294,15 @@ pub async fn list_to_post(shared: &Arc<Shared>) -> Result<(InboxAnswer, Showing)
     Ok((listed, showing))
 }
 
+pub async fn kept_list(shared: &Arc<Shared>) -> Result<Option<InboxAnswer>, Error> {
+    let mut kept = shared.inbox.kept.lock().await;
+    if kept.answer.is_none() {
+        return Ok(None);
+    }
+    let planned = plan(shared, &kept, None, Vec::new(), false).await?;
+    Ok(Some(answer(shared, &mut kept, planned)))
+}
+
 async fn refreshed(shared: &Arc<Shared>, force: bool, asked: bool) -> Result<InboxAnswer, Error> {
     let mut kept = shared.inbox.kept.lock().await;
     list_with(shared, &mut kept, force, asked).await
@@ -392,6 +407,7 @@ async fn run_rules(shared: &Arc<Shared>, kept: &mut Kept, force: bool) {
                 candidates,
             });
             kept.failure = None;
+            shared.inbox.answered.notify_one();
         }
         Err(why) => {
             tracing::warn!("the inbox keeps the derived items it had, since {RULES} failed: {why}");

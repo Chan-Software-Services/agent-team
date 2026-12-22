@@ -118,9 +118,10 @@ surfaced() {
   TEAM_HOME=$TEAM_HOME run -0 "$REPO_ROOT/bin/team-log" T7 pr "url=$url" head=abc1234def
   run_bin -0 team ask T7 startup --file "$BATS_TEST_TMPDIR/startup.md" --script "$TEAM_HOME/tasks/T7/scripts/fix.sh"
   run_bin -0 team ask T7 merge --file "$BATS_TEST_TMPDIR/merge.md"
-  # A reply of Daniel's sent after the pr event: a message id of a minute from now.
+  # A reply of Daniel's in T7's thread, where the asks are, sent after the pr event: a message id of
+  # a minute from now. A word there is not held to the lists posted in #coordinator.
   local reply=$(((($(date -u +%s) + 60 - 1420070400) * 1000) << 22))
-  daniel_said "$reply"
+  daniel_said "$reply" 2222
   TEAM_HOME=$TEAM_HOME run -0 "$REPO_ROOT/bin/team-log" T7 merge-approved "url=$url" "message=$reply" head=abc1234def
   run_bin -0 team inbox --json
   assert_equal "$(jq -r '.items[].key | split(" ")[:3] | join(" ")' <<<"$output")" "ask T7 startup"

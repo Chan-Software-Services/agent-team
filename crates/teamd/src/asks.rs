@@ -1075,9 +1075,15 @@ async fn numbered(shared: &Arc<Shared>, number: u32, message: &str) -> Result<Nu
                 ask_id(id, answer_refused)?,
             ));
         }
-        "pr" => format!(
-            "item {number} is {task}'s PR {id}, which Daniel's word merges: on a merge word, log team-log {task} merge-approved url={id} message={message} head=<the full sha you asked on>, then run team-merge {task}"
-        ),
+        "pr" => {
+            let (url, head) = match id.rsplit_once(" at ") {
+                Some((url, head)) => (url, format!("head={head} item={number}")),
+                None => (id, "head=<the full sha you asked on>".to_owned()),
+            };
+            format!(
+                "item {number} is {task}'s PR {url}, which Daniel's word merges: on a merge word, log team-log {task} merge-approved url={url} message={message} {head}, then run team-merge {task}"
+            )
+        }
         "interview" => format!(
             "item {number} is {task}'s interview, which Daniel answers in <#{id}>; nothing is logged"
         ),

@@ -4,7 +4,7 @@ kind: adr
 describes: [roles/coordinator.md, bin/team-next, bin/team-merge]
 verified: 2026-12-17
 sources: [T817, T922, memory/coordinator/agent-team-design-decisions.md]
-status: accepted
+status: superseded by 2026-12-22-unguarded-heads-of-the-teams-own-project-merge-on-a-passed-review
 ---
 
 # Development runs without waiting on Daniel: their word is for the team's own merges and any merge a plan does not cover, their own decisions and the irreversible, and the coordinator approves a small plan elsewhere
