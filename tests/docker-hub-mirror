@@ -58,5 +58,5 @@ sudo -n systemctl restart docker
 reported=$(docker info --format '{{range .RegistryConfig.Mirrors}}{{.}}{{println}}{{end}}')
 # Docker reports each mirror with a trailing slash.
 [[ $reported == *"${mirror#*://}"* ]] ||
-  fail "the Docker daemon does not report $mirror as a registry mirror (it reports: ${reported:-none}), so its pulls of Docker Hub's images would all go to Docker Hub itself."
+  fail "the Docker daemon does not report $mirror as a registry mirror (it reports: ${reported:-none}), so its pulls of Docker Hub's images would not go through $mirror."
 echo "Docker Hub's images are pulled through $mirror first (the daemon's registry mirrors: $(tr '\n' ' ' <<<"$reported")), and from Docker Hub itself only when the mirror could not give one."

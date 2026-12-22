@@ -412,6 +412,18 @@ rust: cargo fmt --all --check"
 rust: cargo fmt --all --check"
 }
 
+# team-core's report tests run bin/team-tickets --json, which sources bin/lib/chrome.sh.
+@test "tests/run rust --changed runs the steps on a change to bin/lib/chrome.sh alone" {
+  local copy=$BATS_TEST_TMPDIR/copy
+  rust_checkout "$copy"
+  cat "$copy/bin/lib/chrome.sh" >"$BATS_TEST_TMPDIR/keep"
+  rm -f "${copy:?}/bin/lib/chrome.sh"
+  { cat "$BATS_TEST_TMPDIR/keep"; echo '# changed'; } >"$copy/bin/lib/chrome.sh"
+  run -0 --separate-stderr "$copy/tests/run" rust --changed base
+  assert_contains "$output" "  bin/lib/chrome.sh
+rust: cargo fmt --all --check"
+}
+
 # vcs-github reads both files of the reviewer App from the code checkout it is handed, and teamd's
 # intake test links the real bin/lib/review-app-repos into the one it serves.
 @test "tests/run rust --changed runs the steps on a change to bin/lib/review-app or bin/lib/review-app-repos alone" {

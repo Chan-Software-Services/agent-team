@@ -158,9 +158,9 @@
 #   bin/lib/command_text.py, which it imports;
 # - bin/lib/time.jq, which team-model's lifecycle test reads, and bin/lib/ledger.jq and
 #   bin/lib/stall-limits.json, which a jq -L bin/lib of team-core's tests includes;
-# - bin/team-tickets, which team-core's report tests run, and what it sources: bin/lib/team.sh and
-#   the four libraries that always sources, platform.sh, github-login.sh, temp-files.sh and
-#   teamd.sh;
+# - bin/team-tickets, which team-core's report tests run, and what it sources: bin/lib/chrome.sh,
+#   bin/lib/team.sh and the four libraries team.sh always sources, platform.sh, github-login.sh,
+#   temp-files.sh and teamd.sh;
 # - bin/team-timers, bin/team-level, bin/lib/content-scan, bin/lib/discord-channels,
 #   bin/lib/inbox-rules, bin/lib/post-checks, bin/lib/worker-login, bin/lib/review-app and
 #   bin/lib/review-app-repos, which the crates run or read at run time from their code checkout
@@ -259,8 +259,8 @@ test_seconds=${TESTS_TEST_SECONDS:-600} file_minutes=${TESTS_FILE_MINUTES:-40}
 
 # Every part but rust alone and a --list runs under the machine's heavy-run lock (bin/team-heavy);
 # the shell-script check alone only once it knows it has more than 2 scripts (shellcheck_lock,
-# below). <kind> names the cost sample the run leaves, which team-capacity admits the next run of
-# that kind on: under_heavy_lock <kind>
+# below). <kind> names the cost sample the run leaves, from which, once the kind has 5,
+# team-capacity learns the estimate it admits a run of that kind on: under_heavy_lock <kind>
 run_args=("$@")
 under_heavy_lock() {
   [[ -z ${TEAM_HEAVY_HELD:-} ]] || return 0
@@ -605,7 +605,7 @@ run_shellcheck() {
 }
 
 # The Rust paths (see the header), as an extended regular expression on a path from the root.
-rust_paths='^(Cargo\.toml|Cargo\.lock|clippy\.toml|deny\.toml|CONTEXT\.md|templates/proof\.md|docs/(rust-core\.md|adr/.+)|rust-toolchain\.toml|\.config/nextest\.toml|comment-check(\.toml|-baseline\.json)|tests/(run|crate-rules|rust-reads|rust-tree-(rules|exceptions))|\.github/workflows/(ci|rust-macos)\.yml|bin/team-(level|tickets|timers)|bin/lib/((ledger-contract|lifecycle|repo-moves|stall-limits)\.json|(ledger|time|upcast)\.jq|(command_text|fence_rules)\.py|(github-login|platform|team|teamd|temp-files)\.sh|tools\.lock|content-scan|discord-channels|inbox-rules|post-checks|review-app|review-app-repos|worker-login)|toolkits/.+/(\.mcp\.json|SKILL\.md|agents/.+)|tests/fixtures/ledger-(2026-10-23\.jsonl|shapes/.+)|(crates|servers|tests/fixtures/(comment-check|fold|reports/builder|rust-deny)|toolkits/rust|tests/toolkits/fixtures/rust-crate)/.+)$'
+rust_paths='^(Cargo\.toml|Cargo\.lock|clippy\.toml|deny\.toml|CONTEXT\.md|templates/proof\.md|docs/(rust-core\.md|adr/.+)|rust-toolchain\.toml|\.config/nextest\.toml|comment-check(\.toml|-baseline\.json)|tests/(run|crate-rules|rust-reads|rust-tree-(rules|exceptions))|\.github/workflows/(ci|rust-macos)\.yml|bin/team-(level|tickets|timers)|bin/lib/((ledger-contract|lifecycle|repo-moves|stall-limits)\.json|(ledger|time|upcast)\.jq|(command_text|fence_rules)\.py|(chrome|github-login|platform|team|teamd|temp-files)\.sh|tools\.lock|content-scan|discord-channels|inbox-rules|post-checks|review-app|review-app-repos|worker-login)|toolkits/.+/(\.mcp\.json|SKILL\.md|agents/.+)|tests/fixtures/ledger-(2026-10-23\.jsonl|shapes/.+)|(crates|servers|tests/fixtures/(comment-check|fold|reports/builder|rust-deny)|toolkits/rust|tests/toolkits/fixtures/rust-crate)/.+)$'
 
 # The changed Rust paths, one per line, sorted (see the header).
 changed_rust_paths() {
