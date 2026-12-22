@@ -4,8 +4,10 @@
 # says "hand off" to the coordinator there (its handoff skill), and the wait ends on the release.
 # After a shutdown (team-handoff --here), run it on the same machine once it has restarted: the
 # lease this machine released is taken again, and every worktree is still in place.
+# On a headless host that holds the team the heartbeat may start it after a reboot too, with no
+# terminal and --unless-stopped (team-timers' header says when).
 #
-# Usage: team-resume [--wait | --steal]
+# Usage: team-resume [--wait | --steal] [--unless-stopped]
 # One line per step, each prefixed by the step; each step is idempotent, so a run that stopped
 # anywhere, run again, finishes the resume. In order:
 #   1. teamd        teamd service ensure: the installed services, teamd's and door-discord's,
@@ -107,7 +109,9 @@
 #                   ticket for a ticket worktree's, reason all team-open printed. Not committed:
 #                   the resume skill deletes the day's reports.
 #  12. coordinator  claude-coordinator, with a first prompt naming the report and the resume skill;
-#                   then "Pin the coordinator in `claude agents` (Ctrl+T)."
+#                   then "Pin the coordinator in `claude agents` (Ctrl+T)." With --unless-stopped,
+#                   which is handed to it, one Daniel stopped (claude-coordinator --stop) stays
+#                   stopped: the step fails with claude-coordinator's words.
 #  13. assistant    claude-assistant, with a first prompt naming its stow note and its digest; then
 #                   "Pin the assistant in `claude agents` (Ctrl+T)." One that does not start is
 #                   said on stderr, "assistant: <its first error>; start it with claude-assistant
@@ -134,15 +138,18 @@ POLL_SECONDS=${TEAM_RESUME_POLL_SECONDS:-30}
 # The doctor's lines the resume itself puts right.
 OWN_CHECKS='["lease", "heartbeat"]'
 
-usage="usage: team-resume [--wait | --steal]"
-wait='' steal=''
-if (($# > 1)); then usage_error "$usage"; fi
-case ${1:-} in
-  '') ;;
-  --wait) wait=1 ;;
-  --steal) steal=1 ;;
-  *) usage_error "$usage" ;;
-esac
+usage="usage: team-resume [--wait | --steal] [--unless-stopped]"
+wait='' steal='' unless_stopped=()
+while (($#)); do
+  case $1 in
+    --wait) wait=1 ;;
+    --steal) steal=1 ;;
+    --unless-stopped) unless_stopped=(--unless-stopped) ;;
+    *) usage_error "$usage" ;;
+  esac
+  shift
+done
+[[ -z $wait || -z $steal ]] || usage_error "$usage"
 [[ $POLL_SECONDS =~ ^[0-9]+$ ]] || usage_error "TEAM_RESUME_POLL_SECONDS must be a number of seconds"
 
 machine=$(machine_name) || exit 1
@@ -428,7 +435,7 @@ main() {
 
   # 12. The coordinator.
   rc=0
-  out=$(team claude-coordinator --prompt "You are the coordinator, resuming the team on $machine. Follow the \`resume\` skill with the report $report." "$TEAM_HOME" 2>"$err") || rc=$?
+  out=$(team claude-coordinator "${unless_stopped[@]}" --prompt "You are the coordinator, resuming the team on $machine. Follow the \`resume\` skill with the report $report." "$TEAM_HOME" 2>"$err") || rc=$?
   ((rc == 0)) || die "coordinator: $(first_error); start it with claude-coordinator once that is fixed, and tell it to follow the resume skill with $report"
   [[ -z $out ]] || prefixed coordinator <<<"$out"
   echo "coordinator: started, with the resume skill and the report"
