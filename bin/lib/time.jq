@@ -22,12 +22,12 @@ def time_phases: [
   ["wait:other", "other", "other waits"]
 ];
 
-# What a park event (waiting, blocked, paused, held) waits on, first match wins: the usage limit
-# (or a token, weekly or session limit), the machine off or handed over; then its on, when given,
-# in any case: Daniel, another task (T<n>), the coordinator's turn (unattributed), the gate,
-# a schedule (another wait), and any other party an outside one; then its reason: an outside
-# party, another task, a denial (blocked only), Daniel named, the machine's load, the gate (a
-# pause while a gate run goes on, which is work), Daniel for a waiting, or another wait.
+# What a park event (waiting, blocked, paused, held) waits on, first match wins: the usage limit (or
+# a token, weekly or session limit), the machine off or handed over; then its on, when given, in any
+# case: Daniel, another task (T<n>), the coordinator's turn (unattributed), the gate, a schedule
+# (another wait), and any other party an outside one; then its reason: an outside party, another
+# task, a denial (blocked only), Daniel named, the machine's load, the gate (a pause while a gate
+# run goes on, which is work), Daniel for a waiting, or another wait.
 def park_class:
   (.on // "" | tostring) as $on
   | ($on | ascii_downcase) as $who
@@ -52,36 +52,35 @@ def park_class:
 
 # A task's events up to $end as segments {from, to, class}, from its opened, read with $own
 # (own_projects' {projects, listed, app}, or null) for the word it waits on (awaits_merge_word).
-# The walk steps the
-# ledger's lifecycle fold (lifecycle_step) beside its own phase markers, and takes from it which
-# parks stand and which asks are open: a park stands until the fold ends it (by its cause's rules,
-# an old line's as before: a launch ends every blocked, waiting and paused, never a held, a resumed
-# with none of id, all and brief every park; a merge-approved ends an old wait on Daniel; an
-# answered only a typed wait on its ask), and the latest standing
-# one sets the class (park_time_class); an asked with no park standing opens a wait on Daniel
-# (askwait) that ends once every ask it noted (that one and any asked while it stands) is settled,
-# or at a launch, a resumed, another park or a merge-approved, which answers what an old ask's
-# wait was for whether or not its text names the url (a merge ask's "merge PR #<n>"), as the
-# fold's merge-approved does an old wait on Daniel. With no park standing, the class is the phase
-# the last marker set: a planner or ops launch planning, a builder's building, a reviewer's review,
-# merge-approved merging (word head), a passing review while the default word stands merging too
-# (word default: the task's latest plan-approved carries the plan it approved, so it was logged
-# since the default word began with T276, with no plan-approval-withdrawn after it, and its latest
-# merge-default-withdrawn or merge-default-restored of scope task, if any, a giving back; the
-# withdrawals of a project or of all are other tasks' events, which the walk does not read), until
-# the merged or such a withdrawal while the word is default, and for history a passing review while
-# a plan-time approval of the task stands (word plan; preapproved, the projects whose
-# merge-preapproved no later merge-preapproval-withdrawn of theirs ended), until the merged or a
-# withdrawal that leaves none standing while the word is still plan, a review that sends findings back
-# (sent_back) building (the builder's fix round, fix, which a reviewer's done leaves building and a
-# paused whose cause is stow (park_cause) in it does not park (unparked), so the stow up to the
-# fresh builder's launch is building; a builder's done, pr or ticket-done, another review, a merged
-# or another role's launch ends it), and a done (save one while the word plan or default merges),
-# merged or other review unattributed (the coordinator's turn, or a gate run the ledger did not
-# see); with no park, an ask the fold still holds open while the phase is unattributed is a wait on
-# Daniel, as is a PR waiting on Daniel's merge word (awaits_merge_word; idle_class). A park logged
-# after the fact with since takes effect at since, held to the span from the event before it to its
-# own ts. The task starts unattributed, and the walk stops at the first event after $end.
+# The walk steps the ledger's lifecycle fold (lifecycle_step) beside its own phase markers, and
+# takes from it which parks stand and which asks are open: a park stands until the fold ends it (by
+# its cause's rules, an old line's as before: a launch ends every blocked, waiting and paused, never
+# a held, a resumed with none of id, all and brief every park; a merge-approved ends an old wait on
+# Daniel; an answered only a typed wait on its ask), and the latest standing one sets the class
+# (park_time_class); an asked with no park standing opens a wait on Daniel (askwait) that ends once
+# every ask it noted (that one and any asked while it stands) is settled, or at a launch, a resumed,
+# another park or a merge-approved, which answers what an old ask's wait was for whether or not its
+# text names the url (a merge ask's "merge PR #<n>"), as the fold's merge-approved does an old wait
+# on Daniel. With no park standing, the class is the phase the last marker set: a planner or ops
+# launch planning, a builder's building, a reviewer's review, merge-approved merging (word head), a
+# passing review while the default word stands merging too (word default: the task's latest
+# plan-approved carries the plan it approved, so it was logged since the default word began with
+# T276, with no plan-approval-withdrawn after it, and its latest merge-default-withdrawn or
+# merge-default-restored of scope task, if any, a giving back; the withdrawals of a project or of
+# all are other tasks' events, which the walk does not read), until the merged or such a withdrawal
+# while the word is default, and for history a passing review while a plan-time approval of the task
+# stands (word plan; preapproved, the projects whose merge-preapproved no later
+# merge-preapproval-withdrawn of theirs ended), until the merged or a withdrawal that leaves none
+# standing while the word is still plan, a review that sends findings back (sent_back) building (the
+# builder's fix round, fix, which a reviewer's done leaves building and a paused whose cause is stow
+# (park_cause) in it does not park (unparked), so the stow up to the fresh builder's launch is
+# building; a builder's done, pr or ticket-done, another review, a merged or another role's launch
+# ends it), and a done (save one while the word plan or default merges), merged or other review
+# unattributed (the coordinator's turn, or a gate run the ledger did not see); with no park, an ask
+# the fold still holds open while the phase is unattributed is a wait on Daniel, as is a PR waiting
+# on Daniel's merge word (awaits_merge_word; idle_class). A park logged after the fact with since
+# takes effect at since, held to the span from the event before it to its own ts. The task starts
+# unattributed, and the walk stops at the first event after $end.
 def is_park: IN(.event; "waiting", "blocked", "paused", "held");
 
 # What a park event waits on: a typed one's (a cause bin/lib/lifecycle.json's causes list) the

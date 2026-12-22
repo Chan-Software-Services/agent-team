@@ -1,8 +1,9 @@
 #!/usr/bin/env bats
 # team owe: what the coordinator or the assistant owes Daniel, a request teamd keeps, added with
 # team-current's grammar of close conditions, review dates and wheres, renewed and doned by its
-# 6-hex id, closed done once its condition holds, and said in the inbox as "Owed you"; and team-current
-# reconcile --migrate-requests, which moves the current lists' ask and owe lines into requests.
+# 6-hex id, closed done once its condition holds, and said in the inbox as "Owed you"; and
+# team-current reconcile --migrate-requests, which moves the current lists' ask and owe lines into
+# requests.
 # tests/team-current.bats holds the lists' next and watch cases.
 
 load helpers/common

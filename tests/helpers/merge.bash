@@ -7,9 +7,8 @@
 # message 1562661774950400000 in T14's thread 1563 on the stub Discord (approved_by), the stub gh
 # (stub_gh) answering from $GH_DIR, the bot-token Discord calls' curl stub (stub_discord,
 # inbox_discord), the stub Discord (discord_stub) that team post's door posts to and team word read
-# reads from, and T14 open
-# with its thread, its pr event and its merge-approved (open_task). Each helper below says what it
-# sets or checks.
+# reads from, and T14 open with its thread, its pr event and its merge-approved (open_task). Each
+# helper below says what it sets or checks.
 # shellcheck shell=bash
 
 setup() {
@@ -56,8 +55,8 @@ event() {
   ledger_line --arg t "$1" --arg e "$2" "{ts: \"2026-10-22T02:00:00Z\", task: \$t, event: \$e} + (${3:-{\}})"
 }
 
-# T14 of proj with its thread 1563, PR #5 at the head and Daniel's word in message 1562661774950400000,
-# sent at 03:00, an hour after the pr event.
+# T14 of proj with its thread 1563, PR #5 at the head and Daniel's word in message
+# 1562661774950400000, sent at 03:00, an hour after the pr event.
 open_task() {
   event T14 opened '{project: "proj", path: "feature", type: "feat", title: "The tooling",
     branch: "feat/T14-tooling", base: "dev", base_sha: "0123456", worktree: "/w/1"}'
@@ -95,7 +94,8 @@ green_pr() {
   files src/tooling.py src/tooling_test.py
 }
 
-# The primary checkout the circuit breaker reads on the team's own project, unless the case made one:
+# The primary checkout the circuit breaker reads on the team's own project, unless the case made
+# one:
 # $primary on dev, with the task's branch and one commit of it on origin.
 proj_checkout() {
   [[ ! -d $HOME/projects/proj ]] || return 0
@@ -176,8 +176,8 @@ EOF
 }
 
 # The fake Discord API of the bot-token calls: team-merge's read of #coordinator's guild goes to the
-# fake Discord of helpers/inbox, and any other fails as curl -f does on a 404. team post's go through the door to the stub Discord
-# (posted says what it took), as team word read's reads do.
+# fake Discord of helpers/inbox, and any other fails as curl -f does on a 404. team post's go
+# through the door to the stub Discord (posted says what it took), as team word read's reads do.
 stub_discord() {
   stub_script curl <<'EOF'
 [[ ! -f $STUB_FIXTURES/inbox.sh ]] || source "$STUB_FIXTURES/inbox.sh"
@@ -231,7 +231,8 @@ approved_by() {
 
 # Run team-merge expecting a refusal: exit 1, stderr naming every reason given, gh pr merge never
 # called and nothing appended to the ledger but what a refusal of the default word or of a carried
-# word logs (ledger_but_refusals), whose merge-word-refused lines it keeps in $refusals and takes out.
+# word logs (ledger_but_refusals), whose merge-word-refused lines it keeps in $refusals and takes
+# out.
 # shellcheck disable=SC2154,SC2034 # bats' run sets output and stderr; the tests read refusals
 refused() {
   local before reason
@@ -611,7 +612,8 @@ plan_approved() {
       + if $scope == null then {} else {scope: $scope} end'
 }
 
-# A passing review of <head> (the PR's by default), its findings counted, logged now: passed [<head>]
+# A passing review of <head> (the PR's by default), its findings counted, logged now: passed
+# [<head>]
 passed() {
   event T14 review "{verdict: \"pass\", head: \"${1:-$head}\",
     findings: {blocking: 0, correctness: 0, security: 0, \"real-data\": 0, \"note-change\": 0, \"note-before\": 0}, guarded: []}"
@@ -638,8 +640,8 @@ word_refusals() {
 }
 
 # The ledger without the lines a refusal of the default word or of a carried word logs
-# (merge-word-refused, and merge-delegation-withdrawn with a reason, which only team-merge writes): the lines a refusal
-# leaves no other trace in.
+# (merge-word-refused, and merge-delegation-withdrawn with a reason, which only team-merge writes):
+# the lines a refusal leaves no other trace in.
 ledger_but_refusals() {
   jq -c 'select(.event != "merge-word-refused" and (.event != "merge-delegation-withdrawn" or .reason == null))' "$TEAM_HOME/ledger.jsonl"
 }
@@ -757,7 +759,8 @@ pinned() {
   mv "$gh_dir/branch.next" "$gh_dir/branch.json"
 }
 
-# dev with no classic protection, as the branches API answers a branch only rulesets cover: unprotected
+# dev with no classic protection, as the branches API answers a branch only rulesets cover:
+# unprotected
 unprotected() {
   echo '{"name": "dev", "protected": true, "protection": {"enabled": false,
     "required_status_checks": {"enforcement_level": "off", "contexts": [], "checks": []}}}' >"$gh_dir/branch.json"

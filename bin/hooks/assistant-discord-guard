@@ -51,7 +51,8 @@ CANNOT="a guard that cannot decide refuses, so tell Daniel and do not reach it a
 # The rule a reply's files are held to, as the refusal says it.
 FILES_RULE="the assistant attaches only files under ~/.local/state/agent-team/assistant-files/ or the team home's assistant/"
 
-# Refuse with <reason>, at the current check, or at its <row> when one is given: block <reason> [<row>]
+# Refuse with <reason>, at the current check, or at its <row> when one is given: block <reason>
+# [<row>]
 block() {
   [[ -z ${2:-} ]] || guard_at "$2"
   echo "Blocked: $1" >&2

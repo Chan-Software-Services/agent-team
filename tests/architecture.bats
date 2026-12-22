@@ -156,7 +156,8 @@ status_json() {
   schedule "$later" 168
   assert_equal "$(status_json | jq -c '.[-1]')" "\"$later\""
 
-  # A review opened after it takes that step; a step landing after the review's opening is due again.
+  # A review opened after it takes that step; a step landing after the review's opening is due
+  # again.
   local opened_at
   opened_at=$(ago 8)
   opened "$opened_at" T9 architecture
@@ -416,9 +417,9 @@ this_review() {
   asked "$(ago 255)" T2 design-dddd4444 "T2 is paused for a design look: the churn alarm: findings 1 of the review of dddd4444 sit in what the fix since the last review added, as findings 1 of the review of eeee5555 did."
   closed "$(ago 250)" T2
   previous_review
-  # Reviews per task: of the tasks that closed in the window with a review, T3 has 2 (one from before
-  # the window), T4 5 and T5 3, a median of 3; T6 closed with none, T2 closed before the window and
-  # T8 never closed.
+  # Reviews per task: of the tasks that closed in the window with a review, T3 has 2 (one from
+  # before the window), T4 5 and T5 3, a median of 3; T6 closed with none, T2 closed before the
+  # window and T8 never closed.
   review "$(ago 160)" T3
   closed "$(ago 150)" T3
   for t in 1 2 3 4 5; do review "$(ago 145)" T4; done
@@ -468,7 +469,8 @@ this_review() {
 | Design pauses, 2 at a review count and 1 at the churn alarm | 2 | 0 |"
 
   # The depth counts tasks, as the baseline's chains three deep do: with T13's batch gone, the chain
-  # of a root, its follow-up and that one's, T10 > T11 > T12, ending in T12 opened in the window, is 3.
+  # of a root, its follow-up and that one's, T10 > T11 > T12, ending in T12 opened in the window, is
+  # 3.
   rm -- "${TEAM_HOME:?}/tasks/T13/queued/agent-team-review-notes-2026-12-01.md"
   assert_equal "$(digest_json .numbers.fix_chain T60)" '{"value":3,"chain":["T10","T11","T12"],"baseline":3}'
   item T13/queued/agent-team-review-notes-2026-12-01.md 'from: T12, T4' 'opened: T13'
@@ -498,7 +500,8 @@ this_review() {
     '| `bin/lib/c` | `team-core` | `none` | - | |' '| `bin/hooks/` | `team-guard` | `harness` | 8 | Every hook |' \
     '| `bin/lib/command_rules.py` | `team-guard` | `harness` | 8 | |'
   adr 0014-guard-fixes.md accepted 'bin/hooks/command-guard, bin/lib/command_rules.py' 'Guard fixes close only real holes'
-  # Before the 30 days to the window's end; in those 30 days, before the window; in the window; after it.
+  # Before the 30 days to the window's end; in those 30 days, before the window; in the window;
+  # after it.
   commit_at "$(ago 800)" "feat: start" bin/team-a bin/lib/b bin/lib/c crates/x/src/lib.rs docs/d.md \
     bin/hooks/command-guard bin/lib/command_rules.py
   commit_at "$(ago 500)" "fix: guard" bin/hooks/command-guard docs/d.md
@@ -507,7 +510,8 @@ this_review() {
   commit_at "$(ago 100)" "fix(guard): c" bin/hooks/command-guard bin/lib/c
   commit_at "$(ago 5)" "fix: late" bin/lib/c bin/lib/command_rules.py
 
-  # In scope: crates/, a step of - or after, or no row; bin/team-a (5) and the hooks (8) are counted.
+  # In scope: crates/, a step of - or after, or no row; bin/team-a (5) and the hooks (8) are
+  # counted.
   assert_equal "$(digest_json '[.hot_spots, .git_error]' T60)" \
     '[{"base":"dev","files":[{"path":"bin/lib/b","window":2,"days_30":2,"step":"after"},{"path":"bin/lib/c","window":1,"days_30":1,"step":"-"},{"path":"crates/x/src/lib.rs","window":1,"days_30":1,"step":null}],"out_of_scope":{"files":2,"commits":2},"largest":[{"path":"bin/lib/b","lines":3,"step":"after"},{"path":"bin/lib/c","lines":3,"step":"-"},{"path":"crates/x/src/lib.rs","lines":2,"step":null},{"path":"docs/d.md","lines":2,"step":null}]},null]'
   # The guard family is ADR 0014's paths: one commit in the window, a fix, and three to the window's

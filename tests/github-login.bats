@@ -35,7 +35,8 @@ worker_dir() {
 }
 
 # The records login's helper asked as git asks one, <operation> after its words under sh, with a
-# request for the records repository on stdin and <sh's words> before it: records_helper <operation> [<sh's words>...]
+# request for the records repository on stdin and <sh's words> before it: records_helper <operation>
+# [<sh's words>...]
 records_helper() {
   local operation=$1 values=()
   shift

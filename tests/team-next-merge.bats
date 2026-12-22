@@ -605,8 +605,8 @@ merge on the default word: run team-merge T7 for $url at $sha, agent-review succ
   assert_equal "$(tail -n 1 <<<"$output")" "merge ask: $url at $sha, agent-review success, checks green"
 }
 
-# proof_pr <covers>...: T7's PR holds the proof docs/proofs/scan.md covering those paths, pushed, the
-# reviewer's pass and the checks' end logged for its head.
+# proof_pr <covers>...: T7's PR holds the proof docs/proofs/scan.md covering those paths, pushed,
+# the reviewer's pass and the checks' end logged for its head.
 proof_pr() {
   proof_commit docs/proofs/scan.md "$(proof_text T7 "$@")"
   reviewing "$sha"

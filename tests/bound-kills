@@ -39,6 +39,7 @@
 #                                        command>: <the binding it lacks>, and its pids may reach
 #                                        the kill at <file>:<line>" and exit 1, or exit 0 with
 #                                        nothing printed
+#
 # tests/repo.bats runs it on the tree.
 
 import os

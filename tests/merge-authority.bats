@@ -32,8 +32,8 @@ launches() {
 
 # passes: r0000001's verdict report, a pass of $head with no guarded area and every findings count
 # 0, sent through team mcp over the socket of a fresh teamd serve that reads the ledger the case
-# wrote, as the session's report tool sends it; leaves the report's id in id, for
-# team-next T14 --report "$id".
+# wrote, as the session's report tool sends it; leaves the report's id in id, for team-next T14
+# --report "$id".
 passes() {
   teamd_test_stop
   mcp_report T14 r0000001 T14-reviewer "$(jq -cn --arg h "$head" '{kind: "verdict",
@@ -41,8 +41,8 @@ passes() {
       findings: {blocking: 0, correctness: 0, security: 0, "real-data": 0, "note-change": 0, "note-before": 0}}}')"
 }
 
-# Daniel's message <message> on the stub Discord, in channel <channel> (the task's thread by default),
-# from user 757: discord_has <message> [<channel>]
+# Daniel's message <message> on the stub Discord, in channel <channel> (the task's thread by
+# default), from user 757: discord_has <message> [<channel>]
 discord_has() {
   daniel_said "$1" "${2:-1563}"
 }
@@ -66,11 +66,11 @@ readers() {
   merged_by_team_merge "$reasons" "$merge" "${@:4}"
 }
 
-# What each reader but team-merge says of the default word: reader_lines <holds> <reasons>
-# [again], the reviewer's pass taken first unless <again> says a case already ran it. The two
-# readers that read more than the ledger before team-merge's first try, team-next (the proofs'
-# audits) and team-state (GitHub's files, while the PR awaits the merge), say what a case
-# sets in next_holds, state_holds and state_reasons, and next_extra, the text the ask has besides.
+# What each reader but team-merge says of the default word: reader_lines <holds> <reasons> [again],
+# the reviewer's pass taken first unless <again> says a case already ran it. The two readers that
+# read more than the ledger before team-merge's first try, team-next (the proofs' audits) and
+# team-state (GitHub's files, while the PR awaits the merge), say what a case sets in next_holds,
+# state_holds and state_reasons, and next_extra, the text the ask has besides.
 reader_lines() {
   local holds=$1 reasons=$2 shown=${review_shown:-success}
   local next_holds=${next_holds:-$holds} state_holds=${state_holds:-$holds} state_reasons=${state_reasons:-$reasons}
@@ -393,7 +393,8 @@ standing_case() {
   assert_contains "$(jq -r '.reasons | join("; ")' <<<"$refusals")" "$audit"
   why=$(jq -r --arg h "${head:0:7}" '"team-merge refused the default word at \($h) at 2026-10-22T06:00:00Z: \(.reasons | join("; ")): ask Daniel for the per-head word"' <<<"$refusals" | jq -Rc .)
   next_extra="audit split" reader_lines false "$(jq -cn --argjson why "$why" '[$why]')" again
-  # The plan approved again ends the refusal the ledger shows, and a run that still refuses logs a new one.
+  # The plan approved again ends the refusal the ledger shows, and a run that still refuses logs a
+  # new one.
   plan_approved coordinator
   next_holds=false next_extra="audit split" reader_lines true '[]' again
   : >"$STUB_CALLS/gh.log"
@@ -410,8 +411,8 @@ standing_case() {
   default_word Daniel
   event T14 answered '{id: "plan-T14", answer: "yes", message: "1562661774950400000"}'
   launches
-  # The check team-next posts at the pass is not on GitHub's stub, so the checks wait's line names it
-  # missing, as team-merge does.
+  # The check team-next posts at the pass is not on GitHub's stub, so the checks wait's line names
+  # it missing, as team-merge does.
   local review_shown=missing
   readers true '[]' refused "the reviewer App's agent-review check is missing on the head ${head:0:7}"
 }

@@ -78,7 +78,8 @@ time_json() {
   assert_equal "$(jq -c '.gate_runs.by_cause' <<<"$json")" '{"none":1,"load":1,"review":1}'
   assert_equal "$(jq -c '.gate_runs.by_outcome' <<<"$json")" '{"red":1,"pushed":1,"stopped-green":1}'
   assert_equal "$(jq -c '.gate_runs.step_minutes' <<<"$json")" '{"review":5,"test":25,"document":1,"push":1,"ci":28}'
-  # Each park a builder approved itself, by its id; the first run, like a line before the field, approved none.
+  # Each park a builder approved itself, by its id; the first run, like a line before the field,
+  # approved none.
   assert_equal "$(jq -c '.gate_runs.approved' <<<"$json")" '{"review-coverage":2,"lint-before":1}'
 
   run_bin -0 team-time --until "$until"
@@ -152,7 +153,8 @@ time_json() {
     echo '{"ts":"'$d'04:00:00Z","task":"T70","event":"paused","reason":"Docker daemon restart"}'
     echo '{"ts":"'$d'05:00:00Z","task":"T70","event":"resumed"}'
     echo '{"ts":"'$d'05:00:00Z","task":"T70","event":"done","role":"builder","session":"s2"}'
-    # merge-approved ends a wait on Daniel and starts merging; an unknown park reason is another wait.
+    # merge-approved ends a wait on Daniel and starts merging; an unknown park reason is another
+    # wait.
     echo '{"ts":"'$d'06:00:00Z","task":"T70","event":"waiting","on":"Daniel","reason":"merge-it"}'
     echo '{"ts":"'$d'07:00:00Z","task":"T70","event":"merge-approved","url":"u","message":"1"}'
     echo '{"ts":"'$d'07:30:00Z","task":"T70","event":"merged","pr":1,"merge":"m","head":"h","by":"team-merge"}'
@@ -173,7 +175,8 @@ time_json() {
     # A word of the machine's load in the reason loses to on=Daniel.
     echo '{"ts":"'$d'01:00:00Z","task":"T80","event":"waiting","on":"Daniel","reason":"ticket 16: the Docker cleanup and drills"}'
     echo '{"ts":"'$d'02:00:00Z","task":"T80","event":"launch","role":"builder","session":"s2","worktree":"/w","toolkits":[]}'
-    # on is read in any case: github is an outside party, schedule another wait, coordinator its turn.
+    # on is read in any case: github is an outside party, schedule another wait, coordinator its
+    # turn.
     echo '{"ts":"'$d'03:00:00Z","task":"T80","event":"waiting","on":"github","reason":"the Actions minutes"}'
     echo '{"ts":"'$d'04:00:00Z","task":"T80","event":"resumed"}'
     echo '{"ts":"'$d'05:00:00Z","task":"T80","event":"waiting","on":"schedule","reason":"the cutover at 06:00"}'
@@ -495,7 +498,8 @@ merge_ready_rounds() {
 }
 
 @test "a wait logged before the wait on Daniel that a merge-approved ends still stands, as the lifecycle fold keeps every park" {
-  # Before the fold, the later wait replaced the earlier one, and the hour after the word was merging.
+  # Before the fold, the later wait replaced the earlier one, and the hour after the word was
+  # merging.
   assert_equal "$(t90_hours 04:00 '01:00 waiting {on: "reviewer", reason: "the rereview"}' \
     '02:00 waiting {on: "Daniel", reason: "the merge word"}' \
     '03:00 merge-approved {url: "https://github.com/chanjdaniel/agent-team/pull/30", message: "1"}' \
@@ -582,7 +586,8 @@ preapproved_rounds() {
   assert_equal "$(t90_hours 06:00 "${rounds[@]:0:9}" '02:45 merge-preapproval-withdrawn {project: "p", message: "1563000000000000002"}' \
     "${rounds[@]:9}")" '{"building":1.5,"review":1,"unattributed":3.5}'
 
-  # Withdrawn after it, the merging ends there; a merge-approved after it is the per-head word's merging.
+  # Withdrawn after it, the merging ends there; a merge-approved after it is the per-head word's
+  # merging.
   assert_equal "$(t90_hours 06:00 "${rounds[@]:0:11}" '04:00 merge-preapproval-withdrawn {project: "p", message: "1563000000000000002"}' \
     "${rounds[@]:11}")" '{"building":1.5,"review":1,"merging":1,"unattributed":2.5}'
   assert_equal "$(t90_hours 06:00 "${rounds[@]:0:11}" '03:30 merge-approved {url: "u", message: "1563000000000000003"}' \
@@ -623,7 +628,8 @@ default_rounds() {
   assert_equal "$(t90_hours 06:00 "${rounds[@]:0:8}" \
     '02:45 merge-default-withdrawn {scope: "task", message: "1563000000000000002", channel: "1562"}' \
     "${rounds[@]:8}")" '{"building":1.5,"review":1,"unattributed":3.5}'
-  # Given back for the task before the review, it stands again; withdrawn after it, the merging ends.
+  # Given back for the task before the review, it stands again; withdrawn after it, the merging
+  # ends.
   assert_equal "$(t90_hours 06:00 "${rounds[@]:0:8}" \
     '02:40 merge-default-withdrawn {scope: "task", message: "1563000000000000002", channel: "1562"}' \
     '02:45 merge-default-restored {scope: "task", message: "1563000000000000003", channel: "1562"}' \
@@ -1051,7 +1057,8 @@ time_rows() {
   echo home-pc >"$HOME/.config/agent-team/machine"
   # One row for b1010002 whose keys take 15 minutes down to 1, one key per class; and one for
   # b1010003 whose keys take 4 seconds to 52, less than any of those (its ci: gh run watch 24,
-  # gh-axi pr checks 40, team-ci-wait 48 and in the background 52, team-ci-run in the background 56).
+  # gh-axi pr checks 40, team-ci-wait 48 and in the background 52, team-ci-run in the background
+  # 56).
   jq -cn '[["model"], ["compaction"], ["wait message"], ["wait other"], ["background bash team-checks no-mistakes"],
       ["monitor npx eslint"], ["bash git push no-mistakes"], ["background bash gh pr checks"],
       ["bash npm run test:e2e"], ["bash docker compose"], ["tool mcp__chrome-devtools__take_screenshot"],

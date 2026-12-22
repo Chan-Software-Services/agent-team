@@ -50,15 +50,15 @@
 #      project, which skips its archive alone.
 #   3. Its work is kept on the team home's origin, never the project's (which may be public), as
 #      refs/heads/wip/<project>/T<n> (a ticket worktree's wip/<project>/T<n>--NN, so a task's
-#      worktrees never overwrite each other's), pushed from the worktree to that origin's URL in place of
-#      what is there (the one forced push, a script's, never on a task branch, and no PR's head;
-#      a project's first push sends its history there once): its uncommitted changes (tracked or
-#      untracked; ignored files excluded) as a snapshot commit, built from a temporary index with
+#      worktrees never overwrite each other's), pushed from the worktree to that origin's URL in
+#      place of what is there (the one forced push, a script's, never on a task branch, and no PR's
+#      head; a project's first push sends its history there once): its uncommitted changes (tracked
+#      or untracked; ignored files excluded) as a snapshot commit, built from a temporary index with
 #      the worktree's HEAD as parent; every git call in the worktree takes its git directory from
-#      the repository's record (wt_git, bin/lib/team.sh), never from its .git file; untracked files that may hold a secret (a name starting
-#      with .env or ending with .pem or .key, or the end of a target in machine/secrets.json) are
-#      left out, each named on a line; with none, the branch head itself, so a branch never
-#      pushed is kept too and an older snapshot is gone.
+#      the repository's record (wt_git, bin/lib/team.sh), never from its .git file; untracked files
+#      that may hold a secret (a name starting with .env or ending with .pem or .key, or the end of
+#      a target in machine/secrets.json) are left out, each named on a line; with none, the branch
+#      head itself, so a branch never pushed is kept too and an older snapshot is gone.
 #      A wip ref already that head, or a snapshot with the same tree and parent, is
 #      left alone. The worktree's files, index, branch and stash are never touched, and its
 #      files are read running no command its repository's config names (no core.fsmonitor, no
@@ -78,9 +78,9 @@
 # Then, in the team home, the ledger's lock held: commits every records path bin/lib/records lists
 # (the ledger, level.jsonl, sessions.jsonl, drills.jsonl, tasks/ with the scratch archives, plans,
 # briefs and their records and tasks/current.md or its removal, projects/, projects.toml,
-# models.toml, memory/, machine/, usage/, proposals/, consults/ and manual-steps.md), less what git ignores, as
-# "chore: checkpoint" on the branch checked out (dev), leaving whatever else is staged as it was,
-# and pushes the branch when it is ahead of origin's.
+# models.toml, memory/, machine/, usage/, proposals/, consults/ and manual-steps.md), less what git
+# ignores, as "chore: checkpoint" on the branch checked out (dev), leaving whatever else is staged
+# as it was, and pushes the branch when it is ahead of origin's.
 # When that one commit fails (a path the team home's hook refuses: an image, an address at a
 # public provider), it commits group by group instead, the ledger's (ledger.jsonl and level.jsonl)
 # first, then each other in name order, each alone as "chore: checkpoint <group>", a group being a
@@ -382,8 +382,8 @@ while IFS= read -r line; do say "usage: $line"; done < <(grep . <<<"$out")
 ((rc == 0)) || warn usage "$(sed -n '1s/^team-tokens: //p' "$scratch/tokens-err"); the next checkpoint exports it"
 
 # The team home's records, every one: commit them, group by group should the one commit fail, then
-# push the branch when it is ahead of origin's. Its lines are kept, and said once it is done; whether
-# it pushed is RECORDS_PUSHED, for the anchor's step.
+# push the branch when it is ahead of origin's. Its lines are kept, and said once it is done;
+# whether it pushed is RECORDS_PUSHED, for the anchor's step.
 {
   records_by_group=1 commit_records "chore: checkpoint" || failed=1
 } >"$scratch/records-out"

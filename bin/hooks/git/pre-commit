@@ -17,10 +17,17 @@
 # the checkout's built team (team_cli_path 1, TEAM_CLI first) and never builds one: with none, or a
 # stale one, it says on stderr that it skipped the check and passes, as CI's tests/team-check.bats
 # then judges the doc.
+# After team check, at every commit, it runs `comment-check width --staged`, which holds the comment
+# lines of bin/ and tests/ as staged to the width comment-check width --help states, and refuses
+# with each line it prints; a status but 0 and 1 is the checker having stopped, which the refusal
+# says. It runs it only when `comment-check --version` prints the version bin/lib/tools.lock pins:
+# with none on PATH, or another version, it says on stderr that it skipped the check and passes, as
+# CI's rust job then holds the width.
 # When it stages a .rs file, comment-check.toml or comment-check-baseline.json, it runs
 # `comment-check check` and `cargo fmt --all --check` at the top of the repository, which CI's rust
 # job runs too, and refuses with each one's output; those read the working tree as well. A tool that
-# is not on PATH is skipped with a line on stderr, as on a machine without it, and CI then judges it.
+# is not on PATH is skipped with a line on stderr, as on a machine without it, and CI then judges
+# it.
 # Last, it refuses a commit whose staged tests break a rule of tests/guard-paths --check,
 # tests/bound-kills, tests/bare-negations or tests/bounded-waits, naming each line any finds. Those
 # are the tests' source files (the shell files under tests/ but tests/vendor/ and tests/fixtures/,
@@ -30,14 +37,14 @@
 # makes no temporary file. It reads those files alone, so a kill and the unbound search its pids
 # come from, with either one in a file the commit leaves as it was, are left to tests/repo.bats,
 # which runs each check on the whole tree.
-# A fifth check, tests/test-executables --staged, reads the index against HEAD itself: it refuses a
+# One more, tests/test-executables --staged, reads the index against HEAD itself: it refuses a
 # commit that adds a line making an executable (a chmod +x, a stub written to a stubs or bin
 # directory, a cp of a program), but a line moved, and runs when the commit stages a tests' source
 # file; in a merge it judges the index against the merge's other parent, so that what dev brings in
 # is not the branch's own change.
-# pre-merge-commit runs it for a merge commit, which is judged by what it brings in (the gitleaks
-# and test checks too, as it sources this); a commit that skips both (cherry-pick, revert, am, a
-# fast-forward merge) meets pre-push's records and branch checks instead, but neither of those two.
+# pre-merge-commit runs it for a merge commit, which is judged by what it brings in (the gitleaks,
+# width and test checks too, as it sources this); a commit that skips both (cherry-pick, revert, am,
+# a fast-forward merge) meets pre-push's records and branch checks instead, but none of those three.
 # Exit 0 the commit may go ahead, 1 refused with the reason on stderr.
 set -euo pipefail
 # The team home is never read here, so a machine that names none still commits.
@@ -66,7 +73,8 @@ if command -v gitleaks >/dev/null; then
   status=0
   found=$(cd "$top" && gitleaks git --pre-commit --staged --no-banner --verbose --exit-code 3 \
     --redact=100 . 2>&1) || status=$?
-  # Status 3 is a finding, which --exit-code makes of it: gitleaks ends with 1 on its own fatal errors.
+  # Status 3 is a finding, which --exit-code makes of it: gitleaks ends with 1 on its own fatal
+  # errors.
   case $status in
     0) ;;
     3) printf '%s\n' "$found" >&2
@@ -97,6 +105,32 @@ tests/team-check.bats refuses too:
     echo "${0##*/}: skipped team check, which holds docs/rust-core.md's rules: $cli; build it with \
 cargo build --release --locked --bin team" >&2
   fi
+fi
+
+# The width of bin/ and tests/ comment lines, as the index holds them, only by the release
+# tools.lock pins, so that one machine's older rule neither refuses nor passes in silence.
+pinned=$(jq -L "$TEAM_LIB" -r \
+  'include "tools"; .tools[] | select(.name == "comment-check") | release_version | ltrimstr("v")' \
+  "$TEAM_LIB/tools.lock")
+if ! command -v comment-check >/dev/null; then
+  installed="no comment-check on PATH"
+else
+  installed=$(comment-check --version 2>/dev/null) || installed="a comment-check that names no version"
+fi
+if [[ $installed == "comment-check $pinned" ]]; then
+  status=0
+  found=$(comment-check width --staged) || status=$?
+  case $status in
+    0) ;;
+    1) refused=1
+      echo "${0##*/}: refused: a comment line is over 100 characters or cut short mid-sentence; \
+comment-check width --fix <file> rewraps it:
+  ${found//$'\n'/$'\n'  }" >&2 ;;
+    *) die "refused: comment-check width stopped with status $status before judging the staged files" ;;
+  esac
+else
+  echo "${0##*/}: skipped comment-check width, which holds the width of bin/ and tests/ comment \
+lines: $installed, not the pinned $pinned; team-doctor names the install" >&2
 fi
 
 # The Rust tree's two static checks, when the commit stages a Rust file or the comment checker's own
@@ -130,7 +164,8 @@ source "$TEAM_LIB/shell-files.sh"
 mapfile -d '' staged_paths < <(git diff --cached --name-only --no-renames --diff-filter=d -z |
   tests_source_paths)
 ((${#staged_paths[@]})) || exit "$refused"
-# The index's copies, under their own paths, so that a finding names the file as the repository does.
+# The index's copies, under their own paths, so that a finding names the file as the repository
+# does.
 staged=$(team_mktemp -d)
 printf '%s\0' "${staged_paths[@]}" | git checkout-index -z --stdin --prefix="$staged/"
 staged_tests=()

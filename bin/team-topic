@@ -2,7 +2,8 @@
 # Open a topic task, the assistant's read-only conversation with Daniel on one topic in a thread of
 # its own under the topic channel, on Daniel's word; or close one and file its report.
 #
-# Usage: team-topic open --daniel <message id> --channel <channel id> --about <file> [--project <name>] [--task T<n>] <slug> <title...>
+# Usage: team-topic open --daniel <message id> --channel <channel id> --about <file>
+#          [--project <name>] [--task T<n>] <slug> <title...>
 #        team-topic close T<n> [--no-report]
 # Run by the assistant (AGENT_TEAM_ROLE=assistant), the coordinator, or Daniel's own shell (none
 # set); any other session (a planner, builder, reviewer, ops or topic session) is refused, exit 1,
@@ -62,8 +63,8 @@
 #      refuses as team-close refuses, exit 1, the report filed already, and any failure of
 #      team-close is passed on, a rerun of team-topic close finishing it.
 #   4. Prints "T<n> closed; report at <path>" (or "T<n> closed with no report"), nothing else on
-#      stdout. It commits no report of its own: team-close commits and pushes the ledger, and the next
-#      checkpoint commits the report.
+#      stdout. It commits no report of its own: team-close commits and pushes the ledger, and the
+#      next checkpoint commits the report.
 set -euo pipefail
 source "$(dirname "${BASH_SOURCE[0]}")/lib/team.sh" "$@"
 # The assistant runs it; every other worker is refused as worker_refusal refuses the coordinator's
@@ -76,7 +77,8 @@ open_usage="usage: team-topic open --daniel <message id> --channel <channel id> 
 close_usage="usage: team-topic close T<n> [--no-report]"
 ABOUT_MAX_BYTES=8192
 
-# Run the sibling script <name> of this checkout as Daniel's own shell would: sibling <name> <arg>...
+# Run the sibling script <name> of this checkout as Daniel's own shell would: sibling <name>
+# <arg>...
 sibling() {
   env -u AGENT_TEAM_ROLE -u AGENT_TEAM_TASK TEAM_HOME="$TEAM_HOME" "$bin/$1" "${@:2}"
 }

@@ -2,8 +2,8 @@
 # shellcheck disable=SC2153 # LOCK and the other globals are helpers/doctor.bash's
 # team-doctor: one PASS, WARN or FAIL line per thing this machine needs, on the machine
 # tests/helpers/doctor.bash builds: every tool a version stub, the OS a stubbed uname.
-# This file: the docker, docker veth, chrome, power, 1password, secret, discord access, interview channel,
-# assistant channel, gate-agent and records lines.
+# This file: the docker, docker veth, chrome, power, 1password, secret, discord access, interview
+# channel, assistant channel, gate-agent and records lines.
 
 load helpers/common
 load helpers/doctor
@@ -660,7 +660,8 @@ EOF
   local args="agent_args_override: {claude: [$sources, --settings, $off]}"
   local pass="PASS gate-agent: config.yaml runs the gate on claude with --setting-sources project,local, --strict-mcp-config, attribution off and command-guard on Bash, and claude is installed"
   local fix="fix: Daniel's config names $off, and the code checkout is ~/agent-team"
-  # unguarded <file>: the warning for a --settings file that runs no command-guard of this checkout's
+  # unguarded <file>: the warning for a --settings file that runs no command-guard of this
+  # checkout's
   unguarded() {
     printf '%s' "WARN gate-agent: config.yaml runs the gate on claude, but its --settings file $1 runs no command-guard on Bash, so the gate's agents may kill or delete what is not their own; $fix"
   }

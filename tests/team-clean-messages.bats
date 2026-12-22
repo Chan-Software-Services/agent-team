@@ -159,7 +159,8 @@ $three docs: message only
 }
 
 @test "its fetch of the base waits for another fetch of the same ref into the project's checkout instead of refusing it" {
-  # origin's dev moves ahead of the remote-tracking ref, so the first fetch to run has a ref to update.
+  # origin's dev moves ahead of the remote-tracking ref, so the first fetch to run has a ref to
+  # update.
   commit "feat: on dev" a
   local stale
   stale=$(git -C "${wt:?}" rev-parse origin/dev)
@@ -760,8 +761,8 @@ refused_remote() {
 }
 
 # The branch's commit in the mirror holds <file> with the bytes <mirror's>, and its commit on the
-# branch the bytes <branch's>, the same patch to a patch id: same_patch_other_bytes <file> <mirror's>
-# <branch's>. Prints the printed step.
+# branch the bytes <branch's>, the same patch to a patch id: same_patch_other_bytes <file>
+# <mirror's> <branch's>. Prints the printed step.
 same_patch_other_bytes() {
   printf '%b' "$2" >"$wt/$1"
   git -C "${wt:?}" add "$1"

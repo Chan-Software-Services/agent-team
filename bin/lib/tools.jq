@@ -23,7 +23,8 @@
 #            to a mktemp file, checked against the recorded SHA-256, unpacked into a mktemp -d
 #            directory, only that binary installed with mode 755, and both removed. index is the
 #            publisher's release index, which a platform with no recorded archive is pointed at.
-#   dir      {<os>: directory}: where the binary goes on each OS, which also says which OSes check it.
+#   dir      {<os>: directory}: where the binary goes on each OS, which also says which OSes check
+#            it.
 
 # The release's platform name for this machine: linux or darwin, then amd64 or arm64.
 def platform($os; $machine):

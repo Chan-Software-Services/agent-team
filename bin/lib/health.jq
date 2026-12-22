@@ -54,8 +54,8 @@ def health_retired_steps: ["inbox", "uptime"];
 # heartbeat logs of its own accord, one added later included, counts for nothing until it is put
 # here. Left out: denied, the hooks'; the retired kinds, which nothing logs; item-numbered,
 # item-surfaced, item-reminded, item-expired, inbox-posted, effect-settled, proposal-expired,
-# finding-expired and the words' re-checks, teamd's; proposal-opened, which the heartbeat's tidy logs
-# in the same shape as team queue take, whose task's launch counts; and the kinds
+# finding-expired and the words' re-checks, teamd's; proposal-opened, which the heartbeat's tidy
+# logs in the same shape as team queue take, whose task's launch counts; and the kinds
 # health_attending_mixed takes apart.
 def health_attending: [
   "opened", "worktree-added", "conversation", "interview-conversation", "launch", "worktree-returned",
@@ -104,7 +104,8 @@ def ledger_reason:
   + (if .count > 10 then ", and \(.count - 10) more" else "" end);
 
 # A session's entry of the record, from the run's <key> results (true or false, the last one
-# counting; none keeps the record's) and the record's entry: health_session($run; $results; $key; $old)
+# counting; none keeps the record's) and the record's entry: health_session($run; $results; $key;
+# $old)
 def health_session($run; $results; $key; $old):
   ([$results[] | select(has($key)) | .[$key]] | last) as $live
   | if $live == null then $old
@@ -324,13 +325,14 @@ def health_problems($lease; $now; $limits):
           alert: "No assistant session is live on \($rec.machine) since \($a.since | health_clock): your messages in #assistant go unread until one runs. Start it with claude-assistant."}]
     else [] end) as $assistant
   # The sweep's findings seen at every look for the unattended minutes with no line of someone
-  # attending logged since the first look saw them: the coordinator is live but leaves them. Alerting
-  # by definition; no sweep kind, since it is about the coordinator itself. Not raised beside the
-  # coordinator problem, whose alert says why nothing is attended, nor before this holding began,
-  # nor when the last run made no look, nor beside the heartbeat problem, since a heartbeat that
-  # has not run for the stale minutes has not seen the findings at every run. A last event ahead of
-  # $now was logged before the clock was put back, so it is not one logged since: health_fold dates
-  # every finding anew at the first look that finds the last look or a newly read event ahead.
+  # attending logged since the first look saw them: the coordinator is live but leaves them.
+  # Alerting by definition; no sweep kind, since it is about the coordinator itself. Not raised
+  # beside the coordinator problem, whose alert says why nothing is attended, nor before this
+  # holding began, nor when the last run made no look, nor beside the heartbeat problem, since a
+  # heartbeat that has not run for the stale minutes has not seen the findings at every run. A last
+  # event ahead of $now was logged before the clock was put back, so it is not one logged since:
+  # health_fold dates every finding anew at the first look that finds the last look or a newly read
+  # event ahead.
   | ($rec.ledger.last_event | if type == "string" and (health_ahead($now) | not) then . else null end) as $logged
   | (($rec.findings_at | type) == "string" and $heartbeat == []) as $looked
   | (if $before or $coordinator != [] or ($looked | not) then []
@@ -383,11 +385,11 @@ def health_alerts($lease; $now; $limits):
     | {key, since, text: (.alert | health_cut(health_alert_limit))}];
 
 # The alerts to judge at $now, from the record (the input), as team notice judge's problems for the
-# health source (team-timers' alerts step): health_alerts' list, each {key, since, text}, or null when no judging
-# may happen. Only on the holder, so a machine that does not hold judges nothing, and nothing while
-# a heartbeat, offline or login-refused problem stands (a run that has outlasted the stale
-# minutes, say), since each hides the checkpoint problem without saying it has ended; null for a
-# record that is not team-health/1 too:
+# health source (team-timers' alerts step): health_alerts' list, each {key, since, text}, or null
+# when no judging may happen. Only on the holder, so a machine that does not hold judges nothing,
+# and nothing while a heartbeat, offline or login-refused problem stands (a run that has outlasted
+# the stale minutes, say), since each hides the checkpoint problem without saying it has ended; null
+# for a record that is not team-health/1 too:
 # health_alert_wanted($lease; $fenced; $machine; $now; $limits)
 def health_alert_wanted($lease; $fenced; $machine; $now; $limits):
   if ($lease | type) != "object" or $lease.holder != $machine or $lease.state != "held" or $fenced

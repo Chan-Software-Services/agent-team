@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
 # SessionStart hook for the coordinator: on start, resume, clear or compaction, print the team
 # snapshot (team-snapshot's text form, ending with the top of the ranked waiting list, the current
-# items of tasks/current.md and the queue's line, so what the conversation held and no
-# ledger event records survives a compaction, without the whole backlog), then the instruction
-# to reconcile it before taking new work, so a restarted coordinator rebuilds its picture before
-# anything else. Claude Code adds what it prints to the session's context.
+# items of tasks/current.md and the queue's line, so what the conversation held and no ledger event
+# records survives a compaction, without the whole backlog), then the instruction to reconcile it
+# before taking new work, so a restarted coordinator rebuilds its picture before anything else.
+# Claude Code adds what it prints to the session's context.
 # When the snapshot fails it prints the error and what to do by hand instead. Either way, while
 # the team holds (the offline flag, which team lease status reads for offline_since, is there),
 # it then says so in one line, since the offline watch takes a hold already on as no change and

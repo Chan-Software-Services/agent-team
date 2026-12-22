@@ -1,13 +1,12 @@
 #!/usr/bin/env bats
 # hooks/command-guard's broker row (bin/lib/broker_rules.py): for a topic, planner or reviewer
-# session, whose shell the kernel write-confines, a call asking a broker outside that confinement
-# to write the host (systemd-run, systemctl's starts and unit-file writes, a D-Bus call naming
-# systemd1, a docker run, create or compose run mounting a host path, a docker volume create
-# binding one or naming a device, a docker cp to one) is
-# refused with no allowed way, run directly, behind a wrapper or in a string a shell runs; a
-# builder, ops, the assistant and a gate agent are not the row's; and docker ps, logs, exec and
-# inspect, a named or anonymous volume, a plain volume create, a copy into a container and
-# systemctl's reads pass.
+# session, whose shell the kernel write-confines, a call asking a broker outside that confinement to
+# write the host (systemd-run, systemctl's starts and unit-file writes, a D-Bus call naming
+# systemd1, a docker run, create or compose run mounting a host path, a docker volume create binding
+# one or naming a device, a docker cp to one) is refused with no allowed way, run directly, behind a
+# wrapper or in a string a shell runs; a builder, ops, the assistant and a gate agent are not the
+# row's; and docker ps, logs, exec and inspect, a named or anonymous volume, a plain volume create,
+# a copy into a container and systemctl's reads pass.
 
 load helpers/common
 

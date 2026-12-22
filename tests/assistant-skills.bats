@@ -2,8 +2,8 @@
 # The assistant's skills plugin (plugins/assistant-skills): its manifest and its skills, day, walk
 # and zone, as Claude Code is given them (frontmatter, steps in order, the commands each step runs,
 # checked against bin/'s and team's --help), the role sections each points at and copies no line of,
-# the commands the assistant's guard refuses, their prose rules, and team-load-check failing a worker
-# that sees the plugin.
+# the commands the assistant's guard refuses, their prose rules, and team-load-check failing a
+# worker that sees the plugin.
 load helpers/common
 
 setup() {
@@ -26,7 +26,8 @@ code_spans() {
   grep -oE '`[^`]+`' "$1" | tr -d '`'
 }
 
-# The lines of skill file $1's step named $2, from its numbered bold line to the next step or heading.
+# The lines of skill file $1's step named $2, from its numbered bold line to the next step or
+# heading.
 step() {
   awk -v s="$2" '$0 ~ ("^[0-9]+\\. \\*\\*" s "\\.\\*\\*") { on = 1; print; next }
     /^[0-9]+\. \*\*|^## / { on = 0 } on' "$1"

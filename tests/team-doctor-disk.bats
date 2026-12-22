@@ -171,5 +171,5 @@ janitor_is() {
 
 @test "team-doctor --help documents the disk line" {
   run_bin -0 team-doctor --help
-  grep -qE '^  disk +`team-janitor disk status --json`: what the Go build cache and Rust build output hold' <<<"$output"
+  grep -qE '^  disk +`team-janitor disk status --json`: what the Go build cache and Rust build output$' <<<"$output"
 }

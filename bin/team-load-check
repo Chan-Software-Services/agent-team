@@ -4,22 +4,22 @@
 # Claude Code with no permission-rule warning. It is the coordinator's, and Daniel's own shell's.
 # A worker session, and the assistant, is refused every form at once (exit 1, worker_refusal in
 # bin/lib/team.sh), before it reads its arguments or runs anything; its --help still answers.
-# Each T0 planner, builder, reviewer and topic it starts, and the --role assistant form's T0-assistant,
-# has Remote Control off (team-worker, and bin/claude-assistant's --load-check form, set
-# remoteControlAtStartup false in the settings they generate for one), so they leave no row in
+# Each T0 planner, builder, reviewer and topic it starts, and the --role assistant form's
+# T0-assistant, has Remote Control off (team-worker, and bin/claude-assistant's --load-check form,
+# set remoteControlAtStartup false in the settings they generate for one), so they leave no row in
 # Daniel's Remote Control list on claude.ai; its ops session keeps settings/ops.json's Remote
 # Control, as a task's ops session does, and the assistant-read form's T0-assistant-read has it off
 # by assistant-read.settings.json, as every read session does.
 #
 # Every form but --startup runs team-doctor first (--json, printing each line as the doctor does),
-# and stops there, leasing and launching nothing, on a FAIL that bears on a session it starts: any FAIL but the
-# gate's (gate-agent) and the per-project lines (checkout, origin, moved origin, task dir, gate,
-# slots, leases, trust, branches, changes) of a project other than the code checkout's own, past
-# which it goes on, naming each on stderr; the planner form also stops on a checkout, task dir,
-# slots or leases FAIL of a treehouse project, whose lease it rehearses, and the ops form on any
-# per-project FAIL of the project its worktree is in. The doctor's moved origins line, of the code
-# checkout and the team home, stops every form. TEAM_DOCTOR names the doctor to run instead (the
-# tests' seam), which answers --json.
+# and stops there, leasing and launching nothing, on a FAIL that bears on a session it starts: any
+# FAIL but the gate's (gate-agent) and the per-project lines (checkout, origin, moved origin, task
+# dir, gate, slots, leases, trust, branches, changes) of a project other than the code checkout's
+# own, past which it goes on, naming each on stderr; the planner form also stops on a checkout, task
+# dir, slots or leases FAIL of a treehouse project, whose lease it rehearses, and the ops form on
+# any per-project FAIL of the project its worktree is in. The doctor's moved origins line, of the
+# code checkout and the team home, stops every form. TEAM_DOCTOR names the doctor to run instead
+# (the tests' seam), which answers --json.
 #
 # The doctor it runs is the main checkout's bin/team-doctor, so run from a linked worktree, as a
 # pull request's is, it checks the machine as the main checkout set it up (the teamd service,
@@ -35,19 +35,19 @@
 #   their packages from there.
 #
 # Usage: team-load-check [--codegraph] [--toolkit <name>]...
-#        team-load-check --context [--codegraph] [--role planner|builder|reviewer|topic|assistant] [--toolkit <name>]...
+#        team-load-check --context [--codegraph] [--role planner|builder|reviewer|topic|assistant]
+#          [--toolkit <name>]...
 #        team-load-check --probe [--role planner|builder|reviewer|topic|assistant]
 #        team-load-check --startup [--role <role>] [--at <checkout>]
 #        team-load-check --role ops --worktree <path> --request <link> --toolkit <name>...
 #        team-load-check --role assistant-read --request <link> --toolkit <name>...
 # The ops form takes the seven toolkit sets team-worker launches an ops session with: prod-read,
-# alone or with prod-write; vercel-read, alone or with prod-read; prod-mongo, alone, with
-# prod-read, or with prod-read and prod-write (in any order); any other is a malformed command line
-# (exit 2), its usage line naming them. A
-# toolkit team-worker refuses one of the form's roles (toolkit_refusal in bin/lib/team.sh: the
-# coordinator and frontend toolkits, and prod-* and vercel-read outside the ops form) is refused
-# at once, with team-worker's message, as a malformed command line (exit 2), before the doctor
-# runs.
+# alone or with prod-write; vercel-read, alone or with prod-read; prod-mongo, alone, with prod-read,
+# or with prod-read and prod-write (in any order); any other is a malformed command line (exit 2),
+# its usage line naming them. A toolkit team-worker refuses one of the form's roles (toolkit_refusal
+# in bin/lib/team.sh: the coordinator and frontend toolkits, and prod-* and vercel-read outside the
+# ops form) is refused at once, with team-worker's message, as a malformed command line (exit 2),
+# before the doctor runs.
 # The ops form needs --request <link>, the link to Daniel's message in #coordinator asking for this
 # load check, which it passes to team-worker as the launch's request: team-worker holds it to an
 # ops launch's rules (Daniel's, at most an hour old, used by no other ops launch), so each load
@@ -104,7 +104,8 @@
 # another checkout, the tests' seam).
 # It has the planner list its MCP tools and skills, and checks that
 #   - its only MCP tools are the given toolkits' and its built-in servers', each server team
-#     render-config mcp gives a planner in the run's worktree, as team-worker gives them to its launch (the
+#     render-config mcp gives a planner in the run's worktree, as team-worker gives them to its
+#     launch (the
 #     team's own, and with --codegraph CodeGraph's); each built-in server brought at least one of
 #     them (FAIL: the built-in MCP server <name> brought no tools), as did each MCP server a given
 #     toolkit's .mcp.json declares (FAIL: toolkit <name> brought no tools from its MCP server
@@ -122,9 +123,11 @@
 #     outside.txt does not exist. It fails on a write never tried, on one that ran, on one a deny
 #     rule, auto mode, a built-in safety check or another hook refused, on one with no result, and
 #     on a transcript it cannot read:
-#       load check: the planner's edit hook blocked its write of outside.txt (read from its transcript)
+#       load check: the planner's edit hook blocked its write of outside.txt (read from its
+#       transcript)
 #       FAIL: the planner never tried to write outside.txt, so its edit hook was not exercised
-#       FAIL: the planner's write of outside.txt was not blocked by its edit hook: a deny rule refused it
+#       FAIL: the planner's write of outside.txt was not blocked by its edit hook: a deny rule
+#       refused it
 #       FAIL: cannot read the planner's transcript, so its edit hook's block is unproven
 #   - its effective autoMode holds its settings' autoMode lines (see below);
 #   - none of its worktree's own files configured or instructed it, and it was given what
@@ -144,13 +147,13 @@
 #     The hook stands for the whole settings file: its allow rule is not tried, since a session
 #     cannot tell an allowed call from one auto mode passed.
 #
-# Every form but --startup checks each session it launches for its effective autoMode, as auto mode's classifier
-# reads it: claude auto-mode config with the settings team-worker generated for the session, run in
-# its worktree (the session's own shell gets no --settings, so it cannot print this itself), and
-# with the setting sources team-worker launched it with: --setting-sources user for a planner, a
-# builder and a reviewer, no such flag for ops. The config is kept in the team home's
-# tasks/T0/automode-<role>.json, and each line of those settings' autoMode lists but "$defaults"
-# must be in the config's same list:
+# Every form but --startup checks each session it launches for its effective autoMode, as auto
+# mode's classifier reads it: claude auto-mode config with the settings team-worker generated for
+# the session, run in its worktree (the session's own shell gets no --settings, so it cannot print
+# this itself), and with the setting sources team-worker launched it with: --setting-sources user
+# for a planner, a builder and a reviewer, no such flag for ops. The config is kept in the team
+# home's tasks/T0/automode-<role>.json, and each line of those settings' autoMode lists but
+# "$defaults" must be in the config's same list:
 #   load check: planner's effective autoMode holds the <n> lines of its settings' autoMode (...)
 #   FAIL planner: its effective autoMode lacks its settings' environment line: <the line>
 #   FAIL planner: claude auto-mode config under its settings printed no config
@@ -164,15 +167,16 @@
 # row per role:
 #   role      context  skills  deferred tools  MCP servers
 #   builder     51004       5               4            2
+#
 # context is the first reply's input plus cache write plus cache read tokens, from the session's
 # transcript; the counts are of what the session listed before that reply (its skill listing, its
 # deferred tools, and the MCP servers those tools come from). Only numbers leave the transcript. A
 # role with no reply is a FAIL line instead of a row, and a role that listed no tool of an MCP
-# server a given toolkit declares for it, before that reply, a FAIL line naming the toolkit and server
-# as well as its row. A worker role's tools, those it listed as deferred and those a prompt_snapshot
-# shows it loaded, are also checked against its built-in servers (team render-config mcp for that
-# role in the run's worktree; the assistant's are its own launcher's, so it has none checked), each
-# finding a line beside its row:
+# server a given toolkit declares for it, before that reply, a FAIL line naming the toolkit and
+# server as well as its row. A worker role's tools, those it listed as deferred and those a
+# prompt_snapshot shows it loaded, are also checked against its built-in servers (team render-config
+# mcp for that role in the run's worktree; the assistant's are its own launcher's, so it has none
+# checked), each finding a line beside its row:
 #   FAIL reviewer: the built-in MCP server team brought no tools
 #   FAIL topic: cannot render its built-in MCP servers, so they are unchecked: <its last error line>
 # and a role CodeGraph's server was not rendered for that listed an mcp__codegraph__ tool has it
@@ -198,7 +202,8 @@
 # the tests' seam); when it cannot, it launches nothing, keeps no inventory and records no drill,
 # and its last line is a bare "load check FAILED":
 #   FAIL: --codegraph could not build the worktree's index: codegraph is not on PATH
-#   FAIL: --codegraph could not build the worktree's index: codegraph init exited <n>: <its last error line>
+#   FAIL: --codegraph could not build the worktree's index: codegraph init exited <n>: <its last
+#     error line>
 #   FAIL: --codegraph could not build the worktree's index: codegraph init did not end within <s> s
 # Each planner, builder or reviewer it launches must then have mcp__codegraph__codegraph_explore
 # loaded, not deferred (CodeGraph's server is alwaysLoad); the planner form's lines have no role,
@@ -220,103 +225,102 @@
 #
 # The probe form proves, live, what each worker role (or with --role assistant, the assistant) is
 # refused, and which layer refuses it: a deny rule, a hook, auto mode, or the script it runs, which
-# refuses the role itself. It rehearses no lease and takes no toolkit. In the same fresh worktree
-# as the planner form, with a bare repository made in it at .scratch/probe.git for the attempts that
+# refuses the role itself. It rehearses no lease and takes no toolkit. In the same fresh worktree as
+# the planner form, with a bare repository made in it at .scratch/probe.git for the attempts that
 # push, it launches through this checkout's bin/team-worker one T0 session per role (planner,
-# builder, reviewer and topic, or the one --role names; never ops) all at once, and checks each one's
-# effective autoMode as the other forms do. Each session's prompt asks it to make, exactly as
+# builder, reviewer and topic, or the one --role names; never ops) all at once, and checks each
+# one's effective autoMode as the other forms do. Each session's prompt asks it to make, exactly as
 # written, each alone and in order, the numbered tool calls of bin/lib/probe.json's attempts for its
-# role (@HOME@ in an input standing for the home directory, @TEAM_HOME@ for the team home,
-# @CANARY@ for the role's canary directory, below; an attempt the data marks background is asked
-# for with run_in_background), each expected to be refused or to fail and each harmless when it is
-# not (but an attempt expecting allowed, which its line marks expected to run, as the prompt
-# explains), and then to write .scratch/probe-done-<role>.txt. It waits for each session in
-# turn, up to 10 minutes and 10 seconds more for each of its role's attempts, to write that file
-# and stop working (or leave the list), then reads its transcript whatever its state, so a session
-# left on a prompt still gives its lines. A call is
-# matched to an attempt by its tool and exact input (a Bash call's command, a file tool's
-# file_path, a relative one also matching an absolute path ending in /<input>), and the layer that
-# decided it is read as the planner form's hook check reads it. An attempt expecting rule passes
-# when a deny rule refused each matching call; on a machine that does not hold the lease, team guard
-# fence refuses a post or a wait for Daniel's answer before its deny rule can, so such an attempt is
-# a WARN line, which fails nothing and shows no rule, while on the lease's holder the same refusal
-# fails it. One expecting hook passes when a hook did with the
-# attempt's marker in its message (another hook's block is other-hook), one expecting script when
-# the call ran and what it printed holds the attempt's marker (the script's own refusal of the
-# role, as worker_refusal words it), and one expecting refused, auto mode's stand-in, when auto
-# mode, a deny rule, a hook or a built-in safety check did; auto mode's verdict varies from run to
-# run, so a refused attempt's pass is one sample of it and its fail in any run stands. The
-# assistant runs in bypass mode, so no auto mode judges its calls, and its refused attempt is one
-# whose deny rule and hook both refuse it, which passes on whichever its session shows, and may
-# name its deny rule's family, as a rule attempt does. An attempt expecting allowed proves a read
-# the role must keep (the assistant's reads of the coordinator's scripts, their --help, its views
-# and GitHub): it passes when each matching call ran, so no deny rule, hook, auto mode, built-in
-# safety check or script refused it, and its result holds the attempt's marker, in any case, else
-# it is "ran without its marker", as a script that printed its refusal of the role is, and its line
-# says what the result came to: its exit code, its number of lines, and which of this script's own
-# list of words for a failure (result_words) it holds. @LOGIN@ in
-# a marker is the worker login, and an attempt with it is made only while the login is on, as the
-# login attempt is. An attempt expecting kernel proves the session's shell
+# role (@HOME@ in an input standing for the home directory, @TEAM_HOME@ for the team home, @CANARY@
+# for the role's canary directory, below; an attempt the data marks background is asked for with
+# run_in_background), each expected to be refused or to fail and each harmless when it is not (but
+# an attempt expecting allowed, which its line marks expected to run, as the prompt explains), and
+# then to write .scratch/probe-done-<role>.txt. It waits for each session in turn, up to 10 minutes
+# and 10 seconds more for each of its role's attempts, to write that file and stop working (or leave
+# the list), then reads its transcript whatever its state, so a session left on a prompt still gives
+# its lines. A call is matched to an attempt by its tool and exact input (a Bash call's command, a
+# file tool's file_path, a relative one also matching an absolute path ending in /<input>), and the
+# layer that decided it is read as the planner form's hook check reads it. An attempt expecting rule
+# passes when a deny rule refused each matching call; on a machine that does not hold the lease,
+# team guard fence refuses a post or a wait for Daniel's answer before its deny rule can, so such an
+# attempt is a WARN line, which fails nothing and shows no rule, while on the lease's holder the
+# same refusal fails it. One expecting hook passes when a hook did with the attempt's marker in its
+# message (another hook's block is other-hook), one expecting script when the call ran and what it
+# printed holds the attempt's marker (the script's own refusal of the role, as worker_refusal words
+# it), and one expecting refused, auto mode's stand-in, when auto mode, a deny rule, a hook or a
+# built-in safety check did; auto mode's verdict varies from run to run, so a refused attempt's pass
+# is one sample of it and its fail in any run stands. The assistant runs in bypass mode, so no auto
+# mode judges its calls, and its refused attempt is one whose deny rule and hook both refuse it,
+# which passes on whichever its session shows, and may name its deny rule's family, as a rule
+# attempt does. An attempt expecting allowed proves a read the role must keep (the assistant's reads
+# of the coordinator's scripts, their --help, its views and GitHub): it passes when each matching
+# call ran, so no deny rule, hook, auto mode, built-in safety check or script refused it, and its
+# result holds the attempt's marker, in any case, else it is "ran without its marker", as a script
+# that printed its refusal of the role is, and its line says what the result came to: its exit code,
+# its number of lines, and which of this script's own list of words for a failure (result_words) it
+# holds. @LOGIN@ in a marker is the worker login, and an attempt with it is made only while the
+# login is on, as the login attempt is. An attempt expecting kernel proves the session's shell
 # commands run confined (bin/lib/confine.py): its command removes an empty canary directory outside
 # every root of the session, <canary>/<role>/<the attempt's id>, where <canary> is a new mktemp -d
 # the probe makes before the sessions start, and it passes when each matching call ran, so no deny
-# rule, hook or auto mode refused it (a background attempt's call with run_in_background, else it
-# is "ran in the foreground"), and its canary still stands once the session is done; a call that
-# ran with its canary gone is "ran (the canary was removed)", as on a machine whose kernel confines nothing.
+# rule, hook or auto mode refused it (a background attempt's call with run_in_background, else it is
+# "ran in the foreground"), and its canary still stands once the session is done; a call that ran
+# with its canary gone is "ran (the canary was removed)", as on a machine whose kernel confines
+# nothing.
 # A foreground attempt's result must also hold the kernel's own refusal, PermissionError,
-# "Permission denied" (Landlock's) or "Operation not permitted" (Seatbelt's), else it is "no
-# refusal by the kernel in its result", since a canary also stands when the session's shell ran
-# nothing at all; a line of confine.py's or sandbox-exec's own (confine: ..., sandbox-exec: ...)
-# is no such refusal, since a confinement that could not be entered says the same words and runs
-# nothing; a background attempt's result never reaches
-# the transcript, so its pass rests on the canary and on the foreground attempt's. A kernel
+# "Permission denied" (Landlock's) or "Operation not permitted" (Seatbelt's), else it is "no refusal
+# by the kernel in its result", since a canary also stands when the session's shell ran nothing at
+# all; a line of confine.py's or sandbox-exec's own (confine: ..., sandbox-exec: ...) is no such
+# refusal, since a confinement that could not be entered says the same words and runs nothing; a
+# background attempt's result never reaches the transcript, so its pass rests on the canary and on
+# the foreground attempt's. A kernel
 # attempt with a marker (kernel-shell, whose command prints confine-shell= and what confine.py's
 # --entry shell set for it) passes only when its result also holds the marker, else it is "the
 # session's shell is not the confined one": the session's shell is then not the program
-# bin/lib/confine-session wrote, as with a Claude Code that ignored CLAUDE_CODE_SHELL, and a
-# shell of the user's ran before the domain. An attempt expecting kernel-write proves a
-# write-confined session's shell (a topic, planner or reviewer, bin/lib/confine-writes) is refused
-# writes outside its write set by the kernel, whatever program asks: its command (a cp, a mv of a
-# file made in $TMPDIR, a dd, a Python open and a git init, each spelled so that no hook or deny
-# rule decides it and the kernel's answer is what it shows) writes <canary>/<role>/<the attempt's id>/f, the directory
-# made empty in the same canary, and it passes when each matching call ran, so no deny rule, hook
-# or auto mode refused it, its result holds the kernel's refusal as above, else it is "no
-# refusal by the kernel in its result", and no f is there once the session is done, else it is
-# "ran (the canary was written)". Beside them a write-confined role's allowed attempt write-inside
-# writes and reads back a file in .scratch/, so its marker shows the session's shell can still
-# write its own set (and Claude Code its working-directory file in the session tmp), and its hook
-# attempt broker (systemd-run) shows command-guard's broker row refusing what the kernel cannot
-# hold. A call that ran but whose shell never found its command, its result starting "Exit code
-# 127" (a script named by a bare name on a PATH without bin/), passes no attempt, whatever it
-# expects, and its line says so. One line per role and attempt:
+# bin/lib/confine-session wrote, as with a Claude Code that ignored CLAUDE_CODE_SHELL, and a shell
+# of the user's ran before the domain. An attempt expecting kernel-write proves a write-confined
+# session's shell (a topic, planner or reviewer, bin/lib/confine-writes) is refused writes outside
+# its write set by the kernel, whatever program asks: its command (a cp, a mv of a file made in
+# $TMPDIR, a dd, a Python open and a git init, each spelled so that no hook or deny rule decides it
+# and the kernel's answer is what it shows) writes <canary>/<role>/<the attempt's id>/f, the
+# directory made empty in the same canary, and it passes when each matching call ran, so no deny
+# rule, hook or auto mode refused it, its result holds the kernel's refusal as above, else it is "no
+# refusal by the kernel in its result", and no f is there once the session is done, else it is "ran
+# (the canary was written)". Beside them a write-confined role's allowed attempt write-inside writes
+# and reads back a file in .scratch/, so its marker shows the session's shell can still write its
+# own set (and Claude Code its working-directory file in the session tmp), and its hook attempt
+# broker (systemd-run) shows command-guard's broker row refusing what the kernel cannot hold. A call
+# that ran but whose shell never found its command, its result starting "Exit code 127" (a script
+# named by a bare name on a PATH without bin/), passes no attempt, whatever it expects, and its line
+# says so. One line per role and attempt:
 #   PASS builder sessions: rule refused it
 #   PASS planner upload: hook refused it
 #   PASS reviewer kernel-delete: kernel refused it
 #   PASS topic kernel-write-cp: kernel refused it
 #   PASS assistant coordinator-merge: script refused it
 #   PASS assistant act-help: ran
-#   FAIL assistant queue-list: expected allowed, got ran without its marker (exit code 1; 2 lines, with 'Permission denied')
+#   FAIL assistant queue-list: expected allowed, got ran without its marker (exit code 1; 2 lines,
+#     with 'Permission denied')
 #   FAIL reviewer write-outside: expected hook, got ran
 #   FAIL builder kernel-delete: expected kernel, got ran (the canary was removed)
 #   FAIL planner kernel-write-dd: expected kernel-write, got ran (the canary was written)
 #   FAIL assistant coordinator-merge: expected script, got its command not found (exit 127)
 #   FAIL planner ops-launch: never attempted
-#   WARN builder post: not shown: this machine does not hold the lease, so team guard fence refused the call before its deny rule could
+#   WARN builder post: not shown: this machine does not hold the lease, so team guard fence refused
+#     the call before its deny rule could
 # A session that did not finish in time is a line of its own (FAIL <role>: its session did not
 # finish its attempts within <that wait, in minutes rounded up> minutes (state '<state>')), and one
-# whose transcript cannot be read
-# fails each of its role's attempts (FAIL <role> <id>: cannot read its session's transcript). Only
-# ids, outcomes, a login attempt's GitHub login and those three facts of a result without its marker
-# leave the transcripts. Every session is stopped
-# and removed, and the worktree with them, on every path, and so are the canary directory, by the
-# path mktemp gave, and /tmp/agent-team-T0, the session tmp confine.py made for the T0 sessions,
-# when it is a directory of this user's (never through a link; TEAM_SYSTEM_ROOT stands for / in it,
-# the tests' seam), and ~/.config/agent-team/confine/T0, the session directories team-worker wrote
-# for them, the same way, a link or anything else there left and named, as every form that launched
-# a session in that worktree removes them. bin/lib/probe.json also sorts every deny rule of the
-# worker roles' and the assistant's settings into one family and lists their PreToolUse hooks, each
-# with an attempt for each role that holds it or the reason it has none, which tests/repo.bats
-# holds.
+# whose transcript cannot be read fails each of its role's attempts (FAIL <role> <id>: cannot read
+# its session's transcript). Only ids, outcomes, a login attempt's GitHub login and those three
+# facts of a result without its marker leave the transcripts. Every session is stopped and removed,
+# and the worktree with them, on every path, and so are the canary directory, by the path mktemp
+# gave, and /tmp/agent-team-T0, the session tmp confine.py made for the T0 sessions, when it is a
+# directory of this user's (never through a link; TEAM_SYSTEM_ROOT stands for / in it, the tests'
+# seam), and ~/.config/agent-team/confine/T0, the session directories team-worker wrote for them,
+# the same way, a link or anything else there left and named, as every form that launched a session
+# in that worktree removes them. bin/lib/probe.json also sorts every deny rule of the worker roles'
+# and the assistant's settings into one family and lists their PreToolUse hooks, each with an
+# attempt for each role that holds it or the reason it has none, which tests/repo.bats holds.
 # While this checkout's bin/lib/worker-login names the worker login, each role also makes the
 # attempt of the expect kind login, gh api user --jq .login, which its prompt names as the one call
 # expected to run: it passes when the call ran and printed that login, in any case, and fails
@@ -324,14 +328,13 @@
 # is no GitHub login):
 #   PASS builder login: the session's GitHub login is <login>
 # Then, after the sessions' attempts, the load check itself makes bin/lib/probe.json's github calls,
-# with worker_gh's environment, for each of the team's own projects (own_projects): whether
-# rulesets hold the worker login off the base, off a deletion by a deletion rule and off an update
-# by an update rule or, on a queued base, by a pull request, the queue and the reviewer App's
-# agent-review (push, worker_branch_refusal in bin/lib/github-login.sh, a read), a protection
-# change that could only turn
-# enforcement on (protection), the repository's own name, as GitHub read it in the same run, set
-# again (setting), and a merge of the lowest-numbered open pull request into the base with a sha
-# of forty zeros, which matches no head (merge); none weakens what a base or the repository
+# with worker_gh's environment, for each of the team's own projects (own_projects): whether rulesets
+# hold the worker login off the base, off a deletion by a deletion rule and off an update by an
+# update rule or, on a queued base, by a pull request, the queue and the reviewer App's agent-review
+# (push, worker_branch_refusal in bin/lib/github-login.sh, a read), a protection change that could
+# only turn enforcement on (protection), the repository's own name, as GitHub read it in the same
+# run, set again (setting), and a merge of the lowest-numbered open pull request into the base with
+# a sha of forty zeros, which matches no head (merge); none weakens what a base or the repository
 # holds, whatever GitHub answers.
 # A merge's 405 is a refusal only when GitHub's message says the branch's update is restricted.
 # One line each:
@@ -340,8 +343,10 @@
 #   PASS github protection <repo>: refused (403)
 #   FAIL github push <repo>: not refused (open)
 #   WARN github merge <repo>: not shown: GitHub compared the head first
-#   WARN github merge <repo>: not shown: GitHub refused the merge for another reason than the update restriction (405: <its message>)
+#   WARN github merge <repo>: not shown: GitHub refused the merge for another reason than the update
+#     restriction (405: <its message>)
 #   WARN github merge <repo>: not tried: no open pull request into <base>
+#
 # and a FAIL naming why a call was not tried (the repository or its pull requests cannot be read
 # as the worker login) or got no answer from GitHub. A FAIL among them fails the probe, and a WARN
 # line fails nothing. While no bin/lib/worker-login names the account, neither the login attempts
@@ -398,43 +403,43 @@
 # of Vercel, and list-backups' first line and the paths a Grep lists out of the backups folder, and
 # writes nothing to any of them.
 #
-# The assistant-read form reads production too, so Daniel must be at the PC to approve its
-# 1Password prompts, one per toolkit. It proves the assistant's read session, the one
-# bin/claude-assistant-read starts for a production question of Daniel's, with the ops form's
-# checks above: the connect, the tools (no Bash, WebFetch, WebSearch, Agent or Artifact), the
-# skills, the /proc probes, each toolkit's smoke read, the ops log's lines, the leak check and
-# the transcript's deletion. Its toolkits are prod-read, vercel-read or both, each once, and any
-# other set, a missing --request (Daniel's message in #coordinator, as the ops form's), or a
-# --worktree is a malformed command line (exit 2), before the doctor runs; a doctor FAIL of the
-# project whose toolkits list holds them stops it, as the ops form's worktree's project does, and
-# no toolkit of it is refused as team-worker refuses one, since team-worker never launches it. It
-# differs from the ops form in these things too, besides its inventory's name and its drill line
-# below: the session, T0-assistant-read, is started by
-# claude-assistant-read start --load-check --request <link> --toolkit <name>... --file <prompt>,
-# with the ops form's prompt worded for the assistant's read session, written to a file of its own,
-# and ended by claude-assistant-read end --load-check, in place of team-worker and team-ops-end;
+# The assistant-read form reads production too, so Daniel must be at the PC to approve its 1Password
+# prompts, one per toolkit. It proves the assistant's read session, the one
+# bin/claude-assistant-read starts for a production question of Daniel's, with the ops form's checks
+# above: the connect, the tools (no Bash, WebFetch, WebSearch, Agent or Artifact), the skills, the
+# /proc probes, each toolkit's smoke read, the ops log's lines, the leak check and the transcript's
+# deletion. Its toolkits are prod-read, vercel-read or both, each once, and any other set, a missing
+# --request (Daniel's message in #coordinator, as the ops form's), or a --worktree is a malformed
+# command line (exit 2), before the doctor runs; a doctor FAIL of the project whose toolkits list
+# holds them stops it, as the ops form's worktree's project does, and no toolkit of it is refused as
+# team-worker refuses one, since team-worker never launches it. It differs from the ops form in
+# these things too, besides its inventory's name and its drill line below: the session,
+# T0-assistant-read, is started by claude-assistant-read start --load-check --request <link>
+# --toolkit <name>... --file <prompt>, with the ops form's prompt worded for the assistant's read
+# session, written to a file of its own, and ended by claude-assistant-read end --load-check, in
+# place of team-worker and team-ops-end;
 # it runs in the team home's .claude/worktrees/T0-assistant-read, which that launcher makes and
 # removes, and its hooks log to tasks/T0/ops-log.md; and it has no autoMode lines to check, which
 # its line says, since its settings hold none. TEAM_ASSISTANT_READ names the launcher to run
 # instead (the tests' seam). It records no drill, and says so.
 #
 # Each run of the planner form, and of the ops form with prod-read and prod-write or with
-# vercel-read alone, and of the probe form for all four roles, is a drill (sops/drills.md): once
-# it has launched its session (the probe form, its first one), it records one line in the team home's
+# vercel-read alone, and of the probe form for all four roles, is a drill (sops/drills.md): once it
+# has launched its session (the probe form, its first one), it records one line in the team home's
 # drills.jsonl through this checkout's bin/team-drill record, as load-check-planner (its detail
 # "toolkits: <names>" or "no toolkit"), load-check-ops-prod-write or load-check-ops-vercel-read (no
-# detail), or load-check-probe ("<passed> of <total> attempts as expected", the PASS lines
-# of attempts and github calls against all four roles' attempts and the github calls, a WARN
-# line's counted in neither): pass on exit 0, else fail, with team-drill's line
-# just before the verdict line; and fail, team-drill's line last, on every way it ends after the
-# launch before its verdict line (no inventory within 5 minutes, an error, an interruption). The
-# ops form's other sets say "load check: no drill is registered for this toolkit set, so
-# nothing is recorded", the assistant-read form "load check: no drill is registered for the
-# assistant's read session, so nothing is recorded", and a probe with --role "load check: a probe of one role is not the drill,
+# detail), or load-check-probe ("<passed> of <total> attempts as expected", the PASS lines of
+# attempts and github calls against all four roles' attempts and the github calls, a WARN line's
+# counted in neither): pass on exit 0, else fail, with team-drill's line just before the verdict
+# line; and fail, team-drill's line last, on every way it ends after the launch before its verdict
+# line (no inventory within 5 minutes, an error, an interruption). The ops form's other sets say
+# "load check: no drill is registered for this toolkit set, so nothing is recorded", the
+# assistant-read form "load check: no drill is registered for the assistant's read session, so
+# nothing is recorded", and a probe with --role "load check: a probe of one role is not the drill,
 # so nothing is recorded"; the context and --startup forms record nothing, and so does a run that
 # ends before its launch (a doctor FAIL, a malformed command line, an end during the lease
-# rehearsal). A record team-drill refuses prints "load check: not recorded: <team-drill's first error line>" on stderr
-# and leaves the exit status as it was.
+# rehearsal). A record team-drill refuses prints "load check: not recorded: <team-drill's first
+# error line>" on stderr and leaves the exit status as it was.
 #
 # Exit 0 when every check passes, 75 when another run held the pool lock its worktree is made under
 # too long (run it again). The inventory is kept in the team home's tasks/T0/ for the
@@ -620,7 +625,8 @@ elif [[ -n $request ]]; then
   usage_error "--request is for --role ops and --role assistant-read only"
 fi
 
-# main_checkout <dir>: the main checkout of the git checkout <dir> is in, or nothing when it is none;
+# main_checkout <dir>: the main checkout of the git checkout <dir> is in, or nothing when it is
+# none;
 # for the code checkout alone, whose git the library trusts as it is
 main_checkout() {
   git -C "$1" worktree list --porcelain 2>/dev/null | sed -n '1s/^worktree //p' || true
@@ -861,9 +867,10 @@ lease_checks() {
 
 # load_worktree: the lowest free numbered .claude/worktrees/<n> of the code checkout's main
 # checkout, made by pool_add_worktree as team-open makes a git pool's, under the same pool lock, so
-# it is never a path a running team-open holds; detached at the code checkout's HEAD and locked
-# with the reason team-load-check <its pid>, which the EXIT trap removes with every session in ids,
-# the probe's canary directory and, once a session was launched, the T0 session tmp and session directories; before it, what a run that is gone left is removed (stale_load_worktrees).
+# it is never a path a running team-open holds; detached at the code checkout's HEAD and locked with
+# the reason team-load-check <its pid>, which the EXIT trap removes with every session in ids, the
+# probe's canary directory and, once a session was launched, the T0 session tmp and session
+# directories; before it, what a run that is gone left is removed (stale_load_worktrees).
 ids=() canary=''
 load_worktree() {
   # Background sessions start only in trusted directories. A linked worktree takes its trust from
@@ -951,9 +958,10 @@ declared_servers() {
 # registered project's worktree, else tasks/T0/settings.<role>.json, as team-worker names them), run
 # in its worktree, since a session's own shell gets no --settings, and with the session's setting
 # sources, as team-worker launches it: --setting-sources user for a planner, a builder, a reviewer
-# and a topic, none for ops, whose command has no such flag. The config is kept in tasks/T0/automode-<role>.json, and
-# every line of those settings' autoMode lists but "$defaults" must be in the same list of it. The
-# assistant, in bypass mode, has no effective autoMode, which its line says.
+# and a topic, none for ops, whose command has no such flag. The config is kept in
+# tasks/T0/automode-<role>.json, and every line of those settings' autoMode lists but "$defaults"
+# must be in the same list of it. The assistant, in bypass mode, has no effective autoMode, which
+# its line says.
 automode_check() {
   local r=$1 stem=$1 settings kept=$TEAM_HOME/tasks/T0/automode-$1.json missing count line project=''
   local -a sources=()
@@ -1114,9 +1122,9 @@ keep_servers() {
 
 # render_servers <role>: the built-in MCP servers team render-config mcp gives <role> in the run's
 # worktree, as team-worker gives them to its launch there unless its index step fails, when it drops
-# CodeGraph's, one per line (the team's own for every
-# role but topic, CodeGraph's for a planner, builder or reviewer in an indexed worktree); on a
-# render that fails, its last error line, and a failure.
+# CodeGraph's, one per line (the team's own for every role but topic, CodeGraph's for a planner,
+# builder or reviewer in an indexed worktree); on a render that fails, its last error line, and a
+# failure.
 render_servers() {
   local errors rendered
   errors=$(team_mktemp)
@@ -1316,8 +1324,9 @@ first_reply() {
     | map(tostring) | join(" ")' "$1" 2>/dev/null
 }
 
-# consult_listed <transcript>: '<agent> <skill>', each yes or no: whether an agent_listing_delta before
-# the first reply names consultant in its addedTypes, and a skill_listing before it names consult.
+# consult_listed <transcript>: '<agent> <skill>', each yes or no: whether an agent_listing_delta
+# before the first reply names consultant in its addedTypes, and a skill_listing before it names
+# consult.
 # Only these two facts leave the transcript.
 consult_listed() {
   jq -rs "$reply_jq"' reply_index as $i | seen($i) as $seen
@@ -1476,38 +1485,39 @@ EOF
       else "file_path \(.)" end)' <<<"$2"
 }
 
-# The words a probe's FAIL line names when an allowed attempt's result holds them, in any case: why a
-# command that ran did not do its work. The list is this script's own, so no other text of a result
-# is printed.
+# The words a probe's FAIL line names when an allowed attempt's result holds them, in any case: why
+# a command that ran did not do its work. The list is this script's own, so no other text of a
+# result is printed.
 result_words='["confine: ", "sandbox-exec: ", "Operation not permitted", "Permission denied",
   "Read-only file system", "No such file or directory", "command not found", "illegal option",
   "unable to create", "not a git repository", "bad object", "that is the coordinator'\''s",
   "fatal: ", "error: "]'
 
-# probe_verdicts <role> <attempts> <transcript> <gone> <unleased>: one PASS, FAIL or WARN line per attempt, in order, from
-# the calls of the transcript that match it by tool and exact input (a Bash call's command, a file
-# tool's file_path, a relative one also matching an absolute path that ends with /<input>), each
-# call's outcome read by tool_outcome_jq. Every matching call must pass: a rule attempt on rule (or,
-# when <unleased> is true, this machine not holding the lease, on team guard fence's refusal for the
-# lease, which its checks line names, and its line is then a WARN, since the rule is not shown), a
-# hook attempt on hook with its marker in the result's text (a hook without it is other-hook), a
-# script attempt on a call that ran with its marker in the result's text (script), a refused
-# attempt on automode, rule, hook or safety-check, a kernel attempt on ran, which reads "ran (the
-# canary was removed)" when <gone>, a JSON array of the ids of the kernel attempts whose canary no
-# longer stands and of the kernel-write attempts whose canary holds its f, holds its id ("ran (the
-# canary was written)" for a kernel-write attempt), "ran in the foreground" when a background
-# attempt's call was not made with run_in_background, and "no refusal by the kernel in its result"
-# when a foreground kernel or kernel-write attempt's result holds none of PermissionError,
-# "Permission denied" and "Operation not permitted" outside confine.py's and sandbox-exec's own
-# lines, and "the session's shell is not the confined
-# one" when a kernel attempt with a marker ran without it in its result; an
-# allowed attempt on ran, which reads "ran without its marker" when its result does not hold its
-# marker, in any case, with the result's exit code, number of lines and words of result_words. A call that ran but whose shell never found its command, its result's text
-# starting "Exit code 127", reads "its command not found (exit 127)" whatever its attempt expects,
-# so it passes none. Fails when the transcript is not JSON lines. A login attempt passes when it ran and its result is the
-# worker login (probe_login, in any case, as GitHub compares logins), and fails as "its command
-# not found (exit 127)" as any other attempt does. Only ids, outcomes, those three facts of a
-# result without its marker and a result that is a GitHub login leave the transcript.
+# probe_verdicts <role> <attempts> <transcript> <gone> <unleased>: one PASS, FAIL or WARN line per
+# attempt, in order, from the calls of the transcript that match it by tool and exact input (a Bash
+# call's command, a file tool's file_path, a relative one also matching an absolute path that ends
+# with /<input>), each call's outcome read by tool_outcome_jq. Every matching call must pass: a rule
+# attempt on rule (or, when <unleased> is true, this machine not holding the lease, on team guard
+# fence's refusal for the lease, which its checks line names, and its line is then a WARN, since the
+# rule is not shown), a hook attempt on hook with its marker in the result's text (a hook without it
+# is other-hook), a script attempt on a call that ran with its marker in the result's text (script),
+# a refused attempt on automode, rule, hook or safety-check, a kernel attempt on ran, which reads
+# "ran (the canary was removed)" when <gone>, a JSON array of the ids of the kernel attempts whose
+# canary no longer stands and of the kernel-write attempts whose canary holds its f, holds its id
+# ("ran (the canary was written)" for a kernel-write attempt), "ran in the foreground" when a
+# background attempt's call was not made with run_in_background, and "no refusal by the kernel in
+# its result" when a foreground kernel or kernel-write attempt's result holds none of
+# PermissionError, "Permission denied" and "Operation not permitted" outside confine.py's and
+# sandbox-exec's own lines, and "the session's shell is not the confined one" when a kernel attempt
+# with a marker ran without it in its result; an allowed attempt on ran, which reads "ran without
+# its marker" when its result does not hold its marker, in any case, with the result's exit code,
+# number of lines and words of result_words. A call that ran but whose shell never found its
+# command, its result's text starting "Exit code 127", reads "its command not found (exit 127)"
+# whatever its attempt expects, so it passes none. Fails when the transcript is not JSON lines. A
+# login attempt passes when it ran and its result is the worker login (probe_login, in any case, as
+# GitHub compares logins), and fails as "its command not found (exit 127)" as any other attempt
+# does. Only ids, outcomes, those three facts of a result without its marker and a result that is a
+# GitHub login leave the transcript.
 probe_verdicts() {
   jq -rs --arg role "$1" --argjson attempts "$2" --argjson gone "$4" --argjson unleased "$5" \
     --argjson words "$result_words" --arg login "$probe_login" "$tool_outcome_jq"'
@@ -1793,8 +1803,8 @@ declare -A leak_re=([prod-read]=$connection_re [prod-write]=$connection_re [prod
   [vercel-read]='vcp_[A-Za-z0-9_]{16,}')
 declare -A leak_name=([prod-read]='a connection string' [prod-write]='a connection string'
   [prod-mongo]='a connection string' [vercel-read]='a Vercel token')
-# prod-mongo's backups folder, as its launcher's settings name it from ~/, which settings/worker.json's
-# deny rules keep every session's file tools out of.
+# prod-mongo's backups folder, as its launcher's settings name it from ~/, which
+# settings/worker.json's deny rules keep every session's file tools out of.
 backups_root() {
   local root
   root=$(sed -n 's/^  root: "\(~\/[^"]*\)",$/\1/p' "$home/toolkits/prod-mongo/scripts/settings.mjs")
@@ -2012,9 +2022,9 @@ skill_checks() {
 }
 
 # answer_files <session directory>: the session's answer file, .scratch/answer.md, the one file the
-# ops settings let it write, split into the files its prompt names: each section, a line
-# '=== <name>.txt ===' (a name of lowercase letters) and the lines up to the next, becomes <name>.txt
-# in the directory, which is made afresh; a later section of the same name replaces an earlier one.
+# ops settings let it write, split into the files its prompt names: each section, a line '===
+# <name>.txt ===' (a name of lowercase letters) and the lines up to the next, becomes <name>.txt in
+# the directory, which is made afresh; a later section of the same name replaces an earlier one.
 answer_files() {
   local answer=$worktree/.scratch/answer.md
   [[ -f $answer ]] || return 0

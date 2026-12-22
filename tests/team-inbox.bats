@@ -206,7 +206,8 @@ $RANKED"
   assert_equal "$output" "walk T9 9999"
   run_bin -0 team inbox --item 3
   assert_equal "$output" "walk T14"
-  # Stopped, an interview's thread goes back to being an interview, and a task's walk leaves the list.
+  # Stopped, an interview's thread goes back to being an interview, and a task's walk leaves the
+  # list.
   log_events '{"task":"T9","event":"walk","state":"off"}' '{"task":"T12","event":"walk","state":"off"}' \
     '{"task":"T14","event":"walk","state":"off"}'
   run_bin -0 team inbox
@@ -560,7 +561,8 @@ posted https://discord.com/channels/$INBOX_GUILD/$COORDINATOR/156100000000000100
     '{"task":"T4","event":"review","head":"abc1234def","verdict":"pass"}'
   run_bin -0 team inbox --post
   assert_equal "$(last_posted | jq -r '.items[0].line')" "- **1** T4 Four: ready to merge at abc1234 <https://github.com/owner/proj/pull/4> - unblocks 2 (1 task, 1 PR)"
-  # A fix logs a new head, and a review of it: the PR keeps its number, and the next list names the new head.
+  # A fix logs a new head, and a review of it: the PR keeps its number, and the next list names the
+  # new head.
   log_events '{"task":"T4","event":"pr","url":"https://github.com/owner/proj/pull/4","head":"def5678abc"}' \
     '{"task":"T4","event":"review","head":"def5678abc","verdict":"pass"}'
   run_bin -0 team inbox --post
@@ -637,7 +639,8 @@ Resources: manual, full (90%): no reading of the machine's load yet, so no budge
   assert_equal "$(discord_calls POST . | wc -l)" 5
 }
 
-# The posted digest's head and tail, as team-digest run writes them for team inbox --post --assistant.
+# The posted digest's head and tail, as team-digest run writes them for team inbox --post
+# --assistant.
 digest_parts() {
   printf '%s\n' "**Digest: check-in**, Wed 2026-11-25 12:00 Asia/Taipei" >"$BATS_TEST_TMPDIR/head"
   printf '%s\n' "**Merged**" "- T2 Two: <https://github.com/owner/proj/pull/2>" "" "Production: all 2 checks up" >"$BATS_TEST_TMPDIR/tail"
@@ -930,7 +933,8 @@ $RANKED"
   log_events '{"task":"T7","event":"queued","url":"https://github.com/owner/proj/pull/7","head":"abc1234def","project":"proj"}' \
     '{"task":"T7","event":"dequeued","url":"https://github.com/owner/proj/pull/7","head":"abc1234def","reason":"GitHub gives no reason",
       "failed":[{"name":"test","class":"pr","kind":"check","link":"","step":""}]}'
-  # The round is the builder's: Daniel's word on the head that failed its trial merge is not asked for.
+  # The round is the builder's: Daniel's word on the head that failed its trial merge is not asked
+  # for.
   run_bin -0 --separate-stderr team inbox
   assert_equal "$stderr" ""
   assert_equal "$(waiting_items_shown | grep -c 'pull/7')" 0

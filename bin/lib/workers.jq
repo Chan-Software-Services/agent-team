@@ -140,13 +140,13 @@ def worker_classes: [
 
 # A time row's key's class, first match wins, looking through "background " and the key's kind
 # (bash, monitor or tool): model, compaction, the three waits; then a command's: wait:message
-# (team-thread wait, an interview's wait on Daniel), checks
-# (team-checks, or a name naming a linter, formatter or type checker, go vet), gate (no-mistakes,
-# git push no-mistakes), ci (team-ci-wait, team-ci-run, gh or gh-axi pr checks, run watch or run view),
-# tests (tests/run, bats, playwright, pytest, vitest, jest, go test, cargo test, npm test or npm run
-# test and the like, a program with test in its name), stacks (team-stack, docker), browser
-# (chrome-devtools-axi, team-ui), git (any other git, gh or gh-axi); a tool's: browser (Chrome
-# DevTools' MCP tools), subagents (Agent), files (Read, Edit, Write, Grep, Glob, NotebookEdit);
+# (team-thread wait, an interview's wait on Daniel), checks (team-checks, or a name naming a linter,
+# formatter or type checker, go vet), gate (no-mistakes, git push no-mistakes), ci (team-ci-wait,
+# team-ci-run, gh or gh-axi pr checks, run watch or run view), tests (tests/run, bats, playwright,
+# pytest, vitest, jest, go test, cargo test, npm test or npm run test and the like, a program with
+# test in its name), stacks (team-stack, docker), browser (chrome-devtools-axi, team-ui), git (any
+# other git, gh or gh-axi); a tool's: browser (Chrome DevTools' MCP tools), subagents (Agent), files
+# (Read, Edit, Write, Grep, Glob, NotebookEdit);
 # else other.
 def key_class:
   sub("^background "; "") as $key

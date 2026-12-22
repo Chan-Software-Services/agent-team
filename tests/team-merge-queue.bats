@@ -369,7 +369,8 @@ dropped_again() {
     reason: "GitHub is unreachable (since 13:05); the team is holding: commit locally, write handoff.md, report paused offline (a topic sends T<n> PAUSED offline), and wait.; PR #5 is in no merge queue"}')"
   [[ $stderr != *"still in the queue"* ]]
   assert_contains "$stderr" "team-merge: PR #5 is in no merge queue: run team-merge T14 again with run_in_background to enqueue it"
-  # A PR the queue merged meanwhile is not dropped: its queued stands, for the next run to log merged.
+  # A PR the queue merged meanwhile is not dropped: its queued stands, for the next run to log
+  # merged.
   merge_again
   queue_rule
   jq -c 'select(.event | IN("queued", "dequeued") | not)' "$TEAM_HOME/ledger.jsonl" >"$TEAM_HOME/l" && mv "$TEAM_HOME/l" "$TEAM_HOME/ledger.jsonl"
@@ -481,7 +482,8 @@ dropped_again() {
   assert_equal "$(dequeues)" "pr=PR_kwDOtest5"
   assert_equal "$(queue_events | jq -r .event | paste -sd' ')" "queued dequeued"
   no_land_call
-  # In no queue, nothing proves the merge yet: today's line, exit 75 with --holds and 1 without, and nothing enqueued.
+  # In no queue, nothing proves the merge yet: today's line, exit 75 with --holds and 1 without, and
+  # nothing enqueued.
   in_queue no
   run_bin -75 --separate-stderr team-merge T14 --holds "$head"
   assert_contains "$stderr" "  GitHub has not worked out yet whether PR #5 conflicts with its base; try again in a minute"
@@ -683,7 +685,8 @@ fi
 SH
   land merged
   run_bin -0 --separate-stderr team-merge T14
-  # The queued is logged before team-land runs, so the PR it enqueues never reads as out of the queue.
+  # The queued is logged before team-land runs, so the PR it enqueues never reads as out of the
+  # queue.
   assert_equal "$(queue_events | jq -r .event | paste -sd' ')" "queued dequeued queued merged"
   assert_equal "$(wc -l <"$gh_dir/land.calls")" 1
 }

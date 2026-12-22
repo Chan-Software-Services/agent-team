@@ -194,8 +194,8 @@ default_said() {
   event "$2" "merge-default-$1" "{scope: \"$3\", message: \"$4\", channel: \"${5:-$COORDINATOR}\"}"
 }
 
-# Message <message> on the stub Discord, in <channel> (#coordinator's by default), by user <author> (757,
-# Daniel, by default): discord_has <message> [<channel>] [<author>]
+# Message <message> on the stub Discord, in <channel> (#coordinator's by default), by user <author>
+# (757, Daniel, by default): discord_has <message> [<channel>] [<author>]
 discord_has() {
   jq -n --arg m "$1" --arg c "${2:-$COORDINATOR}" --arg a "${3:-757}" \
     '{id: $m, channel_id: $c, content: "give it back", author: {id: $a, username: "daniel"}}' >"$DISCORD_STUB_DIR/message-${2:-$COORDINATOR}-$1.json"
@@ -1187,7 +1187,8 @@ standing_plan() {
     local withdrawn
     withdrawn=$(jq -c 'select(.event == "merge-delegation-withdrawn") | [.message, .channel, (.reason | startswith("Daniel'"'"'s standing merge word, Discord message 1562692000000000100, does not read back: "))]' "$TEAM_HOME/ledger.jsonl")
     assert_equal "$withdrawn" "[{\"door\":\"discord\",\"id\":\"1562692000000000100\"},{\"door\":\"discord\",\"id\":\"$COORDINATOR\"},true]"
-    # No merge-word-refused: the withdrawal itself is what every reader now sees (tests/merge-authority.bats).
+    # No merge-word-refused: the withdrawal itself is what every reader now sees
+    # (tests/merge-authority.bats).
     assert_equal "$(word_refusals)" ""
   done
 }
@@ -1255,8 +1256,8 @@ standing_plan() {
 }
 
 # default_proof <audit stronger>: the default word on PR #5, which holds the proof
-# docs/proofs/scan.md, audited as <stronger> says (claim, neither or negation), the
-# plan's scope taking in docs/.
+# docs/proofs/scan.md, audited as <stronger> says (claim, neither or negation), the plan's scope
+# taking in docs/.
 default_proof() {
   merge_proof docs/proofs/scan.md "$(proof_text T14)"
   default_word
@@ -1346,7 +1347,8 @@ trips() {
   jq -c 'select(.event == "merge-breaker-tripped") | del(.ts, .v, .prev)' "$TEAM_HOME/ledger.jsonl"
 }
 
-# The trip of the unattended merge by $reverting, as logged without its ts: trip [<project>] [<merged_at>]
+# The trip of the unattended merge by $reverting, as logged without its ts: trip [<project>]
+# [<merged_at>]
 trip() {
   jq -cn --arg p "${1:-agent-team}" --arg m "$merged_as" --arg at "${2:-2026-10-22T02:00:00Z}" --arg r "$reverting" \
     --arg rat "$(TZ=UTC git -C "${primary:?}" log -1 --date='format-local:%Y-%m-%dT%H:%M:%SZ' --format=%cd "$reverting")" \
@@ -1376,8 +1378,8 @@ no_trip() {
   [[ $stderr != *"circuit breaker"* ]]
 }
 
-# PR #5 is the revert of the unattended merge: its branch from dev with the merge, holding the revert
-# commit $reverting, which GitHub lists among the PR's commits.
+# PR #5 is the revert of the unattended merge: its branch from dev with the merge, holding the
+# revert commit $reverting, which GitHub lists among the PR's commits.
 revert_pr() {
   git -C "${primary:?}" checkout -q -B feat/T14-tooling dev
   git -C "${primary:?}" revert -m 1 --no-edit "$merged_as" >/dev/null

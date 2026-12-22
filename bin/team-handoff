@@ -54,35 +54,34 @@
 #                  none: with teamd stopped, as this step leaves it, the post fails again, and the
 #                  line is in step 9's message, for #coordinator. No run records --thread, so a
 #                  run again names the same one.
-#                  Then teamd service stop, "teamd: <its line>": teamd, which the release goes through,
-#                  stopped once the lease is released and checked stopped, so the next boot, or
-#                  team-resume, starts it on the current binary; on every run that gets here. One
-#                  that will not stop is said ("team-handoff: teamd: <why>; the lease is
+#                  Then teamd service stop, "teamd: <its line>": teamd, which the release goes
+#                  through, stopped once the lease is released and checked stopped, so the next
+#                  boot, or team-resume, starts it on the current binary; on every run that gets
+#                  here. One that will not stop is said ("team-handoff: teamd: <why>; the lease is
 #                  released"), the step is not recorded done, and the handoff goes on.
 #   9. The message (its time Daniel's zone, with " UTC" after it when that cannot be read):
 #      "Released at 14:05 from home-pc. The `team-resume --wait` started on the other
 #      machine takes the team now; with none running there, run `team-resume` there.", or with
 #      --here "Released at 14:05 from home-pc for a restart here. After the restart, run
 #      `team-resume` here.", then "teamd is stopped: the next boot, or `team-resume`, starts it on
-#      the current binary.", or "teamd did not stop: <why>; run `<this checkout>/target/release/teamd
-#      service stop` before the machine shuts down.", then "Config captured: CLAUDE.md (new),
-#      skills/stow (changed)." naming what step 4 captured, or "Config captured: nothing.", then a
-#      line for each thing it did not capture ("Config: settings.json left to Daniel: it has an env
-#      key, which may hold a secret.").
+#      the current binary.", or "teamd did not stop: <why>; run `<this
+#      checkout>/target/release/teamd service stop` before the machine shuts down.", then "Config
+#      captured: CLAUDE.md (new), skills/stow (changed)." naming what step 4 captured, or "Config
+#      captured: nothing.", then a line for each thing it did not capture ("Config: settings.json
+#      left to Daniel: it has an env key, which may hold a secret.").
 #      --json prints {machine, epoch, released_at, here, message, teamd, captured, tasks} instead,
 #      here true for --here, message being the release line, teamd the message's teamd line,
 #      captured its config lines, tasks each open task's latest stowed from this machine as {task,
 #      worktrees, roles, sessions}, and the step lines go to stderr. A machine whose lease its
 #      handoff already released prints the message again.
 # --retire, once the message is posted: refuses while this machine holds the lease, then starts a
-# detached process (its own session) that, 3 s after the call returns, runs claude stop
-# and claude rm for each session named coordinator in any state but stopped (claude agents --json
-# --all, which also lists one whose turn is done), logging to retire.log; with none, or no session
-# list, it refuses.
+# detached process (its own session) that, 3 s after the call returns, runs claude stop and claude
+# rm for each session named coordinator in any state but stopped (claude agents --json --all, which
+# also lists one whose turn is done), logging to retire.log; with none, or no session list, it
+# refuses.
 # In ~/.local/state/agent-team/: handoff.json, this handoff's progress (the lease's epoch and
-# taken_at, the last step done, whether it is --here's, what step 4 captured and whether the
-# release line is posted); handoff.lock,
-# one handoff at a time; retire.log.
+# taken_at, the last step done, whether it is --here's, what step 4 captured and whether the release
+# line is posted); handoff.lock, one handoff at a time; retire.log.
 # TEAM_HANDOFF_STOP_AFTER=<n> exits 1 right after step n, as an interruption, and
 # TEAM_HANDOFF_RETIRE_SECONDS replaces --retire's 3 s (the tests' seams).
 # Exit 0 done, 1 refused or a step failed, 2 usage error, 75 the lease is unconfirmed (GitHub
@@ -359,7 +358,8 @@ fi
 # reads it with no teamd.
 step_done 7
 
-# The release line, built once the release is made: also the post's text and, in step 9, the message.
+# The release line, built once the release is made: also the post's text and, in step 9, the
+# message.
 released_at=$(jq -r '.written_at // empty' "$record" 2>/dev/null) || released_at=''
 [[ -n $released_at ]] || released_at=$(date -u +%FT%TZ)
 if [[ $here == true ]]; then
@@ -367,10 +367,11 @@ if [[ $here == true ]]; then
 else
   message="Released at $(daniel_clock "$released_at" || date -d "$released_at" +%H:%M) from $machine. The \`team-resume --wait\` started on the other machine takes the team now; with none running there, run \`team-resume\` there."
 fi
-# 8. The release line first, once in #assistant, in the thread that asked when there is one: posted by teamd,
-# which still serves, as an unlogged post, since the ledger takes no line once the lease is released
-# (team post --assistant --release). A failed post is said, in one line, and the handoff goes on; the
-# record of a post that succeeded, which a run again reads, keeps that post from being made twice.
+# 8. The release line first, once in #assistant, in the thread that asked when there is one: posted
+# by teamd, which still serves, as an unlogged post, since the ledger takes no line once the lease
+# is released (team post --assistant --release). A failed post is said, in one line, and the handoff
+# goes on; the record of a post that succeeded, which a run again reads, keeps that post from being
+# made twice.
 if [[ $posted != true ]]; then
   line_file=$(team_mktemp)
   printf '%s\n' "$message" >"$line_file"
@@ -385,8 +386,8 @@ if [[ $posted != true ]]; then
   fi
 fi
 
-# Then teamd, once the lease it releases through is released. teamd_run dies on a failure, so it runs
-# in a subshell, which writes why to err.
+# Then teamd, once the lease it releases through is released. teamd_run dies on a failure, so it
+# runs in a subshell, which writes why to err.
 if out=$( (exec {lock_fd}>&- && teamd_run service stop && printf '%s\n' "$TEAMD_OUT") 2>"$err"); then
   cat "$err" >&2
   echo "teamd: $out"
