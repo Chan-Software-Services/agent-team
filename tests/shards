@@ -131,7 +131,7 @@ update() {
   if [[ -f $timings ]]; then cp "$timings" "$scratch/before"; else : >"$scratch/before"; fi
   median_speed "$scratch/before" <"$scratch/seconds" >"$scratch/even"
   {
-    echo "# The seconds each bats file took on Linux, at the median job's speed, in CI run $run (head ${sha:0:7}, $created),"
+    echo "# The seconds each bats file took on Linux, scaled to the median job's speed where its job had 3 or more files to compare, in CI run $run (head ${sha:0:7}, $created),"
     echo "# and on macOS as the timings before it had them, since CI runs no bats on macOS; tests/shards update rewrites it."
     printf 'file\tlinux\tmacos\n'
     awk -F'\t' '
