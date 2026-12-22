@@ -903,6 +903,9 @@ locks_free() {
 @test "a run queued for the lock is listed so, and killed there it leaves no entry" {
   local pid
   hold first
+  # The table keeps times to the second and lists one second's entries by id, so for one run to
+  # be the older the second starts a second after the first.
+  sleep 1
   "$REPO_ROOT/bin/team-heavy" run --label second -- true >/dev/null 2>&1 3>&- &
   pid=$!
   started
