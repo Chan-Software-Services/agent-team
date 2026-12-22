@@ -212,13 +212,15 @@ ticket() {
 }
 
 # T14 as a small task whose approved plan is the coordinator's plan.md alone, as the coordinator
-# approves one before the builder is launched, then its builder writing one ticket of its own and
-# reporting its PR, never a ticket-done: small_task_with_own_ticket
+# approves one before the builder is launched, then its <role> (builder by default) launched and
+# writing one ticket, never a ticket-done: small_task_with_own_ticket [<role>]
 small_task_with_own_ticket() {
   in_worktree
   jq -c 'if .event == "opened" then .path = "small" else . end' "$TEAM_HOME/ledger.jsonl" >"$TEAM_HOME/l"
   mv "$TEAM_HOME/l" "$TEAM_HOME/ledger.jsonl"
   event T14 plan-approved '{by: "coordinator", plan: {"tasks/T14/plan.md": "0a1b2c3d"}}'
+  event T14 launch "{role: \"${1:-builder}\", session: \"b0000001\", worktree: \"$wt\", toolkits: [], project: \"proj\",
+    branch: \"feat/T14-tooling\", machine: \"m\", brief: \"brief\"}"
   printf '# 01\n\nBlocked by: None\n\n- [ ] wait for the exit\n' >"$wt/.scratch/task/tickets/01-wait-for-exit.md"
 }
 
@@ -267,24 +269,24 @@ SH
 1. next-item (proj, priority 2, S): next"
 }
 
-@test "a small task whose spec.md plan was approved and then withdrawn still has a ticket plan, so its merge on Daniel's head word names the phase left" {
-  small_task_with_own_ticket
+@test "a small task whose planner's spec.md was approved and then withdrawn still has a ticket plan, so its merge on Daniel's head word names the phase left" {
+  small_task_with_own_ticket planner
   event T14 plan-approved '{by: "coordinator", plan: {"tasks/T14/plan.md": "0a1b2c3d", ".scratch/task/spec.md": "4e5f6a7b"}}'
   event T14 plan-approval-withdrawn '{by: "Daniel", message: "1562661774950400001"}'
   run_bin -0 team-merge T14
   assert_equal "$(merged_events | jq -c .phases_left)" "[1]"
 }
 
-@test "a small task approved again with a spec.md its builder wrote has a ticket plan, so a ticket not done keeps its merge a part" {
+@test "a small task approved again with a spec.md its builder wrote has no ticket plan, so it merges whole" {
   small_task_with_own_ticket
   event T14 plan-approval-withdrawn '{by: "Daniel", message: "1562661774950400001"}'
   event T14 plan-approved '{by: "Daniel", ask: "plan-T14", message: "1562661774950400002", plan: {"tasks/T14/plan.md": "0a1b2c3d", ".scratch/task/spec.md": "4e5f6a7b"}}'
   run_bin -0 team-merge T14
-  assert_equal "$(merged_events | jq -c .phases_left)" "[1]"
+  assert_equal "$(merged_events | jq -c 'has("phases_left")')" false
 }
 
-@test "a small task whose approved plan names a spec.md has a ticket plan, so a ticket not done keeps its merge a part" {
-  small_task_with_own_ticket
+@test "a small task whose approved plan names its planner's spec.md has a ticket plan, so a ticket not done keeps its merge a part" {
+  small_task_with_own_ticket planner
   event T14 plan-approved '{by: "coordinator", plan: {"tasks/T14/plan.md": "0a1b2c3d", ".scratch/task/spec.md": "4e5f6a7b"}}'
   run_bin -0 team-merge T14
   assert_equal "$(merged_events | jq -c .phases_left)" "[1]"
@@ -708,6 +710,32 @@ proj_moved() {
   no_merge_call
 }
 
+@test "an attribution line in the PR's body is refused, naming the line, and a body without one passes" {
+  pr_field '.body = "Adds a check.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n"'
+  refused "PR #5's body carries an attribution line: 🤖 Generated with [Claude Code](https://claude.com/claude-code); edit the body to drop it and run team-merge again"
+  # A body edited in the browser keeps CRLF line ends.
+  pr_field '.body = "Adds a check.\r\n\r\nGenerated with Claude Code\r\n"'
+  refused "PR #5's body carries an attribution line: Generated with Claude Code; edit the body to drop it and run team-merge again"
+  pr_field '.body = "Adds a check.\n\nCo-Authored-By: Claude <noreply@anthropic.com>\n"'
+  refused "PR #5's body carries an attribution line: Co-Authored-By: Claude <noreply@anthropic.com>"
+  # The longer line Claude Code writes when it has session statistics, with and without its
+  # memories.
+  pr_field '.body = "Adds a check.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code) (42% 3-shotted by claude-opus-5-5, 2 memories recalled)\n"'
+  refused "PR #5's body carries an attribution line: 🤖 Generated with [Claude Code](https://claude.com/claude-code) (42% 3-shotted by claude-opus-5-5, 2 memories recalled)"
+  pr_field '.body = "Adds a check.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code) (42% 3-shotted by claude-opus-5-5)\n"'
+  refused "PR #5's body carries an attribution line: 🤖 Generated with [Claude Code](https://claude.com/claude-code) (42% 3-shotted by claude-opus-5-5)"
+  local body
+  for body in \
+    'null' \
+    '"Adds a check.\n\nGenerated with Claude Code (see the docs) and more\n"' \
+    '"Adds a check.\n\nA sentence that says it was generated with Claude Code, not a line of its own.\n"' \
+    '"Adds a check.\n\nCo-Authored-By: Ada Lovelace <ada@example.com>\n"'; do
+    pr_field ".body = $body"
+    run_bin -0 --separate-stderr team-merge T14 --holds "$head"
+  done
+  no_merge_call
+}
+
 @test "a PR whose base is not the project's base is refused, so main never changes here" {
   pr_field '.baseRefName = "main"'
   refused "PR #5 targets main, not proj's base dev"
@@ -919,6 +947,18 @@ EOF
   checks '[{"name": "test", "bucket": "fail", "state": "FAILURE"}, {"name": "agent-review", "bucket": "pass", "state": "SUCCESS"}]'
   refused "checks failing on the head: test"
   [[ ! -e $GH_DIR/ran ]]
+}
+
+@test "a default word withdrawn while the local checks run merges nothing" {
+  with_local_checks
+  default_word
+  echo "jq -cn '{ts: \"2026-10-22T04:00:00Z\", task: \"T14\", event: \"merge-default-withdrawn\", scope: \"task\", message: \"1562676874444800000\", channel: \"1563\"}' >>'$TEAM_HOME/ledger.jsonl'" \
+    >"$GH_DIR/check.extra"
+  run_bin -1 --separate-stderr team-merge T14
+  assert_contains "$stderr" "the default word was withdrawn for T14 at 2026-10-22T04:00:00Z in Discord message 1562676874444800000, and not given back since"
+  no_merge_call
+  assert_equal "$(merged_events)" ""
+  assert_equal "$(wc -l <"$GH_DIR/ran")" 1
 }
 
 @test "after a merge of its own project, the code checkout's base is fast-forwarded to origin's, untracked files aside" {

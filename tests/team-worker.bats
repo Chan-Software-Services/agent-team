@@ -4022,6 +4022,33 @@ LINES
   assert_equal "$(launches | jq -r 'select(.role == "builder") | .admission')" "$(admitted_id)"
 }
 
+@test "the sweep names a launch refused for room only when the launch's own admission would take it" {
+  open_task T7
+  : >"$HOME/.local/state/agent-team/capacity/readings.jsonl"
+  capacity_room $((256 * 1048576))
+  run_bin -75 team-worker T7 reviewer "$wt1" -- go
+  # The only stored reading has room, but it is 11 minutes old and other programs have filled the
+  # machine since: the admission takes a reading of its own and refuses.
+  local reading=$HOME/.local/state/agent-team/capacity/readings.jsonl
+  : >"$reading"
+  capacity_room $((16 * 1073741824))
+  jq -c '.at = (now - 660 | floor | todate)' "$reading" >"$BATS_TEST_TMPDIR/reading"
+  cp "$BATS_TEST_TMPDIR/reading" "$reading"
+  cp "$TEAM_MEMINFO" "$BATS_TEST_TMPDIR/meminfo.free"
+  sed -i "s/^MemAvailable:.*/MemAvailable:   $((2 * 1024 * 1024)) kB/" "$TEAM_MEMINFO"
+  run_bin -0 --separate-stderr team-sweep
+  assert_equal "$output$stderr" ""
+  [[ ! -e $HOME/.local/state/agent-team/capacity/admitted.json ]]
+  run_bin -75 --separate-stderr team-worker T7 reviewer "$wt1" -- go
+  assert_equal "$stderr" "team-worker: no room for session:reviewer at full (90%): 0.0 GiB of 0.0 GiB reserved, a reviewer needs 0.5 GiB; room comes when the team's work shrinks or the level rises"
+  # The machine is free again, and its reading old: the sweep names the launch, and it starts.
+  cp "$BATS_TEST_TMPDIR/meminfo.free" "$TEAM_MEMINFO"
+  cp "$BATS_TEST_TMPDIR/reading" "$reading"
+  run_bin -1 team-sweep
+  assert_contains "$output" "level: T7 has room again: launch its reviewer, refused for room at "
+  run_bin -0 team-worker T7 reviewer "$wt1" -- go
+}
+
 # session_reading <task> <role> <session>: the only stored reading, taken now with room for every
 # launch, holds <session> of <role> in <task>, using 0.25 GiB.
 session_reading() {

@@ -12,12 +12,13 @@
 #               agent_args_override.claude carrying --setting-sources with sources that leave out
 #               user, and --strict-mcp-config, so the gate's claude loads
 #               none of Daniel's user settings (their hooks, the Discord plugin, Remote Control) and
-#               none of their MCP servers, and --settings naming a file whose attribution.commit is
-#               empty (bin/lib/gate-claude-settings.json), since the user settings are what turn
-#               commit attribution off; with no --settings at all and nothing else lacking it only
-#               warns, so a resume goes on until Daniel adds it, since team-merge still refuses a
-#               commit that carries the line, while a --settings naming a file that is not there or
-#               leaves attribution on fails. It also warns, the gate still running, when a
+#               none of their MCP servers, and --settings naming a file whose attribution.commit and
+#               attribution.pr are empty (bin/lib/gate-claude-settings.json), since the user
+#               settings are what turn commit and PR attribution off; with no --settings at all
+#               and nothing else lacking it only warns, so a resume goes on until Daniel adds it,
+#               since team-merge still refuses a commit or a PR body that carries the line, while
+#               a --settings naming a file that is not there or leaves attribution on fails. It
+#               also warns, the gate still running, when a
 #               --settings file runs no command-guard on Bash that is this checkout's
 #               bin/hooks/command-guard (a PreToolUse command hook on a matcher of none, *, or a
 #               |-list naming Bash, whose command's first word, unquoted and with a leading $HOME,
@@ -74,7 +75,7 @@ if [[ $agent == claude ]]; then
   # an =, and claude splits it on commas; every one given must leave out user. An item right after
   # that value which is no flag is an argument of claude's own: the second half of an unquoted
   # project,local in a flow list, say. --settings takes the next item or its own after an =, and
-  # every one given must name a file whose commit attribution is off.
+  # every one given must name a file whose commit and PR attribution are off.
   gate_rc=0 gate_strict=0 gate_sources=() gate_user=0 gate_stray='' gate_settings=() gate_attributed=0 gate_unguarded=''
   gate_args=$(awk -v args=claude -f "$bin/lib/gate-config.awk" "$gate_config") || gate_rc=$?
   mapfile -t gate_items <<<"$gate_args"
@@ -96,7 +97,7 @@ if [[ $agent == claude ]]; then
     [[ -n ${gate_value//[ ,]/} && ,${gate_value// /}, != *,user,* ]] || gate_user=1
   done
   for gate_value in "${gate_settings[@]}"; do
-    [[ -f $gate_value ]] && jq -e '.attribution.commit == ""' "$gate_value" >/dev/null 2>&1 || gate_attributed=1
+    [[ -f $gate_value ]] && jq -e '.attribution.commit == "" and .attribution.pr == ""' "$gate_value" >/dev/null 2>&1 || gate_attributed=1
     [[ -n $gate_unguarded ]] || gate_guarded "$gate_value" || gate_unguarded=$gate_value
   done
   gate_missing=()
@@ -104,14 +105,14 @@ if [[ $agent == claude ]]; then
     gate_missing+=("--setting-sources with sources that leave out user, so the gate's claude loads Daniel's user settings (their hooks, the Discord plugin, Remote Control)")
   ((gate_strict)) || gate_missing+=("--strict-mcp-config, so the gate's claude loads Daniel's MCP servers")
   ((${#gate_settings[@]} && !gate_attributed)) ||
-    gate_missing+=("--settings naming a file whose attribution.commit is empty, so the gate's own commits carry no agent line")
+    gate_missing+=("--settings naming a file whose attribution.commit and attribution.pr are empty, so the gate's own commits and pull requests carry no agent line")
   if [[ -z ${installed[claude]:-} ]]; then
     report gate-agent FAIL "claude is not installed, so the gate has no agent to run" "the tool claude line's fix"
   elif ((gate_rc)); then
     report gate-agent FAIL "$(tilde "$gate_config")'s agent_args_override is in a form team-doctor does not read (a flow collection over several lines, a nested one, or a scalar)" \
       "Daniel writes its claude list as a block or a one-line flow sequence: $claude_args"
   elif ((${#gate_missing[@]} == 1 && ${#gate_settings[@]} == 0)); then
-    gate_reason="config.yaml runs the gate on claude with --setting-sources $(printf '%s\n' "${gate_sources[@]}" | paste -sd ' ' -) and --strict-mcp-config, but its agent_args_override.claude has no --settings naming a file whose attribution.commit is empty, so the gate's own commits may carry an agent line, which team-merge refuses, and its agents run no command-guard, so they may kill or delete what is not their own"
+    gate_reason="config.yaml runs the gate on claude with --setting-sources $(printf '%s\n' "${gate_sources[@]}" | paste -sd ' ' -) and --strict-mcp-config, but its agent_args_override.claude has no --settings naming a file whose attribution.commit and attribution.pr are empty, so the gate's own commits and pull request bodies may carry an agent line, which team-merge refuses, and its agents run no command-guard, so they may kill or delete what is not their own"
     [[ -z $gate_stray ]] || gate_reason+=", and it has $gate_stray, which claude takes as an argument of its own (an unquoted project,local in a flow list is two items)"
     report gate-agent WARN "$gate_reason" "Daniel sets $claude_args in ~/.no-mistakes/config.yaml"
   elif ((${#gate_missing[@]})); then
@@ -119,7 +120,7 @@ if [[ $agent == claude ]]; then
     report gate-agent FAIL "$(tilde "$gate_config") runs the gate on claude, but its agent_args_override.claude lacks ${gate_reason%; }" \
       "Daniel sets $claude_args in ~/.no-mistakes/config.yaml"
   else
-    gate_shown="config.yaml runs the gate on claude with --setting-sources $(printf '%s\n' "${gate_sources[@]}" | paste -sd ' ' -), --strict-mcp-config, commit attribution off and command-guard on Bash"
+    gate_shown="config.yaml runs the gate on claude with --setting-sources $(printf '%s\n' "${gate_sources[@]}" | paste -sd ' ' -), --strict-mcp-config, attribution off and command-guard on Bash"
     gate_quote="Daniel quotes the sources as one item in ~/.no-mistakes/config.yaml: $claude_args"
     gate_stray_reason="agent_args_override.claude has $gate_stray, which claude takes as an argument of its own (an unquoted project,local in a flow list is two items)"
     if [[ -n $gate_unguarded ]]; then

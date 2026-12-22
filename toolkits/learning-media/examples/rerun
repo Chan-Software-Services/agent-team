@@ -1,0 +1,136 @@
+#!/usr/bin/env node
+// examples/rerun: walks a kind's worked example through its rounds in a media home, as an agent
+// and Daniel would, so a reviewer sees every step from the outline's approval to the export.
+//
+// Usage:
+//   examples/rerun <kind> <media home>
+//
+// The media home must lie outside any checkout of the public agent-team repository, and must not
+// hold <kind>/example yet; a new directory is the simplest. The steps, each printed as "== <step>"
+// before media's own output:
+//   media example <kind> <media home>, then media approve <kind>/example
+//   for each round <n> of the example (examples/<kind>/round-<n>/):
+//     media check, then look-<n>.md into rounds/<n>/check.md as the agent's look
+//     with notes-<n>.json: media review --no-open, each note posted to the review page and the
+//       batch sent as Daniel's Send does, media notes, then round-<n+1>/ into draft/ and
+//       revision-<n>.md into rounds/<n>/revision.md
+//   media export, which ends the review server; the last line is the export's path
+// On a failed step it prints that step's output, ends the piece's review server, and exits with
+// the step's code.
+// Exit codes: 0 done, 1 refused or a step failed, 2 usage error.
+import { spawnSync } from "node:child_process";
+import { copyFileSync, existsSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { homedir } from "node:os";
+import { dirname, join, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+
+const here = dirname(fileURLToPath(import.meta.url));
+const toolkit = resolve(here, "..");
+const { homeRefusal, MediaError } = await import(join(toolkit, "lib", "home.mjs"));
+const { lookHeading } = await import(join(toolkit, "lib", "rounds.mjs"));
+const { parsePiece } = await import(join(toolkit, "lib", "piece.mjs"));
+
+class Stop extends Error {
+  constructor(message, code) {
+    super(message);
+    this.code = code;
+  }
+}
+
+const say = (line) => process.stdout.write(`${line}\n`);
+
+function media(home, args) {
+  const result = spawnSync(process.execPath, [join(toolkit, "scripts", "media"), ...args], {
+    env: { ...process.env, LEARNING_MEDIA_HOME: home },
+    encoding: "utf8",
+    stdio: ["ignore", "pipe", "pipe"],
+  });
+  process.stdout.write(result.stdout);
+  process.stderr.write(result.stderr);
+  if (result.status !== 0) throw new Stop(null, result.status ?? 1);
+  return result.stdout;
+}
+
+function writeLook(checkFile, look) {
+  const text = readFileSync(checkFile, "utf8");
+  const marker = `\n${lookHeading}\n`;
+  const at = text.indexOf(marker);
+  if (at < 0) throw new Stop(`examples/rerun: ${checkFile} has no "${lookHeading}" section`, 1);
+  const rest = text.slice(at + marker.length);
+  const next = rest.search(/^## /m);
+  writeFileSync(checkFile, `${text.slice(0, at)}${marker}\n${look.trim()}\n${next < 0 ? "" : `\n${rest.slice(next)}`}`);
+}
+
+async function post(url, body) {
+  const response = await fetch(url, {
+    method: "POST",
+    headers: body === undefined ? {} : { "content-type": "application/json" },
+    body: body === undefined ? undefined : JSON.stringify(body),
+  });
+  if (!response.ok) throw new Stop(`examples/rerun: POST ${url} answered ${response.status}: ${(await response.text()).trim()}`, 1);
+  return response.json();
+}
+
+async function rerun(kind, home) {
+  const piece = await parsePiece(home, `${kind}/example`);
+  const example = join(toolkit, "examples", kind);
+  const rounds = existsSync(example) ? readdirSync(example).filter((name) => /^round-\d+$/.test(name)).length : 0;
+  const name = piece.name;
+
+  say(`== media example ${kind} ${home}`);
+  media(home, ["example", kind, home]);
+  say(`== media approve ${name}`);
+  media(home, ["approve", name]);
+  for (let n = 1; n <= rounds; n += 1) {
+    say(`== media check ${name}`);
+    media(home, ["check", name]);
+    say(`== the agent's look, from look-${n}.md, into rounds/${n}/check.md`);
+    writeLook(join(piece.dir, "rounds", String(n), "check.md"), readFileSync(join(example, `look-${n}.md`), "utf8"));
+    const notesFile = join(example, `notes-${n}.json`);
+    if (!existsSync(notesFile)) continue;
+
+    say(`== media review ${name} --no-open`);
+    const url = media(home, ["review", name, "--no-open"]).match(/: (http:\/\/127\.0\.0\.1:\d+\/[^/\s]+\/)$/m)?.[1];
+    if (!url) throw new Stop("examples/rerun: media review printed no review page URL", 1);
+    const notes = JSON.parse(readFileSync(notesFile, "utf8"));
+    say(`== round ${n}'s ${notes.length} notes, from notes-${n}.json, posted to the review page and sent`);
+    for (const note of notes) await post(`${url}api/notes`, { anchor: note.anchor, text: note.text });
+    await post(`${url}api/send`);
+    say(`== media notes ${name}`);
+    media(home, ["notes", name]);
+
+    say(`== round-${n + 1}/ into draft/, and revision-${n}.md into rounds/${n}/revision.md`);
+    const draft = join(piece.dir, "draft");
+    for (const file of readdirSync(draft)) rmSync(join(draft, file), { recursive: true, force: true });
+    for (const file of readdirSync(join(example, `round-${n + 1}`))) copyFileSync(join(example, `round-${n + 1}`, file), join(draft, file));
+    copyFileSync(join(example, `revision-${n}.md`), join(piece.dir, "rounds", String(n), "revision.md"));
+  }
+  say(`== media export ${name}`);
+  media(home, ["export", name]);
+}
+
+const [kind, raw, ...extra] = process.argv.slice(2);
+if (!kind || !raw || extra.length > 0) {
+  process.stderr.write("examples/rerun: usage: examples/rerun <kind> <media home>\n");
+  process.exit(2);
+}
+const home = resolve(raw === "~" ? homedir() : raw.startsWith("~/") ? join(homedir(), raw.slice(2)) : raw);
+const refusal = homeRefusal(home, "give examples/rerun a media home outside it");
+if (refusal) {
+  process.stderr.write(`${refusal}\n`);
+  process.exit(1);
+}
+try {
+  await rerun(kind, home);
+} catch (error) {
+  if (!(error instanceof Stop || error instanceof MediaError)) throw error;
+  if (error.message) process.stderr.write(`${error.message}\n`);
+  // The review server outlives a failed step; end it, if the piece got that far.
+  if (error instanceof Stop && existsSync(home)) {
+    spawnSync(process.execPath, [join(toolkit, "scripts", "media"), "review", `${kind}/example`, "--stop"], {
+      env: { ...process.env, LEARNING_MEDIA_HOME: home },
+      stdio: "ignore",
+    });
+  }
+  process.exitCode = error.code;
+}

@@ -589,7 +589,7 @@ EOF
   assert_equal "$(line_of gate-agent)" "FAIL gate-agent: node is not installed, so the probe of the gate's command-guard plugin cannot run; fix: the tool node line's fix"
 }
 
-@test "on a Claude gate the gate-agent line requires --settings naming a file with commit attribution off" {
+@test "on a Claude gate the gate-agent line requires --settings naming a file with commit and PR attribution off" {
   only_checks 170-gate-agent.sh
   # The code checkout is ~/agent-team, as the gate's settings file names it.
   ln -s "$CODE_CHECKOUT" "$HOME/agent-team"
@@ -598,20 +598,20 @@ EOF
   local config=$HOME/.no-mistakes/config.yaml settings=$BATS_TEST_TMPDIR/gate-settings.json
   local off=$CODE_CHECKOUT/bin/lib/gate-claude-settings.json
   local sources='--setting-sources, "project,local", --strict-mcp-config'
-  local fail="FAIL gate-agent: ~/.no-mistakes/config.yaml runs the gate on claude, but its agent_args_override.claude lacks --settings naming a file whose attribution.commit is empty, so the gate's own commits carry no agent line; fix: Daniel sets agent_args_override: {claude: [--setting-sources, \"project,local\", --strict-mcp-config, --settings, $off]} in ~/.no-mistakes/config.yaml"
-  jq -e '.attribution.commit == ""' "$off" >/dev/null
+  local fail="FAIL gate-agent: ~/.no-mistakes/config.yaml runs the gate on claude, but its agent_args_override.claude lacks --settings naming a file whose attribution.commit and attribution.pr are empty, so the gate's own commits and pull requests carry no agent line; fix: Daniel sets agent_args_override: {claude: [--setting-sources, \"project,local\", --strict-mcp-config, --settings, $off]} in ~/.no-mistakes/config.yaml"
+  jq -e '.attribution.commit == "" and .attribution.pr == ""' "$off" >/dev/null
 
   # The code's file passes.
   printf '%s\n' 'agent: claude' "agent_args_override: {claude: [$sources, --settings, $off]}" >"$config"
   run_bin -0 team-doctor
-  assert_equal "$(line_of gate-agent)" "PASS gate-agent: config.yaml runs the gate on claude with --setting-sources project,local, --strict-mcp-config, commit attribution off and command-guard on Bash, and claude is installed"
+  assert_equal "$(line_of gate-agent)" "PASS gate-agent: config.yaml runs the gate on claude with --setting-sources project,local, --strict-mcp-config, attribution off and command-guard on Bash, and claude is installed"
 
   # With no --settings at all and nothing else lacking, it only warns, so a resume goes on until
   # Daniel adds it: team-merge still refuses a commit that carries the line.
   printf '%s\n' 'agent: claude' "agent_args_override: {claude: [$sources]}" >"$config"
   run_bin -0 team-doctor
   local fix=${fail##*; fix: }
-  assert_equal "$(line_of gate-agent)" "WARN gate-agent: config.yaml runs the gate on claude with --setting-sources project,local and --strict-mcp-config, but its agent_args_override.claude has no --settings naming a file whose attribution.commit is empty, so the gate's own commits may carry an agent line, which team-merge refuses, and its agents run no command-guard, so they may kill or delete what is not their own; fix: $fix"
+  assert_equal "$(line_of gate-agent)" "WARN gate-agent: config.yaml runs the gate on claude with --setting-sources project,local and --strict-mcp-config, but its agent_args_override.claude has no --settings naming a file whose attribution.commit and attribution.pr are empty, so the gate's own commits and pull request bodies may carry an agent line, which team-merge refuses, and its agents run no command-guard, so they may kill or delete what is not their own; fix: $fix"
   # With a stray item too, the warning names both.
   printf '%s\n' 'agent: claude' 'agent_args_override: {claude: [--setting-sources, project,local, --strict-mcp-config]}' >"$config"
   run_bin -0 team-doctor
@@ -623,7 +623,7 @@ EOF
   assert_equal "$(line_of gate-agent)" "$fail"
   # A file that is not there, is not JSON, or leaves attribution on or unset fails.
   local content
-  for content in '' 'not json' '{}' '{"attribution": {"commit": "Co-Authored-By: Claude"}}' '{"attribution": {"sessionUrl": false}}'; do
+  for content in '' 'not json' '{}' '{"attribution": {"commit": "Co-Authored-By: Claude"}}' '{"attribution": {"sessionUrl": false}}' '{"attribution": {"commit": ""}}' '{"attribution": {"pr": ""}}'; do
     printf '%s' "$content" >"$settings"
     printf '%s\n' 'agent: claude' "agent_args_override: {claude: [$sources, --settings, $settings]}" >"$config"
     run_bin -1 team-doctor
@@ -638,7 +638,7 @@ EOF
   run_bin -1 team-doctor
   assert_equal "$(line_of gate-agent)" "$fail"
   # Any file with attribution off passes, while it runs the guard (below).
-  jq '.attribution = {commit: ""}' "$off" >"$settings"
+  jq '.attribution = {commit: "", pr: ""}' "$off" >"$settings"
   printf '%s\n' 'agent: claude' "agent_args_override: {claude: [$sources, \"--settings=$settings\"]}" >"$config"
   run_bin -0 team-doctor
   assert_contains "$(line_of gate-agent)" "PASS gate-agent:"
@@ -658,7 +658,7 @@ EOF
   local off=$CODE_CHECKOUT/bin/lib/gate-claude-settings.json
   local sources='--setting-sources, "project,local", --strict-mcp-config'
   local args="agent_args_override: {claude: [$sources, --settings, $off]}"
-  local pass="PASS gate-agent: config.yaml runs the gate on claude with --setting-sources project,local, --strict-mcp-config, commit attribution off and command-guard on Bash, and claude is installed"
+  local pass="PASS gate-agent: config.yaml runs the gate on claude with --setting-sources project,local, --strict-mcp-config, attribution off and command-guard on Bash, and claude is installed"
   local fix="fix: Daniel's config names $off, and the code checkout is ~/agent-team"
   # unguarded <file>: the warning for a --settings file that runs no command-guard of this
   # checkout's
@@ -667,7 +667,7 @@ EOF
   }
   # gate_settings <PreToolUse JSON>: a settings file with attribution off and those hooks
   gate_settings() {
-    jq -n --argjson pre "$1" '{attribution: {commit: ""}, hooks: {PreToolUse: $pre}}' >"$settings"
+    jq -n --argjson pre "$1" '{attribution: {commit: "", pr: ""}, hooks: {PreToolUse: $pre}}' >"$settings"
   }
   # The code's file names the guard by $HOME, which the hook's shell expands: with the code
   # checkout at ~/agent-team it is this checkout's, and passes.
@@ -690,7 +690,7 @@ EOF
     run_bin -0 team-doctor
     assert_equal "$(line_of gate-agent)" "$(unguarded "$settings")"
   done
-  printf '%s' '{"attribution": {"commit": ""}}' >"$settings"
+  printf '%s' '{"attribution": {"commit": "", "pr": ""}}' >"$settings"
   run_bin -0 team-doctor
   assert_equal "$(line_of gate-agent)" "$(unguarded "$settings")"
   # One that names a command-guard of another checkout warns the same.
@@ -712,7 +712,7 @@ EOF
     assert_contains "$(line_of gate-agent)" "PASS gate-agent: "
   done
   # Of two files, one with no guard is enough to warn, and is the one named.
-  printf '%s' '{"attribution": {"commit": ""}}' >"$settings"
+  printf '%s' '{"attribution": {"commit": "", "pr": ""}}' >"$settings"
   printf '%s\n' 'agent: claude' "agent_args_override: {claude: [$sources, --settings, $off, \"--settings=$settings\"]}" >"$config"
   run_bin -0 team-doctor
   assert_equal "$(line_of gate-agent)" "$(unguarded "$settings")"
@@ -729,10 +729,10 @@ EOF
   local config=$HOME/.no-mistakes/config.yaml
   local off=$CODE_CHECKOUT/bin/lib/gate-claude-settings.json
   local args="agent_args_override: {claude: [--setting-sources, \"project,local\", --strict-mcp-config, --settings, $off]}"
-  local pass="PASS gate-agent: config.yaml runs the gate on claude with --setting-sources project,local, --strict-mcp-config, commit attribution off and command-guard on Bash, and claude is installed"
+  local pass="PASS gate-agent: config.yaml runs the gate on claude with --setting-sources project,local, --strict-mcp-config, attribution off and command-guard on Bash, and claude is installed"
   local user_lack="--setting-sources with sources that leave out user, so the gate's claude loads Daniel's user settings (their hooks, the Discord plugin, Remote Control)"
   local strict_lack="--strict-mcp-config, so the gate's claude loads Daniel's MCP servers"
-  local settings_lack="--settings naming a file whose attribution.commit is empty, so the gate's own commits carry no agent line"
+  local settings_lack="--settings naming a file whose attribution.commit and attribution.pr are empty, so the gate's own commits and pull requests carry no agent line"
   local lacks="FAIL gate-agent: ~/.no-mistakes/config.yaml runs the gate on claude, but its agent_args_override.claude lacks"
   local fix="fix: Daniel sets $args in ~/.no-mistakes/config.yaml"
   tools_at arch
@@ -750,15 +750,15 @@ EOF
   assert_equal "$(line_of gate-agent)" "$pass"
   printf '%s\n' 'agent: claude' 'agent_args_override:' "  claude: [--strict-mcp-config, \"--setting-sources=project\", \"--settings=$off\"]" >"$config"
   run_bin -0 team-doctor
-  assert_equal "$(line_of gate-agent)" "PASS gate-agent: config.yaml runs the gate on claude with --setting-sources project, --strict-mcp-config, commit attribution off and command-guard on Bash, and claude is installed"
+  assert_equal "$(line_of gate-agent)" "PASS gate-agent: config.yaml runs the gate on claude with --setting-sources project, --strict-mcp-config, attribution off and command-guard on Bash, and claude is installed"
   # Unquoted in a flow sequence, project,local is two items: claude gets project alone, and local
   # as an argument of its own, which warns.
   printf '%s\n' 'agent: claude' "agent_args_override: {claude: [--setting-sources, project,local, --strict-mcp-config, --settings, $off]}" >"$config"
   run_bin -0 team-doctor
-  assert_equal "$(line_of gate-agent)" "WARN gate-agent: config.yaml runs the gate on claude with --setting-sources project, --strict-mcp-config, commit attribution off and command-guard on Bash, but agent_args_override.claude has local right after --setting-sources project, which claude takes as an argument of its own (an unquoted project,local in a flow list is two items); fix: Daniel quotes the sources as one item in ~/.no-mistakes/config.yaml: $args"
+  assert_equal "$(line_of gate-agent)" "WARN gate-agent: config.yaml runs the gate on claude with --setting-sources project, --strict-mcp-config, attribution off and command-guard on Bash, but agent_args_override.claude has local right after --setting-sources project, which claude takes as an argument of its own (an unquoted project,local in a flow list is two items); fix: Daniel quotes the sources as one item in ~/.no-mistakes/config.yaml: $args"
   printf '%s\n' 'agent: claude' "agent_args_override: {claude: [--setting-sources=project,local, --strict-mcp-config, --settings, $off]}" >"$config"
   run_bin -0 team-doctor
-  assert_equal "$(line_of gate-agent)" "WARN gate-agent: config.yaml runs the gate on claude with --setting-sources project, --strict-mcp-config, commit attribution off and command-guard on Bash, but agent_args_override.claude has local right after --setting-sources=project, which claude takes as an argument of its own (an unquoted project,local in a flow list is two items); fix: Daniel quotes the sources as one item in ~/.no-mistakes/config.yaml: $args"
+  assert_equal "$(line_of gate-agent)" "WARN gate-agent: config.yaml runs the gate on claude with --setting-sources project, --strict-mcp-config, attribution off and command-guard on Bash, but agent_args_override.claude has local right after --setting-sources=project, which claude takes as an argument of its own (an unquoted project,local in a flow list is two items); fix: Daniel quotes the sources as one item in ~/.no-mistakes/config.yaml: $args"
   # A comment inside a flow mapping leaves it open on its line: a form left to Daniel.
   printf '%s\n' 'agent: claude' 'agent_args_override: {claude: [--strict-mcp-config # , --setting-sources, project]}' '  ]}' >"$config"
   run_bin -1 team-doctor
@@ -766,7 +766,7 @@ EOF
   # A flag after the sources is no stray argument.
   printf '%s\n' 'agent: claude' 'agent_args_override:' "  claude: [--setting-sources, project, --model, sonnet, --strict-mcp-config, --settings, $off]" >"$config"
   run_bin -0 team-doctor
-  assert_equal "$(line_of gate-agent)" "PASS gate-agent: config.yaml runs the gate on claude with --setting-sources project, --strict-mcp-config, commit attribution off and command-guard on Bash, and claude is installed"
+  assert_equal "$(line_of gate-agent)" "PASS gate-agent: config.yaml runs the gate on claude with --setting-sources project, --strict-mcp-config, attribution off and command-guard on Bash, and claude is installed"
   # A claude key at the top level, not agent_args_override's child, gives claude no flags; nor
   # does one in a comment or nested in another agent's list.
   local both="$lacks --setting-sources with sources that leave out user, so the gate's claude loads Daniel's user settings (their hooks, the Discord plugin, Remote Control); --strict-mcp-config, so the gate's claude loads Daniel's MCP servers; $settings_lack; $fix"

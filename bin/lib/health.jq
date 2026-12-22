@@ -61,7 +61,7 @@ def health_attending: [
   "opened", "worktree-added", "conversation", "interview-conversation", "launch", "worktree-returned",
   "closed", "merged", "queued", "dequeued", "queue-reviewed", "trial-unmarked", "trial-marked", "history-rewritten",
   "gate-lane-cleared", "caught-up", "done", "ticket-done", "question", "asked", "answered", "handoff",
-  "ran", "plan-approved", "plan-approval-withdrawn", "paused", "blocked", "held", "waiting", "resumed",
+  "ran", "pre-merge-check", "plan-approved", "plan-approval-withdrawn", "paused", "blocked", "held", "waiting", "resumed",
   "pr", "review", "gate-run", "ci", "ci-rerun", "merge-approved", "merge-default-withdrawn",
   "merge-default-restored", "branch-renamed", "failed", "retro-schedule", "architecture-schedule",
   "retro-change", "stowing", "stowed", "stow-failed", "worktree-moved", "injection", "rehome-failed",

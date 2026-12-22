@@ -1,0 +1,22 @@
+[
+  {
+    "anchor": {
+      "kind": "element",
+      "selector": "#demo > div.figure-caption",
+      "text": "The outlined cell is the middle of the range still in play; the small number under each value is its position."
+    },
+    "text": "Say what the grey cells are too; the caption names only the outlined one."
+  },
+  {
+    "anchor": { "kind": "text", "quote": "Binary search works only on a sorted list." },
+    "text": "Show what goes wrong on an unsorted list with a short example, so I can see it rather than take it on trust."
+  },
+  {
+    "anchor": { "kind": "element", "selector": "#steps > h2", "text": "How many steps" },
+    "text": "Put the one-by-one search beside it: how many steps would a million items take that way?"
+  },
+  {
+    "anchor": null,
+    "text": "Have the demo say how many items are still in play after each step."
+  }
+]

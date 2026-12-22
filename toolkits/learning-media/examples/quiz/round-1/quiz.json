@@ -1,0 +1,91 @@
+{
+  "format": 1,
+  "title": "The planets",
+  "description": "Ten questions on the eight planets of the solar system.",
+  "shuffle": { "questions": true, "options": true },
+  "questions": [
+    {
+      "id": "largest",
+      "type": "single",
+      "prompt": "Which planet is the largest?",
+      "options": ["Saturn", "Jupiter", "Neptune", "Earth"],
+      "answer": 1,
+      "explanation": "Jupiter is the largest planet, more than twice as massive as all the others together.",
+      "source": "NASA, Jupiter facts"
+    },
+    {
+      "id": "nearest-sun",
+      "type": "single",
+      "prompt": "Which planet is nearest the Sun?",
+      "options": ["Venus", "Mars", "Mercury", "Earth"],
+      "answer": 2,
+      "explanation": "Mercury orbits the Sun at about 58 million km, closer than any other planet."
+    },
+    {
+      "id": "giants",
+      "type": "multiple",
+      "prompt": "Which of these are gas giants?",
+      "options": ["Jupiter", "Mars", "Saturn", "Venus"],
+      "answer": [0, 2],
+      "explanation": "Jupiter and Saturn are mostly hydrogen and helium; Mars and Venus are rocky.",
+      "source": "NASA, Planets overview"
+    },
+    {
+      "id": "rings",
+      "type": "multiple",
+      "prompt": "Which of these planets have rings?",
+      "options": ["Mercury", "Saturn", "Uranus", "Venus"],
+      "answer": [1, 2],
+      "explanation": "Saturn's rings are the brightest, and Uranus has thirteen faint ones.",
+      "source": "NASA, Planetary rings"
+    },
+    {
+      "id": "venus-hot",
+      "type": "truefalse",
+      "prompt": "Venus is hotter at its surface than Mercury.",
+      "answer": true,
+      "explanation": "Venus's thick carbon dioxide air traps the heat, so its surface is hotter than Mercury's.",
+      "source": "NASA, Venus facts"
+    },
+    {
+      "id": "mars-moons",
+      "type": "truefalse",
+      "prompt": "Mars has no moons.",
+      "answer": false,
+      "explanation": "Mars has two small moons, Phobos and Deimos."
+    },
+    {
+      "id": "red-spot",
+      "type": "typed",
+      "prompt": "Which planet has the Great Red Spot?",
+      "answer": ["Jupiter"],
+      "explanation": "The Great Red Spot is a storm on Jupiter, wider than the Earth.",
+      "source": "NASA, Jupiter facts"
+    },
+    {
+      "id": "sunlight",
+      "type": "number",
+      "prompt": "How many minutes does sunlight take to reach the Earth?",
+      "answer": 8.3,
+      "tolerance": 0.3,
+      "unit": "minutes",
+      "explanation": "Sunlight takes about 8 minutes to reach the Earth."
+    },
+    {
+      "id": "from-sun",
+      "type": "order",
+      "prompt": "Put these planets in order from the Sun, nearest first.",
+      "items": ["Mercury", "Earth", "Jupiter", "Neptune"],
+      "explanation": "The rocky planets come first, then the gas giants, then the ice giants.",
+      "source": "NASA, Planets overview"
+    },
+    {
+      "id": "moons",
+      "type": "match",
+      "prompt": "Match each moon to its planet.",
+      "pairs": [["Titan", "Saturn"], ["Phobos", "Mars"], ["Io", "Jupiter"], ["Triton", "Neptune"]],
+      "explanation": "Titan is Saturn's largest moon, Phobos the larger of Mars's two, Io the nearest of Jupiter's four large moons, and Triton Neptune's largest.",
+      "source": "NASA, Moons overview"
+    }
+  ]
+}

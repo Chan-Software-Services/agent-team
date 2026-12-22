@@ -261,6 +261,8 @@ Each word has its own validity rule:
 | A schedule word | Bound to its kind |
 | A proposal approval | The proposal's body hash |
 
+The word that merges a head also runs, until it has passed once at that head and before the merge, in a fresh checkout of that head, each check its PR's body lists before the merge word that the review that stands for that head listed (T955 Q2), with the owner's environment under Daniel's per-head word and a cleaned one with a fresh home under the default word (T955 Q3).
+
 The reference to a word's source, opaque to the core, lives in its `Attestation`, which the verifier builds and which no code reads again until step 5d builds the one evaluator, keyed on the rule, that `give_merge_word` and a proposal approval's body hash need; the rules that clean merges and single use state stay in `bin/team-merge` and `bin/lib/team.sh` until then.
 The door of its kind re-reads the source when the word is first logged, at every merge until step 5d (T738 Q5), and after a lease take, not before every action; `teamd` also re-checks every word in force at each of its starts, and only a merge word, Daniel's plan approval and a script's yes count as in force.
 The re-check takes each word's state from the replay's words with the ledger's lines the replay has not folded yet folded on, a word the replay does not hold is read again as logged, and a line the word's state refuses, as a second void, is logged by none and named in `teamd`'s log; the plan's fold steps its approval's word through the same machine, `team_model::word::Words`; a line that should be a word but does not read, as a merge word whose url ends in no number, and a conversation line whose reference does not read, of a task with a word in force, are named in `teamd`'s log, with their task and why, at each start's and take's re-check, which runs at the next beat when the lease could not be read then, and at no other beat.
@@ -342,6 +344,7 @@ These have no home at step 8, and are known gaps:
 - A planner's or a reviewer's shell can change the worktree's code, since the app and its tests write there; a launch is to refuse a worktree left with uncommitted changes.
 - A session can tell that a file exists outside its read set, since `stat` is no Landlock right.
 - A kernel refusal says "Permission denied" and, unlike a text guard's, names no allowed way; a hook that only informs may add one ([ADR 0022](adr/0022-only-a-guards-shell-reading-waits-for-step-8.md)).
+- A deny rule's and auto mode's refusals name none either, so `sops/denials.md` lists the standing ways a worker takes in their place, each the same act in a form the guards read structurally (T955 Q1).
 
 On macOS the text guards, with what they run on, stay until how its workers are confined is decided ([Open](#open)).
 
@@ -1065,6 +1068,7 @@ Each row names the requirement and the step that builds it, and its note names t
 | 4 | In a project whose registry key `design_watch` is true, a review's notes wait for the weekly architecture review's triage and leave as one batch, a design note as a candidate; other projects' notes do not wait | Kept: T713, as `team findings record`'s Proposed review-notes proposal, which waits for `team findings triage`, tested by `tests/team-queue-notes.bats` |
 | 4 | Opening a task on a ready review-notes item with `team-open --queued` takes the project's other ready review-notes items into that task too | Kept: T723, tested by `tests/team-open.bats` |
 | 4 | A merge is refused while the PR's own list of steps before the merge word has one not done | Kept: T723, tested by `tests/team-merge.bats` |
+| 5d | A merge is refused while the PR's body carries an agent attribution line, the lines no commit message may carry | Kept: T916, in `bin/team-merge` through `ATTRIBUTION_RE`, tested by `tests/team-merge.bats` |
 | 4 | An ask for Daniel's OK to run a script stays open until its own answer, never settled by a merge word for a PR its text names | Kept: T733, tested by `tests/team-ask.bats` |
 | 5b | A plan edited after its approval is named when it happens, with the way on: approve it again, or ask Daniel | Paused: T653, with step 2 |
 | 5b | The findings `team queue list --json` makes (`queue-ready`, `queue`, `queue-review-due`) become attention items, with the same texts and next steps | Kept: T843's `queue-review-due`, made in Rust by `team queue list` and passed on by `team-sweep`'s queue relay, tested by `tests/team-queue-review.bats` |
@@ -1118,8 +1122,9 @@ Each row names the requirement and the step that builds it, and its note names t
 | 5d | `gate_run` starts the task's own gate run or answers its park, approving alone only the park kinds its brief lists | Ported: T779 |
 | 5d | `merge`, `task_open`, `task_close`, `catch_up`, `checks`, `records_push` and `run_approved` are verbs of the coordinator and the engine, each reading the lease inside `teamd` | Ported: T779 |
 | 5d | `opened` carries a workspace and a deliverable ([The machines](#the-machines)) | T764 ticket 04 |
-| 5d | A small task with no approved ticket plan merges whole, its merged event logging no `phases_left`, and its builder's `pr` report reads no tickets, whatever tickets the builder wrote | Kept: `team-merge` by `whole_by_its_pr` in `bin/lib/ledger.jq`, tested by `tests/team-merge.bats`; `teamd`'s `pr` report by `team_model::plan::whole_by_its_pr`, which `crates/team-model/tests/plan.rs` holds equal to the jq rule |
+| 5d | A small task with no approved ticket plan merges whole, its merged event logging no `phases_left`, and its builder's `pr` report reads no tickets, whatever spec and tickets the builder wrote, an approval after its launch that records that spec included | Kept: `team-merge` by `whole_by_its_pr` in `bin/lib/ledger.jq`, tested by `tests/team-merge.bats`; `teamd`'s `pr` report by `team_model::plan::whole_by_its_pr`, which `crates/team-model/tests/plan.rs` holds equal to the jq rule |
 | 5d | The texts this step ports read Daniel's zone through `team_clock::zone`, with ` UTC` after a time on the fallback | Kept: T870, in `bin/lib/github-api.sh`, `bin/team-heavy`, `bin/team-open` and `bin/lib/records-push`, tested by each script's bats file |
+| 5d | A check a PR's body lists before the merge word runs in a fresh detached worktree of the head the merge's word covers, under the heavy-run lock, once every other condition holds, and only when the review that stands for that head listed it, with the owner's environment under Daniel's per-head word and a cleaned one with a fresh home under the default word; a failure merges nothing | Kept: T955's pre-merge checks in `bin/team-merge` |
 | 5e | The coordinator's mechanical rules are the engine's checks, and the manual keeps judgment only | Paused: T662; its inventory of the coordinator's 36 rules is this step's input |
 | 5e | A post is scanned for secrets, the owner's details and each project's real-data markers before it leaves, by patterns and values that are data `team-guard` reads | Kept: T682, the bash scanner, which the Rust posting commands of steps 3 and 4 run until then |
 | 5e | The tier table's action classes have ids a playbook step cites | T764 ticket 04 |
@@ -1458,6 +1463,7 @@ Every kind is a variant of `team-model`'s event enum; the column says what write
 | `plan-approval-withdrawn` | `team-log` | `withdraw_approval` | `api` |
 | `plan-approved` | `team-log`, `teamd` | `approve_plan` | `api` |
 | `pr` | `team-log`, `teamd` | a worker's report (step 3) | `vcs` |
+| `pre-merge-check` | `team-merge` | `team-core` | `vcs` |
 | `proposal-amended` | `teamd` | `team queue amend` (step 4) | `none` |
 | `proposal-approved` | `teamd` | `team queue approve`, on Daniel's word or the coordinator's, or a rule of the team's (step 4) | `none` |
 | `proposal-dropped` | `teamd` | `team queue drop` (step 4) | `none` |
@@ -1804,5 +1810,8 @@ An id is a hand-off or a task of the team home, with the answer's own label wher
 | T895 Q2 | An optimize proof's audit is a consult bound to the proof's blob, and an audit that holds merges on the default word, where a split or reversed one goes to Daniel | - | [ADR 2026-12-17-an-optimize-task-ends-in-an-audited-written-proof](adr/2026-12-17-an-optimize-task-ends-in-an-audited-written-proof.md) |
 | T895 Q3 | An optimize task opens only on a message of Daniel's, read back from Discord | - | [ADR 2026-12-17-an-optimize-task-ends-in-an-audited-written-proof](adr/2026-12-17-an-optimize-task-ends-in-an-audited-written-proof.md) |
 | T919 | CodeGraph's built-in server runs CodeGraph per call, a sync and then an explore, so no session holds a CodeGraph process between calls | - | [Ports and adapters](#ports-and-adapters) |
+| T955 Q1 | A worker takes a standing way of `sops/denials.md` itself and reports it, as it takes a hook's named way | - | [What the kernel cannot hold](#what-the-kernel-cannot-hold) |
+| T955 Q2 | The word that merges a head runs that head's own listed pre-merge checks, through `team-merge` | - | [Authority](#authority) |
+| T955 Q3 | A pre-merge check runs with the owner's environment only under Daniel's per-head word, and with a cleaned one with a fresh home under the default word | - | [Authority](#authority) |
 
 <!-- /data: decisions -->

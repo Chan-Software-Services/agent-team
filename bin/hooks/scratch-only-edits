@@ -277,6 +277,11 @@
 # failed, or did not run when its and-or list was cut short before it, and inside from another, is
 # one a cd before it may have failed; a target outside only for a failed mktemp's empty value, and
 # inside otherwise, is one the mktemp may leave empty.
+# A limit, left to Rust step 8, whose team-guard reads no shell (ADR 0014): the hook never checks
+# whether a cd can fail, so a relative target on a line after a leading cd (cd <dir> && ls, then
+# echo hi > file on the next line) is refused as one a cd before it may have failed when it lies
+# inside from <dir> and outside from the directory the shell started in, though <dir> exists. A
+# target joined to the cd by && all through, or spelled as an absolute path, is not.
 #
 # The hook never claims: a program that writes files itself (cp but for the links it makes, mv,
 # sed -i, git, an interpreter, sh -c, bash -c, ssh, xargs, find -exec, a tee, ln, link or cp named

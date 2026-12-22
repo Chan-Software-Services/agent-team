@@ -2599,7 +2599,7 @@ level_record() {
   level_record none
   run_bin -1 team-sweep
   assert_equal "$output" "level: over budget at none (0%): stow T2, then T1"
-  # The sweep never takes a reading.
+  # With no task waiting for room, the sweep takes no reading.
   assert_equal "$(cat "$HOME/.local/state/agent-team/capacity/readings.jsonl")" "$before"
 }
 
@@ -3144,6 +3144,20 @@ queue_room() {
 case $1 in
   plan) print_file "$STUB_FIXTURES/plan.json" ;;
   costs) print_file "$STUB_FIXTURES/costs.json" ;;
+  admit)
+    # The task is the last argument; the fixture file refused holds those with no room, one a line.
+    if [[ -e $STUB_FIXTURES/admit-broken ]]; then echo "team-capacity: capacity.json is broken" >&2; exit 1; fi
+    # admit-timeout exits as a dry run that timeout ended, admit-slow takes 2 s before its answer,
+    # and admit-hangs hangs, its pid in admit.pid, as hanging_activity's does.
+    if [[ -e $STUB_FIXTURES/admit-timeout ]]; then exit 124; fi
+    if [[ -e $STUB_FIXTURES/admit-slow ]]; then "$(command -pv sleep)" 2; fi
+    if [[ -e $STUB_FIXTURES/admit-hangs ]]; then
+      echo "$$" >"$STUB_FIXTURES/admit.pid.new"
+      mv "$STUB_FIXTURES/admit.pid.new" "$STUB_FIXTURES/admit.pid"
+      exec "$(command -pv sleep)" 30
+    fi
+    if grep -qx "${*: -1}" "$STUB_FIXTURES/refused" 2>/dev/null; then echo "no room for $4" >&2; exit 75; fi
+    echo "room for $4" ;;
   *) exit 9 ;;
 esac
 SH
@@ -3279,6 +3293,55 @@ current: 2 items name a closed task: $seven (T7, closed 2026-11-02), $eight (T8,
   printf '%s\n' '# Current items' '- watch T9 its checks | ledger 2026-11-01T07:08:11Z' >"$TEAM_HOME/tasks/current.md"
   run_bin -1 team-sweep --json
   assert_equal "$(jq -c 'map(.kind)' <<<"$output")" '["no-worker","queue-ready"]'
+}
+
+# admissions: each dry-run admission the stub team-capacity was asked for, as its arguments.
+admissions() {
+  stub_calls team-capacity | jq -r 'select(.[0] == "admit") | .[1:] | join(" ")'
+}
+
+@test "level: each waiting task that fits and nothing holds is dry-run admitted until one is, and only that one is named" {
+  local entry='{task: ., roles: ["builder"], fits: true, hold: null}'
+  queue_room "def entry: $entry;
+    .resume = [(\"T1\", \"T2\" | entry + {stowed: \"2026-10-22T04:00:00Z\"})]
+    | .launch = [(\"T3\" | entry + {fits: false}), (\"T4\" | entry + {hold: \"held\"}),
+                 (\"T5\", \"T6\", \"T7\" | entry + {roles: [\"reviewer\", \"builder\"], refused: \"2026-10-22T04:40:00Z\"})]"
+  printf '%s\n' T1 T2 T5 >"$STUB_FIXTURES/refused"
+  run_bin -1 --separate-stderr team-sweep
+  assert_equal "$stderr" ""
+  # A launch names the one role it was admitted for: the other is named once that one launched.
+  assert_equal "$output" "level: T6 has room again: launch its reviewer, refused for room at 2026-10-22T04:40:00Z"
+  assert_equal "$(admissions)" "--dry-run --kind session:builder --task T1
+--dry-run --kind session:builder --task T2
+--dry-run --kind session:reviewer --task T5
+--dry-run --kind session:reviewer --task T6"
+  # A relaunch admitted is named with all its roles, since one launch ends its stow.
+  : >"$STUB_CALLS/team-capacity.log"
+  queue_room '.resume = [{task: "T1", stowed: "2026-10-22T04:00:00Z", roles: ["builder", "reviewer"], fits: true, hold: null}]'
+  : >"$STUB_FIXTURES/refused"
+  run_bin -1 team-sweep
+  assert_equal "$output" "level: T1 fits again: relaunch its builder and reviewer"
+  assert_equal "$(admissions)" "--dry-run --kind session:builder --task T1"
+  # An admission that fails, not refuses, is the level finding naming its reason.
+  : >"$STUB_FIXTURES/admit-broken"
+  run_bin -1 --separate-stderr team-sweep
+  assert_equal "$output$stderr" "level: team-capacity: capacity.json is broken: fix what team-capacity names"
+  # So is one that times out.
+  rm "$STUB_FIXTURES/admit-broken"
+  : >"$STUB_FIXTURES/admit-timeout"
+  run_bin -1 --separate-stderr team-sweep
+  assert_equal "$output$stderr" "level: team-capacity admit --dry-run timed out after 20 s: fix what team-capacity names"
+  no_github
+}
+
+@test "level: the dry runs of one look share one time bound, and reaching it is the level finding" {
+  queue_room '.launch = [("T1", "T2", "T3") | {task: ., roles: ["reviewer"], fits: true, hold: null, refused: "2026-10-22T04:40:00Z"}]'
+  printf '%s\n' T1 T2 T3 >"$STUB_FIXTURES/refused"
+  : >"$STUB_FIXTURES/admit-slow"
+  # Each refusal takes 2 s, within the bound alone, but not the three of them together.
+  TEAM_SWEEP_ADMIT_SECONDS=3 run_bin -1 --separate-stderr team-sweep
+  assert_equal "$output$stderr" "level: team-capacity admit --dry-run timed out after 3 s: fix what team-capacity names"
+  assert_equal "$(admissions | grep -c 'task T3')" 0
 }
 
 @test "a team queue or team-current that fails is its one-line finding, and the sweep still finds the rest" {
@@ -3553,13 +3616,14 @@ EOF
 # waits on the hanging command whose pid is in <pid file>, end it with TERM, and check it ended by
 # the signal, that its end ended the hung command and the writer that command started
 # ($STUB_FIXTURES/writer.pid, when there is one) too, so nothing of the run still writes, and that
-# it left nothing under its TMPDIR.
+# it left nothing under its TMPDIR. A SWEEP_UNDER array is the command team-sweep runs under, which
+# TERM is then sent to.
 sweep_ended_by_term() {
   local pid_file=$1 sweep tries=0 code=0 hung writer
   shift
   rm -f "$pid_file" "$STUB_FIXTURES/writer.pid"
   guard_sandbox
-  "$CODE_CHECKOUT/bin/team-sweep" "$@" >"$BATS_TEST_TMPDIR/sweep.out" 2>&1 3>&- &
+  ${SWEEP_UNDER[@]+"${SWEEP_UNDER[@]}"} "$CODE_CHECKOUT/bin/team-sweep" "$@" >"$BATS_TEST_TMPDIR/sweep.out" 2>&1 3>&- &
   sweep=$!
   until [[ -e $pid_file ]]; do
     if ((++tries > 300)); then
@@ -3610,6 +3674,39 @@ sweep_ended_by_term() {
   sweep_ended_by_term "$STUB_FIXTURES/activity.pid"
   sweep_ended_by_term "$STUB_FIXTURES/activity.pid" --json
   sweep_ended_by_term "$STUB_FIXTURES/activity.pid" --wait
+}
+
+@test "a look ended by TERM while it dry-run admits a waiting task ends the admission and leaves no file under its TMPDIR, in each mode" {
+  queue_room '.launch = [{task: "T5", refused: "2026-10-22T04:40:00Z", roles: ["reviewer"], fits: true, hold: null}]'
+  : >"$STUB_FIXTURES/admit-hangs"
+  sweep_ended_by_term "$STUB_FIXTURES/admit.pid"
+  sweep_ended_by_term "$STUB_FIXTURES/admit.pid" --json
+  sweep_ended_by_term "$STUB_FIXTURES/admit.pid" --wait
+  # The heartbeat's TERM is timeout's, which reaches the sweep's whole process group, its view of
+  # the dry runs too, but not the group of the timeout that bounds one of them.
+  local SWEEP_UNDER=(timeout 60)
+  sweep_ended_by_term "$STUB_FIXTURES/admit.pid" --json
+}
+
+# timeout, which the heartbeat runs a sweep under, sends its TERM twice, to its child and then to
+# the child's group, so the second can reach a sweep that is ending. The ps the end lists the
+# views' processes with sends it here.
+@test "a second TERM while a look ends does not stop it removing its files" {
+  queue_room
+  hanging_activity
+  export TEAM_PATH_FIRST=$BATS_TEST_TMPDIR/stubs
+  stub_command ps
+  stub_script ps <<'SH'
+if [[ "$*" == "-A -o pid=,ppid=" ]]; then
+  # The end's ps runs in a process substitution of the sweep's main shell.
+  sweep=$("$(command -pv ps)" -o ppid= -p "$PPID")
+  kill -TERM "${sweep// /}"
+  : >"$STUB_FIXTURES/second-term"
+fi
+exec "$(command -pv ps)" "$@"
+SH
+  sweep_ended_by_term "$STUB_FIXTURES/activity.pid"
+  [[ -e $STUB_FIXTURES/second-term ]]
 }
 
 @test "a look that ends normally leaves no file under its TMPDIR, in each mode" {
