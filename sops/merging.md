@@ -239,6 +239,7 @@ It changes nothing on another project, or while the reviewer App is off.
 
 The circuit breaker watches the unattended merges of agent-team: a `merged` event with `delegation`, a merge on the coordinator's plan under the standing word, or with `carried`, a per-head word carried through commits Daniel did not see.
 A merge on Daniel's own plan approval or on a per-head word at its own head is not one, and no merge of another project is.
+One landing is counted all the same: a queued PR the queue lands with no `team-merge` waiting, on the coordinator's plan under the standing word as they stood at the queueing, is counted as the standing word's when the per-head word does not hold at the landing, even at the head that word names, since `queued` records no word.
 
 - A revert of an unattended merge within 7 days trips it: a commit whose message says "This reverts commit <sha>", naming the merge commit or a commit it brought in, that holds the merge commit and whose committer date is at most 7 days after it (`breaker_trips` in `bin/lib/team.sh`).
 - `team-merge` looks for one before it judges any word on agent-team, in the base's commits of the last 30 days, so a revert merged outside `team-merge` counts, and again in a PR's own commits once it has merged it, so a revert PR trips it as it merges.

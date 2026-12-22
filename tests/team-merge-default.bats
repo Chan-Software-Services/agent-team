@@ -1688,6 +1688,23 @@ landed_unwatched() {
   assert_equal "$(merged_events | jq -r 'select(.task == "T14") | .delegation | if type == "object" then .id else . end')" 1562692000000000100
 }
 
+@test "a PR queued on the standing word, landed unwatched when Daniel's per-head word at its own head cannot be read, is counted as the standing word's" {
+  breaker_repo
+  app_default coordinator
+  standing_word
+  event T14 pr "{url: \"https://github.com/owner/proj/pull/5\", head: \"$head\", project: \"agent-team\"}"
+  event T14 review "{verdict: \"pass\", head: \"$head\", target: \"https://github.com/owner/proj/pull/5\", findings: {}, guarded: [\"ci\"], project: \"agent-team\"}"
+  event T14 merge-approved "{url: \"https://github.com/owner/proj/pull/5\", message: \"1562661774950400000\", head: \"$head\"}"
+  with_queue
+  event T14 queued "{url: \"https://github.com/owner/proj/pull/5\", head: \"$head\"}"
+  landed_unwatched
+  echo '{"allowFrom": "757"}' >"$HOME/.claude/channels/discord/access.json"
+  run_bin -0 --separate-stderr team-merge T14
+  assert_contains "$stderr" "cannot read allowFrom"
+  assert_equal "$(merged_events | jq -r 'select(.task == "T14")
+    | [.approval, .carried, (.delegation | if type == "object" then .id else . end)] | join(" ")')" "  1562692000000000100"
+}
+
 @test "with the reviewer App on, an agent-team PR whose head moved past the per-head word still tries the default word" {
   moved_head own
   app_default

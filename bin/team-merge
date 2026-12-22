@@ -323,11 +323,12 @@
 # not hold now and logs merged, with no local checks run and the base alone fetched, since GitHub may
 # have deleted the PR's branch; when the word does not hold now, merged
 # carries no approval or Discord message, its by names the queued event it stood on, and nothing is
-# posted; on the team's own project, unless the head is the per-head word's own or adds only clean
-# merges of the base to it, or Daniel approved the plan it was queued on, it still logs for the
-# circuit breaker: carried, when the head holds the approval's or cannot be read, and delegation,
-# the standing merge word of when it was queued, when the plan approval that stood then was the
-# coordinator's.
+# posted; on the team's own project it still logs for the circuit breaker: carried, when the head
+# holds the per-head word's, or cannot be read, and is neither that head nor that head with clean
+# merges of the base alone; and delegation, the standing merge word of when it was queued, when the
+# plan approval that stood then was the coordinator's, so a per-head word that does not hold at the
+# landing leaves such a merge counted as the standing word's, even at the head it names, since
+# queued records no word.
 # On a base with no queue: first, so no PR is merged that the ledger cannot learn of, exit 1 with
 # nothing merged on a fenced machine (fence_reason in bin/lib/team.sh) or when team status (bin/team)
 # gets no answer from teamd, each said with its reason; then gh pr merge <number> --repo <repo>
