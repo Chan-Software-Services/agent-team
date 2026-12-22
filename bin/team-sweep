@@ -247,19 +247,20 @@
 #                  their workers STOW, then runs team-stow)
 #   level-resume   after it, with task and session null: the first task stowed, waiting to
 #                  resume (for the level or a handoff), oldest stow first, whose roles' estimates
-#                  fit the budget again and that nothing holds (Daniel's hold or an ask no launch
-#                  went past, wherever logged, or a held, waiting or blocked logged after its stow
-#                  standing, until it ends): "level: T171 fits again: relaunch its builder". A
-#                  task is named, here and by level-launch, only when team-capacity admit
-#                  --dry-run for the first of those roles admits it too, the next one asked after
-#                  a refusal; a look's dry runs together take at most 20 s
+#                  fit the budget again, with the machine's cores not full, and that nothing holds
+#                  (Daniel's hold or an ask no launch went past, wherever logged, or a held, waiting
+#                  or blocked logged after its stow standing, until it ends): "level: T171 fits
+#                  again: relaunch its builder". A task is named, here and by level-launch, only
+#                  when team-capacity admit --dry-run for the first of those roles admits it too,
+#                  the next one asked after a refusal; a look's dry runs together take at most 20 s
 #                  (TEAM_SWEEP_ADMIT_SECONDS replaces its seconds, the tests' seam)
 #   level-launch   after it, with task and session null: the first task whose launches were
 #                  refused for room (a standing paused of cause room, which team-worker logs
 #                  with its role on its exit 75, an old line's role read from its "no room for
 #                  session:<role>" words, and which a launch of its role, a ticket's refusal
 #                  only a launch of that ticket, or a resumed naming it or all=true ends), oldest
-#                  refusal first, whose roles fit again and that nothing holds (as for
+#                  refusal first, whose roles fit again (while the cores are full, only one whose
+#                  first role is work in flight, such as a reviewer) and that nothing holds (as for
 #                  level-resume, after its latest refusal), naming the first of those roles
 #                  alone, the one dry-run admitted: "level: T5 has room again: launch its
 #                  reviewer, refused for room at <time>"

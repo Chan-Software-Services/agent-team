@@ -1029,6 +1029,14 @@ def lifecycle_refused_launches:
   end;
 def refused_launches: lifecycle | lifecycle_refused_launches;
 
+# Whether a launch of $role in the task whose events are the input is new work, which waits while
+# the machine's cores are full (capacity.jq's capacity_admit and capacity_plan); any other carries
+# on work in flight. New: any role of a task with no event, or stowed, waiting to resume; else a
+# role but the reviewer that the task has never launched, its first planner, topic or builder.
+def launch_is_new($role):
+  . == [] or stowed_awaiting_resume
+  or ($role != "reviewer" and all(.[]; .event != "launch" or .role != $role));
+
 # Whether the task's worktree in <project> of <ticket> (null for the task's own worktree there)
 # resumes on <machine> from the last checkpoint's snapshot: the task crashed, read on <machine>,
 # or its latest stowed recorded that worktree with uncommitted changes, which the handoff's
@@ -2797,8 +2805,9 @@ def sweep_views($queue; $current; $due; $handoffs; $now):
 # with no new launch), stowing ({since, cause} of its stowing while that stands, a stow under way,
 # else null), stowed (while it is stowed_awaiting_resume, {at, roles} of its latest stowed or
 # stow-failed and hold, stow_hold's, else null), stowed_since (that stowed's or stow-failed's time
-# when no launch follows it, else null), refused (refused_launches'), walk (whether its walk counts
-# now, walk_holds)} per open task, in task number order.
+# when no launch follows it, else null), refused (refused_launches', with new, whether the first of
+# its roles is new work, launch_is_new), walk (whether its walk counts now, walk_holds)} per open
+# task, in task number order.
 def plan_tasks($sessions):
   [by_task | to_entries[] | select(.value | is_open) | .key as $task | .value as $events
    | ($events | lifecycle) as $state
@@ -2811,7 +2820,8 @@ def plan_tasks($sessions):
                else null end),
       stowing: ($state | lifecycle_stowing),
       stowed_since: ($state.stow | if . != null and IN(.state; "stowed", "failed") then .since else null end),
-      refused: ($state | lifecycle_refused_launches),
+      refused: ($state | lifecycle_refused_launches
+                | if . == null then . else .roles[0] as $first | . + {new: ($events | launch_is_new($first))} end),
       walk: ($events | walk_holds(now))}]
   | by_task_number;
 

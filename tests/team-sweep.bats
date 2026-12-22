@@ -2940,6 +2940,33 @@ refused_t5() {
   assert_equal "$(jq -r "$level" <<<"$output")" ""
 }
 
+@test "level: with the cores full no finding names new work, a reviewer refused for room is still named, and new work is once the load is low" {
+  level_record minor
+  # Oldest refusal first: T7's first builder, new work, then T5's reviewer, work in flight; T6,
+  # stowed, waits to resume.
+  level_task T7 03:00 planner:7a7a7a7a
+  ledger_line '{ts: "2026-10-22T04:30:00Z", task: "T7", event: "paused", cause: "room", role: "builder",
+    reason: "no room for session:builder"}'
+  level_task T5 03:00 builder:5b5b5b5b
+  ledger_line '{ts: "2026-10-22T04:35:00Z", task: "T5", event: "pr", url: "https://github.com/owner/proj/pull/5", head: "a1b2c3d"}'
+  ledger_line '{ts: "2026-10-22T04:40:00Z", task: "T5", event: "paused", cause: "room", role: "reviewer",
+    reason: "no room for session:reviewer"}'
+  level_task T6 03:00 builder:6a6a6a6a
+  ledger_line '{ts: "2026-10-22T04:45:00Z", task: "T6", event: "stowed", machine: "home-pc", worktrees: [],
+    roles: ["builder"], cause: "level"}'
+  capacity_reading 0 8
+  local level='.[] | select(.task == null) | .text'
+  echo '0 24.00 0 1/200 4242' >"$TEAM_LOADAVG"
+  run_bin team-sweep --json
+  assert_equal "$(jq -r "$level" <<<"$output")" \
+    "level: T5 has room again: launch its reviewer, refused for room at 2026-10-22T04:40:00Z"
+  echo '0 6.00 0 1/200 4242' >"$TEAM_LOADAVG"
+  run_bin team-sweep --json
+  assert_equal "$(jq -r "$level" <<<"$output")" \
+    "level: T6 fits again: relaunch its builder
+level: T7 has room again: launch its builder, refused for room at 2026-10-22T04:30:00Z"
+}
+
 @test "level: a team-capacity plan that fails is one finding naming its reason, and the task findings still come" {
   opened T3
   mkdir -p "$HOME/.config/agent-team"

@@ -657,6 +657,21 @@ holding() {
   assert_equal "$(jq -r '"\(.task) \(.worktree)"' <<<"$output")" "T1 $primary/.claude/worktrees/1"
 }
 
+@test "with memory free and the cores full a new task exits 75 naming the CPU, claiming nothing, and opens once the load is low" {
+  capacity_room $((16 * 1073741824)) full
+  echo '0 24.00 0 1/200 4242' >"$TEAM_LOADAVG"
+  run_bin -75 --separate-stderr team-open proj feature feat crowded "Crowded"
+  assert_equal "$output" ""
+  assert_equal "$stderr" "team-open: no room to open a task: no room for session:builder: the machine's cores are full: load 24 on 12 cores over 5 minutes, 2 per core, and new work waits at 1.5 or more; room comes when the running work eases"
+  [[ ! -e $TEAM_HOME/tasks/T1 && ! -e $slots/1 && ! -e $primary/.claude/worktrees ]]
+  assert_equal "$(git -C "${primary:?}" worktree list | wc -l)" "1"
+  assert_equal "$(cat "$TEAM_HOME/ledger.jsonl")" ""
+  [[ ! -e $HOME/.local/state/agent-team/capacity/admitted.json ]]
+  echo '0 6.00 0 1/200 4242' >"$TEAM_LOADAVG"
+  run_bin -0 --separate-stderr team-open proj feature feat roomy "Roomy"
+  assert_equal "$(jq -r .task <<<"$output")" T1
+}
+
 @test "when team-capacity cannot tell whether a task fits, a new task is refused, exit 1, claiming nothing" {
   capacity_room $((16 * 1073741824)) full
   rm "$HOME/.local/state/agent-team/capacity/readings.jsonl"
