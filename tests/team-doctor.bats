@@ -666,11 +666,22 @@ repos/Chan-Software-Services/Conventioner/rulesets/27548362"
   tools_at arch
   run_bin -0 team-doctor
   assert_equal "$(line_of config)" "PASS config: this machine's Claude config is the team home's"
+  # A skill the code ships, left in machine/claude/: only its removal there clears the line.
+  mkdir -p "$CODE_CHECKOUT/claude/skills/consult" "$TEAM_HOME/machine/claude/skills/consult"
+  echo "The code's." >"$CODE_CHECKOUT/claude/skills/consult/SKILL.md"
+  cp -R "$CODE_CHECKOUT/claude/skills/consult" "$HOME/.claude/skills/"
+  echo "An older copy." >"$TEAM_HOME/machine/claude/skills/consult/SKILL.md"
+  run_bin -0 team-doctor
+  assert_equal "$(line_of config)" "WARN config: skill consult is the code's: remove it from machine/claude/; fix: remove machine/claude/skills/consult/"
+  mv "$TEAM_HOME/machine/claude/skills/consult" "$BATS_TEST_TMPDIR/consult"
   echo '{"model": "sonnet"}' >"$HOME/.claude/settings.json"
   rm -r "${HOME:?}/.claude/skills/tdd"
   echo '[{"id": "discord@claude-plugins-official", "scope": "user", "enabled": false}]' >"$STUB_FIXTURES/plugins.json"
   run_bin -1 team-doctor
   assert_equal "$(line_of config)" "WARN config: settings.json differs, skill tdd missing; fix: team-config diff --full, then team-config apply (take the team home's) or team-config capture (keep this machine's)"
+  mv "$BATS_TEST_TMPDIR/consult" "$TEAM_HOME/machine/claude/skills/consult"
+  run_bin -1 team-doctor
+  assert_equal "$(line_of config)" "WARN config: settings.json differs, skill consult is the code's: remove it from machine/claude/, skill tdd missing; fix: remove machine/claude/skills/consult/; team-config diff --full, then team-config apply (take the team home's) or team-config capture (keep this machine's)"
   # Without the team home's config, the line says what team-config said.
   rm -r "${TEAM_HOME:?}/machine/claude"
   run_bin -1 team-doctor
@@ -689,7 +700,15 @@ repos/Chan-Software-Services/Conventioner/rulesets/27548362"
   echo 'plugin cc-plugin-easel@builtin' >>"$TEAM_HOME/machine/claude/plugins.txt"
   run_bin -0 team-doctor
   assert_equal "$(line_of plugins)" "PASS plugins: every marketplace and plugin of plugins.txt is installed"
-  assert_equal "$(line_of config)" "WARN config: plugin cc-plugin-easel@builtin is built in: remove it from plugins.txt; fix: team-config diff --full, then team-config apply (take the team home's) or team-config capture (keep this machine's)"
+  assert_equal "$(line_of config)" "WARN config: plugin cc-plugin-easel@builtin is built in: remove it from plugins.txt; fix: remove the line plugin cc-plugin-easel@builtin from machine/claude/plugins.txt"
+  cp "$HOME/.claude/settings.json" "$BATS_TEST_TMPDIR/settings.json"
+  echo '{"model": "sonnet"}' >"$HOME/.claude/settings.json"
+  run_bin -0 team-doctor
+  assert_equal "$(line_of config)" "WARN config: settings.json differs, plugin cc-plugin-easel@builtin is built in: remove it from plugins.txt; fix: remove the line plugin cc-plugin-easel@builtin from machine/claude/plugins.txt; team-config diff --full, then team-config apply (take the team home's) or team-config capture (keep this machine's)"
+  cp "$BATS_TEST_TMPDIR/settings.json" "$HOME/.claude/settings.json"
+  echo 'plugin cc-plugin-verbs@builtin' >>"$TEAM_HOME/machine/claude/plugins.txt"
+  run_bin -0 team-doctor
+  assert_contains "$(line_of config)" "; fix: remove the lines plugin cc-plugin-easel@builtin, plugin cc-plugin-verbs@builtin from machine/claude/plugins.txt"
   cp "$BATS_TEST_TMPDIR/plugins.txt" "$TEAM_HOME/machine/claude/plugins.txt"
   echo '[]' >"$STUB_FIXTURES/marketplaces.json"
   echo '[{"id": "discord@claude-plugins-official", "scope": "user", "enabled": false},
