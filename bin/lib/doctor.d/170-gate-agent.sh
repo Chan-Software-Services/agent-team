@@ -30,7 +30,7 @@
 #               On either gate, the gate's agent command (opencode, claude) must be the very file
 #               the tool line checked (the same file, as nvm's link is) on both a login shell's
 #               PATH (the shell as no-mistakes finds it: $SHELL, else the user's entry, else bash,
-#               run with -l -i -c, bounded to 30 s (TEAM_DOCTOR_LOGIN_SECONDS, for the tests),
+#               run with -l -i -c for bash and zsh and -l -c for any other, bounded to 30 s (TEAM_DOCTOR_LOGIN_SECONDS, for the tests),
 #               which prints one marker line with its PATH, so an rc file that prints is
 #               ignored), which the daemon takes when it starts, and the
 #               PATH the running daemon logged at its start (the last "daemon environment ready"

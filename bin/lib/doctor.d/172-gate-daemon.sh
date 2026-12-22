@@ -4,7 +4,7 @@
 #               old agent adapter): on Linux the link /proc/<pid>/exe (under TEAM_CGROUP_ROOT, the
 #               tests' seam for /) must be the very file command -v no-mistakes gives (the same
 #               file, -ef) and not end " (deleted)"; on macOS, with no /proc, the daemon's elapsed
-#               time (ps -o etime=) must reach back before the binary was last written. A binary
+#               time (ps -o etime=) must not reach back before the binary was last written. A binary
 #               replaced, or another no-mistakes, fails with no-mistakes daemon restart (never
 #               --force) once no gate runs, which starts with "Daniel or the coordinator", so the
 #               tools stage, which restarts a running daemon itself after it installs no-mistakes or
@@ -25,7 +25,7 @@ etime_seconds() {
   echo $((((10#$days * 24 + 10#$h) * 60 + 10#$m) * 60 + 10#$s))
 }
 
-# Reports the line for the daemon <pid>, which runs on the tool line's <checked> no-mistakes:
+# Reports the line for the daemon <pid>: whether it runs the tool line's <checked> no-mistakes.
 # daemon_exe <pid> <checked>
 daemon_exe() {
   local pid=$1 checked=$2 link exe mtime etime elapsed now
