@@ -109,6 +109,17 @@
 #                          requiring the check; absent when there is no such branch; else open.
 #                          Every read is bounded by bounded, bin/lib/team.sh's; fails with gh's
 #                          error on stderr when GitHub does not answer.
+#   github_restricts <repository JSON>
+#                          succeeds exactly when GitHub can restrict who updates a branch of the
+#                          repository the JSON (the repos API's answer) describes: a public
+#                          repository of an organisation, the only kind whose plan has rulesets
+#                          that hold a login off a branch; a private repository and a personal
+#                          account's cannot. The one home of that rule: the doctor's worker login
+#                          line and team-repo-create both call it.
+#   github_queued <rules>  succeeds exactly when <rules>, the rules API's answer for a branch (each
+#                          page's array), holds a merge_queue rule, so the branch takes no update
+#                          rule. When a project's base has one, team-repo-create --setup-only adds
+#                          no ruleset, and the worker login line does not name it as the fix.
 #   worker_unbypassed_ruleset <repo> <rules> <type>
 #                          prints the first ruleset of <repo> with a <type> rule among <rules> (the
 #                          rules API's array) that the worker login never bypasses, or nothing.
@@ -286,6 +297,17 @@ worker_branch_refusal() {
     fi
   fi
   echo open
+}
+
+# Whether GitHub can restrict a branch of the repository the JSON $1 describes (the header says
+# which): github_restricts <repository JSON>
+github_restricts() {
+  jq -e '.private != true and .owner.type == "Organization"' <<<"$1" >/dev/null 2>&1
+}
+
+# Whether a branch is behind a merge queue, from its rules read: github_queued <rules>
+github_queued() {
+  jq -s -e 'add // [] | any(.[]; .type == "merge_queue")' <<<"$1" >/dev/null
 }
 
 # The first ruleset of <repo> with a <type> rule among <rules> that the login never bypasses,
