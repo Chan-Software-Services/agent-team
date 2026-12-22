@@ -141,6 +141,7 @@ asked team-log,teamd id text
 answered team-log,teamd id answer
 handoff team-assistant id kind from state
 ran team-run-approved id exit
+pre-merge-check team-merge url head command exit
 plan-approved team-log,teamd by
 plan-approval-withdrawn team-log message
 paused team-log,team-worker,teamd reason
@@ -225,7 +226,7 @@ TABLE
     '[{"project":"string","message":"id","channel":"id"},{"project":"string","message":"id","channel":"id"}]'
   assert_equal "$(jq -c '[.kinds["merge-default-withdrawn", "merge-default-restored"] | [.required, .push]]' "$CONTRACT")" \
     '[[{"scope":"string","message":"id","channel":"id"},true],[{"scope":"string","message":"id","channel":"id"},true]]'
-  assert_equal "$(jq -c '.kinds.review.optional' "$CONTRACT")" '{"agent_review":"string","sent_back":"numbers","findings":"object","change":"numbers","before":"numbers","design":"numbers","guarded":"array","widening":"numbers","memory":"string","report":"string"}'
+  assert_equal "$(jq -c '.kinds.review.optional' "$CONTRACT")" '{"agent_review":"string","sent_back":"numbers","findings":"object","change":"numbers","before":"numbers","design":"numbers","guarded":"array","widening":"numbers","checks":"array","memory":"string","report":"string"}'
   assert_equal "$(jq -c '.kinds.merged.optional.approval' "$CONTRACT")" '["head","default","plan","standing"]'
   assert_equal "$(jq -c '.kinds.walk.required.state' "$CONTRACT")" '["on","off"]'
   assert_equal "$(jq -c '[.kinds.ci | .required.outcome, .optional]' "$CONTRACT")" '[["passed","failed","infrastructure","pending","conflict"],{"failed":"array","look":"boolean"}]'
@@ -264,7 +265,7 @@ TABLE
     }
   done
   grep -Eq '^  opened +team-open +project, path, type, title, branch, base, base_sha, worktree; optional story, builder_model, message \(id\), channel \(id\)  \(story is the backlog story .*team-merge marks done; builder_model is the task.s builder model, .*default .*; message and channel, on a task of the path topic or optimize alone, are door.s references to Daniel.s message asking for the task .*\)$' <<<"$output"
-  grep -Eq '^  review +team-log +verdict \(pass\|findings\), head; optional agent_review, sent_back \(list of whole numbers\), findings \(object\), change \(list of whole numbers\), before \(list of whole numbers\), design \(list of whole numbers\), guarded \(list\), widening \(list of whole numbers\), memory, report  \(verdict: findings whenever sent_back names a finding, whatever the reviewer.s word, .*sent_back: the numbers of the findings sent back .*findings: the count of each kind.*change: the numbers of the plain notes on lines the PR adds or changes.*before: the numbers of the plain notes .*design: the numbers of the plain notes that name a design smell, each in change or before, queued with the review'"'"'s notes, held for the architecture review'"'"'s triage where the project'"'"'s design_watch is true, and never sent back; empty or absent for none; guarded: the guarded areas.*widening: the numbers of the new findings that sit in what the last fix added for an earlier finding, so reverting that fix would end them, as a rereview marks them; empty for none; memory: the file in the task directory of the memories.*; report: the id of the reviewer'"'"'s verdict report the review was handed on from .*\)$' <<<"$output"
+  grep -Eq '^  review +team-log +verdict \(pass\|findings\), head; optional agent_review, sent_back \(list of whole numbers\), findings \(object\), change \(list of whole numbers\), before \(list of whole numbers\), design \(list of whole numbers\), guarded \(list\), widening \(list of whole numbers\), checks \(list\), memory, report  \(verdict: findings whenever sent_back names a finding, whatever the reviewer.s word, .*sent_back: the numbers of the findings sent back .*findings: the count of each kind.*change: the numbers of the plain notes on lines the PR adds or changes.*before: the numbers of the plain notes .*design: the numbers of the plain notes that name a design smell, each in change or before, queued with the review'"'"'s notes, held for the architecture review'"'"'s triage where the project'"'"'s design_watch is true, and never sent back; empty or absent for none; guarded: the guarded areas.*widening: the numbers of the new findings that sit in what the last fix added for an earlier finding, so reverting that fix would end them, as a rereview marks them; empty for none; checks: the exact commands of the PR body.s check boxes .*team-merge runs on the word that merges the head; empty or absent for none; memory: the file in the task directory of the memories.*; report: the id of the reviewer'"'"'s verdict report the review was handed on from .*\)$' <<<"$output"
   local retired
   for retired in merge-preapproved merge-preapproval-withdrawn merge-standing merge-standing-withdrawn; do
     grep -Eq "^  $retired +team-log +.*; pushed at once  \\(Retired \\(T276\\): .*team-log refuses a new one.*\\)$" <<<"$output"
@@ -1838,7 +1839,48 @@ null'
   assert_contains "$output" "closed events are written by team-close, not team-log"
   run_bin -1 team-log T14 conversation conversation=1563
   assert_contains "$output" "conversation events are written by teamd, not team-log"
+  # A check's run is team-merge's record, which the next run reads as the box done.
+  run_bin -1 team-log T14 pre-merge-check url=https://github.com/owner/proj/pull/5 head=abc1234 command=bin/check exit=0
+  assert_contains "$output" "pre-merge-check events are written by team-merge, not team-log"
   assert_ledger_empty
+}
+
+@test "a review lists the checks it passed as distinct commands on one line with no backtick" {
+  opened_task T14
+  # A JSON list, a comma list, none and no list at all.
+  run_bin -0 team-log T14 review verdict=pass head=a1b2c3d 'checks=["bin/check --url=https://o.test/?a=1,2", "tests/probe"]'
+  run_bin -0 team-log T14 review verdict=pass head=a1b2c3d checks=bin/check
+  run_bin -0 team-log T14 review verdict=pass head=a1b2c3d checks=none
+  run_bin -0 team-log T14 review verdict=pass head=a1b2c3d
+  assert_equal "$(logged_after 2 | jq -c '.checks')" '["bin/check --url=https://o.test/?a=1,2","tests/probe"]
+["bin/check"]
+[]
+null'
+  run_bin -0 team-log --check
+
+  local refusal="checks lists the commands of the check boxes the reviewer passed, each once, on one line and with no backtick:"
+  run_bin -1 team-log T14 review verdict=pass head=a1b2c3d 'checks=[""]'
+  assert_equal "$output" "team-log: $refusal
+  \"\": not a command"
+  run_bin -1 team-log T14 review verdict=pass head=a1b2c3d 'checks=["bin/a\nb"]'
+  assert_equal "$output" "team-log: $refusal
+  \"bin/a\nb\": not a command"
+  run_bin -1 team-log T14 review verdict=pass head=a1b2c3d 'checks=["bin/a\rb"]'
+  assert_equal "$output" "team-log: $refusal
+  \"bin/a\rb\": not a command"
+  run_bin -1 team-log T14 review verdict=pass head=a1b2c3d 'checks=["bin/`a`"]'
+  assert_equal "$output" "team-log: $refusal
+  \"bin/\`a\`\": not a command"
+  run_bin -1 team-log T14 review verdict=pass head=a1b2c3d 'checks=[7]'
+  assert_equal "$output" "team-log: $refusal
+  7: not a command"
+  run_bin -1 team-log T14 review verdict=pass head=a1b2c3d checks=bin/a,bin/a
+  assert_equal "$output" "team-log: $refusal
+  \"bin/a\": listed twice"
+  # A value that is no list is named by its field.
+  run_bin -1 team-log T14 review verdict=pass head=a1b2c3d 'checks={"a": 1}'
+  assert_contains "$output" "checks must be a list"
+  assert_equal "$(logged_after 2 | wc -l)" "4"
 }
 
 @test "a park logged after the fact takes since, when it began, on each of the four park kinds" {

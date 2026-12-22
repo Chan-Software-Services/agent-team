@@ -122,7 +122,8 @@ checks() {
 # ruleset <id> from ruleset-<id>.json, which pinned and with_queue write; the GraphQL read of the
 # PR's queue entry from entry.json, which with_queue and in_queue write, after running entry.sh
 # when a test wrote one; a dequeue is kept in $GH_DIR/dequeues, its last argument, and fails with
-# dequeue.error's text when a test wrote one). pr merge marks the PR merged (or runs merge.sh when
+# dequeue.error's text when a test wrote one). pr edit keeps the body it was given (or fails with
+# edit.error's text when a test wrote one). pr merge marks the PR merged (or runs merge.sh when
 # a test wrote one); anything unplanned fails.
 stub_gh() {
   stub_script gh <<'EOF'
@@ -147,6 +148,10 @@ case "$*" in
   "api graphql "*)
     if [[ -f $GH_DIR/entry.sh ]]; then source "$GH_DIR/entry.sh"; fi
     cat "$GH_DIR/entry.json" ;;
+  "pr edit 5 --repo owner/proj --body-file "*)
+    if [[ -f $GH_DIR/edit.error ]]; then echo "gh: $(<"$GH_DIR/edit.error")" >&2; exit 1; fi
+    jq --rawfile body "${*: -1}" '.body = $body' "$GH_DIR/pr.json" >"$GH_DIR/pr.next"
+    mv "$GH_DIR/pr.next" "$GH_DIR/pr.json" ;;
   "pr merge 5 --repo owner/proj "*)
     if [[ -f $GH_DIR/merge.sh ]]; then source "$GH_DIR/merge.sh"; exit; fi
     jq --arg m "$MERGE_SHA" '.state = "MERGED" | .mergeCommit = {oid: $m}' "$GH_DIR/pr.json" >"$GH_DIR/pr.next"

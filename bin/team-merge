@@ -84,7 +84,8 @@
 #   each reason once, and ends with a line saying to ask Daniel for the per-head word on the head;
 #   and every check every merge gets: the PR is open, not a draft, does not conflict, and targets
 #   the project's base; the PR's body holds no open box (a line starting - [ ] ) from its first
-#   line ## Before the merge word to its end, the first one named; every required check (the base's
+#   line ## Before the merge word to its end, the first one named, a check box (below) aside; every
+#   required check (the base's
 #   rules, its protection's and its rulesets' required checks, gh pr checks --required and the
 #   project's required_checks; rules that cannot be read are refused as GitHub unreadable) is
 #   present on the head and passed (a skipped one passes), a missing one naming the step on a base
@@ -109,7 +110,54 @@
 # must pass (exit 75: the lock stayed held, try again later), a refusal giving each other one's
 # result as team-checks prints it, with where its whole log is kept, the lines that name a failure
 # and its last lines; the head read again after must not have moved.
+# Then the PR's own checks. A check box is a line of that section reading - [ ] check: `<command>`,
+# or ticked, - [x] , with any text after the closing backtick. Its command is one team-merge runs:
+# words joined by single spaces, each matching ^[A-Za-z0-9_./:=,@+%?&#~-]+$, the first a relative
+# path with no .. part and no leading / or -, naming a file of the head's tree with mode 100755; no
+# env assignment, quote, redirection or other shell syntax, and it runs as an argument list, never
+# through a shell. The review that stands for the head must list it in its checks: of the task's
+# reviews made in the PR's project, the last whose head is the head, or the head a team-catch-up
+# merge of clean base merges alone was made from, and it must be a pass. A box that fails either is a
+# reason beside the checks above, and nothing runs; --holds refuses a listed one not yet passed on
+# the head too, and runs none. Once every other condition holds, and never for a PR the queue landed,
+# each command runs that no pre-merge-check of the task with that url, head, command and exit 0
+# passed, in body order, up to the first that stops the merge; a passed one whose box is open is
+# ticked. One run at a time runs a task's checks, under
+# ~/.local/state/agent-team/merge/checks/T<n>.lock, whose file holds its pid, never the task's merge
+# lock: a run that finds it held exits 75, running nothing.
+# Each check runs from the root of a fresh detached worktree of exactly the head (git worktree prune
+# then add in the primary checkout, no hook run; removed after it and however the run ends but by
+# SIGKILL, one that cannot be removed named as the run ends), with no input, under team-heavy,
+# stopped by timeout after TEAM_MERGE_CHECK_SECONDS (default 1800), its TMPDIR a fresh directory.
+# Under Daniel's per-head word the rest of its environment is team-merge's.
+# Under the default word, on any project, it holds only PATH, LANG, USER, TMPDIR, a HOME and the
+# XDG_*_HOME under a second fresh directory, GIT_CONFIG_NOSYSTEM=1, GIT_CONFIG_GLOBAL=/dev/null,
+# GIT_TERMINAL_PROMPT=0, GIT_SSH_COMMAND=false, CLAUDE_CONFIG_DIR the fresh home's .claude,
+# RUSTUP_HOME the owner's ~/.rustup and CARGO_HOME a fresh directory under the fresh home. What it
+# does not hold: the git config of the primary checkout, whose linked worktree the check runs in, so
+# a credential.helper set there, or a login kept in a remote's URL or an http.extraHeader there, is
+# found; on macOS, a tool that keeps its login in the login keychain and looks it up whatever the
+# home (gh with its keyring store may; Claude Code is pointed away by CLAUDE_CONFIG_DIR, on the
+# untested assumption that with it set, it looks up a keychain entry named for that directory, not
+# the owner's default one); code that reads a file or the keychain by its own absolute path or
+# service name, or runs ssh itself, as the machine's user; no kernel confinement on the machine
+# holds reads (bin/lib/confine.py handles no read right), so every build and test a builder runs of
+# a PR's code has the same reach today.
+# A check's output goes to ${XDG_CACHE_HOME:-~/.cache}/agent-team/pre-merge/T<n>/<head>/
+# <n>-<command slug>.log, readable by the owner alone, removed on a pass; a run that comes to the
+# check boxes, every other condition holding, removes the logs there over 30 days old. A check the
+# heavy-run lock kept from starting logs nothing and is exit 75; every other that started and ended
+# logs pre-merge-check (url, head, command, exit, 124 a timeout that TERM ended). Then the head is
+# read again, and a move refuses, as does a review logged meanwhile that no longer passes every
+# check box; a pass ticks its box (the body, once the outbound content scan (bin/lib/content-scan)
+# passes it, by gh pr edit --body-file; a tick that fails is said and does not stop the merge, and a
+# later run ticks it only while the PR is unmerged); a failure refuses with the log's path, the
+# lines that name a failure and the last 20 lines.
 # Any failure is exit 1 with every reason, and gh pr merge is never called.
+# The words are read before the local checks and the PR's own, which may be hours before the merge:
+# on a base with no merge queue, a run that ran local checks, or took the checks' lock, holds the
+# merge once more right before gh pr merge, through --holds, and ends as that run does, with its
+# reasons, when it does not exit 0.
 # A task whose deliverable is pr-with-proof (the optimize path), or whose PR lists a docs/proofs/*.md
 # file, has each proof the PR adds, changes or renames judged by proof_check in bin/lib/team.sh, on
 # the PR's head fetched into the primary checkout: a proof missing, misshapen (team proof check's
@@ -120,9 +168,10 @@
 # per-head word, showing the proof and the consultant's verdict side by side", and the per-head
 # word merges past it. A team proof check that cannot be asked (teamd not answering) is untold:
 # exit 75 under --holds, 1 on a plain run.
-# On a base with a merge queue (base_rules' queue), run it with Bash run_in_background, since it
-# ends only when the queue does. The checks above are the same, a PR behind its base still no reason
-# to refuse, with two more: the project's merge_method is merge, the only one the team proves a
+# Run it with Bash run_in_background, since a check may run up to its timeout and, on a base with a
+# merge queue, the run ends only when the queue does.
+# On a base with a merge queue (base_rules' queue), the checks above are the same, a PR behind its
+# base still no reason to refuse, with two more: the project's merge_method is merge, the only one the team proves a
 # trial commit for, and the PR's queue entry can be read. For a PR in the queue, a conflict GitHub
 # has not worked out is no reason, since GitHub does not work it out again for a PR that stands in
 # the queue when its base moves: the queue is the proof there, a trial commit built only from a
@@ -141,10 +190,10 @@
 # stands for a PR read in no queue, or merged at another head than it names, is ended by a dequeued
 # of the head it names, since it left the queue while no team-merge waited. The task's lock,
 # ~/.local/state/agent-team/merge/T<n>.lock, whose file holds the pid of the run that took it, is
-# taken after the local checks, or, when a queued stands for the PR, as the run starts, since the
+# taken after the local checks and the PR's own, or, when a queued stands for the PR, as the run starts, since the
 # run waits on that PR from then on and team-sweep's queue-wait reads the lock (a run that finds it
-# held then tries again before the local checks); the local checks, team-merge's fetches of the PR's
-# branches (a --holds run's included) and the fetch that proves a trial commit under team-land
+# held then tries again before the local checks); the local checks and the PR's own, team-merge's
+# fetches of the PR's branches (a --holds run's included) and the fetch that proves a trial commit under team-land
 # (queue_commit_problems in bin/lib/team.sh) are not given it, so no process one of them leaves
 # behind holds it. It is let go once merged or dequeued is logged, or as the run ends: while
 # another team-merge holds it, found before the local checks and again where it is taken, this one
@@ -284,16 +333,17 @@
 # Refused, exit 1, before it reads or changes anything: a worker session (an AGENT_TEAM_ROLE but
 # coordinator; worker_refusal in bin/lib/team.sh), in every form; --help still answers.
 # --holds <head> merges nothing and changes nothing: it says whether the word and the checks every
-# merge gets still hold for the PR at <head>, the full sha, but for the local checks, which it
-# does not run. Exit 0 they hold; 1 they do not, every reason on stderr as a refusal's, a PR whose
+# merge gets still hold for the PR at <head>, the full sha, but for the local checks and the PR's
+# own, which it does not run, refusing one of the latter not yet passed on <head>. Exit 0 they hold; 1 they do not, every reason on stderr as a refusal's, a PR whose
 # head is not <head> among them, and so is a run that ends before it judged (a die: the task's
 # events, the registry or jq failing); 75 every reason is one that cannot be told now, as above.
 # team-land runs it before it posts agent-review on a trial commit, and takes the PR out of the
-# queue on exit 1.
+# queue on exit 1; team-merge runs it itself after the local checks and the PR's own, as above.
 # Exit 0 merged, another team-merge is landing the PR or logged it merged; 1 refused, the merge
 # failed, or the queue dropped the PR; 2 a malformed command line; 75 the PR is still in the
 # queue, or in none with nothing merged, or another team-merge held the code checkout's lock past
-# the wait at the start, or its bin/ could not be copied: run it again.
+# the wait at the start, or its bin/ could not be copied, or another run holds the task's pre-merge
+# checks, or the heavy-run lock kept one from starting: run it again.
 set -euo pipefail
 source "$(dirname "${BASH_SOURCE[0]}")/lib/team.sh" "$@"
 use_owner_login
@@ -400,6 +450,10 @@ code_follow() {
     exec {lock_fd}>&-
     lock_fd=''
   fi
+  if [[ -n $checks_fd ]]; then
+    exec {checks_fd}>&-
+    checks_fd=''
+  fi
   if [[ -n $code_merged_base ]]; then
     code_follow_due "$code_merged_base" ||
       echo "team-merge: cannot write $CODE_FOLLOW_DUE, so if this follow waits out, no later team-merge will follow the code checkout" >&2
@@ -425,9 +479,30 @@ code_follow() {
   flock -u "$TEAM_MERGE_CODE_FD" || true
 }
 
+# The directories of the pre-merge check that runs now, its checkout first, and the descriptor of
+# the lock under which one run at a time runs a task's checks.
+check_dirs=() checks_fd=''
+# Removes them, the checkout from the primary checkout's worktrees too; never fails. A check may
+# leave a directory it made read-only (Go's module cache), so they are made writable first.
+remove_check_dirs() {
+  ((${#check_dirs[@]})) || return 0
+  chmod -R u+rwX "${check_dirs[@]}" 2>/dev/null || true
+  git -C "$primary" worktree remove --force "${check_dirs[0]}" >/dev/null 2>&1 || true
+  team_tmp_rm "${check_dirs[@]}" || true
+  check_dirs=()
+}
+# Run <command>... without the checks' lock, for one that may run on past this run: a check's own
+# processes and team-land: without_checks_lock <command>...
+without_checks_lock() (
+  [[ -z $checks_fd ]] || exec {checks_fd}>&-
+  "$@"
+)
+
 # code_follow as the run ends otherwise than at the end of the script (a refusal, a dequeued, a
-# die), unless a signal ends it: code_follow_at_exit <status>
+# die), unless a signal ends it, a check's directories removed first however it ends:
+# code_follow_at_exit <status>
 code_follow_at_exit() {
+  remove_check_dirs
   (($1 >= 128)) || code_follow
 }
 team_exit_trap 'code_follow_at_exit $?'
@@ -567,6 +642,15 @@ add_reasons() {
 # merged of it ended; landed is set for a PR GitHub shows merged at the head that event names,
 # which the queue landed while no team-merge waited.
 head='' branch='' rules_read='' queue='' entry='' entry_read='' pr_id='' standing='' landed=''
+# The PR body's lines from its first "## Before the merge word" line to its end. No Markdown is
+# read, so no heading, fence or HTML block ends that section, and the line opens it also where a
+# fence quotes it. A check box there, open or ticked, is one team-merge runs itself.
+# shellcheck disable=SC2016 # jq's program
+box_defs='def opens_section: rtrimstr("\r") | test("^## Before the merge word[ \t]*$");
+  def before_word: [(.body // "") | split("\n")[] | rtrimstr("\r")]
+    | (map(opens_section) | index(true)) as $i | if $i == null then [] else .[$i:] end;
+  def check_box: capture("^- \\[[ xX]\\] check: `(?<command>[^`]*)`");'
+check_commands=()
 if jq -e 'has("error")' <<<"$facts" >/dev/null; then
   later merge_reasons "GitHub cannot be read: $(jq -r .error <<<"$facts")"
 elif ! github "$scratch" pr pr view "$number" --repo "$repo" --json isDraft,mergeable,headRefName,headRefOid,changedFiles,body ||
@@ -580,12 +664,12 @@ else
   if [[ -z $landed ]]; then
     [[ $state == open ]] || merge_reasons+=("PR #$number is $state, not open")
     [[ $(jq -r .isDraft "$scratch/pr") != true ]] || merge_reasons+=("PR #$number is a draft")
-    # The first open box from the body's first "## Before the merge word" line to its end. No Markdown
-    # is read, so no heading, fence or HTML block ends that section, and the line opens it also where a
-    # fence quotes it.
-    box=$(jq -r '[(.body // "") | split("\n")[] | rtrimstr("\r")]
-      | (map(test("^## Before the merge word[ \t]*$")) | index(true)) as $i
-      | select($i) | first(.[$i:][] | select(startswith("- [ ] ")))' "$scratch/pr") || jq_failed $?
+    # The first open box of the section that no run of team-merge ticks, and the check boxes'
+    # commands, each once, in body order.
+    box=$(jq -r "$box_defs"'first(before_word[] | select(startswith("- [ ] ") and ([check_box] == [])))' "$scratch/pr") || jq_failed $?
+    jq -r "$box_defs"'reduce (before_word[] | check_box | .command) as $c ([]; if IN(.[]; $c) then . else . + [$c] end) | .[]' \
+      "$scratch/pr" >"$scratch/check-commands" || jq_failed $?
+    mapfile -t check_commands <"$scratch/check-commands"
     [[ -z $box ]] || merge_reasons+=("PR #$number's body has steps before the merge word not done: $box; when each is done, tick it in the body and $(run_again)")
   fi
   # A base with a merge queue lands the PR through it: the team proves a trial commit only as a
@@ -956,6 +1040,59 @@ if [[ -n $want_proof ]]; then
   fi
 fi
 
+# Whether <command> is one a check box may hold: words of plain characters joined by single
+# spaces, the first a relative path naming an executable file of the head's tree:
+# is_check_command <command>
+is_check_command() {
+  local LC_ALL=C word='[A-Za-z0-9_./:=,@+%?&#~-]+' form program
+  form="^$word( $word)*\$"
+  [[ $1 =~ $form ]] || return 1
+  program=${1%% *}
+  [[ $program != [/-]* && /$program/ != */../* ]] || return 1
+  while [[ $program == ./* ]]; do program=${program#./}; done
+  [[ $(git -C "$primary" --literal-pathspecs ls-tree --full-tree "$head" -- "$program" 2>/dev/null) == "100755 blob "*$'\t'"$program" ]]
+}
+# The check commands the review that stands for the head passed, a JSON list, from the task's
+# events (a JSON array): of its reviews made in the PR's project, the last whose head is
+# reviewed_head(head), when it is a pass and, for a head team-catch-up made, git shows that head
+# adds clean merges of the base alone; [] when none stands: listed_checks <events>
+listed_checks() {
+  local reviewed
+  reviewed=$(ledger_jq 'reviewed_head($head)' -r --arg head "$head" <<<"$1") || jq_failed $?
+  if ! ledger_jq 'same_head($a; $b)' -ne --arg a "$reviewed" --arg b "$head" >/dev/null &&
+    ! clean_base_merges "$primary" "$reviewed" "$head" "origin/$base" >/dev/null; then
+    echo '[]'
+    return
+  fi
+  ledger_jq '. as $events | [project_reviews($project)[] | $events[.] | select(same_head(.head; $reviewed))] | last
+    | if .verdict == "pass" then .checks // [] else [] end' -c --arg reviewed "$reviewed" --arg project "$project" <<<"$1" ||
+    jq_failed $?
+}
+# Whether a pre-merge-check of the task passed <command> on the PR's head now: check_done <events> <command>
+check_done() {
+  jq -e --arg url "${url%/}" --arg head "$head" --arg command "$2" 'any(.[]; .event == "pre-merge-check"
+    and ((.url | tostring | rtrimstr("/")) == $url) and .head == $head and .command == $command and .exit == 0)' <<<"$1" >/dev/null
+}
+# The check boxes, judged before any of them runs: each a command team-merge runs, listed by the
+# review that stands for the head.
+if ((${#check_commands[@]})) && [[ ${state:-} == open && -n $head ]]; then
+  if ! fetch_pr || ! git -C "$primary" cat-file -e "$head^{commit}" 2>/dev/null; then
+    [[ -n $fetch_error ]] || fetch_error="origin's $branch is elsewhere"
+    later merge_reasons "the head ${head:0:7} cannot be fetched into $primary for the pre-merge checks: $fetch_error"
+  else
+    listed=$(listed_checks "$events")
+    for command in "${check_commands[@]}"; do
+      if ! is_check_command "$command"; then
+        merge_reasons+=("PR #$number's check box \`$command\` is not a command team-merge runs: plain words, the first an executable file of the PR's tree; write it so, or as a step Daniel ticks")
+      elif ! jq -e --arg command "$command" 'any(.[]; . == $command)' <<<"$listed" >/dev/null; then
+        merge_reasons+=("PR #$number's check box \`$command\` was not passed by the review of its head ${head:0:7}: a rereview or a verify that lists it in \`checks\` covers it")
+      elif [[ -n $holds ]] && ! check_done "$events" "$command"; then
+        merge_reasons+=("PR #$number's check box \`$command\` has not passed on the head ${head:0:7}: run team-merge $(merge_target) again, which runs it")
+      fi
+    done
+  fi
+fi
+
 # Refuse, with every reason, when there is any: when the default word was tried and does not hold,
 # the per-head word's reasons (when a merge-approved names the PR, or the task logged no plan
 # approval either), the default word's and then the checks every merge gets, each reason once,
@@ -1003,6 +1140,8 @@ refuse_on_problems() {
   {
     echo "team-merge: $task cannot merge PR #$number, so nothing changed:"
     printf '  %s\n' "${reasons[@]}"
+    # A failed check's lines, under its reason, kept out of the reasons, since those may be logged.
+    [[ -z $check_output ]] || printf '%s\n' "$check_output"
     if [[ -n ${attributed:-} ]]; then echo "  (team-clean-messages <worktree> strips them; push its rewrite and wait for the checks again)"; fi
     if [[ -n $unheld ]]; then
       local on="the PR's head"
@@ -1036,8 +1175,11 @@ refuse_on_problems() {
   elif [[ -n $entry_read && -n $standing ]]; then
     log_dequeued "PR #$number left the merge queue while no team-merge waited on it" '[]' "$(jq -r .head <<<"$standing")"
   fi
-  exit 1
+  exit "$refusal_exit"
 }
+# What a failed pre-merge check printed, and the exit a refusal ends with: 75 for a check the
+# heavy-run lock kept from starting.
+check_output='' refusal_exit=1
 # The dequeued event of the PR, with <reason>, the failures of team-land's result when given (a
 # JSON list), and the head that was enqueued, the PR's head as read unless <head> names another,
 # the one a standing queued names: log_dequeued <reason> [<failed> [<head>]]
@@ -1100,6 +1242,171 @@ if ((${#local_checks[@]})); then
   refuse_on_problems
 fi
 
+# The environment of a check, as env's arguments, its TMPDIR the fresh directory <tmp>: under
+# Daniel's per-head word this run's own; under the default word only PATH, LANG, USER and TMPDIR,
+# a HOME and XDG directories under the fresh directory <home>, git reading no system or global
+# config and asking for no password, ssh refused, Claude Code's and cargo's directories under
+# <home> and rustup's toolchains the owner's: check_env <tmp> <home>
+check_env() {
+  CHECK_ENV=("TMPDIR=$1")
+  [[ $word == default ]] || return 0
+  CHECK_ENV=(-i "PATH=$PATH" ${LANG+"LANG=$LANG"} ${USER+"USER=$USER"} "TMPDIR=$1" "HOME=$2"
+    "XDG_CONFIG_HOME=$2/.config" "XDG_CACHE_HOME=$2/.cache" "XDG_DATA_HOME=$2/.local/share" "XDG_STATE_HOME=$2/.local/state"
+    GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null GIT_TERMINAL_PROMPT=0 GIT_SSH_COMMAND=false
+    "CLAUDE_CONFIG_DIR=$2/.claude" "RUSTUP_HOME=$HOME/.rustup" "CARGO_HOME=$2/.cargo")
+}
+
+# Tick the check box of <command> in the PR's body, read again, when it stands open there; a tick
+# that fails is said and changes nothing, since the ledger holds the pass: tick_box <command>
+tick_box() {
+  local why=''
+  if ! github "$scratch" tick pr view "$number" --repo "$repo" --json body; then
+    why=$(<"$scratch/error")
+  else
+    jq -j --arg open "- [ ] check: \`$1\`" "$box_defs"'(.body // "") | split("\n")
+      | . as $lines | (map(opens_section) | index(true)) as $i
+      | [range(length) | $lines[.] as $line
+          | if $i != null and . >= $i and ($line | startswith($open)) then "- [x] " + $line[6:] else $line end]
+      | select(. != $lines) | join("\n")' "$scratch/tick" >"$scratch/body" || jq_failed $?
+    [[ -s $scratch/body ]] || return 0
+    TEAM_HOME=$TEAM_HOME "$TEAM_LIB/content-scan" --what team-merge --task "$task" --file "$scratch/body" </dev/null 2>"$scratch/error" &&
+      gh pr edit "$number" --repo "$repo" --body-file "$scratch/body" >/dev/null 2>"$scratch/error" ||
+      why=$(grep -m1 . "$scratch/error" || echo "gh pr edit failed")
+  fi
+  [[ -z $why ]] ||
+    echo "team-merge: PR #$number's check box \`$1\` passed on ${head:0:7}, but cannot be ticked ($why); a later run ticks it if the PR is still unmerged" >&2
+}
+
+# The lines of a check's log <log> under its refusal, as team-checks prints them: the earlier lines
+# that name a failure and its last lines: log_lines <log>
+log_lines() {
+  local named
+  head -n -20 "$1" | { grep -aE -- '^FAIL|--- FAIL|panic:|DATA RACE|^not ok' || true; } >"$scratch/named"
+  named=$(wc -l <"$scratch/named")
+  if ((named > 20)); then
+    echo "    the first 20 of its $((named)) earlier lines that name a failure:"
+  elif ((named > 0)); then
+    echo "    its earlier lines that name a failure:"
+  fi
+  head -n 20 "$scratch/named" | cut -c1-300 | sed 's/^/      /'
+  echo "    its last lines:"
+  tail -n 20 "$1" | sed 's/^/      /'
+}
+
+# Run <command>, the <n>th check box, in a fresh checkout of the head, log it and judge it; a
+# reason the merge stops for joins merge_reasons, and check_stopped is set: run_check <command> <n>
+run_check() {
+  local command=$1 n=$2 program tmp home slug log rc=0 moved fresh listed box
+  local -a words
+  check_stopped=1
+  read -ra words <<<"$command"
+  program=${words[0]}
+  [[ $program == */* ]] || program=./$program
+  git -C "$primary" worktree prune
+  check_dirs=("$(team_mktemp -d)")
+  tmp=$(team_mktemp -d) home=$(team_mktemp -d)
+  check_dirs+=("$tmp" "$home")
+  # No hook of the head's runs at its checkout: the listed command alone runs the PR's code.
+  if ! without_merge_lock without_checks_lock git -C "$primary" -c core.hooksPath=/dev/null worktree add -q --detach "${check_dirs[0]}" "$head" 2>"$scratch/worktree-error"; then
+    later merge_reasons "PR #$number's pre-merge check \`$command\` was not run: its checkout of ${head:0:7} cannot be made: $(grep -m1 -E '^(fatal|error):' "$scratch/worktree-error" || grep -m1 . "$scratch/worktree-error" || echo "git worktree add failed")"
+    remove_check_dirs
+    return
+  fi
+  slug=$(LC_ALL=C sed -E 's/[^A-Za-z0-9_]+/-/g; s/^-//; s/-$//' <<<"$command" | cut -c1-60)
+  log=$checks_logs/$task/$head/$n-$slug.log
+  (umask 077 && mkdir -p "${log%/*}" && : >"$log") || die "cannot write the check's log $log"
+  echo "team-merge: running PR #$number's pre-merge check \`$command\` on ${head:0:7}; its log: ${log/#"$HOME/"/"~/"}" >&2
+  check_env "$tmp" "$home"
+  rm -f "$scratch/started"
+  # The command is the argument list of each program in turn, never text a shell reads; the marker
+  # says the heavy-run lock was had and the check started.
+  # shellcheck disable=SC2016 # the marker's shell expands its own arguments
+  (cd "${check_dirs[0]}" &&
+    without_merge_lock without_checks_lock "$(dirname "$TEAM_LIB")/team-heavy" run \
+      --label "team-merge $task: $command on ${head:0:7}" --kind "checks:$project" -- \
+      bash -c ': >"$0" && exec "$@"' "$scratch/started" env "${CHECK_ENV[@]}" \
+      timeout --kill-after=10 "${TEAM_MERGE_CHECK_SECONDS:-1800}" "$program" "${words[@]:1}") </dev/null >"$log" 2>&1 || rc=$?
+  remove_check_dirs
+  if [[ ! -e $scratch/started ]]; then
+    later merge_reasons "PR #$number's pre-merge check \`$command\` could not start on ${head:0:7} (exit $rc), so try again later: $(tail -n 1 "$log")"
+    if ((rc == 75)); then refusal_exit=75; fi
+    return
+  fi
+  ledger_append "$(jq -cn --arg task "$task" --arg url "$url" --arg head "$head" --arg command "$command" --argjson exit "$rc" \
+    '{ts: (now | todate), task: $task, event: "pre-merge-check", url: $url, head: $head, command: $command, exit: $exit}')"
+  if ((rc == 0)); then
+    rm -f "$log"
+    rmdir "${log%/*}" 2>/dev/null || true
+  fi
+  if ! github "$scratch" again pr view "$number" --repo "$repo" --json headRefOid; then
+    later merge_reasons "GitHub cannot be read after the check \`$command\`: $(<"$scratch/error")"
+    return
+  fi
+  moved=$(jq -r .headRefOid "$scratch/again")
+  if [[ $moved != "$head" ]]; then
+    merge_reasons+=("the PR's head moved while the check \`$command\` ran; run team-merge $(merge_target) again")
+    return
+  fi
+  fresh=$(task_event_array "$task")
+  listed=$(listed_checks "$fresh")
+  for box in "${check_commands[@]}"; do
+    if ! jq -e --arg command "$box" 'any(.[]; . == $command)' <<<"$listed" >/dev/null; then
+      merge_reasons+=("a review of ${head:0:7} logged while the checks ran no longer passes them; run team-merge $(merge_target) again")
+      return
+    fi
+  done
+  if ((rc)); then
+    merge_reasons+=("PR #$number's pre-merge check \`$command\` failed at ${head:0:7} (exit $rc); its whole log: ${log/#"$HOME/"/"~/"}")
+    check_output=$(log_lines "$log")
+    return
+  fi
+  tick_box "$command"
+  check_stopped=''
+}
+
+# The check boxes not yet passed on this head run, in body order, up to the first that stops the
+# merge, under a lock of the task's own, so one run at a time runs a task's checks; a box passed
+# already that stands open is ticked. Not the task's merge lock, which its readers take for a
+# landing: run_checks
+run_checks() {
+  local command n=0 done_events lock_file
+  checks_logs=${XDG_CACHE_HOME:-$HOME/.cache}/agent-team/pre-merge
+  if [[ -d $checks_logs ]]; then
+    find "$checks_logs" -type f -name '*.log' -mtime +30 -delete 2>/dev/null || true
+    find "$checks_logs" -mindepth 1 -type d -empty -delete 2>/dev/null || true
+  fi
+  done_events=$events
+  for command in "${check_commands[@]}"; do
+    if ! check_done "$events" "$command"; then
+      lock_file=$HOME/.local/state/agent-team/merge/checks/$task.lock
+      mkdir -p "${lock_file%/*}" || die "cannot make ${lock_file%/*}"
+      exec {checks_fd}>>"$lock_file" || die "cannot open $lock_file"
+      if ! flock -n "$checks_fd"; then
+        echo "team-merge is already running $task's pre-merge checks (pid $(grep -m1 -E '^[0-9]+$' "$lock_file" || echo unknown)); run it again once that run ends" >&2
+        exit 75
+      fi
+      echo $$ >"$lock_file" || die "cannot write $lock_file"
+      # A run that ended since the events were read may have passed some.
+      done_events=$(task_event_array "$task")
+      break
+    fi
+  done
+  for command in "${check_commands[@]}"; do
+    n=$((n + 1))
+    if check_done "$done_events" "$command"; then
+      tick_box "$command"
+    else
+      run_check "$command" "$n"
+      [[ -z $check_stopped ]] || return 0
+    fi
+  done
+}
+# Once every other condition holds, and never for a PR the queue landed already.
+if ((${#check_commands[@]})) && [[ -z $landed ]]; then
+  run_checks
+  refuse_on_problems
+fi
+
 # The task's phases with a ticket not done, read before the merge so the merged event says whether
 # a part of the task is still to build: a JSON list, or empty when the task has no tickets or they
 # cannot be read, which never stops the merge, or when the task is a small one with no approved
@@ -1144,7 +1451,7 @@ if [[ -n $landing ]]; then
   # ensure to end; past the wait it goes on without it.
   rc=0 land_code_fd=$TEAM_MERGE_CODE_FD
   flock -u "$TEAM_MERGE_CODE_FD" || true
-  TEAM_HOME=$TEAM_HOME TEAM_MERGE_CODE_FD='' "$(dirname "$TEAM_LIB")/team-land" --task "$task" "$url" "$head" {land_code_fd}>&- |
+  TEAM_HOME=$TEAM_HOME TEAM_MERGE_CODE_FD='' without_checks_lock "$(dirname "$TEAM_LIB")/team-land" --task "$task" "$url" "$head" {land_code_fd}>&- |
     tee "$scratch/land" >&2 || rc=${PIPESTATUS[0]}
   flock -s -w "$code_wait" "$TEAM_MERGE_CODE_FD" ||
     echo "team-merge: another team-merge held $code_lock past a wait of $code_wait seconds as the landing ended; going on without it" >&2
@@ -1268,6 +1575,18 @@ else
   fi
   if ! TEAM_HOME=$TEAM_HOME "$(dirname "$TEAM_LIB")/team" status >/dev/null 2>"$scratch/teamd-status"; then
     die "teamd does not answer ($(grep . "$scratch/teamd-status" | tail -n 1 || echo "team status failed")), so PR #$number was not merged"
+  fi
+  # The words were read before the checks, the local ones and the PR's own, which may have run for
+  # hours: a run that ran either holds the merge once more, since with no queue nothing else reads
+  # them again.
+  if [[ -n $checks_fd ]] || ((${#local_checks[@]})); then
+    rc=0
+    TEAM_HOME=$TEAM_HOME without_merge_lock without_checks_lock "$(dirname "$TEAM_LIB")/team-merge" "$task" \
+      --pr "$url" --holds "$head" </dev/null >/dev/null 2>"$scratch/hold" || rc=$?
+    if ((rc)); then
+      cat "$scratch/hold" >&2
+      exit "$rc"
+    fi
   fi
   gh pr merge "$number" --repo "$repo" "--$method" --match-head-commit "$head" >&2 ||
     die "gh pr merge did not merge PR #$number (exit $?); nothing was logged"
