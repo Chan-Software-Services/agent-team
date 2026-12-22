@@ -51,14 +51,13 @@
 # this script's memory alone, never in a file. Prints the check run's id.
 # A call GitHub refuses, or curl cannot make, ends it, exit 1, naming the call and why, and that
 # nothing was posted, but for a post curl could not finish, which may have reached GitHub and is
-# said to be unknown; a redirect is never followed, so a 301 is GitHub's answer, refused as any
-# code but the one expected is. An installation read answered 404 or 301 names its two causes: the
-# App is not installed for the repo's owner, or the repo moved and bin/lib/repo-moves.json lacks
-# the move. Once the token is minted it is revoked on every exit, a failed post
-# included, and a revoke that fails is said on stderr (the token expires on its own within the
-# hour), exit 1, after the check run's id when the post was made, so a caller that reads an id on
-# stdout knows the check was posted. A token GitHub answers that is not of a token's characters is
-# never sent.
+# said to be unknown; a redirect is never followed, so a 301 is GitHub's answer, refused as any code
+# but the one expected is. An installation read answered 404 or 301 names its two causes: the App is
+# not installed for the repo's owner, or the repo moved and bin/lib/repo-moves.json lacks the move.
+# Once the token is minted it is revoked on every exit, a failed post included, and a revoke that
+# fails is said on stderr (the token expires on its own within the hour), exit 1, after the check
+# run's id when the post was made, so a caller that reads an id on stdout knows the check was
+# posted. A token GitHub answers that is not of a token's characters is never sent.
 # With --merge-group, exit 1 is a refusal that stands while nothing changes (the commit is not the
 # proved merge, the head has no passing review or no success of the App's), on which team-land
 # takes the PR out of the queue, and exit 75 says the check could not be posted now, to try again:
@@ -105,8 +104,8 @@ pr=$(registered_pr "$url")
 
 task=$(pr_task "$url")
 [[ -n $task ]] || die "no task's pr event names $url, so no review of it is logged; nothing posted"
-# The caller's summary goes on the PR as the check run's title and summary, so it passes the outbound
-# content scan before GitHub is read; --merge-group's is the script's own.
+# The caller's summary goes on the PR as the check run's title and summary, so it passes the
+# outbound content scan before GitHub is read; --merge-group's is the script's own.
 if [[ -z $group ]]; then
   printf '%s' "$summary" | "$TEAM_LIB/content-scan" --what team-review-check --task "$task" || exit 1
 fi
@@ -143,8 +142,8 @@ fi
 
 scratch=$(team_mktemp -d)
 token='' posted='' answer=''
-# On every exit once a token is minted, it is revoked; a revoke that fails is said and fails the run,
-# after the check run's id when the post was made. A --merge-group run that fails from here on
+# On every exit once a token is minted, it is revoked; a revoke that fails is said and fails the
+# run, after the check run's id when the post was made. A --merge-group run that fails from here on
 # with no check run posted ends with exit 75, a revoke that failed too or not: the commit was not
 # refused, and the post is tried again.
 finish() {
@@ -209,7 +208,8 @@ answer=''
 jq -n --arg sha "$sha" --arg conclusion "$conclusion" --arg summary "$summary" --arg at "$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
   '{name: "agent-review", head_sha: $sha, status: "completed", conclusion: $conclusion, completed_at: $at,
     output: {title: $summary, summary: $summary}}' >"$scratch/check.json"
-# A post curl cannot finish (a timeout, say) may have reached GitHub, so it is not said to be unposted.
+# A post curl cannot finish (a timeout, say) may have reached GitHub, so it is not said to be
+# unposted.
 call "posting the agent-review check run on $repo@$sha" 201 POST "repos/$repo/check-runs" "$token" "$scratch/check.json" \
   "whether GitHub took it is unknown: read the head's agent-review check runs before posting again"
 posted=$(printf '%s' "$answer" | jq -r '.id // empty')

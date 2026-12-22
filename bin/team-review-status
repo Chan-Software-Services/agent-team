@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Set the agent-review status on the head a reviewer reviewed: the reviewer's only way to set a status.
+# Set the agent-review status on the head a reviewer reviewed: the reviewer's only way to set a
+# status.
 # The script builds the whole gh call itself, so the reviewer's allow rule for it lets nothing else
 # through, as no glob over a raw gh api command can.
 #
@@ -11,17 +12,17 @@
 #   trial sha     the full 40-hex sha of the merge queue's trial commit for the PR
 # The status goes on exactly the reviewed sha, with context agent-review, so it never approves a
 # commit pushed after the review.
-# --merge-group sets success on the queue's trial commit, its description naming the head, only
-# once that commit is proved to be the PR's reviewed head merged cleanly onto what is ahead of it
-# in the queue. It is refused, exit 1 with nothing set, for a PR no task's pr event names
-# (pr_task in bin/lib/team.sh), a trial commit queue_commit_problems in bin/lib/team.sh names a
-# problem with (not the head commit of the PR's queue entry, read from GitHub at the call, an
-# entry that is UNMERGEABLE, a commit that is not exactly the PR's head merged cleanly onto a
-# commit holding the entry's base, as GitHub merges, with no merge driver of the project's own, a
-# project whose merge_method is not merge) or cannot read, and
-# a PR's head whose latest review in the task's ledger is not a pass (review_refusal there); on
-# such a refusal team-land takes the PR out of the queue. What could not be read or set now (the
-# entry, the commit, the ledger, a status GitHub refuses) is exit 75 there, to try again.
+# --merge-group sets success on the queue's trial commit, its description naming the head, only once
+# that commit is proved to be the PR's reviewed head merged cleanly onto what is ahead of it in the
+# queue. It is refused, exit 1 with nothing set, for a PR no task's pr event names (pr_task in
+# bin/lib/team.sh), a trial commit queue_commit_problems in bin/lib/team.sh names a problem with
+# (not the head commit of the PR's queue entry, read from GitHub at the call, an entry that is
+# UNMERGEABLE, a commit that is not exactly the PR's head merged cleanly onto a commit holding the
+# entry's base, as GitHub merges, with no merge driver of the project's own, a project whose
+# merge_method is not merge) or cannot read, and a PR's head whose latest review in the task's
+# ledger is not a pass (review_refusal there); on such a refusal team-land takes the PR out of the
+# queue. What could not be read or set now (the entry, the commit, the ledger, a status GitHub
+# refuses) is exit 75 there, to try again.
 # Refused, exit 1 before anything is read: a planner, builder or ops session (AGENT_TEAM_ROLE), so
 # only a reviewer, the coordinator (team-catch-up runs it while the App is off) and a terminal
 # set a status.

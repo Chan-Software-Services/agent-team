@@ -577,7 +577,8 @@ LEDGER
 }
 
 @test "check_lifecycle reads a moved repo's PR under its new owner, as ledger_events does" {
-  # The ledger of team-model's check_lifecycle_reads_a_moved_repos_pr_as_its_new_owners_as_the_fold_does:
+  # The ledger of team-model's
+  # check_lifecycle_reads_a_moved_repos_pr_as_its_new_owners_as_the_fold_does:
   # a PR logged under the old owner and merged under the new one is one merged PR, so a closed the
   # table takes only while merged is taken.
   opened small
@@ -829,7 +830,8 @@ refusal() {
   assert_equal "$(refusal planner)$(refusal ops)$(refusal '')" ""
   on plan-approved '{by: "Daniel", plan: {}}'
   assert_equal "$(refusal builder)$(refusal reviewer)" ""
-  # A feature task building, which the withdrawal moves back to planning, names the withdrawal alone.
+  # A feature task building, which the withdrawal moves back to planning, names the withdrawal
+  # alone.
   events=()
   opened feature
   on plan-approved '{by: "Daniel"}'
@@ -1071,7 +1073,8 @@ refusal() {
   assert_equal "$(fold_read '[lifecycle.parks, refused_launches]')" '[[],null]'
 
   # A returned ticket worktree takes its ticket out: a room refusal of its brief is the task's, as
-  # before T287, and any builder's launch ends it; so is a park naming a session no ticket launch had.
+  # before T287, and any builder's launch ends it; so is a park naming a session no ticket launch
+  # had.
   on worktree-returned '{project: "proj", worktree: "/w/4", ticket: "04"}'
   on paused '{reason: "no room for session:builder", cause: "room", role: "builder", brief: "brief-build-04"}'
   on blocked '{reason: "the push was refused", cause: "worker", role: "builder", session: "t1"}'

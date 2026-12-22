@@ -2,8 +2,9 @@
 # team post from a worker session: the test's teamd takes the post as the launch whose Claude
 # process the caller runs under (as_launch), lets a planner or a topic session post only to its own
 # task's interview conversation, or retract its image there, reads the text and each image once, and
-# runs bin/lib/post-checks on what it read before the content scan; against the stub Discord (discord_stub) and the
-# test's door, which team-for-tests starts. A capture's rules are tests/team-post-capture.bats'.
+# runs bin/lib/post-checks on what it read before the content scan; against the stub Discord
+# (discord_stub) and the test's door, which team-for-tests starts. A capture's rules are
+# tests/team-post-capture.bats'.
 
 load helpers/common
 

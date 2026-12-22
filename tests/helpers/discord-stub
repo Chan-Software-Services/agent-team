@@ -28,8 +28,8 @@
 # A <dir>/answer-<METHOD>-<path, its slashes as _>.json, {status, body, retry_after?}, answers that
 # route in place of the rules, removed once answered unless it holds "keep": true; with "after": <n>
 # the route's next <n> calls take the rules first, each counting it down.
-# While a <dir>/hold-<METHOD>-<path, its slashes as _> exists, a call of that route is done and kept in
-# calls.jsonl, and its answer waits.
+# While a <dir>/hold-<METHOD>-<path, its slashes as _> exists, a call of that route is done and kept
+# in calls.jsonl, and its answer waits.
 # Each call is one JSON line of <dir>/calls.jsonl, {method, path, authorized, body?, files?}:
 # authorized is whether its Authorization was "Bot " and DISCORD_STUB_TOKEN; body is a JSON body, or
 # multipart's payload_json, and files multipart's file names. The ids it gives count up from

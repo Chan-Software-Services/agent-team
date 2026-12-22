@@ -1,10 +1,10 @@
 #!/usr/bin/env bats
 # tests/crate-rules, the crate rules of docs/rust-core.md held to the workspace's dependency graph:
 # a clean workspace (with a dev dependency and crates.io dependencies that would break a rule were
-# they read) passes, a fixture under tests/fixtures/crate-rules/ that breaks a row is named by crate,
-# dependency and what the crate may depend on, a member that no row names is refused, cargo metadata
-# is read with its flags in the checkout's root, and a failing cargo, a missing file and a malformed
-# command line are refused.
+# they read) passes, a fixture under tests/fixtures/crate-rules/ that breaks a row is named by
+# crate, dependency and what the crate may depend on, a member that no row names is refused, cargo
+# metadata is read with its flags in the checkout's root, and a failing cargo, a missing file and a
+# malformed command line are refused.
 
 load helpers/common
 

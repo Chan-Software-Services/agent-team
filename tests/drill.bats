@@ -1,14 +1,14 @@
 #!/usr/bin/env bats
-# The two-machine drill: the plan's acceptance test of moving the team, end to end through the
-# real commands. Each test starts from a fresh pair of machines on one bare team-home origin and
-# one bare project origin: home-pc (this sandbox's HOME) holds the lease with its heartbeat
-# enabled, its coordinator started by claude-coordinator and its assistant by claude-assistant,
-# and T1 opened in the git pool project home with a builder launched by team-worker and its first
-# commit made; laptop (make_machine) is the machine the team moves to. claude, gh, curl and op
-# are the sandbox's stubs (claude keeps each machine's sessions under its own HOME), and
-# team-resume's doctor is a stub that passes (TEAM_DOCTOR): the doctor's own lines are tests/team-doctor*.bats', and the crash test runs the
-# real one on home-pc for its salvage lines. The commands run with the worker login off: setup's,
-# and every $REPO_ROOT/bin call, from login_off_checkout's copy, run_bin's after setup from
+# The two-machine drill: the plan's acceptance test of moving the team, end to end through the real
+# commands. Each test starts from a fresh pair of machines on one bare team-home origin and one bare
+# project origin: home-pc (this sandbox's HOME) holds the lease with its heartbeat enabled, its
+# coordinator started by claude-coordinator and its assistant by claude-assistant, and T1 opened in
+# the git pool project home with a builder launched by team-worker and its first commit made; laptop
+# (make_machine) is the machine the team moves to. claude, gh, curl and op are the sandbox's stubs
+# (claude keeps each machine's sessions under its own HOME), and team-resume's doctor is a stub that
+# passes (TEAM_DOCTOR): the doctor's own lines are tests/team-doctor*.bats', and the crash test runs
+# the real one on home-pc for its salvage lines. The commands run with the worker login off:
+# setup's, and every $REPO_ROOT/bin call, from login_off_checkout's copy, run_bin's after setup from
 # code_checkout's.
 # Scenarios: a clean handoff and resume, one of a task with a ticket worktree whose builder
 # --fill relaunches on the other machine, the shutdown (team-handoff --here, then team-resume on
@@ -357,7 +357,8 @@ nothing to launch: 02 running in session $old; 03 blocked on 02"
 
   # The freeze holds: the lease is released and the team home is clean. Daniel's check of it, with
   # teamd stopped by the handoff (the test's own serve, which the fake systemd does not run, is
-  # ended here), reads the last known lease. Daniel runs the rewrite, then the force push it printed.
+  # ended here), reads the last known lease. Daniel runs the rewrite, then the force push it
+  # printed.
   teamd_test_stop
   run -75 --separate-stderr "$TEAM_CLI_FOR_TESTS" lease status
   assert_equal "${lines[0]}" "UNCONFIRMED: teamd does not answer; this is the last known lease"
@@ -380,7 +381,8 @@ nothing to launch: 02 running in session $old; 03 blocked on 02"
   git -C "${TEAM_HOME:?}" fetch -q origin
   git -C "${TEAM_HOME:?}.pre-rewrite" ls-files -z --others --ignored --exclude-standard |
     rsync -a --from0 --files-from=- "$TEAM_HOME.pre-rewrite/" "$TEAM_HOME/"
-  # Only the dropped path differs, and the handoff's capture's empty skills folder, which git never holds.
+  # Only the dropped path differs, and the handoff's capture's empty skills folder, which git never
+  # holds.
   assert_equal "$(diff -rq --exclude=.git "$TEAM_HOME.pre-rewrite" "$TEAM_HOME")" \
     "Only in $TEAM_HOME.pre-rewrite/machine/claude: skills
 Only in $TEAM_HOME.pre-rewrite/tasks/T1: old.git"

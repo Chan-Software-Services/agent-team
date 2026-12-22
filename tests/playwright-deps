@@ -29,9 +29,9 @@
 # team-ci-wait reads that as the runner's failure, unless the change touches .github/ or a path the
 # step names, as its header says.
 #
-# Seams for its test: PLAYWRIGHT_DEPS_ROOT, the directory apt's etc/apt and var/cache/apt are
-# under (default /; the sources are read from there too), and PLAYWRIGHT_DEPS_LIMITS, the three fetches' limits in seconds (default
-# "120 120 240").
+# Seams for its test: PLAYWRIGHT_DEPS_ROOT, the directory apt's etc/apt and var/cache/apt are under
+# (default /; the sources are read from there too), and PLAYWRIGHT_DEPS_LIMITS, the three fetches'
+# limits in seconds (default "120 120 240").
 set -euo pipefail
 
 if [[ ${1:-} == --help || ${1:-} == -h ]]; then

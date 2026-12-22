@@ -176,7 +176,8 @@ Read team-doctor"
   rm "$HOME/.config/agent-team/home"
   unset TEAM_HOME
   run -1 "$CODE_CHECKOUT/bin/team-doctor"
-  # With no ~/agent-team-records the fix clones it first, since the setting would name a missing directory.
+  # With no ~/agent-team-records the fix clones it first, since the setting would name a missing
+  # directory.
   assert_equal "$(line_of 'team home')" \
     "FAIL team home: neither TEAM_HOME nor ~/.config/agent-team/home names one; fix: clone the team home, then name it: git clone --single-branch --branch dev https://github.com/Chan-Software-Services/agent-team-records.git ~/agent-team-records && git -C ~/agent-team-records remote set-branches --add origin lease && echo agent-team-records > ~/.config/agent-team/home"
   # With no team home there is no fetch or pack to check.
@@ -458,9 +459,9 @@ ruleset_pin() {
 }
 
 # listed_pin <app id|none> [<actor type>...]: Conventioner's main on GitHub held by its ruleset
-# 27548362 (main) alone, as ruleset_pin holds dev: requiring test from GitHub Actions and agent-review
-# from App <app id> (none: from any source), each <actor type> a bypass actor of it with id 1, and
-# no classic protection.
+# 27548362 (main) alone, as ruleset_pin holds dev: requiring test from GitHub Actions and
+# agent-review from App <app id> (none: from any source), each <actor type> a bypass actor of it
+# with id 1, and no classic protection.
 listed_pin() {
   mkdir -p "$STUB_FIXTURES/listed"
   jq -n --arg app "$1" '[{type: "required_status_checks", ruleset_id: 27548362, parameters: {strict_required_status_checks_policy: false,
@@ -831,12 +832,12 @@ repos/Chan-Software-Services/Conventioner/rulesets/27548362"
   run_bin -0 team-doctor
   local whole=$output check read reads own declared
   local -A alone=()
-  # Each check alone prints lines of the whole run, in its order: its own (none for the Homebrew
-  # and power checks on Arch, nor the salvage check with nothing to salvage, nor the Rust and teamd
-  # checks in a code checkout without rust-toolchain.toml) and those it reads
-  # state from. A check that prints nothing without its state (the docker check with no os, say)
-  # shows a lost reads line by printing no line of its own, so each other check must print one
-  # beyond those its declared checks print alone.
+  # Each check alone prints lines of the whole run, in its order: its own (none for the Homebrew and
+  # power checks on Arch, nor the salvage check with nothing to salvage, nor the Rust and teamd
+  # checks in a code checkout without rust-toolchain.toml) and those it reads state from. A check
+  # that prints nothing without its state (the docker check with no os, say) shows a lost reads line
+  # by printing no line of its own, so each other check must print one beyond those its declared
+  # checks print alone.
   for check in "$CODE_CHECKOUT"/bin/lib/doctor.d/*.sh; do
     TEAM_DOCTOR_CHECKS=${check##*/} run_bin -0 team-doctor
     assert_equal "$(grep -xFf <(printf '%s\n' "$output") <<<"$whole")" "$output"

@@ -932,8 +932,9 @@ USAGE="Usage: python3 -I confine.py [--root <dir>]... [--session <file>] [--shel
     --arg worktree "$(realpath "$WT")" --arg git "$(realpath "$GIT")" --arg tmp "$STMP" \
     '{version: 1, task: $task, home: $home, kept: [$team, ($home + "/.config/agent-team"), ($home + "/.claude")], worktree: $worktree, git_dir: $git, session_tmp: $tmp}')"
   [[ $(jq -r .shell "$SFILE") =~ ^(/opt/homebrew/bin|/usr/local/bin|/usr/bin|/bin)/bash$ ]]
+  local header="# Written by confine-session for $TASK's builder.test--22: the session's shell, which enters its domain first."
   assert_equal "$(<"$PROGRAM")" "#!/bin/sh
-# Written by confine-session for $TASK's builder.test--22: the session's shell, which enters its domain first.
+$header
 exec '$lib/confine-shell' --session '$SFILE' \"\$@\""
   assert_equal "$(find "$SDIR" -mindepth 1 | LC_ALL=C sort)" "$PROGRAM
 $SFILE"

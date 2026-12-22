@@ -756,7 +756,8 @@ def _thread(args):
     return bool(args) and (TASK_ID.fullmatch(args[0]) is not None or args[0] == "archive")
 
 
-# The first words the library answers with the calling script's header before the script does anything.
+# The first words the library answers with the calling script's header before the script does
+# anything.
 HELP = ("--help", "-h")
 
 
@@ -919,7 +920,8 @@ GH_CONFIG_KEYS = frozenset((
     "http_unix_socket", "browser", "clipboard", "color_labels", "accessible_colors", "accessible_prompter", "spinner",
     "telemetry",
 ))
-# GraphQL's operation keywords that write or stream, as whole names (case-sensitive, as GraphQL's are).
+# GraphQL's operation keywords that write or stream, as whole names (case-sensitive, as GraphQL's
+# are).
 GRAPHQL_WRITES = re.compile(r"(?<![_0-9A-Za-z])(?:mutation|subscription)(?![_0-9A-Za-z])")
 GITHUB_REASON = "a GitHub write, which an assistant session never makes ({})"
 # A topic session's reads, fewer than the assistant's: the spec's list (gh pr view, list and diff,
@@ -1032,8 +1034,8 @@ def _api_write(args):
 # What the coordinator's settings deny for a new repository (Daniel's decision), and gh-axi api's
 # same endpoints besides: gh or gh-axi as a word of its own, then repo and create or fork, or api
 # and, anywhere after it, an endpoint or a mutation that makes one; each named in a refusal by the
-# words it matched, as gh repo create or gh-axi api naming orgs/*/repos. The hook's
-# fast path sends a call to Python on the same pattern (bin/hooks/command-guard's repo_words).
+# words it matched, as gh repo create or gh-axi api naming orgs/*/repos. The hook's fast path sends
+# a call to Python on the same pattern (bin/hooks/command-guard's repo_words).
 REPO_CREATE_CALL = re.compile(
     r"(?<![0-9A-Za-z_.-])(gh(?:-axi)?)[ \t]+(?:repo[ \t]+(create|fork)|api.*?(user/repos|orgs/.*?/repos|/generate"
     r"|/forks|createRepository|cloneTemplateRepository|forkRepository))",
@@ -1227,10 +1229,10 @@ def _force_push(command, context):
 # The git commands that change a repository's refs or its origin's, which a session other than the
 # assistant never runs in or at the team home.
 HOME_WRITES = frozenset(("push", "commit", "fetch", "merge", "pull", "update-ref", "reset"))
-# The plain git push the team-home-write row reads (Daniel's decision): its long options that take no
-# value, those that take one joined by = alone, those that take one joined or as the next word, its
-# short flags that take none, alone or in a cluster, and -o, alone with its value next. Any other
-# option (an abbreviation, --receive-pack or --exec, a cluster holding o) is no plain push.
+# The plain git push the team-home-write row reads (Daniel's decision): its long options that take
+# no value, those that take one joined by = alone, those that take one joined or as the next word,
+# its short flags that take none, alone or in a cluster, and -o, alone with its value next. Any
+# other option (an abbreviation, --receive-pack or --exec, a cluster holding o) is no plain push.
 PUSH_PLAIN = frozenset(
     "quiet verbose all branches mirror delete tags dry-run porcelain force force-if-includes thin no-thin"
     " set-upstream progress no-progress prune no-verify verify follow-tags atomic ipv4 ipv6 signed no-signed"
@@ -1497,8 +1499,8 @@ def _docker_run(command, context):
     return False
 
 
-# A <& or >& whose closing -, past any blanks, is followed at once by anything but a blank,
-# a newline or the end of the call.
+# A <& or >& whose closing -, past any blanks, is followed at once by anything but a blank, a
+# newline or the end of the call.
 REDIRECTION_JOINED = re.compile(r"[<>]&[ \t]*-(?![ \t\n]|\Z)")
 # A backslash-newline right after a < or >, or a <& or >& and its blanks, or right before a <
 # or > with only digits between.

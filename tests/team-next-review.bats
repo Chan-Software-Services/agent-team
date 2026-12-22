@@ -207,7 +207,8 @@ launched T7-reviewer c0000001"
   assert_equal "$(record review-2 | jq -c '{template, pr: .values.pr, head: .values.head, checks: .values.checks}')" \
     "$(jq -cn --arg url "$url2" --arg h "$head2" '{template: "reviewer", pr: $url, head: $h, checks: "1. team-next launches the reviewer."}')"
 
-  # Phase 2's review is the latest since the merge: its next PR is a rereview, and takes no --checks.
+  # Phase 2's review is the latest since the merge: its next PR is a rereview, and takes no
+  # --checks.
   review_logged findings "$head2" '[1]' '{"blocking": 1}'
   fix=$(commit phase2-fix.txt "fix: finding 1")
   on_github 10 "$fix"
@@ -361,7 +362,8 @@ launched T7-reviewer c0000001"
 @test "a direct-PR Disclosure task's DONE review-ready launches the review of the local head before any push; with no Disclosure it is refused" {
   local head
   head=$(commit two.txt "feat: ticket 02")
-  # The plan's Disclosure section is a comment only, as the template leaves it: not a Disclosure task.
+  # The plan's Disclosure section is a comment only, as the template leaves it: not a Disclosure
+  # task.
   printf '%s\n' "" "## Disclosure" "" "<!-- Only for a security change; delete otherwise. -->" >>"$TEAM_HOME/tasks/T7/plan.md"
   sends builder review-ready "sha=$head"
   run_bin -1 --separate-stderr team-next T7 --checks "$(checks)" --report "$id"
@@ -523,8 +525,8 @@ launched T7-reviewer c0000001"
   grep -E '^\| `pr` \| `team-next` \| It starts the review \(step 5\)' "$manual"
 }
 
-# github_with_old_pr <old state> [<close exit>]: on_github's PRs, PR 9 as GitHub has it in <old state>, and closing it exits
-# <close exit> (0 by default).
+# github_with_old_pr <old state> [<close exit>]: on_github's PRs, PR 9 as GitHub has it in <old
+# state>, and closing it exits <close exit> (0 by default).
 github_with_old_pr() {
   echo "$1" >"$STUB_FIXTURES/state-9"
   echo "${2:-0}" >"$STUB_FIXTURES/close-exit"
@@ -544,7 +546,8 @@ cat "$STUB_FIXTURES/github-$3"
 SH
 }
 
-# replaced_task: T7's PR 9 is logged, unreviewed, and the coordinator has logged its work moved to a new branch replacing it.
+# replaced_task: T7's PR 9 is logged, unreviewed, and the coordinator has logged its work moved to a
+# new branch replacing it.
 replaced_task() {
   local old
   old=$(commit old.txt "feat: the old PR's head")

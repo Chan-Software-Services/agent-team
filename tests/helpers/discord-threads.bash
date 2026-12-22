@@ -26,7 +26,8 @@ threads_discord() {
   discord_stub
   export DISCORD_DIR=$DISCORD_STUB_DIR
   export TEAM_ASSISTANT_CHANNEL=$ASSISTANT TEAM_INTERVIEW_CHANNEL=$INTERVIEW
-  # The stub's quoted heredoc expands nothing of this file, so it reads the ids from its environment.
+  # The stub's quoted heredoc expands nothing of this file, so it reads the ids from its
+  # environment.
   export THREADS_GUILD=$GUILD THREADS_BOT=$BOT
   jq -n --arg id "$COORDINATOR" --arg g "$GUILD" '{id: $id, type: 0, guild_id: $g}' >"$DISCORD_DIR/channel-$COORDINATOR.json"
   stub_script curl <<'EOF'

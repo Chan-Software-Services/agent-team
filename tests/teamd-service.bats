@@ -287,8 +287,8 @@ slow_stop_test() {
   local pid tick
   pid=$(service_pid)
   if [[ -d /proc/$pid/fd ]]; then
-    # Bats waits for every holder of its fd 3 before it ends a test, so the service must hold none of
-    # the launcher's descriptors but its log.
+    # Bats waits for every holder of its fd 3 before it ends a test, so the service must hold none
+    # of the launcher's descriptors but its log.
     [[ ! -e /proc/$pid/fd/3 || $(readlink "/proc/$pid/fd/3") != "$(readlink /proc/$$/fd/3)" ]]
   fi
   # --idle-exit 10: gone within 15 seconds of its last request.

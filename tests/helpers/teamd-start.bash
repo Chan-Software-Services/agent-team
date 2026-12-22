@@ -21,11 +21,10 @@
 # before. The second look at the socket is for a service that decided to stop as the request
 # arrived: it may still answer, but only once it has removed its socket. A service that does not
 # answer and holds the home's instance lock is taken to be stopping, so the start waits at most 10
-# seconds for the lock (exit 75 when it is still held). It starts
-# setsid <teamd> serve --idle-exit 10 (TEAMD_TEST_IDLE_EXIT's seconds when set)
-# --no-heartbeat unless TEAMD_TEST_HEARTBEAT is set (so a test's heartbeat-enabled runs no real
-# heartbeat the test did not ask for) --no-lease-watch (so the
-# service reads no origin and writes no probe.json the test did not ask for), --no-inbox unless
+# seconds for the lock (exit 75 when it is still held). It starts setsid <teamd> serve --idle-exit
+# 10 (TEAMD_TEST_IDLE_EXIT's seconds when set) --no-heartbeat unless TEAMD_TEST_HEARTBEAT is set (so
+# a test's heartbeat-enabled runs no real heartbeat the test did not ask for) --no-lease-watch (so
+# the service reads no origin and writes no probe.json the test did not ask for), --no-inbox unless
 # TEAMD_TEST_INBOX is set (so the inbox's rules run only when the test asks for the inbox, and
 # append nothing to a ledger the test did not ask for), and --code CODE_CHECKOUT when the test made
 # its own code checkout (so a report's scripts and the reviewer App files it reads are the test's,
@@ -38,8 +37,8 @@
 # the launcher exits as it did; one that never answers is exit 75. A home that cannot be resolved
 # starts nothing, left to the client to refuse in its words.
 #
-# teamd_test_runtime_dir (tests/helpers/teamd-paths.bash) prints the directory the service serves its
-# socket in, which door-for-tests names to the door as TEAM_RUNTIME_DIR.
+# teamd_test_runtime_dir (tests/helpers/teamd-paths.bash) prints the directory the service serves
+# its socket in, which door-for-tests names to the door as TEAM_RUNTIME_DIR.
 
 # shellcheck source=tests/helpers/teamd-paths.bash
 source "$(dirname "${BASH_SOURCE[0]}")/teamd-paths.bash"
@@ -79,12 +78,14 @@ teamd_test_start() {
       exit 75
     fi
     log=$directory/teamd-$key.log
-    # Its path, found with the stubs off PATH, so the PATH the service gets cannot start a stub setsid.
+    # Its path, found with the stubs off PATH, so the PATH the service gets cannot start a stub
+    # setsid.
     if setsid=$(command -v setsid); then session=("$setsid"); fi
     (
       for open in /dev/fd/*; do
         fd=${open##*/}
-        # The braces keep 2>/dev/null to the one exec, which would otherwise hold it for the service.
+        # The braces keep 2>/dev/null to the one exec, which would otherwise hold it for the
+        # service.
         if ((fd > 2)); then { exec {fd}>&-; } 2>/dev/null || true; fi
       done
       PATH=$teamd_test_path

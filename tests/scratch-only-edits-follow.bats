@@ -70,7 +70,8 @@ $SHELL_CHECKS, targets; refused at targets:unknown."
 }
 
 @test "a cd word worked out only through variables is judged by its values, and refused unread when one may be an option" {
-  # bash's cd parses the value: -P, -L or -- is an option, and with no word after it cd goes to $HOME.
+  # bash's cd parses the value: -P, -L or -- is an option, and with no word after it cd goes to
+  # $HOME.
   local o
   for o in -P -- -L; do
     unread "o=$o; cd ./.scratch && cd \$o && cmd > x" 'the cd word $o'
@@ -89,8 +90,8 @@ $SHELL_CHECKS, targets; refused at targets:unknown."
   for cd in 'cd $o' 'cd -- $o' 'cd -P ${o}' 'cd $o$p'; do
     blocked "o=; p=; cd ./.scratch && $cd && cmd > x" "$HOME/x"
   done
-  # One that may be empty or not leaves the directory unknown, and so does an empty one when the walk
-  # does not know HOME.
+  # One that may be empty or not leaves the directory unknown, and so does an empty one when the
+  # walk does not know HOME.
   unknown 'cd ./.scratch && for o in task ""; do (cd $o && cmd > x); done' "x ($moved)"
   unknown 'HOME=$(cmd); o=; cd ./.scratch && cd $o && cmd > x' "x ($moved)"
   # A quoted empty word is a word, which stays put.
@@ -309,7 +310,8 @@ $SHELL_CHECKS, targets; refused at targets:unknown."
   done
   unknown "T=\$CLAUDE_JOB_DIR/tmp; cat <<EOF"$'\n$(( v ))\nEOF\n'"cmd > \$T/x" "\$T/x ($(not_followed T))"
   passes '(( v )); T=.scratch; cmd > "$T/x"'
-  # Naming no variable, it stops nothing; in a subshell, a substitution or a pipeline, it reaches no further.
+  # Naming no variable, it stops nothing; in a subshell, a substitution or a pipeline, it reaches no
+  # further.
   passes 'T=$CLAUDE_JOB_DIR/tmp; echo $(( 1 + 2 )) ${x:0:8} ${a[0]}; cmd > $T/x' \
     'T=$CLAUDE_JOB_DIR/tmp; (let v); y=$(let v); let v | cat; cmd > $T/x'
 }

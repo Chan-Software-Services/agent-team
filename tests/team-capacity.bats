@@ -836,7 +836,8 @@ team_reading() {
   # The machine's part: the team's processes by directory and descent.
   assert_equal "$(jq -c --argjson mib "$MIB" '[.memory.total, .memory.team - 628935884 - 315621376, .cpu]' <<<"$reading" |
     jq -c --argjson mib "$MIB" '.[1] /= $mib')" '[34359738368,1638,null]'
-  # One systemctl call for the team's slice, every task's slice, every live team session's scope and the heavy run's.
+  # One systemctl call for the team's slice, every task's slice, every live team session's scope and
+  # the heavy run's.
   assert_equal "$(stub_calls systemctl)" \
     '["--user","show","-p","Id,ControlGroup,CPUUsageNSec","agent-team.slice","agent-team-T7.slice","agent-team-T9.slice","agent-team-T7-a1b2c3d4.scope","agent-team-T9-b1b2c3d4.scope","agent-team-heavy-210.scope"]'
 }
@@ -894,7 +895,8 @@ team_reading() {
   sessions "a1b2c3d4 T7-builder 100"
   run_bin -0 team-capacity sample
   assert_equal "$(wc -l <"$STATE_DIR/readings.jsonl")" 1
-  # A reading stamped over 60 seconds in the future (the clock was put back since) must not hold the sampling back.
+  # A reading stamped over 60 seconds in the future (the clock was put back since) must not hold the
+  # sampling back.
   age_by -30
   run_bin -0 team-capacity sample
   assert_equal "$(wc -l <"$STATE_DIR/readings.jsonl")" 1
@@ -1003,7 +1005,8 @@ team_reading() {
   run_bin -0 team-capacity sample
   # With no snapshot, no CPU.
   assert_equal "$(jq -c '[.tasks[].cpu]' "$STATE_DIR/readings.jsonl")" '[null,null]'
-  # Five minutes later: T7's slice used 150 s, its shell outside it 25 s, its stack 50.12% of a core;
+  # Five minutes later: T7's slice used 150 s, its shell outside it 25 s, its stack 50.12% of a
+  # core;
   # T9, with no slice, its processes' 60 s.
   age_by 300
   : >"$TEAM_READING_PROCS"
@@ -1017,8 +1020,10 @@ team_reading() {
       .tasks[0].cpu_nsec]')" '[true,true,true,240000000000]'
 }
 
-# team_cpu_machine <slice CPU seconds> <builder's> <outside shell's> <in-slice stranger's> <other program's>:
-# the processes of sample_machine's T7 at those cumulative CPU seconds, and the team slice's counter:
+# team_cpu_machine <slice CPU seconds> <builder's> <outside shell's> <in-slice stranger's> <other
+# program's>:
+# the processes of sample_machine's T7 at those cumulative CPU seconds, and the team slice's
+# counter:
 # its builder in its scope, a shell in its worktree outside the slice, a process in the builder's
 # scope whose directory is no team path, and another program. The stacks use 50% of a core.
 team_cpu_machine() {
@@ -1074,7 +1079,8 @@ team_cpu_of() {
   age_by 300
   team_cpu_machine 3370 200 30 50 400
   run_bin -0 team-capacity sample
-  # The team's processes, the builder's 140 s and the shell's 25 s; the stranger in the slice is the others'.
+  # The team's processes, the builder's 140 s and the shell's 25 s; the stranger in the slice is the
+  # others'.
   assert_equal "$(team_cpu_of 165 340)" '[3370000000000,true,true]'
   age_by 300
   team_cpu_machine 4000 260 40 60 700
@@ -1553,7 +1559,8 @@ old_cost() {
 
 @test "costs: a kind short of 5 working-set samples is held at the lower of its seed and what its lines from before give" {
   cp "$BATS_TEST_DIRNAME/fixtures/projects.toml" "$TEAM_HOME/projects.toml"
-  # 20 old heavy runs at 2000 MiB, their peaks counting page cache: an upper bound below the 5 GiB seed.
+  # 20 old heavy runs at 2000 MiB, their peaks counting page cache: an upper bound below the 5 GiB
+  # seed.
   old_cost heavy:tests-run 2000 2000 2000 2000 2000 2000 2000 2000 2000 2000 2000 2000 2000 2000 2000 2000 2000 2000 2000 2000
   cost heavy:tests-run 800 900
   # Old builders above the 0.5 GiB seed leave the seed; 4 old planners are too few to bound it.
@@ -1941,8 +1948,8 @@ EOF
   assert_equal "$(stub_calls claude)" ""
 }
 
-# wall-clock: the list's read is its file's time, which the kernel writes from the real clock, so with
-# the clock moved ahead a list written now reads as older than a launch logged now.
+# wall-clock: the list's read is its file's time, which the kernel writes from the real clock, so
+# with the clock moved ahead a list written now reads as older than a launch logged now.
 # bats test_tags=wall-clock
 @test "the plan takes the time of the list it is given as the list's read, so a list older than a launch releases nothing" {
   busy_reading
@@ -2130,7 +2137,8 @@ team-capacity: no reading of the machine's load, so no budget to admit session:p
   busy_reading
   jq -cn --argjson gib "$GIB" '[{at: (now - 120 | floor | todate), kind: "stack:conventioner", task: "T7", name: "conventioner-2", bytes: (3.5 * $gib), pid: null},
     {at: (now - 60 | floor | todate), kind: "stack:conventioner", task: "T9", name: "conventioner-9", bytes: (3 * $gib), pid: null}]' >"$STATE_DIR/admitted.json"
-  # T7's admission names the stack the reading holds; T9's, not running yet, is reserved as an admission.
+  # T7's admission names the stack the reading holds; T9's, not running yet, is reserved as an
+  # admission.
   assert_equal "$(reserved_items | grep stack:)" '["stacks","stack:conventioner","T7",3.5]
 ["admissions","stack:conventioner","T9",3]'
 }

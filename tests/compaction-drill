@@ -14,13 +14,12 @@
 # queued work, an approved proposal in the ledger with its body in proposals/, ready, so the
 # digest's queue line names it.
 # stubs/ goes first on the session's PATH, as TEAM_PATH_FIRST, which keeps it ahead of the tool
-# directories the hooks' library puts first (the machine's own claude among them), so its hooks
-# see the fixture's live sessions (claude agents --json) and no open PRs (gh pr list), never this
-# machine's. The session runs in team/
-# with TEAM_HOME naming it, the coordinator's manual appended to its system prompt, settings
-# holding only the coordinator's SessionStart hook (session-digest: no Discord, no Stop hook, no
-# lease fence) over the user's own, no MCP servers, and only the tools Read, Glob, Grep, Edit and
-# Write, its edits accepted and anything else refused.
+# directories the hooks' library puts first (the machine's own claude among them), so its hooks see
+# the fixture's live sessions (claude agents --json) and no open PRs (gh pr list), never this
+# machine's. The session runs in team/ with TEAM_HOME naming it, the coordinator's manual appended
+# to its system prompt, settings holding only the coordinator's SessionStart hook (session-digest:
+# no Discord, no Stop hook, no lease fence) over the user's own, no MCP servers, and only the tools
+# Read, Glob, Grep, Edit and Write, its edits accepted and anything else refused.
 #
 # Three print-mode turns on one session: a message from Daniel with a new promise; /compact,
 # resumed; and, resumed, a question asking for each open task's wait and every current item as

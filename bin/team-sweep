@@ -6,16 +6,15 @@
 # Usage: team-sweep [--json | --wait]
 # Reads only ledger.jsonl, the steps table of this checkout's docs/rust-core.md, claude agents
 # --json, team-capacity plan --json (from the stored readings), team-timers health --json (the
-# health view, from the heartbeat's health record, the
-# lease record and the fence file, asked for at most 10 s, and only on a machine with a team
-# name), the registry and bin/lib/review-app while an open task awaits merge with its plan approved
-# (which projects are the team's own and whether the reviewer App is on, for merge-due, below),
-# team queue list --json --plan <its plan> while the ledger holds a proposal (teamd's queue, the
-# registry and team-capacity costs --json), team-current check --json and team-current due --json --list
-# coordinator while tasks/current.md exists, team-assistant list --open --to coordinator --json
-# while assistant/handoffs.jsonl exists, and, through
-# teamd session activity, the live sessions' transcripts: their modification times, and from a
-# session's quiet past the default limit only its times, tool names, tool call ids, commands and
+# health view, from the heartbeat's health record, the lease record and the fence file, asked for at
+# most 10 s, and only on a machine with a team name), the registry and bin/lib/review-app while an
+# open task awaits merge with its plan approved (which projects are the team's own and whether the
+# reviewer App is on, for merge-due, below), team queue list --json --plan <its plan> while the
+# ledger holds a proposal (teamd's queue, the registry and team-capacity costs --json), team-current
+# check --json and team-current due --json --list coordinator while tasks/current.md exists,
+# team-assistant list --open --to coordinator --json while assistant/handoffs.jsonl exists, and,
+# through teamd session activity, the live sessions' transcripts: their modification times, and from
+# a session's quiet past the default limit only its times, tool names, tool call ids, commands and
 # background task marks (never GitHub, never a tool's output or a message's text, and never a new
 # reading of the machine's load), so it runs in about a second.
 # A task is open when it has events and no closed; it is parked when its phase is held, blocked
@@ -324,21 +323,20 @@
 # Exit 0 with no findings (and nothing printed but --json's []), 1 with findings, and 1 with the
 # reason on stderr and nothing on stdout when the session list cannot be read.
 #
-# --wait is the coordinator's sweep watch, run with Bash run_in_background, which has no expiry
-# and wakes it once, when the command ends: it looks every 30 s and ends once a finding that was
-# not there at its first look has stood for three minutes, printing every finding in the text
-# form and exiting 0. A finding is its task, kind and session. One there at the first look (most
-# often the one just acted on) ends it only once it has stood for 30 minutes, at every readable
-# look since, so a worker that stays stuck is never left unwatched for long; one that clears
-# within three minutes (a no-worker between a DONE and the next launch) never ends it; either
-# one, once cleared, counts as new when it comes back. It exits 1 with the reason on stderr when
-# its looks fail for five minutes running (the session list unreadable, say): the failing look's
-# last "team-sweep: " line, else its last line on stderr, else "a look failed with exit <n> and
-# nothing on stderr". It exits 1 at the first failing look once its own code (this script and the
-# files of bin/lib, by their sums when it started) changed under it, since a merge leaves the
-# running watch's old code reading the new library: "<that reason>, after its code changed under
-# this watch (<the paths changed>): re-arm it to run the new code"; a change while its looks
-# still pass leaves it looking. Time is counted in
+# --wait is the coordinator's sweep watch, run with Bash run_in_background, which has no expiry and
+# wakes it once, when the command ends: it looks every 30 s and ends once a finding that was not
+# there at its first look has stood for three minutes, printing every finding in the text form and
+# exiting 0. A finding is its task, kind and session. One there at the first look (most often the
+# one just acted on) ends it only once it has stood for 30 minutes, at every readable look since, so
+# a worker that stays stuck is never left unwatched for long; one that clears within three minutes
+# (a no-worker between a DONE and the next launch) never ends it; either one, once cleared, counts
+# as new when it comes back. It exits 1 with the reason on stderr when its looks fail for five
+# minutes running (the session list unreadable, say): the failing look's last "team-sweep: " line,
+# else its last line on stderr, else "a look failed with exit <n> and nothing on stderr". It exits 1
+# at the first failing look once its own code (this script and the files of bin/lib, by their sums
+# when it started) changed under it, since a merge leaves the running watch's old code reading the
+# new library: "<that reason>, after its code changed under this watch (<the paths changed>): re-arm
+# it to run the new code"; a change while its looks still pass leaves it looking. Time is counted in
 # looks, WAIT_SECONDS apart (a test steps it with a stub sleep), and TEAM_SWEEP_BASELINE_SECONDS
 # replaces the 30 minutes' seconds (BASELINE_SECONDS, the tests' seam). Re-arm it after acting on
 # what it printed.
@@ -429,8 +427,9 @@ run_file() {
 }
 
 # The quiet time from which teamd session activity may read a session's transcripts: the default
-# stall limit (bin/lib/stall-limits.json, which stall_limits in bin/lib/ledger.jq reads too, and which
-# is read apart from ledger.jq so as not to compile it), since no session quieter than that is stalled.
+# stall limit (bin/lib/stall-limits.json, which stall_limits in bin/lib/ledger.jq reads too, and
+# which is read apart from ledger.jq so as not to compile it), since no session quieter than that is
+# stalled.
 parse_after=$(jq -r .default "$TEAM_LIB/stall-limits.json")
 
 # teamd session activity's object for the session list (a JSON array), as {sessions: <its
@@ -623,9 +622,9 @@ look() {
     printf '%s\n' "$handoffs" >"$plan_file.handoffs"
     printf '%s' "$steps" >"$plan_file.steps"
     # One compile of ledger.jq, with architecture.jq, holds the sweep and the views' findings, the
-    # architecture-due finding among them. It reads the registry only
-    # when an open task awaits merge with its plan approved: until $own is read, the program says
-    # "own-needed" for such a ledger, and runs again with the registry's projects.
+    # architecture-due finding among them. It reads the registry only when an open task awaits merge
+    # with its plan approved: until $own is read, the program says "own-needed" for such a ledger,
+    # and runs again with the registry's projects.
     while :; do
       printf '%s\n' "$own" >"$plan_file.own"
       found=$(ledger_jq --include architecture '$sessions_f[0] as $sessions | $plan_f[0] as $plan | $activity_f[0] as $activity

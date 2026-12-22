@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # The link fetcher's live check, run by hand: fetch real links with this checkout's bin/team, ask
-# for frames of the videos and the times a reel's picture changes, read a photo post's pictures,
-# and say for each whether team fetch did what it should. It reaches Instagram, the Rust blog, arXiv, a
+# for frames of the videos and the times a reel's picture changes, read a photo post's pictures, and
+# say for each whether team fetch did what it should. It reaches Instagram, the Rust blog, arXiv, a
 # journal, YouTube and GitHub, whose answers change from day to day, so it never runs in tests/run;
 # tests/fetch-live.bats dry-runs it on a stub team.
 #
@@ -39,7 +39,8 @@
 # A line holds the check, what the record says is missing and the fetch's own failure, never the
 # given links, any fetched text, the words said at a time or an image's path, which stay in this
 # machine's state as every fetch's do.
-# Refused, exit 1, before anything is fetched: a worker session (an AGENT_TEAM_ROLE but coordinator).
+# Refused, exit 1, before anything is fetched: a worker session (an AGENT_TEAM_ROLE but
+# coordinator).
 # Exit 0 when every check passes, 1 when any fails, 2 on a malformed command line.
 set -euo pipefail
 
@@ -82,7 +83,8 @@ fetch() { # <link> [<argument>...]
 of_record() { # <jq filter>: its answer on the record, nothing when the record does not read
   jq -r "$1" <<<"$answer" 2>/dev/null || true
 }
-# A link's check passes when the fetch worked, read that kind of link, and <test>, a function, holds;
+# A link's check passes when the fetch worked, read that kind of link, and <test>, a function,
+# holds;
 # the arguments after <test> go to team fetch after the link.
 fetched() { # <check> <kind> <link> <what it should have> <test> [<argument>...]
   local missing

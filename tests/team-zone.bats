@@ -1,8 +1,8 @@
 #!/usr/bin/env bats
 # bin/lib/team.sh's daniel_zone: Daniel's zone for a script, from team zone --name (crates/team-cli)
 # once per process, and the zone UTC with DANIEL_ZONE_FALLBACK set when it cannot be read. The
-# binary is the run's prebuilt team, a stub that logs its calls, or none; crates/team-cli/tests/zone.rs
-# holds what team zone itself prints.
+# binary is the run's prebuilt team, a stub that logs its calls, or none;
+# crates/team-cli/tests/zone.rs holds what team zone itself prints.
 
 # shellcheck disable=SC2030,SC2031 # each test is a subshell of its own, so what one sets is its own
 load helpers/common
@@ -18,7 +18,8 @@ zone_is() {
   printf '%s\n' "$1" >"$TEAM_HOME/zone.json"
 }
 
-# fake_team <body>: a team of the test's own as TEAM_CLI, which logs its arguments, then runs <body>.
+# fake_team <body>: a team of the test's own as TEAM_CLI, which logs its arguments, then runs
+# <body>.
 fake_team() {
   export FAKE_TEAM_LOG=$calls FAKE_TEAM_BODY=$1
   TEAM_CLI=$(shared fake-team <<'EOF'
@@ -137,7 +138,8 @@ fallback=1"
 fallback="
 }
 
-# team zone set, end to end: Daniel's own command line, the real teamd, the lease held, then the records push.
+# team zone set, end to end: Daniel's own command line, the real teamd, the lease held, then the
+# records push.
 @test "team zone set from the command line commits zone.json as one commit on origin's dev" {
   local origin
   origin=$(hold_lease)

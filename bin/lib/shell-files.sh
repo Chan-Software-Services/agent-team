@@ -4,13 +4,13 @@
 #
 #   source "$(dirname "${BASH_SOURCE[0]}")/shell-files.sh"
 #
-# A shell file is a regular file (a link to one too) that is named *.sh, *.bash or *.bats or whose first
-# line is a sh or bash shebang. The tests' source files are the shell files under tests/ but tests/vendor/
-# (the vendored bats) and tests/fixtures/ (the data a test reads or runs, whose lines may break the checks
-# on purpose): the files the source checks read. tests/run's shellcheck is wider and its own: it lists the
-# shell files of bin/, tests/ (tests/fixtures/ among them, since a fixture script runs in a test),
-# servers/ and toolkits/ but tests/vendor/, servers/node_modules and servers/.*; the shape is the rule here
-# and its scope is the run's.
+# A shell file is a regular file (a link to one too) that is named *.sh, *.bash or *.bats or whose
+# first line is a sh or bash shebang. The tests' source files are the shell files under tests/ but
+# tests/vendor/ (the vendored bats) and tests/fixtures/ (the data a test reads or runs, whose lines
+# may break the checks on purpose): the files the source checks read. tests/run's shellcheck is
+# wider and its own: it lists the shell files of bin/, tests/ (tests/fixtures/ among them, since a
+# fixture script runs in a test), servers/ and toolkits/ but tests/vendor/, servers/node_modules and
+# servers/.*; the shape is the rule here and its scope is the run's.
 #
 # It provides:
 #   shell_file_shape <file>

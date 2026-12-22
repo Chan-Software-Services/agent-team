@@ -638,9 +638,10 @@ def main(argv):
                 env = _session_env(session_file, session)
                 rules = write_set(session_file, session, entries)
             if shell:
-                # macOS's /etc/profile runs path_helper, which puts /usr/bin and its bash 3.2 ahead of
-                # the PATH the session was launched with; the user's own bash login files are skipped on
-                # purpose too, since the team's tool directories come from that PATH (team_tool_path).
+                # macOS's /etc/profile runs path_helper, which puts /usr/bin and its bash 3.2 ahead
+                # of the PATH the session was launched with; the user's own bash login files are
+                # skipped on purpose too, since the team's tool directories come from that PATH
+                # (team_tool_path).
                 command = [session["shell"]] + (["--noprofile"] if sys.platform == "darwin" else []) + command
         version = abi()
         if seatbelt:

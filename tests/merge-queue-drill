@@ -476,7 +476,8 @@ required_checks() {
   }
   [[ -z $why ]]
 }
-# all_reported <i>: every check dev's rules require reported on the trial commit, whatever its result.
+# all_reported <i>: every check dev's rules require reported on the trial commit, whatever its
+# result.
 all_reported() {
   trial_jq "$1" 'all($required[]; seen(.) != [])' | grep -qx true
 }

@@ -56,7 +56,8 @@ glob_in() {
   call "$1" Glob "$(jq -cn --arg p "$2" '{pattern: "**/*.md", path: $p}')" "${3:-}"
 }
 
-# The start of every checks line of a call the table judged, and of one whose input it could not read.
+# The start of every checks line of a call the table judged, and of one whose input it could not
+# read.
 CHECKS="session-records-guard checks: arguments, input, table;"
 
 # allowed: the last call passed, saying nothing.

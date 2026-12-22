@@ -101,8 +101,8 @@ posted to #coordinator (message $id): down: conventioner/api"
     "$(jq -nc --arg since "$since" --arg id "$id" '["down", $since, $id, null, null]')"
 }
 
-# Daniel's zone: the times in a post and in the status are their wall time, read at each text with no
-# restart of teamd, and " UTC" follows each when zone.json is bad.
+# Daniel's zone: the times in a post and in the status are their wall time, read at each text with
+# no restart of teamd, and " UTC" follows each when zone.json is bad.
 @test "a post's and the status's times are the wall time in Daniel's zone, read afresh, and the UTC time with UTC after it when zone.json is bad" {
   printf '{"zone": "Pacific/Kiritimati"}\n' >"$TEAM_HOME/zone.json"
   api_check 503 'Service Unavailable'
@@ -143,7 +143,8 @@ posted to #coordinator (message $id): down: conventioner/api"
   assert_equal "$(outage conventioner/api .message)" "$id"
   run_bin -0 team uptime run
   assert_equal "$(post_count)" 1
-  # The text reaches neither Discord nor curl, and is in the withheld log, readable by its owner alone.
+  # The text reaches neither Discord nor curl, and is in the withheld log, readable by its owner
+  # alone.
   run ! grep -qF 'Zed Quill' "$DISCORD_STUB_DIR/calls.jsonl" "$STUB_CALLS/curl.log"
   grep -qF "Production down: conventioner api (<$base/api>)" "$withheld"
   grep -qF 'Zed Quill' "$withheld"

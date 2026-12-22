@@ -1,13 +1,14 @@
 #!/usr/bin/env bats
-# team-timers' quota step: on the holder after the alert step, team-quota status --json, each
-# window past a threshold a notice of the quota source, judged by the test's teamd (team notice
-# judge) and kept for the posted digest, never posted, and closed once its window resets. The heartbeat suite's setup:
+# team-timers' quota step: on the holder after the alert step, team-quota status --json, each window
+# past a threshold a notice of the quota source, judged by the test's teamd (team notice judge) and
+# kept for the posted digest, never posted, and closed once its window resets. The heartbeat suite's
+# setup:
 # home-pc holds the lease on a bare origin, the stub claude lists the coordinator and the assistant,
 # the service managers are fakes, and the alerts teamd posts go through the test's door to the stub
-# Discord. A
-# reading is this machine's quota state file, as team-quota line writes it; its resets are in 2036,
-# so it never rots, and a reset window is one whose resets_at has passed. Before the status, the step
-# runs team-quota usage --if-due, which every test but those of a fake team-quota finds not due:
+# Discord. A reading is this machine's quota state file, as team-quota line writes it; its resets
+# are in 2036, so it never rots, and a reset window is one whose resets_at has passed. Before the
+# status, the step runs team-quota usage --if-due, which every test but those of a fake team-quota
+# finds not due:
 # setup writes a usage attempt record of just now (usage_read_now), so no test starts the
 # sandbox's stub claude as a headless Claude Code.
 
@@ -33,7 +34,8 @@ setup() {
   discord_stub
   # GitHub answers the github step's gh api rate_limit with an idle hour, and nothing else.
   github_heartbeat_stub
-  # The posts' resets are Daniel's zone, not the machine's (UTC here): a zone off UTC by a half hour shows it.
+  # The posts' resets are Daniel's zone, not the machine's (UTC here): a zone off UTC by a half hour
+  # shows it.
   printf '{"zone": "Asia/Kolkata"}\n' >"$TEAM_HOME/zone.json"
   usage_read_now
 }
@@ -86,7 +88,8 @@ keep_quota() {
 }
 
 # Replace team-quota with the bash read from stdin, in a code checkout of the test's own, the real
-# one kept beside it as team-quota.real. Each call first appends a line to $BATS_TEST_TMPDIR/quota-calls:
+# one kept beside it as team-quota.real. Each call first appends a line to
+# $BATS_TEST_TMPDIR/quota-calls:
 # "<arguments> | TEAM_HOME=<its TEAM_HOME> | stdin=<what its stdin is> | lock=<open or closed>", the
 # last two read from /proc (empty where there is none). A usage call then runs
 # $BATS_TEST_TMPDIR/usage, which fake_usage writes, or with none prints nothing and exits 0; every
@@ -358,8 +361,8 @@ echo "$$" >"$BATS_TEST_TMPDIR/usage.pid"
 exec sleep 3000
 EOF
   reading 72
-  # The read is killed when the run returns: one not killed would hold the run, and the test, for 3,000 s,
-  # past any test limit, so no stopwatch judges it and a loaded machine fails nothing.
+  # The read is killed when the run returns: one not killed would hold the run, and the test, for
+  # 3,000 s, past any test limit, so no stopwatch judges it and a loaded machine fails nothing.
   TEAM_TIMERS_QUOTA_USAGE_SECONDS=1 TEAM_TIMERS_KILL_SECONDS=1 run_bin -0 team-timers run
   [[ -s $BATS_TEST_TMPDIR/usage.pid ]]
   if kill -0 "$(cat "$BATS_TEST_TMPDIR/usage.pid")" 2>/dev/null; then false; fi

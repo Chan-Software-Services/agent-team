@@ -64,10 +64,10 @@
 #      worktrees, roles, sessions}, and the step lines go to stderr. A machine whose lease its
 #      handoff already released prints the message again.
 # --retire, once the message is posted: refuses while this machine holds the lease, then starts a
-# detached process (its own session) that, 3 s after the call returns, runs claude stop
-# and claude rm for each session named coordinator in any state but stopped (claude agents --json
-# --all, which also lists one whose turn is done), logging to retire.log; with none, or no session
-# list, it refuses.
+# detached process (its own session) that, 3 s after the call returns, runs claude stop and claude
+# rm for each session named coordinator in any state but stopped (claude agents --json --all, which
+# also lists one whose turn is done), logging to retire.log; with none, or no session list, it
+# refuses.
 # In ~/.local/state/agent-team/: handoff.json, this handoff's progress (the lease's epoch and
 # taken_at, the last step done, whether it is --here's and what step 4 captured); handoff.lock,
 # one handoff at a time; retire.log.

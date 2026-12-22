@@ -296,7 +296,8 @@ record() {
   echo "Resources: $(state .says); $(stow_says)."
 }
 
-# Record Daniel's choice of automatic mode at the newest reading's pick, apply it and acknowledge it.
+# Record Daniel's choice of automatic mode at the newest reading's pick, apply it and acknowledge
+# it.
 record_auto() {
   local pick
   lease_gate "a level change"

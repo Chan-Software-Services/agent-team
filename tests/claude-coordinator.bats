@@ -246,7 +246,8 @@ personal_skill() {
   personal_skill renamed shown-as
   # One Daniel adds later is off at the next launch, with no change to the settings.
   personal_skill added-later
-  # A personal skill with the name of one of its own: an override by the bare name might reach its own.
+  # A personal skill with the name of one of its own: an override by the bare name might reach its
+  # own.
   personal_skill handoff
   personal_skill retro
   # Not a skill: a directory with no SKILL.md, and a file.
@@ -800,7 +801,8 @@ session_lines() {
   jq -c 'del(.ts)' "$TEAM_HOME/sessions.jsonl"
 }
 
-# The user settings' model and effort, which a launch with nothing named runs on: user_settings <json>
+# The user settings' model and effort, which a launch with nothing named runs on: user_settings
+# <json>
 user_settings() {
   mkdir -p "$HOME/.claude"
   echo "$1" >"$HOME/.claude/settings.json"

@@ -89,7 +89,8 @@ wrapped() {
     "sudo $1" "env A=1 $1" "nohup $1")
 }
 
-# The hook refuses <command> in each of its wrapped forms: refuses_wrapped <reason> <allowed> <command>
+# The hook refuses <command> in each of its wrapped forms: refuses_wrapped <reason> <allowed>
+# <command>
 refuses_wrapped() {
   wrapped "$3"
   refuses "$1" "$2" "${FORMS[@]}"

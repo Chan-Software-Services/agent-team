@@ -64,7 +64,8 @@ blocked() {
   assert_equal "$stderr" "Blocked by scratch-only-edits: this role may write files only under $wt/.scratch (tried $2); the allowed way: write there with the Write tool, not a shell redirection or tee. $GO_BY_IT"$'\n'"$SHELL_CHECKS, targets; refused at targets:outside."
 }
 
-# linked <command> <paths> [cwd]: the hook refuses the command, naming the paths of its links outside.
+# linked <command> <paths> [cwd]: the hook refuses the command, naming the paths of its links
+# outside.
 linked() {
   shell -2 "$1" "${3:-$wt}"
   assert_equal "$output" ""

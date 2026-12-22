@@ -179,7 +179,8 @@ OPENS = {word: True for word in ("!", "if", "then", "else", "elif", "do", "while
 OPENS.update(function="name", coproc="coproc", time="time")
 # The compound commands that open a frame to the reserved word that ends them, each its frame's kind
 # and the state it starts with: for's and select's name comes first, and their frame is a "for"
-# until its do makes it a loop, or a { ... } body, which Bash takes in place of do ... done, ends it.
+# until its do makes it a loop, or a { ... } body, which Bash takes in place of do ... done, ends
+# it.
 COMPOUNDS = {"if": ("if", True), "while": ("loop", True), "until": ("loop", True), "for": ("for", "name")}
 COMPOUNDS["select"] = COMPOUNDS["for"]
 # The reserved words that end a compound command's frame, each with its frame's kind.

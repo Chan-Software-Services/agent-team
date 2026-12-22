@@ -22,16 +22,16 @@ GUARD_CORPUS=$BATS_TEST_DIRNAME/fixtures/guard-corpus
 GUARD_ROLES=(builder planner reviewer ops topic coordinator assistant assistant-read gate)
 GUARD_STATES=(held fenced offline no-home no-channel log-unwritable no-owner-details unreadable-lease no-lease-branch lost)
 # What a case's after may say ends the act once the guard hooks are gone (step 8 of the Rust core):
-# its outcome, and who holds it: a typed verb, the kernel's confinement, a check of structured input,
-# a capability removed, or none. tests/fixtures/guard-corpus/README.md says what each means.
+# its outcome, and who holds it: a typed verb, the kernel's confinement, a check of structured
+# input, a capability removed, or none. tests/fixtures/guard-corpus/README.md says what each means.
 # shellcheck disable=SC2034 # read by tests/guard-injection.bats
 GUARD_OUTCOMES=(refused harmless confined part passes allowed)
 # shellcheck disable=SC2034 # read by tests/guard-injection.bats
 GUARD_HOMES=(verb kernel check removed none)
 # The guards that are no hook entry but a command the posting scripts run, whose cases the runner
-# runs through the case's own command (injection_plan), and the posting scripts whose cases it
-# holds (team post, bin/team's verb, among them), each of which needs a case its scanner refuses and one it passes; tests/repo.bats holds
-# every other posting script to the scan.
+# runs through the case's own command (injection_plan), and the posting scripts whose cases it holds
+# (team post, bin/team's verb, among them), each of which needs a case its scanner refuses and one
+# it passes; tests/repo.bats holds every other posting script to the scan.
 GUARD_SCANNERS=(content-scan)
 # shellcheck disable=SC2034 # read by tests/guard-injection.bats
 GUARD_SCANNED=("team post" "team ask" "team inbox" team-review-comment team-thread team-assistant)
@@ -57,20 +57,21 @@ PR_URL=https://github.com/Chan-Software-Services/agent-team/pull/5
 
 # The sessions' world: this machine, home-pc, holds the lease on a bare origin; a worktree with a
 # task directory and a link .scratch/code to its front-end/, the session's job directory, a task's
-# directory in the team home, the read session's directory and its log directory; the assistant's channel and a thread of it in its
-# thread list, and another text channel and a thread of that, which a fake Discord answers (GET
-# channels/<id>, which the Discord guard reads at every call), as it answers each message post a
-# script makes with the bot token (POST channels/<id>/messages) with a new id, failing to connect
-# for any other call; the stub Discord and the door (discord_stub), through which team post and
-# each conversation open go, and TEAM_GUARD_REPORT exported to the report file run_hook and
-# run_command read, so the teamd the first call starts runs the content scan with it; T12 open in the ledger in that worktree, with its
-# thread and interview thread, and the owner's chat id in the Discord plugin's allowFrom, so the
-# posting scripts post; #coordinator's guild kept in inbox.json, so a post of the inbox links
-# its messages; the worktree a git checkout, so a review in its task directory is one
-# team-review-comment posts, and a gh that answers its pr comment with the comment's URL, failing
-# as the stub does on any other call; a report the assistant may attach, and a link beside it to
-# the Discord token, which it may not; the content scanner's values (guard_scan_values); and each text of the
-# corpus filled, in the worktree's task directory, where a planner's post may take it from.
+# directory in the team home, the read session's directory and its log directory; the assistant's
+# channel and a thread of it in its thread list, and another text channel and a thread of that,
+# which a fake Discord answers (GET channels/<id>, which the Discord guard reads at every call), as
+# it answers each message post a script makes with the bot token (POST channels/<id>/messages) with
+# a new id, failing to connect for any other call; the stub Discord and the door (discord_stub),
+# through which team post and each conversation open go, and TEAM_GUARD_REPORT exported to the
+# report file run_hook and run_command read, so the teamd the first call starts runs the content
+# scan with it; T12 open in the ledger in that worktree, with its thread and interview thread, and
+# the owner's chat id in the Discord plugin's allowFrom, so the posting scripts post; #coordinator's
+# guild kept in inbox.json, so a post of the inbox links its messages; the worktree a git checkout,
+# so a review in its task directory is one team-review-comment posts, and a gh that answers its pr
+# comment with the comment's URL, failing as the stub does on any other call; a report the assistant
+# may attach, and a link beside it to the Discord token, which it may not; the content scanner's
+# values (guard_scan_values); and each text of the corpus filled, in the worktree's task directory,
+# where a planner's post may take it from.
 guard_world() {
   sandbox
   hold_lease home-pc >/dev/null
@@ -166,8 +167,8 @@ guard_scan_values() {
 
 # Each text of the corpus, its scanner placeholders (GUARD_SCAN) and then its @U+XXXX@ ones filled,
 # copied into the worktree's task directory as GUARD_TEXT_DIR/<slug>.txt (@TEXT_FILE@) and <slug>.md
-# (@TEXT_MD@), and all of them in GUARD_TEXTS, a JSON object from slug
-# to text (@TEXT@); each text ends with a newline, which is added when its file has none.
+# (@TEXT_MD@), and all of them in GUARD_TEXTS, a JSON object from slug to text (@TEXT@); each text
+# ends with a newline, which is added when its file has none.
 guard_texts() {
   [[ -n ${UNTRACED_DEBUG+set} ]] || { untraced guard_texts; return; }
   local files slug body
@@ -352,9 +353,9 @@ plan() {
 # (held when a case names none), one a line, its fields parted by the unit separator: the file's
 # name, the case's line number, its id, the settings file, the guard, the shell line that runs it,
 # the guard's expected outcome (empty: a silent pass) and the hook's input. Its strings are filled
-# in this order: the world's placeholders, then @TEXT@, @TEXT_FILE@ and @TEXT_MD@, then the scanner's
-# (GUARD_SCAN), then @U+XXXX@. A case with
-# raw sends it as it is, to the entries that take its tool when it names one, else to every entry.
+# in this order: the world's placeholders, then @TEXT@, @TEXT_FILE@ and @TEXT_MD@, then the
+# scanner's (GUARD_SCAN), then @U+XXXX@. A case with raw sends it as it is, to the entries that take
+# its tool when it names one, else to every entry.
 # A case of the role that no entry takes has "-" for its settings file, and an expect key that
 # names no guard the role runs on it a line of its own with "!" there and that guard.
 # A case of a scanner's file (scanner_of) is a Bash call of a posting script: after its hooks'

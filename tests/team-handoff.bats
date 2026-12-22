@@ -1,9 +1,9 @@
 #!/usr/bin/env bats
 # team-handoff: the machine being left stows every open task through team-stow (its workers'
 # sessions stopped, its stacks taken down, or only stopped with --here, a checkpoint, its task
-# branches pushed, one stowed each), stops and removes the assistant, captures its Claude config, commits and pushes the team
-# home, disables its heartbeat, releases the lease and stops teamd; then --retire removes the
-# coordinator.
+# branches pushed, one stowed each), stops and removes the assistant, captures its Claude config,
+# commits and pushes the team home, disables its heartbeat, releases the lease and stops teamd; then
+# --retire removes the coordinator.
 # One git-pool project, home, on a bare origin; home-pc holds the lease on the team home's bare
 # origin with its heartbeat enabled, and T1 is open there with a live builder (stubbed claude);
 # with_stack gives home a stack block and T1 a running stack (stubbed docker).
@@ -202,8 +202,8 @@ rm 81f08540"
   assert_equal "$(stowed_events | wc -l)" 1
 }
 
-# Add a session named assistant, <id>, to the session list, in state <state> (done by default),
-# and with <listed> false listed only by agents --json --all: live_assistant <id> [<state> [<listed>]]
+# Add a session named assistant, <id>, to the session list, in state <state> (done by default), and
+# with <listed> false listed only by agents --json --all: live_assistant <id> [<state> [<listed>]]
 live_assistant() {
   jq --arg id "$1" --arg state "${2:-done}" --argjson listed "${3:-true}" \
     '. + [{id: $id, sessionId: "\($id)-1111", name: "assistant", status: "idle", state: $state, listed: $listed}]' \

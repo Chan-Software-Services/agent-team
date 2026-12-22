@@ -3,8 +3,8 @@
 # helpers/scratch-hook.bash's, hook_tmpdir and hook_job its shell's; a ~ is part of a command as an
 # agent types it
 #
-# hooks/scratch-only-edits: the planner's and reviewer's PreToolUse hook lets file edits, and
-# shell redirections and tee, write only inside the worktree's .scratch/ directory, and links (ln, link
+# hooks/scratch-only-edits: the planner's and reviewer's PreToolUse hook lets file edits, and shell
+# redirections and tee, write only inside the worktree's .scratch/ directory, and links (ln, link
 # and cp) point only to a path there.
 # This file holds the edit tools, the judge of a shell target, the commands planners and reviewers
 # write most often, the messages and the settings; the grammar the hook reads is in

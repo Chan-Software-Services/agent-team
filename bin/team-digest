@@ -81,7 +81,8 @@
 # "covered by the digest posted <at>" or "a later slot came due", and one line on stdout, "skipped
 # the <label> digest due <local date> <HH:MM> <zone>: <why>". The due slot posts as draft would show
 # it then, through team inbox --post --assistant (with --unblocks at the "before the night" slot),
-# which has teamd post it in #assistant and record the numbers shown: first a posting line {"slot", "state":
+# which has teamd post it in #assistant and record the numbers shown: first a posting line {"slot",
+# "state":
 # "posting", "machine", "at", "head", "late"}, then on success a posted line {"slot", "state":
 # "posted", "machine", "at", "messages", "late"}, each committed and pushed to the team home's
 # origin as it is written (a push that fails is one stderr line, "team-digest: the <slot> <state>
@@ -90,8 +91,9 @@
 # <zone>[, late]: <link>", each link as team inbox prints it. A slot is its UTC instant,
 # "2026-11-24T22:00:00Z"; machine is this machine's team name, null when it has none; at is now in
 # UTC; head is the post's first line. A refused post is one line, "team-digest: the <label> digest
-# due ... is not posted: <team inbox's reason>", exit 75 when team inbox's is (teamd or the door
-# not connected, Discord rate-limiting or failing with a 5xx), else 1, its posting line left. A run that finds a posting with no posted line after it reads #assistant's
+# due ... is not posted: <team inbox's reason>", exit 75 when team inbox's is (teamd or the door not
+# connected, Discord rate-limiting or failing with a 5xx), else 1, its posting line left. A run that
+# finds a posting with no posted line after it reads #assistant's
 # latest 50 messages (GET users/@me, then channels/<#assistant>/messages?limit=50): the bot's
 # message whose first line is the posting's head, with the bot's messages within 60 s after it, is
 # the post, recorded as posted, and pushed, with "found ... on Discord, posted by a run that stopped

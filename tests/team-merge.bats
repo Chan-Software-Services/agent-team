@@ -144,7 +144,8 @@ in_worktree() {
   mv "$TEAM_HOME/l" "$TEAM_HOME/ledger.jsonl"
 }
 
-# A ticket of T14 in phase <phase>, finished (a ticket-done of it logged) when asked: ticket <NN> <phase> [finished]
+# A ticket of T14 in phase <phase>, finished (a ticket-done of it logged) when asked: ticket <NN>
+# <phase> [finished]
 ticket() {
   printf '# %s\n\n**Blocked by:** None\n\n**Phase:** %s\n' "$1" "$2" >"$wt/.scratch/task/tickets/$1-part.md"
   [[ ${3:-} != finished ]] || event T14 ticket-done "{ticket: \"$1\", commits: [\"abc1234\"]}"
@@ -716,7 +717,8 @@ proj_moved() {
   checks '[{"name": "lint", "bucket": "pass", "state": "SUCCESS"},
     {"name": "agent-review", "bucket": "pass", "state": "SUCCESS"}]'
   refused "required check test is missing on the head"
-  # On a base with no queue, a head behind its base gets no catch-up step: that is the queue's alone.
+  # On a base with no queue, a head behind its base gets no catch-up step: that is the queue's
+  # alone.
   echo 3 >"$gh_dir/behind_by"
   refused "required check test is missing on the head"
   [[ $stderr != *team-catch-up* ]]
@@ -778,7 +780,8 @@ proj_moved() {
 @test "a head that moves between the reads is refused" {
   jq '.headRefOid = "b2c3d4e5f60718293a4b5c6d7e8f901234567890"' "$gh_dir/pr.json" >"$gh_dir/pr-again.json"
   refused "the head moved while it was read (a1b2c3d, then b2c3d4e); run team-merge again"
-  # With another PR of the task, the reason names this one, as team-merge T14 alone takes the latest.
+  # With another PR of the task, the reason names this one, as team-merge T14 alone takes the
+  # latest.
   local url=https://github.com/owner/proj/pull/5
   second_pr
   run_bin -1 --separate-stderr team-merge T14 --pr "$url"
@@ -1474,7 +1477,8 @@ rework_pr() {
 
 # The code checkout's base with tools/hook.sh hooked by the coordinator's settings and the shared
 # worker settings, pushed to origin's dev and followed by the code checkout, and PR #5's branch on
-# it with <change>, Bash run in the branch's clone, committed; after merging_the_code: hooking <change>
+# it with <change>, Bash run in the branch's clone, committed; after merging_the_code: hooking
+# <change>
 hooking() {
   local start=$BATS_TEST_TMPDIR/start
   mkdir -p "$start/tools" "$start/settings"
@@ -1851,8 +1855,8 @@ macos_on_head() {
   refused "checks failing on the head: rust-macos"
 }
 
-# merge_proof_pr [<covers>...]: PR #5 holds the proof docs/proofs/scan.md covering those paths, on proj's
-# origin, with the optimize path logged for T14.
+# merge_proof_pr [<covers>...]: PR #5 holds the proof docs/proofs/scan.md covering those paths, on
+# proj's origin, with the optimize path logged for T14.
 merge_proof_pr() {
   merge_proof docs/proofs/scan.md "$(proof_text T14 "$@")"
   as_optimize

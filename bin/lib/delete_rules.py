@@ -553,7 +553,8 @@ def _values(name, context, depth, at=None, placed=True):
             raise Unread
         return [base.path for base in bases_at(context, at)]
     values = _assigned(name, context)
-    # A variable no assignment of which surely holds where the command at runs may hold another value.
+    # A variable no assignment of which surely holds where the command at runs may hold another
+    # value.
     if values is None or depth >= MAX_DEPTH or (placed and at is not None and not _held(name, at, context)):
         raise Unread
     out = []
@@ -739,7 +740,8 @@ def _reached_from(target, written, command, bases, context, placed):
             # The file system's reading (cd -P, or -L falling back), whose PWD is where it led.
             physical = os.path.realpath(os.path.join(base.path, path))
             readings.setdefault(physical, []).append(physical)
-            # The logical one, from each path PWD may hold, .. taken off it before any link is followed.
+            # The logical one, from each path PWD may hold, .. taken off it before any link is
+            # followed.
             for logical in base.logicals():
                 joined = os.path.normpath(os.path.join(logical, path))
                 readings.setdefault(os.path.realpath(joined), []).append(joined)

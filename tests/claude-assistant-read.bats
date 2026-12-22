@@ -166,7 +166,8 @@ refused() {
 
 @test "--help prints the header: the three forms, who may run each, start's refusals in order, its files and the end's deletion" {
   run_bin -0 claude-assistant-read --help
-  assert_contains "$output" "Usage: claude-assistant-read start --request <link> --toolkit <kit> [--toolkit <kit>] --file <question>"
+  assert_contains "$output" "Usage: claude-assistant-read start --request <link> --toolkit <kit> [--toolkit <kit>]
+         --file <question>"
   assert_contains "$output" "assistant-read.settings.json"
   assert_contains "$output" "roles/assistant-read.md"
   assert_contains "$output" "assistant-read-requests"
@@ -648,7 +649,8 @@ claude-assistant-read: claude rm 4f2a9c1e failed; its transcript is kept"
 }
 
 # The load check's forms: start --load-check, as the coordinator or a session with no role, on
-# Daniel's message in #coordinator, with the prompt file's text as the whole prompt; end --load-check.
+# Daniel's message in #coordinator, with the prompt file's text as the whole prompt; end
+# --load-check.
 COORDINATOR=1562486564871995482
 
 # check_start [<run_bin option>...] -- <argument>...: claude-assistant-read start --load-check as
@@ -682,7 +684,8 @@ check_prompt() {
       "--permission-mode", "auto", "--name", "T0-assistant-read", $prompt]')"
   assert_equal "$(cat "$STUB_CALLS/claude.cwd")" "$check_dir"
   [[ -f $check_dir/docs/OPERATIONS.md && -d $check_dir/.scratch ]]
-  # Its hooks log to T0's directory, beside T0's ops launches, and its servers run as assistant-read.
+  # Its hooks log to T0's directory, beside T0's ops launches, and its servers run as
+  # assistant-read.
   assert_equal "$(jq -r '.hooks.PostToolUse[].hooks[].args[]' "$state/T0-assistant-read.settings.json" | grep -c "^$TEAM_HOME/tasks/T0$")" 1
   assert_equal "$(jq -c '[.mcpServers[].env.AGENT_TEAM_ROLE] | unique' "$state/T0-assistant-read.mcp.json")" '["assistant-read"]'
   # The request is recorded beside T0's ops launches, and the read's own files are left alone.

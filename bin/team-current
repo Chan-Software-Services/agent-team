@@ -158,7 +158,8 @@ own_list() {
   fi
 }
 
-# The team home, resolved, and the temp directories, each resolved (macOS's /var/folders is /private/var/folders), / never one.
+# The team home, resolved, and the temp directories, each resolved (macOS's /var/folders is
+# /private/var/folders), / never one.
 home=$(realpath -m -- "$TEAM_HOME")
 temp_roots=()
 for root in /tmp /var/tmp /var/folders /private/var/folders "$HOME/.claude/jobs" ${TMPDIR:+"$TMPDIR"}; do
@@ -281,7 +282,8 @@ parse_item() {
   short="- $head | $where"
 }
 
-# The line up to its where of the item line <line>, or the line itself without a where: short_of <line>
+# The line up to its where of the item line <line>, or the line itself without a where: short_of
+# <line>
 short_of() {
   local rest=$1 first
   [[ $rest == *' | '* ]] || {
@@ -328,7 +330,8 @@ item_problems() {
   done
 }
 
-# The reasons, one per line, on stdin, joined by "; " on one line, nothing when there are none: joined
+# The reasons, one per line, on stdin, joined by "; " on one line, nothing when there are none:
+# joined
 joined() {
   local -a reasons
   local IFS=$'\x1f' all

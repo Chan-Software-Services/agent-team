@@ -54,7 +54,8 @@ exit "$(cat "$BATS_TEST_TMPDIR/launch.status" 2>/dev/null || echo 0)"
 EOF
 }
 
-# session <id> <sessionId> <name> <state>: one listed session as claude agents --json --all lists it.
+# session <id> <sessionId> <name> <state>: one listed session as claude agents --json --all lists
+# it.
 session() {
   jq -cn --arg id "$1" --arg sid "$2" --arg name "$3" --arg state "$4" \
     '{id: $id, cwd: "/somewhere", kind: "background", startedAt: 1761100000000, sessionId: $sid, name: $name, state: $state}'

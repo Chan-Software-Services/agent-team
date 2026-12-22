@@ -106,9 +106,9 @@ crates/a/src/z.rs:3: reads dir/two.txt, $miss"
 
 # One copy of the checkout's tracked and new files, whose tests/run drops each path in turn.
 # Each row is the text of rust_paths to take out, what to put in its place, and the path named.
-# A path the check cannot see has no row: ledger.jq and stall-limits.json (a jq -L bin/lib read, hidden by the
-# directory's matched files), bin/team-level, content-scan, post-checks (run or read by teamd at run time) and
-# the sourced libraries (a source is no literal).
+# A path the check cannot see has no row: ledger.jq and stall-limits.json (a jq -L bin/lib read,
+# hidden by the directory's matched files), bin/team-level, content-scan, post-checks (run or read
+# by teamd at run time) and the sourced libraries (a source is no literal).
 @test "tests/rust-reads fails the checkout's tree naming each path it was written for, once the list lacks it" {
   local copy=$BATS_TEST_TMPDIR/checkout
   mkdir "$copy"

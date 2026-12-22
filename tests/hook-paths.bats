@@ -78,7 +78,8 @@ left_as() {
   git add bin/hooks/lease-fence
 }
 
-# What removed says of the old fence changed under <settings>, which run it no more: unshimmed <settings>
+# What removed says of the old fence changed under <settings>, which run it no more: unshimmed
+# <settings>
 unshimmed() {
   echo "bin/hooks/lease-fence would change, though hooks in $1 ran it and run it no more after the merge: leave it as it was, or $shim (exit 0 as that line where they drop the hook and gain none)"
 }

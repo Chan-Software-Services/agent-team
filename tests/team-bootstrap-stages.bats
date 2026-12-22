@@ -3,7 +3,8 @@
 # helpers/doctor.bash's
 #
 # team-bootstrap: a fresh machine set up stage by stage, on the machine tests/helpers/bootstrap.bash
-# builds. This file: the tools stage's gate config and Rust tools, and the teamd, projects, config and heartbeat stages.
+# builds. This file: the tools stage's gate config and Rust tools, and the teamd, projects, config
+# and heartbeat stages.
 
 load helpers/common
 load helpers/doctor

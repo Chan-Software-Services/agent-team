@@ -15,10 +15,10 @@ setup() {
   mkdir -p "$CHECK_LOG"
 }
 
-# make_files <dir>: in <dir>, one file of each shape, under tests/
-# and elsewhere: the ones a shell file is by its name (.sh, .bash, .bats) or by its first line (a sh or
-# bash shebang), a file of neither, a script of another language, a directory the rule leaves out
-# (tests/vendor, tests/fixtures), and shell files outside tests/.
+# make_files <dir>: in <dir>, one file of each shape, under tests/ and elsewhere: the ones a shell
+# file is by its name (.sh, .bash, .bats) or by its first line (a sh or bash shebang), a file of
+# neither, a script of another language, a directory the rule leaves out (tests/vendor,
+# tests/fixtures), and shell files outside tests/.
 make_files() {
   local dir=$1 path
   mkdir -p "$dir/tests/helpers" "$dir/tests/vendor/bats" "$dir/tests/fixtures/deep" "$dir/bin" \
@@ -48,9 +48,9 @@ make_tree() {
 # The tests' source files of make_tree, as the three readers must list them.
 TESTS_SOURCE=$'tests/a.bats\ntests/b.sh\ntests/helpers/c.bash\ntests/shebang-env-bash\ntests/shebang-sh'
 
-# checkout <dir>: <dir> a checkout of its own, committed on branch work and tagged base: this checkout's
-# bin/, tests/run, a stub of each of the pre-commit hook's checks that logs what it is given to
-# $CHECK_LOG/<check>.args, and make_files' files, which are not committed yet.
+# checkout <dir>: <dir> a checkout of its own, committed on branch work and tagged base: this
+# checkout's bin/, tests/run, a stub of each of the pre-commit hook's checks that logs what it is
+# given to $CHECK_LOG/<check>.args, and make_files' files, which are not committed yet.
 checkout() {
   local dir=$1 check
   mkdir -p "$dir/tests"
@@ -81,6 +81,7 @@ print("\n".join(path for path, _ in shell_files(sys.argv[2])))' "$REPO_ROOT/test
   # A commit of the whole tree stages every file; the hook's checks that take files, stubs, are
   # given the same list.
   checkout "$hook"
+  comment_check_stub
   git -C "${hook:?}" add -A
   git -C "${hook:?}" config core.hooksPath "$hook/bin/hooks/git"
   run -0 --separate-stderr git -C "${hook:?}" -c user.name=t -c user.email=t@example.test commit -qm 'chore: the tree'
@@ -97,7 +98,8 @@ print("\n".join(path for path, _ in shell_files(sys.argv[2])))' "$REPO_ROOT/test
   checkout "$copy"
   git -C "${copy:?}" add -A
   git -C "${copy:?}" -c user.name=t -c user.email=t@example.test commit -qm tree
-  # A changed .shellcheckrc names every script; the checkout's own bin/ and tests/ files are left out.
+  # A changed .shellcheckrc names every script; the checkout's own bin/ and tests/ files are left
+  # out.
   echo '# changed' >"$copy/.shellcheckrc"
   run -0 --separate-stderr "$copy/tests/run" shellcheck --changed base --list
   local listed=$output

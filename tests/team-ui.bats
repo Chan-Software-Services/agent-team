@@ -371,8 +371,8 @@ off"
   [[ -d $ui/capture-2 ]]
 }
 
-# Daniel's decision (D1 of T216's report, 2026-11-04): an interview's planner, with its task's walk on in
-# its own thread, takes a capture of the page Daniel is on, read-only; no other worker can.
+# Daniel's decision (D1 of T216's report, 2026-11-04): an interview's planner, with its task's walk
+# on in its own thread, takes a capture of the page Daniel is on, read-only; no other worker can.
 @test "a planner captures during its own task's interview walk" {
   interview_thread T7
   run_bin -0 team-ui T7 --walk start --in interview

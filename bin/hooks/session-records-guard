@@ -50,7 +50,8 @@
 #   <tool> of <path>: <name> holds every session's records, and a worker session reads none of it.
 #   <tool> rooted at <path> would search every session's records under <name>; give it a narrower
 #     path.
-# each with the path as the call gave it (a Glob's pattern, when the path is only its literal start).
+# each with the path as the call gave it (a Glob's pattern, when the path is only its literal
+# start).
 #
 # Of a session's own entries, <config>/projects/<project>/<sid>/subagents/ and what lies under it
 # are refused, to the file tools and to Bash: a subagent's .output in <temp> is a link to its
@@ -70,12 +71,12 @@
 # Of each command command_text.call_commands walks (past wrappers, into the strings a shell is
 # given, as bin/lib/command_text.py's header lists), these are judged as paths: the value of each
 # assignment before it; each word of each wrapper it ran behind; its name when the name holds a /;
-# each word after its name; of such a word of the form <name>=<value> or
-# --<option>=<value>, the value after its first = as well as the whole word; and the target of each
-# redirection the call makes, in either direction (command_text.redirection_targets). A word
-# holding a blank is no path, unless a place's root holds one or the path it names exists, so a
-# longer string that mentions a path (a commit message, a pattern, a heredoc's body no shell
-# reads) passes; a word that is exactly such a path is refused whatever the command does with it.
+# each word after its name; of such a word of the form <name>=<value> or --<option>=<value>, the
+# value after its first = as well as the whole word; and the target of each redirection the call
+# makes, in either direction (command_text.redirection_targets). A word holding a blank is no path,
+# unless a place's root holds one or the path it names exists, so a longer string that mentions a
+# path (a commit message, a pattern, a heredoc's body no shell reads) passes; a word that is exactly
+# such a path is refused whatever the command does with it.
 # A word becomes paths as bin/lib/delete_rules.py's header says an operand is resolved, by the same
 # code: a leading ~, $HOME, $CLAUDE_JOB_DIR, a variable the same command sets, a brace list, a
 # relative path against the cwd and each directory a cd or pushd of the call names, a .. and a

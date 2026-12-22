@@ -252,7 +252,8 @@ live_busy() {
   # One request, which httpd -v logs, so the saved log has a line.
   run_bin -0 --separate-stderr team-stack env --worktree "$STACK_WORKTREE"
   (eval "$output"; live_get "$TH_WEB_PORT" / >/dev/null)
-  # A gate run's stack past its expires, and a stack made by hand with no labels, both through the wrapper.
+  # A gate run's stack past its expires, and a stack made by hand with no labels, both through the
+  # wrapper.
   (cd "$STACK_WORKTREE" && COMPOSE_PROJECT_NAME=$gate TH_PORTS=auto TH_DIR=$STACK_WORKTREE TEAM_KIND=gate \
     TEAM_WORKTREE=$STACK_WORKTREE TEAM_EXPIRES=2026-01-01T00:00:00Z scripts/compose.sh up -d --wait) >/dev/null 2>&1
   (cd "$STACK_WORKTREE" && COMPOSE_PROJECT_NAME=$unowned TH_PORTS=auto TH_DIR=$STACK_WORKTREE \

@@ -7,12 +7,12 @@
 #   T14 agent-team feature building | T14-builder idle 302k on build-04 | tickets 3/7, graph stale |
 #    review 4 findings, sent back 5, 6 | PR #5 a1b2c3d 16 behind dev checks 2/2 agent-review missing
 # each live worker by its session's name (T<n>-<role>, or T<n>-builder-NN for a builder in ticket
-# NN's worktree) with its status, its state unless working or unknown, its context in thousands
-# and the brief its launch logged, less "brief-"; then "tickets <done>/<total>" ("tickets <done>
-# done" while the total is unknown or 0, nothing with neither), with ", graph fresh" or ", graph
-# stale" when the tickets have a graph, "review <count> <verdict>" with
-# ", sent back <findings>" when the latest review sent any back (nothing before the first review),
-# and in the PR part "<n> behind <base>" when the base has commits the head lacks.
+# NN's worktree) with its status, its state unless working or unknown, its context in thousands and
+# the brief its launch logged, less "brief-"; then "tickets <done>/<total>" ("tickets <done> done"
+# while the total is unknown or 0, nothing with neither), with ", graph fresh" or ", graph stale"
+# when the tickets have a graph, "review <count> <verdict>" with ", sent back <findings>" when the
+# latest review sent any back (nothing before the first review), and in the PR part "<n> behind
+# <base>" when the base has commits the head lacks.
 # With --json, the versioned state (schema team-state/1): task, title, project, path, phase,
 # worktrees (returned or not, ticket the number of a ticket worktree, else null), thread,
 # workers (every launch, with its session's name and its ticket, the number of a builder's in a
@@ -27,17 +27,17 @@
 # when it refuses them, and graph, the page team-tickets T<n> --graph wrote in the task directory of
 # the first ticket listed, as {html, png, fresh}, png null without tickets.png and fresh true only
 # while the page's digest is that of the --json list now, tickets.png exists and it is no older than
-# tickets.html, or null with no tickets, no tickets.html or a refused set), on
-# (each live worker's role, session and brief), and reviews (count, the task's review events, and
-# the latest one's verdict, head and sent_back, each null when there is none).
+# tickets.html, or null with no tickets, no tickets.html or a refused set), on (each live worker's
+# role, session and brief), and reviews (count, the task's review events, and the latest one's
+# verdict, head and sent_back, each null when there is none).
 # Recorded worktree paths under another machine's home (/home/<name>, /Users/<name>) show as the
 # same paths under this HOME.
 # Phase, from the ledger's lifecycle fold (bin/lib/ledger.jq, its table bin/lib/lifecycle.json),
 # first match wins: closed, held (a held standing), blocked (a blocked standing), each wherever it
 # was logged, a park standing until the fold ends it by its cause's rules (bin/lib/lifecycle.json's
-# causes; team-log's header says what each resumed ends),
-# else the work phase the task's events moved it to: planning, building, in-review, awaiting-merge,
-# merged-part or merged. An opened starts a small or bug task in building and any other in planning;
+# causes; team-log's header says what each resumed ends), else the work phase the task's events
+# moved it to: planning, building, in-review, awaiting-merge, merged-part or merged. An opened
+# starts a small or bug task in building and any other in planning;
 # a plan-approved moves planning to building, and a plan-approval-withdrawn building back to
 # planning; a builder's launch or a ticket-done moves planning, merged-part or merged to building,
 # except while the plan approval is withdrawn; a builder's done reporting review-ready or merged
@@ -52,8 +52,8 @@
 # With --project, the PR is the latest pr event in that registered project, by the event's project,
 # else by its URL's repo (either owner of a moved repo), and null when the project has none, so a
 # task with a PR in each of two repositories is read for one of them; nothing else changes.
-# pr is null without a pr event; otherwise it joins the latest pr event with GitHub (gh pr view,
-# gh pr checks, gh pr checks --required): number, repo and project (from the event's project in
+# pr is null without a pr event; otherwise it joins the latest pr event with GitHub (gh pr view, gh
+# pr checks, gh pr checks --required): number, repo and project (from the event's project in
 # projects.toml, else from the URL), state, base, branch (the PR's head branch), the live head, the
 # ledger head, head_moved, caught_up (true when the task's latest caught-up event of the PR's URL
 # made the live head from the ledger head, team-catch-up's clean merge of the base, else false; the
@@ -62,21 +62,20 @@
 # cancelled one as failing; a check no merge waits on, bin/lib/advisory-checks, is in none of the
 # three but in advisory, {name, bucket} each, a key only a head with one has), required
 # (server-required plus the project's required_checks) and required_missing, agent_review (the
-# agent-review check's state on the head, or missing),
-# review_app, review_check, review_check_run and review_check_by (the reviewer App's id and its
-# agent-review check run on the head, read from GitHub's check runs and commit status of the head
-# for a project whose agent-review the reviewer App posts (own_bar), else null: pr_part in
-# bin/lib/team.sh; the text then says "agent-review <success, failure or missing> (the reviewer
-# App's check)", or "agent-review foreign (<what it is>, not the reviewer App's check)", in place
-# of the agent_review state),
-# replaced (only when set: the branch the task's work moved to while this PR stays open, from the latest
-# branch-renamed whose replaces is this PR's URL, until the next pr event of its repository, the new
-# PR's report, ends it: replaced_by in bin/lib/ledger.jq; else absent),
-# merge_approved (a merge-approved event naming this PR's URL), behind_by (the commits of the base
-# the head lacks, from gh api's compare of the two for an open PR; null for a PR not open or when
-# the compare cannot be read, which fails nothing else), queue (the base's merge queue rule, null
-# with none), queued and merge_authority. When GitHub cannot be read, pr carries error instead of
-# GitHub's facts, the text says "GitHub unavailable", and the exit is still 0.
+# agent-review check's state on the head, or missing), review_app, review_check, review_check_run
+# and review_check_by (the reviewer App's id and its agent-review check run on the head, read from
+# GitHub's check runs and commit status of the head for a project whose agent-review the reviewer
+# App posts (own_bar), else null: pr_part in bin/lib/team.sh; the text then says "agent-review
+# <success, failure or missing> (the reviewer App's check)", or "agent-review foreign (<what it is>,
+# not the reviewer App's check)", in place of the agent_review state), replaced (only when set: the
+# branch the task's work moved to while this PR stays open, from the latest branch-renamed whose
+# replaces is this PR's URL, until the next pr event of its repository, the new PR's report, ends
+# it: replaced_by in bin/lib/ledger.jq; else absent), merge_approved (a merge-approved event naming
+# this PR's URL), behind_by (the commits of the base the head lacks, from gh api's compare of the
+# two for an open PR; null for a PR not open or when the compare cannot be read, which fails nothing
+# else), queue (the base's merge queue rule, null with none), queued and merge_authority. When
+# GitHub cannot be read, pr carries error instead of GitHub's facts, the text says "GitHub
+# unavailable", and the exit is still 0.
 # queued is the PR's place in the merge queue, read from the ledger, never GitHub: null unless the
 # task's latest queued, dequeued or merged of the PR is a queued with no other head logged since, by
 # a pr event of the PR or by any review of the task (queue_state in bin/lib/ledger.jq), else {since,
@@ -100,11 +99,12 @@
 # the first that holds of "default word covers it", "default word withdrawn" (the default withdrawn
 # for the task, its project or every project) and "default word does not cover it: <the first
 # reason>" (with " (and <n> more)" for more), before the walk and the parks.
-# waiting is the task's latest standing waiting (on, reason, since), or null. parks are the task's standing parks (held, blocked, waiting, paused) in the order logged,
-# each {id, kind, cause, on, reason, since, passed}: id <kind>-<n>, the park's ordinal among the
-# task's events of its kind; cause the line's own, else for an old line the one bin/lib/ledger.jq's
-# legacy_cause reads from its words; since its since, else its ts; passed, whether a launch since
-# went past its ask (team-worker --past-ask names it), a typed ask's wait. The text form ends with "parks:
+# waiting is the task's latest standing waiting (on, reason, since), or null. parks are the task's
+# standing parks (held, blocked, waiting, paused) in the order logged, each {id, kind, cause, on,
+# reason, since, passed}: id <kind>-<n>, the park's ordinal among the task's events of its kind;
+# cause the line's own, else for an old line the one bin/lib/ledger.jq's legacy_cause reads from its
+# words; since its since, else its ts; passed, whether a launch since went past its ask (team-worker
+# --past-ask names it), a typed ask's wait. The text form ends with "parks:
 # <id> <cause> since <since>: <reason>" for each, joined by "; ", " (passed by a launch)" after a
 # passed one, and has no parks part with none.
 # stowing is the task's stow under way, {since, cause} of its stowing (team-stow --begin, or a
@@ -117,9 +117,9 @@
 # closed; the text form says "walk on since <ts>" while it is on, then " in its interview thread"
 # for such a walk, before the parks, and nothing of it while it is off.
 # interview is the task's interview under way (team-thread T<n> --interview), {since, thread}, the
-# ts and thread of its latest interview-conversation, while the task is not closed and no planner's done
-# and no plan-approved is logged after it (a topic's, team-topic's, whatever is logged until its
-# close), whatever the phase, else null (qc_interview in bin/lib/ledger.jq, the rule the inbox
+# ts and thread of its latest interview-conversation, while the task is not closed and no planner's
+# done and no plan-approved is logged after it (a topic's, team-topic's, whatever is logged until
+# its close), whatever the phase, else null (qc_interview in bin/lib/ledger.jq, the rule the inbox
 # lists an interview by); the text form says nothing of it.
 # rehome_failures are the worktrees team-resume could not re-home and nothing has made since: the
 # latest rehome-failed of each project and ticket, as {project, branch, machine, reason, since},
@@ -127,13 +127,13 @@
 # rehomed or worktree-returned of that project and ticket; the text form says "not re-homed:
 # <project> on <machine>: <reason>" (<project>--NN for a ticket worktree), before the parks.
 # checks_wait is what the task's latest pass waits on, as checks_wait in bin/lib/ledger.jq reads it
-# (with reviews made in several projects, each project's latest pass has a wait, and it is the
-# first that is waiting or pending, else the first that ended blocked, infrastructure, else the
-# latest that passed, else the latest that failed)
-# from the ledger alone: null unless the latest review is a pass on a PR not merged, else {url,
-# reviewed, head, since, state, reruns}, state the outcome of the latest ci team-next T<n> --ci
-# logged of head (passed, failed, infrastructure, pending or conflict), or waiting with none; the text form
-# says "checks <state>" while one stands, after the PR part.
+# (with reviews made in several projects, each project's latest pass has a wait, and it is the first
+# that is waiting or pending, else the first that ended blocked, infrastructure, else the latest
+# that passed, else the latest that failed) from the ledger alone: null unless the latest review is
+# a pass on a PR not merged, else {url, reviewed, head, since, state, reruns}, state the outcome of
+# the latest ci team-next T<n> --ci logged of head (passed, failed, infrastructure, pending or
+# conflict), or waiting with none; the text form says "checks <state>" while one stands, after the
+# PR part.
 # Exit 1 for a task with no events, or when the live session list or the registry cannot be read.
 set -euo pipefail
 source "$(dirname "${BASH_SOURCE[0]}")/lib/team.sh" "$@"

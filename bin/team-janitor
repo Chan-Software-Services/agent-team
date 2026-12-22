@@ -210,14 +210,14 @@
 # be read, no profile directory is removed and the run exits 1, saying "team-janitor: could not
 # read this user's processes, so no Rust build output was trimmed: <why>"), or one a cargo holds,
 # which is one whose .cargo-lock, .cargo-build-lock or .cargo-artifact-lock a flock -n cannot take.
-# A removal takes those locks, renames the directory to <slot>/target/.team-janitor-trim.<pid>.<name>,
-# drops the locks, makes it writable (chmod -R) and removes it with rm -rf --one-file-system, so a
-# cargo that starts meanwhile finds no half-removed directory; each run but a dry run first removes
-# the .team-janitor-trim.* directories an earlier run left (real directories of this user's, never
-# links), counted in the record's trimmed_today. The trim is one line, the
-# newest picked directory's mtime in UTC as its "since" and the removed paths last (one a cargo
-# took the lock of meanwhile, or whose rename failed, is not named or counted, one renamed away
-# whose removal failed is, and with none renamed away there is no line):
+# A removal takes those locks, renames the directory to
+# <slot>/target/.team-janitor-trim.<pid>.<name>, drops the locks, makes it writable (chmod -R) and
+# removes it with rm -rf --one-file-system, so a cargo that starts meanwhile finds no half-removed
+# directory; each run but a dry run first removes the .team-janitor-trim.* directories an earlier
+# run left (real directories of this user's, never links), counted in the record's trimmed_today.
+# The trim is one line, the newest picked directory's mtime in UTC as its "since" and the removed
+# paths last (one a cargo took the lock of meanwhile, or whose rename failed, is not named or
+# counted, one renamed away whose removal failed is, and with none renamed away there is no line):
 #   trimmed Rust build output from 61.3 GiB to 30.2 GiB: 3 build directories unused since
 #     2026-12-15T01:12Z (/home/d/agent-team/.claude/worktrees/11/target/debug, ...)
 #

@@ -166,6 +166,14 @@ Whole files are one system's in `team-platform-linux`'s tests, `team-platform-ma
 A jq program that includes a module of `bin/lib` also includes, after it, every module that one includes, directly or not (`include "workers"; include "time"; include "ledger"; include "upcast";`), which `tests/repo.bats` holds.
 jq 1.8.2, Homebrew's on macOS, loads a module before the ones it includes unless the program loaded them first, and frees the definitions that only another module calls, so a call into one reads freed memory and may fail an assertion ("Unknown function type"); jq fixed it after 1.8.2 (jqlang/jq#3620), and a program's includes load last first.
 
+## Comment width
+
+A comment line in `bin/` or `tests/`, but their vendored and fixture directories, is at most 100 characters and is not cut short mid-sentence, the rule `comment-check width --help` states in full.
+CI's `rust` job holds it in a step of its own on every event, and the git `pre-commit` hook on what a commit stages, with the pinned `comment-check` alone.
+`comment-check width --fix <file>` rewraps a run of plain prose, and a finding says when a line must be rewrapped by hand; read its diff, since it squeezes a run of blanks, and a quoted string's or a column's blanks with it.
+In a shell file it also takes a line starting `#` inside a multi-line quoted string for a comment, so a test that expects such a line of a file builds the string with no source line starting `#`.
+On a conflict with `dev` in a rewrapped comment, keep your branch's side of the comment and rerun `comment-check width --fix <file>`.
+
 ## Path variables, kills, `!` and waits
 
 A test runs `git -C`, `--git-dir`, `--work-tree`, `rm -r` or a git line's `cd` on a variable path only as `${var:?}`, so an empty variable stops its line instead of reaching the code checkout or the team home, which `tests/guard-paths --check` holds through `tests/repo.bats`, and `tests/guard-paths` rewrites.
@@ -173,7 +181,7 @@ The check reads only what the test file's own shell expands, so a single-quoted 
 A test kills the pids of a process search (`ps -A`, `pgrep`, `pkill` and the rest) only when the search is bound by its owner (`-U` or `-u`) and by `$BATS_TEST_TMPDIR` or `$BATS_FILE_TMPDIR`, as a path its filter holds or the environment it reads (`own_pids` in `tests/helpers/common.bash`), which `tests/bound-kills` holds through `tests/repo.bats`: the sandbox stubs no `kill`, and a filter that matches every process sends TERM to the whole desktop session.
 A test's `!` command has its status read (an `if` or `while` condition, an `||` after it, `run !`, or the block's last command), since errexit never ends a shell on its failure and a bare `! cmd` mid-test cannot fail the test, which `tests/bare-negations` holds through `tests/repo.bats`; its header states the rule.
 A test's `while` or `until` loop that polls with `sleep` or `pause` has a deadline, a comparison of its own counter or of the clock, or `under_seconds`, which `tests/bounded-waits` holds through `tests/repo.bats`, `bash -c` strings and a stub's quoted heredoc included, so a wait that never ends fails instead of hanging until the test's time limit (and forever in a bats run by hand); its header states the rule.
-The git `pre-commit` hook (`bin/hooks/git/pre-commit`) runs these checks, `tests/guard-paths --check`, `tests/bound-kills`, `tests/bare-negations` and `tests/bounded-waits`, on the tests a commit stages, and `tests/test-executables --staged` on the index, so a finding of any refuses the commit before CI meets it.
+The git `pre-commit` hook (`bin/hooks/git/pre-commit`) runs six checks, so a finding of any refuses the commit before CI meets it: `tests/guard-paths --check`, `tests/bound-kills`, `tests/bare-negations` and `tests/bounded-waits` on the tests a commit stages, `tests/test-executables --staged` on the index, and `comment-check width --staged` (Comment width, below).
 It runs `team check` too, the check of `docs/rust-core.md`'s rules, when a commit stages that doc, `CONTEXT.md`, a file under `docs/adr/` or one under `crates/team-model/rules/`: it reads the working tree, not the staged bytes, and with no built, current `team` it says so on stderr and passes, leaving the doc to `tests/team-check.bats` in CI.
 No test file or helper runs a bare `wait`, which `tests/repo.bats` holds: bats runs a test's time limit countdown as a background job of the test's own shell, so a bare `wait` waits out the whole limit, and a test waits on the processes it started, by their pids.
 A bats test that sends a script INT does it through `signalled` (`tests/helpers/signals.bash`), which starts the script with the signal it sends at its default.

@@ -12,7 +12,8 @@
 # shellcheck shell=bash
 # shellcheck disable=SC2154 # bin and err, the doctor's
 
-# The status' line, in the words of bin/lib/disk.sh's status, from its JSON, the home directory as ~.
+# The status' line, in the words of bin/lib/disk.sh's status, from its JSON, the home directory as
+# ~.
 # shellcheck source=bin/lib/tmp.sh
 source "$TEAM_LIB/tmp.sh"
 # shellcheck source=bin/lib/disk.sh

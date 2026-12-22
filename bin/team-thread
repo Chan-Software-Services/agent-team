@@ -250,8 +250,8 @@ save_attachment() {
     elif [[ -z $kind ]]; then
       why="not saved: not a PNG, JPEG, GIF or WebP by its first bytes"
     else
-      # The last part of Discord's file name, its extension gone, in letters, digits, ".", "_" and "-",
-      # with no leading ".", "_" or "-", so it is no path and no hidden file.
+      # The last part of Discord's file name, its extension gone, in letters, digits, ".", "_" and
+      # "-", with no leading ".", "_" or "-", so it is no path and no hidden file.
       stem=$(jq -r '.filename | strings | sub("^.*[/\\\\]"; "") | sub("\\.[^.]*$"; "")
         | gsub("[^A-Za-z0-9._-]"; "_") | sub("^[._-]+"; "") | .[0:80]' <<<"$1")
       target=${stem:-image}.$kind
@@ -319,7 +319,8 @@ fence_does=$WAITS
 
 # Log the latest message found as a walk note while the task's walk is on in this thread, read from
 # the ledger now, since it may have started or stopped during the wait. Only its id and the time,
-# never its words. A failure is said and never costs Daniel's message: log_walk_note <task> <found file>
+# never its words. A failure is said and never costs Daniel's message: log_walk_note <task> <found
+# file>
 log_walk_note() {
   local walk id
   walk=$(task_event_array "$1" | ledger_jq 'qc_walk.thread // empty' -r) || walk=''
@@ -466,7 +467,8 @@ if [[ ${1:-} == archive ]]; then
 
   failed=0 would=0 keeps=0
   while IFS=$'\t' read -r id task what last name; do
-    # A field read from the list as "-" is empty: a topic has no task, and a thread with no message no last.
+    # A field read from the list as "-" is empty: a topic has no task, and a thread with no message
+    # no last.
     [[ $task != - ]] || task=''
     [[ $last != - ]] || last=''
     if why=$(thread_hold "$id" "$task" "$last"); then

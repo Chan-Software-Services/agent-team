@@ -1,14 +1,15 @@
 #!/usr/bin/env bash
-# Folds one ledger two ways and compares them: teamd ledger fold, the Rust fold, against the jq
-# fold of an oracle's ledger.jq, by default this checkout's bin/lib (a directory holding
-# ledger.jq, upcast.jq, ledger-contract.json, lifecycle.json and repo-moves.json). The jq side
-# reads the ledger's lines as teamd does, each JSON object with a string task, groups them by task
-# in the order of each task's first line, and runs lifecycle and plan_approval over each task's
-# canonical events, in version 2's names (wire_upcast), in ledger order. It compares the two task by task after jq -S, then teamd
-# ledger check-lifecycle (lifecycle_from as its own table gives it) with the oracle's
-# check_lifecycle, and then teamd ledger replay-check's lifecycle findings, line for line, with the
-# same check_lifecycle's total and bad. Run it with nothing set: the teamd it runs is that of the
-# checkout this script is in, built first when missing or stale (bin/lib/teamd.sh's teamd_path;
+# Folds one ledger two ways and compares them: teamd ledger fold, the Rust fold, against the jq fold
+# of an oracle's ledger.jq, by default this checkout's bin/lib (a directory holding ledger.jq,
+# upcast.jq, ledger-contract.json, lifecycle.json and repo-moves.json). The jq side reads the
+# ledger's lines as teamd does, each JSON object with a string task, groups them by task in the
+# order of each task's first line, and runs lifecycle and plan_approval over each task's canonical
+# events, in version 2's names (wire_upcast), in ledger order. It compares the two task by task
+# after jq -S, then teamd ledger check-lifecycle (lifecycle_from as its own table gives it) with the
+# oracle's check_lifecycle, and then teamd ledger replay-check's lifecycle findings, line for line,
+# with the same check_lifecycle's total and bad. Run it with nothing set: the teamd it runs is that
+# of the checkout this script is in, built first when missing or stale (bin/lib/teamd.sh's
+# teamd_path;
 # the suite and CI name a prebuilt one by TEAM_TEAMD, which no session assigns).
 #
 # It prints no event's content, only task ids, counts and paths into the state, so its output may

@@ -448,7 +448,8 @@ stage_home() {
   fi
 }
 
-# Whether Homebrew installed the formula or cask <name> (with --cask, only a cask): brew_has [--cask] <name>
+# Whether Homebrew installed the formula or cask <name> (with --cask, only a cask): brew_has
+# [--cask] <name>
 brew_has() {
   if [[ $1 == --cask ]]; then
     brew list --cask --versions "$2" >/dev/null 2>&1
@@ -760,7 +761,8 @@ stage_heartbeat() {
 stage_check() {
   local steps=() covered=() untrusted=() check verdict reason fix secrets fails warns passed others
   ((!changed)) || run_doctor
-  # step <check ERE> <verdicts> [<more>]: one of Daniel's steps per matching line, its fix and <more>.
+  # step <check ERE> <verdicts> [<more>]: one of Daniel's steps per matching line, its fix and
+  # <more>.
   # A missing docker is the packages stage's, and config's missing files are apply's.
   step() {
     while IFS=$'\t' read -r check verdict reason fix; do

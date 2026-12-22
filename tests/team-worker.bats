@@ -122,8 +122,8 @@ generated() {
   echo "$TEAM_HOME/tasks/T7/$1.$stem.json"
 }
 
-# ops_refused <message> <argument>...: the launcher run with those arguments exits 1 with
-# <message> and nothing else on stderr, starts no session, reads no session list but teamd's and logs nothing.
+# ops_refused <message> <argument>...: the launcher run with those arguments exits 1 with <message>
+# and nothing else on stderr, starts no session, reads no session list but teamd's and logs nothing.
 ops_refused() {
   run_bin team-worker "${@:2}"
   assert_equal "$status" 1
@@ -340,7 +340,8 @@ run_fake() {
 
 # codegraph_stub: a codegraph on PATH whose status answers for the directory it is given, indexed
 # when its .codegraph/codegraph.db is there, and whose init makes that file; with
-# $STUB_FIXTURES/init-fails, init leaves a part-built one and exits 3, with init-hangs it sleeps 30 s.
+# $STUB_FIXTURES/init-fails, init leaves a part-built one and exits 3, with init-hangs it sleeps 30
+# s.
 codegraph_stub() {
   stub_command codegraph
   stub_script codegraph <<'SH'
@@ -566,7 +567,8 @@ fetch_failed() {
   echo "^team-worker: could not fetch origin/main in $wt1's repository \\(${2:-[^[:cntrl:]]+}\\), so T7-$1 gets proj's instructions as origin/main last stood here\$"
 }
 
-# A launch's stderr <stderr> but the lines for the earlier sessions it leaves running: notes <stderr>
+# A launch's stderr <stderr> but the lines for the earlier sessions it leaves running: notes
+# <stderr>
 notes() {
   grep -v '^team-worker: left T7-' <<<"$1" || true
 }
@@ -1832,7 +1834,8 @@ logged_choices() {
   run_bin -0 team-worker T0 builder "$wt1" -- go
   assert_equal "$(bg_calls | tail -n 2 | jq -c '[.[-2], index("--model")]')" $'["T0-reviewer",null]\n["T0-builder",null]'
 
-  # The settings a role's launch is given (--settings) outrank the user settings, as for Claude Code.
+  # The settings a role's launch is given (--settings) outrank the user settings, as for Claude
+  # Code.
   fake_checkout
   jq '.env.ANTHROPIC_MODEL = "haiku"' "$code/settings/planner.json" >"$code/p.json"
   mv "$code/p.json" "$code/settings/planner.json"
@@ -2048,7 +2051,8 @@ confinement() {
 
 UNCONFINED='[null,null,null,null,null]'
 
-# The session directory of <task>'s launch with the generated files' <stem>: session_directory <task> <stem>
+# The session directory of <task>'s launch with the generated files' <stem>: session_directory
+# <task> <stem>
 session_directory() {
   echo "$HOME/.config/agent-team/confine/$1/$2"
 }
@@ -2687,7 +2691,8 @@ skills_only_kit() {
     'printf "%s\n" --- "name: reader" "\"h\\x6foks\": {}" --- "You read." >agents/reader.md'
     'printf "%s\n" --- "name: reader" "description: &a hooks" "*a : {}" --- "You read." >agents/reader.md'
     # So a frontmatter line that is not indented, blank or a comment opens with a listed key:
-    # any other key, a merge key, a frontmatter indented as a whole and one that never ends are refused.
+    # any other key, a merge key, a frontmatter indented as a whole and one that never ends are
+    # refused.
     'sed -i "2i allowed-tools: Bash" skills/look/SKILL.md'
     'sed -i "2i permissionMode: bypassPermissions" agents/reader.md'
     'sed -i "2i name : reader" agents/reader.md'
@@ -2799,7 +2804,8 @@ skills_only_kit() {
   run_bin -0 team-worker --help
   assert_contains "$output" "A builder's launch whose brief's template is builder-deliver, builder-round or builder-fix gets"
   assert_contains "$output" "A skills-only toolkit needs no line in its project's toolkits list, on any launch"
-  assert_contains "$output" "the list keeps MCP servers and production access per project, and a skills-only toolkit starts"
+  assert_contains "$output" "the list keeps MCP servers and
+production access per project, and a skills-only toolkit starts"
   assert_contains "$output" "Skills-only is read from the toolkit's own files at each launch"
   assert_contains "$output" "none a symbolic link"
   assert_contains "$output" "a comment or indented opens with name, description,"
@@ -3397,7 +3403,8 @@ Edit|Write|MultiEdit|NotebookEdit $REPO_ROOT/bin/hooks/scratch-only-edits"
   run_bin -0 team-log --check
 }
 
-# The ops log hook's matcher, read from <settings>, matches each <name>: matcher_matches <settings> <name>...
+# The ops log hook's matcher, read from <settings>, matches each <name>: matcher_matches <settings>
+# <name>...
 matcher_matches() {
   local matcher name
   matcher=$(jq -r '.hooks.PreToolUse[] | select(.hooks[0].command | endswith("/ops-log")) | .matcher' "$1")
@@ -3916,7 +3923,8 @@ LINES
   run_bin -0 --separate-stderr team-worker T9 builder "$wt2" -- go
   assert_equal "$(stops)" 7b7b7b7b
   assert_contains "$stderr" "team-worker: left T9-reviewer 7a7a7a7a: idle with no event of its own since its launch"
-  # A later reviewer launch in another worktree does not resume 7a7a7a7a's work; one in its own does.
+  # A later reviewer launch in another worktree does not resume 7a7a7a7a's work; one in its own
+  # does.
   echo '[{"id": "7a7a7a7a", "name": "T9-reviewer", "status": "idle"}]' >"$STUB_FIXTURES/agents.json"
   log_lines <<<"launch T9 reviewer 7c7c7c7c $wt2"
   run_bin -0 --separate-stderr team-worker T9 builder "$wt2" -- go

@@ -56,8 +56,8 @@ SYSTEMCTL_WRITES = frozenset((
 BUSES = frozenset(("busctl", "gdbus", "dbus-send"))
 SYSTEMD_BUS = "org.freedesktop.systemd1"
 
-# docker's global options before its command that take a value, long and short; the rest
-# (-D, --debug, --tls, --tlsverify) stand alone.
+# docker's global options before its command that take a value, long and short; the rest (-D,
+# --debug, --tls, --tlsverify) stand alone.
 DOCKER_VALUED = frozenset(("--host", "--context", "--config", "--log-level", "--tlscacert", "--tlscert", "--tlskey"))
 DOCKER_VALUED_SHORT = frozenset("Hcl")
 # docker compose's global options that take a value.

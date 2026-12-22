@@ -157,7 +157,8 @@ trust site"
   calls=$(install_calls)
   run_bin -1 team-bootstrap
   assert_equal "$(install_calls)" "$calls"
-  # Every stage is done, but for the preflight's OS line and the team home's fetch, which runs each time.
+  # Every stage is done, but for the preflight's OS line and the team home's fetch, which runs each
+  # time.
   assert_equal "$(grep -v '^check: ' <<<"$output" | grep -v ': done')" "preflight: macOS
 machine: running: git -C $TEAM_HOME fetch origin"
   assert_equal "$(stage_lines check | grep -c '^Daniel')" 7

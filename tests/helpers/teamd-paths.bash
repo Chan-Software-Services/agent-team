@@ -21,10 +21,10 @@ teamd_test_instance_path() {
 }
 
 # teamd_test_runtime_dir: the directory teamd serves its socket in, by the launcher's rule: under
-# XDG_RUNTIME_DIR when it is absolute on a Linux kernel (teamd reads it there alone, by the machine's
-# own kernel, whatever uname a test stubs), else under ~/.local/state/agent-team/run/. door-for-tests
-# names it to the door as TEAM_RUNTIME_DIR, as teamd service ensure does in the door's unit. A failure
-# when XDG_RUNTIME_DIR is not set.
+# XDG_RUNTIME_DIR when it is absolute on a Linux kernel (teamd reads it there alone, by the
+# machine's own kernel, whatever uname a test stubs), else under ~/.local/state/agent-team/run/.
+# door-for-tests names it to the door as TEAM_RUNTIME_DIR, as teamd service ensure does in the
+# door's unit. A failure when XDG_RUNTIME_DIR is not set.
 teamd_test_runtime_dir() {
   local runtime=${XDG_RUNTIME_DIR:-}
   if [[ -z $runtime ]]; then

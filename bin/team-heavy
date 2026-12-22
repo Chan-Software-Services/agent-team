@@ -4,7 +4,8 @@
 # in a process group (and on Linux a systemd scope) of its own, so its cost is measured and the
 # whole of it can be stopped.
 #
-# Usage: team-heavy run [--wait <minutes>] [--label <text>] [--kind <kind>] -- <command> [<argument>...]
+# Usage: team-heavy run [--wait <minutes>] [--label <text>] [--kind <kind>] -- <command>
+#          [<argument>...]
 #        team-heavy status
 #        team-heavy stop [--task T<n>]
 #
@@ -219,8 +220,8 @@ tree_use() {
     }'
 }
 
-# The footprint of the scope <unit>'s cgroup, its working set plus its swap (bin/lib/working-set.awk),
-# in bytes, 0 while it cannot be read.
+# The footprint of the scope <unit>'s cgroup, its working set plus its swap
+# (bin/lib/working-set.awk), in bytes, 0 while it cannot be read.
 scope_use() {
   local now key set swap
   now=$(printf 'scope\t%s\n' "$(systemctl --user show -P ControlGroup "$1" 2>/dev/null)" |
@@ -295,9 +296,9 @@ child='' prior_bg='' unit='' stopping=0
 # empty until it is made.
 ADMISSION='' ADMIT_ERRORS=''
 
-# The exit action, on every end of a run, success included: the admission released (a
-# heavy run's reserves only while its lock is held, so this keeps admitted.json from holding
-# finished runs; a release that fails is one line on stderr, the exit status the run's).
+# The exit action, on every end of a run, success included: the admission released (a heavy run's
+# reserves only while its lock is held, so this keeps admitted.json from holding finished runs; a
+# release that fails is one line on stderr, the exit status the run's).
 run_exit() {
   local out
   if [[ -n $ADMISSION ]] &&
@@ -397,7 +398,8 @@ cmd_run() {
         exit 75
       }
     fi
-    # The time is Daniel's zone (date under TZ: printf's %(...)T keeps the zone this shell started in).
+    # The time is Daniel's zone (date under TZ: printf's %(...)T keeps the zone this shell started
+    # in).
     printf '%s (pid %d%s) since %s\n' "$label" $$ "${task:+, $task}" "$(TZ=$(daniel_zone) date '+%F %T %z')" >"$LOCK"
     room_for "$kind" "$task" "$fd" && break
     flock -u "$fd"
@@ -489,7 +491,8 @@ cmd_run() {
   if ((stopping)); then
     echo "${0##*/}: the run was stopped, so it leaves no cost sample" >&2
   elif [[ -n $unit ]]; then
-    # The highest of the samples and the last, the scope's working set plus its swap as the command ended.
+    # The highest of the samples and the last, the scope's working set plus its swap as the command
+    # ended.
     peak=$({ cat "$tmp/peak" 2>/dev/null; awk -F '\t' '$1 == "scope" && $2 ~ /^[0-9]+$/ && $3 ~ /^[0-9]+$/ { printf "%.0f\n", $2 + $3 }' "$tmp/scope" 2>/dev/null; } |
       sort -n | tail -n 1)
     cpu=$(sed -n 's/^CPUUsageNSec=\([0-9][0-9]*\)$/\1/p' "$tmp/scope" 2>/dev/null || true)

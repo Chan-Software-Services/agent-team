@@ -512,7 +512,8 @@ TABLE
 
 @test "a reply that may mean otherwise is read by the rule alone: a number with a space after it starts a part, and a part with no text prints an empty line" {
   listed
-  # "approve 3 and 5" names 5 alone, with no text of its own, and not 3, since a part starts with its number.
+  # "approve 3 and 5" names 5 alone, with no text of its own, and not 3, since a part starts with
+  # its number.
   message "$COORDINATOR" 1564000000000000010 757 "approve 3 and 5"
   run_bin -1 --separate-stderr team answer --item 3 1564000000000000010
   assert_equal "$stderr" "Discord message 1564000000000000010 names no item 3 (it names 5); log it with team answer T7 sign-in 1564000000000000010 if it answers that ask"
@@ -672,8 +673,8 @@ LEDGER
 resumed"
 }
 
-# An ask of the team's own, which no task owns: team ask team <id> posts it in #coordinator and opens
-# it as an ask on the list, with no asked event.
+# An ask of the team's own, which no task owns: team ask team <id> posts it in #coordinator and
+# opens it as an ask on the list, with no asked event.
 team_asked() {
   scan_registry
   inbox_guild_kept

@@ -111,15 +111,16 @@
 # result as team-checks prints it, with where its whole log is kept, the lines that name a failure
 # and its last lines; the head read again after must not have moved.
 # Any failure is exit 1 with every reason, and gh pr merge is never called.
-# A task whose deliverable is pr-with-proof (the optimize path), or whose PR lists a docs/proofs/*.md
-# file, has each proof the PR adds, changes or renames judged by proof_check in bin/lib/team.sh, on
-# the PR's head fetched into the primary checkout: a proof missing, misshapen (team proof check's
-# problems), covering a path the head lacks, or with no audit, a stale one or one bound to another
-# blob, is refused with the problems as team-next names them, before any effect. A task whose PR
-# changes no proof, and whose deliverable is not pr-with-proof, runs no team proof check. The default word holds for such a PR
-# only when every audit holds: on a split or reversed audit it is refused with "ask Daniel for the
-# per-head word, showing the proof and the consultant's verdict side by side", and the per-head
-# word merges past it. A team proof check that cannot be asked (teamd not answering) is untold:
+# A task whose deliverable is pr-with-proof (the optimize path), or whose PR lists a
+# docs/proofs/*.md file, has each proof the PR adds, changes or renames judged by proof_check in
+# bin/lib/team.sh, on the PR's head fetched into the primary checkout: a proof missing, misshapen
+# (team proof check's problems), covering a path the head lacks, or with no audit, a stale one or
+# one bound to another blob, is refused with the problems as team-next names them, before any
+# effect. A task whose PR changes no proof, and whose deliverable is not pr-with-proof, runs no team
+# proof check. The default word holds for such a PR only when every audit holds: on a split or
+# reversed audit it is refused with "ask Daniel for the per-head word, showing the proof and the
+# consultant's verdict side by side", and the per-head word merges past it. A team proof check that
+# cannot be asked (teamd not answering) is untold:
 # exit 75 under --holds, 1 on a plain run.
 # On a base with a merge queue (base_rules' queue), run it with Bash run_in_background, since it
 # ends only when the queue does. The checks above are the same, a PR behind its base still no reason
@@ -128,34 +129,34 @@
 # has not worked out is no reason, since GitHub does not work it out again for a PR that stands in
 # the queue when its base moves: the queue is the proof there, a trial commit built only from a
 # clean merge and proved before agent-review goes on it (queue_commit_problems in bin/lib/team.sh),
-# unless its entry is UNMERGEABLE, which is refused naming the queue; a conflict GitHub did work
-# out is refused in the queue as out of it. A refusal there reaches the queue: a PR in
-# the queue is taken out of it (GraphQL's dequeuePullRequest; dequeue_pr in bin/lib/team.sh) and
-# dequeued logged with the reasons, since a trial commit that carries agent-review lands whatever
-# this run says, unless every reason is one that cannot be told now, which leaves it queued and says
-# so: GitHub unread, a conflict GitHub has not worked out yet for a PR in no queue or whose queue
-# entry could not be read, the plan's files unread, the head not fetched for the local checks or
-# for the hooks check, and local checks that could not run (team-checks exit 75), each
-# classed where it is made; every other reason is a refusal that stands, a Discord message that
-# cannot be read back and a head not fetched to check a word among them, which fails closed at the
-# cost of a second enqueue. A PR GitHub does not let out is said, nothing logged; and a queued that
-# stands for a PR read in no queue, or merged at another head than it names, is ended by a dequeued
-# of the head it names, since it left the queue while no team-merge waited. The task's lock,
+# unless its entry is UNMERGEABLE, which is refused naming the queue; a conflict GitHub did work out
+# is refused in the queue as out of it. A refusal there reaches the queue: a PR in the queue is
+# taken out of it (GraphQL's dequeuePullRequest; dequeue_pr in bin/lib/team.sh) and dequeued logged
+# with the reasons, since a trial commit that carries agent-review lands whatever this run says,
+# unless every reason is one that cannot be told now, which leaves it queued and says so: GitHub
+# unread, a conflict GitHub has not worked out yet for a PR in no queue or whose queue entry could
+# not be read, the plan's files unread, the head not fetched for the local checks or for the hooks
+# check, and local checks that could not run (team-checks exit 75), each classed where it is made;
+# every other reason is a refusal that stands, a Discord message that cannot be read back and a head
+# not fetched to check a word among them, which fails closed at the cost of a second enqueue. A PR
+# GitHub does not let out is said, nothing logged; and a queued that stands for a PR read in no
+# queue, or merged at another head than it names, is ended by a dequeued of the head it names, since
+# it left the queue while no team-merge waited. The task's lock,
 # ~/.local/state/agent-team/merge/T<n>.lock, whose file holds the pid of the run that took it, is
 # taken after the local checks, or, when a queued stands for the PR, as the run starts, since the
 # run waits on that PR from then on and team-sweep's queue-wait reads the lock (a run that finds it
 # held then tries again before the local checks); the local checks, team-merge's fetches of the PR's
 # branches (a --holds run's included) and the fetch that proves a trial commit under team-land
 # (queue_commit_problems in bin/lib/team.sh) are not given it, so no process one of them leaves
-# behind holds it. It is let go once merged or dequeued is logged, or as the run ends: while
-# another team-merge holds it, found before the local checks and again where it is taken, this one
-# prints "team-merge is already landing <url> (pid <n>)" and exits 0, changing nothing; and when the
-# task's events, read again under it, show a merged of the PR another run logged meanwhile, it says
-# so and exits 0, with no second merged, and a queued stands only when it is still the latest of
-# them. It logs queued (url, head, project) and runs team-land --task T<n> <url> <head>, never
-# gh pr merge, showing team-land's lines on stderr; team-land enqueues the PR, holds the word and
-# the checks again before each trial commit's agent-review (--holds below), posts it and waits, and
-# on its outcome:
+# behind holds it. It is let go once merged or dequeued is logged, or as the run ends: while another
+# team-merge holds it, found before the local checks and again where it is taken, this one prints
+# "team-merge is already landing <url> (pid <n>)" and exits 0, changing nothing; and when the task's
+# events, read again under it, show a merged of the PR another run logged meanwhile, it says so and
+# exits 0, with no second merged, and a queued stands only when it is still the latest of them. It
+# logs queued (url, head, project) and runs team-land --task T<n> <url> <head>, never gh pr merge,
+# showing team-land's lines on stderr; team-land enqueues the PR, holds the word and the checks
+# again before each trial commit's agent-review (--holds below), posts it and waits, and on its
+# outcome:
 #   merged    the PR's merge commit is the one team-land names, and everything below follows as
 #             after gh pr merge; when team-land's result carries failed, the checks of the PR's
 #             own trial commit failed and the queue merged it all the same (merged-over-failure),
@@ -213,21 +214,21 @@
 # carries no approval or Discord message, its by names the queued event it stood on, and nothing is
 # posted.
 # On a base with no queue: first, so no PR is merged that the ledger cannot learn of, exit 1 with
-# nothing merged on a fenced machine (fence_reason in bin/lib/team.sh) or when team status (bin/team)
-# gets no answer from teamd, each said with its reason; then gh pr merge <number> --repo <repo>
-# --<merge_method> --match-head-commit <head>, never --auto or --admin; the PR is read again and must be merged (if gh left it open with
-# auto-merge on, auto-merge is turned off and it is exit 1); then merged is appended with pr, merge,
-# head, by (naming the Discord message and its author, or "the plan the coordinator approved at
-# <ts>"), project, branch, message and channel (Daniel's message, left out on a plan
-# the coordinator approved), url (the PR's), approval (head for the per-head word, default for the
-# default one), local_checks (the commands that passed on head) when there were any, check_run (the
-# reviewer App's agent-review check run's id, on a project whose agent-review the reviewer App
-# posts (own_bar)), and phases_left, the phases of the task with a ticket not done, as team-tickets
-# T<n> --json read them just before gh pr merge ([] when every ticket is done, so the task reads
-# merged, else merged-part); a task with no tickets logs none, a small task (its opened event's
-# path) whose latest plan-approved names no spec.md, so no ticket plan, logs none whatever tickets its
-# builder wrote for itself, and a team-tickets that fails logs none and says so on stderr, the
-# merge going on. Prints {task, pr, merge, head, by}, then commits
+# nothing merged on a fenced machine (fence_reason in bin/lib/team.sh) or when team status
+# (bin/team) gets no answer from teamd, each said with its reason; then gh pr merge <number> --repo
+# <repo> --<merge_method> --match-head-commit <head>, never --auto or --admin; the PR is read again
+# and must be merged (if gh left it open with auto-merge on, auto-merge is turned off and it is exit
+# 1); then merged is appended with pr, merge, head, by (naming the Discord message and its author,
+# or "the plan the coordinator approved at <ts>"), project, branch, message and channel (Daniel's
+# message, left out on a plan the coordinator approved), url (the PR's), approval (head for the
+# per-head word, default for the default one), local_checks (the commands that passed on head) when
+# there were any, check_run (the reviewer App's agent-review check run's id, on a project whose
+# agent-review the reviewer App posts (own_bar)), and phases_left, the phases of the task with a
+# ticket not done, as team-tickets T<n> --json read them just before gh pr merge ([] when every
+# ticket is done, so the task reads merged, else merged-part); a task with no tickets logs none, a
+# small task (its opened event's path) whose latest plan-approved names no spec.md, so no ticket
+# plan, logs none whatever tickets its builder wrote for itself, and a team-tickets that fails logs
+# none and says so on stderr, the merge going on. Prints {task, pr, merge, head, by}, then commits
 # the ledger and pushes it to the team home's origin at once, before any later step (ledger_push in
 # bin/lib/team.sh, which says on stderr when it is not on origin yet, the exit staying 0). Then,
 # when the task's opened event names a story (team-open --story) and the PR is of the project it
@@ -236,10 +237,10 @@
 # style, #5 beside #-numbers, else 5), and a line on stderr names the file, which the next
 # checkpoint commits with the records; a story that reads so already is said and left. A story that
 # cannot be marked (no such file, no front matter, a pr: line that is no [...] list) is said on
-# stderr with why; the merge stands and the exit stays 0. Then, on the default word
-# only, team post (bin/team) posts one message to the task's thread and none to #coordinator (the posted
-# digest, bin/team-digest, lists the merge in #assistant): the task, the PR's URL, the approval it
-# merged on ("on the plan you approved," Daniel's message as a link, its guild the one
+# stderr with why; the merge stands and the exit stays 0. Then, on the default word only, team post
+# (bin/team) posts one message to the task's thread and none to #coordinator (the posted digest,
+# bin/team-digest, lists the merge in #assistant): the task, the PR's URL, the approval it merged on
+# ("on the plan you approved," Daniel's message as a link, its guild the one
 # ~/.local/state/agent-team/inbox.json keeps, else #coordinator's channel's, its channel the one the
 # message was read in, with none the message named and a line on stderr saying why; or "on the plan
 # the coordinator approved at <ts>"), the merge commit, and how to revert: the PR page's Revert
@@ -249,37 +250,38 @@
 # door-discord is down or Discord refuses it) is said on stderr with its full text, for the
 # coordinator to post with team post; the merge stands and the exit stays 0. A per-head merge posts
 # nothing.
-# Then, when the project's primary checkout is the code checkout, that checkout follows the base,
-# so merged code reaches the scripts, whatever other team-merge is landing. Every run holds
+# Then, when the project's primary checkout is the code checkout, that checkout follows the base, so
+# merged code reaches the scripts, whatever other team-merge is landing. Every run holds
 # ~/.local/state/agent-team/merge/code-follow.lock shared from its start, after the worker check,
 # copies the checkout's bin/ under it into a directory of its own (code_snapshot in
 # bin/lib/code-follow.sh) and starts again from the copy, so the run, team-land and every script
-# they start read the copy, however the checkout moves meanwhile; the copy goes as the run ends,
-# but by SIGKILL. It lets its hold go while team-land lands, and takes it back, with the same
-# wait, before it reads the PR again and logs, going on without it past the wait. The follow runs
-# under the lock exclusive (follow_code), taken with flock -w 300 once the run lets its own hold
-# go, as the run ends, whatever its project and however it ends (but by a signal, or as a --holds
-# run), when it merged the checkout's project or an earlier run left the follow due in
+# they start read the copy, however the checkout moves meanwhile; the copy goes as the run ends, but
+# by SIGKILL. It lets its hold go while team-land lands, and takes it back, with the same wait,
+# before it reads the PR again and logs, going on without it past the wait. The follow runs under
+# the lock exclusive (follow_code), taken with flock -w 300 once the run lets its own hold go, as
+# the run ends, whatever its project and however it ends (but by a signal, or as a --holds run),
+# when it merged the checkout's project or an earlier run left the follow due in
 # ~/.local/state/agent-team/merge/code-follow-due: so a run waits while another follows, a follow
 # waits for each run copying, checking, merging or logging but for none landing, and two runs that
-# end together follow one after the other, the second finding the checkout up to date. team-open
-# and team-resume follow the checkout under the same lock. A run whose wait at its start runs out,
-# or whose copy fails ("cannot copy the code checkout's bin/ to run from (<reason>); run team-merge
+# end together follow one after the other, the second finding the checkout up to date. team-open and
+# team-resume follow the checkout under the same lock. A run whose wait at its start runs out, or
+# whose copy fails ("cannot copy the code checkout's bin/ to run from (<reason>); run team-merge
 # <args> again"), is exit 75, changing nothing; one whose wait to follow runs out says "the code
 # checkout <path> follows the base when the next team-merge ends (another team-merge held <lock>
-# past a wait of 300 seconds)", leaving the follow due, the exit staying 0. On the base branch and clean (untracked files aside), it is fast-forwarded to origin's, said on
-# one line; on another branch or a detached HEAD, with local changes, ahead or diverged, with
-# untracked files in the way, or with origin out of reach, it is left as it is, with the reason and
-# the command to run, and the exit stays 0. Once fast-forwarded, when settings files' hooks differ
-# between the checkout's old and new head (bin/lib/hook-paths changed), it names the coordinator,
-# the assistant and the open tasks' workers that are not stopped and whose hooks are in those files,
-# each name once, since they keep the hooks they started with until relaunched
-# (hooks_changed_sessions in bin/lib/ledger.jq, over claude agents --json --all): the workers to
-# relaunch on a resume brief where they have work left, and the coordinator and the assistant to
-# tell Daniel of. It names none when no such session's hooks changed; a session list that cannot be
-# read is said, naming the settings files, the exit staying 0. Then it says what follow_code says of
-# the build and of teamd service ensure (bin/lib/code-follow.sh's header gives each line, those of
-# the once-only moves after the ensure among them), the exit staying 0 whatever fails there.
+# past a wait of 300 seconds)", leaving the follow due, the exit staying 0. On the base branch and
+# clean (untracked files aside), it is fast-forwarded to origin's, said on one line; on another
+# branch or a detached HEAD, with local changes, ahead or diverged, with untracked files in the way,
+# or with origin out of reach, it is left as it is, with the reason and the command to run, and the
+# exit stays 0. Once fast-forwarded, when settings files' hooks differ between the checkout's old
+# and new head (bin/lib/hook-paths changed), it names the coordinator, the assistant and the open
+# tasks' workers that are not stopped and whose hooks are in those files, each name once, since they
+# keep the hooks they started with until relaunched (hooks_changed_sessions in bin/lib/ledger.jq,
+# over claude agents --json --all): the workers to relaunch on a resume brief where they have work
+# left, and the coordinator and the assistant to tell Daniel of. It names none when no such
+# session's hooks changed; a session list that cannot be read is said, naming the settings files,
+# the exit staying 0. Then it says what follow_code says of the build and of teamd service ensure
+# (bin/lib/code-follow.sh's header gives each line, those of the once-only moves after the ensure
+# among them), the exit staying 0 whatever fails there.
 # It runs on the owner login throughout, every gh and git call and the scripts it runs, whatever
 # GitHub login its session names (use_owner_login in bin/lib/github-login.sh).
 # Refused, exit 1, before it reads or changes anything: a worker session (an AGENT_TEAM_ROLE but
@@ -383,14 +385,14 @@ follow_due_base() {
 # The code checkout follows the base, once, as the run that took the code checkout's lock ends
 # (never a --holds run): when this run merged the project whose primary checkout it is
 # (code_merged_base), or an earlier run left the follow to the next one to end (CODE_FOLLOW_DUE
-# names the base). It lets its shared hold go, a merge's base first written there, so no other run ends
-# between seeing nothing due and this one's hold going. It takes the lock exclusive, whatever other
-# run is landing, waiting for every run that holds it shared (copying, checking, merging or
-# logging; a landing holds none) to let its hold go, and fast-forwards the checkout to
-# origin's base when it is on the base and clean, otherwise leaving it as it is, saying why and how,
-# its binaries built and teamd's service ensured (follow_code), all under the lock, so two runs that
-# end together follow one after the other, the second finding it up to date. A wait that runs out
-# leaves the follow due to the run that held the lock. It never fails the run: code_follow
+# names the base). It lets its shared hold go, a merge's base first written there, so no other run
+# ends between seeing nothing due and this one's hold going. It takes the lock exclusive, whatever
+# other run is landing, waiting for every run that holds it shared (copying, checking, merging or
+# logging; a landing holds none) to let its hold go, and fast-forwards the checkout to origin's base
+# when it is on the base and clean, otherwise leaving it as it is, saying why and how, its binaries
+# built and teamd's service ensured (follow_code), all under the lock, so two runs that end together
+# follow one after the other, the second finding it up to date. A wait that runs out leaves the
+# follow due to the run that held the lock. It never fails the run: code_follow
 code_follow() {
   local due_base='' dir
   [[ ${TEAM_MERGE_CODE_PID:-} == "$$" && -z ${holds:-} && -z $code_followed ]] || return 0
@@ -522,11 +524,12 @@ method=$(team_project "$project" merge_method)
 # none is recorded); default_reasons, why the default word, the approved plan, does not;
 # merge_reasons, the checks every merge gets, whatever the word.
 head_reasons=() default_reasons=() merge_reasons=()
-# The reasons that cannot be told now, a set keyed by each such reason, which later puts it in
-# where it is made, never by reading its text: GitHub unread, a conflict GitHub has not worked out
-# for a PR in no queue or whose queue entry could not be read, the plan's files unread, a head that cannot be fetched for the local checks, and local checks
-# that could not start (team-checks exit 75). A run again may find each gone, so a refusal on these
-# alone leaves a queued PR in the queue; every other reason is a refusal that stands.
+# The reasons that cannot be told now, a set keyed by each such reason, which later puts it in where
+# it is made, never by reading its text: GitHub unread, a conflict GitHub has not worked out for a
+# PR in no queue or whose queue entry could not be read, the plan's files unread, a head that cannot
+# be fetched for the local checks, and local checks that could not start (team-checks exit 75). A
+# run again may find each gone, so a refusal on these alone leaves a queued PR in the queue; every
+# other reason is a refusal that stands.
 declare -A untold_reasons=()
 # One reason more of the list <name> that cannot be told now: later <name> <reason>
 later() {
@@ -564,8 +567,8 @@ add_reasons() {
 # the rest from one more view and the commit list.
 # queue is the base's merge queue rule, when it has one; entry the state of the PR's entry in it,
 # when it is in the queue, entry_read set once that was read, and pr_id the PR's GraphQL node id,
-# which takes it out of the queue; standing the task's queued event of the PR that no later dequeued or
-# merged of it ended; landed is set for a PR GitHub shows merged at the head that event names,
+# which takes it out of the queue; standing the task's queued event of the PR that no later dequeued
+# or merged of it ended; landed is set for a PR GitHub shows merged at the head that event names,
 # which the queue landed while no team-merge waited.
 head='' branch='' rules_read='' queue='' entry='' entry_read='' pr_id='' standing='' landed=''
 if jq -e 'has("error")' <<<"$facts" >/dev/null; then
@@ -581,9 +584,9 @@ else
   if [[ -z $landed ]]; then
     [[ $state == open ]] || merge_reasons+=("PR #$number is $state, not open")
     [[ $(jq -r .isDraft "$scratch/pr") != true ]] || merge_reasons+=("PR #$number is a draft")
-    # The first open box from the body's first "## Before the merge word" line to its end. No Markdown
-    # is read, so no heading, fence or HTML block ends that section, and the line opens it also where a
-    # fence quotes it.
+    # The first open box from the body's first "## Before the merge word" line to its end. No
+    # Markdown is read, so no heading, fence or HTML block ends that section, and the line opens it
+    # also where a fence quotes it.
     box=$(jq -r '[(.body // "") | split("\n")[] | rtrimstr("\r")]
       | (map(test("^## Before the merge word[ \t]*$")) | index(true)) as $i
       | select($i) | first(.[$i:][] | select(startswith("- [ ] ")))' "$scratch/pr") || jq_failed $?
@@ -749,13 +752,12 @@ if jq -e '.applies and .facts.unstood == null' <<<"$head_word" >/dev/null; then
     word_from head_reasons merge-approved merge "$message" "$pr_ts" "the $(jq -r .facts.logged.event <<<"$head_word") event of $url${approved:+ at ${approved:0:7}}"
   fi
 fi
-# Daniel's word on a head the PR has since moved past holds only through merges of the base, read
-# in the primary checkout once the PR's branch and the base are fetched from origin: merges that
-# are clean (clean_base_merges) with no review made in the PR's project logged after the word
-# that found something, merges
-# whose passing review was logged after the word, or a head team-catch-up made from such a head,
-# the latest review of the head it was made from (reviewed_head) a pass logged after the word and
-# git showing it adds only clean merges of the base to that head.
+# Daniel's word on a head the PR has since moved past holds only through merges of the base, read in
+# the primary checkout once the PR's branch and the base are fetched from origin: merges that are
+# clean (clean_base_merges) with no review made in the PR's project logged after the word that found
+# something, merges whose passing review was logged after the word, or a head team-catch-up made
+# from such a head, the latest review of the head it was made from (reviewed_head) a pass logged
+# after the word and git showing it adds only clean merges of the base to that head.
 if [[ -n $approved && -n $pr_ts && -n $head ]] &&
   ! ledger_jq 'same_head($a; $b)' -ne --arg a "$approved" --arg b "$head" >/dev/null; then
   if ! fetch_pr; then
@@ -1085,7 +1087,8 @@ if ((${#local_checks[@]})); then
   without_merge_lock "$(dirname "$TEAM_LIB")/team-checks" "$project" "$head" --from "$primary" --label "team-merge $task" >"$scratch/checks" || rc=$?
   if ((rc)); then
     why="the local checks did not pass on the head ${head:0:7} (team-checks exit $rc):"$'\n'"$({ grep -v "' passed on the head " "$scratch/checks" || true; } | sed 's/^/    /')"
-    # Exit 75: team-checks could not run them now (the heavy-run lock stayed held), and nothing failed.
+    # Exit 75: team-checks could not run them now (the heavy-run lock stayed held), and nothing
+    # failed.
     if ((rc == 75)); then later merge_reasons "$why"; else merge_reasons+=("$why"); fi
   fi
   if github "$scratch" again pr view "$number" --repo "$repo" --json headRefOid; then
@@ -1210,12 +1213,12 @@ if [[ -n $landing ]]; then
             + (if .class == "pr" then "" else " as \(.class)" end)
             + (if (.step // "") == "" then "" else " (\(.step))" end)
             + (if (.link // "") == "" then "" else ": \(.link)" end) end' <<<"$landed_as"
-        # A job not completed, with no rules failure, comes first, even beside a failure of the
-        # PR's own: the trial run was still going when the queue gave up, so it is run again, and
-        # a failure that holds shows when that run ends. Then a failure of the PR's own, even beside a rules failure: the queue
-        # cancels the rest of a trial commit it gives up, so a roll-up whose shards it cancelled
-        # reads as the rules' once no run is open, and a rules gap that is real shows alone on the
-        # round's head.
+        # A job not completed, with no rules failure, comes first, even beside a failure of the PR's
+        # own: the trial run was still going when the queue gave up, so it is run again, and a
+        # failure that holds shows when that run ends. Then a failure of the PR's own, even beside a
+        # rules failure: the queue cancels the rest of a trial commit it gives up, so a roll-up
+        # whose shards it cancelled reads as the rules' once no run is open, and a rules gap that is
+        # real shows alone on the round's head.
         if ledger_jq runner_backlog -e <<<"$landed_as" >/dev/null; then
           # Runners behind (team-land enqueued once more already when only infrastructure failed).
           echo "  $(ledger_jq 'runner_step($repo; $merge)' -r --arg repo "$repo" --arg merge "$(merge_target)" <<<"$landed_as")"
@@ -1286,7 +1289,8 @@ else
     die "PR #$number was merged at $(jq -r '.headRefOid[:7]' "$scratch/after"), not at the checked head ${head:0:7}; check it on GitHub"
 fi
 
-# Merged: the code checkout follows the base as this run ends, when it is the project's primary checkout.
+# Merged: the code checkout follows the base as this run ends, when it is the project's primary
+# checkout.
 if same_path "$(team_project "$project" path)" "$code"; then code_merged_base=$base; fi
 team_exit_trap 'status=$?; ((status == 0)) || echo "team-merge: PR #$number is merged (merge $merge), but its merged event was not logged" >&2; code_follow_at_exit "$status"'
 ledger_append "$(jq -cn --arg task "$task" --argjson pr "$number" --arg merge "$merge" --arg head "$head" \

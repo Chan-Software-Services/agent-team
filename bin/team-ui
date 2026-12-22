@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
-# Keep what Daniel pointed at for a UI fix in the task's directory, tasks/T<n>/ui/, where
-# team-brief names it in the planner's, builders' and reviewers' briefs. A capture stays on this
-# machine, but for an image a walk's planner posts under team post's guards: the team home's git
-# ignores tasks/*/ui/, so no checkpoint or handoff carries it, and team-close removes it with the task.
+# Keep what Daniel pointed at for a UI fix in the task's directory, tasks/T<n>/ui/, where team-brief
+# names it in the planner's, builders' and reviewers' briefs. A capture stays on this machine, but
+# for an image a walk's planner posts under team post's guards: the team home's git ignores
+# tasks/*/ui/, so no checkpoint or handoff carries it, and team-close removes it with the task.
 #
 # Usage: team-ui T<n> [--capture [--note-file <file>]] [--attach <file>]...
 #        team-ui T<n> --walk start [--in interview [--reseeded <message id>]] | --walk stop |
@@ -36,16 +36,16 @@
 # note, which the coordinator takes a capture with; outside one, it captures only when Daniel asks.
 # Each change is a walk event in the ledger, which a restarted or compacted coordinator reads, and
 # team-state shows a walk that is on; a walk left on ends when its task closes, and teamd's inbox
-# lists the walk while it is on. start prints
-# "walk on for T<n>" and stop "walk off for T<n>"; a start while on, or a stop while off, logs
-# nothing and says "walk already on for T<n> since <ts>" or "walk already off for T<n>"; status
-# logs nothing and prints "walk on for T<n> since <ts>" or "walk off for T<n>".
+# lists the walk while it is on. start prints "walk on for T<n>" and stop "walk off for T<n>"; a
+# start while on, or a stop while off, logs nothing and says "walk already on for T<n> since <ts>"
+# or "walk already off for T<n>"; status logs nothing and prints "walk on for T<n> since <ts>" or
+# "walk off for T<n>".
 # A walk counts for its stack and its task's place in the stow order for 4 hours after the latest of
-# its start and its walk-message events (walk_holds in bin/lib/ledger.jq). A --capture --note-file in a
-# walk of the task's own thread logs one, before the capture and whether or not it succeeds, with
-# the message id when the file is named .note-<message id>, never the words; team-thread wait logs
-# those of an interview walk. A message reaching neither does not reset the clock: the walk lapses,
-# and team-sweep's walk-stale finding names it for the coordinator to ask about.
+# its start and its walk-message events (walk_holds in bin/lib/ledger.jq). A --capture --note-file
+# in a walk of the task's own thread logs one, before the capture and whether or not it succeeds,
+# with the message id when the file is named .note-<message id>, never the words; team-thread wait
+# logs those of an interview walk. A message reaching neither does not reset the clock: the walk
+# lapses, and team-sweep's walk-stale finding names it for the coordinator to ask about.
 #   --in interview  Only with --walk start: the walk runs in the task's interview thread, and its
 #              planner follows it there, which the walk event's thread records, and each line
 #              above about the walk says with " in its interview thread" at its end. Only one such
@@ -61,8 +61,9 @@
 #              walk event's reseeded and reseeded_port record them, the walk's lines above say so,
 #              and team post then lets that walk's captures leave from that one port, until the walk
 #              stops; a later start needs a new word.
-# Refused, exit 1: a worker session, any task and any form (worker_refusal in bin/lib/team.sh), since
-# an image can leave the machine in a worker's team post, and the Agent Chrome may show real data;
+# Refused, exit 1: a worker session, any task and any form (worker_refusal in bin/lib/team.sh),
+# since an image can leave the machine in a worker's team post, and the Agent Chrome may show real
+# data;
 # the one exception is --capture, with or without --note-file, by a planner of the task while its
 # walk is on in its interview thread, by Daniel's decision (D1 of T216's report, 2026-11-04;
 # capture_refusal in bin/lib/team.sh), so that planner reads the page Daniel drives, and never
@@ -72,16 +73,18 @@
 # ui-capture's own line; of --walk start, a walk on in the task's other thread, which a stop must
 # end first, and with --in interview, a task with no interview thread, or another task's interview
 # walk that is on, which the refusal names; with --reseeded, a message that cannot be read, or that
-# is not Daniel's, old, or silent on seeding or on its one port, and a walk on with no word or another, which a stop must
-# end first, since a start that changed nothing must not read as cleared. Exit 2 a malformed command line, --walk with no word, another word, a second --walk, or
-# with --capture, --note-file or --attach among them, --in with any word but interview, or without
-# --walk start, and --reseeded with no message id, or without --walk start --in interview.
+# is not Daniel's, old, or silent on seeding or on its one port, and a walk on with no word or
+# another, which a stop must end first, since a start that changed nothing must not read as cleared.
+# Exit 2 a malformed command line, --walk with no word, another word, a second --walk, or with
+# --capture, --note-file or --attach among them, --in with any word but interview, or without --walk
+# start, and --reseeded with no message id, or without --walk start --in interview.
 set -euo pipefail
 source "$(dirname "${BASH_SOURCE[0]}")/lib/team.sh" "$@"
 
 usage="usage: team-ui T<n> [--capture [--note-file <file>]] [--attach <file>]... | team-ui T<n> --walk start [--in interview [--reseeded <message id>]] | --walk stop | --walk status"
 task='' capture=0 note='' note_file='' noted=0 attachments=() walk='' in='' reseeded=''
-# How long Daniel's word that the primary stack was just reseeded holds for a walk's start, in seconds.
+# How long Daniel's word that the primary stack was just reseeded holds for a walk's start, in
+# seconds.
 RESEEDED_SECONDS=3600
 while (($#)); do
   case $1 in

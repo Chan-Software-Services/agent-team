@@ -470,6 +470,10 @@ jobs:
   # reaches a Rust path since the base, the one the data job reads its range from, and otherwise
   # passes at once, so the required check reports on every PR and a new advisory fails only a PR
   # that touches Rust; by hand it checks the whole workspace.
+  # Apart from those checks, and ahead of the ones that need the sandbox below, comment-check width
+  # holds the comment lines of bin/ and tests/ to the width. That step runs always, on every event
+  # and whatever a change reaches, since a comment line there is no Rust path: on the whole tree,
+  # and, where the base is named, on the [width] table's walk against it too.
   # Before a check that runs, it installs bubblewrap from Ubuntu's archive (tests/ci-apt-update
   # refreshes apt's lists from only the files that name that archive) and lets unprivileged
   # user namespaces start, which the link fetcher's sandbox needs and its tests require here.
@@ -542,6 +546,8 @@ jobs:
         run: |
           echo "RUST_BASE=${BASE_SHA:-$QUEUE_BASE_SHA}" >>"$GITHUB_ENV"
           [[ -n ${BASE_SHA:-$QUEUE_BASE_SHA} ]]
+      - name: Hold the comment lines of bin/ and tests/ to the width
+        run: comment-check width ${RUST_BASE:+--base "$RUST_BASE"}
       # The sandbox a link is fetched in, whose tests fail under CI when it does not start. The
       # runner's Ubuntu keeps a program AppArmor does not name from starting a user namespace.
       - name: Install bubblewrap and let unprivileged namespaces start
