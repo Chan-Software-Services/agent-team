@@ -819,7 +819,8 @@ TOML
   run_bin -0 team-current add next - the T4 summary --where 1563000000000000045 --review
   run_bin -0 team-current add next T4 open the Node pin task --where tasks/queued/node-pin.md --review
   run_bin -0 team-snapshot
-  # teamd's inbox holds no owe, so the snapshot shows no Owed you line, and the list's items as they are.
+  # teamd's inbox holds no owe, so the snapshot shows no Owed you line, and the list's items as they
+  # are.
   assert_contains "$output" "Waiting on Daniel: nothing
 Current items (2):
   - next - the T4 summary | 1563000000000000045$TAIL

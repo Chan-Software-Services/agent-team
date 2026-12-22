@@ -43,7 +43,8 @@ def task_branch_task:
 # worktree on a task's branch, or a ticket branch of it, whose task has no closed event and no
 # open worktree of that project and ticket (null for a task's branch), as half open, by task
 # number, then project. The program reads the ledger as bin/lib/reading.sh does (READING_HELD):
-#   include "ledger"; include "capacity"; include "stack"; ledger_events as $events | ($events | by_task) as $tasks
+#   include "ledger"; include "capacity"; include "stack";
+#   ledger_events as $events | ($events | by_task) as $tasks
 #   | held_worktrees($tasks; [open_worktrees($events | open_task_events | .[]; $home)]; $worktrees)
 def held_worktrees($tasks; $open; $worktrees):
   [$open[] | {task, project, worktree, ticket}] as $open
@@ -112,17 +113,16 @@ def reading_stacks_cpu($in):
   [$in.stacks.projects // [] | .[] | select(.class == "team" or .class == "gate") | .cpu_percent // 0] | add // 0 | . / 100;
 
 # A reading of the machine's load, from $in: {at (UTC, YYYY-MM-DDTHH:MM:SSZ), os, total and
-# available (memory, in bytes), cpus, procs ([{pid, ppid, kib (its memory in KiB: its
-# proportional set size on Linux where readable, else its resident set size), seconds (cumulative
-# CPU), cwd ("" when unreadable), cgroup ("" when unread), swap (its proportional swap in KiB,
-# absent as 0)}]), paths (the team paths), stacks
-# (team-stack ls --json's object, or null when Docker did not answer), previous (null, or
-# {seconds: the time since the previous snapshot, procs: {"<pid>": its CPU seconds then}})}. The
-# team's processes are those whose directory is a team path or below one, and every descendant
-# of one; the team's part adds the team and gate stacks' memory and CPU, which the others' part,
-# holding the containers' processes, is less of. memory.team is the team's RAM (the processes' kib
-# and the stacks'), so others is unchanged by swap, and memory.team_swap is the team's processes'
-# swap in bytes (a stored reading without it reads as 0).
+# available (memory, in bytes), cpus, procs ([{pid, ppid, kib (its memory in KiB: its proportional
+# set size on Linux where readable, else its resident set size), seconds (cumulative CPU), cwd (""
+# when unreadable), cgroup ("" when unread), swap (its proportional swap in KiB, absent as 0)}]),
+# paths (the team paths), stacks (team-stack ls --json's object, or null when Docker did not
+# answer), previous (null, or {seconds: the time since the previous snapshot, procs: {"<pid>": its
+# CPU seconds then}})}. The team's processes are those whose directory is a team path or below one,
+# and every descendant of one; the team's part adds the team and gate stacks' memory and CPU, which
+# the others' part, holding the containers' processes, is less of. memory.team is the team's RAM
+# (the processes' kib and the stacks'), so others is unchanged by swap, and memory.team_swap is the
+# team's processes' swap in bytes (a stored reading without it reads as 0).
 def machine_reading($in):
   reading_procs($in; $in.paths) as $procs
   | [$in.stacks.projects // [] | .[] | select(.class == "team" or .class == "gate")] as $stacks
@@ -197,29 +197,28 @@ def capacity_units($in):
 # A reading of the machine's load with the team's use per task, from $in: machine_reading's input
 # and held (the worktrees held, [{task, project, worktree}], each path resolved), sessions (as
 # team_sessions reads them), units ({"<unit>": {WorkingSet, Swap, CPUUsageNSec}, each a number or
-# null: its cgroup's working set and swap, bin/lib/working-set.awk's, and its CPU}, or null when the user manager
-# did not answer or off Linux), gate_units (the
-# gate's daemon units), gate_root (~/.no-mistakes), heavy (the pid of the team-heavy that holds the
-# heavy-run lock, or null) and prior (the newest stored reading, or null).
+# null: its cgroup's working set and swap, bin/lib/working-set.awk's, and its CPU}, or null when the
+# user manager did not answer or off Linux), gate_units (the gate's daemon units), gate_root
+# (~/.no-mistakes), heavy (the pid of the team-heavy that holds the heavy-run lock, or null) and
+# prior (the newest stored reading, or null).
 # The team's CPU (cpu.team) is its slice's: the rise of agent-team.slice's CPUUsageNSec since
 # prior's team_cpu_nsec (the whole counter when it fell), plus the team processes outside the slice
 # since the snapshot, over the seconds, plus the stacks'; the others' (cpu.others) then leaves out
 # every process in the slice. With no snapshot, no counter now or in prior, it is machine_reading's.
 # Each process is a task's when its directory is that task's held worktree or below it, or it
-# descends from one that is, the nearest one deciding; on Linux one in a task's slice is counted
-# by the slice's working set plus swap and CPUUsageNSec instead. A session's use is its scope's on Linux
-# (session_scope's, when it has one),
-# else its process tree's (the session and its descendants, but a heavy run's team-heavy and what
-# it runs, whose cost is heavy:<kind>'s). The running heavy run's use is its scope's
-# (agent-team-heavy-<pid>.scope) on Linux, else the tree of its team-heavy. The gate runs a
-# pipeline while a process works in one of its worktrees (gate_root/worktrees/...); its use is its
-# daemon unit's on Linux, else the tree of the processes in gate_root. A unit's use is its working
-# set plus its swap (its footprint, unit_footprint); one whose working set is null counts as off
-# Linux, by its processes' memory plus their swap (proc_kib). Each task's and session's item carries swap
-# (bytes: its unit's swap, a task's plus its processes' outside the slice, else its processes'
-# swap), memory including it. A
-# gate stack is in use (in_use) while a process works in its worktree, the gate run's (with no
-# worktree label, while the gate runs a pipeline); a team stack's in_use is null.
+# descends from one that is, the nearest one deciding; on Linux one in a task's slice is counted by
+# the slice's working set plus swap and CPUUsageNSec instead. A session's use is its scope's on
+# Linux (session_scope's, when it has one), else its process tree's (the session and its
+# descendants, but a heavy run's team-heavy and what it runs, whose cost is heavy:<kind>'s). The
+# running heavy run's use is its scope's (agent-team-heavy-<pid>.scope) on Linux, else the tree of
+# its team-heavy. The gate runs a pipeline while a process works in one of its worktrees
+# (gate_root/worktrees/...); its use is its daemon unit's on Linux, else the tree of the processes
+# in gate_root. A unit's use is its working set plus its swap (its footprint, unit_footprint); one
+# whose working set is null counts as off Linux, by its processes' memory plus their swap
+# (proc_kib). Each task's and session's item carries swap (bytes: its unit's swap, a task's plus its
+# processes' outside the slice, else its processes' swap), memory including it. A gate stack is in
+# use (in_use) while a process works in its worktree, the gate run's (with no worktree label, while
+# the gate runs a pipeline); a team stack's in_use is null.
 def capacity_reading($in):
   def gib_bytes: . * 1024;
   def under($path): . as $cwd | $cwd != "" and ($cwd == $path or ($cwd | startswith($path + "/")));
@@ -319,18 +318,17 @@ def capacity_reading($in):
 # ended, from the kept state <live> (null with none) and the new reading <r> (capacity_reading's),
 # as {live, costs}. Kept: each live session by id ({kind: "session:<role>", task, first, last,
 # peak, cpu_seconds, measure}), each running stack of a registered project by name ({kind:
-# "stack:<project>", first, last, peak, cpu_seconds, its CPU summed over the readings that saw it
-# 15 minutes apart at most}), the gate while it runs a pipeline ({first, last, peak, cpu_first,
+# "stack:<project>", first, last, peak, cpu_seconds, its CPU summed over the readings that saw it 15
+# minutes apart at most}), the gate while it runs a pipeline ({first, last, peak, cpu_first,
 # cpu_seconds, measure}) and each project's stack limits as last seen running (limits). A peak is
 # the highest use the readings saw, a session's and the gate's in the footprint, the working set
 # plus the swap (measure: "footprint"; one kept with measure "working_set", from before swap was
-# counted, keeps its peak, which this reading's footprint raises, and one kept with no measure,
-# from before the working set, starts again at this reading's use). A session
-# the session list no longer has, a stack Docker no longer runs and a gate no longer running a
-# pipeline end, each one cost line {at, kind, peak_bytes, cpu_seconds, seconds, measure},
-# seconds from the first reading that saw it to the last, measure "docker" for a stack (docker
-# stats' use) and "footprint" for the rest; what a reading could not read (the session list,
-# Docker) ends nothing.
+# counted, keeps its peak, which this reading's footprint raises, and one kept with no measure, from
+# before the working set, starts again at this reading's use). A session the session list no longer
+# has, a stack Docker no longer runs and a gate no longer running a pipeline end, each one cost line
+# {at, kind, peak_bytes, cpu_seconds, seconds, measure}, seconds from the first reading that saw it
+# to the last, measure "docker" for a stack (docker stats' use) and "footprint" for the rest; what a
+# reading could not read (the session list, Docker) ends nothing.
 def capacity_track($live; $r):
   ($live // {}) as $live
   | $r.at as $at | ($at | fromdateiso8601) as $now
@@ -616,8 +614,8 @@ def kind_estimate($costs; $s; $kind; $seed):
     else {bytes: 0, source: "none"} end;
 
 # Whether an admission (an entry of capacity/admitted.json, {id, at, kind, task, name, bytes, pid},
-# id absent on one made before admissions had ids) still
-# reserves at the time <now> (seconds), with the heavy-run lock <heavy> ({held, pid, label, task}):
+# id absent on one made before admissions had ids) still reserves at the time <now> (seconds), with
+# the heavy-run lock <heavy> ({held, pid, label, task}):
 # one of the last 10 minutes, or a heavy run's while its team-heavy holds the lock.
 def admission_kept($heavy; $now):
   (.at | fromdateiso8601) >= $now - 600 or (.pid != null and $heavy.held and .pid == $heavy.pid);
@@ -921,6 +919,7 @@ def task_words: if length < 2 then join("") else "\(.[:-1] | join(", ")) and \(.
 #                  until what is left fits the budget; at none every one. A task with a stow
 #                  under way (its stowing standing) is never named, and what it holds counts as
 #                  freed already, so no other task stows in its place
+#
 # and the resume plan, whatever the budget: resume [{task, stowed, roles, needs, fits, hold}], each
 # task stowed, waiting to resume (for the level or a handoff, or its stow failed), oldest stow
 # first, needs its roles' session estimates, fits whether needs fits beside what is reserved now

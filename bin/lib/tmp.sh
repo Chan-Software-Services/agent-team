@@ -292,7 +292,8 @@ tmp_record() {
 # Whether <path>, of <type> (stat's %F), is a run's list of its temporary paths to keep: a name of
 # bin/lib/temp-files.sh's, team-temp.<pid>.<random>, that is not a regular file, or whose pid is not
 # a number as $$ is, or is one of this user's processes. A dead run's list is removed alone, never
-# the paths it names, since a list in a shared TMPDIR is anyone's to write: tmp_list_kept <path> <type>
+# the paths it names, since a list in a shared TMPDIR is anyone's to write: tmp_list_kept <path>
+# <type>
 tmp_list_kept() {
   local tmp_name=${1##*/} tmp_pid
   [[ $tmp_name == team-temp.* ]] || return 1

@@ -31,8 +31,8 @@ slots = ["slots/proj/1"]
 TOML
   printf '# Current items\n' >"$TEAM_HOME/tasks/current.md"
   make_team_home >/dev/null
-  # team queue list runs team-capacity beside the launcher, so the test's own code checkout has the logging
-  # stub in its place, answering from the plan and costs below.
+  # team queue list runs team-capacity beside the launcher, so the test's own code checkout has the
+  # logging stub in its place, answering from the plan and costs below.
   CODE_CHECKOUT=$BATS_TEST_TMPDIR/code
   mkdir -p "$CODE_CHECKOUT"
   copy_bin "$CODE_CHECKOUT/bin"

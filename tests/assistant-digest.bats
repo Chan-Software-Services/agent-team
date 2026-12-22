@@ -1,8 +1,9 @@
 #!/usr/bin/env bats
 # hooks/assistant-digest: the assistant's SessionStart hook prints, in order, the offline hold, a
 # warning when its Discord state is not its own, its stow note, the hand-offs open to and from it,
-# its list with each due item marked, the catch-up step on #assistant and its threads, and on any start but a compaction the
-# ListAgents call for an assistant twin. It exits 0 but when a command of its own fails.
+# its list with each due item marked, the catch-up step on #assistant and its threads, and on any
+# start but a compaction the ListAgents call for an assistant twin. It exits 0 but when a command of
+# its own fails.
 
 load helpers/common
 

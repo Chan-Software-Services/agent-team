@@ -743,7 +743,8 @@ LEDGER
   assert_equal "$(sed -n 7,8p "$TEAM_HOME/assistant/handoffs/H1.md")" "daniel_message: $TOPIC_WORD
 daniel_channel: $TOPIC_THREAD"
   assert_equal "$(handoffs)" "{\"id\":\"H1\",\"event\":\"sent\",\"kind\":\"task\",\"from\":\"assistant\",\"to\":\"coordinator\",\"daniel_message\":\"$TOPIC_WORD\",\"daniel_channel\":\"$TOPIC_THREAD\"}"
-  # Discord says the thread is under the topic channel, then the door gives Daniel's message from it.
+  # Discord says the thread is under the topic channel, then the door gives Daniel's message from
+  # it.
   assert_equal "$(stub_calls curl | jq -r '.[-1]')" "https://discord.com/api/v10/channels/$TOPIC_THREAD"
   assert_equal "$(message_reads)" "$TOPIC_THREAD $TOPIC_WORD"
   # A topic's thread is not the assistant's, for its Discord guard.

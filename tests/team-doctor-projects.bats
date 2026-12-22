@@ -434,7 +434,8 @@ ledger_opened() {
   assert_equal "$status" 0
   assert_equal "$(<"$home/tasks/T5/scratch/notes.md")" "T5 notes"
   assert_equal "$(<"$home/tasks/leftover/conventioner-3/notes.md")" "notes 3"
-  # Each slot was returned, after its files were cleared, so the slot is clean for the next load check.
+  # Each slot was returned, after its files were cleared, so the slot is clean for the next load
+  # check.
   assert_equal "$(<"$BATS_TEST_TMPDIR/returned")" "$HOME/$pool/1/Conventioner
 $HOME/$pool/2/Conventioner
 $HOME/$pool/3/Conventioner"
@@ -670,9 +671,10 @@ WARN changes site: changes to tracked files: README.md; untracked files: notes.t
 }
 
 # A stack block for <project>, with its primary checkout <path>: its wrapper, committed there,
-# prints a config of one service per <mem_limit> (in bytes) and logs each call's directory,
-# TH_DIR, COMPOSE_PROJECT_NAME, TH_PORTS, TH_WEB_PORT and arguments in $BATS_TEST_TMPDIR/compose-calls;
-# it fails when $BATS_TEST_TMPDIR/<project>-config.fail exists. give_stack <project> <path> <mem_limit>...
+# prints a config of one service per <mem_limit> (in bytes) and logs each call's directory, TH_DIR,
+# COMPOSE_PROJECT_NAME, TH_PORTS, TH_WEB_PORT and arguments in $BATS_TEST_TMPDIR/compose-calls;
+# it fails when $BATS_TEST_TMPDIR/<project>-config.fail exists. give_stack <project> <path>
+# <mem_limit>...
 give_stack() {
   local project=$1 path=$2 services
   services=$(printf '%s\n' "${@:3}" | jq -sc 'to_entries | map({key: "s\(.key)", value: {mem_limit: (.value | tostring)}}) | from_entries')

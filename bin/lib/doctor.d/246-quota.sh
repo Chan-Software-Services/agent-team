@@ -1,4 +1,5 @@
-# quota model   team-quota status --json: passes while the model reading is fresh; warns when none is read, fresh or readable, with why.
+# quota model   team-quota status --json: passes while the model reading is fresh; warns when none
+#               is read, fresh or readable, with why.
 #               Passes naming each fresh model window and the reading's age and machine
 #               ("Fable's week 96%, read 4 min ago on home-pc"), or saying the fresh reading gives
 #               no model's own week; warns otherwise with the status's model note (no model

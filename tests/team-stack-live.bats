@@ -51,7 +51,8 @@ setup() {
   for where in .services.web .volumes.data .networks.default; do
     assert_equal "$(jq -cS "$where.labels | with_entries(select(.key | startswith(\"io.github.chanjdaniel.team.\")) | .key |= ltrimstr(\"io.github.chanjdaniel.team.\"))" <<<"$config")" "$expected"
   done
-  # Unset, every label is empty; with TH_PORTS=auto the caller names the project and Docker picks the port.
+  # Unset, every label is empty; with TH_PORTS=auto the caller names the project and Docker picks
+  # the port.
   config=$(cd "$STACK_WORKTREE" && COMPOSE_PROJECT_NAME=stackfix-shop-1-a TH_PORTS=auto TH_DIR=$STACK_WORKTREE \
     scripts/compose.sh config --format json)
   assert_equal "$(jq -r .name <<<"$config")" stackfix-shop-1-a
@@ -251,7 +252,8 @@ live_busy() {
   # One request, which httpd -v logs, so the saved log has a line.
   run_bin -0 --separate-stderr team-stack env --worktree "$STACK_WORKTREE"
   (eval "$output"; live_get "$TH_WEB_PORT" / >/dev/null)
-  # A gate run's stack past its expires, and a stack made by hand with no labels, both through the wrapper.
+  # A gate run's stack past its expires, and a stack made by hand with no labels, both through the
+  # wrapper.
   (cd "$STACK_WORKTREE" && COMPOSE_PROJECT_NAME=$gate TH_PORTS=auto TH_DIR=$STACK_WORKTREE TEAM_KIND=gate \
     TEAM_WORKTREE=$STACK_WORKTREE TEAM_EXPIRES=2026-01-01T00:00:00Z scripts/compose.sh up -d --wait) >/dev/null 2>&1
   (cd "$STACK_WORKTREE" && COMPOSE_PROJECT_NAME=$unowned TH_PORTS=auto TH_DIR=$STACK_WORKTREE \

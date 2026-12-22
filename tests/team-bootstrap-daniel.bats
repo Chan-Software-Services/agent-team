@@ -1,5 +1,7 @@
 #!/usr/bin/env bats
-# shellcheck disable=SC2153 # TOOL_STUBS, CONVENTIONER and the other globals are helpers/doctor.bash's
+# shellcheck disable=SC2153 # TOOL_STUBS, CONVENTIONER and the other globals are
+# helpers/doctor.bash's
+#
 # team-bootstrap: a fresh machine set up stage by stage, on the machine tests/helpers/bootstrap.bash
 # builds. This file: Daniel's steps, sudo among them, and --home.
 
@@ -24,7 +26,8 @@ setup() {
   installed_from "sudo pacman -S --needed " $ARCH_PACKAGES
   run_bin -1 team-bootstrap
   assert_equal "$(tail -n1 <<<"$output")" "tools: Daniel: in your own terminal run $CODE_CHECKOUT/bin/team-bootstrap --stage tools, which installs treehouse op with sudo and asks for your password; then team-bootstrap again"
-  # Six installs, and OpenCode's move runs npm twice: the uninstall of OpenCode 1's package, then its install.
+  # Six installs, and OpenCode's move runs npm twice: the uninstall of OpenCode 1's package, then
+  # its install.
   assert_equal "$(stub_calls npm | wc -l)" 7
   assert_contains "$output" "tools: running: $FORK_BUILD"
   # MongoDB's Database Tools go to ~/.local/bin, with no sudo.
@@ -82,7 +85,8 @@ preflight: would run: brew install jq $formula"
   # Every tool line passes now; what is left is Daniel's own.
   assert_contains "$output" "check: summary: not set up yet: only Daniel's steps above are left; then team-bootstrap again"
   [[ $output != *"FAIL tool "* ]]
-  # With no ~/agent-team-records there is nothing to name yet: the doctor's team home line says to clone it.
+  # With no ~/agent-team-records there is nothing to name yet: the doctor's team home line says to
+  # clone it.
   [[ $output != *"team home: name"* ]]
   assert_contains "$output" "check: Daniel 1: docker: Daniel runs sudo systemctl enable --now docker.service ("
 }
@@ -259,7 +263,8 @@ EOF2
 
 @test "--home writes the team home's setting once, relative to HOME, and never over another or for a missing checkout" {
   fresh arch
-  # Until ~/agent-team-records is cloned the check stage asks for no setting, which --home would refuse.
+  # Until ~/agent-team-records is cloned the check stage asks for no setting, which --home would
+  # refuse.
   run_bin -1 team-bootstrap --stage check
   [[ $output != *"team home: name"* ]]
   run_bin -1 team-bootstrap --stage machine --name laptop --home agent-team-records

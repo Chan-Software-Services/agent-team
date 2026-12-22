@@ -71,7 +71,8 @@ door_log() {
 
 @test "the door refuses to start without its token, saying how to make one" {
   rm "$HOME/.local/state/agent-team/doors/discord.token"
-  # The runtime directory teamd service ensure writes into the door's unit; the door needs one to start.
+  # The runtime directory teamd service ensure writes into the door's unit; the door needs one to
+  # start.
   TEAM_RUNTIME_DIR=$BATS_TEST_TMPDIR/run run --separate-stderr "$DOOR_DISCORD_FOR_TESTS" serve --idle-exit 1
   assert_equal "$status" 1
   [[ $stderr == "door-discord: cannot read the door's token at $HOME/.local/state/agent-team/doors/discord.token: "*"; teamd door token --door discord writes it" ]]

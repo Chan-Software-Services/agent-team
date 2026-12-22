@@ -193,8 +193,8 @@ default_said() {
   event "$2" "merge-default-$1" "{scope: \"$3\", message: \"$4\", channel: \"${5:-$COORDINATOR}\"}"
 }
 
-# Message <message> on the stub Discord, in <channel> (#coordinator's by default), by user <author> (757,
-# Daniel, by default): discord_has <message> [<channel>] [<author>]
+# Message <message> on the stub Discord, in <channel> (#coordinator's by default), by user <author>
+# (757, Daniel, by default): discord_has <message> [<channel>] [<author>]
 discord_has() {
   jq -n --arg m "$1" --arg c "${2:-$COORDINATOR}" --arg a "${3:-757}" \
     '{id: $m, channel_id: $c, content: "give it back", author: {id: $a, username: "daniel"}}' >"$DISCORD_STUB_DIR/message-${2:-$COORDINATOR}-$1.json"
@@ -1075,8 +1075,8 @@ OWN_LEGACY="the team's own project merges unattended only on a plan Daniel appro
 }
 
 # default_proof <audit stronger>: the default word on PR #5, which holds the proof
-# docs/proofs/scan.md, audited as <stronger> says (claim, neither or negation), the
-# plan's scope taking in docs/.
+# docs/proofs/scan.md, audited as <stronger> says (claim, neither or negation), the plan's scope
+# taking in docs/.
 default_proof() {
   merge_proof docs/proofs/scan.md "$(proof_text T14)"
   default_word

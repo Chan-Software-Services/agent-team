@@ -106,7 +106,8 @@ events() {
 }
 
 @test "a numbered slot in the pool's folder that the registry does not list is taken, and found again by a re-run (T45)" {
-  # treehouse numbers a new slot past an empty folder, so the slot it makes can be one the registry lacks.
+  # treehouse numbers a new slot past an empty folder, so the slot it makes can be one the registry
+  # lacks.
   local slot=$pool/5/proj
   git -C "${primary:?}" worktree add -q --detach "$slot" origin/main
   printf '%s\n' "$slot" "${slots[@]}" >"$BATS_TEST_TMPDIR/free"
@@ -127,7 +128,8 @@ events() {
 
 @test "a slot the lease makes past the registered ones, while team-open runs, is trusted and taken" {
   local made=$pool/3/proj
-  # treehouse makes a third slot when the registered two are leased: this lease makes it on the spot.
+  # treehouse makes a third slot when the registered two are leased: this lease makes it on the
+  # spot.
   cat >"$primary/scripts/th-lease.sh" <<SH
 #!/usr/bin/env bash
 set -euo pipefail

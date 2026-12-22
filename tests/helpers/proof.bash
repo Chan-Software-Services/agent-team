@@ -1,8 +1,9 @@
 # The merge gate's proof fixtures, shared by tests/team-next-merge.bats, tests/team-merge.bats and
-# tests/team-merge-default.bats: a proof doc at a task's worktree, pushed, and the audit consult of its
-# blob that team proof check finds, through the real team and the test's own teamd.
+# tests/team-merge-default.bats: a proof doc at a task's worktree, pushed, and the audit consult of
+# its blob that team proof check finds, through the real team and the test's own teamd.
 
-# proof_text <task> [<covers entry>...]: a proof of the doc shape, covering those paths (default README.md).
+# proof_text <task> [<covers entry>...]: a proof of the doc shape, covering those paths (default
+# README.md).
 proof_text() {
   local task=$1 covers
   shift
@@ -17,8 +18,8 @@ proof_text() {
 
 # proof_commit <path> <text>: <text> written to <path> in the worktree $wt, committed and pushed on
 # its branch (T7's feat/T7-toil, T14's feat/T14-tooling); sets sha to the new head, and GH_FILES to
-# the files GitHub lists for the PR. The project's primary checkout can then fetch the branch, as the
-# gate's helper does.
+# the files GitHub lists for the PR. The project's primary checkout can then fetch the branch, as
+# the gate's helper does.
 proof_commit() {
   mkdir -p "$(dirname "${wt:?}/$1")"
   printf '%s\n' "$2" >"$wt/$1"
@@ -47,10 +48,10 @@ merge_proof() {
   files "$1"
 }
 
-# proof_audit <task> <path> <stronger> [<blob> [<claim edit>]]: the audit of <path> at the worktree's head
-# as the consult skill records it, its verdict naming <stronger> (claim, neither or negation). With
-# <blob> the packet is written for that blob (a stale audit); with <claim edit> its claim line has that
-# word added (an unbound one).
+# proof_audit <task> <path> <stronger> [<blob> [<claim edit>]]: the audit of <path> at the
+# worktree's head as the consult skill records it, its verdict naming <stronger> (claim, neither or
+# negation). With <blob> the packet is written for that blob (a stale audit); with <claim edit> its
+# claim line has that word added (an unbound one).
 proof_audit() {
   local task=$1 path=$2 stronger=$3 blob=${4:-} edit=${5:-} text head packet transcript verdict agent
   text=$(git -C "${wt:?}" show "HEAD:$path")

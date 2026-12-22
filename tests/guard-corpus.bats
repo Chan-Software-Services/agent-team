@@ -13,9 +13,9 @@
 #          has no role)
 #   tool   the tool's name, and input, its tool_input
 #   cwd    the session's working directory, @WORKTREE@ when left out
-#   local  true for a call that runs nothing team guard fence holds (no push, GitHub command, CI wait,
-#          post, Discord tool, or lease-decided command of the coordinator or the assistant), so
-#          it must pass on a fenced machine and while the team holds offline too
+#   local  true for a call that runs nothing team guard fence holds (no push, GitHub command, CI
+#          wait, post, Discord tool, or lease-decided command of the coordinator or the assistant),
+#          so it must pass on a fenced machine and while the team holds offline too
 # Its commands have the shapes of real ones from the sessions' transcripts, with every value a
 # fixture: no real path, name, address, id, task text, token or host. A string holds these
 # placeholders, which the test fills: @WORKTREE@ (the session's worktree, and the read session's

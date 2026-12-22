@@ -266,13 +266,29 @@ fn door_reference(value: &Value) -> Value {
     }
 }
 
+fn comment_lines(paragraph: &str) -> String {
+    let mut lines = String::new();
+    let mut line = String::from("#");
+    for word in paragraph.split_whitespace() {
+        if line.len() > 1 && line.chars().count() + 1 + word.chars().count() > 100 {
+            lines.push_str(&line);
+            lines.push('\n');
+            line.truncate(1);
+        }
+        line.push(' ');
+        line.push_str(word);
+    }
+    lines.push_str(&line);
+    lines.push('\n');
+    lines
+}
+
 #[must_use]
 pub fn upcast_jq() -> String {
-    let mut text = format!("# @generated {GENERATED}\n#\n");
-    for line in ABOUT {
-        text.push_str("# ");
-        text.push_str(line);
-        text.push('\n');
+    let mut text = comment_lines(&format!("@generated {GENERATED}"));
+    text.push_str("#\n");
+    for sentence in ABOUT {
+        text.push_str(&comment_lines(sentence));
     }
     text.push_str("\ndef wire_upcast:\n");
     text.push_str(&format!(

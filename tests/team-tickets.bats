@@ -6,11 +6,11 @@
 # path outside scope.txt, two tickets that may build at once and share a path, and a spec without
 # one ## Failure modes and assumptions section holding an item, a spec of the team's own project
 # without one ## Rust core section holding one (and one ## Standing text section when its scope.txt
-# names a role prompt), a spec of a project with design_watch whose
-# worktree keeps docs/adr/ without one ## Design section holding one, and a spec of an optimize task
-# without one ## Metric and cost model section holding an item and a docs/proofs/ path. The fixture tickets are T172's as
-# planned (tests/fixtures/tickets-T172/), with no builder's ticks or notes, beside a stand-in
-# spec.md holding that section, and a small set with Touches: lines, its scope.txt and spec.md
+# names a role prompt), a spec of a project with design_watch whose worktree keeps docs/adr/ without
+# one ## Design section holding one, and a spec of an optimize task without one ## Metric and cost
+# model section holding an item and a docs/proofs/ path. The fixture tickets are T172's as planned
+# (tests/fixtures/tickets-T172/), with no builder's ticks or notes, beside a stand-in spec.md
+# holding that section, and a small set with Touches: lines, its scope.txt and spec.md
 # (tests/fixtures/tickets-touches/); each test's ledger says which are done.
 
 load helpers/common
@@ -281,7 +281,8 @@ team-tickets: $tickets/05-fifth.md:3: a cycle of blockers: 05 -> 05"
   assert_equal "$output" "01 done    first"
 }
 
-# touches_set: the task directory holds the Touches: fixture set, its tickets, scope.txt and spec.md.
+# touches_set: the task directory holds the Touches: fixture set, its tickets, scope.txt and
+# spec.md.
 touches_set() {
   fresh_tickets
   cp "$REPO_ROOT"/tests/fixtures/tickets-touches/tickets/*.md "$tickets/"
@@ -517,7 +518,8 @@ Blocked by: None
 ' >"$own/.scratch/task/tickets/20-own.md"
   event T172 worktree-added "$(jq -cn --arg wt "$own"     '{project: "agent-team", branch: "feat/T172-own", base: "dev", base_sha: "644a76b", worktree: $wt}')"
   spec=$own/.scratch/task/spec.md
-  # The failure modes section alone, a level-3 heading of its name, or the name in prose or in a fence.
+  # The failure modes section alone, a level-3 heading of its name, or the name in prose or in a
+  # fence.
   spec_file "$spec" "### Rust core" "" "- team-model" "" "The ## Rust core section is required." '```' "$section" "- in the fence" '```'
   run_bin -1 --separate-stderr team-tickets T172 --check
   assert_equal "$stderr" "team-tickets: $spec: $missing"
@@ -538,7 +540,8 @@ Blocked by: None
   run_bin -1 --separate-stderr team-tickets T172 --check
   assert_contains "$stderr" "team-tickets: $spec: no ## Failure modes and assumptions section"
   assert_contains "$stderr" "team-tickets: $spec: $missing"
-  # Found in any case, holding a list item or none; the other project's spec, which has none, passes.
+  # Found in any case, holding a list item or none; the other project's spec, which has none,
+  # passes.
   for body in "## Rust core|- team-core, vcs: the docs/rust-core.md line of bin/team-merge" "## rust CORE  |none" "## RUST CORE|### Crates|1. team-model"; do
     local lines
     IFS='|' read -ra lines <<<"$body"
@@ -656,7 +659,8 @@ Blocked by: None
     run_bin -1 --separate-stderr team-tickets T172 --check
     assert_equal "$stderr" "team-tickets: $spec:3: the $section section is empty: list its items, or write none"
   done
-  # Found in any case, with trailing blanks, holding a list item (under a ### subsection too) or none.
+  # Found in any case, with trailing blanks, holding a list item (under a ### subsection too) or
+  # none.
   for body in "## Design|- No special case. Follows ADR 0001." "## design  |none" "## DESIGN|### ADRs|1. follows 0003"; do
     IFS='|' read -ra lines <<<"$body"
     spec_file "$spec" "${lines[@]}"
@@ -758,10 +762,13 @@ team-tickets: $wt2/.work/task/scope.txt:3: bin/team-c is in no ticket's Touches:
   assert_contains "$output" "Usage: team-tickets T<n> [--check | --json"
   assert_contains "$output" "Blocked by: None"
   assert_contains "$output" "Waits for:"
-  assert_contains "$output" '"## Failure modes and assumptions" section in its spec.md'
+  assert_contains "$output" '"## Failure
+modes and assumptions" section in its spec.md'
   assert_contains "$output" "a task directory with no spec.md, a spec with no such"
-  assert_contains "$output" 'one "## Rust core" section as well'
-  assert_contains "$output" '"## Standing text" section as well: each role prompt it changes'
+  assert_contains "$output" 'one "## Rust
+core" section as well'
+  assert_contains "$output" '"## Standing text" section as well: each role prompt
+it changes'
   assert_contains "$output" 'A task directory of a project whose design_watch is true'
   assert_contains "$output" 'section, saying the project keeps ADRs'
 }
@@ -801,8 +808,9 @@ team-tickets: $wt2/.work/task/scope.txt:3: bin/team-c is in no ticket's Touches:
   failure='   Between its Implementation Decisions and its Testing Decisions it has a `## Failure modes and assumptions` section, which `team-tickets --check` requires: each way the change can fail that it must handle (a crash mid-step, a rerun, two runs at once, a record or a service missing), with its handling and the test that proves it, and each assumption you could not verify that would change the design if wrong, or `none`; leave out what would change nothing.'
   rust='   On agent-team, the team'"'"'s own project, read `docs/rust-core.md` first, and give the spec a `## Rust core` section, which `team-tickets --check` requires there: where the change lands in the Rust core (its crate, seam and config) and the lines of `docs/rust-core.md` it adds or changes, which a ticket changes in the doc, or `none`.'
   standing='   On agent-team, when `scope.txt` names a role prompt (`roles/<name>.md`), give the spec a `## Standing text` section, which `team-tickets --check` requires there: each such prompt'"'"'s bytes now against its cap in `tests/coordinator-manual.bats` (`ROLE_CAPS`, or manual_bytes and manual_lines for roles/coordinator.md), the bytes the change adds and cuts, and where it goes over, the cut that pays for it or the cap raise: growth by exactly a line Daniel already approved in a plan, spec or hand-off that named that prompt is written here as covered, quoting the line and saying where they approved it and that it named the prompt, and is asked of nobody, a cap it would go over set to the prompt'"'"'s size at the head; any other raise, a line approved for another file included, you put to Daniel as a question before you report `done`.'
-  # The project's own spec sections come from one file (templates/briefs/spec-sections/): proj, which
-  # is not the team's own project, gets the failure modes line and no Rust core or Standing text line.
+  # The project's own spec sections come from one file (templates/briefs/spec-sections/): proj,
+  # which is not the team's own project, gets the failure modes line and no Rust core or Standing
+  # text line.
   cat >>"$TEAM_HOME/projects.toml" <<'TOML'
 
 [agent-team]

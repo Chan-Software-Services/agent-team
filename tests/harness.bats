@@ -301,9 +301,11 @@ FIXTURE
   TEARDOWNS=$BATS_TEST_TMPDIR/teardowns COPIES=$BATS_TEST_TMPDIR/copies LAST_STATUS=$BATS_TEST_TMPDIR/last-status \
     run -1 "$REPO_ROOT/tests/vendor/bats-core/bin/bats" "$fixture"
   assert_equal "$(grep -E '^(not )?ok' <<<"$output")" "$results"
-  # The file's teardown reads the status of the test's last run, and what it runs itself fails no test.
+  # The file's teardown reads the status of the test's last run, and what it runs itself fails no
+  # test.
   assert_equal "$(<"$BATS_TEST_TMPDIR/last-status")" 1
-  # The file's teardown ran for each test while its copy was there, and only the last test's is left.
+  # The file's teardown ran for each test while its copy was there, and only the last test's is
+  # left.
   assert_equal "$(<"$BATS_TEST_TMPDIR/teardowns")" "$(printf '%s\n' 1 2 3 4)"
   [[ $(<"$BATS_TEST_TMPDIR/copies") == */test/4/login-off ]] || { cat "$BATS_TEST_TMPDIR/copies" >&2; return 1; }
 

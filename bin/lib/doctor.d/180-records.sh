@@ -4,7 +4,9 @@
 #               each problem (a check's first, with its count), a ledger line written outside
 #               the Rust append (teamd ledger append) among them.
 # shellcheck shell=bash
-# shellcheck disable=SC2154 # bin and err, the doctor's, and secrets and secrets_read, from the secrets check
+# shellcheck disable=SC2154 # bin and err, the doctor's, and secrets and secrets_read, from the
+# secrets check
+#
 # reads state from: 160-secrets.sh
 
 # The team home's ledger, registry and secrets description, each problem named.

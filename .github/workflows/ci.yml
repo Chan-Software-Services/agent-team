@@ -48,7 +48,8 @@
 # sccache for its case that two checkouts share a dependency's compile, and then
 # tests/code-follow-cargo.bats, which builds the workspace with it. The rust job checks
 # the Cargo workspace (tests/run rust) only when a change reaches a Rust path, on a pull request and
-# a trial commit, passing at once otherwise, and whole by hand; then the lease's Quint spec with
+# a trial commit, skipping it otherwise, and whole by hand; on every event it also holds the
+# comment lines of bin/ and tests/ to the width; then the lease's Quint spec with
 # Apalache (tests/lease-spec), on a pull request only when a change reaches a lease path, and
 # always on a trial commit and by hand. Before tests/run rust, the rust job starts the runner user's
 # systemd manager and sets AGENT_TEAM_LIVE_SYSTEMD=1, so the Linux adapter's live service case runs
@@ -468,8 +469,12 @@ jobs:
   # crates' lints, the files the crates read), with the comment checker the release tools.lock pins, installed by the lock's
   # own command. On a pull request and on a merge queue's trial commit it checks only a change that
   # reaches a Rust path since the base, the one the data job reads its range from, and otherwise
-  # passes at once, so the required check reports on every PR and a new advisory fails only a PR
+  # skips those checks, so the required check reports on every PR and a new advisory fails only a PR
   # that touches Rust; by hand it checks the whole workspace.
+  # Apart from those checks, and ahead of the ones that need the sandbox below, comment-check width
+  # holds the comment lines of bin/ and tests/ to the width. That step runs always, on every event
+  # and whatever a change reaches, since a comment line there is no Rust path: on the whole tree,
+  # and, where the base is named, on the [width] table's walk against it too.
   # Before a check that runs, it installs bubblewrap from Ubuntu's archive (tests/ci-apt-update
   # refreshes apt's lists from only the files that name that archive) and lets unprivileged
   # user namespaces start, which the link fetcher's sandbox needs and its tests require here.
@@ -542,6 +547,8 @@ jobs:
         run: |
           echo "RUST_BASE=${BASE_SHA:-$QUEUE_BASE_SHA}" >>"$GITHUB_ENV"
           [[ -n ${BASE_SHA:-$QUEUE_BASE_SHA} ]]
+      - name: Hold the comment lines of bin/ and tests/ to the width
+        run: comment-check width ${RUST_BASE:+--base "$RUST_BASE"}
       # The sandbox a link is fetched in, whose tests fail under CI when it does not start. The
       # runner's Ubuntu keeps a program AppArmor does not name from starting a user namespace.
       - name: Install bubblewrap and let unprivileged namespaces start

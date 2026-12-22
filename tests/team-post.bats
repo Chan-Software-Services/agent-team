@@ -121,7 +121,8 @@ run_of() {
   run_bin -0 team lease release
   local before
   before=$(<"$TEAM_HOME/ledger.jsonl")
-  # The ledger's writer appends nothing once the lease is released, which is why the line is not logged.
+  # The ledger's writer appends nothing once the lease is released, which is why the line is not
+  # logged.
   run_bin -1 --separate-stderr team post --assistant --file "$BATS_TEST_TMPDIR/q.md"
   assert_contains "$stderr" "home-pc released the lease"
   assert_equal "$(channels)" ""

@@ -5,28 +5,33 @@
 #   base=$(uptime_server)           the stub production, http://127.0.0.1:<port>
 #   uptime_check conventioner api "$base/api" '"status":"ok"'
 #   uptime_answer api 200 '{"status":"ok"}'
+#
 # and kill the servers in teardown with uptime_teardown.
 #
 # uptime_server            starts tests/helpers/http-check.py on a free port of 127.0.0.1, serving
 #                          $UPTIME_DIR ($BATS_TEST_TMPDIR/uptime), its pid a line of
 #                          $BATS_TEST_TMPDIR/http.pids, and prints its base URL
+#
 # uptime_answer <name> <status> <body>
 #                          GET /<name> answers <status> with <body>, from the next request on
 # uptime_hang <name>       GET /<name> answers only after 60 s
+#
 # uptime_requests          each request the stub served, one JSON line {path, method, headers}
 # uptime_check <project> <name> <url> <expect>
 #                          appends an [[<project>.uptime]] table to the sandbox's registry
 # uptime_curl              installs a curl stub that answers teamd's fetch of https://github.com/
 #                          with the status in $STUB_FIXTURES/known-good (200 when there is none),
 #                          or as an unreachable host when it says unreachable, and runs the
-#                          machine's own curl for the rest with its --max-time and
-#                          --connect-timeout cut to 1 s, its argv still logged as every stub's
-#                          (stub_calls curl); while $STUB_FIXTURES/curl-held exists a check's
-#                          fetch waits, 10 s at most
+#                          machine's own curl for the rest, its argv still logged as every stub's
+#                          (stub_calls curl); the fetch of a check set to hang has its --max-time
+#                          and --connect-timeout cut to 1 s, and every other keeps them, so a slow
+#                          answer on a loaded machine is still read; while $STUB_FIXTURES/curl-held
+#                          exists a check's fetch waits, 10 s at most
 # uptime_known_good <status | unreachable>
 #                          what the stub curl's https://github.com/ answers from the next fetch on
 # uptime_posts             the text of each post teamd made in #coordinator, in order (a post of
 #                          several checks is a line each)
+#
 # uptime_holder [<machine>]
 #                          names this machine <machine> (default home-pc) and writes the lease
 #                          record team lease leaves on its holder, with no origin
@@ -93,6 +98,8 @@ uptime_curl() {
     echo '  [[ -e $STUB_FIXTURES/curl-held ]] || break'
     echo '  sleep 0.05'
     echo 'done'
+    echo 'url=${*: -1}'
+    printf 'jq -e .hang %q/"${url##*/}.json" >/dev/null 2>&1 || exec %q "$@"\n' "$UPTIME_DIR" "$real"
     echo 'cut=() before='
     echo 'for arg in "$@"; do'
     echo '  [[ $before != --max-time && $before != --connect-timeout ]] || arg=1'

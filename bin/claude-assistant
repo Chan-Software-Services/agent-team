@@ -2,9 +2,9 @@
 # Start the assistant: the long-lived session Daniel talks to in #assistant on Discord, beside the
 # coordinator, which keeps the tasks, the workers, the ledger and the merges.
 #
-# It hears only #assistant (the assistant line of bin/lib/discord-channels) and the threads under it,
-# through a Discord state directory of its own, ~/.claude/channels/discord-assistant/ (mode 700),
-# which its settings name to the Discord plugin as DISCORD_STATE_DIR, with DISCORD_ACCESS_MODE
+# It hears only #assistant (the assistant line of bin/lib/discord-channels) and the threads under
+# it, through a Discord state directory of its own, ~/.claude/channels/discord-assistant/ (mode
+# 700), which its settings name to the Discord plugin as DISCORD_STATE_DIR, with DISCORD_ACCESS_MODE
 # static, so the access file is pinned at boot and no pairing or /discord:access edit changes it.
 # Each launch writes it: .env, a symlink to ../discord/.env, so the one bot token is never copied;
 # and access.json, written whole, with no DM reaching the assistant (dmPolicy allowlist, an empty

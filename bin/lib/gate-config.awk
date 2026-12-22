@@ -22,8 +22,8 @@
 # first child's indent ("- <item>" lines at that indent or deeper, or a flow sequence on its line)
 # or in a flow mapping on its own line ({<agent>: [<item>, ...], ...}), by a key at the mapping's
 # own level outside quotes, never one nested in a value or after its closing brace; a flow sequence
-# splits on every comma outside quotes, as YAML does, so [a, b,c] is three items; a comment inside
-# a one-line flow collection (a # after a blank, an opener or a comma, outside quotes) leaves it open
+# splits on every comma outside quotes, as YAML does, so [a, b,c] is three items; a comment inside a
+# one-line flow collection (a # after a blank, an opener or a comma, outside quotes) leaves it open
 # on its line, which exits 3, and a quoted item keeps its #.
 
 # A value as written, without its comment, trailing blanks or the quotes around it.
@@ -201,7 +201,8 @@ function flow_key(s,   i, c, q, depth, key, value, found) {
   return -1
 }
 
-# Whether a comment starts at <i> in <s>, outside quotes: a # after a blank or a flow opener or comma.
+# Whether a comment starts at <i> in <s>, outside quotes: a # after a blank or a flow opener or
+# comma.
 function comment_at(s, i) { return substr(s, i, 1) == "#" && substr(s, i - 1, 1) ~ /^[ \t\[{,]$/ }
 
 function print_items(   i) { for (i = 1; i <= count; i++) print items[i] }

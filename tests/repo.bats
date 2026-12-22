@@ -10,7 +10,8 @@ setup() {
 @test "no em dash in tracked Markdown or templates" {
   local files hits
   # The browser toolkit's Vercel rules are vendored byte for byte from upstream and held by their
-  # hash in tests/toolkits/browser.test.mjs, so they keep their em dashes and no other path is left out.
+  # hash in tests/toolkits/browser.test.mjs, so they keep their em dashes and no other path is left
+  # out.
   files=$(git -C "${REPO_ROOT:?}" ls-files -z -- '*.md' 'templates/**' |
     tr '\0' '\n' | grep -vxF 'toolkits/browser/skills/ui-check/rules/web-interface-guidelines/command.md' || true)
   [[ -n $files ]]
@@ -325,8 +326,8 @@ B/X: its moves end in a cycle'
 }
 
 # No commit message or pull request body the team writes carries Claude Code's attribution, so the
-# settings file of a session that can commit or open a pull request (a worker's, the coordinator's, the
-# assistant's) and of the gate's Claude sets both lines to "".
+# settings file of a session that can commit or open a pull request (a worker's, the coordinator's,
+# the assistant's) and of the gate's Claude sets both lines to "".
 @test "the worker, coordinator, assistant and gate settings files turn off the commit and pull request attribution" {
   local file
   for file in settings/worker.json coordinator.settings.json assistant.settings.json bin/lib/gate-claude-settings.json; do
@@ -450,13 +451,14 @@ unknown"
   assert_equal "$out" ""
 }
 
-# Each bash file under <root>/bin that posts to Discord or GitHub (a discord_api call, or a call
-# on a Discord path, with -X POST, PATCH or PUT; where a command starts, gh pr or gh issue comment,
+# Each bash file under <root>/bin that posts to Discord or GitHub (a discord_api call, or a call on
+# a Discord path, with -X POST, PATCH or PUT; where a command starts, gh pr or gh issue comment,
 # create, edit or review, a gh api call with --method or -X POST, PATCH or PUT, a gh api graphql
 # mutation, a review_app_api call of any method but GET and DELETE) and runs no outbound content
 # scan of its own surface ("$TEAM_LIB/content-scan" --what <its name>), a line each with its first
-# such line, but for the calls that carry no text: the merge queue's enqueue in team-land and dequeue in lib/team.sh, whose mutations take ids alone. A post
-# through team post or team conversation is teamd's, which scans it there: unscanned_posts <root>
+# such line, but for the calls that carry no text: the merge queue's enqueue in team-land and
+# dequeue in lib/team.sh, whose mutations take ids alone. A post through team post or team
+# conversation is teamd's, which scans it there: unscanned_posts <root>
 unscanned_posts() {
   local file name writes n line
   # gh where a command starts, so a brief's text that names a gh command is no call.
@@ -747,13 +749,16 @@ MACHINE_DOCS=(README.md SETUP.md sops/machine-setup.md sops/portability.md)
 # exit 0, or nothing. A shim left at an old hook's path (bin/lib/hook-paths shim) hands --help to
 # what it runs, so it owes its header alone: help_breaks <script>
 help_breaks() {
-  local header said
+  local header paragraph said
   header=$(sed -n '2s/^# \{0,1\}//p' "$1")
   [[ -n $header ]] || { echo "$1 has no header comment"; return; }
   ! "$REPO_ROOT/bin/lib/hook-paths" shim "$1" >/dev/null || return 0
   guard_sandbox 2>/dev/null || { echo "$1 was not run: the sandbox guard failed"; return; }
   said=$("$1" --help </dev/null 2>&1) || { echo "$1 --help exits $?"; return; }
-  [[ ${said%%$'\n'*} == "$header" ]] || echo "$1 --help opens with another line than its header's"
+  # The header's first line, or its opening paragraph on one line, as a binary's --help prints it.
+  paragraph=$(awk 'NR > 1 { if (!sub(/^# /, "")) exit; printf "%s%s", gap, $0; gap = " " }' "$1")
+  [[ ${said%%$'\n'*} == "$header" || ${said%%$'\n'*} == "$paragraph" ]] ||
+    echo "$1 --help opens with another line than its header's"
 }
 
 @test "every executable in bin/ answers --help with its header and exit 0" {
@@ -773,6 +778,10 @@ help_breaks() {
   printf '%s\n' '#!/usr/bin/env bash' "$forward" >"$script"
   assert_equal "$(help_breaks "$script")" "$script has no header comment"
   printf '%s\n' '#!/usr/bin/env bash' '# A hook of its own.' 'true' 'echo other' >"$script"
+  assert_equal "$(help_breaks "$script")" "$script --help opens with another line than its header's"
+  printf '%s\n' '#!/usr/bin/env bash' '# A hook of' '# its own.' '#' '# More.' 'true' "echo 'A hook of its own.'" >"$script"
+  assert_equal "$(help_breaks "$script")" ""
+  printf '%s\n' '#!/usr/bin/env bash' '# A hook of' '# its own.' '#' '# More.' 'true' "echo 'A hook of its own. More.'" >"$script"
   assert_equal "$(help_breaks "$script")" "$script --help opens with another line than its header's"
 }
 
@@ -971,9 +980,9 @@ bin/team-x:2"
 }
 
 # The reviewer App's key signs the agent-review check the team's own project merges behind, so no
-# session reads it: the worker, coordinator and assistant settings deny it to the Read and Edit tools and to a
-# Bash command naming its path by any of the usual spellings, a speed bump against a steered
-# session (sops/merging.md), while the scripts that read it, and text naming the committed
+# session reads it: the worker, coordinator and assistant settings deny it to the Read and Edit
+# tools and to a Bash command naming its path by any of the usual spellings, a speed bump against a
+# steered session (sops/merging.md), while the scripts that read it, and text naming the committed
 # bin/lib/review-app or the key's bare file name, stay allowed.
 @test "the worker, coordinator and assistant settings deny reading the reviewer App's key, the owner's details, the records login's file and the withheld alerts' log" {
   local file rule command
@@ -1009,7 +1018,8 @@ bin/team-x:2"
       if denied_in "$REPO_ROOT/$file" "$command"; then echo "$file denies: $command" >&2; return 1; fi
     done
     # The owner's details file, which holds the owner's address, phone and email for the content
-    # scan, gets the same rules; the scanner and the doctor read it from bash, which no rule touches.
+    # scan, gets the same rules; the scanner and the doctor read it from bash, which no rule
+    # touches.
     for rule in 'Read(~/.config/agent-team/owner-details*)' 'Edit(~/.config/agent-team/owner-details*)'; do
       jq -e --arg r "$rule" '.permissions.deny | index($r) != null' "$REPO_ROOT/$file" >/dev/null ||
         { echo "$file does not deny $rule" >&2; return 1; }
@@ -1069,7 +1079,8 @@ role_deny() {
 }
 
 # Fail, naming the role and command, unless every command after -- is denied in the source files'
-# deny list of every worker role, and none of those before it: role_matrix <allowed>... -- <denied>...
+# deny list of every worker role, and none of those before it: role_matrix <allowed>... --
+# <denied>...
 # A rule of settings/worker.json is in every role's list, so a command it denies is checked once,
 # on it; the rest, and every allowed one, on each role's list.
 role_matrix() {
@@ -1171,20 +1182,22 @@ role_matrix() {
   assert_equal "$(jq -c '[.permissions.deny[]? | select(contains("team-run-approved"))]' "$REPO_ROOT/coordinator.settings.json")" '[]'
 }
 
-# The gate's state is the gate's own, and the coordinator's on Daniel's OK. Each refused command below
-# holds a placeholder verb, ref or target, so none reaches a real mirror or branch.
+# The gate's state is the gate's own, and the coordinator's on Daniel's OK. Each refused command
+# below holds a placeholder verb, ref or target, so none reaches a real mirror or branch.
 # A rule's * on both sides refuses any Bash call naming the gate's directory itself or a path under
 # its mirrors, a read or a search among them, and a call taking a substitution of the mirror's URL,
-# however it then uses it, a cost accepted as for the Agent Chrome's rules: no documented gate command
-# names those, and a message or a file that does goes through the Write tool and -F
+# however it then uses it, a cost accepted as for the Agent Chrome's rules: no documented gate
+# command names those, and a message or a file that does goes through the Write tool and -F
 # (sops/platform-gotchas.md). A worker on the gate's own repository meets this cost on a search
-# typed with the directory's dotted name and on that directory in a throwaway home, and a call typing
-# the gate binary's own path meets it when the mirrors' directory name comes later in the call.
-# A gate's run worktree shares its mirror's refs, so a call naming one is denied each word on a fixed
-# list of git commands that move a ref or a checkout, and a push to one or a remote naming one.
-# It is the word that is matched, anywhere after the path and whatever the command, so those commands'
-# reads there (one is pinned below) and any other read holding the word are refused too, since text
-# cannot tell a read from a write.
+# typed with the directory's dotted name and on that directory in a throwaway home, and a call
+# typing the gate binary's own path meets it when the mirrors' directory name comes later in the
+# call.
+# A gate's run worktree shares its mirror's refs, so a call naming one is denied each word on a
+# fixed list of git commands that move a ref or a checkout, and a push to one or a remote naming
+# one.
+# It is the word that is matched, anywhere after the path and whatever the command, so those
+# commands' reads there (one is pinned below) and any other read holding the word are refused too,
+# since text cannot tell a read from a write.
 # A push naming the gate's remote with a deleting or forcing flag or a +refspec, a branch of that
 # name on origin too, is refused; a delete by :refspec, which no rule can spell, is command-guard's
 # gate-delete row (tests/command-guard.bats). Deny rules are a speed bump, as git's are, and a
@@ -1332,7 +1345,8 @@ bad.settings.json: Bash(a:*b:*)'
   done
 }
 
-# The settings every session starts with: the coordinator's, the assistant's and the workers' shared ones.
+# The settings every session starts with: the coordinator's, the assistant's and the workers' shared
+# ones.
 SETTINGS=(coordinator.settings.json assistant.settings.json settings/worker.json)
 
 # chrome-devtools-axi starts `npx chrome-devtools-mcp@latest` unless told which server to run, and
@@ -1351,9 +1365,9 @@ SETTINGS=(coordinator.settings.json assistant.settings.json settings/worker.json
   done
   assert_equal "$(jq -r '.tools[] | select(.name == "chrome-devtools-mcp") | [.pin, .source.arch, .source.macos] | join(" | ")' "$REPO_ROOT/bin/lib/tools.lock")" \
     "$pin | npm install -g chrome-devtools-mcp@$pin | npm install -g chrome-devtools-mcp@$pin"
-  # The client that speaks the server's current protocol (page ids, 0.1.44 on), with the path variable; the
-  # browser toolkit's test runs the copy servers/ pins, which CI's runner has no global install of,
-  # so it is the client the sessions run.
+  # The client that speaks the server's current protocol (page ids, 0.1.44 on), with the path
+  # variable; the browser toolkit's test runs the copy servers/ pins, which CI's runner has no
+  # global install of, so it is the client the sessions run.
   pin=$(jq -r '.tools[] | select(.name == "chrome-devtools-axi") | .pin' "$REPO_ROOT/bin/lib/tools.lock")
   [[ $pin =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
   printf '%s\n' 0.1.44 "$pin" | sort -V -C
@@ -1384,7 +1398,8 @@ lock_holds_none_before() { # <package> <version> [<major>]
 
 # servers/ takes @hono/node-server 2.1.6 or later (GHSA-rmxm-3fg6-px4f, GHSA-jpvv-r467-5p4w,
 # GHSA-qv5m-9pm6-hqp3), which @modelcontextprotocol/sdk and @modelcontextprotocol/node (under
-# mongodb-mcp-server) both allow; tests/toolkits/servers-hono.test.mjs checks both still serve with it.
+# mongodb-mcp-server) both allow; tests/toolkits/servers-hono.test.mjs checks both still serve with
+# it.
 @test "servers/package-lock.json holds no @hono/node-server before 2.1.6" {
   lock_holds_none_before @hono/node-server 2.1.6
 }
@@ -1604,8 +1619,9 @@ skill_shell_files() {
 
 # Claude Code requests the one-hour prompt cache for the main conversation only by default, on a
 # subscription within plan usage, and five minutes on usage credits; the team's sessions wait 5 to
-# 60 minutes on CI and messages, so the workers, the coordinator and the assistant pin one hour (T247), but a reviewer's and a planner's
-# rarely reuse a cache past five minutes, so their role files pin five minutes (T885).
+# 60 minutes on CI and messages, so the workers, the coordinator and the assistant pin one hour
+# (T247), but a reviewer's and a planner's rarely reuse a cache past five minutes, so their role
+# files pin five minutes (T885).
 @test "the worker, coordinator and assistant settings pin the one-hour prompt cache, the reviewer's and planner's role files five minutes" {
   local file
   for file in "${SETTINGS[@]}"; do
@@ -1706,14 +1722,16 @@ denied() {
   denied_in "$REPO_ROOT/$1" "$2"
 }
 
-# Whether the Bash rule <rule> matches <command>, as rule_text_matches says: rule_matches <rule> <command>
+# Whether the Bash rule <rule> matches <command>, as rule_text_matches says: rule_matches <rule>
+# <command>
 rule_matches() {
   local glob=${1#Bash(}
   glob=${glob%)}
   rule_text_matches "$glob" "$2"
 }
 
-# Every session's settings deny <rule>, and it matches each <command>, untraced: assert_denies <rule> <command>...
+# Every session's settings deny <rule>, and it matches each <command>, untraced: assert_denies
+# <rule> <command>...
 assert_denies() {
   [[ -n ${UNTRACED_DEBUG+set} ]] || { untraced assert_denies "$@"; return; }
   local file command
@@ -2140,7 +2158,8 @@ COMMANDS
     'du -sh ~/conventioner-backups | sort'
 }
 
-# The deny rules name the runtimes; a launcher without its exec bit cannot be run by its path at all.
+# The deny rules name the runtimes; a launcher without its exec bit cannot be run by its path at
+# all.
 @test "the production launchers, the MCP servers' bodies and their 1Password read are not executable" {
   local modes path
   for path in toolkits/prod-read/scripts toolkits/prod-write/scripts toolkits/vercel-read/scripts \
@@ -2274,11 +2293,10 @@ coordinator_deny_gaps() {
   # The assistant runs in bypass mode too, with every rule of the coordinator's on a command or a
   # path (a whole tool the coordinator denies is one it does not use, which
   # tests/claude-assistant.bats lists), but for the coordinator's seven on gh api's ways to make a
-  # repository, which as globs refuse reads too, its own seven on its GitHub login
-  # (the three variables and the four ways to empty the environment) and its ten on a force push
-  # and two on a cd into ~/.config/agent-team, which the assistant's command-guard hook holds
-  # (its git push * rules refuse every push besides), and its launcher's header names the same
-  # families.
+  # repository, which as globs refuse reads too, its own seven on its GitHub login (the three
+  # variables and the four ways to empty the environment) and its ten on a force push and two on a
+  # cd into ~/.config/agent-team, which the assistant's command-guard hook holds (its git push *
+  # rules refuse every push besides), and its launcher's header names the same families.
   assert_equal "$(coordinator_deny_gaps "$REPO_ROOT/assistant.settings.json" "$REPO_ROOT/bin/claude-assistant")" ""
   assert_equal "$(jq -r --slurpfile a "$REPO_ROOT/assistant.settings.json" '.permissions.deny - $a[0].permissions.deny | .[] | select(contains("("))' "$coordinator")" \
     "$(printf '%s\n' 'Bash(gh api*user/repos*)' 'Bash(gh api*orgs/*/repos*)' 'Bash(gh api*/generate*)' \
@@ -2451,10 +2469,10 @@ sudo -l
 COMMANDS
 }
 
-# A worker's image can leave through team post, so a worker reaches the Agent Chrome only as a walk's
-# planner by team-ui --capture, where capture_refusal is the guard; these rules are a speed bump,
-# each pinned so a sha or a message id holding 9222 passes, and they also refuse a search naming
-# them, a cost accepted. The capture script is refused only run, by the command-guard hook
+# A worker's image can leave through team post, so a worker reaches the Agent Chrome only as a
+# walk's planner by team-ui --capture, where capture_refusal is the guard; these rules are a speed
+# bump, each pinned so a sha or a message id holding 9222 passes, and they also refuse a search
+# naming them, a cost accepted. The capture script is refused only run, by the command-guard hook
 # (tests/command-guard.bats).
 @test "a worker's Bash call naming the Agent Chrome's port or its axi variable is denied" {
   local SETTINGS=(settings/worker.json) command
@@ -2762,7 +2780,8 @@ zizmor_problems() {
 }
 
 # The Ubuntu runner's own jq (1.7.1) is older than any machine's, so every Linux job that runs the
-# repository's jq programs installs the jq bin/lib/tools.lock takes as its floor, before it runs them:
+# repository's jq programs installs the jq bin/lib/tools.lock takes as its floor, before it runs
+# them:
 # the release binary by one pin, or, in future-clock, which needs one the clock shim loads into, the
 # same version built from its release tarball by that tarball's pin.
 @test "every Linux job that runs the bats or toolkit tests installs the jq tools.lock's floor names, by one pin" {
@@ -3181,9 +3200,11 @@ ci_needed() {
 
 # A narrower include, or an exclude, turns the comment checker off for the files left out with every
 # other check green, check --base never reading a config. Held to its exact text, so loosening it
-# shows as a changed test.
-@test "comment-check.toml has the comment checker read all of crates/ and leave nothing out" {
-  assert_equal "$(cat "$REPO_ROOT/comment-check.toml")" 'include = ["crates/"]'
+# shows as a changed test. The [width] table is the paths its width command holds: all of bin/ and
+# tests/ but their vendored and fixture directories.
+@test "comment-check.toml has the comment checker read all of crates/ and its width command all of bin/ and tests/ but their vendored and fixture directories" {
+  assert_equal "$(cat "$REPO_ROOT/comment-check.toml")" \
+    $'include = ["crates/"]\n\n[width]\ninclude = ["bin/", "tests/"]\nexclude = ["bin/lib/vendor/", "tests/vendor/", "tests/fixtures/"]'
 }
 
 # Hold that a Rust job, <block> of <workflow>, installs comment-check before tests/run rust by
@@ -3208,7 +3229,7 @@ installs_comment_check() {
 
 # The rust job checks the Cargo workspace on Linux: on a pull request and a merge queue's trial
 # commit only what reaches a Rust path since the base the data job reads its range from, so it
-# reports on every PR and passes at once on any other, and by hand the whole workspace; its
+# reports on every PR and skips that check on any other, and by hand the whole workspace; its
 # cargo-nextest and cargo-deny are tools.lock's pins, each archive checked by the lock's SHA-256,
 # and its comment-check is installed by the lock's own command.
 @test "CI's rust job runs tests/run rust on what a change reaches, whole by hand, with tools.lock's cargo-nextest, cargo-deny and comment-check and the pinned toolchain" {
@@ -3283,6 +3304,17 @@ installs_comment_check() {
           exit 1'
   # No cache action and no sccache: the workspace builds in well under the limit.
   if grep -nE 'actions/cache|sccache' <<<"$block"; then echo "the rust job caches" >&2; return 1; fi
+}
+
+# The rust job holds the comment lines of bin/ and tests/ to the width on every event: with the
+# base "Name the base" names, the walk against it too, and by hand, with none, the whole tree.
+@test "CI's rust job holds the comment lines of bin/ and tests/ to the width, right after it names the base" {
+  local ci=$REPO_ROOT/.github/workflows/ci.yml block
+  block=$(sed -n '/^jobs:$/,$p' "$ci" | sed -n '/^  rust:$/,/^  [a-z_-]*:$/p' | sed '1!{/^  [a-z_-]*:$/d}' | grep -v '^ *#')
+  # The whole step after "Name the base": it has no if:, so it runs on every event.
+  assert_equal "$(awk '/^      - /{step++} $0 == "      - name: Name the base" {base = step} base && step == base + 1' <<<"$block")" \
+    '      - name: Hold the comment lines of bin/ and tests/ to the width
+        run: comment-check width ${RUST_BASE:+--base "$RUST_BASE"}'
 }
 
 # After the workspace, the rust job checks the lease's Quint spec: on a pull request only when a
@@ -3664,7 +3696,8 @@ CASES
 RELEASE_WORKFLOW=.github/workflows/comment-check-release.yml
 
 # Run the run: | script of the release workflow's step named <name> in the current directory, with
-# <assignment>s in its environment, for the repository acme/code: release_step <name> [<assignment>...]
+# <assignment>s in its environment, for the repository acme/code: release_step <name>
+# [<assignment>...]
 release_step() {
   local script=$BATS_TEST_TMPDIR/step.sh
   awk -v name="      - name: $1" '
@@ -3860,7 +3893,8 @@ CASES
 }
 
 # A checkout of its own for tests/shards plan: tests/shards, bin/ and one bats file for each of the
-# seconds given, which its timings.tsv names for both platforms: planned_checkout <copy> <seconds>...
+# seconds given, which its timings.tsv names for both platforms: planned_checkout <copy>
+# <seconds>...
 planned_checkout() {
   local copy=$1 seconds n=0
   shift
@@ -4441,8 +4475,8 @@ SH
 }
 
 # One or two scripts are never more than two checks, and a lock's wait, behind a suite or a gate's
-# end-to-end run, would cost more than they do, so they run at once; three or more wait for the lock,
-# which names the run it holds for.
+# end-to-end run, would cost more than they do, so they run at once; three or more wait for the
+# lock, which names the run it holds for.
 @test "tests/run shellcheck waits for the heavy-run lock for three scripts or more, not for one or two" {
   local copy=$BATS_TEST_TMPDIR/copy
   shellcheck_checkout "$copy"
@@ -5672,7 +5706,8 @@ timed_read_waits() {
   assert_equal "$(cut -d: -f1,2 <<<"$output" | LC_ALL=C sort)" $'bin/team-waits:1\nbin/team-waits:2\ntests/waits.bats:1'
 }
 
-# The lines of the files that define a teardown_file, as grep names them: teardown_file_lines <file>...
+# The lines of the files that define a teardown_file, as grep names them: teardown_file_lines
+# <file>...
 # A definition begins a command, at its line's start or after another command on it: the word
 # function and the name, whatever follows, or the name and its parentheses.
 teardown_file_lines() {
@@ -6025,8 +6060,8 @@ SH
   printf '# timings\nfile\tlinux\tmacos\ntests/a.bats\t10\t30\ntests/b.bats\t5\t15\ntests/gone.bats\t1\t1\n' >"$copy/tests/timings.tsv"
   run -0 --separate-stderr "$copy/tests/shards" update
   assert_equal "$output" "tests/shards: wrote tests/timings.tsv from CI run 4242"
-  local header="# The seconds each bats file took on Linux in CI run 4242 (head abcdef1, 2026-10-31T12:00:00Z),
-# and on macOS as the timings before it had them, since CI runs no bats on macOS; tests/shards update rewrites it."
+  local header="# The seconds each bats file took on Linux in CI run 4242 (head abcdef1, 2026-10-31T12:00:00Z),"
+  header+=$'\n# and on macOS as the timings before it had them, since CI runs no bats on macOS; tests/shards update rewrites it.'
   assert_equal "$(cat "$copy/tests/timings.tsv")" "$header
 $(printf 'file\tlinux\tmacos\ntests/a.bats\t12\t30\ntests/b.bats\t7\t15\ntests/c.bats\t3\t')"
   # Only the shard jobs' logs are read.
@@ -6068,8 +6103,8 @@ $(printf 'file\tlinux\tmacos\ntests/a.bats\t12\t30\ntests/b.bats\t7\t\ntests/c.b
   assert_equal "$(cat "$copy/tests/timings.tsv")" "$(printf '# timings\nfile\tlinux\tmacos\ntests/a.bats\t10\t30')"
 }
 
-# tests/shards update on a CI run whose first two shard jobs ran at different speeds: the first job's
-# files took what the timings it replaces had them take, the second's twice that. Each job's
+# tests/shards update on a CI run whose first two shard jobs ran at different speeds: the first
+# job's files took what the timings it replaces had them take, the second's twice that. Each job's
 # seconds are brought to the run's median speed, so a file is not weighed by the runner it landed
 # on: the median job here is half way between the two.
 @test "tests/shards update brings each shard job's seconds to the run's median speed, by the files it shares with the timings it replaces" {
@@ -6197,8 +6232,9 @@ gotchas_problems() {
   assert_equal "$output" ""
 }
 
-# The templates in templates/briefs/ (not the partials in its directories) but ops whose ## Rules section
-# lacks the gotchas line, read from the code checkout, one per line: briefs_without_gotchas <dir>
+# The templates in templates/briefs/ (not the partials in its directories) but ops whose ## Rules
+# section lacks the gotchas line, read from the code checkout, one per line: briefs_without_gotchas
+# <dir>
 briefs_without_gotchas() {
   local file
   for file in "$1"/*.md; do

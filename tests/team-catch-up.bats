@@ -303,7 +303,8 @@ library() {
   run_bin -0 --separate-stderr team-catch-up T14
   first=$(git --git-dir="${PROJ_ORIGIN:?}" rev-parse "refs/heads/$branch")
 
-  # The base moves again before anyone reviews the first merge: the second stands on the same review.
+  # The base moves again before anyone reviews the first merge: the second stands on the same
+  # review.
   base=$(base_moves src/third.py)
   run_bin -0 --separate-stderr team-catch-up T14
   second=$(git --git-dir="${PROJ_ORIGIN:?}" rev-parse "refs/heads/$branch")
@@ -622,7 +623,8 @@ SH
 
 @test "with the reviewer App on, a project bin/lib/review-app-repos lists gets the App's check on its clean merge; one it does not list gets the status" {
   local base merge next
-  # A copy of bin/ that is no checkout of proj, so proj is not the team's own: only the list holds it.
+  # A copy of bin/ that is no checkout of proj, so proj is not the team's own: only the list holds
+  # it.
   review_app_on
   review_app_lists owner/proj
   base=$(base_moves)

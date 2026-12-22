@@ -1,13 +1,14 @@
 #!/usr/bin/env bats
-# team-timers' github step: on the holder after the quota step, gh api rate_limit (which GitHub
-# does not count), its core and graphql written to bin/lib/github-api.sh's budget.json, and each of
-# them past 70% or 90% of its hour's limit a notice of the github source, judged by the test's
-# teamd (team notice judge) and kept for the posted digest, never posted, its text naming the top spenders of the reader's call log
-# and what no log accounts for, and closed once its reset passes. The heartbeat suite's setup, as
-# team-timers-quota.bats has it: home-pc holds the lease on a bare origin, the stub claude lists the
-# coordinator and the assistant, a usage read of the model windows was just taken
-# (usage_read_now), so the quota step starts no Claude Code, and the alerts teamd posts go through
-# the test's door to the stub Discord. GitHub is helpers/github-api.bash's stub on its own clock, which the step reads as now.
+# team-timers' github step: on the holder after the quota step, gh api rate_limit (which GitHub does
+# not count), its core and graphql written to bin/lib/github-api.sh's budget.json, and each of them
+# past 70% or 90% of its hour's limit a notice of the github source, judged by the test's teamd
+# (team notice judge) and kept for the posted digest, never posted, its text naming the top spenders
+# of the reader's call log and what no log accounts for, and closed once its reset passes. The
+# heartbeat suite's setup, as team-timers-quota.bats has it: home-pc holds the lease on a bare
+# origin, the stub claude lists the coordinator and the assistant, a usage read of the model windows
+# was just taken (usage_read_now), so the quota step starts no Claude Code, and the alerts teamd
+# posts go through the test's door to the stub Discord. GitHub is helpers/github-api.bash's stub on
+# its own clock, which the step reads as now.
 
 load helpers/common
 load helpers/inbox

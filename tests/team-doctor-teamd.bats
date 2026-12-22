@@ -57,7 +57,8 @@ service_is() {
     unit_current: true, binary_current: true, current: true}} + .' <<<"$1" >"$CODE_CHECKOUT/target/release/status.json"
 }
 
-# door_is <json>: as service_is, teamd's service installed, active and current, door-discord's <json>.
+# door_is <json>: as service_is, teamd's service installed, active and current, door-discord's
+# <json>.
 door_is() {
   service_is "{\"installed\":true,\"active\":true,\"main_pid\":4242,\"since\":\"2026-12-03T09:00:00Z\",\"unit_current\":true,\"binary_current\":true,\"current\":true,\"door_discord\":$1}"
 }

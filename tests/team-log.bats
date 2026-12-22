@@ -105,7 +105,8 @@ logs_events() {
   assert_equal "$(logged_after "$before")" "$expected"
 }
 
-# Refuses the event with the given output, logging nothing: refuses_event <output> <team-log arguments after the task>...
+# Refuses the event with the given output, logging nothing: refuses_event <output> <team-log
+# arguments after the task>...
 refuses_event() {
   local expected=$1 before
   shift
@@ -217,7 +218,8 @@ TABLE
   assert_equal "$(jq -c '[.kinds[] | (.required, .optional // {}) | to_entries[] | select(.key | IN("conversation", "message", "channel")) | .value] | unique' "$CONTRACT")" '["id"]'
   assert_equal "$(jq -c '[.kinds.waiting, .kinds.blocked, .kinds.paused, .kinds.held | .optional.since]' "$CONTRACT")" '["string","string","string","string"]'
   # Each park kind's cause, its choices bin/lib/lifecycle.json's causes of the kind, and the fields
-  # beside it: Daniel's message on a held, the ask on a waiting, the worker on a blocked and a paused.
+  # beside it: Daniel's message on a held, the ask on a waiting, the worker on a blocked and a
+  # paused.
   assert_equal "$(jq -c '[.kinds.held, .kinds.waiting, .kinds.blocked, .kinds.paused | .optional | del(.since)]' "$CONTRACT")" \
     '[{"cause":["daniel-hold"],"message":"id","head":"string"},{"cause":["ask","daniel","outside"],"ask":"string"},{"cause":["task","worker","denial"],"role":"string","session":"string","report_id":"string","report_kind":["question","blocked","allowed-way","need-toolkit","paused","failed","injection","ticket-done","review-ready","merged-base","pr","verdict","gate","done"],"report_session":"string"},{"cause":["worker","room","stow","coordinator-hold","offline","limit","machine","shutdown"],"role":"string","session":"string","brief":"string","report_id":"string","report_kind":["question","blocked","allowed-way","need-toolkit","paused","failed","injection","ticket-done","review-ready","merged-base","pr","verdict","gate","done"],"report_session":"string"}]'
   assert_equal "$(jq -c '[.kinds.closed.required[]]' "$CONTRACT")" '["array","array","array"]'
@@ -249,11 +251,13 @@ TABLE
        team-log --check-lifecycle [<file>]"
   grep -Eq 'a comma list \(commits=a0017cce,9e0e3990' <<<"$output"
   grep -Eq 'none is the empty list' <<<"$output"
-  grep -Eq 'key:value pairs .*findings=blocking:0,correctness:1' <<<"$output"
+  grep -Eq 'key:value pairs separated by commas$' <<<"$output"
+  grep -Eq '^ *\(findings=blocking:0,correctness:1' <<<"$output"
   grep -Eq 'numbers \(a list of whole numbers\)' <<<"$output"
   [[ $output != *--fix-sent-back* ]]
   # The checks wait's two kinds, by their forms and their rows.
-  assert_contains "$output" "team-log T<n> ci url=<url> head=<sha> outcome=<passed|failed|infrastructure|pending> [failed=<JSON array>] [look=true]"
+  assert_contains "$output" "team-log T<n> ci url=<url> head=<sha> outcome=<passed|failed|infrastructure|pending>
+    [failed=<JSON array>] [look=true]"
   assert_contains "$output" "team-log T<n> ci-rerun url=<url> head=<sha> check=<name> run=<id> job=<id>"
   grep -Eq '^  ci +team-log +url, head, outcome \(passed\|failed\|infrastructure\|pending\|conflict\); optional failed \(list\), look \(boolean\)  \(.*\)$' <<<"$output"
   grep -Eq '^  ci-rerun +team-log +url, head, check, run \(digits\), job \(digits\)  \(.*\)$' <<<"$output"
@@ -817,7 +821,8 @@ LINES
   run_bin -0 team-log --check
 }
 
-# A retro task T<m> as team-open opens it, Daniel's answer to its proposals when given: a_retro <task> [answered]
+# A retro task T<m> as team-open opens it, Daniel's answer to its proposals when given: a_retro
+# <task> [answered]
 a_retro() {
   jq -cn --arg task "$1" '{ts: (now | todate), task: $task, event: "opened", project: "agent-team", path: "retro",
     type: "research", title: "Retro", branch: "research/\($task)-retro", base: "dev", base_sha: "0123456", worktree: "/w/retro"}' \
@@ -1001,7 +1006,8 @@ LINES
   [[ $first != "$second" ]]
 }
 
-# PR #5 of agent-team, under the owner it moved from and the one it moved to (bin/lib/repo-moves.json).
+# PR #5 of agent-team, under the owner it moved from and the one it moved to
+# (bin/lib/repo-moves.json).
 OLD_FIVE=https://github.com/chanjdaniel/agent-team/pull/5
 NEW_FIVE=https://github.com/Chan-Software-Services/agent-team/pull/5
 
@@ -1225,7 +1231,8 @@ sha() {
   printf '%s\n' "src/" "docs/" >"$scope"
   run_bin -0 team-log T14 plan-approved by=Daniel ask=plan message="$(soon)"
   assert_equal "$(jq -r 'select(.event == "plan-approved") | .by' "$TEAM_HOME/ledger.jsonl" | paste -sd ,)" "coordinator,Daniel,Daniel"
-  # An approval logged before T276, with no plan, reads as the coordinator's and never as these files.
+  # An approval logged before T276, with no plan, reads as the coordinator's and never as these
+  # files.
   echo '{"ts":"2026-11-01T00:00:00Z","task":"T14","event":"plan-approved","by":"coordinator"}' >>"$TEAM_HOME/ledger.jsonl"
   run_bin -0 team-log T14 plan-approved by=coordinator
 }
@@ -1445,7 +1452,8 @@ merge-default-restored T14 all"
     run_bin -1 team-log T14 merge-default-restored scope=$scope "${said[@]}"
     assert_equal "$output" "team-log: no withdrawal of the default word stands that scope=$scope of T14 covers, so merge-default-restored gives nothing back"
   done
-  # A task's withdrawal: given back for that task, its project or all, never another task's or project's.
+  # A task's withdrawal: given back for that task, its project or all, never another task's or
+  # project's.
   run_bin -0 team-log T14 merge-default-withdrawn scope=task "${said[@]}"
   run_bin -1 team-log T15 merge-default-restored scope=task "${said[@]}"
   run_bin -1 team-log T14 merge-default-restored scope=conv "${said[@]}"
@@ -1611,7 +1619,8 @@ LINES
 @test "a review names its plain notes on lines the PR changes, as many as it counts, none a before note" {
   opened_task T14
   local counts='"blocking": 1, "correctness": 0, "security": 0, "real-data": 0'
-  # Named beside the before notes, and sent back with the blocking finding as the coordinator gives them.
+  # Named beside the before notes, and sent back with the blocking finding as the coordinator gives
+  # them.
   run_bin -0 team-log T14 review verdict=findings head=a1b2c3d \
     "findings={$counts, \"note-change\": 2, \"note-before\": 1}" change=3,5 before=7 sent_back=1,3,5
   # A pass that names a sent_back is still logged as findings, a change note among them.
@@ -1988,7 +1997,8 @@ $file: 1 of 4 lines break the lifecycle table, 1 of them from its lifecycle_from
   done < <(find "$REPO_ROOT/tests/fixtures" -name 'ledger*.jsonl' | sort)
   ((count >= 10))
   # The early ledger, from before team-open: its tasks are legacy, opened by no event, and its 15
-  # parks of opened tasks carry no cause, which the table holds new lines to (252 before typed parks).
+  # parks of opened tasks carry no cause, which the table holds new lines to (252 before typed
+  # parks).
   file=$REPO_ROOT/tests/fixtures/ledger-2026-10-23.jsonl
   run_bin -0 team-log --check-lifecycle "$file"
   assert_equal "${lines[0]}" "$file:1: T1 launch: T1 is not opened (no opened event), and it takes only conversation and opened before its opened, not launch"
@@ -2413,7 +2423,8 @@ retro-schedule"
   cmp "$TEAM_HOME/ledger.jsonl" "$BATS_TEST_TMPDIR/before.jsonl"
 }
 
-# T14's phase and standing parks' ids, by the fold over the ledger read as task_event_array reads it.
+# T14's phase and standing parks' ids, by the fold over the ledger read as task_event_array reads
+# it.
 T14_state() {
   jq -L "$REPO_ROOT/bin/lib" -sc 'include "ledger"; include "upcast"; map(select(.task == "T14") | wire_upcast) | [phase, (lifecycle.parks | map(.id))]' \
     "$TEAM_HOME/ledger.jsonl"

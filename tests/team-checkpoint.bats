@@ -170,8 +170,7 @@ refs/heads/wip/home/T1"
   assert_equal "$(git -C "${home_origin:?}" for-each-ref --format='%(refname)')" "refs/heads/main"
 
   # The team home: the ledger files alone, the sessions' log among them, then the rest of the
-  # records, the plan team-open wrote
-  # among them, both pushed.
+  # records, the plan team-open wrote among them, both pushed.
   assert_equal "$(team_tip)" "$(git -C "${TEAM_HOME:?}" rev-parse HEAD)"
   assert_equal "$(git -C "${team_origin:?}" log -2 --format=%s dev)" "chore: checkpoint
 chore: checkpoint ledger"
@@ -202,8 +201,8 @@ push none dev"
   assert_equal "$(stub_calls gh)" ""
   assert_equal "$(team_tip)" "$before"
 
-  # Gone from the start: origin cannot be asked for the lease, which is a refused login (exit 1), not
-  # an unreachable origin (exit 75), and nothing changes.
+  # Gone from the start: origin cannot be asked for the lease, which is a refused login (exit 1),
+  # not an unreachable origin (exit 75), and nothing changes.
   local head
   head=$(git -C "${TEAM_HOME:?}" rev-parse HEAD)
   rm "$STUB_CALLS/records-logins"
@@ -578,8 +577,8 @@ EOF
   echo "change 1" >"$HOME/slots/site/1/change.txt"
   echo "change 2" >"$HOME/slots/home/1/change.txt"
   echo "change 3" >"$HOME/slots/home/2/change.txt"
-  # The read of the team home's origin fails for site's objects alone (the checkpoint reads none
-  # of site's repository config, so a git that refuses it stands in); the origin refuses wip/home/T2.
+  # The read of the team home's origin fails for site's objects alone (the checkpoint reads none of
+  # site's repository config, so a git that refuses it stands in); the origin refuses wip/home/T2.
   local real_git
   real_git=$(command -v git)
   cat >"$BATS_TEST_TMPDIR/stubs/git" <<EOF
@@ -1433,7 +1432,8 @@ STUB
   run_bin -0 --separate-stderr team-log T1 plan-approved by=coordinator
   assert_equal "$stderr" "team-log: the ledger is not on origin yet (origin's dev has moved and the commits not on it cannot be replayed onto it (the branch moved meanwhile; the next push replays it); they stay unpushed); the next checkpoint pushes it"
   [[ -e $BATS_TEST_TMPDIR/moved ]]
-  # The branch is the other script's commit on the ledger's, and the working tree has none of origin's.
+  # The branch is the other script's commit on the ledger's, and the working tree has none of
+  # origin's.
   assert_equal "$(git -C "${TEAM_HOME:?}" log -2 --format=%s)" "chore: current
 chore: ledger T1 plan-approved"
   [[ ! -e $TEAM_HOME/manual-steps.md ]]
@@ -1450,7 +1450,8 @@ chore: ledger T1 plan-approved"
 
 @test "a refused push whose origin has not moved is pushed again as it was, its commits never rebuilt" {
   run_bin -0 team-open home feature feat work "Do the work"
-  # The first push of dev is refused as another push of it is landing: origin's tip is still the parent.
+  # The first push of dev is refused as another push of it is landing: origin's tip is still the
+  # parent.
   local real_git theirs
   real_git=$(command -v git)
   cat >"$BATS_TEST_TMPDIR/stubs/git" <<STUB
@@ -1495,7 +1496,8 @@ STUB
 
   run_bin -0 --separate-stderr team-checkpoint --force
   assert_equal "$stderr" ""
-  # Origin holds what the laptop pushed, with its change only once, and this machine is on origin's tip.
+  # Origin holds what the laptop pushed, with its change only once, and this machine is on origin's
+  # tip.
   assert_equal "$(git -C "${team_origin:?}" log --format=%s "$parent..dev" | grep -c '^chore: current$')" 1
   assert_equal "$(git -C "${TEAM_HOME:?}" merge-base --is-ancestor "$theirs" HEAD && echo yes)" yes
   assert_equal "$(git -C "${TEAM_HOME:?}" rev-parse HEAD)" "$(team_tip)"
