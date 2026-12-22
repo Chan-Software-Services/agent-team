@@ -880,7 +880,7 @@ fn the_printed_map_keeps_every_topic_note_however_often_the_index_links_it() {
     write(
         &home,
         "memory/proj/topic-loose.md",
-        "---\nname: topic-loose\ndescription: Loose\nmetadata:\n  type: reference\n  originSessionId: 5e1f\n---\n\n- [what the fifth is, by hand](five.md)\n\n- [the fifth again](five.md)\n",
+        "---\nname: topic-loose\ndescription: \" Loose \"\nmetadata:\n  type: reference\n  originSessionId: 5e1f\n---\n\n- [what the fifth is, by hand](five.md)\n\n- [the fifth again](five.md)\n",
     );
     let index = files(&home)["MEMORY.md"].clone();
     write(
@@ -891,7 +891,7 @@ fn the_printed_map_keeps_every_topic_note_however_often_the_index_links_it() {
     let printed = memory::printed_map(&directory(&home)).expect("a map");
     assert_eq!(
         printed,
-        "topic\tguards\tGuard hooks: rows\ntopic\tempty\tNothing yet\ntopic\tloose\tLoose\none\tguards\ntwo\tguards\nfive\tloose\nthree\tindex\n# reached by no index line:\n"
+        "topic\tguards\tGuard hooks: rows\ntopic\tempty\tNothing yet\ntopic\tloose\t Loose \none\tguards\ntwo\tguards\nfive\tloose\nthree\tindex\n# reached by no index line:\n"
     );
     let before = files(&home);
     let plan =

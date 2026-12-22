@@ -150,7 +150,11 @@ fn a_memory_directory_that_cannot_be_read_fails_the_check_and_is_named() {
     clean(home.path(), "alpha");
     let memory = home.path().join("memory");
     set_mode(&memory, 0o000);
-    let runs = [run(home.path(), &[]), run(home.path(), &["--json"])];
+    let runs = [
+        run(home.path(), &[]),
+        run(home.path(), &["--json"]),
+        run(home.path(), &["alpha"]),
+    ];
     set_mode(&memory, 0o755);
     for (code, out, err) in runs {
         assert_eq!((code, out.as_str()), (Some(75), ""));
@@ -165,13 +169,15 @@ fn a_memory_directory_that_cannot_be_read_fails_the_check_and_is_named() {
 fn a_memory_path_that_is_a_file_fails_the_check_and_is_named() {
     let home = home();
     write(home.path(), "memory", "not a directory\n");
-    let (code, out, err) = run(home.path(), &[]);
-    assert_eq!((code, out.as_str()), (Some(75), ""));
     let memory = home.path().join("memory");
-    assert!(
-        err.contains(&format!("could not read {}:", memory.display())),
-        "{err}"
-    );
+    for words in [&[][..], &["alpha"]] {
+        let (code, out, err) = run(home.path(), words);
+        assert_eq!((code, out.as_str()), (Some(75), ""));
+        assert!(
+            err.contains(&format!("could not read {}:", memory.display())),
+            "{err}"
+        );
+    }
 }
 
 #[test]
@@ -179,10 +185,12 @@ fn a_memory_link_that_leads_nowhere_fails_the_check_and_is_named() {
     let home = home();
     let memory = home.path().join("memory");
     std::os::unix::fs::symlink(home.path().join("gone"), &memory).expect("the link");
-    let (code, out, err) = run(home.path(), &[]);
-    assert_eq!((code, out.as_str()), (Some(75), ""));
-    assert!(
-        err.contains(&format!("could not read {}:", memory.display())),
-        "{err}"
-    );
+    for words in [&[][..], &["alpha"]] {
+        let (code, out, err) = run(home.path(), words);
+        assert_eq!((code, out.as_str()), (Some(75), ""));
+        assert!(
+            err.contains(&format!("could not read {}:", memory.display())),
+            "{err}"
+        );
+    }
 }

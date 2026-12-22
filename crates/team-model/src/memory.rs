@@ -741,7 +741,7 @@ fn stem(file: &str) -> &str {
 fn says(file: &str, text: &str, description: &str, memories: &[&str]) -> bool {
     read_note(file, text).is_ok_and(|note| {
         let mut seen = BTreeSet::new();
-        note.description == description
+        note.description.trim() == description
             && note.broken.is_empty()
             && note
                 .entries
