@@ -1473,6 +1473,62 @@ This reverts commit $merged_as." "$(date -u -d '1 day ago' +%FT%TZ)"
   [[ $stderr != *"cannot be told"* ]]
 }
 
+@test "a run that cannot read the PR still logs the trip of a revert on the base" {
+  breaker_default
+  revert_merge
+  rm "$gh_dir/pr.json"
+  run_bin -1 --separate-stderr team-merge T14
+  assert_equal "$(trips)" "$(trip)"
+}
+
+@test "a trip that could not be logged refuses the default word, saying to run again and not that the PR is listed" {
+  breaker_default
+  revert_merge
+  chmod a-w "$TEAM_HOME/ledger.jsonl"
+  run_bin -1 --separate-stderr team-merge T14
+  chmod u+w "$TEAM_HOME/ledger.jsonl"
+  assert_contains "$stderr" "team-merge: the circuit breaker's trip for ${reverting:0:7} reverting https://github.com/owner/proj/pull/3 was not logged ("
+  assert_contains "$stderr" "(Daniel's default word does not hold, and the circuit breaker's trip was not logged ("
+  [[ $stderr != *"on the waiting list"* ]]
+}
+
+@test "a PR merged while the base cannot be fetched, a revert among its commits the checkout lacks, says the breaker cannot be told" {
+  breaker_default
+  git -C "${primary:?}" remote set-url origin "$BATS_TEST_TMPDIR/gone.git"
+  event T14 merge-approved '{url: "https://github.com/owner/proj/pull/5", message: "1562661774950400000"}'
+  jq --arg m "revert: it
+
+This reverts commit $merged_as." '.[1] = {sha: "2222222222222222222222222222222222222222", commit: {message: $m, committer: {date: (now | todate)}}}' \
+    "$gh_dir/commits.json" >"$gh_dir/commits.next"
+  mv "$gh_dir/commits.next" "$gh_dir/commits.json"
+  jq --arg head "$head" '. + [{sha: $head, commit: {message: "test: two"}}]' "$gh_dir/commits.json" >"$gh_dir/commits.next"
+  mv "$gh_dir/commits.next" "$gh_dir/commits.json"
+  run_bin -0 --separate-stderr team-merge T14
+  assert_contains "$stderr" "team-merge: PR #5 is merged, but whether it reverts an unattended merge cannot be told: "
+}
+
+@test "a trip is committed to the records under the reverted merge's task" {
+  breaker_default
+  revert_merge
+  printf 'ledger.jsonl.lock\n' >"$TEAM_HOME/.gitignore"
+  local team_origin
+  team_origin=$(hold_lease home-pc)
+  run_bin -1 --separate-stderr team-merge T14
+  assert_equal "$(git -C "${team_origin:?}" log -1 --format=%s dev)" "chore: ledger T9 merge-breaker-tripped"
+}
+
+@test "a PR queued on the standing word, landed with no team-merge waiting after the word was withdrawn, is logged as unattended" {
+  breaker_default
+  with_queue
+  event T14 queued "{url: \"https://github.com/owner/proj/pull/5\", head: \"$head\"}"
+  git -C "${primary:?}" merge -q --no-ff -m "Merge pull request #5 from owner/feat/T14-tooling" feat/T14-tooling
+  git -C "${primary:?}" push -q origin dev
+  event T9 merge-delegation-withdrawn "{message: \"1562692000000000200\", channel: \"$COORDINATOR\", reason: \"Daniel withdrew it\"}"
+  pr_field ".state = \"MERGED\" | .mergeCommit = {oid: \"$MERGE_SHA\"}"
+  run_bin -0 --separate-stderr team-merge T14
+  assert_equal "$(merged_events | jq -r 'select(.task == "T14") | .delegation | if type == "object" then .id else . end')" 1562692000000000100
+}
+
 @test "with the reviewer App on, an agent-team PR whose head moved past the per-head word still tries the default word" {
   moved_head own
   app_default

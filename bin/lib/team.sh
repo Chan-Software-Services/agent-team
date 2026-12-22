@@ -2904,7 +2904,7 @@ host_merge() {
 # trips nothing. A revert of two such merges trips once, for the latest. A subshell:
 # breaker_trips <primary> <project>
 breaker_trips() (
-  local primary=$1 project=$2 candidates ledger line kind rest trip_merge task url merged_at
+  local primary=$1 project=$2 candidates ledger known_and_merges line kind rest trip_merge task url merged_at
   local sha date at named targets named_prefix full known=''
   local -a trip_merges=()
   local -A merge_made=()
@@ -2912,13 +2912,13 @@ breaker_trips() (
   [[ -n $candidates ]] || exit 0
   ledger=$TEAM_HOME/ledger.jsonl
   [[ -e $ledger ]] || ledger=/dev/null
-  line=$(ledger_jq 'ledger_events | breaker_ledger($project)' -nRr --arg project "$project" <"$ledger") || exit 1
+  known_and_merges=$(ledger_jq 'ledger_events | breaker_ledger($project)' -nRr --arg project "$project" <"$ledger") || exit 1
   while read -r kind rest; do
     case $kind in
       known) known+=" $rest" ;;
       merge) trip_merges+=("$rest") ;;
     esac
-  done <<<"$line"
+  done <<<"$known_and_merges"
   while read -r sha date at named; do
     [[ " $known " != *" $sha "* ]] || continue
     targets=()

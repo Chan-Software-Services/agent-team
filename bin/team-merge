@@ -22,8 +22,9 @@
 # withdraws the default word for its project as merge-default-withdrawn does, until a
 # merge-default-restored gives it back; the per-head word merges as ever. A fetch that fails leaves
 # the default word untold: "whether a revert of an unattended merge tripped the circuit breaker
-# cannot be told: <why>". Once a merged is logged, the merged PR's own commits are read the same
-# way, so a revert PR trips as it merges, the exit still 0.
+# cannot be told: <why>". A trip that could not be appended refuses the default word too, and says to
+# run team-merge again. Once a merged is logged, the merged PR's own commits are read the same way,
+# on the base fetched again, so a revert PR trips as it merges, the exit still 0.
 # Two words may merge it, read from the ledger by merge_authority in bin/lib/ledger.jq (the
 # derivation every reader shares) and tried in this order, the first that holds merging it:
 #   Daniel's per-head word, when a merge-approved event names the PR's url (the latest counts; a
@@ -242,7 +243,8 @@
 # not hold now and logs merged, with no local checks run and the base alone fetched, since GitHub may
 # have deleted the PR's branch; when the word does not hold now, merged
 # carries no approval or Discord message, its by names the queued event it stood on, and nothing is
-# posted.
+# posted; on the team's own project, a plan the coordinator approved, with no per-head word for the
+# PR, still logs delegation, the standing merge word of when it was queued, for the circuit breaker.
 # On a base with no queue: first, so no PR is merged that the ledger cannot learn of, exit 1 with
 # nothing merged on a fenced machine (fence_reason in bin/lib/team.sh) or when team status (bin/team)
 # gets no answer from teamd, each said with its reason; then gh pr merge <number> --repo <repo>
@@ -714,7 +716,7 @@ ledger_try() {
   local said
   if said=$( (ledger_append "$1") 2>&1 >/dev/null); then
     [[ -z $said ]] || printf '%s\n' "$said" >&2
-    LEDGER_TASKS+=("$task")
+    LEDGER_TASKS+=("$(jq -r .task <<<"$1")")
     LEDGER_KINDS+=("$2")
     [[ -z ${3:-} ]] || LEDGER_PUSH_DUE=1
   else
@@ -723,14 +725,14 @@ ledger_try() {
   fi
 }
 # The PR's branch and the base fetched from origin into the project's primary checkout, once, for
-# the git checks of the heads and the circuit breaker; the base alone for a PR the queue landed,
-# whose branch GitHub may have deleted and whose head the base holds. Fails with fetch_error saying
-# why: fetch_pr
+# the git checks of the heads and the circuit breaker; the base alone when asked for, when the PR's
+# branch was not read, and for a PR the queue landed, whose branch GitHub may have deleted and whose
+# head the base holds. Fails with fetch_error saying why: fetch_pr [base]
 primary=$(team_project "$project" path) fetched='' fetch_error=''
 fetch_pr() {
   if [[ -z $fetched ]]; then
     local refs=("+refs/heads/$base:refs/remotes/origin/$base")
-    [[ -n $landed ]] || refs+=("+refs/heads/$branch:refs/remotes/origin/$branch")
+    [[ ${1:-} == base || -n $landed || -z $branch ]] || refs+=("+refs/heads/$branch:refs/remotes/origin/$branch")
     if without_merge_lock fetch_locked --stderr "$scratch/fetch-error" "$primary" git -C "$primary" fetch -q origin "${refs[@]}"; then
       fetched=ok
     else
@@ -759,8 +761,9 @@ fi
 # The circuit breaker: each revert among the candidate commits of the file <candidates>
 # (breaker_trips' input) that no merge-breaker-tripped names yet is appended and said, or under
 # --holds, which changes nothing, only counted. BREAKER_TRIPS takes each, with its ts, as a JSON
-# list, whether or not it was appended. Fails when the trips cannot be told: breaker_scan <candidates>
-BREAKER_TRIPS='[]'
+# list, whether or not it was appended, and breaker_unlogged why an append failed. Fails when the
+# trips cannot be told: breaker_scan <candidates>
+BREAKER_TRIPS='[]' breaker_unlogged=''
 breaker_scan() {
   local trips line trip
   trips=$(breaker_trips "$primary" "$project" <"$1") || return 1
@@ -772,6 +775,7 @@ breaker_scan() {
     if ledger_try "$trip" merge-breaker-tripped 1; then
       jq -r '"team-merge: the circuit breaker tripped for \(.scope): \(.revert[:7]) reverts \(.url), merged unattended at \(.merged_at), so the default word is off there until Daniel gives it back (team-log \(.task) merge-default-restored scope=\(.scope) message=<id> channel=<id>): tell Daniel"' <<<"$trip" >&2
     else
+      breaker_unlogged=$APPEND_ERROR
       echo "team-merge: the circuit breaker's trip for $(jq -r '"\(.revert[:7]) reverting \(.url)"' <<<"$trip") was not logged ($APPEND_ERROR): run team-merge $(merge_target) again, which logs it" >&2
     fi
   done <<<"$trips"
@@ -780,7 +784,7 @@ breaker_scan() {
 # Before any word is judged, the base's reverts of the last 30 days, one merged outside team-merge
 # among them, so no default merge goes through on a base holding a revert no trip names yet.
 breaker_untold=''
-if [[ -n $breaker && -n $branch ]]; then
+if [[ -n $breaker ]]; then
   if ! fetch_pr; then
     breaker_untold=$fetch_error
   elif ! TZ=UTC git -C "$primary" log -z --reverse --since-as-filter='30 days ago' --fixed-strings --grep='This reverts commit' \
@@ -1122,6 +1126,13 @@ refuse_on_problems() {
     if [[ -n $unheld || -z $by ]]; then
       word='' message='' channel='' by="the word team-merge queued it on at $queued_at, which does not hold now"
     fi
+    # With no per-head word for the PR, a coordinator's plan was queued on the standing merge word of
+    # then, which the circuit breaker counts whether or not it can still be read or stands.
+    if [[ -n $breaker && -z $delegation ]] && ! jq -e .applies <<<"$head_word" >/dev/null &&
+      ledger_jq 'plan_approval | . != null and .by != "Daniel"' -e <<<"$events" >/dev/null; then
+      delegation=$(jq -r --arg at "$queued_at" '[.[] | select(.event == "merge-delegated" and .ts <= $at)] | last
+        | .message // empty | if type == "object" then .id else . end' <<<"$withdrawals") || jq_failed $?
+    fi
     return 0
   fi
   ((${#reasons[@]})) || return 0
@@ -1186,6 +1197,11 @@ log_default_refusal() {
   fi
   if [[ -n $holds ]]; then
     REFUSAL_FOOT="Daniel's default word does not hold: a run without --holds logs the refusal, so $on joins the waiting list, which asks Daniel for the per-head word; ask nothing in the thread"
+    return 0
+  fi
+  # The ledger holds no trip it could not take, so it does not yet say what this run refuses on.
+  if [[ -n $breaker_unlogged ]]; then
+    REFUSAL_FOOT="Daniel's default word does not hold, and the circuit breaker's trip was not logged ($breaker_unlogged): run team-merge $target again, which logs it"
     return 0
   fi
   if [[ -n $voided ]]; then
@@ -1491,11 +1507,21 @@ jq -n --arg task "$task" --arg url "$url" --arg merge "$merge" --arg head "$head
   '{task: $task, pr: $url, merge: $merge, head: $head, by: $by}'
 # Pushed now, before the steps that follow, so none of them failing can keep it off origin.
 ledger_push
-# The circuit breaker again, over the merged PR's own commits, so a revert PR trips as it merges. The
-# merge stands, so nothing here fails the run: the next run reads the base again.
+# The circuit breaker again, over the merged PR's own commits, so a revert PR trips as it merges. A
+# revert among them is judged on the base fetched again, which holds them and the merge each names.
+# The merge stands, so nothing here fails the run: the next run reads the base again.
 if [[ -n $breaker ]]; then
-  if ! { jq -c '.[] | {sha, date: .commit.committer.date, message: .commit.message}' <<<"$commits" >"$scratch/reverts" &&
-    breaker_scan "$scratch/reverts"; }; then
+  untold=''
+  if ! jq -c '.[] | {sha, date: .commit.committer.date, message: .commit.message}
+    | select(.message | contains("This reverts commit"))' <<<"$commits" >"$scratch/reverts"; then
+    untold=1
+  elif [[ -s $scratch/reverts ]]; then
+    fetched='' tripped=$BREAKER_TRIPS
+    fetch_pr base || untold=1
+    # A checkout that could not fetch may still hold what a trip needs.
+    if ! breaker_scan "$scratch/reverts"; then untold=1; elif [[ $BREAKER_TRIPS != "$tripped" ]]; then untold=''; fi
+  fi
+  if [[ -n $untold ]]; then
     echo "team-merge: PR #$number is merged, but whether it reverts an unattended merge cannot be told: the next team-merge run reads $base and trips the circuit breaker if it does" >&2
   fi
 fi
