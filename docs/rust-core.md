@@ -29,7 +29,7 @@ It states the design in the present tense, and what was decided when is in the [
   - [R:doc.no-retired-name] No retired name, an `_Avoid_` entry of `CONTEXT.md`, is used in the Rust core doc outside its decisions index or in `CONTEXT.md` outside its `_Avoid_` lines.
   - [R:doc.decisions-index] Each decision of the Rust core doc's index lands in one section that exists and is cited there once and nowhere else, or in an ADR that lists it in its sources, or in the index, or is superseded by another row, and in the last three is cited nowhere, and every citation is an id of the index.
   - [R:doc.port-template] Each port's subsection of the Rust core doc holds the template's seven parts, each once and in order.
-  - [R:doc.steps] Each step of the Rust core doc's steps table needs earlier steps only, and its Done by is - or a task id.
+  - [R:doc.steps] Each step of the Rust core doc's steps table is a whole number, with a lower-case letter or without but never both for one number, and comes after the step above it; its Needs is - or earlier steps joined by a comma, and its Done by is - or a task id.
 - `team check` holds the doc's tables to five more rules, the first the one `team check --write` carries out:
   - [R:doc.generated-columns] The Kind and Writers the contract allows cells of the port map's kinds table, and the Machine and States cells of the machines table for each machine `team-model` holds, are those the event enum, the contract's writers and the machines' tables give, and `team check --write` rewrites the Writers the contract allows and States cells.
   - [R:doc.port-map-paths] Each path of the port map's commands, hooks and library tables is in the checkout.
