@@ -13,7 +13,7 @@ use std::time::{Duration, Instant};
 use serde_json::{Value, json};
 use team_core::ledger::{
     self, Appended, Cut, LOCK, TAIL_BYTES, check, check_contract, check_lifecycle, compact,
-    cut_torn, cut_torn_within, fold, last_event, lifecycle_from, task_events, written,
+    cut_torn, fold, last_event, lifecycle_from, task_events, written,
 };
 use team_core::writer::{Batch, Request, Writer};
 use team_model::chain::{self, sha256_hex};
@@ -948,32 +948,7 @@ fn a_torn_line_that_cannot_be_kept_is_not_cut() {
 }
 
 #[test]
-fn a_torn_line_is_not_cut_while_another_holds_the_ledgers_lock() {
-    let home = torn_home(TORN.as_bytes());
-    let held = home
-        .platform
-        .lock_exclusive(&home.home.join(LOCK), None)
-        .expect("the lock");
-    let wait = Duration::from_millis(300);
-    let asked = Instant::now();
-    let error = cut_torn_within(&home.platform, &home.home, wait).expect_err("the lock is held");
-    assert!(asked.elapsed() >= wait);
-    assert!(asked.elapsed() < Duration::from_secs(2));
-    assert_eq!(
-        (error.class, error.exit_code(), error.to_string()),
-        (
-            Class::Conflict,
-            75,
-            "could not take the ledger's lock within 300ms".to_owned()
-        )
-    );
-    assert_eq!(home.text(), TORN);
-    assert_eq!(home.kept(), []);
-    drop(held);
-}
-
-#[test]
-fn the_start_waits_ten_seconds_for_the_lock_before_it_cuts() {
+fn a_torn_line_is_not_cut_while_another_holds_the_ledgers_lock_for_ten_seconds() {
     let home = torn_home(TORN.as_bytes());
     let held = home
         .platform
@@ -983,10 +958,15 @@ fn the_start_waits_ten_seconds_for_the_lock_before_it_cuts() {
     let error = cut_torn(&home.platform, &home.home).expect_err("the lock is held");
     assert!(asked.elapsed() >= Duration::from_secs(10));
     assert_eq!(
-        error.to_string(),
-        "could not take the ledger's lock within 10s"
+        (error.class, error.exit_code(), error.to_string()),
+        (
+            Class::Conflict,
+            75,
+            "could not take the ledger's lock within 10s".to_owned()
+        )
     );
     assert_eq!(home.text(), TORN);
+    assert_eq!(home.kept(), []);
     drop(held);
 }
 
