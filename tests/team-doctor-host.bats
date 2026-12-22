@@ -107,7 +107,14 @@ EOF
   stub_script timeout <<'EOF'
 if [[ $2 == systemctl ]]; then
   echo "$1" >>"$STUB_FIXTURES/bounds"
-  echo multi-user.target
+  if [[ ! -e $STUB_FIXTURES/graphical ]]; then
+    echo multi-user.target
+  elif [[ $3 == get-default ]]; then
+    echo graphical.target
+    exit 0
+  else
+    echo not-found
+  fi
   exit 124
 fi
 exec "$(<"$STUB_FIXTURES/timeout.real")" "$@"
@@ -119,6 +126,12 @@ EOF
   run_bin -0 team-doctor
   assert_desktop
   assert_equal "$(<"$STUB_FIXTURES/bounds")" 10
+  # The second call, made only under graphical.target.
+  : >"$STUB_FIXTURES/graphical"
+  : >"$STUB_FIXTURES/bounds"
+  run_bin -0 team-doctor
+  assert_desktop
+  assert_equal "$(<"$STUB_FIXTURES/bounds")" $'10\n10'
 }
 
 @test "on a headless host with op missing, the 1password line names op alone" {

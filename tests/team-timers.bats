@@ -2540,7 +2540,7 @@ EOF
   stack_json '{"heartbeat_janitor": true}'
   add_loose 200
   # Another gc running, as git records it: a live process on this host.
-  echo "$$ $(hostname)" >"$TEAM_HOME/.git/gc.pid"
+  echo "$$ $(command -p uname -n)" >"$TEAM_HOME/.git/gc.pid"
   run_bin -1 team-timers run
   assert_equal "$(steps "$output")" "lease checkpoint pack janitor"
   [[ $(grep ' pack: ' <<<"$output") =~ " pack: failed: fatal: gc is already running on machine " ]]
