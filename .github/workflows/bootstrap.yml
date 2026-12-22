@@ -34,17 +34,37 @@ jobs:
 
   bootstrap-arch:
     runs-on: ubuntu-24.04
-    container: archlinux:latest # zizmor: ignore[unpinned-images] a drill run by hand on a fresh Arch install, with no secret and a read-only token
     steps:
-      # git and gh, and Daniel's own user with sudo (passwordless here, where nobody can type it).
-      - name: Daniel's first steps
-        run: |
-          pacman -Syu --noconfirm --needed git github-cli sudo
-          useradd -m daniel
-          echo 'daniel ALL=(ALL) NOPASSWD: ALL' >/etc/sudoers.d/daniel
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - run: |
-          chown -R daniel "$GITHUB_WORKSPACE"
-          sudo -u daniel -H tests/bootstrap-drill ci-arch
+      # A fresh Arch machine: a container that boots systemd, whose user services teamd is one of,
+      # which a job's own `container:` cannot do. The image is unpinned, as the drill is of a fresh
+      # install, run by hand, with no secret and a read-only token; privileged, as systemd needs,
+      # on a runner thrown away after the job.
+      - name: A fresh Arch machine
+        run: |
+          docker run --detach --name arch --privileged --cgroupns=private \
+            --tmpfs /run --tmpfs /tmp:exec,mode=1777 archlinux:latest \
+            bash -c 'pacman -Syu --noconfirm --needed systemd git github-cli sudo && exec /usr/lib/systemd/systemd'
+          for ((i = 0; i < 150; i++)); do
+            state=$(docker exec arch systemctl is-system-running 2>/dev/null) || true
+            [[ $state != running && $state != degraded ]] || exit 0
+            sleep 2
+          done
+          docker logs arch
+          echo "::error::the Arch machine did not boot: ${state:-no answer}"
+          exit 1
+      # Daniel's own user with sudo (passwordless here, where nobody can type it), the checkout at
+      # ~/agent-team, and the user manager that Daniel's SSH login would have started.
+      - name: Daniel's first steps
+        run: |
+          docker exec arch bash -c 'useradd -m daniel && echo "daniel ALL=(ALL) NOPASSWD: ALL" >/etc/sudoers.d/daniel'
+          docker cp "$GITHUB_WORKSPACE" arch:/home/daniel/agent-team
+          docker exec arch bash -c 'chown -R daniel: /home/daniel/agent-team && systemctl start "user@$(id -u daniel).service"'
+      - name: The drill
+        run: |
+          uid=$(docker exec arch id -u daniel)
+          docker exec --user daniel --workdir /home/daniel/agent-team \
+            --env HOME=/home/daniel --env USER=daniel --env LOGNAME=daniel \
+            --env XDG_RUNTIME_DIR="/run/user/$uid" arch tests/bootstrap-drill ci-arch
