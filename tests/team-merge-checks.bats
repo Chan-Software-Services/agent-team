@@ -172,7 +172,7 @@ in_background() {
   echo "nope" >"$gh_dir/edit.error"
   run_bin -1 --separate-stderr team-merge T14
   not_merged
-  assert_contains "$stderr" "team-merge: PR #5's check box \`bin/check one\` passed on ${head:0:7}, but cannot be ticked (gh: nope); the next run ticks it"
+  assert_contains "$stderr" "team-merge: PR #5's check box \`bin/check one\` passed on ${head:0:7}, but cannot be ticked (gh: nope); a later run ticks it if the PR is still unmerged"
   assert_contains "$(pr_body)" '- [ ] check: `bin/check one`'
   rm "$gh_dir/edit.error" "$gh_dir/check.extra"
   run_bin -0 --separate-stderr team-merge T14

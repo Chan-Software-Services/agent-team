@@ -2,7 +2,7 @@
 
 A builder, a planner or a reviewer reads this when a refusal of one of its Bash calls names no allowed way, as its role's "When something is denied" says; the ops role and topic sessions never use it.
 Each way below is the same act in a form the guards read structurally, which Daniel approved in advance.
-It lifts no guard: the redo meets the same guards again.
+It lifts no guard: the redo meets the deny rules and hooks that hold the tool it uses.
 It is for a refusal of a call's form, never of its act.
 
 ## When a standing way applies
