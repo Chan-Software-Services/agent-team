@@ -707,7 +707,7 @@ $WORKER_INSTRUCTIONS"
   grep -qF 'approve a small plan yourself with `team-log T<n> plan-approved by=coordinator`' <<<"$approve"
   grep -qF 'the ask listing `scope.txt` and saying the approval is the merge word' <<<"$approve"
   grep -qF 'log their yes with `team-log T<n> plan-approved by=Daniel ask=<id> message=<id>`, which records the plan'"'"'s files and scope itself' <<<"$approve"
-  grep -qF 'for agent-team only Daniel'"'"'s is a merge word, yours starting the build alone' <<<"$approve"
+  grep -qF 'for agent-team yours is one only under their standing word, `merge-delegated`;' <<<"$approve"
   grep -qF 'their withdrawal, `team-log T<n> plan-approval-withdrawn message=<id>`, stops the build until they approve it again.' <<<"$approve"
   [[ $approve != *merge-preapproved* ]]
 }
@@ -728,10 +728,11 @@ $WORKER_INSTRUCTIONS"
   local rule merge
   rule=$(section coordinator 'Branches and merging' | grep -F 'A PR merges only on')
   merge=$(awk '/^6\. \*\*Merge\.\*\*/ { on = 1 } /^7\. / { on = 0 } on' "$manual")
-  grep -qF "A PR merges only on Daniel's per-head word or on the default word, the task's approved plan, unasked but never for agent-team until the reviewer App is set up, on a short-list path (\`bin/lib/guarded\`), a security or real-data finding, a changed plan or a withdrawal (\`~/agent-team/sops/merging.md\`); and never red:" <<<"$rule"
+  grep -qF "A PR merges only on Daniel's per-head word or on the default word, the task's approved plan, unasked but never on a short-list path (\`bin/lib/guarded\`), a security or real-data finding, a changed plan, a withdrawal or a tripped breaker (\`~/agent-team/sops/merging.md\`); and never red:" <<<"$rule"
   grep -qF 'or when `team-next` or `team-state` says the default word covers it, run `team-merge T<n>` with no ask and tell them, naming those notes' <<<"$merge"
-  grep -qF 'the default word holds for any head whose review passed, until the plan changes or Daniel withdraws it for the task, a project or all, `team-log T<n> merge-default-withdrawn scope=<task|project|all> message=<id> channel=<id>` (`merge-default-restored` gives it back);' <<<"$merge"
-  grep -qF 'on a refusal of the default word, ask Daniel for the per-head word with `team ask`, its text naming the PR'"'"'s URL, or approve a changed plan again as step 3 says;' <<<"$merge"
+  grep -qF 'the default word holds for any head whose review passed, until the plan changes or Daniel withdraws it for the task, a project or all, `team-log T<n> merge-default-withdrawn scope=<task|project|all> message=<id> channel=<id>` (`merge-default-restored` gives it back, and lifts the breaker a revert trips);' <<<"$merge"
+  grep -qF 'on a refusal of the default word, the PR joins the list for Daniel'"'"'s per-head word (never ask in the thread), or approve a changed plan again as step 3 says;' <<<"$merge"
+  grep -qF 'and on agent-team through own commits under the carry'"'"'s rules (`sops/merging.md`);' <<<"$merge"
   grep -qF 'after a merge on the default word, post with `team post` the text of any post it says failed' <<<"$merge"
   # The texts the manual quotes are the scripts' own.
   grep -qF '"merge on the default word: run team-merge' "$REPO_ROOT/bin/team-next"
@@ -760,8 +761,9 @@ $WORKER_INSTRUCTIONS"
   if grep -nF 'a worker waits on its PR' "$manual"; then return 1; fi
 }
 
-# The retired words (T276): the plan-time word with its registry key, and the standing word.
-retired_words='merge_with_plan|merge-preapprov|merge-standing|plan-time|standing word|pre-approved|preapprov'
+# The retired words (T276): the plan-time word with its registry key, and the old standing word's
+# kinds, since "standing word" now names merge-delegated (T938).
+retired_words='merge_with_plan|merge-preapprov|merge-standing|plan-time|pre-approved|preapprov'
 
 @test "no tracked Markdown names a retired merge word but sops/merging.md's history of them and the fixtures" {
   local found
@@ -784,10 +786,13 @@ retired_words='merge_with_plan|merge-preapprov|merge-standing|plan-time|standing
   grep -qF '`merge_authority` in `bin/lib/ledger.jq`' "$sop"
   grep -qF 'def merge_authority($url; $head; $project; $own; $withdrawals):' "$REPO_ROOT/bin/lib/ledger.jq"
   # The words' and the withdrawals' events, each written by team-log, and the commands that log them.
-  for kind in merge-approved plan-approved plan-approval-withdrawn merge-default-withdrawn merge-default-restored; do
+  for kind in merge-approved plan-approved plan-approval-withdrawn merge-default-withdrawn merge-default-restored \
+    merge-delegated merge-delegation-withdrawn merge-breaker-tripped merge-word-refused; do
     grep -qF "\`$kind\`" "$sop"
   done
-  grep -qF '`team-log T<n> merge-approved url=<PR url> message=<id> head=<the full sha it asked on>`' "$sop"
+  grep -qF '`team-log T<n> merge-approved url=<PR url> message=<id> head=<listed head> item=<n>`' "$sop"
+  grep -qF '`team-log T<n> merge-delegated message=<id> channel=<id>`' "$sop"
+  grep -qF '`team-log T<n> merge-delegation-withdrawn message=<id> channel=<id>`' "$sop"
   grep -qF '`team-log T<n> plan-approved by=Daniel ask=<id> message=<id>`' "$sop"
   grep -qF '`team-log T<n> plan-approved by=coordinator`' "$sop"
   grep -qF '`team-log T<n> plan-approval-withdrawn message=<id>`' "$sop"
@@ -799,6 +804,10 @@ retired_words='merge_with_plan|merge-preapprov|merge-standing|plan-time|standing
   grep -qE '^  plan-approval-withdrawn +team-log +message \(id\)' <<<"$output"
   grep -qE '^  merge-default-withdrawn +team-log +scope, message \(id\), channel \(id\)' <<<"$output"
   grep -qE '^  merge-default-restored +teamd +scope, message \(id\), channel \(id\)' <<<"$output"
+  grep -qE '^  merge-delegated +teamd +message \(id\), channel \(id\)' <<<"$output"
+  grep -qE '^  merge-delegation-withdrawn +team-log, team-merge +message \(id\), channel \(id\)' <<<"$output"
+  grep -qE '^  merge-breaker-tripped +team-merge +scope, url, merge, merged_at, revert, reverted_at' <<<"$output"
+  grep -qE '^  merge-word-refused +team-merge +url, head, word \(default\|carried\), reasons \(list\)' <<<"$output"
   # The order, the files the approval hashes, and the giving back of all said plainly.
   grep -qF '1. The per-head word, when a `merge-approved` names the PR'"'"'s URL.' "$sop"
   grep -qF '2. The default word, when none does, or when the per-head word does not hold for a reason of its own.' "$sop"
@@ -832,11 +841,29 @@ retired_words='merge_with_plan|merge-preapprov|merge-standing|plan-time|standing
   grep -qF "the team's own project merges unattended only behind the reviewer App's check, which is not set up" "$sop"
   grep -qF "the team's own project merges unattended only behind the reviewer App's check, which is not set up" "$REPO_ROOT/bin/lib/ledger.jq"
   grep -qF 'A release to `main`: it stays Daniel'"'"'s own' "$sop"
+  # The standing word, the carry, the breaker and the one list, each text the scripts print.
+  grep -qF '"on the plan the coordinator approved at <ts>, under your standing merge word <link>"' "$sop"
+  grep -qF '"merge on Daniel'"'"'s carried word: run team-merge T<n> for ..."' "$sop"
+  grep -qF 'merge on Daniel\u0027s carried word: run team-merge \($merge) for \($facts)' "$REPO_ROOT/bin/team-next"
+  grep -qF '"Standing merge word for the team'"'"'s own project since <ts> (Discord message <id>, <task>)"' "$sop"
+  grep -qF '"Standing merge word for the team'"'"'s own project since \(.ts) (Discord message \(.message | door_id), \(.task))"' "$REPO_ROOT/bin/lib/ledger.jq"
+  grep -qF '"Default merge word off for project <p> since <ts>: the circuit breaker, <revert7> reverted"' "$sop"
+  grep -qF '"Default merge word off for \(default_scope_text) since \(.ts): the circuit breaker, \(.revert[:7]) reverted"' "$REPO_ROOT/bin/lib/ledger.jq"
+  grep -qF '"Default merge word off for project <p> since <ts>: the circuit breaker (<revert7> reverted <url>, <task>)"' "$sop"
+  grep -qF '"Default merge word off for \(default_scope_text) since \(.ts): the circuit breaker (\(.revert[:7]) reverted \(.url), \(.task))"' "$REPO_ROOT/bin/lib/ledger.jq"
+  grep -qF '"merge all"' "$sop"
+  grep -qF 'pub const HOUR: Duration = Duration::from_secs(3600);' "$REPO_ROOT/crates/teamd/src/merge_list.rs"
+  grep -qF 'at most once an hour' "$sop"
   # Each merge kind the manual and the SOP name is a kind of the contract, written by team-log, or by
-  # teamd for the words team-log logs through team word log, but merge-due, team-sweep's finding.
+  # teamd for the words team-log logs through team word log, but the two team-merge alone writes and
+  # merge-due, team-sweep's finding.
+  for kind in merge-breaker-tripped merge-word-refused; do
+    assert_equal "$(jq -r --arg k "$kind" '[.kinds[$k].writer] | flatten | join(",")' "$contract")" team-merge
+  done
   grep -qF '`merge-due` finding' "$sop"
   grep -qF '"merge-due"' "$REPO_ROOT/bin/lib/ledger.jq"
-  for kind in $(grep -ohE '`(merge|plan)-[a-z-]+`' "$manual" "$sop" | tr -d '`' | grep -vx merge-due | sort -u); do
+  for kind in $(grep -ohE '`(merge|plan)-[a-z-]+`' "$manual" "$sop" | tr -d '`' |
+    grep -vxE 'merge-due|merge-breaker-tripped|merge-word-refused' | sort -u); do
     assert_equal "$(jq -r --arg k "$kind" '[.kinds[$k].writer // empty] | flatten | (index("team-log") != null or index("teamd") != null)' "$contract")" true
   done
   # The review briefs' guarded areas and the stow skill's row of Daniel's decisions.
@@ -850,7 +877,9 @@ retired_words='merge_with_plan|merge-preapprov|merge-standing|plan-time|standing
   reviewer=$(section reviewer 'What you do')
   grep -qF 'Each `blocking` finding, `note: correctness`, `security` or `real-data` goes back, all of a review'"'"'s in one round, with its plain `change` notes but a `note: design`, as the review'"'"'s `sent_back`; a review that counts only plain notes is a pass, and `team-next` records every review'"'"'s plain notes not sent back as findings (`team findings`);' "$manual"
   grep -qF '`verify` when the round only edited the PR body, else with `rereview`' "$manual"
-  grep -qF 'ask Daniel in the thread to merge, with the full PR URL, naming the notes the merge line names' "$manual"
+  grep -qF 'once it prints the merge ask'"'"'s facts, post the merge line'"'"'s notes to the thread (`teamd` lists new heads), or when `team-next`' "$manual"
+  # No merge is asked for in a thread: the waiting list asks it, so Daniel never gets both.
+  if grep -nE 'ask Daniel in the thread to merge|Daniel'"'"'s "merge it"|fast-forwards that checkout' "$manual"; then return 1; fi
   grep -qF '`change` is on a line the PR adds or changes, `before` on code it did not change' <<<"$reviewer"
   grep -qF 'Only a `change` plain `note` beside another kind goes back; any other is queued as the task'"'"'s follow-up at the verdict; so a finding the PR must not merge with is `blocking`, or one of the three note kinds.' <<<"$reviewer"
   grep -qF 'A review that counts only plain notes is a pass: a `pass` verdict, and `agent-review` success where you set it.' <<<"$reviewer"
@@ -1264,7 +1293,7 @@ retired_words='merge_with_plan|merge-preapprov|merge-standing|plan-time|standing
   grep -qxF -- "- A reply that answers by number (\"3 yes, 5 no\") goes to each number's item, which \`team inbox --item <n>\` names: an ask's answer is \`team answer --item <n> <message id>\`, a PR's merge word its \`merge-approved\` as step 6 says, and an interview is answered in its thread; tell Daniel of a number that no longer waits, as \`--item\` says." <<<"$discord"
   # Step 6 is the one that logs the merge word, as the routing line points.
   grep -qE '^6\. \*\*Merge\.\*\*' "$manual"
-  grep -qF 'log the message it came in with `team-log T<n> merge-approved url=<PR url> message=<id> head=<the full sha you asked on>`' "$manual"
+  grep -qF 'On Daniel'"'"'s "merge <n>" or "merge all", log it with `team-log T<n> merge-approved url=<PR url> message=<id> head=<listed head> item=<n>` (no `item` for all; `team word` reads it back)' "$manual"
   # The status-report skill leads with the count and the item that unblocks the most, and posts the
   # ranked list once the answer is sent.
   grep -qxF -- "- Lead with what waits on Daniel: say in the answer's first line how many items wait, or that nothing does, and name the first item of \`waiting.md\`, the one whose answer unblocks the most; once the answer is sent run \`team inbox --post\`, which posts the numbered list as the newest message in \`#coordinator\`, ranked by how much work each answer unblocks with the count on each line, so Daniel answers right under it; never repeat its list, and in a task's thread name that task's items by their numbers in the team home's \`waiting.md\`; when it fails, list them yourself from the snapshot, the ones holding the most work first." "$skill"

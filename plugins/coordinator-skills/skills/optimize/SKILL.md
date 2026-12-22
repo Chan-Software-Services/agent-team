@@ -78,9 +78,10 @@ With every audit found, the merge line carries one `; proof <path>: audit <outco
 
 - A proof whose audit **holds**, on a plan whose default word holds: `team-next` prints `merge on the default word`, and you run `team-merge T<n>` and tell Daniel as for any task, naming each proof's bound, the measurement, the gap and the audit line.
 - A **split** or **reversed** audit turns the default word's merge into a merge ask, adding `the audit of <path> is <outcome>, so the default word does not hold: <reason>`.
-  Ask Daniel in the thread for the per-head word, with the full PR URL, and show the proof beside the consultant's verdict, side by side: for each such proof, its bound, its measurement and gap, the consultant's claim and negation, the verdict, the weakest point, and the reason.
+  Run `team-merge T<n>` once, which refuses and logs it, so the waiting list asks Daniel for the per-head word; ask nothing in the thread.
+  With the merge line's notes, post in the thread the full PR URL and the proof beside the consultant's verdict, side by side: for each such proof, its bound, its measurement and gap, the consultant's claim and negation, the verdict, the weakest point, and the reason.
   Their word is their reading of the proof, and `team-merge` merges past a split or reversed audit only with it, but never past a missing or stale one.
-- For any ask with an audit that holds, name each proof's bound, measurement, gap and audit line in the ask, since Daniel's yes covers the proof as much as the code.
+- For any merge with an audit that holds that waits on Daniel's word, name each proof's bound, measurement, gap and audit line in the notes you post, since Daniel's yes covers the proof as much as the code.
 
 Close as for any task, `team-close T<n>`, once the PR has merged.
 A later change to code a proof covers meets the proof in its review's `## Proofs` list: it keeps the bound, or updates the proof and audits it again.
