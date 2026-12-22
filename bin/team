@@ -6,6 +6,7 @@
 #   team lease take [--steal] [--accept-ledger] | release [--commit <sha>]
 #   team post [T<n> | --coordinator | --assistant | --interview T<n>] --file <text> [--attach <image>]...
 #   team post --interview T<n> --retract <message id>
+#   team post --assistant --release [--thread <id>] --file <text>
 #   team conversation open T<n> --name <name> [--interview | --topic]
 #   team conversation open --assistant --name <name> [--from <message id>]
 #   team conversation archive <id>

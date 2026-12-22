@@ -676,6 +676,31 @@ $WORKER_INSTRUCTIONS"
   grep -qF '`team-handoff` moves the team off this machine' "$manual"
 }
 
+@test "the handoff skill posts the release text in #assistant too, in the thread that asked for the restart, read from the records before the release" {
+  local skill=$plugin/skills/handoff/SKILL.md post asking run
+  post=$(grep -E '^6\. \*\*Post the final message\.\*\*' -A4 "$skill")
+  run=$(grep -E '^5\. \*\*Run\.\*\*' -A3 "$skill")
+  grep -qF 'in `#coordinator` word for word' <<<"$post"
+  grep -qF 'Post nothing in `#assistant` yourself' <<<"$post"
+  grep -qF '`team-handoff` has posted the release line there' <<<"$post"
+  # team-handoff posts the line, in the thread step 3 found when it is given one.
+  grep -qF '`team-handoff --thread <id>` with the Discord id of the thread step 3 found' <<<"$run"
+  grep -qF 'posts the release line in `#assistant` (in the thread given, else at the bottom' <<<"$run"
+  # No run records --thread, so a run again is told to name it.
+  grep -qF 'No run records `--thread`, so a run again, below, names the same one.' <<<"$run"
+  # The asking thread is read from the records, never typed from memory, and before the release.
+  asking=$(grep -E '^3\. \*\*Post\.\*\*' -A4 "$skill")
+  grep -qF 'answered or not' <<<"$asking"
+  grep -qF '`team-assistant list --to coordinator --channel`' <<<"$asking"
+  grep -qF 'A thread Daniel names or links in their own message in `#coordinator` wins' <<<"$asking"
+  # A hand-off's thread is taken only when the hand-off is about this request, so an unrelated old thread is not.
+  grep -qF 'only when that hand-off (`team-assistant show H<n>`) is about this restart or handoff' <<<"$asking"
+  grep -qF 'never one typed from memory' <<<"$asking"
+  # The same-machine case and the sops that repeat the post name the second place.
+  grep -qF 'has already posted the release line in `#assistant`' "$REPO_ROOT/sops/portability.md"
+  grep -qF '`#assistant`' <(grep -F 'posts "Released at ..."' "$REPO_ROOT/sops/drills.md")
+}
+
 @test "the resume skill holds the procedure in order: read, catch up on Discord, relaunch, log, post, clean up" {
   local skill=$plugin/skills/resume/SKILL.md steps
   steps=$(grep -oE '^[0-9]+\. \*\*[A-Za-z ]+\.\*\*' "$skill" | sed -E 's/^[0-9]+\. \*\*(.*)\.\*\*$/\1/' | paste -sd ,)

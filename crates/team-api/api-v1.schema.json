@@ -3067,6 +3067,15 @@
             "string",
             "null"
           ]
+        },
+        "thread": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "release": {
+          "type": "boolean"
         }
       },
       "required": [

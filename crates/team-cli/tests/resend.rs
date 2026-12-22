@@ -103,6 +103,8 @@ fn once(fixture: &Fixture, time: &Time) -> Result<PostAnswer, ClientError> {
         attach: Vec::new(),
         retract: None,
         call: Some("0123456789abcdef0123456789abcdef".to_owned()),
+        thread: None,
+        release: false,
     };
     resend::once(&fixture.platform, resend, "post", |client| {
         client.post(&request)
