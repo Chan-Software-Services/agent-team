@@ -126,20 +126,22 @@
 # lock: a run that finds it held exits 75, running nothing.
 # Each check runs from the root of a fresh detached worktree of exactly the head (git worktree prune
 # then add in the primary checkout, no hook run; removed after it and however the run ends but by
-# SIGKILL), with no input, under team-heavy, stopped by timeout after TEAM_MERGE_CHECK_SECONDS
-# (default 1800), its TMPDIR a fresh directory. Under Daniel's per-head word the rest of its
-# environment is team-merge's.
+# SIGKILL, one that cannot be removed named as the run ends), with no input, under team-heavy,
+# stopped by timeout after TEAM_MERGE_CHECK_SECONDS (default 1800), its TMPDIR a fresh directory.
+# Under Daniel's per-head word the rest of its environment is team-merge's.
 # Under the default word, on any project, it holds only PATH, LANG, USER, TMPDIR, a HOME and the
 # XDG_*_HOME under a second fresh directory, GIT_CONFIG_NOSYSTEM=1, GIT_CONFIG_GLOBAL=/dev/null,
 # GIT_TERMINAL_PROMPT=0, GIT_SSH_COMMAND=false, CLAUDE_CONFIG_DIR the fresh home's .claude,
 # RUSTUP_HOME the owner's ~/.rustup and CARGO_HOME a fresh directory under the fresh home. What it
-# does not hold: on macOS, a tool that keeps its login in the login keychain and looks it up whatever
-# the home (gh with its keyring store may; Claude Code is pointed away by CLAUDE_CONFIG_DIR, on the
+# does not hold: the git config of the primary checkout, whose linked worktree the check runs in, so
+# a credential.helper set there, or a login kept in a remote's URL or an http.extraHeader there, is
+# found; on macOS, a tool that keeps its login in the login keychain and looks it up whatever the
+# home (gh with its keyring store may; Claude Code is pointed away by CLAUDE_CONFIG_DIR, on the
 # untested assumption that with it set, it looks up a keychain entry named for that directory, not
 # the owner's default one); code that reads a file or the keychain by its own absolute path or
 # service name, or runs ssh itself, as the machine's user; no kernel confinement on the machine
-# holds reads (bin/lib/confine.py handles no read right), so every build and test a builder runs of a
-# PR's code has the same reach today.
+# holds reads (bin/lib/confine.py handles no read right), so every build and test a builder runs of
+# a PR's code has the same reach today.
 # A check's output goes to ${XDG_CACHE_HOME:-~/.cache}/agent-team/pre-merge/T<n>/<head>/
 # <n>-<command slug>.log, readable by the owner alone, removed on a pass; a run that comes to the
 # check boxes, every other condition holding, removes the logs there over 30 days old. A check the
@@ -150,6 +152,9 @@
 # passes it, by gh pr edit --body-file; a tick that fails is said, and the next run ticks it); a
 # failure refuses with the log's path, the lines that name a failure and the last 20 lines.
 # Any failure is exit 1 with every reason, and gh pr merge is never called.
+# The words are read before the first check, which may be hours before the merge: on a base with no
+# merge queue, a run that took the checks' lock holds the merge once more right before gh pr merge,
+# through --holds, and ends as that run does, with its reasons, when it does not exit 0.
 # A task whose deliverable is pr-with-proof (the optimize path), or whose PR lists a docs/proofs/*.md
 # file, has each proof the PR adds, changes or renames judged by proof_check in bin/lib/team.sh, on
 # the PR's head fetched into the primary checkout: a proof missing, misshapen (team proof check's
@@ -329,7 +334,7 @@
 # head is not <head> among them, and so is a run that ends before it judged (a die: the task's
 # events, the registry or jq failing); 75 every reason is one that cannot be told now, as above.
 # team-land runs it before it posts agent-review on a trial commit, and takes the PR out of the
-# queue on exit 1.
+# queue on exit 1; team-merge runs it itself after the PR's own checks, as above.
 # Exit 0 merged, another team-merge is landing the PR or logged it merged; 1 refused, the merge
 # failed, or the queue dropped the PR; 2 a malformed command line; 75 the PR is still in the
 # queue, or in none with nothing merged, or another team-merge held the code checkout's lock past
@@ -479,7 +484,7 @@ remove_check_dirs() {
   ((${#check_dirs[@]})) || return 0
   chmod -R u+rwX "${check_dirs[@]}" 2>/dev/null || true
   git -C "$primary" worktree remove --force "${check_dirs[0]}" >/dev/null 2>&1 || true
-  team_tmp_rm "${check_dirs[@]}"
+  team_tmp_rm "${check_dirs[@]}" || true
   check_dirs=()
 }
 # Run <command>... without the checks' lock, for one that may run on past this run: a check's own
@@ -1563,6 +1568,17 @@ else
   fi
   if ! TEAM_HOME=$TEAM_HOME "$(dirname "$TEAM_LIB")/team" status >/dev/null 2>"$scratch/teamd-status"; then
     die "teamd does not answer ($(grep . "$scratch/teamd-status" | tail -n 1 || echo "team status failed")), so PR #$number was not merged"
+  fi
+  # The words were read before the checks, which may have run for hours: a run that took their
+  # lock holds the merge once more, since with no queue nothing else reads them again.
+  if [[ -n $checks_fd ]]; then
+    rc=0
+    TEAM_HOME=$TEAM_HOME without_merge_lock without_checks_lock "$(dirname "$TEAM_LIB")/team-merge" "$task" \
+      --pr "$url" --holds "$head" </dev/null >/dev/null 2>"$scratch/hold" || rc=$?
+    if ((rc)); then
+      cat "$scratch/hold" >&2
+      exit "$rc"
+    fi
   fi
   gh pr merge "$number" --repo "$repo" "--$method" --match-head-commit "$head" >&2 ||
     die "gh pr merge did not merge PR #$number (exit $?); nothing was logged"

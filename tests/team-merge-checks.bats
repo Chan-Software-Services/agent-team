@@ -389,6 +389,31 @@ unlisted() {
   assert_equal "$(check_events | jq -r .exit)" 0
 }
 
+@test "a default word withdrawn while a check runs merges nothing, the pass standing" {
+  with_checks "bin/check one"
+  default_word
+  reviewed "bin/check one"
+  check_does "jq -cn '{ts: \"2026-10-22T04:00:00Z\", task: \"T14\", event: \"merge-default-withdrawn\", scope: \"task\", message: \"1562676874444800000\", channel: \"1563\"}' >>'$TEAM_HOME/ledger.jsonl'"
+  run_bin -1 --separate-stderr team-merge T14
+  not_merged
+  assert_contains "$stderr" "the default word was withdrawn for T14 at 2026-10-22T04:00:00Z in Discord message 1562676874444800000, and not given back since"
+  assert_equal "$(check_events | jq -r .exit)" 0
+}
+
+@test "a check's directory that cannot be removed is named, the check logged and the PR merged" {
+  with_checks "bin/check one"
+  fails_on_call rm no-path-yet
+  # The check keeps git from removing its checkout, and has rm fail on it from here.
+  check_does 'echo "$PWD" >"$STUB_FIXTURES/rm.fail-on"' 'rm .git'
+  run_bin -0 --separate-stderr team-merge T14
+  local checkout
+  checkout=$(ran | cut -d' ' -f1)
+  assert_equal "$(check_events | jq -r .exit)" 0
+  assert_contains "$(pr_body)" '- [x] check: `bin/check one` shows it passes'
+  assert_equal "$(merged_events | jq -r .head)" "$head"
+  assert_contains "$stderr" "team-merge: could not remove $checkout"
+}
+
 # bin/check writes its environment's facts to $GH_DIR/env and its variables' names to $GH_DIR/names,
 # with team-merge run holding a variable of its own and a global git credential.helper: record_env
 record_env() {
