@@ -424,6 +424,23 @@ rust: cargo fmt --all --check"
 rust: cargo fmt --all --check"
 }
 
+# teamd's day-roll tests run bin/lib/content-scan, which sources content-scan.sh, which reads
+# content-patterns.json, and, as a guard, guard.sh.
+@test "tests/run rust --changed runs the steps on a change to content-scan.sh, content-patterns.json or guard.sh alone" {
+  local copy=$BATS_TEST_TMPDIR/copy name
+  rust_checkout "$copy"
+  for name in content-scan.sh content-patterns.json guard.sh; do
+    cat "$copy/bin/lib/$name" >"$BATS_TEST_TMPDIR/keep"
+    rm -f "${copy:?}/bin/lib/$name"
+    { cat "$BATS_TEST_TMPDIR/keep"; echo; } >"$copy/bin/lib/$name"
+    run -0 --separate-stderr "$copy/tests/run" rust --changed base
+    assert_contains "$output" "rust --changed base: 1 Rust path changed
+  bin/lib/$name
+rust: cargo fmt --all --check"
+    git -C "${copy:?}" checkout -q -- "bin/lib/$name"
+  done
+}
+
 # vcs-github reads both files of the reviewer App from the code checkout it is handed, and teamd's
 # intake test links the real bin/lib/review-app-repos into the one it serves.
 @test "tests/run rust --changed runs the steps on a change to bin/lib/review-app or bin/lib/review-app-repos alone" {

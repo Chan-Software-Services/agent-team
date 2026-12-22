@@ -161,6 +161,8 @@
 # - bin/team-tickets, which team-core's report tests run, and what it sources: bin/lib/chrome.sh,
 #   bin/lib/team.sh and the four libraries team.sh always sources, platform.sh, github-login.sh,
 #   temp-files.sh and teamd.sh;
+# - bin/lib/content-scan.sh, bin/lib/content-patterns.json and bin/lib/guard.sh, which
+#   bin/lib/content-scan, run by teamd's day-roll tests, sources and reads;
 # - bin/team-timers, bin/team-level, bin/lib/content-scan, bin/lib/discord-channels,
 #   bin/lib/inbox-rules, bin/lib/post-checks, bin/lib/worker-login, bin/lib/review-app and
 #   bin/lib/review-app-repos, which the crates run or read at run time from their code checkout
@@ -605,7 +607,7 @@ run_shellcheck() {
 }
 
 # The Rust paths (see the header), as an extended regular expression on a path from the root.
-rust_paths='^(Cargo\.toml|Cargo\.lock|clippy\.toml|deny\.toml|CONTEXT\.md|templates/proof\.md|docs/(rust-core\.md|adr/.+)|rust-toolchain\.toml|\.config/nextest\.toml|comment-check(\.toml|-baseline\.json)|tests/(run|crate-rules|rust-reads|rust-tree-(rules|exceptions))|\.github/workflows/(ci|rust-macos)\.yml|bin/team-(level|tickets|timers)|bin/lib/((ledger-contract|lifecycle|repo-moves|stall-limits)\.json|(ledger|time|upcast)\.jq|(command_text|fence_rules)\.py|(chrome|github-login|platform|team|teamd|temp-files)\.sh|tools\.lock|content-scan|discord-channels|inbox-rules|post-checks|review-app|review-app-repos|worker-login)|toolkits/.+/(\.mcp\.json|SKILL\.md|agents/.+)|tests/fixtures/ledger-(2026-10-23\.jsonl|shapes/.+)|(crates|servers|tests/fixtures/(comment-check|fold|reports/builder|rust-deny)|toolkits/rust|tests/toolkits/fixtures/rust-crate)/.+)$'
+rust_paths='^(Cargo\.toml|Cargo\.lock|clippy\.toml|deny\.toml|CONTEXT\.md|templates/proof\.md|docs/(rust-core\.md|adr/.+)|rust-toolchain\.toml|\.config/nextest\.toml|comment-check(\.toml|-baseline\.json)|tests/(run|crate-rules|rust-reads|rust-tree-(rules|exceptions))|\.github/workflows/(ci|rust-macos)\.yml|bin/team-(level|tickets|timers)|bin/lib/((content-patterns|ledger-contract|lifecycle|repo-moves|stall-limits)\.json|(ledger|time|upcast)\.jq|(command_text|fence_rules)\.py|(chrome|content-scan|github-login|guard|platform|team|teamd|temp-files)\.sh|tools\.lock|content-scan|discord-channels|inbox-rules|post-checks|review-app|review-app-repos|worker-login)|toolkits/.+/(\.mcp\.json|SKILL\.md|agents/.+)|tests/fixtures/ledger-(2026-10-23\.jsonl|shapes/.+)|(crates|servers|tests/fixtures/(comment-check|fold|reports/builder|rust-deny)|toolkits/rust|tests/toolkits/fixtures/rust-crate)/.+)$'
 
 # The changed Rust paths, one per line, sorted (see the header).
 changed_rust_paths() {
