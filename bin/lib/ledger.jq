@@ -2533,6 +2533,43 @@ def hooks_changed_sessions($tasks; $sessions; $changed):
 # Sort by task number.
 def by_task_number: sort_by(.task[1:] | tonumber);
 
+# The following defs serve team-timers' quota step, which logs the week's stop and its end.
+
+# How the reason of the park it logs for the stop starts.
+def week_stop_start: "the week's usage ran out at ";
+
+# Whether a park of the state is a stop park, the one that step logs: of cause limit, naming no
+# role, with that reason. A usage limit logged by hand is none, so the step never ends one.
+def is_week_stop:
+  .cause == "limit" and .role == null and (.reason // "" | tostring | startswith(week_stop_start));
+
+# The lines that bring the ledger in line with $week (team-quota status --json's week, or null for
+# no reading of it), over every ledger event as one array (ledger_events'), in task number order.
+# The week is out while its use is at least 100% and it has not reset: each open task with
+# unfinished work and no stop park standing gets one. Once it is not out, each stop park standing
+# is ended when the week is back: it has reset, the account's own usage read says under 100% (a
+# read can fall before the reset), or the reading is of a later window than the park. A session's
+# status line saying under 100% in the park's own window says nothing: it can be older usage.
+def week_stop_events($week):
+  if $week == null then empty
+  else
+    ($week.used >= 100 and ($week.reset | not)) as $out
+    | (($week.resets_at | fromdateiso8601) - 7 * 86400) as $window
+    | open_task_events | by_task | to_entries | map({task: .key, events: .value}) | by_task_number[]
+    | .task as $task | .events as $events
+    | [$events | lifecycle.parks[] | select(is_week_stop)] as $stops
+    | if $out then
+        if $stops == [] and ($events | unfinished_roles) != [] then
+          {ts: (now | todate), task: $task, event: "paused", cause: "limit", since: $week.at,
+           reason: "\(week_stop_start)\($week.at); it \($week.reset_text)"}
+        else empty end
+      else
+        $stops[]
+        | select($week.reset or $week.source == "usage" or (.since | fromdateiso8601) < $window)
+        | {ts: (now | todate), task: $task, event: "resumed", id: .id}
+      end
+  end;
+
 # Why a team session is a stray, from team_sessions: "T4 is closed", "T9 is not in the ledger",
 # "T0 is the load check's, stray unless one is running".
 def stray_reason:

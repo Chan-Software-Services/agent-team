@@ -90,6 +90,7 @@ fn the_table_transcribes_origin_devs_contract_and_adds_only_the_effect_kinds_the
     without_report_id(&mut origin);
     without_report_id(&mut generated);
     without_act_key(&mut generated);
+    as_before_the_week_stop(&mut generated);
     as_before_reports(&mut generated, &origin);
     as_before_rounds(&mut generated, &origin);
     as_before_word_log(&mut generated, &origin);
@@ -325,6 +326,31 @@ fn as_before_version_2(generated: &mut Value, origin: &Value) {
         };
         assert!(!now.contains("discord_"), "{now}");
         *line = Value::from(*was);
+    }
+}
+
+fn as_before_the_week_stop(generated: &mut Value) {
+    for (kind, clause) in [
+        (
+            "paused",
+            "team-timers logs one with cause limit and no role, its since the reading's time, on each open task with unfinished work when the account's week of usage runs out; ",
+        ),
+        (
+            "resumed",
+            "; team-timers appends one with id for each park it logged for the week's usage running out, once the week is back",
+        ),
+    ] {
+        let spec = &mut generated["kinds"][kind];
+        let Some(Value::Array(writers)) = spec.get_mut("writer") else {
+            unreachable!("{kind} has several writers");
+        };
+        let before = writers.len();
+        writers.retain(|writer| writer.as_str() != Some("team-timers"));
+        assert_eq!(writers.len(), before - 1, "{kind}: {writers:?}");
+        let about = &mut spec["about"];
+        let now = about.as_str().unwrap_or_default();
+        assert!(now.contains(clause), "{kind}: {now}");
+        *about = Value::from(now.replacen(clause, "", 1));
     }
 }
 
