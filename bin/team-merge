@@ -61,14 +61,15 @@
 #   (a withdrawal, or a trip of the circuit breaker, which this run reads first, so a failed fetch
 #   leaves it untold); and every audit of the proofs the PR carries holds; each condition that fails
 #   is a reason, followed by "the head moved past Daniel's word with <commit>: ask again";
-#   a run refused with a per-head word that does not hold, on any project and at any head (the
-#   approval's own, or one the word does not reach: a force-push or a rebase too), appends
-#   merge-word-refused (word carried, url, head, carried: the approval's head, left out when the
-#   approval names none, reasons: the word's own that can be told now) once for the head, so every
-#   reader then asks for the PR; a run without --holds alone appends it, a line that could not be
-#   appended says so and to run team-merge again, and when no reason of the word can be told now
-#   nothing is logged, the last line saying that whether the word holds cannot be told now and to
-#   ask nothing;
+#   a run refused with neither word holding, on any project and at any head (the approval's own,
+#   or one the word does not reach: a force-push or a rebase too), appends merge-word-refused (word
+#   carried, url, head, carried: the approval's head, left out when the approval names none,
+#   reasons: the per-head word's own that can be told now) once for the head, unless the ledger
+#   already shows that word voided or deferred or a trip of the circuit breaker could not be
+#   logged, so every reader then asks for the PR; a run without --holds alone appends it, a line
+#   that could not be appended says so and to run team-merge again, and when no reason of the word
+#   can be told now nothing is logged, the last line saying that whether the word holds cannot be
+#   told now and to ask nothing;
 #   then, when no merge-approved names the PR or the per-head word does not hold for a reason of its
 #   own (never one of the checks every merge gets), the default word, the task's approved plan: its
 #   latest plan-approved or plan-approval-withdrawn is an approval (plan_approval; none is refused

@@ -58,7 +58,7 @@ It holds for the PR at that head, or at one that adds only merges of the base si
 On agent-team with the reviewer App on, the word also carries to a head that holds the word's head and adds commits of the branch's own, when all of these hold:
 
 - every merge commit since the word's head that the base does not hold is a merge of the base;
-- the latest review of the new head passed, was logged after the word and named no guarded area, the latest review of the word's head named none either, and no review of the task, before the word or after it, counted a security or real-data finding or left out its counts (`carry_review_reasons` in `bin/lib/ledger.jq`);
+- the latest review of the new head passed, was logged after the word and named no guarded area, the latest review of the word's head passed and named none either, and no review of the task, before the word or after it, counted a security or real-data finding or left out its counts (`carry_review_reasons` in `bin/lib/ledger.jq`);
 - a head `team-catch-up` made, standing on the review of the head it was made from, adds only clean merges of the base to that head;
 - neither the PR's files at the new head nor the paths the PR changed at the word's head, each rename's old path too, are on the short list;
 - the default word is not off for the task: no withdrawal covers it and no trip of the circuit breaker stands;
@@ -67,7 +67,9 @@ On agent-team with the reviewer App on, the word also carries to a head that hol
 So a force-push or a rebase, which drops the word's head from the new one, a merge of a branch other than the base and a new guarded path each end the word.
 On another project, or with the reviewer App off, a commit of the branch's own ends it.
 A head the word does not carry to is refused with each reason, ending "the head moved past Daniel's word with <commit>: ask again".
-A refusal of a per-head word, on any project and at any head, appends `merge-word-refused` (`word` `carried`) once for the head, so every reader then asks for the PR; a reason that cannot be told now, such as a failed fetch, is not logged, and when no reason can be told now `team-merge` says to run it again.
+When a per-head word does not hold and the default word does not either, a `team-merge` run without `--holds` appends `merge-word-refused` (`word` `carried`) once for the head, on any project and at any head, so every reader then asks for the PR.
+It logs none for a word the ledger already shows voided or deferred, nor after a circuit breaker trip that could not be appended.
+A reason that cannot be told now, such as a failed fetch, is not logged, and when no reason can be told now `team-merge` says to run it again.
 A merge on a carried word logs `approval` `head` and `carried`, the word's head.
 
 The default word, the unattended one, needs:
@@ -87,7 +89,7 @@ A legacy approval, a `plan-approved` logged before T276 with no `plan`, has no h
 
 For agent-team, the team's own project (`own_project` in `bin/lib/team.sh`: by name, by its path being the code checkout, or by its repo being the code checkout's origin), the default word needs more, as "agent-team behind the reviewer App" says; while the App is off it has one reason, "the team's own project merges unattended only behind the reviewer App's check, which is not set up", and `team-merge` reads nothing more for it, so its PRs merge on the per-head word alone.
 
-The readers judge the default word on the ledger alone, so they can offer a merge that `team-merge` then refuses for what only it can see.
+The readers judge the default word on the ledger (`team-state` adding GitHub's branch and files, `team-next` the proofs' audits), so they can offer a merge that `team-merge` then refuses for what only it can see.
 When the ledger shows the default word holding for the PR at its head and `team-merge` refuses it for a reason that can be told now (the short list, the scope, the plan's files, the branch, a catch-up head, the reviewer App's pin, a proof audit or a giving back that does not read back), it appends `merge-word-refused` (`word` `default`) once for the head, on every project, or, for a standing word that does not read back, `merge-delegation-withdrawn` in its place, so every reader then asks for the PR.
 A new head ends that refusal, as does a later `plan-approved` or `branch-renamed` of the task, a `merge-delegated`, or a `merge-default-restored` covering the PR (`default_refusal` in `bin/lib/ledger.jq`).
 
@@ -281,6 +283,7 @@ A merge on Daniel's own plan approval or on a per-head word at its own head is n
   - when `team-next` says to merge on the default word or on Daniel's carried word, or `team-state T<n>` says `default word covers it`, runs `team-merge T<n>` with no ask and tells Daniel those notes;
   - otherwise posts the merge line's notes in the task's thread with `team post`, asking nothing there, since the waiting list asks Daniel for the head.
 - Every head that needs Daniel's per-head word reaches them in one list, the waiting list's merge items, each "<task> <title>: ready to merge at <head7>".
+  A head whose pre-merge check failed in the cleaned environment under a per-head word is the exception: `team-merge` says to ask for its word in the task's thread.
 - `teamd` posts the whole list in `#coordinator` itself at most once an hour, when a head has joined it since the last list post, the digest's included, pinging Daniel (`crates/teamd/src/merge_list.rs`, on the machine that holds the lease).
 - The coordinator posts it with `team inbox --post` whenever Daniel asks what waits.
 - Daniel answers by number, or with "merge all", which is the per-head word for every merge item of the latest list posted before their message, each at the head that list named.

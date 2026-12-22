@@ -48,8 +48,9 @@
 #   it, wants_word in bin/lib/ledger.jq: no merge-approved logged at its head and no per-head word
 #   standing for it, or a refused carry of the word standing; on a task whose opened project is the
 #   team's own with the reviewer App on, the word may carry through commits of the branch's own
-#   while the task logged no withdrawal of the default word; while the default word stands for it,
-#   it is merging, as above).
+#   unless the latest withdrawal, trip or giving back of the default word that the task logged and
+#   that covers it is a withdrawal or a trip; while the default word stands for it, it is merging,
+#   as above).
 # A gate-run's minutes, ending at its ts, are gate time taken from building, unattributed or a
 # wait on Daniel.
 # Then the counts, of the events in the window: gate runs per PR (a run's PR is the first pr
