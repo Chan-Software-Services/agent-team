@@ -47,6 +47,7 @@ declare -gA FORMAT=(
   [python]='Python %s'
   [bash]='GNU bash, version %s(1)-release (x86_64-pc-linux-gnu)'
   [go]='go version go%s linux/amd64'
+  [gcc]='gcc (GCC) %s 20260810'
   [make]=$'GNU Make %s\nBuilt for x86_64-pc-linux-gnu'
   [unzip]=$'UnZip %s of 20 April 2009, by Debian. Original by Info-ZIP.\n\nLatest sources and executables are at ftp://ftp.info-zip.org/pub/infozip/ ;'
   [coreutils]='date (GNU coreutils) %s'
