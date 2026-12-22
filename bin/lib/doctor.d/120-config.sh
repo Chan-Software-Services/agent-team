@@ -1,7 +1,8 @@
 # config        `team-config diff`: warns on each way this machine's Claude config differs from
-#               the team home's machine/claude/, plugins and memory aside. Its fix names each line
-#               of plugins.txt and each skill to remove from machine/claude/, which neither
-#               team-config apply nor capture does, and those two for any other difference.
+#               the team home's machine/claude/, but for a marketplace or plugin missing here, an
+#               unanswered `claude plugin list` and memory. Its fix names each line of plugins.txt
+#               and each skill to remove from machine/claude/, which neither team-config apply nor
+#               capture does, and those two for any other difference.
 # plugins       Fails while a marketplace or plugin of machine/claude/plugins.txt is missing here
 #               (`team-config diff`), with the commands that add them.
 # memory        `team-config diff`: warns while a registered project with its primary checkout
@@ -19,9 +20,10 @@ if ((rc > 1)) || ! jq -e 'type == "array"' <<<"$config" >/dev/null 2>&1; then
   report plugins FAIL "unknown, since team-config diff did not answer: $reason" "the config line's fix"
   report memory WARN "unknown, since team-config diff did not answer: $reason" "the config line's fix"
 else
-  # Each difference but plugins and memory; whether claude plugin list answered; the plugins and
-  # marketplaces missing; the commands that add them; the memory differences; the removals the
-  # config differences ask for; and whether any of those differences asks for none.
+  # The config differences (each but a missing marketplace or plugin, an unanswered plugin list
+  # and memory); whether claude plugin list answered; the plugins and marketplaces missing; the
+  # commands that add them; the memory differences; the removals the config differences ask for;
+  # and whether any config difference asks for none.
   mapfile -d '' -t config_parts < <(jq --raw-output0 '
     def removal: .state | startswith("is built in: ") or startswith("is the code");
     [.[] | select(.state != "not installed" and .state != "not added" and .item != "plugins"
