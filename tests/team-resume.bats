@@ -284,6 +284,31 @@ assistant: started, with its stow note and its digest"
   assert_equal "$(cat "$wt/.scratch/task/spec.md")" "spec"
 }
 
+@test "after a restart, the roles to relaunch are those launched since the last stow, never that stow's" {
+  "$REPO_ROOT/bin/team-config" capture >/dev/null
+  git -C "${TEAM_HOME:?}" add machine
+  # Stowed on the laptop, then here a builder that finished and a reviewer the restart ended.
+  local event
+  while IFS= read -r event; do
+    jq -c --arg wt "$wt" '{ts: "2026-10-23T09:00:00Z", task: "T1"} + . | if .event == "launch" then
+      . + {worktree: $wt, toolkits: [], machine: "home-pc"} else . end' <<<"$event" >>"$TEAM_HOME/ledger.jsonl"
+  done <<'EVENTS'
+{"event": "stowed", "machine": "laptop", "worktrees": [], "roles": ["builder"]}
+{"event": "launch", "role": "builder", "session": "0b0b0b0b"}
+{"event": "done", "role": "builder", "session": "0b0b0b0b"}
+{"event": "launch", "role": "reviewer", "session": "0c0c0c0c"}
+EVENTS
+  git -C "${TEAM_HOME:?}" add ledger.jsonl
+  git -C "${TEAM_HOME:?}" commit -q -m "chore: the ledger"
+  git -C "${TEAM_HOME:?}" push -q origin dev
+  echo '[]' >"$HOME/sessions.json"
+
+  run_bin -0 --separate-stderr team-resume
+
+  assert_equal "$(jq -c '.tasks[0] | {crashed, unstowed}' "$(reported)")" \
+    '{"crashed":null,"unstowed":{"roles":["reviewer"]}}'
+}
+
 @test "T278's D5: after a restart with no handoff, home-pc resumes itself: a task last launched here did not crash" {
   # home-pc lost power with T1's builder at work: no stowed, and the restart ended every session.
   # The builder's work since its last commit is in the live worktree.
@@ -301,8 +326,8 @@ assistant: started, with its stow note and its digest"
   [[ $output != *"crashed on"* ]]
   # Its latest launch ran here, so the report has no crash (one last launched on another machine
   # does, as --steal's tests show), and no snapshot is applied over the live worktree.
-  assert_equal "$(jq -c '.tasks | map({task, here, stowed, crashed})' "$report")" \
-    '[{"task":"T1","here":false,"stowed":null,"crashed":null}]'
+  assert_equal "$(jq -c '.tasks | map({task, here, stowed, crashed, unstowed})' "$report")" \
+    '[{"task":"T1","here":false,"stowed":null,"crashed":null,"unstowed":{"roles":["builder"]}}]'
   assert_equal "$(jq -c '.tasks[0].worktrees[0] | [.worktree, .moved, .head, .snapshot]' "$report")" "[\"$wt\",false,\"$head\",null]"
   assert_equal "$(cat "$wt/a.txt")" "live"
 }

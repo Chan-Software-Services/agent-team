@@ -90,8 +90,8 @@
 #  11. report       tasks/resume-<date>-<time>.json (this machine's date and time, HHMMSS, with
 #                   -2, -3 ... after it should a report of that second exist), one per run, so a
 #                   run never overwrites an earlier one: {machine, epoch, stolen_from,
-#                   written_at, tasks}, each task {task, here, stowed, crashed, worktrees,
-#                   failures}: here true for a same-machine resume (crashed null and stowed's
+#                   written_at, tasks}, each task {task, here, stowed, crashed, unstowed,
+#                   worktrees, failures}: here true for a same-machine resume (crashed null and stowed's
 #                   machine this one), stowed the task's latest stowed event ({ts, machine,
 #                   roles, sessions, note}, roles its unfinished work, sessions the sessions the
 #                   handoff stopped) or null,
@@ -101,7 +101,10 @@
 #                   nothing ended (a done of the role, a review, a ticket-done or a pr; for a
 #                   ticket builder a done of its session or its ticket's ticket-done), and the
 #                   builder a standing round brought back after its launch ended, with no stowed
-#                   since; worktrees team-open's facts
+#                   since; unstowed null unless the task did not crash and a launch, but ops',
+#                   follows its latest stowed (or it was never stowed), then {roles}: its
+#                   unfinished work, to relaunch in place of the stowed's roles, as after a
+#                   restart of this machine with no handoff; worktrees team-open's facts
 #                   ({project, branch, worktree, from, moved, head, archive, snapshot}, with
 #                   ticket for a ticket worktree, archive null when no scratch was restored,
 #                   snapshot null unless the worktree resumed from one, after a crash or a
@@ -370,6 +373,9 @@ main() {
            | if . then {ts, machine, roles, sessions} + (if .note then {note} else {} end) else null end),
          crashed: ($tasks[$task] | if crashed($machine) then
            {machine: (map(select(.event == "launch")) | last | .machine), roles: unfinished_roles} else null end),
+         unstowed: ($tasks[$task] | if (crashed($machine) | not)
+             and (.[latest_stowed + 1:] | any(.event == "launch" and .role != "ops"))
+           then {roles: unfinished_roles} else null end),
          open: ([$tasks[$task] | open_worktrees(.[]; $home) | {project, branch, ticket}]
            | map(select(.ticket == null)) + map(select(.ticket != null)))}
       | .here = (.crashed == null and .stowed.machine == $machine)' \
@@ -377,7 +383,7 @@ main() {
   fi
   for entry in "${open[@]}"; do
     task=$(jq -r .task <<<"$entry")
-    task_json=$(jq -c '{task, here, stowed, crashed, worktrees: [], failures: []}' <<<"$entry")
+    task_json=$(jq -c '{task, here, stowed, crashed, unstowed, worktrees: [], failures: []}' <<<"$entry")
     if [[ $(jq '.open | length' <<<"$entry") == 0 ]]; then echo "$task: no open worktree"; fi
     if [[ $(jq -r .here <<<"$entry") == true ]]; then echo "$task: stowed here on $machine: a same-machine resume"; fi
     while IFS=$'\t' read -r project branch ticket; do
