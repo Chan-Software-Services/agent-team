@@ -141,6 +141,16 @@ plugin ponder@claude-plugins-official not in plugins.txt"
   plugins_installed discord@claude-plugins-official mongodb-atlas@claude-plugins-official cc-plugin-easel@builtin
   run_bin -1 team-config diff
   assert_equal "$output" "plugin cc-plugin-easel@builtin is built in: remove it from plugins.txt"
+  # A capture that rewrites plugins.txt for another plugin keeps the listed line: it removes nothing.
+  plugins_installed discord@claude-plugins-official mongodb-atlas@claude-plugins-official \
+    ponder@claude-plugins-official cc-plugin-easel@builtin
+  run_bin -0 team-config capture
+  assert_equal "$output" "captured plugin ponder@claude-plugins-official"
+  assert_equal "$(grep -v '^#' "$shared/plugins.txt")" "marketplace anthropics/claude-plugins-official
+plugin discord@claude-plugins-official
+plugin mongodb-atlas@claude-plugins-official
+plugin cc-plugin-easel@builtin
+plugin ponder@claude-plugins-official"
 }
 
 @test "apply installs copies, backs up what it replaces, leaves a local-only skill; a second apply changes nothing" {
