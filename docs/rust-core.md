@@ -364,7 +364,7 @@ Openings are made one at a time, and an opening of a task's conversation reads t
 An opening that has waited 20 seconds (`OPENINGS_WAIT`) for the one before it is refused, to be opened again, and never made, so the client waits that much longer for an opening than for an archiving, and no opening is made after its caller was told "no answer".
 A retract the door answers as not found, of an image the ledger records, is logged as retracted, so a retract cut off after its act ends on its retry.
 Today a post or an opening in a door that was interrupted, which no port can check, opens a notice saying it may have happened (step 4); an opening's says a thread no line names may stand under its channel.
-That notice closes once a later one of its kind is made there, claimed after the interruption was recorded, or once its task closes.
+That notice closes at the first judging that finds its own key claimed again and not settled failed, a later one of its kind made there, claimed after the key was last settled failed, or its task closed.
 An interrupted archiving or retract opens none, since doing it again is harmless.
 A `teamd` started where an append would be refused for want of the lease settles nothing until the machine takes it; its reconciler then runs once, before its next append and within one poll of the session list.
 
