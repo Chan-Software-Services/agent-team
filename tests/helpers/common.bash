@@ -1285,8 +1285,11 @@ fake_has_main() {
 # fake_main_start <state> <name> <program> [<home>]: give service <name>, one fake_has_main
 # accepts, a main process that runs <program> (none when <program> is empty), and keep its pid in
 # <state>/<name>.MainPID. The process is the program's own serve (a program that is no binary, a
-# test's stub, leaves a main process that is gone), ending by itself after two minutes without a
-# request, and a test that never stops it has it ended with its file (leftovers.bash).
+# test's stub, leaves a main process that is gone). It ends with the test that started it, by a
+# watcher of the test's shell, so a test that never stops it leaves none running beside the next
+# one. Its own idle exit comes after fifteen minutes without a request, longer than any test takes
+# on a loaded machine: the unit still reads active once its process is gone, and teamd then calls
+# its service not current.
 # teamd serves <home>, its unit's, as the machine's own would, or a home of its own under <state>
 # when the unit names none: first the test's own teamd serve of that home is ended
 # (teamd_test_stop), which the unit's would otherwise refuse to serve beside, and it runs as that
@@ -1295,7 +1298,7 @@ fake_has_main() {
 # with <state>/run its runtime directory, where no teamd answers it, so it runs no job of the
 # test's.
 fake_main_start() {
-  local serving=(serve --idle-exit 120) late=() session=() setsid home=$1/teamd-home path=$PATH
+  local serving=(serve --idle-exit 900) late=() session=() setsid home=$1/teamd-home path=$PATH
   local runtime=$1/run
   [[ -n $3 ]] || return 0
   if [[ ${2%.service} == agent-team-teamd ]]; then
@@ -1311,7 +1314,14 @@ fake_main_start() {
   mkdir -p "$home"
   PATH=$path TEAM_HOME=$home TEAM_RUNTIME_DIR=$runtime ${session[@]+"${session[@]}"} ${late[@]+"${late[@]}"} "$3" "${serving[@]}" \
     </dev/null >"$1/${2%.service}-main.log" 2>&1 3>&- 4>&- 5>&- 6>&- 7>&- 8>&- 9>&- &
-  echo "$!" >"$1/$2.MainPID"
+  local pid=$!
+  echo "$pid" >"$1/$2.MainPID"
+  # The watcher ends it once the test's shell is gone, in a session of its own where there is a
+  # setsid (macOS has none), so that a run killed with its process group still ends it there.
+  ${session[@]+"${session[@]}"} "$BASH" -c '
+    while kill -0 "$1" 2>/dev/null; do kill -0 "$2" 2>/dev/null || exit 0; "$3" 1; done
+    kill "$2" 2>/dev/null' watch "$FAKE_TEST_SHELL" "$pid" "$PAUSE_SLEEP" \
+    </dev/null >/dev/null 2>&1 3>&- 4>&- 5>&- 6>&- 7>&- 8>&- 9>&- &
 }
 
 # fake_main_stop <state> <name>: end the main process fake_main_start gave service <name>, if any,
@@ -1340,6 +1350,8 @@ fake_main_stop() {
 # call and read.
 fake_service_lines() {
   declare -p PAUSE_SLEEP TESTS_DIR
+  # The stubs' own $$ is not the test's shell.
+  printf 'FAKE_TEST_SHELL=%s\n' "$$"
   declare -f pause teamd_test_key teamd_test_instance_path teamd_test_instance teamd_test_stop fake_has_main fake_main_start fake_main_stop
 }
 

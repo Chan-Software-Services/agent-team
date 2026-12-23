@@ -36,6 +36,10 @@ declare -gA FORMAT=(
   [mongodump]=$'mongodump version: %s\ngit version: 99fd6bc7140e31e0287a9b4ef7e03194d834c7f0\nGo version: go1.27.3'
   [mongorestore]=$'mongorestore version: %s\ngit version: 99fd6bc7140e31e0287a9b4ef7e03194d834c7f0\nGo version: go1.27.3'
   [mongoimport]=$'mongoimport version: %s\ngit version: 99fd6bc7140e31e0287a9b4ef7e03194d834c7f0\nGo version: go1.27.3'
+  [shellcheck]=$'ShellCheck - shell script analysis tool\nversion: %s\nlicense: GNU General Public License, version 3\nwebsite: https://www.shellcheck.net'
+  [uv]='uv %s (x86_64-unknown-linux-gnu)'
+  [uvx]='uvx %s (x86_64-unknown-linux-gnu)'
+  [gitleaks]='%s'
   [op]='%s'
   [git]='git version %s'
   [jq]='jq-%s'
@@ -577,22 +581,23 @@ release_fix() {
   repo=$(lock_of "$name" .release.repo)
   tag=$(lock_of "$name" .release.tag)
   sha=$(lock_of "$name" ".release.sha256[\"$platform\"]")
-  echo "f=\$(mktemp) && curl --retry 5 --retry-all-errors -fsSLo \"\$f\" https://github.com/$repo/releases/download/$tag/$name-${tag#"$name-"}-$platform.tar.gz && echo \"$sha  \$f\" | $check && mkdir -p ~/.local/bin && tar -xzf \"\$f\" -C ~/.local/bin $name && rm -f \"\$f\""
+  echo "f=\$(mktemp) && curl --retry 5 --retry-all-errors --speed-limit 1 --speed-time 60 -fsSLo \"\$f\" https://github.com/$repo/releases/download/$tag/$name-${tag#"$name-"}-$platform.tar.gz && echo \"$sha  \$f\" | $check && mkdir -p ~/.local/bin && tar -xzf \"\$f\" -C ~/.local/bin $name && rm -f \"\$f\""
 }
 
 # The fix of download tool <name> on <platform> (the lock's <os>-<arch> name): its archive of the
-# lock, checked with <check>, unpacked with <unpack> (tar or unzip), the tool's binary installed
-# into ~/.local/bin: download_fix <name> <platform> <check> <unpack>.
+# lock, a failed download retried, checked with <check>, unpacked with <unpack> (tar or unzip), the
+# tool's binary, the archive's member the lock names, installed into ~/.local/bin:
+# download_fix <name> <platform> <check> <unpack>.
 download_fix() {
-  local name=$1 platform=$2 check=$3 url sha root unpack
+  local name=$1 platform=$2 check=$3 url sha member unpack
   url=$(lock_of "$name" ".download.archives[\"$platform\"].url")
   sha=$(lock_of "$name" ".download.archives[\"$platform\"].sha256")
-  root=${url##*/} root=${root%.*}
+  member=$(lock_of "$name" ".download.archives[\"$platform\"].member")
   case $4 in
-    tar) unpack="tar -xzf \"\$f\" -C \"\$d\" $root/bin/$name" ;;
-    unzip) unpack="unzip -q \"\$f\" $root/bin/$name -d \"\$d\"" ;;
+    tar) unpack="tar -xzf \"\$f\" -C \"\$d\" $member" ;;
+    unzip) unpack="unzip -q \"\$f\" $member -d \"\$d\"" ;;
   esac
-  echo "f=\$(mktemp) && d=\$(mktemp -d) && curl -fsSLo \"\$f\" $url && echo \"$sha  \$f\" | $check && $unpack && mkdir -p ~/.local/bin && install -m 755 \"\$d/$root/bin/$name\" ~/.local/bin/$name && rm -rf \"\$f\" \"\$d\""
+  echo "f=\$(mktemp) && d=\$(mktemp -d) && curl --retry 5 --retry-all-errors --speed-limit 1 --speed-time 60 -fsSLo \"\$f\" $url && echo \"$sha  \$f\" | $check && $unpack && mkdir -p ~/.local/bin && install -m 755 \"\$d/$member\" ~/.local/bin/$name && rm -rf \"\$f\" \"\$d\""
 }
 
 # Every tool of <os> answers at <version> (default its pin or min), or is missing (version "-").

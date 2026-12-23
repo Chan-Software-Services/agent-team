@@ -14,7 +14,7 @@
 #               read (the process ended, or is another user's) or an elapsed time that does not
 #               parse warns.
 # shellcheck shell=bash
-# shellcheck disable=SC2154 # installed, os and scratch, the doctor's
+# shellcheck disable=SC2154 # installed, os, scratch and gate_restart, the doctor's
 # reads state from: 010-os.sh 030-tools.sh
 
 # The elapsed seconds of ps's etime, [[dd-]hh:]mm:ss, or nothing for any other shape: etime_seconds
@@ -30,7 +30,6 @@ etime_seconds() {
 # daemon_exe <pid> <checked>
 daemon_exe() {
   local pid=$1 checked=$2 link exe mtime etime elapsed now
-  local restart="Daniel or the coordinator runs no-mistakes daemon restart (never --force) once no gate runs"
   local who="the gate's daemon (pid $pid)"
   if [[ $os == macos ]]; then
     etime=$(ps -o etime= -p "$pid" 2>/dev/null) || etime=''
@@ -42,7 +41,7 @@ daemon_exe() {
     fi
     printf -v now '%(%s)T' -1
     if ((mtime > now - elapsed)); then
-      report "gate daemon" FAIL "$who started before $(tilde "$checked") was last written, so it may run the old binary" "$restart"
+      report "gate daemon" FAIL "$who started before $(tilde "$checked") was last written, so it may run the old binary" "$gate_restart"
     else
       report "gate daemon" PASS "$who runs $(tilde "$checked")"
     fi
@@ -52,14 +51,16 @@ daemon_exe() {
   if ! exe=$(readlink "$link" 2>/dev/null) || [[ -z $exe ]]; then
     report "gate daemon" WARN "unknown: /proc/$pid/exe cannot be read" "run team-doctor again"
   elif [[ $exe == *' (deleted)' ]]; then
-    report "gate daemon" FAIL "$who still runs $(tilde "${exe% (deleted)}"), deleted since it started, so its gate runs are not the no-mistakes the tool no-mistakes line checked" "$restart"
+    report "gate daemon" FAIL "$who still runs $(tilde "${exe% (deleted)}"), deleted since it started, so its gate runs are not the no-mistakes the tool no-mistakes line checked" "$gate_restart"
   elif [[ ! $link -ef $checked ]]; then
-    report "gate daemon" FAIL "$who runs $(tilde "$exe"), not $(tilde "$checked")" "$restart"
+    report "gate daemon" FAIL "$who runs $(tilde "$exe"), not $(tilde "$checked")" "$gate_restart"
   else
     report "gate daemon" PASS "$who runs $(tilde "$checked")"
   fi
 }
 
+# What no-mistakes daemon status said, which the gate uv line reads too.
+gate_status=''
 gate_checked=$(command -v no-mistakes 2>/dev/null) || gate_checked=''
 if [[ -z ${installed[no-mistakes]:-} || -z $gate_checked ]]; then
   report "gate daemon" WARN "unknown, since no-mistakes is not installed" "the tool no-mistakes line's fix"

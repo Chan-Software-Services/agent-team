@@ -3197,24 +3197,39 @@ ci_needed() {
   ((found >= 5))
 }
 
-# The toolkit tests run MongoDB's Database Tools, which CI installs by the lock's own commands, so
-# the pins live in tools.lock alone and a new download entry needs no change to the workflow.
-@test "CI's toolkits job installs every download tool of tools.lock by tools.jq's commands, into ~/.local/bin on PATH, before the toolkit tests" {
-  local ci=$REPO_ROOT/.github/workflows/ci.yml block
+# The toolkit tests run MongoDB's Database Tools, which CI installs by the lock's own command, so
+# the pins live in tools.lock alone. It installs no other download tool, which no toolkit test
+# runs and whose failed download would fail the job.
+@test "CI's toolkits job installs tools.lock's Database Tools, and no other download tool, by tools.jq's command, into ~/.local/bin on PATH, before the toolkit tests" {
+  local ci=$REPO_ROOT/.github/workflows/ci.yml block tool install
   block=$(sed -n '/^jobs:$/,$p' "$ci" | sed -n '/^  toolkits:$/,/^  [a-z_-]*:$/p' | sed '$d')
-  grep -qxF "          mapfile -t fixes < <(jq -L bin/lib -r --arg os arch --arg machine x86_64 'include \"tools\"; download_sources(\$os; \$machine)' bin/lib/tools.lock)" <<<"$block"
-  grep -qxF '          for fix in "${fixes[@]}"; do bash -c "$fix" || exit 1; done' <<<"$block"
+  grep -qxF '          for tool in mongodump mongorestore mongoimport; do' <<<"$block"
+  grep -qxF "            fix=\$(jq -L bin/lib -r --arg os arch --arg machine x86_64 --arg tool \"\$tool\" 'include \"tools\"; download_install(\$tool; \$os; \$machine)' bin/lib/tools.lock)" <<<"$block"
+  grep -qxF '            [[ -n $fix ]]' <<<"$block"
+  grep -qxF '            bash -c "$fix"' <<<"$block"
   grep -qxF '          echo "$HOME/.local/bin" >>"$GITHUB_PATH"' <<<"$block"
-  # The install comes before the tests, and names no tool itself.
-  (($(grep -n 'download_sources' <<<"$block" | cut -d: -f1) < $(grep -nxF '      - run: tests/run toolkits' <<<"$block" | cut -d: -f1)))
-  if grep -nE 'mongo(dump|restore|import)' <<<"$block"; then echo "the toolkits job names a download tool itself" >&2; return 1; fi
-  # Every download tool goes to ~/.local/bin on Arch, which the step puts on PATH, and has an
-  # archive for the runner.
-  # shellcheck disable=SC2088 # the lock's own text, never expanded
-  assert_equal "$(jq -r '[.tools[] | select(.from == "download") | .dir.arch] | unique | join(" ")' "$REPO_ROOT/bin/lib/tools.lock")" '~/.local/bin'
-  run -0 jq -L "$REPO_ROOT/bin/lib" -r --arg os arch --arg machine x86_64 'include "tools"; download_sources($os; $machine)' "$REPO_ROOT/bin/lib/tools.lock"
-  assert_equal "$(grep -c '^f=$(mktemp) && d=$(mktemp -d) && curl -fsSLo "$f" https://' <<<"$output")" \
-    "$(jq '[.tools[] | select(.from == "download")] | length' "$REPO_ROOT/bin/lib/tools.lock")"
+  (($(grep -n 'download_install' <<<"$block" | cut -d: -f1) < $(grep -nxF '      - run: tests/run toolkits' <<<"$block" | cut -d: -f1)))
+  # The loop is the job's only install from the lock's download entries.
+  assert_equal "$(grep -c 'download_' <<<"$block")" 1
+  for tool in mongodump mongorestore mongoimport; do
+    install=$(jq -L "$REPO_ROOT/bin/lib" -r --arg os arch --arg machine x86_64 --arg tool "$tool" 'include "tools"; download_install($tool; $os; $machine)' "$REPO_ROOT/bin/lib/tools.lock")
+    [[ $install == 'f=$(mktemp) && d=$(mktemp -d) && curl --retry 5 --retry-all-errors --speed-limit 1 --speed-time 60 '*"/.local/bin/$tool "* ]] || { echo "tools.lock has no command for $tool: $install" >&2; return 1; }
+  done
+}
+
+# CI lints with the lock's shellcheck, installed by the lock's own command, so no workflow states a
+# version of its own.
+@test "CI's shellcheck job installs tools.lock's shellcheck by tools.jq's command, on PATH before tests/run shellcheck" {
+  local ci=$REPO_ROOT/.github/workflows/ci.yml block install
+  block=$(sed -n '/^jobs:$/,$p' "$ci" | sed -n '/^  shellcheck:$/,/^  [a-z_-]*:$/p' | sed '1!{/^  [a-z_-]*:$/d}' | grep -v '^ *#')
+  grep -qxF "          fix=\$(jq -L bin/lib -r --arg os arch --arg machine x86_64 'include \"tools\"; download_install(\"shellcheck\"; \$os; \$machine)' bin/lib/tools.lock)" <<<"$block"
+  grep -qxF '          [[ -n $fix ]]' <<<"$block"
+  grep -qxF '          bash -c "$fix"' <<<"$block"
+  grep -qxF '          echo "$HOME/.local/bin" >>"$GITHUB_PATH"' <<<"$block"
+  (($(grep -n 'download_install' <<<"$block" | cut -d: -f1) < $(grep -nxF '      - run: tests/run shellcheck' <<<"$block" | cut -d: -f1)))
+  install=$(jq -L "$REPO_ROOT/bin/lib" -r --arg os arch --arg machine x86_64 'include "tools"; download_install("shellcheck"; $os; $machine)' "$REPO_ROOT/bin/lib/tools.lock")
+  [[ $install == *' curl '*'/shellcheck/releases/download/'*'.local/bin/shellcheck'* ]] || { echo "tools.lock has no command for shellcheck: $install" >&2; return 1; }
+  if grep -nE 'SHELLCHECK_|shellcheck-v[0-9]' "$ci"; then echo "ci.yml holds a second copy of the pin" >&2; return 1; fi
 }
 
 # The toolkits job installs Playwright's system libraries by tests/playwright-deps, which limits
@@ -3271,7 +3286,7 @@ installs_comment_check() {
   local install
   install=$(jq -L "$REPO_ROOT/bin/lib" -r --arg os "$os" --arg machine "$machine" \
     'include "tools"; release_install("comment-check"; $os; $machine)' "$REPO_ROOT/bin/lib/tools.lock")
-  [[ $install == 'f=$(mktemp) && curl --retry 5 --retry-all-errors -fsSLo "$f" https://'* ]] || { echo "tools.lock has no command for $os $machine: $install" >&2; return 1; }
+  [[ $install == 'f=$(mktemp) && curl --retry 5 --retry-all-errors --speed-limit 1 --speed-time 60 -fsSLo "$f" https://'* ]] || { echo "tools.lock has no command for $os $machine: $install" >&2; return 1; }
   if grep -nE 'comment-check-v[0-9]|comment-check.*[0-9a-f]{64}' "$file"; then echo "$file holds a second copy of the pin" >&2; return 1; fi
 }
 

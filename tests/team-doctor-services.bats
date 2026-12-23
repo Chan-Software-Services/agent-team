@@ -3,7 +3,7 @@
 # team-doctor: one PASS, WARN or FAIL line per thing this machine needs, on the machine
 # tests/helpers/doctor.bash builds: every tool a version stub, the OS a stubbed uname.
 # This file: the docker, docker veth, chrome, power, 1password, secret, discord access, interview
-# channel, assistant channel, gate-agent and records lines.
+# channel, assistant channel, gate-agent, gate uv and records lines.
 
 load helpers/common
 load helpers/doctor
@@ -993,6 +993,46 @@ EOF
   answer "claude --version"
   run_bin -1 team-doctor
   assert_equal "$(line_of gate-agent)" "FAIL gate-agent: claude is not installed, so the gate has no agent to run; fix: the tool claude line's fix"
+}
+
+@test "the gate uv line fails while the PATH the gate's daemon started with finds no uv, and warns on another uv, on no logged start and without uv" {
+  only_checks 173-gate-uv.sh
+  tools_at arch
+  local log=$HOME/.no-mistakes/logs/daemon.log other=$BATS_TEST_TMPDIR/other checked
+  local restart="Daniel or the coordinator runs no-mistakes daemon restart (never --force) once no gate runs"
+  checked=$(command -v uv)
+  run_bin -0 team-doctor
+  assert_equal "$(line_of 'gate uv')" "PASS gate uv: the PATH the gate's daemon started with finds the uv the tool uv line checked, $checked"
+
+  mkdir -p "$other"
+  daemon_path "$other"
+  run_bin -1 team-doctor
+  assert_equal "$(line_of 'gate uv')" "FAIL gate uv: the gate's daemon started with a PATH that finds no uv, so a gate step that runs it, such as Conventioner's lint with ruff, fails; fix: Daniel puts ${checked%/*} on the PATH their login shell sets, then $restart"
+
+  fake_agent "$other/uv" "uv 0.1.0"
+  daemon_path "$other:$PATH"
+  run_bin -0 team-doctor
+  assert_equal "$(line_of 'gate uv')" "WARN gate uv: the gate's daemon started with a PATH that finds $other/uv, not the uv the tool uv line checked, $checked, so a gate step runs another one; fix: Daniel puts ${checked%/*} before $other on the PATH their login shell sets, then $restart"
+  # Another path to the same file is the same uv.
+  ln -sf "$checked" "$other/uv"
+  run_bin -0 team-doctor
+  assert_contains "$(line_of 'gate uv')" "PASS gate uv: "
+
+  # A stopped daemon's last start says nothing of the PATH its next one takes.
+  daemon_path "$BATS_TEST_TMPDIR/none"
+  answer "no-mistakes daemon status" "  daemon not running"
+  run_bin -0 team-doctor
+  assert_equal "$(line_of 'gate uv')" "WARN gate uv: no-mistakes daemon status does not say the gate's daemon runs, so the PATH its gate steps will run under is unknown; fix: $restart"
+  gate_daemon_runs
+  daemon_path "$other:$PATH"
+
+  rm "$log"
+  run_bin -0 team-doctor
+  assert_equal "$(line_of 'gate uv')" "WARN gate uv: the gate's daemon has logged no start (no \"daemon environment ready\" line in ~/.no-mistakes/logs/daemon.log), so whether its PATH finds uv is unknown; fix: $restart"
+
+  answer "uv --version"
+  run_bin -1 team-doctor
+  assert_equal "$(line_of 'gate uv')" "WARN gate uv: unknown, since uv is not installed; fix: the tool uv line's fix"
 }
 
 @test "the servers line fails while servers/node_modules is missing or not the install of servers/package-lock.json" {

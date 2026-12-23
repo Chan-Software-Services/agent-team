@@ -2210,12 +2210,17 @@ planner     42006       4               4            1"
   assert_equal "${lines[-1]}" PASS
 }
 
-@test "a gate daemon FAIL bears on no session either, and the context form goes on" {
+@test "a gate daemon or gate uv FAIL bears on no session either, and the context form goes on" {
   context_setup
-  doctor_results FAIL 'gate daemon'
-  run_bin -0 --separate-stderr team-load-check --context
-  assert_equal "$stderr" "$(going_on 'gate daemon')"
-  assert_equal "${lines[-1]}" PASS
+  local check
+  for check in 'gate daemon' 'gate uv'; do
+    # The fake claude reads a session a run before removed as gone.
+    rm -f "$STUB_FIXTURES"/removed-*
+    doctor_results FAIL "$check"
+    run_bin -0 --separate-stderr team-load-check --context
+    assert_equal "$stderr" "$(going_on "$check")"
+    assert_equal "${lines[-1]}" PASS
+  done
 }
 
 @test "a FAIL of the code checkout's own project stops the load check before any worktree, as does every FAIL but another project's and the gate's" {
