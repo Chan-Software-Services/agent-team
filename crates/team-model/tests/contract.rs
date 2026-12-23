@@ -90,6 +90,7 @@ fn the_table_transcribes_origin_devs_contract_and_adds_only_the_effect_kinds_the
     without_report_id(&mut origin);
     without_report_id(&mut generated);
     without_act_key(&mut generated);
+    as_before_the_standing_word(&mut generated, &origin);
     as_before_reports(&mut generated, &origin);
     as_before_rounds(&mut generated, &origin);
     as_before_word_log(&mut generated, &origin);
@@ -167,6 +168,37 @@ fn names_version_1(text: &str) -> bool {
     .any(|name| text.contains(name))
 }
 
+fn as_before_the_standing_word(generated: &mut Value, origin: &Value) {
+    let Some(Value::Object(kinds)) = generated.get_mut("kinds") else {
+        unreachable!("the contract has kinds");
+    };
+    for kind in [
+        "merge-delegated",
+        "merge-delegation-withdrawn",
+        "merge-breaker-tripped",
+        "merge-word-refused",
+    ] {
+        assert!(kinds.shift_remove(kind).is_some(), "{kind} is in the table");
+        assert!(origin["kinds"].get(kind).is_none(), "{kind} is new");
+    }
+    for (kind, field) in [
+        ("merged", "carried"),
+        ("merged", "delegation"),
+        ("merge-approved", "item"),
+    ] {
+        let Some(Value::Object(optional)) = kinds
+            .get_mut(kind)
+            .and_then(|spec| spec.get_mut("optional"))
+        else {
+            unreachable!("{kind} has optional fields");
+        };
+        assert!(optional.shift_remove(field).is_some(), "{kind}'s {field}");
+    }
+    for kind in ["merged", "merge-approved"] {
+        generated["kinds"][kind]["about"] = origin["kinds"][kind]["about"].clone();
+    }
+}
+
 fn as_before_the_door(generated: &mut Value, origin: &Value) {
     for kind in DOOR_KINDS {
         let old_kind = RENAMED_KINDS
@@ -237,7 +269,7 @@ fn as_before_requests(generated: &mut Value, origin: &Value) {
 fn as_before_word_log(generated: &mut Value, origin: &Value) {
     for kind in WORD_LOG_KINDS
         .iter()
-        .filter(|kind| !REQUEST_KINDS.contains(kind))
+        .filter(|kind| !REQUEST_KINDS.contains(kind) && **kind != "merge-delegated")
     {
         let spec = &mut generated["kinds"][*kind];
         let writer = &spec["writer"];
@@ -797,7 +829,7 @@ fn a_finding_recorded_by_its_list_takes_no_free_note_and_one_with_design_false_i
 }
 
 #[test]
-fn the_seven_word_kinds_and_the_two_item_lines_a_day_verb_writes_take_an_act_key_that_teamd_alone_writes()
+fn the_eight_word_kinds_and_the_two_item_lines_a_day_verb_writes_take_an_act_key_that_teamd_alone_writes()
  {
     assert_eq!(
         ACT_KEY_KINDS,
@@ -806,6 +838,7 @@ fn the_seven_word_kinds_and_the_two_item_lines_a_day_verb_writes_take_an_act_key
             "merge-approved",
             "plan-approved",
             "merge-default-restored",
+            "merge-delegated",
             "resumed",
             "retro-schedule",
             "architecture-schedule",
@@ -976,7 +1009,7 @@ fn every_kind_has_exactly_one_variant_and_every_variant_one_kind() {
     let variants: Vec<&str> = KINDS.iter().map(|(kind, _, _)| *kind).collect();
     assert_eq!(variants, table);
     assert_eq!(table.iter().collect::<BTreeSet<_>>().len(), table.len());
-    assert_eq!(table.len(), 84);
+    assert_eq!(table.len(), 88);
     for (kind, variant, _) in KINDS {
         assert_eq!(*variant, camel(kind), "{kind}");
     }
@@ -1429,6 +1462,149 @@ fn ts_is_a_time_a_utc_clock_shows() {
         );
     }
     assert!(line_problems(&line("2028-02-29T00:00:00Z")).is_empty());
+}
+
+fn standing_word_line(event: &str, fields: Value) -> Value {
+    let mut line = json!({"ts": "2026-12-18T00:00:00Z", "task": "T1", "event": event});
+    if let (Some(line), Some(fields)) = (line.as_object_mut(), fields.as_object()) {
+        for (name, value) in fields {
+            line.insert(name.clone(), value.clone());
+        }
+    }
+    line
+}
+
+#[test]
+fn the_standing_word_and_the_breakers_kinds_have_their_writers_fields_and_inbox_and_push_flags() {
+    for (kind, writers, inbox, push) in [
+        ("merge-delegated", vec!["teamd"], true, true),
+        (
+            "merge-delegation-withdrawn",
+            vec!["team-log", "team-merge"],
+            true,
+            true,
+        ),
+        ("merge-breaker-tripped", vec!["team-merge"], true, true),
+        ("merge-word-refused", vec!["team-merge"], true, false),
+    ] {
+        let Some(spec) = CONTRACT.kind(kind) else {
+            unreachable!("{kind} is a kind");
+        };
+        assert_eq!(spec.writers(), writers, "{kind}");
+        assert_eq!((spec.inbox, spec.push), (inbox, push), "{kind}");
+        assert!(spec.retired.is_none(), "{kind}");
+    }
+    let id = json!({"door": "discord", "id": "1001"});
+    let delegated = standing_word_line(
+        "merge-delegated",
+        json!({"message": id, "channel": id, "act_key": "merge-delegated/T1/1001/0123456789ab"}),
+    );
+    assert_eq!(
+        CONTRACT.append_problems(&delegated, "teamd"),
+        Vec::<String>::new()
+    );
+    assert_eq!(
+        CONTRACT.append_problems(&delegated, "team-log"),
+        ["merge-delegated events are written by teamd, not team-log"]
+    );
+    let withdrawn = standing_word_line(
+        "merge-delegation-withdrawn",
+        json!({"message": id, "channel": id}),
+    );
+    for writer in ["team-log", "team-merge"] {
+        assert_eq!(
+            CONTRACT.append_problems(&withdrawn, writer),
+            Vec::<String>::new(),
+            "{writer}"
+        );
+    }
+    let with_reason = standing_word_line(
+        "merge-delegation-withdrawn",
+        json!({"message": id, "channel": id, "reason": "it does not read back"}),
+    );
+    assert_eq!(
+        CONTRACT.append_problems(&with_reason, "team-merge"),
+        Vec::<String>::new()
+    );
+    assert_eq!(
+        CONTRACT.append_problems(&with_reason, "team-log"),
+        ["a merge-delegation-withdrawn's reason is written by team-merge, not team-log"]
+    );
+}
+
+#[test]
+fn a_refused_word_is_default_or_carried_and_only_a_carried_one_names_the_word_it_carried() {
+    let refused = |fields: Value| standing_word_line("merge-word-refused", fields);
+    let default = refused(
+        json!({"url": "https://github.com/o/r/pull/1", "head": "a".repeat(40), "word": "default", "reasons": ["the short list"]}),
+    );
+    assert_eq!(
+        CONTRACT.append_problems(&default, "team-merge"),
+        Vec::<String>::new()
+    );
+    let carried = refused(
+        json!({"url": "https://github.com/o/r/pull/1", "head": "a".repeat(40), "word": "carried", "carried": "b".repeat(40), "reasons": []}),
+    );
+    assert_eq!(
+        CONTRACT.append_problems(&carried, "team-merge"),
+        Vec::<String>::new()
+    );
+    let mut stray = default.clone();
+    stray["carried"] = json!("b".repeat(40));
+    assert_eq!(
+        CONTRACT.append_problems(&stray, "team-merge"),
+        ["a merge-word-refused's carried is only for word carried, not \"default\""]
+    );
+    let mut other = default.clone();
+    other["word"] = json!("standing");
+    assert!(
+        !CONTRACT.append_problems(&other, "team-merge").is_empty(),
+        "word is a choice of default and carried"
+    );
+    let mut bare = default;
+    bare.as_object_mut().map(|line| line.remove("reasons"));
+    assert_eq!(
+        CONTRACT.append_problems(&bare, "team-merge"),
+        ["merge-word-refused needs reasons"]
+    );
+}
+
+#[test]
+fn a_merged_may_carry_the_word_it_carried_and_the_delegation_and_a_merge_approved_the_items_number()
+{
+    let merged = |fields: Value| {
+        let mut base =
+            json!({"pr": 7, "merge": "c".repeat(40), "head": "a".repeat(40), "by": "the plan"});
+        if let (Some(base), Some(fields)) = (base.as_object_mut(), fields.as_object()) {
+            base.extend(fields.clone());
+        }
+        standing_word_line("merged", base)
+    };
+    let with = merged(json!({"approval": "head", "carried": "b".repeat(40)}));
+    assert_eq!(
+        CONTRACT.append_problems(&with, "team-merge"),
+        Vec::<String>::new()
+    );
+    let delegated =
+        merged(json!({"approval": "default", "delegation": {"door": "discord", "id": "1001"}}));
+    assert_eq!(
+        CONTRACT.append_problems(&delegated, "team-merge"),
+        Vec::<String>::new()
+    );
+    let approved = |item: Value| {
+        standing_word_line(
+            "merge-approved",
+            json!({"url": "https://github.com/o/r/pull/1", "message": {"door": "discord", "id": "1001"}, "head": "a".repeat(40), "item": item}),
+        )
+    };
+    assert_eq!(
+        CONTRACT.append_problems(&approved(json!(3)), "teamd"),
+        Vec::<String>::new()
+    );
+    assert_eq!(
+        CONTRACT.append_problems(&approved(json!("3")), "teamd"),
+        ["item must be a number, got a string"]
+    );
 }
 
 #[test]

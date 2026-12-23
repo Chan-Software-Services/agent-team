@@ -14,7 +14,7 @@
 // steps, Firefox signed in by its own steps and WebKit's Secure cookie line, the blocked navigation,
 // each usage refusal before any browser starts (the browsers path is empty, so a command that went
 // on would say "unavailable"), a selector that matches nothing and a text that never shows, the
-// missing build, the call limit with no browser process left and a SIGINT, SIGHUP or SIGTERM, one as the browser starts included, with no browser process left and nothing left in TMPDIR, a redirect off localhost, a stale tile removed, and a typed
+// missing build, the call limit with no browser process left and a SIGINT, SIGHUP or SIGTERM, a SIGTERM as the browser starts included, with no browser process left and nothing left in TMPDIR, a redirect off localhost, a stale tile removed, and a typed
 // text kept out of a failure line.
 // And the skill's side (ticket 02): every engine-tile.mjs line SKILL.md names runs as written through
 // bash with CLAUDE_SKILL_DIR set and its placeholders filled, in each engine; each token figure of

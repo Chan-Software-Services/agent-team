@@ -57,10 +57,10 @@ def worker_rounds:
 # minutes to its first round's report; its phases the minutes per phase of the task's segments
 # (gate runs included) over its span, null for a legacy task. Its segments, those over its span,
 # are for workers_join, which drops them.
-def task_lifetimes($hi):
+def task_lifetimes($hi; $own):
   . as $events
   | (map(select(.event == "opened")) | first) as $opened
-  | (if $opened then task_segments($hi) | with_gate_runs($events | gate_intervals) else null end) as $segments
+  | (if $opened then task_segments($hi; $own) | with_gate_runs($events | gate_intervals) else null end) as $segments
   | range(length) as $k
   | $events[$k] as $l
   | select($l.event == "launch" and ($l.session | type) == "string" and $l.session != "")
@@ -113,12 +113,12 @@ def stats_by($keys; $hi):
 # of every task or only $task: lifetimes (ended in the window, by start), running (started by $hi,
 # with age_minutes), stats (by_role, by_role_path, by_role_project, by_role_model and
 # by_role_project_toolkits, over the ended ones) and longest (the ten longest ended lifetimes'
-# sessions, longest first).
-def workers_report($lo; $hi; $task):
+# sessions, longest first). $own as task_segments takes it.
+def workers_report($lo; $hi; $task; $own):
   [ledger_events | by_task | .[]
     | select($task == null or .[0].task == $task)
     | map(select(.ts | fromdate <= $hi))
-    | task_lifetimes($hi)]
+    | task_lifetimes($hi; $own)]
   | sort_by(.start) as $all
   | [$all[] | select(.end != null and (.end | fromdate) >= $lo)] as $ended
   | {lifetimes: $ended,
