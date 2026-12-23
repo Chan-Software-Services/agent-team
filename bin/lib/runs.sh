@@ -1,5 +1,5 @@
 # shellcheck shell=bash
-# The run table: an entry per heavy run, live exactly while the process that made it
+# The run table: an entry per heavy or test run, live exactly while the process that made it
 # holds its lock. Sourced by team-heavy and team-capacity, after lib/team.sh.
 #
 # An entry is a directory <id>/ of $RUNS_DIR, the id 12 lowercase hex digits:
@@ -15,10 +15,11 @@
 #
 # The table is read and changed only under capacity.lock, which each of these is called
 # with:
-#   runs_make <kind> <exclusive> <task> <role> <label> <pid>
-#       Make a queued entry, setting RUNS_ID to its id and RUNS_FD to the descriptor
-#       that holds its lock, so never call it in a subshell. <exclusive> is true or
-#       false, and an empty <task> or <role> is null.
+#   runs_make <kind> <exclusive> <task> <role> <label> <pid> [waiting]
+#       Make a queued entry, or with waiting one already waiting for memory, asked when
+#       made, setting RUNS_ID to its id and RUNS_FD to the descriptor that holds its
+#       lock, so never call it in a subshell. <exclusive> is true or false, and an
+#       empty <task> or <role> is null.
 #   runs_list
 #       Clean the table, then print its entries as one JSON array, oldest first, each
 #       with use and peak in bytes. Cleaning removes an entry whose lock nobody holds
@@ -48,11 +49,12 @@ runs_make() {
   mkdir -p "$RUNS_DIR" && mkdir "$dir" || return 1
   if { exec {RUNS_FD}>"$dir/lock"; } && flock -n -x "$RUNS_FD" &&
     jq -cn --arg id "$id" --arg kind "$1" --argjson exclusive "$2" --arg task "$3" --arg role "$4" \
-      --arg label "$5" --argjson pid "$6" --arg since "$(runs_now)" \
+      --arg label "$5" --argjson pid "$6" --arg since "$(runs_now)" --arg state "${7:-queued}" \
       'def named: if . == "" then null else . end;
        {id: $id, kind: $kind, seed_kind: null, exclusive: $exclusive, task: ($task | named),
-        role: ($role | named), label: $label, pid: $pid, since: $since, asked: null,
-        state: "queued", estimate_bytes: null, admitted: null}' >"$dir/entry.json"; then
+        role: ($role | named), label: $label, pid: $pid, since: $since,
+        asked: (if $state == "waiting" then $since else null end),
+        state: $state, estimate_bytes: null, admitted: null}' >"$dir/entry.json"; then
     # shellcheck disable=SC2034 # the sourcing script reads it
     RUNS_ID=$id
     return 0

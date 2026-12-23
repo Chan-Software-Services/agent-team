@@ -272,7 +272,7 @@ Who asks:
 | - | - | - |
 | `team-worker` | `session:<role>`, once it has stopped the task's finished sessions, which `--freed` leaves out, since the reading still holds them; it logs the id on its `launch` as `admission`, and releases the admission on any end before that launch is logged | exits 75 with the reason, launching nothing; T0 and ops are never asked |
 | `team-stack up` | `stack:<project>`, once the disk floor holds; it releases the admission on any end before its `up -d --wait` has returned 0, then keeps its id in the stack's record, which `stop` and `down` release (`sops/docker.md`, "Admission") | waits within `wait_minutes`, re-checking every 30 seconds, then exits 75 (`sops/docker.md`, "Admission"); a stack whose network is to be made first waits, before its admission, up to `wait_minutes` for the heavy-run lock, then exits 75 (`sops/docker.md`, "Network changes and the heavy-run lock") |
-| `team-heavy run` | `heavy:<kind>`, once it holds the heavy-run lock; it releases the admission at every end of the run, success included | lets the lock go, says once why it waits, asks again every 30 seconds within its `--wait`, then exits 75; under a run already (`TEAM_HEAVY_HELD`), and with no team home (CI, a fresh clone), it asks nothing |
+| `team-heavy run` | `heavy:<kind>`, once it holds the heavy-run lock; it releases the admission at every end of the run, success included | lets the lock go, says once why it waits, asks again every 5 seconds within its `--wait`, then exits 75; under a run already (`TEAM_HEAVY_HELD`, or a test run's `TEAM_RUN_ENTRY`), and with no team home (CI, a fresh clone), it asks nothing |
 
 An admission that fails for another reason (a malformed `capacity.json`, no reading to size the budget by) fails the caller with its reason.
 A held lock's 75 is "not now" to each caller as no room is; `team-open`'s room check says which it met: `no room to open a task: <reason>` for no room, `cannot tell yet whether a task fits: <reason>` for the lock.
@@ -304,7 +304,7 @@ While a `stowing` stands, `team-capacity plan` never names the task to stow, res
 
 A task is stowed, waiting to resume, while its latest `stowed`, for the level or a handoff, or its `stow-failed`, which keeps its `stowing`'s roles, names roles to relaunch and no launch follows it (`stowed_awaiting_resume` in `bin/lib/ledger.jq`); a stowed with no `cause`, as every line before `team-stow` has, is a handoff's.
 
-`team-stow T<n>... --stop-runs` does only this, on any machine: `team-heavy stop --task T<n>` ends the task's heavy run when it holds the machine's lock, and in each of the task's worktrees whose project delivers through no-mistakes, `no-mistakes axi abort` cancels the run `no-mistakes axi` shows active on its branch.
+`team-stow T<n>... --stop-runs` does only this, on any machine: `team-heavy stop --task T<n>` ends every live run of the task in the run table, heavy or test, waiting or running, and in each of the task's worktrees whose project delivers through no-mistakes, `no-mistakes axi abort` cancels the run `no-mistakes axi` shows active on its branch.
 A worker blocked in a foreground test or gate then returns and reads the STOW already sent; a manual drop runs it right after the STOWs, and an automatic one does not, so a running test or gate finishes.
 
 The steps live in `bin/lib/stow.sh`, which `team-stow` alone sources.

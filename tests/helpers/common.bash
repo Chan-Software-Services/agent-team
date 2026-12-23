@@ -363,12 +363,13 @@ sandbox() {
     >"$HOME/.gitconfig"
 
   # nvm lives under HOME unless NVM_DIR says otherwise: the real one must not leak in, nor the
-  # heavy run tests/run holds (team-heavy), nor the role and task of the session running the suite
-  # (worker_refusal), nor the parallelism team-checks gives the suite (TEAM_JOBS), nor a bound on
-  # Docker's answers (TEAM_DOCKER_SECONDS), nor the heartbeat job's mark (TEAM_HEARTBEAT_JOB), nor
-  # the id of the Claude session running the suite (CLAUDE_CODE_SESSION_ID, team-sweep's own), nor
-  # the timings CI's shard splits by (TESTS_TIMINGS).
-  unset TEAM_COORDINATOR_CHANNEL TEAM_INTERVIEW_CHANNEL TEAM_ASSISTANT_CHANNEL TEAM_TOPIC_CHANNEL TEAM_DISCORD_API CLAUDE_PROJECT_DIR NVM_DIR TEAM_HEAVY_HELD TEAM_HEAVY_WAIT_MINUTES TEAM_RUN_ENTRY
+  # heavy run tests/run holds (team-heavy), nor the session's waits for its own runs, nor the role
+  # and task of the session running the suite (worker_refusal), nor the parallelism team-checks
+  # gives the suite (TEAM_JOBS), nor a bound on Docker's answers (TEAM_DOCKER_SECONDS), nor the
+  # heartbeat job's mark (TEAM_HEARTBEAT_JOB), nor the id of the Claude session running the suite
+  # (CLAUDE_CODE_SESSION_ID, team-sweep's own), nor the timings CI's shard splits by
+  # (TESTS_TIMINGS).
+  unset TEAM_COORDINATOR_CHANNEL TEAM_INTERVIEW_CHANNEL TEAM_ASSISTANT_CHANNEL TEAM_TOPIC_CHANNEL TEAM_DISCORD_API CLAUDE_PROJECT_DIR NVM_DIR TEAM_HEAVY_HELD TEAM_HEAVY_WAIT_MINUTES TEAM_HEAVY_ASK_SECONDS TEAM_HEAVY_RECHECK_SECONDS TEAM_TEST_WAIT_MINUTES TEAM_RUN_ENTRY
   unset AGENT_TEAM_ROLE AGENT_TEAM_TASK TEAM_JOBS TEAM_DOCKER_SECONDS TEAM_HEARTBEAT_JOB CLAUDE_CODE_SESSION_ID TESTS_TIMINGS
   # The state and cache directories and Claude Code's config directory are HOME's, as the
   # sandbox's HOME is, and so is Go's build cache (GOCACHE, or one an env file GOENV names sets),
