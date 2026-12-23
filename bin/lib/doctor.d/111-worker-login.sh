@@ -14,8 +14,9 @@
 #               open), so it could push to it, merge into it or delete it, where github_restricts
 #               (bin/lib/github-login.sh, which team-repo-create uses too) says GitHub can restrict
 #               the repository, the fix being team-repo-create --setup-only on Daniel's word, which
-#               adds the rulesets that hold the worker login off the base and main, or, where the
-#               base is queued and so takes no update ruleset, sops/machine-setup.md's section.
+#               adds a ruleset that holds the worker login off each of the base and main that has
+#               no update rule yet, or, where the base is queued and so takes no update ruleset,
+#               sops/machine-setup.md's section.
 #               Passes naming each queued base the reviewer App's check holds, where the login can
 #               queue a pull request that check passed. Warns, where it would pass, on a token
 #               GitHub names no scopes for (no classic token), on each update ruleset of a base
@@ -63,8 +64,9 @@ git_token_login() {
 }
 
 # The update rulesets of <base> that do not exempt the owner login, one "<id> <answer> <shared>"
-# line each, in id order, <shared> being main where the ruleset holds main beside another base, else
-# -. On failure, its reason is the first line of $err: worker_owner_bypass <repo> <base>
+# line each, in id order, <shared> being main where the ruleset's include list names
+# refs/heads/main and <base> is another branch, else -. On failure, its reason is the first line of
+# $err: worker_owner_bypass <repo> <base>
 worker_owner_bypass() {
   local repo=$1 base=$2 rules ids ruleset id
   rules=$(with_owner_login bounded 30 gh api "repos/$repo/rules/branches/$base" --paginate 2>"$err" </dev/null) || return 1

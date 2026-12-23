@@ -228,7 +228,7 @@ add_rulesets() {
         return 1
       fi
       if [[ $branch == "$base" ]] && github_queued "$rules"; then
-        echo "$repo's $base is queued: a pull request, the queue and agent-review hold the worker login off it (sops/machine-setup.md, \"What holds each base and main\"), so no update ruleset is added"
+        echo "$repo's $base is queued: a pull request, the queue and agent-review hold the worker login off it (sops/machine-setup.md, \"What holds each base and main\"), so no update ruleset is added for it"
         continue
       fi
       held=$(jq -s 'add // [] | map(select(.type == "update") | .ruleset_id) | min // empty' <<<"$rules")

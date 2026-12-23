@@ -18,7 +18,7 @@ A base with no merge queue gives the Repository admin role the mode "Exempt" in 
 
 - The owner login runs none of that ruleset's rules on the base, its deletion and force-push rules included, and GitHub writes no bypass entry for it; the worker login is in no bypass list, so it is refused as before.
 - Each branch has its own update ruleset, so the base's mode never changes `main`'s: a `main` the team never merges into keeps Repository admin "Always", and only Daniel moves it, each move asked for and audited.
-- `team-repo-create` posts the base's ruleset with the owner exempt and `main`'s with "Always", and adds none for a branch an update rule already holds.
+- `team-repo-create` posts the base's ruleset with the owner exempt and `main`'s with "Always", and with `--setup-only` adds none for a branch an update rule already holds.
 - A queued base still carries no update ruleset, since GitHub's merge-queue bot is refused by one even with the owner exempt.
 
 ## Considered and rejected

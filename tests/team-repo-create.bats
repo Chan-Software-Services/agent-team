@@ -500,7 +500,7 @@ registered_project() {
   run_bin -0 team-repo-create --setup-only example-repo --word "$WORD"
   assert_equal "$(posts)" 1
   assert_equal "$(posted_ruleset)" "$(fixture_ruleset main)"
-  assert_contains "$output" "$REPO's dev is queued: a pull request, the queue and agent-review hold the worker login off it (sops/machine-setup.md, \"What holds each base and main\"), so no update ruleset is added"
+  assert_contains "$output" "$REPO's dev is queued: a pull request, the queue and agent-review hold the worker login off it (sops/machine-setup.md, \"What holds each base and main\"), so no update ruleset is added for it"
 }
 
 @test "--setup-only adds no ruleset to a private repository or a personal account's, and says why" {
