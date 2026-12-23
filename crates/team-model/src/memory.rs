@@ -9,6 +9,7 @@ use crate::event::ProposalKind;
 use crate::ids::{ProposalId, TaskId};
 
 pub mod due;
+pub mod revise;
 
 pub const DIRECTORY: &str = "memory";
 pub const INDEX: &str = "MEMORY.md";

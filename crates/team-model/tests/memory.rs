@@ -7,6 +7,7 @@ use team_model::ids::{BodyHash, ProposalId, TaskId};
 use team_model::memory::due::{
     self, Call, Counts, End, Found, Judged, Project, Reason, Review, Rule, Stage, State,
 };
+use team_model::memory::revise::{Act, Against, Changes, Plan, Step};
 use team_model::memory::{self, Checked, Checker, Directory, Keys, Map, Memory, Place};
 
 const TWO: &str = "---
@@ -1999,4 +2000,476 @@ fn a_rule_row_stays_one_row_whatever_its_summary_holds() {
     let list = project(Vec::new(), vec![odd], Vec::new()).list(day(TODAY), 120);
     assert_eq!(list.lines().count(), 4);
     assert!(list.ends_with(".md\tone two three\n"));
+}
+
+struct Revision {
+    texts: Vec<(String, Option<String>)>,
+    replacements: std::collections::BTreeMap<String, String>,
+    findings: std::collections::BTreeMap<String, String>,
+    answered: bool,
+    dry_run: bool,
+}
+
+fn revision(texts: &[(&str, &str)]) -> Revision {
+    Revision {
+        texts: texts
+            .iter()
+            .map(|(file, text)| ((*file).to_owned(), Some((*text).to_owned())))
+            .collect(),
+        replacements: std::collections::BTreeMap::new(),
+        findings: std::collections::BTreeMap::new(),
+        answered: false,
+        dry_run: false,
+    }
+}
+
+impl Revision {
+    fn with(mut self, name: &str, text: &str) -> Self {
+        self.replacements
+            .insert(format!("proj/{name}"), text.to_owned());
+        self
+    }
+
+    fn unread(mut self, file: &str) -> Self {
+        self.texts.push((file.to_owned(), None));
+        self
+    }
+
+    fn answered(mut self) -> Self {
+        self.answered = true;
+        self
+    }
+
+    fn dry(mut self) -> Self {
+        self.dry_run = true;
+        self
+    }
+
+    fn plan(&self, changes: &str) -> Result<Plan, Vec<String>> {
+        let ends = |text: &str| match text {
+            "2026-12-01" => End::Met,
+            "2027-12-01" => End::NotYet,
+            _ => End::Unreadable,
+        };
+        Changes::parse(changes).plan(&Against {
+            task: &a_task("T7"),
+            project: "proj",
+            directories: &[
+                Directory::new("proj", self.texts.clone()),
+                Directory::new("proj-extra", Vec::new()),
+            ],
+            replacements: &self.replacements,
+            findings: &self.findings,
+            until: &ends,
+            answered: self.answered,
+            dry_run: self.dry_run,
+        })
+    }
+
+    fn planned(&self, changes: &str) -> Plan {
+        self.plan(changes).expect("a plan")
+    }
+
+    fn refusals(&self, changes: &str) -> Vec<String> {
+        self.plan(changes).expect_err("refused")
+    }
+
+    fn refusal(&self, changes: &str) -> String {
+        let mut problems = self.refusals(changes);
+        assert_eq!(problems.len(), 1, "{problems:#?}");
+        problems.remove(0)
+    }
+}
+
+fn change(verb: &str, name: &str, text: &str) -> String {
+    let mark = memory::mark(Some(text));
+    match verb {
+        "keep" => format!("keep\tproj\t{name}\t{mark}\n"),
+        verb => format!("{verb}\tproj\t{name}\t{mark}\tthe reason\n"),
+    }
+}
+
+fn step(name: &str, act: Act) -> Step {
+    Step {
+        directory: "proj".to_owned(),
+        memory: name.to_owned(),
+        act,
+    }
+}
+
+#[test]
+fn a_changes_file_is_planned_as_replaces_then_keeps_and_asks_then_retires() {
+    let texts = ["gone", "kept", "asked", "old"].map(|name| described(name, "the fact"));
+    let [gone, kept, open, old] = &texts;
+    let index = "- [g](gone.md)\n- [k](kept.md)\n- [a](asked.md)\n- [o](old.md)\n";
+    let new = described("old", "the fact, corrected");
+    let changes = [
+        "# a review\n\n".to_owned(),
+        change("retire", "gone", gone),
+        change("keep", "kept", kept),
+        change("ask", "asked", open),
+        change("replace", "old", old),
+    ]
+    .concat();
+    let revision = revision(&[
+        ("MEMORY.md", index),
+        ("gone.md", gone),
+        ("kept.md", kept),
+        ("asked.md", open),
+        ("old.md", old),
+    ])
+    .with("old", &new);
+    let plan = revision.planned(&changes);
+    assert_eq!(
+        plan.steps,
+        [
+            step("old", Act::Replace(new.clone())),
+            step("kept", Act::Stamp),
+            step("asked", Act::Ask),
+            step("gone", Act::Retire),
+        ]
+    );
+    let lines = [
+        "replaced proj/old",
+        "asked proj/asked",
+        "retired proj/gone: the reason",
+        "proj: 1 kept, 1 replaced, 1 retired, 1 asked",
+    ];
+    assert_eq!(plan.lines, lines);
+    assert!(plan.warnings.is_empty(), "{:?}", plan.warnings);
+
+    let dry = revision.dry().planned(&changes);
+    assert_eq!(dry.lines[0], "dry run: nothing written");
+    assert_eq!(dry.lines[1..], lines);
+    assert!(dry.steps.is_empty(), "{:?}", dry.steps);
+}
+
+#[test]
+fn each_malformed_row_of_a_changes_file_is_refused_with_its_line_and_all_together() {
+    let one = described("one", "the first");
+    let mark = memory::mark(Some(&one));
+    let rows = [
+        "keep\tproj\tone".to_owned(),
+        format!("retire\tproj\tone\t{mark}"),
+        "file\tproj-t7-memory-x\tindex".to_owned(),
+        format!("keep\tproj\t \t{mark}"),
+        format!("keep\tother\tone\t{mark}"),
+        format!("retire\tproj\tMemory\t{mark}\tr"),
+        format!("retire\tproj\tTopic-x\t{mark}\tr"),
+        format!("retire\tproj\t../one\t{mark}\tr"),
+        format!("keep\tproj\tone\t{mark}\r"),
+        format!("retire\tproj\tone\t{mark}\tr"),
+        format!("keep\tproj\tghost\t{mark}"),
+        format!("ask\tproj\tspook\t{mark}\tq"),
+        format!("replace\tproj\tspectre\t{mark}\tr"),
+    ];
+    let problems = revision(&[("one.md", &one)])
+        .with("spectre", &described("spectre", "d"))
+        .refusals(&rows.join("\n"));
+    assert_eq!(
+        problems,
+        [
+            "line 1: a keep row has 4 fields (keep, directory, memory, mark), not 3",
+            "line 2: a retire row has 5 fields (retire, directory, memory, mark, reason), not 4",
+            "line 3: \"file\" is no verb of a changes file: keep, replace, retire or ask",
+            "line 4: field 3 is empty",
+            "line 5: \"other\" is not one of proj's memory directories: proj, proj-extra",
+            "line 6: Memory is the directory's index, not a memory",
+            "line 7: Topic-x starts with topic-, which names a topic note, not a memory",
+            "line 8: \"../one\" is no memory name: letters, digits, dots, dashes and underscores",
+            "line 10: proj/one has two rows, the first at line 9",
+            "line 11: proj/ghost is not there",
+            "line 12: proj/spook is not there",
+            "line 13: proj/spectre is not there",
+        ]
+    );
+}
+
+#[test]
+fn a_row_lands_only_on_the_text_its_mark_was_taken_of() {
+    let text = described("one", "the first");
+    let edited = text.replace("body", "corrected body");
+    let on = |now: &str| revision(&[("one.md", now)]).with("one", &described("one", "new"));
+    for verb in ["keep", "ask", "replace", "retire"] {
+        let row = change(verb, "one", &text);
+        on(&stamped(&text, "2026-12-01", "T3")).planned(&row);
+        assert_eq!(
+            on(&edited).refusal(&row),
+            "line 1: proj/one changed since it was read"
+        );
+    }
+}
+
+#[test]
+fn a_replacement_must_be_there_be_the_rows_memory_and_carry_a_readable_end() {
+    let old = described("one", "the first");
+    let row = change("replace", "one", &old);
+    let home = || revision(&[("one.md", &old)]);
+    assert_eq!(
+        home().refusal(&row),
+        "line 1: its replacement proj/one.md is missing"
+    );
+    assert_eq!(
+        home().with("one", "no memory\n").refusal(&row),
+        "line 1: its replacement is not one memory: the text before the first memory is no memory: no memory"
+    );
+    assert_eq!(
+        home().with("one", &described("two", "d")).refusal(&row),
+        "line 1: its replacement names two, not one"
+    );
+    let until = |end: &str| format!("---\nname: one\ndescription: d\nuntil: {end}\n---\nB.\n");
+    assert_eq!(
+        home().with("one", &until("next spring")).refusal(&row),
+        "line 1: its replacement's until is no condition: next spring"
+    );
+    home().with("one", &until("2026-12-01")).planned(&row);
+    let mut found = home().with("one", &described("one", "a secret"));
+    found
+        .findings
+        .insert("proj/one".to_owned(), "refused at secrets:x".to_owned());
+    assert_eq!(
+        found.refusal(&row),
+        "line 1: the content scan refuses proj/one: refused at secrets:x"
+    );
+    assert_eq!(
+        found.dry().refusal(&row),
+        "line 1: the content scan refuses proj/one: refused at secrets:x"
+    );
+}
+
+#[test]
+fn a_keep_of_a_memory_whose_end_is_met_or_unreadable_is_refused_and_an_ask_is_not() {
+    let ending = |until: &str| {
+        format!("---\nname: one\ndescription: d\nmetadata:\n  until: {until}\n---\nB.\n")
+    };
+    for (until, why) in [
+        (
+            "2026-12-01",
+            "line 1: proj/one's until is met (2026-12-01): replace it with another until, retire it or ask",
+        ),
+        (
+            "someday",
+            "line 1: proj/one's until is no condition (someday): replace it with another until, retire it or ask",
+        ),
+    ] {
+        let text = ending(until);
+        let home = revision(&[("one.md", &text)]);
+        assert_eq!(home.refusal(&change("keep", "one", &text)), why);
+        assert_eq!(
+            home.planned(&change("ask", "one", &text)).steps,
+            [step("one", Act::Ask)]
+        );
+    }
+    let text = ending("2027-12-01");
+    revision(&[("one.md", &text)]).planned(&change("keep", "one", &text));
+}
+
+const NO_ANSWER: &str =
+    "line 1: proj/one is Daniel's (word or asked): T7 holds no answer of theirs to the ask memory";
+
+fn carrying(lines: &str) -> String {
+    format!(
+        "---\nname: one\ndescription: the fact\nmetadata:\n{lines}  type: project\n---\n\nThe body.\n"
+    )
+}
+
+#[test]
+fn a_memory_of_daniels_takes_a_replace_or_a_retire_only_with_their_answer() {
+    let new = carrying("").replace("body", "new body");
+    for held in ["  word: \"always\"\n", "  asked: T3\n", "  asked: old\n"] {
+        let old = carrying(held);
+        for (verb, done) in [
+            ("replace", "replaced proj/one"),
+            ("retire", "retired proj/one: the reason"),
+        ] {
+            let row = change(verb, "one", &old);
+            let home = || revision(&[("one.md", &old)]).with("one", &new);
+            assert_eq!(home().refusal(&row), NO_ANSWER, "{verb} {held}");
+            assert_eq!(home().answered().planned(&row).lines[0], done);
+            let dry = home().dry().planned(&row);
+            assert_eq!(
+                dry.lines[..3],
+                [
+                    "dry run: nothing written",
+                    done,
+                    "waits for Daniel's answer: proj/one"
+                ]
+            );
+            assert_eq!(
+                home().answered().dry().planned(&row).lines[1..],
+                home().answered().planned(&row).lines
+            );
+        }
+        revision(&[("one.md", &old)]).planned(&change("keep", "one", &old));
+        revision(&[("one.md", &old)]).planned(&change("ask", "one", &old));
+    }
+}
+
+#[test]
+fn a_retire_of_daniels_word_whose_end_is_met_needs_no_answer_and_a_replace_does() {
+    let old = carrying("  word: \"until then\"\n  until: 2026-12-01\n");
+    let home = revision(&[("one.md", &old)]).with("one", &carrying(""));
+    assert_eq!(
+        home.planned(&change("retire", "one", &old)).steps,
+        [step("one", Act::Retire)]
+    );
+    assert_eq!(home.refusal(&change("replace", "one", &old)), NO_ANSWER);
+    let not_yet = carrying("  word: \"until then\"\n  until: 2027-12-01\n");
+    assert_eq!(
+        revision(&[("one.md", &not_yet)]).refusal(&change("retire", "one", &not_yet)),
+        NO_ANSWER
+    );
+}
+
+#[test]
+fn a_label_adds_a_word_or_an_until_and_changes_no_other_line() {
+    let bare = "---\nname: one\ndescription: the fact\n---\n\nThe body.\n";
+    let labelled =
+        "---\nname: one\ndescription: the fact\nmetadata:\n  word: \"w\"\n---\n\nThe body.\n";
+    let word = "  word: \"w\"\n";
+    let both = "  word: \"w\"\n  until: 2027-12-01\n";
+    let marked = asked(&stamped(&carrying(""), "2026-12-01", "T3"), "T3");
+    for (old, new) in [
+        (carrying(""), carrying(word)),
+        (carrying(""), carrying(both)),
+        (carrying(word), carrying(both)),
+        (marked, carrying(word)),
+        (bare.to_owned(), labelled.to_owned()),
+    ] {
+        let plan = revision(&[("one.md", &old)])
+            .with("one", &new)
+            .planned(&change("replace", "one", &old));
+        assert_eq!(plan.steps, [step("one", Act::Replace(new))]);
+    }
+}
+
+#[test]
+fn a_replace_that_labels_and_changes_more_needs_daniels_answer() {
+    let word = "  word: \"w\"\n";
+    let ending = "  word: \"w\"\n  until: 2027-12-01\n";
+    let adds = "line 1: it adds word to proj/one and is no label, which changes no other line: T7 holds no answer of Daniel's to the ask memory";
+    for (old, new, why) in [
+        (
+            carrying(""),
+            carrying(word).replace("the fact", "a fact"),
+            adds,
+        ),
+        (carrying(""), carrying(word).replace("body", "text"), adds),
+        (carrying(""), carrying(&word.repeat(2)), adds),
+        (carrying(word), carrying("  word: \"x\"\n"), NO_ANSWER),
+        (
+            carrying(ending),
+            carrying("  word: \"w\"\n  until: 2027-12-01 \n"),
+            NO_ANSWER,
+        ),
+        (carrying(ending), carrying(word), NO_ANSWER),
+    ] {
+        let home = || revision(&[("one.md", &old)]).with("one", &new);
+        let row = change("replace", "one", &old);
+        assert_eq!(home().refusal(&row), why, "{new}");
+        home().answered().planned(&row);
+        assert_eq!(
+            home().dry().planned(&row).lines[2],
+            "waits for Daniel's answer: proj/one"
+        );
+    }
+    let plain = carrying("  until: 2027-12-01\n").replace("body", "text");
+    revision(&[("one.md", &carrying(""))])
+        .with("one", &plain)
+        .planned(&change("replace", "one", &carrying("")));
+}
+
+#[test]
+fn a_file_that_is_no_readable_memory_is_no_ones_and_takes_a_replace_or_a_retire() {
+    let new = carrying("  word: \"w\"\n");
+    let broken = "---\nname: one\nword: \"w\"\n---\nB.\n";
+    let misnamed = carrying("  word: \"w\"\n").replace("name: one", "name: two");
+    let named = "unguarded: proj/one was no readable memory";
+    for text in [Some(broken), Some(misnamed.as_str()), None] {
+        let home = || {
+            text.map_or_else(
+                || revision(&[]).unread("one.md"),
+                |text| revision(&[("one.md", text)]),
+            )
+            .with("one", &new)
+        };
+        let row = |verb: &str| {
+            let rest = if verb == "keep" { "" } else { "\tthe reason" };
+            format!("{verb}\tproj\tone\t{}{rest}\n", memory::mark(text))
+        };
+        assert_eq!(
+            home().planned(&row("replace")).lines[..2],
+            ["replaced proj/one", named]
+        );
+        assert_eq!(
+            home().planned(&row("retire")).lines[..2],
+            ["retired proj/one: the reason", named]
+        );
+        assert_eq!(home().dry().planned(&row("retire")).lines[2], named);
+        for verb in ["keep", "ask"] {
+            let why = home().refusal(&row(verb));
+            assert!(
+                why.starts_with("line 1: proj/one ")
+                    && why.ends_with(", so it takes only a replace or a retire"),
+                "{why}"
+            );
+        }
+        let other = change("retire", "one", "another text");
+        assert_eq!(
+            home().refusal(&other),
+            "line 1: proj/one changed since it was read"
+        );
+    }
+}
+
+#[test]
+fn a_rerun_finds_its_rows_already_done_and_names_no_file_unguarded_again() {
+    let new = carrying("  word: \"w\"\n  until: 2026-12-01\n").replace("body", "new body");
+    let written = asked(&stamped(&new, "2026-12-23", "T7"), "T3");
+    let rows = "replace\tproj\tone\t-\tr\nretire\tproj\ttwo\t-\tr\n";
+    let mut home =
+        revision(&[("MEMORY.md", "- [f](one.md)\n"), ("one.md", &written)]).with("one", &new);
+    home.findings
+        .insert("proj/one".to_owned(), "a finding".to_owned());
+    let plan = home.planned(rows);
+    assert_eq!(
+        plan.lines,
+        [
+            "replaced proj/one: already replaced",
+            "retired proj/two: already gone",
+            "proj: 0 kept, 1 replaced, 1 retired, 0 asked",
+        ]
+    );
+    assert_eq!(
+        plan.steps,
+        [
+            step("one", Act::Replace(written.clone())),
+            step("two", Act::Retire)
+        ]
+    );
+}
+
+#[test]
+fn a_replaced_memory_no_listing_line_reaches_is_named_in_a_warning() {
+    let texts = [described("one", "d"), described("two", "d")];
+    let rows = [
+        change("replace", "one", &texts[0]),
+        change("replace", "two", &texts[1]),
+    ]
+    .concat();
+    let note = "---\nname: topic-x\ndescription: x\n---\n\n- [d](two.md)\n";
+    let plan = revision(&[
+        ("one.md", &texts[0]),
+        ("two.md", &texts[1]),
+        ("topic-x.md", note),
+    ])
+    .with("one", &described("one", "e"))
+    .with("two", &described("two", "e"))
+    .planned(&rows);
+    assert_eq!(
+        plan.warnings,
+        [
+            "no line of MEMORY.md or a topic note links proj/one, so its new description is in no listing"
+        ]
+    );
 }
