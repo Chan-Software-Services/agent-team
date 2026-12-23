@@ -161,7 +161,7 @@ Done when `check` lists no `Daniel <n>:` line.
 
 ### Stage 9: taking the team (only when Daniel says so)
 
-- Another machine holds the lease: first run `~/agent-team/bin/team-resume --wait` here, in the background; only then does Daniel say "hand off" to the coordinator there (Discord).
+- Another machine holds the lease: first run `~/agent-team/bin/team-resume --wait` here, in the background; only then does Daniel say "hand off" to the coordinator there (on Discord or typed in its session).
   It runs the doctor and checks that the team home and the code checkout can fast-forward before it waits, so it is the preflight: a FAIL or a refused checkout stops it with nothing changed while the old machine still runs the team, and you fix it and start it again.
   When it prints "this machine is ready: say 'hand off' to the coordinator there now", tell Daniel so; it then waits for the release and takes the team.
 - No machine holds it: `~/agent-team/bin/team-resume`.
@@ -215,7 +215,7 @@ A machine that held the team before and whose checkouts and tools have fallen be
 | The dev guard | 7 | this session: `! git -C ~/agent-team config core.hooksPath bin/hooks/git` | every team session is denied setting `core.hooksPath` |
 | The records guard | 7 | this session: `! git -C ~/agent-team-records config core.hooksPath ~/agent-team/bin/hooks/records-git` | every team session is denied setting `core.hooksPath` |
 | `autoMode.environment` | 7 | Daniel's own edit of `~/.claude/settings.json` (`claude auto-mode defaults` shows the form) | it is what auto mode's classifier trusts about this machine |
-| "hand off" on the old machine, or the steal | 9 | Discord; own terminal for `team-resume --steal` | the lease is Daniel's call |
+| "hand off" on the old machine, or the steal | 9 | Discord or the coordinator's session; own terminal for `team-resume --steal` | the lease is Daniel's call |
 | Pinning the coordinator | 9 | `claude agents`, Ctrl+T | an agent-view keystroke, no CLI |
 
 On a fresh machine, Daniel meets them in this order (the desktop lines recorded from `team-bootstrap` in a scratch `$HOME` with every installer stubbed, 2026-10-23; the git identity and the headless line follow `SETUP.md` stage 1 and the check stage's order):

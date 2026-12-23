@@ -15,7 +15,7 @@
 #        team-capacity admit --kind <kind> [--task T<n>] [--name <stack name>] [--seed-bytes <n>]
 #                            [--freed <session id>]... [--dry-run]
 #        team-capacity release <admission id>
-#        team-capacity plan [--json] [--sessions <file>]
+#        team-capacity plan [--json] [--sessions <file> [--tasks <file>]]
 #        team-capacity jobs [--verbose]
 #
 # install  Daniel's yes, as team-timers enable is. On Linux writes the team's slice,
@@ -353,7 +353,10 @@
 #          fast), the load now, the ledger and the session list (claude agents --json, or with
 #          --sessions the list a caller already read, such as team-sweep's, kept in <file>, whose
 #          time is taken as the time that list was read, so write it straight after the read; an
-#          unreadable one fails it, exit 1). Over
+#          unreadable one fails it, exit 1). --tasks <file>, with --sessions only, takes the open
+#          tasks from <file>, plan_tasks' answer (bin/lib/ledger.jq) that the caller read against
+#          that session list, such as team-sweep's, in place of parsing the ledger for them; a file
+#          that holds no JSON array fails it, exit 1. Over
 #          budget is what the newest reading reserves (as status --json says it) above the
 #          budget, or at none any open task with a live worker or a running stack, leaving out a
 #          task stowed at or after a reading with no session live now (the reading still holds
@@ -463,12 +466,12 @@ source "$TEAM_LIB/reading.sh"
 # shellcheck source=bin/lib/quota.sh
 source "$TEAM_LIB/quota.sh"
 
-USAGE="usage: team-capacity install | place [--quiet] [<session id>...] | check [--json] [--holding] [--heartbeat enabled|disabled] | sample | load [--json] | status [--json] [--stored] | costs [--json] | admit --kind <kind> [--task T<n>] [--name <stack name>] [--seed-bytes <n>] [--freed <session id>]... [--dry-run] | release <admission id> | plan [--json] [--sessions <file>] | jobs [--verbose]"
+USAGE="usage: team-capacity install | place [--quiet] [<session id>...] | check [--json] [--holding] [--heartbeat enabled|disabled] | sample | load [--json] | status [--json] [--stored] | costs [--json] | admit --kind <kind> [--task T<n>] [--name <stack name>] [--seed-bytes <n>] [--freed <session id>]... [--dry-run] | release <admission id> | plan [--json] [--sessions <file> [--tasks <file>]] | jobs [--verbose]"
 [[ $# -ge 1 ]] || usage_error "$USAGE"
 command=$1
 shift
 if [[ $command == @(install|place) ]] && why=$(assistant_refusal "runs no team-capacity $command"); then die "$why"; fi
-json=0 verbose=0 ids=() quiet=0 holding=0 heartbeat=enabled stored=0 dry_run=false kind='' task='' name='' seed=null sessions_file='' freed=()
+json=0 verbose=0 ids=() quiet=0 holding=0 heartbeat=enabled stored=0 dry_run=false kind='' task='' name='' seed=null sessions_file='' tasks_file='' freed=()
 release_id=''
 case $command in
   install | sample) [[ $# -eq 0 ]] || usage_error "unexpected argument '$1'" ;;
@@ -506,10 +509,16 @@ case $command in
           sessions_file=$2
           shift
           ;;
+        plan:--tasks)
+          [[ -n ${2:-} ]] || usage_error "--tasks takes the file of a task list"
+          tasks_file=$2
+          shift
+          ;;
         *) usage_error "unexpected argument '$1'" ;;
       esac
       shift
     done
+    [[ -z $tasks_file || -n $sessions_file ]] || usage_error "--tasks goes with --sessions, whose list the tasks were read against"
     ;;
   admit)
     while [[ $# -gt 0 ]]; do
@@ -1560,21 +1569,28 @@ plan() {
       die "$sessions_file holds no session list (a JSON array, as claude agents --json prints)"
     list_read_at=$(date -r "$sessions_file" +%s)
   fi
+  if [[ -n $tasks_file ]]; then
+    jq -se 'length == 1 and (.[0] | type) == "array"' "$tasks_file" >/dev/null 2>&1 ||
+      die "$tasks_file holds no task list (a JSON array)"
+  fi
   read_level_and_admitted || die "$(level_error)"
   costs_json "$stacks_seen"
   live_sessions
+  # With --tasks the program's input is nothing, and the ledger need not be readable.
+  [[ -z $tasks_file ]] || ledger=/dev/null
   [[ -r $ledger ]] || die "could not read $ledger"
   cpu=$(load_verdict)
-  # The ledger's open tasks (plan_tasks, read as ledger_jq reads them) and the plan in one program,
-  # the ledger its input.
+  # The open tasks (--tasks' file, else the ledger's, plan_tasks over them as ledger_jq reads them)
+  # and the plan in one program, the ledger its input.
   jq -nR -L "$TEAM_LIB" --slurpfile contract "$TEAM_LIB/ledger-contract.json" --arg home "$HOME" '
     include "ledger"; include "upcast"; include "capacity"; include "stack"; $contract[0] as $contract
     | $sessions_f[0] as $sessions
     | capacity_plan({settings: ($given | capacity_settings), current: $level[0],
                    readings: ($readings | split("\n") | stored_readings | .readings),
                    costs: $costs[0].costs, heavy: $heavy[0], admitted: $admitted[0], now: now,
-                   tasks: (ledger_events | plan_tasks($sessions)), sessions: $sessions, cpu_load: $cpu})' \
-    --argjson cpu "$cpu" --argjson given "$GIVEN" --slurpfile sessions_f <(printf '%s\n' "$LIVE_SESSIONS") --rawfile readings <(cat "$READINGS" 2>/dev/null || true) \
+                   tasks: (if $tasks_f == [] then (open_ledger_events | plan_tasks($sessions)) else $tasks_f[0] end),
+                   sessions: $sessions, cpu_load: $cpu})' \
+    --slurpfile tasks_f "${tasks_file:-/dev/null}" --argjson cpu "$cpu" --argjson given "$GIVEN" --slurpfile sessions_f <(printf '%s\n' "$LIVE_SESSIONS") --rawfile readings <(cat "$READINGS" 2>/dev/null || true) \
     --slurpfile level "$work/level.json" --slurpfile costs "$work/costs.json" --slurpfile heavy "$work/heavy.json" \
     --slurpfile admitted "$work/admitted.json" "$ledger" >"$work/plan.json" || die "could not make the plan"
   if ((json)); then

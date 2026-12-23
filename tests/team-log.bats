@@ -81,6 +81,21 @@ thread() {
     >>"$TEAM_HOME/ledger.jsonl"
 }
 
+# The refusal of a merge word or a plan approval whose message is no message's id:
+# ask_in_thread <message> <task>
+ask_in_thread() {
+  printf '%s' "team-log: message $1 is not a Discord id: a word typed in the coordinator's session is a request, so post what you will do in $2's thread and give the id of Daniel's reply there"
+}
+
+# A message in a channel sent a minute from now, its id printed; <n> tells two apart:
+# message_in <channel> <n> <author id>
+message_in() {
+  local id=$(((($(date -u +%s) + 60 - 1420070400) * 1000) << 22 | $2))
+  jq -n --arg id "$id" --arg c "$1" --arg a "$3" \
+    '{id: $id, channel_id: $c, content: "yes", author: {id: $a, username: "daniel"}}' >"$DISCORD_STUB_DIR/message-$1-$id.json"
+  printf '%s\n' "$id"
+}
+
 HEAD_A=a1b2c3d4e5f60718293a4b5c6d7e8f9012345678
 URL=https://github.com/owner/proj/pull/12
 
@@ -1310,7 +1325,7 @@ sha() {
   local message
   for message in 0 01563 15630000000000001234567; do
     run_bin -1 team-log T14 plan-approved by=Daniel ask=plan message=$message
-    assert_equal "$output" "team-log: message $message is not a Discord id"
+    assert_equal "$output" "$(ask_in_thread "$message" T14)"
   done
   run_bin -1 team-log T14 plan-approved by=coordinator ask=plan
   assert_equal "$output" "team-log: the coordinator's approval takes no ask, which only Daniel's names: team-log T14 plan-approved by=coordinator"
@@ -2887,6 +2902,78 @@ listed() {
   run_bin -0 team-log T14 merge-approved url=$five message="$id" head=$one
   run_bin -1 team-log T14 merge-approved url=$five message="$id" head=$one item=1
   assert_contains "$output" "item names a number of the list in #coordinator, and this word came in a task's thread"
+}
+
+@test "a merge word and Daniel's plan approval refuse what is no message's id, saying to ask in the task's thread, and log nothing" {
+  plan_task
+  run_bin -0 team-log T14 asked id=plan 'text=Approve the plan?'
+  run_bin -0 team-log T14 pr url=$URL head=$HEAD_A
+  local before message
+  before=$(cat "$TEAM_HOME/ledger.jsonl")
+  for message in "${NOT_MESSAGES[@]}" 0 01563 15630000000000001234567; do
+    run_bin -1 team-log T14 merge-approved url=$URL message="$message" head=$HEAD_A
+    assert_equal "$output" "$(ask_in_thread "$message" T14)"
+    run_bin -1 team-log T14 plan-approved by=Daniel ask=plan message="$message"
+    assert_equal "$output" "$(ask_in_thread "$message" T14)"
+  done
+  # Before the merge word's URL, its head and its item.
+  run_bin -1 team-log T14 merge-approved url=https://github.com/owner/proj/pull/9 message=typed head=e4f5a6b item=0
+  assert_equal "$output" "$(ask_in_thread typed T14)"
+  # No message at all is the contract's refusal.
+  run_bin -1 team-log T14 merge-approved url=$URL head=$HEAD_A
+  assert_contains "$output" "merge-approved needs message"
+  assert_equal "$(cat "$TEAM_HOME/ledger.jsonl")" "$before"
+  assert_equal "$(message_reads)" ""
+}
+
+@test "a merge word and Daniel's plan approval take Daniel's reply in the task's thread, and refuse the bot's own post there" {
+  plan_task
+  run_bin -0 team-log T14 asked id=plan 'text=Approve the plan?'
+  run_bin -0 team-log T14 pr url=$URL head=$HEAD_A
+  local thread=1563000000000000000 before post reply
+  before=$(cat "$TEAM_HOME/ledger.jsonl")
+  post=$(message_in "$thread" 98 999)
+  run_bin -1 team-log T14 merge-approved url=$URL message="$post" head=$HEAD_A
+  assert_contains "$output" "message $post is not Daniel's: its author is daniel (999)"
+  run_bin -1 team-log T14 plan-approved by=Daniel ask=plan message="$post"
+  assert_contains "$output" "message $post is not Daniel's: its author is daniel (999)"
+  assert_equal "$(cat "$TEAM_HOME/ledger.jsonl")" "$before"
+  reply=$(message_in "$thread" 99 "$DISCORD_STUB_DANIEL")
+  run_bin -0 team-log T14 plan-approved by=Daniel ask=plan message="$reply"
+  run_bin -0 team-log T14 merge-approved url=$URL message="$reply" head=$HEAD_A
+  assert_equal "$(jq -r 'select(.event == "plan-approved" or .event == "merge-approved") | "\(.event) \(.message.id)"' "$TEAM_HOME/ledger.jsonl")" \
+    "plan-approved $reply
+merge-approved $reply"
+}
+
+# The three stops of T14 (plan_task) logged from one message, as the coordinator logs what Daniel
+# typed in its session: typed_stops <message>
+typed_stops() {
+  local note="typed in the coordinator's session"
+  run_bin -0 team-log T14 held message="$1" note="$note" reason="Daniel holds it"
+  run_bin -0 team-log T14 plan-approval-withdrawn message="$1" note="$note"
+  run_bin -0 team-log T14 merge-default-withdrawn scope=task message="$1" channel=1563000000000000000 note="$note"
+  assert_equal "$(jq -r 'select(.note) | "\(.event) \(.message.id) \(.note)"' "$TEAM_HOME/ledger.jsonl")" "held $1 $note
+plan-approval-withdrawn $1 $note
+merge-default-withdrawn $1 $note"
+}
+
+@test "a stop typed in the coordinator's session is logged from the bot's post of it in the task's thread" {
+  plan_task
+  plan_ruling T14
+  run_bin -0 team-log T14 plan-approved by=coordinator
+  typed_stops "$(message_in 1563000000000000000 98 999)"
+}
+
+@test "a stop typed in the coordinator's session is logged from the thread's own id while the door is down" {
+  plan_task
+  plan_ruling T14
+  run_bin -0 team-log T14 plan-approved by=coordinator
+  # No Discord, and a door started anew that finds none.
+  export TEAM_DISCORD_API=http://127.0.0.1:1/api/v10
+  teamd_test_stop
+  run_bin -75 team word read --kind merge --task T14 "$(soon)"
+  typed_stops 1563000000000000000
 }
 
 @test "the list rule reads each list's own time from its Discord id, whatever the lines' ts say" {

@@ -137,7 +137,7 @@ fn from(words: &mut std::slice::Iter<'_, String>, word: &str) -> Result<String, 
         .next()
         .ok_or_else(|| format!("{word} takes a value"))?;
     if word == "--from" {
-        ask::message(value)
+        ask::discord_id(value)
     } else {
         Ok(value.clone())
     }

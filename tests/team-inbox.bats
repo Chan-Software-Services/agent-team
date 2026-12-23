@@ -646,7 +646,7 @@ digest_parts() {
   printf '%s\n' "**Merged**" "- T2 Two: <https://github.com/owner/proj/pull/2>" "" "Production: all 2 checks up" >"$BATS_TEST_TMPDIR/tail"
 }
 
-DIGEST_FOOT="-# Answer by number in #coordinator, or in the linked thread; the four words count only there."
+DIGEST_FOOT="-# Answer by number in #coordinator, or in the linked thread; the four words count there, not here."
 
 @test "--post --assistant posts the head, the digest's waiting lines and the tail in #assistant, and logs inbox-posted with its place" {
   discord_stub
