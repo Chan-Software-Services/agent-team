@@ -230,7 +230,7 @@ enum Group {
         #[arg(
             long,
             value_name = "CHANNEL",
-            value_parser = ask::message,
+            value_parser = ask::discord_id,
             help = "The channel the message is in, #assistant or a conversation under it"
         )]
         channel: Option<String>,

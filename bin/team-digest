@@ -41,7 +41,7 @@
 #   The waiting list, team inbox --lines, numbered as waiting.md numbers it: at the "before the
 #     night" slot each item keeps its " - unblocks <n> (...)" when n is over 0, and at any other
 #     none; then, when anything waits, "-# Answer by number in #coordinator, or in the linked
-#     thread; the four words count only there."
+#     thread; the four words count there, not here."
 #   **Merged**: each merged event of the period, "- <task> <title>: <PR link>".
 #   **Opened and queued**: each opened event of the period, "- <task> <title> (<path>)", then,
 #     while the ledger holds a proposal, team queue list --json's "- Queue: <n> ready; next: <id>

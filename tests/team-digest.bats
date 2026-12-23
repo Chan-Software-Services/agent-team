@@ -339,7 +339,7 @@ thread_last() {
 }
 
 RANKED="-# Ranked by what each answer unblocks: its task while that waits on it, the open tasks blocked on that task, the task's ready tickets and a PR to merge; ties oldest first."
-FOOT="-# Answer by number in #coordinator, or in the linked thread; the four words count only there."
+FOOT="-# Answer by number in #coordinator, or in the linked thread; the four words count there, not here."
 
 @test "draft prints every section from its source, in order, for the period since the last 24 hours" {
   draft_views
