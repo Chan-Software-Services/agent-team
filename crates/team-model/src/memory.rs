@@ -752,6 +752,25 @@ fn says(file: &str, text: &str, description: &str, memories: &[&str]) -> bool {
     })
 }
 
+fn outdated(file: &str, text: &str, memories: &[&Memory]) -> Vec<String> {
+    let entries = read_note(file, text).map(|note| note.entries);
+    entries
+        .unwrap_or_default()
+        .iter()
+        .filter_map(|entry| {
+            let memory = memories.iter().find(|memory| memory.name == entry.memory)?;
+            let line = topic_line(memory);
+            (entry.line.trim_end() != line).then(|| {
+                format!(
+                    "{file} keeps \"{}\", but the description of {} gives \"{line}\"",
+                    entry.line.trim_end(),
+                    memory.name
+                )
+            })
+        })
+        .collect()
+}
+
 fn unread(directory: &Directory) -> Vec<String> {
     directory
         .unread
@@ -848,6 +867,7 @@ pub fn regroup(directory: &Directory, map: &Map) -> Result<Plan, Vec<String>> {
                     .filter(|text| says(&file, text, &topic.description, &names))
                     .cloned()
                     .unwrap_or(built);
+                warnings.extend(outdated(&file, &text, &filed));
                 lines.push(format!(
                     "{file}: {} memories, {} bytes",
                     entries.len(),

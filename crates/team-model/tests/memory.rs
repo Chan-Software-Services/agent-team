@@ -1006,6 +1006,28 @@ fn the_printed_map_says_a_line_to_a_missing_memory_is_dropped_and_regroup_drops_
     assert_eq!(files(&home)["topic-guards.md"], note);
 }
 
+#[test]
+fn regroup_names_each_line_of_a_kept_note_that_is_not_its_memorys_description() {
+    let home = clean();
+    let note = files(&home)["topic-guards.md"].clone();
+    write(
+        &home,
+        "memory/proj/one.md",
+        &described("one", "the first fact, corrected"),
+    );
+    let printed = memory::printed_map(&directory(&home)).expect("a map");
+    let plan =
+        memory::regroup(&directory(&home), &parse(&printed).expect("a map")).expect("a plan");
+    assert_eq!(
+        plan.warnings,
+        [
+            "topic-guards.md keeps \"- [the first fact](one.md)\", but the description of one gives \"- [the first fact, corrected](one.md)\""
+        ]
+    );
+    apply(&home, &plan);
+    assert_eq!(files(&home)["topic-guards.md"], note);
+}
+
 fn clean() -> Home {
     let home = seeded();
     let plan = memory::regroup(&directory(&home), &parse(MAP).expect("a map")).expect("a plan");
