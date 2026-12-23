@@ -444,7 +444,8 @@ Only in $TEAM_HOME.pre-rewrite/tasks/T1: old.git"
 @test "stale lease: laptop takes it only once it is stale and with --steal; home-pc's next heartbeat fences it, and its hook blocks a reply and a push" {
   # A fresh lease is a conflict (75), to retry once the holder releases; a stale one is refused (1).
   on_machine laptop run_bin -75 --separate-stderr team lease take
-  assert_contains "$stderr" "the lease is held by home-pc (epoch 1), fresh: renewed 0 minutes ago"
+  # The minutes are the run's own age, which a slow machine takes past 0.
+  [[ $stderr =~ "the lease is held by home-pc (epoch 1), fresh: renewed "[0-9]+" minutes ago" ]]
 
   age_lease 61
   on_machine laptop unrenewed 61
