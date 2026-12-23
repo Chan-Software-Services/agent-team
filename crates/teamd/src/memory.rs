@@ -13,6 +13,7 @@ use team_api::wire::{
     MemoryListAnswer, MemoryRegroupAnswer, MemoryRegroupRequest, MemoryTicketAnswer,
     MemoryTicketRequest,
 };
+use team_clock::{Clock, SystemClock};
 use team_core::bodies;
 use team_core::fence::{self, Holds};
 use team_core::memory::{self, Filing, Memory};
@@ -281,8 +282,8 @@ pub fn changed(
         Change::Collect { task, files } => collected(platform, writer, &task, &files, &at),
         Change::List => Ok(Changed::Listed(listed(platform, &home, writer.replay()))),
         Change::Due(query) => {
-            let now = jiff::Timestamp::now();
-            due::answer(platform, &home, writer.replay(), &query, now).map(Changed::Due)
+            due::answer(platform, &home, writer.replay(), &query, SystemClock.now())
+                .map(Changed::Due)
         }
         Change::Read { id, rule, route } => {
             let found = approvable(platform, &home, writer.replay(), &id, rule, &route)?;

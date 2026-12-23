@@ -1581,4 +1581,24 @@ fn due_refuses_an_unknown_project_and_a_memory_it_cannot_read_is_an_error_with_n
     let unread = served.due(&[]).expect_err("could not be read");
     assert_eq!(unread.class(), Class::Unavailable, "{unread}");
     assert!(unread.to_string().contains("could not read"), "{unread}");
+    std::fs::remove_file(home.records().join("memory")).expect("the link goes");
+    home.write("memory", "a file\n");
+    for projects in [vec![], vec!["proj"], vec!["other"]] {
+        let file = served.due(&projects).expect_err("memory/ is a file");
+        assert_eq!(file.class(), Class::Unavailable, "{file}");
+        assert!(file.to_string().contains("could not read"), "{file}");
+    }
+}
+
+#[test]
+fn due_lists_120_rows_when_no_limit_is_named_and_counts_every_due_memory() {
+    let home = Home::new(&[]);
+    for number in 0..123 {
+        home.memory("proj", &format!("m-{number:03}"), "", None);
+    }
+    let served = home.serve();
+    assert_eq!(served.due_list("proj", None).lines().count(), 3 + 120);
+    assert_eq!(served.due_list("proj", Some(122)).lines().count(), 3 + 122);
+    let answer = served.due(&["proj"]).expect("answered");
+    assert_eq!(answer.projects[0].due.unchecked, 123);
 }
