@@ -35,6 +35,9 @@ import { cleanEnvironment, lacking, pngPixel, pngSize, runScript } from "./helpe
 
 const command = join(repoRoot, "toolkits", "browser", "skills", "ui-check", "engine-tile.mjs");
 const engines = ["firefox", "webkit"];
+// A call limit for the tests that run out of it: long enough for a browser's start and first page
+// on a busy machine, which 3 s was not, and under --wait's own 15 s.
+const shortLimitMs = 12_000;
 
 const page = (title, body, script = "") => `<!doctype html><meta name="viewport" content="width=device-width, initial-scale=1"><title>${title}</title><body>${body}<script>${script}</script>`;
 
@@ -357,9 +360,9 @@ describe("engine-tile", () => {
         if (!(await has(t, engine))) return;
         const mark = `ENGINE_TILE_MARK_${process.pid}_${engine}`;
         const file = outFile("limit.png");
-        const answer = await tile(t, engine, "390x844x1", file, ["--goto", url("/never"), "--wait", "never shows"], { ENGINE_TILE_LIMIT_MS: "3000", [mark]: "1" });
+        const answer = await tile(t, engine, "390x844x1", file, ["--goto", url("/never"), "--wait", "never shows"], { ENGINE_TILE_LIMIT_MS: String(shortLimitMs), [mark]: "1" });
         assert.equal(answer.status, 1);
-        assert.equal(answer.stderr, `engine-tile: ${engine} stopped after 3 s at step 2 (--wait never shows)\n`);
+        assert.equal(answer.stderr, `engine-tile: ${engine} stopped after ${shortLimitMs / 1000} s at step 2 (--wait never shows)\n`);
         assert.equal(existsSync(file), false);
         let left = carrying(mark);
         for (let tries = 0; left.length && tries < 50; tries++) {
@@ -403,10 +406,11 @@ describe("engine-tile", () => {
 
       test("a typed text never reaches a failure line", async (t) => {
         if (!(await has(t, engine))) return;
-        const secret = "hunter2-hunter2-hunter2-hunter2";
-        const answer = await tile(t, engine, "390x844x1", outFile("typed.png"), ["--goto", url("/slow"), "--click", `role=textbox[name="Notes"]`, "--type", secret, "--wait", "never shows"], { ENGINE_TILE_LIMIT_MS: "3000" });
+        // 200 ms a key (/slow), so still being typed when the call's limit runs out.
+        const secret = "hunter2-".repeat(10);
+        const answer = await tile(t, engine, "390x844x1", outFile("typed.png"), ["--goto", url("/slow"), "--click", `role=textbox[name="Notes"]`, "--type", secret, "--wait", "never shows"], { ENGINE_TILE_LIMIT_MS: String(shortLimitMs) });
         assert.equal(answer.status, 1);
-        assert.equal(answer.stderr, `engine-tile: ${engine} stopped after 3 s at step 3 (--type (${secret.length} characters))\n`);
+        assert.equal(answer.stderr, `engine-tile: ${engine} stopped after ${shortLimitMs / 1000} s at step 3 (--type (${secret.length} characters))\n`);
         assert.equal(answer.stderr.includes("hunter2"), false);
       });
     });
