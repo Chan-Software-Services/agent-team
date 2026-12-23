@@ -1138,8 +1138,47 @@ fn one_failed_look_at_a_run_taken_over_does_not_drop_it() {
     assert_eq!(next.beating(), Some(run));
     assert!(machine.state().join("heartbeat-run.json").exists());
 
+    machine.tick(&mut next);
+    machine.set("2026-12-03T12:15:00Z");
+    machine.platform.fail_next_process_start();
+    machine.tick(&mut next);
+    assert_eq!(next.beating(), Some(run), "a read between them ends a row");
+
     finish_the_run(&machine, &mut next, &release);
     assert_eq!(machine.spawned().len(), 1);
+}
+
+#[test]
+fn reads_that_go_on_failing_stop_holding_the_marks_back() {
+    let machine = Machine::new("2026-12-03T12:04:00Z");
+    let (first, release, _) = a_run_under_way(&machine);
+    drop(first);
+
+    machine.set("2026-12-03T12:06:00Z");
+    machine.platform.fail_process_starts();
+    let mut next = machine.scheduler();
+    machine.start(&mut next);
+    for early in ["2026-12-03T12:10:00Z", "2026-12-03T12:10:59Z"] {
+        machine.set(early);
+        machine.tick(&mut next);
+        assert_eq!(machine.spawned().len(), 1, "{early}");
+    }
+    assert!(machine.state().join("heartbeat-run.json").exists());
+
+    machine.set("2026-12-03T12:11:00Z");
+    assert_eq!(
+        machine.tick(&mut next).lines,
+        vec![
+            "heartbeat: the run started at 2026-12-03T12:05:00Z has not been looked for since 2026-12-03T12:06:00Z, so it is taken as ended"
+        ]
+    );
+    assert!(!machine.state().join("heartbeat-run.json").exists());
+    assert_eq!(machine.spawned().len(), 1);
+
+    machine.set("2026-12-03T12:15:00Z");
+    machine.tick(&mut next);
+    assert_eq!(machine.spawned().len(), 2);
+    fs::write(release, "").expect("the release");
 }
 
 #[test]

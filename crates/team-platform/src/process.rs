@@ -453,19 +453,27 @@ pub fn parent_listed_by(ps: &Path, pid: u32) -> Result<Option<u32>, Error> {
         .map_err(|error| ancestry_unreadable(pid, &format!("ps printed no pid: {error}")))
 }
 
-pub fn start_listed_by(ps: &Path, pid: u32) -> Result<Option<String>, Error> {
-    let output = Command::new(ps)
-        .args(["-o", "stat=,lstart=", "-p", &pid.to_string()])
-        .env("LC_ALL", "C")
-        .env("TZ", "UTC0")
-        .output()
-        .map_err(|error| start_unreadable(pid, &error.to_string()))?;
-    let listed = String::from_utf8_lossy(&output.stdout);
+pub fn start_listed_by(ps: &Path, pid: u32, limit: Duration) -> Result<Option<String>, Error> {
+    let unread = |cause: String| start_unreadable(pid, &cause);
+    let mut spec = ProcessSpec::new(ps).args(["-o", "stat=,lstart=", "-p", &pid.to_string()]);
+    spec.environment = vec![("LC_ALL".into(), "C".into()), ("TZ".into(), "UTC0".into())];
+    spec.stdout = Stdio::Capture;
+    spec.stderr = Stdio::Capture;
+    let mut child = spawn(&spec).map_err(|error| unread(error.to_string()))?;
+    let waited = wait(&mut child, limit);
+    if !matches!(waited, Ok(Some(_))) {
+        kill_itself(&mut child);
+        let _ended = wait(&mut child, AFTER_TERMINATE);
+    }
+    let status = waited
+        .map_err(|error| unread(error.to_string()))?
+        .ok_or_else(|| unread(format!("ps did not end within {} s", limit.as_secs())))?;
+    let (listed, _) = mem::take(&mut child.captured).collect();
     match listed.trim().split_once(char::is_whitespace) {
-        Some((state, start)) if output.status.success() => {
+        Some((state, start)) if status.success() => {
             Ok((!state.starts_with('Z')).then(|| start.trim().to_owned()))
         }
-        None if output.status.code() == Some(1) && listed.trim().is_empty() => Ok(None),
+        None if status.code() == Some(1) && listed.trim().is_empty() => Ok(None),
         _ => Err(start_unreadable(pid, "ps did not list its state and start")),
     }
 }

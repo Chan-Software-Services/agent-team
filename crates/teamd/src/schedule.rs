@@ -20,6 +20,7 @@ pub const ENABLED: &str = "heartbeat-enabled";
 const HEALTH: &str = "health.json";
 const RUN: &str = "heartbeat-run.json";
 const PERIOD_SECONDS: i64 = 300;
+const UNREAD_LIMIT_SECONDS: i64 = PERIOD_SECONDS;
 const POLL: Duration = Duration::from_secs(1);
 const SIGNALLED: i32 = 128;
 const SEND_LIMIT: Duration = Duration::from_secs(10);
@@ -30,7 +31,7 @@ enum Run {
         pid: u32,
         process_started: String,
         confirmed: bool,
-        unread: bool,
+        unread_since: Option<Timestamp>,
     },
 }
 
@@ -155,7 +156,7 @@ impl Scheduler {
     }
 
     pub fn start(&mut self, platform: &dyn Platform, now: Timestamp) -> Vec<String> {
-        let mut lines = self.adopt(platform);
+        let mut lines = self.adopt(platform, now);
         if self.running.is_some() || !enabled(platform) {
             return lines;
         }
@@ -231,7 +232,7 @@ impl Scheduler {
         self.running.as_ref().and_then(Running::caller)
     }
 
-    fn adopt(&mut self, platform: &dyn Platform) -> Vec<String> {
+    fn adopt(&mut self, platform: &dyn Platform, now: Timestamp) -> Vec<String> {
         let Some((pid, process_started, start)) = noted_run(platform) else {
             return Vec::new();
         };
@@ -251,7 +252,7 @@ impl Scheduler {
                 pid,
                 process_started,
                 confirmed,
-                unread: !confirmed,
+                unread_since: (!confirmed).then_some(now),
             },
             start,
         });
@@ -314,11 +315,11 @@ impl Scheduler {
                 pid,
                 process_started,
                 confirmed,
-                unread,
+                unread_since,
             } => match platform.process_started(*pid) {
                 Ok(found) if found.as_ref() == Some(process_started) => {
                     *confirmed = true;
-                    *unread = false;
+                    *unread_since = None;
                     return Vec::new();
                 }
                 Ok(_) => {
@@ -326,11 +327,22 @@ impl Scheduler {
                     Ok(Some((None, unknown.to_owned())))
                 }
                 Err(error) => {
-                    return if std::mem::replace(unread, true) {
-                        Vec::new()
-                    } else {
-                        vec![not_looked_for(running.start, &error)]
+                    let Some(since) = unread_since else {
+                        *unread_since = Some(now);
+                        return vec![not_looked_for(running.start, &error)];
                     };
+                    *since = (*since).min(now);
+                    if now.as_second() - since.as_second() < UNREAD_LIMIT_SECONDS {
+                        return Vec::new();
+                    }
+                    let given_up = format!(
+                        "heartbeat: the run started at {start} has not been looked for since {}, so it is taken as ended",
+                        text(*since)
+                    );
+                    self.running = None;
+                    let mut lines = vec![given_up];
+                    lines.extend(forget_run(platform));
+                    return lines;
                 }
             },
         };
