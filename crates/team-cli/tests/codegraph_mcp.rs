@@ -279,6 +279,7 @@ fn initialize_answers_the_name_the_version_the_capabilities_and_the_instructions
             "instructions": INSTRUCTIONS,
         }})
     );
+    assert!(tree.runs().is_empty());
 }
 
 #[test]
@@ -316,6 +317,7 @@ fn tools_list_answers_the_one_tool_with_its_schema_annotations_and_meta() {
             "_meta": {"anthropic/alwaysLoad": true},
         }]}})
     );
+    assert!(tree.runs().is_empty());
 }
 
 #[test]
@@ -741,17 +743,24 @@ fn a_program_that_is_missing_fails_its_call_naming_it_and_the_server_keeps_servi
 }
 
 #[test]
-fn tools_list_and_ping_answer_while_a_call_runs() {
+fn initialize_tools_list_and_ping_answer_while_a_call_runs() {
     let tree = Tree::new();
     tree.set("explore", "sleep", "3");
     let mut server = Server::start(&tree, &[]);
     server.call(1, &json!({"query": "slow"}));
     tree.wait_for_runs(2);
 
+    let initialize = server.ask(&json!({"jsonrpc": "2.0", "id": 4, "method": "initialize",
+        "params": {"protocolVersion": "2025-03-26", "capabilities": {}}}));
     let ping = server.ask(&json!({"jsonrpc": "2.0", "id": 2, "method": "ping"}));
     let list = server.ask(&json!({"jsonrpc": "2.0", "id": 3, "method": "tools/list"}));
     let call = server.answer();
 
+    assert_eq!(initialize["id"], json!(4));
+    assert_eq!(
+        initialize["result"]["serverInfo"]["name"],
+        json!("codegraph")
+    );
     assert_eq!(ping["id"], json!(2));
     assert_eq!(
         list["result"]["tools"][0]["name"],
@@ -889,6 +898,7 @@ fn the_full_help_says_each_option_and_its_rule() {
 
     assert_eq!(output.status.code(), Some(0));
     for word in [
+        "keeps no CodeGraph process between calls",
         "--worktree",
         "--program",
         "--call-seconds",

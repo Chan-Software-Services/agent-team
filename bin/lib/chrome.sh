@@ -1,5 +1,5 @@
-# The one lookup of the Chrome a team machine runs, for team-doctor's chrome line and
-# team-tickets --graph, sourced after the library:
+# The one lookup of the Chrome a team machine runs, for team-doctor's chrome line,
+# team-tickets --graph and the browser team-worker names to a session, sourced after the library:
 #
 #   # shellcheck source=bin/lib/chrome.sh
 #   source "$TEAM_LIB/chrome.sh"

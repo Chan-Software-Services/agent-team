@@ -154,7 +154,7 @@ macOS assesses each new executable file on its first run, about a quarter of a s
 `tests/test-executables` holds it, through `tests/repo.bats` against the base's tree and in the pre-commit hook: a change adds no line that makes an executable (a `chmod +x`, an `install`, a `cp` of a program, a stub written into a `stubs` or `bin` directory), but a move; its header states the rule and what it does not see.
 Scripts and tests run on Linux and macOS: on macOS `bin/lib/platform.sh` (sourced by the library and the test helpers) puts Homebrew's GNU coreutils, findutils, sed, grep and `flock` first on `PATH`, so GNU forms are fine and BSD-only ones are not.
 CI runs no part of the suite on macOS, only the Rust check, so a failure of a script or a bats test that only macOS shows is seen in the nightly run.
-While the MacBook holds the team, `bin/lib/nightly-suite` runs the bats suite there each night, and a night that fails, cannot run, times out or dies is an item for the coordinator (`sops/portability.md`, "The weeks on the MacBook").
+While the MacBook holds the team, `bin/lib/nightly-suite` runs the bats suite there each night, and a night that fails, cannot run, times out or dies is an item for the coordinator (`sops/portability.md`, "Holding the team on the MacBook").
 No script or test waits by a timed `read` on a process substitution opened with `<>`, which `tests/repo.bats` holds: on macOS the read fails at once, so the loop around it spins.
 It waits with `sleep`, and a stub that must get past a test's stub `sleep` runs the exported `PAUSE_SLEEP`.
 A Rust test under `crates/*/tests` runs on both systems unless it needs what only one of them has.

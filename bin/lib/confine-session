@@ -43,8 +43,10 @@
 # adds to session.json, version 1 still, role, writes (a list of {kind, path}) and env (an object
 # of the env rows' names and values), which bin/lib/confine.py enters its write domain from. It
 # also writes, beside the program, chrome-devtools-mcp.mjs, mode 400: it sets process.env.TMPDIR
-# to the session tmp, then imports the server --chrome-mcp names, so chrome-devtools-axi's server,
-# which its bridge starts with no TMPDIR, keeps its temporary files in the session tmp. Without
+# to the session tmp, makes <session tmp>/chrome-crashes and sets process.env.BREAKPAD_DUMP_LOCATION
+# to it, then imports the server --chrome-mcp names, so chrome-devtools-axi's server, which its
+# bridge starts with few of the session's variables, keeps its temporary files in the session tmp,
+# and its Chromium or Chrome keeps its crash database there, inside the write set. Without
 # --role it writes neither key nor that file, and takes away a file an earlier write left;
 # --axi-session, --ui, --task-dir and --chrome-mcp are taken only with --role (exit 2),
 # --chrome-mcp always, and each of the first two when a kept row names its placeholder.
@@ -416,8 +418,10 @@ jq -n --arg task "$task" --arg home "$home" --arg team_home "$team_home" \
     cat
   fi | place session.json 400
 if [[ -n $has_role ]]; then
-  printf '%s\n' "// Written by confine-session for $task's ${dir##*/}: axi's Chrome server, with the session tmp as its TMPDIR." \
-    "import { pathToFileURL } from 'node:url';" "process.env.TMPDIR = '$session_tmp';" \
+  printf '%s\n' "// Written by confine-session for $task's ${dir##*/}: axi's Chrome server, with the session tmp as its TMPDIR and its browser's crash directory there." \
+    "import { mkdirSync } from 'node:fs';" "import { pathToFileURL } from 'node:url';" \
+    "process.env.TMPDIR = '$session_tmp';" "mkdirSync('$session_tmp/chrome-crashes', { recursive: true });" \
+    "process.env.BREAKPAD_DUMP_LOCATION = '$session_tmp/chrome-crashes';" \
     "await import(pathToFileURL('$chrome_mcp').href);" | place chrome-devtools-mcp.mjs 400
 else
   rm -f -- "$dir/chrome-devtools-mcp.mjs"

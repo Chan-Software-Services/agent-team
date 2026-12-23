@@ -14,8 +14,8 @@ Setting up a machine is `sops/machine-setup.md`.
 - Every script finds the team home the same way: `TEAM_HOME` when set (the tests, and a script calling a sibling), else `~/.config/agent-team/home`, and refuses to start when neither names it; code (scripts, roles, settings, hooks, templates, plugins, toolkits) always comes from the code checkout.
 - Conversations are a cache and never move: a resume rebuilds every session from the ledger, the briefs, the tickets, `handoff.md`, the branch and the archived scratch.
 - Secrets never touch git, logs, Discord or transcripts.
-- The home PC is the default holder; the laptop takes the team when Daniel travels, and hands it back after.
-- No machine is started remotely: `team-resume` runs at the machine Daniel is at.
+- The VPS is the default holder; the home PC and the MacBook are its clients, and each stays a machine that can take the team ("The VPS").
+- No machine is started remotely: `team-resume` runs at the machine Daniel is at, or in their SSH session to a headless host, where the heartbeat may run it too, after a reboot ("The heartbeat").
 
 ## What lives where
 
@@ -75,7 +75,8 @@ Two repositories hold the team, each checked out on every machine:
 Between the checkpoint and the capacity step it reads the ledger once for lines no reader can parse, looks in the live session list for a session named `coordinator`, runs `team-sweep --json` and remembers since when it has seen each finding, and writes its health record, `health.json` in `~/.local/state/agent-team/`, which `team-timers health` reads and the health line of the list `team inbox --post` posts, the doctor's `health` line and the sweep's `checkpoint-stale` and `health` findings show.
 When checkpoints fail two runs in a row, stop for 15 minutes or the last good one is stamped more than 60 seconds ahead of the clock, no coordinator session is live two runs in a row, a live coordinator has left a sweep finding standing for an hour with nothing logged since, the ledger holds a line no reader can parse, or another step fails 12 runs in a row, it posts once in `#coordinator`, and edits that post to say it is resolved once the cause ends.
 A post made in an earlier holding of the lease gets no such edit: the first run after the lease comes back closes it, and posts afresh if the cause still stands.
-It never starts or restarts a coordinator itself: its posts name `claude-coordinator`, the command that starts one.
+On a desktop host it never starts or restarts a coordinator itself: its posts name `claude-coordinator`, the command that starts one.
+On a headless holder it also starts what is missing, `team-resume` after a reboot and `claude-coordinator` for a coordinator that ended, by the rules `team-timers --help` gives; `claude-coordinator --stop` keeps it stopped.
 After those it packs the team home (`git gc`) once it has 200 loose objects, so the records' git stays packed on whichever machine holds the lease; `team-doctor`'s `team home pack` line warns at 400.
 Once Daniel turns each on, it also stops idle stacks and runs `team-janitor` daily (`sops/docker.md`, "The heartbeat's steps"); both ship off.
 It is enabled only on the holder: `team-resume` enables it, `team-handoff` disables it, and a run on a machine that does not hold the lease changes nothing.
@@ -137,11 +138,10 @@ Its `salvage records` line does the same for the team home itself, as "A crash" 
 - The first probe that answers renews the lease, clears the flag and posts "GitHub back"; the coordinator sends `T<n> RESUME`.
   If another machine took the lease meanwhile, the renew fences this one instead.
 
-## The weeks on the MacBook
+## Holding the team on the MacBook
 
-From 2026-12-18 Daniel is away from the home PC, and the MacBook, `laptop` in the lease and the ledger, holds the team for weeks.
-
-The team stops while the Mac sleeps:
+The MacBook is `laptop` in the lease and the ledger.
+While it holds the team, the team stops while the Mac sleeps:
 
 - A closed lid or a flat battery sleeps it, and so does sitting idle while the heartbeat is off, since the heartbeat's `caffeinate -i` stops idle sleep and nothing else.
   So it stays on power with its lid open while it holds the team, and the doctor's `power` line there warns while it runs on battery.
@@ -169,11 +169,11 @@ CI runs the bats suite on Linux alone, so the Mac runs it each night while it ho
   A run still waiting for the lock or for room is stopped by TERM to its process, which `pgrep -f 'lib/nightly-suite run'` finds.
   A hand-off stops a run too.
 
-These steps need Daniel's hands, and a coordinator can do none of them from the home PC.
+These steps need Daniel's hands, and a coordinator can do none of them from another machine.
 The first three are on the MacBook before the drills (`sops/drills.md`, "The second machine"), and the next two once it holds the team:
 
-1. Daniel brings the MacBook up to date as `sops/machine-setup.md`, "A host that held the team before", says, on a `dev` that has the changes made for these weeks.
-2. With the team still on the home PC, Daniel runs `target/release/teamd service ensure` twice in the MacBook's code checkout: the first may restart `teamd`, and the second must say it is running and current.
+1. Daniel brings the MacBook up to date as `sops/machine-setup.md`, "A host that held the team before", says.
+2. With the team still on another machine, Daniel runs `target/release/teamd service ensure` twice in the MacBook's code checkout: the first may restart `teamd`, and the second must say it is running and current.
 3. Daniel stops `teamd` there (`target/release/teamd service stop`), then runs `team-resume`: it must start `teamd` again and not say "GitHub unreachable".
 4. Once the MacBook holds the team, the coordinator there starts `bin/lib/nightly-suite run --detach`, then runs `target/release/teamd service restart`: the run must go on.
    Daniel leaves the Mac on power with its lid open for up to 5 hours.
@@ -206,7 +206,7 @@ The first three are on the MacBook before the drills (`sops/drills.md`, "The sec
 
 ## A shutdown: a handoff to the same machine
 
-Taking the PC down for a while (an update, a restart, a night off) is a handoff whose next holder is the same machine.
+Taking the holder down for a while (an update, a restart, a night off) is a handoff whose next holder is the same machine.
 
 1. The coordinator stows each live worker as for a handoff (`team-stow --all --begin --cause handoff`, then `T<n> STOW` and `ASSISTANT STOW`, up to 10 minutes for each stowed answer), with no `team-resume --wait` to check, since no other machine takes the team.
 2. It runs `team-handoff --here`: the steps of a move's step 3 above, but `team-stow --all --cause handoff` without `--down`, so each task stack is stopped, its containers and volumes kept for the restart.
@@ -226,7 +226,7 @@ Taking the PC down for a while (an update, a restart, a night off) is a handoff 
 - A task crashed when its latest `stowed`, `stow-failed`, `launch` or `worktree-moved` is a launch on another machine (or one naming none, as an old launch); one last launched on this machine did not, since this machine only restarted, so its live worktree gets no crash's snapshot.
   On a crashed task, `team-open --resume` resumes it from the later of origin's branch and the head `wip/<project>/T<n>` holds, and applies the snapshot as uncommitted changes only when its parent is that head.
 - The resume brief tells each worker the checkpoint it starts from and what may be missing, as "Checkpoints" says, with any no-mistakes run in flight, so it checks before building on it.
-- When the dead machine boots, its still-enabled heartbeat finds the new holder and fences it before anyone could start a coordinator there (sessions do not restart on their own after a shutdown); its doctor then lists the salvage commands.
+- When the dead machine boots, its still-enabled heartbeat finds the new holder and fences it before anyone could start a coordinator there (sessions do not restart on their own after a shutdown, and a headless host's heartbeat starts none on a machine that does not hold the lease); its doctor then lists the salvage commands.
 - Its doctor's `salvage records` line names what its team home holds that origin's branch lacks, the commits and the uncommitted records (the ledger lines of its last minutes, with their count), and the commands that commit them as `wip: salvage records from <machine>` and push the head to the team home's origin as `salvage/records/<machine>-<epoch>`, the epoch of the lease that machine last held.
   Daniel runs them before that team home is brought level with origin, since the reset that levels it throws those lines away; the line passes once the salvage branch holds the head and nothing is uncommitted.
 
@@ -252,10 +252,13 @@ The coordinator's steps, in order, once the code that adds a move has merged:
    5. Check that the doctor's `origin`, `slots`, `leases` and `moved origin <project>` lines pass.
 4. For a gated project (`delivery = "no-mistakes"`), re-register it with the gate: `no-mistakes init` in its primary checkout, then check that `no-mistakes status` there names the new URL as its remote.
 
-## A real server later
+## The VPS
 
-- The server holds the lease for good; the PC and the laptop become clients (Discord, Remote Control, SSH), and the lease and fencing stay for failover and maintenance.
-- Headless logins: `claude setup-token`, `gh auth login --with-token`, and secrets from the host's secret store instead of Daniel's terminal.
-- Supervision: the coordinator under a systemd service that checks the lease before it starts, since agent view does not restart sessions after a reboot.
-- Trust accepted once per root over SSH; the doctor's check is the same.
+Daniel's rented VPS, a headless host (`sops/machine-setup.md`, "A headless host"), holds the team for good.
+
+- The home PC and the MacBook are its clients: Daniel reaches the team from them by Discord, Remote Control and SSH.
+- Each stays a host that can take the team as the second machine, so the lease and fencing stay, for failover and maintenance.
+- Logins are made over SSH: GitHub's and Claude Code's by a URL opened on another machine, and the secrets by `op signin`, then `team-secrets restore`, in Daniel's SSH session.
+- Supervision is the heartbeat's coordinator step ("The heartbeat"), not a coordinator service under systemd, since agent view does not restart sessions after a reboot.
+- Trust is accepted once per root over SSH (`team-bootstrap --stage trust`); the doctor's check is the same.
 - Sizing: worktrees are made on demand, and each worker's treehouse slot has its own `node_modules` and Docker stack, so the resource level and the machine's RAM and disk bound the worktrees (`sops/resources.md`), a treehouse pool's `max_trees` being its own cap.
