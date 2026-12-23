@@ -467,6 +467,14 @@ $line"
   assert_contains "$output" "tools: running: $FORK_BUILD"
   assert_contains "$output" "tools: running: $(download_fix mongodump linux-amd64 'sha256sum -c -' tar)"
   assert_contains "$(cat "$HOME/.bashrc")" 'export PATH="$HOME/.local/bin:$PATH" # team-bootstrap'
+  # The run stops there, as at any step of Daniel's; the stages that need no administrator run.
+  [[ $output != *"projects: "* ]]
+  local stage
+  for stage in projects config; do
+    run_bin team-bootstrap --stage "$stage"
+    assert_contains "$output" "$stage: "
+    [[ $output != *"Daniel: in an account"* ]]
+  done
   run_in_terminal -1 -- "$CODE_CHECKOUT/bin/team-bootstrap" --stage tools
   assert_contains "$output" "$(admin_line tools "$(op_fix)")"
   assert_equal "$(stub_calls sudo)" ""
@@ -518,4 +526,54 @@ $(admin_line packages "brew install --cask docker-desktop")"
   assert_contains "$(stub_calls curl)" "$tmp/"
   assert_contains "$(stub_calls sudo)" "$tmp/"
   assert_equal "$(ls -A "$tmp")" ""
+}
+
+@test "on a Mac in an account with no administrator right the Xcode tools and Homebrew are installed in an administrator's" {
+  fresh macos
+  not_an_administrator
+  stub_reply xcode-select "xcode-select: error: unable to get active developer directory" 2
+  run_bin -1 team-bootstrap --name laptop
+  assert_equal "$output" "preflight: macOS
+preflight: Daniel: install the Xcode Command Line Tools in an account that may administer this machine: run xcode-select --install and accept its dialog; then team-bootstrap again"
+
+  # Homebrew, where no brew is on PATH.
+  stub_reply xcode-select /Library/Developer/CommandLineTools
+  rm "$BATS_TEST_TMPDIR/stubs/brew"
+  if ! command -v brew >/dev/null; then
+    run_bin -1 team-bootstrap --name laptop
+    assert_equal "$(tail -n1 <<<"$output")" "preflight: Daniel: install Homebrew in an account that may administer this machine, as https://brew.sh says; then in this account add the brew shellenv line it prints to ~/.zprofile, open a new terminal, then team-bootstrap again"
+    # A dry run goes on past a step of Daniel's, and still names the one step.
+    run_bin team-bootstrap --dry-run --name laptop --stage preflight
+    assert_equal "$(grep -c 'install Homebrew' <<<"$output")" 1
+  fi
+}
+
+@test "in an account with no administrator right the tools stage prints its commands for one even when it stops earlier" {
+  fresh arch
+  not_an_administrator
+  # shellcheck disable=SC2086 # the list splits into packages
+  installed_from "sudo pacman -S --needed " $ARCH_PACKAGES
+  local line
+  line=$(admin_line tools "$(op_fix)")
+  # A step of Daniel's: a shell the bootstrap does not know.
+  SHELL=/usr/bin/fish run_bin -1 team-bootstrap --stage tools
+  assert_contains "$output" "tools: Daniel: put ~/.local/bin on PATH"
+  assert_equal "$(tail -n1 <<<"$output")" "$line"
+  # An install that fails.
+  fresh arch
+  # shellcheck disable=SC2086 # the list splits into packages
+  installed_from "sudo pacman -S --needed " $ARCH_PACKAGES
+  stub_script curl <<<'exit 22'
+  run_bin -1 team-bootstrap --stage tools
+  assert_contains "$output" "tools: failed (exit "
+  assert_equal "$(tail -n1 <<<"$output")" "$line"
+}
+
+@test "the Bootstrap workflow's Arch drill plays Daniel in an account that may administer its machine" {
+  fresh arch
+  local groups
+  groups=$(sed -n 's/.*useradd -m -G \([a-z,]*\) daniel .*/\1/p' "$REPO_ROOT/.github/workflows/bootstrap.yml")
+  # shellcheck disable=SC2086 # the list splits into groups
+  account_groups daniel ${groups//,/ }
+  run -0 "$REPO_ROOT/bin/lib/own-user" admin
 }

@@ -134,7 +134,7 @@
 #              no session id) is said with the doctor's fix, and left.
 # Every stage and the doctor run with the library's PATH, the tool directories of bin/lib/tools.lock
 # first, put on again after each install, so check's verdict is a plain team-doctor's.
-# A step only Daniel can take stops the run with one line, "<stage>: Daniel: <the step>", and
+# A step only Daniel can take stops the run with its line, "<stage>: Daniel: <the step>", and
 # exit 1, without trying it: the Xcode tools or Homebrew missing, the machine's name, anything
 # needing sudo (unless stdin and stdout are a terminal, where sudo asks for the password), the
 # GitHub login the clones need, a folder in a project's way.
@@ -144,7 +144,9 @@
 # too), no stage runs sudo or changes Homebrew, terminal or not. The preflight, packages and tools
 # stages print each command they would have run on a line of its own, "<stage>: Daniel: in an
 # account that may administer this machine, run <command>; then team-bootstrap again", and exit 1,
-# the tools stage only once it has done all that needs no administrator.
+# the tools stage only once it has done all that needs no administrator, and after any other step
+# or failure that stops it first. On macOS the preflight's Xcode tools and Homebrew steps name such
+# an account too.
 #
 # Installers' output goes to ~/.local/state/agent-team/bootstrap.log. It never runs op, never takes
 # or steals the lease, and never enables the heartbeat.
@@ -204,6 +206,8 @@ start_path=$TEAM_CALLER_PATH
 # changed the Claude config, which loads only in a new session.
 changed=0 reloaded=0 cloned=0
 stage='' doctor=''
+# The tools stage's commands for an administrator, until it has done all that needs none.
+admin_left=()
 
 os=$(team_os) || die "this machine runs neither Arch Linux nor macOS ($(uname -s) $(os_release PRETTY_NAME)); the team runs on those two"
 
@@ -217,10 +221,16 @@ say() {
   printf '%s: %s\n' "$stage" "$*"
 }
 
-# A step only Daniel can take: one line, and the run stops (a dry run goes on to show the rest).
+# A step only Daniel can take: its line, and the run stops (a dry run goes on to show the rest).
 daniel() {
   say "Daniel: $*"
-  ((dry)) || exit 1
+  ((dry)) || stop 1
+}
+
+# Stop the run, printing first any commands still left for an administrator: stop <exit status>
+stop() {
+  ((${#admin_left[@]} == 0)) || admin_lines "${admin_left[@]}"
+  exit "$1"
 }
 
 # Run the shell <command> (shown as <shown>, default the command with $HOME as ~), its output to
@@ -239,7 +249,7 @@ act() {
   if ((rc)); then
     say "failed (exit $rc): $shown; the last lines of $(tilde "$log"):" >&2
     tail -n 20 "$log" >&2
-    exit 1
+    stop 1
   fi
 }
 
@@ -248,13 +258,18 @@ may_administer() {
   "$TEAM_LIB/own-user" admin
 }
 
-# The <command>s of an administrator, in an account that may not administer the machine: one line
-# each, and the run stops (a dry run goes on): admin_step <command>...
-admin_step() {
+# One line for each <command> an administrator has to run: admin_lines <command>...
+admin_lines() {
   local command
   for command; do
     say "Daniel: in an account that may administer this machine, run $command; then team-bootstrap again"
   done
+}
+
+# The <command>s of an administrator, in an account that may not administer the machine: printed,
+# and the run stops (a dry run goes on): admin_step <command>...
+admin_step() {
+  admin_lines "$@"
   ((dry)) || exit 1
 }
 
@@ -314,10 +329,17 @@ stage_preflight() {
   if [[ $os == macos ]]; then say macOS; else say "$(os_release PRETTY_NAME | grep . || echo 'Arch Linux')"; fi
   ! host_headless || say "headless: no graphical login"
   if [[ $os == macos ]]; then
+    local where=''
+    may_administer || where=' in an account that may administer this machine'
     xcode-select -p >/dev/null 2>&1 ||
-      daniel "install the Xcode Command Line Tools: run xcode-select --install and accept its dialog; then team-bootstrap again"
-    command -v brew >/dev/null ||
-      daniel "install Homebrew as https://brew.sh says (it asks for your admin password), add the brew shellenv line it prints to ~/.zprofile, open a new terminal, then team-bootstrap again"
+      daniel "install the Xcode Command Line Tools$where: run xcode-select --install and accept its dialog; then team-bootstrap again"
+    if ! command -v brew >/dev/null; then
+      if [[ -n $where ]]; then
+        daniel "install Homebrew$where, as https://brew.sh says; then in this account add the brew shellenv line it prints to ~/.zprofile, open a new terminal, then team-bootstrap again"
+      else
+        daniel "install Homebrew as https://brew.sh says (it asks for your admin password), add the brew shellenv line it prints to ~/.zprofile, open a new terminal, then team-bootstrap again"
+      fi
+    fi
   fi
   command -v jq >/dev/null || missing+=(jq)
   command -v git >/dev/null || missing+=(git)
@@ -581,8 +603,7 @@ stage_tools() {
     return
   fi
   # An administrator's commands come last, so all that needs none is done first.
-  local theirs=()
-  may_administer || { theirs=("${commands[@]}") commands=(); }
+  may_administer || { admin_left=("${commands[@]}") commands=(); }
   export NVM_DIR=${NVM_DIR:-$HOME/.nvm}
   for fix in "${todo[@]}"; do
     if [[ $fix == 'nvm '* || $fix == 'npm '* || $fix == */servers/install ]]; then
@@ -621,7 +642,7 @@ stage_tools() {
       act "printf '%s\\n' $(printf %q "$line") >>$(printf %q "$file")" "add $(tilde "$dir") to PATH in $(tilde "$file")"
     fi
   done
-  ((${#theirs[@]} == 0)) || admin_step "${theirs[@]}"
+  ((${#admin_left[@]} == 0)) || admin_step "${admin_left[@]}"
 }
 
 # Restart the gate's daemon onto the no-mistakes now installed, when <wanted> is 1 and
