@@ -1095,6 +1095,7 @@ daniel_said() {
 
 # What a session may hold in place of the id of Daniel's message: each is refused as the message of
 # a merge word, a plan approval and a script's yes.
+# shellcheck disable=SC2034 # read by the tests
 NOT_MESSAGES=(typed terminal 3f0c2a51-7b1e-4d0a-9c58-2f6f0e1d7a90 coordinator
   uds:/run/user/1000/cc-socks/1.sock task-notification hook H508)
 
