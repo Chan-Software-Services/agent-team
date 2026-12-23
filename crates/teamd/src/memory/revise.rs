@@ -20,7 +20,7 @@ use crate::api::Shared;
 use crate::posts;
 use crate::staged::Staged;
 
-const ANSWER: &str = "memory";
+const ASK: &str = "memory";
 
 #[derive(Debug)]
 pub struct Revision {
@@ -115,7 +115,7 @@ impl Revision {
                 replacements: &self.replacements,
                 findings: &self.findings,
                 until: &|text| queue::until(replay, text, today),
-                answered: items::holds_answer(&events, task, ANSWER),
+                answered: items::holds_answer(&events, task, ASK),
                 dry_run: self.dry_run,
             })
             .map_err(|problems| refused(problems.join("\n")))?;

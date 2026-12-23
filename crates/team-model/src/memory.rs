@@ -527,7 +527,7 @@ pub fn index_line(memory: &Memory) -> String {
 }
 
 pub fn links(line: &str, name: &str) -> bool {
-    line.starts_with("- [") && line.contains(&format!("]({name}.md)"))
+    target(line) == Some(name)
 }
 
 #[must_use]

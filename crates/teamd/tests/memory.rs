@@ -2027,6 +2027,14 @@ fn revise_replaces_a_file_that_cannot_be_read_and_says_so_once() {
     assert_eq!(home.text("memory/proj/b.md"), Some(by_t7(REVISED)));
     let again = served.revise(changes, &[("b", REVISED)]).expect("again");
     assert!(!again.lines.contains(&unguarded), "{again:?}");
+
+    fs::set_permissions(&file, fs::Permissions::from_mode(0o000)).expect("closed again");
+    let retire = "retire\tproj\tb\t-\tit was no text\n";
+    let gone = served.revise(retire, &[]).expect("retired");
+    assert!(gone.lines.contains(&unguarded), "{gone:?}");
+    assert_eq!(home.text("memory/proj/b.md"), None);
+    let index = home.text("memory/proj/MEMORY.md").expect("the index");
+    assert!(!index.contains("](b.md)"), "{index}");
 }
 
 #[test]

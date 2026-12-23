@@ -293,7 +293,7 @@ impl Against<'_> {
         }
     }
 
-    fn kept(&self, row: &Row, held: &Held<'_>, act: Act) -> Result<(Act, bool), Vec<String>> {
+    fn kept(&self, row: &Row, held: &Held<'_>, act: Act) -> Result<Act, Vec<String>> {
         let key = row.key();
         let only = "so it takes only a replace or a retire";
         let text = match held {
@@ -315,7 +315,7 @@ impl Against<'_> {
             Some((End::Unreadable, until)) => Err(vec![format!(
                 "{key}'s until is no condition ({until}): {then}"
             )]),
-            Some((End::None | End::NotYet, _)) | None => Ok((act, false)),
+            Some((End::None | End::NotYet, _)) | None => Ok(act),
         }
     }
 
@@ -340,8 +340,8 @@ impl Against<'_> {
         };
         let held = Held::of(directory, &row.memory);
         let ((act, done), note) = match row.verb {
-            Verb::Keep => (self.kept(row, &held, Act::Stamp)?, None),
-            Verb::Ask => (self.kept(row, &held, Act::Ask)?, None),
+            Verb::Keep => ((self.kept(row, &held, Act::Stamp)?, false), None),
+            Verb::Ask => ((self.kept(row, &held, Act::Ask)?, false), None),
             Verb::Retire if matches!(held, Held::Missing) => ((Act::Retire, true), None),
             Verb::Retire => {
                 if let Some(why) = changed(row, &held) {
@@ -484,7 +484,7 @@ impl Changes {
         let mut judged = Vec::new();
         for row in &self.rows {
             match against.judged(row) {
-                Ok(done) => judged.push(done),
+                Ok(fit) => judged.push(fit),
                 Err(whys) => problems.extend(whys.into_iter().map(|why| (row.line, why))),
             }
         }
@@ -500,19 +500,19 @@ impl Changes {
         if against.dry_run {
             plan.lines.push("dry run: nothing written".to_owned());
         }
-        for done in judged {
-            plan.lines.extend(done.lines());
-            if done.row.verb == Verb::Replace && against.unlisted(done.row) {
+        for change in judged {
+            plan.lines.extend(change.lines());
+            if change.row.verb == Verb::Replace && against.unlisted(change.row) {
                 plan.warnings.push(format!(
                     "no line of MEMORY.md or a topic note links {}, so its new description is in no listing",
-                    done.row.key()
+                    change.row.key()
                 ));
             }
             if !against.dry_run {
                 plan.steps.push(Step {
-                    directory: done.row.directory.clone(),
-                    memory: done.row.memory.clone(),
-                    act: done.act,
+                    directory: change.row.directory.clone(),
+                    memory: change.row.memory.clone(),
+                    act: change.act,
                 });
             }
         }

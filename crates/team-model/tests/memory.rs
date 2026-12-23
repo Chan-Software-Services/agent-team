@@ -202,6 +202,12 @@ fn the_index_gains_a_line_once_and_loses_it_by_the_memorys_file() {
     );
     assert_eq!(memory::unindexed(&added, &first.name), kept);
     assert_eq!(memory::unindexed(kept, &first.name), kept);
+    let mentions = format!("- [other](other.md) - instead of [it]({}.md)\n", first.name);
+    assert_eq!(memory::unindexed(&mentions, &first.name), mentions);
+    assert_eq!(
+        memory::indexed(Some(&mentions), first),
+        format!("{mentions}{line}\n")
+    );
 }
 
 #[test]

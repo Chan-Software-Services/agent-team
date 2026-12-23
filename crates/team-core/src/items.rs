@@ -10,7 +10,7 @@ use serde_json::Value;
 use team_model::contract::ACT_KEY_FIELD;
 use team_model::error::Error;
 use team_model::event::Event;
-use team_model::ids::{ItemId, TaskId};
+use team_model::ids::{DoorRef, ItemId, TaskId, WordId};
 use team_model::item::{self, Asked, ItemState};
 use team_model::lifecycle::TABLE;
 use team_model::store::Store;
@@ -429,10 +429,13 @@ pub fn holds_answer(events: &[Value], task: &TaskId, id: &str) -> bool {
         .filter_map(|event| event.get("word").and_then(Value::as_str))
         .collect();
     events.iter().any(|event| {
-        let message = event.get("message").map(door_id).unwrap_or_default();
+        let word = event
+            .get("message")
+            .and_then(|message| DoorRef::read(message).ok())
+            .and_then(|message| WordId::of("answered", task, &message).ok());
         kind(event) == Some("answered")
             && event.get("id").and_then(Value::as_str) == Some(id)
-            && !voided.contains(format!("answered/{task}/{message}").as_str())
+            && word.is_none_or(|word| !voided.contains(word.to_string().as_str()))
     })
 }
 

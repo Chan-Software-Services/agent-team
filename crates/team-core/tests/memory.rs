@@ -517,7 +517,7 @@ fn by(task: &str) -> memory::Checker {
 #[test]
 fn a_replace_rewrites_the_memorys_lines_in_place_and_stamps_the_new_text() {
     let home = Home::new();
-    let index = "# Index\r\n- [Old](one.md) - old\r\n- [X](other.md) - see one.md";
+    let index = "# Index\r\n- [Old](one.md) - old\r\n- [X](other.md) - see [one](one.md)";
     let note = "---\nname: topic-x\ndescription: x\n---\n\n- [X](other.md)\n- [Old](one.md)\n- [Y](y.md)\n";
     written(
         &home,
