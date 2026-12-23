@@ -3561,6 +3561,7 @@ fn a_teamd_killed_between_a_posts_claim_and_its_result_settles_it_failed_at_its_
 }
 
 const CLAIMED: &str = r#"{"ts":"2026-12-07T10:01:00Z","task":"T1","event":"effect-claimed","effect":"door-post","target":"500","key":"post-0a1b2c3d"}"#;
+const CLAIMED_AGAIN: &str = r#"{"ts":"2026-12-07T10:03:00Z","task":"T1","event":"effect-claimed","effect":"door-post","target":"500","key":"post-0a1b2c3d"}"#;
 
 #[test]
 fn a_machine_that_released_the_lease_settles_no_claim_and_appends_nothing() {
@@ -6627,6 +6628,52 @@ fn a_post_cut_off_before_a_start_that_cannot_read_the_lease_opens_its_notice_at_
             )
         );
     });
+}
+
+#[test]
+fn a_cut_off_post_retried_before_teamd_looks_at_it_still_opens_its_notice() {
+    let done = r#"{"ts":"2026-12-07T10:04:00Z","task":"T1","event":"effect-settled","effect":"door-post","target":"500","key":"post-0a1b2c3d","outcome":"done"}"#;
+    for retried in [&[CLAIMED_AGAIN][..], &[CLAIMED_AGAIN, done][..]] {
+        let (home, _token) = asking_home();
+        home.append_outside(CLAIMED);
+        home.append_outside(&format!(
+            r#"{{"ts":"2026-12-07T10:02:00Z","task":"T1","event":"effect-settled","effect":"door-post","target":"500","key":"post-0a1b2c3d","outcome":"failed","reason":"{INTERRUPTED}"}}"#
+        ));
+        for line in retried {
+            home.append_outside(line);
+        }
+        hold_here(&home, FRESH);
+        let cut_off = Claim {
+            task: "T1".to_owned(),
+            key: EffectKey {
+                effect: EffectKind::DoorPost.into(),
+                target: "500".to_owned(),
+                key: "post-0a1b2c3d".to_owned(),
+            },
+        };
+        current_thread().block_on(async {
+            let (shared, mut appends) =
+                in_process(&home, fake_platform(&home), Rechecks::channel().0);
+            let _door = shared.doors.connect(DoorKind::Discord);
+
+            tokio::spawn(teamd::notices::own(shared, vec![cut_off]));
+            let asked = tokio::time::timeout(START_WAIT, appends.recv())
+                .await
+                .expect("the notice opens")
+                .unwrap_or_else(|| panic!("no notice opens with {retried:?}"));
+            let Job::AppendAll(batch, _reply) = asked else {
+                panic!("teamd asked for another job: {asked:?}");
+            };
+            let opened: Value = serde_json::from_str(&batch.events[0]).expect("a JSON event");
+            assert_eq!(
+                (&opened["event"], &opened["item"]),
+                (
+                    &json!("item-opened"),
+                    &json!("notice/door/500/post-0a1b2c3d")
+                )
+            );
+        });
+    }
 }
 
 #[test]

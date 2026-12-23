@@ -364,7 +364,7 @@ Openings are made one at a time, and an opening of a task's conversation reads t
 An opening that has waited 20 seconds (`OPENINGS_WAIT`) for the one before it is refused, to be opened again, and never made, so the client waits that much longer for an opening than for an archiving, and no opening is made after its caller was told "no answer".
 A retract the door answers as not found, of an image the ledger records, is logged as retracted, so a retract cut off after its act ends on its retry.
 Today a post or an opening in a door that was interrupted, which no port can check, opens a notice saying it may have happened (step 4); an opening's says a thread no line names may stand under its channel.
-That notice closes once a later one of its kind is made there, claimed after the interruption was recorded, or once its task closes.
+That notice closes at the first judging that finds its own key claimed again and not settled failed, a later one of its kind made there, claimed after the key was last settled failed, or its task closed.
 An interrupted archiving or retract opens none, since doing it again is harmless.
 A `teamd` started where an append would be refused for want of the lease settles nothing until the machine takes it; its reconciler then runs once, before its next append and within one poll of the session list.
 
@@ -767,7 +767,7 @@ At each start on a machine that holds the lease or where no lease is known yet, 
   T812 gives the reel and the video `look`, as `team fetch --at` and `--changes`, reads a photo post's pictures at its first read, the first 20, from the addresses yt-dlp's answer lists, and an image leaves the sandbox as raw pixels, from which `fetch-sites` writes the PNG ([ADR 2026-12-14-an-image-leaves-a-fetchs-sandbox-as-raw-pixels](adr/2026-12-14-an-image-leaves-a-fetchs-sandbox-as-raw-pixels.md)).
 - **The fake**: `FakeFetcher`, canned answers: a text, hostile text, a login wall or a private address; a tool can be taken from it, and it keeps the arguments its stages would have had; its look gives a canned frame a moment, or `0:00` as its one change, for a reel or a video.
 - **The contract tests**: a fetched text is never empty; a login wall is refused; a private address is refused; a missing tool makes the fetch unavailable and is in the capability; hostile text comes back as plain text and in no stage's arguments; a look of a kind with a video succeeds, with an image or a change and never neither, and a kind with no video refuses it.
-- **The capabilities report**: each kind as whole, caption alone or none, with the tools it lacks and whether `team fetch --install` brings each; for a reel it does not check `curl`, which a share link and a photo post's pictures need.
+- **The capabilities report**: each kind as whole, caption alone or none, with the tools it lacks and whether `team fetch --install` brings each; for a reel it checks neither `curl`, which a share link and a photo post's pictures need, nor Chrome, which a share link may need.
   It also says yt-dlp's version and when its newest release was last looked for.
 - **Known gaps**: a site that cannot be fetched without a login, for which Daniel pastes the text; macOS has no sandbox for a fetch, so it fetches nothing; the text in an image is read by the assistant and by no program; small text over moving footage may not be in the list of changes.
 
