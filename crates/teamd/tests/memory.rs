@@ -748,7 +748,12 @@ fn approve_files_into_a_note_with_a_capital_prefix_and_warns_about_that_file() {
         .expect("filed");
     let note = home.text("memory/proj/Topic-ci.md").expect("the note");
     assert!(note.contains("](drain-at-the-claim.md)"), "{note}");
-    assert_eq!(home.text("memory/proj/topic-ci.md"), None);
+    let listed: Vec<String> = fs::read_dir(home.records().join("memory/proj"))
+        .expect("the project's directory")
+        .filter_map(|entry| entry.ok()?.file_name().into_string().ok())
+        .filter(|name| name.to_ascii_lowercase().starts_with("topic-"))
+        .collect();
+    assert_eq!(listed, ["Topic-ci.md"]);
     assert!(
         answer
             .warnings

@@ -400,7 +400,12 @@ fn a_topic_note_is_listed_and_finished_into_whatever_the_case_of_its_prefix() {
         home.text("memory/proj/Topic-ci.md"),
         Some(format!("{note}\n{}\n", memory::topic_line(&first)))
     );
-    assert_eq!(home.text("memory/proj/topic-ci.md"), None);
+    let listed: Vec<String> = std::fs::read_dir(home.home.join("memory/proj"))
+        .expect("the project's directory")
+        .filter_map(|entry| entry.ok()?.file_name().into_string().ok())
+        .filter(|name| name.to_ascii_lowercase().starts_with("topic-"))
+        .collect();
+    assert_eq!(listed, ["Topic-ci.md"]);
 }
 
 #[test]
