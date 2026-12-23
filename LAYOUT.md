@@ -8,7 +8,6 @@ A new `bin/team-*` script is named in `roles/coordinator.md` too.
 
 One path per bullet and one thing per line of at most 300 characters, alphabetical within each list, so two PRs that add different things edit different lines.
 
-- `.codegraph/`: CodeGraph's index directory, its `.gitignore` tracked and everything else ignored, built and synced by `bin/hooks/codegraph-sync` at session start and by each `codegraph_explore` call on the worktree that has the time left.
 - `.config/nextest.toml`: `cargo-nextest`'s one profile, `report-all`, which runs every test and lists every failure and which only `rust-macos.yml` selects, with `NEXTEST_PROFILE`; the profile every other run uses is nextest's default, which stops at the first failure.
 - `.github/workflows/`: GitHub's workflows, which `tests/README.md`'s "CI" section describes.
 - `assistant-read.settings.json`: the settings of the assistant's read session, which `claude-assistant-read` fills in: no shell or web, its one answer file, its production reads' log, Remote Control off and its role.
@@ -135,7 +134,7 @@ One path per bullet and one thing per line of at most 300 characters, alphabetic
     - `src/consult.rs`: `team consult list`, `show` and `check`: `consult_list` printed a line per consult or as JSON, a record's file, and `consult_check`'s text rendered.
     - `src/day.rs`: `team day`: the list and `add`, `done`, `keep`, `drop` and `date` as the API's `day_*` verbs, printed as the day's list or as JSON, and `roll --dry-run`, which replays the team home's ledger itself; its tests are `tests/day.rs`.
     - `src/fetch.rs`: `team fetch` and the hidden `team fetch-inside`, the link fetcher's command over `team-fetch`'s port and `fetch-sites`, with `src/fetch/`: what it keeps and tidies in the machine's state (`kept.rs`), its log and `--stats` (`log.rs`) and its tests.
-    - `src/hook.rs`: `team hook codegraph-reminder`, the search reminder hook `settings/worker.json` runs, which refuses nothing, and `team hook consult-record`, the consultant's SubagentStop hook, which sends the finished consult to teamd and always exits 0.
+    - `src/hook.rs`: `team hook codegraph-reminder`, the search reminder hook of the sessions launched before T1012's first phase, which refuses nothing, and `team hook consult-record`, the consultant's SubagentStop hook, which sends the finished consult to teamd and always exits 0.
     - `src/memory.rs`: `team memory`'s local reads, which need no `teamd`: `regroup --print-map` and `check` (`--json`), over `team-model`'s memory rules and the team home's directory, and its verbs' arguments.
     - `src/models.rs`: `team models`, the model config read and checked.
     - `src/project.rs`: `team project`, the registry read and checked.

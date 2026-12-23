@@ -1061,7 +1061,7 @@ TOML
     "**Trusted repo**: a worker's working directory is a linked git worktree of one of those repositories, on its task's branch, with origin at that repository on GitHub: github.com/owner/proj"
 }
 
-@test "every role's settings run the fence and command guard hooks and then the CodeGraph reminder on Bash and the session records guard on Read, Grep, Glob and Bash; the planner's and reviewer's add the edit hook" {
+@test "every role's settings run the fence and command guard hooks on Bash and the session records guard on Read, Grep, Glob and Bash; the planner's and reviewer's add the edit hook" {
   open_task T7
   local role settings
   for role in planner builder reviewer; do
@@ -1069,8 +1069,7 @@ TOML
     settings=$TEAM_HOME/tasks/T7/settings.$role.proj.json
     assert_equal "$(jq -r '.hooks.PreToolUse[] | select(.matcher == "Bash") | .hooks[] | [.command] + .args | join(" ")' "$settings")" \
       "$REPO_ROOT/bin/team guard fence
-$REPO_ROOT/bin/hooks/command-guard
-$REPO_ROOT/bin/team hook codegraph-reminder"
+$REPO_ROOT/bin/hooks/command-guard"
     assert_equal "$(jq -r '.hooks.PreToolUse[] | select(.matcher == "Read|Grep|Glob|Bash") | .hooks[].command' "$settings")" \
       "$REPO_ROOT/bin/hooks/session-records-guard"
     if [[ $role == builder ]]; then
@@ -1089,7 +1088,7 @@ $REPO_ROOT/bin/team hook codegraph-reminder"
     -x $REPO_ROOT/bin/hooks/session-records-guard ]]
 }
 
-@test "every role's generated settings keep onFailure block and the timeout on each PreToolUse guard hook, and no onFailure on the reminder" {
+@test "every role's generated settings keep onFailure block and the timeout on each PreToolUse guard hook" {
   open_task T7
   ops_stub
   local role settings expected
@@ -1102,7 +1101,6 @@ $REPO_ROOT/bin/team hook codegraph-reminder"
     settings=$(generated settings "$role")
     expected="team guard fence block 60
 command-guard block 10
-team hook codegraph-reminder null 10
 session-records-guard block 10"
     case $role in
       planner | reviewer) expected+=$'\nscratch-only-edits block 30' ;;
@@ -1110,8 +1108,6 @@ session-records-guard block 10"
     esac
     assert_equal "$(jq -r '.hooks.PreToolUse[].hooks[] | "\(if (.command | endswith("/bin/team")) then [.command | ltrimstr("'"$REPO_ROOT"'/bin/")] + .args | join(" ") else .command | ltrimstr("'"$REPO_ROOT"'/bin/hooks/") end) \(.onFailure) \(.timeout)"' "$settings" | sort)" \
       "$(sort <<<"$expected")"
-    # The reminder only informs, so its entry has no onFailure at all: a failure never blocks.
-    assert_equal "$(jq '[.hooks.PreToolUse[].hooks[] | select(.args == ["hook", "codegraph-reminder"]) | has("onFailure")]' "$settings" | jq -c .)" '[false]'
     # The write hook holds ops to its one file, and planners and reviewers to .scratch/.
     case $role in
       planner | reviewer) expected='[]' ;;
@@ -1885,7 +1881,7 @@ role_texts() {
   done
 }
 
-@test "every role's settings name its role in AGENT_TEAM_ROLE, print the gh-axi banner and sync CodeGraph at session start and log each denial" {
+@test "every role's settings name its role in AGENT_TEAM_ROLE, print the gh-axi banner at session start and log each denial" {
   open_task T7
   ops_stub
   local role settings
@@ -1898,12 +1894,12 @@ role_texts() {
     settings=$(generated settings "$role")
     assert_equal "$(jq -r .env.AGENT_TEAM_ROLE "$settings")" "$role"
     assert_equal "$(jq -c '[.hooks.SessionStart[].hooks[] | [.command, .timeout]]' "$settings")" \
-      "$(jq -cn --arg code "$REPO_ROOT" '[["\($code)/bin/hooks/axi-banner", 10], ["\($code)/bin/hooks/codegraph-sync", 60]]')"
-    assert_equal "$(jq -c '[.hooks.SessionStart[].hooks[].args]' "$settings")" '[["gh-axi"],[]]'
+      "$(jq -cn --arg code "$REPO_ROOT" '[["\($code)/bin/hooks/axi-banner", 10]]')"
+    assert_equal "$(jq -c '[.hooks.SessionStart[].hooks[].args]' "$settings")" '[["gh-axi"]]'
     assert_equal "$(jq -c '[.hooks.PermissionDenied[] | [.matcher, (.hooks[] | .command, .timeout)]]' "$settings")" \
       "$(jq -cn --arg code "$REPO_ROOT" '[[null, "\($code)/bin/hooks/denial-log", 10]]')"
   done
-  [[ -x $REPO_ROOT/bin/hooks/axi-banner && -x $REPO_ROOT/bin/hooks/codegraph-sync && -x $REPO_ROOT/bin/hooks/denial-log ]]
+  [[ -x $REPO_ROOT/bin/hooks/axi-banner && -x $REPO_ROOT/bin/hooks/denial-log ]]
 }
 
 # What a launch's settings <file> give its shell commands, as JSON: the shell, the prefix, the
