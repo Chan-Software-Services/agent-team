@@ -441,6 +441,28 @@ fn collect_names_an_archived_memory_md_that_is_there_but_cannot_be_read_and_none
 }
 
 #[test]
+fn collect_names_an_archived_memory_md_it_cannot_look_at() {
+    let home = Home::new(&[opened("T7"), ticket_added("T7", "03")]);
+    let scratch = home.records().join("tasks/T7/scratch--03");
+    fs::create_dir_all(&scratch).expect("the archive");
+    fs::write(
+        scratch.join("memory.md"),
+        "---\nname: kept\ndescription: a fact\n---\n",
+    )
+    .expect("memory.md");
+    let served = home.serve();
+    fs::set_permissions(&scratch, fs::Permissions::from_mode(0o000)).expect("closed");
+    let answer = served.collect(&[]);
+    fs::set_permissions(&scratch, fs::Permissions::from_mode(0o700)).expect("opened again");
+    let answer = answer.expect("collected");
+    assert_eq!(answer.opened, Vec::<String>::new());
+    assert_eq!(
+        answer.unread,
+        ["tasks/T7/scratch--03/memory.md: it cannot be read, so no memory of it is proposed"]
+    );
+}
+
+#[test]
 fn approve_scans_and_files_a_fact_and_a_rule_only_with_rule_and_refuses_a_name_filed_already() {
     let (home, served) = collected();
     let refused = served.approve(RULE_ID, false).expect_err("a rule");
@@ -712,6 +734,34 @@ fn approve_with_a_topic_files_its_line_in_the_note_and_leaves_memory_md_as_it_wa
     );
     assert_eq!(home.staged(), Vec::<String>::new());
     assert_eq!(home.events("proposal-approved").len(), 1);
+}
+
+#[test]
+fn approve_files_into_a_note_with_a_capital_prefix_and_warns_about_that_file() {
+    let (home, served) = collected();
+    home.write(
+        "memory/proj/Topic-ci.md",
+        &format!("{NOTE}\n{}", "- [a](a.md)\n".repeat(400)),
+    );
+    let answer = served
+        .approve_into(FACT_ID, false, Some("ci"), false)
+        .expect("filed");
+    let note = home.text("memory/proj/Topic-ci.md").expect("the note");
+    assert!(note.contains("](drain-at-the-claim.md)"), "{note}");
+    let listed: Vec<String> = fs::read_dir(home.records().join("memory/proj"))
+        .expect("the project's directory")
+        .filter_map(|entry| entry.ok()?.file_name().into_string().ok())
+        .filter(|name| name.to_ascii_lowercase().starts_with("topic-"))
+        .collect();
+    assert_eq!(listed, ["Topic-ci.md"]);
+    assert!(
+        answer
+            .warnings
+            .iter()
+            .any(|warning| warning.starts_with("memory/proj/Topic-ci.md is ")),
+        "{:?}",
+        answer.warnings
+    );
 }
 
 #[test]

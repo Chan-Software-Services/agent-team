@@ -229,6 +229,10 @@ impl Platform for LinuxPlatform {
         files::files_in(directory)
     }
 
+    fn directories_in(&self, directory: &Path) -> Result<Vec<PathBuf>, Error> {
+        files::directories_in(directory)
+    }
+
     fn remove(&self, path: &Path) -> Result<(), Error> {
         files::remove(path)
     }
