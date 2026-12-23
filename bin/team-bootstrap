@@ -117,10 +117,12 @@
 #              command (the machine's name, the team home's setting once ~/agent-team-records is
 #              there, the team home's re-clone while its history line fails, git's identity,
 #              logins, lingering on a headless host, Docker access, the Docker veth sysctl, the
-#              1Password app and team-secrets restore (on a headless host op signin in that
-#              terminal, with no app; each failing secret with its reason, the worker login's
-#              file while the worker login line names that step, the records login's while the
-#              team home login line does, and the gate's config.yaml while it is missing),
+#              1Password app and team-secrets restore (on a headless host, with no app, op
+#              signin in that terminal, or, in an account that may not administer the machine,
+#              Daniel's approver and the step that makes its place; each failing secret with its
+#              reason, the worker login's file while the worker login line names that step, the
+#              records login's while the team home login line does, and the gate's config.yaml
+#              while it is missing),
 #              #coordinator's group in the Discord plugin's access.json letting in only Daniel,
 #              the interview channel, #assistant's channel, the gate's config.yaml running the
 #              gate on its opencode wrapper, trust in the team home, where the coordinator
@@ -925,7 +927,6 @@ stage_check() {
   step '^linger$' FAIL
   step '^docker$' FAIL
   step '^docker veth$' WARN
-  step '^1password$' WARN
   secrets=$(lines '^secret ' | awk -F'\t' '{ sub(/^secret /, "", $1); print $1 ": " $3 }' | paste -sd ';' - | sed 's/;/; /g')
   mapfile -t -O "${#covered[@]}" covered < <(lines '^secret ' | cut -f1)
   # A worker login whose file is not on this machine is the secrets step's too, named once.
@@ -938,10 +939,20 @@ stage_check() {
     covered+=("team home login")
     if passes '^secret records-token$'; then secrets+="${secrets:+; }records-token: $reason"; fi
   fi
+  # On a headless host, an account that may not administer the machine never signs in to
+  # 1Password: Daniel's approver reads for it, from their own account.
+  local approved=0
+  if host_headless && ! "$TEAM_LIB/own-user" admin; then approved=1; fi
+  # There the secrets step says what the 1password line would.
+  ((approved)) && [[ -n $secrets ]] || step '^1password$' WARN
   if [[ -n $secrets ]]; then
     local restore
     restore="$(tilde "$bin/team-secrets") restore ($secrets)"
-    if host_headless; then
+    if ((approved)) && "$TEAM_LIB/op-ask" --place; then
+      steps+=("secrets: with team-op-approve waiting in Daniel's own account (sops/own-user.md, \"1Password on a headless host\"), in your own terminal, not through an agent: $restore, and Daniel says yes there")
+    elif ((approved)); then
+      steps+=("secrets: Daniel's 1Password approver has no place on this machine, which an administrator makes: sops/own-user.md, \"Make the way for 1Password\"; then $restore")
+    elif host_headless; then
       steps+=("secrets: in your own terminal (your SSH session), not through an agent: eval \$(op signin) (the first time, op account add), then $restore")
     else
       steps+=("secrets: with the 1Password app signed in and its CLI integration on, in your own terminal, not through an agent: $restore")

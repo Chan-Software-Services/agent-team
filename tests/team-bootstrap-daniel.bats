@@ -8,6 +8,7 @@
 load helpers/common
 load helpers/doctor
 load helpers/bootstrap
+load helpers/approver
 
 setup() {
   sandbox
@@ -385,6 +386,34 @@ Daniel 2: docker"
   touch "$TEAM_SYSTEM_ROOT/var/lib/systemd/linger/$(id -un)"
   run_bin -1 team-bootstrap --stage check
   assert_equal "$(stage_lines check | grep '^Daniel')" "Daniel 1: secrets: in your own terminal (your SSH session), not through an agent: eval \$(op signin) (the first time, op account add), then $CODE_CHECKOUT/bin/team-secrets restore (discord-access-json: missing)"
+}
+
+@test "on a headless host an account that may not administer the machine gets the secrets through Daniel's approver" {
+  tools_at arch
+  headless
+  not_an_administrator
+  rm "$HOME/.claude/channels/discord/access.json" "$TEAM_1PASSWORD_APP"
+  mkdir -p "$TEAM_SYSTEM_ROOT/var/lib/systemd/linger"
+  touch "$TEAM_SYSTEM_ROOT/var/lib/systemd/linger/$(id -un)"
+  local restore="$CODE_CHECKOUT/bin/team-secrets restore (discord-access-json: missing)"
+
+  # With no place for the approver, the secrets step names who makes it, once.
+  run_bin -1 team-bootstrap --stage check
+  assert_equal "$(stage_lines check | grep '^Daniel')" "Daniel 1: secrets: Daniel's 1Password approver has no place on this machine, which an administrator makes: sops/own-user.md, \"Make the way for 1Password\"; then $restore"
+
+  approvers_place
+  run_bin -1 team-bootstrap --stage check
+  assert_equal "$(stage_lines check | grep '^Daniel')" "Daniel 1: secrets: with team-op-approve waiting in Daniel's own account (sops/own-user.md, \"1Password on a headless host\"), in your own terminal, not through an agent: $restore, and Daniel says yes there"
+}
+
+@test "on a headless host with no secret to restore, a missing approver's place is still Daniel's step" {
+  tools_at arch
+  headless
+  not_an_administrator
+  mkdir -p "$TEAM_SYSTEM_ROOT/var/lib/systemd/linger"
+  touch "$TEAM_SYSTEM_ROOT/var/lib/systemd/linger/$(id -un)"
+  run_bin team-bootstrap --stage check
+  assert_contains "$(stage_lines check)" "1password: Daniel: make it in their own account, as that step says (Daniel's 1Password approver has no place on this machine, which an administrator makes: sops/own-user.md, \"Make the way for 1Password\")"
 }
 
 # The step the bootstrap prints for <command> at <stage>, in an account that may not administer the
