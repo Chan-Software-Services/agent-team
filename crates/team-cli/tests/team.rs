@@ -1259,7 +1259,7 @@ fn memory_due_takes_a_list_of_exactly_one_project_and_refuses_a_name_no_project_
     assert!(text(&output.stderr).contains("a&list=true"));
 }
 
-const REVISE_ROWS: &str = "# the review of T7\nkeep\tproj\ta\t0123456789ab\nreplace\tproj\tb\t123456789abc\tits day was wrong\nretire\tproj\tc\t-\tnobody can read it\nreplace\tother\tb\t23456789abcd\tthe same name elsewhere\n";
+const REVISE_ROWS: &str = "# the review of T7\nkeep\tproj\ta\t0123456789ab\nreplace\tproj\tb\t123456789abc\tits day was wrong\nretire\tproj\tc\t-\tnobody can read it\nreplace\tother\tb\t23456789abcd\tthe same name elsewhere\nfile\tproj-t1-memory-told\tindex\nticket\tproj-t2-memory-told\tsay it in the lint\ndrop\tproj-t3-memory-told\tthe code does it\n";
 
 fn revising(fixture: &Fixture) -> (String, Arc<Mutex<Vec<Value>>>) {
     let review = fixture.user.join("review");
