@@ -187,12 +187,10 @@ assert_refused() {
   assert_unchanged
 }
 
-# assert_drops: --drop closes T1, asking GitHub nothing, with the reason in closed's note.
+# assert_drops [<word>]: --drop closes T1, with the reason in closed's note after <word> (dropped).
 assert_drops() {
-  : >"$STUB_CALLS/gh.log"
   run_bin -0 team-close T1 --drop "no longer wanted"
-  assert_equal "$(events closed | jq -r .note)" "dropped: no longer wanted"
-  assert_equal "$(stub_calls gh)" ""
+  assert_equal "$(events closed | jq -r .note)" "${1:-dropped}: no longer wanted"
 }
 
 pull=https://github.com/owner/home/pull
@@ -917,6 +915,10 @@ assert_unchanged() {
   assert_contains "$output" "--keep-worktree"
   assert_equal "$(stub_calls gh)" '["pr","list","--repo","owner/home","--head","feat/T1-work","--state","merged","--json","number,headRefOid"]'
   assert_unchanged
+
+  run_bin -1 team-close T1 --drop "not wanted"
+  assert_contains "$output" "has not landed"
+  assert_unchanged
 }
 
 @test "a head held only by a snapshot or salvage branch on origin has not landed" {
@@ -1167,6 +1169,17 @@ SH
   assert_refused "PR $pull/8 is not merged (closed)"
 }
 
+@test "a merged PR of one repository does not excuse a closed PR of another" {
+  open_home_task
+  work_and_push "$wt" feature.txt
+  log_pr https://github.com/owner/conv/pull/3
+  log_pr $pull/7
+  log_merged 7
+  stub_reply gh '{"state": "CLOSED"}'
+
+  assert_refused "PR https://github.com/owner/conv/pull/3 is not merged (closed)"
+}
+
 @test "a PR the ledger shows as merged is closed on without asking GitHub" {
   open_home_task
   work_and_push "$wt" feature.txt
@@ -1197,6 +1210,21 @@ exit 1
 SH
 
   assert_refused "cannot tell whether PR $pull/7 merged: gh pr view: error connecting to api.github.com"
+  assert_drops unchecked
+}
+
+@test "--drop writes dropped, not unchecked, when one of the refusals is known" {
+  open_home_task
+  work_and_push "$wt" feature.txt
+  ticket 02 2
+  log_pr $pull/7
+  stub_script gh <<'SH'
+echo "error connecting to api.github.com" >&2
+exit 1
+SH
+
+  assert_refused "cannot tell whether PR $pull/7 merged: gh pr view: error connecting to api.github.com" \
+    "phase 2 of T1 is not built and merged"
   assert_drops
 }
 
@@ -1226,7 +1254,7 @@ SH
   assert_unchanged
   mv "$wt" "$wt.gone"
   run_bin -0 team-close T1 --keep-worktree --drop "no longer wanted"
-  assert_equal "$(events closed | jq -r .note)" "dropped: no longer wanted"
+  assert_equal "$(events closed | jq -r .note)" "unchecked: no longer wanted"
 }
 
 @test "tickets built with no PR merged refuse the close" {
@@ -1257,7 +1285,50 @@ SH
   ticket 01
   cp "$wt/.scratch/task/tickets/01-t.md" "$wt/.scratch/task/tickets/01-u.md"
 
-  assert_refused "cannot tell which phases of T1 are built: "
+  local tickets=$wt/.scratch/task/tickets
+  assert_refused \
+    "cannot tell which phases of T1 are built: team-tickets: $tickets/01-u.md: ticket 01 is also $tickets/01-t.md"
+}
+
+# Opens T1 of home on a path that delivers a report, with its planner's launch.
+open_research_task() {
+  run_bin -0 team-open home research research work "Find out"
+  wt=${home_slots[0]}
+  launch T1 planner 4f2a9c1e "$wt"
+}
+
+@test "a research task closes though its planner wrote follow-up tickets" {
+  open_research_task
+  ticket 01
+
+  run_bin -0 team-close T1
+  assert_equal "$(events closed | jq -r .note)" "null"
+}
+
+@test "a research task's open PR still refuses its close, naming no phase" {
+  open_research_task
+  echo "spec" >"$wt/.scratch/task/spec.md"
+  ticket 01
+  work_and_push "$wt" finding.md
+  log_pr $pull/7
+  stub_reply gh '{"state": "OPEN"}'
+
+  assert_refused "PR $pull/7 is not merged (open)"
+  [[ $output != *"phase"* ]]
+}
+
+@test "tickets team-tickets cannot read, beside a worktree that is gone, are refused with why they cannot be read" {
+  open_home_task
+  run_bin -0 team-open --task T1 --add conv feat move
+  local gone=${conv_slots[0]}
+  ticket 01
+  cp "$wt/.scratch/task/tickets/01-t.md" "$wt/.scratch/task/tickets/01-u.md"
+  mv "$gone" "$gone.gone"
+
+  run_bin -1 team-close T1 --keep-worktree
+  local tickets=$wt/.scratch/task/tickets
+  assert_contains "$output" \
+    "  cannot tell which phases of T1 are built: team-tickets: $tickets/01-u.md: ticket 01 is also $tickets/01-t.md"
 }
 
 @test "a small task whose PR is its whole scope closes once it merged, its own tickets unticked" {
@@ -1608,6 +1679,8 @@ log_stack_down() {
   open_home_task
   run_bin -0 team-stack up --worktree "$wt" --no-seed
   work_and_push "$wt" feature.txt
+  log_pr $pull/7
+  log_merged 7
   docker_fail 'compose down' 'Error response from daemon: a stand-in failure'
 
   run_bin -1 --separate-stderr team-close T1
@@ -1652,6 +1725,10 @@ log_stack_down() {
   assert_contains "$output" "  T1-builder 4f2a9c1e is busy"
   assert_contains "$output" "--stop-busy"
   [[ $output != *9e8d7c6b* ]]
+  assert_unchanged
+
+  run_bin -1 team-close T1 --drop "not wanted"
+  assert_contains "$output" "  T1-builder 4f2a9c1e is busy"
   assert_unchanged
 
   run_bin -0 team-close T1 --stop-busy
@@ -1994,8 +2071,9 @@ team-close: ${conv_slots[0]}/.scratch/task is empty, so nothing was archived fro
   assert_equal "$(home_worktrees)" "$before"
   assert_equal "$(stub_calls gh)" ""
 
-  run_bin -0 team-close T10
+  run_bin -0 team-close T10 --drop "not wanted"
   assert_equal "$(claude_actions | tail -n 1)" '["rm","954b98a2"]'
+  assert_equal "$(events closed | tail -n 1 | jq -r .note)" "legacy; dropped: not wanted"
 }
 
 # Hand-written rather than fixtures/ledger-T5.jsonl: the slot a legacy close checks must be one of
