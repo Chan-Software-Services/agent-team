@@ -15,9 +15,10 @@ use crate::ids::TEAM_TASK;
 use crate::rename::door_id;
 
 macro_rules! named {
-    ($($name:ident { $($variant:ident = $wire:literal),+ $(,)? }),+ $(,)?) => {
+    ($($(#[$meta:meta])* $name:ident { $($variant:ident = $wire:literal),+ $(,)? }),+ $(,)?) => {
         $(
             #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+            $(#[$meta])*
             pub enum $name {
                 $($variant,)+
             }

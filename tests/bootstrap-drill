@@ -3,6 +3,12 @@
 # workflow's jobs: run it with no terminal; when it stops for a step needing sudo, play Daniel by
 # running that stage in a pseudo-terminal (script), where the runner's sudo asks no password; end
 # at the first step only Daniel can take, then print the bootstrap's log.
+# The team home is private and the runner has no login to clone it with, so when the machine has
+# no ~/agent-team-records the drill first makes a stand-in there, which holds no secret and none
+# of the team's records: a clone of a local bare repository whose dev branch has one commit, a
+# projects.toml with the agent-team tables of tests/fixtures/projects.toml alone, and which has a
+# lease branch, the two fetched alone, as SETUP.md clones the real one. It names it to
+# team-bootstrap with --home.
 #
 # Usage: tests/bootstrap-drill <machine name>
 # Exit 0 when the bootstrap ends at a step of Daniel's in the projects stage or a later one, or set
@@ -14,8 +20,7 @@
 # from the job's log: "drill-record: machine=<its argument> verdict=<pass, exactly when it exits 0,
 # else fail> commit=<the HEAD of its checkout, or unknown> claude=<the first word of claude
 # --version, claude looked for on PATH and then in ~/.local/bin, where the bootstrap installs it,
-# or none>". It is written with no jq, which a bootstrap that failed early may not have installed,
-# and the drill needs no team home, which a runner does not have.
+# or none>". It is written with no jq, which a bootstrap that failed early may not have installed.
 set -euo pipefail
 
 root=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
@@ -51,9 +56,28 @@ trap on_exit EXIT
 [[ $# -eq 1 ]] || { echo "usage: tests/bootstrap-drill <machine name>" >&2; exit 2; }
 out=$(mktemp)
 
+# The stand-in team home (the header). Its origin's directory stays after the drill, since the
+# clone fetches from it.
+if [[ ! -e $HOME/agent-team-records ]]; then
+  stand_in=$(mktemp -d)
+  git init -q --bare "$stand_in/origin.git"
+  git init -q -b dev "$stand_in/work"
+  awk '/^\[/ { keep = /^\[agent-team(\]|\.)/ } keep' "$root/tests/fixtures/projects.toml" >"$stand_in/work/projects.toml"
+  grep -q '^\[agent-team\]' "$stand_in/work/projects.toml" ||
+    { echo "== the stand-in team home: tests/fixtures/projects.toml has no [agent-team] table"; exit 1; }
+  git -C "${stand_in:?}/work" add projects.toml
+  # An identity for this commit alone: the runner's new user has none.
+  git -C "${stand_in:?}/work" -c user.name=drill -c user.email=drill@example.invalid \
+    commit -q -m "chore: start the drill's stand-in team home"
+  git -C "${stand_in:?}/work" push -q "$stand_in/origin.git" dev dev:lease
+  git clone -q --single-branch --branch dev "$stand_in/origin.git" "$HOME/agent-team-records"
+  git -C "${HOME:?}/agent-team-records" remote set-branches --add origin lease
+  git -C "${HOME:?}/agent-team-records" fetch -q origin
+fi
+
 for round in 1 2 3 4; do
   echo "== round $round: team-bootstrap, as the agent runs it"
-  "$root/bin/team-bootstrap" --name "$1" </dev/null | tee "$out" || true
+  "$root/bin/team-bootstrap" --name "$1" --home agent-team-records </dev/null | tee "$out" || true
   last=$(tail -n 1 "$out")
   [[ $last =~ ^[a-z]+:\ Daniel:\ in\ your\ own\ terminal\ run\ .*--stage\ ([a-z]+), ]] || break
   echo "== Daniel's terminal: team-bootstrap --stage ${BASH_REMATCH[1]}"

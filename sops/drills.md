@@ -1,6 +1,6 @@
 # SOP: the drills
 
-A drill runs, for real, a path the team rests on and seldom takes: a move between machines, a stolen lease, a production prompt, a fresh machine, a compaction, a phase's tickets built at once, two sessions on one bot, two PRs landed through a merge queue.
+A drill runs, for real, a path the team rests on and seldom takes: a move between machines, a stolen lease, a production prompt, a fresh machine, a compaction, a phase's tickets built at once, two sessions on one bot, two PRs landed through a merge queue, a reboot of a headless host.
 `tests/drill.bats` and the rest of the suite run the same scripts in a sandbox on stubs; a drill is the run on the real machines, the real Claude Code and the real GitHub.
 `bin/lib/drills.json` registers each drill: its name, what it is, who runs it and the code it proves.
 
@@ -115,7 +115,6 @@ A drill runs, for real, a path the team rests on and seldom takes: a move betwee
   3. Wait for the run with a command that ends by itself (`gh run watch <id> --exit-status` under `timeout 60m`, in the background).
   4. `team-drill import <run id>`, which records one line per job; it exits 75 while the run is still going, and a second import of the same run adds nothing.
 - Passes, per job, when the job succeeded and `tests/bootstrap-drill` ended at a step of Daniel's in the bootstrap's `projects` stage or a later one, or at its summary with no failure besides Daniel's steps.
-- Until the runner has a stand-in team home, each job stops at the `machine` stage, whose team home clone needs a GitHub login to a private repository, and fails.
 - Record: `team-drill import`'s; import each run once it completes, in the order the runs ran, since a drill's last run is its last line.
 
 ## `parallel-tickets`: a phase's tickets built at once
@@ -155,10 +154,11 @@ A drill runs, for real, a path the team rests on and seldom takes: a move betwee
 
 ## The second machine
 
-The handoff and the steal need a second machine the team can run on.
+The handoff and the steal need a second machine the team can run on, beside the primary host.
 
-- It is the MacBook, `laptop` in the lease and the ledger: a macOS host with its own kernel, clock, network link and logins, on the macOS backend, admission and stow only (`sops/resources.md`, "On macOS").
-- A container is not one: it shares the PC's kernel and clock and has no systemd user session for the heartbeat.
+- The primary host is the VPS, a headless host (`sops/machine-setup.md`, "A headless host"), which Daniel reaches over SSH and works on inside its `tmux` session.
+- The second machine is the MacBook, `laptop` in the lease and the ledger: a macOS host with its own kernel, clock, network link and logins, on the macOS backend, admission and stow only (`sops/resources.md`, "On macOS").
+- A container is not one: it shares its host's kernel and clock and has no systemd user session for the heartbeat.
 - It held the team before, so it is brought up to date as `sops/machine-setup.md`, "A host that held the team before", says ("set up as host" in a Claude Code session there), until `team-doctor` there has no FAIL and `team-load-check` there passes.
 - Every project with an open task must be set up there, since a handoff moves every open task.
 - During a drill it stays on power with its lid open, since a closed lid or a flat battery sleeps it and stops the team; the doctor's `power` line there warns while it runs on battery.
@@ -172,7 +172,7 @@ The handoff and the steal need a second machine the team can run on.
 - It follows `sops/portability.md`, "Moving the team: handoff, then resume", twice; each numbered step there is a step here.
 - Before:
   1. The coordinator picks a quiet time and opens one trivial task on the `agent-team` project (a one-line documentation fix), with its builder at work; it names every other open task to Daniel, since each is stowed and re-homed too.
-  2. `team-doctor` on both machines shows no FAIL, and `team-drill status` on the PC is read for the record.
+  2. `team-doctor` on both machines shows no FAIL, and `team-drill status` on the primary host is read for the record.
 - Out:
   3. On the second machine, Daniel runs `team-resume --wait` and waits for "this machine is ready".
   4. Daniel says "hand off" to the coordinator on Discord; the `handoff` skill stows the workers, runs `team-handoff`, which posts "Released at ..." in `#assistant`; the coordinator posts it in `#coordinator` and retires.
@@ -180,11 +180,11 @@ The handoff and the steal need a second machine the team can run on.
   6. On Daniel's word, the coordinator there relaunches only the trivial task's builder and leaves the other tasks stowed.
   7. Check there: `team lease status` names the second machine at an epoch one higher; the resume report has no failure; the builder's resume brief names the handoff; the builder makes one commit and pushes it; a message of Daniel's in `#coordinator` is answered from there; the coordinator there lists no other session named `coordinator` in its `ListAgents`; `team-timers health` is healthy after one heartbeat (5 minutes).
 - Back:
-  8. On the PC, Daniel runs `team-resume --wait` and waits for "this machine is ready".
+  8. On the primary host, Daniel runs `team-resume --wait` and waits for "this machine is ready".
   9. Daniel says "hand off" to the coordinator on the second machine.
-  10. The wait on the PC ends as in step 5; Daniel pins the coordinator.
+  10. The wait on the primary host ends as in step 5; Daniel pins the coordinator.
   11. The coordinator's `resume` skill relaunches every stowed role.
-  12. Check on the PC: `team lease status` names the PC at an epoch two higher than before the drill; `git log origin/lease` in the team home shows the two takes and no `stolen_from`; the resume report has no failure; each `worktree-moved` is expected; the trivial task's branch holds the commit made on the second machine; the second machine's heartbeat is disabled (`team-timers status` there) and its `team-doctor` shows it holds no lease; the coordinator on the PC lists no other session named `coordinator` in its `ListAgents`.
+  12. Check on the primary host: `team lease status` names it at an epoch two higher than before the drill; `git log origin/lease` in the team home shows the two takes and no `stolen_from`; the resume report has no failure; each `worktree-moved` is expected; the trivial task's branch holds the commit made on the second machine; the second machine's heartbeat is disabled (`team-timers status` there) and its `team-doctor` shows it holds no lease; the coordinator on the primary host lists no other session named `coordinator` in its `ListAgents`; and after Daniel closes the SSH session that ran step 8, the coordinator still answers a message of theirs in `#coordinator`.
 - After:
   13. The coordinator lets the trivial task finish or closes it, and records: `team-drill record handoff --verdict pass --detail "to <machine> and back, epochs <a> to <b>"`, or `--verdict fail --detail "<the step that failed and why>"`.
   14. Each thing that broke becomes a task, and the coordinator posts the list.
@@ -195,7 +195,7 @@ The handoff and the steal need a second machine the team can run on.
 - Who: the coordinator and Daniel, at both machines.
   Duration: 1.25 hours; in one sitting after the handoff drill, 2.75 hours for both.
 - When: after a change to the lease, resume, open, checkpoint or timers scripts, the `team guard fence` hook or the doctor's lease and salvage lines, and when the doctor's line names it.
-- The old holder is always the second machine, so the PC is never the machine cut off and the team ends on the PC.
+- The old holder is always the second machine, so the primary host is never the machine cut off and the team ends on it.
 - It follows `sops/portability.md`, "A crash" and "Fencing".
 - Before:
   1. As the handoff drill's steps 1 and 2: one trivial task with its builder at work, both doctors clean.
@@ -205,18 +205,39 @@ The handoff and the steal need a second machine the team can run on.
   4. Within two heartbeats (10 minutes) the second machine holds offline: `team-timers health` there says so, and its coordinator's workers report `paused` `held`.
      The builder there makes one more local commit and the coordinator there logs one more ledger line, so there is something to salvage.
 - The steal:
-  5. On the PC, Daniel runs `team-resume --steal` in their own terminal and types the second machine's name when asked.
+  5. On the primary host, Daniel runs `team-resume --steal` in their own terminal and types the second machine's name when asked.
   6. It takes the lease with `stolen_from` set, re-homes each open worktree from the later of origin's branch and the checkpoint's snapshot, writes its report and starts the coordinator, which Daniel pins.
   7. The coordinator's `resume` skill relaunches the trivial task's builder with the crash brief.
-  8. Check on the PC: `team lease status` names the PC, `git log origin/lease` shows the take with `stolen_from`; the report's task has `crashed` naming the second machine and its checkpoint; the builder's brief says what may be missing; the ledger has no `rehome-failed`.
+  8. Check on the primary host: `team lease status` names it, `git log origin/lease` shows the take with `stolen_from`; the report's task has `crashed` naming the second machine and its checkpoint; the builder's brief says what may be missing; the ledger has no `rehome-failed`.
 - The fence:
   9. Daniel turns the second machine's network on the same way, with Wi-Fi on from the menu bar and any Ethernet adapter plugged back in.
   10. Within one heartbeat it finds the new holder and fences itself: its coordinator and workers are stopped, its heartbeat disabled.
   11. Check there: a Bash call in any session left there is blocked by `team guard fence`; `team-doctor` shows the fence, its `salvage records` line names the ledger line of step 4 as unpushed, and its `salvage T<n> agent-team` line the builder's commit of step 4, each with the commands that push them.
   12. Daniel runs those commands there; `team-doctor` there then passes both lines.
-  13. Check on the PC: the team home's origin has `salvage/records/<machine>-<epoch>` and `salvage/agent-team/T<n>-<machine>`.
+  13. Check on the primary host: the team home's origin has `salvage/records/<machine>-<epoch>` and `salvage/agent-team/T<n>-<machine>`.
 - After:
   14. The coordinator decides with Daniel what of the salvage to bring back, lets the trivial task finish or closes it, and records: `team-drill record steal --verdict pass --detail "stole from <machine> at epoch <n>, fenced in <m> min, salvage pushed"`, or `--verdict fail --detail "<the step that failed and why>"`.
   15. Each thing that broke becomes a task, and the coordinator posts the list.
   16. The second machine's team home is brought level with origin (after the salvage, since that reset throws its unpushed lines away) before it next takes the team.
 - Passes when steps 5 to 13 each held.
+
+## `host-reboot`: a headless host comes back with nobody logged in
+
+- Who: Daniel, with the coordinator, on the primary host while it holds the lease.
+  Duration: about 100 minutes, most of it waiting.
+- When: after a change to `bin/lib/team.sh`, `bin/team-timers`, `bin/team-resume`, `bin/claude-coordinator` or `bin/lib/doctor.d/037-linger.sh`, and when the doctor's line names it.
+- Before: `team-doctor` on the host shows no FAIL, and the coordinator opens one trivial task on the `agent-team` project, with its builder at work.
+- The reboot:
+  1. Daniel runs `sudo reboot` and does not log in.
+  2. Within 15 minutes a coordinator on the host posts in `#coordinator`.
+  3. Daniel logs in over SSH and checks: `systemctl --user is-active agent-team-teamd agent-team-door-discord` prints `active` twice; `~/.local/state/agent-team/heartbeat.log` has `coordinator: none since the boot, started team-resume`; `~/agent-team/bin/team lease status` names the host; and `claude agents` lists a live `assistant`.
+- The crash:
+  4. An hour or more after that start, since the heartbeat starts at most one coordinator an hour, Daniel kills the coordinator's process: `kill -9` with the `pid` that `claude agents --json` gives for the session named `coordinator`.
+  5. Within 15 minutes the heartbeat starts one, logging `coordinator: started claude-coordinator, its last session gone since <time>`, and it answers a message of Daniel's in `#coordinator`.
+- The stop:
+  6. Daniel runs `~/agent-team/bin/claude-coordinator --stop` and then `sudo reboot` at once.
+  7. After 15 minutes Daniel logs in over SSH: no coordinator is live, and the heartbeat log says `coordinator: stopped by hand; the heartbeat starts none (claude-coordinator --stop)`.
+  8. Daniel runs `~/agent-team/bin/claude-coordinator`, and the coordinator answers in `#coordinator`.
+     They then run `~/agent-team/bin/claude-assistant`, since the reboot under the stop left the assistant down, and the heartbeat does not start one beside a live coordinator.
+- After: the coordinator lets the trivial task finish or closes it, and records: `team-drill record host-reboot --verdict pass --detail "back <m> min after the reboot, restarted after a kill, stayed stopped after --stop"`, or `--verdict fail --detail "<the step that failed and why>"`; each thing that broke becomes a task.
+- Passes when steps 1 to 8 each held with nothing started by hand but step 8.

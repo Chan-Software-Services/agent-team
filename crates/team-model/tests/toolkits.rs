@@ -149,9 +149,31 @@ fn two_toolkits_shipping_one_skill_agent_or_server_name_are_named_with_both_owne
         path_line_and_reason(&one_owner(&toolkits)),
         [
             "toolkits/b/.mcp.json:3: toolkit b ships the server name shared, which toolkit a ships too (toolkits/a/.mcp.json:4), so one would replace the other",
-            "toolkits/b/agents/helper.md:1: toolkit b ships the agent name helper, which toolkit a ships too (toolkits/a/agents/helper.md:1), so one would replace the other",
+            "toolkits/b/agents/helper.md:2: toolkit b ships the agent name helper, which toolkit a ships too (toolkits/a/agents/helper.md:2), so one would replace the other",
             "toolkits/b/skills/two/SKILL.md:2: toolkit b ships the skill name same-skill, which toolkit a ships too (toolkits/a/skills/one/SKILL.md:2), so one would replace the other",
             "toolkits/c/.mcp.json:3: toolkit c ships the server name alpha, which toolkit a ships too (toolkits/a/.mcp.json:3), so one would replace the other",
+        ]
+    );
+}
+
+#[test]
+fn an_agent_is_named_as_the_harness_lists_it_by_its_front_matter_or_else_its_file() {
+    let tree = Memory::default()
+        .file("toolkits/a/agents/first.md", "---\nname: helper\n---\n")
+        .file("toolkits/a/agents/plain.md", "# no front matter\n")
+        .file("toolkits/a/agents/deep/one.md", "---\nname: nested\n---\n")
+        .file("toolkits/b/agents/second.md", "---\nname: helper\n---\n")
+        .file("toolkits/b/agents/other.md", "---\nname: plain\n---\n")
+        .file("toolkits/b/agents/deep/nested.md", "---\ntools: x\n---\n")
+        .file("toolkits/b/agents/nested.md", "---\nname: apart\n---\n");
+    let (toolkits, unread) = read(&tree);
+    assert_eq!(path_line_and_reason(&unread), Vec::<String>::new());
+    assert_eq!(
+        path_line_and_reason(&one_owner(&toolkits)),
+        [
+            "toolkits/b/agents/deep/nested.md:1: toolkit b ships the agent name deep:nested, which toolkit a ships too (toolkits/a/agents/deep/one.md:2), so one would replace the other",
+            "toolkits/b/agents/other.md:2: toolkit b ships the agent name plain, which toolkit a ships too (toolkits/a/agents/plain.md:1), so one would replace the other",
+            "toolkits/b/agents/second.md:2: toolkit b ships the agent name helper, which toolkit a ships too (toolkits/a/agents/first.md:2), so one would replace the other",
         ]
     );
 }

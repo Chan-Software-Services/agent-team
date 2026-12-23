@@ -867,7 +867,10 @@ repos/Chan-Software-Services/Conventioner/rulesets/27548362"
 @test "TEAM_DOCTOR_CHECKS runs the checks it names and those they read state from, each line as in a whole run, and refuses a name that is no check" {
   tools_at arch
   run_bin -0 team-doctor
-  local whole=$output check read reads own declared
+  # Ages move on between one run and the next, so the lines are compared without them.
+  local ageless='s/[0-9]+ (minutes|min) ago/N \1 ago/g'
+  local whole check read reads own declared
+  whole=$(sed -E "$ageless" <<<"$output")
   local -A alone=()
   # Each check alone prints lines of the whole run, in its order: its own (none for the Homebrew and
   # power checks on Arch, nor the salvage check with nothing to salvage, nor the Rust and teamd
@@ -877,6 +880,7 @@ repos/Chan-Software-Services/Conventioner/rulesets/27548362"
   # checks print alone.
   for check in "$CODE_CHECKOUT"/bin/lib/doctor.d/*.sh; do
     TEAM_DOCTOR_CHECKS=${check##*/} run_bin -0 team-doctor
+    output=$(sed -E "$ageless" <<<"$output")
     assert_equal "$(grep -xFf <(printf '%s\n' "$output") <<<"$whole")" "$output"
     alone[${check##*/}]=$output
     reads=''

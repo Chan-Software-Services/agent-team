@@ -163,6 +163,35 @@ process.stdout.write("connected\\n");`;
     }
     assert.equal(existsSync(proto.dir), false);
   });
+
+  // Neither display variable and no PROTO_HEADLESS=1: a window has no screen to open on.
+  const noDisplay = { DISPLAY: "", WAYLAND_DISPLAY: "" };
+  const linuxOnly = { skip: process.platform !== "linux" && "only Linux says by the display variables whether there is a screen" };
+
+  test("with no screen, open and a switch answer 409 and open nothing, while status, targets, a capture and stop work", linuxOnly, async (t) => {
+    const proto = protoSession(t, { env: { ...noDisplay, PROTO_HEADLESS: "" } });
+    const site = await fixture(t);
+    const error = 'no screen here (neither DISPLAY nor WAYLAND_DISPLAY is set), so the prototyping window cannot open; on a headless host prototyping waits (sops/machine-setup.md, "A headless host")';
+    const opened = await proto.run(["open", site.url]);
+    assert.deepEqual([opened.status, opened.stdout, opened.stderr], [1, "", `proto: ${error}\n`]);
+    for (const [path, body] of [["/v1/open", { url: site.url, target: "chromium/phone" }], ["/v1/open", { url: site.url, target: "agent-chrome/laptop" }], ["/v1/target", { target: "chromium/phone" }]]) {
+      assert.deepEqual(await proto.request("POST", path, body), { status: 409, body: { error } }, `${path} ${body.target}`);
+    }
+    assert.equal((await proto.request("GET", "/v1/status")).body.window, null);
+    assert.equal((await proto.run(["targets"])).status, 0);
+    if (!(await proto.engine(t, "chromium"))) return;
+    const answer = await proto.request("POST", "/v1/capture", { outDir: join(tempDir("capture"), "headless"), url: site.url, engines: ["chromium"], sizes: ["phone"] });
+    assert.equal(answer.status, 200, JSON.stringify(answer.body));
+    assert.equal((await proto.run(["stop"])).stdout, "proto: stopped\n");
+  });
+
+  test("PROTO_HEADLESS=1 opens with no screen", linuxOnly, async (t) => {
+    const proto = protoSession(t, { env: noDisplay });
+    const site = await fixture(t);
+    if (!(await proto.engine(t, "chromium"))) return;
+    const opened = await proto.run(["open", site.url]);
+    assert.equal(opened.status, 0, opened.stderr);
+  });
 });
 
 describe("a window in each launched engine", () => {

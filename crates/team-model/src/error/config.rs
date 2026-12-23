@@ -10,6 +10,11 @@ reasons! {
             => "registry_unreadable", Refused, |formatter| {
             write!(formatter, "cannot read the registry {}: {cause}", path.display())
         };
+        RepoMovesUnreadable { path: PathBuf, cause: String }
+            as { path, cause }
+            => "repo_moves_unreadable", Refused, |formatter| {
+            write!(formatter, "cannot read the repository moves {}: {cause}", path.display())
+        };
         RegistryNotToml { path: PathBuf, line: usize, column: usize, why: String }
             as { path, line, column, why }
             => "registry_not_toml", Refused, |formatter| {

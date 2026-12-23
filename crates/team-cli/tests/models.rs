@@ -115,6 +115,47 @@ fn check_of_a_missing_file_names_the_team_home_or_the_file() {
 }
 
 #[test]
+fn a_team_home_that_is_no_directory_is_named_by_each_form_that_reads_it() {
+    let fixture = good();
+    let home = fixture.path("records");
+    std::fs::remove_dir_all(&home).expect("removed");
+    let refused = (
+        Some(1),
+        String::new(),
+        format!(
+            "team models: the team home {} is not a directory\n",
+            home.display()
+        ),
+    );
+    let forms: [&[&str]; 4] = [
+        &["--check"],
+        &["resolve", "--role", "builder"],
+        &["list"],
+        &["list", "--json"],
+    ];
+    for form in forms {
+        assert_eq!(fixture.run(form), refused, "a missing path: {form:?}");
+    }
+    std::fs::write(&home, "").expect("a file");
+    for form in forms {
+        assert_eq!(fixture.run(form), refused, "a file: {form:?}");
+    }
+    let staged = fixture.path("staged.toml");
+    std::fs::write(&staged, MODELS).expect("file");
+    let (code, stdout, stderr) =
+        fixture.run(&["--check", "--file", staged.to_str().expect("utf-8")]);
+    assert_eq!((code, stdout), (Some(1), String::new()));
+    assert!(
+        stderr.contains(&format!(
+            "the team home {} is not a directory",
+            home.display()
+        )),
+        "{stderr}"
+    );
+    assert_eq!(fixture.run(&["templates"]).0, Some(0));
+}
+
+#[test]
 fn a_syntax_error_is_named_with_its_line_and_column() {
     let fixture = Fixture::new(
         Some("\"default\" = { model = \"opus\" }\n\"reviewer\" = { model = }\n"),

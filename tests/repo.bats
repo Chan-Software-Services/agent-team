@@ -2280,6 +2280,41 @@ coordinator_deny_gaps() {
   [[ $header == *"$sentence"* ]] || echo "the header does not say: $sentence"
 }
 
+# The VPS's SSH and root settings: speed bumps, so a mistaken session does not lock Daniel out.
+@test "every session is denied editing ~/.ssh, naming it in a shell and running sudo by its path" {
+  local command new=$BATS_TEST_TMPDIR/new-rules.json
+  local -a allowed=("ssh -V" "team-stack up" "docker ps" "grep -rn sudo tests" "git commit -m 'deny sudo'")
+  assert_denies 'Edit(~/.ssh/**)'
+  # shellcheck disable=SC2016,SC2088 # each command as an agent types it
+  assert_denies 'Bash(*/.ssh*)' 'rm ~/.ssh/authorized_keys' 'mv ~/.ssh /tmp/old' 'echo x >>$HOME/.ssh/config' \
+    'cat /home/me/.ssh/config'
+  assert_denies 'Bash(*/sudo)' '/usr/bin/sudo' 'cd /tmp && /usr/bin/sudo'
+  assert_denies 'Bash(*/sudo *)' '/usr/bin/sudo -n true' 'cd /tmp && /usr/bin/sudo pacman -S jq'
+  # On the new rules alone: the assistant's own rules deny every git commit.
+  jq -n '{permissions: {deny: $ARGS.positional}}' --args 'Bash(*/.ssh*)' 'Bash(*/sudo)' 'Bash(*/sudo *)' >"$new"
+  for command in "${allowed[@]}"; do
+    if denied_in "$new" "$command"; then echo "a new rule denies: $command" >&2; return 1; fi
+  done
+  # shellcheck disable=SC2088 # ~ is part of the command as an agent types it
+  role_matrix "${allowed[@]}" -- "rm ~/.ssh/authorized_keys" "/usr/bin/sudo -n true"
+}
+
+# A worker's by-hand docker run is command-guard's to refuse; the coordinator and the assistant
+# start the team's stacks with team-stack alone.
+@test "the coordinator and the assistant are denied starting a Docker container by hand" {
+  local file verb command
+  for file in coordinator.settings.json assistant.settings.json; do
+    for verb in "run" "create" "container run" "container create" "compose run" "compose up"; do
+      jq -e --arg rule "Bash(docker $verb*)" '.permissions.deny | index($rule)' "$REPO_ROOT/$file" >/dev/null ||
+        { echo "$file lacks the deny rule Bash(docker $verb*)" >&2; return 1; }
+      denied "$file" "docker $verb --rm x" || { echo "$file allows: docker $verb --rm x" >&2; return 1; }
+    done
+    for command in "docker ps" "docker compose ps" "docker compose logs app" "team-stack up"; do
+      if denied "$file" "$command"; then echo "$file denies: $command" >&2; return 1; fi
+    done
+  done
+}
+
 # The coordinator runs in bypass mode, so its deny rules, the workers' own for these families, and
 # dev's protection on GitHub are all that stop it; its launcher's header names only what holds.
 @test "the coordinator's settings deny each family of commands its launcher's header names, in the workers' rules" {
@@ -4504,7 +4539,7 @@ SH
   TEAM_JOBS=4 run -0 --separate-stderr "$copy/tests/run" shellcheck --changed base --list
   assert_equal "$output" $'bin/lib/zzmid.sh\nbin/team-zzdelta\nbin/team-zzgamma'
   TEAM_JOBS=4 run -0 "$copy/tests/run" shellcheck --changed base
-  assert_contains "$(<"$STUB_CALLS/team-heavy")" "--kind tests-run -- $copy/tests/run shellcheck --changed base"
+  assert_contains "$(<"$STUB_CALLS/team-heavy")" "--kind tests-run-shellcheck -- $copy/tests/run shellcheck --changed base"
   assert_equal "$(grep -c '^shellcheck 9.9.9' <<<"$output")" 1
   assert_equal "$(wc -l <"$STUB_CALLS/team-heavy")" 1
 }
@@ -6073,7 +6108,7 @@ SH
   printf '# timings\nfile\tlinux\tmacos\ntests/a.bats\t10\t30\ntests/b.bats\t5\t15\ntests/gone.bats\t1\t1\n' >"$copy/tests/timings.tsv"
   run -0 --separate-stderr "$copy/tests/shards" update
   assert_equal "$output" "tests/shards: wrote tests/timings.tsv from CI run 4242"
-  local header="# The seconds each bats file took on Linux in CI run 4242 (head abcdef1, 2026-10-31T12:00:00Z),"
+  local header="# The seconds each bats file took on Linux, scaled to the median job's speed where its job had 3 or more files to compare, in CI run 4242 (head abcdef1, 2026-10-31T12:00:00Z),"
   header+=$'\n# and on macOS as the timings before it had them, since CI runs no bats on macOS; tests/shards update rewrites it.'
   assert_equal "$(cat "$copy/tests/timings.tsv")" "$header
 $(printf 'file\tlinux\tmacos\ntests/a.bats\t12\t30\ntests/b.bats\t7\t15\ntests/c.bats\t3\t')"
