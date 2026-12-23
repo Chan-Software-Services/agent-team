@@ -78,18 +78,7 @@ pub enum Changed {
 }
 
 pub async fn list(shared: Arc<Shared>) -> Result<OweListAnswer, Error> {
-    let (reply, answered) = oneshot::channel();
-    let stopped = || {
-        Error::from(TeamdReason::TeamdNotRunning(
-            shared.identity.team_home.clone(),
-        ))
-    };
-    shared
-        .jobs
-        .send(Job::OweList(reply))
-        .await
-        .map_err(|_| stopped())?;
-    answered.await.map_err(|_| stopped())?
+    asked(&shared, Job::OweList).await
 }
 
 pub fn listed(
@@ -107,12 +96,12 @@ pub fn listed(
             .owes
             .owed()
             .into_iter()
-            .map(line_of)
+            .map(inbox_line)
             .collect(),
     }
 }
 
-pub fn line_of(owe: &Owe) -> InboxLine {
+pub fn inbox_line(owe: &Owe) -> InboxLine {
     InboxLine {
         task: owe.task.as_str().to_owned(),
         line: inbox::owed_line(&owe.owed()),
@@ -369,17 +358,20 @@ pub async fn merged(shared: Arc<Shared>) {
 }
 
 async fn run(shared: &Shared, change: Change) -> Result<Changed, Error> {
+    asked(shared, |reply| Job::Owes(change, reply)).await
+}
+
+async fn asked<T>(
+    shared: &Shared,
+    job: impl FnOnce(oneshot::Sender<Result<T, Error>>) -> Job,
+) -> Result<T, Error> {
     let (reply, answered) = oneshot::channel();
     let stopped = || {
         Error::from(TeamdReason::TeamdNotRunning(
             shared.identity.team_home.clone(),
         ))
     };
-    shared
-        .jobs
-        .send(Job::Owes(change, reply))
-        .await
-        .map_err(|_| stopped())?;
+    shared.jobs.send(job(reply)).await.map_err(|_| stopped())?;
     answered.await.map_err(|_| stopped())?
 }
 

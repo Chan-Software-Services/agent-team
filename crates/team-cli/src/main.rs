@@ -628,7 +628,7 @@ enum ConversationCommand {
 enum OweCommand {
     #[command(
         about = "List the open owes",
-        after_long_help = "Reads teamd's owe_list answer and prints each open owe's inbox line, \"-# Owed you: ...\", one per line, or nothing when there is none, both lists' unless --list names one; --json prints the answer as one JSON object, owes, each {task, line, item, by, review, listed} as team inbox --json's.\nteamd closes done each owe whose condition holds first, on the lease alone, and runs no rules for it, so it answers while the inbox is being derived."
+        after_long_help = "Reads teamd's owe_list answer and prints each open owe's inbox line, \"-# Owed you: ...\", one per line, or nothing when there is none, both lists' unless --list names one; --json prints the answer as one JSON object, owes, each {task, line, item, by, review, listed} as team inbox --json's.\nteamd closes done each owe whose condition holds first (a PR's waits for its heartbeat runs), on the lease alone, and runs no rules for it, so it answers while the inbox is being derived."
     )]
     List {
         #[arg(long, help = "Print one JSON object")]
@@ -643,7 +643,7 @@ enum OweCommand {
     },
     #[command(
         about = "Open an owe: a request the coordinator or the assistant owes Daniel",
-        after_long_help = "Sends the owe_add verb to teamd, which checks the close condition, review date and where with team-current's grammar and logs the owe as an item-opened owed to Daniel, on the list of the session that runs it (the assistant's when AGENT_TEAM_ROLE is assistant, else the coordinator's) unless --list names it, refusing the other's list; it prints the owe's id, the item's 6 hex digits.\nThe close conditions: handoff H<n> answered, task T<n> opened|closed|merged, ledger T<n> <kind> (at or after the owe was added), pr <GitHub PR URL> merged, or file <path> (in the team home); teamd closes an owe done when its condition holds, a PR's at its heartbeat runs, the rest each time it lists the inbox. --review is 3 days out, and --review-by a date from today to 7 days out.\nThe where is an http(s) URL, a Discord id (optionally \"Discord <id>\"), \"ledger <UTC time>\", or a file in the team home, never a temp path.",
+        after_long_help = "Sends the owe_add verb to teamd, which checks the close condition, review date and where with team-current's grammar and logs the owe as an item-opened owed to Daniel, on the list of the session that runs it (the assistant's when AGENT_TEAM_ROLE is assistant, else the coordinator's) unless --list names it, refusing the other's list; it prints the owe's id, the item's 6 hex digits.\nThe close conditions: handoff H<n> answered, task T<n> opened|closed|merged, ledger T<n> <kind> (at or after the owe was added), pr <GitHub PR URL> merged, or file <path> (in the team home); teamd closes an owe done when its condition holds, a PR's at its heartbeat runs, the rest each time it lists the inbox or the owes. --review is 3 days out, and --review-by a date from today to 7 days out.\nThe where is an http(s) URL, a Discord id (optionally \"Discord <id>\"), \"ledger <UTC time>\", or a file in the team home, never a temp path.",
         group(clap::ArgGroup::new("end").required(true).args(["until", "review", "review_by"]))
     )]
     Add {

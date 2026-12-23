@@ -532,7 +532,7 @@ fn answer(shared: &Shared, kept: &mut Kept, planned: Planned) -> InboxAnswer {
                 }
             })
             .collect(),
-        owes: owed.iter().map(owes::line_of).collect(),
+        owes: owed.iter().map(owes::inbox_line).collect(),
         withdrawals: plan
             .withdrawals
             .iter()
