@@ -1460,8 +1460,8 @@ $TEAM_HOME/ledger.jsonl: 1 of 2 lines break the ledger contract"
 ["T9","merge-base",null,false,"unknown"]'
 }
 
-# The ruling clause over <events> (a JSON array) with <cap> (a number or null), as the merge ask,
-# the close post and the digest print it: rulings_clause_of <events> <cap>
+# The ruling clause over <events> (a JSON array) with <cap> (a number or null), as the merge line
+# and team-close's stderr line print it: rulings_clause_of <events> <cap>
 rulings_clause_of() {
   run -0 bash -c 'source "$1/bin/lib/team.sh" && ledger_jq "\$events | rulings_view | rulings_clause($3)" -nr --argjson events "$2"' _ "$REPO_ROOT" "$1" "$2"
 }

@@ -138,18 +138,20 @@ def queued_notes:
   | .design = (.n | IN($design[]));
 
 # The listing rule for rulings (the decisions the team takes on Daniel's behalf, team-log's ruling
-# kind), once, for the merge ask (team-next), the close post (team-close) and the digest
-# (team-digest) to read, and no other copy of it.
+# kind), once: which are listed (ruling_listed) and how one reads (ruling_text), for the merge line
+# (team-next), the close post (team-close) and the digest (team-digest).
+# Whether a ruling is listed for Daniel: a trivial one is never listed, only counted.
+def ruling_listed: .level != "trivial";
+
 # One ruling, a ruling line, as Daniel reads it: <level>: <what>; why: <why>; if wrong: <cost>
 def ruling_text: "\(.level): \(.what); why: \(.why); if wrong: \(.cost)";
 
-# The rulings among an array of events, as {listed, trivial}: the text of each one whose level is
-# not trivial, oldest first (the order of the events), and the count of the trivial ones, which are
-# never listed, only counted.
+# The rulings among an array of events, as {listed, trivial}: the text of each listed one, oldest
+# first (the order of the events), and the count of the trivial ones.
 def rulings_view:
   [.[] | select(.event == "ruling")] as $rulings
-  | {listed: [$rulings[] | select(.level != "trivial") | ruling_text],
-     trivial: ([$rulings[] | select(.level == "trivial")] | length)};
+  | {listed: [$rulings[] | select(ruling_listed) | ruling_text],
+     trivial: ([$rulings[] | select(ruling_listed | not)] | length)};
 
 # A rulings_view as one clause: "(1) <text> (2) <text>" up to $cap listed rulings (all of them when
 # $cap is null), then "; and <k> more" when more are listed than $cap, then "; and <n> trivial" when

@@ -1008,7 +1008,8 @@ merge_line() {
     | ([$proof.proofs[] | "; proof \(.path): audit \(.audit.outcome), weakest point: \(.audit.weakest)"] | add // "") as $audits
     | [($review.guarded // [])[] | select(IN(guarded_areas[]))] as $guarded
     | ($default.holds == true and $unaudited == [] and $carried != "carries") as $on_default
-    # A line that runs team-merge asks Daniel nothing: the merge is on a word of theirs.
+    # A line that runs team-merge asks Daniel nothing: the merge is on the default word or on a
+    # carried one.
     | ($on_default or $carried != "no") as $merge_word
     | (if $caught != "" then "then, once the checks pass on its merge: " else "" end)
     + if $on_default then "merge on the default word: run team-merge \($merge) for \($facts)"

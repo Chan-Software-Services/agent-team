@@ -479,9 +479,9 @@ compose() {
         | map("- \({task, title: $titles[.task]} | named): " + if .url != null then "<\(.url)>" else "PR \(.pr)" end)
         | capped($cap) | if . == [] then [] else ["**Merged**"] + . end),
        ([$events[] | select(.event == "ruling" and in_period)] | sort_by(.ts) as $rulings
-        | ([$rulings[] | select(.level == "major")] + [$rulings[] | select(.level == "minor")]
+        | ([$rulings[] | select(ruling_listed)] | sort_by(.level != "major")
            | map("- \({task, title: $titles[.task]} | named): \(ruling_text)") | capped($rulings_cap))
-          + (([$rulings[] | select(.level == "trivial")] | length) as $trivial
+          + (([$rulings[] | select(ruling_listed | not)] | length) as $trivial
              | if $trivial > 0 then ["-# \($trivial) trivial, not listed"] else [] end)
         | if . == [] then [] else ["**Rulings**"] + . end),
        (([$events[] | select(.event == "opened" and in_period)] | sort_by(.ts)

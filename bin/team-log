@@ -164,14 +164,14 @@
 # A ruling (team-log T<n> ruling on=<question|plan|past-ask|other> [ref=<id>]
 # level=<trivial|minor|major> what=<..> why=<..> cost=<..>, each text also as <key>-file=<path>; the
 # contract's text for the kind says the levels) is refused, logging nothing, when what, why or cost
-# is empty once trimmed, holds a newline or is over 150 characters, naming the field and its length;
-# when on=question names no ref, or a ref that is no report_id of a question line of the task ("ref
-# <id> names no question of T<n>: give the report id team-next named"); when on=past-ask names no
-# ref, or an ask id the task logged no asked of; and when a ruling equal in on, ref, level, what,
-# why and cost was logged since the task's latest plan-approved or plan-approval-withdrawn (any time
-# when it has neither), naming its time ("T<n> logged this ruling at <ts>"), so a rerun logs nothing
-# twice. A ref with on=plan or on=other is refused by the contract, and a closed task's ruling by
-# the lifecycle table.
+# is empty once trimmed, holds a newline or is over 150 characters, naming the field, and its length
+# when it is over 150; when on=question names no ref, or a ref that is no report_id of a question
+# line of the task ("ref <id> names no question of T<n>: give the report id team-next named"); when
+# on=past-ask names no ref, or an ask id the task logged no asked of; and when a ruling equal in on,
+# ref, level, what, why and cost was logged since the task's latest plan-approved or
+# plan-approval-withdrawn (any time when it has neither), naming its time ("T<n> logged this ruling
+# at <ts>"), so a rerun logs nothing twice. A ref with on=plan or on=other is refused by the
+# contract, and a closed task's ruling by the lifecycle table.
 # A plan-approved's parallel, the approved cap on each phase's tickets that build at once
 # (team-next --fill reads the latest plan-approved's), is refused unless it is one cap from 1 to
 # 3 per phase in phase order joined by commas with no spaces (parallel=2, parallel=2,1).
