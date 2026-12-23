@@ -322,7 +322,7 @@ fn checked(
                 .collect::<Vec<_>>(),
         });
         let text = serde_json::to_string(&answer).map_err(|error| {
-            ClientError::local(TeamdReason::OutputUnwritable(error.to_string()))
+            ClientError::local(TeamdReason::AnswerNotSerialized(error.to_string()))
         })?;
         return Ok((format!("{text}\n"), code));
     }
@@ -378,7 +378,7 @@ fn list(platform: &dyn Platform, task: Option<&TaskId>, json: bool) -> Result<St
     }
     if json {
         let mut text = serde_json::to_string(&answer).map_err(|error| {
-            ClientError::local(TeamdReason::OutputUnwritable(error.to_string()))
+            ClientError::local(TeamdReason::AnswerNotSerialized(error.to_string()))
         })?;
         text.push('\n');
         return Ok(text);

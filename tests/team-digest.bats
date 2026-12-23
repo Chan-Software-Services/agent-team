@@ -167,7 +167,7 @@ write_schedule() {
     printf '{"zone": "%s"}\n' "$zone" >"$TEAM_HOME/zone.json"
     run_bin team-digest next
     assert_equal "$status" 1
-    assert_equal "$output" "team-digest: team zone: zone.json: zone: \"$zone\" is not an IANA zone name (letters, digits, _, -, + and / only, one the zone database knows, as Asia/Taipei)"
+    assert_equal "$output" "team-digest: team zone: zone.json: zone: \"$zone\" is not an IANA zone name (letters, digits, _, -, + and / only, one the zone database knows, in the database's own spelling, as Asia/Taipei)"
   done
   echo '{"machines": {}}' >"$TEAM_HOME/zone.json"
   run_bin team-digest next

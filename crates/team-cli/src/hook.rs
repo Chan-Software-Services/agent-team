@@ -12,6 +12,7 @@ use team_api::wire::ConsultRecordRequest;
 use team_model::codegraph::{INDEX, reminder, reminder_due};
 use team_model::consult::Packet;
 use team_model::error::{Class, Error};
+use team_model::role::Role;
 use team_platform::Platform;
 
 const LIMIT: u64 = 1 << 20;
@@ -19,8 +20,6 @@ const LIMIT: u64 = 1 << 20;
 const CONSULTANT: &str = "consultant";
 
 const TRANSCRIPT_TIME: Duration = Duration::from_secs(10);
-
-const ROLES: [&str; 3] = ["planner", "builder", "reviewer"];
 
 #[derive(Debug, Default)]
 pub(crate) struct Settings {
@@ -64,7 +63,7 @@ fn line(settings: &Settings, stdin: &mut dyn Read) -> Option<String> {
         return None;
     }
     let role = settings.role.as_deref()?.to_str()?;
-    if !ROLES.contains(&role) {
+    if !Role::from_word(role).is_some_and(Role::reads_code) {
         return None;
     }
     let call = pre_tool_bash(&input)?;
