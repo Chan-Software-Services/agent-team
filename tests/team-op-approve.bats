@@ -2,8 +2,10 @@
 # bin/team-op-approve, on a pseudo-terminal as in Daniel's own account, with the toolkits' stub op,
 # and bin/lib/op-ask, which asks it. The place is the sandbox's, under TEAM_SYSTEM_ROOT.
 # shellcheck disable=SC2030,SC2031 # each test is a subshell of its own, so what one sets is its own
+# shellcheck disable=SC2154 # $ended and $shown are approver_ends's (tests/helpers/approver.bash)
 
 load helpers/common
+load helpers/approver
 
 URI=op://agent-team/conventioner-prod-read/uri
 
@@ -22,42 +24,8 @@ setup() {
   APPROVER=
 }
 
-# team-op-approve refuses to start off Linux, so a test that runs it is Linux's.
-linux_only() {
-  [[ $(uname -s) == Linux ]] || skip "team-op-approve runs on Linux alone"
-}
-
 teardown() {
   [[ -z $APPROVER ]] || ! kill "$APPROVER" 2>/dev/null || wait "$APPROVER" || true
-}
-
-# approver [<expect> <send>]...: team-op-approve on a terminal of its own, in the background, where
-# each <send> is typed once the terminal shows its <expect>; returns once op-ask hears it. Its pid
-# is left in APPROVER and in the file approver.pid.
-approver() {
-  local steps=() i=0
-  while (($#)); do
-    steps+=(--expect "$1" --send "$2")
-    shift 2
-  done
-  # shellcheck disable=SC2016 # the inner bash expands them
-  python3 -I "$REPO_ROOT/tests/helpers/terminal.py" "${steps[@]}" -- bash -c '
-    echo $$ >"$1"
-    exec env -u AGENT_TEAM_ROLE -u TMUX "$2"' approver "$BATS_TEST_TMPDIR/approver.pid" "$APPROVE" \
-    >"$BATS_TEST_TMPDIR/terminal" 2>&1 3>&- &
-  APPROVER=$!
-  until "$ASK" --listening 2>/dev/null; do
-    ((++i < 200)) || { echo "team-op-approve did not start" >&2; return 1; }
-    pause 0.05
-  done
-}
-
-# Waits for the approver's end: its exit code is left in $ended, what its terminal showed in $shown.
-approver_ends() {
-  ended=0
-  wait "$APPROVER" || ended=$?
-  APPROVER=
-  shown=$(cat "$BATS_TEST_TMPDIR/terminal")
 }
 
 @test "a copy of team-op-approve by itself prints its --help" {
@@ -420,4 +388,43 @@ socket.socket(socket.AF_UNIX).bind(sys.argv[1])' "$SOCKET"
   assert_contains "$output" 'Daniel runs, in their own account and outside tmux, eval $(op signin)'
   # shellcheck disable=SC2088 # ~ is part of the message as op-ask prints it
   assert_contains "$output" "~/.local/bin/team-op-approve"
+}
+
+@test "op-ask --into writes each value into its file, byte for byte, and one that failed is named" {
+  linux_only
+  local gone=op://agent-team/gone/key other=op://agent-team/blob/blob
+  printf 'two lines\nand a byte \377\n\n' >"$OP_STUB_DIR/values/op___agent-team_blob_blob"
+  echo "$gone" >"$OP_STUB_DIR/fail-refs"
+  touch "$BATS_TEST_TMPDIR/one" "$BATS_TEST_TMPDIR/two" "$BATS_TEST_TMPDIR/three"
+  approver "Type yes" $'yes\n' "Answer sent" $'\x03'
+
+  run -0 --separate-stderr "$ASK" --into team-secrets \
+    "$URI" "$BATS_TEST_TMPDIR/one" "$gone" "$BATS_TEST_TMPDIR/two" "$other" "$BATS_TEST_TMPDIR/three"
+
+  assert_equal "$stderr" ""
+  assert_equal "${#lines[@]}" 1
+  [[ $output == "$BATS_TEST_TMPDIR/two"$'\t'"op read failed for $gone: "*"authorization prompt"* ]]
+  [[ $output != *"op read failed"*"op read failed"* ]]
+  approver_ends
+  assert_contains "$shown" "What asks says it is: team-secrets"
+  [[ $shown != *secret-value* && $shown != *"two lines"* ]]
+  printf %s secret-value | cmp - "$BATS_TEST_TMPDIR/one"
+  cmp "$OP_STUB_DIR/values/op___agent-team_blob_blob" "$BATS_TEST_TMPDIR/three"
+  [[ -e $BATS_TEST_TMPDIR/two && ! -s $BATS_TEST_TMPDIR/two ]]
+}
+
+@test "op-ask --into writes nothing on a no, and asks nothing for a file that is not there" {
+  linux_only
+  echo old >"$BATS_TEST_TMPDIR/one"
+  approver "Type yes" $'no\n' "Refused" $'\x03'
+
+  run -1 "$ASK" --into team-secrets "$URI" "$BATS_TEST_TMPDIR/one" "$URI" "$BATS_TEST_TMPDIR/absent"
+  assert_contains "$output" "cannot write $BATS_TEST_TMPDIR/absent"
+  [[ ! -e $BATS_TEST_TMPDIR/absent ]]
+
+  run -1 "$ASK" --into team-secrets "$URI" "$BATS_TEST_TMPDIR/one"
+  assert_equal "$output" "op-ask: team-op-approve refused: Daniel did not type yes"
+  approver_ends
+  assert_equal "$(cat "$BATS_TEST_TMPDIR/one")" old
+  assert_nothing_read
 }

@@ -23,17 +23,7 @@ bootstrap_machine() {
   account_groups team users wheel admin
 }
 
-# The groups id gives the account: <group>... In wheel (Arch) or admin (a Mac) it may administer
-# the machine, as bin/lib/own-user reads it; without either (not_an_administrator) it may not.
-account_groups() {
-  stub_script id <<EOF
-case \$* in
-  -nG | '-nG '*) echo "$*" ;;
-  *) exec /usr/bin/id "\$@" ;;
-esac
-EOF
-}
-
+# An account that may not administer the machine, as bin/lib/own-user reads its groups.
 not_an_administrator() {
   account_groups team users
 }

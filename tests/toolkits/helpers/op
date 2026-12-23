@@ -8,6 +8,8 @@
 #            reference can have its own (op://vault/item/field reads values/op___vault_item_field)
 #   mode     ok (the default), fail (op read fails like a declined prompt), signout-fail,
 #            signed-out (op whoami fails)
+#   fail-refs
+#            references, one a line, that `op read` fails like a declined prompt, when present
 #   calls    appended: one line per call, its arguments and where its stdin points
 # It runs no command from PATH, so the tests' spies on cat, head and hostname see only what the
 # server itself runs.
@@ -26,7 +28,7 @@ echo "$* stdin=$stdin" >>"$dir/calls"
 case $1 in
   read)
     [[ $# == 3 && $2 == --no-newline ]] || { echo "[ERROR] op stub: unexpected arguments: $*" >&2; exit 2; }
-    if [[ $mode == fail ]]; then
+    if [[ $mode == fail ]] || { [[ -f $dir/fail-refs ]] && grep -qxF -- "$3" "$dir/fail-refs"; }; then
       echo "[ERROR] 2026/10/22 12:00:00 could not read secret '$3': error initializing client: authorization prompt dismissed, please try again" >&2
       exit 1
     fi

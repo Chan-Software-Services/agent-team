@@ -1120,6 +1120,18 @@ stub_reply() {
   echo "${3:-0}" >"$STUB_FIXTURES/$1.status"
 }
 
+# account_groups <group>...: the groups `id -nG` names for this account, which bin/lib/own-user
+# reads to say whether it may administer the machine (wheel or sudo on Linux, admin on macOS).
+account_groups() {
+  stub_command id
+  stub_script id <<EOF
+case \$* in
+  -nG | '-nG '*) echo "$*" ;;
+  *) exec /usr/bin/id "\$@" ;;
+esac
+EOF
+}
+
 # comment_check_stub [<version>]: comment-check as a stub answering --version with <version>, the
 # one tools.lock pins by default, width as width_reply says and every other call as stub_reply does,
 # each with nothing and exit 0 until a test says otherwise, so no commit a test makes meets the
