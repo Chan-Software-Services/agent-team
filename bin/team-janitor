@@ -110,7 +110,14 @@
 # notices, ..." or "team-janitor: team notice judge did not judge the fill of /tmp: <why>") and
 # fails the run. A run that removes nothing and opens no warning prints nothing.
 # --dry-run removes nothing, writes nothing, takes no lock, judges no warning, and prints "would
-# remove" for "removed".
+# remove" for "removed". Its last line, which a real run never prints, says what it looked at and
+# where its CPU time went, read from Bash's own times, so no process is started for it:
+#   looked at 12 stale names, 3 held by a process; cpu: ledger 0.412 s, processes 0.350 s,
+#     names 0.081 s, rest 0.240 s
+#
+# a stale name being one that passes every rule but the not-live one, "names" the look for each in
+# the processes' text with what a removal would check, and "rest" all else, the scan of the roots
+# and the script's start included.
 #
 # status reads only: how full /tmp is, its five largest entries of this user's directly under
 # the root (du), and the day's removals, as
@@ -245,6 +252,13 @@
 # --dry-run clears and trims nothing, writes nothing, takes no lock of its own (it only tests
 # cargo's lock files with flock -n, letting each go at once), and prints "would clear" and
 # "would trim" for "cleared" and "trimmed", the Rust part's too, which renames and removes nothing.
+# Its last line, which a real run never prints, is as the tmp sweep's:
+#   looked at 40 job directories, asked 12 when they last changed, 9 of them for a done or failed
+#     session; cpu: ledger 0.412 s, sessions 0.350 s, jobs 0.281 s, stores 0.502 s, rest 0.240 s
+#
+# a job directory being one named and owned as a job's is, the 9 those with no pid and an open
+# task, "jobs" the looks and the asking alone, "stores" the Go and Rust parts, and "rest" all else,
+# the processes' reading and what a clearing would measure included.
 #
 # status changes nothing and takes no lock: it measures the Go build cache now and reads the
 # record for today's totals, all zero when it is missing or of an earlier local date, as
