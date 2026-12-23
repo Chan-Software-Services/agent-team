@@ -78,7 +78,7 @@ refuses_as() {
 FORCE="a force push (git push with --force, --force-with-lease, --force-if-includes, -f or a +refspec), which rewrites what others pushed"
 FORCE_WAY="push without forcing; when the remote branch moved under you, start a fresh local branch from it under a new name and carry your commits over"
 REDIRECTION="a redirection written in a shape the guard does not read (a <& or >& whose closing - has a word, a # or an operator joined after it, or a redirection or its fd number split by a backslash-newline), so it cannot tell what the call runs"
-REDIRECTION_WAY="put a blank, or the end of the line, right after the - that closes an fd (cmd 3>&- ; next), and write each redirection with its fd number on one line, indenting a continuation line that starts with one (a line ending in a backslash, then an indented 2>/dev/null); to search for such a shape, write a pattern that does not spell it"
+REDIRECTION_WAY="put a blank, or the end of the line, right after the - that closes an fd (cmd 3>&- ; next), and write each redirection with its fd number on one line, indenting a continuation line that starts with one (a line ending in a backslash, then an indented 2>/dev/null); to search for such a shape, write a pattern that does not spell it; to change a file whose text holds such a shape, use the Edit or Write tool"
 CD_SECRETS="a cd into ~/.config/agent-team or ~/.claude/channels, which hold the team's keys and the Discord bot's files"
 CD_ASSISTANT="a cd into ~/.config/agent-team or the Discord bot's directories, which hold the team's keys and the bot's files"
 
