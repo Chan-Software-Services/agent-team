@@ -3451,12 +3451,12 @@ SH
       text: "queue: 1 problem in the queue: bad: after names never-was; next: fix each proposal team queue check names"}]}' \
     >"$BATS_TEST_TMPDIR/queue.json"
   [[ $(wc -c <"$BATS_TEST_TMPDIR/queue.json") -gt 262144 ]]
-  printf 'cat %q\n' "$BATS_TEST_TMPDIR/queue.json" >"$BATS_TEST_TMPDIR/queue.sh"
+  printf 'cat %q\nexit 0\n' "$BATS_TEST_TMPDIR/queue.json" >"$BATS_TEST_TMPDIR/queue.sh"
   run_bin -1 --separate-stderr team-sweep
   assert_equal "$stderr" ""
   assert_equal "$(sed -n '2,$p' <<<"$output")" "queue: 1 problem in the queue: bad: after names never-was; next: fix each proposal team queue check names"
   jq -c '.findings = []' "$BATS_TEST_TMPDIR/queue.json" >"$BATS_TEST_TMPDIR/queue2.json"
-  printf 'cat %q\n' "$BATS_TEST_TMPDIR/queue2.json" >"$BATS_TEST_TMPDIR/queue.sh"
+  printf 'cat %q\nexit 0\n' "$BATS_TEST_TMPDIR/queue2.json" >"$BATS_TEST_TMPDIR/queue.sh"
   run_bin -1 --separate-stderr team-sweep
   assert_equal "$stderr" ""
   assert_equal "$(sed -n '2,$p' <<<"$output")" ""

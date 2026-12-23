@@ -104,7 +104,7 @@ NVM
     printf '%s\n' 'echo "rustup-init $*" >>"$STUB_CALLS/rustup-init.log"' 'source "$REPO_ROOT/tests/helpers/doctor.bash"' \
       'mark_installed rustup' 'answer "rustup toolchain list" "no installed toolchains"' \
       'mkdir -p "$HOME/.cargo/bin" && printf "#!/bin/sh\n" >"$HOME/.cargo/bin/cargo" && chmod +x "$HOME/.cargo/bin/cargo"' >"$2" ;;
-  -fsSLo\ * | --retry\ 5\ --retry-all-errors\ -fsSLo\ *) ;;
+  -fsSLo\ * | --retry\ 5\ --retry-all-errors\ --speed-limit\ 1\ --speed-time\ 60\ -fsSLo\ *) ;;
   *) source "$STUB_FIXTURES/curl-doctor.sh" ;;
 esac
 EOF

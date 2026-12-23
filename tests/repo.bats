@@ -457,9 +457,9 @@ unknown"
 # mutation, a review_app_api call of any method but GET and DELETE) and runs no outbound content
 # scan of its own surface ("$TEAM_LIB/content-scan" --what <its name>), a line each with its first
 # such line, but for the calls that carry no text: the merge queue's enqueue in team-land and
-# dequeue in lib/team.sh, whose mutations take ids alone, and team-repo-create's one POST of its
-# ruleset, whose body is a fixed definition naming the project's base branch. A post through team
-# post or team conversation is teamd's, which scans it there: unscanned_posts <root>
+# dequeue in lib/team.sh, whose mutations take ids alone, and team-repo-create's one POST line, of
+# each of its rulesets, whose bodies are fixed definitions naming the branch each holds. A post
+# through team post or team conversation is teamd's, which scans it there: unscanned_posts <root>
 unscanned_posts() {
   local file name writes n line
   # gh where a command starts, so a brief's text that names a gh command is no call.
@@ -473,7 +473,7 @@ unscanned_posts() {
     ! grep -qE "^[^#]*\"\\\$TEAM_LIB/content-scan\" --what $name " "$file" || continue
     case ${file#"$1"/} in
       bin/team-repo-create)
-        # The ruleset's POST, read from the one file ruleset_body wrote, and no other call.
+        # The POST line of the rulesets, read from the file ruleset_body writes, and no other call.
         [[ $(wc -l <<<"$writes") == 1 && $writes == *'gh api --method POST "repos/$repo/rulesets" --input "$scratch/ruleset.json" >/dev/null'* ]] || echo "${file#"$1"/}:${writes%%:*}: posts with no content scan"
         continue
         ;;
@@ -504,12 +504,12 @@ unscanned_posts() {
   # A queue mutation that takes text is named too.
   sed 's/expectedHeadOid: \$head}/expectedHeadOid: $head, commitHeadline: $text}/' "$REPO_ROOT/bin/team-land" >"$root/bin/team-land"
   sed 's/mutation(\$pr: ID!) {/mutation($pr: ID!, $text: String!) {/' "$REPO_ROOT/bin/lib/team.sh" >"$root/bin/lib/team.sh"
-  # A POST of the ruleset from another body is named too.
+  # A POST of a ruleset from another body is named too.
   sed -i 's|--input "\$scratch/ruleset.json"|--input "$scratch/reply"|' "$root/bin/team-repo-create"
   run unscanned_posts "$root"
   assert_equal "$(cut -d: -f1 <<<"$output" | sort | paste -sd' ')" \
     "bin/lib/team.sh bin/team-land bin/team-merge bin/team-repo-create bin/team-review-check bin/team-review-comment bin/team-review-status"
-  # A second post on a line of its own, beside the ruleset's, is named too.
+  # A second post on a line of its own, beside the rulesets', is named too.
   sed -i -e 's|--input "\$scratch/reply"|--input "$scratch/ruleset.json"|' \
     -e '$a gh api --method POST "repos/$repo/issues" -f title="$project" >/dev/null' "$root/bin/team-repo-create"
   run unscanned_posts "$root"
@@ -3197,24 +3197,39 @@ ci_needed() {
   ((found >= 5))
 }
 
-# The toolkit tests run MongoDB's Database Tools, which CI installs by the lock's own commands, so
-# the pins live in tools.lock alone and a new download entry needs no change to the workflow.
-@test "CI's toolkits job installs every download tool of tools.lock by tools.jq's commands, into ~/.local/bin on PATH, before the toolkit tests" {
-  local ci=$REPO_ROOT/.github/workflows/ci.yml block
+# The toolkit tests run MongoDB's Database Tools, which CI installs by the lock's own command, so
+# the pins live in tools.lock alone. It installs no other download tool, which no toolkit test
+# runs and whose failed download would fail the job.
+@test "CI's toolkits job installs tools.lock's Database Tools, and no other download tool, by tools.jq's command, into ~/.local/bin on PATH, before the toolkit tests" {
+  local ci=$REPO_ROOT/.github/workflows/ci.yml block tool install
   block=$(sed -n '/^jobs:$/,$p' "$ci" | sed -n '/^  toolkits:$/,/^  [a-z_-]*:$/p' | sed '$d')
-  grep -qxF "          mapfile -t fixes < <(jq -L bin/lib -r --arg os arch --arg machine x86_64 'include \"tools\"; download_sources(\$os; \$machine)' bin/lib/tools.lock)" <<<"$block"
-  grep -qxF '          for fix in "${fixes[@]}"; do bash -c "$fix" || exit 1; done' <<<"$block"
+  grep -qxF '          for tool in mongodump mongorestore mongoimport; do' <<<"$block"
+  grep -qxF "            fix=\$(jq -L bin/lib -r --arg os arch --arg machine x86_64 --arg tool \"\$tool\" 'include \"tools\"; download_install(\$tool; \$os; \$machine)' bin/lib/tools.lock)" <<<"$block"
+  grep -qxF '            [[ -n $fix ]]' <<<"$block"
+  grep -qxF '            bash -c "$fix"' <<<"$block"
   grep -qxF '          echo "$HOME/.local/bin" >>"$GITHUB_PATH"' <<<"$block"
-  # The install comes before the tests, and names no tool itself.
-  (($(grep -n 'download_sources' <<<"$block" | cut -d: -f1) < $(grep -nxF '      - run: tests/run toolkits' <<<"$block" | cut -d: -f1)))
-  if grep -nE 'mongo(dump|restore|import)' <<<"$block"; then echo "the toolkits job names a download tool itself" >&2; return 1; fi
-  # Every download tool goes to ~/.local/bin on Arch, which the step puts on PATH, and has an
-  # archive for the runner.
-  # shellcheck disable=SC2088 # the lock's own text, never expanded
-  assert_equal "$(jq -r '[.tools[] | select(.from == "download") | .dir.arch] | unique | join(" ")' "$REPO_ROOT/bin/lib/tools.lock")" '~/.local/bin'
-  run -0 jq -L "$REPO_ROOT/bin/lib" -r --arg os arch --arg machine x86_64 'include "tools"; download_sources($os; $machine)' "$REPO_ROOT/bin/lib/tools.lock"
-  assert_equal "$(grep -c '^f=$(mktemp) && d=$(mktemp -d) && curl -fsSLo "$f" https://' <<<"$output")" \
-    "$(jq '[.tools[] | select(.from == "download")] | length' "$REPO_ROOT/bin/lib/tools.lock")"
+  (($(grep -n 'download_install' <<<"$block" | cut -d: -f1) < $(grep -nxF '      - run: tests/run toolkits' <<<"$block" | cut -d: -f1)))
+  # The loop is the job's only install from the lock's download entries.
+  assert_equal "$(grep -c 'download_' <<<"$block")" 1
+  for tool in mongodump mongorestore mongoimport; do
+    install=$(jq -L "$REPO_ROOT/bin/lib" -r --arg os arch --arg machine x86_64 --arg tool "$tool" 'include "tools"; download_install($tool; $os; $machine)' "$REPO_ROOT/bin/lib/tools.lock")
+    [[ $install == 'f=$(mktemp) && d=$(mktemp -d) && curl --retry 5 --retry-all-errors --speed-limit 1 --speed-time 60 '*"/.local/bin/$tool "* ]] || { echo "tools.lock has no command for $tool: $install" >&2; return 1; }
+  done
+}
+
+# CI lints with the lock's shellcheck, installed by the lock's own command, so no workflow states a
+# version of its own.
+@test "CI's shellcheck job installs tools.lock's shellcheck by tools.jq's command, on PATH before tests/run shellcheck" {
+  local ci=$REPO_ROOT/.github/workflows/ci.yml block install
+  block=$(sed -n '/^jobs:$/,$p' "$ci" | sed -n '/^  shellcheck:$/,/^  [a-z_-]*:$/p' | sed '1!{/^  [a-z_-]*:$/d}' | grep -v '^ *#')
+  grep -qxF "          fix=\$(jq -L bin/lib -r --arg os arch --arg machine x86_64 'include \"tools\"; download_install(\"shellcheck\"; \$os; \$machine)' bin/lib/tools.lock)" <<<"$block"
+  grep -qxF '          [[ -n $fix ]]' <<<"$block"
+  grep -qxF '          bash -c "$fix"' <<<"$block"
+  grep -qxF '          echo "$HOME/.local/bin" >>"$GITHUB_PATH"' <<<"$block"
+  (($(grep -n 'download_install' <<<"$block" | cut -d: -f1) < $(grep -nxF '      - run: tests/run shellcheck' <<<"$block" | cut -d: -f1)))
+  install=$(jq -L "$REPO_ROOT/bin/lib" -r --arg os arch --arg machine x86_64 'include "tools"; download_install("shellcheck"; $os; $machine)' "$REPO_ROOT/bin/lib/tools.lock")
+  [[ $install == *' curl '*'/shellcheck/releases/download/'*'.local/bin/shellcheck'* ]] || { echo "tools.lock has no command for shellcheck: $install" >&2; return 1; }
+  if grep -nE 'SHELLCHECK_|shellcheck-v[0-9]' "$ci"; then echo "ci.yml holds a second copy of the pin" >&2; return 1; fi
 }
 
 # The toolkits job installs Playwright's system libraries by tests/playwright-deps, which limits
@@ -3271,7 +3286,7 @@ installs_comment_check() {
   local install
   install=$(jq -L "$REPO_ROOT/bin/lib" -r --arg os "$os" --arg machine "$machine" \
     'include "tools"; release_install("comment-check"; $os; $machine)' "$REPO_ROOT/bin/lib/tools.lock")
-  [[ $install == 'f=$(mktemp) && curl --retry 5 --retry-all-errors -fsSLo "$f" https://'* ]] || { echo "tools.lock has no command for $os $machine: $install" >&2; return 1; }
+  [[ $install == 'f=$(mktemp) && curl --retry 5 --retry-all-errors --speed-limit 1 --speed-time 60 -fsSLo "$f" https://'* ]] || { echo "tools.lock has no command for $os $machine: $install" >&2; return 1; }
   if grep -nE 'comment-check-v[0-9]|comment-check.*[0-9a-f]{64}' "$file"; then echo "$file holds a second copy of the pin" >&2; return 1; fi
 }
 
@@ -4073,11 +4088,17 @@ f_names() { local i; for ((i = 1; i <= $1; i++)); do echo "tests/f$i.bats"; done
 # The committed timings, which CI splits by when it cannot read a run's, plan within the budget on
 # a runner's four CPUs.
 @test "the committed timings plan every shard within its 30 minutes on four CPUs" {
-  local shard limit
+  local shard limit times file
   unset TEAM_HOME TESTS_TIMINGS
   # 30 minutes half again as slow ends inside the shard job's own limit.
   limit=$(sed -n '/^  test-shards:$/,/^  [a-z_-]*:$/s/^    timeout-minutes: \([0-9]*\)$/\1/p' "$REPO_ROOT/.github/workflows/ci.yml")
   ((limit * 2 > 30 * 3)) || { echo "test-shards' limit, '$limit' minutes, is not above 1.5 times 30" >&2; return 1; }
+  # The margin the docs state is the limit's own, to two decimals.
+  times=$(awk -v limit="$limit" 'BEGIN { printf "%.2f", limit / 30 }')
+  for file in tests/shards tests/README.md .github/workflows/ci.yml; do
+    grep -qF "a runner $times times as slow" "$REPO_ROOT/$file" ||
+      { echo "$file does not say that a runner $times times as slow reaches test-shards' $limit minutes" >&2; return 1; }
+  done
   GITHUB_ACTIONS='' run -0 --separate-stderr "$REPO_ROOT/tests/shards" plan 4
   assert_contains "$output" "count="
   while IFS= read -r shard; do
@@ -4476,7 +4497,9 @@ SH
 # Two runs at once, started one after the other, check their scripts one run's after the other's:
 # each shellcheck logs "start <run>" and "end <run>" in one file, so two runs whose checks
 # interleave show as more than two stretches of one run's lines. The second starts once the first
-# has begun checking, so without the heavy-run lock they would overlap.
+# has begun checking, and each of the first's checks goes on only once the second is seen, waiting
+# for the lock or checking, so without the heavy-run lock they always overlap; a second not seen in
+# 30 seconds logs a line that fails the test.
 @test "tests/run shellcheck takes the heavy-run lock, so two runs' fan-outs never overlap" {
   local copy=$BATS_TEST_TMPDIR/copy first second
   unset TEAM_HOME
@@ -4485,7 +4508,14 @@ SH
   cat >"$STUB_FIXTURES/shellcheck.sh" <<'SH'
 if [[ ${!#} == --version ]]; then echo 'version: 9.9.9'; exit 0; fi
 echo "start $RUN_ID" >>"$STUB_CALLS/overlap"
-sleep 1.5
+if [[ $RUN_ID == first ]]; then
+  for ((i = 0; i < 300; i++)); do
+    ! grep -qs 'waiting up to .* for the heavy-run lock' "$BATS_TEST_TMPDIR/second.out" || break
+    ! grep -q '^start second$' "$STUB_CALLS/overlap" || break
+    sleep 0.1
+  done
+  ((i < 300)) || echo "start second-never-seen" >>"$STUB_CALLS/overlap"
+fi
 echo "end $RUN_ID" >>"$STUB_CALLS/overlap"
 SH
   RUN_ID=first TEAM_JOBS=2 "$copy/tests/run" shellcheck --changed base >"$BATS_TEST_TMPDIR/first.out" 2>&1 3>&- &
@@ -4504,7 +4534,9 @@ SH
 }
 
 # The count at once is team-capacity jobs' (3 here, with four scripts to check), not nproc and not
-# the number of scripts.
+# the number of scripts. Each check waits up to 30 seconds for three to have started, so three at
+# once always read 3, then up to 2 seconds for a fourth, which starts before any has ended only
+# when four run at once.
 @test "tests/run shellcheck checks as many scripts at once as team-capacity jobs says" {
   local copy=$BATS_TEST_TMPDIR/copy
   shellcheck_checkout "$copy"
@@ -4515,7 +4547,14 @@ SH
   cat >"$STUB_FIXTURES/shellcheck.sh" <<'SH'
 if [[ ${!#} == --version ]]; then echo 'version: 9.9.9'; exit 0; fi
 echo "start" >>"$STUB_CALLS/active"
-sleep 0.5
+for ((i = 0; i < 300; i++)); do
+  (($(grep -c start "$STUB_CALLS/active") < 3)) || break
+  sleep 0.1
+done
+for ((i = 0; i < 20; i++)); do
+  (($(grep -c start "$STUB_CALLS/active") < 4)) || break
+  sleep 0.1
+done
 echo "end" >>"$STUB_CALLS/active"
 SH
   run -0 env -u TEAM_JOBS "$copy/tests/run" shellcheck --changed base
@@ -4560,7 +4599,7 @@ SH
   run -0 --separate-stderr "$copy/tests/run" shellcheck --changed base
   [[ $(head -n 1 <<<"$output") =~ ^shellcheck\ 9\.9\.9\ --changed\ base:\ 1\ of\ [1-9][0-9]+\ scripts$ ]]
   assert_equal "$(sed -n 2p <<<"$output")" "  bin/team-zzalpha"
-  assert_contains "$output" "tests/run shellcheck: 0m 0"
+  [[ $(tail -n 1 <<<"$output") =~ ^tests/run\ shellcheck:\ [0-9]+m\ [0-9]+s$ ]]
   assert_equal "$(grep -v '"--version"' "$STUB_CALLS/shellcheck.log")" '["-x","bin/team-zzalpha"]'
   # The base defaults to origin/dev, and a finding fails the run.
   git -C "${copy:?}" update-ref refs/remotes/origin/dev base
@@ -4658,7 +4697,7 @@ SH
   assert_equal "$output" ""
   run -0 --separate-stderr "$copy/tests/run" shellcheck --changed base
   assert_equal "$(head -n 1 <<<"$output")" "shellcheck: no shell script changed since base, so none is checked"
-  assert_contains "$output" "tests/run shellcheck: 0m 0"
+  [[ $(tail -n 1 <<<"$output") =~ ^tests/run\ shellcheck:\ [0-9]+m\ [0-9]+s$ ]]
   [[ ! -e $STUB_CALLS/shellcheck.log ]]
 }
 
@@ -5935,6 +5974,13 @@ PLANTED
 @test "no test runs git or rm -r on an unguarded path variable" {
   run -0 "$REPO_ROOT/tests/guard-paths" --check
   assert_equal "$output" ""
+  # One form it cannot read that a test has held: a quoted bash -c body's git on the team home.
+  # This file is left out, since it writes that form into its fixtures.
+  run grep -rnF --include='*.bats' --include='*.bash' --exclude=repo.bats --exclude-dir=vendor \
+    'git -C "$TEAM_HOME"' "$REPO_ROOT/tests"
+  [[ -z $output ]] || echo 'write each of these as git -C "${TEAM_HOME:?}"' >&2
+  assert_equal "$output" ""
+  assert_equal "$status" 1
 }
 
 # The planted file holds each form unguarded, then what the check leaves alone, then two forms only
