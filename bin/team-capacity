@@ -79,7 +79,10 @@
 #          with --json, else the line "<verdict> <reason>" and "; fix: <fix>" when there is one,
 #          exiting 1 unless it passes. Its reason
 #          starts with the level's words (team-level status --json --stored's says: "manual,
-#          minor (30%): 9.2 GiB and 3.6 cores for the team; 6.1 GiB reserved"). On any OS it
+#          minor (30%): 9.2 GiB and 3.6 cores for the team; 6.1 GiB reserved; load 0.4 per
+#          core"). On any OS it WARNs when the load cannot be read ("the load average could not be
+#          read (<reason>), so new work is admitted by memory alone", its fix "team-capacity load
+#          says why"), never on full cores, which are the team at work, and it
 #          FAILs on a capacity.json or a level.jsonl line that is malformed, naming it. On Linux
 #          it FAILs, since the level's limits need the slice, when systemctl --user does not
 #          answer or the user manager's cgroup.controllers lacks cpu or memory; it WARNs when
@@ -1044,7 +1047,7 @@ slice_quota() {
 # quota theirs (each a WARN, fixed by team-level apply). The words are those team-level status
 # --json --stored says, made here as team-level makes them (level_state).
 level_problems() {
-  local manager=$1 out state applied quota want cpus
+  local manager=$1 out state applied quota want cpus cpu unread
   LEVEL_SAYS=''
   if ! GIVEN=$(read_settings 2>"$work/err" && printf '%s' "$GIVEN"); then
     out=$(cat "$work/err")
@@ -1065,14 +1068,21 @@ level_problems() {
     problem FAIL "the level: $cpus" "fix what it names, then run team-doctor again"
     return 0
   fi
+  # The level's words end with the load, judged as status judges it; its time is Daniel's zone
+  # (capacity.jq's capacity_clock reads the jq process's TZ), asked before load_verdict.
+  daniel_zone >/dev/null
+  cpu=$(load_verdict)
   # Two lines: the level's words, and its mode and level.
-  if ! state=$(status_program '' "$stacks_seen" '
-    level_state($level[0]; $status; $readings | split("\n") | stored_readings | .readings; $cpus)
-    | .says, "\(.mode) \(.level)"' -r --argjson cpus "$cpus" 2>"$work/err"); then
+  if ! state=$(TZ=$DANIEL_ZONE DANIEL_ZONE_FALLBACK=${DANIEL_ZONE_FALLBACK:-} status_program '' "$stacks_seen" '
+    level_state($level[0]; $status + {cpu_load: $cpu}; $readings | split("\n") | stored_readings | .readings; $cpus)
+    | .says, "\(.mode) \(.level)"' -r --argjson cpus "$cpus" --argjson cpu "$cpu" 2>"$work/err"); then
     problem FAIL "the level: $(grep -m1 . "$work/err" || echo "could not size the budget")" "fix what it names, then run team-doctor again"
     return 0
   fi
   LEVEL_SAYS=${state%%$'\n'*} state=${state#*$'\n'}
+  unread=$(jq -r '.error // empty' <<<"$cpu")
+  [[ -z $unread ]] ||
+    problem WARN "the load average could not be read ($unread), so new work is admitted by memory alone" "team-capacity load says why"
   [[ $os == linux && $manager == 1 && -f $UNITS/$SLICE ]] || return 0
   # The applied limits' mode and level, then their CPU quota; none when they are not a JSON object.
   applied=$(jq -r 'select(type == "object") | "\(.mode) \(.level)", .cpu_quota_percent' \

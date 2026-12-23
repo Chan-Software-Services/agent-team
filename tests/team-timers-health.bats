@@ -173,7 +173,7 @@ http_origin() {
   renewed=$(lease_json "$origin" | jq '.renewed_at | fromdateiso8601')
   run_bin -0 team inbox --post
   # The heartbeat took a reading, so the resources line names a budget.
-  [[ $(posted_shown | tail -n 3 | head -n 1) == "Resources: manual, full (90%): "*" GiB and "*" cores for the team; 0.0 GiB reserved" ]]
+  [[ $(posted_shown | tail -n 3 | head -n 1) == "Resources: manual, full (90%): "*" GiB and "*" cores for the team; 0.0 GiB reserved; load 0.5 per core" ]]
   assert_equal "$(posted_shown | tail -n 2 | head -n 1)" \
     "-# Health: ok - last checkpoint <t:$checkpoint:R>, lease renewed <t:$renewed:R>, coordinator live, assistant live"
   # waiting.md, which teamd writes, holds neither line.

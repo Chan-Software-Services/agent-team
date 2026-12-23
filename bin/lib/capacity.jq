@@ -485,6 +485,10 @@ def load_full_since($figure; $readings; $now):
      // ($newest_first | length)) as $run
   | if $run == 0 then null else $newest_first[$run - 1].at end;
 
+# " since 22:19" after "full", from cpu_load's object, in the zone capacity_clock reads; "" with no
+# since.
+def since_words: if .since == null then "" else " since \({at: .since} | capacity_clock)" end;
+
 # The load and whether the machine's cores are full, the one judge of the load: from the settings
 # <settings> (capacity_settings), the 5-minute load average <load> (a number, or the reason it
 # could not be read, a string), the machine's cores <cpus> (null when unread), the stored readings
@@ -502,9 +506,7 @@ def cpu_load($settings; $load; $cpus; $readings; $now):
      error: (if $per_core == null then $load else null end)}
   | . + {says: (if .error != null then "the load average could not be read (\(.error)), so memory alone decides"
                 else "load \(.load) on \(.cpus | cores_text) over 5 minutes, \(.per_core) per core" as $read
-                  | if .full then "the machine's cores are full"
-                      + (if .since == null then "" else " since \({at: .since} | capacity_clock)" end)
-                      + ": \($read), and new work waits at \(.figure) or more"
+                  | if .full then "the machine's cores are full\(since_words): \($read), and new work waits at \(.figure) or more"
                     else "\($read); new work waits at \(.figure) or more" end
                 end)};
 
@@ -839,25 +841,38 @@ def percent: "\(. * 100 | round)%";
 # <cores> with one decimal place, and its noun.
 def cores_short: "\(one_decimal) core\(if . == 1 then "" else "s" end)";
 
-# The level's one line from team-level's team-level/1 object, which the coordinator posts:
-# "manual, minor (30%): 9.2 GiB and 3.6 cores for the team; 6.1 GiB reserved", and in automatic
-# mode "auto, now minor (30%): ...", since the level may change.
+# How the level's line ends, from cpu_load's object: "load 0.4 per core", or "load 3.63 per core,
+# full since 22:19, so new work waits", or "load unreadable".
+def load_short:
+  if .error != null then "load unreadable"
+  else "load \(.per_core) per core" + (if .full then ", full\(since_words), so new work waits" else "" end)
+  end;
+
+# The level's one line from team-level's team-level/1 object, which the coordinator posts: "manual,
+# minor (30%): 9.2 GiB and 3.6 cores for the team; 6.1 GiB reserved; load 0.4 per core", and in
+# automatic mode "auto, now minor (30%): ...", since the level may change. Its time is
+# capacity_clock's, so the jq process's TZ is Daniel's.
 def level_says:
   "\(.mode), \(if .mode == "auto" then "now " else "" end)\(.level) (\(.share | percent)): "
   + if .budget.memory_bytes == null then "no reading of the machine's load yet, so no budget"
-    else "\(.budget.memory_bytes | gib) and \(.budget.cores | cores_short) for the team; \(.reserved_bytes | gib) reserved" end;
+    else "\(.budget.memory_bytes | gib) and \(.budget.cores | cores_short) for the team; \(.reserved_bytes | gib) reserved" end
+  + "; \(.cpu_load | load_short)";
 
 # team-level status's lines from its team-level/1 object.
 def level_status_text:
   def bound: if . == "share" then "bound by the share" else "bound by what other programs leave" end;
   "Resources: \(level_says)",
-  (select(.reading != null) | .reading as $r
-   | "  memory: \(.budget.memory_bytes | gib), \(.budget.bound_by.memory | bound): \(.share | percent) of \($r.total | gib), other programs use \($r.others_memory | gib) and \(.settings.reserve_gib) GiB stays free for them",
-     "  cores: \(.budget.cores | one_decimal), \(.budget.bound_by.cores | bound)"
-       + (if $r.cpus == null then " (no reading of the CPU yet: \(.share | percent) of \(.cpus))"
-          else ": \(.share | percent) of \($r.cpus), other programs use \($r.others_cores) and \(.settings.reserve_cores) stays free for them" end),
-     "  the team uses \(.use.memory_bytes | gib), \(.use.swap_bytes | gib) of it in swap" + (if .use.cores == null then "" else ", and \(.use.cores | cores_short)" end)
-       + " (the reading at \($r | capacity_clock))"),
+  ("  \(.cpu_load.says)" as $load
+   | if .reading == null then $load
+     else .reading as $r
+       | "  memory: \(.budget.memory_bytes | gib), \(.budget.bound_by.memory | bound): \(.share | percent) of \($r.total | gib), other programs use \($r.others_memory | gib) and \(.settings.reserve_gib) GiB stays free for them",
+         "  cores: \(.budget.cores | one_decimal), \(.budget.bound_by.cores | bound)"
+           + (if $r.cpus == null then " (no reading of the CPU yet: \(.share | percent) of \(.cpus))"
+              else ": \(.share | percent) of \($r.cpus), other programs use \($r.others_cores) and \(.settings.reserve_cores) stays free for them" end),
+         $load,
+         "  the team uses \(.use.memory_bytes | gib), \(.use.swap_bytes | gib) of it in swap" + (if .use.cores == null then "" else ", and \(.use.cores | cores_short)" end)
+           + " (the reading at \($r | capacity_clock))"
+     end),
   "  reserved \(.reserved_bytes | gib): " + (.reserved_split as $split | reserved_parts
     | map({sessions_use: "sessions' use", spike_allowance: "spike allowance", admissions: "admissions", stacks: "stacks",
            heavy_runs: "heavy runs", gates: "gates"}[.] + " \($split[.] | gib)") | join(", ")),
@@ -933,8 +948,9 @@ def capacity_status_object($in):
      reserved: ($split + {items: $items}), room: capacity_room($s; $in.level; $r; $split.bytes)};
 
 # team-level status --json's object (team-level/1) from the current mode and level <now>
-# (level_current's), team-capacity status --json's object <c>, the stored readings <readings>
-# (stored_readings' .readings) and the machine's cores <cpus>.
+# (level_current's), team-capacity status --json's object <c>, its cpu_load among it, the stored
+# readings <readings> (stored_readings' .readings) and the machine's cores <cpus>. Its says names a
+# time, so the jq process's TZ is Daniel's (level_says).
 def level_state($now; $c; $readings; $cpus):
   $c.settings as $s | $c.reading as $r
   | [$readings[] | select(.cpu != null)][-1] as $cpu
@@ -947,7 +963,7 @@ def level_state($now; $c; $readings; $cpus):
      reading: (if $r == null then null
                else {at: $r.at, total: $r.memory.total, others_memory: $r.memory.others,
                      cpus: ($cpu.cpu.cpus // null), others_cores: ($cpu.cpu.others // null)} end),
-     settings: ($s | del(.from)), cpus: $cpus, last_change: $now.last_change}
+     settings: ($s | del(.from)), cpus: $cpus, cpu_load: $c.cpu_load, last_change: $now.last_change}
   | . + {says: level_says};
 
 # Whether the directory <cwd> is the worktree <wt> or below it.

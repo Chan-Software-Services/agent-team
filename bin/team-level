@@ -11,7 +11,8 @@
 #        team-level tick
 #
 # status   The default. The mode, the level and its share, the team's budget (its memory and
-#          cores, and what bounds each: the share, or what the other programs leave), what the
+#          cores, and what bounds each: the share, or what the other programs leave), after its
+#          cores line the load as team-capacity load says it, what the
 #          team's live work uses and reserves, split as team-capacity status --json splits it,
 #          and the last change, who made it and when. With no reading of the last 10 minutes it
 #          first takes one (team-capacity status), unless --stored. The use line reads "the team
@@ -24,8 +25,10 @@
 #          reserved_split ({sessions_use, spike_allowance, admissions, stacks, heavy_runs, gates},
 #          the bytes of each part team-capacity status --json splits what is reserved into),
 #          reserved (each item team-capacity status --json reserves: {part, kind, task, name,
-#          estimate_bytes, use_bytes, bytes}), use: {memory_bytes (the team's RAM plus its swap), swap_bytes (the swap part), cores}, reading ({at, total,
-#          others_memory, cpus, others_cores} of the newest reading, null with none), settings
+#          estimate_bytes, use_bytes, bytes}), use: {memory_bytes (the team's RAM plus its swap),
+#          swap_bytes (the swap part), cores}, cpu_load (team-capacity load --json's object),
+#          reading ({at, total, others_memory, cpus, others_cores} of the newest reading, null
+#          with none), settings
 #          (capacity.json's, with its defaults), cpus (the machine's cores), last_change (the
 #          last record, or null)}.
 # full, minor, none
@@ -35,8 +38,11 @@
 #          already at that mode and level it records nothing and says so. Then applies the
 #          limits, as apply does, and prints the acknowledgement the coordinator posts:
 #          "Resources: manual, minor (30%): 9.2 GiB and 3.6 cores for the team; 6.1 GiB
-#          reserved; T171 and T174 stow.", ending with the tasks team-capacity plan says must
-#          stow, in task number order, or "nothing needs to stow" ("what must stow is unknown"
+#          reserved; load 0.4 per core; T171 and T174 stow." The load, which ends the level's
+#          words wherever they are said, is "load 0.4 per core", or with the cores full "load
+#          3.63 per core, full since 22:19, so new work waits" (the time in Daniel's zone, left out
+#          with none), or "load unreadable". The line ends with the tasks team-capacity plan says
+#          must stow, in task number order, or "nothing needs to stow" ("what must stow is unknown"
 #          when the plan fails, its reason on stderr). A limit it could not set is said on
 #          stderr; the record stands (exit 0).
 # auto     Records automatic mode at the level auto picks from the newest reading (one taken
@@ -182,7 +188,11 @@ gather() {
   read_record
   TEAM_HOME=$TEAM_HOME "$BIN/team-capacity" "${status_args[@]}" >"$work/capacity.json" || exit 1
   cpus=$(machine_cpus) || die "$cpus"
-  { cat "$READINGS" 2>/dev/null || true; } | jq -Rn -L "$TEAM_LIB" --slurpfile record "$work/record.json" \
+  # The state's times, its says' and status's, are Daniel's zone (capacity.jq's capacity_clock
+  # reads the jq process's TZ).
+  daniel_zone >/dev/null
+  { cat "$READINGS" 2>/dev/null || true; } | TZ=$DANIEL_ZONE DANIEL_ZONE_FALLBACK=${DANIEL_ZONE_FALLBACK:-} \
+    jq -Rn -L "$TEAM_LIB" --slurpfile record "$work/record.json" \
     --slurpfile capacity "$work/capacity.json" --argjson cpus "$cpus" '
     include "capacity"; include "stack";
     level_state($record[0] | level_current; $capacity[0]; [inputs] | stored_readings | .readings; $cpus)' \
@@ -423,7 +433,6 @@ case $command in
     if ((json)); then
       cat "$work/state.json"
     else
-      daniel_zone >/dev/null
       TZ=$DANIEL_ZONE DANIEL_ZONE_FALLBACK=${DANIEL_ZONE_FALLBACK:-} jq -r -L "$TEAM_LIB" 'include "capacity"; include "stack"; level_status_text' "$work/state.json"
     fi
     ;;

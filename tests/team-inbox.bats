@@ -537,7 +537,7 @@ posted https://discord.com/channels/$INBOX_GUILD/$COORDINATOR/156100000000000100
   assert_equal "$(discord_calls POST . | jq -c '.body | del(.content, .nonce, .enforce_nonce)')" '{"allowed_mentions":{"parse":[]},"flags":4}'
   # The post is waiting.md's lines, the resources line, then the foot.
   assert_equal "$(posted_shown | sed '$d')" "$(waiting_shown)
-Resources: manual, full (90%): no reading of the machine's load yet, so no budget"
+Resources: manual, full (90%): no reading of the machine's load yet, so no budget; load 0.5 per core"
   post_foot "$(posted_shown | tail -n 1)" waits
   # inbox-posted logs the post: its place, its message and the items it showed, as listed.
   assert_equal "$(last_posted | jq -c '[.task, .place, .messages]')" '["team","coordinator",[{"door":"discord","id":"1561000000000001001"}]]'
@@ -568,7 +568,7 @@ posted message 1561000000000001001 in #coordinator"
   assert_equal "$stderr" ""
   assert_equal "$(posted_shown | sed '$d')" "**Waiting on you**
 Nothing waits on you.
-Resources: manual, full (90%): no reading of the machine's load yet, so no budget"
+Resources: manual, full (90%): no reading of the machine's load yet, so no budget; load 0.5 per core"
   post_foot "$(posted_shown | tail -n 1)"
   assert_equal "$(posted_numbers)" '[]'
 
@@ -716,7 +716,7 @@ posted https://discord.com/channels/$INBOX_GUILD/$COORDINATOR/156100000000000100
   done
   # Joined, they are the whole post: every line whole, the list's, the resources line, the foot.
   assert_equal "$(posted_shown | sed '$d')" "$(waiting_shown)
-Resources: manual, full (90%): no reading of the machine's load yet, so no budget"
+Resources: manual, full (90%): no reading of the machine's load yet, so no budget; load 0.5 per core"
   assert_equal "$(posted_shown | grep -c '^- \*\*[0-9]*\*\* T3 q')" 30
   post_foot "$(posted_shown | tail -n 1)" waits
 }
@@ -1060,9 +1060,27 @@ $RANKED"
   assert_equal "$stderr" ""
   assert_equal "$(posted_shown | tail -n 4 | head -n 3)" "- **5** T9 Nine: interview under way <#9999> - unblocks 1 (1 task)
 $RANKED
-Resources: manual, minor (30%): 9.6 GiB and 3.6 cores for the team; 0.0 GiB reserved; T5, T6 and T12 stowed, waiting to resume"
+Resources: manual, minor (30%): 9.6 GiB and 3.6 cores for the team; 0.0 GiB reserved; load 0.5 per core; T5, T6 and T12 stowed, waiting to resume"
   # waiting.md holds no resources line.
   assert_equal "$(waiting_shown | tail -n 1)" "$RANKED"
+}
+
+@test "with the cores full the post's resources line says since when, in Daniel's zone, and that new work waits" {
+  discord_stub
+  # Manual minor on a 32 GiB machine with 12 GiB left to the team: 9.6 GiB and 3.6 cores.
+  capacity_room $((12 * 1073741824)) minor
+  # The load file and the reading: 24 on 12 cores, 2 per core, over the figure of 1.5.
+  echo '0 24.00 0 1/200 4242' >"$TEAM_LOADAVG"
+  local file=$HOME/.local/state/agent-team/capacity/readings.jsonl at
+  jq -c '.load = {five: 24, cpus: 12}' "$file" >"$file.new"
+  mv "$file.new" "$file"
+  at=$(jq -r .at "$file")
+  printf '{"zone": "Pacific/Kiritimati"}\n' >"$TEAM_HOME/zone.json"
+  run_bin -0 --separate-stderr team inbox --post
+  assert_equal "$stderr" ""
+  assert_equal "$(posted_shown | sed '$d')" "**Waiting on you**
+Nothing waits on you.
+Resources: manual, minor (30%): 9.6 GiB and 3.6 cores for the team; 0.0 GiB reserved; load 2 per core, full since $(TZ=Pacific/Kiritimati date -d "$at" +%H:%M), so new work waits"
 }
 
 @test "when team-level fails the post's resources line is left out, and stderr says why; a plain run asks it nothing" {
@@ -1098,7 +1116,7 @@ fake_timers() {
   # With no record and no reading, the team is at manual full with no budget yet.
   assert_equal "$(posted_shown | sed '$d')" "**Waiting on you**
 Nothing waits on you.
-Resources: manual, full (90%): no reading of the machine's load yet, so no budget
+Resources: manual, full (90%): no reading of the machine's load yet, so no budget; load 0.5 per core
 **Health**: unknown - no health record yet; the heartbeat writes one each run"
   assert_equal "$(waiting_shown)" "**Waiting on you**
 Nothing waits on you."

@@ -348,7 +348,7 @@ reloaded the user manager"
   cmp <(printf '%s' "$DROP_IN_NO_LOGIN") "$UNITS/no-mistakes-daemon-60757c3c.service.d/agent-team.conf"
   level_applied manual full 1080
   run_bin -0 team-capacity check
-  assert_equal "$output" "PASS manual, full (90%): no reading of the machine's load yet, so no budget; systemd backend: agent-team.slice holds the team, 0 live team sessions in it; the gate's daemon stays on the machine's own GitHub login: ~/.config/agent-team/gh-worker/hosts.yml is mode 644, not 600"
+  assert_equal "$output" "PASS manual, full (90%): no reading of the machine's load yet, so no budget; load 0.5 per core; systemd backend: agent-team.slice holds the team, 0 live team sessions in it; the gate's daemon stays on the machine's own GitHub login: ~/.config/agent-team/gh-worker/hosts.yml is mode 644, not 600"
   run_bin -0 team-capacity check --json
   assert_equal "$(jq -r .verdict <<<"$output")" PASS
 
@@ -613,13 +613,13 @@ agent-team-T9-b1b2c3d4.scope agent-team-T9.slice 200 199 201 203"
   run_bin -0 team-capacity install
   level_applied manual full 1080
   run_bin -0 team-capacity check --json
-  assert_equal "$(jq -c '[.os, .backend, .verdict, .reason]' <<<"$output")" '["linux","systemd","PASS","manual, full (90%): no reading of the machine'"'"'s load yet, so no budget; systemd backend: agent-team.slice holds the team, 0 live team sessions in it"]'
+  assert_equal "$(jq -c '[.os, .backend, .verdict, .reason]' <<<"$output")" '["linux","systemd","PASS","manual, full (90%): no reading of the machine'"'"'s load yet, so no budget; load 0.5 per core; systemd backend: agent-team.slice holds the team, 0 live team sessions in it"]'
   run_bin -0 team-capacity check
-  assert_equal "$output" "PASS manual, full (90%): no reading of the machine's load yet, so no budget; systemd backend: agent-team.slice holds the team, 0 live team sessions in it"
+  assert_equal "$output" "PASS manual, full (90%): no reading of the machine's load yet, so no budget; load 0.5 per core; systemd backend: agent-team.slice holds the team, 0 live team sessions in it"
   # A warning and a failure keep their reasons, and name the backend too.
   rm "$UNITS/agent-team.slice"
   run_bin -0 team-capacity check --json
-  assert_equal "$(jq -c '[.backend, .verdict, .reason]' <<<"$output")" '["systemd","WARN","manual, full (90%): no reading of the machine'"'"'s load yet, so no budget; agent-team.slice is not installed"]'
+  assert_equal "$(jq -c '[.backend, .verdict, .reason]' <<<"$output")" '["systemd","WARN","manual, full (90%): no reading of the machine'"'"'s load yet, so no budget; load 0.5 per core; agent-team.slice is not installed"]'
   mkdir -p "$HOME/.config/agent-team"
   echo '{"full_share": 2}' >"$HOME/.config/agent-team/capacity.json"
   run_bin -0 team-capacity check --json
@@ -637,13 +637,13 @@ agent-team-T9-b1b2c3d4.scope agent-team-T9.slice 200 199 201 203"
   assert_equal "$output" ""
   assert_equal "$stderr" "team-capacity: no cgroups on macOS: no session is placed"
   run_bin -0 team-capacity check --json
-  assert_equal "$(jq -c . <<<"$output")" '{"os":"macos","backend":"macos","verdict":"PASS","reason":"manual, full (90%): no reading of the machine'"'"'s load yet, so no budget; macOS backend, admission and stow only: no cgroups, so no hard CPU or memory limit holds the team'"'"'s sessions, heavy runs or gate; the team'"'"'s containers'"'"' CPU is held with docker update, and their memory within Docker Desktop'"'"'s VM","fix":"","problems":[]}'
+  assert_equal "$(jq -c . <<<"$output")" '{"os":"macos","backend":"macos","verdict":"PASS","reason":"manual, full (90%): no reading of the machine'"'"'s load yet, so no budget; load 0.5 per core; macOS backend, admission and stow only: no cgroups, so no hard CPU or memory limit holds the team'"'"'s sessions, heavy runs or gate; the team'"'"'s containers'"'"' CPU is held with docker update, and their memory within Docker Desktop'"'"'s VM","fix":"","problems":[]}'
   assert_equal "$(stub_calls systemctl)$(stub_calls busctl)$(stub_calls claude)" ""
   [[ ! -e $UNITS/agent-team.slice ]]
   # A warning and a failure keep the any-OS reasons, and name the backend too.
   mkdir -p "$HOME/.local/state/agent-team/slots"
   run_bin -0 team-capacity check --json
-  assert_equal "$(jq -c '[.backend, .verdict, .reason]' <<<"$output")" '["macos","WARN","manual, full (90%): no reading of the machine'"'"'s load yet, so no budget; ~/.local/state/agent-team/slots is no longer read: levels replaced the task slots"]'
+  assert_equal "$(jq -c '[.backend, .verdict, .reason]' <<<"$output")" '["macos","WARN","manual, full (90%): no reading of the machine'"'"'s load yet, so no budget; load 0.5 per core; ~/.local/state/agent-team/slots is no longer read: levels replaced the task slots"]'
   mkdir -p "$HOME/.config/agent-team"
   echo '{"full_share": 2}' >"$HOME/.config/agent-team/capacity.json"
   run_bin -0 team-capacity check --json
@@ -1919,7 +1919,7 @@ EOF
   level_applied manual full 1080
   run_bin -0 team-capacity check
   run_bin -1 team-capacity check --holding
-  assert_equal "$output" "WARN manual, full (90%): no reading of the machine's load yet, so no budget; no reading of the machine's load in the last 15 minutes, though this machine holds the lease, whose heartbeat takes one every 5; fix: the capacity step's lines in ~/.local/state/agent-team/heartbeat.log say why it takes none"
+  assert_equal "$output" "WARN manual, full (90%): no reading of the machine's load yet, so no budget; load 0.5 per core; no reading of the machine's load in the last 15 minutes, though this machine holds the lease, whose heartbeat takes one every 5; fix: the capacity step's lines in ~/.local/state/agent-team/heartbeat.log say why it takes none"
   run_bin -1 team-capacity check --holding --heartbeat disabled
   assert_contains "$output" "; fix: team-timers enable"
   run_bin -0 team-capacity sample

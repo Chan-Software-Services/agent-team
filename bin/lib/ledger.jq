@@ -2832,7 +2832,8 @@ def awaiting_resume: [to_entries[] | select((.value | is_open) and (.value | sto
 # The resources line the snapshot ends its items with, as team inbox --post does, from
 # team-level status --json's object $level (its says) and the tasks stowed, waiting to resume
 # ($stowed, awaiting_resume's): "Resources: manual, minor (30%): 9.2 GiB and 3.6 cores for the
-# team; 6.1 GiB reserved; T171 and T174 stowed, waiting to resume"; null when $level is {error}.
+# team; 6.1 GiB reserved; load 0.4 per core; T171 and T174 stowed, waiting to resume"; null when
+# $level is {error}.
 def resources_line($level; $stowed):
   if $level.error != null or $level.says == null then null
   else "Resources: \($level.says)"

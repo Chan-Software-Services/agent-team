@@ -14,14 +14,15 @@
 # waits to arm unless running: team-next T<n> --ci (<url> at <short>, since <ts>)", none when there
 # is none. The resources line follows, as the list
 # team inbox --post posts says it: "Resources: manual, minor (30%): 9.2 GiB and 3.6
-# cores for the team; 6.1 GiB reserved; T171 stowed, waiting to resume", from team-level status
-# --stored --json (it takes no reading), naming each open task whose latest stowed (for the level
-# or a handoff) names roles to relaunch and that no launch has followed. After it, one line per
-# withdrawal of the default merge word that stands (it is still the latest merge-default-withdrawn
-# or merge-default-restored, of any task, covering some PR; default_withdrawals in
-# bin/lib/ledger.jq), in ledger order: "Default merge word withdrawn for <the task, project
-# <name> or every project> since <ts> (Discord message <id>, <the task it was logged under>)", and
-# none while no withdrawal stands. The Production line follows them, team uptime --json's line
+# cores for the team; 6.1 GiB reserved; load 0.4 per core; T171 stowed, waiting to resume", from
+# team-level status --stored --json (it takes no reading), naming each open task whose latest stowed
+# (for the level or a handoff) names roles to relaunch and that no launch has followed. After it,
+# one line per withdrawal of the default merge word that stands (it is still the latest
+# merge-default-withdrawn or merge-default-restored, of any task, covering some PR;
+# default_withdrawals in bin/lib/ledger.jq), in ledger order: "Default merge word withdrawn
+# for <the task, project <name> or every project> since <ts> (Discord message <id>, <the task it was
+# logged under>)", and none while no withdrawal stands. The Production line follows them, team
+# uptime --json's line
 # (teamd's last counts; it makes no request): "Production: all 2 checks up, last checked 14:05",
 # or each check not up, such as "Production: conventioner api down since 13:40: HTTP 503; 1 more
 # up, last checked 14:05", "Production unreadable: <error>" when team uptime fails, and no line
