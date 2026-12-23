@@ -9,6 +9,15 @@
 #                     returns 1
 #   memory_now        prints the machine's memory now, "<total> <available>" in bytes, exit 1
 #                     with the reason on stderr where it cannot be read
+#   memory_pressure   prints the machine's memory pressure, "<normal|warn|critical> <figure>",
+#                     the figure the relief compares. On macOS it is the kernel's level, sysctl
+#                     kern.memorystatus_vm_pressure_level (1 normal, 2 warn, 4 critical), and
+#                     the figure is that level. On Linux it is pressure stall information,
+#                     /proc/pressure/memory and agent-team.slice's memory.pressure, both under
+#                     TEAM_CGROUP_ROOT (which stands for / and is empty outside the tests):
+#                     critical at a full line's avg10 of PRESSURE_FULL_CRITICAL, else warn at a
+#                     some line's of PRESSURE_SOME_WARN, the figure the higher full avg10. A
+#                     signal that cannot be read, or says anything else, is "normal 0".
 #   reading_context   sets CODE (the code checkout, or the primary checkout of the one it is a
 #                     linked worktree of), projects and registry (read_registry's, exit 1 when it
 #                     fails), worktrees (every registered project's linked worktrees, a JSON array
@@ -30,7 +39,8 @@
 # (/proc/<pid>/smaps_rollup's Pss), so pages the team's processes share count once, else its
 # resident set size, as ps says it; macOS has no PSS. Its swap is its proportional swap
 # (smaps_rollup's SwapPss, read by the same grep), 0 where the line is absent and on macOS.
-# Test seams: TEAM_MEMINFO, TEAM_READING_PROCS (its lines may carry a sixth column, the process's
+# Test seams: TEAM_PRESSURE (a file whose one word stands for the pressure signal on either
+# system, the figure after it, with none the word's level on macOS), TEAM_MEMINFO, TEAM_READING_PROCS (its lines may carry a sixth column, the process's
 # cgroup v2 path, and a seventh, its swap in KiB, a missing one 0), TEAM_READING_PSS (on Linux
 # with no TEAM_READING_PROCS, a file read in place of /proc's PSS and SwapPss, one
 # "<pid><TAB><KiB>[<TAB><swap KiB>]" per line), TEAM_READING_CPUS and TEAM_READING_DOCKER_SECONDS,
@@ -39,6 +49,11 @@
 
 READING_HELD='include "ledger"; include "upcast"; include "capacity"; include "stack"; ledger_events as $events | ($events | by_task) as $tasks
   | held_worktrees($tasks; [open_worktrees($events | open_task_events | .[]; $home)]; $worktrees)'
+
+# The pressure stall figures, avg10 percentages, at which the machine's memory is under
+# pressure: warn on a some line's, critical on a full line's.
+PRESSURE_SOME_WARN=10
+PRESSURE_FULL_CRITICAL=10
 
 # The registry, read once, as the header's read_registry says.
 read_registry() {
@@ -181,6 +196,41 @@ memory_now() {
     END { if (bad || size == "" || kinds != 4) exit 1; printf "%.0f\n", pages * size }' "$work/vm_stat") ||
     die "vm_stat printed no page size and free, inactive, speculative and purgeable pages"
   echo "$total $available"
+}
+
+# The machine's memory pressure, as the header's memory_pressure says.
+memory_pressure() {
+  local word='' figure='' level root slice
+  if [[ -n ${TEAM_PRESSURE:-} ]]; then
+    read -r word figure _ 2>/dev/null <"$TEAM_PRESSURE" || true
+    case $word in
+      normal) echo "normal ${figure:-1}" ;;
+      warn) echo "warn ${figure:-2}" ;;
+      critical) echo "critical ${figure:-4}" ;;
+      *) echo "normal 0" ;;
+    esac
+  elif [[ $(uname -s) == Darwin ]]; then
+    level=$(sysctl -n kern.memorystatus_vm_pressure_level 2>/dev/null) || level=''
+    case $level in
+      1) echo "normal 1" ;;
+      2) echo "warn 2" ;;
+      4) echo "critical 4" ;;
+      *) echo "normal 0" ;;
+    esac
+  else
+    root=${TEAM_CGROUP_ROOT:-}
+    slice=$root/sys/fs/cgroup/user.slice/user-$UID.slice/user@$UID.service/agent.slice/agent-team.slice
+    # cat goes on past a file it cannot read.
+    awk -v warn="$PRESSURE_SOME_WARN" -v critical="$PRESSURE_FULL_CRITICAL" '
+      $2 !~ /^avg10=[0-9]+(\.[0-9]+)?$/ { next }
+      { value = substr($2, 7) }
+      $1 == "some" && value + 0 >= warn { slow = 1 }
+      $1 == "full" && (figure == "" || value + 0 > figure + 0) { figure = value }
+      END {
+        word = figure + 0 >= critical ? "critical" : slow ? "warn" : "normal"
+        print word, (figure == "" ? 0 : figure)
+      }' < <(cat "$root/proc/pressure/memory" "$slice/memory.pressure" 2>/dev/null)
+  fi
 }
 
 # Take one reading of the machine's load into <dir>, its line printed by <build>, as the header

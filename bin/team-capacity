@@ -14,6 +14,7 @@
 #                            [--freed <session id>]... [--dry-run]
 #        team-capacity admit --entry <id>
 #        team-capacity release <admission id>
+#        team-capacity relieve
 #        team-capacity plan [--json] [--sessions <file>]
 #        team-capacity jobs [--verbose]
 #
@@ -321,6 +322,12 @@
 #          of that id ("the run table holds no live entry <id>", "the entry <id> is queued, so it is
 #          not waiting for memory"). An entry already admitted is answered 0 with no pass
 #          ("admitted <kind>: it was admitted already").
+#          After the level and reading rules and before the walk, the machine's memory pressure
+#          (memory_pressure, bin/lib/reading.sh) gates the pass: under critical nobody is
+#          admitted; under warn nobody while an admitted entry is live, and with none live the walk
+#          ends at the first entry that fits, which is admitted when it can be and held when it is
+#          an exclusive one that is not the asker, every entry behind it left with the "waits
+#          behind" text.
 #          A pass admits every waiting entry that fits, the asker included: it removes dead entries,
 #          then walks the waiting ones, never a queued one, oldest first by asked, then id, a null
 #          asked read as now, so last and 0 seconds waited (since counts for nothing here). A
@@ -351,11 +358,31 @@
 #            <level> (<percent>) left", and where an exclusive waiter is held, "<held> held for <n>
 #            live run(s), <size> set aside for <label> (<its kind>), which is next";
 #            "no room for <kind> yet: heavy runs go one at a time, and <label> is running or next";
+#            "no room for <kind>: the machine is under critical memory pressure, so no run starts;
+#            room comes when it eases";
+#            "no room for <kind>: the machine is under memory pressure (warn), so runs go one at a
+#            time, and <label> is running";
 #            "no room for <kind> yet: it waits behind <label> (<its kind>), which has waited <n> min
 #            for <its estimate>";
 #            "<kind> fits, and is admitted at its own asking", for an exclusive waiter held;
 #          and at level none "no room for <kind>: the team is at level none: nothing starts; room
 #          comes when Daniel raises the level" ("when the level rises" in auto mode).
+# relieve  Names the one live run to stop under critical memory pressure, for that run's own
+#          team-heavy to end: it signals nothing. Under capacity.lock, while capacity/runs/relief is
+#          under 10 seconds old it prints that file's id and why, "<id> <why>" (nothing for a null
+#          id), and names nobody new. With the pressure not critical, or no admitted entry, it
+#          prints nothing, writes nothing and exits 0. Else it names the admitted entry whose peak
+#          is furthest above its estimate, or with none above, the one admitted last, writes relief
+#          as {at, id, why, pressure}, appends "<UTC time> <id> <kind> <task or -> <why>" to
+#          capacity/runs/relief.log, kept to its last 200 lines, and prints "<id> <why>". The why
+#          is "the machine is under critical memory pressure and this run is <x> GiB over its
+#          estimate of <y> GiB", or "... and it was the last admitted".
+#          When the figure is below that of a relief under 30 seconds old, the pressure is taken as
+#          falling: it names nobody and writes relief with a null id and why and the new figure (a
+#          heuristic: a figure can fall while the pressure stays). An older relief's figure counts
+#          for nothing. It reads the run table, relief and the pressure alone: no settings file,
+#          reading or level. Each admitted run's sampler calls it (bin/team-heavy), so one run is
+#          stopped per 10 seconds.
 # release  Ends the admission <admission id> (admit's first line) at once: under the exclusive
 #          flock on capacity.lock (a lock still held after 2 minutes is exit 75, naming it), it
 #          removes the entry with that id from admitted.json, printing "released admission <id>:
@@ -455,7 +482,9 @@
 # line with an optional third column, its proportional swap in KiB (a missing column is 0), a
 # process it does not list counting by its resident memory;
 # TEAM_READING_CPUS the CPU count in place of nproc's; and TEAM_READING_DOCKER_SECONDS the 30
-# seconds team-stack ls is given.
+# seconds team-stack ls is given. TEAM_PRESSURE names a file whose one word, normal, warn or
+# critical, stands for the machine's memory pressure signal on either system, with the figure
+# after it when the file gives one (memory_pressure, bin/lib/reading.sh).
 # An assistant session is refused install and place, the coordinator's acts (assistant_refusal in
 # bin/lib/team.sh, beside command-guard's assistant-acts row); its other subcommands and --help
 # still answer.
@@ -472,7 +501,7 @@ source "$TEAM_LIB/quota.sh"
 # shellcheck source=bin/lib/runs.sh
 source "$TEAM_LIB/runs.sh"
 
-USAGE="usage: team-capacity install | place [--quiet] [<session id>...] | check [--json] [--holding] [--heartbeat enabled|disabled] | sample | status [--json] [--stored] | costs [--json] | admit --kind <kind> [--task T<n>] [--name <stack name>] [--seed-bytes <n>] [--freed <session id>]... [--dry-run] | admit --entry <id> | release <admission id> | plan [--json] [--sessions <file>] | jobs [--verbose]"
+USAGE="usage: team-capacity install | place [--quiet] [<session id>...] | check [--json] [--holding] [--heartbeat enabled|disabled] | sample | status [--json] [--stored] | costs [--json] | admit --kind <kind> [--task T<n>] [--name <stack name>] [--seed-bytes <n>] [--freed <session id>]... [--dry-run] | admit --entry <id> | release <admission id> | relieve | plan [--json] [--sessions <file>] | jobs [--verbose]"
 [[ $# -ge 1 ]] || usage_error "$USAGE"
 command=$1
 shift
@@ -480,7 +509,7 @@ if [[ $command == @(install|place) ]] && why=$(assistant_refusal "runs no team-c
 json=0 verbose=0 ids=() quiet=0 holding=0 heartbeat=enabled stored=0 dry_run=false kind='' task='' name='' seed=null sessions_file='' freed=() entry_id=''
 release_id=''
 case $command in
-  install | sample) [[ $# -eq 0 ]] || usage_error "unexpected argument '$1'" ;;
+  install | sample | relieve) [[ $# -eq 0 ]] || usage_error "unexpected argument '$1'" ;;
   jobs)
     if [[ ${1:-} == --verbose ]]; then
       verbose=1
@@ -581,6 +610,10 @@ STATE=$HOME/.local/state/agent-team/capacity
 READINGS=$STATE/readings.jsonl
 ADMITTED=$STATE/admitted.json
 ADMIT_LOCK=$HOME/.local/state/agent-team/capacity.lock
+# relieve compares the pressure's figure with a relief's only while that one is this recent, so an
+# old episode's does not delay a new one's first relief; and relief.log keeps this many lines.
+RELIEF_COMPARE_SECONDS=30
+RELIEF_LOG_LINES=200
 # No later than any session list this process reads, for stopped_admissions, so a release can only
 # come late; plan --sessions sets it to its file's time.
 list_read_at=$EPOCHSECONDS
@@ -1470,7 +1503,7 @@ admit() {
 # answered from that alone, so waiters asking every few seconds cost no pass each. The pass itself
 # is capacity_pass's (bin/lib/capacity.jq); this writes what it decided.
 admit_entry() {
-  local read=false avail result says id bytes
+  local read=false avail pressure result says id bytes
   read_settings
   lock_for_admission
   read_runs || die "could not read the run table"
@@ -1486,10 +1519,12 @@ admit_entry() {
   if [[ ! -s $work/answer ]]; then
     need_level_and_admitted
     read -r _ avail < <(memory_now) || exit 1
+    read -r pressure _ < <(memory_pressure)
     [[ $stacks_seen != true ]] || read=true
     status_program "$read" '
-      capacity_pass({status: $status, costs: $costs.costs, runs: $runs[0], id: $id, avail: $avail, now: now})' \
-      -c --arg id "$entry_id" --argjson avail "$avail" >"$work/decided"
+      capacity_pass({status: $status, costs: $costs.costs, runs: $runs[0], id: $id, avail: $avail,
+                     pressure: $pressure, now: now})' \
+      -c --arg id "$entry_id" --argjson avail "$avail" --arg pressure "$pressure" >"$work/decided"
     while read -r id bytes; do
       # shellcheck disable=SC2016 # jq's variables
       runs_edit "$id" '.state = "admitted" | .estimate_bytes = $bytes | .admitted = $now' \
@@ -1538,6 +1573,36 @@ release() {
   jq -c --arg id "$release_id" 'map(select(type != "object" or .id != $id))' "$ADMITTED" >"$ADMITTED.$$"
   mv -f "$ADMITTED.$$" "$ADMITTED"
   jq -r '"released admission \(.id): \(.kind)" + (if (.task | type) == "string" then " of \(.task)" else "" end)' <<<"$entry"
+}
+
+# Name the run to stop under critical memory pressure, as the header's relieve says.
+relieve() {
+  local pressure figure recent relief
+  mkdir -p "$RUNS_DIR"
+  exec {ADMIT_FD}>>"$ADMIT_LOCK"
+  take_admit_lock "$ADMIT_FD"
+  holding_admit_lock=1
+  recent=$(relief_within "$RELIEF_SECONDS")
+  if [[ -n $recent ]]; then
+    jq -r 'select(.id != null) | "\(.id) \(.why)"' <<<"$recent"
+    return
+  fi
+  read -r pressure figure < <(memory_pressure)
+  [[ $pressure == critical ]] || return 0
+  read_runs || die "could not read the run table"
+  recent=$(relief_within "$RELIEF_COMPARE_SECONDS")
+  relief=$(jq -c -L "$TEAM_LIB" --argjson prior "${recent:-null}" --argjson figure "$figure" --arg at "$(runs_now)" '
+    include "capacity"; {at: $at} + (relief($prior; $figure) // empty)' "$work/runs.json") ||
+    die "could not read the run table"
+  [[ -n $relief ]] || return 0
+  jq -c '{at, id, why, pressure}' <<<"$relief" >"$RUNS_DIR/relief.$$"
+  mv -f "$RUNS_DIR/relief.$$" "$RUNS_DIR/relief"
+  jq -e '.id != null' <<<"$relief" >/dev/null || return 0
+  { tail -n "$((RELIEF_LOG_LINES - 1))" "$RUNS_DIR/relief.log" 2>/dev/null || true
+    jq -r '"\(.at) \(.id) \(.kind) \(.task // "-") \(.why)"' <<<"$relief"
+  } >"$RUNS_DIR/relief.log.$$"
+  mv -f "$RUNS_DIR/relief.log.$$" "$RUNS_DIR/relief.log"
+  jq -r '"\(.id) \(.why)"' <<<"$relief"
 }
 
 # The stow and resume plans, as the header's plan says.
@@ -1606,7 +1671,7 @@ case $command in
   place) place ;;
   release) release ;;
   sample) sample ;;
-  status | costs | admit | check | plan | jobs)
+  status | costs | admit | check | plan | jobs | relieve)
     work=$(team_mktemp -d)
     if [[ $command == jobs ]]; then jobs_count; else "$command"; fi
     ;;

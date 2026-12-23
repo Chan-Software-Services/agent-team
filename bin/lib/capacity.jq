@@ -630,6 +630,9 @@ def waiter_starved_after: 120;
 # A pass younger than this many seconds answers a run that is not exclusive.
 def pass_fresh_for: 5;
 
+# How many runs may be live at once while the machine's memory is under pressure (warn).
+def runs_under_warn: 1;
+
 # Whether an admission (an entry of capacity/admitted.json, {id, at, kind, task, name, bytes}, id
 # absent on one made before admissions had ids) still reserves at the time <now> (seconds): one of
 # the last 10 minutes.
@@ -916,9 +919,29 @@ def pass_answer($pass; $id; $now):
      or ($pass.reasons | has($id) | not) then null
   else {result: (if $pass.level_none then "none" else "wait" end), says: $pass.reasons[$id]} end;
 
+# The relief of a moment of critical memory pressure, from the run table's entries: {id, kind,
+# task, why, pressure}, the run to stop, or null with no admitted entry. <prior> is the last relief
+# still recent enough to compare with, or null: with <figure> below its pressure nobody is named
+# (id and why null). That a falling figure names nobody is a heuristic: it takes the stall to have
+# ended.
+def relief($prior; $figure):
+  [.[] | select(.state == "admitted")] as $live
+  | if $live == [] then null
+    elif $prior != null and $figure < $prior.pressure then {id: null, why: null, pressure: $figure}
+    else
+      ([$live[] | select(.estimate_bytes != null and .peak > .estimate_bytes)]
+       | max_by(.peak - .estimate_bytes)) as $over
+      | ($over // ($live | sort_by(.admitted, .since, .id) | last))
+      | {id, kind, task, pressure: $figure,
+         why: ("the machine is under critical memory pressure and "
+               + if $over == null then "it was the last admitted"
+                 else "this run is \(.peak - .estimate_bytes | gib) over its estimate of \(.estimate_bytes | gib)" end)}
+    end;
+
 # One pass over the run table, from $in: {status (team-capacity status --json's object, made with
 # the runs below), costs (capacity_costs' array), runs (the run table's entries, live ones only),
-# id (the asker, a waiting entry), avail (the machine's available memory now, bytes), now}. It
+# id (the asker, a waiting entry), avail (the machine's available memory now, bytes), pressure
+# (the machine's memory pressure now: "normal", "warn" or "critical"), now}. It
 # gives {result, says, admitted, pass}: result "admitted", "wait" or "none" (the level) for the
 # asker, or "unjudged" with no reading to take a share of; says the asker's line; admitted
 # [{id, estimate_bytes}], every entry this pass admits; and pass the pass file's object, or null.
@@ -927,15 +950,22 @@ def capacity_pass($in):
   | $in.id as $id
   | [$in.runs[] | select(.state == "waiting")] as $waiting
   | ($in.now | floor | todate) as $at
+  | [$in.runs[] | select(.state == "admitted") | .label] as $admitted_runs
+  | ($in.pressure == "warn") as $warn
   | def done($result; $says; $admitted; $reasons):
       {result: $result, says: $says, admitted: $admitted,
        pass: {at: $at, level_none: ($result == "none"), reasons: $reasons}};
     ([$waiting[] | select(.id == $id) | .kind][0]) as $asked
-  | if $room.level == "none" then
-      def says: "no room for \(.): the team is at level none: nothing starts; room comes when \(if $room.mode == "auto" then "the level rises" else "Daniel raises the level" end)";
-      done("none"; ($asked | says); []; ($waiting | map({(.id): (.kind | says)}) | add // {}))
+  # Every waiting entry refused alike, each in says of its kind.
+  | def refused($result; says): done($result; ($asked | says); []; ($waiting | map({(.id): (.kind | says)}) | add // {}));
+    if $room.level == "none" then
+      refused("none"; "no room for \(.): the team is at level none: nothing starts; room comes when \(if $room.mode == "auto" then "the level rises" else "Daniel raises the level" end)")
     elif $r == null or $room.share == null then
       {result: "unjudged", says: "no reading of the machine's load, so no share to admit \($asked) by: team-capacity sample says why it takes none", admitted: [], pass: null}
+    elif $in.pressure == "critical" then
+      refused("wait"; "no room for \(.): the machine is under critical memory pressure, so no run starts; room comes when it eases")
+    elif $warn and ($admitted_runs | length) >= runs_under_warn then
+      refused("wait"; "no room for \(.): the machine is under memory pressure (warn), so runs go one at a time, and \($admitted_runs[0]) is running")
     else
       # What the team reserves, the items status --json lists: what is promised to what is not a
       # run, and what each live run holds, never below its use.
@@ -951,7 +981,7 @@ def capacity_pass($in):
       # what they hold in all. aside is the held exclusive waiter, part of both and not yet live.
       | reduce ($waiting | sort_by([.asked == null, .asked, .id])[]) as $w
           ({holds: $holds, growth: $growth, runs: ($live | length), aside: null, admitted: [], reasons: {},
-            exclusive: ([$in.runs[] | select(.state == "admitted" and .exclusive) | .label][0]), behind: null};
+            exclusive: ([$in.runs[] | select(.state == "admitted" and .exclusive) | .label][0]), behind: null, fitting: 0};
            ($w.id == $id or ($w.exclusive | not)) as $takes
            | (if $w.asked == null then 0 else $in.now - ($w.asked | fromdateiso8601) end) as $waited
            | ($w | waiter_estimate($in.costs; $s)) as $e
@@ -964,6 +994,11 @@ def capacity_pass($in):
                .reasons[$w.id] = "no room for \($w.kind) yet: heavy runs go one at a time, and \(.exclusive) is running or next"
              elif $e <= $fits then
                (if $w.exclusive then .exclusive = $w.label else . end)
+               # Under warn the walk ends here once no further run may start, whether this one is
+               # admitted now or held for its own asking.
+               | .fitting += 1
+               | (if $warn and ($admitted_runs | length) + .fitting >= runs_under_warn
+                  then .behind = "\($w.label) (\($w.kind))" else . end)
                | .holds += $e | .growth += $e
                | if $takes then
                    .runs += 1 | .admitted += [{id: $w.id, estimate_bytes: $e,

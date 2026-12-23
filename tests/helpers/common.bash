@@ -335,6 +335,9 @@ sandbox() {
   # test reaches its Docker unless it stubs one (helpers/docker).
   export TEAM_READING_PROCS=$root/procs TEAM_READING_CPUS=12 TEAM_MEMINFO=$root/meminfo
   export DOCKER_HOST=unix://$root/no-docker.sock
+  # The memory pressure signal, a file not written: normal, whatever the machine's is. A test of the
+  # signal writes its word there, or unsets this and writes the files under TEAM_CGROUP_ROOT.
+  export TEAM_PRESSURE=$root/pressure
   : >"$TEAM_READING_PROCS"
   printf 'MemTotal:       %s kB\nMemFree:         1048576 kB\nMemAvailable:   %s kB\n' $((32 * 1024 * 1024)) \
     $((24 * 1024 * 1024)) >"$TEAM_MEMINFO"

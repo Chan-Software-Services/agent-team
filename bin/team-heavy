@@ -72,14 +72,24 @@
 #         CPUUsageNSec, read there too; elsewhere each sample is the resident memory of its
 #         process tree (its process group and every descendant of the command, one in a group of
 #         its own included, as under GNU timeout), and the CPU the time its processes took. A run
-#         that was stopped, or whose memory no look read, leaves no sample, said on stderr, and a
-#         sample that cannot be written is a line on stderr: neither changes the exit status.
+#         that was stopped (one stopped for memory pressure apart, below), or whose memory no
+#         look read, leaves no sample, said on stderr, and a sample that cannot be written is a
+#         line on stderr: neither changes the exit status.
 #         An INT, TERM or HUP to team-heavy (a Ctrl-C in its terminal, or stop) ends the
 #         command's whole tree, as stop says, and team-heavy then exits with the command's status;
 #         one that lands as the run is about to start its command starts none, and exits 143.
 #         A team-heavy that was killed leaves no command running: its sampler, in a process group
 #         of its own and holding the entry's lock, finds at its next sample that team-heavy is
 #         gone, stops the tree as stop does, and ends.
+#         Memory pressure, the machine's own signal (memory_pressure in bin/lib/reading.sh), holds
+#         runs at the pass, one at a time under warn and none under critical (team-capacity
+#         admit), and under critical stops one. Each run with an entry reads it at every sample
+#         and, under critical, when capacity/runs/relief is missing or 10 seconds old or more,
+#         asks team-capacity relieve to name a run, one per 10 seconds at most, each in
+#         capacity/runs/relief.log. A run that finds itself named stops itself, as stop would, and
+#         exits 75 with "team-heavy: stopped this run to free memory: <why>; run it again, and it
+#         waits for room", writing its cost line only when its peak is above its estimate. No
+#         process signals another run's.
 #         Under a run already, the command is part of that run, in its sample, its admission and
 #         its cost line, with none of its own and no entry. Under TEAM_HEAVY_HELD it runs at once,
 #         inside its parent's group and scope: a nested heavy command, tests/run as a local check in
@@ -89,8 +99,8 @@
 #         process group of its own.
 # test    Runs a command that shares the machine with other test runs. It takes no heavy-run lock:
 #         it makes its entry, waiting from the start, and once admitted runs the command as run
-#         does (its group and scope, its samples, the stops and the watch for a killed
-#         team-heavy), with TEAM_RUN_ENTRY set and never TEAM_HEAVY_HELD; its cost kind is
+#         does (its group and scope, its samples, the stops, the relief and the watch
+#         for a killed team-heavy), with TEAM_RUN_ENTRY set and never TEAM_HEAVY_HELD; its cost kind is
 #         test:<kind>. Under a run already (TEAM_RUN_ENTRY set) the command runs at once.
 #         It waits up to --wait minutes (default 30, or TEAM_TEST_WAIT_MINUTES, a number of 0 or
 #         more), reading its entry every second. When no pass over the run table has named it for
@@ -111,7 +121,7 @@
 #         or with no entry when none could be made.
 #         With no team home it runs the command at once, with no entry and nothing asked.
 #         A TERM ends it with exit 143, waiting (no command starts) or running, however its command
-#         ended.
+#         ended, but for the TERM it sends itself for memory pressure (75, see run).
 # status  "held by <the holder's line>" ("held by another run" before it wrote one) or "free",
 #         exit 0 either way; it waits for nothing, and the shared flock it takes for an instant
 #         to read the lock is no holder to a run (see run).
@@ -138,10 +148,12 @@
 #         Exit 0 either way, 1 when a run could not be stopped.
 #
 # Exit 0 done (run and test: the command's status), 1 the stop failed or a heavy run's asking for
-# memory did, 2 usage error, 75 try again later (the wait for the lock or for room ran out, or a
-# test run at level none), 143 a test run that got a TERM.
-# Test seam: TEAM_CGROUP_ROOT stands for / where a scope's cgroup is read (under
-# <root>/sys/fs/cgroup), as team-capacity's does.
+# memory did, 2 usage error, 75 try again later (the wait for the lock or for room ran out, a
+# test run at level none, or a run that stopped itself to free memory), 143 a test run that got a
+# TERM.
+# Test seams: TEAM_CGROUP_ROOT stands for / where a scope's cgroup is read (under
+# <root>/sys/fs/cgroup) and where the memory pressure is (there and <root>/proc), and
+# TEAM_PRESSURE names a file that stands for the pressure signal, both as team-capacity's do.
 set -euo pipefail
 # The lock is the machine's, not the team home's, and tests/run takes it on CI or a fresh clone.
 # shellcheck disable=SC2034 # read by bin/lib/team.sh
@@ -149,6 +161,8 @@ team_home_report=1
 source "$(dirname "${BASH_SOURCE[0]}")/lib/team.sh" "$@"
 # shellcheck source=lib/runs.sh
 source "$TEAM_LIB/runs.sh"
+# shellcheck source=lib/reading.sh
+source "$TEAM_LIB/reading.sh"
 
 USAGE="usage: team-heavy run [--wait <minutes>] [--label <text>] [--kind <kind>] [--seed-kind <kind>] -- <command> [<argument>...] | team-heavy test [--wait <minutes>] [--label <text>] [--kind <kind>] -- <command> [<argument>...] | team-heavy status | team-heavy stop [--task T<n>] | team-heavy runs [--json]"
 LOCK=$HOME/.local/state/agent-team/heavy.lock
@@ -339,9 +353,11 @@ scope_use() {
 # It is started under job control, so in a group of its own, which what kills team-heavy's group
 # leaves to stop the run: reparented at a sample, its team-heavy gone, it stops the tree and ends.
 # With no measure it only keeps that watch.
+# With an entry it also reads the memory pressure at each sample, and once the relief names this
+# run it writes why to relieved, beside <file>, and sends its team-heavy a TERM.
 # sample_peak <pgid> <file> [<measure> [<argument>...]]
 sample_peak() {
-  local pgid=$1 file=$2 peak=0 now nap='' ended='' me=$BASHPID parent
+  local pgid=$1 file=$2 peak=0 now nap='' ended='' named='' me=$BASHPID parent
   shift 2
   # Its sleep stays in its group.
   set +m
@@ -361,12 +377,42 @@ sample_peak() {
     if ((now > peak)); then peak=$now && echo "$peak" >"$file"; fi
     [[ -z $RUNS_ID ]] || runs_use "$RUNS_ID" "$now" "$peak"
     [[ -z $ended ]] || break
+    # Asked again whether it has ended: a TERM to this sampler waits for the look in flight, and
+    # its team-heavy is then past the command.
+    if [[ -n $RUNS_ID && -z $named ]] && relieved "${file%/*}" && [[ -z $ended ]]; then
+      named=1
+      kill -TERM $$
+    fi
     if ((peak > 0 || $# == 0)); then sleep "$SAMPLE_SECONDS" & else sleep 0.1 & fi
     nap=$!
     [[ -z $ended ]] || kill "$nap" 2>/dev/null || true
     wait "$nap" || true
     nap=''
   done
+}
+
+# Whether the relief names this run, with its why then written to <directory>/relieved and its
+# scope's CPU, which a stopped command leaves unread, to <directory>/scope. Only under critical
+# memory pressure, by the relief of the last RELIEF_SECONDS, which team-capacity is asked for when
+# there is none. The file is read with no lock, so that many samplers make one relief.
+# relieved <directory>
+relieved() {
+  local pressure relief why
+  read -r pressure _ < <(memory_pressure)
+  [[ $pressure == critical ]] || return 1
+  relief=$(relief_within "$RELIEF_SECONDS")
+  if [[ -z $relief ]]; then
+    (TEAM_HOME=$TEAM_HOME without_locks timeout -k 10 "$ASK_SECONDS" "$(dirname "${BASH_SOURCE[0]}")/team-capacity" relieve >/dev/null 2>&1) || true
+    relief=$(relief_within "$RELIEF_SECONDS")
+  fi
+  why=$(jq -er --arg id "$RUNS_ID" 'select(.id == $id) | .why' <<<"${relief:-null}") || return 1
+  echo "$why" >"$1/relieved"
+  [[ -z $unit ]] || systemctl --user show -p CPUUsageNSec "$unit" >"$1/scope" 2>/dev/null || true
+}
+
+# Say that the run stopped itself for memory pressure, with the why its sampler wrote to <file>.
+say_relieved() {
+  echo "${0##*/}: stopped this run to free memory: $(cat "$1"); run it again, and it waits for room" >&2
 }
 
 # Whether there is a team home, with none of which a run asks no admission and has no entry.
@@ -449,8 +495,13 @@ stop_tree() {
   kill_tree "$child"
 }
 
-# End a run that was stopped before it started its command.
+# End a run that was stopped before it started its command: with 75 when it stopped itself for
+# memory pressure, as the sampler of a scope that was then refused may have it do.
 end_unstarted() {
+  if [[ -s $tmp/relieved ]]; then
+    say_relieved "$tmp/relieved"
+    exit 75
+  fi
   echo "${0##*/}: the run was stopped before its command started, so it leaves no cost sample" >&2
   exit 143
 }
@@ -814,22 +865,34 @@ execute() {
   [[ -n $kind ]] || exit "$rc"
   # A test run that got a TERM ends with 143, however its command ended.
   [[ $kind != test:* ]] || ((!termed)) || rc=143
-  if ((stopping)); then
-    echo "${0##*/}: the run was stopped, so it leaves no cost sample" >&2
-  elif [[ -n $unit ]]; then
-    # The highest of the samples and the last, the scope's working set plus its swap as the command ended.
-    peak=$({ cat "$tmp/peak" 2>/dev/null; awk -F '\t' '$1 == "scope" && $2 ~ /^[0-9]+$/ && $3 ~ /^[0-9]+$/ { printf "%.0f\n", $2 + $3 }' "$tmp/scope" 2>/dev/null; } |
+  # What it measured: the highest of the samples, with a scope's last too, and the CPU.
+  peak='' cpu=0
+  if [[ -n $unit ]]; then
+    # The last is the scope's working set plus its swap as the command ended.
+    # A run stopped, or one whose scope's shell was killed, read no scope, which is not a failure.
+    peak=$({ cat "$tmp/peak" 2>/dev/null; awk -F '\t' '$1 == "scope" && $2 ~ /^[0-9]+$/ && $3 ~ /^[0-9]+$/ { printf "%.0f\n", $2 + $3 }' "$tmp/scope" 2>/dev/null || true; } |
       sort -n | tail -n 1)
     cpu=$(sed -n 's/^CPUUsageNSec=\([0-9][0-9]*\)$/\1/p' "$tmp/scope" 2>/dev/null || true)
-    if [[ -n $peak ]] && ((peak > 0)); then
-      write_cost "$kind" "$peak" "$(awk -v n="${cpu:-0}" 'BEGIN { printf "%.2f\n", n / 1e9 }')" $((EPOCHSECONDS - start))
-    else
-      echo "${0##*/}: the run's scope was never read, so it leaves no cost sample" >&2
-    fi
+    cpu=$(awk -v n="${cpu:-0}" 'BEGIN { printf "%.2f\n", n / 1e9 }')
   elif [[ -s $tmp/peak ]]; then
+    peak=$(cat "$tmp/peak")
     times >"$tmp/cpu1"
-    write_cost "$kind" "$(cat "$tmp/peak")" \
-      "$(awk -v a="$(cpu_of "$tmp/cpu0")" -v b="$(cpu_of "$tmp/cpu1")" 'BEGIN { printf "%.2f\n", b - a }')" $((EPOCHSECONDS - start))
+    cpu=$(awk -v a="$(cpu_of "$tmp/cpu0")" -v b="$(cpu_of "$tmp/cpu1")" 'BEGIN { printf "%.2f\n", b - a }')
+  fi
+  if ((termed)) && [[ -s $tmp/relieved ]]; then
+    say_relieved "$tmp/relieved"
+    rc=75
+    # Cut short, so its peak says something only when it is above what was estimated.
+    if [[ -n $peak ]] && jq -e --argjson peak "$peak" '.estimate_bytes != null and $peak > .estimate_bytes' \
+      "$RUNS_DIR/$RUNS_ID/entry.json" >/dev/null; then
+      write_cost "$kind" "$peak" "$cpu" $((EPOCHSECONDS - start))
+    fi
+  elif ((stopping)); then
+    echo "${0##*/}: the run was stopped, so it leaves no cost sample" >&2
+  elif [[ -n $peak ]] && ((peak > 0)); then
+    write_cost "$kind" "$peak" "$cpu" $((EPOCHSECONDS - start))
+  elif [[ -n $unit ]]; then
+    echo "${0##*/}: the run's scope was never read, so it leaves no cost sample" >&2
   else
     echo "${0##*/}: the run ended before its memory was sampled, so it leaves no cost sample" >&2
   fi

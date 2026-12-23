@@ -3606,3 +3606,236 @@ cpu_reading() {
   run_bin -2 team-capacity jobs --json
   assert_contains "$output" "unexpected argument '--json'"
 }
+
+# pressure <system>: what memory_pressure prints on a machine whose uname says <system>, which is
+# replaced once the library is sourced.
+pressure() {
+  env TEAM_HOME="$TEAM_HOME" bash -c 'source "$1/bin/lib/team.sh" && source "$TEAM_LIB/reading.sh" || exit
+    uname() { echo "$system"; }; system=$2; memory_pressure' _ "$REPO_ROOT" "$1"
+}
+
+# psi <file> <some avg10> <full avg10>: the pressure stall file, as the kernel writes one.
+psi() {
+  mkdir -p "${1%/*}"
+  printf 'some avg10=%s avg60=0.00 avg300=0.00 total=1\nfull avg10=%s avg60=0.00 avg300=0.00 total=1\n' "$2" "$3" >"$1"
+}
+
+@test "memory_pressure on Linux is the machine's and the team slice's pressure, the higher of the two" {
+  unset TEAM_PRESSURE
+  local machine=$TEAM_CGROUP_ROOT/proc/pressure/memory
+  local slice
+  slice=$TEAM_CGROUP_ROOT/sys/fs/cgroup$(user_cgroup agent-team.slice agent)/memory.pressure
+  local row some full slice_some slice_full want
+  for row in '0.00 0.00 0.00 0.00 normal 0.00' '9.99 0.00 0.00 0.00 normal 0.00' \
+    '10.00 0.00 0.00 0.00 warn 0.00' '50.00 9.99 0.00 0.00 warn 9.99' \
+    '50.00 10.00 0.00 0.00 critical 10.00' '0.00 0.00 20.00 12.50 critical 12.50' \
+    '30.00 20.00 0.00 5.00 critical 20.00' '0.00 0.00 11.00 2.00 warn 2.00'; do
+    read -r some full slice_some slice_full want <<<"$row"
+    psi "$machine" "$some" "$full"
+    psi "$slice" "$slice_some" "$slice_full"
+    run -0 pressure Linux
+    assert_equal "$row: $output" "$row: $want"
+  done
+  rm "$machine"
+  psi "$slice" 11.00 2.00
+  run -0 pressure Linux
+  assert_equal "$output" "warn 2.00"
+  # A signal that cannot be read, or prints something else, is normal.
+  rm "$slice"
+  run -0 pressure Linux
+  assert_equal "$output" "normal 0"
+  mkdir -p "$machine"
+  echo 'full of avg10=99' >"$slice"
+  run -0 pressure Linux
+  assert_equal "$output" "normal 0"
+}
+
+
+@test "memory_pressure on macOS is the kernel's level, and normal when it cannot be read" {
+  unset TEAM_PRESSURE
+  stub_command sysctl
+  stub_script sysctl <<'EOF'
+[[ $* == '-n kern.memorystatus_vm_pressure_level' ]] || { echo "sysctl stub: unplanned call: $*" >&2; exit 127; }
+cat "$STUB_FIXTURES/level"
+EOF
+  local row level want
+  for row in '1 normal 1' '2 warn 2' '4 critical 4' '3 normal 0' 'nonsense normal 0'; do
+    read -r level want <<<"$row"
+    echo "$level" >"$STUB_FIXTURES/level"
+    run -0 pressure Darwin
+    assert_equal "$row: $output" "$row: $want"
+  done
+  rm "$STUB_FIXTURES/level"
+  run -0 --separate-stderr pressure Darwin
+  assert_equal "$output" "normal 0"
+  assert_equal "$stderr" ""
+}
+
+@test "TEAM_PRESSURE stands for the signal on either system, with the figure after its word" {
+  psi "$TEAM_CGROUP_ROOT/proc/pressure/memory" 90.00 90.00
+  local row system word want
+  for system in Linux Darwin; do
+    for row in 'critical 34.5:critical 34.5' 'critical:critical 4' 'warn:warn 2' 'normal:normal 1' \
+      'warn 7:warn 7' 'bogus 3:normal 0'; do
+      word=${row%%:*} want=${row#*:}
+      echo "$word" >"$TEAM_PRESSURE"
+      run -0 pressure "$system"
+      assert_equal "$system $row: $output" "$system $row: $want"
+    done
+    rm "$TEAM_PRESSURE"
+    run -0 pressure "$system"
+    assert_equal "$output" "normal 0"
+  done
+}
+
+@test "admit --entry: under critical memory pressure no waiter is admitted, and under warn one run at a time" {
+  pass_machine
+  local first
+  run_waiter aaaaaaaaaaaa test:tests-run 20
+  first=$RUN_FD
+  run_waiter bbbbbbbbbbbb test:tests-run 10
+  echo 'critical 34.5' >"$TEAM_PRESSURE"
+  ask 75 aaaaaaaaaaaa
+  assert_equal "$stderr" "no room for test:tests-run: the machine is under critical memory pressure, so no run starts; room comes when it eases"
+  assert_equal "$(entry_states)" '[["aaaaaaaaaaaa","waiting",null],["bbbbbbbbbbbb","waiting",null]]'
+
+  echo 'warn 12' >"$TEAM_PRESSURE"
+  rm "$STATE_DIR/runs/pass"
+  ask 75 bbbbbbbbbbbb
+  assert_equal "$stderr" "no room for test:tests-run yet: it waits behind run aaaaaaaaaaaa (test:tests-run)"
+  assert_equal "$(entry_states)" '[["aaaaaaaaaaaa","admitted",1.5],["bbbbbbbbbbbb","waiting",null]]'
+  rm "$STATE_DIR/runs/pass"
+  ask 75 bbbbbbbbbbbb
+  assert_equal "$stderr" "no room for test:tests-run: the machine is under memory pressure (warn), so runs go one at a time, and run aaaaaaaaaaaa is running"
+
+  # The first is gone: the second is the one run.
+  exec {first}>&-
+  rm "$STATE_DIR/runs/pass"
+  ask 0 bbbbbbbbbbbb
+  assert_equal "$(entry_states)" '[["bbbbbbbbbbbb","admitted",1.5]]'
+}
+
+@test "admit --entry: under warn an exclusive waiter that fits is held for its own asking, and nobody behind it is admitted" {
+  pass_machine
+  cost heavy:tests-run 10240 10240 10240 10240 10240
+  echo warn >"$TEAM_PRESSURE"
+  run_waiter aaaaaaaaaaaa heavy:tests-run 20
+  run_waiter bbbbbbbbbbbb test:tests-run 10
+  ask 75 bbbbbbbbbbbb
+  assert_equal "$stderr" "no room for test:tests-run yet: it waits behind run aaaaaaaaaaaa (heavy:tests-run)"
+  assert_equal "$(entry_states)" '[["aaaaaaaaaaaa","waiting",null],["bbbbbbbbbbbb","waiting",null]]'
+  assert_equal "$(jq -r '.reasons.aaaaaaaaaaaa' "$STATE_DIR/runs/pass")" "heavy:tests-run fits, and is admitted at its own asking"
+  ask 0 aaaaaaaaaaaa
+  assert_equal "$(entry_states)" '[["aaaaaaaaaaaa","admitted",11],["bbbbbbbbbbbb","waiting",null]]'
+}
+
+# live_run <id> <estimate GiB> <use GiB> <peak GiB> [<seconds since admitted>]: an admitted test run.
+live_run() {
+  run_entry "$1" test:tests-run "$$" 0
+  run_change "$1" ".estimate_bytes = $2 * \$gib | .admitted = (now - ${5:-0} | floor | todate)"
+  run_uses "$1" "$3" "$4"
+}
+
+# last_relief: [id, pressure] of the relief file.
+last_relief() {
+  jq -c '[.id, .pressure]' "$STATE_DIR/runs/relief"
+}
+
+# relief_age <seconds>: the relief file's decision made that long ago.
+relief_age() {
+  jq -c ".at = (now - $1 | floor | todate)" "$STATE_DIR/runs/relief" >"$STATE_DIR/runs/relief.new"
+  mv "$STATE_DIR/runs/relief.new" "$STATE_DIR/runs/relief"
+}
+
+OVER="the machine is under critical memory pressure and this run is"
+LAST="the machine is under critical memory pressure and it was the last admitted"
+
+@test "relieve names the run furthest over its estimate, logs it, and names nobody new for 10 seconds" {
+  echo 'critical 40' >"$TEAM_PRESSURE"
+  live_run aaaaaaaaaaaa 1 1 2
+  live_run bbbbbbbbbbbb 1 1 3 60
+  live_run cccccccccccc 4 1 1
+  run_bin -0 team-capacity relieve
+  assert_equal "$output" "bbbbbbbbbbbb $OVER 2.0 GiB over its estimate of 1.0 GiB"
+  assert_equal "$(jq -c '[.id, .why, .pressure]' "$STATE_DIR/runs/relief")" \
+    "[\"bbbbbbbbbbbb\",\"$OVER 2.0 GiB over its estimate of 1.0 GiB\",40]"
+  assert_regex "$(cat "$STATE_DIR/runs/relief.log")" \
+    "^[0-9-]+T[0-9:]+Z bbbbbbbbbbbb test:tests-run T7 $OVER 2.0 GiB over its estimate of 1.0 GiB\$"
+
+  run_bin -0 team-capacity relieve
+  assert_equal "$output" "bbbbbbbbbbbb $OVER 2.0 GiB over its estimate of 1.0 GiB"
+  assert_equal "$(wc -l <"$STATE_DIR/runs/relief.log")" 1
+}
+
+@test "relieve with no run over its estimate names the one admitted last, and keeps relief.log to 200 lines" {
+  echo 'critical 40' >"$TEAM_PRESSURE"
+  live_run aaaaaaaaaaaa 4 1 1
+  live_run bbbbbbbbbbbb 4 1 1 30
+  seq 200 >"$STATE_DIR/runs/relief.log"
+  run_bin -0 team-capacity relieve
+  assert_equal "$output" "aaaaaaaaaaaa $LAST"
+  assert_equal "$(wc -l <"$STATE_DIR/runs/relief.log")" 200
+  assert_equal "$(head -n 1 "$STATE_DIR/runs/relief.log")" 2
+  assert_regex "$(tail -n 1 "$STATE_DIR/runs/relief.log")" " aaaaaaaaaaaa test:tests-run T7 $LAST\$"
+}
+
+@test "relieve names nobody while the pressure falls, and the next run when it does not" {
+  local first
+  live_run aaaaaaaaaaaa 1 1 3
+  first=$RUN_FD
+  live_run bbbbbbbbbbbb 1 1 2
+  echo 'critical 40' >"$TEAM_PRESSURE"
+  run_bin -0 team-capacity relieve
+  assert_equal "$(last_relief)" '["aaaaaaaaaaaa",40]'
+  # The named run stops.
+  exec {first}>&-
+
+  echo 'critical 30' >"$TEAM_PRESSURE"
+  relief_age 10
+  run_bin -0 team-capacity relieve
+  assert_equal "$output" ''
+  assert_equal "$(last_relief)" '[null,30]'
+  assert_equal "$(wc -l <"$STATE_DIR/runs/relief.log")" 1
+
+  relief_age 10
+  run_bin -0 team-capacity relieve
+  assert_contains "$output" "bbbbbbbbbbbb $OVER"
+  assert_equal "$(last_relief)" '["bbbbbbbbbbbb",30]'
+
+  echo 'critical 35' >"$TEAM_PRESSURE"
+  relief_age 10
+  run_bin -0 team-capacity relieve
+  assert_contains "$output" "bbbbbbbbbbbb $OVER"
+  assert_equal "$(last_relief)" '["bbbbbbbbbbbb",35]'
+}
+
+@test "relieve compares nothing with the figure of an old episode's relief" {
+  live_run aaaaaaaaaaaa 1 1 3
+  echo 'critical 40' >"$TEAM_PRESSURE"
+  run_bin -0 team-capacity relieve
+  relief_age 3600
+  echo 'critical 12' >"$TEAM_PRESSURE"
+  run_bin -0 team-capacity relieve
+  assert_contains "$output" "aaaaaaaaaaaa $OVER"
+  assert_equal "$(last_relief)" '["aaaaaaaaaaaa",12]'
+}
+
+@test "relieve reads no settings file, reading or level, and does nothing with no run to name or no critical pressure" {
+  mkdir -p "$HOME/.config/agent-team"
+  echo 'not json' >"$HOME/.config/agent-team/capacity.json"
+  echo 'critical 40' >"$TEAM_PRESSURE"
+  run_waiter cccccccccccc test:tests-run 5
+  run_bin -0 team-capacity relieve
+  assert_equal "$output" ''
+  [[ ! -e $STATE_DIR/runs/relief && ! -e $STATE_DIR/runs/relief.log ]]
+
+  live_run aaaaaaaaaaaa 1 1 2
+  echo 'warn 40' >"$TEAM_PRESSURE"
+  run_bin -0 team-capacity relieve
+  assert_equal "$output" ''
+  [[ ! -e $STATE_DIR/runs/relief ]]
+
+  echo 'critical 40' >"$TEAM_PRESSURE"
+  run_bin -0 team-capacity relieve
+  assert_contains "$output" "aaaaaaaaaaaa $OVER 1.0 GiB"
+}

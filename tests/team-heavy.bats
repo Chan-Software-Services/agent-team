@@ -640,6 +640,14 @@ command_gone() {
   assert_equal "$status" 143
 }
 
+@test "a run whose scope was never read, its scope's shell killed, ends with its command's status and no cost sample" {
+  fake_scopes 1 1
+  rm -r "${TEAM_CGROUP_ROOT:?}/sys/fs/cgroup"/heavy-*.scope
+  # shellcheck disable=SC2016 # expanded by the command's shell
+  run_bin -137 --separate-stderr team-heavy run -- bash -c 'kill -KILL "$PPID"'
+  assert_contains "$stderr" "the run's scope was never read, so it leaves no cost sample"
+}
+
 @test "a TERM that lands as team-heavy is about to wait still KILLs a command that ignores it" {
   TEAM_HEAVY_KILL_SECONDS=1 term_at 'wait "$child"' 1 "$BATS_TEST_TMPDIR/pids" ignore
   command_gone
@@ -1568,4 +1576,77 @@ STUB
   run_bin -0 team-heavy stop --task T8
   assert_equal "$output" "stopped 1 run(s) of T8: other"
   assert_equal "$(runs '[.runs[].label]')" '["holder"]'
+}
+
+# pressure <word>: the sandbox's memory pressure signal.
+pressure() {
+  echo "$1" >"$TEAM_PRESSURE"
+}
+
+STOPPED='team-heavy: stopped this run to free memory: the machine is under critical memory pressure and'
+
+@test "under critical memory pressure the run furthest over its estimate stops itself with 75, why and a cost line, and the other keeps running" {
+  # A test run whose asking failed is admitted at the default 1.5 GiB, and named all the same: the
+  # first holds 3 GiB, the second 1 GiB.
+  mkdir -p "$HOME/.config/agent-team"
+  echo '{' >"$HOME/.config/agent-team/capacity.json"
+  fake_scopes 3221225472 12500000000 1073741824
+  start_test first
+  wait_runs '.runs[0].use == 3221225472'
+  start_test second
+  wait_for "$BATS_TEST_TMPDIR/second.held"
+  pressure critical
+  wait_line "$BATS_TEST_TMPDIR/first.rc" 75
+  pressure normal
+  assert_contains "$(cat "$BATS_TEST_TMPDIR/first.err")" \
+    "$STOPPED this run is 1.5 GiB over its estimate of 1.5 GiB; run it again, and it waits for room"
+  assert_equal "$(runs '[.runs[] | [.label, .state]]')" '[["second","admitted"]]'
+  [[ ! -e $BATS_TEST_TMPDIR/second.rc ]]
+  touch "$BATS_TEST_TMPDIR/release"
+  wait_background
+  assert_equal "$(cat "$BATS_TEST_TMPDIR/second.rc")" 0
+  # The stopped run's CPU is the scope's too, read before the stop.
+  assert_equal "$(jq -sc 'map([.kind, .peak_bytes, .cpu_seconds])' "$COSTS")" \
+    '[["test:first",3221225472,12.5],["test:second",1073741824,12.5]]'
+}
+
+@test "a heavy run under its estimate that stops itself for critical memory pressure ends with 75 and leaves no cost line" {
+  fake_scopes 1073741824 12500000000
+  start_heavy first
+  wait_runs '.runs[0].use == 1073741824'
+  pressure critical
+  wait_line "$BATS_TEST_TMPDIR/first.rc" 75
+  assert_contains "$(cat "$BATS_TEST_TMPDIR/first.err")" \
+    "$STOPPED it was the last admitted; run it again, and it waits for room"
+  [[ ! -e $COSTS ]]
+  run_bin -0 team-heavy runs
+  assert_equal "$output" "no run"
+  run_bin -0 team-heavy status
+  assert_equal "$output" free
+}
+
+@test "two live runs under critical memory pressure ask team-capacity for one relief in 10 seconds" {
+  # The stub admits nobody, so each test run goes on unasked, and its relief names nobody.
+  stub_capacity
+  stub_script team-capacity <<SH
+case \$1 in
+  relieve)
+    printf '{"at":"%s","id":null,"why":null,"pressure":4}\n' "\$(date -u +%FT%TZ)" >"$RUNS/relief"
+    echo relieve >>"$BATS_TEST_TMPDIR/relieves" ;;
+  *) exit 1 ;;
+esac
+SH
+  fake_scopes 1073741824 12500000000
+  start_test first
+  wait_for "$BATS_TEST_TMPDIR/first.held"
+  pressure critical
+  wait_for "$BATS_TEST_TMPDIR/relieves"
+  start_test second
+  wait_for "$BATS_TEST_TMPDIR/second.held"
+  # Two samples of each, 2 seconds apart, inside the relief's 10 seconds.
+  sleep 5
+  assert_equal "$(cat "$BATS_TEST_TMPDIR/relieves")" relieve
+  touch "$BATS_TEST_TMPDIR/release"
+  wait_background
+  assert_equal "$(cat "$BATS_TEST_TMPDIR/first.rc" "$BATS_TEST_TMPDIR/second.rc")" "0"$'\n'"0"
 }

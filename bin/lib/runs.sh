@@ -36,6 +36,10 @@
 #       Write the entry's use; a write that fails leaves the last one.
 
 RUNS_DIR=$HOME/.local/state/agent-team/capacity/runs
+# For how long a relief (team-capacity relieve's, in $RUNS_DIR/relief) names its run and nobody new
+# is named.
+# shellcheck disable=SC2034 # read here and by team-heavy and team-capacity
+RELIEF_SECONDS=10
 RUNS_ID='' RUNS_FD=''
 
 runs_now() {
@@ -97,6 +101,12 @@ runs_held() {
   flock -n -x "$fd" || rc=0
   exec {fd}<&-
   return "$rc"
+}
+
+# The relief file's object when it is under <seconds> old, else nothing. It takes no lock.
+relief_within() {
+  jq -c --argjson seconds "$1" 'select(type == "object") | (now - (.at | fromdateiso8601)) as $age
+    | select($age >= 0 and $age < $seconds)' "$RUNS_DIR/relief" 2>/dev/null || true
 }
 
 runs_list() {
