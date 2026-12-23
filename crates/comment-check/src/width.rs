@@ -251,6 +251,11 @@ fn runs_of(path: &str, bytes: &[u8]) -> Result<Vec<Vec<Line>>, Vec<Finding>> {
     Ok(runs(lines))
 }
 
+#[must_use]
+pub fn is_shell(path: &str, first_line: &str) -> bool {
+    matches!(kind_of(path, first_line), Some(Kind::Shell))
+}
+
 fn kind_of(path: &str, first_line: &str) -> Option<Kind> {
     let by_name = match Path::new(path).extension().and_then(|found| found.to_str()) {
         Some("sh" | "bash" | "bats") => Some(Kind::Shell),

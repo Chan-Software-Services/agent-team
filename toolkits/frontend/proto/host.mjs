@@ -120,8 +120,11 @@
 // while the host runs on; `proto open` opens a new one.
 // An error answers { error: "<one line>" }: 400 a bad body, target or URL (one off localhost is
 // refused before anything opens), 401, 404, 503 an engine unavailable or failing to start or
-// load, with its reason; 409 a switch while another runs, or a capture into a directory another
-// capture is writing. Window operations run one at a time, in the order they came.
+// load, with its reason; 409 a switch while another runs, a capture into a directory another
+// capture is writing, or an open or a switch with no screen: on Linux with neither DISPLAY nor
+// WAYLAND_DISPLAY in the host's environment, unless PROTO_HEADLESS is 1, both are refused before
+// any browser is launched, while every other route works. Window operations run one at a time, in
+// the order they came.
 // The host's stop closes the browser of a capture under way whole, with no wait for the guard's
 // answers (launched.mjs's closeGuarded), so a row whose navigation off localhost was blocked a
 // moment before is not covered by that wait.
@@ -177,6 +180,8 @@ const paths = runtimePaths(dir);
 const store = selectionStore(dir);
 
 const headless = env.PROTO_HEADLESS === "1";
+// macOS sets neither variable.
+const noScreen = process.platform === "linux" && !headless && !env.DISPLAY && !env.WAYLAND_DISPLAY;
 const drivers = new Map(launchedEngines.map((name) => [name, launchedDriver(name, { headless })]));
 drivers.set("agent-chrome", agentChromeDriver({ address: env.PROTO_AGENT_CHROME_URL || defaultAgentChromeUrl }));
 
@@ -521,7 +526,13 @@ function switched(target, operation) {
   });
 }
 
+// Refuse what opens or changes a window where there is no screen for one.
+function needScreen() {
+  if (noScreen) throw new Refusal(409, 'no screen here (neither DISPLAY nor WAYLAND_DISPLAY is set), so the prototyping window cannot open; on a headless host prototyping waits (sops/machine-setup.md, "A headless host")');
+}
+
 async function open(body) {
+  needScreen();
   checkBody(body, ["url", "target", "project"]);
   const project = readRequestProject(body.project);
   let url;
@@ -545,6 +556,7 @@ const noWindow = "no window is open; run `proto open`";
 // Checks a switch at once, so a refusal is thrown before anything is queued, and answers the
 // promise of the switch.
 function beginSwitch(body) {
+  needScreen();
   checkBody(body, ["target", "url"]);
   if (switching > 0) throw new Refusal(409, "a switch is already running");
   if (!current) throw new Refusal(400, noWindow);

@@ -4,6 +4,7 @@ You are reading this because Daniel said "set up as host" (or the sentence in `R
 A **host** is a machine that can run Daniel's agent team: `team-doctor` passes, `team-load-check` passes, and it can take the lease whenever Daniel moves the team here.
 Setting one up runs `bin/team-bootstrap` stage by stage, and hands Daniel only the steps that are theirs.
 Arch Linux and macOS are supported; anything else stops at stage 1 with the reason.
+On a **headless host** (a Linux server that starts no graphical login, reached over SSH), start at `sops/machine-setup.md`, "A headless host": it has Daniel's first steps there and the forms the desktop steps take.
 
 Every stage is idempotent and `team-doctor` decides what is left, so "set up as host" on a half-set-up machine starts here again and picks up where the last run stopped.
 
@@ -15,7 +16,7 @@ Each request names one of three places:
 
 - **In this session**, a command Daniel types with the `!` prefix, which runs it here and puts its output in the conversation: give the exact line, for example `! git -C ~/agent-team config core.hooksPath bin/hooks/git`.
   Use it for a short command that asks nothing and is Daniel's by rule.
-- **In their own terminal** (Terminal on macOS, Konsole on Arch): anything that asks for a password or a confirmation, or that must keep values away from an agent: `sudo`, the Homebrew installer, `~/agent-team/bin/team-bootstrap --stage <stage>` when the bootstrap says so (`--stage trust` among them, which starts `claude` in each untrusted root in turn for its trust dialog), `~/agent-team/bin/team-secrets restore`, `claude` in the team home or a project root for its trust dialog when only one is untrusted, and `team-resume --steal`.
+- **In their own terminal** (Terminal on macOS, Konsole on an Arch desktop, the SSH session on a headless host): anything that asks for a password or a confirmation, or that must keep values away from an agent: `sudo`, the Homebrew installer, `~/agent-team/bin/team-bootstrap --stage <stage>` when the bootstrap says so (`--stage trust` among them, which starts `claude` in each untrusted root in turn for its trust dialog), `~/agent-team/bin/team-secrets restore`, `claude` in the team home or a project root for its trust dialog when only one is untrusted, and `team-resume --steal`.
   Give the exact command to paste.
 - **In a browser or an app**: a login page, a GUI dialog, an app's settings, a Touch ID prompt: say what to click.
 
@@ -24,7 +25,7 @@ The rules for what you never touch (secrets, `op`, the lease) are in `sops/machi
 
 ## Stage 1: git, gh and the two checkouts
 
-This stage is the one Daniel's sentence describes, so it may be done before you read this file: get `gh`, sign Daniel in, clone the code and the team home, write `agent-team-records` to `~/.config/agent-team/home`, read this file.
+This stage is the one Daniel's sentence describes, so it may be done before you read this file: get `gh`, sign Daniel in, set git's identity, clone the code and the team home, write `agent-team-records` to `~/.config/agent-team/home`, read this file.
 The code (`Chan-Software-Services/agent-team`) is public, but the team home (`Chan-Software-Services/agent-team-records`) is private, so its clone needs the GitHub login first.
 Skip each step whose check already passes.
 
@@ -40,19 +41,22 @@ Skip each step whose check already passes.
    Otherwise run `gh auth login --web --git-protocol https --hostname github.com` yourself in the background: it prints a one-time code and https://github.com/login/device, then waits.
    Give Daniel the code and the link to open in a browser, and wait for the command to finish.
    Then run `gh auth setup-git`, so git uses the same login.
-5. **The code checkout.** Check: `git -C ~/agent-team remote get-url origin` prints `https://github.com/Chan-Software-Services/agent-team.git`.
+5. **The git identity.** Check: `git -C ~ config --get user.name` and `git -C ~ config --get user.email` each print a value.
+   Otherwise ask Daniel for the name and address their other machines use, and set each missing one with `git config --global user.name '<name>'` and `git config --global user.email '<address>'`.
+   The lease, the records and every worker's commit need them: the doctor's `git identity` line fails without them, and `team-resume` stops on it.
+6. **The code checkout.** Check: `git -C ~/agent-team remote get-url origin` prints `https://github.com/Chan-Software-Services/agent-team.git`.
    Otherwise run `git clone https://github.com/Chan-Software-Services/agent-team.git ~/agent-team` (exactly this URL: the doctor checks it).
    When the check passes, look at the history too, after `git -C ~/agent-team fetch -q origin`.
    A branch only behind origin's (no local commits, and a common commit) is yours to bring level: `git -C ~/agent-team merge --ff-only @{u}`.
    A branch with no commit in common with origin's, or with local commits origin's lacks, is Daniel's call: show Daniel the ahead and behind counts (`git -C ~/agent-team rev-list --left-right --count HEAD...@{u}`) and whether `git -C ~/agent-team merge-base HEAD @{u}` finds a common commit, and ask before any reset.
-6. **The team home checkout.** Check: `git -C ~/agent-team-records remote get-url origin` prints `https://github.com/Chan-Software-Services/agent-team-records.git`.
+7. **The team home checkout.** Check: `git -C ~/agent-team-records remote get-url origin` prints `https://github.com/Chan-Software-Services/agent-team-records.git`.
    Otherwise run `git clone --single-branch --branch dev https://github.com/Chan-Software-Services/agent-team-records.git ~/agent-team-records`, then `git -C ~/agent-team-records remote set-branches --add origin lease` and `git -C ~/agent-team-records fetch origin` (it needs step 4's login, since the repository is private).
    The team home fetches only `dev` and `lease`: its origin's `wip/*` and `salvage/*` branches are whole project histories, which the scripts reach by URL; the doctor's `team home fetch` line checks it, and the bootstrap's machine stage narrows an older clone.
    Its records guard (`core.hooksPath`) is Daniel's to turn on, at `sops/machine-setup.md`'s stage 7, Daniel's steps, since every team session is denied setting it.
    When the check passes, look at its history: `git -C ~/agent-team-records fetch origin dev` (`dev` alone, since an older clone still fetches every branch), then `git -C ~/agent-team-records merge-base HEAD origin/dev`.
    No common commit means the team home's history was rewritten since this clone, and the re-clone is Daniel's, in their own terminal, by `sops/records-rewrite.md` step 10: stop until it is done, and never pull into the old clone.
    The doctor's `team home history` line checks the same, and the bootstrap's machine stage stops on it.
-7. **The team home's setting.** Check: the first line of `~/.config/agent-team/home` is `agent-team-records`.
+8. **The team home's setting.** Check: the first line of `~/.config/agent-team/home` is `agent-team-records`.
    Otherwise, when the file is missing, run `mkdir -p ~/.config/agent-team && echo agent-team-records > ~/.config/agent-team/home`: it is how every script, hook and session on this machine finds the team home.
    A file naming another path is Daniel's layout: show Daniel what it names and ask before changing it.
 

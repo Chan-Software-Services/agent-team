@@ -149,6 +149,7 @@
       "name": "no-mistakes",
       "version_cmd": "no-mistakes --version",
       "version_pattern": "no-mistakes version v([0-9]+\\.[0-9]+\\.[0-9]+[^ ]*)",
+      "note": "The doctor's gate-agent line reads the daemon's log line daemon environment ready (its path= value) in ~/.no-mistakes/logs/daemon.log, and its gate daemon line and the tools stage's restart read no-mistakes daemon status's line daemon running (pid <n>), so a pin move rechecks both against the new build.",
       "from": "fork",
       "release": {
         "repo": "kunchenguid/no-mistakes",
@@ -443,6 +444,15 @@
       "source": {
         "arch": "sudo pacman -S --needed go",
         "macos": "brew install go"
+      }
+    },
+    {
+      "name": "gcc",
+      "version_cmd": "gcc --version",
+      "version_pattern": "^gcc \\(GCC\\) ([0-9]+\\.[0-9]+\\.[0-9]+)",
+      "min": "10.0.0",
+      "source": {
+        "arch": "sudo pacman -S --needed gcc"
       }
     },
     {

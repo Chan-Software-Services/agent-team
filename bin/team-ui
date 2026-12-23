@@ -61,6 +61,9 @@
 #              walk event's reseeded and reseeded_port record them, the walk's lines above say so,
 #              and team post then lets that walk's captures leave from that one port, until the walk
 #              stops; a later start needs a new word.
+# On a headless host (host_headless in bin/lib/team.sh: no screen, so no Agent Chrome), --capture,
+# with or without the other options, and --walk start are refused, exit 1, nothing written or
+# logged; --attach, --walk stop and --walk status work as anywhere.
 # Refused, exit 1: a worker session, any task and any form (worker_refusal in bin/lib/team.sh),
 # since an image can leave the machine in a worker's team post, and the Agent Chrome may show real
 # data;
@@ -159,6 +162,11 @@ check_reseeded() {
     die "Discord message $reseeded does not name the one port it clears, of 4 or 5 digits: ask Daniel to say so in a new message with the primary stack's port"
 }
 
+# Refuse what needs the Agent Chrome on a host with no screen, before anything is written.
+need_screen() {
+  ! host_headless || die "this host is headless (no screen), so there is no Agent Chrome to capture or walk in; UI walks wait for a host with a screen"
+}
+
 # Start this task's walk in its interview thread: only one such walk is on at a time, which a lock
 # of the machine's holds while it reads the ledger and appends to it. Discord is read before that.
 start_interview_walk() {
@@ -179,6 +187,7 @@ start_interview_walk() {
 
 if [[ -n $walk ]]; then
   ((!capture && !noted && !${#attachments[@]})) || usage_error "--walk goes alone, without --capture, --note-file or --attach"
+  [[ $walk != start ]] || need_screen
   events=$(open_task_events "$task")
   since='' thread='' word='' word_port='' reseeded_port=''
   json_vars --ledger since='qc_walk.since' thread='qc_walk.thread' word='qc_walk.reseeded' word_port='qc_walk.reseeded_port' <<<"$events"
@@ -211,6 +220,7 @@ if [[ -n $walk ]]; then
 fi
 ((capture || !noted)) || usage_error "--note-file goes with --capture"
 ((capture || ${#attachments[@]})) || usage_error "$usage"
+((!capture)) || need_screen
 
 events=$(open_task_events "$task")
 for file in "${attachments[@]}"; do

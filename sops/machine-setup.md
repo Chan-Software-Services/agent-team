@@ -1,7 +1,7 @@
 # SOP: set up a machine for the team
 
 From T7's draft (2026-10-21), rebuilt by T17 (2026-10-23) to the commands it built.
-It covers Arch Linux (the home PC) and macOS (the laptop); section 4 lists every macOS difference.
+It covers Arch Linux (the home PC, and the VPS as a headless host) and macOS (the laptop); section 4 lists every macOS difference, and section 5 what differs on a headless host.
 Every command it names answers `--help` with its exact usage, which is the reference; this SOP says when to run each.
 
 ## 1. What it is for
@@ -31,7 +31,7 @@ Each stage after the first is one `~/agent-team/bin/team-bootstrap` run; read it
 
 | # | Stage | Who | Done when |
 | - | - | - | - |
-| 1 | git, gh, GitHub login, the code checkout and the team home cloned, the team home's setting written | agent, Daniel logs in | `SETUP.md` stage 1's checks pass |
+| 1 | git, gh, GitHub login, git's identity, the code checkout and the team home cloned, the team home's setting written | agent, Daniel logs in | `SETUP.md` stage 1's checks pass |
 | 2 | Preflight, the machine's name, and `team-bootstrap` setting the team home's login (the records login) once its file is there, which on a new machine is after stage 7's restore | agent, Daniel names it | `machine: named this machine <name>` or `done`, `machine: done: ~/.config/agent-team/home names ~/agent-team-records`, `machine: done: the team home fetches only dev and lease`, and `machine: done: the team home shares history with origin's dev` |
 | 3 | OS packages | agent; Daniel's terminal on Arch | `packages: done` |
 | 4 | Tools at their pins | agent; Daniel's terminal for `sudo` | `tools: done` |
@@ -43,19 +43,20 @@ Each stage after the first is one `~/agent-team/bin/team-bootstrap` run; read it
 
 ### Stage 1: git, gh and the two checkouts
 
-`SETUP.md`, stage 1: on macOS the Xcode Command Line Tools and Homebrew, then git, gh and Homebrew's Bash 5, the GitHub login (`gh auth login --web`, then `gh auth setup-git`), the clone of the public `https://github.com/Chan-Software-Services/agent-team.git` at `~/agent-team` (the code checkout), the clone of the private `https://github.com/Chan-Software-Services/agent-team-records.git` at `~/agent-team-records` (the team home, fetching only `dev` and `lease`), and `agent-team-records` written to `~/.config/agent-team/home`.
+`SETUP.md`, stage 1: on macOS the Xcode Command Line Tools and Homebrew, then git, gh and Homebrew's Bash 5, the GitHub login (`gh auth login --web`, then `gh auth setup-git`), git's identity (`user.name` and `user.email`, which the doctor's `git identity` line asks for), the clone of the public `https://github.com/Chan-Software-Services/agent-team.git` at `~/agent-team` (the code checkout), the clone of the private `https://github.com/Chan-Software-Services/agent-team-records.git` at `~/agent-team-records` (the team home, fetching only `dev` and `lease`), and `agent-team-records` written to `~/.config/agent-team/home`.
 
 ### Stage 2: preflight and the machine's name
 
 1. `~/agent-team/bin/team-bootstrap --stage preflight`: the OS is Arch or macOS, on macOS the Xcode tools and Homebrew are there, and jq, git and Python 3.11 are installed.
    On Arch, missing ones stop it with Daniel's `sudo` command (stage 3 says how to ask).
+   On a headless host it also prints `preflight: headless: no graphical login`.
 2. Ask Daniel for the machine's team name (`laptop`, `home-pc`, or a new one in lower-case kebab case; never the hostname), then `~/agent-team/bin/team-bootstrap --name <name> --stage machine`.
    The name goes in `~/.config/agent-team/machine` and is what the lease and the ledger call this machine.
 3. The machine stage also reports the team home's setting, which stage 1 wrote: `~/.config/agent-team/home` holds the team home's path, relative to `$HOME` (or absolute), and is how every script, hook and session on this machine finds the team home; like the machine's name it is this machine's own and never moved.
    When it is missing, `~/agent-team/bin/team-bootstrap --home agent-team-records --stage machine` writes it (it can go with `--name` in one run).
    The bootstrap writes it once: a setting that names another checkout is left as it is, and a path with no checkout yet is refused until the clone is there.
    Until it is written, nothing names the team home: every script but the bootstrap refuses, naming the setting, the doctor's `team home` line fails, and the machine stage stops on Daniel's step to clone `~/agent-team-records` (when it is missing) and name it.
-4. The machine stage sets the team home's login once the records login's file is on this machine, so the team home's git reaches the records on the records login from any session, the worker login on or off (section 6).
+4. The machine stage sets the team home's login once the records login's file is on this machine, so the team home's git reaches the records on the records login from any session, the worker login on or off (section 7).
    While the team home's own git config is not as that login needs it, the stage gives the config two values for the records repository's URL (`credential.<that URL>.helper`), an empty one and then the helper that reads the file, sets its `credential.useHttpPath`, and removes its own `credential.https://github.com.helper`.
    On a new machine the file comes only with stage 7's `team-secrets restore`: until then the stage says that the team home's git login is left as it is, names the restore and goes on, and stage 7 runs it again.
    With or without the file, the stage then sets the first fetch URL or the first push URL of the team home's `origin` to the records repository's URL where it is spelled another way.
@@ -84,6 +85,9 @@ So after the tools stage, `cargo` and `rustc` everywhere are rustup's, from `~/.
 An OS package's `cargo` and `rustc` (Arch's `rust`) may stay installed, but `~/.cargo/bin` comes before them on `PATH`, so they are reached only by their path (`/usr/bin/cargo`).
 The MacBook gets them from this stage at its next setup; no task installs them there ahead of it.
 Then, while the doctor's `gate-agent` line asks for it (on any gate but a Claude one), it installs the gate's opencode wrapper, `~/.no-mistakes/bin/opencode-gate`, from `bin/lib/opencode-gate`: it gives every opencode the gate starts the gate-only config and the code's `command-guard` plugin, and starts only OpenCode 2, on Arch and macOS alike.
+After the installs, while `no-mistakes daemon status` says the gate's daemon runs, the stage restarts it with `no-mistakes daemon restart` (never `--force`, which would kill a gate run) when it installed no-mistakes in this run or the doctor's `gate daemon` line failed, so the daemon runs the new binary and its agent adapter and not the deleted old one (the doctor's `gate daemon` line fails while the daemon's executable is deleted or is not the `no-mistakes` the `tool` line checked; on macOS, while the binary was written after the daemon started; it warns while that cannot be read).
+A daemon not running is left; a restart a running pipeline refuses, or that fails otherwise, is said, with the step to take once no gate runs (`no-mistakes daemon restart`, never `--force`), and the stage goes on, so `--stage check` shows the `gate daemon` FAIL while the daemon still runs the old binary.
+On Linux the restart keeps `team-capacity install`'s drop-in, which lives beside the unit no-mistakes rewrites.
 Last, `servers/install` puts the pinned MCP servers in `~/agent-team/servers/node_modules/` while the doctor's `servers` line fails: the toolkits' servers, the `chrome-devtools-mcp` every session's `chrome-devtools-axi` runs, and the packages `team fetch` reads a web page with.
 Once the tools stage is done, `~/agent-team/bin/team-bootstrap --stage teamd` builds the code checkout's `teamd`, the binary the scripts run, `team`, its client, and `door-discord`, its Discord door, with that toolchain while the doctor's `teamd` line fails (`cargo build --release --locked --bin teamd --bin team --bin door-discord`, under `target/teamd-build.lock`); a build that fails stops it with the last lines of `~/.local/state/agent-team/bootstrap.log`.
 
@@ -95,10 +99,15 @@ Once the tools stage is done, `~/agent-team/bin/team-bootstrap --stage teamd` bu
 - `~/.no-mistakes/config.yaml` comes back with `team-secrets restore`, one of stage 7's steps, and the doctor's `gate-agent` line fails until it runs the gate one of the two ways the team sets it up, and on a Claude gate only warns while nothing but its `--settings` is missing.
   On opencode: `agent: opencode`, and `agent_path_override` naming the wrapper for `opencode` by this machine's full path (no-mistakes does not expand `~`), where a copy saved on another machine names that machine's.
   OpenCode is OpenCode 2, the npm package `@opencode/cli` at `bin/lib/tools.lock`'s pin, which the `tool opencode` line's fix installs after removing OpenCode 1's `opencode-ai` (both own the `opencode` command), so one `--stage tools` run moves a machine.
-  The move is Daniel's to allow: home-pc moves after a merge on Daniel's yes, with the coordinator running `team-bootstrap --stage tools`, then `team-doctor`, then the probe once by hand (`node ~/agent-team/bin/lib/opencode-probe.mjs ~/agent-team/bin/lib/opencode-gate ~/agent-team <a scratch directory> 90`, which prints one line and exits 0); the MacBook moves at its next use, by Daniel, with the same three commands.
+  The move is Daniel's to allow: home-pc moves after a merge on Daniel's yes, with the coordinator running `team-bootstrap --stage tools`, then `team-doctor`, then, on a machine whose gate runs on Claude, the probe once by hand, since only an opencode gate has the doctor run it (`node ~/agent-team/bin/lib/opencode-probe.mjs ~/agent-team/bin/lib/opencode-gate ~/agent-team "$(mktemp -d)" 90`, which prints one line and exits 0); the MacBook moves at its next use, by Daniel, with the same commands.
   The wrapper loads the directory `~/agent-team/bin/lib/opencode-guard/` as an opencode plugin through `OPENCODE_CONFIG_CONTENT`, whose `plugins` OpenCode adds to `opencode-gate.json`'s without changing that file, and starts opencode with its updater off (`OPENCODE_DISABLE_AUTOUPDATE=1`), so the version the doctor checks is the version the gate runs; the plugin runs `command-guard` before every shell call of the gate's agents, so they are refused what a Claude gate's agents are (below), with the session's git worktree as their own and no job tmp, and refuses whole the tools it cannot judge: Code Mode's `execute`, which runs commands the guard cannot read, and `automation_create`, `opencode_worktree_remove` and `opencode_session_move`, which store a command to run later, delete a worktree's files and move the session out of its worktree, each with no guard before it.
+  The hand probe above is run on the wrapper's source, `bin/lib/opencode-gate`, which stays mode 100644 (an executable file under `bin/` must answer `--help` with its header, and the wrapper hands `--help` to opencode) and which the probe starts through `/bin/sh` when it is not executable; the tools stage installs the wrapper on any gate but a Claude one, where the `gate-agent` line fails a stale or missing installed one with the install as its fix, so a Claude gate has no installed wrapper to probe, and the source, which is never stale, is the one proved.
   The wrapper starts no opencode when that directory's `server.js` is missing (the code checkout is not `~/agent-team`) or when `opencode --version` is not 2.x, since an opencode that fails to load a plugin only logs it and would run the agents unguarded.
   The line passes on opencode only once a probe (`bin/lib/opencode-probe.mjs`) has run the installed wrapper on a fake model on the loopback, on a private server (`run --standalone`, since a run joins a background service already up, whose environment is not the wrapper's), in a throwaway HOME whose `agent-team` is the doctor's checkout, and seen the plugin pass an allowed shell call and refuse a denied one with `command-guard`'s error, so an opencode that runs none of the plugin's hooks fails it.
+  The line also fails while a login shell's `PATH`, which the gate's daemon takes when it starts, or the `PATH` the running daemon logged at its start (the last `daemon environment ready` line of `~/.no-mistakes/logs/daemon.log`), finds another `opencode` (on a Claude gate, another `claude`) than the file the `tool` line checked, naming the shadowing path and its version; it warns while the login shell does not answer within 30 s or the daemon has logged no start.
+  A curl-installed OpenCode is the usual shadow: OpenCode's own installer puts `~/.opencode/bin` first on `PATH` with a line in the shell's rc file under `# opencode`, so `opencode` there is OpenCode 1, which the wrapper refuses.
+  Taking that directory off `PATH` (its rc file line, and the directory `~/.opencode/bin` itself) is Daniel's step, never the tools stage's, and a daemon that still holds the old `PATH` then needs `no-mistakes daemon restart` (never `--force`) once no gate runs.
+  The MacBook is checked for `~/.opencode/bin` before its move, so the move meets no shadow.
   OpenCode 2 imports OpenCode 1's `auth.json` login once, at its first server start, so on a new machine stage 7's restore of `opencode-auth-json` comes before the gate's first run.
   On Claude Code: `agent: claude`, and `agent_args_override`'s `claude` list carrying `--setting-sources` with sources that leave out `user` (`project,local`, say), `--strict-mcp-config` and `--settings` naming the code checkout's `bin/lib/gate-claude-settings.json` by its absolute path, so the gate's claude loads none of Daniel's user settings (their hooks, the Discord plugin, Remote Control) and none of their MCP servers, and its own commits carry no agent line; it needs no wrapper.
   That file also runs `command-guard` on every Bash call of the gate's agents, as `"$HOME/agent-team/bin/hooks/command-guard"`, so they are refused what it refuses a worker, a kill by name or pattern and a recursive delete outside the gate's worktree among them, with that worktree as their own and no job tmp; the line warns, the gate still running, while a `--settings` file runs no `command-guard` on Bash that is this checkout's, as when the code checkout is not `~/agent-team`.
@@ -181,6 +190,7 @@ A machine that held the team before and whose checkouts and tools have fallen be
 | Homebrew (macOS) | 1 | own terminal | admin password |
 | git and gh (Arch) | 1 | own terminal: `sudo pacman -S --needed git github-cli` | `sudo` |
 | GitHub login | 1 | browser, with the code the agent relays | account login |
+| Git's identity, `user.name` and `user.email` | 1 | the conversation: Daniel gives the values the other machines use, and the agent sets them | the name and address are Daniel's |
 | The machine's name | 2 | the conversation | Daniel's naming |
 | The team home's re-clone, when the `team home history` line fails | 2 | own terminal: `sops/records-rewrite.md` step 10 | a records guard and a directory move are Daniel's |
 | The team home's setting, when stage 7 lists it (stage 1 writes it, so only when that was skipped) | 7 | the conversation: Daniel says the team home is cloned at `~/agent-team-records`, then the agent runs `team-bootstrap --home agent-team-records` | where the records live is Daniel's layout |
@@ -190,8 +200,9 @@ A machine that held the team before and whose checkouts and tools have fallen be
 | Claude Code login, if the doctor fails it | 7 | own terminal: `claude auth login --claudeai` (browser) | account login |
 | Docker access | 7 | macOS: open Docker Desktop, accept its license, and turn on Settings, General, "Start Docker Desktop when you sign in", so a restart never leaves the team without Docker; Arch: own terminal, `sudo systemctl enable --now docker.service`, then `sudo usermod -aG docker $USER` and a new login if the doctor then says permission denied | GUI or `sudo` |
 | The Docker veth sysctl (Arch), when the doctor's `docker veth` line warns: without it each new Docker veth gets an IPv6 link-local address, whose coming and going makes Chromium fail a page load with `net::ERR_NETWORK_CHANGED`, the end-to-end flake home-pc had until it was set on 2026-11-14 (79 of 80 runs passed beside a container started every 3 s before it, 80 of 80 after) | 7 | own terminal: `echo 'net.ipv6.conf.default.addr_gen_mode = 1' \| sudo tee /etc/sysctl.d/90-docker-no-ll6.conf`, then `sudo sysctl --system` | `sudo` |
-| 1Password app: install, sign in, CLI integration (and on Arch, unlock with system authentication) | 7 | macOS: `brew install --cask 1password`; Arch: the native AUR package; then the app's Settings > Developer > Integrate with 1Password CLI | account login, app settings |
-| `team-secrets restore` | 7 | own terminal: `~/agent-team/bin/team-secrets restore`; it fetches a secret that is missing, empty or off its mode (a file off its mode may be another machine's old copy, so it is replaced, the old one kept beside it as `<file>.bak-<date and time>`, mode 600), the reviewer App's key `~/.config/agent-team/review-app.pem` among them once the team home's `machine/secrets.json` lists its `review-app-key` entry, the worker login's `~/.config/agent-team/gh-worker/hosts.yml` once it lists `worker-github-login`, and the records login's `~/.config/agent-team/records-token` once it lists `records-token`, which the team home's git takes at the next `~/agent-team/bin/team-bootstrap --stage machine` (section 6); the doctor's `review app` line checks the key, beside the App's pin of `agent-review` on agent-team's `dev` and on the base of each project `bin/lib/review-app-repos` lists, once `bin/lib/review-app` names the App (`sops/merging.md`, "agent-team behind the reviewer App" and "Other projects behind the reviewer App") | Touch ID or system authentication; values never reach an agent |
+| `linger`, on a headless host, when the doctor's `linger` line fails: without it `teamd`, the Discord door and the heartbeat stop with the last login and do not start at boot | 7 | own terminal: `sudo loginctl enable-linger <user>` | `sudo` |
+| 1Password app: install, sign in, CLI integration (and on Arch, unlock with system authentication) | 7 | macOS: `brew install --cask 1password`; Arch: the native AUR package; then the app's Settings > Developer > Integrate with 1Password CLI; a headless host has no app: `eval $(op signin)` in the SSH session (the first time, `op account add`), in the terminal that then runs the restore | account login, app settings |
+| `team-secrets restore` | 7 | own terminal: `~/agent-team/bin/team-secrets restore`; it fetches a secret that is missing, empty or off its mode (a file off its mode may be another machine's old copy, so it is replaced, the old one kept beside it as `<file>.bak-<date and time>`, mode 600), the reviewer App's key `~/.config/agent-team/review-app.pem` among them once the team home's `machine/secrets.json` lists its `review-app-key` entry, the worker login's `~/.config/agent-team/gh-worker/hosts.yml` once it lists `worker-github-login`, and the records login's `~/.config/agent-team/records-token` once it lists `records-token`, which the team home's git takes at the next `~/agent-team/bin/team-bootstrap --stage machine` (section 7); the doctor's `review app` line checks the key, beside the App's pin of `agent-review` on agent-team's `dev` and on the base of each project `bin/lib/review-app-repos` lists, once `bin/lib/review-app` names the App (`sops/merging.md`, "agent-team behind the reviewer App" and "Other projects behind the reviewer App") | Touch ID or system authentication; values never reach an agent |
 | The owner's details file, when the doctor's `content scan owner's details` line fails: the outbound content scanner refuses every post and every coordinator reply until it is there, but for the heartbeat's and the uptime rounds' posts, which go out as a line saying their detail was withheld, and an assistant session's, whose scan stops after secrets | 7 | own terminal: write `~/.config/agent-team/owner-details.json` as `~/agent-team/bin/lib/content-scan --help` describes (an empty `details` list is a valid choice, for nothing to look for), `chmod 600` it, and, once the team home's `machine/secrets.json` lists it as `owner-details`, save it with `~/agent-team/bin/team-secrets save owner-details`, so that on the next machine `team-secrets restore` puts it in place | the owner's personal details stay out of every git repository, and the worker, coordinator and assistant settings deny the file to the Read and Edit tools and to a Bash command naming its path, as for the reviewer App's key |
 | Each registered project's real-data markers, when the doctor's `content scan <project>` line fails: the scanner refuses every post until each project has one, but for the heartbeat's and the uptime rounds' posts, which go out as a line saying their detail was withheld, and an assistant session's, whose scan stops after secrets | 7 | own edit in the team home: `projects/<project>/real-data-markers.json` as `content-scan --help` describes (an empty `markers` list, for a project with no real data, is a valid choice, and `team-repo-create` writes it for a project it makes), committed and pushed with the records | the markers are a project's real customer and vendor data, which only the owner writes; they are team home records, which every session can read, and no other git repository holds them |
 | `#coordinator` letting in only Daniel, when the doctor's `discord access` line fails on a restored `access.json` | 7 | Daniel's own Claude Code session: the `/discord:access group add <#coordinator id> --no-mention --allow <their id>` the line names | the plugin edits `access.json` only on Daniel's own command |
@@ -199,17 +210,18 @@ A machine that held the team before and whose checkouts and tools have fallen be
 | `#assistant`, when the doctor's `assistant channel` line fails on a group for it in the coordinator's `access.json` or on the bot's permissions (the channel is the server's, made once, its id the `assistant` line of `bin/lib/discord-channels`) | 7 | Daniel's command in the coordinator, `/discord:access group rm <its id>`; Discord's channel settings for the bot role's View Channel, Send Messages, Read Message History, Create Public Threads, Send Messages in Threads, Attach Files and Add Reactions | the plugin edits `access.json` only on Daniel's own command, and the server is Daniel's |
 | `~/.no-mistakes/config.yaml` running the gate on opencode or Claude Code, when restore did not bring it in | 7 | Daniel's own edit: `agent: opencode` (the tools stage sets `agent_path_override`'s `opencode` to the wrapper), or `agent: claude` with `agent_args_override: {claude: [--setting-sources, "project,local", --strict-mcp-config, --settings, <the code checkout>/bin/lib/gate-claude-settings.json]}` | it is Daniel's own config file |
 | Trust, once in the team home (`~/agent-team-records`, where the coordinator starts: the doctor's `trust team home` line) and once per project root (its `trust <project>` line) | 7 | own terminal: `~/agent-team/bin/team-bootstrap --stage trust`, which starts `claude` in each untrusted root in turn (accept, `/exit`); for a single root, `claude` there | interactive dialog |
-| Chrome | 7 | macOS: `brew install --cask google-chrome`; Arch: `google-chrome` from the AUR, or `sudo pacman -S --needed chromium` | browser sign-in, `sudo` on Arch |
+| Chrome | 7 | macOS: `brew install --cask google-chrome`; Arch: `google-chrome` from the AUR, or `sudo pacman -S --needed chromium`; a headless host: `sudo pacman -S --needed chromium noto-fonts` | browser sign-in, `sudo` on Arch |
 | The dev guard | 7 | this session: `! git -C ~/agent-team config core.hooksPath bin/hooks/git` | every team session is denied setting `core.hooksPath` |
 | The records guard | 7 | this session: `! git -C ~/agent-team-records config core.hooksPath ~/agent-team/bin/hooks/records-git` | every team session is denied setting `core.hooksPath` |
 | `autoMode.environment` | 7 | Daniel's own edit of `~/.claude/settings.json` (`claude auto-mode defaults` shows the form) | it is what auto mode's classifier trusts about this machine |
 | "hand off" on the old machine, or the steal | 9 | Discord; own terminal for `team-resume --steal` | the lease is Daniel's call |
 | Pinning the coordinator | 9 | `claude agents`, Ctrl+T | an agent-view keystroke, no CLI |
 
-On a fresh machine, Daniel meets them in this order (recorded from `team-bootstrap` in a scratch `$HOME` with every installer stubbed, 2026-10-23):
+On a fresh machine, Daniel meets them in this order (the desktop lines recorded from `team-bootstrap` in a scratch `$HOME` with every installer stubbed, 2026-10-23; the git identity and the headless line follow `SETUP.md` stage 1 and the check stage's order):
 
-- macOS: Command Line Tools dialog, Homebrew, GitHub login, the name, (restart), Docker Desktop's license, the 1Password app, `team-secrets restore`, trust for the team home and each project root (one `--stage trust` in their terminal), Chrome, the dev guard, the records guard, `autoMode.environment`.
-- Arch: git and gh, GitHub login, the name, `team-bootstrap --stage packages` and then `--stage tools` in their terminal, (restart), the Docker daemon (and the `docker` group), the Docker veth sysctl, the 1Password app, `team-secrets restore`, trust for the team home and each project root (one `--stage trust` in their terminal), Chrome, the dev guard, the records guard, `autoMode.environment`.
+- macOS: Command Line Tools dialog, Homebrew, GitHub login, git's identity, the name, (restart), Docker Desktop's license, the 1Password app, `team-secrets restore`, trust for the team home and each project root (one `--stage trust` in their terminal), Chrome, the dev guard, the records guard, `autoMode.environment`.
+- Arch: git and gh, GitHub login, git's identity, the name, `team-bootstrap --stage packages` and then `--stage tools` in their terminal, (restart), the Docker daemon (and the `docker` group), the Docker veth sysctl, the 1Password app, `team-secrets restore`, trust for the team home and each project root (one `--stage trust` in their terminal), Chrome, the dev guard, the records guard, `autoMode.environment`.
+- Headless Arch: Daniel's first steps (section 5, `linger` among them), GitHub login by URL, git's identity, the name, `team-bootstrap --stage packages` and then `--stage tools` in their SSH session, (restart), the Docker daemon (and the `docker` group), the Docker veth sysctl, `op signin`, `team-secrets restore`, trust for the team home and each project root (one `--stage trust`), Chrome, the dev guard, the records guard, `autoMode.environment`.
 
 ## 4. macOS differences
 
@@ -233,16 +245,75 @@ On a fresh machine, Daniel meets them in this order (recorded from `team-bootstr
 | Home path | `/home/<user>` | `/Users/<user>`; recorded paths under either are read as the same path under this `$HOME` |
 | Filesystem | case-sensitive | APFS, case-insensitive by default; no repo has case-only name clashes today, and path case no longer matters for the registry: the scripts compare checkout paths by file identity, so `Documents/projects` in `projects.toml` names `~/Documents/Projects` |
 | Release archives | `linux-amd64` | `darwin-arm64` or `darwin-amd64` |
-| The gate's environment | the no-mistakes daemon is a systemd user unit; `~/.no-mistakes/bin/opencode-gate` sets opencode's environment, and `team-capacity install`'s drop-in names the worker login's directory when the worker login is on (section 6) | a LaunchAgent that no-mistakes rewrites on each start, keeping only `HOME`, `PATH` and proxy variables; the same wrapper sets opencode's environment, and the daemon runs on the machine's own GitHub login, which the doctor's `worker login` line warns of while the worker login is on |
+| The gate's environment | the no-mistakes daemon is a systemd user unit; `~/.no-mistakes/bin/opencode-gate` sets opencode's environment, and `team-capacity install`'s drop-in names the worker login's directory when the worker login is on (section 7) | a LaunchAgent that no-mistakes rewrites on each start, keeping only `HOME`, `PATH` and proxy variables; the same wrapper sets opencode's environment, and the daemon runs on the machine's own GitHub login, which the doctor's `worker login` line warns of while the worker login is on |
 
-## 5. When something fails
+## 5. A headless host
+
+A **headless host** is a Linux machine that starts no graphical login and is reached over SSH, as the VPS is.
+The scripts tell it by one test, `host_headless` in `bin/lib/team.sh`: `systemctl get-default` says `multi-user.target`, or says `graphical.target` with no `display-manager.service`, as on the VPS's image.
+A machine that answers otherwise, or not at all, is taken for a desktop.
+On a machine that reads as headless, the doctor's `os` line adds `headless (no graphical login)` and the preflight prints `headless: no graphical login`.
+It runs the same stages as any Arch machine; this section holds what differs.
+
+### Daniel's first steps
+
+Before `SETUP.md`, Daniel does these on the new server:
+
+1. SSH by key alone, with root login off, and the provider's firewall open to SSH alone.
+2. `sudo` asking for a password: `sudo -k; sudo -n true` must fail.
+3. `sudo pacman -S --needed git github-cli tmux`.
+4. `sudo loginctl enable-linger <user>`, so `teamd`, the Discord door and the heartbeat outlive a login and start at boot.
+5. `tmux new -A -s team`, and everything after it inside that session, so a dropped connection stops neither the setup nor `team-resume --wait`; the same command reattaches.
+
+Then start `SETUP.md` there, in that session.
+
+### The desktop steps, headless
+
+- The GitHub login (`gh auth login --web`) and the Claude Code login (`claude auth login --claudeai`) each give a URL, which Daniel opens on another machine.
+- 1Password has no app here: Daniel runs `eval $(op signin)` in their SSH session (the first time, `op account add`), then `~/agent-team/bin/team-secrets restore` in that same terminal, which stops before fetching or asking anything when `op` is not signed in.
+- Chrome, for the workers' browser: `sudo pacman -S --needed chromium noto-fonts`, the fonts being ones a server image lacks.
+- Trust: `~/agent-team/bin/team-bootstrap --stage trust` in the SSH session.
+- Pinning the coordinator: `claude agents` over SSH, then Ctrl+T.
+
+Two steps make the host the team's own, each once:
+
+- Daniel's zone, when the doctor's `zone` line asks: `team zone set <zone>` (the VPS: `Asia/Taipei`), at Daniel's own command line or by the assistant on Daniel's message (`sops/zone.md`).
+- The resource levels: `~/agent-team/bin/team-capacity install`, on Daniel's yes (`sops/resources.md`).
+
+### The coordinator
+
+Nobody sits at this host, so while it holds the lease its heartbeat starts what is missing: `team-resume` after a reboot, and `claude-coordinator` for a coordinator that ended, by the rules `team-timers --help` gives.
+A dead assistant alone starts nothing.
+
+- `claude-coordinator --stop` keeps the coordinator stopped, through a reboot too, until Daniel's next `claude-coordinator` or `team-resume`.
+  After a reboot under it the assistant is down too: `team-resume` starts both, and `claude-coordinator` the coordinator alone, so `claude-assistant` follows it.
+- A bare `claude stop` holds only until the next reboot.
+- `team-timers disable` turns the whole heartbeat off: once it returns, no run makes a start, one already under way included.
+  A `team-resume` the heartbeat started before goes on, its coordinator and assistant included, and leaves the heartbeat off.
+
+### What waits, and what is shared
+
+UI walks and prototyping wait for a host with a screen: `team-ui --capture` and `team-ui --walk start`, the Agent Chrome and the prototyping window all refuse here.
+
+Daniel keeps the VPS set as the home PC is: no `capacity.json`, no disk encryption, their full `gh` login as the owner login, and the idle-stack sweep and the janitor off.
+
+### Known risks
+
+- The VPS's provider caps the CPU at a fraction once a few busy hours have spent the plan's CPU credits, and the cap cannot be turned off.
+- The provider can read the disk, which is not encrypted, and Daniel's full `gh` login is on it.
+- The user is in the `docker` group, which is root's equal.
+- The sessions' deny rules on `~/.ssh` and on `sudo` stop the plain ways only: another spelling, a script, or a compose file that mounts the host gets past them, and nothing on the machine holds a session that sets out to reach root through Docker.
+- Those rules refuse too much in one case: a command that only names a path under `~/.ssh` is refused.
+- After a change that locks SSH out, the provider's console is the way back in; its panel login is on no machine of the team.
+
+## 6. When something fails
 
 - Run `team-bootstrap` again; it resumes where the doctor first fails.
 - A FAIL line names its fix; when the fix is Daniel's, ask for it in one request as section 3 says.
 - `--dry-run` says what each stage would run, and Daniel's steps, changing nothing.
 - The same step failing twice, or GitHub unreachable: the rules in section 1.
 
-## 6. The worker login
+## 7. The worker login
 
 The **worker login** is the GitHub account the team's sessions (planner, builder, reviewer, the coordinator and the assistant) and, on Linux, the gate's daemon push branches and open pull requests with: it has the Write role on each project's repository and no access to the records repository.
 The **owner login** is the machine's own `gh` login, the repositories' owner, which `team-merge` and Daniel's own terminal run on.
@@ -281,6 +352,10 @@ So a ruleset holds the worker login off each `dev` and `main`, in one of two way
 
 - A branch with no merge queue, a `main` or a base without one, carries one more ruleset, apart from its other rules, with the one rule "Restrict updates" (`update` in the API), whose bypass list holds the Repository admin role and, on a `main` that a release App advances, that App.
   GitHub then refuses a push or a merge into the branch from every other account.
+  That ruleset is named `worker cannot update base`, holds the update, deletion and non-fast-forward rules on `refs/heads/<base>` and `refs/heads/main`, and bypasses the Repository admin role always.
+  `team-repo-create` adds it to a new public repository of an organisation, in its first form, and to a registered one that lacks it, as `team-repo-create --setup-only <project> --word <message id>` on Daniel's word, which leaves one already there, saying so when GitHub applies no deletion rule or no update rule, from any ruleset, to the base or `main` (one with a merge queue aside), and adds none to a queued base; on a private repository or a personal account's, which GitHub cannot restrict, it adds none and says so, and the doctor's `worker login` line warns there, as it always has.
+  Where a release App advances the project's `main`, add that App to the ruleset's bypass list after `--setup-only` adds it, or its releases stop.
+  The doctor's `worker login` FAIL for a public organisation repository whose branch no ruleset holds names that command as its fix, or this section when the project's base is queued.
 - A queued base carries no such rule, since the rule refuses GitHub's merge queue too, with "Cannot update this protected ref".
   There its rules, none of which the worker login may bypass, require a pull request, the merge queue and `agent-review` pinned to the reviewer App's id (`sops/merging.md`, "agent-team behind the reviewer App"), so nothing reaches the base but a pull request through the queue whose head that check passed.
   The reviewer App posts `agent-review` on agent-team and on each project `bin/lib/review-app-repos` lists (`sops/merging.md`, "Other projects behind the reviewer App"), so only those bases can be held this way; Conventioner's `dev` is held this way once that section's steps are done.
@@ -299,7 +374,7 @@ Until the PR that commits `bin/lib/worker-login` merges, every session runs on t
 1. Daniel: create the machine account, with two-factor authentication, and give the coordinator its login.
 2. Daniel: invite it to the organization `Chan-Software-Services` as a member, set the organization's base permission to "No permission", and give it the Write role directly on each project's repository, so it reaches no other private repository, the records one included.
 3. Daniel, then the coordinator: Daniel transfers each project still under their personal account to the organization and gives the account Write on it; the coordinator edits the registry's `repo` of each, and the PR that commits `bin/lib/worker-login` adds each move to `bin/lib/repo-moves.json`.
-4. Daniel: hold the worker login off `dev` and `main` of each public project, as "What holds each base and `main`" above says.
+4. Daniel: hold the worker login off `dev` and `main` of each public project, as "What holds each base and `main`" above says: `team-repo-create --setup-only <project>` on Daniel's word adds the update ruleset to a base with no merge queue, and a queued base takes the queue's rules instead.
    On the Free plan GitHub holds a ruleset only for public repositories, so the doctor warns, never fails, for the rest.
 5. Daniel, signed in as the machine account: create one classic token with the scopes `repo`, `workflow` and `read:org`, expiring in a year.
    `gh auth login --with-token` refuses a classic token without `read:org`.

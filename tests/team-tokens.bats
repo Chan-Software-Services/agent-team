@@ -365,7 +365,7 @@ read 3 of 3 transcripts; wrote 1 day file"
   assert_equal "$(jq -r '.source' "$prices")" "https://platform.claude.com/docs/en/about-claude/pricing"
   [[ $(jq -r '.read' "$prices") =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}$ ]]
   assert_equal "$(jq -r '.models | keys[]' "$prices" | paste -sd ' ')" \
-    "<synthetic> claude-fable-5-1 claude-fable-5-2 claude-haiku-5-5 claude-opus-4-8 claude-opus-5 claude-opus-5-5 claude-sonnet-5-5"
+    "<synthetic> claude-fable-5-1 claude-fable-5-2 claude-haiku-5-5 claude-opus-4-8 claude-opus-5 claude-opus-5-5 claude-opus-5-6 claude-sonnet-5-5 claude-sonnet-5-6"
   assert_equal "$(jq '[.models[] | ., (.above // empty) | del(.tokens, .above) | keys == ["cache_read", "cache_write_1h", "cache_write_5m", "input", "output"] and all(.[]; type == "number")] | all' "$prices")" true
   assert_equal "$(jq -c '.models["<synthetic>"] | [.[]] | unique' "$prices")" "[0]"
 }
@@ -998,7 +998,7 @@ arms_fixture() {
   report_fixture
   # r1's reply on Fable 5.2, with every type: 10k input at $8 a million (0.08), 50k one-hour writes
   # at $16 (0.8), 20k five-minute writes at $10 (0.2), 100k reads at $0.20 (0.02) and 5k output at
-  # $40 (0.2); at Opus 5.5's prices it would weigh 0.66.
+  # $40 (0.2); at Opus 5.6's prices it would weigh 0.66.
   local day=$TEAM_HOME/usage/home-pc/2026-10-20.jsonl fable
   fable=$(jq -c 'select(.request == "req_r1_1")
     | .model = "claude-fable-5-2" | .input = 10000 | .cache_write_5m = 20000 | .cache_read = 100000' "$day")
@@ -1009,11 +1009,27 @@ arms_fixture() {
   assert_equal "$(q '.models[] | select(.model == "claude-fable-5-2") | [.replies, .w]')" '[1,1.3]'
 }
 
-@test "a model with no price is weighed as Opus 5.5, with a warning" {
+@test "an Opus 5.6 and a Sonnet 5.6 reply are each weighed at their own price on every token type, with no warning" {
+  report_fixture
+  # r1's reply once on each, with every type, at 10k input, 50k one-hour writes, 20k five-minute
+  # writes, 100k reads and 5k output. Opus 5.6, $4, $8, $5, $0.20 and $20 a million: 0.66. Sonnet
+  # 5.6, $2, $4, $2.50, $0.10 and $10: 0.33, half what the unknown-model weight would give.
+  local day=$TEAM_HOME/usage/home-pc/2026-10-20.jsonl new
+  new=$(jq -c 'select(.request == "req_r1_1")
+    | .input = 10000 | .cache_write_5m = 20000 | .cache_read = 100000
+    | (.model = "claude-opus-5-6" | .request = "req_opus56"),
+      (.model = "claude-sonnet-5-6" | .request = "req_sonnet56")' "$day")
+  echo "$new" >>"$day"
+  report_json
+  assert_equal "$(q '.models[] | select(.model | endswith("-5-6")) | [.model, .replies, .w]' | paste -sd ' ')" \
+    '["claude-opus-5-6",1,0.66] ["claude-sonnet-5-6",1,0.33]'
+}
+
+@test "a model with no price is weighed as Opus 5.6, with a warning" {
   report_fixture
   sed -i 's/claude-sonnet-5-5/claude-mystery-1/' "$TEAM_HOME/usage/home-pc/2026-10-20.jsonl"
   run_bin -0 --separate-stderr team-tokens --until 2026-10-21T16:00Z --json
-  assert_equal "$stderr" "team-tokens: bin/lib/prices.json has no price for the model 'claude-mystery-1'; weighed as claude-opus-5-5"
+  assert_equal "$stderr" "team-tokens: bin/lib/prices.json has no price for the model 'claude-mystery-1'; weighed as claude-opus-5-6"
   assert_equal "$(jq -c '.models[] | select(.model == "claude-mystery-1") | .w' <<<"$output")" 0.5
 }
 

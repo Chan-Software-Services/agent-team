@@ -656,10 +656,12 @@ pub fn door_wanted(
     interrupted: &[Claim],
 ) -> Vec<Wanted> {
     let mut wanted: Vec<Wanted> = Vec::new();
-    let still = |Claim { task, key }: &Claim| {
-        effects.state(key) == Some(EffectState::Failed)
-            && !over.contains(task)
-            && !effects.done_since_settled(key, |later| made_again(key, later))
+    let made_since =
+        |Claim { key, .. }: &Claim| effects.done_since_settled(key, |later| made_again(key, later));
+    let still = |claim: &Claim| {
+        effects.state(&claim.key) == Some(EffectState::Failed)
+            && !over.contains(&claim.task)
+            && !made_since(claim)
     };
     for notice in standing.standing() {
         if notice.source != DOOR_SOURCE {
@@ -678,7 +680,7 @@ pub fn door_wanted(
         }
     }
     for claim in interrupted {
-        if !wants_a_notice(&claim.key.effect) || !still(claim) {
+        if !wants_a_notice(&claim.key.effect) || over.contains(&claim.task) || made_since(claim) {
             continue;
         }
         let key = door_key(&claim.key);

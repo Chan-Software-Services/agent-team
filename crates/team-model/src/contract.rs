@@ -242,6 +242,7 @@ pub const REQUEST_KINDS: &[&str] = &["asked", "answered", "resumed"];
 pub const WORD_LOG_KINDS: &[&str] = &[
     "merge-approved",
     "merge-default-restored",
+    "merge-delegated",
     "plan-approved",
     "retro-schedule",
     "architecture-schedule",
@@ -313,6 +314,7 @@ pub const ACT_KEY_KINDS: &[&str] = &[
     "merge-approved",
     "plan-approved",
     "merge-default-restored",
+    "merge-delegated",
     "resumed",
     "retro-schedule",
     "architecture-schedule",
@@ -320,7 +322,7 @@ pub const ACT_KEY_KINDS: &[&str] = &[
     "item-closed",
 ];
 
-pub const ACT_KEY_ABOUT: &str = "act_key, on the kinds that record a word of Daniel's (answered, merge-approved, plan-approved, merge-default-restored, resumed, retro-schedule and architecture-schedule) and, for a day verb run on a message of Daniel's (--from), on the item-opened line an add writes and the item-closed line a done, keep, drop or date writes, is the key teamd appended the line under, so a word is logged once whatever restart comes between: for a word team word log logs, <word id>/<digest>, the word id <kind>/<task>/<message id> and the digest the first 12 hex digits of the sha256 of the line less ts, its fields sorted by name at every depth, as compact JSON, for an answer team answer logs, answered/<task>/<message id>/<ask id>, with no digest, the resumed logged beside it carrying none, and for a day verb, day/<message id>/<verb>/<digest>, the digest the first 12 hex digits of the sha256 of the verb's arguments (of an add's, its item and not its text), sorted, as compact JSON; teamd alone writes it and on no other kind, a line given to team word log holding it is refused, and a retry of the word finds its line by it and logs nothing.";
+pub const ACT_KEY_ABOUT: &str = "act_key, on the kinds that record a word of Daniel's (answered, merge-approved, plan-approved, merge-default-restored, merge-delegated, resumed, retro-schedule and architecture-schedule) and, for a day verb run on a message of Daniel's (--from), on the item-opened line an add writes and the item-closed line a done, keep, drop or date writes, is the key teamd appended the line under, so a word is logged once whatever restart comes between: for a word team word log logs, <word id>/<digest>, the word id <kind>/<task>/<message id> and the digest the first 12 hex digits of the sha256 of the line less ts, its fields sorted by name at every depth, as compact JSON, for an answer team answer logs, answered/<task>/<message id>/<ask id>, with no digest, the resumed logged beside it carrying none, and for a day verb, day/<message id>/<verb>/<digest>, the digest the first 12 hex digits of the sha256 of the verb's arguments (of an add's, its item and not its text), sorted, as compact JSON; teamd alone writes it and on no other kind, a line given to team word log holding it is refused, and a retry of the word finds its line by it and logs nothing.";
 
 pub const APPENDED_FIELDS_REFUSAL: &str = "v and prev are written by the Rust append, not given";
 
@@ -865,7 +867,7 @@ const KINDS: &[KindSpec] = &[
         push: true,
         retired: None,
         about: Some(
-            "approval: the word it merged on, head (a merge-approved of the PR at its head) or default (the task's approved plan), and for history plan (a merge-preapproved of its project, retired) or standing (Daniel's merge-standing, retired); by, message and channel name Daniel's message, door's references to it and its channel, or on a plan the coordinator approved, by says so with the approval's time and the two are left out; phases_left: the phases of the task with a ticket not done when the PR merged, from team-tickets, [] when every ticket was done, absent for a task with no tickets, whose tickets could not be read, or that is a small one with no approved ticket plan (its latest plan-approved names no spec.md, or the spec.md is its builder's own: a builder launched before any approval named one, and no planner ever), whose PR is its whole scope; a non-empty list makes the task a merged part (bin/lib/lifecycle.json), whose next phase is still to build; check_run: the id of the reviewer App's agent-review check run on the head, when the team's own project merged behind it",
+            "approval: the word it merged on, head (a merge-approved of the PR at its head) or default (the task's approved plan), and for history plan (a merge-preapproved of its project, retired) or standing (Daniel's merge-standing, retired); carried, on a merge on a per-head word carried through the branch's own commits (approval head), the full sha of the word's head, which the merged head is not; delegation, on a merge on the plan the coordinator approved under Daniel's standing merge word (approval default), the door's reference to that word's message, and a merge with either is an unattended merge the circuit breaker watches; by, message and channel name Daniel's message, door's references to it and its channel, or on a plan the coordinator approved, by says so with the approval's time and the two are left out; phases_left: the phases of the task with a ticket not done when the PR merged, from team-tickets, [] when every ticket was done, absent for a task with no tickets, whose tickets could not be read, or that is a small one with no approved ticket plan (its latest plan-approved names no spec.md, or the spec.md is its builder's own: a builder launched before any approval named one, and no planner ever), whose PR is its whole scope; a non-empty list makes the task a merged part (bin/lib/lifecycle.json), whose next phase is still to build; check_run: the id of the reviewer App's agent-review check run on the head, when the team's own project merged behind it",
         ),
         required: &[
             ("pr", FieldType::Number),
@@ -884,6 +886,8 @@ const KINDS: &[KindSpec] = &[
                 "approval",
                 FieldType::OneOf(&["head", "default", "plan", "standing"]),
             ),
+            ("carried", FieldType::String),
+            ("delegation", FieldType::Id),
             ("phases_left", FieldType::Numbers),
             ("check_run", FieldType::Number),
         ],
@@ -1531,10 +1535,14 @@ const KINDS: &[KindSpec] = &[
         push: true,
         retired: None,
         about: Some(
-            "Daniel's word on the PR, appended by teamd for team word log (team-log's line) once its verifier read message back, at url, one of the task's pr events, at head, the full sha the ask named, which a pr event of url, or a review of the task since url's first pr event, logged, its message sent no earlier than the first of those that logged it; team-log requires head of every new line, and earlier lines without it hold for any head; legacy lines name only the number",
+            "Daniel's word on the PR, appended by teamd for team word log (team-log's line) once its verifier read message back, at url, one of the task's pr events, at head, the full sha the ask named, which a pr event of url, or a review of the task since url's first pr event, logged, its message sent no earlier than the first of those that logged it; team-log requires head of every new line, and earlier lines without it hold for any head; legacy lines name only the number; item, the waiting list's number Daniel's message answered by, in #coordinator; absent for \"merge all\" or a word naming the PR",
         ),
         required: &[("url", FieldType::String), ("message", FieldType::Id)],
-        optional: &[("head", FieldType::String), ACT_KEY_FIELD],
+        optional: &[
+            ("head", FieldType::String),
+            ("item", FieldType::Number),
+            ACT_KEY_FIELD,
+        ],
         field_writers: &[ACT_KEY_WRITER],
         field_when: &[],
         one_of: &[],
@@ -1656,6 +1664,78 @@ const KINDS: &[KindSpec] = &[
         optional: &[ACT_KEY_FIELD],
         field_writers: &[ACT_KEY_WRITER],
         field_when: &[],
+        one_of: &[],
+    },
+    KindSpec {
+        name: "merge-delegated",
+        writer: Writers::One("teamd"),
+        inbox: true,
+        push: true,
+        retired: None,
+        about: Some(
+            "Daniel's standing merge word: while it stands, a plan the coordinator approved counts as the default merge word on the team's own project, said in message in channel, door's references to the message and to #coordinator's channel; team-log refuses one outside #coordinator, with an id that is no Discord id, or while one stands, and teamd appends it for team word log once its verifier reads the message there as Daniel's, unedited; it stands while the latest merge-delegated or merge-delegation-withdrawn of the whole ledger is a merge-delegated, and team-merge reads the message back at each merge that rests on it",
+        ),
+        required: &[("message", FieldType::Id), ("channel", FieldType::Id)],
+        optional: &[ACT_KEY_FIELD],
+        field_writers: &[ACT_KEY_WRITER],
+        field_when: &[],
+        one_of: &[],
+    },
+    KindSpec {
+        name: "merge-delegation-withdrawn",
+        writer: Writers::List(&["team-log", "team-merge"]),
+        inbox: true,
+        push: true,
+        retired: None,
+        about: Some(
+            "Daniel's standing merge word withdrawn, said in message in channel, door's references to the message and to #coordinator's channel or the task's conversation: team-log appends it at once and never reads it back, as it does a merge-default-withdrawn; team-merge appends it itself, with reason, when a standing merge-delegated does not read back (not Daniel's, edited, deleted, out of place), with the standing word's own message and channel",
+        ),
+        required: &[("message", FieldType::Id), ("channel", FieldType::Id)],
+        optional: &[("reason", FieldType::String)],
+        field_writers: &[("reason", "team-merge")],
+        field_when: &[],
+        one_of: &[],
+    },
+    KindSpec {
+        name: "merge-breaker-tripped",
+        writer: Writers::One("team-merge"),
+        inbox: true,
+        push: true,
+        retired: None,
+        about: Some(
+            "the circuit breaker tripped: a revert of an unattended merge (a merged with delegation or carried) of the team's own project, made within 7 days of the merge, withdrawing the default merge word for scope as a merge-default-withdrawn does until a merge-default-restored gives it back; scope the project's registry name, url the reverted PR, merge its merge commit, merged_at its merged event's ts, revert the reverting commit's full sha and reverted_at that commit's committer date; logged under the task of the reverted merge",
+        ),
+        required: &[
+            ("scope", FieldType::String),
+            ("url", FieldType::String),
+            ("merge", FieldType::String),
+            ("merged_at", FieldType::String),
+            ("revert", FieldType::String),
+            ("reverted_at", FieldType::String),
+        ],
+        optional: &[],
+        field_writers: &[],
+        field_when: &[],
+        one_of: &[],
+    },
+    KindSpec {
+        name: "merge-word-refused",
+        writer: Writers::One("team-merge"),
+        inbox: true,
+        push: false,
+        retired: None,
+        about: Some(
+            "team-merge refused a word, the default word or a per-head word, on any project, for a reason the ledger alone may not show, so the PR at head (a full sha) reaches Daniel for the per-head word: word default, the default merge word (the short list, the scope, a changed plan, the branch, a catch-up head, the reviewer App's pin, a proof audit, a giving back that did not read back), or carried, a per-head word, at its own head or one it does not reach, with carried the word's head when the word names one, which no default refusal holds; reasons the texts of the refusal's reasons; logged once per PR, word and head while it stands, which it does while it names the PR's latest head and nothing that fixes its cause was logged after it",
+        ),
+        required: &[
+            ("url", FieldType::String),
+            ("head", FieldType::String),
+            ("word", FieldType::OneOf(&["default", "carried"])),
+            ("reasons", FieldType::Array),
+        ],
+        optional: &[("carried", FieldType::String)],
+        field_writers: &[],
+        field_when: &[("carried", &[("word", &["carried"])])],
         one_of: &[],
     },
     KindSpec {

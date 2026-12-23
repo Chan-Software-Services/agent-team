@@ -14,24 +14,25 @@
 # refused_emails, ledger_append, teamd_run, ledger_push, records_push, task_events,
 # task_event_array, known_task_events, open_task_events, task_status, task_worktrees, plan_task_dir,
 # plan_files, script_place_refusal, local_path, archive_left_out, rsync_rule, archive_task_dir,
-# machine_name, os_release, team_os, claude_cache_dir, tool_dirs, team_tool_path, fence_reason,
-# offline_since, offline_hold, lease_refusal, worker_refusal, assistant_refusal, capture_refusal,
-# toolkit_refusal, task_own_dirs, path_under, lease_reason, lease_gate, worktree_git_dir, wt_run,
-# wt_git, proof_wanted, proof_check, worktree_git_mismatch, worktree_git_refusal, worktree_changes,
-# memory_setting, same_path, bounded, detached, docker_bounded, docker_silence, trust_probe,
-# pool_name, pool_status, pool_entry, pool_slot, pool_slots, pool_trusted, pool_add_worktree,
-# slot_changes, secret_paths, snapshot_left_out, inert_config, worktree_tree, snapshot_message,
-# is_snapshot, wip_origin, borrow_objects, only_records, records_list, records_pathspecs,
-# origin_git, origin_reason, commit_records, records_pushed, records_push_locked, fast_forward,
-# follow_base, render_template, own_project, own_projects, own_bar, advisory_checks, review_app,
-# review_app_repos, review_app_repo_lines, base64url, review_app_jwt, review_app_api,
-# default_events_json, registered_pr, canonical_url, canonical_repo, origin_repo, moved_origin,
-# pool_move_fix, team_home_url, attribution_lines, strip_attribution, live_sessions,
-# session_context, machine_level, image_magic, image_type, discord_token, discord_api, discord_link,
-# daniel_message, assistant_place, interview_thread_task, topic_place, answer_message, github,
-# base_rules, base_merge, host_merge, clean_base_merges, queue_commit_problems, queue_commit_proof,
-# dequeue_pr, without_merge_lock, fetch_locked, merge_lock_held, merge_locks_held, pr_task,
-# review_refusal, pr_part, pr_file_reasons, tickets_digest, ticket_graph_dir, task_state_json,
+# machine_name, os_release, team_os, host_headless, claude_cache_dir, tool_dirs, team_tool_path,
+# fence_reason, offline_since, offline_hold, lease_refusal, worker_refusal, assistant_refusal,
+# capture_refusal, toolkit_refusal, task_own_dirs, path_under, lease_reason, lease_gate,
+# worktree_git_dir, wt_run, wt_git, proof_wanted, proof_check, worktree_git_mismatch,
+# worktree_git_refusal, worktree_changes, memory_setting, same_path, bounded, detached,
+# docker_bounded, docker_silence, trust_probe, pool_name, pool_status, pool_entry, pool_slot,
+# pool_slots, pool_trusted, pool_add_worktree, slot_changes, secret_paths, snapshot_left_out,
+# inert_config, worktree_tree, snapshot_message, is_snapshot, wip_origin, borrow_objects,
+# only_records, records_list, records_pathspecs, origin_git, origin_reason, commit_records,
+# records_pushed, records_push_locked, fast_forward, follow_base, render_template, own_project,
+# own_projects, own_bar, advisory_checks, review_app, review_app_repos, review_app_repo_lines,
+# base64url, review_app_jwt, review_app_api, default_events_json, registered_pr, canonical_url,
+# canonical_repo, origin_repo, moved_origin, pool_move_fix, team_home_url, attribution_lines,
+# strip_attribution, live_sessions, session_context, machine_level, image_magic, image_type,
+# discord_token, discord_api, discord_link, daniel_message, assistant_place, interview_thread_task,
+# topic_place, answer_message, github, base_rules, base_merge, host_merge, breaker_trips,
+# clean_base_merges, queue_commit_problems, queue_commit_proof, dequeue_pr, without_merge_lock,
+# fetch_locked, merge_lock_held, merge_locks_held, pr_task, review_refusal, pr_part,
+# guarded_path_reasons, pr_file_reasons, tickets_digest, ticket_graph_dir, task_state_json,
 # pr_merge_authority, loose_objects, pack_size, story_file and findings_file, and sets IMAGE_TYPE,
 # DATA_EMAIL, DATA_FILE_TYPE, DATA_PROVIDER, PACK_LOOSE, COORDINATOR_CHANNEL, INTERVIEW_CHANNEL,
 # TOPIC_CHANNEL, ASSISTANT_CHANNEL, OPS_REQUEST_MAX_AGE, TOPIC_REQUEST_MAX_AGE, TOPIC_MAX_OPEN, and
@@ -876,6 +877,29 @@ team_os() {
     Linux) [[ $(os_release ID) == arch || " $(os_release ID_LIKE) " == *" arch "* ]] && echo arch ;;
     *) return 1 ;;
   esac
+}
+
+# Whether this host has no graphical login: Linux whose systemd default target is
+# multi-user.target, or graphical.target with no display-manager.service. Anything else, a
+# systemctl that fails, says nothing or takes over 10 s included, is a desktop. It asks systemd
+# once per process.
+team_headless=
+host_headless() {
+  local target state
+  if [[ -z $team_headless ]]; then
+    team_headless=no
+    if [[ ${TEAM_KERNEL:-$(uname -s)} == Linux ]] &&
+      target=$(bounded 10 systemctl get-default 2>/dev/null </dev/null); then
+      case $target in
+        multi-user.target) team_headless=yes ;;
+        graphical.target)
+          state=$(bounded 10 systemctl show -p LoadState --value display-manager.service 2>/dev/null </dev/null) &&
+            [[ $state == not-found ]] && team_headless=yes
+          ;;
+      esac
+    fi
+  fi
+  [[ $team_headless == yes ]]
 }
 
 # Claude Code's cache directory, where it keeps each project's MCP logs: env-paths' cache of
@@ -2804,13 +2828,14 @@ review_app_api() {
   printf 'header = "Authorization: Bearer %s"\n' "$3" | curl "${args[@]}" "https://api.github.com/$2"
 }
 
-# The ledger's merge-default-withdrawn and merge-default-restored events, every task's, as one JSON
-# array (default_events in bin/lib/ledger.jq: each giving back with the thread of the task it was
-# logged under), merge_authority's $withdrawals; the whole ledger is read only once a line names
-# either kind: default_events_json
+# The ledger's merge-default-withdrawn, merge-default-restored, merge-delegated,
+# merge-delegation-withdrawn and merge-breaker-tripped events, every task's, as one JSON array
+# (default_events in bin/lib/ledger.jq: each giving back with the thread of the task it was logged
+# under), merge_authority's $withdrawals; the whole ledger is read only once a line names one of
+# the kinds: default_events_json
 default_events_json() {
   local ledger=$TEAM_HOME/ledger.jsonl
-  if [[ ! -e $ledger ]] || ! grep -qF merge-default- "$ledger"; then
+  if [[ ! -e $ledger ]] || ! grep -qE 'merge-(default-|delegat|breaker-)' "$ledger"; then
     echo '[]'
     return
   fi
@@ -3001,19 +3026,80 @@ host_merge() {
   return "$host_rc"
 }
 
+# The circuit breaker's trips (H463): for the candidate commits on stdin, one JSON object per line
+# ({sha, date, message}, date the committer date in UTC), a merge-breaker-tripped line with no ts
+# for each revert that no merge-breaker-tripped of the ledger names yet. A revert is a commit whose
+# message says "This reverts commit <7 to 40 hex>" (breaker_candidates in bin/lib/ledger.jq) of the
+# merge commit of an unattended merge of <project> (a merged with delegation or carried), or of a
+# commit that merge brought in, that holds the merge commit and was made at most 7 days after it.
+# <primary> is the project's checkout, holding the commits: a commit or a merge it does not hold
+# trips nothing. A revert of two such merges trips once, for the latest. A subshell:
+# breaker_trips <primary> <project>
+breaker_trips() (
+  local primary=$1 project=$2 candidates ledger known_and_merges line kind rest trip_merge task url merged_at
+  local sha date at named targets named_prefix full known=''
+  local -a trip_merges=()
+  local -A merge_made=()
+  candidates=$(ledger_jq 'breaker_candidates' -r) || exit 1
+  [[ -n $candidates ]] || exit 0
+  ledger=$TEAM_HOME/ledger.jsonl
+  [[ -e $ledger ]] || ledger=/dev/null
+  known_and_merges=$(ledger_jq 'ledger_events | breaker_ledger($project)' -nRr --arg project "$project" <"$ledger") || exit 1
+  while read -r kind rest; do
+    case $kind in
+      known) known+=" $rest" ;;
+      merge) trip_merges+=("$rest") ;;
+    esac
+  done <<<"$known_and_merges"
+  while read -r sha date at named; do
+    [[ " $known " != *" $sha "* ]] || continue
+    targets=()
+    for named_prefix in $named; do
+      # A prefix naming no commit, or more than one, names nothing.
+      if full=$(git -C "$primary" rev-parse --verify --quiet "$named_prefix^{commit}" 2>/dev/null); then targets+=("$full"); fi
+    done
+    ((${#targets[@]})) || continue
+    for line in "${trip_merges[@]}"; do
+      read -r trip_merge task url merged_at <<<"$line"
+      [[ $trip_merge != "$sha" ]] || continue
+      if [[ -z ${merge_made[$trip_merge]+read} ]]; then
+        merge_made[$trip_merge]=$(git -C "$primary" log -1 --format=%ct "$trip_merge^{commit}" -- 2>/dev/null) || merge_made[$trip_merge]=''
+      fi
+      [[ -n ${merge_made[$trip_merge]} ]] || continue
+      ((at - merge_made[$trip_merge] <= 7 * 86400)) || continue
+      git -C "$primary" merge-base --is-ancestor "$trip_merge" "$sha" 2>/dev/null || continue
+      for full in "${targets[@]}"; do
+        # The merge commit, or one it brought in: reachable from it and not from its first parent.
+        [[ $full == "$trip_merge" ]] || { git -C "$primary" merge-base --is-ancestor "$full" "$trip_merge" 2>/dev/null &&
+          ! git -C "$primary" merge-base --is-ancestor "$full" "$trip_merge^1" 2>/dev/null; } || continue
+        jq -cn --arg task "$task" --arg scope "$project" --arg url "$url" --arg merge "$trip_merge" --arg merged_at "$merged_at" \
+          --arg revert "$sha" --arg reverted_at "$date" '{task: $task, event: "merge-breaker-tripped", scope: $scope,
+            url: $url, merge: $merge, merged_at: $merged_at, revert: $revert, reverted_at: $reverted_at}'
+        known+=" $sha"
+        break 2
+      done
+    done
+  done <<<"$candidates"
+)
+
 # Whether <head> adds to <from> only clean merges of the base, judged in <checkout> (the caller has
 # fetched both and <base ref>), changing no ref: every commit reachable from <head> but neither
 # from <from> nor from <base ref> has exactly two parents, the second an ancestor of <base ref>,
 # and the tree git merge-tree gives its parents with no conflict. Fails printing one line naming
-# the first commit (oldest first) that is not, and why, or that <head> does not hold <from>:
-# clean_base_merges <checkout> <from> <head> <base ref>
+# the first commit (oldest first) that is not, and why, that <head> does not hold <from>, or that
+# the commits cannot be listed: clean_base_merges <checkout> <from> <head> <base ref>
 clean_base_merges() {
-  local dir=$1 from=$2 head=$3 base=$4 commit parents tree rc
+  local dir=$1 from=$2 head=$3 base=$4 commits commit parents tree rc
   if ! git -C "$dir" merge-base --is-ancestor "$from" "$head" 2>/dev/null; then
     echo "${head:0:7} does not hold ${from:0:7}"
     return 1
   fi
+  if ! commits=$(git -C "$dir" rev-list --reverse "$head" "^$from" "^$base" 2>/dev/null); then
+    echo "the commits of ${head:0:7} past ${from:0:7} and $base cannot be listed"
+    return 1
+  fi
   while IFS= read -r commit; do
+    [[ -n $commit ]] || continue
     read -r -a parents <<<"$(git -C "$dir" rev-list --parents -n 1 "$commit")"
     parents=("${parents[@]:1}")
     if ((${#parents[@]} < 2)); then
@@ -3038,7 +3124,7 @@ clean_base_merges() {
       echo "${commit:0:7} changes more than the merge of its parents"
       return 1
     fi
-  done < <(git -C "$dir" rev-list --reverse "$head" "^$from" "^$base")
+  done <<<"$commits"
 }
 
 # The proof that <sha> is the merge queue's trial commit of PR <number> of <project>, in <repo>:
@@ -3314,34 +3400,20 @@ pr_part() {
   fi
 }
 
-# Why the PR's changed files do not let the default word, given on no head, merge it unasked, read
-# from GitHub's paged list of the files of PR <number> in <repo>, of the registered project
-# <project>, using <dir> for gh's answers. The reasons, one per element of PR_FILE_REASONS, none
-# when the files allow it: the list cannot be read; it holds other than <changed files> (the PR's
-# changedFiles) files; a guarded pattern of bin/lib/guarded cannot be read by grep -E; a path holds
-# a line break; a path a guarded pattern that applies to <project> matches (a line with no @, one
-# whose @ names <project>, or @own when it is the team's own, own_project), named with its areas.
-# PR_CHANGED is the changed paths as a JSON list of {path} and, for each rename's old path, {path,
-# renamed}, [] when the list cannot be read, which returns 1, and 2 when jq fails: pr_file_reasons
-# <dir> <project> <repo> <number> <changed files>
-# shellcheck disable=SC2034 # PR_CHANGED is the caller's to read
-pr_file_reasons() {
-  local dir=$1 project=$2 repo=$3 number=$4 count=$5 listed paths humps field area applies own='' pattern lines form rc
-  local found matched out guarded=''
-  PR_FILE_REASONS=() PR_CHANGED='[]'
-  if ! github "$dir" files api "repos/$repo/pulls/$number/files" --paginate; then
-    PR_FILE_REASONS+=("GitHub cannot be read: $(<"$dir/error")")
-    return 1
-  fi
-  PR_CHANGED=$(jq -cs 'add // [] | [.[] | {path: .filename}, (select(.previous_filename) | {path: .previous_filename, renamed: .filename})]' \
-    "$dir/files") && listed=$(jq -s 'add // [] | length' "$dir/files") || return 2
-  [[ $listed == "$count" ]] ||
-    PR_FILE_REASONS+=("GitHub's list of PR #$number's files holds $listed files, not its $count changed files, so not every file could be checked")
+# Why the changed paths on stdin (PR_CHANGED's JSON: {path} and, for a rename's old path,
+# {path, renamed}) do not let a change to the registered project <project> merge unasked, one
+# reason a line, none when they allow it: a guarded pattern of bin/lib/guarded cannot be read by
+# grep -E; a path holds a line break; a path a guarded pattern that applies to <project> matches
+# (a line with no @, one whose @ names <project>, or @own when it is the team's own, own_project),
+# named with its areas. Fails when jq does: guarded_path_reasons <project>
+guarded_path_reasons() {
+  local project=$1 changed paths humps field area applies own='' pattern lines form rc found matched guarded=''
+  changed=$(cat)
   # Each guarded pattern's matches among the changed paths, as {path, area} lines: a path matches
   # as it is, or with each camelCase hump split off by an underscore (applicantSessionExpiry.ts
   # as applicant_Session_Expiry.ts, CSRFToken.ts as CSRF_Token.ts), so a pattern's words match
   # inside such a name. A path with a line break, which grep would read as two, is refused below.
-  paths=$(jq -r '.[].path' <<<"$PR_CHANGED")
+  paths=$(jq -r '.[].path' <<<"$changed") || return 1
   humps=$(sed -E 's/([[:lower:][:digit:]])([[:upper:]])/\1_\2/g; s/([[:upper:]])([[:upper:]][[:lower:]])/\1_\2/g' <<<"$paths")
   if own_project "$project"; then own=1; fi
   while read -r field pattern; do
@@ -3356,7 +3428,7 @@ pr_file_reasons() {
       rc=0
       found=$(grep -Eixn -e "$pattern" <<<"$form") || rc=$?
       if ((rc > 1)); then
-        PR_FILE_REASONS+=("the guarded pattern '$pattern' ($area) in bin/lib/guarded cannot be read by grep -E")
+        echo "the guarded pattern '$pattern' ($area) in bin/lib/guarded cannot be read by grep -E"
         break
       fi
       lines+=$(cut -d: -f1 <<<"$found")$'\n'
@@ -3364,13 +3436,36 @@ pr_file_reasons() {
     matched=$(awk 'NR == FNR { if ($0 != "") hit[$0]; next } FNR in hit' <(printf '%s' "$lines") <(printf '%s\n' "$paths"))
     guarded+=$(jq -cR --arg area "$area" 'select(. != "") | {path: ., area: $area}' <<<"$matched")$'\n'
   done <"$TEAM_LIB/guarded"
-  guarded=$(jq -cs . <<<"$guarded") || return 2
-  out=$(jq -r --argjson guarded "$guarded" '
+  guarded=$(jq -cs . <<<"$guarded") || return 1
+  jq -r --argjson guarded "$guarded" '
     def name: if .renamed then "\(.path), renamed to \(.renamed)," else .path end;
     (.[] | select(.path | test("\n")) | "\(.path | @json) holds a line break, so no guarded pattern can be matched against it"),
     (.[] | . as $file | [$guarded[] | select(.path == $file.path) | .area]
       | reduce .[] as $a ([]; if IN(.[]; $a) then . else . + [$a] end) | select(. != [])
-      | "\($file | name) is a guarded path (\(join(", "))): a change there comes back to Daniel")' <<<"$PR_CHANGED") || return 2
+      | "\($file | name) is a guarded path (\(join(", "))): a change there comes back to Daniel")' <<<"$changed"
+}
+
+# Why the PR's changed files do not let the default word, given on no head, merge it unasked, read
+# from GitHub's paged list of the files of PR <number> in <repo>, of the registered project
+# <project>, using <dir> for gh's answers. The reasons, one per element of PR_FILE_REASONS, none
+# when the files allow it: the list cannot be read; it holds other than <changed files> (the PR's
+# changedFiles) files; or guarded_path_reasons' on its paths. PR_CHANGED is the changed paths as a
+# JSON list of {path} and, for each rename's old path, {path, renamed}, [] when the list cannot be
+# read, which returns 1, and 2 when jq fails:
+# pr_file_reasons <dir> <project> <repo> <number> <changed files>
+# shellcheck disable=SC2034 # PR_CHANGED is the caller's to read
+pr_file_reasons() {
+  local dir=$1 project=$2 repo=$3 number=$4 count=$5 listed out
+  PR_FILE_REASONS=() PR_CHANGED='[]'
+  if ! github "$dir" files api "repos/$repo/pulls/$number/files" --paginate; then
+    PR_FILE_REASONS+=("GitHub cannot be read: $(<"$dir/error")")
+    return 1
+  fi
+  PR_CHANGED=$(jq -cs 'add // [] | [.[] | {path: .filename}, (select(.previous_filename) | {path: .previous_filename, renamed: .filename})]' \
+    "$dir/files") && listed=$(jq -s 'add // [] | length' "$dir/files") || return 2
+  [[ $listed == "$count" ]] ||
+    PR_FILE_REASONS+=("GitHub's list of PR #$number's files holds $listed files, not its $count changed files, so not every file could be checked")
+  out=$(guarded_path_reasons "$project" <<<"$PR_CHANGED") || return 2
   if [[ -n $out ]]; then mapfile -t -O "${#PR_FILE_REASONS[@]}" PR_FILE_REASONS <<<"$out"; fi
 }
 

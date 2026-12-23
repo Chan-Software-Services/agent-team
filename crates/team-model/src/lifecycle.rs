@@ -15,9 +15,10 @@ use crate::ids::TEAM_TASK;
 use crate::rename::door_id;
 
 macro_rules! named {
-    ($($name:ident { $($variant:ident = $wire:literal),+ $(,)? }),+ $(,)?) => {
+    ($($(#[$meta:meta])* $name:ident { $($variant:ident = $wire:literal),+ $(,)? }),+ $(,)?) => {
         $(
             #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+            $(#[$meta])*
             pub enum $name {
                 $($variant,)+
             }
@@ -338,6 +339,10 @@ pub static TABLE: Table = Table {
         row("merge-standing-withdrawn", Some(OPEN_AND_CLOSED), None),
         row("merge-default-withdrawn", Some(OPEN_AND_CLOSED), None),
         row("merge-default-restored", Some(OPEN_AND_CLOSED), None),
+        row("merge-delegated", Some(OPEN_AND_CLOSED), None),
+        row("merge-delegation-withdrawn", Some(OPEN_AND_CLOSED), None),
+        row("merge-breaker-tripped", Some(OPEN_AND_CLOSED), None),
+        row("merge-word-refused", Some(OPEN_AND_CLOSED), None),
         row("retro-schedule", Some(OPEN_AND_CLOSED), None),
         row("architecture-schedule", Some(OPEN_AND_CLOSED), None),
         row("plan-approved", None, Some(Effect::Approve)),

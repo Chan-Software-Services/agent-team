@@ -11,8 +11,9 @@
 # profile directory that is not its default one, and this one holds nothing of Daniel's own
 # browsing. Chrome is TEAM_CHROME when set (a binary), else Google Chrome's app on macOS (open
 # -na), else google-chrome-stable, google-chrome or chromium on PATH; its output goes to
-# chrome.log in the profile. Exit 0 once the port answers, 1 when no Chrome is found or the port
-# does not answer within 20 s, 2 a malformed command line.
+# chrome.log in the profile. It needs a screen: on Linux with neither DISPLAY nor WAYLAND_DISPLAY
+# set, it refuses before it starts Chrome. Exit 0 once the port answers, 1 when there is no screen,
+# no Chrome is found or the port does not answer within 20 s, 2 a malformed command line.
 set -euo pipefail
 
 die() { echo "agent-chrome: $*" >&2; exit 1; }
@@ -49,6 +50,11 @@ answers() { curl -fsS --max-time 2 "http://127.0.0.1:$port/json/version" >/dev/n
 if answers; then
   echo "agent-chrome: a browser already answers on 127.0.0.1:$port; opening nothing"
   exit 0
+fi
+
+# macOS sets neither variable.
+if [[ $(uname -s) == Linux && -z ${DISPLAY:-} && -z ${WAYLAND_DISPLAY:-} ]]; then
+  die 'no screen here (neither DISPLAY nor WAYLAND_DISPLAY is set), so the Agent Chrome cannot open; on a headless host UI walks wait (sops/machine-setup.md, "A headless host")'
 fi
 
 # The mock keychain and basic password store keep this Chrome away from the login keychain: no

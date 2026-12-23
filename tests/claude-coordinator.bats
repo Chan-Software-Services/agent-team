@@ -37,6 +37,13 @@ if [[ $1 == agents ]]; then
   fi
   exit "$(cat "$BATS_TEST_TMPDIR/agents.status" 2>/dev/null || echo 0)"
 fi
+marker=$HOME/.local/state/agent-team/coordinator-stopped
+if [[ $1 == stop ]]; then
+  if [[ -e $marker ]]; then marked=marked; else marked=unmarked; fi
+  echo "stop $2 $held $marked" >>"$STUB_CALLS/claude.lock"
+  grep -qx -- "$2" "$BATS_TEST_TMPDIR/stop.fails" 2>/dev/null && { echo "No job matching $2" >&2; exit 1; }
+  exit 0
+fi
 if [[ $1 == mcp ]]; then
   echo "mcp $held" >>"$STUB_CALLS/claude.lock"
   printf '%s\n' "$PWD" >>"$STUB_CALLS/claude.mcp-cwd"
@@ -99,10 +106,28 @@ assert_not_launched() {
   fi
 }
 
+marker() { printf '%s\n' "$HOME/.local/state/agent-team/coordinator-stopped"; }
+
+# set_marker: the stop marker, as an earlier --stop left it.
+set_marker() {
+  mkdir -p "${lock%/*}"
+  echo '{"at": "2026-07-01T10:00:00Z"}' >"$(marker)"
+}
+
+# wait_until <command...>: until it succeeds, for at most 10 s.
+wait_until() {
+  local deadline=$((SECONDS + 10))
+  until "$@"; do
+    ((SECONDS < deadline)) || { echo "timed out waiting for: $*" >&2; return 1; }
+    sleep 0.05
+  done
+}
+
 @test "--help prints the header" {
   run_bin -0 claude-coordinator --help
   assert_contains "$output" "Start the one session that owns #coordinator and the tasks' threads: the team's coordinator."
-  assert_contains "$output" "Usage: claude-coordinator [--prompt <text>] [working-directory]"
+  assert_contains "$output" "Usage: claude-coordinator [--prompt <text>] [--unless-stopped] [working-directory]"
+  assert_contains "$output" "claude-coordinator --stop"
   assert_equal "$(stub_calls claude)" ""
 }
 
@@ -486,7 +511,7 @@ JSON
   local args
   for args in "--prompt" "--prompt ''" "a b" "--other" "$HOME/agent-team --prompt x"; do
     eval "run_bin -2 --separate-stderr claude-coordinator $args"
-    assert_contains "$stderr" "usage: claude-coordinator [--prompt <text>] [working-directory]"
+    assert_contains "$stderr" "usage: claude-coordinator [--prompt <text>] [--unless-stopped] [working-directory] | --stop"
   done
   assert_equal "$(stub_calls claude)" ""
 }
@@ -901,4 +926,110 @@ SH
   text=$(tr -s ' \n' '  ' <<<"$output")
   assert_contains "$text" "the coordinator line of the team home's models.toml"
   assert_contains "$text" "sessions.jsonl"
+}
+
+@test "--stop writes the marker first, then stops every coordinator not stopped, under the launch lock" {
+  sessions "$(session 5e6f7a8b 5e6f7a8b-3333 coordinator idle)" \
+    "$(settled 9a9a9a9a 9a9a9a9a-4444 coordinator "done")" \
+    "$(settled 1b1b1b1b 1b1b1b1b-5555 coordinator stopped)" \
+    "$(session 2c2c2c2c 2c2c2c2c-6666 assistant idle)"
+  run_bin -0 claude-coordinator --stop
+  assert_equal "$output" "$(printf '%s\n' \
+    'coordinator: stopped 5e6f7a8b; the heartbeat starts none until claude-coordinator runs again' \
+    'coordinator: stopped 9a9a9a9a; the heartbeat starts none until claude-coordinator runs again')"
+  assert_equal "$(cat "$STUB_CALLS/claude.lock")" \
+    "$(printf 'agents held\nstop 5e6f7a8b held marked\nstop 9a9a9a9a held marked')"
+  jq -e '.at | fromdateiso8601' "$(marker)"
+}
+
+@test "--stop with no coordinator live sets the marker and says so, on any machine" {
+  make_machine laptop
+  run_bin -0 team lease release
+  on_machine laptop run_bin -0 team lease take
+  run_bin -0 claude-coordinator --stop
+  assert_equal "$output" "coordinator: none live; the marker is set"
+  [[ -f $(marker) ]]
+  assert_not_launched
+}
+
+@test "--stop whose claude stop fails exits 1 with the marker kept, after trying each" {
+  sessions "$(session 5e6f7a8b 5e6f7a8b-3333 coordinator idle)" \
+    "$(settled 9a9a9a9a 9a9a9a9a-4444 coordinator "done")"
+  echo 5e6f7a8b >"$BATS_TEST_TMPDIR/stop.fails"
+  run_bin -1 --separate-stderr claude-coordinator --stop
+  assert_contains "$stderr" "claude-coordinator: cannot stop the coordinator session 5e6f7a8b (No job matching 5e6f7a8b); the marker is set, so the heartbeat starts none"
+  assert_equal "$output" "coordinator: stopped 9a9a9a9a; the heartbeat starts none until claude-coordinator runs again"
+  [[ -f $(marker) ]]
+}
+
+@test "--stop whose session list does not read exits 1 with the marker kept" {
+  echo 'not JSON' >"$BATS_TEST_TMPDIR/sessions.json"
+  run_bin -1 --separate-stderr claude-coordinator --stop
+  assert_contains "$stderr" "claude-coordinator: cannot read the session list (claude agents --json --all); the marker is set"
+  [[ -f $(marker) ]]
+}
+
+@test "--stop waits for a launch under way, and keeps the marker that launch removed" {
+  sessions "$(session 5e6f7a8b 5e6f7a8b-3333 coordinator idle)"
+  mkdir -p "${lock%/*}"
+  exec {held}>"$lock"
+  flock -n "$held"
+  "$REPO_ROOT/bin/claude-coordinator" --stop >"$BATS_TEST_TMPDIR/stop.out" 2>&1 {held}>&- 3>&- &
+  stopper=$!
+  wait_until test -e "$(marker)"
+  assert_equal "$(stub_calls claude)" ""
+  # The launch under way, started by hand, removes the marker as it ends.
+  rm "$(marker)"
+  exec {held}>&-
+  wait "$stopper"
+  assert_contains "$(cat "$BATS_TEST_TMPDIR/stop.out")" "coordinator: stopped 5e6f7a8b"
+  [[ -f $(marker) ]]
+}
+
+@test "--stop whose launch lock is not freed exits 1 with the marker kept and stops nothing" {
+  sessions "$(session 5e6f7a8b 5e6f7a8b-3333 coordinator idle)"
+  mkdir -p "${lock%/*}"
+  exec {held}>"$lock"
+  flock -n "$held"
+  TEAM_STOP_LOCK_SECONDS=1 run_bin -1 --separate-stderr claude-coordinator --stop
+  exec {held}>&-
+  assert_contains "$stderr" "claude-coordinator: a launch still holds $lock after 1 s; the marker is set, so the heartbeat starts none; run claude-coordinator --stop again"
+  assert_equal "$(stub_calls claude)" ""
+  [[ -f $(marker) ]]
+}
+
+@test "--stop takes no other argument" {
+  run_bin -2 claude-coordinator --stop "$TEAM_HOME"
+  run_bin -2 claude-coordinator --prompt hi --stop
+  [[ ! -e $(marker) ]]
+}
+
+@test "--unless-stopped with the marker there refuses and keeps it" {
+  set_marker
+  run_bin -1 --separate-stderr claude-coordinator --unless-stopped
+  assert_equal "$stderr" "claude-coordinator: the coordinator was stopped with --stop; run claude-coordinator to start it"
+  assert_equal "$(cat "$(marker)")" '{"at": "2026-07-01T10:00:00Z"}'
+  assert_equal "$(stub_calls claude)" ""
+}
+
+@test "--unless-stopped with no marker launches, the prompt and directory beside it" {
+  run_bin -0 claude-coordinator --unless-stopped --prompt "Start again." "$TEAM_HOME"
+  assert_equal "$(grep -- '"--bg"' "$STUB_CALLS/claude.log" | jq -r '.[-1]')" "Start again."
+}
+
+@test "a start by hand removes the marker once a session has started" {
+  set_marker
+  run_bin -0 claude-coordinator
+  [[ ! -e $(marker) ]]
+}
+
+@test "a start that refused or failed keeps the marker" {
+  set_marker
+  sessions "$(session 5e6f7a8b 5e6f7a8b-3333 coordinator idle)"
+  run_bin -1 claude-coordinator
+  [[ -f $(marker) ]]
+  echo '[]' >"$BATS_TEST_TMPDIR/sessions.json"
+  echo 3 >"$BATS_TEST_TMPDIR/launch.status"
+  run_bin -3 claude-coordinator
+  [[ -f $(marker) ]]
 }
