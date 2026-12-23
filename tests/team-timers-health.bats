@@ -1500,14 +1500,20 @@ stray_texts() {
   { "$REPO_ROOT/bin/team-sweep" --json || true; } | jq -r '.[] | select(.kind == "stray") | .text'
 }
 
-# Replace team-sweep with the bash read from stdin, in a code checkout of the test's own.
-fake_sweep() {
+# Replace <script> with the bash read from stdin, in a code checkout of the test's own: a shared
+# script that sources the body, kept at the checkout's top as the plain file it is.
+fake_script() {
   CODE_CHECKOUT=$BATS_TEST_TMPDIR/code
   mkdir -p "$CODE_CHECKOUT"
   [[ -d $CODE_CHECKOUT/bin ]] || copy_bin "$CODE_CHECKOUT/bin"
-  rm -f "$CODE_CHECKOUT/bin/team-sweep"
-  { echo '#!/usr/bin/env bash'; cat; } >"$CODE_CHECKOUT/bin/team-sweep"
-  chmod +x "$CODE_CHECKOUT/bin/team-sweep"
+  cat >"$CODE_CHECKOUT/$1.body"
+  # shellcheck disable=SC2016  # the shared script expands $0, not this one
+  printf '%s\n' '#!/usr/bin/env bash' 'source "${0%/bin/*}/${0##*/}.body"' | shared_make sourced-body
+  ln -f "$BATS_RUN_TMPDIR/shared/sourced-body" "$CODE_CHECKOUT/bin/$1"
+}
+
+fake_sweep() {
+  fake_script team-sweep
 }
 
 @test "a sweep finding seen at every run for an hour with nothing logged since posts one unattended alert; at 59 minutes nothing; later runs post nothing; its clearing resolves it" {
@@ -1871,3 +1877,159 @@ SH
   assert_equal "$(alerts_shown | wc -l)" 1
   jq -e '.content | startswith("The coordinator on home-pc has left 1 finding unattended for over an hour")' <<<"$(alerts_shown)"
 }
+
+# The account out of usage: the coordinator step's read of team-quota status, its reading written
+# as quota_reading writes it.
+
+# A session is stray and its finding was first seen 61 minutes ago, with nothing logged for two
+# hours.
+left_for_an_hour() {
+  stub_reply claude "$STRAY"
+  run_bin -0 team-timers run
+  date_ledger 120
+  date_record '.findings[].since = ago(61)'
+}
+
+@test "while the week or the 5-hour window is used up, no finding is left unattended: one first seen 61 minutes ago is dated at the look and nothing is posted; once a reading says 20%, the same finding posts the alert" {
+  left_for_an_hour
+  local windows back
+  for windows in "100 10" "20 100"; do
+    # shellcheck disable=SC2086 # the week's and the 5-hour window's use, two words
+    quota_reading $windows
+    date_record '.findings[].since = ago(61)'
+    back=$(date -u +%FT%TZ)
+    run_bin -0 team-timers run
+    assert_equal "$(alerts_shown)" ""
+    jq -e --arg back "$back" '(.findings | length) == 1 and .findings[0].since >= $back' "$record"
+    view
+    assert_equal "$(problem_of unattended)" null
+  done
+
+  quota_reading 20
+  date_record '.findings[].since = ago(61)'
+  run_bin -0 team-timers run
+  view
+  jq -e '.alerting' <<<"$(problem_of unattended)"
+  jq -e '.content | endswith(". It may be stalled: look at its session, and restart it with claude-coordinator if it is.")' <<<"$(alerts_shown)"
+  # A record with no models_out, as one written before it, still reads.
+  date_record 'del(.models_out)'
+  view
+  jq -e '.alerting' <<<"$(problem_of unattended)"
+
+  # The open alert is resolved once the week reaches 100%.
+  quota_reading 100
+  run_bin -0 team-timers run
+  assert_equal "$(open_alerts)" ""
+  [[ $(jq -r .content <<<"$(alerts_shown)") == *$'\n'"-# Resolved at "* ]]
+}
+
+@test "looks that alternate between 100% and 96% of the week, as the real readings did, post nothing" {
+  left_for_an_hour
+  local used
+  # 35 minutes pass between the looks, so two in a row that did not count would leave the finding.
+  for used in 100 96 100 96; do
+    quota_reading "$used"
+    date_record '.findings[].since |= (fromdateiso8601 - 35 * 60 | todate)'
+    run_bin -0 team-timers run
+  done
+  view
+  assert_equal "$(problem_of unattended)" null
+  assert_equal "$(alerts_shown)" ""
+}
+
+# Change this machine's quota reading with the jq <filter>, kept on its one line, as team-quota
+# reads it: edit_reading <jq arguments> <filter>
+edit_reading() {
+  jq -c "$@" "$state/quota.json" >"$state/quota.json.new"
+  mv "$state/quota.json.new" "$state/quota.json"
+}
+
+# status_holds <filter>: whether team-quota status --json, as the reading stands, passes it.
+status_holds() {
+  "$REPO_ROOT/bin/team-quota" status --json | jq -e "$1"
+}
+
+# <time> as team-quota words a reset to come, in Daniel's zone.
+resets() {
+  echo "resets $(LC_ALL=C TZ=$(jq -r .zone "$TEAM_HOME/zone.json") date -d "$1" '+%a %H:%M')"
+}
+
+@test "a model's own week used up holds no finding back: the alert is posted and ends by naming the limit and its remedy, two models joined" {
+  printf '{"zone": "Asia/Kolkata"}\n' >"$TEAM_HOME/zone.json"
+  left_for_an_hour
+  quota_reading 20 10 100
+  run_bin -0 team-timers run
+  local fable opus remedy
+  fable=$(resets "$WEEK_RESETS")
+  remedy="it is waiting for that, so stop it and start it with claude-coordinator on another model (sops/models.md). Otherwise it may be stalled: look at its session, and restart it with claude-coordinator if it is."
+  jq -e --arg end ". Fable's week is used up ($fable): if the coordinator runs on Fable $remedy" \
+    '.content | endswith($end)' <<<"$(alerts_shown)"
+  jq -e --arg resets "$fable" '.models_out == [{name: "Fable", reset_text: $resets}]' "$record"
+
+  stub_reply claude "$COORDINATOR"
+  run_bin -0 team-timers run
+  stub_reply claude "$STRAY"
+  run_bin -0 team-timers run
+  date_record '.findings[].since = ago(61)'
+  edit_reading '.models += [{name: "Opus", used: 100, resets_at: "2036-11-18T12:00:00Z"}]'
+  run_bin -0 team-timers run
+  opus=$(resets 2036-11-18T12:00:00Z)
+  jq -se --arg end ". Fable's week ($fable) and Opus's week ($opus) are used up: if the coordinator runs on one of them $remedy" \
+    'length == 2 and (.[1].content | endswith($end))' <<<"$(alerts_shown)"
+}
+
+@test "99%, a window whose reset has passed, a reading over 180 minutes old and a quota that fails or hangs leave a finding to age and the alert as it was" {
+  left_for_an_hour
+  # aged: a run over the reading as it stands finds the finding, first seen 61 minutes ago,
+  # left unattended, no model out.
+  aged() {
+    date_record '.findings[].since = ago(61)'
+    run_bin -0 team-timers run
+    view
+    jq -e '.alerting' <<<"$(problem_of unattended)"
+    jq -e '.models_out == [] and (.steps.coordinator == null)' "$record"
+    jq -e '.content | endswith(". It may be stalled: look at its session, and restart it with claude-coordinator if it is.")' <<<"$(alerts_shown)"
+  }
+  quota_reading 99 99 99
+  status_holds '.fresh and ([.windows[] | select(.used == 99 and (.reset | not))] | length) == 3'
+  aged
+  week_resets=2026-01-05T09:00:00Z hour_resets=2026-01-05T09:00:00Z quota_reading 100 100 100
+  status_holds '.fresh and ([.windows[] | select(.used == 100 and .reset)] | length) == 3'
+  aged
+  quota_reading 100 100 100
+  edit_reading --arg at "$(ago 200)" '.at = $at'
+  status_holds '(.fresh | not) and any(.windows[]; .name == "seven_day" and .used == 100 and (.reset | not))'
+  aged
+
+  # A quota that cannot be read is the quota step's to report, and the coordinator step logs
+  # nothing of it.
+  quota_reading 100 100 100
+  fake_script team-quota <<'EOF'
+echo "team-quota: the team home cannot be read" >&2
+exit 1
+EOF
+  date_record '.findings[].since = ago(61)'
+  run_bin -1 team-timers run
+  view
+  jq -e '.alerting' <<<"$(problem_of unattended)"
+  jq -e '.models_out == [] and (.steps.coordinator == null)' "$record"
+  assert_equal "$(grep -c ' coordinator: ' "$log")" 0
+
+  # The run's first read is the coordinator step's: one that outlasts its limit is stopped before
+  # it can say the week is used up. The later reads fail, as above.
+  fake_script team-quota <<'EOF'
+called=${0%/bin/*}/team-quota.called
+[[ ! -e $called ]] || exit 1
+: >"$called"
+sleep 8
+echo '{"schema":"team-quota/1","fresh":true,"windows":[{"name":"seven_day","used":100,"reset":false}]}'
+EOF
+  date_record '.findings[].since = ago(61)'
+  TEAM_TIMERS_LIMIT_LOOK_SECONDS=1 run_bin -1 team-timers run
+  view
+  jq -e '.alerting' <<<"$(problem_of unattended)"
+  jq -e '.models_out == [] and (.steps.coordinator == null)' "$record"
+  assert_equal "$(grep -c ' coordinator: ' "$log")" 0
+  assert_equal "$(alerts_shown | grep -c '"content":"The coordinator on home-pc has left ')" 1
+}
+

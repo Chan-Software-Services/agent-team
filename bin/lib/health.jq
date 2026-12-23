@@ -23,15 +23,16 @@
 #    assistant: the same of a session named assistant, from the same read,
 #    findings: [{key, task, kind, session, text, since}], the sweep findings the last coordinator
 #      step that could run team-sweep --json saw, each keyed by its task, kind and session as the
-#      sweep watch keys them, with when a look first saw it since it last cleared (null before any
-#      step ran the sweep)}
+#      sweep watch keys them, with when a look first saw it since it last cleared, or the last look
+#      that found the account out of usage (null before any step ran the sweep),
+#    models_out: [{name, reset_text}], the models whose own week that look found used up}
 # Keys it does not name are kept as they are. The open alerts are notices of the health source,
 # which teamd keeps (team notice judge), and health_alert_wanted gives what to judge.
 
 # The thresholds, each defined here once: a checkpoint failing for `runs` runs in a row alerts, a
 # heartbeat or a good checkpoint older than `stale_minutes` alerts, any other step alerts after
-# `step_runs` runs in a row, and a sweep finding seen at every look for `unattended_minutes` with
-# no one attending logging a line since alerts.
+# `step_runs` runs in a row, and a sweep finding seen at every look for `unattended_minutes`, none
+# of them out of usage, with no one attending logging a line since alerts.
 def health_limits: {runs: 2, stale_minutes: 15, step_runs: 12, unattended_minutes: 60};
 
 # The thresholds with team-timers' seams laid over them, each a number given as a string, or
@@ -131,8 +132,10 @@ def health_ahead($now): (try health_epoch catch null) as $at | $at != null and $
 # in one second are two), start, now, ended (null while the run goes on), last_checkpoint, offline,
 # login_refused} and $results the run's result entries, in order: {step, reason (null when it went
 # well), more}, {holding}, {lease_renewed}, {ledger}, {coordinator_live}, {assistant_live} and
-# {findings: {at, list}}, the sweep's look at the time at. A step fails in a run when any entry of
-# it failed, with the first failure's reason; a step with no entry did not run and keeps its entry;
+# {findings: {at, list, out_of_usage, models_out}}, the sweep's look at the time at, out_of_usage
+# whether the account was then out of usage (no key reads as false) and models_out as the record
+# holds it (no key reads as []). A step fails in a run when any entry of it failed, with the first
+# failure's reason; a step with no entry did not run and keeps its entry;
 # a failure counts once per run however often it is folded, and so does a run with no coordinator or
 # no assistant. A run with no coordinator_live (its session list unreadable, or the step not run)
 # keeps the coordinator as the record has it, and one with no assistant_live the assistant likewise,
@@ -143,7 +146,10 @@ def health_ahead($now): (try health_epoch catch null) as $at | $at != null and $
 # ledger.last_event (one the record does not hold) is ahead of this look (health_ahead), as a clock
 # put back leaves them, so a finding is aged only while it is seen at every run: a failed look, a
 # sleep or such a stamp ahead starts it again, and a long run does not; a new one is dated at the
-# look, and one the look does not hold is dropped, so a finding that comes back starts again.
+# look, and one the look does not hold is dropped, so a finding that comes back starts again. A look
+# with out_of_usage true dates every finding at itself too, so none ages while the account is out of
+# usage and one still there afterwards is aged from the last such look. A run with no look keeps the
+# record's models_out.
 def health_fold($run; $results; $limits):
   (if type == "object" and .schema == "team-health/1" then . else {} end) as $prev
   | (reduce ($results[] | select(.step)) as $r ({};
@@ -160,6 +166,7 @@ def health_fold($run; $results; $limits):
       else del(.[$e.key]) end)) as $steps
   | ([$results[] | select(has("holding")) | .holding] | last // false) as $holding
   | ([$results[] | select(has("ledger")) | .ledger] | last // $prev.ledger) as $ledger
+  | ([$results[] | select(has("findings")) | .findings] | last) as $look
   | $prev + {
       schema: "team-health/1",
       machine: $run.machine,
@@ -175,12 +182,13 @@ def health_fold($run; $results; $limits):
       ledger: $ledger,
       coordinator: health_session($run; $results; "coordinator_live"; $prev.coordinator),
       assistant: health_session($run; $results; "assistant_live"; $prev.assistant),
-      findings_at: ([$results[] | select(has("findings")) | .findings.at] | last),
-      findings: (([$results[] | select(has("findings")) | .findings] | last) as $look
-        | if $look == null then $prev.findings
+      findings_at: $look.at,
+      models_out: (if $look == null then $prev.models_out else $look.models_out // [] end),
+      findings: (if $look == null then $prev.findings
           else ($prev.last_run.end // $prev.written) as $then
             | $ledger.last_event as $event
-            | (if ($prev.findings_at | type) == "string" and ($then | type) == "string"
+            | (if $look.out_of_usage != true
+                  and ($prev.findings_at | type) == "string" and ($then | type) == "string"
                   and ($prev.findings_at | health_ahead($look.at | health_epoch) | not)
                   and ($event == $prev.ledger.last_event
                     or ($event | health_ahead($look.at | health_epoch) | not))
@@ -193,6 +201,21 @@ def health_fold($run; $results; $limits):
                 if any(.[]; .key == $f.key) then . else . + [$f + {since: ($seen[$f.key] // $look.at)}] end)
           end)
     };
+
+# The unattended alert's last words, from the record's models_out (the input, null as []): look at a
+# coordinator that may be stalled, or, while models' own weeks are used up, first whether it is
+# waiting for one of them: health_remedy
+def health_remedy:
+  "may be stalled: look at its session, and restart it with claude-coordinator if it is." as $stalled
+  | (. // []) as $out
+  | if $out == [] then "It \($stalled)"
+    else
+      ($out | map("\(.name)'s week (\(.reset_text))")) as $weeks
+      | (if ($out | length) == 1 then
+          "\($out[0].name)'s week is used up (\($out[0].reset_text)): if the coordinator runs on \($out[0].name)"
+        else "\($weeks[:-1] | join(", ")) and \($weeks[-1]) are used up: if the coordinator runs on one of them" end)
+      + " it is waiting for that, so stop it and start it with claude-coordinator on another model (sops/models.md). Otherwise it \($stalled)"
+    end;
 
 # A text cut to <n> characters, its end marked: health_cut($n)
 def health_cut($n): if length > $n then .[:$n - 3] + "..." else . end;
@@ -330,7 +353,7 @@ def health_problems($lease; $now; $limits):
           alert: "No assistant session is live on \($rec.machine) since \($a.since | health_clock): your messages in #assistant go unread until one runs. Start it with claude-assistant."}]
     else [] end) as $assistant
   # The sweep's findings seen at every look for the unattended minutes with no line of someone
-  # attending logged since the first look saw them: the coordinator is live but leaves them.
+  # attending logged since the time each is dated from: the coordinator is live but leaves them.
   # Alerting by definition; no sweep kind, since it is about the coordinator itself. Not raised
   # beside the coordinator problem, whose alert says why nothing is attended, nor before this
   # holding began, nor when the last run made no look, nor beside the heartbeat problem, since a
@@ -356,7 +379,7 @@ def health_problems($lease; $now; $limits):
               alert: ("The coordinator on \($rec.machine) has left \($count) unattended for over an hour, with nothing logged since \($logged // $since | health_clock): "
                 + ($left[0].text // "a finding with no text" | health_sentence)
                 + (if $n > 1 then "; and \($n - 1) more" else "" end)
-                + ". It may be stalled: look at its session, and restart it with claude-coordinator if it is.")}]
+                + ". " + ($rec.models_out | health_remedy))}]
         end
     end) as $unattended
   | (($rec.ledger.count // 0) > 0 and $steps.ledger != null) as $unparsed

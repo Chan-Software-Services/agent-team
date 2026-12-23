@@ -1822,6 +1822,24 @@ usage_read_now() {
     >"$HOME/.local/state/agent-team/quota-usage.json"
 }
 
+# The resets quota_reading gives its windows, both far ahead.
+WEEK_RESETS=2036-11-17T09:00:00Z
+HOUR_RESETS=2036-11-14T18:00:00Z
+
+# Write this machine's quota reading, as team-quota line writes it:
+# quota_reading <week used> [<5-hour used> [<Fable's used>]], read now, the week resetting at
+# $WEEK_RESETS (or $week_resets when set) and the 5-hour window at $HOUR_RESETS (or $hour_resets).
+quota_reading() {
+  local state=$HOME/.local/state/agent-team
+  mkdir -p "$state"
+  jq -cn --arg at "$(date -u +%FT%TZ)" --argjson week "$1" --argjson hour "${2:-10}" --arg fable "${3:-}" \
+    --arg week_resets "${week_resets:-$WEEK_RESETS}" --arg hour_resets "${hour_resets:-$HOUR_RESETS}" \
+    '{at: $at, machine: "home-pc",
+      windows: {five_hour: {used: $hour, resets_at: $hour_resets}, seven_day: {used: $week, resets_at: $week_resets}},
+      models: (if $fable == "" then [] else [{name: "Fable", used: ($fable | tonumber), resets_at: $week_resets}] end)}' \
+    >"$state/quota.json"
+}
+
 # A backlog story of <project> in the team home, its front matter as the backlog writes it:
 # backlog_story <project> <path under backlog/> <id> [<status> [<pr list>]]
 backlog_story() {
