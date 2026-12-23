@@ -1551,13 +1551,14 @@ $own"
 [[ \$1 != -w ]] || : >"$BATS_TEST_TMPDIR/asked"
 exec "$real_flock" "\$@"
 SH
-  # Once the waiter has asked, the branch is pushed for it and the lock let go.
+  # Once the waiter has asked, the branch is pushed for it and the lock let go. The push goes by
+  # env, so it runs the stub git that logs it, not the git this shell has already looked up.
   {
     for ((i = 0; i < 600; i++)); do
       [[ ! -e $BATS_TEST_TMPDIR/asked ]] || break
       sleep 0.05
     done
-    [[ ! -e $BATS_TEST_TMPDIR/asked ]] || git -C "${TEAM_HOME:?}" push -q origin dev
+    [[ ! -e $BATS_TEST_TMPDIR/asked ]] || env git -C "${TEAM_HOME:?}" push -q origin dev
     release_merge_lock "$holder"
   } >/dev/null 2>&1 3>&- &
   pusher=$!
