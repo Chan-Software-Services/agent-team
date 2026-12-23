@@ -5928,6 +5928,7 @@ PLANTED
   # This file is left out, since it writes that form into its fixtures.
   run grep -rnF --include='*.bats' --include='*.bash' --exclude=repo.bats --exclude-dir=vendor \
     'git -C "$TEAM_HOME"' "$REPO_ROOT/tests"
+  [[ -z $output ]] || echo 'write each of these as git -C "${TEAM_HOME:?}"' >&2
   assert_equal "$output" ""
   assert_equal "$status" 1
 }

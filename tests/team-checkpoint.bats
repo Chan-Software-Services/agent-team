@@ -1518,23 +1518,15 @@ $own"
 }
 
 @test "a push of the records that waits out another's lock keeps its commit, and the next checkpoint pushes it" {
-  local gitdir theirs holder waited
+  local gitdir theirs holder
   gitdir=$(git -C "${TEAM_HOME:?}" rev-parse --absolute-git-dir)
   theirs=$(team_tip)
-  # shellcheck disable=SC2016
-  bash -c 'exec 9>>"$1" && flock -n 9 && : >"$1.held" && exec sleep 600' _ "$gitdir/records-push.lock" >/dev/null 2>&1 3>&- &
-  holder=$!
-  for ((waited = 0; waited < 600; waited++)); do
-    [[ ! -e $gitdir/records-push.lock.held ]] || break
-    pause 0.05
-  done
-  [[ -e $gitdir/records-push.lock.held ]]
+  holder=$(hold_file_lock "$gitdir/records-push.lock" -x)
   mkdir -p "$TEAM_HOME/tasks"
   # shellcheck disable=SC2016
   run --separate-stderr env NET_TIMEOUT=2 bash -c 'source "$1/bin/lib/team.sh" && NET_ERR=$(team_mktemp) &&
     echo "a note" >"${TEAM_HOME:?}/tasks/note.md" && commit_records "chore: a note" tasks/note.md' commit-note "$REPO_ROOT"
-  kill "$holder"
-  wait "$holder" || true
+  release_merge_lock "$holder"
   assert_equal "$status" 1
   assert_equal "$stderr" "commit-note: team home: committed $(git -C "${TEAM_HOME:?}" rev-parse --short HEAD) chore: a note; cannot push dev: another push of the records held its lock for 2s"
   assert_equal "$(git -C "${TEAM_HOME:?}" log -1 --format=%s)" "chore: a note"
@@ -1545,29 +1537,35 @@ $own"
 }
 
 @test "a push that finds, once it has the lock, that its holder pushed the branch pushes nothing" {
-  local gitdir holder waited
+  local gitdir holder pusher real_flock
   gitdir=$(git -C "${TEAM_HOME:?}" rev-parse --absolute-git-dir)
   log_pushes
   mkdir -p "$TEAM_HOME/tasks"
-  # The holder pushes the branch once the waiter has committed to it, then lets the lock go.
-  # shellcheck disable=SC2016
-  bash -c 'exec 9>>"$1" && flock -n 9 && : >"$1.held" || exit 1
+  holder=$(hold_file_lock "$gitdir/records-push.lock" -x)
+  # The stub marks the waiter's ask for the push lock, its one flock -w, which it makes only after
+  # its first look at whether the branch is pushed.
+  real_flock=$(command -v flock)
+  export TEAM_PATH_FIRST=$BATS_TEST_TMPDIR/stubs
+  stub_command flock
+  stub_script flock <<SH
+[[ \$1 != -w ]] || : >"$BATS_TEST_TMPDIR/asked"
+exec "$real_flock" "\$@"
+SH
+  # Once the waiter has asked, the branch is pushed for it and the lock let go.
+  {
     for ((i = 0; i < 600; i++)); do
-      [[ $(git -C "${TEAM_HOME:?}" log -1 --format=%s) != "chore: a note" ]] || break
+      [[ ! -e $BATS_TEST_TMPDIR/asked ]] || break
       sleep 0.05
     done
-    git -C "${TEAM_HOME:?}" push -q origin dev' _ "$gitdir/records-push.lock" >/dev/null 2>&1 3>&- &
-  holder=$!
-  for ((waited = 0; waited < 600; waited++)); do
-    [[ ! -e $gitdir/records-push.lock.held ]] || break
-    pause 0.05
-  done
-  [[ -e $gitdir/records-push.lock.held ]]
+    [[ ! -e $BATS_TEST_TMPDIR/asked ]] || git -C "${TEAM_HOME:?}" push -q origin dev
+    release_merge_lock "$holder"
+  } >/dev/null 2>&1 3>&- &
+  pusher=$!
   # shellcheck disable=SC2016
   run -0 --separate-stderr bash -c 'source "$1/bin/lib/team.sh" && NET_ERR=$(team_mktemp) &&
     echo "a note" >"${TEAM_HOME:?}/tasks/note.md" && commit_records "chore: a note" tasks/note.md &&
     echo "pushed <$RECORDS_PUSHED>"' commit-note "$REPO_ROOT"
-  wait "$holder"
+  wait "$pusher"
   assert_equal "$stderr" ""
   assert_equal "$output" "team home: committed $(git -C "${TEAM_HOME:?}" rev-parse --short HEAD) chore: a note
 pushed <>"
