@@ -63,6 +63,7 @@ pub trait Platform {
     fn listen(&self, path: &Path) -> Result<Listener, Error>;
     fn peer(&self, stream: &UnixStream) -> Result<Peer, Error>;
     fn ancestry(&self, pid: u32) -> Result<Vec<u32>, Error>;
+    fn process_started(&self, pid: u32) -> Result<Option<String>, Error>;
     fn bound_sockets(&self, pid: u32, limit: Duration) -> Result<Vec<PathBuf>, Error>;
     fn spawn(&self, spec: &ProcessSpec) -> Result<Child, Error>;
     fn signal(&self, child: &Child, signal: Signal) -> Result<(), Error>;

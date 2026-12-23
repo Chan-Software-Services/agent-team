@@ -545,28 +545,47 @@ teamd_test_stop() {
 
 # One heartbeat of teamd's own, as the machine runs it: a teamd that finds the health record's last
 # run over five minutes old starts team-timers run at once, as its child. Returns when that run has
-# ended; its lines are the last in heartbeat.log. The test has made heartbeat-enabled.
+# ended and that teamd has stopped; its lines are the last in heartbeat.log. The test has made
+# heartbeat-enabled, which is away while the run is under way, so that no five-minute mark starts a
+# second one; a run that reads the flag or removes it finds none, so no test of that uses this.
 teamd_heartbeat() {
-  local tick ended state=$HOME/.local/state/agent-team record
-  record=$state/health.json
+  local tick started ended state=$HOME/.local/state/agent-team record flag
+  record=$state/health.json flag=$state/heartbeat-enabled
   teamd_test_stop
   if [[ -e $record ]]; then
     jq '.last_run.start = (now - 6 * 60 | floor | todate)' "$record" >"$record.new"
     mv "$record.new" "$record"
   fi
-  ended=$(heartbeats_ended)
+  started=$(heartbeats_started) ended=$(heartbeats_ended)
   TEAMD_TEST_HEARTBEAT=1 TEAMD_TEST_IDLE_EXIT=60 run_bin -0 team status
   for ((tick = 0; tick < 600; tick++)); do
-    (($(heartbeats_ended) == ended)) || return 0
+    if [[ -e $flag ]] && (($(heartbeats_started) > started)); then
+      mv "$flag" "$BATS_TEST_TMPDIR/heartbeat-enabled"
+    fi
+    if (($(heartbeats_ended) > ended)); then
+      teamd_test_stop
+      [[ -e $flag ]] || mv "$BATS_TEST_TMPDIR/heartbeat-enabled" "$flag"
+      return 0
+    fi
     pause 0.1
   done
   echo "teamd's heartbeat did not end in a minute" >&2
   return 1
 }
 
+# How many heartbeat runs the test's teamds have logged the start of.
+heartbeats_started() {
+  teamd_logged 'heartbeat: team-timers run started at'
+}
+
 # How many heartbeats the test's teamds have logged the end of.
 heartbeats_ended() {
-  cat "$HOME"/.local/state/agent-team/teamd/teamd.log.* 2>/dev/null | grep -c 'heartbeat: the run started at .* ended at' || true
+  teamd_logged 'heartbeat: the run started at .* ended at'
+}
+
+# How many lines of the test's teamds' logs match <pattern>.
+teamd_logged() {
+  cat "$HOME"/.local/state/agent-team/teamd/teamd.log.* 2>/dev/null | grep -c "$1" || true
 }
 
 # as_launch <session> <command>...: runs <command> as a process of the launch of <session> (its 8
