@@ -3243,6 +3243,22 @@ $ready"
   no_github
 }
 
+@test "queue-ready: none while the cores are full, and the top ready proposal is named once the load is low" {
+  # The real team-capacity, on a reading with memory free.
+  mkdir -p "$TEAM_HOME/tasks"
+  level_record minor
+  capacity_reading 0 8
+  queued_ready top 1 "the fix that matters most"
+  echo '0 24.00 0 1/200 4242' >"$TEAM_LOADAVG"
+  run_bin -0 team-sweep --json
+  assert_equal "$output" "[]"
+  echo '0 6.00 0 1/200 4242' >"$TEAM_LOADAVG"
+  run_bin -1 team-sweep --json
+  assert_equal "$(jq -c 'map([.kind, .next])' <<<"$output")" '[["queue-ready","team-open --queued top"]]'
+  assert_contains "$output" "queue: room for one more task at minor (30%): "
+  no_github
+}
+
 @test "queue-ready: a proposal whose project's treehouse pool has no free tree is passed over, and none is named when every ready proposal's pool is full" {
   queue_room
   # th, beside proj, on a treehouse pool whose treehouse.toml caps it at one tree, held.
