@@ -59,7 +59,7 @@ comes_to_run() {
   comes_to_run "$pid" "$TEAMD_FOR_TESTS"
   # It ends by itself once idle, so a test that never stops it leaves nothing, and appends nothing
   # the test did not ask for.
-  assert_contains "$(ps -ww -o args= -p "$pid")" "serve --idle-exit 120 --no-heartbeat --no-inbox --no-lease-watch"
+  assert_contains "$(ps -ww -o args= -p "$pid")" "serve --idle-exit 900 --no-heartbeat --no-inbox --no-lease-watch"
   launchctl bootout "$domain/agent-team-teamd"
   gone_or_zombie "$pid"
 }
