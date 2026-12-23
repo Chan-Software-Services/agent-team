@@ -96,6 +96,32 @@ mod with_a_video {
     team_fetch::contract_suite!(FakeReel);
 }
 
+struct UnlookableReel;
+
+impl Subject for UnlookableReel {
+    type Fetcher = FakeFetcher;
+
+    fn link() -> Link {
+        Link::parse("https://www.instagram.com/reel/Cinvented01/").unwrap()
+    }
+
+    fn fetcher(_scene: Scene) -> FakeFetcher {
+        FakeFetcher::new(Kind::Reel, Canned::LoginWall)
+    }
+
+    fn arguments(fetcher: &FakeFetcher) -> Vec<String> {
+        fetcher.arguments()
+    }
+}
+
+#[test]
+#[should_panic(expected = "a look of a video succeeds")]
+fn the_suite_fails_a_kind_with_a_video_whose_look_fails() {
+    team_fetch::contract::a_look_of_a_video_succeeds_and_a_kind_with_no_video_refuses_it::<
+        UnlookableReel,
+    >();
+}
+
 #[test]
 fn a_canned_reel_is_looked_at_with_an_image_a_moment() {
     let fetcher = FakeFetcher::new(

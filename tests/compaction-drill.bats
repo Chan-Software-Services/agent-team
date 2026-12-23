@@ -431,7 +431,8 @@ compaction-drill: not recorded: team-drill: neither TEAM_HOME nor ~/.config/agen
   # It says it records its run, and where.
   assert_contains "$output" "drills.jsonl"
   assert_contains "$output" "bin/team-drill record compaction"
-  # And that it runs on the coordinator.compaction-drill line, whose model and effort its detail names.
+  # And that it runs on the coordinator.compaction-drill line, whose model and effort its detail
+  # names.
   assert_contains "$output" "coordinator.compaction-drill"
   assert_contains "$output" "model=<m> effort=<e>"
   run -2 "$REPO_ROOT/tests/compaction-drill" extra

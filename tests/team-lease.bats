@@ -56,8 +56,8 @@ steal_on() {
   on_machine "$1" typed_lease "$STEAL_PROMPT" "$2" -0 take --steal
 }
 
-# typed_lease for a steal that accepts the ledger: types <name> at the steal's prompt, then <count> at
-# the acceptance's: typed_both <name> <count> [<run option>...]
+# typed_lease for a steal that accepts the ledger: types <name> at the steal's prompt, then <count>
+# at the acceptance's: typed_both <name> <count> [<run option>...]
 typed_both() {
   local steps=("$STEAL_PROMPT" "$1" "$ACCEPT_PROMPT" "$2")
   shift 2
@@ -65,8 +65,8 @@ typed_both() {
   run "$@" typed "${steps[@]}" -- "${TEAM_CLI_FOR_TESTS:?}" lease take --steal --accept-ledger
 }
 
-# home-pc holds the lease, anchored at two ledger lines that laptop, whose one line is another, never
-# pulled: no plain take or steal of laptop's passes the anchor.
+# home-pc holds the lease, anchored at two ledger lines that laptop, whose one line is another,
+# never pulled: no plain take or steal of laptop's passes the anchor.
 lose_home_pc() {
   team_lease -0 take
   printf '%s\n' '{"a": 1}' '{"b": 2}' >>"$TEAM_HOME/ledger.jsonl"
@@ -284,6 +284,21 @@ checkout_state() {
   assert_equal "$(git -C "${origin:?}" rev-parse lease)" "$tip"
   assert_equal "$(cat "$HOME/.local/state/agent-team/lease.json")" "$record"
   assert_equal "$(git -C "${TEAM_HOME:?}" for-each-ref)" "$refs"
+}
+
+@test "with the records login refused, status shows the last known lease unconfirmed, names the refused login and exits 1" {
+  records_over_https
+  team_lease -0 take
+  rm "$HOME/.config/agent-team/records-token"
+
+  team_lease -1 --separate-stderr status
+  assert_equal "${lines[0]}" "UNCONFIRMED: the records login was refused; this is the last known lease"
+  assert_contains "$output" "holder: home-pc"
+  assert_contains "$output" "confirmed: false"
+  assert_contains "$stderr" "the records login was refused (git ls-remote: records login:"
+  [[ $output$stderr != *unreachable* ]]
+  team_lease -1 --separate-stderr status --json
+  jq -e '.holder == "home-pc" and .confirmed == false and .mine == true' <<<"$output"
 }
 
 @test "with no teamd, status shows this machine's last known lease unconfirmed and every other subcommand exits 75" {

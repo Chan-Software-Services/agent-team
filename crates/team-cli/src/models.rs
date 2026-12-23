@@ -27,8 +27,8 @@ The file is TOML: top-level keys only, each a quoted string naming a line, each 
   "builder path=small" = { model = "sonnet", effort = "high" }
   "planner" = { subagent_model = "haiku" }
 A key is a category, then optionally " project=<registry name>" and " path=<path>", in that
-order, single spaces between; a path is team-open's: feature, bug, small, research, retro,
-architecture or topic. A bare dotted key (reviewer.rereview = ...) is TOML's nested table,
+order, single spaces between; a path is a row of bin/lib/lifecycle.json's paths, as
+team-open's header lists them. A bare dotted key (reviewer.rereview = ...) is TOML's nested table,
 refused: quote the key.
 A value's fields, each optional, at least one:
   model, subagent_model     an alias opus, sonnet, haiku or fable, or a name claude-<lowercase

@@ -636,3 +636,22 @@ fn a_team_ask_is_found_by_the_hex_its_note_is_named_by_and_closes_with_the_answe
     assert_eq!(closing["reason"], "answered");
     assert!(owes.answered("other", &message, "x", &at).is_none());
 }
+
+#[test]
+fn an_open_to_do_is_no_owe_and_no_ask() {
+    let mut ledger = Ledger::new();
+    ledger.append(&[
+        json!({"ts": "2026-12-08T09:00:00Z", "task": "team", "event": "item-opened",
+        "item": "todo/20261208T090000Z-a1b2c3", "kind": "todo", "owes": "daniel", "waits": "daniel",
+        "text": "pay the bill", "where": "https://discord.com/channels/1/2/3",
+        "since": "2026-12-08"}),
+    ]);
+    let replayed = ledger.replay();
+    assert!(
+        replayed
+            .items
+            .get(&team_model::ids::ItemId::new("todo/20261208T090000Z-a1b2c3").expect("an id"))
+            .is_some()
+    );
+    assert!(replayed.owes.open().is_empty());
+}

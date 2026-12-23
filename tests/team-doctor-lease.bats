@@ -139,7 +139,8 @@ EOF
   only_checks 230-salvage.sh
   tools_at arch
   # Five tasks in site, each in a worktree of its own: T1 with a commit pushed only inside a
-  # checkpoint's wip/site/T1 (as team-open --resume fetches it from the team home's origin), T2 with uncommitted changes, T3 clean, T4's worktree gone, T5 closed.
+  # checkpoint's wip/site/T1 (as team-open --resume fetches it from the team home's origin), T2 with
+  # uncommitted changes, T3 clean, T4's worktree gone, T5 closed.
   # The ledger spells T2's worktree otherwise, as one directory (report F6).
   local n wt=() slots=$HOME/site-wt recorded
   for n in 1 2 3 4 5; do
@@ -246,7 +247,8 @@ FAIL salvage T1 site--02: ~/site-wt/2 has 1 commit on no origin branch; fix: git
 @test "on a fenced machine, a worktree whose .git file names another git directory gets its salvage line from the repository's record" {
   only_checks 230-salvage.sh
   tools_at arch
-  # T1's worktree with a commit on no origin branch, its .git file then naming another git directory.
+  # T1's worktree with a commit on no origin branch, its .git file then naming another git
+  # directory.
   local task_wt=$HOME/site-wt/1 team_origin
   git -C "${SITE:?}" worktree add -q -b feat/T1-x "$task_wt" origin/main
   jq -cn --arg wt "$task_wt" '{ts: "2026-10-23T09:00:00Z", task: "T1", event: "opened", project: "site",

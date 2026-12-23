@@ -10,7 +10,7 @@
 # day file) and this machine's transcripts from the day of its last day file on (all of them when
 # it has none), one reply per request id wherever it appears, and weighs each reply at
 # bin/lib/prices.json's list prices ($w: a weight, not a bill), each cache write at its own
-# lifetime; a model with no price is weighed as claude-opus-5-5, with a warning on stderr. The
+# lifetime; a model with no price is weighed as claude-opus-5-6, with a warning on stderr. The
 # context mark, bin/lib/context-mark, is the long sessions table's threshold: one that is malformed
 # or missing fails the report (exit 1, naming the file and its rule), never export or time. It
 # joins each session to the ledger:
@@ -35,8 +35,8 @@
 #                    output
 #   models, machines replies, tokens, $w and the first and last day of each
 #   roles            sessions, replies, tokens by type and $w per role (coordinator, assistant,
-#                    planner, builder, reviewer, ops, topic, unlaunched, team-test, daniel), with the
-#                    share of it from subagents
+#                    planner, builder, reviewer, ops, topic, unlaunched, team-test, daniel), with
+#                    the share of it from subagents
 #   projects, tasks  $w per project; per task its tokens, $w, its planners', builders' and
 #                    reviewers' $w, its launches per machine, merges, tickets done and reviews in
 #                    the window, and whether it is closed by --until
@@ -93,12 +93,12 @@
 #                    (a launch on the settings' model since 2026-11-17 is in its word's row, opus
 #                    say, and one before in default, so one baseline is two rows:
 #                    sops/model-trials.md); and the window's builder and reviewer launches, but T0's
-#                    (team-test's), by project (the launch's, else its task's) and the toolkits each carried (its
-#                    launch event's toolkits, sorted and deduplicated, none for an empty list or
-#                    none named), with how many have replies and, over those, a builder's tickets
-#                    done by --until (a ticket done is its task's latest builder launch's), a
-#                    reviewer's reviews and those with findings, their $w and $w per ticket or per
-#                    review
+#                    (team-test's), by project (the launch's, else its task's) and the toolkits each
+#                    carried (its launch event's toolkits, sorted and deduplicated, none for an
+#                    empty list or none named), with how many have replies and, over those, a
+#                    builder's tickets done by --until (a ticket done is its task's latest builder
+#                    launch's), a reviewer's reviews and those with findings, their $w and $w per
+#                    ticket or per review
 #   relaunches       a launch of a role for a task while that role's previous session there
 #                    finished nothing (no done; for a builder no ticket-done, for a reviewer no
 #                    review), by what came between, with the new session's warm-up (its first 10
@@ -251,16 +251,15 @@
 # no call outstanding. A command's name comes from its text alone: each heredoc's body left out, an
 # unterminated one cut at its marker, split into simple commands at the control operators,
 # newlines, $(, backticks and parentheses outside quotes, comments left out; past leading reserved
-# words, assignments, and wrappers
-# (timeout, env, nice, nohup, command, exec, stdbuf, time) with their options and a duration, the
-# program is the first word: a path from /, ~ or $ by its base name, a relative one of up to four
-# parts with no .. as written, and anything else not 1 to 40 of [A-Za-z0-9_.+-] other; git, gh,
-# gh-axi, docker, npm, npx, pnpm, yarn, bun, cargo, go, make, uv, no-mistakes, claude, treehouse,
-# chrome-devtools-axi and every team-* take their next word of [a-z][a-z0-9:_-], and a second
-# after the subcommands that take one (gh pr checks, docker compose up, git push no-mistakes, npm
-# run test:e2e), never another argument (git show's sha, docker exec's container). The call is
-# named after its first simple command whose program is not plumbing (cd, echo, cat, grep, jq,
-# sleep and the like), else its first, else other.
+# words, assignments, and wrappers (timeout, env, nice, nohup, command, exec, stdbuf, time) with
+# their options and a duration, the program is the first word: a path from /, ~ or $ by its base
+# name, a relative one of up to four parts with no .. as written, and anything else not 1 to 40 of
+# [A-Za-z0-9_.+-] other; git, gh, gh-axi, docker, npm, npx, pnpm, yarn, bun, cargo, go, make, uv,
+# no-mistakes, claude, treehouse, chrome-devtools-axi and every team-* take their next word of
+# [a-z][a-z0-9:_-], and a second after the subcommands that take one (gh pr checks, docker compose
+# up, git push no-mistakes, npm run test:e2e), never another argument (git show's sha, docker exec's
+# container). The call is named after its first simple command whose program is not plumbing (cd,
+# echo, cat, grep, jq, sleep and the like), else its first, else other.
 #
 # bin/lib/prices.json holds each model's list prices, per million tokens, with the date they were
 # read and their source: the weights the report gives each reply.
@@ -680,7 +679,8 @@ def time_rows(path, machine, session):
     never = float("inf")
     results, notified, ends_turns = {}, {}, False
     # Each background call by the id its own result announced (a later result quoting the
-    # announcement, a cat of its log say, is not that call), and the id each stop names, by its call.
+    # announcement, a cat of its log say, is not that call), and the id each stop names, by its
+    # call.
     background_of, stop_of, backgrounded = {}, {}, set()
     for at, _, entry in entries:
         if entry.get("type") == "assistant":
@@ -1080,7 +1080,7 @@ ROWS_SHOWN = 15
 FIVE_HOURS = timedelta(hours=5)
 WEEK = timedelta(days=7)
 TIME = re.compile(r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2})?Z")
-DEFAULT_MODEL = "claude-opus-5-5"
+DEFAULT_MODEL = "claude-opus-5-6"
 # A recorded path's home directory, as bin/lib/ledger.jq's local_path reads it.
 HOME_ROOT = re.compile(r"^/(?:home|Users)/[^/]+")
 
@@ -2034,7 +2034,8 @@ def build_report(opts):
                 "with_replies": len(seen),
                 "tasks": len(tasks),
                 "tickets_done": sum(1 for x in got if x.get("event") == "ticket-done"),
-                # A pr event is logged again for each head a PR is delivered at, so one PR is its URL.
+                # A pr event is logged again for each head a PR is delivered at, so one PR is its
+                # URL.
                 "prs": len({x.get("url") or id(x) for x in got if x.get("event") == "pr"}),
                 "w": r6(w),
                 "w_per_task": r6(ratio(w, len(tasks))),

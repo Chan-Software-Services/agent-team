@@ -129,9 +129,9 @@ SH
 
   # team-land plays the queue on the bare repository. It keeps the team home it was given
   # (registry-<n>.check and registry-<n>.status, team project --check's output and exit there;
-  # registry-<n>.json, its project; ledger-<n>.jsonl; each landing its own files, since two run
-  # at once), marks that it started
-  # and waits until both landings have, then ends as $GH_DIR/land-<n> says (default merged):
+  # registry-<n>.json, its project; ledger-<n>.jsonl; each landing its own files, since two run at
+  # once), marks that it started and waits until both landings have, then ends as $GH_DIR/land-<n>
+  # says (default merged):
   #   merged      it builds the trial commit, the head merged onto dev's tip, on a branch under
   #               gh-readonly-queue/dev/, moves dev to it and ends merged;
   #   swapped     the same with the parents the other way round;
@@ -221,7 +221,8 @@ queue_rules() {
 
 # check_runs <the App id of agent-review> [CodeQL] [<file>]: a commit's check runs as GitHub lists
 # them, the check job, Analyze (actions) and agent-review by that App, each a success, with the
-# roll-up CodeQL when named; every commit's unless <file>, runs-pr-<n>.json, gives one PR's trial commit's.
+# roll-up CodeQL when named; every commit's unless <file>, runs-pr-<n>.json, gives one PR's trial
+# commit's.
 check_runs() {
   jq -n --argjson app "$1" --arg codeql "${2:-}" '{check_runs: ([
     {name: "check", status: "completed", conclusion: "success", app: {id: 15368, slug: "github-actions"}},
@@ -658,7 +659,8 @@ team-drill: recorded merge-queue fail on home-pc at "
 @test "a pull request still queued at the deadline has its trial commit read, where the roll-up CodeQL did not post" {
   set_up
   echo waiting >"$GH_DIR/land-9"
-  # Neither trial commit has the roll-up CodeQL, only the workflows' checks and the App's agent-review.
+  # Neither trial commit has the roll-up CodeQL, only the workflows' checks and the App's
+  # agent-review.
   check_runs 123456 ""
   TEAM_LAND_DEADLINE_SECONDS=7 run -1 "$drill" org/scratch
   local trial

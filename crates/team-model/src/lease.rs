@@ -7,6 +7,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::chain::sha256_hex;
 use crate::error::{Age, Class, Error, GuardReason, LeaseReason, Reason};
+use crate::lifecycle::named;
 use crate::zone::Shown;
 
 pub const TTL_MINUTES: u64 = 60;
@@ -54,21 +55,13 @@ impl Time {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
-#[serde(rename_all = "lowercase")]
-pub enum State {
-    Held,
-    Released,
-}
-
-impl State {
-    #[must_use]
-    pub fn word(self) -> &'static str {
-        match self {
-            State::Held => "held",
-            State::Released => "released",
-        }
-    }
+named! {
+    #[derive(Deserialize)]
+    #[serde(rename_all = "lowercase")]
+    State {
+        Held = "held",
+        Released = "released",
+    },
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -1940,7 +1933,7 @@ impl FenceInput<'_> {
             return Err(Block::Refuse(Reason::from(LeaseReason::LeaseRefusalLost {
                 machine: machine.to_owned(),
                 holder: lease.holder.clone().unwrap_or_else(|| "null".to_owned()),
-                state: lease.state.word().to_owned(),
+                state: lease.state.name().to_owned(),
                 epoch: lease.epoch,
                 does: does.to_owned(),
             })));

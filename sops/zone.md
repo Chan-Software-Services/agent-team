@@ -10,6 +10,7 @@ This file says what follows Daniel's zone and what stays on the machine's, the r
 - `zone.json` in the team home is `{"zone": "<IANA name>", "machines": {"<machine>": "<IANA name>"}}`.
   `zone` is Daniel's zone.
   `machines` names the zone each machine is meant to be set to, which the doctor's `zone` line checks.
+  A zone's name is written in the zone database's own spelling, as `Asia/Taipei`: the same name in another case is refused.
 - With no `zone.json`, the zone is the `zone` of `assistant/digest.json` (the bridge, source `assistant/digest.json`), else UTC (source `default`).
 - A `zone.json` that breaks a rule is refused: `team zone` exits 1 with one line, `team zone: <file>: <field>: <why>`.
 
@@ -68,6 +69,8 @@ Also following Daniel's zone:
   Its night key, `nightly-suite/<date>.json`, is the date in Daniel's zone at the run's start, so a run and its record agree.
   This is the one day key that moves: a key in the machine's zone would name a night started at 01:00 in Daniel's zone by a date that can be the day before or after, so one night could take two keys or two nights one.
   Its retention cutoff counts back from the run's own night key by date arithmetic, so it follows the key with no change of its own.
+- The day list (`team day`) is by Daniel's days: its day, the `Day:` head post, the roll-over at midnight and the 3-day count.
+  The dates it records are dates in Daniel's zone too: a to-do's `since`, and the date ending its `day-post/`, `day-thread/` and `day-archive/` effect keys.
 
 ## What stays on the machine's zone
 
@@ -116,5 +119,6 @@ No code makes these, so no code moves them, and each role prompt is held at its 
 `team-doctor`'s `zone` line (`bin/lib/doctor.d/216-zone.sh`, built by ticket 07) checks this machine's zone against `team zone --json` and changes nothing; Daniel runs the fix.
 
 - FAIL when `zone.json` breaks a rule, naming `team zone`'s line.
+  A bad `zone` is mended by `team zone set <zone>`, and any other fault is fixed by hand.
 - WARN when the zone is still read from `assistant/digest.json` (fix `team zone set <that zone>`), when it is not set at all (every time shows UTC), when `machines` names no zone for this machine, or when this machine's zone differs from its intended one.
 - PASS: `this machine's zone is <zone>, as intended; Daniel's zone is <zone>`.

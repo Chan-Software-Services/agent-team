@@ -1,9 +1,9 @@
 #!/usr/bin/env bats
-# bin/lib/platform.sh, through the library: Bash 5, Python 3.11 for the Python scripts that still need it, and on macOS
-# Homebrew's GNU tools first on PATH; and the library's tool directories from bin/lib/tools.lock,
-# first on PATH after them. A stubbed uname drives the macOS branch on Linux, and
-# $HOMEBREW_PREFIX points it at a fake Homebrew. The old-interpreter tests need a real one: macOS
-# has Bash 3.2 at /bin/bash and Python 3.9 at /usr/bin/python3, so they run on a Mac, and CI,
+# bin/lib/platform.sh, through the library: Bash 5, Python 3.11 for the Python scripts that still
+# need it, and on macOS Homebrew's GNU tools first on PATH; and the library's tool directories from
+# bin/lib/tools.lock, first on PATH after them. A stubbed uname drives the macOS branch on Linux,
+# and $HOMEBREW_PREFIX points it at a fake Homebrew. The old-interpreter tests need a real one:
+# macOS has Bash 3.2 at /bin/bash and Python 3.9 at /usr/bin/python3, so they run on a Mac, and CI,
 # which runs no bats on macOS, skips them.
 
 load helpers/common
@@ -217,7 +217,8 @@ $brew/opt/python@3.12/libexec/bin/python3"
   assert_contains "$stderr" 'run `brew install bash` and put Homebrew'"'"'s bin first on PATH'
 }
 
-# The Python scripts of bin/ that check their own version; team project and team models, which were two, are Rust now.
+# The Python scripts of bin/ that check their own version; team project and team models, which were
+# two, are Rust now.
 @test "team-tokens refuses Python older than 3.11, naming the fix" {
   local old='' candidate
   for candidate in /usr/bin/python3 python3.10 python3.9; do

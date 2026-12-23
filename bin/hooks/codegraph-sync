@@ -32,9 +32,9 @@
 #   5. `codegraph status --json <dir>` again: the index is stale when the directory still has none
 #      of its own, a rebuild is running or recommended, its last index run did not complete, files
 #      changed since it was synced, or the status cannot be read.
-# --before-launch runs steps 2 to 5 on <worktree>, reading no event and no role: team-worker calls it
-# before it renders a planner's, builder's or reviewer's servers, since CodeGraph's is given only in
-# a worktree that is indexed by then.
+# --before-launch runs steps 2 to 5 on <worktree>, reading no event and no role: team-worker calls
+# it before it renders a planner's, builder's or reviewer's servers, since CodeGraph's is given only
+# in a worktree that is indexed by then.
 # Prints nothing on a fresh index, one line saying why on a stale one, and one line naming the
 # command and its exit status when one fails, after which it runs nothing more. The commands'
 # own output is kept out of the session's context. Each status call has 10 seconds and the step

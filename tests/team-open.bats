@@ -76,7 +76,8 @@ advance_origin() {
   run_bin -0 team-log --check
 }
 
-# Daniel's zone: the plan's date is the day there. +14 and -11 are 25 hours apart, so their dates always differ and the machine's (UTC) is at most one of them.
+# Daniel's zone: the plan's date is the day there. +14 and -11 are 25 hours apart, so their dates
+# always differ and the machine's (UTC) is at most one of them.
 @test "the plan's date is the day in Daniel's zone, and UTC's when zone.json is bad" {
   local plan1=$TEAM_HOME/tasks/T1/plan.md plan2=$TEAM_HOME/tasks/T2/plan.md plan3=$TEAM_HOME/tasks/T3/plan.md
   local east west
@@ -787,10 +788,13 @@ EOF
 @test "--help says a git pool makes its worktrees on demand, that the level bounds new tasks, and what each exit 75 means" {
   run_bin -0 team-open --help
   assert_contains "$output" "made on demand"
-  assert_contains "$output" "a git pool's only exit 75 is its lock"
+  assert_contains "$output" "a git pool's only
+exit 75 is its lock"
   assert_contains "$output" "team-capacity admit --kind session:builder --dry-run"
-  assert_contains "$output" "no room to open a task"
-  assert_contains "$output" "cannot tell yet whether a task fits"
+  assert_contains "$output" "no room to
+open a task"
+  assert_contains "$output" "cannot tell yet whether
+a task fits"
   [[ $output != *"never refuses an open"* ]]
   [[ $output != *"every slot is taken"* && $output != *"slot lock"* && $output != *"machine's cap"* ]]
 }
@@ -806,7 +810,8 @@ EOF
 }
 
 # Propose <id> for proj and approve it by the coordinator, its body "# <id>", then save the ledger
-# as nothing_taken reads it: queued_item <id> <summary> <priority> <size> [<team queue propose option>]...
+# as nothing_taken reads it: queued_item <id> <summary> <priority> <size> [<team queue propose
+# option>]...
 queued_item() {
   printf '# %s\n' "$1" >"$BATS_TEST_TMPDIR/body.md"
   run_bin -0 team queue propose "$1" --project proj --summary "$2" --body "$BATS_TEST_TMPDIR/body.md" \
@@ -1557,7 +1562,8 @@ optimize_discord() {
   word=$(topic_word "$TOPIC_THREAD")
   : >>"$TEAM_HOME/ledger.jsonl"
   chmod a-w "$TEAM_HOME/ledger.jsonl"
-  # The ledger cannot be written, which an optimize task meets at its thread (a topic has none): exit 75.
+  # The ledger cannot be written, which an optimize task meets at its thread (a topic has none):
+  # exit 75.
   run_bin -75 --separate-stderr team-open --daniel "$word" --channel "$TOPIC_THREAD" proj optimize perf cut-startup "Cut the startup cost"
   chmod u+w "$TEAM_HOME/ledger.jsonl"
   assert_contains "$stderr" "team-open: T1 is half open in $slots/1; finish it with: team-open --task T1 --daniel $word --channel $TOPIC_THREAD proj optimize perf cut-startup Cut\\ the\\ startup\\ cost"

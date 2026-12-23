@@ -4,10 +4,12 @@
 # vercel-read or both, answers the assistant by SendMessage and is then ended, its transcript and
 # files deleted.
 #
-# Usage: claude-assistant-read start --request <link> --toolkit <kit> [--toolkit <kit>] --file <question>
+# Usage: claude-assistant-read start --request <link> --toolkit <kit> [--toolkit <kit>]
+#          --file <question>
 #        claude-assistant-read answer
 #        claude-assistant-read end
-#        claude-assistant-read start --load-check --request <link> --toolkit <kit> [--toolkit <kit>] --file <prompt>
+#        claude-assistant-read start --load-check --request <link> --toolkit <kit> [--toolkit <kit>]
+#          --file <prompt>
 #        claude-assistant-read end --load-check
 #   --request  the link to Daniel's own Discord message asking the question,
 #              https://discord.com/channels/<guild>/<channel>/<message>

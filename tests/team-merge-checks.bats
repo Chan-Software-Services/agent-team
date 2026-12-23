@@ -141,7 +141,8 @@ new_head() {
   worded "$head"
 }
 
-# PR #5's head becomes the checked-out feat/T14-tooling's, pushed, and dev is checked out: moved_head
+# PR #5's head becomes the checked-out feat/T14-tooling's, pushed, and dev is checked out:
+# moved_head
 moved_head() {
   local primary=$HOME/projects/proj
   git -C "${primary:?}" push -q origin feat/T14-tooling
@@ -458,6 +459,55 @@ seen() {
   assert_equal "$(seen config)" "$fresh/.config"
   assert_equal "$(seen rustup)" "$HOME/.rustup"
   assert_equal "$(grep -vxE 'PATH|LANG|USER|TMPDIR|HOME|XDG_(CONFIG|CACHE|DATA|STATE)_HOME|GIT_CONFIG_(NOSYSTEM|GLOBAL)|GIT_TERMINAL_PROMPT|GIT_SSH_COMMAND|CLAUDE_CONFIG_DIR|RUSTUP_HOME|CARGO_HOME|PWD|SHLVL|_' "$gh_dir/names")" ""
+}
+
+@test "on a carried word a check sees the cleaned environment, and its failure asks for the per-head word on that head" {
+  real_head
+  approved=$head
+  as_project agent-team
+  app_on
+  passed "$approved"
+  own_commit src/fix.py
+  body "$(box "bin/check one")"
+  reviewed "bin/check one"
+  record_env
+  echo 1 >"$gh_dir/check.status"
+  run_bin -1 --separate-stderr team-merge T14
+  assert_contains "$stderr" "its check ran in the cleaned environment, since ${head:0:7} is not the head Daniel's word named"
+  assert_contains "$stderr" "ask Daniel for the per-head word on ${head:0:7} with team ask in the task's thread, naming $URL"
+  [[ $(seen home) != "$HOME" ]]
+  assert_equal "$(seen mark)" unset
+  assert_equal "$(seen helper)" none
+  # Daniel's word on that head gives the next run the owner's environment.
+  event T14 merge-approved "{url: \"$URL\", message: \"1562661774950400000\", head: \"$head\"}"
+  rm "$gh_dir/check.status"
+  run_bin -0 --separate-stderr team-merge T14
+  assert_equal "$(seen home)" "$HOME"
+  assert_equal "$(seen mark)" owner
+}
+
+# dev moves on and is merged into the PR's branch, clean, the PR's head then: merged_base
+merged_base() {
+  local primary=$HOME/projects/proj
+  git -C "${primary:?}" commit -q --allow-empty -m "chore: base moves"
+  git -C "${primary:?}" push -q origin dev
+  git -C "${primary:?}" checkout -q feat/T14-tooling
+  git -C "${primary:?}" merge -q --no-ff -m "merge dev" dev
+  git -C "${primary:?}" push -q origin feat/T14-tooling
+  head=$(git -C "${primary:?}" rev-parse HEAD)
+  git -C "${primary:?}" checkout -q dev
+  green_pr
+}
+
+@test "a per-head word keeps the owner's environment on a head that adds a clean merge of the base alone" {
+  real_head
+  merged_base
+  body "$(box "bin/check one")"
+  reviewed "bin/check one"
+  record_env
+  run_bin -0 --separate-stderr team-merge T14
+  assert_equal "$(seen home)" "$HOME"
+  assert_equal "$(seen mark)" owner
 }
 
 @test "a second run while a check runs exits 75, naming the first run's pid, and runs nothing" {

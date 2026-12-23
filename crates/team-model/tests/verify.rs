@@ -590,6 +590,12 @@ fn each_kind_team_word_read_takes_lists_its_places_from_the_scripts_and_refuses_
                 "#coordinator or the task's latest conversation".to_owned()
             ),
             (
+                "delegate",
+                WordKind::MergeDelegation,
+                "Daniel's standing merge word",
+                "#coordinator".to_owned()
+            ),
+            (
                 "lift",
                 WordKind::HoldLift,
                 "a hold's lift",
@@ -679,6 +685,7 @@ fn each_kind_team_word_read_takes_lists_its_places_from_the_scripts_and_refuses_
         (ReadKind::ScriptYes, task_or_coordinator()),
         (ReadKind::Merge, task_or_coordinator()),
         (ReadKind::Plan, task_or_coordinator()),
+        (ReadKind::Delegate, "#coordinator".to_owned()),
         (ReadKind::Lift, task_or_coordinator()),
         (ReadKind::Schedule, task_or_coordinator()),
         (

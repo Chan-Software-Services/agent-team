@@ -371,8 +371,8 @@ off"
   [[ -d $ui/capture-2 ]]
 }
 
-# Daniel's decision (D1 of T216's report, 2026-11-04): an interview's planner, with its task's walk on in
-# its own thread, takes a capture of the page Daniel is on, read-only; no other worker can.
+# Daniel's decision (D1 of T216's report, 2026-11-04): an interview's planner, with its task's walk
+# on in its own thread, takes a capture of the page Daniel is on, read-only; no other worker can.
 @test "a planner captures during its own task's interview walk" {
   interview_thread T7
   run_bin -0 team-ui T7 --walk start --in interview
@@ -613,7 +613,8 @@ $TEAM_HOME/tasks/T9/ui/capture-2"
 @test "--help documents --walk, what a walk is for, and that the ledger records it" {
   run_bin -0 team-ui --help
   assert_contains "$output" "Usage: team-ui T<n> [--capture [--note-file <file>]] [--attach <file>]...
-       team-ui T<n> --walk start [--in interview [--reseeded <message id>]] | --walk stop | --walk status"
+       team-ui T<n> --walk start [--in interview [--reseeded <message id>]] | --walk stop |
+         --walk status"
   assert_contains "$output" "manual QC walk"
   assert_contains "$output" "walk event in the ledger"
   assert_contains "$output" "D1 of T216's report"
@@ -750,4 +751,40 @@ THREAD=1563000000000000009
   run_bin -2 --separate-stderr team-ui T7 --walk start --in interview --reseeded soon
   assert_equal "$stderr" "team-ui: --reseeded needs the id of Daniel's message"
   assert_equal "$(walk_events T7)" ""
+}
+
+@test "a headless host refuses --capture and --walk start, writing and logging nothing, and takes --attach, --walk status and --walk stop as before" {
+  local headless="team-ui: this host is headless (no screen), so there is no Agent Chrome to capture or walk in; UI walks wait for a host with a screen"
+  local note=$BATS_TEST_TMPDIR/note ledger args
+  printf 'the button is too tall' >"$note"
+  open_task T9
+  interview_thread T7
+  # A walk started while the host still had a screen.
+  run_bin -0 team-ui T9 --walk start
+  # Only a Linux host is ever headless, and the suite runs on a Mac too.
+  stub_command uname
+  stub_reply uname Linux
+  stub_script systemctl <<'STUB'
+[[ $* != get-default ]] || echo multi-user.target
+STUB
+  ledger=$(<"$TEAM_HOME/ledger.jsonl")
+  for args in "--capture" "--capture --note-file $note" "--attach $inbox/notes.txt --capture" \
+    "--walk start" "--walk start --in interview"; do
+    # shellcheck disable=SC2086 # each word of args is an argument
+    run_bin -1 --separate-stderr team-ui T7 $args
+    assert_equal "$stderr" "$headless"
+    assert_equal "$output" ""
+  done
+  run_bin -1 --separate-stderr team-ui T9 --walk start
+  assert_equal "$stderr" "$headless"
+  assert_equal "$(<"$TEAM_HOME/ledger.jsonl")" "$ledger"
+  [[ ! -e $ui ]]
+  [[ ! -e $STUB_CALLS/ui-capture.log ]]
+
+  run_bin -0 team-ui T7 --attach "$inbox/notes.txt"
+  assert_equal "$(<"$ui/notes.txt")" "other"
+  run_bin -0 team-ui T9 --walk status
+  assert_contains "$output" "walk on for T9 since "
+  run_bin -0 team-ui T9 --walk stop
+  assert_equal "$output" "walk off for T9"
 }

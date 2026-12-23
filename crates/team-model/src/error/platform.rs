@@ -35,6 +35,10 @@ reasons! {
                 path.display()
             )
         };
+        TeamHomeVariableNotADirectory(PathBuf) as (path)
+            => "team_home_variable_not_a_directory", Refused, |formatter| {
+            write!(formatter, "the team home {} is not a directory", path.display())
+        };
         MachineUnnamed => "machine_unnamed", Refused, |formatter| {
             write!(formatter, "this machine has no team name; {MACHINE_FIX}")
         };

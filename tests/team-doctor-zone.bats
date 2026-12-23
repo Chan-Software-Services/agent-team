@@ -147,14 +147,14 @@ EOF
   echo 'not json' >"$TEAM_HOME/zone.json"
   zone_failure "team zone: zone.json: file: not JSON: expected ident at line 1 column 2"
   zone_json '{"zone": "Mars/Olympus"}'
-  zone_failure 'team zone: zone.json: zone: "Mars/Olympus" is not an IANA zone name (letters, digits, _, -, + and / only, one the zone database knows, as Asia/Taipei)'
+  zone_failure 'team zone: zone.json: zone: "Mars/Olympus" is not an IANA zone name (letters, digits, _, -, + and / only, one the zone database knows, in the database'\''s own spelling, as Asia/Taipei)'
   zone_json '{"machines": {}}'
   zone_failure "team zone: zone.json: zone: missing, Daniel's zone is one IANA name"
 }
 
 @test "an assistant/digest.json whose zone breaks the rule fails with no zone.json" {
   bridge_zone 'Mars/Olympus'
-  zone_failure 'team zone: assistant/digest.json: zone: "Mars/Olympus" is not an IANA zone name (letters, digits, _, -, + and / only, one the zone database knows, as Asia/Taipei)'
+  zone_failure 'team zone: assistant/digest.json: zone: "Mars/Olympus" is not an IANA zone name (letters, digits, _, -, + and / only, one the zone database knows, in the database'\''s own spelling, as Asia/Taipei)'
 }
 
 @test "an old team with no zone command fails naming its failure" {

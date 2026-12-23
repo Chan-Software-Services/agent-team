@@ -24,6 +24,7 @@ use crate::items::Items;
 use crate::items::inbox::Inbox;
 use crate::items::notices::Notices;
 use crate::items::owes::Owes;
+use crate::items::todos::Todos;
 use crate::ledger::{Appended, not_newer, read_ledger, reader_problem, torn};
 use crate::queue::Queue;
 use crate::reports::recorded::{self, Recorded};
@@ -93,6 +94,7 @@ pub struct Replay {
     pub notices: Arc<Notices>,
     pub inbox: Inbox,
     pub owes: Owes,
+    pub todos: Todos,
     pub words: Arc<Words>,
     pub conversations: Conversations,
     pub queue: Queue,
@@ -132,6 +134,7 @@ impl Replay {
             notices: Arc::new(Notices::new()),
             inbox: Inbox::new(),
             owes: Owes::new(),
+            todos: Todos::new(),
             words: Arc::new(Words::new()),
             conversations: Conversations::new(),
             queue: Queue::new(),
@@ -251,6 +254,9 @@ impl Replay {
                 }
                 self.inbox.apply(number, &event);
                 self.owes.apply(&event);
+                if moves_todos(&event) {
+                    self.todos.apply(&event);
+                }
                 if WordInput::of(&event).is_some()
                     && let Some(Err(error)) = Arc::make_mut(&mut self.words).apply(number, &event)
                 {
@@ -283,6 +289,18 @@ fn moves_notices(event: &Event) -> bool {
             | EventKind::ItemSurfaced(_)
             | EventKind::ItemReminded(_)
             | EventKind::ItemClosed(_)
+            | EventKind::EffectSettled(_)
+    )
+}
+
+fn moves_todos(event: &Event) -> bool {
+    matches!(
+        event.kind,
+        EventKind::ItemOpened(_)
+            | EventKind::ItemSurfaced(_)
+            | EventKind::ItemReminded(_)
+            | EventKind::ItemClosed(_)
+            | EventKind::EffectClaimed(_)
             | EventKind::EffectSettled(_)
     )
 }

@@ -2,9 +2,9 @@
 # Start the assistant: the long-lived session Daniel talks to in #assistant on Discord, beside the
 # coordinator, which keeps the tasks, the workers, the ledger and the merges.
 #
-# It hears only #assistant (the assistant line of bin/lib/discord-channels) and the threads under it,
-# through a Discord state directory of its own, ~/.claude/channels/discord-assistant/ (mode 700),
-# which its settings name to the Discord plugin as DISCORD_STATE_DIR, with DISCORD_ACCESS_MODE
+# It hears only #assistant (the assistant line of bin/lib/discord-channels) and the threads under
+# it, through a Discord state directory of its own, ~/.claude/channels/discord-assistant/ (mode
+# 700), which its settings name to the Discord plugin as DISCORD_STATE_DIR, with DISCORD_ACCESS_MODE
 # static, so the access file is pinned at boot and no pairing or /discord:access edit changes it.
 # Each launch writes it: .env, a symlink to ../discord/.env, so the one bot token is never copied;
 # and access.json, written whole, with no DM reaching the assistant (dmPolicy allowlist, an empty
@@ -29,14 +29,14 @@
 # mutation or a $ in a query, and any group's subcommand outside its reads), so it still reads
 # GitHub. Its memory is the team home's memory/assistant/ (autoMemoryDirectory), not the
 # coordinator's, though both run in the team home. Its role prompt is roles/assistant.md, appended
-# to the system prompt, and its skills, walk, load from plugins/assistant-skills; no other session
-# loads them. Its MCP config, ~/.local/state/agent-team/assistant.mcp.json, names no server, and its
-# settings deny every server `claude mcp list` names in the team home but the Discord plugin's, as
-# claude-coordinator's do (bin/lib/launch.sh). Its session runs on the worker login when
-# bin/lib/worker-login names one, by its settings' env, as the coordinator's does. It runs on the
-# assistant line of the team home's models.toml as the coordinator runs on its own (team models,
-# sops/models.md): the line's model and effort as --model and --effort, its subagent fields in its
-# settings' env, an axis no line names on the settings' word, and a file that does not read a
+# to the system prompt, and its skills, day, walk and zone, load from plugins/assistant-skills; no
+# other session loads them. Its MCP config, ~/.local/state/agent-team/assistant.mcp.json, names no
+# server, and its settings deny every server `claude mcp list` names in the team home but the
+# Discord plugin's, as claude-coordinator's do (bin/lib/launch.sh). Its session runs on the worker
+# login when bin/lib/worker-login names one, by its settings' env, as the coordinator's does. It
+# runs on the assistant line of the team home's models.toml as the coordinator runs on its own (team
+# models, sops/models.md): the line's model and effort as --model and --effort, its subagent fields
+# in its settings' env, an axis no line names on the settings' word, and a file that does not read a
 # warning, launching on the settings' word (launch_models in bin/lib/launch.sh). It runs with the
 # user settings' Remote Control, as the coordinator does, and compacts at 200k tokens by the
 # launch's --autocompact flag, idle from 100k. Once claude --bg has started it, the launch appends

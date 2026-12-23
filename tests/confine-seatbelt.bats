@@ -280,7 +280,8 @@ $DEVICES_AND_BROKERS"
   run -1 grep -F "$BOX/link" "$LOG/1.profile"
 }
 
-# The program must end with <status> and <text> as its stderr, and the command not run: nothing_ran <status> <text>
+# The program must end with <status> and <text> as its stderr, and the command not run: nothing_ran
+# <status> <text>
 nothing_ran() {
   local form
   for form in prefix shell; do
@@ -303,7 +304,8 @@ nothing_ran() {
   CONFINE_TEST_SEATBELT=$BOX/missing nothing_ran 3 "confine: cannot enter the Seatbelt profile: $BOX/missing is no program"
   broken=$(shared confine-seatbelt/broken <<<'#!/missing/interpreter')
   CONFINE_TEST_SEATBELT=$broken nothing_ran 3 "confine: cannot enter the Seatbelt profile: cannot run $broken: No such file or directory"
-  # A sandbox-exec the command itself names, not put in front by the wrapper, is a command like any other.
+  # A sandbox-exec the command itself names, not put in front by the wrapper, is a command like any
+  # other.
   CONFINE_TEST_SEATBELT=$broken CONFINE_TEST_SANDBOXED=1 \
     run -127 --separate-stderr python3 -I "$BOX/lib/confine.py" --session "$SFILE" -- "$broken" -p x true
   assert_equal "$output: $stderr" ": confine: cannot run $broken: No such file or directory"

@@ -1,5 +1,8 @@
 #!/usr/bin/env bats
-# shellcheck disable=SC2154,SC2088,SC2016,SC2030,SC2031 # output and stderr are set by bats' run; a ~ or a $ is part of a command as an agent types it; each test is a subshell of its own, so what one sets is its own
+# shellcheck disable=SC2154,SC2088,SC2016,SC2030,SC2031 # output and stderr are set by bats' run; a
+# ~ or a $ is part of a command as an agent types it; each test is a subshell of its own, so what
+# one sets is its own
+#
 # hooks/session-records-guard on Bash: a worker's Bash call is held to the same table of
 # session-record places (bin/lib/session_records.py) as its Read, Grep and Glob. A call is refused
 # when a path one of its commands spells lies in a place and is not the session's own entry
@@ -123,7 +126,8 @@ CACHES=(.cache/claude-cli-nodejs Library/Caches/claude-cli-nodejs)
   others 'cat "$CLAUDE_JOB_DIR/../'"$OTHER_JOB"'/state.json"' '$CLAUDE_JOB_DIR/../'"$OTHER_JOB"'/state.json' "$name" "$owns"
   unset CLAUDE_JOB_DIR
   whole 'p=.claude/history.jsonl; cat ~/$p' '~/$p' "~/.claude/history.jsonl"
-  # A variable named in another's value is read wherever it is assigned, in a group and a subshell too.
+  # A variable named in another's value is read wherever it is assigned, in a group and a subshell
+  # too.
   whole '{ d=~; p=$d/.claude/history.jsonl; cat "$p"; }' 'p=$d/.claude/history.jsonl' "~/.claude/history.jsonl"
   whole '(d=~; p=$d/.claude/history.jsonl; cat "$p")' 'p=$d/.claude/history.jsonl' "~/.claude/history.jsonl"
   others "cat ../$OTHER_JOB/state.json" "../$OTHER_JOB/state.json" "$name" "$owns" "$jobs/$JOB"

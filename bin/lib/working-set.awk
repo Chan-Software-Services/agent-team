@@ -3,7 +3,8 @@
 # reclaimable page cache (memory.stat's file less its shmem, which cannot be dropped), never below
 # 0, so a finished session's cached reads never count as its use; the swap is its
 # memory.swap.current, 0 when that file is absent (no swap accounting) or not a number. A caller
-# counts a group's use as the two together, and team-level's slice limits take the working set alone.
+# counts a group's use as the two together, and team-level's slice limits take the working set
+# alone.
 # Input: one "<key>\t<cgroup path>" per line, the path as systemd's ControlGroup gives it (from
 # the cgroup root, /user.slice/...). Output: "<key>\t<working set bytes>\t<swap bytes>" for each
 # whose memory.current and memory.stat could be read, in the input's order; one that cannot be read

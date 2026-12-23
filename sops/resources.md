@@ -198,7 +198,9 @@ What it counts is the stand-ins (`team codegraph-mcp`, one per session, whose co
 "Own" is `RssAnon` plus `VmSwap`, a per-process stand-in for the team's measure of working set plus swap (the ADR "the team's memory use counts swap"); the RSS sum counts a page shared between processes once for each, so it overstates physical RAM by those pages.
 Before T919 (2026-12-16 16:05 UTC on home-pc, 22 sessions each holding CodeGraph's own MCP server): 49 processes, 3,663 MB RSS, 4,474 MB own; the 22 sessions' share was 4,315 MB own, 1,133 MB of it anon and 3,181 MB of it swap.
 Physical RAM was then about 1.2 GB (the anon pages plus at most 71 MB of shared file pages), the rest of the use sat in swap.
-After T919 each session holds one idle stand-in, 8 MB RSS and 1.3 MB own in a release build (16 MB and 2.6 MB in a debug build), with no CodeGraph process between calls, so 22 sessions read about 180 MB RSS and 30 MB own: about 4.4 GB less by the team's measure, about 1.2 GB less physical RAM and 3.2 GB less swap.
+After T919 each session holds one idle stand-in, 8 MB RSS and 1.3 MB own in a release build (16 MB and 2.6 MB in a debug build), with no CodeGraph process between calls.
+Projected from that one stand-in, not measured, 22 sessions would read about 180 MB RSS and 30 MB own: about 4.4 GB less by the team's measure, about 1.2 GB less physical RAM and 3.2 GB less swap.
+No machine-wide reading after the change is recorded here: one counts only once no session launched before it is alive.
 Measured by hand on 2026-12-17 with CodeGraph 1.6.5: a stand-in's two calls took 0.71 seconds each (a sync, then an explore, on the team's own worktree), and CodeGraph's own server for a scratch index of `crates/` held a proxy, its child and a daemon, 3 processes, 496 MB RSS and 247 MB own, the daemon ending 5 minutes after its last proxy.
 
 ## Learned costs
@@ -219,7 +221,7 @@ The kernel's own `MemoryPeak` is not used, since it counts the page cache: a bui
 A stack's kind needs its registered project, read from the held worktree its `worktree` label names, so a gate's stack has none and writes no sample.
 
 A heavy run measures itself: `team-heavy run` runs its command in a process group of its own and, on Linux, in a transient scope `agent-team-heavy-<pid>.scope` in its task's slice (`AGENT_TEAM_TASK`'s, else `agent-team.slice`), and writes its line when the command ends.
-Its kind is `heavy:tests-run` for `tests/run`, `heavy:checks:<project>` for `team-checks`, `heavy:nightly-suite` for the MacBook's nightly run, else the label's first word, its file name when it is a path, so a script's kind is one from every checkout and no path goes in `costs.jsonl`.
+Its kind is `heavy:tests-run` for `tests/run` (`heavy:tests-run-shellcheck` for its shell-script check alone), `heavy:checks:<project>` for `team-checks`, `heavy:nightly-suite` for the MacBook's nightly run, else the label's first word, its file name when it is a path, so a script's kind is one from every checkout and no path goes in `costs.jsonl`.
 When systemd's user manager does not answer, the run says so once and goes in its process group alone, measured as on macOS.
 A run that was stopped, or whose memory no look read, writes nothing, since its peak would understate the kind's.
 `team-heavy stop [--task T<n>]` ends a run's whole tree (its scope on Linux, its process group's TERM then KILL after 10 seconds), so a worker blocked in a test returns to read its STOW.

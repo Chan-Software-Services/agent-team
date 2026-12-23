@@ -2,10 +2,9 @@
 # shellcheck disable=SC2154 # wt is helpers/common.bash's task_worktree's
 # team-brief: the facts of a diff each review brief lists under ## Tests and dependencies, which
 # bin/lib/review_facts.py reads from git: the tests a head drops (dropped_tests) and the direct
-# dependencies it adds or changes (dependencies). Projects home
-# (direct-pr, base main) and conv (no-mistakes, base dev, so its briefs before the PR are the
-# before-pr/ ones); each task's worktree is a linked worktree of its project's checkout, with real
-# git.
+# dependencies it adds or changes (dependencies). Projects home (direct-pr, base main) and conv
+# (no-mistakes, base dev, so its briefs before the PR are the before-pr/ ones); each task's worktree
+# is a linked worktree of its project's checkout, with real git.
 # team-brief.bats holds the rest of team-brief's tests.
 
 load helpers/common

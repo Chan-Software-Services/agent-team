@@ -64,9 +64,10 @@
 #          its MemoryHigh before, so a drop reclaims through stops and stows instead of throttling
 #          live sessions, and max the larger of high and the slice's use, plus 1 GiB, so a drop
 #          never kills a worker; its use is its working set, its cgroup's memory.current less its
-#          reclaimable page cache (bin/lib/working-set.awk), which the kernel drops first. A slice that is not installed is said with its fix,
-#          team-capacity install (Daniel's yes), and the rest still applies. On Linux and macOS:
-#          docker update --cpus <max(cores, min_cores)> on every running container labelled
+#          reclaimable page cache (bin/lib/working-set.awk), which the kernel drops first. A slice
+#          that is not installed is said with its fix, team-capacity install (Daniel's yes), and the
+#          rest still applies. On Linux and macOS: docker update --cpus <max(cores, min_cores)> on
+#          every running container labelled
 #          io.github.chanjdaniel.team.owner=agent-team (team-stack up gives a stack it starts the
 #          same); Docker not answering, or not within TEAM_DOCKER_SECONDS (30) for each docker
 #          call, is said on stderr, and a docker update that does not answer fails apply as one
@@ -104,6 +105,7 @@
 #   memory  max(0, min(s * T, T - O_m - reserve_gib))
 #   cores   max(0, min(s * C, C - O_c - reserve_cores)), from the newest reading with CPU, s * C
 #           (the machine's cores) when none has
+#
 # so none's budget is 0, and a level's never more than what Daniel's programs leave.
 # Every subcommand but status refuses on a machine that does not hold the lease. A level.jsonl
 # line that is not a level record is refused, naming its number.
@@ -310,7 +312,8 @@ record() {
   echo "Resources: $(state .says); $(stow_says)."
 }
 
-# Record Daniel's choice of automatic mode at the newest reading's pick, apply it and acknowledge it.
+# Record Daniel's choice of automatic mode at the newest reading's pick, apply it and acknowledge
+# it.
 record_auto() {
   local pick
   lease_gate "a level change"

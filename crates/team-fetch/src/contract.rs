@@ -64,8 +64,8 @@ macro_rules! contract_suite {
         }
 
         #[test]
-        fn a_look_gives_images_or_fails_and_a_kind_with_no_video_refuses_it() {
-            $crate::contract::a_look_gives_images_or_fails_and_a_kind_with_no_video_refuses_it::<
+        fn a_look_of_a_video_succeeds_and_a_kind_with_no_video_refuses_it() {
+            $crate::contract::a_look_of_a_video_succeeds_and_a_kind_with_no_video_refuses_it::<
                 $subject,
             >();
         }
@@ -141,7 +141,7 @@ pub fn hostile_text_is_plain_text_and_in_no_stages_arguments<S: Subject>() {
     }
 }
 
-pub fn a_look_gives_images_or_fails_and_a_kind_with_no_video_refuses_it<S: Subject>() {
+pub fn a_look_of_a_video_succeeds_and_a_kind_with_no_video_refuses_it<S: Subject>() {
     let moments = Moments::parse("0:01,0:02").expect("two moments");
     for (scene, look) in [
         (Scene::Looked, Look::At(moments)),
@@ -157,7 +157,7 @@ pub fn a_look_gives_images_or_fails_and_a_kind_with_no_video_refuses_it<S: Subje
             );
             continue;
         }
-        let Ok(fetched) = looked else { continue };
+        let fetched = looked.expect("a look of a video succeeds");
         assert!(!fetched.text.as_str().trim().is_empty());
         match look {
             Look::At(_) => {

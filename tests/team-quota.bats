@@ -11,7 +11,8 @@ setup() {
   echo home-pc >"$HOME/.config/agent-team/machine"
   fixtures=$REPO_ROOT/tests/fixtures/quota
   state=$HOME/.local/state/agent-team/quota.json
-  # Times are shown in Daniel's zone: UTC here with no zone.json, so the text is the same everywhere.
+  # Times are shown in Daniel's zone: UTC here with no zone.json, so the text is the same
+  # everywhere.
   export TZ=UTC
 }
 
@@ -160,7 +161,8 @@ path_without() {
   # The failures' whys, the attempt record, --if-due, the exit codes and the test seam.
   local part
   for part in "team-quota usage [--if-due]" "claude is not on the PATH" "Claude Code gave no get_usage answer" \
-    "Claude Code exited <rc> before its get_usage answer" "refused get_usage: <its error text>" "[redacted]" \
+    "Claude Code exited <rc> before its get_usage answer" "refused get_usage: <its
+error text>" "[redacted]" \
     "holds no rate limits" "holds no model_scoped" "know (<field>)" "quota-usage.json" \
     "ok false with why" "QUOTA_USAGE_EVERY_MINUTES" "another usage read is running" "75 another usage read" \
     "TEAM_QUOTA_USAGE_SECONDS, a test seam"; do
@@ -706,13 +708,15 @@ resets $fable UTC"
 @test "with no team home, only the machine's state file is written" {
   rm -rf "${TEAM_HOME:?}"
   line full
-  assert_equal "$output" "Opus 5.5 · ctx 42% · 5h 23% · week 61% · Fable 91% · resets Fri 18:00"
+  # The zone cannot be read (team zone refuses a TEAM_HOME that names no directory), so the time
+  # is UTC with " UTC" after it.
+  assert_equal "$output" "Opus 5.5 · ctx 42% · 5h 23% · week 61% · Fable 91% · resets Fri 18:00 UTC"
   assert_equal "$stderr" ""
   assert_equal "$(jq -r '.machine, .windows.seven_day.used' "$state")" $'home-pc\n61.9'
   [[ ! -e $TEAM_HOME ]]
-  # Nor when no setting names one. Then the zone cannot be read (team zone refuses with no team
-  # home, and with no team binary the zone is not asked at all), so the time is UTC with " UTC"
-  # after it, whichever of the two it is.
+  # Nor when no setting names one. Then the zone cannot be read either (team zone refuses with no
+  # team home, and with no team binary the zone is not asked at all), so the time is marked the
+  # same, whichever of the two it is.
   rm -f "$state"
   run -0 --separate-stderr env -u TEAM_HOME "$REPO_ROOT/bin/team-quota" line <"$fixtures/full.json"
   assert_equal "$output" "Opus 5.5 · ctx 42% · 5h 23% · week 61% · Fable 91% · resets Fri 18:00 UTC"

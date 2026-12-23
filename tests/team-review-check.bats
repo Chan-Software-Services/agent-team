@@ -55,9 +55,9 @@ TOML
   stub_reply gh "$HEAD_SHA"
   # curl answers as GitHub would, each call by its method and path: its stdin (the config), its
   # environment and its body file are kept per call, numbered by its line in curl.log. The repo it
-  # answers on is APP_REPO, Owner/agent-team by default. A fixture
-  # curl.<call> (installation, mint, check-run or revoke) holds "<http code> <body>" to answer
-  # instead, or "exit <n>" for a call curl cannot make.
+  # answers on is APP_REPO, Owner/agent-team by default. A fixture curl.<call> (installation, mint,
+  # check-run or revoke) holds "<http code> <body>" to answer instead, or "exit <n>" for a call curl
+  # cannot make.
   stub_script curl <<'SH'
 method=GET url='' out='' body=''
 n=$(wc -l <"$STUB_CALLS/curl.log")
@@ -142,7 +142,8 @@ queued_pr() {
   head_check 123456 success
 }
 
-# --merge-group on <sha> is refused, exit 1 (or GROUP_STATUS), with <text> in what it says, and no call as the App.
+# --merge-group on <sha> is refused, exit 1 (or GROUP_STATUS), with <text> in what it says, and no
+# call as the App.
 group_refused() {
   run_bin "-${GROUP_STATUS:-1}" team-review-check --merge-group "$URL" "$1"
   assert_contains "$output" "$2"
@@ -632,7 +633,8 @@ DELETE installation/token"
   assert_equal "$output" ""
   assert_contains "$stderr" "posting the agent-review check run"
   assert_contains "$stderr" "revoking the App's token failed"
-  # Once the check run is posted, a failed revoke is exit 1 with its id, which team-land reads as posted.
+  # Once the check run is posted, a failed revoke is exit 1 with its id, which team-land reads as
+  # posted.
   rm "$STUB_FIXTURES/curl.check-run"
   run_bin -1 --separate-stderr team-review-check --merge-group "$URL" "$trial"
   assert_equal "$output" 4242

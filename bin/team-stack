@@ -178,9 +178,9 @@
 #           <time> (idle_minutes <n>), its data kept", or "not seen busy since its start at
 #           <time>"). Gate stacks are only removed as above, and unowned stacks never touched.
 #           A dev stack of a task whose walk counts now (walk_holds in bin/lib/ledger.jq: team-ui's
-#           walk is on, and Daniel's last walk-message, or its start, is at most 4 hours old) is busy
-#           too, since a person clicking in Chrome makes no session busy: it gets last_busy and the
-#           walk's start as walk in its record, and for each walk one line, printed and added
+#           walk is on, and Daniel's last walk-message, or its start, is at most 4 hours old) is
+#           busy too, since a person clicking in Chrome makes no session busy: it gets last_busy and
+#           the walk's start as walk in its record, and for each walk one line, printed and added
 #           to the sweep's log ("<time> kept <project> of <task> in <worktree>: its walk is on since
 #           <time>, which counts as busy"). An instance (kind e2e) is never held, as no walk runs
 #           on one.
@@ -291,10 +291,10 @@
 # Test seams: TEAM_STACK_RECHECK_SECONDS replaces the 30 seconds between admission checks, and
 # TEAM_STACK_GATE_WORKTREES names the gate's worktrees root in place of ~/.no-mistakes/worktrees.
 #
-# Exit 0 done, 1 refused or failed (Docker not answering, with its reason, but for sweep),
-# 2 usage error, 75 try again later (no room for the stack when its wait ran out, the reason
-# being team-capacity's: no room, or its capacity.lock still held after 2 minutes; or the
-# heavy-run lock still held when up's wait for it ran out).
+# Exit 0 done, 1 refused or failed (Docker not answering, with its reason, but for sweep), 2 usage
+# error, 75 try again later (no room for the stack when its wait ran out, the reason being
+# team-capacity's: no room, or its capacity.lock still held after 2 minutes; or the heavy-run lock
+# still held when up's wait for it ran out).
 # An assistant session is refused down, seed, stop and up, the coordinator's acts (assistant_refusal
 # in bin/lib/team.sh, beside command-guard's assistant-acts row); its other subcommands and --help
 # still answer.
@@ -352,11 +352,11 @@ heavy_holder() {
 # Take the heavy-run lock for a network change of STACK_NAME, waiting up to <seconds> for a heavy
 # run to end (0: not at all), and write the holder line "team-stack <subcommand> (pid <pid>,
 # <project>) since <time>", the project "networks" for the sweep's and the reaper's network
-# removals, which is not team-heavy's own form, so team-heavy stop never takes the pid for a
-# run's. Under a heavy run (TEAM_HEAVY_HELD), which holds it already, or with it held,
-# it takes nothing. A reader's shared lock (team-heavy status's, team-capacity's reading) refuses
-# it for an instant, so a refusal while a shared lock is still granted waits up to 5 seconds, as
-# team-heavy does. Fails, holding nothing, while a heavy run holds it past the wait:
+# removals, which is not team-heavy's own form, so team-heavy stop never takes the pid for a run's.
+# Under a heavy run (TEAM_HEAVY_HELD), which holds it already, or with it held, it takes nothing. A
+# reader's shared lock (team-heavy status's, team-capacity's reading) refuses it for an instant, so
+# a refusal while a shared lock is still granted waits up to 5 seconds, as team-heavy does. Fails,
+# holding nothing, while a heavy run holds it past the wait:
 # net_lock <seconds>
 net_lock() {
   [[ -z ${TEAM_HEAVY_HELD:-} && -z $NET_FD ]] || return 0
@@ -375,7 +375,8 @@ net_lock() {
       return 1
     fi
   fi
-  # The time is Daniel's zone (date under TZ: printf's %(...)T keeps the zone this shell started in).
+  # The time is Daniel's zone (date under TZ: printf's %(...)T keeps the zone this shell started
+  # in).
   printf 'team-stack %s (pid %s, %s) since %s\n' "$SUBCOMMAND" "$$" "${STACK_NAME:-networks}" "$(TZ=$(daniel_zone) date '+%F %T %z')" >"$HEAVY_LOCK"
 }
 
@@ -596,7 +597,8 @@ cmd_ls() {
     ] | to_entries[] | (if .key > 0 then "" else empty end), (.value | table)' --arg home "$HOME" <<<"$listing"
 }
 
-# The last line a failed command left in the file <file>, or <fallback>: last_reason <file> <fallback>
+# The last line a failed command left in the file <file>, or <fallback>: last_reason <file>
+# <fallback>
 last_reason() {
   grep . "$1" 2>/dev/null | tail -n 1 | grep . || echo "$2"
 }
@@ -1319,7 +1321,8 @@ cmd_sweep() {
   sweep_networks || failed=1
 
   # The running team stacks, one compact {project, task, worktrees, started} per line: every
-  # container of the project of class team, one running, started its running containers' latest start.
+  # container of the project of class team, one running, started its running containers' latest
+  # start.
   jq -c -L "$TEAM_LIB" 'include "stack";
     $stacks[0] as $stacks | gate_worktree_projects(.; $gate_root) as $gated
     | map(. + {project: compose_project(.Config.Labels)} | select(.project != null))

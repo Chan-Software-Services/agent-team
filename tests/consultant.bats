@@ -42,8 +42,8 @@ record() {
   TEAM_HOME=$TEAM_HOME "$TEAM_CLI" consult list --json | jq -r '.[0].outcome'
 }
 
-# The same, for a consultant of a background session: it ends by calling the harness's hand-back tool
-# with the verdict as its report, and the stop event's last message is empty.
+# The same, for a consultant of a background session: it ends by calling the harness's hand-back
+# tool with the verdict as its report, and the stop event's last message is empty.
 record_handback() {
   local transcript=$BATS_TEST_TMPDIR/agent.jsonl
   jq -nc --arg packet "$1" '{type: "user", message: {role: "user", content: $packet}}' >"$transcript"

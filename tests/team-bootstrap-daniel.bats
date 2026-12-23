@@ -1,5 +1,7 @@
 #!/usr/bin/env bats
-# shellcheck disable=SC2153 # TOOL_STUBS, CONVENTIONER and the other globals are helpers/doctor.bash's
+# shellcheck disable=SC2153 # TOOL_STUBS, CONVENTIONER and the other globals are
+# helpers/doctor.bash's
+#
 # team-bootstrap: a fresh machine set up stage by stage, on the machine tests/helpers/bootstrap.bash
 # builds. This file: Daniel's steps, sudo among them, and --home.
 
@@ -24,7 +26,8 @@ setup() {
   installed_from "sudo pacman -S --needed " $ARCH_PACKAGES
   run_bin -1 team-bootstrap
   assert_equal "$(tail -n1 <<<"$output")" "tools: Daniel: in your own terminal run $CODE_CHECKOUT/bin/team-bootstrap --stage tools, which installs treehouse op with sudo and asks for your password; then team-bootstrap again"
-  # Six installs, and OpenCode's move runs npm twice: the uninstall of OpenCode 1's package, then its install.
+  # Six installs, and OpenCode's move runs npm twice: the uninstall of OpenCode 1's package, then
+  # its install.
   assert_equal "$(stub_calls npm | wc -l)" 7
   assert_contains "$output" "tools: running: $FORK_BUILD"
   # MongoDB's Database Tools go to ~/.local/bin, with no sudo.
@@ -82,7 +85,8 @@ preflight: would run: brew install jq $formula"
   # Every tool line passes now; what is left is Daniel's own.
   assert_contains "$output" "check: summary: not set up yet: only Daniel's steps above are left; then team-bootstrap again"
   [[ $output != *"FAIL tool "* ]]
-  # With no ~/agent-team-records there is nothing to name yet: the doctor's team home line says to clone it.
+  # With no ~/agent-team-records there is nothing to name yet: the doctor's team home line says to
+  # clone it.
   [[ $output != *"team home: name"* ]]
   assert_contains "$output" "check: Daniel 1: docker: Daniel runs sudo systemctl enable --now docker.service ("
 }
@@ -257,9 +261,24 @@ EOF2
   assert_contains "$output" "check: doctor: FAIL team home history: $reason; fix: $fix"
 }
 
+@test "check lists a git with no author name or email as Daniel's step, right after the team home's re-clone and ahead of the logins" {
+  tools_at arch
+  rewrite_origin_dev
+  git -C "${TEAM_HOME:?}" fetch -q origin
+  git config --global --remove-section user
+  stub_script gh <<'EOF2'
+exit 1
+EOF2
+  run_bin -1 team-bootstrap --stage check
+  assert_contains "$(stage_lines check | grep -m1 '^Daniel 1: ')" "Daniel 1: team home history: "
+  assert_equal "$(stage_lines check | grep '^Daniel 2: ')" "Daniel 2: git identity: git config --global user.name '<your name>' && git config --global user.email '<the address the other machines use>' (git has no author name and email, so the lease, the records and every worker's commit fail)"
+  assert_contains "$(stage_lines check | grep '^Daniel 3: ')" "Daniel 3: github login: "
+}
+
 @test "--home writes the team home's setting once, relative to HOME, and never over another or for a missing checkout" {
   fresh arch
-  # Until ~/agent-team-records is cloned the check stage asks for no setting, which --home would refuse.
+  # Until ~/agent-team-records is cloned the check stage asks for no setting, which --home would
+  # refuse.
   run_bin -1 team-bootstrap --stage check
   [[ $output != *"team home: name"* ]]
   run_bin -1 team-bootstrap --stage machine --name laptop --home agent-team-records
@@ -322,4 +341,48 @@ clone -q https://github.com/owner/site.git $SITE"
   run -1 "$CODE_CHECKOUT/bin/team-bootstrap" --stage check
   assert_contains "$output" "check: Daniel 1: team home: clone the team home, then name it for this machine: git clone --single-branch --branch dev https://github.com/Chan-Software-Services/agent-team-records.git ~/agent-team-records && git -C ~/agent-team-records remote set-branches --add origin lease && git -C ~/agent-team-records config core.hooksPath ~/agent-team/bin/hooks/records-git && team-bootstrap --home agent-team-records (~/.config/agent-team/home is missing)"
   [[ $output != *"these failed: "*"team home"* ]]
+}
+
+# headless: the machine's default target is multi-user.target, a host with no graphical login; the
+# fake service managers' systemctl answers every other call.
+headless() {
+  local script=$STUB_FIXTURES/systemctl.sh rest
+  rest=$(<"$script")
+  {
+    # shellcheck disable=SC2016 # the stub expands it
+    echo 'if [[ $* == get-default ]]; then echo multi-user.target; exit 0; fi'
+    printf '%s\n' "$rest"
+  } >"$script"
+}
+
+@test "on a headless host the preflight says there is no graphical login" {
+  tools_at arch
+  headless
+  run_bin -0 team-bootstrap --stage preflight
+  assert_equal "$output" "preflight: Arch Linux
+preflight: headless: no graphical login
+preflight: done: jq, git and Python 3.11 are installed"
+}
+
+@test "on a headless host a user who does not linger is Daniel's step, before Docker's" {
+  tools_at arch
+  headless
+  printf '%s\n' 'echo "Cannot connect to the Docker daemon at unix:///var/run/docker.sock. Is the docker daemon running?" >&2' \
+    'exit 1' >"$TOOL_ANSWERS/docker/info_--format_{{.ServerVersion}}.sh"
+  local user
+  user=$(id -un)
+  run_bin -1 team-bootstrap --stage check
+  assert_equal "$(stage_lines check | grep '^Daniel' | cut -d: -f1-2)" "Daniel 1: linger
+Daniel 2: docker"
+  assert_contains "$(stage_lines check)" "Daniel 1: linger: Daniel: sudo loginctl enable-linger $user ($user does not linger, so teamd, the Discord door and the heartbeat stop when the last login ends and do not start at boot)"
+}
+
+@test "on a headless host the secrets step signs op in from the SSH session, with no 1Password app" {
+  tools_at arch
+  headless
+  rm "$HOME/.claude/channels/discord/access.json" "$TEAM_1PASSWORD_APP"
+  mkdir -p "$TEAM_SYSTEM_ROOT/var/lib/systemd/linger"
+  touch "$TEAM_SYSTEM_ROOT/var/lib/systemd/linger/$(id -un)"
+  run_bin -1 team-bootstrap --stage check
+  assert_equal "$(stage_lines check | grep '^Daniel')" "Daniel 1: secrets: in your own terminal (your SSH session), not through an agent: eval \$(op signin) (the first time, op account add), then $CODE_CHECKOUT/bin/team-secrets restore (discord-access-json: missing)"
 }

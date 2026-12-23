@@ -161,7 +161,8 @@ Act on each, then end the turn."
 A read session is still there (7ead0001 $state): $READ_END
 Act on each, then end the turn."
   done
-  # With a twin, the read session comes after it; its directory beside a listed session adds nothing.
+  # With a twin, the read session comes after it; its directory beside a listed session adds
+  # nothing.
   mkdir -p "$TEAM_HOME/.claude/worktrees/assistant-read"
   stub_reply claude "[$(session a5515700 "$SELF" background working 1762596000000),
     $(read_session 7ead0001 7ead0001-1111 idle),

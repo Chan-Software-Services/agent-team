@@ -858,7 +858,6 @@ pub struct Renewed {
     pub events: Vec<Value>,
 }
 
-#[must_use]
 fn closed(at: &Ts, owe: &Owe, reason: &str) -> Map<String, Value> {
     [
         ("ts", json!(at.as_str())),
@@ -872,6 +871,7 @@ fn closed(at: &Ts, owe: &Owe, reason: &str) -> Map<String, Value> {
     .collect()
 }
 
+#[must_use]
 pub fn closing(at: &Ts, owe: &Owe, reason: &str, note: Option<&str>) -> Value {
     let mut fields = closed(at, owe, reason);
     if let Some(note) = note {

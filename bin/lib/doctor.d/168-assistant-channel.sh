@@ -1,10 +1,11 @@
 # assistant channel
-#               Fails unless #assistant (the assistant line of bin/lib/discord-channels) is set, has no group
-#               in the coordinator's Discord access.json (so the coordinator never hears what Daniel
-#               tells the assistant), is a text channel, and lets the bot see it, post there, read
-#               its history, open public threads, post in them, attach files and add reactions: the
-#               bot's roles and the channel's overwrites, read with the bot token through the
-#               Discord API (bin/lib/channel-access.sh). Warns when Discord does not answer.
+#               Fails unless #assistant (the assistant line of bin/lib/discord-channels) is set, has
+#               no group in the coordinator's Discord access.json (so the coordinator never hears
+#               what Daniel tells the assistant), is a text channel, and lets the bot see it, post
+#               there, read its history, open public threads, post in them, attach files and add
+#               reactions: the bot's roles and the channel's overwrites, read with the bot token
+#               through the Discord API (bin/lib/channel-access.sh). Warns when Discord does not
+#               answer.
 # shellcheck shell=bash
 # shellcheck source=bin/lib/channel-access.sh
 source "$TEAM_LIB/channel-access.sh"

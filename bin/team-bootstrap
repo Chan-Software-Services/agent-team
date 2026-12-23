@@ -8,13 +8,15 @@
 # Usage: team-bootstrap [--name <name>] [--home <path>] [--stage <stage>] [--dry-run]
 #   --name <name>    This machine's team name (laptop, home-pc: lower-case kebab case, never the
 #                    hostname), written once to ~/.config/agent-team/machine.
-#   --home <path>    The team home's checkout, relative to HOME unless absolute (agent-team-records),
-#                    written once to ~/.config/agent-team/home; it must be there already.
+#   --home <path>    The team home's checkout, relative to HOME unless absolute
+#                    (agent-team-records), written once to ~/.config/agent-team/home; it must be
+#                    there already.
 #   --stage <stage>  Run that one stage (the setup SOP's agent goes stage by stage); every stage but
 #                    preflight reads team-doctor first, and trust runs only this way.
 #   --dry-run        Say what each stage would run, and Daniel's steps, changing nothing.
 # The stages, in order, each line prefixed by its name:
-#   preflight  The OS is Arch Linux or macOS; on macOS the Xcode Command Line Tools and Homebrew
+#   preflight  The OS is Arch Linux or macOS, and a headless host (no graphical login) is said to
+#              be one; on macOS the Xcode Command Line Tools and Homebrew
 #              are installed; jq, git and Python 3.11, which the team's scripts need to run at
 #              all, are installed (pacman, with sudo, or brew, Python as the lock's python@3.12).
 #   machine    The doctor's machine line: writes --name; then writes --home, unless the setting
@@ -26,8 +28,8 @@
 #              (git branch -r -d), local config and refs only, so its wip/* and salvage/* are
 #              never downloaded; then, while the team home login line fails over its config,
 #              removes the team home's own credential.https://github.com.helper, gives its own
-#              helper key for the records repository's URL (credential.<that URL>.helper) exactly two
-#              values, an empty one and the records login's (records_git_helpers,
+#              helper key for the records repository's URL (credential.<that URL>.helper) exactly
+#              two values, an empty one and the records login's (records_git_helpers,
 #              bin/lib/github-login.sh), and sets its credential.useHttpPath to true, so its git
 #              reaches the records on a login of its own from any session; while those keys are not
 #              set so and that login's file, ~/.config/agent-team/records-token, is not usable, it
@@ -55,10 +57,11 @@
 #              treehouse and comment-check release archives for this OS and CPU (comment-check
 #              into ~/.local/bin, no sudo), no-mistakes built from Daniel's fork at its pinned
 #              commit (with the packages stage's Go and make), rustup and then
-#              the Rust toolchain rust-toolchain.toml pins (its tool rust-toolchain line's fix, after
-#              rustup's in the doctor's order), cargo-nextest, sccache and cargo-deny from their
-#              release archives into ~/.cargo/bin, mongodump, mongorestore and mongoimport from
-#              MongoDB's Database Tools archive for this OS and CPU (into ~/.local/bin, no sudo),
+#              the Rust toolchain rust-toolchain.toml pins (its tool rust-toolchain line's fix,
+#              after rustup's in the doctor's order), cargo-nextest, sccache and cargo-deny from
+#              their release archives into ~/.cargo/bin, mongodump, mongorestore and mongoimport
+#              from MongoDB's Database Tools archive for this OS and CPU (into ~/.local/bin, no
+#              sudo),
 #              the 1Password CLI, opencode; then the gate's opencode wrapper,
 #              ~/.no-mistakes/bin/opencode-gate, while the gate-agent line asks for it (on any gate
 #              but a Claude one), and
@@ -66,6 +69,15 @@
 #              that key alone, the file's mode kept and none of it printed (a missing config.yaml
 #              is team-secrets restore's, and its agent, opencode or claude with its flags,
 #              Daniel's step); then servers/install, while the servers line fails.
+#              Then the gate's daemon, when no-mistakes daemon status says it runs: no-mistakes
+#              daemon restart (never --force, which would kill a gate run), after the stage ran the
+#              tool no-mistakes line's install or while the doctor's gate daemon line failed, so
+#              the new binary runs without a reboot (on Linux the restart keeps team-capacity
+#              install's drop-in); a daemon not running is left, a dry run says the restart it would
+#              run, and one a running pipeline refuses, or that fails otherwise, is said, with
+#              no-mistakes daemon restart (never --force) as the step once no gate runs, the stage
+#              going on, so the check stage's doctor run shows the gate daemon FAIL while the daemon
+#              still runs the old binary.
 #              Once the tool lines' fixes have run, a rustup with no default toolchain gets the
 #              channel rust-toolchain.toml pins as its default (rustup default <channel>), so cargo
 #              and rustc work outside the checkout too; a default already set is left.
@@ -79,8 +91,8 @@
 #              lock), then runs its teamd service ensure, which writes the door's token and
 #              installs, starts or restarts the user services agent-team-teamd and
 #              agent-team-door-discord (systemd user units on Linux, LaunchAgents on macOS) as
-#              they need; a line that fails on a service alone runs only the ensure. No line, no rust-toolchain.toml in the
-#              code checkout, builds nothing.
+#              they need; a line that fails on a service alone runs only the ensure. No line, no
+#              rust-toolchain.toml in the code checkout, builds nothing.
 #   projects   Each registered project with a failing checkout, origin, task dir or gate line:
 #              cloned from https://github.com/<repo>.git to its registry path, that exact origin
 #              (treehouse names its pool from it, so a treehouse project whose origin names a
@@ -100,12 +112,14 @@
 #              lease. team-resume enables it when this machine takes the lease.
 #   check      The doctor again, then Daniel's remaining steps in order, one line each with its
 #              command (the machine's name, the team home's setting once ~/agent-team-records is
-#              there, the team home's re-clone while its history line fails, logins, Docker
-#              access, the Docker veth sysctl, the 1Password app and team-secrets restore (each
-#              failing secret with its reason, the worker login's file while the worker login
-#              line names that step, the records login's while the team home login line does, and
-#              the gate's config.yaml while it is missing), #coordinator's group in the Discord
-#              plugin's access.json letting in only Daniel, the gate's config.yaml running the
+#              there, the team home's re-clone while its history line fails, git's identity,
+#              logins, lingering on a headless host, Docker access, the Docker veth sysctl, the
+#              1Password app and team-secrets restore (on a headless host op signin in that
+#              terminal, with no app; each failing secret with its reason, the worker login's
+#              file while the worker login line names that step, the records login's while the
+#              team home login line does, and the gate's config.yaml while it is missing),
+#              #coordinator's group in the Discord plugin's access.json letting in only Daniel,
+#              the interview channel, #assistant's channel, the gate's config.yaml running the
 #              gate on its opencode wrapper, trust in the team home, where the coordinator
 #              starts, and in each project root, Chrome, then the rest), the doctor's WARN and
 #              FAIL lines, and a summary: set up, or ready as a standby. Two or more roots claude
@@ -263,6 +277,7 @@ unique() {
 stage_preflight() {
   local missing=()
   if [[ $os == macos ]]; then say macOS; else say "$(os_release PRETTY_NAME | grep . || echo 'Arch Linux')"; fi
+  ! host_headless || say "headless: no graphical login"
   if [[ $os == macos ]]; then
     xcode-select -p >/dev/null 2>&1 ||
       daniel "install the Xcode Command Line Tools: run xcode-select --install and accept its dialog; then team-bootstrap again"
@@ -446,7 +461,8 @@ stage_home() {
   fi
 }
 
-# Whether Homebrew installed the formula or cask <name> (with --cask, only a cask): brew_has [--cask] <name>
+# Whether Homebrew installed the formula or cask <name> (with --cask, only a cask): brew_has
+# [--cask] <name>
 brew_has() {
   if [[ $1 == --cask ]]; then
     brew list --cask --versions "$2" >/dev/null 2>&1
@@ -497,9 +513,10 @@ stage_packages() {
 }
 
 stage_tools() {
-  local check verdict reason fix todo=() names=() commands=() line dir file nvm_shown=0 gate=0
+  local check verdict reason fix todo=() names=() commands=() line dir file nvm_shown=0 gate=0 restart=0
   while IFS=$'\t' read -r check verdict reason fix; do
     case $fix in 'sudo pacman '* | 'brew '*) continue ;; esac
+    [[ $check != 'tool no-mistakes' ]] || restart=1
     if [[ $fix == *'sudo '* ]]; then
       names+=("${check#tool }") commands+=("$fix")
     else
@@ -516,7 +533,12 @@ stage_tools() {
   done < <(lines '^gate-agent$')
   # The pinned MCP servers (servers/install), after the Node they install with.
   while IFS=$'\t' read -r check verdict reason fix; do todo+=("$fix"); done < <(lines '^servers$')
+  # The gate's daemon, restarted once the installs are done, after a no-mistakes install or while
+  # its line fails; the line's own fix is that restart, which this stage runs itself, never as a
+  # todo.
+  passes '^gate daemon$' || restart=1
   if ((${#todo[@]} + ${#commands[@]} == 0)); then
+    restart_gate_daemon $restart
     rust_default
     if ((gate)); then name_gate_wrapper; else say "done: every tool is at its pin or above its minimum"; fi
     return
@@ -540,6 +562,7 @@ stage_tools() {
       daniel "in your own terminal run $(tilde "$self") --stage tools, which installs ${names[*]} with sudo and asks for your password; then team-bootstrap again"
     fi
   fi
+  restart_gate_daemon $restart
   rust_default
   ((!gate)) || name_gate_wrapper
 
@@ -558,6 +581,41 @@ stage_tools() {
       act "printf '%s\\n' $(printf %q "$line") >>$(printf %q "$file")" "add $(tilde "$dir") to PATH in $(tilde "$file")"
     fi
   done
+}
+
+# Restart the gate's daemon onto the no-mistakes now installed, when <wanted> is 1 and
+# no-mistakes daemon status says it runs: never with --force, which would kill a gate run. A
+# restart a running pipeline refuses, or that fails otherwise, is said, with the step to take once
+# no gate runs, and the stage goes on, so the check stage's doctor run shows the gate daemon line
+# failing while the daemon still runs the old binary. A dry run says the restart it would run, when
+# no-mistakes is there to ask: restart_gate_daemon <wanted>
+restart_gate_daemon() {
+  local status rc=0 shown="no-mistakes daemon restart" out
+  (($1)) || return 0
+  command -v no-mistakes >/dev/null || return 0
+  status=$(bounded 30 no-mistakes daemon status 2>&1 </dev/null) || true
+  [[ $status =~ daemon\ running\ \(pid\ [0-9]+\) ]] || return 0
+  if ((dry)); then
+    say "would run: $shown"
+    return 0
+  fi
+  say "running: $shown"
+  mkdir -p "$state"
+  printf '%s %s: %s\n' "$(date -u +%FT%TZ)" "$stage" "$shown" >>"$log"
+  out=$(bounded 120 no-mistakes daemon restart 2>&1 </dev/null) || rc=$?
+  printf '%s\n' "$out" >>"$log"
+  if ((rc)); then
+    local why then="once no gate runs, run no-mistakes daemon restart (never --force)"
+    why="$shown: $(grep -m1 . <<<"$out" || echo "exit $rc, no output")"
+    if [[ $out == *pipeline* ]]; then
+      say "the gate's daemon runs a pipeline ($why), so it keeps the old no-mistakes until it restarts: $then"
+    else
+      say "the gate's daemon did not restart ($why), so it may keep the old no-mistakes until it does: $then"
+    fi
+  else
+    say "restarted the gate's daemon onto the no-mistakes now installed"
+  fi
+  changed=1
 }
 
 # rustup's default toolchain set to the channel the code checkout's rust-toolchain.toml pins when
@@ -758,7 +816,8 @@ stage_heartbeat() {
 stage_check() {
   local steps=() covered=() untrusted=() check verdict reason fix secrets fails warns passed others
   ((!changed)) || run_doctor
-  # step <check ERE> <verdicts> [<more>]: one of Daniel's steps per matching line, its fix and <more>.
+  # step <check ERE> <verdicts> [<more>]: one of Daniel's steps per matching line, its fix and
+  # <more>.
   # A missing docker is the packages stage's, and config's missing files are apply's.
   step() {
     while IFS=$'\t' read -r check verdict reason fix; do
@@ -786,8 +845,10 @@ stage_check() {
     [[ $TEAM_HOME_FROM != none ]] || covered+=("team home")
   fi
   step '^team home history$' FAIL
+  step '^git identity$' FAIL
   step '^claude login$' FAIL
   step '^github login$' FAIL ", then gh auth setup-git"
+  step '^linger$' FAIL
   step '^docker$' FAIL
   step '^docker veth$' WARN
   step '^1password$' WARN
@@ -803,8 +864,15 @@ stage_check() {
     covered+=("team home login")
     if passes '^secret records-token$'; then secrets+="${secrets:+; }records-token: $reason"; fi
   fi
-  [[ -z $secrets ]] ||
-    steps+=("secrets: with the 1Password app signed in and its CLI integration on, in your own terminal, not through an agent: $(tilde "$bin/team-secrets") restore ($secrets)")
+  if [[ -n $secrets ]]; then
+    local restore
+    restore="$(tilde "$bin/team-secrets") restore ($secrets)"
+    if host_headless; then
+      steps+=("secrets: in your own terminal (your SSH session), not through an agent: eval \$(op signin) (the first time, op account add), then $restore")
+    else
+      steps+=("secrets: with the 1Password app signed in and its CLI integration on, in your own terminal, not through an agent: $restore")
+    fi
+  fi
   # A missing or empty access.json is the secrets step's.
   if lines '^discord access$' | grep -qF "the secret discord-access-json line's fix"; then
     covered+=("discord access")

@@ -10,7 +10,9 @@
 #               on a machine that does not hold the lease, saying it keeps no health, and fails
 #               when team-timers prints no view.
 # shellcheck shell=bash
-# shellcheck disable=SC2154 # bin and err, the doctor's; machine and holding, from the machine and lease checks
+# shellcheck disable=SC2154 # bin and err, the doctor's; machine and holding, from the machine and
+# lease checks
+#
 # reads state from: 070-machine.sh 220-lease.sh
 
 # Only the holder keeps health; the view reads the lease record too, so a holder the lease line

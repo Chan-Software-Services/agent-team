@@ -90,8 +90,8 @@ ledger_relay_run() {
   LEDGER_RELAY_REFUSED=0
   # Only a directory of this user's, never through a link, holds a spool the hook reads.
   [[ -d $dir && ! -L $dir && -O $dir ]] || return 0
-  # One run at a time per task: a run takes the spool's whole file and appends after a check of
-  # the ledger, which another run must not race. The lock is the directory's, which no spooler takes.
+  # One run at a time per task: a run takes the spool's whole file and appends after a check of the
+  # ledger, which another run must not race. The lock is the directory's, which no spooler takes.
   exec {fd}<"$dir" || return 0
   flock -x -w 20 "$fd" || {
     exec {fd}>&-

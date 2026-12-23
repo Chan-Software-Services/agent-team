@@ -5,8 +5,9 @@
 # settings files ($at) but where a test reads this checkout's own. claude is a stub: each start it
 # gets is one directory $starts/<n>, with the settings it was given (settings.json), where it ran
 # (where: its directory, the number of entries there, and CLAUDE_CODE_SESSION_KIND or "unset"); it
-# prints on stderr the warning of the canary rule of those settings, as Claude Code words and colours
-# it, unless $STUB_FIXTURES/no-canary exists, then $STUB_FIXTURES/warnings, and answers "ready".
+# prints on stderr the warning of the canary rule of those settings, as Claude Code words and
+# colours it, unless $STUB_FIXTURES/no-canary exists, then $STUB_FIXTURES/warnings, and answers
+# "ready".
 load helpers/common
 
 canary='Bash(team-load-check-canary * :*)'

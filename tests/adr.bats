@@ -1,10 +1,10 @@
 #!/usr/bin/env bats
 # docs/adr/ held to docs/adr/README.md's format: each ADR named NNNN-kebab-title.md, numbered from
-# 0001 to 0030 with none twice and none skipped, or YYYY-MM-DD-kebab-title.md with a real date,
-# no two sharing a slug, its frontmatter's six keys and their values, each path it describes still
-# in the repository, each source a hand-off or task id or a team home path, no Discord id, address
-# or quote on any line, a "# " title first, and the README listing each numbered one once by that
-# title and no dated one. adr_lines prints one line per problem, as "<file's name>:<line>: <reason>", or
+# 0001 to 0030 with none twice and none skipped, or YYYY-MM-DD-kebab-title.md with a real date, no
+# two sharing a slug, its frontmatter's six keys and their values, each path it describes still in
+# the repository, each source a hand-off or task id or a team home path, no Discord id, address or
+# quote on any line, a "# " title first, and the README listing each numbered one once by that title
+# and no dated one. adr_lines prints one line per problem, as "<file's name>:<line>: <reason>", or
 # nothing; it runs on the real directory and on printf fixtures of each problem.
 load helpers/common
 
@@ -358,7 +358,8 @@ write_index() {
   assert_equal "$(adr_lines "$adr" "$root" | grep '^README.md:8:')" 'README.md:8: 0002-two.md is listed as 0003'
 }
 
-# A repository at $root, docs/adr/ in it holding the ADR 0001 and the index, committed on branch dev.
+# A repository at $root, docs/adr/ in it holding the ADR 0001 and the index, committed on branch
+# dev.
 # branch_adding <branch> <name> <title> then adds a dated ADR on a branch of its own, as a task's
 # branch does.
 git_fixture() {

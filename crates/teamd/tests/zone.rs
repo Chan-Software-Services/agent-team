@@ -456,6 +456,34 @@ fn a_machine_set_with_no_zone_json_writes_nothing_and_says_to_set_daniels_zone_f
 }
 
 #[test]
+fn a_machine_set_over_a_broken_zone_json_is_refused_naming_its_fix() {
+    for (text, fault, fix) in [
+        (
+            "{\"zone\": \"Mars/Olympus\"}\n",
+            "zone.json: zone: \"Mars/Olympus\" is not an IANA zone name",
+            ": run team zone set <zone> first",
+        ),
+        (
+            "{\"zone\": \"Asia/Taipei\", \"machines\": {\"box-2\": \"Taipei\"}}\n",
+            "zone.json: machines.box-2: ",
+            ": fix it by hand in the records, then run team zone set",
+        ),
+    ] {
+        let home = Home::new(&Session::CommandLine);
+        home.write(THE_FILE, text);
+        let _service = home.serve();
+        let refused = home
+            .client()
+            .zone_set(&request("Asia/Taipei", Some("box-2"), None))
+            .expect_err("a machine's zone in a broken file");
+        assert_eq!(refused.class(), Class::Refused, "{refused}");
+        let words = refused.to_string();
+        assert!(words.starts_with(fault) && words.ends_with(fix), "{words}");
+        assert_eq!(home.read(THE_FILE).as_deref(), Some(text));
+    }
+}
+
+#[test]
 fn a_set_drops_the_digests_zone_key_and_keeps_its_times() {
     let home = Home::new(&Session::CommandLine);
     home.write(THE_FILE, OLD_ZONE);

@@ -56,8 +56,8 @@ fixture_ledger() {
 # gh answers PR #5 of owner/proj: its view, all its checks and its server-required checks, each
 # from the JSON given (or from $view, $checks and $required), and gh api's compare of its base and
 # head from the fourth (or $compare), failing as an unreadable compare when that is empty or unset;
-# its base under no classic protection, with the rulesets' rules $rules (none when unset) and ruleset 9 by no one
-# bypassed.
+# its base under no classic protection, with the rulesets' rules $rules (none when unset) and
+# ruleset 9 by no one bypassed.
 stub_github() {
   export GH_VIEW=${1:-$view} GH_CHECKS=${2:-$checks} GH_REQUIRED=${3:-$required} GH_COMPARE=${4:-${compare:-}}
   export GH_RULES=${rules:-[]}
@@ -1105,8 +1105,8 @@ approved() {
   event T14 plan-approved '{by: "coordinator", plan: {"tasks/T14/plan.md": "0000"}, scope: ["src/", "README.md"]}'
 }
 
-# A withdrawal of the default word or its giving back, of <task> (T14): said <kind> <scope> <message> [<task>],
-# in #coordinator.
+# A withdrawal of the default word or its giving back, of <task> (T14): said <kind> <scope>
+# <message> [<task>], in #coordinator.
 said() {
   ledger_line --arg t "${4:-T14}" --arg e "$1" --arg s "$2" --arg m "$3" \
     '{ts: "2026-10-22T03:00:00Z", task: $t, event: $e, scope: $s, message: $m, channel: "1562486564871995482"}'
@@ -1293,7 +1293,8 @@ files_read() {
   flock -n "$lock" true
   run_bin -0 team-state T14
   assert_equal "$output" "$line | in the merge queue since 2026-10-22T03:00:00Z, no team-merge waits on it: run team-merge T14"
-  # A URL under the repo's old owner or with a trailing slash is the same PR; dropped, it is in no queue.
+  # A URL under the repo's old owner or with a trailing slash is the same PR; dropped, it is in no
+  # queue.
   ledger_line --arg url "$url/" --arg head "$head" \
     '{ts: "2026-10-22T03:30:00Z", task: "T14", event: "dequeued", url: $url, head: $head, reason: "GitHub gives no reason"}'
   run_bin -0 team-state T14
@@ -1566,8 +1567,8 @@ SH
     '[{"passed":["shellcheck","test"],"failing":[],"pending":[]},[{"name":"rust-macos","bucket":"fail"}],[]]'
   run_bin -0 team-state T14
   assert_contains "$output" " checks 2/2 "
-  # A name the project's required_checks, the PR's server-required checks or the base's rules require
-  # is held as any check.
+  # A name the project's required_checks, the PR's server-required checks or the base's rules
+  # require is held as any check.
   required='[{"name": "rust-macos", "bucket": "fail", "state": "FAILURE"}]'
   stub_github
   run_bin -0 team-state T14 --json

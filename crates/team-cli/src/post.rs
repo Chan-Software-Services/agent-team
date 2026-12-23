@@ -17,6 +17,8 @@ pub struct Asked {
     pub file: Option<PathBuf>,
     pub attach: Vec<PathBuf>,
     pub retract: Option<String>,
+    pub thread: Option<String>,
+    pub release: bool,
 }
 
 pub fn run(
@@ -25,7 +27,7 @@ pub fn run(
     asked: Asked,
 ) -> Result<String, ClientError> {
     let request = request(asked)?;
-    let answer = if request.retract.is_some() {
+    let answer = if request.retract.is_some() || request.release {
         Client::connect(&platform.runtime_dir(), &platform.team_home()?)?.post(&request)?
     } else {
         resend::once(platform, resend, "post", |client| client.post(&request))?
@@ -50,9 +52,9 @@ fn request(asked: Asked) -> Result<PostRequest, ClientError> {
     if let Some(task) = &task {
         TaskId::new(task)?;
     }
-    let call = match asked.retract {
-        Some(_) => None,
-        None => Some(call_id()?.to_string()),
+    let call = match (&asked.retract, asked.release) {
+        (None, false) => Some(call_id()?.to_string()),
+        _ => None,
     };
     Ok(PostRequest {
         to,
@@ -65,6 +67,8 @@ fn request(asked: Asked) -> Result<PostRequest, ClientError> {
             .collect::<Result<_, _>>()?,
         retract: asked.retract,
         call,
+        thread: asked.thread,
+        release: asked.release,
     })
 }
 
