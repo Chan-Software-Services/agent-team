@@ -1,9 +1,13 @@
 #![cfg(test)]
 
+use jiff::civil::Date;
 use team_model::error::Class;
 use team_model::event::ProposalKind;
-use team_model::ids::TaskId;
-use team_model::memory::{self, Directory, Map, Memory, Place};
+use team_model::ids::{BodyHash, ProposalId, TaskId};
+use team_model::memory::due::{
+    self, Call, Counts, End, Found, Judged, Project, Reason, Review, Rule, Stage, State,
+};
+use team_model::memory::{self, Checked, Checker, Directory, Keys, Map, Memory, Place};
 
 const TWO: &str = "---
 name: drain-at-the-claim
@@ -1245,4 +1249,754 @@ fn the_json_of_a_report_carries_its_index_and_each_finding_and_the_limits() {
         memory::limits(),
         serde_json::json!({"lines": 200, "characters": 25000, "headroom_lines": 150, "headroom_characters": 18750, "note_bytes": 4096})
     );
+}
+
+const WRITTEN: &str = "---\nname: deny-by-id\ndescription: deny a tool by its id\nmetadata:\n  node_type: memory\n  type: feedback\n  checked: 2026-12-23 3fa9c1d2e4b6 T1034\n  until: T77 merged\n  word: H402\n  asked: T1034\n---\n\nThe id is stable.\n";
+
+fn day(text: &str) -> Date {
+    text.parse().expect("a day")
+}
+
+fn a_task(text: &str) -> TaskId {
+    TaskId::new(text).expect("a task")
+}
+
+#[test]
+fn the_four_keys_are_read_as_the_type_line_is() {
+    let keys = Keys::of(WRITTEN);
+    assert_eq!(
+        keys.checked,
+        Some(Checked {
+            day: day("2026-12-23"),
+            mark: "3fa9c1d2e4b6".to_owned(),
+            by: Checker::Task(a_task("T1034")),
+        })
+    );
+    assert_eq!(keys.until.as_deref(), Some("T77 merged"));
+    assert_eq!(keys.word.as_deref(), Some("H402"));
+    assert_eq!(keys.asked, Some(a_task("T1034")));
+
+    let quoted = Keys::of(
+        "---\nname: \"a\"\ndescription: 'b'\nmetadata:\n  checked: \"2026-12-23 3fa9c1d2e4b6 approve\"\n  until: '2027-01-02'\n  word: \" T737 Q1 \"\n  asked: 'T9'\n---\nbody\n",
+    );
+    assert_eq!(
+        quoted.checked.map(|checked| checked.by),
+        Some(Checker::Approve)
+    );
+    assert_eq!(quoted.until.as_deref(), Some("2027-01-02"));
+    assert_eq!(quoted.word.as_deref(), Some("T737 Q1"));
+    assert_eq!(quoted.asked, Some(a_task("T9")));
+}
+
+#[test]
+fn a_key_that_is_missing_empty_or_outside_the_front_matter_is_absent() {
+    for text in [
+        "---\nname: a\ndescription: b\nmetadata:\n  type: project\n---\nuntil: T1 merged\nword: H1\n",
+        "---\nname: a\ndescription: b\nmetadata:\n  checked:\n  until: \"\"\n  word: ' '\n  asked: team\n---\nbody\n",
+        "until: T1 merged\nword: H1\nasked: T1\n",
+        "---\nname: a\nuntil: T1 merged\n",
+        "",
+    ] {
+        assert_eq!(Keys::of(text), Keys::default(), "{text}");
+    }
+    for asked in ["H4", "T", "T4 T5", "nothing"] {
+        let text = format!("---\nname: a\ndescription: b\nmetadata:\n  asked: {asked}\n---\n");
+        assert_eq!(Keys::of(&text).asked, None, "{asked}");
+    }
+}
+
+const PLAIN: &str = "---\nname: a\ndescription: b\nmetadata:\n  type: project\n---\n\nBody.\n";
+const BLOCKLESS: &str = "---\nname: a\ndescription: b\n---\n\nBody.\n";
+
+fn stamped(text: &str, on: &str, by: &str) -> String {
+    let by = if by == "approve" {
+        Checker::Approve
+    } else {
+        Checker::Task(a_task(by))
+    };
+    memory::stamp(text, day(on), &by).expect("a stamp")
+}
+
+fn asked(text: &str, by: &str) -> String {
+    memory::ask(text, &a_task(by)).expect("an asked line")
+}
+
+#[test]
+fn a_mark_is_the_hash_of_the_bytes_without_the_lines_teamd_writes() {
+    assert_eq!(memory::mark(Some(PLAIN)), "061e78acd6ed");
+    assert_eq!(memory::mark(Some(BLOCKLESS)), "f9bb785ecc9c");
+    assert_eq!(
+        memory::mark(Some("checked: x\nplain\n")),
+        "d786e5fddc49",
+        "a file with no front matter is hashed whole"
+    );
+    assert_eq!(memory::mark(None), "-");
+    for text in [PLAIN, BLOCKLESS] {
+        let mark = memory::mark(Some(text));
+        let both = asked(&stamped(text, "2026-12-23", "T1034"), "T1034");
+        assert_eq!(
+            memory::mark(Some(&stamped(text, "2026-12-23", "approve"))),
+            mark
+        );
+        assert_eq!(memory::mark(Some(&asked(text, "T1034"))), mark);
+        assert_eq!(memory::mark(Some(&both)), mark);
+    }
+}
+
+#[test]
+fn a_mark_changes_with_any_other_byte() {
+    let text = stamped(PLAIN, "2026-12-23", "T1034");
+    let mark = memory::mark(Some(&text));
+    for (from, to) in [
+        ("Body.", "body."),
+        ("name: a", "name: c"),
+        ("type: project", "type: feedback"),
+        ("  type: project\n", "  type: project\n  word: H1\n"),
+        ("Body.\n", "Body."),
+        ("Body.\n", "Body.\nchecked: 2026-12-23 3fa9c1d2e4b6 T1034\n"),
+        ("Body.\n", "Body.\nmetadata:\n"),
+        ("\n\nBody", "\nBody"),
+    ] {
+        let edited = text.replacen(from, to, 1);
+        assert_ne!(edited, text);
+        assert_ne!(memory::mark(Some(&edited)), mark, "{from:?} to {to:?}");
+    }
+}
+
+#[test]
+fn a_stamp_adds_one_checked_line_after_the_metadata_line_and_changes_nothing_else() {
+    let first = stamped(PLAIN, "2026-12-23", "T1034");
+    assert_eq!(
+        first,
+        "---\nname: a\ndescription: b\nmetadata:\n  checked: 2026-12-23 061e78acd6ed T1034\n  type: project\n---\n\nBody.\n"
+    );
+    assert_eq!(stamped(&first, "2026-12-23", "T1034"), first);
+    assert_eq!(
+        stamped(&first, "2027-01-06", "T1034"),
+        first.replace("2026-12-23", "2027-01-06")
+    );
+    let twice = PLAIN.replace(
+        "  type: project\n",
+        "  type: project\n  checked: once\nchecked: twice\n",
+    );
+    assert_eq!(stamped(&twice, "2026-12-23", "T1034"), first);
+    let body = format!("{PLAIN}checked: a line of the body\nmetadata:\n");
+    assert!(
+        stamped(&body, "2026-12-23", "approve")
+            .ends_with("---\n\nBody.\nchecked: a line of the body\nmetadata:\n")
+    );
+    let dos = PLAIN.replace('\n', "\r\n");
+    let line = format!(
+        "metadata:\r\n  checked: 2026-12-23 {} approve\r\n",
+        memory::mark(Some(&dos))
+    );
+    assert_eq!(
+        stamped(&dos, "2026-12-23", "approve"),
+        dos.replace("metadata:\r\n", &line)
+    );
+}
+
+#[test]
+fn a_front_matter_with_no_metadata_line_gains_it_with_the_stamp() {
+    let text = stamped(BLOCKLESS, "2026-12-23", "approve");
+    assert_eq!(
+        text,
+        "---\nname: a\ndescription: b\nmetadata:\n  checked: 2026-12-23 f9bb785ecc9c approve\n---\n\nBody.\n"
+    );
+    let (before, after) = (
+        memory::read(BLOCKLESS).expect("a memory"),
+        memory::read(&text).expect("a memory"),
+    );
+    assert_eq!(after.name, before.name);
+    assert_eq!(after.description, before.description);
+    assert_eq!(after.kind(), before.kind());
+    assert_eq!(after.first, before.first);
+}
+
+#[test]
+fn a_text_with_no_front_matter_takes_no_line_of_teamds() {
+    for text in ["Body.\n", "", "---\nname: a\ndescription: b\n"] {
+        let refused = memory::stamp(text, day("2026-12-23"), &Checker::Approve).unwrap_err();
+        assert_eq!(refused.class, Class::Refused, "{text}");
+        assert!(refused.to_string().contains("no front matter"), "{refused}");
+        assert!(memory::ask(text, &a_task("T1034")).is_err());
+    }
+}
+
+#[test]
+fn the_asked_line_names_the_latest_review_and_a_stamp_leaves_it() {
+    let once = asked(PLAIN, "T1034");
+    assert_eq!(
+        once,
+        "---\nname: a\ndescription: b\nmetadata:\n  asked: T1034\n  type: project\n---\n\nBody.\n"
+    );
+    assert_eq!(asked(&once, "T1050"), once.replace("T1034", "T1050"));
+    assert_eq!(
+        stamped(&once, "2026-12-23", "T1050"),
+        "---\nname: a\ndescription: b\nmetadata:\n  checked: 2026-12-23 061e78acd6ed T1050\n  asked: T1034\n  type: project\n---\n\nBody.\n"
+    );
+}
+
+#[test]
+fn a_replacement_loses_its_own_teamd_lines_and_takes_the_old_asked_line() {
+    let written = asked(&stamped(PLAIN, "2026-12-01", "T9"), "T9");
+    assert_eq!(memory::without_own_lines(&written), PLAIN);
+    assert_eq!(memory::without_own_lines("checked: x\n"), "checked: x\n");
+
+    let old = asked(&stamped(BLOCKLESS, "2026-12-23", "T1034"), "T1034");
+    assert_eq!(
+        memory::keep_asked(&old, PLAIN).expect("carried over"),
+        asked(PLAIN, "T1034")
+    );
+    assert_eq!(
+        memory::keep_asked(BLOCKLESS, PLAIN).expect("nothing to carry"),
+        PLAIN
+    );
+}
+
+const TODAY: &str = "2026-12-23";
+
+fn judged(text: Option<&str>, end: End, asked_open: bool) -> Judged {
+    due::judge(
+        &Found {
+            directory: "proj",
+            name: "a",
+            text,
+            end,
+            asked_open,
+        },
+        day(TODAY),
+    )
+}
+
+fn reason(text: &str, end: End) -> String {
+    match judged(Some(text), end, false).state {
+        State::Due(reason) => reason.to_string(),
+        State::NotDue => "not due".to_owned(),
+        State::Asked => "asked".to_owned(),
+    }
+}
+
+#[test]
+fn a_memory_is_due_fourteen_days_after_its_check_and_not_thirteen() {
+    assert_eq!(
+        reason(&stamped(PLAIN, "2026-12-09", "T1034"), End::None),
+        "checked 2026-12-09 by T1034"
+    );
+    assert_eq!(
+        reason(&stamped(PLAIN, "2026-12-09", "approve"), End::NotYet),
+        "checked 2026-12-09 by approve"
+    );
+    for on in ["2026-12-10", TODAY] {
+        assert_eq!(reason(&stamped(PLAIN, on, "T1034"), End::NotYet), "not due");
+    }
+}
+
+#[test]
+fn a_check_that_is_no_check_leaves_the_memory_never_checked() {
+    assert_eq!(reason(PLAIN, End::None), "never-checked");
+    for checked in [
+        "2026-13-40 061e78acd6ed T1034",
+        "20261223 061e78acd6ed T1034",
+        "yesterday 061e78acd6ed T1034",
+        "2026-12-24 061e78acd6ed T1034",
+        "2026-12-23 T1034",
+        "2026-12-23 061e78acd6ed",
+        "2026-12-23 061e78acd6e T1034",
+        "2026-12-23 061e78acd6ed team",
+        "2026-12-23 061e78acd6ed someone",
+        "2026-12-23 061e78acd6ed T1034 T1035",
+        "2026-12-23",
+        "",
+    ] {
+        let text = PLAIN.replace(
+            "  type: project\n",
+            &format!("  type: project\n  checked: {checked}\n"),
+        );
+        assert_eq!(reason(&text, End::None), "never-checked", "{checked}");
+    }
+}
+
+#[test]
+fn a_memory_edited_since_its_check_is_due_and_one_with_only_its_date_changed_is_due_by_it() {
+    let text = stamped(PLAIN, TODAY, "T1034");
+    assert_eq!(reason(&text.replace("Body.", "Body!"), End::None), "edited");
+    assert_eq!(
+        reason(&text.replace(TODAY, "2026-11-01"), End::None),
+        "checked 2026-11-01 by T1034"
+    );
+}
+
+#[test]
+fn an_end_or_a_file_the_script_cannot_read_makes_a_memory_due() {
+    let fresh = stamped(PLAIN, TODAY, "T1034");
+    assert_eq!(reason(&fresh, End::Met), "ended");
+    assert_eq!(reason(&fresh, End::Unreadable), "until-unreadable");
+    let gone = judged(None, End::None, false);
+    assert_eq!(gone.state, State::Due(Reason::Unreadable));
+    assert_eq!(gone.mark, "-");
+    for text in [
+        "Body.\n".to_owned(),
+        fresh.replace("name: a", "name: another"),
+        fresh.replace("description: b\n", ""),
+        format!("{fresh}{fresh}"),
+    ] {
+        assert_eq!(reason(&text, End::None), "unreadable", "{text}");
+    }
+}
+
+#[test]
+fn a_memory_asked_of_an_open_task_is_not_due_and_of_a_closed_one_is_judged_as_any() {
+    let old = asked(&stamped(PLAIN, "2026-11-01", "T1034"), "T1034");
+    let never = asked(PLAIN, "T1034");
+    let misnamed = never.replace("name: a", "name: another");
+    for (text, end, closed) in [
+        (&old, End::Met, "ended"),
+        (&old, End::None, "checked 2026-11-01 by T1034"),
+        (&never, End::None, "never-checked"),
+        (&misnamed, End::None, "unreadable"),
+    ] {
+        let open = judged(Some(text), end, true);
+        assert_eq!(open.state, State::Asked, "{text}");
+        assert_eq!(open.asked, Some(a_task("T1034")));
+        assert_eq!(reason(text, end), closed);
+    }
+    assert_eq!(
+        judged(Some(PLAIN), End::None, true).state,
+        State::Due(Reason::NeverChecked),
+        "a memory that asks nothing waits on no task"
+    );
+}
+
+fn found(name: &str, text: &str, end: End, asked_open: bool) -> Judged {
+    due::judge(
+        &Found {
+            directory: "proj",
+            name,
+            text: Some(text),
+            end,
+            asked_open,
+        },
+        day(TODAY),
+    )
+}
+
+fn named(name: &str) -> String {
+    PLAIN.replace("name: a", &format!("name: {name}"))
+}
+
+fn aged(name: &str, on: &str) -> Judged {
+    found(name, &stamped(&named(name), on, "T1"), End::None, false)
+}
+
+fn unchecked(count: usize) -> Vec<Judged> {
+    (0..count)
+        .map(|at| {
+            let name = format!("n{at:03}");
+            found(&name, &named(&name), End::None, false)
+        })
+        .collect()
+}
+
+fn rule(id: &str, days: i64) -> Rule {
+    Rule {
+        id: ProposalId::new(id).expect("a proposal"),
+        summary: format!("the rule {id}"),
+        days,
+        body: BodyHash::of(id.as_bytes()),
+    }
+}
+
+fn review(task: &str, opened: &str, stage: Stage) -> Review {
+    Review {
+        task: a_task(task),
+        opened: day(opened),
+        stage,
+    }
+}
+
+fn project(memories: Vec<Judged>, rules: Vec<Rule>, reviews: Vec<Review>) -> Project {
+    Project {
+        name: "proj".to_owned(),
+        own: false,
+        memories,
+        rules,
+        reviews,
+    }
+}
+
+fn call(project: &Project) -> String {
+    match project.answer(day(TODAY)).call {
+        Call::Due(why) => why.to_string(),
+        Call::Open(task) => format!("open {task}"),
+        Call::NotDue => "not due".to_owned(),
+    }
+}
+
+#[test]
+fn an_answer_counts_what_is_due_by_its_kind_and_what_waits_on_daniel() {
+    let text = |name: &str| stamped(&named(name), TODAY, "T1");
+    let memories = vec![
+        found("ended", &text("ended"), End::Met, false),
+        found("vague", &text("vague"), End::Unreadable, false),
+        found("misnamed", &text("other"), End::None, false),
+        found("never", &named("never"), End::None, false),
+        found(
+            "edited",
+            &text("edited").replace("Body.", "Body!"),
+            End::None,
+            false,
+        ),
+        found(
+            "wrong",
+            &text("wrong").replace("Body.", "Body!"),
+            End::None,
+            false,
+        ),
+        aged("old", "2026-12-01"),
+        aged("fresh", "2026-12-20"),
+        found("theirs", &asked(&named("theirs"), "T9"), End::Met, true),
+    ];
+    let rules = vec![rule("six", 6), rule("seven", 7), rule("eight", 8)];
+    let answer = project(memories, rules, Vec::new()).answer(day(TODAY));
+    assert_eq!(
+        answer.due,
+        Counts {
+            ended: 1,
+            unreadable: 2,
+            unchecked: 3,
+            aged: 1,
+            rules: 2,
+        }
+    );
+    assert_eq!(answer.due.total(), 9);
+    assert_eq!(answer.asked, 1);
+}
+
+#[test]
+fn a_review_is_due_at_once_for_a_memory_with_an_end_met_or_unreadable() {
+    let yesterday = || vec![review("T5", "2026-12-22", Stage::Closed)];
+    let text = stamped(PLAIN, TODAY, "T1");
+    for end in [End::Met, End::Unreadable] {
+        let ended = vec![found("a", &text, end, false)];
+        assert_eq!(
+            call(&project(ended, Vec::new(), yesterday())),
+            "a memory has ended"
+        );
+    }
+    let misnamed = vec![found("b", &text, End::None, false)];
+    assert_eq!(
+        call(&project(misnamed, Vec::new(), yesterday())),
+        "not due",
+        "a file that cannot be read waits as any other due memory"
+    );
+}
+
+#[test]
+fn a_review_is_due_for_more_than_a_hundred_and_twenty_and_for_one_after_three_days() {
+    let yesterday = || vec![review("T5", "2026-12-22", Stage::Closed)];
+    assert_eq!(
+        call(&project(unchecked(121), Vec::new(), yesterday())),
+        "more than 120 are due"
+    );
+    assert_eq!(
+        call(&project(unchecked(120), vec![rule("r", 7)], yesterday())),
+        "more than 120 are due"
+    );
+    assert_eq!(
+        call(&project(unchecked(120), vec![rule("r", 6)], yesterday())),
+        "not due"
+    );
+    let since = |opened| {
+        let reviews = vec![
+            review("T5", opened, Stage::Closed),
+            review("T4", "2026-11-01", Stage::Closed),
+        ];
+        call(&project(unchecked(1), Vec::new(), reviews))
+    };
+    assert_eq!(since("2026-12-20"), "1 due and no review for 3 days");
+    assert_eq!(since("2026-12-21"), "not due");
+    assert_eq!(
+        call(&project(unchecked(2), vec![rule("r", 7)], Vec::new())),
+        "3 due and no review for 3 days"
+    );
+    assert_eq!(
+        call(&project(Vec::new(), vec![rule("r", 6)], Vec::new())),
+        "not due"
+    );
+}
+
+#[test]
+fn no_review_is_due_while_one_is_open_unless_it_waits_on_daniel() {
+    let ended = || vec![found("a", &stamped(PLAIN, TODAY, "T1"), End::Met, false)];
+    let open = review("T5", "2026-11-01", Stage::Open);
+    let parked = review("T6", "2026-11-02", Stage::WaitsOnDaniel);
+    assert_eq!(
+        call(&project(ended(), Vec::new(), vec![open.clone()])),
+        "open T5"
+    );
+    assert_eq!(
+        call(&project(ended(), Vec::new(), vec![parked.clone()])),
+        "a memory has ended"
+    );
+    assert_eq!(
+        call(&project(ended(), Vec::new(), vec![open, parked.clone()])),
+        "open T5"
+    );
+    assert_eq!(
+        call(&project(Vec::new(), Vec::new(), vec![parked])),
+        "open T6"
+    );
+}
+
+#[test]
+fn the_days_late_are_the_oldest_checks_past_its_fourteen_days() {
+    let long_ago = || vec![review("T1", "2026-01-01", Stage::Closed)];
+    let late = |memories, reviews| {
+        project(memories, vec![rule("r", 29)], reviews)
+            .answer(day(TODAY))
+            .late_days
+    };
+    assert_eq!(
+        late(
+            vec![
+                aged("b", "2026-12-05"),
+                aged("a", "2026-12-01"),
+                aged("c", TODAY)
+            ],
+            long_ago()
+        ),
+        8
+    );
+    assert_eq!(late(vec![aged("a", "2026-12-09")], long_ago()), 0);
+    let old = stamped(PLAIN, "2026-11-01", "T1");
+    let uncounted = vec![
+        found("n000", &named("n000"), End::None, false),
+        found("a", &old.replace("Body.", "Body!"), End::None, false),
+        found("a", &asked(&old, "T9"), End::None, false),
+        found("a", &old, End::Met, false),
+    ];
+    assert_eq!(late(uncounted, long_ago()), 0);
+}
+
+#[test]
+fn the_days_late_begin_fourteen_days_after_the_first_review_was_opened() {
+    let late = |checked, first| {
+        let reviews = vec![
+            review("T9", TODAY, Stage::Open),
+            review("T1", first, Stage::Closed),
+        ];
+        project(vec![aged("a", checked)], Vec::new(), reviews)
+            .answer(day(TODAY))
+            .late_days
+    };
+    assert_eq!(
+        project(vec![aged("a", "2026-01-01")], Vec::new(), Vec::new())
+            .answer(day(TODAY))
+            .late_days,
+        0
+    );
+    assert_eq!(late("2026-01-01", "2026-12-10"), 0);
+    assert_eq!(late("2026-01-01", "2026-12-09"), 0);
+    assert_eq!(late("2026-01-01", "2026-12-08"), 1);
+    assert_eq!(late("2026-01-01", "2026-12-01"), 8);
+    assert_eq!(late("2026-12-04", "2026-12-01"), 5);
+}
+
+fn third_line(own: bool, reviews: Vec<Review>, today: &str) -> String {
+    let mut project = project(Vec::new(), Vec::new(), reviews);
+    project.own = own;
+    let list = project.list(day(today), due::ROWS_A_REVIEW);
+    list.lines().nth(2).expect("a third line").to_owned()
+}
+
+#[test]
+fn the_standing_text_is_due_for_the_first_review_and_fourteen_days_after_its_last_read() {
+    let due = "# standing text due: CLAUDE.md, AGENTS.md";
+    let read = "# standing text read by T1, opened 2026-12-01";
+    let first = |stage| review("T1", "2026-12-01", stage);
+    assert_eq!(third_line(false, Vec::new(), TODAY), due);
+    assert_eq!(
+        third_line(true, Vec::new(), TODAY),
+        "# standing text due: CLAUDE.md, AGENTS.md, roles/, team home CLAUDE.md"
+    );
+    assert_eq!(
+        third_line(false, vec![first(Stage::Open)], "2026-12-03"),
+        due
+    );
+    let with = |second, stage| {
+        let reviews = vec![review("T2", second, Stage::Open), first(stage)];
+        third_line(false, reviews, TODAY)
+    };
+    assert_eq!(with("2026-12-14", Stage::Closed), read);
+    assert_eq!(with("2026-12-15", Stage::Closed), due);
+    assert_eq!(with("2026-12-15", Stage::WaitsOnDaniel), due);
+    let closed = |today| third_line(false, vec![first(Stage::Closed)], today);
+    assert_eq!(closed("2026-12-14"), read);
+    assert_eq!(closed("2026-12-15"), due);
+}
+
+#[test]
+fn a_standing_read_is_counted_from_the_last_one_and_not_from_the_last_review() {
+    let reviews = |stage| {
+        vec![
+            review("T1", "2026-11-01", Stage::Closed),
+            review("T2", "2026-11-10", Stage::Closed),
+            review("T3", "2026-11-15", Stage::Closed),
+            review("T4", "2026-11-28", stage),
+        ]
+    };
+    let read = "# standing text read by T3, opened 2026-11-15";
+    let due = "# standing text due: CLAUDE.md, AGENTS.md";
+    assert_eq!(third_line(false, reviews(Stage::Open), TODAY), read);
+    assert_eq!(
+        third_line(false, reviews(Stage::Closed), "2026-11-28"),
+        read
+    );
+    assert_eq!(third_line(false, reviews(Stage::Closed), "2026-11-29"), due);
+    let project = project(Vec::new(), Vec::new(), reviews(Stage::Closed));
+    assert_eq!(
+        project.last_standing_read().map(|review| &review.task),
+        Some(&a_task("T3"))
+    );
+}
+
+#[test]
+fn the_lists_second_line_names_the_latest_closed_review() {
+    let second = |reviews| {
+        project(Vec::new(), Vec::new(), reviews)
+            .list(day(TODAY), 120)
+            .lines()
+            .nth(1)
+            .map(str::to_owned)
+    };
+    let closed = [
+        review("T3", "2026-12-04", Stage::Closed),
+        review("T2", "2026-12-01", Stage::Closed),
+    ];
+    let mut reviews = closed.to_vec();
+    reviews.push(review("T5", "2026-12-20", Stage::Open));
+    assert_eq!(second(reviews).as_deref(), Some("# previous review T3"));
+    for stage in [Stage::Open, Stage::WaitsOnDaniel] {
+        assert_eq!(
+            second(vec![review("T5", "2026-12-20", stage)]).as_deref(),
+            Some("# previous review none")
+        );
+    }
+    assert_eq!(
+        second(Vec::new()).as_deref(),
+        Some("# previous review none")
+    );
+}
+
+fn elsewhere(directory: &str, mut memory: Judged) -> Judged {
+    directory.clone_into(&mut memory.directory);
+    memory
+}
+
+fn full() -> Project {
+    let text = |name: &str| stamped(&named(name), TODAY, "T1");
+    let gone = due::judge(
+        &Found {
+            directory: "proj",
+            name: "gone",
+            text: None,
+            end: End::None,
+            asked_open: false,
+        },
+        day(TODAY),
+    );
+    let answered = asked(&stamped(&named("answered"), "2026-12-02", "T1"), "T1");
+    let memories = vec![
+        aged("older", "2026-12-01"),
+        found("answered", &answered, End::None, false),
+        aged("apple", "2026-12-02"),
+        elsewhere("coordinator", aged("zebra", "2026-12-02")),
+        aged("fresh", TODAY),
+        found("waiting", &asked(&named("waiting"), "T9"), End::Met, true),
+        found("zed", &named("zed"), End::None, false),
+        found(
+            "edited",
+            &text("edited").replace("Body.", "Body!"),
+            End::None,
+            false,
+        ),
+        elsewhere("coordinator", found("yes", &named("yes"), End::None, false)),
+        found("over", &text("over"), End::Met, false),
+        found("vague", &text("vague"), End::Unreadable, false),
+        gone,
+    ];
+    project(
+        memories,
+        vec![rule("six", 6), rule("nine", 9), rule("seven", 7)],
+        vec![review("T1", "2026-12-20", Stage::Closed)],
+    )
+}
+
+fn hashed(name: &str) -> String {
+    memory::mark(Some(&named(name)))
+}
+
+#[test]
+fn the_list_is_in_the_specs_order_with_its_rows_whole() {
+    let list = full().list(day(TODAY), 120);
+    let body = |id: &str| format!("proposals/{}.md", BodyHash::of(id.as_bytes()));
+    let edited = memory::mark(Some(&named("edited").replace("Body.", "Body!")));
+    let expected = [
+        "# project proj".to_owned(),
+        "# previous review T1".to_owned(),
+        "# standing text read by T1, opened 2026-12-20".to_owned(),
+        "memory\tproj\tgone\t-\tunreadable".to_owned(),
+        format!("memory\tproj\tover\t{}\tended", hashed("over")),
+        format!("memory\tproj\tvague\t{}\tuntil-unreadable", hashed("vague")),
+        format!("rule\tnine\t9d\t{}\tthe rule nine", body("nine")),
+        format!("rule\tseven\t7d\t{}\tthe rule seven", body("seven")),
+        format!("rule\tsix\t6d\t{}\tthe rule six", body("six")),
+        format!("memory\tcoordinator\tyes\t{}\tnever-checked", hashed("yes")),
+        format!("memory\tproj\tedited\t{edited}\tedited"),
+        format!("memory\tproj\tzed\t{}\tnever-checked", hashed("zed")),
+        format!(
+            "memory\tproj\tolder\t{}\tchecked 2026-12-01 by T1",
+            hashed("older")
+        ),
+        format!(
+            "memory\tcoordinator\tzebra\t{}\tchecked 2026-12-02 by T1",
+            hashed("zebra")
+        ),
+        format!(
+            "memory\tproj\tanswered\t{}\tchecked 2026-12-02 by T1; asked in T1",
+            hashed("answered")
+        ),
+        format!(
+            "memory\tproj\tapple\t{}\tchecked 2026-12-02 by T1",
+            hashed("apple")
+        ),
+    ];
+    assert_eq!(list.lines().collect::<Vec<&str>>(), expected);
+    assert!(list.ends_with('\n'));
+}
+
+#[test]
+fn a_limit_cuts_the_list_between_rows_and_changes_no_count() {
+    let project = full();
+    let whole = project.list(day(TODAY), 120);
+    for limit in [0, 1, 4, 13, 14] {
+        let cut = project.list(day(TODAY), limit);
+        assert!(whole.starts_with(&cut));
+        assert!(cut.ends_with('\n'));
+        assert_eq!(cut.lines().count(), 3 + limit.min(13));
+    }
+    assert!(!project.list(day(TODAY), 9).contains("\tolder\t"));
+    let mut late = project;
+    late.reviews = vec![review("T1", "2026-11-01", Stage::Closed)];
+    assert_eq!(late.answer(day(TODAY)).late_days, 8);
+}
+
+#[test]
+fn a_rule_row_stays_one_row_whatever_its_summary_holds() {
+    let mut odd = rule("odd", 7);
+    odd.summary = "one\ttwo\nthree".to_owned();
+    let list = project(Vec::new(), vec![odd], Vec::new()).list(day(TODAY), 120);
+    assert_eq!(list.lines().count(), 4);
+    assert!(list.ends_with(".md\tone two three\n"));
 }
