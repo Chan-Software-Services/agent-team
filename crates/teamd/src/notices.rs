@@ -544,14 +544,10 @@ impl Interrupted {
 
 pub async fn own(shared: Arc<Shared>, interrupted: Vec<Claim>) {
     shared.interrupted.owe(interrupted);
-    let holds = posts::on_lease(&shared, fence::holds_here).await;
-    if holds == Holds::Unread {
+    if posts::on_lease(&shared, fence::holds_here).await != Holds::Here {
         return;
     }
     let interrupted = shared.interrupted.take();
-    if holds == Holds::Elsewhere {
-        return;
-    }
     let (door, word, standing) = {
         let snapshot = shared.snapshot.borrow();
         (

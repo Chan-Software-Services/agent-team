@@ -6664,6 +6664,78 @@ fn a_post_cut_off_before_a_start_that_cannot_read_the_lease_opens_its_notice_at_
 }
 
 #[test]
+fn a_lease_read_that_said_elsewhere_before_a_post_was_cut_off_leaves_its_notice_to_open() {
+    let (home, _token) = asking_home();
+    home.append_outside(CLAIMED);
+    home.append_outside(&format!(
+        r#"{{"ts":"2026-12-07T10:02:00Z","task":"T1","event":"effect-settled","effect":"door-post","target":"500","key":"post-0a1b2c3d","outcome":"failed","reason":"{INTERRUPTED}"}}"#
+    ));
+    home.name_machine("box-1");
+    home.lease_record("box-2", State::Held);
+    home.probe(FRESH, Anchor::unanchored());
+    let cut_off = Claim {
+        task: "T1".to_owned(),
+        key: EffectKey {
+            effect: EffectKind::DoorPost.into(),
+            target: "500".to_owned(),
+            key: "post-0a1b2c3d".to_owned(),
+        },
+    };
+    let one_blocking_thread = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .max_blocking_threads(1)
+        .build()
+        .expect("a runtime");
+    one_blocking_thread.block_on(async {
+        let (shared, mut appends) = in_process(&home, fake_platform(&home), Rechecks::channel().0);
+        let _door = shared.doors.connect(DoorKind::Discord);
+
+        let stale = teamd::notices::own(Arc::clone(&shared), Vec::new());
+        tokio::pin!(stale);
+        tokio::select! {
+            biased;
+            () = &mut stale => panic!("the stale look ended before its lease read"),
+            () = std::future::ready(()) => {}
+        }
+        tokio::task::spawn_blocking(|| ())
+            .await
+            .expect("the stale lease read has ended");
+
+        hold_here(&home, FRESH);
+        let owner = teamd::notices::own(Arc::clone(&shared), vec![cut_off]);
+        tokio::pin!(owner);
+        tokio::select! {
+            biased;
+            () = &mut owner => panic!("the reconciler's look ended before its lease read"),
+            () = std::future::ready(()) => {}
+        }
+        stale.await;
+
+        let asked = tokio::time::timeout(START_WAIT, async {
+            tokio::select! {
+                biased;
+                asked = appends.recv() => asked,
+                () = &mut owner => None,
+            }
+        })
+        .await
+        .expect("the notice opens")
+        .expect("the stale look dropped the cut-off post, so no notice opens");
+        let Job::AppendAll(batch, _reply) = asked else {
+            panic!("teamd asked for another job: {asked:?}");
+        };
+        let opened: Value = serde_json::from_str(&batch.events[0]).expect("a JSON event");
+        assert_eq!(
+            (&opened["event"], &opened["item"]),
+            (
+                &json!("item-opened"),
+                &json!("notice/door/500/post-0a1b2c3d")
+            )
+        );
+    });
+}
+
+#[test]
 fn a_cut_off_post_retried_before_teamd_looks_at_it_still_opens_its_notice() {
     let done = r#"{"ts":"2026-12-07T10:04:00Z","task":"T1","event":"effect-settled","effect":"door-post","target":"500","key":"post-0a1b2c3d","outcome":"done"}"#;
     for retried in [&[CLAIMED_AGAIN][..], &[CLAIMED_AGAIN, done][..]] {
