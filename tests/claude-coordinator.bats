@@ -255,16 +255,6 @@ wait_until() {
   ((named > 0))
 }
 
-# personal_skill <directory> [<name>]: a skill in the user's skills directory, its frontmatter
-# naming it <name> when given.
-personal_skill() {
-  local name=''
-  [[ -z ${2:-} ]] || name="name: $2"$'\n'
-  mkdir -p "$HOME/.claude/skills/$1"
-  printf -- '---\n%sdescription: A skill of the user.\n---\n\nname: not-frontmatter\n' "$name" \
-    >"$HOME/.claude/skills/$1/SKILL.md"
-}
-
 @test "its skill listing is kept to its own skills: the synced and bundled ones off, Discord's for Daniel to type, each personal one off" {
   personal_skill code-review
   personal_skill grilling
