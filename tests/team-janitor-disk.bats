@@ -891,7 +891,8 @@ built_at() {
 
 # seven_dirs: seven 400 KB profile directories in rusty's two worktrees, built 5, 4, 3 and 2 days
 # ago (1/debug, 1/release, 2/debug, 2/release), 1 day ago (2/bench), 30 minutes ago (1/check), and
-# one (1/deep) whose own time is 6 days old but which holds a file built just now, three levels in.
+# one (1/deep) that is 6 days old with every directory in it but holds a file built just now, three
+# levels in, so only a search that deep finds it new.
 seven_dirs() {
   rust_registry
   rust_dir 1 debug 400 $((5 * 1440))
@@ -903,8 +904,10 @@ seven_dirs() {
   rust_dir 1 deep 400 $((6 * 1440))
   mkdir -p "$(rust_path 1 deep)/build/pkg"
   echo new >"$(rust_path 1 deep)/build/pkg/new"
-  # Aged with touch -d too, so the file is built just now on the clock the test runs under.
-  find "$(rust_path 1 deep)/build" -exec touch -d '1 minute ago' {} +
+  # Aged with touch -d too, so the file is built just now on the clock the test runs under; the
+  # directories last, since writing into them made them new.
+  touch -d '1 minute ago' "$(rust_path 1 deep)/build/pkg/new"
+  touch -d '6 days ago' "$(rust_path 1 deep)/build/pkg" "$(rust_path 1 deep)/build" "$(rust_path 1 deep)"
 }
 
 @test "over its cap, team-janitor disk trims Rust build output to 80% of it, oldest build first, keeping what was built in the last 2 hours" {

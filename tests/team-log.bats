@@ -110,6 +110,12 @@ logged_after() {
   tail -n +"$(($1 + 1))" "$TEAM_HOME/ledger.jsonl" | jq -c 'del(.ts, .v, .prev)'
 }
 
+# The ruling that the coordinator's plan approval needs first, each worded alone: plan_ruling <task>
+plan_ruling() {
+  PLAN_RULINGS=$((${PLAN_RULINGS:-0} + 1))
+  run_bin -0 team-log "$1" ruling on=plan level=minor "what=Approve the plan ($PLAN_RULINGS)" 'why=It is small' 'cost=A fix round'
+}
+
 # Logs the event and checks the events it added, one compact JSON object per line without ts:
 # logs_events <expected> <team-log arguments after the task>...
 logs_events() {
@@ -160,12 +166,12 @@ ran team-run-approved id exit
 pre-merge-check team-merge url head command exit
 plan-approved team-log,teamd by
 plan-approval-withdrawn team-log message
-paused team-log,team-worker,teamd reason
+paused team-log,team-worker,team-timers,teamd reason
 blocked team-log,teamd reason
 denied team-log,denial-log,content-scan,reply-scan,teamd role what why
 held team-log reason
 waiting team-log on reason
-resumed team-log,teamd
+resumed team-log,team-timers,teamd
 pr team-log,teamd url head
 review team-log verdict head
 gate-run team-log,teamd run head outcome
@@ -187,6 +193,7 @@ failed team-log,teamd reason
 retro-schedule teamd every_hours message
 architecture-schedule teamd every_hours message
 retro-change team-log retro proposals
+ruling team-log on what why cost level
 stowing team-stow machine cause roles
 stowed team-stow machine worktrees roles
 stow-failed team-stow machine reason
@@ -306,14 +313,15 @@ TABLE
   grep -Eq '^  asked +team-log, teamd +id, text; optional message \(id\), script, sha256, tickets \(list\)  \(a decision put to Daniel, which parks the task by itself until it is answered .*script and sha256: .*together.*team-run-approved.*tickets: .*team ask --tickets.*\)$' <<<"$output"
   grep -Eq '^  ran +team-run-approved +id, exit \(number\); pushed at once  \(.*\)$' <<<"$output"
   grep -Eq '^  waiting +team-log +on, reason; optional cause \(ask\|daniel\|outside\), ask, since  \(.*cause: why, .*daniel when on is Daniel.*\)$' <<<"$output"
-  grep -Eq '^  resumed +team-log, teamd +-; optional id, all \(boolean\), message \(id\), brief, act_key +\(ends standing parks, by bin/lib/lifecycle.json.s causes: id, .*all true, .*brief alone, .*ends none; .*\)$' <<<"$output"
+  grep -Eq '^  resumed +team-log, team-timers, teamd +-; optional id, all \(boolean\), message \(id\), brief, week_back \(boolean\), act_key +\(ends standing parks, by bin/lib/lifecycle.json.s causes: id, .*all true, .*brief alone, .*ends none; .*\)$' <<<"$output"
   grep -Eq '^  blocked +team-log, teamd +reason; optional cause \(task\|worker\|denial\), role, session, since, report_id, report_kind \(question\|blocked\|allowed-way\|need-toolkit\|paused\|failed\|injection\|ticket-done\|review-ready\|merged-base\|pr\|verdict\|gate\|done\), report_session  \(.*since: when the park began, when it is logged after the fact\)$' <<<"$output"
   grep -Eq '^  held +team-log +reason; optional cause \(daniel-hold\), message \(id\), head, since  \(Daniel.s hold on the task; .*\)$' <<<"$output"
-  grep -Eq '^  paused +team-log, team-worker, teamd +reason; optional cause \(worker\|room\|stow\|coordinator-hold\|offline\|limit\|machine\|shutdown\), role, session, brief, since, report_id, report_kind \(question\|blocked\|allowed-way\|need-toolkit\|paused\|failed\|injection\|ticket-done\|review-ready\|merged-base\|pr\|verdict\|gate\|done\), report_session  \(.*\)$' <<<"$output"
+  grep -Eq '^  paused +team-log, team-worker, team-timers, teamd +reason; optional cause \(worker\|room\|stow\|coordinator-hold\|offline\|limit\|machine\|shutdown\), role, session, brief, since, report_id, report_kind \(question\|blocked\|allowed-way\|need-toolkit\|paused\|failed\|injection\|ticket-done\|review-ready\|merged-base\|pr\|verdict\|gate\|done\), report_session  \(.*\)$' <<<"$output"
   grep -Eq '^  denied +team-log, denial-log, content-scan, reply-scan, teamd +role, what, why; optional session, way, report_id, report_kind \(question\|blocked\|allowed-way\|need-toolkit\|paused\|failed\|injection\|ticket-done\|review-ready\|merged-base\|pr\|verdict\|gate\|done\), report_session  \(a denial the worker went past .*parks nothing and clears nothing.*a denial that stops the work is a blocked; denial-log, every worker.s PermissionDenied hook, .*never the tool.s input; content-scan and reply-scan, the outbound content scanner.s fronts, .*never the post.s text\)$' <<<"$output"
   grep -Eq '^  retro-schedule +teamd +every_hours \(number\), message \(id\); optional act_key; pushed at once  \(.*every_hours 0 stops.*\)$' <<<"$output"
   grep -Eq '^  architecture-schedule +teamd +every_hours \(number\), message \(id\); optional act_key; pushed at once  \(Daniel.s word on how often an architecture review runs, .*read by bin/lib/architecture .*every_hours 0 stops the architecture reviews, the Rust steps. included\)$' <<<"$output"
   grep -Eq '^  retro-change +team-log +retro, proposals  \(the task it is logged on builds those proposals of retro T<m>, or, logged on T<m> itself, records were changed in place for them; .*team-retro digest.*\)$' <<<"$output"
+  grep -Eq '^  ruling +team-log +on \(question\|plan\|past-ask\|other\), what, why, cost, level \(trivial\|minor\|major\); optional ref  \(a decision the team takes on Daniel.s behalf, .*trivial: if wrong, it is undone inside the task before its merge, by a fix round or the review, and nothing outside the PR changes; minor: if wrong, it costs a follow-up task, a fix after the merge or some of Daniel.s time, and can be undone; major: if wrong, it costs more than a day.s work, or reaches production, users. data, money, security or another project; .*listed for Daniel in the merge ask, the close post and the digest unless trivial.*\)$' <<<"$output"
   grep -Eq '^  injection +team-log, teamd +role, source, text; optional report_id, report_kind \(question\|blocked\|allowed-way\|need-toolkit\|paused\|failed\|injection\|ticket-done\|review-ready\|merged-base\|pr\|verdict\|gate\|done\), report_session  \(.*never the personal details.*\)$' <<<"$output"
   grep -Eq '^  stowed +team-stow +machine, worktrees \(list\), roles \(list\); optional sessions \(list\), cause \(level\|handoff\)  \(one per task team-stow stows, every open task at a handoff .*unfinished_roles.*\)$' <<<"$output"
   grep -Eq '^  stowing +team-stow +machine, cause \(level\|handoff\), roles \(list\)  \(a stow of the task under way on machine, logged by team-stow --begin .*stands until the task.s stowed or stow-failed, or a launch.*\)$' <<<"$output"
@@ -672,6 +680,7 @@ $TEAM_HOME/ledger.jsonl: 3 of 7 lines break the ledger contract"
       | "\(.key)=\(if .key == "head" then "a1b2c3d4" elif .key == "project" then "proj" elif .key == "ask" then "x y"
           elif .key == "scope" and ($k | startswith("merge-default-")) then "task" elif .key == "scope" then "[\"src/\"]" elif .key == "branch" then "feat/T14-x-fresh"
           elif .key == "retro" then "T150" elif .key == "by" and $k == "plan-approved" then "coordinator"
+          elif .key == "on" and $k == "ruling" then "other"
           elif .key == "channel" then $coordinator
           else .value | if type == "array" then .[0] elif . == "array" then "[]" elif . == "number" or . == "digits" then "7" elif . == "id" then $soon else "x y" end end)"),
       (select($k == "merge-approved") | "head=a1b2c3d4"),
@@ -679,11 +688,12 @@ $TEAM_HOME/ledger.jsonl: 3 of 7 lines break the ledger contract"
       (select($k == "resumed") | "all=true"),
       (.kinds[$k].one_of // [] | .[] | "\(.[0])=x y")' "$CONTRACT")
     [[ $kind != merge-approved ]] || list_everything
+    [[ $kind != plan-approved ]] || plan_ruling T14
     run_bin -0 team-log T14 "$kind" "${args[@]}" "note=why $kind"
     count=$((count + 1))
     assert_equal "$(tail -n 1 "$TEAM_HOME/ledger.jsonl" | jq -r '.event + " " + .note')" "$kind why $kind"
   done < <(jq -r '.kinds | to_entries[] | select(([.value.writer] | flatten | index("team-log")) or (.key | IN("merge-approved", "merge-default-restored", "merge-delegated", "retro-schedule", "architecture-schedule"))) | select(.value.retired | not) | .key' "$CONTRACT")
-  assert_equal "$count" "29"
+  assert_equal "$count" "30"
   check_passes_unchained
 }
 
@@ -806,8 +816,9 @@ LINES
   message=$(soon)
   run_bin -0 team-log T14 plan-approved by=Daniel ask=plan message="$message" parallel=2
   echo "# the spec" >"$task_dir/spec.md"
+  plan_ruling T14
   run_bin -0 team-log T14 plan-approved by=coordinator parallel=2,1,3
-  assert_equal "$(tail -n 2 "$TEAM_HOME/ledger.jsonl" | jq -c '{by, parallel}')" "$(
+  assert_equal "$(jq -c 'select(.event == "plan-approved") | {by, parallel}' "$TEAM_HOME/ledger.jsonl")" "$(
     cat <<'LINES'
 {"by":"Daniel","parallel":"2"}
 {"by":"coordinator","parallel":"2,1,3"}
@@ -826,16 +837,22 @@ LINES
 @test "a second plan-approved by the same approver of the same files is taken when it adds, changes or drops the caps, and refused with the same caps" {
   plan_task
   local approved
+  plan_ruling T14
   run_bin -0 team-log T14 plan-approved by=coordinator
   # A cap added to the same files.
+  plan_ruling T14
   run_bin -0 team-log T14 plan-approved by=coordinator parallel=2
   approved=$(tail -n 1 "$TEAM_HOME/ledger.jsonl" | jq -r .ts)
   # The same cap again is refused.
+  plan_ruling T14
   run_bin -1 team-log T14 plan-approved by=coordinator parallel=2
   assert_equal "$output" "team-log: T14's plan is approved already by coordinator, at $approved, with the same files and caps, so a second approval means nothing"
   # A cap changed, then dropped, which returns the task to one ticket at a time.
+  plan_ruling T14
   run_bin -0 team-log T14 plan-approved by=coordinator parallel=2,1
+  plan_ruling T14
   run_bin -0 team-log T14 plan-approved by=coordinator
+  plan_ruling T14
   run_bin -1 team-log T14 plan-approved by=coordinator
   assert_contains "$output" "with the same files and caps, so a second approval means nothing"
   assert_equal "$(jq -c 'select(.event == "plan-approved") | .parallel' "$TEAM_HOME/ledger.jsonl" | paste -sd ,)" 'null,"2","2,1",null'
@@ -851,6 +868,143 @@ a_retro() {
   [[ ${2:-} != answered ]] ||
     jq -cn --arg task "$1" '{ts: (now | todate), task: $task, event: "answered", id: "retro", answer: "1 and 3 yes, 2 no"}' \
       >>"$TEAM_HOME/ledger.jsonl"
+}
+
+# A worker's question report of the task, as teamd logs it: a_question <task> <report id>
+a_question() {
+  jq -cn --arg task "$1" --arg id "$2" '{ts: (now | todate), task: $task, event: "question", role: "builder",
+    text: "which way?", report_id: $id, report_kind: "question", report_session: "s"}' >>"$TEAM_HOME/ledger.jsonl"
+}
+
+# An ask the task logged: an_ask <task> <id>
+an_ask() {
+  jq -cn --arg task "$1" --arg id "$2" '{ts: (now | todate), task: $task, event: "asked", id: $id, text: "ok?"}' \
+    >>"$TEAM_HOME/ledger.jsonl"
+}
+
+@test "a ruling is logged with each on, ref only on a question or a past ask, and checks against the contract" {
+  opened T165 agent-team
+  a_question T165 q-1
+  an_ask T165 ask-1
+  run_bin -0 team-log T165 ruling on=question ref=q-1 level=minor 'what=Use the existing helper' 'why=The spec names it' 'cost=A follow-up task'
+  run_bin -0 team-log T165 ruling on=plan level=trivial 'what=Approve the plan' 'why=It is small' 'cost=A fix round'
+  run_bin -0 team-log T165 ruling on=past-ask ref=ask-1 level=major 'what=Launch past the ask' 'why=It is idle' 'cost=Two days'
+  run_bin -0 team-log T165 ruling on=other level=minor 'what=Take the default' 'why=Nobody named one' 'cost=Some of Daniel'"'"'s time'
+  assert_equal "$(ledger_without_ts | grep '"ruling"')" "$(
+    cat <<'LINES'
+{"task":"T165","event":"ruling","on":"question","ref":"q-1","level":"minor","what":"Use the existing helper","why":"The spec names it","cost":"A follow-up task"}
+{"task":"T165","event":"ruling","on":"plan","level":"trivial","what":"Approve the plan","why":"It is small","cost":"A fix round"}
+{"task":"T165","event":"ruling","on":"past-ask","ref":"ask-1","level":"major","what":"Launch past the ask","why":"It is idle","cost":"Two days"}
+{"task":"T165","event":"ruling","on":"other","level":"minor","what":"Take the default","why":"Nobody named one","cost":"Some of Daniel's time"}
+LINES
+  )"
+  run_bin -0 team-log --check
+}
+
+@test "a ruling takes its text from files, and a file's one trailing newline is dropped" {
+  opened T165 agent-team
+  printf 'Answer from the file\n' >"$BATS_TEST_TMPDIR/what"
+  run_bin -0 team-log T165 ruling on=other level=minor what-file="$BATS_TEST_TMPDIR/what" why=w cost=c
+  assert_equal "$(tail -n 1 "$TEAM_HOME/ledger.jsonl" | jq -r .what)" "Answer from the file"
+}
+
+# A refused ruling whose <field> (what, why or cost) is <value>, the other two fine: ruling_text_is
+# <field> <value>
+ruling_text_is() {
+  local -A text=([what]=a [why]=b [cost]=c)
+  text[$1]=$2
+  run_bin -1 team-log T165 ruling on=other level=minor "what=${text[what]}" "why=${text[why]}" "cost=${text[cost]}"
+}
+
+@test "a ruling's what, why and cost are refused empty, over 150 characters or on two lines, naming the field" {
+  opened T165 agent-team
+  local before long field
+  before=$(cat "$TEAM_HOME/ledger.jsonl")
+  printf -v long '%0151d' 0
+  for field in what why cost; do
+    ruling_text_is "$field" "   "
+    assert_contains "$output" "$field is empty: a ruling's what, why and cost are a short line each"
+    ruling_text_is "$field" "$long"
+    assert_contains "$output" "$field is 151 characters, over 150: a ruling's what, why and cost are a short line each"
+    ruling_text_is "$field" $'one\ntwo'
+    assert_contains "$output" "$field is on more than one line: a ruling's what, why and cost are a short line each"
+  done
+  assert_equal "$(cat "$TEAM_HOME/ledger.jsonl")" "$before"
+  printf -v long '%0150d' 0
+  run_bin -0 team-log T165 ruling on=other level=minor "what=$long" why=b cost=c
+}
+
+@test "a ruling on a question names a report id the task logged, and a ruling on a past ask an ask it logged" {
+  opened T165 agent-team
+  a_question T165 q-1
+  an_ask T165 ask-1
+  local before
+  before=$(cat "$TEAM_HOME/ledger.jsonl")
+  run_bin -1 team-log T165 ruling on=question level=minor what=a why=b cost=c
+  assert_contains "$output" "on=question needs ref"
+  run_bin -1 team-log T165 ruling on=question ref=q-9 level=minor what=a why=b cost=c
+  assert_contains "$output" "ref q-9 names no question of T165: give the report id team-next named"
+  a_question T166 q-9
+  run_bin -1 team-log T165 ruling on=question ref=q-9 level=minor what=a why=b cost=c
+  assert_contains "$output" "ref q-9 names no question of T165"
+  run_bin -1 team-log T165 ruling on=past-ask level=minor what=a why=b cost=c
+  assert_contains "$output" "on=past-ask needs ref"
+  run_bin -1 team-log T165 ruling on=past-ask ref=ask-9 level=minor what=a why=b cost=c
+  assert_contains "$output" "T165 logged no asked with id ask-9"
+  an_ask T166 ask-9
+  run_bin -1 team-log T165 ruling on=past-ask ref=ask-9 level=minor what=a why=b cost=c
+  assert_contains "$output" "T165 logged no asked with id ask-9"
+  assert_equal "$(grep -c '"ruling"' "$TEAM_HOME/ledger.jsonl")" 0
+  # An asked of the task's, not a question's report id, is no question.
+  run_bin -1 team-log T165 ruling on=question ref=ask-1 level=minor what=a why=b cost=c
+  assert_contains "$output" "ref ask-1 names no question of T165"
+}
+
+@test "a ruling's ref is refused on a plan or other ruling, and its level and on must be one the contract names" {
+  opened T165 agent-team
+  a_question T165 q-1
+  run_bin -1 team-log T165 ruling on=plan ref=q-1 level=minor what=a why=b cost=c
+  assert_contains "$output" "a ruling's ref is only for on question or past-ask, not \"plan\""
+  run_bin -1 team-log T165 ruling on=other ref=q-1 level=minor what=a why=b cost=c
+  assert_contains "$output" "a ruling's ref is only for on question or past-ask, not \"other\""
+  run_bin -1 team-log T165 ruling on=plan level=huge what=a why=b cost=c
+  assert_contains "$output" "level must be one of trivial, minor, major"
+  run_bin -1 team-log T165 ruling on=guess level=minor what=a why=b cost=c
+  assert_contains "$output" "on must be one of question, plan, past-ask, other"
+  run_bin -1 team-log T165 ruling on=plan level=minor what=a why=b
+  assert_contains "$output" "ruling needs cost"
+  assert_equal "$(grep -c '"ruling"' "$TEAM_HOME/ledger.jsonl")" 0
+}
+
+@test "a ruling logged twice is refused naming its time, and may be logged again after a plan approval or its withdrawal" {
+  opened T165 agent-team
+  run_bin -0 team-log T165 ruling on=plan level=minor what=a why=b cost=c
+  local ts before
+  ts=$(tail -n 1 "$TEAM_HOME/ledger.jsonl" | jq -r .ts)
+  before=$(cat "$TEAM_HOME/ledger.jsonl")
+  run_bin -1 team-log T165 ruling on=plan level=minor what=a why=b cost=c
+  assert_contains "$output" "T165 logged this ruling at $ts"
+  assert_equal "$(cat "$TEAM_HOME/ledger.jsonl")" "$before"
+  # Any one field apart makes it another ruling.
+  run_bin -0 team-log T165 ruling on=plan level=major what=a why=b cost=c
+  run_bin -0 team-log T165 ruling on=plan level=minor what=a why=b cost=d
+  # A plan approval or a withdrawal starts the next one's own list of rulings.
+  jq -cn '{ts: (now | todate), task: "T165", event: "plan-approved", by: "coordinator"}' >>"$TEAM_HOME/ledger.jsonl"
+  run_bin -0 team-log T165 ruling on=plan level=minor what=a why=b cost=c
+  run_bin -1 team-log T165 ruling on=plan level=minor what=a why=b cost=c
+  assert_contains "$output" "T165 logged this ruling at"
+  jq -cn '{ts: (now | todate), task: "T165", event: "plan-approval-withdrawn", message: "1"}' >>"$TEAM_HOME/ledger.jsonl"
+  run_bin -0 team-log T165 ruling on=plan level=minor what=a why=b cost=c
+}
+
+@test "a ruling is refused on a closed task and on team" {
+  opened T165 agent-team
+  jq -cn '{ts: (now | todate), task: "T165", event: "closed", archive: [], returned: [], kept: []}' >>"$TEAM_HOME/ledger.jsonl"
+  run_bin -1 team-log T165 ruling on=other level=minor what=a why=b cost=c
+  assert_contains "$output" "T165"
+  assert_contains "$output" "closed"
+  run_bin -2 team-log team ruling on=other level=minor what=a why=b cost=c
+  assert_contains "$output" "task must look like T<n>"
 }
 
 @test "retro-change links a task to the approved proposals of a retro it builds, or of its own retro for records" {
@@ -1096,6 +1250,7 @@ sha() {
   plan_task
   local task_dir=$BATS_TEST_TMPDIR/wt/.scratch/task plan
   # With no spec.md or scope.txt, the plan alone, and no scope.
+  plan_ruling T14
   run_bin -0 team-log T14 plan-approved by=coordinator
   assert_equal "$output" ""
   assert_equal "$(tail -n 1 "$TEAM_HOME/ledger.jsonl" | jq -c 'del(.ts, .v, .prev)')" \
@@ -1103,6 +1258,7 @@ sha() {
   echo "# the spec" >"$task_dir/spec.md"
   printf '%s\n' "bin/team-log" "" "  " "tests/" >"$task_dir/scope.txt"
   plan="{\"tasks/T14/plan.md\":\"$(sha "$TEAM_HOME/tasks/T14/plan.md")\",\".scratch/task/spec.md\":\"$(sha "$task_dir/spec.md")\",\".scratch/task/scope.txt\":\"$(sha "$task_dir/scope.txt")\"}"
+  plan_ruling T14
   run_bin -0 team-log T14 plan-approved by=coordinator
   assert_equal "$(tail -n 1 "$TEAM_HOME/ledger.jsonl" | jq -c 'del(.ts, .v, .prev)')" \
     "{\"task\":\"T14\",\"event\":\"plan-approved\",\"by\":\"coordinator\",\"plan\":$plan,\"scope\":[\"bin/team-log\",\"tests/\"]}"
@@ -1119,6 +1275,7 @@ sha() {
   echo "# the moved spec" >"$BATS_TEST_TMPDIR/wt2/.scratch/task/spec.md"
   jq -cn --arg wt "$BATS_TEST_TMPDIR/wt2" '{ts: (now | todate), task: "T14", event: "worktree-moved", project: "proj",
     branch: "feat/T14-x", from: "/w/old", worktree: $wt, machine: "home-pc"}' >>"$TEAM_HOME/ledger.jsonl"
+  plan_ruling T14
   run_bin -0 team-log T14 plan-approved by=coordinator
   assert_equal "$(tail -n 1 "$TEAM_HOME/ledger.jsonl" | jq -c '[.plan | keys_unsorted, .scope]')" \
     '[["tasks/T14/plan.md",".scratch/task/spec.md"],null]'
@@ -1144,6 +1301,7 @@ sha() {
 
 @test "plan-approved is refused, logging nothing, for a wrong by, Daniel's missing or bad ask or message, the coordinator's with either, a plan or scope given, a closed task and no plan" {
   plan_task
+  plan_ruling T14
   local before
   run_bin -0 team-log T14 asked id=plan 'text=Approve the plan?'
   local asked
@@ -1211,6 +1369,7 @@ sha() {
 
 @test "plan-approved refuses a task whose worktree is not on this machine, since its spec and scope.txt cannot be hashed" {
   plan_task
+  plan_ruling T14
   local before
   mkdir "$BATS_TEST_TMPDIR/away"
   echo "src/" >"$BATS_TEST_TMPDIR/wt/.scratch/task/scope.txt"
@@ -1228,6 +1387,7 @@ sha() {
 
 @test "plan-approved refuses a scope.txt that lists no path or holds one that is no clean path, and a second approval of the same files by the same approver" {
   plan_task
+  plan_ruling T14
   local scope=$BATS_TEST_TMPDIR/wt/.scratch/task/scope.txt before
   before=$(cat "$TEAM_HOME/ledger.jsonl")
   printf '\n  \n' >"$scope"
@@ -1244,6 +1404,7 @@ sha() {
   run_bin -0 team-log T14 plan-approved by=coordinator
   local approved
   approved=$(tail -n 1 "$TEAM_HOME/ledger.jsonl" | jq -r .ts)
+  plan_ruling T14
   run_bin -1 team-log T14 plan-approved by=coordinator
   assert_equal "$output" "team-log: T14's plan is approved already by coordinator, at $approved, with the same files and caps, so a second approval means nothing"
   # Daniel's approval of the same files stands on its own, and a changed file is a new plan.
@@ -1257,13 +1418,69 @@ sha() {
   # An approval logged before T276, with no plan, reads as the coordinator's and never as these
   # files.
   echo '{"ts":"2026-11-01T00:00:00Z","task":"T14","event":"plan-approved","by":"coordinator"}' >>"$TEAM_HOME/ledger.jsonl"
+  plan_ruling T14
   run_bin -0 team-log T14 plan-approved by=coordinator
+}
+
+@test "the coordinator's plan approval is refused with no on=plan ruling since the latest approval or withdrawal, logging nothing, and Daniel's needs none" {
+  plan_task
+  local before refusal
+  refusal="team-log: the coordinator's plan approval is a ruling: log it first, team-log T14 ruling on=plan level=<trivial|minor|major> what=<what you approve> why=<why> cost=<what it costs if wrong>"
+  before=$(cat "$TEAM_HOME/ledger.jsonl")
+  run_bin -1 team-log T14 plan-approved by=coordinator
+  assert_equal "$output" "$refusal"
+  assert_equal "$(cat "$TEAM_HOME/ledger.jsonl")" "$before"
+  # A question's or an other ruling is not the plan's.
+  a_question T14 q-1
+  run_bin -0 team-log T14 ruling on=question ref=q-1 level=minor what=a why=b cost=c
+  run_bin -0 team-log T14 ruling on=other level=minor what=a why=b cost=c
+  run_bin -1 team-log T14 plan-approved by=coordinator
+  assert_equal "$output" "$refusal"
+  # An on=plan ruling lets it through, as before, with its plan files recorded.
+  run_bin -0 team-log T14 ruling on=plan level=minor what=a why=b cost=c
+  run_bin -0 team-log T14 plan-approved by=coordinator
+  assert_equal "$(tail -n 1 "$TEAM_HOME/ledger.jsonl" | jq -c 'del(.ts, .v, .prev)')" \
+    "{\"task\":\"T14\",\"event\":\"plan-approved\",\"by\":\"coordinator\",\"plan\":{\"tasks/T14/plan.md\":\"$(sha "$TEAM_HOME/tasks/T14/plan.md")\"}}"
+  # A rerun of the standing approval asks for no other ruling: it is refused as approved already.
+  before=$(cat "$TEAM_HOME/ledger.jsonl")
+  run_bin -1 team-log T14 plan-approved by=coordinator
+  assert_contains "$output" "T14's plan is approved already by coordinator, at "
+  assert_contains "$output" ", with the same files and caps, so a second approval means nothing"
+  assert_equal "$(cat "$TEAM_HOME/ledger.jsonl")" "$before"
+  # The next approval needs a new ruling, though the plan changes.
+  echo "# the spec" >"$BATS_TEST_TMPDIR/wt/.scratch/task/spec.md"
+  run_bin -1 team-log T14 plan-approved by=coordinator
+  assert_equal "$output" "$refusal"
+  # Daniel's own approval needs no ruling.
+  run_bin -0 team-log T14 asked id=plan 'text=Approve the plan?'
+  run_bin -0 team-log T14 plan-approved by=Daniel ask=plan message="$(soon)"
+  run_bin -0 team-log --check
+}
+
+@test "after Daniel's withdrawal and re-approval, the coordinator's next plan approval takes a new on=plan ruling, one worded as the one before it" {
+  plan_task
+  local refusal
+  refusal="team-log: the coordinator's plan approval is a ruling: log it first, team-log T14 ruling on=plan level=<trivial|minor|major> what=<what you approve> why=<why> cost=<what it costs if wrong>"
+  run_bin -0 team-log T14 ruling on=plan level=minor what=a why=b cost=c
+  run_bin -0 team-log T14 plan-approved by=coordinator
+  run_bin -0 team-log T14 plan-approval-withdrawn message="$(soon)"
+  run_bin -0 team-log T14 asked id=plan 'text=Approve the plan?'
+  run_bin -0 team-log T14 plan-approved by=Daniel ask=plan message="$(soon)"
+  echo "# the spec, changed" >"$BATS_TEST_TMPDIR/wt/.scratch/task/spec.md"
+  # The ruling before the withdrawal and Daniel's approval does not count.
+  run_bin -1 team-log T14 plan-approved by=coordinator
+  assert_equal "$output" "$refusal"
+  run_bin -0 team-log T14 ruling on=plan level=minor what=a why=b cost=c
+  run_bin -0 team-log T14 plan-approved by=coordinator
+  assert_equal "$(jq -r 'select(.event == "plan-approved") | .by' "$TEAM_HOME/ledger.jsonl" | paste -sd ,)" "coordinator,Daniel,coordinator"
+  run_bin -0 team-log --check
 }
 
 @test "plan-approval-withdrawn withdraws the approval standing, and only Daniel's approval may follow it" {
   plan_task
   run_bin -1 team-log T14 plan-approval-withdrawn message="$(soon)"
   assert_equal "$output" "team-log: T14 has no plan approval standing, so plan-approval-withdrawn withdraws nothing"
+  plan_ruling T14
   run_bin -0 team-log T14 plan-approved by=coordinator
   run_bin -1 team-log T14 plan-approval-withdrawn
   assert_contains "$output" "plan-approval-withdrawn needs message"
@@ -1290,6 +1507,7 @@ sha() {
   run_bin -0 team-log T14 asked id=plan-third 'text=Approve it once more?'
   run_bin -0 team-log T14 plan-approved by=Daniel ask=plan-third message="$(soon)"
   echo "# the spec, changed" >"$BATS_TEST_TMPDIR/wt/.scratch/task/spec.md"
+  plan_ruling T14
   run_bin -0 team-log T14 plan-approved by=coordinator
   run_bin -0 team-log --check
 }
@@ -1383,6 +1601,7 @@ sha() {
   assert_equal "$(cat "$TEAM_HOME/ledger.jsonl")" "$before"
   # The feature task takes the three that are not retired, and the fourth is refused as retired.
   listed 20 "1 $URL ${HEAD_A:0:7}"
+  plan_ruling T14
   run_bin -0 team-log T14 plan-approved by=coordinator
   run_bin -0 team-log T14 plan-approval-withdrawn message="$(soon)"
   run_bin -0 team-log T14 merge-approved url="$URL" message="$(soon)" head="$HEAD_A"
@@ -2290,12 +2509,14 @@ origin_subject() {
       | "\(.key)=\(if .key == "head" then "a1b2c3d4" elif .key == "project" then "proj" elif .key == "ask" then "x y"
           elif .key == "scope" and ($k | startswith("merge-default-")) then "task" elif .key == "scope" then "[\"src/\"]" elif .key == "branch" then "feat/T14-x-fresh"
           elif .key == "retro" then "T150" elif .key == "by" and $k == "plan-approved" then "coordinator"
+          elif .key == "on" and $k == "ruling" then "other"
           elif .key == "channel" then $coordinator
           else .value | if type == "array" then .[0] elif . == "array" then "[]" elif . == "number" or . == "digits" then "7" elif . == "id" then $soon else "x y" end end)"),
       (select($k == "merge-approved") | "head=a1b2c3d4"),
       (select($k == "paused") | "cause=limit"), (select($k == "held") | "message=\($soon)"),
       (select($k == "resumed") | "all=true"),
       (.kinds[$k].one_of // [] | .[] | "\(.[0])=x y")' "$CONTRACT")
+    [[ $kind != plan-approved ]] || plan_ruling T14
     [[ $kind != merge-approved ]] || list_everything
     tip=$(git -C "${team_origin:?}" rev-parse dev)
     run_bin -0 --separate-stderr team-log T14 "$kind" "${args[@]}"
@@ -2327,6 +2548,7 @@ origin_subject() {
   git -C "${TEAM_HOME:?}" remote set-url origin "$BATS_TEST_TMPDIR/gone.git"
   local tip
   tip=$(git -C "${team_origin:?}" rev-parse dev)
+  plan_ruling T14
   run_bin -0 --separate-stderr team-log T14 plan-approved by=coordinator
   assert_equal "$output" ""
   assert_equal "$stderr" "team-log: the ledger is not on origin yet (cannot push dev: '$BATS_TEST_TMPDIR/gone.git' does not appear to be a git repository); the next checkpoint pushes it"
@@ -2350,6 +2572,7 @@ origin_subject() {
   jq -cn --arg a "someone@$provider" '{ts: "2026-10-22T02:00:00Z", task: "T14", event: "paused", reason: "mail \($a)"}' \
     >>"$TEAM_HOME/ledger.jsonl"
   head=$(git -C "${TEAM_HOME:?}" rev-parse HEAD) tip=$(git -C "${team_origin:?}" rev-parse dev)
+  plan_ruling T14
   run_bin -0 --separate-stderr team-log T14 plan-approved by=coordinator
   assert_equal "$output" ""
   assert_equal "$(wc -l <<<"$stderr")" 1
@@ -2367,11 +2590,12 @@ origin_subject() {
   plan_md T14
   local head tip
   head=$(git -C "${TEAM_HOME:?}" rev-parse HEAD) tip=$(git -C "${team_origin:?}" rev-parse dev)
+  plan_ruling T14
   echo '{"since": "2026-10-22T14:00:00Z", "holder": "laptop", "epoch": 2}' >"$HOME/.local/state/agent-team/fenced"
   run_bin -1 --separate-stderr team-log T14 plan-approved by=coordinator
   assert_equal "$output" ""
   assert_equal "$stderr" "team-log: home-pc is fenced since 2026-10-22T14:00:00Z: teamd appends nothing until a take clears the fence"
-  assert_equal "$(logged_after 1)" ""
+  assert_equal "$(logged_after 2)" ""
   assert_equal "$(git -C "${TEAM_HOME:?}" rev-parse HEAD)" "$head"
   assert_equal "$(git -C "${team_origin:?}" rev-parse dev)" "$tip"
 
@@ -2384,7 +2608,7 @@ origin_subject() {
   [[ $stderr == "team-log: the ledger is not on origin yet (home-pc no longer holds the lease: origin names laptop ("*"): a machine that lost the lease commits and pushes no ledger)" ]]
   assert_equal "$(git -C "${TEAM_HOME:?}" rev-parse HEAD)" "$head"
   assert_equal "$(git -C "${team_origin:?}" rev-parse dev)" "$tip"
-  assert_equal "$(logged_after 1 | jq -r .event)" "plan-approved"
+  assert_equal "$(logged_after 2 | jq -r .event)" "plan-approved"
 }
 
 @test "while the team holds offline, the push is skipped at once with no network call, saying the next checkpoint pushes it" {
@@ -2398,6 +2622,7 @@ origin_subject() {
   rm -f "$HOME/.local/state/agent-team/probe.json"
   # An origin that would hang every call: the skip makes none.
   git -C "${TEAM_HOME:?}" remote set-url origin "http://127.0.0.1:9/agent-team.git"
+  plan_ruling T14
   run_bin -0 --separate-stderr team-log T14 plan-approved by=coordinator
   assert_equal "$output" ""
   assert_equal "$stderr" "team-log: the ledger is not on origin yet (GitHub is unreachable since $(date -d 2026-10-22T14:00:00Z +%H:%M), and the team is holding); the next checkpoint pushes it"
@@ -2406,17 +2631,21 @@ origin_subject() {
   [[ ! -e $HOME/.local/state/agent-team/probe.json ]]
 
   # A fenced machine says it is fenced, offline or not, and its teamd appends nothing.
-  echo '{"since": "2026-10-22T14:00:00Z", "holder": "laptop", "epoch": 2}' >"$HOME/.local/state/agent-team/fenced"
   plan_md T14 "# T14 plan, changed"
+  plan_ruling T14
+  echo '{"since": "2026-10-22T14:00:00Z", "holder": "laptop", "epoch": 2}' >"$HOME/.local/state/agent-team/fenced"
   run_bin -1 --separate-stderr team-log T14 plan-approved by=coordinator
   assert_equal "$stderr" "team-log: home-pc is fenced since 2026-10-22T14:00:00Z: teamd appends nothing until a take clears the fence"
-  assert_equal "$(logged_after 1 | jq -r .event)" "plan-approved"
+  assert_equal "$(logged_after 1 | jq -r .event)" "ruling
+plan-approved
+ruling"
 }
 
 @test "a team home with no origin, or that is no git checkout, prints nothing and fails nothing" {
   plan_registry
   opened T14 proj
   plan_md T14
+  plan_ruling T14
   run_bin -0 --separate-stderr team-log T14 plan-approved by=coordinator
   assert_equal "$output" ""
   assert_equal "$stderr" ""
@@ -2425,7 +2654,8 @@ origin_subject() {
   assert_equal "$output" ""
   assert_equal "$stderr" ""
   assert_equal "$(git -C "${TEAM_HOME:?}" rev-list --all | wc -l)" 0
-  assert_equal "$(logged_after 1 | jq -r .event)" "plan-approved
+  assert_equal "$(logged_after 1 | jq -r .event)" "ruling
+plan-approved
 retro-schedule"
 }
 

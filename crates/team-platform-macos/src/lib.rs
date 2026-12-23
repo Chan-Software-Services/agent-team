@@ -333,6 +333,10 @@ impl Platform for MacPlatform {
         files::files_in(directory)
     }
 
+    fn directories_in(&self, directory: &Path) -> Result<Vec<PathBuf>, Error> {
+        files::directories_in(directory)
+    }
+
     fn remove(&self, path: &Path) -> Result<(), Error> {
         files::remove(path)
     }
@@ -471,6 +475,10 @@ impl Platform for MacPlatform {
         process::walk(pid, |at| {
             process::parent_listed_by(Path::new(ANCESTRY_PS), at)
         })
+    }
+
+    fn process_started(&self, pid: u32) -> Result<Option<String>, Error> {
+        process::start_listed_by(Path::new(ANCESTRY_PS), pid, LIMIT)
     }
 
     fn bound_sockets(&self, pid: u32, limit: Duration) -> Result<Vec<PathBuf>, Error> {

@@ -74,11 +74,15 @@
 # logged, an ask that is not a plan ask (plan, plan<n> or plan-<word>), since only a plan ask's text
 # is checked for its consult, or a message that is no Discord id or was sent before the latest asked
 # of that id; the coordinator's with either, or while the approval standing is withdrawn, which only
-# Daniel's approval ends; a plan or scope given, which team-log records itself; a closed task; no
-# tasks/T<n>/plan.md; a task whose opened project has no open worktree that is a directory on this
-# machine, since its spec.md and scope.txt could not be hashed; a scope.txt that lists no path or
-# holds a line that is no clean repository path (a string with no leading /, no .
-# or .. segment, no empty segment, no glob character *?[ and no whitespace; a directory ends in /);
+# Daniel's approval ends, or with no ruling of on=plan logged since the task's latest plan-approved
+# or plan-approval-withdrawn (any time when it has neither; the refusal prints the team-log ruling
+# command, since the coordinator's approval is a ruling; a rerun of its own standing approval, the
+# same files and caps, is refused as approved already and asks for no ruling); a plan or scope
+# given, which team-log records itself; a closed task; no tasks/T<n>/plan.md; a task whose opened
+# project has no open worktree that is a directory on this machine, since its spec.md and scope.txt
+# could not be hashed; a scope.txt that lists no path or holds a line that is no clean repository
+# path (a string with no leading /, no . or .. segment, no empty segment, no glob character *?[ and
+# no whitespace; a directory ends in /);
 # and a second approval whose by, plan and parallel equal the one standing (plan_approval in
 # bin/lib/ledger.jq). A plan-approval-withdrawn (message=<id>, a stop's message: Daniel's,
 # or, for what they typed in the coordinator's session, the coordinator's post of it, or the thread
@@ -162,6 +166,17 @@
 # message) and a held while Daniel's hold stands, warned or refused as above.
 # A retro-change is refused when its retro names a task with no opened event of path retro, or a
 # retro with no answered of id retro.
+# A ruling (team-log T<n> ruling on=<question|plan|past-ask|other> [ref=<id>]
+# level=<trivial|minor|major> what=<..> why=<..> cost=<..>, each text also as <key>-file=<path>; the
+# contract's text for the kind says the levels) is refused, logging nothing, when what, why or cost
+# is empty once trimmed, holds a newline or is over 150 characters, naming the field, and its length
+# when it is over 150; when on=question names no ref, or a ref that is no report_id of a question
+# line of the task ("ref <id> names no question of T<n>: give the report id team-next named"); when
+# on=past-ask names no ref, or an ask id the task logged no asked of; and when a ruling equal in on,
+# ref, level, what, why and cost was logged since the task's latest plan-approved or
+# plan-approval-withdrawn (any time when it has neither), naming its time ("T<n> logged this ruling
+# at <ts>"), so a rerun logs nothing twice. A ref with on=plan or on=other is refused by the
+# contract, and a closed task's ruling by the lifecycle table.
 # A plan-approved's parallel, the approved cap on each phase's tickets that build at once
 # (team-next --fill reads the latest plan-approved's), is refused unless it is one cap from 1 to
 # 3 per phase in phase order joined by commas with no spaces (parallel=2, parallel=2,1).
@@ -512,9 +527,10 @@ fi
 # message sent no earlier than it, or the coordinator, with neither; team-log records the plan's
 # files (plan_files in bin/lib/team.sh) and scope.txt's lines itself, refuses an approval of a
 # closed task or of no plan, a second one by the same approver of the same files while the first
-# stands (a voided or deferred word of Daniel's does not), and the coordinator's after Daniel's
-# withdrawal, which only their approval ends. A withdrawal needs an approval standing (plan_approval
-# in bin/lib/ledger.jq).
+# stands (a voided or deferred word of Daniel's does not), the coordinator's after Daniel's
+# withdrawal, which only their approval ends, and the coordinator's with no on=plan ruling logged
+# since the latest approval or withdrawal. A withdrawal needs an approval standing (plan_approval in
+# bin/lib/ledger.jq).
 if [[ $event == plan-approved || $event == plan-approval-withdrawn ]]; then
   task_events_once
   [[ $(ledger_jq 'task_status' -r <<<"$TASK_EVENTS") != closed ]] ||
@@ -526,6 +542,13 @@ if [[ $event == plan-approval-withdrawn ]]; then
   ledger_jq 'plan_approval | . != null and .state == "approved"' -e <<<"$TASK_EVENTS" >/dev/null ||
     die "$task has no plan approval standing, so plan-approval-withdrawn withdraws nothing"
 fi
+# Refuses the coordinator's plan approval with no on=plan ruling of the task since its latest
+# approval or withdrawal.
+need_plan_ruling() {
+  ledger_jq '([to_entries[] | select(.value.event == "plan-approved" or .value.event == "plan-approval-withdrawn") | .key] | last // -1) as $since
+    | any(.[$since + 1:][]; .event == "ruling" and .on == "plan")' -e <<<"$TASK_EVENTS" >/dev/null ||
+    die "the coordinator's plan approval is a ruling: log it first, team-log $task ruling on=plan level=<trivial|minor|major> what=<what you approve> why=<why> cost=<what it costs if wrong>"
+}
 if [[ $event == plan-approved ]]; then
   for key in plan scope; do
     [[ -z ${seen[$key]:-} ]] ||
@@ -559,6 +582,13 @@ if [[ $event == plan-approved ]]; then
     withdrawn=$(ledger_jq 'plan_approval | select(.state == "withdrawn") | "\(.ts) in Discord message \(.message | door_id)"' -r <<<"$TASK_EVENTS")
     [[ -z $withdrawn ]] ||
       die "$task's plan approval was withdrawn at $withdrawn, so only Daniel approves it again: team-log $task plan-approved by=Daniel ask=<id> message=<id>"
+    # The coordinator's approval is a ruling: one on=plan logged since the latest approval or
+    # withdrawal. While its own approval stands, the call may be a rerun of it, so the ruling is
+    # asked for only once the plan's files and caps are known to differ (below).
+    own_standing=false
+    ledger_jq 'plan_approval | . != null and .state == "approved" and .by == "coordinator"' -e <<<"$TASK_EVENTS" >/dev/null &&
+      own_standing=true
+    [[ $own_standing == true ]] || need_plan_ruling
   fi
   [[ -f $TEAM_HOME/tasks/$task/plan.md ]] || die "$task has no plan at tasks/$task/plan.md, so there is no plan to approve"
   plan=$(plan_files "$task") || die "cannot read $task's plan files"
@@ -585,6 +615,7 @@ if [[ $event == plan-approved ]]; then
   standing=$(ledger_jq 'plan_approval | select(.state == "approved" and (.word // "logged") == "logged" and .by == $by and .plan == $plan and .parallel == $parallel) | .ts' \
     -r --arg by "$by" --argjson plan "$plan" --argjson parallel "$parallel" <<<"$TASK_EVENTS")
   [[ -z $standing ]] || die "$task's plan is approved already by $by, at $standing, with the same files and caps, so a second approval means nothing"
+  [[ $by != coordinator || $own_standing != true ]] || need_plan_ruling
   typed=$(jq -c --argjson plan "$plan" --argjson scope "$scope" '.plan = $plan | if $scope == null then . else .scope = $scope end' <<<"$typed")
 fi
 
@@ -774,6 +805,42 @@ if [[ $event == retro-change && -n ${seen[retro]:-} ]]; then
     die "$retro is not a retro task: it has no opened event with the path retro, so retro-change links no retro's proposals"
   [[ $answered == true ]] ||
     die "$retro has no answered with id retro: Daniel has not answered its proposals, so none is approved to build"
+fi
+
+# A ruling is a short record Daniel reads in a list: what, why and cost each one line of 150
+# characters at most, a question's ref a report id the task logged, a past-ask's an ask it logged,
+# and a ruling equal to one logged since the task's latest plan-approved or plan-approval-withdrawn
+# is a rerun, refused naming the time of the one logged.
+if [[ $event == ruling ]]; then
+  task_events_once
+  problem=$(ledger_jq '
+    . as $events
+    | def text_problem($key):
+        $line[$key] as $value
+        | if ($value | type) != "string" then empty
+          elif ($value | gsub("^\\s+|\\s+$"; "")) == "" then "\($key) is empty: a ruling'"'"'s what, why and cost are a short line each"
+          elif $value | test("[\\n\\r]") then "\($key) is on more than one line: a ruling'"'"'s what, why and cost are a short line each"
+          elif ($value | length) > 150 then "\($key) is \($value | length) characters, over 150: a ruling'"'"'s what, why and cost are a short line each"
+          else empty end;
+      first(
+        (("what", "why", "cost") | text_problem(.)),
+        (if $line.on == "question" then
+           if $line.ref == null then "on=question needs ref, the report id team-next named for the question"
+           elif any($events[]; .event == "question" and .report_id == $line.ref) then empty
+           else "ref \($line.ref) names no question of \($task): give the report id team-next named" end
+         elif $line.on == "past-ask" then
+           if $line.ref == null then "on=past-ask needs ref, the id of the ask the launch went past"
+           elif any($events[]; .event == "asked" and .id == $line.ref) then empty
+           else "\($task) logged no asked with id \($line.ref)" end
+         else empty end),
+        (([$events | to_entries[] | select(.value.event == "plan-approved" or .value.event == "plan-approval-withdrawn") | .key] | last // -1) as $since
+         | first($events[$since + 1:][]
+             | select(.event == "ruling" and .on == $line.on and .ref == $line.ref and .level == $line.level
+                 and .what == $line.what and .why == $line.why and .cost == $line.cost)
+             | "\($task) logged this ruling at \(.ts)")),
+        empty)' \
+    -r --arg task "$task" --argjson line "$typed" <<<"$TASK_EVENTS")
+  [[ -z $problem ]] || die "$problem"
 fi
 
 # A plan's approved caps, one per phase, which team-next --fill reads.
