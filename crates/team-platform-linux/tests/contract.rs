@@ -15,6 +15,7 @@ use team_platform::Environment;
 use team_platform::contract::Subject;
 use team_platform_linux::LinuxPlatform;
 
+const NO_PLATFORM: &str = "AGENT_TEAM_LIVE_SYSTEMD=1 asks for the live service case, and this process gives no platform to run it on";
 const NO_MANAGER: &str = "AGENT_TEAM_LIVE_SYSTEMD=1 asks for the live service case, and no systemd user manager answers systemctl --user: start one (loginctl enable-linger) or unset it";
 
 struct Linux;
@@ -33,7 +34,7 @@ impl Subject for Linux {
                     .to_owned(),
             );
         }
-        let platform = LinuxPlatform::from_process().map_err(|error| error.to_string())?;
+        let platform = LinuxPlatform::from_process().expect(NO_PLATFORM);
         assert!(platform.user_manager_answers(), "{NO_MANAGER}");
         Ok(platform)
     }
@@ -80,33 +81,53 @@ fn failing_systemctl(bin: &Path) {
     panic!("{} stayed open for writing", program.display());
 }
 
-#[test]
-fn an_asked_for_live_case_with_no_user_manager_fails() {
-    const CHILD: &str = "TEAM_PLATFORM_LINUX_LIVE_CHILD";
-    if env::var_os(CHILD).is_some() {
-        let root = tempfile::tempdir().expect("a temporary directory");
-        let _ = Linux::service_platform(root.path());
-        return;
-    }
+const CHILD: &str = "TEAM_PLATFORM_LINUX_LIVE_CHILD";
+
+fn asked_for_in_a_child(test: &str, home: Option<&Path>) -> Option<String> {
     let root = tempfile::tempdir().expect("a temporary directory");
+    if env::var_os(CHILD).is_some() {
+        let _ = Linux::service_platform(root.path());
+        return None;
+    }
     let bin = root.path().join("bin");
     failing_systemctl(&bin);
-    let output = Command::new(env::current_exe().expect("this test binary"))
-        .args([
-            "--exact",
-            "an_asked_for_live_case_with_no_user_manager_fails",
-        ])
+    let mut child = Command::new(env::current_exe().expect("this test binary"));
+    child
+        .args(["--exact", test])
         .env(CHILD, "1")
         .env("AGENT_TEAM_LIVE_SYSTEMD", "1")
-        .env("HOME", root.path())
-        .env("PATH", &bin)
-        .output()
-        .expect("the child test runs");
+        .env("PATH", &bin);
+    match home {
+        Some(home) => child.env("HOME", home),
+        None => child.env_remove("HOME"),
+    };
+    let output = child.output().expect("the child test runs");
     let said = format!(
         "{}{}",
         String::from_utf8_lossy(&output.stdout),
         String::from_utf8_lossy(&output.stderr)
     );
     assert!(!output.status.success(), "{said}");
-    assert!(said.contains(NO_MANAGER), "{said}");
+    Some(said)
+}
+
+#[test]
+fn an_asked_for_live_case_with_no_user_manager_fails() {
+    let home = tempfile::tempdir().expect("a temporary directory");
+    if let Some(said) = asked_for_in_a_child(
+        "an_asked_for_live_case_with_no_user_manager_fails",
+        Some(home.path()),
+    ) {
+        assert!(said.contains(NO_MANAGER), "{said}");
+    }
+}
+
+#[test]
+fn an_asked_for_live_case_whose_platform_cannot_be_read_fails() {
+    if let Some(said) = asked_for_in_a_child(
+        "an_asked_for_live_case_whose_platform_cannot_be_read_fails",
+        None,
+    ) {
+        assert!(said.contains(NO_PLATFORM), "{said}");
+    }
 }

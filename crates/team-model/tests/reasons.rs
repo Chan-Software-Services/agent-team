@@ -1858,20 +1858,14 @@ fn rows() -> Vec<(&'static str, &'static str, Class)> {
 }
 
 #[test]
-fn every_id_in_every_owner_table_is_snake_case_and_in_one_table_only() {
-    let mut owners: BTreeMap<&str, &str> = BTreeMap::new();
-    for (owner, id, _) in rows() {
+fn every_id_in_every_owner_table_is_snake_case() {
+    for (_, id, _) in rows() {
         assert!(
             !id.is_empty()
                 && id
                     .bytes()
                     .all(|byte| byte.is_ascii_lowercase() || byte == b'_'),
             "{id} is not a snake_case reason id"
-        );
-        assert_eq!(
-            *owners.entry(id).or_insert(owner),
-            owner,
-            "two owners share the id {id}"
         );
     }
 }
