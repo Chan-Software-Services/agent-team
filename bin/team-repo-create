@@ -43,7 +43,8 @@
 # a second run adds nothing. Nor does it add one for a base whose rules hold a merge_queue rule
 # (the queue and agent-review hold the worker login off a queued base, sops/machine-setup.md, "What
 # holds each base and main"). It exits 1, after the markers, when GitHub refuses a ruleset or does
-# not answer, or answers a branch's rules with what is not JSON, and then it adds none.
+# not answer, or answers a branch's rules with what is not JSON: a read that fails adds none, and a
+# refused post stops the posts, so the base's ruleset may be there already when main's is refused.
 # Once it adds main's ruleset, it says that a release App that advances main must be added to that
 # ruleset's bypass list. It makes no other commit in the project's repository, and when the
 # .gitignore has both lines it makes none there.
