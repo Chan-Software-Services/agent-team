@@ -1459,3 +1459,17 @@ $TEAM_HOME/ledger.jsonl: 1 of 2 lines break the ledger contract"
 ["T9","builder-003",null,false,"unknown"]
 ["T9","merge-base",null,false,"unknown"]'
 }
+
+@test "canonical_repo follows a chain of two moves to its end, from a name in any case" {
+  local moved=$BATS_TEST_TMPDIR/moved/bin
+  mkdir -p "${moved%/bin}"
+  copy_bin "$moved"
+  # copy_bin links its files, so the table is written anew and never edited in place.
+  echo '{"moves": [{"from": "one/app", "to": "Two/app", "on": "2026-11-14"},
+    {"from": "two/app", "to": "Three/app", "on": "2026-11-15"}]}' >"$moved/lib/repo-moves.json.new"
+  mv -f "$moved/lib/repo-moves.json.new" "$moved/lib/repo-moves.json"
+  run -0 jq -L "$moved/lib" -nr --slurpfile contract "$moved/lib/ledger-contract.json" --arg home "$HOME" \
+    'include "ledger"; include "upcast";
+     ("ONE/App", "two/APP", "three/app", "other/app") | canonical_repo, canonical_repo(repo_ends)'
+  assert_equal "$output" "$(printf '%s\n' Three/app Three/app Three/app Three/app three/app three/app other/app other/app)"
+}

@@ -26,12 +26,13 @@
 #   walk-message
 #
 # Usage: inbox-rules
-# Reads the ledger, the registry when an open task awaits merge with its plan approved or Daniel's
-# merge word logged (own_projects), team-tickets for each task with a candidate, and the guild for
+# Reads the registry (own_projects), the ledger once (open_ledger_events), team-tickets for each
+# task with a candidate, which is handed that task's events and reads no ledger, and the guild for
 # #coordinator in ~/.local/state/agent-team/inbox.json, which team-inbox wrote and nothing writes
 # now; with no guild there, an ask links to its thread. Writes nothing but stdout, and on stderr one
-# line for each part it counts without (a registry it cannot read lists every PR ready to merge; a
-# task whose tickets cannot be read counts none).
+# line for each part it counts without (a task whose tickets cannot be read counts none; a registry
+# it cannot read lists every PR ready to merge, and is named only when an open task awaits merge
+# with its plan approved or Daniel's merge word logged).
 # Exit 0 printed, 1 the ledger could not be read, 2 a malformed command line.
 set -euo pipefail
 source "$(dirname "${BASH_SOURCE[0]}")/team.sh" "$@"
@@ -46,22 +47,32 @@ guild=$(jq -r --arg channel "$COORDINATOR_CHANNEL" '
   select(type == "object" and (.channel | tostring) == $channel) | .guild // "" | tostring
   | select(test("^[0-9]+$"))' "$HOME/.local/state/agent-team/inbox.json" 2>/dev/null | head -n 1) || guild=''
 
-own='{"projects": [], "app": null}'
-if ledger_jq 'ledger_events | default_may_hold or carry_may_hold' -nRe "$ledger" >/dev/null; then
-  if ! own=$(own_projects 2>"$scratch/registry"); then
-    own=null
-    echo "inbox-rules: lists every PR ready to merge, the default word aside, since the registry cannot be read: $(grep -m 1 . "$scratch/registry" || echo "team project failed")" >&2
-  fi
+# The ledger is read once, so the registry is read before it and its failure named only when the
+# ledger shows it was needed. That read gives the items, then the events of each task with one,
+# which team-tickets takes by file.
+own=$(own_projects 2>"$scratch/registry") || own=null
+ledger_jq 'open_ledger_events | (default_may_hold or carry_may_hold) as $needed
+  | inbox_items(if $needed then $own else {projects: [], app: null} end) as $inbox
+  | {needed: $needed, inbox: $inbox},
+    (events_of([$inbox.items[].task]) | group_by(.task)[] | {task: .[0].task, events: .})' \
+  -nRc --argjson own "$own" "$ledger" >"$scratch/all" || exit 1
+head -n 1 "$scratch/all" >"$scratch/read"
+tail -n +2 "$scratch/all" | jq -r '"\(.task)\t\(.events | tojson)"' >"$scratch/tasks"
+while IFS=$'\t' read -r task events; do
+  printf '%s\n' "$events" >"$scratch/events.$task"
+done <"$scratch/tasks"
+if [[ $own == null ]] && jq -e .needed "$scratch/read" >/dev/null; then
+  echo "inbox-rules: lists every PR ready to merge, the default word aside, since the registry cannot be read: $(grep -m 1 . "$scratch/registry" || echo "team project failed")" >&2
 fi
 
 tickets='{}'
 while IFS= read -r task; do
-  if list=$(TEAM_HOME=$TEAM_HOME "$(dirname "$TEAM_LIB")/team-tickets" "$task" --json 2>"$scratch/tickets" </dev/null); then
+  if list=$(TEAM_HOME=$TEAM_HOME "$(dirname "$TEAM_LIB")/team-tickets" "$task" --json --events "$scratch/events.$task" 2>"$scratch/tickets" </dev/null); then
     tickets=$(jq -c --arg task "$task" --argjson list "$list" '.[$task] = ([$list[] | select(.state == "ready")] | length)' <<<"$tickets")
   else
     echo "inbox-rules: counts no ready tickets for $task, since team-tickets failed: $(grep . "$scratch/tickets" | tail -n 1 || echo "it said nothing")" >&2
   fi
-done < <(ledger_jq 'ledger_events | inbox_items($own; {}) | [.items[].task] | unique[]' -nRr --argjson own "$own" "$ledger")
+done < <(jq -r '[.inbox.items[].task] | unique[]' "$scratch/read")
 
-ledger_jq 'ledger_events | inbox_candidates($own; $tickets; $guild | if . == "" then null else . end)' \
-  -nRc --argjson own "$own" --argjson tickets "$tickets" --arg guild "$guild" "$ledger"
+ledger_jq '.inbox | with_tickets($tickets) | inbox_candidates($guild | if . == "" then null else . end)' \
+  -c --argjson tickets "$tickets" --arg guild "$guild" "$scratch/read"

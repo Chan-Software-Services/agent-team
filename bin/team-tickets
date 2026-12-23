@@ -2,7 +2,7 @@
 # List a task's tickets with each one's state, or check their Blocked by:, Waits for:, Phase: and
 # Touches: lines, the spec's Parallel: line and its failure modes and assumptions section.
 #
-# Usage: team-tickets T<n> [--check | --json | --html <file> | --graph]
+# Usage: team-tickets T<n> [--check | --json [--events <file>] | --html <file> | --graph]
 # The tickets are the files tickets/NN-<slug>.md in the task directory (the project's task_dir) of
 # each of the task's own open worktrees (never a ticket worktree's copy, team-open --ticket), one
 # set whose numbers are the task's: NN is the ticket's two-digit number, which no two files share.
@@ -41,7 +41,10 @@
 # the Touches: paths, null with no line, and minutes a done ticket's build minutes: from the latest
 # builder launch on brief-build-NN to the first ticket-done of NN after it, rounded half up and at
 # least 1, null for a ticket not done or done with no launch before it (logged by hand). A task with
-# no ticket files prints none (--json, []), saying so on stderr.
+# no ticket files prints none (--json, []), saying so on stderr. --events <file>, with --json alone,
+# takes the task's events from <file>, one JSON array of them as known_task_events prints it, and
+# reads no ledger: bin/lib/inbox-rules hands each task's over, having read the ledger once. It
+# refuses a file that holds no such array.
 # --check prints, as "<file>:<line>: <reason>" (the file alone when there is no line), and exits 1
 # on: a file in tickets/ not named NN-<slug>.md; a number two files share; a missing, second or
 # malformed Blocked by: line; a second or malformed Waits for:, Phase: or Touches: line; a blocker
@@ -120,12 +123,16 @@
 set -euo pipefail
 source "$(dirname "${BASH_SOURCE[0]}")/lib/team.sh" "$@"
 
-usage="usage: team-tickets T<n> [--check | --json | --html <file> | --graph]"
-task='' check='' json='' html='' html_set='' graph=''
+usage="usage: team-tickets T<n> [--check | --json [--events <file>] | --html <file> | --graph]"
+task='' check='' json='' html='' html_set='' graph='' events_file=''
 while (($#)); do
   case $1 in
     --check) check=1 ;;
     --json) json=1 ;;
+    --events)
+      [[ -z $events_file && $# -ge 2 && -n $2 ]] || usage_error "$usage"
+      events_file=$2
+      shift ;;
     --html)
       [[ -z $html_set && $# -ge 2 && -n $2 ]] || usage_error "$usage"
       html=$2 html_set=1
@@ -140,13 +147,20 @@ done
 [[ -z $check || -z $json ]] || usage_error "--check and --json do not go together; $usage"
 [[ -z $html_set || -z $check$json$graph ]] || usage_error "--html goes with no other mode; $usage"
 [[ -z $graph || -z $check$json ]] || usage_error "--graph goes with no other mode; $usage"
+[[ -z $events_file || -n $json ]] || usage_error "--events goes with --json alone; $usage"
 if [[ -n $html_set ]]; then
   html_dir=$(dirname -- "$html")
   [[ -d $html_dir ]] || die "$html_dir is not a directory, so $html cannot be written"
   [[ ! -d $html ]] || die "$html is a directory, not a file the page can be written to"
 fi
 
-events=$(known_task_events "$task")
+if [[ -z $events_file ]]; then
+  events=$(known_task_events "$task")
+else
+  events=$(jq -cs 'if length == 1 and (.[0] | type == "array" and . != [] and all(.[]; type == "object"))
+    then .[0] else error("not") end' -- "$events_file" 2>/dev/null) ||
+    die "$events_file holds no events of $task (a JSON array)"
+fi
 
 # The ticket files (files) and each one's project and task directory (projects, task_dirs), in the
 # order of the worktrees, then of the file names; a task directory reached twice (two worktrees at

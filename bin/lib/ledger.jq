@@ -15,25 +15,29 @@ include "upcast";
 # spells it.
 def repo_moves: $moves::moves[0].moves;
 
-# A repo, owner/name, at the end of its chain of moves (a move's to may be another's from), else
-# the repo as given; anything but a string is left as it is. The chain is followed at most once
-# per move, so a cycle, which tests/repo.bats refuses, still ends.
-def canonical_repo:
-  if type != "string" then .
-  else
-    (repo_moves | map({key: (.from | ascii_downcase), value: .to}) | from_entries) as $to
-    | reduce range(repo_moves | length) as $_ (.; $to[ascii_downcase] // .)
-  end;
+# Each moved repository's final owner/name, the end of its chain of moves (a move's to may be
+# another's from), by its old name in lower case. A chain is followed at most once per move, so a
+# cycle, which tests/repo.bats refuses, still ends. A def that canonicalizes many repos binds it
+# once and passes it on as $ends.
+def repo_ends:
+  (repo_moves | map({key: (.from | ascii_downcase), value: .to}) | from_entries) as $to
+  | $to | map_values(reduce range($to | length - 1) as $_ (.; $to[ascii_downcase] // .));
+
+# A repo, owner/name, at the end of its moves ($ends, repo_ends'), else the repo as given; anything
+# but a string is left as it is.
+def canonical_repo($ends): if type != "string" then . else $ends[ascii_downcase] // . end;
+def canonical_repo: canonical_repo(repo_ends);
 
 # A GitHub URL, https://github.com/<owner>/<name> and anything after it, with its repo canonical
 # (canonical_repo) and the rest as written; any other string, or anything but a string, is left
 # as it is.
-def canonical_url:
+def canonical_url($ends):
   if type == "string" and startswith("https://github.com/") then
     (capture("\\Ahttps://github\\.com/(?<repo>[A-Za-z0-9-]+/[A-Za-z0-9._-]+?)(?<rest>(\\.git)?([/?#].*)?)\\z")
       // null) as $m
-    | if $m == null then . else "https://github.com/\($m.repo | canonical_repo)\($m.rest)" end
+    | if $m == null then . else "https://github.com/\($m.repo | canonical_repo($ends))\($m.rest)" end
   else . end;
+def canonical_url: canonical_url(repo_ends);
 
 # Free text with every https://github.com/<from> of a move, in any case, followed by a slash,
 # .git, the end or a character no repo name holds, rewritten to the end of its chain of moves;
@@ -49,7 +53,9 @@ def canonical_text:
 # An event with its url, when it has one, canonical (canonical_url): every reader of the ledger
 # takes its events through this, so a PR logged under an old owner and under the new one is one
 # PR. The ledger itself keeps each line as written.
-def canonical_event: if type == "object" and (.url | type) == "string" then .url |= canonical_url else . end;
+def canonical_event($ends):
+  if type == "object" and (.url | type) == "string" then .url = (.url | canonical_url($ends)) else . end;
+def canonical_event: canonical_event(repo_ends);
 
 # A door reference's id, the digits of {door, id} as wire_upcast (bin/lib/upcast.jq) makes every
 # older line's, or the value as written when it is no reference (null, or an old line's malformed
@@ -851,8 +857,14 @@ def check_lifecycle:
   | {total, from: lifecycle_table.lifecycle_from, bad};
 
 # The task's status: open (opened by team-open, not closed), closed, legacy (from before
-# team-open: events but no opened, not closed) or unknown (no events).
-def task_status: lifecycle.status;
+# team-open: events but no opened, not closed) or unknown (no events). Read from the events'
+# effects in the lifecycle table with no fold, since every reader of the open tasks asks it of each
+# task the ledger ever held; it is the fold's status (lifecycle), as tests/lifecycle.bats holds.
+def task_status:
+  lifecycle_table.kinds as $kinds
+  | map(select(.task != team_task) | $kinds[.event // ""].effect // "none")
+  | if . == [] then "unknown" elif any(.[]; . == "close") then "closed"
+    elif any(.[]; . == "open") then "open" else "legacy" end;
 
 # The task's PRs, one per repo, as {url, head, number}, in the order of their latest pr events
 # (the fold's prs).
@@ -1432,16 +1444,22 @@ def default_withdrawals($projects):
      | select(default_off)]
   | unique_by(.i) | map(del(.i));
 
-# The ledger's merge-default-withdrawn, merge-default-restored, merge-delegated,
-# merge-delegation-withdrawn and merge-breaker-tripped events, over every ledger event as an array,
-# in ledger order, each giving back with thread, the id of the latest conversation of the task it
-# was logged under (a string, or null), where its message may be read back: merge_authority's
-# $withdrawals, which default_cover and default_withdrawals read for the default word's two kinds
-# and the breaker's trips alone, delegation for Daniel's standing word, and default_refusal for the
-# clearing of a refusal.
+# The kinds of the default merge word: a withdrawal of it and its giving back, Daniel's standing
+# word and its withdrawal, and the circuit breaker's trip. Each outlives the task it was logged
+# under (open_ledger_events).
+def default_kinds:
+  ["merge-default-withdrawn", "merge-default-restored", "merge-delegated", "merge-delegation-withdrawn",
+   "merge-breaker-tripped"];
+
+# The ledger's events of default_kinds, over every ledger event as an array, in ledger order, each
+# giving back with thread, the id of the latest conversation of the task it was logged under (a
+# string, or null), where its message may be read back: merge_authority's $withdrawals, which
+# default_cover and default_withdrawals read for the default word's two kinds and the breaker's
+# trips alone, delegation for Daniel's standing word, and default_refusal for the clearing of a
+# refusal.
 def default_events:
   . as $all
-  | [$all[] | select(.event | IN("merge-default-withdrawn", "merge-default-restored", "merge-delegated", "merge-delegation-withdrawn", "merge-breaker-tripped"))
+  | [$all[] | select(.event | IN(default_kinds[]))
      | if .event == "merge-default-restored" then
          .task as $t | .thread = ([$all[] | select(.task == $t and .event == "conversation") | .conversation | door_id | tostring] | last)
        else . end];
@@ -2612,16 +2630,51 @@ def dialog_findings($sessions):
 
 # The following defs read the whole ledger.
 
-# Every ledger event of a task T<n>, read as raw lines (jq -nR), as one array in ledger order, each
-# with its url canonical (canonical_event), then in version 2's names (wire_upcast,
-# bin/lib/upcast.jq); lines that are not JSON objects with such a task, the team_task's among
-# them, are skipped.
-def ledger_events:
-  [inputs | fromjson? | select(type == "object" and (.task | type) == "string" and (.task | test("^T[1-9][0-9]*$")))
-    | canonical_event | wire_upcast];
+# A raw line's object as the event every reader takes: its url canonical (canonical_event), then in
+# version 2's names (wire_upcast, bin/lib/upcast.jq), which a line of version 2 already is.
+def read_event($ends): canonical_event($ends) | if .v == 2 then . else wire_upcast end;
+
+# The strings a stream gives, as an object of each to true.
+def set_of(strings): reduce strings as $string ({}; .[$string] = true);
+
+# The ledger read as raw lines (jq -nR): each line that is a JSON object naming its task by a
+# string, as written.
+def task_lines: [inputs | fromjson? | objects | select((.task | type) == "string")];
+
+# The events (read_event) of those of task_lines' lines (the input) whose task is a T<n>, each task
+# matched once and not once a line.
+def read_task_lines($ends):
+  (set_of(.[].task) | with_entries(select(.key | test("^T[1-9][0-9]*$")))) as $tasks
+  | [.[] | select($tasks[.task]) | read_event($ends)];
+
+# Every ledger event of a task T<n>, read as raw lines (jq -nR), as one array in ledger order
+# (read_event); lines that are not JSON objects with such a task, the team_task's among them, are
+# skipped.
+def ledger_events: repo_ends as $ends | task_lines | read_task_lines($ends);
+
+# ledger_events of the tasks named in the array $tasks alone, chosen before an event is read.
+def ledger_events($tasks):
+  repo_ends as $ends | set_of($tasks[]) as $named
+  | task_lines | map(select($named[.task])) | read_task_lines($ends);
+
+# ledger_events without the closed tasks, those with an event whose effect in the lifecycle table
+# closes, but for a closed task that logged one of default_kinds, since a withdrawal of the default
+# word outlives its task.
+def open_ledger_events:
+  repo_ends as $ends
+  | (lifecycle_table.kinds | map_values(select(.effect == "close") | true)) as $closes
+  | set_of(default_kinds[]) as $defaults
+  | task_lines
+  | set_of(.[] | select($closes[.event | strings]) | .task) as $closed
+  | set_of(.[] | select($defaults[.event | strings]) | .task) as $worded
+  | map(select(($closed[.task] | not) or $worded[.task]))
+  | read_task_lines($ends);
 
 # Ledger events as an object of each task's events, keyed by task id.
 def by_task: group_by(.task) | map({key: .[0].task, value: .}) | from_entries;
+
+# The events of the tasks named in the array $tasks, from ledger events as one array, in its order.
+def events_of($tasks): set_of($tasks[]) as $named | map(select($named[.task]));
 
 # Whether a task's events (an array, or null for a task not in the ledger) are an open task's,
 # opened by team-open or legacy: it has events and no closed.
@@ -3119,13 +3172,12 @@ def snapshot_text:
      end);
 
 # Whether the default word may hold for some PR, over every ledger event as an array: an open task
-# awaits merge with its plan approved. team-sweep and inbox-rules read the registry for own_in only
-# then.
+# awaits merge with its plan approved. team-sweep reads the registry for own_in only then, and
+# inbox-rules takes its projects, and names one it cannot read, only then (or carry_may_hold).
 def default_may_hold: by_task | any(.[]; is_open and phase == "awaiting-merge" and plan_stands);
 
 # Whether Daniel's per-head word may carry for some PR (word_may_carry), over every ledger event as
-# an array: an open task awaits merge with a word of theirs logged. inbox-rules reads the registry
-# for own_in then too.
+# an array: an open task awaits merge with a word of theirs logged.
 def carry_may_hold: by_task | any(.[]; is_open and phase == "awaiting-merge" and any(.[]; .event == "merge-approved"));
 
 # The following defs serve bin/lib/inbox-rules, a task's events as an array, then every ledger
@@ -3241,13 +3293,13 @@ def blocked_on_counts:
 # and unblocks, what its answer unblocks, {tasks, tickets, prs}:
 # while the item holds its task (an ask no launch went past, a PR ready to merge, an interview or a
 # walk under way), tasks is 1 for it and 1 for each other open task blocked on it
-# (blocked_on_counts) and tickets its ready tickets, $tickets' count for it ({"T<n>": n}, 0 when it
-# has none), else both are 0, as for a topic, which holds no task; prs is 1 for a PR ready to merge
-# and for an ask whose text names one of its task's PRs not merged, else 0. withdrawn: the
-# withdrawals of the default merge word that stand (default_withdrawals), in ledger order, each
-# {task, scope, ts, message, channel}, the door references of its message and channel, or for a trip
-# of the circuit breaker {task, scope, ts, url, revert}.
-def inbox_items($own; $tickets):
+# (blocked_on_counts) and tickets its ready tickets, 0 until with_tickets gives the count, else both
+# are 0, as for a topic, which holds no task; prs is 1 for a PR ready to merge and for an ask whose
+# text names one of its task's PRs not merged, else 0. withdrawn: the withdrawals of the default
+# merge word that stand (default_withdrawals), in ledger order, each {task, scope, ts, message,
+# channel}, the door references of its message and channel, or for a trip of the circuit breaker
+# {task, scope, ts, url, revert}.
+def inbox_items($own):
   default_events as $withdrawals
   | ($withdrawals | default_withdrawals(task_projects)) as $withdrawn
   | by_task as $tasks
@@ -3256,8 +3308,7 @@ def inbox_items($own; $tickets):
     | {task: .key, events: .value, title: (.value | map(select(.event == "opened")) | first | .title)}]
   | by_task_number
   | def unblocks($t; $holds; $prs):
-      if $holds then {tasks: (1 + ($blocked[$t] // 0)), tickets: ($tickets[$t] // 0)} else {tasks: 0, tickets: 0} end
-      + {prs: $prs};
+      {tasks: (if $holds then 1 + ($blocked[$t] // 0) else 0 end), tickets: 0, prs: $prs};
     {items: ([.[] | . as $t | .events as $events
         | ($events | task_prs | map(select(pr_merged($events; $events | task_prs) | not) | .url | rtrimstr("/"))) as $open_prs
         | ($events | lifecycle.asks | map({key: (.i | tostring), value: .passed}) | from_entries) as $passed
@@ -3309,19 +3360,23 @@ def digest_waiting($unblocks):
       ["-# Answer by number in #coordinator, or in the linked thread; the four words count only there."]
     else [] end;
 
-# bin/lib/inbox-rules' answer, over every ledger event: inbox_items' items over $own and $tickets,
-# ranked by what each answer unblocks (waiting_rank), the most first, ties oldest first, then its
-# withdrawals, each {key, rule, item, task, text, link, since, unblocks, name}. text and link are
-# the words of the item's line in waiting.md (in guild $guild, null when unknown), split at the link
-# it shows in <>, without the number, what the answer unblocks or the line's "-# "; item is the
-# request's id, and name the words team inbox --item prints for the item. A PR's text ends "ready to
-# merge at <head7>" and its name "pr <task> <url> at <head7>", the first 7 characters of the head
-# the list asks on, so a word binds to the head it showed (neither says it for a PR with no head).
-def inbox_candidates($own; $tickets; $guild):
+# inbox_items' answer with $tickets' ready count for each item's task ({"T<n>": n}, 0 when it has
+# none) as the unblocks of each item that holds its task, as inbox_items($own; $tickets) gives them.
+def with_tickets($tickets):
+  .items |= map(if .unblocks.tasks > 0 then .unblocks.tickets = ($tickets[.task] // 0) else . end);
+
+# bin/lib/inbox-rules' answer, over inbox_items' answer (with_tickets), its items ranked by what
+# each answer unblocks (waiting_rank), the most first, ties oldest first, then its withdrawals, each
+# {key, rule, item, task, text, link, since, unblocks, name}. text and link are the words of the
+# item's line in waiting.md (in guild $guild, null when unknown), split at the link it shows in <>,
+# without the number, what the answer unblocks or the line's "-# "; item is the request's id, and
+# name the words team inbox --item prints for the item. A PR's text ends "ready to merge at <head7>"
+# and its name "pr <task> <url> at <head7>", the first 7 characters of the head the list asks on, so
+# a word binds to the head it showed (neither says it for a PR with no head).
+def inbox_candidates($guild):
   def named: .task + if .title == null then "" else " \(.title | clip(80))" end;
   def zero: {tasks: 0, tickets: 0, prs: 0};
-  inbox_items($own; $tickets)
-  | [.items | sort_by([- waiting_rank, .since // "~"])[]
+  [.items | sort_by([- waiting_rank, .since // "~"])[]
      | (if .kind == "pr" then "merge-ready" elif .kind == "interview" and .topic then "topic" else .kind end) as $rule
      | {key, rule: $rule,
         item: (if .kind == "ask" then "request/\(.task)/\(.id)/\(.since)"
