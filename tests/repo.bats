@@ -4073,11 +4073,17 @@ f_names() { local i; for ((i = 1; i <= $1; i++)); do echo "tests/f$i.bats"; done
 # The committed timings, which CI splits by when it cannot read a run's, plan within the budget on
 # a runner's four CPUs.
 @test "the committed timings plan every shard within its 30 minutes on four CPUs" {
-  local shard limit
+  local shard limit times file
   unset TEAM_HOME TESTS_TIMINGS
   # 30 minutes half again as slow ends inside the shard job's own limit.
   limit=$(sed -n '/^  test-shards:$/,/^  [a-z_-]*:$/s/^    timeout-minutes: \([0-9]*\)$/\1/p' "$REPO_ROOT/.github/workflows/ci.yml")
   ((limit * 2 > 30 * 3)) || { echo "test-shards' limit, '$limit' minutes, is not above 1.5 times 30" >&2; return 1; }
+  # The margin the docs state is the limit's own, to two decimals.
+  times=$(awk -v limit="$limit" 'BEGIN { printf "%.2f", limit / 30 }')
+  for file in tests/shards tests/README.md .github/workflows/ci.yml; do
+    grep -qF "a runner $times times as slow" "$REPO_ROOT/$file" ||
+      { echo "$file does not say that a runner $times times as slow reaches test-shards' $limit minutes" >&2; return 1; }
+  done
   GITHUB_ACTIONS='' run -0 --separate-stderr "$REPO_ROOT/tests/shards" plan 4
   assert_contains "$output" "count="
   while IFS= read -r shard; do
@@ -4476,7 +4482,9 @@ SH
 # Two runs at once, started one after the other, check their scripts one run's after the other's:
 # each shellcheck logs "start <run>" and "end <run>" in one file, so two runs whose checks
 # interleave show as more than two stretches of one run's lines. The second starts once the first
-# has begun checking, so without the heavy-run lock they would overlap.
+# has begun checking, and each of the first's checks goes on only once the second is seen, waiting
+# for the lock or checking, so without the heavy-run lock they always overlap; a second not seen in
+# 30 seconds logs a line that fails the test.
 @test "tests/run shellcheck takes the heavy-run lock, so two runs' fan-outs never overlap" {
   local copy=$BATS_TEST_TMPDIR/copy first second
   unset TEAM_HOME
@@ -4485,7 +4493,14 @@ SH
   cat >"$STUB_FIXTURES/shellcheck.sh" <<'SH'
 if [[ ${!#} == --version ]]; then echo 'version: 9.9.9'; exit 0; fi
 echo "start $RUN_ID" >>"$STUB_CALLS/overlap"
-sleep 1.5
+if [[ $RUN_ID == first ]]; then
+  for ((i = 0; i < 300; i++)); do
+    ! grep -qs 'waiting up to .* for the heavy-run lock' "$BATS_TEST_TMPDIR/second.out" || break
+    ! grep -q '^start second$' "$STUB_CALLS/overlap" || break
+    sleep 0.1
+  done
+  ((i < 300)) || echo "start second-never-seen" >>"$STUB_CALLS/overlap"
+fi
 echo "end $RUN_ID" >>"$STUB_CALLS/overlap"
 SH
   RUN_ID=first TEAM_JOBS=2 "$copy/tests/run" shellcheck --changed base >"$BATS_TEST_TMPDIR/first.out" 2>&1 3>&- &
@@ -4504,7 +4519,9 @@ SH
 }
 
 # The count at once is team-capacity jobs' (3 here, with four scripts to check), not nproc and not
-# the number of scripts.
+# the number of scripts. Each check waits up to 30 seconds for three to have started, so three at
+# once always read 3, then up to 2 seconds for a fourth, which starts before any has ended only
+# when four run at once.
 @test "tests/run shellcheck checks as many scripts at once as team-capacity jobs says" {
   local copy=$BATS_TEST_TMPDIR/copy
   shellcheck_checkout "$copy"
@@ -4515,7 +4532,14 @@ SH
   cat >"$STUB_FIXTURES/shellcheck.sh" <<'SH'
 if [[ ${!#} == --version ]]; then echo 'version: 9.9.9'; exit 0; fi
 echo "start" >>"$STUB_CALLS/active"
-sleep 0.5
+for ((i = 0; i < 300; i++)); do
+  (($(grep -c start "$STUB_CALLS/active") < 3)) || break
+  sleep 0.1
+done
+for ((i = 0; i < 20; i++)); do
+  (($(grep -c start "$STUB_CALLS/active") < 4)) || break
+  sleep 0.1
+done
 echo "end" >>"$STUB_CALLS/active"
 SH
   run -0 env -u TEAM_JOBS "$copy/tests/run" shellcheck --changed base
@@ -5935,6 +5959,13 @@ PLANTED
 @test "no test runs git or rm -r on an unguarded path variable" {
   run -0 "$REPO_ROOT/tests/guard-paths" --check
   assert_equal "$output" ""
+  # One form it cannot read that a test has held: a quoted bash -c body's git on the team home.
+  # This file is left out, since it writes that form into its fixtures.
+  run grep -rnF --include='*.bats' --include='*.bash' --exclude=repo.bats --exclude-dir=vendor \
+    'git -C "$TEAM_HOME"' "$REPO_ROOT/tests"
+  [[ -z $output ]] || echo 'write each of these as git -C "${TEAM_HOME:?}"' >&2
+  assert_equal "$output" ""
+  assert_equal "$status" 1
 }
 
 # The planted file holds each form unguarded, then what the check leaves alone, then two forms only

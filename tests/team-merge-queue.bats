@@ -201,20 +201,25 @@ no_land_call() {
   assert_equal "$status" 0
 }
 
-@test "a PR the queue dropped on its check timeout while its trial jobs were still running is run again, even beside a completed failure of its own, never sent to the builder" {
+@test "a PR the queue dropped while its trial jobs were still running is run again, whatever reason GitHub gave and even beside a completed failure of its own, never sent to the builder" {
   local backlog="  the queue gave up waiting on checks the runners had not run: tell Daniel, who may raise the check timeout of owner/proj's merge queue while the backlog stands, and run team-merge T14 again once they say the runners are back"
+  local reason
   with_queue
   # The shape Conventioner's queue dropped: a completed failure, jobs still queued, a roll-up
-  # not yet listed.
-  land dequeued "checks_timed_out" \
-    '[{"name": "knowledge-graph", "class": "pr", "kind": "failed", "link": "https://github.com/owner/proj/actions/runs/1/job/2", "step": "No comment above the baseline"},
-      {"name": "e2e shard 1/2", "class": "infrastructure", "kind": "queued", "link": "https://github.com/owner/proj/actions/runs/1/job/3", "step": null},
-      {"name": "e2e", "class": "infrastructure", "kind": "missing", "link": null, "step": null}]'
-  run_bin -1 --separate-stderr team-merge T14
-  assert_contains "$stderr" "  knowledge-graph failed on the trial merge (No comment above the baseline): https://github.com/owner/proj/actions/runs/1/job/2"
-  assert_contains "$stderr" "  e2e shard 1/2 had not finished on the trial merge when the wait ended (queued), as infrastructure: https://github.com/owner/proj/actions/runs/1/job/3"
-  assert_contains "$stderr" "$backlog"
-  [[ $stderr != *builder-merge-base* && $stderr != *"once what dropped it is fixed"* ]]
+  # not yet listed. GitHub gave that drop, after its check timeout, the reason failed_checks.
+  for reason in failed_checks checks_timed_out; do
+    merge_again
+    queue_rule
+    land dequeued "$reason" \
+      '[{"name": "knowledge-graph", "class": "pr", "kind": "failed", "link": "https://github.com/owner/proj/actions/runs/1/job/2", "step": "No comment above the baseline"},
+        {"name": "e2e shard 1/2", "class": "infrastructure", "kind": "queued", "link": "https://github.com/owner/proj/actions/runs/1/job/3", "step": null},
+        {"name": "e2e", "class": "infrastructure", "kind": "missing", "link": null, "step": null}]'
+    run_bin -1 --separate-stderr team-merge T14
+    assert_contains "$stderr" "  knowledge-graph failed on the trial merge (No comment above the baseline): https://github.com/owner/proj/actions/runs/1/job/2"
+    assert_contains "$stderr" "  e2e shard 1/2 had not finished on the trial merge when the wait ended (queued), as infrastructure: https://github.com/owner/proj/actions/runs/1/job/3"
+    assert_contains "$stderr" "$backlog"
+    [[ $stderr != *builder-merge-base* && $stderr != *"once what dropped it is fixed"* ]]
+  done
   TEAM_HOME=$TEAM_HOME run "$REPO_ROOT/bin/team-log" --check
   assert_equal "$status" 0
 }
