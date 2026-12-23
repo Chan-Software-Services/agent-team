@@ -313,8 +313,8 @@
 #          as the time that list was read, so write it straight after the read; an unreadable one
 #          fails it, exit 1). --tasks <file>, with --sessions only, takes the open tasks from
 #          <file>, plan_tasks' answer (bin/lib/ledger.jq) that the caller read against that session
-#          list, such as team-sweep's, and reads no ledger; a file that holds no JSON array fails
-#          it, exit 1. Over
+#          list, such as team-sweep's, in place of parsing the ledger for them; a file that holds no
+#          JSON array fails it, exit 1. Over
 #          budget is what the newest reading reserves (as status --json says it) above the
 #          budget, or at none any open task with a live worker or a running stack, leaving out a
 #          task stowed at or after a reading with no session live now (the reading still holds
