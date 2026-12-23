@@ -287,6 +287,38 @@ fn the_fake_fails_the_next_file_state_alone_once_told_to() {
 }
 
 #[test]
+fn the_fake_fails_the_next_append_of_the_named_file_alone_once_told_to() {
+    let root = tempfile::tempdir().expect("a temporary directory");
+    let fake = FakePlatform::new(root.path()).expect("the fake");
+    let file = root.path().join("ledger.jsonl");
+    let other = root.path().join("teamd.log");
+    fake.append_line(&file, b"first").expect("an append");
+    fake.fail_next_append(&file);
+    fake.append_line(&other, b"elsewhere")
+        .expect("another file");
+    let failed = fake
+        .append_line(&file, b"lost")
+        .expect_err("a failed append");
+    assert_eq!(failed.class, Class::Unavailable);
+    assert_eq!(
+        failed.reason,
+        Reason::from(PlatformReason::PathUnavailable {
+            action: FileAction::Append,
+            path: file.clone(),
+            cause: "the fake platform fails this append".to_owned()
+        })
+    );
+    fake.append_line(&file, b"second").expect("the next append");
+    fake.fail_next_append(&file);
+    fake.append_lines(&file, &[b"lost too".as_slice()])
+        .expect_err("a failed group");
+    assert_eq!(
+        fake.read(&file).expect("a read"),
+        Some(b"first\nsecond\n".to_vec())
+    );
+}
+
+#[test]
 fn the_fake_records_each_service_notice_in_order() {
     let root = tempfile::tempdir().expect("a temporary directory");
     let fake = FakePlatform::new(root.path()).expect("the fake");

@@ -9,9 +9,7 @@ use team_api::wire::{
     LeaseAccept, LeaseAnchorRequest, LeaseAnswer, LeaseOutcome, LeaseReleaseRequest, LeaseStatus,
     LeaseSteal, LeaseTakeRequest,
 };
-use team_model::error::{
-    Class, Error, FileAction, LeaseReason, PlatformReason, Reason, TeamdReason,
-};
+use team_model::error::{Error, FileAction, LeaseReason, PlatformReason, Reason, TeamdReason};
 use team_model::lease::{FENCE, LocalRecords, OFFLINE, PROBE, RECORD, Time};
 use team_platform::Platform;
 
@@ -136,11 +134,7 @@ fn status(
                     GITHUB_UNCONFIRMED
                 }
             });
-            let unconfirmed = answer.unconfirmed.map(|error| ClientError::Answered {
-                class: error.class.into(),
-                reason: error.reason,
-                message: error.message,
-            });
+            let unconfirmed = answer.unconfirmed.map(ClientError::from);
             shown(&answer.lease, json, marker, out)?;
             unconfirmed.map_or(Ok(()), Err)
         }
@@ -160,12 +154,12 @@ fn unanswered(error: &ClientError) -> bool {
     matches!(
         error.as_local(),
         Some(Error {
-            class: Class::Unavailable,
             reason: Reason::Teamd(
                 TeamdReason::TeamdNotRunning(..)
                     | TeamdReason::TeamdUnreachable { .. }
                     | TeamdReason::TeamdServesOtherHome { .. }
             ),
+            ..
         })
     )
 }
@@ -336,6 +330,7 @@ fn written(path: &Path, error: &std::io::Error) -> Error {
 #[cfg(test)]
 mod tests {
     use team_api::wire::{LeaseAnchor, LeaseState};
+    use team_model::error::Class;
 
     use super::*;
 

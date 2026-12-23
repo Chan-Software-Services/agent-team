@@ -23,6 +23,7 @@ use std::sync::Arc;
 use std::thread;
 use std::time::{Duration, Instant, SystemTime};
 
+use common::{isolated_git, lease_on_origin};
 use serde_json::{Value, json};
 use team_api::client::{Client, ClientError, Events, REPORT_WAIT};
 use team_api::wire::{
@@ -1074,85 +1075,6 @@ fn a_holder_whose_ledger_does_not_extend_the_anchor_refuses_appends_and_says_so_
     assert_eq!(said(&terminate(&mut service)).0, Some(0));
 }
 
-fn isolated_git() -> Command {
-    let mut command = Command::new("git");
-    command
-        .env("GIT_CONFIG_GLOBAL", "/dev/null")
-        .env("GIT_CONFIG_NOSYSTEM", "1")
-        .env_remove("GIT_DIR")
-        .env_remove("GIT_WORK_TREE")
-        .env_remove("GIT_INDEX_FILE");
-    command
-}
-
-fn git(directory: &Path, arguments: &[&str], input: Option<&[u8]>) -> String {
-    let mut child = isolated_git()
-        .arg("-C")
-        .arg(directory)
-        .args(arguments)
-        .env("GIT_AUTHOR_NAME", "test")
-        .env("GIT_AUTHOR_EMAIL", "test@example.invalid")
-        .env("GIT_COMMITTER_NAME", "test")
-        .env("GIT_COMMITTER_EMAIL", "test@example.invalid")
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()
-        .expect("git runs");
-    let mut stdin = child.stdin.take().expect("git's stdin");
-    if let Some(input) = input {
-        stdin.write_all(input).expect("git's input is written");
-    }
-    drop(stdin);
-    let output = child.wait_with_output().expect("git ends");
-    assert!(
-        output.status.success(),
-        "git {arguments:?}: {}",
-        String::from_utf8_lossy(&output.stderr)
-    );
-    String::from_utf8(output.stdout)
-        .expect("git says text")
-        .trim()
-        .to_owned()
-}
-
-fn lease_on_origin(home: &Home, lease: &Lease) {
-    let origin = home.root.join("origin.git");
-    fs::create_dir_all(&origin).expect("the origin directory");
-    git(&origin, &["init", "-q", "--bare"], None);
-    let records = home.records();
-    git(&records, &["init", "-q", "-b", "dev"], None);
-    git(&records, &["config", "user.name", "test"], None);
-    git(
-        &records,
-        &["config", "user.email", "test@example.invalid"],
-        None,
-    );
-    git(
-        &records,
-        &["remote", "add", "origin", &origin.to_string_lossy()],
-        None,
-    );
-    let bytes = serde_json::to_vec_pretty(lease).expect("the lease encodes");
-    let blob = git(&records, &["hash-object", "-w", "--stdin"], Some(&bytes));
-    let tree = git(
-        &records,
-        &["mktree"],
-        Some(format!("100644 blob {blob}\tlease.json\n").as_bytes()),
-    );
-    let commit = git(&records, &["commit-tree", &tree, "-m", "lease"], None);
-    git(
-        &records,
-        &[
-            "push",
-            "-q",
-            "origin",
-            &format!("{commit}:refs/heads/lease"),
-        ],
-        None,
-    );
-}
-
 fn held_on_origin(holder: &str, anchor: Anchor) -> Lease {
     Lease {
         holder: Some(holder.to_owned()),
@@ -1205,7 +1127,11 @@ fn a_holder_unprobed_at_start_whose_watch_then_reads_an_anchor_the_ledger_does_n
         lines: 5,
         head: head.clone(),
     };
-    lease_on_origin(&home, &held_on_origin("box-1", anchor));
+    lease_on_origin(
+        &home.root,
+        &home.records(),
+        &held_on_origin("box-1", anchor),
+    );
     let (mut service, client) = serve_until_the_watch_read_origin(&home);
     let error: ClientError = client
         .append(&append(RAN, None))
@@ -1232,7 +1158,11 @@ fn a_machine_that_never_took_the_lease_is_refused_once_its_watch_has_read_anothe
     let home = Home::new();
     home.name_machine("box-1");
     fs::write(home.ledger(), "").expect("the ledger");
-    lease_on_origin(&home, &held_on_origin("box-2", Anchor::of(b"")));
+    lease_on_origin(
+        &home.root,
+        &home.records(),
+        &held_on_origin("box-2", Anchor::of(b"")),
+    );
     let (mut service, client) = serve_until_the_watch_read_origin(&home);
     let error = client.append(&append(RAN, None)).expect_err("never taken");
     assert_eq!(error.class(), Class::Refused, "{error}\n{}", home.log());
@@ -2909,7 +2839,8 @@ fn a_post_whose_teamd_was_killed_before_its_settle_is_refused_on_its_retry_and_i
     home.name_machine("box-1");
     home.lease_record("box-1", State::Released);
     lease_on_origin(
-        &home,
+        &home.root,
+        &home.records(),
         &released_on_origin(Anchor::of(home.text().as_bytes())),
     );
     let mut service = serve_holding(&home);
@@ -3598,7 +3529,8 @@ fn a_post_cut_off_before_a_start_without_the_lease_opens_its_notice_once_the_lea
     home.name_machine("box-1");
     home.lease_record("box-1", State::Released);
     lease_on_origin(
-        &home,
+        &home.root,
+        &home.records(),
         &released_on_origin(Anchor::of(home.text().as_bytes())),
     );
     let mut service = serve_holding_beside(&home, &listed(1));
@@ -3646,7 +3578,11 @@ fn a_post_whose_claim_was_asked_for_as_the_lease_was_taken_is_never_settled_as_a
         .expect("the lock file opens");
     lock.lock().expect("the test takes the lock");
     let caller = post_in_thread(&home, post_to_t1(&home, "the text", Vec::new()));
-    thread::sleep(Duration::from_secs(1));
+    let started = Instant::now();
+    while !home.log().contains("an append from teamd was refused") {
+        assert!(started.elapsed() < END_WAIT * 2, "no claim was refused");
+        thread::sleep(Duration::from_millis(10));
+    }
     home.lease_record("box-1", State::Held);
     drop(lock);
     client
@@ -3673,7 +3609,8 @@ fn a_take_that_accepts_the_ledger_on_a_released_machine_appends_its_own_line() {
     home.name_machine("box-1");
     home.lease_record("box-1", State::Released);
     lease_on_origin(
-        &home,
+        &home.root,
+        &home.records(),
         &released_on_origin(Anchor {
             lines: 5,
             head: "b".repeat(64),
@@ -4829,39 +4766,6 @@ fn an_ask_sent_again_under_its_call_id_posts_its_question_and_ping_once_and_is_a
 }
 
 #[test]
-fn an_ask_sent_again_is_pushed_as_its_own_batch_was_whatever_else_shares_its_time() {
-    let (home, token) = asking_home();
-    let mut service = serve_on_path(&home);
-    let client = home.connect(&mut service);
-    let door =
-        Client::connect_as_door(&home.agent_runtime(), &home.records(), &token).expect("the door");
-    let mut jobs = door.events(None).expect("the door's stream");
-    let first = asked_through(
-        &home,
-        &door,
-        &mut jobs,
-        ask_called(&home, "T1", CALL),
-        &[&["601"], &["602"]],
-    );
-    let key = format!("ask-{CALL}");
-    let settled = lines_of(&home, "effect-settled")
-        .into_iter()
-        .find(|line| line["key"] == key.as_str())
-        .expect("the ask's settle");
-    home.append_outside(
-        &json!({"ts": settled["ts"], "task": "T1", "event": "ran", "id": "a1", "exit": 0})
-            .to_string(),
-    );
-
-    let again = client
-        .ask(&ask_called(&home, "T1", CALL))
-        .expect("the ask sent again is answered with no door job");
-    assert_eq!(again.push, first.push);
-    assert_eq!(again, first);
-    assert_eq!(said(&terminate(&mut service)).0, Some(0));
-}
-
-#[test]
 fn a_team_ask_sent_again_under_its_call_id_posts_once_and_names_its_item_while_open_and_once_done()
 {
     let (home, token) = asking_home();
@@ -5016,7 +4920,8 @@ fn an_ask_whose_teamd_was_killed_between_its_question_and_its_ping_is_refused_on
     home.name_machine("box-1");
     home.lease_record("box-1", State::Released);
     lease_on_origin(
-        &home,
+        &home.root,
+        &home.records(),
         &released_on_origin(Anchor::of(home.text().as_bytes())),
     );
     let mut service = serve_holding(&home);

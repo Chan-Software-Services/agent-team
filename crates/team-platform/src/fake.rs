@@ -180,6 +180,7 @@ struct Tables {
     file_state_fails: bool,
     service_notify_fails: bool,
     failing_read: Option<PathBuf>,
+    failing_append: Option<PathBuf>,
     keep_running_on_stop: bool,
     drain_stops: bool,
     draining: BTreeMap<String, bool>,
@@ -304,6 +305,10 @@ impl FakePlatform {
         self.tables().failing_read = Some(path.to_path_buf());
     }
 
+    pub fn fail_next_append(&self, path: &Path) {
+        self.tables().failing_append = Some(path.to_path_buf());
+    }
+
     pub fn keep_running_on_stop(&self) {
         self.tables().keep_running_on_stop = true;
     }
@@ -372,6 +377,18 @@ impl FakePlatform {
 
     fn tables(&self) -> std::sync::MutexGuard<'_, Tables> {
         self.tables.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    fn refused_append(&self, path: &Path) -> Result<(), Error> {
+        let failing = self
+            .tables()
+            .failing_append
+            .take_if(|failing| failing.as_path() == path);
+        if failing.is_some() {
+            let error = io::Error::other("the fake platform fails this append");
+            return Err(unavailable(FileAction::Append, path, &error));
+        }
+        Ok(())
     }
 
     fn with_service<T>(
@@ -474,6 +491,7 @@ impl Platform for FakePlatform {
             bytes: bytes.to_vec(),
         });
         self.inside(path)?;
+        self.refused_append(path)?;
         let line = files::line(path, bytes)?;
         files::open_append(path)?
             .write_all(&line)
@@ -486,6 +504,7 @@ impl Platform for FakePlatform {
             lines: lines.iter().map(|line| line.to_vec()).collect(),
         });
         self.inside(path)?;
+        self.refused_append(path)?;
         let joined = files::lines(path, lines)?;
         if joined.is_empty() {
             return Ok(());

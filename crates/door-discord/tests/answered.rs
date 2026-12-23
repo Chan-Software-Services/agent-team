@@ -2,7 +2,7 @@
 #![cfg(unix)]
 
 use std::fs;
-use std::io::{BufRead, BufReader, Read, Write};
+use std::io::{self, BufRead, BufReader, Read, Write};
 use std::os::unix::net::UnixListener;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -117,6 +117,20 @@ fn door_in(root: &Path) -> Door {
     )
 }
 
+#[derive(Clone, Default)]
+struct Log(Arc<Mutex<Vec<u8>>>);
+
+impl Write for Log {
+    fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
+        self.0.lock().expect("the log").extend_from_slice(bytes);
+        Ok(bytes.len())
+    }
+
+    fn flush(&mut self) -> io::Result<()> {
+        Ok(())
+    }
+}
+
 #[test]
 fn an_answered_error_of_any_class_and_id_on_the_stream_is_tried_again_until_the_idle_exit() {
     let doors: Vec<_> = Class::ALL
@@ -131,8 +145,24 @@ fn an_answered_error_of_any_class_and_id_on_the_stream_is_tried_again_until_the_
                 );
                 let door = door_in(teamd._root.path());
 
-                serve::serve(&door, &teamd.stream, Some(IDLE));
+                let log = Log::default();
+                let writer = log.clone();
+                let subscriber = tracing_subscriber::fmt()
+                    .with_ansi(false)
+                    .with_writer(move || writer.clone())
+                    .finish();
 
+                tracing::subscriber::with_default(subscriber, || {
+                    serve::serve(&door, &teamd.stream, Some(IDLE))
+                });
+
+                let logged = String::from_utf8_lossy(&log.0.lock().expect("the log")).into_owned();
+                assert!(
+                    logged.lines().any(|line| line
+                        .split_once("cannot connect to teamd's stream: ")
+                        .is_some_and(|(_, reason)| reason == "a newer teamd's words")),
+                    "{class:?}: {logged}"
+                );
                 assert!(
                     teamd.streams.load(Ordering::SeqCst) >= 2,
                     "{class:?}: {:?}",

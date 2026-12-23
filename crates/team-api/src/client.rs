@@ -88,6 +88,16 @@ impl From<Error> for ClientError {
     }
 }
 
+impl From<ErrorBody> for ClientError {
+    fn from(body: ErrorBody) -> Self {
+        ClientError::Answered {
+            class: body.class.into(),
+            reason: body.reason,
+            message: body.message,
+        }
+    }
+}
+
 impl std::fmt::Display for ClientError {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
@@ -104,6 +114,15 @@ pub const REPORT_WAIT: Duration = Duration::from_secs(150);
 const DOOR_JOB: u64 = 30 + 5;
 const POST_JOB: u64 = 30 + 120 + 5;
 const POST_WAIT: Duration = Duration::from_secs(30 + 30 + POST_JOB + 30);
+const LEASE_READ: u64 = 120 + 60 + 60;
+const RELEASE_LINE_WAIT: Duration = Duration::from_secs(30 + 30 + LEASE_READ + DOOR_JOB + 30);
+const fn post_wait(release: bool) -> Duration {
+    if release {
+        RELEASE_LINE_WAIT
+    } else {
+        POST_WAIT
+    }
+}
 pub const OPENINGS_WAIT: Duration = Duration::from_secs(20);
 const CONVERSATION_WAIT: Duration = Duration::from_secs(30 + 30 + DOOR_JOB + 30);
 const OPENING_WAIT: Duration =
@@ -197,13 +216,11 @@ impl Client {
             ))
             .map_err(|failure| failure.into_error(&socket, home))?;
         if hello.team_home != canonical {
-            return Err(ClientError::from(Error::from(
-                TeamdReason::TeamdServesOtherHome {
-                    socket,
-                    serves: hello.team_home,
-                    home: canonical,
-                },
-            )));
+            return Err(ClientError::local(TeamdReason::TeamdServesOtherHome {
+                socket,
+                serves: hello.team_home,
+                home: canonical,
+            }));
         }
         Ok(Client {
             runtime,
@@ -293,7 +310,8 @@ impl Client {
     }
 
     pub fn post(&self, request: &PostRequest) -> Result<PostAnswer, ClientError> {
-        self.call(&Target::Post, Some(body(request, &self.socket)?), POST_WAIT)
+        let wait = post_wait(request.release);
+        self.call(&Target::Post, Some(body(request, &self.socket)?), wait)
     }
 
     pub fn list_inbox(&self) -> Result<InboxAnswer, ClientError> {
@@ -805,52 +823,40 @@ enum Failure {
     NotRunning,
     Unreachable(String),
     Unreadable(String),
-    Answered {
-        class: Class,
-        reason: String,
-        message: String,
-    },
+    Answered(ErrorBody),
 }
 
 impl Failure {
     fn into_error(self, socket: &Path, home: &Path) -> ClientError {
         match self {
-            Failure::NotRunning => ClientError::from(Error::from(TeamdReason::TeamdNotRunning(
-                home.to_path_buf(),
-            ))),
+            Failure::NotRunning => {
+                ClientError::local(TeamdReason::TeamdNotRunning(home.to_path_buf()))
+            }
             Failure::Unreachable(cause) => unreachable(socket, &cause),
             Failure::Unreadable(problem) => {
-                ClientError::from(Error::from(TeamdReason::TeamdAnswerUnreadable {
+                ClientError::local(TeamdReason::TeamdAnswerUnreadable {
                     socket: socket.to_path_buf(),
                     problem,
-                }))
+                })
             }
-            Failure::Answered {
-                class,
-                reason,
-                message,
-            } => ClientError::Answered {
-                class,
-                reason,
-                message,
-            },
+            Failure::Answered(body) => ClientError::from(body),
         }
     }
 }
 
 fn unreachable(socket: &Path, cause: &str) -> ClientError {
-    ClientError::from(Error::from(TeamdReason::TeamdUnreachable {
+    ClientError::local(TeamdReason::TeamdUnreachable {
         socket: socket.to_path_buf(),
         cause: cause.to_owned(),
-    }))
+    })
 }
 
 fn body(request: &impl Serialize, socket: &Path) -> Result<Vec<u8>, ClientError> {
     serde_json::to_vec(request).map_err(|cause| {
-        ClientError::from(Error::from(TeamdReason::RequestNotSerialized {
+        ClientError::local(TeamdReason::RequestNotSerialized {
             socket: socket.to_path_buf(),
             cause: cause.to_string(),
-        }))
+        })
     })
 }
 
@@ -967,18 +973,7 @@ fn read<T: DeserializeOwned>((status, bytes): (StatusCode, Bytes)) -> Result<T, 
 
 fn refusal(status: StatusCode, bytes: &Bytes) -> Failure {
     match serde_json::from_slice::<ErrorEnvelope>(bytes) {
-        Ok(ErrorEnvelope {
-            error:
-                ErrorBody {
-                    class,
-                    reason,
-                    message,
-                },
-        }) => Failure::Answered {
-            class: class.into(),
-            reason,
-            message,
-        },
+        Ok(ErrorEnvelope { error }) => Failure::Answered(error),
         Err(cause) => Failure::Unreadable(format!(
             "HTTP {} without an error envelope ({cause})",
             status.as_u16()
@@ -990,7 +985,9 @@ fn refusal(status: StatusCode, bytes: &Bytes) -> Failure {
 mod tests {
     use std::time::Duration;
 
-    use super::{ASK_WAIT, CONVERSATION_WAIT, OPENING_WAIT, POST_WAIT, WORD_WAIT, seconds};
+    use super::{
+        ASK_WAIT, CONVERSATION_WAIT, OPENING_WAIT, POST_WAIT, WORD_WAIT, post_wait, seconds,
+    };
 
     #[test]
     fn a_wait_is_named_in_whole_seconds_or_to_the_millisecond() {
@@ -1006,5 +1003,11 @@ mod tests {
         assert_eq!(CONVERSATION_WAIT.as_secs(), 125);
         assert_eq!(OPENING_WAIT.as_secs(), 145);
         assert_eq!(WORD_WAIT.as_secs(), 125);
+    }
+
+    #[test]
+    fn a_release_line_waits_for_teamds_lease_reading_too() {
+        assert_eq!(post_wait(false), POST_WAIT);
+        assert_eq!(post_wait(true).as_secs(), 365);
     }
 }
