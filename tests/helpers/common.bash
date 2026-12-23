@@ -1112,6 +1112,12 @@ daniel_said() {
     '{id: $id, channel_id: $c, content: $text, author: {id: $a, username: "daniel"}}' >"$DISCORD_STUB_DIR/message-$channel-$1.json"
 }
 
+# What a session may hold in place of the id of Daniel's message: each is refused as the message of
+# a merge word, a plan approval and a script's yes.
+# shellcheck disable=SC2034 # read by the tests
+NOT_MESSAGES=(typed terminal 3f0c2a51-7b1e-4d0a-9c58-2f6f0e1d7a90 coordinator
+  uds:/run/user/1000/cc-socks/1.sock task-notification hook H508)
+
 # message_reads: the stub Discord's (discord_stub) reads of a message by id, through the door for
 # team word read, one "<channel> <message>" per line, in order.
 message_reads() {

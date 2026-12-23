@@ -3438,7 +3438,7 @@ def digest_waiting($unblocks):
       elif $unblocks then sub(" - unblocks 0$"; "")
       else sub(" - unblocks [0-9]+( \\([^()]*\\))?$"; "") end)
   | . + if any(.[]; item) then
-      ["-# Answer by number in #coordinator, or in the linked thread; the four words count only there."]
+      ["-# Answer by number in #coordinator, or in the linked thread; the four words count there, not here."]
     else [] end;
 
 # inbox_items' answer with $tickets' ready count for each item's task ({"T<n>": n}, 0 when it has

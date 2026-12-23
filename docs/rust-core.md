@@ -240,7 +240,9 @@ The authority policy is a guarded path in each of its forms, the authority table
 Each goes on `bin/lib/guarded`'s short list in the PR that creates it, the tables' file with step 2's authority types and the registry's authority file at step 5a.
 The tables of `team-model` that list the engine's checks (step 5e) and the guard's checks are guarded paths too, since a removed row would change which check runs, and each goes on `bin/lib/guarded` in the PR that creates it, so a later edit of a table needs the per-head word as well.
 
-The words that grant count only from a door, never from a turn typed into a session, and nothing a session says counts as one (H1 d7).
+The words that grant count only from a door, never from a turn typed into a session, but for "hand off", and nothing a session says counts as one (H1 d7).
+A merge word, a plan approval or a script's yes that Daniel types in the coordinator's own session is a request: the coordinator says in a door what it is about to do, and Daniel's reply there is the word, since no harness proves to a program who typed a turn (T1010 Q1).
+"Hand off" typed there counts by the coordinator's own reading of the turn: no program checks it from a door either, and it stops every worker here and releases the lease, which another machine takes on Daniel's own command.
 The command line carries none either, until confinement separates a session from Daniel's shell, since any process of Daniel's user can run it.
 
 An `Attestation` carries its target and a validity rule, and no HMAC (H259 r2).
@@ -1839,5 +1841,6 @@ An id is a hand-off or a task of the team home, with the answer's own label wher
 | T955 Q2 | The word that merges a head runs that head's own listed pre-merge checks, through `team-merge` | - | [Authority](#authority) |
 | T955 Q3 | A pre-merge check runs with the owner's environment only under Daniel's per-head word, and with a cleaned one with a fresh home under the default word | - | [Authority](#authority) |
 | T938 Q3 | Under a per-head word too, a pre-merge check runs with the cleaned environment on a head that adds more than clean merges of the base to the one the word names, a carried word's among them | - | [Authority](#authority) |
+| T1010 Q1 | A merge word, a plan approval or a script's yes typed in the coordinator's session is a request that Daniel confirms in a door; "hand off" typed there counts by itself | H1 d7's "never from a turn typed into a session", for "hand off" | [Authority](#authority) |
 
 <!-- /data: decisions -->

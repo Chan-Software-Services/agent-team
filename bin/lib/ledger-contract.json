@@ -726,7 +726,7 @@
     },
     "held": {
       "writer": "team-log",
-      "about": "Daniel's hold on the task; cause: daniel-hold; message: a door's reference to Daniel's message saying so, which team-log requires of every new line; since: when the park began, when it is logged after the fact",
+      "about": "Daniel's hold on the task; cause: daniel-hold; message: a door's reference to Daniel's message saying so, or, for what they typed in the coordinator's session, to the coordinator's post of it, or to the thread when that post failed, which team-log requires of every new line; since: when the park began, when it is logged after the fact",
       "required": {
         "reason": "string"
       },

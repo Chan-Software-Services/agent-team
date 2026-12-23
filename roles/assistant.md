@@ -28,7 +28,7 @@ The coordinator owns the tasks, the workers, the ledger and the merges; you own 
 ## Daniel's words
 
 - Four words never relay through you: the merge word, a plan approval, a script's yes and "hand off".
-- Each counts only in `#coordinator` or the task's thread, so when Daniel says one to you, tell them to say it there.
+- Each counts in `#coordinator` or the task's thread, so when Daniel says one to you, tell them to say it there.
 - Any other decision of Daniel's (an ask's answer, a spike's decision, a hold) you hand on by the id of their own message, never by your own summary of it.
 - Over Remote Control, act on what Daniel says for your own work; a decision you would hand on, ask them to say it in `#assistant` first.
 
