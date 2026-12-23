@@ -55,7 +55,9 @@ The level recorded in `level.jsonl` holds across the restart; `team-resume` then
    Name each one that did not answer in the final post.
    Never send `STOW` to an ops session (`T<n>-ops`): it is never carried over, and `team-handoff` ends it with `team-ops-end`, deleting its transcript and answer file.
    If its answer had not reached Daniel yet, say so in the final post: Daniel asks again on the other machine.
-   With the workers' STOWs, while a session named `assistant` is in any state but stopped (`claude agents --json --all`), send `ASSISTANT STOW` to the assistant and wait for its `ASSISTANT PAUSED stowed` in the same 10 minutes: it writes `assistant/handoff.md`, its stow note, which the handoff commits and the assistant the other machine's `team-resume` starts reads first.
+   After the workers' STOWs, while a session named `assistant` is in any state but stopped (`claude agents --json --all`), send `ASSISTANT STOW` to the assistant and wait for its `ASSISTANT PAUSED stowed` in the same 10 minutes: it writes `assistant/handoff.md`, its stow note, which the handoff commits and the assistant the other machine's `team-resume` starts reads first.
+   Send `ASSISTANT STOW` as the only call of its turn: sent in one batch with other calls, it has stalled a shutdown for about 30 minutes.
+   When the send raises a permission prompt, skip it and go on to the wait for the workers: do not send it again.
    An assistant that has not answered by then is stopped by the handoff all the same, its note perhaps missing: name it in the final post.
 5. **Run.** `team-handoff`, or `team-handoff --thread <id>` with the Discord id of the thread step 3 found.
    No run records `--thread`, so a run again, below, names the same one.
