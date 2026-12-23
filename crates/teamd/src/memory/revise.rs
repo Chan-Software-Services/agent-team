@@ -137,6 +137,12 @@ async fn finding(
     Err(error)
 }
 
+#[derive(Default)]
+struct Candidates {
+    candidates: BTreeMap<String, Candidate>,
+    fileable: BTreeMap<ProposalId, Approvable>,
+}
+
 impl Revision {
     fn candidates(
         &self,
@@ -144,15 +150,8 @@ impl Revision {
         home: &Path,
         replay: &Replay,
         project: &str,
-    ) -> Result<
-        (
-            BTreeMap<String, Candidate>,
-            BTreeMap<ProposalId, Approvable>,
-        ),
-        Error,
-    > {
-        let mut candidates = BTreeMap::new();
-        let mut fileable = BTreeMap::new();
+    ) -> Result<Candidates, Error> {
+        let mut read = Candidates::default();
         let mut index = None;
         for row in self.changes.rules() {
             let id = &row.proposal;
@@ -175,14 +174,14 @@ impl Revision {
             if row.verb == RuleVerb::File && candidate.waits() && candidate.project == project {
                 match self.fits(platform, home, replay, row, &mut index) {
                     Ok(found) => {
-                        fileable.insert(id.clone(), found);
+                        read.fileable.insert(id.clone(), found);
                     }
                     Err(why) => candidate.barred = Some(why.to_string()),
                 }
             }
-            candidates.insert(id.to_string(), candidate);
+            read.candidates.insert(id.to_string(), candidate);
         }
-        Ok((candidates, fileable))
+        Ok(read)
     }
 
     fn fits(
@@ -246,7 +245,10 @@ impl Revision {
             .map(|name| read_directory(platform, home, name))
             .collect::<Result<Vec<_>, _>>()?;
         let events = task_events(platform, &ledger_path(home), task.as_str())?;
-        let (candidates, fileable) = self.candidates(platform, home, replay, project)?;
+        let Candidates {
+            candidates,
+            fileable,
+        } = self.candidates(platform, home, replay, project)?;
         let plan = self
             .changes
             .plan(&Against {
