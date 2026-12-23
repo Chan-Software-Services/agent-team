@@ -187,7 +187,7 @@ memory_now() {
 # says: take_reading <dir> <build>
 take_reading() {
   local dir=$1 build=$2 readings=$1/readings.jsonl snapshot=$1/procs.tsv
-  local os memory total available cpus age=null snapshot_read=/dev/null stacks=null line fresh slots provider primary held_count
+  local os total available cpus age=null snapshot_read=/dev/null stacks=null line fresh slots provider primary held_count
   local caller_action
   caller_action=$(team_exit_action)
   local -a paths=() resolved=() registered=()
@@ -242,8 +242,7 @@ fi'
     Darwin) os=macos ;;
     *) die "no reading of the machine's load on $(uname -s)" ;;
   esac
-  memory=$(memory_now) || exit 1
-  read -r total available <<<"$memory"
+  read -r total available < <(memory_now) || exit 1
   cpus=${TEAM_READING_CPUS:-$(nproc)}
 
   if [[ -n ${TEAM_READING_PROCS:-} ]]; then

@@ -1467,7 +1467,7 @@ admit() {
 # answered from that alone, so waiters asking every few seconds cost no pass each. The pass itself
 # is capacity_pass's (bin/lib/capacity.jq); this writes what it decided.
 admit_entry() {
-  local read=false memory avail result says id bytes
+  local read=false avail result says id bytes
   read_settings
   lock_for_admission
   read_runs || die "could not read the run table"
@@ -1482,8 +1482,7 @@ admit_entry() {
         end' "$work/runs.json" || die "could not read the run table"; } >"$work/answer"
   if [[ ! -s $work/answer ]]; then
     need_level_and_admitted
-    memory=$(memory_now) || exit 1
-    read -r _ avail <<<"$memory"
+    read -r _ avail < <(memory_now) || exit 1
     [[ $stacks_seen != true ]] || read=true
     status_program "$read" '
       capacity_pass({status: $status, costs: $costs.costs, runs: $runs[0], id: $id, avail: $avail, now: now})' \

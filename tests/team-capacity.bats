@@ -1449,8 +1449,9 @@ sleeper_in() {
 
 # Start team-capacity sample in the background with its memory a FIFO no one writes, and return
 # once its stack listing has ended and been reaped (no timeout child left) and its read of the
-# memory waits on the FIFO (an awk child), setting reading to the sample's pid and reader to that
-# awk's, both noted for teardown. The FIFO is $BATS_TEST_TMPDIR/meminfo.fifo.
+# memory waits on the FIFO (an awk under the subshell memory_now runs in), setting reading to the
+# sample's pid, reader to that awk's and memory_shell to the subshell's, each noted for teardown.
+# The FIFO is $BATS_TEST_TMPDIR/meminfo.fifo.
 reading_waits_on_memory() {
   local tries=0
   mkfifo "$BATS_TEST_TMPDIR/meminfo.fifo"
@@ -1459,14 +1460,23 @@ reading_waits_on_memory() {
   "$REPO_ROOT/bin/team-capacity" sample >"$BATS_TEST_TMPDIR/sample.out" 2>&1 3>&- &
   reading=$!
   echo "$reading" >>"$BATS_TEST_TMPDIR/sleepers"
-  until reader=$(reading_child 'g?awk') && ! reading_child timeout >/dev/null; do
+  until read -r reader memory_shell < <(memory_reader) && ! reading_child timeout >/dev/null; do
     if ((++tries > 300)); then
       echo "the reading never waited on its memory with its stack listing ended" >&2
       return 1
     fi
     sleep 0.1
   done
-  echo "$reader" >>"$BATS_TEST_TMPDIR/sleepers"
+  printf '%s\n' "$reader" "$memory_shell" >>"$BATS_TEST_TMPDIR/sleepers"
+}
+
+# The pid and the parent's pid of the awk this test started that reads the FIFO, nothing with none.
+memory_reader() {
+  local pids
+  pids=$(own_pids | paste -sd, -)
+  [[ -n $pids ]] || return 0
+  ps -ww -o pid=,ppid=,args= -p "$pids" |
+    awk -v fifo="$BATS_TEST_TMPDIR/meminfo.fifo" '$3 ~ /(^|\/)g?awk$/ && index($0, fifo) { print $1, $2 }'
 }
 
 # The pid of the reading's child that runs <name>, an extended regular expression matched against
@@ -1487,15 +1497,18 @@ tmp_dirs_left() {
 
 @test "a reading ended by TERM, or by die, after its stack listing has ended leaves no work directory under its TMPDIR" {
   sample_machine
-  local reading reader code=0 writer
+  local reading reader memory_shell code=0 writer
   reading_waits_on_memory
   kill -TERM "$reading"
+  # The TERM ends the reading while its memory is still being read.
+  gone_or_zombie "$reading"
   wait "$reading" || code=$?
   assert_equal "$code" 143
   assert_equal "$(tmp_dirs_left)" ""
   # The memory's reader is left waiting, as its run ended; an open and close of the FIFO ends it.
   exec {writer}>"$BATS_TEST_TMPDIR/meminfo.fifo"
   exec {writer}>&-
+  gone_or_zombie "$memory_shell"
   rm "$BATS_TEST_TMPDIR/meminfo.fifo"
 
   # A memory with no MemTotal fails the reading with die, its stack listing ended.
