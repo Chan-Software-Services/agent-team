@@ -153,7 +153,7 @@ no_github() {
 
 # looks <list>...: the session list claude agents --json gives at each look of --wait, the last one
 # kept from then on; the list "fail" is the command failing. The stub sleep moves on to the next
-# look and, after 40 looks (20 minutes; LOOK_LIMIT sets another number), stops the watch with exit
+# look and, after 20 looks (20 minutes; LOOK_LIMIT sets another number), stops the watch with exit
 # 99, so a watch that never ends shows as that exit. The uname stub keeps the stub sleep ahead of
 # Homebrew's GNU sleep on macOS. A script $BATS_TEST_TMPDIR/at-look.<n> runs just before look <n>.
 looks() {
@@ -177,17 +177,18 @@ EOF
   stub_reply uname Linux
   stub_script sleep <<EOF
 n=\$(cat "$BATS_TEST_TMPDIR/look")
-((n < ${LOOK_LIMIT:-40})) || exit 99
+((n < ${LOOK_LIMIT:-20})) || exit 99
 echo \$((n + 1)) >"$BATS_TEST_TMPDIR/look"
 if [[ -f "$BATS_TEST_TMPDIR/at-look.\$((n + 1))" ]]; then source "$BATS_TEST_TMPDIR/at-look.\$((n + 1))"; fi
 EOF
 }
 
-# The number of waits --wait took, after checking each was 30 s.
+# The number of waits --wait took, after checking each was 60 s: no number when one was not, so the
+# caller's comparison fails, which a failed check inside its $(...) alone would not.
 waits() {
   local calls
   calls=$(stub_calls sleep)
-  [[ -z $calls ]] || assert_equal "$(sort -u <<<"$calls")" '["30"]'
+  [[ -z $calls ]] || assert_equal "$(sort -u <<<"$calls")" '["60"]' || return
   grep -c . <<<"$calls" || true
 }
 
@@ -651,14 +652,14 @@ T5 no-worker: no live session among its 1 launch (latest T5-builder 33333333); n
   launch T8 builder 4f2a9c1e
   transcript 4f2a9c1e 1
   looks "[$(session 4f2a9c1e T8-builder busy working)]"
-  # Written a minute before the first look, it has been quiet for 55 minutes at the second (0:30).
+  # Written a minute before the first look, it has been quiet for 55 minutes at the second (1:00).
   echo "touch -d @\$((\$(date +%s) - 55 * 60)) '$HOME/.claude/projects/-w-1/4f2a9c1e-1111-4222-8333-444455556666.jsonl'" \
     >"$BATS_TEST_TMPDIR/at-look.1"
   run_bin -0 --separate-stderr team-sweep --wait
   assert_equal "$stderr" ""
   assert_contains "$output" "T8 stalled: T8-builder 4f2a9c1e has written nothing for 55m with no tool call running; next:"
-  # Seen at the second look (0:30), it has stood three minutes at the eighth (3:30).
-  assert_equal "$(waits)" 7
+  # Seen at the second look (1:00), it has stood three minutes at the fifth (4:00).
+  assert_equal "$(waits)" 4
 }
 
 @test "stalled: a transcript quieter than the limit is never opened, so a malformed one changes nothing" {
@@ -949,8 +950,8 @@ EOF
   run_bin -0 --separate-stderr team-sweep --wait
   assert_equal "$stderr" ""
   assert_contains "$output" "activity: session 4f2a9c1e has no startedAt"
-  # Seen at the second look (0:30), it has stood three minutes at the eighth (3:30).
-  assert_equal "$(waits)" 7
+  # Seen at the second look (1:00), it has stood three minutes at the fifth (4:00).
+  assert_equal "$(waits)" 4
 }
 
 @test "findings come in task number order" {
@@ -2123,27 +2124,27 @@ passed_at() {
   assert_equal "$stderr" ""
   assert_equal "$output" "T3 no-worker: no live session among its 1 launch (latest T3-builder 4f2a9c1e); next: read claude logs 4f2a9c1e for how it ended, then launch the next worker with team-worker or log what is known with team-log
 T42 stray: T42-reviewer 88888888 is live but T42 is not in the ledger; next: read claude logs 88888888 for anything left to log, then stop it with claude stop 88888888"
-  # Seen at the second look (0:30), it has stood three minutes at the eighth (3:30).
-  assert_equal "$(waits)" 7
-  assert_equal "$(stub_calls claude | grep -c .)" 8
+  # Seen at the second look (1:00), it has stood three minutes at the fifth (4:00).
+  assert_equal "$(waits)" 4
+  assert_equal "$(stub_calls claude | grep -c .)" 5
   no_github
 }
 
 @test "--wait never ends before its baseline's time on a finding there at its first look, and one that clears and comes back is new" {
   opened T3
   launch T3 builder 4f2a9c1e
-  # The baseline's seam makes it 10 minutes: the watch is stopped at 9:30, its 20th wait.
-  LOOK_LIMIT=19 looks '[]'
+  # The baseline's seam makes it 10 minutes: the watch is stopped at 9:00, its 10th wait.
+  LOOK_LIMIT=9 looks '[]'
   TEAM_SWEEP_BASELINE_SECONDS=600 run_bin -99 team-sweep --wait
   assert_equal "$output" ""
-  assert_equal "$(waits)" 20
+  assert_equal "$(waits)" 10
 
-  # Gone at the third look, back at the fourth (1:30): it ends three minutes later.
+  # Gone at the third look, back at the fourth (3:00): it ends three minutes later.
   : >"$STUB_CALLS/sleep.log"
   looks '[]' '[]' "[$(session 4f2a9c1e T3-builder busy working)]" '[]'
   run_bin -0 team-sweep --wait
   assert_contains "$output" "T3 no-worker: no live session among its 1 launch"
-  assert_equal "$(waits)" 9
+  assert_equal "$(waits)" 6
 }
 
 @test "--wait ends on a finding there at its first look once it has stood for its baseline's time" {
@@ -2152,24 +2153,24 @@ T42 stray: T42-reviewer 88888888 is live but T42 is not in the ledger; next: rea
   opened T4
   launch T4 builder 5a5a5a5a
   # T3 has no worker from the first look on, as one the coordinator just acted on; T4's goes at
-  # 0:30, a new finding, which clears again before it has stood three minutes. The baseline's
+  # 1:00, a new finding, which clears again before it has stood three minutes. The baseline's
   # seam makes it 10 minutes.
   local t4
   t4=$(session 5a5a5a5a T4-builder busy working)
   looks "[$t4]" '[]' '[]' "[$t4]"
   TEAM_SWEEP_BASELINE_SECONDS=600 run_bin -0 team-sweep --wait
   assert_equal "$output" "T3 no-worker: no live session among its 1 launch (latest T3-builder 4f2a9c1e); next: read claude logs 4f2a9c1e for how it ended, then launch the next worker with team-worker or log what is known with team-log"
-  assert_equal "$(waits)" 20
+  assert_equal "$(waits)" 10
 
-  # Cleared at 5:00 and back at 5:30, it is new from then: three minutes later, it ends.
+  # Cleared at 5:00 and back at 6:00, it is new from then: three minutes later, it ends.
   : >"$STUB_CALLS/sleep.log"
   local -a lists=()
-  for _ in $(seq 10); do lists+=("[$t4]"); done
+  for _ in $(seq 5); do lists+=("[$t4]"); done
   lists+=("[$t4,$(session 4f2a9c1e T3-builder busy working)]" "[$t4]")
   looks "${lists[@]}"
   TEAM_SWEEP_BASELINE_SECONDS=600 run_bin -0 team-sweep --wait
   assert_contains "$output" "T3 no-worker:"
-  assert_equal "$(waits)" 17
+  assert_equal "$(waits)" 9
 
   # The seam takes only a number of seconds.
   TEAM_SWEEP_BASELINE_SECONDS=10m run_bin -2 team-sweep --wait
@@ -2181,12 +2182,12 @@ T42 stray: T42-reviewer 88888888 is live but T42 is not in the ledger; next: rea
   launch T3 builder 4f2a9c1e
   local busy
   busy=$(session 4f2a9c1e T3-builder busy working)
-  # No worker from 0:30 to 3:00, as between a DONE and the next launch, then one again; the watch
-  # is stopped at 7:00, its 15th wait.
-  LOOK_LIMIT=14 looks "[$busy]" '[]' '[]' '[]' '[]' '[]' '[]' "[$busy]"
+  # No worker from 1:00 to 3:00, as between a DONE and the next launch, then one again; the watch
+  # is stopped at 7:00, its 8th wait.
+  LOOK_LIMIT=7 looks "[$busy]" '[]' '[]' '[]' "[$busy]"
   run_bin -99 team-sweep --wait
   assert_equal "$output" ""
-  assert_equal "$(waits)" 15
+  assert_equal "$(waits)" 8
 }
 
 @test "--wait counts a retro coming due like any other finding" {
@@ -2203,18 +2204,18 @@ echo '{"ts": "$(ago 1)", "task": "T31", "event": "closed", "archive": [], "retur
 EOF
   run_bin -0 team-sweep --wait
   assert_equal "$output" "retro due since $(plus "$opened" 48) (every 48h, last retro T31): run the retro skill"
-  assert_equal "$(waits)" 7
+  assert_equal "$(waits)" 4
 }
 
 @test "--wait exits 1 with the reason once the session list has been unreadable for five minutes running" {
   opened T3
   launch T3 builder 4f2a9c1e
-  # Unreadable for 4:30, read once, then unreadable from 5:00: it gives up at 10:00.
-  looks fail fail fail fail fail fail fail fail fail "[$(session 4f2a9c1e T3-builder busy working)]" fail
+  # Unreadable up to 4:00, read at 5:00, then unreadable from 6:00: it gives up at 11:00.
+  looks fail fail fail fail fail "[$(session 4f2a9c1e T3-builder busy working)]" fail
   run_bin -1 --separate-stderr team-sweep --wait
   assert_equal "$output" ""
   assert_equal "$stderr" "team-sweep: cannot read the live session list (claude agents --json), for 5 minutes running"
-  assert_equal "$(waits)" 20
+  assert_equal "$(waits)" 11
 }
 
 @test "--wait's unreadable exit names the failing look's last line on stderr, or its exit code with none" {
@@ -2226,7 +2227,7 @@ EOF
   # jq 1.8.2, Homebrew's on macOS, quotes the key as ("name"), which jq before it wrote "name".
   local said='^team-sweep: jq: error \(at <the ledger>:1\): Cannot index string with string ("name"|\("name"\)), for 5 minutes running$'
   [[ ${stderr//"$TEAM_HOME/ledger.jsonl"/<the ledger>} =~ $said ]] || { echo "stderr: $stderr" >&2; false; }
-  assert_equal "$(waits)" 10
+  assert_equal "$(waits)" 5
 
   # A look that fails with nothing on stderr is named by its exit code.
   code_checkout
@@ -2257,8 +2258,10 @@ EOF
   cat "$REPO_ROOT/bin/lib/ledger.jq" >"$lib/ledger.jq"
   printf '%s\n' "{ cat '$code/bin/team-sweep'; echo '# a later line'; } >'$code/bin/team-sweep.new'" \
     "mv '$code/bin/team-sweep.new' '$code/bin/team-sweep'" >"$BATS_TEST_TMPDIR/at-look.2"
-  looks '[]'
-  LOOK_LIMIT=4 run_bin -99 team-sweep --wait
+  LOOK_LIMIT=4 looks '[]'
+  run_bin -99 team-sweep --wait
+  # The first watch's two waits, then this one's five.
+  assert_equal "$(waits)" 7
 }
 
 @test "retro-due: none without a schedule, with every_hours 0, or before the due time" {
