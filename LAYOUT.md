@@ -182,7 +182,7 @@ One path per bullet and one thing per line of at most 300 characters, alphabetic
     - `src/day_roll.rs`: the day's rule, run at each heartbeat mark on the lease holder and first by every day verb: it archives the ended day's thread, posts today's head with the 3-day questions and opens its thread; its tests are `tests/day_roll.rs`.
     - `src/findings.rs`: `team findings`' verbs, record, triage and list.
     - `src/lease.rs`: the lease verbs and the one reading the lease watch (`src/watch.rs`, which `teamd serve --no-lease-watch` turns off) takes each minute.
-    - `src/memory.rs`: `team memory`'s verbs, collect, list, approve (`--topic` or `--standalone`), drop, regroup (`--map`), revise (`--dry-run`) and ticket.
+    - `src/memory.rs`: `team memory`'s verbs, collect, list, approve (`--topic`, `--standalone` or `--replace`), drop, regroup (`--map`), revise (`--dry-run`) and ticket.
     - `src/queue.rs`: `team queue list`, and keeping `tasks/queue.md` after each proposal event and at each heartbeat mark.
     - `src/queue_verbs.rs`: `team queue`'s other verbs, `import` among them.
     - `src/service/serve.rs`: `serve_on`, the server and the writer loop that the binary and the tests that serve a home run, with the `Outside` trait for what only the process has: signals, scheduler, watchdog and idle exit.

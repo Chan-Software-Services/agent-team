@@ -64,7 +64,7 @@ pub enum Command {
     },
     #[command(
         about = "Approve a memory, which files it",
-        after_long_help = "Sends the memory_approve verb to teamd, which content-scans the memory (surface team-memory), refuses a name its project's memory directory holds already, logs proposal-approved by the coordinator, and writes memory/<project>/<name>.md and its line: in the topic note memory/<project>/topic-<name>.md that --topic names, which leaves MEMORY.md as it was, or with --standalone in that directory's MEMORY.md.\nA project that keeps topic notes needs one of the two at each approve, and a call with neither is refused naming its topics; a --topic with no note is refused naming them too, and both flags together are refused.\nA line for MEMORY.md (--standalone, or neither flag on a project with no topic note) is refused when the index would pass its headroom of 150 lines or 18,750 characters; a refused call stages and logs nothing.\nA rule is refused until the architecture review decides it: --rule files it the same way.\nA name is refused when it is MEMORY or starts topic- in any case, or when the project is no directory name.\nThe text is staged first under the team home's ignored .scratch/memory-filing/<id>@<topic>.md (<id>.md for MEMORY.md), so a teamd stopped between the approval and the file finishes it at its next start on the holder, into the same topic; a filed memory deleted by hand is never filed again, and one whose file another memory took meanwhile, or whose topic note is gone, is left staged and named in teamd's log.\nPrints \"filed <file>\", and warns on stderr when the project's MEMORY.md is past the 200 lines or 25,000 characters a session loads or its headroom, and when the topic note passes the 4,096 bytes Claude Code's recall shows."
+        after_long_help = "Sends the memory_approve verb to teamd, which content-scans the memory (surface team-memory), refuses a name its project's memory directory holds already unless --replace is given, stamps checked on the text (the day, the text's mark and approve) in place of any checked or asked line of its own, logs proposal-approved by the coordinator, and writes memory/<project>/<name>.md and its line: in the topic note memory/<project>/topic-<name>.md that --topic names, which leaves MEMORY.md as it was, or with --standalone in that directory's MEMORY.md.\nA project that keeps topic notes needs one of the two at each approve, and a call with neither is refused naming its topics; a --topic with no note is refused naming them too, and both flags together are refused.\n--replace files the text over the memory of the same name and rewrites its line where it is listed, in the topic note or MEMORY.md, so it takes neither --topic nor --standalone; it is refused when the directory holds no memory of that name, and when the one it holds carries word or asked, since a memory of Daniel's word changes through a memory review's ask.\nA line for MEMORY.md (--standalone, or neither flag on a project with no topic note) is refused when the index would pass its headroom of 150 lines or 18,750 characters; a refused call stages and logs nothing.\nA rule is refused until the architecture review decides it: --rule files it the same way.\nA name is refused when it is MEMORY or starts topic- in any case, or when the project is no directory name.\nThe text is staged first under the team home's ignored .scratch/memory-filing/<id>@<topic>.md (<id>.md for MEMORY.md, <id>=.md for --replace), so a teamd stopped between the approval and the file finishes it at its next start on the holder, into the same topic or over the same memory; a filed memory deleted by hand is never filed again, and one with no --replace whose file another memory took meanwhile, or whose topic note is gone, is left staged and named in teamd's log.\nPrints \"filed <file>\", and warns on stderr when the project's MEMORY.md is past the 200 lines or 25,000 characters a session loads or its headroom, and when the topic note passes the 4,096 bytes Claude Code's recall shows."
     )]
     Approve {
         #[arg(value_name = "ID", value_parser = proposal, help = "The memory's proposal id")]
@@ -82,6 +82,11 @@ pub enum Command {
             help = "File its line in MEMORY.md, while the index stays within its headroom"
         )]
         standalone: bool,
+        #[arg(
+            long,
+            help = "File it over the memory of the same name, its line rewritten where it is"
+        )]
+        replace: bool,
     },
     #[command(
         about = "Drop a memory, unfiled",
@@ -236,12 +241,14 @@ fn plain(
             rule,
             topic,
             standalone,
+            replace,
         } => {
             let answer = client(platform)?.memory_approve(&MemoryApproveRequest {
                 id: id.to_string(),
                 rule,
                 topic,
                 standalone,
+                replace,
             })?;
             for warning in &answer.warnings {
                 let _ignored = writeln!(stderr, "team memory approve: {warning}");

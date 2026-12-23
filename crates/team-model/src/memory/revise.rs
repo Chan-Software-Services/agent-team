@@ -199,6 +199,18 @@ fn carries(text: &str, key: &str) -> bool {
     })
 }
 
+#[must_use]
+pub fn unlisted_warning(memory: &str) -> String {
+    format!(
+        "no line of MEMORY.md or a topic note links {memory}, so its new description is in no listing"
+    )
+}
+
+#[must_use]
+pub fn is_daniels(text: &str) -> bool {
+    carries(text, WORD) || carries(text, ASKED)
+}
+
 fn is_label(old: &str, new: &str) -> bool {
     let (old, new) = (without_own_lines(old), without_own_lines(new));
     let (Some(before), Some(mut after)) = (Front::of(&old), Front::of(&new)) else {
@@ -262,7 +274,7 @@ impl Against<'_> {
         if self.answered || new.is_some_and(|new| is_label(old, new)) {
             return None;
         }
-        if carries(old, WORD) || carries(old, ASKED) {
+        if is_daniels(old) {
             let ended = new.is_none()
                 && Keys::of(old)
                     .until
@@ -503,10 +515,7 @@ impl Changes {
         for change in judged {
             plan.lines.extend(change.lines());
             if change.row.verb == Verb::Replace && against.unlisted(change.row) {
-                plan.warnings.push(format!(
-                    "no line of MEMORY.md or a topic note links {}, so its new description is in no listing",
-                    change.row.key()
-                ));
+                plan.warnings.push(unlisted_warning(&change.row.key()));
             }
             if !against.dry_run {
                 plan.steps.push(Step {

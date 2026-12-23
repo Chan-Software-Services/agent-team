@@ -1608,6 +1608,8 @@ pub struct MemoryApproveRequest {
     pub topic: Option<String>,
     #[serde(default)]
     pub standalone: bool,
+    #[serde(default)]
+    pub replace: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]

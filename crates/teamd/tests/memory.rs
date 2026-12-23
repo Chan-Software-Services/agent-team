@@ -275,6 +275,23 @@ impl Served {
             rule,
             topic: topic.map(str::to_owned),
             standalone,
+            replace: false,
+        })
+    }
+
+    fn approve_over(
+        &self,
+        id: &str,
+        rule: bool,
+        topic: Option<&str>,
+        standalone: bool,
+    ) -> Result<MemoryApproveAnswer, ClientError> {
+        self.client.memory_approve(&MemoryApproveRequest {
+            id: id.to_owned(),
+            rule,
+            topic: topic.map(str::to_owned),
+            standalone,
+            replace: true,
         })
     }
 }
@@ -548,7 +565,7 @@ fn approve_scans_and_files_a_fact_and_a_rule_only_with_rule_and_refuses_a_name_f
             .approve(TICKET_ID, false)
             .map_err(|error| error.to_string()),
         Err(format!(
-            "memory/proj/ticket-scratch.md is there already: to update it, drop this one with team memory drop {TICKET_ID} --reason <text> and edit memory/proj/ticket-scratch.md by hand; to file it as a new memory, give it another name with team queue amend {TICKET_ID} --body <file> and approve it again"
+            "memory/proj/ticket-scratch.md is there already: to put this one in its place, read both and, unless the old one records a decision of Daniel's, run team memory approve {TICKET_ID} --replace; to file it as a new memory, give it another name with team queue amend {TICKET_ID} --body <file> and approve it again"
         ))
     );
     let listed = served.client.memory_list().expect("the list");
@@ -1162,6 +1179,152 @@ fn a_staged_copy_with_a_topic_is_finished_into_that_topic_at_the_next_start_and_
     assert_eq!(home.text("memory/proj/MEMORY.md"), index);
     assert_eq!(home.text("memory/proj/later.md"), None);
     assert_eq!(home.staged(), [format!("{LATER_ID}@gone.md")]);
+}
+
+const HELD: &str = "---
+name: drain-at-the-claim
+description: an old account
+metadata:
+  type: project
+---
+
+The old text.
+";
+
+fn held(home: &Home) {
+    two_topics(home);
+    home.write("memory/proj/drain-at-the-claim.md", HELD);
+    home.write(
+        "memory/proj/topic-ci.md",
+        &format!("{NOTE}\n- [an old account](drain-at-the-claim.md)\n- [stays](other.md)\n"),
+    );
+}
+
+#[test]
+fn approve_replace_files_the_proposal_over_the_memory_of_its_name_and_rewrites_its_line_in_place() {
+    let (home, served) = collected();
+    held(&home);
+    let before = tree(&home);
+    let answer = served
+        .approve_over(FACT_ID, false, None, false)
+        .expect("filed");
+    assert_eq!(answer.file, "memory/proj/drain-at-the-claim.md");
+    assert_eq!(
+        answer.line,
+        "- [count effects from claim to settle](drain-at-the-claim.md)"
+    );
+    assert_eq!(answer.warnings, Vec::<String>::new());
+    let expected: Vec<(String, String)> = before
+        .into_iter()
+        .map(|(path, text)| {
+            let text = if path.ends_with("drain-at-the-claim.md") {
+                by_approve(FACT)
+            } else {
+                text.replace("an old account", "count effects from claim to settle")
+            };
+            (path, text)
+        })
+        .collect();
+    assert_eq!(tree(&home), expected);
+    assert_eq!(home.staged(), Vec::<String>::new());
+    let events = home.events("proposal-approved");
+    assert_eq!(events.len(), 1);
+    assert_eq!(events[0]["proposal"], FACT_ID);
+    assert_eq!(events[0]["by"], "coordinator");
+    assert_eq!(events[0].get("note"), None);
+
+    home.write("memory/proj/schema-binds.md", HELD);
+    let answer = served
+        .approve_over(RULE_ID, true, None, false)
+        .expect("filed over a memory no line lists");
+    assert_eq!(answer.line, "");
+    assert_eq!(
+        answer.warnings,
+        [
+            "no line of MEMORY.md or a topic note links memory/proj/schema-binds.md, so its new description is in no listing"
+        ]
+    );
+    assert_eq!(
+        home.text("memory/proj/schema-binds.md"),
+        Some(by_approve(RULE))
+    );
+}
+
+#[test]
+fn approve_replace_is_refused_for_no_memory_of_the_name_for_one_of_daniels_word_and_with_a_place() {
+    let (home, served) = collected();
+    two_topics(&home);
+    let path = "memory/proj/drain-at-the-claim.md";
+    let refused = |topic: Option<&str>, standalone: bool| {
+        served
+            .approve_over(FACT_ID, false, topic, standalone)
+            .expect_err("refused")
+            .to_string()
+    };
+    assert_eq!(
+        refused(None, false),
+        format!(
+            "{path} is not there: --replace files {FACT_ID} over the memory of its name, so run team memory approve {FACT_ID} without it"
+        )
+    );
+    held(&home);
+    let with_place = format!(
+        "--replace files {FACT_ID} where the old memory is listed: it takes no --topic and no --standalone"
+    );
+    assert_eq!(refused(Some("ci"), false), with_place);
+    assert_eq!(refused(None, true), with_place);
+    for key in ["word: 2026-07-01", "asked: T3"] {
+        home.write(
+            path,
+            &HELD.replacen("metadata:\n", &format!("metadata:\n  {key}\n"), 1),
+        );
+        let before = tree(&home);
+        assert_eq!(
+            refused(None, false),
+            format!(
+                "{path} is a memory of Daniel's word, which changes through a memory review's ask: drop {FACT_ID}, or give it another name with team queue amend {FACT_ID} --body <file>"
+            )
+        );
+        assert_eq!(tree(&home), before);
+    }
+    assert_eq!(home.staged(), Vec::<String>::new());
+    assert!(home.events("proposal-approved").is_empty());
+}
+
+#[test]
+fn a_replace_stopped_before_its_filing_is_finished_over_the_old_memory_at_the_next_start() {
+    let home = Home::new(&[
+        opened("T7"),
+        proposed(FACT_ID, "fact", FACT),
+        approved(FACT_ID),
+        proposed(RULE_ID, "rule", RULE),
+        approved(RULE_ID),
+    ]);
+    held(&home);
+    home.write("memory/proj/schema-binds.md", "by hand\n");
+    let stamped = by_approve(FACT);
+    home.write(&format!(".scratch/memory-filing/{FACT_ID}=.md"), &stamped);
+    home.write(&format!(".scratch/memory-filing/{RULE_ID}.md"), RULE);
+    let served = home.serve();
+    served
+        .client
+        .memory_list()
+        .expect("the list, once the start's one job has run");
+    assert_eq!(
+        home.text("memory/proj/drain-at-the-claim.md"),
+        Some(stamped)
+    );
+    assert_eq!(
+        home.text("memory/proj/topic-ci.md"),
+        Some(format!(
+            "{NOTE}\n- [count effects from claim to settle](drain-at-the-claim.md)\n- [stays](other.md)\n"
+        ))
+    );
+    assert_eq!(
+        home.text("memory/proj/schema-binds.md").as_deref(),
+        Some("by hand\n")
+    );
+    assert_eq!(home.staged(), [format!("{RULE_ID}.md")]);
 }
 
 fn small(name: &str, description: &str) -> String {

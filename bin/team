@@ -51,8 +51,8 @@
 #   team findings triage <finding> (patch <proposal> | design <proposal> | drop) | list [--pending]
 #     [--json]
 #   team memory collect T<n> [--file <project>:<path>]... | list [T<n>] [--json]
-#   team memory approve <id> [--rule] [--topic <name> | --standalone] | drop <id> --reason <text> |
-#     ticket <id> --summary <text>
+#   team memory approve <id> [--rule] [--topic <name> | --standalone | --replace] |
+#     drop <id> --reason <text> | ticket <id> --summary <text>
 #   team memory regroup <project> (--map <file> [--dry-run] | --print-map)
 #   team memory revise T<n> --file <file> [--dry-run]
 #   team memory check [<project>...] [--json]

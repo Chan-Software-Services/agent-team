@@ -13,31 +13,44 @@ pub mod gather;
 pub const STAGED: &str = ".scratch/memory-filing";
 
 const TOPIC_MARK: char = '@';
+const REPLACE_MARK: char = '=';
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Place {
+    Index,
+    Topic(String),
+    Replace,
+}
 
 #[must_use]
-pub fn staged(proposal: &ProposalId, topic: Option<&str>) -> PathBuf {
-    let name = match topic {
-        Some(topic) => format!("{proposal}{TOPIC_MARK}{topic}.md"),
-        None => format!("{proposal}.md"),
+pub fn staged(proposal: &ProposalId, place: &Place) -> PathBuf {
+    let name = match place {
+        Place::Index => format!("{proposal}.md"),
+        Place::Topic(topic) => format!("{proposal}{TOPIC_MARK}{topic}.md"),
+        Place::Replace => format!("{proposal}{REPLACE_MARK}.md"),
     };
     Path::new(STAGED).join(name)
 }
 
-fn staged_name(file: &str) -> Option<(ProposalId, Option<String>)> {
+fn staged_name(file: &str) -> Option<(ProposalId, Place)> {
     let stem = file.strip_suffix(".md")?;
+    if let Some(proposal) = stem.strip_suffix(REPLACE_MARK) {
+        return Some((ProposalId::new(proposal).ok()?, Place::Replace));
+    }
     match stem.split_once(TOPIC_MARK) {
-        Some((proposal, topic)) if valid_name(topic) => {
-            Some((ProposalId::new(proposal).ok()?, Some(topic.to_owned())))
-        }
+        Some((proposal, topic)) if valid_name(topic) => Some((
+            ProposalId::new(proposal).ok()?,
+            Place::Topic(topic.to_owned()),
+        )),
         Some(_) => None,
-        None => Some((ProposalId::new(stem).ok()?, None)),
+        None => Some((ProposalId::new(stem).ok()?, Place::Index)),
     }
 }
 
 fn taken(proposal: &ProposalId, path: &Path) -> Error {
     let path = path.display();
     refused(format!(
-        "{path} is there already: to update it, drop this one with team memory drop {proposal} --reason <text> and edit {path} by hand; to file it as a new memory, give it another name with team queue amend {proposal} --body <file> and approve it again"
+        "{path} is there already: to put this one in its place, read both and, unless the old one records a decision of Daniel's, run team memory approve {proposal} --replace; to file it as a new memory, give it another name with team queue amend {proposal} --body <file> and approve it again"
     ))
 }
 
@@ -47,7 +60,7 @@ pub struct Filing<'a> {
 }
 
 impl Filing<'_> {
-    fn text(&self, path: &Path) -> Result<Option<String>, Error> {
+    pub fn text(&self, path: &Path) -> Result<Option<String>, Error> {
         Ok(self
             .platform
             .read(&self.home.join(path))?
@@ -66,11 +79,11 @@ impl Filing<'_> {
         &self,
         proposal: &ProposalId,
         memory: &Memory,
-        topic: Option<&str>,
+        place: &Place,
     ) -> Result<(), Error> {
         self.platform.create_dir_all(&self.home.join(STAGED))?;
         self.platform.replace_atomically(
-            &self.home.join(staged(proposal, topic)),
+            &self.home.join(staged(proposal, place)),
             memory.text.as_bytes(),
         )
     }
@@ -136,24 +149,25 @@ impl Filing<'_> {
         &self,
         proposal: &ProposalId,
         project: &str,
-        topic: Option<&str>,
+        place: &Place,
     ) -> Result<Option<PathBuf>, Error> {
-        let Some(text) = self.text(&staged(proposal, topic))? else {
+        let Some(text) = self.text(&staged(proposal, place))? else {
             return Ok(None);
         };
         let memory = read(&text)?;
         let filed = file(project, &memory.name)?;
-        if self.text(&filed)?.is_some_and(|there| there != memory.text) {
-            return Err(taken(proposal, &filed));
-        }
-        let (listing_path, listing, wanted) = match topic {
-            None => {
+        match place {
+            Place::Index => {
+                self.untaken(proposal, &filed, &memory)?;
                 let path = index(project)?;
                 let there = self.text(&path)?;
                 let wanted = indexed(there.as_deref(), &memory);
-                (path, there, wanted)
+                self.platform
+                    .create_dir_all(&self.home.join(directory(project)?))?;
+                self.listed(&path, there.as_deref(), &wanted)?;
             }
-            Some(topic) => {
+            Place::Topic(topic) => {
+                self.untaken(proposal, &filed, &memory)?;
                 let note = self.topic_note_file(project, topic)?;
                 let path = directory(project)?.join(note);
                 let Some(there) = self.text(&path)? else {
@@ -163,14 +177,9 @@ impl Filing<'_> {
                     )));
                 };
                 let wanted = noted(&path, &there, &memory)?;
-                (path, Some(there), wanted)
+                self.listed(&path, Some(&there), &wanted)?;
             }
-        };
-        self.platform
-            .create_dir_all(&self.home.join(directory(project)?))?;
-        if listing.as_deref() != Some(wanted.as_str()) {
-            self.platform
-                .replace_atomically(&self.home.join(&listing_path), wanted.as_bytes())?;
+            Place::Replace => self.relist(project, &memory.name, &memory)?,
         }
         self.platform
             .replace_atomically(&self.home.join(&filed), memory.text.as_bytes())?;
@@ -178,7 +187,22 @@ impl Filing<'_> {
         Ok(Some(filed))
     }
 
-    pub fn left(&self) -> Result<Vec<(ProposalId, Option<String>)>, Error> {
+    fn untaken(&self, proposal: &ProposalId, filed: &Path, memory: &Memory) -> Result<(), Error> {
+        if self.text(filed)?.is_some_and(|there| there != memory.text) {
+            return Err(taken(proposal, filed));
+        }
+        Ok(())
+    }
+
+    fn listed(&self, path: &Path, there: Option<&str>, wanted: &str) -> Result<(), Error> {
+        if there == Some(wanted) {
+            return Ok(());
+        }
+        self.platform
+            .replace_atomically(&self.home.join(path), wanted.as_bytes())
+    }
+
+    pub fn left(&self) -> Result<Vec<(ProposalId, Place)>, Error> {
         Ok(self
             .platform
             .files_in(&self.home.join(STAGED))?
@@ -217,23 +241,34 @@ impl Filing<'_> {
             Ok(None) | Err(_) => bare,
         };
         let stamped = stamp(&kept, day, by)?;
+        self.relist(project, name, &memory)?;
+        self.platform
+            .replace_atomically(&self.home.join(&filed), stamped.as_bytes())
+    }
+
+    pub fn listed_in(&self, project: &str, name: &str) -> Result<Option<(PathBuf, String)>, Error> {
+        for listing in self.listings(project)? {
+            let there = self.text(&listing)?.unwrap_or_default();
+            if let Some(line) = there.lines().find(|line| links(line, name)) {
+                return Ok(Some((listing, line.to_owned())));
+            }
+        }
+        Ok(None)
+    }
+
+    fn relist(&self, project: &str, name: &str, memory: &Memory) -> Result<(), Error> {
         for listing in self.listings(project)? {
             let Some(there) = self.text(&listing)? else {
                 continue;
             };
             let line = if listing.ends_with(INDEX) {
-                index_line(&memory)
+                index_line(memory)
             } else {
-                topic_line(&memory)
+                topic_line(memory)
             };
-            let wanted = relisted(&there, name, &line);
-            if wanted != there {
-                self.platform
-                    .replace_atomically(&self.home.join(&listing), wanted.as_bytes())?;
-            }
+            self.listed(&listing, Some(&there), &relisted(&there, name, &line))?;
         }
-        self.platform
-            .replace_atomically(&self.home.join(&filed), stamped.as_bytes())
+        Ok(())
     }
 
     pub fn stamp(&self, project: &str, name: &str, day: Date, by: &Checker) -> Result<(), Error> {
