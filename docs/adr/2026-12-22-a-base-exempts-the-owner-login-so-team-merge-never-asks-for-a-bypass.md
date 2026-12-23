@@ -2,7 +2,7 @@
 layer: implementation
 kind: adr
 describes: [sops/machine-setup.md, bin/lib/doctor.d/111-worker-login.sh, bin/team-merge, bin/team-repo-create]
-verified: 2026-12-17
+verified: 2026-12-23
 sources: [T954, T892, T379, H297, T957]
 status: accepted
 ---
@@ -12,7 +12,7 @@ status: accepted
 Each base with no merge queue is held off the worker login by a ruleset that restricts updates, and `team-merge` merges on the owner login.
 GitHub reads a bypass of mode "Always" as one the merger must ask for, by the web page's box or `gh pr merge --admin`, so with it `team-merge`'s plain merge was refused and a reviewed fork fix waited half a day for Daniel's hands.
 A base with no merge queue gives the Repository admin role the mode "Exempt" in that ruleset, so none of its rules run for the owner login and the worker login stays refused.
-`team-merge` keeps never passing `--admin`, and `team-doctor` warns where a base's update ruleset does not exempt the owner login.
+`team-merge` keeps never passing `--admin`, and `team-doctor` warns where such a base's update ruleset does not exempt the owner login.
 
 ## Consequences
 

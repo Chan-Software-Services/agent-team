@@ -409,7 +409,7 @@ registered_project() {
   daniel_said "$WORD" "$COORDINATOR" "$ASK"
   echo 'gh: Validation Failed (HTTP 422)' >"$STUB_FIXTURES/gh.fails-post-ruleset"
   run_bin -1 --separate-stderr team-repo-create "$REPO" "$CLONE" --public --word "$WORD"
-  assert_contains "$stderr" "team-repo-create: made $REPO, but cannot add the ruleset worker cannot update dev (gh: Validation Failed (HTTP 422)); once it is registered, team-repo-create --setup-only example-repo adds it"
+  assert_contains "$stderr" "team-repo-create: made $REPO, but cannot add the ruleset worker cannot update dev (gh: Validation Failed (HTTP 422)), so main's was not posted either; once it is registered, team-repo-create --setup-only example-repo adds them"
   assert_equal "$(gh_calls | grep -c -- "^api --method POST ")" 1
   made_it public
   assert_equal "$(tail -n 3 <<<"$output")" "$(after_registration)"
@@ -472,13 +472,13 @@ registered_project() {
   registered_project
   local branch
   for branch in dev main; do
-    echo '[{"type": "deletion", "ruleset_id": 29810309}, {"type": "update", "ruleset_id": 29810309}]' \
+    echo '[{"type": "deletion", "ruleset_id": 29}, {"type": "update", "ruleset_id": 29}]' \
       >"$STUB_FIXTURES/gh.rules-$branch"
   done
   run_bin -0 team-repo-create --setup-only example-repo --word "$WORD"
   assert_equal "$(posts)" 0
   assert_equal "$(grep 'ruleset' <<<"$output")" \
-    "$(held_line dev 29810309)"$'\n'"$(held_line main 29810309)"
+    "$(held_line dev 29)"$'\n'"$(held_line main 29)"
 }
 
 @test "--setup-only adds only the base's ruleset where main alone holds an update rule, naming the lowest ruleset" {
@@ -515,7 +515,7 @@ registered_project() {
   registered_project
   echo 'gh: Validation Failed (HTTP 422)' >"$STUB_FIXTURES/gh.fails-post-ruleset"
   run_bin -1 --separate-stderr team-repo-create --setup-only example-repo --word "$WORD"
-  assert_contains "$stderr" "team-repo-create: cannot add the ruleset worker cannot update dev to $REPO (gh: Validation Failed (HTTP 422))"
+  assert_contains "$stderr" "team-repo-create: cannot add the ruleset worker cannot update dev to $REPO (gh: Validation Failed (HTTP 422)), so main's was not posted either"
   assert_equal "$(gh_calls | grep -c -- "^api --method POST ")" 1
   assert_equal "$(git --git-dir="${RECORDS:?}" show dev:projects/example-repo/real-data-markers.json | jq -c .)" \
     '{"schema":"team-real-data-markers/1","markers":[]}'
@@ -527,6 +527,21 @@ registered_project() {
   run_bin -1 --separate-stderr team-repo-create --setup-only example-repo --word "$WORD"
   assert_contains "$stderr" "team-repo-create: cannot add the rulesets to $REPO (gh: Server Error (HTTP 500))"
   assert_equal "$(posts)" 0
+}
+
+@test "--setup-only adds no ruleset when a branch's rules are not JSON or are empty, and exits 1" {
+  registered_project
+  local word=$WORD case branch body
+  for case in 'main <html>' 'main ' 'dev <html>'; do
+    branch=${case%% *} body=${case#* }
+    rm -f "${STUB_FIXTURES:?}"/gh.rules-*
+    printf '%s' "$body" >"$STUB_FIXTURES/gh.rules-$branch"
+    run_bin -1 --separate-stderr team-repo-create --setup-only example-repo --word "$word"
+    assert_contains "$stderr" "team-repo-create: cannot add the rulesets to $REPO (gh api repos/$REPO/rules/branches/$branch: not JSON)"
+    assert_equal "$(posts)" 0
+    word=$((word + 1))
+    daniel_said "$word" "$COORDINATOR" "Set up example-repo."
+  done
 }
 
 # A session reaches gh repo create only through the script: command-guard's repo-create row holds

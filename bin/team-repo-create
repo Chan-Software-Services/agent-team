@@ -22,9 +22,9 @@
 #     can neither push to, merge into nor delete either branch and the doctor's worker login line
 #     passes. On any other repository, a private one or a personal account's, which GitHub cannot
 #     restrict (github_restricts in bin/lib/github-login.sh, the doctor's rule too), it says why it
-#     adds none. A POST GitHub refuses stops the posts: it is said on stderr, naming the ruleset
-#     and --setup-only, which adds it later; the markers and the block still follow, and the exit
-#     is 1;
+#     adds none. A POST GitHub refuses stops the posts: it is said on stderr, naming the ruleset,
+#     that main's was not posted either when the refused one is the base's, and --setup-only,
+#     which adds what is missing later; the markers and the block still follow, and the exit is 1;
 #   - prints the [<project>] block for projects.toml, which it never writes: team project only
 #     reads the registry, so the coordinator adds the block, with the docs, toolkits and checks the
 #     project needs, and registers it as ever, then the two steps after that: team-config apply on
@@ -43,7 +43,7 @@
 # a second run adds nothing. Nor does it add one for a base whose rules hold a merge_queue rule
 # (the queue and agent-review hold the worker login off a queued base, sops/machine-setup.md, "What
 # holds each base and main"). It exits 1, after the markers, when GitHub refuses a ruleset or does
-# not answer.
+# not answer, or answers a branch's rules with what is not JSON, and then it adds none.
 # Once it adds main's ruleset, it says that a release App that advances main must be added to that
 # ruleset's bypass list. It makes no other commit in the project's repository, and when the
 # .gitignore has both lines it makes none there.
@@ -204,9 +204,10 @@ ruleset_body() {
 # Add $base's ruleset, then main's when the base is not main, to $repo where GitHub can restrict
 # them (github_restricts), and say what it did, or why it did nothing, on stdout. With --setup-only
 # it adds none for a branch whose rules hold an update rule already, nor for a queued base.
-# It succeeds unless a call to GitHub fails; then ruleset_error holds the first line of GitHub's
-# answer and ruleset_what what it could not add.
-ruleset_what='the rulesets' ruleset_them=them ruleset_error=''
+# It succeeds unless a call to GitHub fails or a branch's rules are not JSON; then ruleset_error
+# holds the first line of GitHub's answer, or names that call, ruleset_what what it could not add
+# and ruleset_unposted what the stop left unposted besides.
+ruleset_what='the rulesets' ruleset_them=them ruleset_error='' ruleset_unposted=''
 add_rulesets() {
   local facts rules held branch mode branches=("$base") wanted=()
   ruleset_reason() { grep -m 1 . "$scratch/ruleset" || echo "gh exited with no reason"; }
@@ -227,11 +228,16 @@ add_rulesets() {
         ruleset_error=$(ruleset_reason)
         return 1
       fi
+      # set -e is off under the caller's ||, and an answer that does not parse is no "no rule".
+      if ! held=$(jq -s 'if length == 0 then error("no body") else add // [] end
+        | map(select(.type == "update") | .ruleset_id) | min // empty' <<<"$rules" 2>/dev/null); then
+        ruleset_error="gh api repos/$repo/rules/branches/$branch: not JSON"
+        return 1
+      fi
       if [[ $branch == "$base" ]] && github_queued "$rules"; then
         echo "$repo's $base is queued: a pull request, the queue and agent-review hold the worker login off it (sops/machine-setup.md, \"What holds each base and main\"), so no update ruleset is added for it"
         continue
       fi
-      held=$(jq -s 'add // [] | map(select(.type == "update") | .ruleset_id) | min // empty' <<<"$rules")
       if [[ -n $held ]]; then
         echo "$repo's $branch has an update rule already (ruleset $held), so no ruleset is added for it"
       else
@@ -246,6 +252,10 @@ add_rulesets() {
     ruleset_what="the ruleset $(jq -r .name "$scratch/ruleset.json")" ruleset_them=it
     if ! gh api --method POST "repos/$repo/rulesets" --input "$scratch/ruleset.json" >/dev/null 2>"$scratch/ruleset"; then
       ruleset_error=$(ruleset_reason)
+      # The base's is posted first, so a refusal of it leaves main's unposted too.
+      if [[ $branch != "${wanted[-1]}" ]]; then
+        ruleset_unposted=", so main's was not posted either" ruleset_them=them
+      fi
       return 1
     fi
     echo "added $ruleset_what to $repo, holding the worker login off $branch"
@@ -269,7 +279,7 @@ if [[ -n $setup_only ]]; then
   rc=0
   add_rulesets || {
     rc=1
-    echo "${0##*/}: cannot add $ruleset_what to $repo ($ruleset_error)" >&2
+    echo "${0##*/}: cannot add $ruleset_what to $repo ($ruleset_error)$ruleset_unposted" >&2
   }
   markers
   exit "$rc"
@@ -311,7 +321,7 @@ echo "made $repo ($visibility), with dev its default branch holding $(git -C "$p
 rc=0
 add_rulesets || {
   rc=1
-  echo "${0##*/}: made $repo, but cannot add $ruleset_what ($ruleset_error); once it is registered, team-repo-create --setup-only $project adds $ruleset_them" >&2
+  echo "${0##*/}: made $repo, but cannot add $ruleset_what ($ruleset_error)$ruleset_unposted; once it is registered, team-repo-create --setup-only $project adds $ruleset_them" >&2
 }
 markers
 cat <<EOF

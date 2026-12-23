@@ -370,7 +370,7 @@ Either way, the branch also needs the rule "Restrict deletions" (`deletion` in t
 
 Classic protection's "Restrict who can push to matching branches" is not used: the doctor and the probe read rulesets alone.
 The doctor's `worker login` line passes a branch when GitHub, asked as the worker login, says it can never bypass a deletion rule on it, and can never bypass an update rule on it or, on a queued base, any of those three rules, and, when the line passes, names each base it passed the second way.
-It warns where a base held by an update ruleset does not exempt the owner login, its fix being the split above when that ruleset's targets name `refs/heads/main` and the base is another branch, else "Exempt" in that ruleset.
+It warns where a base with no merge queue held by an update ruleset does not exempt the owner login, its fix being the split above when that ruleset's targets name `refs/heads/main` and the base is another branch, else "Exempt" in that ruleset.
 A queued base whose `agent-review` is not yet pinned to the reviewer App keeps its update ruleset, and its queue lands nothing, until the pin; then the update ruleset is turned off, with none in its place.
 
 ### The steps, in order

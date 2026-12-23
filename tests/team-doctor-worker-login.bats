@@ -95,7 +95,7 @@ case $* in
     if [[ -f $ruleset.owner-error ]]; then cat "$ruleset.owner-error" >&2; exit 1; fi
     jq -n --argjson id "${path##*/}" --arg bypass "$(cat "$ruleset.owner-bypass" 2>/dev/null || echo exempt)" \
       --argjson include "$(cat "$ruleset.include" 2>/dev/null || echo '[]')" \
-      '{id: $id, current_user_can_bypass: $bypass, conditions: {ref_name: {include: $include}}}' ;;
+      '{id: $id, name: "holds base \($id)", current_user_can_bypass: $bypass, conditions: {ref_name: {include: $include}}}' ;;
   'api repos/'*'/branches/'*' --jq .protected')
     path=${2#repos/}
     branch=$STUB_FIXTURES/branches/${path%/branches/*}/${path##*/}
@@ -458,14 +458,14 @@ EOF
 # The warn item and the two fixes of a base whose update ruleset does not exempt the owner login:
 # the ruleset alone on the base, or holding main too.
 owner_item() {
-  echo "team-merge cannot merge into $1 on $2: ruleset $3 gives the owner login the bypass $4, not exempt"
+  echo "team-merge cannot merge into $1 on $2: ruleset $3 \"holds base $3\" gives the owner login the bypass $4, not exempt"
 }
 HOLDS="as sops/machine-setup.md's \"What holds each base and main\" says"
 exempt_fix() {
-  echo "Daniel sets Repository admin's bypass to Exempt in ruleset $1, $HOLDS"
+  echo "Daniel sets Repository admin's bypass to Exempt in ruleset $1 \"holds base $1\", $HOLDS"
 }
 split_fix() {
-  echo "Daniel adds a $1 ruleset with Repository admin Exempt, then removes $1 from ruleset $2's targets, keeping main as made, $HOLDS"
+  echo "Daniel adds a $1 ruleset with Repository admin Exempt and the rules \"Restrict updates\", \"Restrict deletions\" and \"Block force pushes\", then removes $1 from the targets of ruleset $2 \"holds base $2\", keeping main as made, $HOLDS"
 }
 
 # The worker login line's WARN with <items> and <fixes>.
@@ -540,6 +540,20 @@ EOF
   run_bin -0 team-doctor
   assert_equal "$(line_of 'worker login')" "PASS worker login: team-worker-bot: pushes to 2 projects, administers none, and merges into no base branch of theirs but dev on $CONVENTIONER_REPO, where it can queue only a pull request carrying the reviewer App's agent-review"
   assert_equal "$(owner_calls)" "$(owner_reads | grep -v "$CONVENTIONER_REPO")"
+}
+
+# Exempt does not help there, since the rule refuses GitHub's merge queue too.
+@test "the worker login line gives no owner fix for a queued base that still carries its update ruleset" {
+  local dir=$STUB_FIXTURES/branches/$CONVENTIONER_REPO include
+  review_app_on
+  queued_rules "$CONVENTIONER_REPO" dev '. + [{type: "update", ruleset_id: 11}]'
+  echo never >"$dir/11.bypass"
+  echo always >"$dir/11.owner-bypass"
+  for include in '["refs/heads/dev"]' '["refs/heads/dev", "refs/heads/main"]'; do
+    echo "$include" >"$dir/11.include"
+    run_bin -0 team-doctor
+    assert_equal "$(line_of 'worker login')" "PASS worker login: team-worker-bot: pushes to 2 projects, administers none, merges into none of their base branches"
+  done
 }
 
 @test "the worker login line fails where the owner login cannot read a base's rules or a ruleset of them" {

@@ -20,14 +20,15 @@
 #               Passes naming each queued base the reviewer App's check holds, where the login can
 #               queue a pull request that check passed. Warns, where it would pass, on a token
 #               GitHub names no scopes for (no classic token), on each update ruleset of a base
-#               held off the worker login that does not exempt the owner login, as team-merge's
-#               plain merge needs (sops/machine-setup.md, "What holds each base and main"), on
-#               each branch no ruleset holds it off, named, of a private repository or a personal
-#               account's, which GitHub cannot restrict, and on macOS with a no-mistakes project
-#               registered, since the gate's daemon there runs on the machine's own login. It
-#               reads each such base's rules, and each of its update rulesets, on the owner login,
-#               and fails where that login cannot. Every GitHub call is bounded to 30 s; the token
-#               is never printed.
+#               held off the worker login, with no merge queue, that does not exempt the owner
+#               login, as team-merge's plain merge needs (sops/machine-setup.md, "What holds each
+#               base and main"), on each branch no ruleset holds it off, named, of a private
+#               repository or a personal account's, which GitHub cannot restrict, and on macOS
+#               with a no-mistakes project registered, since the gate's daemon there runs on the
+#               machine's own login. It reads the rules of each base held off the worker login by
+#               an update ruleset and, where they hold no merge queue, each of those rulesets, on
+#               the owner login, and fails where that login cannot. Every GitHub call is bounded
+#               to 30 s; the token is never printed.
 # shellcheck shell=bash
 # shellcheck disable=SC2154 # err and os, the doctor's and the os check's
 # reads state from: 010-os.sh
@@ -63,19 +64,22 @@ git_token_login() {
   bounded 30 gh api user --jq .login
 }
 
-# The update rulesets of <base> that do not exempt the owner login, one "<id> <answer> <shared>"
-# line each, in id order, <shared> being main where the ruleset's include list names
-# refs/heads/main and <base> is another branch, else -. On failure, its reason is the first line of
-# $err: worker_owner_bypass <repo> <base>
+# The update rulesets of <base> that do not exempt the owner login, a line for each, in id order:
+# "<id> <answer> <shared> <name>", <shared> being main where the ruleset's include list names
+# refs/heads/main and <base> is another branch, else -. It names none for a queued base: the update
+# rule refuses GitHub's merge queue whatever the owner's bypass (sops/machine-setup.md, "What holds
+# each base and main"). On failure, its reason is the first line of $err:
+# worker_owner_bypass <repo> <base>
 worker_owner_bypass() {
   local repo=$1 base=$2 rules ids ruleset id
   rules=$(with_owner_login bounded 30 gh api "repos/$repo/rules/branches/$base" --paginate 2>"$err" </dev/null) || return 1
+  ! github_queued "$rules" 2>/dev/null || return 0
   ids=$(jq -rs 'add // [] | map(select(.type == "update") | .ruleset_id) | unique[]' <<<"$rules" 2>"$err") || return 1
   for id in $ids; do
     ruleset=$(with_owner_login bounded 30 gh api "repos/$repo/rulesets/$id" 2>"$err" </dev/null) || return 1
     jq -r --arg base "$base" --arg id "$id" 'select(.current_user_can_bypass != "exempt")
       | (.conditions.ref_name.include // [] | index("refs/heads/main")) as $main
-      | "\($id) \(.current_user_can_bypass) \(if $base != "main" and $main != null then "main" else "-" end)"' \
+      | "\($id) \(.current_user_can_bypass) \(if $base != "main" and $main != null then "main" else "-" end) \(.name)"' \
       <<<"$ruleset" 2>"$err" || return 1
   done
 }
@@ -90,7 +94,7 @@ worker_warn() {
 worker_login_check() {
   local login problem helpers=() gh_helper reply headers body seen owner_login pushes scope scopes=() extra=() held
   local records project repo base facts refusal rules fix names=() branches=() branch warn=() warn_fix='' gate=0 count noun
-  local queued=() merges unexempt id bypass shared holds='as sops/machine-setup.md'\''s "What holds each base and main" says'
+  local queued=() merges unexempt id bypass shared name ruleset holds='as sops/machine-setup.md'\''s "What holds each base and main" says'
   local projects=() fix_new="a new token, as sops/machine-setup.md says" doc='sops/machine-setup.md, "The worker login"'
   local -A repo_of=() base_of=() facts_of=()
   if ! login=$(worker_login 2>"$err"); then
@@ -224,12 +228,14 @@ worker_login_check() {
           "run team-doctor again once GitHub answers"
         return
       fi
-      while read -r id bypass shared; do
+      while read -r id bypass shared name; do
         [[ -n $id ]] || continue
-        fix="Daniel sets Repository admin's bypass to Exempt in ruleset $id, $holds"
+        # GitHub's Rulesets page lists a ruleset by its name.
+        ruleset="ruleset $id \"$name\""
+        fix="Daniel sets Repository admin's bypass to Exempt in $ruleset, $holds"
         [[ $shared != main ]] ||
-          fix="Daniel adds a $base ruleset with Repository admin Exempt, then removes $base from ruleset $id's targets, keeping main as made, $holds"
-        worker_warn "team-merge cannot merge into $base on $repo: ruleset $id gives the owner login the bypass $bypass, not exempt" "$fix"
+          fix="Daniel adds a $base ruleset with Repository admin Exempt and the rules \"Restrict updates\", \"Restrict deletions\" and \"Block force pushes\", then removes $base from the targets of $ruleset, keeping main as made, $holds"
+        worker_warn "team-merge cannot merge into $base on $repo: $ruleset gives the owner login the bypass $bypass, not exempt" "$fix"
       done <<<"$unexempt"
     done
     ((${#branches[@]})) || continue
