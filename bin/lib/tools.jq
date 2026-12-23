@@ -4,8 +4,8 @@
 # source being the exact install command for this machine; a tool whose lock entry does not name
 # $os is left out. tool_dirs($os; $home; $nvm; $brew; $root) gives the directories the tools are
 # installed into on $os, for the library's PATH; for CI, download_sources($os; $machine) gives
-# each download tool's install command alone, and release_install($name; $os; $machine) one
-# release tool's.
+# each download tool's install command alone, and download_install($name; $os; $machine) or
+# release_install($name; $os; $machine) one tool's.
 #
 # A tool the lock installs from GitHub or a publisher's archive has no pin or source of its own:
 # `from` picks "release", "fork" or "download", and the pin and the command come from that object.
@@ -17,12 +17,13 @@
 #            releases more than one thing tags (comment-check-v0.1.0); the pin is it without the v.
 #   fork     {repo, commit, version}: a build of that commit (make build, then bin/<name>); version
 #            is what the build reports, `git describe` of the commit.
-#   download {version, index, archives: {<os>-<arch>: {url, sha256}}}: a publisher's archive outside
-#            GitHub (MongoDB's Database Tools), a .tgz or a .zip whose <root>/bin/<name> is the
-#            binary, <root> being the archive's file name without its extension; it is downloaded
-#            to a mktemp file, checked against the recorded SHA-256, unpacked into a mktemp -d
-#            directory, only that binary installed with mode 755, and both removed. index is the
-#            publisher's release index, which a platform with no recorded archive is pointed at.
+#   download {version, index, archives: {<os>-<arch>: {url, sha256, member}}}: a publisher's
+#            archive (MongoDB's Database Tools, a GitHub release whose archives are not named as
+#            release's are), a .tgz, .tar.gz or .zip whose member is the binary's path inside it;
+#            it is downloaded to a mktemp file with a failure retried, checked against the recorded
+#            SHA-256, only the member unpacked into a mktemp -d directory and installed as <name>
+#            with mode 755, and both removed. index is the publisher's release index, which a
+#            platform with no recorded archive is pointed at.
 #   dir      {<os>: directory}: where the binary goes on each OS, which also says which OSes check
 #            it.
 
@@ -60,14 +61,12 @@ def download_source($os; $machine):
   | if $a == null then
       "bin/lib/tools.lock records no \($p) archive of \($name) \($d.version); see \($d.index)"
     else
-      ($a.url | split("/") | last) as $file
-      | ($file | sub("\\.(tgz|zip)$"; "")) as $root
-      | (if $os == "macos" then "shasum -a 256 -c" else "sha256sum -c -" end) as $check
-      | (if $file | endswith(".zip") then "unzip -q \"$f\" \($root)/bin/\($name) -d \"$d\""
-         else "tar -xzf \"$f\" -C \"$d\" \($root)/bin/\($name)" end) as $unpack
-      | "f=$(mktemp) && d=$(mktemp -d) && curl -fsSLo \"$f\" \($a.url)"
+      (if $os == "macos" then "shasum -a 256 -c" else "sha256sum -c -" end) as $check
+      | (if $a.url | endswith(".zip") then "unzip -q \"$f\" \($a.member) -d \"$d\""
+         else "tar -xzf \"$f\" -C \"$d\" \($a.member)" end) as $unpack
+      | "f=$(mktemp) && d=$(mktemp -d) && curl --retry 5 --retry-all-errors -fsSLo \"$f\" \($a.url)"
         + " && echo \"\($a.sha256)  $f\" | \($check) && \($unpack)"
-        + " && \(sudo_for($dir))mkdir -p \($dir) && \(sudo_for($dir))install -m 755 \"$d/\($root)/bin/\($name)\" \($dir)/\($name)"
+        + " && \(sudo_for($dir))mkdir -p \($dir) && \(sudo_for($dir))install -m 755 \"$d/\($a.member)\" \($dir)/\($name)"
         + " && rm -rf \"$f\" \"$d\""
     end;
 
@@ -75,6 +74,11 @@ def download_source($os; $machine):
 # toolkits job runs, so a new download entry needs no change there.
 def download_sources($os; $machine):
   .tools[] | select(.from == "download" and .dir[$os]) | download_source($os; $machine);
+
+# The install command of the download tool $name on $os and $machine: what CI runs for the one it
+# needs.
+def download_install($name; $os; $machine):
+  .tools[] | select(.name == $name and .from == "download" and .dir[$os]) | download_source($os; $machine);
 
 # The clone's core.abbrev is the 7 digits the lock's version ends in: git's own default grows with
 # the repository, and the build's git describe with it.

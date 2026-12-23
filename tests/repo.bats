@@ -3213,8 +3213,23 @@ ci_needed() {
   # shellcheck disable=SC2088 # the lock's own text, never expanded
   assert_equal "$(jq -r '[.tools[] | select(.from == "download") | .dir.arch] | unique | join(" ")' "$REPO_ROOT/bin/lib/tools.lock")" '~/.local/bin'
   run -0 jq -L "$REPO_ROOT/bin/lib" -r --arg os arch --arg machine x86_64 'include "tools"; download_sources($os; $machine)' "$REPO_ROOT/bin/lib/tools.lock"
-  assert_equal "$(grep -c '^f=$(mktemp) && d=$(mktemp -d) && curl -fsSLo "$f" https://' <<<"$output")" \
+  assert_equal "$(grep -c '^f=$(mktemp) && d=$(mktemp -d) && curl --retry 5 --retry-all-errors -fsSLo "$f" https://' <<<"$output")" \
     "$(jq '[.tools[] | select(.from == "download")] | length' "$REPO_ROOT/bin/lib/tools.lock")"
+}
+
+# CI lints with the lock's shellcheck, installed by the lock's own command, so no workflow states a
+# version of its own.
+@test "CI's shellcheck job installs tools.lock's shellcheck by tools.jq's command, on PATH before tests/run shellcheck" {
+  local ci=$REPO_ROOT/.github/workflows/ci.yml block install
+  block=$(sed -n '/^jobs:$/,$p' "$ci" | sed -n '/^  shellcheck:$/,/^  [a-z_-]*:$/p' | sed '1!{/^  [a-z_-]*:$/d}' | grep -v '^ *#')
+  grep -qxF "          fix=\$(jq -L bin/lib -r --arg os arch --arg machine x86_64 'include \"tools\"; download_install(\"shellcheck\"; \$os; \$machine)' bin/lib/tools.lock)" <<<"$block"
+  grep -qxF '          [[ -n $fix ]]' <<<"$block"
+  grep -qxF '          bash -c "$fix"' <<<"$block"
+  grep -qxF '          echo "$HOME/.local/bin" >>"$GITHUB_PATH"' <<<"$block"
+  (($(grep -n 'download_install' <<<"$block" | cut -d: -f1) < $(grep -nxF '      - run: tests/run shellcheck' <<<"$block" | cut -d: -f1)))
+  install=$(jq -L "$REPO_ROOT/bin/lib" -r --arg os arch --arg machine x86_64 'include "tools"; download_install("shellcheck"; $os; $machine)' "$REPO_ROOT/bin/lib/tools.lock")
+  [[ $install == *' curl '*'/shellcheck/releases/download/'*'.local/bin/shellcheck'* ]] || { echo "tools.lock has no command for shellcheck: $install" >&2; return 1; }
+  if grep -nE 'SHELLCHECK_|shellcheck-v[0-9]' "$ci"; then echo "ci.yml holds a second copy of the pin" >&2; return 1; fi
 }
 
 # The toolkits job installs Playwright's system libraries by tests/playwright-deps, which limits

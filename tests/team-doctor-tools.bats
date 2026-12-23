@@ -68,12 +68,15 @@ lock_has_its_shape() {
           and (.fork.commit | test("^[0-9a-f]{40}$"))
           and ("^\(.release.tag | ltrimstr("v") | gsub("\\."; "\\."))-[0-9]+-g\(.fork.commit[:7])$" as $describe
             | .fork.version | test($describe))))
-        # A download names its version in every archive'\''s file name, so a half-bumped pin fails.
+        # A download names its version in every archive'\''s URL, so a half-bumped pin fails, and
+        # member is where the archive holds the tool'\''s binary.
         and ((has("download") | not) or ((.download.version | test("^[0-9]+(\\.[0-9]+)+$"))
           and (.download.index | test("^https://"))
           and (.download.archives | keys == ["darwin-amd64", "darwin-arm64", "linux-amd64", "linux-arm64"])
-          and (.download.version as $v | .download.archives | all(.[];
-            (.url | test("^https://[^ ]+/[^/ ]+-\($v | gsub("\\."; "\\."))\\.(tgz|zip)$"))
+          and (.name as $name | .download.version as $v | .download.archives | all(.[];
+            (.url | test("^https://[^ ]+$")
+              and test("[-_/v]\($v | gsub("\\."; "\\."))[-_./]") and test("\\.(tgz|tar\\.gz|zip)$"))
+            and (.member | test("^([^/ ]+/)*\($name)$"))
             and (.sha256 | test("^[0-9a-f]{64}$"))))))
       else
         # A pin, a min, or both, the min then no higher than the pin.
@@ -87,7 +90,7 @@ lock_has_its_shape() {
 @test "tools.lock lists every tool of the spec once per OS, each with a version_cmd, a pattern, a pin or a min, and its sources" {
   lock_has_its_shape
   local os both=(claude node codegraph gh-axi chrome-devtools-axi chrome-devtools-mcp lavish-axi opencode bun
-    treehouse comment-check no-mistakes rustup cargo-nextest sccache cargo-deny mongodump mongorestore mongoimport op git jq tmux gh rsync docker docker-compose python bash go)
+    treehouse comment-check no-mistakes rustup cargo-nextest sccache cargo-deny mongodump mongorestore mongoimport shellcheck uv uvx gitleaks op git jq tmux gh rsync docker docker-compose python bash go)
   local mac_only=(coreutils findutils gnu-sed grep flock) arch_only=(gcc make unzip)
   for os in arch macos; do
     local expected=("${both[@]}")
@@ -97,15 +100,17 @@ lock_has_its_shape() {
   # Pinned: the tools the bootstrap installs itself, op on Linux only; Claude Code and rustup, which
   # update themselves, only warn.
   assert_equal "$(jq -r '[.tools[] | select(.pin or .from) | .name] | join(" ")' "$LOCK")" \
-    "claude node codegraph gh-axi chrome-devtools-axi chrome-devtools-mcp lavish-axi opencode bun treehouse comment-check no-mistakes rustup cargo-nextest sccache cargo-deny mongodump mongorestore mongoimport op"
+    "claude node codegraph gh-axi chrome-devtools-axi chrome-devtools-mcp lavish-axi opencode bun treehouse comment-check no-mistakes rustup cargo-nextest sccache cargo-deny mongodump mongorestore mongoimport shellcheck uv uvx gitleaks op"
   # treehouse and comment-check are GitHub releases, each archive's checksum recorded;
   # no-mistakes is Daniel's fork, built at a commit on its main past upstream's release (the next
   # test holds its version to both), and keeps upstream's release, which from = "release" would pin
   # instead.
   assert_equal "$(jq -r '[.tools[] | select(.from) | "\(.name)=\(.from)"] | join(" ")' "$LOCK")" \
-    "treehouse=release comment-check=release no-mistakes=fork mongodump=download mongorestore=download mongoimport=download"
-  # MongoDB's Database Tools ship every tool in one archive, so their entries name the same one.
-  assert_equal "$(jq -c '[.tools[] | select(.from == "download") | .download] | unique | length' "$LOCK")" 1
+    "treehouse=release comment-check=release no-mistakes=fork mongodump=download mongorestore=download mongoimport=download shellcheck=download uv=download uvx=download gitleaks=download"
+  # MongoDB's Database Tools ship every tool in one archive, and uv's release uv with uvx, so their
+  # entries name the same archives and differ only in the member each takes from it.
+  assert_equal "$(jq -r '[.tools[] | select(.from == "download")] | group_by(.download.archives | map_values(.url))
+    | map(map(.name) | sort | join("+")) | sort | join(" ")' "$LOCK")" "gitleaks mongodump+mongoimport+mongorestore shellcheck uv+uvx"
   assert_equal "$(jq -r '[.tools[] | select(.release) | "\(.name)=\(.release.repo)"] | join(" ")' "$LOCK")" \
     "treehouse=kunchenguid/treehouse comment-check=Chan-Software-Services/agent-team no-mistakes=kunchenguid/no-mistakes"
   assert_equal "$(jq -r '.tools[] | select(.fork) | "\(.name)=\(.fork.repo)"' "$LOCK")" "no-mistakes=Chan-Software-Services/no-mistakes"
@@ -502,12 +507,15 @@ ${channel}0-x86_64-unknown-linux-gnu"
   run -1 lock_has_its_shape "$lock"
   jq '(.tools[] | select(.name == "mongodump")).download.archives["linux-arm64"].url |= sub("100\\.20\\.1"; "100.21.0")' "$LOCK" >"$lock"
   run -1 lock_has_its_shape "$lock"
-  # A platform dropped, a checksum cut short, an archive that is neither .tgz nor .zip.
+  # A platform dropped, a checksum cut short, an archive that is neither a tarball nor a .zip, a
+  # member that is another tool's binary.
   jq '(.tools[] | select(.name == "mongodump")).download.archives |= del(.["darwin-amd64"])' "$LOCK" >"$lock"
   run -1 lock_has_its_shape "$lock"
   jq '(.tools[] | select(.name == "mongodump")).download.archives["linux-amd64"].sha256 |= .[1:]' "$LOCK" >"$lock"
   run -1 lock_has_its_shape "$lock"
   jq '(.tools[] | select(.name == "mongodump")).download.archives["linux-amd64"].url |= sub("\\.tgz$"; ".deb")' "$LOCK" >"$lock"
+  run -1 lock_has_its_shape "$lock"
+  jq '(.tools[] | select(.name == "uvx")).download.archives["linux-amd64"].member |= sub("uvx$"; "uv")' "$LOCK" >"$lock"
   run -1 lock_has_its_shape "$lock"
 }
 
@@ -515,7 +523,7 @@ ${channel}0-x86_64-unknown-linux-gnu"
   only_checks 030-tools.sh
   local name
   every_tool_fails arch -
-  for name in mongodump mongorestore mongoimport; do
+  for name in mongodump mongorestore mongoimport shellcheck uv uvx gitleaks; do
     assert_equal "$(line_of "tool $name")" "FAIL tool $name: not installed; fix: $(download_fix "$name" linux-amd64 'sha256sum -c -' tar)"
   done
   # An ARM Linux, then each Mac, gets its own archive; a Mac's is a .zip, checked with shasum.
@@ -556,6 +564,33 @@ ${channel}0-x86_64-unknown-linux-gnu"
   answer "mongodump --version"
   run_bin -1 team-doctor
   assert_equal "$(line_of 'tool mongodump')" "FAIL tool mongodump: not installed; fix: bin/lib/tools.lock records no linux-riscv64 archive of mongodump $pin; see https://downloads.mongodb.org/tools/db/full.json"
+}
+
+@test "a download's fix, run, installs only the member its lock records as an executable, and nothing from an archive whose SHA-256 does not match" {
+  local name member lock=$BATS_TEST_TMPDIR/tools.lock fix
+  # curl serves $ARCHIVE to the file the fix names (-fsSLo <file> <url>).
+  stub_script curl <<'EOF'
+cp "$ARCHIVE" "$5"
+EOF
+  for name in shellcheck uv uvx gitleaks; do
+    member=$(lock_of "$name" '.download.archives["linux-amd64"].member')
+    local src=$BATS_TEST_TMPDIR/$name-src bin=$BATS_TEST_TMPDIR/$name-home/.local/bin
+    mkdir -p "$src/$(dirname "$member")"
+    printf '#!/bin/sh\necho %s\n' "$name" >"$src/$member"
+    echo readme >"$src/README.md"
+    tar -czf "$src.tar.gz" -C "$src" "$member" README.md
+    export ARCHIVE=$src.tar.gz
+    # The lock's own checksum is the publisher's archive's, not this one's.
+    fix=$(jq -L "$CODE_CHECKOUT/bin/lib" -r --arg name "$name" 'include "tools"; download_install($name; "arch"; "x86_64")' "$LOCK")
+    HOME=$BATS_TEST_TMPDIR/$name-home run -1 bash -c "$fix"
+    [ ! -e "$bin/$name" ]
+    jq --arg name "$name" --arg sha "$(sha256sum "$src.tar.gz" | cut -d' ' -f1)" \
+      '(.tools[] | select(.name == $name)).download.archives["linux-amd64"].sha256 = $sha' "$LOCK" >"$lock"
+    fix=$(jq -L "$CODE_CHECKOUT/bin/lib" -r --arg name "$name" 'include "tools"; download_install($name; "arch"; "x86_64")' "$lock")
+    HOME=$BATS_TEST_TMPDIR/$name-home run -0 bash -c "$fix"
+    assert_equal "$(ls "$bin")" "$name"
+    assert_equal "$("$bin/$name")" "$name"
+  done
 }
 
 @test "on macOS each missing tool fails its line with its Homebrew or install command" {
