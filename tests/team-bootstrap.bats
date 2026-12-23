@@ -89,11 +89,11 @@ done: the team home shares history with origin's dev"
   assert_equal "$(cat "$HOME/.config/agent-team/home")" "$TEAM_HOME"
   assert_equal "$(stage_lines packages)" "running: brew install 1password-cli git jq tmux gh rsync python@3.12 bash go coreutils findutils gnu-sed grep flock
 running: brew install --cask docker-desktop"
-  assert_equal "$(stage_lines tools | sed -n '1,4p;11,21p')" "running: curl -fsSL https://claude.ai/install.sh | bash -s $(lock_pin claude)
+  assert_equal "$(stage_lines tools | sed -n '1,4p;11,25p')" "running: curl -fsSL https://claude.ai/install.sh | bash -s $(lock_pin claude)
 running: curl -fsSL https://raw.githubusercontent.com/nvm-sh/nvm/v0.40.3/install.sh | bash
 running: nvm install $node && nvm alias default $node
 running: npm install -g @colbymchenry/codegraph@$(lock_pin codegraph)
-running: f=\$(mktemp) && curl --retry 5 --retry-all-errors -fsSLo \"\$f\" https://github.com/kunchenguid/treehouse/releases/download/$tag/treehouse-$tag-darwin-arm64.tar.gz && echo \"$sha  \$f\" | shasum -a 256 -c && mkdir -p ~/.local/bin && tar -xzf \"\$f\" -C ~/.local/bin treehouse && rm -f \"\$f\"
+running: f=\$(mktemp) && curl --retry 5 --retry-all-errors --speed-limit 1 --speed-time 60 -fsSLo \"\$f\" https://github.com/kunchenguid/treehouse/releases/download/$tag/treehouse-$tag-darwin-arm64.tar.gz && echo \"$sha  \$f\" | shasum -a 256 -c && mkdir -p ~/.local/bin && tar -xzf \"\$f\" -C ~/.local/bin treehouse && rm -f \"\$f\"
 running: $(release_fix comment-check darwin-arm64 'shasum -a 256 -c')
 running: $FORK_BUILD
 running: $(lock_of rustup .source.macos)
@@ -103,6 +103,10 @@ running: $(lock_of cargo-deny .source.macos)
 running: $(download_fix mongodump darwin-arm64 'shasum -a 256 -c' unzip)
 running: $(download_fix mongorestore darwin-arm64 'shasum -a 256 -c' unzip)
 running: $(download_fix mongoimport darwin-arm64 'shasum -a 256 -c' unzip)
+running: $(download_fix shellcheck darwin-arm64 'shasum -a 256 -c' tar)
+running: $(download_fix uv darwin-arm64 'shasum -a 256 -c' tar)
+running: $(download_fix uvx darwin-arm64 'shasum -a 256 -c' tar)
+running: $(download_fix gitleaks darwin-arm64 'shasum -a 256 -c' tar)
 running: mkdir -p ~/.no-mistakes/bin && install -m 755 $CODE_CHECKOUT/bin/lib/opencode-gate ~/.no-mistakes/bin/opencode-gate"
   assert_equal "$(cat "$STUB_CALLS/rustup-init.log")" "rustup-init -y --no-modify-path --default-toolchain none --profile minimal"
   assert_equal "$(grep -m1 config.yaml <<<"$output")" "tools: ~/.no-mistakes/config.yaml is not there: Daniel's team-secrets restore brings it (the secret no-mistakes-config), then team-bootstrap --stage tools names the wrapper in it"
@@ -112,9 +116,12 @@ running: mkdir -p ~/.no-mistakes/bin && install -m 755 $CODE_CHECKOUT/bin/lib/op
 git checkout -q $(lock_of no-mistakes .fork.commit)
 make build
 install -m 755 <d>/bin/no-mistakes $HOME/.no-mistakes/bin/no-mistakes"
-  assert_equal "$(stage_lines tools | tail -n 3)" "running: add ~/.local/bin to PATH in ~/.zshrc
+  # The daemon's restart comes after the rc lines, which its login shell takes its PATH from.
+  assert_equal "$(stage_lines tools | tail -n 5)" "running: add ~/.local/bin to PATH in ~/.zshrc
 running: add ~/.no-mistakes/bin to PATH in ~/.zshrc
-running: add ~/.cargo/bin to PATH in ~/.zshrc"
+running: add ~/.cargo/bin to PATH in ~/.zshrc
+running: no-mistakes daemon restart
+restarted the gate's daemon, so it runs the installed no-mistakes and reads your login shell's PATH again"
   assert_equal "$(cat "$HOME/.zshrc")" "export PATH=\"\$HOME/.local/bin:\$PATH\" # team-bootstrap
 export PATH=\"\$HOME/.no-mistakes/bin:\$PATH\" # team-bootstrap
 export PATH=\"\$HOME/.cargo/bin:\$PATH\" # team-bootstrap"

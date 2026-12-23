@@ -393,7 +393,7 @@ already logged done role=builder session=c0000001"
   sends builder:02 question "text=which file?"
   run_bin -0 --separate-stderr team-next T7 --report "$id"
   assert_equal "$(tail -n 2 <<<"$output")" "returned $tw3 for ticket 03
-no hand-off for QUESTION"
+no hand-off for QUESTION: answer it from the plan and spec and log your answer with team-log T7 ruling on=question ref=$id level=<trivial|minor|major> what=<your answer> why=<why> cost=<what it costs if wrong>, or ask Daniel with team ask T7 <id> --file <question> --from <role>"
   [[ ! -d $tw3 ]]
   # A fill returns a done ticket's worktree before it launches into the slot it frees.
   event ticket-done '{ticket: "02", commits: ["0123456"], head: "0123456"}'

@@ -625,6 +625,7 @@ impl Platform for RecordsSocketLimits {
         fn file_state(path: &Path) -> Result<Option<FileState>, Error>;
         fn real_path(path: &Path) -> Result<Option<PathBuf>, Error>;
         fn files_in(directory: &Path) -> Result<Vec<PathBuf>, Error>;
+        fn directories_in(directory: &Path) -> Result<Vec<PathBuf>, Error>;
         fn remove(path: &Path) -> Result<(), Error>;
         fn create_dir_all(path: &Path) -> Result<(), Error>;
         fn make_private(path: &Path) -> Result<(), Error>;

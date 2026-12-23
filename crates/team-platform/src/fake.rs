@@ -65,6 +65,9 @@ pub enum Operation {
     FilesIn {
         directory: PathBuf,
     },
+    DirectoriesIn {
+        directory: PathBuf,
+    },
     Remove {
         path: PathBuf,
     },
@@ -559,6 +562,14 @@ impl Platform for FakePlatform {
         });
         self.inside(directory)?;
         files::files_in(directory)
+    }
+
+    fn directories_in(&self, directory: &Path) -> Result<Vec<PathBuf>, Error> {
+        self.record(Operation::DirectoriesIn {
+            directory: directory.to_path_buf(),
+        });
+        self.inside(directory)?;
+        files::directories_in(directory)
     }
 
     fn remove(&self, path: &Path) -> Result<(), Error> {

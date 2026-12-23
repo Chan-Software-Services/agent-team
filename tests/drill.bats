@@ -102,6 +102,7 @@ SH
   run_bin -0 team-thread T1 home "Do the work"
   echo "the brief" >"$TEAM_HOME/tasks/T1/brief.md"
   # Its plan approved, a feature task takes its builder.
+  run_bin -0 team-log T1 ruling on=plan level=minor 'what=Approve the plan' 'why=It is small' 'cost=A fix round'
   run_bin -0 team-log T1 plan-approved by=coordinator
   # Its sessions list no pid, so on Linux team-capacity place warns that it cannot place it.
   run_bin -0 --separate-stderr team-worker T1 builder "$wt" -- "Read your brief at $TEAM_HOME/tasks/T1/brief.md"
@@ -227,6 +228,7 @@ posts() {
   printf '%s\n' two.txt three.txt >"$wt/.scratch/task/scope.txt"
   printf '# 02: two\n\nBlocked by: None\nTouches: two.txt\n\n- [ ] it works\n' >"$wt/.scratch/task/tickets/02-two.md"
   printf '# 03: three\n\nBlocked by: 02\nTouches: three.txt\n\n- [ ] it works\n' >"$wt/.scratch/task/tickets/03-three.md"
+  run_bin -0 team-log T1 ruling on=plan level=minor 'what=Approve the plan' 'why=It is small' 'cost=A fix round'
   run_bin -0 team-log T1 plan-approved by=coordinator parallel=2
   run_bin -0 --separate-stderr team-next T1 --fill
   local twt=$HOME/slots/home/2 lt2=$laptop/home/slots/home/2 thead old
@@ -442,7 +444,8 @@ Only in $TEAM_HOME.pre-rewrite/tasks/T1: old.git"
 @test "stale lease: laptop takes it only once it is stale and with --steal; home-pc's next heartbeat fences it, and its hook blocks a reply and a push" {
   # A fresh lease is a conflict (75), to retry once the holder releases; a stale one is refused (1).
   on_machine laptop run_bin -75 --separate-stderr team lease take
-  assert_contains "$stderr" "the lease is held by home-pc (epoch 1), fresh: renewed 0 minutes ago"
+  # The minutes are the run's own age, which a slow machine takes past 0.
+  [[ $stderr =~ "the lease is held by home-pc (epoch 1), fresh: renewed "[0-9]+" minutes ago" ]]
 
   age_lease 61
   on_machine laptop unrenewed 61

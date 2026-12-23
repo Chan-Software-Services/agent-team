@@ -41,6 +41,11 @@ from_now() {
   date -u -d "@$(($(date +%s) + $1 * 3600))" +%FT%TZ
 }
 
+# week <jq filter>: <jq filter> of the week in the status's object on $output, one compact line.
+week() {
+  jq -c ".week | $1" <<<"$output"
+}
+
 # day_file <machine> <at>: the path of <machine>'s day file of the time <at>, the file team-quota
 # line appends a reading taken then to, its directory made.
 day_file() {
@@ -158,6 +163,7 @@ path_without() {
   assert_contains "$output" "Usage: team-quota line"
   assert_contains "$output" "team-quota usage"
   assert_contains "$output" "model_reading"
+  assert_contains "$output" "week is how much of the week is used"
   # The failures' whys, the attempt record, --if-due, the exit codes and the test seam.
   local part
   for part in "team-quota usage [--if-due]" "claude is not on the PATH" "Claude Code gave no get_usage answer" \
@@ -773,7 +779,7 @@ resets $fable UTC"
   run_bin -0 team-quota status
   assert_equal "$output" "no quota reading yet: no session has shown a status line since team-quota was set up"
   run_bin -0 team-quota status --json
-  assert_equal "$(jq -c . <<<"$output")" '{"schema":"team-quota/1","reading":null,"age_minutes":null,"fresh":false,"windows":[],"model_reading":null,"model_age_minutes":null,"model_fresh":false,"model_problem":null,"model_note":null}'
+  assert_equal "$(jq -c . <<<"$output")" '{"schema":"team-quota/1","reading":null,"age_minutes":null,"fresh":false,"windows":[],"week":null,"model_reading":null,"model_age_minutes":null,"model_fresh":false,"model_problem":null,"model_note":null}'
 }
 
 @test "status gives the newest reading across machines' day files and the state file" {
@@ -827,6 +833,76 @@ resets $fable UTC"
   run_bin -0 team-quota status
   assert_contains "${lines[1]}" "five_hour 97% (reset at "
   assert_contains "${lines[1]}" ", since this reading)"
+}
+
+@test "status says the week of a usage reading at most 60 minutes old, over a newer and lower line reading" {
+  local at resets
+  at=$(ago 60)
+  usage_reading laptop "$at"
+  reading home-pc "$(ago 5)" 52
+  run_bin -0 team-quota status --json
+  resets=$(jq -r .windows.seven_day.resets_at "$(day_file laptop "$at")")
+  assert_equal "$(week .)" \
+    "{\"used\":77,\"resets_at\":\"$resets\",\"reset\":false,\"reset_text\":\"resets $(TZ=UTC date -d "$resets" '+%a %H:%M')\",\"at\":\"$at\",\"age_minutes\":60,\"fresh\":true,\"source\":\"usage\"}"
+  # The windows are still the newest reading's.
+  assert_equal "$(jq -c '{machine: .reading.machine, used: .windows[0].used}' <<<"$output")" '{"machine":"home-pc","used":52}'
+}
+
+@test "status says the week of the newest reading of any kind once the usage reading is over 60 minutes old" {
+  reading home-pc "$(ago 90)" 52
+  usage_reading laptop "$(ago 61)"
+  run_bin -0 team-quota status --json
+  assert_equal "$(week '{used, age_minutes, fresh, source}')" '{"used":77,"age_minutes":61,"fresh":false,"source":"usage"}'
+  reading home-pc "$(ago 5)" 40
+  run_bin -0 team-quota status --json
+  assert_equal "$(week '{used, age_minutes, fresh, source}')" '{"used":40,"age_minutes":5,"fresh":true,"source":"line"}'
+}
+
+@test "status passes over a usage reading with no week" {
+  local at
+  at=$(ago 5)
+  jq -cn --arg at "$at" --arg reset "$(from_now 24)" \
+    '{at: $at, machine: "laptop", source: "usage", windows: {five_hour: {used: 23, resets_at: $reset}}, models: []}' \
+    >>"$(day_file laptop "$at")"
+  # Nothing holds the week: it is null, though there is a reading.
+  run_bin -0 team-quota status --json
+  assert_equal "$(week .)" null
+  assert_equal "$(jq -c .reading.machine <<<"$output")" '"laptop"'
+  reading home-pc "$(ago 10)" 52
+  run_bin -0 team-quota status --json
+  assert_equal "$(week '{used, age_minutes, source}')" '{"used":52,"age_minutes":10,"source":"line"}'
+  # The newest usage reading that holds a week, not the newest usage reading.
+  usage_reading laptop "$(ago 30)"
+  run_bin -0 team-quota status --json
+  assert_equal "$(week '{used, age_minutes, source}')" '{"used":77,"age_minutes":30,"source":"usage"}'
+}
+
+@test "status says the week of the newest line reading when no usage was ever read" {
+  reading home-pc "$(ago 200)" 40
+  reading laptop "$(ago 90)" 52
+  run_bin -0 team-quota status --json
+  assert_equal "$(week '{used, age_minutes, fresh, source}')" '{"used":52,"age_minutes":90,"fresh":false,"source":"line"}'
+}
+
+@test "status says the week of this machine's own usage reading, which only its attempt record holds" {
+  mkdir -p "${state%/*}"
+  jq -cn --arg at "$(ago 20)" --arg reset "$(from_now 24)" \
+    '{at: $at, ok: true, why: null, reading: {at: $at, machine: "home-pc", source: "usage",
+      windows: {seven_day: {used: 96.4, resets_at: $reset}}, models: []}}' >"${state%/*}/quota-usage.json"
+  reading laptop "$(ago 5)" 52
+  run_bin -0 team-quota status --json
+  assert_equal "$(week '{used, age_minutes, source}')" '{"used":96.4,"age_minutes":20,"source":"usage"}'
+}
+
+@test "status says a week whose window has reset since the reading is reset" {
+  local at past
+  at=$(ago 30) past=$(ago 10)
+  jq -cn --arg at "$at" --arg past "$past" \
+    '{at: $at, machine: "laptop", source: "usage", windows: {seven_day: {used: 100, resets_at: $past}}, models: []}' \
+    >>"$(day_file laptop "$at")"
+  run_bin -0 team-quota status --json
+  assert_equal "$(week '{used, reset, reset_text}')" \
+    "{\"used\":100,\"reset\":true,\"reset_text\":\"reset at $(TZ=UTC date -d "$past" '+%a %H:%M'), since this reading\"}"
 }
 
 @test "status skips a line that is not a reading" {

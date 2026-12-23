@@ -100,6 +100,7 @@ agent_path_override:
 # it for another reason while $STUB_FIXTURES/restart-fails is.
 daemon_restart_logged() {
   printf '%s\n' 'echo "$*" >>"$STUB_CALLS/no-mistakes-daemon.log"' \
+    'cat "$HOME/.bashrc" >"$STUB_CALLS/bashrc-at-restart" 2>/dev/null || true' \
     'if [[ -f $STUB_FIXTURES/restart-refused ]]; then' \
     '  echo "daemon is running a pipeline: wait for it to finish or pass --force" >&2' \
     '  exit 1' \
@@ -122,9 +123,11 @@ daemon_restart_logged() {
 
   run_bin -0 team-bootstrap --stage tools
   assert_contains "$output" "tools: running: $restart"
-  assert_contains "$output" "tools: restarted the gate's daemon onto the no-mistakes now installed"
+  assert_contains "$output" "tools: restarted the gate's daemon, so it runs the installed no-mistakes and reads your login shell's PATH again"
   assert_equal "$(cat "$STUB_CALLS/no-mistakes-daemon.log")" "daemon restart"
   assert_contains "$(tail -n3 "$HOME/.local/state/agent-team/bootstrap.log")" "tools: $restart"
+  # The restarted daemon reads the login shell's PATH, so the rc lines are there before it starts.
+  assert_contains "$(cat "$STUB_CALLS/bashrc-at-restart")" 'export PATH="$HOME/.no-mistakes/bin:$PATH" # team-bootstrap'
 
   # A rerun with nothing to install and the gate daemon line passing restarts nothing.
   run_bin -0 team-bootstrap --stage tools
@@ -142,7 +145,7 @@ daemon_restart_logged() {
   assert_contains "$(stage_lines check | grep '^doctor: FAIL')" "FAIL gate daemon: the gate's daemon (pid 4242) still runs $TOOL_STUBS/no-mistakes, deleted since it started, so its gate runs are not the no-mistakes the tool no-mistakes line checked; fix: Daniel or the coordinator runs no-mistakes daemon restart (never --force) once no gate runs"
   run_bin -0 team-bootstrap --stage tools
   assert_contains "$output" "tools: running: no-mistakes daemon restart"
-  assert_contains "$output" "tools: restarted the gate's daemon onto the no-mistakes now installed"
+  assert_contains "$output" "tools: restarted the gate's daemon, so it runs the installed no-mistakes and reads your login shell's PATH again"
   assert_equal "$(cat "$STUB_CALLS/no-mistakes-daemon.log")" "daemon restart"
 
   # A pipeline refuses the restart: said with the step to take, the stage done, --force never
@@ -150,14 +153,14 @@ daemon_restart_logged() {
   touch "$STUB_FIXTURES/restart-refused"
   : >"$STUB_CALLS/no-mistakes-daemon.log"
   run_bin -0 team-bootstrap --stage tools
-  assert_contains "$output" "tools: the gate's daemon runs a pipeline (no-mistakes daemon restart: daemon is running a pipeline: wait for it to finish or pass --force), so it keeps the old no-mistakes until it restarts: once no gate runs, run no-mistakes daemon restart (never --force)"
+  assert_contains "$output" "tools: the gate's daemon runs a pipeline (no-mistakes daemon restart: daemon is running a pipeline: wait for it to finish or pass --force), so it runs as it started until it restarts: once no gate runs, run no-mistakes daemon restart (never --force)"
   assert_equal "$(cat "$STUB_CALLS/no-mistakes-daemon.log")" "daemon restart"
 
   # A restart that fails for any other reason names no pipeline, and the stage goes on too.
   rm "$STUB_FIXTURES/restart-refused"
   touch "$STUB_FIXTURES/restart-fails"
   run_bin -0 team-bootstrap --stage tools
-  assert_contains "$output" "tools: the gate's daemon did not restart (no-mistakes daemon restart: Error: the unit did not start), so it may keep the old no-mistakes until it does: once no gate runs, run no-mistakes daemon restart (never --force)"
+  assert_contains "$output" "tools: the gate's daemon did not restart (no-mistakes daemon restart: Error: the unit did not start), so it may run as it started until it does: once no gate runs, run no-mistakes daemon restart (never --force)"
   [[ $output != *"runs a pipeline"* ]]
   rm "$STUB_FIXTURES/restart-fails"
 
@@ -170,6 +173,23 @@ daemon_restart_logged() {
   run_bin -0 team-bootstrap --stage tools
   assert_equal "$(cat "$STUB_CALLS/no-mistakes-daemon.log")" ""
   [[ $output != *"daemon restart"* ]]
+}
+
+@test "tools: a failing gate uv line or a uv install restarts the daemon, so it takes the login shell's PATH again" {
+  tools_at arch
+  daemon_restart_logged
+  mkdir -p "$BATS_TEST_TMPDIR/no-uv"
+  daemon_path "$BATS_TEST_TMPDIR/no-uv"
+  run_bin -0 team-bootstrap --stage tools
+  assert_contains "$output" "tools: running: no-mistakes daemon restart"
+  assert_equal "$(cat "$STUB_CALLS/no-mistakes-daemon.log")" "daemon restart"
+
+  # With no uv the gate uv line only warns: the run that installs uv restarts the daemon too.
+  : >"$STUB_CALLS/no-mistakes-daemon.log"
+  answer "$(lock_of uv .version_cmd)"
+  run_bin -0 team-bootstrap --stage tools
+  assert_contains "$output" "uv/releases/download"
+  assert_equal "$(cat "$STUB_CALLS/no-mistakes-daemon.log")" "daemon restart"
 }
 
 # rustup default <channel> logs its call and makes <channel> the default rustup toolchain list

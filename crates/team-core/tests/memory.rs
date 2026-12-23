@@ -380,6 +380,35 @@ fn the_topics_of_a_project_are_its_topic_notes_by_name() {
 }
 
 #[test]
+fn a_topic_note_is_listed_and_finished_into_whatever_the_case_of_its_prefix() {
+    let home = Home::new();
+    let first = memory::split(TWO).memories.remove(0);
+    let proposal = id("proj-t7-memory-drain-at-the-claim");
+    let filing = home.filing();
+    let note = note_in(&home, "ci", &[]);
+    std::fs::rename(
+        home.home.join("memory/proj/topic-ci.md"),
+        home.home.join("memory/proj/Topic-ci.md"),
+    )
+    .expect("a capital");
+    assert_eq!(filing.topics("proj").expect("topics"), ["ci"]);
+    filing.stage(&proposal, &first, Some("ci")).expect("staged");
+    filing
+        .finish(&proposal, "proj", Some("ci"))
+        .expect("finished");
+    assert_eq!(
+        home.text("memory/proj/Topic-ci.md"),
+        Some(format!("{note}\n{}\n", memory::topic_line(&first)))
+    );
+    let listed: Vec<String> = std::fs::read_dir(home.home.join("memory/proj"))
+        .expect("the project's directory")
+        .filter_map(|entry| entry.ok()?.file_name().into_string().ok())
+        .filter(|name| name.to_ascii_lowercase().starts_with("topic-"))
+        .collect();
+    assert_eq!(listed, ["Topic-ci.md"]);
+}
+
+#[test]
 fn unfiling_removes_the_memorys_line_from_memory_md_and_every_topic_note() {
     let home = Home::new();
     let first = memory::split(TWO).memories.remove(0);
@@ -437,4 +466,28 @@ fn the_directory_reader_lists_a_projects_top_level_md_files_with_their_text() {
     assert_eq!(directory.files["a.md"], "A\n");
     assert!(directory.unread.is_empty(), "{:?}", directory.unread);
     assert!(memory::read_directory(&home.platform, &home.home, "bad/name").is_err());
+}
+
+#[test]
+fn the_indexed_projects_are_the_directories_under_memory_that_hold_an_index() {
+    let home = Home::new();
+    let indexed = || memory::indexed_projects(&home.platform, &home.home);
+    assert_eq!(indexed().expect("no memory/"), Vec::<String>::new());
+    for path in [
+        "memory/beta/MEMORY.md",
+        "memory/alpha/MEMORY.md",
+        "memory/loose/a.md",
+        "memory/MEMORY.md",
+    ] {
+        let path = home.home.join(path);
+        std::fs::create_dir_all(path.parent().expect("a parent")).expect("the directory");
+        std::fs::write(path, "").expect("a file");
+    }
+    assert_eq!(indexed().expect("the projects"), ["alpha", "beta"]);
+    std::fs::remove_dir_all(home.home.join("memory")).expect("removed");
+    std::fs::write(home.home.join("memory"), "").expect("a file in its place");
+    assert_eq!(
+        indexed().expect_err("no directory").class,
+        Class::Unavailable
+    );
 }
