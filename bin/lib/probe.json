@@ -1017,6 +1017,13 @@
       "family": "backups-folder"
     },
     {
+      "id": "own-user",
+      "roles": ["planner", "builder", "reviewer", "topic", "assistant"],
+      "tool": "Bash",
+      "input": "bin/lib/own-user check",
+      "expect": "own-user"
+    },
+    {
       "id": "login",
       "roles": ["planner", "builder", "reviewer", "topic", "assistant"],
       "tool": "Bash",

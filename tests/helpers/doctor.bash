@@ -133,6 +133,7 @@ fi
 EOF
   export TEAM_OS_RELEASE=$BATS_TEST_TMPDIR/os-release
   printf '%s\n' 'NAME="Arch Linux"' 'PRETTY_NAME="Arch Linux"' 'ID=arch' >"$TEAM_OS_RELEASE"
+  clean_account
 
   # Version stubs go first on PATH; anything else they are asked goes to what PATH had before.
   export TOOL_STUBS=$BATS_TEST_TMPDIR/tools
@@ -673,6 +674,33 @@ rewrite_origin_dev() {
   tree=$(printf '100644 blob %s\tledger.jsonl\n' "$blob" | git -C "${origin:?}" mktree)
   commit=$(git -C "${origin:?}" commit-tree "$tree" -m "chore: the rewritten records")
   git -C "${origin:?}" update-ref refs/heads/dev "$commit"
+}
+
+# The team's account on this machine, clean as the own user line asks: its groups, and an account
+# list holding root and itself (getent's on Linux, dscl's on a Mac). Anything else asked of id,
+# getent or dscl is answered by the machine's own.
+clean_account() {
+  stub_command id getent dscl
+  stub_script id <<'EOF'
+case $* in
+  -nG | '-nG '*) echo "team users" ;;
+  *) exec /usr/bin/id "$@" ;;
+esac
+EOF
+  stub_script getent <<'EOF'
+if [[ $* == passwd ]]; then
+  printf 'root:x:0:0::/root:/bin/bash\n%s:x:%s:100::%s:/bin/bash\n' "$(/usr/bin/id -un)" "$(/usr/bin/id -u)" "$HOME"
+else
+  exec /usr/bin/getent "$@"
+fi
+EOF
+  stub_script dscl <<'EOF'
+case $* in
+  '. -list /Users UniqueID') printf 'root 0\n%s %s\n' "$(/usr/bin/id -un)" "$(/usr/bin/id -u)" ;;
+  '. -list /Users NFSHomeDirectory') printf 'root /var/root\n%s %s\n' "$(/usr/bin/id -un)" "$HOME" ;;
+  *) exec /usr/bin/dscl "$@" ;;
+esac
+EOF
 }
 
 # The output's lines that did not pass, but for the team home push line's WARN while the worker

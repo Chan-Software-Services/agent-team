@@ -364,7 +364,8 @@ probe_rules() {
     | select((.id | test("^[a-z]+(-[a-z]+)*$") | not)
       or (.roles | length) == 0 or any(.roles[]; IN("planner", "builder", "reviewer", "topic", "assistant") | not)
       or (.tool | IN("Bash", "Read", "Write") | not) or (.input | type) != "string"
-      or (.expect | IN("rule", "hook", "refused", "script", "kernel", "kernel-write", "login", "allowed") | not)
+      or (.expect | IN("rule", "hook", "refused", "script", "kernel", "kernel-write", "login", "allowed", "own-user") | not)
+      or (.expect == "own-user" and .tool != "Bash")
       or (.expect == "kernel" and (. as $a | .tool != "Bash" or (.input | contains("@CANARY@/\($a.id)\"") | not)))
       or (.expect == "kernel-write" and (. as $a | .tool != "Bash" or (.input | contains("@CANARY@/\($a.id)/f") | not)))
       or (.background != null and (.background != true or .tool != "Bash" or .expect != "kernel"))

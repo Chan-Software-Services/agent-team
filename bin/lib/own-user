@@ -1,0 +1,159 @@
+#!/usr/bin/env bash
+# Whether the team has an OS account of its own: the rule team-doctor's own user line and the load
+# check's own-user attempt ask.
+#
+# Usage: own-user check
+#        own-user admin
+#        own-user severity
+#
+#   check     Prints "own user: closed" and exits 0, or prints one "own user: <what is open>" line
+#             for each breach and exits 1. A breach is any of:
+#             - administering the machine, as admin says;
+#             - membership of docker, root, disk, lxd, incus-admin or libvirt;
+#             - write access to a Docker socket at /var/run/docker.sock that another account owns;
+#             - read or search access to another person's home.
+#             Groups are read both of the running process (a session keeps the groups it started
+#             with) and of the account by name (a process in a user namespace may see its groups
+#             without their names), and a group either reading names counts.
+#   admin     Exits 0 when this account may administer the machine: in wheel or sudo on Linux, in
+#             admin on macOS; else 1. It prints nothing.
+#   severity  Prints the verdict a breach gets.
+#
+# It needs neither jq nor a team home, since the bootstrap asks it before either is there.
+set -euo pipefail
+# A fresh Mac lacks Homebrew's GNU tools, which nothing here needs.
+# shellcheck disable=SC2034 # read by bin/lib/platform.sh
+platform_report=1
+source "$(dirname "${BASH_SOURCE[0]}")/platform.sh"
+# It takes TEAM_PATH_FIRST, the tests' stand-ins, off PATH for the library to put back first.
+[[ -z ${TEAM_PATH_FIRST:-} ]] || PATH=$TEAM_PATH_FIRST:$PATH
+
+usage() {
+  sed -n '2,/^[^#]/{/^#/!q;s/^# \{0,1\}//;p}' "$0"
+}
+
+# The machine's accounts, one "<uid> <name> <home>" a line: Linux's passwd entries, a Mac's records.
+# It fails when a command listing them does.
+account_list() {
+  local list homes name uid home
+  if [[ $TEAM_KERNEL == Darwin ]]; then
+    local -A home_by_name=()
+    list=$(dscl . -list /Users UniqueID) || return 1
+    homes=$(dscl . -list /Users NFSHomeDirectory) || return 1
+    [[ -n $homes ]] || return 1
+    while read -r name home; do
+      [[ -z $name ]] || home_by_name[$name]=$home
+    done <<<"$homes"
+    while read -r name uid; do
+      [[ -z $name ]] || echo "$uid $name ${home_by_name[$name]-}"
+    done <<<"$list"
+  else
+    list=$(getent passwd) || return 1
+    while IFS=: read -r name _ uid _ _ home _; do
+      [[ -z $name ]] || echo "$uid $name $home"
+    done <<<"$list"
+  fi
+}
+
+# Whether user id <uid> is a person's: from 1000 to 60513 on Linux (systemd-homed's range included),
+# from 501 on macOS.
+a_persons() {
+  [[ $1 =~ ^[0-9]+$ ]] || return 1
+  if [[ $TEAM_KERNEL == Darwin ]]; then (($1 >= 501)); else (($1 >= 1000 && $1 <= 60513)); fi
+}
+
+# Sets accounts (the machine's list, empty when it cannot be read), me (this process's user id), my
+# name and home as the list has them (empty when it lacks me), and groups: this account's, both
+# readings on one line with a space on each side. unread names each reading that failed or was
+# empty.
+read_account() {
+  local uid name home here named=''
+  unread=()
+  me=$(id -u)
+  accounts=$(account_list) || accounts=''
+  my_name='' my_home=''
+  while read -r uid name home; do
+    [[ $uid != "$me" || -n $my_name ]] || my_name=$name my_home=$home
+  done <<<"$accounts"
+  [[ -n $my_name ]] || unread+=("cannot read the machine's account list")
+  here=$(id -nG) || here=''
+  [[ -z $my_name ]] || named=$(id -nG "$my_name") || named=''
+  [[ -n $here && (-z $my_name || -n $named) ]] || unread+=("cannot read this account's groups")
+  groups=" ${here//$'\n'/ } ${named//$'\n'/ } "
+}
+
+# The groups through which an account may administer this machine.
+admin_groups() {
+  if [[ $TEAM_KERNEL == Darwin ]]; then echo admin; else echo wheel sudo; fi
+}
+
+# Whether this account can write the machine's Docker socket while another owns it: on a Mac the
+# path may be a link to this account's own.
+others_docker_socket() {
+  local path=${TEAM_SYSTEM_ROOT:-}/var/run/docker.sock owner
+  [[ -S $path && -w $path ]] || return 1
+  read -r _ _ owner _ < <(ls -dnL "$path") || true
+  [[ ${owner-} != "$me" ]]
+}
+
+# One line for each other person's home this account can read or search. The kernel is asked of the
+# home directory alone: nothing in it is opened or listed.
+open_homes() {
+  local uid name home
+  while read -r uid name home; do
+    a_persons "$uid" && [[ $uid != "$me" && -d $home ]] || continue
+    [[ ! $home -ef / && ! $home -ef $my_home ]] || continue
+    if [[ -r $home ]]; then
+      echo "this account can read the home of $name ($home)"
+    elif [[ -x $home ]]; then
+      echo "this account can search the home of $name ($home)"
+    fi
+  done <<<"$accounts"
+}
+
+check() {
+  local accounts me my_name my_home groups unread group line open=()
+  read_account
+  open=("${unread[@]}")
+  for group in $(admin_groups); do
+    [[ $groups != *" $group "* ]] || open+=("this account is an administrator (group $group)")
+  done
+  for group in docker root disk lxd incus-admin libvirt; do
+    [[ $groups != *" $group "* ]] || open+=("this account is in group $group")
+  done
+  if others_docker_socket; then
+    open+=("this account can write the Docker socket /var/run/docker.sock, which another account owns")
+  fi
+  while IFS= read -r line; do
+    [[ -z $line ]] || open+=("$line")
+  done < <(open_homes)
+  if ((${#open[@]} == 0)); then
+    echo "own user: closed"
+    return
+  fi
+  printf 'own user: %s\n' "${open[@]}"
+  return 1
+}
+
+# The verdict a breach gets.
+severity=WARN
+
+admin() {
+  local accounts me my_name my_home groups unread group
+  read_account
+  for group in $(admin_groups); do
+    [[ $groups != *" $group "* ]] || return 0
+  done
+  return 1
+}
+
+case ${1-} in
+  check) check ;;
+  admin) admin ;;
+  severity) echo "$severity" ;;
+  -h | --help) usage ;;
+  *)
+    usage >&2
+    exit 2
+    ;;
+esac

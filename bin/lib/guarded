@@ -45,7 +45,8 @@
 # (confine.py, confine-roots, confine-shell, confine-session), its write sets (confine-writes),
 # the ledger relay's spool (ledger-relay.sh) and the command guard's broker rows
 # (broker_rules.py), the Discord channels file, which names where Daniel's words count
-# (discord-channels), the Rust build's own guards in any directory, since cargo and rustup read
+# (discord-channels), the rule of the team's own OS account (own-user) and the doctor's line
+# that reads it (doctor.d/038-own-user.sh), the Rust build's own guards in any directory, since cargo and rustup read
 # them from the one they run in and every parent (deny.toml, the dependency policy; rust-toolchain.toml or rust-toolchain, the
 # compiler every build runs; .cargo/config.toml or .cargo/config, which can name a wrapper or runner
 # for every build) and this file.
@@ -73,7 +74,7 @@ guardrails@own bin/lib/(guarded|ledger-contract\.json|lifecycle\.json|data-check
 guardrails@own bin/hooks/.*
 guardrails@own settings/[^/]*\.json
 guardrails@own (coordinator|assistant|assistant-read)\.settings\.json
-guardrails@own bin/lib/(team\.sh|guard\.sh|temp-files\.sh|platform\.sh|launch\.sh|github-login\.sh|ledger\.jq|role-settings\.jq|review-app|review-app-repos|worker-login|advisory-checks)
+guardrails@own bin/lib/(team\.sh|guard\.sh|temp-files\.sh|platform\.sh|launch\.sh|github-login\.sh|ledger\.jq|role-settings\.jq|review-app|review-app-repos|worker-login|advisory-checks|own-user|doctor\.d/038-own-user\.sh)
 guardrails@own bin/team-(next|catch-up|review-check|land)
 guardrails@own bin/team
 guardrails@own roles/.*
