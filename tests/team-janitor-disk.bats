@@ -39,7 +39,7 @@ EOF
 
 teardown() {
   stop_background
-  chmod -R u+w "$BATS_TEST_TMPDIR" 2>/dev/null || true
+  chmod -R u+rw "$BATS_TEST_TMPDIR" 2>/dev/null || true
 }
 
 # Note the process just started in the background ($!), for stop_background.
@@ -114,6 +114,26 @@ kb_of() {
     total=$((total + kb))
   done
   echo "$total"
+}
+
+# count_tools <cmd>...: from here on, each run logs its calls of each <cmd>, which still runs.
+count_tools() {
+  local cmd
+  export TEAM_PATH_FIRST=$BATS_TEST_TMPDIR/stubs
+  for cmd in "$@"; do
+    printf 'exec %q "$@"\n' "$(command -v "$cmd")" | stub_script "$cmd"
+  done
+  stub_command "$@"
+}
+
+# calls_of_dry_run <cmd>...: how many times a dry run calls each <cmd>, as "<cmd> <n>" lines, its
+# output left in $dry.
+calls_of_dry_run() {
+  local cmd
+  for cmd in "$@"; do rm -f "$STUB_CALLS/$cmd.log"; done
+  run_bin -0 team-janitor disk --dry-run
+  dry=$output
+  for cmd in "$@"; do echo "$cmd $(stub_calls "$cmd" | wc -l)"; done
 }
 
 # Whether job <id>'s tmp is there, empty, with its mode 700 kept.
@@ -347,7 +367,13 @@ cleared the job tmp of T9's builder aaaa0004 (2 MB; failed and idle 26 h)"
   assert_equal "$output" "cleared the job tmp of T9's builder abab0001 (2 MB; not listed by Claude Code)"
 }
 
-@test "a broken session list fails the run on a quiet machine too, with nothing to clear" {
+@test "a broken session list or ledger fails the run on a quiet machine too, with nothing to clear" {
+  mv "$TEAM_HOME/ledger.jsonl" "$TEAM_HOME/ledger.moved"
+  run_bin -1 --separate-stderr team-janitor disk
+  assert_equal "$output" ""
+  assert_equal "$stderr" "team-janitor: could not read the ledger, $TEAM_HOME/ledger.jsonl, so no job tmp was cleared"
+  mv "$TEAM_HOME/ledger.moved" "$TEAM_HOME/ledger.jsonl"
+
   touch "$BATS_TEST_TMPDIR/agents.fail"
   run_bin -1 --separate-stderr team-janitor disk
   assert_equal "$output" ""
@@ -415,7 +441,7 @@ cleared the job tmp of T9's builder aaaa0004 (2 MB; failed and idle 26 h)"
   job ABCD0004
   look 3 1 1
 
-  # Asked for no use: a session with a pid, and one of a closed task.
+  # Never asked: a session with a pid, and one of a closed task.
   launch T9 builder abcd0005
   job abcd0005
   listed abcd0005 "done" 4242
@@ -423,12 +449,12 @@ cleared the job tmp of T9's builder aaaa0004 (2 MB; failed and idle 26 h)"
   closed T8
   job abcd0006
   listed abcd0006 "done"
-  look 5 3 1
+  look 5 1 1
 
   launch T9 builder abcd0007
   job abcd0007 $((25 * 60))
   listed abcd0007 failed
-  look 6 4 2
+  look 6 2 2
   assert_equal "$output" "would clear the job tmp of T8's builder abcd0006 (2 MB; T8 is closed)
 would clear the job tmp of T9's builder abcd0007 (2 MB; failed and idle 25 h)"
 
@@ -441,6 +467,116 @@ cleared the job tmp of T9's builder abcd0007 (2 MB; failed and idle 25 h)"
   run_bin -1 --separate-stderr team-janitor disk --dry-run
   split_dry
   assert_equal "$counts" "looked at 6 job directories, asked 0 when they last changed, 0 of them for a done or failed session"
+}
+
+@test "team-janitor disk starts no process for a job whose session holds a pid, however many there are" {
+  count_tools find stat jq date
+  local none i id
+  calls_of_dry_run find stat jq date >"$BATS_TEST_TMPDIR/none"
+  none=$(cat "$BATS_TEST_TMPDIR/none")
+  for i in {10..29}; do
+    id=aabbcc$i
+    launch T9 builder "$id"
+    job "$id" $((3 * 24 * 60))
+    listed "$id" "done" 4242
+  done
+
+  calls_of_dry_run find stat jq date >"$BATS_TEST_TMPDIR/twenty"
+  assert_equal "$(cat "$BATS_TEST_TMPDIR/twenty")" "$none"
+  assert_equal "$(stub_calls find | grep -cF "$JOBS")" 2
+}
+
+@test "team-janitor disk asks when a job last changed only for a done or failed session" {
+  count_tools jq date
+  local none
+  calls_of_dry_run jq date >"$BATS_TEST_TMPDIR/none"
+  none=$(cat "$BATS_TEST_TMPDIR/none")
+  # A closed task's, one not listed and one stopped.
+  launch T8 builder cdcd0001
+  closed T8
+  job cdcd0001
+  listed cdcd0001 "done"
+  launch T9 builder cdcd0002
+  job cdcd0002
+  launch T9 builder cdcd0003
+  job cdcd0003
+  listed cdcd0003 stopped
+  calls_of_dry_run jq date >"$BATS_TEST_TMPDIR/known"
+  assert_equal "$(cat "$BATS_TEST_TMPDIR/known")" "$none"
+  assert_equal "$(grep -c '^would clear' <<<"$dry")" 3
+
+  # One done and one failed: one jq and one date each.
+  launch T9 builder cdcd0004
+  job cdcd0004 $((25 * 60))
+  listed cdcd0004 "done"
+  launch T9 builder cdcd0005
+  job cdcd0005 $((25 * 60))
+  listed cdcd0005 failed
+  calls_of_dry_run jq date >"$BATS_TEST_TMPDIR/settled"
+  assert_equal "$(cat "$BATS_TEST_TMPDIR/settled")" "$(awk '{ print $1, $2 + 2 }' <<<"$none")"
+  assert_equal "$(grep -c '^would clear' <<<"$dry")" 5
+}
+
+@test "team-janitor disk skips a tmp that is empty, unreadable or a file, and every job of another user's" {
+  [[ $(id -u) != 0 ]] || skip "root reads every directory"
+  local id
+  # A name no array takes as a key, holding a tmp as a job does.
+  mkdir -p "$JOBS/@/tmp/shots" "$JOBS/]/tmp/shots"
+  for id in cece0001 cece0002 cece0003 cece0004; do
+    launch T9 builder "$id"
+    job "$id"
+  done
+  chmod -R u+w "$JOBS/cece0001/tmp" "$JOBS/cece0003/tmp"
+  rm -r "${JOBS:?}/cece0001/tmp"/*
+  chmod a-r "$JOBS/cece0002/tmp"
+  rm -r "${JOBS:?}/cece0003/tmp"
+  echo file >"$JOBS/cece0003/tmp"
+  run_bin -0 --separate-stderr team-janitor disk --dry-run
+  assert_equal "$stderr" ""
+  split_dry
+  assert_equal "$output" "would clear the job tmp of T9's builder cece0004 (2 MB; not listed by Claude Code)"
+
+  # To another user, each job directory is someone else's.
+  printf 'if [[ $* == -u ]]; then echo %s; else exec %q "$@"; fi\n' "$(($(id -u) + 1))" "$(command -v id)" >"$BATS_TEST_TMPDIR/id.sh"
+  stub_script id <"$BATS_TEST_TMPDIR/id.sh"
+  stub_command id
+  run_bin -0 --separate-stderr team-janitor disk --dry-run
+  assert_equal "$stderr" ""
+  split_dry
+  assert_equal "$output" ""
+  assert_equal "${counts%%,*}" "looked at 0 job directories"
+}
+
+@test "team-janitor disk keeps a job whose state.json is missing, a link or unreadable, whatever its session's state" {
+  [[ $(id -u) != 0 ]] || skip "root reads every file"
+  local kind state n=0 id
+  launch T8 planner cfcf0000
+  for kind in missing link unreadable; do
+    for state in closed unlisted stopped "done"; do
+      n=$((n + 1))
+      id=cfcf00$((n + 10))
+      launch "$([[ $state == closed ]] && echo T8 || echo T9)" builder "$id"
+      job "$id" $((3 * 24 * 60))
+      case $state in
+        closed) listed "$id" "done" ;;
+        stopped | "done") listed "$id" "$state" ;;
+      esac
+      case $kind in
+        missing) rm "$JOBS/$id/state.json" ;;
+        link)
+          mv "$JOBS/$id/state.json" "$BATS_TEST_TMPDIR/state-$id.json"
+          ln -s "$BATS_TEST_TMPDIR/state-$id.json" "$JOBS/$id/state.json"
+          ;;
+        unreadable) chmod 000 "$JOBS/$id/state.json" ;;
+      esac
+    done
+  done
+  closed T8
+
+  run_bin -0 --separate-stderr team-janitor disk
+  assert_equal "$output" ""
+  assert_equal "$stderr" ""
+  for id in cfcf00{11..22}; do kept "$id"; done
 }
 
 @test "a second team-janitor disk while one holds the lock is skipped with exit 0" {

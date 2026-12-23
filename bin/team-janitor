@@ -253,12 +253,13 @@
 # cargo's lock files with flock -n, letting each go at once), and prints "would clear" and
 # "would trim" for "cleared" and "trimmed", the Rust part's too, which renames and removes nothing.
 # Its last line, which a real run never prints, is as the tmp sweep's:
-#   looked at 40 job directories, asked 12 when they last changed, 9 of them for a done or failed
+#   looked at 40 job directories, asked 9 when they last changed, 9 of them for a done or failed
 #     session; cpu: ledger 0.412 s, sessions 0.350 s, jobs 0.281 s, stores 0.502 s, rest 0.240 s
 #
 # a job directory being one named and owned as a job's is, the 9 those with no pid and an open
-# task, "jobs" the looks and the asking alone, "stores" the Go and Rust parts, and "rest" all else,
-# the processes' reading and what a clearing would measure included.
+# task, the only ones whose answer hangs on it, "jobs" the looks and the asking alone, "stores" the
+# Go and Rust parts, and "rest" all else, the processes' reading and what a clearing would measure
+# included.
 #
 # status changes nothing and takes no lock: it measures the Go build cache now and reads the
 # record for today's totals, all zero when it is missing or of an earlier local date, as
