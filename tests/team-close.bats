@@ -135,6 +135,53 @@ work_and_push() {
   git -C "${1:?}" push -q origin HEAD
 }
 
+# log_pr <url>: a pr event of T1 for the builder's head.
+log_pr() {
+  ledger_line --arg url "$1" --arg head "$(git -C "${wt:?}" rev-parse HEAD)" \
+    '{ts: "2026-10-22T02:00:00Z", task: "T1", event: "pr", url: $url, head: $head}'
+  remember_before
+}
+
+# log_merged <number> [<phases_left JSON>]: the merged event of that PR of owner/home.
+log_merged() {
+  ledger_line --argjson pr "$1" --arg head "$(git -C "${wt:?}" rev-parse HEAD)" --argjson left "${2:-[]}" \
+    '{ts: "2026-10-22T02:05:00Z", task: "T1", event: "merged", pr: $pr, merge: ("a" * 40), head: $head,
+      by: "team-merge", url: "https://github.com/owner/home/pull/\($pr)", phases_left: $left}'
+  remember_before
+}
+
+# ticket <NN> [<phase>]: a ticket of T1 in its task directory.
+ticket() {
+  mkdir -p "${wt:?}/.scratch/task/tickets"
+  printf '# %s: t\n\nBlocked by: None\nPhase: %s\n' "$1" "${2:-1}" >"$wt/.scratch/task/tickets/$1-t.md"
+}
+
+# ticket_done <NN>
+ticket_done() {
+  ledger_line --arg n "$1" '{ts: "2026-10-22T02:03:00Z", task: "T1", event: "ticket-done", ticket: $n}'
+  remember_before
+}
+
+# assert_refused <line>...: team-close T1 refused with each <line>, nothing changed.
+assert_refused() {
+  run_bin -1 team-close T1
+  assert_contains "$output" "team-close: T1 cannot close, so nothing changed:"
+  local line
+  for line in "$@"; do assert_contains "$output" "  $line"; done
+  assert_contains "$output" "(--drop <reason> closes the task anyway"
+  assert_unchanged
+}
+
+# assert_drops: --drop closes T1, asking GitHub nothing, with the reason in closed's note.
+assert_drops() {
+  : >"$STUB_CALLS/gh.log"
+  run_bin -0 team-close T1 --drop "no longer wanted"
+  assert_equal "$(events closed | jq -r .note)" "dropped: no longer wanted"
+  assert_equal "$(stub_calls gh)" ""
+}
+
+pull=https://github.com/owner/home/pull
+
 @test "a landed git-pool task stops its sessions, archives, removes them, returns the slot and closes" {
   run_bin -0 team-open home feature feat work "Do the work"
   local slot=${home_slots[0]}
@@ -749,6 +796,11 @@ open_home_task() {
   remember_before
 }
 
+open_small_home_task() {
+  run_bin -0 team-open home small fix work "Do the work"
+  wt=${home_slots[0]}
+}
+
 # The home project's registered worktrees.
 home_worktrees() {
   git -C "${home:?}" worktree list --porcelain | grep '^worktree '
@@ -990,6 +1042,139 @@ SH
   run_bin -1 team-close T1
   assert_contains "$output" "GitHub cannot tell whether a PR merged it (gh pr list: error connecting to api.github.com)"
   assert_unchanged
+}
+@test "a pushed branch whose PR is still open refuses the close and changes nothing; --drop closes it" {
+  open_home_task
+  work_and_push "$wt" feature.txt
+  log_pr $pull/7
+  stub_reply gh '{"state": "OPEN"}'
+
+  assert_refused "PR $pull/7 is not merged (open)"
+  [[ $output != *"phase "* ]]
+  assert_drops
+}
+
+@test "a PR closed unmerged refuses the close; --drop closes it" {
+  open_home_task
+  work_and_push "$wt" feature.txt
+  log_pr $pull/7
+  stub_reply gh '{"state": "CLOSED"}'
+
+  assert_refused "PR $pull/7 is not merged (closed)"
+  assert_drops
+}
+
+@test "a closed PR a later merged PR of its repository replaced does not hold the close" {
+  open_home_task
+  work_and_push "$wt" feature.txt
+  log_pr $pull/7
+  log_pr $pull/8
+  log_merged 8
+  stub_reply gh '{"state": "CLOSED"}'
+
+  run_bin -0 team-close T1
+  assert_equal "$(stub_calls gh | jq -r '.[2]')" "$pull/7"
+  assert_equal "$(events closed | jq -r .note)" "null"
+}
+
+@test "a closed PR first logged after the merged one refuses the close" {
+  open_home_task
+  work_and_push "$wt" feature.txt
+  log_pr $pull/7
+  log_merged 7
+  log_pr $pull/8
+  stub_reply gh '{"state": "CLOSED"}'
+
+  assert_refused "PR $pull/8 is not merged (closed)"
+}
+
+@test "a PR the ledger shows as merged is closed on without asking GitHub" {
+  open_home_task
+  work_and_push "$wt" feature.txt
+  log_pr $pull/7
+  log_merged 7
+
+  run_bin -0 team-close T1
+  assert_equal "$(stub_calls gh)" ""
+}
+
+@test "a PR GitHub says is merged, with no merged line, does not hold the close" {
+  open_home_task
+  work_and_push "$wt" feature.txt
+  log_pr $pull/7
+  stub_reply gh '{"state": "MERGED"}'
+
+  run_bin -0 team-close T1
+  [[ -n $(events closed) ]]
+}
+
+@test "a PR GitHub cannot be asked about refuses the close, saying why; --drop closes it" {
+  open_home_task
+  work_and_push "$wt" feature.txt
+  log_pr $pull/7
+  stub_script gh <<'SH'
+echo "error connecting to api.github.com" >&2
+exit 1
+SH
+
+  assert_refused "cannot tell whether PR $pull/7 merged: gh pr view: error connecting to api.github.com"
+  assert_drops
+}
+
+@test "a ticket of a phase not built refuses the close, naming the phase; --drop closes it" {
+  open_home_task
+  work_and_push "$wt" feature.txt
+  ticket 01
+  ticket 02 2
+  ticket 03 3
+  ticket_done 01
+  log_pr $pull/7
+  log_merged 7
+
+  assert_refused "phase 2 of T1 is not built and merged" "phase 3 of T1 is not built and merged"
+  [[ $output != *"phase 1 "* ]]
+  assert_drops
+}
+
+@test "tickets built with no PR merged refuse the close" {
+  open_home_task
+  work_and_push "$wt" feature.txt
+  ticket 01
+  ticket_done 01
+
+  assert_refused "phase 1 of T1 is not built and merged"
+}
+
+@test "a phase the latest merged line left refuses the close until a later PR merges" {
+  open_home_task
+  work_and_push "$wt" feature.txt
+  log_pr $pull/7
+  log_merged 7 '[2]'
+
+  assert_refused "phase 2 of T1 is not built and merged"
+
+  log_pr $pull/8
+  stub_reply gh '{"state": "MERGED"}'
+  run_bin -0 team-close T1
+}
+
+@test "tickets team-tickets cannot read refuse the close" {
+  open_home_task
+  work_and_push "$wt" feature.txt
+  ticket 01
+  cp "$wt/.scratch/task/tickets/01-t.md" "$wt/.scratch/task/tickets/01-u.md"
+
+  assert_refused "cannot tell which phases of T1 are built: "
+}
+
+@test "a small task whose PR is its whole scope closes once it merged, its own tickets unticked" {
+  open_small_home_task
+  work_and_push "$wt" feature.txt
+  ticket 01
+  log_pr $pull/7
+  log_merged 7
+
+  run_bin -0 team-close T1
 }
 
 @test "--keep-worktree closes with an unlanded worktree kept and archived" {
@@ -1347,6 +1532,19 @@ log_stack_down() {
   [[ ! -e $TEAM_HOME/tasks/T1/scratch/stack-logs ]]
   [[ ! -e $wt ]]
   assert_equal "$(events closed | jq -c .returned)" "$(jq -cn --arg wt "$wt" '[$wt]')"
+}
+
+@test "a dropped task left half closed is told to run team-close again with its --drop" {
+  home_stack
+  open_home_task
+  run_bin -0 team-stack up --worktree "$wt" --no-seed
+  work_and_push "$wt" feature.txt
+  log_pr https://github.com/owner/home/pull/7
+  docker_fail 'compose down' 'Error response from daemon: a stand-in failure'
+
+  run_bin -1 --separate-stderr team-close T1 --drop "not wanted"
+  assert_contains "$stderr" "T1 is half closed; fix the cause above and run team-close T1 --drop 'not wanted' again"
+  assert_equal "$(events closed)" ""
 }
 
 @test "a busy session refuses the close; --stop-busy stops it, and other tasks' sessions are never touched" {
@@ -2041,7 +2239,8 @@ rm 8d8d8d8d"
 
   local bad
   for bad in "--ticket" "--ticket 3" "--ticket 003" "--ticket ab" "--ticket 03 --keep-worktree" \
-    "--ticket 03 --stop-busy" "--ticket 03 --worktree x"; do
+    "--ticket 03 --stop-busy" "--ticket 03 --worktree x" "--ticket 03 --drop gone" "--drop" \
+    "--drop -x" "--drop a --drop b"; do
     # shellcheck disable=SC2086
     run_bin -2 team-close T1 $bad
     assert_contains "$output" "usage: team-close T<n>"

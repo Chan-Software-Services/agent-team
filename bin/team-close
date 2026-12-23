@@ -2,7 +2,7 @@
 # Close a task: once its worktrees have landed and no worker is busy, stop its sessions, archive
 # its task directories, remove its sessions, return its worktrees and append closed.
 #
-# Usage: team-close T<n> [--keep-worktree] [--stop-busy] [--worktree <path>]...
+# Usage: team-close T<n> [--keep-worktree] [--stop-busy] [--drop <reason>] [--worktree <path>]...
 #        team-close T<n> --ticket <NN>
 # Checks first, changing nothing: the task has events and no closed; each of its open worktrees
 # (opened and added, minus returned) has landed after git fetch --prune origin; no live session of
@@ -18,9 +18,19 @@
 # returned. A ticket worktree (team-open --ticket) is open too: its head lands held by a
 # remote-tracking branch of origin (the pushed task branch it was integrated into, or its own ticket
 # branch, which its builder may push for CI's run and which is deleted there only once the task
-# branch holds it, as below) or by the head of a merged PR of the task branch. Any failure is exit 1
-# with every reason. --keep-worktree keeps unlanded worktrees instead of refusing, and --stop-busy
-# stops busy sessions instead of refusing (an ops session through team-ops-end, like an idle one).
+# branch holds it, as below) or by the head of a merged PR of the task branch.
+# Every PR the task logged (the url of a pr or merged event) has merged: a merged line names it, or
+# gh pr view says MERGED, or says CLOSED and a PR of its repository first logged after it merged;
+# a refusal names the PR's URL and state (open, closed), or says GitHub cannot tell. And every phase
+# is built and merged, one refusal a number, unless the PR is the task's whole scope
+# (whole_by_its_pr in bin/lib/ledger.jq): none is left that the latest merged line's phases_left
+# names (dropped once a PR logged after that line merged) or that holds a ticket team-tickets does
+# not list as done, and a task with tickets has some PR merged; tickets that cannot be read are a
+# reason too. Any failure is exit 1 with every reason. --keep-worktree keeps unlanded worktrees
+# instead of refusing, --stop-busy stops busy sessions instead of refusing (an ops session through
+# team-ops-end, like an idle one), and --drop <reason>, for work that is dropped, skips the PR and
+# phase checks alone, asking GitHub nothing about them, and puts "dropped: <reason>" in closed's
+# note (the reason not blank and not starting with -).
 # Then, in order: team-ops-end T<n> when the task's ops session is listed, which stops and removes
 # it and deletes its transcript, MCP logs, session directory, file checkpoints and answer file,
 # naming each on stderr (when it fails the close stops with its reason, the task half closed, and
@@ -104,12 +114,14 @@
 # last failed, or an archive Discord refused, and a fenced machine keeps each, archiving none. None
 # of it fails the close.
 # A legacy task (events but no opened) has no worktrees in the ledger: its sessions are stopped and
-# removed and closed carries the note legacy. --worktree names a slot it still holds; the path must
-# be a trusted slot of a project in projects.toml, appear in one of the task's launch events (a path
-# recorded under another machine's home counting as the same path under this HOME, as for every
-# recorded worktree) and be on a branch naming the task, else exit 1. The first named slot archives
-# to scratch/, others to scratch-<project>/, one slot per project.
-# A failure after the checks leaves the task half closed: fix the cause and run team-close again.
+# removed and closed carries the note legacy (legacy; dropped: <reason> with --drop). --worktree
+# names a slot it still holds; the path must be a trusted slot of a project in projects.toml, appear
+# in one of the task's launch events (a path recorded under another machine's home counting as the
+# same path under this HOME, as for every recorded worktree) and be on a branch naming the task,
+# else exit 1. The first named slot archives to scratch/, others to scratch-<project>/, one slot per
+# project.
+# A failure after the checks leaves the task half closed: fix the cause and run team-close again,
+# with the same --drop when it had one, as the message says.
 # --ticket <NN> (two digits, alone) returns ticket NN's open worktree of an open task, as
 # team-next does once the ticket is integrated, and touches nothing else of the task: refused,
 # exit 1, for a legacy task or one with no open worktree of NN, for a ticket worktree whose .git
@@ -142,9 +154,9 @@ source "$TEAM_LIB/tmp.sh"
 source "$TEAM_LIB/disk.sh"
 why=$(worker_refusal "" "closes no task") && die "$why"
 
-usage="usage: team-close T<n> [--keep-worktree] [--stop-busy] [--worktree <path>]..., or team-close T<n> --ticket <NN>"
+usage="usage: team-close T<n> [--keep-worktree] [--stop-busy] [--drop <reason>] [--worktree <path>]..., or team-close T<n> --ticket <NN>"
 
-task='' keep='' stop_busy='' named=() ticket=''
+task='' keep='' stop_busy='' drop='' named=() ticket=''
 while (($#)); do
   case $1 in
     --keep-worktree) keep=1 ;;
@@ -154,6 +166,11 @@ while (($#)); do
       shift
       ;;
     --stop-busy) stop_busy=1 ;;
+    --drop)
+      [[ $# -ge 2 && $2 != -* && $2 =~ [^[:space:]] && -z $drop ]] || usage_error "$usage"
+      drop=$2
+      shift
+      ;;
     --worktree)
       [[ $# -ge 2 && -n $2 ]] || usage_error "$usage"
       named+=("$2")
@@ -170,7 +187,7 @@ done
 [[ -n $task ]] || usage_error "$usage"
 [[ $task =~ ^T[1-9][0-9]*$ ]] || usage_error "task must look like T<n>, got '$task'"
 if [[ -n $ticket ]]; then
-  [[ -z $keep$stop_busy && ${#named[@]} -eq 0 ]] || usage_error "$usage"
+  [[ -z $keep$stop_busy$drop && ${#named[@]} -eq 0 ]] || usage_error "$usage"
   idle_seconds=${TEAM_CLOSE_IDLE_SECONDS:-20}
   [[ $idle_seconds =~ ^[0-9]+$ ]] ||
     usage_error "TEAM_CLOSE_IDLE_SECONDS must be a whole number of seconds, got '$idle_seconds'"
@@ -640,8 +657,70 @@ if [[ -n $ticket ]]; then
   exit 0
 fi
 
+# Adds to problems every PR the task logged that is not merged, with its URL and state, and every
+# phase of it not built and merged, and counts them in undelivered. GitHub is asked only about a PR
+# no merged line names, latest first, so a closed one a later PR of its repository replaced is none.
+undelivered_problems() {
+  local prs left left_at url at repo merged state phase why='' tickets='[]' unknown='' any_merged=''
+  local -a found=()
+  local -A merged_repos=()
+  local before=${#problems[@]}
+  prs=$(ledger_jq 'map(if (.url | type) == "string" then .url |= rtrimstr("/") else . end) as $events
+    | [$events | to_entries[] | select((.value.event == "pr" or .value.event == "merged") and (.value.url | type) == "string")]
+    | group_by(.value.url)
+    | map({url: .[0].value.url, at: (map(.key) | min), number: (.[0].value.url | split("/") | last),
+        head: ([.[].value | select(.event == "pr") | .head] | last)}) as $prs
+    | $prs | sort_by(-.at)[] | . as $pr
+    | [.url, .at, (.url | sub("/pull/[0-9]+$"; "") | ascii_downcase),
+       (if any($events[]; . as $e | $pr | merged_names($e; $prs)) then "merged" else "unnamed" end)] | @tsv' \
+    -r <<<"$events")
+  # The latest merged line's place (-1 with none) and the phases it left.
+  read -r left_at left < <(jq -r '([to_entries[] | select(.value.event == "merged")] | last) as $m
+    | "\($m.key // -1) \($m.value.phases_left // [] | tojson)"' <<<"$events")
+  ((left_at < 0)) || any_merged=1
+  while IFS=$'\t' read -r url at repo merged; do
+    [[ -n $url ]] || continue
+    if [[ $merged != merged ]]; then
+      state=''
+      if github "$scratch" pr-state pr view "$url" --json state; then
+        state=$(jq -r '.state // empty' "$scratch/pr-state")
+        why='gh pr view gave no state'
+      else
+        why=$(< "$scratch/error")
+      fi
+      case $state in
+        MERGED) merged=merged ;;
+        OPEN) found=("PR $url is not merged (open)" "${found[@]}") ;;
+        CLOSED) [[ -n ${merged_repos[$repo]:-} ]] || found=("PR $url is not merged (closed)" "${found[@]}") ;;
+        *)
+          found=("cannot tell whether PR $url merged: $why" "${found[@]}")
+          unknown=1
+          ;;
+      esac
+    fi
+    [[ $merged == merged ]] || continue
+    merged_repos[$repo]=1 any_merged=1
+    # A PR logged after that merged line has merged since: what it left is no longer what is left.
+    ((at <= left_at)) || left='[]'
+  done <<<"$prs"
+  problems+=("${found[@]}")
+  if ! ledger_jq whole_by_its_pr -e <<<"$events" >/dev/null; then
+    if TEAM_HOME=$TEAM_HOME "$(dirname "$TEAM_LIB")/team-tickets" "$task" --json >"$scratch/tickets" 2>"$scratch/tickets-error"; then
+      tickets=$(< "$scratch/tickets")
+    else
+      problems+=("cannot tell which phases of $task are built: $(grep -m 1 . "$scratch/tickets-error" || echo 'team-tickets failed')")
+    fi
+    # With no PR merged at all, not even a ticket that is done is in the base.
+    while IFS= read -r phase; do
+      problems+=("phase $phase of $task is not built and merged")
+    done < <(jq -r --argjson left "${left:-[]}" --arg none "$([[ -n $any_merged$unknown ]] || echo 1)" \
+      '[$left[], (.[] | select($none != "" or .state != "done") | .phase)] | unique[]' <<<"$tickets")
+  fi
+  undelivered=$((${#problems[@]} - before))
+}
+
 # The read-only checks: every reason the task cannot close, collected before anything changes.
-problems=() returning=() kept=() unlanded_count=0 busy_count=0
+problems=() returning=() kept=() unlanded_count=0 busy_count=0 undelivered=0
 sort_landed "" "${worktrees[@]}"
 
 live_sessions
@@ -666,17 +745,22 @@ if [[ -z $stop_busy ]]; then
       ($ops[] | select(.status == "busy" and (IN($busy[].id; .id) | not)) | "\(.name) \(.id)")' <<<"$sessions")
 fi
 
+[[ -n $drop ]] || undelivered_problems
+
 if ((${#problems[@]})); then
   {
     echo "team-close: $task cannot close, so nothing changed:"
     printf '  %s\n' "${problems[@]}"
     ((unlanded_count == 0)) || echo "  (--keep-worktree closes the task and keeps unlanded worktrees as they are)"
     ((busy_count == 0)) || echo "  (--stop-busy stops busy sessions)"
+    ((undelivered == 0)) || echo "  (--drop <reason> closes the task anyway, for work that is dropped; the reason goes into closed's note)"
   } >&2
   exit 1
 fi
 
-team_exit_trap 'status=$?; ((status == 0)) || echo "team-close: $task is half closed; fix the cause above and run team-close $task again" >&2'
+rerun="team-close $task"
+[[ -z $drop ]] || rerun+=" --drop ${drop@Q}"
+team_exit_trap 'status=$?; ((status == 0)) || echo "team-close: $task is half closed; fix the cause above and run $rerun again" >&2'
 
 # End the task's ops session through team-ops-end before any other session stops: it stops and
 # removes the session and deletes its transcript, MCP logs, session directory, file checkpoints and
@@ -876,6 +960,7 @@ kept_paths=()
 for wt in "${kept[@]}"; do kept_paths+=("$(jq -r .worktree <<<"$wt")"); done
 note=''
 [[ -n $opened_project ]] || note=legacy
+[[ -z $drop ]] || note+="${note:+; }dropped: $drop"
 ledger_append "$(jq -cn --arg task "$task" --argjson archive "$(json_list "${archived[@]}")" \
   --argjson returned "$(json_list "${returned[@]}")" --argjson kept "$(json_list "${kept_paths[@]}")" --arg note "$note" \
   --argjson threads "$threads" \
