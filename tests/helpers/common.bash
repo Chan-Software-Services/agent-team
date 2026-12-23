@@ -2087,6 +2087,16 @@ denied_in() {
   return 1
 }
 
+# personal_skill <directory> [<name>]: a skill in the user's skills directory, its frontmatter
+# naming it <name> when given.
+personal_skill() {
+  local name=''
+  [[ -z ${2:-} ]] || name="name: $2"$'\n'
+  mkdir -p "$HOME/.claude/skills/$1"
+  printf -- '---\n%sdescription: A skill of the user.\n---\n\nname: not-frontmatter\n' "$name" \
+    >"$HOME/.claude/skills/$1/SKILL.md"
+}
+
 # Fail, naming each, when the settings file <file> takes away a tool or skill that one of the
 # prompts or briefs <text>... names: a bare tool deny rule whose tool is a word of the text, or a
 # skillOverrides entry that hides a skill the text names as `/<skill>`, as a path
