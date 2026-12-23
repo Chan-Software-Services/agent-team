@@ -690,7 +690,7 @@ The plan's usage windows are the provider port's, not the harness's.
 The guard input contract is the team's own documented format: `tool_name`, `tool_input`, `cwd`, `session_id` and `hook_event_name`, with the role and the task in the environment.
 Each harness's hook entry is an adapter of it; `bin/lib/opencode-guard/` already renders an OpenCode 2 shell call into its `tool_name`, `tool_input` and `cwd`, with no role or task.
 
-The launch's built-in MCP servers are one table in `team-model`: `team mcp` for every work session, and CodeGraph's read-only server, always loaded, for a planner, builder or reviewer whose worktree holds a built index, served by the team's stand-in `team codegraph-mcp`, which runs CodeGraph (its bundled launcher when PATH's codegraph is the npm shim and the render finds that launcher to be a file) for each call, a sync and then an explore, each step's limit ending within 110 seconds of the call's arrival and a cancelled call's CodeGraph stopped, and keeps no CodeGraph process between calls (T919), with a 120-second limit on each call, both rendered by the adapter's render-config (H264) (H265).
+The launch's built-in MCP servers are one table in `team-model`, which holds `team mcp` for every work session, rendered by the adapter's render-config.
 The search reminder is the adapter's hook `team hook codegraph-reminder`, which adds a line to a recursive search of an indexed worktree, refuses nothing, and passes on any failure, a stale binary included.
 The consultant's SubagentStop hook is `team hook consult-record`: it reads the hook input and the agent transcript through the adapter, sends `consult_record`, and always exits 0 with nothing on stdout, a failure being one `consult not recorded: <why>` line on stderr.
 The adapter's transcript reader hides the harness's hand-back call, which a background subagent ends by: it is no tool use, and its message is the verdict ahead of the stop event's last message.
@@ -1067,7 +1067,7 @@ Bash work that a step replaces is not fixed: its note becomes a requirement of t
 A task starts before that step only if the code it changes survives the core and it touches nothing the step being built is changing.
 From the approval of a sub-step's plan, the scripts that sub-step replaces are frozen.
 A defect that loses work or hides a red check is the exception to both rules: it is fixed in bash before that approval and after it (T767 Q8).
-Each row names the requirement and the step that builds it, and its note names the bash work it covers; a requirement that is built has no row, its section says it (the Harness port's operations, the API's help levels, the comment ban and CodeGraph's server for workers):
+Each row names the requirement and the step that builds it, and its note names the bash work it covers; a requirement that is built has no row, its section says it (the Harness port's operations, the API's help levels and the comment ban):
 
 | Step | The requirement it builds | Note |
 | - | - | - |
@@ -1675,7 +1675,7 @@ An id is a hand-off or a task of the team home, with the answer's own label wher
 | H263 Q3 | At step 7 the lease gets a Quint spec, checked with Apalache and driven against `team-core`'s lease code through `quint-connect` | - | [Verification](#verification) |
 | H263 Q5 | No property is to be proven for now, so Lean and Aeneas stay off the plan | - | [Verification](#verification) |
 | H263 L4-5 | Each typed machine is property-tested against its table and the Rust fold checked against the jq fold at step 2; `teamd` replays the whole ledger through the machines from step 3 | - | [Verification](#verification) |
-| H264, H265 | CodeGraph for workers: the launch's built-in server, the reminder hook and the uptake count | - | [Ports and adapters](#ports-and-adapters) |
+| H264, H265 | CodeGraph for workers: the launch's built-in server, the reminder hook and the uptake count | - | superseded |
 | H266 | A harness seam is a goal of the port: one adapter per harness behind the operations the team needs, the guard input contract the team's own format, the usage record the neutral form of a transcript, messaging a team MCP server | H168's count of two seams | [Ports and adapters](#ports-and-adapters) |
 | H267 Q1 | Discord stays the door, behind a clean seam, one door among possible others | - | [Ports and adapters](#ports-and-adapters) |
 | H267 Q2 | Answering a session's pending permission request remotely is kept on every harness and door | - | [Authority](#authority) |
@@ -1721,6 +1721,7 @@ An id is a hand-off or a task of the team home, with the answer's own label wher
 | H335 | The link inbox's fetchers are built now, ahead of the core | - | [Ports and adapters](#ports-and-adapters) |
 | H372 | Daniel's zone is one config every time shown to Daniel reads, changed from Discord | - | [Ports and adapters](#ports-and-adapters) |
 | H495 | A handoff's release line, the post in #assistant a released machine makes, is the one outside effect with no claim and no settle | H259 r1, for that one post | [ADR 0005](adr/0005-effects-are-claimed-and-settled.md) |
+| H513 | CodeGraph is dropped: no session starts it, is told of it or waits on it | H264, H265; T919 | [Decisions index](#decisions-index) |
 | T648 Q1 | The doc has eighteen sections, and its data tables sit between markers, written by hand until the rule-registry task generates them | H178's sections | [How it is kept](#how-it-is-kept) |
 | T648 gap2 | One error type with four classes (refused, conflict, unavailable, bug), each with its exit code; an effect is retried only through its claim | - | [Effects and failure](#effects-and-failure) |
 | T648 gap4 | `teamd`'s own life: one writer task, an append of one write and one `fsync`, replay and reconcile before serving, one per machine, and no other writer when it is down | - | [The engine and its processes](#the-engine-and-its-processes) |
@@ -1825,7 +1826,7 @@ An id is a hand-off or a task of the team home, with the answer's own label wher
 | T895 Q1 | Each proof is a file under the project's `docs/proofs/`, in its own repository | - | [ADR 2026-12-17-an-optimize-task-ends-in-an-audited-written-proof](adr/2026-12-17-an-optimize-task-ends-in-an-audited-written-proof.md) |
 | T895 Q2 | An optimize proof's audit is a consult bound to the proof's blob, and an audit that holds merges on the default word, where a split or reversed one goes to Daniel | - | [ADR 2026-12-17-an-optimize-task-ends-in-an-audited-written-proof](adr/2026-12-17-an-optimize-task-ends-in-an-audited-written-proof.md) |
 | T895 Q3 | An optimize task opens only on a message of Daniel's, read back from Discord | - | [ADR 2026-12-17-an-optimize-task-ends-in-an-audited-written-proof](adr/2026-12-17-an-optimize-task-ends-in-an-audited-written-proof.md) |
-| T919 | CodeGraph's built-in server runs CodeGraph per call, a sync and then an explore, so no session holds a CodeGraph process between calls | - | [Ports and adapters](#ports-and-adapters) |
+| T919 | CodeGraph's built-in server runs CodeGraph per call, a sync and then an explore, so no session holds a CodeGraph process between calls | - | superseded |
 | T938 Q1 | `teamd` posts the inbox's list in `#coordinator` itself at most once an hour, when a PR ready to merge at a head the last list post, the digest's included, did not show has joined it | - | [The engine and its processes](#the-engine-and-its-processes) |
 | T955 Q1 | A worker takes a standing way of `sops/denials.md` itself and reports it, as it takes a hook's named way | - | [What the kernel cannot hold](#what-the-kernel-cannot-hold) |
 | T955 Q2 | The word that merges a head runs that head's own listed pre-merge checks, through `team-merge` | - | [Authority](#authority) |

@@ -41,9 +41,7 @@ section() {
 # The assistant's cap then rose past Daniel's 8 KB, to 8212, on Daniel's word (T870 Q8), for the
 # line naming its `day` and `zone` skills.
 # A toolkit's duty for a role lives in toolkits/<kit>/roles/<role>.md, which team-worker appends
-# only for a session that loads that toolkit, and a built-in MCP server's in
-# roles/servers/<server>/<role>.md, which it appends only for a session whose MCP config holds that
-# server; no cap here holds either.
+# only for a session that loads that toolkit; no cap here holds it.
 ROLE_CAPS="assistant 8212
 assistant-read 4476
 builder 3882

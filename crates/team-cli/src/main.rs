@@ -501,7 +501,7 @@ enum UptimeCommand {
 enum RenderCommand {
     #[command(
         about = "Print the launch's built-in MCP servers in Claude Code's format",
-        after_long_help = "Reads whether --worktree holds .codegraph/codegraph.db as a regular file and where PATH finds codegraph; it needs no team home and no teamd, and runs nothing.\nPrints one JSON object and a newline: mcpServers holds team, the team's messaging server run as --launcher mcp, for every role but topic, and codegraph, the team's stand-in for CodeGraph's read-only MCP server, run as --launcher codegraph-mcp with --worktree and codegraph's absolute path as --program, which runs CodeGraph for each call, a sync and then an explore, and keeps no CodeGraph process between calls, always loaded and with telemetry off, for a planner, builder or reviewer whose worktree is indexed when codegraph is found.\nRefuses, exiting 1 with one line on stderr, an unknown role, a relative --worktree or --launcher, and a worktree that is not a directory."
+        after_long_help = "Needs no team home and no teamd, reads no file and runs nothing.\nPrints one JSON object and a newline: mcpServers holds team, the team's messaging server run as --launcher mcp, for every role but topic.\nRefuses, exiting 1 with one line on stderr, an unknown role and a relative --launcher."
     )]
     Mcp {
         #[arg(
@@ -514,12 +514,6 @@ enum RenderCommand {
         task: String,
         #[arg(long, value_name = "NAME", help = "The session's name")]
         session: String,
-        #[arg(
-            long,
-            value_name = "PATH",
-            help = "The launch's worktree, an absolute path"
-        )]
-        worktree: PathBuf,
         #[arg(
             long,
             value_name = "PATH",
@@ -1416,19 +1410,14 @@ fn run(
             role,
             task,
             session,
-            worktree,
             launcher,
         }) => {
-            let text = render::mcp(
-                platform(os)?.as_ref(),
-                render::McpRequest {
-                    role,
-                    task,
-                    session,
-                    worktree,
-                    launcher,
-                },
-            )?;
+            let text = render::mcp(render::McpRequest {
+                role,
+                task,
+                session,
+                launcher,
+            })?;
             write_out(out, &text)
         }
         Group::Project { words } => Ok(project::run(&env.project, || platform(os), &words, out)),
@@ -2341,7 +2330,7 @@ mod tests {
     }
 
     #[test]
-    fn every_command_refuses_on_any_os_but_linux_and_macos() {
+    fn every_command_that_needs_the_platform_refuses_on_any_os_but_linux_and_macos() {
         for (os, line) in [
             ("windows", &["team", "status"][..]),
             ("freebsd", &["team", "status"]),
@@ -2354,24 +2343,6 @@ mod tests {
             (
                 "freebsd",
                 &["team", "mcp", "--task", "T1", "--session", "s"],
-            ),
-            (
-                "windows",
-                &[
-                    "team",
-                    "render-config",
-                    "mcp",
-                    "--role",
-                    "builder",
-                    "--task",
-                    "T1",
-                    "--session",
-                    "s",
-                    "--worktree",
-                    "/",
-                    "--launcher",
-                    "/bin/team",
-                ],
             ),
         ] {
             let (result, stdout) = outcome(line, os);

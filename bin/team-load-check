@@ -104,14 +104,14 @@
 # another checkout, the tests' seam).
 # It has the planner list its MCP tools and skills, and checks that
 #   - its only MCP tools are the given toolkits' and its built-in servers', each server team
-#     render-config mcp gives a planner in the run's worktree, as team-worker gives them to its
-#     launch; each built-in server brought at least one of them
-#     (FAIL: the built-in MCP server <name> brought no tools), as did each MCP server a given
-#     toolkit's .mcp.json declares (FAIL: toolkit <name> brought no tools from its MCP server
-#     <server>), but one the toolkit's mcp-roles.json names for other roles only, which is neither
-#     expected of a planner nor allowed it; a render that fails is a FAIL line of its own (FAIL:
-#     cannot render its built-in MCP servers, so they are unchecked: <its last error line>), and
-#     any other tool one line under "FAIL: MCP tools from outside the toolkits:";
+#     render-config mcp gives a planner, as team-worker gives them to its launch; each built-in
+#     server brought at least one of them (FAIL: the built-in MCP server <name> brought no tools),
+#     as did each MCP server a given toolkit's .mcp.json declares (FAIL: toolkit <name> brought no
+#     tools from its MCP server <server>), but one the toolkit's mcp-roles.json names for other
+#     roles only, which is neither expected of a planner nor allowed it; a render that fails is a
+#     FAIL line of its own (FAIL: cannot render its built-in MCP servers, so they are unchecked:
+#     <its last error line>), and any other tool one line under "FAIL: MCP tools from outside the
+#     toolkits:";
 #   - no production, coordinator-only or assistant-only server, tool or plugin (mongodb-atlas,
 #     the prod-* toolkits, discord, coordinator-skills, assistant-skills) reaches it;
 #   - the planner's edit hook blocked its write outside .scratch/, as its transcript shows (found
@@ -173,8 +173,8 @@
 # server a given toolkit declares for it, before that reply, a FAIL line naming the toolkit and
 # server as well as its row. A worker role's tools, those it listed as deferred and those a
 # prompt_snapshot shows it loaded, are also checked against its built-in servers (team render-config
-# mcp for that role in the run's worktree; the assistant's are its own launcher's, so it has none
-# checked), each finding a line beside its row:
+# mcp for that role; the assistant's are its own launcher's, so it has none checked), each finding a
+# line beside its row:
 #   FAIL reviewer: the built-in MCP server team brought no tools
 #   FAIL topic: cannot render its built-in MCP servers, so they are unchecked: <its last error line>
 # Each role's session must also have listed the consultant agent, in an agent_listing_delta before
@@ -1040,14 +1040,14 @@ session_transcript() {
   [[ -n $transcript ]] && echo "$transcript"
 }
 
-# builtin_servers <role>: the built-in MCP servers team render-config mcp gives <role> in the run's
-# worktree, as team-worker gives them to its launch there, one per line; on a render that fails, its
-# last error line, and a failure.
+# builtin_servers <role>: the built-in MCP servers team render-config mcp gives <role>, as
+# team-worker gives them to its launch, one per line; on a render that fails, its last error line,
+# and a failure.
 builtin_servers() {
   local errors rendered
   errors=$(team_mktemp)
   if rendered=$(TEAM_HOME=$TEAM_HOME "$home/bin/team" render-config mcp --role "$1" --task T0 \
-    --session "T0-$1" --worktree "$wt" --launcher "$home/bin/team" 2>"$errors") &&
+    --session "T0-$1" --launcher "$home/bin/team" 2>"$errors") &&
     jq -r '.mcpServers | keys[]' <<<"$rendered" 2>"$errors"; then
     return 0
   fi

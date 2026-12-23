@@ -8,7 +8,7 @@ A new `bin/team-*` script is named in `roles/coordinator.md` too.
 
 One path per bullet and one thing per line of at most 300 characters, alphabetical within each list, so two PRs that add different things edit different lines.
 
-- `.codegraph/`: CodeGraph's index directory, its `.gitignore` tracked and everything else ignored, built and synced by `bin/hooks/codegraph-sync` before each planner's, builder's and reviewer's launch and at session start, and by each `codegraph_explore` call on the worktree that has the time left.
+- `.codegraph/`: CodeGraph's index directory, its `.gitignore` tracked and everything else ignored, built and synced by `bin/hooks/codegraph-sync` at session start and by each `codegraph_explore` call on the worktree that has the time left.
 - `.config/nextest.toml`: `cargo-nextest`'s one profile, `report-all`, which runs every test and lists every failure and which only `rust-macos.yml` selects, with `NEXTEST_PROFILE`; the profile every other run uses is nextest's default, which stops at the first failure.
 - `.github/workflows/`: GitHub's workflows, which `tests/README.md`'s "CI" section describes.
 - `assistant-read.settings.json`: the settings of the assistant's read session, which `claude-assistant-read` fills in: no shell or web, its one answer file, its production reads' log, Remote Control off and its role.
@@ -163,7 +163,8 @@ One path per bullet and one thing per line of at most 300 characters, alphabetic
   - `team-model/`: the record's types, no I/O: ids, references, errors (reasons by owner, a file each in `src/error/`), authority, the contract table, the event enum and upcaster, URLs, `zone`, lifecycle, and the plan, effect, item, word, proposal, finding, verifier, report and hash-chain types.
     - `rules/`: the rule registry's TOML files, one area each (`registry`, `config`, `authority`, `effects`, `doc` and `toolkits`), one `[[rule]]` each with its sentence, decisions, home and test; embedded by `src/rules.rs`, checked by `src/check.rs`; `authority.toml` is guarded.
     - `src/check/`: what `src/check.rs` reads beyond a rule's home and test: `doc.rs` the Rust core doc's four rules, `tables.rs` its generated and checked tables and `toolkits.rs` the toolkits' names.
-    - `src/codegraph.rs`: the search reading, the indexed rule and the table of the launch's built-in MCP servers.
+    - `src/builtin_servers.rs`: the table of the launch's built-in MCP servers.
+    - `src/codegraph.rs`: the search reading and the indexed rule.
     - `src/lease.rs`: the lease machine, its `Anchor` and the fence's verdict.
     - `src/machines.rs`: the machines the doc's machines table's States cells are generated from and its Machine cells are checked against.
     - `src/memory.rs`: the memory index's rules, no I/O: memory proposals read as facts and rules, the load rule, topic notes, `regroup`'s map and plan, and the index check.
@@ -201,7 +202,6 @@ One path per bullet and one thing per line of at most 300 characters, alphabetic
 - `plugins/coordinator-skills/`: skills loaded only into the coordinator by `bin/claude-coordinator`.
 - `README.md`, `SETUP.md`: what a stranger reads first, with the sentence Daniel types on a new machine, and the agent's entry point for "set up as host".
 - `roles/`: the role prompts each session's system prompt is appended with, one per role, the coordinator's, the assistant's and its read session's included; `team-worker` follows a planner's, builder's, reviewer's or topic's with its project's root `CLAUDE.md` and `AGENTS.md` at `origin/<base>`.
-  - `servers/<server>/<role>.md`: a built-in MCP server's duty for a role, which `team-worker` appends only for a session whose MCP config holds that server, as CodeGraph's line to reach for it before grep.
 - `rust-toolchain.toml`: the Rust toolchain every checkout builds with, its channel, profile and components, which rustup reads below the root and `team-doctor`'s `tool rust-toolchain` line checks.
 - `servers/`: the toolkits' and sessions' MCP servers, the MCP client `ui-capture` speaks with, the `chrome-devtools-axi` client the browser toolkit's test runs, the link fetcher's page reader, and the packages of the effect toolkit's tests and of the frontend toolkit's host and fixture Vue app.
   - `fetch-extract.mjs`: reads one page on stdin into one JSON object, its title, author, date and text, for `team fetch`, which runs it in a stage with no network.
