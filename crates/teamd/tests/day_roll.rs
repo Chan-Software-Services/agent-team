@@ -28,7 +28,7 @@ use team_core::items::todos;
 use team_core::sessions::Listed;
 use team_harness::listing::SessionListing;
 use team_model::error::Class;
-use team_model::ids::{DoorKind, DoorRef};
+use team_model::ids::{DoorKind, DoorRef, TaskId};
 use team_platform::Platform;
 use teamd::{day_roll, doors};
 
@@ -1404,17 +1404,7 @@ fn a_head_claim_the_takeovers_reconciler_settles_failed_is_posted_again_once() {
     assert_eq!(town.jobs(), []);
 
     hold(town.served.platform().as_ref(), HERE);
-    town.beat();
-    town.beat();
-
-    assert_eq!(town.heads().len(), 1);
-    assert_eq!(
-        town.settles(&format!("day-post/{TUE}")),
-        [
-            ("failed".to_owned(), Some(door_post::INTERRUPTED.to_owned())),
-            ("done".to_owned(), None)
-        ]
-    );
+    assert!(town.client().report_show(&TaskId::team(), "1").is_err());
     wait_for("the notice that the first head may have gone out", || {
         town.events().iter().any(|line| {
             line["event"] == "item-opened"
@@ -1426,6 +1416,17 @@ fn a_head_claim_the_takeovers_reconciler_settles_failed_is_posted_again_once() {
                 })
         })
     });
+    town.beat();
+    town.beat();
+
+    assert_eq!(town.heads().len(), 1);
+    assert_eq!(
+        town.settles(&format!("day-post/{TUE}")),
+        [
+            ("failed".to_owned(), Some(door_post::INTERRUPTED.to_owned())),
+            ("done".to_owned(), None)
+        ]
+    );
 }
 
 #[test]
