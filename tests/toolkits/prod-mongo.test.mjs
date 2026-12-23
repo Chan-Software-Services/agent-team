@@ -54,7 +54,7 @@ const toolsDir = (process.env.PATH ?? "").split(delimiter).find((dir) => {
     return false;
   }
 });
-if (!toolsDir) throw new Error("mongodump and mongorestore are not on PATH: install the lock's Database Tools (bin/lib/tools.jq's download_sources)");
+if (!toolsDir) throw new Error("mongodump and mongorestore are not on PATH: install the lock's Database Tools (bin/lib/tools.jq's download_install)");
 if (existsSync(join(toolsDir, "op"))) throw new Error(`a real op is beside mongodump, in ${toolsDir}`);
 const mongodumpVersion = /^mongodump version: (\S+)$/m.exec(execFileSync(join(toolsDir, "mongodump"), ["--version"], { encoding: "utf8" }))[1];
 
@@ -1935,7 +1935,7 @@ describe("prepare-undo", () => {
   let writerUri;
   let never;
   before(async () => {
-    if (!importDir) throw new Error("mongoimport is not on PATH: install the lock's Database Tools (bin/lib/tools.jq's download_sources)");
+    if (!importDir) throw new Error("mongoimport is not on PATH: install the lock's Database Tools (bin/lib/tools.jq's download_install)");
     // The user Daniel's prepared command connects as: one that may write, unlike the read user.
     await production.createUser("ops-write", writer, [{ role: "readWrite", db: "conventioner" }]);
     writerUri = production.uri("ops-write", writer);

@@ -1558,7 +1558,7 @@ team-ci-wait: the checks on a1b2c3d did not pass:
   done
 }
 
-@test "a failure of the advisories check stays the PR's, and so does a fetch failure that never reached the last try" {
+@test "a failure of the advisories check stays the PR's, and so does a fetch failure whose marker line is not the step's last words" {
   local log
   # A real advisory: the check reads the database and refuses a crate, with no fetch failing.
   log=$BATS_TEST_TMPDIR/advisory.log

@@ -15,7 +15,6 @@ use team_platform::Platform;
 
 use crate::ledger::{ledger_path, read_ledger};
 
-pub const ROLES: &[Role] = &[Role::Planner, Role::Builder, Role::Reviewer];
 pub const TOOL: &str = "codegraph";
 pub const LOOK_BACK: usize = 3;
 const READ_LIMIT: Duration = Duration::from_secs(60);
@@ -158,7 +157,7 @@ pub fn launches(ledger: &[u8]) -> Vec<Launch> {
             let EventKind::Launch(launch) = event.kind else {
                 return None;
             };
-            ROLES.contains(&launch.role).then(|| Launch {
+            launch.role.reads_code().then(|| Launch {
                 ts: event.ts,
                 task: event.task,
                 role: launch.role,
@@ -332,14 +331,14 @@ pub fn count(
     let until = query.until.as_ref().unwrap_or(now);
     check(query, until)?;
     let split = query.split.as_ref();
-    let mut keyed: BTreeMap<(usize, Role, Period, Arm), Vec<Option<Read>>> = BTreeMap::new();
+    let mut keyed: BTreeMap<(Role, Period, Arm), Vec<Option<Read>>> = BTreeMap::new();
     for launch in launches
         .iter()
         .filter(|launch| counts(launch, query, until))
     {
-        let Some(order) = ROLES.iter().position(|role| *role == launch.role) else {
+        if !launch.role.reads_code() {
             continue;
-        };
+        }
         let calls = harness
             .tool_calls(&launch.session, READ_LIMIT)
             .unwrap_or_else(|error| {
@@ -351,13 +350,13 @@ pub fn count(
                 None
             });
         keyed
-            .entry((order, launch.role, period(launch, split), arm(launch)))
+            .entry((launch.role, period(launch, split), arm(launch)))
             .or_default()
             .push(calls.as_ref().map(Read::of));
     }
     let groups: Vec<Group> = keyed
         .iter()
-        .map(|((_, role, period, arm), sessions)| group(role.word(), *period, *arm, sessions))
+        .map(|((role, period, arm), sessions)| group(role.word(), *period, *arm, sessions))
         .collect();
     let counted = groups.iter().filter(|group| group.period != Period::Before);
     let stop_rule = StopRule {

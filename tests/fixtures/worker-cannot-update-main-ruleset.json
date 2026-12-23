@@ -1,10 +1,10 @@
 {
-  "name": "worker cannot update base",
+  "name": "worker cannot update main",
   "target": "branch",
   "enforcement": "active",
   "conditions": {
     "ref_name": {
-      "include": ["refs/heads/dev", "refs/heads/main"],
+      "include": ["refs/heads/main"],
       "exclude": []
     }
   },

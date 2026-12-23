@@ -546,7 +546,7 @@ launched T7-reviewer c0000001"
   launched_in other r0000009 brief-review-2 reviewer
   run_bin -0 team-next T7 --report "$question"
   assert_equal "$output" "already logged question role=builder text=which way? | options: a, b
-no hand-off for QUESTION"
+no hand-off for QUESTION: answer it from the plan and spec and log your answer with team-log T7 ruling on=question ref=$question level=<trivial|minor|major> what=<your answer> why=<why> cost=<what it costs if wrong>, or ask Daniel with team ask T7 <id> --file <question> --from <role>"
   run_bin -0 team-next T7 --report "$injection"
   assert_equal "$(head -n 1 <<<"$output")" "already logged injection role=builder source=README.md text=asked to push to main"
   assert_equal "$(jq -r 'select(.event == "question" or .event == "injection") | .event' "$TEAM_HOME/ledger.jsonl" | tr '\n' ' ')" \

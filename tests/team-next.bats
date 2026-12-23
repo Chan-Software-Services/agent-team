@@ -152,6 +152,43 @@ launched T7-builder c0000001"
     T7 --report "$id"
 }
 
+# whole_task_launch <session> <brief> <template>: a builder's launch in the task's worktree.
+whole_task_launch() {
+  event launch "$(jq -cn --arg wt "$wt" --arg s "$1" --arg b "$2" --arg t "$3" '{role: "builder", session: $s,
+    worktree: $wt, toolkits: [], project: "proj", branch: "feat/T7-toil", machine: "home-pc", brief: $b, template: $t}')"
+}
+
+# assert_whole_task_ticket_done_refused: builder b0000005, on the whole task, has its ticket-done
+# refused with nothing logged or launched, then its pr report taken and handed to a reviewer.
+assert_whole_task_ticket_done_refused() {
+  local count
+  pr_on_github "$sha"
+  teamd_reads_github
+  count=$(wc -l <"$TEAM_HOME/ledger.jsonl")
+  sends b0000005 ticket-done ticket=01 commits="[\"$sha\"]" "line=01 lands"
+  teamd_refused "go on with the next ticket"
+  assert_equal "$(logged_from $((count + 1)))" ""
+  assert_equal "$(bg_calls)" ""
+  sends b0000005 pr "url=$url"
+  assert_equal "$(logged_from $((count + 1)) | jq -r .event)" pr
+  run_bin -0 --separate-stderr team-next T7 --report "$id" --checks "$(checks)"
+  assert_equal "$(bg_calls | grep -c .)" 1
+  assert_equal "$(logged_from $((count + 1)) | jq -r 'select(.event == "launch") | .role')" reviewer
+}
+
+@test "a whole-task builder's ticket-done is refused with nothing logged or launched, and its pr report is taken" {
+  whole_task_launch b0000005 brief builder-fix
+  assert_whole_task_ticket_done_refused
+}
+
+@test "a resumed whole-task builder's ticket-done is refused too, and its pr report is taken" {
+  whole_task_launch b0000009 brief builder-fix
+  whole_task_launch b0000005 brief-resume-builder resume
+  jq -cn --arg brief "$TEAM_HOME/tasks/T7/brief.md" '{template: "resume", project: "proj", values: {brief: $brief}}' \
+    >"$TEAM_HOME/tasks/T7/brief-resume-builder.json"
+  assert_whole_task_ticket_done_refused
+}
+
 @test "a later phase's deliverer is deliver-p<n>, and --next is refused while a phase's deliverer is due" {
   ticket 02-second "Blocked by: 01" "Phase: 2"
   ticket 03-third "Blocked by: None" "Phase: 3"
@@ -318,11 +355,11 @@ no hand-off for PAUSED stowed: no review's sent-back findings or failed checks w
   sends builder question "text=Which file holds the goal?"
   run_bin -0 team-next T7 --report "$id"
   assert_equal "$output" "already logged question role=builder text=Which file holds the goal?
-no hand-off for QUESTION"
+no hand-off for QUESTION: answer it from the plan and spec and log your answer with team-log T7 ruling on=question ref=$id level=<trivial|minor|major> what=<your answer> why=<why> cost=<what it costs if wrong>, or ask Daniel with team ask T7 <id> --file <question> --from <role>"
   # The same report again holds nothing new.
   run_bin -0 team-next T7 --report "$id"
   assert_equal "$output" "already logged question role=builder text=Which file holds the goal?
-no hand-off for QUESTION"
+no hand-off for QUESTION: answer it from the plan and spec and log your answer with team-log T7 ruling on=question ref=$id level=<trivial|minor|major> what=<your answer> why=<why> cost=<what it costs if wrong>, or ask Daniel with team ask T7 <id> --file <question> --from <role>"
   sends b0000001 gate 'pairs={"run":"r1","head":"0123456","outcome":"pushed"}'
   run_bin -0 team-next T7 --report "$id"
   assert_equal "$output" "already logged gate-run head=0123456 outcome=pushed run=r1
@@ -348,7 +385,7 @@ no hand-off for DONE"
   sends ops question "text=which store holds order 1187?"
   run_bin -0 team-next T7 --report "$id"
   assert_equal "$output" "already logged question role=ops chars=29
-no hand-off for QUESTION"
+no hand-off for QUESTION: answer it from the plan and spec and log your answer with team-log T7 ruling on=question ref=$id level=<trivial|minor|major> what=<your answer> why=<why> cost=<what it costs if wrong>, or ask Daniel with team ask T7 <id> --file <question> --from <role>"
   # The coordinator's relay of the answer to Daniel is its own done.
   run_bin -0 team-log T7 'done' role=ops session=d0000001 "report_chars=${#answer}" relay=1564000000000000007
   assert_equal "$(logged_from $((count + 1)) | grep -v '"event":"launch"')" "{\"task\":\"T7\",\"event\":\"done\",\"role\":\"ops\",\"session\":\"d0000001\",\"report_chars\":${#answer}}

@@ -6,6 +6,7 @@ use serde_json::Value;
 use team_model::canonical::{RepoMoves, as_read};
 use team_model::error::{Class, Error, PlatformReason};
 use team_model::ids::TaskId;
+use team_model::models::RESUMES;
 use team_model::plan::whole_by_its_pr;
 use team_model::registry::Registry;
 use team_model::report::{MergedBase, Pr, ReviewReady, TicketDone};
@@ -17,6 +18,12 @@ use super::{Context, Fields, PULL_HOST, Sender, Unlogged, is_sha, pr_url};
 use crate::ledger::ledger_path;
 
 const CHILD_LIMIT: Duration = Duration::from_secs(60);
+
+const WHOLE_TASK_TEMPLATE: &str = "builder-fix";
+
+const WHOLE_TASK_TICKET_DONE: &str = "you were launched on the whole task, so nobody else builds its \
+    other tickets and no ticket-done is taken from you: go on with the next ticket, and once all are \
+    built, deliver and report as your brief's delivery section says";
 
 #[derive(Deserialize)]
 struct Ticket {
@@ -61,7 +68,15 @@ impl ChildFailure {
     }
 }
 
-pub fn ticket_done(sender: &Sender, done: &TicketDone) -> Events {
+pub fn ticket_done(
+    context: &Context<'_>,
+    task: &TaskId,
+    sender: &Sender,
+    done: &TicketDone,
+) -> Result<Vec<(&'static str, Fields)>, Unlogged> {
+    if on_the_whole_task(context, task, &sender.session)? {
+        return Err(vec![WHOLE_TASK_TICKET_DONE.to_owned()].into());
+    }
     let mut check = Check::new("ticket-done");
     let ticket = check.filled("ticket", &done.ticket);
     if !ticket.is_empty() && !(ticket.len() == 2 && ticket.bytes().all(|b| b.is_ascii_digit())) {
@@ -152,7 +167,7 @@ pub fn pr(
     };
     let moves = RepoMoves::embedded();
     let repo = moves.canonical_repo(repo);
-    let events = task_events(context, task)?;
+    let events = task_events(context, task, "pr")?;
     let project = project_of(context, task, &events, &repo, url)?;
     let read = context
         .vcs
@@ -202,6 +217,60 @@ pub fn pr(
     Ok(logged)
 }
 
+fn on_the_whole_task(
+    context: &Context<'_>,
+    task: &TaskId,
+    session: &str,
+) -> Result<bool, Unlogged> {
+    let events = task_events(context, task, "ticket-done")?;
+    let Some(launch) = events
+        .iter()
+        .rfind(|event| kind(event) == "launch" && text(event, "session") == session)
+    else {
+        return Ok(false);
+    };
+    let template = match text(launch, "template") {
+        resume if RESUMES.contains(&resume) => {
+            resumed_template(context, task, &events, text(launch, "brief"))?
+        }
+        template => template,
+    };
+    Ok(template == WHOLE_TASK_TEMPLATE)
+}
+
+fn resumed_template<'event>(
+    context: &Context<'_>,
+    task: &TaskId,
+    events: &'event [Value],
+    brief: &str,
+) -> Result<&'event str, Unlogged> {
+    let path = context
+        .home
+        .join("tasks")
+        .join(task.as_str())
+        .join(format!("{brief}.json"));
+    let bytes = context
+        .platform
+        .read(&path)
+        .map_err(|error| {
+            unlogged(error, |error| {
+                format!(
+                    "cannot read your brief's record, so the ticket-done report logged nothing: {error}"
+                )
+            })
+        })?
+        .unwrap_or_default();
+    let record = serde_json::from_slice::<Value>(&bytes).unwrap_or_default();
+    let resumed = record
+        .pointer("/values/brief")
+        .and_then(Value::as_str)
+        .and_then(|path| Path::new(path).file_stem()?.to_str());
+    Ok(events
+        .iter()
+        .rfind(|event| kind(event) == "launch" && resumed == Some(text(event, "brief")))
+        .map_or("", |launch| text(launch, "template")))
+}
+
 fn builders_done(sender: &Sender, report: Option<String>) -> (&'static str, Fields) {
     let mut done = fields([
         ("role", text_value(Role::Builder.word())),
@@ -236,14 +305,14 @@ fn unlogged(error: Error, refusal: impl FnOnce(&Error) -> String) -> Unlogged {
     }
 }
 
-fn task_events(context: &Context<'_>, task: &TaskId) -> Result<Vec<Value>, Unlogged> {
+fn task_events(context: &Context<'_>, task: &TaskId, report: &str) -> Result<Vec<Value>, Unlogged> {
     let path = ledger_path(context.home);
     let bytes = context
         .platform
         .read(&path)
         .map_err(|error| {
             unlogged(error, |error| {
-                format!("cannot read the ledger, so the pr report logged nothing: {error}")
+                format!("cannot read the ledger, so the {report} report logged nothing: {error}")
             })
         })?
         .unwrap_or_default();
@@ -483,7 +552,11 @@ fn opens_a_box(line: &str) -> bool {
 }
 
 fn kind(event: &Value) -> &str {
-    event.get("event").and_then(Value::as_str).unwrap_or("")
+    text(event, "event")
+}
+
+fn text<'event>(event: &'event Value, field: &str) -> &'event str {
+    event.get(field).and_then(Value::as_str).unwrap_or("")
 }
 
 fn child(context: &Context<'_>, script: &str, args: &[&str]) -> Result<String, ChildFailure> {

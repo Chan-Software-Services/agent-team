@@ -83,7 +83,7 @@ impl Shown {
     pub fn named(name: &str) -> Result<Self, String> {
         let broken = || {
             format!(
-                "{name:?} is not an IANA zone name (letters, digits, _, -, + and / only, one the zone database knows, as Asia/Taipei)"
+                "{name:?} is not an IANA zone name (letters, digits, _, -, + and / only, one the zone database knows, in the database's own spelling, as Asia/Taipei)"
             )
         };
         let allowed = |c: char| c.is_ascii_alphanumeric() || matches!(c, '_' | '-' | '+' | '/');
