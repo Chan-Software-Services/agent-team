@@ -14,11 +14,11 @@ The current mode and level are the last line's; with no line the team is manual 
 It is a record, committed by `team-checkpoint` and by the handoff's records commit, so Daniel's level holds across restarts and handoffs; the ledger is not used, since every ledger line needs a task.
 
 `team-level full|minor|none [--message <id>]` records manual mode at that level, `team-level manual` manual mode at the current one, and `team-level auto [--message <id>]` automatic mode at the level it picks now; a change to the mode and level the team is already at records nothing and says so, and so does `auto` while the team is already automatic.
-Each applies the limits at once and prints the acknowledgement the coordinator posts: "Resources: manual, minor (30%): 9.2 GiB and 3.6 cores for the team; 6.1 GiB reserved; T171 and T174 stow.", ending with the tasks the stow plan says must stow ("Shrinking and growing back" below), or "nothing needs to stow".
+Each applies the limits at once and prints the acknowledgement the coordinator posts: "Resources: manual, minor (30%): 9.2 GiB and 3.6 cores for the team; 6.1 GiB reserved; load 0.4 per core; T171 and T174 stow.", ending with the tasks the stow plan says must stow ("Shrinking and growing back" below), or "nothing needs to stow".
 `team-level` alone says the mode, the level, the budget and what bounds it, the team's use and the last change; `team-level apply` applies the recorded level's limits again, after a reboot or a reset slice.
 A change, `apply` and `tick` refuse on a machine that does not hold the lease; `status` only reads.
 The coordinator runs each change on Daniel's word and posts the acknowledgement, and stows and relaunches tasks to fit, as its `level` skill says.
-Daniel sees the level where they look: the list `team inbox --post` posts in `#coordinator`, after its items, and `team-snapshot` after its open tasks, say one line, "Resources: manual, minor (30%): 9.2 GiB and 3.6 cores for the team; 6.1 GiB reserved; T171 stowed, waiting to resume", from `team-level status --stored --json`, naming the open tasks stowed and not yet relaunched.
+Daniel sees the level where they look: the list `team inbox --post` posts in `#coordinator`, after its items, and `team-snapshot` after its open tasks, say one line, "Resources: manual, minor (30%): 9.2 GiB and 3.6 cores for the team; 6.1 GiB reserved; load 0.4 per core; T171 stowed, waiting to resume", from `team-level status --stored --json`, naming the open tasks stowed and not yet relaunched.
 
 ## Automatic mode
 
@@ -66,6 +66,7 @@ An example day on home-pc (30.6 GiB, 12 cores, the default settings, a reading e
 | `gate_gib` | 2.2 | a gate run's seed cost, until learned |
 | `min_cores` | 1 | the slice's CPU quota floor, and the containers', so workers can still stow at none |
 | `min_gib` | 2 | the slice's `MemoryHigh` floor, for the same reason |
+| `load_per_core` | 1.5 | the load per core at or above which the cores are full, so new work waits ("Full cores" below) |
 
 The evidence for the defaults is the plan's deep dive of 2026-11-01: 13 sessions at 0.3 to 0.55 GiB each; a Conventioner stack 0.6 GiB in use against 2.8 GiB of limits; one heavy run 4 to 6 GiB; a gate about 2.2 GiB (T19's measure); and Daniel's programs about 9.8 GiB of 30.6 GiB, which leaves `(30.6 - 9.8 - 4) / 30.6`, 0.55, so full is what a normal day allows.
 `min_gib` is the coordinator's call of 2026-11-01, the memory twin of `min_cores`.
@@ -78,6 +79,7 @@ With `T` the memory total, `C` the cores, `s` the level's share (0 for none), an
 - the CPU budget is `max(0, min(s * C, C - O_c - reserve_cores))`, from the newest reading with CPU, or `s * C` when none has.
 
 So none's budget is 0, and no level's is more than what Daniel's programs leave.
+`C` is the machine's cores, `nproc --all`, never plain `nproc`, which follows the cgroup's CPU quota: a reading a worker takes inside the slice would else shrink the CPU budget, and with it the quota.
 A command that needs the budget takes a reading first when the newest is more than 10 minutes old.
 `team-capacity jobs` is the floor of the CPU budget, at least 1, read from the stored readings without taking one: `tests/run` runs that many `shellcheck` processes or bats files at once, and `team-checks` gives it to its commands as `TEAM_JOBS` (`nproc` with no team home, no reading, or a malformed record or settings).
 What the team's live work reserves is said in "Admission" below: a live session its use and one shared spike allowance, a new one the larger of its estimate and its use for its first 10 minutes, a stack, a heavy run and a gate the larger of their kind's estimate and their use.
@@ -120,6 +122,7 @@ macOS has no cgroups, so its backend is admission and stow only.
 It counts RAM alone: its readings have no per-process swap figure, so a process's memory is its resident memory and `team_swap` is 0.
 It sets no OOM priority either ("OOM priority" below).
 As on Linux, it holds admission by reservation, stowing and the automatic level, all from the readings, which find each task's processes by their working directory and descent (see "Readings").
+New work waits while the cores are full there too, by the same figure and the same table ("Full cores" below), the load read with `sysctl`.
 It holds the team's containers' CPU with `docker update --cpus`, as "The limits" says, and their memory inside Docker Desktop's VM, whose size Daniel sets in Docker Desktop's Settings, Resources.
 It holds no hard limit on the team's sessions, heavy runs or the gate: no slice, no `CPUQuota`, no `MemoryHigh` or `MemoryMax`, so a busy team can still slow Daniel's own programs at minor.
 The doctor's `resources` line says so, and its `power` line warns while the Mac runs on battery, since a closed lid or a flat battery sleeps it and stops the team.
@@ -162,9 +165,9 @@ The tests use a stub for the `busctl` call; a worker probes the user manager onl
 
 ## Readings
 
-The heartbeat's `capacity` step runs `team-capacity sample` on the lease holder every run, every 5 minutes, then `team-capacity place --quiet`, which places again any live team session outside its slice (one the claude daemon restarted, say, as "Placement" says).
+The heartbeat's `capacity` step runs `team-capacity sample` on the lease holder every run, every 5 minutes, then, when that went well, `team-capacity load --json` for the health record ("Full cores" below), then `team-capacity place --quiet`, which places again any live team session outside its slice (one the claude daemon restarted, say, as "Placement" says).
 Each reading goes to `~/.local/state/agent-team/capacity/readings.jsonl`, kept for 24 hours.
-Its machine's part (`bin/lib/reading.sh`) is the memory, what the other programs use, and the team's processes, found by their working directory and their descent, their CPU read against a snapshot of the last reading's, `procs.tsv` beside the readings.
+Its machine's part (`bin/lib/reading.sh`) is the memory, what the other programs use, the 5-minute load average (`load: {five, cpus}`, null when it cannot be read) and the team's processes, found by their working directory and their descent, their CPU read against a snapshot of the last reading's, `procs.tsv` beside the readings.
 A snapshot misses a process that started and ended between two readings (a test, a compiler, a `shellcheck`), so on Linux the team's CPU is its slice's instead: each reading keeps `agent-team.slice`'s `CPUUsageNSec` as `team_cpu_nsec` (null off Linux, when the user manager does not answer, or with no counter).
 With a snapshot and that counter in this reading and the newest stored one, `cpu.team` is the counter's rise (all of it when it fell), plus the team's processes outside the slice since the snapshot, over the seconds, plus the stacks' share of a core, and `cpu.others` leaves out every process in the slice; else both are the processes' sums.
 On top of it, each reading says each task's use:
@@ -178,6 +181,7 @@ On top of it, each reading says each task's use:
 - A gate stack is in use (`in_use`) while a process works in its worktree, the gate run's repository root its `worktree` label names (with no label, while the gate runs a pipeline).
 
 `team-capacity status` says the newest reading, taking one first when the newest is over 10 minutes old.
+Its second line is the load now, `cpu: <the load's words>`, and its JSON carries that object as `cpu_load`.
 Its last line is the newest quota reading of Claude's plan limits, `team-quota status`'s (`quota: week 72% (resets Mon 09:00), 5h 23%, read 12 min ago`), and its JSON carries that object as `quota`; a `team-quota` that fails is said on that line and changes nothing else.
 A user manager or a session list that does not answer is said in the reading (`"systemd": false`, `"sessions": false`), and the reading still goes in.
 `team-doctor`'s `resources` line warns on the lease holder when the newest reading is over 15 minutes old.
@@ -231,10 +235,11 @@ The seeds' evidence: 13 sessions at 0.3 to 0.55 GiB each, one heavy run 4 to 6 G
 ## Admission
 
 A worker launch, a stack and a heavy run each start only when their learned cost fits the level's memory budget beside what is already reserved, so the team never takes room it has not been given.
-CPU is never admitted: the slice's quota holds it.
+No launch reserves CPU: the slice's quota holds what the team uses, and new work alone also waits while the machine's cores are full ("Full cores" below).
 
 `team-capacity admit --kind <kind> [--task T<n>]` decides, under an exclusive lock, `~/.local/state/agent-team/capacity.lock`, around its read and its decision, so two launches never both take the last room.
 It takes a reading first when the newest is over 10 minutes old, as `status` does.
+It reads the load before it takes the lock, and the ledger only when the cores are full and the kind is a session with a `--task`.
 What is reserved, in the parts `team-capacity status --json` splits it into:
 
 - `sessions_use`: each live team session of the newest reading past its admission window, at its use, its scope's working set plus swap;
@@ -256,7 +261,7 @@ Daniel chose the use and one shared allowance (2026-11-01), so the team keeps it
 
 A heavy run asking is never counted beside itself: it asks while it holds the heavy-run lock, so the running heavy run is the asker.
 The kind's estimate is `team-capacity costs`'s; a stack it has none of yet is weighed at the `mem_limit`s `team-stack up` gives (`--seed-bytes`), a heavy run or session kind it does not list at `heavy_gib` or `session_gib`, and anything else with no estimate at 0, so the next reading weighs it by its use.
-When the reserved memory plus the estimate is at most the budget it exits 0 and keeps the admission, its id first on stdout; else it exits 75 with the reason on stderr and what makes room, such as `no room for session:reviewer at minor (30%): 8.9 GiB of 9.2 GiB reserved, a reviewer needs 0.5 GiB; room comes when the team's work shrinks or the level rises`; at none, `no room for session:reviewer: the team is at level none: nothing starts; room comes when Daniel raises the level` (in automatic mode, "when the level rises").
+When the reserved memory plus the estimate is at most the budget and, for new work, the cores are not full, it exits 0 and keeps the admission, its id first on stdout; else it exits 75 with the reason on stderr and what makes room, such as `no room for session:reviewer at minor (30%): 8.9 GiB of 9.2 GiB reserved, a reviewer needs 0.5 GiB; room comes when the team's work shrinks or the level rises`; at none, `no room for session:reviewer: the team is at level none: nothing starts; room comes when Daniel raises the level` (in automatic mode, "when the level rises").
 `team-capacity status --json` says what is reserved (`reserved`: the total, each part and each item) and what room is left (`room`), and `team-level status` reports the same split.
 Each item that is an admission or stands for one (an `admissions` item, and a stack or heavy run an admission names) carries `admission`, the admission's id, or null for an entry with none, so a reservation that looks wrong can be traced to the admission that made it.
 
@@ -277,6 +282,69 @@ Who asks:
 An admission that fails for another reason (a malformed `capacity.json`, no reading to size the budget by) fails the caller with its reason.
 A held lock's 75 is "not now" to each caller as no room is; `team-open`'s room check says which it met: `no room to open a task: <reason>` for no room, `cannot tell yet whether a task fits: <reason>` for the lock.
 `team-worker` logs its own 75 as the task's park, `paused cause=room role=<role>` with the admission's line as its reason, and the coordinator launches it again on `team-sweep`'s `level-launch` finding ("Shrinking and growing back"); a worker that gets a stack's 75 reports `paused` with it.
+
+## Full cores
+
+Memory alone does not say whether the machine can take more: on 2026-12-21 the VPS had a load of 29 on 8 cores while the check said there was room for one more task.
+So `team-capacity` also reads the machine's 5-minute load average, and new work waits while the cores are full.
+"Full" means a load per core, the load over the machine's cores, at or above `load_per_core` (1.5), a load of 12 on 8 cores, not every core busy.
+
+| Launch | While the cores are full | Why |
+| - | - | - |
+| A new task (`team-open`, the queue), asked with no `--task` | waits | It is what Daniel's word is about |
+| The first launch of a role in a task, but a reviewer's (a task's first planner, topic or builder) | waits | A planned task's first builder is where its CPU use starts |
+| Any role of a task stowed, waiting to resume, a reviewer or a role it launched before included: this row wins over the two below | waits | A stowed task holds nothing meanwhile, and 12 of the 21 launches behind that load of 29 were these |
+| A reviewer | passes | It ends work in flight |
+| A role the task has launched before: a fix round, the next ticket's builder, a relaunch of a stopped or crashed worker | passes | It carries on work in flight |
+| A stack, a heavy run, the gate (`stack:`, `heavy:`, `gate`) | passes | They belong to a running session |
+| T0 and ops | never asked | As for memory |
+
+A ticket's builder beside another in a parallel phase passes too, since the phase's cap of 3 bounds it.
+`launch_is_new` in `bin/lib/ledger.jq` is the one statement of the table, and `cpu_load` in `bin/lib/capacity.jq` the one judge of the load.
+
+`admit` judges level none, then memory, then the CPU, and refuses new work on full cores with exit 75: `no room for session:builder: the machine's cores are full since 22:19: load 29.02 on 8 cores over 5 minutes, 3.63 per core, and new work waits at 1.5 or more; room comes when the running work eases`.
+While full, `team queue list` says there is no room, naming the load unless the team is also over budget, so no `queue-ready` finding names a proposal, and `plan` fits no stowed task and no refused launch of new work, so no `level-resume` or `level-launch` finding names one.
+Once the load falls, `level-resume`, `level-launch` and `queue-ready` name what waited, as after any refusal for room.
+No bypass by time lets one in, since it would add load to a machine that is still full; the work in flight may finish, so the team's own load drains.
+
+### Reading the load
+
+- The load is the second field of `/proc/loadavg` on Linux, and the second number of `LC_ALL=C sysctl -n vm.loadavg` on macOS; the cores are `nproc --all`, so a worker's own launch and the coordinator's judge one figure.
+- `team-capacity load [--json]` says it now.
+- A load that cannot be read (no file, a failing `sysctl`, text without three numbers, no count of the cores) admits by memory, the admission's line ending `; the load average could not be read (<reason>), so memory alone decides`.
+- Each reading keeps the load, so the figure can be judged against real days.
+  "Full since" is the earliest of the unbroken run of latest readings that are each full at today's figure, each at most 15 minutes after the one before and the newest at most 15 minutes old, so time nobody read is never counted.
+
+### Why this signal and this figure
+
+The 5-minute load average is the figure Daniel and the coordinator quote, exists on Linux and macOS, is one instant read, and its window is the kernel's, so the check keeps no state.
+It counts the jobs that wait, so it tells "full" from "far too full".
+The cores in use, which each reading holds, cannot: the slice's quota caps the team at about 6.9 of the VPS's 8 cores, so they read 5.5 to 6.5 while the load was 29, a host that withholds CPU lowers them further, and they can be 10 minutes old.
+Pressure stall information is missing on macOS, so the rule could not be the same there.
+
+At 1.5, one test run never holds a launch back by itself: a suite runs at most `team-capacity jobs` processes, 7 on 8 cores, under 0.9 per core alone.
+The rest of the team's work beside it is what the readings show: of the 191 kept from 2026-12-21 22:06 to 2026-12-22 13:56 UTC, the median is 3.0 of 8 cores in use and the 90th percentile 5.8, suites included, and the load is at least that, since cores in use leave out the jobs that wait.
+Computed with the average's 5-minute decay, such a suite beside 4 busy cores reads 1.37 per core even if it never ends; beside 5.8 it reaches the figure after 11 minutes, and two suites at once beside 4 busy cores pass it within 5.
+The load of 29 was 3.6 per core; from a load of 2, 29 runnable jobs cross the figure after 2.3 minutes, and from 29 back to 4 it eases after 5.7.
+A figure of 1.0 was rejected, since one 5-minute suite beside 4 busy cores would hold every launch back.
+The figure is computed, not measured over days, since no reading kept the load before, so the retro can propose another.
+
+### Its limits
+
+- The average follows a burst only 2 to 3 minutes after its sessions work, so a burst's first launches still pass, and several stowed tasks may come back at once when the load eases; memory, and the sweep's naming one stowed task at a time, bound them.
+- Crashed workers' relaunches pass, as work in flight, however many at once; memory bounds them.
+- Linux counts jobs hung on a disk in the load, and work the team does not run (Daniel's programs, a runaway process, a host that withholds CPU) fills the cores too: new work waits all the same, until it ends or the figure is raised.
+- A load that hovers around the figure starts "full since" again at each reading under it, so waiting tasks may go in one or two at each dip with no alert; the resources line and `team queue list` show that wait.
+
+To raise the figure, on Daniel's word, set `load_per_core` in the machine's `~/.config/agent-team/capacity.json`; the next admission reads it.
+
+### Where it shows
+
+- The resources line ends `; load 0.4 per core`, or `; load 3.63 per core, full since 22:19, so new work waits` (without `since 22:19` when no recent reading is full), or `; load unreadable`, everywhere it is shown.
+- `team-level status` says the load's words after its cores line, and `team-capacity status` in its `cpu:` line.
+- Once the cores have been full for 60 minutes, the heartbeat posts one alert in `#coordinator`, "The cores on <machine> have been full since <HH:MM>, so new tasks and stowed ones wait while the work in flight goes on: ...", which names `load_per_core`, and marks it resolved once they ease or the load cannot be read.
+  It is no sweep finding, since there is nothing for the coordinator to fix.
+- `team-doctor` warns only on a load it cannot read ("What the doctor says" below).
 
 ## Stowing
 
@@ -312,7 +380,7 @@ The steps live in `bin/lib/stow.sh`, which `team-stow` alone sources.
 ## Shrinking and growing back
 
 When the budget shrinks below what the team's work reserves, the team first stops what nobody needs, then stows tasks, newest first, until the rest fits; when room comes back, the stowed tasks come back, oldest first.
-`team-capacity plan [--json]` says both, from the stored readings only, the ledger and the session list (an unreadable one fails it).
+`team-capacity plan [--json]` says both, from the stored readings only, the load now, the ledger and the session list (an unreadable one fails it).
 
 Over budget is what the newest reading reserves (as `team-capacity status --json` counts it) above the level's memory budget, or at none any open task with a live worker or a running stack.
 It counts only once it is confirmed: the reading before the newest was over too, or the last level change is newer than that reading.
@@ -335,7 +403,7 @@ Step 3 is the coordinator's: `team-sweep`'s `level-stow` finding names the tasks
 `team-level`'s acknowledgement of a change and its automatic post name the same tasks, in task number order.
 
 A task is stowed, waiting to resume, while its latest `stowed` (or `stow-failed`, with its `stowing`'s roles) names roles to relaunch and no launch follows it, whatever its `cause`: a task a handoff or a shutdown stowed that the resume could not relaunch (at none, or a launch refused with 75) waits for room as one stowed for the level does.
-The plan's resume list is those tasks, oldest stow first, each with the estimate of its roles to relaunch (its `stowed`'s `roles`, each at its `session:<role>` estimate), whether that fits beside what is reserved now, and what holds it, if anything; at none nothing fits.
+The plan's resume list is those tasks, oldest stow first, each with the estimate of its roles to relaunch (its `stowed`'s `roles`, each at its `session:<role>` estimate), whether that fits beside what is reserved now, and what holds it, if anything; at none nothing fits, and on full cores no stowed task does, nor a refused launch of new work.
 A stowed task is on hold while Daniel's hold (a park of cause `daniel-hold`) or an ask no launch went past (`team-worker --past-ask`) stands, wherever it was logged, or while a `held`, `waiting` or `blocked` logged after its latest `stowed` stands (`stow_hold` in `bin/lib/ledger.jq`), and the plan's line for it ends ", on hold, not relaunched: <what holds it>".
 Any other wait or block logged before the stow does not hold it, since it was the stowed worker's own state (a planner interviewing Daniel), which its relaunch resumes, and neither does a `paused`, which every stow logs; a `resumed id=<that park>` lifts the hold (Daniel's hold only with `message=` of their word).
 `team-sweep`'s `level-resume` finding names the first that fits, is not on hold and whose first role `team-capacity admit --dry-run` admits ("level: T171 fits again: relaunch its builder"), one task at a time, and each launch is still admitted on its own, so one refused with 75 waits for the next `level-resume`.
@@ -358,7 +426,8 @@ macOS has no cgroups, so nothing is raised there.
 ## What the doctor says
 
 `team-doctor`'s `resources` line reads `team-capacity check --json`.
-Its reason starts with the level's words, as `team-level` acknowledges a change.
+Its reason starts with the level's words, as `team-level` acknowledges a change, the load's short form last.
+It warns when the load cannot be read, since new work is then admitted by memory alone (`team-capacity load` says why), never on full cores, which are the team at work; the doctor's `health` line passes too when the full cores' alert is its only problem.
 It fails when the user's systemd does not answer or its cgroup does not delegate `cpu` and `memory`, which only Daniel can change (a `user@.service` drop-in, with sudo), since the level's limits need the slice; `team-resume`, which stops on any FAIL, and `team-load-check`, which stops on every FAIL but the gate's and other projects', stop there too.
 It fails on a `capacity.json` or a `level.jsonl` line that is malformed, naming it.
 It warns when the slice or a gate daemon's drop-in is not installed as `install` writes it (`team-capacity install`, Daniel's yes), when the gate's daemon still runs outside the slice or on another GitHub login than its drop-in names (its restart waits on a pipeline), when a live team session runs outside its task's slice (`team-capacity place`, or the heartbeat's next run), and on the lease holder when no reading is under 15 minutes old (the `capacity` step's lines in the heartbeat log say why).
