@@ -156,10 +156,18 @@ ticket() {
   printf '# %s: t\n\nBlocked by: None\nPhase: %s\n' "$1" "${2:-1}" >"$wt/.scratch/task/tickets/$1-t.md"
 }
 
-# ticket_done <NN>
+# ticket_done <NN>: NN done and on the task branch.
 ticket_done() {
-  ledger_line --arg n "$1" '{ts: "2026-10-22T02:03:00Z", task: "T1", event: "ticket-done", ticket: $n}'
+  ledger_line --arg n "$1" --arg head "$(git -C "${wt:?}" rev-parse HEAD)" \
+    '{ts: "2026-10-22T02:03:00Z", task: "T1", event: "ticket-done", ticket: $n, head: $head}'
   remember_before
+}
+
+# delivered <NN>...: each ticket done and T1's PR merged, as the close of a finished task finds it.
+delivered() {
+  local n
+  for n in "$@"; do ticket_done "$n"; done
+  log_merged 1
 }
 
 # assert_refused <line>...: team-close T1 refused with each <line>, nothing changed.
@@ -2260,6 +2268,7 @@ rm 8d8d8d8d"
     assert_contains "$output" "usage: team-close T<n>"
   done
 
+  delivered 03
   run_bin -0 team-close T1
   run_bin -1 team-close T1 --ticket 03
   assert_equal "$output" "team-close: T1 is already closed"
@@ -2275,6 +2284,7 @@ rm 8d8d8d8d"
   local head
   head=$(git -C "${twt:?}" rev-parse HEAD)
 
+  delivered 03
   run_bin -0 --separate-stderr team-close T1
   assert_equal "$(jq -c '[.archive, .returned, .kept]' <<<"$output")" "$(jq -cn --arg wt "$wt" --arg twt "$twt" \
     '[["tasks/T1/scratch", "tasks/T1/scratch--03"], [$wt, $twt], []]')"
@@ -2298,6 +2308,7 @@ rm 8d8d8d8d"
   squash_merge "$wt" feat/T1-work
   stub_reply gh "$(jq -cn --arg head "$(git -C "${wt:?}" rev-parse HEAD)" '[{number: 7, headRefOid: $head}]')"
 
+  delivered 03
   run_bin -0 --separate-stderr team-close T1
   assert_equal "$(jq -c .returned <<<"$output")" "$(jq -cn --arg wt "$wt" --arg twt "$twt" '[$wt, $twt]')"
   # Each landed check (before and after the stop) asks for the task branch's merged PRs alone.
@@ -2310,7 +2321,7 @@ rm 8d8d8d8d"
   commit_in "$twt" three.txt
   work_and_push "$wt" feature.txt
   stub_reply gh '[]'
-  remember_before
+  delivered 03
 
   run_bin -1 team-close T1
   assert_contains "$output" "  $twt (home, feat/T1-work--03) has not landed: head $(git -C "${twt:?}" rev-parse --short=7 HEAD) is on no branch of origin (1 commit not pushed) and no merged PR of feat/T1-work holds it"
@@ -2401,6 +2412,7 @@ refs/remotes/team-home/wip/home/T1--02"
   git -C "${home:?}" update-ref refs/remotes/team-home/wip/home/T1--05 "$(git -C "${wt:?}" rev-parse HEAD)"
   git -C "${home:?}" update-ref refs/remotes/team-home/wip/home/T10--03 "$(git -C "${wt:?}" rev-parse HEAD)"
 
+  delivered 03
   run_bin -0 --separate-stderr team-close T1
   [[ $stderr != *"cannot delete"* ]]
   assert_equal "$(git -C "${team_origin:?}" for-each-ref --format='%(refname)' refs/heads/wip/)" "refs/heads/wip/conv/T1--03
@@ -2554,6 +2566,7 @@ push_ticket() {
   git -C "${home:?}" push -q origin "$head3:refs/heads/feat/T10-work--03" "$head3:refs/heads/feat/T1-work--033" \
     "$head3:refs/heads/feat/T1-work--x"
 
+  delivered 03 04 05
   run_bin -0 --separate-stderr team-close T1
   assert_equal "$(jq -c .returned <<<"$output")" "$(jq -cn --arg wt "$wt" --arg twt "$twt3" '[$wt, $twt]')"
   assert_equal "$(grep "origin's" <<<"$stderr")" "team-close: deleted origin's feat/T1-work--03 at ${head3:0:8}, which feat/T1-work holds
@@ -2584,6 +2597,7 @@ main"
   ln -s "$BATS_TEST_TMPDIR/outside.md" "$TEAM_HOME/tasks/T1/scratch--03/queue-items/linked.md"
   work_and_push "$wt" feature.txt
 
+  delivered 03
   run_bin -0 --separate-stderr team-close T1
   assert_contains "$stderr" "team-close: proposed home-t1-item-x"
   assert_contains "$stderr" "team-close: left out queue-items/linked.md of $TEAM_HOME/tasks/T1/scratch--03: queue-items/linked.md is a link, so no queue item of it is proposed"
