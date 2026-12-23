@@ -51,18 +51,11 @@ TMP_CPU_AT=0
 # the first call's since the script began: the run's own and that of each process it has waited
 # for, from Bash's times, so it starts none: tmp_cpu <part>
 tmp_cpu() {
-  local tmp_line tmp_total=0
   [[ -n ${tmp_dry:-}${disk_dry:-} ]] || return 0
   times >"$TMP_WORK/times"
-  while IFS= read -r tmp_line; do
-    # Two times a line, as 0m1.234s, with the locale's decimal point.
-    while [[ $tmp_line =~ ^\ *([0-9]+)m([0-9]+)[^0-9]+([0-9]{3})s ]]; do
-      tmp_total=$((tmp_total + BASH_REMATCH[1] * 60000 + 10#${BASH_REMATCH[2]} * 1000 + 10#${BASH_REMATCH[3]}))
-      tmp_line=${tmp_line#*s}
-    done
-  done <"$TMP_WORK/times"
-  TMP_CPU[$1]=$((${TMP_CPU[$1]:-0} + tmp_total - TMP_CPU_AT))
-  TMP_CPU_AT=$tmp_total
+  times_ms "$TMP_WORK/times"
+  TMP_CPU[$1]=$((${TMP_CPU[$1]:-0} + TIMES_MS - TMP_CPU_AT))
+  TMP_CPU_AT=$TIMES_MS
 }
 
 # A dry run's last line, <looked>, then the CPU time of each <part>, "rest" being what no other
