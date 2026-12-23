@@ -17,14 +17,15 @@ use crate::wire::{
     FindingsTriageAnswer, FindingsTriageRequest, Hello, InboxAnswer, LeaseAnchorRequest,
     LeaseAnswer, LeaseCheckAnswer, LeaseReleaseRequest, LeaseStatusAnswer, LeaseTakeRequest,
     LogWordAnswer, LogWordRequest, MemoryApproveAnswer, MemoryApproveRequest, MemoryCollectAnswer,
-    MemoryCollectRequest, MemoryDropAnswer, MemoryDropRequest, MemoryListAnswer,
-    MemoryRegroupAnswer, MemoryRegroupRequest, MemoryTicketAnswer, MemoryTicketRequest,
-    NoticeJudgeAnswer, NoticeJudgeRequest, NoticeListAnswer, OweAddAnswer, OweAddRequest,
-    OweDoneAnswer, OweDoneRequest, OweRenewAnswer, OweRenewRequest, PostAnswer, PostInboxAnswer,
-    PostInboxRequest, PostRequest, QueueAmendRequest, QueueAnswer, QueueApproveRequest,
-    QueueChangeAnswer, QueueDropRequest, QueueProposeRequest, QueueSetRequest, QueueTakeRequest,
-    ReadWordAnswer, ReadWordRequest, ReportShowAnswer, SessionsAnswer, Status, StreamFrame,
-    UptakeAnswer, UptakeQuery, UptimeRunAnswer, UptimeStatusAnswer, ZoneSetAnswer, ZoneSetRequest,
+    MemoryCollectRequest, MemoryDropAnswer, MemoryDropRequest, MemoryDueAnswer, MemoryDueQuery,
+    MemoryListAnswer, MemoryRegroupAnswer, MemoryRegroupRequest, MemoryTicketAnswer,
+    MemoryTicketRequest, NoticeJudgeAnswer, NoticeJudgeRequest, NoticeListAnswer, OweAddAnswer,
+    OweAddRequest, OweDoneAnswer, OweDoneRequest, OweRenewAnswer, OweRenewRequest, PostAnswer,
+    PostInboxAnswer, PostInboxRequest, PostRequest, QueueAmendRequest, QueueAnswer,
+    QueueApproveRequest, QueueChangeAnswer, QueueDropRequest, QueueProposeRequest, QueueSetRequest,
+    QueueTakeRequest, ReadWordAnswer, ReadWordRequest, ReportShowAnswer, SessionsAnswer, Status,
+    StreamFrame, UptakeAnswer, UptakeQuery, UptimeRunAnswer, UptimeStatusAnswer, ZoneSetAnswer,
+    ZoneSetRequest,
 };
 
 pub const SCHEMA_FILE: &str = "crates/team-api/api-v1.schema.json";
@@ -281,6 +282,10 @@ fn types(verb: Verb, generator: &mut SchemaGenerator) -> (Option<Value>, Option<
         Verb::MemoryList => (
             None,
             Some(generator.subschema_for::<MemoryListAnswer>().to_value()),
+        ),
+        Verb::MemoryDue => (
+            Some(generator.subschema_for::<MemoryDueQuery>().to_value()),
+            Some(generator.subschema_for::<MemoryDueAnswer>().to_value()),
         ),
         Verb::MemoryApprove => (
             Some(generator.subschema_for::<MemoryApproveRequest>().to_value()),

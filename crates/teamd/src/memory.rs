@@ -1,3 +1,5 @@
+mod due;
+
 use std::collections::HashSet;
 use std::path::Path;
 use std::sync::Arc;
@@ -7,8 +9,9 @@ use serde_json::{Map, Value, json};
 use team_api::staging::{Unread, read_once};
 use team_api::wire::{
     MemoryApproveAnswer, MemoryApproveRequest, MemoryCollectAnswer, MemoryCollectRequest,
-    MemoryDropAnswer, MemoryDropRequest, MemoryFile, MemoryItem, MemoryListAnswer,
-    MemoryRegroupAnswer, MemoryRegroupRequest, MemoryTicketAnswer, MemoryTicketRequest,
+    MemoryDropAnswer, MemoryDropRequest, MemoryDueAnswer, MemoryDueQuery, MemoryFile, MemoryItem,
+    MemoryListAnswer, MemoryRegroupAnswer, MemoryRegroupRequest, MemoryTicketAnswer,
+    MemoryTicketRequest,
 };
 use team_core::bodies;
 use team_core::fence::{self, Holds};
@@ -43,6 +46,7 @@ pub enum Change {
         files: Vec<MemoryFile>,
     },
     List,
+    Due(MemoryDueQuery),
     Read {
         id: ProposalId,
         rule: bool,
@@ -80,6 +84,7 @@ pub struct Route {
 pub enum Changed {
     Collected(MemoryCollectAnswer),
     Listed(MemoryListAnswer),
+    Due(MemoryDueAnswer),
     Read {
         body: BodyHash,
         text: String,
@@ -121,6 +126,14 @@ pub async fn collect(
 pub async fn list(shared: Arc<Shared>) -> Result<MemoryListAnswer, Error> {
     let changed = run(&shared, Change::List).await?;
     let Changed::Listed(answer) = changed else {
+        return Err(unexpected(&changed));
+    };
+    Ok(answer)
+}
+
+pub async fn due(shared: Arc<Shared>, query: MemoryDueQuery) -> Result<MemoryDueAnswer, Error> {
+    let changed = run(&shared, Change::Due(query)).await?;
+    let Changed::Due(answer) = changed else {
         return Err(unexpected(&changed));
     };
     Ok(answer)
@@ -267,6 +280,10 @@ pub fn changed(
     match change {
         Change::Collect { task, files } => collected(platform, writer, &task, &files, &at),
         Change::List => Ok(Changed::Listed(listed(platform, &home, writer.replay()))),
+        Change::Due(query) => {
+            let now = jiff::Timestamp::now();
+            due::answer(platform, &home, writer.replay(), &query, now).map(Changed::Due)
+        }
         Change::Read { id, rule, route } => {
             let found = approvable(platform, &home, writer.replay(), &id, rule, &route)?;
             Ok(Changed::Read {

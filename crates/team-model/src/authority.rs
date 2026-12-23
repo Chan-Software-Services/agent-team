@@ -275,6 +275,7 @@ pub enum Verb {
     FindingsList,
     MemoryCollect,
     MemoryList,
+    MemoryDue,
     MemoryApprove,
     MemoryDrop,
     MemoryRegroup,
@@ -339,6 +340,7 @@ impl Verb {
         Verb::FindingsList,
         Verb::MemoryCollect,
         Verb::MemoryList,
+        Verb::MemoryDue,
         Verb::MemoryApprove,
         Verb::MemoryDrop,
         Verb::MemoryRegroup,
@@ -404,6 +406,7 @@ impl Verb {
             Verb::FindingsList => "findings_list",
             Verb::MemoryCollect => "memory_collect",
             Verb::MemoryList => "memory_list",
+            Verb::MemoryDue => "memory_due",
             Verb::MemoryApprove => "memory_approve",
             Verb::MemoryDrop => "memory_drop",
             Verb::MemoryRegroup => "memory_regroup",
@@ -476,6 +479,7 @@ impl Verb {
             | Verb::Queue
             | Verb::FindingsList
             | Verb::MemoryList
+            | Verb::MemoryDue
             | Verb::ConsultRecord
             | Verb::ConsultList
             | Verb::ConsultCheck
@@ -537,6 +541,7 @@ const COMMAND_LINE: &[Verb] = &[
     Verb::FindingsList,
     Verb::MemoryCollect,
     Verb::MemoryList,
+    Verb::MemoryDue,
     Verb::MemoryApprove,
     Verb::MemoryDrop,
     Verb::MemoryRegroup,

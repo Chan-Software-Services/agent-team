@@ -56,6 +56,7 @@ const CONSULT_LIST: &str = "/v1/consults";
 const CONSULT_CHECK: &str = "/v1/consults/check";
 const MEMORY_COLLECT: &str = "/v1/memory/collect";
 const MEMORY_LIST: &str = "/v1/memory";
+const MEMORY_DUE: &str = "/v1/memory/due";
 const MEMORY_APPROVE: &str = "/v1/memory/approve";
 const MEMORY_DROP: &str = "/v1/memory/drop";
 const MEMORY_REGROUP: &str = "/v1/memory/regroup";
@@ -120,6 +121,7 @@ pub fn route(verb: Verb) -> (Method, &'static str) {
         Verb::ConsultCheck => (Method::Post, CONSULT_CHECK),
         Verb::MemoryCollect => (Method::Post, MEMORY_COLLECT),
         Verb::MemoryList => (Method::Get, MEMORY_LIST),
+        Verb::MemoryDue => (Method::Get, MEMORY_DUE),
         Verb::MemoryApprove => (Method::Post, MEMORY_APPROVE),
         Verb::MemoryDrop => (Method::Post, MEMORY_DROP),
         Verb::MemoryRegroup => (Method::Post, MEMORY_REGROUP),
@@ -214,6 +216,7 @@ pub enum Target {
     ConsultCheck,
     MemoryCollect,
     MemoryList,
+    MemoryDue,
     MemoryApprove,
     MemoryDrop,
     MemoryRegroup,
@@ -280,6 +283,7 @@ impl Target {
             Target::ConsultCheck => Verb::ConsultCheck,
             Target::MemoryCollect => Verb::MemoryCollect,
             Target::MemoryList => Verb::MemoryList,
+            Target::MemoryDue => Verb::MemoryDue,
             Target::MemoryApprove => Verb::MemoryApprove,
             Target::MemoryDrop => Verb::MemoryDrop,
             Target::MemoryRegroup => Verb::MemoryRegroup,
@@ -351,6 +355,7 @@ impl Target {
             | Target::ConsultCheck
             | Target::MemoryCollect
             | Target::MemoryList
+            | Target::MemoryDue
             | Target::MemoryApprove
             | Target::MemoryDrop
             | Target::MemoryRegroup
@@ -415,6 +420,7 @@ impl Target {
             CONSULT_CHECK => Target::ConsultCheck,
             MEMORY_COLLECT => Target::MemoryCollect,
             MEMORY_LIST => Target::MemoryList,
+            MEMORY_DUE => Target::MemoryDue,
             MEMORY_APPROVE => Target::MemoryApprove,
             MEMORY_DROP => Target::MemoryDrop,
             MEMORY_REGROUP => Target::MemoryRegroup,

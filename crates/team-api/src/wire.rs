@@ -10,6 +10,7 @@ use serde_json::{Number, Value};
 use team_model::chain::sha256_hex;
 use team_model::error::{Class, Error, FileAction, PlatformReason, TABLES};
 use team_model::lease::{LeaseView, State};
+use team_model::memory::valid_name;
 use team_model::session::{SessionActivity, SessionLife};
 
 use crate::door::{
@@ -1472,6 +1473,130 @@ pub struct MemoryItem {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct MemoryListAnswer {
     pub items: Vec<MemoryItem>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize, JsonSchema)]
+pub struct MemoryDueQuery {
+    #[serde(default, rename = "project", skip_serializing_if = "Vec::is_empty")]
+    pub projects: Vec<String>,
+    #[serde(default)]
+    pub list: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub limit: Option<usize>,
+}
+
+impl MemoryDueQuery {
+    #[must_use]
+    pub fn to_query(&self) -> String {
+        let mut pairs: Vec<String> = self
+            .projects
+            .iter()
+            .map(|project| format!("project={project}"))
+            .collect();
+        if self.list {
+            pairs.push("list=true".to_owned());
+        }
+        if let Some(limit) = self.limit {
+            pairs.push(format!("limit={limit}"));
+        }
+        if pairs.is_empty() {
+            String::new()
+        } else {
+            format!("?{}", pairs.join("&"))
+        }
+    }
+
+    pub fn parse(query: Option<&str>) -> Result<MemoryDueQuery, String> {
+        let mut out = MemoryDueQuery::default();
+        for pair in query
+            .unwrap_or("")
+            .split('&')
+            .filter(|pair| !pair.is_empty())
+        {
+            let refused = || {
+                format!(
+                    "memory due takes only project=, list=true and limit= with a plain value, not {pair}"
+                )
+            };
+            match pair.split_once('=') {
+                Some(("project", name)) if valid_name(name) => {
+                    out.projects.push(name.to_owned());
+                }
+                Some(("list", "true")) => out.list = true,
+                Some(("limit", number)) => {
+                    out.limit = Some(number.parse().map_err(|_| refused())?);
+                }
+                Some(_) | None => return Err(refused()),
+            }
+        }
+        Ok(out)
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct MemoryDueLimits {
+    pub days_between_checks: i64,
+    pub days_a_rule_waits: i64,
+    pub rows_a_review: usize,
+    pub days_between_reviews: i64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct MemoryDueCounts {
+    pub ended: usize,
+    pub unreadable: usize,
+    pub unchecked: usize,
+    pub aged: usize,
+    pub rules: usize,
+}
+
+impl MemoryDueCounts {
+    #[must_use]
+    pub fn total(&self) -> usize {
+        self.ended + self.unreadable + self.unchecked + self.aged + self.rules
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct MemoryDueReview {
+    pub task: String,
+    pub opened: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct MemoryDueProject {
+    pub project: String,
+    pub directories: Vec<String>,
+    pub memories: usize,
+    pub waiting_rules: usize,
+    pub due: MemoryDueCounts,
+    pub late_days: i64,
+    pub asked: usize,
+    pub standing: Option<MemoryDueReview>,
+    pub last: Option<MemoryDueReview>,
+    pub open: Option<String>,
+    pub review_due: bool,
+    pub reason: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct MemoryDueFinding {
+    pub task: Option<String>,
+    pub kind: String,
+    pub session: String,
+    pub name: Option<String>,
+    pub next: String,
+    pub text: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct MemoryDueAnswer {
+    pub schema: String,
+    pub limits: MemoryDueLimits,
+    pub projects: Vec<MemoryDueProject>,
+    pub findings: Vec<MemoryDueFinding>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub list: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]

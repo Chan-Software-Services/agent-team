@@ -13,11 +13,13 @@ use serde_json::{Value, json};
 use team_api::client::{Client, ClientError};
 use team_api::wire::{
     MemoryApproveAnswer, MemoryApproveRequest, MemoryCollectAnswer, MemoryCollectRequest,
-    MemoryDropRequest, MemoryFile, MemoryTicketRequest,
+    MemoryDropRequest, MemoryDueAnswer, MemoryDueQuery, MemoryDueReview, MemoryFile,
+    MemoryTicketRequest,
 };
 use team_core::ledger::ledger_path;
 use team_model::error::Class;
 use team_model::ids::BodyHash;
+use team_model::memory::{Checker, stamp};
 use tempfile::TempDir;
 
 const WAIT: Duration = Duration::from_secs(20);
@@ -1307,4 +1309,274 @@ fn regroup_warns_of_a_topic_note_past_4096_bytes_and_still_writes_it() {
         answer.warnings
     );
     assert!(home.text("memory/proj/topic-big.md").is_some());
+}
+
+fn ago(days: i64) -> jiff::Timestamp {
+    jiff::Timestamp::now() - jiff::SignedDuration::from_hours(24 * days)
+}
+
+fn day(at: jiff::Timestamp) -> jiff::civil::Date {
+    jiff::tz::TimeZone::UTC.to_datetime(at).date()
+}
+
+fn at(days: i64, task: &str, event: &str, fields: Value) -> Value {
+    let mut line = json!({
+        "ts": format!("{:.0}", ago(days)), "task": task, "event": event,
+    });
+    line.as_object_mut()
+        .expect("an object")
+        .extend(fields.as_object().expect("the fields").clone());
+    line
+}
+
+fn task_opened(days: i64, task: &str, project: &str, path: &str) -> Value {
+    at(
+        days,
+        task,
+        "opened",
+        json!({
+            "project": project, "path": path, "type": "feat", "title": "X",
+            "branch": format!("feat/{task}-x"), "base": "dev", "base_sha": "0".repeat(40),
+            "worktree": format!("/w/{task}"),
+        }),
+    )
+}
+
+fn reviewed(days: i64, task: &str, project: &str) -> [Value; 4] {
+    [
+        task_opened(days, task, project, "memory-review"),
+        at(
+            days,
+            task,
+            "launch",
+            json!({"role": "planner", "session": "s1", "worktree": format!("/w/{task}"), "toolkits": []}),
+        ),
+        at(
+            days,
+            task,
+            "done",
+            json!({"role": "planner", "session": "s1"}),
+        ),
+        at(days, task, "closed", json!({})),
+    ]
+}
+
+fn asked(task: &str) -> Value {
+    at(
+        0,
+        task,
+        "asked",
+        json!({"id": format!("{task}-q"), "text": "which?"}),
+    )
+}
+
+impl Home {
+    fn memory(&self, directory: &str, name: &str, keys: &str, checked: Option<i64>) {
+        let plain = format!(
+            "---\nname: {name}\ndescription: a lesson\nmetadata:\n  type: project\n{keys}---\n\nA body.\n"
+        );
+        let text = checked.map_or(plain.clone(), |days| {
+            stamp(&plain, day(ago(days)), &Checker::Approve).expect("stamped")
+        });
+        self.write(&format!("memory/{directory}/{name}.md"), &text);
+    }
+
+    fn own_project_too(&self) {
+        common::write_registry(
+            &self.records(),
+            &[("proj", ""), ("agent-team", ""), ("other", "")],
+        );
+    }
+}
+
+impl Served {
+    fn due(&self, projects: &[&str]) -> Result<MemoryDueAnswer, ClientError> {
+        self.client.memory_due(&MemoryDueQuery {
+            projects: projects.iter().map(|name| (*name).to_owned()).collect(),
+            list: false,
+            limit: None,
+        })
+    }
+
+    fn due_list(&self, project: &str, limit: Option<usize>) -> String {
+        self.client
+            .memory_due(&MemoryDueQuery {
+                projects: vec![project.to_owned()],
+                list: true,
+                limit,
+            })
+            .expect("the list")
+            .list
+            .expect("a list")
+    }
+}
+
+#[test]
+fn due_answers_for_every_project_in_the_registrys_order_and_writes_nothing() {
+    let mut events = reviewed(20, "T1", "proj").to_vec();
+    events.extend([
+        task_opened(20, "T2", "proj", "feature"),
+        at(
+            10,
+            "team",
+            "proposal-proposed",
+            json!({
+                "proposal": "a-rule", "kind": "rule", "project": "proj", "summary": "a rule",
+                "priority": 3, "size": "S", "body": BodyHash::of(RULE.as_bytes()), "from": ["T2"],
+            }),
+        ),
+    ]);
+    let home = Home::new(&events);
+    home.own_project_too();
+    home.body(RULE);
+    home.memory("proj", "a-ended", "  until: T1 closed\n", None);
+    home.memory("proj", "b-open", "  until: T2 merged\n", Some(1));
+    home.memory("proj", "c-aged", "", Some(30));
+    home.memory("proj", "d-asked", "  until: T1 closed\n  asked: T2\n", None);
+    home.memory("proj", "e-new", "", None);
+    home.write("memory/proj/f-broken.md", "---\nname: f-broken\n");
+    for directory in ["agent-team", "assistant", "coordinator", "stray"] {
+        home.memory(directory, "one", "", Some(1));
+    }
+    let ledger = fs::read(ledger_path(&home.records())).expect("the ledger");
+    let served = home.serve();
+    let answer = served.due(&[]).expect("answered");
+    assert_eq!(answer.schema, "team-memory-due/1");
+    let limits = serde_json::to_value(&answer.limits).expect("the limits");
+    assert_eq!(
+        limits,
+        json!({
+            "days_between_checks": 14, "days_a_rule_waits": 7, "rows_a_review": 120,
+            "days_between_reviews": 3,
+        })
+    );
+    let names: Vec<&str> = answer
+        .projects
+        .iter()
+        .map(|project| project.project.as_str())
+        .collect();
+    assert_eq!(names, ["proj", "agent-team", "other"]);
+    let review = MemoryDueReview {
+        task: "T1".to_owned(),
+        opened: day(ago(20)).to_string(),
+    };
+    let proj = &answer.projects[0];
+    assert_eq!((proj.memories, proj.waiting_rules, proj.asked), (6, 1, 1));
+    assert_eq!(
+        serde_json::to_value(&proj.due).expect("the counts"),
+        json!({"ended": 1, "unreadable": 1, "unchecked": 1, "aged": 1, "rules": 1})
+    );
+    assert_eq!(proj.late_days, 6);
+    assert_eq!(proj.last.as_ref(), Some(&review));
+    assert_eq!(proj.standing.as_ref(), Some(&review));
+    assert_eq!(proj.open, None);
+    assert_eq!(proj.reason.as_deref(), Some("a memory has ended"));
+    let own = &answer.projects[1];
+    assert_eq!(
+        own.directories,
+        ["agent-team", "assistant", "coordinator", "stray"]
+    );
+    assert_eq!((own.memories, own.review_due), (4, false));
+    assert_eq!(answer.projects[2].directories, ["other"]);
+    assert_eq!(
+        serde_json::to_value(&answer.findings).expect("the findings"),
+        json!([{
+            "task": null, "kind": "memory-due", "session": "proj", "name": null,
+            "next": "run the memory-review skill",
+            "text": "memory review due for proj: 5 due of 6 memories and 1 waiting rules, oldest check 6 days late, a memory has ended: run the memory-review skill",
+        }])
+    );
+    assert_eq!(answer.list, None);
+    let named = served.due(&["other"]).expect("answered");
+    assert_eq!(named.projects, answer.projects[2..]);
+    assert_eq!(named.findings, []);
+    assert_eq!(
+        fs::read(ledger_path(&home.records())).expect("the ledger"),
+        ledger
+    );
+}
+
+#[test]
+fn due_lists_one_projects_rows_with_the_file_that_holds_each_rule() {
+    let mut events = reviewed(20, "T1", "proj").to_vec();
+    events.extend([
+        task_opened(1, "T2", "proj", "memory-review"),
+        asked("T2"),
+        proposed("a-rule", "rule", RULE),
+    ]);
+    let home = Home::new(&events);
+    home.body(RULE);
+    home.memory("proj", "b-new", "", None);
+    home.memory("proj", "a-ended", "  until: T1 closed\n  asked: T1\n", None);
+    home.memory("proj", "c-edited", "", Some(1));
+    let edited = home.text("memory/proj/c-edited.md").expect("the memory");
+    home.write("memory/proj/c-edited.md", &format!("{edited}More.\n"));
+    let served = home.serve();
+    let list = served.due_list("proj", None);
+    let lines: Vec<&str> = list.lines().collect();
+    assert_eq!(lines[..2], ["# project proj", "# previous review T1"]);
+    assert_eq!(lines[2], "# standing text due: CLAUDE.md, AGENTS.md");
+    let rows: Vec<Vec<&str>> = lines[3..]
+        .iter()
+        .map(|line| line.split('\t').collect())
+        .collect();
+    assert_eq!(
+        rows.iter().map(|row| row[0]).collect::<Vec<&str>>(),
+        ["memory", "rule", "memory", "memory"]
+    );
+    assert_eq!(rows[0][4], "ended; asked in T1");
+    assert_eq!(home.text(rows[1][3]).as_deref(), Some(RULE));
+    assert_eq!((rows[2][2], rows[2][4]), ("b-new", "never-checked"));
+    assert_eq!((rows[3][2], rows[3][4]), ("c-edited", "edited"));
+    assert_eq!(served.due_list("proj", Some(1)).lines().count(), 4);
+    for projects in [vec![], vec!["proj".to_owned(), "other".to_owned()]] {
+        let refused = served
+            .client
+            .memory_due(&MemoryDueQuery {
+                projects,
+                list: true,
+                limit: None,
+            })
+            .expect_err("refused");
+        assert_eq!(refused.class(), Class::Refused, "{refused}");
+    }
+}
+
+#[test]
+fn due_holds_the_next_review_back_while_one_is_open_and_not_waiting_on_daniel() {
+    let task = |task| task_opened(1, task, "proj", "memory-review");
+    let mut parked = vec![task("T1"), task("T2"), asked("T1"), asked("T2")];
+    let mut launched_only = reviewed(1, "T3", "proj").to_vec();
+    launched_only.remove(2);
+    parked.extend(launched_only);
+    parked.extend([task("T4"), at(0, "T4", "closed", json!({}))]);
+    for (events, open, due) in [
+        (vec![task("T1")], Some("T1"), false),
+        (vec![task("T1"), task("T2"), asked("T2")], Some("T1"), false),
+        (parked, Some("T2"), true),
+        (reviewed(1, "T1", "proj").to_vec(), None, true),
+    ] {
+        let home = Home::new(&events);
+        home.memory("proj", "ended", "  until: 2026-01-01\n", None);
+        let answer = home.serve().due(&["proj"]).expect("answered");
+        let proj = &answer.projects[0];
+        assert_eq!((proj.open.as_deref(), proj.review_due), (open, due));
+        assert_eq!(answer.findings.len(), usize::from(due));
+    }
+}
+
+#[test]
+fn due_refuses_an_unknown_project_and_a_memory_it_cannot_read_is_an_error_with_no_answer() {
+    let home = Home::new(&[]);
+    let served = home.serve();
+    let unknown = served.due(&["proj", "nope"]).expect_err("refused");
+    assert_eq!(unknown.class(), Class::Refused, "{unknown}");
+    assert!(
+        unknown.to_string().contains("unknown project 'nope'"),
+        "{unknown}"
+    );
+    std::os::unix::fs::symlink("nowhere", home.records().join("memory")).expect("the link");
+    let unread = served.due(&[]).expect_err("could not be read");
+    assert_eq!(unread.class(), Class::Unavailable, "{unread}");
+    assert!(unread.to_string().contains("could not read"), "{unread}");
 }
