@@ -67,7 +67,7 @@ impl Facts<'_> {
         })
     }
 
-    fn directories(&self, project: &str) -> Result<Vec<String>, Error> {
+    pub fn directories(&self, project: &str) -> Result<Vec<String>, Error> {
         let there = self.platform.directories_in(&self.home.join(DIRECTORY))?;
         let mut taken = vec![project.to_owned()];
         if project != OWN {

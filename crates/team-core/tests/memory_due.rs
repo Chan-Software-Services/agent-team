@@ -490,6 +490,21 @@ fn a_review_that_waits_on_no_ask_holds_the_next_one_back_though_a_newer_one_wait
 }
 
 #[test]
+fn an_open_review_names_its_project_and_no_other_task_does() {
+    let mut ledger = Ledger::new();
+    ledger.review("T1", "proj", START);
+    ledger.review("T2", "proj", START);
+    ledger.opened("T3", "proj", "full", START);
+    ledger.asked("T1", START);
+    ledger.event("T2", "closed", START, &json!({"outcome": "done"}));
+    let project = |task: &str| queue::open_review(&ledger.0, &task.parse().expect("a task"));
+    assert_eq!(project("T1"), Some("proj"));
+    assert_eq!(project("T2"), None);
+    assert_eq!(project("T3"), None);
+    assert_eq!(project("T4"), None);
+}
+
+#[test]
 fn reviews_opened_on_the_same_day_are_in_the_ledgers_order() {
     let home = Home::new();
     let mut ledger = Ledger::new();

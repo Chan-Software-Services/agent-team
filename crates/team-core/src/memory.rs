@@ -1,8 +1,9 @@
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
+use jiff::civil::Date;
 use team_model::error::Error;
-use team_model::ids::ProposalId;
+use team_model::ids::{ProposalId, TaskId};
 use team_platform::Platform;
 
 pub use team_model::memory::*;
@@ -186,7 +187,7 @@ impl Filing<'_> {
             .collect())
     }
 
-    pub fn unfile(&self, project: &str, name: &str) -> Result<Option<PathBuf>, Error> {
+    fn listings(&self, project: &str) -> Result<Vec<PathBuf>, Error> {
         let directory = directory(project)?;
         let mut listings = vec![directory.join(INDEX)];
         for path in self.platform.files_in(&self.home.join(&directory))? {
@@ -197,7 +198,68 @@ impl Filing<'_> {
                 listings.push(directory.join(file));
             }
         }
-        for listing in listings {
+        Ok(listings)
+    }
+
+    pub fn replace(
+        &self,
+        project: &str,
+        name: &str,
+        text: &str,
+        day: Date,
+        by: &Checker,
+    ) -> Result<(), Error> {
+        let memory = read(text)?;
+        let filed = file(project, name)?;
+        let bare = without_own_lines(text);
+        let kept = match self.text(&filed) {
+            Ok(Some(old)) => keep_asked(&old, &bare)?,
+            Ok(None) | Err(_) => bare,
+        };
+        let stamped = stamp(&kept, day, by)?;
+        for listing in self.listings(project)? {
+            let Some(there) = self.text(&listing)? else {
+                continue;
+            };
+            let line = if listing.ends_with(INDEX) {
+                index_line(&memory)
+            } else {
+                topic_line(&memory)
+            };
+            let wanted = relisted(&there, name, &line);
+            if wanted != there {
+                self.platform
+                    .replace_atomically(&self.home.join(&listing), wanted.as_bytes())?;
+            }
+        }
+        self.platform
+            .replace_atomically(&self.home.join(&filed), stamped.as_bytes())
+    }
+
+    pub fn stamp(&self, project: &str, name: &str, day: Date, by: &Checker) -> Result<(), Error> {
+        self.rewrite(project, name, |text| stamp(text, day, by))
+    }
+
+    pub fn ask(&self, project: &str, name: &str, task: &TaskId) -> Result<(), Error> {
+        self.rewrite(project, name, |text| ask(text, task))
+    }
+
+    fn rewrite(
+        &self,
+        project: &str,
+        name: &str,
+        change: impl FnOnce(&str) -> Result<String, Error>,
+    ) -> Result<(), Error> {
+        let filed = file(project, name)?;
+        let Some(text) = self.text(&filed)? else {
+            return Err(refused(format!("{} is not there", filed.display())));
+        };
+        self.platform
+            .replace_atomically(&self.home.join(&filed), change(&text)?.as_bytes())
+    }
+
+    pub fn unfile(&self, project: &str, name: &str) -> Result<Option<PathBuf>, Error> {
+        for listing in self.listings(project)? {
             if let Some(text) = self.text(&listing)? {
                 let kept = unindexed(&text, name);
                 if kept != text {
@@ -214,6 +276,19 @@ impl Filing<'_> {
         self.platform.remove(&path)?;
         Ok(Some(filed))
     }
+}
+
+fn relisted(text: &str, name: &str, line: &str) -> String {
+    text.split_inclusive('\n')
+        .map(|there| {
+            let ending = there.trim_end_matches(['\r', '\n']).len();
+            if links(there, name) {
+                format!("{line}{}", there.get(ending..).unwrap_or_default())
+            } else {
+                there.to_owned()
+            }
+        })
+        .collect()
 }
 
 fn noted(path: &Path, text: &str, memory: &Memory) -> Result<String, Error> {

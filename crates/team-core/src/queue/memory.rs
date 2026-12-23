@@ -53,6 +53,14 @@ pub fn is_open(replay: &Replay, task: &TaskId) -> bool {
 }
 
 #[must_use]
+pub fn open_review<'a>(replay: &'a Replay, task: &TaskId) -> Option<&'a str> {
+    let (facts, state) = facts(replay, task.as_str())?;
+    (is_open(replay, task) && state.path.as_str() == Some(REVIEW_PATH))
+        .then_some(facts.opened.as_deref())
+        .flatten()
+}
+
+#[must_use]
 pub fn reviews(replay: &Replay, project: &str) -> Vec<Review> {
     replay
         .queue

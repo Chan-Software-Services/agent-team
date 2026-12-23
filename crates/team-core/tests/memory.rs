@@ -491,3 +491,169 @@ fn the_indexed_projects_are_the_directories_under_memory_that_hold_an_index() {
         Class::Unavailable
     );
 }
+
+fn filed(description: &str, own: &str) -> String {
+    format!(
+        "---\nname: one\ndescription: {description}\nmetadata:\n{own}  type: project\n---\n\nThe body.\n"
+    )
+}
+
+fn written(home: &Home, files: &[(&str, &str)]) {
+    let directory = home.home.join("memory/proj");
+    std::fs::create_dir_all(&directory).expect("the directory");
+    for (file, text) in files {
+        std::fs::write(directory.join(file), text).expect("a file");
+    }
+}
+
+fn today() -> jiff::civil::Date {
+    "2026-12-23".parse().expect("a day")
+}
+
+fn by(task: &str) -> memory::Checker {
+    memory::Checker::Task(team_model::ids::TaskId::new(task).expect("a task"))
+}
+
+#[test]
+fn a_replace_rewrites_the_memorys_lines_in_place_and_stamps_the_new_text() {
+    let home = Home::new();
+    let index = "# Index\r\n- [Old](one.md) - old\r\n- [X](other.md) - see one.md";
+    let note = "---\nname: topic-x\ndescription: x\n---\n\n- [X](other.md)\n- [Old](one.md)\n- [Y](y.md)\n";
+    written(
+        &home,
+        &[
+            ("MEMORY.md", index),
+            ("topic-x.md", note),
+            (
+                "one.md",
+                &filed("old", "  checked: 2026-12-01 T3\n  asked: T3\n"),
+            ),
+        ],
+    );
+    let new = filed("the new fact", "  checked: 2026-01-01 T1\n  asked: T1\n");
+    home.filing()
+        .replace("proj", "one", &new, today(), &by("T7"))
+        .expect("replaced");
+    let memory = memory::read(&new).expect("a memory");
+    assert_eq!(
+        home.text("memory/proj/MEMORY.md"),
+        Some(index.replace("- [Old](one.md) - old", &memory::index_line(&memory)))
+    );
+    assert_eq!(
+        home.text("memory/proj/topic-x.md"),
+        Some(note.replace("- [Old](one.md)", &memory::topic_line(&memory)))
+    );
+    let there = home.text("memory/proj/one.md").expect("the memory");
+    assert_eq!(memory::without_own_lines(&there), filed("the new fact", ""));
+    let keys = memory::Keys::of(&there);
+    assert_eq!(
+        keys.asked.map(|task| task.to_string()).as_deref(),
+        Some("T3")
+    );
+    assert_eq!(there.matches("checked:").count(), 1);
+    assert!(there.contains("checked: 2026-12-23"), "{there}");
+}
+
+#[test]
+fn a_replace_stopped_after_its_listing_line_is_finished_by_the_next_with_one_line() {
+    let home = Home::new();
+    written(
+        &home,
+        &[
+            ("MEMORY.md", "- [Old](one.md)\n"),
+            ("one.md", &filed("old", "")),
+        ],
+    );
+    let new = filed("new", "");
+    let run = || {
+        home.filing()
+            .replace("proj", "one", &new, today(), &by("T7"))
+    };
+    let writes = || -> Vec<std::path::PathBuf> {
+        home.platform
+            .operations()
+            .into_iter()
+            .filter_map(|operation| {
+                if let team_platform::fake::Operation::ReplaceAtomically { path, .. } = operation {
+                    Some(path)
+                } else {
+                    None
+                }
+            })
+            .collect()
+    };
+    run().expect("the first run");
+    let directory = home.home.join("memory/proj");
+    assert_eq!(
+        writes(),
+        [directory.join("MEMORY.md"), directory.join("one.md")]
+    );
+    let line = format!(
+        "{}\n",
+        memory::index_line(&memory::read(&new).expect("a memory"))
+    );
+    assert_eq!(home.text("memory/proj/MEMORY.md"), Some(line.clone()));
+    written(&home, &[("one.md", &filed("old", ""))]);
+    run().expect("run again");
+    assert_eq!(home.text("memory/proj/MEMORY.md"), Some(line));
+    assert_eq!(
+        home.text("memory/proj/one.md")
+            .map(|text| memory::without_own_lines(&text)),
+        Some(new)
+    );
+}
+
+#[test]
+fn a_stamp_and_an_ask_change_their_own_line_alone_and_need_the_file() {
+    let home = Home::new();
+    let text = filed("a", "  asked: T3\n");
+    written(&home, &[("one.md", &text)]);
+    let filing = home.filing();
+    let task = team_model::ids::TaskId::new("T7").expect("a task");
+    filing.ask("proj", "one", &task).expect("asked");
+    let asked = home.text("memory/proj/one.md").expect("the memory");
+    assert_eq!(
+        memory::without_own_lines(&asked),
+        memory::without_own_lines(&text)
+    );
+    assert_eq!(memory::Keys::of(&asked).asked, Some(task.clone()));
+    assert!(!asked.contains("checked:"), "{asked}");
+
+    filing
+        .stamp("proj", "one", today(), &by("T7"))
+        .expect("stamped");
+    let stamped = home.text("memory/proj/one.md").expect("the memory");
+    assert!(stamped.contains("checked: 2026-12-23"), "{stamped}");
+    assert_eq!(
+        memory::without_own_lines(&stamped),
+        memory::without_own_lines(&text)
+    );
+    assert_eq!(memory::Keys::of(&stamped).asked, Some(task.clone()));
+
+    for refused in [
+        filing.ask("proj", "gone", &task),
+        filing.stamp("proj", "gone", today(), &by("T7")),
+    ] {
+        assert_eq!(
+            refused.expect_err("no file").to_string(),
+            "memory/proj/gone.md is not there"
+        );
+    }
+}
+
+#[test]
+fn a_replace_of_a_file_that_cannot_be_read_writes_the_new_text_over_it() {
+    let home = Home::new();
+    written(&home, &[("one.md", &filed("old", ""))]);
+    let new = filed("new", "");
+    home.platform
+        .fail_next_read(&home.home.join("memory/proj/one.md"));
+    home.filing()
+        .replace("proj", "one", &new, today(), &by("T7"))
+        .expect("replaced");
+    assert_eq!(
+        home.text("memory/proj/one.md")
+            .map(|text| memory::without_own_lines(&text)),
+        Some(new)
+    );
+}

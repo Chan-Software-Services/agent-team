@@ -17,7 +17,7 @@ use crate::replay::Replay;
 mod memory;
 mod waits;
 
-pub use memory::{is_open, reviews, until};
+pub use memory::{is_open, open_review, reviews, until};
 pub use waits::{Clock, Named};
 
 pub const FILE: &str = "tasks/queue.md";

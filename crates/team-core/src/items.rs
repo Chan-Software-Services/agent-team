@@ -421,6 +421,21 @@ pub fn answered_from(events: &[Value], id: &str, message: &str) -> bool {
     })
 }
 
+#[must_use]
+pub fn holds_answer(events: &[Value], task: &TaskId, id: &str) -> bool {
+    let voided: BTreeSet<&str> = events
+        .iter()
+        .filter(|event| kind(event) == Some("word-voided"))
+        .filter_map(|event| event.get("word").and_then(Value::as_str))
+        .collect();
+    events.iter().any(|event| {
+        let message = event.get("message").map(door_id).unwrap_or_default();
+        kind(event) == Some("answered")
+            && event.get("id").and_then(Value::as_str) == Some(id)
+            && !voided.contains(format!("answered/{task}/{message}").as_str())
+    })
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Act<'a> {
     Logged {
