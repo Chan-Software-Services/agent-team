@@ -119,7 +119,6 @@ For the origin, one start of `git ls-remote` and its answer: **25 ms**, measured
 
 `measure.py` runs base and head one after the other, their order turned round each time.
 It is kept in the team home at `tasks/T1016/scratch--05/measure/measure.py`, with its two outputs beside it.
-Neither the planner's timing scripts nor their figures are used here.
 Its work directory holds each commit's `bin/` and a copy of the ledger:
 
 ```
@@ -133,9 +132,39 @@ python3 -I measure.py <work> guards archives
 A figure in brackets is the least and the most of its runs.
 The machine was at work on other things throughout.
 
+### The unit costs
+
+```
+parse 167 MB of JSON lines                   CPU  0.5914 s (0.5823 to 0.5973), wall  0.6766 s (0.5953 to 0.7557), 5 runs
+  reading: 0.00343 CPU s a MB
+find over 20100 entries                      CPU  0.0467 s (0.0449 to 0.0490), wall  0.0489 s (0.0466 to 0.0550), 9 runs
+  looking: 2.3 CPU us an entry
+1000 starts of /usr/bin/true                 CPU  0.8490 s (0.8366 to 0.8602), wall  1.1178 s (1.0051 to 1.5884), 5 runs
+  starting: 0.846 CPU ms a process
+20 compiles of 100 kB of Python              CPU  0.2616 s (0.2530 to 0.2819), wall  0.3386 s (0.2713 to 0.5137), 5 runs
+  loading: 0.125 CPU ms a kB compiled
+  the same loaded compiled, its source hashed: 0.0020 CPU ms a kB
+  start of /usr/bin/true  0.56 CPU ms
+  start of bash           1.47 CPU ms
+  start of jq             2.26 CPU ms
+  start of python3 -I     10.71 CPU ms
+  start of find           0.97 CPU ms
+  start of grep           1.09 CPU ms
+  start of git            1.09 CPU ms
+  start of date           0.85 CPU ms
+  start of team           1.85 CPU ms
+  a MB read by lines in python3  1.041 CPU ms (18.3 MB of the ledger)
+  a MB read by lines in jq -nR   3.326 CPU ms (18.3 MB of the ledger)
+  a MB read by lines in grep     0.419 CPU ms (18.3 MB of the ledger)
+the library's start, base                    CPU  0.0258 s (0.0183 to 0.0309), wall  0.0259 s (0.0247 to 0.0532), 21 runs
+the library's start, head                    CPU  0.0262 s (0.0187 to 0.0284), wall  0.0270 s (0.0251 to 0.0734), 21 runs
+  team-tokens' own compile, 133 kB: 0.0204 CPU s
+```
+
 ### The export, on real transcripts
 
-The coordinator ran `time team-tokens export` from each checkout, one after the other, from 22:05:01Z on 2026-12-23:
+The coordinator ran `time team-tokens export` from each checkout, one after the other, from 22:05:01Z on 2026-12-23.
+Their base checkout stood at 06bde29e7, `dev`'s tip, whose `team-tokens`, `team-janitor`, `disk.sh`, `tmp.sh`, `team.sh` and `ledger.jq` are byte for byte those of a93daf1b8:
 
 ```
 base  real 9.660 user 9.058 sys 0.463  read 414 of 846 transcripts; no day file changed; 12288 replies of today left for a later export
@@ -154,36 +183,43 @@ That figure cannot be had before the merge, since the base's heartbeats write th
 On 80 synthetic transcripts of 165 MB, 40 of them holding today's replies, where from the fourth run on 10 grew by one reply each and one of those was not settled:
 
 ```
+80 transcripts, 165 MB
 run 1, the first run
-  base: CPU 1.337 s, wall 1.384 s; read 80 of 80 transcripts
-  head: CPU 1.521 s, wall 1.681 s; read 80 of 80 transcripts
+  base: CPU 1.337 s, wall 1.384 s; exit 0; read 80 of 80 transcripts; wrote 1 day file and 1 time file; 12000 replies of today left for a later export
+  head: CPU 1.521 s, wall 1.681 s; exit 0; read 80 of 80 transcripts; wrote 1 day file and 1 time file; 40 transcripts hold today's replies or time, left for a later export
 run 2, nothing changed
-  base: CPU 1.075 s, wall 1.090 s; read 40 of 80 transcripts
-  head: CPU 0.081 s, wall 0.083 s; read 0 of 80 transcripts
+  base: CPU 1.075 s, wall 1.090 s; exit 0; read 40 of 80 transcripts; no day file changed; 12000 replies of today left for a later export
+  head: CPU 0.081 s, wall 0.083 s; exit 0; read 0 of 80 transcripts; no day file changed; 40 transcripts hold today's replies or time, left for a later export
 run 3, nothing changed
-  base: CPU 0.979 s, wall 1.015 s; read 40 of 80 transcripts
-  head: CPU 0.071 s, wall 0.075 s; read 0 of 80 transcripts
+  base: CPU 0.979 s, wall 1.015 s; exit 0; read 40 of 80 transcripts; no day file changed; 12000 replies of today left for a later export
+  head: CPU 0.071 s, wall 0.075 s; exit 0; read 0 of 80 transcripts; no day file changed; 40 transcripts hold today's replies or time, left for a later export
 run 4, some grew (10 transcripts)
-  base: CPU 0.919 s, wall 0.953 s; read 40 of 80 transcripts
-  head: CPU 0.176 s, wall 0.180 s; read 1 of 80 transcripts
+  base: CPU 0.919 s, wall 0.953 s; exit 0; read 40 of 80 transcripts; no day file changed; 12010 replies of today left for a later export
+  head: CPU 0.176 s, wall 0.180 s; exit 0; read 1 of 80 transcripts; no day file changed; 40 transcripts hold today's replies or time, left for a later export
 run 5, some grew (10 transcripts)
-  base: CPU 0.918 s, wall 0.945 s; read 40 of 80 transcripts
-  head: CPU 0.202 s, wall 0.207 s; read 1 of 80 transcripts
+  base: CPU 0.918 s, wall 0.945 s; exit 0; read 40 of 80 transcripts; no day file changed; 12020 replies of today left for a later export
+  head: CPU 0.202 s, wall 0.207 s; exit 0; read 1 of 80 transcripts; no day file changed; 40 transcripts hold today's replies or time, left for a later export
 the two sides' day files: the same
 ```
 
 ### The guards
 
-40 calls of each on each side; the answers were the same:
+40 calls of each on each side, then each guard's Python by its parts:
 
 ```
+the compile, once a follow: 0.105 CPU s, exit 0, 12 modules
 hooks/session-records-guard, base            CPU  0.1296 s (0.1241 to 0.1476), wall  0.1487 s (0.1290 to 0.2551), 40 runs
 hooks/session-records-guard, head            CPU  0.0930 s (0.0873 to 0.0987), wall  0.1126 s (0.0895 to 0.1708), 40 runs
+  exit 0, answers the same
 hooks/command-guard, base                    CPU  0.1317 s (0.1271 to 0.1466), wall  0.1638 s (0.1287 to 0.2453), 40 runs
 hooks/command-guard, head                    CPU  0.1024 s (0.0982 to 0.1148), wall  0.1238 s (0.0989 to 0.2246), 40 runs
+  exit 0, answers the same
 team guard fence, base                       CPU  0.0880 s (0.0829 to 0.0950), wall  0.0973 s (0.0867 to 0.1673), 40 runs
 team guard fence, head                       CPU  0.0722 s (0.0695 to 0.0797), wall  0.0797 s (0.0765 to 0.1417), 40 runs
-the compile, once a follow: 0.105 CPU s, exit 0, 12 modules
+  exit 0, answers the same
+  command_rules.py, 116 kB: 0.0595 CPU s run as a script, 0.0466 imported compiled (0.0129 is its own compile), python alone 0.0107
+  session_records.py, 30 kB: 0.0533 CPU s run as a script, 0.0497 imported compiled (0.0036 is its own compile), python alone 0.0106
+  fence_rules.py, 10 kB: 0.0334 CPU s run as a script, 0.0323 imported compiled (0.0011 is its own compile), python alone 0.0110
 ```
 
 The spec's targets, 0.11, 0.12 and 0.09 s, are met.
@@ -224,8 +260,8 @@ Its changed parts are compared on the same directories.
 The archives' lists, over the real archives of the open worktrees, twice:
 
 ```
-round 1: 35 archives, 234 folders, 1957 files, 36.9 MB; CPU s less the library's start: base 7.68, head 2.55; wall with it: base 13.19, head 5.25; 34 answers the same
-round 2: 35 archives, 234 folders, 1957 files, 36.9 MB; CPU s less the library's start: base 7.94, head 2.70; wall with it: base 26.54, head 9.23; 34 answers the same
+round 1: 35 archives, 234 folders, 1957 files, 36.9 MB; CPU s less the library's start: base 7.68, head 2.55; wall with it: base 13.19, head 5.25; 34 answers the same, differing (name, only base, only head): [('T1016/scratch', 0, 2)]
+round 2: 35 archives, 234 folders, 1957 files, 36.9 MB; CPU s less the library's start: base 7.94, head 2.70; wall with it: base 26.54, head 9.23; 34 answers the same, differing (name, only base, only head): [('T1016/scratch', 0, 2)]
 ```
 
 The plan's own script for it, `archive-real.py`, gave 7.73 and 2.42 CPU s earlier that day over the 36 then open, 35 the same.
@@ -236,14 +272,15 @@ One worktree's tree with its left-out names, 20 runs each, the library's start o
 ```
 a worktree's tree and its left-out names, base CPU  0.1434 s (0.1329 to 0.1515), wall  0.1288 s (0.1179 to 0.1729), 20 runs
 a worktree's tree and its left-out names, head CPU  0.1123 s (0.1039 to 0.1187), wall  0.1066 s (0.0995 to 0.1340), 20 runs
+  the same tree
   one list of the names: 0.0212 CPU s
 ```
 
 The origin's refs, on agent-team's own origin:
 
 ```
-36 reads of one ref each         CPU 0.807 s, wall 6.44 s
-one read of every branch         CPU 0.025 s, wall 0.17 s
+36 reads of one ref each         CPU 0.807 s, wall 6.44 s, exit 0
+one read of every branch         CPU 0.025 s, wall 0.17 s, exit 0
 ```
 
 The programs one worktree starts, on a task directory of five plain files and on this branch's worktree, with one new file in it:
