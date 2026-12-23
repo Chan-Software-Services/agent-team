@@ -149,6 +149,17 @@ $(cat "$REPO_ROOT/templates/plan-rust-core.md")
   run_bin -0 team-log --check
 }
 
+@test "a memory review opens with the memory-review path on a research branch, in planning with no plan to approve" {
+  run_bin -0 --separate-stderr team-open proj memory-review research memory-review-2026-12-24 "Memory review 2026-12-24"
+  assert_equal "$(jq -r '[.path, .branch] | join(" ")' <<<"$output")" "memory-review research/T1-memory-review-2026-12-24"
+  assert_equal "$(events opened | jq -r '[.path, .type, .title] | join(" ")')" "memory-review research Memory review 2026-12-24"
+  assert_equal "$(sed -n 5p "$TEAM_HOME/tasks/T1/plan.md")" 'Path: memory-review.'
+  assert_equal "$(jq -rs -L "$REPO_ROOT/bin/lib" 'include "ledger"; include "upcast"; map(select(.task == "T1")) |
+    [lifecycle.path, phase, lifecycle_table.paths[lifecycle.path].plan] | join(" ")' "$TEAM_HOME/ledger.jsonl")" \
+    "memory-review planning none"
+  run_bin -0 team-log --check
+}
+
 @test "the plan is filled in one pass, so a title is never read for placeholders itself" {
   run_bin -0 team-open proj small chore q-and-a 'Q&A {{date}} and {{task}}'
   assert_equal "$(sed -n 1p "$TEAM_HOME/tasks/T1/plan.md")" '# T1: Q&A {{date}} and {{task}}'
@@ -273,7 +284,7 @@ TOML
   run_bin -2 team-open --task 13 proj feature feat slug "Title"
   assert_contains "$output" "task must look like T<n>, got '13'"
   run_bin -2 team-open proj hotfix feat slug "Title"
-  assert_contains "$output" "path must be feature, bug, small, research, retro, architecture, topic or optimize, got 'hotfix'"
+  assert_contains "$output" "path must be feature, bug, small, research, retro, architecture, memory-review, topic or optimize, got 'hotfix'"
   run_bin -2 team-open proj feature feature slug "Title"
   assert_contains "$output" "type must be feat, fix, docs, chore, build, ci, test, refactor, perf or research, got 'feature'"
   local slug
@@ -768,6 +779,11 @@ EOF
   assert_equal "$stderr" "team-open: another run held the pool lock $lock of $primary for 1 seconds; run this again"
   [[ ! -e $TEAM_HOME/tasks/T1 && ! -e $slots/1 ]]
   assert_equal "$(cat "$TEAM_HOME/ledger.jsonl")" ""
+}
+
+@test "--help names the memory-review path and what it marks" {
+  run_bin -0 team-open --help
+  assert_contains "$output" "memory-review marks a memory review's task for team memory due"
 }
 
 @test "--help says a git pool makes its worktrees on demand, that the level bounds new tasks, and what each exit 75 means" {

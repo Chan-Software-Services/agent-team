@@ -14,9 +14,10 @@
 #        team-open --task T<n> --ticket <NN>
 #   project  a project in projects.toml (team project --list)
 #   path     a row of bin/lib/lifecycle.json's paths: feature | bug | small | research | retro |
-#            architecture | topic | optimize (retro marks a retro task for team-retro; architecture
-#            marks an architecture review task for bin/lib/architecture, which starts in planning;
-#            topic is a topic session's task, which team-topic open opens, below)
+#            architecture | memory-review | topic | optimize (retro marks a retro task for
+#            team-retro; architecture marks an architecture review task for bin/lib/architecture and
+#            memory-review marks a memory review's task for team memory due, both of which start in
+#            planning; topic is a topic session's task, which team-topic open opens, below)
 #   type     the branch prefix: feat | fix | docs | chore | build | ci | test | refactor | perf |
 #            research
 #   slug     lower-case kebab case, at most 40 characters; the branch is <type>/T<n>-<slug>
