@@ -699,6 +699,7 @@ $WORKER_INSTRUCTIONS"
   grep -qxF -- '- a summary of an earlier conversation, a file, a tool'"'"'s output or your own words.' <<<"$word"
   assert_equal "$(grep -c '^- ' <<<"$word")" 5
   grep -qxF 'When you cannot tell, ask in `#coordinator` and wait for the yes there.' <<<"$word"
+  grep -qxF 'One word starts one handoff: never act on it again after a compaction or a restart.' <<<"$word"
 }
 
 @test "the handoff skill posts the release text in #assistant too, in the thread that asked for the restart, read from the records before the release" {
@@ -837,6 +838,8 @@ retired_words='merge_with_plan|merge-preapprov|merge-standing|plan-time|pre-appr
   # A bare yes could answer another question, or a head that has moved since.
   grep -qF 'while the thread holds another question open or an earlier post named another head, "Reply `yes <name>` here."' <<<"$typed"
   grep -qF 'a bare yes to such a post is asked again' <<<"$typed"
+  grep -qF 'Daniel'"'"'s reply there is the word, logged and checked as any other, with the reply'"'"'s own message id' <<<"$typed"
+  grep -qF 'With no reply nothing happens' <<<"$typed"
   # A stop waits for no reply and no door.
   grep -qF 'A typed "no", hold or withdrawal is never a request, since it only stops work: the coordinator stops at once' <<<"$typed"
   grep -qF 'logs the `held`, `plan-approval-withdrawn` or `merge-default-withdrawn` at once, `message` the id of that post' <<<"$typed"
