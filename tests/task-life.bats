@@ -438,7 +438,8 @@ events_from() {
   # The planner writes its spec and goes idle without reporting: the coordinator must look.
   mkdir -p "$home_wt/.scratch/task/tickets"
   echo "# Spec" >"$home_wt/.scratch/task/spec.md"
-  echo "# 01" >"$home_wt/.scratch/task/tickets/01-thing.md"
+  printf '%s\n' "# 01" "" "Blocked by: None" >"$home_wt/.scratch/task/tickets/01-thing.md"
+  printf '%s\n' "# 02" "" "Blocked by: 01" >"$home_wt/.scratch/task/tickets/02-other.md"
   session_is "$planner" idle working
   step planning silent:"$planner"
 
@@ -488,8 +489,8 @@ events_from() {
   step in-review no-worker:"$conv_builder"
   ok team-state T1
   # The home builder's launch stopped the finished planner. The line names each builder's brief and
-  # the two ticket-dones with no total, and its PR part is the latest pr event's, conv's.
-  assert_equal "$output" "T1 home feature in-review | T1-builder idle on build-01, T1-builder idle on build-02 | tickets 2 done | PR #3 ${conv_head:0:7} checks 1/1 agent-review missing"
+  # both tickets done of the two, and its PR part is the latest pr event's, conv's.
+  assert_equal "$output" "T1 home feature in-review | T1-builder idle on build-01, T1-builder idle on build-02 | tickets 2/2 | PR #3 ${conv_head:0:7} checks 1/1 agent-review missing"
 
   # 5. Review: each PR by its own fresh reviewer; conv's review lands first.
   echo "- The tests run the real scripts." >"$BATS_TEST_TMPDIR/checks"
