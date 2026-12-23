@@ -10,7 +10,7 @@
 # day file) and this machine's transcripts from the day of its last day file on (all of them when
 # it has none), one reply per request id wherever it appears, and weighs each reply at
 # bin/lib/prices.json's list prices ($w: a weight, not a bill), each cache write at its own
-# lifetime; a model with no price is weighed as claude-opus-5-5, with a warning on stderr. The
+# lifetime; a model with no price is weighed as claude-opus-5-6, with a warning on stderr. The
 # context mark, bin/lib/context-mark, is the long sessions table's threshold: one that is malformed
 # or missing fails the report (exit 1, naming the file and its rule), never export or time. It
 # joins each session to the ledger:
@@ -1080,7 +1080,7 @@ ROWS_SHOWN = 15
 FIVE_HOURS = timedelta(hours=5)
 WEEK = timedelta(days=7)
 TIME = re.compile(r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2})?Z")
-DEFAULT_MODEL = "claude-opus-5-5"
+DEFAULT_MODEL = "claude-opus-5-6"
 # A recorded path's home directory, as bin/lib/ledger.jq's local_path reads it.
 HOME_ROOT = re.compile(r"^/(?:home|Users)/[^/]+")
 
