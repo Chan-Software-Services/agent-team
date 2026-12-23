@@ -71,13 +71,14 @@
 #              Daniel's step); then servers/install, while the servers line fails.
 #              Then the gate's daemon, when no-mistakes daemon status says it runs: no-mistakes
 #              daemon restart (never --force, which would kill a gate run), after the stage ran the
-#              tool no-mistakes line's install or while the doctor's gate daemon line failed, so
-#              the new binary runs without a reboot (on Linux the restart keeps team-capacity
-#              install's drop-in); a daemon not running is left, a dry run says the restart it would
-#              run, and one a running pipeline refuses, or that fails otherwise, is said, with
-#              no-mistakes daemon restart (never --force) as the step once no gate runs, the stage
-#              going on, so the check stage's doctor run shows the gate daemon FAIL while the daemon
-#              still runs the old binary.
+#              tool no-mistakes line's install or while the doctor's gate daemon or gate uv line
+#              failed, so the new binary runs without a reboot and the daemon takes your login
+#              shell's PATH anew (on Linux the restart keeps team-capacity install's drop-in); a
+#              daemon not running is left, a dry run says the restart it would run, and one a
+#              running pipeline refuses, or that fails otherwise, is said, with no-mistakes daemon
+#              restart (never --force) as the step once no gate runs, the stage going on, so the
+#              check stage's doctor run shows the gate daemon or gate uv FAIL while the daemon
+#              still runs as it started.
 #              Once the tool lines' fixes have run, a rustup with no default toolchain gets the
 #              channel rust-toolchain.toml pins as its default (rustup default <channel>), so cargo
 #              and rustc work outside the checkout too; a default already set is left.
@@ -534,9 +535,9 @@ stage_tools() {
   # The pinned MCP servers (servers/install), after the Node they install with.
   while IFS=$'\t' read -r check verdict reason fix; do todo+=("$fix"); done < <(lines '^servers$')
   # The gate's daemon, restarted once the installs are done, after a no-mistakes install or while
-  # its line fails; the line's own fix is that restart, which this stage runs itself, never as a
-  # todo.
-  passes '^gate daemon$' || restart=1
+  # its gate daemon or gate uv line fails; each line's own fix ends in that restart, which this
+  # stage runs itself, never as a todo.
+  passes '^gate (daemon|uv)$' || restart=1
   if ((${#todo[@]} + ${#commands[@]} == 0)); then
     restart_gate_daemon $restart
     rust_default
@@ -583,12 +584,13 @@ stage_tools() {
   done
 }
 
-# Restart the gate's daemon onto the no-mistakes now installed, when <wanted> is 1 and
-# no-mistakes daemon status says it runs: never with --force, which would kill a gate run. A
-# restart a running pipeline refuses, or that fails otherwise, is said, with the step to take once
-# no gate runs, and the stage goes on, so the check stage's doctor run shows the gate daemon line
-# failing while the daemon still runs the old binary. A dry run says the restart it would run, when
-# no-mistakes is there to ask: restart_gate_daemon <wanted>
+# Restart the gate's daemon, so it runs the no-mistakes now installed and reads the login shell's
+# PATH again, when <wanted> is 1 and no-mistakes daemon status says it runs: never with --force,
+# which would kill a gate run. A restart a running pipeline refuses, or that fails otherwise, is
+# said, with the step to take once no gate runs, and the stage goes on, so the check stage's doctor
+# run shows the gate daemon or gate uv line failing while the daemon still runs as it started. A
+# dry run says the restart it would run, when no-mistakes is there to ask:
+# restart_gate_daemon <wanted>
 restart_gate_daemon() {
   local status rc=0 shown="no-mistakes daemon restart" out
   (($1)) || return 0
@@ -608,12 +610,12 @@ restart_gate_daemon() {
     local why then="once no gate runs, run no-mistakes daemon restart (never --force)"
     why="$shown: $(grep -m1 . <<<"$out" || echo "exit $rc, no output")"
     if [[ $out == *pipeline* ]]; then
-      say "the gate's daemon runs a pipeline ($why), so it keeps the old no-mistakes until it restarts: $then"
+      say "the gate's daemon runs a pipeline ($why), so it runs as it started until it restarts: $then"
     else
-      say "the gate's daemon did not restart ($why), so it may keep the old no-mistakes until it does: $then"
+      say "the gate's daemon did not restart ($why), so it may run as it started until it does: $then"
     fi
   else
-    say "restarted the gate's daemon onto the no-mistakes now installed"
+    say "restarted the gate's daemon, so it runs the installed no-mistakes and reads your login shell's PATH again"
   fi
   changed=1
 }
