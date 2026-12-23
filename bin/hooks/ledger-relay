@@ -9,8 +9,10 @@
 # ledger_append spools walk-message events to the session tmp's ledger-relay.jsonl and refuses every
 # other kind (bin/lib/ledger-relay.sh). Claude Code runs this hook in exec form, outside the domain,
 # so it writes the ledger for them. In a session whose AGENT_TEAM_ROLE is topic, planner or
-# reviewer, when /tmp/agent-team-<AGENT_TEAM_TASK>/ledger-relay.jsonl is a regular file of this
-# user's, no link, in a directory of this user's, it takes the spool's lock, renames it to
+# reviewer, when /tmp/agent-team-<uid>-<AGENT_TEAM_TASK>/ledger-relay.jsonl is a regular file of
+# this user's, no link, in a directory of this user's (or that file under
+# /tmp/agent-team-<AGENT_TEAM_TASK>, the name without the user id, which a session started before
+# the name held it spools to, taken first), it takes the spool's lock, renames it to
 # ledger-relay.<pid>.jsonl, releases the lock, and for each line, in order, appends its event with
 # ledger_append as that line's writer when every check holds: the line is one JSON object with a
 # writer and an event, the event's task is the session's AGENT_TEAM_TASK, its kind is walk-message,
@@ -36,10 +38,17 @@ set -euo pipefail
 # It runs after every Bash call of every worker, so the usual case, nothing spooled, ends before
 # the library loads.
 task=${AGENT_TEAM_TASK:-}
-dir=${TEAM_SYSTEM_ROOT:-}/tmp/agent-team-$task
+# The session tmp as session_tmp_dir builds it, after the name without the user id, which a session
+# started before the name held it still spools to; ledger_relay_run reads either only while it is
+# this user's directory.
+relay_dirs=("${TEAM_SYSTEM_ROOT:-}/tmp/agent-team-$task" "${TEAM_SYSTEM_ROOT:-}/tmp/agent-team-$EUID-$task")
+# Whether <dir> holds a spool, or a file taken from one: spooled <dir>
+spooled() {
+  [[ -e $1/ledger-relay.jsonl ]] || compgen -G "$1/ledger-relay.[0-9]*.jsonl" >/dev/null
+}
 if [[ $# -eq 0 ]]; then
   [[ ${AGENT_TEAM_ROLE:-} =~ ^(topic|planner|reviewer)$ && $task =~ ^T[0-9]+$ ]] || exit 0
-  [[ -e $dir/ledger-relay.jsonl ]] || compgen -G "$dir/ledger-relay.[0-9]*.jsonl" >/dev/null || exit 0
+  spooled "${relay_dirs[0]}" || spooled "${relay_dirs[1]}" || exit 0
 fi
 # A machine with no team home has no spool to relay, so its sessions' calls are never held here.
 # shellcheck disable=SC2034 # read by bin/lib/team.sh
@@ -57,6 +66,10 @@ input=''
 IFS= read -r -d '' input || true
 hook_event=$(jq -r '.hook_event_name // empty' <<<"$input" 2>/dev/null) || hook_event=''
 
-ledger_relay_run "$dir" "$task"
-[[ $LEDGER_RELAY_REFUSED -gt 0 && $hook_event == PostToolUse ]] && exit 2
+refused=0
+for dir in "${relay_dirs[@]}"; do
+  ledger_relay_run "$dir" "$task"
+  refused=$((refused + LEDGER_RELAY_REFUSED))
+done
+[[ $refused -gt 0 && $hook_event == PostToolUse ]] && exit 2
 exit 0

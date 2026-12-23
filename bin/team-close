@@ -34,10 +34,12 @@
 # reason, the task half closed); tasks/T<n>/ui/, the task's UI captures (team-ui) and the
 # attachments team-thread wait saves, and ~/.local/state/agent-team/prompts/T<n>/, the system
 # prompts team-worker generated for its sessions, removed, since they stay on this machine and are
-# never archived; /tmp/agent-team-T<n>/, the session tmp bin/lib/confine.py made for its confined
-# sessions, removed by that path and named on stderr when it is a directory of this user's, a link
-# or anything else there left and named, a missing one nothing (test seam: TEAM_SYSTEM_ROOT stands
-# for / in that path, as in the library's tool_dirs);
+# never archived; /tmp/agent-team-<uid>-T<n>/, the session tmp bin/lib/confine.py made for its
+# confined sessions, removed by that path and named on stderr when it is a directory of this user's,
+# a link or anything else there left and named, a missing one nothing, and /tmp/agent-team-T<n>/,
+# the name without the user id that sessions started before the name held it use, removed the same
+# way when it is a directory of this user's and else left unnamed (test seam: TEAM_SYSTEM_ROOT
+# stands for / in both paths, as in the library's tool_dirs);
 # ~/.config/agent-team/confine/T<n>/, the session directories bin/lib/confine-session wrote for
 # its confined sessions (each one's roots and its shell program), removed and named the same way;
 # team memory collect T<n> with --file <project>:<task directory>/memory.md for each worktree whose
@@ -721,19 +723,23 @@ if [[ -e $HOME/.local/state/agent-team/prompts/$task ]]; then
   echo "team-close: removed ~/.local/state/agent-team/prompts/$task/, the system prompts team-worker generated for the task's sessions" >&2
 fi
 
-# The session tmp bin/lib/confine.py made for the task's confined sessions, by its literal path:
-# removed only when it is a directory of this user's, never through a link, and a removal that
-# fails is a warning, since nothing of the task is in it.
-session_tmp=${TEAM_SYSTEM_ROOT:-}/tmp/agent-team-$task
-if [[ -L $session_tmp || -e $session_tmp ]]; then
-  if [[ -L $session_tmp || ! -d $session_tmp || ! -O $session_tmp ]]; then
-    echo "team-close: left $session_tmp, which is no directory of this user's, where the task's session tmp would be" >&2
-  elif rm -rf -- "$session_tmp"; then
-    echo "team-close: removed $session_tmp/, the session tmp of the task's confined sessions" >&2
+# The session tmp bin/lib/confine.py made for the task's confined sessions, by its literal path, and
+# by the name without the user id, which sessions started before the name held it use: each removed
+# only when it is a directory of this user's, never through a link, and a removal that fails is a
+# warning, since nothing of the task is in it. Anything else under the old name is not the task's
+# and goes unnamed.
+session_tmp=$(session_tmp_dir "$task")
+for session_path in "$session_tmp" "${TEAM_SYSTEM_ROOT:-}/tmp/agent-team-$task"; do
+  [[ -L $session_path || -e $session_path ]] || continue
+  if [[ -L $session_path || ! -d $session_path || ! -O $session_path ]]; then
+    [[ $session_path != "$session_tmp" ]] ||
+      echo "team-close: left $session_path, which is no directory of this user's, where the task's session tmp would be" >&2
+  elif rm -rf -- "$session_path"; then
+    echo "team-close: removed $session_path/, the session tmp of the task's confined sessions" >&2
   else
-    echo "team-close: warning: could not remove all of $session_tmp/, the session tmp of the task's confined sessions" >&2
+    echo "team-close: warning: could not remove all of $session_path/, the session tmp of the task's confined sessions" >&2
   fi
-fi
+done
 
 # The session directories bin/lib/confine-session wrote for the task's confined sessions (each a
 # session's roots and its shell program), by their literal path, as the session tmp above: only a

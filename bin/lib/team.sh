@@ -39,10 +39,10 @@
 # LEDGER_TASKS, LEDGER_KINDS and LEDGER_PUSH_DUE for ledger_push, and TEAMD_OUT for teamd_run.
 # It sources bin/lib/github-login.sh, whose header lists what it provides: the GitHub logins'
 # functions and arrays, and bin/lib/temp-files.sh, whose header lists its own: team_mktemp,
-# team_tmp_add, team_tmp_keep, team_tmp_rm, team_tmp_clean, team_exit_trap and team_exit_action;
-# and bin/lib/teamd.sh, whose header lists its own: teamd_path, team_cli_path, door_discord_path,
-# teamd_build, teamd_stale, teamd_current, teamd_sources_changed, teamd_prebuild and teamd_move, and
-# TEAM_CODE, the code checkout, and TEAM_SNAPSHOT;
+# team_tmp_add, team_tmp_keep, team_tmp_rm, team_tmp_clean, team_exit_trap, team_exit_action and
+# session_tmp_dir; and bin/lib/teamd.sh, whose header lists its own: teamd_path, team_cli_path,
+# door_discord_path, teamd_build, teamd_stale, teamd_current, teamd_sources_changed, teamd_prebuild
+# and teamd_move, and TEAM_CODE, the code checkout, and TEAM_SNAPSHOT;
 # and, in a guard hook, bin/lib/guard.sh, whose header lists its own: guard_check, guard_undecided,
 # guard_at, guard_failed and guard_outcome;
 # and, in a write-confined session's ledger_append, bin/lib/ledger-relay.sh, whose header lists its

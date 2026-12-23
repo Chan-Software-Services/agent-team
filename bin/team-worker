@@ -224,8 +224,8 @@
 # the session's roots; the key is the builders' switch. Both are fixed at this launch:
 # bin/lib/confine-session writes the session's directory, ~/.config/agent-team/confine/<task>/<the
 # stem below>/, holding session.json, the roots (the worktree's real path, its common git
-# directory as its repository's record gives it, the session tmp /tmp/agent-team-<task>, the team
-# home among the directories no root may be in), a write-confined session's role, write set and
+# directory as its repository's record gives it, the session tmp /tmp/agent-team-<uid>-<task>, the
+# team home among the directories no root may be in), a write-confined session's role, write set and
 # env, and the program bash, and the settings' env names that program as CLAUDE_CODE_SHELL and
 # CLAUDE_CODE_SHELL_PREFIX, so no shell runs before the domain and no later call asks the
 # environment or the worktree's own files for a root; a refusal of confine-session ends the launch
@@ -1098,7 +1098,7 @@ elif [[ $role == builder ]]; then
   fi
 fi
 shell_program='' session_dir=$HOME/.config/agent-team/confine/$task/$stem
-session_tmp=${TEAM_SYSTEM_ROOT:-}/tmp/agent-team-$task write_env='{}'
+session_tmp=$(session_tmp_dir "$task") write_env='{}'
 session_args=(write --dir "$session_dir" --task "$task" --worktree "$worktree" --git-dir "$common_dir"
   --team-home "$TEAM_HOME" --home "$HOME" --session-tmp "$session_tmp")
 if [[ $confine == writes ]]; then

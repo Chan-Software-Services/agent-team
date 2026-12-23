@@ -593,6 +593,26 @@ closed_task() {
 2 t394_x.md"
 }
 
+@test "team-janitor tmp treats a session tmp named for its user's id as the task's, and leaves another owner's" {
+  closed_task T367
+  opened_task T394
+  local own=agent-team-$EUID
+  stale_dir "$TMP_ROOT/$own-T367"
+  stale_dir "$TMP_ROOT/$own-T394" 600
+  stale_dir "$TMP_ROOT/$own-T394/nm-cli-home-1" 600
+  run_bin -0 --separate-stderr team-janitor tmp
+  assert_equal "$stderr" ""
+  assert_equal "$output" "removed $TMP_ROOT/$own-T367 (0 MB, untouched 2 h; T367 is closed)
+removed $TMP_ROOT/$own-T394/nm-cli-home-1 (0 MB, untouched 10 h; no-mistakes)"
+  [[ -d $TMP_ROOT/$own-T394 ]]
+
+  stale_dir "$TMP_ROOT/$own-T367"
+  stale_dir "$TMP_ROOT/agent-team-$(($(id -u) + 1))-T367"
+  TEAM_TMP_UID=$(($(id -u) + 1)) run_bin -0 team-janitor tmp
+  assert_equal "$output" ""
+  [[ -d $TMP_ROOT/$own-T367 && -d $TMP_ROOT/agent-team-$(($(id -u) + 1))-T367 ]]
+}
+
 @test "team-janitor tmp leaves a task-named entry of a number the ledger does not know, and names that are not the task rule's" {
   closed_task T5
   local name
@@ -740,6 +760,7 @@ agent-team-gate-ijkl9012"
   run_bin -0 team-janitor --help
   assert_contains "$output" "T367 is closed"
   assert_contains "$output" "a gate session's tmp"
+  assert_contains "$output" "agent-team-<uid>-T<n>"
   assert_contains "$output" "agent-team-T<n>"
   assert_contains "$output" "agent-team-gate-"
   assert_contains "$output" "24 hours"

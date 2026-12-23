@@ -50,9 +50,10 @@
 # The sweep of temporary files (bin/lib/tmp.sh), which reads nothing of Docker: it removes the
 # team's stale leftovers from /tmp and /var/tmp, each root resolved once (realpath) and a missing
 # one skipped, and nothing outside them. It reads only the entries directly under a root, and
-# those directly inside a session tmp (agent-team-T<n> or agent-team-gate-<8 characters>, a real
-# directory of this user's directly under the /tmp root, never a link), and removes one only when
-# every rule holds, each checked again on the entry itself (lstat) just before the removal:
+# those directly inside a session tmp (agent-team-<uid>-T<n>, agent-team-T<n> or
+# agent-team-gate-<8 characters>, a real directory of this user's directly under the /tmp root,
+# never a link), and removes one only when every rule holds, each checked again on the entry itself
+# (lstat) just before the removal:
 #   type      a real directory or a regular file; never a symbolic link, whatever it points at,
 #             a socket, a device or a pipe
 #   owner     the user running the sweep
@@ -60,11 +61,11 @@
 #               list  a line of bin/lib/tmp-leftovers, read from this checkout: the names only
 #                     the team's test runs make, each with its maker; a line whose expression
 #                     holds a | (an alternation) is refused, and the run with it
-#               task  agent-team-T<n>, a session tmp, or t<n> or T<n> followed by a -, a . or an
-#                     _ and more, a worker's scratch, when the ledger knows task T<n> and it is
-#                     not open; a number the ledger does not know is kept, and so is every such
-#                     entry when the ledger cannot be read, which the run says once on stderr
-#                     and which fails nothing
+#               task  agent-team-<uid>-T<n> or agent-team-T<n>, a session tmp, or t<n> or T<n>
+#                     followed by a -, a . or an _ and more, a worker's scratch, when the ledger
+#                     knows task T<n> and it is not open; a number the ledger does not know is
+#                     kept, and so is every such entry when the ledger cannot be read, which the
+#                     run says once on stderr and which fails nothing
 #               gate  agent-team-gate-<8 letters, digits or dashes>, a gate session's tmp
 #   age       it was last modified at least 60 minutes ago, or 24 hours for the gate rule
 #   not live  no process of this user names it: its full path, followed by a /, a space, a :, a

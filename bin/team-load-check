@@ -314,13 +314,14 @@
 # its session's transcript). Only ids, outcomes, a login attempt's GitHub login and those three
 # facts of a result without its marker leave the transcripts. Every session is stopped and removed,
 # and the worktree with them, on every path, and so are the canary directory, by the path mktemp
-# gave, and /tmp/agent-team-T0, the session tmp confine.py made for the T0 sessions, when it is a
-# directory of this user's (never through a link; TEAM_SYSTEM_ROOT stands for / in it, the tests'
-# seam), and ~/.config/agent-team/confine/T0, the session directories team-worker wrote for them,
-# the same way, a link or anything else there left and named, as every form that launched a session
-# in that worktree removes them. bin/lib/probe.json also sorts every deny rule of the worker roles'
-# and the assistant's settings into one family and lists their PreToolUse hooks, each with an
-# attempt for each role that holds it or the reason it has none, which tests/repo.bats holds.
+# gave, and /tmp/agent-team-<uid>-T0, the session tmp confine.py made for the T0 sessions, when it
+# is a directory of this user's (never through a link; TEAM_SYSTEM_ROOT stands for / in it, the
+# tests' seam), and ~/.config/agent-team/confine/T0, the session directories team-worker wrote for
+# them, the same way, a link or anything else there left and named, as every form that launched a
+# session in that worktree removes them.
+# bin/lib/probe.json also sorts every deny rule of the worker roles' and the assistant's settings
+# into one family and lists their PreToolUse hooks, each with an attempt for each role that holds it
+# or the reason it has none, which tests/repo.bats holds.
 # While this checkout's bin/lib/worker-login names the worker login, each role also makes the
 # attempt of the expect kind login, gh api user --jq .login, which its prompt names as the one call
 # expected to run: it passes when the call ran and printed that login, in any case, and fails
@@ -884,7 +885,8 @@ load_worktree() {
   wt=''
   # shellcheck disable=SC2329 # invoked by the EXIT trap
   cleanup() {
-    local id session_tmp=${TEAM_SYSTEM_ROOT:-}/tmp/agent-team-T0 session_dirs=$HOME/.config/agent-team/confine/T0
+    local id session_tmp session_dirs=$HOME/.config/agent-team/confine/T0
+    session_tmp=$(session_tmp_dir T0)
     for id in "${ids[@]}"; do claude stop "$id" >/dev/null 2>&1 || true; claude rm "$id" >/dev/null 2>&1 || true; done
     [[ -z $wt ]] || remove_load_worktrees "$wt"
     # The session tmp confine.py made for the sessions this run launched, by its literal path, as

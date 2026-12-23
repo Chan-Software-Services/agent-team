@@ -13,7 +13,7 @@ setup() {
   sandbox
   unset AGENT_TEAM_CONFINE_WRITES AGENT_TEAM_LEDGER_RELAY LEDGER_WRITER
   WT=$BATS_TEST_TMPDIR/wt
-  RELAY_DIR=$TEAM_SYSTEM_ROOT/tmp/agent-team-T7
+  RELAY_DIR=$TEAM_SYSTEM_ROOT/tmp/agent-team-$EUID-T7
   SPOOL=$RELAY_DIR/ledger-relay.jsonl REFUSED=$RELAY_DIR/ledger-relay.refused.jsonl
   mkdir -p "$WT" "$RELAY_DIR"
   chmod 700 "$RELAY_DIR"
@@ -129,6 +129,28 @@ release_lock() {
 902"
   assert_equal "$(relay_files)" ""
   run_bin -0 team-log --check
+}
+
+@test "a spool a session left under the name without a user id is relayed, before the new one" {
+  local old=$TEAM_SYSTEM_ROOT/tmp/agent-team-T7
+  mkdir -m 700 "$old"
+  line team-thread T7 walk-message 111 >"$old/ledger-relay.jsonl"
+  relay -0
+  assert_equal "$(logged walk-message | jq -r .message.id)" 111
+  [[ ! -e $old/ledger-relay.jsonl ]]
+
+  line team-thread T7 walk-message 222 >"$old/ledger-relay.jsonl"
+  line team-thread T7 walk-message 333 >"$SPOOL"
+  relay -0
+  assert_equal "$(logged walk-message | jq -r .message.id)" "111
+222
+333"
+  assert_equal "$(find "$old" "$RELAY_DIR" -name 'ledger-relay*.jsonl')" ""
+
+  # A refused line under the old name is said after a Bash call, as one under the new name is.
+  line team-thread T8 walk-message 444 >"$old/ledger-relay.jsonl"
+  relay -2
+  [[ -f $old/ledger-relay.refused.jsonl ]]
 }
 
 @test "a write-confined session's ledger_append refuses every other kind, the image lines teamd writes among them, and a writer not the kind's, before it spools" {
