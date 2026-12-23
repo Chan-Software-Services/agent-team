@@ -30,11 +30,12 @@ _byte_count() {
 ledger_jq() {
   local plain='' whole='' module text program jq_err out status=0 arg REPLY
   local -a cut=("$TEAM_LIB/ledger.jq")
+  local library='"ledger"'
   while [[ ${1:-} == --include ]]; do
     module=$TEAM_LIB/$2.jq text=''
     # One that cannot be read is left to jq, whose error names it.
     [[ ! -r $module ]] || text=$(<"$module")
-    if [[ $'\n'$text == *$'\n''include "ledger";'* ]]; then
+    if [[ $'\n'$text == *$'\n'"include $library;"* ]]; then
       cut+=("$module")
       whole+="include \"$2\"; "
     else

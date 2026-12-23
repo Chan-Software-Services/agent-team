@@ -3,7 +3,7 @@
 # with the answers of the whole library, which each test takes from the whole library as its oracle:
 # jq run on the library's own files. The cases where the whole library is loaded after all are
 # reached by a copy of bin/ whose ledger-slice.awk is another. Which load ran is read from jq's
-# argument, whose text names the library (include "ledger") only when all of it is loaded.
+# argument, whose text includes the module ledger only when all of it is loaded.
 
 load helpers/common
 
