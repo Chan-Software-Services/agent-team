@@ -23,16 +23,18 @@
 # gh pr view says MERGED, or says CLOSED and a PR of its repository first logged after it merged;
 # a refusal names the PR's URL and state (open, closed), or says GitHub cannot tell. And every phase
 # is built and merged, one refusal a number, unless the PR is the task's whole scope
-# (whole_by_its_pr in bin/lib/ledger.jq) or the task's path delivers a report or an answer (its
-# tickets are follow-ups): none is left that the latest merged line's phases_left names (dropped
-# once a PR logged after that line merged) or that holds a ticket team-tickets does not list as
-# done, and a task with tickets has some PR merged; tickets that cannot be read (team-tickets fails,
-# or a worktree of the task is not on this machine) are a reason too. Any failure is exit 1 with
-# every reason. --keep-worktree keeps unlanded worktrees instead of refusing, --stop-busy stops busy
-# sessions instead of refusing (an ops session through team-ops-end, like an idle one), and --drop
-# <reason>, for work that is dropped (the reason not blank and not starting with -), passes over the
-# PR and phase reasons alone. They are looked for all the same, GitHub asked as without it, for the
-# word before the reason in closed's note:
+# (whole_by_its_pr in bin/lib/ledger.jq) or the task's path delivers a report or an answer and the
+# task launched no builder (its tickets are follow-ups; so a research task whose builder wrote only
+# its report, beside follow-up tickets, needs --drop, and one closed after its plan's approval and
+# before its first builder is not held): none is left that the latest merged line's phases_left
+# names (dropped once a PR logged after that line merged) or that holds a ticket team-tickets does
+# not list as done, and a task with tickets has some PR merged; tickets that cannot be read
+# (team-tickets fails, or a worktree of the task is not on this machine) are a reason too. Any
+# failure is exit 1 with every reason. --keep-worktree keeps unlanded worktrees instead of refusing,
+# --stop-busy stops busy sessions instead of refusing (an ops session through team-ops-end, like an
+# idle one), and --drop <reason>, for work that is dropped (the reason not blank and not starting
+# with -), passes over the PR and phase reasons alone. They are looked for all the same, GitHub
+# asked as without it, for the word before the reason in closed's note:
 # "unchecked: <reason>" when there are some and every one is a "cannot tell", since the work may
 # well be delivered, else "dropped: <reason>".
 # Then, in order: team-ops-end T<n> when the task's ops session is listed, which stops and removes
@@ -713,9 +715,10 @@ undelivered_problems() {
     ((at <= left_at)) || left='[]'
   done <<<"$prs"
   undelivered+=("${found[@]}")
-  # A path that delivers a report or an answer has no phase of its own: its tickets are follow-ups.
-  if ! ledger_jq 'whole_by_its_pr or (map(select(.event == "opened")) | last | .path // ""
-      | lifecycle_table.paths[.].deliverable // "" | IN("report", "answer"))' -e <<<"$events" >/dev/null; then
+  # A report or answer task that launched no builder has no phase: its tickets are follow-ups.
+  if ! ledger_jq 'whole_by_its_pr or ((map(select(.event == "opened")) | last | .path // ""
+      | lifecycle_table.paths[.].deliverable // "" | IN("report", "answer"))
+      and (any(.[]; .event == "launch" and .role == "builder") | not))' -e <<<"$events" >/dev/null; then
     if TEAM_HOME=$TEAM_HOME "$(dirname "$TEAM_LIB")/team-tickets" "$task" --json >"$scratch/tickets" 2>"$scratch/tickets-error"; then
       tickets=$(< "$scratch/tickets")
     else

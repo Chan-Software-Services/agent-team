@@ -1305,6 +1305,16 @@ open_research_task() {
   assert_equal "$(events closed | jq -r .note)" "null"
 }
 
+@test "a research task that launched a builder is refused with its phase not built" {
+  open_research_task
+  echo "spec" >"$wt/.scratch/task/spec.md"
+  ticket 01
+  launch T1 builder 9e8d7c6b "$wt"
+  remember_before
+
+  assert_refused "phase 1 of T1 is not built and merged"
+}
+
 @test "a research task's open PR still refuses its close, naming no phase" {
   open_research_task
   echo "spec" >"$wt/.scratch/task/spec.md"
