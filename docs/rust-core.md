@@ -1264,7 +1264,7 @@ A row added for a path or a kind the tables lack follows the first line of this 
 | `bin/team-proc` | `team-platform` | `platform` | 5c | A process's counters, for sessions denied `/proc` |
 | `bin/team-quota` | `team-core` | `provider` | 5c | |
 | `bin/team-records-rewrite` | `team-cli` | `vcs` | 8 | A one-off cutover; may retire instead |
-| `bin/team-repo-create` | `team-core` | `vcs`, `api` | 5d | A new project's repository, its set-up commit, its base ruleset and its empty real-data markers; it reads Daniel's word through `team word read`, step 4's verifier, as `team-merge` does |
+| `bin/team-repo-create` | `team-core` | `vcs`, `api` | 5d | A new project's repository, its set-up commit, its rulesets and its empty real-data markers; it reads Daniel's word through `team word read`, step 4's verifier, as `team-merge` does |
 | `bin/team-resume` | `team-core` | `platform`, `vcs` | 7 | The lease, taken through `team lease`; Rust at step 7's phase 3, after 2026-12-18 |
 | `bin/team-retro` | `team-core` | `none` | 5b | |
 | `bin/team-review-check` | `team-core` | `vcs` | 5d | The reviewer App's check |
