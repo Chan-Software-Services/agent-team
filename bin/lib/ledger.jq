@@ -2680,8 +2680,9 @@ def by_task_number: sort_by(.task[1:] | tonumber);
 # How the reason of the park it logs for the stop starts.
 def week_stop_start: "the week's usage ran out at ";
 
-# Whether a park of the state is a stop park, the one that step logs: of cause limit, naming no
-# role, with that reason. A usage limit logged by hand is none, so the step never ends one.
+# Whether a park of the state, or a paused event, is a stop park, the one that step logs: of cause
+# limit, naming no role, with that reason. A usage limit logged by hand is none, so the step never
+# ends one. The heartbeat's ledger step passes it to health.jq's ledger_scan.
 def is_week_stop:
   .cause == "limit" and .role == null and (.reason // "" | tostring | startswith(week_stop_start));
 
@@ -2708,7 +2709,7 @@ def week_stop_events($week):
       else
         $stops[]
         | select($week.reset or $week.source == "usage" or (.since | fromdateiso8601) < $window)
-        | {ts: (now | todate), task: $task, event: "resumed", id: .id}
+        | {ts: (now | todate), task: $task, event: "resumed", id: .id, week_back: true}
       end
   end;
 

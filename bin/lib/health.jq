@@ -61,7 +61,7 @@ def health_attending: [
   "opened", "worktree-added", "conversation", "interview-conversation", "launch", "worktree-returned",
   "closed", "merged", "queued", "dequeued", "queue-reviewed", "trial-unmarked", "trial-marked", "history-rewritten",
   "gate-lane-cleared", "caught-up", "done", "ticket-done", "question", "asked", "answered", "handoff",
-  "ran", "pre-merge-check", "plan-approved", "plan-approval-withdrawn", "paused", "blocked", "held", "waiting", "resumed",
+  "ran", "pre-merge-check", "plan-approved", "plan-approval-withdrawn", "blocked", "held", "waiting",
   "pr", "review", "gate-run", "ci", "ci-rerun", "merge-approved", "merge-default-withdrawn",
   "merge-default-restored", "merge-delegated", "merge-delegation-withdrawn", "branch-renamed", "failed", "retro-schedule", "architecture-schedule",
   "retro-change", "stowing", "stowed", "stow-failed", "worktree-moved", "injection", "rehome-failed",
@@ -72,25 +72,30 @@ def health_attending: [
 # the condition teamd saw met, or the renewal the opened line counts for); an effect claimed under a
 # post- or ask- key is a team post or team ask; a proposal approved by a rule is teamd's, by anyone
 # else someone's; a proposal dropped because its findings were all let go or expired is teamd's
-# findings beat's (team-core's findings::DROPPED), with any other reason someone's.
-def health_attending_mixed:
+# findings beat's (team-core's findings::DROPPED), with any other reason someone's; a paused that is
+# the stop park is the heartbeat's quota step's, as is a resumed carrying week_back, which that
+# step alone writes, any other of either someone's. stop_park says whether a paused is the stop
+# park: bin/lib/ledger.jq's is_week_stop, which the caller passes, so this module includes none.
+def health_attending_mixed(stop_park):
   if .event == "item-opened" then .kind == "request" and .rule == null
   elif .event == "item-closed" then (.item | type == "string" and startswith("request/")) and .reason == "done" and .note == null
   elif .event == "effect-claimed" then .effect == "door-post" and (.key | type == "string" and test("^(post|ask)-"))
   elif .event == "proposal-approved" then .by != "rule"
   elif .event == "proposal-dropped" then .reason != "its findings were all let go or expired"
+  elif .event == "paused" then stop_park | not
+  elif .event == "resumed" then .week_back != true
   else false end;
 # The ledger read in one pass, over its raw lines (jq -nR): the lines that are not JSON objects,
 # counted, the first 100 of them by line number, and the ts of the last line someone attending
-# logged.
-def ledger_scan:
+# logged; stop_park as in health_attending_mixed: ledger_scan(is_week_stop)
+def ledger_scan(stop_park):
   (health_attending | map({key: ., value: true}) | from_entries) as $attending
   | reduce inputs as $line ({n: 0, count: 0, bad_lines: [], last_event: null};
     .n += 1
     | ($line | try fromjson catch null) as $event
     | if ($event | type) == "object" then
         if ($event.ts | type) == "string" and ($event.event | type) == "string"
-          and ($attending[$event.event] or ($event | health_attending_mixed))
+          and ($attending[$event.event] or ($event | health_attending_mixed(stop_park)))
         then .last_event = $event.ts else . end
       else
         .count += 1 | if (.bad_lines | length) < 100 then .bad_lines += [.n] else . end

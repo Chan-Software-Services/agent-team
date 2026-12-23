@@ -369,7 +369,7 @@ fn as_before_the_week_stop(generated: &mut Value) {
         ),
         (
             "resumed",
-            "; team-timers appends one with id for each park it logged for the week's usage running out, once the week is back",
+            "; team-timers appends one with id for each park it logged for the week's usage running out, once the week is back, with week_back true, which marks the line as the heartbeat's own, no one attending",
         ),
     ] {
         let spec = &mut generated["kinds"][kind];
@@ -384,6 +384,18 @@ fn as_before_the_week_stop(generated: &mut Value) {
         assert!(now.contains(clause), "{kind}: {now}");
         *about = Value::from(now.replacen(clause, "", 1));
     }
+    let resumed = &mut generated["kinds"]["resumed"];
+    let Some(Value::Object(optional)) = resumed.get_mut("optional") else {
+        unreachable!("resumed has optional fields");
+    };
+    assert_eq!(optional.shift_remove("week_back"), Some(json!("boolean")));
+    let Some(Value::Object(writers)) = resumed.get_mut("field_writers") else {
+        unreachable!("resumed has field writers");
+    };
+    assert_eq!(
+        writers.shift_remove("week_back"),
+        Some(json!("team-timers"))
+    );
 }
 
 fn as_before_reports(generated: &mut Value, origin: &Value) {

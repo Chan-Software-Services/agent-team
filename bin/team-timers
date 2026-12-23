@@ -103,8 +103,9 @@
 #                     coordinator.
 #              unattended  sweep findings the coordinator step has seen at every look for 60
 #                     minutes, with no line logged since it first saw each by someone attending
-#                     (bin/lib/health.jq's health_attending; never a denied nor a line teamd or
-#                     the heartbeat logs of its own accord), one stamped ahead not counted ("the
+#                     (bin/lib/health.jq's health_attending and health_attending_mixed; never a
+#                     denied nor a line teamd or the heartbeat logs of its own accord, the quota
+#                     step's paused and resumed among them), one stamped ahead not counted ("the
 #                     coordinator has left <n> findings unattended since <t>"); alerting by
 #                     definition; no sweep kind; not raised beside the coordinator or heartbeat
 #                     problem, when the last run made no look, nor while the record was written
@@ -176,9 +177,9 @@
 #              ledger  On the holder, after the checkpoint step: one pass over ledger.jsonl that
 #                     counts its lines that are not JSON objects, by line number, and reads the
 #                     time of the last line someone attending logged (bin/lib/health.jq's
-#                     health_attending), for the health record; a line no reader can
-#                     parse fails the step ("ledger: failed: 2 lines are not JSON objects: line
-#                     3, 7").
+#                     health_attending and health_attending_mixed), for the health record; a line
+#                     no reader can parse fails the step ("ledger: failed: 2 lines are not JSON
+#                     objects: line 3, 7").
 #              current  On the holder, after the ledger step: team-current reconcile, which closes
 #                     each item of both lists (tasks/current.md and assistant/current.md) whose
 #                     close condition holds and moves each old-form line over, one commit each
@@ -1997,7 +1998,7 @@ run_ended() {
 ledger_step() {
   local file=$TEAM_HOME/ledger.jsonl scan
   [[ -e $file ]] || file=/dev/null
-  if ! scan=$(jq -nRc -L "$TEAM_LIB" 'include "health"; ledger_scan' "$file" 2>"$err"); then
+  if ! scan=$(ledger_jq --include health 'ledger_scan(is_week_stop)' -nRc "$file" 2>"$err"); then
     step_failed ledger "cannot read $file: $(first_error)"
     return 0
   fi

@@ -444,7 +444,7 @@ week_park() {
 
 # The line that ends <task>'s park of <id>: week_back <task> <id>
 week_back() {
-  jq -cn --arg task "$1" --arg id "$2" '{task: $task, event: "resumed", id: $id}'
+  jq -cn --arg task "$1" --arg id "$2" '{task: $task, event: "resumed", id: $id, week_back: true}'
 }
 
 # The log lines of the week's stop and its end, none included.

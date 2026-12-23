@@ -1388,7 +1388,7 @@ const KINDS: &[KindSpec] = &[
         push: false,
         retired: None,
         about: Some(
-            "ends standing parks, by bin/lib/lifecycle.json's causes: id, the park it ends (team-state's parks name each), Daniel's hold only with message, a door's reference to Daniel's message lifting it, which teamd appends for team word log once its verifier read it back, and an ask's wait never; all true, every park whose cause takes all; brief alone, the file name without .md of the brief the holder was sent, on a merge-base round, which holds team-sweep's merge-due, ends none; an old line with none of the three ended every park; team-timers appends one with id for each park it logged for the week's usage running out, once the week is back",
+            "ends standing parks, by bin/lib/lifecycle.json's causes: id, the park it ends (team-state's parks name each), Daniel's hold only with message, a door's reference to Daniel's message lifting it, which teamd appends for team word log once its verifier read it back, and an ask's wait never; all true, every park whose cause takes all; brief alone, the file name without .md of the brief the holder was sent, on a merge-base round, which holds team-sweep's merge-due, ends none; an old line with none of the three ended every park; team-timers appends one with id for each park it logged for the week's usage running out, once the week is back, with week_back true, which marks the line as the heartbeat's own, no one attending",
         ),
         required: &[],
         optional: &[
@@ -1396,9 +1396,14 @@ const KINDS: &[KindSpec] = &[
             ("all", FieldType::Boolean),
             ("message", FieldType::Id),
             ("brief", FieldType::String),
+            ("week_back", FieldType::Boolean),
             ACT_KEY_FIELD,
         ],
-        field_writers: &[("message", "teamd"), ACT_KEY_WRITER],
+        field_writers: &[
+            ("message", "teamd"),
+            ("week_back", "team-timers"),
+            ACT_KEY_WRITER,
+        ],
         field_when: &[],
         one_of: &[],
     },
