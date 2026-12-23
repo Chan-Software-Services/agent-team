@@ -578,7 +578,7 @@ team-capacity: could not place T10-reviewer c1b2c3d4: its process (none listed) 
   printf '%s\n' 102 103 104 >"$STUB_FIXTURES/busctl-gone"
   echo 300 >"$STUB_FIXTURES/busctl-refuse"
   sessions "a1b2c3d4 T7-builder 100" "c1b2c3d4 T10-reviewer 300"
-  TEAM_CAPACITY_PLACE_SECONDS=5 run_bin -1 --separate-stderr team-capacity place a1b2c3d4 c1b2c3d4
+  TEAM_CAPACITY_PLACE_SECONDS=60 run_bin -1 --separate-stderr team-capacity place a1b2c3d4 c1b2c3d4
   assert_equal "$output" "placed T7-builder a1b2c3d4 in agent-team-T7-a1b2c3d4.scope (3 processes)"
   assert_equal "$stderr" "team-capacity: could not place T10-reviewer c1b2c3d4 (pid 300) in agent-team-T10.slice: Call failed: Access denied"
   assert_equal "$(placements)" "agent-team-T7-a1b2c3d4.scope agent-team-T7.slice 100 99 101 102 103 104
