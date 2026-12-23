@@ -116,9 +116,12 @@ running: mkdir -p ~/.no-mistakes/bin && install -m 755 $CODE_CHECKOUT/bin/lib/op
 git checkout -q $(lock_of no-mistakes .fork.commit)
 make build
 install -m 755 <d>/bin/no-mistakes $HOME/.no-mistakes/bin/no-mistakes"
-  assert_equal "$(stage_lines tools | tail -n 3)" "running: add ~/.local/bin to PATH in ~/.zshrc
+  # The daemon's restart comes after the rc lines, which its login shell takes its PATH from.
+  assert_equal "$(stage_lines tools | tail -n 5)" "running: add ~/.local/bin to PATH in ~/.zshrc
 running: add ~/.no-mistakes/bin to PATH in ~/.zshrc
-running: add ~/.cargo/bin to PATH in ~/.zshrc"
+running: add ~/.cargo/bin to PATH in ~/.zshrc
+running: no-mistakes daemon restart
+restarted the gate's daemon, so it runs the installed no-mistakes and reads your login shell's PATH again"
   assert_equal "$(cat "$HOME/.zshrc")" "export PATH=\"\$HOME/.local/bin:\$PATH\" # team-bootstrap
 export PATH=\"\$HOME/.no-mistakes/bin:\$PATH\" # team-bootstrap
 export PATH=\"\$HOME/.cargo/bin:\$PATH\" # team-bootstrap"
