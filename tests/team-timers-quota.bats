@@ -476,11 +476,13 @@ usage_week() {
   local out
   out=$(parks)
 
+  # T4 is closed with its stop park standing.
+  task_event T4 closed
   usage_week 67
   run_bin -0 team-timers run
-  assert_equal "$(parks)" "$(printf '%s\n' "$out" && week_back T1 paused-1 && week_back T4 paused-1)"
+  assert_equal "$(parks)" "$(printf '%s\n' "$out" && week_back T1 paused-1)"
   assert_equal "$(stop_log)" "quota: seven_day/$week_resets: logged the limit on 2 tasks
-quota: seven_day/$week_resets: the week is back, resumed 2 tasks"
+quota: seven_day/$week_resets: the week is back, resumed 1 task"
 }
 
 # A stop park of <task> logged by an earlier run, its since <at>: stopped <task> <at>
@@ -539,6 +541,48 @@ stopped() {
   run_bin -0 team-timers run
   assert_equal "$(parks)" "$out"
   assert_equal "$(stop_log)" ""
+}
+
+# A jq that keeps the ledger lines the week's stop's read is given, in $BATS_TEST_TMPDIR/week-read,
+# and runs the real one.
+watch_week_read() {
+  local real_jq
+  real_jq=$(command -v jq)
+  stub_command jq
+  stub_script jq <<SH
+[[ \$* == *week_stop_events* ]] || exec "$real_jq" "\$@"
+if [[ -f \${!#} ]]; then
+  cat "\${!#}" >>"$BATS_TEST_TMPDIR/week-read"
+  exec "$real_jq" "\$@"
+fi
+tee -a "$BATS_TEST_TMPDIR/week-read" | "$real_jq" "\$@"
+SH
+}
+
+# The tasks of the ledger lines that read was given since the last call, none included.
+week_read_tasks() {
+  [[ -f $BATS_TEST_TMPDIR/week-read ]] || return 0
+  jq -r '.task // empty' "$BATS_TEST_TMPDIR/week-read" | sort -u
+  rm "$BATS_TEST_TMPDIR/week-read"
+}
+
+@test "the week's stop reads no ledger with no reading or no stop park, and only a stopped task's events once the week is back" {
+  week_ending '+3 days'
+  running_task T1 builder
+  running_task T4 reviewer
+  watch_week_read
+  run_bin -0 team-timers run
+  test ! -e "$BATS_TEST_TMPDIR/week-read"
+
+  reading 99
+  run_bin -0 team-timers run
+  assert_equal "$(week_read_tasks)" ''
+
+  stopped T1 "$(date -u -d '-1 hour' +%FT%TZ)"
+  usage_week 67
+  run_bin -0 team-timers run
+  assert_equal "$(week_read_tasks)" T1
+  assert_equal "$(parks | tail -n 1)" "$(week_back T1 paused-1)"
 }
 
 @test "a second run logs nothing, and nor does a week at 99% with no stop park standing" {

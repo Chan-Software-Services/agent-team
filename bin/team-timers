@@ -1507,17 +1507,37 @@ quota_usage_read() {
   esac
 }
 
+# The lines of the ledger $1 that week_stop_events needs for the week $2 (team-quota status --json's
+# week). While the week is out, every line, since any open task with unfinished work may get a park.
+# Else the lines naming a task that a stop park was ever logged for, found by the text its reason
+# starts with, so a run with none parses none of them. Fails when the ledger cannot be read.
+week_stop_lines() {
+  local found ids status=0
+  if jq -e '.used >= 100 and (.reset | not)' <<<"$2" >/dev/null; then
+    cat "$1"
+    return
+  fi
+  found=$(grep -aF -- "$(ledger_jq week_stop_start -nr)" "$1") || status=$?
+  ((status != 1)) || return 0
+  ((status == 0)) || return "$status"
+  ids=$(jq -Rrn '[inputs | fromjson? | .task | strings | select(test("^T[1-9][0-9]*$"))]
+    | unique | join("|")' <<<"$found") || return
+  [[ -n $ids ]] || return 0
+  grep -aE "\"task\" *: *\"($ids)\"" "$1" || (($? == 1))
+}
+
 # Bring the ledger in line with the week of the quota status just read (QUOTA_STATUS), with no
-# state of its own (week_stop_events, bin/lib/ledger.jq), and log what it appended. The first
-# append that fails ends it; WEEK_STOP_ERROR holds why that append, or the read of the ledger before
-# it, failed, and is empty when neither did.
+# state of its own (week_stop_events, bin/lib/ledger.jq), and log what it appended. With no reading
+# of the week, or no ledger, it does nothing. The first append that fails ends it; WEEK_STOP_ERROR
+# holds why that append, or the read of the ledger before it, failed, and is empty when neither did.
 week_stop() {
   local ledger=$TEAM_HOME/ledger.jsonl week lines kind event start logged=0 appended='' tasks done_line
   WEEK_STOP_ERROR=''
-  [[ -e $ledger ]] || ledger=/dev/null
   week=$(jq -c .week <<<"$QUOTA_STATUS")
-  if ! lines=$(ledger_jq 'ledger_events | week_stop_events($week) | "\(.event) \(tojson)"' -ncRr \
-    --argjson week "$week" "$ledger" 2>"$err"); then
+  [[ $week != null && -e $ledger ]] || return 0
+  if ! lines=$(week_stop_lines "$ledger" "$week" 2>"$err" |
+    ledger_jq 'ledger_events | week_stop_events($week) | "\(.event) \(tojson)"' -ncRr \
+      --argjson week "$week" 2>>"$err"); then
     WEEK_STOP_ERROR="cannot read the ledger for the week's stop: $(first_error)"
     return 0
   fi
