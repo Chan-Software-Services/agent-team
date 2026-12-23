@@ -14,7 +14,7 @@ use team_api::door::{
 };
 use team_api::wire::{
     API_VERSION, DoorJob, DoorJobKind, ErrorBody, ErrorClass, ErrorEnvelope, FrameFault,
-    InboxAnswer, LeaseStatus, StreamFrame, UnreadJob, exit_code, http_status, socket_path,
+    InboxAnswer, LeaseStatus, StreamFrame, UnreadJob, http_status, socket_path,
 };
 use team_model::chain::sha256_hex;
 use team_model::error::{Class, Error, FileAction, IdReason, LedgerReason, PlatformReason};
@@ -110,7 +110,7 @@ fn every_class_comes_back_from_its_envelope_with_its_reason_and_words() {
         assert_eq!(Class::from(read.error.class), *class);
         assert_eq!(read.error.reason, sent.reason.id());
         assert_eq!(read.error.message, sent.to_string());
-        assert_eq!(exit_code(&sent), class.exit_code());
+        assert_eq!(sent.exit_code(), class.exit_code());
     }
 }
 
@@ -139,7 +139,7 @@ fn an_envelope_with_added_keys_still_reads() {
 fn exit_code_follows_the_class() {
     let codes: Vec<u8> = Class::ALL
         .iter()
-        .map(|class| exit_code(&one_of(*class)))
+        .map(|class| one_of(*class).exit_code())
         .collect();
     assert_eq!(codes, [1, 75, 75, 70]);
 }

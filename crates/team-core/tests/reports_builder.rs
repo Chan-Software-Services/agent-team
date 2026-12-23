@@ -167,6 +167,26 @@ impl World {
         self.root.join("team")
     }
 
+    fn launched(&self, session: &str, brief: &str, template: &str) {
+        self.append(&[
+            json!({"task": "T7", "event": "launch", "role": "builder", "session": session,
+            "worktree": self.worktree(), "toolkits": [], "project": "proj", "branch": "feat/T7-x",
+            "machine": "m", "brief": brief, "template": template}),
+        ]);
+    }
+
+    fn resume_record(&self, brief: &str, resumed: &str) {
+        let tasks = self.home().join("tasks/T7");
+        fs::create_dir_all(&tasks).unwrap();
+        let record = json!({"template": "resume", "project": "proj", "values": {"brief": resumed}});
+        fs::write(tasks.join(format!("{brief}.json")), record.to_string()).unwrap();
+    }
+
+    fn ticket_done(&self) -> Result<Vec<Value>, Unlogged> {
+        let fields = json!({"ticket": "01", "commits": ["abc1234"]});
+        self.rust(&builder(), &body("ticket-done", &fields), &Value::Null)
+    }
+
     fn append(&self, events: &[Value]) {
         let mut ledger = fs::read_to_string(self.home().join("ledger.jsonl")).unwrap_or_default();
         for event in events {
@@ -408,6 +428,54 @@ fn a_ticket_done_logs_its_commits_and_line_then_the_builders_done() {
         keys(&events[0]),
         ["task", "event", "ticket", "commits", "note"]
     );
+}
+
+const WHOLE_TASK: &str = "you were launched on the whole task, so nobody else builds its other \
+    tickets and no ticket-done is taken from you: go on with the next ticket, and once all are \
+    built, deliver and report as your brief's delivery section says";
+
+#[test]
+fn a_whole_task_builders_ticket_done_is_refused() {
+    let world = World::new();
+    world.launched("b0000001", "brief", "builder-fix");
+    assert_eq!(only_refusal(world.ticket_done()), WHOLE_TASK);
+}
+
+#[test]
+fn a_resumed_whole_task_builders_ticket_done_is_refused_too() {
+    for template in ["resume", "resume-crash"] {
+        let world = World::new();
+        world.launched("b0000009", "brief", "builder-fix");
+        world.launched("b0000001", "brief-resume-builder", template);
+        world.resume_record("brief-resume-builder", "~/records/tasks/T7/brief.md");
+        assert_eq!(only_refusal(world.ticket_done()), WHOLE_TASK, "{template}");
+    }
+}
+
+#[test]
+fn a_ticket_builders_ticket_done_is_taken_fresh_or_resumed() {
+    for brief in ["brief-build-01", "brief-build-02-2"] {
+        let world = World::new();
+        world.launched("b0000001", brief, "builder-ticket");
+        assert_eq!(world.ticket_done().unwrap().len(), 2, "{brief}");
+    }
+    let world = World::new();
+    world.launched("b0000008", "brief", "builder-fix");
+    world.launched("b0000009", "brief-build-01", "builder-ticket");
+    world.launched("b0000001", "brief-resume-build-01", "resume");
+    world.resume_record(
+        "brief-resume-build-01",
+        "/records/tasks/T7/brief-build-01.md",
+    );
+    assert_eq!(world.ticket_done().unwrap().len(), 2);
+}
+
+#[test]
+fn a_ticket_done_is_taken_where_nothing_says_the_launch_is_on_the_whole_task() {
+    let world = World::new();
+    assert_eq!(world.ticket_done().unwrap().len(), 2, "no template");
+    world.launched("b0000001", "brief-resume-builder", "resume");
+    assert_eq!(world.ticket_done().unwrap().len(), 2, "no record");
 }
 
 #[test]

@@ -241,10 +241,9 @@ impl Teamd {
         *self.baseline.lock().unwrap_or_else(PoisonError::into_inner) = text.len();
     }
 
-    fn refuse_appends(&self) {
-        let ledger = self.home.join("ledger.jsonl");
-        fs::set_permissions(&ledger, fs::Permissions::from_mode(0o444))
-            .expect("the ledger is read-only");
+    fn refuse_next_append(&self) {
+        self.platform
+            .fail_next_append(&self.home.join("ledger.jsonl"));
     }
 
     fn appended(&self) -> Vec<Value> {
@@ -630,7 +629,7 @@ fn a_take_with_accept_ledger_whose_line_is_not_appended_is_taken_with_a_warning_
         let teamd = Teamd::start();
         teamd.origin(&anchored(lease, LEDGER_THREE));
         teamd.ledger_on_disk(LEDGER_ONE);
-        teamd.refuse_appends();
+        teamd.refuse_next_append();
         let answer = teamd.client().lease_take(&request).expect("taken");
         assert_eq!(answer.outcome, LeaseOutcome::Written);
         assert_eq!(answer.warnings.len(), 1, "{:?}", answer.warnings);
@@ -642,7 +641,7 @@ fn a_take_with_accept_ledger_whose_line_is_not_appended_is_taken_with_a_warning_
             "{warning}"
         );
         assert!(
-            warning.ends_with("Permission denied (os error 13); its log holds the line"),
+            warning.ends_with("the fake platform fails this append; its log holds the line"),
             "{warning}"
         );
         let log = teamd.log.text();

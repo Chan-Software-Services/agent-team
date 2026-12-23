@@ -1,3 +1,4 @@
+use std::fmt::Display;
 use std::sync::Arc;
 
 use serde_json::{Map, Value, json};
@@ -137,8 +138,13 @@ impl Files {
                 "zone.json does not exist yet, so Daniel's zone is not set: run team zone set <zone> first",
             ));
         };
-        let current =
-            Daniel::choose(Some(text), None).map_err(|problem| refused(&problem.to_string()))?;
+        let current = Daniel::choose(Some(text), None).map_err(|problem| {
+            if problem.field == "zone" {
+                refused(&format!("{problem}: run team zone set <zone> first"))
+            } else {
+                fix_by_hand(&problem)
+            }
+        })?;
         let before = current
             .machines
             .iter()
@@ -168,11 +174,7 @@ impl Files {
         let before = match Daniel::choose(self.zone.as_deref(), self.digest.as_deref()) {
             Ok(daniel) => Ok(daniel.shown),
             Err(problem) if problem.field == "zone" => Err(problem),
-            Err(problem) => {
-                return Err(refused(&format!(
-                    "{problem}: fix it by hand in the records, then run team zone set"
-                )));
-            }
+            Err(problem) => return Err(fix_by_hand(&problem)),
         };
         let after = Shown::named(zone).map_err(|why| refused(&why))?;
         let mut file = match &self.zone {
@@ -186,11 +188,7 @@ impl Files {
         file.shift_insert(0, "zone".to_owned(), Value::String(zone.to_owned()));
         let file = Value::Object(file);
         if before.is_err() {
-            Config::parse(&file.to_string()).map_err(|problem| {
-                refused(&format!(
-                    "{problem}: fix it by hand in the records, then run team zone set"
-                ))
-            })?;
+            Config::parse(&file.to_string()).map_err(|problem| fix_by_hand(&problem))?;
         }
         let mut writes = vec![(FILE, bytes(&file))];
         let mut paths = vec![FILE.to_owned()];
@@ -222,6 +220,12 @@ impl Files {
             },
         })
     }
+}
+
+fn fix_by_hand(problem: &impl Display) -> Error {
+    refused(&format!(
+        "{problem}: fix it by hand in the records, then run team zone set"
+    ))
 }
 
 fn object(text: &str) -> Result<Map<String, Value>, Error> {
