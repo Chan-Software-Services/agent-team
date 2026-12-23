@@ -5,10 +5,11 @@
 # setup:
 # home-pc holds the lease on a bare origin, the stub claude lists the coordinator and the assistant,
 # the service managers are fakes, and the alerts teamd posts go through the test's door to the stub
-# Discord. A reading is this machine's quota state file, as team-quota line writes it; its resets
-# are in 2036, so it never rots, and a reset window is one whose resets_at has passed. Before the
-# status, the step runs team-quota usage --if-due, which every test but those of a fake team-quota
-# finds not due:
+# Discord. Then the step logs the week's stop, a paused of cause limit on each open task with
+# unfinished work while the week's usage is out, and its end. A reading is this machine's quota
+# state file, as team-quota line writes it; its resets are in 2036, so it never rots, and a reset
+# window is one whose resets_at has passed. Before the status, the step runs team-quota usage
+# --if-due, which every test but those of a fake team-quota finds not due:
 # setup writes a usage attempt record of just now (usage_read_now), so no test starts the
 # sandbox's stub claude as a headless Claude Code.
 
@@ -388,4 +389,269 @@ EOF
   assert_equal "$(quota_texts)" "Claude usage: Fable's week is at 96%, past 90%; it resets $(local_clock "$WEEK_RESETS")."
   assert_equal "$(quota_keys)" "[\"model:Fable/90/$WEEK_RESETS\"]"
   grep -xF "quota: model windows read: Fable 96% (resets $(local_clock "$WEEK_RESETS"))" <(quota_log)
+}
+
+# Append a ledger line of <task>, standing in for its writer: task_event <task> <kind> [<jq object
+# of more fields>]
+task_event() {
+  jq -cn --arg t "$1" --arg e "$2" "{ts: (now | todate), task: \$t, event: \$e} + (${3:-{\}})" \
+    >>"$TEAM_HOME/ledger.jsonl"
+}
+
+# A launch of <role> on <task> that no event has ended: launched <task> <role> [<session>]
+launched() {
+  task_event "$1" launch "{role: \"$2\", session: \"${3:-$1-$2}\", worktree: \"/w/$1\", toolkits: []}"
+}
+
+# An open task, and with <role>, a launch of it: running_task <task> [<role>]
+running_task() {
+  task_event "$1" opened "{project: \"proj\", path: \"bug\", type: \"fix\", title: \"X\", branch: \"fix/$1-x\",
+    base: \"dev\", base_sha: \"0000000000000000000000000000000000000000\", worktree: \"/w/$1\"}"
+  [[ -z ${2:-} ]] || launched "$1" "$2"
+}
+
+# The ledger's paused and resumed lines, one per line, without ts, v and prev.
+parks() {
+  jq -c 'select(.event == "paused" or .event == "resumed") | del(.ts, .v, .prev)' "$TEAM_HOME/ledger.jsonl"
+}
+
+# The park the heartbeat logs for <task>, the week having run out at <at>: week_park <task> <at>
+week_park() {
+  jq -cn --arg task "$1" --arg at "$2" \
+    --arg reason "the week's usage ran out at $2; it resets $(local_clock "${week_resets:-$WEEK_RESETS}")" \
+    '{task: $task, event: "paused", cause: "limit", since: $at, reason: $reason}'
+}
+
+@test "the week out logs one paused of cause limit for each open task with unfinished work, and no other" {
+  running_task T1 builder
+  running_task T2
+  running_task T3 builder
+  task_event T3 closed
+  # One waiting on Daniel with a session still running is out of usage too.
+  running_task T10 planner
+  task_event T10 waiting '{cause: "daniel", on: "Daniel", reason: "a question"}'
+  running_task T4 reviewer
+  reading 100
+  local at
+  at=$(jq -r .at "$state/quota.json")
+
+  run_bin -0 team-timers run
+  assert_equal "$(parks)" "$(week_park T1 "$at" && week_park T4 "$at" && week_park T10 "$at")"
+  assert_equal "$(quota_log | grep -e 'logged the limit' -e 'the week is back')" \
+    "quota: seven_day/$WEEK_RESETS: logged the limit on 3 tasks"
+}
+
+# The line that ends <task>'s park of <id>: week_back <task> <id>
+week_back() {
+  jq -cn --arg task "$1" --arg id "$2" '{task: $task, event: "resumed", id: $id}'
+}
+
+# The log lines of the week's stop and its end, none included.
+stop_log() {
+  quota_log | grep -e 'logged the limit' -e 'the week is back' || true
+}
+
+# Sets the week's reset to <when> from now, as date -d reads it: week_ending <when>. A park of today
+# was logged within the window of a week ending '+3 days'.
+week_ending() {
+  week_resets=$(date -u -d "$1" +%FT%TZ)
+}
+
+# The usage read's record, holding a reading of the week at <used>, taken <minutes> ago (none:
+# now): usage_week <used> [<minutes>]
+usage_week() {
+  jq -cn --arg now "$(date -u +%FT%TZ)" --arg at "$(date -u -d "-${2:-0} minutes" +%FT%TZ)" \
+    --argjson week "$1" --arg resets "${week_resets:-$WEEK_RESETS}" \
+    '{at: $now, ok: true, why: null, reading: {at: $at, machine: "home-pc", source: "usage",
+      windows: {seven_day: {used: $week, resets_at: $resets}}, models: []}}' >"$state/quota-usage.json"
+}
+
+@test "a usage reading under 100% before the reset ends each stop park" {
+  week_ending '+3 days'
+  running_task T1 builder
+  running_task T4 reviewer
+  reading 100
+  run_bin -0 team-timers run
+  local out
+  out=$(parks)
+
+  usage_week 67
+  run_bin -0 team-timers run
+  assert_equal "$(parks)" "$(printf '%s\n' "$out" && week_back T1 paused-1 && week_back T4 paused-1)"
+  assert_equal "$(stop_log)" "quota: seven_day/$week_resets: logged the limit on 2 tasks
+quota: seven_day/$week_resets: the week is back, resumed 2 tasks"
+}
+
+# A stop park of <task> logged by an earlier run, its since <at>: stopped <task> <at>
+stopped() {
+  task_event "$1" paused "$(week_park "$1" "$2" | jq -c '{cause, since, reason}')"
+}
+
+@test "a week that has reset ends the stop parks, on the first run after it" {
+  week_ending '-1 minute'
+  running_task T1 builder
+  stopped T1 "$(date -u -d '-1 hour' +%FT%TZ)"
+  reading 100
+
+  run_bin -0 team-timers run
+  assert_equal "$(parks | tail -n 1)" "$(week_back T1 paused-1)"
+  assert_equal "$(stop_log)" "quota: seven_day/$week_resets: the week is back, resumed 1 task"
+}
+
+@test "a status line's reading of a later window ends the stop parks" {
+  week_ending '+6 days'
+  running_task T1 builder
+  stopped T1 "$(date -u -d '-2 days' +%FT%TZ)"
+  reading 3
+
+  run_bin -0 team-timers run
+  assert_equal "$(parks | tail -n 1)" "$(week_back T1 paused-1)"
+}
+
+@test "a status line under 100% in the park's own window ends and logs nothing" {
+  week_ending '+3 days'
+  running_task T1 builder
+  reading 100
+  usage_week 100
+  run_bin -0 team-timers run
+  local out
+  out=$(parks)
+
+  # Older usage than the account's own reading, which is under 60 minutes old.
+  reading 98
+  run_bin -0 team-timers run
+  assert_equal "$(parks)" "$out"
+
+  # And with no usage reading under 60 minutes old, so the status line's stands in.
+  usage_week 100 120
+  run_bin -0 team-timers run
+  assert_equal "$(parks)" "$out"
+  assert_equal "$(stop_log)" "quota: seven_day/$week_resets: logged the limit on 1 task"
+}
+
+@test "with no reading of the week, a standing stop park stays and nothing is logged" {
+  running_task T1 builder
+  stopped T1 "$(date -u -d '-1 hour' +%FT%TZ)"
+  local out
+  out=$(parks)
+
+  run_bin -0 team-timers run
+  assert_equal "$(parks)" "$out"
+  assert_equal "$(stop_log)" ""
+}
+
+@test "a second run logs nothing, and nor does a week at 99% with no stop park standing" {
+  running_task T1 builder
+  reading 99
+  run_bin -0 team-timers run
+  assert_equal "$(parks)" ""
+  assert_equal "$(stop_log)" ""
+
+  reading 100
+  run_bin -0 team-timers run
+  local out
+  out=$(parks)
+  run_bin -0 team-timers run
+  assert_equal "$(parks)" "$out"
+  assert_equal "$(stop_log)" "quota: seven_day/$WEEK_RESETS: logged the limit on 1 task"
+}
+
+@test "a week out again after an early lift is logged again, and so is a task a launch resumed" {
+  week_ending '+3 days'
+  running_task T1 builder
+  running_task T4 reviewer
+  usage_week 100
+  run_bin -0 team-timers run
+  usage_week 67
+  run_bin -0 team-timers run
+  usage_week 100
+  run_bin -0 team-timers run
+  assert_equal "$(parks | jq -r '"\(.task) \(.event)"')" "T1 paused
+T4 paused
+T1 resumed
+T4 resumed
+T1 paused
+T4 paused"
+
+  # The launch ends T1's stop park, and the week is still out.
+  launched T1 builder T1-builder-2
+  run_bin -0 team-timers run
+  assert_equal "$(parks | jq -r '"\(.task) \(.event)"' | tail -n +7)" "T1 paused"
+  check_passes_unchained
+}
+
+@test "a usage limit logged by hand is never resumed by the step" {
+  week_ending '+3 days'
+  running_task T1 builder
+  task_event T1 paused '{cause: "limit", reason: "the usage limit"}'
+  usage_week 100
+  run_bin -0 team-timers run
+  usage_week 67
+  run_bin -0 team-timers run
+  # The one it ends is its own, the second park of the task.
+  assert_equal "$(parks | jq -c 'select(.event == "resumed")')" "$(week_back T1 paused-2)"
+}
+
+# A teamd that refuses to append a line of <task> and passes every other call to the test's:
+# refusing_teamd <task>, then run with TEAM_TEAMD=$REFUSING_TEAMD.
+refusing_teamd() {
+  stub_command teamd-refusing
+  REFUSING_TEAMD=$BATS_TEST_TMPDIR/stubs/teamd-refusing
+  {
+    printf 'refused=%q\nreal=%q\n' "\"task\":\"$1\"" "$REPO_ROOT/tests/helpers/teamd-for-tests"
+    cat <<'SH'
+[[ "$1 $2" == 'ledger append' ]] || exec "$real" "$@"
+input=$(cat)
+if [[ $input == *"$refused"* ]]; then echo "teamd: refused for the test" >&2; exit 1; fi
+"$real" "$@" <<<"$input"
+SH
+  } >"$STUB_FIXTURES/teamd-refusing.sh"
+}
+
+@test "an append that fails fails the step with its reason, and the next run logs the rest and no task twice" {
+  running_task T1 builder
+  running_task T4 reviewer
+  running_task T10 planner
+  reading 100
+  local at
+  at=$(jq -r .at "$state/quota.json")
+  refusing_teamd T4
+
+  TEAM_TEAMD=$REFUSING_TEAMD run_bin -1 team-timers run
+  assert_equal "$(parks)" "$(week_park T1 "$at")"
+  grep -E "quota: failed: cannot log the week's stop: .*teamd: refused for the test$" "$log"
+  assert_equal "$(stop_log)" "quota: seven_day/$WEEK_RESETS: logged the limit on 1 task"
+
+  run_bin -0 team-timers run
+  assert_equal "$(parks)" "$(week_park T1 "$at" && week_park T4 "$at" && week_park T10 "$at")"
+}
+
+@test "notices that cannot be judged do not stop the week's stop, and the step's failure names both reasons when both fail" {
+  running_task T1 builder
+  reading 100
+  local at
+  at=$(jq -r .at "$state/quota.json")
+  # teamd reads the session list to name who judges, so with none readable it judges nothing.
+  echo 1 >"$STUB_FIXTURES/claude.status"
+
+  run_bin -1 team-timers run
+  assert_equal "$(parks)" "$(week_park T1 "$at")"
+  grep -E "quota: failed: cannot judge the quota notices: claude agents --json failed: [^;]*$" "$log"
+
+  running_task T4 reviewer
+  refusing_teamd T4
+  TEAM_TEAMD=$REFUSING_TEAMD run_bin -1 team-timers run
+  grep -E "quota: failed: cannot judge the quota notices: claude agents --json failed: [^;]*; cannot log the week's stop: .*refused for the test$" "$log"
+  check_passes_unchained
+}
+
+@test "team-time gives the stop's hours to the usage limit" {
+  running_task T1 builder
+  reading 100
+  run_bin -0 team-timers run
+  local since
+  since=$(jq -r 'select(.event == "paused") | .since' "$TEAM_HOME/ledger.jsonl")
+
+  run_bin -0 team-time --json --until "$(date -u -d "$since 2 hours" +%FT%TZ)"
+  assert_equal "$(jq -c '.tasks[0].hours["wait:limit"]' <<<"$output")" 2
 }

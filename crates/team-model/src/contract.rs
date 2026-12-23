@@ -1250,12 +1250,12 @@ const KINDS: &[KindSpec] = &[
     },
     KindSpec {
         name: "paused",
-        writer: Writers::List(&["team-log", "team-worker", "teamd"]),
+        writer: Writers::List(&["team-log", "team-worker", "team-timers", "teamd"]),
         inbox: false,
         push: false,
         retired: None,
         about: Some(
-            "a worker's or the task's work paused; cause: why, a cause bin/lib/lifecycle.json gives paused, which team-log requires of every new line it logs; role and session: the paused worker's, when the line names one; brief: on team-worker's own room refusal (cause room, its role the launch's), the brief the refused launch named; since: when the park began, when it is logged after the fact",
+            "a worker's or the task's work paused; team-timers logs one with cause limit and no role, its since the reading's time, on each open task with unfinished work when the account's week of usage runs out; cause: why, a cause bin/lib/lifecycle.json gives paused, which team-log requires of every new line it logs; role and session: the paused worker's, when the line names one; brief: on team-worker's own room refusal (cause room, its role the launch's), the brief the refused launch named; since: when the park began, when it is logged after the fact",
         ),
         required: &[("reason", FieldType::String)],
         optional: &[
@@ -1379,12 +1379,12 @@ const KINDS: &[KindSpec] = &[
     },
     KindSpec {
         name: "resumed",
-        writer: Writers::List(&["team-log", "teamd"]),
+        writer: Writers::List(&["team-log", "team-timers", "teamd"]),
         inbox: true,
         push: false,
         retired: None,
         about: Some(
-            "ends standing parks, by bin/lib/lifecycle.json's causes: id, the park it ends (team-state's parks name each), Daniel's hold only with message, a door's reference to Daniel's message lifting it, which teamd appends for team word log once its verifier read it back, and an ask's wait never; all true, every park whose cause takes all; brief alone, the file name without .md of the brief the holder was sent, on a merge-base round, which holds team-sweep's merge-due, ends none; an old line with none of the three ended every park",
+            "ends standing parks, by bin/lib/lifecycle.json's causes: id, the park it ends (team-state's parks name each), Daniel's hold only with message, a door's reference to Daniel's message lifting it, which teamd appends for team word log once its verifier read it back, and an ask's wait never; all true, every park whose cause takes all; brief alone, the file name without .md of the brief the holder was sent, on a merge-base round, which holds team-sweep's merge-due, ends none; an old line with none of the three ended every park; team-timers appends one with id for each park it logged for the week's usage running out, once the week is back",
         ),
         required: &[],
         optional: &[
