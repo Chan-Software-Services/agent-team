@@ -287,8 +287,13 @@ fn npm_layout(tree: &Tree, bundled: bool) -> PathBuf {
     fs::set_permissions(&shim, fs::Permissions::from_mode(0o755)).expect("mode");
     let found = tree.dir.path().join("npm/bin");
     fs::create_dir_all(&found).expect("bin");
+    let alias = tree.dir.path().join("alias");
+    if !alias.exists() {
+        std::os::unix::fs::symlink(tree.dir.path().join("npm"), &alias).expect("alias");
+    }
     if !found.join("codegraph").exists() {
-        std::os::unix::fs::symlink(&shim, found.join("codegraph")).expect("link");
+        let through_alias = alias.join("lib/node_modules/@colbymchenry/codegraph/npm-shim.js");
+        std::os::unix::fs::symlink(through_alias, found.join("codegraph")).expect("link");
     }
     let launcher = package.join(format!(
         "node_modules/@colbymchenry/codegraph-{os}-{arch}/bin/codegraph"
@@ -306,10 +311,8 @@ fn the_npm_packages_bundled_launcher_is_the_program_when_present_else_the_found_
     let tree = Tree::indexed();
     let launcher = PathBuf::from(LAUNCHER);
     let bundle = npm_layout(&tree, false);
-    let alias = tree.dir.path().join("alias");
-    std::os::unix::fs::symlink(tree.dir.path().join("npm"), &alias).expect("alias");
-    let path = alias.join("bin").into_os_string();
-    let found = alias.join("bin/codegraph");
+    let path = tree.dir.path().join("alias/bin").into_os_string();
+    let found = tree.dir.path().join("alias/bin/codegraph");
     let output = render("builder", &tree.root(), &launcher, &tree.home(), &path);
     assert_eq!(
         printed(&output, "an npm shim with no bundle")["mcpServers"]["codegraph"],
@@ -325,5 +328,32 @@ fn the_npm_packages_bundled_launcher_is_the_program_when_present_else_the_found_
             &fs::canonicalize(&bundle).expect("real bundle"),
             &tree.root()
         )
+    );
+}
+
+#[test]
+fn a_bundled_launcher_that_cannot_be_read_gives_the_found_program() {
+    let tree = Tree::indexed();
+    let launcher = PathBuf::from(LAUNCHER);
+    let bundle = npm_layout(&tree, true);
+    let scope = bundle
+        .ancestors()
+        .find(|path| path.ends_with("node_modules/@colbymchenry"))
+        .expect("the bundle's scope");
+    let path = tree.dir.path().join("npm/bin");
+
+    fs::set_permissions(scope, fs::Permissions::from_mode(0o000)).expect("mode");
+    let output = render(
+        "builder",
+        &tree.root(),
+        &launcher,
+        &tree.home(),
+        &path.clone().into_os_string(),
+    );
+    fs::set_permissions(scope, fs::Permissions::from_mode(0o755)).expect("mode back");
+
+    assert_eq!(
+        printed(&output, "an unreadable bundle")["mcpServers"]["codegraph"],
+        codegraph_server(&path.join("codegraph"), &tree.root())
     );
 }

@@ -784,7 +784,10 @@ describe("agent-chrome", () => {
     }
   });
 
-  const env = () => ({ ...process.env, HOME: home, TEAM_CHROME: chrome });
+  // On Linux a display named, as a desktop's shell has: CI's runner has none, and the Chrome is headless.
+  // On macOS neither is set, so these tests fail there if the refusal stops being Linux-only.
+  const display = process.platform === "linux" ? ":0" : "";
+  const env = (extra) => ({ ...process.env, HOME: home, TEAM_CHROME: chrome, DISPLAY: display, WAYLAND_DISPLAY: "", ...extra });
 
   test("starts Chrome with its own profile and debugging port, at the given page, then sees it running", async () => {
     const site = await serveFixture({ "/": fixture });
@@ -813,6 +816,22 @@ describe("agent-chrome", () => {
     assert.equal(missing.stderr, "agent-chrome: TEAM_CHROME is /nonexistent/chrome, which is not an executable\n");
     const help = await script("agent-chrome", ["--help"]);
     assert.match(help.stdout, /^Start the Agent Chrome: a headed Google Chrome/);
+  });
+
+  test("on Linux with no display, refuses before it starts Chrome; a Wayland display alone will do", { skip: process.platform !== "linux" && "only Linux says by the display variables whether there is a screen" }, async () => {
+    const bare = tempDir("bare-home");
+    const started = join(bare, "started");
+    const marker = join(tempDir("bin"), "chrome");
+    writeFileSync(marker, `#!/bin/sh\ntouch "${started}"\n`);
+    chmodSync(marker, 0o755);
+    const refused = await script("agent-chrome", ["--port", String(await freePort())], { env: env({ HOME: bare, TEAM_CHROME: marker, DISPLAY: "" }) });
+    assert.equal(refused.status, 1);
+    assert.equal(refused.stderr, 'agent-chrome: no screen here (neither DISPLAY nor WAYLAND_DISPLAY is set), so the Agent Chrome cannot open; on a headless host UI walks wait (sops/machine-setup.md, "A headless host")\n');
+    assert.equal(refused.stdout, "");
+    assert.ok(!existsSync(started) && !existsSync(join(bare, ".local")), "no Chrome was started and no profile made");
+    // It goes on past the screen to the Chrome it was told to start.
+    const wayland = await script("agent-chrome", ["--port", String(await freePort())], { env: env({ TEAM_CHROME: "/nonexistent/chrome", DISPLAY: "", WAYLAND_DISPLAY: "wayland-0" }) });
+    assert.equal(wayland.stderr, "agent-chrome: TEAM_CHROME is /nonexistent/chrome, which is not an executable\n");
   });
 });
 

@@ -15,7 +15,7 @@ test = { file = "crates/team-model/tests/rules.rs", name = "an_id_that_is_not_it
 id = "registry.unique-id"
 sentence = "No two rules of the registry share an id."
 decisions = ["T677 c"]
-home = { file = "crates/team-model/src/rules.rs", symbol = "all" }
+home = { file = "crates/team-model/src/rules.rs", symbol = "parse_area" }
 test = { file = "crates/team-model/tests/rules.rs", name = "a_duplicate_id_is_refused" }
 
 [[rule]]

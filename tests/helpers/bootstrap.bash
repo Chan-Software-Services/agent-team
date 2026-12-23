@@ -267,7 +267,7 @@ stage_lines() {
 
 # The Arch packages of the lock, in its order.
 # shellcheck disable=SC2034 # read by the tests
-ARCH_PACKAGES="git jq tmux github-cli rsync docker docker-compose python bash go make unzip"
+ARCH_PACKAGES="git jq tmux github-cli rsync docker docker-compose python bash go gcc make unzip"
 
 # run_in_terminal [-<status>] -- <command...>: bats' run in a pseudo-terminal, as Daniel's own.
 run_in_terminal() {

@@ -29,16 +29,18 @@
 # machine's heavy-run lock (team-heavy run, whose cost sample is heavy:tests-run), so a suite waits
 # for another suite or a gate's end-to-end run instead of overlapping it; under a heavy run already
 # (TEAM_HEAVY_HELD set, as a local check team-checks runs), it runs at once. Shellcheck alone takes
-# it only for more than 2 scripts: each run fans out the team's count of checks, so the fan-outs of
-# several workers' runs together would pass the team's share of cores, where no systemd slice holds
-# them (macOS), and one or two scripts are never more than two checks, which the lock's wait, up to
-# hours behind a suite, would cost more than.
+# it only for more than 2 scripts, and leaves its cost sample as heavy:tests-run-shellcheck, apart
+# from a suite's: each run fans out the team's count of checks, so the fan-outs of several workers'
+# runs together would pass the team's share of cores, where no systemd slice holds them (macOS),
+# and one or two scripts are never more than two checks, which the lock's wait, up to hours behind
+# a suite, would cost more than. A wait for the lock that runs out exits 75 (team-heavy's header).
 #
 # Usage: tests/run [shellcheck [--changed [<base>] [--list]]|bats [--shard <k>/<n>
 #          [--list]|--changed [<base>] [--list]|--clock-ahead <days> --touched <base>
 #          [--shard <k>/<n>] [--list]]|toolkits|rust [--changed [<base>] [--list]]]
 #        (default: all four)
-# With --changed, shellcheck checks only the shell scripts a change touches, in seconds, as a
+# With --changed, shellcheck checks only the shell scripts a change touches, the check itself
+# taking seconds (for more than 2 scripts, after any wait for the heavy-run lock, above), as a
 # builder does on its machine while CI checks every script: each shell script among the paths
 # changed since <base> and in the working tree (the paths bats --changed starts from, below), and
 # each shell script that sources a changed path, by its file name, where a line runs source or .
@@ -137,30 +139,42 @@
 # took about 30 seconds on home-pc when measured on 2026-12-02 (six crates then), far under the bar;
 # once it passes 5 minutes or 4 GiB of peak memory on home-pc, the task that sees it puts it under
 # team-heavy. With --changed, it runs only when a Rust path changed since <base> (the paths bats
-# --changed starts from): Cargo.toml, Cargo.lock, clippy.toml, deny.toml, rust-toolchain.toml,
-# .config/nextest.toml, comment-check.toml, comment-check-baseline.json, tests/run,
-# tests/crate-rules, tests/rust-tree-rules, its list tests/rust-tree-exceptions, tests/rust-reads,
-# .github/workflows/ci.yml, .github/workflows/rust-macos.yml, bin/lib/ledger-contract.json,
-# bin/lib/lifecycle.json, CONTEXT.md, templates/proof.md (which team-model's proof test reads),
-# docs/rust-core.md and anything under docs/adr/ (which team-model's doc and rules tests read),
-# anything under roles/ (whose prompts team-model's role test lists), bin/lib/upcast.jq and
-# bin/lib/repo-moves.json (which crates generate or embed, so a hand edit runs the drift tests),
-# bin/lib/fence_rules.py (whose classes a test of team-guard holds to its own) and
-# bin/lib/command_text.py (which it imports), bin/lib/tools.lock (which pins comment-check),
-# bin/lib/time.jq (which team-model's lifecycle test reads), bin/lib/ledger.jq and
-# bin/lib/stall-limits.json (which a jq -L bin/lib of team-core's tests includes), bin/lib/team.sh
-# and the four libraries it always sources, platform.sh, github-login.sh, temp-files.sh and teamd.sh
-# (which bin/team-tickets, run by team-core's report tests, sources), bin/team-tickets (which those
-# tests run), bin/team-timers (which teamd runs), bin/team-level, bin/lib/content-scan,
-# bin/lib/discord-channels, bin/lib/inbox-rules, bin/lib/post-checks and bin/lib/worker-login (which
-# teamd and door-discord run or read at run time from their code checkout; bin/team is not listed,
-# since only a bare "bin/team" literal reads it), tests/fixtures/ledger-2026-10-23.jsonl, anything
-# under tests/fixtures/ledger-shapes/ or tests/fixtures/reports/builder/ (which crates' tests read),
-# servers/ (which fetch-sites and team-cli mount), or anything under crates/,
-# tests/fixtures/comment-check/ (which comment-check's tests read), tests/fixtures/fold/ (whose
-# ledger crates' tests embed), tests/fixtures/rust-deny/, toolkits/rust/ or
-# tests/toolkits/fixtures/rust-crate/, printing them first, and otherwise prints "rust: no Rust path
-# changed, nothing to check" and passes; --list prints those paths, one per line, and runs nothing.
+# --changed starts from), printing those paths first, and otherwise prints "rust: no Rust path
+# changed, nothing to check" and passes; --list prints them, one per line, and runs nothing. The
+# Rust paths, each group with why it is one:
+# - Cargo.toml, Cargo.lock, clippy.toml, deny.toml, rust-toolchain.toml, .config/nextest.toml,
+#   comment-check.toml, comment-check-baseline.json and bin/lib/tools.lock (which pins
+#   comment-check): the settings of the check's tools;
+# - tests/run, tests/crate-rules, tests/rust-tree-rules, its list tests/rust-tree-exceptions and
+#   tests/rust-reads, the check's own code; .github/workflows/ci.yml and
+#   .github/workflows/rust-macos.yml, which run it; and tests/fixtures/rust-deny/, which its policy
+#   step refuses;
+# - anything under crates/, the workspace itself;
+# - bin/lib/ledger-contract.json, bin/lib/lifecycle.json, bin/lib/upcast.jq and
+#   bin/lib/repo-moves.json, which crates generate or embed, so a hand edit runs the drift tests;
+# - CONTEXT.md, docs/rust-core.md and anything under docs/adr/, which team-model's doc and rules
+#   tests read, and templates/proof.md, which team-model's proof test reads;
+# - anything under roles/, whose prompts team-model's role test lists;
+# - bin/lib/fence_rules.py, whose classes a test of team-guard holds to its own, and
+#   bin/lib/command_text.py, which it imports;
+# - bin/lib/time.jq, which team-model's lifecycle test reads, and bin/lib/ledger.jq and
+#   bin/lib/stall-limits.json, which a jq -L bin/lib of team-core's tests includes;
+# - bin/team-tickets, which team-core's report tests run, and what it sources: bin/lib/chrome.sh,
+#   bin/lib/team.sh and the four libraries team.sh always sources, platform.sh, github-login.sh,
+#   temp-files.sh and teamd.sh;
+# - bin/lib/content-scan.sh, bin/lib/content-patterns.json and bin/lib/guard.sh, which
+#   bin/lib/content-scan, run by teamd's day-roll tests, sources and reads;
+# - bin/team-timers, bin/team-level, bin/lib/content-scan, bin/lib/discord-channels,
+#   bin/lib/inbox-rules, bin/lib/post-checks, bin/lib/worker-login, bin/lib/review-app and
+#   bin/lib/review-app-repos, which the crates run or read at run time from their code checkout
+#   (bin/team is not listed, since only a bare "bin/team" literal reads it);
+# - tests/fixtures/ledger-2026-10-23.jsonl, tests/fixtures/ledger-shapes/,
+#   tests/fixtures/reports/builder/, tests/fixtures/comment-check/ and tests/fixtures/fold/, which
+#   crates' tests read or embed;
+# - servers/, which fetch-sites and team-cli mount;
+# - toolkits/rust/ and tests/toolkits/fixtures/rust-crate/, the Rust toolkit and its fixture crate,
+#   and every toolkit's .mcp.json, SKILL.md and agents/ files, which team-model's toolkit test
+#   reads.
 # After the bats, it names each file that took over 1.5 times and 60 seconds more than its seconds
 # in the timings for this platform, as a warning annotation under GitHub Actions, advising to find
 # what slowed it. TESTS_TIMINGS names the timings file it and tests/shards read (default
@@ -170,8 +184,9 @@
 # cannot read a run, which it warns of), so refreshing the committed file changes only that there; a
 # run without TESTS_TIMINGS, a local one, reads the committed file, which goes stale, so only then
 # does the advice add refreshing it with tests/shards update if its seconds are stale.
-# Exit 0 when every check passes; CI runs each part as its own job. The last line is the wall
-# time, so a slower suite shows, and when the bats ran, how many files at once.
+# Exit 0 when every check passes, 75 when the wait for the heavy-run lock runs out; CI runs each
+# part as its own job. The last line is the wall time, so a slower suite shows, and when the bats
+# ran, how many files at once.
 set -euo pipefail
 
 root=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
@@ -245,16 +260,18 @@ if [[ -n ${TESTS_FILE_MINUTES+set} && ! $TESTS_FILE_MINUTES =~ ^[1-9][0-9]*$ ]];
 fi
 test_seconds=${TESTS_TEST_SECONDS:-600} file_minutes=${TESTS_FILE_MINUTES:-40}
 
-# Every part but rust alone and a --list runs under the machine's heavy-run lock (bin/team-heavy),
-# The shell-script check alone, once it knows it has more than 2 scripts (shellcheck_lock, below).
+# Every part but rust alone and a --list runs under the machine's heavy-run lock (bin/team-heavy);
+# the shell-script check alone only once it knows it has more than 2 scripts (shellcheck_lock,
+# below). <kind> names the cost sample the run leaves, from which, once the kind has 5,
+# team-capacity learns the estimate it admits a run of that kind on: under_heavy_lock <kind>
 run_args=("$@")
 under_heavy_lock() {
   [[ -z ${TEAM_HEAVY_HELD:-} ]] || return 0
   team_tmp_clean
-  exec "$root/bin/team-heavy" run --label "tests/run ${run_args[*]:-all} in ${root/#"$HOME"/\~}" --kind tests-run -- "$0" "${run_args[@]}"
+  exec "$root/bin/team-heavy" run --label "tests/run ${run_args[*]:-all} in ${root/#"$HOME"/\~}" --kind "$1" -- "$0" "${run_args[@]}"
 }
 if [[ $what != shellcheck && $what != rust && -z $list ]]; then
-  under_heavy_lock
+  under_heavy_lock tests-run
 fi
 
 # Every shell file (bin/lib/shell-files.sh's shape: *.sh, *.bash, *.bats or a sh or bash shebang)
@@ -567,7 +584,7 @@ shellcheck_alone_max=2
 # checked, more than shellcheck_alone_max.
 shellcheck_lock() {
   (($1 > shellcheck_alone_max)) || return 0
-  under_heavy_lock
+  under_heavy_lock tests-run-shellcheck
 }
 
 # Checks each script named, relative to the root, with a shellcheck -x of its own, parallelism's
@@ -591,7 +608,7 @@ run_shellcheck() {
 }
 
 # The Rust paths (see the header), as an extended regular expression on a path from the root.
-rust_paths='^(Cargo\.toml|Cargo\.lock|clippy\.toml|deny\.toml|CONTEXT\.md|templates/proof\.md|roles/.+|docs/(rust-core\.md|adr/.+)|rust-toolchain\.toml|\.config/nextest\.toml|comment-check(\.toml|-baseline\.json)|tests/(run|crate-rules|rust-reads|rust-tree-(rules|exceptions))|\.github/workflows/(ci|rust-macos)\.yml|bin/team-(level|tickets|timers)|bin/lib/((ledger-contract|lifecycle|repo-moves|stall-limits)\.json|(ledger|time|upcast)\.jq|(command_text|fence_rules)\.py|(github-login|platform|team|teamd|temp-files)\.sh|tools\.lock|content-scan|discord-channels|inbox-rules|post-checks|worker-login)|tests/fixtures/ledger-(2026-10-23\.jsonl|shapes/.+)|(crates|servers|tests/fixtures/(comment-check|fold|reports/builder|rust-deny)|toolkits/rust|tests/toolkits/fixtures/rust-crate)/.+)$'
+rust_paths='^(Cargo\.toml|Cargo\.lock|clippy\.toml|deny\.toml|CONTEXT\.md|templates/proof\.md|roles/.+|docs/(rust-core\.md|adr/.+)|rust-toolchain\.toml|\.config/nextest\.toml|comment-check(\.toml|-baseline\.json)|tests/(run|crate-rules|rust-reads|rust-tree-(rules|exceptions))|\.github/workflows/(ci|rust-macos)\.yml|bin/team-(level|tickets|timers)|bin/lib/((content-patterns|ledger-contract|lifecycle|repo-moves|stall-limits)\.json|(ledger|time|upcast)\.jq|(command_text|fence_rules)\.py|(chrome|content-scan|github-login|guard|platform|team|teamd|temp-files)\.sh|tools\.lock|content-scan|discord-channels|inbox-rules|post-checks|review-app|review-app-repos|worker-login)|toolkits/.+/(\.mcp\.json|SKILL\.md|agents/.+)|tests/fixtures/ledger-(2026-10-23\.jsonl|shapes/.+)|(crates|servers|tests/fixtures/(comment-check|fold|reports/builder|rust-deny)|toolkits/rust|tests/toolkits/fixtures/rust-crate)/.+)$'
 
 # The changed Rust paths, one per line, sorted (see the header).
 changed_rust_paths() {
