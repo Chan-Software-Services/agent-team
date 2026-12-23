@@ -135,6 +135,53 @@ stopped_session() {
   keys=$(jq -r '.keys | to_entries[] | "\(.key): \(.value.seconds + 0) \(.value.calls) \(.value.longest + 0)"' <<<"$output")
 }
 
+# The export's chains: transcripts that grow between exports while TEAM_TOKENS_NOW moves. Each
+# helper appends one line to the transcript <file>, a path under ~/.claude/projects.
+chain_dir=-home-dan-agent-team--claude-worktrees-2
+
+# One line of a transcript, its session the file's name: entry <file> <ts> <JSON to add>
+entry() {
+  local file=$HOME/.claude/projects/$1 session=${1##*/}
+  mkdir -p "${file%/*}"
+  jq -nc --arg ts "$2" --arg session "${session%.jsonl}" '{timestamp: $ts, sessionId: $session} + ($ARGS.positional[0] | fromjson)' --args "$3" >>"$file"
+}
+
+# A prompt, a turn's end, and a background call's final notification: ask <file> <ts> [<text>],
+# turn_end <file> <ts>, notify <file> <ts> <call>
+ask() { entry "$1" "$2" '{"type":"user","message":{"content":"'"${3:-go}"'"}}'; }
+turn_end() { entry "$1" "$2" '{"type":"system","subtype":"turn_duration"}'; }
+notify() { entry "$1" "$2" '{"type":"queue-operation","operation":"enqueue","content":"<task-notification><tool-use-id>'"$3"'</tool-use-id><status>completed</status></task-notification>"}'; }
+
+# A reply's line: say <file> <ts> <request> <output> [<content block>] [<JSON to add>]
+say() {
+  entry "$1" "$2" "$(jq -nc --arg request "$3" --argjson output "$4" --argjson content "[${5:-}]" --argjson more "${6:-null}" \
+    '{type: "assistant", requestId: $request, message: {model: "claude-opus-5-5", content: $content, usage: {input_tokens: 1, output_tokens: $output}}} * ($more // {})')"
+}
+
+# A call's block, in the background with a third word, and its result: call <id> <command>
+# [background], returned <file> <ts> <id>
+call() { jq -nc --arg id "$1" --arg command "$2" --arg where "${3:-}" '{type: "tool_use", id: $id, name: "Bash", input: {command: $command, run_in_background: ($where == "background")}}'; }
+returned() { entry "$1" "$2" '{"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"'"$3"'","content":"done"}]}}'; }
+
+# Launch the session <session> in the team home's ledger: launch_session <session>
+launch_session() {
+  printf '{"ts":"2026-11-14T00:00:00Z","task":"T1","event":"launch","role":"builder","session":"%s"}\n' "${1:0:8}" >>"$TEAM_HOME/ledger.jsonl"
+}
+
+# Hold usage/ to what an export with no scan state writes from the same transcripts into an empty
+# team home, whose own state is then put away: same_as_no_state
+same_as_no_state() {
+  local clean=$BATS_TEST_TMPDIR/clean-$((clean_runs = ${clean_runs:-0} + 1))
+  mkdir -p "$TEAM_HOME/usage" "$clean/usage"
+  [[ ! -e $TEAM_HOME/ledger.jsonl ]] || cp "$TEAM_HOME/ledger.jsonl" "$clean/"
+  mv "$scan" "$clean/scan"
+  # shellcheck disable=SC2154 # each test that calls this sets transcripts, how many there are.
+  TEAM_HOME=$clean run_bin -0 team-tokens export
+  assert_contains "${lines[-1]}" "read $transcripts of $transcripts transcripts"
+  mv "$clean/scan" "$scan"
+  run -0 diff -r "$clean/usage" "$TEAM_HOME/usage"
+}
+
 @test "--help prints the header" {
   run_bin -0 team-tokens --help
   assert_equal "${lines[0]}" "$(sed -n '2s/^# //p' "$REPO_ROOT/bin/team-tokens")"
@@ -252,21 +299,24 @@ req_A4 7"
 }
 
 @test "today is written only with --through-now, and a later export still finds its replies" {
-  local today
-  today=$(date -u +%F)
+  local today=${TEAM_TOKENS_NOW%T*}
   add_reply req_T1 "${today}T00:00:01.000Z" 11
   run_bin -0 team-tokens export
-  assert_equal "${lines[2]}" "read 3 of 3 transcripts; wrote 2 day files; 1 reply of today left for a later export"
+  assert_equal "${lines[2]}" "read 3 of 3 transcripts; wrote 2 day files; 1 transcript holds today's replies or time, left for a later export"
   [[ ! -e $usage/$today.jsonl ]]
-  # The transcript holding today's reply is read again until today is written.
+  # Unchanged, the transcript holding today's reply is not read again until today is written.
   run_bin -0 team-tokens export
-  assert_equal "$output" "read 1 of 3 transcripts; no day file changed; 1 reply of today left for a later export"
+  assert_equal "$output" "read 0 of 3 transcripts; no day file changed; 1 transcript holds today's replies or time, left for a later export"
   run_bin -0 team-tokens export --through-now
   assert_equal "$output" "usage/home-pc/$today.jsonl: 1 reply, 1 new
 read 1 of 3 transcripts; wrote 1 day file"
   assert_equal "$(jq -r .request "$usage/$today.jsonl")" req_T1
   # Today's file gains the replies made since.
   add_reply req_T2 "${today}T00:00:02.000Z" 12
+  # A plain export between finds them left for later, and leaves today's file as it is.
+  run_bin -0 team-tokens export
+  assert_equal "$output" "read 1 of 3 transcripts; no day file changed; 1 transcript holds today's replies or time, left for a later export"
+  assert_equal "$(jq -r .request "$usage/$today.jsonl")" req_T1
   run_bin -0 team-tokens export --through-now
   assert_equal "$(jq -r .request "$usage/$today.jsonl" | paste -sd ' ')" "req_T1 req_T2"
   run_bin -0 team-tokens export --through-now
@@ -1536,20 +1586,19 @@ $ffff 2026-10-20T10:00:00.000Z"
   assert_equal "$(grep -c "$dddd" "$TEAM_HOME/$time_day/2026-10-21.jsonl")" 1
 }
 
-@test "today's time rows are written only with --through-now, and the transcript is read again until then" {
+@test "today's time rows are written only with --through-now, and the transcript is read again then" {
   time_fixture
-  local today session=cccccccc-3333-4333-8333-333333333333 projects=$HOME/.claude/projects/-home-dan-agent-team--claude-worktrees-2
-  today=$(date -u +%F)
+  local today=${TEAM_TOKENS_NOW%T*} session=cccccccc-3333-4333-8333-333333333333 projects=$HOME/.claude/projects/-home-dan-agent-team--claude-worktrees-2
   printf '{"ts":"%sT00:00:00Z","task":"T3","event":"launch","role":"reviewer","session":"cccccccc","worktree":"/home/dan/agent-team/.claude/worktrees/2","toolkits":[]}\n' "$today" >>"$TEAM_HOME/ledger.jsonl"
   # A turn of one second with no reply, so only its time row holds the transcript back.
   jq -nc --arg day "$today" --arg session "$session" '
     {type: "user", timestamp: "\($day)T00:00:01.000Z", sessionId: $session, message: {content: "CONTENT-go"}},
     {type: "system", subtype: "turn_duration", timestamp: "\($day)T00:00:02.000Z", sessionId: $session}' >"$projects/$session.jsonl"
   run_bin -0 team-tokens export
-  assert_equal "${lines[-1]}" "read 4 of 4 transcripts; wrote 2 day files and 2 time files"
+  assert_equal "${lines[-1]}" "read 4 of 4 transcripts; wrote 2 day files and 2 time files; 1 transcript holds today's replies or time, left for a later export"
   [[ ! -e $TEAM_HOME/$time_day/$today.jsonl ]]
   run_bin -0 team-tokens export
-  assert_equal "$output" "read 1 of 4 transcripts; no day file changed"
+  assert_equal "$output" "read 0 of 4 transcripts; no day file changed; 1 transcript holds today's replies or time, left for a later export"
   run_bin -0 team-tokens export --through-now
   assert_equal "$output" "usage/home-pc/time/$today.jsonl: 1 session, 1 new
 read 1 of 4 transcripts; wrote 1 time file"
@@ -1566,7 +1615,7 @@ read 1 of 4 transcripts; wrote 1 time file"
   mv "$BATS_TEST_TMPDIR/ledger.jsonl" "$TEAM_HOME/ledger.jsonl"
   local version usage_before
   version=$(jq .version "$scan")
-  assert_equal "$version" 5
+  assert_equal "$version" 6
   # Version 3's scan state, written before a heredoc's body was left out of a command's name.
   jq ".version = 3" "$scan" >"$BATS_TEST_TMPDIR/scan" && mv "$BATS_TEST_TMPDIR/scan" "$scan"
   usage_before=$(fingerprint "$usage"/*.jsonl)
@@ -1576,6 +1625,202 @@ usage/home-pc/time/2026-10-21.jsonl: 1 session, 1 new
 read 3 of 3 transcripts; wrote 2 time files"
   assert_equal "$(fingerprint "$usage"/*.jsonl)" "$usage_before"
   assert_equal "$(jq .version "$scan")" "$version"
+}
+
+@test "a chain of exports over two midnights leaves the day files an export with no state writes" {
+  rm -r "${HOME:?}/.claude/projects"
+  local calls=$chain_dir/c1c1c1c1-0000-4000-8000-000000000001.jsonl \
+    background=$chain_dir/c2c2c2c2-0000-4000-8000-000000000002.jsonl \
+    idle=$chain_dir/c3c3c3c3-0000-4000-8000-000000000003.jsonl \
+    no_turn_end=$chain_dir/c4c4c4c4-0000-4000-8000-000000000004.jsonl \
+    grows=$chain_dir/c5c5c5c5-0000-4000-8000-000000000005.jsonl \
+    subagent=$chain_dir/c5c5c5c5-0000-4000-8000-000000000005/subagents/agent-a1.jsonl \
+    d=2026-11-14 next=2026-11-15 transcripts=6 side='{"isSidechain":true,"agentId":"a1"}' file n=0
+  for file in "$calls" "$background" "$idle" "$no_turn_end"; do
+    launch_session "${file##*/}"
+  done
+
+  # Before midnight: two calls open; two background calls open and the session idle; a session
+  # idle; one idle after a turn no turn_duration line ended; and a reply and a subagent's, each
+  # with its first line only.
+  ask "$calls" "${d}T23:50:00.000Z"
+  say "$calls" "${d}T23:59:00.000Z" req_c1 5 "$(call toolu_a "make a"),$(call toolu_b "make b")"
+  ask "$background" "${d}T23:50:00.000Z"
+  say "$background" "${d}T23:58:00.000Z" req_b1 5 "$(call toolu_x "make x" background),$(call toolu_y "make y" background)"
+  returned "$background" "${d}T23:58:01.000Z" toolu_x
+  returned "$background" "${d}T23:58:02.000Z" toolu_y
+  turn_end "$background" "${d}T23:58:10.000Z"
+  ask "$idle" "${d}T23:50:00.000Z"
+  say "$idle" "${d}T23:58:00.000Z" req_i1 5
+  turn_end "$idle" "${d}T23:59:00.000Z"
+  ask "$no_turn_end" "${d}T23:50:00.000Z"
+  say "$no_turn_end" "${d}T23:59:00.000Z" req_n1 5 "" '{"message":{"stop_reason":"end_turn"}}'
+  say "$grows" "${d}T23:59:59.000Z" req_g1 5
+  say "$subagent" "${d}T23:59:59.000Z" req_s1 5 "" "$side"
+  TEAM_TOKENS_NOW=${d}T23:59:59Z run_bin -0 team-tokens export
+  assert_equal "$output" "read 6 of 6 transcripts; no day file changed; 6 transcripts hold today's replies or time, left for a later export"
+  TEAM_TOKENS_NOW=${next}T00:00:01Z
+  run_bin -0 team-tokens export
+  assert_contains "${lines[-1]}" "read 6 of 6 transcripts; wrote 1 day file and 1 time file"
+  same_as_no_state
+
+  # After it, each meets every part of the settled rule but its own: the calls' turn ended with no
+  # result and a new one replied; so did the background calls' session; the idle one has only a
+  # subagent's line, an older version's, and is idle still; the fourth has a new turn and still no
+  # turn_duration line; and the two replies have grown, with no request after them.
+  turn_end "$calls" "${next}T00:00:05.000Z"
+  ask "$calls" "${next}T00:00:10.000Z"
+  say "$calls" "${next}T00:00:20.000Z" req_c2 7
+  ask "$background" "${next}T00:00:10.000Z"
+  say "$background" "${next}T00:00:20.000Z" req_b2 7
+  say "$idle" "${next}T00:00:20.000Z" req_i2 7 "" "$side"
+  ask "$no_turn_end" "${next}T00:00:10.000Z"
+  say "$no_turn_end" "${next}T00:00:20.000Z" req_n2 7
+  say "$grows" "${next}T00:00:02.000Z" req_g1 60
+  say "$subagent" "${next}T00:00:02.000Z" req_s1 60 "" "$side"
+  TEAM_TOKENS_NOW=${next}T00:01:00Z
+  run_bin -0 team-tokens export
+  assert_contains "${lines[-1]}" "read 6 of 6 transcripts"
+  same_as_no_state
+
+  # What each waited for comes, and changes its first day's row or reply.
+  returned "$calls" "${next}T00:02:00.000Z" toolu_b
+  returned "$calls" "${next}T00:02:01.000Z" toolu_a
+  notify "$background" "${next}T00:02:00.000Z" toolu_y
+  notify "$background" "${next}T00:02:01.000Z" toolu_x
+  ask "$idle" "${next}T00:02:00.000Z" "<cross-session-message from=x>go"
+  turn_end "$no_turn_end" "${next}T00:02:00.000Z"
+  ask "$no_turn_end" "${next}T00:02:20.000Z"
+  say "$grows" "${next}T00:02:00.000Z" req_g1 120
+  say "$grows" "${next}T00:02:10.000Z" req_g2 9
+  say "$subagent" "${next}T00:02:00.000Z" req_s1 120 "" "$side"
+  say "$subagent" "${next}T00:02:10.000Z" req_s2 9 "" "$side"
+  cp -R "$usage" "$BATS_TEST_TMPDIR/before"
+  TEAM_TOKENS_NOW=${next}T00:03:00Z
+  run_bin -0 team-tokens export
+  assert_contains "${lines[-1]}" "read 6 of 6 transcripts; wrote 1 day file and 1 time file"
+  # Each of the four launched sessions' rows changed, and both replies.
+  assert_equal "$(diff <(jq -c . "$BATS_TEST_TMPDIR/before/time/$d.jsonl") <(jq -c . "$usage/time/$d.jsonl") | grep -c '^>')" 4
+  assert_equal "$(jq -r 'select(.output == 120) | .request' "$usage/$d.jsonl" | paste -sd ' ')" "req_g1 req_s1"
+  same_as_no_state
+
+  # Now all six are settled: more turns are not read, and the first day's files stay right.
+  for file in "$calls" "$background" "$idle" "$no_turn_end" "$grows" "$subagent"; do
+    n=$((n + 1))
+    ask "$file" "${next}T00:05:00.000Z"
+    say "$file" "${next}T00:05:10.000Z" "req_z$n" 11 "" "$([[ $file != "$subagent" ]] || echo "$side")"
+    turn_end "$file" "${next}T00:05:20.000Z"
+  done
+  TEAM_TOKENS_NOW=${next}T00:06:00Z
+  run_bin -0 team-tokens export
+  assert_equal "$output" "read 0 of 6 transcripts; no day file changed; 6 transcripts hold today's replies or time, left for a later export"
+  same_as_no_state
+
+  # The next day's first export writes the second day, and the one after it reads none.
+  TEAM_TOKENS_NOW=2026-11-16T00:00:01Z
+  run_bin -0 team-tokens export
+  assert_contains "${lines[-1]}" "read 6 of 6 transcripts; wrote 1 day file and 1 time file"
+  same_as_no_state
+  run_bin -0 team-tokens export
+  assert_equal "$output" "read 0 of 6 transcripts; no day file changed"
+}
+
+@test "a transcript holding today's replies is read again when unsettled and changed, or smaller, or the day moves on" {
+  local file=$chain_dir/c5c5c5c5-0000-4000-8000-000000000005.jsonl today=2026-11-15 hold="1 transcript holds today's replies or time, left for a later export"
+  say "$file" 2026-11-14T23:59:59.000Z req_g1 5
+  say "$file" "${today}T00:00:01.000Z" req_g1 60
+  run_bin -0 team-tokens export
+  assert_contains "${lines[-1]}" "read 4 of 4 transcripts"
+  # Unsettled: unchanged, then changed.
+  run_bin -0 team-tokens export
+  assert_equal "$output" "read 0 of 4 transcripts; no day file changed; $hold"
+  say "$file" "${today}T00:00:10.000Z" req_g2 9
+  run_bin -0 team-tokens export
+  assert_equal "$output" "read 1 of 4 transcripts; no day file changed; $hold"
+  # Settled: unchanged, then changed.
+  run_bin -0 team-tokens export
+  assert_equal "$output" "read 0 of 4 transcripts; no day file changed; $hold"
+  cp "$HOME/.claude/projects/$file" "$BATS_TEST_TMPDIR/read"
+  say "$file" "${today}T00:00:20.000Z" req_g3 9
+  say "$file" "${today}T00:00:30.000Z" req_g4 9
+  run_bin -0 team-tokens export
+  assert_equal "$output" "read 0 of 4 transcripts; no day file changed; $hold"
+  # Smaller than when it was last looked at, though not than when it was last read.
+  { cat "$BATS_TEST_TMPDIR/read" && tail -n 1 "$HOME/.claude/projects/$file"; } >"$BATS_TEST_TMPDIR/shrunk"
+  cp "$BATS_TEST_TMPDIR/shrunk" "$HOME/.claude/projects/$file"
+  run_bin -0 team-tokens export
+  assert_equal "$output" "read 1 of 4 transcripts; no day file changed; $hold"
+  # The day to write moved on, by --through-now and by the clock.
+  run_bin -0 team-tokens export --through-now
+  assert_equal "$output" "usage/home-pc/$today.jsonl: 2 replies, 2 new
+read 1 of 4 transcripts; wrote 1 day file"
+  say "$file" "${today}T12:00:01.000Z" req_g5 9
+  run_bin -0 team-tokens export
+  assert_equal "$output" "read 1 of 4 transcripts; no day file changed; $hold"
+  TEAM_TOKENS_NOW=2026-11-16T00:00:01Z run_bin -0 team-tokens export
+  assert_equal "$output" "usage/home-pc/$today.jsonl: 3 replies, 1 new
+read 1 of 4 transcripts; wrote 1 day file"
+}
+
+@test "an older line and a name added to a settled transcript are in its day's file after the next day's first export" {
+  local session=c5c5c5c5-0000-4000-8000-000000000005 d=2026-11-14 today=2026-11-15
+  local file=$chain_dir/$session.jsonl transcripts=4
+  say "$file" "${d}T10:00:00.000Z" req_g1 5
+  say "$file" "${today}T00:00:10.000Z" req_g2 9
+  run_bin -0 team-tokens export
+  say "$file" "${d}T11:00:00.000Z" req_late 7
+  entry "$file" "${today}T00:00:20.000Z" '{"type":"agent-name","agentName":"assistant"}'
+  run_bin -0 team-tokens export
+  assert_contains "$output" "read 0 of 4 transcripts; no day file changed"
+  assert_equal "$(jq -c '[.request, .name]' "$usage/$d.jsonl")" '["req_g1",null]'
+  TEAM_TOKENS_NOW=2026-11-16T00:00:01Z
+  run_bin -0 team-tokens export
+  assert_equal "$(jq -c '[.request, .name]' "$usage/$d.jsonl")" '["req_g1","assistant"]
+["req_late","assistant"]'
+  same_as_no_state
+}
+
+@test "an export stopped before it writes its state, then run again, leaves the files of one clean run" {
+  local file=$chain_dir/c1c1c1c1-0000-4000-8000-000000000001.jsonl transcripts=4
+  launch_session "${file##*/}"
+  ask "$file" 2026-11-14T10:00:00.000Z
+  say "$file" 2026-11-14T10:00:10.000Z req_c1 5
+  turn_end "$file" 2026-11-14T10:00:20.000Z
+  TEAM_TOKENS_NOW=2026-11-14T12:00:00Z run_bin -0 team-tokens export
+  # The day files are written, and the state's directory refuses the state.
+  chmod a-w "${scan%/*}"
+  run_bin -1 --separate-stderr team-tokens export
+  chmod u+w "${scan%/*}"
+  assert_contains "$stderr" "team-tokens: cannot export: "
+  [[ -e $usage/2026-11-14.jsonl && -e $usage/time/2026-11-14.jsonl ]]
+  say "$file" 2026-11-14T10:00:20.000Z req_c2 6
+  run_bin -0 team-tokens export
+  assert_contains "${lines[-1]}" "read 1 of 4 transcripts; wrote 1 day file"
+  same_as_no_state
+}
+
+@test "a ledger line with no \"launch\" in it is not parsed, and the sessions launched are the same" {
+  time_fixture
+  run_bin -0 team-tokens time
+  local rows=$output
+  [[ $rows == *"$dddd"* ]]
+  # A line nested too deep for the parser stops an export that parses it; and lines that hold the
+  # word but launch nothing, with a launch spaced as another writer's.
+  python3 -c 'print("[" * 200000)' >>"$TEAM_HOME/ledger.jsonl"
+  printf '%s\n' '{"task":"T1","event":"note","text":"launch","session":"eeeeeeee"}' \
+    '{"task":"T1","event":"note","kind":"launch","session":"eeeeeeee"}' >>"$TEAM_HOME/ledger.jsonl"
+  sed -i 's/"event":"launch"/"event" : "launch"/' "$TEAM_HOME/ledger.jsonl"
+  run_bin -0 --separate-stderr team-tokens time
+  assert_equal "$output" "$rows"
+}
+
+@test "TEAM_TOKENS_NOW that is no UTC time is refused" {
+  local now
+  for now in yesterday 2026-13-01T00:00:00Z; do
+    TEAM_TOKENS_NOW=$now run_bin -2 --separate-stderr team-tokens export
+    assert_equal "$stderr" "team-tokens: TEAM_TOKENS_NOW \"$now\" is not a UTC time like 2026-10-22T01:00:00Z"
+  done
+  [[ ! -e $TEAM_HOME/usage ]]
 }
 
 @test "time prints every machine's time day files and this machine's live rows from its last one on" {

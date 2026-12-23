@@ -196,14 +196,26 @@
 # Only days before today (UTC) are written, so each day file is written once in practice;
 # --through-now writes today's too. A day file is rewritten only when it gains a reply or a reply
 # in it grew, a time day file only when one of its rows changed, merging by session, so the row of
-# a transcript not read again is kept. A transcript is read again only when its size or
-# modification time changed since the last export (~/.local/state/agent-team/usage-scan.json), or
-# while it holds replies or time of a day not written yet; an export into another team home's
-# usage/ than the last one, or after the state's version went up (as with the time rows), reads
-# them all. A rerun with nothing new changes no file.
+# a transcript not read again is kept. The scan state, ~/.local/state/agent-team/usage-scan.json,
+# holds each transcript's size and modification time and, for one that holds replies or time later
+# than the last day written, that day and whether it is settled for it: whether nothing appended to
+# it could change a row of that day or an earlier one. It is settled once a request that began after
+# the day has replied and, for a launched session's main transcript, each call begun by the day's
+# end has its result and each background one its final notification, a turn has begun after the day,
+# and the transcript has a turn_duration line. A transcript is read again when:
+#   it holds nothing later than the last day written, and its size or modification time changed;
+#   it holds something later, and the day to write has moved on, or it is not settled and changed;
+#   it got smaller.
+# So a line appended to a settled transcript with an older time, or the first line there that gives
+# its session's name, is in the day files after the next day's first export. An export into another
+# team home's usage/ than the last one, or after the state's version went up (as with the time
+# rows), reads them all. A rerun with nothing new changes no file.
+# TEAM_TOKENS_NOW (a UTC time, as 2026-10-22T01:00:00Z) stands for now in export alone, the tests'
+# seam.
 # Prints a line per day file written ("usage/<machine>/<day>.jsonl: <n> replies, <m> new") and per
 # time day file ("usage/<machine>/time/<day>.jsonl: <n> sessions, <m> new"), then "read <n> of <m>
-# transcripts; ...", counting the day files and time files written.
+# transcripts; ...", counting the day files and time files written, and the transcripts that hold
+# replies or time of a day not written yet.
 # team-checkpoint runs the export each time and commits usage/; team-handoff runs it with
 # --through-now before it commits and pushes the records. Claude Code deletes transcripts after
 # 30 days by default (cleanupPeriodDays), so the day files are the lasting record.
@@ -305,10 +317,10 @@ FIELDS = ["ts", "machine", "session", "agent", "name", "project_dir", "model", "
 # The one session name a line keeps, claude-assistant's.
 ASSISTANT = "assistant"
 # Raised to 2 with the time rows, to 3 when a stopped background call came to end at its stop, to 4
-# when a command's name came to be read past its heredoc, and to 5 when the assistant's replies
-# came to carry its name, so the first export after each reads every transcript again and rewrites
-# the rows that change.
-SCAN_VERSION = 5
+# when a command's name came to be read past its heredoc, to 5 when the assistant's replies came to
+# carry its name, and to 6 when the state came to say what is settled, so the first export after
+# each reads every transcript again and rewrites the rows that change.
+SCAN_VERSION = 6
 
 
 def fail(message, status=1):
@@ -437,9 +449,13 @@ def merge(old, new):
 
 
 # The usage lines of the transcript <path>, those of a session it names assistant carrying the
-# name: transcript_replies <path> <machine> <project_dir>
-def transcript_replies(path, machine, project_dir):
+# name, and whether its replies are settled for the day <last>: a request with no line up to that
+# day's end has one after it, so the requests before it are complete:
+# transcript_replies <path> <machine> <project_dir> [<last>]
+def transcript_replies(path, machine, project_dir, last=None):
     rows, named = [], set()
+    # The requests with a line up to <last>'s end, and those with one after it.
+    begun, later = set(), set()
     with open(path, encoding="utf-8", errors="replace") as file:
         for line in file:
             if '"agent-name"' in line:
@@ -454,10 +470,12 @@ def transcript_replies(path, machine, project_dir):
             row = reply(line, machine, project_dir)
             if row is not None:
                 rows.append(row)
+                if last is not None:
+                    (later if row["ts"][:10] > last else begun).add(row["request"])
     for at, row in enumerate(rows):
         if row["session"] in named:
             rows[at] = {key: value for key, value in sorted({**row, "name": ASSISTANT}.items(), key=lambda item: FIELDS.index(item[0]))}
-    return rows
+    return rows, bool(later - begun)
 
 
 def dumps(row):
@@ -654,9 +672,10 @@ def is_result(entry):
 
 
 # One main transcript's time rows, one per UTC day it has time in: time_rows <path> <machine>
-# <session>. Each stretch between two consecutive timestamped lines goes to a key by the state at
-# its start (the header's walk).
-def time_rows(path, machine, session):
+# <session> [<last>]. Each stretch between two consecutive timestamped lines goes to a key by the
+# state at its start (the header's walk). With them, whether they are settled for the day <last>, as
+# the header says: what the walk looks ahead to for that day's stretches has come.
+def time_rows(path, machine, session, last=None):
     entries = []
     with open(path, encoding="utf-8", errors="replace") as file:
         for line in file:
@@ -726,6 +745,10 @@ def time_rows(path, machine, session):
         slot = days[day_of(start)]["keys"].setdefault(key, {"us": 0, "calls": 0, "each": collections.Counter()})
         slot["calls"] += 1
 
+    # The day <last>'s end, whether a call begun before it still waits for its result or its final
+    # notification, and whether a turn began after it.
+    end = micros(datetime.fromisoformat(last).replace(tzinfo=timezone.utc) + timedelta(days=1)) if last else never
+    unanswered, begun_after = False, False
     running, outstanding, background, order = False, {}, {}, {}
     idle, run, last_target, pending, replies, errored = 0, 0, None, [], set(), False
 
@@ -741,10 +764,14 @@ def time_rows(path, machine, session):
             days[day]["waits"].append({"from": iso(mine[0][0]), "to": iso(mine[-1][1]), "key": key})
         pending.clear()
 
-    def wake(text):
-        nonlocal running
-        flush("wait message" if text.lstrip().startswith("<cross-session-message") else "wait other")
-        running = True
+    # A turn begins at <at>, ending the idle stretch before it as <key>.
+    def begin(at, key):
+        nonlocal running, begun_after
+        flush(key)
+        running, begun_after = True, begun_after or at >= end
+
+    def wake(at, text):
+        begin(at, "wait message" if text.lstrip().startswith("<cross-session-message") else "wait other")
 
     previous = None
     for at, _, entry in entries:
@@ -781,8 +808,7 @@ def time_rows(path, machine, session):
 
         if kind == "assistant":
             if not running:
-                flush("wait other")
-                running = True
+                begin(at, "wait other")
             request = entry.get("requestId")
             if isinstance(request, str) and request not in replies:
                 replies.add(request)
@@ -795,10 +821,13 @@ def time_rows(path, machine, session):
                 key, args = call_key(block), block.get("input") if isinstance(block.get("input"), dict) else {}
                 order[block["id"]] = len(order)
                 call(at, key)
+                in_background = block.get("name") == "Monitor" or args.get("run_in_background") is True
                 if results.get(block["id"], never) > at:
                     outstanding[block["id"]] = key
-                if (block.get("name") == "Monitor" or args.get("run_in_background") is True) and notified.get(block["id"], never) > at:
+                if in_background and notified.get(block["id"], never) > at:
                     background[block["id"]] = key
+                if at < end and (block["id"] not in results or (in_background and block["id"] not in notified)):
+                    unanswered = True
             if entry.get("isApiErrorMessage") is True:
                 running, errored = False, True
                 outstanding.clear()
@@ -812,9 +841,9 @@ def time_rows(path, machine, session):
                 outstanding.clear()
                 idle += 1
         elif kind == "user" and not is_result(entry) and not running:
-            wake(carried(entry))
+            wake(at, carried(entry))
         elif kind == "queue-operation" and entry.get("operation") == "enqueue" and not running:
-            wake(carried(entry))
+            wake(at, carried(entry))
         outstanding = {i: k for i, k in outstanding.items() if results.get(i, never) > at}
         background = {i: k for i, k in background.items() if notified.get(i, never) > at}
     flush("wait other")
@@ -830,7 +859,7 @@ def time_rows(path, machine, session):
         }
         rows.append({"day": (EPOCH + timedelta(days=day)).strftime("%Y-%m-%d"), "machine": machine, "session": session,
                      "first": iso(found["first"]), "last": iso(found["last"]), "keys": keys, "waits": found["waits"]})
-    return rows
+    return rows, ends_turns and begun_after and not unanswered
 
 
 # The sessions the team home's ledger launched, read leniently: a line that is no event is skipped.
@@ -840,6 +869,9 @@ def launched(team):
     if os.path.isfile(path):
         with open(path, encoding="utf-8", errors="replace") as file:
             for line in file:
+                # Most lines are no launch: skip them before parsing.
+                if '"launch"' not in line:
+                    continue
                 try:
                     event = json.loads(line)
                 except ValueError:
@@ -916,7 +948,7 @@ def print_time(args):
                 continue
         except FileNotFoundError:
             continue
-        for row in time_rows(path, machine, session):
+        for row in time_rows(path, machine, session)[0]:
             if last is None or row["day"] >= last:
                 rows[machine, session, row["day"]] = row
     since, until = (opts[f][:10] if opts[f] else None for f in ("since", "until"))
@@ -954,12 +986,37 @@ def plural(n, one, many):
     return f"{n} {one if n == 1 else many}"
 
 
+# Now, as the export takes it: TEAM_TOKENS_NOW when it is set.
+def export_now():
+    text = os.environ.get("TEAM_TOKENS_NOW")
+    if not text:
+        return datetime.now(timezone.utc)
+    try:
+        if TIME.fullmatch(text):
+            return when(text)
+    except ValueError:
+        pass
+    fail(f'TEAM_TOKENS_NOW "{text}" is not a UTC time like 2026-10-22T01:00:00Z', 2)
+
+
 # Every transcript under <projects>, a main session's and each of its subagents'.
 def transcript_paths(projects):
     return sorted(
         glob.glob(os.path.join(glob.escape(projects), "*", "*.jsonl"))
         + glob.glob(os.path.join(glob.escape(projects), "*", "*", "subagents", "*.jsonl"))
     )
+
+
+# Whether the export for the day <last> reads a transcript of size and time <mark>, whose state is
+# <known> (the state file's entry, or None), as the header says: must_read <known> <mark> <last>
+def must_read(known, mark, last):
+    if known is None or mark[0] < known[0]:
+        return True
+    changed = known[:2] != mark
+    if len(known) == 2:
+        return changed
+    day, settled = known[2:]
+    return day < last or (changed and not settled)
 
 
 def export(through_now):
@@ -986,40 +1043,44 @@ def export(through_now):
     transcripts = transcript_paths(projects)
     # The launched sessions' main transcripts, whose time rows the export writes too.
     timed = dict(launched_transcripts(projects, launched(team)))
-    today = datetime.now(timezone.utc).date()
+    today = export_now().date()
     # The last day written: yesterday, or today with --through-now.
     last = (today if through_now else today - timedelta(days=1)).isoformat()
-    replies, sessions, read, seen, pending = {}, {}, 0, {}, set()
+    # Each transcript's entry in the state: its size and time and, when it holds something later
+    # than the last day written, the day it was read for and whether it is settled for that day.
+    replies, sessions, read, files = {}, {}, 0, {}
     for path in transcripts:
         try:
             info = os.stat(path)
         except FileNotFoundError:
             continue
         mark = [info.st_size, info.st_mtime_ns]
-        seen[path] = mark
-        if state.get(path) == mark:
+        known = state.get(path)
+        if not must_read(known, mark, last):
+            files[path] = mark + known[2:]
             continue
         read += 1
         project_dir = os.path.relpath(path, projects).split(os.sep)[0]
-        for row in transcript_replies(path, machine, project_dir):
+        rows, settled = transcript_replies(path, machine, project_dir, last)
+        later = any(row["ts"][:10] > last for row in rows)
+        for row in rows:
             old = replies.get(row["request"])
             replies[row["request"]] = merge(old, row) if old else row
-            if row["ts"][:10] > last:
-                pending.add(path)
         if path in timed:
-            for row in time_rows(path, machine, timed[path]):
-                if row["day"] > last:
-                    pending.add(path)
-                else:
+            rows, time_settled = time_rows(path, machine, timed[path], last)
+            settled = settled and time_settled
+            later = later or any(row["day"] > last for row in rows)
+            for row in rows:
+                if row["day"] <= last:
                     sessions.setdefault(row["day"], {})[row["session"]] = row
+        files[path] = mark + ([last, settled] if later else [])
 
     days = {}
     for row in replies.values():
         days.setdefault(row["ts"][:10], []).append(row)
-    lines, written, left = [], 0, 0
+    lines, written = [], 0
     for day in sorted(days):
         if day > last:
-            left += len(days[day])
             continue
         path = os.path.join(out_dir, f"{day}.jsonl")
         existing = read_day(path, "export")
@@ -1049,8 +1110,6 @@ def export(through_now):
         new = len(merged) - len(existing)
         lines.append(f"usage/{machine}/time/{day}.jsonl: {plural(len(rows), 'session', 'sessions')}, {new} new")
 
-    # A transcript holding a reply or a time row of a day not written is read again next time.
-    files = {path: mark for path, mark in seen.items() if path not in pending}
     if files != state:
         write_atomic(state_path, json.dumps({"version": SCAN_VERSION, "usage": target, "files": files}, indent=1, sort_keys=True) + "\n")
 
@@ -1058,8 +1117,9 @@ def export(through_now):
     wrote = [plural(written, "day file", "day files")] if written else []
     wrote += [plural(timed_written, "time file", "time files")] if timed_written else []
     summary += f"wrote {' and '.join(wrote)}" if wrote else "no day file changed"
+    left = sum(len(entry) > 2 for entry in files.values())
     if left:
-        summary += f"; {plural(left, 'reply', 'replies')} of today left for a later export"
+        summary += f"; {plural(left, 'transcript holds', 'transcripts hold')} today's replies or time, left for a later export"
     lines.append(summary)
     print("\n".join(lines))
 
@@ -1208,7 +1268,7 @@ def load_replies(team, home, machine):
         except FileNotFoundError:
             continue
         project_dir = os.path.relpath(path, projects).split(os.sep)[0]
-        for row in transcript_replies(path, machine, project_dir):
+        for row in transcript_replies(path, machine, project_dir)[0]:
             if last is None or row["ts"][:10] >= last:
                 add(row)
     for row in replies.values():
