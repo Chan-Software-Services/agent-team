@@ -4312,16 +4312,18 @@ touch_zzlib() {
 }
 
 # A bin/team-heavy that logs each call's arguments to $STUB_CALLS/team-heavy and runs the command
-# after the -- under TEAM_HEAVY_HELD, as the real one does once it holds the lock, committed into
-# the base, with the working tree's other changes, so that it is no changed script.
+# after the -- under TEAM_RUN_ENTRY, and a heavy run's under TEAM_HEAVY_HELD too, as the real one
+# does once it admits it, committed into the base, with the working tree's other changes, so that
+# it is no changed script.
 heavy_logging_stub() {
   rm -f "$1/bin/team-heavy"
   ln "$(shared tests-run-shellcheck-heavy <<'SH'
 #!/usr/bin/env bash
 echo "$*" >>"$STUB_CALLS/team-heavy"
+[[ $1 == test ]] || export TEAM_HEAVY_HELD=1
 while [[ $1 != -- ]]; do shift; done
 shift
-TEAM_HEAVY_HELD=1 exec "$@"
+TEAM_RUN_ENTRY=- exec "$@"
 SH
 )" "$1/bin/team-heavy"
   git -C "${1:?}" commit -qam 'a logging team-heavy'
@@ -4378,25 +4380,51 @@ SH
 }
 
 # One or two scripts are never more than two checks, and a lock's wait, behind a suite or a gate's
-# end-to-end run, would cost more than they do, so they run at once; three or more wait for the lock,
-# which names the run it holds for.
-@test "tests/run shellcheck waits for the heavy-run lock for three scripts or more, not for one or two" {
-  local copy=$BATS_TEST_TMPDIR/copy
+# end-to-end run, would cost more than they do, so they wait for memory alone, as a test run; three
+# or more wait for the lock, which names the run it holds for.
+@test "tests/run shellcheck waits for the heavy-run lock for three scripts or more, and runs one or two as a test run" {
+  local copy=$BATS_TEST_TMPDIR/copy call
   shellcheck_checkout "$copy"
   heavy_logging_stub "$copy"
   echo '# changed' >>"$copy/bin/team-zzdelta"
   TEAM_JOBS=4 run -0 "$copy/tests/run" shellcheck --changed base
-  [[ ! -e $STUB_CALLS/team-heavy ]]
   echo '# changed' >>"$copy/bin/team-zzgamma"
   TEAM_JOBS=4 run -0 "$copy/tests/run" shellcheck --changed base
-  [[ ! -e $STUB_CALLS/team-heavy ]]
+  call="test --label tests/run shellcheck --changed base in ${copy/#"$HOME"/\~} --kind agent-team:shellcheck -- $copy/tests/run shellcheck --changed base"
+  assert_equal "$(<"$STUB_CALLS/team-heavy")" "$call"$'\n'"$call"
+  rm "$STUB_CALLS/team-heavy"
   echo '# changed' >>"$copy/bin/lib/zzmid.sh"
   TEAM_JOBS=4 run -0 --separate-stderr "$copy/tests/run" shellcheck --changed base --list
   assert_equal "$output" $'bin/lib/zzmid.sh\nbin/team-zzdelta\nbin/team-zzgamma'
   TEAM_JOBS=4 run -0 "$copy/tests/run" shellcheck --changed base
-  assert_contains "$(<"$STUB_CALLS/team-heavy")" "--kind tests-run -- $copy/tests/run shellcheck --changed base"
+  assert_contains "$(<"$STUB_CALLS/team-heavy")" "--kind tests-run-shellcheck --seed-kind tests-run -- $copy/tests/run shellcheck --changed base"
   assert_equal "$(grep -c '^shellcheck 9.9.9' <<<"$output")" 1
   assert_equal "$(wc -l <"$STUB_CALLS/team-heavy")" 1
+}
+
+# The kind names the part run, so each is estimated from its own runs, and a part alone is seeded
+# from the whole suite's kind. The stub ends as team-heavy does when a run finds no room.
+@test "tests/run names a heavy run's kind by its part, and ends with team-heavy's exit 75 and its line" {
+  local copy=$BATS_TEST_TMPDIR/copy part
+  unset TEAM_HOME
+  shellcheck_checkout "$copy"
+  rm "$copy/bin/team-heavy"
+  ln "$(shared tests-run-no-room <<'SH'
+#!/usr/bin/env bash
+echo "$*" >>"$STUB_CALLS/team-heavy"
+echo 'team-heavy: no room; report paused with this line' >&2
+exit 75
+SH
+)" "$copy/bin/team-heavy"
+  run -75 --separate-stderr "$copy/tests/run"
+  assert_equal "$stderr" 'team-heavy: no room; report paused with this line'
+  for part in shellcheck bats toolkits; do
+    run -75 "$copy/tests/run" "$part"
+  done
+  assert_equal "$(sed 's/^run --label .* --kind /--kind /' "$STUB_CALLS/team-heavy")" "--kind tests-run -- $copy/tests/run
+--kind tests-run-shellcheck --seed-kind tests-run -- $copy/tests/run shellcheck
+--kind tests-run-bats --seed-kind tests-run -- $copy/tests/run bats
+--kind tests-run-toolkits --seed-kind tests-run -- $copy/tests/run toolkits"
 }
 
 # A changed script is checked alone, never the script that runs it, committed since the base or in

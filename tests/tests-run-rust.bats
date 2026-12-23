@@ -1,8 +1,8 @@
 #!/usr/bin/env bats
 # tests/run rust, the Rust part of the code's checks: its ten steps in order with their flags,
 # the stop at a failing step, the missing tool's line, the jobs and compiler wrapper it sets, that
-# it takes no heavy-run lock, its --changed and --list forms, and plain tests/run running all four
-# parts. Every Rust tool is a logging stub in a checkout of its own; tests/run rust itself runs the
+# it runs as a test run and takes no heavy-run lock, its --changed and --list forms, and plain
+# tests/run running all four parts. Every Rust tool is a logging stub in a checkout of its own; tests/run rust itself runs the
 # real ones on the repository, on a builder's machine.
 
 load helpers/common
@@ -22,8 +22,9 @@ link_script() {
 }
 
 # A checkout of its own at <copy>, committed and tagged base: this checkout's bin/, tests/run,
-# tests/crate-rules, tests/rust-tree-rules and tests/rust-reads, and a crate that keeps the Rust tree's rules, with a bin/team-heavy that logs to $STUB_CALLS/team-heavy and refuses, so a
-# part that takes the lock shows, and a bin/team-capacity whose jobs is 7. The Rust tools are stubs: cargo and
+# tests/crate-rules, tests/rust-tree-rules and tests/rust-reads, and a crate that keeps the Rust tree's rules, with a bin/team-heavy that logs to $STUB_CALLS/team-heavy and runs a test
+# run's command as the real one does, and refuses a heavy run, so a part that takes the lock shows,
+# and a bin/team-capacity whose jobs is 7. The Rust tools are stubs: cargo and
 # cargo-deny log each call, and the jobs and wrapper each step sees, to $STUB_CALLS/rust-env;
 # cargo-deny refuses the fixture's crate as the real one does (exit 4, naming it and its license)
 # when run --offline first, fails its first N fetch calls as a blocked network does (exit 1, naming
@@ -38,8 +39,9 @@ rust_checkout() {
   link_shared tests-crate-rules "$REPO_ROOT/tests/crate-rules" "$copy/tests/crate-rules"
   link_shared tests-rust-tree-rules "$REPO_ROOT/tests/rust-tree-rules" "$copy/tests/rust-tree-rules"
   link_shared tests-rust-reads "$REPO_ROOT/tests/rust-reads" "$copy/tests/rust-reads"
-  printf '%s\n' '#!/usr/bin/env bash' 'echo "$*" >>"$STUB_CALLS/team-heavy"' 'exit 1' |
-    link_script team-heavy-refusing "$copy/bin/team-heavy"
+  printf '%s\n' '#!/usr/bin/env bash' 'echo "$*" >>"$STUB_CALLS/team-heavy"' '[[ $1 == test ]] || exit 1' \
+    'while [[ $1 != -- ]]; do shift; done' 'shift' 'TEAM_RUN_ENTRY=- exec "$@"' |
+    link_script team-heavy-test-only "$copy/bin/team-heavy"
   printf '%s\n' '#!/usr/bin/env bash' '[[ $1 == jobs ]] && echo 7' | link_script team-capacity "$copy/bin/team-capacity"
   echo '# the readme' >"$copy/README.md"
   printf '%s\n' '[package]' 'name = "team-core"' '' '[lints]' 'workspace = true' >"$copy/crates/team-core/Cargo.toml"
@@ -98,7 +100,7 @@ path_without() {
   echo "$links"
 }
 
-@test "tests/run rust runs its ten steps in order, each named first, with their flags, and takes no heavy-run lock" {
+@test "tests/run rust runs its ten steps in order, each named first, with their flags, as a test run" {
   local copy=$BATS_TEST_TMPDIR/copy
   rust_checkout "$copy"
   run -0 --separate-stderr "$copy/tests/run" rust
@@ -123,7 +125,34 @@ rust: every file a crate reads is a Rust path"
 ["--offline","--manifest-path","tests/fixtures/rust-deny/Cargo.toml","--config","deny.toml","check","licenses"]'
   assert_equal "$(cat "$STUB_CALLS/comment-check.log")" '["check"]'
   [[ $(tail -n 1 <<<"$output") =~ ^tests/run\ rust:\ 0m\ [0-9]{2}s$ ]]
-  [[ ! -e $STUB_CALLS/team-heavy ]]
+  assert_equal "$(<"$STUB_CALLS/team-heavy")" "test --label tests/run rust in ${copy/#"$HOME"/\~} --kind agent-team:tests-run-rust -- $copy/tests/run rust"
+}
+
+# real_admission <copy>: <copy>'s bin/team-heavy and bin/team-capacity are this checkout's own
+# again, on a machine with room for any run.
+real_admission() {
+  rm "$1/bin/team-heavy" "$1/bin/team-capacity"
+  link_shared tests-run-rust-team-heavy "$REPO_ROOT/bin/team-heavy" "$1/bin/team-heavy"
+  link_shared tests-run-rust-team-capacity "$REPO_ROOT/bin/team-capacity" "$1/bin/team-capacity"
+  capacity_room $((16 * 1073741824))
+}
+
+@test "tests/run rust waits its turn as a test run, with a cost line of its own, and runs at once inside a test run" {
+  local copy=$BATS_TEST_TMPDIR/copy costs=$HOME/.local/state/agent-team/capacity/costs.jsonl
+  rust_checkout "$copy"
+  real_admission "$copy"
+  run -0 "$copy/tests/run" rust
+  assert_equal "$(jq -r .kind "$costs")" test:agent-team:tests-run-rust
+  # At level none nothing starts: the run ends with team-heavy's line and its status.
+  capacity_room $((16 * 1073741824)) none
+  rm "$STUB_CALLS/cargo.log"
+  run -75 --separate-stderr "$copy/tests/run" rust
+  assert_equal "$stderr" "team-heavy: no room for test:agent-team:tests-run-rust: the team is at level none: nothing starts; room comes when Daniel raises the level; report paused with this line"
+  [[ ! -e $STUB_CALLS/cargo.log ]]
+  # Inside a test run it asks nothing, so level none does not hold it, and it writes no cost line.
+  TEAM_RUN_ENTRY=- run -0 "$copy/tests/run" rust
+  assert_equal "$(wc -l <"$STUB_CALLS/cargo.log")" 6
+  assert_equal "$(wc -l <"$costs")" 1
 }
 
 # The advisory database is fetched on its own, tried up to 3 times, before the check reads it
@@ -334,6 +363,7 @@ error: failed to read Cargo.lock"
   assert_equal "$(head -n 1 <<<"$output")" "rust: no Rust path changed, nothing to check"
   run -0 --separate-stderr "$copy/tests/run" rust --changed base --list
   assert_equal "$output" ""
+  # Nothing to check, or only listing, waits for no room.
   [[ ! -e $STUB_CALLS/cargo.log && ! -e $STUB_CALLS/team-heavy ]]
   # A Rust path among others: --list prints it alone, and runs nothing.
   echo 'pub fn more() {}' >>"$copy/crates/team-core/src/lib.rs"
@@ -359,7 +389,7 @@ rust: cargo fmt --all --check"
   rm "$STUB_CALLS/comment-check.log"
   run -0 --separate-stderr "$copy/tests/run" rust --changed base
   assert_equal "$(cat "$STUB_CALLS/comment-check.log")" '["check","--base","base"]'
-  [[ ! -e $STUB_CALLS/team-heavy ]]
+  assert_contains "$(<"$STUB_CALLS/team-heavy")" "--kind agent-team:tests-run-rust -- $copy/tests/run rust --changed base"
 }
 
 @test "tests/run rust --changed fails with git's error when its diff fails, a base with no merge base with HEAD, and lists nothing" {

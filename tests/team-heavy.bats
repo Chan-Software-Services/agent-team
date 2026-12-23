@@ -228,6 +228,53 @@ SH
   assert_contains "$(cat "$BATS_TEST_TMPDIR/bats")" "held=1 held by first"
 }
 
+# fake_suite as a git checkout tagged base, with a shellcheck stub that logs TEAM_HEAVY_HELD and the
+# lock's status to $BATS_TEST_TMPDIR/shellcheck; prints the root.
+shellcheck_suite() {
+  local root
+  root=$(fake_suite)
+  # shell_scripts looks in all four of these.
+  mkdir "$root/servers" "$root/toolkits"
+  git -C "${root:?}" init -q
+  git -C "${root:?}" add -A
+  git -C "${root:?}" commit -qm base
+  git -C "${root:?}" tag base
+  stub_command shellcheck
+  cat >"$STUB_FIXTURES/shellcheck.sh" <<SH
+if [[ \$1 == --version ]]; then echo 'version: 9.9.9'; exit 0; fi
+echo "held=\${TEAM_HEAVY_HELD:-unset} \$("$root/bin/team-heavy" status)" >>"$BATS_TEST_TMPDIR/shellcheck"
+sleep 1
+SH
+  echo "$root"
+}
+
+@test "tests/run shellcheck of two scripts runs as a test run, and of three under the heavy-run lock" {
+  as_macos
+  local root checks=$BATS_TEST_TMPDIR/shellcheck name
+  root=$(shellcheck_suite)
+  for name in one two; do echo '#!/usr/bin/env bash' >"$root/tests/zz-$name.sh"; done
+  run -0 "$root/tests/run" shellcheck --changed base
+  assert_equal "$(sort -u "$checks")" "held=unset free"
+  assert_equal "$(jq -r .kind "$COSTS")" test:agent-team:shellcheck
+  # At level none nothing starts: the run ends with team-heavy's line and its status.
+  rm "$checks"
+  capacity_room $((16 * 1073741824)) none
+  run -75 --separate-stderr "$root/tests/run" shellcheck --changed base
+  assert_equal "$stderr" "team-heavy: no room for test:agent-team:shellcheck: the team is at level none: nothing starts; room comes when Daniel raises the level; report paused with this line"
+  [[ ! -e $checks ]]
+  # Inside a test run it asks nothing and writes no cost line.
+  TEAM_RUN_ENTRY=- run -0 "$root/tests/run" shellcheck --changed base
+  assert_equal "$(wc -l <"$checks")" 2
+  assert_equal "$(wc -l <"$COSTS")" 1
+  # Three wait for the lock, as a heavy run, level none holding them too.
+  rm "$checks"
+  echo '#!/usr/bin/env bash' >"$root/tests/zz-three.sh"
+  capacity_room $((16 * 1073741824)) full
+  run -0 "$root/tests/run" shellcheck --changed base
+  assert_regex "$(sort -u "$checks")" "^held=1 held by tests/run shellcheck --changed base in $root "
+  assert_equal "$(tail -n 1 "$COSTS" | jq -r .kind)" heavy:tests-run-shellcheck
+}
+
 # fake_suite with a second file, two.bats, whose bats stub logs to $BATS_TEST_TMPDIR/at-once how
 # many of the two files ran at once: each waits up to 2 seconds for the other to start.
 two_file_suite() {
@@ -708,17 +755,17 @@ SH
   run_bin -2 team-heavy run --kind '' -- true
 }
 
-@test "a finished tests/run leaves a heavy:tests-run cost, which team-capacity costs learns from its fifth" {
+@test "a finished tests/run bats leaves a heavy:tests-run-bats cost, which team-capacity costs learns from its fifth" {
   as_macos
   export FAKE_BATS_SECONDS=1
   root=$(fake_suite)
   run -0 "$root/tests/run" bats
-  assert_equal "$(jq -r .kind "$COSTS")" heavy:tests-run
+  assert_equal "$(jq -r .kind "$COSTS")" heavy:tests-run-bats
   run_bin -0 team-capacity costs
-  assert_contains "$output" "heavy:tests-run: 5.0 GiB, the seed: heavy_gib 5 GiB, its default (1 sample of 5)"
+  assert_contains "$output" "heavy:tests-run-bats: 5.0 GiB, the seed: heavy_gib 5 GiB, its default (1 sample of 5)"
   for _ in 1 2 3 4; do run -0 "$root/tests/run" bats; done
   run_bin -0 team-capacity costs
-  [[ $(grep '^heavy:tests-run' <<<"$output") =~ ^heavy:tests-run:\ [0-9.]+\ GiB,\ learned\ from\ 5\ samples, ]]
+  [[ $(grep '^heavy:tests-run-bats' <<<"$output") =~ ^heavy:tests-run-bats:\ [0-9.]+\ GiB,\ learned\ from\ 5\ samples, ]]
 }
 
 # A heavy run's admission: its run table entry, the pass over the table and the heavy-run lock.

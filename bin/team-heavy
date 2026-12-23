@@ -62,7 +62,8 @@
 #         At its end it appends one cost line {at, kind: "heavy:<kind>", peak_bytes, cpu_seconds,
 #         seconds, measure: "footprint"} to ~/.local/state/agent-team/capacity/costs.jsonl,
 #         which team-capacity costs learns from: the kind is --kind (tests/run gives tests-run,
-#         team-checks checks:<project>), else the label's first word, its file name when it is a
+#         or tests-run-<part> for one part, team-checks checks:<project>), else the label's first
+#         word, its file name when it is a
 #         path (a script's kind is the same from every checkout, and no path goes in costs.jsonl);
 #         the peak is the highest of its memory's samples, taken every 2 seconds from the first
 #         look that reads any (every tenth of a second until then), each written to the entry's
