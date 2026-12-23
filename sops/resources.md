@@ -79,7 +79,7 @@ With `T` the memory total, `C` the cores, `s` the level's share (0 for none), an
 - the CPU budget is `max(0, min(s * C, C - O_c - reserve_cores))`, from the newest reading with CPU, or `s * C` when none has.
 
 So none's budget is 0, and no level's is more than what Daniel's programs leave.
-`C` is the machine's cores, `nproc --all`, never plain `nproc`, which follows the cgroup's CPU quota: a reading a worker takes inside the slice would else shrink the CPU budget, and with it the quota.
+`C` is the machine's cores, `nproc --all` (but in `team-capacity jobs`, which counts with plain `nproc`), since plain `nproc` follows the cgroup's CPU quota: a reading a worker takes inside the slice would else shrink the CPU budget, and with it the quota.
 A command that needs the budget takes a reading first when the newest is more than 10 minutes old.
 `team-capacity jobs` is the floor of the CPU budget, at least 1, read from the stored readings without taking one: `tests/run` runs that many `shellcheck` processes or bats files at once, and `team-checks` gives it to its commands as `TEAM_JOBS` (`nproc` with no team home, no reading, or a malformed record or settings).
 What the team's live work reserves is said in "Admission" below: a live session its use and one shared spike allowance, a new one the larger of its estimate and its use for its first 10 minutes, a stack, a heavy run and a gate the larger of their kind's estimate and their use.
@@ -241,7 +241,7 @@ No launch reserves CPU: the slice's quota holds what the team uses, and new work
 
 `team-capacity admit --kind <kind> [--task T<n>]` decides, under an exclusive lock, `~/.local/state/agent-team/capacity.lock`, around its read and its decision, so two launches never both take the last room.
 It takes a reading first when the newest is over 10 minutes old, as `status` does.
-It reads the load before it takes the lock, and the ledger only when the cores are full and the kind is a session with a `--task`.
+It reads the load before it takes the lock, and reads the ledger to judge new work only when the cores are full and the kind is a session with a `--task`.
 What is reserved, in the parts `team-capacity status --json` splits it into:
 
 - `sessions_use`: each live team session of the newest reading past its admission window, at its use, its scope's working set plus swap;
@@ -305,7 +305,7 @@ A ticket's builder beside another in a parallel phase passes too, since the phas
 `launch_is_new` in `bin/lib/ledger.jq` is the one statement of the table, and `cpu_load` in `bin/lib/capacity.jq` the one judge of the load.
 
 `admit` judges level none, then memory, then the CPU, and refuses new work on full cores with exit 75: `no room for session:builder: the machine's cores are full since 22:19: load 29.02 on 8 cores over 5 minutes, 3.63 per core, and new work waits at 1.5 or more; room comes when the running work eases`.
-While full, `team queue list` says there is no room, naming the load unless the team is also over budget, so no `queue-ready` finding names a proposal, and `plan` fits no stowed task and no refused launch of new work, so no `level-resume` or `level-launch` finding names one.
+While full, `team queue list` says there is no room, naming the load unless the level is none, no reading gives a budget or the team is over budget, so no `queue-ready` finding names a proposal, and `plan` fits no stowed task and no refused launch of new work, so no `level-resume` or `level-launch` finding names one.
 Once the load falls, `level-resume`, `level-launch` and `queue-ready` name what waited, as after any refusal for room.
 No bypass by time lets one in, since it would add load to a machine that is still full; the work in flight may finish, so the team's own load drains.
 
@@ -346,7 +346,7 @@ To raise the figure, on Daniel's word, set `load_per_core` in the machine's `~/.
 - `team-level status` says the load's words after its cores line, and `team-capacity status` in its `cpu:` line.
 - Once the cores have been full for 60 minutes, the heartbeat posts one alert in `#coordinator`, "The cores on <machine> have been full since <HH:MM>, so new tasks and stowed ones wait while the work in flight goes on: ...", which names `load_per_core`, and marks it resolved once they ease or the load cannot be read.
   It is no sweep finding, since there is nothing for the coordinator to fix.
-- `team-doctor` warns only on a load it cannot read ("What the doctor says" below).
+- Of the load, `team-doctor` warns only when the average cannot be read, and fails when the cores cannot be counted ("What the doctor says" below).
 
 ## Stowing
 
@@ -429,7 +429,7 @@ macOS has no cgroups, so nothing is raised there.
 
 `team-doctor`'s `resources` line reads `team-capacity check --json`.
 Its reason starts with the level's words, as `team-level` acknowledges a change, the load's short form last.
-It warns when the load cannot be read, since new work is then admitted by memory alone (`team-capacity load` says why), never on full cores, which are the team at work; the doctor's `health` line passes too when the full cores' alert is its only problem.
+It warns when the load average cannot be read, since new work is then admitted by memory alone (`team-capacity load` says why), and fails when the cores cannot be counted, but never warns on full cores, which are the team at work; the doctor's `health` line passes too when the full cores' alert is its only problem.
 It fails when the user's systemd does not answer or its cgroup does not delegate `cpu` and `memory`, which only Daniel can change (a `user@.service` drop-in, with sudo), since the level's limits need the slice; `team-resume`, which stops on any FAIL, and `team-load-check`, which stops on every FAIL but the gate's and other projects', stop there too.
 It fails on a `capacity.json` or a `level.jsonl` line that is malformed, naming it.
 It warns when the slice or a gate daemon's drop-in is not installed as `install` writes it (`team-capacity install`, Daniel's yes), when the gate's daemon still runs outside the slice or on another GitHub login than its drop-in names (its restart waits on a pipeline), when a live team session runs outside its task's slice (`team-capacity place`, or the heartbeat's next run), and on the lease holder when no reading is under 15 minutes old (the `capacity` step's lines in the heartbeat log say why).

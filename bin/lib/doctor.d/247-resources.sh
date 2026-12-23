@@ -1,8 +1,9 @@
 # resources     `team-capacity check --json`: whether this machine can hold the team's work in its
 #               slice at its level, the level's words first ("manual, minor (30%): 9.2 GiB and 3.6
 #               cores for the team; 6.1 GiB reserved; load 0.4 per core"). On any OS it warns when
-#               the load cannot be read, fix team-capacity load says why, and never on full cores,
-#               which are the team at work. On Linux it fails when systemctl --user
+#               the load average cannot be read, fix team-capacity load says why, fails when the
+#               cores cannot be counted, and never warns on full cores, which are the team at work.
+#               On Linux it fails when systemctl --user
 #               does not answer or the user manager's cgroup does not delegate the cpu and memory
 #               controllers, since the level's limits need the slice; it warns when
 #               agent-team.slice is not installed, a gate daemon unit lacks its drop-in, a running

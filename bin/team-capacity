@@ -81,10 +81,11 @@
 #          exiting 1 unless it passes. Its reason
 #          starts with the level's words (team-level status --json --stored's says: "manual,
 #          minor (30%): 9.2 GiB and 3.6 cores for the team; 6.1 GiB reserved; load 0.4 per
-#          core"). On any OS it WARNs when the load cannot be read ("the load average could not be
-#          read (<reason>), so new work is admitted by memory alone", its fix "team-capacity load
-#          says why"), never on full cores, which are the team at work, and it
-#          FAILs on a capacity.json or a level.jsonl line that is malformed, naming it. On Linux
+#          core"). On any OS it WARNs when the load average cannot be read ("the load average could
+#          not be read (<reason>), so new work is admitted by memory alone", its fix "team-capacity
+#          load says why"), never on full cores, which are the team at work, and it FAILs when the
+#          cores cannot be counted and on a capacity.json or a level.jsonl line that is malformed,
+#          naming it. On Linux
 #          it FAILs, since the level's limits need the slice, when systemctl --user does not
 #          answer or the user manager's cgroup.controllers lacks cpu or memory; it WARNs when
 #          agent-team.slice is not installed as install writes it, a gate daemon unit lacks its
@@ -312,13 +313,14 @@
 #          but the reviewer that the task has never launched (launch_is_new in bin/lib/ledger.jq; a
 #          task with no ledger line is new). Everything else carries on work in flight and goes by
 #          memory alone: a reviewer, a role the task has launched before, a stack, a heavy run and
-#          the gate. The load is read before the lock is taken, and the ledger only when the cores
-#          are full and the kind is a session with a --task; a ledger that cannot be read then fails
-#          the admission with its reason, exit 1. With the load unread the admission goes by memory,
-#          its line (a dry run's too) ending "; the load average could not be read (<reason>), so
-#          memory alone decides". When the reserved memory plus the estimate is at most the budget
-#          and the CPU holds nothing, it exits 0, printing the admission's id (12 lowercase hex
-#          digits from /dev/urandom, made again on a clash with a kept one) alone on its first line
+#          the gate. The load is read before the lock is taken, and the ledger is read to judge new
+#          work only when the cores are full and the kind is a session with a --task; a ledger that
+#          cannot be read then fails the admission with its reason, exit 1. With the load unread the
+#          admission goes by memory, its line (a dry run's too) ending "; the load average could not
+#          be read (<reason>), so memory alone decides". When the reserved memory plus the estimate
+#          is at most the budget and the CPU holds nothing, it exits 0, printing the admission's id
+#          (12 lowercase hex digits from /dev/urandom, made again on a clash with a kept one) alone
+#          on its first line
 #          and saying so on its second, and keeps the admission in
 #          ~/.local/state/agent-team/capacity/admitted.json ({id, at, kind, task, name (a stack's,
 #          else null), bytes, pid (a heavy run's team-heavy, the lock's holder)}, every earlier

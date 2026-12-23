@@ -4041,7 +4041,7 @@ LINES
     "$(jq -cn --arg says "$says" '["T7", "room", "builder", $says]')"
   run_bin -0 team-log --check
 
-  # A reviewer ends work in flight: never held for the CPU.
+  # A reviewer of a task not stowed ends work in flight: not held for the CPU.
   run_bin -0 team-worker T7 reviewer "$wt1" -- go
   echo '0 6.00 0 1/200 4242' >"$TEAM_LOADAVG"
   run_bin -0 team-worker T7 builder "$wt1" -- go
