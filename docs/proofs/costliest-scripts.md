@@ -7,6 +7,8 @@ verified: 2026-12-23
 
 # A run of the usage export, a guard, the janitor's disk step or the checkpoint reads each input its answer depends on at least once, and starts each program it asks at least once
 
+## Metric
+
 This is the first part of the proof for the team's 17 costliest scripts.
 It holds the six that T1016's first PR changes: `team-tokens export`, the guards `session-records-guard`, `command-guard` and `team guard fence`, `team-janitor disk`, and `team-checkpoint`'s part of a worktree.
 The second PR adds the others.
@@ -16,9 +18,7 @@ Two commits are compared throughout.
 **Head** is 24f479c63, the branch with its four changes, after which only documents change.
 So nothing that T995 or T1017 saves is in a difference.
 
-## Metric
-
-CPU seconds, user and system, children included, of one run.
+The metric is CPU seconds, user and system, children included, of one run.
 
 - The export and the disk step: one run on the team's VPS, on its real transcripts, ledger and job directories.
 - A guard: one call, given a Bash call whose command is `git push origin HEAD; rm -f /tmp/x`.
@@ -210,6 +210,12 @@ Of its 90 looks and 32 askings all but 19 go, 103 a run, over the 65 the plan as
 At the plan's 0.0054 s each that is 0.56 s a run; the part went from 0.864 s to 0.240 and 0.235 s, with 16 directories more, 0.62 s less.
 The spec's target, 0.0054 s less for each look that goes, is met on that part; the whole step's CPU fell by 0.5 to 0.9 s between these runs, in which the ledger's own share moves by 0.3.
 
+`team-janitor tmp --dry-run` gained a last line of the same kind and is otherwise as it was, so it has no bound here:
+
+```
+head  real 8.271 user 5.681 sys 0.285  looked at 4 stale names, 0 held by a process; cpu: ledger 5.516 s, processes 0.072 s, names 0.029 s, rest 0.342 s
+```
+
 ### The checkpoint's parts
 
 A checkpoint cannot run whole on the head before the merge, so its CPU, its wall time and how its seconds split are **not measured here**, and the spec's target of 33 s a run waits for the same later ticket.
@@ -222,6 +228,7 @@ round 1: 35 archives, 234 folders, 1957 files, 36.9 MB; CPU s less the library's
 round 2: 35 archives, 234 folders, 1957 files, 36.9 MB; CPU s less the library's start: base 7.94, head 2.70; wall with it: base 26.54, head 9.23; 34 answers the same
 ```
 
+The plan's own script for it, `archive-real.py`, gave 7.73 and 2.42 CPU s earlier that day over the 36 then open, 35 the same.
 The one that differs is T1016's own, whose test repositories stand in folders named `dist` and `test-results`: the head leaves both out, the one change of an answer the plan names.
 
 One worktree's tree with its left-out names, 20 runs each, the library's start of 0.026 s in both, and the same tree:
