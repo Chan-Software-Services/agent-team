@@ -98,11 +98,7 @@ pub fn built() -> Vec<Machine> {
         ),
         machine(
             "Lease and fence",
-            vec![group(
-                "",
-                &[LeaseState::Held, LeaseState::Released],
-                LeaseState::word,
-            )],
+            vec![group("", LeaseState::ALL, LeaseState::name)],
         ),
     ]
 }
