@@ -156,6 +156,36 @@ says() {
   assert_equal "$(says)" "no room: T313, opened at 15:00, has no worker yet"
 }
 
+@test "while the plan says the cores are full, the room names the CPU, before any task that waits" {
+  local full="the machine's cores are full since 22:19: load 29.02 on 8 cores over 5 minutes, 3.63 per core, and new work waits at 1.5 or more"
+  local room="room for one more task at full (90%): 11.7 GiB of 16.9 GiB free, a builder needs 1.7 GiB"
+  local cpu
+  cpu=$(jq -cn --arg says "$full" '{load: 29.02, cpus: 8, per_core: 3.63, figure: 1.5, full: true,
+    since: "2026-12-21T22:19:00Z", error: null, says: $says}')
+  ready a 1 S "the first"
+  plan ".cpu_load = $cpu"
+  run_bin -0 team queue list --json
+  assert_equal "$(jq -c .room <<<"$output")" "$(jq -cn --arg says "no room: $full" '{fits: false, says: $says}')"
+  assert_equal "$(jq -c .findings <<<"$output")" "[]"
+  run_bin -0 team queue list
+  assert_equal "${lines[0]}" "no room: $full"
+  # A task that waits to resume or to launch is the cause's effect, so the cause is named.
+  plan ".cpu_load = $cpu"' | .resume = [{task: "T171", stowed: "2026-11-13T01:00:00Z", roles: ["builder"], needs: 1, fits: false, hold: null}]
+    | .launch = [{task: "T5", refused: "2026-11-13T00:00:00Z", roles: ["reviewer"], needs: 1, fits: true, hold: null}]'
+  assert_equal "$(says)" "no room: $full"
+  # Over budget still comes first.
+  plan ".cpu_load = $cpu | .over = true"
+  assert_equal "$(says)" "no room: over budget"
+  # Cores not full, a load that could not be read, and a plan with no cpu_load, are read as before.
+  plan ".cpu_load = $cpu | .cpu_load.full = false"
+  assert_equal "$(says)" "$room"
+  plan '.cpu_load = {load: null, cpus: 8, per_core: null, figure: 1.5, full: false, since: null,
+    error: "no file", says: "the load average could not be read (no file), so memory alone decides"}'
+  assert_equal "$(says)" "$room"
+  plan
+  assert_equal "$(says)" "$room"
+}
+
 @test "a task opened with no worker holds the room only while the team itself is about to launch it" {
   room="room for one more task at full (90%): 11.7 GiB of 16.9 GiB free, a builder needs 1.7 GiB"
   list_event T40 opened "${TODAY}T17:26:00Z" '{project: "proj"}'
