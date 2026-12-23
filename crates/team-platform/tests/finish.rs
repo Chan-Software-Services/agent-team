@@ -4,12 +4,14 @@
     reason = "a failed expectation is the test's report"
 )]
 
+use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
 use std::process::{Command, ExitStatus};
 use std::time::{Duration, Instant};
 
 use team_model::error::{Class, Error, PlatformReason};
 use team_platform::fake::FakePlatform;
+use team_platform::process;
 use team_platform::{
     Capabilities, Child, Listener, LockGuard, Notice, Peer, Platform, ProcessSpec, ServiceSpec,
     ServiceStatus, Signal, UnixStream,
@@ -147,6 +149,9 @@ impl Platform for Failing {
     fn ancestry(&self, pid: u32) -> Result<Vec<u32>, Error> {
         self.inner.ancestry(pid)
     }
+    fn process_started(&self, pid: u32) -> Result<Option<String>, Error> {
+        self.inner.process_started(pid)
+    }
     fn bound_sockets(&self, pid: u32, limit: Duration) -> Result<Vec<PathBuf>, Error> {
         self.inner.bound_sockets(pid, limit)
     }
@@ -214,4 +219,31 @@ fn a_finish_whose_wait_fails_gives_that_error_and_kills_the_child() {
     assert_eq!(failure, wait_failed(pid));
     assert!(!exists(pid), "the child {pid} is killed and reaped");
     assert!(took < Duration::from_secs(5), "{took:?}");
+}
+
+#[test]
+fn a_start_read_whose_ps_does_not_end_is_a_failed_read_within_its_limit() {
+    let root = tempfile::tempdir().expect("a root");
+    let ps = root.path().join("ps");
+    let written = Command::new("/bin/sh")
+        .args([
+            "-c",
+            "printf '#!/bin/sh\\nexec sleep 30\\n' >\"$1\" && chmod 755 \"$1\"",
+        ])
+        .args([OsStr::new("sh"), ps.as_os_str()])
+        .status()
+        .expect("the script is written");
+    assert!(written.success());
+    let started = Instant::now();
+    let refused = process::start_listed_by(&ps, 1, Duration::from_millis(200))
+        .expect_err("a ps that does not end");
+    let took = started.elapsed();
+    assert!(took < Duration::from_secs(10), "{took:?}");
+    assert_eq!(refused.class, Class::Unavailable);
+    assert!(
+        refused
+            .to_string()
+            .contains("when process 1 started could not be read"),
+        "{refused}"
+    );
 }

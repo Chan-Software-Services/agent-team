@@ -4,8 +4,9 @@
 #   teamd serve, the user service agent-team-teamd (teamd service; a systemd user unit on Linux, a
 #   LaunchAgent on macOS), runs this checkout's bin/team-timers run at each five-minute mark while
 #   the flag ~/.local/state/agent-team/heartbeat-enabled exists, one run at a time, and at once when
-#   it starts and the last run is over five minutes old, with the TEAM_HOME and PATH its service was
-#   written with and TEAM_HEARTBEAT_JOB=agent-team-teamd. enable and disable set the flag; teamd
+#   it starts, no run of the teamd before it is still going and the last run is over five minutes
+#   old, with the TEAM_HOME and PATH its service was written with and
+#   TEAM_HEARTBEAT_JOB=agent-team-teamd. enable and disable set the flag; teamd
 #   keeps serving either way, since the ledger's appends need it. At the same marks on the holder,
 #   teamd runs each project's production checks itself (team uptime run --help says how), so no
 #   step here runs them. On macOS, agent-team.caffeinate,

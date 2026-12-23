@@ -233,6 +233,11 @@ macro_rules! contract_suite {
         }
 
         #[test]
+        fn a_processs_start_is_read_until_the_process_ends() {
+            $crate::contract::a_processs_start_is_read_until_the_process_ends::<$subject>();
+        }
+
+        #[test]
         fn the_socket_names_its_peers_uid_and_pid() {
             $crate::contract::the_socket_names_its_peers_uid_and_pid::<$subject>();
         }
@@ -1524,6 +1529,35 @@ pub fn a_processs_ancestry_runs_through_its_parents<S: Subject>() {
         .ancestry(u32::try_from(i32::MAX).expect("a pid"))
         .expect_err("no process has that pid");
     assert_eq!(gone.class, Class::Unavailable);
+}
+
+pub fn a_processs_start_is_read_until_the_process_ends<S: Subject>() {
+    let root = root();
+    let subject = platform::<S>(root.path());
+    let child = subject
+        .spawn(&shell("exec sleep 600", &[]))
+        .expect("the child spawns");
+    let running = subject.process_started(child.id());
+    let again = subject.process_started(child.id());
+    subject
+        .signal(&child, Signal::Terminate)
+        .expect("the group is signalled");
+    until("the child ends", || {
+        process_has_ended_unreaped(child.id()).then_some(())
+    });
+    let ended = subject.process_started(child.id());
+    let pid = child.id();
+    subject.reap(child).expect("the child is reaped");
+    let running = running.expect("the read").expect("the child runs");
+    assert_eq!(again.expect("the second read"), Some(running));
+    assert_eq!(ended.expect("the read of an ended child"), None);
+    assert_eq!(subject.process_started(pid).expect("the read"), None);
+    assert!(
+        subject
+            .process_started(process::id())
+            .expect("the test's own start")
+            .is_some()
+    );
 }
 
 pub fn the_socket_names_its_peers_uid_and_pid<S: Subject>() {
