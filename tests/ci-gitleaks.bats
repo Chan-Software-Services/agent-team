@@ -1,9 +1,9 @@
 #!/usr/bin/env bats
 # tests/ci-gitleaks, which CI's data job, bats shards and future-clock job run to install the pinned
 # gitleaks: on a stub curl that writes an archive, a matching one installs, a mismatching one fails
-# naming the checksum and installs nothing, a failed download fails, and GITHUB_PATH gets the
-# directory. The script runs from a checkout of its own, so its pin is that checkout's
-# bin/lib/tools.lock, and no pin is restated here.
+# naming the checksum and installs nothing, a failed download fails, as does a lock that pins no
+# archive, and GITHUB_PATH gets the directory. The script runs from a checkout of its own, so its
+# pin is that checkout's bin/lib/tools.lock, and no pin is restated here.
 
 load helpers/common
 
@@ -49,6 +49,8 @@ pin() {
   assert_equal "$(<"$GITHUB_PATH")" "$BATS_TEST_TMPDIR/bin-dir"
   assert_contains "$(<"$STUB_CALLS/curl.log")" "https://github.com/gitleaks/gitleaks/releases/download/v$version/gitleaks_${version}_linux_x64.tar.gz"
   assert_contains "$(<"$STUB_CALLS/curl.log")" '"--retry","5"'
+  # A stalled transfer ends, so --retry has a failure to act on.
+  assert_contains "$(<"$STUB_CALLS/curl.log")" '"--speed-limit","1","--speed-time","60"'
 }
 
 @test "a relative directory is put on GITHUB_PATH as an absolute path, and with no GITHUB_PATH nothing is written" {
@@ -78,6 +80,15 @@ pin() {
   assert_equal "$status" 1
   assert_contains "$stderr" "the download of gitleaks_${version}_linux_x64.tar.gz failed"
   [[ ! -e $BATS_TEST_TMPDIR/bin-dir ]]
+}
+
+@test "a lock that pins no gitleaks archive fails saying so, and installs nothing" {
+  jq 'del(.tools[] | select(.name == "gitleaks"))' "$REPO_ROOT/bin/lib/tools.lock" >"$checkout/bin/lib/tools.lock"
+  ci_gitleaks "$BATS_TEST_TMPDIR/bin-dir"
+  assert_equal "$status" 1
+  assert_contains "$stderr" "pins no gitleaks archive"
+  [[ ! -e $BATS_TEST_TMPDIR/bin-dir ]]
+  assert_equal "$(<"$GITHUB_PATH")" ""
 }
 
 @test "--help prints the header, and no directory or two are a malformed command line" {

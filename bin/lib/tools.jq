@@ -3,16 +3,16 @@
 # Each result is {name, version_cmd, version_pattern, pin, min, pin_mismatch, show_path, source},
 # source being the exact install command for this machine; a tool whose lock entry does not name
 # $os is left out. tool_dirs($os; $home; $nvm; $brew; $root) gives the directories the tools are
-# installed into on $os, for the library's PATH; for CI, download_sources($os; $machine) gives
-# each download tool's install command alone, and download_install($name; $os; $machine) or
-# release_install($name; $os; $machine) one tool's.
+# installed into on $os, for the library's PATH; for CI, download_install($name; $os; $machine)
+# or release_install($name; $os; $machine) gives one tool's install command alone.
 #
 # A tool the lock installs from GitHub or a publisher's archive has no pin or source of its own:
 # `from` picks "release", "fork" or "download", and the pin and the command come from that object.
 #   release  {repo, tag, sha256: {<os>-<arch>: hash}}: the archive
 #            <name>-<version>-<os>-<arch>.tar.gz of the GitHub release, its binary <name> at the
-#            archive's root, downloaded with a failure retried (curl --retry), and checked against
-#            the recorded SHA-256 before it is unpacked.
+#            archive's root, downloaded with a failure retried (curl --retry), a transfer stalled
+#            under 1 byte a second for 60 s among them, and checked against the recorded SHA-256
+#            before it is unpacked.
 #            <version> is the tag (v3.1.5) without any <name>- before it, as a repository that
 #            releases more than one thing tags (comment-check-v0.1.0); the pin is it without the v.
 #   fork     {repo, commit, version}: a build of that commit (make build, then bin/<name>); version
@@ -20,10 +20,10 @@
 #   download {version, index, archives: {<os>-<arch>: {url, sha256, member}}}: a publisher's
 #            archive (MongoDB's Database Tools, a GitHub release whose archives are not named as
 #            release's are), a .tgz, .tar.gz or .zip whose member is the binary's path inside it;
-#            it is downloaded to a mktemp file with a failure retried, checked against the recorded
-#            SHA-256, only the member unpacked into a mktemp -d directory and installed as <name>
-#            with mode 755, and both removed. index is the publisher's release index, which a
-#            platform with no recorded archive is pointed at.
+#            it is downloaded to a mktemp file with a failure or a stall retried as release's is,
+#            checked against the recorded SHA-256, only the member unpacked into a mktemp -d
+#            directory and installed as <name> with mode 755, and both removed. index is the
+#            publisher's release index, which a platform with no recorded archive is pointed at.
 #   dir      {<os>: directory}: where the binary goes on each OS, which also says which OSes check
 #            it.
 
@@ -45,7 +45,7 @@ def release_source($os; $machine):
       "bin/lib/tools.lock records no \($p) archive of \($name) \($r.tag); see https://github.com/\($r.repo)/releases/tag/\($r.tag)"
     else
       (if $os == "macos" then "shasum -a 256 -c" else "sha256sum -c -" end) as $check
-      | "f=$(mktemp) && curl --retry 5 --retry-all-errors -fsSLo \"$f\" https://github.com/\($r.repo)/releases/download/\($r.tag)/\($archive)"
+      | "f=$(mktemp) && curl --retry 5 --retry-all-errors --speed-limit 1 --speed-time 60 -fsSLo \"$f\" https://github.com/\($r.repo)/releases/download/\($r.tag)/\($archive)"
         + " && echo \"\($r.sha256[$p])  $f\" | \($check)"
         + " && \(sudo_for($dir))mkdir -p \($dir) && \(sudo_for($dir))tar -xzf \"$f\" -C \($dir) \($name) && rm -f \"$f\""
     end;
@@ -64,16 +64,11 @@ def download_source($os; $machine):
       (if $os == "macos" then "shasum -a 256 -c" else "sha256sum -c -" end) as $check
       | (if $a.url | endswith(".zip") then "unzip -q \"$f\" \($a.member) -d \"$d\""
          else "tar -xzf \"$f\" -C \"$d\" \($a.member)" end) as $unpack
-      | "f=$(mktemp) && d=$(mktemp -d) && curl --retry 5 --retry-all-errors -fsSLo \"$f\" \($a.url)"
+      | "f=$(mktemp) && d=$(mktemp -d) && curl --retry 5 --retry-all-errors --speed-limit 1 --speed-time 60 -fsSLo \"$f\" \($a.url)"
         + " && echo \"\($a.sha256)  $f\" | \($check) && \($unpack)"
         + " && \(sudo_for($dir))mkdir -p \($dir) && \(sudo_for($dir))install -m 755 \"$d/\($a.member)\" \($dir)/\($name)"
         + " && rm -rf \"$f\" \"$d\""
     end;
-
-# The install command of each download tool on $os and $machine, in the lock's order: what CI's
-# toolkits job runs, so a new download entry needs no change there.
-def download_sources($os; $machine):
-  .tools[] | select(.from == "download" and .dir[$os]) | download_source($os; $machine);
 
 # The install command of the download tool $name on $os and $machine: what CI runs for the one it
 # needs.

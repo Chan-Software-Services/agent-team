@@ -125,7 +125,7 @@ daemon_restart_logged() {
   assert_contains "$output" "tools: running: $restart"
   assert_contains "$output" "tools: restarted the gate's daemon, so it runs the installed no-mistakes and reads your login shell's PATH again"
   assert_equal "$(cat "$STUB_CALLS/no-mistakes-daemon.log")" "daemon restart"
-  assert_contains "$(cat "$HOME/.local/state/agent-team/bootstrap.log")" "tools: $restart"
+  assert_contains "$(tail -n3 "$HOME/.local/state/agent-team/bootstrap.log")" "tools: $restart"
   # The restarted daemon reads the login shell's PATH, so the rc lines are there before it starts.
   assert_contains "$(cat "$STUB_CALLS/bashrc-at-restart")" 'export PATH="$HOME/.no-mistakes/bin:$PATH" # team-bootstrap'
 
@@ -175,13 +175,20 @@ daemon_restart_logged() {
   [[ $output != *"daemon restart"* ]]
 }
 
-@test "tools: a failing gate uv line restarts the daemon with nothing to install, so it takes the login shell's PATH again" {
+@test "tools: a failing gate uv line or a uv install restarts the daemon, so it takes the login shell's PATH again" {
   tools_at arch
   daemon_restart_logged
   mkdir -p "$BATS_TEST_TMPDIR/no-uv"
   daemon_path "$BATS_TEST_TMPDIR/no-uv"
   run_bin -0 team-bootstrap --stage tools
   assert_contains "$output" "tools: running: no-mistakes daemon restart"
+  assert_equal "$(cat "$STUB_CALLS/no-mistakes-daemon.log")" "daemon restart"
+
+  # With no uv the gate uv line only warns: the run that installs uv restarts the daemon too.
+  : >"$STUB_CALLS/no-mistakes-daemon.log"
+  answer "$(lock_of uv .version_cmd)"
+  run_bin -0 team-bootstrap --stage tools
+  assert_contains "$output" "uv/releases/download"
   assert_equal "$(cat "$STUB_CALLS/no-mistakes-daemon.log")" "daemon restart"
 }
 

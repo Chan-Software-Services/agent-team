@@ -4,10 +4,11 @@
 #
 # Usage: tests/ci-gitleaks <dir>
 #
-# Downloads the gitleaks Linux x64 archive that bin/lib/tools.lock pins, with curl's retries,
-# checks its SHA-256 against the lock's and extracts `gitleaks` into <dir>, made if it is not
-# there. When GITHUB_PATH is set, <dir>, as an absolute path, is appended to it, so the steps after
-# this one find gitleaks on PATH. The lock holds the pin, and this script and CI's jobs hold none.
+# Downloads the gitleaks Linux x64 archive that bin/lib/tools.lock pins, with curl's retries (of a
+# failure, or of a transfer stalled under 1 byte a second for 60 s), checks its SHA-256 against the
+# lock's and extracts `gitleaks` into <dir>, made if it is not there. When GITHUB_PATH is set,
+# <dir>, as an absolute path, is appended to it, so the steps after this one find gitleaks on PATH.
+# The lock holds the pin, and this script and CI's jobs hold none.
 #
 # Exit 0 installed; 1 the lock pins no archive, or the download or the checksum failed, and nothing
 # is installed; 2 a malformed command line.
@@ -29,7 +30,7 @@ archive=${url##*/}
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 cd "$work"
-curl --retry 5 --retry-all-errors -fsSLO "$url" ||
+curl --retry 5 --retry-all-errors --speed-limit 1 --speed-time 60 -fsSLO "$url" ||
   { echo "ci-gitleaks: the download of $archive failed" >&2; exit 1; }
 echo "$sha256  $archive" | sha256sum -c - >&2 ||
   { echo "ci-gitleaks: $archive does not match its pinned SHA-256 checksum" >&2; exit 1; }

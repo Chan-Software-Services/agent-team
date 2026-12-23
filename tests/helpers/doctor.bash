@@ -581,7 +581,7 @@ release_fix() {
   repo=$(lock_of "$name" .release.repo)
   tag=$(lock_of "$name" .release.tag)
   sha=$(lock_of "$name" ".release.sha256[\"$platform\"]")
-  echo "f=\$(mktemp) && curl --retry 5 --retry-all-errors -fsSLo \"\$f\" https://github.com/$repo/releases/download/$tag/$name-${tag#"$name-"}-$platform.tar.gz && echo \"$sha  \$f\" | $check && mkdir -p ~/.local/bin && tar -xzf \"\$f\" -C ~/.local/bin $name && rm -f \"\$f\""
+  echo "f=\$(mktemp) && curl --retry 5 --retry-all-errors --speed-limit 1 --speed-time 60 -fsSLo \"\$f\" https://github.com/$repo/releases/download/$tag/$name-${tag#"$name-"}-$platform.tar.gz && echo \"$sha  \$f\" | $check && mkdir -p ~/.local/bin && tar -xzf \"\$f\" -C ~/.local/bin $name && rm -f \"\$f\""
 }
 
 # The fix of download tool <name> on <platform> (the lock's <os>-<arch> name): its archive of the
@@ -597,7 +597,7 @@ download_fix() {
     tar) unpack="tar -xzf \"\$f\" -C \"\$d\" $member" ;;
     unzip) unpack="unzip -q \"\$f\" $member -d \"\$d\"" ;;
   esac
-  echo "f=\$(mktemp) && d=\$(mktemp -d) && curl --retry 5 --retry-all-errors -fsSLo \"\$f\" $url && echo \"$sha  \$f\" | $check && $unpack && mkdir -p ~/.local/bin && install -m 755 \"\$d/$member\" ~/.local/bin/$name && rm -rf \"\$f\" \"\$d\""
+  echo "f=\$(mktemp) && d=\$(mktemp -d) && curl --retry 5 --retry-all-errors --speed-limit 1 --speed-time 60 -fsSLo \"\$f\" $url && echo \"$sha  \$f\" | $check && $unpack && mkdir -p ~/.local/bin && install -m 755 \"\$d/$member\" ~/.local/bin/$name && rm -rf \"\$f\" \"\$d\""
 }
 
 # Every tool of <os> answers at <version> (default its pin or min), or is missing (version "-").

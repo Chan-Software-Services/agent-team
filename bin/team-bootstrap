@@ -71,10 +71,10 @@
 #              Daniel's step); then servers/install, while the servers line fails.
 #              Then, after any install and any rc line below that the run makes, the gate's daemon,
 #              when no-mistakes daemon status says it runs: no-mistakes daemon restart (never
-#              --force, which would kill a gate run), after the stage ran the tool no-mistakes
-#              line's install or while the doctor's gate daemon or gate uv line failed, so the new
-#              binary runs without a reboot and the daemon takes your login shell's PATH anew (on
-#              Linux the restart keeps team-capacity install's drop-in); a daemon not running is
+#              --force, which would kill a gate run), after the stage ran the tool no-mistakes or
+#              tool uv line's install or while the doctor's gate daemon or gate uv line failed, so
+#              the new binary runs without a reboot and the daemon takes your login shell's PATH
+#              anew (on Linux the restart keeps team-capacity install's drop-in); one not running is
 #              left, a dry run says the restart it would run, and one a running pipeline refuses, or
 #              that fails otherwise, is said, with no-mistakes daemon restart (never --force) as the
 #              step once no gate runs, the stage going on, so the check stage's doctor run shows the
@@ -517,7 +517,7 @@ stage_tools() {
   local check verdict reason fix todo=() names=() commands=() line dir file nvm_shown=0 gate=0 restart=0
   while IFS=$'\t' read -r check verdict reason fix; do
     case $fix in 'sudo pacman '* | 'brew '*) continue ;; esac
-    [[ $check != 'tool no-mistakes' ]] || restart=1
+    [[ $check != 'tool no-mistakes' && $check != 'tool uv' ]] || restart=1
     if [[ $fix == *'sudo '* ]]; then
       names+=("${check#tool }") commands+=("$fix")
     else
@@ -534,9 +534,9 @@ stage_tools() {
   done < <(lines '^gate-agent$')
   # The pinned MCP servers (servers/install), after the Node they install with.
   while IFS=$'\t' read -r check verdict reason fix; do todo+=("$fix"); done < <(lines '^servers$')
-  # The gate's daemon, restarted once the installs are done, after a no-mistakes install or while
-  # its gate daemon or gate uv line fails; each line's own fix ends in that restart, which this
-  # stage runs itself, never as a todo.
+  # The gate's daemon, restarted once the installs are done, after a no-mistakes or uv install or
+  # while its gate daemon or gate uv line fails; each line's own fix ends in that restart, which
+  # this stage runs itself, never as a todo.
   passes '^gate (daemon|uv)$' || restart=1
   if ((${#todo[@]} + ${#commands[@]} == 0)); then
     restart_gate_daemon $restart

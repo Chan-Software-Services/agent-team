@@ -421,14 +421,15 @@ jobs:
       # MongoDB 8.0 starts or exits by the kernel's version (tests/toolkits/helpers/mongo.mjs).
       - name: Show the kernel
         run: uname -r
-      # Every download tool of bin/lib/tools.lock (from: download, MongoDB's Database Tools
-      # among them), by the lock's own commands for this runner, each archive checked against its
-      # SHA-256.
-      - name: Install the lock's downloaded tools
+      # MongoDB's Database Tools, which prod-mongo's cases run, by bin/lib/tools.lock's own
+      # commands for this runner, each archive checked against its SHA-256.
+      - name: Install the lock's Database Tools
         run: |
-          mapfile -t fixes < <(jq -L bin/lib -r --arg os arch --arg machine x86_64 'include "tools"; download_sources($os; $machine)' bin/lib/tools.lock)
-          ((${#fixes[@]}))
-          for fix in "${fixes[@]}"; do bash -c "$fix" || exit 1; done
+          for tool in mongodump mongorestore mongoimport; do
+            fix=$(jq -L bin/lib -r --arg os arch --arg machine x86_64 --arg tool "$tool" 'include "tools"; download_install($tool; $os; $machine)' bin/lib/tools.lock)
+            [[ -n $fix ]]
+            bash -c "$fix"
+          done
           echo "$HOME/.local/bin" >>"$GITHUB_PATH"
       # The toolchain rust-toolchain.toml pins, so the rust toolkit's real-cargo cases run here,
       # which RUST_TOOLKIT_TESTS makes fail instead of skipping.
