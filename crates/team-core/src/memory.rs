@@ -7,6 +7,8 @@ use team_platform::Platform;
 
 pub use team_model::memory::*;
 
+pub mod gather;
+
 pub const STAGED: &str = ".scratch/memory-filing";
 
 const TOPIC_MARK: char = '@';
