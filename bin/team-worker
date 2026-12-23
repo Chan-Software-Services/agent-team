@@ -327,7 +327,10 @@
 # names it, as its message or at the end of its request (a launch logged before message was), and by
 # a line of ~/.local/state/agent-team/ops-requests, to which T0's ops launch, which logs nothing,
 # appends "<message id> <UTC time> <session>" once its session starts; so a relaunch needs a new
-# message. The launch logs request (the link) and message (its id).
+# message. The launch logs request (the link) and message (its id). Where its toolkits would read
+# 1Password through team-op-approve (a headless host, or one with its place) and nothing answers
+# there, an ops launch is refused the same way (exit 1, nothing started or logged, the message
+# unused), with the commands Daniel runs in their own account (bin/lib/op-ask --listening).
 # Nothing in the worktree configures or instructs a planner, builder, reviewer or topic session:
 # each launches with --setting-sources user, so no project or local settings (the worktree's
 # .claude/ settings, hooks, rules, skills, commands and agents) and no CLAUDE.md or AGENTS.md of the
@@ -818,6 +821,7 @@ if [[ $role == ops ]]; then
   ops_task=$task
   [[ $task != T0 ]] || ops_task=''
   reason=$(daniel_message "$request_message" ops "$ops_task" "$place" 2>&1 >/dev/null) || die "$reason"
+  if why=$(op_approver_refusal); then die "$why"; fi
 fi
 
 # A planner, builder, reviewer or topic session takes its project's instructions from origin/<base>

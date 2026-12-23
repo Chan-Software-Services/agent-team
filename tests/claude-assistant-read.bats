@@ -7,6 +7,7 @@
 
 load helpers/common
 load helpers/signals
+load helpers/approver
 
 ASSISTANT=1570965039278596199
 THREAD=1571000000000000001
@@ -373,6 +374,37 @@ How many stalls are booked for the next convention?"
   says 1562486564871995482
   refused 1 "channel 1562486564871995482 cannot be read from Discord, so it is not known to be under #assistant ($ASSISTANT): curl: (22) The requested URL returned error: 404" \
     --request "$link" --toolkit prod-read --file "$question"
+}
+
+@test "a start whose toolkits would ask team-op-approve is refused where nothing answers, naming what Daniel runs, with their message unused" {
+  says "$ASSISTANT"
+  local place=$TEAM_SYSTEM_ROOT/run/agent-team-op
+  local run_it="Daniel runs, in their own account and outside tmux, eval \$(op signin) and then ~/.local/bin/team-op-approve"
+
+  # A desktop host asks only where the place is, since the servers then use it.
+  mkdir -p "$place"
+  start -1 -- --request "$link" --toolkit prod-read --file "$question"
+  assert_contains "$stderr" "claude-assistant-read: nothing answers at $place/approve.sock ("
+  assert_contains "$stderr" "): $run_it"
+  nothing_started
+
+  # A headless host asks with the place or without it.
+  rmdir "$place"
+  stub_command uname
+  stub_reply uname Linux
+  stub_reply systemctl multi-user.target
+  refused 1 "nothing answers at $place/approve.sock (there is no directory $place): $run_it" \
+    --request "$link" --toolkit prod-read --file "$question"
+}
+
+@test "a start on a headless host goes on where something answers at the place" {
+  [[ $(uname -s) == Linux ]] || skip "a socket under a test's directory is over macOS's path limit"
+  says "$ASSISTANT"
+  stub_reply systemctl multi-user.target
+  listen_at_the_approvers_place
+  start -0 -- --request "$link" --toolkit prod-read --file "$question"
+  assert_equal "$output" 4f2a9c1e
+  end_approvers_listener
 }
 
 @test "a message more than an hour old is refused" {

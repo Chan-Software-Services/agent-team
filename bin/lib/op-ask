@@ -1,0 +1,144 @@
+#!/usr/bin/env -S python3 -I
+# Ask bin/team-op-approve, which Daniel runs in their own account, for what a production read needs,
+# on a host with no 1Password app.
+#
+# Usage: op-ask --place
+#        op-ask --listening
+#        op-ask <name> <reference>...
+#
+#   --place      exit 0 when the place, /run/agent-team-op, is there: a directory and no link.
+#   --listening  exit 0 when something answers there, else 1, saying why and what starts it.
+#
+# Otherwise ask for the references, as <name>, and print their values as a JSON array of strings in
+# the references' order. When any is not had, print nothing, say why in one line and exit 1, as
+# after 100 s with no answer. The protocol is in team-op-approve's header.
+#
+# The tests move the place under TEAM_SYSTEM_ROOT and may shorten the wait, never lengthen it
+# (TEAM_OP_ASK_SECONDS).
+import base64
+import json
+import os
+import socket
+import stat
+import sys
+import time
+
+PROTOCOL = 1
+PLACE = os.environ.get("TEAM_SYSTEM_ROOT", "") + "/run/agent-team-op"
+SOCKET = PLACE + "/approve.sock"
+# Within the 120 s a toolkit's server has to start in.
+WAIT_SECONDS = 100
+
+
+class Failed(Exception):
+    pass
+
+
+def place():
+    try:
+        return stat.S_ISDIR(os.lstat(PLACE).st_mode)
+    except OSError:
+        return False
+
+
+def unanswered(why):
+    return Failed(
+        f"nothing answers at {SOCKET} ({why}): Daniel runs, in their own account and outside tmux, "
+        "eval $(op signin) and then ~/.local/bin/team-op-approve"
+    )
+
+
+def connect():
+    if not place():
+        raise unanswered(f"there is no directory {PLACE}")
+    connection = socket.socket(socket.AF_UNIX)
+    connection.settimeout(5)
+    try:
+        connection.connect(SOCKET)
+    except OSError as error:
+        connection.close()
+        raise unanswered(error.strerror or str(error)) from None
+    return connection
+
+
+def answer(connection, request, seconds):
+    deadline = time.monotonic() + seconds
+    received = b""
+    try:
+        connection.sendall(request)
+        while b"\n" not in received:
+            connection.settimeout(max(deadline - time.monotonic(), 0.001))
+            more = connection.recv(65536)
+            if not more:
+                raise Failed("team-op-approve went away before it answered")
+            received += more
+    except TimeoutError:
+        raise Failed(f"team-op-approve did not answer within {seconds:g} s") from None
+    except OSError as error:
+        raise Failed(f"team-op-approve went away: {error.strerror or error}") from None
+    return received.split(b"\n", 1)[0]
+
+
+def values(line, references):
+    unreadable = Failed("the answer is not one op-ask reads: update the checkout")
+    try:
+        said = json.loads(line)
+        if "refused" in said:
+            raise Failed("team-op-approve refused: " + " ".join(str(said["refused"]).split()))
+        results = said["results"]
+        if said["protocol"] != PROTOCOL or len(results) != len(references):
+            raise unreadable
+        found = []
+        for reference, result in zip(references, results):
+            if "error" in result:
+                why = " ".join(str(result["error"]).split())
+                raise Failed(f"op read failed for {reference}: {why}")
+            found.append(base64.b64decode(result["value"], validate=True).decode(errors="replace"))
+    except (ValueError, KeyError, TypeError):
+        raise unreadable from None
+    return found
+
+
+def seconds():
+    try:
+        return min(float(os.environ["TEAM_OP_ASK_SECONDS"]), WAIT_SECONDS)
+    except (KeyError, ValueError):
+        return WAIT_SECONDS
+
+
+def help_text():
+    with open(__file__, encoding="utf-8") as script:
+        for line in script.readlines()[1:]:
+            if not line.startswith("#"):
+                break
+            print(line[2:].rstrip() if line.startswith("# ") else line[1:].rstrip())
+
+
+def main(arguments):
+    if arguments[:1] == ["--help"]:
+        help_text()
+        return 0
+    if arguments == ["--place"]:
+        return 0 if place() else 1
+    listening = arguments == ["--listening"]
+    if not listening and (len(arguments) < 2 or arguments[0].startswith("-")):
+        print("usage: op-ask --place | --listening | <name> <reference>...", file=sys.stderr)
+        return 2
+    try:
+        with connect() as connection:
+            if not listening:
+                name, *references = arguments
+                request = {"protocol": PROTOCOL, "name": name, "references": references}
+                line = answer(connection, (json.dumps(request) + "\n").encode(), seconds())
+                print(json.dumps(values(line, references)))
+    except Failed as failure:
+        print(f"op-ask: {failure}", file=sys.stderr)
+        return 1
+    return 0
+
+
+if __name__ == "__main__":
+    try:
+        sys.exit(main(sys.argv[1:]))
+    except KeyboardInterrupt:
+        sys.exit(130)

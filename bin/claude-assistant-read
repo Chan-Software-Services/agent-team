@@ -63,7 +63,10 @@
 #      at a public provider (refused_emails records), naming no address;
 #  12. no registry project whose toolkits list holds every given kit, or more than one: "no one
 #      project lists <kits> in its toolkits";
-#  13. a project base the primary checkout cannot read as origin/<base> after its fetch.
+#  13. a project base the primary checkout cannot read as origin/<base> after its fetch;
+#  14. toolkits that would read 1Password through team-op-approve (a headless host, or one with its
+#      place) with nothing answering there, with the commands Daniel runs in their own account
+#      (bin/lib/op-ask --listening).
 #
 # The read directory is the team home's .claude/worktrees/assistant-read/: the team home is
 # trusted (team-doctor's trust team home line), its git ignores .claude/worktrees/, so nothing
@@ -334,6 +337,7 @@ if fetch_locked --stderr "$NET_ERR" "$primary" origin_git -C "$primary" fetch -q
 fi
 git -C "$primary" rev-parse -q --verify "refs/remotes/origin/$base^{commit}" >/dev/null ||
   die "$project's base origin/$base cannot be read in its primary checkout $primary, so the read has no docs"
+if why=$(op_approver_refusal); then die "$why"; fi
 
 # From here every file made is removed on any end but a launch that printed an id.
 launched=0

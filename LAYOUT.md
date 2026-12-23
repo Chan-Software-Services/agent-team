@@ -72,6 +72,7 @@ One path per bullet and one thing per line of at most 300 characters, alphabetic
     - `ledger-relay.sh`: the ledger relay of a write-confined session: `ledger_append` spools there its one relayed kind, `walk-message`, and `bin/hooks/ledger-relay` appends each spooled line from outside the domain once its writer, kind and task hold.
     - `lifecycle.json`: the task lifecycle's table, generated from `team-model`'s by `teamd generate lifecycle` and held to it by a drift test: its statuses, phases, paths, what each kind may follow and does, the park causes and what ends each, and its cutovers, which `ledger.jq` imports.
     - `nightly-suite`: the Mac's nightly bats suite: `run` runs it from a clone of the checkout's commit under `team-heavy`, `status` shows the latest night, and the heartbeat's `step` starts the run and lists a bad night for the coordinator.
+    - `op-ask`: the team account's end of `team-op-approve`, for a toolkit's server and a production session's launch: its header lists what it answers.
     - `opencode-gate`: the gate's opencode wrapper, which `team-bootstrap` installs in `~/.no-mistakes/bin` and Daniel's no-mistakes config names on an opencode gate, and which starts only OpenCode 2, loads `opencode-guard/` and names `gate-rules.md` as an instruction.
     - `opencode-guard/`: the OpenCode 2 plugin directory, its `server.js` running `command-guard` before each shell call of an OpenCode gate's agents and refusing whole the tools it cannot judge (`execute` and three more), its refusals ending with its checks line.
     - `opencode-probe.mjs`: `team-doctor`'s `gate-agent` probe that the installed wrapper's opencode refuses a denied shell call through `opencode-guard/`, on a fake model on the loopback in a throwaway HOME, so no model is called.
@@ -112,6 +113,7 @@ One path per bullet and one thing per line of at most 300 characters, alphabetic
     - `worker-login`: the worker login's GitHub account, one `login=<name>` line, a committed constant; with no such file the worker login is off and every session runs on the machine's own GitHub login.
     - `workers.jq`: `team-time`'s worker lifetimes, from each launch to its done, pr or ticket-done, review, replacement, stow or close, with their averages by role, path, project, model and toolkits, the longest, the running, and the classes and breakdown of their time rows.
     - `working-set.awk`: a cgroup's working set (`memory.current` less the reclaimable page cache) and its swap, the one measure of memory use `team-capacity`, `team-heavy` and `team-level` read a cgroup by.
+  - `bin/team-op-approve`: one Python file of the standard library, which Daniel copies to their own account on a headless host and runs there: it listens at `/run/agent-team-op/approve.sock` and reads from 1Password each value they answer `yes` to, for the team account.
 - `Cargo.lock`: the Cargo workspace's lock file, committed, which `tests/run rust`'s clippy, test and `cargo-deny` steps take with `--locked`.
 - `Cargo.toml`: the Cargo workspace at the root, virtual (`members = ["crates/*"]`, resolver 3), its shared package keys, the lints every crate takes (`[workspace.lints]`) and the release profile, whose `overflow-checks` makes an overflow a panic.
 - `CLAUDE.md`: the rules every session of this repository starts with, which `tests/repo.bats` holds to a byte cap.
@@ -310,6 +312,7 @@ One path per bullet and one thing per line of at most 300 characters, alphabetic
   - `tests/guard-injection.bats`: runs each injection file's cases through each role's PreToolUse hooks (a gate agent's through `opencode-guard/` too) in the state each names, and a scanner's through its posting script, checking each checks line and report, the faults and the corpus itself.
   - `tests/guard-paths`: rewrites each unguarded path variable a test hands git or `rm -r` to `${var:?}`, and with `--check` names each one left.
   - `tests/helpers/`: the helpers, among them:
+    - `approver.bash`: a listener at `team-op-approve`'s socket under `TEAM_SYSTEM_ROOT`, for the tests of a production session's launch.
     - `clockshift.c`: the clock shim `tests/run bats --clock-ahead` builds and loads with `LD_PRELOAD`, moving each process's wall clock ahead by `CLOCKSHIFT_SECONDS`; its header says what it does not move.
     - `confine-seams.py`: runs `bin/lib/confine.py`, which has no test seam, on another ABI, a domain that cannot be entered, or a Mac with a stand-in `sandbox-exec`.
     - `discord-stub`: the sandbox's Discord for `door-discord`, a Python HTTP server on the loopback answering Discord's routes from a fixture directory and recording each call, which `discord_stub` starts.

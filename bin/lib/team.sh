@@ -14,29 +14,30 @@
 # refused_emails, ledger_append, teamd_run, ledger_push, records_push, task_events,
 # task_event_array, known_task_events, open_task_events, task_status, task_worktrees, plan_task_dir,
 # plan_files, script_place_refusal, local_path, archive_left_out, rsync_rule, archive_task_dir,
-# machine_name, os_release, team_os, host_headless, claude_cache_dir, tool_dirs, team_tool_path,
-# fence_reason, offline_since, offline_hold, lease_refusal, worker_refusal, assistant_refusal,
-# capture_refusal, toolkit_refusal, task_own_dirs, path_under, lease_reason, lease_gate,
-# worktree_git_dir, wt_run, wt_git, proof_wanted, proof_check, worktree_git_mismatch,
-# worktree_git_refusal, worktree_changes, memory_setting, same_path, bounded, detached,
-# docker_bounded, docker_silence, trust_probe, pool_name, pool_status, pool_entry, pool_slot,
-# pool_slots, pool_trusted, pool_add_worktree, slot_changes, secret_paths, snapshot_left_out,
-# inert_config, worktree_tree, snapshot_message, is_snapshot, wip_origin, borrow_objects,
-# only_records, records_list, records_pathspecs, origin_git, origin_reason, commit_records,
-# records_pushed, records_push_locked, fast_forward, follow_base, render_template, own_project,
-# own_projects, own_bar, advisory_checks, review_app, review_app_repos, review_app_repo_lines,
-# base64url, review_app_jwt, review_app_api, default_events_json, registered_pr, canonical_url,
-# canonical_repo, origin_repo, moved_origin, pool_move_fix, team_home_url, attribution_lines,
-# strip_attribution, live_sessions, session_context, machine_level, image_magic, image_type,
-# discord_token, discord_api, discord_link, daniel_message, assistant_place, interview_thread_task,
-# topic_place, answer_message, github, base_rules, base_merge, host_merge, breaker_trips,
-# clean_base_merges, queue_commit_problems, queue_commit_proof, dequeue_pr, without_merge_lock,
-# fetch_locked, merge_lock_held, merge_locks_held, pr_task, review_refusal, pr_part,
-# guarded_path_reasons, pr_file_reasons, tickets_digest, ticket_graph_dir, task_state_json,
-# pr_merge_authority, loose_objects, pack_size, story_file and findings_file, and sets IMAGE_TYPE,
-# DATA_EMAIL, DATA_FILE_TYPE, DATA_PROVIDER, PACK_LOOSE, COORDINATOR_CHANNEL, INTERVIEW_CHANNEL,
-# TOPIC_CHANNEL, ASSISTANT_CHANNEL, OPS_REQUEST_MAX_AGE, TOPIC_REQUEST_MAX_AGE, TOPIC_MAX_OPEN, and
-# LEDGER_TASKS, LEDGER_KINDS and LEDGER_PUSH_DUE for ledger_push, and TEAMD_OUT for teamd_run.
+# machine_name, os_release, team_os, host_headless, op_approver_refusal, claude_cache_dir,
+# tool_dirs, team_tool_path, fence_reason, offline_since, offline_hold, lease_refusal,
+# worker_refusal, assistant_refusal, capture_refusal, toolkit_refusal, task_own_dirs, path_under,
+# lease_reason, lease_gate, worktree_git_dir, wt_run, wt_git, proof_wanted, proof_check,
+# worktree_git_mismatch, worktree_git_refusal, worktree_changes, memory_setting, same_path, bounded,
+# detached, docker_bounded, docker_silence, trust_probe, pool_name, pool_status, pool_entry,
+# pool_slot, pool_slots, pool_trusted, pool_add_worktree, slot_changes, secret_paths,
+# snapshot_left_out, inert_config, worktree_tree, snapshot_message, is_snapshot, wip_origin,
+# borrow_objects, only_records, records_list, records_pathspecs, origin_git, origin_reason,
+# commit_records, records_pushed, records_push_locked, fast_forward, follow_base, render_template,
+# own_project, own_projects, own_bar, advisory_checks, review_app, review_app_repos,
+# review_app_repo_lines, base64url, review_app_jwt, review_app_api, default_events_json,
+# registered_pr, canonical_url, canonical_repo, origin_repo, moved_origin, pool_move_fix,
+# team_home_url, attribution_lines, strip_attribution, live_sessions, session_context,
+# machine_level, image_magic, image_type, discord_token, discord_api, discord_link, daniel_message,
+# assistant_place, interview_thread_task, topic_place, answer_message, github, base_rules,
+# base_merge, host_merge, breaker_trips, clean_base_merges, queue_commit_problems,
+# queue_commit_proof, dequeue_pr, without_merge_lock, fetch_locked, merge_lock_held,
+# merge_locks_held, pr_task, review_refusal, pr_part, guarded_path_reasons, pr_file_reasons,
+# tickets_digest, ticket_graph_dir, task_state_json, pr_merge_authority, loose_objects, pack_size,
+# story_file and findings_file, and sets IMAGE_TYPE, DATA_EMAIL, DATA_FILE_TYPE, DATA_PROVIDER,
+# PACK_LOOSE, COORDINATOR_CHANNEL, INTERVIEW_CHANNEL, TOPIC_CHANNEL, ASSISTANT_CHANNEL,
+# OPS_REQUEST_MAX_AGE, TOPIC_REQUEST_MAX_AGE, TOPIC_MAX_OPEN, and LEDGER_TASKS, LEDGER_KINDS and
+# LEDGER_PUSH_DUE for ledger_push, and TEAMD_OUT for teamd_run.
 # It sources bin/lib/github-login.sh, whose header lists what it provides: the GitHub logins'
 # functions and arrays, and bin/lib/temp-files.sh, whose header lists its own: team_mktemp,
 # team_tmp_add, team_tmp_keep, team_tmp_rm, team_tmp_clean, team_exit_trap, team_exit_action and
@@ -900,6 +901,16 @@ host_headless() {
     fi
   fi
   [[ $team_headless == yes ]]
+}
+
+# op_approver_refusal - for a script about to start a production session: where its toolkits read
+# 1Password through team-op-approve (a headless host, or one with its place: bin/lib/op-ask) and
+# nothing answers there, print why and what Daniel runs, and return 0; else return 1.
+op_approver_refusal() {
+  local ask=$TEAM_CODE/bin/lib/op-ask why
+  host_headless || "$ask" --place || return 1
+  ! why=$("$ask" --listening 2>&1) || return 1
+  printf '%s\n' "${why#op-ask: }"
 }
 
 # Claude Code's cache directory, where it keeps each project's MCP logs: env-paths' cache of

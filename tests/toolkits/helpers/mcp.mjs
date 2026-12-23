@@ -35,6 +35,7 @@ export const stubDir = dirname(fileURLToPath(import.meta.url));
 const tempRoot = mkdtempSync(join(tmpdir(), "toolkit-test-"));
 process.on("exit", () => rmSync(tempRoot, { recursive: true, force: true }));
 export const tempDir = (prefix) => mkdtempSync(join(tempRoot, `${prefix}-`));
+const emptySystemRoot = tempDir("system");
 
 // The toolkit's server entry from its MCP config, as Claude Code would read it.
 export function serverConfig(toolkit, { server = toolkit, worktree } = {}) {
@@ -83,14 +84,15 @@ export function testPath({ withOp = true } = {}) {
 
 // Spies first on PATH for the commands of the one child the pinned server is known to try,
 // node-machine-id's device-id shell (`cat ... || hostname | head`): each logs its name to `runs`,
-// then runs the real command from /usr/bin or /bin (macOS keeps cat and hostname in /bin). A
+// then runs the real command from /usr/bin or /bin (macOS keeps cat and hostname in /bin), or
+// fails as a missing command does where the system has none (not every Linux has hostname). A
 // child is too short-lived to catch in the process table; these are not.
 function spyDir() {
   const dir = tempDir("spies");
   for (const name of ["cat", "head", "hostname"]) {
     const real = ["/usr/bin", "/bin"].map((bin) => join(bin, name)).find((path) => existsSync(path));
-    if (!real) throw new Error(`no ${name} in /usr/bin or /bin to spy on`);
-    writeFileSync(join(dir, name), `#!/bin/sh\necho ${name} >>'${dir}/runs'\nexec ${real} "$@"\n`, { mode: 0o755 });
+    const then = real ? `exec ${real} "$@"` : "exit 127";
+    writeFileSync(join(dir, name), `#!/bin/sh\necho ${name} >>'${dir}/runs'\n${then}\n`, { mode: 0o755 });
   }
   return {
     dir,
@@ -99,8 +101,9 @@ function spyDir() {
 }
 
 // Start the server with a small, explicit environment: HOME, PATH (the spies, then testPath()
-// unless `path` replaces it), OP_STUB_DIR, the entry's own `env`, AGENT_TEAM_ROLE (`role`, an ops
-// launch's unless the test names another, or null for none), plus `env`.
+// unless `path` replaces it), OP_STUB_DIR, an empty TEAM_SYSTEM_ROOT, so that no server asks the
+// machine's own team-op-approve, the entry's own `env`, AGENT_TEAM_ROLE (`role`, an ops launch's
+// unless the test names another, or null for none), plus `env`.
 export function startToolkitServer(toolkit, options) {
   return startServer(serverConfig(toolkit), options);
 }
@@ -113,6 +116,7 @@ export function startServer({ command, args: configArgs = [], env: configEnv = {
       HOME: home,
       PATH: `${spies.dir}:${path}`,
       OP_STUB_DIR: opDir,
+      TEAM_SYSTEM_ROOT: emptySystemRoot,
       ...configEnv,
       ...(role === null ? {} : { AGENT_TEAM_ROLE: role }),
       ...env,

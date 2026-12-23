@@ -5,6 +5,7 @@
 
 load helpers/common
 load helpers/ops-request
+load helpers/approver
 
 setup() {
   sandbox
@@ -3142,6 +3143,40 @@ assert_prod_write_gated() {
     done < <(jq -r '.permissions.allow[]?' "$1")
   done < <(prod_write_names)
   jq -e '.permissions.ask | index("mcp__*prod-write*") != null' "$1" >/dev/null
+}
+
+@test "an ops launch whose toolkits would ask team-op-approve is refused where nothing answers, naming what Daniel runs, before a session or their message is used" {
+  open_task T7
+  ops_stub
+  local request place=$TEAM_SYSTEM_ROOT/run/agent-team-op
+  request=$(ops_request "$OPS_COORDINATOR")
+  local -a launch=(T7 ops "$wt1" --toolkit prod-read --request "$request" -- go)
+  local run_it="Daniel runs, in their own account and outside tmux, eval \$(op signin) and then ~/.local/bin/team-op-approve"
+
+  # A desktop host asks only where the place is, since the servers then use it.
+  mkdir -p "$place"
+  ops_refused "nothing answers at $place/approve.sock (No such file or directory): $run_it" "${launch[@]}"
+
+  # A headless host asks with the place or without it.
+  rmdir "$place"
+  stub_command uname
+  stub_reply uname Linux
+  stub_reply systemctl multi-user.target
+  ops_refused "nothing answers at $place/approve.sock (there is no directory $place): $run_it" "${launch[@]}"
+}
+
+@test "an ops launch on a headless host starts where something answers at the place, on the message it was refused on" {
+  [[ $(uname -s) == Linux ]] || skip "a socket under a test's directory is over macOS's path limit"
+  open_task T7
+  ops_stub
+  local request
+  request=$(ops_request "$OPS_COORDINATOR")
+  stub_reply systemctl multi-user.target
+  run_bin -1 team-worker T7 ops "$wt1" --toolkit prod-read --request "$request" -- go
+  listen_at_the_approvers_place
+  run_bin -0 team-worker T7 ops "$wt1" --toolkit prod-read --request "$request" -- go
+  assert_equal "$(launches | jq -r .session)" 5b3c0d2f
+  end_approvers_listener
 }
 
 @test "an ops launch is restricted to the allowlisted tools and logs Daniel's request, its link and its message" {
