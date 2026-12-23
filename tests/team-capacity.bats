@@ -108,7 +108,12 @@ placements() {
   run_bin -2 team-capacity admit
   assert_contains "$output" "admit needs --kind <kind>"
   run_bin -2 team-capacity admit --kind builder
-  assert_contains "$output" "--kind takes session:<role>, stack:<project>, heavy:<kind> or gate"
+  assert_contains "$output" "--kind takes session:<role>, stack:<project> or gate"
+  local run_kind
+  for run_kind in heavy:tests-run test:agent-team:bats; do
+    run_bin -2 team-capacity admit --kind "$run_kind" --task T7
+    assert_contains "$output" "a $run_kind run is admitted by its run table entry: admit --entry <id>"
+  done
   run_bin -2 team-capacity admit --kind session:builder --task 7
   assert_contains "$output" "--task takes a task, T<n>"
   run_bin -2 team-capacity admit --kind stack:shop --seed-bytes 1.5
@@ -1834,8 +1839,9 @@ old_cost() {
   run_bin -0 team-capacity admit --kind session:reviewer --task T9
   assert_equal "$(jq -c 'map([.kind, .task, .bytes])' "$STATE_DIR/admitted.json")" '[["session:reviewer","T9",536870912]]'
   # A heavy run's kind costs has no sample of yet is at heavy_gib.
-  run_bin -75 --separate-stderr team-capacity admit --kind heavy:tests-run
-  assert_equal "$stderr" "no room for heavy:tests-run at minor (30%): 6.7 GiB of 9.6 GiB reserved, a heavy run of tests-run needs 5.0 GiB; room comes when the team's work shrinks or the level rises"
+  run_waiter aaaaaaaaaaaa heavy:tests-run 5
+  ask 75 aaaaaaaaaaaa
+  assert_regex "$stderr" '^no room for heavy:tests-run: it needs 5\.0 GiB, and '
 }
 
 # agents <text>: what claude agents --json prints, the setup's stub reading it.
@@ -2201,8 +2207,9 @@ EOF
   assert_equal "$(jq -r '.room.budget_bytes' <<<"$output")" 17609365914
   run_bin -0 team-capacity admit --kind session:builder --task T8
   assert_equal "${lines[1]}" "admitted session:builder at full (90%): a builder needs 2.4 GiB, 3.8 GiB of 16.4 GiB reserved before it"
-  run_bin -0 team-capacity admit --kind heavy:tests-run --task T8
-  assert_equal "${lines[1]}" "admitted heavy:tests-run at full (90%): a heavy run of tests-run needs 5.0 GiB, 6.2 GiB of 16.4 GiB reserved before it"
+  run_waiter aaaaaaaaaaaa heavy:tests-run 5
+  ask 0 aaaaaaaaaaaa
+  assert_regex "$output" '^admitted heavy:tests-run: it needs 5\.0 GiB, [0-9.]+ GiB free for runs before it$'
 }
 
 @test "admit refuses everything at level none, and with no reading to size the budget by fails" {
@@ -2210,7 +2217,7 @@ EOF
   busy_reading
   level none
   local kind
-  for kind in session:planner stack:conventioner heavy:tests-run gate; do
+  for kind in session:planner stack:conventioner gate; do
     run_bin -75 --separate-stderr team-capacity admit --kind "$kind" --task T7
     assert_equal "$stderr" "no room for $kind: the team is at level none: nothing starts; room comes when Daniel raises the level"
   done

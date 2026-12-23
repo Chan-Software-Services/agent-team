@@ -845,11 +845,10 @@ def level_status_text:
   (if .last_change == null then "  last change: none recorded, so manual full"
    else .last_change | "  last change: \(.mode) \(.level) by \(.by) at \(.ts | fromdateiso8601 | strflocaltime("%Y-%m-%d %H:%M"))\(capacity_zone_mark) on \(.machine)" end);
 
-# What a kind of work is called in a refusal: "a reviewer", "a stack of conventioner", "a heavy
-# run of tests-run", "a gate run".
+# What a kind of work is called in a refusal: "a reviewer", "a stack of conventioner", "a gate run".
 def kind_noun:
   if startswith("session:") then "a \(.[8:])" elif startswith("stack:") then "a stack of \(.[6:])"
-  elif startswith("heavy:") then "a heavy run of \(.[6:])" elif . == "gate" then "a gate run" else . end;
+  elif . == "gate" then "a gate run" else . end;
 
 # The admission of <kind> at its estimate <bytes> against team-capacity status's object <status>
 # (its reserved and room): {admitted, says}. Nothing is admitted at none; else it is when what is

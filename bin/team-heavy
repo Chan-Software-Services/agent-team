@@ -4,7 +4,8 @@
 # timing out, and test runs beside each other as free memory allows; each in a process group (and on
 # Linux a systemd scope) of its own, so its cost is measured and the whole of it can be stopped.
 #
-# Usage: team-heavy run [--wait <minutes>] [--label <text>] [--kind <kind>] -- <command> [<argument>...]
+# Usage: team-heavy run [--wait <minutes>] [--label <text>] [--kind <kind>] [--seed-kind <kind>]
+#                       -- <command> [<argument>...]
 #        team-heavy test [--wait <minutes>] [--label <text>] [--kind <kind>] -- <command> [<argument>...]
 #        team-heavy status
 #        team-heavy stop [--task T<n>]
@@ -28,27 +29,28 @@
 #         nothing, whatever its --wait.
 #         With a team home, the run has an entry in the run table (bin/lib/runs.sh, a directory of
 #         ~/.local/state/agent-team/capacity/runs/) while its team-heavy lives: made queued before
-#         the wait for the lock, waiting once it holds the lock, admitted once the admission below
-#         passes, and removed at every end of the run; the entry of a team-heavy that was killed
-#         goes at the next reading of the table. A run whose entry cannot be made or written fails
-#         (exit 1). TEAM_RUN_ENTRY is the entry's id, or "-" for a run with no entry.
+#         the wait for the lock, waiting once it holds the lock, admitted by the pass below, and
+#         removed at every end of the run; the entry of a team-heavy that was killed goes at the
+#         next reading of the table. --seed-kind <kind> is written to the entry as seed_kind,
+#         "heavy:<kind>": a kind that bounds this run from above, whose estimate the run has, when
+#         it is the lower one, until its own kind has 5 samples. A run whose entry cannot be made or
+#         written fails (exit 1). TEAM_RUN_ENTRY is the entry's id, or "-" for a run with no entry.
 #         While another run holds the lock, it says once on stderr that it waits and for whom,
 #         waits up to --wait minutes (default 180, or TEAM_HEAVY_WAIT_MINUTES, a number of 0 or
 #         more; 0 does not wait),
 #         then exits 75 naming the holder.
 #         Once it holds the lock, with a team home (none on CI or a fresh clone, where it asks
-#         nothing), the run must fit the level's memory budget: team-capacity admit --kind
-#         heavy:<kind> (--task the task, when there is one). With no room it lets the lock go, says
-#         once on stderr that it waits and why, and asks again every 5 seconds
-#         (TEAM_HEAVY_RECHECK_SECONDS), taking the lock again first, within the same --wait, then
-#         exits 75 with the reason and what makes room ("no room for heavy:<kind>: the team is at
-#         level none: nothing starts; room comes when Daniel raises the level" at none). An
-#         admission that fails otherwise fails the run with its reason (exit 1). The admission's
-#         id is admit's first line, and team-heavy releases it (team-capacity release <id>) at
-#         every end of the run, success, failure and a stop included, so admitted.json keeps no
-#         finished run; a release that fails is one line on stderr, "team-heavy: warning: could
-#         not release admission <id>: <reason>; it ends 10 minutes after it was made", and the
-#         exit status stays the run's.
+#         nothing), the run asks for memory: team-capacity admit --entry <its id>, the one pass
+#         over the run table that admits every run, test runs included. Not now, level none
+#         included, leaves its entry waiting, asked at the first such answer, so a pass counts it as
+#         a waiter between its askings; it lets the lock go, says once on stderr "team-heavy:
+#         waiting up to <n> minutes for memory: <reason>", and every 5 seconds
+#         (TEAM_HEAVY_RECHECK_SECONDS) takes the lock and asks again, queued while another holds
+#         it, within the same --wait, then exits 75 with the reason and what makes room. An asking
+#         that fails otherwise (team-capacity admit's exit 1) fails the run with its reason (exit
+#         1). Each asking has what the run's wait has left, and 30 seconds at least
+#         (TEAM_HEAVY_ASK_SECONDS), to be answered: one cut for that is not now. So the lock only
+#         keeps the runs of run one at a time, and the pass alone gives them memory.
 #         The command runs in a process group of its own, its stdin /dev/null when team-heavy's is
 #         a terminal (a background group reading one would stop). On Linux it also runs in a
 #         transient scope, agent-team-heavy-<team-heavy's pid>.scope, in the task's slice
@@ -133,9 +135,9 @@
 #         <label>; <label>" or "nothing to stop for T<n>". A run with no entry is not in the table.
 #         Exit 0 either way, 1 when a run could not be stopped.
 #
-# Exit 0 done (run and test: the command's status), 1 the stop failed or a heavy run's admission
-# did, 2 usage error, 75 try again later (the wait for the lock or for room ran out, or a test run
-# at level none), 143 a test run that got a TERM.
+# Exit 0 done (run and test: the command's status), 1 the stop failed or a heavy run's asking for
+# memory did, 2 usage error, 75 try again later (the wait for the lock or for room ran out, or a
+# test run at level none), 143 a test run that got a TERM.
 # Test seam: TEAM_CGROUP_ROOT stands for / where a scope's cgroup is read (under
 # <root>/sys/fs/cgroup), as team-capacity's does.
 set -euo pipefail
@@ -146,7 +148,7 @@ source "$(dirname "${BASH_SOURCE[0]}")/lib/team.sh" "$@"
 # shellcheck source=lib/runs.sh
 source "$TEAM_LIB/runs.sh"
 
-USAGE="usage: team-heavy run [--wait <minutes>] [--label <text>] [--kind <kind>] -- <command> [<argument>...] | team-heavy test [--wait <minutes>] [--label <text>] [--kind <kind>] -- <command> [<argument>...] | team-heavy status | team-heavy stop [--task T<n>] | team-heavy runs [--json]"
+USAGE="usage: team-heavy run [--wait <minutes>] [--label <text>] [--kind <kind>] [--seed-kind <kind>] -- <command> [<argument>...] | team-heavy test [--wait <minutes>] [--label <text>] [--kind <kind>] -- <command> [<argument>...] | team-heavy status | team-heavy stop [--task T<n>] | team-heavy runs [--json]"
 LOCK=$HOME/.local/state/agent-team/heavy.lock
 # The lock the run table is read and changed under, team-capacity's admission lock.
 TABLE_LOCK=$HOME/.local/state/agent-team/capacity.lock
@@ -370,12 +372,18 @@ has_team_home() {
   [[ -z $TEAM_HOME_PROBLEM && -n $TEAM_HOME && -d $TEAM_HOME ]]
 }
 
-# without_locks <command> [<argument>...]: become the command with this run's locks closed, for a
-# subshell ahead of a command that may wait: a process that still holds one, the subshell of a
-# $(...) among them, keeps its lock held after a KILL of team-heavy.
-without_locks() {
+# Close this run's locks, in a subshell ahead of a command that may wait: a process that still
+# holds one, the subshell of a $(...) among them, keeps its lock held after a KILL of team-heavy.
+close_locks() {
   [[ -z $RUNS_FD ]] || exec {RUNS_FD}>&-
   [[ -z $LOCK_FD ]] || exec {LOCK_FD}>&-
+  # So a second call, table's inside such a subshell, closes nothing.
+  RUNS_FD='' LOCK_FD=''
+}
+
+# without_locks <command> [<argument>...]: become the command with this run's locks closed.
+without_locks() {
+  close_locks
   exec "$@"
 }
 
@@ -400,30 +408,6 @@ entry() {
   table "$1" "$RUNS_ID" "${@:2}" || die "could not write this run's entry in the run table"
 }
 
-# Whether the run of <kind> for <task> ("" for none) fits the level's budget, asking team-capacity
-# admit while this run holds the heavy-run lock, with no team home always; the reason it does not in
-# ROOM_WHY; the id of the admission it gets in ADMISSION, admit's first line, which the exit
-# handler releases. An admission that fails otherwise fails the run.
-room_for() {
-  local kind=$1 task=$2 rc=0 err out
-  local -a args=(admit --kind "heavy:$kind")
-  ROOM_WHY=''
-  has_team_home || return 0
-  [[ -z $task ]] || args+=(--task "$task")
-  [[ -n $ADMIT_ERRORS ]] || ADMIT_ERRORS=$(team_mktemp)
-  out=$(TEAM_HOME=$TEAM_HOME without_locks "$(dirname "${BASH_SOURCE[0]}")/team-capacity" "${args[@]}" 2>"$ADMIT_ERRORS") || rc=$?
-  err=$(<"$ADMIT_ERRORS")
-  if ((rc == 0)); then
-    [[ ${out%%$'\n'*} =~ ^[0-9a-f]{12}$ ]] ||
-      die "team-capacity admit gave no admission id for heavy:$kind: $(grep -m1 . <<<"$out" || echo "it printed nothing")"
-    ADMISSION=${out%%$'\n'*}
-    return 0
-  fi
-  ((rc == 75)) || die "team-capacity admit failed for heavy:$kind (exit $rc): $(grep . <<<"$err" | tail -n 1 || echo "no reason given")"
-  ROOM_WHY=$(grep . <<<"$err" | tail -n 1)
-  return 1
-}
-
 # Append the cost line {at, kind, peak_bytes, cpu_seconds, seconds, measure: "footprint"}; a
 # failure is a line on stderr.
 write_cost() {
@@ -442,22 +426,11 @@ child='' prior_bg='' unit='' stopping=0
 # The descriptor of the heavy-run lock, empty until it is opened.
 LOCK_FD=''
 
-# The run's state: its admission's id, for the exit handler, and the file of admit's stderr, each
-# empty until it is made.
-ADMISSION='' ADMIT_ERRORS=''
-
 # The exit action, on every end of a run, success included: the run's entry removed (one that
-# cannot be goes at the next reading of the table) and the admission released (the run table
-# entry is what reserves a heavy run, so this keeps admitted.json from holding finished runs; a
-# release that fails is one line on stderr, the exit status the run's).
+# cannot be goes at the next reading of the table).
 run_exit() {
-  local out
-  if [[ -n $ADMISSION ]] &&
-    ! out=$(TEAM_HOME=$TEAM_HOME without_locks "$(dirname "${BASH_SOURCE[0]}")/team-capacity" release "$ADMISSION" 2>&1 >/dev/null); then
-    echo "${0##*/}: warning: could not release admission $ADMISSION: $(grep . <<<"$out" | tail -n 1 || echo "team-capacity release failed"); it ends 10 minutes after it was made" >&2
-  fi
   # A subshell, so a table that stays locked leaves the run's exit status.
-  [[ -z $RUNS_ID ]] || (table runs_remove "$RUNS_ID") 2>/dev/null || true
+  [[ -z $RUNS_ID ]] || (close_locks && table runs_remove "$RUNS_ID") 2>/dev/null || true
 }
 
 # Stop the command's whole tree: its scope, then its process group. A signal can land after the
@@ -494,7 +467,7 @@ kill_tree() {
 }
 
 # The command line of a run or a test run, as read_command read it.
-WAIT='' WAIT_SECONDS=0 LABEL='' KIND='' TASK='' SLICE=agent-team.slice
+WAIT='' WAIT_SECONDS=0 LABEL='' KIND='' SEED_KIND='' TASK='' SLICE=agent-team.slice
 declare -a COMMAND
 
 # read_command <default wait in minutes> <the variable that gave it> <argument>...
@@ -516,6 +489,11 @@ read_command() {
       --kind)
         [[ ${2:-} =~ ^[^[:space:]]+$ ]] || usage_error "--kind takes one word; $USAGE"
         KIND=$2
+        shift 2
+        ;;
+      --seed-kind)
+        [[ ${2:-} =~ ^[^[:space:]]+$ ]] || usage_error "--seed-kind takes one word; $USAGE"
+        SEED_KIND=$2
         shift 2
         ;;
       --) shift && break ;;
@@ -546,6 +524,40 @@ run_nested() {
   exit "$rc"
 }
 
+# Ask team-capacity to admit this run's entry, within what its wait has left to <deadline>, and
+# end with its status, the last line of what it said in WHY. An asking cut for time is 75, not now.
+ask_entry() {
+  local rc=0 left asked
+  # What the wait has left, and a floor that gives every asking time to be answered.
+  left=$(($1 - EPOCHSECONDS))
+  ((left > ASK_SECONDS)) || left=$ASK_SECONDS
+  asked=$EPOCHSECONDS
+  WHY=$(TEAM_HOME=$TEAM_HOME without_locks timeout -k 10 "$left" "$(dirname "${BASH_SOURCE[0]}")/team-capacity" admit --entry "$RUNS_ID" 2>&1 >/dev/null) || rc=$?
+  WHY=$(grep . <<<"$WHY" | tail -n 1) || WHY="team-capacity admit: exit $rc"
+  # 137 is one that outlived the TERM, and before its time is up a KILL from elsewhere, which is a
+  # failure.
+  if ((rc == 124 || (rc == 137 && EPOCHSECONDS - asked >= left))); then
+    WHY="team-capacity admit gave no answer in $left s"
+    rc=75
+  fi
+  return "$rc"
+}
+
+# Whether the run, which holds the heavy-run lock, is admitted now, asked within what its wait has
+# left to <deadline>; the reason it is not in WHY. A run with no entry asks nothing and is. An
+# asking that fails fails the run.
+admitted_now() {
+  local rc=0
+  [[ -n $RUNS_ID ]] || return 0
+  ask_entry "$1" || rc=$?
+  case $rc in
+    0) return 0 ;;
+    # Not now: no room, or level none.
+    69 | 75) return 1 ;;
+    *) die "team-capacity admit failed for heavy:$KIND (exit $rc): $WHY" ;;
+  esac
+}
+
 cmd_run() {
   local deadline left said_lock='' said_room='' inside
   read_command "${TEAM_HEAVY_WAIT_MINUTES:-180}" TEAM_HEAVY_WAIT_MINUTES "$@"
@@ -557,6 +569,8 @@ cmd_run() {
   if [[ -z $inside ]] && has_team_home; then
     table runs_make "heavy:$KIND" true "$TASK" "${AGENT_TEAM_ROLE:-}" "$LABEL" $$ ||
       die "could not make this run's entry in the run table, ${RUNS_DIR/#"$HOME"/\~}"
+    # shellcheck disable=SC2016 # jq's variable
+    [[ -z $SEED_KIND ]] || entry runs_edit '.seed_kind = $seed' --arg seed "heavy:$SEED_KIND"
   else
     # No entry: a descriptor to close all the same.
     exec {RUNS_FD}</dev/null
@@ -564,7 +578,7 @@ cmd_run() {
   # Read-write, so opening it never empties the holder's line a waiting run reads.
   exec {LOCK_FD}<>"$LOCK"
   deadline=$((EPOCHSECONDS + WAIT_SECONDS))
-  # Take the lock, then ask for room; with none, let the lock go and ask again within the wait.
+  # Take the lock, then ask for memory; not admitted, let the lock go and ask again within the wait.
   while :; do
     if ! take_lock "$LOCK_FD"; then
       ((WAIT_SECONDS > 0)) || { echo "${0##*/}: the heavy-run lock is held by $(holder)" >&2 && exit 75; }
@@ -583,25 +597,24 @@ cmd_run() {
     entry runs_state waiting
     # The time is Daniel's zone (date under TZ: printf's %(...)T keeps the zone this shell started in).
     printf '%s (pid %d%s) since %s\n' "$LABEL" $$ "${TASK:+, $TASK}" "$(TZ=$(daniel_zone) date '+%F %T %z')" >"$LOCK"
-    { [[ -n $inside ]] || room_for "$KIND" "$TASK"; } && break
+    admitted_now "$deadline" && break
     entry runs_asked
     flock -u "$LOCK_FD"
     left=$((deadline - EPOCHSECONDS))
     if ((left <= 0)); then
       if [[ -z $said_room ]]; then
-        echo "${0##*/}: $ROOM_WHY" >&2
+        echo "${0##*/}: $WHY" >&2
       else
-        echo "${0##*/}: still no room after $WAIT minutes: $ROOM_WHY" >&2
+        echo "${0##*/}: still no room after $WAIT minutes: $WHY" >&2
       fi
       exit 75
     fi
     if [[ -z $said_room ]]; then
-      echo "${0##*/}: waiting up to $WAIT minutes for room in the team's budget: $ROOM_WHY" >&2
+      echo "${0##*/}: waiting up to $WAIT minutes for memory: $WHY" >&2
       said_room=1
     fi
     sleep $((left < RECHECK_SECONDS ? left : RECHECK_SECONDS)) {RUNS_FD}>&-
   done
-  entry runs_state admitted
   export TEAM_HEAVY_HELD=1
   [[ -z $inside ]] || execute ''
   execute "heavy:$KIND"
@@ -610,6 +623,7 @@ cmd_run() {
 cmd_test() {
   local errors why
   read_command "${TEAM_TEST_WAIT_MINUTES:-30}" TEAM_TEST_WAIT_MINUTES "$@"
+  [[ -z $SEED_KIND ]] || usage_error "$USAGE"
   [[ -z ${TEAM_RUN_ENTRY:-} ]] || run_nested
   team_exit_trap run_exit
   # No heavy-run lock: a descriptor to close all the same.
@@ -667,23 +681,13 @@ drop_entry() {
 # Wait until this run's entry is admitted, which a pass over the run table does for every waiter at
 # once: ask team-capacity for one when none has walked this run lately.
 wait_for_admission() {
-  local since=$EPOCHSECONDS said='' why rc left asked
+  local since=$EPOCHSECONDS said='' why rc
   local deadline=$((since + WAIT_SECONDS))
   while [[ $(jq -r .state "$RUNS_DIR/$RUNS_ID/entry.json") != admitted ]]; do
     if ! why=$(walked_reason); then
       rc=0
-      # What the wait has left, and a floor that gives every asking time to be answered.
-      left=$((deadline - EPOCHSECONDS))
-      ((left > ASK_SECONDS)) || left=$ASK_SECONDS
-      asked=$EPOCHSECONDS
-      why=$(TEAM_HOME=$TEAM_HOME without_locks timeout -k 10 "$left" "$(dirname "${BASH_SOURCE[0]}")/team-capacity" admit --entry "$RUNS_ID" 2>&1 >/dev/null) || rc=$?
-      why=$(grep . <<<"$why" | tail -n 1) || why="team-capacity admit: exit $rc"
-      # One cut counts as not now: 137 is one that outlived the TERM, and before its time is up a
-      # KILL from elsewhere, which is a failure.
-      if ((rc == 124 || (rc == 137 && EPOCHSECONDS - asked >= left))); then
-        why="team-capacity admit gave no answer in $left s"
-        rc=75
-      fi
+      ask_entry "$deadline" || rc=$?
+      why=$WHY
       case $rc in
         0) continue ;;
         # Not now.
