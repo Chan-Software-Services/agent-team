@@ -1,0 +1,300 @@
+---
+kind: proof
+covers: [bin/team-tokens, bin/team-checkpoint, bin/lib/code-follow.sh, bin/lib/disk.sh, bin/lib/team.sh]
+task: T1016
+verified: 2026-12-23
+---
+
+# A run of the usage export, a guard, the janitor's disk step or the checkpoint reads each input its answer depends on at least once, and starts each program it asks at least once
+
+This is the first part of the proof for the team's 17 costliest scripts.
+It holds the six that T1016's first PR changes: `team-tokens export`, the guards `session-records-guard`, `command-guard` and `team guard fence`, `team-janitor disk`, and `team-checkpoint`'s part of a worktree.
+The second PR adds the others.
+
+Two commits are compared throughout.
+**Base** is a93daf1b8, where the branch and `dev` meet.
+**Head** is 24f479c63, the branch with its four changes, after which only documents change.
+So nothing that T995 or T1017 saves is in a difference.
+
+## Metric
+
+CPU seconds, user and system, children included, of one run.
+
+- The export and the disk step: one run on the team's VPS, on its real transcripts, ledger and job directories.
+- A guard: one call, given a Bash call whose command is `git push origin HEAD; rm -f /tmp/x`.
+- The checkpoint: the parts that change, over the archives of the 35 worktrees open on 2026-12-23, one worktree's tree, and one origin.
+
+Wall time is no part of the metric: it is a limit that may not rise, and stands beside each figure.
+
+## Model
+
+A run's CPU is the sum of four things.
+
+1. **Reading.** An input is a file's line, an entry of a directory with its type, size and time, or an outside program's answer. It is read whole or not at all, at a fixed price for its bytes or for the entry.
+2. **Starting.** Each process costs its program's fixed start.
+3. **Loading.** A program's text costs its compile by its size, or the smaller price of a compiled copy when one is kept.
+4. **Its own answer.** Parsing, matching and working out what was read. The bound takes this as nothing.
+
+What is assumed:
+
+- A run asks the outside programs it asks today, each at least once when its answer needs one. The bound counts each such program once a run, however many files it is given.
+- What an earlier run kept counts only where today's script keeps it, and reading it costs its price. The export keeps each transcript's size and time, and a transcript whose size and time are those kept is the same transcript. None of these scripts keeps an answer worked out from the ledger, so a run that needs the ledger reads all of it.
+- A MB read has the price of the program that reads it today, and a look at an entry the price `find` pays, the least of those measured.
+- Leaving a term out only lowers the bound. Where a count is not known, its term is nothing and the text says so.
+
+It says nothing of a rewrite that asks other programs or keeps other state.
+
+The unit costs, measured once on that VPS with Python 3.14.10 by the parts `units` and `prices` of the script under "Measurement":
+
+| Unit | Price | How it was measured |
+| - | - | - |
+| Reading a MB by lines | 1.041 ms in Python, 3.326 ms in `jq -nR`, 0.419 ms in `grep -c` | The ledger's 18.3 MB read with nothing kept, less the same program on `/dev/null` |
+| Reading a directory entry | 0.0023 ms | `find -printf '%s %T@ %p'` over 20100 entries, less a `find` of one |
+| Starting a process | `bash` 1.47 ms, `jq` 2.26 ms, `python3 -I` 10.71 ms, `find` 0.97 ms, `grep` 1.09 ms, `git` 1.09 ms, `team` 1.85 ms | The median of 41 runs that do nothing |
+| Loading a kB of Python | 0.125 ms compiled at the call, 0.0020 ms from a compiled copy with its source's hash checked | 20 compiles, and 200 loads, of `command_text.py`, 100 kB |
+
+All four are CPU time.
+The price of a start is that program's least: what a script adds to it, its library and its own work, is in no price.
+A parse is part of the answer and in no price: reading a MB of transcript and parsing it costs 3.43 ms.
+
+## Bound
+
+**The argument, the same for each.**
+Take an input the answer depends on, one that some other content would change the answer of, and a run that does not read it, nor anything kept that says it is unchanged.
+Change that input to the other content.
+The run sees nothing different, so it gives the same answer as before, and that answer is now wrong.
+So a right run reads each such input at least once after it last changed, and the least count of reads is the number of distinct inputs.
+A second read of an unchanged input is never needed.
+In the same way a run whose answer needs a program's answer starts that program at least once.
+
+### The export
+
+- **One look at each transcript's size and time a run.** A transcript not looked at could have grown by a reply of a finished day, or be new.
+- **The ledger once a run.** Any line of it could be a launch, which gives a transcript its time rows.
+- **The kept state once a run**, since the looks are compared with it.
+- **Each new line of a transcript once.** An unread line could be a reply or a timestamp of a day the export writes. A line read in one run need not be read in another, so over a day this is counted for the day and not for a run: a run may leave the new lines of a transcript to a later one when no line there can change a day it writes.
+
+So a run costs at least one start of Python, the looks, the ledger's bytes and the state's, and a day of `R` runs in which `M` MB are appended costs at least `R` times that and 1.041 ms x `M`.
+For 846 transcripts, a ledger of 18.26 MB, a state of 0.083 MB and the script's 133 kB from a compiled copy:
+10.71 + 846 x 0.0023 + 18.26 x 1.041 + 0.083 x 1.041 + 133 x 0.0020 = **32.0 ms** a run with nothing new to write.
+
+### A guard's call
+
+- **Its input once**, some hundred bytes, taken as nothing.
+- **Bash, and each program it asks, once:** `jq` and Python for the two hooks, `team` and Python for the fence.
+- **Each module of its rules loaded once.** A rule not loaded could be the one that refuses. A compiled copy is enough, since Python checks the source's hash against it, so the least is the price of loading compiled: 361 kB for `session-records-guard`, 331 kB for `command-guard`, 110 kB for the fence.
+
+- `session-records-guard`: 1.47 + 2.26 + 10.71 + 361 x 0.0020 = **15.2 ms**.
+- `command-guard`: 1.47 + 2.26 + 10.71 + 331 x 0.0020 = **15.1 ms**.
+- `team guard fence`: 1.47 + 1.85 + 10.71 + 110 x 0.0020 = **14.3 ms**.
+
+The text of the Bash library is left out of the bound: which of its functions a guard needs is not argued here.
+
+### The janitor's disk step
+
+- **One listing of the job directories and their `tmp`, a run.** A directory not looked at could hold a `tmp` to clear.
+- **The last change of each job whose answer hangs on it**, and of no other: that is a session done or failed, which is cleared only once it has been idle long enough. For one with a pid, of a closed task, not listed or stopped, the answer is the same whatever that time is.
+- **The ledger and the session list once a run**, since either can change whose a job is.
+- **Each entry of the capped stores once.** Their count is not known here, so this term is nothing, and so is the session list's.
+
+For 106 job directories, 212 entries with each one's `tmp`, 26 of them asked, and a ledger of 18.26 MB read by `jq`:
+1.47 + 2.26 + 0.97 + 212 x 0.0023 + 18.26 x 3.326 = **65.9 ms**.
+Of that the part this change is about, the looks and the asking, is one `find`, 212 entries and one `jq`: 0.97 + 212 x 0.0023 + 2.26 = **3.7 ms**.
+
+### The checkpoint's part of a worktree
+
+- **Its task directory listed once.** Each path's name, type and size can decide what is left out.
+- **Each kept file's bytes once.** Any line could be an address or an image's first bytes, for which the file is left out. A file left out by its name needs no read.
+- **Its changed files once, and each tracked file's size and time once**, for its tree.
+- **The names of its untracked files once**, for those that may hold a secret.
+- **The origin's `wip/*` refs once a run**, not once a worktree: one answer holds them all, and a run pushes each worktree's own ref alone, after its tip was read, so none of its pushes makes another worktree's tip stale.
+
+For the archives' lists of a run over 35 worktrees, 2191 entries and 36.9 MB, read by one `find` and one `grep`:
+1.47 + 0.97 + 1.09 + 2191 x 0.0023 + 36.9 x 0.419 = **24.0 ms**.
+For the tree and the left-out names of one worktree of 2226 tracked files, none of them changed:
+1.47 + 1.09 + 2.26 + 2226 x 0.0023 = **9.9 ms**.
+For the origin, one start of `git ls-remote` and its answer: **25 ms**, measured whole, since git's own work for the network has no unit price here.
+
+## Measurement
+
+`measure.py` runs base and head one after the other, their order turned round each time.
+It is kept in the team home at `tasks/T1016/scratch--05/measure/measure.py`, with its two outputs beside it.
+Neither the planner's timing scripts nor their figures are used here.
+Its work directory holds each commit's `bin/` and a copy of the ledger:
+
+```
+git archive a93daf1b8 bin | tar -x -C <work>/base
+git archive 24f479c63 bin | tar -x -C <work>/head
+cp ~/agent-team-records/ledger.jsonl <work>/home/
+python3 -I measure.py <work> units prices counts export origin secrets
+python3 -I measure.py <work> guards archives
+```
+
+A figure in brackets is the least and the most of its runs.
+The machine was at work on other things throughout.
+
+### The export, on real transcripts
+
+The coordinator ran `time team-tokens export` from each checkout, one after the other, from 22:05:01Z on 2026-12-23:
+
+```
+base  real 9.660 user 9.058 sys 0.463  read 414 of 846 transcripts; no day file changed; 12288 replies of today left for a later export
+base  real 9.473 user 8.961 sys 0.444  read 414 of 846 transcripts; no day file changed; 12290 replies of today left for a later export
+head  real 17.282 user 15.743 sys 1.000  read 846 of 846 transcripts; no day file changed; 414 transcripts hold today's replies or time, left for a later export
+head  real 0.142 user 0.099 sys 0.042  read 0 of 846 transcripts; no day file changed; 414 transcripts hold today's replies or time, left for a later export
+head  real 0.148 user 0.107 sys 0.040  read 0 of 846 transcripts; no day file changed; 414 transcripts hold today's replies or time, left for a later export
+```
+
+The head's first run reads everything once, since the kept state's version went up, and is left out of the comparison.
+
+These runs are seconds apart.
+Between two heartbeats sessions work for 5 minutes, and the transcripts that grew and are not settled are read again, whole.
+That figure cannot be had before the merge, since the base's heartbeats write the same state file, so the spec's target of 1.5 s a run is **neither met nor missed here**: a later ticket takes it from real heartbeats.
+
+On 80 synthetic transcripts of 165 MB, 40 of them holding today's replies, where from the fourth run on 10 grew by one reply each and one of those was not settled:
+
+```
+run 1, the first run
+  base: CPU 1.337 s, wall 1.384 s; read 80 of 80 transcripts
+  head: CPU 1.521 s, wall 1.681 s; read 80 of 80 transcripts
+run 2, nothing changed
+  base: CPU 1.075 s, wall 1.090 s; read 40 of 80 transcripts
+  head: CPU 0.081 s, wall 0.083 s; read 0 of 80 transcripts
+run 3, nothing changed
+  base: CPU 0.979 s, wall 1.015 s; read 40 of 80 transcripts
+  head: CPU 0.071 s, wall 0.075 s; read 0 of 80 transcripts
+run 4, some grew (10 transcripts)
+  base: CPU 0.919 s, wall 0.953 s; read 40 of 80 transcripts
+  head: CPU 0.176 s, wall 0.180 s; read 1 of 80 transcripts
+run 5, some grew (10 transcripts)
+  base: CPU 0.918 s, wall 0.945 s; read 40 of 80 transcripts
+  head: CPU 0.202 s, wall 0.207 s; read 1 of 80 transcripts
+the two sides' day files: the same
+```
+
+### The guards
+
+40 calls of each on each side; the answers were the same:
+
+```
+hooks/session-records-guard, base            CPU  0.1296 s (0.1241 to 0.1476), wall  0.1487 s (0.1290 to 0.2551), 40 runs
+hooks/session-records-guard, head            CPU  0.0930 s (0.0873 to 0.0987), wall  0.1126 s (0.0895 to 0.1708), 40 runs
+hooks/command-guard, base                    CPU  0.1317 s (0.1271 to 0.1466), wall  0.1638 s (0.1287 to 0.2453), 40 runs
+hooks/command-guard, head                    CPU  0.1024 s (0.0982 to 0.1148), wall  0.1238 s (0.0989 to 0.2246), 40 runs
+team guard fence, base                       CPU  0.0880 s (0.0829 to 0.0950), wall  0.0973 s (0.0867 to 0.1673), 40 runs
+team guard fence, head                       CPU  0.0722 s (0.0695 to 0.0797), wall  0.0797 s (0.0765 to 0.1417), 40 runs
+the compile, once a follow: 0.105 CPU s, exit 0, 12 modules
+```
+
+The spec's targets, 0.11, 0.12 and 0.09 s, are met.
+
+### The janitor's disk step
+
+The coordinator's dry runs, one after the other, right after the exports:
+
+```
+base  real 7.474 user 5.882 sys 1.735
+head  real 6.746 user 5.633 sys 1.125  looked at 106 job directories, asked 26 when they last changed, 26 of them for a done or failed session; cpu: ledger 5.421 s, sessions 0.100 s, jobs 0.240 s, stores 0.922 s, rest 0.066 s
+base  real 8.873 user 6.020 sys 1.635
+head  real 11.358 user 6.035 sys 1.069  looked at 106 job directories, asked 26 when they last changed, 26 of them for a done or failed session; cpu: ledger 5.754 s, sessions 0.105 s, jobs 0.235 s, stores 0.935 s, rest 0.067 s
+```
+
+The base prints no split.
+A dry run earlier that day, of 0ec887c6f, the base's code with only the last line added, gave the count that decided whether to build the change, and the part's cost before it:
+
+```
+looked at 90 job directories, asked 32 when they last changed, 19 of them for a done or failed session; cpu: ledger 5.511 s, sessions 0.099 s, jobs 0.864 s, stores 1.854 s, rest 0.065 s
+```
+
+Of its 90 looks and 32 askings all but 19 go, 103 a run, over the 65 the plan asked for.
+At the plan's 0.0054 s each that is 0.56 s a run; the part went from 0.864 s to 0.240 and 0.235 s, with 16 directories more, 0.62 s less.
+The spec's target, 0.0054 s less for each look that goes, is met on that part; the whole step's CPU fell by 0.5 to 0.9 s between these runs, in which the ledger's own share moves by 0.3.
+
+### The checkpoint's parts
+
+A checkpoint cannot run whole on the head before the merge, so its CPU, its wall time and how its seconds split are **not measured here**, and the spec's target of 33 s a run waits for the same later ticket.
+Its changed parts are compared on the same directories.
+
+The archives' lists, over the real archives of the open worktrees, twice:
+
+```
+round 1: 35 archives, 234 folders, 1957 files, 36.9 MB; CPU s less the library's start: base 7.68, head 2.55; wall with it: base 13.19, head 5.25; 34 answers the same
+round 2: 35 archives, 234 folders, 1957 files, 36.9 MB; CPU s less the library's start: base 7.94, head 2.70; wall with it: base 26.54, head 9.23; 34 answers the same
+```
+
+The one that differs is T1016's own, whose test repositories stand in folders named `dist` and `test-results`: the head leaves both out, the one change of an answer the plan names.
+
+One worktree's tree with its left-out names, 20 runs each, the library's start of 0.026 s in both, and the same tree:
+
+```
+a worktree's tree and its left-out names, base CPU  0.1434 s (0.1329 to 0.1515), wall  0.1288 s (0.1179 to 0.1729), 20 runs
+a worktree's tree and its left-out names, head CPU  0.1123 s (0.1039 to 0.1187), wall  0.1066 s (0.0995 to 0.1340), 20 runs
+  one list of the names: 0.0212 CPU s
+```
+
+The origin's refs, on agent-team's own origin:
+
+```
+36 reads of one ref each         CPU 0.807 s, wall 6.44 s
+one read of every branch         CPU 0.025 s, wall 0.17 s
+```
+
+The programs one worktree starts, on a task directory of five plain files and on this branch's worktree, with one new file in it:
+
+```
+the archive's list, base: 75 programs: find 11, git 1, grep 3, jq 2, sh 1, sort 11, test 44, xargs 2
+the archive's list, head: 16 programs: find 3, git 1, grep 3, jq 2, sh 1, sort 4, xargs 2
+the mirror with its list, base: 82 programs: find 12, git 1, grep 3, jq 2, mkdir 1, mktemp 2, rm 2, rsync 1, sh 1, sort 11, test 44, xargs 2
+the mirror with its list, head: 23 programs: find 4, git 1, grep 3, jq 2, mkdir 1, mktemp 2, rm 2, rsync 1, sh 1, sort 4, xargs 2
+the tree, base: 24 programs: cp 1, git 7, jq 4, mktemp 1, realpath 8, rm 2, sort 1
+the tree, head: 18 programs: cp 1, git 5, jq 2, mktemp 1, realpath 6, rm 2, sort 1
+```
+
+### Wall time
+
+| Script or part | Base | Head |
+| - | - | - |
+| The export | 9.660, 9.473 s | 0.142, 0.148 s |
+| `session-records-guard`, median | 0.149 s | 0.113 s |
+| `command-guard`, median | 0.164 s | 0.124 s |
+| `team guard fence`, median | 0.097 s | 0.080 s |
+| `team-janitor disk --dry-run` | 7.474, 8.873 s | 6.746, 11.358 s |
+| The archives' lists | 13.19, 26.54 s | 5.25, 9.23 s |
+| One worktree's tree, median | 0.129 s | 0.107 s |
+
+One figure is above its before: the head's second disk run took 11.358 s where the base's took 8.873 s, 2.5 s more.
+The two runs of the head's own code differ by more, 4.6 s, at 6.76 and 7.10 CPU s, so the difference is within what two runs of the same code show on this busy machine.
+In the first pair the head was 0.7 s quicker.
+
+Two costs are new.
+A follow that moves the code checkout compiles the modules, 0.105 CPU s once a follow.
+The first export after the merge reads every transcript once, 17.3 s, and a transcript that must be read costs slightly more to read than before, 1.52 against 1.34 CPU s for the 80 synthetic ones.
+
+## Gap
+
+A ratio is a measured run over its bound.
+The bounds are low by design, as the model takes parsing and matching as nothing, so a ratio is no promise that the rest can go.
+
+| Script or part | Bound | Base | Ratio | Head | Ratio |
+| - | - | - | - | - | - |
+| The export, nothing to write | 0.0320 s | 9.52, 9.41 s | 297, 294 | 0.141, 0.147 s | 4.4, 4.6 |
+| `session-records-guard` | 0.0152 s | 0.1296 s | 8.5 | 0.0930 s | 6.1 |
+| `command-guard` | 0.0151 s | 0.1317 s | 8.7 | 0.1024 s | 6.8 |
+| `team guard fence` | 0.0143 s | 0.0880 s | 6.2 | 0.0722 s | 5.0 |
+| `team-janitor disk` | 0.0659 s | 7.62, 7.66 s | 116, 116 | 6.76, 7.10 s | 103, 108 |
+| Its looks at the jobs alone | 0.0037 s | 0.864 s, of 90 jobs | 234 | 0.240, 0.235 s | 65, 64 |
+| The archives' lists, 35 worktrees | 0.0240 s | 7.68, 7.94 s | 320, 331 | 2.55, 2.70 s | 106, 113 |
+| One worktree's tree and names | 0.0099 s | 0.1434 s | 14.5 | 0.1123 s | 11.3 |
+| The origin's refs | 0.025 s, the read itself | 0.807 s, of 36 | 32 | 0.025 s | 1 |
+
+What each gap of the head is made of:
+
+- **The export.** 0.11 s: the script's own text, compiled at each run since Python keeps no compiled copy of a script, 0.020 s; its imports, the ledger's launches and the state parsed, and Python's walk of the directories. Two re-reads stay and are in no figure above. A transcript that is not settled is read whole each time it grew, where only its new lines are needed. And one that held something of a later day is read whole once when the day moves on.
+- **The guards.** The Bash library's start is 0.026 s of each. The table file a guard runs is a script, so it is **still compiled at each call**: 0.013 s for `command_rules.py`, 0.004 s for `session_records.py` and 0.001 s for `fence_rules.py`, each measured against a starter that imports the compiled table and gives the same answer. Taking that away means editing how the guards start, which [ADR 0014](../adr/0014-guard-fixes-close-only-real-security-holes-until-step-8.md) keeps for security holes. The rest is the modules of Python's library that the rules import, the rules' patterns, and the hooks' own small programs: five `dirname` and a `cat` in each, and a second `jq` in one and two more in the other.
+- **The disk step.** 5.4 to 5.8 s is one read of the ledger and the working out of which tasks are open, which this change does not touch. The stores are 0.9 s, whose entries the bound left out, the session list 0.1 s, and the looks 0.24 s: two listings where one could do, one `jq` and one `date` for each of the 26 asked, and Bash. At 0.0054 s each the 26 are 0.14 s a run, some 40 CPU s a day at 288 runs, under the 100 that the plan's rule asks for.
+- **The archives' lists.** 0.07 to 0.08 s a worktree. The processes left are the gap's first part: the 16 a plain directory still starts, where the bound has one `find` and one `grep` for all 35. Three of its `find` runs are the one look at the whole directory and the two that feed the reads of its files; the kept files' bytes are read by three `grep`, two to find what could be an image and one for addresses, where one reading would do. The rest is the matching itself, and Bash.
+- **The origin's refs.** Nothing is left between the two, since the bound is that one read, measured.
+- **A worktree's tree.** 0.026 s is the library's start, which a checkpoint pays once and not for each worktree. The rest is mostly the 18 programs, five of them `git`.
+- **A whole checkpoint.** How its seconds split is not known before the merge. `team-checkpoint --cpu`, which this change adds, prints it.
+
+None of these is said to be the least a script could do: each is what stays between today's head and the bound, named so that a later change can take it.
