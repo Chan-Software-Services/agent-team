@@ -5,10 +5,11 @@
 #   source "$TEAM_LIB/launch.sh"
 #
 # Each refusal is the library's die (exit 1, prefixed with the script's name). It provides:
-#   launch_lock <name>           takes a non-blocking flock on
-#                                ~/.local/state/agent-team/<name>-launch.lock, held on the fd
-#                                LAUNCH_LOCK_FD until the script exits, refusing at once while
-#                                another launch holds it; LAUNCH_LOCK is its path.
+#   launch_lock <name> [<seconds>]
+#                                takes a flock on ~/.local/state/agent-team/<name>-launch.lock,
+#                                held on the fd LAUNCH_LOCK_FD until the script exits, refusing at
+#                                once while another launch holds it, or, with <seconds>, waiting
+#                                that long for it and failing; LAUNCH_LOCK is its path.
 #   launch_unlocked <command...> runs the command with the lock's file closed, so nothing it
 #                                starts holds the next launch's lock; with no lock taken, runs it
 #                                as it is.
@@ -43,13 +44,18 @@
 # The team's state directory, where the locks and the written settings live.
 LAUNCH_STATE=$HOME/.local/state/agent-team
 
-# launch_lock <name>: takes ~/.local/state/agent-team/<name>-launch.lock without waiting, on the
-# fd LAUNCH_LOCK_FD, kept open until the script exits; dies "another <script> is launching right
-# now (it holds <lock>)" while another launch holds it.
+# launch_lock <name> [<seconds>]: takes ~/.local/state/agent-team/<name>-launch.lock on the fd
+# LAUNCH_LOCK_FD, kept open until the script exits. Without <seconds> it does not wait and dies
+# "another <script> is launching right now (it holds <lock>)" while another launch holds it; with
+# them it waits that long and fails, saying nothing, when the lock is still held.
 launch_lock() {
   LAUNCH_LOCK=$LAUNCH_STATE/$1-launch.lock
   mkdir -p "$LAUNCH_STATE"
   exec {LAUNCH_LOCK_FD}>"$LAUNCH_LOCK"
+  if (($# > 1)); then
+    flock -w "$2" "$LAUNCH_LOCK_FD"
+    return
+  fi
   flock -n "$LAUNCH_LOCK_FD" || die "another ${0##*/} is launching right now (it holds $LAUNCH_LOCK)"
 }
 

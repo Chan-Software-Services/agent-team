@@ -1,4 +1,5 @@
 #!/usr/bin/env bats
+# shellcheck disable=SC2153 # TEAM_HOME is the sandbox's (helpers/common.bash)
 # team-worker: starting a worker as a background session, only on the lease holder and in one of
 # its task's open worktrees, with its role's settings, and logging the launch.
 
@@ -34,6 +35,8 @@ EOF
   fake_process 4242 1 - claude --bg
   # A reading of the machine with room for every launch, so team-capacity admit takes none.
   capacity_room $((16 * 1073741824))
+  # No browser, whatever the machine has, unless a test names one.
+  export TEAM_CHROME=$BATS_TEST_TMPDIR/no-chrome
   # The stub Discord an ops launch reads Daniel's request from, through team word read's door.
   discord_stub
 }
@@ -4323,6 +4326,55 @@ build_brief() {
     run_bin -0 team-worker T7 builder "$twt" --toolkit browser -- "Read your brief at $(build_brief "$n")"
     assert_equal "$(jq -r .env.CHROME_DEVTOOLS_AXI_SESSION "$TEAM_HOME/tasks/T7/settings.builder.proj--$n.json")" "T7-builder-$n"
   done
+}
+
+# chromium_alone: the machine's browser is a Chromium, with nothing where chrome-devtools-mcp
+# looks for Google Chrome (/opt/google/chrome/chrome).
+chromium_alone() {
+  stub_command chromium
+  export TEAM_CHROME=$BATS_TEST_TMPDIR/stubs/chromium
+}
+
+# The browser each of T7's planner, builder and reviewer is launched with, one line a role:
+# worker_browsers
+worker_browsers() {
+  local role
+  for role in planner builder reviewer; do
+    run_bin -0 team-worker T7 "$role" "$wt1" -- go
+    jq -r '.env.CHROME_DEVTOOLS_AXI_EXECUTABLE_PATH // "unset"' "$(generated settings "$role")"
+  done
+}
+
+@test "on Linux with a Chromium and no Google Chrome, every worker's axi is given the Chromium" {
+  chromium_alone
+  open_task T7
+  local browser=$TEAM_CHROME
+  assert_equal "$(worker_browsers)" "$browser"$'\n'"$browser"$'\n'"$browser"
+  # A file where Google Chrome would be that is no executable is no Google Chrome.
+  mkdir -p "$TEAM_SYSTEM_ROOT/opt/google/chrome"
+  touch "$TEAM_SYSTEM_ROOT/opt/google/chrome/chrome"
+  run_bin -0 team-worker T7 builder "$wt1" -- go
+  assert_equal "$(jq -r .env.CHROME_DEVTOOLS_AXI_EXECUTABLE_PATH "$(generated settings builder)")" "$browser"
+}
+
+@test "with Google Chrome where chrome-devtools-mcp looks for it, a worker's axi is given no browser" {
+  chromium_alone
+  open_task T7
+  mkdir -p "$TEAM_SYSTEM_ROOT/opt/google/chrome"
+  ln "$TEAM_CHROME" "$TEAM_SYSTEM_ROOT/opt/google/chrome/chrome"
+  assert_equal "$(worker_browsers)" $'unset\nunset\nunset'
+}
+
+@test "on macOS a worker's axi is given no browser" {
+  chromium_alone
+  open_task T7
+  as_macos
+  assert_equal "$(worker_browsers)" $'unset\nunset\nunset'
+}
+
+@test "on a machine with no browser a worker's axi is given none" {
+  open_task T7
+  assert_equal "$(worker_browsers)" $'unset\nunset\nunset'
 }
 
 @test "a builder in ticket NN's worktree is T<n>-builder-NN, logs ticket and the ticket branch, and has files of its own" {

@@ -7,7 +7,7 @@ sources: [H313 Q3, H313 Q9, H313 Q11, H313 Q16, T713 Q1]
 status: accepted
 ---
 
-# A design finding holds a merge only when the change contradicts an ADR; the rest go to the weekly architecture review, and a pause offers a redesign
+# A design finding holds a merge only when the change contradicts an ADR; under `design_watch`, the rest go to the weekly architecture review and a pause offers a redesign
 
 A review checked a diff against its spec and never asked whether the change added a special case that a design change would remove, so narrow fixes piled up, and each review's plain notes opened a follow-up task whose own notes opened the next.
 A task that kept failing review went round after round with no way out but narrowing, reverting or one more round.

@@ -16,7 +16,8 @@
 #   A launchctl bootout of a job stops its running process, so nothing boots that old job out while
 #   a run of it is in progress: disable, enable and run below say how.
 #
-# Usage: team-timers enable | disable | status [--json] | health [--json] | run | watch [--once]
+# Usage: team-timers enable [--keep-disabled] | disable | status [--json] | health [--json] | run
+#        | watch [--once]
 #   enable   Runs `teamd service ensure --path`, which installs, rewrites (with this shell's PATH),
 #            starts or restarts teamd, then door-discord, as needed and says which, a line each,
 #            and writes heartbeat-enabled once teamd serves.
@@ -38,7 +39,10 @@
 #            removed, and unloads itself when its run in progress ends" for the old job, or "the
 #            heartbeat is already enabled: ..." when the flag was there, agent-team.caffeinate was
 #            already loaded as defined and no old job was found. Only on the machine that holds the
-#            lease, and only with Daniel's yes.
+#            lease, and only with Daniel's yes. With --keep-disabled (what team-resume
+#            --unless-stopped, the heartbeat's own start, runs) it never writes heartbeat-enabled,
+#            and with the flag absent it stops after teamd's lines, saying "the heartbeat is
+#            disabled, and stays so".
 #   disable  Stops the heartbeat. Nothing installed is fine ("the heartbeat is not installed;
 #            nothing to disable"). It removes heartbeat-enabled, leaving teamd serving and a run in
 #            progress to end on its own, and says "the heartbeat is disabled: teamd keeps serving
@@ -204,8 +208,9 @@
 #              coordinator  On the holder, after the queue step: one read of the live session list
 #                     (claude agents --json, 30 s and killed 10 s later) for a session named
 #                     coordinator and one named assistant, each by its exact name, so a worker whose
-#                     name merely holds the word is none. It logs nothing while each is live, and
-#                     each run with none "coordinator: no session named coordinator is live;
+#                     name merely holds the word is none. On a desktop host it logs nothing while
+#                     each is live; on any host it logs, each run with none, "coordinator: no
+#                     session named coordinator is live;
 #                     claude-coordinator starts one" (or "... named assistant is live;
 #                     claude-assistant starts one"), the health record keeping since when. A list
 #                     that cannot be read is the step failing ("coordinator: failed: cannot read the
@@ -233,9 +238,46 @@
 #                     minutes after the last one ended (the machine slept), and when the last look,
 #                     or a last line someone attending logged that the record does not yet hold, is
 #                     stamped more than a minute ahead of this clock (put back since). It fails no
-#                     run, and the heartbeat never starts or restarts a coordinator or an assistant,
-#                     however long one is missing or leaves its findings: that launches a session in
-#                     bypass mode, which is Daniel's to decide. The health record is written next.
+#                     run. On a desktop host the heartbeat never starts or restarts a coordinator or
+#                     an assistant, however long one is missing or leaves its findings: that
+#                     launches a session in bypass mode, which is Daniel's to decide. The health
+#                     record is written next.
+#                     On a headless host that holds the team (host_headless in bin/lib/team.sh)
+#                     the heartbeat starts what is missing, never on a run that is offline, fenced
+#                     or off the lease. There the step reads claude agents --json --all in place of
+#                     the plain list, and a job is live when its state is not stopped, its pid names
+#                     a running process, and its startedAt, when it is a number, is at or after this
+#                     boot's start (/proc/stat's btime); every other job not stopped is dead, and
+#                     the problems above follow the same test. Then the first rule that applies,
+#                     each logging its line:
+#                       1. the list cannot be read: nothing starts and the step fails, as above;
+#                       2. a coordinator is live: the record takes this look and the job;
+#                       3. resume.lock is held: a team-resume runs, and nothing starts beside it;
+#                       4. the stop marker exists, or a bare claude stop holds: nothing starts.
+#                          A bare stop holds until the next boot, while the newest coordinator job
+#                          of this boot (by startedAt, among those listed and the last one seen
+#                          live) is listed stopped and the heartbeat did not stop it;
+#                       5. none seen live this boot: with no start this boot, or the last one 60
+#                          minutes old or more, team-resume --unless-stopped starts;
+#                       6. one seen live this boot: with none for two runs in a row and the last
+#                          start 60 minutes old or more, claude-coordinator --unless-stopped
+#                          starts, with a prompt to catch up and recover each worker;
+#                       7. else the line says why it waits, and until when.
+#                     A dead assistant alone starts nothing. Before a start each dead coordinator
+#                     job (before team-resume, each dead assistant job too) is cleared: its id is
+#                     written to the record, then claude stop, the list read again, and claude rm
+#                     for one still listed and not stopped. A job that cannot be cleared means no
+#                     start and none counted ("coordinator: cannot clear the dead session <id>
+#                     (<why>); claude rm <id> by hand"), and the next run tries again. The start is
+#                     detached, in a session of its own that holds no lock of the run's, its output
+#                     appended to coordinator-starts.log. claude-coordinator --stop keeps the
+#                     coordinator stopped. The sweep is looked at before any start, and the health
+#                     record is written before one is made, so the doctor team-resume runs reads
+#                     this run's record. Once team-timers disable has returned, a run makes no
+#                     start, one already under way included ("coordinator: the heartbeat is
+#                     disabled; it starts nothing (team-timers enable)"); a team-resume the
+#                     heartbeat started before goes on, its coordinator and assistant included,
+#                     and leaves the heartbeat disabled.
 #              alert  On the holder, after that write of the record, so before the janitor's
 #                     steps, and again at the run's end (a run its time limit stopped
 #                     included), never on a run that went offline, was refused its login, is
@@ -517,7 +559,14 @@
 # terminal), offline ({since}: GitHub unreachable since the UTC time, the hold; read by team lease
 # status, the fence hook, the doctor and the session digest; whether #coordinator was told is the
 # offline notice's), and on macOS heartbeat.err, the old job's stderr (teamd's stderr is in its
-# journal on Linux and in agent-team-teamd.err on macOS).
+# journal on Linux and in agent-team-teamd.err on macOS). On a headless holder there are also
+# coordinator-restart.json ({last_live_at, last_live: {id, started_at}, missing_since, starts: [{at,
+# kind}], stopped: [<job ids>]}: the last coordinator seen live, the first run with none since, the
+# last 20 starts and the ids of the last 50 jobs the heartbeat stopped; read first by each
+# coordinator step, written at its end and before each claude stop and start; a time from before
+# this boot counts as none, and so does a record that does not read), coordinator-stopped ({at}, the
+# stop marker: claude-coordinator --stop alone writes it) and coordinator-starts.log (the output of
+# what the heartbeat started).
 # TEAM_TIMERS_CHECKPOINT_SECONDS, TEAM_TIMERS_QUEUE_SECONDS, TEAM_TIMERS_CURRENT_SECONDS,
 # TEAM_TIMERS_FINISHED_SECONDS, TEAM_TIMERS_FINISHED_CALL_SECONDS,
 # TEAM_TIMERS_COORDINATOR_SWEEP_SECONDS, TEAM_TIMERS_LIMIT_LOOK_SECONDS, TEAM_TIMERS_QUOTA_SECONDS,
@@ -527,17 +576,19 @@
 # TEAM_TIMERS_JANITOR_SECONDS, TEAM_TIMERS_RUN_SECONDS, TEAM_TIMERS_LOCK_SECONDS and
 # TEAM_TIMERS_KILL_SECONDS replace the checkpoint step's 300 s, the queue step's 60 s, the current
 # step's 120 s, the finished step's 90 s after which no stop starts, its 30 s for each call (the
-# back step's and the coordinator step's session lists' too), the coordinator step's 60 s for its
-# sweep and 10 s for its quota read, the quota step's 60 s for its status and 60 s for its usage
-# read, the github step's 20 s, the tmp step's, the threads step's and the digest step's 120 s, the
-# disk step's 180 s, the capacity step's 60 s for each of its commands, the level step's 300 s, the
-# sweep's 300 s, the janitor's 1200 s, the run's 4320 s, enable's 60 s wait for the run's lock and
-# the 10 s after a time limit at which a command still running is killed, TEAM_TIMERS_FAILURES_DAYS
-# the failures log's 30 days, and TEAM_TIMERS_HEALTH_RUNS, TEAM_TIMERS_HEALTH_STALE_MINUTES,
+# back step's session list's and the coordinator step's session lists, stops and removals too), the
+# coordinator step's 60 s for its sweep and 10 s for its quota read, the quota step's 60 s for its
+# status and 60 s for its usage read, the github step's 20 s, the tmp step's, the threads step's and
+# the digest step's 120 s, the disk step's 180 s, the capacity step's 60 s for each of its commands,
+# the level step's 300 s, the sweep's 300 s, the janitor's 1200 s, the run's 4320 s, enable's 60 s
+# wait for the run's lock and the 10 s after a time limit at which a command still running is
+# killed, TEAM_TIMERS_FAILURES_DAYS the failures log's 30 days, and TEAM_TIMERS_HEALTH_RUNS,
+# TEAM_TIMERS_HEALTH_STALE_MINUTES,
 # TEAM_TIMERS_HEALTH_STEP_RUNS and TEAM_TIMERS_HEALTH_UNATTENDED_MINUTES the health view's and the
-# alerts' 2 runs, 15 minutes, 12 runs and 60 minutes (the tests' seams). The notices (the alerts,
-# the offline notice, the login-refused notice and the quota's and GitHub's crossings) are teamd's,
-# kept in the ledger (team notice list).
+# alerts' 2 runs, 15 minutes, 12 runs and 60 minutes, and TEAM_BOOT_TIME (seconds since the epoch)
+# this boot's start (the tests' seams). The notices (the alerts, the offline notice, the
+# login-refused notice and the quota's and GitHub's crossings) are teamd's, kept in the ledger (team
+# notice list).
 # Exit 0 done, 1 refused or a step failed, 2 usage error, 75 GitHub unreachable or the lease
 # unconfirmed.
 # An assistant session is refused disable, enable and run, the coordinator's acts (assistant_refusal
@@ -571,13 +622,16 @@ RETRY_SECONDS=60
 # one last stop's 30), the capacity step's sample and place 60 each, the level step 300, the sweep
 # 300, the pack 300, the janitor 1200 and, on macOS only, the suite step 120 (SUITE_TIMEOUT). That
 # is 3720 s in all, 3930 s with the kills (10 s each for the other steps' twenty commands and the
-# finished step's last stop), about 66 minutes; on Linux, 120 s and one kill less. The lease step
-# leaves a lease unrenewed only under 14 minutes old, so a run that hits every limit ends with it
-# about 80 minutes old, past the lease's hour (team-model's TTL_MINUTES), and the next run starts at
-# the next mark, up to INTERVAL minutes and SLACK_SECONDS later, and renews behind its read of
-# origin. Another machine that has seen no renewal for that hour reads the lease as stale:
-# team lease take is refused there with exit 1, not 75, and team-resume there stops and names
-# --steal, with --wait too. The holder still holds it, and the renewal makes it fresh again.
+# finished step's last stop), about 66 minutes; on Linux, 120 s and one kill less. A headless host's
+# coordinator step, on Linux only, may add 180 s and six kills to clear a dead coordinator and
+# assistant (two more session lists, and a claude stop and a claude rm for each, each
+# FINISHED_CALL_TIMEOUT), so 4040 s there, about 67 minutes. The lease step leaves a lease unrenewed
+# only under 14 minutes old, so a run that hits every limit ends with it about 80 minutes old (81 on
+# a headless host), past the lease's hour (team-model's TTL_MINUTES), and the next run starts at the
+# next mark, up to INTERVAL minutes and SLACK_SECONDS later, and renews behind its read of origin.
+# Another machine that has seen no renewal for that hour reads the lease as stale: team lease take
+# is refused there with exit 1, not 75, and team-resume there stops and names --steal, with --wait
+# too. The holder still holds it, and the renewal makes it fresh again.
 # RUN_TIMEOUT, 72 minutes, stops a run that outlasts all of that (a hang before the steps, or in a
 # command no step's limit reaches), so one hang never ends the renewals and checkpoints for good.
 CHECKPOINT_TIMEOUT=${TEAM_TIMERS_CHECKPOINT_SECONDS:-300}
@@ -612,6 +666,8 @@ LOCK_SECONDS=${TEAM_TIMERS_LOCK_SECONDS:-60}
 PACK_TIMEOUT=300
 # The most of a checkpoint's problem lines (its stderr) one run logs; a count stands for the rest.
 CHECKPOINT_PROBLEM_LINES=20
+# Seconds: the least between two starts of a coordinator a headless host's heartbeat makes.
+RESTART_SECONDS=3600
 # Seconds between the watch's looks at the offline flag.
 WATCH_SECONDS=60
 LOG_KEEP=1000
@@ -624,17 +680,19 @@ SERVICE=agent-team-heartbeat
 HEARTBEAT_LABEL=agent-team.heartbeat
 CAFFEINATE_LABEL=agent-team.caffeinate
 
-usage="usage: team-timers enable | disable | status [--json] | health [--json] | run | watch [--once]"
-command=${1:-} json=0 once=0
+usage="usage: team-timers enable [--keep-disabled] | disable | status [--json] | health [--json] | run | watch [--once]"
+command=${1:-} json=0 once=0 keep_disabled=0
 if [[ $command == @(disable|enable|run) ]] && why=$(assistant_refusal "runs no team-timers $command"); then die "$why"; fi
 case $command in
-  enable | disable | run) [[ $# -eq 1 ]] || usage_error "$usage" ;;
+  disable | run) [[ $# -eq 1 ]] || usage_error "$usage" ;;
+  enable) [[ $# -eq 1 || ($# -eq 2 && $2 == --keep-disabled) ]] || usage_error "$usage" ;;
   status | health) [[ $# -eq 1 || ($# -eq 2 && $2 == --json) ]] || usage_error "$usage" ;;
   watch) [[ $# -eq 1 || ($# -eq 2 && $2 == --once) ]] || usage_error "$usage" ;;
   *) usage_error "$usage" ;;
 esac
 [[ ${2:-} != --json ]] || json=1
 [[ ${2:-} != --once ]] || once=1
+[[ ${2:-} != --keep-disabled ]] || keep_disabled=1
 
 bin=$(dirname "$TEAM_LIB")
 program=$bin/team-timers
@@ -742,12 +800,21 @@ remove_timer() {
   removed_timer=1
 }
 
+# enable --keep-disabled, once teamd is ensured: whether the heartbeat is disabled, which enable
+# then says and leaves so. With the option enable never writes the flag, so one that disable removes
+# stays removed.
+left_disabled() {
+  ((keep_disabled)) && [[ ! -e $enabled_flag ]] || return 1
+  echo "the heartbeat is disabled, and stays so"
+}
+
 enable_systemd() {
   local already=0 removed=''
   teamd_run service ensure --path
   [[ -z $TEAMD_OUT ]] || printf '%s\n' "$TEAMD_OUT"
+  ! left_disabled || return 0
   [[ ! -e $enabled_flag ]] || already=1
-  : >>"$enabled_flag"
+  ((keep_disabled)) || : >>"$enabled_flag"
   remove_timer
   if ((already && !removed_timer)); then
     echo "the heartbeat is already enabled: teamd runs $program run every $INTERVAL minutes"
@@ -798,8 +865,9 @@ enable_launchd() {
   local already=0 changed=0 plist=$agents/$CAFFEINATE_LABEL.plist
   teamd_run service ensure --path
   [[ -z $TEAMD_OUT ]] || printf '%s\n' "$TEAMD_OUT"
+  ! left_disabled || return 0
   [[ ! -e $enabled_flag ]] || already=1
-  : >>"$enabled_flag"
+  ((keep_disabled)) || : >>"$enabled_flag"
   if write_if_changed "$(caffeinate_plist)" "$plist"; then
     ! loaded "$CAFFEINATE_LABEL" || launchctl bootout "$domain/$CAFFEINATE_LABEL"
     launchctl bootstrap "$domain" "$plist"
@@ -820,7 +888,7 @@ enable_launchd() {
 
 disable_systemd() {
   local found=0 removed=''
-  [[ ! -e $enabled_flag ]] || { rm -f "$enabled_flag" && found=1; }
+  [[ ! -e $enabled_flag ]] || { remove_flag && found=1; }
   remove_timer
   if ((!found && !removed_timer)); then
     echo "the heartbeat is not installed; nothing to disable"
@@ -834,7 +902,7 @@ disable_systemd() {
 # loads it at the next login, then its job; and the old heartbeat job removed without waiting.
 disable_launchd() {
   local found=0 caffeinate=''
-  [[ ! -e $enabled_flag ]] || { rm -f "$enabled_flag" && found=1; }
+  [[ ! -e $enabled_flag ]] || { remove_flag && found=1; }
   [[ ! -f $agents/$CAFFEINATE_LABEL.plist ]] || { rm -f "$agents/$CAFFEINATE_LABEL.plist" && caffeinate=1; }
   ! loaded "$CAFFEINATE_LABEL" || { launchctl bootout "$domain/$CAFFEINATE_LABEL" && caffeinate=1; }
   remove_old_job nowait
@@ -1900,28 +1968,249 @@ queue_step() {
   run_step --fails-no-run queue "$QUEUE_TIMEOUT" team queue tidy
 }
 
+# Set $sessions to the live session list, or fail with the reason in $list_why: session_list [--all]
+session_list() {
+  local rc=0
+  list_why=''
+  sessions=$(timeout --kill-after="$KILL_SECONDS" "$FINISHED_CALL_TIMEOUT" claude agents --json "$@" 2>"$err" </dev/null {run_fd}>&- ) || rc=$?
+  case $rc in
+    0) jq -e 'type == "array"' <<<"$sessions" >/dev/null 2>&1 || list_why="it printed no JSON list" ;;
+    124 | 137) list_why="timed out after $FINISHED_CALL_TIMEOUT s" ;;
+    *) list_why=$(grep -q . "$err" && first_error || echo "claude agents exited $rc") ;;
+  esac
+  [[ -z $list_why ]]
+}
+
+# This boot's start in epoch seconds: btime in /proc/stat (TEAM_BOOT_TIME, for the tests).
+boot_time() {
+  if [[ -n ${TEAM_BOOT_TIME:-} ]]; then
+    echo "$TEAM_BOOT_TIME"
+  else
+    awk '$1 == "btime" { print $2 }' /proc/stat
+  fi
+}
+
+# The jobs of the --all list in $sessions, each with its id and whether it is live: its state is
+# not stopped, its pid names a running process, and it did not start before this boot.
+judged_jobs() {
+  local running
+  running=$(jq -r '.[] | objects | .pid | numbers | select(. > 0)' <<<"$sessions" |
+    while read -r pid; do ! kill -0 "$pid" 2>/dev/null || echo "$pid"; done | jq -cs .)
+  jq -c --argjson running "$running" --argjson boot "$boot" 'map(objects
+    | . + {id: (.id // ((.sessionId // "")[:8])),
+           live: (.state != "stopped" and (.pid as $pid | $running | any(. == $pid))
+                  and ((.startedAt | type) != "number" or .startedAt >= $boot * 1000))})' <<<"$sessions"
+}
+
+# The coordinator's restart record, one that does not read taken as none, and so is each time in
+# it from before this boot.
+read_restart() {
+  jq -ce --argjson boot "$boot" '
+    def of_this_boot: if type == "string" and fromdateiso8601 >= $boot then . else null end;
+    (.last_live_at | of_this_boot) as $live
+    | {last_live_at: $live, last_live: (if $live then .last_live else null end),
+       missing_since: (.missing_since | of_this_boot),
+       starts: [.starts[]? | select(.at | of_this_boot)], stopped: [.stopped[]? | strings]}' \
+    "$restart_record" 2>/dev/null ||
+    echo '{"last_live_at":null,"last_live":null,"missing_since":null,"starts":[],"stopped":[]}'
+}
+
+# Change $restart: restart_set <jq filter> [<jq args>...]
+restart_set() {
+  restart=$(jq -c "${@:2}" "$1" <<<"$restart")
+}
+
+# Write $restart, with its last 20 starts and 50 stopped ids, whole and then moved into place.
+keep_restart() {
+  if ! jq -c '.starts |= .[-20:] | .stopped |= .[-50:]' <<<"$restart" >"$restart_record.$$" 2>"$err" ||
+    ! mv -f "$restart_record.$$" "$restart_record" 2>"$err"; then
+    problem coordinator "failed: cannot write $restart_record ($(first_error)); nothing starts"
+    return 1
+  fi
+}
+
+# Start team-resume or claude-coordinator detached from the run, so it holds neither the run nor
+# its lock, the start counted on disk before it is made: heartbeat_start <script> <args...>
+# It holds a shared lock of the enabled flag over the start, which disable takes alone to remove
+# the flag (remove_flag), so no start is made once disable has returned, by a run already under way
+# either. Fails with nothing counted when the heartbeat is disabled.
+heartbeat_start() {
+  local flag_fd
+  if [[ ! -e $enabled_flag ]] || ! exec {flag_fd}<"$enabled_flag" || ! flock -s "$flag_fd" ||
+    [[ ! -e $enabled_flag ]]; then
+    log coordinator "the heartbeat is disabled; it starts nothing (team-timers enable)"
+    return 1
+  fi
+  restart_set '.starts += [{at: $at, kind: $kind}]' --arg at "$(date -u +%FT%TZ)" --arg kind "$1"
+  if ! keep_restart; then
+    exec {flag_fd}<&-
+    return 1
+  fi
+  # team-resume's doctor reads the health record, so it is this run's before the start.
+  write_record ''
+  if ! detached "$state/coordinator-starts.log" env -u TEAM_HEARTBEAT_JOB TEAM_HOME="$TEAM_HOME" "$bin/$1" "${@:2}"; then
+    problem coordinator "failed: cannot start $1"
+    exec {flag_fd}<&-
+    return 1
+  fi
+  exec {flag_fd}<&-
+}
+
+# Remove the enabled flag, once no start heartbeat_start is making holds it.
+remove_flag() {
+  local flag_fd
+  exec {flag_fd}<"$enabled_flag"
+  flock "$flag_fd"
+  rm -f "$enabled_flag"
+  exec {flag_fd}<&-
+}
+
+# The ids of the jobs in $jobs, of the names given, that are neither stopped nor live.
+dead_jobs() {
+  jq -r '.[] | select((.name as $name | $ARGS.positional | any(. == $name)) and .state != "stopped" and (.live | not))
+    | .id' --args "$@" <<<"$jobs"
+}
+
+# Set $left to those of the ids given that a list read now holds and not stopped, or to all of
+# them, failing with $list_why, when it does not read: still_listed <id>...
+still_listed() {
+  if ! session_list --all; then
+    left=("$@")
+    return 1
+  fi
+  mapfile -t left < <(jq -r '.[] | objects | select(.state != "stopped") | (.id // ((.sessionId // "")[:8]))
+    | select(. as $id | $ARGS.positional | any(. == $id))' --args "$@" <<<"$sessions")
+}
+
+# Clear each dead job of the names given, for which claude-coordinator's one-coordinator check
+# would else refuse the start: claude stop, its id on disk first so no later run takes the stop
+# for Daniel's, then claude rm for one still listed. Fails when one cannot be cleared.
+# clear_dead <name>...
+clear_dead() {
+  local ids left id out why=''
+  mapfile -t ids < <(dead_jobs "$@")
+  ((${#ids[@]})) || return 0
+  for id in "${ids[@]}"; do
+    restart_set '.stopped += [$id]' --arg id "$id"
+    keep_restart || return 1
+    # A job with no process may have nothing to stop.
+    timeout --kill-after="$KILL_SECONDS" "$FINISHED_CALL_TIMEOUT" claude stop "$id" >/dev/null 2>&1 </dev/null {run_fd}>&- || true
+  done
+  if still_listed "${ids[@]}"; then
+    ((${#left[@]})) || return 0
+    for id in "${left[@]}"; do
+      out=$(timeout --kill-after="$KILL_SECONDS" "$FINISHED_CALL_TIMEOUT" claude rm "$id" 2>&1 </dev/null {run_fd}>&- ) ||
+        why=${out%%$'\n'*}
+    done
+    if still_listed "${left[@]}"; then
+      ((${#left[@]})) || return 0
+      why=${why:-claude rm left it listed}
+    else
+      why="cannot read the session list: $list_why"
+    fi
+  else
+    why="cannot read the session list: $list_why"
+  fi
+  for id in "${left[@]}"; do
+    problem coordinator "cannot clear the dead session $id ($why); claude rm $id by hand"
+  done
+  return 1
+}
+
+# The id of the job whose bare claude stop holds, if one does: the newest coordinator job of this
+# boot, among those listed and the last one seen live, is listed stopped and the heartbeat did not
+# stop it.
+bare_stop() {
+  jq -r --argjson restart "$restart" --argjson boot "$boot" '
+    [.[] | select(.name == "coordinator" and ((.startedAt | type) != "number" or .startedAt >= $boot * 1000))
+         | {id, at: (.startedAt // 0), stopped: (.state == "stopped")}] as $listed
+    | $listed + [$restart.last_live // empty | select(.id as $id | $listed | any(.id == $id) | not)
+                 | {id, at: (.started_at // 0), stopped: false}]
+    | max_by(.at) // empty
+    | select(.stopped and (.id as $id | $restart.stopped | any(. == $id) | not)) | .id' <<<"$jobs"
+}
+
+# What a headless holder does about a coordinator that is missing, the first rule that applies,
+# each saying itself; the header's coordinator step has the rules.
+start_missing() {
+  local now live missing last too_soon='' stopped seen prompt
+  now=$(date +%s)
+  if live=$(jq -ce 'map(select(.live and .name == "coordinator")) | max_by(.startedAt) // empty' <<<"$jobs"); then
+    restart_set '.last_live_at = $at | .last_live = {id: $job.id, started_at: $job.startedAt} | .missing_since = null' \
+      --arg at "$(date -u +%FT%TZ)" --argjson job "$live"
+    log coordinator "session $(jq -r .id <<<"$live") is live"
+    return 0
+  fi
+  missing=$(jq -r '.missing_since // ""' <<<"$restart")
+  [[ -n $missing ]] || restart_set '.missing_since = $at' --arg at "$(date -u +%FT%TZ)"
+  if ! flock -n "$state/resume.lock" true; then
+    log coordinator "a team-resume is running; the heartbeat starts nothing beside it"
+    return 0
+  fi
+  if [[ -e $state/coordinator-stopped ]]; then
+    log coordinator "stopped by hand; the heartbeat starts none (claude-coordinator --stop)"
+    return 0
+  fi
+  stopped=$(bare_stop)
+  if [[ -n $stopped ]]; then
+    log coordinator "stopped by hand; the heartbeat starts none (claude stop $stopped, until the next boot)"
+    return 0
+  fi
+  seen=$(jq -r '.last_live_at // ""' <<<"$restart")
+  last=$(jq -r '[.starts[].at | fromdateiso8601] | max // 0' <<<"$restart")
+  ((now - last >= RESTART_SECONDS)) ||
+    too_soon="the last start was at $(date -u -d "@$last" +%FT%TZ), so the next is at $(date -u -d "@$((last + RESTART_SECONDS))" +%FT%TZ) at the earliest"
+  if [[ -z $seen ]]; then
+    if [[ -n $too_soon ]]; then
+      log coordinator "none since the boot; $too_soon"
+      return 0
+    fi
+    clear_dead coordinator assistant || return 0
+    heartbeat_start team-resume --unless-stopped || return 0
+    log coordinator "none since the boot, started team-resume"
+    return 0
+  fi
+  if [[ -z $missing ]]; then
+    log coordinator "none live; ${too_soon:-claude-coordinator starts if none is at the next run either}"
+    return 0
+  fi
+  if [[ -n $too_soon ]]; then
+    log coordinator "none live since $missing; $too_soon"
+    return 0
+  fi
+  clear_dead coordinator || return 0
+  prompt="You are the coordinator, started again by the heartbeat on $machine at $(daniel_clock "@$now") after the last coordinator session ended. Read team-state and the sweep, catch up on #coordinator since $(daniel_clock "$seen"), and recover each worker as the recover-worker skill says."
+  heartbeat_start claude-coordinator --unless-stopped --prompt "$prompt" || return 0
+  log coordinator "started claude-coordinator, its last session gone since $missing"
+}
+
 # The coordinator step, on the holder after the queue step: one read of the live session list
 # (claude agents --json, FINISHED_CALL_TIMEOUT and killed KILL_SECONDS later) for a session named
-# coordinator and one named assistant, each by its exact name. Logs nothing while each is live,
-# and a problem line each run with none, the health record keeping since when; a list that cannot
-# be read is the step failing with that reason, concluding nothing about either. Never fails the
-# run, and never starts a session: that launches one in bypass mode, which is Daniel's to decide.
+# coordinator and one named assistant, each by its exact name. On a desktop host it logs nothing
+# while each is live; on any host it logs a problem line each run with none, the health record
+# keeping since when; a list that cannot be read is the step failing with that reason, concluding
+# nothing about either. Then the look at the sweep (sweep_findings). Never fails the run. On a
+# headless host the list is --all's, live is judged_jobs', and a coordinator that is missing is
+# started after that look (start_missing); on any other it starts no session, since that launches
+# one in bypass mode, which is Daniel's to decide.
 coordinator_step() {
-  local rc=0 out why='' name
-  out=$(timeout --kill-after="$KILL_SECONDS" "$FINISHED_CALL_TIMEOUT" claude agents --json 2>"$err" </dev/null {run_fd}>&-) || rc=$?
-  case $rc in
-    0) jq -e 'type == "array"' <<<"$out" >/dev/null 2>&1 || why="it printed no JSON list" ;;
-    124 | 137) why="timed out after $FINISHED_CALL_TIMEOUT s" ;;
-    *) why=$(grep -q . "$err" && first_error || echo "claude agents exited $rc") ;;
-  esac
-  if [[ -n $why ]]; then
-    problem coordinator "failed: cannot read the live session list (claude agents --json): $why"
-    step_fail coordinator "cannot read the live session list (claude agents --json): $why"
+  local all=() why sessions list_why name live jobs boot restart restart_record=$state/coordinator-restart.json
+  ! host_headless || all=(--all)
+  if ! session_list "${all[@]}"; then
+    why="cannot read the live session list (claude agents --json${all[0]:+ --all}): $list_why"
+    problem coordinator "failed: $why"
+    step_fail coordinator "$why"
     return 0
   fi
   step_ok coordinator
+  live=$sessions
+  if ((${#all[@]})); then
+    boot=$(boot_time)
+    jobs=$(judged_jobs)
+    live=$(jq -c 'map(select(.live))' <<<"$jobs")
+  fi
   for name in coordinator assistant; do
-    if jq -e --arg name "$name" 'any(.[]; type == "object" and .name == $name)' <<<"$out" >/dev/null; then
+    if jq -e --arg name "$name" 'any(.[]; type == "object" and .name == $name)' <<<"$live" >/dev/null; then
       run_fact "{\"${name}_live\": true}"
     else
       run_fact "{\"${name}_live\": false}"
@@ -1929,6 +2218,11 @@ coordinator_step() {
     fi
   done
   sweep_findings
+  if ((${#all[@]})); then
+    restart=$(read_restart)
+    start_missing
+    keep_restart || true
+  fi
 }
 
 # The coordinator step's look at the sweep: team-sweep --json (COORDINATOR_SWEEP_TIMEOUT, killed

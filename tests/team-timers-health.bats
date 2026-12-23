@@ -922,6 +922,8 @@ alert: checkpoint: the post to #coordinator failed (Discord failed POST channels
   rm "$CODE_CHECKOUT/bin/team-timers"
   cat >"$CODE_CHECKOUT/bin/team-timers" <<'SH'
 #!/usr/bin/env bash
+# The first run alone judges: a run started at a five minute mark would empty the files being read.
+[[ ! -e $JUDGED/inside ]] || exit 0
 judge=("$(dirname "$0")/team" notice judge --source tmp --problems "$JUDGED/problems.json")
 "${judge[@]}" >"$JUDGED/inside" 2>&1
 echo "exit $?" >>"$JUDGED/inside"
@@ -1610,7 +1612,7 @@ JSON
   # A kind the contract gains is placed here or among the attending kinds, so neither is forgotten.
   assert_equal "$(jq -rn 'include "health"; input.kinds | keys - health_attending | join(" ")' -L "$REPO_ROOT/bin/lib" \
     "$REPO_ROOT/bin/lib/ledger-contract.json")" \
-    "consult-cited consulted denied effect-claimed effect-settled finding-expired inbox-posted item-closed item-expired item-numbered item-opened item-reminded item-surfaced merge-preapproval-withdrawn merge-preapproved merge-standing merge-standing-withdrawn proposal-approved proposal-dropped proposal-expired proposal-opened word-confirmed word-deferred word-voided"
+    "consult-cited consulted denied effect-claimed effect-settled finding-expired inbox-posted item-closed item-expired item-numbered item-opened item-reminded item-surfaced merge-breaker-tripped merge-preapproval-withdrawn merge-preapproved merge-standing merge-standing-withdrawn merge-word-refused proposal-approved proposal-dropped proposal-expired proposal-opened word-confirmed word-deferred word-voided"
 }
 
 @test "a finding that cleared for one run is dated from its return, and none is unattended while no coordinator is live, which the coordinator alert says" {

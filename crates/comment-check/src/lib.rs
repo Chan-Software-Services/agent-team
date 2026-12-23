@@ -19,7 +19,7 @@ pub use baseline::Violation;
 pub use describes::{Unresolved, resolve};
 pub use error::Error;
 pub use listing::Listing;
-pub use width::Finding;
+pub use width::{Finding, is_shell};
 
 use baseline::{Base, Baseline};
 use listing::ListedFile;

@@ -690,7 +690,7 @@ repos/Chan-Software-Services/Conventioner/rulesets/27548362"
   assert_contains "$(line_of plugins)" "FAIL plugins: unknown, since team-config diff did not answer: no machine/claude/"
 }
 
-@test "the plugins line fails on each marketplace or plugin of plugins.txt missing here, with the commands that add them" {
+@test "the plugins line fails on each marketplace or plugin of plugins.txt missing here, with the commands that add them, and never on a built-in one" {
   only_checks 120-config.sh
   tools_at arch
   run_bin -0 team-doctor
@@ -702,6 +702,16 @@ repos/Chan-Software-Services/Conventioner/rulesets/27548362"
   run_bin -0 team-doctor
   assert_equal "$(line_of plugins)" "PASS plugins: every marketplace and plugin of plugins.txt is installed"
   assert_equal "$(line_of config)" "WARN config: plugin cc-plugin-easel@builtin is built in: remove it from plugins.txt; fix: remove the line plugin cc-plugin-easel@builtin from machine/claude/plugins.txt"
+  run ! grep -F "claude plugin install" <<<"$output"
+  # Its flag on it is the same, and one shown that plugins.txt does not list is no difference.
+  cp "$STUB_FIXTURES/plugins.json" "$BATS_TEST_TMPDIR/plugins.json"
+  jq '. + [{id: "cc-plugin-easel@builtin", scope: "user"}, {id: "cc-plugin-verbs@builtin", scope: "user"}]' \
+    "$BATS_TEST_TMPDIR/plugins.json" >"$STUB_FIXTURES/plugins.json"
+  run_bin -0 team-doctor
+  assert_equal "$(line_of plugins)" "PASS plugins: every marketplace and plugin of plugins.txt is installed"
+  assert_equal "$(line_of config)" "WARN config: plugin cc-plugin-easel@builtin is built in: remove it from plugins.txt; fix: remove the line plugin cc-plugin-easel@builtin from machine/claude/plugins.txt"
+  run ! grep -F "claude plugin install" <<<"$output"
+  cp "$BATS_TEST_TMPDIR/plugins.json" "$STUB_FIXTURES/plugins.json"
   cp "$HOME/.claude/settings.json" "$BATS_TEST_TMPDIR/settings.json"
   echo '{"model": "sonnet"}' >"$HOME/.claude/settings.json"
   run_bin -0 team-doctor
@@ -857,7 +867,10 @@ repos/Chan-Software-Services/Conventioner/rulesets/27548362"
 @test "TEAM_DOCTOR_CHECKS runs the checks it names and those they read state from, each line as in a whole run, and refuses a name that is no check" {
   tools_at arch
   run_bin -0 team-doctor
-  local whole=$output check read reads own declared
+  # Ages move on between one run and the next, so the lines are compared without them.
+  local ageless='s/[0-9]+ (minutes|min) ago/N \1 ago/g'
+  local whole check read reads own declared
+  whole=$(sed -E "$ageless" <<<"$output")
   local -A alone=()
   # Each check alone prints lines of the whole run, in its order: its own (none for the Homebrew and
   # power checks on Arch, nor the salvage check with nothing to salvage, nor the Rust and teamd
@@ -867,6 +880,7 @@ repos/Chan-Software-Services/Conventioner/rulesets/27548362"
   # checks print alone.
   for check in "$CODE_CHECKOUT"/bin/lib/doctor.d/*.sh; do
     TEAM_DOCTOR_CHECKS=${check##*/} run_bin -0 team-doctor
+    output=$(sed -E "$ageless" <<<"$output")
     assert_equal "$(grep -xFf <(printf '%s\n' "$output") <<<"$whole")" "$output"
     alone[${check##*/}]=$output
     reads=''

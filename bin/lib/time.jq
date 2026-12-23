@@ -50,12 +50,13 @@ def park_class:
     elif $kind == "waiting" then "wait:daniel"
     else "wait:other" end;
 
-# A task's events up to $end as segments {from, to, class}, from its opened. The walk steps the
-# ledger's lifecycle fold (lifecycle_step) beside its own phase markers, and takes from it which
-# parks stand and which asks are open: a park stands until the fold ends it (by its cause's rules,
-# an old line's as before: a launch ends every blocked, waiting and paused, never a held, a resumed
-# with none of id, all and brief every park; a merge-approved ends an old wait on Daniel; an
-# answered only a typed wait on its ask), and the latest standing one sets the class
+# A task's events up to $end as segments {from, to, class}, from its opened, read with $own
+# (own_projects' {projects, listed, app}, or null) for the word it waits on (awaits_merge_word).
+# The walk steps the ledger's lifecycle fold (lifecycle_step) beside its own phase markers, and
+# takes from it which parks stand and which asks are open: a park stands until the fold ends it (by
+# its cause's rules, an old line's as before: a launch ends every blocked, waiting and paused, never
+# a held, a resumed with none of id, all and brief every park; a merge-approved ends an old wait on
+# Daniel; an answered only a typed wait on its ask), and the latest standing one sets the class
 # (park_time_class); an asked with no park standing opens a wait on Daniel (askwait) that ends once
 # every ask it noted (that one and any asked while it stands) is settled, or at a launch, a resumed,
 # another park or a merge-approved, which answers what an old ask's wait was for whether or not its
@@ -100,36 +101,36 @@ def park_time_class: {event: .kind, on, reason, cause: (if .typed then .cause el
 def walk_parks: .unparked as $unparked | [.fold.parks[] | select(IN(.id; $unparked[]) | not)];
 
 # Whether a walk state's task waits on Daniel's merge word, as merge_ready_prs reads it at this
-# point of the walk: the fold's phase is awaiting-merge and an open PR has no merge-approved so far
-# (approved) naming it at its head (approves_pr), and no per-head word standing for its url
-# (words, word_stands' rule as the walk keeps it: a merge-approved naming a head the ledger has
-# logged for its url, or none, sets its url standing; one naming a head not yet logged waits in
-# pending until a pr or review event logs it, then sets it standing; a later merge-approved of
-# the url replaces both, and a review whose verdict is not pass drops every one). A default word
-# that holds is the walk's merging phase, read before this.
-def awaits_merge_word:
-  .approved as $approved | .words as $words
-  | (.fold | lifecycle_phase) == "awaiting-merge"
-    and any(.fold | lifecycle_open_prs[];
-      . as $pr | (any($approved[]; approves_pr($pr)) or IN($pr.url | rtrimstr("/"); $words[])) | not);
+# point of the walk, over the task's events so far, $seen: the fold's phase is awaiting-merge and an
+# open PR wants a word (wants_word in ledger.jq), which may carry where carry_allowed says, the
+# task's opened project held to own_in of $own (own_projects' {projects, listed, app}, or null,
+# under which none carries), and only the withdrawals the task logged read. A default word that
+# holds is the walk's merging phase, read before this.
+def awaits_merge_word($seen; $own):
+  (.fold | lifecycle_phase) == "awaiting-merge"
+  and ([.fold | lifecycle_open_prs[]] as $prs
+    | $seen
+    | (map(select(.event == "opened")) | first | .project) as $project
+    | ($own != null and $project != null and carry_allowed(own_in($own; $project); $project; .)) as $carry
+    | any($prs[]; . as $pr | $seen | wants_word($pr; $carry)));
 
 # A walk state's class: its latest standing park's, else a wait on Daniel while its ask wait
 # stands, or while no worker is at work and the fold holds an ask open or the task waits on
 # Daniel's merge word (awaits_merge_word), else its phase.
-def idle_class:
+def idle_class($all; $own):
   (walk_parks | last | if . == null then null else park_time_class end)
-  // if .askwait != null or (.phase == "unattributed" and (.fold.asks != [] or awaits_merge_word)) then "wait:daniel" else .phase end;
-def task_segments($end):
+  // if .askwait != null or (.phase == "unattributed" and (.fold.asks != [] or awaits_merge_word($all[:.fold.seen]; $own))) then "wait:daniel" else .phase end;
+def task_segments($end; $own):
   . as $all
   | ([.[] | select(.event == "opened") | .ts | fromdate] | first) as $t0
   | (([range(length) as $i | select(.[$i].ts | fromdate > $end) | $i] | first) // length) as $n
-  | reduce .[:$n][] as $e ({phase: "unattributed", word: null, preapproved: [], planned: false, held_back: false, fold: lifecycle_start, unparked: [], approved: [], words: [], pending: [],
+  | reduce .[:$n][] as $e ({phase: "unattributed", word: null, preapproved: [], planned: false, held_back: false, fold: lifecycle_start, unparked: [],
         askwait: null, fix: false, cur: $t0, segments: []};
       ($e.ts | fromdate) as $ts
       | (if ($e | is_park) and ($e.since | type) == "string" then
           [([(try ($e.since | fromdate) catch $ts), $ts] | min), .cur] | max
         else $ts end) as $t
-      | .segments += [{from: .cur, to: $t, class: idle_class}]
+      | .segments += [{from: .cur, to: $t, class: idle_class($all; $own)}]
       | .cur = $t
       | .fold.seen as $i
       | .fold |= lifecycle_step($e)
@@ -151,14 +152,7 @@ def task_segments($end):
             elif $e.event == "review" and ($e.sent_back // [] | length) > 0 then .phase = "building"
             elif $e.event == "done" and $e.role == "reviewer" and .phase == "building" then .
             elif $e.event == "done" or $e.event == "merged" or $e.event == "review" then .phase = "unattributed"
-            elif $e.event == "merge-approved" then
-              .phase = "merging" | .word = "head" | .askwait = null
-              | .approved += [$e]
-              | ($e.url | if type == "string" then rtrimstr("/") else null end) as $url
-              | if $url == null then .
-                else .words -= [$url] | .pending |= map(select(.url != $url))
-                  | if $e.head == null or ($all[:$i + 1] | head_logged($url; $e.head)) != null then .words += [$url]
-                    else .pending += [{url: $url, head: $e.head}] end end
+            elif $e.event == "merge-approved" then .phase = "merging" | .word = "head" | .askwait = null
             elif $e.event == "merge-preapproved" then .preapproved = (.preapproved - [$e.project]) + [$e.project]
             elif $e.event == "merge-preapproval-withdrawn" then
               .preapproved -= [$e.project]
@@ -170,17 +164,11 @@ def task_segments($end):
               | if .phase == "merging" and .word == "default" then .phase = "unattributed" else . end
             else . end
         end)
-      | (if IN($e.event; "pr", "review") and ($e.head | type) == "string" and .pending != [] then
-          ($all[:$i + 1]) as $seen
-          | (.pending | map(select(. as $p | $seen | head_logged($p.url; $p.head) != null))) as $logged
-          | .words = (.words - ($logged | map(.url))) + ($logged | map(.url)) | .pending -= $logged
-        else . end)
-      | (if $e.event == "review" and $e.verdict != "pass" then .words = [] | .pending = [] else . end)
       | .fix = (if $e.event == "review" then ($e.sent_back // [] | length) > 0
           elif ($e.event == "launch" and $e.role != "builder") or ($e.event == "done" and $e.role != "reviewer")
             or IN($e.event; "merged", "pr", "ticket-done") then false
           else .fix end))
-  | .segments + [{from: .cur, to: $end, class: idle_class}]
+  | .segments + [{from: .cur, to: $end, class: idle_class($all; $own)}]
   | map(select(.to > .from));
 
 # The task's gate runs as intervals {from, to}: each gate-run ends at its ts and lasts its steps'
@@ -214,7 +202,7 @@ def hours: (. / 3.6 | round) / 1000;
 # A task's time in the window [$lo, $hi] (its events, ledger order): {task, project, path, closed,
 # wall, seconds: {class: seconds}}, or nothing for a legacy task (no opened) or one whose life
 # misses the window. An open task runs to $hi.
-def task_time($lo; $hi):
+def task_time($lo; $hi; $own):
   ([.[] | select(.event == "opened")] | first) as $opened
   | select($opened != null)
   | ($opened.ts | fromdate) as $t0
@@ -222,7 +210,7 @@ def task_time($lo; $hi):
   | ([$closed // $hi, $hi] | min) as $end
   | select($t0 < $hi and $end > $lo and $end >= $t0)
   | gate_intervals as $runs
-  | [task_segments($end) | with_gate_runs($runs)[] | clip($lo; $hi)] as $segments
+  | [task_segments($end; $own) | with_gate_runs($runs)[] | clip($lo; $hi)] as $segments
   | {task: $opened.task, project: $opened.project, path: $opened.path,
      closed: ($closed != null and $closed <= $hi),
      wall: ([$end - ([$t0, $lo] | max), 0] | max),
@@ -245,12 +233,13 @@ def gate_pr($prs; $i): (([$prs[] | select(.i > $i)] | first) // ($prs | map(sele
 def review_pr($prs; $i): (($prs | map(select(.i < $i)) | last) // ([$prs[] | select(.i > $i)] | first)) | .url;
 
 # The report over the ledger's lines (jq -nR), for the window [$lo, $hi] (seconds) named $since
-# (or null) and $until, of every measured task or only $task: team-time/1.
-def time_report($lo; $hi; $since; $until; $task):
+# (or null) and $until, of every measured task or only $task, read with $own as task_segments
+# reads it: team-time/1.
+def time_report($lo; $hi; $since; $until; $task; $own):
   [ledger_events | by_task | .[]
     | select($task == null or .[0].task == $task)
     | . as $events
-    | task_time($lo; $hi) as $time
+    | task_time($lo; $hi; $own) as $time
     | {time: $time, events: [to_entries[] | .value.i = .key | .value]}
     | .window = [.events[] | select(.ts | fromdate | . >= $lo and . <= $hi)]]
   | sort_by(.time.task | ltrimstr("T") | tonumber)

@@ -134,6 +134,30 @@
         "closed"
       ]
     },
+    "merge-delegated": {
+      "status": [
+        "open",
+        "closed"
+      ]
+    },
+    "merge-delegation-withdrawn": {
+      "status": [
+        "open",
+        "closed"
+      ]
+    },
+    "merge-breaker-tripped": {
+      "status": [
+        "open",
+        "closed"
+      ]
+    },
+    "merge-word-refused": {
+      "status": [
+        "open",
+        "closed"
+      ]
+    },
     "retro-schedule": {
       "status": [
         "open",

@@ -64,7 +64,7 @@ def health_attending: [
   "gate-lane-cleared", "caught-up", "done", "ticket-done", "question", "asked", "answered", "handoff",
   "ran", "pre-merge-check", "plan-approved", "plan-approval-withdrawn", "paused", "blocked", "held", "waiting", "resumed",
   "pr", "review", "gate-run", "ci", "ci-rerun", "merge-approved", "merge-default-withdrawn",
-  "merge-default-restored", "branch-renamed", "failed", "retro-schedule", "architecture-schedule",
+  "merge-default-restored", "merge-delegated", "merge-delegation-withdrawn", "branch-renamed", "failed", "retro-schedule", "architecture-schedule",
   "retro-change", "stowing", "stowed", "stow-failed", "worktree-moved", "injection", "rehome-failed",
   "rehomed", "walk", "walk-message", "attachment-posted", "attachment-retracted", "ledger-accepted",
   "proposal-proposed", "proposal-amended", "finding-recorded", "finding-triaged"];

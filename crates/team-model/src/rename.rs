@@ -109,6 +109,11 @@ pub const REFERENCES: &[Reference] = &[
         shape: Shape::One,
     },
     Reference {
+        field: "delegation",
+        on: On::Kinds(&["merged"]),
+        shape: Shape::One,
+    },
+    Reference {
         field: "relay",
         on: On::Kinds(&["done"]),
         shape: Shape::One,

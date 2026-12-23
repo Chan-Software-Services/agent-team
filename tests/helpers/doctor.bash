@@ -47,6 +47,7 @@ declare -gA FORMAT=(
   [python]='Python %s'
   [bash]='GNU bash, version %s(1)-release (x86_64-pc-linux-gnu)'
   [go]='go version go%s linux/amd64'
+  [gcc]='gcc (GCC) %s 20260810'
   [make]=$'GNU Make %s\nBuilt for x86_64-pc-linux-gnu'
   [unzip]=$'UnZip %s of 20 April 2009, by Debian. Original by Info-ZIP.\n\nLatest sources and executables are at ftp://ftp.info-zip.org/pub/infozip/ ;'
   [coreutils]='date (GNU coreutils) %s'
@@ -151,6 +152,26 @@ EOF
   # helpers/fake-opencode.mjs, which runs the wrapper's plugins as OpenCode 2 does.
   tool_stub opencode
   printf '[[ ${1:-} != run ]] || exec node %q "$@"\n' "$REPO_ROOT/tests/helpers/fake-opencode.mjs" >"$TOOL_ANSWERS/opencode.wrap.sh"
+
+  # Daniel's login shell, a stub under the test's directory ($SHELL), which prints the PATH the
+  # doctor has, or the one $STUB_FIXTURES/login-path holds (login_path), and the gate's daemon
+  # logging that PATH as its start (daemon_path), so both find the same fake agents as the library
+  # PATH does and no real rc file is read.
+  export SHELL=$BATS_TEST_TMPDIR/shell/bash
+  mkdir -p "${SHELL%/*}"
+  ln "$(shared login-shell <<'EOF2'
+#!/usr/bin/env bash
+[[ ! -f $STUB_FIXTURES/login-path ]] || PATH=$(<"$STUB_FIXTURES/login-path")
+noise() { [[ ! -f $STUB_FIXTURES/login-noise ]] || cat "$STUB_FIXTURES/login-noise"; }
+[[ ! -f $STUB_FIXTURES/login-decoy ]] || cat "$STUB_FIXTURES/login-decoy"
+noise
+[[ ! -f $STUB_FIXTURES/login-hang ]] || exec sleep 1000
+[[ -f $STUB_FIXTURES/login-silent ]] || bash -c "${@: -1}"
+noise
+EOF2
+)" "$SHELL"
+  ln "$SHELL" "${SHELL%/*}/zsh"
+  daemon_path "$PATH"
 
   # The team home's Claude config, installed here; the plugins with Discord off.
   mkdir -p "$TEAM_HOME/machine/claude/skills/tdd" "$HOME/.claude/skills"
@@ -297,6 +318,9 @@ else
   echo "repo not initialized (run 'no-mistakes init' first)"
 fi
 EOF
+  # The gate's daemon runs this machine's no-mistakes, since its start, as the gate daemon line
+  # wants.
+  gate_daemon_runs
   # From the test's own code checkout when it has one, so the code's real claude/ files are not
   # installed here.
   "${CODE_CHECKOUT:-$REPO_ROOT}/bin/team-config" apply >/dev/null
@@ -309,6 +333,67 @@ EOF
   # And a good heartbeat run just ended, with its checkpoint and its read of the model windows.
   good_heartbeat_run
   good_usage_read
+}
+
+# fake_agent <file> <version>: an executable at <file> whose --version, and any other call, prints
+# <version>, as OpenCode 1 or another Claude Code that shadows the pinned agent does.
+fake_agent() {
+  mkdir -p "$(dirname "$1")"
+  ln "$(shared "fake-agent-${2//[^[:alnum:]]/_}" <<EOF
+#!/usr/bin/env bash
+echo '$2'
+EOF
+)" "$1"
+}
+
+# login_path <PATH>: Daniel's login shell (the stub of doctor_machine) prints <PATH> as its PATH;
+# its login-noise fixture's lines come before and after that and its login-decoy's before,
+# login-silent leaves the marker out and login-hang never ends.
+login_path() {
+  printf '%s' "$1" >"$STUB_FIXTURES/login-path"
+}
+
+# daemon_path <PATH>: the gate's daemon logged <PATH> as its environment at its last start, in
+# slog's text form: bare, or quoted with \" and \\ escaped when the value holds a space or a quote.
+daemon_path() {
+  local value=$1 log=$HOME/.no-mistakes/logs/daemon.log
+  mkdir -p "${log%/*}"
+  if [[ $value == *[[:space:]\"]* ]]; then
+    value=${value//\\/\\\\}
+    value=\"${value//\"/\\\"}\"
+  fi
+  printf '%s\n' 'time=2026-12-17T10:00:00.000Z level=INFO msg="daemon starting"' \
+    "time=2026-12-17T10:00:01.000Z level=INFO msg=\"daemon environment ready\" shell=$SHELL path=$value" >"$log"
+}
+
+# gate_daemon_runs [<pid> [<exe>]]: the gate's daemon runs as process <pid> (default 4242), as
+# no-mistakes daemon status says; on Linux /proc/<pid>/exe under TEAM_CGROUP_ROOT is a link to <exe>
+# (default the tool stub the tool no-mistakes line checks; "$exe (deleted)" is a deleted binary's
+# link), and on macOS ps gives its elapsed time (daemon_started <seconds>, default 60 after the
+# binary was written).
+gate_daemon_runs() {
+  local pid=${1:-4242} exe=${2:-$TOOL_STUBS/no-mistakes}
+  tool_stub no-mistakes
+  printf 'echo "daemon running (pid %s)"\n' "$pid" >"$TOOL_ANSWERS/no-mistakes/daemon_status.sh"
+  rm -rf "${TEAM_CGROUP_ROOT:?}/proc/$pid"
+  mkdir -p "$TEAM_CGROUP_ROOT/proc/$pid"
+  ln -s "$exe" "$TEAM_CGROUP_ROOT/proc/$pid/exe"
+  [[ -f $STUB_FIXTURES/daemon-start-delta ]] || daemon_started 60
+  # macOS's ps (on_macos stubs it) answers etime for that pid, as ps -o etime= -p does,
+  # [[dd-]hh:]mm:ss.
+  mkdir -p "$TOOL_ANSWERS/ps"
+  printf '%s\n' 'delta=$(<"$STUB_FIXTURES/daemon-start-delta")' \
+    'secs=$((EPOCHSECONDS - $(stat -L -c %Y "$TOOL_STUBS/no-mistakes") - delta))' \
+    '((secs >= 0)) || secs=0' \
+    'if ((secs >= 86400)); then printf "%d-%02d:%02d:%02d\n" $((secs / 86400)) $((secs % 86400 / 3600)) $((secs % 3600 / 60)) $((secs % 60))' \
+    'elif ((secs >= 3600)); then printf "%02d:%02d:%02d\n" $((secs / 3600)) $((secs % 3600 / 60)) $((secs % 60))' \
+    'else printf "%02d:%02d\n" $((secs / 60)) $((secs % 60)); fi' >"$TOOL_ANSWERS/ps/-o_etime=_-p_$pid.sh"
+}
+
+# daemon_started <seconds>: on macOS the gate's daemon started <seconds> after the no-mistakes
+# binary was last written (negative: before).
+daemon_started() {
+  echo "$1" >"$STUB_FIXTURES/daemon-start-delta"
 }
 
 # The attempt record a good team-quota usage read on home-pc leaves, just now: Fable's week at
@@ -535,6 +620,7 @@ tools_at() {
 on_macos() {
   as_macos
   echo arm64 >"$STUB_FIXTURES/uname-m.out"
+  tool_stub ps
   "$CODE_CHECKOUT/bin/team-timers" enable >/dev/null
 }
 
