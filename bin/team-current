@@ -45,7 +45,7 @@
 # owe's. due prints, as list does, the items and owes whose review date has come (on or before
 # today, UTC); with --json, {schema: "team-current-due/1", list, file, today, items: [{line, id,
 # item, review}]}, line the line's number, null for an owe; it exits 0 whatever it finds. Both read
-# the owes from team inbox --json, and refuse when teamd does not answer. done and renew of an id
+# the owes from team owe list --json, and refuse when teamd does not answer. done and renew of an id
 # that no line of the list holds go to team owe done or renew when an open owe of the list's has
 # it, and exit as team owe does.
 # reconcile, for each list in turn: removes each until item whose condition holds, one commit
@@ -447,14 +447,14 @@ edit_migrate() {
   keep after
 }
 
-# The open owes of the list, which teamd keeps, read from team inbox --json: owes, each "<id>
+# The open owes of the list, which teamd keeps, read from team owe list --json: owes, each "<id>
 # <the owe's line as a list would hold it, without "- ">", and owe_reviews, each its review date or
 # empty; refuses when teamd does not answer: read_owes
 read_owes() {
   local listed row
   owes=() owe_reviews=()
-  if ! listed=$(TEAM_HOME=$TEAM_HOME "$(dirname "$TEAM_LIB")/team" inbox --json 2>&1 </dev/null); then
-    die "the open owes, which teamd keeps, are unknown: team inbox --json said: $(grep . <<<"$listed" | tail -n 1 || echo nothing)"
+  if ! listed=$(TEAM_HOME=$TEAM_HOME "$(dirname "$TEAM_LIB")/team" owe list --json 2>&1 </dev/null); then
+    die "the open owes, which teamd keeps, are unknown: team owe list --json said: $(grep . <<<"$listed" | tail -n 1 || echo nothing)"
   fi
   while IFS= read -r row; do
     owes+=("${row%%$'\x1f'*}")

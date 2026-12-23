@@ -1,5 +1,6 @@
 use team_api::client::{Client, ClientError};
 use team_api::wire::{OweAddRequest, OweAdding, OweDoneRequest, OweEnd, OweRenewRequest};
+use team_model::error::TeamdReason;
 use team_platform::Platform;
 
 pub struct Adding {
@@ -31,6 +32,29 @@ fn end(until: Option<String>, review_by: Option<String>) -> OweEnd {
 
 fn client(platform: &dyn Platform) -> Result<Client, ClientError> {
     Client::connect(&platform.runtime_dir(), &platform.team_home()?)
+}
+
+pub fn list(
+    platform: &dyn Platform,
+    list: Option<&str>,
+    json: bool,
+) -> Result<String, ClientError> {
+    let mut answer = client(platform)?.owe_list()?;
+    if let Some(list) = list {
+        answer.owes.retain(|owe| owe.by.as_deref() == Some(list));
+    }
+    if json {
+        return serde_json::to_string(&answer)
+            .map(|json| json + "\n")
+            .map_err(|error| {
+                ClientError::local(TeamdReason::AnswerNotSerialized(error.to_string()))
+            });
+    }
+    Ok(answer
+        .owes
+        .iter()
+        .map(|owe| format!("{}\n", owe.line))
+        .collect())
 }
 
 pub fn add(platform: &dyn Platform, by: String, adding: Adding) -> Result<String, ClientError> {

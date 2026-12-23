@@ -257,6 +257,7 @@ pub enum Verb {
     OweAdd,
     OweDone,
     OweRenew,
+    OweList,
     NoticeJudge,
     NoticeList,
     UptimeStatus,
@@ -321,6 +322,7 @@ impl Verb {
         Verb::OweAdd,
         Verb::OweDone,
         Verb::OweRenew,
+        Verb::OweList,
         Verb::NoticeJudge,
         Verb::NoticeList,
         Verb::UptimeStatus,
@@ -386,6 +388,7 @@ impl Verb {
             Verb::OweAdd => "owe_add",
             Verb::OweDone => "owe_done",
             Verb::OweRenew => "owe_renew",
+            Verb::OweList => "owe_list",
             Verb::NoticeJudge => "notice_judge",
             Verb::NoticeList => "notice_list",
             Verb::UptimeStatus => "uptime_status",
@@ -471,6 +474,7 @@ impl Verb {
             | Verb::LeaseStatus
             | Verb::LeaseCheck
             | Verb::ListInbox
+            | Verb::OweList
             | Verb::NoticeList
             | Verb::UptimeStatus
             | Verb::Queue
@@ -519,6 +523,7 @@ const COMMAND_LINE: &[Verb] = &[
     Verb::OweAdd,
     Verb::OweDone,
     Verb::OweRenew,
+    Verb::OweList,
     Verb::NoticeJudge,
     Verb::NoticeList,
     Verb::UptimeStatus,
@@ -559,6 +564,7 @@ const READERS: &[Verb] = &[
     Verb::Sessions,
     Verb::ReportShow,
     Verb::ListInbox,
+    Verb::OweList,
     Verb::Queue,
     Verb::NoticeList,
     Verb::Uptake,

@@ -166,6 +166,15 @@ pub fn write(
                     tracing::info!("a change of the owes answered no one");
                 }
             }
+            Job::OweList(reply) => {
+                let answer = refreshed(platform, &mut writer, published)
+                    .map(|_| ())
+                    .map(|()| owes::listed(platform.as_ref(), &mut writer, ready));
+                published.moved(&writer);
+                if reply.send(answer).is_err() {
+                    tracing::info!("a read of the owes answered no one");
+                }
+            }
             Job::Findings(change, reply) => {
                 let answer = ready
                     .and_then(|()| refreshed(platform, &mut writer, published).map(|_| ()))
