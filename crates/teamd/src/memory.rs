@@ -31,7 +31,7 @@ use team_model::event::{
 };
 use team_model::ids::{BodyHash, ProposalId, TEAM_TASK, TaskId, Ts};
 use team_model::lease::MEMORIES;
-use team_model::memory::revise::{Changes, is_daniels, unlisted_warning};
+use team_model::memory::revise::{Changes, RuleVerb, is_daniels, unlisted_warning};
 use team_model::proposal::{Proposal, ProposalInput, ProposalState};
 use team_platform::Platform;
 use tokio::sync::oneshot;
@@ -73,6 +73,7 @@ pub enum Change {
         map: String,
         dry_run: bool,
     },
+    Waiting(Vec<ProposalId>),
     Revise(revise::Revision),
     Ticket {
         id: ProposalId,
@@ -101,6 +102,7 @@ pub enum Changed {
     Approved(MemoryApproveAnswer),
     Dropped(MemoryDropAnswer),
     Regrouped(MemoryRegroupAnswer),
+    Waiting(Vec<revise::Waiting>),
     Revised(MemoryReviseAnswer),
     Ticketed(MemoryTicketAnswer),
     Finished(Vec<String>),
@@ -235,7 +237,22 @@ pub async fn revise(
     let task = one_task(&request.task)?;
     lease_refusal(&shared, MEMORIES).await?;
     let changes = Changes::parse(&request.changes);
-    let findings = revise::findings(&shared, &task, &changes, &request.replacements).await?;
+    let filing: Vec<ProposalId> = changes
+        .rules()
+        .filter(|row| row.verb == RuleVerb::File)
+        .map(|row| row.proposal.clone())
+        .collect();
+    let scanned = if filing.is_empty() {
+        Vec::new()
+    } else {
+        let changed = run(&shared, Change::Waiting(filing)).await?;
+        let Changed::Waiting(rules) = changed else {
+            return Err(unexpected(&changed));
+        };
+        rules
+    };
+    let findings =
+        revise::findings(&shared, &task, &changes, &request.replacements, &scanned).await?;
     let changed = run(
         &shared,
         Change::Revise(revise::Revision {
@@ -243,6 +260,7 @@ pub async fn revise(
             changes,
             replacements: request.replacements,
             findings,
+            scanned,
             dry_run: request.dry_run,
         }),
     )
@@ -351,39 +369,57 @@ pub fn changed(
             };
             approved(platform, writer, &found, &approval).map(Changed::Approved)
         }
-        Change::Drop { id, reason } => dropped(platform, writer, &id, &reason, &at),
+        Change::Drop { id, reason } => {
+            dropped(platform, writer, &id, &reason, &at).map(Changed::Dropped)
+        }
         Change::Regroup {
             project,
             map,
             dry_run,
         } => regrouped(platform, &home, &project, &map, dry_run),
+        Change::Waiting(ids) => Ok(Changed::Waiting(revise::waiting(
+            platform,
+            &home,
+            writer.replay(),
+            &ids,
+        ))),
         Change::Revise(revision) => revision
-            .applied(platform, &home, writer.replay(), SystemClock.now())
+            .applied(platform, writer, SystemClock.now(), &at)
             .map(Changed::Revised),
         Change::Ticket { id, summary } => {
-            let proposal = memory_proposal(writer.replay(), &id)?;
-            if proposal.kind != ProposalKind::Rule || proposal.state != ProposalState::Proposed {
-                return Err(refused(format!(
-                    "{id} is a {} {} proposal: only a proposed rule is made work",
-                    proposal.state.name(),
-                    proposal.kind.as_str()
-                )));
-            }
-            append(
-                platform,
-                writer,
-                &[json!({
-                    "ts": at.as_str(), "task": TEAM_TASK, "event": ProposalAmended::KIND,
-                    "proposal": id.as_str(), "kind": ProposalKind::Work.as_str(), "summary": summary,
-                })],
-            )?;
-            Ok(Changed::Ticketed(MemoryTicketAnswer {
-                proposal: id.to_string(),
-                kind: ProposalKind::Work.as_str().to_owned(),
-            }))
+            ticketed(platform, writer, &id, &summary, &at).map(Changed::Ticketed)
         }
         Change::Finish => finished(platform, &home, writer.replay()).map(Changed::Finished),
     }
+}
+
+fn ticketed(
+    platform: &dyn Platform,
+    writer: &mut Writer,
+    id: &ProposalId,
+    summary: &str,
+    at: &Ts,
+) -> Result<MemoryTicketAnswer, Error> {
+    let proposal = memory_proposal(writer.replay(), id)?;
+    if proposal.kind != ProposalKind::Rule || proposal.state != ProposalState::Proposed {
+        return Err(refused(format!(
+            "{id} is a {} {} proposal: only a proposed rule is made work",
+            proposal.state.name(),
+            proposal.kind.as_str()
+        )));
+    }
+    append(
+        platform,
+        writer,
+        &[json!({
+            "ts": at.as_str(), "task": TEAM_TASK, "event": ProposalAmended::KIND,
+            "proposal": id.as_str(), "kind": ProposalKind::Work.as_str(), "summary": summary,
+        })],
+    )?;
+    Ok(MemoryTicketAnswer {
+        proposal: id.to_string(),
+        kind: ProposalKind::Work.as_str().to_owned(),
+    })
 }
 
 struct Source {
@@ -586,23 +622,24 @@ fn routed(
             joined(&topics)
         )));
     }
-    let index = memory::index(project)?;
-    let there = filing
-        .platform
-        .read(&filing.home.join(&index))?
-        .map(|bytes| String::from_utf8_lossy(&bytes).into_owned());
-    let wanted = memory::load(&memory::indexed(there.as_deref(), memory));
+    let there = filing.text(&memory::index(project)?)?;
+    roomy(project, &memory::indexed(there.as_deref(), memory))?;
+    Ok(Place::Index)
+}
+
+fn roomy(project: &str, index: &str) -> Result<(), Error> {
+    let wanted = memory::load(index);
     if wanted.past_headroom() {
         return Err(refused(format!(
             "{} would hold {} lines and {} characters, past the headroom of {} lines or {} characters: file it with --topic <name>, or move lines into topic notes with team memory regroup {project}",
-            index.display(),
+            memory::index(project)?.display(),
             wanted.lines,
             wanted.characters,
             memory::HEADROOM_LINES,
             memory::HEADROOM_CHARACTERS
         )));
     }
-    Ok(Place::Index)
+    Ok(())
 }
 
 fn replaced(
@@ -754,7 +791,7 @@ fn dropped(
     id: &ProposalId,
     reason: &str,
     at: &Ts,
-) -> Result<Changed, Error> {
+) -> Result<MemoryDropAnswer, Error> {
     let home = writer.home().to_path_buf();
     let replay = writer.replay();
     let proposal = memory_proposal(replay, id)?;
@@ -768,7 +805,9 @@ fn dropped(
         let project = replay.queue.project(id).unwrap_or_default().to_owned();
         let memory = body_of(platform, &home, proposal)?;
         filing.unstage(id)?;
-        unfiled = filing.unfile(&project, &memory.name)?;
+        if !holds_another(&filing, replay, proposal, &project, &memory)? {
+            unfiled = filing.unfile(&project, &memory.name)?;
+        }
     }
     append(
         platform,
@@ -778,10 +817,38 @@ fn dropped(
             "proposal": id.as_str(), "reason": reason,
         })],
     )?;
-    Ok(Changed::Dropped(MemoryDropAnswer {
+    Ok(MemoryDropAnswer {
         proposal: id.to_string(),
         unfiled: unfiled.map(|path| path.display().to_string()),
-    }))
+    })
+}
+
+fn holds_another(
+    filing: &Filing<'_>,
+    replay: &Replay,
+    proposal: &Proposal,
+    project: &str,
+    memory: &Memory,
+) -> Result<bool, Error> {
+    let held = filing.text(&memory::file(project, &memory.name)?)?;
+    if memory::mark(held.as_deref()) == memory::mark(Some(&memory.text)) {
+        return Ok(false);
+    }
+    Ok(replay
+        .queue
+        .proposals()
+        .proposals()
+        .iter()
+        .filter(|other| {
+            other.id != proposal.id
+                && filed(other)
+                && is_memory(other)
+                && replay.queue.project(&other.id) == Some(project)
+        })
+        .any(|other| {
+            body_of(filing.platform, filing.home, other)
+                .is_ok_and(|other| other.name == memory.name)
+        }))
 }
 
 fn regrouped(

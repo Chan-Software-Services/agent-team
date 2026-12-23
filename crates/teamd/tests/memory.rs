@@ -1292,6 +1292,55 @@ fn approve_replace_is_refused_for_no_memory_of_the_name_for_one_of_daniels_word_
 }
 
 #[test]
+fn an_approve_stopped_between_its_event_and_its_filing_files_the_stamped_bytes_at_the_next_start() {
+    let home = Home::new(&[opened("T7"), proposed(FACT_ID, "fact", FACT)]);
+    home.body(FACT);
+    home.write("memory/proj/other.md", "by hand\n");
+    let directory = home.records().join("memory/proj");
+    let writable = |mode: u32| {
+        std::fs::set_permissions(&directory, std::fs::Permissions::from_mode(mode))
+            .expect("the directory's mode");
+    };
+    let served = home.serve();
+    writable(0o555);
+    let stopped = served.approve(FACT_ID, false);
+    writable(0o755);
+    stopped.expect_err("the filing fails");
+    assert_eq!(home.events("proposal-approved").len(), 1);
+    assert_eq!(home.staged(), [format!("{FACT_ID}.md")]);
+    assert_eq!(home.text("memory/proj/drain-at-the-claim.md"), None);
+    drop(served);
+
+    let served = home.serve();
+    served
+        .client
+        .memory_list()
+        .expect("the list, once the start's one job has run");
+    assert_eq!(
+        home.text("memory/proj/drain-at-the-claim.md"),
+        Some(by_approve(FACT))
+    );
+    assert!(home.staged().is_empty());
+}
+
+#[test]
+fn an_approved_memory_is_not_counted_as_never_checked() {
+    let home = Home::new(&[
+        opened("T7"),
+        proposed(FACT_ID, "fact", FACT),
+        proposed(RULE_ID, "rule", RULE),
+    ]);
+    home.body(FACT);
+    home.body(RULE);
+    home.memory("proj", "never", "", None);
+    let served = home.serve();
+    served.approve(FACT_ID, false).expect("the fact is filed");
+    served.approve(RULE_ID, true).expect("the rule is filed");
+    let answer = served.due(&["proj"]).expect("answered");
+    assert_eq!(answer.projects[0].due.unchecked, 1);
+}
+
+#[test]
 fn a_replace_stopped_before_its_filing_is_finished_over_the_old_memory_at_the_next_start() {
     let home = Home::new(&[
         opened("T7"),
@@ -2118,7 +2167,7 @@ fn revise_refuses_a_file_whole_with_a_line_for_each_wrong_row() {
     let (home, served) = revise_home(&[]);
     let before = tree(&home);
     let changes = format!(
-        "{}keep\tother\ta\t{}\nretire\tproj\td\tffffffff\tended\ndrop\tproj\tc\t-\n",
+        "{}keep\tother\ta\t{}\nretire\tproj\td\tffffffff\tended\nerase\tproj\tc\t-\n",
         home.row("replace", "b", "it was wrong"),
         home.mark("a")
     );
@@ -2138,7 +2187,7 @@ fn revise_refuses_a_file_whole_with_a_line_for_each_wrong_row() {
         "{refused}"
     );
     assert!(
-        lines[2].contains("line 4: \"drop\" is no verb of a changes file"),
+        lines[2].contains("line 4: \"erase\" is no verb of a changes file"),
         "{refused}"
     );
     assert_eq!(tree(&home), before);
@@ -2263,4 +2312,270 @@ fn revise_keeps_an_asked_line_until_another_task_asks() {
         text.contains(" T7\n") && text.contains("  word: "),
         "{text}"
     );
+}
+
+const RULE_ROWS: &str =
+    "file\tr-1\tindex\nticket\tr-2\tmake the lint say it\ndrop\tr-3\tthe code does it\n";
+
+fn rule_home(events: &[Value]) -> (Home, Served) {
+    let ledger: Vec<Value> = [("r-1", "one"), ("r-2", "two"), ("r-3", "three")]
+        .iter()
+        .map(|(id, name)| proposed(id, "rule", &rule_text(name)))
+        .chain(events.iter().cloned())
+        .collect();
+    let (home, served) = revise_home(&ledger);
+    for name in ["one", "two", "three"] {
+        home.body(&rule_text(name));
+    }
+    (home, served)
+}
+
+fn rule_text(name: &str) -> String {
+    small(name, &format!("the {name} rule"))
+}
+
+impl Home {
+    fn decisions(&self) -> usize {
+        ["proposal-approved", "proposal-amended", "proposal-dropped"]
+            .iter()
+            .map(|kind| self.events(kind).len())
+            .sum()
+    }
+}
+
+#[test]
+fn revise_files_a_rule_makes_one_work_and_drops_one_each_logged_as_its_own_command_logs_it() {
+    let (home, served) = rule_home(&[proposed("r-4", "rule", &rule_text("four"))]);
+    home.body(&rule_text("four"));
+    let rows = format!(
+        "{}{RULE_ROWS}file\tr-4\tci\n{}",
+        home.row("retire", "d", "its fact has ended"),
+        home.row("keep", "a", ""),
+    );
+    let lines = [
+        "filed r-1 as memory/proj/one.md",
+        "ticketed r-2",
+        "dropped r-3",
+        "filed r-4 as memory/proj/four.md",
+        "retired proj/d: its fact has ended",
+        "proj: 1 kept, 0 replaced, 1 retired, 0 asked",
+        "rules: 2 filed, 1 ticketed, 1 dropped",
+    ];
+    let before = tree(&home);
+    let dry = served.revise_as("T7", &rows, &[], true).expect("a dry run");
+    assert_eq!(dry.lines[0], "dry run: nothing written");
+    assert_eq!(dry.lines[1..], lines);
+    assert_eq!(tree(&home), before);
+    assert_eq!(home.decisions(), 0);
+    assert!(home.staged().is_empty());
+
+    let answer = served.revise(&rows, &[]).expect("revised");
+    assert_eq!(answer.lines, lines);
+    assert_eq!(
+        home.text("memory/proj/one.md"),
+        Some(by_t7(&rule_text("one")))
+    );
+    assert_eq!(
+        home.text("memory/proj/four.md"),
+        Some(by_t7(&rule_text("four")))
+    );
+    let index = home.text("memory/proj/MEMORY.md").expect("the index");
+    let topic = home.text("memory/proj/topic-ci.md").expect("the topic");
+    assert!(
+        index.contains("(one.md)") && !index.contains("(four.md)"),
+        "{index}"
+    );
+    assert!(
+        topic.contains("(four.md)") && !topic.contains("(one.md)"),
+        "{topic}"
+    );
+    assert!(!topic.contains("(d.md)"), "{topic}");
+    assert!(home.checks_clean());
+    assert!(home.staged().is_empty());
+
+    let approvals = home.events("proposal-approved");
+    assert_eq!(approvals.len(), 2);
+    assert_eq!(approvals[0]["proposal"], "r-1");
+    assert_eq!(approvals[0]["by"], "coordinator");
+    assert_eq!(approvals[0]["note"], "memory review");
+    let amended = home.events("proposal-amended");
+    assert_eq!(amended.len(), 1);
+    assert_eq!(amended[0]["proposal"], "r-2");
+    assert_eq!(amended[0]["kind"], "work");
+    assert_eq!(amended[0]["summary"], "make the lint say it");
+    let dropped = home.events("proposal-dropped");
+    assert_eq!(dropped.len(), 1);
+    assert_eq!(dropped[0]["proposal"], "r-3");
+    assert_eq!(dropped[0]["reason"], "the code does it");
+    assert_eq!(home.text("memory/proj/two.md"), None);
+    assert_eq!(home.text("memory/proj/three.md"), None);
+
+    let filed = tree(&home);
+    let again = served.revise(RULE_ROWS, &[]).expect("a rerun");
+    assert_eq!(
+        again.lines,
+        [
+            "filed r-1 as memory/proj/one.md: already done",
+            "ticketed r-2: already done",
+            "dropped r-3: already done",
+            "rules: 1 filed, 1 ticketed, 1 dropped",
+        ]
+    );
+    assert_eq!(tree(&home), filed);
+    assert_eq!(home.decisions(), 4);
+}
+
+#[test]
+fn revise_finishes_rule_rows_a_stop_left_half_applied() {
+    let (home, served) = rule_home(&[]);
+    served
+        .revise("file\tr-1\tindex\n", &[])
+        .expect("the first row alone");
+    let answer = served.revise(RULE_ROWS, &[]).expect("the whole file");
+    assert_eq!(
+        answer.lines,
+        [
+            "filed r-1 as memory/proj/one.md: already done",
+            "ticketed r-2",
+            "dropped r-3",
+            "rules: 1 filed, 1 ticketed, 1 dropped",
+        ]
+    );
+    assert_eq!(home.decisions(), 3);
+}
+
+#[test]
+fn revise_refuses_each_rule_row_that_cannot_be_applied_and_writes_nothing() {
+    let other = |id: &str| {
+        let mut event = proposed(id, "rule", &rule_text("five"));
+        event["project"] = json!("other");
+        event
+    };
+    let (home, served) = rule_home(&[
+        proposed("f-1", "fact", &rule_text("fact")),
+        other("r-5"),
+        proposed("r-6", "rule", &rule_text("a")),
+        proposed("r-7", "rule", &rule_text("d")),
+        proposed("r-8", "rule", &rule_text("one")),
+        proposed("r-9", "rule", &rule_text("nobody")),
+    ]);
+    for name in ["fact", "five", "a", "d"] {
+        home.body(&rule_text(name));
+    }
+    let before = tree(&home);
+    let rows = [
+        &home.row("keep", "b", ""),
+        "file\tf-1\tindex\n",
+        "file\tr-5\tindex\n",
+        "drop\tr-404\tgone\n",
+        "file\tr-6\tci\n",
+        &home.row("retire", "d", "its fact has ended"),
+        "file\tr-7\tci\n",
+        "file\tr-1\tindex\n",
+        "file\tr-8\tci\n",
+        "file\tr-9\tindex\n",
+        "ticket\tr-2\tfine\n",
+    ]
+    .concat();
+    let why = said(served.revise(&rows, &[]));
+    for line in [
+        "line 2: f-1 is a fact proposal, not a rule",
+        "line 3: r-5 is a rule of other, not of proj",
+        "line 4: r-404 was never proposed",
+        "line 5: memory/proj/a.md is there already: replace that memory with the right text and drop the rule",
+        "line 7: memory/proj/d.md is there already: replace that memory with the right text and drop the rule",
+        "line 8: r-1 and the rule at line 9 are both named one",
+        "line 9: r-8 and the rule at line 8 are both named one",
+        "line 10: r-9's body",
+    ] {
+        assert!(why.contains(line), "{line} in {why}");
+    }
+    assert!(!why.contains("line 11"), "{why}");
+    assert_eq!(tree(&home), before);
+    assert_eq!(home.decisions(), 0);
+    assert!(home.staged().is_empty());
+}
+
+#[test]
+fn revise_refuses_a_rule_row_for_a_topic_the_directory_does_not_have_as_approve_does() {
+    let (home, served) = rule_home(&[]);
+    let before = tree(&home);
+    let approve = served
+        .approve_into("r-1", true, Some("nope"), false)
+        .expect_err("no such topic")
+        .to_string();
+    let rows = format!("{}file\tr-1\tnope\n", home.row("keep", "a", ""));
+    let why = said(served.revise(&rows, &[]));
+    assert!(
+        why.contains("memory/proj/topic-nope.md is no topic note; its topics are ci"),
+        "{why}"
+    );
+    assert!(
+        why.contains(&format!("line 2: {approve}")),
+        "{approve} in {why}"
+    );
+    assert_eq!(tree(&home), before);
+    assert_eq!(home.decisions(), 0);
+}
+
+#[test]
+fn revise_refuses_the_whole_file_for_a_rule_the_content_scan_refuses() {
+    let secret = small("four", "REFUSE this rule");
+    let (home, served) = rule_home(&[proposed("r-4", "rule", &secret)]);
+    home.body(&secret);
+    let before = tree(&home);
+    let rows = format!("{}{RULE_ROWS}file\tr-4\tindex\n", home.row("keep", "a", ""));
+    let why = said(served.revise(&rows, &[]));
+    assert!(
+        why.contains("line 5: the content scan refuses r-4: "),
+        "{why}"
+    );
+    assert!(!why.contains("line 2"), "{why}");
+    assert_eq!(tree(&home), before);
+    assert_eq!(home.decisions(), 0);
+}
+
+#[test]
+fn revise_counts_every_index_row_against_the_headroom_of_memory_md() {
+    let (home, served) = rule_home(&[]);
+    let held = home.text("memory/proj/MEMORY.md").expect("the index");
+    let room = team_model::memory::HEADROOM_LINES - held.lines().count() - 1;
+    home.write(
+        "memory/proj/MEMORY.md",
+        &format!("{held}{}", "<!-- a line -->\n".repeat(room)),
+    );
+    let before = tree(&home);
+    let rows = "file\tr-1\tindex\nfile\tr-2\tindex\nfile\tr-3\tindex\n";
+    let why = said(served.revise(rows, &[]));
+    assert!(!why.contains("line 1:"), "{why}");
+    assert!(
+        why.contains("line 3: memory/proj/MEMORY.md would hold"),
+        "{why}"
+    );
+    assert_eq!(tree(&home), before);
+    assert_eq!(home.decisions(), 0);
+}
+
+#[test]
+fn dropping_a_memory_another_replaced_leaves_the_other_ones_file() {
+    let (home, served) = rule_home(&[proposed("r-4", "rule", &small("one", "the newer rule"))]);
+    home.body(&small("one", "the newer rule"));
+    served.revise("file\tr-1\tindex\n", &[]).expect("filed");
+    served
+        .approve_over("r-4", true, None, false)
+        .expect("replaced");
+    let before = tree(&home);
+    let drop = |id: &str| {
+        served
+            .client
+            .memory_drop(&MemoryDropRequest {
+                id: id.to_owned(),
+                reason: "it was replaced".to_owned(),
+            })
+            .expect("dropped")
+    };
+    assert_eq!(drop("r-1").unfiled, None);
+    assert_eq!(tree(&home), before);
+    assert_eq!(drop("r-4").unfiled.as_deref(), Some("memory/proj/one.md"));
+    assert_eq!(home.text("memory/proj/one.md"), None);
 }

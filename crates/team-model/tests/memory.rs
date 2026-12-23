@@ -7,8 +7,9 @@ use team_model::ids::{BodyHash, ProposalId, TaskId};
 use team_model::memory::due::{
     self, Call, Counts, End, Found, Judged, Project, Reason, Review, Rule, Stage, State,
 };
-use team_model::memory::revise::{Act, Against, Changes, Plan, Step};
+use team_model::memory::revise::{Act, Against, Candidate, Changes, Plan, RuleRow, RuleVerb, Step};
 use team_model::memory::{self, Checked, Checker, Directory, Keys, Map, Memory, Place};
+use team_model::proposal::ProposalState;
 
 const TWO: &str = "---
 name: drain-at-the-claim
@@ -1264,6 +1265,10 @@ fn day(text: &str) -> Date {
     text.parse().expect("a day")
 }
 
+fn a_proposal(text: &str) -> ProposalId {
+    ProposalId::new(text).expect("a proposal")
+}
+
 fn a_task(text: &str) -> TaskId {
     TaskId::new(text).expect("a task")
 }
@@ -2012,6 +2017,7 @@ struct Revision {
     texts: Vec<(String, Option<String>)>,
     replacements: std::collections::BTreeMap<String, String>,
     findings: std::collections::BTreeMap<String, String>,
+    candidates: std::collections::BTreeMap<String, Candidate>,
     answered: bool,
     dry_run: bool,
 }
@@ -2024,6 +2030,7 @@ fn revision(texts: &[(&str, &str)]) -> Revision {
             .collect(),
         replacements: std::collections::BTreeMap::new(),
         findings: std::collections::BTreeMap::new(),
+        candidates: std::collections::BTreeMap::new(),
         answered: false,
         dry_run: false,
     }
@@ -2034,6 +2041,15 @@ impl Revision {
         self.replacements
             .insert(format!("proj/{name}"), text.to_owned());
         self
+    }
+
+    fn proposal(mut self, id: &str, candidate: Candidate) -> Self {
+        self.candidates.insert(id.to_owned(), candidate);
+        self
+    }
+
+    fn rule(self, id: &str, name: &str) -> Self {
+        self.proposal(id, rule_named(name))
     }
 
     fn unread(mut self, file: &str) -> Self {
@@ -2066,6 +2082,7 @@ impl Revision {
             ],
             replacements: &self.replacements,
             findings: &self.findings,
+            candidates: &self.candidates,
             until: &ends,
             answered: self.answered,
             dry_run: self.dry_run,
@@ -2095,8 +2112,28 @@ fn change(verb: &str, name: &str, text: &str) -> String {
     }
 }
 
+fn rule_named(name: &str) -> Candidate {
+    Candidate {
+        kind: ProposalKind::Rule,
+        ticketed: false,
+        state: ProposalState::Proposed,
+        project: "proj".to_owned(),
+        name: Some(name.to_owned()),
+        barred: None,
+    }
+}
+
+fn rule_step(line: usize, verb: RuleVerb, proposal: &str, argument: &str) -> Step {
+    Step::Rule(RuleRow {
+        line,
+        verb,
+        proposal: a_proposal(proposal),
+        argument: argument.to_owned(),
+    })
+}
+
 fn step(name: &str, act: Act) -> Step {
-    Step {
+    Step::Memory {
         directory: "proj".to_owned(),
         memory: name.to_owned(),
         act,
@@ -2157,7 +2194,7 @@ fn each_malformed_row_of_a_changes_file_is_refused_with_its_line_and_all_togethe
     let rows = [
         "keep\tproj\tone".to_owned(),
         format!("retire\tproj\tone\t{mark}"),
-        "file\tproj-t7-memory-x\tindex".to_owned(),
+        "delete\tproj-t7-memory-x\tindex".to_owned(),
         format!("keep\tproj\t \t{mark}"),
         format!("keep\tother\tone\t{mark}"),
         format!("retire\tproj\tMemory\t{mark}\tr"),
@@ -2177,7 +2214,7 @@ fn each_malformed_row_of_a_changes_file_is_refused_with_its_line_and_all_togethe
         [
             "line 1: a keep row has 4 fields (keep, directory, memory, mark), not 3",
             "line 2: a retire row has 5 fields (retire, directory, memory, mark, reason), not 4",
-            "line 3: \"file\" is no verb of a changes file: keep, replace, retire or ask",
+            "line 3: \"delete\" is no verb of a changes file: keep, replace, retire, ask, file, ticket or drop",
             "line 4: field 3 is empty",
             "line 5: \"other\" is not one of proj's memory directories: proj, proj-extra",
             "line 6: Memory is the directory's index, not a memory",
@@ -2477,5 +2514,260 @@ fn a_replaced_memory_no_listing_line_reaches_is_named_in_a_warning() {
         [
             "no line of MEMORY.md or a topic note links proj/one, so its new description is in no listing"
         ]
+    );
+}
+
+#[test]
+fn rule_rows_are_planned_between_the_keeps_and_the_retires() {
+    let texts = ["gone", "kept"].map(|name| described(name, "the fact"));
+    let [gone, kept] = &texts;
+    let changes = [
+        change("retire", "gone", gone),
+        "drop\tr-3\twe dropped it\n".to_owned(),
+        "file\tr-1\tci\n".to_owned(),
+        "ticket\tr-2\tcheck it in the gate\n".to_owned(),
+        change("keep", "kept", kept),
+    ]
+    .concat();
+    let revision = revision(&[("gone.md", gone), ("kept.md", kept)])
+        .rule("r-1", "one")
+        .rule("r-2", "two")
+        .rule("r-3", "three");
+    let plan = revision.planned(&changes);
+    assert_eq!(
+        plan.steps,
+        [
+            step("kept", Act::Stamp),
+            rule_step(2, RuleVerb::Drop, "r-3", "we dropped it"),
+            rule_step(3, RuleVerb::File, "r-1", "ci"),
+            rule_step(4, RuleVerb::Ticket, "r-2", "check it in the gate"),
+            step("gone", Act::Retire),
+        ]
+    );
+    let lines = [
+        "dropped r-3",
+        "filed r-1 as memory/proj/one.md",
+        "ticketed r-2",
+        "retired proj/gone: the reason",
+        "proj: 1 kept, 0 replaced, 1 retired, 0 asked",
+        "rules: 1 filed, 1 ticketed, 1 dropped",
+    ];
+    assert_eq!(plan.lines, lines);
+
+    let dry = revision.dry().planned(&changes);
+    assert_eq!(dry.lines[0], "dry run: nothing written");
+    assert_eq!(dry.lines[1..], lines);
+    assert!(dry.steps.is_empty(), "{:?}", dry.steps);
+}
+
+#[test]
+fn each_malformed_rule_row_is_refused_with_its_line_and_all_together() {
+    let rows = [
+        "file\tr-1",
+        "ticket\tr-1\t ",
+        "drop\tproj/one\tr",
+        "drop\tr-1\ta\rb",
+        "file\tr-2\tindex",
+        "drop\tr-2\tr",
+        "file\tr-9\tindex",
+    ];
+    assert_eq!(
+        revision(&[]).rule("r-2", "two").refusals(&rows.join("\n")),
+        [
+            "line 1: a file row has 3 fields (file, proposal, topic or index), not 2",
+            "line 2: field 3 is empty",
+            "line 3: \"proj/one\" is no proposal id",
+            "line 4: field 3 is one line of text",
+            "line 6: r-2 has two rows, the first at line 5",
+            "line 7: r-9 was never proposed",
+        ]
+    );
+}
+
+#[test]
+fn a_rule_row_takes_only_a_proposed_rule_of_the_tasks_project() {
+    let fact = Candidate {
+        kind: ProposalKind::Fact,
+        ..rule_named("one")
+    };
+    let other = Candidate {
+        project: "other".to_owned(),
+        ..rule_named("one")
+    };
+    for (verb, argument) in [("file", "index"), ("ticket", "s"), ("drop", "r")] {
+        let row = format!("{verb}\tr-1\t{argument}");
+        let refusal = |candidate: &Candidate| {
+            revision(&[])
+                .proposal("r-1", candidate.clone())
+                .refusal(&row)
+        };
+        assert_eq!(
+            refusal(&fact),
+            "line 1: r-1 is a fact proposal, not a rule",
+            "{verb}"
+        );
+        assert_eq!(
+            refusal(&other),
+            "line 1: r-1 is a rule of other, not of proj",
+            "{verb}"
+        );
+    }
+}
+
+#[test]
+fn a_rule_already_as_its_row_asks_is_skipped_and_one_decided_otherwise_refuses_the_file() {
+    let decided = |state, ticketed| Candidate {
+        kind: if ticketed {
+            ProposalKind::Work
+        } else {
+            ProposalKind::Rule
+        },
+        ticketed,
+        state,
+        ..rule_named("one")
+    };
+    let filed = decided(ProposalState::Approved, false);
+    let ticketed = decided(ProposalState::Proposed, true);
+    let building = decided(ProposalState::Opened, true);
+    let dropped = decided(ProposalState::Dropped, false);
+    let ticket_dropped = decided(ProposalState::Dropped, true);
+    let expired = decided(ProposalState::Expired, false);
+    let held = described("one", "the rule");
+    let run = |row: &str, candidate: &Candidate| {
+        revision(&[("one.md", &held)])
+            .proposal("r-1", candidate.clone())
+            .plan(row)
+    };
+    let (file, ticket, drop) = ("file\tr-1\tindex", "ticket\tr-1\ts", "drop\tr-1\tr");
+    for (row, candidate, line, count) in [
+        (
+            file,
+            &filed,
+            "filed r-1 as memory/proj/one.md: already done",
+            "rules: 1 filed, 0 ticketed, 0 dropped",
+        ),
+        (
+            ticket,
+            &ticketed,
+            "ticketed r-1: already done",
+            "rules: 0 filed, 1 ticketed, 0 dropped",
+        ),
+        (
+            ticket,
+            &building,
+            "ticketed r-1: already done",
+            "rules: 0 filed, 1 ticketed, 0 dropped",
+        ),
+        (
+            drop,
+            &dropped,
+            "dropped r-1: already done",
+            "rules: 0 filed, 0 ticketed, 1 dropped",
+        ),
+    ] {
+        let plan = run(row, candidate).expect("a plan");
+        assert_eq!(plan.lines, [line, count], "{row}");
+        assert!(plan.steps.is_empty(), "{row}: {:?}", plan.steps);
+    }
+    for (row, candidate, why) in [
+        (
+            file,
+            &ticketed,
+            "a proposed work proposal: only a proposed rule is filed",
+        ),
+        (
+            file,
+            &dropped,
+            "a dropped rule proposal: only a proposed rule is filed",
+        ),
+        (
+            ticket,
+            &filed,
+            "an approved rule proposal: only a proposed rule is made work",
+        ),
+        (
+            ticket,
+            &ticket_dropped,
+            "a dropped work proposal: only a proposed rule is made work",
+        ),
+        (
+            drop,
+            &filed,
+            "an approved rule proposal: only a proposed rule is dropped",
+        ),
+        (
+            drop,
+            &building,
+            "an opened work proposal: only a proposed rule is dropped",
+        ),
+        (
+            drop,
+            &expired,
+            "an expired rule proposal: only a proposed rule is dropped",
+        ),
+    ] {
+        assert_eq!(
+            run(row, candidate).expect_err("refused"),
+            [format!("line 1: r-1 is {why}")]
+        );
+    }
+}
+
+#[test]
+fn a_file_row_is_refused_for_a_name_the_directory_holds_and_for_one_two_rows_share() {
+    let held = described("one", "the old fact");
+    let taken = "line 1: memory/proj/one.md is there already: replace that memory with the right text and drop the rule";
+    let row = "file\tr-1\tindex\n";
+    let with_held = revision(&[("one.md", &held)]).rule("r-1", "one");
+    assert_eq!(with_held.refusal(row), taken);
+    assert_eq!(
+        with_held.refusal(&format!("{row}{}", change("retire", "one", &held))),
+        taken
+    );
+    assert_eq!(
+        revision(&[])
+            .unread("one.md")
+            .rule("r-1", "one")
+            .refusal(row),
+        taken
+    );
+
+    let twins = revision(&[])
+        .rule("r-1", "one")
+        .rule("r-2", "one")
+        .rule("r-3", "one");
+    assert_eq!(
+        twins.refusals("file\tr-1\tindex\n\nfile\tr-2\tci\n"),
+        [
+            "line 1: r-1 and the rule at line 3 are both named one",
+            "line 3: r-2 and the rule at line 1 are both named one",
+        ]
+    );
+    let plan = twins.planned("file\tr-1\tindex\ndrop\tr-3\tr\n");
+    assert_eq!(plan.steps.len(), 2);
+}
+
+#[test]
+fn a_file_row_is_refused_for_what_bars_its_filing_and_for_what_the_scan_found() {
+    let mut barred = revision(&[]).proposal(
+        "r-1",
+        Candidate {
+            barred: Some("memory/proj/topic-x.md is no topic note".to_owned()),
+            ..rule_named("one")
+        },
+    );
+    assert_eq!(
+        barred.refusal("file\tr-1\tx\n"),
+        "line 1: memory/proj/topic-x.md is no topic note"
+    );
+    barred
+        .candidates
+        .insert("r-1".to_owned(), rule_named("one"));
+    barred
+        .findings
+        .insert("r-1".to_owned(), "a secret".to_owned());
+    assert_eq!(
+        barred.refusal("file\tr-1\tx\n"),
+        "line 1: the content scan refuses r-1: a secret"
     );
 }
