@@ -124,7 +124,7 @@
 #          once, else its resident memory (macOS, a kernel thread, another user's process, one
 #          that ended between the reads); its swap is its proportional swap, SwapPss, 0 where
 #          the line is absent and on macOS, which has no per-process swap, and a process's use,
-#          in a session's, a task's, the heavy run's or the gate's tree, is its memory plus its
+#          in a session's, a task's, a run's or the gate's tree, is its memory plus its
 #          swap. The team's processes are each one whose directory is a
 #          team path or below one, and every descendant of one by parent pid. The team
 #          paths: the team home, the code checkout, every registered project's slots (a treehouse
@@ -154,7 +154,7 @@
 #                      its swap included), swap (bytes, its slice's plus its processes' outside the slice, else its processes', 0 with none read),
 #                      cpu (cores busy since the snapshot, null without one), cpu_nsec (its slice's
 #                      CPUUsageNSec, null off Linux or with no slice), sessions: [{id, role,
-#                      memory, swap, cpu_seconds}], stacks: [{name, memory, cpu}]}. On Linux its
+#                      memory, swap, cpu_seconds, runs}], stacks: [{name, memory, cpu}]}. On Linux its
 #                      slice's working set plus swap and CPUUsageNSec (the CPU against the newest stored
 #                      reading's), plus the team processes outside the team's slice that are the
 #                      task's, plus its running team stacks (their task label); elsewhere, or with
@@ -165,9 +165,10 @@
 #                      agent-team-T<n>-<id>-<pid>.scope's while its process runs there, as place
 #                      says, and none while it is read in neither) on Linux, else
 #                      its process tree's memory (each process's as above: its proportional
-#                      set size on Linux where readable, else resident) and CPU seconds, but the
-#                      team-heavy that holds the heavy-run lock (its holder line's pid) and what
-#                      it runs, whose cost is heavy:<kind>'s. A unit's working set is its cgroup's
+#                      set size on Linux where readable, else resident) and CPU seconds, but each
+#                      admitted run's team-heavy (the run table entry's pid) and what it runs,
+#                      which the run counts. A session's runs are the bytes of the reading's runs
+#                      that are not exclusive and whose session it is, 0 with none. A unit's working set is its cgroup's
 #                      (systemctl --user show's ControlGroup) memory.current less the reclaimable
 #                      page cache, memory.stat's file less shmem, never below 0
 #                      (bin/lib/working-set.awk), so cached reads never count as use, and its use
@@ -179,9 +180,11 @@
 #                      limits (team-stack ls --json's memory_limit_bytes), in_use (a gate stack's:
 #                      whether a process works in its worktree, its gate run's, or with no
 #                      worktree label whether the gate runs a pipeline; null for a team stack)}
-#            heavy     the running heavy run, while a team-heavy holds the heavy-run lock: {pid (its
-#                      team-heavy's), memory (on Linux its scope's, agent-team-heavy-<pid>.scope's,
-#                      working set plus swap, else its tree's memory, each process's as above)}, else null
+#            runs      [{id, kind, task, exclusive, state, pid, memory, session}], one per entry of
+#                      the run table (bin/lib/runs.sh), read under capacity.lock, held only for
+#                      that read (a lock still held after 2 minutes is exit 75): memory the
+#                      entry's use, and 0 unless it is admitted; session the id of the live team
+#                      session whose process tree holds its pid, or null
 #            gate      {running (a process works in a gate worktree, ~/.no-mistakes/worktrees/...),
 #                      memory, cpu_seconds}: on Linux the gate daemon unit's working set plus swap and
 #                      CPUUsageNSec, else the processes in ~/.no-mistakes and their descendants
@@ -189,7 +192,8 @@
 #          ~/.local/state/agent-team/capacity/live.json, and each item that ended appends one line
 #          {at, kind, peak_bytes, cpu_seconds, seconds, measure ("docker" for a stack, its docker
 #          stats use, else "footprint", the working set plus the swap)} to costs.jsonl beside it: a session (session:<role>) the
-#          session list no longer has, its peak the highest use the readings saw and its CPU the
+#          session list no longer has, its peak the highest its memory plus its runs was in a
+#          reading, so it holds the test runs it starts and never a heavy run, and its CPU the
 #          last; a stack of a registered project (stack:<project>) Docker no longer runs, its peak
 #          the highest memory the readings saw; the gate (gate) once no pipeline runs, its peak the
 #          highest memory seen while one ran, its CPU the daemon's since the first reading that saw
@@ -212,7 +216,7 @@
 #          reserved: {bytes (the total), sessions_use, spike_allowance, admissions, stacks,
 #          heavy_runs, gates (the bytes of each part, 0 with none), items: [{part, kind, task, name,
 #          estimate_bytes, use_bytes, bytes, and on an item that is an admission or stands for one,
-#          an admissions item or a stack or heavy run an admission names, admission: its id, null
+#          an admissions item, or a stack an admission names, admission: its id, null
 #          for one with none}]}, room: {mode, level (the team home's level.jsonl's, manual full with
 #          none), share, budget_bytes (the memory budget, as team-level says it), bytes (the budget
 #          less what is reserved, below 0 when over it); both null with no reading}, quota
@@ -245,10 +249,13 @@
 #                             reserved once, here, and at its bytes at least, so an instance
 #                             admitted while the task's own stack runs stays an admission until
 #                             the reading holds it;
-#            heavy_runs       the running heavy run while a team-heavy holds the lock, at the
-#                             larger of its estimate and its use (kind and estimate its
-#                             admission's, use the reading's when the reading saw it, named by
-#                             its holder line's label).
+#            heavy_runs       each admitted entry of the run table, read now and not from the
+#                             reading, at the larger of its hold and its use, kind and task its
+#                             own, named by its label. Its estimate is the estimate_bytes it
+#                             names, else its kind's. Its hold, what it may still come to use, is
+#                             that estimate while it names none; else the larger of the estimate
+#                             and its peak, for a heavy run its whole time and for a test run its
+#                             first 10 minutes admitted, then its peak.
 # costs    Each kind of work's estimate, one line each ("session:builder: 0.6 GiB, learned from 7
 #          samples, 0.4 GiB to 0.6 GiB"): a session by role (each role in roles/ but the
 #          coordinator's, the assistant's and its read session's, which no admission counts), a
@@ -270,9 +277,9 @@
 #          gate, for the task --task names, when it fits the level's memory budget beside what is
 #          reserved: under an exclusive flock on ~/.local/state/agent-team/capacity.lock (a lock
 #          still held after 2 minutes is exit 75, naming it, with no id and no admission), it takes
-#          a reading first when the newest is over 10 minutes old, as status does, then reads what
-#          is reserved as status --json says it (for a heavy run, without the running heavy run,
-#          which is the asker itself, holding the lock), leaving out each session --freed names
+#          a reading first when the newest is over 10 minutes old, as status does, the lock let go
+#          while it is taken, then reads what
+#          is reserved as status --json says it, leaving out each session --freed names
 #          (the task's finished sessions team-worker stopped just before it asks, which the reading
 #          still holds), and the kind's estimate: costs' when it has one, else --seed-bytes
 #          (team-stack gives the sum of the stack's mem_limits), else heavy_gib or session_gib,
@@ -280,10 +287,10 @@
 #          printing the admission's id (12 lowercase hex digits from /dev/urandom, made again on a
 #          clash with a kept one) alone on its first line and saying so on its second, and keeps
 #          the admission in ~/.local/state/agent-team/capacity/admitted.json ({id, at, kind, task,
-#          name (a stack's, else null), bytes, pid (a heavy run's team-heavy, the lock's holder)},
+#          name (a stack's, else null), bytes},
 #          every earlier entry keeping its id), which reserves it for 10 minutes as status --json's
-#          admissions say (a heavy run's while its team-heavy holds the lock, a session's until its
-#          session stops), or until release ends it; else it exits 75 with the reason on stderr,
+#          admissions say (a heavy run's nothing, its run table entry reserving it, and a
+#          session's until its session stops), or until release ends it; else it exits 75 with the reason on stderr,
 #          printing no id, and what makes room, "no room for session:reviewer at minor (30%): 8.9
 #          GiB of 9.2 GiB reserved, a reviewer needs 0.5 GiB; room comes when the team's work
 #          shrinks or the level rises", and at level none "no room for session:reviewer: the team is
@@ -408,6 +415,8 @@ source "$(dirname "${BASH_SOURCE[0]}")/lib/team.sh" "$@"
 source "$TEAM_LIB/reading.sh"
 # shellcheck source=bin/lib/quota.sh
 source "$TEAM_LIB/quota.sh"
+# shellcheck source=bin/lib/runs.sh
+source "$TEAM_LIB/runs.sh"
 
 USAGE="usage: team-capacity install | place [--quiet] [<session id>...] | check [--json] [--holding] [--heartbeat enabled|disabled] | sample | status [--json] [--stored] | costs [--json] | admit --kind <kind> [--task T<n>] [--name <stack name>] [--seed-bytes <n>] [--freed <session id>]... [--dry-run] | release <admission id> | plan [--json] [--sessions <file>] | jobs [--verbose]"
 [[ $# -ge 1 ]] || usage_error "$USAGE"
@@ -514,9 +523,6 @@ ADMIT_LOCK=$HOME/.local/state/agent-team/capacity.lock
 # come late; plan --sessions sets it to its file's time.
 list_read_at=$EPOCHSECONDS
 RECORD=$TEAM_HOME/level.jsonl
-HEAVY_LOCK=$HOME/.local/state/agent-team/heavy.lock
-# team-heavy's HOLDER_FORM: a holder line of its own form, its label, pid and task.
-HEAVY_HOLDER_FORM='^(.*) \(pid ([0-9]+)(, (T[0-9]+))?\) since '
 SLICE=agent-team.slice
 DROP_IN=agent-team.conf
 # The oom_score_adj every process in the team's slice runs at: the kernel's highest OOM priority,
@@ -1016,7 +1022,7 @@ level_problems() {
     return 0
   fi
   # Two lines: the level's words, and its mode and level.
-  if ! state=$(status_program '' "$stacks_seen" '
+  if ! state=$(status_program "$stacks_seen" '
     level_state($level[0]; $status; $readings | split("\n") | stored_readings | .readings; $cpus)
     | .says, "\(.mode) \(.level)"' -r --argjson cpus "${TEAM_READING_CPUS:-$(nproc)}" 2>"$work/err"); then
     problem FAIL "the level: $(grep -m1 . "$work/err" || echo "could not size the budget")" "fix what it names, then run team-doctor again"
@@ -1075,26 +1081,16 @@ unit_values() {
     | from_entries'
 }
 
-# The heavy-run lock now, into heavy_held, heavy_pid_now, heavy_label and heavy_task: whether a
-# run holds it (true or false), and from its holder line the pid of its team-heavy (null while the
-# lock is free, since the line stays after a run ends, or held in another form, such as
-# Conventioner's), its label (the whole line in another form) and its task ("" for none). The lock
-# test and the form are team-heavy's own.
-read_heavy_lock() {
-  local fd line=''
-  heavy_held=false heavy_pid_now=null heavy_label='' heavy_task=''
-  if [[ -e $HEAVY_LOCK ]]; then
-    exec {fd}<"$HEAVY_LOCK"
-    flock -n -s "$fd" || heavy_held=true
-    exec {fd}<&-
+# The run table's entries (runs_list's) into $work/runs.json, capacity.lock held for that read
+# alone, or already by admit.
+read_runs() {
+  local fd
+  if [[ -n ${holding_admit_lock:-} ]]; then
+    runs_list >"$work/runs.json"
+    return
   fi
-  if [[ $heavy_held == true ]]; then
-    IFS= read -r line <"$HEAVY_LOCK" || true
-    heavy_label=$line
-    if [[ $line =~ $HEAVY_HOLDER_FORM ]]; then
-      heavy_label=${BASH_REMATCH[1]} heavy_pid_now=${BASH_REMATCH[2]} heavy_task=${BASH_REMATCH[4]}
-    fi
-  fi
+  mkdir -p "$STATE"
+  (exec {fd}>>"$ADMIT_LOCK" && take_admit_lock "$fd" && runs_list) >"$work/runs.json"
 }
 
 # The capacity reading's line from take_reading's input (bin/lib/reading.sh), then the cost
@@ -1108,14 +1104,12 @@ capacity_line() {
     sessions=$out
   fi
   mapfile -t gates < <(gate_units)
-  # The pid of the team-heavy that holds the heavy-run lock, or null. Its tree is its own cost,
-  # never a session's.
-  read_heavy_lock
+  read_runs || exit
   printf '%s\n' "$sessions" >"$work/sessions.json"
   given=(-n -L "$TEAM_LIB" --slurpfile in "$work/in.json" --slurpfile sessions_f "$work/sessions.json" --slurpfile held "$work/held.json"
-    --arg gate_root "$HOME/.no-mistakes" --argjson heavy "$heavy_pid_now")
+    --arg gate_root "$HOME/.no-mistakes" --slurpfile runs "$work/runs.json")
   input='include "capacity"; include "stack";
-    ($in[0] + {sessions: $sessions_f[0], held: $held[0], gate_root: $gate_root, gate_units: $ARGS.positional, heavy: $heavy})'
+    ($in[0] + {sessions: $sessions_f[0], held: $held[0], gate_root: $gate_root, gate_units: $ARGS.positional, runs: $runs[0]})'
   if [[ $os == linux ]]; then
     out=$(jq -r "${given[@]}" "$input | capacity_units(.)[]" --args ${gates[@]+"${gates[@]}"}) ||
       die "could not list the units to read"
@@ -1170,34 +1164,28 @@ level_error() {
 }
 
 # One jq program reads the current mode and level as read_level reads them into $work/level.json,
-# returning 1 on a level.jsonl read_level refuses (level_error says why); the heavy-run lock now
-# (read_heavy_lock's, as {held, pid, label, task}, label and task null when empty) into
-# $work/heavy.json; every admission still kept (admission_kept) into $work/admitted.json, [] with
-# none, an admitted.json that is not a JSON array read as none; into stacks_seen whether any stored
-# reading holds a running stack (true or false); and with <seconds>, into fresh whether the newest
-# stored reading is at most that old, as newest_reading_within says it (true or false).
+# returning 1 on a level.jsonl read_level refuses (level_error says why); the run table's entries
+# (read_runs) into $work/runs.json, returning 1 when it cannot; every admission still kept
+# (admission_kept) into $work/admitted.json, [] with none, an admitted.json that is not a JSON array
+# read as none; and into stacks_seen whether any stored reading holds a running stack (true or
+# false).
 read_level_and_admitted() {
   local line
-  fresh=false
-  read_heavy_lock
+  read_runs 2>"$work/level.err" || return 1
   { jq -c 'select(type == "array")' "$ADMITTED" 2>/dev/null || true; } | jq -nc -L "$TEAM_LIB" --arg path "$RECORD" \
-    --rawfile record <(cat "$RECORD" 2>/dev/null || true) --argjson held "$heavy_held" --argjson pid "$heavy_pid_now" \
-    --arg label "$heavy_label" --arg task "$heavy_task" --rawfile readings <(cat "$READINGS" 2>/dev/null || true) \
-    --argjson seconds "${1:-null}" '
+    --rawfile record <(cat "$RECORD" 2>/dev/null || true) --rawfile readings <(cat "$READINGS" 2>/dev/null || true) '
     include "capacity"; include "stack";
     ($record | split("\n") | level_records) as $level
     | if $level.broken != [] then level_broken_text($path; $level.broken) | halt_error(1) else . end
-    | {held: $held, pid: $pid, label: ($label | select(. != "") // null), task: ($task | select(. != "") // null)} as $heavy
     | ($readings | split("\n") | stored_readings | .readings) as $stored
-    | ($level | level_current), $heavy,
+    | ($level | level_current),
       ([inputs] | (.[0] // []) | map(select(type == "object" and (try (.at | fromdateiso8601) catch null) != null
                                            and (.kind | type == "string") and (.bytes | type == "number")
-                                           and admission_kept($heavy; now)))),
-      any($stored[]; .stacks // [] | length > 0),
-      ($seconds != null and ($stored[-1].at // null) != null and ($stored[-1].at | fromdateiso8601) >= now - $seconds)' \
+                                           and admission_kept(now)))),
+      any($stored[]; .stacks // [] | length > 0)' \
     >"$work/read" 2>"$work/level.err" || return 1
-  { IFS= read -r line && printf '%s\n' "$line" >"$work/level.json" && IFS= read -r line && printf '%s\n' "$line" >"$work/heavy.json" &&
-    IFS= read -r line && printf '%s\n' "$line" >"$work/admitted.json" && IFS= read -r stacks_seen && IFS= read -r fresh; } <"$work/read"
+  { IFS= read -r line && printf '%s\n' "$line" >"$work/level.json" &&
+    IFS= read -r line && printf '%s\n' "$line" >"$work/admitted.json" && IFS= read -r stacks_seen; } <"$work/read"
   release_stopped_admissions
 }
 
@@ -1259,31 +1247,31 @@ costs_inputs() {
 }
 
 # One jq program over what status --json reads, after read_level_and_admitted:
-# status_program <asking> <read> <tail> [<jq option>...] runs <tail> with $costs (costs --json's
-# object, the registry read when <read> is true, as costs_inputs says) and $status (status
-# --json's, for the asker of <asking>, "" for none) bound, and $level, $heavy and $admitted
+# status_program <read> <tail> [<jq option>...] runs <tail> with $costs (costs --json's object,
+# the registry read when <read> is true, as costs_inputs says) and $status (status --json's)
+# bound, and $level, $runs and $admitted
 # (read_level_and_admitted's files, slurped) and $readings (readings.jsonl's text) at hand, its
 # output on stdout. Without the registry no stack project is listed in $costs: status, check and
 # admit pass true only when a stored reading holds a running stack, and admit too for a stack,
 # since what is reserved looks up a stack's estimate only for a stack a reading holds and admit
 # only its own kind's, so what they say is the same.
 status_program() {
-  local asking=$1 read=$2 tail=$3 machine
-  shift 3
+  local read=$1 tail=$2 machine
+  shift 2
   machine=$(machine_name 2>/dev/null) || machine=''
   costs_inputs "$read"
   jq -n -L "$TEAM_LIB" --argjson given "$GIVEN" --arg machine "$machine" --argjson registry "$registry" \
     --rawfile costs_lines <(cat "$STATE/costs.jsonl" 2>/dev/null || true) \
     --slurpfile live <(cat "$STATE/live.json" 2>/dev/null || echo null) \
     --rawfile readings <(cat "$READINGS" 2>/dev/null || true) \
-    --slurpfile level "$work/level.json" --slurpfile heavy "$work/heavy.json" --slurpfile admitted "$work/admitted.json" \
-    --arg asking "$asking" --arg freed "${freed[*]}" "$@" "
+    --slurpfile level "$work/level.json" --slurpfile runs "$work/runs.json" --slurpfile admitted "$work/admitted.json" \
+    --arg freed "${freed[*]}" "$@" "
     include \"capacity\"; include \"stack\";
     capacity_costs_object({given: \$given, roles: \$ARGS.positional, registry: \$registry, limits: (\$live[0].limits // {}),
                            lines: (\$costs_lines | split(\"\\n\"))}) as \$costs
-    | capacity_status_object({given: \$given, machine: \$machine, level: \$level[0], costs: \$costs.costs, heavy: \$heavy[0],
+    | capacity_status_object({given: \$given, machine: \$machine, level: \$level[0], costs: \$costs.costs, runs: \$runs[0],
                               admitted: \$admitted[0], readings: (\$readings | split(\"\\n\")), now: now,
-                              asking: \$asking, freed: (\$freed | split(\" \") | map(select(. != \"\")))}) as \$status
+                              freed: (\$freed | split(\" \") | map(select(. != \"\")))}) as \$status
     | $tail" --args ${roles[@]+"${roles[@]}"}
 }
 
@@ -1294,7 +1282,7 @@ status() {
   quota_read "$QUOTA_SECONDS"
   # The texts' times are Daniel's zone (capacity.jq's capacity_clock reads the jq process's TZ).
   daniel_zone >/dev/null
-  TZ=$DANIEL_ZONE DANIEL_ZONE_FALLBACK=${DANIEL_ZONE_FALLBACK:-} status_program '' "$stacks_seen" '
+  TZ=$DANIEL_ZONE DANIEL_ZONE_FALLBACK=${DANIEL_ZONE_FALLBACK:-} status_program "$stacks_seen" '
     ($status + {quota: $quota, quota_error: (if $quota_error == "" then null else $quota_error end)}) as $status
     | if $json == 1 then $status else ($status | capacity_status_text), ($quota | capacity_quota_line($quota_error)) end' \
     -r --argjson json "$json" --argjson quota "$QUOTA_STATUS" --arg quota_error "$QUOTA_ERROR"
@@ -1333,9 +1321,10 @@ take_admit_lock() {
   exit 75
 }
 
-# Admit one item of <kind>, as the header's admit says. One jq program reads the level, the lock
-# and the admissions and whether the newest reading is under 10 minutes old, a reading taken first
-# when it is not, as fresh_reading does; another makes the estimate, the status and the admission.
+# Admit one item of <kind>, as the header's admit says. A reading is taken first when the newest is
+# over 10 minutes old, the lock let go meanwhile: a reading takes sample.lock and then
+# capacity.lock, to read the run table, so never the other way about. One jq program reads the level
+# and the admissions; another makes the estimate, the status and the admission.
 admit() {
   local fd read=false budget admitted entry id
   read_settings
@@ -1347,22 +1336,20 @@ admit() {
   fi
   exec {fd}>>"$ADMIT_LOCK"
   take_admit_lock "$fd"
+  if ! newest_reading_within 600; then
+    flock -u "$fd"
+    sample_now
+    take_admit_lock "$fd"
+  fi
   holding_admit_lock=1
-  if ! read_level_and_admitted 600; then
-    fresh_reading {fd}>&-
-    die "$(level_error)"
-  fi
-  if [[ $fresh != true ]]; then
-    sample_now {fd}>&-
-    read_level_and_admitted || die "$(level_error)"
-  fi
+  read_level_and_admitted || die "$(level_error)"
   [[ $kind != stack:* && $stacks_seen != true ]] || read=true
   id=''
   [[ $dry_run == true ]] || id=$(new_admission_id)
   # Four lines: whether there is a budget to admit by, whether it admits, admitted.json's new
   # content (none for a dry run), then what it says, a dry run's room as "room for" what it would
   # admit.
-  status_program "$kind" "$read" '
+  status_program "$read" '
     kind_estimate($costs.costs; $status.settings; $kind; $seed) as $estimate
     | if $status.room.budget_bytes == null and $status.room.level != "none" then false, false, "", ""
       else capacity_admit($status; $kind; $estimate.bytes) as $admit
@@ -1370,8 +1357,7 @@ admit() {
         (if $admit.admitted and $dry then ""
          elif $admit.admitted then
            ($admitted[0] | map(del(.session))) + [{id: $id, at: (now | floor | todate), kind: $kind, task: ($task | select(. != "") // null),
-                            name: ($name | select(. != "") // null), bytes: $estimate.bytes,
-                            pid: (if $kind | startswith("heavy:") then $heavy[0].pid else null end)}] | tojson
+                            name: ($name | select(. != "") // null), bytes: $estimate.bytes}] | tojson
          else "" end),
         (if $admit.admitted and $dry then $admit.says | sub("^admitted "; "room for ") | sub(" before it$"; "")
          else $admit.says end) end' \
@@ -1445,10 +1431,10 @@ plan() {
     | $sessions_f[0] as $sessions
     | capacity_plan({settings: ($given | capacity_settings), current: $level[0],
                    readings: ($readings | split("\n") | stored_readings | .readings),
-                   costs: $costs[0].costs, heavy: $heavy[0], admitted: $admitted[0], now: now,
+                   costs: $costs[0].costs, runs: $runs[0], admitted: $admitted[0], now: now,
                    tasks: (ledger_events | plan_tasks($sessions)), sessions: $sessions})' \
     --argjson given "$GIVEN" --slurpfile sessions_f <(printf '%s\n' "$LIVE_SESSIONS") --rawfile readings <(cat "$READINGS" 2>/dev/null || true) \
-    --slurpfile level "$work/level.json" --slurpfile costs "$work/costs.json" --slurpfile heavy "$work/heavy.json" \
+    --slurpfile level "$work/level.json" --slurpfile costs "$work/costs.json" --slurpfile runs "$work/runs.json" \
     --slurpfile admitted "$work/admitted.json" "$ledger" >"$work/plan.json" || die "could not make the plan"
   if ((json)); then
     cat "$work/plan.json"

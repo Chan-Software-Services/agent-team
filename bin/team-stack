@@ -354,7 +354,7 @@ heavy_holder() {
 # <project>) since <time>", the project "networks" for the sweep's and the reaper's network
 # removals, which is not team-heavy's own form, so team-heavy stop never takes the pid for a
 # run's. Under a heavy run (TEAM_HEAVY_HELD), which holds it already, or with it held,
-# it takes nothing. A reader's shared lock (team-heavy status's, team-capacity's reading) refuses
+# it takes nothing. A reader's shared lock (team-heavy status's) refuses
 # it for an instant, so a refusal while a shared lock is still granted waits up to 5 seconds, as
 # team-heavy does. Fails, holding nothing, while a heavy run holds it past the wait:
 # net_lock <seconds>

@@ -1,6 +1,6 @@
 # shellcheck shell=bash
 # The run table: an entry per heavy run, live exactly while the process that made it
-# holds its lock. Sourced by team-heavy, after lib/team.sh.
+# holds its lock. Sourced by team-heavy and team-capacity, after lib/team.sh.
 #
 # An entry is a directory <id>/ of $RUNS_DIR, the id 12 lowercase hex digits:
 #   lock        held by flock(1) from the entry's making to its maker's end

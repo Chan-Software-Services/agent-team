@@ -91,7 +91,7 @@ hold() {
   [[ ! -e $BATS_TEST_TMPDIR/ran ]]
 }
 
-@test "a reader's shared lock, as status and team-capacity's reading take for an instant, is no holder: a run that cannot wait waits it out, saying nothing, and runs" {
+@test "a reader's shared lock, as status takes for an instant, is no holder: a run that cannot wait waits it out, saying nothing, and runs" {
   local lock=$HOME/.local/state/agent-team/heavy.lock
   mkdir -p "${lock%/*}"
   # A reader that holds its shared lock for 2 seconds, far longer than a status read's instant, so

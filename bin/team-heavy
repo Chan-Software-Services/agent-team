@@ -21,7 +21,7 @@
 #         "team-stack <subcommand> (pid <pid>, <project>) since <time>", which status reads as
 #         holders too and stop never stops (sops/docker.md, "Network changes and the heavy-run
 #         lock").
-#         A shared flock on the file, which status and team-capacity's reading take for an
+#         A shared flock on the file, which status takes for an
 #         instant to see whether a run holds it, as a starting run does when it is refused, is no
 #         holder: a run refused while one is held waits up to 5 seconds for it to go, saying
 #         nothing, whatever its --wait.
@@ -121,8 +121,7 @@ KILL_SECONDS=${TEAM_HEAVY_KILL_SECONDS:-10}
 RECHECK_SECONDS=${TEAM_HEAVY_RECHECK_SECONDS:-30}
 SAMPLE_SECONDS=2
 READER_SECONDS=5
-# A holder line of team-heavy's own form: its label, pid and task (team-capacity's
-# HEAVY_HOLDER_FORM is the same, which tests/team-capacity.bats holds).
+# A holder line of team-heavy's own form: its label, pid and task.
 HOLDER_FORM='^(.*) \(pid ([0-9]+)(, (T[0-9]+))?\) since '
 
 # The holder's line, or "another run" while the file is empty.
@@ -144,7 +143,7 @@ held() {
 }
 
 # Take the lock on descriptor <fd> without waiting for a run: succeed with it, or fail while a run
-# holds it. A reader's shared lock (held's, team-capacity's reading, and a starting run's own
+# holds it. A reader's shared lock (held's, and a starting run's own
 # probe) also refuses the exclusive one, for an instant, so a refusal while a shared lock is
 # still granted waits up to READER_SECONDS for the readers to go.
 take_lock() {
@@ -370,9 +369,9 @@ LOCK_FD=''
 ADMISSION='' ADMIT_ERRORS=''
 
 # The exit action, on every end of a run, success included: the run's entry removed (one that
-# cannot be goes at the next reading of the table) and the admission released (a
-# heavy run's reserves only while its lock is held, so this keeps admitted.json from holding
-# finished runs; a release that fails is one line on stderr, the exit status the run's).
+# cannot be goes at the next reading of the table) and the admission released (the run table
+# entry is what reserves a heavy run, so this keeps admitted.json from holding finished runs; a
+# release that fails is one line on stderr, the exit status the run's).
 run_exit() {
   local out
   if [[ -n $ADMISSION ]] &&
