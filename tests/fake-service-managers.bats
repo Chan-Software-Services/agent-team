@@ -57,9 +57,8 @@ comes_to_run() {
   local pid
   pid=$(printed_pid agent-team-teamd)
   comes_to_run "$pid" "$TEAMD_FOR_TESTS"
-  # It ends by itself once idle, so a test that never stops it leaves nothing, and appends nothing
-  # the test did not ask for.
-  assert_contains "$(ps -ww -o args= -p "$pid")" "serve --idle-exit 120 --no-heartbeat --no-inbox --no-lease-watch"
+  # It ends with its test, or by itself once idle, and appends nothing the test did not ask for.
+  assert_contains "$(ps -ww -o args= -p "$pid")" "serve --idle-exit 900 --no-heartbeat --no-inbox --no-lease-watch"
   launchctl bootout "$domain/agent-team-teamd"
   gone_or_zombie "$pid"
 }
@@ -115,4 +114,20 @@ comes_to_run() {
   [[ ! -e $HOME/.fake-systemd/$unit.loaded ]]
   run -0 systemctl --user show "$unit" -p NeedDaemonReload,UnitFileState
   assert_equal "$output" "$(printf '%s\n' NeedDaemonReload=no UnitFileState=)"
+}
+
+@test "a fake main process ends with the test that started it, not only with its file" {
+  local fixture=$BATS_TEST_TMPDIR/ends.bats
+  cat >"$fixture" <<FIXTURE
+load '$REPO_ROOT/tests/helpers/common'
+setup() { sandbox; fake_service_managers; }
+@test "starts one" {
+  launchctl bootstrap "gui/\$(id -u)" "\$PLIST"
+  launchctl print "gui/\$(id -u)/agent-team-teamd" | sed -n \$'s/^\tpid = //p' >"\$STARTED"
+  kill -0 "\$(<"\$STARTED")"
+}
+@test "finds it gone" { gone_or_zombie "\$(<"\$STARTED")"; }
+FIXTURE
+  PLIST=$(plist agent-team-teamd "$TEAMD_FOR_TESTS") STARTED=$BATS_TEST_TMPDIR/started \
+    run -0 "$REPO_ROOT/tests/vendor/bats-core/bin/bats" "$fixture"
 }

@@ -542,28 +542,47 @@ teamd_test_stop() {
 
 # One heartbeat of teamd's own, as the machine runs it: a teamd that finds the health record's last
 # run over five minutes old starts team-timers run at once, as its child. Returns when that run has
-# ended; its lines are the last in heartbeat.log. The test has made heartbeat-enabled.
+# ended and that teamd has stopped; its lines are the last in heartbeat.log. The test has made
+# heartbeat-enabled, which is away while the run is under way, so that no five-minute mark starts a
+# second one; a run that reads the flag or removes it finds none, so no test of that uses this.
 teamd_heartbeat() {
-  local tick ended state=$HOME/.local/state/agent-team record
-  record=$state/health.json
+  local tick started ended state=$HOME/.local/state/agent-team record flag
+  record=$state/health.json flag=$state/heartbeat-enabled
   teamd_test_stop
   if [[ -e $record ]]; then
     jq '.last_run.start = (now - 6 * 60 | floor | todate)' "$record" >"$record.new"
     mv "$record.new" "$record"
   fi
-  ended=$(heartbeats_ended)
+  started=$(heartbeats_started) ended=$(heartbeats_ended)
   TEAMD_TEST_HEARTBEAT=1 TEAMD_TEST_IDLE_EXIT=60 run_bin -0 team status
   for ((tick = 0; tick < 600; tick++)); do
-    (($(heartbeats_ended) == ended)) || return 0
+    if [[ -e $flag ]] && (($(heartbeats_started) > started)); then
+      mv "$flag" "$BATS_TEST_TMPDIR/heartbeat-enabled"
+    fi
+    if (($(heartbeats_ended) > ended)); then
+      teamd_test_stop
+      [[ -e $flag ]] || mv "$BATS_TEST_TMPDIR/heartbeat-enabled" "$flag"
+      return 0
+    fi
     pause 0.1
   done
   echo "teamd's heartbeat did not end in a minute" >&2
   return 1
 }
 
+# How many heartbeat runs the test's teamds have logged the start of.
+heartbeats_started() {
+  teamd_logged 'heartbeat: team-timers run started at'
+}
+
 # How many heartbeats the test's teamds have logged the end of.
 heartbeats_ended() {
-  cat "$HOME"/.local/state/agent-team/teamd/teamd.log.* 2>/dev/null | grep -c 'heartbeat: the run started at .* ended at' || true
+  teamd_logged 'heartbeat: the run started at .* ended at'
+}
+
+# How many lines of the test's teamds' logs match <pattern>.
+teamd_logged() {
+  cat "$HOME"/.local/state/agent-team/teamd/teamd.log.* 2>/dev/null | grep -c "$1" || true
 }
 
 # as_launch <session> <command>...: runs <command> as a process of the launch of <session> (its 8
@@ -1332,8 +1351,11 @@ fake_has_main() {
 # fake_main_start <state> <name> <program> [<home>]: give service <name>, one fake_has_main
 # accepts, a main process that runs <program> (none when <program> is empty), and keep its pid in
 # <state>/<name>.MainPID. The process is the program's own serve (a program that is no binary, a
-# test's stub, leaves a main process that is gone), ending by itself after two minutes without a
-# request, and a test that never stops it has it ended with its file (leftovers.bash).
+# test's stub, leaves a main process that is gone). It ends with the test that started it, by a
+# watcher of the test's shell, so a test that never stops it leaves none running beside the next
+# one. Its own idle exit comes after fifteen minutes without a request, longer than any test takes
+# on a loaded machine: the unit still reads active once its process is gone, and teamd then calls
+# its service not current.
 # teamd serves <home>, its unit's, as the machine's own would, or a home of its own under <state>
 # when the unit names none: first the test's own teamd serve of that home is ended
 # (teamd_test_stop), which the unit's would otherwise refuse to serve beside, and it runs as that
@@ -1342,7 +1364,7 @@ fake_has_main() {
 # with <state>/run its runtime directory, where no teamd answers it, so it runs no job of the
 # test's.
 fake_main_start() {
-  local serving=(serve --idle-exit 120) late=() session=() setsid home=$1/teamd-home path=$PATH
+  local serving=(serve --idle-exit 900) late=() session=() setsid home=$1/teamd-home path=$PATH
   local runtime=$1/run
   [[ -n $3 ]] || return 0
   if [[ ${2%.service} == agent-team-teamd ]]; then
@@ -1358,7 +1380,14 @@ fake_main_start() {
   mkdir -p "$home"
   PATH=$path TEAM_HOME=$home TEAM_RUNTIME_DIR=$runtime ${session[@]+"${session[@]}"} ${late[@]+"${late[@]}"} "$3" "${serving[@]}" \
     </dev/null >"$1/${2%.service}-main.log" 2>&1 3>&- 4>&- 5>&- 6>&- 7>&- 8>&- 9>&- &
-  echo "$!" >"$1/$2.MainPID"
+  local pid=$!
+  echo "$pid" >"$1/$2.MainPID"
+  # The watcher ends it once the test's shell is gone, in a session of its own where there is a
+  # setsid (macOS has none), so that a run killed with its process group still ends it there.
+  ${session[@]+"${session[@]}"} "$BASH" -c '
+    while kill -0 "$1" 2>/dev/null; do kill -0 "$2" 2>/dev/null || exit 0; "$3" 1; done
+    kill "$2" 2>/dev/null' watch "$FAKE_TEST_SHELL" "$pid" "$PAUSE_SLEEP" \
+    </dev/null >/dev/null 2>&1 3>&- 4>&- 5>&- 6>&- 7>&- 8>&- 9>&- &
 }
 
 # fake_main_stop <state> <name>: end the main process fake_main_start gave service <name>, if any,
@@ -1387,6 +1416,8 @@ fake_main_stop() {
 # call and read.
 fake_service_lines() {
   declare -p PAUSE_SLEEP TESTS_DIR
+  # The stubs' own $$ is not the test's shell.
+  printf 'FAKE_TEST_SHELL=%s\n' "$$"
   declare -f pause teamd_test_key teamd_test_instance_path teamd_test_instance teamd_test_stop fake_has_main fake_main_start fake_main_stop
 }
 

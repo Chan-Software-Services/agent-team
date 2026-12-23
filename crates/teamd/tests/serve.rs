@@ -17,6 +17,7 @@ use std::os::unix::net::UnixStream;
 #[cfg(target_os = "linux")]
 use std::os::unix::net::{SocketAddr, UnixDatagram};
 use std::path::{Path, PathBuf};
+use std::pin::Pin;
 use std::process::{Child, Command, ExitStatus, Output, Stdio};
 use std::sync::Arc;
 use std::thread;
@@ -6444,19 +6445,9 @@ fn in_process(
     (shared, queue)
 }
 
-fn in_process_waiting(
-    home: &Home,
-    platform: Arc<FakePlatform>,
-    rechecks: Rechecks,
-    settle_wait: Duration,
-) -> (
-    Arc<Shared>,
-    mpsc::Receiver<Job>,
-    watch::Sender<Arc<Snapshot>>,
-) {
-    let (jobs, queue) = mpsc::channel(16);
+fn snapshot_of(home: &Home) -> Snapshot {
     let replayed = team_core::replay::replay(home.text().as_bytes()).expect("the ledger replays");
-    let snapshot = Snapshot {
+    Snapshot {
         lines: replayed.report.total,
         chain_head: None,
         replay: ReplayStatus {
@@ -6471,10 +6462,24 @@ fn in_process_waiting(
         sessions: Arc::default(),
         effects: replayed.effects,
         kinds: HashMap::new(),
-        notices: Arc::default(),
+        notices: replayed.notices,
         words: replayed.words,
         over: HashSet::new(),
-    };
+    }
+}
+
+fn in_process_waiting(
+    home: &Home,
+    platform: Arc<FakePlatform>,
+    rechecks: Rechecks,
+    settle_wait: Duration,
+) -> (
+    Arc<Shared>,
+    mpsc::Receiver<Job>,
+    watch::Sender<Arc<Snapshot>>,
+) {
+    let (jobs, queue) = mpsc::channel(16);
+    let snapshot = snapshot_of(home);
     let mut parts = support::parts(&platform, home.records(), home.root.clone());
     parts.identity.started_at = ago(FRESH);
     parts.settle_wait = settle_wait;
@@ -6514,6 +6519,28 @@ fn fake_platform(home: &Home) -> Arc<FakePlatform> {
     .expect("the platform");
     assert_eq!(platform.state_dir(), home.state());
     Arc::new(platform)
+}
+
+fn one_blocking_thread() -> tokio::runtime::Runtime {
+    tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .max_blocking_threads(1)
+        .build()
+        .expect("a runtime")
+}
+
+async fn poll_once<F: Future<Output = ()>>(look: &mut Pin<&mut F>) {
+    tokio::select! {
+        biased;
+        () = look.as_mut() => panic!("the look ended early"),
+        () = std::future::ready(()) => {}
+    }
+}
+
+async fn blocking_work_done() {
+    tokio::task::spawn_blocking(|| ())
+        .await
+        .expect("the blocking work queued before has ended");
 }
 
 fn current_thread() -> tokio::runtime::Runtime {
@@ -6566,6 +6593,193 @@ fn a_post_cut_off_before_a_start_that_cannot_read_the_lease_opens_its_notice_at_
             )
         );
     });
+}
+
+#[test]
+fn a_lease_read_that_said_elsewhere_before_a_post_was_cut_off_leaves_its_notice_to_open() {
+    let (home, _token) = asking_home();
+    home.append_outside(CLAIMED);
+    home.append_outside(&format!(
+        r#"{{"ts":"2026-12-07T10:02:00Z","task":"T1","event":"effect-settled","effect":"door-post","target":"500","key":"post-0a1b2c3d","outcome":"failed","reason":"{INTERRUPTED}"}}"#
+    ));
+    home.name_machine("box-1");
+    home.lease_record("box-2", State::Held);
+    home.probe(FRESH, Anchor::unanchored());
+    let cut_off = Claim {
+        task: "T1".to_owned(),
+        key: EffectKey {
+            effect: EffectKind::DoorPost.into(),
+            target: "500".to_owned(),
+            key: "post-0a1b2c3d".to_owned(),
+        },
+    };
+    one_blocking_thread().block_on(async {
+        let (shared, mut appends) = in_process(&home, fake_platform(&home), Rechecks::channel().0);
+        let _door = shared.doors.connect(DoorKind::Discord);
+
+        let stale = teamd::notices::own(Arc::clone(&shared), Vec::new());
+        tokio::pin!(stale);
+        poll_once(&mut stale).await;
+        blocking_work_done().await;
+
+        hold_here(&home, FRESH);
+        let owner = teamd::notices::own(Arc::clone(&shared), vec![cut_off]);
+        tokio::pin!(owner);
+        poll_once(&mut owner).await;
+        stale.await;
+
+        let asked = tokio::time::timeout(START_WAIT, async {
+            tokio::select! {
+                biased;
+                asked = appends.recv() => asked,
+                () = &mut owner => None,
+            }
+        })
+        .await
+        .expect("the notice opens")
+        .expect("the stale look dropped the cut-off post, so no notice opens");
+        let Job::AppendAll(batch, _reply) = asked else {
+            panic!("teamd asked for another job: {asked:?}");
+        };
+        let opened: Value = serde_json::from_str(&batch.events[0]).expect("a JSON event");
+        assert_eq!(
+            (&opened["event"], &opened["item"]),
+            (
+                &json!("item-opened"),
+                &json!("notice/door/500/post-0a1b2c3d")
+            )
+        );
+    });
+}
+
+struct Looks {
+    home: Home,
+    shared: Arc<Shared>,
+    door: teamd::doors::Connected,
+    appends: mpsc::Receiver<Job>,
+    writer: team_core::writer::Writer,
+    platform: Arc<FakePlatform>,
+    published: watch::Sender<Arc<Snapshot>>,
+}
+
+impl Looks {
+    async fn drive<F: Future<Output = ()>>(&mut self, look: &mut Pin<&mut F>) {
+        loop {
+            tokio::select! {
+                () = look.as_mut() => return,
+                Some(job) = self.door.jobs.recv() => {
+                    let posted = json!({"messages": [{"door": "discord", "id": "601"}], "attachments": []});
+                    self.shared
+                        .doors
+                        .answer(DoorKind::Discord, &job.id, door_answer(&posted))
+                        .expect("the post's result is taken");
+                }
+                Some(asked) = self.appends.recv() => self.append(asked),
+            }
+        }
+    }
+
+    fn append(&mut self, asked: Job) {
+        let platform = self.platform.as_ref();
+        let publish = || {
+            self.published
+                .send_replace(Arc::new(snapshot_of(&self.home)));
+        };
+        if let Job::Append(request, _, reply) = asked {
+            let answer = self.writer.append(platform, &request);
+            publish();
+            reply.send(answer).expect("the look waits");
+        } else {
+            let Job::AppendAll(batch, reply) = asked else {
+                panic!("teamd asked for another job: {asked:?}");
+            };
+            let answer = self
+                .writer
+                .append_all_unless_gone(platform, &batch, &|| false);
+            publish();
+            reply.send(answer).expect("the look waits");
+        }
+    }
+}
+
+#[test]
+fn a_look_that_read_the_notices_before_another_opened_one_does_not_close_it() {
+    let (home, _token) = asking_home();
+    for key in ["post-0a1b2c3d", "post-1b2c3d4e"] {
+        home.append_outside(&CLAIMED.replace("post-0a1b2c3d", key));
+        home.append_outside(&format!(
+            r#"{{"ts":"2026-12-07T10:02:00Z","task":"T1","event":"effect-settled","effect":"door-post","target":"500","key":"{key}","outcome":"failed","reason":"{INTERRUPTED}"}}"#
+        ));
+    }
+    let other =
+        json!({"task": "T1", "effect": "door-post", "target": "500", "key": "post-1b2c3d4e"});
+    home.append_outside(
+        &json!({"ts": "2026-12-07T10:03:00Z", "task": "team", "event": "item-opened",
+            "item": "notice/door/500/post-1b2c3d4e", "kind": "notice", "owes": "coordinator",
+            "waits": "team", "text": "an earlier post may not have gone out", "source": "door",
+            "key": "500/post-1b2c3d4e", "detail": other.to_string()})
+        .to_string(),
+    );
+    home.append_outside(
+        r#"{"ts":"2026-12-07T10:03:01Z","task":"team","event":"item-surfaced","item":"notice/door/500/post-1b2c3d4e","place":"coordinator","messages":[{"door":"discord","id":"600"}]}"#,
+    );
+    hold_here(&home, FRESH);
+    let cut_off = Claim {
+        task: "T1".to_owned(),
+        key: EffectKey {
+            effect: EffectKind::DoorPost.into(),
+            target: "500".to_owned(),
+            key: "post-0a1b2c3d".to_owned(),
+        },
+    };
+    let platform = fake_platform(&home);
+    let home = one_blocking_thread().block_on(async {
+        let (shared, appends, published) = in_process_waiting(
+            &home,
+            Arc::clone(&platform),
+            Rechecks::channel().0,
+            team_core::door::SETTLE_WAIT,
+        );
+        let owner = teamd::notices::own(Arc::clone(&shared), vec![cut_off]);
+        let beat = teamd::notices::own(Arc::clone(&shared), Vec::new());
+        tokio::pin!(owner, beat);
+        for look in [&mut owner, &mut beat] {
+            poll_once(look).await;
+            blocking_work_done().await;
+            poll_once(look).await;
+        }
+
+        let door = shared.doors.connect(DoorKind::Discord);
+        let writer = team_core::writer::Writer::open(
+            platform.as_ref(),
+            &home.records(),
+            team_model::lifecycle::TABLE
+                .lifecycle_from
+                .map(str::to_owned),
+        )
+        .expect("the writer");
+        let mut looks = Looks {
+            home,
+            shared,
+            door,
+            appends,
+            writer,
+            platform,
+            published,
+        };
+        for look in [&mut owner, &mut beat] {
+            tokio::time::timeout(START_WAIT, looks.drive(look))
+                .await
+                .expect("the look ends");
+        }
+        looks.home
+    });
+    let of_the_cut_off_post: Vec<String> = ledger_lines(&home)
+        .into_iter()
+        .filter(|line| line["item"] == "notice/door/500/post-0a1b2c3d")
+        .filter_map(|line| line["event"].as_str().map(str::to_owned))
+        .collect();
+    assert_eq!(of_the_cut_off_post, ["item-opened", "item-surfaced"]);
 }
 
 #[test]
