@@ -15,6 +15,8 @@ use team_platform::Platform;
 
 const DEFAULT_TTY: &str = "/dev/tty";
 const GITHUB_UNCONFIRMED: &str = "UNCONFIRMED: GitHub is unreachable; this is the last known lease";
+const LOGIN_UNCONFIRMED: &str =
+    "UNCONFIRMED: the records login was refused; this is the last known lease";
 const TEAMD_UNCONFIRMED: &str = "UNCONFIRMED: teamd does not answer; this is the last known lease";
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -125,13 +127,15 @@ fn status(
     let answer = connected.and_then(|client| client.lease_status());
     match answer {
         Ok(answer) => {
+            let marker = answer.unconfirmed.as_ref().map(|error| {
+                if error.reason == "records_login_refused" {
+                    LOGIN_UNCONFIRMED
+                } else {
+                    GITHUB_UNCONFIRMED
+                }
+            });
             let unconfirmed = answer.unconfirmed.map(ClientError::from);
-            shown(
-                &answer.lease,
-                json,
-                unconfirmed.as_ref().map(|_| GITHUB_UNCONFIRMED),
-                out,
-            )?;
+            shown(&answer.lease, json, marker, out)?;
             unconfirmed.map_or(Ok(()), Err)
         }
         Err(error) if unanswered(&error) => {
