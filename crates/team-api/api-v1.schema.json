@@ -452,6 +452,16 @@
         "$ref": "#/$defs/MemoryRegroupAnswer"
       }
     },
+    "memory_revise": {
+      "method": "POST",
+      "path": "/v1/memory/revise",
+      "request": {
+        "$ref": "#/$defs/MemoryReviseRequest"
+      },
+      "answer": {
+        "$ref": "#/$defs/MemoryReviseAnswer"
+      }
+    },
     "memory_ticket": {
       "method": "POST",
       "path": "/v1/memory/ticket",
@@ -5873,6 +5883,53 @@
       ]
     },
     "MemoryRegroupAnswer": {
+      "type": "object",
+      "properties": {
+        "lines": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "warnings": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "default": []
+        }
+      },
+      "required": [
+        "lines"
+      ]
+    },
+    "MemoryReviseRequest": {
+      "type": "object",
+      "properties": {
+        "task": {
+          "type": "string"
+        },
+        "changes": {
+          "type": "string"
+        },
+        "replacements": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          },
+          "default": {}
+        },
+        "dry_run": {
+          "type": "boolean",
+          "default": false
+        }
+      },
+      "required": [
+        "task",
+        "changes"
+      ]
+    },
+    "MemoryReviseAnswer": {
       "type": "object",
       "properties": {
         "lines": {

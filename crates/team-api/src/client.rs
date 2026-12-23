@@ -27,13 +27,14 @@ use crate::wire::{
     LeaseTakeRequest, LogWordAnswer, LogWordRequest, MemoryApproveAnswer, MemoryApproveRequest,
     MemoryCollectAnswer, MemoryCollectRequest, MemoryDropAnswer, MemoryDropRequest,
     MemoryDueAnswer, MemoryDueQuery, MemoryListAnswer, MemoryRegroupAnswer, MemoryRegroupRequest,
-    MemoryTicketAnswer, MemoryTicketRequest, NoticeJudgeAnswer, NoticeJudgeRequest,
-    NoticeListAnswer, OweAddAnswer, OweAddRequest, OweDoneAnswer, OweDoneRequest, OweRenewAnswer,
-    OweRenewRequest, PostAnswer, PostInboxAnswer, PostInboxRequest, PostRequest, QueueAmendRequest,
-    QueueAnswer, QueueApproveRequest, QueueChangeAnswer, QueueDropRequest, QueueProposeRequest,
-    QueueSetRequest, QueueTakeRequest, ReadWordAnswer, ReadWordRequest, ReportShowAnswer,
-    SessionsAnswer, Status, StreamFrame, UnreadJob, UptakeAnswer, UptakeQuery, UptimeRunAnswer,
-    UptimeStatusAnswer, ZoneSetAnswer, ZoneSetRequest, canonical_home, socket_path,
+    MemoryReviseAnswer, MemoryReviseRequest, MemoryTicketAnswer, MemoryTicketRequest,
+    NoticeJudgeAnswer, NoticeJudgeRequest, NoticeListAnswer, OweAddAnswer, OweAddRequest,
+    OweDoneAnswer, OweDoneRequest, OweRenewAnswer, OweRenewRequest, PostAnswer, PostInboxAnswer,
+    PostInboxRequest, PostRequest, QueueAmendRequest, QueueAnswer, QueueApproveRequest,
+    QueueChangeAnswer, QueueDropRequest, QueueProposeRequest, QueueSetRequest, QueueTakeRequest,
+    ReadWordAnswer, ReadWordRequest, ReportShowAnswer, SessionsAnswer, Status, StreamFrame,
+    UnreadJob, UptakeAnswer, UptakeQuery, UptimeRunAnswer, UptimeStatusAnswer, ZoneSetAnswer,
+    ZoneSetRequest, canonical_home, socket_path,
 };
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -525,6 +526,17 @@ impl Client {
     ) -> Result<MemoryRegroupAnswer, ClientError> {
         self.call(
             &Target::MemoryRegroup,
+            Some(body(request, &self.socket)?),
+            MEMORY_WAIT,
+        )
+    }
+
+    pub fn memory_revise(
+        &self,
+        request: &MemoryReviseRequest,
+    ) -> Result<MemoryReviseAnswer, ClientError> {
+        self.call(
+            &Target::MemoryRevise,
             Some(body(request, &self.socket)?),
             MEMORY_WAIT,
         )

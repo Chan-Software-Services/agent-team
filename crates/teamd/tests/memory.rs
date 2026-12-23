@@ -14,12 +14,12 @@ use team_api::client::{Client, ClientError};
 use team_api::wire::{
     MemoryApproveAnswer, MemoryApproveRequest, MemoryCollectAnswer, MemoryCollectRequest,
     MemoryDropRequest, MemoryDueAnswer, MemoryDueQuery, MemoryDueReview, MemoryFile,
-    MemoryTicketRequest,
+    MemoryReviseAnswer, MemoryReviseRequest, MemoryTicketRequest,
 };
 use team_core::ledger::ledger_path;
 use team_model::error::Class;
 use team_model::ids::BodyHash;
-use team_model::memory::{Checker, stamp};
+use team_model::memory::{Checker, mark, stamp};
 use tempfile::TempDir;
 
 const WAIT: Duration = Duration::from_secs(20);
@@ -124,7 +124,7 @@ impl Home {
         common::write_registry(&home.records(), &[("proj", ""), ("other", "")]);
         stub(
             &home.root.join("code/bin/lib/content-scan"),
-            "printf '%s\\n' \"$*\" >>\"$HOME/scanned\"\nfor word; do last=$word; done\nif grep -q REFUSE \"$last\"; then echo 'content-scan checks: secrets; refused at secrets:x.' >&2; exit 2; fi",
+            "printf '%s\\n' \"$*\" >>\"$HOME/scanned\"\nfor word; do\nif [ \"$before\" = --file ] && grep -q REFUSE \"$word\"; then echo 'content-scan checks: secrets; refused at secrets:x.' >&2; exit 2; fi\nbefore=$word\ndone",
         );
         let at = format!("{:.0}", team_clock::Timestamp::now());
         let state = |name: &str, record: &Value| {
@@ -1601,4 +1601,451 @@ fn due_lists_120_rows_when_no_limit_is_named_and_counts_every_due_memory() {
     assert_eq!(served.due_list("proj", Some(122)).lines().count(), 3 + 122);
     let answer = served.due(&["proj"]).expect("answered");
     assert_eq!(answer.projects[0].due.unchecked, 123);
+}
+
+const REVISED: &str = "---
+name: b
+description: the b fact, put right
+metadata:
+  type: project
+---
+
+What b says now.
+";
+
+fn answered(task: &str) -> [Value; 2] {
+    [
+        at(
+            0,
+            task,
+            "asked",
+            json!({"id": "memory", "text": "may it go?"}),
+        ),
+        at(
+            0,
+            task,
+            "answered",
+            json!({"id": "memory", "answer": "yes",
+                "message": {"door": "discord", "id": "1001"}}),
+        ),
+    ]
+}
+
+fn revise_home(events: &[Value]) -> (Home, Served) {
+    let mut ledger = vec![task_opened(1, "T7", "proj", "memory-review")];
+    ledger.extend(events.iter().cloned());
+    let home = Home::new(&ledger);
+    for name in ["a", "b", "c", "d"] {
+        home.write(
+            &format!("memory/proj/{name}.md"),
+            &small(name, &format!("the {name} fact")),
+        );
+    }
+    home.write(
+        "memory/proj/topic-ci.md",
+        "---\nname: topic-ci\ndescription: \"CI\"\nmetadata:\n  type: reference\n---\n\n- [the a fact](a.md)\n- [the b fact](b.md)\n- [the d fact](d.md)\n",
+    );
+    home.write(
+        "memory/proj/MEMORY.md",
+        "- [CI](topic-ci.md)\n- [the c fact](c.md)\n",
+    );
+    let served = home.serve();
+    (home, served)
+}
+
+impl Home {
+    fn mark(&self, name: &str) -> String {
+        mark(self.text(&format!("memory/proj/{name}.md")).as_deref())
+    }
+
+    fn row(&self, verb: &str, name: &str, why: &str) -> String {
+        let mark = self.mark(name);
+        match verb {
+            "keep" => format!("keep\tproj\t{name}\t{mark}\n"),
+            _ => format!("{verb}\tproj\t{name}\t{mark}\t{why}\n"),
+        }
+    }
+
+    fn four_rows(&self) -> String {
+        [
+            self.row("retire", "d", "its fact has ended"),
+            self.row("ask", "c", "is it still so?"),
+            self.row("keep", "a", ""),
+            self.row("replace", "b", "it was wrong"),
+        ]
+        .concat()
+    }
+}
+
+impl Served {
+    fn revise_as(
+        &self,
+        task: &str,
+        changes: &str,
+        replacements: &[(&str, &str)],
+        dry_run: bool,
+    ) -> Result<MemoryReviseAnswer, ClientError> {
+        self.client.memory_revise(&MemoryReviseRequest {
+            task: task.to_owned(),
+            changes: changes.to_owned(),
+            replacements: replacements
+                .iter()
+                .map(|(name, text)| (format!("proj/{name}"), (*text).to_owned()))
+                .collect(),
+            dry_run,
+        })
+    }
+
+    fn revise(
+        &self,
+        changes: &str,
+        replacements: &[(&str, &str)],
+    ) -> Result<MemoryReviseAnswer, ClientError> {
+        self.revise_as("T7", changes, replacements, false)
+    }
+}
+
+fn said(answer: Result<MemoryReviseAnswer, ClientError>) -> String {
+    answer.expect_err("refused").to_string()
+}
+
+fn by_t7(text: &str) -> String {
+    let today = day(jiff::Timestamp::now());
+    let checked = format!("metadata:\n  checked: {today} {} T7\n", mark(Some(text)));
+    text.replacen("metadata:\n", &checked, 1)
+}
+
+const FOUR_LINES: [&str; 4] = [
+    "replaced proj/b",
+    "asked proj/c",
+    "retired proj/d: its fact has ended",
+    "proj: 1 kept, 1 replaced, 1 retired, 1 asked",
+];
+
+#[test]
+fn revise_stamps_a_kept_memory_marks_an_asked_one_replaces_one_in_place_and_retires_one() {
+    let (home, served) = revise_home(&[]);
+    let before = tree(&home);
+    let (kept, held) = (small("a", "the a fact"), small("c", "the c fact"));
+    let answer = served
+        .revise(&home.four_rows(), &[("b", REVISED)])
+        .expect("revised");
+    assert_eq!(answer.lines, FOUR_LINES);
+    assert_eq!(answer.warnings, Vec::<String>::new());
+    assert_eq!(home.text("memory/proj/a.md"), Some(by_t7(&kept)));
+    assert_eq!(home.text("memory/proj/b.md"), Some(by_t7(REVISED)));
+    assert_eq!(
+        home.text("memory/proj/c.md"),
+        Some(held.replacen("metadata:\n", "metadata:\n  asked: T7\n", 1))
+    );
+    assert_eq!(home.text("memory/proj/d.md"), None);
+    assert_eq!(
+        home.text("memory/proj/topic-ci.md").as_deref(),
+        Some(
+            "---\nname: topic-ci\ndescription: \"CI\"\nmetadata:\n  type: reference\n---\n\n- [the a fact](a.md)\n- [the b fact, put right](b.md)\n"
+        )
+    );
+    assert_eq!(
+        home.text("memory/proj/MEMORY.md").as_deref(),
+        Some("- [CI](topic-ci.md)\n- [the c fact](c.md)\n")
+    );
+    assert_ne!(tree(&home), before);
+    let ledger = fs::read_to_string(ledger_path(&home.records())).expect("the ledger");
+    assert_eq!(ledger.lines().count(), 1, "{ledger}");
+}
+
+const LABELLED: &str = "---
+name: a
+description: the a fact
+metadata:
+  word: \"keep to it\"
+  type: project
+---
+
+What a says.
+";
+
+fn labelled(plain: &str) -> String {
+    plain.replacen("metadata:\n", "metadata:\n  word: \"keep to it\"\n", 1)
+}
+
+#[test]
+fn revise_applied_twice_or_finished_after_a_stop_leaves_what_one_whole_run_leaves() {
+    let (home, served) = revise_home(&[]);
+    let changes = home.four_rows();
+    let texts = [("b", REVISED)];
+    served.revise(&changes, &texts).expect("revised");
+    let whole = tree(&home);
+    let again = served.revise(&changes, &texts).expect("revised again");
+    assert_eq!(
+        again.lines,
+        [
+            "replaced proj/b: already replaced",
+            "asked proj/c",
+            "retired proj/d: already gone",
+            FOUR_LINES[3],
+        ]
+    );
+    assert_eq!(tree(&home), whole);
+
+    let note = "memory/proj/topic-ci.md";
+    let old_b = small("b", "the b fact");
+    let old_d = small("d", "the d fact");
+    let done_note = home.text(note).expect("the note");
+    let note_with_d = format!("{done_note}- [the d fact](d.md)\n");
+    let old_line = |text: &str| text.replace("the b fact, put right", "the b fact");
+    let replaced = "replaced proj/b: already replaced";
+    let gone = "retired proj/d: already gone";
+    for (stop, b, d, listing, line) in [
+        (
+            "after the replaces",
+            by_t7(REVISED),
+            Some(&old_d),
+            note_with_d.clone(),
+            replaced,
+        ),
+        (
+            "between a replace's line and its file",
+            old_b.clone(),
+            Some(&old_d),
+            note_with_d.clone(),
+            "replaced proj/b",
+        ),
+        (
+            "between a retire's line and its file",
+            by_t7(REVISED),
+            Some(&old_d),
+            done_note.clone(),
+            replaced,
+        ),
+        (
+            "after the last file",
+            by_t7(REVISED),
+            None,
+            done_note.clone(),
+            gone,
+        ),
+        (
+            "with the new text under the old line",
+            REVISED.to_owned(),
+            Some(&old_d),
+            old_line(&note_with_d),
+            replaced,
+        ),
+    ] {
+        let (stopped, served) = revise_home(&[]);
+        stopped.write("memory/proj/b.md", &b);
+        stopped.write(note, &listing);
+        if d.is_none() {
+            fs::remove_file(stopped.records().join("memory/proj/d.md")).expect("d gone");
+        }
+        let answer = served.revise(&changes, &texts).expect(stop);
+        assert!(
+            answer.lines.iter().any(|said| said == line),
+            "{stop}: {answer:?}"
+        );
+        assert_eq!(tree(&stopped), whole, "{stop}");
+    }
+}
+
+#[test]
+fn revise_takes_a_label_it_already_wrote_as_already_replaced_without_an_answer() {
+    let (home, served) = revise_home(&[]);
+    let text = labelled(&small("a", "the a fact"));
+    let changes = home.row("replace", "a", "Daniel's words");
+    let first = served.revise(&changes, &[("a", &text)]).expect("a label");
+    assert_eq!(first.lines[0], "replaced proj/a");
+    let labelled = tree(&home);
+    let again = served.revise(&changes, &[("a", &text)]).expect("again");
+    assert_eq!(again.lines[0], "replaced proj/a: already replaced");
+    assert_eq!(tree(&home), labelled);
+}
+
+#[test]
+fn revise_dry_run_prints_the_same_lines_and_changes_no_file() {
+    let (home, served) = revise_home(&[]);
+    let before = tree(&home);
+    let answer = served
+        .revise_as("T7", &home.four_rows(), &[("b", REVISED)], true)
+        .expect("a dry run");
+    let mut lines = vec!["dry run: nothing written"];
+    lines.extend(FOUR_LINES);
+    assert_eq!(answer.lines, lines);
+    assert_eq!(tree(&home), before);
+}
+
+#[test]
+fn revise_changes_daniels_memory_only_once_the_task_holds_their_answer() {
+    let run = |events: &[Value], dry_run: bool| {
+        let (home, served) = revise_home(events);
+        home.write("memory/proj/a.md", LABELLED);
+        let reworded = LABELLED.replace("What a says.", "What a says now.");
+        let changes = home.row("replace", "a", "reworded");
+        let before = tree(&home);
+        let answer = served.revise_as("T7", &changes, &[("a", &reworded)], dry_run);
+        (answer, tree(&home) != before, home)
+    };
+    let (dry, changed, _home) = run(&[], true);
+    let lines = dry.expect("a dry run").lines;
+    assert!(
+        lines.contains(&"waits for Daniel's answer: proj/a".to_owned()),
+        "{lines:?}"
+    );
+    assert!(!changed);
+    let (refused, changed, _home) = run(&[], false);
+    let refused = said(refused);
+    assert!(
+        refused.contains("line 1: proj/a is Daniel's (word or asked): T7 holds no answer"),
+        "{refused}"
+    );
+    assert!(!changed);
+    let (applied, changed, home) = run(&answered("T7"), false);
+    assert_eq!(applied.expect("answered").lines[0], "replaced proj/a");
+    assert!(changed);
+    let text = home.text("memory/proj/a.md").expect("a");
+    assert!(text.contains("What a says now."), "{text}");
+}
+
+#[test]
+fn revise_refuses_a_file_whole_with_a_line_for_each_wrong_row() {
+    let (home, served) = revise_home(&[]);
+    let before = tree(&home);
+    let changes = format!(
+        "{}keep\tother\ta\t{}\nretire\tproj\td\tffffffff\tended\ndrop\tproj\tc\t-\n",
+        home.row("replace", "b", "it was wrong"),
+        home.mark("a")
+    );
+    let refused = served
+        .revise(&changes, &[("b", REVISED)])
+        .expect_err("refused");
+    assert_eq!(refused.class(), Class::Refused);
+    let refused = refused.to_string();
+    let lines: Vec<&str> = refused.lines().collect();
+    assert_eq!(lines.len(), 3, "{refused}");
+    assert!(
+        lines[0].contains("line 2: \"other\" is not one of proj's memory directories"),
+        "{refused}"
+    );
+    assert!(
+        lines[1].contains("line 3: proj/d changed since it was read"),
+        "{refused}"
+    );
+    assert!(
+        lines[2].contains("line 4: \"drop\" is no verb of a changes file"),
+        "{refused}"
+    );
+    assert_eq!(tree(&home), before);
+}
+
+#[test]
+fn revise_scans_each_replacement_and_names_the_row_the_scan_refuses() {
+    let (home, served) = revise_home(&[]);
+    let before = tree(&home);
+    let secret = small("d", "REFUSE");
+    let changes = [
+        home.row("replace", "b", "it was wrong"),
+        home.row("replace", "d", "reworded"),
+    ]
+    .concat();
+    let refused = said(served.revise(&changes, &[("b", REVISED), ("d", &secret)]));
+    assert!(
+        refused.contains("line 2: the content scan refuses proj/d: "),
+        "{refused}"
+    );
+    assert!(refused.contains("refused at secrets:x."), "{refused}");
+    assert!(!refused.contains("proj/b"), "{refused}");
+    assert_eq!(tree(&home), before);
+    let scanned = home.scanned();
+    assert!(scanned.contains("team-memory"), "{scanned:?}");
+}
+
+#[test]
+fn revise_takes_only_an_open_task_of_the_path_memory_review() {
+    let (home, served) = revise_home(&[
+        task_opened(1, "T8", "proj", "build"),
+        task_opened(1, "T9", "proj", "memory-review"),
+        at(0, "T9", "closed", json!({})),
+    ]);
+    let before = tree(&home);
+    for task in ["T8", "T9", "T10"] {
+        let refused = said(served.revise_as(task, &home.row("keep", "a", ""), &[], false));
+        assert!(
+            refused.contains(&format!("{task} is no open task of the path memory-review")),
+            "{refused}"
+        );
+    }
+    assert_eq!(tree(&home), before);
+}
+
+#[test]
+fn revise_is_refused_where_the_lease_is_held_elsewhere_as_regroup_is() {
+    let (home, served) = revise_home(&[]);
+    drop(served);
+    let at = format!("{:.0}", team_clock::Timestamp::now());
+    let lease = json!({"commit": "c0ffee", "holder": "m2", "epoch": 1, "state": "held",
+        "taken_at": at, "renewed_at": at, "ttl_minutes": 60, "stolen_from": null});
+    let state = home.root.join(".local/state/agent-team");
+    let probe = json!({"checked_at": at, "reachable": true, "tip": "c0ffee", "lease": lease});
+    fs::write(state.join("lease.json"), lease.to_string()).expect("the lease");
+    fs::write(state.join("probe.json"), probe.to_string()).expect("the probe");
+    let served = home.serve();
+    let before = tree(&home);
+    let revise = served
+        .revise(&home.row("keep", "a", ""), &[])
+        .expect_err("held elsewhere");
+    let regroup = served
+        .regroup("a\tindex\n", false)
+        .expect_err("held elsewhere");
+    assert_eq!(revise.class(), regroup.class());
+    assert_eq!(revise.to_string(), regroup.to_string());
+    assert!(revise.to_string().contains("m2"), "{revise}");
+    assert_eq!(tree(&home), before);
+}
+
+#[test]
+fn revise_replaces_a_file_that_cannot_be_read_and_says_so_once() {
+    let (home, served) = revise_home(&[]);
+    let file = home.records().join("memory/proj/b.md");
+    fs::set_permissions(&file, fs::Permissions::from_mode(0o000)).expect("closed");
+    let keep = said(served.revise("keep\tproj\tb\t-\n", &[]));
+    assert!(keep.contains("line 1: "), "{keep}");
+    let changes = "replace\tproj\tb\t-\tit was no text\n";
+    let first = served.revise(changes, &[("b", REVISED)]).expect("replaced");
+    let unguarded = "unguarded: proj/b was no readable memory".to_owned();
+    assert!(first.lines.contains(&unguarded), "{first:?}");
+    assert_eq!(home.text("memory/proj/b.md"), Some(by_t7(REVISED)));
+    let again = served.revise(changes, &[("b", REVISED)]).expect("again");
+    assert!(!again.lines.contains(&unguarded), "{again:?}");
+}
+
+#[test]
+fn revise_keeps_an_asked_line_until_another_task_asks() {
+    let (home, served) = revise_home(&[task_opened(0, "T8", "proj", "memory-review")]);
+    let asked = |name: &str, task: &str| {
+        let text = home.text(&format!("memory/proj/{name}.md")).expect("it");
+        assert_eq!(text.matches("  asked: ").count(), 1, "{text}");
+        assert!(text.contains(&format!("\n  asked: {task}\n")), "{text}");
+    };
+    served
+        .revise(&home.row("ask", "a", "is it so?"), &[])
+        .expect("asked");
+    asked("a", "T7");
+    served
+        .revise(&home.row("keep", "a", ""), &[])
+        .expect("kept");
+    asked("a", "T7");
+    served
+        .revise_as("T8", &home.row("ask", "a", "is it so?"), &[], false)
+        .expect("asked again");
+    asked("a", "T8");
+    let word = labelled(&small("a", "the a fact"));
+    served
+        .revise(&home.row("replace", "a", "a label"), &[("a", &word)])
+        .expect("a label");
+    asked("a", "T8");
+    let text = home.text("memory/proj/a.md").expect("a");
+    assert!(
+        text.contains(" T7\n") && text.contains("  word: "),
+        "{text}"
+    );
 }

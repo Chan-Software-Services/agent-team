@@ -279,6 +279,7 @@ pub enum Verb {
     MemoryApprove,
     MemoryDrop,
     MemoryRegroup,
+    MemoryRevise,
     MemoryTicket,
     ConsultRecord,
     ConsultList,
@@ -344,6 +345,7 @@ impl Verb {
         Verb::MemoryApprove,
         Verb::MemoryDrop,
         Verb::MemoryRegroup,
+        Verb::MemoryRevise,
         Verb::MemoryTicket,
         Verb::ConsultRecord,
         Verb::ConsultList,
@@ -410,6 +412,7 @@ impl Verb {
             Verb::MemoryApprove => "memory_approve",
             Verb::MemoryDrop => "memory_drop",
             Verb::MemoryRegroup => "memory_regroup",
+            Verb::MemoryRevise => "memory_revise",
             Verb::MemoryTicket => "memory_ticket",
             Verb::ConsultRecord => "consult_record",
             Verb::ConsultList => "consult_list",
@@ -456,6 +459,7 @@ impl Verb {
             | Verb::MemoryApprove
             | Verb::MemoryDrop
             | Verb::MemoryRegroup
+            | Verb::MemoryRevise
             | Verb::MemoryTicket => Some("keeps no memory"),
             Verb::ZoneSet => Some("keeps no zone"),
             Verb::DayList
@@ -545,6 +549,7 @@ const COMMAND_LINE: &[Verb] = &[
     Verb::MemoryApprove,
     Verb::MemoryDrop,
     Verb::MemoryRegroup,
+    Verb::MemoryRevise,
     Verb::MemoryTicket,
     Verb::ConsultRecord,
     Verb::ConsultList,

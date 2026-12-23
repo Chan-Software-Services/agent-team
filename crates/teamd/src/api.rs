@@ -623,6 +623,10 @@ async fn answer(
             let request = read(request.into_body()).await?;
             json(&detached(shared, |shared| memory::regroup(shared, request)).await?)
         }
+        Target::MemoryRevise => {
+            let request = read(request.into_body()).await?;
+            json(&detached(shared, |shared| memory::revise(shared, request)).await?)
+        }
         Target::MemoryTicket => {
             let request = read(request.into_body()).await?;
             json(&detached(shared, |shared| memory::ticket(shared, request)).await?)

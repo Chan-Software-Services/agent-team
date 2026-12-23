@@ -1647,6 +1647,23 @@ pub struct MemoryRegroupAnswer {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct MemoryReviseRequest {
+    pub task: String,
+    pub changes: String,
+    #[serde(default)]
+    pub replacements: BTreeMap<String, String>,
+    #[serde(default)]
+    pub dry_run: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct MemoryReviseAnswer {
+    pub lines: Vec<String>,
+    #[serde(default)]
+    pub warnings: Vec<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct MemoryTicketRequest {
     pub id: String,
     pub summary: String,

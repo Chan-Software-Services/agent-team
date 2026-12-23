@@ -1,4 +1,5 @@
 mod due;
+mod revise;
 
 use std::collections::HashSet;
 use std::path::Path;
@@ -10,8 +11,8 @@ use team_api::staging::{Unread, read_once};
 use team_api::wire::{
     MemoryApproveAnswer, MemoryApproveRequest, MemoryCollectAnswer, MemoryCollectRequest,
     MemoryDropAnswer, MemoryDropRequest, MemoryDueAnswer, MemoryDueQuery, MemoryFile, MemoryItem,
-    MemoryListAnswer, MemoryRegroupAnswer, MemoryRegroupRequest, MemoryTicketAnswer,
-    MemoryTicketRequest,
+    MemoryListAnswer, MemoryRegroupAnswer, MemoryRegroupRequest, MemoryReviseAnswer,
+    MemoryReviseRequest, MemoryTicketAnswer, MemoryTicketRequest,
 };
 use team_clock::{Clock, SystemClock};
 use team_core::bodies;
@@ -27,6 +28,7 @@ use team_model::event::{
 };
 use team_model::ids::{BodyHash, ProposalId, TEAM_TASK, TaskId, Ts};
 use team_model::lease::MEMORIES;
+use team_model::memory::revise::Changes;
 use team_model::proposal::{Proposal, ProposalInput, ProposalState};
 use team_platform::Platform;
 use tokio::sync::oneshot;
@@ -68,6 +70,7 @@ pub enum Change {
         map: String,
         dry_run: bool,
     },
+    Revise(revise::Revision),
     Ticket {
         id: ProposalId,
         summary: String,
@@ -94,6 +97,7 @@ pub enum Changed {
     Approved(MemoryApproveAnswer),
     Dropped(MemoryDropAnswer),
     Regrouped(MemoryRegroupAnswer),
+    Revised(MemoryReviseAnswer),
     Ticketed(MemoryTicketAnswer),
     Finished(Vec<String>),
 }
@@ -102,14 +106,18 @@ fn refused(why: String) -> Error {
     Error::from(ItemReason::MemoryRefused(why))
 }
 
+fn one_task(named: &str) -> Result<TaskId, Error> {
+    match TaskId::new(named) {
+        Ok(task) if !task.is_team() => Ok(task),
+        _ => Err(refused(format!("the task is T<n>, not {named:?}"))),
+    }
+}
+
 pub async fn collect(
     shared: Arc<Shared>,
     request: MemoryCollectRequest,
 ) -> Result<MemoryCollectAnswer, Error> {
-    let task = match TaskId::new(&request.task) {
-        Ok(task) if !task.is_team() => task,
-        _ => return Err(refused(format!("the task is T<n>, not {:?}", request.task))),
-    };
+    let task = one_task(&request.task)?;
     let changed = run(
         &shared,
         Change::Collect {
@@ -215,6 +223,31 @@ pub async fn regroup(
     Ok(answer)
 }
 
+pub async fn revise(
+    shared: Arc<Shared>,
+    request: MemoryReviseRequest,
+) -> Result<MemoryReviseAnswer, Error> {
+    let task = one_task(&request.task)?;
+    lease_refusal(&shared, MEMORIES).await?;
+    let changes = Changes::parse(&request.changes);
+    let findings = revise::findings(&shared, &task, &changes, &request.replacements).await?;
+    let changed = run(
+        &shared,
+        Change::Revise(revise::Revision {
+            task,
+            changes,
+            replacements: request.replacements,
+            findings,
+            dry_run: request.dry_run,
+        }),
+    )
+    .await?;
+    let Changed::Revised(answer) = changed else {
+        return Err(unexpected(&changed));
+    };
+    Ok(answer)
+}
+
 pub async fn ticket(
     shared: Arc<Shared>,
     request: MemoryTicketRequest,
@@ -313,6 +346,9 @@ pub fn changed(
             map,
             dry_run,
         } => regrouped(platform, &home, &project, &map, dry_run),
+        Change::Revise(revision) => revision
+            .applied(platform, &home, writer.replay(), SystemClock.now())
+            .map(Changed::Revised),
         Change::Ticket { id, summary } => {
             let proposal = memory_proposal(writer.replay(), &id)?;
             if proposal.kind != ProposalKind::Rule || proposal.state != ProposalState::Proposed {
