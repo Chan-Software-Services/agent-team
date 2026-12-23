@@ -13,8 +13,9 @@
 #             - write access to a Docker socket at /var/run/docker.sock that another account owns;
 #             - read or search access to another person's home.
 #             Groups are read both of the running process (a session keeps the groups it started
-#             with) and of the account by name (a process in a user namespace may see its groups
-#             without their names), and a group either reading names counts.
+#             with) and of the account by each name the list gives its user id (a process in a user
+#             namespace may see its groups without their names), and a group any reading names
+#             counts.
 #   admin     Exits 0 when this account may administer the machine: in wheel or sudo on Linux, in
 #             admin on macOS; else 1. It prints nothing.
 #   severity  Prints the verdict a breach gets.
@@ -63,23 +64,29 @@ a_persons() {
 }
 
 # Sets accounts (the machine's list, empty when it cannot be read), me (this process's user id), my
-# name and home as the list has them (empty when it lacks me), and groups: this account's, both
-# readings on one line with a space on each side. unread names each reading that failed or was
-# empty.
+# home as the list has it (empty when it lacks me), and groups: this account's, every reading on one
+# line with a space on each side. unread names a list that lacks me and groups a reading gave none
+# of. id's status says nothing here: GNU id fails on a group id without a name, the rest printed.
 read_account() {
-  local uid name home here named=''
+  local uid name home reading named=' ' names=() unnamed=''
   unread=()
   me=$(id -u)
   accounts=$(account_list) || accounts=''
-  my_name='' my_home=''
+  my_home=''
   while read -r uid name home; do
-    [[ $uid != "$me" || -n $my_name ]] || my_name=$name my_home=$home
+    [[ $uid == "$me" ]] || continue
+    ((${#names[@]})) || my_home=$home
+    names+=("$name")
   done <<<"$accounts"
-  [[ -n $my_name ]] || unread+=("cannot read the machine's account list")
-  here=$(id -nG) || here=''
-  [[ -z $my_name ]] || named=$(id -nG "$my_name") || named=''
-  [[ -n $here && (-z $my_name || -n $named) ]] || unread+=("cannot read this account's groups")
-  groups=" ${here//$'\n'/ } ${named//$'\n'/ } "
+  ((${#names[@]})) || unread+=("cannot read the machine's account list")
+  for name in '' "${names[@]}"; do
+    # No name asks of the running process.
+    reading=$(id -nG ${name:+"$name"}) || true
+    [[ -n $reading ]] || unnamed=yes
+    named+="${reading//$'\n'/ } "
+  done
+  [[ -z $unnamed ]] || unread+=("cannot read this account's groups")
+  groups=$named
 }
 
 # The groups through which an account may administer this machine.
@@ -112,7 +119,7 @@ open_homes() {
 }
 
 check() {
-  local accounts me my_name my_home groups unread group line open=()
+  local accounts me my_home groups unread group line open=()
   read_account
   open=("${unread[@]}")
   for group in $(admin_groups); do
@@ -139,7 +146,7 @@ check() {
 severity=WARN
 
 admin() {
-  local accounts me my_name my_home groups unread group
+  local accounts me my_home groups unread group
   read_account
   for group in $(admin_groups); do
     [[ $groups != *" $group "* ]] || return 0

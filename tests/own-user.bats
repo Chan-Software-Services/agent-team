@@ -8,8 +8,9 @@
 load helpers/common
 
 # The account under test is "team", user id 1000, with the sandbox's HOME. Its groups in the
-# running process are GROUPS_HERE and by name GROUPS_NAMED; a call of id the tests do not plan
-# goes to the machine's own.
+# running process are GROUPS_HERE and by name GROUPS_NAMED, and by a second name of the same user
+# id, "alias", only its own; id exits ID_STATUS after naming groups. A call of id the tests do not
+# plan goes to the machine's own.
 setup() {
   sandbox
   stub_command id getent
@@ -18,8 +19,9 @@ setup() {
   stub_script id <<'EOF'
 case "$*" in
   -u) echo "$ME_UID" ;;
-  -nG) echo "$GROUPS_HERE" ;;
-  '-nG team') echo "$GROUPS_NAMED" ;;
+  -nG) echo "$GROUPS_HERE"; exit "${ID_STATUS:-0}" ;;
+  '-nG team') echo "$GROUPS_NAMED"; exit "${ID_STATUS:-0}" ;;
+  '-nG alias') echo "team users" ;;
   *) exec /usr/bin/id "$@" ;;
 esac
 EOF
@@ -83,6 +85,31 @@ home_of() {
       assert_equal "$output" "own user: this account is in group $group"
     done
   done
+}
+
+# GNU id names what it can, prints the number of a group id that has no name and exits 1.
+@test "the groups id names count when it fails on a group id that has no name" {
+  export ID_STATUS=1
+  groups_are "team users 4242"
+
+  run_bin -0 lib/own-user check
+  assert_equal "$output" "own user: closed"
+
+  groups_are "team docker wheel 4242"
+  run_bin -1 lib/own-user check
+  assert_equal "$output" "own user: this account is an administrator (group wheel)
+own user: this account is in group docker"
+  run_bin -0 lib/own-user admin
+}
+
+@test "a group is a breach under any name the list gives this account's user id" {
+  stub_reply getent "alias:x:1000:1000::$HOME:/bin/bash
+team:x:1000:1000::$HOME:/bin/bash"
+  groups_are "team users" "team docker users"
+
+  run_bin -1 lib/own-user check
+
+  assert_equal "$output" "own user: this account is in group docker"
 }
 
 @test "an administrator is a breach: wheel or sudo on Linux" {
@@ -244,12 +271,7 @@ own user: this account can read the home of last ($HOMES/last)"
   # A read of the pipe would wait for a writer; jq has no reply, so a call of it fails.
   mkfifo "$HOMES/other/pipe"
   stub_command jq ls find
-  stub_script ls <<'EOF'
-case "$*" in
-  *"$HOMES"*) echo "ls of a home" >>"$HOMES/../opened" ;;
-esac
-exec /usr/bin/ls "$@"
-EOF
+  stub_script ls <<<'exec /usr/bin/ls "$@"'
 
   TEAM_HOME=$BATS_TEST_TMPDIR/no-team-home run_bin -1 lib/own-user check
 
@@ -264,7 +286,7 @@ mac_accounts() {
   local entry name uid home
   as_macos
   stub_command dscl
-  printf '%-20s %s\n' nobody -2 root 0 team 1000 >"$STUB_FIXTURES/dscl.ids"
+  printf '%-20s %s\n' nobody -2 root 0 team "$(id -u)" >"$STUB_FIXTURES/dscl.ids"
   printf '%-20s %s\n' nobody /var/empty root /var/root team "$HOME" >"$STUB_FIXTURES/dscl.homes"
   for entry; do
     IFS=: read -r name uid home <<<"$entry"
@@ -280,16 +302,39 @@ esac
 EOF
 }
 
-@test "on macOS a clean account is closed, and the groups of the list are a breach there too" {
+@test "on macOS a clean account is closed, and each group of the list is a breach there too" {
+  local group reading
   mac_accounts "other:501:$(home_of other)"
   groups_are "team staff everyone _developer"
 
   run_bin -0 lib/own-user check
   assert_equal "$output" "own user: closed"
 
-  groups_are "team staff everyone _developer" "team docker"
+  for group in docker root disk lxd incus-admin libvirt; do
+    for reading in GROUPS_HERE GROUPS_NAMED; do
+      groups_are "team staff everyone _developer"
+      printf -v "$reading" '%s' "team staff $group"
+
+      run_bin -1 lib/own-user check
+
+      assert_equal "$output" "own user: this account is in group $group"
+    done
+  done
+}
+
+@test "on macOS a Docker socket another account owns is a breach, one this account owns is none" {
+  socket "$TEAM_SYSTEM_ROOT/var/run/docker.sock" 660
+  ME_UID=$(/usr/bin/id -u)
+  mac_accounts
+
+  run_bin -0 lib/own-user check
+  assert_equal "$output" "own user: closed"
+
+  ME_UID=$((ME_UID + 1))
+  mac_accounts
   run_bin -1 lib/own-user check
-  assert_equal "$output" "own user: this account is in group docker"
+  assert_equal "$output" "own user: this account can write the Docker socket \
+/var/run/docker.sock, which another account owns"
 }
 
 @test "on macOS an administrator is one in admin, not in wheel or sudo" {
