@@ -1112,6 +1112,12 @@ daniel_said() {
     '{id: $id, channel_id: $c, content: $text, author: {id: $a, username: "daniel"}}' >"$DISCORD_STUB_DIR/message-$channel-$1.json"
 }
 
+# What a session may hold in place of the id of Daniel's message: each is refused as the message of
+# a merge word, a plan approval and a script's yes.
+# shellcheck disable=SC2034 # read by the tests
+NOT_MESSAGES=(typed terminal 3f0c2a51-7b1e-4d0a-9c58-2f6f0e1d7a90 coordinator
+  uds:/run/user/1000/cc-socks/1.sock task-notification hook H508)
+
 # message_reads: the stub Discord's (discord_stub) reads of a message by id, through the door for
 # team word read, one "<channel> <message>" per line, in order.
 message_reads() {
@@ -1197,6 +1203,53 @@ IFS= read -r real <"$STUB_FIXTURES/$name.real"
 exec "$real" "$@"
 EOF
   ln -f "$BATS_RUN_TMPDIR/shared/fails-on-call" "$BATS_TEST_TMPDIR/stubs/$1"
+}
+
+# count_ledger_reads: put on PATH, as fails_on_call does, a jq that logs to $STUB_CALLS/ledger-reads
+# the command of the script that started each run given the team home's ledger.jsonl as an argument,
+# then runs the machine's own jq. A ledger handed to jq on stdin is not seen. ledger_reads prints
+# how many of the runs logged since the named scripts made: ledger_reads <script>...
+count_ledger_reads() {
+  command -v jq >"$STUB_FIXTURES/jq.real"
+  export TEAM_PATH_FIRST=$BATS_TEST_TMPDIR/stubs
+  : >"$STUB_CALLS/ledger-reads"
+  shared_make counts-ledger-reads <<'EOF'
+#!/usr/bin/env bash
+for arg in "${@-}"; do
+  if [[ $arg == "${TEAM_HOME:-}/ledger.jsonl" ]]; then
+    ps -ww -o args= -p "$PPID" >>"$STUB_CALLS/ledger-reads"
+    break
+  fi
+done
+IFS= read -r real <"$STUB_FIXTURES/jq.real"
+exec "$real" "$@"
+EOF
+  ln -f "$BATS_RUN_TMPDIR/shared/counts-ledger-reads" "$BATS_TEST_TMPDIR/stubs/jq"
+}
+
+ledger_reads() {
+  local IFS='|'
+  grep -cE -- "/($*)( |\$)" "$STUB_CALLS/ledger-reads" || true
+}
+
+# count_lifecycle_folds: make FOLDS_BIN, a copy of bin/ (copy_bin) whose lifecycle def in
+# bin/lib/ledger.jq says FOLD on stderr at each fold, so a script run from it shows a repeat
+# inside one jq run, which a count of reads cannot see. lifecycle_folds prints how many folds the
+# last run's $stderr names. A script's folds in a child whose stderr it keeps are not there.
+count_lifecycle_folds() {
+  FOLDS_BIN=$BATS_TEST_TMPDIR/folds/bin
+  mkdir -p "${FOLDS_BIN%/bin}"
+  copy_bin "$FOLDS_BIN"
+  # copy_bin links its files, so this one is written anew and never edited in place.
+  sed 's/^def lifecycle: /def lifecycle: debug("FOLD") | /' "$REPO_ROOT/bin/lib/ledger.jq" \
+    >"$FOLDS_BIN/lib/ledger.jq.new"
+  mv -f "$FOLDS_BIN/lib/ledger.jq.new" "$FOLDS_BIN/lib/ledger.jq"
+  grep -q '^def lifecycle: debug("FOLD") | ' "$FOLDS_BIN/lib/ledger.jq" ||
+    { echo "count_lifecycle_folds: bin/lib/ledger.jq has no lifecycle def to mark" >&2; return 1; }
+}
+
+lifecycle_folds() {
+  grep -c '"FOLD"' <<<"$stderr" || true
 }
 
 # A git on PATH whose every fetch leaves a process behind, holding every descriptor the fetch was

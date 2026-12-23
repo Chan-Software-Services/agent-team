@@ -4,21 +4,23 @@
 # hand-offs.
 #
 # Usage: team-sweep [--json | --wait]
-# Reads only ledger.jsonl, the steps table of this checkout's docs/rust-core.md, claude agents
-# --json, team-capacity plan --json (from the stored readings), team-capacity admit --dry-run for
-# the waiting tasks that plan says fit (below, at level-resume), team-timers health --json (the
-# health view, from the heartbeat's health record, the lease record and the fence file, asked for at
-# most 10 s, and only on a machine with a team name), the registry and bin/lib/review-app while an
-# open task awaits merge with its plan approved (which projects are the team's own and whether the
-# reviewer App is on, for merge-due, below), team queue list --json --plan <its plan> while the
-# ledger holds a proposal (teamd's queue, the registry and team-capacity costs --json), team-current
-# check --json and team-current due --json --list coordinator while tasks/current.md exists,
+# Reads only ledger.jsonl (parsed once a look, which also gives the stow plan its tasks), the steps
+# table of this checkout's docs/rust-core.md, claude agents --json, the registry, bin/lib/review-app
+# and, while the reviewer App is on, bin/lib/review-app-repos (which projects are the team's own and
+# whether the App is on, for merge-due, below; a registry it cannot read is named on stderr only
+# while an open task awaits merge with its plan approved), team-capacity plan --json (from the
+# stored readings, with the open tasks the look read), team-capacity admit --dry-run for the waiting
+# tasks that plan says fit (below, at level-resume), team-timers health --json (the health view,
+# from the heartbeat's health record, the lease record and the fence file, asked for at most 10 s,
+# and only on a machine with a team name), team queue list --json --plan <its plan> while the ledger
+# holds a proposal (teamd's queue, the registry and team-capacity costs --json), team-current check
+# --json and team-current due --json --list coordinator while tasks/current.md exists,
 # team-assistant list --open --to coordinator --json while assistant/handoffs.jsonl exists, and,
 # through teamd session activity, the live sessions' transcripts: their modification times, and from
 # a session's quiet past the default limit only its times, tool names, tool call ids, commands and
-# background task marks (never GitHub, never a tool's output or a message's text), so it runs in
-# about a second while no task waits for room. It reserves nothing, and takes a new reading of the
-# machine's load only through a dry-run admission, once the newest is over 10 minutes old.
+# background task marks (never GitHub, never a tool's output or a message's text). It reserves
+# nothing, and takes a new reading of the machine's load only through a dry-run admission, once the
+# newest is over 10 minutes old.
 # A task is open when it has events and no closed; it is parked when its phase is held, blocked
 # or awaiting-merge, when it has an ask nothing settled (no answered or merge-preapproved with its
 # id and, unless it carries a script, no merge-approved whose url its text names; one that names
@@ -477,14 +479,16 @@ session_activity() {
 }
 
 # The stow plan as one compact line: team-capacity plan --json's object, from the stored readings
-# only (it takes none, so it writes nothing) and the session list in <file>, the look's own, or
-# {error} with the last line team-capacity said on stderr (~ for the home directory) when it
-# fails: level_plan <file>
+# only (it takes none, so it writes nothing), the session list in <file>, the look's own, and the
+# open tasks in <tasks>, plan_tasks' answer from the look's read of the ledger, or {error} with the
+# last line team-capacity said on stderr (~ for the home directory) when it fails:
+# level_plan <file> <tasks>
 level_plan() {
   local out err line
   run_file out plan.out
   run_file err plan.err
-  if TEAM_HOME=$TEAM_HOME "$(dirname "$TEAM_LIB")/team-capacity" plan --json --sessions "$1" >"$out" 2>"$err" </dev/null; then
+  if TEAM_HOME=$TEAM_HOME "$(dirname "$TEAM_LIB")/team-capacity" plan --json --sessions "$1" --tasks "$2" \
+    >"$out" 2>"$err" </dev/null; then
     jq -c . "$out"
   else
     line=$(grep . "$err" | tail -n 1) || line="team-capacity plan failed with no reason given"
@@ -595,8 +599,9 @@ handoffs_view() {
 }
 
 # The registered projects that are the team's own and the reviewer App's id, own_projects' JSON in
-# bin/lib/team.sh; null with a registry it cannot read, saying why on stderr. The look reads it only
-# once the ledger says an open task awaits merge with its plan approved (default_may_hold).
+# bin/lib/team.sh; null with a registry it cannot read, saying why on stderr. It runs as a view on
+# each look, since whether the registry is needed (default_may_hold) is known only from the ledger,
+# which is read after it; the look prints what it said only when it was needed.
 own_registry() {
   local found err
   run_file err own.err
@@ -613,9 +618,9 @@ own_registry() {
 # stow plan and the live sessions' transcripts; fails with the reason on stderr when the session
 # list cannot be read, and with the sweep's exit code when its jq fails.
 look() {
-  local sessions plan activity plan_file health plan_pid health_pid activity_pid queue current
-  local due handoffs admit_pid queue_pid='' current_pid='' due_pid='' handoffs_pid='' found queued landing rc=0
-  local own='{"projects": [], "app": null}' own_read=false steps
+  local sessions plan activity plan_file health plan_pid health_pid activity_pid own_pid queue current
+  local due handoffs admit_pid queue_pid='' current_pid='' due_pid='' handoffs_pid='' found queued landing
+  local steps read='' tasks rc=0
   sessions=$(LIVE_SESSIONS='' && live_sessions && printf '%s' "$LIVE_SESSIONS") || return 1
   run_file plan_file plan
   printf '%s\n' "$sessions" >"$plan_file.sessions"
@@ -623,8 +628,8 @@ look() {
   echo null >"$plan_file.current"
   echo null >"$plan_file.due"
   echo null >"$plan_file.handoffs"
-  TMPDIR=$run_tmp level_plan "$plan_file.sessions" >"$plan_file" &
-  plan_pid=$!
+  TMPDIR=$run_tmp own_registry >"$plan_file.own" 2>"$plan_file.own-why" &
+  own_pid=$!
   TMPDIR=$run_tmp health_view >"$plan_file.health" &
   health_pid=$!
   if [[ -f $TEAM_HOME/tasks/current.md ]]; then
@@ -639,40 +644,11 @@ look() {
   fi
   TMPDIR=$run_tmp session_activity "$sessions" >"$plan_file.activity" &
   activity_pid=$!
-  wait "$plan_pid" || true
-  # The queue reads the plan just written, beside the health and activity reads.
-  if grep -qaE '"event" *: *"proposal-' "$ledger"; then
-    TMPDIR=$run_tmp script_view team-queue/2 team queue list --json --plan "$plan_file" >"$plan_file.queue" &
-    queue_pid=$!
-  fi
-  # The queue reads the plan as team-capacity made it: the dry runs change only the level findings,
-  # so their view writes a file of its own.
-  plan=$(cat "$plan_file")
-  [[ -n $plan ]] || plan='{"error": "team-capacity plan printed nothing"}'
-  TMPDIR=$run_tmp admitted_plan "$plan" >"$plan_file.admitted" &
-  admit_pid=$!
-  wait "$admit_pid" || true
-  plan=$(cat "$plan_file.admitted")
-  [[ -n $plan ]] || plan='{"error": "team-capacity admit --dry-run printed nothing"}'
-  wait "$health_pid" || true
-  health=$(cat "$plan_file.health")
-  [[ -n $health ]] || health='{"error": "team-timers health printed nothing"}'
   wait "$activity_pid" || true
   activity=$(cat "$plan_file.activity")
   [[ -n $activity ]] || activity='{"error": "teamd session activity printed nothing"}'
-  [[ -z $queue_pid ]] || wait "$queue_pid" || true
-  [[ -z $current_pid ]] || wait "$current_pid" || true
-  [[ -z $due_pid ]] || wait "$due_pid" || true
-  [[ -z $handoffs_pid ]] || wait "$handoffs_pid" || true
-  queue=$(cat "$plan_file.queue")
-  current=$(cat "$plan_file.current")
-  due=$(cat "$plan_file.due")
-  handoffs=$(cat "$plan_file.handoffs")
-  [[ -n $queue ]] || queue='{"error": "team queue list printed nothing"}'
-  [[ -n $current ]] || current='{"error": "team-current check printed nothing"}'
-  [[ -n $due ]] || due='{"error": "team-current due printed nothing"}'
-  [[ -n $handoffs ]] || handoffs='{"error": "team-assistant list printed nothing"}'
-  # The queued events, then the merge locks, then the ledger again: queue_wait_findings in
+  wait "$own_pid" || true
+  # The queued events, then the merge locks, then the ledger: queue_wait_findings in
   # bin/lib/ledger.jq says why in that order. The first read is a grep, which spares each look
   # one more compile of ledger.jq; it exits 1 when no line matches.
   queued=$(grep -aF '"queued"' "$ledger") || rc=$?
@@ -681,44 +657,81 @@ look() {
     landing=$(merge_locks_held)
     # The steps table of docs/rust-core.md, by one awk, for the architecture-due finding.
     steps=$(rust_core_steps)
-    # Each value that grows with the records reaches the program by file, never as an argument,
+    # Each value that grows with the records reaches a program by file, never as an argument,
     # since Linux refuses an argument of 128 KB or more.
-    printf '%s\n' "$sessions" >"$plan_file.sessions"
-    printf '%s\n' "$plan" >"$plan_file"
     printf '%s\n' "$activity" >"$plan_file.activity"
-    printf '%s\n' "$health" >"$plan_file.health"
     printf '%s\n' "$landing" >"$plan_file.landing"
+    printf '%s' "$steps" >"$plan_file.steps"
+    # The look's one read of the ledger: the sweep's part of the findings, with the
+    # architecture-due finding (architecture.jq), and the tasks the stow plan reads. A registry
+    # that is not needed is not taken.
+    read=$(ledger_jq --include architecture '$sessions_f[0] as $sessions | $activity_f[0] as $activity
+        | $own_f[0] as $own | $landing_f[0] as $landing
+        | ledger_events
+        | default_may_hold as $needed
+        | sweep_read($sessions; $activity; (if $needed then $own else {projects: [], app: null} end); $landing;
+            [queued_logged($queued)]; [architecture_status(architecture_steps($steps)) | architecture_due_finding]) as $read
+        | {needed: $needed, tasks: plan_tasks($sessions), read: $read}' -nRc \
+      --slurpfile sessions_f "$plan_file.sessions" --slurpfile activity_f "$plan_file.activity" \
+      --slurpfile own_f "$plan_file.own" --slurpfile landing_f "$plan_file.landing" --rawfile steps "$plan_file.steps" \
+      --rawfile queued <(printf '%s\n' "$queued") "$ledger") || rc=$?
+  fi
+  if ((rc == 0)); then
+    printf '%s\n' "$read" >"$plan_file.read"
+    [[ $read != '{"needed":true,'* ]] || cat "$plan_file.own-why" >&2
+    tasks=$(jq -c .tasks "$plan_file.read")
+    printf '%s\n' "$tasks" >"$plan_file.tasks"
+    TMPDIR=$run_tmp level_plan "$plan_file.sessions" "$plan_file.tasks" >"$plan_file" &
+    plan_pid=$!
+    wait "$plan_pid" || true
+    # The queue reads the plan just written, beside the health read.
+    if grep -qaE '"event" *: *"proposal-' "$ledger"; then
+      TMPDIR=$run_tmp script_view team-queue/2 team queue list --json --plan "$plan_file" >"$plan_file.queue" &
+      queue_pid=$!
+    fi
+    # The queue reads the plan as team-capacity made it: the dry runs change only the level
+    # findings, so their view writes a file of its own.
+    plan=$(cat "$plan_file")
+    [[ -n $plan ]] || plan='{"error": "team-capacity plan printed nothing"}'
+    TMPDIR=$run_tmp admitted_plan "$plan" >"$plan_file.admitted" &
+    admit_pid=$!
+    wait "$admit_pid" || true
+    plan=$(cat "$plan_file.admitted")
+    [[ -n $plan ]] || plan='{"error": "team-capacity admit --dry-run printed nothing"}'
+  fi
+  # A failed read of the ledger still waits for the views, whose files are then removed.
+  wait "$health_pid" || true
+  [[ -z $queue_pid ]] || wait "$queue_pid" || true
+  [[ -z $current_pid ]] || wait "$current_pid" || true
+  [[ -z $due_pid ]] || wait "$due_pid" || true
+  [[ -z $handoffs_pid ]] || wait "$handoffs_pid" || true
+  if ((rc == 0)); then
+    health=$(cat "$plan_file.health")
+    queue=$(cat "$plan_file.queue")
+    current=$(cat "$plan_file.current")
+    due=$(cat "$plan_file.due")
+    handoffs=$(cat "$plan_file.handoffs")
+    [[ -n $health ]] || health='{"error": "team-timers health printed nothing"}'
+    [[ -n $queue ]] || queue='{"error": "team queue list printed nothing"}'
+    [[ -n $current ]] || current='{"error": "team-current check printed nothing"}'
+    [[ -n $due ]] || due='{"error": "team-current due printed nothing"}'
+    [[ -n $handoffs ]] || handoffs='{"error": "team-assistant list printed nothing"}'
+    printf '%s\n' "$plan" >"$plan_file"
+    printf '%s\n' "$health" >"$plan_file.health"
     printf '%s\n' "$queue" >"$plan_file.queue"
     printf '%s\n' "$current" >"$plan_file.current"
     printf '%s\n' "$due" >"$plan_file.due"
     printf '%s\n' "$handoffs" >"$plan_file.handoffs"
-    printf '%s' "$steps" >"$plan_file.steps"
-    # One compile of ledger.jq, with architecture.jq, holds the sweep and the views' findings, the
-    # architecture-due finding among them. It reads the registry only when an open task awaits merge
-    # with its plan approved: until $own is read, the program says "own-needed" for such a ledger,
-    # and runs again with the registry's projects.
-    while :; do
-      printf '%s\n' "$own" >"$plan_file.own"
-      found=$(ledger_jq --include architecture '$sessions_f[0] as $sessions | $plan_f[0] as $plan | $activity_f[0] as $activity
-          | $own_f[0] as $own | $health_f[0] as $health | $landing_f[0] as $landing | $queue_f[0] as $queue
-          | $current_f[0] as $current | $due_f[0] as $due | $handoffs_f[0] as $handoffs
-          | ledger_events
-          | if $own_read == false and default_may_hold then "own-needed"
-            else sweep($sessions; $plan; $activity; $own; $health; $self; $landing; [queued_logged($queued)];
-                [architecture_status(architecture_steps($steps)) | architecture_due_finding])
-              + sweep_views($queue; $current; $due; $handoffs; $at | if . == "" then now else fromdate end) end' -nRc \
-        --slurpfile sessions_f "$plan_file.sessions" --slurpfile plan_f "$plan_file" --slurpfile activity_f "$plan_file.activity" \
-        --slurpfile own_f "$plan_file.own" --argjson own_read "$own_read" --slurpfile health_f "$plan_file.health" \
-        --arg self "${CLAUDE_CODE_SESSION_ID:-}" --slurpfile landing_f "$plan_file.landing" \
-        --slurpfile queue_f "$plan_file.queue" --slurpfile current_f "$plan_file.current" --slurpfile due_f "$plan_file.due" \
-        --slurpfile handoffs_f "$plan_file.handoffs" --arg at "$SWEEP_NOW" --rawfile steps "$plan_file.steps" \
-        --rawfile queued <(printf '%s\n' "$queued") "$ledger") || rc=$?
-      [[ $found == '"own-needed"' ]] || break
-      own=$(TMPDIR=$run_tmp own_registry)
-      own_read=true
-    done
+    found=$(ledger_jq '$sessions_f[0] as $sessions | $activity_f[0] as $activity
+        | .read
+        | sweep($sessions; $plan_f[0]; $activity; $health_f[0]; $self)
+          + sweep_views($queue_f[0]; $current_f[0]; $due_f[0]; $handoffs_f[0]; $at | if . == "" then now else fromdate end)' -c \
+      --slurpfile sessions_f "$plan_file.sessions" --slurpfile plan_f "$plan_file" --slurpfile activity_f "$plan_file.activity" \
+      --slurpfile health_f "$plan_file.health" --arg self "${CLAUDE_CODE_SESSION_ID:-}" --slurpfile queue_f "$plan_file.queue" \
+      --slurpfile current_f "$plan_file.current" --slurpfile due_f "$plan_file.due" \
+      --slurpfile handoffs_f "$plan_file.handoffs" --arg at "$SWEEP_NOW" "$plan_file.read") || rc=$?
   fi
-  rm -f "$plan_file" "$plan_file".{sessions,health,activity,queue,current,due,handoffs,landing,steps,own,admitted}
+  rm -f "$plan_file" "$plan_file".*
   # A failed sweep fails the look with its exit code, once its scripts are waited for and its
   # files gone: --wait calls it as a condition, where set -e stops nothing.
   ((rc == 0)) || return "$rc"

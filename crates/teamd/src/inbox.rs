@@ -12,7 +12,7 @@ use team_api::wire::{
     AdoptInboxAnswer, AdoptedNumber, InboxAnswer, InboxItem, InboxLine, InboxPost, InboxShownItem,
     Unblocks,
 };
-use team_core::fence::{self, Holds};
+use team_core::fence;
 use team_core::items::inbox::{self, Adoption, Candidate, Plan, Posted};
 use team_core::items::owes::Owe;
 use team_core::writer::{Batch, Writer};
@@ -183,9 +183,8 @@ pub fn planned(
         .why_not()
         .map(str::to_owned)
         .or_else(|| ready.as_ref().err().map(ToString::to_string));
-    let mut refused = (holds == Holds::Here)
-        .then(|| ready.and_then(|()| owes::close_met(platform, writer)).err())
-        .flatten()
+    let mut refused = owes::close_met(platform, writer, holds, ready)
+        .err()
         .map(|error| error.to_string());
     let replay = writer.replay();
     let owed: Vec<Owe> = replay.owes.owed().into_iter().cloned().collect();
@@ -533,18 +532,7 @@ fn answer(shared: &Shared, kept: &mut Kept, planned: Planned) -> InboxAnswer {
                 }
             })
             .collect(),
-        owes: owed
-            .iter()
-            .zip(&shown)
-            .map(|(owe, shown)| InboxLine {
-                task: owe.task.as_str().to_owned(),
-                line: inbox::owed_line(shown),
-                item: Some(owe.id.as_str().to_owned()),
-                by: Some(owe.list.name().to_owned()),
-                review: owe.review().map(str::to_owned),
-                listed: Some(owe.line()),
-            })
-            .collect(),
+        owes: owed.iter().map(owes::inbox_line).collect(),
         withdrawals: plan
             .withdrawals
             .iter()
