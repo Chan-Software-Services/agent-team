@@ -89,10 +89,10 @@ done: the team home shares history with origin's dev"
   assert_equal "$(cat "$HOME/.config/agent-team/home")" "$TEAM_HOME"
   assert_equal "$(stage_lines packages)" "running: brew install 1password-cli git jq tmux gh rsync python@3.12 bash go coreutils findutils gnu-sed grep flock
 running: brew install --cask docker-desktop"
-  assert_equal "$(stage_lines tools | sed -n '1,4p;11,21p')" "running: curl -fsSL https://claude.ai/install.sh | bash -s $(lock_pin claude)
+  assert_equal "$(stage_lines tools | sed -n '1,4p;10,20p')" "running: curl -fsSL https://claude.ai/install.sh | bash -s $(lock_pin claude)
 running: curl -fsSL https://raw.githubusercontent.com/nvm-sh/nvm/v0.40.3/install.sh | bash
 running: nvm install $node && nvm alias default $node
-running: npm install -g @colbymchenry/codegraph@$(lock_pin codegraph)
+running: npm install -g gh-axi@$(lock_pin gh-axi)
 running: f=\$(mktemp) && curl --retry 5 --retry-all-errors -fsSLo \"\$f\" https://github.com/kunchenguid/treehouse/releases/download/$tag/treehouse-$tag-darwin-arm64.tar.gz && echo \"$sha  \$f\" | shasum -a 256 -c && mkdir -p ~/.local/bin && tar -xzf \"\$f\" -C ~/.local/bin treehouse && rm -f \"\$f\"
 running: $(release_fix comment-check darwin-arm64 'shasum -a 256 -c')
 running: $FORK_BUILD

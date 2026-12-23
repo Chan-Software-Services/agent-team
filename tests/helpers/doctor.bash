@@ -15,7 +15,6 @@ LOCK=$REPO_ROOT/bin/lib/tools.lock
 declare -gA FORMAT=(
   [claude]='%s (Claude Code)'
   [node]='v%s'
-  [codegraph]='%s'
   [gh-axi]='%s'
   [chrome-devtools-axi]='%s'
   [chrome-devtools-mcp]='%s'
