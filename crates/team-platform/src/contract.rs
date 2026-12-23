@@ -922,6 +922,35 @@ pub fn team_home_follows_its_rules<S: Subject>() {
         named
     );
 
+    let file = root.path().join("a-file");
+    fs::write(&file, b"").expect("a file");
+    for no_directory in [root.path().join("no-records"), file] {
+        let variable = Environment {
+            team_home: Some(no_directory.clone().into_os_string()),
+            ..base.clone()
+        };
+        let refused =
+            team_home_of::<S>(root.path(), variable).expect_err("a variable naming no directory");
+        assert_eq!(refused.class, Class::Refused);
+        assert_eq!(
+            refused.to_string(),
+            format!(
+                "the team home {} is not a directory",
+                no_directory.display()
+            )
+        );
+    }
+    let link = root.path().join("linked-records");
+    std::os::unix::fs::symlink(&named, &link).expect("a link");
+    let linked = Environment {
+        team_home: Some(link.clone().into_os_string()),
+        ..base.clone()
+    };
+    assert_eq!(
+        team_home_of::<S>(root.path(), linked).expect("a link to a directory"),
+        link
+    );
+
     write_setting(&base, "home", "agent-team-records\nignored\n");
     assert_eq!(
         team_home_of::<S>(root.path(), base.clone()).expect("the setting"),

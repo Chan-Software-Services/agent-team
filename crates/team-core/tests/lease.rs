@@ -1621,8 +1621,10 @@ fn the_fence_reads_the_team_home_and_a_marks_time_through_the_port() {
     let platform = FakePlatform::with_environment(root, environment).expect("the fake platform");
     assert!(fence::lease_refusal(&platform, "posts nothing").is_some());
     let operations = platform.operations();
-    for path in [world.home.clone(), world.state("fenced")] {
-        let wanted = Operation::FileState { path };
+    let marked = Operation::FileState {
+        path: world.state("fenced"),
+    };
+    for wanted in [Operation::TeamHome, marked] {
         assert!(operations.contains(&wanted), "{wanted:?}");
     }
 }
