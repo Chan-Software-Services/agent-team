@@ -331,7 +331,6 @@ impl Scheduler {
                         *unread_since = Some(now);
                         return vec![not_looked_for(running.start, &error)];
                     };
-                    *since = (*since).min(now);
                     if now.as_second() - since.as_second() < UNREAD_LIMIT_SECONDS {
                         return Vec::new();
                     }
