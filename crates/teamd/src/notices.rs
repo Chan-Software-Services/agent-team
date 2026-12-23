@@ -60,8 +60,10 @@ pub async fn judge(
     }
     let wanted = wanted_of(row, &request.problems)?;
     posts::lease_refusal(&shared, DOES).await?;
+    let held = judging(&shared).await;
     run(
         &shared,
+        &held,
         row,
         &wanted,
         (&request.ends, &request.close),
@@ -114,12 +116,12 @@ fn wanted_of(row: &NoticeSource, problems: &[NoticeProblem]) -> Result<Vec<Wante
 
 async fn run(
     shared: &Arc<Shared>,
+    _judging: &MutexGuard<'static, ()>,
     row: &'static NoticeSource,
     wanted: &[Wanted],
     (ends, dropped): (&BTreeMap<String, String>, &[String]),
     remind: Option<u64>,
 ) -> Result<NoticeJudgeAnswer, Error> {
-    let _judging = judging(shared).await;
     let standing = shared.snapshot.borrow().notices.clone();
     let taken_at = if row.holding {
         taken_at(shared.platform.as_ref())
@@ -548,36 +550,42 @@ pub async fn own(shared: Arc<Shared>, interrupted: Vec<Claim>) {
         return;
     }
     let interrupted = shared.interrupted.take();
-    let (door, word, standing) = {
-        let snapshot = shared.snapshot.borrow();
-        (
-            door_wanted(
-                &snapshot.notices,
-                &snapshot.effects,
-                &snapshot.over,
-                &interrupted,
-            ),
-            word_wanted(snapshot.words.all()),
-            snapshot
-                .notices
-                .standing()
-                .iter()
-                .any(|notice| notice.source == DOOR_SOURCE || notice.source == WORD_SOURCE),
-        )
-    };
+    let (door, word) = owed(&shared, &interrupted);
+    let standing = shared
+        .snapshot
+        .borrow()
+        .notices
+        .standing()
+        .iter()
+        .any(|notice| notice.source == DOOR_SOURCE || notice.source == WORD_SOURCE);
     if door.is_empty() && word.is_empty() && !standing {
         return;
     }
     crate::words::wait_for_door(&shared).await;
+    let held = judging(&shared).await;
+    let (door, word) = owed(&shared, &interrupted);
     for (source, wanted) in [(DOOR_SOURCE, door), (WORD_SOURCE, word)] {
         let Some(row) = notice_source(source) else {
             continue;
         };
-        match run(&shared, row, &wanted, (&BTreeMap::new(), &[]), None).await {
+        match run(&shared, &held, row, &wanted, (&BTreeMap::new(), &[]), None).await {
             Ok(answer) => log_answer(&answer),
             Err(error) => tracing::warn!("teamd's {source} notices were not judged: {error}"),
         }
     }
+}
+
+fn owed(shared: &Shared, interrupted: &[Claim]) -> (Vec<Wanted>, Vec<Wanted>) {
+    let snapshot = shared.snapshot.borrow();
+    (
+        door_wanted(
+            &snapshot.notices,
+            &snapshot.effects,
+            &snapshot.over,
+            interrupted,
+        ),
+        word_wanted(snapshot.words.all()),
+    )
 }
 
 fn log_answer(answer: &NoticeJudgeAnswer) {
