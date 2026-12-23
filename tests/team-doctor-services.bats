@@ -1018,6 +1018,14 @@ EOF
   run_bin -0 team-doctor
   assert_contains "$(line_of 'gate uv')" "PASS gate uv: "
 
+  # A stopped daemon's last start says nothing of the PATH its next one takes.
+  daemon_path "$BATS_TEST_TMPDIR/none"
+  answer "no-mistakes daemon status" "  daemon not running"
+  run_bin -0 team-doctor
+  assert_equal "$(line_of 'gate uv')" "WARN gate uv: no-mistakes daemon status does not say the gate's daemon runs, so the PATH its gate steps will run under is unknown; fix: $restart"
+  gate_daemon_runs
+  daemon_path "$other:$PATH"
+
   rm "$log"
   run_bin -0 team-doctor
   assert_equal "$(line_of 'gate uv')" "WARN gate uv: the gate's daemon has logged no start (no \"daemon environment ready\" line in ~/.no-mistakes/logs/daemon.log), so whether its PATH finds uv is unknown; fix: $restart"

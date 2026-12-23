@@ -69,7 +69,8 @@
 #              that key alone, the file's mode kept and none of it printed (a missing config.yaml
 #              is team-secrets restore's, and its agent, opencode or claude with its flags,
 #              Daniel's step); then servers/install, while the servers line fails.
-#              Then the gate's daemon, when no-mistakes daemon status says it runs: no-mistakes
+#              Last, after the rc lines below, the gate's daemon, when no-mistakes daemon status
+#              says it runs: no-mistakes
 #              daemon restart (never --force, which would kill a gate run), after the stage ran the
 #              tool no-mistakes line's install or while the doctor's gate daemon or gate uv line
 #              failed, so the new binary runs without a reboot and the daemon takes your login
@@ -563,7 +564,6 @@ stage_tools() {
       daniel "in your own terminal run $(tilde "$self") --stage tools, which installs ${names[*]} with sudo and asks for your password; then team-bootstrap again"
     fi
   fi
-  restart_gate_daemon $restart
   rust_default
   ((!gate)) || name_gate_wrapper
 
@@ -582,6 +582,8 @@ stage_tools() {
       act "printf '%s\\n' $(printf %q "$line") >>$(printf %q "$file")" "add $(tilde "$dir") to PATH in $(tilde "$file")"
     fi
   done
+  # After the rc lines, which the login shell the daemon reads its PATH from takes them from.
+  restart_gate_daemon $restart
 }
 
 # Restart the gate's daemon, so it runs the no-mistakes now installed and reads the login shell's

@@ -6,19 +6,22 @@
 #               PATH and no-mistakes daemon restart (never --force) once no gate runs, a command
 #               that starts with "Daniel", so the tools stage, which restarts a running daemon
 #               itself while this line fails, runs it as no command of its own. A daemon that
-#               logged no start warns, as does uv not installed.
+#               no-mistakes daemon status does not say runs, whose log is an old start's, or
+#               that logged no start warns, as does uv not installed.
 # shellcheck shell=bash
-# shellcheck disable=SC2154 # installed, the doctor's, and what gate_daemon sets
-# reads state from: 030-tools.sh
+# shellcheck disable=SC2154 # installed and gate_restart, the doctor's, what gate_daemon sets, and
+# gate_status, the gate daemon line's.
+# reads state from: 030-tools.sh 172-gate-daemon.sh
 
 gate_checked=$(command -v uv 2>/dev/null) || gate_checked=''
 if [[ -z ${installed[uv]:-} || -z $gate_checked ]]; then
   report "gate uv" WARN "unknown, since uv is not installed" "the tool uv line's fix"
 else
-  gate_restart="Daniel or the coordinator runs no-mistakes daemon restart (never --force) once no gate runs"
   gate_daemon
   gate_found=$( (PATH=$gate_daemon_path; type -P uv) 2>/dev/null || true)
-  if ((!gate_daemon_ok)); then
+  if [[ ! $gate_status =~ daemon\ running\ \(pid\ [0-9]+\) ]]; then
+    report "gate uv" WARN "no-mistakes daemon status does not say the gate's daemon runs, so the PATH its gate steps will run under is unknown" "$gate_restart"
+  elif ((!gate_daemon_ok)); then
     report "gate uv" WARN "the gate's daemon has logged no start (no \"daemon environment ready\" line in ~/.no-mistakes/logs/daemon.log), so whether its PATH finds uv is unknown" "$gate_restart"
   elif [[ -z $gate_found ]]; then
     report "gate uv" FAIL "the gate's daemon started with a PATH that finds no uv, so a gate step that runs it, such as Conventioner's lint with ruff, fails" \

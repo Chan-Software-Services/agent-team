@@ -100,6 +100,7 @@ agent_path_override:
 # it for another reason while $STUB_FIXTURES/restart-fails is.
 daemon_restart_logged() {
   printf '%s\n' 'echo "$*" >>"$STUB_CALLS/no-mistakes-daemon.log"' \
+    'cat "$HOME/.bashrc" >"$STUB_CALLS/bashrc-at-restart" 2>/dev/null || true' \
     'if [[ -f $STUB_FIXTURES/restart-refused ]]; then' \
     '  echo "daemon is running a pipeline: wait for it to finish or pass --force" >&2' \
     '  exit 1' \
@@ -124,7 +125,9 @@ daemon_restart_logged() {
   assert_contains "$output" "tools: running: $restart"
   assert_contains "$output" "tools: restarted the gate's daemon, so it runs the installed no-mistakes and reads your login shell's PATH again"
   assert_equal "$(cat "$STUB_CALLS/no-mistakes-daemon.log")" "daemon restart"
-  assert_contains "$(tail -n3 "$HOME/.local/state/agent-team/bootstrap.log")" "tools: $restart"
+  assert_contains "$(cat "$HOME/.local/state/agent-team/bootstrap.log")" "tools: $restart"
+  # The restarted daemon reads the login shell's PATH, so the rc lines are there before it starts.
+  assert_contains "$(cat "$STUB_CALLS/bashrc-at-restart")" 'export PATH="$HOME/.no-mistakes/bin:$PATH" # team-bootstrap'
 
   # A rerun with nothing to install and the gate daemon line passing restarts nothing.
   run_bin -0 team-bootstrap --stage tools

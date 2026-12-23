@@ -44,7 +44,7 @@
 #               before its move. A login shell that does not answer, or a daemon that logged no
 #               start, warns.
 # shellcheck shell=bash
-# shellcheck disable=SC2154 # bin and scratch, the doctor's, and what gate_daemon sets
+# shellcheck disable=SC2154 # bin, scratch and gate_restart, the doctor's, and what gate_daemon sets
 # reads state from: 030-tools.sh
 
 # Of config.yaml, the top-level agent, and agent_path_override's opencode or agent_args_override's
@@ -131,9 +131,8 @@ gate_version() {
 # warns, so an unanswering login shell hides no shadow the daemon's log shows: gate_agent_path
 # <agent>
 gate_agent_path() {
-  local agent=$1 checked login_found daemon_found why takes fix dir search restart
+  local agent=$1 checked login_found daemon_found why takes fix dir search
   checked=$(command -v "$agent" 2>/dev/null) || return 1
-  restart="Daniel or the coordinator runs no-mistakes daemon restart (never --force) once no gate runs"
   gate_login
   gate_daemon
   login_found=$( (PATH=$gate_login_path; type -P "$agent") 2>/dev/null || true)
@@ -163,12 +162,12 @@ gate_agent_path() {
     else
       why="finds no $agent, not $(tilde "$checked")"
     fi
-    report gate-agent FAIL "config.yaml runs the gate on $agent, but the gate's daemon started with a PATH that $why, and keeps it until it restarts" "$restart"
+    report gate-agent FAIL "config.yaml runs the gate on $agent, but the gate's daemon started with a PATH that $why, and keeps it until it restarts" "$gate_restart"
   elif ((!gate_login_ok)); then
     report gate-agent WARN "config.yaml runs the gate on $agent, but a login shell (${gate_shell##*/} -l) did not answer within $gate_seconds s, so whether its PATH finds another $agent first is unknown" \
       "run team-doctor again; if it hangs again, Daniel checks their shell's rc file"
   elif ((!gate_daemon_ok)); then
-    report gate-agent WARN "config.yaml runs the gate on $agent, but the gate's daemon has logged no start (no \"daemon environment ready\" line in ~/.no-mistakes/logs/daemon.log), so the $agent its gate runs is unknown" "$restart"
+    report gate-agent WARN "config.yaml runs the gate on $agent, but the gate's daemon has logged no start (no \"daemon environment ready\" line in ~/.no-mistakes/logs/daemon.log), so the $agent its gate runs is unknown" "$gate_restart"
   else
     return 1
   fi
