@@ -1654,8 +1654,8 @@ SH
 }
 
 # landing_ends: the code lock's hold landing_held, when the test has one, is let go, the landing
-# run's team-land goes on, and the run ends. It waits on nothing but the run, whatever step the run
-# is at: a file that says go needs no reader.
+# run's team-land goes on, and the run ends. It waits only for the lock's holder to be gone and for
+# the run, whatever step the run is at: a file that says go needs no reader.
 landing_ends() {
   if [[ -n ${landing_held:-} ]]; then
     release_merge_lock "$landing_held" || true

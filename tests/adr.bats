@@ -390,7 +390,7 @@ branch_adding() {
   local first order
   for order in "a b" "b a"; do
     git_fixture
-    # The sandbox's identity, so no config of the machine's own reached git.
+    # The sandbox's identity, not the machine's own.
     assert_equal "$(git -C "${root:?}" log -1 --format=%ae)" team-test@example.invalid
     branch_adding a 2026-12-16-first-decision.md 'First'
     branch_adding b 2026-12-16-second-decision.md 'Second'

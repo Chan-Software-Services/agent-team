@@ -4485,7 +4485,8 @@ SH
 
 # The count at once is team-capacity jobs' (3 here, with four scripts to check), not nproc and not
 # the number of scripts. Each check waits up to 30 seconds for three to have started, so three at
-# once always read 3, then up to 2 seconds for a fourth, which starts only when four run at once.
+# once always read 3, then up to 2 seconds for a fourth, which starts before any has ended only
+# when four run at once.
 @test "tests/run shellcheck checks as many scripts at once as team-capacity jobs says" {
   local copy=$BATS_TEST_TMPDIR/copy
   shellcheck_checkout "$copy"
@@ -5923,7 +5924,7 @@ PLANTED
 @test "no test runs git or rm -r on an unguarded path variable" {
   run -0 "$REPO_ROOT/tests/guard-paths" --check
   assert_equal "$output" ""
-  # The one form it cannot read that a test has held: a quoted bash -c body's git on the team home.
+  # One form it cannot read that a test has held: a quoted bash -c body's git on the team home.
   # This file is left out, since it writes that form into its fixtures.
   run grep -rnF --include='*.bats' --include='*.bash' --exclude=repo.bats --exclude-dir=vendor \
     'git -C "$TEAM_HOME"' "$REPO_ROOT/tests"
