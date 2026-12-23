@@ -15,8 +15,7 @@ setup() {
   ASK=$REPO_ROOT/bin/lib/op-ask
   PLACE=$TEAM_SYSTEM_ROOT/run/agent-team-op
   SOCKET=$PLACE/approve.sock
-  mkdir -p "$TEAM_SYSTEM_ROOT/run"
-  mkdir -m 2750 "$PLACE"
+  approvers_place
   export OP_STUB_DIR=$BATS_TEST_TMPDIR/op
   mkdir -p "$OP_STUB_DIR/values"
   printf %s secret-value >"$OP_STUB_DIR/value"
@@ -427,4 +426,38 @@ socket.socket(socket.AF_UNIX).bind(sys.argv[1])' "$SOCKET"
   approver_ends
   assert_equal "$(cat "$BATS_TEST_TMPDIR/one")" old
   assert_nothing_read
+}
+@test "op-ask --into leaves every file empty when one cannot be written" {
+  linux_only
+  local other=op://agent-team/blob/blob
+  printf 'x%.0s' {1..2000} >"$OP_STUB_DIR/values/op___agent-team_blob_blob"
+  touch "$BATS_TEST_TMPDIR/one" "$BATS_TEST_TMPDIR/two"
+  approver "Type yes" $'yes\n' "Answer sent" $'\x03'
+
+  # A limit of 1024 bytes on what a file may hold, which the second value exceeds.
+  run -1 bash -c 'ulimit -f 1; exec "$@"' limited \
+    "$ASK" --into team-secrets "$URI" "$BATS_TEST_TMPDIR/one" "$other" "$BATS_TEST_TMPDIR/two"
+
+  assert_contains "$output" "op-ask: cannot write $BATS_TEST_TMPDIR/two"
+  [[ ! -s $BATS_TEST_TMPDIR/one && ! -s $BATS_TEST_TMPDIR/two ]]
+}
+
+@test "op-ask --into asks for more than 40 references in requests of 40, writing after the last" {
+  linux_only
+  local i pairs=()
+  for ((i = 0; i < 41; i++)); do
+    touch "$BATS_TEST_TMPDIR/value-$i"
+    pairs+=("$URI" "$BATS_TEST_TMPDIR/value-$i")
+  done
+
+  approver "Type yes" $'yes\n' "Type yes" $'no\n' "Refused" $'\x03'
+  run -1 "$ASK" --into team-secrets "${pairs[@]}"
+  assert_equal "$output" "op-ask: team-op-approve refused: Daniel did not type yes"
+  approver_ends
+  assert_equal "$(find "$BATS_TEST_TMPDIR" -name 'value-*' ! -empty)" ""
+
+  approver "Type yes" $'yes\n' "Type yes" $'yes\n' "Answer sent" $'\x03'
+  run -0 "$ASK" --into team-secrets "${pairs[@]}"
+  assert_equal "$output" ""
+  assert_equal "$(cat "$BATS_TEST_TMPDIR/value-0" "$BATS_TEST_TMPDIR/value-40")" secret-valuesecret-value
 }

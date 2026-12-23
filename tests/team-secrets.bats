@@ -162,12 +162,6 @@ headless() {
 
 NOT_SIGNED_IN='team-secrets: 1Password is not signed in in this terminal: run eval $(op signin) here (the first time, op account add), then team-secrets restore again'
 
-# The place of Daniel's approver, with nothing listening at it.
-approvers_place() {
-  mkdir -p "$TEAM_SYSTEM_ROOT/run"
-  mkdir -m 2750 "$TEAM_SYSTEM_ROOT/run/agent-team-op"
-}
-
 # The approver's place, and the values the real team-op-approve reads for the manifest's <id>s.
 approver_vault() {
   local id target
@@ -193,7 +187,7 @@ restored_nothing() {
   assert_equal "$(stub_calls op)" ""
   assert_equal "$(cat "$HOME/.config/open/.env")" "LOCAL_DUMMY_TOKEN=local-dummy-value"
   assert_equal "$(stat -c %a "$HOME/.config/open/.env")" 644
-  [[ ! -e $HOME/.config/bot/.env ]]
+  [[ ! -e $HOME/.config/bot ]]
   nothing_left_beside
 }
 
@@ -612,22 +606,50 @@ signout stdin=/dev/null"
 
 @test "a reference the approver cannot read is named and offers a paste, and the others are restored" {
   linux_only
-  manifest paste-env:.config/paste/.env bot-env:.config/bot/.env skip-env:.config/skip/.env
+  manifest paste-env:.config/paste/.env bot-env:.config/bot/.env skip-env:.config/skip/.env \
+    odd-env:.config/odd/.env
+  # A title the approver takes in no reference, which would have it refuse the whole request.
+  local odd='op://agent-team/odd (old)/.env' edited
+  edited=$(jq --arg ref "$odd" '(.secrets[] | select(.id == "odd-env")).ref = $ref' \
+    "$TEAM_HOME/machine/secrets.json")
+  echo "$edited" >"$TEAM_HOME/machine/secrets.json"
   approver_vault paste-env bot-env skip-env
   printf '%s\n' op://agent-team/paste-env/.env op://agent-team/skip-env/.env >"$OP_STUB_DIR/fail-refs"
   approver "Type yes" $'yes\n' "Answer sent" $'\x03'
 
   run_in_terminal -1 --expect "paste-env: paste" --send $'PASTE_DUMMY_TOKEN=paste-dummy-value\n\x04' \
-    --expect "skip-env: paste" --send $'\x04' -- "$REPO_ROOT/bin/team-secrets" restore
+    --expect "skip-env: paste" --send $'\x04' --expect "odd-env: paste" --send $'\x04' \
+    -- "$REPO_ROOT/bin/team-secrets" restore
 
   assert_contains "$output" "paste-env: op read failed for op://agent-team/paste-env/.env: "
   assert_contains "$output" "paste-env: restored from what you pasted"
   assert_contains "$output" "bot-env: restored from 1Password (op read)"
   assert_contains "$output" "skip-env: skipped; still missing"
+  assert_contains "$output" "odd-env: the approver takes no reference such as $odd"
+  assert_contains "$output" "odd-env: skipped; still missing"
   no_dummy_values
   assert_equal "$(stub_calls op)" ""
   assert_equal "$(cat "$HOME/.config/paste/.env")" "PASTE_DUMMY_TOKEN=paste-dummy-value"
   [[ -s $HOME/.config/bot/.env && ! -e $HOME/.config/skip/.env ]]
+  nothing_left_beside
+}
+
+@test "a secret whose folder cannot be written in is left, and the approver restores the others" {
+  linux_only
+  manifest open-env:.config/open/.env bot-env:.config/bot/.env
+  approver_vault open-env bot-env
+  local_secret .config/open/.env 644
+  chmod a-w "$HOME/.config/open"
+  approver "Type yes" $'yes\n' "Answer sent" $'\x03'
+
+  run_in_terminal -1 -- "$REPO_ROOT/bin/team-secrets" restore
+  chmod u+w "$HOME/.config/open"
+
+  assert_contains "$output" "open-env: cannot write in ~/.config/open; left mode 644"
+  assert_contains "$output" "bot-env: restored from 1Password (op read)"
+  no_dummy_values
+  assert_equal "$(cat "$HOME/.config/open/.env")" "LOCAL_DUMMY_TOKEN=local-dummy-value"
+  cmp "$HOME/.config/bot/.env" "$OP_STUB_DIR/values/op___agent-team_bot-env_.env"
   nothing_left_beside
 }
 
@@ -685,6 +707,7 @@ while True:
   manifest bot-env:.config/bot/.env open-env:.config/open/.env
   local_secret .config/open/.env 644
   approvers_place
+  headless
 
   run_in_terminal -1 -- "$REPO_ROOT/bin/team-secrets" restore
 

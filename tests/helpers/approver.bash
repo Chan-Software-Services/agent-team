@@ -2,12 +2,19 @@
 # helpers/common. A socket under a test's directory is over macOS's path limit, so a test that
 # listens there skips on macOS.
 #
+# approvers_place makes the place, with nothing listening at it.
+#
 # listen_at_the_approvers_place binds the socket under TEAM_SYSTEM_ROOT and answers nothing, as a
 # connection alone is asked for; it ends at end_approvers_listener, or after 60 s.
 #
 # approver runs the real team-op-approve, whose op is the toolkit tests' stub, driven by the files
 # in $OP_STUB_DIR; a test file that calls it ends it in its teardown.
 # shellcheck shell=bash
+
+approvers_place() {
+  mkdir -p "$TEAM_SYSTEM_ROOT/run"
+  mkdir -m 2750 "$TEAM_SYSTEM_ROOT/run/agent-team-op"
+}
 
 listen_at_the_approvers_place() {
   local deadline=$((SECONDS + 10))

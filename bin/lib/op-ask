@@ -14,16 +14,21 @@
 # in the references' order. When any is not had, print nothing, say why in one line and exit 1, as
 # after 100 s with no answer.
 #
-# With --into, ask for them once and write each value into the file after its reference, byte for
-# byte; each file must be there already. Exit 0 once answered, printing a "<file><tab><why>" line
-# for each reference that was not read, its file left as it was. Else say why, write nothing and
-# exit 1, as after 300 s with no answer. The protocol is in team-op-approve's header.
+# With --into, ask for them and write each value into the file after its reference, byte for byte;
+# each file must be there already. One request names them all, up to the 40 it may; more are asked
+# in requests of 40, each with its yes, and nothing is written before the last is answered. Exit 0
+# once answered, printing a "<file><tab><why>" line for each reference that was not read, or is of
+# no form the approver takes and so was not asked for, its file left as it was. Else say why, write
+# nothing and exit 1, as after 300 s with no answer to a request; where it is a file that cannot be
+# written, every file is left empty. The protocol is in team-op-approve's header.
 #
 # The tests move the place under TEAM_SYSTEM_ROOT and may shorten the wait, never lengthen it
 # (TEAM_OP_ASK_SECONDS).
 import base64
+import contextlib
 import json
 import os
+import re
 import socket
 import stat
 import sys
@@ -36,6 +41,10 @@ SOCKET = PLACE + "/approve.sock"
 WAIT_SECONDS = 100
 # For team-secrets, in Daniel's terminal: the approver waits for a yes, then reads each in turn.
 INTO_SECONDS = 300
+# team-op-approve's limits: it refuses the whole of a request that passes either.
+REQUEST_SIZE = 40
+REFERENCE = re.compile(r"op://agent-team/[A-Za-z0-9 ._/-]+")
+NOT_TAKEN = "only op://agent-team/ and then letters, digits, spaces and . _ - / are taken"
 
 
 class Failed(Exception):
@@ -119,29 +128,51 @@ def strings(found):
     return [result.decode(errors="replace") for result in found]
 
 
-def writable(path):
+def open_for_writing(path):
     try:
         return os.open(path, os.O_WRONLY | os.O_NOFOLLOW)
     except OSError as error:
         raise Failed(f"cannot write {path}: {error.strerror}") from None
 
 
+def ask_in_turn(name, references):
+    found = []
+    for start in range(0, len(references), REQUEST_SIZE):
+        with connect() as connection:
+            some = references[start : start + REQUEST_SIZE]
+            found += ask(connection, name, some, INTO_SECONDS)
+    return found
+
+
+def write(file, value):
+    os.ftruncate(file, 0)
+    with os.fdopen(file, "wb", closefd=False) as out:
+        out.write(value)
+
+
 def into(name, references, paths):
     # Each file is opened before anything is asked, so that no yes is spent on one that cannot be
     # written.
-    files = [writable(path) for path in paths]
-    with connect() as connection:
-        found = ask(connection, name, references, INTO_SECONDS)
-    for path, file, result in zip(paths, files, found):
+    files = [open_for_writing(path) for path in paths]
+    found = iter(ask_in_turn(name, [r for r in references if REFERENCE.fullmatch(r)]))
+    unread = []
+    for path, file, reference in zip(paths, files, references):
+        if REFERENCE.fullmatch(reference):
+            result = next(found)
+        else:
+            result = f"the approver takes no reference such as {reference}: {NOT_TAKEN}"
         if isinstance(result, str):
-            print(f"{path}\t{result}")
+            unread.append(f"{path}\t{result}")
             continue
         try:
-            os.ftruncate(file, 0)
-            with os.fdopen(file, "wb", closefd=False) as out:
-                out.write(result)
+            write(file, result)
         except OSError as error:
+            for written in files:
+                with contextlib.suppress(OSError):
+                    os.ftruncate(written, 0)
             raise Failed(f"cannot write {path}: {error.strerror}") from None
+    for line in unread:
+        print(line)
 
 
 def seconds(limit):
