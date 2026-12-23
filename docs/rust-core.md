@@ -215,13 +215,14 @@ It finishes only what it staged and never refiles an approved memory from the le
 The rule is [P4](#principles): every grant is an attested word of Daniel's, and tiers, taint, guards and the judged check only narrow.
 A permission answer from a door's button is a single-use attestation bound to its request, and an action in the banned tier no button approves (H272 Q8).
 
-The principals are Daniel through a door; Daniel's own user at the command line; a session, by its kind, role and task; a door, by its token; and `teamd` itself (T648 Q3).
+The principals are Daniel through a door; the user at the command line; a session, by its kind, role and task; a door, by its token; and `teamd` itself (T648 Q3).
 One table in `team-model`, the verbs table, says which verbs of the API each may call.
 The socket's peer credentials say which local user spoke, and `teamd` refuses a peer of another user.
+On a host with a team account (`sops/own-user.md`), that user is the team account's, which Daniel enters by a login, and `DanielAtCommandLine` is whoever that account's shell is.
 `teamd` issues a token per door from step 4 and per session from step 5c, never shared; a session's token scopes its verbs against its mistakes only, since no token stops a write to the ledger file, which step 8's confinement does.
 Every peer of the same user that presents none is `DanielAtCommandLine`, but for what `notice_judge` takes as `Engine` (below), and on Linux only until step 5c places each caller by its cgroup, as below, and a door's token is a boundary only once confinement holds.
 `DanielAtCommandLine` holds every verb but `door_result`, so only a door's token answers a door's job, and no caller of the socket appends under the writer name `teamd`, which the ledger's contract trusts for a word read back from a door.
-Until confinement, a process of Daniel's user can still write the ledger's file directly, and can read a door's token file and answer as that door.
+Until confinement, a process of the team's user can still write the ledger's file directly, and can read a door's token file and answer as that door.
 The verbs table says which verbs `teamd` first resolves to the launch the caller runs under, the lease's four writing verbs among them, and a process under a launch is refused those (T767 Q16): a caller `teamd` finds under a launch the ledger holds takes, renews, releases and anchors no lease, whatever it types or sets, and where `teamd` cannot read who calls, it refuses the call and writes nothing.
 Three limits stay: a process that has left its session's process tree is under no launch any more, until confinement (step 8); a caller that the session list or the ledger does not name passes as Daniel's, the load check's sessions included, whose launches the ledger never holds; and the coordinator and the assistant are no launches in the ledger, so `teamd` refuses neither: their settings and the client's terminal keep both from a steal and an acceptance, `command-guard` and the client refuse the assistant `take`, `renew` and `release`, and nothing refuses the coordinator the plain `take`, `renew`, `release` and `anchor`.
 The door's token is built: `teamd service ensure` writes it to `doors/<door>.token` under the machine's state directory, mode 0600, and a peer that presents it is the `Door` principal of that door, whose verbs are `hello`, `events` and `door_result` alone.
@@ -232,7 +233,7 @@ A judgment or a conversation session calls the API with its own token, held to i
 From step 5c `teamd` takes a caller's session from the cgroup its process is in, the scope its launch placed it in, never from its parents or its environment, and a caller it cannot place has no verbs.
 Today it walks a caller's parents, for some verbs only, and reads a caller under no session that presents no token as Daniel at the command line, but for what `notice_judge` takes as `Engine`.
 So every caller that has verbs is placed by name before that change is turned on: a session by its scope, the coordinator's and the assistant's included, a service and a timer by its unit, and Daniel's own shell in a way that 5c's planner chooses and Daniel sees in 5c's plan.
-The placement is what names the caller, and it is no boundary until step 8 closes the service manager's socket and keeps the cgroup file system out of every session's write set, since until then any process of Daniel's user can ask for a unit of any name, or move between the cgroups its user owns.
+The placement is what names the caller, and it is no boundary until step 8 closes the service manager's socket and keeps the cgroup file system out of every session's write set, since until then any process of the team's user can ask for a unit of any name, or move between the cgroups its user owns.
 On a platform whose report says it cannot adopt a process into a limit ([Platform](#platform)), a caller is found by its parents, as today.
 macOS, which has no cgroups, is one, and how that becomes a boundary there is part of how its workers are confined ([Open](#open)).
 
@@ -241,7 +242,7 @@ Each goes on `bin/lib/guarded`'s short list in the PR that creates it, the table
 The tables of `team-model` that list the engine's checks (step 5e) and the guard's checks are guarded paths too, since a removed row would change which check runs, and each goes on `bin/lib/guarded` in the PR that creates it, so a later edit of a table needs the per-head word as well.
 
 The words that grant count only from a door, never from a turn typed into a session, and nothing a session says counts as one (H1 d7).
-The command line carries none either, until confinement separates a session from Daniel's shell, since any process of Daniel's user can run it.
+The command line carries none either, until confinement separates a session from Daniel's shell, since any process of the team's user can run it.
 
 An `Attestation` carries its target and a validity rule, and no HMAC (H259 r2).
 Each word has its own validity rule:
@@ -1837,5 +1838,6 @@ An id is a hand-off or a task of the team home, with the answer's own label wher
 | T955 Q2 | The word that merges a head runs that head's own listed pre-merge checks, through `team-merge` | - | [Authority](#authority) |
 | T955 Q3 | A pre-merge check runs with the owner's environment only under Daniel's per-head word, and with a cleaned one with a fresh home under the default word | - | [Authority](#authority) |
 | T938 Q3 | Under a per-head word too, a pre-merge check runs with the cleaned environment on a head that adds more than clean merges of the base to the one the word names, a carried word's among them | - | [Authority](#authority) |
+| T1004 | The team runs in an OS account of its own on each host, one that is no administrator, with a Docker of its own on Linux, and it enters and leaves that account by a lease handoff | - | [ADR 2026-12-23-the-team-runs-in-an-os-account-of-its-own](adr/2026-12-23-the-team-runs-in-an-os-account-of-its-own.md) |
 
 <!-- /data: decisions -->

@@ -41,6 +41,7 @@ The scripts depend on the team home holding:
 ## Requirements
 
 - Arch Linux or macOS.
+- On each host, an OS account of the team's own with no administrator right (`sops/own-user.md`).
 - Bash 5, jq and Python 3.11 or later.
 - Claude Code, and the other tools `bin/lib/tools.lock` pins (`team-doctor` checks each one and prints its install command).
 - Docker with Compose, for `team-stack`, which runs a project's Docker stacks for its tasks (`sops/docker.md`), and for the toolkit tests, which also need Node.js and Google Chrome or Chromium (the frontend toolkit's, run headless), and whose prototyping host tests run each of Playwright's pinned browsers that `toolkits/frontend/scripts/proto install` has fetched; the learning-media toolkit's video tests also use `ffmpeg` and Manim where installed, and skip those cases without them.
@@ -63,7 +64,9 @@ The vendored bats-core in `tests/vendor/bats-core/` keeps its own license.
 
 ## For Daniel
 
-To set up a machine as a host, open `claude` in any folder on a machine with only Claude Code installed and send:
+The team runs on each host in an OS account of its own, with no administrator right: make it first, as `sops/own-user.md` says.
+
+To set up a machine as a host, open `claude` in that account, in any folder, with only Claude Code installed, and send:
 
 > Set up this machine as a host for my agent team. The code is github.com/Chan-Software-Services/agent-team, which is public, and the team home is github.com/Chan-Software-Services/agent-team-records, which is private: install gh, sign me in to GitHub with it, clone the code to ~/agent-team and the team home to ~/agent-team-records, write agent-team-records to ~/.config/agent-team/home, then follow ~/agent-team/SETUP.md.
 

@@ -8,6 +8,7 @@ A project's stacks are the team's to manage only when the registry gives it a `s
 ## The account's Docker
 
 The team's stacks run on whichever daemon the account's `docker` client reaches, and `team-stack`, `team-janitor` and `team-capacity` reach it through that client.
+On a host with a team account (`sops/own-user.md`), that is the team account's own Docker.
 
 - On Linux an account that may not administer the machine has a rootless daemon of its own, so it needs no place in the `docker` group, which is root's equal.
   `~/agent-team/bin/lib/rootless-docker install` sets it up with no `sudo` and is safe to run again; its header says what it does, and it says what Daniel runs where it cannot.

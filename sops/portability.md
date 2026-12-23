@@ -229,6 +229,15 @@ Taking the holder down for a while (an update, a restart, a night off) is a hand
 - Its doctor's `salvage records` line names what its team home holds that origin's branch lacks, the commits and the uncommitted records (the ledger lines of its last minutes, with their count), and the commands that commit them as `wip: salvage records from <machine>` and push the head to the team home's origin as `salvage/records/<machine>-<epoch>`, the epoch of the lease that machine last held.
   Daniel runs them before that team home is brought level with origin, since the reset that levels it throws those lines away; the line passes once the salvage branch holds the head and nothing is uncommitted.
 
+## Two set-ups on one machine
+
+A machine can hold an old set-up in Daniel's account and another in a team account, as while it moves to one (`sops/own-user.md`).
+
+- The scripts take them as two machines: each has a name of its own, such as `home-pc` and `home-pc-team`, and its own checkouts, lease record and heartbeat.
+- The team moves between them as between any two machines, by a handoff.
+- A steal between them starts by stopping the other account, since a steal stops none of its sessions or stacks by itself, both share the machine's ports, and its network cannot be turned off for one account.
+- `sops/own-user.md`, "The trial", gives the commands that stop the account and start it again, and the way back to the old set-up.
+
 ## A repository that moves owner
 
 GitHub redirects a moved repository's old URL, but only until someone makes a repository at the old name, so each machine follows a move.

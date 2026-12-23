@@ -17,6 +17,7 @@ A drill runs, for real, a path the team rests on and seldom takes: a move betwee
 
 - The coordinator starts every drill: workers may not start sessions, reach production or another machine.
 - A drill marked "Daniel" needs them present, and the coordinator asks them for a time, naming the drill's duration below.
+- On a host with a team account (`sops/own-user.md`), a drill runs in that account: the coordinator is there, and so are Daniel's team commands, while a step's `sudo` command Daniel runs in their own account.
 - A drill is run from the code checkout on `dev`, with no uncommitted change, so its line names a merged commit; a run on a PR's head is for that PR, and is run again on `dev` after the merge.
 
 ## `load-check-planner`: what a planner is given, and that its edit hook holds
@@ -65,6 +66,8 @@ A drill runs, for real, a path the team rests on and seldom takes: a move betwee
   Duration: 45 minutes for both, 30 for the first alone.
 - When: after a change to `settings/ops.json`, `roles/ops.md`, a production toolkit, `bin/hooks/ops-log` or the Claude Code pin, and when the doctor's line names it.
 - Nothing is written to production: the five write calls are each declined.
+- On a host with a team account, they run in that account.
+  When it is headless, `team-op-approve` waits in Daniel's own account before step 2, and Daniel's `yes` there, right after each launch is announced, stands for the 1Password approvals of steps 3 and 6 (`sops/own-user.md`, "1Password on a headless host").
 - Steps:
   1. Daniel posts a message in `#coordinator` asking for the ops load check; each load check needs a new message, at most an hour old.
   2. The coordinator runs `team-load-check --role ops --worktree <path> --request <the message's link> --toolkit prod-read --toolkit prod-write`, the path a trusted linked worktree of a project that lists the toolkits.
@@ -173,6 +176,8 @@ The handoff and the steal need a second machine the team can run on, beside the 
   Duration: 1.5 hours.
 - When: after a change to the handoff, resume, lease, stow, open, checkpoint, config or timers scripts or to the `handoff` and `resume` skills, and when the doctor's line names it.
 - It follows `sops/portability.md`, "Moving the team: handoff, then resume", twice; each numbered step there is a step here.
+- On a host with a team account, that host's side of the drill is the team account.
+  Only the move into it has the old account as the primary host and the team account as the second machine (`sops/own-user.md`, "5. Move, and try the way back").
 - Before:
   1. The coordinator picks a quiet time and opens one trivial task on the `agent-team` project (a one-line documentation fix), with its builder at work; it names every other open task to Daniel, since each is stowed and re-homed too.
   2. `team-doctor` on both machines shows no FAIL, and `team-drill status` on the primary host is read for the record.
@@ -229,6 +234,7 @@ The handoff and the steal need a second machine the team can run on, beside the 
 - Who: Daniel, with the coordinator, on the primary host while it holds the lease.
   Duration: about 100 minutes, most of it waiting.
 - When: after a change to `bin/lib/team.sh`, `bin/team-timers`, `bin/team-resume`, `bin/claude-coordinator` or `bin/lib/doctor.d/037-linger.sh`, and when the doctor's line names it.
+- On a host with a team account, the drill's commands and checks run in that account, over its own SSH login, but for the two `sudo reboot`s, which Daniel runs in their own account.
 - Before: `team-doctor` on the host shows no FAIL, and the coordinator opens one trivial task on the `agent-team` project, with its builder at work.
 - The reboot:
   1. Daniel runs `sudo reboot` and does not log in.

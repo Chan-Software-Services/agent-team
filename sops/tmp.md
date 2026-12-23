@@ -17,6 +17,7 @@ An entry is removed only when every rule holds, each checked again on the entry 
 
 - **Type**: a real directory or a regular file; a symbolic link, a socket, a device or a pipe never is, whatever it points at.
 - **Owner**: the user running the sweep.
+  Two set-ups on one machine, one of them in a team account (`sops/own-user.md`), share `/tmp`, so each sweeps only its own.
 - **Name**: one of three rules names it whole.
   - The list: a line of `bin/lib/tmp-leftovers` (below).
   - The task rule: `agent-team-<uid>-T<n>` or `agent-team-T<n>`, or `t<n>` or `T<n>` followed by `-`, `.` or `_` and at least one more character, when the ledger knows task `T<n>` and it is not open.
