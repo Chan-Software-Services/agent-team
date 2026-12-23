@@ -236,6 +236,15 @@ fn a_rule_that_is_not_in_the_registry_and_a_malformed_line_exit_2() {
 }
 
 #[test]
+fn a_checked_root_is_read_for_its_problems_and_never_for_the_checks_settings() {
+    let code = Checkout::new(&[]);
+    let checked = Checkout::new(&[("bin/lib/worker-login/x", "")]);
+    let (status, out, err) = said(&code.run(&["--root", &checked.path().to_string_lossy()]));
+    assert_eq!((status, err.as_str()), (Some(1), ""));
+    assert!(out.contains(": registry.home-exists: "), "{out}");
+}
+
+#[test]
 fn a_root_that_is_no_directory_or_no_repository_is_refused_with_exit_1() {
     let checkout = Checkout::new(&[]);
     let missing: PathBuf = checkout.path().join("missing");

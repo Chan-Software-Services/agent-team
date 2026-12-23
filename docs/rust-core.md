@@ -29,7 +29,7 @@ It states the design in the present tense, and what was decided when is in the [
   - [R:doc.no-retired-name] No retired name, an `_Avoid_` entry of `CONTEXT.md`, is used in the Rust core doc outside its decisions index or in `CONTEXT.md` outside its `_Avoid_` lines.
   - [R:doc.decisions-index] Each decision of the Rust core doc's index lands in one section that exists and is cited there once and nowhere else, or in an ADR that lists it in its sources, or in the index, or is superseded by another row, and in the last three is cited nowhere, and every citation is an id of the index.
   - [R:doc.port-template] Each port's subsection of the Rust core doc holds the template's seven parts, each once and in order.
-  - [R:doc.steps] Each step of the Rust core doc's steps table needs earlier steps only, and its Done by is - or a task id.
+  - [R:doc.steps] Each step of the Rust core doc's steps table is a whole number, with a lower-case letter or without but never both for one number, and comes after the step above it; its Needs is - or earlier steps or their phases joined by a comma, and its Done by is - or a task id.
 - `team check` holds the doc's tables to five more rules, the first the one `team check --write` carries out:
   - [R:doc.generated-columns] The Kind and Writers the contract allows cells of the port map's kinds table, and the Machine and States cells of the machines table for each machine `team-model` holds, are those the event enum, the contract's writers and the machines' tables give, and `team check --write` rewrites the Writers the contract allows and States cells.
   - [R:doc.port-map-paths] Each path of the port map's commands, hooks and library tables is in the checkout.
@@ -171,13 +171,13 @@ The table gives each machine its states, whether it is stored or derived, where 
 | Proposal | `proposed`, `approved`, `opened`, `dropped`, `expired` | Stored; its readiness in the queue (waiting, ready, taken) derived | `team_model::proposal`, which `teamd` writes through `team queue` and `team findings record`, its readiness `team_core::queue`'s | 4 |
 | Item (request, attention item, notice, hand-off, to-do) | `opened`, `surfaced`, `reminded`, `answered`, `expired`, `closed` | Stored | `team_model::item` for requests, notices and to-dos; the problems `team-sweep` derives, `team-assistant`, `team-current`'s `next` and `watch` | 4 (requests, notices), 5b, 6 |
 | Finding | `pending`, `kept`, `let-go`, `expired`, `sent-back` | Stored | `team_model::finding`, written by `teamd` (`team findings record` and `triage`, the heartbeat's expiry) | 4 |
-| Effect | `claimed`, `done`, `failed` | Stored | Its kinds and machine, built at step 2, written by `teamd` alone | 2, 3, 5c |
+| Effect | `claimed`, `done`, `failed` | Stored; interrupted derived, a claim with no settle at a start or takeover | Its kinds and machine, built at step 2, written by `teamd` alone | 2, 3, 5c |
 | Action | Started, running a step, waiting, ended (done, failed, stopped) | Stored | none: every lifecycle action is a blocking script today | 5c |
 | Word | `logged`, `deferred`, `voided` | Stored | `team_model::word`, built | 4 |
 | Session | life `launched`, `resumed`, `stowed`, `ended`; activity `busy`, `idle`, `stalled`, `waiting-on-permission`, `gone` | Both | Its life typed in `team_model::session` from `launch`, `stowed` and `closed`, which `teamd` folds to find a report's sender (step 3); `sessions.jsonl`, the rules of `team-sweep` | 3, 5b, 5c |
 | Drill | Run, with its verdict; due derived | Stored | `drills.jsonl`, `bin/lib/drills.jq` | 5b |
 | Health problem | Raised, alerting after a count of runs or a time, cleared | Derived, from each probe run and the machine's record of the last one; outside the ledger | `bin/lib/health.jq` | 5b |
-| Lease and fence | `held`, `released` | Stored, in the lease's own record, outside the ledger | `team_model::lease`, its machine and decision table; `team-core`'s lease module, which reads and writes its record; `teamd`'s lease watch; `team-timers`' offline and back steps | 7 |
+| Lease and fence | `held`, `released` | Stored, in the lease's own record, outside the ledger; stale and lost derived; fenced and offline stored in the machine's own flag files | `team_model::lease`, its machine and decision table; `team-core`'s lease module, which reads and writes its record; `teamd`'s lease watch; `team-timers`' offline and back steps | 7 |
 | Playbook step | Pending, waiting (a gate), running, done, failed, skipped, rolled back | Derived, from the run's step events | The release playbook's checklists, by hand | after |
 
 <!-- /data: machines -->
@@ -952,7 +952,7 @@ The core's tables of rules keep their own design and gain only a rule id on each
 - `team-guard`'s guard checks, listed in a table of `team-model` that `team-guard` reads.
 
 `team check` is one command of `team-cli`, which reads the checkout, and its pure logic is in `team-model`; CI runs it from step 5a.
-The comment checker's check that an ADR's paths and symbols still exist is `comment-check`'s, and `team check` resolves a Rust or Python file's symbols through the same function of its library, so `team-cli` depends on `comment-check`; a bash function, a jq def and a bats test are found by the line that defines them.
+The comment checker's check that an ADR's paths and symbols still exist is `comment-check`'s, and `team check` resolves a Rust or Python file's symbols through the same function of its library, so `team-cli` depends on `comment-check`; a bash function, in a file other than a bats file that `comment-check` reads as shell, a jq def and a bats test are found by the line that defines them.
 
 The decision check is `teamd`'s from step 6.
 It opens an attention item for each superseded decision cited as current, in the docs, in the records' text (memory and the review rules) or among a rule's decisions, and for each decision whose `lands_in` resolves to nothing: a section anchor this doc no longer has, a task closed unmerged, a missing rule, or a path that does not cite it.
@@ -1525,7 +1525,6 @@ The effect kinds, which step 2 added, and the item, word, proposal and finding k
 | A session's life: resumed, stowed and ended beside `launch`, for every session kind | The session machine; what `sessions.jsonl` holds today | 5c (resumed, stowed and ended) |
 | An item's transitions: opened, surfaced, reminded, answered, expired, closed, for a request, an attention item, a notice and a hand-off | The item family; `asked`, `answered` and `handoff` are its first members; `item-opened`, `item-surfaced`, `item-reminded`, `item-expired` and `item-closed` are in the contract from step 4 | 4 (requests, notices), 5b (attention items), 6 (hand-offs) |
 | A permission request and its answer | A request with a single-use attestation | 6 |
-| A proposal's states, with the memory kinds `fact` and `rule`; a finding's fate | Proposals in place of queue files; the `proposal-*` and `finding-*` kinds are in the contract from step 4; `teamd` writes the `finding-*` kinds and a review-notes proposal's | 4 |
 | A topic closed | What `assistant/topics.jsonl` holds today | 6 |
 | A decision's links set or changed | Linked decisions | 6 |
 | A digest slot's posting, posted or skipped | What `assistant/digests.jsonl` holds today | 6 |
@@ -1603,7 +1602,7 @@ The config in `bin/lib/` is in the library's table above; this table holds the r
 | `deny.toml` | the code | the workspace | `none` | - | The dependency policy `tests/run rust` holds the workspace to with `cargo-deny` |
 | `comment-check.toml` | the code | `comment-check` | `none` | - | Config: the paths the checker reads, and the `[width]` table's for `comment-check width` |
 | `comment-check-baseline.json` | the code | `comment-check` | `none` | - | Config: the comment baseline, which `comment-check baseline` rewrites |
-| The rule registry's TOML files | the code | `team-model` | `none` | 5a | Config: the rules, read at build time; the authority file among them is a guarded path |
+| `crates/team-model/rules/*.toml` | the code | `team-model` | `none` | 5a | Config: the rules, read at build time; the authority file among them is a guarded path |
 | `.github/workflows/*.yml` | the code | `stays` | `vcs` | - | |
 | `.codegraph/.gitignore` | the code | `stays` | `none` | - | CodeGraph's own ignore file, so a worktree's index stays out of git |
 | `toolkits/*/.mcp.json`, `toolkits/*/mcp-roles.json`, `toolkits/*/hooks/hooks.json` | the code | `stays` | `harness` | - | A toolkit's parts in one harness's format |
