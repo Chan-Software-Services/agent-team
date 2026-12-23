@@ -758,7 +758,7 @@ At each start on a machine that holds the lease or where no lease is known yet, 
 - **Operations**: the models and their prices; the plan's usage windows, or a spend budget; the price of a usage record.
 - **Adapters**: `provider-anthropic` now, the subscription's five-hour and weekly windows, read through Claude Code's own usage request and status line; a spend budget on an API key later, if Daniel names one.
 - **The fake**: windows a test sets.
-- **The contract tests**: a window past its limit refuses a launch; a reading that cannot be had is unavailable, never a pass.
+- **The contract tests**: a window past its limit refuses a launch; a reading that cannot be had is unavailable, never a pass; a week at its limit is logged as a park of each task with unfinished work, ended once the week is back.
 - **The capabilities report**: whether windows exist or only spend, and how fresh a reading is.
 - **Known gaps**: the usage request is Claude Code's private interface and may change in any release.
 
@@ -1115,6 +1115,7 @@ Each row names the requirement and the step that builds it, and its note names t
 | 5c | Every process in the team's slice runs at oom_score_adj 1000, raised by each placement and the heartbeat's sweep, and the gate daemon's unit sets OOMScoreAdjust=1000 | Kept: T883 |
 | 5c | New work (a new task, the first launch of a role in a task but a reviewer's, a stowed task's resume) waits while the machine's 5-minute load average per core is at or above load_per_core (1.5), on Linux and macOS alike; work in flight, stacks and heavy runs never do; a load that cannot be read admits by memory and says so; and cores full for 60 minutes are an alert | Kept: T979 |
 | 5c | The texts this step ports read Daniel's zone through `team_clock::zone`, with ` UTC` after a time on the fallback | Kept: T870, in `bin/team-quota`, `bin/team-capacity`, `bin/team-level`, `bin/lib/capacity.jq`, `bin/team-stack`, `bin/team-janitor` and `bin/lib/nightly-suite`'s window and night key, tested by each script's bats file |
+| 5c | While the week's usage is out, each open task with unfinished work holds a paused of cause limit, logged by the heartbeat and ended once the week is back; the account's own usage reading is trusted over a session's status line | Kept: T981 |
 | 5c, 5d | Every git operation in a task worktree takes the worktree's git directory from the repository's own record, never from the worktree's .git file, and a launch, a hand-off, a slot's reuse and a close refuse a worktree whose .git file names another | Kept: T714 |
 | 5d | Several merges land at once, each from its own snapshot of the code's scripts, and the code checkout follows the base as each that merged its project ends | Kept: T729, changed: T933 |
 | 5d | A PR the merge queue merges although the checks of its own trial commit failed is said so, naming the failed jobs and their links, in the landing's result and again as the merge run ends, and the coordinator opens a fix task at once | Kept: T749's `merged-over-failure` in `bin/team-land` and `bin/team-merge` |
@@ -1477,7 +1478,7 @@ Every kind is a variant of `team-model`'s event enum; the column says what write
 | `merge-word-refused` | `team-merge` | `team-core` | `vcs` |
 | `merged` | `team-merge` | `team-core` | `vcs` |
 | `opened` | `team-open` | `team-core`; a topic's by `topic_open`, on Daniel's word | `api` |
-| `paused` | `team-log`, `team-worker`, `teamd` | `team-core` | `none` |
+| `paused` | `team-log`, `team-worker`, `team-timers`, `teamd` | `team-core` | `none` |
 | `plan-approval-withdrawn` | `team-log` | `withdraw_approval` | `api` |
 | `plan-approved` | `team-log`, `teamd` | `approve_plan` | `api` |
 | `pr` | `team-log`, `teamd` | a worker's report (step 3) | `vcs` |
@@ -1494,10 +1495,11 @@ Every kind is a variant of `team-model`'s event enum; the column says what write
 | `ran` | `team-run-approved` | `team-core` | `platform` |
 | `rehome-failed` | `team-resume` | `team-core` | `vcs` |
 | `rehomed` | `team-open` | `team-core` | `vcs` |
-| `resumed` | `team-log`, `teamd` | `team-core` | `none` |
+| `resumed` | `team-log`, `team-timers`, `teamd` | `team-core` | `none` |
 | `retro-change` | `team-log` | `team-core` | `none` |
 | `retro-schedule` | `teamd` | `team-core`, on Daniel's word | `api` |
 | `review` | `team-log` | a reviewer's report (step 5c) | `none` |
+| `ruling` | `team-log` | `team-core`, on the coordinator's call | `none` |
 | `stow-failed` | `team-stow` | `team-core` | `harness` |
 | `stowed` | `team-stow` | `team-core` | `harness` |
 | `stowing` | `team-stow` | `team-core` | `harness` |
