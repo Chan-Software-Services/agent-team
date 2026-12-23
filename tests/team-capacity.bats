@@ -1837,7 +1837,7 @@ EOF
   # All full: the oldest. A reading is judged at today's figure and its own cores.
   loaded_reading 30 24
   loaded_reading 20 12 8
-  loaded_reading 5 24
+  loaded_reading 6 24
   since 0
   # Today's figure, not the default: at 2 per core the reading of 1.5 per core breaks the run.
   mkdir -p "$HOME/.config/agent-team"
@@ -1856,6 +1856,15 @@ EOF
   loaded_reading 20 24
   loaded_reading 4 24
   since 2
+  # 15 minutes apart holds the run and a second more breaks it. Both stamps come off one clock,
+  # since a gap between two loaded_reading calls may be a second off what their ages say.
+  local gap first
+  for gap in 900:0 901:2; do
+    first=${gap#*:} gap=${gap%:*}
+    jq -cn --argjson gap "$gap" '(now - 300 | floor) as $last | ($last - $gap - 600, $last - $gap, $last)
+      | {at: todate, memory: {total: 1, others: 0}, cpu: null, load: {five: 24, cpus: 12}}' >"$STATE_DIR/readings.jsonl"
+    since "$first"
+  done
   # A newest reading 16 minutes old leaves none.
   rm "$STATE_DIR/readings.jsonl"
   loaded_reading 26 24

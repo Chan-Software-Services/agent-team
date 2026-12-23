@@ -1912,6 +1912,9 @@ EOF2
   run "$REPO_ROOT/bin/team-sweep" --json
   jq -e 'type == "array" and all(.[]; .kind != "health")' <<<"$output"
 
+  # A run that comes over a minute after the newest reading stores one, of the low load.
+  jq -c '.at |= (fromdateiso8601 - 61 | todate)' "$state/capacity/readings.jsonl" >"$state/capacity/readings.new"
+  mv "$state/capacity/readings.new" "$state/capacity/readings.jsonl"
   load_is 6
   run_bin -0 team-timers run
   [[ $(jq -r .content <<<"$(alerts_shown)") == *$'\n'"-# Resolved at "[0-9][0-9]:[0-9][0-9]. ]]
@@ -1920,6 +1923,7 @@ EOF2
 
   # Full again is a later incident, and a load that can no longer be read ends that one too.
   load_is 24
+  stored_loads 70 24
   run_bin -0 team-timers run
   assert_equal "$(alerts_shown | wc -l)" 2
   rm "$TEAM_LOADAVG"
