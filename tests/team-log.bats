@@ -2960,12 +2960,14 @@ merge-default-withdrawn $1 $note"
 
 @test "a stop typed in the coordinator's session is logged from the bot's post of it in the task's thread" {
   plan_task
+  plan_ruling T14
   run_bin -0 team-log T14 plan-approved by=coordinator
   typed_stops "$(message_in 1563000000000000000 98 999)"
 }
 
 @test "a stop typed in the coordinator's session is logged from the thread's own id while the door is down" {
   plan_task
+  plan_ruling T14
   run_bin -0 team-log T14 plan-approved by=coordinator
   # No Discord, and a door started anew that finds none.
   export TEAM_DISCORD_API=http://127.0.0.1:1/api/v10
