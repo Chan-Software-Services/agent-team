@@ -191,6 +191,17 @@ b" --where tasks/queued/node-pin.md
   check_refusal "the item is already in tasks/current.md, at line 2" next T4 open the Node pin task --where tasks/queued/node-pin.md
 }
 
+@test "add takes the item the recover-worker skill keeps for a usage limit's reset, as the skill words it" {
+  local command
+  command=$(grep -o '`team-current add watch - [^`]*`' "$REPO_ROOT/plugins/coordinator-skills/skills/recover-worker/SKILL.md")
+  command=${command//'`'/}
+  command=${command//'<the park ids>'/T4 paused-1}
+  command=${command//'<the reset>'/09:00 UTC}
+  command=${command//"<a park's UTC time>"/2026-11-15T07:00:00Z}
+  command=${command//"<the reset's date, UTC>"/2026-11-16}
+  eval "run_bin -0 $command"
+}
+
 @test "add takes each where the manual allows: a URL, a Discord id, a ledger time and a team-home path in each form" {
   local where
   for where in https://github.com/owner/proj/pull/7 "https://discord.com/channels/1/2/3" 1563000000000000045 \
