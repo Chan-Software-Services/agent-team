@@ -2539,8 +2539,9 @@ EOF
   docker_machine
   stack_json '{"heartbeat_janitor": true}'
   add_loose 200
-  # Another gc running, as git records it: a live process on this host.
-  echo "$$ $(hostname)" >"$TEAM_HOME/.git/gc.pid"
+  # Another gc running, as git records it: a live process on this host, named by the real uname (the
+  # PATH's is a stub, and not every machine has a hostname command).
+  echo "$$ $(/usr/bin/uname -n)" >"$TEAM_HOME/.git/gc.pid"
   run_bin -1 team-timers run
   assert_equal "$(steps "$output")" "lease checkpoint pack janitor"
   [[ $(grep ' pack: ' <<<"$output") =~ " pack: failed: fatal: gc is already running on machine " ]]

@@ -105,6 +105,11 @@
 #                     definition; no sweep kind; not raised beside the coordinator or heartbeat
 #                     problem, when the last run made no look, nor while the record was written
 #                     before this holding began.
+#              cores  the machine's cores full (team-capacity load --help says when), since 60
+#                     minutes or more ago, as the capacity step last read them ("the cores have
+#                     been full since <t>"); alerting; no sweep kind, since there is nothing for the
+#                     coordinator to fix; not raised once that read is over 15 minutes old or is
+#                     stamped ahead, nor while the record was written before this holding began.
 #              ledger  lines of ledger.jsonl no reader can parse, with their count and line
 #                     numbers; alerting; sweep health.
 #              step-<name>  any other step failing (the usage export as step-usage, a session
@@ -274,6 +279,12 @@
 #                         none): <the first finding's text>[; and <n>
 #                         more]. It may be stalled: look at its session, and restart it with
 #                         claude-coordinator if it is."
+#                       cores  the cores full for 60 minutes: "The cores on <machine> have been
+#                         full since <HH:MM>, so new tasks and stowed ones wait while the work in
+#                         flight goes on: <team-capacity load's words>. To let more in, raise
+#                         load_per_core in ~/.config/agent-team/capacity.json on <machine>." It is
+#                         marked resolved once the cores are not full, or the load can no longer be
+#                         read.
 #                       ledger  a line no reader can parse, at once: "ledger.jsonl on <machine>
 #                         holds <n> lines no reader can parse (line <n>, <n>), so every reader
 #                         skips them: team-log --check names them."
@@ -400,7 +411,9 @@
 #                     start (90 s into the step) are each a warning line, and none fails the run.
 #              capacity  On the holder, after the finished step, every run: team-capacity sample,
 #                     which takes one reading of the machine's load with the team's use per task
-#                     and writes the cost samples of what ended, then team-capacity place
+#                     and writes the cost samples of what ended; once that went well,
+#                     team-capacity load --json, whether the cores are full and since when, kept in
+#                     the health record and logging nothing; then team-capacity place
 #                     --quiet, which puts each live team session in its task's slice again (one
 #                     the claude daemon restarted, say) and logs only those it placed.
 #              level  On the holder, after the capacity step, every run: team-level tick, which in
@@ -432,15 +445,17 @@
 #            checkpoint, ledger, quota, tmp, disk, capacity, level, stacks, pack or janitor
 #            step that fails, or whose stack.json (capacity.json for the capacity and level steps)
 #            is malformed, is logged as "<step>: failed: <reason>", the steps after it still run (the
-#            capacity step's place after its sample too), and the run exits 1 at its end. A hung
+#            capacity step's place after its sample or its load read too), and the run exits 1.
+#            A hung
 #            GitHub, production or Docker never holds the run's lock for good: the checkpoint is
 #            stopped after 300 s,
 #            the current step (whose pr conditions ask GitHub) after 120 s, the queue step (whose
 #            commit pushes) after 60 s, the quota step's usage read
 #            after 60 s (logged as "quota: usage read timed out after 60 s", failing nothing) and
 #            its status after 60 s, the github step's read after 20 s, the tmp, threads, digest and
-#            suite steps after 120 s, the disk step after 180 s, each reading and the place after 60 s, the
-#            level step, the sweep and the pack after 300 s and the janitor after 1200 s, each
+#            suite steps after 120 s, the disk step after 180 s, each reading, load read and place
+#            after 60 s, the level step, the sweep and the pack after 300 s and the janitor after
+#            1200 s, each
 #            logged as "<step>: failed: timed out after <n> s" (the quota step's as "quota: failed:
 #            team-quota status timed out after 60 s"; a janitor stopped so wrote no report, so the
 #            next run starts it again),
@@ -486,7 +501,8 @@
 # not run keeping its entry; the ledger step's count of lines that are not JSON objects, by line
 # number, with the time of the last line someone attending logged; whether
 # the coordinator step last saw a session named coordinator, and one named assistant, and since
-# which run each has not; the sweep findings it last saw, each with the time of the first look
+# which run each has not; whether the capacity step last saw the cores full, since when and in what
+# words; the sweep findings it last saw, each with the time of the first look
 # that saw it, and the time of the run's look, none when the run made none), heartbeat.log
 # ("<UTC time> <step>: <what happened>", kept to its last 1000 lines once it passes 2000),
 # heartbeat-failures.log (each of its lines that
@@ -515,9 +531,10 @@
 # commands, the level step's 300 s, the sweep's 300 s, the janitor's 1200 s, the run's 4320 s,
 # enable's 60 s wait for the run's lock and the 10 s after a time limit at which a command still
 # running is killed, TEAM_TIMERS_FAILURES_DAYS the failures log's 30 days, and
-# TEAM_TIMERS_HEALTH_RUNS, TEAM_TIMERS_HEALTH_STALE_MINUTES, TEAM_TIMERS_HEALTH_STEP_RUNS and
-# TEAM_TIMERS_HEALTH_UNATTENDED_MINUTES the health view's and the alerts' 2 runs, 15 minutes, 12
-# runs and 60 minutes (the tests' seams). The notices (the alerts, the offline notice, the
+# TEAM_TIMERS_HEALTH_RUNS, TEAM_TIMERS_HEALTH_STALE_MINUTES, TEAM_TIMERS_HEALTH_STEP_RUNS,
+# TEAM_TIMERS_HEALTH_UNATTENDED_MINUTES and TEAM_TIMERS_HEALTH_CORES_MINUTES the health view's and
+# the alerts' 2 runs, 15 minutes, 12 runs, 60 minutes unattended and 60 minutes of full cores (the
+# tests' seams). The notices (the alerts, the offline notice, the
 # login-refused notice and the quota's and GitHub's crossings) are teamd's, kept in the ledger
 # (team notice list).
 # Exit 0 done, 1 refused or a step failed, 2 usage error, 75 GitHub unreachable or the lease
@@ -549,12 +566,13 @@ RETRY_SECONDS=60
 # step 180 (DISK_TIMEOUT), the threads step 120
 # (THREADS_TIMEOUT), the digest step 120 (DIGEST_TIMEOUT), the finished step 120 (its session list and each stop 30 s,
 # FINISHED_CALL_TIMEOUT, and no stop started once FINISHED_TIMEOUT has passed, so at most 90 s and
-# one last stop's 30), the capacity step's sample and place 60 each, the level step 300, the sweep
-# 300, the pack 300, the janitor 1200 and, on macOS only, the suite step 120 (SUITE_TIMEOUT). That is
-# 3710 s in all, 3910 s with the kills (10 s each for the other steps' nineteen commands and the
-# finished step's last stop), about 65 minutes; on Linux, 120 s and one kill less. The
-# lease step leaves a lease unrenewed only under 14 minutes old, so a run that hits every limit ends
-# with it about 79 minutes old, past the lease's hour (team-model's TTL_MINUTES), and the next run
+# one last stop's 30), the capacity step's sample, load read and place 60 each, the level step 300,
+# the sweep 300, the pack 300, the janitor 1200 and, on macOS only, the suite step 120
+# (SUITE_TIMEOUT). That is 3770 s in all, 3980 s with the kills (10 s each for the other steps'
+# twenty commands and the finished step's last stop), about 66 minutes; on Linux, 120 s and one kill
+# less. The lease step leaves a lease unrenewed only under 14 minutes old, so a run that hits every
+# limit ends with it about 80 minutes old, past the lease's hour (team-model's TTL_MINUTES), and
+# the next run
 # starts at the next mark, up to INTERVAL minutes and SLACK_SECONDS later, and renews behind its
 # read of origin. Another machine that has seen no renewal for that hour reads the lease as stale:
 # team lease take is refused there with exit 1, not 75, and team-resume there stops and names
@@ -877,7 +895,8 @@ status() {
 health_seams() {
   jq -cn --arg runs "${TEAM_TIMERS_HEALTH_RUNS:-}" --arg stale "${TEAM_TIMERS_HEALTH_STALE_MINUTES:-}" \
     --arg step "${TEAM_TIMERS_HEALTH_STEP_RUNS:-}" --arg unattended "${TEAM_TIMERS_HEALTH_UNATTENDED_MINUTES:-}" \
-    '{runs: $runs, stale_minutes: $stale, step_runs: $step, unattended_minutes: $unattended}'
+    --arg cores "${TEAM_TIMERS_HEALTH_CORES_MINUTES:-}" \
+    '{runs: $runs, stale_minutes: $stale, step_runs: $step, unattended_minutes: $unattended, cores_minutes: $cores}'
 }
 
 # The health view of the machine <name>, from the health record, the lease record and the fence
@@ -1650,11 +1669,35 @@ finished_warning() {
   step_fail finished "$1"
 }
 
-# The capacity step, on the holder after the finished step: team-capacity sample, then
-# team-capacity place --quiet, every run, each with its own time limit.
+# The capacity step, on the holder after the finished step: team-capacity sample, once that went
+# well the cores' read, then team-capacity place --quiet, every run, each with its own time limit.
 capacity_step() {
   run_step capacity "$CAPACITY_TIMEOUT" team-capacity sample
+  ((step_rc != 0)) || cores_read
   run_step capacity "$CAPACITY_TIMEOUT" team-capacity place --quiet
+}
+
+# Whether the machine's cores are full, and since when, as team-capacity load --json reads it, for
+# the health record; a read that fails is the capacity step failing with its reason, and the record
+# keeps what it holds.
+cores_read() {
+  local rc=0 out why='' at fact=''
+  at=$(date -u +%FT%TZ)
+  out=$(TEAM_HOME=$TEAM_HOME timeout --kill-after="$KILL_SECONDS" "$CAPACITY_TIMEOUT" "$bin/team-capacity" load --json 2>"$err" {run_fd}>&- ) || rc=$?
+  case $rc in
+    0)
+      fact=$(jq -c --arg at "$at" 'objects | select(.full | type == "boolean")
+        | {cores: {at: $at, full, since, says}}' <<<"$out" 2>/dev/null) || fact=''
+      [[ -n $fact ]] || why="team-capacity load --json printed no load"
+      ;;
+    124 | 137) why="timed out after $CAPACITY_TIMEOUT s" ;;
+    *) why=$(grep -q . "$err" && first_error || echo "team-capacity exited $rc") ;;
+  esac
+  if [[ -n $why ]]; then
+    step_failed capacity "$why"
+    return 0
+  fi
+  run_fact "$fact"
 }
 
 # The level step, on the holder after the capacity step: team-level tick, every run.
@@ -1733,12 +1776,13 @@ step_on() {
 # line it prints, and a failure logged with its first error, which fails the run (step_failed)
 # unless --fails-no-run is given, when it fails the step alone. With --warns, each line a command
 # that exits 0 says on stderr is a problem line too, its "team-<name>: " dropped, the step still
-# having gone well.
+# having gone well. The command's exit status is left in step_rc.
 run_step() {
   local rc=0 out line why fails_run=1 warns=''
   [[ $1 != --fails-no-run ]] || { fails_run='' && shift; }
   [[ $1 != --warns ]] || { warns=1 && shift; }
   out=$(TEAM_HOME=$TEAM_HOME timeout --kill-after="$KILL_SECONDS" "$2" "$bin/$3" "${@:4}" 2>"$err" {run_fd}>&-) || rc=$?
+  step_rc=$rc
   while IFS= read -r line; do
     [[ -z $line ]] || log "$1" "$line"
   done <<<"$out"

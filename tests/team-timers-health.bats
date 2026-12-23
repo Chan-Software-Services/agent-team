@@ -1796,3 +1796,158 @@ SH
   assert_equal "$(alerts_shown | wc -l)" 1
   jq -e '.content | startswith("The coordinator on home-pc has left 1 finding unattended for over an hour")' <<<"$(alerts_shown)"
 }
+
+# The full cores: the capacity step's team-capacity load --json, kept in the record as cores, and
+# the alert once they have been full for an hour. The sandbox's load file says what the machine's
+# load is, on its 12 cores.
+
+# The load file holding <load> as the machine's averages, 24 being 2 per core and so full.
+load_is() {
+  echo "$1 $1 $1 1/200 4242" >"$TEAM_LOADAVG"
+}
+
+# The stored readings: one every 10 minutes from <minutes> ago to 10 ago, each with the 5-minute
+# load <load> on 12 cores.
+stored_loads() {
+  mkdir -p "$state/capacity"
+  jq -cn --argjson first "$1" --argjson five "$2" 'range($first; 0; -10)
+    | {at: (now - . * 60 | floor | todate), os: "linux", cpu: null, load: {five: $five, cpus: 12},
+       memory: {total: 34359738368, available: 25769803776, team: 0, others: 8589934592}}' \
+    >"$state/capacity/readings.jsonl"
+}
+
+# A code checkout of the test's own whose team-capacity, the shared stub, logs each call
+# (stub_calls team-capacity) and runs the Bash read from stdin before the real one.
+fake_capacity() {
+  CODE_CHECKOUT=$BATS_TEST_TMPDIR/code
+  mkdir -p "$CODE_CHECKOUT"
+  [[ -d $CODE_CHECKOUT/bin ]] || copy_bin "$CODE_CHECKOUT/bin"
+  ln -f "$BATS_RUN_TMPDIR/shared/stub" "$CODE_CHECKOUT/bin/team-capacity"
+  { cat; echo "exec '$REPO_ROOT/bin/team-capacity' \"\$@\""; } | stub_script team-capacity
+}
+
+@test "each capacity step keeps the cores as team-capacity load reads them, logging nothing; a run with no such read keeps the record's" {
+  run_bin -0 team-timers run
+  jq -e '.cores | (.at | type) == "string" and del(.at) == {full: false, since: null,
+    says: "load 6 on 12 cores over 5 minutes, 0.5 per core; new work waits at 1.5 or more"}' "$record"
+  assert_equal "$(grep -c ' capacity: ' "$log" || true)" 0
+
+  load_is 24
+  run_bin -0 team-timers run
+  jq -e '.cores.full and (.cores.says | startswith("the machine'\''s cores are full"))' "$record"
+
+  # A sample that fails reads no load, and off the lease the step does not run: both keep it.
+  local kept file=$HOME/.config/agent-team/capacity.json
+  kept=$(jq -c .cores "$record")
+  load_is 6
+  mkdir -p "${file%/*}"
+  echo '{"minor_share": "a third"}' >"$file"
+  fake_capacity </dev/null
+  run_bin -1 team-timers run
+  assert_equal "$(jq -c .cores "$record")" "$kept"
+  assert_contains "$(stub_calls team-capacity)" '["sample"]'
+  assert_equal "$(stub_calls team-capacity | grep -c '"load"' || true)" 0
+  rm "$file"
+  run -0 "$REPO_ROOT/bin/team" lease release
+  run_bin -0 team-timers run
+  assert_equal "$(jq -c .cores "$record")" "$kept"
+}
+
+@test "a load read that fails, prints no load or hangs fails the capacity step with its reason, keeping the record's cores" {
+  run_bin -0 team-timers run
+  local kept
+  kept=$(jq -c .cores "$record")
+  fails_with() {
+    run_bin -1 team-timers run
+    assert_equal "$(grep ' capacity: ' <<<"$output" | cut -d' ' -f2-)" "capacity: failed: $1"
+    assert_equal "$(jq -r .steps.capacity.reason "$record")" "$1"
+    assert_equal "$(jq -c .cores "$record")" "$kept"
+  }
+  fake_capacity <<'EOF2'
+[[ $1 != load ]] || { echo "team-capacity: capacity.json is broken" >&2; exit 1; }
+EOF2
+  fails_with "capacity.json is broken"
+  # The load is read between the sample and the place, which still runs after a read that failed.
+  assert_equal "$(stub_calls team-capacity | grep -E '^\["(sample|load|place)"' | head -n 3)" \
+    $'["sample"]\n["load","--json"]\n["place","--quiet"]'
+  fake_capacity <<'EOF2'
+[[ $1 != load ]] || exit 0
+EOF2
+  fails_with "team-capacity load --json printed no load"
+  fake_capacity <<'EOF2'
+[[ $1 != load ]] || exec sleep 60
+EOF2
+  TEAM_TIMERS_CAPACITY_SECONDS=10 fails_with "timed out after 10 s"
+}
+
+@test "cores full for an hour post one alert, mentioning the figure's file; it resolves once they are not full, or the load can no longer be read" {
+  load_is 24
+  stored_loads 70 24
+  run_bin -0 team-timers run
+  local since says id
+  since=$(jq -r .cores.since "$record")
+  says=$(jq -r .cores.says "$record")
+  assert_equal "$since" "$(head -n 1 "$state/capacity/readings.jsonl" | jq -r .at)"
+  assert_equal "$says" "the machine's cores are full since $(clock "$since"): load 24 on 12 cores over 5 minutes, 2 per core, and new work waits at 1.5 or more"
+  id=$(jq -r .id <<<"$(alerts_shown)")
+  jq -e --arg text "The cores on home-pc have been full since $(clock "$since"), so new tasks and stowed ones wait while the work in flight goes on: $says. To let more in, raise load_per_core in ~/.config/agent-team/capacity.json on home-pc." \
+    '. == {id: .id, content: $text}' <<<"$(alerts_shown)"
+  assert_equal "$(alert_lines)" "alert: cores: posted to #coordinator (message $id)"
+
+  # Later runs post nothing more; the view says since when, and the sweep finds nothing in it.
+  run_bin -0 team-timers run
+  assert_equal "$(alerts_shown | wc -l)" 1
+  view
+  jq -e --arg since "$since" '. == {key: "cores", since: $since,
+    text: "the cores have been full since \($since)", alerting: true, sweep: null}' <<<"$(problem_of cores)"
+  assert_equal "$(jq -r .line <<<"$view")" "**Health**: the cores have been full since <t:$(date -d "$since" +%s):t>"
+  run "$REPO_ROOT/bin/team-sweep" --json
+  jq -e 'type == "array" and all(.[]; .kind != "health")' <<<"$output"
+
+  load_is 6
+  run_bin -0 team-timers run
+  [[ $(jq -r .content <<<"$(alerts_shown)") == *$'\n'"-# Resolved at "[0-9][0-9]:[0-9][0-9]. ]]
+  assert_equal "$(alert_lines | tail -n 1)" "alert: cores: resolved (message $id edited)"
+  assert_equal "$(open_alerts)" ""
+
+  # Full again is a later incident, and a load that can no longer be read ends that one too.
+  load_is 24
+  run_bin -0 team-timers run
+  assert_equal "$(alerts_shown | wc -l)" 2
+  rm "$TEAM_LOADAVG"
+  run_bin -0 team-timers run
+  assert_equal "$(open_alerts)" ""
+  jq -e '.cores.full == false and (.cores.says | startswith("the load average could not be read ("))' "$record"
+}
+
+@test "the cores problem needs 60 minutes of full cores, read at most 15 minutes ago and not ahead, in this holding of the lease" {
+  run_bin -0 team-timers run
+  # raised <jq filter on the record> <true or false>
+  raised() {
+    date_record ".cores = {at: ago(0), full: true, since: ago(61), says: \"full\"} | $1"
+    view
+    assert_equal "$1 $(problem_of cores | jq '. != null')" "$1 $2"
+  }
+  raised . true
+  raised '.cores.since = ago(59)' false
+  raised '.cores.since = ago(60)' true
+  raised '.cores.since = null' false
+  raised '.cores.full = false' false
+  raised '.cores.at = ago(14)' true
+  raised '.cores.at = ago(16)' false
+  raised '.cores.at = ago(-2)' false
+  raised 'del(.cores)' false
+  jq -e '.ok' <<<"$view"
+  TEAM_TIMERS_HEALTH_CORES_MINUTES=30 raised '.cores.since = ago(31)' true
+  TEAM_TIMERS_HEALTH_CORES_MINUTES=30 raised '.cores.since = ago(29)' false
+
+  # It comes after the unattended findings and before a failing step.
+  raised '.findings = [{key: "T9/stray/x", since: ago(61), text: "stray"}] | .findings_at = ago(0)
+    | .ledger.last_event = null | .steps.queue = {since: ago(1), runs: 1, reason: "r", run: "r"}' true
+  assert_equal "$(jq -r '[.problems[].key] | join(" ")' <<<"$view")" "unattended cores step-queue"
+
+  # A record from before this holding says nothing of the cores.
+  date_lease_record --take 10
+  raised '.written = ago(30)' false
+  raised '.written = ago(0)' true
+}
