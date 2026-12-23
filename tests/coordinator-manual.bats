@@ -679,6 +679,9 @@ $WORKER_INSTRUCTIONS"
   asked=$(grep -nF 'send `ASSISTANT STOW` to the assistant' "$skill" | cut -d: -f1 | tail -n 1)
   waited=$(grep -nF 'wait for its `ASSISTANT PAUSED stowed`' "$skill" | cut -d: -f1 | tail -n 1)
   ((stow < asked && asked <= waited && waited < run))
+  # Sent alone, and skipped at a permission prompt: sent in a batch it stalled a shutdown.
+  grep -qF 'Send `ASSISTANT STOW` as the only call of its turn' "$skill"
+  grep -qF 'When the send raises a permission prompt, skip it' "$skill"
   awk '$0 == "## The same-machine case: \"shut down\"" { on = 1; next } /^## / { on = 0 } on' "$skill" |
     grep -qF 'Step 4 sends `ASSISTANT STOW` too'
   grep -qF '`team-handoff --retire`' "$skill"
