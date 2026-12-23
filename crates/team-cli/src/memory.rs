@@ -5,7 +5,8 @@ use std::path::PathBuf;
 use clap::Subcommand;
 use team_api::client::{Client, ClientError};
 use team_api::wire::{
-    MemoryApproveRequest, MemoryCollectRequest, MemoryDropRequest, MemoryFile, MemoryItem,
+    MemoryApproveRequest, MemoryCollectRequest, MemoryDropRequest, MemoryDueLimits,
+    MemoryDueProject, MemoryDueQuery, MemoryDueReview, MemoryFile, MemoryItem,
     MemoryRegroupRequest, MemoryTicketRequest,
 };
 use team_core::memory::{has_index, indexed_projects, read_directory};
@@ -128,6 +129,36 @@ pub enum Command {
         json: bool,
     },
     #[command(
+        about = "Say which projects' memories are due for a check, and list one project's",
+        after_long_help = "Reads teamd's memory_due answer, for each project named, or every project of the registry in its order when none is: how many of its memories and waiting rules are due for a check, how late the oldest check is, the reviews it has had (tasks of path memory-review) and whether the next one is due. The team's own project counts memory/coordinator/, memory/assistant/ and each directory of memory/ that no project owns beside its own.\nA memory is due when its until has come (ended) or cannot be judged, when its file cannot be read or its front matter is broken (both unreadable), when it was never checked or was edited since its last check, and when that check is as old as the days between checks; a rule is due when it has waited its days for a decision. A memory whose asked names an open task waits on Daniel and is not due.\nPrints a line for each project: \"<project>: <d> due of <n> memories and <w> waiting rules (<e> ended, <u> unreadable, <c> never checked or edited since, <o> checked <days> days ago or more, <r> rules waiting <days> days), oldest check <l> days late, <a> asked of Daniel; last review <T<m>, opened <date>|none>; <state>\", the state \"review due: <reason>\", \"review open: T<n>\" or \"not due\".\n--list prints one project's due memories and rules in the order a review takes them, after three lines that start with #: the project, its previous review, and the standing text to read or the review that last read it. A row is tab-separated: \"memory<TAB><directory><TAB><name><TAB><mark><TAB><reason>\", or \"rule<TAB><id><TAB><n>d<TAB><file><TAB><summary>\", the file, under the team home, holding the rule's whole text.\n--json prints one object of schema team-memory-due/1: {schema, limits: {days_between_checks, days_a_rule_waits, rows_a_review, days_between_reviews}, projects, findings}, each project {project, directories, memories, waiting_rules, due: {ended, unreadable, unchecked, aged, rules}, late_days, asked, standing: {task, opened} or null, last: {task, opened} or null, open, review_due, reason}, and a finding {task, kind, session, name, next, text} of kind memory-due for each project whose review is due; with --list it holds the list's text as list.\nWrites nothing.\nExits 0 whatever is due, 1 for a project the registry does not hold, naming it, 2 a malformed command line, --list with no project or with two included, 75 when teamd does not answer, or when memory/ or a project's directory cannot be read, naming the path it could not read."
+    )]
+    Due {
+        #[arg(
+            value_name = "PROJECT",
+            help = "A project of the registry; none answers for every one"
+        )]
+        projects: Vec<String>,
+        #[arg(long, help = "Print one JSON object")]
+        json: bool,
+        #[arg(long, help = "List the one project's due memories and rules")]
+        list: bool,
+        #[arg(
+            long,
+            value_name = "N",
+            requires = "list",
+            help = "At most this many rows in the list; without it, the rows a review takes"
+        )]
+        limit: Option<usize>,
+    },
+    #[command(
+        about = "Print the mark of a memory file as it is now",
+        after_long_help = "Reads each file itself, with no teamd, and prints \"<mark><TAB><file>\" for each, in the order given: the mark team memory due --list gives a memory, which its check's stamp holds, so a memory whose mark has changed was edited since. The stamp itself and the keys a check writes are outside the mark.\nA file that cannot be read has the mark \"-\".\nWrites nothing.\nExits 0, 1 when a file is not there, naming it and printing no mark, 2 a malformed command line."
+    )]
+    Mark {
+        #[arg(value_name = "FILE", required = true, help = "A memory's file")]
+        files: Vec<PathBuf>,
+    },
+    #[command(
         about = "Turn a rule into work: the script or hook that could hold it",
         after_long_help = "Sends the memory_ticket verb to teamd, which amends a proposed rule into a work proposal with the summary, the queue's to approve.\nPrints \"<id> is work now\"."
     )]
@@ -167,6 +198,21 @@ fn plain(
         Command::Collect { task, files } => collect(platform, &task, &files, stderr),
         Command::List { task, json } => list(platform, task.as_ref(), json),
         Command::Check { .. } => Ok(String::new()),
+        Command::Due {
+            projects,
+            json,
+            list,
+            limit,
+        } => due(
+            platform,
+            &MemoryDueQuery {
+                projects,
+                list,
+                limit,
+            },
+            json,
+        ),
+        Command::Mark { files } => marks(platform, &files),
         Command::Approve {
             id,
             rule,
@@ -290,6 +336,75 @@ fn checked(
         .map(|line| format!("{line}\n"))
         .collect();
     Ok((text, code))
+}
+
+fn due(platform: &dyn Platform, query: &MemoryDueQuery, json: bool) -> Result<String, ClientError> {
+    if let Some(name) = query.projects.iter().find(|name| !rules::valid_name(name)) {
+        return Err(ClientError::local(ItemReason::MemoryRefused(format!(
+            "{name:?} is no project's name"
+        ))));
+    }
+    let answer = client(platform)?.memory_due(query)?;
+    if json {
+        let text = serde_json::to_string(&answer).map_err(|error| {
+            ClientError::local(TeamdReason::AnswerNotSerialized(error.to_string()))
+        })?;
+        return Ok(format!("{text}\n"));
+    }
+    Ok(answer.list.unwrap_or_else(|| {
+        answer
+            .projects
+            .iter()
+            .map(|project| due_line(project, &answer.limits))
+            .collect()
+    }))
+}
+
+fn due_line(project: &MemoryDueProject, limits: &MemoryDueLimits) -> String {
+    let due = &project.due;
+    let last = project.last.as_ref().map_or_else(
+        || "none".to_owned(),
+        |MemoryDueReview { task, opened }| format!("{task}, opened {opened}"),
+    );
+    let state = match (&project.reason, &project.open) {
+        (Some(reason), _) => format!("review due: {reason}"),
+        (None, Some(task)) => format!("review open: {task}"),
+        (None, None) => "not due".to_owned(),
+    };
+    format!(
+        "{}: {} due of {} memories and {} waiting rules ({} ended, {} unreadable, {} never checked or edited since, {} checked {} days ago or more, {} rules waiting {} days), oldest check {} days late, {} asked of Daniel; last review {last}; {state}\n",
+        project.project,
+        due.total(),
+        project.memories,
+        project.waiting_rules,
+        due.ended,
+        due.unreadable,
+        due.unchecked,
+        due.aged,
+        limits.days_between_checks,
+        due.rules,
+        limits.days_a_rule_waits,
+        project.late_days,
+        project.asked,
+    )
+}
+
+fn marks(platform: &dyn Platform, files: &[PathBuf]) -> Result<String, ClientError> {
+    let mut text = String::new();
+    for path in files {
+        let read = match platform.read(path) {
+            Ok(None) => {
+                return Err(ClientError::local(ItemReason::MemoryRefused(format!(
+                    "{} is not there",
+                    path.display()
+                ))));
+            }
+            Ok(Some(bytes)) => Some(String::from_utf8_lossy(&bytes).into_owned()),
+            Err(_) => None,
+        };
+        let _ = writeln!(text, "{}\t{}", rules::mark(read.as_deref()), path.display());
+    }
+    Ok(text)
 }
 
 fn collect(

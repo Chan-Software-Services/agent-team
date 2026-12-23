@@ -1510,7 +1510,8 @@ fn due_lists_one_projects_rows_with_the_file_that_holds_each_rule() {
     home.memory("proj", "a-ended", "  until: T1 closed\n  asked: T1\n", None);
     home.memory("proj", "c-edited", "", Some(1));
     let edited = home.text("memory/proj/c-edited.md").expect("the memory");
-    home.write("memory/proj/c-edited.md", &format!("{edited}More.\n"));
+    let edited = format!("{edited}More.\n");
+    home.write("memory/proj/c-edited.md", &edited);
     let served = home.serve();
     let list = served.due_list("proj", None);
     let lines: Vec<&str> = list.lines().collect();
@@ -1528,6 +1529,7 @@ fn due_lists_one_projects_rows_with_the_file_that_holds_each_rule() {
     assert_eq!(home.text(rows[1][3]).as_deref(), Some(RULE));
     assert_eq!((rows[2][2], rows[2][4]), ("b-new", "never-checked"));
     assert_eq!((rows[3][2], rows[3][4]), ("c-edited", "edited"));
+    assert_eq!(rows[3][3], team_model::memory::mark(Some(&edited)));
     assert_eq!(served.due_list("proj", Some(1)).lines().count(), 4);
     for projects in [vec![], vec!["proj".to_owned(), "other".to_owned()]] {
         let refused = served

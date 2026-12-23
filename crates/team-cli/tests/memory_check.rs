@@ -235,3 +235,46 @@ fn an_index_link_that_leads_nowhere_fails_the_check_and_is_named() {
         );
     }
 }
+
+#[test]
+fn mark_prints_each_files_mark_with_no_teamd_and_a_stamp_leaves_it_as_it_was() {
+    use team_model::memory::{Checker, mark, stamp};
+    let home = home();
+    let plain = memory("a");
+    let day = "2026-12-20".parse().expect("a day");
+    let stamped = stamp(&plain, day, &Checker::Approve).expect("stamped");
+    write(home.path(), "a.md", &plain);
+    write(home.path(), "b.md", &stamped);
+    write(home.path(), "c.md", &format!("{plain}More.\n"));
+    write(home.path(), "d.md", &plain);
+    let at = |name: &str| home.path().join(name).display().to_string();
+    let files = [at("a.md"), at("b.md"), at("c.md"), at("d.md")];
+    set_mode(&home.path().join("d.md"), 0o000);
+    let words: Vec<&str> = ["mark"]
+        .into_iter()
+        .chain(files.iter().map(String::as_str))
+        .collect();
+    let (code, out, err) = team(home.path(), &words);
+    assert_eq!((code, err.as_str()), (Some(0), ""));
+    let known = mark(Some(&plain));
+    let edited = mark(Some(&format!("{plain}More.\n")));
+    assert_ne!(known, edited);
+    assert_eq!(
+        out,
+        format!(
+            "{known}\t{}\n{known}\t{}\n{edited}\t{}\n-\t{}\n",
+            files[0], files[1], files[2], files[3]
+        )
+    );
+}
+
+#[test]
+fn mark_names_a_file_that_is_not_there_and_prints_no_mark() {
+    let home = home();
+    write(home.path(), "a.md", &memory("a"));
+    let there = home.path().join("a.md").display().to_string();
+    let gone = home.path().join("gone.md").display().to_string();
+    let (code, out, err) = team(home.path(), &["mark", &there, &gone]);
+    assert_eq!((code, out.as_str()), (Some(1), ""));
+    assert!(err.contains(&format!("{gone} is not there")), "{err}");
+}

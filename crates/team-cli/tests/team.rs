@@ -355,6 +355,7 @@ const EVERY_COMMAND_THAT_CALLS_TEAMD: &[&[&str]] = &[
     &["consult", "list"],
     &["consult", "show", "0123456789ab"],
     &["memory", "list"],
+    &["memory", "due"],
     &["memory", "approve", "M1"],
     &["memory", "drop", "--reason", "gone", "M1"],
     &["queue", "amend", "--summary", "s", "Q1"],
@@ -1117,6 +1118,139 @@ fn consult_list_prints_a_line_a_consult_and_sends_the_filters() {
     let seen = seen.lock().expect("lock");
     assert_eq!(seen[0].0, "/v1/consults");
     assert_eq!(seen[0].1.as_deref(), Some("task=T7&session=0a1b2c3d"));
+}
+
+fn due_project(name: &str, last: &Value, open: &Value, reason: &Value) -> Value {
+    serde_json::json!({
+        "project": name, "directories": [name], "memories": 12, "waiting_rules": 6,
+        "due": {"ended": 1, "unreadable": 2, "unchecked": 3, "aged": 4, "rules": 5},
+        "late_days": 9, "asked": 7, "standing": null, "last": last, "open": open,
+        "review_due": !reason.is_null(), "reason": reason,
+    })
+}
+
+fn due_answer(list: Option<&str>) -> Value {
+    let review = serde_json::json!({"task": "T8", "opened": "2026-12-01"});
+    let mut answer = serde_json::json!({
+        "schema": "team-memory-due/1",
+        "limits": {
+            "days_between_checks": 21, "days_a_rule_waits": 8, "rows_a_review": 120,
+            "days_between_reviews": 3,
+        },
+        "projects": [
+            due_project("proj", &review, &serde_json::json!("T9"), &serde_json::json!("a memory has ended")),
+            due_project("other", &Value::Null, &serde_json::json!("T9"), &Value::Null),
+            due_project("third", &Value::Null, &Value::Null, &Value::Null),
+        ],
+        "findings": [{
+            "task": null, "kind": "memory-due", "session": "proj", "name": null,
+            "next": "run the memory-review skill", "text": "memory review due for proj",
+        }],
+    });
+    if let Some(list) = list {
+        answer["list"] = serde_json::json!(list);
+    }
+    answer
+}
+
+#[test]
+fn memory_due_prints_a_line_a_project_with_its_counts_its_last_review_and_its_state() {
+    let fixture = fixture();
+    let answer = due_answer(None);
+    serve(&fixture, "/v1/memory/due", (200, answer.to_string()));
+
+    let output = team(&fixture, &["memory", "due"]);
+
+    assert_eq!(output.status.code(), Some(0), "{}", text(&output.stderr));
+    let counts = "15 due of 12 memories and 6 waiting rules (1 ended, 2 unreadable, 3 never checked or edited since, 4 checked 21 days ago or more, 5 rules waiting 8 days), oldest check 9 days late, 7 asked of Daniel";
+    assert_eq!(
+        text(&output.stdout),
+        format!(
+            "proj: {counts}; last review T8, opened 2026-12-01; review due: a memory has ended\n\
+             other: {counts}; last review none; review open: T9\n\
+             third: {counts}; last review none; not due\n"
+        )
+    );
+    let output = team(&fixture, &["memory", "due", "--json"]);
+    let printed: Value = serde_json::from_str(&text(&output.stdout)).expect("json");
+    assert_eq!(printed, answer);
+}
+
+#[test]
+fn memory_due_with_no_teamd_exits_75_and_prints_nothing_on_stdout() {
+    let fixture = fixture();
+    for words in [
+        &["memory", "due"][..],
+        &["memory", "due", "--json"],
+        &["memory", "due", "proj", "--list"],
+    ] {
+        let output = team(&fixture, words);
+        assert_eq!(output.status.code(), Some(75), "{words:?}");
+        assert_eq!(text(&output.stdout), "", "{words:?}");
+        assert!(text(&output.stderr).contains("teamd"), "{words:?}");
+    }
+}
+
+#[test]
+fn memory_due_list_prints_the_answers_rows_and_sends_the_project_and_the_limit() {
+    let fixture = fixture();
+    let seen = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+    let log = seen.clone();
+    let rows = "# project proj\nmemory\tproj\ta\tm\tended\n";
+    serving(&fixture, move |call| {
+        log.lock()
+            .expect("lock")
+            .push((call.path.clone(), call.query.clone()));
+        Reply::json(200, due_answer(Some(rows)).to_string())
+    });
+
+    for words in [
+        &["memory", "due", "proj", "--list"][..],
+        &["memory", "due", "--list", "--limit", "5", "proj"],
+        &["memory", "due", "proj", "other"],
+    ] {
+        let output = team(&fixture, words);
+        assert_eq!(output.status.code(), Some(0), "{}", text(&output.stderr));
+        assert_eq!(text(&output.stdout), rows);
+    }
+    let seen = seen.lock().expect("lock");
+    let sent: Vec<&str> = seen
+        .iter()
+        .map(|(_, query)| query.as_deref().unwrap_or_default())
+        .collect();
+    assert_eq!(seen[0].0, "/v1/memory/due");
+    assert_eq!(
+        sent,
+        [
+            "project=proj&list=true",
+            "project=proj&list=true&limit=5",
+            "project=proj&project=other"
+        ]
+    );
+}
+
+#[test]
+fn memory_due_takes_a_list_of_exactly_one_project_and_refuses_a_name_no_project_has() {
+    let fixture = fixture();
+    for words in [
+        &["memory", "due", "--list"][..],
+        &["memory", "due", "--list", "proj", "other"],
+        &["memory", "due", "proj", "--limit", "5"],
+        &["memory", "mark"],
+    ] {
+        let output = team(&fixture, words);
+        assert_eq!(output.status.code(), Some(2), "{words:?}");
+        assert_eq!(text(&output.stdout), "", "{words:?}");
+        assert!(
+            text(&output.stderr).contains(&format!("Usage: team memory {}", words[1])),
+            "{}",
+            text(&output.stderr)
+        );
+    }
+    let output = team(&fixture, &["memory", "due", "a&list=true"]);
+    assert_eq!(output.status.code(), Some(1));
+    assert_eq!(text(&output.stdout), "");
+    assert!(text(&output.stderr).contains("a&list=true"));
 }
 
 #[test]
