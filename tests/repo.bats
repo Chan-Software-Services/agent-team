@@ -4525,7 +4525,7 @@ SH
   run -0 --separate-stderr "$copy/tests/run" shellcheck --changed base
   [[ $(head -n 1 <<<"$output") =~ ^shellcheck\ 9\.9\.9\ --changed\ base:\ 1\ of\ [1-9][0-9]+\ scripts$ ]]
   assert_equal "$(sed -n 2p <<<"$output")" "  bin/team-zzalpha"
-  assert_contains "$output" "tests/run shellcheck: 0m 0"
+  [[ $(tail -n 1 <<<"$output") =~ ^tests/run\ shellcheck:\ [0-9]+m\ [0-9]+s$ ]]
   assert_equal "$(grep -v '"--version"' "$STUB_CALLS/shellcheck.log")" '["-x","bin/team-zzalpha"]'
   # The base defaults to origin/dev, and a finding fails the run.
   git -C "${copy:?}" update-ref refs/remotes/origin/dev base
@@ -4623,7 +4623,7 @@ SH
   assert_equal "$output" ""
   run -0 --separate-stderr "$copy/tests/run" shellcheck --changed base
   assert_equal "$(head -n 1 <<<"$output")" "shellcheck: no shell script changed since base, so none is checked"
-  assert_contains "$output" "tests/run shellcheck: 0m 0"
+  [[ $(tail -n 1 <<<"$output") =~ ^tests/run\ shellcheck:\ [0-9]+m\ [0-9]+s$ ]]
   [[ ! -e $STUB_CALLS/shellcheck.log ]]
 }
 
