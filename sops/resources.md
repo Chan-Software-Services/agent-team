@@ -79,7 +79,7 @@ With `T` the memory total, `C` the cores, `s` the level's share (0 for none), an
 - the CPU budget is `max(0, min(s * C, C - O_c - reserve_cores))`, from the newest reading with CPU, or `s * C` when none has.
 
 So none's budget is 0, and no level's is more than what Daniel's programs leave.
-`C` is the machine's cores, `nproc --all` (but in `team-capacity jobs`, which counts with plain `nproc`), since plain `nproc` follows the cgroup's CPU quota: a reading a worker takes inside the slice would else shrink the CPU budget, and with it the quota.
+`C` is the machine's cores, `nproc --all` (but in `team-capacity jobs` when no reading has CPU, which then counts with plain `nproc`), since plain `nproc` follows the cgroup's CPU quota: a reading a worker takes inside the slice would else shrink the CPU budget, and with it the quota.
 A command that needs the budget takes a reading first when the newest is more than 10 minutes old.
 `team-capacity jobs` is the floor of the CPU budget, at least 1, read from the stored readings without taking one: `tests/run` runs that many `shellcheck` processes or bats files at once, and `team-checks` gives it to its commands as `TEAM_JOBS` (`nproc` with no team home, no reading, or a malformed record or settings).
 What the team's live work reserves is said in "Admission" below: a live session its use and one shared spike allowance, a new one the larger of its estimate and its use for its first 10 minutes, a stack, a heavy run and a gate the larger of their kind's estimate and their use.
@@ -302,7 +302,7 @@ So `team-capacity` also reads the machine's 5-minute load average, and new work 
 | T0 and ops | never asked | As for memory |
 
 A ticket's builder beside another in a parallel phase passes too, since the phase's cap of 3 bounds it.
-`launch_is_new` in `bin/lib/ledger.jq` is the one statement of the table, and `cpu_load` in `bin/lib/capacity.jq` the one judge of the load.
+`launch_is_new` in `bin/lib/ledger.jq` is the one statement of which role of a task is new work, and `cpu_load` in `bin/lib/capacity.jq` the one judge of the load.
 
 `admit` judges level none, then memory, then the CPU, and refuses new work on full cores with exit 75: `no room for session:builder: the machine's cores are full since 22:19: load 29.02 on 8 cores over 5 minutes, 3.63 per core, and new work waits at 1.5 or more; room comes when the running work eases`.
 While full, `team queue list` says there is no room, naming the load unless the level is none, no reading gives a budget or the team is over budget, so no `queue-ready` finding names a proposal, and `plan` fits no stowed task and no refused launch of new work, so no `level-resume` or `level-launch` finding names one.

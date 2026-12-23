@@ -124,10 +124,10 @@
 #          available, team, team_swap, others} in bytes, cpu: {cpus, seconds (since the snapshot),
 #          team, others} in cores busy, or null when the CPU was not read}. The load: the second
 #          number of /proc/loadavg on Linux, and of what LC_ALL=C sysctl -n vm.loadavg prints on
-#          macOS. The cores, here and wherever the machine's cores size a budget (but jobs, which
-#          asks how many processes to run), are nproc --all's, never nproc's, which follows the
-#          cgroup's CPU quota. The memory: on Linux /proc/meminfo's MemTotal and MemAvailable; on
-#          macOS sysctl -n hw.memsize, and vm_stat's free,
+#          macOS. The cores, here and wherever the machine's cores size a budget (but jobs with no
+#          reading with CPU, which asks how many processes to run), are nproc --all's, never
+#          nproc's, which follows the cgroup's CPU quota. The memory: on Linux /proc/meminfo's
+#          MemTotal and MemAvailable; on macOS sysctl -n hw.memsize, and vm_stat's free,
 #          inactive, speculative and purgeable pages times its page size. The processes are ps
 #          -A -o pid=,ppid=,rss=,time= with each one's working directory, from /proc/<pid>/cwd
 #          on Linux and one lsof -a -d cwd -Fpn on macOS (none when it cannot be read, another
