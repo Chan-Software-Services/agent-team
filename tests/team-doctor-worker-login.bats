@@ -370,7 +370,8 @@ EOF
   branch_rules "$CONVENTIONER_REPO" main unprotected
   fails_with "$fails dev and main on $CONVENTIONER_REPO to the owner" "$RULESET_FIX"
   branch_rules "$CONVENTIONER_REPO" dev refused
-  fails_with "$fails main on $CONVENTIONER_REPO to the owner" "$RULESET_FIX"
+  # dev is held already, so the command is named for main alone.
+  fails_with "$fails main on $CONVENTIONER_REPO to the owner" "$(setup_fix main)"
   # An update rule refuses no deletion: that takes a deletion rule the login never bypasses.
   branch_rules "$CONVENTIONER_REPO" main refused
   echo '[{"type": "update", "ruleset_id": 11}]' >"$dir/dev.rules"
@@ -514,7 +515,7 @@ setup_fix() {
     queued_rules "$CONVENTIONER_REPO" dev "$filter"
     # team-repo-create adds no ruleset to a queued base, so it is the fix only with the queue gone.
     fix=$DOC
-    [[ $filter != *'!= "merge_queue"'* ]] || fix=$RULESET_FIX
+    [[ $filter != *'!= "merge_queue"'* ]] || fix=$(setup_fix dev)
     fails_with "$fails" "$fix"
   done
   # A ruleset the login can bypass, in any way, holds it to nothing.

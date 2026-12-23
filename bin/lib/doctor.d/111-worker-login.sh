@@ -131,8 +131,7 @@ worker_ruleset_change() {
 # worker_open_fix <repo> <project> <base> <login> <open branch>...
 worker_open_fix() {
   local repo=$1 project=$2 base=$3 login=$4 branch rules base_rules change setup i
-  local open=("${@:5}") fixes=() unruled=() off=("$base")
-  [[ $base == main ]] || off+=(main)
+  local open=("${@:5}") fixes=() unruled=()
   base_rules=$(with_worker_login bounded 30 gh api "repos/$repo/rules/branches/$base" --paginate 2>"$err" </dev/null) || return 1
   for i in "${!open[@]}"; do
     branch=${open[i]} rules=$base_rules change=''
@@ -150,9 +149,9 @@ worker_open_fix() {
       unruled+=("$branch")
     fi
   done
-  # With no ruleset to change, the command is said to hold the login off the base and main alike.
-  ((${#unruled[@]} == ${#open[@]})) || off=("${unruled[@]}")
-  printf -v setup '%s and ' "${off[@]}"
+  # The command is named for the open branches with no update rule alone: it adds nothing for one
+  # that has it, and a branch that is not open is held already.
+  printf -v setup '%s and ' "${unruled[@]}"
   setup="on Daniel's word, team-repo-create --setup-only $project --word <message id> adds the rulesets that hold the worker login off ${setup% and }, as $doc says"
   ! github_queued "$base_rules" || setup=$doc
   for i in "${!open[@]}"; do fixes[i]=${fixes[i]:-$setup}; done
