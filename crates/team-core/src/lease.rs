@@ -112,13 +112,7 @@ impl<'a> Leases<'a> {
     pub fn status(&self) -> Result<Shown, Error> {
         let _lock = self.lock()?;
         let offline = self.offline()?;
-        let (lease, unconfirmed) = match self.read()? {
-            Read::Origin { lease, .. } => (lease, None),
-            answer @ (Read::Unreachable(_) | Read::LoginRefused(_)) => (
-                self.last_known()?.unwrap_or_else(Lease::released),
-                Some(unanswered(answer, UNCONFIRMED)),
-            ),
-        };
+        let (lease, unconfirmed) = self.newest()?;
         let mut seen = self.seen(lease)?;
         let mut fenced_now = None;
         if unconfirmed.is_none()
@@ -138,6 +132,33 @@ impl<'a> Leases<'a> {
             view: LeaseView::of(&seen, offline.as_ref(), unconfirmed.is_none()),
             unconfirmed,
             fenced_now,
+        })
+    }
+
+    pub fn held_by_no_other(&self, does: &str) -> Result<(), Error> {
+        let _lock = self.lock()?;
+        let (lease, _) = self.newest()?;
+        match lease.holder {
+            Some(holder) if holder != self.place.machine => {
+                Err(Error::from(LeaseReason::LeaseRefusalLost {
+                    machine: self.place.machine.clone(),
+                    holder,
+                    state: lease.state.word().to_owned(),
+                    epoch: lease.epoch,
+                    does: does.to_owned(),
+                }))
+            }
+            _ => Ok(()),
+        }
+    }
+
+    fn newest(&self) -> Result<(Lease, Option<Error>), Error> {
+        Ok(match self.read()? {
+            Read::Origin { lease, .. } => (lease, None),
+            answer @ (Read::Unreachable(_) | Read::LoginRefused(_)) => (
+                self.last_known()?.unwrap_or_else(Lease::released),
+                Some(unanswered(answer, UNCONFIRMED)),
+            ),
         })
     }
 
