@@ -336,7 +336,7 @@ impl Scheduler {
                         return Vec::new();
                     }
                     let given_up = format!(
-                        "heartbeat: the run started at {start} has not been looked for since {}, so it is taken as ended",
+                        "heartbeat: the run started at {start} could not be looked for since {}, so it is taken as ended",
                         text(*since)
                     );
                     self.running = None;

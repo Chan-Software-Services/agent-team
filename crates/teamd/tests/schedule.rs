@@ -1169,7 +1169,7 @@ fn reads_that_go_on_failing_stop_holding_the_marks_back() {
     assert_eq!(
         machine.tick(&mut next).lines,
         vec![
-            "heartbeat: the run started at 2026-12-03T12:05:00Z has not been looked for since 2026-12-03T12:06:00Z, so it is taken as ended"
+            "heartbeat: the run started at 2026-12-03T12:05:00Z could not be looked for since 2026-12-03T12:06:00Z, so it is taken as ended"
         ]
     );
     assert!(!machine.state().join("heartbeat-run.json").exists());
