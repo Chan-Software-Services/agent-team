@@ -722,8 +722,8 @@ decode_unplain() {
     $'cat > notes.md <<\'EOF\'\n$(base64 -d secret.b64)\nEOF'
   # A decode to a file the same call runs passes: the guard does not read what a decoder writes.
   passes "base64 -d setup.b64 > x.sh; bash x.sh"
-  # A plain call of many lines with no decoder passes well within the hook's 10 s timeout, the
-  # row naming a line only for a refusal; its time goes to fd 3 as a timing line.
+  # A plain call of many lines with no decoder passes within 10 s, well under the hook's 60 s
+  # timeout, the row naming a line only for a refusal; its time goes to fd 3 as a timing line.
   local long before took
   long=$(printf 'cat setup.b64\n%.0s' {1..2000}; echo base64 setup.sh)
   before=$EPOCHREALTIME
