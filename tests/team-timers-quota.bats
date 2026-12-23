@@ -40,22 +40,6 @@ setup() {
   usage_read_now
 }
 
-WEEK_RESETS=2036-11-17T09:00:00Z
-HOUR_RESETS=2036-11-14T18:00:00Z
-
-# Write this machine's reading: reading <week used> [<5-hour used> [<Fable's used>]], read now,
-# the week resetting at $WEEK_RESETS (or $week_resets when set) and the 5-hour window at
-# $HOUR_RESETS.
-reading() {
-  mkdir -p "$state"
-  jq -cn --arg at "$(date -u +%FT%TZ)" --argjson week "$1" --argjson hour "${2:-10}" --arg fable "${3:-}" \
-    --arg week_resets "${week_resets:-$WEEK_RESETS}" --arg hour_resets "$HOUR_RESETS" \
-    '{at: $at, machine: "home-pc",
-      windows: {five_hour: {used: $hour, resets_at: $hour_resets}, seven_day: {used: $week, resets_at: $week_resets}},
-      models: (if $fable == "" then [] else [{name: "Fable", used: ($fable | tonumber), resets_at: $week_resets}] end)}' \
-    >"$state/quota.json"
-}
-
 # The texts of the alerts teamd posted to the stub Discord, one per line, in order.
 alerts_posted() {
   door_alerts
@@ -150,7 +134,7 @@ quota_log() {
 }
 
 @test "the week past 70% is kept for the digest with its local reset time, never posted; the same or a higher reading below 90% keeps it as it is" {
-  reading 72
+  quota_reading 72
   run_bin -0 team-timers run
   local text
   text="Claude usage: the week is at 72%, past 70%; it resets $(local_clock "$WEEK_RESETS")."
@@ -161,7 +145,7 @@ quota_log() {
   assert_equal "$(quota_log)" "quota: seven_day/70/$WEEK_RESETS: kept for the digest"
 
   run_bin -0 team-timers run
-  reading 85
+  quota_reading 85
   run_bin -0 team-timers run
   assert_equal "$(quota_texts)" "$text"
   # Logged once, at its opening.
@@ -176,9 +160,9 @@ quota_log() {
 }
 
 @test "crossing 90% replaces the week's 70% notice, and the 5-hour window and Fable's week at 90% each keep their own text" {
-  reading 72
+  quota_reading 72
   run_bin -0 team-timers run
-  reading 91 95 90
+  quota_reading 91 95 90
   run_bin -0 team-timers run
   local week hour
   week=$(local_clock "$WEEK_RESETS") hour=$(local_clock "$HOUR_RESETS")
@@ -194,19 +178,19 @@ Claude usage: the week is at 91%, past 90%; it resets $week."
 }
 
 @test "a first reading already past 90% keeps the one crossing, not 70% as well" {
-  reading 93
+  quota_reading 93
   run_bin -0 team-timers run
   assert_equal "$(quota_texts)" "Claude usage: the week is at 93%, past 90%; it resets $(local_clock "$WEEK_RESETS")."
   assert_equal "$(alerts_posted)" ""
 }
 
 @test "a lower reading after a higher one in the same window changes nothing: a crossing kept stays until its window resets" {
-  reading 91
+  quota_reading 91
   run_bin -0 team-timers run
   # A newer reading below 90%, as another machine whose clock runs behind can give.
-  reading 89
+  quota_reading 89
   run_bin -0 team-timers run
-  reading 91
+  quota_reading 91
   run_bin -0 team-timers run
   assert_equal "$(quota_texts)" "Claude usage: the week is at 91%, past 90%; it resets $(local_clock "$WEEK_RESETS")."
   assert_equal "$(quota_keys)" "[\"seven_day/90/$WEEK_RESETS\"]"
@@ -218,7 +202,7 @@ Claude usage: the week is at 91%, past 90%; it resets $week."
 @test "a kept crossing whose window reset with no higher one is closed as reset, not as passed by a higher one" {
   # A crossing kept a week ago, whose reset has come, and the next week's reading is below 70%.
   keep_quota seven_day/70/2026-01-05T09:00:00Z "Claude usage: the week is at 72%, past 70%; it resets Mon 14:30."
-  week_resets=2036-11-24T09:00:00Z reading 60
+  week_resets=2036-11-24T09:00:00Z quota_reading 60
   run_bin -0 team-timers run
   assert_equal "$(alerts_posted)" ""
   assert_equal "$(quota_keys)" "[]"
@@ -228,21 +212,21 @@ Claude usage: the week is at 91%, past 90%; it resets $week."
 @test "a reading whose window has reset closes the old notice, and the new week is kept afresh" {
   # A crossing kept a week ago, whose reset has come, as the reading's has.
   keep_quota seven_day/70/2026-01-05T09:00:00Z "Claude usage: the week is at 75%, past 70%; it resets Mon 14:30."
-  week_resets=2026-01-05T09:00:00Z reading 75
+  week_resets=2026-01-05T09:00:00Z quota_reading 75
   run_bin -0 team-timers run
   assert_equal "$(quota_keys)" "[]"
   grep -E "quota: seven_day/70/2026-01-05T09:00:00Z: closed \(its window reset\)$" "$log"
   assert_equal "$(door_calls | grep -c '^PATCH ' || true)" 0
 
   # The next week's crossing is a new key, so it is kept again.
-  week_resets=2036-11-24T09:00:00Z reading 71
+  week_resets=2036-11-24T09:00:00Z quota_reading 71
   run_bin -0 team-timers run
   assert_equal "$(quota_texts)" "Claude usage: the week is at 71%, past 70%; it resets $(local_clock 2036-11-24T09:00:00Z)."
   assert_equal "$(alerts_posted)" ""
 }
 
 @test "a notice posted before the move to the digest, left in notices.json, is moved once and kept as it is, never reminded or posted again" {
-  reading 72
+  quota_reading 72
   mkdir -p "$state"
   jq -n --arg key "seven_day/70/$WEEK_RESETS" '{schema: "team-notices/1", written: null, upgraded: ["health", "offline", "login-refused", "uptime"],
     notices: {("quota/" + $key): {source: "quota", key: $key, state: "posted", since: null, text: "old text", holding: null,
@@ -282,7 +266,7 @@ EOF
   fake_quota <<'EOF'
 exec sleep 30
 EOF
-  TEAM_TIMERS_QUOTA_SECONDS=1 TEAM_TIMERS_KILL_SECONDS=1 run_bin -1 team-timers run
+  TEAM_TIMERS_LIMIT_LOOK_SECONDS=1 TEAM_TIMERS_QUOTA_SECONDS=1 TEAM_TIMERS_KILL_SECONDS=1 run_bin -1 team-timers run
   grep -E "quota: failed: team-quota status timed out after 1 s$" "$log"
 
   fake_quota <<'EOF'
@@ -292,13 +276,14 @@ EOF
   grep -E "quota: failed: team-quota status printed no team-quota/1 object$" "$log"
 }
 
-@test "the step reads the model windows with team-quota usage --if-due before the status, TEAM_HOME passed and stdin and the run's lock closed" {
+@test "the step reads the model windows with team-quota usage --if-due before the status, and every read, the coordinator step's too, has TEAM_HOME passed and stdin and the run's lock closed" {
   fake_quota <<'EOF'
 exec "$0.real" "$@"
 EOF
   run_bin -0 team-timers run
-  # The capacity step reads the status again later in the run.
-  assert_equal "$(quota_calls | head -n 2)" "usage --if-due
+  # The coordinator step reads the status first, and the capacity step again later in the run.
+  assert_equal "$(quota_calls | head -n 3)" "status --json
+usage --if-due
 status --json"
   local call
   while IFS= read -r call; do
@@ -320,7 +305,7 @@ echo "model windows not read: Claude Code gave no get_usage answer within 45 s"
 echo "a second line"
 exit 1
 EOF
-  reading 72
+  quota_reading 72
   run_bin -0 team-timers run
   assert_equal "$(quota_log | grep -v -e ': kept for the digest$' -e ': closed (.*)$')" "quota: model windows not read: Claude Code gave no get_usage answer within 45 s
 quota: a second line"
@@ -342,7 +327,7 @@ EOF
 echo "another usage read is running" >&2
 exit 75
 EOF
-  reading 92
+  quota_reading 92
   run_bin -0 team-timers run
   assert_equal "$(quota_log | grep -v -e ': kept for the digest$' -e ': closed (.*)$')" ""
   assert_equal "$(quota_texts)" "Claude usage: the week is at 92%, past 90%; it resets $(local_clock "$WEEK_RESETS")."
@@ -360,14 +345,16 @@ trap '' TERM
 echo "$$" >"$BATS_TEST_TMPDIR/usage.pid"
 exec sleep 3000
 EOF
-  reading 72
+  quota_reading 72
   # The read is killed when the run returns: one not killed would hold the run, and the test, for
   # 3,000 s, past any test limit, so no stopwatch judges it and a loaded machine fails nothing.
   TEAM_TIMERS_QUOTA_USAGE_SECONDS=1 TEAM_TIMERS_KILL_SECONDS=1 run_bin -0 team-timers run
   [[ -s $BATS_TEST_TMPDIR/usage.pid ]]
   if kill -0 "$(cat "$BATS_TEST_TMPDIR/usage.pid")" 2>/dev/null; then false; fi
   assert_equal "$(quota_log | grep -v -e ': kept for the digest$' -e ': closed (.*)$')" "quota: usage read timed out after 1 s"
-  assert_equal "$(quota_calls | head -n 2)" "usage --if-due
+  # The first status read is the coordinator step's.
+  assert_equal "$(quota_calls | head -n 3)" "status --json
+usage --if-due
 status --json"
   assert_equal "$(quota_texts)" "Claude usage: the week is at 72%, past 70%; it resets $(local_clock "$WEEK_RESETS")."
 }

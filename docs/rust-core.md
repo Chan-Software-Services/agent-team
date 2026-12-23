@@ -1082,6 +1082,7 @@ Each row names the requirement and the step that builds it, and its note names t
 | 5b | With `teamd` down, `team` reads the records through a `teamd` one-shot, as `teamd ledger fold` is, never by a replay of its own (T767 Q25) | New |
 | 5b | A drill's run is a ledger event, its machine beside the health probes that read "due" (T767 Q24) | Ported, with the Drill rows moved here from step 7 |
 | 5b | The texts this step ports read Daniel's zone through `team_clock::zone`, with ` UTC` after a time on the fallback | Kept: T870, in `bin/lib/health.jq` and `bin/team-tickets`, tested by each script's bats file |
+| 5b | While the account is out of usage (a fresh reading with the 5-hour window or the week at 100% or over and not reset) no finding ages toward being left unattended, and each is dated anew from the last such look; a model's own window does not count, and the alert names it and its remedy instead | Kept: T983, in `bin/lib/health.jq` and `bin/team-timers`' coordinator step, tested by `tests/team-timers-health.bats` |
 | 5c | A rereview can follow a PR already handed off, on its current head | Paused: T654 |
 | 5c | A fix round that changes a code file, or resolves a merge of the base by hand, gets a rereview, never a verify | Kept: T660's proposal 2 |
 | 5c | A review whose findings are only notes passes, each note recorded for the next ticket's brief or a follow-up | Kept: T659 |
