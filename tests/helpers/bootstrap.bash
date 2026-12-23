@@ -14,11 +14,28 @@
 # GitHub.
 # Load it after helpers/common and helpers/doctor, and call bootstrap_machine after sandbox.
 
-# The doctor's machine (doctor_machine) with the installers' stubs.
+# The doctor's machine (doctor_machine) with the installers' stubs, in an account that may
+# administer it.
 bootstrap_machine() {
   doctor_machine
   export REPO_ROOT
   installers
+  account_groups team users wheel admin
+}
+
+# The groups id gives the account: <group>... In wheel (Arch) or admin (a Mac) it may administer
+# the machine, as bin/lib/own-user reads it; without either (not_an_administrator) it may not.
+account_groups() {
+  stub_script id <<EOF
+case \$* in
+  -nG | '-nG '*) echo "$*" ;;
+  *) exec /usr/bin/id "\$@" ;;
+esac
+EOF
+}
+
+not_an_administrator() {
+  account_groups team users
 }
 
 # The installers' stubs (see the header).
@@ -259,10 +276,11 @@ footprint() {
 # shellcheck disable=SC2034 # read by the tests
 FORK_BUILD='d=$(mktemp -d) && git clone -q -c core.abbrev=7 https://github.com/Chan-Software-Services/no-mistakes "$d" && git -C "$d" checkout -q '$(lock_of no-mistakes .fork.commit)' && make -C "$d" build && mkdir -p ~/.no-mistakes/bin && install -m 755 "$d/bin/no-mistakes" ~/.no-mistakes/bin/no-mistakes && rm -rf "$d"'
 
-# The lines of <stage> in the output, without the prefix.
+# The lines of <stage> in the output, without the prefix, but for the doctor's own user warning that
+# the account is an administrator, which bootstrap_machine's is.
 stage_lines() {
   # shellcheck disable=SC2154 # bats' run sets output
-  sed -n "s/^$1: //p" <<<"$output"
+  sed -n -e "/^$1: doctor: WARN own user: this account is an administrator /d" -e "s/^$1: //p" <<<"$output"
 }
 
 # The Arch packages of the lock, in its order.

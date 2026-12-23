@@ -138,6 +138,14 @@
 # exit 1, without trying it: the Xcode tools or Homebrew missing, the machine's name, anything
 # needing sudo (unless stdin and stdout are a terminal, where sudo asks for the password), the
 # GitHub login the clones need, a folder in a project's way.
+#
+# In an account that may not administer the machine (bin/lib/own-user admin fails: it is in none of
+# the administrators' groups, so one whose right comes only from a sudoers line of its own counts
+# too), no stage runs sudo or changes Homebrew, terminal or not. The preflight, packages and tools
+# stages print each command they would have run on a line of its own, "<stage>: Daniel: in an
+# account that may administer this machine, run <command>; then team-bootstrap again", and exit 1,
+# the tools stage only once it has done all that needs no administrator.
+#
 # Installers' output goes to ~/.local/state/agent-team/bootstrap.log. It never runs op, never takes
 # or steals the lease, and never enables the heartbeat.
 # Exit 0 the doctor passes, 1 a step is Daniel's, a step failed or the doctor fails, 2 usage error.
@@ -235,10 +243,37 @@ act() {
   fi
 }
 
-# A <command> needing sudo: run in a terminal, where sudo asks Daniel's password; otherwise
-# Daniel's, in their own terminal, with the stage that runs it.
+# Whether this account may run sudo and change Homebrew.
+may_administer() {
+  "$TEAM_LIB/own-user" admin
+}
+
+# The <command>s of an administrator, in an account that may not administer the machine: one line
+# each, and the run stops (a dry run goes on): admin_step <command>...
+admin_step() {
+  local command
+  for command; do
+    say "Daniel: in an account that may administer this machine, run $command; then team-bootstrap again"
+  done
+  ((dry)) || exit 1
+}
+
+# Homebrew's <command>s, run, or an administrator's: brew_act <command>...
+brew_act() {
+  local command
+  if may_administer; then
+    for command; do act "$command"; done
+  else
+    admin_step "$@"
+  fi
+}
+
+# A <command> needing sudo: an administrator's, or run in a terminal, where sudo asks Daniel's
+# password, and otherwise Daniel's, in their own terminal, with the stage that runs it.
 sudo_act() {
-  if ((terminal || dry)); then
+  if ! may_administer; then
+    admin_step "$1"
+  elif ((terminal || dry)); then
     act "$1"
   else
     daniel "in your own terminal run $(tilde "$self") --stage $stage, which runs $2 with sudo and asks for your password; then team-bootstrap again"
@@ -294,7 +329,7 @@ stage_preflight() {
   elif [[ $os == arch ]]; then
     sudo_act "sudo pacman -S --needed --noconfirm ${missing[*]}" "pacman -S --needed ${missing[*]}"
   else
-    act "brew install ${missing[*]}"
+    brew_act "brew install ${missing[*]}"
   fi
 }
 
@@ -500,10 +535,12 @@ stage_packages() {
     sudo_act "sudo pacman -S --needed --noconfirm $(unique "${pkgs[@]}")" "pacman -S --needed $(unique "${pkgs[@]}")"
     return
   fi
-  ((${#install[@]} == 0)) || act "brew install $(unique "${install[@]}")"
-  ((${#upgrade[@]} == 0)) || act "brew upgrade $(unique "${upgrade[@]}")"
-  ((${#casks[@]} == 0)) || act "brew install --cask $(unique "${casks[@]}")"
-  ((${#cask_upgrade[@]} == 0)) || act "brew upgrade --cask $(unique "${cask_upgrade[@]}")"
+  local commands=()
+  ((${#install[@]} == 0)) || commands+=("brew install $(unique "${install[@]}")")
+  ((${#upgrade[@]} == 0)) || commands+=("brew upgrade $(unique "${upgrade[@]}")")
+  ((${#casks[@]} == 0)) || commands+=("brew install --cask $(unique "${casks[@]}")")
+  ((${#cask_upgrade[@]} == 0)) || commands+=("brew upgrade --cask $(unique "${cask_upgrade[@]}")")
+  brew_act "${commands[@]}"
   if [[ -n $PLATFORM_PROBLEM && -z ${TEAM_BOOTSTRAP_AGAIN:-} ]] && ((!dry)); then
     say "Homebrew's GNU tools are installed: starting again under them"
     # The exec runs no EXIT trap, so this run's files go first; the new run makes its own.
@@ -543,6 +580,9 @@ stage_tools() {
     if ((gate)); then name_gate_wrapper; else say "done: every tool is at its pin or above its minimum"; fi
     return
   fi
+  # An administrator's commands come last, so all that needs none is done first.
+  local theirs=()
+  may_administer || { theirs=("${commands[@]}") commands=(); }
   export NVM_DIR=${NVM_DIR:-$HOME/.nvm}
   for fix in "${todo[@]}"; do
     if [[ $fix == 'nvm '* || $fix == 'npm '* || $fix == */servers/install ]]; then
@@ -581,6 +621,7 @@ stage_tools() {
       act "printf '%s\\n' $(printf %q "$line") >>$(printf %q "$file")" "add $(tilde "$dir") to PATH in $(tilde "$file")"
     fi
   done
+  ((${#theirs[@]} == 0)) || admin_step "${theirs[@]}"
 }
 
 # Restart the gate's daemon onto the no-mistakes now installed, when <wanted> is 1 and

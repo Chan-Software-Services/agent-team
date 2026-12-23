@@ -386,3 +386,136 @@ Daniel 2: docker"
   run_bin -1 team-bootstrap --stage check
   assert_equal "$(stage_lines check | grep '^Daniel')" "Daniel 1: secrets: in your own terminal (your SSH session), not through an agent: eval \$(op signin) (the first time, op account add), then $CODE_CHECKOUT/bin/team-secrets restore (discord-access-json: missing)"
 }
+
+# The step the bootstrap prints for <command> at <stage>, in an account that may not administer the
+# machine: admin_line <stage> <command>
+admin_line() {
+  echo "$1: Daniel: in an account that may administer this machine, run $2; then team-bootstrap again"
+}
+
+# The lock's command for op on Arch, which needs sudo.
+op_fix() {
+  lock_of op .source.arch
+}
+
+# A PATH like this one but with no jq and no python3, in $BATS_TEST_TMPDIR/without-jq.
+path_without_jq() {
+  local path=$BATS_TEST_TMPDIR/without-jq dir dirs
+  mkdir -p "$path"
+  IFS=: read -ra dirs <<<"$PATH"
+  for dir in "${dirs[@]}"; do
+    [[ -d $dir ]] && ln -s "$dir"/* "$path/" 2>/dev/null || true
+  done
+  rm -f "$path/jq" "$path"/python3*
+  echo "$path"
+}
+
+@test "on Arch in an account with no administrator right the preflight prints pacman's command and stops, in a terminal too" {
+  fresh arch
+  not_an_administrator
+  local path line
+  path=$(path_without_jq)
+  line=$(admin_line preflight "sudo pacman -S --needed --noconfirm jq python")
+  PATH=$path run_bin -1 team-bootstrap --name laptop
+  assert_equal "$output" "preflight: Arch Linux
+$line"
+  # env sets the bootstrap's PATH alone: the terminal itself needs python3.
+  run_in_terminal -1 -- env PATH="$path" "$CODE_CHECKOUT/bin/team-bootstrap" --name laptop
+  assert_contains "$output" "$line"
+  assert_equal "$(install_calls)" ""
+}
+
+@test "on a Mac in an account with no administrator right the preflight prints brew's command and stops, in a terminal too" {
+  fresh macos
+  not_an_administrator
+  local path line formula
+  path=$(path_without_jq)
+  formula=$(lock_of python '.source.macos | ltrimstr("brew install ")')
+  line=$(admin_line preflight "brew install jq $formula")
+  PATH=$path run_bin -1 team-bootstrap --name laptop
+  assert_equal "$output" "preflight: macOS
+$line"
+  run_in_terminal -1 -- env PATH="$path" "$CODE_CHECKOUT/bin/team-bootstrap" --name laptop
+  assert_contains "$output" "$line"
+  assert_equal "$(install_calls)" ""
+}
+
+@test "on Arch in an account with no administrator right the packages and tools stages print each command and stop, and the run goes on once they ran" {
+  fresh arch
+  not_an_administrator
+  local line
+  line=$(admin_line packages "sudo pacman -S --needed --noconfirm $ARCH_PACKAGES")
+  run_bin -1 team-bootstrap --name laptop
+  assert_equal "$(tail -n1 <<<"$output")" "$line"
+  run_in_terminal -1 -- "$CODE_CHECKOUT/bin/team-bootstrap"
+  assert_contains "$output" "$line"
+  # A dry run says the same.
+  run_bin team-bootstrap --stage packages --dry-run
+  assert_equal "$output" "$line"
+  assert_equal "$(install_calls)" ""
+
+  # Once an administrator ran it, the tools stage installs what needs none, then prints treehouse's
+  # and op's commands, each whole on its own line.
+  # shellcheck disable=SC2086 # the list splits into packages
+  installed_from "sudo pacman -S --needed " $ARCH_PACKAGES
+  local treehouse
+  run_bin -1 team-bootstrap
+  assert_equal "$(tail -n1 <<<"$output")" "$(admin_line tools "$(op_fix)")"
+  treehouse=$(tail -n2 <<<"$output" | head -n1)
+  assert_contains "$treehouse" "tools: Daniel: in an account that may administer this machine, run f=\$(mktemp) && curl"
+  assert_contains "$treehouse" "sudo tar -xzf \"\$f\" -C /usr/local/bin treehouse && rm -f \"\$f\"; then team-bootstrap again"
+  assert_contains "$output" "tools: running: $FORK_BUILD"
+  assert_contains "$output" "tools: running: $(download_fix mongodump linux-amd64 'sha256sum -c -' tar)"
+  assert_contains "$(cat "$HOME/.bashrc")" 'export PATH="$HOME/.local/bin:$PATH" # team-bootstrap'
+  run_in_terminal -1 -- "$CODE_CHECKOUT/bin/team-bootstrap" --stage tools
+  assert_contains "$output" "$(admin_line tools "$(op_fix)")"
+  assert_equal "$(stub_calls sudo)" ""
+
+  mark_installed treehouse
+  mark_installed op
+  run_bin team-bootstrap
+  [[ $output != *"Daniel: in an account"* ]]
+  assert_contains "$output" "tools: done: every tool is at its pin or above its minimum"
+  assert_contains "$output" "check: "
+  assert_equal "$(stub_calls sudo)" ""
+}
+
+@test "on a Mac in an account with no administrator right the packages stage prints each brew command on a line of its own and stops, and the run goes on once they ran" {
+  fresh macos
+  not_an_administrator
+  # An old git from Homebrew makes a command of its own, to upgrade it.
+  answer "git --version" "git version 2.30.0"
+  echo "git 2.30.0" >"$STUB_FIXTURES/brew-formulae"
+  run_bin -1 team-bootstrap --name laptop
+  local install lines
+  lines=$(grep '^packages: ' <<<"$output")
+  install=$(head -n1 <<<"$lines")
+  assert_contains "$install" "packages: Daniel: in an account that may administer this machine, run brew install 1password-cli"
+  assert_equal "$(tail -n +2 <<<"$lines")" "$(admin_line packages "brew upgrade git")
+$(admin_line packages "brew install --cask docker-desktop")"
+  run_in_terminal -1 -- "$CODE_CHECKOUT/bin/team-bootstrap"
+  assert_contains "$output" "$(admin_line packages "brew upgrade git")"
+  assert_equal "$(install_calls)" ""
+
+  # Once an administrator ran them, the tools stage asks nothing of one on a Mac.
+  install=${install#*, run brew install }
+  # shellcheck disable=SC2086 # the list splits into formulae
+  installed_from "brew install " ${install%; then team-bootstrap again}
+  installed_from "brew install --cask " docker-desktop
+  answer "git --version" "git version 2.50.0"
+  run_bin team-bootstrap
+  [[ $output != *"Daniel: in an account"* ]]
+  assert_contains "$output" "tools: running: $FORK_BUILD"
+  assert_contains "$output" "check: "
+  assert_equal "$(install_calls | grep -E '^(brew|sudo) ')" ""
+}
+
+@test "the 1Password CLI's command on Arch downloads to a file of its own, which it removes" {
+  fresh arch
+  local tmp=$BATS_TEST_TMPDIR/op-tmp
+  mkdir -p "$tmp"
+  TMPDIR=$tmp bash -c "$(op_fix)"
+  assert_contains "$(stub_calls curl)" "$tmp/"
+  assert_contains "$(stub_calls sudo)" "$tmp/"
+  assert_equal "$(ls -A "$tmp")" ""
+}
