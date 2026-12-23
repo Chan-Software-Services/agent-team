@@ -43,6 +43,10 @@
 #     none; then, when anything waits, "-# Answer by number in #coordinator, or in the linked
 #     thread; the four words count only there."
 #   **Merged**: each merged event of the period, "- <task> <title>: <PR link>".
+#   **Rulings**: each ruling of the period not trivial, any task's, the major ones first and then
+#     the minor, each group oldest first, "- <task> <title>: <level>: <what>; why: <why>;
+#     if wrong: <cost>", at most 10, then "- and <n> more"; then "-# <n> trivial, not listed" when
+#     n is over 0.
 #   **Opened and queued**: each opened event of the period, "- <task> <title> (<path>)", then,
 #     while the ledger holds a proposal, team queue list --json's "- Queue: <n> ready; next: <id>
 #     (<project>, priority <p>, <size>): <summary>" or "- Queue: nothing ready".
@@ -61,10 +65,6 @@
 #     message <n> min, h or days ago", its session live when claude agents --json lists <task>-topic
 #     ("unknown" when that cannot be read), and the last message's time from the thread's
 #     last_message_id, one GET channels/<thread> each, "last message unknown" when that fails.
-#   **Rulings**: each ruling of the period not trivial, any task's, the major ones first and then
-#     the minor, each group oldest first, "- <task> <title>: <level>: <what>; why: <why>;
-#     if wrong: <cost>", at most 10, then "- and <n> more"; then "-# <n> trivial, not listed" when
-#     n is over 0.
 # The period is since the latest posted line of the team home's assistant/digests.jsonl, else the
 # last 24 hours. The merged and opened lists show at most 15, the findings 10 and the rulings 10,
 # then "- and <n> more"; a title is cut at 80 characters and a finding at 300. A source that fails
