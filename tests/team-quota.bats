@@ -714,13 +714,15 @@ resets $fable UTC"
 @test "with no team home, only the machine's state file is written" {
   rm -rf "${TEAM_HOME:?}"
   line full
-  assert_equal "$output" "Opus 5.5 · ctx 42% · 5h 23% · week 61% · Fable 91% · resets Fri 18:00"
+  # The zone cannot be read (team zone refuses a TEAM_HOME that names no directory), so the time
+  # is UTC with " UTC" after it.
+  assert_equal "$output" "Opus 5.5 · ctx 42% · 5h 23% · week 61% · Fable 91% · resets Fri 18:00 UTC"
   assert_equal "$stderr" ""
   assert_equal "$(jq -r '.machine, .windows.seven_day.used' "$state")" $'home-pc\n61.9'
   [[ ! -e $TEAM_HOME ]]
-  # Nor when no setting names one. Then the zone cannot be read (team zone refuses with no team
-  # home, and with no team binary the zone is not asked at all), so the time is UTC with " UTC"
-  # after it, whichever of the two it is.
+  # Nor when no setting names one. Then the zone cannot be read either (team zone refuses with no
+  # team home, and with no team binary the zone is not asked at all), so the time is marked the
+  # same, whichever of the two it is.
   rm -f "$state"
   run -0 --separate-stderr env -u TEAM_HOME "$REPO_ROOT/bin/team-quota" line <"$fixtures/full.json"
   assert_equal "$output" "Opus 5.5 · ctx 42% · 5h 23% · week 61% · Fable 91% · resets Fri 18:00 UTC"

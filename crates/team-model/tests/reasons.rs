@@ -104,6 +104,12 @@ fn cases() -> Vec<(Reason, &'static str, Class, &'static str)> {
             "the team home /home/x/records, named by ~/.config/agent-team/home, is not a directory; name its checkout there, relative to your home directory: echo agent-team-records > ~/.config/agent-team/home",
         ),
         (
+            Reason::from(PlatformReason::TeamHomeVariableNotADirectory(PathBuf::from("/srv/records"))),
+            "team_home_variable_not_a_directory",
+            Class::Refused,
+            "the team home /srv/records is not a directory",
+        ),
+        (
             Reason::from(PlatformReason::MachineUnnamed),
             "machine_unnamed",
             Class::Refused,
@@ -1245,6 +1251,15 @@ fn cases() -> Vec<(Reason, &'static str, Class, &'static str)> {
             "registry_unreadable",
             Class::Refused,
             "cannot read the registry /t/projects.toml: Permission denied",
+        ),
+        (
+            Reason::from(ConfigReason::RepoMovesUnreadable {
+                path: PathBuf::from("/t/repo-moves.json"),
+                cause: "Permission denied".to_owned(),
+            }),
+            "repo_moves_unreadable",
+            Class::Refused,
+            "cannot read the repository moves /t/repo-moves.json: Permission denied",
         ),
         (
             Reason::from(ConfigReason::RegistryNotToml {

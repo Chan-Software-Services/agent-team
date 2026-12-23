@@ -50,7 +50,12 @@ impl Paths {
 
     pub fn team_home(&self) -> Result<PathBuf, Error> {
         if let Some(named) = self.team_home.as_ref().filter(|named| !named.is_empty()) {
-            return Ok(PathBuf::from(named));
+            let named = PathBuf::from(named);
+            return if named.is_dir() {
+                Ok(named)
+            } else {
+                Err(PlatformReason::TeamHomeVariableNotADirectory(named).into())
+            };
         }
         let setting = self.config_dir().join("home");
         if !setting.is_file() {
