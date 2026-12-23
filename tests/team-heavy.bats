@@ -65,7 +65,7 @@ wait_line() {
 
 # The entries of the run table, whose directory also holds the pass's own file.
 entry_ids() {
-  ls -A "$RUNS" | grep -vx pass || true
+  ls -A --ignore=pass "$RUNS"
 }
 
 # Wait until the heavy-run lock reads free, up to 20 seconds.
@@ -532,8 +532,8 @@ gone() {
   wait_for "$BATS_TEST_TMPDIR/run.rc"
   [[ $(cat "$BATS_TEST_TMPDIR/run.rc") != 0 ]]
   assert_contains "$(cat "$BATS_TEST_TMPDIR/run.err")" "team-heavy: the run was stopped, so it leaves no cost sample"
-  # Stopped, its admission is released.
-  [[ ! -e $ADMITTED ]]
+  # Stopped, its entry is removed.
+  assert_equal "$(entry_ids)" ""
   [[ ! -e $COSTS ]]
   run_bin -0 team-heavy status
   assert_equal "$output" free
@@ -724,6 +724,10 @@ SH
     '[["heavy:tests-run",null,"T7","admitted",null,true]]'
   [[ $stderr != *"for memory"* ]]
   [[ ! -e $ADMITTED ]]
+  # So has a run at the default wait, admitted long before its next asking.
+  run -0 --separate-stderr timeout 60 "$REPO_ROOT/bin/team-heavy" run -- echo at-once
+  assert_equal "$output" at-once
+  [[ $stderr != *"for memory"* ]]
   run_bin -0 team-heavy runs
   assert_equal "$output" "no run"
   # Under a run already, and with no team home, it asks nothing.
@@ -768,7 +772,8 @@ SH
   assert_equal "$(cat "$BATS_TEST_TMPDIR/suite.rc")" 0
   assert_equal "$(grep -c 'no room' "$BATS_TEST_TMPDIR/suite.err")" 1
   assert_equal "$(head -n 1 "$BATS_TEST_TMPDIR/suite.err")" \
-    "team-heavy: waiting up to 1 minutes for memory: no room for heavy:tests-run: the team is at level none: nothing starts; room comes when Daniel raises the level"
+    "team-heavy: waiting up to 1 minutes for memory: no room for heavy:tests-run: the team is at level none: nothing starts; room comes when Daniel raises the level; if this call moves to the background it goes on waiting there: do not start it again"
+  assert_equal "$(grep -cE '^team-heavy: started after waiting [0-9]+ s for memory$' "$BATS_TEST_TMPDIR/suite.err")" 1
 }
 
 @test "a run's entry is removed at its end, when its command fails too, and its temporary directory goes" {
@@ -793,7 +798,8 @@ SH
   # The wait outlasts the first admission, seconds on a loaded machine: one that does not says no
   # "waiting" line, only the refusal.
   TEAM_HEAVY_RECHECK_SECONDS=1 run_bin -75 --separate-stderr team-heavy run --wait 0.25 --kind tests-run -- touch "$BATS_TEST_TMPDIR/ran"
-  assert_regex "$stderr" "^team-heavy: waiting up to 0\.25 minutes for memory: $why"$'\n'"team-heavy: still no room after 0\.25 minutes: $why\$"
+  local moved='; if this call moves to the background it goes on waiting there: do not start it again'
+  assert_regex "$stderr" "^team-heavy: waiting up to 0\.25 minutes for memory: $why$moved"$'\n'"team-heavy: still no room after 0\.25 minutes: $why\$"
   # A wait of 2 seconds ends the same way, and leaves no entry.
   run_bin -75 --separate-stderr team-heavy run --wait 0.03 --kind tests-run -- touch "$BATS_TEST_TMPDIR/ran"
   assert_regex "$stderr" "$why\$"
@@ -1443,12 +1449,15 @@ SH
   done
 }
 
-@test "a TERM ends a test run with exit 143, its command running or not yet started, and it leaves no entry" {
-  local heavy rc when
-  for when in running waiting asking; do
+@test "a TERM ends a test run, or a heavy run waiting for memory, with exit 143, no command left to start, and it leaves no entry" {
+  local heavy rc when form
+  for when in running waiting suite asking; do
     rm -f "$BATS_TEST_TMPDIR"/{ran,test.err}
+    form='test'
     case $when in
       waiting) available 1048576 ;;
+      # A heavy run, its memory still short.
+      suite) form='run' ;;
       asking)
         # An asking that outlasts wait_gone, so the TERM cannot wait for its end.
         # shellcheck disable=SC2016 # expanded by the stub
@@ -1458,7 +1467,7 @@ SH
     esac
     # A command that ends well on a TERM.
     # shellcheck disable=SC2016 # expanded by the command
-    env --default-signal=TERM "${CODE_CHECKOUT:-$REPO_ROOT}/bin/team-heavy" test -- bash -c '
+    env --default-signal=TERM "${CODE_CHECKOUT:-$REPO_ROOT}/bin/team-heavy" "$form" -- bash -c '
       trap "exit 0" TERM
       touch "$0/ran"
       for ((i = 0; i < 200; i++)); do [[ ! -e $0/release ]] || break; sleep 0.1; done' \
@@ -1467,7 +1476,7 @@ SH
     started
     case $when in
       running) wait_for "$BATS_TEST_TMPDIR/ran" ;;
-      waiting) wait_line "$BATS_TEST_TMPDIR/test.err" 'for memory' ;;
+      waiting | suite) wait_line "$BATS_TEST_TMPDIR/test.err" 'for memory' ;;
       asking) wait_for "$BATS_TEST_TMPDIR/asking" ;;
     esac
     kill -TERM "$heavy"

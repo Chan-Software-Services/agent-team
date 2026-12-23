@@ -693,9 +693,9 @@ def spike_left($gap; $runs): [$gap - ([$runs[].bytes] | add // 0), 0] | max;
 #   spike_allowance: one for the team while any session is past its window, the largest of those
 #   sessions' kind estimates less their use, less what the heavy_runs items hold, at 0 at least,
 #   named by that session: a spike is a run, so the live runs' share of it is reserved already;
-#   admissions: each admission of the last 10 minutes but a heavy run's, a stopped session's
-#   already left out of admitted by release_stopped_admissions, at its estimate then (admitted:
-#   its time); one of a session kind together with a session the reading holds, which is then
+#   admissions: each admission of the last 10 minutes but a heavy run's (one left from before
+#   the run table), a stopped session's already left out of admitted by
+#   release_stopped_admissions, at its estimate then (admitted: its time); one of a session kind together with a session the reading holds, which is then
 #   within its window, at the larger of that estimate and the session's use, so each session
 #   within 10 minutes of its admission is reserved at its use plus its gap: the session its
 #   admission's launch names (session) when the reading holds it; an admission whose launch is

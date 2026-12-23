@@ -44,9 +44,11 @@
 #         over the run table that admits every run, test runs included. Not now, level none
 #         included, leaves its entry waiting, asked at the first such answer, so a pass counts it as
 #         a waiter between its askings; it lets the lock go, says once on stderr "team-heavy:
-#         waiting up to <n> minutes for memory: <reason>", and every 5 seconds
+#         waiting up to <n> minutes for memory: <reason>; if this call moves to the background it
+#         goes on waiting there: do not start it again", and every 5 seconds
 #         (TEAM_HEAVY_RECHECK_SECONDS) takes the lock and asks again, queued while another holds
-#         it, within the same --wait, then exits 75 with the reason and what makes room. An asking
+#         it, within the same --wait, then exits 75 with the reason and what makes room; admitted
+#         after that wait, it says "team-heavy: started after waiting <n> s for memory". An asking
 #         that fails otherwise (team-capacity admit's exit 1) fails the run with its reason (exit
 #         1). Each asking has what the run's wait has left, and 30 seconds at least
 #         (TEAM_HEAVY_ASK_SECONDS), to be answered: one cut for that is not now. So the lock only
@@ -559,7 +561,7 @@ admitted_now() {
 }
 
 cmd_run() {
-  local deadline left said_lock='' said_room='' inside
+  local deadline left said_lock='' waited_since='' inside
   read_command "${TEAM_HEAVY_WAIT_MINUTES:-180}" TEAM_HEAVY_WAIT_MINUTES "$@"
   [[ -z ${TEAM_HEAVY_HELD:-} ]] || run_nested
   # Inside a test run, the run takes the lock and no more: that run's entry and sample count it.
@@ -602,19 +604,20 @@ cmd_run() {
     flock -u "$LOCK_FD"
     left=$((deadline - EPOCHSECONDS))
     if ((left <= 0)); then
-      if [[ -z $said_room ]]; then
+      if [[ -z $waited_since ]]; then
         echo "${0##*/}: $WHY" >&2
       else
         echo "${0##*/}: still no room after $WAIT minutes: $WHY" >&2
       fi
       exit 75
     fi
-    if [[ -z $said_room ]]; then
-      echo "${0##*/}: waiting up to $WAIT minutes for memory: $WHY" >&2
-      said_room=1
+    if [[ -z $waited_since ]]; then
+      say_waiting "$WHY"
+      waited_since=$EPOCHSECONDS
     fi
     sleep $((left < RECHECK_SECONDS ? left : RECHECK_SECONDS)) {RUNS_FD}>&-
   done
+  [[ -z $waited_since ]] || say_started "$waited_since"
   export TEAM_HEAVY_HELD=1
   [[ -z $inside ]] || execute ''
   execute "heavy:$KIND"
@@ -646,6 +649,17 @@ cmd_test() {
 # Say that a test run goes on without admission, asking for memory having failed for <reason>.
 warn_unasked() {
   echo "${0##*/}: warning: could not ask for memory ($1); running without admission" >&2
+}
+
+# Say that this run waits for memory, for <reason>, and that a session whose call moves to the
+# background must not start it again.
+say_waiting() {
+  echo "${0##*/}: waiting up to $WAIT minutes for memory: $1; if this call moves to the background it goes on waiting there: do not start it again" >&2
+}
+
+# Say that this run, waiting for memory since <epoch seconds>, starts.
+say_started() {
+  echo "${0##*/}: started after waiting $((EPOCHSECONDS - $1)) s for memory" >&2
 }
 
 # Why capacity/runs/pass, what team-capacity's last pass over the run table said, leaves this run
@@ -708,12 +722,12 @@ wait_for_admission() {
       exit 75
     fi
     if [[ -z $said ]]; then
-      echo "${0##*/}: waiting up to $WAIT minutes for memory: $why; if this call moves to the background it goes on waiting there: do not start it again" >&2
+      say_waiting "$why"
       said=1
     fi
     sleep 1 {RUNS_FD}>&-
   done
-  [[ -z $said ]] || echo "${0##*/}: started after waiting $((EPOCHSECONDS - since)) s for memory" >&2
+  [[ -z $said ]] || say_started "$since"
 }
 
 # execute <cost kind>: run the command in a process group of its own, on Linux in its scope, sample
