@@ -369,7 +369,7 @@ fn as_before_the_week_stop(generated: &mut Value) {
         ),
         (
             "resumed",
-            "; team-timers appends one with id for each park it logged for the week's usage running out, once the week is back, with week_back true, which marks the line as the heartbeat's own, no one attending",
+            "; team-timers appends one with id for each park it logged for the week's usage running out that still stands on an open task, once the week is back, with week_back true, which marks the line as the heartbeat's own, no one attending",
         ),
     ] {
         let spec = &mut generated["kinds"][kind];
