@@ -68,12 +68,13 @@
 # <id>), or add it again on what carried its change (pr <url> merged)", in place of the closed
 # task's line when the item's own task is T<m>. It names the list's open owes that teamd keeps the
 # same two ways, after the lines, as "owe <id>: ...", and so refuses, as list does, when teamd does
-# not answer. It exits 1 when it names any line or owe, and never changes a list. With --json it
-# prints instead {schema: "team-current-check/1", problems: [{line, id, item, reasons}], closed:
-# [{line, id, item, task, closed_at, unmet}]}, exiting the same: line is the line's number (null for
-# an owe), id its item id (null for a line that is not an item), item the line without "- ", reasons
-# each reason as a string, closed_at the task's last closed's ts, and unmet true on an until item's
-# entry, whose task is T<m>, and absent on a closed task's item's.
+# not answer. It reads the ledger once, for the events of the tasks its items and owes name alone.
+# It exits 1 when it names any line or owe, or cannot read the ledger, and never changes a list.
+# With --json it prints instead {schema: "team-current-check/1", problems: [{line, id, item,
+# reasons}], closed: [{line, id, item, task, closed_at, unmet}]}, exiting the same: line is the
+# line's number (null for an owe), id its item id (null for a line that is not an item), item the
+# line without "- ", reasons each reason as a string, closed_at the task's last closed's ts, and
+# unmet true on an until item's entry, whose task is T<m>, and absent on a closed task's item's.
 # The lists keep only next and watch items: an ask or owe of Daniel's is a request teamd keeps, an
 # ask with team ask (team ask team <id> for one no task holds) and an owe with team owe add.
 # add of an ask or an owe refuses "an ask is team ask, and an owe team owe add (T738 Q1)", and
@@ -282,17 +283,27 @@ parse_item() {
   short="- $head | $where"
 }
 
-# The line up to its where of the item line <line>, or the line itself without a where: short_of
-# <line>
+# Set <variable> to the line up to its where of the item line <line>, or to the line itself without
+# a where, starting no process, since the duplicate check asks it of each pair of lines: short_of
+# <line> <variable>
 short_of() {
   local rest=$1 first
   [[ $rest == *' | '* ]] || {
-    printf '%s' "$rest"
+    printf -v "$2" %s "$rest"
     return
   }
   first=${rest%% | *}
   rest=${rest#* | }
-  printf '%s | %s' "$first" "${rest%% | *}"
+  printf -v "$2" '%s | %s' "$first" "${rest%% | *}"
+}
+
+# Set length to the characters of <line>, or to its bytes when they are within max_length, since a
+# line has no more characters than bytes and jq, which counts characters, then need not run:
+# measure <line>
+measure() {
+  local LC_ALL=C
+  length=${#1}
+  ((length <= max_length)) || length=$(jq -rn --arg line "$1" '$line | length')
 }
 
 # Why an item of <kind>, <task>, <text> and <where> may not be the line whose part up to its where
@@ -300,7 +311,7 @@ short_of() {
 # lines, for the duplicate, and <at> the line's own index in it (-1 for a new line): item_problems
 # <kind> <task> <text> <where> <short> <lines> <at>
 item_problems() {
-  local kind=$1 task=$2 text=$3 where=$4 short=$5 at=$7 i length
+  local kind=$1 task=$2 text=$3 where=$4 short=$5 at=$7 i length other
   local -n others=$6
   if [[ $kind == queued ]]; then
     echo "queued work is a proposal, which team queue propose makes, never a current item"
@@ -320,10 +331,12 @@ item_problems() {
   else
     where_problem "$where"
   fi
-  length=$(jq -rn --arg line "$short" '$line | length')
+  measure "$short"
   ((length <= max_length)) || echo "the line is $length characters, over $max_length"
   for ((i = 0; i < ${#others[@]} && (at < 0 || i < at); i++)); do
-    if [[ ${others[i]} == '- '* && $(short_of "${others[i]}") == "$short" ]]; then
+    [[ ${others[i]} == '- '* ]] || continue
+    short_of "${others[i]}" other
+    if [[ $other == "$short" ]]; then
       echo "the item is already in $rel, at line $((i + 1))"
       break
     fi
@@ -916,9 +929,11 @@ case $command in
       usage_error "$usage"
     fi
     read_lines
-    # One JSON row per line that has reasons, names a task or ends until task T<m> merged: {line,
-    # id, item, task, merged_task, reasons}.
-    rows=''
+    # The report's rows, one per line that has reasons, names a task or ends until task T<m>
+    # merged, then one per open owe that names a task, each as these lines of cells: the line's
+    # number (empty for an owe), id, item, task, merged_task, the count of its reasons, then each
+    # reason.
+    cells=()
     for i in "${!lines[@]}"; do
       item=${lines[i]}
       reasons=() id='' merged_task=''
@@ -948,11 +963,7 @@ case $command in
       [[ ${task:-} =~ ^T[1-9][0-9]*$ ]] || task=''
       [[ -z $id || ! ${end:-} =~ ^until\ task\ (T[1-9][0-9]*)\ merged$ ]] || merged_task=${BASH_REMATCH[1]}
       ((${#reasons[@]})) || [[ -n $task || -n $merged_task ]] || continue
-      rows+=$(jq -cn --argjson line "$((i + 1))" --arg id "$id" --arg item "${item#- }" --arg task "$task" \
-        --arg merged_task "$merged_task" \
-        '{line: $line, id: (if $id == "" then null else $id end), item: $item, task: $task,
-          merged_task: $merged_task, reasons: $ARGS.positional}' \
-        --args ${reasons[@]+"${reasons[@]}"})$'\n'
+      cells+=("$((i + 1))" "$id" "${item#- }" "$task" "$merged_task" "${#reasons[@]}" ${reasons[@]+"${reasons[@]}"})
     done
     # The open owes' rows, which have no line and no reasons: teamd holds them well formed.
     read_owes
@@ -962,26 +973,33 @@ case $command in
       [[ ! $end =~ ^until\ task\ (T[1-9][0-9]*)\ merged$ ]] || merged_task=${BASH_REMATCH[1]}
       [[ $task != - ]] || task=''
       [[ -n $task || -n $merged_task ]] || continue
-      rows+=$(jq -cn --arg id "${item%% *}" --arg item "${item#* }" --arg task "$task" --arg merged_task "$merged_task" \
-        '{line: null, id: $id, item: $item, task: $task, merged_task: $merged_task, reasons: []}')$'\n'
+      cells+=('' "${item%% *}" "${item#* }" "$task" "$merged_task" 0)
     done
-    # The rows, with each closed task's last closed from the ledger (none when there is no ledger):
-    # an item's own task closed, and an until task T<m> merged whose T<m> closed with no merged
-    # (unmet), one entry when they are the same task and it closed unmerged, the unmet one.
-    report=$(jq -nR -L "$TEAM_LIB" --arg rows "$rows" '
+    # The rows, with each closed task's last closed from the ledger (none when there is no ledger),
+    # read for the rows' tasks alone: an item's own task closed, and an until task T<m> merged whose
+    # T<m> closed with no merged (unmet), one entry when they are the same task and it closed
+    # unmerged, the unmet one. The cells and the ledger grow with the records, so jq reads both as
+    # files.
+    ledger=$TEAM_HOME/ledger.jsonl
+    [[ -e $ledger ]] || ledger=/dev/null
+    report=$(jq -nR -L "$TEAM_LIB" --rawfile cells <(((${#cells[@]} == 0)) || printf '%s\n' "${cells[@]}") '
       include "ledger"; include "upcast";
-      (ledger_events | by_task) as $tasks
+      [$cells | split("\n")[:-1]
+       | while(. != []; .[6 + (.[5] | tonumber):])
+       | {line: (if .[0] == "" then null else .[0] | tonumber end),
+          id: (if .[1] == "" then null else .[1] end), item: .[2], task: .[3], merged_task: .[4],
+          reasons: .[6:6 + (.[5] | tonumber)]}] as $rows
+      | (ledger_events([$rows[] | .task, .merged_task]) | by_task) as $tasks
       | def closed_at($t): ($tasks[$t] // null) | select(. != null and task_status == "closed")
           | last(.[] | select(.event == "closed")) | .ts;
       def unmerged($t): ($tasks[$t] // null) | . != null and all(.[]; .event != "merged");
-      [$rows | split("\n")[] | select(. != "") | fromjson] as $rows
-      | {schema: "team-current-check/1",
+      {schema: "team-current-check/1",
          problems: [$rows[] | select(.reasons != []) | {line, id, item, reasons}],
          closed: [$rows[]
                   | (select(.task != "" and (.task != .merged_task or (unmerged(.task) | not))) | {line, id, item, task, closed_at: closed_at(.task)}),
                     (select(.merged_task != "" and unmerged(.merged_task))
                      | {line, id, item, task: .merged_task, closed_at: closed_at(.merged_task), unmet: true})]}' \
-      < <(cat "$TEAM_HOME/ledger.jsonl" 2>/dev/null || true))
+      "$ledger") || die "cannot check $rel against the ledger"
     if [[ -n $json ]]; then
       printf '%s\n' "$report"
     else

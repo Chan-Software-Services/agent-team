@@ -318,6 +318,30 @@ tasks/current.md:6: T9 closed at 2026-11-05T10:00:00Z; done it (team-current don
   rm "$TEAM_HOME/ledger.jsonl"
   printf '%s\n' "# Current items" "$a" >"$current"
   run_bin -0 team-current check
+  # A check jq fails on the ledger never passes: it says so and exits 1.
+  fails_on_call jq team-current-check/1
+  run_bin -1 --separate-stderr team-current check
+  assert_equal "$output" ""
+  assert_contains "$stderr" "cannot check tasks/current.md against the ledger"
+}
+
+@test "check reads the ledger once, and counts a line's length in characters" {
+  closed_task T181 2026-11-02T01:31:49Z
+  count_ledger_reads
+  # Up to its where: 9 characters, the text, then 27. At the cap the line is 300 characters and
+  # more bytes, and one over it 301.
+  local where=" | tasks/queued/node-pin.md" at over closed
+  at="- next - $(printf 'é%.0s' {1..264})$where$TAIL"
+  over="- next - $(printf 'é%.0s' {1..265})$where$TAIL"
+  closed="- next T181 open the rest of the refactor$where$TAIL"
+  # A line starting with dashes reaches the report as a line, never as an option.
+  printf '%s\n' "# Current items" "$at" "$over" "$closed" "$at" "---" >"$current"
+  run_bin -1 team-current check
+  assert_equal "$output" "tasks/current.md:3: the line is 301 characters, over 300
+tasks/current.md:4: T181 closed at 2026-11-02T01:31:49Z; done it (team-current done $(id_of "$closed")) or add it again under an open task
+tasks/current.md:5: the item is already in tasks/current.md, at line 2
+tasks/current.md:6: not an item line (- <kind> <task or -> <text> | <where> | <end> | added <UTC time>)"
+  assert_equal "$(ledger_reads team-current)" 1
 }
 
 @test "check --json prints team-current-check/1, its problems and closed items, exiting as the text form does" {
