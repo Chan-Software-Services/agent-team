@@ -3,18 +3,22 @@
 
 mod common;
 
+use std::collections::HashSet;
 use std::io::{BufRead, BufReader, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output, Stdio};
+use std::sync::{Arc, Mutex};
 
 use serde_json::Value;
 use team_api::fake::{Call, Fake, Reply};
 use team_api::report_tool::tool_schema;
+use team_api::verbs::{Method, Target};
 use team_api::wire::{
     Activity, CallLimit, EffectsStatus, ErrorEnvelope, LedgerStatus, Life, NamedSession,
     ReplayStatus, ReportShowAnswer, Running, ScheduleStatus, SessionRow, SessionsAnswer, Status,
     exit_code, http_status,
 };
+use team_model::authority::Verb;
 use team_model::error::{Class, Error, IdReason, LedgerReason, ReportReason, TeamdReason};
 use team_model::report::{Outcome, Verdict};
 
@@ -353,6 +357,31 @@ const EVERY_COMMAND_THAT_CALLS_TEAMD: &[&[&str]] = &[
     &["memory", "list"],
     &["memory", "approve", "M1"],
     &["memory", "drop", "--reason", "gone", "M1"],
+    &["queue", "amend", "--summary", "s", "Q1"],
+    &["queue", "take", "T1", "Q1"],
+    &["queue", "check"],
+    &["queue", "review", "--done"],
+    &["uptime"],
+    &["inbox"],
+    &["inbox", "--lines"],
+    &["inbox", "--item", "1"],
+    &["inbox", "--post"],
+    &["owe", "import", "--list", "coordinator", "- a line"],
+    &["zone", "set", "Europe/London"],
+    &["day"],
+    &["day", "add", "a to-do"],
+    &["day", "done", "1"],
+    &["day", "keep", "1"],
+    &["day", "drop", "1"],
+    &["day", "date", "1", "2026-12-30"],
+];
+
+const VERBS_NO_LISTED_COMMAND_ASKS: &[Verb] = &[
+    Verb::Hello,
+    Verb::Report,
+    Verb::Events,
+    Verb::DoorResult,
+    Verb::ConsultRecord,
 ];
 
 fn answered_error(class: Class, reason: &str, message: &str) -> (u16, String) {
@@ -394,6 +423,7 @@ fn ask_prints_teamds_answer_as_one_json_line_with_its_item_only_when_it_has_one(
 
 #[test]
 fn every_command_that_calls_teamd_prints_what_an_answered_error_says_and_exits_by_its_class() {
+    let asked = Arc::new(Mutex::new(HashSet::new()));
     for (class, code) in [
         (Class::Refused, 1_u8),
         (Class::Conflict, 75),
@@ -401,14 +431,23 @@ fn every_command_that_calls_teamd_prints_what_an_answered_error_says_and_exits_b
         (Class::Bug, 70),
     ] {
         let fixture = fixture();
-        serve_whatever_is_asked(
-            &fixture,
-            answered_error(
-                class,
-                "a_reason_a_newer_teamd_made",
-                "a newer teamd's words",
-            ),
+        let answer = answered_error(
+            class,
+            "a_reason_a_newer_teamd_made",
+            "a newer teamd's words",
         );
+        let record = Arc::clone(&asked);
+        serving(&fixture, move |call| {
+            let target = [Method::Get, Method::Post]
+                .into_iter()
+                .find(|method| method.as_str() == call.method)
+                .and_then(|method| Target::parse(method, &call.path));
+            record
+                .lock()
+                .expect("the verbs asked")
+                .extend(target.map(|target| target.verb()));
+            Reply::json(answer.0, answer.1.clone())
+        });
         let file = fixture.user.join("text.md");
         std::fs::write(&file, "a text\n").expect("a file");
         let file = file.display().to_string();
@@ -441,6 +480,20 @@ fn every_command_that_calls_teamd_prints_what_an_answered_error_says_and_exits_b
             vec![
                 "consult", "check", "--for", "handoff", "research", "--file", &file,
             ],
+            vec!["queue", "set", &file],
+            vec!["memory", "regroup", "--map", &file, "agent-team"],
+            vec![
+                "proof",
+                "check",
+                "--task",
+                "T1",
+                "--path",
+                "docs/proofs/a.md",
+                "--blob",
+                "0123456789abcdef0123456789abcdef01234567",
+                "--file",
+                &file,
+            ],
         ];
         let lines = EVERY_COMMAND_THAT_CALLS_TEAMD
             .iter()
@@ -456,6 +509,13 @@ fn every_command_that_calls_teamd_prints_what_an_answered_error_says_and_exits_b
             );
         }
     }
+    let asked = asked.lock().expect("the verbs asked");
+    let unasked: Vec<Verb> = Verb::ALL
+        .iter()
+        .copied()
+        .filter(|verb| !asked.contains(verb))
+        .collect();
+    assert_eq!(unasked, VERBS_NO_LISTED_COMMAND_ASKS);
 }
 
 const REPORT_ID: &str = "20261204T101500Z-0a1b2c";
