@@ -130,7 +130,9 @@ pub struct Injection {
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
-#[schemars(description = "A builder's ticket landed: its number, its commits and a line.")]
+#[schemars(
+    description = "A ticket landed, from a builder launched on that ticket: its number, its commits and a line."
+)]
 pub struct TicketDone {
     pub ticket: String,
     pub commits: Vec<String>,
