@@ -56,7 +56,9 @@ FIX="fix: bin/lib/confine-session's, bin/lib/confine-shell's and bin/lib/confine
   local task="T$((7100000000 + $$))"
   AGENT_TEAM_TASK=$task CLAUDE_CODE_SESSION_ID=abcdef0123456789 run_bin -0 team-doctor
   assert_equal "$(line_of confine)" "$(pass_line 'no project has confine on, so every builder runs on the text guard alone')"
-  [[ ! -e /tmp/agent-team-$EUID-$task && ! -e /tmp/agent-team-gate-abcdef01 && ! -e /tmp/agent-team-doctor ]]
+  [[ ! -e /tmp/agent-team-$EUID-$task && ! -e /tmp/agent-team-gate-abcdef01 && ! -e /tmp/agent-team-$EUID-doctor ]]
+  # A default session tmp of the run's own would be under the sandbox's system root.
+  assert_equal "$(compgen -G "$TEAM_SYSTEM_ROOT/tmp/agent-team-*")" ""
   # Nothing under the home directory's ~/.config, and nothing left of the doctor's own scratch.
   [[ ! -e $HOME/.config/agent-team/confine ]]
   assert_equal "$(find "${TMPDIR:-/tmp}" -maxdepth 4 -name confine-home -user "$(id -un)" 2>/dev/null)" ""

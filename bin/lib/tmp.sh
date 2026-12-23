@@ -72,7 +72,7 @@ tmp_named() {
   done
   [[ -z ${2:-} ]] || return 1
   # The task rule: a session tmp, with its user's id in its name or without, or a worker's scratch
-  # named for its task.
+  # named for its task. The task's number is the second group of either expression.
   if [[ $1 =~ ^agent-team-([0-9]+-)?T([0-9]+)$ || $1 =~ ^([tT])([0-9]+)[-._]. ]]; then
     tmp_task=T${BASH_REMATCH[2]}
     tmp_why="$tmp_task is closed"

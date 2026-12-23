@@ -1399,7 +1399,7 @@ A row added for a path or a kind the tables lack follows the first line of this 
 | `bin/lib/stow.sh` | `team-core` | `harness`, `vcs` | 5c | |
 | `bin/lib/team.sh` | every crate | all | 2 to 8 | The shared library, split by what each function does |
 | `bin/lib/teamd.sh` | `retires` | `platform` | 8 | Builds `teamd` for bash, a follow's build of the commit to come included; goes with the bash |
-| `bin/lib/temp-files.sh` | `retires` | `platform` | 8 | |
+| `bin/lib/temp-files.sh` | `retires` | `platform` | 8 | Its temporary files need no successor; `session_tmp_dir`, the name of a task's session tmp, is ported with its callers, `bin/lib/confine-session` the first, at 5c |
 | `bin/lib/threads.sh` | `door-discord` | `api` | 4, 6 | Archives through the door from step 4; what stays, the quiet-a-day rule and the reads `team-thread wait` and `history` use, goes with the conversation reading at step 6 |
 | `bin/lib/ticket_graph.py` | `team-cli` | `none` | 5b | |
 | `bin/lib/time.jq` | `team-model` | `none` | 5b | |
