@@ -1592,7 +1592,7 @@ relieve() {
   read_runs || die "could not read the run table"
   recent=$(relief_within "$RELIEF_COMPARE_SECONDS")
   relief=$(jq -c -L "$TEAM_LIB" --argjson prior "${recent:-null}" --argjson figure "$figure" --arg at "$(runs_now)" '
-    include "capacity"; {at: $at} + (relief($prior; $figure) // empty)' "$work/runs.json") ||
+    include "capacity"; include "stack"; {at: $at} + (relief($prior; $figure) // empty)' "$work/runs.json") ||
     die "could not read the run table"
   [[ -n $relief ]] || return 0
   jq -c '{at, id, why, pressure}' <<<"$relief" >"$RUNS_DIR/relief.$$"
