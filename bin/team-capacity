@@ -347,7 +347,8 @@
 #            available, <reserve> GiB kept free, <claims> promised to stacks, the gate and new
 #            sessions, <held> held for <n> live run(s); room comes when a run ends or memory frees",
 #            or with the share the lower, its middle ", bound by the level's share: <share room> of
-#            <level> (<percent>) left";
+#            <level> (<percent>) left", and where an exclusive waiter is held, "<held> held for <n>
+#            live run(s), <size> set aside for <label> (<its kind>), which is next";
 #            "no room for <kind> yet: heavy runs go one at a time, and <label> is running or next";
 #            "no room for <kind> yet: it waits behind <label> (<its kind>), which has waited <n> min
 #            for <its estimate>";
@@ -1478,8 +1479,8 @@ admit_entry() {
         elif .state == "queued" then "unjudged", "the entry \($id) is queued, so it is not waiting for memory"
         elif .exclusive then empty
         else pass_answer($pass | fromjson? // null; $id; now) // empty | .result, .says
-        end' "$work/runs.json" || die "could not read the run table"; } >"$work/pass"
-  if [[ ! -s $work/pass ]]; then
+        end' "$work/runs.json" || die "could not read the run table"; } >"$work/answer"
+  if [[ ! -s $work/answer ]]; then
     need_level_and_admitted
     memory=$(memory_now) || exit 1
     read -r _ avail <<<"$memory"
@@ -1496,9 +1497,9 @@ admit_entry() {
       jq -c .pass "$work/decided" >"$RUNS_DIR/pass.$$"
       mv -f "$RUNS_DIR/pass.$$" "$RUNS_DIR/pass"
     fi
-    jq -r '.result, .says' "$work/decided" >"$work/pass"
+    jq -r '.result, .says' "$work/decided" >"$work/answer"
   fi
-  { IFS= read -r result && IFS= read -r says; } <"$work/pass"
+  { IFS= read -r result && IFS= read -r says; } <"$work/answer"
   case $result in
     admitted) printf '%s\n' "$says" ;;
     wait) printf '%s\n' "$says" >&2 && return 75 ;;

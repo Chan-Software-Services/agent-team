@@ -2373,14 +2373,6 @@ ask() {
   run_bin "-$1" --separate-stderr team-capacity admit --entry "$2"
 }
 
-# assert_regex <text> <extended regex>
-assert_regex() {
-  if [[ ! $1 =~ $2 ]]; then
-    printf 'expected to match: %s\nactual:   %s\n' "$2" "$1" >&2
-    return 1
-  fi
-}
-
 # pass_change <jq filter>: the filter applied to the pass file.
 pass_change() {
   local pass=${STATE_DIR:?}/runs/pass
@@ -2415,14 +2407,15 @@ pass_machine() {
 
 @test "admit --entry: a waiter that does not fit is refused with the room's figures, and of two for the last room the older is admitted" {
   pass_machine
-  run_waiter aaaaaaaaaaaa test:big 20
-  run_waiter bbbbbbbbbbbb test:big 10
+  # The older one's id sorts after the younger's.
+  run_waiter bbbbbbbbbbbb test:big 20
+  run_waiter aaaaaaaaaaaa test:big 10
   local says="no room for test:big: it needs 11.0 GiB, and 9.0 GiB is free for runs now: 24.0 GiB available, 4 GiB kept free, 0.0 GiB promised to stacks, the gate and new sessions, 11.0 GiB held for 1 live run(s); room comes when a run ends or memory frees"
-  ask 75 bbbbbbbbbbbb
+  ask 75 aaaaaaaaaaaa
   assert_equal "$output" ''
   assert_equal "$stderr" "$says"
-  assert_equal "$(entry_states)" '[["aaaaaaaaaaaa","admitted",11],["bbbbbbbbbbbb","waiting",null]]'
-  assert_equal "$(jq -r '.reasons.bbbbbbbbbbbb' "$STATE_DIR/runs/pass")" "$says"
+  assert_equal "$(entry_states)" '[["aaaaaaaaaaaa","waiting",null],["bbbbbbbbbbbb","admitted",11]]'
+  assert_equal "$(jq -r '.reasons.aaaaaaaaaaaa' "$STATE_DIR/runs/pass")" "$says"
 }
 
 @test "admit --entry: an id that is no 12 hex digits is a usage error, and one the table holds no live entry of cannot be judged" {
@@ -2467,6 +2460,20 @@ pass_machine() {
   ask 0 bbbbbbbbbbbb
 }
 
+@test "admit --entry: the idle room counts what the live runs use, which their end gives back" {
+  team_reading 18
+  level full
+  cost test:big 10240 10240 10240 10240 10240
+  printf 'MemTotal: 33554432 kB\nMemFree: 1 kB\nMemAvailable: 14680064 kB\n' >"$TEAM_MEMINFO"
+  run_entry 111111111111 test:other "$$" 10240
+  run_change 111111111111 '.estimate_bytes = 10 * $gib'
+  # 10 GiB free now, and 20 once the live run has ended.
+  run_waiter aaaaaaaaaaaa test:big 121
+  run_waiter bbbbbbbbbbbb test:tests-run 5
+  ask 75 bbbbbbbbbbbb
+  assert_regex "$stderr" '^no room for test:tests-run yet: it waits behind run aaaaaaaaaaaa '
+}
+
 @test "the pass: a waiter is passed by nobody from 120 seconds of waiting for memory on" {
   local waited
   for waited in 119 120; do
@@ -2502,7 +2509,7 @@ pass_machine() {
   run_waiter bbbbbbbbbbbb test:big 10
   run_waiter cccccccccccc heavy:other 5
   ask 75 bbbbbbbbbbbb
-  assert_regex "$stderr" '^no room for test:big: it needs 11.0 GiB, and 9.0 GiB is free for runs now: .* 11.0 GiB held for 1 live run\(s\);'
+  assert_regex "$stderr" '^no room for test:big: it needs 11.0 GiB, and 9.0 GiB is free for runs now: .* 0.0 GiB held for 0 live run\(s\), 11.0 GiB set aside for run aaaaaaaaaaaa \(heavy:tests-run\), which is next;'
   assert_equal "$(entry_states)" '[["aaaaaaaaaaaa","waiting",null],["bbbbbbbbbbbb","waiting",null],["cccccccccccc","waiting",null]]'
   assert_equal "$(jq -r '.reasons.cccccccccccc' "$STATE_DIR/runs/pass")" "no room for heavy:other yet: heavy runs go one at a time, and run aaaaaaaaaaaa is running or next"
   # An exclusive asker runs a pass of its own, whatever the last one said of it.
@@ -2607,6 +2614,17 @@ pass_machine() {
   run_waiter aaaaaaaaaaaa test:big 5
   ask 75 aaaaaaaaaaaa
   assert_equal "$stderr" "no room for test:big: it needs 11.0 GiB, and 9.6 GiB is free for runs now, bound by the level's share: 9.6 GiB of minor (30%) left; room comes when a run ends or memory frees"
+
+  # What the team uses comes off the share, less what of it is a run's.
+  team_reading 8 'T7 builder abc 2'
+  rm "$STATE_DIR/runs/pass"
+  ask 75 aaaaaaaaaaaa
+  assert_regex "$stderr" " 7.6 GiB of minor \(30%\) left;"
+  tail -n 1 "$STATE_DIR/readings.jsonl" | jq -c --argjson gib "$GIB" '.runs = [{memory: $gib}]' >"$STATE_DIR/readings.new"
+  cat "$STATE_DIR/readings.new" >>"$STATE_DIR/readings.jsonl"
+  rm "$STATE_DIR/runs/pass"
+  ask 75 aaaaaaaaaaaa
+  assert_regex "$stderr" " 8.6 GiB of minor \(30%\) left;"
 }
 
 @test "admit --entry: level none admits nobody and exits 69, from a fresh pass too" {

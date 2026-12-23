@@ -2139,3 +2139,11 @@ assert_contains() {
     return 1
   fi
 }
+
+# assert_regex <text> <extended regex>
+assert_regex() {
+  if [[ ! $1 =~ $2 ]]; then
+    printf 'expected to match: %s\nactual:   %s\n' "$2" "$1" >&2
+    return 1
+  fi
+}

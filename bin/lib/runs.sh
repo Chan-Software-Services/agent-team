@@ -11,6 +11,7 @@
 #               seed_kind, task, role, asked, estimate_bytes and admitted may be null
 #   use         "<use bytes> <peak bytes>", written by the maker's sampler through a
 #               temporary file renamed over it; missing or malformed, both read 0
+# Beside the entries, the file pass is what team-capacity's last pass over the table said.
 #
 # The table is read and changed only under capacity.lock, which each of these is called
 # with:
