@@ -1316,8 +1316,8 @@ fake_main_start() {
     </dev/null >"$1/${2%.service}-main.log" 2>&1 3>&- 4>&- 5>&- 6>&- 7>&- 8>&- 9>&- &
   local pid=$!
   echo "$pid" >"$1/$2.MainPID"
-  # The watcher ends it once the test's shell is gone, in a session of its own so that a run killed
-  # with its process group still ends it.
+  # The watcher ends it once the test's shell is gone, in a session of its own where there is a
+  # setsid (macOS has none), so that a run killed with its process group still ends it there.
   ${session[@]+"${session[@]}"} "$BASH" -c '
     while kill -0 "$1" 2>/dev/null; do kill -0 "$2" 2>/dev/null || exit 0; "$3" 1; done
     kill "$2" 2>/dev/null' watch "$FAKE_TEST_SHELL" "$pid" "$PAUSE_SLEEP" \

@@ -3,11 +3,11 @@
 #               Conventioner's lint runs ruff with uv, finds the very uv the tool uv line checked
 #               (command -v on the library's PATH; the same file, -ef). None fails and another
 #               warns, each with Daniel putting the checked uv's directory on their login shell's
-#               PATH and no-mistakes daemon restart (never --force) once no gate runs, a command
-#               that starts with "Daniel", so the tools stage, which restarts a running daemon
-#               itself while this line fails, runs it as no command of its own. A daemon that
-#               no-mistakes daemon status does not say runs, whose log is an old start's, or
-#               that logged no start warns, as does uv not installed.
+#               PATH and no-mistakes daemon restart (never --force) once no gate runs; the tools
+#               stage restarts a running daemon itself while this line fails, and never runs the
+#               line's fix as a command. A daemon that no-mistakes daemon status does not say
+#               runs, whose log is an old start's, or that logged no start warns, as does uv not
+#               installed.
 # shellcheck shell=bash
 # shellcheck disable=SC2154 # installed and gate_restart, the doctor's, what gate_daemon sets, and
 # gate_status, the gate daemon line's.
