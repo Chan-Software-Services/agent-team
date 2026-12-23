@@ -1136,6 +1136,20 @@ SH
   assert_drops
 }
 
+@test "tickets in a worktree that is gone refuse the close, though --keep-worktree keeps it; --drop closes it" {
+  open_home_task
+  ticket 01
+  mv "$wt" "$wt.gone"
+
+  run_bin -1 team-close T1 --keep-worktree
+  assert_contains "$output" "  cannot tell which phases of T1 are built: $wt is not on this machine"
+  mv "$wt.gone" "$wt"
+  assert_unchanged
+  mv "$wt" "$wt.gone"
+  run_bin -0 team-close T1 --keep-worktree --drop "no longer wanted"
+  assert_equal "$(events closed | jq -r .note)" "dropped: no longer wanted"
+}
+
 @test "tickets built with no PR merged refuse the close" {
   open_home_task
   work_and_push "$wt" feature.txt

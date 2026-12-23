@@ -25,9 +25,10 @@
 # is built and merged, one refusal a number, unless the PR is the task's whole scope
 # (whole_by_its_pr in bin/lib/ledger.jq): none is left that the latest merged line's phases_left
 # names (dropped once a PR logged after that line merged) or that holds a ticket team-tickets does
-# not list as done, and a task with tickets has some PR merged; tickets that cannot be read are a
-# reason too. Any failure is exit 1 with every reason. --keep-worktree keeps unlanded worktrees
-# instead of refusing, --stop-busy stops busy sessions instead of refusing (an ops session through
+# not list as done, and a task with tickets has some PR merged; tickets that cannot be read
+# (team-tickets fails, or a worktree of the task is not on this machine) are a reason too. Any
+# failure is exit 1 with every reason. --keep-worktree keeps unlanded worktrees instead of
+# refusing, --stop-busy stops busy sessions instead of refusing (an ops session through
 # team-ops-end, like an idle one), and --drop <reason>, for work that is dropped, skips the PR and
 # phase checks alone, asking GitHub nothing about them, and puts "dropped: <reason>" in closed's
 # note (the reason not blank and not starting with -).
@@ -661,7 +662,7 @@ fi
 # phase of it not built and merged, and counts them in undelivered. GitHub is asked only about a PR
 # no merged line names, latest first, so a closed one a later PR of its repository replaced is none.
 undelivered_problems() {
-  local prs left left_at url at repo merged state phase why='' tickets='[]' unknown='' any_merged=''
+  local prs left left_at url at repo merged state phase wt why='' tickets='[]' unknown='' any_merged=''
   local -a found=()
   local -A merged_repos=()
   local before=${#problems[@]}
@@ -710,6 +711,11 @@ undelivered_problems() {
     else
       problems+=("cannot tell which phases of $task are built: $(grep -m 1 . "$scratch/tickets-error" || echo 'team-tickets failed')")
     fi
+    # team-tickets skips a worktree that is gone, with whatever tickets it held.
+    for wt in "${worktrees[@]}"; do
+      [[ -n $(field ticket "$wt") || -d $(field worktree "$wt") ]] ||
+        problems+=("cannot tell which phases of $task are built: $(field worktree "$wt") is not on this machine")
+    done
     # With no PR merged at all, not even a ticket that is done is in the base.
     while IFS= read -r phase; do
       problems+=("phase $phase of $task is not built and merged")
