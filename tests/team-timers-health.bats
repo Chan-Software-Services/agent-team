@@ -962,6 +962,8 @@ SH
   rm "$CODE_CHECKOUT/bin/team-timers"
   cat >"$CODE_CHECKOUT/bin/team-timers" <<'SH'
 #!/usr/bin/env bash
+# The first run alone judges: a run started at a five minute mark would empty the files being read.
+[[ ! -e $JUDGED/inside ]] || exit 0
 judge=("$(dirname "$0")/team" notice judge --source tmp --problems "$JUDGED/problems.json")
 "${judge[@]}" >"$JUDGED/inside" 2>&1
 echo "exit $?" >>"$JUDGED/inside"

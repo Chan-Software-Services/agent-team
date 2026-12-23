@@ -46,7 +46,7 @@ local_secret() {
 # list lists the vault, edit and create write it. $STUB_FIXTURES/op-fails lists the calls ("read",
 # "document get", ...) that fail as a dismissed prompt does, op-read-misses the ids op read cannot
 # resolve; a failing read or get leaves a partial --out-file behind, as an interrupted download
-# could.
+# could. whoami prints the account, as a signed-in op does, unless the list names it.
 fake_op() {
   stub_script op <<'EOF'
 fail() { echo "[ERROR] 2026/10/23 09:00:00 $*" >&2; exit 1; }
@@ -63,12 +63,13 @@ for ((i = 0; i < ${#args[@]}; i++)); do
     *) pos+=("${args[i]}") ;;
   esac
 done
-[[ $verb == read || $vault == agent-team ]] || fail "no vault $vault"
+[[ $verb == @(read|whoami) || $vault == agent-team ]] || fail "no vault $vault"
 if grep -qxF "$verb" "$STUB_FIXTURES/op-fails" 2>/dev/null; then
   [[ -z $out ]] || echo partial >"$out"
   fail "authorization prompt dismissed, please try again"
 fi
 case $verb in
+  whoami) echo "Account URL: whoami-answer" ;;
   read | "document get")
     item=${pos[2]:-}
     if [[ $verb == read ]]; then
@@ -140,6 +141,15 @@ path_without_op() {
   rm -f "$bin/op"
   echo "$bin"
 }
+
+# This host has no graphical login: Linux, its systemd default target multi-user.target.
+headless() {
+  stub_command uname
+  stub_reply uname Linux
+  stub_reply systemctl multi-user.target
+}
+
+NOT_SIGNED_IN='team-secrets: 1Password is not signed in in this terminal: run eval $(op signin) here (the first time, op account add), then team-secrets restore again'
 
 @test "check passes or fails each enabled secret from its existence, size and mode alone" {
   manifest ok-env:projects/app/.env no-env:projects/app/api/.env empty-env:projects/app/web/.env \
@@ -382,6 +392,82 @@ bot-env: op document get gave nothing: authorization prompt dismissed, please tr
 bot-env: op document get gave nothing: op is not installed"
   assert_contains "$output" "PASS bot-env"
   no_dummy_values
+  assert_equal "$(stub_calls op)" ""
+}
+
+@test "on a headless host restore asks op whoami before any fetch or prompt, and goes on when it is signed in" {
+  manifest bot-env:.config/bot/.env paste-env:.config/paste/.env
+  in_vault bot-env
+  headless
+  run_in_terminal -0 --expect "paste-env: paste" --send $'PASTE_DUMMY_TOKEN=paste-dummy-value\n\x04' \
+    -- "$REPO_ROOT/bin/team-secrets" restore
+  assert_contains "$output" "bot-env: restored from 1Password (op read)"
+  assert_contains "$output" "paste-env: restored from what you pasted"
+  [[ $output != *whoami-answer* ]]
+  no_dummy_values
+  assert_equal "$(op_verbs)" "whoami
+read
+read
+document get"
+}
+
+@test "on a headless host restore stops when op is not signed in, with nothing fetched, written or asked" {
+  manifest bot-env:.config/bot/.env open-env:.config/open/.env
+  in_vault bot-env open-env
+  local_secret .config/open/.env 644
+  headless
+  echo whoami >"$STUB_FIXTURES/op-fails"
+  run_in_terminal -1 -- "$REPO_ROOT/bin/team-secrets" restore
+  assert_equal "$output" "$NOT_SIGNED_IN"
+  assert_equal "$(op_verbs)" whoami
+  [[ ! -e $HOME/.config/bot ]]
+  assert_equal "$(stat -c %a "$HOME/.config/open/.env")" 644
+  assert_equal "$(find "$HOME" -name '*.bak-*' -o -name '*.restore.*')" ""
+
+  # An op whoami that does not answer is ended after 30 s, and counts as not signed in.
+  command -v timeout >"$STUB_FIXTURES/timeout.real"
+  stub_command timeout
+  stub_script timeout <<'EOF'
+if [[ $2 == op ]]; then echo "$*" >>"$STUB_FIXTURES/bounds"; exit 124; fi
+exec "$(<"$STUB_FIXTURES/timeout.real")" "$@"
+EOF
+  # Ahead of the GNU timeout the library puts first on macOS, and of no other stub.
+  mkdir "$BATS_TEST_TMPDIR/bound"
+  mv "$BATS_TEST_TMPDIR/stubs/timeout" "$BATS_TEST_TMPDIR/bound/"
+  rm "$STUB_FIXTURES/op-fails"
+  TEAM_PATH_FIRST=$BATS_TEST_TMPDIR/bound PATH=$BATS_TEST_TMPDIR/bound:$PATH \
+    run_in_terminal -1 -- "$REPO_ROOT/bin/team-secrets" restore
+  assert_equal "$output" "$NOT_SIGNED_IN"
+  assert_equal "$(<"$STUB_FIXTURES/bounds")" "30 op whoami"
+  [[ ! -e $HOME/.config/bot ]]
+}
+
+@test "restore asks op whoami on no desktop host, without op, or with nothing to fetch" {
+  manifest bot-env:.config/bot/.env
+  in_vault bot-env
+  # A signed-out op would stop any restore that asked it.
+  echo whoami >"$STUB_FIXTURES/op-fails"
+  stub_reply systemctl graphical.target
+  run_in_terminal -0 -- "$REPO_ROOT/bin/team-secrets" restore
+  assert_equal "$(op_verbs)" read
+
+  # Headless, the one secret in place and the other not a file, which restore leaves alone.
+  headless
+  manifest bot-env:.config/bot/.env dir-env:.config/dir/.env
+  mkdir -p "$HOME/.config/dir/.env"
+  : >"$STUB_CALLS/op.log"
+  run_in_terminal -1 -- "$REPO_ROOT/bin/team-secrets" restore
+  assert_contains "$output" "dir-env: ~/.config/dir/.env is not a file; left alone"
+  assert_equal "$(stub_calls op)" ""
+
+  # Headless with no op: the paste, as on a desktop.
+  manifest bot-env:.config/bot/.env
+  rm "$HOME/.config/bot/.env"
+  local path
+  path=$(path_without_op)
+  PATH=$path run_in_terminal -0 --expect "bot-env: paste" --send $'PASTE_DUMMY_TOKEN=paste-dummy-value\n\x04' \
+    -- "$REPO_ROOT/bin/team-secrets" restore
+  assert_contains "$output" "bot-env: restored from what you pasted"
   assert_equal "$(stub_calls op)" ""
 }
 

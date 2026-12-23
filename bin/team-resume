@@ -4,8 +4,10 @@
 # says "hand off" to the coordinator there (its handoff skill), and the wait ends on the release.
 # After a shutdown (team-handoff --here), run it on the same machine once it has restarted: the
 # lease this machine released is taken again, and every worktree is still in place.
+# On a headless host that holds the team the heartbeat may start it after a reboot too, with no
+# terminal and --unless-stopped (team-timers' header says when).
 #
-# Usage: team-resume [--wait | --steal]
+# Usage: team-resume [--wait | --steal] [--unless-stopped]
 # One line per step, each prefixed by the step; each step is idempotent, so a run that stopped
 # anywhere, run again, finishes the resume. In order:
 #   1. teamd        teamd service ensure: the installed services, teamd's and door-discord's,
@@ -58,7 +60,8 @@
 #   7. config       team-config apply: the team's Claude config and each project's auto memory.
 #   8. lease        team lease take; with --steal, team lease take --steal on a lease another
 #                   machine holds, which asks for the holder's name typed on this terminal.
-#   9. heartbeat    team-timers enable.
+#   9. heartbeat    team-timers enable; with --unless-stopped, enable --keep-disabled, so a
+#                   heartbeat disabled since the run that started this resume stays disabled.
 #  10. worktrees    team-open --task T<n> --resume <project> for each open worktree of each open
 #                   task, its task worktrees first, then each ticket worktree with --ticket NN
 #                   (made from wip/<project>/T<n>--NN, team-open's header says how), one line
@@ -88,9 +91,9 @@
 #  11. report       tasks/resume-<date>-<time>.json (this machine's date and time, HHMMSS, with
 #                   -2, -3 ... after it should a report of that second exist), one per run, so a
 #                   run never overwrites an earlier one: {machine, epoch, stolen_from,
-#                   written_at, tasks}, each task {task, here, stowed, crashed, worktrees,
-#                   failures}: here true for a same-machine resume (crashed null and stowed's
-#                   machine this one), stowed the task's latest stowed event ({ts, machine,
+#                   written_at, tasks}, each task {task, here, stowed, crashed, unstowed,
+#                   worktrees, failures}: here true for a same-machine resume (crashed null and
+#                   stowed's machine this one), stowed the task's latest stowed event ({ts, machine,
 #                   roles, sessions, note}, roles its unfinished work, sessions the sessions the
 #                   handoff stopped) or null,
 #                   crashed null or {machine, checkpoint, roles}: the machine it crashed on, the
@@ -99,7 +102,10 @@
 #                   nothing ended (a done of the role, a review, a ticket-done or a pr; for a
 #                   ticket builder a done of its session or its ticket's ticket-done), and the
 #                   builder a standing round brought back after its launch ended, with no stowed
-#                   since; worktrees team-open's facts
+#                   since; unstowed null unless the task did not crash and a launch, but ops',
+#                   follows its latest stowed (or it was never stowed), then {roles}: its
+#                   unfinished work, to relaunch in place of the stowed's roles, as after a
+#                   restart of this machine with no handoff; worktrees team-open's facts
 #                   ({project, branch, worktree, from, moved, head, archive, snapshot}, with
 #                   ticket for a ticket worktree, archive null when no scratch was restored,
 #                   snapshot null unless the worktree resumed from one, after a crash or a
@@ -107,7 +113,9 @@
 #                   ticket for a ticket worktree's, reason all team-open printed. Not committed:
 #                   the resume skill deletes the day's reports.
 #  12. coordinator  claude-coordinator, with a first prompt naming the report and the resume skill;
-#                   then "Pin the coordinator in `claude agents` (Ctrl+T)."
+#                   then "Pin the coordinator in `claude agents` (Ctrl+T)." With --unless-stopped,
+#                   which is handed to it, one Daniel stopped (claude-coordinator --stop) stays
+#                   stopped: the step fails with claude-coordinator's words.
 #  13. assistant    claude-assistant, with a first prompt naming its stow note and its digest; then
 #                   "Pin the assistant in `claude agents` (Ctrl+T)." One that does not start is
 #                   said on stderr, "assistant: <its first error>; start it with claude-assistant
@@ -134,15 +142,18 @@ POLL_SECONDS=${TEAM_RESUME_POLL_SECONDS:-30}
 # The doctor's lines the resume itself puts right.
 OWN_CHECKS='["lease", "heartbeat"]'
 
-usage="usage: team-resume [--wait | --steal]"
-wait='' steal=''
-if (($# > 1)); then usage_error "$usage"; fi
-case ${1:-} in
-  '') ;;
-  --wait) wait=1 ;;
-  --steal) steal=1 ;;
-  *) usage_error "$usage" ;;
-esac
+usage="usage: team-resume [--wait | --steal] [--unless-stopped]"
+wait='' steal='' unless_stopped=()
+while (($#)); do
+  case $1 in
+    --wait) wait=1 ;;
+    --steal) steal=1 ;;
+    --unless-stopped) unless_stopped=(--unless-stopped) ;;
+    *) usage_error "$usage" ;;
+  esac
+  shift
+done
+[[ -z $wait || -z $steal ]] || usage_error "$usage"
 [[ $POLL_SECONDS =~ ^[0-9]+$ ]] || usage_error "TEAM_RESUME_POLL_SECONDS must be a number of seconds"
 
 machine=$(machine_name) || exit 1
@@ -349,8 +360,8 @@ main() {
   echo "lease: $out"
   lease=$(read_lease)
 
-  # 9. The heartbeat.
-  out=$(team team-timers enable 2>"$err") || die "heartbeat: $(first_error); run team-resume again"
+  # 9. The heartbeat. Its own resume (--unless-stopped) leaves one disabled since disabled.
+  out=$(team team-timers enable ${unless_stopped[0]:+--keep-disabled} 2>"$err") || die "heartbeat: $(first_error); run team-resume again"
   echo "heartbeat: $out"
 
   # 10. Each open task's worktrees, made here.
@@ -363,6 +374,9 @@ main() {
            | if . then {ts, machine, roles, sessions} + (if .note then {note} else {} end) else null end),
          crashed: ($tasks[$task] | if crashed($machine) then
            {machine: (map(select(.event == "launch")) | last | .machine), roles: unfinished_roles} else null end),
+         unstowed: ($tasks[$task] | if (crashed($machine) | not)
+             and (.[latest_stowed + 1:] | any(.event == "launch" and .role != "ops"))
+           then {roles: unfinished_roles} else null end),
          open: ([$tasks[$task] | open_worktrees(.[]; $home) | {project, branch, ticket}]
            | map(select(.ticket == null)) + map(select(.ticket != null)))}
       | .here = (.crashed == null and .stowed.machine == $machine)' \
@@ -370,7 +384,7 @@ main() {
   fi
   for entry in "${open[@]}"; do
     task=$(jq -r .task <<<"$entry")
-    task_json=$(jq -c '{task, here, stowed, crashed, worktrees: [], failures: []}' <<<"$entry")
+    task_json=$(jq -c '{task, here, stowed, crashed, unstowed, worktrees: [], failures: []}' <<<"$entry")
     if [[ $(jq '.open | length' <<<"$entry") == 0 ]]; then echo "$task: no open worktree"; fi
     if [[ $(jq -r .here <<<"$entry") == true ]]; then echo "$task: stowed here on $machine: a same-machine resume"; fi
     while IFS=$'\t' read -r project branch ticket; do
@@ -428,7 +442,7 @@ main() {
 
   # 12. The coordinator.
   rc=0
-  out=$(team claude-coordinator --prompt "You are the coordinator, resuming the team on $machine. Follow the \`resume\` skill with the report $report." "$TEAM_HOME" 2>"$err") || rc=$?
+  out=$(team claude-coordinator "${unless_stopped[@]}" --prompt "You are the coordinator, resuming the team on $machine. Follow the \`resume\` skill with the report $report." "$TEAM_HOME" 2>"$err") || rc=$?
   ((rc == 0)) || die "coordinator: $(first_error); start it with claude-coordinator once that is fixed, and tell it to follow the resume skill with $report"
   [[ -z $out ]] || prefixed coordinator <<<"$out"
   echo "coordinator: started, with the resume skill and the report"
