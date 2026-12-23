@@ -413,8 +413,41 @@ fn each_row_of_the_verbs_table_is_one_principals_and_names_its_rule() {
 fn each_word_has_a_row_of_the_validity_table_with_its_rule_and_the_words_validity() {
     let words: Vec<WordKind> = VALIDITY.iter().map(|row| row.word).collect();
     assert_eq!(words, WordKind::ALL);
+    let rows: Vec<(&str, WordKind)> = VALIDITY.iter().map(|row| (row.rule, row.word)).collect();
+    assert_eq!(
+        rows,
+        [
+            ("authority.validity.merge-for-head", WordKind::MergeForHead),
+            ("authority.validity.default-merge", WordKind::DefaultMerge),
+            ("authority.validity.plan-approval", WordKind::PlanApproval),
+            ("authority.validity.script-yes", WordKind::ScriptYes),
+            (
+                "authority.validity.lease-handoff-or-steal",
+                WordKind::LeaseHandoffOrSteal
+            ),
+            ("authority.validity.ops-link", WordKind::OpsLink),
+            (
+                "authority.validity.permission-answer",
+                WordKind::PermissionAnswer
+            ),
+            ("authority.validity.request-answer", WordKind::RequestAnswer),
+            ("authority.validity.hold-lift", WordKind::HoldLift),
+            (
+                "authority.validity.default-restore",
+                WordKind::DefaultRestore
+            ),
+            (
+                "authority.validity.merge-delegation",
+                WordKind::MergeDelegation
+            ),
+            ("authority.validity.schedule", WordKind::Schedule),
+            (
+                "authority.validity.proposal-approval",
+                WordKind::ProposalApproval
+            ),
+        ]
+    );
     for row in VALIDITY {
         assert_eq!(row.validity(), row.word.validity());
-        assert!(row.rule.starts_with("authority.validity."), "{}", row.rule);
     }
 }

@@ -4554,7 +4554,7 @@ SH
   TEAM_JOBS=4 run -0 --separate-stderr "$copy/tests/run" shellcheck --changed base --list
   assert_equal "$output" $'bin/lib/zzmid.sh\nbin/team-zzdelta\nbin/team-zzgamma'
   TEAM_JOBS=4 run -0 "$copy/tests/run" shellcheck --changed base
-  assert_contains "$(<"$STUB_CALLS/team-heavy")" "--kind tests-run -- $copy/tests/run shellcheck --changed base"
+  assert_contains "$(<"$STUB_CALLS/team-heavy")" "--kind tests-run-shellcheck -- $copy/tests/run shellcheck --changed base"
   assert_equal "$(grep -c '^shellcheck 9.9.9' <<<"$output")" 1
   assert_equal "$(wc -l <"$STUB_CALLS/team-heavy")" 1
 }
@@ -6123,7 +6123,7 @@ SH
   printf '# timings\nfile\tlinux\tmacos\ntests/a.bats\t10\t30\ntests/b.bats\t5\t15\ntests/gone.bats\t1\t1\n' >"$copy/tests/timings.tsv"
   run -0 --separate-stderr "$copy/tests/shards" update
   assert_equal "$output" "tests/shards: wrote tests/timings.tsv from CI run 4242"
-  local header="# The seconds each bats file took on Linux in CI run 4242 (head abcdef1, 2026-10-31T12:00:00Z),"
+  local header="# The seconds each bats file took on Linux, scaled to the median job's speed where its job had 3 or more files to compare, in CI run 4242 (head abcdef1, 2026-10-31T12:00:00Z),"
   header+=$'\n# and on macOS as the timings before it had them, since CI runs no bats on macOS; tests/shards update rewrites it.'
   assert_equal "$(cat "$copy/tests/timings.tsv")" "$header
 $(printf 'file\tlinux\tmacos\ntests/a.bats\t12\t30\ntests/b.bats\t7\t15\ntests/c.bats\t3\t')"

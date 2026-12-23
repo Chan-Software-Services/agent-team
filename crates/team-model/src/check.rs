@@ -142,21 +142,29 @@ pub struct Citation {
 fn list_marker(line: &str) -> usize {
     let rest = line.trim_start();
     let indent = line.len() - rest.len();
-    if let Some(after) = ["- ", "* ", "+ "]
-        .iter()
-        .find_map(|marker| rest.strip_prefix(marker))
-    {
-        return line.len() - after.len();
+    if thematic_break(rest) {
+        return indent;
     }
     let numbered = rest.trim_start_matches(|digit: char| digit.is_ascii_digit());
-    if numbered.len() < rest.len()
-        && let Some(after) = numbered
-            .strip_prefix(". ")
-            .or_else(|| numbered.strip_prefix(") "))
-    {
-        return line.len() - after.len();
-    }
-    indent
+    let after = if numbered.len() < rest.len() {
+        numbered.strip_prefix(['.', ')'])
+    } else {
+        rest.strip_prefix(['-', '*', '+'])
+    };
+    let Some(after) = after.filter(|after| after.starts_with(' ')) else {
+        return indent;
+    };
+    let spaces = after.len() - after.trim_start_matches(' ').len();
+    line.len() - after.len() + if spaces > 4 { 1 } else { spaces }
+}
+
+fn thematic_break(text: &str) -> bool {
+    let mut marks = text.chars().filter(|next| !next.is_whitespace());
+    marks.next().is_some_and(|first| {
+        matches!(first, '-' | '*' | '_')
+            && marks.clone().count() >= 2
+            && marks.all(|next| next == first)
+    })
 }
 
 fn fence_of(line: &str) -> Option<(char, usize)> {
@@ -168,8 +176,34 @@ fn fence_of(line: &str) -> Option<(char, usize)> {
         .chars()
         .next()
         .filter(|mark| matches!(mark, '`' | '~'))?;
-    let run = trimmed.chars().take_while(|next| *next == mark).count();
-    (run >= 3).then_some((mark, run))
+    let info = trimmed.trim_start_matches(mark);
+    let run = trimmed.len() - info.len();
+    (run >= 3 && !(mark == '`' && info.contains('`'))).then_some((mark, run))
+}
+
+struct Fence {
+    mark: char,
+    run: usize,
+    column: usize,
+}
+
+impl Fence {
+    fn opened(line: &str, column: usize) -> Option<Self> {
+        line.get(column..)
+            .and_then(fence_of)
+            .map(|(mark, run)| Self { mark, run, column })
+    }
+
+    fn closed_by(&self, line: &str) -> bool {
+        line.get(self.column..).is_some_and(|inside| {
+            fence_of(inside).is_some_and(|(mark, run)| mark == self.mark && run >= self.run)
+                && inside
+                    .trim_start()
+                    .trim_start_matches(self.mark)
+                    .trim()
+                    .is_empty()
+        })
+    }
 }
 
 fn without_code_spans(line: &str) -> String {
@@ -198,22 +232,31 @@ fn without_code_spans(line: &str) -> String {
 #[must_use]
 pub fn citations(text: &str) -> Vec<Citation> {
     let mut found = Vec::new();
-    let mut fence: Option<(char, usize)> = None;
+    let mut item_columns: Vec<usize> = Vec::new();
+    let mut fence: Option<Fence> = None;
     for (index, line) in text.lines().enumerate() {
-        if let Some((mark, run)) = fence {
-            if fence_of(line).is_some_and(|(next, longer)| next == mark && longer >= run)
-                && line.trim_start().trim_start_matches(mark).trim().is_empty()
-            {
+        let indent = line.len() - line.trim_start().len();
+        let blank = line.trim().is_empty();
+        if let Some(open) = &fence
+            && (blank || indent >= open.column)
+        {
+            if open.closed_by(line) {
                 fence = None;
             }
             continue;
         }
-        if let Some(opened) = fence_of(line) {
-            fence = Some(opened);
+        if !blank {
+            item_columns.retain(|column| *column <= indent);
+        }
+        let start = list_marker(line);
+        if start > indent {
+            item_columns.push(start);
+        }
+        fence = Fence::opened(line, item_columns.last().copied().unwrap_or(0));
+        if fence.is_some() {
             continue;
         }
         let plain = without_code_spans(line);
-        let start = list_marker(line);
         let mut rest = plain.as_str();
         while let Some((before, cited)) = rest.split_once("[R:")
             && let Some((id, after)) = cited.split_once(']')
