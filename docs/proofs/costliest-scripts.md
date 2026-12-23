@@ -39,7 +39,7 @@ What is assumed:
 
 - A run asks the outside programs it asks today, each at least once when its answer needs one. The bound counts each such program once a run, however many files it is given.
 - What an earlier run kept counts only where today's script keeps it, and reading it costs its price. The export keeps each transcript's size and time, and a transcript whose size and time are those kept is the same transcript. None of these scripts keeps an answer worked out from the ledger, so a run that needs the ledger reads all of it.
-- A MB read has the price of the program that reads it today, and a look at an entry the price `find` pays, the least of those measured.
+- A MB read has the price of the program that reads it today, and a look at an entry the price `find` pays, the one measured.
 - Leaving a term out only lowers the bound. Where a count is not known, its term is nothing and the text says so.
 
 It says nothing of a rewrite that asks other programs or keeps other state.
@@ -72,7 +72,7 @@ In the same way a run whose answer needs a program's answer starts that program 
 - **One look at each transcript's size and time a run.** A transcript not looked at could have grown by a reply of a finished day, or be new.
 - **The ledger once a run.** Any line of it could be a launch, which gives a transcript its time rows.
 - **The kept state once a run**, since the looks are compared with it.
-- **Each new line of a transcript once.** An unread line could be a reply or a timestamp of a day the export writes. A line read in one run need not be read in another, so over a day this is counted for the day and not for a run: a run may leave the new lines of a transcript to a later one when no line there can change a day it writes.
+- **Each new line of a transcript once.** An unread line could be a reply or a timestamp of a day the export writes. A line read in one run need not be read in another, so over a day this is counted for the day and not for a run: a run may leave the new lines of a transcript to a later one when no line there can change a day it writes. Today's script takes that to be so of a transcript it calls settled, one whose finished days have had each reply and each call's result, and reads its new lines at the next day's first export.
 
 So a run costs at least one start of Python, the looks, the ledger's bytes and the state's, and a day of `R` runs in which `M` MB are appended costs at least `R` times that and 1.041 ms x `M`.
 For 846 transcripts, a ledger of 18.26 MB, a state of 0.083 MB and the script's 133 kB from a compiled copy:
@@ -331,7 +331,7 @@ The bounds are low by design, as the model takes parsing and matching as nothing
 | One worktree's tree and names | 0.0099 s | 0.1434 s | 14.5 | 0.1123 s | 11.3 |
 | The origin's refs | 0.025 s, the read itself | 0.807 s, of 36 | 32 | 0.025 s | 1 |
 
-What each gap of the head is made of:
+What each gap of the head is made of, a part with no figure beside it being named and not measured alone:
 
 - **The export.** 0.11 s: the script's own text, compiled at each run since Python keeps no compiled copy of a script, 0.020 s; its imports, the ledger's launches and the state parsed, and Python's walk of the directories. Two re-reads stay and are in no figure above. A transcript that is not settled is read whole each time it grew, where only its new lines are needed. And one that held something of a later day is read whole once when the day moves on.
 - **The guards.** The Bash library's start is 0.026 s of each. The table file a guard runs is a script, so it is **still compiled at each call**: 0.013 s for `command_rules.py`, 0.004 s for `session_records.py` and 0.001 s for `fence_rules.py`, each measured against a starter that imports the compiled table and gives the same answer. Taking that away means editing how the guards start, which [ADR 0014](../adr/0014-guard-fixes-close-only-real-security-holes-until-step-8.md) keeps for security holes. The rest is the modules of Python's library that the rules import, the rules' patterns, and the hooks' own small programs: five `dirname` and a `cat` in each, and a second `jq` in one and two more in the other.
