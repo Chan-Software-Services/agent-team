@@ -3570,6 +3570,12 @@ fn a_post_whose_claim_was_asked_for_as_the_lease_was_taken_is_never_settled_as_a
     let door =
         Client::connect_as_door(&home.agent_runtime(), &home.records(), &token).expect("the door");
     let _jobs = door.events(None).expect("the door's stream");
+    let lock = fs::OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(home.records().join("ledger.jsonl.lock"))
+        .expect("the lock file opens");
+    lock.lock().expect("the test takes the lock");
     let caller = post_in_thread(&home, post_to_t1(&home, "the text", Vec::new()));
     let started = Instant::now();
     while !home.log().contains("an append from teamd was refused") {
@@ -3577,6 +3583,7 @@ fn a_post_whose_claim_was_asked_for_as_the_lease_was_taken_is_never_settled_as_a
         thread::sleep(Duration::from_millis(10));
     }
     home.lease_record("box-1", State::Held);
+    drop(lock);
     client
         .append(&append(RAN, None))
         .expect("an append after the take");
