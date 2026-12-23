@@ -2520,6 +2520,12 @@ $second"
   assert_equal "$stderr" "team-capacity: another admission still holds ~/.local/state/agent-team/capacity.lock after 2 minutes"
 }
 
+@test "status and plan on a machine with no run table have nothing to read under capacity.lock, so make no lock file" {
+  run_bin -0 team-capacity status --stored --json
+  run_bin -0 team-capacity plan
+  [[ ! -e $HOME/.local/state/agent-team/capacity.lock ]]
+}
+
 @test "admit, with or without --dry-run, exits 75 naming capacity.lock when it stays held 2 minutes, printing no id and keeping no admission" {
   # The wait for capacity.lock running out, as flock -w 120 ends after 2 minutes.
   fails_on_call flock 120
@@ -2531,7 +2537,8 @@ $second"
   assert_equal "$output" ""
   assert_equal "$stderr" "team-capacity: another admission still holds ~/.local/state/agent-team/capacity.lock after 2 minutes"
   [[ ! -e $HOME/.local/state/agent-team/capacity/admitted.json ]]
-  # status and plan wait for it too, to read the run table.
+  # status and plan wait for it too, to read the run table, once there is one.
+  mkdir -p "$HOME/.local/state/agent-team/capacity/runs"
   run_bin -75 --separate-stderr team-capacity status --stored --json
   assert_equal "$output" ""
   assert_equal "$stderr" "team-capacity: another admission still holds ~/.local/state/agent-team/capacity.lock after 2 minutes"

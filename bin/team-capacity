@@ -182,9 +182,10 @@
 #                      worktree label whether the gate runs a pipeline; null for a team stack)}
 #            runs      [{id, kind, task, exclusive, state, pid, memory, session}], one per entry of
 #                      the run table (bin/lib/runs.sh), read under capacity.lock, held only for
-#                      that read (a lock still held after 2 minutes is exit 75): memory the
-#                      entry's use, and 0 unless it is admitted; session the id of the live team
-#                      session whose process tree holds its pid, or null
+#                      that read (a lock still held after 2 minutes is exit 75), and with no
+#                      table yet no lock taken: memory the entry's use, and 0 unless it is
+#                      admitted; session the id of the live team session whose process tree
+#                      holds its pid, or null
 #            gate      {running (a process works in a gate worktree, ~/.no-mistakes/worktrees/...),
 #                      memory, cpu_seconds}: on Linux the gate daemon unit's working set plus swap and
 #                      CPUUsageNSec, else the processes in ~/.no-mistakes and their descendants
@@ -211,7 +212,7 @@
 #          as sample does, a reading it cannot take said on stderr; with --stored never, so it
 #          takes none (team-quota status only reads). It reads the run table under capacity.lock,
 #          as sample does, and a lock still held after 2 minutes is exit 75, naming it, as for
-#          plan. With --json one object: {schema:
+#          plan; with no table yet neither takes it. With --json one object: {schema:
 #          "team-capacity/1", machine (null without a name), settings (every key below, and from:
 #          each key's source, "capacity.json" or "default"), stale (true with no reading, or the
 #          newest more than 15 minutes old), reading (the newest, as sample writes it, or null),
@@ -1084,10 +1085,11 @@ unit_values() {
 }
 
 # The run table's entries (runs_list's) into $work/runs.json, capacity.lock held for that read
-# alone, or already by admit.
+# alone, or already by admit. With no table yet there is nothing to read or clean, so no lock is
+# taken: a reading then leaves no lock file behind.
 read_runs() {
   local fd
-  if [[ -n ${holding_admit_lock:-} ]]; then
+  if [[ -n ${holding_admit_lock:-} || ! -d $RUNS_DIR ]]; then
     runs_list >"$work/runs.json"
     return
   fi
