@@ -116,6 +116,10 @@ const call = (t, args, env = {}) => {
   return runScript(t, process.execPath, [command, ...args], { env: cleanEnvironment({ TMPDIR: tmp, ...env }), timeoutMs: 120_000 });
 };
 
+// A call limit for the cases that must reach a step before it: a launch and a load take seconds on a
+// busy machine, and it stays under the 15 s a --wait gives, so it is what ends the call.
+const stepLimitMs = "12000";
+
 const tile = (t, engine, viewport, out, steps, env) => call(t, ["--engine", engine, "--viewport", viewport, "--out", out, ...steps], env);
 
 const outFile = (name) => join(tempDir("engine-tile-out"), name);
@@ -382,9 +386,9 @@ describe("engine-tile", () => {
         if (!(await has(t, engine))) return;
         const mark = `ENGINE_TILE_MARK_${process.pid}_${engine}`;
         const file = outFile("limit.png");
-        const answer = await tile(t, engine, "390x844x1", file, ["--goto", url("/never"), "--wait", "never shows"], { ENGINE_TILE_LIMIT_MS: "3000", [mark]: "1" });
+        const answer = await tile(t, engine, "390x844x1", file, ["--goto", url("/never"), "--wait", "never shows"], { ENGINE_TILE_LIMIT_MS: stepLimitMs, [mark]: "1" });
         assert.equal(answer.status, 1);
-        assert.equal(answer.stderr, `engine-tile: ${engine} stopped after 3 s at step 2 (--wait never shows)\n`);
+        assert.equal(answer.stderr, `engine-tile: ${engine} stopped after 12 s at step 2 (--wait never shows)\n`);
         assert.equal(existsSync(file), false);
         let left = carrying(mark);
         for (let tries = 0; left.length && tries < 50; tries++) {
@@ -437,10 +441,10 @@ describe("engine-tile", () => {
 
       test("a typed text never reaches a failure line", async (t) => {
         if (!(await has(t, engine))) return;
-        const secret = "hunter2-hunter2-hunter2-hunter2";
-        const answer = await tile(t, engine, "390x844x1", outFile("typed.png"), ["--goto", url("/slow"), "--click", `role=textbox[name="Notes"]`, "--type", secret, "--wait", "never shows"], { ENGINE_TILE_LIMIT_MS: "3000" });
+        const secret = "hunter2-".repeat(12); // 200 ms a key, so still being typed at the limit
+        const answer = await tile(t, engine, "390x844x1", outFile("typed.png"), ["--goto", url("/slow"), "--click", `role=textbox[name="Notes"]`, "--type", secret, "--wait", "never shows"], { ENGINE_TILE_LIMIT_MS: stepLimitMs });
         assert.equal(answer.status, 1);
-        assert.equal(answer.stderr, `engine-tile: ${engine} stopped after 3 s at step 3 (--type (${secret.length} characters))\n`);
+        assert.equal(answer.stderr, `engine-tile: ${engine} stopped after 12 s at step 3 (--type (${secret.length} characters))\n`);
         assert.equal(answer.stderr.includes("hunter2"), false);
       });
     });
