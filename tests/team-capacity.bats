@@ -1922,6 +1922,16 @@ EOF
   while read -r pid; do kill "$pid" 2>/dev/null || true; done <"$STUB_FIXTURES/left-behind"
   ((took < 10))
 
+  # Nor does what it leaves behind from the list of a reading the admission takes itself.
+  sample_machine
+  age_by 660
+  run_bin -0 team-capacity admit --kind session:planner --task T7
+  local after_reading
+  after_reading=$(flock -n "$HOME/.local/state/agent-team/capacity.lock" echo free || echo held)
+  while read -r pid; do kill "$pid" 2>/dev/null || true; done <"$STUB_FIXTURES/left-behind"
+  assert_equal "$(wc -l <"$STATE_DIR/readings.jsonl")" 2
+  assert_equal "$after_reading" free
+
   # A list that hangs has the next admission wait for nothing but its own.
   stub_script claude <<'EOF'
 sleep 5
@@ -2521,6 +2531,13 @@ $second"
   assert_equal "$output" ""
   assert_equal "$stderr" "team-capacity: another admission still holds ~/.local/state/agent-team/capacity.lock after 2 minutes"
   [[ ! -e $HOME/.local/state/agent-team/capacity/admitted.json ]]
+  # status and plan wait for it too, to read the run table.
+  run_bin -75 --separate-stderr team-capacity status --stored --json
+  assert_equal "$output" ""
+  assert_equal "$stderr" "team-capacity: another admission still holds ~/.local/state/agent-team/capacity.lock after 2 minutes"
+  run_bin -75 --separate-stderr team-capacity plan
+  assert_equal "$output" ""
+  assert_equal "$stderr" "team-capacity: another admission still holds ~/.local/state/agent-team/capacity.lock after 2 minutes"
 }
 
 @test "a session admission pairs with the launch that names its id, so a relaunch's newer admission is its session's and the older one bare (E-admission-double)" {

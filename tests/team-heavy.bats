@@ -648,10 +648,10 @@ SH
   [[ $(grep '^heavy:tests-run' <<<"$output") =~ ^heavy:tests-run:\ [0-9.]+\ GiB,\ learned\ from\ 5\ samples, ]]
 }
 
-@test "a run is admitted to the level's budget once it holds the lock, its admission kept with its id, pid and task while it runs" {
+@test "a run is admitted to the level's budget once it holds the lock, its admission kept with its id and task while it runs" {
   AGENT_TEAM_TASK=T7 run_bin -0 --separate-stderr team-heavy run --kind tests-run -- \
-    jq -c 'map([.kind, .task, (.pid | type), (.id | test("^[0-9a-f]{12}$"))])' "$ADMITTED"
-  assert_equal "$output" '[["heavy:tests-run","T7","number",true]]'
+    jq -c 'map([.kind, .task, (.id | test("^[0-9a-f]{12}$"))])' "$ADMITTED"
+  assert_equal "$output" '[["heavy:tests-run","T7",true]]'
   # Ended, it is released.
   assert_equal "$(jq -c . "$ADMITTED")" '[]'
   # Under a run already, and with no team home, it asks nothing.
@@ -699,9 +699,11 @@ SH
   echo '{"heavy_gib": 20}' >"$HOME/.config/agent-team/capacity.json"
   run_bin -75 --separate-stderr team-heavy run --wait 0 --kind tests-run -- touch "$BATS_TEST_TMPDIR/ran"
   assert_equal "$stderr" "team-heavy: no room for heavy:tests-run at full (90%): 0.0 GiB of 16.0 GiB reserved, a heavy run of tests-run needs 20.0 GiB; room comes when the team's work shrinks or the level rises"
-  TEAM_HEAVY_RECHECK_SECONDS=1 run_bin -75 --separate-stderr team-heavy run --wait 0.04 --kind tests-run -- touch "$BATS_TEST_TMPDIR/ran"
-  assert_equal "$stderr" "team-heavy: waiting up to 0.04 minutes for room in the team's budget: no room for heavy:tests-run at full (90%): 0.0 GiB of 16.0 GiB reserved, a heavy run of tests-run needs 20.0 GiB; room comes when the team's work shrinks or the level rises
-team-heavy: still no room after 0.04 minutes: no room for heavy:tests-run at full (90%): 0.0 GiB of 16.0 GiB reserved, a heavy run of tests-run needs 20.0 GiB; room comes when the team's work shrinks or the level rises"
+  # The wait outlasts the first admission, seconds on a loaded machine: one that does not says no
+  # "waiting" line, only the refusal.
+  TEAM_HEAVY_RECHECK_SECONDS=1 run_bin -75 --separate-stderr team-heavy run --wait 0.25 --kind tests-run -- touch "$BATS_TEST_TMPDIR/ran"
+  assert_equal "$stderr" "team-heavy: waiting up to 0.25 minutes for room in the team's budget: no room for heavy:tests-run at full (90%): 0.0 GiB of 16.0 GiB reserved, a heavy run of tests-run needs 20.0 GiB; room comes when the team's work shrinks or the level rises
+team-heavy: still no room after 0.25 minutes: no room for heavy:tests-run at full (90%): 0.0 GiB of 16.0 GiB reserved, a heavy run of tests-run needs 20.0 GiB; room comes when the team's work shrinks or the level rises"
   [[ ! -e $BATS_TEST_TMPDIR/ran ]]
   run_bin -0 team-heavy status
   assert_equal "$output" free
