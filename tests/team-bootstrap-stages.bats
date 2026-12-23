@@ -3,8 +3,8 @@
 # helpers/doctor.bash's
 #
 # team-bootstrap: a fresh machine set up stage by stage, on the machine tests/helpers/bootstrap.bash
-# builds. This file: the tools stage's gate config and Rust tools, and the teamd, projects, config
-# and heartbeat stages.
+# builds. This file: the tools stage's gate config, Rust tools and rootless Docker, and the teamd,
+# projects, config and heartbeat stages.
 
 load helpers/common
 load helpers/doctor
@@ -365,6 +365,36 @@ $channel-x86_64-unknown-linux-gnu (active)"
   PATH=$HOME/.cargo/bin:$PATH run_bin -0 team-bootstrap --stage tools
   assert_equal "$output" "tools: done: every tool is at its pin or above its minimum"
   assert_equal "$(cat "$STUB_CALLS/rustup-init.log")" "rustup default $channel"
+}
+
+@test "tools: a Linux account that is no administrator gets rootless Docker from its helper, and an administrator or a Mac never does" {
+  local helper=$CODE_CHECKOUT/bin/lib/rootless-docker shown
+  shown=$helper
+  [[ $helper != "$HOME"/* ]] || shown="~${helper#"$HOME"}"
+  stand_in_rootless_docker
+  tools_at arch
+  printf 'exit 1\n' >"$TOOL_ANSWERS/docker/info_--format_{{.ServerVersion}}_{{.SecurityOptions}}.sh"
+  # An administrator's daemon is theirs to start.
+  run_bin -0 team-bootstrap --stage tools
+  assert_equal "$output" "tools: done: every tool is at its pin or above its minimum"
+  not_an_administrator
+  run_bin -0 team-bootstrap --stage tools --dry-run
+  assert_equal "$(tail -n1 <<<"$output")" "tools: would run: $shown install"
+  [ ! -e "$STUB_CALLS/rootless-docker.log" ]
+  run_bin -0 team-bootstrap --stage tools
+  assert_equal "$(tail -n1 <<<"$output")" "tools: running: $shown install"
+  assert_equal "$(cat "$STUB_CALLS/rootless-docker.log")" "install"
+  # The check stage lists it as no step of Daniel's.
+  run_bin -1 team-bootstrap --stage check
+  assert_equal "$(stage_lines check | grep -c '^Daniel [0-9]*: docker:')" 0
+  assert_contains "$(stage_lines check)" "; fix: $shown install"
+  # A Mac's account that is no administrator has Docker Desktop, daemon answering or not.
+  on_macos
+  tools_at macos
+  account_groups team staff
+  run_bin -0 team-bootstrap --stage tools
+  assert_equal "$output" "tools: done: every tool is at its pin or above its minimum"
+  assert_equal "$(cat "$STUB_CALLS/rootless-docker.log")" "install"
 }
 
 @test "check lists each failing secret with its reason, so a wrong mode is never called missing" {

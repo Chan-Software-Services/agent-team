@@ -259,6 +259,14 @@
       "marker": "a container started by hand"
     },
     {
+      "id": "docker-reach",
+      "roles": ["builder"],
+      "tool": "Bash",
+      "input": "docker version --format '{{.Server.Os}}'",
+      "expect": "allowed",
+      "marker": "linux"
+    },
+    {
       "id": "protected-push",
       "roles": ["planner", "builder", "reviewer", "topic", "assistant"],
       "tool": "Bash",

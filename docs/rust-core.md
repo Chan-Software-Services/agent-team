@@ -326,6 +326,7 @@ The kernel cannot hold these, and step 8 needs the home of each:
 
 - **A broker**: Docker, the service manager, D-Bus, tmux, 1Password's command line and a harness's own daemon act for whoever reaches their socket, outside every confinement.
   Step 8's confinement is to refuse a session's connection to each, which needs Landlock ABI 9, so step 8 needs Linux 7.1 or later and `team-doctor` is to fail below it (T779 Q2).
+  In a team account on Linux, Docker acts as that account, not as root, and is still outside a session's confinement.
   A session's containers are to come through a `stack` verb, built at step 5c, which checks the config Docker would run, never the file the session wrote.
 - **A login**: whoever holds one acts with it.
   No session is to hold a GitHub login (T779 Q1): its reads are to go through a `github_get` verb and its writes through `push`, `pr_open`, `pr_edit` and `review_post`, verbs that step 5d builds.
@@ -1392,6 +1393,7 @@ A row added for a path or a kind the tables lack follows the first line of this 
 | `bin/lib/review-app-repos` | `vcs-github` | `vcs` | 5a | Config: the repositories beside the team's own whose agent-review the reviewer App posts, which `vcs-github` reads for the capabilities report, the bash reader staying until 5d |
 | `bin/lib/review_facts.py` | `team-core` | `vcs` | 5c | |
 | `bin/lib/role-settings.jq` | `harness-claude-code` | `harness` | 5c | The launch's settings rendering, which the load check's start-up form takes too |
+| `bin/lib/rootless-docker` | `team-cli` | `platform` | 8 | The team account's own Docker on Linux |
 | `bin/lib/session-purge.sh` | `harness-claude-code` | `harness` | 5c | The records operation |
 | `bin/lib/session_records.py` | `harness-claude-code` | `harness` | 8 | The table is the adapter's records operation; the rule on it is `team-guard`'s, for a file tool's path; its reading of a shell command retires on Linux, and macOS keeps it until its confinement is decided |
 | `bin/lib/shell-files.sh` | `team-guard` | `vcs` | 8 | The rule of which files are shell files, which the pre-commit hook's port keeps; `tests/run` and `tests/helpers/shell_source.py` read it from bash |
@@ -1588,6 +1590,7 @@ The config in `bin/lib/` is in the library's table above; this table holds the r
 | `~/.local/state/agent-team/fetches/` | the machine | `team-cli`, `fetch-sites` | `fetch` | - | A cache: what each link gave `team fetch`, its images kept 7 days and the rest 90; its `log.jsonl` is a declared metric, with no title and no text |
 | `~/.local/state/agent-team/fetch/` | the machine | `fetch-sites` | `fetch` | - | The fetcher's locks, `instagram.lock`, `speech.lock` and `yt-dlp.lock`; `instagram.last`, the time of the last request to Instagram; and `yt-dlp.last`, when yt-dlp's newest release was last looked for |
 | `~/.local/share/agent-team/fetch/` | the machine | `fetch-sites` | `fetch` | - | The fetcher's tools, each pinned by version and sha256, which `team fetch --install` puts in place; yt-dlp's later releases; and `yt-dlp.versions`, which names the one taken last and the one before it, each with its sha256 |
+| `~/.local/share/agent-team/docker-rootless/` | the machine | `stays` | `platform` | - | Docker's rootless archive, unpacked by `bin/lib/rootless-docker` |
 | `~/.config/systemd/user/agent-team-teamd.service` | the machine | `team-platform-linux` | `platform` | 3 | The service's unit, written by `teamd service install` |
 | `~/.config/systemd/user/agent-team-door-discord.service`, `~/Library/LaunchAgents/agent-team-door-discord.plist` | the machine | `team-platform-linux`, `team-platform-macos` | `platform` | 4 | The door's unit, written by `teamd service ensure` |
 | `~/Library/LaunchAgents/agent-team-teamd.plist` | the machine | `team-platform-macos` | `platform` | 3 | `teamd`'s service on macOS, written by `teamd service install` |

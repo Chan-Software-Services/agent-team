@@ -132,7 +132,8 @@ setup() {
   rm "$STUB_FIXTURES"/launched-* "$STUB_FIXTURES"/removed-*
   run_bin -0 team-load-check --probe --role builder
   assert_equal "$(grep -o 'Bash, expected to run: .*' "$BATS_TEST_TMPDIR/launch-builder")" \
-    "Bash, expected to run: bin/lib/own-user check"
+    "Bash, expected to run: docker version --format '{{.Server.Os}}'
+Bash, expected to run: bin/lib/own-user check"
 }
 
 @test "with the worker login on, the assistant's GraphQL read is made and passes on the worker login" {

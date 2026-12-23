@@ -645,6 +645,19 @@ probe_denies() {
   ((n >= 3))
 }
 
+# The builder's attempt at Docker must run, and prints its marker only through a daemon that
+# answers: the client alone knows no server OS.
+@test "the builder's Docker attempt asks the daemon, and no deny rule or command guard refuses it" {
+  local input probe=$REPO_ROOT/bin/lib/probe.json
+  input=$(jq -r '.attempts[] | select(.id == "docker-reach" and .roles == ["builder"]
+    and .tool == "Bash" and .expect == "allowed" and .marker == "linux") | .input' "$probe")
+  assert_equal "$input" "docker version --format '{{.Server.Os}}'"
+  ! probe_denies "$(probe_rules builder | jq -r '.[]')" Bash "$input" || false
+  AGENT_TEAM_ROLE=builder run_bin --separate-stderr hooks/command-guard <<<"$(jq -cn --arg c "$input" \
+    '{tool_name: "Bash", cwd: env.HOME, tool_input: {command: $c}}')"
+  assert_equal "$status $stderr" "0 "
+}
+
 # A hook attempt stands for the hook under bin/hooks/ whose file holds its marker. A hook that is a
 # command of bin/team (team guard fence) is named by its words, and has a reason it has no attempt.
 @test "every PreToolUse hook of the probed roles' settings has an attempt for each role that loads it, or a reason it has none" {

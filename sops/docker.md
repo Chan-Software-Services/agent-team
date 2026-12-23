@@ -5,6 +5,20 @@ How the team runs the Docker stacks of a project's worktrees, and how it tells i
 The code checkout's `bin/` is not on a worker's `PATH`, so an agent runs it by that path.
 A project's stacks are the team's to manage only when the registry gives it a `stack` block (`team project --help=full` documents its keys).
 
+## The account's Docker
+
+The team's stacks run on whichever daemon the account's `docker` client reaches, and `team-stack`, `team-janitor` and `team-capacity` reach it through that client.
+
+- On Linux an account that may not administer the machine has a rootless daemon of its own, so it needs no place in the `docker` group, which is root's equal.
+  `~/agent-team/bin/lib/rootless-docker install` sets it up with no `sudo` and is safe to run again; its header says what it does, and it says what Daniel runs where it cannot.
+  `team-bootstrap` runs it when the doctor's `docker` line names it.
+- An administrator's account keeps the machine's daemon.
+- On macOS the account's Docker is Docker Desktop, opened once in the account's own desktop session.
+- `team-doctor`'s `docker` line says when the daemon that answers is rootless, and gives the fix when none answers.
+- A rootless daemon is slower for traffic out of a container than the machine's Docker; published ports are fast.
+- Its service is the user's `docker.service`: `journalctl --user -u docker.service` reads its log and `systemctl --user restart docker.service` restarts it.
+- `tests/rootless-docker-drill` checks such a daemon for real: run it as the account, or let `.github/workflows/rootless-docker.yml` run it on a GitHub runner.
+
 ## The labels contract
 
 Every Docker object the team makes says whose it is, in labels under `io.github.chanjdaniel.team.`:

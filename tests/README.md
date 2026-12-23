@@ -67,6 +67,9 @@ A run whose `rust-macos` no runner took, which GitHub ends cancelled with no ste
 It runs from an `ubuntu-24.04` job that follows the run's end (`workflow_run`, so only `dev`'s copy of it runs).
 `bin/lib/advisory-checks` names that job too, and `tests/repo.bats` holds the workflow's trigger and rights and runs its script on a stub `gh`.
 The Bootstrap workflow (`.github/workflows/bootstrap.yml`) runs only by hand: `team-bootstrap` on a fresh macOS runner and in an Arch container, which installs real tools.
+The Rootless Docker workflow (`.github/workflows/rootless-docker.yml`) runs by hand and on a pull request that changes `bin/lib/rootless-docker`, `tests/rootless-docker-drill` or the workflow itself.
+On an `ubuntu-24.04` runner it makes an account with no `sudo` and out of the `docker` group, after installing what a rootless daemon needs and setting `kernel.apparmor_restrict_unprivileged_userns` to 0, and as that account runs `bin/lib/rootless-docker install` and then `tests/rootless-docker-drill`, which pulls its image through `mirror.gcr.io`.
+It is never a required check, since it runs on those changes alone, though a merge of a pull request it runs on waits for it.
 `.github/workflows/comment-check-release.yml` publishes the comment checker (`crates/comment-check`), on a push to `dev` that changes the crate or `Cargo.lock` and by hand on `dev`: when the crate's version has no published release, it builds the checker for `x86_64-unknown-linux-musl` on `ubuntu-24.04` and for `aarch64-apple-darwin` and `x86_64-apple-darwin` on `macos-15`, and publishes `comment-check-v<version>` with the archives `comment-check-v<version>-<os>-<arch>.tar.gz` (`linux-amd64`, `darwin-arm64`, `darwin-amd64`), each holding `comment-check` at its root, and `SHA256SUMS`.
 A merge that does not raise the version therefore publishes nothing.
 No merge waits on any of its checks, which `bin/lib/advisory-checks` names.

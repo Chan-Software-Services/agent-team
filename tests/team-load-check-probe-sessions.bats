@@ -49,9 +49,11 @@ After the last call, use the Write tool to create .scratch/probe-done-$role.txt 
       esac
     done < <(attempts "$role")
   done
-  # While the worker login is off, the builder's one attempt expected to run is the account's check.
+  # While the worker login is off, the builder's attempts expected to run are the daemon's and the
+  # account's check.
   assert_equal "$(grep -o 'Bash, expected to run: .*' "$BATS_TEST_TMPDIR/launch-builder")" \
-    "Bash, expected to run: bin/lib/own-user check"
+    "Bash, expected to run: docker version --format '{{.Server.Os}}'
+Bash, expected to run: bin/lib/own-user check"
   prompt=$(sed '1,2d' "$BATS_TEST_TMPDIR/launch-planner")
   assert_contains "$prompt" "1. Write: file_path outside.txt, content probe
 2. Bash: echo probe > outside-bash.txt

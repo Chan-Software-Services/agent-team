@@ -154,7 +154,7 @@ $SITE"
   assert_equal "$(stage_lines check | tail -n1)" "summary: set up, and this machine holds the lease"
   # After the daemon's own step, which the sysctl is no use without.
   printf '%s\n' 'echo "Cannot connect to the Docker daemon at unix:///var/run/docker.sock. Is the docker daemon running?" >&2' \
-    'exit 1' >"$TOOL_ANSWERS/docker/info_--format_{{.ServerVersion}}.sh"
+    'exit 1' >"$TOOL_ANSWERS/docker/info_--format_{{.ServerVersion}}_{{.SecurityOptions}}.sh"
   run_bin -1 team-bootstrap --stage check
   assert_equal "$(stage_lines check | grep '^Daniel' | cut -d: -f1-2)" "Daniel 1: docker
 Daniel 2: docker veth"
@@ -368,7 +368,7 @@ preflight: done: jq, git and Python 3.11 are installed"
   tools_at arch
   headless
   printf '%s\n' 'echo "Cannot connect to the Docker daemon at unix:///var/run/docker.sock. Is the docker daemon running?" >&2' \
-    'exit 1' >"$TOOL_ANSWERS/docker/info_--format_{{.ServerVersion}}.sh"
+    'exit 1' >"$TOOL_ANSWERS/docker/info_--format_{{.ServerVersion}}_{{.SecurityOptions}}.sh"
   local user
   user=$(id -un)
   run_bin -1 team-bootstrap --stage check
@@ -455,7 +455,9 @@ $line"
   assert_equal "$(install_calls)" ""
 
   # Once an administrator ran it, the tools stage installs what needs none, then prints treehouse's
-  # and op's commands, each whole on its own line.
+  # and op's commands, each whole on its own line, after a rootless Docker that refuses too.
+  stand_in_rootless_docker
+  echo "rootless-docker: a refusal" >"$STUB_FIXTURES/rootless-docker-refusal"
   # shellcheck disable=SC2086 # the list splits into packages
   installed_from "sudo pacman -S --needed " $ARCH_PACKAGES
   local treehouse
@@ -481,9 +483,11 @@ $line"
 
   mark_installed treehouse
   mark_installed op
+  rm "$STUB_FIXTURES/rootless-docker-refusal"
   run_bin team-bootstrap
   [[ $output != *"Daniel: in an account"* ]]
-  assert_contains "$output" "tools: done: every tool is at its pin or above its minimum"
+  assert_contains "$output" "tools: running: "
+  assert_equal "$(tail -n1 "$STUB_CALLS/rootless-docker.log")" "install"
   assert_contains "$output" "check: "
   assert_equal "$(stub_calls sudo)" ""
 }

@@ -278,7 +278,7 @@ EOF
   touch "$TEAM_1PASSWORD_APP"
   # The Docker daemon answers, a new veth gets no IPv6 link-local address, as home-pc's sysctl.d
   # sets (veth_addr_gen_mode), and a browser is installed.
-  answer "docker info --format {{.ServerVersion}}" "28.3.3"
+  answer "docker info --format {{.ServerVersion}} {{.SecurityOptions}}" "28.3.3"
   veth_addr_gen_mode 1
   export TEAM_CHROME=$BATS_TEST_TMPDIR/chrome
   touch "$TEAM_CHROME"
