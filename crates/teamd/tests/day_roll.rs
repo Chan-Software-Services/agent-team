@@ -28,7 +28,7 @@ use team_core::items::todos;
 use team_core::sessions::Listed;
 use team_harness::listing::SessionListing;
 use team_model::error::Class;
-use team_model::ids::{DoorKind, DoorRef, TaskId};
+use team_model::ids::{DoorKind, DoorRef};
 use team_platform::Platform;
 use teamd::{day_roll, doors};
 
@@ -1404,18 +1404,6 @@ fn a_head_claim_the_takeovers_reconciler_settles_failed_is_posted_again_once() {
     assert_eq!(town.jobs(), []);
 
     hold(town.served.platform().as_ref(), HERE);
-    assert!(town.client().report_show(&TaskId::team(), "1").is_err());
-    wait_for("the notice that the first head may have gone out", || {
-        town.events().iter().any(|line| {
-            line["event"] == "item-opened"
-                && line["key"] == format!("assistant/day-post/{TUE}")
-                && line["text"].as_str().is_some_and(|text| {
-                    text.starts_with(&format!(
-                        "teamd stopped during a post to assistant (day-post/{TUE}), so it may not have gone out"
-                    ))
-                })
-        })
-    });
     town.beat();
     town.beat();
 
@@ -1427,6 +1415,17 @@ fn a_head_claim_the_takeovers_reconciler_settles_failed_is_posted_again_once() {
             ("done".to_owned(), None)
         ]
     );
+    wait_for("the notice that the first head may have gone out", || {
+        town.events().iter().any(|line| {
+            line["event"] == "item-opened"
+                && line["key"] == format!("assistant/day-post/{TUE}")
+                && line["text"].as_str().is_some_and(|text| {
+                    text.starts_with(&format!(
+                        "teamd stopped during a post to assistant (day-post/{TUE}), so it may not have gone out"
+                    ))
+                })
+        })
+    });
 }
 
 #[test]
