@@ -9,6 +9,7 @@ Climb the ladder one rung at a time, and stop at the rung that frees the worker.
 Run `team-state T<n>` first, so you act on the task's state, not on the last message you remember.
 
 When one stop the ledger did not see ended several sessions at once (the usage limit, a crash, a reboot), first log each stopped task's park with when it began, the limit message's time when you have it, else the task's last event before the stop: `team-log T<n> paused cause=limit reason="usage limit: <what stopped it>" since=<ISO time>`, with `cause=shutdown` for a crash or a reboot.
+The heartbeat logs the weekly limit's stop itself, so log none for a task that `team-state T<n>` already shows parked for it.
 The relaunch then clears it, and `team-time` counts the stop as the usage limit (or the machine off), not as work, by its cause.
 
 1. **Read its log.** `claude logs <session id>` shows what the worker last did and where it stands.
