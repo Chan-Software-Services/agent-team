@@ -714,6 +714,7 @@ ask_ready() {
   event answered '{id: "q1", by: "Daniel"}'
   # A question line with no report_id and no asked at its time is no pair.
   event question '{role: "builder", text: "which file?", report_id: "20261101T100001Z-bbbbbb"}'
+  event question '{role: "reviewer", text: "no pair"}'
   event question '{ts: "2026-11-01T10:05:00Z", role: "builder", text: "no asked with it"}'
   # One pair after two questions of a role is the second's: the next question report bounds the
   # first.
