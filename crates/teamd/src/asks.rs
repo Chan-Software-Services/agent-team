@@ -10,12 +10,12 @@ use team_api::door::{
 use team_api::wire::{AnswerAskAnswer, AnswerAskRequest, AskAnswer, AskRequest, PushDue};
 use team_core::door::DEADLINE;
 use team_core::items;
-use team_core::items::owes::team_ask_key;
+use team_core::items::owes::{TEAM_ASK_KEY, team_ask_key};
 use team_core::writer::Batched;
 use team_core::{effects, ledger};
 use team_model::authority::{Principal, SessionKind};
 use team_model::chain::sha256_hex;
-use team_model::contract::{ACT_KEY_FIELD, CONTRACT};
+use team_model::contract::ACT_KEY_FIELD;
 use team_model::effect::{EffectKey, EffectKind, Effects};
 use team_model::error::{DoorReason, Error, ItemReason, TeamdReason, WordReason};
 use team_model::ids::{ActKey, AskId, CallId, DoorRef, ItemId, TEAM_TASK, TaskId, Ts, WordId};
@@ -78,7 +78,7 @@ pub async fn ask(shared: Arc<Shared>, request: AskRequest) -> Result<AskAnswer, 
     let once = format!("ask-{call}");
     let what = format!("{task}'s ask {id}");
     if let Some(messages) = posts::sent_before(&shared, &task, &once, &what).await? {
-        return asked_before(&shared, &task, id, &once, &messages).await;
+        return asked_before(&task, id, &messages);
     }
     let events = events_of(&shared, &task).await?;
     open(&task, &events, ask_refused)?;
@@ -194,7 +194,7 @@ pub async fn ask(shared: Arc<Shared>, request: AskRequest) -> Result<AskAnswer, 
     let mut effects = shared.snapshot.borrow().effects.as_ref().clone();
     let Some(_acting) = posts::claim_once(&shared, &mut effects, &task, &key).await? else {
         return match posts::sent_before(&shared, &task, &key.key, &what).await? {
-            Some(messages) => asked_before(&shared, &task, id, &key.key, &messages).await,
+            Some(messages) => asked_before(&task, id, &messages),
             None => Err(Error::from(DoorReason::CallIdOthers(call.to_string()))),
         };
     };
@@ -476,19 +476,12 @@ fn call_of(request: &AskRequest) -> Result<CallId, Error> {
     }
 }
 
-async fn asked_before(
-    shared: &Arc<Shared>,
-    task: &TaskId,
-    id: String,
-    once: &str,
-    messages: &[DoorRef],
-) -> Result<AskAnswer, Error> {
+fn asked_before(task: &TaskId, id: String, messages: &[DoorRef]) -> Result<AskAnswer, Error> {
     let Some((ping, question)) = messages.split_last() else {
         return Err(Error::from(DoorReason::AnswerNamesNoMessage(format!(
             "{task}'s ask {id}"
         ))));
     };
-    let events = events_of(shared, task).await?;
     Ok(AskAnswer {
         task: task.to_string(),
         id,
@@ -498,7 +491,7 @@ async fn asked_before(
             .collect(),
         ping: ping.id().to_owned(),
         item: None,
-        push: pushed_with(&events, once),
+        push: None,
     })
 }
 
@@ -540,55 +533,6 @@ async fn team_asked_before(
         item: Some(item.rsplit('/').next().unwrap_or_default().to_owned()),
         push: None,
     })
-}
-
-fn pushed_with(events: &[Value], once: &str) -> Option<PushDue> {
-    let kind = |event: &Value| {
-        event
-            .get("event")
-            .and_then(Value::as_str)
-            .map(str::to_owned)
-    };
-    let (at, settled) = events.iter().enumerate().find(|(_, event)| {
-        kind(event).as_deref() == Some("effect-settled")
-            && event.get("key").and_then(Value::as_str) == Some(once)
-    })?;
-    let ts = settled.get("ts")?;
-    let of_batch = |event: &Value, wanted: &str| {
-        event.get("ts") == Some(ts) && kind(event).as_deref() == Some(wanted)
-    };
-    let mut start = at;
-    for wanted in ["item-surfaced", "item-surfaced", "asked", "question"] {
-        match start.checked_sub(1).and_then(|before| events.get(before)) {
-            Some(event) if of_batch(event, wanted) => start -= 1,
-            _ => break,
-        }
-    }
-    let end = at
-        + 1
-        + events
-            .iter()
-            .skip(at + 1)
-            .take_while(|event| of_batch(event, "attachment-posted"))
-            .count();
-    let mut due = PushDue {
-        tasks: settled
-            .get("task")
-            .and_then(Value::as_str)
-            .map(str::to_owned)
-            .into_iter()
-            .collect(),
-        kinds: Vec::new(),
-    };
-    for found in events.iter().take(end).skip(start).filter_map(kind) {
-        if !due.kinds.contains(&found) {
-            due.kinds.push(found);
-        }
-    }
-    due.kinds
-        .iter()
-        .any(|kind| CONTRACT.kind(kind).is_some_and(|spec| spec.push))
-        .then_some(due)
 }
 
 struct Posted {
@@ -716,12 +660,19 @@ pub async fn answer(
     let (task, id) = match request.item {
         Some(number) => match answered_by_number(&shared, number, message).await? {
             Some(found) => found,
-            None => match numbered(&shared, number, message).await? {
-                Numbered::Ask(task, id) => (task, id),
-                Numbered::Team(id) => {
+            None => {
+                let events = events_of(&shared, &TaskId::team()).await?;
+                let reference = DoorRef::discord(message)?;
+                if let Some(id) = team_answered_by_number(&events, number, &reference) {
                     return team_answer(&shared, &id, request).await;
                 }
-            },
+                match numbered(&shared, number, message).await? {
+                    Numbered::Ask(task, id) => (task, id),
+                    Numbered::Team(id) => {
+                        return team_answer(&shared, &id, request).await;
+                    }
+                }
+            }
         },
         None => (
             task_of(request.task.as_deref().unwrap_or_default(), answer_refused)?,
@@ -1047,6 +998,29 @@ fn team_answered_from(events: &[Value], id: &str, message: &DoorRef) -> Option<(
                 opened["since"].as_str()?.to_owned(),
             ))
         })
+}
+
+fn team_answered_by_number(events: &[Value], number: u32, message: &DoorRef) -> Option<String> {
+    let message = json!(message);
+    events.iter().enumerate().rev().find_map(|(at, closed)| {
+        if closed["event"] != "item-closed"
+            || closed["reason"] != "answered"
+            || closed["message"] != message
+        {
+            return None;
+        }
+        let earlier = events.get(..at)?;
+        let last = |kind: &str| {
+            earlier
+                .iter()
+                .rfind(|event| event["event"] == kind && event["item"] == closed["item"])
+        };
+        if last("item-numbered")?["number"] != number {
+            return None;
+        }
+        let key = last("item-opened")?["key"].as_str()?;
+        key.strip_prefix(TEAM_ASK_KEY).map(str::to_owned)
+    })
 }
 
 enum Numbered {

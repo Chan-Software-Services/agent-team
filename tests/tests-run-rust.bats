@@ -412,6 +412,68 @@ rust: cargo fmt --all --check"
 rust: cargo fmt --all --check"
 }
 
+# team-core's report tests run bin/team-tickets --json, which sources bin/lib/chrome.sh.
+@test "tests/run rust --changed runs the steps on a change to bin/lib/chrome.sh alone" {
+  local copy=$BATS_TEST_TMPDIR/copy
+  rust_checkout "$copy"
+  cat "$copy/bin/lib/chrome.sh" >"$BATS_TEST_TMPDIR/keep"
+  rm -f "${copy:?}/bin/lib/chrome.sh"
+  { cat "$BATS_TEST_TMPDIR/keep"; echo '# changed'; } >"$copy/bin/lib/chrome.sh"
+  run -0 --separate-stderr "$copy/tests/run" rust --changed base
+  assert_contains "$output" "  bin/lib/chrome.sh
+rust: cargo fmt --all --check"
+}
+
+# teamd's day-roll tests run bin/lib/content-scan, which sources content-scan.sh, which reads
+# content-patterns.json, and, as a guard, guard.sh.
+@test "tests/run rust --changed runs the steps on a change to content-scan.sh, content-patterns.json or guard.sh alone" {
+  local copy=$BATS_TEST_TMPDIR/copy name
+  rust_checkout "$copy"
+  for name in content-scan.sh content-patterns.json guard.sh; do
+    cat "$copy/bin/lib/$name" >"$BATS_TEST_TMPDIR/keep"
+    rm -f "${copy:?}/bin/lib/$name"
+    { cat "$BATS_TEST_TMPDIR/keep"; echo; } >"$copy/bin/lib/$name"
+    run -0 --separate-stderr "$copy/tests/run" rust --changed base
+    assert_contains "$output" "rust --changed base: 1 Rust path changed
+  bin/lib/$name
+rust: cargo fmt --all --check"
+    git -C "${copy:?}" checkout -q -- "bin/lib/$name"
+  done
+}
+
+# vcs-github reads both files of the reviewer App from the code checkout it is handed, and teamd's
+# intake test links the real bin/lib/review-app-repos into the one it serves.
+@test "tests/run rust --changed runs the steps on a change to bin/lib/review-app or bin/lib/review-app-repos alone" {
+  local copy=$BATS_TEST_TMPDIR/copy name
+  rust_checkout "$copy"
+  # The copied bin/ has neither file (copy_bin turns the App off), so each is a new one, committed
+  # into the base before the next.
+  for name in review-app review-app-repos; do
+    echo '# changed' >"$copy/bin/lib/$name"
+    run -0 --separate-stderr "$copy/tests/run" rust --changed base
+    assert_contains "$output" "rust --changed base: 1 Rust path changed
+  bin/lib/$name
+rust: cargo fmt --all --check"
+    git -C "${copy:?}" add -A
+    git -C "${copy:?}" commit -qm "add $name"
+    git -C "${copy:?}" tag -f base >/dev/null
+  done
+}
+
+# team-model's toolkit test reads each toolkit's .mcp.json, SKILL.md and agents/ files, which
+# tests/rust-reads cannot see behind its read of the directory.
+@test "tests/run rust --changed takes a toolkit's MCP servers, skills and agents as Rust paths, and no other file of it" {
+  local copy=$BATS_TEST_TMPDIR/copy path
+  rust_checkout "$copy"
+  for path in toolkits/other/.mcp.json toolkits/other/skills/one/SKILL.md toolkits/other/agents/two.md \
+    toolkits/other/README.md toolkits/other/lib/cli.mjs; do
+    mkdir -p "$copy/${path%/*}"
+    echo x >"$copy/$path"
+  done
+  run -0 --separate-stderr "$copy/tests/run" rust --changed base --list
+  assert_equal "$output" $'toolkits/other/.mcp.json\ntoolkits/other/agents/two.md\ntoolkits/other/skills/one/SKILL.md'
+}
+
 # team-core's and teamd's tests embed the fold fixture, so a change to it alone can break them.
 @test "tests/run rust --changed runs the steps on a change to the fold fixture alone" {
   local copy=$BATS_TEST_TMPDIR/copy
@@ -438,7 +500,7 @@ rust: cargo fmt --all --check"
     tests/fixtures/comment-check/baseline/src/lib.rs tests/fixtures/fold/ledger.jsonl \
     comment-check.toml comment-check-baseline.json CONTEXT.md docs/rust-core.md docs/adr/0001-x.md tests/run \
     bin/team-level bin/team-tickets bin/lib/upcast.jq bin/lib/content-scan bin/lib/discord-channels bin/lib/post-checks \
-    bin/lib/worker-login; do
+    bin/lib/worker-login roles/new.md; do
     mkdir -p "$copy/$(dirname "$path")"
     # The script the run is, a shell library it sources and a Python module keep their text and gain
     # a comment line.
@@ -466,6 +528,7 @@ rust: cargo fmt --all --check"
   echo x >"$copy/tests/rust-tree-rules.bats"
   echo x >"$copy/tests/rust-reads.bats"
   echo x >"$copy/servers.md"
+  echo x >"$copy/roles.md"
   echo x >"$copy/bin/team-timers.bak"
   # The lock pins the comment checker. It stays valid JSON, since the library reads it.
   rm -f "${copy:?}/bin/lib/tools.lock"
@@ -507,6 +570,7 @@ crates/new/Cargo.toml
 deny.toml
 docs/adr/0001-x.md
 docs/rust-core.md
+roles/new.md
 rust-toolchain.toml
 servers/fetch-extract.mjs
 tests/crate-rules

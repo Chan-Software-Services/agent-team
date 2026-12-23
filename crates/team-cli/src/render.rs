@@ -31,8 +31,7 @@ pub fn mcp(platform: &dyn Platform, request: McpRequest) -> Result<String, Error
             .is_ok_and(|metadata| metadata.is_file()),
         codegraph: platform
             .find_program("codegraph")
-            .map(|found| launcher_of(platform, found))
-            .transpose()?,
+            .map(|found| launcher_of(platform, found)),
         launcher: request.launcher,
         task: request.task,
         session: request.session,
@@ -41,18 +40,20 @@ pub fn mcp(platform: &dyn Platform, request: McpRequest) -> Result<String, Error
     Ok(format!("{}\n", mcp_servers(&builtin_servers(role, &facts))))
 }
 
-fn launcher_of(platform: &dyn Platform, found: PathBuf) -> Result<PathBuf, Error> {
-    let Some(real) = platform.real_path(&found)? else {
-        return Ok(found);
+fn launcher_of(platform: &dyn Platform, found: PathBuf) -> PathBuf {
+    let Some(real) = platform.real_path(&found).ok().flatten() else {
+        return found;
     };
     let Some(bundled) = bundled_launcher(&real, std::env::consts::OS, std::env::consts::ARCH)
     else {
-        return Ok(found);
+        return found;
     };
     let is_file = platform
-        .file_state(&bundled)?
+        .file_state(&bundled)
+        .ok()
+        .flatten()
         .is_some_and(|state| state.kind == FileKind::File);
-    Ok(if is_file { bundled } else { found })
+    if is_file { bundled } else { found }
 }
 
 fn absolute(option: &str, path: &Path) -> Result<(), Error> {

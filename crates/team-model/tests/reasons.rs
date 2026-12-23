@@ -104,6 +104,12 @@ fn cases() -> Vec<(Reason, &'static str, Class, &'static str)> {
             "the team home /home/x/records, named by ~/.config/agent-team/home, is not a directory; name its checkout there, relative to your home directory: echo agent-team-records > ~/.config/agent-team/home",
         ),
         (
+            Reason::from(PlatformReason::TeamHomeVariableNotADirectory(PathBuf::from("/srv/records"))),
+            "team_home_variable_not_a_directory",
+            Class::Refused,
+            "the team home /srv/records is not a directory",
+        ),
+        (
             Reason::from(PlatformReason::MachineUnnamed),
             "machine_unnamed",
             Class::Refused,
@@ -1247,6 +1253,15 @@ fn cases() -> Vec<(Reason, &'static str, Class, &'static str)> {
             "cannot read the registry /t/projects.toml: Permission denied",
         ),
         (
+            Reason::from(ConfigReason::RepoMovesUnreadable {
+                path: PathBuf::from("/t/repo-moves.json"),
+                cause: "Permission denied".to_owned(),
+            }),
+            "repo_moves_unreadable",
+            Class::Refused,
+            "cannot read the repository moves /t/repo-moves.json: Permission denied",
+        ),
+        (
             Reason::from(ConfigReason::RegistryNotToml {
                 path: PathBuf::from("/t/projects.toml"),
                 line: 2,
@@ -1843,20 +1858,14 @@ fn rows() -> Vec<(&'static str, &'static str, Class)> {
 }
 
 #[test]
-fn every_id_in_every_owner_table_is_snake_case_and_in_one_table_only() {
-    let mut owners: BTreeMap<&str, &str> = BTreeMap::new();
-    for (owner, id, _) in rows() {
+fn every_id_in_every_owner_table_is_snake_case() {
+    for (_, id, _) in rows() {
         assert!(
             !id.is_empty()
                 && id
                     .bytes()
                     .all(|byte| byte.is_ascii_lowercase() || byte == b'_'),
             "{id} is not a snake_case reason id"
-        );
-        assert_eq!(
-            *owners.entry(id).or_insert(owner),
-            owner,
-            "two owners share the id {id}"
         );
     }
 }

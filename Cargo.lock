@@ -2038,6 +2038,7 @@ dependencies = [
  "team-platform-linux",
  "team-platform-macos",
  "team-vcs",
+ "teamd",
  "tempfile",
  "tokio",
  "tracing",

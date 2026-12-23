@@ -12,7 +12,7 @@ load helpers/doctor
 
 CONVENTIONER_REPO=Chan-Software-Services/Conventioner
 DOC='sops/machine-setup.md, "The worker login"'
-RULESET_FIX="on Daniel's word, team-repo-create --setup-only conventioner --word <message id> adds the ruleset worker cannot update base, as $DOC says"
+RULESET_FIX="on Daniel's word, team-repo-create --setup-only conventioner --word <message id> adds the rulesets that hold the worker login off dev and main, as $DOC says"
 NEW_TOKEN='fix: a new token, as sops/machine-setup.md says'
 
 setup() {
@@ -82,10 +82,20 @@ case $* in
     esac ;;
   'api repos/'*'/rules/branches/'*' --paginate')
     path=${2#repos/}
-    cat "$STUB_FIXTURES/branches/${path%/rules/branches/*}/${path##*/}.rules" 2>/dev/null || echo '[]' ;;
+    branch=$STUB_FIXTURES/branches/${path%/rules/branches/*}/${path##*/}
+    if ((worker == 0)) && [[ -f $branch.owner-error ]]; then cat "$branch.owner-error" >&2; exit 1; fi
+    cat "$branch.rules" 2>/dev/null || echo '[]' ;;
   'api repos/'*'/rulesets/'*' --jq .current_user_can_bypass')
     path=${2#repos/}
     cat "$STUB_FIXTURES/branches/${path%/rulesets/*}/${path##*/}.bypass" ;;
+  'api repos/'*'/rulesets/'*)
+    # The whole ruleset, which only the owner login's check reads, so its answer is the owner's.
+    path=${2#repos/}
+    ruleset=$STUB_FIXTURES/branches/${path%/rulesets/*}/${path##*/}
+    if [[ -f $ruleset.owner-error ]]; then cat "$ruleset.owner-error" >&2; exit 1; fi
+    jq -n --argjson id "${path##*/}" --arg bypass "$(cat "$ruleset.owner-bypass" 2>/dev/null || echo exempt)" \
+      --argjson include "$(cat "$ruleset.include" 2>/dev/null || echo '[]')" \
+      '{id: $id, name: "holds base \($id)", current_user_can_bypass: $bypass, conditions: {ref_name: {include: $include}}}' ;;
   'api repos/'*'/branches/'*' --jq .protected')
     path=${2#repos/}
     branch=$STUB_FIXTURES/branches/${path%/branches/*}/${path##*/}
@@ -114,12 +124,14 @@ repo_facts() {
 # update and a deletion rule on it, which the login never bypasses), pushed (such a ruleset, which
 # it always bypasses), by-pr (such a ruleset, which it bypasses on a pull request), unruled (rules,
 # neither of those), unprotected (no rule at all) or absent (no such branch). The ruleset is 11,
-# or 12 on main: branch_rules <repo> <branch> <kind>
+# or 12 on main. GitHub answers the owner login <owner mode> about that ruleset, exempt when none is
+# given: branch_rules <repo> <branch> <kind> [<owner mode>]
 branch_rules() {
   local dir=$STUB_FIXTURES/branches/$1 id=11 bypass=never
   [[ $2 != main ]] || id=12
   mkdir -p "$dir"
-  rm -f "$dir/$2.rules" "$dir/$2.absent"
+  rm -f "$dir/$2.rules" "$dir/$2.absent" "$dir/$id.owner-bypass" "$dir/$id.include"
+  [[ -z ${4:-} ]] || echo "$4" >"$dir/$id.owner-bypass"
   case $3 in
     absent) : >"$dir/$2.absent" && return ;;
     unprotected) return ;;
@@ -364,20 +376,32 @@ EOF
   assert_equal "$(line_of 'worker login' | cut -d: -f1)" "PASS worker login"
 }
 
-@test "the worker login line passes the branches of the ruleset team-repo-create posts, as GitHub answers its rules" {
-  local dir=$STUB_FIXTURES/branches/$CONVENTIONER_REPO ref branch
-  # The branches start with no rule, so only the ruleset clears the FAIL.
+@test "the worker login line's ruleset fix names main alone where main is the base" {
+  repo_facts owner/site public Organization push
+  branch_rules owner/site main unprotected
+  fails_with "GitHub does not restrict main on owner/site to the owner" \
+    "on Daniel's word, team-repo-create --setup-only site --word <message id> adds the rulesets that hold the worker login off main, as $DOC says"
+}
+
+@test "the worker login line passes the rulesets team-repo-create posts, as GitHub answers their rules" {
+  local dir=$STUB_FIXTURES/branches/$CONVENTIONER_REPO ref branch fixture id=4100001
+  # The branches start with no rule, so only the rulesets clear the FAIL.
   branch_rules "$CONVENTIONER_REPO" dev unprotected
   branch_rules "$CONVENTIONER_REPO" main unprotected
   fails_with "GitHub does not restrict dev and main on $CONVENTIONER_REPO to the owner" "$RULESET_FIX"
-  # GitHub answers each branch the ruleset names with its rules, each carrying the ruleset's id, and
-  # the worker login, which is not the Repository admin role, bypasses it never.
-  for ref in $(jq -r '.conditions.ref_name.include[]' "$REPO_ROOT/tests/fixtures/worker-cannot-update-base-ruleset.json"); do
-    branch=${ref#refs/heads/}
-    jq '[.rules[] | . + {ruleset_id: 4100001}]' "$REPO_ROOT/tests/fixtures/worker-cannot-update-base-ruleset.json" \
-      >"$dir/$branch.rules"
+  # GitHub answers each branch a ruleset names with its rules, each carrying the ruleset's id,
+  # answers the owner login, an admin, the ruleset's own bypass mode, and the worker login, which is
+  # not the Repository admin role, bypasses it never.
+  for fixture in "$REPO_ROOT"/tests/fixtures/worker-cannot-update-{dev,main}-ruleset.json; do
+    for ref in $(jq -r '.conditions.ref_name.include[]' "$fixture"); do
+      branch=${ref#refs/heads/}
+      jq --argjson id "$id" '[.rules[] | . + {ruleset_id: $id}]' "$fixture" >"$dir/$branch.rules"
+    done
+    jq -r '.bypass_actors[0].bypass_mode' "$fixture" >"$dir/$id.owner-bypass"
+    jq -c '.conditions.ref_name.include' "$fixture" >"$dir/$id.include"
+    echo never >"$dir/$id.bypass"
+    id=$((id + 1))
   done
-  echo never >"$dir/4100001.bypass"
   run_bin -0 team-doctor
   assert_equal "$(line_of 'worker login' | cut -d: -f1)" "PASS worker login"
 }
@@ -431,6 +455,133 @@ EOF
   fails_with "GitHub does not restrict main on $CONVENTIONER_REPO to the owner" "$DOC"
 }
 
+# The warn item and the two fixes of a base whose update ruleset does not exempt the owner login:
+# the ruleset alone on the base, or holding main too.
+owner_item() {
+  echo "team-merge cannot merge into $1 on $2: ruleset $3 \"holds base $3\" gives the owner login the bypass $4, not exempt"
+}
+HOLDS="as sops/machine-setup.md's \"What holds each base and main\" says"
+exempt_fix() {
+  echo "Daniel sets Repository admin's bypass to Exempt in ruleset $1 \"holds base $1\", $HOLDS"
+}
+split_fix() {
+  echo "Daniel adds a $1 ruleset with Repository admin Exempt and the rules \"Restrict updates\", \"Restrict deletions\" and \"Block force pushes\", then removes $1 from the targets of ruleset $2 \"holds base $2\", keeping main as made, $HOLDS"
+}
+
+# The worker login line's WARN with <items> and <fixes>.
+warns_with() {
+  run_bin -0 team-doctor
+  assert_equal "$(line_of 'worker login')" "WARN worker login: team-worker-bot: pushes to 2 projects and administers none, but $1; fix: $2"
+}
+
+# Each gh call made on the owner login, its arguments on one line.
+owner_calls() {
+  paste -d' ' <(cut -d' ' -f1 "$STUB_CALLS/gh.env") <(stub_calls gh | jq -r 'join(" ")') |
+    sed -n 's/^GH_CONFIG_DIR=<unset> //p'
+}
+
+# The owner login's calls with each project's base held by one update ruleset.
+owner_reads() {
+  cat <<EOF
+api user --jq .login
+api repos/$CONVENTIONER_REPO/rules/branches/dev --paginate
+api repos/$CONVENTIONER_REPO/rulesets/11
+api repos/owner/site/rules/branches/main --paginate
+api repos/owner/site/rulesets/12
+EOF
+}
+
+@test "the worker login line warns on a base whose update ruleset does not exempt the owner login" {
+  branch_rules "$CONVENTIONER_REPO" dev refused always
+  warns_with "$(owner_item dev "$CONVENTIONER_REPO" 11 always)" "$(exempt_fix 11)"
+}
+
+@test "the worker login line warns on any owner bypass but exempt, naming it" {
+  local bypass
+  for bypass in pull_requests_only never; do
+    branch_rules "$CONVENTIONER_REPO" dev refused "$bypass"
+    warns_with "$(owner_item dev "$CONVENTIONER_REPO" 11 "$bypass")" "$(exempt_fix 11)"
+  done
+}
+
+@test "the worker login line passes with every base's update ruleset exempting the owner login" {
+  branch_rules "$CONVENTIONER_REPO" dev refused exempt
+  branch_rules owner/site main refused exempt
+  run_bin -0 team-doctor
+  assert_equal "$(line_of 'worker login')" "PASS worker login: team-worker-bot: pushes to 2 projects, administers none, merges into none of their base branches"
+}
+
+@test "the worker login line never reads, on the owner login, a main that is not the base" {
+  branch_rules "$CONVENTIONER_REPO" main refused always
+  run_bin -0 team-doctor
+  assert_equal "$(line_of 'worker login')" "PASS worker login: team-worker-bot: pushes to 2 projects, administers none, merges into none of their base branches"
+  assert_equal "$(owner_calls)" "$(owner_reads)"
+}
+
+@test "the worker login line warns on a base that is main, which it never splits" {
+  branch_rules owner/site main refused always
+  echo '["refs/heads/main"]' >"$STUB_FIXTURES/branches/owner/site/12.include"
+  warns_with "$(owner_item main owner/site 12 always)" "$(exempt_fix 12)"
+}
+
+@test "the worker login line names only the update rulesets of a base that do not exempt the owner login" {
+  local dir=$STUB_FIXTURES/branches/$CONVENTIONER_REPO
+  echo '[{"type": "update", "ruleset_id": 21}, {"type": "update", "ruleset_id": 22},
+    {"type": "deletion", "ruleset_id": 22}]' >"$dir/dev.rules"
+  echo never >"$dir/21.bypass"
+  echo never >"$dir/22.bypass"
+  echo always >"$dir/22.owner-bypass"
+  warns_with "$(owner_item dev "$CONVENTIONER_REPO" 22 always)" "$(exempt_fix 22)"
+}
+
+@test "the worker login line reads nothing of a queued base on the owner login" {
+  review_app_on
+  queued_rules "$CONVENTIONER_REPO" dev
+  run_bin -0 team-doctor
+  assert_equal "$(line_of 'worker login')" "PASS worker login: team-worker-bot: pushes to 2 projects, administers none, and merges into no base branch of theirs but dev on $CONVENTIONER_REPO, where it can queue only a pull request carrying the reviewer App's agent-review"
+  assert_equal "$(owner_calls)" "$(owner_reads | grep -v "$CONVENTIONER_REPO")"
+}
+
+# Exempt does not help there, since the rule refuses GitHub's merge queue too.
+@test "the worker login line gives no owner fix for a queued base that still carries its update ruleset" {
+  local dir=$STUB_FIXTURES/branches/$CONVENTIONER_REPO include
+  review_app_on
+  queued_rules "$CONVENTIONER_REPO" dev '. + [{type: "update", ruleset_id: 11}]'
+  echo never >"$dir/11.bypass"
+  echo always >"$dir/11.owner-bypass"
+  for include in '["refs/heads/dev"]' '["refs/heads/dev", "refs/heads/main"]'; do
+    echo "$include" >"$dir/11.include"
+    run_bin -0 team-doctor
+    assert_equal "$(line_of 'worker login')" "PASS worker login: team-worker-bot: pushes to 2 projects, administers none, merges into none of their base branches"
+  done
+}
+
+@test "the worker login line fails where the owner login cannot read a base's rules or a ruleset of them" {
+  local dir=$STUB_FIXTURES/branches/$CONVENTIONER_REPO file
+  local reason="the rules of dev on $CONVENTIONER_REPO cannot be read from GitHub as the owner login"
+  for file in dev.owner-error 11.owner-error; do
+    printf '%s\n' "gh: Server Error (HTTP 502)" "more" >"$dir/$file"
+    fails_with "$reason: gh: Server Error (HTTP 502)" "run team-doctor again once GitHub answers"
+    rm "$dir/$file"
+  done
+}
+
+@test "the worker login line holds an owner bypass warning beside another, with both fixes" {
+  echo none >"$STUB_FIXTURES/scopes"
+  branch_rules "$CONVENTIONER_REPO" dev refused always
+  warns_with "GitHub names no scopes for its token, so it is no classic token and its scopes go unchecked; $(owner_item dev "$CONVENTIONER_REPO" 11 always)" \
+    "${NEW_TOKEN#fix: }; $(exempt_fix 11)"
+}
+
+@test "the worker login line says to split an update ruleset that holds main beside another base" {
+  local include=$STUB_FIXTURES/branches/$CONVENTIONER_REPO/11.include
+  branch_rules "$CONVENTIONER_REPO" dev refused always
+  echo '["refs/heads/dev", "refs/heads/main"]' >"$include"
+  warns_with "$(owner_item dev "$CONVENTIONER_REPO" 11 always)" "$(split_fix dev 11)"
+  echo '["refs/heads/dev"]' >"$include"
+  warns_with "$(owner_item dev "$CONVENTIONER_REPO" 11 always)" "$(exempt_fix 11)"
+}
+
 @test "the worker login line leaves out a main the repository does not have" {
   branch_rules "$CONVENTIONER_REPO" main absent
   run_bin -0 team-doctor
@@ -457,11 +608,13 @@ EOF
   assert_equal "$(line_of 'worker login')" "PASS worker login: team-worker-bot: pushes to 2 projects, administers none, merges into none of their base branches"
   # Each project's base and main are asked, its rules, and the ruleset of its deletion rule and
   # that of its update rule, here one and the same; site's base is main, so its main is read once,
-  # as its base.
+  # as its base. The owner login then reads each base's rules and its update ruleset.
   assert_equal "$(stub_calls gh | jq -r '.[1] | select(test("/(branches|rulesets)/"))')" \
     "repos/$CONVENTIONER_REPO/branches/dev
 repos/$CONVENTIONER_REPO/rules/branches/dev
 repos/$CONVENTIONER_REPO/rulesets/11
+repos/$CONVENTIONER_REPO/rulesets/11
+repos/$CONVENTIONER_REPO/rules/branches/dev
 repos/$CONVENTIONER_REPO/rulesets/11
 repos/$CONVENTIONER_REPO/branches/main
 repos/$CONVENTIONER_REPO/rules/branches/main
@@ -470,15 +623,20 @@ repos/$CONVENTIONER_REPO/rulesets/12
 repos/owner/site/branches/main
 repos/owner/site/rules/branches/main
 repos/owner/site/rulesets/12
+repos/owner/site/rulesets/12
+repos/owner/site/rules/branches/main
 repos/owner/site/rulesets/12"
-  # Every GitHub call runs on the worker login but the owner's account read, and the one call
-  # with git's answer, which runs on its token.
+  # Every GitHub call runs on the worker login but the owner's account read and the owner's reads
+  # of each base, and the one call with git's answer runs on its token.
+  assert_equal "$(owner_calls)" "$(owner_reads)"
   local worker="GH_CONFIG_DIR=<$HOME/.config/agent-team/gh-worker>"
   assert_equal "$(cut -d' ' -f1 "$STUB_CALLS/gh.env" | LC_ALL=C sort | uniq -c | sed 's/^ *//')" "18 $worker
-1 GH_CONFIG_DIR=<unset>"
+5 GH_CONFIG_DIR=<unset>"
   assert_equal "$(grep -c "GH_TOKEN=<fixture-token-of-team-worker-bot>" "$STUB_CALLS/gh.env")" 1
-  # Every gh call, and git's, went through timeout 30; git's helper call is git's own.
-  assert_equal "$(stub_calls timeout | jq -r '.[0:2] | join(" ")' | LC_ALL=C sort | uniq -c | sed 's/^ *//')" "18 30 gh
+  # Every gh call, and git's, went through timeout 30; git's helper call is git's own. The os
+  # line's one question to systemd, whether the host is headless, has 10 s.
+  assert_equal "$(stub_calls timeout | jq -r '.[0:2] | join(" ")' | LC_ALL=C sort | uniq -c | sed 's/^ *//')" "1 10 systemctl
+22 30 gh
 1 30 git"
 }
 

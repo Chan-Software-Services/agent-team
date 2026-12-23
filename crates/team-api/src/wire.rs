@@ -310,11 +310,6 @@ pub fn http_status(class: Class) -> u16 {
     }
 }
 
-#[must_use]
-pub fn exit_code(error: &Error) -> u8 {
-    error.exit_code()
-}
-
 pub fn canonical_home(home: &Path) -> Result<PathBuf, Error> {
     home.canonicalize().map_err(|cause| {
         Error::from(PlatformReason::PathUnavailable {

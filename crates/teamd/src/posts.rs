@@ -107,6 +107,7 @@ async fn release_line(shared: &Arc<Shared>, request: &PostRequest) -> Result<Pos
     lease_refusal(shared, ASSISTANT_POSTS).await?;
     let text = staged::text(shared, file, HardLinks::Any).await?;
     scan(shared, "team-post", None, &text.copy.path, &[]).await?;
+    shared.lease.held_by_no_other(ASSISTANT_POSTS).await?;
     let what = "the release line to #assistant";
     let job = PostJob {
         place,

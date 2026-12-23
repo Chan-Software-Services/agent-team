@@ -271,6 +271,7 @@ Task directory: `.scratch/task/` in the worktree (excluded from git), for your s
    When the project keeps a glossary (`CONTEXT.md`) or ADRs (`docs/adr/`), read them first and use the glossary's words; on a project that keeps `docs/adr/` and whose registry entry sets `design_watch`, the spec has a `## Design` section, which `team-tickets --check` requires there: the answer to "does this add a special case where a design change would remove the class?" (when yes, the design change, or why not now), the ADRs the plan follows, any it contradicts (each put to Daniel as a question to supersede it, never decided by the plan), the new glossary terms, and each new ADR the plan's design decision needs, written in full in the format of `docs/adr/README.md` for the builder to add under a dated name, `YYYY-MM-DD-<slug>.md`, or `none`.
    Once they are written, and before your first commit, run `@CODE@/bin/team-tickets T12 --check` and fix each line it names.
 3. Commit types for this task: `fix(applicants): ...`.
+4. You are this task's one builder to the end: work through every ticket yourself and never report `ticket-done`; once all are built, deliver and report as the delivery section below says.
 
 ## Deliver through no-mistakes
 
@@ -669,8 +670,6 @@ There is no PR yet, so there are no GitHub checks to wait for: the no-mistakes g
 ## Check, beyond what every review covers
 
 the checks
-
-A PR that raises a cap in `tests/coordinator-manual.bats` (`manual_bytes`, `manual_lines` or a `ROLE_CAPS` line) for a line Daniel already approved names that line in its body and where they approved it for that role prompt: check the quoted line is the approval's text for that prompt, the prompt grew from the base to the head by exactly that line's bytes with nothing else grown, and each cap raised equals the prompt's size at the head; growth beyond that line, a cap raised past the prompt's size, or a line with no such approval, is **blocking**: Daniel's separate cap ask stands for it.
 
 ## Deliver
 

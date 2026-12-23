@@ -2176,24 +2176,30 @@ guard_settings_files() {
   ) | sort
 }
 
-# hold_merge_lock <task>: a process that holds the task's merge lock as team-merge does, the file
-# open and locked, until the test kills it; prints its pid once the lock is held.
-hold_merge_lock() {
-  local lock=$HOME/.local/state/agent-team/merge/$1.lock pid tries=0
+# hold_file_lock <file> <-s|-x>: a process that holds the lock file <file> shared or exclusive until
+# the test kills it (release_merge_lock); prints its pid once the lock is held.
+hold_file_lock() {
+  local lock=$1 pid tries=0
   mkdir -p "${lock%/*}"
   rm -f "$lock.held"
   # shellcheck disable=SC2016
-  bash -c 'exec 9>>"$1" && flock -n 9 && : >"$1.held" && exec sleep 600' _ "$lock" >/dev/null 2>&1 3>&- &
+  bash -c 'exec 9>>"$1" && flock "$2" -n 9 && : >"$1.held" && exec sleep 600' _ "$lock" "$2" >/dev/null 2>&1 3>&- &
   pid=$!
   until [[ -e $lock.held ]] || ((++tries > 600)); do
     kill -0 "$pid" 2>/dev/null || return 1
     sleep 0.05
   done
-  [[ -e $lock.held ]] || { echo "hold_merge_lock: $lock.held never appeared" >&2; return 1; }
+  [[ -e $lock.held ]] || { echo "hold_file_lock: $lock.held never appeared" >&2; return 1; }
   echo "$pid"
 }
 
-# release_merge_lock <pid>: ends hold_merge_lock's process <pid>, and returns once it is gone, so
+# hold_merge_lock <task>: a process that holds the task's merge lock as team-merge does, the file
+# open and locked, until the test kills it; prints its pid once the lock is held.
+hold_merge_lock() {
+  hold_file_lock "$HOME/.local/state/agent-team/merge/$1.lock" -x
+}
+
+# release_merge_lock <pid>: ends hold_file_lock's process <pid>, and returns once it is gone, so
 # the lock is free.
 release_merge_lock() {
   local tries=0

@@ -4,7 +4,7 @@
 use std::path::PathBuf;
 use std::process::{Command, Output};
 
-const RULE: &str = "is not an IANA zone name (letters, digits, _, -, + and / only, one the zone database knows, as Asia/Taipei)";
+const RULE: &str = "is not an IANA zone name (letters, digits, _, -, + and / only, one the zone database knows, in the database's own spelling, as Asia/Taipei)";
 
 const ZONE: &str =
     r#"{"zone": "Asia/Taipei", "machines": {"home-pc": "Asia/Taipei", "air": "Europe/London"}}"#;

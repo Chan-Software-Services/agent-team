@@ -114,6 +114,11 @@ impl Home {
         }
     }
 
+    fn probed(&self) -> Probe {
+        let path = self.root.join(".local/state/agent-team").join(PROBE);
+        serde_json::from_slice(&fs::read(path).expect("the probe")).expect("a probe")
+    }
+
     fn watched(&self) {
         let state = self.root.join(".local/state/agent-team");
         fs::create_dir_all(&state).expect("the state directory");
@@ -241,9 +246,15 @@ impl Home {
     }
 
     fn serve(&self) -> Child {
-        self.command(&["serve", "--no-inbox", "--idle-exit", "60"])
-            .spawn()
-            .expect("teamd serve starts")
+        self.command(&[
+            "serve",
+            "--no-inbox",
+            "--no-lease-watch",
+            "--idle-exit",
+            "60",
+        ])
+        .spawn()
+        .expect("teamd serve starts")
     }
 
     fn connect(&self, service: &mut Child) -> Client {
@@ -715,6 +726,75 @@ fn a_release_line_is_refused_unless_this_machine_just_released_the_lease_and_no_
         .expect_err("a release line the scan refuses");
     assert_eq!(secret.class(), Class::Refused, "{secret}");
     assert_eq!(home.text(), before);
+    assert_eq!(terminate(&mut service).status.code(), Some(0));
+}
+
+fn held_by_box_2() -> Lease {
+    Lease {
+        holder: Some("box-2".to_owned()),
+        epoch: 2,
+        state: State::Held,
+        ..Lease::released()
+    }
+}
+
+const LOST_TO_BOX_2: &str = "box-1 no longer holds the lease: origin names box-2 (held, epoch 2): a machine that lost the lease posts nothing to Discord; the assistant on the holder answers #assistant.";
+
+#[test]
+fn a_release_line_is_refused_when_origin_stops_answering_after_it_named_another_holder() {
+    let home = Home::coordinator();
+    home.released_by(
+        "box-1",
+        "abc1234",
+        home.probe_of("def5678", held_by_box_2()),
+    );
+    let line = home.task_file("release.md", b"Released at 10:00 from box-1.\n");
+    let mut service = home.serve();
+    let client = home.connect(&mut service);
+    client.lease_status().expect("the status");
+    assert!(
+        !home.probed().reachable,
+        "teamd read an origin that answers"
+    );
+    let lost = client
+        .post(&release_line(&line, Some("777")))
+        .expect_err("a release line after another machine took the lease");
+    assert_refused(&lost, LOST_TO_BOX_2);
+    assert_eq!(terminate(&mut service).status.code(), Some(0));
+}
+
+#[test]
+fn a_release_line_is_refused_once_another_machine_takes_the_lease_after_teamds_last_reading() {
+    let home = Home::coordinator();
+    let released = Lease {
+        holder: Some("box-1".to_owned()),
+        epoch: 1,
+        ..Lease::released()
+    };
+    let commit = common::lease_on_origin(&home.root, &home.records(), &released);
+    home.released_by("box-1", &commit, home.probe_of(&commit, released));
+    let token = home.token();
+    let line = home.task_file("release.md", b"Released at 10:00 from box-1.\n");
+    let mut service = home.serve();
+    let client = home.connect(&mut service);
+    let door =
+        Client::connect_as_door(&home.agent_runtime(), &home.records(), &token).expect("the door");
+    let mut jobs = door.events(None).expect("the door's stream");
+
+    let caller = in_thread(&home, release_line(&line, Some("777")));
+    let job = door_job(&door, &mut jobs);
+    answer(
+        &door,
+        &job,
+        &json!({"messages": [{"door": "discord", "id": "801"}]}),
+    );
+    caller.join().expect("the caller ends").expect("the post");
+
+    common::push_lease(&home.records(), &held_by_box_2());
+    let lost = client
+        .post(&release_line(&line, Some("777")))
+        .expect_err("a release line after another machine took the lease");
+    assert_refused(&lost, LOST_TO_BOX_2);
     assert_eq!(terminate(&mut service).status.code(), Some(0));
 }
 
