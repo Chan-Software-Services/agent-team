@@ -44,13 +44,13 @@ def architecture_reviews: [to_entries[] | select(.value | architecture_opened) |
 # (T<m>)), since the earliest of those: the next time, or each step's close, or the schedule's
 # time when that is later.
 def architecture_status($steps):
-  . as $events
-  | architecture_reviews as $reviews
-  | ($events | map(select(.event == "architecture-schedule")) | last
+  architecture_reviews as $reviews
+  | events_of([$reviews[].task]) as $theirs
+  | (map(select(.event == "architecture-schedule")) | last
      | if . != null and (.every_hours | type) == "number" and .every_hours > 0 then {every_hours, since: .ts, message, task}
        else null end) as $schedule
-  | ([$reviews[] | select(retro_ran($events))] | last) as $last
-  | ([$reviews[] | .task as $task | select($events | map(select(.task == $task)) | task_status == "open")] | last | .task) as $running
+  | ([$reviews[] | select(retro_ran($theirs))] | last) as $last
+  | ([$reviews[] | .task as $task | select($theirs | map(select(.task == $task)) | task_status == "open")] | last | .task) as $running
   | ($steps.steps | map(.task)) as $step_tasks
   | (if $step_tasks == [] then {}
      else reduce (to_entries[] | select(.value.event == "closed" and (.value.task | IN($step_tasks[])))) as $e
@@ -64,7 +64,7 @@ def architecture_status($steps):
   | {schema: "team-architecture-status/2",
      schedule: $schedule,
      last: ($last | if . == null then null else .task as $task
-       | {task: $task, opened: .ts, status: ($events | map(select(.task == $task)) | task_status)} end),
+       | {task: $task, opened: .ts, status: ($theirs | map(select(.task == $task)) | task_status)} end),
      running: $running,
      steps: $landed,
      steps_error: $steps.error,

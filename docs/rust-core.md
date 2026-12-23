@@ -1231,7 +1231,7 @@ A row added for a path or a kind the tables lack follows the first line of this 
 | `bin/team-assistant` | `team-core` | `api` | 6 | Hand-offs, items between the assistant and the coordinator; a decision's or research hand-off's consults are checked by `consult_check` |
 | `bin/team-bootstrap` | `team-cli` | `platform` | 8 | A fresh machine |
 | `bin/team-brief` | `team-core` | `vcs` | 5c | Briefs from `templates/` |
-| `bin/team-capacity` | `team-core` | `platform` | 5c | The admission rule of a launch; the limits are Platform's |
+| `bin/team-capacity` | `team-core` | `platform` | 5c | The admission rule of a launch; the limits are Platform's; its private `--tasks` serves `bin/team-sweep` alone and is not ported |
 | `bin/team-catch-up` | `team-core` | `vcs` | 5d | |
 | `bin/team-checkpoint` | `team-core` | `vcs` | 5d | Pushes the records, then anchors the lease at the pushed commit through `team lease anchor` |
 | `bin/team-checks` | `team-core` | `vcs`, `platform` | 5d | A shared clone at the head, under the heavy-run lock |
@@ -1272,7 +1272,7 @@ A row added for a path or a kind the tables lack follows the first line of this 
 | `bin/team-state` | `team-core` | `api` | 5b | A read model view |
 | `bin/team-stow` | `team-core` | `harness`, `vcs` | 5c | |
 | `bin/team-stowed` | `team-core` | `harness` | 5c | Releases a held compaction |
-| `bin/team-sweep` | `team-core` | `harness` | 3, 5b | Splits in two: a session's observed activity, whose machine and list are built at step 3 while the sweep still reads them in bash until its rules move, and the rules that open attention items (step 5b); the bash sweep's jq program reads each input that grows with the records (queue, sessions, plan, current items, hand-offs) from a file, never as a process argument, which Linux refuses at 128 KB, and the port keeps no such limit |
+| `bin/team-sweep` | `team-core` | `harness` | 3, 5b | Splits in two: a session's observed activity, whose machine and list are built at step 3 while the sweep still reads them in bash until its rules move, and the rules that open attention items (step 5b); the bash sweep reads the ledger once a look, gives `team-capacity plan` its tasks by file, and both its jq programs read each input that grows with the records (the ledger's answer, queue, sessions, plan, current items, hand-offs) from a file, never as a process argument, which Linux refuses at 128 KB, and the port keeps no such limit |
 | `bin/team-thread` | `door-discord` | `api` | 4, 6 | Open and archive through the door from step 4; its reading of a conversation at step 6 |
 | `bin/team-tickets` | `team-cli` | `none` | 5b | The planner's ticket and spec rules; until then `team-core`'s builder report runs it as a child; its private `--events` serves `bin/lib/inbox-rules` alone and is not ported |
 | `bin/team-time` | `team-core` | `api` | 5b | A read model view |

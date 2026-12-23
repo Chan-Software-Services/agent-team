@@ -1473,3 +1473,33 @@ $TEAM_HOME/ledger.jsonl: 1 of 2 lines break the ledger contract"
      ("ONE/App", "two/APP", "three/app", "other/app") | canonical_repo, canonical_repo(repo_ends)'
   assert_equal "$output" "$(printf '%s\n' Three/app Three/app Three/app Three/app three/app three/app other/app other/app)"
 }
+
+# A retro or review closed with no launch was opened by mistake, so it is no last one.
+@test "retro_status and architecture_status over several retros and reviews, one of each closed with no launch" {
+  local events
+  events=$(jq -cn '
+    def at($day): "2026-01-0\($day)T00:00:00Z";
+    def event($day; $task; $kind): {ts: at($day), $task, event: $kind};
+    def task($day; $task; $path): event($day; $task; "opened") + {$path};
+    [event(1; "T9"; "retro-schedule") + {every_hours: 24, message: "1"},
+     event(1; "T9"; "architecture-schedule") + {every_hours: 48, message: "2"},
+     task(2; "T1"; "retro"), event(2; "T1"; "launch"), task(2; "T11"; "architecture"), event(2; "T11"; "launch"),
+     task(3; "T2"; "retro"), event(3; "T2"; "launch"), event(3; "T1"; "closed"), event(3; "T2"; "closed"),
+     task(4; "T3"; "retro"), event(4; "T3"; "closed"), event(4; "T11"; "closed"),
+     task(5; "T12"; "architecture"), event(5; "T12"; "closed"),
+     task(5; "T13"; "feature"), event(6; "T13"; "closed")]')
+  # status <events>: [retro status, architecture status] of <events>, a step landing with T13.
+  status() {
+    jq -L "$REPO_ROOT/bin/lib" --slurpfile contract "$REPO_ROOT/bin/lib/ledger-contract.json" --arg home "$HOME" -c '
+      include "architecture"; include "ledger"; include "upcast"; $contract[0] as $contract
+      | [(retro_status | [.last.task, .last.status, .running, .next, .due]),
+         (architecture_status({steps: [{step: 1, task: "T13"}], error: null})
+          | [.last.task, .last.status, .running, .next, .due, .reasons, .since])]' <<<"$1"
+  }
+  run -0 status "$events"
+  assert_equal "$output" '[["T2","closed",null,"2026-01-04T00:00:00Z",true],["T11","closed",null,"2026-01-04T00:00:00Z",true,["weekly","step 1 (T13)"],"2026-01-04T00:00:00Z"]]'
+  # An open one runs, with no launch yet too, so none is due.
+  run -0 status "$(jq -c '. + [{ts: "2026-01-07T00:00:00Z", task: "T4", event: "opened", path: "retro"},
+    {ts: "2026-01-07T00:00:00Z", task: "T14", event: "opened", path: "architecture"}]' <<<"$events")"
+  assert_equal "$output" '[["T4","open","T4","2026-01-08T00:00:00Z",false],["T14","open","T14","2026-01-09T00:00:00Z",false,[],null]]'
+}

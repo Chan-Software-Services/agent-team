@@ -2750,25 +2750,28 @@ def retro_ran($events):
   | [$events[] | select(.task == $task) | .event] | IN(.[]; "launch") or (IN(.[]; "closed") | not);
 
 # The retros (retros') that ran (retro_ran), in ledger order.
-def retros_ran: . as $events | [retros[] | select(retro_ran($events))];
+def retros_ran:
+  retros as $retros
+  | events_of([$retros[].task]) as $theirs
+  | [$retros[] | select(retro_ran($theirs))];
 
 # team-retro status's JSON. The schedule is the latest retro-schedule, on while every_hours is
 # above 0; the next retro is due every_hours after the later of its time and the opening of the
 # latest retro task that ran (retro_ran), unless a retro task is still open.
 def retro_status:
-  . as $events
-  | retros as $retros
-  | ($events | map(select(.event == "retro-schedule")) | last
+  retros as $retros
+  | events_of([$retros[].task]) as $theirs
+  | (map(select(.event == "retro-schedule")) | last
      | if . != null and (.every_hours | type) == "number" and .every_hours > 0 then {every_hours, since: .ts, message, task}
        else null end) as $schedule
-  | (retros_ran | last) as $last
-  | ([$retros[] | .task as $task | select($events | map(select(.task == $task)) | task_status == "open")] | last | .task) as $running
+  | ([$retros[] | select(retro_ran($theirs))] | last) as $last
+  | ([$retros[] | .task as $task | select($theirs | map(select(.task == $task)) | task_status == "open")] | last | .task) as $running
   | (if $schedule == null then null
      else ([$schedule.since, ($last.ts // empty)] | max | fromdate) + $schedule.every_hours * 3600 | floor | todate end) as $next
   | {schema: "team-retro-status/2",
      schedule: $schedule,
      last: ($last | if . == null then null else .task as $task
-       | {task: $task, opened: .ts, status: ($events | map(select(.task == $task)) | task_status)} end),
+       | {task: $task, opened: .ts, status: ($theirs | map(select(.task == $task)) | task_status)} end),
      running: $running,
      next: $next,
      due: ($schedule != null and $running == null and now >= ($next | fromdate))};
@@ -2900,50 +2903,59 @@ def assistant_twin_lines($self):
       if $known then "a second session" else "one of \($assistants | length) sessions" end
       ) named assistant on this machine\(if $known then "" else ", if it is not you" end)";
 
-# team-sweep's findings, over every ledger event as one array, the session list, the stow plan
-# ($plan, as level_findings takes it) and teamd session activity's object ($activity, as
-# task_findings takes it): each open task's stowing finding, then its merge-due (on the default
-# word, judged with every task's withdrawals), else its findings unless it is parked, with its
-# dialog_findings after a merge-due or in a parked task's place, then its queue-wait,
-# trial-unmarked, trial-failed and trial-rules findings, then its walk-stale, parked or not, since a
-# parked task's walk still needs asking about, then its ci-due, then its park-over, parked or not,
-# since the park is what it names, then the stray sessions (named like a team worker whose task is
-# closed or not in the ledger, never the load check's T0, whose session the coordinator waits on for
-# up to 30 minutes), in task number order; then the coordinator-twin, assistant-twin, activity,
-# level, retro-due, architecture-due and health findings. $own is own_projects' {projects, listed,
-# app}, or null, as merge_due_finding takes it, $health the health view, as health_findings takes
-# it, $self the sweep's own session id, as coordinator_twin_findings takes it, $landing the tasks
-# whose merge lock a process holds, as merge_due_finding takes it, and $queued the queued events
-# logged before those locks were read, as queue_wait_findings takes them, and $architecture the
+# The part of team-sweep's findings read from the ledger, over every ledger event as one array, the
+# session list, teamd session activity's object ($activity, as task_findings takes it), $own
+# (own_projects' {projects, listed, app}, or null, as merge_due_finding takes it), $landing (the
+# tasks whose merge lock a process holds, as merge_due_finding takes it), $queued (the queued events
+# logged before those locks were read, as queue_wait_findings takes them) and $architecture (the
 # architecture-due findings, worked out by the caller from bin/lib/architecture.jq, which includes
-# this module and so cannot be included by it.
-def sweep($sessions; $plan; $activity; $own; $health; $self; $landing; $queued; $architecture):
+# this module and so cannot be included by it), as {tasks, records}. tasks is each open task's
+# stowing finding, then its merge-due (on the default word, judged with every task's withdrawals),
+# else its findings unless it is parked, with its dialog_findings after a merge-due or in a parked
+# task's place, then its queue-wait, trial-unmarked, trial-failed and trial-rules findings, then its
+# walk-stale, parked or not, since a parked task's walk still needs asking about, then its ci-due,
+# then its park-over, parked or not, since the park is what it names, then the stray sessions (named
+# like a team worker whose task is closed or not in the ledger, never the load check's T0, whose
+# session the coordinator waits on for up to 30 minutes), in task number order; records is the
+# retro-due and architecture-due findings. Each open task is folded here once, and a finding is
+# asked for only where that state allows it; each finding's def holds its own conditions.
+def sweep_read($sessions; $activity; $own; $landing; $queued; $architecture):
   . as $events
   | by_task as $tasks
   | default_events as $withdrawals
-  | ([($tasks[] | select(is_open) | stowing_finding,
-        ([merge_due_finding($withdrawals; $sessions; $own; $landing)] as $due
-         | if $due != [] then $due[], dialog_findings($sessions)
-           elif parked then dialog_findings($sessions)
-           else task_findings($sessions; $activity) end),
-        queue_wait_findings($landing; $queued),
-        trial_unmarked_findings,
-        trial_failed_findings($sessions),
-        trial_rules_findings($landing),
-        walk_stale_finding,
-        ci_due_finding,
-        park_over_findings($tasks)),
-      (team_sessions($tasks; $sessions)[] | select(.task_state | IN("closed", "unknown"))
-        | finding(.task; "stray"; .session; .name;
-            "\(.name) \(.session) is live but \(stray_reason)";
-            "read claude logs \(.session) for anything left to log, then stop it with claude stop \(.session)"))]
-     | by_task_number)
+  | {tasks: ([($tasks[] | select(is_open)
+          | lifecycle as $state
+          | (($state | lifecycle_phase) == "awaiting-merge") as $awaiting
+          | any(.[]; .event == "queued") as $queued_once
+          | (if $state.stow != null then stowing_finding else empty end),
+            ((if $awaiting then [merge_due_finding($withdrawals; $sessions; $own; $landing)] else [] end) as $due
+             | if $due != [] then $due[], dialog_findings($sessions)
+               elif parked then dialog_findings($sessions)
+               else task_findings($sessions; $activity) end),
+            (if $queued_once then queue_wait_findings($landing; $queued), trial_unmarked_findings else empty end),
+            (if $awaiting then trial_failed_findings($sessions), trial_rules_findings($landing) else empty end),
+            walk_stale_finding,
+            (if $awaiting then ci_due_finding else empty end),
+            (if $state.parks != [] then park_over_findings($tasks) else empty end)),
+        (team_sessions($tasks; $sessions)[] | select(.task_state | IN("closed", "unknown"))
+          | finding(.task; "stray"; .session; .name;
+              "\(.name) \(.session) is live but \(stray_reason)";
+              "read claude logs \(.session) for anything left to log, then stop it with claude stop \(.session)"))]
+       | by_task_number),
+     records: ([$events | retro_status | retro_due_finding] + $architecture)};
+
+# team-sweep's findings before sweep_views', from sweep_read's {tasks, records}, the session list,
+# the stow plan ($plan, as level_findings takes it), teamd session activity's object ($activity),
+# the health view ($health, as health_findings takes it) and the sweep's own session id ($self, as
+# coordinator_twin_findings takes it): the tasks' findings, then the coordinator-twin,
+# assistant-twin, activity, level, retro-due, architecture-due and health findings.
+def sweep($sessions; $plan; $activity; $health; $self):
+  .tasks
     + [$sessions | coordinator_twin_findings($self)]
     + [$sessions | assistant_twin_findings]
     + [$activity | activity_finding]
     + [$plan | level_findings]
-    + [$events | retro_status | retro_due_finding]
-    + $architecture
+    + .records
     + [$health | health_findings];
 
 # The findings team-sweep adds after sweep's, from the views it reads beside the ledger: team queue
@@ -2994,13 +3006,14 @@ def sweep_views($queue; $current; $due; $handoffs; $now):
        end);
 
 # What team-capacity plan reads of the ledger, over every ledger event as one array, with the
-# session list <sessions>: one {task, opened (its opened's time, else its first event's),
-# finished ([{session, role}]: the idle live sessions whose work is handed on, handed_on_launches
-# with no new launch), stowing ({since, cause} of its stowing while that stands, a stow under way,
-# else null), stowed (while it is stowed_awaiting_resume, {at, roles} of its latest stowed or
-# stow-failed and hold, stow_hold's, else null), stowed_since (that stowed's or stow-failed's time
-# when no launch follows it, else null), refused (refused_launches'), walk (whether its walk counts
-# now, walk_holds)} per open task, in task number order.
+# session list <sessions>, which team-sweep works out in its own read and hands plan by file
+# (--tasks): one {task, opened (its opened's time, else its first event's), finished ([{session,
+# role}]: the idle live sessions whose work is handed on, handed_on_launches with no new launch),
+# stowing ({since, cause} of its stowing while that stands, a stow under way, else null), stowed
+# (while it is stowed_awaiting_resume, {at, roles} of its latest stowed or stow-failed and hold,
+# stow_hold's, else null), stowed_since (that stowed's or stow-failed's time when no launch follows
+# it, else null), refused (refused_launches'), walk (whether its walk counts now, walk_holds)} per
+# open task, in task number order.
 def plan_tasks($sessions):
   [by_task | to_entries[] | select(.value | is_open) | .key as $task | .value as $events
    | ($events | lifecycle) as $state
@@ -3172,8 +3185,8 @@ def snapshot_text:
      end);
 
 # Whether the default word may hold for some PR, over every ledger event as an array: an open task
-# awaits merge with its plan approved. team-sweep reads the registry for own_in only then, and
-# inbox-rules takes its projects, and names one it cannot read, only then (or carry_may_hold).
+# awaits merge with its plan approved. team-sweep gives own_in the registry's projects, and names a
+# registry it cannot read, only then; inbox-rules does both only then, or while carry_may_hold.
 def default_may_hold: by_task | any(.[]; is_open and phase == "awaiting-merge" and plan_stands);
 
 # Whether Daniel's per-head word may carry for some PR (word_may_carry), over every ledger event as
