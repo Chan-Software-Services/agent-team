@@ -6,6 +6,7 @@ use serde_json::Value;
 use team_model::canonical::{RepoMoves, as_read};
 use team_model::error::{Class, Error, PlatformReason};
 use team_model::ids::TaskId;
+use team_model::models::RESUMES;
 use team_model::plan::whole_by_its_pr;
 use team_model::registry::Registry;
 use team_model::report::{MergedBase, Pr, ReviewReady, TicketDone};
@@ -22,7 +23,7 @@ const WHOLE_TASK_TEMPLATE: &str = "builder-fix";
 
 const WHOLE_TASK_TICKET_DONE: &str = "you were launched on the whole task, so nobody else builds its \
     other tickets and no ticket-done is taken from you: go on with the next ticket, and once all are \
-    built report your pr, or your review-ready when gated";
+    built, deliver and report as your brief's delivery section says";
 
 #[derive(Deserialize)]
 struct Ticket {
@@ -229,7 +230,7 @@ fn on_the_whole_task(
         return Ok(false);
     };
     let template = match text(launch, "template") {
-        "resume" | "resume-crash" => {
+        resume if RESUMES.contains(&resume) => {
             resumed_template(context, task, &events, text(launch, "brief"))?
         }
         template => template,

@@ -18,7 +18,7 @@ Task directory: `{{task_dir}}/` in the worktree (excluded from git), for your sp
 {{> spec-sections}}
    Once they are written, and before your first commit, run `{{team_bin}}/team-tickets {{task}} --check` and fix each line it names.
 3. Commit types for this task: {{commits}}.
-4. You are this task's one builder to the end: work through every ticket yourself and never report `ticket-done`; once all are built, report your `pr` (gated, your `review-ready` first), as the delivery section below says.
+4. You are this task's one builder to the end: work through every ticket yourself and never report `ticket-done`; once all are built, deliver and report as the delivery section below says.
 
 {{> delivery}}
 

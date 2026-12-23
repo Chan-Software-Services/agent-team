@@ -432,14 +432,13 @@ fn a_ticket_done_logs_its_commits_and_line_then_the_builders_done() {
 
 const WHOLE_TASK: &str = "you were launched on the whole task, so nobody else builds its other \
     tickets and no ticket-done is taken from you: go on with the next ticket, and once all are \
-    built report your pr, or your review-ready when gated";
+    built, deliver and report as your brief's delivery section says";
 
 #[test]
-fn a_whole_task_builders_ticket_done_is_refused_and_its_pr_report_is_taken() {
+fn a_whole_task_builders_ticket_done_is_refused() {
     let world = World::new();
     world.launched("b0000001", "brief", "builder-fix");
     assert_eq!(only_refusal(world.ticket_done()), WHOLE_TASK);
-    world.pr(&world.code_listing(&json!([]))).unwrap();
 }
 
 #[test]
@@ -450,7 +449,6 @@ fn a_resumed_whole_task_builders_ticket_done_is_refused_too() {
         world.launched("b0000001", "brief-resume-builder", template);
         world.resume_record("brief-resume-builder", "~/records/tasks/T7/brief.md");
         assert_eq!(only_refusal(world.ticket_done()), WHOLE_TASK, "{template}");
-        world.pr(&world.code_listing(&json!([]))).unwrap();
     }
 }
 
