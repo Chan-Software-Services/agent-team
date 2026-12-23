@@ -252,7 +252,7 @@ $mine"
   assert_equal "$status" "1"
   assert_contains "$output" "conversation events are written by teamd, not team-log"
   append_as team-thread '{"ts":"2026-10-22T02:00:00Z","task":"T7","event":"resumed"}'
-  assert_contains "$output" "resumed events are written by team-log or teamd, not team-thread"
+  assert_contains "$output" "resumed events are written by team-log or team-timers or teamd, not team-thread"
   assert_equal "$(cat "$TEAM_HOME/ledger.jsonl")" ""
 }
 

@@ -1569,7 +1569,7 @@ JSON
 }
 
 @test "each way someone attends counts as logged: a command's or a report's event, an owe opened, done or renewed, a post and an ask; no contract kind is left unplaced" {
-  scan() { jq -nR 'include "health"; ledger_scan | .last_event' -L "$REPO_ROOT/bin/lib"; }
+  scan() { jq -nR 'include "health"; include "ledger"; include "upcast"; ledger_scan(is_week_stop) | .last_event' -L "$REPO_ROOT/bin/lib"; }
   local line
   while IFS= read -r line; do
     assert_equal "$line $(jq -c '{ts: "t"} + .' <<<"$line" | scan)" "$line \"t\""
@@ -1586,6 +1586,8 @@ JSON
 {"task": "T1", "event": "finding-triaged", "finding": "T1/2026-12-10T09:30:00Z/3", "fate": "drop"}
 {"task": "T1", "event": "ruling", "on": "plan", "level": "minor", "what": "a", "why": "b", "cost": "c"}
 {"task": "team", "event": "proposal-dropped", "proposal": "a-slug", "reason": "done elsewhere"}
+{"task": "T1", "event": "paused", "cause": "limit", "reason": "the 5-hour limit"}
+{"task": "T1", "event": "resumed", "id": "paused-1"}
 JSON
   # What teamd writes of its own accord, a rule's approval, an expiry, the findings beat's drop and
   # an opening, which the heartbeat's tidy logs in the same shape as team queue take, is no one
@@ -1599,6 +1601,8 @@ JSON
 {"task": "T1", "event": "proposal-opened", "proposal": "a-slug"}
 {"task": "team", "event": "item-opened", "item": "todo/20261214T080000Z-a1b2c3", "kind": "todo", "owes": "daniel", "waits": "daniel", "text": "pay the bill", "since": "2026-12-14"}
 {"task": "team", "event": "item-closed", "item": "todo/20261214T080000Z-a1b2c3", "reason": "done"}
+{"task": "T1", "event": "paused", "cause": "limit", "since": "t", "reason": "the week's usage ran out at t; it resets later"}
+{"task": "T1", "event": "resumed", "id": "paused-1", "week_back": true}
 JSON
   # The findings beat's reason is team-core's findings::DROPPED, which health.jq matches by its
   # words.
@@ -1607,7 +1611,29 @@ JSON
   # A kind the contract gains is placed here or among the attending kinds, so neither is forgotten.
   assert_equal "$(jq -rn 'include "health"; input.kinds | keys - health_attending | join(" ")' -L "$REPO_ROOT/bin/lib" \
     "$REPO_ROOT/bin/lib/ledger-contract.json")" \
-    "consult-cited consulted denied effect-claimed effect-settled finding-expired inbox-posted item-closed item-expired item-numbered item-opened item-reminded item-surfaced merge-breaker-tripped merge-preapproval-withdrawn merge-preapproved merge-standing merge-standing-withdrawn merge-word-refused proposal-approved proposal-dropped proposal-expired proposal-opened word-confirmed word-deferred word-voided"
+    "consult-cited consulted denied effect-claimed effect-settled finding-expired inbox-posted item-closed item-expired item-numbered item-opened item-reminded item-surfaced merge-breaker-tripped merge-preapproval-withdrawn merge-preapproved merge-standing merge-standing-withdrawn merge-word-refused paused proposal-approved proposal-dropped proposal-expired proposal-opened resumed word-confirmed word-deferred word-voided"
+}
+
+@test "the heartbeat ending its own stop park is no one attending: the finding stays unattended on the next run" {
+  stub_reply claude "$STRAY"
+  run_bin -0 team-timers run
+  # A task with the stop park an earlier run logged, the whole ledger older than the finding.
+  log_lines <<'JSON'
+{"task": "T1", "event": "opened", "project": "proj", "path": "bug", "type": "fix", "title": "X", "branch": "fix/T1-x", "base": "dev", "base_sha": "0000000000000000000000000000000000000000", "worktree": "/w/T1"}
+{"task": "T1", "event": "paused", "cause": "limit", "since": "2026-12-20T00:00:00Z", "reason": "the week's usage ran out at 2026-12-20T00:00:00Z; it resets later"}
+JSON
+  date_ledger 120
+  date_record '.findings[].since = ago(61)'
+  jq -cn --arg at "$(date -u +%FT%TZ)" --arg resets "$(date -u -d '+3 days' +%FT%TZ)" \
+    '{at: $at, ok: true, why: null, reading: {at: $at, machine: "home-pc", source: "usage",
+      windows: {seven_day: {used: 67, resets_at: $resets}}, models: []}}' >"$state/quota-usage.json"
+
+  run_bin -0 team-timers run
+  assert_equal "$(jq -r 'select(.event == "resumed") | "\(.task) \(.id)"' "$TEAM_HOME/ledger.jsonl")" "T1 paused-1"
+
+  run_bin -0 team-timers run
+  view
+  jq -e '.text | startswith("the coordinator has left ")' <<<"$(problem_of unattended)"
 }
 
 @test "a finding that cleared for one run is dated from its return, and none is unattended while no coordinator is live, which the coordinator alert says" {

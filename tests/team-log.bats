@@ -151,12 +151,12 @@ ran team-run-approved id exit
 pre-merge-check team-merge url head command exit
 plan-approved team-log,teamd by
 plan-approval-withdrawn team-log message
-paused team-log,team-worker,teamd reason
+paused team-log,team-worker,team-timers,teamd reason
 blocked team-log,teamd reason
 denied team-log,denial-log,content-scan,reply-scan,teamd role what why
 held team-log reason
 waiting team-log on reason
-resumed team-log,teamd
+resumed team-log,team-timers,teamd
 pr team-log,teamd url head
 review team-log verdict head
 gate-run team-log,teamd run head outcome
@@ -298,10 +298,10 @@ TABLE
   grep -Eq '^  asked +team-log, teamd +id, text; optional message \(id\), script, sha256, tickets \(list\)  \(a decision put to Daniel, which parks the task by itself until it is answered .*script and sha256: .*together.*team-run-approved.*tickets: .*team ask --tickets.*\)$' <<<"$output"
   grep -Eq '^  ran +team-run-approved +id, exit \(number\); pushed at once  \(.*\)$' <<<"$output"
   grep -Eq '^  waiting +team-log +on, reason; optional cause \(ask\|daniel\|outside\), ask, since  \(.*cause: why, .*daniel when on is Daniel.*\)$' <<<"$output"
-  grep -Eq '^  resumed +team-log, teamd +-; optional id, all \(boolean\), message \(id\), brief, act_key +\(ends standing parks, by bin/lib/lifecycle.json.s causes: id, .*all true, .*brief alone, .*ends none; .*\)$' <<<"$output"
+  grep -Eq '^  resumed +team-log, team-timers, teamd +-; optional id, all \(boolean\), message \(id\), brief, week_back \(boolean\), act_key +\(ends standing parks, by bin/lib/lifecycle.json.s causes: id, .*all true, .*brief alone, .*ends none; .*\)$' <<<"$output"
   grep -Eq '^  blocked +team-log, teamd +reason; optional cause \(task\|worker\|denial\), role, session, since, report_id, report_kind \(question\|blocked\|allowed-way\|need-toolkit\|paused\|failed\|injection\|ticket-done\|review-ready\|merged-base\|pr\|verdict\|gate\|done\), report_session  \(.*since: when the park began, when it is logged after the fact\)$' <<<"$output"
   grep -Eq '^  held +team-log +reason; optional cause \(daniel-hold\), message \(id\), head, since  \(Daniel.s hold on the task; .*\)$' <<<"$output"
-  grep -Eq '^  paused +team-log, team-worker, teamd +reason; optional cause \(worker\|room\|stow\|coordinator-hold\|offline\|limit\|machine\|shutdown\), role, session, brief, since, report_id, report_kind \(question\|blocked\|allowed-way\|need-toolkit\|paused\|failed\|injection\|ticket-done\|review-ready\|merged-base\|pr\|verdict\|gate\|done\), report_session  \(.*\)$' <<<"$output"
+  grep -Eq '^  paused +team-log, team-worker, team-timers, teamd +reason; optional cause \(worker\|room\|stow\|coordinator-hold\|offline\|limit\|machine\|shutdown\), role, session, brief, since, report_id, report_kind \(question\|blocked\|allowed-way\|need-toolkit\|paused\|failed\|injection\|ticket-done\|review-ready\|merged-base\|pr\|verdict\|gate\|done\), report_session  \(.*\)$' <<<"$output"
   grep -Eq '^  denied +team-log, denial-log, content-scan, reply-scan, teamd +role, what, why; optional session, way, report_id, report_kind \(question\|blocked\|allowed-way\|need-toolkit\|paused\|failed\|injection\|ticket-done\|review-ready\|merged-base\|pr\|verdict\|gate\|done\), report_session  \(a denial the worker went past .*parks nothing and clears nothing.*a denial that stops the work is a blocked; denial-log, every worker.s PermissionDenied hook, .*never the tool.s input; content-scan and reply-scan, the outbound content scanner.s fronts, .*never the post.s text\)$' <<<"$output"
   grep -Eq '^  retro-schedule +teamd +every_hours \(number\), message \(id\); optional act_key; pushed at once  \(.*every_hours 0 stops.*\)$' <<<"$output"
   grep -Eq '^  architecture-schedule +teamd +every_hours \(number\), message \(id\); optional act_key; pushed at once  \(Daniel.s word on how often an architecture review runs, .*read by bin/lib/architecture .*every_hours 0 stops the architecture reviews, the Rust steps. included\)$' <<<"$output"

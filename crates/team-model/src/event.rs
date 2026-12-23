@@ -819,6 +819,7 @@ events! {
         all: Option<bool> = "all",
         message: Option<DoorRef> = "message",
         brief: Option<String> = "brief",
+        week_back: Option<bool> = "week_back",
         act_key: Option<String> = "act_key",
         note: Option<String> = "note",
     },
