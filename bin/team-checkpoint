@@ -110,7 +110,7 @@
 # With --cpu, its last line on stdout says where a run's CPU time went, "cpu: ledger <s>, archives
 # <s> (T<n> <s>), mirrors <s> (T<n> <s>), snapshots <s> (T<n> <s>), pushes <s> (T<n> <s>), usage
 # <s>, records <s>, rest <s>", each <s> as 1.234 s, in brackets the task of the one worktree that
-# took the most of that group (none when no worktree was taken): ledger and records are the two
+# took the most of that group (none when it did nothing for one): ledger and records are the two
 # commits with their pushes and hooks, archives the lists of what an archive leaves out, mirrors
 # the copies and the registry's lookups, snapshots the looks at each worktree and its tree, and
 # pushes the reads of the wip refs and the pushes to them. It is Bash's own count, of the processes

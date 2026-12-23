@@ -1220,7 +1220,7 @@ alone() {
 }
 
 @test "the archive's list takes each rule's path when it is the only one there" {
-  local name dir=$BATS_TEST_TMPDIR/task alone_count=0 alone_wants=''
+  local name dir=$BATS_TEST_TMPDIR/task alone_count=0 alone_wants='' provider=gmail.com
   for name in node_modules .venv venv __pycache__; do alone dependencies "a/$name/x" '' "a/$name"; done
   for name in webm mp4 m4v mov mkv avi; do alone video "a/v.$name"; done
   alone video "a/V.MP4"
@@ -1240,12 +1240,14 @@ alone() {
   left_out "$BATS_TEST_TMPDIR/alone/"*
   assert_equal "$output" "${alone_wants%$'\n'}"
 
-  # A repository by its .git or by its HEAD, a link, an image by its bytes alone, the folders named
-  # at the root, and 200 files beside 201, a link among them.
+  # A repository by its .git or by its HEAD, a link, an address, an image by its bytes alone, the
+  # folders named at the root, and 200 files beside 201, a link among them.
   mkdir -p "$dir/links" "$dir/bytes" "$dir/ui/ui/a" "$dir/logs/stack-logs" "$dir/shots/ui-check/1/lighthouse" \
-    "$dir/crowd-200/a/b" "$dir/crowd-201/a/b" "$dir/clone/a"
+    "$dir/crowd-200/a/b" "$dir/crowd-201/a/b" "$dir/clone/a" "$dir/mail"
   echo "gitdir: /nowhere" >"$dir/clone/a/.git"
   bare_repo "$dir/bare/a"
+  # No address at a real provider is written out (ci.yml's data job and gitleaks read this file).
+  echo "reply to ann.applicant@${provider}" >"$dir/mail/a.txt"
   ln -s nowhere "$dir/links/a"
   printf '\x89PNG\r\n\x1a\n rest' >"$dir/bytes/a.txt"
   touch "$dir/crowd-200/a/b/"{1..200} "$dir/crowd-201/a/b/"{1..200}
@@ -1264,6 +1266,8 @@ over 200 files|a/b
 link|a
 == logs
 stack logs|stack-logs
+== mail
+email at a public provider|a.txt
 == shots
 Lighthouse reports|ui-check/1/lighthouse
 == ui
@@ -1390,7 +1394,11 @@ server.pem"
   # No group whose work was done is empty.
   [[ ${lines[-1]} != *" 0.000 s"* ]]
 
-  # With no worktree taken no group names one.
+  # A group that did nothing for a worktree names none: the pushes with every ref up to date, the
+  # one read of them being no worktree's, and each group with every worktree past the deadline.
+  run_bin -0 --separate-stderr team-checkpoint --force --cpu
+  assert_equal "$(grep -c ': wip/home/T[12] is up to date' <<<"$output")" 2
+  [[ ${lines[-1]} == *"), pushes "+([0-9.])" s, usage "* ]]
   run_bin -0 --separate-stderr team-checkpoint --force --cpu --deadline 0
   [[ ${lines[-1]} == "cpu: ledger "*" s, archives 0.000 s, mirrors 0.000 s, snapshots 0.000 s, pushes 0.000 s, usage "* ]]
 
