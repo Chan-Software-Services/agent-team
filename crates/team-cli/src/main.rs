@@ -1673,6 +1673,7 @@ mod tests {
                 &["team", "memory", "approve"],
                 &["team", "memory", "drop"],
                 &["team", "memory", "regroup"],
+                &["team", "memory", "revise"],
                 &["team", "memory", "check"],
                 &["team", "memory", "due"],
                 &["team", "memory", "mark"],
@@ -2346,6 +2347,10 @@ mod tests {
             "team memory regroup agent-team --map m.tsv --print-map",
             "team memory regroup agent-team --print-map --dry-run",
             "team memory ticket a-slug",
+            "team memory revise",
+            "team memory revise T7",
+            "team memory revise T7 --dry-run",
+            "team memory revise seven --file rows.tsv",
             "team memory collect T7 --file agent-team",
             "team memory collect T7 --file :m.md",
         ] {

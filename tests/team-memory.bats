@@ -300,5 +300,6 @@ coordinator: MEMORY.md links gone.md, which is missing"
   refuses_workers "keeps no memory" "$REPO_ROOT/bin/team" memory approve "$FACT_ID"
   refuses_workers "keeps no memory" "$REPO_ROOT/bin/team" memory drop "$FACT_ID" --reason r
   refuses_workers "keeps no memory" "$REPO_ROOT/bin/team" memory regroup agent-team --map "$memories"
+  refuses_workers "keeps no memory" "$REPO_ROOT/bin/team" memory revise T1 --file "$memories"
   refuses_workers "keeps no memory" "$REPO_ROOT/bin/team" memory ticket "$RULE_ID" --summary x
 }

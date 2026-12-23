@@ -54,7 +54,10 @@
 #   team memory approve <id> [--rule] [--topic <name> | --standalone] | drop <id> --reason <text> |
 #     ticket <id> --summary <text>
 #   team memory regroup <project> (--map <file> [--dry-run] | --print-map)
+#   team memory revise T<n> --file <file> [--dry-run]
 #   team memory check [<project>...] [--json]
+#   team memory due [<project>...] [--json] | due <project> --list [--limit <n>] [--json]
+#   team memory mark <file>...
 #   team guard fence [--coordinator | --assistant]
 #   team hook codegraph-reminder | consult-record
 #   team render-config mcp --role <role> --task <task> --session <name> --worktree <path> --launcher

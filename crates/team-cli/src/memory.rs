@@ -1,18 +1,20 @@
+use std::collections::BTreeMap;
 use std::fmt::Write as _;
 use std::io::Write;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use clap::Subcommand;
 use team_api::client::{Client, ClientError};
 use team_api::wire::{
     MemoryApproveRequest, MemoryCollectRequest, MemoryDropRequest, MemoryDueLimits,
     MemoryDueProject, MemoryDueQuery, MemoryDueReview, MemoryFile, MemoryItem,
-    MemoryRegroupRequest, MemoryTicketRequest,
+    MemoryRegroupRequest, MemoryReviseRequest, MemoryTicketRequest,
 };
 use team_core::memory::{has_index, indexed_projects, read_directory};
 use team_model::error::{ItemReason, TeamdReason};
 use team_model::ids::{ProposalId, TaskId};
 use team_model::memory as rules;
+use team_model::memory::revise::Changes;
 use team_platform::Platform;
 
 use crate::queue::{proposal, task};
@@ -114,6 +116,22 @@ pub enum Command {
         dry_run: bool,
         #[arg(long, help = "Print the map of what is there, with no teamd")]
         print_map: bool,
+    },
+    #[command(
+        about = "Apply a memory review's changes file: keep, replace, retire or ask",
+        after_long_help = "Sends the memory_revise verb to teamd, which applies the rows of the changes file to the memory directories of the task's project, as the coordinator's job of the memory writer; the task is an open task of the path memory-review.\nThe file is tab-separated, one row a line, # lines and blank lines skipped:\n  \"keep<TAB><directory><TAB><memory><TAB><mark>\": it was read and is right, and gets today's stamp.\n  \"replace<TAB><directory><TAB><memory><TAB><mark><TAB><reason>\": its new text is the file <directory>/<memory>.md beside the changes file, and the line that links it is rewritten in place from the new description.\n  \"retire<TAB><directory><TAB><memory><TAB><mark><TAB><reason>\": it goes, with its line in MEMORY.md or a topic note.\n  \"ask<TAB><directory><TAB><memory><TAB><mark><TAB><question>\": its change is Daniel's to decide, and it gains the line asked: <TASK>, and no stamp.\nThe mark is the one team memory due --list or team memory mark gave for the text that was read, \"-\" for a file that cannot be read.\nIt refuses the whole file, writing nothing, with a line \"line <n>: <why>\" for each problem: a wrong row, a directory of another project, two rows for one memory, a memory that is not there or changed since it was read, a replacement that is missing, is not that memory, has an until that is no condition or that the content scan (surface team-memory) finds a secret in, a keep or an ask of a file that is no readable memory, a keep of a memory whose until is met or is no condition, and, while the ledger holds no answer of Daniel's to the ask memory of the task, a replace or a retire of a memory that carries word or asked, or a replace that adds word. A replace that only adds a word, an until or both where there was none needs no answer, nor does a retire of a memory whose until is met.\nIt writes the replaces, then the keeps and asks, then the retires, so the same file run again finishes a stopped run: a row it finds done is \"already replaced\" or \"already gone\".\nPrints \"replaced <directory>/<memory>\", \"asked <directory>/<memory>\", \"retired <directory>/<memory>: <reason>\", \"unguarded: <directory>/<memory> was no readable memory\" for a row applied to such a file, and \"<directory>: <k> kept, <r> replaced, <t> retired, <a> asked\" for each directory, and warns on stderr, prefixed \"team memory revise: \", of a replaced memory no line links.\n--dry-run prints \"dry run: nothing written\" first, then the same lines, and writes nothing; a row that lacks only Daniel's answer is not refused there and prints \"waits for Daniel's answer: <directory>/<memory>\".\nExits 0, 1 when it is refused, a missing file included, 2 a malformed command line, 75 when teamd does not answer."
+    )]
+    Revise {
+        #[arg(value_name = "TASK", value_parser = task, help = "The review's task, as T<n>")]
+        task: TaskId,
+        #[arg(
+            long,
+            value_name = "FILE",
+            help = "The changes file, each replacement beside it as <directory>/<memory>.md"
+        )]
+        file: PathBuf,
+        #[arg(long, help = "Print what would be done and write nothing")]
+        dry_run: bool,
     },
     #[command(
         about = "Check each project's memory index against its caps, and every memory's reachability",
@@ -250,6 +268,11 @@ fn plain(
             Some(path) if !print_map => regroup(platform, project, &path, dry_run, stderr),
             _ => printed(platform, &project),
         },
+        Command::Revise {
+            task,
+            file,
+            dry_run,
+        } => revise(platform, &task, &file, dry_run, stderr),
         Command::Ticket { id, summary } => {
             let answer = client(platform)?.memory_ticket(&MemoryTicketRequest {
                 id: id.to_string(),
@@ -263,29 +286,76 @@ fn plain(
 fn regroup(
     platform: &dyn Platform,
     project: String,
-    path: &std::path::Path,
+    path: &Path,
     dry_run: bool,
     stderr: &mut dyn Write,
 ) -> Result<String, ClientError> {
-    let Some(bytes) = platform.read(path)? else {
-        return Err(ClientError::local(ItemReason::MemoryRefused(format!(
-            "{} is not there",
-            path.display()
-        ))));
-    };
+    let map = text_of(platform, path)?;
     let answer = client(platform)?.memory_regroup(&MemoryRegroupRequest {
         project,
-        map: String::from_utf8_lossy(&bytes).into_owned(),
+        map,
         dry_run,
     })?;
     for warning in &answer.warnings {
         let _ignored = writeln!(stderr, "team memory regroup: {warning}");
     }
-    Ok(answer
-        .lines
-        .iter()
-        .map(|line| format!("{line}\n"))
-        .collect())
+    Ok(printed_lines(&answer.lines))
+}
+
+fn revise(
+    platform: &dyn Platform,
+    task: &TaskId,
+    file: &Path,
+    dry_run: bool,
+    stderr: &mut dyn Write,
+) -> Result<String, ClientError> {
+    let changes = text_of(platform, file)?;
+    let mut replacements = BTreeMap::new();
+    let mut missing = Vec::new();
+    for row in Changes::parse(&changes).replaces() {
+        let path = file.with_file_name(format!("{}.md", row.key()));
+        match platform.read(&path)? {
+            Some(bytes) => {
+                replacements.insert(row.key(), String::from_utf8_lossy(&bytes).into_owned());
+            }
+            None => missing.push(format!(
+                "line {}: its replacement {} is not there",
+                row.line,
+                path.display()
+            )),
+        }
+    }
+    if !missing.is_empty() {
+        return Err(ClientError::local(ItemReason::MemoryRefused(
+            missing.join("\n"),
+        )));
+    }
+    let answer = client(platform)?.memory_revise(&MemoryReviseRequest {
+        task: task.to_string(),
+        changes,
+        replacements,
+        dry_run,
+    })?;
+    for warning in &answer.warnings {
+        let _ignored = writeln!(stderr, "team memory revise: {warning}");
+    }
+    Ok(printed_lines(&answer.lines))
+}
+
+fn text_of(platform: &dyn Platform, path: &Path) -> Result<String, ClientError> {
+    platform.read(path)?.map_or_else(
+        || {
+            Err(ClientError::local(ItemReason::MemoryRefused(format!(
+                "{} is not there",
+                path.display()
+            ))))
+        },
+        |bytes| Ok(String::from_utf8_lossy(&bytes).into_owned()),
+    )
+}
+
+fn printed_lines(lines: &[String]) -> String {
+    lines.iter().map(|line| format!("{line}\n")).collect()
 }
 
 fn printed(platform: &dyn Platform, project: &str) -> Result<String, ClientError> {

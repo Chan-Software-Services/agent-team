@@ -20,6 +20,7 @@ use team_core::ledger::ledger_path;
 use team_model::error::Class;
 use team_model::ids::BodyHash;
 use team_model::memory::{Checker, mark, stamp};
+use team_platform::fake::FakePlatform;
 use tempfile::TempDir;
 
 const WAIT: Duration = Duration::from_secs(20);
@@ -1705,6 +1706,14 @@ impl Served {
     }
 }
 
+impl Home {
+    fn checks_clean(&self) -> bool {
+        let platform = FakePlatform::new(&self.root).expect("the platform");
+        let directory = team_core::memory::read_directory(&platform, &self.records(), "proj");
+        team_model::memory::check(&directory.expect("the directory")).clean()
+    }
+}
+
 fn said(answer: Result<MemoryReviseAnswer, ClientError>) -> String {
     answer.expect_err("refused").to_string()
 }
@@ -1726,6 +1735,7 @@ const FOUR_LINES: [&str; 4] = [
 fn revise_stamps_a_kept_memory_marks_an_asked_one_replaces_one_in_place_and_retires_one() {
     let (home, served) = revise_home(&[]);
     let before = tree(&home);
+    assert!(home.checks_clean());
     let (kept, held) = (small("a", "the a fact"), small("c", "the c fact"));
     let answer = served
         .revise(&home.four_rows(), &[("b", REVISED)])
@@ -1750,6 +1760,7 @@ fn revise_stamps_a_kept_memory_marks_an_asked_one_replaces_one_in_place_and_reti
         Some("- [CI](topic-ci.md)\n- [the c fact](c.md)\n")
     );
     assert_ne!(tree(&home), before);
+    assert!(home.checks_clean());
     let ledger = fs::read_to_string(ledger_path(&home.records())).expect("the ledger");
     assert_eq!(ledger.lines().count(), 1, "{ledger}");
 }

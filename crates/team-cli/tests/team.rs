@@ -455,6 +455,9 @@ fn every_command_that_calls_teamd_prints_what_an_answered_error_says_and_exits_b
         let problems = fixture.user.join("problems.json");
         std::fs::write(&problems, "[]\n").expect("a file");
         let problems = problems.display().to_string();
+        let rows = fixture.user.join("rows.tsv");
+        std::fs::write(&rows, "keep\tproj\ta\t0123456789ab\n").expect("a file");
+        let rows = rows.display().to_string();
         let with_a_file: Vec<Vec<&str>> = vec![
             vec!["ask", "--file", &file, "T1", "q1"],
             vec!["post", "--coordinator", "--file", &file],
@@ -483,6 +486,7 @@ fn every_command_that_calls_teamd_prints_what_an_answered_error_says_and_exits_b
             ],
             vec!["queue", "set", &file],
             vec!["memory", "regroup", "--map", &file, "agent-team"],
+            vec!["memory", "revise", "T1", "--file", &rows],
             vec![
                 "proof",
                 "check",
@@ -1237,6 +1241,8 @@ fn memory_due_takes_a_list_of_exactly_one_project_and_refuses_a_name_no_project_
         &["memory", "due", "--list", "proj", "other"],
         &["memory", "due", "proj", "--limit", "5"],
         &["memory", "mark"],
+        &["memory", "revise", "T7"],
+        &["memory", "revise", "--file", "rows.tsv"],
     ] {
         let output = team(&fixture, words);
         assert_eq!(output.status.code(), Some(2), "{words:?}");
@@ -1251,6 +1257,95 @@ fn memory_due_takes_a_list_of_exactly_one_project_and_refuses_a_name_no_project_
     assert_eq!(output.status.code(), Some(1));
     assert_eq!(text(&output.stdout), "");
     assert!(text(&output.stderr).contains("a&list=true"));
+}
+
+const REVISE_ROWS: &str = "# the review of T7\nkeep\tproj\ta\t0123456789ab\nreplace\tproj\tb\t123456789abc\tits day was wrong\nretire\tproj\tc\t-\tnobody can read it\nreplace\tother\tb\t23456789abcd\tthe same name elsewhere\n";
+
+fn revising(fixture: &Fixture) -> (String, Arc<Mutex<Vec<Value>>>) {
+    let review = fixture.user.join("review");
+    std::fs::create_dir_all(review.join("proj")).expect("a directory");
+    std::fs::create_dir_all(review.join("other")).expect("a directory");
+    let rows = review.join("changes.tsv");
+    std::fs::write(&rows, REVISE_ROWS).expect("a file");
+    let asked = Arc::new(Mutex::new(Vec::new()));
+    let record = Arc::clone(&asked);
+    serving(fixture, move |call| {
+        if (call.method.as_str(), call.path.as_str()) != ("POST", "/v1/memory/revise") {
+            return Reply::status(404);
+        }
+        record
+            .lock()
+            .expect("the bodies")
+            .push(serde_json::from_str(&call.body).expect("a body"));
+        Reply::json(
+            200,
+            serde_json::json!({
+                "lines": ["replaced proj/b", "proj: 1 kept, 1 replaced, 1 retired, 0 asked"],
+                "warnings": ["no line links proj/b"],
+            })
+            .to_string(),
+        )
+    });
+    (rows.display().to_string(), asked)
+}
+
+#[test]
+fn memory_revise_sends_the_rows_with_each_replacement_beside_them_and_prints_the_answer() {
+    let fixture = fixture();
+    let (rows, asked) = revising(&fixture);
+    let review = fixture.user.join("review");
+    std::fs::write(review.join("proj/b.md"), "the new b\n").expect("a file");
+    std::fs::write(review.join("other/b.md"), "the other b\n").expect("a file");
+    std::fs::write(review.join("proj/a.md"), "no row replaces it\n").expect("a file");
+    for words in [
+        &["memory", "revise", "T7", "--file", &rows][..],
+        &["memory", "revise", "--dry-run", "--file", &rows, "T7"],
+    ] {
+        let output = team(&fixture, words);
+        assert_eq!(output.status.code(), Some(0), "{}", text(&output.stderr));
+        assert_eq!(
+            text(&output.stdout),
+            "replaced proj/b\nproj: 1 kept, 1 replaced, 1 retired, 0 asked\n"
+        );
+        assert_eq!(
+            text(&output.stderr),
+            "team memory revise: no line links proj/b\n"
+        );
+    }
+    let sent = |dry_run: bool| {
+        serde_json::json!({
+            "task": "T7",
+            "changes": REVISE_ROWS,
+            "replacements": {"other/b": "the other b\n", "proj/b": "the new b\n"},
+            "dry_run": dry_run,
+        })
+    };
+    assert_eq!(
+        *asked.lock().expect("the bodies"),
+        [sent(false), sent(true)]
+    );
+}
+
+#[test]
+fn memory_revise_asks_nothing_while_a_replacement_or_the_file_itself_is_missing() {
+    let fixture = fixture();
+    let (rows, asked) = revising(&fixture);
+    let output = team(&fixture, &["memory", "revise", "T7", "--file", &rows]);
+    assert_eq!(output.status.code(), Some(1));
+    assert_eq!(text(&output.stdout), "");
+    let beside = fixture.user.join("review");
+    assert_eq!(
+        text(&output.stderr),
+        format!(
+            "line 3: its replacement {0}/proj/b.md is not there\nline 5: its replacement {0}/other/b.md is not there\n",
+            beside.display()
+        )
+    );
+    let gone = beside.join("gone.tsv").display().to_string();
+    let output = team(&fixture, &["memory", "revise", "T7", "--file", &gone]);
+    assert_eq!(output.status.code(), Some(1));
+    assert_eq!(text(&output.stderr), format!("{gone} is not there\n"));
+    assert_eq!(*asked.lock().expect("the bodies"), Vec::<Value>::new());
 }
 
 #[test]
