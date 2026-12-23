@@ -1497,6 +1497,7 @@ Every kind is a variant of `team-model`'s event enum; the column says what write
 | `retro-change` | `team-log` | `team-core` | `none` |
 | `retro-schedule` | `teamd` | `team-core`, on Daniel's word | `api` |
 | `review` | `team-log` | a reviewer's report (step 5c) | `none` |
+| `ruling` | `team-log` | `team-core`, on the coordinator's call | `none` |
 | `stow-failed` | `team-stow` | `team-core` | `harness` |
 | `stowed` | `team-stow` | `team-core` | `harness` |
 | `stowing` | `team-stow` | `team-core` | `harness` |

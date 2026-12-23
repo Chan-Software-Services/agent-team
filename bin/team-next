@@ -426,50 +426,67 @@
 # logged, the review found no guarded area and no review of the task counted a security or real-data
 # finding or logged no counts, and no merge-word-refused of team-merge's default word names the head
 # and stands, so a PR team-merge refused for what the ledger cannot show is a merge ask from then
-# on);
-# on a merge ask, each guarded area of the six bin/lib/guarded names and each such review named,
-# with ", so the default word does not hold" while the plan stands approved on a project not the
-# team's own, or the team's own with the reviewer App on; and at the end of either, when team
+# on); on a merge ask, each guarded area of the six bin/lib/guarded names and each such review
+# named, with ", so the default word does not hold" while the plan stands approved on a project not
+# the team's own, or the team's own with the reviewer App on; and at the end of either, when team
 # findings list --json holds a finding of the task, pending or kept, in a proposal of the PR's
 # project still proposed or approved, "; plain notes queued in proposal <proposal>[, <proposal>]:
 # <notes>; say so in the ask" (proposals for more than one), the proposals in name order, the first,
 # then -2, -3 and on, and <notes> each such finding in the order teamd recorded it as "n<number>
-# <the first line of its text, cut at 100 characters with …>", joined by "; "; for a PR behind its
-# base, "merge base: ..." instead, read with base_merge in the project's primary checkout once the
-# PR's branch and the base are fetched there: "run team-catch-up T<n>, which needs no rereview" when
-# the reviewed head merges the base cleanly, then "then, once the checks pass on its merge: " and
-# the merge line above for the reviewed head with no checks (its guarded areas, risky reviews and
-# queued notes as they are), or, on a base with a merge queue (the pr part's queue), which needs no
-# catch-up, the merge line above alone, as for a PR up to date; else the builder-merge-base brief
-# for the holder under the mark, else a fresh builder, after the holder's STOW when it is live, with
-# "conflicts on <files>" after the behind count for a conflict, or "(whether the merge is clean is
-# not known: <why>)" when the fetch or git fails. A PR the merge queue dropped for a failure of its
-# own on the trial merge, with no job not completed beside it unless a rules failure stands too
-# (runner_backlog), that no pr event of its URL and no review of the task followed (queue_state's
-# round_due in bin/lib/ledger.jq) gets that brief's step too, whatever its base: "merge base: <url>
-# failed <checks> on the merge queue's trial merge, which dropped it at <ts>, so the builder fixes
-# it on the branch (step 6): ...", never the merge line, which would enqueue the same failing head
-# again, even beside a rules failure. A PR the merge queue dropped for a check the base's rules
-# require that no run made on the trial commit, with no failure of its own, no pr event of its URL
-# and no review of the task since (queue_state's rules_due), gets the rules step team-merge names
-# instead, whatever its base: "merge rules: <url> was dropped by the merge queue at <ts>: <checks>
-# never reported on its trial commit, which <base>'s rules require; the base's rules require a check
-# no workflow makes on a trial commit: run team-doctor (its merge queue line), fix the workflow's
-# merge_group trigger or ask Daniel to change <repo>'s ruleset, then run team-merge T<n> again", a
-# check the project's required_checks alone require said as theirs, in its own clause, and the step
-# as team-merge words it for them (rules_reason and rules_step in bin/lib/ledger.jq), never the
-# merge line nor the merge-base step, since the trial merge cannot be judged until every required
-# check runs there. A PR the merge queue dropped for a runner backlog, with no pr event of its URL
-# and no review of the task since (queue_state's runners_due), gets "merge runners: <url> was
-# dropped by the merge queue at <ts>: the queue gave up waiting on checks the runners had not run:
-# tell Daniel, who may raise the check timeout of <repo>'s merge queue while the backlog stands, and
-# run team-merge T<n> again once they say the runners are back" (the step as team-merge words it,
-# runner_step in bin/lib/ledger.jq) where the merge line would be, behind its base on a base with a
-# merge queue too; the builder-merge-base step above comes first, as for any PR, and after a
-# team-catch-up line the merge line stays, for the merge it makes. In the default word's merge, the
-# rules step and the runners step, "team-merge T<n>" is "team-merge T<n> --pr <url>" in a task with
-# more than one PR, or when the task's latest pr event is another URL's, which team-merge T<n> alone
-# would take (merge_args in bin/lib/ledger.jq).
+# <the first line of its text, cut at 100 characters with …>", joined by "; ", and then, on either
+# line, the task's rulings (team-log T<n> ruling): when it logged one since its latest merged (of
+# any project), or since it opened with none, "; rulings: (1) <level>: <what>; why: <why>; if wrong:
+# <cost> (2) ..." for each not trivial, oldest first, at most 10 (MERGE_RULINGS_CAP, then "; and <k>
+# more"), then "; and <n> trivial", or "<n> trivial, none listed" when only trivial ones exist
+# (rulings_clause in bin/lib/ledger.jq); then, in the same window, "; with no ruling: questions
+# <report id>, ... (name any that was not put to Daniel); launches past asks <ask id>, ..." for each
+# worker question (a question line with a report_id) with no on=question ruling of that ref, one
+# that team ask --from put to Daniel (its own question line of that role beside an asked, before the
+# role's next question report) left out, and each id of a launch's past_ask with no on=past-ask
+# ruling of that ref, a ruling of the task logged at any time counting, each part only when it has
+# an item; last, once, where the coordinator passes both on: on the merge ask "; say so in the ask",
+# on the default or a carried word's line, which has no ask, "; tell Daniel of them when you tell
+# them of the merge, in your post to the task's thread with team post T<n> --file <text>"; for a PR
+# behind its base, "merge base: ..." instead, read with base_merge in the project's primary checkout
+# once the PR's branch and the base are fetched there: "run team-catch-up T<n>, which needs no
+# rereview" when the reviewed head merges the base cleanly, then "then, once the checks pass on its
+# merge: " and the merge line above for the reviewed head with no checks (its guarded areas, risky
+# reviews and queued notes as they are), or, on a base with a merge queue (the pr part's queue),
+# which needs no catch-up, the merge line above alone, as for a PR up to date; else the
+# builder-merge-base brief for the holder under the mark, else a fresh builder, after the holder's
+# STOW when it is live, with "conflicts on <files>" after the behind count for a conflict, or
+# "(whether the merge is clean is not known: <why>)" when the fetch or git fails. A PR the merge
+# queue dropped for a failure of its own on the trial merge, with no job not completed beside it
+# unless a rules failure stands too (runner_backlog), that no pr event of its URL and no review of
+# the task followed (queue_state's round_due in bin/lib/ledger.jq) gets that brief's step too,
+# whatever its base: "merge base: <url> failed <checks> on the merge queue's trial merge, which
+# dropped it at <ts>, so the builder fixes it on the branch (step 6):
+# ...", never the merge line, which would enqueue the same failing head again, even beside a rules
+# failure. A PR the merge queue dropped for a check the base's rules require that no run made on the
+# trial commit, with no failure of its own, no pr event of its URL and no review of the task since
+# (queue_state's rules_due), gets the rules step team-merge names instead, whatever its base: "merge
+# rules: <url> was dropped by the merge queue at <ts>: <checks> never reported on its trial commit,
+# which <base>'s rules require; the base's rules require a check no workflow makes on a trial
+# commit: run team-doctor (its merge queue line), fix the workflow's merge_group trigger or ask
+# Daniel to change <repo>'s ruleset, then run team-merge T<n> again", a check the project's
+# required_checks alone require said as theirs, in its own clause, and the step as team-merge words
+# it for them (rules_reason and rules_step in bin/lib/ledger.jq), never the merge line nor the
+# merge-base step, since the trial merge cannot be judged until every required check runs there. A
+# PR the merge queue dropped for a runner backlog, with no pr event of its URL and no review of the
+# task since (queue_state's runners_due), gets "merge runners: <url> was dropped by the merge queue
+# at <ts>: the queue gave up waiting on checks the runners had not run: tell Daniel, who may raise
+# the check timeout of <repo>'s merge queue while the backlog stands, and run team-merge T<n> again
+# once they say the runners are back" (the step as team-merge words it, runner_step in
+# bin/lib/ledger.jq) where the merge line would be, behind its base on a base with a merge queue
+# too; the builder-merge-base step above comes first, as for any PR, and after a team-catch-up line
+# the merge line stays, for the merge it makes. In the default word's merge, the rules step and the
+# runners step, "team-merge T<n>" is "team-merge T<n> --pr <url>" in a task with more than one PR,
+# or when the task's latest pr event is another URL's, which team-merge T<n> alone would take
+# (merge_args in bin/lib/ledger.jq).
+# A worker's QUESTION takes no hand-off: its last line is "no hand-off for QUESTION: answer it from
+# the plan and spec and log your answer with team-log T<n> ruling on=question ref=<its report id>
+# level=... what=... why=... cost=..., or ask Daniel with team ask T<n> <id> --file <question>
+# --from <role>".
 # The design pause: in a project whose design_watch is true (team project; the verdict's project,
 # else the task's opened one), a findings round's hand-off asks Daniel instead of sending the round
 # when the PR's reviews with findings come to 3, 6, 9 or a higher multiple of 3, or the churn rule
@@ -764,11 +781,46 @@ notes_clause() {
     | "; plain notes queued in proposal\(if ($proposals | length) > 1 then "s" else "" end) \($proposals | join(", ")): \($notes | join("; ")); say so in the ask"' <<<"$listed"
 }
 
+# MERGE_RULINGS_CAP: how many listed rulings the merge line names (the rest are counted).
+MERGE_RULINGS_CAP=10
+
+# rulings_clause: the merge line's clause on the task's rulings and the decisions of its own that no
+# ruling answers (see the header), from the task's events since its latest merged (of any project),
+# or since it opened when it has none: "; rulings: <the listed rulings>" when it logged one, then
+# "; with no ruling: questions <report id>, ...; launches past asks <ask id>, ..." for each worker
+# question (a report) and each launch past an ask that no ruling of the task, logged at any time,
+# answers, a question put to Daniel with team ask --from (its own question line of that role with no
+# report_id, beside an asked at the same time, before the role's next question report) left out;
+# nothing without any of them.
+# The relay wording is the merge line's.
+rulings_clause() {
+  ledger_jq '
+    [.[] | select(.event == "ruling")] as $rulings
+    | (to_entries | map(select(.value.event == "merged") | .key + 1) | last // 0) as $from
+    | .[$from:] as $w
+    | def listing: reduce .[] as $x ([]; if index($x) then . else . + [$x] end);
+      [$w | to_entries[] | select(.value.event == "question" and (.value.report_id | type) == "string")
+        | .key as $i | .value as $q
+        | select([$rulings[] | select(.on == "question" and .ref == $q.report_id)] == [])
+        | ([$w | to_entries[] | select(.key > $i and .value.event == "question" and .value.role == $q.role
+            and (.value.report_id | type) == "string") | .key] | first // ($w | length)) as $next
+        | select([$w[$i + 1:$next][] | select(.event == "question" and .role == $q.role and (.report_id | type) != "string")
+            | .ts as $at | select([$w[] | select(.event == "asked" and .ts == $at)] != [])] == [])
+        | $q.report_id] as $questions
+    | [$w[] | select(.event == "launch") | .past_ask[]?] | listing
+    | map(. as $id | select([$rulings[] | select(.on == "past-ask" and .ref == $id)] == [])) as $launches
+    | ($w | rulings_view | rulings_clause($cap)) as $clause
+    | (if $clause == "" then "" else "; rulings: \($clause)" end)
+    + ([(if $questions == [] then empty else "questions \($questions | join(", ")) (name any that was not put to Daniel)" end),
+        (if $launches == [] then empty else "launches past asks \($launches | join(", "))" end)]
+       | if . == [] then "" else "; with no ruling: \(join("; "))" end)' -r --argjson cap "$MERGE_RULINGS_CAP" <<<"$events"
+}
+
 # merge_line: what is left once the checks of the reviewed head ($reviewed, in full) passed, from
 # read_state's variables and the task's events: the merge ask, or the merge on the default or a
 # carried word, or for a PR behind its base the merge base step (see the header).
 merge_line() {
-  local url target caught behind_by project primary rc fetch_error merged step risky default own withdrawals no_catch_up trial rules runners repo notes missing
+  local url target caught behind_by project primary rc fetch_error merged step risky default own withdrawals no_catch_up trial rules runners repo notes missing rulings
   url=$pr_url
   caught='' no_catch_up=''
   # What each step below that names team-merge gives it to act on this PR.
@@ -937,9 +989,10 @@ merge_line() {
   fi
   notes=''
   [[ -z $pr_project ]] || notes=$(notes_clause) || exit 1
-  # The merge ask's facts at the reviewed head, or the default word's merge; after a clean
-  # catch-up's line, the same for once the merge's checks pass, with no checks of the head it was
-  # made from.
+  rulings=$(rulings_clause) || exit 1
+  # The merge ask's facts at the reviewed head, or the default or carried word's merge; after a
+  # clean catch-up's line, the same for once the merge's checks pass, with no checks of the head it
+  # was made from.
   ledger_jq '
     (.pr | if $caught != "" then "\(.url) at \($at)"
       else "\(.url) at \($at), agent-review \(.review_check // .agent_review), "
@@ -956,18 +1009,26 @@ merge_line() {
     | [$proof.proofs[] | select(.audit.outcome != "holds")] as $unaudited
     | ([$proof.proofs[] | "; proof \(.path): audit \(.audit.outcome), weakest point: \(.audit.weakest)"] | add // "") as $audits
     | [($review.guarded // [])[] | select(IN(guarded_areas[]))] as $guarded
+    | ($default.holds == true and $unaudited == [] and $carried != "carries") as $on_default
+    # A line that runs team-merge asks Daniel nothing: the merge is on the default word or on a
+    # carried one.
+    | ($on_default or $carried != "no") as $merge_word
     | (if $caught != "" then "then, once the checks pass on its merge: " else "" end)
-    + if $default.holds == true and $unaudited == [] and $carried != "carries" then "merge on the default word: run team-merge \($merge) for \($facts)"
-      elif $carried != "no" then "merge on Daniel\u0027s carried word: run team-merge \($merge) for \($facts)"
+    + if $on_default then "merge on the default word: run team-merge \($merge) for \($facts)"
+      elif $merge_word then "merge on Daniel\u0027s carried word: run team-merge \($merge) for \($facts)"
       else "merge ask: \($facts)" end
     + $audits
     + (if $default.holds == true then ([$unaudited[] | "; the audit of \(.path) is \(.audit.outcome), so the default word does not hold: \(.audit.reason | gsub("\\s+"; " "))"] | add // "") else "" end)
     + (if $guarded == [] then ""
        else "; the review found guarded areas: \($guarded | join(", "))\($held)" end)
     + (if $held != "" and $risky != [] then "; \($risky | and_text)\($held)" else "" end)
-    + $notes' \
-    -r --arg merge "$target" --argjson review "$review" --argjson risky "$risky" --arg caught "$caught" \
-    --arg notes "$notes" --argjson default "$default" --arg carried "$carried" --argjson proof "$proof" \
+    + $notes
+    + if $rulings == "" then ""
+      else $rulings + if $merge_word
+        then "; tell Daniel of them when you tell them of the merge, in your post to the task'"'"'s thread with team post \($task) --file <text>"
+        else "; say so in the ask" end end' \
+    -r --arg merge "$target" --arg task "$task" --argjson review "$review" --argjson risky "$risky" --arg caught "$caught" \
+    --arg notes "$notes" --arg rulings "$rulings" --argjson default "$default" --arg carried "$carried" --argjson proof "$proof" \
     --arg at "$reviewed" <<<"$state"
 }
 
@@ -2035,7 +2096,12 @@ fi
 
 if [[ $handoff == none ]]; then
   log_events
-  echo "no hand-off for $kind"
+  if [[ $kind == QUESTION ]]; then
+    # The worker's question is the coordinator's to answer: its answer is a ruling (see the header).
+    echo "no hand-off for QUESTION: answer it from the plan and spec and log your answer with team-log $task ruling on=question ref=$report_id level=<trivial|minor|major> what=<your answer> why=<why> cost=<what it costs if wrong>, or ask Daniel with team ask $task <id> --file <question> --from <role>"
+  else
+    echo "no hand-off for $kind"
+  fi
   exit 0
 fi
 

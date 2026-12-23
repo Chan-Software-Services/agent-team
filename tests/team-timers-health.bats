@@ -1584,6 +1584,7 @@ JSON
 {"task": "T1", "event": "effect-claimed", "effect": "door-post", "target": "coordinator", "key": "ask-1f"}
 {"task": "team", "event": "proposal-approved", "proposal": "a-slug", "by": "coordinator"}
 {"task": "T1", "event": "finding-triaged", "finding": "T1/2026-12-10T09:30:00Z/3", "fate": "drop"}
+{"task": "T1", "event": "ruling", "on": "plan", "level": "minor", "what": "a", "why": "b", "cost": "c"}
 {"task": "team", "event": "proposal-dropped", "proposal": "a-slug", "reason": "done elsewhere"}
 JSON
   # What teamd writes of its own accord, a rule's approval, an expiry, the findings beat's drop and
