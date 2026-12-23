@@ -27,7 +27,7 @@ One path per bullet and one thing per line of at most 300 characters, alphabetic
     - `broker_rules.py`: `command_rules.py`'s broker row, refusing a write-confined session's call to a broker outside its confinement that would write the host (`systemd-run`, a `systemctl` start, systemd's bus, a Docker host mount or bind volume, `docker cp` to the host), with no allowed way.
     - `capacity.jq`: `team-capacity`'s settings of `capacity.json`, the worktrees held, a reading of the machine's load and the team's use per task, the cost samples and estimates, the reservations and the admission rule, the stow and resume plans, and their texts.
     - `channel-access.sh`: the bot's permissions in one Discord channel, worked out as Discord does from its roles and the channel's overwrites, and the doctor line reported from them, for the doctor's interview and assistant channel lines.
-    - `chrome.sh`: the one lookup of a machine's Chrome, its executable and its app, which `team-doctor`'s `chrome` line and `team-tickets --graph` both take.
+    - `chrome.sh`: the one lookup of a machine's Chrome, its executable and its app, which `team-doctor`'s `chrome` line, `team-tickets --graph` and the browser `team-worker` names to a session all take.
     - `code`: the paths every tracked path matches.
     - `code-follow.sh`: the code checkout's follow, taken by every script that moves it (`team-merge`, `team-open`, `team-resume`): its lock, its fast-forward, then its binaries built, `teamd service ensure` and the once-only moves into `teamd`.
     - `command_rules.py`: `command-guard`'s rows, among them ops launch, role and login vars, coordinator commands, assistant acts and writes, topic GitHub writes, upload, force push, team home git and writes, cd to keys, gate delete, docker run, unread env and redirections, unplain base64 decodes.
@@ -87,7 +87,7 @@ One path per bullet and one thing per line of at most 300 characters, alphabetic
     - `repo-moves.json`: the repositories that moved owner, each old `owner/name` to its new one with the date, a constant `ledger.jq` imports, so a PR URL under either owner is one PR to the ledger's event readers, and `team project` reads for `--find repo` and `--check`.
     - `review-app`: the reviewer App's id and slug, one `id=<n>` and one `slug=<s>` line, a committed constant; with no such file the App is off and agent-team merges on the per-head word alone.
     - `review-app-repos`: the repositories beside the team's own whose `agent-review` the reviewer App posts, one `<owner>/<name>` line each, a committed constant read only while `review-app` names the App.
-    - `review_facts.py`: the facts of a diff a review brief lists for its reviewer, the tests it drops and the direct dependencies it adds or changes, which `team-brief` derives as `dropped_tests` and `dependencies`.
+    - `review_facts.py`: the facts of a diff a review brief lists for its reviewer, the tests it drops, the direct dependencies it adds or changes and the proofs it touches, edits or deletes, which `team-brief` derives as `dropped_tests`, `dependencies` and `proofs`.
     - `role-settings.jq`: how a role's settings are rendered from a checkout's `settings/`, its merge over the shared worker settings and its placeholders, for `team-worker` and `team-load-check --startup`.
     - `session-purge.sh`: the deletion of what a background session left on this machine, its transcript and `<uuid>/` directory, its own MCP logs, its `session-env/` and `file-history/` directories, by its full uuid, which `team-ops-end` and the read session's end share.
     - `session_records.py`: `bin/hooks/session-records-guard`'s table of every session-record place of Claude Code, keyed by a session or job id or refused whole, and its rule for one path of a Read, Grep or Glob and for each path a Bash call's commands spell.
@@ -137,6 +137,8 @@ One path per bullet and one thing per line of at most 300 characters, alphabetic
     - `src/fetch.rs`: `team fetch` and the hidden `team fetch-inside`, the link fetcher's command over `team-fetch`'s port and `fetch-sites`, with `src/fetch/`: what it keeps and tidies in the machine's state (`kept.rs`), its log and `--stats` (`log.rs`) and its tests.
     - `src/hook.rs`: `team hook codegraph-reminder`, the search reminder hook `settings/worker.json` runs, which refuses nothing, and `team hook consult-record`, the consultant's SubagentStop hook, which sends the finished consult to teamd and always exits 0.
     - `src/memory.rs`: `team memory`'s local reads, which need no `teamd`: `regroup --print-map` and `check` (`--json`), over `team-model`'s memory rules and the team home's directory, and its verbs' arguments.
+    - `src/models.rs`: `team models`, the model config read and checked.
+    - `src/project.rs`: `team project`, the registry read and checked.
     - `src/proof.rs`: `team proof check` and `team proof packet`: a proof doc's shape and the match of its recorded audit, read through `consult_list`, printed as JSON, and the audit packet's fixed head.
     - `src/queue_review.rs`: the queue review's due rule and line, and the review `team queue review` prints: each proposal's hint, its sections, its clocks, its counts and its JSON.
     - `src/render.rs`: `team render-config mcp`, the built-in MCP servers' config for `team-worker` and `team-load-check`.
@@ -165,11 +167,13 @@ One path per bullet and one thing per line of at most 300 characters, alphabetic
     - `src/lease.rs`: the lease machine, its `Anchor` and the fence's verdict.
     - `src/machines.rs`: the machines the doc's machines table's States cells are generated from and its Machine cells are checked against.
     - `src/memory.rs`: the memory index's rules, no I/O: memory proposals read as facts and rules, the load rule, topic notes, `regroup`'s map and plan, and the index check.
+    - `src/models.rs`: the reading and checks of the model config, `models.toml`.
     - `src/proof.rs`: a proof doc's shape and the match of a recorded audit to its blob, the claim and negation worded once, and the audit packet's fixed head.
+    - `src/registry.rs`: the reading and checks of the project registry, `projects.toml`.
   - `team-platform-linux/`: Platform's Linux adapter, with the user services `agent-team-teamd` and `agent-team-door-discord` by `systemctl --user` (`systemd`) and its notify socket, the socket's peer credentials and the process primitive; an empty crate on any other OS.
   - `team-platform-macos/`: Platform's macOS adapter, with the LaunchAgents `agent-team-teamd` and `agent-team-door-discord` by `launchctl` in the user's `gui/<uid>` domain, `F_FULLFSYNC` after each append and replace, and a socket path limit of 103 bytes; an empty crate on any other OS.
   - `team-platform/`: the Platform port: paths, locks and file operations, the capabilities report, finding a program on `PATH` (`find_program`), the fake (a file tree that refuses any path outside its root) and the contract suite, behind the `contract-suite` feature.
-  - `team-vcs/`: the Vcs port: pull requests, ancestry, the rate limit, the login and records on a ref, with the fake and the contract suite.
+  - `team-vcs/`: the Vcs port: pull requests, ancestry, the rate limit, the login, records on a ref, the capabilities report, `origin` and `main_worktree`, with the fake and the contract suite.
   - `teamd/`: the `teamd` binary, wiring `team-core` to adapters: `teamd serve` on its socket, heartbeat, watchdog, reports, notices, door jobs, reconcile and these; `teamd service`, units, the door's token; `teamd ledger`, client, checks; `generate`, `session`, `vcs`; elsewhere `generate` alone.
     - `src/ask_consults.rs`: the consult check `ask` and `team_ask` run on a question before anything is posted: its `Consult:` lines against the ledger's consults, the plan's files and the record files, and the `consult-cited` lines the ask logs.
     - `src/consults.rs`: `team consult`'s verbs, `consult_record`, which writes a good consult's record file once and logs a `consulted` line for it or for its refusal, `consult_list` and `consult_check`, which checks a text's consult lines and logs its citations.
@@ -185,7 +189,7 @@ One path per bullet and one thing per line of at most 300 characters, alphabetic
     - `tests/start_order.rs`: serves a home through `serve_on` with an `Outside` that records the socket accepting when `listening` runs, before `standing` is read.
     - `tests/support/mod.rs`: one served home on fakes, `Layout::serve` on `serve_on`, which the lease, stream, queue, serve and waits tests and `door-discord`'s stream tests share.
     - `tests/waits.rs`: the tests that held a real 30 s or 10 s, served in the process with the waits set short.
-  - `vcs-github/`: the Vcs adapter for GitHub, by `gh` and `git` as the worker or the owner login.
+  - `vcs-github/`: the Vcs adapter for GitHub, by `gh` and `git` as the worker or the owner login; its capabilities report reads `bin/lib/review-app` and `bin/lib/review-app-repos`.
 - `deny.toml`: the dependency policy, which `tests/run rust` holds the workspace to with `cargo-deny`: the licenses allowed, the advisories that fail, the bans and crates.io as the one source.
 - `docs/`: design docs, beside what a stranger reads first in `README.md`.
   - `adr/`: the team's architecture decisions, one file each, `NNNN-kebab-title.md` for 0001 to 0030 and `YYYY-MM-DD-kebab-title.md` after, and `README.md`, their bar, format, names and index of the numbered ones, which `tests/adr.bats` holds them to.
@@ -224,7 +228,7 @@ One path per bullet and one thing per line of at most 300 characters, alphabetic
     - `vue-router`: that app's router, whose current route the `vue` adapter reads.
   - `prod-mongo/`: the prod-mongo toolkit's server body: its start and tools, the backups root's rules, `childEnv` and `scrubbed`, a dump's counts, the throwaway MongoDB a drill or a rehearsal restores a dump into, the snapshots that say what changed, by ids, and the undo it prepares for Daniel.
 - `settings/`: worker settings: `worker.json` shared, one file per role layered on it; with the user settings, all a planner, builder, reviewer or topic session loads (`--setting-sources user`), none of its worktree's `.claude/`; `team-worker` fills in `@TEAM_CODE@`, `@TASK_DIR@` and `@WORKTREE@`.
-  - `planner.json`, `reviewer.json`: each sets `promptCacheTtl` `"5m"` over `worker.json`'s `"1h"`, which the builder, ops and topic sessions keep, since their cache is rarely read after five minutes (report 2026-12-16-prompt-cache-ttl-by-role, team home).
+  - `planner.json`, `reviewer.json`: each sets `promptCacheTtl` `"5m"` over `worker.json`'s `"1h"`, which the builder, ops and topic sessions keep, since a reviewer's or planner's cache is rarely read after five minutes (team home: `assistant/research/2026-12-16-prompt-cache-ttl-by-role.md`).
 - `sops/`: standing procedures.
   - `ci-only.md`: moving a project's whole test suite off the team's machine into required CI checks, only when its repository goes public on Daniel's word: the workflow's task, Daniel's steps at github.com, the proof and the registry edit.
   - `confinement.md`: what holds a write-confined session's writes and what does not: the kernel's write set, the scratch hook, the broker row, the ledger relay, ABI 2 and macOS, what a later program outside the domain trusts, and the session's rules.
