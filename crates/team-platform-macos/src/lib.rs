@@ -477,6 +477,10 @@ impl Platform for MacPlatform {
         })
     }
 
+    fn process_started(&self, pid: u32) -> Result<Option<String>, Error> {
+        process::start_listed_by(Path::new(ANCESTRY_PS), pid, LIMIT)
+    }
+
     fn bound_sockets(&self, pid: u32, limit: Duration) -> Result<Vec<PathBuf>, Error> {
         let ran = launchd::run(
             self,
