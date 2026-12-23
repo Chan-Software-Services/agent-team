@@ -2172,6 +2172,13 @@ T42 stray: T42-reviewer 88888888 is live but T42 is not in the ledger; next: rea
   assert_contains "$output" "T3 no-worker:"
   assert_equal "$(waits)" 9
 
+  # Without the seam it is 30 minutes: T3 and T4, there at the first look, end it at the 30th wait.
+  : >"$STUB_CALLS/sleep.log"
+  LOOK_LIMIT=40 looks '[]'
+  run_bin -0 team-sweep --wait
+  assert_contains "$output" "T3 no-worker:"
+  assert_equal "$(waits)" 30
+
   # The seam takes only a number of seconds.
   TEAM_SWEEP_BASELINE_SECONDS=10m run_bin -2 team-sweep --wait
   assert_contains "$output" "TEAM_SWEEP_BASELINE_SECONDS must be a number of seconds"
