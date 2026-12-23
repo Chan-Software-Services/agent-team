@@ -332,7 +332,6 @@ LEDGER
   assert_equal "$(tail -n +5 "$TEAM_HOME/ledger.jsonl" | jq -r 'select(.event == "answered")')" ""
 }
 
-# shellcheck disable=SC2030 # each test is a subshell of its own
 @test "a script's yes is Daniel's reply in the task's thread: no other value and no post of the bot's, and nothing is logged" {
   echo '{"ts":"2026-10-01T10:00:05Z","task":"T7","event":"asked","id":"migrate","text":"Run it?","script":"/w/7/.scratch/task/migrate.sh","sha256":"abc"}' \
     >>"$TEAM_HOME/ledger.jsonl"
@@ -357,6 +356,7 @@ LEDGER
     "migrate 1564000000000000003"
 }
 
+# shellcheck disable=SC2030 # each test is a subshell of its own
 @test "a malformed command line is a usage error, and nothing is read or logged" {
   local args
   for args in "" "T7" "T7 sign-in" "7 sign-in 1564000000000000001" "T7 'sign in' 1564000000000000001" \

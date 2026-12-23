@@ -284,9 +284,8 @@ stamped() {
   printf '%s\n' "{\"ts\":\"$now\",${1#\{\"ts\":\"*\",}"
 }
 
-# Dies unless a merge word's or Daniel's plan approval's message is a Discord id, the one door's
-# these checks take: any other value is a word had elsewhere, so the refusal says how to get one
-# that counts: need_reply_id <message>
+# Dies, saying how to get a word that counts, unless the message a merge word or Daniel's plan
+# approval names is a Discord id: need_reply_id <message>
 need_reply_id() {
   [[ $1 =~ ^[1-9][0-9]{0,18}$ ]] ||
     die "message $1 is not a Discord id: a word typed in the coordinator's session is a request, so post what you will do in $task's thread and give the id of Daniel's reply there"
