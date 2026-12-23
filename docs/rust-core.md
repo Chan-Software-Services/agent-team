@@ -243,7 +243,7 @@ The tables of `team-model` that list the engine's checks (step 5e) and the guard
 The words that grant count only from a door, never from a turn typed into a session, but for "hand off", and nothing a session says counts as one (H1 d7).
 A merge word, a plan approval or a script's yes that Daniel types in the coordinator's own session is a request: the coordinator says in a door what it is about to do, and Daniel's reply there is the word, since no harness proves to a program who typed a turn (T1010 Q1).
 "Hand off" typed there counts by the coordinator's own reading of the turn: no program checks it from a door either, and it stops every worker here and releases the lease, which another machine takes on Daniel's own command.
-The command line carries none either, until confinement separates a session from Daniel's shell, since any process of Daniel's user can run it.
+The command line carries no merge word, plan approval of Daniel's or script's yes either, until confinement separates a session from Daniel's shell, since any process of Daniel's user can run it.
 
 An `Attestation` carries its target and a validity rule, and no HMAC (H259 r2).
 Each word has its own validity rule:

@@ -84,11 +84,12 @@
 # path (a string with no leading /, no . or .. segment, no empty segment, no glob character *?[ and
 # no whitespace; a directory ends in /);
 # and a second approval whose by, plan and parallel equal the one standing (plan_approval in
-# bin/lib/ledger.jq). A plan-approval-withdrawn (message=<id>, a stop's message: Daniel's,
-# or, for what they typed in the coordinator's session, the coordinator's post of it, or the thread
-# when that post failed; team-log takes it as named, since a stop only holds work) is refused for a
-# closed task, a message that is no Discord id, and when no approval stands. A coordinator's
-# plan-approved on a task whose path's plan only Daniel approves (plan daniel in
+# bin/lib/ledger.jq). A stop's message, that of a held, a plan-approval-withdrawn, a
+# merge-default-withdrawn or a merge-delegation-withdrawn, is Daniel's; for what they typed in the
+# coordinator's session, the coordinator's post of it, or the thread when that post failed; team-log
+# takes it as named, since a stop only holds work. A plan-approval-withdrawn (message=<id>) is
+# refused for a closed task, a message that is no Discord id, and when no approval stands. A
+# coordinator's plan-approved on a task whose path's plan only Daniel approves (plan daniel in
 # bin/lib/lifecycle.json, the optimize path) is refused, after the checks of its form, "T<n> is an
 # optimize task, whose plan only Daniel approves: ask them with team ask T<n> plan --file
 # <question>, then team-log T<n> plan-approved
@@ -104,11 +105,11 @@
 # channel=<id>), is logged by team word log like the other granting words, and refused when its
 # channel is not #coordinator's channel, when either id is no Discord id, and while a standing word
 # stands ("Daniel's standing merge word already stands, since <ts> in Discord message <id>"); a
-# merge-delegation-withdrawn (message=<id> channel=<id>) is appended at once and never read back,
-# refused when either id is no Discord id, when its channel is neither #coordinator's nor the task's
-# latest thread, and when no standing word stands (the latest of the two kinds over the whole ledger
-# is a merge-delegated); both are pushed at once. A merge-default-withdrawn, Daniel's withdrawal of
-# the default merge word,
+# merge-delegation-withdrawn (message=<id> channel=<id>; the message a stop's, as above) is appended
+# at once and never read back, refused when either id is no Discord id, when its channel is neither
+# #coordinator's nor the task's latest thread, and when no standing word stands (the latest of the
+# two kinds over the whole ledger is a merge-delegated); both are pushed at once. A
+# merge-default-withdrawn, Daniel's withdrawal of the default merge word,
 # or a merge-default-restored, its giving back (scope=<task|project|all> message=<id>
 # channel=<id>; the withdrawal's is a stop's message, as above), is refused when its scope is
 # neither task (the task it is logged under), all (every project) nor a project team project --list
