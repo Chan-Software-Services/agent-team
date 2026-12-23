@@ -391,6 +391,14 @@ fn a_waiting_rule_is_one_still_proposed_with_its_days_and_its_latest_body() {
         &mut ledger,
     );
     team(
+        "proposal-proposed",
+        &json!({
+            "proposal": "work", "kind": "work", "project": "proj", "summary": "work",
+            "priority": 3, "size": "S", "body": BodyHash::of(b"work"),
+        }),
+        &mut ledger,
+    );
+    team(
         "proposal-dropped",
         &json!({"proposal": "dropped", "by": "coordinator", "reason": "no"}),
         &mut ledger,
@@ -469,6 +477,13 @@ fn a_review_that_waits_on_no_ask_holds_the_next_one_back_though_a_newer_one_wait
     ledger.review("T2", "proj", START);
     ledger.review("T1", "proj", START);
     ledger.asked("T1", START);
+    assert_eq!(call(&ledger), Call::Open("T2".parse().expect("a task")));
+    ledger.event(
+        "T2",
+        "held",
+        START,
+        &json!({"reason": "the machine is full"}),
+    );
     assert_eq!(call(&ledger), Call::Open("T2".parse().expect("a task")));
     ledger.asked("T2", START);
     assert!(matches!(call(&ledger), Call::Due(_)));
