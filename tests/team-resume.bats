@@ -284,6 +284,31 @@ assistant: started, with its stow note and its digest"
   assert_equal "$(cat "$wt/.scratch/task/spec.md")" "spec"
 }
 
+@test "after a restart, the roles to relaunch are those launched since the last stow, never that stow's" {
+  "$REPO_ROOT/bin/team-config" capture >/dev/null
+  git -C "${TEAM_HOME:?}" add machine
+  # Stowed on the laptop, then here a builder that finished and a reviewer the restart ended.
+  local event
+  while IFS= read -r event; do
+    jq -c --arg wt "$wt" '{ts: "2026-10-23T09:00:00Z", task: "T1"} + . | if .event == "launch" then
+      . + {worktree: $wt, toolkits: [], machine: "home-pc"} else . end' <<<"$event" >>"$TEAM_HOME/ledger.jsonl"
+  done <<'EVENTS'
+{"event": "stowed", "machine": "laptop", "worktrees": [], "roles": ["builder"]}
+{"event": "launch", "role": "builder", "session": "0b0b0b0b"}
+{"event": "done", "role": "builder", "session": "0b0b0b0b"}
+{"event": "launch", "role": "reviewer", "session": "0c0c0c0c"}
+EVENTS
+  git -C "${TEAM_HOME:?}" add ledger.jsonl
+  git -C "${TEAM_HOME:?}" commit -q -m "chore: the ledger"
+  git -C "${TEAM_HOME:?}" push -q origin dev
+  echo '[]' >"$HOME/sessions.json"
+
+  run_bin -0 --separate-stderr team-resume
+
+  assert_equal "$(jq -c '.tasks[0] | {crashed, unstowed}' "$(reported)")" \
+    '{"crashed":null,"unstowed":{"roles":["reviewer"]}}'
+}
+
 @test "T278's D5: after a restart with no handoff, home-pc resumes itself: a task last launched here did not crash" {
   # home-pc lost power with T1's builder at work: no stowed, and the restart ended every session.
   # The builder's work since its last commit is in the live worktree.
@@ -301,8 +326,8 @@ assistant: started, with its stow note and its digest"
   [[ $output != *"crashed on"* ]]
   # Its latest launch ran here, so the report has no crash (one last launched on another machine
   # does, as --steal's tests show), and no snapshot is applied over the live worktree.
-  assert_equal "$(jq -c '.tasks | map({task, here, stowed, crashed})' "$report")" \
-    '[{"task":"T1","here":false,"stowed":null,"crashed":null}]'
+  assert_equal "$(jq -c '.tasks | map({task, here, stowed, crashed, unstowed})' "$report")" \
+    '[{"task":"T1","here":false,"stowed":null,"crashed":null,"unstowed":{"roles":["builder"]}}]'
   assert_equal "$(jq -c '.tasks[0].worktrees[0] | [.worktree, .moved, .head, .snapshot]' "$report")" "[\"$wt\",false,\"$head\",null]"
   assert_equal "$(cat "$wt/a.txt")" "live"
 }
@@ -469,6 +494,23 @@ lease: home-pc holds the lease (renewed 300 min ago, seen unchanged here for 0 m
   FAIL trust home: claude --bg in projects/home says Workspace not trusted; fix: Daniel runs claude once in projects/home"
   [[ $output != *'this machine is ready'* ]]
   # home-pc still holds the team, so Daniel fixes this before saying "hand off" there.
+  assert_equal "$(lease_json | jq -c '[.holder, .state]')" '["home-pc","held"]'
+  assert_equal "$(laptop_state)" "$before"
+  assert_equal "$(coordinator_launches)" ""
+}
+
+@test "--wait on a machine whose git has no author name or email refuses before the ready line, while the other machine still holds the team" {
+  git config --file "${laptop:?}/home/.gitconfig" --remove-section user
+  local before
+  before=$(laptop_state)
+
+  # The real doctor, not setup's stub. Under timeout: a resume the doctor lets through waits for
+  # good on home-pc's lease.
+  on_machine laptop run -1 --separate-stderr env TEAM_DOCTOR="$REPO_ROOT/bin/team-doctor" \
+    TEAM_DOCTOR_CHECKS=089-git-identity.sh timeout 60 "$CODE_CHECKOUT/bin/team-resume" --wait
+  assert_equal "$stderr" "team-resume: team-doctor reports what this machine lacks; fix each, then run team-resume again (nothing changed, unless a lease read fenced this machine):
+  FAIL git identity: git has no author name and email, so the lease, the records and every worker's commit fail; fix: git config --global user.name '<your name>' && git config --global user.email '<the address the other machines use>'"
+  [[ $output != *'this machine is ready'* ]]
   assert_equal "$(lease_json | jq -c '[.holder, .state]')" '["home-pc","held"]'
   assert_equal "$(laptop_state)" "$before"
   assert_equal "$(coordinator_launches)" ""
@@ -1180,16 +1222,54 @@ EVENTS
 
 @test "a malformed command line is a usage error, and a machine with no name is refused" {
   local args
-  for args in "--now" "--wait --steal" "extra"; do
+  for args in "--now" "--wait --steal" "extra" "--unless-stopped extra"; do
     # shellcheck disable=SC2086 # each case is its words
     on_machine laptop run_bin -2 --separate-stderr team-resume $args
-    assert_contains "$stderr" "usage: team-resume [--wait | --steal]"
+    assert_contains "$stderr" "usage: team-resume [--wait | --steal] [--unless-stopped]"
   done
   rm "$laptop/home/.config/agent-team/machine"
   on_machine laptop run_bin -1 --separate-stderr team-resume
   assert_contains "$stderr" "team-resume: this machine has no team name"
   run_bin -0 team-resume --help
-  assert_contains "$output" "Usage: team-resume [--wait | --steal]"
+  assert_contains "$output" "Usage: team-resume [--wait | --steal] [--unless-stopped]"
+}
+
+@test "--unless-stopped reaches claude-coordinator: a stopped coordinator is not started, and the marker stays" {
+  hand_off
+  local marker=$laptop/home/.local/state/agent-team/coordinator-stopped
+  mkdir -p "${marker%/*}"
+  echo '{"at": "2026-07-01T10:00:00Z"}' >"$marker"
+
+  on_machine laptop run_bin -1 --separate-stderr team-resume --unless-stopped
+  assert_contains "$stderr" "coordinator: the coordinator was stopped with --stop; run claude-coordinator to start it"
+  assert_equal "$(coordinator_launches)" ""
+  [[ -e $marker ]]
+
+  on_machine laptop run_bin -0 team-resume
+  assert_equal "$(coordinator_launches | wc -l)" 1
+  [[ ! -e $marker ]]
+}
+
+@test "a resume the heartbeat started leaves a heartbeat disabled under its doctor disabled" {
+  hand_off
+  on_machine laptop run_bin -0 team-timers enable
+  local flag=$laptop/home/.local/state/agent-team/heartbeat-enabled
+  [[ -e $flag ]]
+  sed -i '2i rm -f "$HOME/.local/state/agent-team/heartbeat-enabled"' "$TEAM_DOCTOR"
+
+  on_machine laptop run_bin -0 team-resume --unless-stopped
+  assert_contains "$output" "the heartbeat is disabled, and stays so"
+  [[ ! -e $flag ]]
+}
+
+# The heartbeat starts it from teamd's service, which has no terminal.
+@test "with no terminal and no input, a resume reaches its coordinator start" {
+  command -v setsid >/dev/null || skip "no setsid to leave the terminal with"
+  hand_off
+
+  on_machine laptop run -0 --separate-stderr setsid --wait "${CODE_CHECKOUT:?}/bin/team-resume" --unless-stopped </dev/null
+  assert_contains "$output" "coordinator: started, with the resume skill and the report"
+  assert_equal "$(coordinator_launches | wc -l)" 1
 }
 
 # open_ticket <NN>: T1's ticket NN worktree beside its task worktree on home-pc (team-open
