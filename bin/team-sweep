@@ -5,22 +5,22 @@
 #
 # Usage: team-sweep [--json | --wait]
 # Reads only ledger.jsonl (parsed once a look, which also gives the stow plan its tasks), the steps
-# table of this checkout's docs/rust-core.md, claude agents --json, the registry and
-# bin/lib/review-app (which projects are the team's own and whether the reviewer App is on, for
-# merge-due, below; a registry it cannot read is named on stderr only while an open task awaits
-# merge with its plan approved), team-capacity plan --json (from the stored readings, with the open
-# tasks the look read), team-capacity admit --dry-run for the waiting tasks that plan says fit
-# (below, at level-resume), team-timers health --json (the health view, from the heartbeat's health
-# record, the lease record and the fence file, asked for at most 10 s, and only on a machine with a
-# team name), team queue list --json --plan <its plan> while the ledger holds a proposal (teamd's
-# queue, the registry and team-capacity costs --json), team-current check --json and team-current
-# due --json --list coordinator while tasks/current.md exists, team-assistant list --open --to
-# coordinator --json while assistant/handoffs.jsonl exists, and, through teamd session activity, the
-# live sessions' transcripts: their modification times, and from a session's quiet past the default
-# limit only its times, tool names, tool call ids, commands and background task marks (never GitHub,
-# never a tool's output or a message's text), so it runs in about a second while no task waits for
-# room. It reserves nothing, and takes a new reading of the machine's load only through a dry-run
-# admission, once the newest is over 10 minutes old.
+# table of this checkout's docs/rust-core.md, claude agents --json, the registry, bin/lib/review-app
+# and, while the reviewer App is on, bin/lib/review-app-repos (which projects are the team's own and
+# whether the App is on, for merge-due, below; a registry it cannot read is named on stderr only
+# while an open task awaits merge with its plan approved), team-capacity plan --json (from the
+# stored readings, with the open tasks the look read), team-capacity admit --dry-run for the waiting
+# tasks that plan says fit (below, at level-resume), team-timers health --json (the health view,
+# from the heartbeat's health record, the lease record and the fence file, asked for at most 10 s,
+# and only on a machine with a team name), team queue list --json --plan <its plan> while the ledger
+# holds a proposal (teamd's queue, the registry and team-capacity costs --json), team-current check
+# --json and team-current due --json --list coordinator while tasks/current.md exists,
+# team-assistant list --open --to coordinator --json while assistant/handoffs.jsonl exists, and,
+# through teamd session activity, the live sessions' transcripts: their modification times, and from
+# a session's quiet past the default limit only its times, tool names, tool call ids, commands and
+# background task marks (never GitHub, never a tool's output or a message's text). It reserves
+# nothing, and takes a new reading of the machine's load only through a dry-run admission, once the
+# newest is over 10 minutes old.
 # A task is open when it has events and no closed; it is parked when its phase is held, blocked
 # or awaiting-merge, when it has an ask nothing settled (no answered or merge-preapproved with its
 # id and, unless it carries a script, no merge-approved whose url its text names; one that names

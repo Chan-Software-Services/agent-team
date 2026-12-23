@@ -1131,7 +1131,7 @@ refusal() {
 @test "task_status is the fold's status, read with no fold: none, legacy, open, closed, closed with a later event and the team task" {
   count_lifecycle_folds
   local FOLD_LIB=$FOLDS_BIN/lib
-  # status_is <status> [<status reads>]: both task_status and the fold give <status>.
+  # status_is <status>: both task_status and the fold give <status>.
   status_is() {
     assert_equal "$(fold_read task_status)" "$1"
     assert_equal "$(fold_read lifecycle.status 2>/dev/null)" "$1"

@@ -930,9 +930,9 @@ case $command in
     fi
     read_lines
     # The report's rows, one per line that has reasons, names a task or ends until task T<m>
-    # merged, then one per open owe that names a task, each as these lines of cells: the line's
-    # number (empty for an owe), id, item, task, merged_task, the count of its reasons, then each
-    # reason.
+    # merged, then one per open owe that names a task or ends so, each as these lines of cells: the
+    # line's number (empty for an owe), id, item, task, merged_task, the count of its reasons, then
+    # each reason.
     cells=()
     for i in "${!lines[@]}"; do
       item=${lines[i]}

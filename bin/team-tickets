@@ -44,7 +44,7 @@
 # no ticket files prints none (--json, []), saying so on stderr. --events <file>, with --json alone,
 # takes the task's events from <file>, one JSON array of them as known_task_events prints it, and
 # reads no ledger: bin/lib/inbox-rules hands each task's over, having read the ledger once. It
-# refuses a file that holds no such array.
+# refuses a file that does not hold one non-empty JSON array of objects.
 # --check prints, as "<file>:<line>: <reason>" (the file alone when there is no line), and exits 1
 # on: a file in tickets/ not named NN-<slug>.md; a number two files share; a missing, second or
 # malformed Blocked by: line; a second or malformed Waits for:, Phase: or Touches: line; a blocker

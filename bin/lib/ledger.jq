@@ -2983,8 +2983,10 @@ def assistant_twin_lines($self):
 # then its park-over, parked or not, since the park is what it names, then the stray sessions (named
 # like a team worker whose task is closed or not in the ledger, never the load check's T0, whose
 # session the coordinator waits on for up to 30 minutes), in task number order; records is the
-# retro-due and architecture-due findings. Each open task is folded here once, and a finding is
-# asked for only where that state allows it; each finding's def holds its own conditions.
+# retro-due and architecture-due findings. Each open task's fold here says whether to ask for its
+# stowing, merge-due, trial-failed, trial-rules, ci-due and park-over findings, and a queued event
+# of its own whether to ask for queue-wait and trial-unmarked; each finding's def holds its own
+# conditions.
 def sweep_read($sessions; $activity; $own; $landing; $queued; $architecture):
   . as $events
   | by_task as $tasks
@@ -3440,7 +3442,7 @@ def digest_waiting($unblocks):
     else [] end;
 
 # inbox_items' answer with $tickets' ready count for each item's task ({"T<n>": n}, 0 when it has
-# none) as the unblocks of each item that holds its task, as inbox_items($own; $tickets) gives them.
+# none) as the unblocks' tickets of each item that holds its task.
 def with_tickets($tickets):
   .items |= map(if .unblocks.tasks > 0 then .unblocks.tickets = ($tickets[.task] // 0) else . end);
 

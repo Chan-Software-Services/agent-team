@@ -628,7 +628,7 @@ enum ConversationCommand {
 enum OweCommand {
     #[command(
         about = "List the open owes",
-        after_long_help = "Reads teamd's owe_list answer and prints each open owe's inbox line, \"-# Owed you: ...\", one per line, or nothing when there is none, both lists' unless --list names one; --json prints the answer as one JSON object, owes, each {task, line, item, by, review, listed} as team inbox --json's.\nteamd closes done each owe whose condition holds first (a PR's waits for its heartbeat runs), on the lease alone, and runs no rules for it, so it answers while the inbox is being derived."
+        after_long_help = "Reads teamd's owe_list answer and prints each open owe's inbox line, \"-# Owed you: ...\", one per line, or nothing when there is none, both lists' unless --list names one; --json prints the answer as one JSON object, owes, each {task, line, item, by, review, listed} as team inbox --json's, review only on an owe that ends on a review date.\nteamd closes done each owe whose condition holds first (a PR's waits for its heartbeat runs), on the lease alone, and runs no rules for it, so it answers while the inbox is being derived."
     )]
     List {
         #[arg(long, help = "Print one JSON object")]

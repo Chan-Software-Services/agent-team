@@ -221,7 +221,8 @@ b" --where tasks/queued/node-pin.md
   assert_equal "$(cat "$current")" "$before"
   run_bin -2 team-current "done" abc
   run_bin -2 team-current "done" 12345g
-  # An id no line holds is looked for among the owes, whose read writes nothing.
+  # An id no line holds is looked for among the owes, whose read writes nothing while no owe's
+  # condition holds.
   assert_equal "$(git -C "${TEAM_HOME:?}" status --porcelain)" ""
 }
 
