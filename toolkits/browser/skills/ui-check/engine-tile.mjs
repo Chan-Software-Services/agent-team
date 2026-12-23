@@ -27,7 +27,8 @@
 // steps when the state needs it, closed before the command ends: on success, failure, the limit
 // and SIGINT or SIGTERM (a second signal ends it at once, the browser killed by the exit); but a
 // SIGINT while the browser is starting may end by Playwright's own exit code 130, with no line,
-// the browser closed.
+// the browser closed. What the browser and Playwright write under TMPDIR goes in a directory of the
+// call's own there, removed as the command ends.
 // Once the usage checks pass, a file already at --out is removed, so a failed rerun leaves no tile
 // of an earlier call. After the last step it waits for document.fonts.ready (10 s) and writes the
 // viewport (never the full page), animations off and the caret hidden.
@@ -56,8 +57,9 @@
 // (toolkits/frontend/proto), imported from the checkout that holds this file, and this command
 // never calls its team-session gate: it drives no host, socket or window of Daniel's. Run
 // servers/install in that checkout first.
-import { readFileSync, rmSync, statSync, writeFileSync, writeSync } from "node:fs";
-import { dirname, resolve } from "node:path";
+import { mkdtempSync, readFileSync, rmSync, statSync, writeFileSync, writeSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { firstLine } from "../../../frontend/proto/first-line.mjs";
 import { checkLocalUrl, isLocalUrl } from "../../../frontend/proto/guards.mjs";
@@ -242,17 +244,27 @@ async function main() {
   let finishing = false;
   let written = false;
   let timer;
+  // Playwright removes the browser's profile and its artifacts asynchronously once the browser has
+  // exited, which an exit cuts short, so they go under a TMPDIR of the call's own, removed by end.
+  let scratch = null;
   const blocked = [];
   // The one write of the call's line, then the exit, whoever gets there first: finish, once the
   // browser is closed, or a second signal that will not wait for it. process.exit runs Playwright's
-  // exit handler, which kills the browser's process group and removes its profile, so an exit is
-  // all a hurried end needs.
+  // exit handler, which kills the process group of a browser still there, and then the one added
+  // here, last, which removes the scratch directory, so an exit is all a hurried end needs.
   const end = (code, text) => {
     if (written) return;
     written = true;
     try {
       writeSync(code === 0 ? 1 : 2, `${text}\n`);
     } finally {
+      process.once("exit", () => {
+        try {
+          if (scratch) rmSync(scratch, { recursive: true, force: true, maxRetries: 5 });
+        } catch {
+          // The line is written and the code set: a directory that will not go stays in TMPDIR.
+        }
+      });
       process.exit(code);
     }
   };
@@ -294,6 +306,8 @@ async function main() {
     }
     if (!state.available) return await finish(1, lineFor(`unavailable: ${firstLine(state.reason)}`));
     try {
+      scratch = mkdtempSync(join(tmpdir(), "engine-tile-"));
+      process.env.TMPDIR = scratch;
       launching = driver.launch({ headless: true });
       browser = await launching;
     } catch (error) {
