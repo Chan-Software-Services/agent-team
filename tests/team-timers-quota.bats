@@ -7,8 +7,9 @@
 # the service managers are fakes, and the alerts teamd posts go through the test's door to the stub
 # Discord. Then the step logs the week's stop, a paused of cause limit on each open task with
 # unfinished work while the week's usage is out, and its end. A reading is this machine's quota
-# state file, as team-quota line writes it; its resets are in 2036, so it never rots, and a reset
-# window is one whose resets_at has passed. Before the status, the step runs team-quota usage
+# state file, as team-quota line writes it, or, from usage_week, the usage attempt record; its
+# resets are in 2036 unless a test sets the week's from now (week_ending), so it never rots, and a
+# reset window is one whose resets_at has passed. Before the status, the step runs team-quota usage
 # --if-due, which every test but those of a fake team-quota finds not due:
 # setup writes a usage attempt record of just now (usage_read_now), so no test starts the
 # sandbox's stub claude as a headless Claude Code.

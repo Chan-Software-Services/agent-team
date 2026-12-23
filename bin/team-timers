@@ -612,16 +612,17 @@ RETRY_SECONDS=60
 # (FINISHED_CALL_TIMEOUT) and sweep 60 (COORDINATOR_SWEEP_TIMEOUT), the quota step 220 (its usage
 # read 60, QUOTA_USAGE_TIMEOUT, its status 60, QUOTA_TIMEOUT, and the appends of the week's stop or
 # its end 100: none started 60 s into them, WEEK_STOP_TIMEOUT, and one last append's 40), the github
-# step 20 (GITHUB_TIMEOUT), the tmp step 120 (TMP_TIMEOUT), the disk step 180 (DISK_TIMEOUT), the
-# threads step 120 (THREADS_TIMEOUT), the digest step 120 (DIGEST_TIMEOUT), the finished step 120
-# (its session list and each stop 30 s, FINISHED_CALL_TIMEOUT, and no stop started once
+# step 40 (each login's read 20, GITHUB_TIMEOUT: the owner's, and the worker login's when
+# bin/lib/worker-login names one), the tmp step 120 (TMP_TIMEOUT), the disk step 180 (DISK_TIMEOUT),
+# the threads step 120 (THREADS_TIMEOUT), the digest step 120 (DIGEST_TIMEOUT), the finished step
+# 120 (its session list and each stop 30 s, FINISHED_CALL_TIMEOUT, and no stop started once
 # FINISHED_TIMEOUT has passed, so at most 90 s and one last stop's 30), the capacity step's sample
 # and place 60 each, the level step 300, the sweep 300, the pack 300, the janitor 1200 and, on macOS
-# only, the suite step 120 (SUITE_TIMEOUT). That is 3810 s in all, 4010 s with the kills (10 s each
-# for the other steps' nineteen commands and the finished step's last stop), about 67 minutes; on
+# only, the suite step 120 (SUITE_TIMEOUT). That is 3830 s in all, 4040 s with the kills (10 s each
+# for the other steps' twenty commands and the finished step's last stop), about 67 minutes; on
 # Linux, 120 s and one kill less. A headless host's coordinator step, on Linux only, may add 180 s
-# and six kills to clear a dead coordinator and assistant (two more session lists, and a claude
-# stop and a claude rm for each, each FINISHED_CALL_TIMEOUT), so 4120 s there, about 69 minutes.
+# and six kills to clear a dead coordinator and assistant (two more session lists, and a claude stop
+# and a claude rm for each, each FINISHED_CALL_TIMEOUT), so 4150 s there, about 69 minutes.
 # The lease step leaves a lease unrenewed only under 14 minutes old, so a run that hits every limit
 # ends with it about 81 minutes old (83 on a headless host), past the lease's hour (team-model's
 # TTL_MINUTES), and the next run starts at the next mark, up to INTERVAL minutes and SLACK_SECONDS
@@ -1508,7 +1509,8 @@ quota_usage_read() {
 
 # Bring the ledger in line with the week of the quota status just read (QUOTA_STATUS), with no
 # state of its own (week_stop_events, bin/lib/ledger.jq), and log what it appended. The first
-# append that fails ends it, its reason in WEEK_STOP_ERROR, empty when none failed.
+# append that fails ends it; WEEK_STOP_ERROR holds why that append, or the read of the ledger before
+# it, failed, and is empty when neither did.
 week_stop() {
   local ledger=$TEAM_HOME/ledger.jsonl week lines kind event start logged=0 appended='' tasks done_line
   WEEK_STOP_ERROR=''
