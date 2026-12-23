@@ -97,7 +97,8 @@ logged_after() {
 
 # The ruling that the coordinator's plan approval needs first, each worded alone: plan_ruling <task>
 plan_ruling() {
-  run_bin -0 team-log "$1" ruling on=plan level=minor "what=Approve the plan ($RANDOM)" 'why=It is small' 'cost=A fix round'
+  PLAN_RULINGS=$((${PLAN_RULINGS:-0} + 1))
+  run_bin -0 team-log "$1" ruling on=plan level=minor "what=Approve the plan ($PLAN_RULINGS)" 'why=It is small' 'cost=A fix round'
 }
 
 # Logs the event and checks the events it added, one compact JSON object per line without ts:
@@ -948,13 +949,13 @@ ruling_text_is() {
   opened T165 agent-team
   a_question T165 q-1
   run_bin -1 team-log T165 ruling on=plan ref=q-1 level=minor what=a why=b cost=c
-  assert_contains "$output" "ref"
+  assert_contains "$output" "a ruling's ref is only for on question or past-ask, not \"plan\""
   run_bin -1 team-log T165 ruling on=other ref=q-1 level=minor what=a why=b cost=c
-  assert_contains "$output" "ref"
+  assert_contains "$output" "a ruling's ref is only for on question or past-ask, not \"other\""
   run_bin -1 team-log T165 ruling on=plan level=huge what=a why=b cost=c
-  assert_contains "$output" "level"
+  assert_contains "$output" "level must be one of trivial, minor, major"
   run_bin -1 team-log T165 ruling on=guess level=minor what=a why=b cost=c
-  assert_contains "$output" "on"
+  assert_contains "$output" "on must be one of question, plan, past-ask, other"
   run_bin -1 team-log T165 ruling on=plan level=minor what=a why=b
   assert_contains "$output" "ruling needs cost"
   assert_equal "$(grep -c '"ruling"' "$TEAM_HOME/ledger.jsonl")" 0
@@ -1425,6 +1426,12 @@ sha() {
   run_bin -0 team-log T14 plan-approved by=coordinator
   assert_equal "$(tail -n 1 "$TEAM_HOME/ledger.jsonl" | jq -c 'del(.ts, .v, .prev)')" \
     "{\"task\":\"T14\",\"event\":\"plan-approved\",\"by\":\"coordinator\",\"plan\":{\"tasks/T14/plan.md\":\"$(sha "$TEAM_HOME/tasks/T14/plan.md")\"}}"
+  # A rerun of the standing approval asks for no other ruling: it is refused as approved already.
+  before=$(cat "$TEAM_HOME/ledger.jsonl")
+  run_bin -1 team-log T14 plan-approved by=coordinator
+  assert_contains "$output" "T14's plan is approved already by coordinator, at "
+  assert_contains "$output" ", with the same files and caps, so a second approval means nothing"
+  assert_equal "$(cat "$TEAM_HOME/ledger.jsonl")" "$before"
   # The next approval needs a new ruling, though the plan changes.
   echo "# the spec" >"$BATS_TEST_TMPDIR/wt/.scratch/task/spec.md"
   run_bin -1 team-log T14 plan-approved by=coordinator

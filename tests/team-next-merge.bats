@@ -665,6 +665,16 @@ ask_ready() {
   [[ $(tail -n 1 <<<"$output") != *"w before"* ]]
 }
 
+@test "a launch past an ask that a ruling answered before the task's latest merged is not named as unruled" {
+  ask_ready
+  ruled past-ask minor one ask-1
+  event merged '{project: "other"}'
+  event launch '{role: "builder", session: "b0000009", worktree: "/x", project: "proj", past_ask: ["ask-1"]}'
+  passed --report "$id"
+  assert_equal "$(tail -n 1 <<<"$output")" \
+    "merge ask: $url at $sha, agent-review success, checks green; the review found guarded areas: ci, so the default word does not hold"
+}
+
 @test "the default word's merge line carries the rulings, ending with the post's relay wording, never say so in the ask" {
   reviewing "$sha"
   pr_on_github "$sha"
@@ -702,11 +712,19 @@ ask_ready() {
   event question '{role: "builder", text: "Which way, Daniel?"}'
   event asked '{id: "q1", message: "1563000000000000050", channel: "1563000000000000012"}'
   event answered '{id: "q1", by: "Daniel"}'
+  # A question line with no report_id and no asked at its time is no pair.
   event question '{role: "builder", text: "which file?", report_id: "20261101T100001Z-bbbbbb"}'
-  event question '{role: "reviewer", text: "no pair"}'
+  event question '{ts: "2026-11-01T10:05:00Z", role: "builder", text: "no asked with it"}'
+  # One pair after two questions of a role is the second's: the next question report bounds the
+  # first.
+  event question '{role: "builder", text: "which store?", report_id: "20261101T100002Z-cccccc"}'
+  event question '{role: "builder", text: "which key?", report_id: "20261101T100003Z-dddddd"}'
+  event question '{role: "builder", text: "Which key, Daniel?"}'
+  event asked '{id: "q2", message: "1563000000000000051", channel: "1563000000000000012"}'
+  event answered '{id: "q2", by: "Daniel"}'
   passed --report "$id"
-  assert_contains "$(tail -n 1 <<<"$output")" "; with no ruling: questions 20261101T100001Z-bbbbbb (name any that was not put to Daniel); say so in the ask"
-  [[ $(tail -n 1 <<<"$output") != *"aaaaaa"* ]]
+  assert_contains "$(tail -n 1 <<<"$output")" "; with no ruling: questions 20261101T100001Z-bbbbbb, 20261101T100002Z-cccccc (name any that was not put to Daniel); say so in the ask"
+  [[ $(tail -n 1 <<<"$output") != *"aaaaaa"* && $(tail -n 1 <<<"$output") != *"dddddd"* ]]
 }
 
 @test "the flag stands on the default word's line with no ruling, ending with the post's relay wording" {

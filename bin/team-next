@@ -443,26 +443,24 @@
 # worker question (a question line with a report_id) with no on=question ruling of that ref, one
 # that team ask --from put to Daniel (its own question line of that role beside an asked, before the
 # role's next question report) left out, and each id of a launch's past_ask with no on=past-ask
-# ruling of that ref, each part only when it has an item; last, once, where the coordinator passes
-# both on: on the merge ask "; say so in the ask", on the default or a carried word's line, which
-# has no ask, "; tell Daniel of them when you tell them of the merge, in your post to the task's
-# thread with team post T<n> --file <text>"; a worker's QUESTION has no hand-off line but "no
-# hand-off for QUESTION: answer it from the plan and spec and log your answer with team-log T<n>
-# ruling on=question ref=<its report id> level=... what=... why=... cost=..., or ask Daniel with
-# team ask T<n> <id> --file <question> --from <role>"; for a PR behind its base, "merge base: ..."
-# instead, read with base_merge in the project's primary checkout once the PR's branch and the base
-# are fetched there: "run team-catch-up T<n>, which needs no rereview" when the reviewed head merges
-# the base cleanly, then "then, once the checks pass on its merge: " and the merge line above for
-# the reviewed head with no checks (its guarded areas, risky reviews and queued notes as they are),
-# or, on a base with a merge queue (the pr part's queue), which needs no catch-up, the merge line
-# above alone, as for a PR up to date; else the builder-merge-base brief for the holder under the
-# mark, else a fresh builder, after the holder's STOW when it is live, with "conflicts on <files>"
-# after the behind count for a conflict, or "(whether the merge is clean is not known: <why>)" when
-# the fetch or git fails. A PR the merge queue dropped for a failure of its own on the trial merge,
-# with no job not completed beside it unless a rules failure stands too (runner_backlog), that no pr
-# event of its URL and no review of the task followed (queue_state's round_due in bin/lib/ledger.jq)
-# gets that brief's step too, whatever its base: "merge base: <url> failed <checks> on the merge
-# queue's trial merge, which dropped it at <ts>, so the builder fixes it on the branch (step 6):
+# ruling of that ref, a ruling of the task logged at any time counting, each part only when it has
+# an item; last, once, where the coordinator passes both on: on the merge ask "; say so in the ask",
+# on the default or a carried word's line, which has no ask, "; tell Daniel of them when you tell
+# them of the merge, in your post to the task's thread with team post T<n> --file <text>"; for a PR
+# behind its base, "merge base: ..." instead, read with base_merge in the project's primary checkout
+# once the PR's branch and the base are fetched there: "run team-catch-up T<n>, which needs no
+# rereview" when the reviewed head merges the base cleanly, then "then, once the checks pass on its
+# merge: " and the merge line above for the reviewed head with no checks (its guarded areas, risky
+# reviews and queued notes as they are), or, on a base with a merge queue (the pr part's queue),
+# which needs no catch-up, the merge line above alone, as for a PR up to date; else the
+# builder-merge-base brief for the holder under the mark, else a fresh builder, after the holder's
+# STOW when it is live, with "conflicts on <files>" after the behind count for a conflict, or
+# "(whether the merge is clean is not known: <why>)" when the fetch or git fails. A PR the merge
+# queue dropped for a failure of its own on the trial merge, with no job not completed beside it
+# unless a rules failure stands too (runner_backlog), that no pr event of its URL and no review of
+# the task followed (queue_state's round_due in bin/lib/ledger.jq) gets that brief's step too,
+# whatever its base: "merge base: <url> failed <checks> on the merge queue's trial merge, which
+# dropped it at <ts>, so the builder fixes it on the branch (step 6):
 # ...", never the merge line, which would enqueue the same failing head again, even beside a rules
 # failure. A PR the merge queue dropped for a check the base's rules require that no run made on the
 # trial commit, with no failure of its own, no pr event of its URL and no review of the task since
@@ -485,6 +483,10 @@
 # runners step, "team-merge T<n>" is "team-merge T<n> --pr <url>" in a task with more than one PR,
 # or when the task's latest pr event is another URL's, which team-merge T<n> alone would take
 # (merge_args in bin/lib/ledger.jq).
+# A worker's QUESTION takes no hand-off: its last line is "no hand-off for QUESTION: answer it from
+# the plan and spec and log your answer with team-log T<n> ruling on=question ref=<its report id>
+# level=... what=... why=... cost=..., or ask Daniel with team ask T<n> <id> --file <question>
+# --from <role>".
 # The design pause: in a project whose design_watch is true (team project; the verdict's project,
 # else the task's opened one), a findings round's hand-off asks Daniel instead of sending the round
 # when the PR's reviews with findings come to 3, 6, 9 or a higher multiple of 3, or the churn rule
@@ -783,21 +785,21 @@ notes_clause() {
 MERGE_RULINGS_CAP=10
 
 # rulings_clause: the merge line's clause on the task's rulings and the decisions of its own that no
-# ruling answers (see the header), both from the task's events since its latest merged (of any
-# project), or since it opened when it has none: "; rulings: <the listed rulings>" when it logged
-# one, then "; with no ruling: questions <report id>, ...; launches past asks <ask id>, ..." for
-# each worker question (a report) and each launch past an ask that no ruling answers, a question put
-# to Daniel with team ask --from (its own question line of that role with no report_id, beside an
-# asked at the same time, before the role's next question report) left out; nothing without any of
-# them.
+# ruling answers (see the header), from the task's events since its latest merged (of any project),
+# or since it opened when it has none: "; rulings: <the listed rulings>" when it logged one, then
+# "; with no ruling: questions <report id>, ...; launches past asks <ask id>, ..." for each worker
+# question (a report) and each launch past an ask that no ruling of the task, logged at any time,
+# answers, a question put to Daniel with team ask --from (its own question line of that role with no
+# report_id, beside an asked at the same time, before the role's next question report) left out;
+# nothing without any of them.
 # The relay wording is the merge line's.
 rulings_clause() {
-  task_event_array "$task" | ledger_jq '
-    (to_entries | map(select(.value.event == "merged") | .key + 1) | last // 0) as $from
+  ledger_jq '
+    [.[] | select(.event == "ruling")] as $rulings
+    | (to_entries | map(select(.value.event == "merged") | .key + 1) | last // 0) as $from
     | .[$from:] as $w
     | def listing: reduce .[] as $x ([]; if index($x) then . else . + [$x] end);
-      [$w[] | select(.event == "ruling")] as $rulings
-    | [$w | to_entries[] | select(.value.event == "question" and (.value.report_id | type) == "string")
+      [$w | to_entries[] | select(.value.event == "question" and (.value.report_id | type) == "string")
         | .key as $i | .value as $q
         | select([$rulings[] | select(.on == "question" and .ref == $q.report_id)] == [])
         | ([$w | to_entries[] | select(.key > $i and .value.event == "question" and .value.role == $q.role
@@ -811,7 +813,7 @@ rulings_clause() {
     | (if $clause == "" then "" else "; rulings: \($clause)" end)
     + ([(if $questions == [] then empty else "questions \($questions | join(", ")) (name any that was not put to Daniel)" end),
         (if $launches == [] then empty else "launches past asks \($launches | join(", "))" end)]
-       | if . == [] then "" else "; with no ruling: \(join("; "))" end)' -r --argjson cap "$MERGE_RULINGS_CAP"
+       | if . == [] then "" else "; with no ruling: \(join("; "))" end)' -r --argjson cap "$MERGE_RULINGS_CAP" <<<"$events"
 }
 
 # merge_line: what is left once the checks of the reviewed head ($reviewed, in full) passed, from

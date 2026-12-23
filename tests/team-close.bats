@@ -206,11 +206,12 @@ rm 4f2a9c1e archive:2 worktrees:2"
   run_bin -0 team-open home feature feat work "Do the work"
   local slot=${home_slots[0]} i
   work_and_push "$slot" feature.txt
-  for i in 1 2 3 4 5 6 7 8; do ruling T1 minor "decision $i"; done
+  # One more than the merge line's and the digest's cap of 10.
+  for i in 1 2 3 4 5 6 7 8 9 10 11; do ruling T1 minor "decision $i"; done
 
   run_bin -0 --separate-stderr team-close T1
-  assert_equal "$(jq '.rulings.listed | length' <<<"$output")" 8
-  assert_contains "$stderr" "(8) minor: decision 8; why: the plan says so; if wrong: a day"
+  assert_equal "$(jq '.rulings.listed | length' <<<"$output")" 11
+  assert_contains "$stderr" "(11) minor: decision 11; why: the plan says so; if wrong: a day"
   [[ $stderr != *" more"* ]]
 }
 

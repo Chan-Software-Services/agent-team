@@ -74,12 +74,13 @@
 # of that id; the coordinator's with either, or while the approval standing is withdrawn, which only
 # Daniel's approval ends, or with no ruling of on=plan logged since the task's latest plan-approved
 # or plan-approval-withdrawn (any time when it has neither; the refusal prints the team-log ruling
-# command, since the coordinator's approval is a ruling); a plan or scope given, which team-log
-# records itself; a closed task; no tasks/T<n>/plan.md; a task whose opened project has no open
-# worktree that is a directory on this machine, since its spec.md and scope.txt could not be hashed;
-# a scope.txt that lists no path or holds a line that is no clean repository path (a string with no
-# leading /, no .
-# or .. segment, no empty segment, no glob character *?[ and no whitespace; a directory ends in /);
+# command, since the coordinator's approval is a ruling; a rerun of its own standing approval, the
+# same files and caps, is refused as approved already and asks for no ruling); a plan or scope
+# given, which team-log records itself; a closed task; no tasks/T<n>/plan.md; a task whose opened
+# project has no open worktree that is a directory on this machine, since its spec.md and scope.txt
+# could not be hashed; a scope.txt that lists no path or holds a line that is no clean repository
+# path (a string with no leading /, no . or .. segment, no empty segment, no glob character *?[ and
+# no whitespace; a directory ends in /);
 # and a second approval whose by, plan and parallel equal the one standing (plan_approval in
 # bin/lib/ledger.jq). A plan-approval-withdrawn (message=<id>, Daniel's message, which
 # team-log takes as named, since a withdrawal only stops work) is refused for a closed task, a
@@ -526,6 +527,13 @@ if [[ $event == plan-approval-withdrawn ]]; then
   ledger_jq 'plan_approval | . != null and .state == "approved"' -e <<<"$TASK_EVENTS" >/dev/null ||
     die "$task has no plan approval standing, so plan-approval-withdrawn withdraws nothing"
 fi
+# Refuses the coordinator's plan approval with no on=plan ruling of the task since its latest
+# approval or withdrawal.
+need_plan_ruling() {
+  ledger_jq '([to_entries[] | select(.value.event == "plan-approved" or .value.event == "plan-approval-withdrawn") | .key] | last // -1) as $since
+    | any(.[$since + 1:][]; .event == "ruling" and .on == "plan")' -e <<<"$TASK_EVENTS" >/dev/null ||
+    die "the coordinator's plan approval is a ruling: log it first, team-log $task ruling on=plan level=<trivial|minor|major> what=<what you approve> why=<why> cost=<what it costs if wrong>"
+}
 if [[ $event == plan-approved ]]; then
   for key in plan scope; do
     [[ -z ${seen[$key]:-} ]] ||
@@ -560,10 +568,12 @@ if [[ $event == plan-approved ]]; then
     [[ -z $withdrawn ]] ||
       die "$task's plan approval was withdrawn at $withdrawn, so only Daniel approves it again: team-log $task plan-approved by=Daniel ask=<id> message=<id>"
     # The coordinator's approval is a ruling: one on=plan logged since the latest approval or
-    # withdrawal.
-    ledger_jq '([to_entries[] | select(.value.event == "plan-approved" or .value.event == "plan-approval-withdrawn") | .key] | last // -1) as $since
-      | any(.[$since + 1:][]; .event == "ruling" and .on == "plan")' -e <<<"$TASK_EVENTS" >/dev/null ||
-      die "the coordinator's plan approval is a ruling: log it first, team-log $task ruling on=plan level=<trivial|minor|major> what=<what you approve> why=<why> cost=<what it costs if wrong>"
+    # withdrawal. While its own approval stands, the call may be a rerun of it, so the ruling is
+    # asked for only once the plan's files and caps are known to differ (below).
+    own_standing=false
+    ledger_jq 'plan_approval | . != null and .state == "approved" and .by == "coordinator"' -e <<<"$TASK_EVENTS" >/dev/null &&
+      own_standing=true
+    [[ $own_standing == true ]] || need_plan_ruling
   fi
   [[ -f $TEAM_HOME/tasks/$task/plan.md ]] || die "$task has no plan at tasks/$task/plan.md, so there is no plan to approve"
   plan=$(plan_files "$task") || die "cannot read $task's plan files"
@@ -590,6 +600,7 @@ if [[ $event == plan-approved ]]; then
   standing=$(ledger_jq 'plan_approval | select(.state == "approved" and (.word // "logged") == "logged" and .by == $by and .plan == $plan and .parallel == $parallel) | .ts' \
     -r --arg by "$by" --argjson plan "$plan" --argjson parallel "$parallel" <<<"$TASK_EVENTS")
   [[ -z $standing ]] || die "$task's plan is approved already by $by, at $standing, with the same files and caps, so a second approval means nothing"
+  [[ $by != coordinator || $own_standing != true ]] || need_plan_ruling
   typed=$(jq -c --argjson plan "$plan" --argjson scope "$scope" '.plan = $plan | if $scope == null then . else .scope = $scope end' <<<"$typed")
 fi
 
