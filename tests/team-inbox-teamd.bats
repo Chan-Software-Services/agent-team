@@ -141,6 +141,61 @@ $EVERY_WITHDRAWAL"
     '["T4","2026-10-01T11:00:00Z",{"tasks":0,"tickets":0,"prs":0}]'
 }
 
+@test "inbox-rules and the team-tickets it runs for seven tasks read the ledger once between them" {
+  every_rule
+  count_ledger_reads
+  run_bin -0 --separate-stderr lib/inbox-rules
+  assert_equal "$stderr" ""
+  assert_equal "$(jq '[.[] | select(.rule != "withdrawal") | .task] | unique | length' <<<"$output")" 7
+  assert_equal "$(ledger_reads inbox-rules team-tickets)" 1
+}
+
+@test "a closed task in the ledger adds no lifecycle fold to inbox-rules" {
+  local before task
+  every_rule
+  count_lifecycle_folds
+  run -0 --separate-stderr "$FOLDS_BIN/lib/inbox-rules"
+  before=$(lifecycle_folds)
+  ((before > 0))
+  for task in T21 T22 T23; do
+    opened "$task" "Closed" >>"$TEAM_HOME/ledger.jsonl"
+    log_events "{\"task\":\"$task\",\"event\":\"closed\",\"archive\":[],\"returned\":[],\"kept\":[]}"
+  done
+  run -0 --separate-stderr "$FOLDS_BIN/lib/inbox-rules"
+  assert_equal "$(lifecycle_folds)" "$before"
+}
+
+@test "a registry inbox-rules cannot read is named when the ledger shows it was needed, and not otherwise" {
+  every_rule
+  rm "$TEAM_HOME/projects.toml"
+  run_bin -0 --separate-stderr lib/inbox-rules
+  assert_equal "$stderr" ""
+  assert_equal "$(jq -r '.[0].key' <<<"$output")" "pr https://github.com/owner/proj/pull/4"
+  log_events '{"task":"T4","event":"plan-approved","by":"coordinator","plan":{}}'
+  run_bin -0 --separate-stderr lib/inbox-rules
+  assert_equal "$stderr" "inbox-rules: lists every PR ready to merge, the default word aside, since the registry cannot be read: team project: no registry at $TEAM_HOME/projects.toml"
+  assert_equal "$(jq -r '.[0].key' <<<"$output")" "pr https://github.com/owner/proj/pull/4"
+}
+
+@test "a ledger whose last line is cut gives the candidates of the lines before it" {
+  every_rule
+  run_bin -0 --separate-stderr lib/inbox-rules
+  local before=$output
+  # An answer to T5's ask, cut before its closing brace, as an append under way leaves it.
+  printf '%s' '{"ts":"2026-10-01T12:00:00Z","task":"T5","event":"answered","id":"keep","answer":"Yes"' \
+    >>"$TEAM_HOME/ledger.jsonl"
+  run_bin -0 --separate-stderr lib/inbox-rules
+  assert_equal "$output" "$before"
+  assert_equal "$stderr" ""
+}
+
+@test "a ledger that cannot be read ends inbox-rules with exit 1 and nothing on stdout" {
+  rm -f "$TEAM_HOME/ledger.jsonl"
+  mkdir "$TEAM_HOME/ledger.jsonl"
+  run_bin -1 --separate-stderr lib/inbox-rules
+  assert_equal "$output" ""
+}
+
 @test "with no guild kept inbox-rules links each ask to its thread and names a withdrawal's message and channel, calling Discord for nothing" {
   every_rule
   run_bin -0 --separate-stderr lib/inbox-rules

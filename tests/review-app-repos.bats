@@ -182,6 +182,34 @@ repo_is() {
   assert_equal "$output" '{"projects":["agent-team"],"listed":[],"app":null}'
 }
 
+@test "projects sharing the code checkout's repository are the team's own too, its owner moved in either place" {
+  review_app_on
+  git -C "${CODE_CHECKOUT:?}" init -q
+  git -C "${CODE_CHECKOUT:?}" remote add origin git@github.com:chanjdaniel/agent-team.git
+  repo_is proj Chan-Software-Services/Agent-Team
+  repo_is other chanjdaniel/AGENT-TEAM
+  library 'own_projects; own_project proj && own_project other && echo both'
+  assert_equal "$status" 0
+  assert_equal "$output" "$(printf '%s\n' '{"projects":["agent-team","proj","other"],"listed":[],"app":123456}' both)"
+  assert_equal "$stderr" ""
+}
+
+@test "own_projects compiles the ledger's definitions once, however many projects are not the team's by name or path" {
+  review_app_on
+  review_app_lists owner/proj
+  command -v jq >"$STUB_FIXTURES/jq.real"
+  export TEAM_PATH_FIRST=$BATS_TEST_TMPDIR/stubs
+  stub_command jq
+  stub_script jq <<'STUB'
+IFS= read -r real <"$STUB_FIXTURES/jq.real"
+exec "$real" "$@"
+STUB
+  library own_projects
+  assert_equal "$status" 0
+  assert_equal "$output" '{"projects":["agent-team"],"listed":["proj"],"app":123456}'
+  assert_equal "$(grep -cF 'include \"ledger\"' "$STUB_CALLS/jq.log")" 1
+}
+
 @test "own_in over own_projects gives own_bar's bar for the team's own, a listed, an unlisted and an App-off project" {
   local project
   for app in on off; do
