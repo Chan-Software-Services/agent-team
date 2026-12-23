@@ -1053,7 +1053,7 @@ retired_words='merge_with_plan|merge-preapprov|merge-standing|plan-time|pre-appr
   grep -qF 'After a usage limit'"'"'s reset, look before you relaunch: a session may have waited the limit out itself' "$skill"
   grep -qF 'log `team-log T<n> paused cause=limit reason="usage limit: <which limit, and when it resets>"`' "$skill"
   grep -qF 'or `team-quota status` shows the week, the 5-hour window or its model'"'"'s own week at 100% with the reset ahead' "$skill"
-  grep -qF '`team-current add watch - "end the usage limit parks, then see that their workers write" --where "<the park ids>, reset <time>" --review-by <the reset'"'"'s date, UTC>`' "$skill"
+  grep -qF '`team-current add watch - "end the usage limit parks <the park ids> at <the reset>, then see that their workers write" --where "ledger <a park'"'"'s UTC time>" --review-by <the reset'"'"'s date, UTC>`' "$skill"
 }
 
 @test "the level skill holds Daniel's words, the stows and the relaunches, and the manual points at it" {

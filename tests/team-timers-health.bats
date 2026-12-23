@@ -1913,7 +1913,7 @@ resets() {
 
 @test "99%, a window whose reset has passed, a reading over 180 minutes old and a quota that fails or hangs leave a finding to age and the alert as it was" {
   left_for_an_hour
-  # aged <what>: a run over the reading as it stands finds the finding, first seen 61 minutes ago,
+  # aged: a run over the reading as it stands finds the finding, first seen 61 minutes ago,
   # left unattended, no model out.
   aged() {
     date_record '.findings[].since = ago(61)'
