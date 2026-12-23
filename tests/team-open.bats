@@ -787,16 +787,15 @@ EOF
 
 @test "--help says a git pool makes its worktrees on demand, that the level bounds new tasks, and what each exit 75 means" {
   run_bin -0 team-open --help
-  assert_contains "$output" "made on demand"
-  assert_contains "$output" "a git pool's only
-exit 75 is its lock"
-  assert_contains "$output" "team-capacity admit --kind session:builder --dry-run"
-  assert_contains "$output" "no room to
-open a task"
-  assert_contains "$output" "cannot tell yet whether
-a task fits"
-  [[ $output != *"never refuses an open"* ]]
-  [[ $output != *"every slot is taken"* && $output != *"slot lock"* && $output != *"machine's cap"* ]]
+  # Read as one line, so a rewrap of the header never decides this case.
+  local help=${output//$'\n'/ }
+  assert_contains "$help" "made on demand"
+  assert_contains "$help" "a git pool's only exit 75 is its lock"
+  assert_contains "$help" "team-capacity admit --kind session:builder --dry-run"
+  assert_contains "$help" "no room to open a task"
+  assert_contains "$help" "cannot tell yet whether a task fits"
+  [[ $help != *"never refuses an open"* ]]
+  [[ $help != *"every slot is taken"* && $help != *"slot lock"* && $help != *"machine's cap"* ]]
 }
 
 @test "refused in a worker session, whatever its role and form, before any read; --help and the coordinator are not" {
