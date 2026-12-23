@@ -194,14 +194,7 @@ fn reading<T: DeserializeOwned>(platform: &dyn Platform, path: &Path) -> Reading
 }
 
 fn homeless(platform: &dyn Platform) -> Option<String> {
-    match platform.team_home() {
-        Err(error) => Some(error.to_string()),
-        Ok(home) if !home.is_dir() => Some(format!(
-            "the team home {} is not a directory",
-            home.display()
-        )),
-        Ok(_) => None,
-    }
+    platform.team_home().err().map(|error| error.to_string())
 }
 
 fn last_line(text: &str) -> Option<&str> {
