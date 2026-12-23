@@ -6,6 +6,7 @@ use std::path::Path;
 use std::sync::Arc;
 use std::time::SystemTime;
 
+use jiff::civil::Date;
 use serde_json::{Map, Value, json};
 use team_api::staging::{Unread, read_once};
 use team_api::wire::{
@@ -17,7 +18,8 @@ use team_api::wire::{
 use team_clock::{Clock, SystemClock};
 use team_core::bodies;
 use team_core::fence::{self, Holds};
-use team_core::memory::{self, Filing, Memory};
+use team_core::memory::gather::day_of;
+use team_core::memory::{self, Checker, Filing, Memory};
 use team_core::proposing;
 use team_core::queue::filed;
 use team_core::replay::Replay;
@@ -338,7 +340,13 @@ pub fn changed(
                     "{id}'s body changed while it was scanned: approve it again"
                 )));
             }
-            approved(platform, writer, &found, rule, &at)
+            let approval = Approval {
+                by: Checker::Approve,
+                note: rule.then_some(REVIEW),
+                day: day_of(SystemClock.now()),
+                at: &at,
+            };
+            approved(platform, writer, &found, &approval).map(Changed::Approved)
         }
         Change::Drop { id, reason } => dropped(platform, writer, &id, &reason, &at),
         Change::Regroup {
@@ -524,6 +532,13 @@ struct Approvable {
     task: Option<TaskId>,
 }
 
+struct Approval<'a> {
+    by: Checker,
+    note: Option<&'a str>,
+    day: Date,
+    at: &'a Ts,
+}
+
 fn joined(names: &[String]) -> String {
     names.join(", ")
 }
@@ -625,24 +640,28 @@ fn approved(
     platform: &dyn Platform,
     writer: &mut Writer,
     found: &Approvable,
-    rule: bool,
-    at: &Ts,
-) -> Result<Changed, Error> {
+    approval: &Approval<'_>,
+) -> Result<MemoryApproveAnswer, Error> {
     let home = writer.home().to_path_buf();
     let filing = Filing {
         platform,
         home: &home,
     };
     let id = found.id.clone();
-    filing.stage(&id, &found.memory, found.topic.as_deref())?;
+    let bare = memory::without_own_lines(&found.memory.text);
+    let stamped = Memory {
+        text: memory::stamp(&bare, approval.day, &approval.by)?,
+        ..found.memory.clone()
+    };
+    filing.stage(&id, &stamped, found.topic.as_deref())?;
     let mut event = Map::new();
-    event.insert("ts".to_owned(), json!(at.as_str()));
+    event.insert("ts".to_owned(), json!(approval.at.as_str()));
     event.insert("task".to_owned(), json!(TEAM_TASK));
     event.insert("event".to_owned(), json!(ProposalApproved::KIND));
     event.insert("proposal".to_owned(), json!(id.as_str()));
     event.insert("by".to_owned(), json!("coordinator"));
-    if rule {
-        event.insert("note".to_owned(), json!(REVIEW));
+    if let Some(note) = approval.note {
+        event.insert("note".to_owned(), json!(note));
     }
     if let Err(error) = append(platform, writer, &[Value::Object(event)]) {
         filing.unstage(&id)?;
@@ -679,12 +698,12 @@ fn approved(
         Some(_) => memory::topic_line(&found.memory),
         None => memory::index_line(&found.memory),
     };
-    Ok(Changed::Approved(MemoryApproveAnswer {
+    Ok(MemoryApproveAnswer {
         proposal: id.to_string(),
         file: file.display().to_string(),
         line,
         warnings,
-    }))
+    })
 }
 
 fn dropped(

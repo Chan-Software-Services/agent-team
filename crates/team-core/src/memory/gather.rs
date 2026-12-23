@@ -32,10 +32,15 @@ pub struct Gathered {
     pub directories: Vec<String>,
 }
 
+#[must_use]
+pub fn day_of(now: Timestamp) -> Date {
+    TimeZone::UTC.to_datetime(now).date()
+}
+
 impl Facts<'_> {
     #[must_use]
     pub fn today(&self) -> Date {
-        TimeZone::UTC.to_datetime(self.now).date()
+        day_of(self.now)
     }
 
     pub fn gather(&self, project: &str) -> Result<Gathered, Error> {

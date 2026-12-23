@@ -279,6 +279,20 @@ impl Served {
     }
 }
 
+fn checked_by(text: &str, by: &str) -> String {
+    let today = day(jiff::Timestamp::now());
+    let checked = format!("metadata:\n  checked: {today} {} {by}\n", mark(Some(text)));
+    text.replacen("metadata:\n", &checked, 1)
+}
+
+fn by_approve(text: &str) -> String {
+    checked_by(text, "approve")
+}
+
+fn by_t7(text: &str) -> String {
+    checked_by(text, "T7")
+}
+
 const FACT_ID: &str = "proj-t7-memory-drain-at-the-claim";
 const RULE_ID: &str = "proj-t7-memory-schema-binds";
 const TICKET_ID: &str = "proj-t7-memory-ticket-scratch";
@@ -498,10 +512,14 @@ fn approve_scans_and_files_a_fact_and_a_rule_only_with_rule_and_refuses_a_name_f
         home.scanned()
     );
     assert_eq!(
-        home.text("memory/proj/drain-at-the-claim.md").as_deref(),
-        Some(FACT)
+        home.text("memory/proj/drain-at-the-claim.md"),
+        Some(by_approve(FACT))
     );
     served.approve(RULE_ID, true).expect("the rule is filed");
+    assert_eq!(
+        home.text("memory/proj/schema-binds.md"),
+        Some(by_approve(RULE))
+    );
     assert_eq!(
         home.text("memory/proj/MEMORY.md").as_deref(),
         Some(
@@ -546,6 +564,27 @@ fn approve_scans_and_files_a_fact_and_a_rule_only_with_rule_and_refuses_a_name_f
             Some("memory/proj/schema-binds.md"),
             None
         ]
+    );
+}
+
+#[test]
+fn approve_drops_a_proposals_own_checked_and_asked_lines_before_its_stamp() {
+    let home = Home::new(&[opened("T7")]);
+    home.write("memory/proj/MEMORY.md", "");
+    let served = home.serve();
+    let own = FACT.replacen(
+        "metadata:\n",
+        "metadata:\n  checked: 2026-01-01 00000000 T3\n  asked: T3\n  until: T9 closed\n",
+        1,
+    );
+    served
+        .collect(&[("/w/memory.md", &own)])
+        .expect("collected");
+    served.approve(FACT_ID, false).expect("filed");
+    let bare = FACT.replacen("metadata:\n", "metadata:\n  until: T9 closed\n", 1);
+    assert_eq!(
+        home.text("memory/proj/drain-at-the-claim.md"),
+        Some(by_approve(&bare))
     );
 }
 
@@ -625,8 +664,8 @@ fn a_start_leaves_staged_a_memory_whose_name_another_memory_filed_since() {
         .memory_list()
         .expect("the list, after the start's one job");
     assert_eq!(
-        home.text("memory/proj/drain-at-the-claim.md").as_deref(),
-        Some(other.as_str())
+        home.text("memory/proj/drain-at-the-claim.md"),
+        Some(by_approve(&other))
     );
     assert_eq!(home.staged(), [format!("{FACT_ID}.md")]);
 }
@@ -732,8 +771,8 @@ fn approve_with_a_topic_files_its_line_in_the_note_and_leaves_memory_md_as_it_wa
     );
     assert_eq!(home.text("memory/proj/MEMORY.md"), index);
     assert_eq!(
-        home.text("memory/proj/drain-at-the-claim.md").as_deref(),
-        Some(FACT)
+        home.text("memory/proj/drain-at-the-claim.md"),
+        Some(by_approve(FACT))
     );
     assert_eq!(home.staged(), Vec::<String>::new());
     assert_eq!(home.events("proposal-approved").len(), 1);
@@ -1716,12 +1755,6 @@ impl Home {
 
 fn said(answer: Result<MemoryReviseAnswer, ClientError>) -> String {
     answer.expect_err("refused").to_string()
-}
-
-fn by_t7(text: &str) -> String {
-    let today = day(jiff::Timestamp::now());
-    let checked = format!("metadata:\n  checked: {today} {} T7\n", mark(Some(text)));
-    text.replacen("metadata:\n", &checked, 1)
 }
 
 const FOUR_LINES: [&str; 4] = [
