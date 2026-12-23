@@ -7,6 +7,8 @@
 #                     {name, facts} in the same order), one team project call per project; a
 #                     project it cannot read is left out, team project's reason on stderr, and it
 #                     returns 1
+#   memory_now        prints the machine's memory now, "<total> <available>" in bytes, exit 1
+#                     with the reason on stderr where it cannot be read
 #   reading_context   sets CODE (the code checkout, or the primary checkout of the one it is a
 #                     linked worktree of), projects and registry (read_registry's, exit 1 when it
 #                     fails), worktrees (every registered project's linked worktrees, a JSON array
@@ -154,10 +156,18 @@ macos_cwds() {
     die "lsof -a -d cwd -Fpn printed a line that is no process or directory: $(said)"
 }
 
-# The memory on macOS, "<total> <available>" in bytes: sysctl's hw.memsize, and vm_stat's free,
-# inactive, speculative and purgeable pages times its page size.
-macos_memory() {
-  local total available
+# The machine's memory, "<total> <available>" in bytes: MemTotal and MemAvailable of /proc/meminfo
+# on Linux, or of TEAM_MEMINFO on both systems; else on macOS sysctl's hw.memsize, and vm_stat's
+# free, inactive, speculative and purgeable pages times its page size.
+memory_now() {
+  local meminfo=${TEAM_MEMINFO:-/proc/meminfo} total available work
+  if [[ -n ${TEAM_MEMINFO:-} || $(uname -s) != Darwin ]]; then
+    awk '$1 == "MemTotal:" { total = $2 * 1024 } $1 == "MemAvailable:" { available = $2 * 1024 }
+      END { if (total == "" || available == "") exit 1; printf "%.0f %.0f\n", total, available }' "$meminfo" 2>/dev/null ||
+      die "no MemTotal and MemAvailable in $meminfo"
+    return
+  fi
+  work=$(team_mktemp -d)
   total=$(sysctl -n hw.memsize 2>"$work/err") || die "sysctl -n hw.memsize failed: $(said)"
   [[ $total =~ ^[0-9]+$ ]] || die "sysctl -n hw.memsize printed no memory size: $total"
   vm_stat 2>"$work/err" >"$work/vm_stat" || die "vm_stat failed: $(said)"
@@ -177,7 +187,7 @@ macos_memory() {
 # says: take_reading <dir> <build>
 take_reading() {
   local dir=$1 build=$2 readings=$1/readings.jsonl snapshot=$1/procs.tsv
-  local os meminfo memory total available cpus age=null snapshot_read=/dev/null stacks=null line fresh slots provider primary held_count
+  local os memory total available cpus age=null snapshot_read=/dev/null stacks=null line fresh slots provider primary held_count
   local caller_action
   caller_action=$(team_exit_action)
   local -a paths=() resolved=() registered=()
@@ -232,15 +242,8 @@ fi'
     Darwin) os=macos ;;
     *) die "no reading of the machine's load on $(uname -s)" ;;
   esac
-  if [[ $os == linux || -n ${TEAM_MEMINFO:-} ]]; then
-    meminfo=${TEAM_MEMINFO:-/proc/meminfo}
-    read -r total available < <(awk '$1 == "MemTotal:" { total = $2 * 1024 } $1 == "MemAvailable:" { available = $2 * 1024 }
-      END { if (total == "" || available == "") exit 1; printf "%.0f %.0f\n", total, available }' "$meminfo" 2>/dev/null) ||
-      die "no MemTotal and MemAvailable in $meminfo"
-  else
-    memory=$(macos_memory) || exit 1
-    read -r total available <<<"$memory"
-  fi
+  memory=$(memory_now) || exit 1
+  read -r total available <<<"$memory"
   cpus=${TEAM_READING_CPUS:-$(nproc)}
 
   if [[ -n ${TEAM_READING_PROCS:-} ]]; then

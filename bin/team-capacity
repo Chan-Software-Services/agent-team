@@ -12,6 +12,7 @@
 #        team-capacity costs [--json]
 #        team-capacity admit --kind <kind> [--task T<n>] [--name <stack name>] [--seed-bytes <n>]
 #                            [--freed <session id>]... [--dry-run]
+#        team-capacity admit --entry <id>
 #        team-capacity release <admission id>
 #        team-capacity plan [--json] [--sessions <file>]
 #        team-capacity jobs [--verbose]
@@ -228,7 +229,9 @@
 #            sessions_use     each live team session of the newest reading past its admission
 #                             window, at its use (its scope's working set plus swap);
 #            spike_allowance  one for the team, the largest of those sessions' estimates less
-#                             their use, at 0 at least, and 0 with none past its window;
+#                             their use, less what the live heavy_runs hold, at 0 at least, and 0
+#                             with none past its window: what the team reserves for spikes is the
+#                             larger of that estimate less use and what the live runs hold;
 #            admissions       each admission of the last 10 minutes but a heavy run's, at its
 #                             estimate then (no use yet, and its time as admitted), since a new
 #                             session or stack has not grown yet, until a session's launch was
@@ -268,7 +271,8 @@
 #          docker stats never counted page cache), every other kind's "footprint" or "working_set" (a line
 #          from before swap was counted). From 5
 #          samples the estimate is the 90th percentile (nearest rank) of the peaks of the last 20,
-#          plus 10%; before that the seed: session_gib, heavy_gib or gate_gib, and for a stack the
+#          plus 10%; before that the seed: session_gib, heavy_gib, test_gib (a test: kind, one test
+#          run's) or gate_gib, and for a stack the
 #          sum of its services' mem_limits as the readings last saw it running (none before); but
 #          when 5 or more of the kind's lines have no measure (but a stack's: from before the
 #          working set, their peaks counting page cache, so an upper bound) and give, the same
@@ -285,7 +289,7 @@
 #          is reserved as status --json says it, leaving out each session --freed names
 #          (the task's finished sessions team-worker stopped just before it asks, which the reading
 #          still holds), and the kind's estimate: costs' when it has one, else --seed-bytes
-#          (team-stack gives the sum of the stack's mem_limits), else heavy_gib or session_gib,
+#          (team-stack gives the sum of the stack's mem_limits), else heavy_gib, test_gib or session_gib,
 #          else 0. When the reserved memory plus the estimate is at most the budget it exits 0,
 #          printing the admission's id (12 lowercase hex digits from /dev/urandom, made again on a
 #          clash with a kept one) alone on its first line and saying so on its second, and keeps
@@ -306,6 +310,50 @@
 #          with none, or with the lock still held, it exits 75 with admit's reason, and with no
 #          budget it exits 1, as admit does
 #          (team-open asks it whether a new task fits).
+#          With --entry <id>, 12 hex digits, it answers one run of the run table (bin/lib/runs.sh)
+#          instead, by the pass, the one place that decides when a run starts; it takes no other
+#          option. Under capacity.lock, with a reading taken first when the newest is over 10
+#          minutes old, it exits 0 when the entry is admitted, 75 when not now, the reason on
+#          stderr, 69 at level none, the reason on stderr, and 1 when it cannot judge: above level
+#          none with no reading ("no reading of the machine's load, so no share to admit <kind> by:
+#          team-capacity sample says why it takes none"), or with no live waiting or admitted entry
+#          of that id ("the run table holds no live entry <id>", "the entry <id> is queued, so it is
+#          not waiting for memory"). An entry already admitted is answered 0 with no pass
+#          ("admitted <kind>: it was admitted already").
+#          A pass admits every waiting entry that fits, the asker included: it removes dead entries,
+#          then walks the waiting ones, never a queued one, oldest first by asked, then id, a null
+#          asked read as now, so last and 0 seconds waited (since counts for nothing here). A
+#          waiter's estimate is its kind's (costs', else test_gib or heavy_gib); one with a
+#          seed_kind and fewer than 5 samples of its own kind is held at the lower of that and the
+#          seed_kind's. It fits within its room, the lower of the free room (the machine's available
+#          memory now, less reserve_gib, what the reserved items of stacks, gates and admissions are
+#          over their use, and what each admitted entry holds over its use) and the share room (the
+#          level's share of the newest reading's total, less the team's memory and swap outside its
+#          runs, those same claims, and what admitted entries hold). An admitted entry holds the
+#          larger of its estimate and its peak, a test run its peak once admitted 10 minutes, and
+#          never less than its use. An exclusive waiter is admitted only at its own asking: one that
+#          fits is held, its estimate off the room, and it stays waiting; while an admitted entry is
+#          exclusive, or an earlier exclusive one was admitted or held in the walk, the next is
+#          passed, taking no room. A waiter that does not fit is passed by those behind it, unless it
+#          has waited 120 seconds since asked and fits the idle room, the room with no run live:
+#          then nobody behind it is admitted. Each waiter admitted has state, estimate_bytes and
+#          admitted written in its entry; nothing is written to admitted.json. The pass writes
+#          capacity/runs/pass, {at, level_none, reasons: {<id>: <text>}}, by a rename, with the
+#          reason of every waiting entry it did not admit, and an asking that is not exclusive and
+#          finds a pass under 5 seconds old whose reasons hold its id is answered from it, with no
+#          pass of its own. An admitted asker hears "admitted <kind>: it needs <estimate>, <room>
+#          free for runs before it" on stdout; a waiter left waiting hears one of:
+#            "no room for <kind>: it needs <estimate>, and <room> is free for runs now: <available>
+#            available, <reserve> GiB kept free, <claims> promised to stacks, the gate and new
+#            sessions, <held> held for <n> live run(s); room comes when a run ends or memory frees",
+#            or with the share the lower, its middle ", bound by the level's share: <share room> of
+#            <level> (<percent>) left";
+#            "no room for <kind> yet: heavy runs go one at a time, and <label> is running or next";
+#            "no room for <kind> yet: it waits behind <label> (<its kind>), which has waited <n> min
+#            for <its estimate>";
+#            "<kind> fits, and is admitted at its own asking", for an exclusive waiter held;
+#          and at level none "no room for <kind>: the team is at level none: nothing starts; room
+#          comes when Daniel raises the level" ("when the level rises" in auto mode).
 # release  Ends the admission <admission id> (admit's first line) at once: under the exclusive
 #          flock on capacity.lock (a lock still held after 2 minutes is exit 75, naming it), it
 #          removes the entry with that id from admitted.json, printing "released admission <id>:
@@ -380,6 +428,7 @@
 #   rise_minutes     0 or more, default 15: how long every reading must allow a higher level
 #   session_gib      above 0, default 0.5: a session's seed cost, until learned
 #   heavy_gib        above 0, default 5: a heavy run's seed cost, until learned
+#   test_gib         above 0, default 1.5: a test run's seed cost, until learned
 #   gate_gib         above 0, default 2.2: a gate run's seed cost, until learned
 #   min_cores        above 0, default 1: the CPU quota's floor
 #   min_gib          above 0, default 2: the slice's MemoryHigh floor
@@ -421,12 +470,12 @@ source "$TEAM_LIB/quota.sh"
 # shellcheck source=bin/lib/runs.sh
 source "$TEAM_LIB/runs.sh"
 
-USAGE="usage: team-capacity install | place [--quiet] [<session id>...] | check [--json] [--holding] [--heartbeat enabled|disabled] | sample | status [--json] [--stored] | costs [--json] | admit --kind <kind> [--task T<n>] [--name <stack name>] [--seed-bytes <n>] [--freed <session id>]... [--dry-run] | release <admission id> | plan [--json] [--sessions <file>] | jobs [--verbose]"
+USAGE="usage: team-capacity install | place [--quiet] [<session id>...] | check [--json] [--holding] [--heartbeat enabled|disabled] | sample | status [--json] [--stored] | costs [--json] | admit --kind <kind> [--task T<n>] [--name <stack name>] [--seed-bytes <n>] [--freed <session id>]... [--dry-run] | admit --entry <id> | release <admission id> | plan [--json] [--sessions <file>] | jobs [--verbose]"
 [[ $# -ge 1 ]] || usage_error "$USAGE"
 command=$1
 shift
 if [[ $command == @(install|place) ]] && why=$(assistant_refusal "runs no team-capacity $command"); then die "$why"; fi
-json=0 verbose=0 ids=() quiet=0 holding=0 heartbeat=enabled stored=0 dry_run=false kind='' task='' name='' seed=null sessions_file='' freed=()
+json=0 verbose=0 ids=() quiet=0 holding=0 heartbeat=enabled stored=0 dry_run=false kind='' task='' name='' seed=null sessions_file='' freed=() entry_id=''
 release_id=''
 case $command in
   install | sample) [[ $# -eq 0 ]] || usage_error "unexpected argument '$1'" ;;
@@ -472,6 +521,10 @@ case $command in
   admit)
     while [[ $# -gt 0 ]]; do
       case $1 in
+        --entry)
+          [[ ${2:-} =~ ^[0-9a-f]{12}$ ]] || usage_error "--entry takes a run's id, 12 hex digits"
+          entry_id=$2
+          ;;
         --kind)
           [[ ${2:-} =~ ^(session:[a-z]+|stack:[A-Za-z0-9._-]+|heavy:[^[:space:]]+|gate)$ ]] ||
             usage_error "--kind takes session:<role>, stack:<project>, heavy:<kind> or gate"
@@ -502,7 +555,9 @@ case $command in
       esac
       shift 2
     done
-    [[ -n $kind ]] || usage_error "admit needs --kind <kind>"
+    [[ -n $entry_id || -n $kind ]] || usage_error "admit needs --kind <kind> or --entry <id>"
+    [[ -z $entry_id || (-z $kind$task$name && $seed == null && ${#freed[@]} -eq 0 && $dry_run == false) ]] ||
+      usage_error "--entry takes no other option"
     [[ -z $name || $kind == stack:* ]] || usage_error "--name names a stack, for --kind stack:<project>"
     ;;
   release)
@@ -1335,29 +1390,39 @@ take_admit_lock() {
   exit 75
 }
 
-# Admit one item of <kind>, as the header's admit says. A reading is taken first when the newest is
-# over 10 minutes old, the lock let go meanwhile: a reading takes sample.lock and then
-# capacity.lock, to read the run table, so never the other way about. One jq program reads the level
-# and the admissions; another makes the estimate, the status and the admission.
-admit() {
-  local fd read=false budget admitted entry id
-  read_settings
+# Take capacity.lock for an admission, on the descriptor ADMIT_FD, which stays open to the script's
+# end, with a reading taken first when the newest is over 10 minutes old, the lock let go
+# meanwhile: a reading takes sample.lock and then capacity.lock, to read the run table, so never
+# the other way about.
+lock_for_admission() {
   mkdir -p "$STATE"
   # release_stopped_admissions' list, read before the lock: however long the lock takes, it judges
   # only a launch a minute older than list_read_at, so never a session launched since.
   if [[ -z ${LIVE_SESSIONS:-} ]] && jq -e 'any(.[]; .kind | startswith("session:"))' "$ADMITTED" >/dev/null 2>&1; then
     LIVE_SESSIONS=$(session_list) || LIVE_SESSIONS=''
   fi
-  exec {fd}>>"$ADMIT_LOCK"
-  take_admit_lock "$fd"
+  exec {ADMIT_FD}>>"$ADMIT_LOCK"
+  take_admit_lock "$ADMIT_FD"
   if ! newest_reading_within 600; then
-    flock -u "$fd"
+    flock -u "$ADMIT_FD"
     # Closed for the reading: what its session list leaves running would hold the lock taken again
     # below for as long as it runs.
-    sample_now {fd}>&-
-    take_admit_lock "$fd"
+    sample_now {ADMIT_FD}>&-
+    take_admit_lock "$ADMIT_FD"
   fi
   holding_admit_lock=1
+}
+
+# Admit one item of <kind>, as the header's admit says. One jq program reads the level and the
+# admissions; another makes the estimate, the status and the admission.
+admit() {
+  local read=false budget admitted entry id
+  if [[ -n $entry_id ]]; then
+    admit_entry
+    return
+  fi
+  read_settings
+  lock_for_admission
   need_level_and_admitted
   [[ $kind != stack:* && $stacks_seen != true ]] || read=true
   id=''
@@ -1394,6 +1459,52 @@ admit() {
   mv -f "$ADMITTED.$$" "$ADMITTED"
   printf '%s\n' "$id"
   tail -n +4 "$work/admit"
+}
+
+# Answer the run entry_id with the pass, as the header's admit --entry says. The table is read
+# first, which also cleans it: an entry already admitted, and a run a fresh pass left waiting, are
+# answered from that alone, so waiters asking every few seconds cost no pass each. The pass itself
+# is capacity_pass's (bin/lib/capacity.jq); this writes what it decided.
+admit_entry() {
+  local read=false memory avail result says id bytes
+  read_settings
+  lock_for_admission
+  read_runs || die "could not read the run table"
+  { jq -r -L "$TEAM_LIB" --arg id "$entry_id" --rawfile pass <(cat "$RUNS_DIR/pass" 2>/dev/null || true) '
+      include "capacity"; include "stack";
+      (first(.[] | select(.id == $id)) // null)
+      | if . == null then "unjudged", "the run table holds no live entry \($id)"
+        elif .state == "admitted" then "admitted", "admitted \(.kind): it was admitted already"
+        elif .state == "queued" then "unjudged", "the entry \($id) is queued, so it is not waiting for memory"
+        elif .exclusive then empty
+        else pass_answer($pass | fromjson? // null; $id; now) // empty | .result, .says
+        end' "$work/runs.json" || die "could not read the run table"; } >"$work/pass"
+  if [[ ! -s $work/pass ]]; then
+    need_level_and_admitted
+    memory=$(memory_now) || exit 1
+    read -r _ avail <<<"$memory"
+    [[ $stacks_seen != true ]] || read=true
+    status_program "$read" '
+      capacity_pass({status: $status, costs: $costs.costs, runs: $runs[0], id: $id, avail: $avail, now: now})' \
+      -c --arg id "$entry_id" --argjson avail "$avail" >"$work/decided"
+    while read -r id bytes; do
+      # shellcheck disable=SC2016 # jq's variables
+      runs_edit "$id" '.state = "admitted" | .estimate_bytes = $bytes | .admitted = $now' \
+        --argjson bytes "$bytes" --arg now "$(runs_now)"
+    done < <(jq -r '.admitted[] | "\(.id) \(.estimate_bytes)"' "$work/decided")
+    if jq -e '.pass != null' "$work/decided" >/dev/null; then
+      jq -c .pass "$work/decided" >"$RUNS_DIR/pass.$$"
+      mv -f "$RUNS_DIR/pass.$$" "$RUNS_DIR/pass"
+    fi
+    jq -r '.result, .says' "$work/decided" >"$work/pass"
+  fi
+  { IFS= read -r result && IFS= read -r says; } <"$work/pass"
+  case $result in
+    admitted) printf '%s\n' "$says" ;;
+    wait) printf '%s\n' "$says" >&2 && return 75 ;;
+    none) printf '%s\n' "$says" >&2 && return 69 ;;
+    *) die "$says" ;;
+  esac
 }
 
 # A new admission id, 12 hex digits from 6 random bytes, made again while an admission kept in

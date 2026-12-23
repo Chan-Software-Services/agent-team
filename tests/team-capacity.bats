@@ -1136,6 +1136,17 @@ team_cpu_of() {
   assert_equal "$(jq -c '[.tasks, .team_cpu_nsec, .systemd]' "$STATE_DIR/readings.jsonl")" '[[],5000000000,true]'
 }
 
+@test "memory_now prints the machine's total and available memory in bytes, TEAM_MEMINFO standing for it on both systems" {
+  printf 'MemTotal: 2048 kB\nMemFree: 1 kB\nMemAvailable: 1024 kB\n' >"$TEAM_MEMINFO"
+  local system
+  # uname is replaced once the library is sourced: told Darwin, it would look for Homebrew.
+  for system in Linux Darwin; do
+    run -0 env TEAM_HOME="$TEAM_HOME" bash -c 'source "$1/bin/lib/team.sh" && source "$TEAM_LIB/reading.sh" || exit
+      uname() { echo "$system"; }; system=$2; memory_now' _ "$REPO_ROOT" "$system"
+    assert_equal "$output" "2097152 1048576"
+  done
+}
+
 # take_reading is a library function: the exit action it sets while its stack listing runs is its
 # own, beside the action of the script that calls it, which keeps it and sees the script's exit
 # status as $?, on a normal end, when the reading dies while the listing runs (no MemTotal in
@@ -1653,13 +1664,23 @@ old_cost() {
     "gate: 3.0 GiB, the seed: gate_gib 3 GiB in capacity.json")"
 }
 
+@test "costs: a test kind short of 5 samples is held at test_gib, 1.5 by default and capacity.json's where it names one" {
+  cost test:tests-run 100 200 300 400
+  run_bin -0 team-capacity costs
+  assert_contains "$output" "test:tests-run: 1.5 GiB, the seed: test_gib 1.5 GiB, its default (4 samples of 5)"
+  mkdir -p "$HOME/.config/agent-team"
+  echo '{"test_gib": 3}' >"$HOME/.config/agent-team/capacity.json"
+  run_bin -0 team-capacity costs
+  assert_contains "$output" "test:tests-run: 3.0 GiB, the seed: test_gib 3 GiB in capacity.json (4 samples of 5)"
+}
+
 @test "a malformed capacity.json is refused by sample, status and costs, naming each problem" {
   mkdir -p "$HOME/.config/agent-team"
   local file=$HOME/.config/agent-team/capacity.json sub
-  echo '{"full_share": 1.5, "session_gib": 0, "slots": 3}' >"$file"
+  echo '{"full_share": 1.5, "session_gib": 0, "test_gib": "1", "slots": 3}' >"$file"
   for sub in sample status costs; do
     run_bin -1 --separate-stderr team-capacity "$sub"
-    assert_equal "$stderr" "team-capacity: $file: full_share must be a number above 0 and at most 1, not 1.5; session_gib must be a number above 0, not 0; slots is not a setting (they are: full_share, minor_share, reserve_gib, reserve_cores, auto_full_free, auto_none_below, rise_minutes, session_gib, heavy_gib, gate_gib, min_cores, min_gib)"
+    assert_equal "$stderr" "team-capacity: $file: full_share must be a number above 0 and at most 1, not 1.5; session_gib must be a number above 0, not 0; test_gib must be a number above 0, not \"1\"; slots is not a setting (they are: full_share, minor_share, reserve_gib, reserve_cores, auto_full_free, auto_none_below, rise_minutes, session_gib, heavy_gib, test_gib, gate_gib, min_cores, min_gib)"
   done
   echo '[1]' >"$file"
   run_bin -1 --separate-stderr team-capacity status
@@ -2332,6 +2353,360 @@ team-capacity: no reading of the machine's load, so no budget to admit session:p
 ["gates","gate",null,2.2]'
   run_bin -0 team-capacity status
   run_bin -0 team-capacity admit --kind session:reviewer --task T9
+}
+
+# run_waiter <id> <kind> <seconds> [<jq filter>]: a waiting entry of the run table, asked and made
+# <seconds> ago, held as run_entry's, labelled "run <id>"; the filter applied to it.
+run_waiter() {
+  run_entry "$1" "$2" "$$" 0 ".state = \"waiting\" | .admitted = null | .label = \"run $1\"
+    | .asked = (now - $3 | floor | todate) | .since = .asked | ${4:-.}"
+}
+
+# entry_states: [id, state, estimate GiB to one decimal] of each entry of the run table, by id.
+entry_states() {
+  cat "$STATE_DIR"/runs/*/entry.json | jq -sc --argjson gib "$GIB" \
+    '[.[] | [.id, .state, (.estimate_bytes | if . == null then null else . / $gib * 10 | round / 10 end)]] | sort'
+}
+
+# ask <status> <id>: admit --entry <id>, its exit status <status>, stderr apart from stdout.
+ask() {
+  run_bin "-$1" --separate-stderr team-capacity admit --entry "$2"
+}
+
+# assert_regex <text> <extended regex>
+assert_regex() {
+  if [[ ! $1 =~ $2 ]]; then
+    printf 'expected to match: %s\nactual:   %s\n' "$2" "$1" >&2
+    return 1
+  fi
+}
+
+# pass_change <jq filter>: the filter applied to the pass file.
+pass_change() {
+  local pass=${STATE_DIR:?}/runs/pass
+  jq -c "$1" "$pass" >"$pass.new"
+  mv "$pass.new" "$pass"
+}
+
+# A 32 GiB machine at full with 24 GiB available, its other programs at 8 GiB and nothing of the
+# team's: 20 GiB free for runs. A test:big run is estimated at 11 GiB.
+pass_machine() {
+  team_reading 8
+  level full
+  cost test:big 10240 10240 10240 10240 10240
+}
+
+@test "admit --entry: one asking admits every waiter that fits, and nothing goes to admitted.json" {
+  pass_machine
+  run_waiter aaaaaaaaaaaa test:tests-run 20
+  run_waiter bbbbbbbbbbbb test:tests-run 10
+  ask 0 bbbbbbbbbbbb
+  assert_equal "$output" "admitted test:tests-run: it needs 1.5 GiB, 18.5 GiB free for runs before it"
+  assert_equal "$(entry_states)" '[["aaaaaaaaaaaa","admitted",1.5],["bbbbbbbbbbbb","admitted",1.5]]'
+  assert_equal "$(jq -c '[.level_none, .reasons]' "$STATE_DIR/runs/pass")" '[false,{}]'
+  assert_equal "$(jq '[.admitted | fromdateiso8601] | length' "$STATE_DIR/runs/aaaaaaaaaaaa/entry.json")" 1
+  [[ ! -e $STATE_DIR/admitted.json ]]
+  # An entry admitted already is told so, by no new pass.
+  rm "$STATE_DIR/runs/pass"
+  ask 0 aaaaaaaaaaaa
+  assert_equal "$output" "admitted test:tests-run: it was admitted already"
+  [[ ! -e $STATE_DIR/runs/pass ]]
+}
+
+@test "admit --entry: a waiter that does not fit is refused with the room's figures, and of two for the last room the older is admitted" {
+  pass_machine
+  run_waiter aaaaaaaaaaaa test:big 20
+  run_waiter bbbbbbbbbbbb test:big 10
+  local says="no room for test:big: it needs 11.0 GiB, and 9.0 GiB is free for runs now: 24.0 GiB available, 4 GiB kept free, 0.0 GiB promised to stacks, the gate and new sessions, 11.0 GiB held for 1 live run(s); room comes when a run ends or memory frees"
+  ask 75 bbbbbbbbbbbb
+  assert_equal "$output" ''
+  assert_equal "$stderr" "$says"
+  assert_equal "$(entry_states)" '[["aaaaaaaaaaaa","admitted",11],["bbbbbbbbbbbb","waiting",null]]'
+  assert_equal "$(jq -r '.reasons.bbbbbbbbbbbb' "$STATE_DIR/runs/pass")" "$says"
+}
+
+@test "admit --entry: an id that is no 12 hex digits is a usage error, and one the table holds no live entry of cannot be judged" {
+  pass_machine
+  run_bin -2 team-capacity admit --entry nope
+  run_bin -2 team-capacity admit --entry
+  run_bin -2 team-capacity admit --entry aaaaaaaaaaaa --kind gate
+  ask 1 aaaaaaaaaaaa
+  assert_equal "$stderr" "team-capacity: the run table holds no live entry aaaaaaaaaaaa"
+  run_waiter aaaaaaaaaaaa test:tests-run 5
+  exec {RUN_FD}>&-
+  ask 1 aaaaaaaaaaaa
+  assert_equal "$stderr" "team-capacity: the run table holds no live entry aaaaaaaaaaaa"
+}
+
+@test "admit --entry: a small asker passes a waiter short of 2 minutes and is refused behind one past them that fits the idle room" {
+  pass_machine
+  # A live run holding 10 GiB leaves 10 GiB free now and 20 GiB idle.
+  run_entry 111111111111 test:other "$$" 0
+  run_change 111111111111 '.estimate_bytes = 10 * $gib'
+  run_waiter aaaaaaaaaaaa test:big 60
+  # A heavy entry made an hour back and asked 10 seconds back stops nobody.
+  cost heavy:tests-run 10240 10240 10240 10240 10240
+  run_waiter cccccccccccc heavy:tests-run 10 '.since = (now - 3600 | floor | todate)'
+  run_waiter bbbbbbbbbbbb test:tests-run 5
+  ask 0 bbbbbbbbbbbb
+
+  run_waiter dddddddddddd test:tests-run 4
+  run_change aaaaaaaaaaaa '.asked = (now - 121 | floor | todate)'
+  ask 75 dddddddddddd
+  assert_equal "$stderr" "no room for test:tests-run yet: it waits behind run aaaaaaaaaaaa (test:big), which has waited 2 min for 11.0 GiB"
+  # The waiter itself hears what it is short of.
+  assert_regex "$(jq -r '.reasons.aaaaaaaaaaaa' "$STATE_DIR/runs/pass")" '^no room for test:big: it needs 11.0 GiB, and '
+  assert_regex "$(jq -r '.reasons.cccccccccccc' "$STATE_DIR/runs/pass")" '^no room for heavy:tests-run yet: it waits behind '
+}
+
+@test "admit --entry: a waiter that fits not even the idle room is passed, however long it has waited" {
+  pass_machine
+  cost test:huge 30000 30000 30000 30000 30000
+  run_waiter aaaaaaaaaaaa test:huge 600
+  run_waiter bbbbbbbbbbbb test:tests-run 5
+  ask 0 bbbbbbbbbbbb
+}
+
+@test "the pass: a waiter is passed by nobody from 120 seconds of waiting for memory on" {
+  local waited
+  for waited in 119 120; do
+    run -0 jq -rn -L "$REPO_ROOT/bin/lib" --argjson waited "$waited" --argjson gib "$GIB" '
+      include "capacity"; include "stack";
+      1000000 as $now
+      | def entry($id; $kind; $state; $asked):
+          {id: $id, kind: $kind, seed_kind: null, exclusive: false, label: $id, state: $state, asked: ($asked | todate), use: 0};
+        capacity_pass({now: $now, id: "b", avail: (24 * $gib), costs: [{kind: "test:big", estimate_bytes: (11 * $gib), samples: 5}],
+          runs: [entry("live"; "test:other"; "admitted"; $now), entry("a"; "test:big"; "waiting"; $now - $waited),
+                 entry("b"; "test:tests-run"; "waiting"; $now)],
+          status: {room: {level: "full", mode: "manual", share: 0.9}, settings: {reserve_gib: 4, test_gib: 1.5},
+                   reading: {memory: {total: (32 * $gib), team: 0}},
+                   reserved: {items: [{part: "heavy_runs", bytes: (10 * $gib), use_bytes: 0}]}}}).result'
+    assert_equal "$waited $output" "$waited $([[ $waited == 119 ]] && echo admitted || echo wait)"
+  done
+}
+
+@test "admit --entry: a dead admitted entry is removed by the pass, and the waiter that needed its room is admitted by it" {
+  pass_machine
+  run_entry 111111111111 test:other "$$" 0
+  run_change 111111111111 '.estimate_bytes = 15 * $gib'
+  exec {RUN_FD}>&-
+  run_waiter aaaaaaaaaaaa test:big 5
+  ask 0 aaaaaaaaaaaa
+  [[ ! -e $STATE_DIR/runs/111111111111 ]]
+}
+
+@test "admit --entry: an exclusive waiter that is not the asker is held, not admitted, and admitted when it asks" {
+  pass_machine
+  cost heavy:tests-run 10240 10240 10240 10240 10240
+  run_waiter aaaaaaaaaaaa heavy:tests-run 20
+  run_waiter bbbbbbbbbbbb test:big 10
+  run_waiter cccccccccccc heavy:other 5
+  ask 75 bbbbbbbbbbbb
+  assert_regex "$stderr" '^no room for test:big: it needs 11.0 GiB, and 9.0 GiB is free for runs now: .* 11.0 GiB held for 1 live run\(s\);'
+  assert_equal "$(entry_states)" '[["aaaaaaaaaaaa","waiting",null],["bbbbbbbbbbbb","waiting",null],["cccccccccccc","waiting",null]]'
+  assert_equal "$(jq -r '.reasons.cccccccccccc' "$STATE_DIR/runs/pass")" "no room for heavy:other yet: heavy runs go one at a time, and run aaaaaaaaaaaa is running or next"
+  # An exclusive asker runs a pass of its own, whatever the last one said of it.
+  ask 0 aaaaaaaaaaaa
+  assert_equal "$output" "admitted heavy:tests-run: it needs 11.0 GiB, 20.0 GiB free for runs before it"
+}
+
+@test "admit --entry: beside an admitted exclusive entry an exclusive waiter takes no room, and hears that heavy runs go one at a time" {
+  pass_machine
+  cost heavy:tests-run 10240 10240 10240 10240 10240
+  run_entry 111111111111 heavy:other "$$" 0 '.label = "the live run"'
+  run_waiter aaaaaaaaaaaa heavy:tests-run 20
+  run_waiter bbbbbbbbbbbb test:big 10
+  ask 75 aaaaaaaaaaaa
+  assert_equal "$stderr" "no room for heavy:tests-run yet: heavy runs go one at a time, and the live run is running or next"
+  assert_equal "$(entry_states)" '[["111111111111","admitted",null],["aaaaaaaaaaaa","waiting",null],["bbbbbbbbbbbb","admitted",11]]'
+}
+
+@test "admit --entry: a queued entry takes no room" {
+  pass_machine
+  run_waiter aaaaaaaaaaaa test:big 20 '.state = "queued"'
+  run_waiter bbbbbbbbbbbb test:big 10
+  ask 0 bbbbbbbbbbbb
+  assert_equal "$output" "admitted test:big: it needs 11.0 GiB, 20.0 GiB free for runs before it"
+  assert_equal "$(entry_states)" '[["aaaaaaaaaaaa","queued",null],["bbbbbbbbbbbb","admitted",11]]'
+}
+
+@test "admit --entry: an exclusive asker with no asking yet is last in the walk, and admitted when it fits" {
+  pass_machine
+  run_waiter aaaaaaaaaaaa heavy:tests-run 0 '.asked = null'
+  run_waiter bbbbbbbbbbbb test:big 10
+  run_waiter cccccccccccc test:big 5 '.label = "younger"'
+  # Behind both test waiters, of which the first takes 11 of the 20 GiB.
+  ask 0 aaaaaaaaaaaa
+  assert_equal "$output" "admitted heavy:tests-run: it needs 5.0 GiB, 9.0 GiB free for runs before it"
+}
+
+@test "admit --entry: an exclusive asker with no asking yet is not admitted behind a waiter of 2 minutes that fits the idle room" {
+  pass_machine
+  run_entry 111111111111 test:other "$$" 0
+  run_change 111111111111 '.estimate_bytes = 10 * $gib'
+  run_waiter aaaaaaaaaaaa heavy:tests-run 0 '.asked = null'
+  run_waiter bbbbbbbbbbbb test:big 121
+  ask 75 aaaaaaaaaaaa
+  assert_equal "$stderr" "no room for heavy:tests-run yet: it waits behind run bbbbbbbbbbbb (test:big), which has waited 2 min for 11.0 GiB"
+}
+
+@test "admit --entry: a live test run holds the larger of its estimate and its peak for 10 minutes and its peak after, a heavy run the larger all along" {
+  pass_machine
+  run_entry 111111111111 test:other "$$" 0
+  run_change 111111111111 '.estimate_bytes = 11 * $gib'
+  run_uses 111111111111 1 3
+  run_waiter aaaaaaaaaaaa test:big 5
+  # 11 GiB held less the 1 GiB used leaves 10.
+  ask 75 aaaaaaaaaaaa
+  assert_regex "$stderr" 'and 10.0 GiB is free for runs now: .* 10.0 GiB held for 1 live run'
+  run_change 111111111111 '.admitted = (now - 700 | floor | todate) | .exclusive = true'
+  run_waiter bbbbbbbbbbbb test:big 5
+  ask 75 bbbbbbbbbbbb
+  assert_regex "$stderr" ' 10.0 GiB held for 1 live run'
+  # Not exclusive, it holds its 3 GiB of peak: 2 to grow by.
+  run_change 111111111111 '.exclusive = false'
+  rm "$STATE_DIR/runs/pass"
+  ask 0 aaaaaaaaaaaa
+  assert_equal "$output" "admitted test:big: it needs 11.0 GiB, 18.0 GiB free for runs before it"
+}
+
+@test "admit --entry: a use file missing or malformed reads as no use" {
+  pass_machine
+  run_entry 111111111111 test:other "$$" 0
+  run_change 111111111111 '.estimate_bytes = 11 * $gib'
+  rm "$STATE_DIR/runs/111111111111/use"
+  run_entry 222222222222 test:other "$$" 0
+  run_change 222222222222 '.estimate_bytes = 2 * $gib'
+  echo junk >"$STATE_DIR/runs/222222222222/use"
+  run_waiter aaaaaaaaaaaa test:big 5
+  ask 75 aaaaaaaaaaaa
+  assert_regex "$stderr" 'and 7.0 GiB is free for runs now: .* 13.0 GiB held for 2 live run'
+}
+
+@test "admit --entry: a stack's reservation above its use and an admission not yet seen take room from runs" {
+  cp "$BATS_TEST_DIRNAME/fixtures/projects.toml" "$TEAM_HOME/projects.toml"
+  level full
+  cost test:huge 30000 30000 30000 30000 30000
+  busy_reading '.tasks[0].sessions = [] | .gate.running = false | (.tasks[0].stacks[0], .stacks[0]).memory = (0.6 * $gib | round)
+    | .stacks[0].limits = (2.8 * $gib | round)'
+  run_waiter aaaaaaaaaaaa test:huge 5
+  ask 75 aaaaaaaaaaaa
+  assert_regex "$stderr" 'and 17.8 GiB is free for runs now: 24.0 GiB available, 4 GiB kept free, 2.2 GiB promised'
+  mkdir -p "$HOME/.config/agent-team"
+  echo '{"session_gib": 3}' >"$HOME/.config/agent-team/capacity.json"
+  run_bin -0 team-capacity admit --kind session:builder --task T9
+  rm "$STATE_DIR/runs/pass"
+  ask 75 aaaaaaaaaaaa
+  assert_regex "$stderr" 'and 14.8 GiB is free for runs now: .* 5.2 GiB promised'
+}
+
+@test "admit --entry: the level's share bounds a run while memory is free" {
+  team_reading 8
+  level minor
+  cost test:big 10240 10240 10240 10240 10240
+  run_waiter aaaaaaaaaaaa test:big 5
+  ask 75 aaaaaaaaaaaa
+  assert_equal "$stderr" "no room for test:big: it needs 11.0 GiB, and 9.6 GiB is free for runs now, bound by the level's share: 9.6 GiB of minor (30%) left; room comes when a run ends or memory frees"
+}
+
+@test "admit --entry: level none admits nobody and exits 69, from a fresh pass too" {
+  team_reading 8
+  level none
+  run_waiter aaaaaaaaaaaa test:tests-run 10
+  run_waiter bbbbbbbbbbbb test:other 5
+  ask 69 aaaaaaaaaaaa
+  assert_equal "$stderr" "no room for test:tests-run: the team is at level none: nothing starts; room comes when Daniel raises the level"
+  assert_equal "$(jq -c '[.level_none, (.reasons | keys)]' "$STATE_DIR/runs/pass")" '[true,["aaaaaaaaaaaa","bbbbbbbbbbbb"]]'
+  pass_change '.at = (now | floor | todate)'
+  local at
+  at=$(jq -r .at "$STATE_DIR/runs/pass")
+  ask 69 bbbbbbbbbbbb
+  assert_equal "$stderr" "no room for test:other: the team is at level none: nothing starts; room comes when Daniel raises the level"
+  assert_equal "$(jq -r .at "$STATE_DIR/runs/pass")" "$at"
+  assert_equal "$(entry_states)" '[["aaaaaaaaaaaa","waiting",null],["bbbbbbbbbbbb","waiting",null]]'
+}
+
+@test "admit --entry: with no reading of the machine's load, no share to admit by, exit 1" {
+  level full
+  mkdir -p "$STATE_DIR/readings.jsonl"
+  run_waiter aaaaaaaaaaaa test:tests-run 5
+  ask 1 aaaaaaaaaaaa
+  assert_equal "${stderr_lines[-1]}" "team-capacity: no reading of the machine's load, so no share to admit test:tests-run by: team-capacity sample says why it takes none"
+}
+
+@test "admit --entry: a pass under 5 seconds old answers a run it names, and any other run gets a pass of its own" {
+  pass_machine
+  cost test:huge 30000 30000 30000 30000 30000
+  run_waiter aaaaaaaaaaaa test:huge 5
+  ask 75 aaaaaaaaaaaa
+  local says=$stderr at
+  pass_change '.at = (now | floor | todate)'
+  at=$(jq -r .at "$STATE_DIR/runs/pass")
+  ask 75 aaaaaaaaaaaa
+  assert_equal "$stderr" "$says"
+  assert_equal "$(jq -r .at "$STATE_DIR/runs/pass")" "$at"
+  # An entry made after that pass, in the same second too.
+  run_waiter bbbbbbbbbbbb test:tests-run 0
+  ask 0 bbbbbbbbbbbb
+  # An older pass answers nothing.
+  pass_change '.at = (now - 10 | floor | todate) | .reasons.aaaaaaaaaaaa = "said before"'
+  ask 75 aaaaaaaaaaaa
+  assert_regex "$stderr" '^no room for test:huge: '
+}
+
+@test "admit --entry: takes a reading first when the newest is over 10 minutes old" {
+  cp "$BATS_TEST_DIRNAME/fixtures/projects.toml" "$TEAM_HOME/projects.toml"
+  level full
+  busy_reading '.at = (now - 700 | floor | todate)'
+  run_waiter aaaaaaaaaaaa test:tests-run 5
+  ask 0 aaaaaaaaaaaa
+  assert_equal "$stderr" ''
+  assert_equal "$(wc -l <"$STATE_DIR/readings.jsonl")" 2
+}
+
+@test "admit --entry: a kind short of 5 samples is estimated at its seed_kind's learned figure where lower, and at its own from 5 on" {
+  team_reading 8
+  level full
+  # 4 GiB free for runs, too little for the 5 GiB seed of a heavy run.
+  printf 'MemTotal: 33554432 kB\nMemFree: 1 kB\nMemAvailable: 8388608 kB\n' >"$TEAM_MEMINFO"
+  cost heavy:tests-run 1862 1862 1862 1862 1862
+  run_waiter aaaaaaaaaaaa heavy:tests-run-shellcheck 5 '.seed_kind = "heavy:tests-run"'
+  ask 0 aaaaaaaaaaaa
+  assert_equal "$output" "admitted heavy:tests-run-shellcheck: it needs 2.0 GiB, 4.0 GiB free for runs before it"
+  exec {RUN_FD}>&-
+  cost heavy:tests-run-shellcheck 2793 2793 2793 2793 2793
+  run_waiter bbbbbbbbbbbb heavy:tests-run-shellcheck 5 '.seed_kind = "heavy:tests-run"'
+  ask 0 bbbbbbbbbbbb
+  assert_equal "$output" "admitted heavy:tests-run-shellcheck: it needs 3.0 GiB, 4.0 GiB free for runs before it"
+}
+
+@test "the pass keeps the team within its budget: the spike allowance is what live runs do not already hold" {
+  cp "$BATS_TEST_DIRNAME/fixtures/projects.toml" "$TEAM_HOME/projects.toml"
+  mkdir -p "$HOME/.config/agent-team"
+  echo '{"session_gib": 1.8}' >"$HOME/.config/agent-team/capacity.json"
+  # A budget of 6 GiB: 0.1 GiB of a builder's use and 1.7 GiB of spike allowance leave 4.2.
+  level full
+  team_reading 22 "T7 builder a1b2c3d4 0.1"
+  printf 'MemTotal: 33554432 kB\nMemFree: 1 kB\nMemAvailable: 10485760 kB\n' >"$TEAM_MEMINFO"
+  local full='{"bytes":1.8,"sessions_use":0.1,"spike_allowance":1.7,"admissions":0,"stacks":0,"heavy_runs":0,"gates":0}'
+  assert_equal "$(reserved_split)" "$full"
+  local id held=()
+  for id in aaaaaaaaaaaa bbbbbbbbbbbb cccccccccccc; do
+    run_waiter "$id" test:tests-run 5
+    held+=("$RUN_FD")
+  done
+  ask 0 aaaaaaaaaaaa
+  assert_equal "$(entry_states)" '[["aaaaaaaaaaaa","admitted",1.5],["bbbbbbbbbbbb","admitted",1.5],["cccccccccccc","admitted",1.5]]'
+  assert_equal "$(reserved_split)" '{"bytes":4.6,"sessions_use":0.1,"spike_allowance":0,"admissions":0,"stacks":0,"heavy_runs":4.5,"gates":0}'
+  run_bin -0 team-capacity plan
+  assert_equal "$output" "Within budget at full (90%): 4.6 GiB reserved of 6.0 GiB: nothing to stop or stow."
+  # A session's admission counts the same figure, not the 6.3 GiB a full allowance would make.
+  run_bin -75 --separate-stderr team-capacity admit --kind session:builder --task T8
+  assert_contains "$stderr" '4.6 GiB of 6.0 GiB reserved'
+  for id in "${held[@]}"; do
+    exec {id}>&-
+  done
+  assert_equal "$(reserved_split)" "$full"
 }
 
 @test "two admits racing for the last room admit one, and the others exit 75" {
