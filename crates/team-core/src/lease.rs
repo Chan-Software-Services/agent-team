@@ -143,7 +143,7 @@ impl<'a> Leases<'a> {
                 Err(Error::from(LeaseReason::LeaseRefusalLost {
                     machine: self.place.machine.clone(),
                     holder,
-                    state: lease.state.word().to_owned(),
+                    state: lease.state.name().to_owned(),
                     epoch: lease.epoch,
                     does: does.to_owned(),
                 }))
