@@ -34,9 +34,8 @@
 # A newer run cancels an older one of the same event and ref, a pull request's (its
 # refs/pull/<n>/merge) or a branch's dispatched one, never a run of another event, which
 # team-ci-run may be waiting on, and never a merge queue's trial commit. Every curl this file runs
-# itself retries a transient failure (curl --retry), as does the command the rust job installs
-# comment-check by, tools.lock's for a release tool; the toolkits job's downloads, by tools.lock's
-# commands for download tools, do not.
+# itself retries a transient failure (curl --retry), as do tools.lock's commands for a release tool,
+# by which the rust job installs comment-check, and for the download tools.
 # Each job has a time limit (timeout-minutes), about twice its longest recent run, so a hang ends
 # long before GitHub's 6-hour default; each that runs tests/run bats has one above its file limit
 # (TESTS_FILE_MINUTES), so tests/run names a hung file before the job is stopped.
@@ -422,8 +421,9 @@ jobs:
       # MongoDB 8.0 starts or exits by the kernel's version (tests/toolkits/helpers/mongo.mjs).
       - name: Show the kernel
         run: uname -r
-      # Every tool bin/lib/tools.lock installs from a publisher's archive (MongoDB's Database Tools among them),
-      # by the lock's own commands for this runner, each archive checked against its SHA-256.
+      # Every download tool of bin/lib/tools.lock (from: download, MongoDB's Database Tools
+      # among them), by the lock's own commands for this runner, each archive checked against its
+      # SHA-256.
       - name: Install the lock's downloaded tools
         run: |
           mapfile -t fixes < <(jq -L bin/lib -r --arg os arch --arg machine x86_64 'include "tools"; download_sources($os; $machine)' bin/lib/tools.lock)

@@ -17,9 +17,10 @@
 # origin, moved origin, task dir, gate, slots, leases, trust, branches, changes) of a project other
 # than the code checkout's own, past which it goes on, naming each on stderr; the planner form also
 # stops on a checkout, task dir, slots or leases FAIL of a treehouse project, whose lease it
-# rehearses, and the ops form on any per-project FAIL of the project its worktree is in. The
-# doctor's moved origins line, of the code checkout and the team home, stops every form. TEAM_DOCTOR
-# names the doctor to run instead (the tests' seam), which answers --json.
+# rehearses, the ops form on any per-project FAIL of the project its worktree is in, and the
+# assistant-read form on any per-project FAIL of the project whose toolkits list holds every given
+# kit. The doctor's moved origins line, of the code checkout and the team home, stops every form.
+# TEAM_DOCTOR names the doctor to run instead (the tests' seam), which answers --json.
 #
 # The doctor it runs is the main checkout's bin/team-doctor, so run from a linked worktree, as a
 # pull request's is, it checks the machine as the main checkout set it up (the teamd service,
