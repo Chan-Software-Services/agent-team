@@ -103,9 +103,9 @@ lock_has_its_shape() {
   assert_equal "$(jq -r '[.tools[] | select(.pin or .from) | .name] | join(" ")' "$LOCK")" \
     "claude node codegraph gh-axi chrome-devtools-axi chrome-devtools-mcp lavish-axi opencode bun treehouse comment-check no-mistakes rustup cargo-nextest sccache cargo-deny mongodump mongorestore mongoimport shellcheck uv uvx gitleaks op"
   # treehouse and comment-check are GitHub releases, each archive's checksum recorded;
-  # no-mistakes is Daniel's fork, built at a commit on its main past upstream's release (the next
-  # test holds its version to both), and keeps upstream's release, which from = "release" would pin
-  # instead.
+  # no-mistakes is Daniel's fork, built at a commit past upstream's release (the next test holds its
+  # version to both; the entry's note says which branch the pin follows), and keeps upstream's
+  # release, which from = "release" would pin instead.
   assert_equal "$(jq -r '[.tools[] | select(.from) | "\(.name)=\(.from)"] | join(" ")' "$LOCK")" \
     "treehouse=release comment-check=release no-mistakes=fork mongodump=download mongorestore=download mongoimport=download shellcheck=download uv=download uvx=download gitleaks=download"
   # MongoDB's Database Tools ship every tool in one archive, and uv's release uv with uvx, so their
