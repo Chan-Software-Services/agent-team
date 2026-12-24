@@ -64,7 +64,13 @@
       "Bash(*/conventioner-backups)",
       "Bash(*/conventioner-backups *)",
       "Bash(*--plugin-dir*vercel-read*)",
-      "Bash(*--mcp-config*vercel-read*)"
+      "Bash(*--mcp-config*vercel-read*)",
+      "Read(~/.config/agent-team/owner-details*)",
+      "Edit(~/.config/agent-team/owner-details*)",
+      "Bash(*agent-team/owner-details*)",
+      "Read(~/.local/state/agent-team/withheld-alerts*)",
+      "Edit(~/.local/state/agent-team/withheld-alerts*)",
+      "Bash(*agent-team/withheld-alerts*)"
     ]
   },
   "hooks": {
