@@ -113,7 +113,7 @@ update() {
   local run=$1 to=$2 jobs id name sha created printed suite
   if [[ -z $run ]]; then
     # The merge queue's runs alone: an unmerged branch's run, whose timings may be far from dev's,
-    # would plan every later run too few or too many shards.
+    # could plan too few or too many shards for later runs until a newer one succeeds.
     run=$(cd "$root" && gh run list --workflow ci.yml --event merge_group --status success --limit 1 \
       --json databaseId --jq '.[0].databaseId // empty')
     [[ -n $run ]] || die "no successful merge queue run of CI to read"

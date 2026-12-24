@@ -4762,7 +4762,7 @@ SH
   [[ $output != *::warning* ]]
 
   # A failing file fails the run, the warning beside it; TESTS_TIMINGS names the timings file,
-  # as CI's shard-plan hands on the merge queue's latest successful run's, which no refresh changes.
+  # as CI's shard-plan hands on the merge queue's latest successful run's.
   mv "$copy/tests/timings.tsv" "$BATS_TEST_TMPDIR/timings.tsv"
   echo '@test "fails" { false; }' >"$copy/tests/fail.bats"
   GITHUB_ACTIONS=true TESTS_TIMINGS=$BATS_TEST_TMPDIR/timings.tsv TEAM_JOBS=5 TESTS_SLOWER_BY=1 \
@@ -6219,7 +6219,8 @@ $(printf 'file\tlinux\tmacos\ntests/a.bats\t12\t30\ntests/b.bats\t7\t\ntests/c.b
 
 # tests/shards update with no run id, on a gh stub whose runs, newest first, are a dispatched run
 # of another branch and a merge queue's, and which lists them as gh does: --event's alone, all
-# without it. Only the merge queue's run dev's code, so only its seconds may plan CI's shards.
+# without it. With no run id, update reads the merge queue's runs alone, so no other run's seconds
+# are read to plan CI's shards.
 @test "tests/shards update with no run id reads the merge queue's latest successful run, never a newer run of another branch, and reads a given run whatever its event" {
   local copy=$BATS_TEST_TMPDIR/copy
   unset TEAM_HOME
