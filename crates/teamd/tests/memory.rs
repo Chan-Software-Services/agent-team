@@ -1510,7 +1510,7 @@ fn dropping_a_replace_that_was_approved_and_not_filed_leaves_the_old_memory() {
 
 #[test]
 fn dropping_an_approved_memory_that_was_never_filed_leaves_the_one_that_took_its_name() {
-    for place in ["@ci", ""] {
+    for (place, there) in [("@ci", HELD), ("", HELD), ("@ci", FACT)] {
         let home = Home::new(&[
             opened("T7"),
             proposed(FACT_ID, "fact", FACT),
@@ -1518,6 +1518,7 @@ fn dropping_an_approved_memory_that_was_never_filed_leaves_the_one_that_took_its
         ]);
         home.body(FACT);
         held(&home);
+        home.write("memory/proj/drain-at-the-claim.md", there);
         let before = tree(&home);
         home.write(
             &format!(".scratch/memory-filing/{FACT_ID}{place}.md"),
@@ -1531,10 +1532,10 @@ fn dropping_an_approved_memory_that_was_never_filed_leaves_the_one_that_took_its
                 reason: "another took its name".to_owned(),
             })
             .expect("dropped");
-        assert_eq!(dropped.unfiled, None, "{place}");
-        assert_eq!(tree(&home), before, "{place}");
-        assert_eq!(home.staged(), Vec::<String>::new(), "{place}");
-        assert_eq!(home.events("proposal-dropped").len(), 1, "{place}");
+        assert_eq!(dropped.unfiled, None, "{place} {there}");
+        assert_eq!(tree(&home), before, "{place} {there}");
+        assert_eq!(home.staged(), Vec::<String>::new(), "{place} {there}");
+        assert_eq!(home.events("proposal-dropped").len(), 1, "{place} {there}");
     }
 }
 

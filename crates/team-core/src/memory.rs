@@ -264,7 +264,7 @@ impl Filing<'_> {
                 Place::Index | Place::Topic(_) => false,
             });
         };
-        Ok(mark(Some(&held)) != mark(own.as_deref()))
+        Ok(own.as_ref() != Some(&held))
     }
 
     fn untaken(&self, proposal: &ProposalId, filed: &Path, memory: &Memory) -> Result<(), Error> {
