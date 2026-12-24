@@ -1,9 +1,12 @@
 # Reading state from the ledger's lines, with the ledger contract (ledger-contract.json) as
-# $contract. Used through ledger_jq in team.sh. Each *_problems def yields one string per problem
-# found. The contract checks of an append and of team-log --check are teamd's (crates/teamd);
-# lifecycle_problems, transition_problems and check_lifecycle stay here beside the readers' fold,
-# lifecycle, as the oracle tests/fold-check holds teamd's lifecycle check and fold to, until step 5
-# of docs/rust-core.md.
+# $contract. Used through ledger_jq (bin/lib/ledger-read.sh), which hands jq only the definitions a
+# program reaches, picked by line (bin/lib/ledger-slice.awk): start each top-level definition on a
+# line of its own with "def " at column 0, and no line of a string with "def " or "#". No definition
+# here has the name and arity of a builtin of jq's. Each *_problems def yields one string per
+# problem found. The contract checks of an append and of team-log --check are teamd's
+# (crates/teamd); lifecycle_problems, transition_problems and check_lifecycle stay here beside the
+# readers' fold, lifecycle, as the oracle tests/fold-check holds teamd's lifecycle check and fold
+# to, until step 5 of docs/rust-core.md.
 
 import "lifecycle" as $lifecycle;
 import "repo-moves" as $moves;
