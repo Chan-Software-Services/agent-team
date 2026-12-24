@@ -1123,7 +1123,7 @@ retired_words='merge_with_plan|merge-preapprov|merge-standing|plan-time|pre-appr
   grep -qF '`team-brief T<n> resume --name resume-<role> --force --set role=<role> --set brief=<that brief>' "$skill"
   grep -qF 'and `team-worker` has logged its `paused` itself (`cause=room`, or `cause=limit` for the week): leave it for the next `level-resume`' "$skill"
   grep -qF 'refused with 75, which logs that refusal itself (`paused cause=room role=<role>`, or `cause=limit` for the week, with its line)' "$skill"
-  grep -qF 'needs no act either: `level-resume` and `level-launch` name it once the week is no longer held, and only Daniel'"'"'s word raises `quota_reserve`' "$skill"
+  grep -qF 'needs no act either: `level-resume` and `level-launch` name it once the week is no longer held and it would be admitted, and only Daniel'"'"'s word raises `quota_reserve`' "$skill"
   grep -qF 'It refuses a task on Daniel'"'"'s hold, one with an open ask unless `--past-ask <id>` names it, and a feature task'"'"'s build before its plan' "$skill"
   grep -qF '"Shut down" is not a level: follow the `handoff` skill'"'"'s same-machine case.' "$skill"
   grep -qF 'run the same `team-worker` command again, with the brief you wrote for it' "$skill"

@@ -285,7 +285,7 @@ exec "$0.real" "$@"
 EOF
   run_bin -0 team-timers run
   # The coordinator step reads the status first, twice (team-capacity plan's read of the week,
-  # then its own), and the capacity step again later in the run.
+  # then its own), and the level step again later in the run.
   assert_equal "$(quota_calls | head -n 4)" "status --json
 status --json
 usage --if-due

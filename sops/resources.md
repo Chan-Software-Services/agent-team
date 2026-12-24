@@ -67,7 +67,7 @@ An example day on home-pc (30.6 GiB, 12 cores, the default settings, a reading e
 | `min_cores` | 1 | the slice's CPU quota floor, and the containers', so workers can still stow at none |
 | `min_gib` | 2 | the slice's `MemoryHigh` floor, for the same reason |
 | `load_per_core` | 1.5 | the load per core at or above which the cores are full, so new work waits ("Full cores" below) |
-| `quota_reserve` | 95 | the week's usage, in percent, at or above which no session is launched ("The week's reserve" below), above 0 and at most 100; 100 turns the check off |
+| `quota_reserve` | 95 | the week's usage, in percent, at or above which `admit` refuses a session's launch ("The week's reserve" below), above 0 and at most 100; 100 turns the check off |
 
 The evidence for the defaults is the plan's deep dive of 2026-11-01: 13 sessions at 0.3 to 0.55 GiB each; a Conventioner stack 0.6 GiB in use against 2.8 GiB of limits; one heavy run 4 to 6 GiB; a gate about 2.2 GiB (T19's measure); and Daniel's programs about 9.8 GiB of 30.6 GiB, which leaves `(30.6 - 9.8 - 4) / 30.6`, 0.55, so full is what a normal day allows.
 `min_gib` is the coordinator's call of 2026-11-01, the memory twin of `min_cores`.
@@ -298,7 +298,7 @@ T0 and ops are never asked, and the coordinator and the assistant start from scr
 A week that is not known admits the launch, a dry run too, with one line on stderr saying why, such as `team-capacity: the week's usage was last read 61 min ago, so its reserve is not held`: a reading over 60 minutes old, a window that has reset since its reading, no reading, or a `team-quota` that fails.
 While the week is held, `team-capacity plan` says so in a line of its own before its lists, and fits no stowed task and no refused launch, so no `level-resume` or `level-launch` finding names one.
 `team queue list` then says `no room: the week is at ...`, unless it has an earlier reason (level none, no budget, over budget, full cores), so no `queue-ready` finding names a proposal.
-`team-worker` logs a launch refused for the week as `paused cause=limit role=<role>`, and once the week is no longer held `level-launch` names it: "level: T5 is under the week's reserve again: launch its reviewer, refused for the week at <time>".
+`team-worker` logs a launch refused for the week as `paused cause=limit role=<role>`, and once the week is no longer held and the launch would be admitted, with nothing holding it, `level-launch` names it, the oldest refusal first: "level: T5 is under the week's reserve again: launch its reviewer, refused for the week at <time>".
 To change the reserve, on Daniel's word, set `quota_reserve` in the machine's `~/.config/agent-team/capacity.json` (100 turns the check off); the next admission reads it.
 
 ## Full cores

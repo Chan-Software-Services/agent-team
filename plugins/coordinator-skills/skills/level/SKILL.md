@@ -30,7 +30,7 @@ The team's use counts its memory in RAM and in swap against a budget of RAM, so 
   For a ticket builder of a parallel phase (its `paused` names a `brief-build-NN` brief, or a `brief-resume-build-NN` one for a relaunch, and `team-state T<n>` lists ticket NN's worktree), run `team-next T<n> --fill` instead, never by role: it launches each ticket ready under the cap, and its own 75 says which tickets wait for room.
   It never names a task on hold either: Daniel's hold and an ask no launch went past hold it wherever logged, and `waiting on=<who>` after the refusal keeps it unlaunched; `resumed id=<that park>` lifts it.
 - A launch refused for the CPU ("the machine's cores are full") needs no act: `level-resume` and `level-launch` name it once the load falls, and only Daniel's word raises `load_per_core` (`sops/resources.md`, "Full cores").
-- A launch refused for the week ("the week is at 96%, at its 95% reserve") needs no act either: `level-resume` and `level-launch` name it once the week is no longer held, and only Daniel's word raises `quota_reserve` (`sops/resources.md`, "The week's reserve").
+- A launch refused for the week ("the week is at 96%, at its 95% reserve") needs no act either: `level-resume` and `level-launch` name it once the week is no longer held and it would be admitted, and only Daniel's word raises `quota_reserve` (`sops/resources.md`, "The week's reserve").
 - `level` (an error) is `team-capacity`'s: fix what it names, or take it to Daniel.
 
 ## Stowing tasks
