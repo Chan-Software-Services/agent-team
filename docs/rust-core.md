@@ -1381,8 +1381,11 @@ A row added for a path or a kind the tables lack follows the first line of this 
 | `bin/lib/kill_rules.py` | `retires` | `harness` | 8 | On Linux, where the kernel is to hold a signal; macOS keeps it until its confinement is decided |
 | `bin/lib/launch.sh` | `harness-claude-code` | `harness` | 5c | |
 | `bin/lib/ledger-contract.json` | `team-model` | `none` | 2 | Generated from team-model's contract table (`teamd generate contract`), held by a drift test |
+| `bin/lib/ledger-lines.awk` | `team-model` | `none` | 5b | Picks the ledger's lines `ledger_read` reads; deleted with the last jq reader |
 | `bin/lib/ledger-push` | `team-core` | `vcs` | 5d | `ledger_push` for the `team` commands, until the records' push moves into the engine |
+| `bin/lib/ledger-read.sh` | `team-model` | `none` | 5b | `ledger_jq`, which loads the part of `ledger.jq` a program uses, and `ledger_read`, which reads the lines that hold its answer; deleted with the last jq reader |
 | `bin/lib/ledger-relay.sh` | `teamd` | `api` | 6 | Live today: `ledger_relay_spool` spools a confined session's event for the hook; deleted with it |
+| `bin/lib/ledger-slice.awk` | `team-model` | `none` | 5b | Picks the definitions `ledger_jq` loads; deleted with the last jq reader |
 | `bin/lib/ledger.jq` | `team-model` | `none` | 2 to 5b | Step 2 deleted its contract checks; the lifecycle fold stays the readers' fold and, with its problems and `check_lifecycle`, `teamd`'s oracle until step 5b |
 | `bin/lib/lifecycle.json` | `team-model` | `none` | 2 | Generated from team-model's lifecycle table, its paths included (`teamd generate lifecycle`), held by a drift test |
 | `bin/lib/nightly-suite` | `teamd` | `platform`, `clock` | 5c | The MacBook's nightly bats run and its item |

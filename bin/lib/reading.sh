@@ -11,8 +11,9 @@
 #                     linked worktree of), projects and registry (read_registry's, exit 1 when it
 #                     fails), worktrees (every registered project's linked worktrees, a JSON array
 #                     of {project, branch, worktree}) and ledger (the ledger, or /dev/null)
-#   READING_HELD      the jq program of the worktrees held, from the ledger as raw lines,
-#                     $worktrees and $home (held_worktrees in capacity.jq)
+#   READING_HELD      the program of the worktrees held, which ledger_jq runs with capacity and
+#                     stack included, from the ledger as raw lines and $worktrees (held_worktrees
+#                     in capacity.jq)
 #   machine_cpus      prints the machine's cores: TEAM_READING_CPUS, else nproc --all, never plain
 #                     nproc, which follows the cgroup's CPU quota; with no count, the reason,
 #                     returning 1
@@ -44,7 +45,7 @@
 # as team-capacity --help says.
 # shellcheck shell=bash
 
-READING_HELD='include "ledger"; include "upcast"; include "capacity"; include "stack"; ledger_events as $events | ($events | by_task) as $tasks
+READING_HELD='ledger_events as $events | ($events | by_task) as $tasks
   | held_worktrees($tasks; [open_worktrees($events | open_task_events | .[]; $home)]; $worktrees)'
 
 # The registry, read once, as the header's read_registry says.
@@ -317,7 +318,7 @@ fi'
   # The worktrees held, and the team paths: the team home, the code checkout, every project's pool
   # slots (pool_slots), each held worktree, and the gate's ~/.no-mistakes; every path resolved by
   # one realpath.
-  jq -nR -L "$TEAM_LIB" --arg home "$HOME" --argjson worktrees "$worktrees" "$READING_HELD" "$ledger" >"$work/held-given.json"
+  ledger_jq --include capacity --include stack "$READING_HELD" -nR --argjson worktrees "$worktrees" "$ledger" >"$work/held-given.json"
   mapfile -t paths < <(jq -r '.[].worktree' "$work/held-given.json")
   held_count=${#paths[@]}
   paths+=("$TEAM_HOME" "$TEAM_CODE" "$CODE" "$HOME/.no-mistakes")

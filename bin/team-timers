@@ -1063,9 +1063,10 @@ trim_failures() {
 }
 
 # The first line a sibling command wrote to stderr (in $err), without its "<script>: " prefix.
+# ledger_read's line that it reads the whole ledger is passed over: what failed then comes after it.
 first_error() {
   local line
-  line=$(grep -m1 . "$err" || true)
+  line=$(grep -v ': ledger_read: ' "$err" | grep -m1 . || true)
   line=${line#team project: }
   printf '%s\n' "${line#team-*: }"
 }
@@ -1805,16 +1806,15 @@ digest_step() {
 # the sessions left once FINISHED_TIMEOUT has passed are each a warning line.
 finished_step() {
   local ledger=$TEAM_HOME/ledger.jsonl sessions finished task role session out start=$SECONDS left=0
-  [[ -e $ledger ]] || ledger=/dev/null
   step_ok finished
   if ! sessions=$(timeout --kill-after="$KILL_SECONDS" "$FINISHED_CALL_TIMEOUT" claude agents --json 2>/dev/null </dev/null {run_fd}>&- |
     jq -ce 'select(type == "array")' 2>/dev/null); then
     finished_warning "cannot read the live session list (claude agents --json), so no finished session was stopped"
     return 0
   fi
-  if ! finished=$(ledger_jq 'ledger_events | by_task as $tasks | $sessions_f[0] as $sessions | plan_tasks($sessions)[] | .task as $task | .finished[]
+  if ! finished=$(ledger_read open 'open_ledger_events | by_task as $tasks | $sessions_f[0] as $sessions | plan_tasks($sessions)[] | .task as $task | .finished[]
       | select(.role != "planner" or any($tasks[$task][]; .event == "plan-approved")) | [$task, .role, .session] | @tsv' \
-    -nRr --slurpfile sessions_f <(printf '%s\n' "$sessions") "$ledger" 2>"$err"); then
+    -nRr --slurpfile sessions_f <(printf '%s\n' "$sessions") 2>"$err"); then
     finished_warning "cannot read $ledger ($(first_error)), so no finished session was stopped"
     return 0
   fi
