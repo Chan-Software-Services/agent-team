@@ -511,6 +511,62 @@ T2"
   assert_contains "$stderr" "team-close: left $tmp/agent-team-T2, which is no directory of this user's, where the task's session tmp would be"
 }
 
+# Go writes its module cache read-only, and a task's run leaves one in the session tmp. Each test
+# gives the user write again on what it made read-only before it asserts, so bats can remove it.
+@test "a read-only tree in the task's session tmp or session directories goes with it, and nothing a link in it names changes" {
+  run_bin -0 team-open home feature feat work "Do the work"
+  local slot=${home_slots[0]} tmp=$TEAM_SYSTEM_ROOT/tmp outside=$BATS_TEST_TMPDIR/outside dirs=$HOME/.config/agent-team/confine
+  local before after
+  mkdir -p "$slot/.scratch/task" "$tmp/agent-team-T1/go/pkg/mod/cache" "$dirs/T1/builder.home/cache" "$outside/sub"
+  echo "spec" >"$slot/.scratch/task/spec.md"
+  : >"$tmp/agent-team-T1/go/pkg/mod/cache/go.mod"
+  : >"$dirs/T1/builder.home/cache/file"
+  : >"$outside/sub/kept"
+  ln -s "$outside" "$tmp/agent-team-T1/go/link"
+  ln -s "$outside" "$dirs/T1/builder.home/link"
+  chmod -R a-w "$tmp/agent-team-T1" "$dirs/T1" "$outside"
+  before=$(stat -c '%a %n' "$outside" "$outside/sub" "$outside/sub/kept")
+  work_and_push "$slot" feature.txt
+
+  run_bin --separate-stderr team-close T1
+  after=$(stat -c '%a %n' "$outside" "$outside/sub" "$outside/sub/kept")
+  chmod -R u+w "$tmp" "$dirs" "$outside"
+  assert_equal "$status" 0
+  [[ ! -e $tmp/agent-team-T1 && ! -e $dirs/T1 ]]
+  assert_contains "$stderr" "team-close: removed $tmp/agent-team-T1/, the session tmp of the task's confined sessions"
+  assert_contains "$stderr" "team-close: removed $dirs/T1/, the session directories of the task's confined sessions"
+  [[ $stderr != *"Permission denied"* ]]
+  # The directory outside, which a link in each tree names, has the modes and the file it had.
+  assert_equal "$after" "$before"
+}
+
+@test "a session tmp or session directories the close cannot remove are one warning line each, with rm's last error, and the task still closes" {
+  [[ $(id -u) != 0 ]] || skip "root removes from a read-only directory"
+  run_bin -0 team-open home feature feat work "Do the work"
+  local slot=${home_slots[0]} tmp=$TEAM_SYSTEM_ROOT/tmp dirs=$HOME/.config/agent-team/confine chmod
+  mkdir -p "$slot/.scratch/task" "$tmp/agent-team-T1/go/a" "$tmp/agent-team-T1/go/b" "$dirs/T1/builder.home"
+  echo "spec" >"$slot/.scratch/task/spec.md"
+  : >"$tmp/agent-team-T1/go/a/one"
+  : >"$tmp/agent-team-T1/go/b/two"
+  : >"$dirs/T1/builder.home/session.json"
+  # The session tmp stays read-only, since the close's chmod of it fails, so rm fails on each file
+  # in it; the session directories are in a directory that takes no removal, so rm fails once.
+  chmod -R a-w "$tmp/agent-team-T1" "$dirs"
+  chmod=$(command -v chmod)
+  fails_on_call chmod agent-team-T1
+  work_and_push "$slot" feature.txt
+
+  run_bin --separate-stderr team-close T1
+  "$chmod" -R u+w "$tmp" "$dirs"
+  assert_equal "$status" 0
+  [[ -f $tmp/agent-team-T1/go/a/one && -f $tmp/agent-team-T1/go/b/two && -d $dirs/T1 ]]
+  assert_equal "$(grep -c 'agent-team-T1' <<<"$stderr")" 1
+  [[ $stderr == *"team-close: warning: could not remove all of $tmp/agent-team-T1/, the session tmp of the task's confined sessions: rm: cannot remove '$tmp/agent-team-T1/go/"*"': Permission denied"* ]]
+  assert_equal "$(grep -c "$dirs/T1" <<<"$stderr")" 1
+  assert_contains "$stderr" "team-close: warning: could not remove all of $dirs/T1/, the session directories of the task's confined sessions: rm: cannot remove '$dirs/T1': Permission denied"
+  assert_equal "$(events closed | jq -r .task)" T1
+}
+
 # What team-thread wait saves from an interview goes the same way.
 @test "an image team-thread wait saved goes with the task's captures, and into no archive" {
   run_bin -0 team-open home feature feat work "Do the work"
