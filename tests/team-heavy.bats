@@ -329,40 +329,6 @@ most_at_once() {
   [[ ! -e $BATS_TEST_TMPDIR/at-once ]]
 }
 
-# The user manager on Linux, as the systemctl stub: it answers, every scope's cgroup holds a
-# working set of <bytes> beside 3 GiB of page cache, and its CPUUsageNSec is <nsec>; with <end
-# bytes>, the first look at its cgroup reads <bytes>, which makes $BATS_TEST_TMPDIR/looked, and
-# every later one <end bytes>, the first taking <seconds> more after it makes looked. A stop of a
-# unit is logged and stops nothing (the run's process group is what a stop ends here):
-# fake_scopes <bytes> <nsec> [<end bytes> [<seconds>]]
-fake_scopes() {
-  local name bytes cache=3221225472 dir
-  stub_command uname
-  stub_reply uname Linux
-  for name in first end; do
-    bytes=$1
-    [[ $name == first || -z ${3:-} ]] || bytes=$3
-    dir=$TEAM_CGROUP_ROOT/sys/fs/cgroup/heavy-$name.scope
-    mkdir -p "$dir"
-    echo $((bytes + cache)) >"$dir/memory.current"
-    printf 'anon %d\nfile %d\nshmem 0\n' "$bytes" "$cache" >"$dir/memory.stat"
-    # With SCOPE_SWAP set, each scope's cgroup also holds that much swap.
-    [[ -z ${SCOPE_SWAP:-} ]] || echo "$SCOPE_SWAP" >"$dir/memory.swap.current"
-  done
-  stub_script systemctl <<SH
-case \$2 in
-  show)
-    if [[ \$3 == -P && \$4 == Version ]]; then echo 262
-    elif [[ \$3 == -P && \$4 == ControlGroup ]]; then
-      if [[ -e $BATS_TEST_TMPDIR/looked ]]; then echo /heavy-end.scope
-      else touch $BATS_TEST_TMPDIR/looked; sleep ${4:-0}; echo /heavy-first.scope; fi
-    else printf 'CPUUsageNSec=%s\\n' $2; fi ;;
-  stop) ;;
-  *) echo "systemctl stub: unplanned call: \$*" >&2; exit 127 ;;
-esac
-SH
-}
-
 # The cost lines team-heavy wrote, as [kind, peak_bytes, cpu_seconds] one per line.
 costs() {
   jq -c '[.kind, .peak_bytes, .cpu_seconds]' "$COSTS"
