@@ -696,6 +696,16 @@ holding() {
   [[ ! -e $HOME/.local/state/agent-team/capacity/admitted.json ]]
 }
 
+@test "with the week at its reserve a new task exits 75, claiming no number and taking no worktree" {
+  capacity_room $((16 * 1073741824)) full
+  local resets
+  resets=$(date -u -d '+3 days' +%FT%TZ)
+  week_reading 96 0 "$resets"
+  run_bin -75 --separate-stderr team-open proj feature feat crowded "Crowded"
+  assert_equal "$stderr" "team-open: no room to open a task: no room for session:builder: the week is at 96%, at its 95% reserve; it resets $(date -d "$resets" '+%a %H:%M')"
+  [[ ! -e $TEAM_HOME/tasks/T1 && ! -e $slots/1 && ! -e $primary/.claude/worktrees ]]
+}
+
 @test "finishing a half-open task asks for no room" {
   thread_refused
   run_bin -1 team-open proj feature feat flaky "Flaky"

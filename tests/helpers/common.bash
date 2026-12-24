@@ -1697,10 +1697,12 @@ level_applied() {
 # capacity_room <bytes> [<level>]: a stored reading, taken now, of a 32 GiB machine whose other
 # programs leave the team exactly <bytes> at full (no share bound under 28.8 GiB) and with none of
 # the team's work in it, so team-capacity admit reads it instead of taking one; with <level>, a
-# level record of manual mode at that level too.
+# level record of manual mode at that level too. It also writes week_reading 10, a week far under
+# its reserve.
 capacity_room() {
   local dir=$HOME/.local/state/agent-team/capacity
   mkdir -p "$dir"
+  week_reading 10
   jq -cn --argjson room "$1" '(32 * 1073741824) as $total | ($total - 4 * 1073741824 - $room) as $others
     | {at: (now | floor | todate), os: "linux", docker: true,
        memory: {total: $total, available: ($total - $others), team: 0, others: $others}, cpu: null,
@@ -1894,6 +1896,20 @@ quota_reading() {
       windows: {five_hour: {used: $hour, resets_at: $hour_resets}, seven_day: {used: $week, resets_at: $week_resets}},
       models: (if $fable == "" then [] else [{name: "Fable", used: ($fable | tonumber), resets_at: $week_resets}] end)}' \
     >"$state/quota.json"
+}
+
+# Write this machine's usage attempt record with a usage reading that holds only the week, as
+# team-quota usage writes one: week_reading <used> [<minutes ago>] [<resets_at>], by default read
+# now and resetting in 3 days. team-capacity admit judges the week's reserve from it.
+week_reading() {
+  local state=$HOME/.local/state/agent-team at resets
+  mkdir -p "$state"
+  at=$(date -u -d "-${2:-0} minutes" +%FT%TZ)
+  resets=${3:-$(date -u -d '+3 days' +%FT%TZ)}
+  jq -cn --arg at "$at" --argjson used "$1" --arg resets "$resets" \
+    '{at: $at, ok: true, why: null,
+      reading: {at: $at, machine: "home-pc", source: "usage", windows: {seven_day: {used: $used, resets_at: $resets}}, models: []}}' \
+    >"$state/quota-usage.json"
 }
 
 # A backlog story of <project> in the team home, its front matter as the backlog writes it:

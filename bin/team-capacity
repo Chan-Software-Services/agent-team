@@ -308,7 +308,8 @@
 #          sessions team-worker stopped just before it asks, which the reading still holds), and the
 #          kind's estimate: costs' when it has one, else --seed-bytes (team-stack gives the sum of
 #          the stack's mem_limits), else heavy_gib or session_gib, else 0. It judges level none,
-#          then memory, then the CPU. While the cores are full, as load judges them, new work waits:
+#          then memory, then the CPU, then, for a session:<role> kind alone, the week (below).
+#          While the cores are full, as load judges them, new work waits:
 #          a session for no task, any role of a task stowed and waiting to resume, and else a role
 #          but the reviewer that the task has never launched (launch_is_new in bin/lib/ledger.jq; a
 #          task with no ledger line is new). Everything else carries on work in flight and goes by
@@ -317,8 +318,17 @@
 #          work only when the cores are full and the kind is a session with a --task; a ledger that
 #          cannot be read then fails the admission with its reason, exit 1. With the load unread the
 #          admission goes by memory, its line (a dry run's too) ending "; the load average could not
-#          be read (<reason>), so memory alone decides". When the reserved memory plus the estimate
-#          is at most the budget and the CPU holds nothing, it exits 0, printing the admission's id
+#          be read (<reason>), so memory alone decides".
+#          The week is Claude Code's seven_day usage window, read as team-quota status --json's
+#          week, before the lock is taken and not at all when quota_reserve is 100. It is held
+#          while a fresh reading of a window that has not reset has its use at or over
+#          quota_reserve, which refuses every session:<role>, work in flight too, and no stack,
+#          heavy run or gate; sessions already running go on. With the week not known (no reading,
+#          one too old, a window reset since, or a failing team-quota) the admission goes by memory
+#          and the CPU, and one line on stderr says why, on a dry run too: "team-capacity: the
+#          week's usage was last read 61 min ago, so its reserve is not held".
+#          When the reserved memory plus the estimate is at most the budget and neither the CPU
+#          nor the week holds the launch, it exits 0, printing the admission's id
 #          (12 lowercase hex digits from /dev/urandom, made again on a clash with a kept one) alone
 #          on its first line
 #          and saying so on its second, and keeps the admission in
@@ -333,7 +343,9 @@
 #          nothing starts; room comes when Daniel raises the level" ("when the level rises" in auto
 #          mode), and for the CPU "no room for session:builder: the machine's cores are full since
 #          22:19: load 29.02 on 8 cores over 5 minutes, 3.63 per core, and new work waits at 1.5 or
-#          more; room comes when the running work eases". Above none, with no reading to size the
+#          more; room comes when the running work eases", and for the week "no room for
+#          session:builder: the week is at 96%, at its 95% reserve; it resets Thu 09:00". Above
+#          none, with no reading to size the
 #          budget by, exit 1 with the reason. With --dry-run it judges the same way, under the same
 #          lock and reading, but keeps no admission, makes no id and writes nothing to
 #          admitted.json: with room it exits 0 printing one line, "room for session:builder at full
@@ -350,7 +362,8 @@
 #          not of 12 lowercase hex digits, or any other argument, is a usage error.
 # plan     What brings the team back under the level's memory budget, and what may come back,
 #          from the stored readings only (it takes none, so the sweep and the heartbeat read it
-#          fast), the load now, the ledger and the session list (claude agents --json, or with
+#          fast), the load now, the week as admit reads it, the ledger and the session list
+#          (claude agents --json, or with
 #          --sessions the list a caller already read, such as team-sweep's, kept in <file>, whose
 #          time is taken as the time that list was read, so write it straight after the read; an
 #          unreadable one fails it, exit 1). --tasks <file>, with --sessions only, takes the open
@@ -387,9 +400,12 @@
 #          (after its latest refusal in the stow's place). While the cores are full (load),
 #          no task stowed fits, nor one with a refused launch whose first role is new work, as
 #          admit says, though memory would take it; one held so takes nothing from the others,
-#          and a refused reviewer keeps its verdict by memory. The stop and stow steps are by memory
-#          alone. Text, its first line while the cores are full load's line as a sentence, "The
-#          machine's cores are full since 22:19: ...", then: "Over budget at minor (30%): 14.5 GiB
+#          and a refused reviewer keeps its verdict by memory. While the week is held, as admit
+#          judges it, no resume or launch entry fits, a stowed task's included. The stop and stow
+#          steps are by memory alone. Text, its first line while the cores are full load's line as
+#          a sentence, "The machine's cores are full since 22:19: ...", next, while the week is
+#          held, a line of its own, "The week is at 96%, at its 95% reserve; it resets Thu 09:00.",
+#          then: "Over budget at minor (30%): 14.5 GiB
 #          reserved of 9.6 GiB.", then "  stop T1-reviewer aaaa0012, its work handed on: frees
 #          1.0 GiB", "  stop conventioner-3 of T3, no busy session in its worktree: frees
 #          3.0 GiB", "  stow T3: frees 4.0 GiB", then "Stowed, waiting to resume, oldest stow
@@ -400,7 +416,10 @@
 #          ", on hold, not launched: <what holds it>". With --json {schema:
 #          "team-capacity-plan/1", mode, level, share, budget (bytes, null with no reading above
 #          none), reserved, over, confirmed,
-#          cpu_load (load --json's object), stop_sessions: [{task, role, session, frees}],
+#          cpu_load (load --json's object), week: {used, reserve, resets_at, reset_text, held,
+#          error (why the week is not known, else null), says} (at a quota_reserve of 100 nothing
+#          is read, so used, resets_at and reset_text are null), stop_sessions: [{task, role,
+#          session, frees}],
 #          stop_stacks: [{task, name, worktree, frees}], stow: [{task, opened, frees}], resume:
 #          [{task, stowed, roles, needs, fits, hold (the text, or null)}], launch: [{task, refused,
 #          roles, cause, needs, fits, hold}]}, bytes throughout; each step list is [] unless
@@ -431,6 +450,8 @@
 #   min_cores        above 0, default 1: the CPU quota's floor
 #   min_gib          above 0, default 2: the slice's MemoryHigh floor
 #   load_per_core    above 0, default 1.5: the load per core at which the cores are full
+#   quota_reserve    above 0 and at most 100, default 95: the week's usage, in percent, at or
+#                    over which admit refuses a session's launch; 100 turns the check off
 # A file that is not one JSON object, a key of the wrong kind and an unknown key are refused by
 # sample, load, status and costs, naming each (exit 1).
 #
@@ -1399,6 +1420,18 @@ load_report() {
   fi
 }
 
+# Sets WEEK to capacity_week's object (capacity.jq) from team-quota status read now, after
+# read_settings. At a reserve of 100, which holds nothing, nothing is read.
+read_week() {
+  QUOTA_STATUS=null QUOTA_ERROR=''
+  if jq -e -L "$TEAM_LIB" 'include "capacity"; include "stack"; capacity_settings.quota_reserve < 100' \
+    <<<"$GIVEN" >/dev/null; then
+    quota_read 10 2
+  fi
+  WEEK=$(jq -nc -L "$TEAM_LIB" --argjson given "$GIVEN" --argjson quota "$QUOTA_STATUS" --arg error "$QUOTA_ERROR" \
+    'include "capacity"; include "stack"; capacity_week($given | capacity_settings; $quota.week; $error)')
+}
+
 status() {
   local cpu
   read_settings
@@ -1452,7 +1485,7 @@ take_admit_lock() {
 # and the admissions and whether the newest reading is under 10 minutes old, a reading taken first
 # when it is not, as fresh_reading does; another makes the estimate, the status and the admission.
 admit() {
-  local fd read=false budget admitted entry id cpu new=false
+  local fd read=false budget admitted entry note id cpu new=false
   read_settings
   mkdir -p "$STATE"
   # release_stopped_admissions' list, read before the lock: however long the lock takes, it judges
@@ -1466,6 +1499,8 @@ admit() {
   if [[ $kind == session:* ]] && jq -e .full <<<"$cpu" >/dev/null; then
     new=$(asked_is_new)
   fi
+  WEEK=null
+  [[ $kind != session:* ]] || read_week
   exec {fd}>>"$ADMIT_LOCK"
   take_admit_lock "$fd"
   holding_admit_lock=1
@@ -1485,8 +1520,8 @@ admit() {
   # admit.
   status_program "$kind" "$read" '
     kind_estimate($costs.costs; $status.settings; $kind; $seed) as $estimate
-    | if $status.room.budget_bytes == null and $status.room.level != "none" then false, false, "", ""
-      else capacity_admit($status; $kind; $estimate.bytes; $cpu; $new) as $admit
+    | if $status.room.budget_bytes == null and $status.room.level != "none" then false, false, "", "", ""
+      else capacity_admit($status; $kind; $estimate.bytes; $cpu; $new; $week) as $admit
       | true, $admit.admitted,
         (if $admit.admitted and $dry then ""
          elif $admit.admitted then
@@ -1494,25 +1529,27 @@ admit() {
                             name: ($name | select(. != "") // null), bytes: $estimate.bytes,
                             pid: (if $kind | startswith("heavy:") then $heavy[0].pid else null end)}] | tojson
          else "" end),
+        (if $admit.admitted and $week.error != null then $week.says else "" end),
         (if $admit.admitted and $dry then $admit.says | sub("^admitted "; "room for ") | sub(" before it(?=;|$)"; "")
          else $admit.says end) end' \
     -r --arg kind "$kind" --arg task "$task" --arg name "$name" --argjson seed "$seed" --arg id "$id" \
-    --argjson dry "$dry_run" --argjson cpu "$cpu" --argjson new "$new" >"$work/admit"
-  { IFS= read -r budget && IFS= read -r admitted && IFS= read -r entry; } <"$work/admit"
+    --argjson dry "$dry_run" --argjson cpu "$cpu" --argjson new "$new" --argjson week "$WEEK" >"$work/admit"
+  { IFS= read -r budget && IFS= read -r admitted && IFS= read -r entry && IFS= read -r note; } <"$work/admit"
   [[ $budget == true ]] ||
     die "no reading of the machine's load, so no budget to admit $kind by: team-capacity sample says why it takes none"
   if [[ $admitted != true ]]; then
-    tail -n +4 "$work/admit" >&2
+    tail -n +5 "$work/admit" >&2
     return 75
   fi
+  [[ -z $note ]] || printf 'team-capacity: %s\n' "$note" >&2
   if [[ $dry_run == true ]]; then
-    tail -n +4 "$work/admit"
+    tail -n +5 "$work/admit"
     return 0
   fi
   printf '%s\n' "$entry" >"$ADMITTED.$$"
   mv -f "$ADMITTED.$$" "$ADMITTED"
   printf '%s\n' "$id"
-  tail -n +4 "$work/admit"
+  tail -n +5 "$work/admit"
 }
 
 # Whether the session admit is asked for is new work, true or false: one for no task is, else as
@@ -1582,6 +1619,7 @@ plan() {
   [[ -z $tasks_file ]] || ledger=/dev/null
   [[ -r $ledger ]] || die "could not read $ledger"
   cpu=$(load_verdict)
+  read_week
   # The open tasks (--tasks' file, else the ledger's, plan_tasks over them as ledger_jq reads them)
   # and the plan in one program, the ledger its input.
   jq -nR -L "$TEAM_LIB" --slurpfile contract "$TEAM_LIB/ledger-contract.json" --arg home "$HOME" '
@@ -1591,8 +1629,8 @@ plan() {
                    readings: ($readings | split("\n") | stored_readings | .readings),
                    costs: $costs[0].costs, heavy: $heavy[0], admitted: $admitted[0], now: now,
                    tasks: (if $tasks_f == [] then (open_ledger_events | plan_tasks($sessions)) else $tasks_f[0] end),
-                   sessions: $sessions, cpu_load: $cpu})' \
-    --slurpfile tasks_f "${tasks_file:-/dev/null}" --argjson cpu "$cpu" --argjson given "$GIVEN" --slurpfile sessions_f <(printf '%s\n' "$LIVE_SESSIONS") --rawfile readings <(cat "$READINGS" 2>/dev/null || true) \
+                   sessions: $sessions, cpu_load: $cpu, week: $week})' \
+    --slurpfile tasks_f "${tasks_file:-/dev/null}" --argjson cpu "$cpu" --argjson week "$WEEK" --argjson given "$GIVEN" --slurpfile sessions_f <(printf '%s\n' "$LIVE_SESSIONS") --rawfile readings <(cat "$READINGS" 2>/dev/null || true) \
     --slurpfile level "$work/level.json" --slurpfile costs "$work/costs.json" --slurpfile heavy "$work/heavy.json" \
     --slurpfile admitted "$work/admitted.json" "$ledger" >"$work/plan.json" || die "could not make the plan"
   if ((json)); then
