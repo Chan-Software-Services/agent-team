@@ -1,9 +1,11 @@
 #!/usr/bin/env bats
 # bin/lib/gate-rules.md: the rules every agent of the gate reads, its CPU load cap, its scratch
-# under the worktree's .scratch/gate/, its kill by the agent's own pid and its names without a
-# task's; and the SessionStart hook of bin/lib/gate-claude-settings.json that loads them on a
-# Claude Code gate, run here as Claude Code runs a hook's command. tests/opencode-gate.bats holds
-# the instructions that load them on an opencode gate.
+# under the worktree's .scratch/gate/, its kill by the agent's own pid, its names without a
+# task's and its script that changes data only read; the SessionStart hook of
+# bin/lib/gate-claude-settings.json that loads them on a Claude Code gate, run here as Claude Code
+# runs a hook's command; and that file's deny rules, judged by the suite's model of how Claude
+# Code matches a rule (denied_in) and held to settings/worker.json's. tests/opencode-gate.bats
+# holds the instructions that load the rules on an opencode gate.
 
 load helpers/common
 
@@ -76,7 +78,7 @@ gate_rules_drift() {
   done
 }
 
-@test "the rules hold the team's load cap with its timeout, the scratch under .scratch/gate/, the kill by the agent's own pid, and names without a task's" {
+@test "the rules hold the team's load cap with its timeout, the scratch under .scratch/gate/, the kill by the agent's own pid, names without a task's, and a script that changes data only read" {
   local rules
   rules=$(<"$REPO_ROOT/bin/lib/gate-rules.md")
   assert_contains "$rules" 'Add at most 4 busy CPU cores of load of your own beyond the project'"'"'s own test command'
@@ -86,6 +88,8 @@ gate_rules_drift() {
   assert_contains "$rules" 'and remove the directory by the path `mktemp` printed.'
   assert_contains "$rules" 'stop it by that pid alone once its run ends, never by `pkill`, `killall` or a kill of a `pgrep` or `ps` search'
   assert_contains "$rules" 'never after the branch, a task or ticket id (such as `TEAM_TASK`'"'"'s value)'
+  assert_contains "$rules" 'Only read a script whose run changes data (a migration, a seeder, a reset) when the run'"'"'s intent says it is not run or the project'"'"'s production would be its target'
+  assert_contains "$rules" 'never run it, and never import it, a loop that imports each changed module included'
 }
 
 @test "a Claude Code gate's agents read the rules at each session start, its compactions and resumes included" {
