@@ -2876,6 +2876,56 @@ listed() {
   assert_contains "$output" "$five at a1b2c3d is not in every list Daniel may have been reading at Discord message "
 }
 
+# An item that left the waiting list and came back ends its id in the second it came back
+# (team-model's ItemId::again): that one time is no part of its PR's URL.
+@test "merge-approved in #coordinator counts a listed item opened again, and holds it to the rest of the list rule" {
+  opened_task T14
+  local pulls=https://github.com/owner/proj/pull again=/2026-12-08T01:00:00Z
+  local five=$pulls/5 six=$pulls/6 one=a1b2c3d4e5f60718293a4b5c6d7e8f9012345678
+  local two=b1b2c3d4e5f60718293a4b5c6d7e8f9012345678
+  run_bin -0 team-log T14 pr url=$five head=$one
+  run_bin -0 team-log T14 pr url=$six head=$two
+  listed 20 "1 $five$again a1b2c3d" "2 $six$again c1b2c3d"
+  run_bin -0 team-log T14 merge-approved url=$five message="$(soon)" head=$one item=1
+  run_bin -0 team-log T14 merge-approved url=$five message="$(soon)" head=$one
+  # The reopened item shows another head.
+  run_bin -1 team-log T14 merge-approved url=$six message="$(soon)" head=$two item=2
+  assert_contains "$output" "item 2 is not $six at b1b2c3d in every list Daniel may have been reading"
+  # Another number holds the PR.
+  run_bin -1 team-log T14 merge-approved url=$five message="$(soon)" head=$one item=2
+  assert_contains "$output" "item 2 is not $five at a1b2c3d in every list Daniel may have been reading"
+  # A newer list that gives 1 to another PR.
+  listed 5 "1 $six$again b1b2c3d"
+  run_bin -1 team-log T14 merge-approved url=$five message="$(soon)" head=$one item=1
+  assert_contains "$output" "item 1 is not $five at a1b2c3d in every list Daniel may have been reading"
+  run_bin -1 team-log T14 merge-approved url=$five message="$(soon)" head=$one
+  assert_contains "$output" "$five at a1b2c3d is not in every list Daniel may have been reading"
+}
+
+@test "merge-approved in #coordinator takes one time off a listed item's id, and nothing else" {
+  opened_task T14
+  local pulls=https://github.com/owner/proj/pull one=a1b2c3d4e5f60718293a4b5c6d7e8f9012345678
+  local again=/2026-12-08T01:00:00Z n
+  # The item of another PR, its number starting with this one's.
+  run_bin -0 team-log T14 pr url=$pulls/7 head=$one
+  local ids=("$pulls/75$again")
+  # Two times, a slash after the time, another way to write a time, no such day, and no time.
+  local ends=("$again/2026-12-08T02:00:00Z" "$again/" /2026-12-08T01:00:00+00:00
+    /2026-12-08T01:00:00.5Z /2026-02-30T01:00:00Z /files)
+  for n in "${!ends[@]}"; do
+    run_bin -0 team-log T14 pr url="$pulls/$((n + 8))" head=$one
+    ids+=("$pulls/$((n + 8))${ends[n]}")
+  done
+  local items=()
+  for n in "${!ids[@]}"; do items+=("$((n + 7)) ${ids[n]} a1b2c3d"); done
+  listed 20 "${items[@]}"
+  for n in "${!ids[@]}"; do
+    n=$((n + 7))
+    run_bin -1 team-log T14 merge-approved url="$pulls/$n" message="$(soon)" head=$one item="$n"
+    assert_contains "$output" "item $n is not $pulls/$n at a1b2c3d in every list Daniel may have been"
+  done
+}
+
 @test "merge-approved in #coordinator is held to the latest list posted 15 minutes before it, and the lists after it, never to older ones" {
   opened_task T14
   local five=https://github.com/owner/proj/pull/5 one=a1b2c3d4e5f60718293a4b5c6d7e8f9012345678 two=b1b2c3d4e5f60718293a4b5c6d7e8f9012345678
