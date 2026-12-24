@@ -184,10 +184,10 @@
 # what slowed it. TESTS_TIMINGS names the timings file it and tests/shards read (default
 # tests/timings.tsv), and TESTS_SLOWER_BY the margin in seconds (a whole number, default 60, else
 # refused); neither changes the exit code. On CI, TESTS_TIMINGS names shard-plan's timings, the
-# latest successful run's seconds (a copy of the committed tests/timings.tsv only when that job
-# cannot read a run, which it warns of), so refreshing the committed file changes only that there; a
-# run without TESTS_TIMINGS, a local one, reads the committed file, which goes stale, so only then
-# does the advice add refreshing it with tests/shards update if its seconds are stale.
+# merge queue's latest successful run's seconds, scaled by the committed tests/timings.tsv (a copy
+# of that file only when that job cannot read a run, which it warns of); a run without
+# TESTS_TIMINGS, a local one, reads the committed file, which goes stale, so only then does the
+# advice add refreshing it with tests/shards update if its seconds are stale.
 # Exit 0 when every check passes, 75 when the wait for the heavy-run lock runs out; CI runs each
 # part as its own job. The last line is the wall time, so a slower suite shows, and when the bats
 # ran, how many files at once.
