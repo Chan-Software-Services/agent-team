@@ -518,7 +518,7 @@ pause() {
   "$PAUSE_SLEEP" "$1"
 }
 
-# wait_for_condition [--alive <pid>] <seconds> <what> [!] <command>...: the tests' one bounded
+# wait_for_condition [--alive <pid>] <seconds> <what> [!] <command>...: the tests' shared bounded
 # wait. It asks <command> (with !, whether it fails) until it holds, pausing 0.05 seconds after
 # each ask that finds it does not, and returns 1 saying "waited <seconds> s for <what>" on stderr
 # once <seconds> of pauses have passed, so a wait that runs out fails where it is and names what

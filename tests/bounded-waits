@@ -13,7 +13,7 @@
 # the wait's own condition, as in "until (( $(wc -l <log) >= 3 )); do sleep 0.1; done", is no
 # deadline. A for loop is not judged: its list bounds it. Nor is a call of wait_for_condition
 # (tests/helpers/common.bash), the tests' shared wait, which is no loop of the caller's: its own
-# loop holds the deadline, and a test waits with it wherever it can call it.
+# loop holds the deadline.
 # It reads the file's own shell as the lexer tests/helpers/shell_source.py reads it (as
 # tests/guard-paths, tests/bound-kills and tests/bare-negations do): a comment is left as it is, a
 # single-quoted string is not code. It reads two kinds more as shell, a nested read at the file's

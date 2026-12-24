@@ -1,8 +1,9 @@
 #!/usr/bin/env bats
-# wait_for_condition (tests/helpers/common.bash), the tests' one bounded wait: it asks a command
+# wait_for_condition (tests/helpers/common.bash), the tests' shared bounded wait: it asks a command
 # until it succeeds, pausing between asks, and a wait that runs out fails there, saying what it
 # waited for. The asks are counted by the condition and the pauses by a stub of the machine's
-# sleep, so no case here waits for real or reads a clock.
+# sleep, so no case here reads a clock, and only the case of a test's own sleep stub pauses for
+# real, twice.
 # shellcheck disable=SC2030,SC2031 # each test is a subshell of its own, so what one sets is its own
 
 load helpers/common
@@ -34,6 +35,7 @@ asks() {
 counted_pauses() {
   stub_command sleep
   : >"$STUB_FIXTURES/sleep.out"
+  # shellcheck disable=SC2034 # pause (tests/helpers/common.bash) runs it
   PAUSE_SLEEP=$BATS_TEST_TMPDIR/stubs/sleep
 }
 
