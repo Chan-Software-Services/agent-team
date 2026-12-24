@@ -27,6 +27,7 @@ archive() {
 #!/usr/bin/env bash
 set -euo pipefail
 echo "$*" >>"$STUB_CALLS/setuptool.log"
+cat "$HOME/.config/systemd/user/docker.service.d/agent-team.conf" >"$STUB_CALLS/drop-in-at-setup" 2>/dev/null || true
 [[ ! -e $STUB_FIXTURES/setuptool-sleeps ]] || sleep 1
 # The real tool looks for these on PATH.
 command -v dockerd-rootless.sh rootlesskit >/dev/null
@@ -97,6 +98,7 @@ EOF
   stub_script systemctl <<'EOF'
 case "$*" in
   '--user show-environment') [[ ! -e $STUB_FIXTURES/no-systemd ]] ;;
+  '--user daemon-reload') ;;
   '--user restart docker.service') [[ ! -e $STUB_FIXTURES/restart-fails ]] ;;
   *) exit 1 ;;
 esac
@@ -172,6 +174,15 @@ refused() {
   assert_equal "$(restarts) $(calls docker 'context')" "1 1"
   run find "${dir%/*}" -mindepth 1 -maxdepth 1 -printf '%f\n'
   assert_equal "$(sort <<<"$output")" $'docker-rootless\ndocker-rootless.lock'
+}
+
+@test "install keeps the daemon in RootlessKit's network namespace, set before anything starts it" {
+  rootless_docker 0 install
+  assert_equal "$(cat "$STUB_CALLS/drop-in-at-setup")" \
+    $'[Service]\nEnvironment=DOCKERD_ROOTLESS_ROOTLESSKIT_DETACH_NETNS=false'
+  # The set-up tool reloads nothing where an earlier run left the service's file.
+  run grep -o -e daemon-reload -e restart "$STUB_CALLS/systemctl.log"
+  assert_equal "$output" $'daemon-reload\nrestart'
 }
 
 @test "install takes the aarch64 archive and its hash on aarch64, and no other architecture" {

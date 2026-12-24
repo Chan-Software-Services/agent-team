@@ -6,8 +6,10 @@
 #   install  Sets it up, and is safe to run again. It downloads Docker's rootless archive of the
 #            version it pins, checks its SHA-256 and unpacks it into
 #            ~/.local/share/agent-team/docker-rootless/ beside a link to the installed docker. It
-#            runs the archive's `dockerd-rootless-setuptool.sh install`, which writes and enables
-#            the user service docker.service and makes the rootless context, then selects that
+#            writes a drop-in for the user service docker.service, agent-team.conf, which keeps the
+#            daemon in RootlessKit's network namespace so that the installed dockerd may be older
+#            than the archive. It runs the archive's `dockerd-rootless-setuptool.sh install`, which
+#            writes and enables that service and makes the rootless context, then selects that
 #            context and waits up to 60 s for the daemon. Done already, it changes nothing; another
 #            version unpacked is replaced and the service restarted.
 #
@@ -101,7 +103,7 @@ unpack() {
 }
 
 install() {
-  local user uid arch hash needs=() lock log tries=0 deadline
+  local user uid arch hash needs=() lock drop_in log tries=0 deadline
   [[ $TEAM_KERNEL == Linux ]] ||
     die "rootless Docker is set up on Linux only: on macOS Daniel opens Docker Desktop in this account's desktop session"
   arch=$(uname -m)
@@ -131,6 +133,15 @@ install() {
     done_line
     return
   fi
+
+  # The archive's script gives the daemon a network namespace apart from RootlessKit's by default,
+  # where a dockerd older than 29.5 is refused iptables; switched off, each version runs.
+  drop_in=${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user/docker.service.d
+  mkdir -p "$drop_in"
+  printf '[Service]\nEnvironment=DOCKERD_ROOTLESS_ROOTLESSKIT_DETACH_NETNS=false\n' \
+    >"$drop_in/agent-team.conf"
+  # The set-up tool reloads nothing where the service's file is there already.
+  systemctl --user daemon-reload || die "systemctl --user daemon-reload failed"
 
   log=$(team_mktemp)
   # The tool finds its own programs on PATH.

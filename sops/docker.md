@@ -18,6 +18,8 @@ On a host with a team account (`sops/own-user.md`), that is the team account's o
 - `team-doctor`'s `docker` line says when the daemon that answers is rootless, and gives the fix when none answers.
 - A rootless daemon is slower for traffic out of a container than the machine's Docker; published ports are fast.
 - Its service is the user's `docker.service`: `journalctl --user -u docker.service` reads its log and `systemctl --user restart docker.service` restarts it.
+- The install gives that service a drop-in, `~/.config/systemd/user/docker.service.d/agent-team.conf`, which keeps the daemon in RootlessKit's network namespace.
+  Without it, a host's `dockerd` older than 29.5 does not start under the archive's scripts: its `iptables` is refused with `Permission denied`.
 - `tests/rootless-docker-drill` checks such a daemon for real: run it as the account, or let `.github/workflows/rootless-docker.yml` run it on a GitHub runner.
 
 ## The labels contract
