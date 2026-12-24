@@ -1,9 +1,19 @@
 # How a script reads the ledger with its jq library, bin/lib/ledger.jq: sourced by bin/lib/team.sh,
-# never run. Provides ledger_jq.
+# never run. Provides ledger_jq, which runs a program with the library, and ledger_read, which runs
+# one over the ledger's lines that hold its answer.
 #
 # jq compiles every definition it is given, used or not, and the whole library costs each call more
 # than most programs do, so ledger_jq hands jq the definitions its program reaches and no other, as
 # bin/lib/ledger-slice.awk picks them.
+#
+# jq also parses every line it is given, and most of the ledger is closed tasks' events, so
+# ledger_read drops lines as text first. Only a read of one task's events, of every open task's
+# events, or of the default merge word's may use it. A read that needs a closed task's lines may
+# not, and passes the ledger to ledger_jq itself:
+#   the standing withdrawals of the default word (default_withdrawals), which count the projects of
+#     every task;
+#   the sweep, team-merge's snapshot, the thread archive, the digest, the retro, team-time and
+#     team-current check.
 # shellcheck shell=bash
 
 # The longest text ledger_jq hands jq cut down, in bytes: Linux refuses an argument of 128 KiB. A
@@ -81,4 +91,77 @@ ledger_jq() {
   done
   echo "$line: running it on the whole ledger.jq" >&2
   "${jq[@]}" "$whole" "$@"
+}
+
+# The words ledger_read's filter looks for: the kind that closes a task (the lifecycle table's
+# "close" effect) and the default merge word's kinds (default_kinds in ledger.jq). A kind the wire
+# renames to one of them goes here too; tests/ledger-read.bats holds the list to the tables.
+LEDGER_CLOSE_KIND=closed
+LEDGER_DEFAULT_KINDS=(merge-default-withdrawn merge-default-restored merge-delegated
+  merge-delegation-withdrawn merge-breaker-tripped)
+
+# The ledger's lines that <mode>, as ledger_read takes it, needs, or 1 when a step failed:
+# _ledger_lines <mode> <ledger>
+#
+# Both passes read the bytes the ledger had at the start, so a line appended between them, which
+# may close a task or word it, is in neither. It runs in a subshell, whose pipefail tells of a step
+# that failed in the middle of a pipe whatever its caller sets.
+_ledger_lines() (
+  set -o pipefail
+  local mode=$1 ledger=$2 size tells words
+  size=$(stat -Lc %s "$ledger") || exit 1
+  if [[ $mode != open && $mode != worded ]]; then
+    head -c "$size" "$ledger" | _ledger_grep "\"$mode\"" || exit 1
+    exit 0
+  fi
+
+  # jq tells which tasks closed and which are worded, so a torn line closes nothing.
+  words=("${LEDGER_DEFAULT_KINDS[@]/#/\"}")
+  words=("${words[@]/%/\"}")
+  [[ $mode == worded ]] || words+=("\"$LEDGER_CLOSE_KIND\"")
+  # shellcheck disable=SC2016 # jq's variables.
+  tells=$(head -c "$size" "$ledger" | _ledger_grep "${words[@]}" |
+    jq -nrR --arg close "$LEDGER_CLOSE_KIND" --arg kinds "${LEDGER_DEFAULT_KINDS[*]}" '
+      (reduce ($kinds | splits(" ")) as $kind ({}; .[$kind] = "worded") | .[$close] = "closed") as $marks
+      | inputs | fromjson? | objects | select((.event | type) == "string" and $marks[.event] != null)
+      | select((.task | type) == "string" and (.task | test("\\AT[0-9]+\\z")))
+      | "\($marks[.event]) \(.task)"') || exit 1
+  { printf '%s\n' ${tells:+"$tells"} '' && head -c "$size" "$ledger"; } |
+    LC_ALL=C awk -v mode="$mode" -v close_kind="$LEDGER_CLOSE_KIND" -f "$TEAM_LIB/ledger-lines.awk" || exit 1
+)
+
+# The lines of stdin that hold one of the texts, or a \u escape, which may spell it; none is no
+# failure: _ledger_grep <text>...
+_ledger_grep() {
+  local text args=(-e '\u')
+  for text; do args+=(-e "$text"); done
+  LC_ALL=C grep -aF "${args[@]}" || (($? == 1))
+}
+
+# Run <program> as ledger_jq does, over the ledger's lines that hold its answer, which it is given
+# last, as a file; /dev/null when there is no ledger:
+# ledger_read open|worded|T<n> <program> [jq options...]
+#   open    the lines of each task that is not closed, or that logged an event of the default merge
+#           word: the open tasks' events (open_ledger_events)
+#   worded  the lines of each task that logged such an event: default_events
+#   T<n>    the lines that name the task
+# Other lines come too, so the program selects its own. When a step of the filter fails, it says so
+# in one line on stderr and the program reads the ledger itself.
+ledger_read() {
+  local mode=$1 ledger=$TEAM_HOME/ledger.jsonl kept='' status=0
+  shift
+  [[ -e $ledger ]] || ledger=/dev/null
+  # A task named by anything but letters and digits may be spelled in more than one way.
+  if [[ $ledger == /dev/null || $mode == *[!A-Za-z0-9]* ]]; then
+    ledger_jq "$@" "$ledger"
+    return
+  fi
+  if kept=$(team_mktemp 2>/dev/null) && _ledger_lines "$mode" "$ledger" 2>/dev/null >"$kept"; then
+    ledger_jq "$@" "$kept" || status=$?
+  else
+    echo "${0##*/}: ledger_read: the filter of the ledger's lines failed: reading all of it" >&2
+    ledger_jq "$@" "$ledger" || status=$?
+  fi
+  team_tmp_rm "$kept"
+  return "$status"
 }
