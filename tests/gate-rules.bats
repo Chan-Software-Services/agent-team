@@ -37,3 +37,33 @@ setup() {
   run -0 bash -c "$command" </dev/null
   assert_equal "$output" "$(<"$RULES")"
 }
+
+# The gate's Claude loads no user settings and is not started by team-worker, so no deny rule of
+# settings/worker.json reaches it: its own settings file refuses what reaches production or real
+# data. Conventioner's email migration rewrites every account's address.
+@test "a Claude Code gate's agents are denied running the email migration script, while reading and searching it and an ordinary test run stay allowed" {
+  local settings=$REPO_ROOT/bin/lib/gate-claude-settings.json command
+  while IFS= read -r command; do
+    denied_in "$settings" "$command" || { echo "not denied: $command" >&2; return 1; }
+  done <<'COMMANDS'
+python back-end/migrations/migrate_user_emails.py --apply
+cd back-end && python3 -m migrations.migrate_user_emails
+scripts/th-compose.sh exec api python migrations/migrate_user_emails.py
+scripts/th-compose.sh run --rm api migrate_user_emails
+uv run back-end/migrations/migrate_user_emails.py
+COMMANDS
+  while IFS= read -r command; do
+    if denied_in "$settings" "$command"; then echo "denied: $command" >&2; return 1; fi
+  done <<'COMMANDS'
+cat back-end/migrations/migrate_user_emails.py
+grep -n email back-end/migrations/migrate_user_emails.py
+git log -p -- back-end/migrations/migrate_user_emails.py
+pytest
+pytest back-end/tests/test_migrate_user_emails.py
+uv run pytest
+npm test
+git log
+scripts/th-compose.sh up -d
+scripts/th-compose.sh exec api pytest
+COMMANDS
+}
