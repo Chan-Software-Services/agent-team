@@ -20,7 +20,7 @@ use team_model::proposal::ProposalState;
 use team_platform::{Platform, config};
 
 use super::{
-    Approvable, Approval, Route, SURFACE, approvable, approved, body_of, dropped, is_memory,
+    Approvable, Approval, Route, SURFACE, approvable, approved, body_of, dropped, filed, is_memory,
     refused, roomy, ticketed,
 };
 use crate::api::Shared;
@@ -153,6 +153,8 @@ impl Revision {
     ) -> Result<Candidates, Error> {
         let mut read = Candidates::default();
         let mut index = None;
+        let filing = Filing { platform, home };
+        let left = filing.left()?;
         for row in self.changes.rules() {
             let id = &row.proposal;
             let Some(proposal) = replay.queue.proposals().get(id) else {
@@ -164,6 +166,7 @@ impl Revision {
                 state: proposal.state,
                 project: replay.queue.project(id).unwrap_or_default().to_owned(),
                 name: None,
+                unfiled: false,
                 barred: None,
             };
             if row.verb == RuleVerb::File && is_memory(proposal) {
@@ -178,6 +181,19 @@ impl Revision {
                     }
                     Err(why) => candidate.barred = Some(why.to_string()),
                 }
+            }
+            if row.verb == RuleVerb::File
+                && proposal.kind == ProposalKind::Rule
+                && filed(proposal)
+                && is_memory(proposal)
+                && candidate.project == project
+                && let Some((_, place)) = left.iter().find(|(staged, _)| staged == id)
+            {
+                candidate.unfiled = true;
+                candidate.barred = filing
+                    .ready(id, project, place)
+                    .err()
+                    .map(|why| why.to_string());
             }
             read.candidates.insert(id.to_string(), candidate);
         }
@@ -290,12 +306,13 @@ impl Revision {
         let by = Checker::Task(self.task.clone());
         let mut warnings = plan.warnings;
         for step in &plan.steps {
-            let (directory, name, act) = match step {
+            let (directory, name, mark, act) = match step {
                 Step::Memory {
                     directory,
                     memory,
+                    mark,
                     act,
-                } => (directory.as_str(), memory.as_str(), act),
+                } => (directory.as_str(), memory.as_str(), mark.as_str(), act),
                 Step::Rule(row) => {
                     let approval = Approval {
                         by: by.clone(),
@@ -312,12 +329,13 @@ impl Revision {
                 }
             };
             match act {
-                Act::Replace(text) => filing.replace(directory, name, text, today, &by)?,
-                Act::Stamp => filing.stamp(directory, name, today, &by)?,
-                Act::Ask => filing.ask(directory, name, &self.task)?,
-                Act::Retire => {
-                    filing.unfile(directory, name)?;
+                Act::Replace(text) => {
+                    filing.replace(directory, name, mark, text, today, &by)?;
                 }
+                Act::Stamp => filing.stamp(directory, name, mark, today, &by)?,
+                Act::Ask => filing.ask(directory, name, mark, &self.task)?,
+                Act::Retire => filing.retire(directory, name, mark)?,
+                Act::Unlist => filing.unlist_gone(directory, name)?,
             }
         }
         Ok(MemoryReviseAnswer {
@@ -338,7 +356,7 @@ fn ruled(
     match row.verb {
         RuleVerb::File => {
             let Some(found) = fileable.get(id) else {
-                return Err(refused(format!("{id} is not ready to be filed")));
+                return refiled(platform, writer, id);
             };
             approved(platform, writer, found, approval).map(|answer| answer.warnings)
         }
@@ -349,4 +367,23 @@ fn ruled(
             dropped(platform, writer, id, &row.argument, approval.at).map(|_| Vec::new())
         }
     }
+}
+
+fn refiled(
+    platform: &dyn Platform,
+    writer: &Writer,
+    id: &ProposalId,
+) -> Result<Vec<String>, Error> {
+    let filing = Filing {
+        platform,
+        home: writer.home(),
+    };
+    let place = filing.left()?.into_iter().find(|(staged, _)| staged == id);
+    let project = writer.replay().queue.project(id);
+    if let (Some((_, place)), Some(project)) = (place, project)
+        && filing.finish(id, project, &place)?.is_some()
+    {
+        return Ok(Vec::new());
+    }
+    Err(refused(format!("{id} is not ready to be filed")))
 }

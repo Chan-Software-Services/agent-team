@@ -2119,6 +2119,7 @@ fn rule_named(name: &str) -> Candidate {
         state: ProposalState::Proposed,
         project: "proj".to_owned(),
         name: Some(name.to_owned()),
+        unfiled: false,
         barred: None,
     }
 }
@@ -2132,10 +2133,11 @@ fn rule_step(line: usize, verb: RuleVerb, proposal: &str, argument: &str) -> Ste
     })
 }
 
-fn step(name: &str, act: Act) -> Step {
+fn step(name: &str, held: Option<&str>, act: Act) -> Step {
     Step::Memory {
         directory: "proj".to_owned(),
         memory: name.to_owned(),
+        mark: memory::mark(held),
         act,
     }
 }
@@ -2166,10 +2168,10 @@ fn a_changes_file_is_planned_as_replaces_then_keeps_and_asks_then_retires() {
     assert_eq!(
         plan.steps,
         [
-            step("old", Act::Replace(new.clone())),
-            step("kept", Act::Stamp),
-            step("asked", Act::Ask),
-            step("gone", Act::Retire),
+            step("old", Some(old), Act::Replace(new.clone())),
+            step("kept", Some(kept), Act::Stamp),
+            step("asked", Some(open), Act::Ask),
+            step("gone", Some(gone), Act::Retire),
         ]
     );
     let lines = [
@@ -2300,7 +2302,7 @@ fn a_keep_of_a_memory_whose_end_is_met_or_unreadable_is_refused_and_an_ask_is_no
         assert_eq!(home.refusal(&change("keep", "one", &text)), why);
         assert_eq!(
             home.planned(&change("ask", "one", &text)).steps,
-            [step("one", Act::Ask)]
+            [step("one", Some(&text), Act::Ask)]
         );
     }
     let text = ending("2027-12-01");
@@ -2354,7 +2356,7 @@ fn a_retire_of_daniels_word_whose_end_is_met_needs_no_answer_and_a_replace_does(
     let home = revision(&[("one.md", &old)]).with("one", &carrying(""));
     assert_eq!(
         home.planned(&change("retire", "one", &old)).steps,
-        [step("one", Act::Retire)]
+        [step("one", Some(&old), Act::Retire)]
     );
     assert_eq!(home.refusal(&change("replace", "one", &old)), NO_ANSWER);
     let not_yet = carrying("  word: \"until then\"\n  until: 2027-12-01\n");
@@ -2382,7 +2384,7 @@ fn a_label_adds_a_word_or_an_until_and_changes_no_other_line() {
         let plan = revision(&[("one.md", &old)])
             .with("one", &new)
             .planned(&change("replace", "one", &old));
-        assert_eq!(plan.steps, [step("one", Act::Replace(new))]);
+        assert_eq!(plan.steps, [step("one", Some(&old), Act::Replace(new))]);
     }
 }
 
@@ -2486,8 +2488,8 @@ fn a_rerun_finds_its_rows_already_done_and_names_no_file_unguarded_again() {
     assert_eq!(
         plan.steps,
         [
-            step("one", Act::Replace(written.clone())),
-            step("two", Act::Retire)
+            step("one", Some(&written), Act::Replace(written.clone())),
+            step("two", None, Act::Unlist)
         ]
     );
 }
@@ -2537,11 +2539,11 @@ fn rule_rows_are_planned_between_the_keeps_and_the_retires() {
     assert_eq!(
         plan.steps,
         [
-            step("kept", Act::Stamp),
+            step("kept", Some(kept), Act::Stamp),
             rule_step(2, RuleVerb::Drop, "r-3", "we dropped it"),
             rule_step(3, RuleVerb::File, "r-1", "ci"),
             rule_step(4, RuleVerb::Ticket, "r-2", "check it in the gate"),
-            step("gone", Act::Retire),
+            step("gone", Some(gone), Act::Retire),
         ]
     );
     let lines = [
@@ -2769,5 +2771,36 @@ fn a_file_row_is_refused_for_what_bars_its_filing_and_for_what_the_scan_found() 
     assert_eq!(
         barred.refusal("file\tr-1\tx\n"),
         "line 1: the content scan refuses r-1: a secret"
+    );
+}
+
+#[test]
+fn an_approved_rule_left_unfiled_is_filed_by_a_rerun_and_takes_no_other_row() {
+    let left = |barred: Option<&str>| Candidate {
+        state: ProposalState::Approved,
+        unfiled: true,
+        barred: barred.map(str::to_owned),
+        ..rule_named("one")
+    };
+    let row = "file\tr-1\tci\n";
+    let home = revision(&[]).proposal("r-1", left(None));
+    let plan = home.planned(row);
+    assert_eq!(plan.steps, [rule_step(1, RuleVerb::File, "r-1", "ci")]);
+    assert_eq!(plan.lines[0], "filed r-1 as memory/proj/one.md");
+    for (row, becomes) in [
+        ("ticket\tr-1\ts\n", "made work"),
+        ("drop\tr-1\tr\n", "dropped"),
+    ] {
+        assert_eq!(
+            home.refusal(row),
+            format!("line 1: r-1 is an approved rule proposal: only a proposed rule is {becomes}")
+        );
+    }
+    let taken = "memory/proj/one.md is taken";
+    assert_eq!(
+        revision(&[])
+            .proposal("r-1", left(Some(taken)))
+            .refusal(row),
+        format!("line 1: {taken}")
     );
 }

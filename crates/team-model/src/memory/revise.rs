@@ -107,6 +107,7 @@ pub struct Candidate {
     pub state: ProposalState,
     pub project: String,
     pub name: Option<String>,
+    pub unfiled: bool,
     pub barred: Option<String>,
 }
 
@@ -135,6 +136,7 @@ pub enum Act {
     Stamp,
     Ask,
     Retire,
+    Unlist,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -142,6 +144,7 @@ pub enum Step {
     Memory {
         directory: String,
         memory: String,
+        mark: String,
         act: Act,
     },
     Rule(RuleRow),
@@ -162,6 +165,7 @@ enum Note {
 
 struct Judged<'a> {
     row: &'a Row,
+    mark: String,
     act: Act,
     done: bool,
     note: Option<Note>,
@@ -444,10 +448,11 @@ impl Against<'_> {
             )]);
         };
         let held = Held::of(directory, &row.memory);
+        let mark_held = held.mark();
         let ((act, done), note) = match row.verb {
             Verb::Keep => ((self.kept(row, &held, Act::Stamp)?, false), None),
             Verb::Ask => ((self.kept(row, &held, Act::Ask)?, false), None),
-            Verb::Retire if matches!(held, Held::Missing) => ((Act::Retire, true), None),
+            Verb::Retire if matches!(held, Held::Missing) => ((Act::Unlist, true), None),
             Verb::Retire => {
                 if let Some(why) = changed(row, &held) {
                     return Err(vec![why]);
@@ -487,6 +492,7 @@ impl Against<'_> {
         };
         Ok(Judged {
             row,
+            mark: mark_held,
             act,
             done,
             note,
@@ -511,7 +517,8 @@ impl Against<'_> {
             ));
         }
         let done = candidate.is_done(row.verb);
-        if !done && !candidate.waits() {
+        let is_refiled = candidate.unfiled && row.verb == RuleVerb::File;
+        if !done && !candidate.waits() && !is_refiled {
             let state = candidate.state.name();
             let article = if state.starts_with(['a', 'e', 'o']) {
                 "an"
@@ -560,7 +567,7 @@ impl Against<'_> {
         rules: &[RuleRow],
     ) -> Result<(), String> {
         let id = &row.proposal;
-        if let (Some(name), Some(path)) = (&candidate.name, path) {
+        if let (false, Some(name), Some(path)) = (candidate.unfiled, &candidate.name, path) {
             let is_held = self.directories.iter().any(|directory| {
                 directory.project == self.project
                     && !matches!(Held::of(directory, name), Held::Missing)
@@ -577,7 +584,7 @@ impl Against<'_> {
                         .candidates
                         .get(other.proposal.as_str())
                         .is_some_and(|other| {
-                            other.waits()
+                            (other.waits() || other.unfiled)
                                 && other.project == self.project
                                 && other.name.as_ref() == Some(name)
                         })
@@ -646,7 +653,9 @@ impl Candidate {
         let is_over = matches!(self.state, ProposalState::Dropped | ProposalState::Expired);
         match verb {
             RuleVerb::File => {
-                self.kind == ProposalKind::Rule && self.state == ProposalState::Approved
+                self.kind == ProposalKind::Rule
+                    && self.state == ProposalState::Approved
+                    && !self.unfiled
             }
             RuleVerb::Ticket => self.ticketed && !is_over,
             RuleVerb::Drop => self.state == ProposalState::Dropped,
@@ -674,7 +683,7 @@ impl Judged<'_> {
         match self.act {
             Act::Replace(_) => Turn::Replace,
             Act::Stamp | Act::Ask => Turn::Stamp,
-            Act::Retire => Turn::Retire,
+            Act::Retire | Act::Unlist => Turn::Retire,
         }
     }
 
@@ -687,6 +696,7 @@ impl Judged<'_> {
             step: Some(Step::Memory {
                 directory: self.row.directory.clone(),
                 memory: self.row.memory.clone(),
+                mark: self.mark,
                 act: self.act,
             }),
         }
@@ -699,8 +709,8 @@ impl Judged<'_> {
             (Act::Replace(_), true) => Some(format!("replaced {key}: already replaced")),
             (Act::Stamp, _) => None,
             (Act::Ask, _) => Some(format!("asked {key}")),
-            (Act::Retire, false) => Some(format!("retired {key}: {}", self.row.reason)),
-            (Act::Retire, true) => Some(format!("retired {key}: already gone")),
+            (Act::Retire, _) => Some(format!("retired {key}: {}", self.row.reason)),
+            (Act::Unlist, _) => Some(format!("retired {key}: already gone")),
         };
         let note = self.note.map(|note| match note {
             Note::Unguarded => format!("unguarded: {key} was no readable memory"),

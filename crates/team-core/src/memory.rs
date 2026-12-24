@@ -4,6 +4,7 @@ use std::path::{Path, PathBuf};
 use jiff::civil::Date;
 use team_model::error::Error;
 use team_model::ids::{ProposalId, TaskId};
+use team_model::memory::revise::is_daniels;
 use team_platform::Platform;
 
 pub use team_model::memory::*;
@@ -30,6 +31,10 @@ pub fn staged(proposal: &ProposalId, place: &Place) -> PathBuf {
         Place::Replace => format!("{proposal}{REPLACE_MARK}.md"),
     };
     Path::new(STAGED).join(name)
+}
+
+fn judged_mark(proposal: &ProposalId) -> PathBuf {
+    Path::new(STAGED).join(format!("{proposal}{REPLACE_MARK}.mark"))
 }
 
 fn staged_name(file: &str) -> Option<(ProposalId, Place)> {
@@ -80,16 +85,26 @@ impl Filing<'_> {
         proposal: &ProposalId,
         memory: &Memory,
         place: &Place,
+        judged: Option<&str>,
     ) -> Result<(), Error> {
         self.platform.create_dir_all(&self.home.join(STAGED))?;
         self.platform.replace_atomically(
             &self.home.join(staged(proposal, place)),
             memory.text.as_bytes(),
-        )
+        )?;
+        match judged {
+            Some(judged) => self
+                .platform
+                .replace_atomically(&self.home.join(judged_mark(proposal)), judged.as_bytes()),
+            None => Ok(()),
+        }
     }
 
     pub fn unstage(&self, proposal: &ProposalId) -> Result<(), Error> {
-        for staged in self.staged_of(proposal)? {
+        for staged in [judged_mark(proposal)]
+            .into_iter()
+            .chain(self.staged_of(proposal)?)
+        {
             let path = self.home.join(staged);
             if self.platform.file_state(&path)?.is_some() {
                 self.platform.remove(&path)?;
@@ -145,20 +160,39 @@ impl Filing<'_> {
         Ok(notes)
     }
 
-    pub fn finish(
+    pub fn ready(
         &self,
         proposal: &ProposalId,
         project: &str,
         place: &Place,
-    ) -> Result<Option<PathBuf>, Error> {
+    ) -> Result<Option<(Memory, PathBuf)>, Error> {
         let Some(text) = self.text(&staged(proposal, place))? else {
             return Ok(None);
         };
         let memory = read(&text)?;
         let filed = file(project, &memory.name)?;
         match place {
-            Place::Index => {
+            Place::Index => self.untaken(proposal, &filed, &memory)?,
+            Place::Topic(topic) => {
                 self.untaken(proposal, &filed, &memory)?;
+                self.note(proposal, project, topic, &memory)?;
+            }
+            Place::Replace => self.unovertaken(proposal, &filed, &memory)?,
+        }
+        Ok(Some((memory, filed)))
+    }
+
+    pub fn finish(
+        &self,
+        proposal: &ProposalId,
+        project: &str,
+        place: &Place,
+    ) -> Result<Option<PathBuf>, Error> {
+        let Some((memory, filed)) = self.ready(proposal, project, place)? else {
+            return Ok(None);
+        };
+        match place {
+            Place::Index => {
                 let path = index(project)?;
                 let there = self.text(&path)?;
                 let wanted = indexed(there.as_deref(), &memory);
@@ -167,16 +201,7 @@ impl Filing<'_> {
                 self.listed(&path, there.as_deref(), &wanted)?;
             }
             Place::Topic(topic) => {
-                self.untaken(proposal, &filed, &memory)?;
-                let note = self.topic_note_file(project, topic)?;
-                let path = directory(project)?.join(note);
-                let Some(there) = self.text(&path)? else {
-                    return Err(refused(format!(
-                        "{} is gone: the topic {topic} was dropped before {proposal} was filed; add it with team memory regroup {project}, or drop the proposal",
-                        path.display()
-                    )));
-                };
-                let wanted = noted(&path, &there, &memory)?;
+                let (path, there, wanted) = self.note(proposal, project, topic, &memory)?;
                 self.listed(&path, Some(&there), &wanted)?;
             }
             Place::Replace => self.relist(project, &memory.name, &memory)?,
@@ -185,6 +210,59 @@ impl Filing<'_> {
             .replace_atomically(&self.home.join(&filed), memory.text.as_bytes())?;
         self.unstage(proposal)?;
         Ok(Some(filed))
+    }
+
+    fn note(
+        &self,
+        proposal: &ProposalId,
+        project: &str,
+        topic: &str,
+        memory: &Memory,
+    ) -> Result<(PathBuf, String, String), Error> {
+        let path = directory(project)?.join(self.topic_note_file(project, topic)?);
+        let Some(there) = self.text(&path)? else {
+            return Err(refused(format!(
+                "{} is gone: the topic {topic} was dropped before {proposal} was filed; add it with team memory regroup {project}, or drop the proposal",
+                path.display()
+            )));
+        };
+        let wanted = noted(&path, &there, memory)?;
+        Ok((path, there, wanted))
+    }
+
+    fn unovertaken(
+        &self,
+        proposal: &ProposalId,
+        filed: &Path,
+        memory: &Memory,
+    ) -> Result<(), Error> {
+        let held = self.text(filed)?;
+        if held.as_ref() == Some(&memory.text) {
+            return Ok(());
+        }
+        let why = match held.as_deref() {
+            None => "is gone".to_owned(),
+            Some(held) if is_daniels(held) => "is a memory of Daniel's word".to_owned(),
+            Some(held) => {
+                let judged = self.text(&judged_mark(proposal))?;
+                if judged.is_some_and(|judged| judged.trim() == mark(Some(held))) {
+                    return Ok(());
+                }
+                format!("holds a text that {proposal}'s approval is not known to have judged")
+            }
+        };
+        Err(refused(format!(
+            "{} {why}: read both, and drop {proposal}, which removes its staged copy alone",
+            filed.display()
+        )))
+    }
+
+    pub fn waits(&self, proposal: &ProposalId, project: &str, name: &str) -> Result<bool, Error> {
+        let Some(own) = self.text(&staged(proposal, &Place::Replace))? else {
+            return Ok(false);
+        };
+        let held = self.text(&file(project, name)?)?;
+        Ok(held.is_none_or(|held| mark(Some(&held)) != mark(Some(&own))))
     }
 
     fn untaken(&self, proposal: &ProposalId, filed: &Path, memory: &Memory) -> Result<(), Error> {
@@ -229,21 +307,36 @@ impl Filing<'_> {
         &self,
         project: &str,
         name: &str,
+        judged: &str,
         text: &str,
         day: Date,
         by: &Checker,
     ) -> Result<(), Error> {
+        let old = self.unchanged(project, name, judged)?;
         let memory = read(text)?;
         let filed = file(project, name)?;
         let bare = without_own_lines(text);
-        let kept = match self.text(&filed) {
-            Ok(Some(old)) => keep_asked(&old, &bare)?,
-            Ok(None) | Err(_) => bare,
+        let kept = match old {
+            Some(old) => keep_asked(&old, &bare)?,
+            None => bare,
         };
         let stamped = stamp(&kept, day, by)?;
         self.relist(project, name, &memory)?;
         self.platform
             .replace_atomically(&self.home.join(&filed), stamped.as_bytes())
+    }
+
+    fn unchanged(&self, project: &str, name: &str, judged: &str) -> Result<Option<String>, Error> {
+        let (is_there, held) = match self.text(&file(project, name)?) {
+            Ok(held) => (held.is_some(), held),
+            Err(_) => (true, None),
+        };
+        if is_there && mark(held.as_deref()) == judged {
+            return Ok(held);
+        }
+        Err(refused(format!(
+            "{project}/{name} changed since it was read"
+        )))
     }
 
     pub fn listed_in(&self, project: &str, name: &str) -> Result<Option<(PathBuf, String)>, Error> {
@@ -271,29 +364,53 @@ impl Filing<'_> {
         Ok(())
     }
 
-    pub fn stamp(&self, project: &str, name: &str, day: Date, by: &Checker) -> Result<(), Error> {
-        self.rewrite(project, name, |text| stamp(text, day, by))
+    pub fn stamp(
+        &self,
+        project: &str,
+        name: &str,
+        judged: &str,
+        day: Date,
+        by: &Checker,
+    ) -> Result<(), Error> {
+        self.rewrite(project, name, judged, |text| stamp(text, day, by))
     }
 
-    pub fn ask(&self, project: &str, name: &str, task: &TaskId) -> Result<(), Error> {
-        self.rewrite(project, name, |text| ask(text, task))
+    pub fn ask(&self, project: &str, name: &str, judged: &str, task: &TaskId) -> Result<(), Error> {
+        self.rewrite(project, name, judged, |text| ask(text, task))
     }
 
     fn rewrite(
         &self,
         project: &str,
         name: &str,
+        judged: &str,
         change: impl FnOnce(&str) -> Result<String, Error>,
     ) -> Result<(), Error> {
         let filed = file(project, name)?;
-        let Some(text) = self.text(&filed)? else {
-            return Err(refused(format!("{} is not there", filed.display())));
+        let Some(text) = self.unchanged(project, name, judged)? else {
+            return Err(refused(format!("{} cannot be read", filed.display())));
         };
         self.platform
             .replace_atomically(&self.home.join(&filed), change(&text)?.as_bytes())
     }
 
-    pub fn unfile(&self, project: &str, name: &str) -> Result<Option<PathBuf>, Error> {
+    pub fn retire(&self, project: &str, name: &str, judged: &str) -> Result<(), Error> {
+        self.unchanged(project, name, judged)?;
+        self.unfile(project, name).map(|_| ())
+    }
+
+    pub fn unlist_gone(&self, project: &str, name: &str) -> Result<(), Error> {
+        let filed = file(project, name)?;
+        if self.platform.file_state(&self.home.join(&filed))?.is_some() {
+            return Err(refused(format!(
+                "{} is there, but was read as gone: take it away by hand, then run the same file again",
+                filed.display()
+            )));
+        }
+        self.unlist(project, name)
+    }
+
+    fn unlist(&self, project: &str, name: &str) -> Result<(), Error> {
         for listing in self.listings(project)? {
             if let Some(text) = self.text(&listing)? {
                 let kept = unindexed(&text, name);
@@ -303,6 +420,11 @@ impl Filing<'_> {
                 }
             }
         }
+        Ok(())
+    }
+
+    pub fn unfile(&self, project: &str, name: &str) -> Result<Option<PathBuf>, Error> {
+        self.unlist(project, name)?;
         let filed = file(project, name)?;
         let path = self.home.join(&filed);
         if self.platform.file_state(&path)?.is_none() {

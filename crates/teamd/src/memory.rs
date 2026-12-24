@@ -1,7 +1,7 @@
 mod due;
 mod revise;
 
-use std::collections::HashSet;
+use std::collections::{BTreeMap, HashSet};
 use std::ffi::OsStr;
 use std::path::Path;
 use std::sync::Arc;
@@ -19,6 +19,7 @@ use team_api::wire::{
 use team_clock::{Clock, SystemClock};
 use team_core::bodies;
 use team_core::fence::{self, Holds};
+use team_core::ledger::{ledger_path, task_events};
 use team_core::memory::gather::day_of;
 use team_core::memory::{self, Checker, Filing, Memory, Place};
 use team_core::proposing;
@@ -568,6 +569,7 @@ struct Approvable {
     project: String,
     memory: Memory,
     place: Place,
+    judged: Option<String>,
     task: Option<TaskId>,
 }
 
@@ -589,9 +591,6 @@ fn routed(
     memory: &Memory,
     route: &Route,
 ) -> Result<Place, Error> {
-    if route.replace {
-        return replaced(filing, id, project, memory, route);
-    }
     filing.taken(id, project, &memory.name)?;
     if route.topic.is_some() && route.standalone {
         return Err(refused(format!(
@@ -648,7 +647,7 @@ fn replaced(
     project: &str,
     memory: &Memory,
     route: &Route,
-) -> Result<Place, Error> {
+) -> Result<String, Error> {
     if route.topic.is_some() || route.standalone {
         return Err(refused(format!(
             "--replace files {id} where the old memory is listed: it takes no --topic and no --standalone"
@@ -667,7 +666,7 @@ fn replaced(
             file.display()
         )));
     }
-    Ok(Place::Replace)
+    Ok(memory::mark(Some(&old)))
 }
 
 fn approvable(
@@ -696,13 +695,19 @@ fn approvable(
     let project = replay.queue.project(id).unwrap_or_default().to_owned();
     let memory = body_of(platform, home, proposal)?;
     let filing = Filing { platform, home };
-    let place = routed(&filing, id, &project, &memory, route)?;
+    let (place, judged) = if route.replace {
+        let judged = replaced(&filing, id, &project, &memory, route)?;
+        (Place::Replace, Some(judged))
+    } else {
+        (routed(&filing, id, &project, &memory, route)?, None)
+    };
     Ok(Approvable {
         id: id.clone(),
         body: proposal.body.clone(),
         project,
         memory,
         place,
+        judged,
         task: replay.queue.from(id).first().cloned(),
     })
 }
@@ -724,7 +729,7 @@ fn approved(
         text: memory::stamp(&bare, approval.day, &approval.by)?,
         ..found.memory.clone()
     };
-    filing.stage(&id, &stamped, &found.place)?;
+    filing.stage(&id, &stamped, &found.place, found.judged.as_deref())?;
     let mut event = Map::new();
     event.insert("ts".to_owned(), json!(approval.at.as_str()));
     event.insert("task".to_owned(), json!(TEAM_TASK));
@@ -743,7 +748,7 @@ fn approved(
         Ok(None) => memory::file(&found.project, &found.memory.name)?,
         Err(error) => {
             return Err(refused(format!(
-                "{id} is approved, and teamd files it at its next start: {error}"
+                "{id} is approved and not filed, which teamd tries again at its next start: {error}"
             )));
         }
     };
@@ -801,12 +806,16 @@ fn dropped(
         home: &home,
     };
     let mut unfiled = None;
+    let mut waits = false;
     if filed(proposal) {
         let project = replay.queue.project(id).unwrap_or_default().to_owned();
         let memory = body_of(platform, &home, proposal)?;
-        filing.unstage(id)?;
-        if !holds_another(&filing, replay, proposal, &project, &memory)? {
-            unfiled = filing.unfile(&project, &memory.name)?;
+        waits = filing.waits(id, &project, &memory.name)?;
+        if !waits {
+            filing.unstage(id)?;
+            if !holds_another(&filing, replay, proposal, &project, &memory)? {
+                unfiled = filing.unfile(&project, &memory.name)?;
+            }
         }
     }
     append(
@@ -817,6 +826,9 @@ fn dropped(
             "proposal": id.as_str(), "reason": reason,
         })],
     )?;
+    if waits {
+        filing.unstage(id)?;
+    }
     Ok(MemoryDropAnswer {
         proposal: id.to_string(),
         unfiled: unfiled.map(|path| path.display().to_string()),
@@ -834,21 +846,40 @@ fn holds_another(
     if memory::mark(held.as_deref()) == memory::mark(Some(&memory.text)) {
         return Ok(false);
     }
-    Ok(replay
-        .queue
-        .proposals()
-        .proposals()
-        .iter()
-        .filter(|other| {
-            other.id != proposal.id
-                && filed(other)
-                && is_memory(other)
-                && replay.queue.project(&other.id) == Some(project)
-        })
-        .any(|other| {
-            body_of(filing.platform, filing.home, other)
-                .is_ok_and(|other| other.name == memory.name)
-        }))
+    let approvals = approvals(filing)?;
+    let own = approvals.get(proposal.id.as_str());
+    for other in replay.queue.proposals().proposals() {
+        if other.id == proposal.id
+            || !filed(other)
+            || !is_memory(other)
+            || replay.queue.project(&other.id) != Some(project)
+            || approvals.get(other.id.as_str()) <= own
+        {
+            continue;
+        }
+        if body_of(filing.platform, filing.home, other).is_ok_and(|other| other.name == memory.name)
+            && !filing.waits(&other.id, project, &memory.name)?
+        {
+            return Ok(true);
+        }
+    }
+    Ok(false)
+}
+
+fn approvals(filing: &Filing<'_>) -> Result<BTreeMap<String, usize>, Error> {
+    Ok(
+        task_events(filing.platform, &ledger_path(filing.home), TEAM_TASK)?
+            .iter()
+            .enumerate()
+            .filter(|(_, event)| {
+                event.get("event").and_then(Value::as_str) == Some(ProposalApproved::KIND)
+            })
+            .filter_map(|(at, event)| {
+                let id = event.get("proposal").and_then(Value::as_str)?;
+                Some((id.to_owned(), at))
+            })
+            .collect(),
+    )
 }
 
 fn regrouped(

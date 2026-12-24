@@ -70,7 +70,7 @@ fn a_staged_memory_is_finished_into_its_file_and_one_index_line_then_unstaged() 
     let proposal = id("proj-t7-memory-drain-at-the-claim");
     let filing = home.filing();
     filing
-        .stage(&proposal, &first, &Place::Index)
+        .stage(&proposal, &first, &Place::Index, None)
         .expect("staged");
     assert_eq!(
         filing.left().expect("left"),
@@ -116,13 +116,13 @@ fn a_crash_after_the_file_and_before_the_unstage_finishes_once_more_with_one_lin
     let proposal = id("proj-t7-memory-drain-at-the-claim");
     let filing = home.filing();
     filing
-        .stage(&proposal, &first, &Place::Index)
+        .stage(&proposal, &first, &Place::Index, None)
         .expect("staged");
     filing
         .finish(&proposal, "proj", &Place::Index)
         .expect("finished");
     filing
-        .stage(&proposal, &first, &Place::Index)
+        .stage(&proposal, &first, &Place::Index, None)
         .expect("staged again, as a crash before the unstage leaves it");
     filing
         .finish(&proposal, "proj", &Place::Index)
@@ -139,7 +139,7 @@ fn a_name_the_project_holds_is_taken_and_unfiling_removes_the_file_and_its_line(
     let filing = home.filing();
     filing.taken(&proposal, "proj", &first.name).expect("free");
     filing
-        .stage(&proposal, &first, &Place::Index)
+        .stage(&proposal, &first, &Place::Index, None)
         .expect("staged");
     filing
         .finish(&proposal, "proj", &Place::Index)
@@ -186,7 +186,7 @@ fn a_staged_memory_is_not_finished_over_another_memorys_file_and_its_own_file_pa
     )
     .expect("another memory's file");
     filing
-        .stage(&proposal, &first, &Place::Index)
+        .stage(&proposal, &first, &Place::Index, None)
         .expect("staged");
     let refused = filing
         .finish(&proposal, "proj", &Place::Index)
@@ -244,9 +244,10 @@ fn a_memory_staged_as_a_replace_is_finished_over_the_one_of_its_name_and_reliste
     )
     .expect("the old memory");
 
+    let judged = memory::mark(Some("an old text\n"));
     for _ in 0..2 {
         filing
-            .stage(&proposal, &first, &Place::Replace)
+            .stage(&proposal, &first, &Place::Replace, Some(&judged))
             .expect("staged");
         assert_eq!(
             filing.left().expect("left"),
@@ -281,7 +282,7 @@ fn unstaging_removes_a_staged_memory_and_passes_over_none() {
     let filing = home.filing();
     filing.unstage(&proposal).expect("nothing staged");
     filing
-        .stage(&proposal, &first, &Place::Index)
+        .stage(&proposal, &first, &Place::Index, None)
         .expect("staged");
     filing.unstage(&proposal).expect("unstaged");
     assert_eq!(filing.left().expect("left"), Vec::new());
@@ -317,7 +318,9 @@ fn a_staged_name_carries_its_topic_after_an_at_sign_and_one_with_none_is_for_mem
         memory::staged(&proposal, &Place::Replace),
         std::path::PathBuf::from(".scratch/memory-filing/proj-t7-memory-drain-at-the-claim=.md")
     );
-    filing.stage(&proposal, &first, &ci()).expect("staged");
+    filing
+        .stage(&proposal, &first, &ci(), None)
+        .expect("staged");
     assert_eq!(filing.left().expect("left"), [(proposal.clone(), ci())]);
     filing.unstage(&proposal).expect("unstaged");
     assert_eq!(filing.left().expect("left"), Vec::new());
@@ -358,7 +361,7 @@ fn finishing_into_a_topic_appends_its_line_to_the_note_and_leaves_memory_md_as_i
     .expect("an index");
 
     let one = id("proj-t7-memory-drain-at-the-claim");
-    filing.stage(&one, &first, &ci()).expect("staged");
+    filing.stage(&one, &first, &ci(), None).expect("staged");
     let filed = filing.finish(&one, "proj", &ci()).expect("finished");
     assert_eq!(
         filed,
@@ -372,7 +375,7 @@ fn finishing_into_a_topic_appends_its_line_to_the_note_and_leaves_memory_md_as_i
         Some(format!("{empty}\n{first_line}\n"))
     );
     let two = id("proj-t7-memory-api-schema-binds");
-    filing.stage(&two, &second, &ci()).expect("staged");
+    filing.stage(&two, &second, &ci(), None).expect("staged");
     filing.finish(&two, "proj", &ci()).expect("finished");
     assert_eq!(
         home.text("memory/proj/topic-ci.md"),
@@ -391,7 +394,9 @@ fn finishing_into_a_topic_appends_its_line_to_the_note_and_leaves_memory_md_as_i
     );
     assert_eq!(filing.left().expect("left"), Vec::new());
 
-    filing.stage(&one, &first, &ci()).expect("staged again");
+    filing
+        .stage(&one, &first, &ci(), None)
+        .expect("staged again");
     filing
         .finish(&one, "proj", &ci())
         .expect("finished again, as a crash before the unstage leaves it");
@@ -405,7 +410,9 @@ fn a_topic_note_gone_at_finish_leaves_the_copy_staged_and_the_refusal_names_the_
     let first = memory::split(TWO).memories.remove(0);
     let proposal = id("proj-t7-memory-drain-at-the-claim");
     let filing = home.filing();
-    filing.stage(&proposal, &first, &ci()).expect("staged");
+    filing
+        .stage(&proposal, &first, &ci(), None)
+        .expect("staged");
     let refused = filing
         .finish(&proposal, "proj", &ci())
         .expect_err("no note");
@@ -436,7 +443,9 @@ fn a_topic_note_with_prose_is_not_finished_into() {
         format!("{note}\nwritten by hand\n"),
     )
     .expect("prose");
-    filing.stage(&proposal, &first, &ci()).expect("staged");
+    filing
+        .stage(&proposal, &first, &ci(), None)
+        .expect("staged");
     let refused = filing.finish(&proposal, "proj", &ci()).expect_err("prose");
     assert_eq!(refused.class, Class::Refused);
     assert!(refused.to_string().contains("is prose"), "{refused}");
@@ -468,7 +477,9 @@ fn a_topic_note_is_listed_and_finished_into_whatever_the_case_of_its_prefix() {
     )
     .expect("a capital");
     assert_eq!(filing.topics("proj").expect("topics"), ["ci"]);
-    filing.stage(&proposal, &first, &ci()).expect("staged");
+    filing
+        .stage(&proposal, &first, &ci(), None)
+        .expect("staged");
     filing.finish(&proposal, "proj", &ci()).expect("finished");
     assert_eq!(
         home.text("memory/proj/Topic-ci.md"),
@@ -606,7 +617,14 @@ fn a_replace_rewrites_the_memorys_lines_in_place_and_stamps_the_new_text() {
     );
     let new = filed("the new fact", "  checked: 2026-01-01 T1\n  asked: T1\n");
     home.filing()
-        .replace("proj", "one", &new, today(), &by("T7"))
+        .replace(
+            "proj",
+            "one",
+            &memory::mark(Some(&filed("old", ""))),
+            &new,
+            today(),
+            &by("T7"),
+        )
         .expect("replaced");
     let memory = memory::read(&new).expect("a memory");
     assert_eq!(
@@ -640,8 +658,14 @@ fn a_replace_stopped_after_its_listing_line_is_finished_by_the_next_with_one_lin
     );
     let new = filed("new", "");
     let run = || {
-        home.filing()
-            .replace("proj", "one", &new, today(), &by("T7"))
+        home.filing().replace(
+            "proj",
+            "one",
+            &memory::mark(Some(&filed("old", ""))),
+            &new,
+            today(),
+            &by("T7"),
+        )
     };
     let writes = || -> Vec<std::path::PathBuf> {
         home.platform
@@ -684,7 +708,8 @@ fn a_stamp_and_an_ask_change_their_own_line_alone_and_need_the_file() {
     written(&home, &[("one.md", &text)]);
     let filing = home.filing();
     let task = team_model::ids::TaskId::new("T7").expect("a task");
-    filing.ask("proj", "one", &task).expect("asked");
+    let mark = memory::mark(Some(&text));
+    filing.ask("proj", "one", &mark, &task).expect("asked");
     let asked = home.text("memory/proj/one.md").expect("the memory");
     assert_eq!(
         memory::without_own_lines(&asked),
@@ -694,7 +719,7 @@ fn a_stamp_and_an_ask_change_their_own_line_alone_and_need_the_file() {
     assert!(!asked.contains("checked:"), "{asked}");
 
     filing
-        .stamp("proj", "one", today(), &by("T7"))
+        .stamp("proj", "one", &mark, today(), &by("T7"))
         .expect("stamped");
     let stamped = home.text("memory/proj/one.md").expect("the memory");
     assert!(stamped.contains("checked: 2026-12-23"), "{stamped}");
@@ -705,12 +730,12 @@ fn a_stamp_and_an_ask_change_their_own_line_alone_and_need_the_file() {
     assert_eq!(memory::Keys::of(&stamped).asked, Some(task.clone()));
 
     for refused in [
-        filing.ask("proj", "gone", &task),
-        filing.stamp("proj", "gone", today(), &by("T7")),
+        filing.ask("proj", "gone", &mark, &task),
+        filing.stamp("proj", "gone", &memory::mark(None), today(), &by("T7")),
     ] {
         assert_eq!(
             refused.expect_err("no file").to_string(),
-            "memory/proj/gone.md is not there"
+            "proj/gone changed since it was read"
         );
     }
 }
@@ -723,11 +748,42 @@ fn a_replace_of_a_file_that_cannot_be_read_writes_the_new_text_over_it() {
     home.platform
         .fail_next_read(&home.home.join("memory/proj/one.md"));
     home.filing()
-        .replace("proj", "one", &new, today(), &by("T7"))
+        .replace("proj", "one", &memory::mark(None), &new, today(), &by("T7"))
         .expect("replaced");
     assert_eq!(
         home.text("memory/proj/one.md")
             .map(|text| memory::without_own_lines(&text)),
         Some(new)
     );
+}
+
+#[test]
+fn a_write_of_a_review_leaves_a_memory_that_changed_since_its_row_was_judged() {
+    let home = Home::new();
+    let index = "- [Old](one.md)\n";
+    let text = filed("changed by hand", "");
+    written(&home, &[("MEMORY.md", index), ("one.md", &text)]);
+    let filing = home.filing();
+    let task = team_model::ids::TaskId::new("T7").expect("a task");
+    let new = filed("new", "");
+    for judged in [memory::mark(Some(&filed("old", ""))), memory::mark(None)] {
+        for refused in [
+            filing.replace("proj", "one", &judged, &new, today(), &by("T7")),
+            filing.stamp("proj", "one", &judged, today(), &by("T7")),
+            filing.ask("proj", "one", &judged, &task),
+            filing.retire("proj", "one", &judged),
+        ] {
+            assert_eq!(
+                refused.expect_err("it changed").to_string(),
+                "proj/one changed since it was read"
+            );
+        }
+    }
+    assert_eq!(home.text("memory/proj/one.md"), Some(text.clone()));
+    assert_eq!(home.text("memory/proj/MEMORY.md").as_deref(), Some(index));
+    filing
+        .retire("proj", "one", &memory::mark(Some(&text)))
+        .expect("retired");
+    assert_eq!(home.text("memory/proj/one.md"), None);
+    assert_eq!(home.text("memory/proj/MEMORY.md").as_deref(), Some(""));
 }

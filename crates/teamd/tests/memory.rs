@@ -1355,7 +1355,7 @@ fn a_replace_stopped_before_its_filing_is_finished_over_the_old_memory_at_the_ne
     held(&home);
     home.write("memory/proj/schema-binds.md", "by hand\n");
     let stamped = by_approve(FACT);
-    home.write(&format!(".scratch/memory-filing/{FACT_ID}=.md"), &stamped);
+    home.stage_replace(&stamped, Some(HELD));
     home.write(&format!(".scratch/memory-filing/{RULE_ID}.md"), RULE);
     let served = home.serve();
     until("the staged replace is finished", || {
@@ -1380,6 +1380,132 @@ fn a_replace_stopped_before_its_filing_is_finished_over_the_old_memory_at_the_ne
         Some("by hand\n")
     );
     assert_eq!(home.staged(), [format!("{RULE_ID}.md")]);
+}
+
+impl Home {
+    fn stage_replace(&self, stamped: &str, judged: Option<&str>) {
+        self.write(&format!(".scratch/memory-filing/{FACT_ID}=.md"), stamped);
+        if let Some(judged) = judged {
+            self.write(
+                &format!(".scratch/memory-filing/{FACT_ID}=.mark"),
+                &mark(Some(judged)),
+            );
+        }
+    }
+
+    fn with_directory_closed<T>(&self, act: impl FnOnce() -> T) -> T {
+        let directory = self.records().join("memory/proj");
+        let mode = |mode: u32| {
+            std::fs::set_permissions(&directory, std::fs::Permissions::from_mode(mode))
+                .expect("the directory's mode");
+        };
+        mode(0o555);
+        let done = act();
+        mode(0o755);
+        done
+    }
+}
+
+#[test]
+fn a_staged_replace_never_lands_at_a_start_on_what_its_approval_did_not_judge() {
+    let keyed = |key: &str| HELD.replacen("---\n", &format!("---\n{key}\n"), 1);
+    let newer = HELD.replace("\n---\n\n", "\n---\n\nIt changed since. ");
+    assert_ne!(newer, HELD);
+    let asked = keyed("asked: T3");
+    let word = keyed("word: H1");
+    for (what, judged, there) in [
+        ("a word given since", Some(HELD), Some(word.as_str())),
+        ("a word in the judged text", Some(&*word), Some(&*word)),
+        ("an ask since", Some(HELD), Some(&*asked)),
+        ("a memory gone since", Some(HELD), None),
+        ("a newer text", Some(HELD), Some(&*newer)),
+        ("no record of the judged text", None, Some(HELD)),
+    ] {
+        let home = Home::new(&[
+            opened("T7"),
+            proposed(FACT_ID, "fact", FACT),
+            approved(FACT_ID),
+            proposed(RULE_ID, "rule", RULE),
+            approved(RULE_ID),
+        ]);
+        held(&home);
+        match there {
+            Some(text) => home.write("memory/proj/drain-at-the-claim.md", text),
+            None => std::fs::remove_file(home.records().join("memory/proj/drain-at-the-claim.md"))
+                .expect("the memory goes"),
+        }
+        home.write(
+            &format!(".scratch/memory-filing/{RULE_ID}.md"),
+            &by_approve(RULE),
+        );
+        home.stage_replace(&by_approve(FACT), judged);
+        let staged: Vec<String> = home
+            .staged()
+            .into_iter()
+            .filter(|file| file.starts_with(FACT_ID))
+            .collect();
+        let listed = home.text("memory/proj/topic-ci.md");
+        let served = home.serve();
+        until("the other staged memory is finished", || {
+            home.text("memory/proj/schema-binds.md").is_some()
+        });
+        served
+            .client
+            .memory_list()
+            .expect("the list, once the start's one job has run");
+        assert_eq!(
+            home.text("memory/proj/drain-at-the-claim.md").as_deref(),
+            there,
+            "{what}"
+        );
+        assert_eq!(home.text("memory/proj/topic-ci.md"), listed, "{what}");
+        assert_eq!(home.staged(), staged, "{what}");
+    }
+}
+
+#[test]
+fn a_staged_replace_already_over_the_old_memory_is_unstaged_at_the_next_start() {
+    let home = Home::new(&[
+        opened("T7"),
+        proposed(FACT_ID, "fact", FACT),
+        approved(FACT_ID),
+    ]);
+    held(&home);
+    let stamped = by_approve(FACT);
+    home.write("memory/proj/drain-at-the-claim.md", &stamped);
+    home.stage_replace(&stamped, Some(HELD));
+    let _served = home.serve();
+    until("the finished replace is unstaged", || {
+        home.staged().is_empty()
+    });
+    assert_eq!(
+        home.text("memory/proj/drain-at-the-claim.md"),
+        Some(stamped)
+    );
+}
+
+#[test]
+fn dropping_a_replace_that_was_approved_and_not_filed_leaves_the_old_memory() {
+    let (home, served) = collected();
+    held(&home);
+    let before = tree(&home);
+    home.with_directory_closed(|| served.approve_over(FACT_ID, false, None, false))
+        .expect_err("the filing fails");
+    assert_eq!(
+        home.staged(),
+        [format!("{FACT_ID}=.mark"), format!("{FACT_ID}=.md")]
+    );
+    let dropped = served
+        .client
+        .memory_drop(&MemoryDropRequest {
+            id: FACT_ID.to_owned(),
+            reason: "it is wrong".to_owned(),
+        })
+        .expect("dropped");
+    assert_eq!(dropped.unfiled, None);
+    assert_eq!(tree(&home), before);
+    assert_eq!(home.staged(), Vec::<String>::new());
+    assert_eq!(home.events("proposal-dropped").len(), 1);
 }
 
 fn small(name: &str, description: &str) -> String {
@@ -1872,6 +1998,10 @@ What b says now.
 ";
 
 fn answered(task: &str) -> [Value; 2] {
+    answered_with(task, "yes")
+}
+
+fn answered_with(task: &str, answer: &str) -> [Value; 2] {
     [
         at(
             0,
@@ -1883,7 +2013,7 @@ fn answered(task: &str) -> [Value; 2] {
             0,
             task,
             "answered",
-            json!({"id": "memory", "answer": "yes",
+            json!({"id": "memory", "answer": answer,
                 "message": {"door": "discord", "id": "1001"}}),
         ),
     ]
@@ -2160,6 +2290,12 @@ fn revise_changes_daniels_memory_only_once_the_task_holds_their_answer() {
         refused.contains("line 1: proj/a is Daniel's (word or asked): T7 holds no answer"),
         "{refused}"
     );
+    assert!(!changed);
+    let mut elsewhere = vec![task_opened(1, "T8", "proj", "memory-review")];
+    elsewhere.extend(answered("T8"));
+    let (refused, changed, _home) = run(&elsewhere, false);
+    let refused = said(refused);
+    assert!(refused.contains("T7 holds no answer"), "{refused}");
     assert!(!changed);
     let (applied, changed, home) = run(&answered("T7"), false);
     assert_eq!(applied.expect("answered").lines[0], "replaced proj/a");
@@ -2584,4 +2720,252 @@ fn dropping_a_memory_another_replaced_leaves_the_other_ones_file() {
     assert_eq!(tree(&home), before);
     assert_eq!(drop("r-4").unfiled.as_deref(), Some("memory/proj/one.md"));
     assert_eq!(home.text("memory/proj/one.md"), None);
+}
+
+#[test]
+fn dropping_the_proposal_whose_file_a_review_rewrote_removes_that_file() {
+    let (home, served) = rule_home(&[proposed("r-4", "rule", &small("one", "the newer rule"))]);
+    home.body(&small("one", "the newer rule"));
+    served.revise("file\tr-1\tindex\n", &[]).expect("filed");
+    served
+        .approve_over("r-4", true, None, false)
+        .expect("replaced");
+    let rewritten = small("one", "the rule as it stands");
+    served
+        .revise(
+            &home.row("replace", "one", "it was wrong"),
+            &[("one", &rewritten)],
+        )
+        .expect("rewritten");
+    let dropped = served
+        .client
+        .memory_drop(&MemoryDropRequest {
+            id: "r-4".to_owned(),
+            reason: "it is over".to_owned(),
+        })
+        .expect("dropped");
+    assert_eq!(dropped.unfiled.as_deref(), Some("memory/proj/one.md"));
+    assert_eq!(home.text("memory/proj/one.md"), None);
+}
+
+#[test]
+fn revise_removes_no_file_for_a_memory_it_says_is_gone() {
+    let (home, served) = revise_home(&[]);
+    let outside = home.records().join("outside.md");
+    let kept = small("b", "the b fact").replacen("---\n", "---\nword: H1\n", 1);
+    std::fs::write(&outside, &kept).expect("the file outside");
+    let link = home.records().join("memory/proj/b.md");
+    std::fs::remove_file(&link).expect("the plain file goes");
+    std::os::unix::fs::symlink(&outside, &link).expect("the link");
+    let listed = home.text("memory/proj/topic-ci.md");
+    let stopped = said(served.revise("retire\tproj\tb\t-\tit has ended\n", &[]));
+    assert!(link.is_symlink(), "{stopped}");
+    assert_eq!(std::fs::read_to_string(&outside).expect("read"), kept);
+    assert_eq!(home.text("memory/proj/topic-ci.md"), listed);
+    assert!(stopped.contains("memory/proj/b.md"), "{stopped}");
+}
+
+#[test]
+fn revise_run_again_files_a_rule_it_approved_and_could_not_file() {
+    let (home, served) = rule_home(&[]);
+    home.with_directory_closed(|| served.revise("file\tr-1\tindex\n", &[]))
+        .expect_err("the filing fails");
+    assert_eq!(home.staged(), ["r-1.md"]);
+    assert_eq!(home.text("memory/proj/one.md"), None);
+
+    let before = tree(&home);
+    let dry = served
+        .revise_as("T7", "file\tr-1\tindex\n", &[], true)
+        .expect("a dry run");
+    assert_eq!(
+        dry.lines,
+        [
+            "dry run: nothing written",
+            "filed r-1 as memory/proj/one.md",
+            "rules: 1 filed, 0 ticketed, 0 dropped",
+        ]
+    );
+    assert_eq!(tree(&home), before);
+    assert_eq!(home.staged(), ["r-1.md"]);
+
+    let again = served.revise("file\tr-1\tindex\n", &[]).expect("run again");
+    assert_eq!(again.lines, dry.lines[1..]);
+    assert_eq!(
+        home.text("memory/proj/one.md"),
+        Some(by_t7(&rule_text("one")))
+    );
+    let index = home.text("memory/proj/MEMORY.md").expect("the index");
+    assert_eq!(index.matches("(one.md)").count(), 1, "{index}");
+    assert!(home.staged().is_empty());
+    assert_eq!(home.decisions(), 1);
+
+    std::fs::remove_file(home.records().join("memory/proj/one.md")).expect("removed by hand");
+    let done = served
+        .revise("file\tr-1\tindex\n", &[])
+        .expect("a third run");
+    assert_eq!(
+        done.lines[0],
+        "filed r-1 as memory/proj/one.md: already done"
+    );
+    assert_eq!(home.text("memory/proj/one.md"), None);
+}
+
+#[test]
+fn an_ended_memory_of_daniels_answered_no_is_not_due_until_its_next_check_and_names_the_ask() {
+    let (home, served) = revise_home(&[]);
+    let ended = LABELLED.replace("---\n\nWhat", "  until: 2026-12-01\n---\n\nWhat");
+    home.write("memory/proj/a.md", &ended);
+    let row_of_a = |served: &Served| {
+        let list = served.due_list("proj", None);
+        let row = list.lines().find(|line| line.contains("\tproj\ta\t"));
+        row.map(|row| row.split('\t').next_back().expect("a reason").to_owned())
+    };
+    assert_eq!(row_of_a(&served).as_deref(), Some("ended"));
+    served
+        .revise(&home.row("ask", "a", "may it go?"), &[])
+        .expect("asked");
+    assert_eq!(row_of_a(&served), None);
+
+    let no = home.row("replace", "a", "Daniel keeps it");
+    let kept = [("a", LABELLED)];
+    let refused = said(served.revise(&no, &kept));
+    assert!(refused.contains("T7 holds no answer"), "{refused}");
+    drop(served);
+    home.log(&answered_with("T7", "no"));
+    let served = home.serve();
+    let applied = served.revise(&no, &kept).expect("the no is applied");
+    assert_eq!(applied.lines[0], "replaced proj/a");
+    drop(served);
+    home.log(&[at(0, "T7", "closed", json!({}))]);
+    let text = home.text("memory/proj/a.md").expect("a");
+    assert!(text.contains("  asked: T7\n"), "{text}");
+    assert!(!text.contains("until:"), "{text}");
+    let served = home.serve();
+    assert_eq!(row_of_a(&served), None);
+
+    let checked = day(ago(14));
+    let by_review = Checker::Task("T7".parse().expect("a task"));
+    let later = stamp(&text, checked, &by_review).expect("stamped");
+    home.write("memory/proj/a.md", &later);
+    assert_eq!(
+        row_of_a(&served),
+        Some(format!("checked {checked} by T7; asked in T7"))
+    );
+}
+
+impl Home {
+    fn log(&self, events: &[Value]) {
+        let path = ledger_path(&self.records());
+        let mut text = fs::read_to_string(&path).expect("the ledger");
+        for event in events {
+            text.push_str(&format!("{event}\n"));
+        }
+        fs::write(path, text).expect("the ledger");
+    }
+
+    fn hold_each_scan_until_two_have_begun(&self) {
+        stub(
+            &self.root.join("code/bin/lib/content-scan"),
+            "echo scan >>\"$HOME/scanned\"\nfor _ in $(seq 200); do\n[ \"$(wc -l <\"$HOME/scanned\")\" -ge 2 ] && exit 0\nsleep 0.05\ndone\necho 'one scan ran alone' >&2\nexit 1",
+        );
+    }
+
+    fn beside<A: Send, B: Send>(
+        &self,
+        one: impl FnOnce(&Served) -> A + Send,
+        other: impl FnOnce(&Client) -> B + Send,
+        served: &Served,
+    ) -> (A, B) {
+        self.hold_each_scan_until_two_have_begun();
+        let client =
+            Client::connect(&common::runtime_dir(&self.root), &self.records()).expect("a client");
+        thread::scope(|scope| {
+            let first = scope.spawn(|| one(served));
+            let second = scope.spawn(|| other(&client));
+            (
+                first.join().expect("the first run"),
+                second.join().expect("the second run"),
+            )
+        })
+    }
+}
+
+fn b_replaced(changes: &str, text: &str) -> MemoryReviseRequest {
+    MemoryReviseRequest {
+        task: "T7".to_owned(),
+        changes: changes.to_owned(),
+        replacements: [("proj/b".to_owned(), text.to_owned())].into(),
+        dry_run: false,
+    }
+}
+
+#[test]
+fn two_revises_at_once_leave_what_one_of_them_leaves_and_refuse_the_other_whole() {
+    let (home, served) = revise_home(&[]);
+    let first = [
+        home.row("replace", "b", "it was wrong"),
+        home.row("retire", "d", "its fact has ended"),
+    ]
+    .concat();
+    let second = [
+        home.row("replace", "b", "it was wrong"),
+        home.row("retire", "a", "its fact has ended"),
+    ]
+    .concat();
+    let other_text = REVISED.replace("What b says now.", "What the other review says.");
+    let (one, other) = home.beside(
+        |served| served.client.memory_revise(&b_replaced(&first, REVISED)),
+        |client| client.memory_revise(&b_replaced(&second, &other_text)),
+        &served,
+    );
+    let (won, lost, said_now, gone, still) = match (one, other) {
+        (Ok(won), Err(lost)) => (won, lost, "What b says now.", "d", "a"),
+        (Err(lost), Ok(won)) => (won, lost, "What the other review says.", "a", "d"),
+        both => panic!("one is applied and one refused: {both:?}"),
+    };
+    assert_eq!(won.lines[0], "replaced proj/b");
+    let lost = lost.to_string();
+    assert!(
+        lost.contains("line 1: proj/b changed since it was read"),
+        "{lost}"
+    );
+    let text = home.text("memory/proj/b.md").expect("b");
+    assert!(text.contains(said_now), "{text}");
+    assert_eq!(home.text(&format!("memory/proj/{gone}.md")), None);
+    let kept = home.text(&format!("memory/proj/{still}.md")).expect("kept");
+    assert!(!kept.contains("checked:"), "{kept}");
+    assert!(home.checks_clean());
+}
+
+#[test]
+fn a_revise_beside_an_approve_leaves_what_the_two_leave_one_after_the_other() {
+    let (home, served) = rule_home(&[]);
+    let changes = [
+        home.row("replace", "b", "it was wrong"),
+        home.row("retire", "d", "its fact has ended"),
+    ]
+    .concat();
+    let (revised, approved) = home.beside(
+        |served| served.client.memory_revise(&b_replaced(&changes, REVISED)),
+        |client| {
+            client.memory_approve(&MemoryApproveRequest {
+                id: "r-1".to_owned(),
+                rule: true,
+                topic: Some("ci".to_owned()),
+                standalone: false,
+                replace: false,
+            })
+        },
+        &served,
+    );
+    assert_eq!(revised.expect("revised").lines[0], "replaced proj/b");
+    approved.expect("approved");
+    let topic = home.text("memory/proj/topic-ci.md").expect("the topic");
+    for (listed, count) in [("(a.md)", 1), ("(b.md)", 1), ("(one.md)", 1), ("(d.md)", 0)] {
+        assert_eq!(topic.matches(listed).count(), count, "{topic}");
+    }
+    assert!(topic.contains("the b fact, put right"), "{topic}");
+    assert_eq!(home.text("memory/proj/d.md"), None);
+    assert!(home.staged().is_empty());
+    assert!(home.checks_clean());
 }
