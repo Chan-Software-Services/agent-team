@@ -3,9 +3,10 @@
 # under the worktree's .scratch/gate/, its kill by the agent's own pid, its names without a
 # task's and when a script that changes data is only read; the SessionStart hook of
 # bin/lib/gate-claude-settings.json that loads them on a Claude Code gate, run here as Claude Code
-# runs a hook's command; and that file's deny rules, those on the email migration, the owner's
-# details file and the log of withheld posts judged by the suite's model of how Claude Code matches
-# a rule (denied_in), and the list held to settings/worker.json's.
+# runs a hook's command; and that file's deny rules, the Bash ones on the email migration, the
+# owner's details file and the log of withheld posts judged by the suite's model of how Claude Code
+# matches a rule (denied_in), the Read and Edit ones on those two files looked up by name, and the
+# list held to settings/worker.json's.
 # tests/opencode-gate.bats holds the instructions that load the rules on an opencode gate.
 
 load helpers/common
@@ -111,8 +112,8 @@ gate_rules_drift() {
 }
 
 # The gate's Claude loads no user settings and is not started by team-worker, so no deny rule of
-# settings/worker.json reaches it: its own settings file refuses what reaches production or real
-# data. Conventioner's email migration rewrites every account's address.
+# settings/worker.json reaches it: its own settings file holds a copy of those that guard
+# production and real data. Conventioner's email migration rewrites every account's address.
 @test "a Claude Code gate's agents are denied running the email migration script, while reading and searching it and an ordinary test run stay allowed" {
   local settings=$REPO_ROOT/bin/lib/gate-claude-settings.json command
   while IFS= read -r command; do
@@ -141,7 +142,8 @@ COMMANDS
 }
 
 # Neither file is a credential: one holds the owner's address, phone and email, the other the texts
-# the content scan refused to post, and a gate agent writes text that goes to public repositories.
+# of team-timers' notices that the content scan withheld, and a gate agent writes text that goes to
+# public repositories.
 @test "a Claude Code gate's agents are denied the owner's details file and the log of withheld posts, while a search for either name stays allowed" {
   local settings=$REPO_ROOT/bin/lib/gate-claude-settings.json command rule
   while IFS= read -r command; do
