@@ -165,7 +165,7 @@ One path per bullet and one thing per line of at most 300 characters, alphabetic
   - `team-model/`: the record's types, no I/O: ids, references, errors (reasons by owner, a file each in `src/error/`), authority, the contract table, the event enum and upcaster, URLs, `zone`, lifecycle, and the plan, effect, item, word, proposal, finding, verifier, report and hash-chain types.
     - `rules/`: the rule registry's TOML files, one area each (`registry`, `config`, `authority`, `effects`, `doc` and `toolkits`), one `[[rule]]` each with its sentence, decisions, home and test; embedded by `src/rules.rs`, checked by `src/check.rs`; `authority.toml` is guarded.
     - `src/builtin_servers.rs`: the table of the launch's built-in MCP servers.
-    - `src/check/`: what `src/check.rs` reads beyond a rule's home and test: `doc.rs` the Rust core doc's four rules, `tables.rs` its generated and checked tables and `toolkits.rs` the toolkits' names.
+    - `src/check/`: what `src/check.rs` reads beyond a rule's home and test: `doc.rs` the Rust core doc's five rules, `tables.rs` its generated and checked tables and `toolkits.rs` the toolkits' names.
     - `src/codegraph.rs`: the search reading and the indexed rule.
     - `src/lease.rs`: the lease machine, its `Anchor` and the fence's verdict.
     - `src/machines.rs`: the machines the doc's machines table's States cells are generated from and its Machine cells are checked against.
