@@ -3750,20 +3750,16 @@ SH
 # it left nothing under its TMPDIR. A SWEEP_UNDER array is the command team-sweep runs under, which
 # TERM is then sent to.
 sweep_ended_by_term() {
-  local pid_file=$1 sweep tries=0 code=0 hung writer
+  local pid_file=$1 sweep code=0 hung writer
   shift
   rm -f "$pid_file" "$STUB_FIXTURES/writer.pid"
   guard_sandbox
   ${SWEEP_UNDER[@]+"${SWEEP_UNDER[@]}"} "$CODE_CHECKOUT/bin/team-sweep" "$@" >"$BATS_TEST_TMPDIR/sweep.out" 2>&1 3>&- &
   sweep=$!
-  until [[ -e $pid_file ]]; do
-    if ((++tries > 300)); then
-      kill "$sweep" 2>/dev/null || true
-      echo "team-sweep${*:+ $*} never started the command that writes ${pid_file##*/}" >&2
-      return 1
-    fi
-    sleep 0.1
-  done
+  if ! wait_for_condition 30 "team-sweep${*:+ $*} to start the command that writes ${pid_file##*/}" test -e "$pid_file"; then
+    kill "$sweep" 2>/dev/null || true
+    return 1
+  fi
   kill -TERM "$sweep"
   wait "$sweep" || code=$?
   hung=$(cat "$pid_file")
@@ -3776,15 +3772,11 @@ sweep_ended_by_term() {
     writer=$(cat "$STUB_FIXTURES/writer.pid")
     # The look does not wait for the writer, which answers kill -0 after its TERM until it has
     # exited and been reaped, so its end is waited for here.
-    tries=0
-    while kill -0 "$writer" 2>/dev/null; do
-      if ((++tries > 600)); then
-        kill "$writer" 2>/dev/null || true
-        echo "team-sweep${*:+ $*} ended by TERM and left the writer below the hung command running" >&2
-        return 1
-      fi
-      sleep 0.05
-    done
+    if ! wait_for_condition 30 "the writer below the hung command to end with team-sweep${*:+ $*}, ended by TERM" \
+      ! kill -0 "$writer"; then
+      kill "$writer" 2>/dev/null || true
+      return 1
+    fi
   fi
   assert_equal "$code" 143
   assert_equal "$(find "$TMPDIR" -mindepth 1)" ""

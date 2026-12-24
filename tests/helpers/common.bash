@@ -580,6 +580,11 @@ _wait_holds() {
   fi
 } >/dev/null 2>&1
 
+# lock_held <file>: whether <file> is there and a process holds a lock on it.
+lock_held() {
+  [[ -e $1 ]] && ! flock -n "$1" true
+}
+
 # process_ended <pid>: whether process <pid> is gone, or at most a zombie its parent has yet to
 # reap, as a process another killed is for a moment; read with the machine's ps (command -p),
 # since a test's ps stub answers for every pid.
@@ -599,19 +604,13 @@ process_ended() {
 # on the process has a bound of 30 seconds that only turns a hang into a failure, saying what it
 # waited for. Nothing when none serves the home.
 teamd_test_stop() {
-  local instance pid stat tries=0
+  local instance pid
   instance=$(teamd_test_instance) || return 0
-  [[ -e $instance ]] && ! flock -n "$instance" true || return 0
+  lock_held "$instance" || return 0
   read -r pid <"$instance" || return 0
   kill -TERM "$pid" 2>/dev/null || return 0
   flock "$instance" true
-  while stat=$(command -p ps -o stat= -p "$pid" || true); [[ -n $stat && $stat != Z* ]]; do
-    if ((++tries > 600)); then
-      echo "teamd_test_stop: teamd (pid $pid) still ran 30 seconds after TERM" >&2
-      return 1
-    fi
-    pause 0.05
-  done
+  wait_for_condition 30 "teamd (pid $pid) to end after its TERM" process_ended "$pid"
 }
 
 # One heartbeat of teamd's own, as the machine runs it: a teamd that finds the health record's last
@@ -1476,20 +1475,11 @@ fake_main_start() {
 # as teamd_test_stop's is, since a loaded machine stretches a process's stop: a bound of 30 seconds
 # only turns a hang into a failure.
 fake_main_stop() {
-  local pid stat tries=0
+  local pid
   pid=$(cat "$1/$2.MainPID" 2>/dev/null) || return 0
   rm -f "$1/$2.MainPID"
   [[ $pid =~ ^[0-9]+$ ]] && kill "$pid" 2>/dev/null || return 0
-  # command -p keeps a test's ps and sleep stubs out of the wait.
-  while kill -0 "$pid" 2>/dev/null; do
-    stat=$(command -p ps -o stat= -p "$pid" || true)
-    [[ -n $stat && $stat != Z* ]] || return 0
-    if ((++tries > 600)); then
-      echo "fake_main_stop: process $pid of $2 still ran 30 seconds after TERM" >&2
-      return 1
-    fi
-    command -p sleep 0.05
-  done
+  wait_for_condition 30 "process $pid of $2 to end after its TERM" process_ended "$pid"
 }
 
 # fake_service_lines: what both service manager stubs start with, the functions above and what they
@@ -1498,7 +1488,7 @@ fake_service_lines() {
   declare -p PAUSE_SLEEP TESTS_DIR
   # The stubs' own $$ is not the test's shell.
   printf 'FAKE_TEST_SHELL=%s\n' "$$"
-  declare -f pause wait_for_condition _wait_holds process_ended teamd_test_key teamd_test_instance_path teamd_test_instance \
+  declare -f pause wait_for_condition _wait_holds lock_held process_ended teamd_test_key teamd_test_instance_path teamd_test_instance \
     teamd_test_stop fake_has_main fake_main_start fake_main_stop
 }
 
@@ -2319,17 +2309,13 @@ guard_settings_files() {
 # hold_file_lock <file> <-s|-x>: a process that holds the lock file <file> shared or exclusive until
 # the test kills it (release_merge_lock); prints its pid once the lock is held.
 hold_file_lock() {
-  local lock=$1 pid tries=0
+  local lock=$1 pid
   mkdir -p "${lock%/*}"
   rm -f "$lock.held"
   # shellcheck disable=SC2016
   bash -c 'exec 9>>"$1" && flock "$2" -n 9 && : >"$1.held" && exec sleep 600' _ "$lock" "$2" >/dev/null 2>&1 3>&- &
   pid=$!
-  until [[ -e $lock.held ]] || ((++tries > 600)); do
-    kill -0 "$pid" 2>/dev/null || return 1
-    sleep 0.05
-  done
-  [[ -e $lock.held ]] || { echo "hold_file_lock: $lock.held never appeared" >&2; return 1; }
+  wait_for_condition --alive "$pid" 30 "the lock's holder to write $lock.held" test -e "$lock.held" || return 1
   echo "$pid"
 }
 
@@ -2342,15 +2328,8 @@ hold_merge_lock() {
 # release_merge_lock <pid>: ends hold_file_lock's process <pid>, and returns once it is gone, so
 # the lock is free.
 release_merge_lock() {
-  local tries=0
   kill "$1"
-  while kill -0 "$1" 2>/dev/null; do
-    if ((++tries > 600)); then
-      echo "release_merge_lock: process $1 still ran 30 seconds after TERM" >&2
-      return 1
-    fi
-    sleep 0.05
-  done
+  wait_for_condition 30 "process $1 to end after its TERM" ! kill -0 "$1"
 }
 
 assert_equal() {
