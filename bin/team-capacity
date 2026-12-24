@@ -195,11 +195,12 @@
 #                      limits (team-stack ls --json's memory_limit_bytes), in_use (a gate stack's:
 #                      whether a process works in its worktree, its gate run's, or with no
 #                      worktree label whether the gate runs a pipeline; null for a team stack)}
-# runs      [{id, kind, task, exclusive, state, pid, memory, session}], one per entry of the run
-# table (bin/lib/runs.sh), read under capacity.lock, held only for that read (a lock still held
-# after 2 minutes is exit 75), and with no table yet no lock taken: memory the entry's use, and 0
-# unless it is admitted; session the id of the live team session whose process tree holds its pid,
-# or null
+#            runs      [{id, kind, task, exclusive, state, pid, memory, session}], one per entry
+#                      of the run table (bin/lib/runs.sh), read under capacity.lock, held only for
+#                      that read (a lock still held after 2 minutes is exit 75), and with no table
+#                      yet no lock taken: memory the entry's use, and 0 unless it is admitted;
+#                      session the id of the live team session whose process tree holds its pid,
+#                      or null
 #            gate      {running (a process works in a gate worktree, ~/.no-mistakes/worktrees/...),
 #                      memory, cpu_seconds}: on Linux the gate daemon unit's working set plus swap
 #                      and CPUUsageNSec, else the processes in ~/.no-mistakes and their descendants

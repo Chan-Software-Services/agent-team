@@ -207,8 +207,90 @@ memory_now() {
   echo "$total $available"
 }
 
-@ours
-@theirs
+# The machine's memory pressure, as the header's memory_pressure says.
+memory_pressure() {
+  local word='' figure='' level root slice
+  if [[ -n ${TEAM_PRESSURE:-} ]]; then
+    read -r word figure _ 2>/dev/null <"$TEAM_PRESSURE" || true
+    case $word in
+      normal) echo "normal ${figure:-1}" ;;
+      warn) echo "warn ${figure:-2}" ;;
+      critical) echo "critical ${figure:-4}" ;;
+      *) echo "normal 0" ;;
+    esac
+  elif [[ $(uname -s) == Darwin ]]; then
+    level=$(sysctl -n kern.memorystatus_vm_pressure_level 2>/dev/null) || level=''
+    case $level in
+      1) echo "normal 1" ;;
+      2) echo "warn 2" ;;
+      4) echo "critical 4" ;;
+      *) echo "normal 0" ;;
+    esac
+  else
+    root=${TEAM_CGROUP_ROOT:-}
+    slice=$root/sys/fs/cgroup/user.slice/user-$UID.slice/user@$UID.service/agent.slice/agent-team.slice
+    # cat goes on past a file it cannot read.
+    awk -v warn="$PRESSURE_SOME_WARN" -v critical="$PRESSURE_FULL_CRITICAL" '
+      $2 !~ /^avg10=[0-9]+(\.[0-9]+)?$/ { next }
+      { value = substr($2, 7) }
+      $1 == "some" && value + 0 >= warn { slow = 1 }
+      $1 == "full" && (figure == "" || value + 0 > figure + 0) { figure = value }
+      END {
+        word = figure + 0 >= critical ? "critical" : slow ? "warn" : "normal"
+        print word, (figure == "" ? 0 : figure)
+      }' < <(cat "$root/proc/pressure/memory" "$slice/memory.pressure" 2>/dev/null)
+  fi
+}
+
+# The machine's cores, as the header's machine_cpus says.
+machine_cpus() {
+  local cpus=${TEAM_READING_CPUS:-}
+  [[ -n $cpus ]] || cpus=$(nproc --all 2>/dev/null) || cpus=''
+  if [[ ! $cpus =~ ^[1-9][0-9]*$ ]]; then
+    echo "nproc --all could not count the machine's cores"
+    return 1
+  fi
+  echo "$cpus"
+}
+
+# The 5-minute load average, as the header's cpu_load_now says.
+cpu_load_now() {
+  local from=${TEAM_LOADAVG:-} text one five fifteen number='^[0-9]+(\.[0-9]+)?$'
+  if [[ -z $from && $(uname -s) == Darwin ]]; then
+    from='sysctl -n vm.loadavg'
+    text=$(LC_ALL=C sysctl -n vm.loadavg 2>&1) || {
+      echo "$from failed: $(grep -m1 . <<<"$text" || echo "no reason given")"
+      return 1
+    }
+  else
+    from=${from:-/proc/loadavg}
+    text=$(cat "$from" 2>/dev/null) || {
+      echo "$from cannot be read"
+      return 1
+    }
+  fi
+  # macOS puts braces around the three.
+  text=${text//[\{\}]/}
+  read -r one five fifteen _ <<<"$text" || true
+  if [[ ! $one =~ $number || ! $five =~ $number || ! $fifteen =~ $number ]]; then
+    echo "$from does not hold three load averages"
+    return 1
+  fi
+  echo "$five"
+}
+
+# The load and the cores it is over, as the header's load_now says.
+load_now() {
+  local five cpus
+  if ! five=$(cpu_load_now); then
+    jq -cn --arg error "$five" '{$error}'
+  elif ! cpus=$(machine_cpus); then
+    jq -cn --arg error "$cpus" '{$error}'
+  else
+    jq -cn --arg five "$five" --argjson cpus "$cpus" '{five: ($five | tonumber + 0), cpus: $cpus}'
+  fi
+}
+
 # Take one reading of the machine's load into <dir>, its line printed by <build>, as the header
 # says: take_reading <dir> <build>
 take_reading() {
