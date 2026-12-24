@@ -4457,8 +4457,9 @@ serve_page() {
 }
 
 # The one test here with a real browser: every other gives team-worker a stub or none. It reads
-# what the machine has by itself and never from team-worker's settings, so a team-worker that
-# gives the session no browser fails it and does not skip it.
+# what the machine has by itself and never from team-worker's settings, so on Linux with no
+# Chrome at /opt/google/chrome/chrome a team-worker that gives the session no browser fails it
+# and does not skip it.
 @test "a planner's own browser opens a page of this machine's in its write domain and reads its title" {
   local axi server planner_bash name value page_port page_pid tries=0 title="A page of this machine's"
   [[ $(uname -s) == Darwin ]] || (($(python3 -I "$REPO_ROOT/bin/lib/confine.py" --abi) >= 3)) ||
@@ -4485,10 +4486,10 @@ serve_page() {
   run_bin -0 team-worker T7 planner "$wt1" -- go
   planner_bash=$(session_directory T7 planner.proj)/bash
 
-  # The browser's environment is the launched session's own: what its settings give it and
-  # nothing of the session the tests run in. The bridge's port is the test's, since the one axi
-  # takes from the session's name may be another session's on this machine, and so is its wait
-  # for the browser, which a loaded machine's first start can take past axi's 30 seconds.
+  # The browser's CHROME_DEVTOOLS_* variables are the launched session's own: what its settings
+  # give it and none of the session the tests run in. The bridge's port is the test's, since the
+  # one axi takes from the session's name may be another session's on this machine, and so is its
+  # wait for the browser, which a loaded machine's first start can take past axi's 30 seconds.
   unset "${!CHROME_DEVTOOLS_@}"
   while IFS=$'\t' read -r name value; do
     export "$name=$value"
