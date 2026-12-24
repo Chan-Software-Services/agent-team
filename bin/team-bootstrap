@@ -63,11 +63,11 @@
 #              from MongoDB's Database Tools archive and shellcheck, uv, uvx and gitleaks from
 #              their release archives, each for this OS and CPU (into ~/.local/bin, no sudo),
 #              the 1Password CLI, opencode; then the gate's opencode wrapper,
-#              ~/.no-mistakes/bin/opencode-gate, while the gate-agent line asks for it (on any gate
-#              but a Claude one), and
+#              ~/.no-mistakes/bin/opencode-gate, while the gate-agent line asks for it (only
+#              where bin/lib/gate-models.json names opencode as the gate's agent), and
 #              agent_path_override.opencode in ~/.no-mistakes/config.yaml set to its full path,
 #              that key alone, the file's mode kept and none of it printed (a missing config.yaml
-#              is team-secrets restore's, and its agent, opencode or claude with its flags,
+#              is team-secrets restore's, and its agent, with its flags and models,
 #              Daniel's step); then servers/install, while the servers line fails.
 #              Then, after any install and any rc line below that the run makes, the gate's daemon,
 #              when no-mistakes daemon status says it runs: no-mistakes daemon restart (never

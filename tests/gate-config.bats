@@ -1,8 +1,8 @@
 #!/usr/bin/env bats
 # bin/lib/gate-config.awk: ~/.no-mistakes/config.yaml's agent_path_override.opencode, read for
 # team-doctor's gate-agent line and set by team-bootstrap's tools stage, every other byte of
-# the file kept; and agent_args_override's list for one agent, read for that line. The configs
-# here hold a fake token, which no read may print.
+# the file kept; and agent_args_override's list for one agent and one scalar by its path, read for
+# that line. The configs here hold a fake token, which no read may print.
 
 load helpers/common
 
@@ -217,4 +217,93 @@ x"
   run -0 read_args
   assert_equal "$output" "a #b
 c#d"
+}
+
+# The scalar at the path $1 in $config.
+read_scalar() {
+  awk -v get="$1" -f "$REPO_ROOT/bin/lib/gate-config.awk" "$config"
+}
+
+@test "a scalar is read by its path in block form and in a one-line flow mapping, quotes and comments dropped, and nothing else of the file" {
+  printf '%s\n' 'agent: claude' 'api_token: fake-token-123' 'agent_config:' '  codex:' '    model: gpt-x' \
+    '  # the gate' '' '  claude:' '      effort: high' '      model: claude-haiku-5-5 # every step' 'review_agents:' \
+    '  reviewer:' '    agent: claude' "    model: 'claude-opus-5-5'" '  "fixer":' '    agent: "claude"' 'model: top' >"$config"
+  run -0 read_scalar agent_config.claude.model
+  assert_equal "$output" claude-haiku-5-5
+  run -0 read_scalar agent_config.codex.model
+  assert_equal "$output" gpt-x
+  run -0 read_scalar review_agents.reviewer.model
+  assert_equal "$output" claude-opus-5-5
+  run -0 read_scalar review_agents.fixer.agent
+  assert_equal "$output" claude
+  run -0 read_scalar agent
+  assert_equal "$output" claude
+  # A key that is not set, at any step of the path, or under another parent: nothing.
+  run -0 read_scalar review_agents.fixer.model
+  assert_equal "$output" ""
+  run -0 read_scalar review_agents.fixer_after_round.agent
+  assert_equal "$output" ""
+  run -0 read_scalar agent_model.opencode.review
+  assert_equal "$output" ""
+  run -0 read_scalar agent_config.codex.effort
+  assert_equal "$output" ""
+  # A key of the name deeper than the mapping's own children is not it.
+  printf '%s\n' 'agent_config:' '  codex:' '    claude:' '      model: nested' '  pi:' '    model: pi-x' >"$config"
+  run -0 read_scalar agent_config.claude.model
+  assert_equal "$output" ""
+  run -0 read_scalar agent_config.pi.model
+  assert_equal "$output" pi-x
+
+  # The flow form, on one line, at the top or under a block key.
+  printf '%s\n' 'api_token: fake-token-123' 'agent_config: {codex: {model: gpt-x}, claude: {effort: high, model: "claude-haiku-5-5"}} # steps' \
+    'review_agents:' '  reviewer: {agent: claude, model: claude-opus-5-5}' "  fixer: { model: 'a, b' , agent: claude }" >"$config"
+  run -0 read_scalar agent_config.claude.model
+  assert_equal "$output" claude-haiku-5-5
+  run -0 read_scalar agent_config.claude.effort
+  assert_equal "$output" high
+  run -0 read_scalar review_agents.reviewer.model
+  assert_equal "$output" claude-opus-5-5
+  run -0 read_scalar review_agents.fixer.model
+  assert_equal "$output" "a, b"
+  run -0 read_scalar review_agents.fixer.agent
+  assert_equal "$output" claude
+  run -0 read_scalar agent_config.pi.model
+  assert_equal "$output" ""
+  run -0 read_scalar review_agents.reviewer.effort
+  assert_equal "$output" ""
+}
+
+@test "a scalar's read refuses a form it leaves to Daniel, printing nothing" {
+  local path
+  # A collection where the name should be, in block or flow form.
+  printf '%s\n' 'api_token: fake-token-123' 'agent_config:' '  claude:' '    model:' '      - a' 'review_agents: {reviewer: {agent: [claude], model: {name: x}}}' >"$config"
+  for path in agent_config.claude.model agent_config.claude agent_config review_agents.reviewer.agent review_agents.reviewer.model review_agents.reviewer; do
+    run -3 read_scalar "$path"
+    assert_equal "$output" ""
+  done
+  # A name where a mapping should be, an anchor, an alias, a tag or a block scalar.
+  printf '%s\n' 'agent_config: claude' 'review_agents:' '  reviewer: &role' '    agent: claude' '  fixer: *role' \
+    'agent_model:' '  opencode:' '    review: !!str x' '    fix: |' '      x' '    test: &t deepseek/x' >"$config"
+  for path in agent_config.claude.model review_agents.reviewer.agent review_agents.fixer.agent agent_model.opencode.review agent_model.opencode.fix agent_model.opencode.test; do
+    run -3 read_scalar "$path"
+    assert_equal "$output" ""
+  done
+  # A flow collection that does not close on its line: its own, or one before the name in its block,
+  # whose later lines may not be the block's.
+  printf '%s\n' 'agent_config: {claude: {model: claude-haiku-5-5' '  }}' >"$config"
+  run -3 read_scalar agent_config.claude.model
+  assert_equal "$output" ""
+  printf '%s\n' 'agent_config: {claude: {effort: high # , model: claude-haiku-5-5}}' '  }}' >"$config"
+  run -3 read_scalar agent_config.claude.model
+  assert_equal "$output" ""
+  printf '%s\n' 'agent_config:' '  codex: {model: gpt-x,' '  claude: {model: inside}}' '  claude:' '    model: claude-haiku-5-5' >"$config"
+  run -3 read_scalar agent_config.claude.model
+  assert_equal "$output" ""
+  printf '%s\n' 'agent_config:' '  the codex: &c {model: gpt-x,' '  claude: {model: inside}}' '  claude:' '    model: claude-haiku-5-5' >"$config"
+  run -3 read_scalar agent_config.claude.model
+  assert_equal "$output" ""
+  # One after the name is not read at all.
+  printf '%s\n' 'agent_config:' '  claude:' '    model: claude-haiku-5-5' '  codex: {model: gpt-x,' '    effort: low}' >"$config"
+  run -0 read_scalar agent_config.claude.model
+  assert_equal "$output" claude-haiku-5-5
 }

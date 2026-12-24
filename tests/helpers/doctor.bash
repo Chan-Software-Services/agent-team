@@ -65,9 +65,9 @@ declare -gA FORMAT=(
 # with its heartbeat enabled, every tool answers nothing yet (tools_at gives them versions), the
 # team's Claude config and plugins are installed, so are the pinned MCP servers, every secret is in
 # place (access.json letting only Daniel's fixture id in #coordinator), the gate's opencode wrapper
-# is installed and config.yaml runs the gate on it, two projects are registered and cloned as the
-# bootstrap clones them, ~/.config/agent-team/home names the team home, and its core.hooksPath the
-# code's records-git;
+# is installed and config.yaml runs the gate on it, as this machine's code checkout says it runs
+# (gate_runs_on opencode), two projects are registered and cloned as the bootstrap clones them,
+# ~/.config/agent-team/home names the team home, and its core.hooksPath the code's records-git;
 # the user manager delegates cpu and memory and the team's slice is installed (team-capacity);
 # /tmp is a memory file system a tenth full (tmp_reading); the Go build cache is the sandbox's
 # ~/.cache/go-build, absent until a test makes it (TEAM_GO_CACHE), never what the go stub says;
@@ -147,7 +147,9 @@ EOF
   # meets the machine's own comment-check, or its absence.
   answer "comment-check width --staged" ""
 
-  # The gate's opencode wrapper, installed and named by config.yaml as the install step says.
+  # The gate's opencode wrapper, installed and named by config.yaml as the install step says, on
+  # a code checkout that says the gate runs on opencode, on no named model.
+  gate_runs_on opencode
   mkdir -p "$HOME/.no-mistakes/bin"
   install -m 755 "$REPO_ROOT/bin/lib/opencode-gate" "$HOME/.no-mistakes/bin/opencode-gate"
   printf '%s\n' 'agent: opencode' 'agent_path_override:' "  opencode: $HOME/.no-mistakes/bin/opencode-gate" \
@@ -337,6 +339,22 @@ EOF
   # And a good heartbeat run just ended, with its checkpoint and its read of the model windows.
   good_heartbeat_run
   good_usage_read
+}
+
+# gate_runs_on [<agent> [<steps model> <review model>]]: the test's code checkout says the gate
+# runs on <agent>, and on those models when given (bin/lib/gate-models.json); with no argument, as
+# this checkout ships the file. A file of the test's own, since copy_bin's is a link to the run's
+# shared copy.
+gate_runs_on() {
+  local file=$CODE_CHECKOUT/bin/lib/gate-models.json
+  rm -f "$file"
+  if (($# == 0)); then
+    cp "$REPO_ROOT/bin/lib/gate-models.json" "$file"
+  else
+    jq -n --arg agent "$1" --arg steps "${2:-}" --arg review "${3:-}" '{agent: $agent}
+      + (if $steps == "" then {} else {steps_model: $steps} end)
+      + (if $review == "" then {} else {review_model: $review} end)' >"$file"
+  fi
 }
 
 # fake_agent <file> <version>: an executable at <file> whose --version, and any other call, prints
