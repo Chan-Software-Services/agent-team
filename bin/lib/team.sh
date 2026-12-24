@@ -14,10 +14,10 @@
 # refused_emails, ledger_append, teamd_run, ledger_push, records_push, task_events,
 # task_event_array, known_task_events, open_task_events, task_status, task_worktrees, plan_task_dir,
 # plan_files, script_place_refusal, local_path, archive_left_out, rsync_rule, archive_task_dir,
-# machine_name, os_release, team_os, host_headless, claude_cache_dir, tool_dirs, team_tool_path,
-# fence_reason, offline_since, offline_hold, lease_refusal, worker_refusal, assistant_refusal,
-# capture_refusal, toolkit_refusal, task_own_dirs, path_under, lease_reason, lease_gate,
-# worktree_git_dir, wt_run, wt_git, proof_wanted, proof_check, worktree_git_mismatch,
+# times_ms, machine_name, os_release, team_os, host_headless, claude_cache_dir, tool_dirs,
+# team_tool_path, fence_reason, offline_since, offline_hold, lease_refusal, worker_refusal,
+# assistant_refusal, capture_refusal, toolkit_refusal, task_own_dirs, path_under, lease_reason,
+# lease_gate, worktree_git_dir, wt_run, wt_git, proof_wanted, proof_check, worktree_git_mismatch,
 # worktree_git_refusal, worktree_changes, memory_setting, same_path, bounded, detached,
 # docker_bounded, docker_silence, trust_probe, pool_name, pool_status, pool_entry, pool_slot,
 # pool_slots, pool_trusted, pool_add_worktree, slot_changes, secret_paths, snapshot_left_out,
@@ -568,7 +568,9 @@ local_path() {
 #                      tail: for the builder at the time, never the records
 #   Lighthouse reports a ui-check run's lighthouse/, ui-check/<run>/lighthouse (its failing
 #                      audits are in the run's findings.md, which is kept)
-#   nested repository  a directory holding .git, or a bare repository's HEAD, objects/ and refs/
+#   nested repository  a directory holding .git, or a bare repository's HEAD, objects/ and refs/,
+#                      the outermost of those inside one another; one in a folder of Playwright or
+#                      build output goes with that folder, under its reason
 #   dependencies       a directory named node_modules, .venv, venv or __pycache__
 #   over 200 files     what brings each other directory holding more than 200 files through
 #                      its subdirectories (none counted inside a directory another reason
@@ -598,6 +600,9 @@ local_path() {
 # What is kept is bounded so: no file over 1 MiB, and no directory under <dir> over 200 files,
 # a research task's probes as any other path. This is the one place the list is written; the
 # scripts that archive, and their docs, point here.
+# One find looks at the whole directory first, asking of each path what the rules below ask, and a
+# rule's own walk runs only when some path answered it, so a directory of plain text costs that look
+# and the two walks that read its files.
 # A missing directory has none: archive_left_out <dir>
 archive_left_out() {
   (
@@ -624,8 +629,7 @@ archive_left_out() {
     # The directory rules, each read by its name through set_pruned's, dir_rule's and file_rule's
     # namerefs.
     # shellcheck disable=SC2034 # read by name
-    local is_repo=(-type d \( -exec test -e '{}/.git' ';' -o -exec test -f '{}/HEAD' ';' -exec test -d '{}/objects' ';' -exec test -d '{}/refs' ';' \)) \
-      is_deps=(-type d \( -name node_modules -o -name .venv -o -name venv -o -name __pycache__ \)) \
+    local is_deps=(-type d \( -name node_modules -o -name .venv -o -name venv -o -name __pycache__ \)) \
       is_playwright=(-type d \( -name test-results -o -name playwright-report -o -name blob-report \)) \
       is_build_output=(-type d -name dist)
     local is_image=(-regextype posix-extended -iregex ".*\\.($IMAGE_TYPE)")
@@ -634,14 +638,32 @@ archive_left_out() {
     local is_bundle=(-type f -regextype posix-extended -iregex '.*(\.min\.(js|mjs|cjs|css)|\.map|\.(ttf|otf|woff2?|eot))')
     # A file left out by its name alone, never read for an image, a size, a secret or an address.
     local is_named=(\( "${is_video[@]}" \) -o \( "${is_trace[@]}" \) -o \( "${is_bundle[@]}" \))
+    # seen: a letter for each path but those in ui/ or in a .git other than the root's (whose
+    # directory is a repository, left out whole), f when it is no directory, then one for each rule
+    # that could name it: r repository, d dependencies, l link, v video, p Playwright output, b
+    # build output, i image and s over 1 MiB. Each asks with the rule's own test, so a rule whose
+    # letter is not there would find nothing. It only says where to look: what is left out is the
+    # rules' own.
+    local seen
+    seen=$(find . -mindepth 1 -path ./ui -prune -o \( \
+      ! -type d -printf f , \
+      \( -name .git -o -name HEAD \) -printf r , \
+      \( "${is_deps[@]}" \) -printf d , \
+      -type l -printf l , \
+      "${is_video[@]}" -printf v , \
+      \( \( "${is_playwright[@]}" \) -o \( "${is_trace[@]}" \) \) -printf p , \
+      \( \( "${is_build_output[@]}" \) -o \( "${is_bundle[@]}" \) \) -printf b , \
+      -type f "${is_image[@]}" -printf i , \
+      -type f -size +1048576c -printf s , \
+      -name .git ! -path ./.git -prune \)) || true
     # set_pruned [<rule>...]: set pruned to what skip names, as it grows, and what each directory
-    # rule (is_repo, is_deps, is_playwright, is_build_output) matches but the rules named, the
-    # one place their list is written.
+    # rule (is_deps, is_playwright, is_build_output) matches but the rules named, the one place
+    # their list is written.
     local -a pruned
     set_pruned() {
       local pruned_rule
       pruned=(\( "${skip[@]}" \))
-      for pruned_rule in is_repo is_deps is_playwright is_build_output; do
+      for pruned_rule in is_deps is_playwright is_build_output; do
         [[ " $* " != *" $pruned_rule "* ]] || continue
         local -n pruned_test=$pruned_rule
         pruned+=(-o \( "${pruned_test[@]}" \))
@@ -661,11 +683,28 @@ archive_left_out() {
       set_pruned "${@:2}"
       find . -mindepth 1 \( "${pruned[@]}" \) -prune -o \( "${dir_test[@]}" \) -printf "$1\t%P\0" -prune | sort -z
     }
-    # A nested repository is named inside a dependency tree too.
-    dir_rule 'nested repository' is_repo is_deps
-    dir_rule dependencies is_deps
+    # The nested repositories, one inside a dependency tree too: the directory of each .git and each
+    # HEAD, with a slash after it so that what a directory holds sorts right after it, before the
+    # next name that starts as its own does. Each joins skip, so no later walk looks for one.
+    local repo_dir repo_last='' repos=()
+    if [[ $seen == *r* ]]; then
+      set_pruned is_deps
+      while IFS= read -r -d '' repo_dir; do
+        repo_dir=${repo_dir#./}
+        [[ -n $repo_dir && (-z $repo_last || $repo_dir != "$repo_last"*) ]] || continue
+        [[ -e ${repo_dir}.git || (-f ${repo_dir}HEAD && -d ${repo_dir}objects && -d ${repo_dir}refs) ]] || continue
+        repo_last=$repo_dir
+        repos+=("${repo_dir%/}")
+        skip_path "${repo_dir%/}"
+      done < <(find . -mindepth 1 \( "${pruned[@]}" \) -prune -o \
+        \( -name .git -printf '%h/\0' ! -path ./.git -prune -o -name HEAD -printf '%h/\0' \) | sort -zu)
+      ((${#repos[@]} == 0)) || printf 'nested repository\t%s\0' "${repos[@]}" | sort -z
+    fi
+    [[ $seen != *d* ]] || dir_rule dependencies is_deps
     # crowd_count[<dir>]: how many files <dir> holds through its subdirectories, none inside what
-    # skip or a directory rule names, counted in one walk; a directory holding none has no entry.
+    # skip or a directory rule names, counted in one walk; a directory holding none has no entry,
+    # and none has when seen holds at most 200 letters, so at most 200 files (it has a letter or
+    # more for each).
     local -A crowd_count=()
     local crowd_dir
     while IFS= read -r -d '' crowd_dir; do
@@ -674,7 +713,7 @@ archive_left_out() {
         crowd_count[$crowd_dir]=$((${crowd_count[$crowd_dir]:-0} + 1))
         if [[ $crowd_dir == */* ]]; then crowd_dir=${crowd_dir%/*}; else crowd_dir=''; fi
       done
-    done < <(walk . ! -type d -printf '%h\0')
+    done < <(((${#seen} <= 200)) || walk . ! -type d -printf '%h\0')
     # crowd_cut <dir>: leave <dir> out, taking what it still holds off its count and each
     # enclosing directory's.
     local -a crowded_dirs=()
@@ -742,8 +781,8 @@ archive_left_out() {
       skip_path "$crowd_dir"
     done
     ((${#crowd_named[@]} == 0)) || printf 'over 200 files\t%s\0' "${crowd_named[@]}" | sort -z
-    walk . -type l -printf 'link\t%P\0' | sort -z
-    walk . "${is_video[@]}" -printf 'video\t%P\0' | sort -z
+    [[ $seen != *l* ]] || walk . -type l -printf 'link\t%P\0' | sort -z
+    [[ $seen != *v* ]] || walk . "${is_video[@]}" -printf 'video\t%P\0' | sort -z
     # file_rule <reason> <directory rule> <file rule>: name, as <reason>, each outermost directory
     # the first rule matches and each other file the second does.
     file_rule() {
@@ -752,8 +791,8 @@ archive_left_out() {
       find . -mindepth 1 \( "${pruned[@]}" \) -prune -o \( "${file_dir_test[@]}" \) -printf "$1\t%P\0" -prune -o \
         \( "${file_test[@]}" \) -printf "$1\t%P\0" | sort -z
     }
-    file_rule 'Playwright output' is_playwright is_trace
-    file_rule 'build output' is_build_output is_bundle
+    [[ $seen != *p* ]] || file_rule 'Playwright output' is_playwright is_trace
+    [[ $seen != *b* ]] || file_rule 'build output' is_build_output is_bundle
     # An image by its extension, or by its first bytes, which image_magic reads only in the files
     # that could start with an image's signature: those grep takes for binary (a NUL byte, as tiff's
     # and ico's signatures hold) or empty, and the text files a line of which starts as png's,
@@ -762,7 +801,7 @@ archive_left_out() {
     # cannot read is left to the mirror, which names it (grep -s).
     local -A image=() candidate=() secret=()
     local path owner small=() signature=$'^(\x89PNG|\xff\xd8\xff|GIF8|RIFF|BM)|ftyp'
-    while IFS= read -r -d '' path; do image[$path]=1; done < <(walk . -type f "${is_image[@]}" -printf '%P\0')
+    while IFS= read -r -d '' path; do image[$path]=1; done < <([[ $seen != *i* ]] || walk . -type f "${is_image[@]}" -printf '%P\0')
     while IFS= read -r -d '' path; do candidate[$path]=1; done < <(
       walk . -type f ! \( "${is_image[@]}" \) ! \( "${is_named[@]}" \) -printf '%P\0' |
         xargs -0r sh -c 'grep -sILZ -e "" -- "$@"; grep -slZE -e "$0" -- "$@"' "$signature" || true
@@ -773,7 +812,7 @@ archive_left_out() {
     ((${#image[@]} == 0)) || printf 'image\t%s\0' "${!image[@]}" | sort -z
     while IFS= read -r -d '' path; do
       [[ -n ${image[$path]:-} ]] || printf 'over 1 MiB\t%s\0' "$path"
-    done < <(walk . -type f ! \( "${is_image[@]}" \) ! \( "${is_named[@]}" \) -size +1048576c -printf '%P\0' | sort -z)
+    done < <([[ $seen != *s* ]] || walk . -type f ! \( "${is_image[@]}" \) ! \( "${is_named[@]}" \) -size +1048576c -printf '%P\0' | sort -z)
     while IFS= read -r -d '' path; do
       [[ -n ${image[$path]:-} ]] || small+=("$path")
     done < <(walk . -type f ! \( "${is_image[@]}" \) ! \( "${is_named[@]}" \) -size -1048577c -printf '%P\0' | sort -z)
@@ -809,8 +848,10 @@ rsync_rule() {
 # label: "left out of <archive>: <path> (<why>)" for each path left out, and "<dir> is missing,
 # so nothing was archived from <project>" (or "is empty"). Returns 0 when it archived, 1 when
 # there was nothing to archive, and 2 when the mirror failed, with one line on stderr, "cannot
-# mirror <dir> into <archive>: <rsync's first error line>"; it never exits the caller:
-# archive_task_dir <dir> <project> <archive>
+# mirror <dir> into <archive>: <rsync's first error line>"; it never exits the caller. Given a
+# file, it writes there what its own shell's times say once the list of what is left out is made,
+# for a caller that runs it in a $(...) and splits its CPU time (times_ms):
+# archive_task_dir <dir> <project> <archive> [<times file>]
 archive_task_dir() {
   local dir=$1 why path rules err reason
   if [[ ! -d $dir ]]; then
@@ -826,6 +867,11 @@ archive_task_dir() {
     echo "left out of $3: $path ($why)"
     rsync_rule "$path" >>"$rules"
   done < <(archive_left_out "$dir")
+  if [[ -n ${4:-} ]]; then
+    # Bash counts a process's time once it has waited for it.
+    wait "$!" || true
+    times >"$4"
+  fi
   if ! mkdir -p "$TEAM_HOME/$3" 2>"$err" ||
     ! rsync -a --delete --delete-excluded --from0 --exclude-from="$rules" -- "$dir/" "$TEAM_HOME/$3/" 2>"$err"; then
     reason=$(grep -m1 . "$err" || echo "no reason given")
@@ -834,6 +880,21 @@ archive_task_dir() {
     return 2
   fi
   team_tmp_rm "$rules" "$err"
+}
+
+# Set TIMES_MS to the CPU time that <file>, the output of Bash's times, holds, in milliseconds: the
+# shell's own and that of each process it has waited for, user and system. It starts no process:
+# times_ms <file>
+times_ms() {
+  local times_line
+  TIMES_MS=0
+  while IFS= read -r times_line; do
+    # Two times a line, as 0m1.234s, with the locale's decimal point.
+    while [[ $times_line =~ ^\ *([0-9]+)m([0-9]+)[^0-9]+([0-9]{3})s ]]; do
+      TIMES_MS=$((TIMES_MS + BASH_REMATCH[1] * 60000 + 10#${BASH_REMATCH[2]} * 1000 + 10#${BASH_REMATCH[3]}))
+      times_line=${times_line#*s}
+    done
+  done <"$1"
 }
 
 # Print this machine's team name, the first line of ~/.config/agent-team/machine (lower-case
@@ -1773,9 +1834,11 @@ inert_config() {
 # Its git runs through wt_git, the worktree's git directory taken from the repository's record.
 # Every step's status is checked, so it fails the same in a condition as under set -e: it returns
 # 1 with the failing command's own lines on stderr (git's, for a file it cannot read or a nested
-# repository with no commit), for the caller to report: worktree_tree <wt>
+# repository with no commit), for the caller to report. Given a file, it writes there the names it
+# left out, one per line, so a caller that says them says what this tree lacks:
+# worktree_tree <wt> [<left-out file>]
 worktree_tree() {
-  local wt=$1 index copy tree='' rc=0 option inert=()
+  local wt=$1 index copy left tree='' rc=0 option inert=()
   wt_run "$wt" : || return 1
   index=$(wt_git "$wt" rev-parse --path-format=absolute --git-path index) || return 1
   while IFS= read -r option; do inert+=(-c "$option"); done < <(inert_config "$wt")
@@ -1783,7 +1846,9 @@ worktree_tree() {
   # A copy of the real index keeps what git knows of each file's state; with none, HEAD's.
   if [[ -f $index ]]; then cp "$index" "$copy"; else GIT_INDEX_FILE=$copy wt_git "$wt" "${inert[@]}" read-tree HEAD; fi &&
     GIT_INDEX_FILE=$copy wt_git "$wt" "${inert[@]}" add -A &&
-    snapshot_left_out "$wt" | GIT_INDEX_FILE=$copy wt_git "$wt" "${inert[@]}" update-index --force-remove --stdin &&
+    left=$(snapshot_left_out "$wt") && left=${left:+$left$'\n'} &&
+    { [[ -z ${2:-} ]] || printf '%s' "$left" >"$2"; } &&
+    { [[ -z $left ]] || printf '%s' "$left" | GIT_INDEX_FILE=$copy wt_git "$wt" "${inert[@]}" update-index --force-remove --stdin; } &&
     tree=$(GIT_INDEX_FILE=$copy wt_git "$wt" "${inert[@]}" write-tree) || rc=1
   team_tmp_rm "$copy"
   ((rc == 0)) || return 1
