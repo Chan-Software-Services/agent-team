@@ -24,12 +24,15 @@ and decode-unread) is asked once for the whole call, given its context, even whe
 command, and any other row once for each command in the walk's order, then, for a call with a
 backslash-newline, once for each command of the walk of its text with each dropped, as Bash drops
 them, given the context of that text. It prints one JSON line, {"rule": <id>, "reason": <text>,
-"allowed": <text or null>, "where": <text or null>}, the reason being the text command-guard puts
-after "Blocked by command-guard: ", and the allowed way the row's, or one a delete row's refusal
-names of its own (a relative path read from a cd's directory) or team-home-write's for a git push it
-cannot read plainly, null for every row but redirection-unread, repo-create, force-push,
-docker-run, team-home-git, team-home-write, gate-delete, decode-unread, env-unread and the kill and
-delete rows;
+"allowed": <text or null>, "where": <text or null>, "report": <true or false>}, the reason being the
+text command-guard puts after "Blocked by command-guard: ", and the allowed way the row's, or one a
+delete row's refusal names of its own (a relative path read from a cd's directory) or
+team-home-write's for a git push it cannot read plainly, null for every row but redirection-unread,
+role-assigned, seam-assigned, coordinator-commands for a spelling of team inbox it does not read,
+repo-create, force-push, docker-run, team-home-git, team-home-write, gate-delete, decode-unread,
+load-read, process-read, env-unread and the kill and delete rows; report, false for the load-read
+row alone, whose allowed way only leaves the refused part out, so command-guard tells a worker to
+report nothing;
 where, for a call of more than one line, "It stands on line <n> of the call: <the line>", for a call
 row the line it names of its own, for any other the first line whose own walk runs the refused
 command, else the first holding each of its words (one outside a heredoc's body first), and, after a
@@ -342,6 +345,39 @@ The rows, in order:
     first; search for a decoder's name, or encode, without xargs or parallel (git grep -l base64;
     base64 a.bin > a.b64); a file of a GitHub repository needs no decoder: gh api -H "Accept:
     application/vnd.github.raw" repos/<owner>/<repo>/contents/<path>".
+  load-read, for a worker (AGENT_TEAM_ROLE builder, planner, reviewer, ops or topic: WORKER_ROLES),
+    a call row: a read of the machine's load. It adds words and no wall: a worker's settings deny a
+    read of /proc (Read(//proc/**)) with no reason given, and the hook runs before that rule, so the
+    row says why and what to do. It refuses the first command of the walk, read by its own words
+    alone (never a word the walk took as an option's value, so xargs -I w runs no w, nor a shell's
+    script file or a sourced one by its name), that is a file reader (FILE_READERS: cat, tac, head,
+    tail, cut, nl, wc, od, xxd, hexdump, strings, sort, uniq, paste, column, less, more, awk, gawk,
+    mawk, sed, cp, ls, stat, readlink or file, by any path)
+    with a word after its name that is /proc/loadavg, /proc/pressure or a path under it (LOAD_FILE,
+    any run of slashes for one), or that is uptime or w, by any path, with none of the words that
+    have it print no load (uptime's -p, --pretty, -s, --since, -h, --help, -V and --version; w's -h,
+    --no-header, --help, -V and --version: LOAD_PRINTERS), or sysctl with vm.loadavg a word of its
+    own; else a call that redirects from or to such a file (read -r one rest < /proc/loadavg, $(<
+    /proc/loadavg)); else, for a call with a backslash-newline, either in its text with each
+    dropped. Its where names the line of the command, or the first line holding the redirection's
+    target. Reason, as it prints: "the machine's load is not a worker's to read, and no task needs
+    it, since the team's own locks and room check hold heavy runs back (a read of /proc/loadavg or
+    /proc/pressure/, uptime, w or sysctl vm.loadavg)". Its allowed way: "leave it out and run the
+    rest of the call", which needs no report (its report is false). A team script that reads the
+    load in its own process (team-capacity, bin/lib/reading.sh) is not read, and a mention passes:
+    a search for the file's name, a commit message, a heredoc's body, a path that only ends as the
+    file's does.
+  process-read, for a worker, a call row, read as load-read reads a file: a file reader with a word
+    after its name that is /proc/<pid> or a path under it, the pid digits or an expansion
+    (/proc/$pid/fd, /proc/${pid}/stack, /proc/$!/cwd: PROCESS_FILE), or a call that redirects from
+    or to one. Reason: "a process's files under /proc/<pid>/ are not a worker's to read, its own
+    hung run's among them". Its allowed way: "end your own run, by its task or the process id you
+    started, and start the one case again with its own trace (bash -x, bats --trace) or a shorter
+    time limit (timeout <seconds> <command>)".
+    Neither row sees, and the worker's permission rules still hold: any other file of /proc
+    (/proc/self, /proc/meminfo); a read by a command outside FILE_READERS (grep's file operands, an
+    interpreter's own open, find); a relative path after a cd into /proc; a path built at run time;
+    and of the load, top, vmstat and sysctl -a.
   login-emptied, after each row above, so each speaks first: any other command behind an emptied
     environment, as environment-emptied reads one: it would run with no GH_CONFIG_DIR, so gh and
     git in it, directly or through any program or script, answer as the machine's own login.
@@ -369,8 +405,9 @@ A row reads every command the walk yields, a shell's script file and a sourced o
 file named team-worker that bash runs is team-worker), and for a call with a backslash-newline every
 command of the walk of its text with each dropped, read in that text's context, but for
 redirection-unread, which reads the call's text alone, the upload and delete rows, which read no
-file's name as curl or rm, and decode-unread, which reads a plain call by its segments' own words
-and by its walk.
+file's name as curl or rm, decode-unread, which reads a plain call by its segments' own words
+and by its walk, and the load-read and process-read rows, which read each command by its own words
+alone, no file's name as a reader, uptime or w, and each file the call redirects from or to.
 Contract: the kill and delete rows refuse the forms an agent writes when it means no harm, each
 form tests/command-guard-kill.bats and tests/command-guard-delete.bats hold, plainly spelled, run
 directly or through the walk's wrappers and strings (bash -c, eval, a heredoc or here-string a
@@ -419,8 +456,8 @@ from typing import Callable
 sys.dont_write_bytecode = True
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from command_text import (  # noqa: E402
-    ASSIGNMENT, DIRECT, WORD, _segment_commands, call_commands, command_name, commands, from_wrappers, has_blank,
-    heads, heads_behind, leads, plain_words, read_command, short_cluster,
+    ASSIGNMENT, DIRECT, SCRIPT, SOURCE, WORD, _segment_commands, call_commands, command_name, commands, from_wrappers,
+    has_blank, heads, heads_behind, leads, plain_words, read_command, redirection_targets, short_cluster,
 )
 import broker_rules  # noqa: E402
 import delete_rules  # noqa: E402
@@ -463,15 +500,18 @@ EMPTIES = {
 class Row:
     """A rule: its id, its test over one Command and the call's context, which refuses by
     returning True (the row's reason), a reason of its own, or a reason and an allowed way of its
-    own as a tuple, its reason and its allowed way (None: the refusal names none); and whether it
+    own as a tuple, its reason and its allowed way (None: the refusal names none); whether it
     is a call row, whose test takes the call's context alone, once per call, and refuses by
-    returning its reason and the refusal's second line (None: none), with the row's allowed way."""
+    returning its reason and the refusal's second line (None: none), with the row's allowed way;
+    and whether a worker reports a refusal of it, which it does not when the allowed way only
+    leaves the refused part out."""
 
     id: str
     test: Callable
     reason: str | None
     allowed: str | None = None
     call: bool = False
+    report: bool = True
 
 
 # A session id's first 8 characters, which name a background session's job directory.
@@ -488,9 +528,12 @@ class Context:
     role, AGENT_TEAM_ROLE, empty in a gate agent; the team home, TEAM_HOME, which the hook passes,
     resolved when it is a directory, which the team-home-git row reads; and the commands the call
     runs (walked), call_commands' walk of the text, which refusal and the decode-unread row read;
+    the files it redirects from or to (redirected), command_text.redirection_targets', which the
+    load-read and process-read rows read;
     and joined, the context of the same call with each backslash-newline of its text dropped, as
-    Bash drops them, whose walk and readings refusal and the decode-unread row read too. The
-    assistant's session is read the same way, so its worktree is its directory, the team home."""
+    Bash drops them, whose walk and readings refusal and the decode-unread, load-read and
+    process-read rows read too. The assistant's session is read the same way, so its worktree is
+    its directory, the team home."""
 
     def __init__(self, call, environ=None):
         self.call = call
@@ -500,6 +543,10 @@ class Context:
     @functools.cached_property
     def walked(self):
         return call_commands(self.text)
+
+    @functools.cached_property
+    def redirected(self):
+        return redirection_targets(self.text)
 
     @functools.cached_property
     def joined(self):
@@ -1745,6 +1792,76 @@ def _decode_unread(context):
     return None
 
 
+# The roles the load-read and process-read rows hold: the workers, whose settings deny a read of
+# /proc with no reason given.
+WORKER_ROLES = frozenset(("builder", "planner", "reviewer", "ops", "topic"))
+# The commands whose operands are files they read or list, by which a worker reads a file of /proc.
+# No search is one: grep's first operand is a pattern, which only names a file.
+FILE_READERS = frozenset(
+    "cat tac head tail cut nl wc od xxd hexdump strings sort uniq paste column less more awk gawk mawk sed cp ls stat"
+    " readlink file".split()
+)
+# The machine's load as a file: /proc/loadavg, or /proc/pressure or a file under it.
+LOAD_FILE = re.compile(r"/+proc/+(?:loadavg|pressure(?:/.*)?)", re.DOTALL)
+# A process's directory under /proc or a path under it, its pid written as digits or as an
+# expansion ($pid, ${pid}, $!, a substitution).
+PROCESS_FILE = re.compile(r"/+proc/+(?:[0-9]+(?:/.*)?|\$.*)", re.DOTALL)
+# The commands that print the machine's load, each with the words that have it print none.
+LOAD_PRINTERS = {
+    "uptime": frozenset(("-p", "--pretty", "-s", "--since", "-h", "--help", "-V", "--version")),
+    "w": frozenset(("-h", "--no-header", "--help", "-V", "--version")),
+}
+
+
+def _prints_load(words):
+    """Whether a walked Command's own words run what prints the machine's load: uptime or w, by
+    any path, with none of the words that have it print none (LOAD_PRINTERS), or sysctl with
+    vm.loadavg a word of its own."""
+    name, args = command_name(words[0]), words[1:]
+    if name in LOAD_PRINTERS:
+        return not LOAD_PRINTERS[name].intersection(args)
+    return name == "sysctl" and "vm.loadavg" in args
+
+
+def _file_read(reason, pattern, runs=None):
+    """A call row's test, for a worker (WORKER_ROLES): the first command of the call's walk, by its
+    own words (never a word the walk took as an option's value, so xargs -I w runs no w, nor a
+    script file or a sourced one by its name), that is one of FILE_READERS, by any path, with a
+    word after its name that pattern matches whole, or whose words runs, when given, takes; else
+    the first file the call redirects from or to (Context's redirected) that pattern matches whole;
+    else, when the call holds a backslash-newline, either in the text with each dropped, as Bash
+    drops them. (reason, where), where the line of the command or the first line holding the
+    redirection's target as the walk reads it, none for the text with backslash-newlines dropped;
+    or None."""
+
+    def reads(found):
+        if not found.words or found.reached in (SCRIPT, SOURCE):
+            return False
+        name, args = command_name(found.words[0]), found.words[1:]
+        if name in FILE_READERS and any(pattern.fullmatch(word) for word in args):
+            return True
+        return runs is not None and runs(found.words)
+
+    def read(context):
+        if context is None or context.role not in WORKER_ROLES:
+            return None
+        text = context.text
+        for found in context.walked:
+            if reads(found):
+                return reason, where(found, text)
+        for target in context.redirected:
+            if pattern.fullmatch(target):
+                n = next((k for k, line in enumerate(text.split("\n"), 1) if target in line), None)
+                return reason, None if n is None else where_at(n, text)
+        if "\\\n" in text:
+            joined = context.joined
+            if any(map(reads, joined.walked)) or any(map(pattern.fullmatch, joined.redirected)):
+                return reason, None
+        return None
+
+    return read
+
+
 # The roles the git-credential and team-home-git rows hold, every worker's but an ops session's:
 # their git is their project's.
 HOME_GIT_ROLES = frozenset(("planner", "builder", "reviewer", "topic"))
@@ -1907,6 +2024,16 @@ SEAM_WAY = (
     "run the command with no seam assigned: a script then runs the teamd of its own checkout, which"
     " tests/fold-check builds first when missing or stale; a test that needs a seam sets it in its own code"
 )
+LOAD_REASON = (
+    "the machine's load is not a worker's to read, and no task needs it, since the team's own locks and room check"
+    " hold heavy runs back (a read of /proc/loadavg or /proc/pressure/, uptime, w or sysctl vm.loadavg)"
+)
+LOAD_WAY = "leave it out and run the rest of the call"
+PROCESS_REASON = "a process's files under /proc/<pid>/ are not a worker's to read, its own hung run's among them"
+PROCESS_WAY = (
+    "end your own run, by its task or the process id you started, and start the one case again with its own trace"
+    " (bash -x, bats --trace) or a shorter time limit (timeout <seconds> <command>)"
+)
 
 ROWS = (
     # First, for every call: every row below reads the walk, whose reader does not read these
@@ -1977,6 +2104,10 @@ ROWS = (
     Row("gate-delete", _gate_delete, GATE_DELETE_REASON, GATE_DELETE_WAY),
 ) + tuple(Row(id, test, None, allowed) for id, test, allowed in kill_rules.ROWS + delete_rules.ROWS) + (
     Row("decode-unread", _decode_unread, None, DECODE_WAY, call=True),
+    # Words for what a worker's permission rule (Read(//proc/**)) refuses with none: the load before
+    # a process's files, so a call that reads both is told the one that needs no report.
+    Row("load-read", _file_read(LOAD_REASON, LOAD_FILE, _prints_load), None, LOAD_WAY, call=True, report=False),
+    Row("process-read", _file_read(PROCESS_REASON, PROCESS_FILE), None, PROCESS_WAY, call=True),
     # After every more particular row, so a team script, an upload, a kill or a delete behind an
     # emptied environment speaks first.
     Row(
@@ -2090,11 +2221,14 @@ def refusal(command, context=None):
         if row.call:
             refused = _asked(row, context)
             if refused:
-                return {"rule": row.id, "reason": refused[0], "allowed": row.allowed, "where": refused[1]}
+                return {
+                    "rule": row.id, "reason": refused[0], "allowed": row.allowed, "where": refused[1],
+                    "report": row.report,
+                }
             continue
         for found in walked:
             if refused := _command_refusal(row, found, context):
-                return refused | {"where": where(found, command)}
+                return refused | {"where": where(found, command), "report": row.report}
         if "\\\n" not in command:
             continue
         if joined_walk is None:
@@ -2103,7 +2237,7 @@ def refusal(command, context=None):
             joined_walk = joined.walked if joined is not None else call_commands(text)
         for found in joined_walk:
             if refused := _command_refusal(row, found, joined):
-                return refused | {"where": None}
+                return refused | {"where": None, "report": row.report}
     return None
 
 
