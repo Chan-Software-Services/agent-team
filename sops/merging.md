@@ -184,6 +184,7 @@ On a base whose rules have a merge queue (`queue` in `base_rules` of `bin/lib/te
 
 - Daniel approves a plan through the plan ask, which lists `scope.txt` and says the approval is the merge word, and the coordinator logs their yes with `team-log T<n> plan-approved by=Daniel ask=<id> message=<id>`.
 - The coordinator approves a small plan itself with `team-log T<n> plan-approved by=coordinator`; on a product project that is the merge word, and on agent-team it is one only while Daniel's standing merge word stands, and else starts the build alone.
+  It logs its ruling on the plan first, `team-log T<n> ruling on=plan`, since `team-log` refuses its approval with no such ruling since the task's latest approval or withdrawal.
 - `team-log` records what was approved itself, never from the command line: `plan`, each of `tasks/T<n>/plan.md` in the team home, and `spec.md` and `scope.txt` in the task directory of the worktree of the task's first project, each that exists there, to its sha256; and `scope`, `scope.txt`'s non-blank lines, each a clean repository path, a directory ending in `/`.
 - `team-log` refuses a `by` but the two, Daniel's approval with no `ask` or `message`, an ask the task never logged or a message sent before it, the coordinator's with either, a closed task, no `plan.md`, a task whose first project's worktree is not a directory on this machine, since its `spec.md` and `scope.txt` could not be hashed, and a second approval whose `by` and `plan` equal the one standing.
 - Once any of the files changes after the approval, a small task's builder's own new `spec.md` aside, the default word lapses, and `team-merge` names each file, until the plan is approved again, which the coordinator may do itself once it has read the change, where its approval is a merge word.
@@ -235,6 +236,24 @@ It changes nothing on another project, or while the reviewer App is off.
 - While it stands, `team-snapshot` gives at session start "Standing merge word for the team's own project since <ts> (Discord message <id>, <task>)".
 - A merge on it logs `delegation`, the word's message, on its `merged` event, whose `by` names the word, and the thread's merge post says so with a link to the word.
 
+## A word typed in the coordinator's session
+
+A merge word, a plan approval or a script's yes that Daniel types in the coordinator's own session, its terminal or the Claude app, is a request, never the word.
+Nothing proves to a script who typed a prompt, while a door (Discord is the one built today) records who wrote a message, and the scripts read it back.
+
+- The coordinator posts at once in the task's thread, with `team post T<n>`, what it will do, and says so in the session.
+  The post names, for a merge, the PR's link, its title and the first 7 characters of its head; for a plan, the plan ask's id; for a script, the ask's id and the script's path.
+  It ends "Reply yes here.", or, while the thread holds another question open or an earlier post named another head, "Reply `yes <name>` here.", the name being the head's 7 characters or the ask's id; a bare yes to such a post is asked again.
+- "Merge all" gets one post in each PR's own thread.
+- Daniel's reply there is the word, logged and checked as any other, with the reply's own message id: `merge-approved` with the head the post named, `plan-approved by=Daniel` with the plan ask's id, or `team answer` for a script.
+- A plan or a script that was never asked about is asked first, with `team ask`, whose question takes the post's place.
+- A merge word given in a thread is not held to the posted list, as today; one given in `#coordinator` is.
+- With no reply nothing happens: the PR stays on the list and the ask stays open.
+- Any other word a script reads back (a giving back, the standing merge word, a hold's lift, a schedule) is a request too, asked for where that word counts.
+- A typed "no", hold or withdrawal is never a request, since it only stops work: the coordinator stops at once, posts in the thread what Daniel typed and what it stopped, and logs the `held`, `plan-approval-withdrawn` or `merge-default-withdrawn` at once, `message` the id of that post and `note` Daniel's typed words, since no script reads that message back.
+  When the post fails it logs the same event at once all the same, `message` the id of the thread itself, which the ledger holds, and posts once the door is back: a stop never waits for a door.
+- "Hand off" typed there counts by itself; the `handoff` skill says what is no typed turn.
+
 ## The circuit breaker
 
 The circuit breaker watches the unattended merges of agent-team: a `merged` event with `delegation`, a merge on the coordinator's plan under the standing word, or with `carried`, a per-head word carried through commits Daniel did not see.
@@ -269,6 +288,7 @@ One landing is counted all the same: a queued PR the queue lands with no `team-m
 ## What the coordinator does
 
 - On a reviewer's pass on a PR, `team-next` says to arm the checks wait, `team-next T<n> --ci` with Bash `run_in_background`; once the checks pass, that wait prints "merge on Daniel's carried word: run team-merge T<n> for ..." when Daniel's word on an earlier head carries on the ledger to the reviewed one, or "merge on the default word: run team-merge T<n> for ..." when the default word holds on the ledger for it, or the carried word's line again when it does not and Daniel's word on an earlier head still stands on the ledger though it cannot carry there, which `team-merge` then merges on or refuses and lists, else the merge ask's facts, naming each of the six areas the review found and each review of the task that counted a security or real-data finding or logged no counts, with ", so the default word does not hold" while the plan stands approved on a project not the team's own, or on agent-team with the reviewer App on.
+  Either line also ends with the task's rulings since its latest `merged` (any project), or since it opened with none: "; rulings: (1) <level>: <what>; why: <why>; if wrong: <cost> ...", at most 10 listed and the trivial ones counted, and a flag, "; with no ruling: questions ...; launches past asks ...", naming each worker question that no `ruling` answers and that was not put to Daniel with `team ask --from`, and each launch past an ask that no `ruling` answers; the coordinator passes both on to Daniel, in the ask on a merge ask and, on the default or a carried word's line, which has no ask, in its post to the task's thread with `team post T<n> --file <text>`.
 - A failure of the PR's own goes back to the builder from that wait as a fix round, and an infrastructure failure is rerun once (a check with no runner for 20 minutes never), then named in a `blocked:` line.
   A round that reruns the failed check green on the same head ends with the builder's report, after which the checks wait waits on that head again, so arm `team-next T<n> --ci` once more.
   After each `team-catch-up`, the first or a later one, the wait is on the merge that catch-up made.

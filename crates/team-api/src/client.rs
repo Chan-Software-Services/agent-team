@@ -28,8 +28,8 @@ use crate::wire::{
     MemoryCollectAnswer, MemoryCollectRequest, MemoryDropAnswer, MemoryDropRequest,
     MemoryListAnswer, MemoryRegroupAnswer, MemoryRegroupRequest, MemoryTicketAnswer,
     MemoryTicketRequest, NoticeJudgeAnswer, NoticeJudgeRequest, NoticeListAnswer, OweAddAnswer,
-    OweAddRequest, OweDoneAnswer, OweDoneRequest, OweRenewAnswer, OweRenewRequest, PostAnswer,
-    PostInboxAnswer, PostInboxRequest, PostRequest, QueueAmendRequest, QueueAnswer,
+    OweAddRequest, OweDoneAnswer, OweDoneRequest, OweListAnswer, OweRenewAnswer, OweRenewRequest,
+    PostAnswer, PostInboxAnswer, PostInboxRequest, PostRequest, QueueAmendRequest, QueueAnswer,
     QueueApproveRequest, QueueChangeAnswer, QueueDropRequest, QueueProposeRequest, QueueSetRequest,
     QueueTakeRequest, ReadWordAnswer, ReadWordRequest, ReportShowAnswer, SessionsAnswer, Status,
     StreamFrame, UnreadJob, UptakeAnswer, UptakeQuery, UptimeRunAnswer, UptimeStatusAnswer,
@@ -587,6 +587,10 @@ impl Client {
             Some(body(request, &self.socket)?),
             DAY_WAIT,
         )
+    }
+
+    pub fn owe_list(&self) -> Result<OweListAnswer, ClientError> {
+        self.call(&Target::OweList, None, OWE_WAIT)
     }
 
     pub fn owe_add(&self, request: &OweAddRequest) -> Result<OweAddAnswer, ClientError> {

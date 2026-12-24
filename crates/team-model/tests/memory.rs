@@ -143,6 +143,28 @@ fn a_description_past_the_cap_is_cut_in_its_text_and_the_link_stays_whole() {
         assert_eq!(once.lines().count(), 1, "{length}");
         assert_eq!(memory::indexed(Some(&once), &long), once, "{length}");
     }
+    let accented = Memory {
+        description: "é".repeat(300),
+        ..split.memories[1].clone()
+    };
+    let line = memory::index_line(&accented);
+    assert_eq!(line, format!("- [{}...]({name}.md)", "é".repeat(172)));
+    assert_eq!(line.chars().count(), 200);
+}
+
+#[test]
+fn an_empty_description_with_a_name_past_the_cap_still_gives_the_link() {
+    let split = memory::split(TWO);
+    let huge = Memory {
+        name: "n".repeat(300),
+        description: String::new(),
+        first: Some("A first line.".to_owned()),
+        ..split.memories[1].clone()
+    };
+    assert_eq!(
+        memory::index_line(&huge),
+        format!("- []({}.md)", "n".repeat(300))
+    );
 }
 
 #[test]
@@ -447,6 +469,41 @@ fn a_map_parses_its_topics_and_rows_in_order_skipping_comments_and_blanks() {
 }
 
 #[test]
+fn regroup_refuses_a_memory_whose_front_matter_names_another_file() {
+    let home = Home::new();
+    write(&home, "memory/proj/x.md", &described("y", "a fact"));
+    write(&home, "memory/proj/MEMORY.md", "");
+    let problems = memory::regroup(
+        &directory(&home),
+        &parse("topic\tt\tT\nx\tt\n").expect("a map"),
+    )
+    .expect_err("a refusal");
+    assert_eq!(
+        problems,
+        ["memory/proj/x.md's front matter names it y, whose file is y.md"]
+    );
+}
+
+#[test]
+fn a_topic_note_whose_front_matter_names_another_file_is_refused() {
+    for file in ["topic-a.md", "Topic-b.md"] {
+        let home = Home::new();
+        write(
+            &home,
+            &format!("memory/proj/{file}"),
+            &memory::topic_note("b", "B", &[]).expect("a note"),
+        );
+        write(&home, "memory/proj/MEMORY.md", "");
+        let refusal = format!("{file}'s front matter names it topic-b, whose file is topic-b.md");
+        let map = parse("topic\tb\tB\n").expect("a map");
+        let problems = memory::regroup(&directory(&home), &map).expect_err("a refusal");
+        assert_eq!(problems, [refusal.as_str()]);
+        let problems = memory::printed_map(&directory(&home)).expect_err("a refusal");
+        assert_eq!(problems, [refusal.as_str()]);
+    }
+}
+
+#[test]
 fn a_map_is_refused_with_every_problem_named_by_line() {
     let text = "topic\tguards\tGuard\n\
 one\tguards\textra\n\
@@ -466,7 +523,10 @@ topic\tindex\tx\n";
             problem.starts_with(&format!("line {number}: ")) && problem.contains(part)
         })
     };
-    assert!(named(2, "not 3"));
+    assert!(named(
+        2,
+        "the second field of a 3-field memory row must be retire, not guards"
+    ));
     assert!(named(3, "field 2 is empty"));
     assert!(named(4, "no memory name"));
     assert!(named(5, "starts with topic-"));
@@ -810,6 +870,63 @@ fn the_printed_map_applied_changes_nothing_but_to_reach_each_unreachable_memory(
 }
 
 #[test]
+fn the_printed_map_keeps_every_topic_note_however_often_the_index_links_it() {
+    let home = clean();
+    write(
+        &home,
+        "memory/proj/five.md",
+        &described("five", "the fifth"),
+    );
+    write(
+        &home,
+        "memory/proj/topic-loose.md",
+        "---\nname: topic-loose\ndescription: \" Loose \"\nmetadata:\n  type: reference\n  originSessionId: 5e1f\n---\n\n- [what the fifth is, by hand](five.md)\n\n- [the fifth again](five.md)\n",
+    );
+    let index = files(&home)["MEMORY.md"].clone();
+    write(
+        &home,
+        "memory/proj/MEMORY.md",
+        &format!("{index}- [again](topic-guards.md)\n"),
+    );
+    let printed = memory::printed_map(&directory(&home)).expect("a map");
+    assert_eq!(
+        printed,
+        "topic\tguards\tGuard hooks: rows\ntopic\tempty\tNothing yet\ntopic\tloose\t Loose \none\tguards\ntwo\tguards\nfive\tloose\nthree\tindex\n# reached by no index line:\n"
+    );
+    let before = files(&home);
+    let plan =
+        memory::regroup(&directory(&home), &parse(&printed).expect("a map")).expect("a plan");
+    assert_eq!(plan.remove, Vec::<String>::new());
+    apply(&home, &plan);
+    let after = files(&home);
+    let changed: Vec<&String> = after
+        .iter()
+        .filter(|(file, text)| before.get(*file) != Some(*text))
+        .map(|(file, _)| file)
+        .collect();
+    assert_eq!(changed, ["MEMORY.md"]);
+    assert!(memory::check(&directory(&home)).clean());
+}
+
+#[test]
+fn the_printed_map_names_the_second_note_that_loses_a_memory_two_notes_list() {
+    let home = clean();
+    write(
+        &home,
+        "memory/proj/topic-loose.md",
+        &memory::topic_note("loose", "Loose", &["- [the first fact](one.md)".to_owned()])
+            .expect("a note"),
+    );
+    let printed = memory::printed_map(&directory(&home)).expect("a map");
+    assert!(printed.contains("\none\tguards\n"), "{printed}");
+    assert!(!printed.contains("one\tloose"), "{printed}");
+    assert!(
+        printed.contains("\n# topic-loose.md lists one, which topic-guards.md lists already: applying this map drops it from topic-loose.md\n"),
+        "{printed}"
+    );
+}
+
+#[test]
 fn the_printed_map_reads_a_topics_description_from_its_note_not_its_cut_index_line() {
     let home = seeded();
     let long = format!("Guard hooks: {}", "long ".repeat(60));
@@ -850,6 +967,65 @@ fn the_printed_map_names_what_it_skips_and_refuses_a_note_with_prose() {
     );
     write(&home, "memory/proj/MEMORY.md", "- [p](topic-p.md)\n");
     assert!(memory::printed_map(&directory(&home)).is_err());
+    write(&home, "memory/proj/MEMORY.md", "- [one](one.md)\n");
+    assert_eq!(
+        memory::printed_map(&directory(&home)).expect_err("unlinked"),
+        ["topic-p.md line 5 is prose, not a line starting \"- [\""]
+    );
+}
+
+#[test]
+fn the_printed_map_refuses_a_directory_with_a_file_that_cannot_be_read() {
+    let unread = Directory::new(
+        "proj",
+        [("one.md".to_owned(), None), ("topic-p.md".to_owned(), None)],
+    );
+    assert_eq!(
+        memory::printed_map(&unread).expect_err("unread"),
+        ["one.md cannot be read", "topic-p.md cannot be read"]
+    );
+}
+
+#[test]
+fn the_printed_map_says_a_line_to_a_missing_memory_is_dropped_and_regroup_drops_it() {
+    let home = clean();
+    let note = files(&home)["topic-guards.md"].clone();
+    write(
+        &home,
+        "memory/proj/topic-guards.md",
+        &format!("{note}- [gone](ghost.md)\n"),
+    );
+    let printed = memory::printed_map(&directory(&home)).expect("a map");
+    assert!(
+        printed.contains("\n# topic-guards.md lists ghost, which has no file: applying this map drops it from topic-guards.md\n"),
+        "{printed}"
+    );
+    let plan =
+        memory::regroup(&directory(&home), &parse(&printed).expect("a map")).expect("a plan");
+    apply(&home, &plan);
+    assert_eq!(files(&home)["topic-guards.md"], note);
+}
+
+#[test]
+fn regroup_names_each_line_of_a_kept_note_that_is_not_its_memorys_description() {
+    let home = clean();
+    let note = files(&home)["topic-guards.md"].clone();
+    write(
+        &home,
+        "memory/proj/one.md",
+        &described("one", "the first fact, corrected"),
+    );
+    let printed = memory::printed_map(&directory(&home)).expect("a map");
+    let plan =
+        memory::regroup(&directory(&home), &parse(&printed).expect("a map")).expect("a plan");
+    assert_eq!(
+        plan.warnings,
+        [
+            "topic-guards.md keeps \"- [the first fact](one.md)\", but the description of one gives \"- [the first fact, corrected](one.md)\""
+        ]
+    );
+    apply(&home, &plan);
+    assert_eq!(files(&home)["topic-guards.md"], note);
 }
 
 fn clean() -> Home {

@@ -467,6 +467,17 @@ one_of! {
         Level = "level",
         Handoff = "handoff",
     },
+    RulingOn {
+        Question = "question",
+        Plan = "plan",
+        PastAsk = "past-ask",
+        Other = "other",
+    },
+    RulingLevel {
+        Trivial = "trivial",
+        Minor = "minor",
+        Major = "major",
+    },
     WalkState {
         On = "on",
         Off = "off",
@@ -808,6 +819,7 @@ events! {
         all: Option<bool> = "all",
         message: Option<DoorRef> = "message",
         brief: Option<String> = "brief",
+        week_back: Option<bool> = "week_back",
         act_key: Option<String> = "act_key",
         note: Option<String> = "note",
     },
@@ -968,6 +980,15 @@ events! {
     RetroChange = "retro-change" {
         retro: String = "retro",
         proposals: String = "proposals",
+        note: Option<String> = "note",
+    },
+    Ruling = "ruling" {
+        on: RulingOn = "on",
+        what: String = "what",
+        why: String = "why",
+        cost: String = "cost",
+        level: RulingLevel = "level",
+        reference: Option<String> = "ref",
         note: Option<String> = "note",
     },
     Stowing = "stowing" {

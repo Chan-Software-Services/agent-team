@@ -697,20 +697,30 @@ EOF
 }
 
 @test "with --deadline, worktrees not begun by it are skipped with a note, no failure, the records still committed, and taken first next time; without it every one runs" {
-  local n real_rsync
+  local n
   for n in 1 2 3; do
     run_bin -0 team-open home feature feat "work$n" "Work $n"
     echo "spec $n" >"$HOME/slots/home/$n/.scratch/task/spec.md"
   done
-  # T1's archive takes 4 s, so it ends past a 3 s deadline; the others' are quick.
-  real_rsync=$(command -v rsync)
-  printf '#!/usr/bin/env bash\n[[ "$*" != *"/slots/home/1/"* ]] || command -p sleep 4\nexec "%s" "$@"\n' "$real_rsync" \
-    >"$BATS_TEST_TMPDIR/stubs/rsync"
-  chmod +x "$BATS_TEST_TMPDIR/stubs/rsync"
+  # The case says when the deadline passes, so no wait and no machine's speed decides which
+  # worktrees are begun by it: while the slot $late_slot is archived, the rsync this file gives the
+  # checkpoint's shell (BASH_ENV) signals that shell, whose trap sets its own clock, SECONDS, to
+  # 1000. That deadline is above a test's 600 s limit, so the real clock never gets there first.
+  cat >"$BATS_TEST_TMPDIR/deadline-clock" <<'SH'
+[[ $0 != */team-checkpoint ]] || {
+  trap 'SECONDS=1000' USR1
+  rsync() {
+    [[ $* != *"/slots/home/$late_slot/"* ]] || kill -USR1 "$$"
+    command rsync "$@"
+  }
+}
+SH
 
-  run_bin -0 --separate-stderr team-checkpoint --deadline 3
+  # It passes while T1, begun, is archived.
+  late_slot=1 BASH_ENV=$BATS_TEST_TMPDIR/deadline-clock \
+    run_bin -0 --separate-stderr team-checkpoint --deadline 1000
   assert_contains "$output" "T1 home: pushed wip/home/T1"
-  [[ $output =~ (^|$'\n')"T2 home: skipped: the checkpoint has run "[0-9]+" s, past its 3 s deadline for worktrees, so the records are committed in time; the next checkpoint takes it first"$'\n'"T3 home: skipped: "[^$'\n']*($'\n'|$) ]]
+  [[ $output =~ (^|$'\n')"T2 home: skipped: the checkpoint has run "[0-9]+" s, past its 1000 s deadline for worktrees, so the records are committed in time; the next checkpoint takes it first"$'\n'"T3 home: skipped: "[^$'\n']*($'\n'|$) ]]
   # A skip within the hour is no problem: nothing on stderr, and the checkpoint is a good one.
   assert_equal "$stderr" ""
   [[ -e $state/last-checkpoint ]]
@@ -722,11 +732,10 @@ EOF
   [[ $(cut -f2 "$state/checkpoint-first" | sort -u | grep -cE '^[0-9]+$') == 1 ]]
 
   # The next checkpoint, with no deadline (as team-stow and team-handoff run it), takes the
-  # skipped first, in their order, then the rest, and every one runs, however long: T2's archive,
-  # the first, now takes 4 s, so T3 and T1 begin past those 3 s and are still taken.
-  printf '#!/usr/bin/env bash\n[[ "$*" != *"/slots/home/2/"* ]] || command -p sleep 4\nexec "%s" "$@"\n' "$real_rsync" \
-    >"$BATS_TEST_TMPDIR/stubs/rsync"
-  run_bin -0 --separate-stderr team-checkpoint --force
+  # skipped first, in their order, then the rest, and every one runs, however long: the clock
+  # passes 1000 s during T2's archive, the first, and T3 and T1 are still taken.
+  late_slot=2 BASH_ENV=$BATS_TEST_TMPDIR/deadline-clock \
+    run_bin -0 --separate-stderr team-checkpoint --force
   assert_equal "$stderr" ""
   assert_equal "$(grep -oE '^T[0-9] home: (pushed|wip/home/T[0-9] is up to date)' <<<"$output" | cut -c1-2 | paste -sd ' ')" "T2 T3 T1"
   assert_equal "$(git -C "${team_origin:?}" show dev:tasks/T3/scratch/spec.md)" "spec 3"
@@ -1429,6 +1438,7 @@ STUB
   chmod +x "$BATS_TEST_TMPDIR/stubs/git"
   theirs=$(team_tip)
 
+  run_bin -0 team-log T1 ruling on=plan level=minor 'what=Approve the plan' 'why=It is small' 'cost=A fix round'
   run_bin -0 --separate-stderr team-log T1 plan-approved by=coordinator
   assert_equal "$stderr" "team-log: the ledger is not on origin yet (origin's dev has moved and the commits not on it cannot be replayed onto it (the branch moved meanwhile; the next push replays it); they stay unpushed); the next checkpoint pushes it"
   [[ -e $BATS_TEST_TMPDIR/moved ]]
@@ -1477,41 +1487,102 @@ STUB
   assert_equal "$(git -C "${team_origin:?}" merge-base "$theirs" dev)" "$theirs"
 }
 
-@test "a commit origin already holds under another id is dropped from the replay, so a split dev heals on the next checkpoint" {
-  run_bin -0 team-open home feature feat work "Do the work"
-  # A pending commit of this machine, and the same change on the same parent that origin holds under
-  # another id: what a replay that raced another push left behind.
-  local parent theirs
+@test "a ledger commit origin already holds under another id is dropped from the replay, so a split dev heals on the next checkpoint with no ledger line lost or doubled" {
+  # A pending ledger commit of this machine, and the same line on the same parent that origin holds
+  # under another id: what a replay that raced another push left behind.
+  local parent theirs both own
+  both='{"ts":"2026-10-22T02:00:00Z","task":"T1","event":"plan-approved","by":"coordinator"}'
+  own='{"ts":"2026-10-22T03:00:00Z","task":"T1","event":"resumed"}'
   parent=$(team_tip)
-  mkdir -p "$TEAM_HOME/tasks"
-  echo "level one" >"$TEAM_HOME/tasks/current.md"
-  git -C "${TEAM_HOME:?}" add tasks/current.md
-  git -C "${TEAM_HOME:?}" commit -q -m "chore: current"
+  echo "$both" >>"$TEAM_HOME/ledger.jsonl"
+  git -C "${TEAM_HOME:?}" commit -q -m "chore: ledger T1 plan-approved" -- ledger.jsonl
   make_machine laptop
-  on_machine laptop bash -c 'mkdir -p "$TEAM_HOME/tasks" && echo "level one" >"$TEAM_HOME/tasks/current.md" &&
-    git -C "${TEAM_HOME:?}" add tasks/current.md && GIT_COMMITTER_DATE="2030-01-01T00:00:00Z" git -C "${TEAM_HOME:?}" commit -q -m "chore: current" &&
+  # shellcheck disable=SC2016
+  BOTH=$both on_machine laptop bash -c 'printf "%s\n" "$BOTH" >>"${TEAM_HOME:?}/ledger.jsonl" &&
+    GIT_COMMITTER_DATE="2030-01-01T00:00:00Z" git -C "${TEAM_HOME:?}" commit -q -m "chore: ledger T1 plan-approved" -- ledger.jsonl &&
     git -C "${TEAM_HOME:?}" push -q origin dev'
   theirs=$(team_tip)
   [[ $(git -C "${TEAM_HOME:?}" rev-parse HEAD) != "$theirs" ]]
+  # The line this checkpoint commits itself.
+  echo "$own" >>"$TEAM_HOME/ledger.jsonl"
 
   run_bin -0 --separate-stderr team-checkpoint --force
   assert_equal "$stderr" ""
-  # Origin holds what the laptop pushed, with its change only once, and this machine is on origin's
-  # tip.
-  assert_equal "$(git -C "${team_origin:?}" log --format=%s "$parent..dev" | grep -c '^chore: current$')" 1
+  # Origin holds the line both machines committed once, then the checkpoint's own, and this machine
+  # is on origin's tip.
+  assert_equal "$(git -C "${team_origin:?}" show dev:ledger.jsonl | grep -xF -e "$both" -e "$own")" "$both
+$own"
+  assert_equal "$(git -C "${team_origin:?}" log --format=%s "$parent..dev" | grep -c '^chore: ledger T1 plan-approved$')" 1
   assert_equal "$(git -C "${TEAM_HOME:?}" merge-base --is-ancestor "$theirs" HEAD && echo yes)" yes
   assert_equal "$(git -C "${TEAM_HOME:?}" rev-parse HEAD)" "$(team_tip)"
-  assert_equal "$(git -C "${TEAM_HOME:?}" log --format=%s "$parent..HEAD" | grep -c '^chore: current$')" 1
 }
 
 @test "two commits of the records in one process each push, the first leaving no push lock held" {
   run_bin -0 team-open home feature feat work "Do the work"
   # NET_TIMEOUT 3 makes a push that waits on a lock its own process still holds fail in seconds.
   run -0 --separate-stderr env NET_TIMEOUT=3 bash -c 'source "$1/bin/lib/team.sh" && NET_ERR=$(team_mktemp) &&
-    for n in 1 2; do echo "note $n" >"$TEAM_HOME/tasks/note$n.md" && git -C "$TEAM_HOME" add "tasks/note$n.md" &&
+    for n in 1 2; do echo "note $n" >"${TEAM_HOME:?}/tasks/note$n.md" && git -C "${TEAM_HOME:?}" add "tasks/note$n.md" &&
       commit_records "chore: note $n" "tasks/note$n.md" || exit 1; done' _ "$REPO_ROOT"
   assert_equal "$stderr" ""
   assert_equal "$(git -C "${team_origin:?}" log --format=%s -2 dev | paste -sd ,)" "chore: note 2,chore: note 1"
+}
+
+@test "a push of the records that waits out another's lock keeps its commit, and the next checkpoint pushes it" {
+  local gitdir theirs holder
+  gitdir=$(git -C "${TEAM_HOME:?}" rev-parse --absolute-git-dir)
+  theirs=$(team_tip)
+  holder=$(hold_file_lock "$gitdir/records-push.lock" -x)
+  mkdir -p "$TEAM_HOME/tasks"
+  # shellcheck disable=SC2016
+  run --separate-stderr env NET_TIMEOUT=2 bash -c 'source "$1/bin/lib/team.sh" && NET_ERR=$(team_mktemp) &&
+    echo "a note" >"${TEAM_HOME:?}/tasks/note.md" && commit_records "chore: a note" tasks/note.md' commit-note "$REPO_ROOT"
+  release_merge_lock "$holder"
+  assert_equal "$status" 1
+  assert_equal "$stderr" "commit-note: team home: committed $(git -C "${TEAM_HOME:?}" rev-parse --short HEAD) chore: a note; cannot push dev: another push of the records held its lock for 2s"
+  assert_equal "$(git -C "${TEAM_HOME:?}" log -1 --format=%s)" "chore: a note"
+  assert_equal "$(team_tip)" "$theirs"
+
+  run_bin -0 team-checkpoint --force
+  assert_equal "$(git -C "${team_origin:?}" show dev:tasks/note.md)" "a note"
+}
+
+@test "a push that finds, once it has the lock, that its holder pushed the branch pushes nothing" {
+  local gitdir holder pusher real_flock
+  gitdir=$(git -C "${TEAM_HOME:?}" rev-parse --absolute-git-dir)
+  log_pushes
+  mkdir -p "$TEAM_HOME/tasks"
+  holder=$(hold_file_lock "$gitdir/records-push.lock" -x)
+  # The stub marks the waiter's ask for the push lock, its one flock -w, which it makes only after
+  # its first look at whether the branch is pushed.
+  real_flock=$(command -v flock)
+  export TEAM_PATH_FIRST=$BATS_TEST_TMPDIR/stubs
+  stub_command flock
+  stub_script flock <<SH
+[[ \$1 != -w ]] || : >"$BATS_TEST_TMPDIR/asked"
+exec "$real_flock" "\$@"
+SH
+  # Once the waiter has asked, the branch is pushed for it and the lock let go. The push goes by
+  # env, so it runs the stub git that logs it, not the git this shell has already looked up.
+  {
+    for ((i = 0; i < 600; i++)); do
+      [[ ! -e $BATS_TEST_TMPDIR/asked ]] || break
+      sleep 0.05
+    done
+    [[ ! -e $BATS_TEST_TMPDIR/asked ]] || env git -C "${TEAM_HOME:?}" push -q origin dev
+    release_merge_lock "$holder"
+  } >/dev/null 2>&1 3>&- &
+  pusher=$!
+  # shellcheck disable=SC2016
+  run -0 --separate-stderr bash -c 'source "$1/bin/lib/team.sh" && NET_ERR=$(team_mktemp) &&
+    echo "a note" >"${TEAM_HOME:?}/tasks/note.md" && commit_records "chore: a note" tasks/note.md &&
+    echo "pushed <$RECORDS_PUSHED>"' commit-note "$REPO_ROOT"
+  wait "$pusher"
+  assert_equal "$stderr" ""
+  assert_equal "$output" "team home: committed $(git -C "${TEAM_HOME:?}" rev-parse --short HEAD) chore: a note
+pushed <>"
+  # The holder's push, and no other.
+  assert_equal "$(wc -l <"$STUB_CALLS/git-push.log")" 1
+  assert_equal "$(git -C "${TEAM_HOME:?}" rev-parse HEAD)" "$(team_tip)"
 }
 
 @test "a commit that conflicts with origin's is left unpushed with a message" {

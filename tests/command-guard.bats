@@ -420,7 +420,7 @@ command-guard checks: arguments, input, command, triggers, rules; could not deci
   done
 }
 
-DECODE_WAY="decode in a call of its own, in plain words, with the decoder at the head of its command, its options written in the call, not given by xargs or parallel, and its output into a file or a plain reader (base64 -d in.b64 > .scratch/out, then read that file; or base64 -d in.b64 | head), writing encoded text you hold in a variable or a quoted string to a file first; search for a decoder's name, or encode, without xargs or parallel (git grep -l base64; base64 a.bin > a.b64)"
+DECODE_WAY="decode in a call of its own, in plain words, with the decoder at the head of its command, its options written in the call, not given by xargs or parallel, and its output into a file or a plain reader (base64 -d in.b64 > .scratch/out, then read that file; or base64 -d in.b64 | head), writing encoded text you hold in a variable or a quoted string to a file first; search for a decoder's name, or encode, without xargs or parallel (git grep -l base64; base64 a.bin > a.b64); a file of a GitHub repository needs no decoder: gh api -H \"Accept: application/vnd.github.raw\" repos/<owner>/<repo>/contents/<path>"
 
 # The four refusals of a base64 decoder: decode_into <decoder> <segment>, decode_behind <segment>,
 # decode_fed <the run from xargs or parallel on> and decode_unplain <decoder>.
@@ -652,6 +652,20 @@ decode_unplain() {
   AGENT_TEAM_ROLE=builder guard -2 $'git status\ncat <<EOF\n$\\\n(base64 -d f.b64)\nEOF'
   [[ ${stderr%%$'\n'*} == "Blocked by command-guard: $(decode_unplain "base64 -d f.b64");"* ]]
   [[ $stderr != *"It stands on line"* ]]
+}
+
+@test "a refused decode of a GitHub repository's file names the raw media type, and the plain decode and the raw call pass" {
+  local file=repos/o/r/contents/a.txt
+  [[ $DECODE_WAY == *'gh api -H "Accept: application/vnd.github.raw" repos/<owner>/<repo>/contents/<path>' ]]
+  refuses_as builder "$(decode_unplain "base64 -d")" "$DECODE_WAY" \
+    "gh api $file --jq '.content' | base64 -d" \
+    "gh api $file?ref=dev --jq .content | base64 -d"
+  refuses_as builder "$(decode_into "base64 -d" "sed -n 1,5p")" "$DECODE_WAY" \
+    "gh api $file --jq .content | base64 -d | sed -n 1,5p"
+  [[ ${stderr##*$'\n'} == *"refused at rules:decode-unread." ]]
+  passes_as_workers \
+    "gh api $file --jq .content | base64 -d" \
+    "gh api -H \"Accept: application/vnd.github.raw\" $file"
 }
 
 @test "a base64 decode in a plain call to a file, the call's output or a plain reader, a mention of one, and the assistant's calls pass" {

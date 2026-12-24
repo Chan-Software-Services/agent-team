@@ -80,6 +80,8 @@ fn the_generated_contract_is_pretty_json_with_its_marker_first_and_a_final_newli
     assert_eq!(kinds, table);
 }
 
+const TEAM_LOG_KINDS_AFTER_THE_ORIGIN: &[&str] = &["ruling"];
+
 const ORIGIN_DEVS_READ_BY_BEFORE_TEAMD: &str = "Read by ledger_append in bin/lib/team.sh (through bin/lib/ledger.jq) and printed by team-log --help.";
 
 #[test]
@@ -90,6 +92,7 @@ fn the_table_transcribes_origin_devs_contract_and_adds_only_the_effect_kinds_the
     without_report_id(&mut origin);
     without_report_id(&mut generated);
     without_act_key(&mut generated);
+    as_before_the_week_stop(&mut generated);
     as_before_the_standing_word(&mut generated, &origin);
     as_before_reports(&mut generated, &origin);
     as_before_rounds(&mut generated, &origin);
@@ -125,6 +128,12 @@ fn the_table_transcribes_origin_devs_contract_and_adds_only_the_effect_kinds_the
     }
     if let Some(Value::Object(kinds)) = object.get_mut("kinds") {
         for kind in TEAMD_KINDS.iter().filter(|kind| !DOOR_KINDS.contains(kind)) {
+            assert!(
+                kinds.shift_remove(*kind).is_some(),
+                "{kind} is in the table"
+            );
+        }
+        for kind in TEAM_LOG_KINDS_AFTER_THE_ORIGIN {
             assert!(
                 kinds.shift_remove(*kind).is_some(),
                 "{kind} is in the table"
@@ -358,6 +367,43 @@ fn as_before_version_2(generated: &mut Value, origin: &Value) {
         assert!(!now.contains("discord_"), "{now}");
         *line = Value::from(*was);
     }
+}
+
+fn as_before_the_week_stop(generated: &mut Value) {
+    for (kind, clause) in [
+        (
+            "paused",
+            "team-timers logs one with cause limit and no role, its since the reading's time, on each open task with unfinished work when the account's week of usage runs out; ",
+        ),
+        (
+            "resumed",
+            "; team-timers appends one with id for each park it logged for the week's usage running out that still stands on an open task, once the week is back, with week_back true, which marks the line as the heartbeat's own, no one attending",
+        ),
+    ] {
+        let spec = &mut generated["kinds"][kind];
+        let Some(Value::Array(writers)) = spec.get_mut("writer") else {
+            unreachable!("{kind} has several writers");
+        };
+        let before = writers.len();
+        writers.retain(|writer| writer.as_str() != Some("team-timers"));
+        assert_eq!(writers.len(), before - 1, "{kind}: {writers:?}");
+        let about = &mut spec["about"];
+        let now = about.as_str().unwrap_or_default();
+        assert!(now.contains(clause), "{kind}: {now}");
+        *about = Value::from(now.replacen(clause, "", 1));
+    }
+    let resumed = &mut generated["kinds"]["resumed"];
+    let Some(Value::Object(optional)) = resumed.get_mut("optional") else {
+        unreachable!("resumed has optional fields");
+    };
+    assert_eq!(optional.shift_remove("week_back"), Some(json!("boolean")));
+    let Some(Value::Object(writers)) = resumed.get_mut("field_writers") else {
+        unreachable!("resumed has field writers");
+    };
+    assert_eq!(
+        writers.shift_remove("week_back"),
+        Some(json!("team-timers"))
+    );
 }
 
 fn as_before_reports(generated: &mut Value, origin: &Value) {
@@ -780,6 +826,27 @@ fn the_consult_cited_kind_has_the_specs_fields_and_takes_team_or_a_task() {
 }
 
 #[test]
+fn the_ruling_kind_has_the_specs_fields_and_takes_only_a_task() {
+    assert_eq!(
+        fields_of("ruling"),
+        json!({"writer": "team-log",
+               "required": {"on": ["question", "plan", "past-ask", "other"],
+                            "what": "string", "why": "string", "cost": "string",
+                            "level": ["trivial", "minor", "major"]},
+               "optional": {"ref": "string"},
+               "field_when": {"ref": {"on": ["question", "past-ask"]}}})
+    );
+    assert!(!TEAM_OR_TASK_KINDS.contains(&"ruling"));
+    let about = CONTRACT
+        .kind("ruling")
+        .and_then(|kind| kind.about)
+        .unwrap_or("");
+    for level in ["trivial:", "minor:", "major:"] {
+        assert!(about.contains(level), "{level}");
+    }
+}
+
+#[test]
 fn the_pre_merge_check_kind_is_team_merges_line_of_one_checks_run() {
     let spec = CONTRACT
         .kind("pre-merge-check")
@@ -1009,7 +1076,7 @@ fn every_kind_has_exactly_one_variant_and_every_variant_one_kind() {
     let variants: Vec<&str> = KINDS.iter().map(|(kind, _, _)| *kind).collect();
     assert_eq!(variants, table);
     assert_eq!(table.iter().collect::<BTreeSet<_>>().len(), table.len());
-    assert_eq!(table.len(), 88);
+    assert_eq!(table.len(), 89);
     for (kind, variant, _) in KINDS {
         assert_eq!(*variant, camel(kind), "{kind}");
     }

@@ -98,6 +98,32 @@ tilde() {
   printf '%s\n' "${1/#"$HOME"/\~}"
 }
 
+# The fix of a gate daemon line that only a restart of the daemon answers.
+# shellcheck disable=SC2034 # the checks'
+gate_restart="Daniel or the coordinator runs no-mistakes daemon restart (never --force) once no gate runs"
+
+# The PATH the running gate daemon logged at its start, for the gate-agent and gate uv lines: the
+# last line of ~/.no-mistakes/logs/daemon.log with the message "daemon environment ready", its
+# path= value in slog's text form (bare, or double-quoted with \" and \\ escaped). Sets
+# gate_daemon_ok to 0 with no such line: gate_daemon
+# shellcheck disable=SC2034 # read by the checks that call it
+gate_daemon() {
+  local log=$HOME/.no-mistakes/logs/daemon.log line='' rest
+  gate_daemon_ok=0 gate_daemon_path=''
+  [[ ! -f $log ]] || line=$(grep -F 'msg="daemon environment ready"' "$log" | tail -n1) || true
+  [[ $line == *' path='* ]] || return 0
+  rest=${line#* path=}
+  if [[ $rest == \"* ]]; then
+    [[ $rest =~ ^\"(([^\"\\]|\\.)*)\" ]] || return 0
+    rest=${BASH_REMATCH[1]}
+    rest=${rest//\\\"/\"}
+    rest=${rest//\\\\/\\}
+  else
+    rest=${rest%% *}
+  fi
+  gate_daemon_ok=1 gate_daemon_path=$rest
+}
+
 # team_project <argument>... in registry_reply, its answer kept for the same arguments later in the
 # run once it succeeded, since the doctor never changes the registry; a failure is asked again, its
 # stderr the caller's: project_registry <argument>...

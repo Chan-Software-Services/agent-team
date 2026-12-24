@@ -18,14 +18,35 @@ use team_platform::{Child, Platform, ProcessSpec, Stdio};
 pub const JOB: &str = "agent-team-teamd";
 pub const ENABLED: &str = "heartbeat-enabled";
 const HEALTH: &str = "health.json";
+const RUN: &str = "heartbeat-run.json";
 const PERIOD_SECONDS: i64 = 300;
+const UNREAD_LIMIT_SECONDS: i64 = PERIOD_SECONDS;
 const POLL: Duration = Duration::from_secs(1);
 const SIGNALLED: i32 = 128;
 const SEND_LIMIT: Duration = Duration::from_secs(10);
 
+enum Run {
+    Spawned(Child),
+    Adopted {
+        pid: u32,
+        process_started: String,
+        confirmed: bool,
+        unread_since: Option<Timestamp>,
+    },
+}
+
 struct Running {
-    child: Child,
+    run: Run,
     start: Timestamp,
+}
+
+impl Running {
+    fn caller(&self) -> Option<u32> {
+        match &self.run {
+            Run::Spawned(child) => Some(child.id()),
+            Run::Adopted { pid, confirmed, .. } => confirmed.then_some(*pid),
+        }
+    }
 }
 
 #[derive(Debug)]
@@ -76,6 +97,52 @@ fn health_last_run(platform: &dyn Platform) -> Option<Timestamp> {
         .and_then(|start| start.parse().ok())
 }
 
+fn noted_run(platform: &dyn Platform) -> Option<(u32, String, Timestamp)> {
+    let bytes = platform
+        .read(&platform.state_dir().join(RUN))
+        .ok()
+        .flatten()?;
+    let record: serde_json::Value = serde_json::from_slice(&bytes).ok()?;
+    let field = |name: &str| record.get(name).and_then(serde_json::Value::as_str);
+    let pid = record.get("pid").and_then(serde_json::Value::as_u64)?;
+    Some((
+        u32::try_from(pid).ok()?,
+        field("process_started")?.to_owned(),
+        field("start")?.parse().ok()?,
+    ))
+}
+
+fn note_run(platform: &dyn Platform, pid: u32, start: Timestamp) -> Result<(), Error> {
+    let Some(process_started) = platform.process_started(pid)? else {
+        return Ok(());
+    };
+    let record = serde_json::json!({
+        "pid": pid,
+        "process_started": process_started,
+        "start": text(start),
+    });
+    platform.replace_atomically(
+        &platform.state_dir().join(RUN),
+        record.to_string().as_bytes(),
+    )
+}
+
+fn not_looked_for(start: Timestamp, error: &Error) -> String {
+    format!(
+        "heartbeat: the run started at {} could not be looked for: {error}",
+        text(start)
+    )
+}
+
+fn forget_run(platform: &dyn Platform) -> Vec<String> {
+    match platform.remove(&platform.state_dir().join(RUN)) {
+        Ok(()) => Vec::new(),
+        Err(error) => vec![format!(
+            "heartbeat: the note of the ended run could not be removed: {error}"
+        )],
+    }
+}
+
 impl Scheduler {
     #[must_use]
     pub fn new(code: &Path, now: Timestamp) -> Self {
@@ -89,8 +156,9 @@ impl Scheduler {
     }
 
     pub fn start(&mut self, platform: &dyn Platform, now: Timestamp) -> Vec<String> {
-        if !enabled(platform) {
-            return Vec::new();
+        let mut lines = self.adopt(platform, now);
+        if self.running.is_some() || !enabled(platform) {
+            return lines;
         }
         let why = match health_last_run(platform) {
             None => "the health record holds no last run".to_owned(),
@@ -98,9 +166,9 @@ impl Scheduler {
                 "the last run started at {}, over five minutes ago",
                 text(last)
             ),
-            Some(_) => return Vec::new(),
+            Some(_) => return lines,
         };
-        let mut lines = vec![format!("heartbeat: {why}, so one runs now")];
+        lines.push(format!("heartbeat: {why}, so one runs now"));
         lines.extend(self.run(platform, now));
         lines.extend(self.poll(platform, now));
         lines
@@ -161,7 +229,35 @@ impl Scheduler {
 
     #[must_use]
     pub fn beating(&self) -> Option<u32> {
-        self.running.as_ref().map(|running| running.child.id())
+        self.running.as_ref().and_then(Running::caller)
+    }
+
+    fn adopt(&mut self, platform: &dyn Platform, now: Timestamp) -> Vec<String> {
+        let Some((pid, process_started, start)) = noted_run(platform) else {
+            return Vec::new();
+        };
+        let (confirmed, line) = match platform.process_started(pid) {
+            Ok(Some(found)) if found == process_started => (
+                true,
+                format!(
+                    "heartbeat: the run started at {}, pid {pid}, is still going",
+                    text(start)
+                ),
+            ),
+            Ok(_) => return forget_run(platform),
+            Err(error) => (false, not_looked_for(start, &error)),
+        };
+        self.running = Some(Running {
+            run: Run::Adopted {
+                pid,
+                process_started,
+                confirmed,
+                unread_since: (!confirmed).then_some(now),
+            },
+            start,
+        });
+        self.last_run = Some(start);
+        vec![line]
     }
 
     fn to_mark(&self, now: Timestamp) -> Duration {
@@ -179,15 +275,23 @@ impl Scheduler {
         spec.stderr = Stdio::Inherit;
         match platform.spawn(&spec) {
             Ok(child) => {
-                let line = format!(
-                    "heartbeat: team-timers run started at {}, pid {}",
-                    text(now),
-                    child.id()
-                );
-                self.running = Some(Running { child, start: now });
+                let pid = child.id();
+                let mut lines = vec![format!(
+                    "heartbeat: team-timers run started at {}, pid {pid}",
+                    text(now)
+                )];
+                if let Err(error) = note_run(platform, pid, now) {
+                    lines.push(format!(
+                        "heartbeat: the run could not be noted for the next teamd: {error}"
+                    ));
+                }
+                self.running = Some(Running {
+                    run: Run::Spawned(child),
+                    start: now,
+                });
                 self.last_run = Some(now);
                 self.last_exit = None;
-                vec![line]
+                lines
             }
             Err(error) => vec![format!(
                 "heartbeat: team-timers run could not start: {error}"
@@ -199,28 +303,65 @@ impl Scheduler {
         let Some(running) = &mut self.running else {
             return Vec::new();
         };
-        match platform.wait(&mut running.child, Duration::ZERO) {
-            Ok(None) => Vec::new(),
-            Ok(Some(status)) => {
-                let code = exit_code(status);
-                let line = format!(
-                    "heartbeat: the run started at {} ended at {} with exit {code}",
-                    text(running.start),
+        let start = text(running.start);
+        let ended = match &mut running.run {
+            Run::Spawned(child) => platform.wait(child, Duration::ZERO).map(|status| {
+                status.map(|status| {
+                    let code = exit_code(status);
+                    (Some(code), format!(" with exit {code}"))
+                })
+            }),
+            Run::Adopted {
+                pid,
+                process_started,
+                confirmed,
+                unread_since,
+            } => match platform.process_started(*pid) {
+                Ok(found) if found.as_ref() == Some(process_started) => {
+                    *confirmed = true;
+                    *unread_since = None;
+                    return Vec::new();
+                }
+                Ok(_) => {
+                    let unknown = ", and it is not this teamd's child, so its exit is not known";
+                    Ok(Some((None, unknown.to_owned())))
+                }
+                Err(error) => {
+                    let Some(since) = unread_since else {
+                        *unread_since = Some(now);
+                        return vec![not_looked_for(running.start, &error)];
+                    };
+                    if now.as_second() - since.as_second() < UNREAD_LIMIT_SECONDS {
+                        return Vec::new();
+                    }
+                    let given_up = format!(
+                        "heartbeat: the run started at {start} could not be looked for since {}, so it is taken as ended",
+                        text(*since)
+                    );
+                    self.running = None;
+                    let mut lines = vec![given_up];
+                    lines.extend(forget_run(platform));
+                    return lines;
+                }
+            },
+        };
+        let line = match ended {
+            Ok(None) => return Vec::new(),
+            Ok(Some((code, how))) => {
+                self.last_exit = code;
+                format!(
+                    "heartbeat: the run started at {start} ended at {}{how}",
                     text(now)
-                );
-                self.last_exit = Some(code);
-                self.running = None;
-                vec![line]
+                )
             }
             Err(error) => {
-                let line = format!(
-                    "heartbeat: the run started at {} could not be waited for: {error}",
-                    text(running.start)
-                );
-                self.running = None;
-                vec![line]
+                format!("heartbeat: the run started at {start} could not be waited for: {error}")
             }
-        }
+        };
+        self.running = None;
+        let mut lines = vec![line];
+        lines.extend(forget_run(platform));
+        lines
     }
 }
 

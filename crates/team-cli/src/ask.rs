@@ -38,7 +38,7 @@ pub fn id(word: &str) -> Result<String, String> {
     }
 }
 
-pub fn message(word: &str) -> Result<String, String> {
+pub fn discord_id(word: &str) -> Result<String, String> {
     if (1..=19).contains(&word.len())
         && !word.starts_with('0')
         && word.bytes().all(|byte| byte.is_ascii_digit())
@@ -49,6 +49,14 @@ pub fn message(word: &str) -> Result<String, String> {
             "{word} is not a Discord id, which is up to 19 digits, the first not 0"
         ))
     }
+}
+
+pub fn message(word: &str) -> Result<String, String> {
+    discord_id(word).map_err(|problem| {
+        format!(
+            "{problem}; a script's yes typed in the coordinator's session is a request, so post what you will do in the task's thread and give the id of Daniel's reply there"
+        )
+    })
 }
 
 pub fn item(word: &str) -> Result<u32, String> {

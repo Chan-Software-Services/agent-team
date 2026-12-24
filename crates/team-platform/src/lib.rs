@@ -44,6 +44,7 @@ pub trait Platform {
     fn file_state(&self, path: &Path) -> Result<Option<FileState>, Error>;
     fn real_path(&self, path: &Path) -> Result<Option<PathBuf>, Error>;
     fn files_in(&self, directory: &Path) -> Result<Vec<PathBuf>, Error>;
+    fn directories_in(&self, directory: &Path) -> Result<Vec<PathBuf>, Error>;
     fn remove(&self, path: &Path) -> Result<(), Error>;
     fn create_dir_all(&self, path: &Path) -> Result<(), Error>;
     fn make_private(&self, path: &Path) -> Result<(), Error>;
@@ -62,6 +63,7 @@ pub trait Platform {
     fn listen(&self, path: &Path) -> Result<Listener, Error>;
     fn peer(&self, stream: &UnixStream) -> Result<Peer, Error>;
     fn ancestry(&self, pid: u32) -> Result<Vec<u32>, Error>;
+    fn process_started(&self, pid: u32) -> Result<Option<String>, Error>;
     fn bound_sockets(&self, pid: u32, limit: Duration) -> Result<Vec<PathBuf>, Error>;
     fn spawn(&self, spec: &ProcessSpec) -> Result<Child, Error>;
     fn signal(&self, child: &Child, signal: Signal) -> Result<(), Error>;

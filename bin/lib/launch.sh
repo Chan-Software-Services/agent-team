@@ -21,9 +21,10 @@
 #                                list names but its own denied, and the worker login's
 #                                environment when bin/lib/worker-login names one; refuses, before
 #                                writing anything, while that login is not on this machine.
-#   launch_skills_off <settings> <directory>...
+#   launch_skills_off <settings> [--keep <skill>]... <directory>...
 #                                turns off, in the written settings, each of the user's personal
-#                                skills but one named as a skill of any directory given.
+#                                skills but one named as a skill of any directory given or by a
+#                                --keep.
 #   launch_models <category> <settings>
 #                                resolves the category's line of the team home's models.toml
 #                                (team models resolve), writes its subagent fields into the
@@ -157,19 +158,25 @@ launch_settings() {
   mv -f "$settings.$$" "$settings"
 }
 
-# launch_skills_off <settings> <directory>...: sets, in the settings launch_settings wrote,
-# skillOverrides.<name> to "off" for each personal skill of the user, so the session's skill
-# listing holds none of them and one the user adds later is off at the next launch. A personal
-# skill is a directory of ${CLAUDE_CONFIG_DIR:-~/.claude}/skills that holds a SKILL.md, and its
-# names are the directory's and, when its frontmatter has a name line, that one's too, so it is
-# off whichever of the two Claude Code lists it by. A name the settings already override keeps its
-# value, and a name any <directory>/skills holds (a plugin's, or the code's claude/) gets no entry,
-# since an override by a bare name may reach that skill. Written whole, then moved into place.
+# launch_skills_off <settings> [--keep <skill>]... <directory>...: sets, in the settings
+# launch_settings wrote, skillOverrides.<name> to "off" for each personal skill of the user, so the
+# session's skill listing holds none of them and one the user adds later is off at the next launch.
+# A personal skill is a directory of ${CLAUDE_CONFIG_DIR:-~/.claude}/skills that holds a SKILL.md,
+# and its names are the directory's and, when its frontmatter has a name line, that one's too, so it
+# is off whichever of the two Claude Code lists it by. A name the settings already override keeps
+# its value, and a name any <directory>/skills holds (a plugin's, or the code's claude/) gets no
+# entry, since an override by a bare name may reach that skill. Nor does a personal skill --keep
+# names, which stays on where the user has it and is no error where they do not. Written whole, then
+# moved into place.
 launch_skills_off() {
   local settings=$1 kept dir line skill_name
   shift
   local -a skill_names=() found=()
   local -A skills_kept=()
+  while [[ ${1:-} == --keep ]]; do
+    skills_kept[$2]=1
+    shift 2
+  done
   for kept in "$@"; do
     for dir in "$kept"/skills/*/; do
       [[ ! -d $dir ]] || skills_kept[$(basename "$dir")]=1

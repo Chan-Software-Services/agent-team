@@ -14,6 +14,7 @@ CONVENTIONER_REPO=Chan-Software-Services/Conventioner
 DOC='sops/machine-setup.md, "The worker login"'
 RULESET_FIX="on Daniel's word, team-repo-create --setup-only conventioner --word <message id> adds the rulesets that hold the worker login off dev and main, as $DOC says"
 NEW_TOKEN='fix: a new token, as sops/machine-setup.md says'
+HOLDS="as sops/machine-setup.md's \"What holds each base and main\" says"
 
 setup() {
   sandbox
@@ -88,6 +89,11 @@ case $* in
   'api repos/'*'/rulesets/'*' --jq .current_user_can_bypass')
     path=${2#repos/}
     cat "$STUB_FIXTURES/branches/${path%/rulesets/*}/${path##*/}.bypass" ;;
+  'api repos/'*'/rulesets/'*' --jq .name')
+    path=${2#repos/}
+    ruleset=$STUB_FIXTURES/branches/${path%/rulesets/*}/${path##*/}
+    if [[ -f $ruleset.name-error ]]; then cat "$ruleset.name-error" >&2; exit 1; fi
+    echo "holds base ${path##*/}" ;;
   'api repos/'*'/rulesets/'*)
     # The whole ruleset, which only the owner login's check reads, so its answer is the owner's.
     path=${2#repos/}
@@ -354,26 +360,94 @@ EOF
 @test "the worker login line fails on a base or main of a public organisation repository no ruleset refuses it an update or a deletion of" {
   local fails="GitHub does not restrict" dir=$STUB_FIXTURES/branches/$CONVENTIONER_REPO
   # An update rule it bypasses, always or on a pull request alone, refuses it nothing.
+  local removes="Daniel removes team-worker-bot's bypass from ruleset 11 \"holds base 11\", $HOLDS"
   branch_rules "$CONVENTIONER_REPO" dev pushed
-  fails_with "$fails dev on $CONVENTIONER_REPO to the owner" "$RULESET_FIX"
+  fails_with "$fails dev on $CONVENTIONER_REPO to the owner" "$removes"
   branch_rules "$CONVENTIONER_REPO" dev by-pr
-  fails_with "$fails dev on $CONVENTIONER_REPO to the owner" "$RULESET_FIX"
+  fails_with "$fails dev on $CONVENTIONER_REPO to the owner" "$removes"
   # Nor do other rules alone, nor no rule at all, and both branches are named.
   branch_rules "$CONVENTIONER_REPO" dev unruled
   branch_rules "$CONVENTIONER_REPO" main unprotected
   fails_with "$fails dev and main on $CONVENTIONER_REPO to the owner" "$RULESET_FIX"
   branch_rules "$CONVENTIONER_REPO" dev refused
-  fails_with "$fails main on $CONVENTIONER_REPO to the owner" "$RULESET_FIX"
+  # dev is held already, so the command is named for main alone.
+  fails_with "$fails main on $CONVENTIONER_REPO to the owner" "$(setup_fix main)"
   # An update rule refuses no deletion: that takes a deletion rule the login never bypasses.
   branch_rules "$CONVENTIONER_REPO" main refused
   echo '[{"type": "update", "ruleset_id": 11}]' >"$dir/dev.rules"
-  fails_with "$fails dev on $CONVENTIONER_REPO to the owner" "$RULESET_FIX"
+  fails_with "$fails dev on $CONVENTIONER_REPO to the owner" "$(deletion_fix 11)"
   echo '[{"type": "update", "ruleset_id": 11}, {"type": "deletion", "ruleset_id": 13}]' >"$dir/dev.rules"
   echo always >"$dir/13.bypass"
-  fails_with "$fails dev on $CONVENTIONER_REPO to the owner" "$RULESET_FIX"
+  fails_with "$fails dev on $CONVENTIONER_REPO to the owner" "$(deletion_fix 11)"
   echo never >"$dir/13.bypass"
   run_bin -0 team-doctor
   assert_equal "$(line_of 'worker login' | cut -d: -f1)" "PASS worker login"
+}
+
+# The fix that has Daniel add the deletion rule to the stub's ruleset <id>: deletion_fix <id>
+deletion_fix() {
+  echo "Daniel adds \"Restrict deletions\" to ruleset $1 \"holds base $1\", $HOLDS"
+}
+
+# The --setup-only fix said to hold the worker login off <branches>: setup_fix <branches>
+setup_fix() {
+  echo "on Daniel's word, team-repo-create --setup-only conventioner --word <message id> adds the rulesets that hold the worker login off $1, as $DOC says"
+}
+
+@test "the worker login line's fix for a branch with an update rule and no deletion rule names the ruleset to add it to" {
+  local dir=$STUB_FIXTURES/branches/$CONVENTIONER_REPO
+  echo '[{"type": "update", "ruleset_id": 11}]' >"$dir/dev.rules"
+  fails_with "GitHub does not restrict dev on $CONVENTIONER_REPO to the owner" "$(deletion_fix 11)"
+  # The rule it names, added to that ruleset, ends the FAIL.
+  echo '[{"type": "update", "ruleset_id": 11}, {"type": "deletion", "ruleset_id": 11}]' >"$dir/dev.rules"
+  run_bin -0 team-doctor
+  assert_equal "$(line_of 'worker login' | cut -d: -f1)" "PASS worker login"
+}
+
+@test "the worker login line gives base and main each its own fix where they differ, and one where they do not" {
+  local dir=$STUB_FIXTURES/branches/$CONVENTIONER_REPO
+  local fails="GitHub does not restrict dev and main on $CONVENTIONER_REPO to the owner"
+  echo '[{"type": "update", "ruleset_id": 11}]' >"$dir/dev.rules"
+  # --setup-only adds nothing for dev, so it is named for main alone.
+  branch_rules "$CONVENTIONER_REPO" main unprotected
+  fails_with "$fails" "for dev, $(deletion_fix 11); for main, $(setup_fix main)"
+  echo '[{"type": "update", "ruleset_id": 12}]' >"$dir/main.rules"
+  fails_with "$fails" "for dev, $(deletion_fix 11); for main, $(deletion_fix 12)"
+  # One ruleset holding both branches is named once.
+  echo '[{"type": "update", "ruleset_id": 11}]' >"$dir/main.rules"
+  fails_with "$fails" "$(deletion_fix 11)"
+}
+
+@test "the worker login line's fix for an update ruleset the login bypasses removes that bypass" {
+  local dir=$STUB_FIXTURES/branches/$CONVENTIONER_REPO
+  local fails="GitHub does not restrict dev on $CONVENTIONER_REPO to the owner"
+  local removes="Daniel removes team-worker-bot's bypass from ruleset 11 \"holds base 11\""
+  echo '[{"type": "update", "ruleset_id": 11}]' >"$dir/dev.rules"
+  echo always >"$dir/11.bypass"
+  fails_with "$fails" "$removes and adds \"Restrict deletions\" to it, $HOLDS"
+  # A deletion rule the login never bypasses stands already, in another ruleset.
+  echo '[{"type": "update", "ruleset_id": 11}, {"type": "deletion", "ruleset_id": 13}]' >"$dir/dev.rules"
+  echo never >"$dir/13.bypass"
+  fails_with "$fails" "$removes, $HOLDS"
+}
+
+@test "the worker login line names a queued base's section for dev and the ruleset for main" {
+  review_app_on
+  queued_rules "$CONVENTIONER_REPO" dev
+  echo '[{"type": "update", "ruleset_id": 12}]' >"$STUB_FIXTURES/branches/$CONVENTIONER_REPO/main.rules"
+  echo never >"$STUB_FIXTURES/branches/$CONVENTIONER_REPO/12.bypass"
+  fails_with "GitHub does not restrict main on $CONVENTIONER_REPO to the owner" "$(deletion_fix 12)"
+  queued_rules "$CONVENTIONER_REPO" dev 'map(select(.type != "deletion"))'
+  fails_with "GitHub does not restrict dev and main on $CONVENTIONER_REPO to the owner" \
+    "for dev, $DOC; for main, $(deletion_fix 12)"
+}
+
+@test "the worker login line fails with GitHub's error when the ruleset to change cannot be read" {
+  local dir=$STUB_FIXTURES/branches/$CONVENTIONER_REPO
+  echo '[{"type": "update", "ruleset_id": 11}]' >"$dir/dev.rules"
+  echo "gh: Server Error (HTTP 500)" >"$dir/11.name-error"
+  fails_with "the branches of $CONVENTIONER_REPO cannot be read from GitHub as the worker login: gh: Server Error (HTTP 500)" \
+    "run team-doctor again once GitHub answers"
 }
 
 @test "the worker login line's ruleset fix names main alone where main is the base" {
@@ -415,7 +489,8 @@ EOF
   run_bin -0 team-doctor
   assert_equal "$(line_of 'worker login' | cut -d: -f1)" "PASS worker login"
   echo exempt >"$dir/22.bypass"
-  fails_with "GitHub does not restrict dev on $CONVENTIONER_REPO to the owner" "$RULESET_FIX"
+  fails_with "GitHub does not restrict dev on $CONVENTIONER_REPO to the owner" \
+    "Daniel removes team-worker-bot's bypass from ruleset 21 \"holds base 21\" and adds \"Restrict deletions\" to it, $HOLDS"
 }
 
 @test "the worker login line passes a queued base the reviewer App's check holds, naming it" {
@@ -440,7 +515,7 @@ EOF
     queued_rules "$CONVENTIONER_REPO" dev "$filter"
     # team-repo-create adds no ruleset to a queued base, so it is the fix only with the queue gone.
     fix=$DOC
-    [[ $filter != *'!= "merge_queue"'* ]] || fix=$RULESET_FIX
+    [[ $filter != *'!= "merge_queue"'* ]] || fix=$(setup_fix dev)
     fails_with "$fails" "$fix"
   done
   # A ruleset the login can bypass, in any way, holds it to nothing.
@@ -460,7 +535,6 @@ EOF
 owner_item() {
   echo "team-merge cannot merge into $1 on $2: ruleset $3 \"holds base $3\" gives the owner login the bypass $4, not exempt"
 }
-HOLDS="as sops/machine-setup.md's \"What holds each base and main\" says"
 exempt_fix() {
   echo "Daniel sets Repository admin's bypass to Exempt in ruleset $1 \"holds base $1\", $HOLDS"
 }

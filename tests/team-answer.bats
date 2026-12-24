@@ -332,6 +332,30 @@ LEDGER
   assert_equal "$(tail -n +5 "$TEAM_HOME/ledger.jsonl" | jq -r 'select(.event == "answered")')" ""
 }
 
+@test "a script's yes is Daniel's reply in the task's thread: no other value and no post of the bot's, and nothing is logged" {
+  echo '{"ts":"2026-10-01T10:00:05Z","task":"T7","event":"asked","id":"migrate","text":"Run it?","script":"/w/7/.scratch/task/migrate.sh","sha256":"abc"}' \
+    >>"$TEAM_HOME/ledger.jsonl"
+  local before value
+  before=$(cat "$TEAM_HOME/ledger.jsonl")
+  for value in "${NOT_MESSAGES[@]}"; do
+    run_bin -2 --separate-stderr team answer T7 migrate "$value"
+    assert_contains "$stderr" "$value is not a Discord id, which is up to 19 digits, the first not 0; a script's yes typed in the coordinator's session is a request, so post what you will do in the task's thread and give the id of Daniel's reply there"
+  done
+  assert_equal "$(reads)" ""
+  # A channel is no message, so it is told nothing of the thread.
+  run_bin -2 --separate-stderr team answer T7 sign-in 1564000000000000001 --channel typed
+  assert_equal "$(head -n 1 <<<"$stderr")" \
+    "error: invalid value 'typed' for '--channel <CHANNEL>': typed is not a Discord id, which is up to 19 digits, the first not 0"
+  message 2222 1564000000000000002 999 "yes"
+  run_bin -1 --separate-stderr team answer T7 migrate 1564000000000000002
+  assert_equal "$stderr" "message 1564000000000000002 is not Daniel's: its author is daniel (999)"
+  assert_equal "$(cat "$TEAM_HOME/ledger.jsonl")" "$before"
+  message 2222 1564000000000000003 757 "yes"
+  run_bin -0 --separate-stderr team answer T7 migrate 1564000000000000003
+  assert_equal "$(tail -n +6 "$TEAM_HOME/ledger.jsonl" | jq -r 'select(.event == "answered") | "\(.id) \(.message.id)"')" \
+    "migrate 1564000000000000003"
+}
+
 # shellcheck disable=SC2030 # each test is a subshell of its own
 @test "a malformed command line is a usage error, and nothing is read or logged" {
   local args

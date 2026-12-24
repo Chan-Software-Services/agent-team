@@ -252,7 +252,7 @@ $mine"
   assert_equal "$status" "1"
   assert_contains "$output" "conversation events are written by teamd, not team-log"
   append_as team-thread '{"ts":"2026-10-22T02:00:00Z","task":"T7","event":"resumed"}'
-  assert_contains "$output" "resumed events are written by team-log or teamd, not team-thread"
+  assert_contains "$output" "resumed events are written by team-log or team-timers or teamd, not team-thread"
   assert_equal "$(cat "$TEAM_HOME/ledger.jsonl")" ""
 }
 
@@ -1458,4 +1458,96 @@ $TEAM_HOME/ledger.jsonl: 1 of 2 lines break the ledger contract"
 ["T7","reviewer",null,false,"open"]
 ["T9","builder-003",null,false,"unknown"]
 ["T9","merge-base",null,false,"unknown"]'
+}
+
+@test "canonical_repo follows a chain of two moves to its end, from a name in any case" {
+  local moved=$BATS_TEST_TMPDIR/moved/bin
+  mkdir -p "${moved%/bin}"
+  copy_bin "$moved"
+  # copy_bin links its files, so the table is written anew and never edited in place.
+  echo '{"moves": [{"from": "one/app", "to": "Two/app", "on": "2026-11-14"},
+    {"from": "two/app", "to": "Three/app", "on": "2026-11-15"}]}' >"$moved/lib/repo-moves.json.new"
+  mv -f "$moved/lib/repo-moves.json.new" "$moved/lib/repo-moves.json"
+  run -0 jq -L "$moved/lib" -nr --slurpfile contract "$moved/lib/ledger-contract.json" --arg home "$HOME" \
+    'include "ledger"; include "upcast";
+     ("ONE/App", "two/APP", "three/app", "other/app") | canonical_repo, canonical_repo(repo_ends)'
+  assert_equal "$output" "$(printf '%s\n' Three/app Three/app Three/app Three/app three/app three/app other/app other/app)"
+}
+
+# A retro or review closed with no launch was opened by mistake, so it is no last one.
+@test "retro_status and architecture_status over several retros and reviews, one of each closed with no launch" {
+  local events
+  events=$(jq -cn '
+    def at($day): "2026-01-0\($day)T00:00:00Z";
+    def event($day; $task; $kind): {ts: at($day), $task, event: $kind};
+    def task($day; $task; $path): event($day; $task; "opened") + {$path};
+    [event(1; "T9"; "retro-schedule") + {every_hours: 24, message: "1"},
+     event(1; "T9"; "architecture-schedule") + {every_hours: 48, message: "2"},
+     task(2; "T1"; "retro"), event(2; "T1"; "launch"), task(2; "T11"; "architecture"), event(2; "T11"; "launch"),
+     task(3; "T2"; "retro"), event(3; "T2"; "launch"), event(3; "T1"; "closed"), event(3; "T2"; "closed"),
+     task(4; "T3"; "retro"), event(4; "T3"; "closed"), event(4; "T11"; "closed"),
+     task(5; "T12"; "architecture"), event(5; "T12"; "closed"),
+     task(5; "T13"; "feature"), event(6; "T13"; "closed")]')
+  # status <events>: [retro status, architecture status] of <events>, a step landing with T13.
+  status() {
+    jq -L "$REPO_ROOT/bin/lib" --slurpfile contract "$REPO_ROOT/bin/lib/ledger-contract.json" --arg home "$HOME" -c '
+      include "architecture"; include "ledger"; include "upcast"; $contract[0] as $contract
+      | [(retro_status | [.last.task, .last.status, .running, .next, .due]),
+         (architecture_status({steps: [{step: 1, task: "T13"}], error: null})
+          | [.last.task, .last.status, .running, .next, .due, .reasons, .since])]' <<<"$1"
+  }
+  run -0 status "$events"
+  assert_equal "$output" '[["T2","closed",null,"2026-01-04T00:00:00Z",true],["T11","closed",null,"2026-01-04T00:00:00Z",true,["weekly","step 1 (T13)"],"2026-01-04T00:00:00Z"]]'
+  # An open one runs, with no launch yet too, so none is due.
+  run -0 status "$(jq -c '. + [{ts: "2026-01-07T00:00:00Z", task: "T4", event: "opened", path: "retro"},
+    {ts: "2026-01-07T00:00:00Z", task: "T14", event: "opened", path: "architecture"}]' <<<"$events")"
+  assert_equal "$output" '[["T4","open","T4","2026-01-08T00:00:00Z",false],["T14","open","T14","2026-01-09T00:00:00Z",false,[],null]]'
+}
+
+# The ruling clause over <events> (a JSON array) with <cap> (a number or null), as the merge line
+# and team-close's stderr line print it: rulings_clause_of <events> <cap>
+rulings_clause_of() {
+  run -0 bash -c 'source "$1/bin/lib/team.sh" && ledger_jq "\$events | rulings_view | rulings_clause($3)" -nr --argjson events "$2"' _ "$REPO_ROOT" "$1" "$2"
+}
+
+# A ruling event of the level <level> whose text is <n>: a_ruling <level> <n>
+a_ruling() {
+  jq -cn --arg level "$1" --arg n "$2" '{ts: "2026-12-17T00:00:00Z", task: "T1", event: "ruling", on: "other", level: $level,
+    what: "w\($n)", why: "y\($n)", cost: "c\($n)"}'
+}
+
+@test "rulings_view lists the rulings that are not trivial, oldest first, and counts the trivial ones" {
+  local events
+  events=$(jq -sc '.' < <(
+    a_ruling minor 1
+    echo '{"ts": "2026-12-17T00:01:00Z", "task": "T1", "event": "ask"}'
+    a_ruling trivial 2
+    a_ruling major 3
+  ))
+  run -0 bash -c 'source "$1/bin/lib/team.sh" && ledger_jq "\$events | rulings_view" -nc --argjson events "$2"' _ "$REPO_ROOT" "$events"
+  assert_equal "$output" '{"listed":["minor: w1; why: y1; if wrong: c1","major: w3; why: y3; if wrong: c3"],"trivial":1}'
+  rulings_clause_of "$events" null
+  assert_equal "$output" "(1) minor: w1; why: y1; if wrong: c1 (2) major: w3; why: y3; if wrong: c3; and 1 trivial"
+}
+
+@test "rulings_clause says only trivial rulings were not listed, and is empty for none" {
+  rulings_clause_of "[$(a_ruling trivial 1), $(a_ruling trivial 2)]" null
+  assert_equal "$output" "2 trivial, none listed"
+  rulings_clause_of '[{"event": "ask"}]' null
+  assert_equal "$output" ""
+  rulings_clause_of '[]' 10
+  assert_equal "$output" ""
+}
+
+@test "rulings_clause shows up to its cap and counts the rest, and shows all of them with a null cap" {
+  local events
+  events="[$(a_ruling minor 1), $(a_ruling major 2), $(a_ruling minor 3)]"
+  rulings_clause_of "$events" 2
+  assert_equal "$output" "(1) minor: w1; why: y1; if wrong: c1 (2) major: w2; why: y2; if wrong: c2; and 1 more"
+  rulings_clause_of "$events" null
+  assert_equal "$output" "(1) minor: w1; why: y1; if wrong: c1 (2) major: w2; why: y2; if wrong: c2 (3) minor: w3; why: y3; if wrong: c3"
+  rulings_clause_of "$events" 3
+  assert_equal "$output" "(1) minor: w1; why: y1; if wrong: c1 (2) major: w2; why: y2; if wrong: c2 (3) minor: w3; why: y3; if wrong: c3"
+  rulings_clause_of "[$(a_ruling trivial 4), $(a_ruling minor 1), $(a_ruling minor 2)]" 1
+  assert_equal "$output" "(1) minor: w1; why: y1; if wrong: c1; and 1 more; and 1 trivial"
 }

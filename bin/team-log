@@ -40,14 +40,16 @@
 # A url naming a repo that moved owner (bin/lib/repo-moves.json) is logged under its new owner, and
 # compared with the task's events so.
 # note is allowed on every kind. Kinds team-log is not a writer of (opened, launch, merged,
-# closed...) are refused, and so is a merge-approved whose url is not one of the task's pr events (a
-# trailing slash aside), or with no head, or a head neither a pr event of that url nor a review of
-# the task since its first pr event logged (heads compare by the shorter one's prefix, at least 7
-# characters), or whose message, a Discord id, was sent before the first of those events that logged
-# the head; head takes 7 to 40 hex characters, as the waiting list shows a head's first 7, and the
-# line logs the full sha of the one head the PR's pr events, and the reviews since, logged that
-# begins with them, refusing none ("no logged head of <url> begins with <prefix>") and several
-# ("<prefix> names more than one logged head of <url>: give
+# closed...) are refused, and so is a merge-approved whose message is no Discord id, before its url,
+# head and lists are checked, since a word typed in the coordinator's session is a request, which
+# Daniel's reply in the task's thread grants; so is one whose url is not one of the task's pr events
+# (a trailing slash aside), or with no head, or a head neither a pr event of that url nor a review
+# of the task since its first pr event logged (heads compare by the shorter one's prefix, at least 7
+# characters), or whose message was sent before the first of those events that logged the head; head
+# takes 7 to 40 hex characters, as the waiting list shows a head's first 7, and the line logs the
+# full sha of the one head the PR's pr events, and the reviews since, logged that begins with them,
+# refusing none ("no logged head of <url> begins with <prefix>") and several ("<prefix> names more
+# than one logged head of <url>: give
 # more characters"); item=<n>, the waiting list's number Daniel's message answered by in
 # #coordinator, is logged as a number and refused unless it is a whole number from 1 to 999; a
 # merge-approved whose message was sent in #coordinator is held to the lists Daniel may have been
@@ -72,18 +74,24 @@
 # logged, an ask that is not a plan ask (plan, plan<n> or plan-<word>), since only a plan ask's text
 # is checked for its consult, or a message that is no Discord id or was sent before the latest asked
 # of that id; the coordinator's with either, or while the approval standing is withdrawn, which only
-# Daniel's approval ends; a plan or scope given, which team-log records itself; a closed task; no
-# tasks/T<n>/plan.md; a task whose opened project has no open worktree that is a directory on this
-# machine, since its spec.md and scope.txt could not be hashed; a scope.txt that lists no path or
-# holds a line that is no clean repository path (a string with no leading /, no .
-# or .. segment, no empty segment, no glob character *?[ and no whitespace; a directory ends in /);
+# Daniel's approval ends, or with no ruling of on=plan logged since the task's latest plan-approved
+# or plan-approval-withdrawn (any time when it has neither; the refusal prints the team-log ruling
+# command, since the coordinator's approval is a ruling; a rerun of its own standing approval, the
+# same files and caps, is refused as approved already and asks for no ruling); a plan or scope
+# given, which team-log records itself; a closed task; no tasks/T<n>/plan.md; a task whose opened
+# project has no open worktree that is a directory on this machine, since its spec.md and scope.txt
+# could not be hashed; a scope.txt that lists no path or holds a line that is no clean repository
+# path (a string with no leading /, no . or .. segment, no empty segment, no glob character *?[ and
+# no whitespace; a directory ends in /);
 # and a second approval whose by, plan and parallel equal the one standing (plan_approval in
-# bin/lib/ledger.jq). A plan-approval-withdrawn (message=<id>, Daniel's message, which
-# team-log takes as named, since a withdrawal only stops work) is refused for a closed task, a
-# message that is no Discord id, and when no approval stands. A coordinator's plan-approved on a
-# task whose path's plan only Daniel approves (plan daniel in bin/lib/lifecycle.json, the optimize
-# path) is refused, after the checks of its form, "T<n> is an optimize task, whose plan only Daniel
-# approves: ask them with team ask T<n> plan --file <question>, then team-log T<n> plan-approved
+# bin/lib/ledger.jq). A plan-approval-withdrawn (message=<id>, a stop's message: Daniel's,
+# or, for what they typed in the coordinator's session, the coordinator's post of it, or the thread
+# when that post failed; team-log takes it as named, since a stop only holds work) is refused for a
+# closed task, a message that is no Discord id, and when no approval stands. A coordinator's
+# plan-approved on a task whose path's plan only Daniel approves (plan daniel in
+# bin/lib/lifecycle.json, the optimize path) is refused, after the checks of its form, "T<n> is an
+# optimize task, whose plan only Daniel approves: ask them with team ask T<n> plan --file
+# <question>, then team-log T<n> plan-approved
 # by=Daniel ask=<id> message=<id>", logging nothing; Daniel's is logged. On a topic task (path
 # topic, team-topic's), which has no plan, PR or merge, plan-approved, plan-approval-withdrawn,
 # merge-approved and merge-preapproved are refused first, "T<n> is a topic, which has no plan or PR,
@@ -102,13 +110,13 @@
 # is a merge-delegated); both are pushed at once. A merge-default-withdrawn, Daniel's withdrawal of
 # the default merge word,
 # or a merge-default-restored, its giving back (scope=<task|project|all> message=<id>
-# channel=<id>), is refused when its scope is neither task (the task it is logged under),
-# all (every project) nor a project team project --list names, when it is task on a closed task,
-# when its message or channel is no Discord id, and when its channel is neither #coordinator's
-# channel nor the task's latest thread, naming both; a merge-default-restored is refused too when no
-# PR it covers has a withdrawal, or a trip of the circuit breaker (merge-breaker-tripped), as the
-# latest of these covering it, over the whole ledger (a task's PRs in each project of its opened and
-# worktree-added events;
+# channel=<id>; the withdrawal's is a stop's message, as above), is refused when its scope is
+# neither task (the task it is logged under), all (every project) nor a project team project --list
+# names, when it is task on a closed task, when its message or channel is no Discord id, and when
+# its channel is neither #coordinator's channel nor the task's latest thread, naming both; a
+# merge-default-restored is refused too when no PR it covers has a withdrawal, or a trip of the
+# circuit breaker (merge-breaker-tripped), as the latest of these covering it, over the whole ledger
+# (a task's PRs in each project of its opened and worktree-added events;
 # default_restore_withdrawn in bin/lib/ledger.jq). A branch-renamed, the task's new branch in a
 # project after the gate rewrote the remote one, is refused when its project is not one of the
 # task's opened or worktree-added events, its branch is the task's there now (the latest opened,
@@ -141,14 +149,14 @@
 # the JSON list form), and are taken with either verdict, since a pass whose findings go back is
 # logged as findings with them. A park (waiting, blocked, paused, held)
 # carries a cause, one bin/lib/lifecycle.json's causes give its kind, and a cause= given is kept: a
-# held is daniel-hold, Daniel's hold, and is refused without message ("a held is Daniel's hold, and
-# needs message, the id of Daniel's message saying so"); a waiting on=Daniel (any case) is daniel,
-# on anyone else outside (ask is an asked's own wait, which it parks itself); a blocked on=T<m> is
-# task, any other worker (denial, for a denial that stops the work, is given); a paused has no
-# default and is refused without one ("a paused needs cause=, one of limit, machine, shutdown,
-# worker"). A park logged after the fact takes since=<UTC time>, when it began: no later than now
-# and no earlier than the task's latest event, or it is refused naming both times; no other kind
-# takes since. A resumed names what it ends, and is refused with none of id, all=true and brief
+# held is daniel-hold, Daniel's hold, and is refused without message, a stop's as above ("a held
+# is Daniel's hold, and needs message, the id of Daniel's message saying so"); a waiting on=Daniel
+# (any case) is daniel, on anyone else outside (ask is an asked's own wait, which it parks itself);
+# a blocked on=T<m> is task, any other worker (denial, for a denial that stops the work, is given);
+# a paused has no default and is refused without one ("a paused needs cause=, one of limit, machine,
+# shutdown, worker"). A park logged after the fact takes since=<UTC time>, when it began: no later
+# than now and no earlier than the task's latest event, or it is refused naming both times; no other
+# kind takes since. A resumed names what it ends, and is refused with none of id, all=true and brief
 # ("resumed needs id=<a standing park>, all=true or brief=<brief>; team-state T<n> lists the
 # standing parks"): id=<park> ends that park, Daniel's hold only with message, their word lifting
 # it, and never an ask's wait, which its ask's answer ends; all=true every standing park whose cause
@@ -158,6 +166,17 @@
 # message) and a held while Daniel's hold stands, warned or refused as above.
 # A retro-change is refused when its retro names a task with no opened event of path retro, or a
 # retro with no answered of id retro.
+# A ruling (team-log T<n> ruling on=<question|plan|past-ask|other> [ref=<id>]
+# level=<trivial|minor|major> what=<..> why=<..> cost=<..>, each text also as <key>-file=<path>; the
+# contract's text for the kind says the levels) is refused, logging nothing, when what, why or cost
+# is empty once trimmed, holds a newline or is over 150 characters, naming the field, and its length
+# when it is over 150; when on=question names no ref, or a ref that is no report_id of a question
+# line of the task ("ref <id> names no question of T<n>: give the report id team-next named"); when
+# on=past-ask names no ref, or an ask id the task logged no asked of; and when a ruling equal in on,
+# ref, level, what, why and cost was logged since the task's latest plan-approved or
+# plan-approval-withdrawn (any time when it has neither), naming its time ("T<n> logged this ruling
+# at <ts>"), so a rerun logs nothing twice. A ref with on=plan or on=other is refused by the
+# contract, and a closed task's ruling by the lifecycle table.
 # A plan-approved's parallel, the approved cap on each phase's tickets that build at once
 # (team-next --fill reads the latest plan-approved's), is refused unless it is one cap from 1 to
 # 3 per phase in phase order joined by commas with no spaces (parallel=2, parallel=2,1).
@@ -280,6 +299,13 @@ stamped() {
   printf '%s\n' "{\"ts\":\"$now\",${1#\{\"ts\":\"*\",}"
 }
 
+# Dies, saying how to get a word that counts, unless the message a merge word or Daniel's plan
+# approval names is a Discord id: need_reply_id <message>
+need_reply_id() {
+  [[ $1 =~ ^[1-9][0-9]{0,18}$ ]] ||
+    die "message $1 is not a Discord id: a word typed in the coordinator's session is a request, so post what you will do in $task's thread and give the id of Daniel's reply there"
+}
+
 # One event, checked as every event team-log appends is, its typed line left in typed (ts the
 # time of the check): check_event <event> [key=value]...
 check_event() {
@@ -391,6 +417,10 @@ case $event in
     ;;
 esac
 
+# Before the URL, the head and the lists, which a value that is no message's id never reaches; a
+# merge word with no message is left to the contract.
+[[ $event != merge-approved || -z ${seen[message]:-} ]] || need_reply_id "${seen[message]}"
+
 # Daniel's word is on one PR at one head: the approval names the PR as one of the task's pr events
 # does, and a head that PR's pr events, or the task's reviews since its first one, logged (pr_heads
 # in bin/lib/ledger.jq), its message sent no earlier than the first of them, as team-merge holds;
@@ -438,7 +468,7 @@ if [[ $event == merge-approved && -n ${seen[url]:-} ]]; then
   [[ -z $problem ]] || die "$problem"
   message=${seen[message]:-}
   # A Discord id holds the milliseconds since 2015-01-01 above its low 22 bits.
-  if [[ $message =~ ^[1-9][0-9]{0,18}$ ]]; then
+  if [[ -n $message ]]; then
     logged=$(ledger_jq 'head_logged($url | canonical_url; $head) | "\(.ts) \(.event)"' \
       -r --arg url "${seen[url]}" --arg head "${seen[head]}" <<<"$TASK_EVENTS")
     sent=$(((10#$message >> 22) / 1000 + 1420070400))
@@ -458,7 +488,7 @@ fi
 # lists, and refuses item, which names a number of the list in #coordinator. The channel is read
 # back from the message through the door (team word read), which refuses what is not Daniel's word:
 # that refusal is left to team word log, and a door that cannot be reached refuses the line here.
-if [[ $event == merge-approved && -n ${seen[url]:-} && ${seen[message]:-} =~ ^[1-9][0-9]{0,18}$ ]]; then
+if [[ $event == merge-approved && -n ${seen[url]:-} && -n ${seen[message]:-} ]]; then
   message=${seen[message]}
   status=0
   read_back=$(daniel_message "$message" merge "$task") || status=$?
@@ -497,9 +527,10 @@ fi
 # message sent no earlier than it, or the coordinator, with neither; team-log records the plan's
 # files (plan_files in bin/lib/team.sh) and scope.txt's lines itself, refuses an approval of a
 # closed task or of no plan, a second one by the same approver of the same files while the first
-# stands (a voided or deferred word of Daniel's does not), and the coordinator's after Daniel's
-# withdrawal, which only their approval ends. A withdrawal needs an approval standing (plan_approval
-# in bin/lib/ledger.jq).
+# stands (a voided or deferred word of Daniel's does not), the coordinator's after Daniel's
+# withdrawal, which only their approval ends, and the coordinator's with no on=plan ruling logged
+# since the latest approval or withdrawal. A withdrawal needs an approval standing (plan_approval in
+# bin/lib/ledger.jq).
 if [[ $event == plan-approved || $event == plan-approval-withdrawn ]]; then
   task_events_once
   [[ $(ledger_jq 'task_status' -r <<<"$TASK_EVENTS") != closed ]] ||
@@ -511,6 +542,13 @@ if [[ $event == plan-approval-withdrawn ]]; then
   ledger_jq 'plan_approval | . != null and .state == "approved"' -e <<<"$TASK_EVENTS" >/dev/null ||
     die "$task has no plan approval standing, so plan-approval-withdrawn withdraws nothing"
 fi
+# Refuses the coordinator's plan approval with no on=plan ruling of the task since its latest
+# approval or withdrawal.
+need_plan_ruling() {
+  ledger_jq '([to_entries[] | select(.value.event == "plan-approved" or .value.event == "plan-approval-withdrawn") | .key] | last // -1) as $since
+    | any(.[$since + 1:][]; .event == "ruling" and .on == "plan")' -e <<<"$TASK_EVENTS" >/dev/null ||
+    die "the coordinator's plan approval is a ruling: log it first, team-log $task ruling on=plan level=<trivial|minor|major> what=<what you approve> why=<why> cost=<what it costs if wrong>"
+}
 if [[ $event == plan-approved ]]; then
   for key in plan scope; do
     [[ -z ${seen[$key]:-} ]] ||
@@ -527,7 +565,7 @@ if [[ $event == plan-approved ]]; then
     [[ ${seen[ask]} =~ ^plan(-[A-Za-z0-9][A-Za-z0-9._-]*|[0-9]*)$ ]] ||
       die "${seen[ask]} is not a plan ask (plan, plan<n> or plan-<word>), so the plan was not checked for its consult"
     message=${seen[message]}
-    [[ $message =~ ^[1-9][0-9]{0,18}$ ]] || die "message $message is not a Discord id"
+    need_reply_id "$message"
     # A Discord id holds the milliseconds since 2015-01-01 above its low 22 bits.
     sent=$(((10#$message >> 22) / 1000 + 1420070400))
     ((sent >= $(date -ud "$asked" +%s))) ||
@@ -544,6 +582,13 @@ if [[ $event == plan-approved ]]; then
     withdrawn=$(ledger_jq 'plan_approval | select(.state == "withdrawn") | "\(.ts) in Discord message \(.message | door_id)"' -r <<<"$TASK_EVENTS")
     [[ -z $withdrawn ]] ||
       die "$task's plan approval was withdrawn at $withdrawn, so only Daniel approves it again: team-log $task plan-approved by=Daniel ask=<id> message=<id>"
+    # The coordinator's approval is a ruling: one on=plan logged since the latest approval or
+    # withdrawal. While its own approval stands, the call may be a rerun of it, so the ruling is
+    # asked for only once the plan's files and caps are known to differ (below).
+    own_standing=false
+    ledger_jq 'plan_approval | . != null and .state == "approved" and .by == "coordinator"' -e <<<"$TASK_EVENTS" >/dev/null &&
+      own_standing=true
+    [[ $own_standing == true ]] || need_plan_ruling
   fi
   [[ -f $TEAM_HOME/tasks/$task/plan.md ]] || die "$task has no plan at tasks/$task/plan.md, so there is no plan to approve"
   plan=$(plan_files "$task") || die "cannot read $task's plan files"
@@ -570,6 +615,7 @@ if [[ $event == plan-approved ]]; then
   standing=$(ledger_jq 'plan_approval | select(.state == "approved" and (.word // "logged") == "logged" and .by == $by and .plan == $plan and .parallel == $parallel) | .ts' \
     -r --arg by "$by" --argjson plan "$plan" --argjson parallel "$parallel" <<<"$TASK_EVENTS")
   [[ -z $standing ]] || die "$task's plan is approved already by $by, at $standing, with the same files and caps, so a second approval means nothing"
+  [[ $by != coordinator || $own_standing != true ]] || need_plan_ruling
   typed=$(jq -c --argjson plan "$plan" --argjson scope "$scope" '.plan = $plan | if $scope == null then . else .scope = $scope end' <<<"$typed")
 fi
 
@@ -759,6 +805,42 @@ if [[ $event == retro-change && -n ${seen[retro]:-} ]]; then
     die "$retro is not a retro task: it has no opened event with the path retro, so retro-change links no retro's proposals"
   [[ $answered == true ]] ||
     die "$retro has no answered with id retro: Daniel has not answered its proposals, so none is approved to build"
+fi
+
+# A ruling is a short record Daniel reads in a list: what, why and cost each one line of 150
+# characters at most, a question's ref a report id the task logged, a past-ask's an ask it logged,
+# and a ruling equal to one logged since the task's latest plan-approved or plan-approval-withdrawn
+# is a rerun, refused naming the time of the one logged.
+if [[ $event == ruling ]]; then
+  task_events_once
+  problem=$(ledger_jq '
+    . as $events
+    | def text_problem($key):
+        $line[$key] as $value
+        | if ($value | type) != "string" then empty
+          elif ($value | gsub("^\\s+|\\s+$"; "")) == "" then "\($key) is empty: a ruling'"'"'s what, why and cost are a short line each"
+          elif $value | test("[\\n\\r]") then "\($key) is on more than one line: a ruling'"'"'s what, why and cost are a short line each"
+          elif ($value | length) > 150 then "\($key) is \($value | length) characters, over 150: a ruling'"'"'s what, why and cost are a short line each"
+          else empty end;
+      first(
+        (("what", "why", "cost") | text_problem(.)),
+        (if $line.on == "question" then
+           if $line.ref == null then "on=question needs ref, the report id team-next named for the question"
+           elif any($events[]; .event == "question" and .report_id == $line.ref) then empty
+           else "ref \($line.ref) names no question of \($task): give the report id team-next named" end
+         elif $line.on == "past-ask" then
+           if $line.ref == null then "on=past-ask needs ref, the id of the ask the launch went past"
+           elif any($events[]; .event == "asked" and .id == $line.ref) then empty
+           else "\($task) logged no asked with id \($line.ref)" end
+         else empty end),
+        (([$events | to_entries[] | select(.value.event == "plan-approved" or .value.event == "plan-approval-withdrawn") | .key] | last // -1) as $since
+         | first($events[$since + 1:][]
+             | select(.event == "ruling" and .on == $line.on and .ref == $line.ref and .level == $line.level
+                 and .what == $line.what and .why == $line.why and .cost == $line.cost)
+             | "\($task) logged this ruling at \(.ts)")),
+        empty)' \
+    -r --arg task "$task" --argjson line "$typed" <<<"$TASK_EVENTS")
+  [[ -z $problem ]] || die "$problem"
 fi
 
 # A plan's approved caps, one per phase, which team-next --fill reads.
