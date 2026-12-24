@@ -150,7 +150,9 @@ function carrying(mark, of = "environ") {
 // it, and then the rest, each after `gap` ms, once a second marked process shows. Its { status,
 // signal, stderr }, the pids still carrying its mark, and what is left in the TMPDIR it ran in. With
 // `held`, Playwright's removal of its directories never ends, and the signal after the first is sent
-// once that removal has begun, so with the browser already gone.
+// once that removal has begun, so with the browser already gone: a browser still up 3 s after a
+// signal is killed, since Firefox's close now and then outlasts the call's own limit on it, and the
+// removal begins when the browser's process ends, however it does.
 async function signalled(t, engine, signals, gap, when = "up", { held = false } = {}) {
   const mark = `ENGINE_TILE_MARK_${process.pid}_${engine}_signal`;
   const own = tempDir("engine-tile-signal-tmp");
@@ -190,7 +192,19 @@ async function signalled(t, engine, signals, gap, when = "up", { held = false } 
     for (const signal of signals) {
       child.kill(signal);
       await sleep(gap);
-      for (let tries = 0; held && !existsSync(begun) && child.exitCode === null && tries < 1000; tries++) await sleep(10);
+      if (!held) continue;
+      const closing = () => !existsSync(begun) && child.exitCode === null;
+      for (let tries = 0; closing() && tries < 300; tries++) await sleep(10);
+      if (closing()) {
+        for (const pid of carrying(mark).filter((pid) => pid !== String(child.pid))) {
+          try {
+            process.kill(Number(pid), "SIGKILL");
+          } catch {
+            // gone since it was listed
+          }
+        }
+      }
+      for (let tries = 0; closing() && tries < 1000; tries++) await sleep(10);
     }
     if (held) assert.ok(existsSync(begun), "Playwright never began removing its directories");
   }
