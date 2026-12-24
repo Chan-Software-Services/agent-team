@@ -23,7 +23,8 @@
 # each written to a temporary name there and renamed into place, so a second write replaces the
 # first's files, and prints the program's path. team-worker names that program as the session's
 # CLAUDE_CODE_SHELL and CLAUDE_CODE_SHELL_PREFIX: it enters the domain from the roots in the file
-# and only then runs a shell (bin/lib/confine-shell and bin/lib/confine.py's --help say how).
+# and only then runs a shell (bin/lib/confine-shell and bin/lib/confine.py's --help say how), with
+# --router's script ahead of that for a shell prefix's line.
 # write --router <path>, for a session whose test commands are routed (bin/lib/test-router, which
 # <path> is), writes bash with one more line before its exec, so that its one-argument form, a shell
 # prefix's, runs

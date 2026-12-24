@@ -227,9 +227,10 @@
 # directory as its repository's record gives it, the session tmp /tmp/agent-team-<task>, the team
 # home among the directories no root may be in), a write-confined session's role, write set and
 # env, and the program bash, and the settings' env names that program as CLAUDE_CODE_SHELL and
-# CLAUDE_CODE_SHELL_PREFIX, so no shell runs before the domain and no later call asks the
-# environment or the worktree's own files for a root; a refusal of confine-session ends the launch
-# with its text. The env also holds RUSTUP_AUTO_INSTALL "0", so a missing Rust toolchain fails
+# CLAUDE_CODE_SHELL_PREFIX, so no shell of the session's runs before the domain (the test route's
+# router, below, runs ahead of it and hands each line only to confine-shell) and no later call asks
+# the environment or the worktree's own files for a root; a refusal of confine-session ends the
+# launch with its text.The env also holds RUSTUP_AUTO_INSTALL "0", so a missing Rust toolchain fails
 # instead of downloading into ~/.rustup, which is no root, and for a write-confined session
 # CLAUDE_CODE_TMPDIR, the session tmp, where Claude Code writes each call's working directory
 # file, and CHROME_DEVTOOLS_AXI_MCP_PATH, the session directory's chrome-devtools-mcp.mjs, which
@@ -1126,8 +1127,11 @@ fi
 # has a shell whose every call passes the router (bin/lib/test-router), which makes a test run wait
 # for memory: a confined session through its program's one-argument form, an unconfined one through
 # the prefix itself (see the header).
+# project_shells says whether this launch is such a role's, for the stack's labels below too.
+project_shells=''
+[[ $task == T0 || -z $launch_project || ! $role =~ ^(planner|builder|reviewer)$ ]] || project_shells=1
 test_commands='' router=$code/bin/lib/test-router
-if [[ $task != T0 && -n $launch_project && $role =~ ^(planner|builder|reviewer)$ ]]; then
+if [[ -n $project_shells ]]; then
   test_commands=$(team_project "$launch_project" test_commands) || exit 1
 fi
 if [[ -n $test_commands ]]; then
@@ -1161,7 +1165,7 @@ fi
 # launch's project has a stack block and the task is not T0, so a compose call the session makes
 # by hand renders the labels team-stack up gave and recreates nothing (see the header).
 stack_env='{}'
-if [[ $task != T0 && -n $launch_project && $role =~ ^(planner|builder|reviewer)$ ]]; then
+if [[ -n $project_shells ]]; then
   project_json=$(team_project "$launch_project") || exit 1
   if jq -e '.stack | type == "object"' <<<"$project_json" >/dev/null; then
     stack_env=$(jq -cn --arg task "$task" --arg worktree "$record_root" \

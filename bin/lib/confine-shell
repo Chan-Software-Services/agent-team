@@ -26,6 +26,8 @@
 #   <python3> -I <this directory>/confine.py --session <file> --shell --entry prefix -- -c -- <line>
 #
 # so the line is the shell's to read, never the wrapper's options or the shell's own.
+# For a session whose test commands are routed, the program runs bin/lib/test-router ahead of this
+# form, and the router runs it (confine-session --help says how).
 # The roots and the shell are the session file's alone (confine.py's --help says which, and what
 # a machine without Landlock, as a Mac, does): nothing here reads CLAUDE_CODE_SHELL, SHELL or PATH.
 # A hook in exec form (a command with "args") is run without the prefix, which is how the team's

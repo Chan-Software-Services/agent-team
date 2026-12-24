@@ -1301,7 +1301,6 @@ exec '$lib/confine-shell' --session '$SFILE' \"\$@\""
 
 @test "a team-heavy test inside a confined builder's domain and a planner's write set makes, updates and removes its run table entry" {
   needs_writes
-  export BATS_TEST_TIMEOUT=120
   capacity_room $((16 * 1073741824))
   mkdir -p "$OUT" "$STMP"
   echo keep >"$OUT/keep"
