@@ -1,7 +1,8 @@
 // A stand-in for OpenCode 2, enough of it for bin/lib/opencode-probe.mjs and the wrapper's version
 // check: `--version` prints `opencode v2.5.1`; `run --standalone --format json ... <message>` reads
 // OPENCODE_CONFIG's model and providers.<id>.settings.baseURL, asks that provider's
-// /chat/completions (no stream) offering one shell tool, and for each shell call the reply makes,
+// /chat/completions (no stream) offering the shell tool, and each tool FAKE_OPENCODE_TOOLS names
+// beside it (names apart by spaces, none by default), and for each shell call the reply makes,
 // loads each plugin directory OPENCODE_CONFIG_CONTENT's plugins name (through opencode-host.mjs,
 // as OpenCode 2 does, with the session's directory and its git worktree) and runs its
 // execute.before handlers, then runs the command with bash unless one threw, printing the call's
@@ -35,7 +36,8 @@ if (process.env.FAKE_OPENCODE_PLUGINS !== "off") {
   }
 }
 const messages = [{ role: "user", content: args[args.length - 1] }];
-const tools = [{ type: "function", function: { name: "shell", parameters: { type: "object" } } }];
+const offered = ["shell", ...(process.env.FAKE_OPENCODE_TOOLS || "").split(" ").filter(Boolean)];
+const tools = offered.map((name) => ({ type: "function", function: { name, parameters: { type: "object" } } }));
 for (;;) {
   const response = await fetch(`${baseURL}/chat/completions`, {
     method: "POST",

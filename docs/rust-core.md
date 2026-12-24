@@ -1389,7 +1389,7 @@ A row added for a path or a kind the tables lack follows the first line of this 
 | `bin/lib/nightly-suite` | `teamd` | `platform`, `clock` | 5c | The MacBook's nightly bats run and its item |
 | `bin/lib/opencode-gate` | `stays` | `none` | - | The gate's opencode wrapper |
 | `bin/lib/opencode-guard/` | `harness-opencode` | `harness` | after 5c | A first, partial adapter of the guard input contract (an OpenCode 2 shell call's `tool_name`, `tool_input` and `cwd`), today the gate's alone, and the list of the tools a gate agent may call (`tools.js`), every other name refused |
-| `bin/lib/opencode-probe.mjs` | `harness-opencode` | `harness` | after 5c | The doctor's proof, through the gate's OpenCode 2 on a fake model, that `opencode-guard/` still refuses a denied shell call |
+| `bin/lib/opencode-probe.mjs` | `harness-opencode` | `harness` | after 5c | The doctor's proof, through the gate's OpenCode 2 on a fake model, that `opencode-guard/` still refuses a denied shell call, and that its tool list has a row for each tool that OpenCode offers the model |
 | `bin/lib/outbound.py` | `retires` | `harness` | 8 | On Linux, where what a session sends out is a known gap; macOS keeps it until its confinement is decided |
 | `bin/lib/platform.sh` | `retires` | `platform` | 8 | Rust needs no GNU tools on macOS |
 | `bin/lib/post-checks` | `team-guard` | `none` | 8 | A worker's post's place and address rules, which `teamd` runs until `team-guard` takes them |

@@ -308,3 +308,29 @@ EOF2
   run -0 node "$REPO_ROOT/bin/lib/opencode-probe.mjs" "$BATS_TEST_TMPDIR/opencode-gate" "$REPO_ROOT" "$scratch/b" 90
   assert_contains "$output" 'refused the denied shell call'
 }
+
+@test "the probe fails on a tool opencode offers that the gate's tool list has no row for, naming each, and on a list it cannot read" {
+  local scratch=$BATS_TEST_TMPDIR/scratch probe=$REPO_ROOT/bin/lib/opencode-probe.mjs
+  local wrapper=$REPO_ROOT/bin/lib/opencode-gate list=bin/lib/opencode-guard/tools.js
+  # The fake OpenCode offers its model shell and each tool FAKE_OPENCODE_TOOLS names, and the probe
+  # hands its environment on to it.
+  stub_script opencode <<EOF2
+exec node '$REPO_ROOT/tests/helpers/fake-opencode.mjs' "\$@"
+EOF2
+  # Tools the list has a row for, whatever the row's verdict: the probe passes.
+  FAKE_OPENCODE_TOOLS="read execute" run -0 node "$probe" "$wrapper" "$REPO_ROOT" "$scratch/a" 90
+  assert_contains "$output" 'refused the denied shell call'
+  assert_contains "$output" 'and passed the allowed one'
+  # Two it has none for, among ones it has: one line naming both, and a status of its own, since
+  # the guard itself was proven.
+  FAKE_OPENCODE_TOOLS="read later_tool execute an_mcp_tool" run -3 node "$probe" "$wrapper" "$REPO_ROOT" "$scratch/b" 90
+  assert_equal "$output" "opencode offers its agents 2 tools the gate's tool list, $list, has no row for: an_mcp_tool, later_tool; the plugin refuses a call of each until Daniel judges it and gives it a row there"
+  FAKE_OPENCODE_TOOLS="toString" run -3 node "$probe" "$wrapper" "$REPO_ROOT" "$scratch/c" 90
+  assert_equal "$output" "opencode offers its agents 1 tool the gate's tool list, $list, has no row for: toString; the plugin refuses a call of each until Daniel judges it and gives it a row there"
+  # A code checkout with no list: the probe names the file and starts no opencode.
+  mkdir -p "$BATS_TEST_TMPDIR/code/bin/lib"
+  run -1 node "$probe" "$wrapper" "$BATS_TEST_TMPDIR/code" "$scratch/d" 90
+  assert_contains "$output" "the gate's tool list, $BATS_TEST_TMPDIR/code/$list, could not be read ("
+  assert_equal "$(grep -c . <<<"$output")" 1
+  [[ ! -e $scratch/d ]]
+}
