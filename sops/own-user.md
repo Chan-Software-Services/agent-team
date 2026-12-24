@@ -233,6 +233,7 @@ In the old account, once its trial has ended:
 11. Tell the coordinator, so the machine's row in the records' `zone.json` goes.
 
 Daniel's own `gh`, Claude Code and 1Password sign-ins in their account stay as they are.
+So does `~/conventioner-backups` there, where it exists: the dumps are Daniel's to keep or delete, and the team account starts with none.
 
 ## What it does not hold
 
