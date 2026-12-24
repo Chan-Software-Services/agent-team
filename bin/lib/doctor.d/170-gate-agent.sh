@@ -16,11 +16,12 @@
 #               is compared with both. The warning names each difference, what config.yaml has and
 #               what the file names, and is added to a warning of the checks below, never to a
 #               failure of theirs. review_agents in a form the read leaves to Daniel
-#               (bin/lib/gate-config.awk) fails as unread, its roles' agents unchecked, and
-#               agent_config in such a form warns as unread, its model unchecked, unless the file
-#               names no model or a --model flag wins over it. Not read: agent_model's routes of an
-#               opencode gate's steps, an opencode gate's own --model flag, and a repository's
-#               .no-mistakes.yaml, which may name another agent for its own runs.
+#               (bin/lib/gate-config.awk) fails, as unread, its roles' agents unchecked, unless a
+#               role read before it is on another agent, which is said instead, and agent_config
+#               in such a form warns as unread, its model unchecked, unless a check fails, the
+#               file names no model or a --model flag wins over it. Not read: agent_model's routes
+#               of an opencode gate's steps, an opencode gate's own --model flag, and a
+#               repository's .no-mistakes.yaml, which may name another agent for its own runs.
 #               agent: opencode: the wrapper ~/.no-mistakes/bin/opencode-gate, which sets
 #               opencode's environment (bin/lib/opencode-gate), installed, the code's bytes,
 #               executable; opencode itself installed (the tool opencode line);
@@ -78,7 +79,8 @@ claude_args="agent_args_override: {claude: [--setting-sources, \"project,local\"
 # What the gate runs on, as the code names it (bin/lib/gate-models.json): its agent, and the model
 # of its steps and of its reviewer and fixer where the file names them; gate_keys is those models
 # as config.yaml's keys, and gate_runs as the PASS says them. gate_read is 0, and nothing of the
-# file used, when it is not there, is not JSON or holds a value that is no string.
+# file used, when it is not there, is not JSON or gives one of those three keys a value that is
+# neither a string nor null.
 gate_file=$bin/lib/gate-models.json
 mapfile -t gate_want < <(jq -r '.agent, .steps_model, .review_model
   | if type == "string" then . elif . == null then "" else error("not a name") end' "$gate_file" 2>/dev/null) || true

@@ -3,7 +3,8 @@
 # flags for one agent, which keep a Claude gate off Daniel's user settings; one scalar by its
 # path, for the models the gate runs on (agent_config.<agent>.model, review_agents.<role>.agent
 # and .model); and a top-level key's names, for the gate's agent. None holds a credential. No
-# other line of the file is ever printed but into the edited copy, and no comment by any read.
+# other line of the file is ever printed but into the edited copy, and no comment by the read of
+# a scalar or of names.
 #
 #   awk -f gate-config.awk <config>                       prints the key's value, nothing when unset
 #   awk -v set=<path> [-v eol=0] -f gate-config.awk <config>
@@ -25,9 +26,11 @@
 #   awk -v names=<key> -f gate-config.awk <config>
 #       prints the top-level <key>'s name, or the names of its list, one per line, nothing when
 #       it is unset or empty; exit 3 and nothing printed on a form this read leaves to Daniel (a
-#       top-level line it cannot name, the key given twice, a list over several lines in brackets
-#       or of collections, a line under the key that is no "- <name>" item, a tab in the
-#       indentation, or a value that is a mapping, an anchor, an alias, a tag or a block scalar).
+#       top-level line it cannot name, the key given twice, a list in brackets over several lines
+#       or holding a bracketed collection, a value that is a mapping in braces, an anchor, an
+#       alias, a tag or a block scalar, or, when the key has no value on its line, a line under it
+#       that is no "- <name>" item indented with spaces, or an item that starts as a bracketed
+#       collection, an anchor, an alias, a tag or a block scalar).
 #
 # The key is read from the first top-level agent_path_override, in block form (indented
 # "opencode:" lines under it, the first one taken) or in a flow mapping on its own line
@@ -47,12 +50,14 @@
 # each key it follows) every line is a plain "key:" entry, a comment or a blank, and a deeper line,
 # another key's, is not looked at: any other line there exits 3, and so do a second key of the name
 # sought, in block or flow form, a line indented less than the first child, and a tab in the
-# indentation of a line under a key it follows. A plain key is letters, digits and _ . : / -, bare
-# or in quotes, its colon right after it. A flow collection that does not close on its line, the
-# value of a child before the name sought (after any anchor or tag), exits 3, since a line after
-# it may belong to it and not to the block.
+# indentation of a line under a key it follows. A plain key is letters, digits and _ . : / -, in
+# quotes, or bare and starting with a letter, a digit or _, its colon right after it. A flow
+# collection that does not close on its line, the value of a child before the name sought (after
+# any anchor or tag), exits 3, since a line after it may belong to it and not to the block.
 # The names are read from the top-level key found the same way: a name on its line, a flow sequence
-# on its line, or "- <name>" lines under it, indented, up to the next top-level line.
+# on its line, or "- <name>" lines under it, indented, up to the next top-level line. A value on
+# the key's own line is the value, for the names as for the scalar: the lines under it are not
+# looked at.
 
 # A value as written, without its comment, trailing blanks or the quotes around it.
 function unquote(v) {
@@ -262,8 +267,8 @@ function read_scalar(path,   keys, nk, k, h, own, rest, j) {
 }
 
 # The name of the plain "key:" entry the line <s> is, after its indentation: letters, digits and
-# _ . : / -, bare or in quotes, its colon right after it; "" when <s> is no such entry. What follows
-# the colon and its blanks goes into entry_rest.
+# _ . : / -, in quotes, or bare and starting with a letter, a digit or _, its colon right after
+# it; "" when <s> is no such entry. What follows the colon and its blanks goes into entry_rest.
 function entry(s,   name) {
   sub(/^[ \t]*/, "", s)
   if (!match(s, /^("[A-Za-z0-9_.:\/-]+"|\047[A-Za-z0-9_.:\/-]+\047|[A-Za-z0-9_][A-Za-z0-9_.:\/-]*):([ \t]+|$)/)) return ""
