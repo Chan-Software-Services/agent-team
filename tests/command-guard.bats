@@ -121,8 +121,7 @@ passes_topic_guards() {
   assert_equal "$(jq -r '.hooks.PreToolUse[] | select(.matcher == "Bash") | .hooks[] | [.command] + .args | join(" ")' \
     "$REPO_ROOT/settings/worker.json")" \
     "@TEAM_CODE@/bin/team guard fence
-@TEAM_CODE@/bin/hooks/command-guard
-@TEAM_CODE@/bin/team hook codegraph-reminder"
+@TEAM_CODE@/bin/hooks/command-guard"
   assert_equal "$(jq -c '[.permissions.deny[] | select(test("team-worker|team-load-check|AGENT_TEAM_|ui-capture|--steal|/bin/team-"))]' \
     "$REPO_ROOT/settings/worker.json")" '[]'
   # The bare-name prefix rules stay, a second layer on the coordinator's commands.
