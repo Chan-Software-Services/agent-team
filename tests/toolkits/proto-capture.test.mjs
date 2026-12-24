@@ -14,10 +14,13 @@
 // localhost, a load past 30 s), a redirect off localhost failing its rows, the exit status, the
 // refusals with nothing written, matrix.md, and two captures at once running one after the
 // other. One describe, "a context closed as its navigation off localhost is blocked", drives
-// launched.mjs's guardContext and closeGuarded directly, not through the CLI and the host: a
-// guarded context closed at once, in each engine, sends nothing off localhost, also when the page
-// sends a second navigation 40 ms after the first. Every engine the machine has runs; under CI=true a missing one fails, elsewhere it
-// skips with its reason.
+// launched.mjs's guardedContext, closeGuarded and shutAllGuarded directly, not through the CLI and
+// the host: a guarded context closed at once, in each engine, sends nothing off localhost, also
+// when the page sends a second navigation 40 ms after the first or one every 15 ms; nor does a
+// browser closed whole once every way out is shut; an image off localhost loads while its window
+// is open and fails once its way out is shut, which shows the request takes the way out; and a way
+// out stops listening when its context or its browser closes. Every engine the machine has runs;
+// under CI=true a missing one fails, elsewhere it skips with its reason.
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
@@ -25,9 +28,9 @@ import { createServer } from "node:http";
 import { join } from "node:path";
 import { describe, test } from "node:test";
 import { setTimeout as sleep } from "node:timers/promises";
-import { closeGuarded, guardContext, launchedDriver } from "../../toolkits/frontend/proto/launched.mjs";
+import { closeGuarded, guardedContext, launchedDriver } from "../../toolkits/frontend/proto/launched.mjs";
 import { repoRoot, tempDir } from "./helpers/mcp.mjs";
-import { browsersWithout, pngPixel, pngSize, protoSession } from "./helpers/proto.mjs";
+import { browsersWithout, pngPixel, pngSize, protoSession, tcpListeners } from "./helpers/proto.mjs";
 
 const engines = ["chromium", "firefox", "webkit"];
 const iPhone = JSON.parse(execFileSync(process.execPath, ["-e", `process.stdout.write(JSON.stringify(require(${JSON.stringify(join(repoRoot, "servers", "node_modules", "playwright-core"))}).devices["iPhone 15"]))`], { encoding: "utf8" }));
@@ -73,8 +76,9 @@ const listen = (server, port, host) => new Promise((resolve, reject) => {
 // a narrow width its script sends the page off localhost, to [::1]), `hang=narrow` (at a narrow
 // width it writes an image that never answers, so the page never loads), `slow=<ms>` (its
 // report answers that late, so the page loads that late), `again=<ms>` (its script sends the page off
-// localhost a second time that many ms after the first), and `tag`, kept in the report.
-// /login sets the login cookie; /redirect answers 302 to [::1]'s page.
+// localhost a second time that many ms after the first), `every=<ms>` (its script sends the page
+// off localhost again each time that many ms pass), and `tag`, kept in the report.
+// /login sets the login cookie; /redirect answers 302 to [::1]'s page; /dot.svg is an image.
 async function fixture(t) {
   const requests = [];
   const reports = [];
@@ -97,6 +101,7 @@ async function fixture(t) {
           document.write('<img alt="" src="/report?' + new URLSearchParams(fields) + '">');
           if (${JSON.stringify(query.away ?? "")} === cls) location.href = ${JSON.stringify(`${site?.other ?? ""}page`)};
           if (${JSON.stringify(query.again ?? "")}) setTimeout(() => (location.href = ${JSON.stringify(`${site?.other ?? ""}page`)}), ${Number(query.again ?? 0) || 1000});
+          if (${JSON.stringify(query.every ?? "")}) setInterval(() => (location.href = ${JSON.stringify(`${site?.other ?? ""}page`)}), ${Number(query.every ?? 0) || 1000});
           if (${JSON.stringify(query.hang ?? "")} === cls) document.write('<img alt="" src="/never">');`;
         return html(`<title>page</title><style>
           html, body { margin: 0 }
@@ -127,6 +132,9 @@ async function fixture(t) {
       case "/never":
         hanging.add(response);
         return undefined;
+      case "/dot.svg":
+        response.writeHead(200, { "content-type": "image/svg+xml", "cache-control": "no-store" });
+        return response.end(`<svg xmlns="http://www.w3.org/2000/svg" width="7" height="5"/>`);
       default:
         response.writeHead(404);
         return response.end("not found");
@@ -151,6 +159,21 @@ function sentOffLocalhost(site) {
     .map((each) => `${each.path} by ${each.agent} at ${new Date(each.at).toISOString()}`)
     .join(", ");
 }
+
+// launched.mjs loaded afresh: shutAllGuarded shuts its copy for good, as a process that is ending does.
+const launchedAfresh = (tag) => import(`../../toolkits/frontend/proto/launched.mjs?${tag}`);
+
+// "loaded" or "failed": the fixture's image off localhost, asked for by the page under `tag`.
+const offLocalhostImage = (page, site, tag) =>
+  page.evaluate((src) => new Promise((resolve) => {
+    const image = new Image();
+    image.onload = () => resolve("loaded");
+    image.onerror = () => resolve("failed");
+    image.src = src;
+  }), `${site.other}dot.svg?tag=${tag}`);
+
+// The tags of the image requests the second server took.
+const imagesTaken = (site) => site.requests.filter((each) => each.origin === new URL(site.other).origin && each.path === "/dot.svg").map((each) => each.query.tag);
 
 // A git checkout holding `settings` as its .proto.json, or none.
 function checkout(settings) {
@@ -422,10 +445,9 @@ describe("a context closed as its navigation off localhost is blocked", () => {
           const browser = await driver.launch();
           try {
             for (const width of [390, 1440]) {
-              const context = await browser.newContext({ viewport: { width, height: 844 } });
               let onBlocked;
               const blocked = new Promise((resolve) => (onBlocked = resolve));
-              await guardContext(context, onBlocked);
+              const context = await guardedContext(browser, { viewport: { width, height: 844 } }, onBlocked);
               const page = await context.newPage();
               page.goto(`${site.url}page?away=${width < 600 ? "narrow" : "wide"}&slow=1500${query}`).catch(() => {});
               await blocked;
@@ -442,6 +464,96 @@ describe("a context closed as its navigation off localhost is blocked", () => {
   };
   closesAtOnce("closeGuarded sends nothing off localhost in 10 rounds of two closes", "");
   closesAtOnce("closeGuarded waits for a navigation blocked while it waits, and sends nothing off localhost", "&again=40");
+  closesAtOnce("closeGuarded sends nothing off localhost with a navigation every 15 ms", "&every=15");
+
+  for (const engine of engines) {
+    // The host's stop and a signal close a browser whole, with no closeGuarded for its contexts.
+    test(`${engine}: a browser closed whole after shutAllGuarded sends nothing off localhost`, async (t) => {
+      const proto = protoSession(t);
+      const site = await fixture(t);
+      if (!(await proto.engine(t, engine))) return;
+      for (let round = 0; round < 10; round++) {
+        const launched = await launchedAfresh(`whole-${engine}-${round}`);
+        const browser = await launched.launchedDriver(engine, { headless: true }).launch();
+        try {
+          const blocked = [];
+          for (const width of [390, 1440]) {
+            let onBlocked;
+            blocked.push(new Promise((resolve) => (onBlocked = resolve)));
+            const context = await launched.guardedContext(browser, { viewport: { width, height: 844 } }, onBlocked);
+            const page = await context.newPage();
+            page.goto(`${site.url}page?away=${width < 600 ? "narrow" : "wide"}&slow=1500&every=15`).catch(() => {});
+          }
+          await Promise.all(blocked);
+          launched.shutAllGuarded();
+        } finally {
+          await browser.close();
+        }
+      }
+      await sleep(500);
+      assert.equal(sentOffLocalhost(site), "", "nothing was sent off localhost");
+    });
+
+    test(`${engine}: shutAllGuarded shuts every way out, open or opened later, and leaves localhost alone`, async (t) => {
+      const proto = protoSession(t);
+      const site = await fixture(t);
+      if (!(await proto.engine(t, engine))) return;
+      const launched = await launchedAfresh(`shut-${engine}`);
+      const browser = await launched.launchedDriver(engine, { headless: true }).launch();
+      try {
+        const blocked = [];
+        const open = async () => {
+          const context = await launched.guardedContext(browser, { viewport: { width: 1440, height: 844 } }, (address) => blocked.push(address));
+          const page = await context.newPage();
+          await page.goto(`${site.url}page`);
+          return page;
+        };
+        const local = (page) => page.evaluate(async () => (await fetch("/report?tag=local")).status);
+        const first = await open();
+        // While its window is open, a page's image from off localhost loads, by its way out.
+        assert.equal(await offLocalhostImage(first, site, "open"), "loaded");
+        assert.deepEqual(imagesTaken(site), ["open"]);
+        launched.shutAllGuarded();
+        assert.equal(await offLocalhostImage(first, site, "shut"), "failed", "the open window's way out is shut");
+        assert.equal(await local(first), 204, "localhost still answers the open window");
+        const later = await open();
+        assert.equal(await offLocalhostImage(later, site, "later"), "failed", "a window opened later has no way out");
+        assert.equal(await local(later), 204, "localhost still answers the later window");
+        assert.deepEqual(imagesTaken(site), ["open"]);
+        assert.deepEqual(blocked, []);
+      } finally {
+        await browser.close();
+      }
+    });
+
+    test(`${engine}: a guarded context's way out stops listening when the context or its browser closes`, async (t) => {
+      const proto = protoSession(t);
+      if (!(await proto.engine(t, engine))) return;
+      const browser = await launchedDriver(engine, { headless: true }).launch();
+      let count;
+      const holds = async (wanted, why) => {
+        // The listener closes after the close it follows has ended.
+        for (const started = Date.now(); (count = await tcpListeners()) !== wanted && Date.now() - started < 20_000; ) await sleep(50);
+        assert.equal(count, wanted, why);
+      };
+      try {
+        const before = await tcpListeners();
+        const contexts = [];
+        for (let each = 0; each < 3; each++) contexts.push(await guardedContext(browser, {}, () => {}));
+        assert.equal(await tcpListeners(), before + 3, "one listener a guarded context");
+        await closeGuarded(contexts[0]);
+        await holds(before + 2, "closeGuarded ends its context's listener");
+        await contexts[1].close();
+        await holds(before + 1, "a plain close ends its context's listener");
+        await browser.close();
+        await holds(before, "the browser's close ends the listeners left");
+        await assert.rejects(guardedContext(browser, {}, () => {}), "a closed browser opens no context");
+        await holds(before, "a context that did not open leaves no listener");
+      } finally {
+        await browser.close();
+      }
+    });
+  }
 });
 
 describe("the refusals", () => {

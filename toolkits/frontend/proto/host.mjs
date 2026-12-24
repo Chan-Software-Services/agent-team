@@ -125,9 +125,9 @@
 // WAYLAND_DISPLAY in the host's environment, unless PROTO_HEADLESS is 1, both are refused before
 // any browser is launched, while every other route works. Window operations run one at a time, in
 // the order they came.
-// The host's stop closes the browser of a capture under way whole, with no wait for the guard's
-// answers (launched.mjs's closeGuarded), so a row whose navigation off localhost was blocked a
-// moment before is not covered by that wait.
+// The host's stop closes the browser of a capture under way whole. It first shuts the way out of
+// every guarded context (launched.mjs's shutAllGuarded), so a navigation off localhost that an
+// engine sends on or starts as its browser closes reaches no server.
 // `protocol` is 2; a client refuses a host that answers another.
 // The selections are stored in the runtime directory (payload.mjs), where a stop leaves them; a
 // host removes what an earlier one left half collected once it holds the socket.
@@ -155,7 +155,7 @@ import { planCapture, prepareOutDir, runCapture } from "./capture.mjs";
 import { collect } from "./collector.mjs";
 import { firstLine } from "./first-line.mjs";
 import { takeInspected } from "./inspect.mjs";
-import { launchedDriver } from "./launched.mjs";
+import { launchedDriver, shutAllGuarded } from "./launched.mjs";
 import { checkMac, mintNonce } from "./mac.mjs";
 import { selectionStore } from "./payload.mjs";
 import { checkAbsoluteOutDir, counted, exportSelection } from "./summary.mjs";
@@ -717,6 +717,9 @@ async function testToolbar(body) {
 async function stop() {
   if (stopping) return;
   stopping = true;
+  // Before anything is awaited: the browsers are closed whole from here on, by this stop, and on
+  // a signal by Playwright's own handlers at the same moment.
+  shutAllGuarded();
   for (const hold of holds.values()) hold.release();
   holds.clear();
   // The queue first, so an open under way ends before its window is closed; a capture's browser

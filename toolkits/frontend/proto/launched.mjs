@@ -66,12 +66,15 @@
 //   contextOptions(target, storageState)   the options of a context at the target: its
 //                              viewport, scale, mobile and touch flags, a device's user agent, and
 //                              the storage state when one is given
-//   await guardContext(context, onBlocked)  the localhost guard below on the context, calling
-//                              onBlocked(url) for each main-frame navigation it blocks
-//   await closeGuarded(context)  closes a guarded context once the browser has taken the guard's
-//                              204 to each navigation it blocked (each waited for 5 s at most), and,
-//                              when it blocked one, its pages have been left for about:blank, or
-//                              after 5 s of waiting in all
+//   await guardedContext(browser, options, onBlocked)  a new context of the browser with those
+//                              options, the localhost guard below on it and a way out of its own,
+//                              calling onBlocked(url) for each main-frame navigation it blocks
+//   await closeGuarded(context)  shuts a guarded context's way out, then closes it once the browser
+//                              has taken the guard's 204 to each navigation it blocked (each waited
+//                              for 5 s at most), and, when it blocked one, its pages have been left
+//                              for about:blank, or after 5 s of waiting in all
+//   shutAllGuarded()           shuts the way out of every guarded context, open or opened later,
+//                              for good: for a process about to close its browsers whole
 //
 // The localhost guard: a route on each context takes every request off localhost (guards.mjs's
 // isLocalUrl) and answers a main-frame navigation 204, which leaves the page where it was in
@@ -79,23 +82,25 @@
 // a frame's, a font's or a script's, go on unrouted. A redirect is never routed (Playwright
 // routes only a navigation's first request), so a localhost page redirecting off localhost is
 // not caught.
-// A context closed while WebKit has not yet applied the 204 lets the request go: WebKit sends it on
-// as the page is torn down, seen in about one capture in ten to twenty on a heavily loaded machine.
-// So a guarded context is closed by closeGuarded, which first waits for each 204 to be fulfilled and
-// for the response it makes in the page, a navigation blocked meanwhile included, 5 s in all at most.
-// Of a context that blocked one, closeGuarded then leaves its pages for about:blank and waits again:
-// a page that sends itself off localhost a second time from a timer would otherwise have that
-// navigation begin as the page is torn down, unrouted, and reach the server (Chromium, one time in
-// two to three when the second came 40 ms after the first).
-// What the guard does not hold, in any engine, since a route is the guard's only hook: a browser
-// closed whole (its user quitting it, or the host's stop closing a capture's browser mid-row), and a
-// page that sends itself off localhost every few ms while its context closes, whose navigation in
-// flight as it closes can reach the server (Chromium did, with one every 15 ms).
+// The route does not hold while a page is torn down: WebKit sends on a navigation whose 204 it has
+// not yet applied, and Chromium starts one unrouted when a page's timer sends it off localhost at
+// that moment, and either reached the server. So each guarded context has a way out of its own
+// (way-out.mjs), a proxy on 127.0.0.1 that its requests to every host but localhost and 127.0.0.1
+// go through, and closeGuarded shuts it before it closes the context, so what the engine sends
+// from then on is refused. The way out stops listening once its context has closed, by anyone.
+// A browser closed whole closes its contexts with no closeGuarded, so a process that does that,
+// as the host's stop does, calls shutAllGuarded first.
+// closeGuarded still waits as it did before there was a way out: for each 204 to be fulfilled and
+// for the response it makes in the page, a navigation blocked meanwhile included, 5 s in all at
+// most, and of a context that blocked one it then leaves the pages for about:blank and waits again.
+// What the guard does not hold: a browser its user quits (closeBrowser), whose contexts close with
+// their ways out open.
 // Chromium runs Playwright's "chromium" channel, the full browser headed or headless, so one
 // executable serves both and its availability is that file's.
 import { existsSync } from "node:fs";
 import { dirname } from "node:path";
 import { isLocalUrl, localStorageState } from "./guards.mjs";
+import { openWayOut } from "./way-out.mjs";
 import { watchHistory } from "./history.mjs";
 import { installOverlay, pageMetrics, pointerAction, popupReport, pressTestLink, pushState, removeTestLink, testLink, toolbarAction } from "./overlay-page.mjs";
 import { pinnedBrowsers, playwright } from "./playwright.mjs";
@@ -165,26 +170,59 @@ export const contextOptions = (target, storageState) => ({
 const unanswered = new WeakMap();
 const blockedOnce = new WeakSet();
 
-export const guardContext = (context, onBlocked) => {
-  const answers = new Set();
-  unanswered.set(context, answers);
-  return context.route((address) => !isLocalUrl(address.href), async (route) => {
-    const request = route.request();
-    let mainFrame = false;
-    try {
-      mainFrame = request.isNavigationRequest() && request.frame().parentFrame() === null;
-    } catch {
-      // A service worker's request has no frame.
-    }
-    if (!mainFrame) return route.continue();
-    blockedOnce.add(context);
-    onBlocked(request.url());
-    const answered = answer(route, request);
-    const settled = withinAnswerTimeout(answered).then(() => answers.delete(settled));
-    answers.add(settled);
-    return answered;
-  });
-};
+// Each guarded context's way out, the ways out of the contexts not yet closed, and whether
+// shutAllGuarded has shut them all for good.
+const waysOut = new WeakMap();
+const openWays = new Set();
+let allShut = false;
+
+// What goes around the way out. Naming a loopback host here stops Playwright adding Chromium's
+// <-loopback>, without which Chromium sends every loopback address, [::1] too, around a proxy.
+const bypassFor = (browser) => `${browser.browserType().name() === "chromium" ? "<-loopback>," : ""}localhost,127.0.0.1`;
+
+export async function guardedContext(browser, options, onBlocked) {
+  const way = await openWayOut();
+  openWays.add(way);
+  if (allShut) way.shut();
+  let context;
+  try {
+    context = await browser.newContext({ ...options, proxy: { server: way.proxy, bypass: bypassFor(browser) } });
+    waysOut.set(context, way);
+    context.once("close", () => {
+      openWays.delete(way);
+      way.end();
+    });
+    const answers = new Set();
+    unanswered.set(context, answers);
+    await context.route((address) => !isLocalUrl(address.href), async (route) => {
+      const request = route.request();
+      let mainFrame = false;
+      try {
+        mainFrame = request.isNavigationRequest() && request.frame().parentFrame() === null;
+      } catch {
+        // A service worker's request has no frame.
+      }
+      if (!mainFrame) return route.continue();
+      blockedOnce.add(context);
+      onBlocked(request.url());
+      const answered = answer(route, request);
+      const settled = withinAnswerTimeout(answered).then(() => answers.delete(settled));
+      answers.add(settled);
+      return answered;
+    });
+    return context;
+  } catch (error) {
+    await context?.close().catch(() => {});
+    openWays.delete(way);
+    await way.end();
+    throw error;
+  }
+}
+
+export function shutAllGuarded() {
+  allShut = true;
+  for (const way of openWays) way.shut();
+}
 
 // The 204 and then the response it makes in the page: that one only comes once the browser has
 // applied the 204, which route.fulfill's own end does not say.
@@ -205,6 +243,7 @@ async function withinAnswerTimeout(answered) {
 }
 
 export async function closeGuarded(context) {
+  waysOut.get(context)?.shut();
   const answers = unanswered.get(context) ?? new Set();
   let expired = false;
   let timer;
@@ -230,13 +269,12 @@ export async function closeGuarded(context) {
 }
 
 async function openWindow(browser, url, target, storageState, hooks = {}) {
-  const context = await browser.newContext(contextOptions(target, storageState));
   const blockedWaiters = new Set();
+  const context = await guardedContext(browser, contextOptions(target, storageState), (address) => {
+    hooks.onBlocked?.(address);
+    for (const resolve of blockedWaiters) resolve(address);
+  });
   try {
-    await guardContext(context, (address) => {
-      hooks.onBlocked?.(address);
-      for (const resolve of blockedWaiters) resolve(address);
-    });
     const page = await context.newPage();
     const key = await installOverlay(page, hooks.onMessage);
     const history = watchHistory(page);
