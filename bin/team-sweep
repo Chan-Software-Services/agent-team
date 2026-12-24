@@ -340,22 +340,22 @@
 # reason on stderr and nothing on stdout when the session list cannot be read.
 #
 # --wait is the coordinator's sweep watch, run with Bash run_in_background, which has no expiry and
-# wakes it once, when the command ends: it looks every 30 s and ends once a finding that was not
-# there at its first look has stood for three minutes, printing every finding in the text form and
-# exiting 0. A finding is its task, kind and session. One there at the first look (most often the
-# one just acted on) ends it only once it has stood for 30 minutes, at every readable look since, so
-# a worker that stays stuck is never left unwatched for long; one that clears within three minutes
-# (a no-worker between a DONE and the next launch) never ends it; either one, once cleared, counts
-# as new when it comes back. It exits 1 with the reason on stderr when its looks fail for five
-# minutes running (the session list unreadable, say): the failing look's last "team-sweep: " line,
-# else its last line on stderr, else "a look failed with exit <n> and nothing on stderr". It exits 1
-# at the first failing look once its own code (this script and the files of bin/lib, by their sums
-# when it started) changed under it, since a merge leaves the running watch's old code reading the
-# new library: "<that reason>, after its code changed under this watch (<the paths changed>): re-arm
-# it to run the new code"; a change while its looks still pass leaves it looking. Time is counted in
-# looks, WAIT_SECONDS apart (a test steps it with a stub sleep), and TEAM_SWEEP_BASELINE_SECONDS
-# replaces the 30 minutes' seconds (BASELINE_SECONDS, the tests' seam). Re-arm it after acting on
-# what it printed.
+# wakes it once, when the command ends: it looks every 60 s and ends once a finding that was not
+# there at its first look has stood for three minutes (three sleeps), printing every finding in the
+# text form and exiting 0. A finding is its task, kind and session. One there at the first look
+# (most often the one just acted on) ends it only once it has stood for 30 minutes, at every
+# readable look since, so a worker that stays stuck is never left unwatched for long; one that
+# clears within three minutes (a no-worker between a DONE and the next launch) never ends it; either
+# one, once cleared, counts as new when it comes back. It exits 1 with the reason on stderr when its
+# looks fail for five minutes running (the session list unreadable, say): the failing look's last
+# "team-sweep: " line, else its last line on stderr, else "a look failed with exit <n> and nothing
+# on stderr". It exits 1 at the first failing look once its own code (this script and the files of
+# bin/lib, by their sums when it started) changed under it, since a merge leaves the running watch's
+# old code reading the new library: "<that reason>, after its code changed under this watch (<the
+# paths changed>): re-arm it to run the new code"; a change while its looks still pass leaves it
+# looking. Time is counted in looks, WAIT_SECONDS apart (a test steps it with a stub sleep), and
+# TEAM_SWEEP_BASELINE_SECONDS replaces the 30 minutes' seconds (BASELINE_SECONDS, the tests' seam).
+# Re-arm it after acting on what it printed.
 # TEAM_SWEEP_NOW (a UTC time, as 2026-11-15T10:00:00Z) stands for now where an assistant-handoff's
 # wait is counted, and nowhere else, the tests' seam; a due item's day is team-current's own
 # (TEAM_CURRENT_NOW).
@@ -370,7 +370,7 @@ source "$TEAM_LIB/error-view.sh"
 
 # --wait: seconds between looks, how long a new finding must stand, how long one there at the
 # first look must, and how long the session list may stay unreadable.
-WAIT_SECONDS=30
+WAIT_SECONDS=60
 STAND_SECONDS=180
 BASELINE_SECONDS=${TEAM_SWEEP_BASELINE_SECONDS:-1800}
 UNREADABLE_SECONDS=300
