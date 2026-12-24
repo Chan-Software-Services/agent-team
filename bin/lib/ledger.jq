@@ -350,10 +350,17 @@ def snowflake_ms: (tonumber / 4194304 | floor) + 1420070400000;
 # time order, the id and time those of the list's first message (a snowflake's time, so no clock of
 # the team's enters).
 # numbered: the list numbers an item $number (true of every list for a word with no item); shows:
-# the list has the PR's merge item (request/pr/<url>) with a line naming the head, "at <head7>",
-# under $number, or at any number for a word with no item. A list whose numbered is false is not one
-# the number could have meant.
+# the list has the PR's merge item (request/pr/<url>, and /<UTC second> after it once the item was
+# opened again) with a line naming the head, "at <head7>", under $number, or at any number for a
+# word with no item. A list whose numbered is false is not one the number could have meant.
 def list_shown($url; $head; $number; $at_ms):
+  # An item's id without the one time it was opened again, in the form team-model's opened_again
+  # takes: a real second, written as YYYY-MM-DDTHH:MM:SSZ.
+  def first_id:
+    (split("/") | last // "") as $end
+    | if ($end | test("\\A[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z\\z"))
+        and (try ($end | fromdateiso8601 | todate) catch null) == $end
+      then rtrimstr("/\($end)") else . end;
   ($url | canonical_url | rtrimstr("/")) as $url
   | ($head | ascii_downcase | .[0:7]) as $head7
   | ([.[] | select(.event == "inbox-posted")
@@ -367,7 +374,8 @@ def list_shown($url; $head; $number; $at_ms):
       | {id, ms, ts: (.ms / 1000 | floor | todate),
          numbered: ($number == null or any($items[]; .number == $number)),
          shows: any($items[]; ($number == null or .number == $number)
-           and ((.item // "") | ltrimstr("request/pr/") | canonical_url | rtrimstr("/")) == $url
+           and ((.item // "") | first_id | ltrimstr("request/pr/") | canonical_url
+             | rtrimstr("/")) == $url
            and ((.item // "") | startswith("request/pr/"))
            and ((.line // "") | contains("at \($head7) ")))}];
 
@@ -1103,6 +1111,14 @@ def lifecycle_refused_launches:
       end
   end;
 def refused_launches: lifecycle | lifecycle_refused_launches;
+
+# Whether a launch of $role in the task whose events are the input is new work, which waits while
+# the machine's cores are full (capacity.jq's capacity_admit and capacity_plan); any other carries
+# on work in flight. New: any role of a task with no event, or stowed, waiting to resume; else a
+# role but the reviewer that the task has never launched, its first planner, topic or builder.
+def launch_is_new($role):
+  . == [] or stowed_awaiting_resume
+  or ($role != "reviewer" and all(.[]; .event != "launch" or .role != $role));
 
 # Whether the task's worktree in <project> of <ticket> (null for the task's own worktree there)
 # resumes on <machine> from the last checkpoint's snapshot: the task crashed, read on <machine>,
@@ -3083,8 +3099,9 @@ def sweep_views($queue; $current; $due; $handoffs; $now):
 # stowing ({since, cause} of its stowing while that stands, a stow under way, else null), stowed
 # (while it is stowed_awaiting_resume, {at, roles} of its latest stowed or stow-failed and hold,
 # stow_hold's, else null), stowed_since (that stowed's or stow-failed's time when no launch follows
-# it, else null), refused (refused_launches'), walk (whether its walk counts now, walk_holds)} per
-# open task, in task number order.
+# it, else null), refused (refused_launches', with new, whether the first of its roles is new work,
+# launch_is_new), walk (whether its walk counts now, walk_holds)} per open task, in task number
+# order.
 def plan_tasks($sessions):
   [by_task | to_entries[] | select(.value | is_open) | .key as $task | .value as $events
    | ($events | lifecycle) as $state
@@ -3097,7 +3114,8 @@ def plan_tasks($sessions):
                else null end),
       stowing: ($state | lifecycle_stowing),
       stowed_since: ($state.stow | if . != null and IN(.state; "stowed", "failed") then .since else null end),
-      refused: ($state | lifecycle_refused_launches),
+      refused: ($state | lifecycle_refused_launches
+                | if . == null then . else .roles[0] as $first | . + {new: ($events | launch_is_new($first))} end),
       walk: ($events | walk_holds(now))}]
   | by_task_number;
 
@@ -3108,7 +3126,8 @@ def awaiting_resume: [to_entries[] | select((.value | is_open) and (.value | sto
 # The resources line the snapshot ends its items with, as team inbox --post does, from
 # team-level status --json's object $level (its says) and the tasks stowed, waiting to resume
 # ($stowed, awaiting_resume's): "Resources: manual, minor (30%): 9.2 GiB and 3.6 cores for the
-# team; 6.1 GiB reserved; T171 and T174 stowed, waiting to resume"; null when $level is {error}.
+# team; 6.1 GiB reserved; load 0.4 per core; T171 and T174 stowed, waiting to resume"; null when
+# $level is {error}.
 def resources_line($level; $stowed):
   if $level.error != null or $level.says == null then null
   else "Resources: \($level.says)"

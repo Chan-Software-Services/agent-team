@@ -3,7 +3,7 @@
 # heartbeat (team-timers run, every 5 minutes), or at once with --force (a handoff, or a record
 # that must be durable now).
 #
-# Usage: team-checkpoint [--force] [--deadline <seconds>]
+# Usage: team-checkpoint [--force] [--deadline <seconds>] [--cpu]
 # Refuses unless team lease check says this machine holds the lease (exit 1), and exits 75, in
 # the check's own words, when the lease is unconfirmed; either way nothing changes. Without
 # --force, a checkpoint less than 5 minutes (less a minute for the timer's slack) after the last
@@ -34,6 +34,10 @@
 # by then makes at most two origin calls of 60 s each, so the records commit below begins inside
 # that limit, and a slow GitHub costs the worktrees left, never the records. Without it (team-stow,
 # team-handoff, by hand), every worktree is taken, however long they take.
+# Before the first worktree taken, one read of the team home's origin gives the tip of each
+# refs/heads/wip/* branch, which every worktree's step 3 finds its own in; when that read fails
+# nothing is said and each worktree reads its own. With every worktree skipped before it, none is
+# made.
 #   1. A worktree that is missing, on another branch than its recorded one (a ticket worktree's
 #      ticket branch), or locked by a running git command (index.lock) is skipped with a line
 #      saying why, and the checkpoint still exits 0; one on disk that no registered project's
@@ -65,8 +69,8 @@
 #      filter driver's clean or process command, so a file a filter such as Git LFS's would
 #      clean is kept as it is on disk), since a worker may write that config. The push runs
 #      none of the project's hooks (hooks off for that one command, its output kept out of the
-#      checkpoint's), since it is the team's own plumbing to a private repository. It and the read
-#      of the wip ref before it run in a temporary bare repository that borrows the worktree's
+#      checkpoint's), since it is the team's own plumbing to a private repository. It and the reads
+#      of the wip refs before it run in a temporary bare repository that borrows the worktree's
 #      objects (objects/info/alternates), never in the worktree's repository, so none of that
 #      repository's config is read (a url.<x>.insteadOf or pushInsteadOf that would send the
 #      task's work elsewhere, a credential helper or core.sshCommand that would run a command):
@@ -104,6 +108,15 @@
 # <label>: <what failed>: <reason>" (a worktree's label above, or "team home"), after which the
 # rest still runs and the exit is 1, and a warning, "team-checkpoint: warning: <part>: <reason>"
 # (the usage export's, part usage, and the anchor's, part anchor), which changes no exit code.
+# With --cpu, its last line on stdout says where a run's CPU time went, "cpu: ledger <s>, archives
+# <s> (T<n> <s>), mirrors <s> (T<n> <s>), snapshots <s> (T<n> <s>), pushes <s> (T<n> <s>), usage
+# <s>, records <s>, rest <s>", each <s> as 1.234 s, in brackets the task of the one worktree that
+# took the most of that group (none when it did nothing for one): ledger and records are the two
+# commits with their pushes and hooks, archives the lists of what an archive leaves out, mirrors
+# the copies and the registry's lookups, snapshots the looks at each worktree and its tree, and
+# pushes the reads of the wip refs and the pushes to them. It is Bash's own count, of the processes
+# it has waited for, and starts none. A run that takes no checkpoint prints none, and the heartbeat
+# does not pass it.
 # Exit 0 done, 1 refused or a step failed, 2 usage error, 75 the lease is unconfirmed (GitHub
 # unreachable, no teamd serving) or another team-checkpoint running.
 # An assistant session is refused it, one of the coordinator's acts (assistant_refusal in
@@ -118,13 +131,14 @@ SLACK_SECONDS=60
 # Seconds: the most one call to an origin may take, and the longest wait for another checkpoint.
 NET_TIMEOUT=60
 LOCK_WAIT=120
-usage="usage: team-checkpoint [--force] [--deadline <seconds>]"
+usage="usage: team-checkpoint [--force] [--deadline <seconds>] [--cpu]"
 # --deadline's seconds since the checkpoint started, past which no worktree is begun; none
 # without it.
-force='' deadline=''
+force='' deadline='' cpu=''
 while (($#)); do
   case $1 in
     --force) [[ -z $force ]] || usage_error "$usage"; force=1 ;;
+    --cpu) [[ -z $cpu ]] || usage_error "$usage"; cpu=1 ;;
     --deadline)
       [[ -z $deadline && ${2:-} =~ ^[0-9]+$ ]] || usage_error "$usage"
       deadline=$2
@@ -196,6 +210,47 @@ warn() {
   echo "team-checkpoint: warning: $1: $2" >&2
 }
 
+# With --cpu, the CPU time in milliseconds of each group, and of each worktree's part of it as
+# "<group> <label>", and the whole run's at the last cpu_to.
+declare -A cpu_ms=()
+cpu_at=0
+
+# With --cpu, give <group>, for the worktree <label> when one is named, <ms> of the CPU time spent
+# since the last call, all of it without <ms>: cpu_to <group> [<label> [<ms>]]
+cpu_to() {
+  local cpu_spent=${3:-}
+  [[ -n $cpu ]] || return 0
+  if [[ -z $cpu_spent ]]; then
+    times >"$scratch/times"
+    times_ms "$scratch/times"
+    cpu_spent=$((TIMES_MS > cpu_at ? TIMES_MS - cpu_at : 0))
+  fi
+  cpu_at=$((cpu_at + cpu_spent))
+  cpu_ms[$1]=$((${cpu_ms[$1]:-0} + cpu_spent))
+  [[ -z ${2:-} ]] || cpu_ms["$1 $2"]=$((${cpu_ms["$1 $2"]:-0} + cpu_spent))
+}
+
+# With --cpu, the last line, each group's CPU time and its costliest worktree's: cpu_say
+cpu_say() {
+  local cpu_group cpu_key cpu_most cpu_task cpu_figure cpu_line=''
+  [[ -n $cpu ]] || return 0
+  cpu_to rest
+  for cpu_group in ledger archives mirrors snapshots pushes usage records rest; do
+    cpu_most=-1 cpu_task=''
+    for cpu_key in "${!cpu_ms[@]}"; do
+      if [[ $cpu_key == "$cpu_group "* ]] && ((${cpu_ms[$cpu_key]} > cpu_most)); then
+        cpu_most=${cpu_ms[$cpu_key]} cpu_task=${cpu_key#"$cpu_group "}
+      fi
+    done
+    printf -v cpu_figure '%d.%03d s' $((${cpu_ms[$cpu_group]:-0} / 1000)) $((${cpu_ms[$cpu_group]:-0} % 1000))
+    cpu_line+=", $cpu_group $cpu_figure"
+    [[ -n $cpu_task ]] || continue
+    printf -v cpu_figure '%d.%03d s' $((cpu_most / 1000)) $((cpu_most % 1000))
+    cpu_line+=" (${cpu_task%% *} $cpu_figure)"
+  done
+  echo "cpu: ${cpu_line#, }"
+}
+
 # Why the worktree <wt> of <branch> is skipped into why, empty when it is checkpointed. Run in the
 # top-level shell, so the worktree's git directory found here (worktree_git_dir) is kept for the
 # snapshot's git: skip_reason <wt> <branch>
@@ -231,6 +286,28 @@ reason_in() {
   printf '%s\n' "${why:-exit $2}"
 }
 
+# The commit of each wip branch on the team home's origin, by its full ref, once read_wips read
+# them all, which wips_read then says.
+declare -A wip_tips=()
+wips_asked='' wips_read=''
+
+# Read them, on the first call alone, through a repository that borrows the worktree <wt>'s; a read
+# that fails says nothing, and each worktree then reads its own: read_wips <wt>
+read_wips() {
+  local tips tip ref
+  [[ -z $wips_asked ]] || return 0
+  wips_asked=1
+  borrow_objects "$scratch/borrow.git" "$1" 2>/dev/null || return 0
+  tips=$(origin_git --git-dir="$scratch/borrow.git" ls-remote "$wip_url" 'refs/heads/wip/*') || return 0
+  while IFS=$'\t' read -r tip ref; do [[ -z $ref ]] || wip_tips[$ref]=$tip; done <<<"$tips"
+  wips_read=1
+}
+
+# Whether the checkpoint has run past its deadline for worktrees: past_deadline
+past_deadline() {
+  [[ -n $deadline ]] && ((SECONDS >= deadline))
+}
+
 # Keep the work of the worktree <wt> of <task> on the team home's origin as the branch <wip>
 # (wip/<project>/<task>, a ticket worktree's wip/<project>/<task>--NN): its branch head, or a
 # snapshot of its uncommitted changes on that head. Every command's status is checked, so a
@@ -238,18 +315,15 @@ reason_in() {
 # snapshot <task> <wip> <wt> <label>
 snapshot() {
   local task=$1 wip=$2 wt=$3 label=$4 err=$scratch/snapshot-err tree head head_tree remote old \
-    commit what left out borrow=$scratch/borrow.git rc=0
-  tree=$(worktree_tree "$wt" 2>"$err") || rc=$?
+    commit what out borrow=$scratch/borrow.git rc=0
+  local -a left
+  tree=$(worktree_tree "$wt" "$scratch/left" 2>"$err") || rc=$?
   if ((rc)); then
     fail "$label: cannot snapshot $wip: $(reason_in "$err" "$rc")"
     return
   fi
-  left=$(snapshot_left_out "$wt" 2>"$err" | paste -sd ' ') || rc=$?
-  if ((rc)); then
-    fail "$label: cannot snapshot $wip: $(reason_in "$err" "$rc")"
-    return
-  fi
-  [[ -z $left ]] || say "$label: left out of $wip, as files that may hold a secret: $left"
+  mapfile -t left <"$scratch/left"
+  ((${#left[@]} == 0)) || say "$label: left out of $wip, as files that may hold a secret: ${left[*]}"
   { head=$(wt_git "$wt" rev-parse HEAD) && head_tree=$(wt_git "$wt" rev-parse "$head^{tree}"); } 2>"$err" || rc=$?
   if ((rc)); then
     fail "$label: cannot read the head of $wt: $(reason_in "$err" "$rc")"
@@ -260,12 +334,18 @@ snapshot() {
     fail "$label: cannot snapshot $wip: $(reason_in "$err" "$rc")"
     return
   fi
-  remote=$(origin_git --git-dir="$borrow" ls-remote "$wip_url" "refs/heads/$wip") || rc=$?
-  if ((rc)); then
-    fail "$label: cannot read $wip on the team home's origin: $(origin_reason "$rc")"
-    return
+  if [[ -n $wips_read ]]; then
+    old=${wip_tips[refs/heads/$wip]:-}
+  else
+    cpu_to snapshots "$label"
+    remote=$(origin_git --git-dir="$borrow" ls-remote "$wip_url" "refs/heads/$wip") || rc=$?
+    cpu_to pushes "$label"
+    if ((rc)); then
+      fail "$label: cannot read $wip on the team home's origin: $(origin_reason "$rc")"
+      return
+    fi
+    old=${remote%%[[:space:]]*}
   fi
-  old=${remote%%[[:space:]]*}
   if [[ $tree == "$head_tree" ]]; then
     commit=$head what="the branch head, no uncommitted changes"
     if [[ $old == "$head" ]]; then
@@ -290,8 +370,10 @@ snapshot() {
   # project's hooks or config is read (its pre-push still guards each push to the project's own
   # origin), and the push's stdout goes with its stderr, so no hook's text is ever a line of the
   # checkpoint's.
+  cpu_to snapshots "$label"
   out=$(origin_git --git-dir="$borrow" -c core.hooksPath=/dev/null push --no-verify -q "$wip_url" "+$commit:refs/heads/$wip") ||
     rc=$?
+  cpu_to pushes "$label"
   [[ -z $out ]] || printf '%s\n' "$out" >>"$NET_ERR"
   if ((rc)); then
     fail "$label: cannot push $wip to the team home's origin: $(origin_reason "$rc")"
@@ -300,6 +382,7 @@ snapshot() {
   say "$label: pushed $wip ${commit:0:7} ($what)"
 }
 
+cpu_to rest
 # The ledger first, alone, so no worktree, however slow or broken, keeps it from origin.
 rc=0
 { commit_records "chore: checkpoint ledger" ledger.jsonl level.jsonl sessions.jsonl || rc=$?; } >"$scratch/ledger-out"
@@ -309,6 +392,7 @@ while IFS= read -r line; do
   say "$line"
 done < <(grep . "$scratch/ledger-out")
 ((rc == 0)) || failed=1
+cpu_to ledger
 
 # Each open worktree of each open task, as {task, project, branch, worktree, archive, ticket}, with
 # its label, "T<n> <project>", a ticket worktree's "T<n> <project>--NN", and its wip branch.
@@ -336,7 +420,20 @@ fi
 skipped=()
 for wt_json in "${worktrees[@]}"; do
   IFS=$'\t' read -r task project branch wt archive label wip < <(jq -r '[.task, .project, .branch, .worktree, .archive, .label, .wip] | @tsv' <<<"$wt_json")
-  if [[ -n $deadline ]] && ((SECONDS >= deadline)); then
+  cpu_to rest
+  # The one read of the wip refs may itself pass the deadline, so it is looked at after it too, and
+  # a worktree begun by it still makes two origin calls at most.
+  if ! past_deadline; then
+    skip_reason "$wt" "$branch"
+    cpu_to snapshots "$label"
+    if [[ -n $why ]]; then
+      say "$label: skipped: $why"
+      continue
+    fi
+    read_wips "$wt"
+    cpu_to pushes
+  fi
+  if past_deadline; then
     since=${skipped_since[$label]:-$start}
     skipped+=("$label"$'\t'"$since")
     late=$(($(date +%s) - since))
@@ -347,35 +444,39 @@ for wt_json in "${worktrees[@]}"; do
     fi
     continue
   fi
-  skip_reason "$wt" "$branch"
-  if [[ -n $why ]]; then
-    say "$label: skipped: $why"
-    continue
-  fi
   # The archive and the snapshot are kept apart: either may fail, and the other is still made.
   rc=0
   task_dir=$(team_project "$project" task_dir 2>"$scratch/registry-err") || rc=$?
   if ((rc)); then
     fail "$label: cannot read $project from the registry: $(reason_in "$scratch/registry-err" "$rc")"
+    cpu_to mirrors "$label"
     snapshot "$task" "$wip" "$wt" "$label"
+    cpu_to snapshots "$label"
     continue
   fi
-  notes=$(archive_task_dir "$wt/$task_dir" "$project" "tasks/$task/$archive" 2>"$scratch/archive-err") || rc=$?
+  : >"$scratch/list-times"
+  notes=$(archive_task_dir "$wt/$task_dir" "$project" "tasks/$task/$archive" ${cpu:+"$scratch/list-times"} 2>"$scratch/archive-err") || rc=$?
+  times_ms "$scratch/list-times"
+  cpu_to archives "$label" "$TIMES_MS"
   while IFS= read -r line; do say "$label: $line"; done < <(grep . <<<"$notes")
   case $rc in
     0) say "$label: archived $task_dir to tasks/$task/$archive" ;;
     1) ;;
     *) fail "$label: $(grep -m1 . "$scratch/archive-err" || echo "cannot archive $task_dir (exit $rc)")" ;;
   esac
+  cpu_to mirrors "$label"
   snapshot "$task" "$wip" "$wt" "$label"
+  cpu_to snapshots "$label"
 done
 if ((${#skipped[@]})); then printf '%s\n' "${skipped[@]}" >"$first"; else rm -f "$first"; fi
 
 # This machine's usage, each complete day of it, for the commit.
+cpu_to rest
 rc=0
 out=$(TEAM_HOME=$TEAM_HOME "$bin/team-tokens" export 2>"$scratch/tokens-err" {lock_fd}>&-) || rc=$?
 while IFS= read -r line; do say "usage: $line"; done < <(grep . <<<"$out")
 ((rc == 0)) || warn usage "$(sed -n '1s/^team-tokens: //p' "$scratch/tokens-err"); the next checkpoint exports it"
+cpu_to usage
 
 # The team home's records, every one: commit them, group by group should the one commit fail, then
 # push the branch when it is ahead of origin's. Its lines are kept, and said once it is done;
@@ -385,6 +486,7 @@ while IFS= read -r line; do say "usage: $line"; done < <(grep . <<<"$out")
 } >"$scratch/records-out"
 [[ -z $RECORDS_PUSHED ]] || pushed=$RECORDS_PUSHED
 while IFS= read -r line; do say "$line"; done < <(grep . "$scratch/records-out")
+cpu_to records
 
 # The lease's anchor, once this checkpoint pushed the branch: the ledger at the commit origin's
 # branch is at, which this clone's push left in its tracking ref.
@@ -399,6 +501,9 @@ if [[ -n $pushed ]]; then
   fi
 fi
 
+if ((failed == 0)); then
+  date -u -d "@$start" +%FT%TZ >"$last"
+  touch -d "@$start" "$last"
+fi
+cpu_say
 ((failed == 0)) || exit 1
-date -u -d "@$start" +%FT%TZ >"$last"
-touch -d "@$start" "$last"

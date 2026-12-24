@@ -1182,6 +1182,315 @@ T1 home: archived .scratch/task to tasks/T1/scratch"
   assert_equal "$(git -C "${team_origin:?}" ls-tree -r --name-only dev tasks/T1/scratch)" "tasks/T1/scratch/kept.md"
 }
 
+# What the archive leaves out of a directory, read from archive_left_out alone.
+
+# logs_calls <cmd>...: each call of <cmd> from here on is one stub_calls lists, and runs the
+# machine's own. First on PATH on macOS too, where the library puts Homebrew's tools first.
+logs_calls() {
+  local cmd
+  export TEAM_PATH_FIRST=$BATS_TEST_TMPDIR/stubs
+  for cmd; do printf 'exec "%s" "$@"\n' "$(type -P "$cmd")" >"$STUB_FIXTURES/$cmd.sh"; done
+  stub_command "$@"
+}
+
+# left_out <dir>...: run archive_left_out as a script does and set output to its lines,
+# "<why>|<path>", a line break in a path as ~; of more than one directory, "== <its last part>"
+# before each one's.
+left_out() {
+  run -0 bash -c 'set -euo pipefail
+    code=$1
+    shift
+    dirs=("$@")
+    set --
+    source "$code/bin/lib/team.sh"
+    for dir in "${dirs[@]}"; do
+      ((${#dirs[@]} == 1)) || echo "== ${dir##*/}"
+      archive_left_out "$dir" | tr "\n\t\0" "~|\n"
+    done' left-out "$REPO_ROOT" "$@"
+}
+
+# bare_repo <dir>: what makes <dir> a repository by itself, HEAD, objects/ and refs/.
+bare_repo() {
+  mkdir -p "$1/objects" "$1/refs"
+  echo "ref: refs/heads/dev" >"$1/HEAD"
+}
+
+@test "the archive's list starts no process for a folder, and three finds for a directory of plain text" {
+  local dir=$BATS_TEST_TMPDIR/task n
+  for n in {1..20}; do
+    mkdir -p "$dir/work/part$n"
+    echo "text $n" | tee "$dir/work/part$n/a.md" >"$dir/work/part$n/b.sh"
+  done
+  logs_calls test find
+  left_out "$dir"
+  assert_equal "$output" ""
+  assert_equal "$(stub_calls test | wc -l)" 0
+  assert_equal "$(stub_calls find | wc -l)" 3
+}
+
+@test "the archive's list names each shape of repository, the outermost once, and nothing that only looks like one" {
+  local dir=$BATS_TEST_TMPDIR/task
+  bare_repo "$dir/clone/.git"
+  bare_repo "$dir/clone/vendor/inner/.git"
+  # A linked worktree, whose name sorts between clone and what clone holds.
+  mkdir -p "$dir/clone-2" "$dir/dangling"
+  echo "gitdir: /nowhere" >"$dir/clone-2/.git"
+  bare_repo "$dir/bare"
+  bare_repo "$dir/node_modules/dep/.git"
+  bare_repo "$dir/work/ui/.git"
+  bare_repo "$dir/work/stack-logs/one/.git"
+  bare_repo "$dir/work/[a] b*c/repo/.git"
+  # A HEAD with no objects and refs beside it, and a .git that points at nothing.
+  mkdir -p "$dir/plain/objects"
+  echo "x" | tee "$dir/plain/HEAD" "$dir/HEAD" >"$dir/dangling/a.md"
+  ln -s nowhere "$dir/dangling/.git"
+  left_out "$dir"
+  assert_equal "$output" "nested repository|bare
+nested repository|clone
+nested repository|clone-2
+nested repository|node_modules/dep
+nested repository|work/[a] b*c/repo
+nested repository|work/stack-logs/one
+nested repository|work/ui
+dependencies|node_modules
+link|dangling/.git"
+
+  # One made at the task directory's own root is left out as the bare repository its .git is, or,
+  # when it is none, by what it holds.
+  mkdir "$BATS_TEST_TMPDIR/root" "$BATS_TEST_TMPDIR/broken"
+  bare_repo "$BATS_TEST_TMPDIR/root/.git"
+  left_out "$BATS_TEST_TMPDIR/root"
+  assert_equal "$output" "nested repository|.git"
+  mkdir "$BATS_TEST_TMPDIR/broken/.git"
+  echo "x" >"$BATS_TEST_TMPDIR/broken/.git/a.webm"
+  bare_repo "$BATS_TEST_TMPDIR/broken/.git/modules/one"
+  left_out "$BATS_TEST_TMPDIR/broken"
+  assert_equal "$output" "nested repository|.git/modules/one
+video|.git/a.webm"
+}
+
+# alone <why> <path> [<bytes> [<named>]]: a file <path>, of <bytes> bytes when given, alone in the
+# next directory of alone/, and in alone_wants what archive_left_out must say of it: <named>, the
+# path itself by default, as <why>, or nothing when <why> is empty.
+alone() {
+  local dir name=${4:-${2//$'\n'/\~}}
+  printf -v dir '%s/alone/%03d' "$BATS_TEST_TMPDIR" "$((alone_count += 1))"
+  mkdir -p "$(dirname "$dir/$2")"
+  if [[ -n ${3:-} ]]; then head -c "$3" /dev/zero | tr '\0' x >"$dir/$2"; else echo "x" >"$dir/$2"; fi
+  alone_wants+="== ${dir##*/}"$'\n'"${1:+$1|$name$'\n'}"
+}
+
+@test "the archive's list takes each rule's path when it is the only one there" {
+  local name dir=$BATS_TEST_TMPDIR/task alone_count=0 alone_wants='' provider=gmail.com
+  for name in node_modules .venv venv __pycache__; do alone dependencies "a/$name/x" '' "a/$name"; done
+  for name in webm mp4 m4v mov mkv avi; do alone video "a/v.$name"; done
+  alone video "a/V.MP4"
+  alone video $'a/two\nlines.mov'
+  for name in test-results playwright-report blob-report; do alone 'Playwright output' "a/$name/x" '' "a/$name"; done
+  for name in trace.zip TRACE.ZIP a.trace.zip a-trace.zip A-Trace.zip; do alone 'Playwright output' "a/$name"; done
+  alone 'build output' a/dist/x '' a/dist
+  for name in min.js min.mjs min.cjs min.css map ttf otf woff woff2 eot MIN.JS MAP; do alone 'build output' "a/b.$name"; done
+  for name in png jpg jpeg gif webp bmp tif tiff ico svg heic heif avif PNG; do alone image "a/i.$name"; done
+  alone 'may hold a secret' a/.env
+  alone 'may hold a secret' a/server.pem
+  alone '' a/just.txt 1048576
+  alone 'over 1 MiB' a/big.txt 1048577
+  alone 'over 1 MiB' a/bigger.txt 10000000
+  # Names near a rule's, which no rule takes.
+  for name in a.js a.zip map dist mov png; do alone '' "a/$name"; done
+  left_out "$BATS_TEST_TMPDIR/alone/"*
+  assert_equal "$output" "${alone_wants%$'\n'}"
+
+  # A repository by its .git or by its HEAD, a link, an address, an image by its bytes alone, the
+  # folders named at the root, and 200 files beside 201, a link among them.
+  mkdir -p "$dir/links" "$dir/bytes" "$dir/ui/ui/a" "$dir/logs/stack-logs" "$dir/shots/ui-check/1/lighthouse" \
+    "$dir/crowd-200/a/b" "$dir/crowd-201/a/b" "$dir/clone/a" "$dir/mail"
+  echo "gitdir: /nowhere" >"$dir/clone/a/.git"
+  bare_repo "$dir/bare/a"
+  # No address at a real provider is written out (ci.yml's data job and gitleaks read this file).
+  echo "reply to ann.applicant@${provider}" >"$dir/mail/a.txt"
+  ln -s nowhere "$dir/links/a"
+  printf '\x89PNG\r\n\x1a\n rest' >"$dir/bytes/a.txt"
+  touch "$dir/crowd-200/a/b/"{1..200} "$dir/crowd-201/a/b/"{1..200}
+  ln -s nowhere "$dir/crowd-201/a/b/201"
+  left_out "$dir/"*
+  assert_equal "$output" "== bare
+nested repository|a
+== bytes
+image|a.txt
+== clone
+nested repository|a
+== crowd-200
+== crowd-201
+over 200 files|a/b
+== links
+link|a
+== logs
+stack logs|stack-logs
+== mail
+email at a public provider|a.txt
+== shots
+Lighthouse reports|ui-check/1/lighthouse
+== ui
+UI capture|ui"
+}
+
+@test "the archive leaves out a repository in a build or Playwright folder, under that folder's reason" {
+  run_bin -0 team-open home feature feat work "Do the work"
+  local dir=$HOME/slots/home/1/.scratch/task name
+  for name in dist test-results playwright-report blob-report; do
+    git init -q "$dir/$name"
+    echo "x" >"$dir/$name/a.md"
+  done
+  git init -q "$dir/e2e/test-results/clone"
+  echo "notes" >"$dir/notes.md"
+  run_bin -0 --separate-stderr team-checkpoint
+  assert_equal "$stderr" ""
+  assert_equal "$(grep 'left out' <<<"$output")" "T1 home: left out of tasks/T1/scratch: blob-report (Playwright output)
+T1 home: left out of tasks/T1/scratch: e2e/test-results (Playwright output)
+T1 home: left out of tasks/T1/scratch: playwright-report (Playwright output)
+T1 home: left out of tasks/T1/scratch: test-results (Playwright output)
+T1 home: left out of tasks/T1/scratch: dist (build output)"
+  assert_equal "$(git -C "${team_origin:?}" ls-tree -r --name-only dev tasks/T1/scratch)" "tasks/T1/scratch/notes.md"
+}
+
+# Of the calls of git that logs_calls logged, how many read refs of the origin's wip/: wip_reads
+wip_reads() {
+  stub_calls git | grep -c '"ls-remote",.*"refs/heads/wip/' || true
+}
+
+@test "one read of the origin's wip refs serves every worktree, and none is made when none is taken" {
+  local n
+  for n in 1 2 3; do
+    run_bin -0 team-open home feature feat "work$n" "Work $n"
+    echo "change $n" >"$HOME/slots/home/$n/change.txt"
+  done
+  logs_calls git
+  run_bin -0 --separate-stderr team-checkpoint
+  assert_equal "$(grep -c ': pushed wip/home/T[123] ' <<<"$output")" 3
+  assert_equal "$(wip_reads)" 1
+
+  # The next finds each worktree's own ref in that one answer.
+  echo "more" >>"$HOME/slots/home/2/change.txt"
+  rm "$STUB_CALLS/git.log"
+  run_bin -0 --separate-stderr team-checkpoint --force
+  assert_equal "$(grep -oE 'T[123] home: (pushed )?wip/home/T[123]( is up to date)?' <<<"$output")" "T1 home: wip/home/T1 is up to date
+T2 home: pushed wip/home/T2
+T3 home: wip/home/T3 is up to date"
+  assert_equal "$(wip_reads)" 1
+
+  # Past the deadline, and with each worktree on another branch, there is nothing to ask for.
+  rm "$STUB_CALLS/git.log"
+  run_bin -0 --separate-stderr team-checkpoint --force --deadline 0
+  for n in 1 2 3; do git -C "${HOME:?}/slots/home/$n" switch -q -c "other$n"; done
+  run_bin -0 --separate-stderr team-checkpoint --force
+  assert_equal "$(grep -c ': skipped: ' <<<"$output")" 3
+  assert_equal "$(wip_reads)" 0
+}
+
+@test "when the one read of the wip refs is refused nothing is said of it and each worktree asks for its own, one refused there failing alone" {
+  local n
+  for n in 1 2 3; do
+    run_bin -0 team-open home feature feat "work$n" "Work $n"
+    echo "change $n" >"$HOME/slots/home/$n/change.txt"
+  done
+  logs_calls git
+  cat - "$STUB_FIXTURES/git.sh" >"$BATS_TEST_TMPDIR/git.sh" <<STUB
+case " \$* " in
+  *' ls-remote '*' refs/heads/wip/* '* | *' ls-remote '*' refs/heads/wip/home/T2 '*)
+    echo "\$*" >>"$STUB_CALLS/refused.log"
+    echo "fatal: the test refuses this read" >&2
+    exit 128
+    ;;
+esac
+STUB
+  mv "$BATS_TEST_TMPDIR/git.sh" "$STUB_FIXTURES/git.sh"
+  run_bin -1 --separate-stderr team-checkpoint
+  assert_equal "$stderr" "team-checkpoint: T2 home: cannot read wip/home/T2 on the team home's origin: the test refuses this read"
+  assert_equal "$(stub_calls refused | wc -l)" 2
+  assert_equal "$(git -C "${team_origin:?}" for-each-ref --format='%(refname)' refs/heads/wip/)" "refs/heads/wip/home/T1
+refs/heads/wip/home/T3"
+}
+
+@test "a snapshot works out once what it leaves out, after git add, so a secret file made just before it is out and named" {
+  run_bin -0 team-open home feature feat work "Do the work"
+  local wt=$HOME/slots/home/1
+  echo "new" >"$wt/new.txt"
+  echo "pem" >"$wt/server.pem"
+  logs_calls git
+  cat - "$STUB_FIXTURES/git.sh" >"$BATS_TEST_TMPDIR/git.sh" <<STUB
+case " \$* " in
+  *' add -A '*) echo "key" >"$wt/late.key" ;;
+  *' ls-files -z --others '*) echo "\$*" >>"$STUB_CALLS/others.log" ;;
+esac
+STUB
+  mv "$BATS_TEST_TMPDIR/git.sh" "$STUB_FIXTURES/git.sh"
+  run_bin -0 --separate-stderr team-checkpoint
+  assert_equal "$(grep 'left out of wip' <<<"$output")" "T1 home: left out of wip/home/T1, as files that may hold a secret: late.key server.pem"
+  assert_equal "$(git -C "${team_origin:?}" ls-tree -r --name-only wip/home/T1 | paste -sd ' ')" ".gitignore README.md new.txt"
+  assert_equal "$(stub_calls others | wc -l)" 1
+
+  # The same tree with the names' file and without it, whose names are then nowhere.
+  run -0 bash -c 'source "$1/bin/lib/team.sh"; worktree_tree "$2"; worktree_tree "$2" "$3"' tree "$REPO_ROOT" "$wt" "$BATS_TEST_TMPDIR/names"
+  local tree
+  tree=$(git -C "${team_origin:?}" rev-parse "wip/home/T1^{tree}")
+  assert_equal "$output" "$tree
+$tree"
+  assert_equal "$(<"$BATS_TEST_TMPDIR/names")" "late.key
+server.pem"
+}
+
+@test "--cpu ends the output with where the checkpoint's CPU time went, a failed one's too" {
+  local group='[0-9]+\.[0-9]{3} s' line n
+  line="^cpu: ledger $group, archives $group \(T[12] $group\), mirrors $group \(T[12] $group\), snapshots $group \(T[12] $group\), pushes $group \(T[12] $group\), usage $group, records $group, rest $group$"
+  for n in 1 2; do
+    run_bin -0 team-open home feature feat "work$n" "Work $n"
+    echo "change $n" >"$HOME/slots/home/$n/change.txt"
+    echo "spec $n" >"$HOME/slots/home/$n/.scratch/task/spec.md"
+  done
+  run_bin -0 --separate-stderr team-checkpoint --cpu
+  assert_equal "$stderr" ""
+  [[ ${lines[-1]} =~ $line ]]
+  assert_equal "$(grep -c '^cpu: ' <<<"$output")" 1
+  # No group whose work was done is empty.
+  [[ ${lines[-1]} != *" 0.000 s"* ]]
+
+  # A group that did nothing for a worktree names none: the pushes with every ref up to date, the
+  # one read of them being no worktree's, and each group with every worktree past the deadline.
+  run_bin -0 --separate-stderr team-checkpoint --force --cpu
+  assert_equal "$(grep -c ': wip/home/T[12] is up to date' <<<"$output")" 2
+  [[ ${lines[-1]} == *"), pushes "+([0-9.])" s, usage "* ]]
+  run_bin -0 --separate-stderr team-checkpoint --force --cpu --deadline 0
+  [[ ${lines[-1]} == "cpu: ledger "*" s, archives 0.000 s, mirrors 0.000 s, snapshots 0.000 s, pushes 0.000 s, usage "* ]]
+
+  ln -s "$(type -P false)" "$team_origin/hooks/pre-receive"
+  echo "more" >>"$HOME/slots/home/1/change.txt"
+  run_bin -1 --separate-stderr team-checkpoint --force --cpu
+  [[ ${lines[-1]} =~ $line ]]
+}
+
+@test "the checkpoint's CPU split adds up to the whole run's time and starts no process" {
+  [[ $(id -u) != 0 ]] || skip "root has no process limit"
+  # Its two functions alone, with no process allowed, so a fork or a command fails.
+  run -0 bash -c '
+    code=$1 scratch=$2
+    set --
+    set -euo pipefail
+    source "$code/bin/lib/team.sh"
+    eval "$(sed -n "/^declare -A cpu_ms=/p; /^cpu_at=/p; /^cpu_to() {/,/^}/p; /^cpu_say() {/,/^}/p" "$code/bin/team-checkpoint")"
+    cpu=1
+    ulimit -u 0
+    for ((i = 0; i < 200000; i++)); do :; done
+    cpu_to archives "T7 home" 5
+    cpu_to archives "T8 home--02" 9
+    cpu_to mirrors "T7 home"
+    ((cpu_ms[mirrors] > 0))
+    cpu_say
+    ((14 + cpu_ms[mirrors] + cpu_ms[rest] == cpu_at))
+  ' split "$REPO_ROOT" "$BATS_TEST_TMPDIR"
+  [[ $output =~ ^"cpu: ledger 0.000 s, archives 0.014 s (T8 0.009 s), mirrors "[0-9.]+" s (T7 "[0-9.]+" s), snapshots 0.000 s, pushes 0.000 s, usage 0.000 s, records 0.000 s, rest "[0-9.]+" s"$ ]]
+}
+
 @test "the team-home commits hold every records path, the ledger files in their own, never another path staged or ignored" {
   run_bin -0 team-open home feature feat work "Do the work"
   echo "spec" >"$HOME/slots/home/1/.scratch/task/spec.md"
@@ -1730,10 +2039,10 @@ pushed <>"
 
 @test "it needs a machine name, and refuses a malformed command line" {
   local args
-  for args in --now "--deadline" "--deadline 1.5" "--deadline x" "--force --force" "--deadline 3 --deadline 4"; do
+  for args in --now "--deadline" "--deadline 1.5" "--deadline x" "--force --force" "--cpu --cpu" "--deadline 3 --deadline 4"; do
     # shellcheck disable=SC2086 # each case is its words
     run_bin -2 team-checkpoint $args
-    assert_equal "$output" "team-checkpoint: usage: team-checkpoint [--force] [--deadline <seconds>]"
+    assert_equal "$output" "team-checkpoint: usage: team-checkpoint [--force] [--deadline <seconds>] [--cpu]"
   done
   rm "$HOME/.config/agent-team/machine"
   run_bin -1 team-checkpoint

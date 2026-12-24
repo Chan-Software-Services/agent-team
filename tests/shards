@@ -17,7 +17,7 @@
 #                                         started in the order above, each as one ends, as tests/run
 #                                         starts them. The weights are seconds at the speed of
 #                                         the median runner of the CI run that wrote them (see
-#                                         update), and a run is planned by the run before it, so
+#                                         update), and a run is planned by an earlier run, so
 #                                         a runner 1.67 times as slow as that run's median reaches
 #                                         the test-shards job's 50-minute limit, with its setup
 #                                         steps still to count; of the 29 of 40 CI runs up to
@@ -41,7 +41,9 @@
 #        tests/shards update [--to <file>] [<run id>]
 #                                         rewrite tests/timings.tsv, or write <file>, from the
 #                                         per-file seconds that a CI run's shard jobs printed
-#                                         (default: the latest successful CI run), through gh, as
+#                                         (default: the merge queue's latest successful CI run, of
+#                                         the merge_group event, never one of another event, which
+#                                         may be an unmerged branch's), through gh, as
 #                                         the Linux seconds, each job's scaled to the run's median
 #                                         job's speed: a job's speed is the median, over its files
 #                                         of 5 seconds or more both there and in the timings being
@@ -55,7 +57,7 @@
 #                                         printed fewer than half of tests/*.bats is refused,
 #                                         writing nothing, so a partial run cannot skew the split
 # CI's shard-plan job runs update --to on every run, plans by that file, and its shards name it by
-# TESTS_TIMINGS, so they split by the latest successful run's seconds; the committed
+# TESTS_TIMINGS, so they split by the merge queue's latest successful run's seconds; the committed
 # tests/timings.tsv is what they split by when that job cannot read a run, and what a local
 # tests/run bats --shard splits by, so refresh it when files are added or the suite's times move.
 set -euo pipefail
@@ -110,8 +112,11 @@ median_speed() {
 update() {
   local run=$1 to=$2 jobs id name sha created printed suite
   if [[ -z $run ]]; then
-    run=$(cd "$root" && gh run list --workflow ci.yml --status success --limit 1 --json databaseId --jq '.[0].databaseId // empty')
-    [[ -n $run ]] || die "no successful CI run to read"
+    # The merge queue's runs alone: an unmerged branch's run, whose timings may be far from dev's,
+    # could plan too few or too many shards for later runs until a newer one succeeds.
+    run=$(cd "$root" && gh run list --workflow ci.yml --event merge_group --status success --limit 1 \
+      --json databaseId --jq '.[0].databaseId // empty')
+    [[ -n $run ]] || die "no successful merge queue run of CI to read"
   fi
   jobs=$(cd "$root" && gh run view "$run" --json jobs,headSha,createdAt) || die "cannot read CI run $run"
   sha=$(jq -r .headSha <<<"$jobs") created=$(jq -r .createdAt <<<"$jobs")

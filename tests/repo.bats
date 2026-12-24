@@ -1713,13 +1713,13 @@ pretooluse_problems() {
   # checkout by $HOME, since no-mistakes fills in no @TEAM_CODE@.
   assert_equal "$(cd "$REPO_ROOT" && jq -r '.hooks.PreToolUse // [] | .[].hooks[]
     | "\(.command | sub("^\"?@TEAM_CODE@/bin/(hooks/)?"; "") | gsub("\""; ""))\(if (.command | test("bin/team\"?$")) then .args // [] | map(" " + .) | join("") else "" end) \(.timeout)"' "${files[@]}" | LC_ALL=C sort -u)" \
-    "\$HOME/agent-team/bin/hooks/command-guard 10
+    "\$HOME/agent-team/bin/hooks/command-guard 60
 assistant-discord-guard 30
-command-guard 10
+command-guard 60
 ops-log 30
 reply-scan 30
 scratch-only-edits 30
-session-records-guard 10
+session-records-guard 60
 team guard fence --assistant 60
 team guard fence --coordinator 60
 team guard fence 60
@@ -2363,15 +2363,14 @@ coordinator_deny_gaps() {
     "team-proc 4242" "$REPO_ROOT/bin/team-proc /proc/4242/io"; do
     if denied_in "$coordinator" "$command"; then echo "denies: $command" >&2; return 1; fi
   done
-  # The assistant runs in bypass mode too, with every rule of the coordinator's on a command or a
-  # path (a whole tool the coordinator denies is one it does not use, which
-  # tests/claude-assistant.bats lists), but for the coordinator's seven on gh api's ways to make a
-  # repository, which as globs refuse reads too, its own seven on its GitHub login (the three
-  # variables and the four ways to empty the environment) and its ten on a force push and two on a
-  # cd into ~/.config/agent-team, which the assistant's command-guard hook holds (its git push *
-  # rules refuse every push besides), and its launcher's header names the same families.
+  # The assistant runs in bypass mode too, with every rule of the coordinator's, a whole tool it
+  # denies included, but for the coordinator's seven on gh api's ways to make a repository, which as
+  # globs refuse reads too, its own seven on its GitHub login (the three variables and the four ways
+  # to empty the environment) and its ten on a force push and two on a cd into
+  # ~/.config/agent-team, which the assistant's command-guard hook holds (its git push * rules
+  # refuse every push besides), and its launcher's header names the same families.
   assert_equal "$(coordinator_deny_gaps "$REPO_ROOT/assistant.settings.json" "$REPO_ROOT/bin/claude-assistant")" ""
-  assert_equal "$(jq -r --slurpfile a "$REPO_ROOT/assistant.settings.json" '.permissions.deny - $a[0].permissions.deny | .[] | select(contains("("))' "$coordinator")" \
+  assert_equal "$(jq -r --slurpfile a "$REPO_ROOT/assistant.settings.json" '.permissions.deny - $a[0].permissions.deny | .[]' "$coordinator")" \
     "$(printf '%s\n' 'Bash(gh api*user/repos*)' 'Bash(gh api*orgs/*/repos*)' 'Bash(gh api*/generate*)' \
       'Bash(gh api*/forks*)' 'Bash(gh api*createRepository*)' 'Bash(gh api*cloneTemplateRepository*)' \
       'Bash(gh api*forkRepository*)' 'Bash(*GH_CONFIG_DIR*)' 'Bash(*GH_TOKEN*)' 'Bash(*GITHUB_TOKEN*)' \
@@ -3103,10 +3102,11 @@ ci_needed() {
     $'      clock-base:\n        required: false\n        default: ""'
 }
 
-# Every shard splits by one timings file, which shard-plan writes from the latest successful CI
-# run through the Actions API, else copies from the checkout, and which it alone may read: its
-# token reads the repository and its Actions runs, and no other job's token reads the Actions API.
-@test "test-shards splits by the timings shard-plan reads from the latest successful run, and only shard-plan reads the Actions API" {
+# Every shard splits by one timings file, which shard-plan writes from the merge queue's latest
+# successful CI run through the Actions API, else copies from the checkout, and which it alone may
+# read: its token reads the repository and its Actions runs, and no other job's token reads the
+# Actions API.
+@test "test-shards splits by the timings shard-plan reads from the merge queue's latest successful run, and only shard-plan reads the Actions API" {
   local ci=$REPO_ROOT/.github/workflows/ci.yml id ids plan shards
   job_block() { sed -n "/^jobs:\$/,\$p" "$ci" | sed -n "/^  $1:\$/,/^  [a-z_-]*:\$/p" | sed '$d'; }
   plan=$(job_block shard-plan | grep -v '^ *#')
@@ -3117,8 +3117,8 @@ ci_needed() {
   grep -qx '    runs-on: ubuntu-24.04' <<<"$plan"
   grep -qx '    timeout-minutes: 5' <<<"$plan"
   grep -qxF '          GH_TOKEN: ${{ github.token }}' <<<"$plan"
-  # It writes the latest successful run's timings, else warns and copies the committed file, so it
-  # never fails the run, and uploads either as timings.
+  # It writes the merge queue's latest successful run's timings, else warns and copies the committed
+  # file, so it never fails the run, and uploads either as timings.
   grep -qF '::warning::' <<<"$plan"
   grep -qxF '            cp tests/timings.tsv timings/timings.tsv' <<<"$plan"
   grep -qx '      - uses: actions/upload-artifact@[0-9a-f]\{40\} # v[0-9.]*' <<<"$plan"
@@ -4767,7 +4767,7 @@ SH
   [[ $output != *::warning* ]]
 
   # A failing file fails the run, the warning beside it; TESTS_TIMINGS names the timings file,
-  # as CI's shard-plan hands on the latest successful run's, which no refresh changes.
+  # as CI's shard-plan hands on the merge queue's latest successful run's.
   mv "$copy/tests/timings.tsv" "$BATS_TEST_TMPDIR/timings.tsv"
   echo '@test "fails" { false; }' >"$copy/tests/fail.bats"
   GITHUB_ACTIONS=true TESTS_TIMINGS=$BATS_TEST_TMPDIR/timings.tsv TEAM_JOBS=5 TESTS_SLOWER_BY=1 \
@@ -6161,7 +6161,7 @@ $planted:28: rm -rf \"\${x:-}\""
   link_shared tests-shards "$REPO_ROOT/tests/shards" "$copy/tests/shards"
   stub_script gh <<'SH'
 case "$*" in
-  "run list --workflow ci.yml --status success --limit 1 --json databaseId --jq .[0].databaseId // empty") echo 4242 ;;
+  "run list --workflow ci.yml --event merge_group --status success --limit 1 --json databaseId --jq .[0].databaseId // empty") echo 4242 ;;
   "run view 4242 --json jobs,headSha,createdAt")
     echo '{"headSha": "abcdef1234567890", "createdAt": "2026-10-31T12:00:00Z", "jobs": [
       {"databaseId": 11, "name": "test-shards (1)"}, {"databaseId": 12, "name": "test-shards (2)"},
@@ -6220,6 +6220,54 @@ $(printf 'file\tlinux\tmacos\ntests/a.bats\t12\t30\ntests/b.bats\t7\t\ntests/c.b
   [[ ! -e $BATS_TEST_TMPDIR/fresh.tsv ]]
   run -1 --separate-stderr "$copy/tests/shards" update
   assert_equal "$(cat "$copy/tests/timings.tsv")" "$(printf '# timings\nfile\tlinux\tmacos\ntests/a.bats\t10\t30')"
+}
+
+# tests/shards update with no run id, on a gh stub whose runs, newest first, are a dispatched run
+# of another branch and a merge queue's, and which lists them as gh does: --event's alone, all
+# without it. With no run id, update reads the merge queue's runs alone, so no other run's seconds
+# are read to plan CI's shards.
+@test "tests/shards update with no run id reads the merge queue's latest successful run, never a newer run of another branch, and reads a given run whatever its event" {
+  local copy=$BATS_TEST_TMPDIR/copy
+  unset TEAM_HOME
+  mkdir -p "$copy/tests"
+  copy_bin "$copy/bin"
+  link_shared tests-shards "$REPO_ROOT/tests/shards" "$copy/tests/shards"
+  : >"$copy/tests/a.bats"
+  stub_script gh <<'SH'
+case "$1 $2" in
+  "run list")
+    event='' filter=''
+    shift 2
+    while (($#)); do
+      case $1 in --event) event=$2 ;; --jq) filter=$2 ;; esac
+      shift 2
+    done
+    jq -c --arg event "$event" '[.[] | select($event == "" or .event == $event)][:1]' "$STUB_FIXTURES/runs.json" |
+      jq -r "$filter" ;;
+  "run view")
+    if [[ " $* " == *" --log "* ]]; then
+      printf 'test-shards (1)\tRun tests\t2026-10-31T12:01:00Z ok tests/a.bats (%ss)\n' "${3%??}"
+    else
+      echo '{"headSha": "abcdef1234567890", "createdAt": "2026-10-31T12:00:00Z", "jobs": [{"databaseId": 11, "name": "test-shards (1)"}]}'
+    fi ;;
+  *) echo "unexpected gh $*" >&2; exit 1 ;;
+esac
+SH
+  echo '[{"databaseId": 5000, "event": "workflow_dispatch"}, {"databaseId": 4200, "event": "merge_group"}]' >"$STUB_FIXTURES/runs.json"
+  run -0 --separate-stderr "$copy/tests/shards" update --to "$BATS_TEST_TMPDIR/fresh.tsv"
+  assert_equal "$output" "tests/shards: wrote $BATS_TEST_TMPDIR/fresh.tsv from CI run 4200"
+  assert_equal "$(grep '^tests/' "$BATS_TEST_TMPDIR/fresh.tsv")" $'tests/a.bats\t42\t'
+
+  # A run id given by hand is read, whatever its event.
+  run -0 --separate-stderr "$copy/tests/shards" update 5000 --to "$BATS_TEST_TMPDIR/given.tsv"
+  assert_equal "$output" "tests/shards: wrote $BATS_TEST_TMPDIR/given.tsv from CI run 5000"
+
+  # With no successful merge queue run, it says so and writes nothing.
+  echo '[{"databaseId": 5000, "event": "workflow_dispatch"}]' >"$STUB_FIXTURES/runs.json"
+  run -1 --separate-stderr "$copy/tests/shards" update --to "$BATS_TEST_TMPDIR/none.tsv"
+  assert_equal "$stderr" "shards: no successful merge queue run of CI to read"
+  assert_equal "$output" ""
+  [[ ! -e $BATS_TEST_TMPDIR/none.tsv ]]
 }
 
 # tests/shards update on a CI run whose first two shard jobs ran at different speeds: the first

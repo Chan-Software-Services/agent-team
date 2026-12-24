@@ -1,5 +1,6 @@
 # The follow of the code checkout (TEAM_CODE, bin/lib/teamd.sh): a move of it to origin's
-# commit, then its binaries built and teamd service ensure run, so the running team keeps working.
+# commit, then its guards' Python modules compiled, its binaries built and teamd service ensure
+# run, so the running team keeps working.
 # Sourced after bin/lib/team.sh by every script that moves the code checkout, team-merge,
 # team-open and team-resume:
 #
@@ -25,7 +26,14 @@
 #                       binaries first (teamd_prebuild, bin/lib/teamd.sh), then moves the checkout
 #                       and, when they built and the checkout has no local change to a source,
 #                       puts them in place with it (teamd_move), so no command hooked meanwhile
-#                       meets a binary older than its sources. Then, with <when> always,
+#                       meets a binary older than its sources. When the checkout moved, whatever
+#                       changed, it then compiles each bin/lib/*.py there into bin/lib/__pycache__,
+#                       which git ignores, so a guard's call compiles none of the modules it
+#                       imports. Each compiled file holds its source's hash, which Python compares
+#                       at each import, so a source that differs is compiled at the call and
+#                       decides; and each is written again whatever is there. A compile that fails
+#                       says "the guards' modules did not compile: <last line>; they compile at
+#                       each call". Then, with <when> always,
 #                       or with moved when the checkout moved and a build source changed, it
 #                       builds what is not current with the followed checkout's own
 #                       bin/lib/teamd.sh, teamd_build run in a new Bash that sources the file as
@@ -191,16 +199,34 @@ _ensure_teamd() {
   fi
 }
 
+# The Python modules of the checkout's bin/lib compiled for the guards, which write no bytecode of
+# their own. By the source's hash (checked-hash), so no compiled file stands in for a source of
+# another text, and -f, since one already there with the source's time is else kept, whatever it
+# holds.
+_compile_modules() {
+  local said line last=''
+  said=$(python3 -I -m compileall -q -f --invalidation-mode checked-hash \
+    "$CODE_FOLLOW_CHECKOUT"/bin/lib/*.py 2>&1 </dev/null) && return 0
+  while IFS= read -r line; do
+    [[ $line != *[![:space:]]* ]] || last=$line
+  done <<<"$said"
+  echo "${0##*/}: the guards' modules did not compile: ${last:-python3 said nothing}; they compile at each call" >&2
+}
+
 follow_code() {
-  local when=$1 before after dir
+  local when=$1 before after dir moved=''
   # shellcheck disable=SC2034 # read by fast_forward, in <move>
   local FF_MOVE=_code_move
   shift
   before=$(git -C "$CODE_FOLLOW_CHECKOUT" rev-parse -q --verify HEAD) || before=''
   "$@" || return 1
   after=$(git -C "$CODE_FOLLOW_CHECKOUT" rev-parse -q --verify HEAD) || after=''
+  if [[ -n $before && $before != "$after" ]]; then
+    moved=1
+    _compile_modules
+  fi
   if [[ $when == moved ]]; then
-    [[ -n $before && $before != "$after" ]] && teamd_sources_changed "$before" "$after" || return 0
+    [[ -n $moved ]] && teamd_sources_changed "$before" "$after" || return 0
   fi
   dir=$(team_mktemp -d) || return 0
   # The merged sources' binaries, current now so no script or hook waits on a build later.

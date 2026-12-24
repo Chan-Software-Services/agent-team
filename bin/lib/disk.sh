@@ -31,7 +31,8 @@
 # _say, listed above disk_trim_store; DISK_STORES names the stores, and the over-cap day and the
 # day's totals are kept for each in the record.
 # It reuses tmp.sh's process reader (tmp_read_processes, tmp_live) and its sizes and ages
-# (tmp_size, tmp_age), never a copy of them.
+# (tmp_size, tmp_age), and its split of a dry run's CPU time (tmp_cpu, tmp_cpu_say), never a copy
+# of them.
 # Test seams: TEAM_DISK_JOB_IDLE_MINUTES for the 24 hours (1440) a done or failed session must
 # have been unchanged; TEAM_GO_CACHE for the cache's path, TEAM_GO_CACHE_CAP_KB for its cap
 # (10485760, 10 GiB; the trim goes down to 80% of it) and TEAM_GO_CACHE_KEEP_MINUTES for the 2
@@ -43,6 +44,9 @@
 DISK_FAILED=''
 # The run's totals: the job tmps cleared and their kilobytes.
 DISK_CLEARED=0 DISK_CLEARED_KB=0
+# The job directories the run looked at, and those it asked when they last changed, each for a done
+# or failed session, the only one whose answer needs it.
+DISK_LOOKED=0 DISK_ASKED=0
 # The size, in kilobytes, of the last tmp disk_clear_job_tmp cleared, and its line.
 DISK_KB=0 DISK_LINE=''
 # The capped stores, each named by the functions disk_trim_store calls (disk_<store>_settings, and
@@ -187,10 +191,9 @@ disk_read_sessions() {
 }
 
 # The epoch second of the job <job dir>'s last change: its state.json's updatedAt, or that file's
-# mtime when it has none or it does not parse; fails when there is no readable state.json.
+# mtime when it has none or it does not parse. It starts processes, so it is asked last.
 disk_job_changed() {
   local disk_file=$1/state.json disk_at disk_epoch
-  [[ -f $disk_file && -r $disk_file && ! -L $disk_file ]] || return 1
   disk_at=$(jq -r '.updatedAt // empty | strings' "$disk_file" 2>/dev/null) || disk_at=''
   if [[ -n $disk_at ]] && disk_epoch=$(date -d "$disk_at" +%s 2>/dev/null); then
     echo "$disk_epoch"
@@ -202,9 +205,9 @@ disk_job_changed() {
 # Why the team session of job <id> under <root> is to have its tmp cleared, by the rules in order,
 # into disk_why; fails when it is kept.
 disk_job_why() {
-  local disk_id=$1 disk_job=$2/$1 disk_changed disk_state disk_idle
-  disk_changed=$(disk_job_changed "$disk_job") || return 1
+  local disk_id=$1 disk_job=$2/$1 disk_file=$2/$1/state.json disk_changed disk_state disk_idle
   [[ -z ${DISK_PIDS[$disk_id]:-} ]] || return 1
+  [[ -f $disk_file && -r $disk_file && ! -L $disk_file ]] || return 1
   if [[ -n ${DISK_CLOSED[$disk_id]:-} ]]; then
     disk_why="${DISK_TASKS[$disk_id]} is closed"
     return 0
@@ -220,6 +223,8 @@ disk_job_why() {
       return 0
       ;;
     done | failed)
+      DISK_ASKED=$((DISK_ASKED + 1))
+      disk_changed=$(disk_job_changed "$disk_job") || return 1
       disk_idle=$((disk_now - disk_changed))
       if ((disk_idle > disk_idle_minutes * 60)); then
         disk_why="$disk_state and idle $(tmp_age "$disk_idle")"
@@ -234,18 +239,27 @@ disk_job_why() {
 disk_jobs() {
   local disk_root=$HOME/.claude/jobs disk_real disk_line disk_type disk_owner disk_id disk_why disk_reason
   local disk_ids=() disk_whys=() disk_i disk_job disk_kb disk_who disk_rc disk_uid
+  local -A disk_filled=()
   [[ -d $disk_root ]] || return 0
   disk_real=$(realpath -- "$disk_root") || return 0
   disk_uid=$(id -u)
-  # The candidates: real directories of this user's named as a job is, holding a tmp with entries.
+  tmp_cpu rest
+  # The jobs whose tmp is a real directory of this user's that can be read and holds an entry, found
+  # by one find for them all; it follows no link, a job directory that is one included.
+  while IFS= read -r -d '' disk_line; do
+    disk_id=${disk_line%/tmp}
+    [[ ! $disk_id =~ ^[0-9a-f]{8}$ ]] || disk_filled[$disk_id]=1
+  done < <(find "$disk_real" -mindepth 2 -maxdepth 2 -name tmp -type d -uid "$disk_uid" -readable ! -empty -printf '%P\0' 2>/dev/null)
+  # The candidates: real directories of this user's named as a job is, holding such a tmp.
   while IFS= read -r -d '' disk_line; do
     disk_type=${disk_line%% *} disk_line=${disk_line#* }
     disk_owner=${disk_line%% *} disk_id=${disk_line#* }
     [[ $disk_type == d && $disk_owner == "$disk_uid" && $disk_id =~ ^[0-9a-f]{8}$ ]] || continue
-    disk_own_dir "$disk_real/$disk_id/tmp" || continue
-    disk_has_entries "$disk_real/$disk_id/tmp" || continue
+    DISK_LOOKED=$((DISK_LOOKED + 1))
+    [[ -n ${disk_filled[$disk_id]:-} ]] || continue
     disk_ids+=("$disk_id")
   done < <(find "$disk_real" -mindepth 1 -maxdepth 1 -printf '%y %U %f\0' 2>/dev/null | LC_ALL=C sort -z)
+  tmp_cpu jobs
 
   # Nothing is cleared on a guess of whose a job is or whether it may be woken.
   if ! disk_read_ledger 2>"$TMP_WORK/ledger.err"; then
@@ -253,11 +267,13 @@ disk_jobs() {
     DISK_FAILED=1
     return 0
   fi
+  tmp_cpu ledger
   if ! disk_read_sessions 2>"$TMP_WORK/sessions.err"; then
     echo "${0##*/}: $(tmp_last_line "$TMP_WORK/sessions.err"), so no job tmp was cleared" >&2
     DISK_FAILED=1
     return 0
   fi
+  tmp_cpu sessions
   local disk_candidates=()
   for disk_id in "${disk_ids[@]}"; do
     [[ -n ${DISK_TASKS[$disk_id]:-} ]] || continue
@@ -265,6 +281,7 @@ disk_jobs() {
     disk_candidates+=("$disk_id")
     disk_whys+=("$disk_why")
   done
+  tmp_cpu jobs
   ((${#disk_candidates[@]})) || return 0
 
   TMP_ROOTS=("$disk_real")
@@ -982,8 +999,15 @@ disk_main() {
   # runs whatever the job part did.
   local disk_today_count disk_today_kb disk_last_at
   disk_today
+  tmp_cpu rest
   for disk_s in "${DISK_STORES[@]}"; do disk_trim_store "$disk_s"; done
-  [[ -n $disk_dry ]] || disk_write_record
+  tmp_cpu stores
+  if [[ -z $disk_dry ]]; then
+    disk_write_record
+  else
+    tmp_cpu_say "looked at $DISK_LOOKED job directories, asked $DISK_ASKED when they last changed, $DISK_ASKED of them for a done or failed session" \
+      ledger sessions jobs stores rest
+  fi
   [[ -z $DISK_FAILED ]] || exit 1
   exit 0
 }

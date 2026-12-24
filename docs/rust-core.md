@@ -243,7 +243,7 @@ The tables of `team-model` that list the engine's checks (step 5e) and the guard
 The words that grant count only from a door, never from a turn typed into a session, but for "hand off", and nothing a session says counts as one (H1 d7).
 A merge word, a plan approval or a script's yes that Daniel types in the coordinator's own session is a request: the coordinator says in a door what it is about to do, and Daniel's reply there is the word, since no harness proves to a program who typed a turn (T1010 Q1).
 "Hand off" typed there counts by the coordinator's own reading of the turn: no program checks it from a door either, and it stops every worker here and releases the lease, which another machine takes on Daniel's own command.
-The command line carries none either, until confinement separates a session from Daniel's shell, since any process of Daniel's user can run it.
+The command line carries no merge word, plan approval of Daniel's or script's yes either, until confinement separates a session from Daniel's shell, since any process of Daniel's user can run it.
 
 An `Attestation` carries its target and a validity rule, and no HMAC (H259 r2).
 Each word has its own validity rule:
@@ -598,13 +598,13 @@ The API is between processes: the `team` command and every door are its clients.
 
 Every port's subsection has these seven parts, each a bold label at the start of a list item, in this order: **Purpose**, **Operations**, **Adapters**, **The fake**, **The contract tests**, **The capabilities report**, **Known gaps** (H273 Q14).
 The ports are Platform, Vcs, Harness, Clock and timers, Docker stacks, Model provider and quota, and Fetchers.
-A port's fake and its one contract suite, which every adapter and the fake pass, live in the port's crate (T648 gap5).
+A port's fake and its one contract suite, which every adapter and the fake pass, live in the port's crate (T648 gap5); a test scripts the fake, and `tests/rust-tree-rules` refuses an `impl` of `Platform`, `Vcs` or `Harness` in a crate's `tests/` that `tests/rust-tree-exceptions` does not list.
 The capabilities report is what an adapter says it cannot do, so a weaker adapter never passes silently.
 
 ### Platform
 
 - **Purpose**: everything the operating system does for the team, so no command asks which system it runs on.
-- **Operations**: the process primitive (spawn a process tree in a directory, an environment, a confinement and a limit; signal it; wait and reap it); read when a running process started, so a process noted before a restart is told from another given its pid; adopt a running process tree into a limit; a confinement's wrapper program, which runs a command inside the confinement, as a harness's shell and, on Linux from step 8a, as its process launcher too; confinement (file-system write sets and roots, per role within its task, as `team-model` data, and denies); resource limits and the heavy-run lock; the service lifecycle of `teamd` (install, start, stop, status, with the identity (device and inode) of the file the service's process runs, read from `/proc/<pid>/exe` on Linux and lsof on macOS, and its notices to the service manager (ready, alive at each heartbeat mark, stopping)); the local socket, with the peer's credentials; paths (config, data, state, runtime, temp); secrets (a `SecretStore` over the OS keychain, with the 1Password restore as a separate provider); locks and file semantics (atomic append and rename, advisory locks, `fsync`, watching a file); the machine's readings (memory, load); and finding a program the team runs, such as Chrome.
+- **Operations**: the process primitive (spawn a process tree in a directory, an environment, a confinement and a limit; signal it; wait and reap it); read when a running process started, so a process noted before a restart is told from another given its pid; adopt a running process tree into a limit; a confinement's wrapper program, which runs a command inside the confinement, as a harness's shell and, on Linux from step 8a, as its process launcher too; confinement (file-system write sets and roots, per role within its task, as `team-model` data, and denies); resource limits and the heavy-run lock; the service lifecycle of `teamd` (install, start, stop, status, with the identity (device and inode) of the file the service's process runs, read from `/proc/<pid>/exe` on Linux and lsof on macOS, and its notices to the service manager (ready, alive at each heartbeat mark, stopping)); the local socket, with the peer's credentials; paths (config, data, state, runtime, temp); secrets (a `SecretStore` over the OS keychain, with the 1Password restore as a separate provider); locks and file semantics (atomic append and rename, advisory locks, `fsync`, watching a file); the machine's readings (memory, and the 5-minute load average, which a launch's admission reads at each asking); and finding a program the team runs, such as Chrome.
   Built beyond that list: appending several lines at once (`append_lines`), the service reads `service_matches` and `service_environment`, `unset_environment` on a spawn and the `Hangup` signal.
   The service lifecycle has one contract on every adapter: install writes the definition and never starts or stops, restart runs the installed definition, and a running service matches only when it started no earlier than the whole second its definition was written.
   launchd keeps the definition it loaded and starts a job that dies from that copy, so on macOS a running service also matches only when `launchctl print` shows the installed plist's `AGENT_TEAM_DEFINITION`, a digest of the plist that the adapter writes among its environment variables.
@@ -882,7 +882,8 @@ No number of 17 digits or more, single underscores between digits allowed, is wr
 The same check reads the text of three crates' sources, tests apart, for what the graph cannot show.
 It counts the lines of `team-core` that reach the machine directly (its files, processes, environment, network, OS calls or clock) or name an outside system, and the lines of `teamd`, which is the process, that reach its files directly.
 `team-model` does no I/O, so any such call there fails.
-What the other two still hold is listed in `tests/rust-tree-exceptions`, a count for each file and kind.
+The check also counts, in the files under every crate's `tests/`, the lines that open an `impl` of `Platform`, `Vcs` or `Harness`, since a test scripts the port's fake instead ([The template](#the-template)).
+What the other two and those tests still hold is listed in `tests/rust-tree-exceptions`, a count for each file and kind.
 A file with more lines than its count fails, and so does one with fewer until the list says so, so a count goes down as the calls leave.
 A new line of the list is a ticket's to name, as a new crate is.
 A call that moves to another file, in a rename or a split too, takes its count along from one line of the list to the other, a new line included, and needs no ticket while the crate's total for that kind does not rise.
@@ -926,7 +927,7 @@ The core is checked in layers, each with the steps it runs at:
 | Property tests | Each typed machine against its table, by generated sequences | Step 2 |
 | The fold check | The Rust fold against the jq fold, by `tests/fold-check`: on a fixture ledger of every schema version in CI, and on the real ledger by hand | Step 2, until each jq fold is deleted |
 | Replay | `teamd ledger replay-check` replays the whole ledger through the typed machines and names every event a table forbids, in every schema version present, lists the chain's breaks and the unreadable lines, and `tests/fold-check` compares it with the jq lifecycle check | Step 3 on, a standing check |
-| The comment ban | `comment-check` holds the Rust tree to its baseline, `comment-check-baseline.json`; beside it `tests/rust-tree-rules` holds each crate to the workspace's lints and `#![forbid(unsafe_code)]`, the tree to no number of 17 digits or more, `team-model` to no direct call of the machine, and `team-core`'s direct calls and outside names and `teamd`'s direct file calls to what `tests/rust-tree-exceptions` lists ([Crates and their rules](#crates-and-their-rules)) | Step 3 on |
+| The comment ban | `comment-check` holds the Rust tree to its baseline, `comment-check-baseline.json`; beside it `tests/rust-tree-rules` holds each crate to the workspace's lints and `#![forbid(unsafe_code)]`, the tree to no number of 17 digits or more, `team-model` to no direct call of the machine, and `team-core`'s direct calls and outside names, `teamd`'s direct file calls and the impls of `Platform`, `Vcs` and `Harness` under a crate's `tests/` to what `tests/rust-tree-exceptions` lists ([Crates and their rules](#crates-and-their-rules)) | Step 3 on |
 | The rule registry | `team check`: every rule's home and test exist, every `[R:<id>]` names a current rule, and a line stating a rule matches its sentence | Built at step 5a, in CI |
 | The doc's tables | `team check`: the Writers the contract allows and States columns are generated, and the rest checked against the tree, the enum and the machines ([How it is kept](#how-it-is-kept)) | Built at step 5a, in CI |
 | Linked decisions | `teamd` opens an attention item for a superseded decision cited as current, and for one whose `lands_in` resolves to nothing | Step 6 on, a standing check |
@@ -1120,6 +1121,7 @@ Each row names the requirement and the step that builds it, and its note names t
 | 5c | While a Mac holds the team, the bats suite runs on it each night, since CI runs it on Linux alone, and a night that did not pass is an item on the coordinator's list | Kept: T780's `bin/lib/nightly-suite`; at 5c, whose oracle is a replaced script's bats cases, since it runs effects and waits |
 | 5c | A cgroup's memory use is its working set plus its swap (memory.swap.current), a process's its proportional set size plus its proportional swap; the budget stays a share of RAM, and admission, the stow plan, the learned costs (measure footprint) and the statuses read that use, while the slice's MemoryHigh is held against the working set alone | Kept: T883 |
 | 5c | Every process in the team's slice runs at oom_score_adj 1000, raised by each placement and the heartbeat's sweep, and the gate daemon's unit sets OOMScoreAdjust=1000 | Kept: T883 |
+| 5c | New work (a new task, the first launch of a role in a task but a reviewer's, a stowed task's resume) waits while the machine's 5-minute load average per core is at or above load_per_core (1.5), on Linux and macOS alike; work in flight, stacks and heavy runs never do; a load that cannot be read admits by memory and says so; and cores full for 60 minutes are an alert | Kept: T979 |
 | 5c | The texts this step ports read Daniel's zone through `team_clock::zone`, with ` UTC` after a time on the fallback | Kept: T870, in `bin/team-quota`, `bin/team-capacity`, `bin/team-level`, `bin/lib/capacity.jq`, `bin/team-stack`, `bin/team-janitor` and `bin/lib/nightly-suite`'s window and night key, tested by each script's bats file |
 | 5c | While the week's usage is out, each open task with unfinished work holds a paused of cause limit, logged by the heartbeat and ended once the week is back; the account's own usage reading is trusted over a session's status line | Kept: T981 |
 | 5c, 5d | Every git operation in a task worktree takes the worktree's git directory from the repository's own record, never from the worktree's .git file, and a launch, a hand-off, a slot's reuse and a close refuse a worktree whose .git file names another | Kept: T714 |
@@ -1144,6 +1146,7 @@ Each row names the requirement and the step that builds it, and its note names t
 | 5d | `merge`, `task_open`, `task_close`, `catch_up`, `checks`, `records_push` and `run_approved` are verbs of the coordinator and the engine, each reading the lease inside `teamd` | Ported: T779 |
 | 5d | `opened` carries a workspace and a deliverable ([The machines](#the-machines)) | T764 ticket 04 |
 | 5d | A small task with no approved ticket plan merges whole, its merged event logging no `phases_left`, and its builder's `pr` report reads no tickets, whatever spec and tickets the builder wrote, an approval after its launch that records that spec included | Kept: `team-merge` by `whole_by_its_pr` in `bin/lib/ledger.jq`, tested by `tests/team-merge.bats`; `teamd`'s `pr` report by `team_model::plan::whole_by_its_pr`, which `crates/team-model/tests/plan.rs` holds equal to the jq rule |
+| 5d | A close is refused while a PR the task logged is not merged (a closed one that a later merged PR of its repository replaced aside), or a phase of its tickets, or one its latest `merged` left, is not built and merged, naming each; a task whose PR is its whole scope, or whose path delivers a report or an answer and that launched no builder, has no phase to check; a task said to be dropped closes all the same, with a reason that goes into `closed`'s note, after `unchecked:` when the check found only what it cannot tell, else after `dropped:`; this check asks GitHub only about a PR the ledger does not show as merged, and refuses when GitHub cannot tell or the tickets cannot be read | Kept: `team-close`'s `undelivered_problems` and `--drop`, tested by `tests/team-close.bats` |
 | 5d | The texts this step ports read Daniel's zone through `team_clock::zone`, with ` UTC` after a time on the fallback | Kept: T870, in `bin/lib/github-api.sh`, `bin/team-heavy`, `bin/team-open` and `bin/lib/records-push`, tested by each script's bats file |
 | 5d | A check a PR's body lists before the merge word runs in a fresh detached worktree of the head the merge's word covers, under the heavy-run lock, once every other condition holds, and only when the review that stands for that head listed it, with the owner's environment under Daniel's per-head word on a head that adds no more than clean merges of the base to the one it names, else a cleaned one with a fresh home; a failure merges nothing | Kept: T955's pre-merge checks in `bin/team-merge` |
 | 5e | The coordinator's mechanical rules are the engine's checks, and the manual keeps judgment only | Paused: T662; its inventory of the coordinator's 36 rules is this step's input |
@@ -1247,7 +1250,7 @@ A row added for a path or a kind the tables lack follows the first line of this 
 | `bin/team-brief` | `team-core` | `vcs` | 5c | Briefs from `templates/` |
 | `bin/team-capacity` | `team-core` | `platform` | 5c | The admission rule of a launch; the limits are Platform's; its private `--tasks` serves `bin/team-sweep` alone and is not ported |
 | `bin/team-catch-up` | `team-core` | `vcs` | 5d | |
-| `bin/team-checkpoint` | `team-core` | `vcs` | 5d | Pushes the records, then anchors the lease at the pushed commit through `team lease anchor` |
+| `bin/team-checkpoint` | `team-core` | `vcs` | 5d | Pushes the records, then anchors the lease at the pushed commit through `team lease anchor`; reads the origin's `wip` refs once a run, and `--cpu` prints a run's CPU by its parts. Step 5d must keep that a repository in a build or Playwright folder is left out of a task's archive |
 | `bin/team-checks` | `team-core` | `vcs`, `platform` | 5d | A shared clone at the head, under the heavy-run lock |
 | `bin/team-ci-run` | `team-core` | `vcs` | 5d | |
 | `bin/team-ci-wait` | `team-core` | `vcs` | 5d | |
@@ -1260,7 +1263,7 @@ A row added for a path or a kind the tables lack follows the first line of this 
 | `bin/team-drill` | `team-core` | `none` | 5b | A drill's run becomes a ledger event |
 | `bin/team-handoff` | `team-core` | `platform`, `vcs` | 7 | The lease handoff, whose release goes through `team lease`; Rust at step 7's phase 3, after 2026-12-18 |
 | `bin/team-heavy` | `team-platform` | `platform` | 5d | The heavy-run lock and its scope: the trait here, each OS's body in its own crate |
-| `bin/team-janitor` | `team-core` | `stacks`, `platform` | 5c | Docker, `/tmp`, the home directory's caches and the worktrees' Rust build output |
+| `bin/team-janitor` | `team-core` | `stacks`, `platform` | 5c | Docker, `/tmp`, the home directory's caches and the worktrees' Rust build output; each dry run of `tmp` and `disk` ends on a line of counts and CPU seconds, which step 5c keeps while [the proof](proofs/costliest-scripts.md) cites it |
 | `bin/team-land` | `team-core` | `vcs` | 5d | The merge queue |
 | `bin/team-level` | `team-core` | `platform` | 5c | The resource level, a declared metric |
 | `bin/team-load-check` | `team-cli` | `harness`, `platform`, `vcs` | 8 | Probes what a worker reaches |
@@ -1291,7 +1294,7 @@ A row added for a path or a kind the tables lack follows the first line of this 
 | `bin/team-tickets` | `team-cli` | `none` | 5b | The planner's ticket and spec rules; until then `team-core`'s builder report runs it as a child; its private `--events` serves `bin/lib/inbox-rules` alone and is not ported |
 | `bin/team-time` | `team-core` | `api` | 5b | A read model view |
 | `bin/team-timers` | `teamd` | `platform`, `clock` | 3 to 7 | The heartbeat's schedule is `teamd`'s from step 3 on Linux and from step 7 on macOS, where `teamd`'s LaunchAgent runs `team-timers run`; its steps go at the step of the script each runs: the fence, probe, offline, back and lease steps at 7, the digest at 6, `team queue tidy` and `team-thread archive` at 4 (its reading of a conversation at 6), where the inbox's and `team-uptime`'s are already `teamd`'s own, the `team-current` and health alert steps at 5b, the checkpoint and GitHub steps at 5d, and the quota, `team-capacity`, `team-level`, `team-stack`, `team-janitor` and `lib/nightly-suite` steps at 5c, with the `finished` step (the stop of each finished session) and the `pack` step (`git gc` of the team home), which run no script of their own, at 5c with the launch and the janitor; the `ledger` step (the ledger scan), which runs no script of its own, and the `coordinator` step, whose live-session look runs none and whose findings run `team-sweep --json` (that half has `team-sweep`'s steps) and `team-quota status --json`, are not placed yet; on a headless host the `coordinator` step also starts `team-resume` or `claude-coordinator` when no coordinator is live, and that start moves with the harness's launch at step 5c |
-| `bin/team-tokens` | `team-cli` | `harness` | 5c | Reads each session's transcript into the usage record |
+| `bin/team-tokens` | `team-cli` | `harness` | 5c | Reads each session's transcript into the usage record; the export reads a transcript again only when it can change a day file |
 | `bin/team-topic` | `team-core` | `harness`, `api` | 6 | `topic_open`, with Daniel's `Attestation` from their request in the door, at most two topics open at once (a core rule); a topic session is a launch of the conversation kind, and its close files the topic's report |
 | `bin/team-ui` | `team-cli` | `api` | 6 | |
 | `bin/team-worker` | `team-core` | `harness`, `platform`, `vcs` | 5c | The launch: a session adopted into its task's slice, its shell in its confinement |
@@ -1342,7 +1345,7 @@ A row added for a path or a kind the tables lack follows the first line of this 
 | `bin/lib/channel-access.sh` | `door-discord` | `api` | 4 | |
 | `bin/lib/chrome.sh` | `team-platform` | `platform` | 8 | The trait here, each OS's path in its own crate |
 | `bin/lib/code` | `team-guard` | `none` | 8 | Config: the code paths |
-| `bin/lib/code-follow.sh` | `team-core` | `vcs`, `platform` | 5d, 7 | The code checkout's follow, with `team-merge`, `team-open` and `team-resume`: its lock, the fast-forward, the build, the service ensure and the once-only moves into `teamd` |
+| `bin/lib/code-follow.sh` | `team-core` | `vcs`, `platform` | 5d, 7 | The code checkout's follow, with `team-merge`, `team-open` and `team-resume`: its lock, the fast-forward, the build, the service ensure and the once-only moves into `teamd`; and the compile of the guards' Python modules, which goes with the guards at step 8 |
 | `bin/lib/command_rules.py` | `retires` | `harness` | 8 | On Linux; macOS keeps it until its confinement is decided. Its `gate-delete` row passes plain push forms alone against a delete by refspec on the gate's remote, which no deny rule can spell; among what it does not see: a split `git -C` value, a push git's `-c` config names, a remote `xargs -I` substitutes |
 | `bin/lib/command_text.py` | `retires` | `none` | 8 | On Linux; macOS keeps it until its confinement is decided |
 | `bin/lib/compact-hold.sh` | `harness-claude-code` | `harness` | 5c | |
@@ -1359,7 +1362,7 @@ A row added for a path or a kind the tables lack follows the first line of this 
 | `bin/lib/data-check` | `team-guard` | `none` | 8 | |
 | `bin/lib/delete_rules.py` | `retires` | `harness` | 8 | On Linux, where the write set is to hold a delete; macOS keeps it until its confinement is decided |
 | `bin/lib/discord-channels` | `door-discord` | `api` | 6 | Config: the door's channels, which `team.sh` reads too until step 6 |
-| `bin/lib/disk.sh` | `team-core` | `platform` | 5c | The home directory's caches and the worktrees' Rust build output, as capped stores |
+| `bin/lib/disk.sh` | `team-core` | `platform` | 5c | The home directory's caches and the worktrees' Rust build output, as capped stores; the job directories are listed by two `find`s a run, however many there are, and only a done or failed session's last change is asked. Its dry run's last line, which step 5c keeps while [the proof](proofs/costliest-scripts.md) cites it, counts both |
 | `bin/lib/doctor.d/` | `team-cli` | `platform`, `vcs` | 8 | One check per file, each a probe |
 | `bin/lib/drills.jq` | `team-model` | `none` | 5b | |
 | `bin/lib/drills.json` | `team-model` | `none` | 5b | Config: the drill registry |
@@ -1418,7 +1421,7 @@ A row added for a path or a kind the tables lack follows the first line of this 
 | `bin/lib/ticket_graph.py` | `team-cli` | `none` | 5b | |
 | `bin/lib/time.jq` | `team-model` | `none` | 5b | |
 | `bin/lib/tmp-leftovers` | `team-core` | `platform` | 5c | Config |
-| `bin/lib/tmp.sh` | `team-core` | `platform` | 5c | |
+| `bin/lib/tmp.sh` | `team-core` | `platform` | 5c | Its dry run's last line, the names looked at and the CPU seconds by part, which step 5c keeps while [the proof](proofs/costliest-scripts.md) cites the dry runs |
 | `bin/lib/tools.jq` | `team-cli` | `platform` | 8 | |
 | `bin/lib/tools.lock` | `team-cli` | `platform` | 8 | Config: the pinned tools |
 | `bin/lib/treehouse_state.py` | `team-cli` | `vcs` | 8 | With `team-pool-move` |

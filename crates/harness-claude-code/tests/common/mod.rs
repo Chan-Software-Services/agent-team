@@ -11,8 +11,8 @@ use std::path::Path;
 use harness_claude_code::verbs::{ClaudeCode, Places};
 use serde_json::{Value, json};
 use team_harness::harness::{SessionCalls, ToolCall};
+use team_platform::Environment;
 use team_platform::fake::FakePlatform;
-use team_platform::{Environment, Platform};
 
 #[allow(
     dead_code,
@@ -23,17 +23,6 @@ pub fn claude_code(root: &Path, stub: &str) -> ClaudeCode {
 }
 
 pub fn claude_code_with(root: &Path, stub: &str, script: impl FnOnce(&FakePlatform)) -> ClaudeCode {
-    claude_code_on(root, stub, |platform| {
-        script(&platform);
-        Box::new(platform)
-    })
-}
-
-pub fn claude_code_on(
-    root: &Path,
-    stub: &str,
-    wrap: impl FnOnce(FakePlatform) -> Box<dyn Platform>,
-) -> ClaudeCode {
     let bin = root.join("bin");
     fs::create_dir_all(&bin).expect("the stub's directory");
     let program = bin.join("claude");
@@ -44,7 +33,8 @@ pub fn claude_code_on(
     path.push(":/usr/bin:/bin");
     places.environment = vec![(OsString::from("PATH"), path)];
     let platform = FakePlatform::new(root).expect("a fake platform inside the root");
-    ClaudeCode::new(wrap(platform), places)
+    script(&platform);
+    ClaudeCode::new(Box::new(platform), places)
 }
 
 #[allow(

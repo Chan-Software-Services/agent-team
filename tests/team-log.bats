@@ -2876,6 +2876,56 @@ listed() {
   assert_contains "$output" "$five at a1b2c3d is not in every list Daniel may have been reading at Discord message "
 }
 
+# An item that left the waiting list and came back ends its id in the second it came back
+# (team-model's ItemId::again): that one time is no part of its PR's URL.
+@test "merge-approved in #coordinator counts a listed item opened again, and holds it to the rest of the list rule" {
+  opened_task T14
+  local pulls=https://github.com/owner/proj/pull again=/2026-12-08T01:00:00Z
+  local five=$pulls/5 six=$pulls/6 one=a1b2c3d4e5f60718293a4b5c6d7e8f9012345678
+  local two=b1b2c3d4e5f60718293a4b5c6d7e8f9012345678
+  run_bin -0 team-log T14 pr url=$five head=$one
+  run_bin -0 team-log T14 pr url=$six head=$two
+  listed 20 "1 $five$again a1b2c3d" "2 $six$again c1b2c3d"
+  run_bin -0 team-log T14 merge-approved url=$five message="$(soon)" head=$one item=1
+  run_bin -0 team-log T14 merge-approved url=$five message="$(soon)" head=$one
+  # The reopened item shows another head.
+  run_bin -1 team-log T14 merge-approved url=$six message="$(soon)" head=$two item=2
+  assert_contains "$output" "item 2 is not $six at b1b2c3d in every list Daniel may have been reading"
+  # Another number holds the PR.
+  run_bin -1 team-log T14 merge-approved url=$five message="$(soon)" head=$one item=2
+  assert_contains "$output" "item 2 is not $five at a1b2c3d in every list Daniel may have been reading"
+  # A newer list that gives 1 to another PR.
+  listed 5 "1 $six$again b1b2c3d"
+  run_bin -1 team-log T14 merge-approved url=$five message="$(soon)" head=$one item=1
+  assert_contains "$output" "item 1 is not $five at a1b2c3d in every list Daniel may have been reading"
+  run_bin -1 team-log T14 merge-approved url=$five message="$(soon)" head=$one
+  assert_contains "$output" "$five at a1b2c3d is not in every list Daniel may have been reading"
+}
+
+@test "merge-approved in #coordinator takes one time off a listed item's id, and nothing else" {
+  opened_task T14
+  local pulls=https://github.com/owner/proj/pull one=a1b2c3d4e5f60718293a4b5c6d7e8f9012345678
+  local again=/2026-12-08T01:00:00Z n
+  # The item of another PR, its number starting with this one's.
+  run_bin -0 team-log T14 pr url=$pulls/7 head=$one
+  local ids=("$pulls/75$again")
+  # Two times, a slash after the time, another way to write a time, no such day, and no time.
+  local ends=("$again/2026-12-08T02:00:00Z" "$again/" /2026-12-08T01:00:00+00:00
+    /2026-12-08T01:00:00.5Z /2026-02-30T01:00:00Z /files)
+  for n in "${!ends[@]}"; do
+    run_bin -0 team-log T14 pr url="$pulls/$((n + 8))" head=$one
+    ids+=("$pulls/$((n + 8))${ends[n]}")
+  done
+  local items=()
+  for n in "${!ids[@]}"; do items+=("$((n + 7)) ${ids[n]} a1b2c3d"); done
+  listed 20 "${items[@]}"
+  for n in "${!ids[@]}"; do
+    n=$((n + 7))
+    run_bin -1 team-log T14 merge-approved url="$pulls/$n" message="$(soon)" head=$one item="$n"
+    assert_contains "$output" "item $n is not $pulls/$n at a1b2c3d in every list Daniel may have been"
+  done
+}
+
 @test "merge-approved in #coordinator is held to the latest list posted 15 minutes before it, and the lists after it, never to older ones" {
   opened_task T14
   local five=https://github.com/owner/proj/pull/5 one=a1b2c3d4e5f60718293a4b5c6d7e8f9012345678 two=b1b2c3d4e5f60718293a4b5c6d7e8f9012345678
@@ -2946,29 +2996,51 @@ listed() {
 merge-approved $reply"
 }
 
-# The three stops of T14 (plan_task) logged from one message, as the coordinator logs what Daniel
-# typed in its session: typed_stops <message>
-typed_stops() {
-  local note="typed in the coordinator's session"
-  run_bin -0 team-log T14 held message="$1" note="$note" reason="Daniel holds it"
-  run_bin -0 team-log T14 plan-approval-withdrawn message="$1" note="$note"
-  run_bin -0 team-log T14 merge-default-withdrawn scope=task message="$1" channel=1563000000000000000 note="$note"
-  assert_equal "$(jq -r 'select(.note) | "\(.event) \(.message.id) \(.note)"' "$TEAM_HOME/ledger.jsonl")" "held $1 $note
-plan-approval-withdrawn $1 $note
-merge-default-withdrawn $1 $note"
-}
-
-@test "a stop typed in the coordinator's session is logged from the bot's post of it in the task's thread" {
+# T14 (plan_task) with the words a typed stop ends all standing: the coordinator's plan approval,
+# which is the default merge word, and Daniel's standing merge word, a line of the ledger, since
+# logging it would start a door that outlives the test's teamd.
+words_stand() {
   plan_task
+  jq -cn --arg channel "$COORDINATOR" '{ts: "2026-01-01T00:00:00Z", task: "T14", event: "merge-delegated",
+    message: "1562999999999999999", channel: $channel}' >>"$TEAM_HOME/ledger.jsonl"
   plan_ruling T14
   run_bin -0 team-log T14 plan-approved by=coordinator
+}
+
+# Each stop that sops/merging.md's typed-stop line names, logged on T14 (words_stand) from one
+# message, as the coordinator logs what Daniel typed in its session; then T14 is held and no word
+# they end stands, by the definitions of bin/lib/ledger.jq: typed_stops <message>
+typed_stops() {
+  local note="typed in the coordinator's session" thread=1563000000000000000 kind stops fields logged=""
+  stops=$(grep -F -- '- A typed "no", hold or withdrawal' "$REPO_ROOT/sops/merging.md" | grep -oE '`(held|[a-z-]+-withdrawn)`' | tr -d '`')
+  for kind in $stops; do
+    case $kind in
+      held) fields=(reason="Daniel holds it") ;;
+      plan-approval-withdrawn) fields=() ;;
+      merge-default-withdrawn) fields=(scope=task channel="$thread") ;;
+      merge-delegation-withdrawn) fields=(channel="$thread") ;;
+      *)
+        echo "the typed-stop line names $kind, whose fields this test does not know" >&2
+        return 1
+        ;;
+    esac
+    run_bin -0 team-log T14 "$kind" message="$1" note="$note" "${fields[@]}"
+    logged+="${logged:+$'\n'}$kind $1 $note"
+  done
+  assert_equal "$(jq -r 'select(.note) | "\(.event) \(.message.id) \(.note)"' "$TEAM_HOME/ledger.jsonl")" "$logged"
+  assert_equal "$(jq -L "$REPO_ROOT/bin/lib" -sc 'include "ledger"; include "upcast"; map(wire_upcast)
+    | {held: any(lifecycle.parks[]; .kind == "held"), plan: plan_approval.state, standing_word: (delegation != null),
+       default_withdrawn: (default_events as $e | task_projects as $p | $e | default_withdrawals($p) | length > 0)}' "$TEAM_HOME/ledger.jsonl")" \
+    '{"held":true,"plan":"withdrawn","standing_word":false,"default_withdrawn":true}'
+}
+
+@test "each stop typed in the coordinator's session is logged from the bot's post of it in the task's thread, and no word it ends still stands" {
+  words_stand
   typed_stops "$(message_in 1563000000000000000 98 999)"
 }
 
-@test "a stop typed in the coordinator's session is logged from the thread's own id while the door is down" {
-  plan_task
-  plan_ruling T14
-  run_bin -0 team-log T14 plan-approved by=coordinator
+@test "each stop typed in the coordinator's session is logged from the thread's own id while the door is down, and no word it ends still stands" {
+  words_stand
   # No Discord, and a door started anew that finds none.
   export TEAM_DISCORD_API=http://127.0.0.1:1/api/v10
   teamd_test_stop

@@ -18,10 +18,11 @@
 # files and up to as many as test-shards for a change touching most of the suite; by hand, its
 # clock-base input names the base, the empty tree's 4b825dc642cb6eb9a060e54bf8d69288fbee4904 for
 # every bats file.
-# The shards split the bats files by each file's seconds in the latest successful CI run, which
-# shard-plan reads through the Actions API (tests/shards update --to) and hands every shard as the
-# timings artifact, which each names by TESTS_TIMINGS beside the committed tests/timings.tsv, so
-# the split never goes stale; when it cannot read a run it warns once and hands on the committed
+# The shards split the bats files by each file's seconds in the merge queue's latest successful CI
+# run, never a run of another event, which may be an unmerged branch's. shard-plan reads it
+# through the Actions API (tests/shards update --to) and hands every shard as the timings
+# artifact, which each names by TESTS_TIMINGS beside the committed tests/timings.tsv, so the split
+# never goes stale; when it cannot read a run it warns once and hands on the committed
 # tests/timings.tsv. The artifact is kept 30 days, GitHub's window for rerunning a job, so a
 # rerun shard splits by the file its run's others did. It is the one job whose token reads the
 # Actions runs (actions: read); every other job's reads the contents alone.
@@ -97,8 +98,8 @@ jobs:
           echo "$HOME/.local/bin" >>"$GITHUB_PATH"
       - run: tests/run shellcheck
 
-  # The timings the shards split by: each bats file's seconds in the latest successful CI run,
-  # else the committed tests/timings.tsv, with one warning naming why; and the count of shards
+  # The timings the shards split by: each bats file's seconds in the merge queue's latest
+  # successful CI run, else the committed tests/timings.tsv, with one warning naming why; and the count of shards
   # that keeps each within its budget by them (tests/shards plan), and, for future-clock, the base
   # it runs the files touched since and the count of shards those files need (plan --files).
   shard-plan:
@@ -112,13 +113,13 @@ jobs:
       clock_shards: ${{ steps.clock.outputs.shards }}
     permissions:
       contents: read # the checkout
-      actions: read # the latest successful run's shard jobs and their logs
+      actions: read # the merge queue's run's shard jobs and their logs
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
           persist-credentials: false
-      - name: Read the latest successful run's timings
+      - name: Read the merge queue's latest successful run's timings
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}

@@ -848,7 +848,7 @@ EOF
   }
   # The code's file names the guard by $HOME, which the hook's shell expands: with the code
   # checkout at ~/agent-team it is this checkout's, and passes.
-  jq -e '.hooks.PreToolUse[] | select(.matcher == "Bash") | .hooks[] | select(.command == "\"$HOME/agent-team/bin/hooks/command-guard\"" and .onFailure == "block" and .timeout == 10)' "$off" >/dev/null
+  jq -e '.hooks.PreToolUse[] | select(.matcher == "Bash") | .hooks[] | select(.command == "\"$HOME/agent-team/bin/hooks/command-guard\"" and .onFailure == "block" and .timeout == 60)' "$off" >/dev/null
   printf '%s\n' 'agent: claude' "$args" >"$config"
   run_bin -0 team-doctor
   assert_equal "$(line_of gate-agent)" "$(unguarded "$off")"

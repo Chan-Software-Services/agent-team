@@ -30,17 +30,25 @@
 # GitHub. Its memory is the team home's memory/assistant/ (autoMemoryDirectory), not the
 # coordinator's, though both run in the team home. Its role prompt is roles/assistant.md, appended
 # to the system prompt, and its skills, day, walk and zone, load from plugins/assistant-skills; no
-# other session loads them. Its MCP config, ~/.local/state/agent-team/assistant.mcp.json, names no
-# server, and its settings deny every server `claude mcp list` names in the team home but the
-# Discord plugin's, as claude-coordinator's do (bin/lib/launch.sh). Its session runs on the worker
-# login when bin/lib/worker-login names one, by its settings' env, as the coordinator's does. It
-# runs on the assistant line of the team home's models.toml as the coordinator runs on its own (team
-# models, sops/models.md): the line's model and effort as --model and --effort, its subagent fields
-# in its settings' env, an axis no line names on the settings' word, and a file that does not read a
-# warning, launching on the settings' word (launch_models in bin/lib/launch.sh). It runs with the
-# user settings' Remote Control, as the coordinator does, and compacts at 200k tokens by the
-# launch's --autocompact flag, idle from 100k. Once claude --bg has started it, the launch appends
-# what it runs on to the team home's sessions.jsonl, as the coordinator's does (launch_log).
+# other session loads them. Its starting context is trimmed as the coordinator's is: its settings
+# deny, by bare name, the tools it never calls (the coordinator's own list), which leaves their
+# definitions out of the session, turn the task reminder off (CLAUDE_CODE_TODO_REMINDER_MODE), and
+# turn off the skills synced from claude.ai (syncClaudeAiSkills) and the ones bundled with Claude
+# Code (disableBundledSkills); and each launch, the load check's too, turns off every personal
+# skill in ${CLAUDE_CONFIG_DIR:-~/.claude}/skills but consult (the code's claude/skills), research,
+# kept by name, and one named like a skill of its own (launch_skills_off in bin/lib/launch.sh), so
+# one Daniel adds later is off at the next launch. Its MCP config,
+# ~/.local/state/agent-team/assistant.mcp.json, names no server, and its settings deny every server
+# `claude mcp list` names in the team home but the Discord plugin's, as claude-coordinator's do
+# (bin/lib/launch.sh). Its session runs on the worker login when bin/lib/worker-login names one, by
+# its settings' env, as the coordinator's does. It runs on the assistant line of the team home's
+# models.toml as the coordinator runs on its own (team models, sops/models.md): the line's model and
+# effort as --model and --effort, its subagent fields in its settings' env, an axis no line names on
+# the settings' word, and a file that does not read a warning, launching on the settings' word
+# (launch_models in bin/lib/launch.sh). It runs with the user settings' Remote Control, as the
+# coordinator does, and compacts at 200k tokens by the launch's --autocompact flag, idle from 100k.
+# Once claude --bg has started it, the launch appends what it runs on to the team home's
+# sessions.jsonl, as the coordinator's does (launch_log).
 #
 # It refuses (exit 1), in this order: while another launch holds the non-blocking flock on
 # ~/.local/state/agent-team/assistant-launch.lock; while `claude agents --json --all` lists a
@@ -92,6 +100,9 @@ done
 # The role, the settings and the hooks are code: they come from this checkout, beside bin/.
 code=$TEAM_CODE
 state=$HOME/.claude/channels/discord-assistant
+# What launch_skills_off leaves on: research, a personal skill, by its name, and the skills of the
+# assistant's plugin and of the code's claude/ (consult).
+skills_on=(--keep research "$code/plugins/assistant-skills" "$code/claude")
 
 # The load check's assistant: the same settings and role prompt, the Discord plugin off and no
 # --channels, so it hears and posts nothing, and neither the Stop hook nor the start digest, so
@@ -109,6 +120,7 @@ if [[ -n $load_check ]]; then
     | .remoteControlAtStartup = false' \
     "$code/assistant.settings.json" >"$template"
   launch_settings "$template" "" "" "$settings" "$mcp" "@TEAM_HOME@=$TEAM_HOME" "@DISCORD_STATE_DIR@=$state"
+  launch_skills_off "$settings" "${skills_on[@]}"
   launch_models assistant.load-check "$settings"
   out=$(claude --bg --name T0-assistant \
     ${LAUNCH_MODEL_ARGS[@]+"${LAUNCH_MODEL_ARGS[@]}"} \
@@ -149,6 +161,7 @@ settings=$LAUNCH_STATE/assistant.settings.json
 # connector.
 launch_settings "$code/assistant.settings.json" "" "" "$settings" "$mcp" \
   "@TEAM_HOME@=$TEAM_HOME" "@DISCORD_STATE_DIR@=$state"
+launch_skills_off "$settings" "${skills_on[@]}"
 launch_models assistant "$settings"
 
 mkdir -p "$state"
