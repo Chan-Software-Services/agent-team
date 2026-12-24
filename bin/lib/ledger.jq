@@ -347,10 +347,17 @@ def snowflake_ms: (tonumber / 4194304 | floor) + 1420070400000;
 # time order, the id and time those of the list's first message (a snowflake's time, so no clock of
 # the team's enters).
 # numbered: the list numbers an item $number (true of every list for a word with no item); shows:
-# the list has the PR's merge item (request/pr/<url>) with a line naming the head, "at <head7>",
-# under $number, or at any number for a word with no item. A list whose numbered is false is not one
-# the number could have meant.
+# the list has the PR's merge item (request/pr/<url>, and /<UTC second> after it once the item was
+# opened again) with a line naming the head, "at <head7>", under $number, or at any number for a
+# word with no item. A list whose numbered is false is not one the number could have meant.
 def list_shown($url; $head; $number; $at_ms):
+  # An item's id without the one time it was opened again, in the form team-model's opened_again
+  # takes: a real second, written as YYYY-MM-DDTHH:MM:SSZ.
+  def first_id:
+    (split("/") | last // "") as $end
+    | if ($end | test("\\A[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z\\z"))
+        and (try ($end | fromdateiso8601 | todate) catch null) == $end
+      then rtrimstr("/\($end)") else . end;
   ($url | canonical_url | rtrimstr("/")) as $url
   | ($head | ascii_downcase | .[0:7]) as $head7
   | ([.[] | select(.event == "inbox-posted")
@@ -364,7 +371,8 @@ def list_shown($url; $head; $number; $at_ms):
       | {id, ms, ts: (.ms / 1000 | floor | todate),
          numbered: ($number == null or any($items[]; .number == $number)),
          shows: any($items[]; ($number == null or .number == $number)
-           and ((.item // "") | ltrimstr("request/pr/") | canonical_url | rtrimstr("/")) == $url
+           and ((.item // "") | first_id | ltrimstr("request/pr/") | canonical_url
+             | rtrimstr("/")) == $url
            and ((.item // "") | startswith("request/pr/"))
            and ((.line // "") | contains("at \($head7) ")))}];
 
