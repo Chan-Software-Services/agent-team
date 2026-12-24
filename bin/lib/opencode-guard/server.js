@@ -11,12 +11,13 @@
 // that call alone, unrun, the error's message shown to the agent. The handler reads the tool name
 // as the hook sees it, event.tool, and judges by its row in the tool list beside this file,
 // tools.js, which names each tool a gate agent may call, so a name with no row there is refused:
-// - shell, the one judged tool: gives this checkout's bin/hooks/command-guard a Claude-shaped input, tool_name "Bash",
-//   tool_input.command the call's event.input.command, and cwd its workdir resolved against
-//   ctx.location.directory (that directory itself when the call has none), with CLAUDE_PROJECT_DIR
-//   the session's project directory, ctx.location.project.directory (left to command-guard's own
-//   git lookup when that is not a string or is "/"), and no AGENT_TEAM_ROLE, AGENT_TEAM_TASK or
-//   CLAUDE_JOB_DIR, so the gate's agents take the no-role suffix and have no job tmp.
+// - shell, the one judged tool: gives this checkout's bin/hooks/command-guard a Claude-shaped
+//   input, tool_name "Bash", tool_input.command the call's event.input.command, and cwd its
+//   workdir resolved against ctx.location.directory (that directory itself when the call has
+//   none), with CLAUDE_PROJECT_DIR the session's project directory,
+//   ctx.location.project.directory (left to command-guard's own git lookup when that is not a
+//   string or is "/"), and no AGENT_TEAM_ROLE, AGENT_TEAM_TASK or CLAUDE_JOB_DIR, so the gate's
+//   agents take the no-role suffix and have no job tmp.
 //   command-guard's exit 0 passes the call; its exit 2 refuses it with its stderr, which ends with
 //   command-guard's checks line; any other end (an exit code, a signal, its 10-second timeout, a
 //   start that fails, a command that is not a string) refuses it too, naming why, so a guard that
