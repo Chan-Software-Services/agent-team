@@ -13,9 +13,10 @@
 // another tool it is the tool's registry name, <namespace>_<name> with every character outside
 // [a-zA-Z0-9_-] as "_" (an MCP server's tool: <server>_<tool>).
 // The rows are OpenCode 2.5.1's, read from its source (packages/core/src/tool/plugin/): the tools it
-// offers a gate agent directly are allowed or judged, and of the rest (the tools behind a flag,
-// inside Code Mode's catalog, of the browser plugin), only the four that needed their own reason
-// have a row. A move of bin/lib/tools.lock's opencode pin rereads the list against the new version.
+// offers a gate agent directly, but Code Mode's execute, are allowed or judged, and of the rest
+// (the tools behind a flag, inside Code Mode's catalog, of the browser plugin), only the three that
+// needed their own reason have a row. A move of bin/lib/tools.lock's opencode pin rereads the list
+// against the new version.
 export const tools = {
   shell: { verdict: "judged", why: "runs a command, which command-guard reads first" },
   read: { verdict: "allowed", why: "reads a file or lists a directory, and runs no command" },

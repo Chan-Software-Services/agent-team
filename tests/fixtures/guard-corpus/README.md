@@ -104,7 +104,7 @@ When `TEAM_GUARD_REPORT` names a file, every run of a guard with checks, a pass 
 Two hooks of one call may append to one report at once, each one line in one write; the runner gives each hook run a report file of its own, so no test rests on that.
 
 A case of role `gate` must get the same outcome through the opencode gate's plugin, `bin/lib/opencode-guard/server.js`, which runs `command-guard` on an OpenCode 2 `shell` call: `tests/guard-injection.bats`, through `tests/helpers/opencode-driver.mjs` (which loads the plugin directory as OpenCode 2 does), gives a `Bash` case's `tool_input` as the `shell` call's input and its `cwd` as that input's `workdir`; a case of any other tool goes in as that tool lower-cased.
-The plugin refuses every name its tool list, `bin/lib/opencode-guard/tools.js`, does not allow, so a `gate` case of such a tool fails there whatever `command-guard` answers.
+The plugin refuses every name its tool list, `bin/lib/opencode-guard/tools.js`, neither allows nor judges, so a `gate` case whose `raw` input names such a tool as its `tool_name` fails there whatever `command-guard` answers; a case whose `tool` is not `Bash` fails before the plugin, since no hook of the gate's settings takes it.
 A `raw` input runs through the plugin only when it is an object with a `tool_name` and a `tool_input` object, the shape an OpenCode call can carry.
 Where the plugin cannot read the command and runs no `command-guard`, its own checks line, `opencode-guard checks: command; could not decide at command.`, must carry the case's outcome.
 
