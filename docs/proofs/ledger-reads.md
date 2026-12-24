@@ -187,6 +187,8 @@ jq on the open tasks' lines: fromjson on raw lines 0.0188, its own parse 0.0153
 
 What makes a figure doubtful:
 
+- The figures by the clock, `wall` in the output above, were taken while other workers' sessions loaded the machine.
+  So they say little about the reads, and nothing here rests on them: the metric, the prices, the bounds and the gap are all CPU time.
 - The prices are those of one command each, and not shown to be the least.
   The pass is a `grep` for one fixed text, its own start included, since a look that tells nothing about a line finds no event.
   The parse reads each line as raw text first, and jq's own parse is cheaper.
