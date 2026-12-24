@@ -2996,6 +2996,48 @@ plan_walk() {
   assert_contains "$output" "--sessions takes the file of a session list"
 }
 
+@test "plan: made from the lines of the open tasks alone, a closed one that withdrew the default word adding nothing" {
+  plan_machine
+  # Closed T5 was stowed, and closed T6, opened last, withdrew the word: each has a session live.
+  plan_task T5 12:30 builder:aaaa0051
+  plan_event T5 12:40 stowed '{machine: "home-pc", worktrees: [], roles: ["builder"], cause: "level"}'
+  plan_task T6 13:00 builder:aaaa0061
+  plan_event T6 13:10 merge-default-withdrawn '{scope: "conventioner", message: "1564100000000000001", channel: "1562486564871995482"}'
+  plan_event T5 13:20 closed '{archive: [], returned: [], kept: []}'
+  plan_event T6 13:20 closed '{archive: [], returned: [], kept: []}'
+  live aaaa0051 T5-builder idle
+  live aaaa0061 T6-builder idle
+  plan_level 60 minor
+  # No jq is given the whole ledger.
+  fails_on_call jq "$TEAM_HOME/ledger.jsonl"
+  assert_equal "$(plan_verdict)" '[true,true,9.6,14.5]'
+  assert_equal "$(plan_steps)" "[\"stop\",\"T1\",\"reviewer\",\"aaaa0012\",1]
+[\"stop\",\"T4\",\"planner\",\"aaaa0041\",0.5]
+[\"stop\",\"T3\",\"conventioner-3\",\"$HOME/wt/T3\",3]
+[\"stow\",\"T3\",4]"
+}
+
+@test "plan: reads the ledger once, and not at all with --tasks" {
+  local sessions=$BATS_TEST_TMPDIR/sessions.json tasks=$BATS_TEST_TMPDIR/tasks.json
+  plan_machine
+  echo '[]' >"$sessions"
+  echo '[]' >"$tasks"
+  count_ledger_reads
+  run_bin -0 team-capacity plan --sessions "$sessions" --tasks "$tasks"
+  assert_equal "$(ledger_reads team-capacity)" 0
+  run_bin -0 team-capacity plan
+  assert_equal "$(ledger_reads team-capacity)" 1
+}
+
+@test "plan: a ledger that cannot be read is named" {
+  plan_machine
+  chmod a-r "$TEAM_HOME/ledger.jsonl"
+  [[ ! -r $TEAM_HOME/ledger.jsonl ]] || skip "this user reads any file"
+  run_bin -1 --separate-stderr team-capacity plan
+  assert_equal "$output" ""
+  assert_equal "$stderr" "team-capacity: could not read $TEAM_HOME/ledger.jsonl"
+}
+
 @test "plan: --tasks gives the plan that reading the ledger gives, also with the ledger gone" {
   local sessions=$BATS_TEST_TMPDIR/sessions.json tasks=$BATS_TEST_TMPDIR/tasks.json whole
   plan_machine

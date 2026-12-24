@@ -312,14 +312,10 @@ done < <(grep . "$scratch/ledger-out")
 
 # Each open worktree of each open task, as {task, project, branch, worktree, archive, ticket}, with
 # its label, "T<n> <project>", a ticket worktree's "T<n> <project>--NN", and its wip branch.
-worktrees=()
-if [[ -e $TEAM_HOME/ledger.jsonl ]]; then
-  mapfile -t worktrees < <(ledger_jq 'ledger_events | by_task | to_entries | sort_by(.key[1:] | tonumber) | .[]
-    | .key as $task | .value | select(task_status == "open") | archived_worktrees($home)
-    | (if .ticket == null then "" else "--\(.ticket)" end) as $nn
-    | . + {task: $task, label: "\($task) \(.project)\($nn)", wip: "wip/\(.project)/\($task)\($nn)"}' \
-    -nRc "$TEAM_HOME/ledger.jsonl")
-fi
+mapfile -t worktrees < <(ledger_read open 'open_ledger_events | by_task | to_entries | sort_by(.key[1:] | tonumber) | .[]
+  | .key as $task | .value | select(task_status == "open") | archived_worktrees($home)
+  | (if .ticket == null then "" else "--\(.ticket)" end) as $nn
+  | . + {task: $task, label: "\($task) \(.project)\($nn)", wip: "wip/\(.project)/\($task)\($nn)"}' -nRc)
 
 # Those the last checkpoint skipped at its deadline first, in its order, then the rest.
 if [[ -s $first ]] && ((${#worktrees[@]})); then

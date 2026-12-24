@@ -1439,8 +1439,7 @@ release() {
 
 # The stow and resume plans, as the header's plan says.
 plan() {
-  local ledger=$TEAM_HOME/ledger.jsonl
-  [[ -e $ledger ]] || ledger=/dev/null
+  local ledger=$TEAM_HOME/ledger.jsonl reader=(ledger_read open)
   read_settings
   if [[ -n $sessions_file ]]; then
     LIVE_SESSIONS=$(jq -ce 'select(type == "array")' "$sessions_file" 2>/dev/null) ||
@@ -1454,12 +1453,14 @@ plan() {
   read_level_and_admitted || die "$(level_error)"
   costs_json "$stacks_seen"
   live_sessions
-  # With --tasks the program's input is nothing, and the ledger need not be readable.
-  [[ -z $tasks_file ]] || ledger=/dev/null
-  [[ -r $ledger ]] || die "could not read $ledger"
-  # The open tasks (--tasks' file, else plan_tasks over the ledger's) and the plan in one program,
-  # the ledger its input.
-  ledger_jq --include capacity --include stack '
+  # With --tasks the program reads no input, and the ledger need not be readable.
+  if [[ -n $tasks_file ]]; then
+    reader=(ledger_jq)
+  elif [[ -e $ledger && ! -r $ledger ]]; then
+    die "could not read $ledger"
+  fi
+  # The open tasks (--tasks' file, else plan_tasks over the ledger's) and the plan in one program.
+  "${reader[@]}" --include capacity --include stack '
     $sessions_f[0] as $sessions
     | capacity_plan({settings: ($given | capacity_settings), current: $level[0],
                    readings: ($readings | split("\n") | stored_readings | .readings),
@@ -1468,7 +1469,7 @@ plan() {
                    sessions: $sessions})' -nR \
     --slurpfile tasks_f "${tasks_file:-/dev/null}" --argjson given "$GIVEN" --slurpfile sessions_f <(printf '%s\n' "$LIVE_SESSIONS") --rawfile readings <(cat "$READINGS" 2>/dev/null || true) \
     --slurpfile level "$work/level.json" --slurpfile costs "$work/costs.json" --slurpfile heavy "$work/heavy.json" \
-    --slurpfile admitted "$work/admitted.json" "$ledger" >"$work/plan.json" || die "could not make the plan"
+    --slurpfile admitted "$work/admitted.json" >"$work/plan.json" || die "could not make the plan"
   if ((json)); then
     cat "$work/plan.json"
   else
