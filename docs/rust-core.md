@@ -1252,7 +1252,7 @@ A row added for a path or a kind the tables lack follows the first line of this 
 | `bin/team-brief` | `team-core` | `vcs` | 5c | Briefs from `templates/` |
 | `bin/team-capacity` | `team-core` | `platform` | 5c | The admission rule of a launch and of a run; the limits are Platform's; its private `--tasks` serves `bin/team-sweep` alone and is not ported |
 | `bin/team-catch-up` | `team-core` | `vcs` | 5d | |
-| `bin/team-checkpoint` | `team-core` | `vcs` | 5d | Pushes the records, then anchors the lease at the pushed commit through `team lease anchor` |
+| `bin/team-checkpoint` | `team-core` | `vcs` | 5d | Pushes the records, then anchors the lease at the pushed commit through `team lease anchor`; reads the origin's `wip` refs once a run, and `--cpu` prints a run's CPU by its parts. Step 5d must keep that a repository in a build or Playwright folder is left out of a task's archive |
 | `bin/team-checks` | `team-core` | `vcs`, `platform` | 5d | A shared clone at the head, under the heavy-run lock |
 | `bin/team-ci-run` | `team-core` | `vcs` | 5d | |
 | `bin/team-ci-wait` | `team-core` | `vcs` | 5d | |
@@ -1265,7 +1265,7 @@ A row added for a path or a kind the tables lack follows the first line of this 
 | `bin/team-drill` | `team-core` | `none` | 5b | A drill's run becomes a ledger event |
 | `bin/team-handoff` | `team-core` | `platform`, `vcs` | 7 | The lease handoff, whose release goes through `team lease`; Rust at step 7's phase 3, after 2026-12-18 |
 | `bin/team-heavy` | `team-platform` | `platform` | 5d | The heavy-run lock, the run table and a run's scope: the trait here, each OS's body in its own crate |
-| `bin/team-janitor` | `team-core` | `stacks`, `platform` | 5c | Docker, `/tmp`, the home directory's caches and the worktrees' Rust build output |
+| `bin/team-janitor` | `team-core` | `stacks`, `platform` | 5c | Docker, `/tmp`, the home directory's caches and the worktrees' Rust build output; each dry run of `tmp` and `disk` ends on a line of counts and CPU seconds, which step 5c keeps while [the proof](proofs/costliest-scripts.md) cites it |
 | `bin/team-land` | `team-core` | `vcs` | 5d | The merge queue |
 | `bin/team-level` | `team-core` | `platform` | 5c | The resource level, a declared metric |
 | `bin/team-load-check` | `team-cli` | `harness`, `platform`, `vcs` | 8 | Probes what a worker reaches |
@@ -1296,7 +1296,7 @@ A row added for a path or a kind the tables lack follows the first line of this 
 | `bin/team-tickets` | `team-cli` | `none` | 5b | The planner's ticket and spec rules; until then `team-core`'s builder report runs it as a child; its private `--events` serves `bin/lib/inbox-rules` alone and is not ported |
 | `bin/team-time` | `team-core` | `api` | 5b | A read model view |
 | `bin/team-timers` | `teamd` | `platform`, `clock` | 3 to 7 | The heartbeat's schedule is `teamd`'s from step 3 on Linux and from step 7 on macOS, where `teamd`'s LaunchAgent runs `team-timers run`; its steps go at the step of the script each runs: the fence, probe, offline, back and lease steps at 7, the digest at 6, `team queue tidy` and `team-thread archive` at 4 (its reading of a conversation at 6), where the inbox's and `team-uptime`'s are already `teamd`'s own, the `team-current` and health alert steps at 5b, the checkpoint and GitHub steps at 5d, and the quota, `team-capacity`, `team-level`, `team-stack`, `team-janitor` and `lib/nightly-suite` steps at 5c, with the `finished` step (the stop of each finished session) and the `pack` step (`git gc` of the team home), which run no script of their own, at 5c with the launch and the janitor; the `ledger` step (the ledger scan), which runs no script of its own, and the `coordinator` step, whose live-session look runs none and whose findings run `team-sweep --json` (that half has `team-sweep`'s steps) and `team-quota status --json`, are not placed yet; on a headless host the `coordinator` step also starts `team-resume` or `claude-coordinator` when no coordinator is live, and that start moves with the harness's launch at step 5c |
-| `bin/team-tokens` | `team-cli` | `harness` | 5c | Reads each session's transcript into the usage record |
+| `bin/team-tokens` | `team-cli` | `harness` | 5c | Reads each session's transcript into the usage record; the export reads a transcript again only when it can change a day file |
 | `bin/team-topic` | `team-core` | `harness`, `api` | 6 | `topic_open`, with Daniel's `Attestation` from their request in the door, at most two topics open at once (a core rule); a topic session is a launch of the conversation kind, and its close files the topic's report |
 | `bin/team-ui` | `team-cli` | `api` | 6 | |
 | `bin/team-worker` | `team-core` | `harness`, `platform`, `vcs` | 5c | The launch: a session adopted into its task's slice, its shell in its confinement |
@@ -1347,7 +1347,7 @@ A row added for a path or a kind the tables lack follows the first line of this 
 | `bin/lib/channel-access.sh` | `door-discord` | `api` | 4 | |
 | `bin/lib/chrome.sh` | `team-platform` | `platform` | 8 | The trait here, each OS's path in its own crate |
 | `bin/lib/code` | `team-guard` | `none` | 8 | Config: the code paths |
-| `bin/lib/code-follow.sh` | `team-core` | `vcs`, `platform` | 5d, 7 | The code checkout's follow, with `team-merge`, `team-open` and `team-resume`: its lock, the fast-forward, the build, the service ensure and the once-only moves into `teamd` |
+| `bin/lib/code-follow.sh` | `team-core` | `vcs`, `platform` | 5d, 7 | The code checkout's follow, with `team-merge`, `team-open` and `team-resume`: its lock, the fast-forward, the build, the service ensure and the once-only moves into `teamd`; and the compile of the guards' Python modules, which goes with the guards at step 8 |
 | `bin/lib/command_rules.py` | `retires` | `harness` | 8 | On Linux; macOS keeps it until its confinement is decided. Its `gate-delete` row passes plain push forms alone against a delete by refspec on the gate's remote, which no deny rule can spell; among what it does not see: a split `git -C` value, a push git's `-c` config names, a remote `xargs -I` substitutes |
 | `bin/lib/command_text.py` | `retires` | `none` | 8 | On Linux; macOS keeps it until its confinement is decided |
 | `bin/lib/compact-hold.sh` | `harness-claude-code` | `harness` | 5c | |
@@ -1364,7 +1364,7 @@ A row added for a path or a kind the tables lack follows the first line of this 
 | `bin/lib/data-check` | `team-guard` | `none` | 8 | |
 | `bin/lib/delete_rules.py` | `retires` | `harness` | 8 | On Linux, where the write set is to hold a delete; macOS keeps it until its confinement is decided |
 | `bin/lib/discord-channels` | `door-discord` | `api` | 6 | Config: the door's channels, which `team.sh` reads too until step 6 |
-| `bin/lib/disk.sh` | `team-core` | `platform` | 5c | The home directory's caches and the worktrees' Rust build output, as capped stores |
+| `bin/lib/disk.sh` | `team-core` | `platform` | 5c | The home directory's caches and the worktrees' Rust build output, as capped stores; the job directories are listed by two `find`s a run, however many there are, and only a done or failed session's last change is asked. Its dry run's last line, which step 5c keeps while [the proof](proofs/costliest-scripts.md) cites it, counts both |
 | `bin/lib/doctor.d/` | `team-cli` | `platform`, `vcs` | 8 | One check per file, each a probe |
 | `bin/lib/drills.jq` | `team-model` | `none` | 5b | |
 | `bin/lib/drills.json` | `team-model` | `none` | 5b | Config: the drill registry |
@@ -1422,7 +1422,7 @@ A row added for a path or a kind the tables lack follows the first line of this 
 | `bin/lib/ticket_graph.py` | `team-cli` | `none` | 5b | |
 | `bin/lib/time.jq` | `team-model` | `none` | 5b | |
 | `bin/lib/tmp-leftovers` | `team-core` | `platform` | 5c | Config |
-| `bin/lib/tmp.sh` | `team-core` | `platform` | 5c | |
+| `bin/lib/tmp.sh` | `team-core` | `platform` | 5c | Its dry run's last line, the names looked at and the CPU seconds by part, which step 5c keeps while [the proof](proofs/costliest-scripts.md) cites the dry runs |
 | `bin/lib/tools.jq` | `team-cli` | `platform` | 8 | |
 | `bin/lib/tools.lock` | `team-cli` | `platform` | 8 | Config: the pinned tools |
 | `bin/lib/treehouse_state.py` | `team-cli` | `vcs` | 8 | With `team-pool-move` |
