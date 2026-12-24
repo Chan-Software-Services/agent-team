@@ -1241,9 +1241,9 @@ $REPO_ROOT/bin/team hook codegraph-reminder"
     fi
     settings=$(generated settings "$role")
     expected="team guard fence block 60
-command-guard block 10
+command-guard block 60
 team hook codegraph-reminder null 10
-session-records-guard block 10"
+session-records-guard block 60"
     case $role in
       planner | reviewer) expected+=$'\nscratch-only-edits block 30' ;;
       ops) expected+=$'\nscratch-only-edits block 30\nops-log block 30' ;;
