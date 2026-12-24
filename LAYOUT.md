@@ -80,7 +80,7 @@ One path per bullet and one thing per line of at most 300 characters, alphabetic
     - `prices.json`: each model's list prices per million tokens with the date read and the source, the weights `team-tokens` gives each reply.
     - `probe.json`: the refusal probe's data: each attempt `team-load-check --probe` has a worker role or the assistant make, the layer that should refuse it or a read's marker, each deny rule in a family, their PreToolUse hooks with an attempt or why none, and its GitHub calls as the worker login.
     - `quota.sh`: the one Bash reader of `team-quota status --json`, its timeout and its reasons, which `team-capacity status` and the heartbeat's quota step take, and `team-tokens` keeps in Python.
-    - `reading.sh`: one reading of the machine's load (its memory, its processes by directory and descent, the team's stacks), which `team-capacity sample` takes, and the memory pressure.
+    - `reading.sh`: one reading of the machine's load (its memory, its processes by directory and descent, the team's stacks), which `team-capacity sample` takes, and a reading of the memory pressure.
     - `records`: the team home's paths, which no tracked path matches.
     - `records-push`: `records_push` for `team zone set`, which commits and pushes the named records after `teamd` wrote them, until the records' push moves into the engine.
     - `records-rewrite/`: `team-records-rewrite`'s drop list, message expression, S02 callback and `verify.py`.
@@ -243,7 +243,7 @@ One path per bullet and one thing per line of at most 300 characters, alphabetic
   - `platform-gotchas.md`: general rules about the tools the team runs on, which every brief but the ops one points at in the code checkout, never the team home; the retro proposes keeping it short, and each change Daniel approves lands through a PR on this repository.
   - `portability.md`: moving the team between machines.
   - `records-rewrite.md`: the cutover that rewrites the records repository's history with `team-records-rewrite`, each step Daniel's or the coordinator's.
-  - `resources.md`: the team's resources: the systemd user slices, `team-capacity install`, the placement of worker sessions and its gate, the checked assumptions, the readings per task, the learned costs, admission, the run table and its pass, pressure relief, runs' scopes, the doctor's line.
+  - `resources.md`: the team's resources: the systemd user slices, `team-capacity install`, the placement of worker sessions and its gate, the checked assumptions, the readings per task, the learned costs, admission, the run table and its pass, pressure relief, runs' scopes, its doctor line.
   - `tmp.md`: the team's temporary files: `team-janitor tmp`'s roots, rules and list and how a line is added, the session tmp and task-named scratch, what a run says and where, the warning, the heartbeat's step, the doctor's `tmp` line and the test seams.
   - `topic-sessions.md`: the assistant's steps for a topic session, which `roles/assistant.md` points at: when to offer one, its open, its messages and its close.
   - `worker-events.md`: what a worker or the assistant does on an event few of its sessions meet, which its role points at: a send that finds two coordinators, a STOW, a resume, GitHub unreachable, a HOLD and a RESUME, and a `report` tool missing or not answered ("Report tool").

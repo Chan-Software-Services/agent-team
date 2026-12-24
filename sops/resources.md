@@ -176,7 +176,7 @@ On top of it, each reading says each task's use:
 - Elsewhere, or for a task with no slice, it is every process that is the task's: one whose working directory is the task's held worktree or below it, or that descends from one.
 - Each live team session's use is its scope's on Linux (its working set plus swap and `CPUUsageNSec`), else its process tree's, but every admitted run in it ("The run table" below: its `team-heavy` and what it runs), whose cost is its own kind's.
 - A reading's `runs` holds one item per entry of the run table, `{id, kind, task, exclusive, state, pid, memory, session}`: `memory` is what the entry's sampler last wrote, 0 unless the run is admitted, and `session` the live team session whose process tree holds its `pid`, else null.
-  A run is `exclusive` when it is a heavy run, one that holds the heavy-run lock, and not a test run.
+  A run is a heavy run, which holds the heavy-run lock and is `exclusive`, or a test run, which takes no lock and shares the machine.
 - Each session in a reading has `runs`, the bytes of the test runs that are its own, so its samples can count them; a heavy run is never in it.
 - The gate runs a pipeline while a process works in one of its worktrees, `~/.no-mistakes/worktrees/...`; its use is its daemon unit's working set plus swap on Linux, else the processes in `~/.no-mistakes` and their descendants.
 - A gate stack is in use (`in_use`) while a process works in its worktree, the gate run's repository root its `worktree` label names (with no label, while the gate runs a pipeline).
@@ -246,7 +246,7 @@ What is reserved, in the parts `team-capacity status --json` splits it into:
 
 - `sessions_use`: each live team session of the newest reading past its admission window, at its use, its scope's working set plus swap;
 - `spike_allowance`: one for the team, the largest of those sessions' estimates less their use, less what the live runs hold (the `heavy_runs` items), at 0 at least, and 0 with no session past its window, which keeps room reserved for one worker's spike at a time, a live run being that spike;
-- `admissions`: each admission of the last 10 minutes (but a heavy run's left from before the run table), at its estimate then, since a new session or stack has not grown yet and the next reading may not hold it; they are kept in `capacity/admitted.json`.
+- `admissions`: each admission of the last 10 minutes but for a heavy run's entry left from before the run table, at its estimate then, since a new session or stack has not grown yet and the next reading may not hold it; they are kept in `capacity/admitted.json`.
   One whose session's launch was logged a minute or more before `claude agents --json` was read, and whose session that list does not hold, is released, and that session is left out of the stored reading too, so stopping a worker frees its room.
   A session admission pairs with its launch by id: an admission with an id with the `launch` whose `admission` field is that id, whatever their order, so a relaunch after a failed launch is paired with its own admission, never the dead one's.
   An entry with no id, made before admissions had ids, pairs as before, oldest first with the first launch of its role and task at or after its time, but only among launches that carry no `admission`, so it never takes a new launch; such entries end within 10 minutes and need no migration.
@@ -267,7 +267,7 @@ When the reserved memory plus the estimate is at most the budget it exits 0 and 
 `team-capacity status --json` says what is reserved (`reserved`: the total, each part and each item) and what room is left (`room`), and `team-level status` reports the same split.
 Each item that is an admission or stands for one (an `admissions` item, and a stack an admission names) carries `admission`, the admission's id, or null for an entry with none, so a reservation that looks wrong can be traced to the admission that made it.
 
-Every admission has an id, 12 lowercase hex digits `admit` makes from `/dev/urandom` under its lock, printed alone as the first line of its stdout and kept in its `admitted.json` entry, `{id, at, kind, task, name, bytes, pid}`; a refusal or a failure prints none.
+Every admission has an id, 12 lowercase hex digits `admit` makes from `/dev/urandom` under its lock, printed alone as the first line of its stdout and kept in its `admitted.json` entry, `{id, at, kind, task, name, bytes}`; a refusal or a failure prints none.
 `team-capacity release <id>` ends an admission at once: under the same lock it removes that entry, printing `released admission <id>: <kind> of <task>`, and with no such entry (released, expired, never made) it prints `no admission <id>: nothing to release` and still exits 0, so an exit handler never fails a script that is already ending; it reads no reading, level or session list, so it is fast.
 A malformed id is a usage error (exit 2).
 A lock still held after 2 minutes is exit 75 for `release` and for `admit` alike, `--dry-run` included, with `team-capacity: another admission still holds ~/.local/state/agent-team/capacity.lock after 2 minutes` on stderr, no id on stdout and nothing written to `admitted.json`.
@@ -283,7 +283,7 @@ Who asks:
 | `team-heavy test` | `test:<kind>`, by `admit --entry` with its run table entry and no lock | waits ("A test run's wait" below); under a test run already (`TEAM_RUN_ENTRY`), and with no team home, it asks nothing |
 | a worker's call through the router (`bin/lib/test-router`) | `test:<project>:<command>`, as a `team-heavy test` run of the whole call | as `team-heavy test` |
 
-The router routes only a call that starts with one of its project's test commands and names no self-admitting command (`team-heavy`, `team-checks` or `tests/run`, anywhere in the line).
+The router routes only a call that starts with one of its project's test commands, a leading `cd <dir>` and `NAME=value` words aside, and names no self-admitting command (`team-heavy`, `team-checks` or `tests/run`, anywhere in the line).
 It reads the call's words, by the rule `bin/lib/test-router`'s header states, and refuses nothing, so every other call runs as it did.
 The coordinator turns it on for a project with the key `test_commands` of its entry in the project registry (`team project --help=full`), each command 1 to 4 words, a longer one listed before a shorter one it starts with, since the first that matches names the kind.
 A list names every command the project wants routed, an empty list turns the route off, and a project without the key has none.
@@ -297,9 +297,9 @@ A held lock's 75 is "not now" to each caller as no room is; `team-open`'s room c
 
 Every heavy run and test run has an entry in the run table, `~/.local/state/agent-team/capacity/runs/<id>/`: a `lock`, which its `team-heavy` holds by `flock` while it lives, `entry.json`, and `use`, what the run's sampler last wrote.
 An entry is live while its lock is held, and whoever reads the table removes a dead one, so a run that ended or was killed holds nothing.
-The table is read and changed only under `capacity.lock`.
+The table's entries are made, changed and removed only under `capacity.lock`; only a run's `use` file is written without it, by the run's sampler.
 An entry is `queued` while a heavy run waits for the heavy-run lock, `waiting` while it asks for memory and `admitted` once the pass has admitted it.
-A heavy run, `exclusive` in the table, takes the heavy-run lock before it asks, since Conventioner's `scripts/e2e-lock.sh` and `team-stack` hold that lock with no entry.
+A heavy run takes the heavy-run lock before it asks, since Conventioner's `scripts/e2e-lock.sh` and `team-stack` hold that lock with no entry.
 A test run takes no lock.
 `team-heavy runs` lists the live entries.
 
@@ -308,7 +308,9 @@ A test run takes no lock.
 `team-capacity admit --entry <id>` answers a run by the pass, the one place that decides when a run starts.
 It admits nobody at level none, or under the pressure "Memory pressure" below says.
 Else it walks the waiting entries oldest first, by when each first asked, and admits every one that fits, the asker included.
-A heavy run is admitted only at its own asking: one that fits while another asks is held, its estimate off the room, and while a heavy run is admitted, or an earlier one was admitted or held in the walk, the next is passed, taking no room.
+A heavy run is admitted only at its own asking.
+One that fits in another run's pass is held, its estimate taken off the room.
+While a heavy run is admitted, and once an earlier one was admitted or held in the walk, the next heavy run is passed, taking no room.
 A waiter that does not fit is passed by those behind it, until it has waited 120 seconds since it asked and fits the idle room, the room with no run live: then nobody behind it is admitted.
 So a large run is passed for two minutes at most, and one that does not fit an idle machine never blocks the line.
 A test run that finds a pass under 5 seconds old with its own reason in it takes that answer, since a pass costs about 0.7 seconds on the laptop.
@@ -321,7 +323,7 @@ A run fits when its estimate is at most its room, the lower of two:
 The claims are what the reserved stacks, gates and admissions are over their use: the room promised to work that has not grown yet.
 An admitted entry holds the larger of its estimate and its peak, never less than its use; a test run admitted 10 minutes holds its peak alone, while a heavy run, whose spike may come late, holds the larger of the two for its whole time.
 A run's estimate is its kind's ("Learned costs"), else `test_gib` or `heavy_gib`.
-So when a pass admits a run, the team's memory outside its runs, the claims and what the runs hold fit the level's budget read at that moment: no run takes the team over it, and no task is stowed to make room for one.
+So when a pass admits a run, the team's memory outside its runs, the claims and what the runs hold fit the level's budget as that pass read it: for as long as the other programs and the sessions use what the pass saw, no run takes the team over it, and no task is stowed to make room for one.
 On Linux the claims keep this true of the kernel's limit too, since the slice's `MemoryHigh` is the budget less the stacks' reservations ("The limits").
 
 ### A test run's wait
@@ -336,11 +338,11 @@ When the asking itself fails, or no entry can be made, it says `team-heavy: warn
 
 The admission reads memory as it is, and the pressure says when that was not enough.
 It is `normal`, `warn` or `critical`: on Linux from `/proc/pressure/memory` and the team slice's `memory.pressure`, the higher of the two, critical when a `full` line's `avg10` is 10 or more and else warn when a `some` line's is; on macOS from `kern.memorystatus_vm_pressure_level`.
-A signal that cannot be read counts as normal, and on Linux the doctor warns of it.
+A signal that cannot be read counts as normal, and on Linux the doctor warns when `/proc/pressure/memory` cannot be read.
 Under warn runs go one at a time: the pass admits nobody while an admitted entry is live.
 Under critical it admits nobody, and one live run is stopped: each admitted run's sampler reads the pressure with every sample and, when it is critical, calls `team-capacity relieve`, which names the run furthest above its estimate, else the one admitted last.
 Only that run's own `team-heavy` stops it, with exit 75 and `team-heavy: stopped this run to free memory: <why>; run it again, and it waits for room`; no process signals another's run, and nothing but a run is stopped.
-One run is named per 10 seconds at most, and on Linux `avg10` is a decaying average over about 10 seconds that stands high after the stall has ended, so a second is named only when the figure has not fallen below that of a relief under 30 seconds old.
+One run is named per 10 seconds at most, and on Linux `avg10` is a decaying average over about 10 seconds that stands high after the stall has ended, so while the last relief is under 30 seconds old, another run is named only when the figure has not fallen below that relief's.
 Each relief is a line of `capacity/runs/relief.log`, its last 200 kept.
 
 ### What the admission does not cover
@@ -349,7 +351,7 @@ On Linux the slice's `MemoryHigh` and `MemoryMax` stay the hard limit under all 
 These runs and spikes are the stated limits:
 
 - a command no route names;
-- a test command behind an unlisted wrapper, after another command or on a later line, or beside a self-admitting command in one call;
+- a test command behind an unlisted wrapper, after another command (a leading `cd <dir>` aside) or on a later line, or beside a self-admitting command in one call;
 - a heavy run that does not fit beside the team: it waits for the team to shrink, and exits 75 at its wait's end;
 - a run whose `team-heavy` and sampler are both killed: its entry is dead and holds nothing, while its command may run on, seen only as memory the machine no longer has;
 - pressure no run caused (an unrouted command, Daniel's own programs): the relief stops a run that is not the cause, and the budget and the stow plan hold the sessions;
