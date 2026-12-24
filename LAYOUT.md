@@ -29,7 +29,7 @@ One path per bullet and one thing per line of at most 300 characters, alphabetic
     - `channel-access.sh`: the bot's permissions in one Discord channel, worked out as Discord does from its roles and the channel's overwrites, and the doctor line reported from them, for the doctor's interview and assistant channel lines.
     - `chrome.sh`: the one lookup of a machine's Chrome, its executable and its app, which `team-doctor`'s `chrome` line, `team-tickets --graph` and the browser `team-worker` names to a session all take.
     - `code`: the paths every tracked path matches.
-    - `code-follow.sh`: the code checkout's follow, taken by every script that moves it (`team-merge`, `team-open`, `team-resume`): its lock, its fast-forward, then its binaries built, `teamd service ensure` and the once-only moves into `teamd`.
+    - `code-follow.sh`: the code checkout's follow, taken by each script that moves it (`team-merge`, `team-open`, `team-resume`): its lock, its fast-forward, then `bin/lib`'s Python modules compiled for the guards, its binaries built, `teamd service ensure` and the once-only moves into `teamd`.
     - `command_rules.py`: `command-guard`'s rows, among them ops launch, role and login vars, coordinator commands, assistant acts and writes, topic GitHub writes, upload, force push, team home git and writes, cd to keys, gate delete, docker run, unread env and redirections, unplain base64 decodes.
     - `command_text.py`: a Bash command's code text (heredoc bodies out unless a shell may read one, `-c` strings and what is piped into a shell in) and the walk of each simple command it runs, past wrappers, into tools' strings, for `command_rules.py`; `team-tokens` takes its heredoc rule.
     - `compact-hold.sh`: the record of the coordinator's held auto-compaction, one file per session, written under its lock, and its log of each hold, tell, reminder, stow and release, for `bin/hooks/compact-hold` and `team-stowed`.
@@ -194,6 +194,7 @@ One path per bullet and one thing per line of at most 300 characters, alphabetic
 - `deny.toml`: the dependency policy, which `tests/run rust` holds the workspace to with `cargo-deny`: the licenses allowed, the advisories that fail, the bans and crates.io as the one source.
 - `docs/`: design docs, beside what a stranger reads first in `README.md`.
   - `adr/`: the team's architecture decisions, one file each, `NNNN-kebab-title.md` for 0001 to 0030 and `YYYY-MM-DD-kebab-title.md` after, and `README.md`, their bar, format, names and index of the numbered ones, which `tests/adr.bats` holds them to.
+  - `proofs/`: the proof of each optimize task, one file each from `templates/proof.md`: the least its scripts can cost under a stated model, what they cost, and the gap.
   - `rust-core.md`: the Rust core's design: principles, the glossary's link to `CONTEXT.md`, the record, the machines, authority, effects, the engine, the ports and the API, the crates, the order of work, what is open, the port map of each script, event kind and config file, the decisions index.
 - `LAYOUT.md`: this file, where the layout's lines and the team home's table live, which `CLAUDE.md` points to.
 - `LICENSE`: the Apache License 2.0; vendored bats-core, git filter-repo and the browser toolkit's rule lists keep their own.
@@ -277,7 +278,7 @@ One path per bullet and one thing per line of at most 300 characters, alphabetic
   - `tests/ci-gitleaks`: run by CI's `data` job, bats shards and future-clock job, installs `tools.lock`'s gitleaks into a directory, checking the archive's SHA-256, and puts it on the later steps' `PATH`.
   - `tests/ci-gitleaks.bats`: runs `tests/ci-gitleaks` on a stub `curl`: a matching archive installs; a mismatching one, a failed download or a lock with no archive fails and installs nothing.
   - `tests/code-follow-cargo.bats`: a follow with the real `cargo`, in CI's `toolkits` job: the binaries it installs take the checkout, not the copy they were built in, for their code directory.
-  - `tests/code-follow.bats`: a script's follow of the code checkout on a stub `cargo` and the real fence hook: commands hooked while the new binaries build and as the checkout moves, a follow that builds nothing, a failed build, the once-only moves, and a lock that is held or cannot be opened.
+  - `tests/code-follow.bats`: a follow of the code checkout on a stub `cargo` and the real fence hook: commands hooked while binaries build and as the checkout moves, a follow that builds nothing, the guards' modules compiled, a failed build, the once-only moves, a lock held or not openable.
   - `tests/compaction-drill`: run by hand by the coordinator, since it starts a real Claude session; it compacts a coordinator-shaped session in a sandbox team home built from `tests/fixtures/compaction-drill/`, checks it still knows each task's wait and every current item, and records its run.
   - `tests/compaction-drill.bats`: dry-runs `tests/compaction-drill` on a stub `claude`.
   - `tests/crate-rules`: holds each workspace member to its row of the crate rules by its dependencies in `cargo metadata`, and refuses a member with no row, as `tests/run rust`'s seventh step.
