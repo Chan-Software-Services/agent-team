@@ -3256,7 +3256,7 @@ case $1 in
     if [[ -e $STUB_FIXTURES/admit-hangs ]]; then
       echo "$$" >"$STUB_FIXTURES/admit.pid.new"
       mv "$STUB_FIXTURES/admit.pid.new" "$STUB_FIXTURES/admit.pid"
-      exec "$(command -pv sleep)" 30
+      exec "$(command -pv sleep)" 900
     fi
     if grep -qx "${*: -1}" "$STUB_FIXTURES/refused" 2>/dev/null; then echo "no room for $4" >&2; exit 75; fi
     echo "room for $4" ;;
@@ -3704,19 +3704,18 @@ assistant-handoff: team-assistant list printed no list: fix what team-assistant 
 # log is there, so the look starts that view. Before it hangs it makes a directory in its TMPDIR
 # with no trap to remove it, as a script that TERM ends before its trap is set leaves its mktemp,
 # and starts a writer, its pid in $STUB_FIXTURES/writer.pid, that makes a file in its TMPDIR
-# later, as a script's own background read goes on once TERM has ended the script. It lives well
-# past the wait sweep_ended_by_term gives its end, so only a signal ends it within that wait.
+# later, as a script's own background read goes on once TERM has ended the script.
 hanging_handoffs() {
   queue_room
   handoff_sent H1 task assistant coordinator 45
   ln -f "$BATS_RUN_TMPDIR/shared/stub" "$CODE_CHECKOUT/bin/team-assistant"
   stub_script team-assistant <<'SH'
 mktemp -d >/dev/null
-("$(command -pv sleep)" 30; : >"${TMPDIR:-/tmp}/late") &
+("$(command -pv sleep)" 900; : >"${TMPDIR:-/tmp}/late") &
 echo "$!" >"$STUB_FIXTURES/writer.pid"
 echo "$$" >"$STUB_FIXTURES/assistant.pid.new"
 mv "$STUB_FIXTURES/assistant.pid.new" "$STUB_FIXTURES/assistant.pid"
-exec "$(command -pv sleep)" 30
+exec "$(command -pv sleep)" 900
 SH
 }
 
@@ -3726,7 +3725,7 @@ hanging_activity() {
   activity_teamd <<'EOF'
 echo "$$" >"$STUB_FIXTURES/activity.pid.new"
 mv "$STUB_FIXTURES/activity.pid.new" "$STUB_FIXTURES/activity.pid"
-exec "$(command -pv sleep)" 30
+exec "$(command -pv sleep)" 900
 EOF
 }
 
@@ -3738,7 +3737,22 @@ hanging_registry() {
 if [[ \${1:-} != project ]]; then exec "$TEAM_CLI" "\$@"; fi
 echo "\$\$" >"\$STUB_FIXTURES/registry.pid.new"
 mv "\$STUB_FIXTURES/registry.pid.new" "\$STUB_FIXTURES/registry.pid"
-exec "$(command -pv sleep)" 30
+exec "$(command -pv sleep)" 900
+SH
+  export TEAM_CLI=$BATS_TEST_TMPDIR/stubs/stub-team
+}
+
+# hanging_registry, but its project subcommand takes a second to end once TERM reaches it, as a
+# command that cleans up after itself does.
+lingering_registry() {
+  stub_command stub-team
+  stub_script stub-team <<SH
+if [[ \${1:-} != project ]]; then exec "$TEAM_CLI" "\$@"; fi
+trap '"$(command -pv sleep)" 1; exit 143' TERM
+"$(command -pv sleep)" 900 &
+echo "\$\$" >"\$STUB_FIXTURES/registry.pid.new"
+mv "\$STUB_FIXTURES/registry.pid.new" "\$STUB_FIXTURES/registry.pid"
+wait "\$!"
 SH
   export TEAM_CLI=$BATS_TEST_TMPDIR/stubs/stub-team
 }
@@ -3748,7 +3762,9 @@ SH
 # the signal, that its end ended the hung command and the writer that command started
 # ($STUB_FIXTURES/writer.pid, when there is one) too, so nothing of the run still writes, and that
 # it left nothing under its TMPDIR. A SWEEP_UNDER array is the command team-sweep runs under, which
-# TERM is then sent to.
+# TERM is then sent to. Each hanging command, and the writer, lives 15 minutes, past every wait
+# here and past the 10 minutes tests/run gives a test by default, so only a signal ends one within
+# them.
 sweep_ended_by_term() {
   local pid_file=$1 sweep tries=0 code=0 hung writer
   shift
@@ -3767,15 +3783,21 @@ sweep_ended_by_term() {
   kill -TERM "$sweep"
   wait "$sweep" || code=$?
   hung=$(cat "$pid_file")
-  if kill -0 "$hung" 2>/dev/null; then
-    kill "$hung" 2>/dev/null || true
-    echo "team-sweep${*:+ $*} ended by TERM and left the command that wrote ${pid_file##*/} running" >&2
-    return 1
-  fi
+  # The look waits for its views, not for a command whose parent, below a view, the same TERM ended
+  # first: such a command answers kill -0 until it has exited and the process that took it on has
+  # reaped it, so its end is waited for here.
+  tries=0
+  while kill -0 "$hung" 2>/dev/null; do
+    if ((++tries > 100)); then
+      kill "$hung" 2>/dev/null || true
+      echo "team-sweep${*:+ $*} ended by TERM and left the command that wrote ${pid_file##*/} running" >&2
+      return 1
+    fi
+    sleep 0.05
+  done
   if [[ -e $STUB_FIXTURES/writer.pid ]]; then
     writer=$(cat "$STUB_FIXTURES/writer.pid")
-    # The look does not wait for the writer, which answers kill -0 after its TERM until it has
-    # exited and been reaped, so its end is waited for here.
+    # Nor does the look wait for the writer, whose end is waited for likewise.
     tries=0
     while kill -0 "$writer" 2>/dev/null; do
       if ((++tries > 600)); then
@@ -3813,6 +3835,14 @@ sweep_ended_by_term() {
   sweep_ended_by_term "$STUB_FIXTURES/registry.pid"
   sweep_ended_by_term "$STUB_FIXTURES/registry.pid" --json
   sweep_ended_by_term "$STUB_FIXTURES/registry.pid" --wait
+}
+
+# The look waits for its views, not for a command below one whose parent the same TERM ended first:
+# the registry's read runs two command substitutions below its view.
+@test "a look ended by TERM has not left its registry read running when the read takes a second to end after its TERM" {
+  queue_room
+  lingering_registry
+  sweep_ended_by_term "$STUB_FIXTURES/registry.pid"
 }
 
 @test "a look ended by TERM while it dry-run admits a waiting task ends the admission and leaves no file under its TMPDIR, in each mode" {
