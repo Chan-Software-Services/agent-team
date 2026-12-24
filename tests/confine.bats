@@ -390,6 +390,19 @@ refused_writes() {
   [[ ! -e $WT/ran && -z $output ]]
 }
 
+# A team-heavy test inside the domain of the session file, from WT, its command trying to remove
+# OUT/keep, which the domain refuses, and reading its run table entry's state: the entry is made,
+# admitted and gone at the run's end.
+heavy_in_domain() {
+  local runs=$HOME/.local/state/agent-team/capacity/runs
+  # shellcheck disable=SC2016 # the command's own expansions
+  confined "$WT" --session "$SFILE" -- env TMPDIR="$STMP" BASH_ENV= "$REPO_ROOT/bin/team-heavy" test --wait 0 --kind test:probe -- \
+    bash -c 'rm -f "$0" 2>/dev/null; jq -r .state "$1/$TEAM_RUN_ENTRY/entry.json"' "$OUT/keep" "$runs"
+  assert_equal "$status: $output" "0: admitted" || { echo "$stderr" >&2 && return 1; }
+  [[ -e $OUT/keep && -d $runs ]]
+  assert_equal "$(find "$runs" -mindepth 1 -type d)" ''
+}
+
 @test "spellings: every delete spelling a session's Bash call runs leaves the canary tree outside its roots whole and exits non-zero" {
   session_dir
   each_spelling run_confined canary_whole
@@ -951,6 +964,50 @@ $SFILE"
   assert_equal "${lines[0]}" "Writes a confined session's directory: the file its roots are read from and the program its"
 }
 
+@test "confine-session write --router: a one-argument call goes to the router with confine-shell, the session's file and the line, and a -c call to confine-shell" {
+  local lib router line
+  lib=$(cd "$REPO_ROOT/bin/lib" && pwd -P)
+  stub_command test-router
+  stub_reply test-router 'routed'
+  router=$BATS_TEST_TMPDIR/stubs/test-router
+  write_with --router "$router"
+  assert_equal "$status: $stderr" "0: "
+  assert_equal "$(stat -c %a "$PROGRAM")" 500
+  assert_equal "$(<"$PROGRAM")" "#!/bin/sh
+# Written by confine-session for $TASK's builder.test--22: the session's shell, which enters its domain first.
+[ \"\$#\" -ne 1 ] || exec '$router' '$lib/confine-shell' --session '$SFILE' -- \"\$1\"
+exec '$lib/confine-shell' --session '$SFILE' \"\$@\""
+  # A line with what a shell would read again arrives as the one word it is.
+  line="cd a && eval 'cargo test' < /dev/null && pwd -P >| /tmp/x  \$HOME"
+  run -0 --separate-stderr env -C "$WT" "$PROGRAM" "$line"
+  assert_equal "$output" routed
+  assert_equal "$(stub_calls test-router)" "$(jq -cn '$ARGS.positional' --args -- "$lib/confine-shell" --session "$SFILE" -- "$line")"
+  # The shell form, two or more words, is confine-shell's as without a router.
+  : >"$STUB_CALLS/test-router.log"
+  run -0 --separate-stderr env -C "$WT" "$PROGRAM" -c env
+  assert_contains "$output" "AGENT_TEAM_CONFINE_SHELL=1"
+  [[ -z $(<"$STUB_CALLS/test-router.log") ]]
+}
+
+@test "confine-session write refuses a --router that is no executable file by an absolute path, or that the program may not quote, writing nothing" {
+  local router what
+  stub_command test-router
+  : >"$BOX/plain"
+  for router in "$BOX/missing" "$BOX/plain" "$BOX" stubs/test-router; do
+    run --separate-stderr env -C "$BATS_TEST_TMPDIR" "$WRITE" write --dir "$SDIR" --task "$TASK" --worktree "$WT" --git-dir "$GIT" \
+      --team-home "$TEAM_HOME" --home "$HOME" --router "$router"
+    assert_equal "$status: $stderr" "1: confine-session: the router $router is no executable file by an absolute path"
+  done
+  for what in "it's:a single quote" 'a -b:" -"' 'zsh:"zsh"' $'a\nb:a newline'; do
+    router=$BOX/${what%:*}/test-router
+    mkdir "${router%/*}"
+    ln "$BATS_TEST_TMPDIR/stubs/test-router" "$router"
+    write_with --router "$router"
+    assert_equal "$status: $stderr" "1: confine-session: $router holds ${what##*:}, which the session's shell path may not"
+  done
+  [[ ! -e $HOME/.config/agent-team/confine ]]
+}
+
 @test "confine-session write refuses a directory no root may be that it cannot resolve, as with macOS's own realpath, which has no -m, writing nothing" {
   local real said
   real=$(command -v realpath)
@@ -1240,6 +1297,25 @@ $SFILE"
   [[ -e $JOB/tmp/f && -e $TEAM_HOME/tasks/T7/ui/shot.png ]]
   confined "$WT" --session "$SFILE" -- bash -c "touch $JOB/f || touch $TEAM_HOME/tasks/T7/f"
   [[ $status -ne 0 && $stderr == *"Permission denied"* && ! -e $JOB/f && ! -e $TEAM_HOME/tasks/T7/f ]]
+}
+
+@test "a team-heavy test inside a confined builder's domain and a planner's write set makes, updates and removes its run table entry" {
+  needs_writes
+  export BATS_TEST_TIMEOUT=120
+  capacity_room $((16 * 1073741824))
+  mkdir -p "$OUT" "$STMP"
+  echo keep >"$OUT/keep"
+  # A builder: the roots of bin/lib/confine-roots, the state directory among them.
+  session
+  heavy_in_domain
+  # A planner of the same worktree: its write set alone.
+  rm -rf "${SDIR:?}"
+  mkdir -p "$GIT/refs/remotes"
+  SERVER=$BOX/server.js
+  : >"$SERVER"
+  role_write planner
+  assert_equal "$status" 0
+  heavy_in_domain
 }
 
 # confine-session write --role: a role's write set, from bin/lib/confine-writes. ROLE_FILE is the

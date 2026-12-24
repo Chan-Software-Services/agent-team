@@ -2928,6 +2928,33 @@ $nothing
   refute_grep -F -e team-ci-run -e "CI's run" "$output"
 }
 
+@test "a builder's tests line ends with what a wait for memory looks like when its project lists test commands, in each of the line's forms" {
+  local wait='Run each test command in a call of its own, and it starts once the machine has memory for it: when its call moves to the background, wait for it there and never start it a second time, and when it exits 75, do what its last line says: report paused with that line, or run it again.'
+  local ran='Run only the tests your change reaches, never the whole suite, which' named='`make test-changed` on the packages you changed'
+  local form keys line name=0
+  open_task T14 home feature feat/T14-team-tooling agent-team/.claude/worktrees/2 "the team's tooling"
+  cp "$TEAM_HOME/projects.toml" "$BATS_TEST_TMPDIR/projects.toml"
+  for form in whole local-checks ci branch-ci; do
+    case $form in
+      whole) keys='' line="Nothing but you runs home's whole suite, so run it once at your end, as the project's docs say, beside the tests your change reaches as you go." ;;
+      local-checks) keys='local_checks = ["make lint"]' line="$ran the project's local checks run at each review and merge: $named" ;;
+      ci) keys='' line="$ran CI runs on every head you push: $named" ;;
+      branch-ci) keys='branch_ci = "ci.yml"' line="Run only the tests you wrote or changed, never the whole suite, which CI runs on your branch's head: $named" ;;
+    esac
+    [[ $form == whole ]] || keys+=$'\n''changed_tests = "`make test-changed` on the packages you changed"'
+    # Without the list, the line is the form's own.
+    cp "$BATS_TEST_TMPDIR/projects.toml" "$TEAM_HOME/projects.toml"
+    KEYS=$keys awk '{ print } $0 == "[home]" { print ENVIRON["KEYS"] }' "$BATS_TEST_TMPDIR/projects.toml" >"$TEAM_HOME/projects.toml"
+    run_bin -0 team-brief T14 builder-ticket --set ticket=03 --name "build-$((++name))"
+    grep -qxF "3. Before you report \`ticket-done\`: $line" "$output"
+    refute_grep -F "$wait" "$output"
+    KEYS=$keys$'\n''test_commands = ["cargo test", "bats"]' awk '{ print } $0 == "[home]" { print ENVIRON["KEYS"] }' \
+      "$BATS_TEST_TMPDIR/projects.toml" >"$TEAM_HOME/projects.toml"
+    run_bin -0 team-brief T14 builder-ticket --set ticket=03 --name "build-$((++name))" --force
+    grep -qxF "3. Before you report \`ticket-done\`: ${line%.}. $wait" "$output"
+  done
+}
+
 @test "an agent-team ticket's builder brief from the registry shaped like the team home's runs its own test files, then team-ci-run on its branch" {
   cp "$BATS_TEST_DIRNAME/fixtures/projects.toml" "$TEAM_HOME/projects.toml"
   open_task T31 agent-team feature ci/T31-branch-ci agent-team/.claude/worktrees/1 "CI on the branch"

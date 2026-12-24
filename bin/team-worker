@@ -237,8 +237,19 @@
 # --bg has printed the session's id, confine-session job records its job tmp,
 # ~/.claude/jobs/<id>/tmp, as a root; when that fails the launch stands, with a warning that its
 # commands cannot remove or rename there. A builder with "off" or no key has an env holding none
-# of them and no directory written, and ops, which has no shell, never has either. The roles'
-# hooks are in exec form (a command with "args"), which Claude Code runs without the prefix.
+# of them, but for the test route's below, and no directory written, and ops, which has no shell,
+# never has either. The roles' hooks are in exec form (a command with "args"), which Claude Code
+# runs without the prefix.
+# A planner's, builder's or reviewer's session, T0's aside, of a project that lists test commands
+# (team project <name> test_commands) has the test route: every shell call passes
+# bin/lib/test-router, which runs a call that starts with one of them through team-heavy test. Its
+# env holds TEAM_TEST_COMMANDS, the list one command a line, and TEAM_TEST_PROJECT, the project.
+# A confined session's program does the routing (confine-session write --router), and an
+# unconfined builder's env holds also CLAUDE_CODE_SHELL and TEAM_TEST_SHELL, the bash this library
+# runs under, and CLAUDE_CODE_SHELL_PREFIX, the router. A router path holding a single quote, a
+# newline, " -" or "zsh", which a shell prefix may not, is warned of on stderr and the session
+# launches without the route. A topic session, an ops session, T0's sessions and a session of a
+# project with no list have none of these.
 # The merged settings and MCP config are generated into tasks/<task>/ (gitignored), as
 # settings.<role>.<project>.json and mcp.<role>.<project>.json for a planner, builder, reviewer or
 # topic session with a project (so a task's sessions on two projects' worktrees never share one),
@@ -1111,8 +1122,39 @@ if [[ $confine == writes ]]; then
   write_env=$(jq -cn --arg tmp "$session_tmp" --arg wrapper "$session_dir/chrome-devtools-mcp.mjs" \
     '{CLAUDE_CODE_TMPDIR: $tmp, CHROME_DEVTOOLS_AXI_MCP_PATH: $wrapper}')
 fi
+# A planner's, builder's or reviewer's session of a project that lists test commands, T0's aside,
+# has a shell whose every call passes the router (bin/lib/test-router), which makes a test run wait
+# for memory: a confined session through its program's one-argument form, an unconfined one through
+# the prefix itself (see the header).
+test_commands='' router=$code/bin/lib/test-router
+if [[ $task != T0 && -n $launch_project && $role =~ ^(planner|builder|reviewer)$ ]]; then
+  test_commands=$(team_project "$launch_project" test_commands) || exit 1
+fi
+if [[ -n $test_commands ]]; then
+  unfit=''
+  case $router in
+    *\'*) unfit="a single quote" ;;
+    *$'\n'*) unfit="a newline" ;;
+    *' -'*) unfit='" -"' ;;
+    *zsh*) unfit='"zsh"' ;;
+  esac
+  if [[ -n $unfit ]]; then
+    echo "team-worker: warning: $router holds $unfit, which a shell prefix may not; launching without the test route" >&2
+    test_commands=''
+  fi
+fi
 if [[ $confine == writes || $confine == on ]]; then
+  [[ -z $test_commands ]] || session_args+=(--router "$router")
   shell_program=$("$code/bin/lib/confine-session" "${session_args[@]}") || exit 1
+fi
+route_env='{}'
+if [[ -n $test_commands ]]; then
+  route_env=$(jq -cn --arg commands "$test_commands" --arg project "$launch_project" \
+    '{TEAM_TEST_COMMANDS: $commands, TEAM_TEST_PROJECT: $project}')
+  if [[ -z $shell_program ]]; then
+    route_env=$(jq -c --arg bash "$BASH" --arg router "$router" \
+      '. + {CLAUDE_CODE_SHELL: $bash, CLAUDE_CODE_SHELL_PREFIX: $router, TEAM_TEST_SHELL: $bash}' <<<"$route_env")
+  fi
 fi
 
 # The labels of a team stack, in the env of a planner's, builder's or reviewer's shells when the
@@ -1134,6 +1176,7 @@ fi
 settings=$taskdir/settings.$stem.json
 jq -s -L "$TEAM_LIB" --arg code "$code" --arg task "$task" --arg taskdir "$taskdir" --arg worktree "$worktree" --arg role "$role" --arg session "$name" --argjson facts "$facts" \
   --arg memory "$memory" --arg shell_program "$shell_program" --argjson write_env "$write_env" --argjson stack_env "$stack_env" \
+  --argjson route_env "$route_env" \
   --arg subagent_model "$subagent_model" --arg subagent_effort "$subagent_effort" \
   --argjson login_env "$login_env" --arg login_line "$login_line" 'include "role-settings";
   layered(.[0]; .[1])
@@ -1143,6 +1186,7 @@ jq -s -L "$TEAM_LIB" --arg code "$code" --arg task "$task" --arg taskdir "$taskd
   | if $shell_program != "" then .env += {CLAUDE_CODE_SHELL: $shell_program, CLAUDE_CODE_SHELL_PREFIX: $shell_program, RUSTUP_AUTO_INSTALL: "0"} else . end
   | .env += $write_env
   | .env += $stack_env
+  | .env += $route_env
   | if $subagent_model != "" then .env += {CLAUDE_CODE_SUBAGENT_MODEL: $subagent_model} else . end
   | if $subagent_effort != "" then .env += {CLAUDE_CODE_SUBAGENT_EFFORT: $subagent_effort} else . end
   | '"$substitute"'

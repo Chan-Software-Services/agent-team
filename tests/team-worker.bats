@@ -2183,6 +2183,98 @@ EOF
   [[ ! -e $HOME/.config/agent-team/confine ]]
 }
 
+# What a launch's settings <file> give the test route: the shell the router runs, the list and
+# the project, and the prefix when it is the router rather than a confined session's program.
+test_route() {
+  jq -c '[.env.TEAM_TEST_SHELL, .env.TEAM_TEST_COMMANDS, .env.TEAM_TEST_PROJECT]' "$1"
+}
+
+NO_ROUTE='[null,null,null]'
+LISTED='test_commands = ["cargo test", "bats"]'
+
+# The list of LISTED as the settings give it, one command a line.
+listed_lines() {
+  printf 'cargo test\nbats'
+}
+
+# The line <task>'s session program holds for its one-argument form, the router's, or nothing:
+# router_line <task> <stem>
+router_line() {
+  grep -F test-router "$(session_directory "$1" "$2")/bash" || true
+}
+
+@test "an unconfined builder of a project with test commands runs every shell line past the router, and none without the key" {
+  registry --first "$LISTED" proj other
+  open_task T7
+  run_bin -0 team-worker T7 builder "$wt1" -- go
+  local bash
+  bash=$(command -v bash)
+  assert_equal "$(jq -c '[.env.CLAUDE_CODE_SHELL, .env.CLAUDE_CODE_SHELL_PREFIX]' "$(generated settings builder)")" \
+    "$(jq -cn --arg bash "$bash" --arg router "${CODE_CHECKOUT:-$REPO_ROOT}/bin/lib/test-router" '[$bash, $router]')"
+  assert_equal "$(test_route "$(generated settings builder)")" \
+    "$(jq -cn --arg bash "$bash" --arg commands "$(listed_lines)" '[$bash, $commands, "proj"]')"
+  [[ ! -e $HOME/.config/agent-team/confine ]]
+  local key
+  for key in '' 'test_commands = []'; do
+    registry ${key:+--first "$key"} proj other
+    run_bin -0 team-worker T7 builder "$wt1" -- go
+    assert_equal "$(confinement "$(generated settings builder)")" "$UNCONFINED"
+    assert_equal "$(test_route "$(generated settings builder)")" "$NO_ROUTE"
+  done
+}
+
+@test "a confined session of a project with test commands gets the list, and its program sends a prefixed line to the router" {
+  registry --first 'confine = "on"'$'\n'"$LISTED" proj other
+  open_task T7
+  local role dir
+  for role in planner builder reviewer; do
+    run_bin -0 team-worker T7 "$role" "$wt1" -- go
+    dir=$(session_directory T7 "$role.proj")
+    assert_equal "$(confinement "$(generated settings "$role")")" "$(confined_as T7 "$role.proj")"
+    assert_equal "$(test_route "$(generated settings "$role")")" \
+      "$(jq -cn --arg commands "$(listed_lines)" '[null, $commands, "proj"]')"
+    assert_equal "$(router_line T7 "$role.proj")" \
+      "[ \"\$#\" -ne 1 ] || exec '${CODE_CHECKOUT:-$REPO_ROOT}/bin/lib/test-router' '${CODE_CHECKOUT:-$REPO_ROOT}/bin/lib/confine-shell' --session '$dir/session.json' -- \"\$1\""
+  done
+}
+
+@test "a topic, ops and T0 session get no test route, whatever their project lists" {
+  registry --first "$LISTED" proj other
+  open_task T7
+  ops_stub
+  run_bin -0 team-worker T7 ops "$wt1" --toolkit prod-read --request "$(ops_request "$OPS_COORDINATOR")" -- go
+  assert_equal "$(confinement "$(generated settings ops)")" "$UNCONFINED"
+  assert_equal "$(test_route "$(generated settings ops)")" "$NO_ROUTE"
+  run_bin -0 team-worker T0 builder "$wt1" -- go
+  assert_equal "$(test_route "$TEAM_HOME/tasks/T0/settings.builder.proj.json")" "$NO_ROUTE"
+  assert_equal "$(router_line T0 builder.proj)" ""
+  : >"$TEAM_HOME/ledger.jsonl"
+  open_topic T7
+  run_bin -0 team-worker T7 topic "$wt1" -- go
+  assert_equal "$(test_route "$(generated settings topic)")" "$NO_ROUTE"
+  assert_equal "$(router_line T7 topic.proj)" ""
+}
+
+@test "a router path a shell prefix may not hold warns and launches without the test route" {
+  fake_checkout
+  echo "You build." >"$code/roles/builder.md"
+  echo '{}' >"$code/settings/builder.json"
+  registry --first "$LISTED" proj other
+  open_task T7
+  local what checkout=$code moved
+  for what in zsh ' -x' "it's"; do
+    moved=$BATS_TEST_TMPDIR/$what
+    mv "$checkout" "$moved"
+    checkout=$moved
+    run --separate-stderr "$checkout/bin/team-worker" T7 builder "$wt1" -- go
+    assert_equal "$status" 0
+    assert_contains "$stderr" "team-worker: warning: $checkout/bin/lib/test-router holds "
+    assert_contains "$stderr" ", which a shell prefix may not; launching without the test route"
+    assert_equal "$(confinement "$(generated settings builder)")" "$UNCONFINED"
+    assert_equal "$(test_route "$(generated settings builder)")" "$NO_ROUTE"
+  done
+}
+
 # pairs <kind> <path>...: the write entries, as a session file lists them.
 pairs() {
   jq -cn '$ARGS.positional as $words | [range(0; $words | length; 2) | {kind: $words[.], path: $words[. + 1]}]' --args "$@"
