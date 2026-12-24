@@ -199,10 +199,11 @@
 # a transcript not read again is kept. The scan state, ~/.local/state/agent-team/usage-scan.json,
 # holds each transcript's size and modification time and, for one that holds replies or time later
 # than the last day written, that day and whether it is settled for it: whether nothing appended to
-# it could change a row of that day or an earlier one. It is settled once a request that began after
-# the day has replied and, for a launched session's main transcript, each call begun by the day's
-# end has its result and each background one its final notification, a turn has begun after the day,
-# and the transcript has a turn_duration line. A transcript is read again when:
+# it in time order, a first line that names its session aside, could change a row of that day or an
+# earlier one. It is settled once a request that began after the day has replied and, for a launched
+# session's main transcript, each call begun by the day's end has its result and each background one
+# its final notification, a turn has begun after the day, and the transcript has a turn_duration
+# line. A transcript is read again when:
 #   it holds nothing later than the last day written, and its size or modification time changed;
 #   it holds something later, and the day to write has moved on, or it is not settled and changed;
 #   it got smaller.

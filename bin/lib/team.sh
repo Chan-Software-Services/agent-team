@@ -703,7 +703,8 @@ archive_left_out() {
     [[ $seen != *d* ]] || dir_rule dependencies is_deps
     # crowd_count[<dir>]: how many files <dir> holds through its subdirectories, none inside what
     # skip or a directory rule names, counted in one walk; a directory holding none has no entry,
-    # and none has when there are not over 200 in all (seen has a letter or more for each).
+    # and none has when seen holds at most 200 letters, so at most 200 files (it has a letter or
+    # more for each).
     local -A crowd_count=()
     local crowd_dir
     while IFS= read -r -d '' crowd_dir; do

@@ -15,7 +15,7 @@ The second PR adds the others.
 
 Two commits are compared throughout.
 **Base** is cbdb6df2f, where the branch and `dev` meet.
-**Head** is 2c2201c96, the branch with its four changes and that commit merged in, after which only documents change.
+**Head** is 2c2201c96, the branch with its four changes and that commit merged in, after which only documents and comments change.
 T995's faster ledger read is on both sides, and T1017's changes are on neither, so nothing that either saves is in a difference.
 
 The metric is CPU seconds, user and system, children included, of one run.
@@ -69,7 +69,7 @@ In the same way a run whose answer needs a program's answer starts that program 
 
 ### The export
 
-- **One look at each transcript's size and time a run.** A transcript not looked at could have grown by a reply of a finished day, or be new. For one the kept state calls settled only the second holds, and that alone asks for the look, since an entry is read whole or not at all.
+- **One look at each transcript's size and time a run.** A transcript not looked at could have grown by a reply of a finished day, or be new. For one the kept state calls settled the first is taken not to happen, as the third point says, and the second alone asks for the look, since an entry is read whole or not at all.
 - **The kept state once a run**, since the looks are compared with it.
 - **Each new line of a transcript once.** An unread line could be a reply or a timestamp of a day the export writes. A line read in one run need not be read in another, so over a day this is counted for the day and not for a run: a run may leave the new lines of a transcript to a later one when no line there can change a day it writes. Today's script takes that to be so of a transcript it calls settled, one whose finished days have had each reply and each call's result, and reads its new lines at the next day's first export.
 - **The ledger in a run that reads a session's main transcript.** Any line of it could be that session's launch, which gives the transcript its time rows. How far a run must read once it has found the launch is not argued here, so this term is nothing in every ratio. In a run that reads none no line of it changes a day file, so none is counted.
@@ -311,7 +311,7 @@ round 2: 35 archives, 239 folders, 1896 files, 36.1 MB; CPU s less the library's
 ```
 
 The plan's own script for it, `archive-real.py`, gave 7.73 and 2.42 CPU s the day before over the 36 then open, 35 the same.
-The one that differs is T1016's own, whose test repositories stand in folders named `dist` and `test-results`: the head leaves both out, the one change of an answer the plan names.
+The one that differs is T1016's own, which holds two test repositories that are themselves folders named `dist` and `test-results`: the head leaves both out, the one change of an answer the plan names.
 
 One worktree's tree with its left-out names, 20 runs each, the library's start in both, and the same tree:
 

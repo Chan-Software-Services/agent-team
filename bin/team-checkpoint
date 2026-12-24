@@ -36,7 +36,8 @@
 # team-handoff, by hand), every worktree is taken, however long they take.
 # Before the first worktree taken, one read of the team home's origin gives the tip of each
 # refs/heads/wip/* branch, which every worktree's step 3 finds its own in; when that read fails
-# nothing is said and each worktree reads its own. No worktree taken, none is made.
+# nothing is said and each worktree reads its own. With every worktree skipped before it, none is
+# made.
 #   1. A worktree that is missing, on another branch than its recorded one (a ticket worktree's
 #      ticket branch), or locked by a running git command (index.lock) is skipped with a line
 #      saying why, and the checkpoint still exits 0; one on disk that no registered project's
