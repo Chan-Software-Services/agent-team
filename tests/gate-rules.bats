@@ -1,11 +1,11 @@
 #!/usr/bin/env bats
 # bin/lib/gate-rules.md: the rules every agent of the gate reads, its CPU load cap, its scratch
 # under the worktree's .scratch/gate/, its kill by the agent's own pid, its names without a
-# task's and its script that changes data only read; the SessionStart hook of
+# task's and when a script that changes data is only read; the SessionStart hook of
 # bin/lib/gate-claude-settings.json that loads them on a Claude Code gate, run here as Claude Code
-# runs a hook's command; and that file's deny rules, judged by the suite's model of how Claude
-# Code matches a rule (denied_in) and held to settings/worker.json's. tests/opencode-gate.bats
-# holds the instructions that load the rules on an opencode gate.
+# runs a hook's command; and that file's deny rules, the email migration's judged by the suite's
+# model of how Claude Code matches a rule (denied_in) and the list held to settings/worker.json's.
+# tests/opencode-gate.bats holds the instructions that load the rules on an opencode gate.
 
 load helpers/common
 
@@ -33,7 +33,7 @@ gate_rules_drift() {
     '--no-verify|^Bash\(git commit .*-n'
     # Git's hooks path and config.
     'hooks[Pp]ath|GIT_CONFIG_|^Bash\(git (-C \* )?config \*-section'
-    # The gate's own directory, where its agents' worktrees are.
+    # The gate's own directory, where its agents' worktrees are, and its git remote.
     'no-mistakes'
     # The machine: root, ssh keys, Docker's prunes, /proc.
     'sudo'
@@ -134,8 +134,8 @@ scripts/th-compose.sh exec api pytest
 COMMANDS
 }
 
-# The gate's list is a copy, so it is checked against its source: a rule a worker gains for
-# production, or one the gate's file loses, fails here by name.
+# The gate's list is a copy, so it is checked against its source: a rule settings/worker.json
+# gains that matches no left-out pattern, or one the gate's file loses, fails here by name.
 @test "a Claude Code gate's deny rules are the workers' rules that guard production and real data, and a rule taken out, added or of a left-out group is named" {
   local settings=$REPO_ROOT/bin/lib/gate-claude-settings.json copy=$BATS_TEST_TMPDIR/gate.json
   run -0 gate_rules_drift "$settings"
