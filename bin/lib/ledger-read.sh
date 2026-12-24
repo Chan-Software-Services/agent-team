@@ -12,8 +12,9 @@
 # not, and passes the ledger to ledger_jq itself:
 #   the standing withdrawals of the default word (default_withdrawals), which count the projects of
 #     every task;
-#   the sweep, team-merge's snapshot, the thread archive, the digest, the retro, team-time and
-#     team-current check.
+#   the sweep, team-merge's snapshot, the thread archive, the digest, the retro and team-current
+#     check.
+# team-time gives the ledger to jq programs of its own.
 # shellcheck shell=bash
 
 # The longest text ledger_jq hands jq cut down, in bytes: Linux refuses an argument of 128 KiB. A
@@ -31,12 +32,13 @@ _byte_count() {
 # takes a raw line to version 2's names), and of each module of bin/lib an --include names:
 # ledger_jq [--include <module>]... <filter> [jq options and files...]
 #
-# A module that includes ledger.jq itself, as architecture.jq does, is cut down with it and shares
-# no name with it. Any other is included whole, before ledger.jq, so a name both define is
-# ledger.jq's. When the awk fails, or the text is longer than LEDGER_SLICE_MAX, jq loads the whole
-# library. So it does, with a line on stderr, when jq cannot compile the cut-down text (exit 3,
-# before it reads any input), since a definition may have been left out; but when an argument is a
-# pipe, which the first run may have read, that exit 3 is ledger_jq's, with jq's error and the line.
+# A module that includes ledger.jq itself, as architecture.jq does, is cut down with it;
+# architecture.jq, the one a script includes so, shares no name and arity with it. Any other is
+# included whole, before ledger.jq, so a name both define is ledger.jq's. When the awk fails, or the
+# text is longer than LEDGER_SLICE_MAX, jq loads the whole library. So it does, with a line on
+# stderr, when jq cannot compile the cut-down text (exit 3, before it reads any input), since a
+# definition may have been left out; but when an argument is a pipe, which the first run may have
+# read, that exit 3 is ledger_jq's, with jq's error and the line.
 ledger_jq() {
   local plain='' whole='' module text program jq_err out status=0 arg REPLY
   local -a cut=("$TEAM_LIB/ledger.jq")

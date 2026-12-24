@@ -9,10 +9,10 @@
 # the ledger's lines. mode open passes on the lines of each task that has not closed, or is worded,
 # and every line that may close a task; mode worded those of the worded tasks.
 #
-# A line goes only when its first bytes, as teamd writes them ({"ts":"...","task":"T<n>"), name a
-# task that may go. Any other shape stays, for jq to read: another key first, a space, a second
-# "task" key, whose value would be the one that counts, and a \u escape, which may spell any of
-# these.
+# A line goes only when its first key, or the first after a leading "ts", is a "task" that may go:
+# teamd writes {"ts":"...","task":"T<n>". Any other shape stays, for jq to read: another key first,
+# a space, a second "task" key, whose value would be the one that counts, and a \u escape, which may
+# spell any of these.
 
 !told_all {
   if ($0 == "") told_all = 1

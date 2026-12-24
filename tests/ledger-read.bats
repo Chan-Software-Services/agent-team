@@ -1,7 +1,7 @@
 #!/usr/bin/env bats
 # bin/lib/ledger-read.sh: ledger_jq gives jq only the definitions of ledger.jq a program reaches,
-# with the answers of the whole library, which each test takes from the whole library as its oracle:
-# jq run on the library's own files. The cases where the whole library is loaded after all are
+# with the answers of the whole library, which the tests that compare answers take from jq run on
+# the library's own files. The cases where the awk fails, prints nothing or misses a definition are
 # reached by a copy of bin/ whose ledger-slice.awk is another. Which load ran is read from jq's
 # argument, whose text includes the module ledger only when all of it is loaded.
 # ledger_read gives a program's answer over the whole ledger from the lines a text filter keeps, so

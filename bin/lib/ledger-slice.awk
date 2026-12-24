@@ -11,8 +11,8 @@
 #
 # It reads no jq, only lines: each top-level definition starts its own line with "def " at column 0,
 # and no line of a string starts with "def " or a "#", since a comment's line is dropped. What it
-# misses, jq refuses to compile, and ledger_jq then loads the whole library.
-# tests/ledger-read.bats compares the definitions it finds with those jq lists.
+# misses, jq refuses to compile, and ledger_jq then loads the whole library, unless an argument is a
+# pipe. tests/ledger-read.bats compares the definitions it finds with those jq lists.
 
 function need(text,   n, i, words) {
   n = split(text, words, /[^A-Za-z0-9_]+/)

@@ -414,7 +414,7 @@ tasks/T1/scratch-site/notes.md
 tasks/T1/scratch/spec.md"
 }
 
-# Log the event <jq object> of <task>, now, as this machine's: log_event <task> <jq object>
+# Log the event <jq object> of <task>, now: log_event <task> <jq object>
 log_event() {
   jq -cn --arg t "$1" "{ts: (now | todate), task: \$t} + ($2)" >>"$TEAM_HOME/ledger.jsonl"
 }
