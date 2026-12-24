@@ -352,7 +352,7 @@ EOF
   fi
 }
 
-@test "each brief whose reader writes a plan holds the rule on invented examples once, from the one file, in the step before its report" {
+@test "each brief whose reader writes a plan holds the rule on invented examples once, from the one file: a planner's in the step before its report, builder-fix's after its check before the first commit" {
   local rule=$REPO_ROOT/templates/briefs/invented-examples/rule.md template brief sentence
   local -a sets
   # One sentence: what an example is, and the comparison that checks it before the plan goes on.
@@ -370,7 +370,7 @@ EOF
     brief=$output
     assert_equal "$(grep -cxF -- "$sentence" "$brief")" 1
     # A planner's next step is its report, so the plan is compared before it leaves the planner;
-    # the builder's, which reports only its PR, follows the check it runs before its first commit.
+    # the builder's follows the check it runs before its first commit.
     if [[ $template == builder-fix ]]; then
       grep -B1 -xF -- "$sentence" "$brief" | head -1 | grep -qF 'before your first commit, run' ||
         { echo "builder-fix: the rule does not follow the check before the first commit" >&2; return 1; }
