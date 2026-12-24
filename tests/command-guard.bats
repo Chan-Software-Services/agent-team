@@ -11,8 +11,9 @@
 # their reads too, naming the line a refusal of a call of several lines stands on. Every command
 # those rules refused when run is still refused (a test per rule), and the reads, searches, diffs,
 # commits and file writes that only name them pass, the hook and the worker deny list both. A
-# worker's read of the machine's load and of a process's files under /proc/<pid>/, which its
-# permission rule on /proc refuses with no reason, is refused first with words: why, and what to do.
+# worker's read of the machine's load (uptime, w and sysctl vm.loadavg among its forms) and of a
+# process's files under /proc/<pid>/ is refused with words: why, and what to do; its permission
+# rule on /proc refuses the reads of /proc files with no reason.
 
 load helpers/common
 

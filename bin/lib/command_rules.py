@@ -346,13 +346,14 @@ The rows, in order:
     base64 a.bin > a.b64); a file of a GitHub repository needs no decoder: gh api -H "Accept:
     application/vnd.github.raw" repos/<owner>/<repo>/contents/<path>".
   load-read, for a worker (AGENT_TEAM_ROLE builder, planner, reviewer, ops or topic: WORKER_ROLES),
-    a call row: a read of the machine's load. It adds words and no wall: a worker's settings deny a
-    read of /proc (Read(//proc/**)) with no reason given, and the hook runs before that rule, so the
-    row says why and what to do. It refuses the first command of the walk, read by its own words
-    alone (never a word the walk took as an option's value, so xargs -I w runs no w, nor a shell's
-    script file or a sourced one by its name), that is a file reader (FILE_READERS: cat, tac, head,
-    tail, cut, nl, wc, od, xxd, hexdump, strings, sort, uniq, paste, column, less, more, awk, gawk,
-    mawk, sed, cp, ls, stat, readlink or file, by any path)
+    a call row: a read of the machine's load. For a file of /proc it adds words and no wall: a
+    worker's settings deny a read of /proc (Read(//proc/**)) with no reason given, and the hook runs
+    before that rule, so the row says why and what to do; uptime, w and sysctl vm.loadavg, which no
+    permission rule names, it refuses itself. It refuses the first command of the walk, read by its
+    own words alone (never a word the walk took as an option's value, so xargs -I w runs no w, nor a
+    shell's script file or a sourced one by its name), that is a file reader (FILE_READERS: cat,
+    tac, head, tail, cut, nl, wc, od, xxd, hexdump, strings, sort, uniq, paste, column, less, more,
+    awk, gawk, mawk, sed, cp, ls, stat, readlink or file, by any path)
     with a word after its name that is /proc/loadavg, /proc/pressure or a path under it (LOAD_FILE,
     any run of slashes for one), or that is uptime or w, by any path, with none of the words that
     have it print no load (uptime's -p, --pretty, -s, --since, -h, --help, -V and --version; w's -h,
@@ -374,10 +375,11 @@ The rows, in order:
     hung run's among them". Its allowed way: "end your own run, by its task or the process id you
     started, and start the one case again with its own trace (bash -x, bats --trace) or a shorter
     time limit (timeout <seconds> <command>)".
-    Neither row sees, and the worker's permission rules still hold: any other file of /proc
-    (/proc/self, /proc/meminfo); a read by a command outside FILE_READERS (grep's file operands, an
-    interpreter's own open, find); a relative path after a cd into /proc; a path built at run time;
-    and of the load, top, vmstat and sysctl -a.
+    Neither row sees, and the worker's permission rule on /proc is left to hold: any other file of
+    /proc (/proc/self, /proc/meminfo); a read by a command outside FILE_READERS (grep's file
+    operands, an interpreter's own open, find); a relative path after a cd into /proc; a pid written
+    as a backtick substitution; a path built at run time. Nor does either see, of the load, top,
+    vmstat and sysctl -a, which no permission rule names, so they pass.
   login-emptied, after each row above, so each speaks first: any other command behind an emptied
     environment, as environment-emptied reads one: it would run with no GH_CONFIG_DIR, so gh and
     git in it, directly or through any program or script, answer as the machine's own login.
@@ -1804,7 +1806,7 @@ FILE_READERS = frozenset(
 # The machine's load as a file: /proc/loadavg, or /proc/pressure or a file under it.
 LOAD_FILE = re.compile(r"/+proc/+(?:loadavg|pressure(?:/.*)?)", re.DOTALL)
 # A process's directory under /proc or a path under it, its pid written as digits or as an
-# expansion ($pid, ${pid}, $!, a substitution).
+# expansion that starts with $ ($pid, ${pid}, $!, $(...)), not a backtick one.
 PROCESS_FILE = re.compile(r"/+proc/+(?:[0-9]+(?:/.*)?|\$.*)", re.DOTALL)
 # The commands that print the machine's load, each with the words that have it print none.
 LOAD_PRINTERS = {
@@ -2104,8 +2106,9 @@ ROWS = (
     Row("gate-delete", _gate_delete, GATE_DELETE_REASON, GATE_DELETE_WAY),
 ) + tuple(Row(id, test, None, allowed) for id, test, allowed in kill_rules.ROWS + delete_rules.ROWS) + (
     Row("decode-unread", _decode_unread, None, DECODE_WAY, call=True),
-    # Words for what a worker's permission rule (Read(//proc/**)) refuses with none: the load before
-    # a process's files, so a call that reads both is told the one that needs no report.
+    # Words for what a worker's permission rule (Read(//proc/**)) refuses with none, and a refusal
+    # of uptime, w and sysctl vm.loadavg, which it does not name: the load before a process's files,
+    # so a call that reads both is told the one that needs no report.
     Row("load-read", _file_read(LOAD_REASON, LOAD_FILE, _prints_load), None, LOAD_WAY, call=True, report=False),
     Row("process-read", _file_read(PROCESS_REASON, PROCESS_FILE), None, PROCESS_WAY, call=True),
     # After every more particular row, so a team script, an upload, a kill or a delete behind an

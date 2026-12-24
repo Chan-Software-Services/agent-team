@@ -87,9 +87,11 @@
 # ls on /proc/loadavg or /proc/pressure, a redirection from one, uptime, w or sysctl vm.loadavg),
 # whose refusal says that no task needs it, to run the rest of the call without it and to report
 # nothing, a worker's read of a process's files under /proc/<pid>/ by a file reader or a
-# redirection, whose refusal says what to do for its own hung run (both add words to what the
-# worker's permission rule on /proc refuses with none, and loosen nothing), any other command run
-# with its environment emptied, which drops the session's GitHub login, and last an env, git or not,
+# redirection, whose refusal says what to do for its own hung run (for a file of /proc both add
+# words to what the worker's permission rule on /proc refuses with none; uptime, w and sysctl
+# vm.loadavg, which no permission rule names, the load row alone refuses; neither loosens anything),
+# any other command run with its environment emptied, which drops the session's GitHub login, and
+# last an env, git or not,
 # by any session but the assistant, in any form but its plain one (env, plain NAME=value words, then
 # a plain command word: no option, and no quoted, escaped or expanded word).
 # The hook refuses with that row's reason, and its allowed way when it names one, and for a call of
