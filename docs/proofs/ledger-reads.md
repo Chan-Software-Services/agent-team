@@ -168,7 +168,7 @@ the program's text picked 0.0054
 What makes a figure doubtful:
 
 - A price under about 0.001 seconds is near what the shell's `time` can tell apart.
-  The parse of nothing, 0.0006, should be 0.
+  The parse and the print of nothing, 0.0006 and 0.0001, should be 0, so the bound of the read of nothing is taken as its start and compile, 0.0037, and not the 0.0044 printed.
 - The compile is priced for the definitions `ledger-slice.awk` picks, which may be one too many, so a bound may be too high by part of its compile column, 0.0046 seconds at most.
 - The two rounds of one read differ by up to 0.040 seconds before and 0.069 after, and one task's after by 0.013 of about 0.075, so no more than two figures of a ratio mean anything.
 - The parts are timed apart from the whole reads, so their sum may miss the whole by a few hundredths of a second.
@@ -183,7 +183,7 @@ Means of the two rounds, in CPU seconds, and each as a multiple of the bound:
 | default word | 0.0181 | 1.692 | 0.2665 | 93 | 15 |
 | open | 0.0530 | 0.749 | 0.3875 | 14 | 7.3 |
 | every event | 0.4737 | 1.699 | 1.6365 | 3.6 | 3.5 |
-| nothing | 0.0044 | 0.0955 | 0.0115 | 22 | 2.6 |
+| nothing | 0.0037 | 0.0955 | 0.0115 | 26 | 3.1 |
 
 No read is at its bound, and the default word's is the furthest from it.
 
@@ -193,10 +193,10 @@ No read is at its bound, and the default word's is the furthest from it.
 | - | - | - | - | - | - |
 | the filter, beyond one pass | 0.0388 | 0.1582 | 0.1977 | none | none |
 | the program on lines the filter kept and the answer does not carry | 0.0000 | 0.0739 | 0.0715 | not timed apart | none |
-| the program on the answer's own lines, beyond start, compile, parse and print | 0.0014 | 0.0012 | 0.0668 | 1.2237 | 0.0002 |
+| the program on the answer's own lines, beyond start, compile, parse and print | 0.0014 | 0.0012 | 0.0668 | 1.2237 | 0.0009 |
 | picking the definitions, `ledger-slice.awk` | 0.0054 | 0.0054 | 0.0054 | 0.0054 | 0.0054 |
 | the rest: the shell, its forks and temporary file, and the timing's own error | 0.0111 | 0.0097 | -0.0069 | -0.0663 | 0.0015 |
-| **the gap** | 0.0567 | 0.2484 | 0.3345 | 1.1628 | 0.0071 |
+| **the gap** | 0.0567 | 0.2484 | 0.3345 | 1.1628 | 0.0078 |
 
 - **The filter's second pass over the ledger is a part of its row.**
   For the default word and the open tasks the filter reads the ledger twice: once to find which tasks are closed or worded, and once to drop lines.
@@ -206,8 +206,8 @@ No read is at its bound, and the default word's is the furthest from it.
 - **One task's filter is a single pass**, and costs more than the model's because it copies the ledger through a pipe and searches for two texts, one of them the `\u` escape.
 - **The program's own work** is what a model of parsing and printing does not price: giving old lines their newer names, making each url canonical, and choosing the open tasks.
   For every event it is nearly all of the gap.
-- The two negative figures say that the parts, timed apart, came to more than the whole read did, by 2% for the open tasks and 3% for every event.
-  For every event, 0.0119 of the figure is the bound's own pass, which this read makes inside jq and not as a step of its own.
+- The two negative figures say that the parts, timed apart, came to more than the whole read did, by 2% for the open tasks and 4% for every event.
+  For every event, 0.0119 of the figure is the bound's own pass, which this read makes inside jq and not as a step of its own; without it the parts come to 3% more.
 - Parsing the contract file, about 0.0009 seconds a read, is outside the model and so inside the gap.
 
 **The reads that work the repository moves out once.**
