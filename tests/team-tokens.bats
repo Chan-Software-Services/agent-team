@@ -349,6 +349,19 @@ read 1 of 4 transcripts; wrote 1 day file"
 read 3 of 3 transcripts; wrote 1 day file"
 }
 
+@test "a transcript whose entry in the scan state has another shape is read again, and its entry written right" {
+  run_bin -0 team-tokens export
+  local main=$HOME/.claude/projects/-home-dan-agent-team/$aaaa.jsonl before entry
+  before=$(cat "$scan")
+  for entry in null '"text"' '{}' '[]' '[1]' '["1", 2]' '[1, 2.5]' '[1, 2, "2026-11-14"]' \
+    '[1, 2, 20261114, true]' '[1, 2, "today", true]' '[1, 2, "2026-11-14", "yes"]' '[1, 2, "2026-11-14", true, 3]'; do
+    jq -c --arg main "$main" --argjson entry "$entry" '.files[$main] = $entry' <<<"$before" >"$scan"
+    run_bin -0 team-tokens export
+    assert_equal "$entry: $output" "$entry: read 1 of 3 transcripts; no day file changed"
+    assert_equal "$entry: $(cat "$scan")" "$entry: $before"
+  done
+}
+
 @test "a transcript Claude Code cleaned up leaves the scan state, and its days stay" {
   run_bin -0 team-tokens export
   rm "$HOME/.claude/projects/-home-dan-agent-team--claude-worktrees-1/$bbbb.jsonl"
