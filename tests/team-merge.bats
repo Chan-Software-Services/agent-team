@@ -50,6 +50,21 @@ load helpers/proof
   assert_equal "$status" 0
 }
 
+@test "after a PR replaced another, team-merge merges the new one and makes no call naming the old" {
+  local six=https://github.com/owner/proj/pull/6
+  event T14 branch-renamed '{project: "proj", branch: "feat/T14-fresh", replaces: "https://github.com/owner/proj/pull/5"}'
+  event T14 pr "{url: \"$six\", head: \"$head\", project: \"proj\"}"
+  event T14 merge-approved "{url: \"$six\", message: \"1562661774950400000\", head: \"$head\"}"
+  # GitHub answers for PR 6 alone, so a call naming PR 5 is one it did not plan for.
+  pr_field '.number = 6 | .headRefName = "feat/T14-fresh"'
+  sed -i 's/^  "pr \(view\|checks\|edit\|merge\) 5 /  "pr \1 6 /; s#/pulls/5/#/pulls/6/#' "$STUB_FIXTURES/gh.sh"
+  run_bin -0 --separate-stderr team-merge T14
+  assert_equal "$(stub_calls gh | jq -c 'select(.[0:2] == ["pr", "merge"])')" \
+    "[\"pr\",\"merge\",\"6\",\"--repo\",\"owner/proj\",\"--squash\",\"--match-head-commit\",\"$head\"]"
+  assert_equal "$(stub_calls gh | jq -c 'select(any(.[]; . == "5" or test("pulls?/5(/|$)")))')" ""
+  assert_equal "$(merged_events | jq -r '[.pr, .url, .branch] | join(" ")')" "6 $six feat/T14-fresh"
+}
+
 @test "team-merge runs every gh call on the owner login, whatever login its session names" {
   # The stub gh logs, beside each call, the login variables it ran with, "unset" for one it did not
   # have, then answers as stub_gh does.
@@ -1605,17 +1620,20 @@ team-merge: teamd service ensure skipped: this machine is fenced since 2026-12-0
 
 # T14's team-merge landing PR #5 through the queue, from the code checkout, in the background: its
 # stub team-land notes the path it ran from in $GH_DIR/land.path, says it is landing by
-# $GH_DIR/landing, waits for a line on the fifo $GH_DIR/land.fifo, then notes what its own
+# $GH_DIR/landing, waits for the file $GH_DIR/land.go, 300 seconds at most, then notes what its own
 # bin/lib/land-marker holds in $GH_DIR/land.marker and ends as land says. The run's stdout, stderr
 # and exit are kept in $BATS_TEST_TMPDIR/landing.out, .err and .exit, and landing_pid is its pid,
 # once team-land is waiting: landing_in_background
 landing_in_background() {
   with_queue
-  mkfifo "$GH_DIR/land.fifo"
   cat - "$GH_DIR/land.sh" >"$GH_DIR/land.next" <<'SH'
 echo "$0" >"$GH_DIR/land.path"
 : >"$GH_DIR/landing"
-read -r _ <"$GH_DIR/land.fifo"
+for ((looks = 0; looks < 6000; looks++)); do
+  [[ ! -e $GH_DIR/land.go ]] || break
+  sleep 0.05
+done
+[[ -e $GH_DIR/land.go ]] || { echo "team-land: no land.go after 300 seconds" >&2; exit 1; }
 cat "$(dirname "$0")/lib/land-marker" >"$GH_DIR/land.marker"
 SH
   mv "$GH_DIR/land.next" "$GH_DIR/land.sh"
@@ -1635,15 +1653,21 @@ SH
   return 1
 }
 
-# landing_ends: the landing run's team-land goes on, and the run ends.
+# landing_ends: the code lock's hold landing_held, when the test has one, is let go, the landing
+# run's team-land goes on, and the run ends. It waits only for the lock's holder to be gone and for
+# the run, whatever step the run is at: a file that says go needs no reader.
 landing_ends() {
+  if [[ -n ${landing_held:-} ]]; then
+    release_merge_lock "$landing_held" || true
+    landing_held=''
+  fi
   [[ -n ${landing_pid:-} ]] || return 0
-  ! kill -0 "$landing_pid" 2>/dev/null || echo go >"$GH_DIR/land.fifo"
+  : >"$GH_DIR/land.go"
   wait "$landing_pid" || true
   landing_pid=''
 }
 
-# A landing run a failed test left waiting ends with it.
+# A landing run a failed test left at any step, and its hold on the code lock, end with it.
 teardown() {
   landing_ends
 }
@@ -1682,21 +1706,35 @@ team-merge: door-discord installed and started as agent-team-door-discord"
 @test "a landing holds no code lock, and as it ends the run waits for a follow before it reads and logs" {
   merging_the_code
   echo copied >"$code/bin/lib/land-marker"
+  # The run's first shared flock after team-land ended is the wait this test is of. The stub tries
+  # the same descriptor without waiting first and writes to $GH_DIR/retaking whether the lock is
+  # held, then runs the call as it was given and writes its status to $GH_DIR/retaken.
+  local real_flock
+  real_flock=$(command -v flock)
+  export TEAM_PATH_FIRST=$BATS_TEST_TMPDIR/stubs
+  stub_command flock
+  stub_script flock <<SH
+if [[ \$1 != -s || ! -e \$GH_DIR/land.marker || -e \$GH_DIR/retaking ]]; then exec "$real_flock" "\$@"; fi
+if "$real_flock" -s -n "\${!#}"; then echo free >"\$GH_DIR/retaking"; else echo held >"\$GH_DIR/retaking"; fi
+rc=0
+"$real_flock" "\$@" || rc=\$?
+echo "\$rc" >"\$GH_DIR/retaken"
+exit "\$rc"
+SH
   landing_in_background
   # Taken at once (no wait), so the landing holds none.
-  held=$(hold_code_lock -x)
-  echo go >"$GH_DIR/land.fifo"
+  landing_held=$(hold_code_lock -x)
+  : >"$GH_DIR/land.go"
   for ((waited = 0; waited < 600; waited++)); do
-    [[ ! -e $GH_DIR/land.marker ]] || break
+    [[ ! -s $GH_DIR/retaking ]] || break
     pause 0.05
   done
-  [[ -e $GH_DIR/land.marker ]]
-  pause 1
+  assert_equal "$(cat "$GH_DIR/retaking")" held
   kill -0 "$landing_pid"
   assert_equal "$(merged_events | wc -l)" 0
-  release_merge_lock "$held"
-  wait "$landing_pid" || true
-  landing_pid=''
+  landing_ends
+  # It waited until it had the lock, and never went on without it.
+  assert_equal "$(cat "$GH_DIR/retaken")" 0
   assert_equal "$(cat "$BATS_TEST_TMPDIR/landing.exit")" 0
   assert_equal "$(merged_events | wc -l)" 1
 }

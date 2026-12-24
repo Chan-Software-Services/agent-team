@@ -51,6 +51,11 @@ impl LeaseService {
         Ok(answer)
     }
 
+    pub async fn held_by_no_other(&self, does: &'static str) -> Result<(), Error> {
+        self.run(move |leases, _| leases.held_by_no_other(does))
+            .await
+    }
+
     pub async fn check(&self) -> Result<LeaseCheckAnswer, Error> {
         self.run(|leases, _| leases.check().map(|line| LeaseCheckAnswer { line }))
             .await

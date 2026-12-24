@@ -136,6 +136,11 @@ macro_rules! contract_suite {
         }
 
         #[test]
+        fn a_directorys_directories_are_listed_in_name_order_with_those_it_links() {
+            $crate::contract::a_directorys_directories_are_listed_in_name_order_with_those_it_links::<$subject>();
+        }
+
+        #[test]
         fn missing_directories_are_created_and_present_ones_kept() {
             $crate::contract::missing_directories_are_created_and_present_ones_kept::<$subject>();
         }
@@ -230,6 +235,11 @@ macro_rules! contract_suite {
         #[test]
         fn a_processs_ancestry_runs_through_its_parents() {
             $crate::contract::a_processs_ancestry_runs_through_its_parents::<$subject>();
+        }
+
+        #[test]
+        fn a_processs_start_is_read_until_the_process_ends() {
+            $crate::contract::a_processs_start_is_read_until_the_process_ends::<$subject>();
         }
 
         #[test]
@@ -758,6 +768,49 @@ pub fn a_directorys_files_are_listed_in_name_order_without_its_links_and_directo
     refused_at(refused, FileAction::Read, &file);
 }
 
+pub fn a_directorys_directories_are_listed_in_name_order_with_those_it_links<S: Subject>() {
+    let root = root();
+    let subject = platform::<S>(root.path());
+    let memory = root.path().join("memory");
+    assert_eq!(
+        subject
+            .directories_in(&memory)
+            .expect("an absent directory"),
+        Vec::<PathBuf>::new()
+    );
+    fs::create_dir(&memory).expect("the directory");
+    for name in ["b", "a"] {
+        fs::create_dir(memory.join(name)).expect("a directory in it");
+    }
+    let file = memory.join("c.md");
+    fs::write(&file, "c").expect("a file in it");
+    for (target, link) in [("a", "d"), ("c.md", "e"), ("gone", "f")] {
+        symlink(memory.join(target), memory.join(link)).expect("a link in it");
+    }
+    assert_eq!(
+        subject.directories_in(&memory).expect("its directories"),
+        ["a", "b", "d", "f"].map(|name| memory.join(name))
+    );
+    let dangling = memory.join("f");
+    let refused = subject
+        .directories_in(&dangling)
+        .expect_err("a link to nothing holds no directories");
+    refused_at(refused, FileAction::Read, &dangling);
+
+    let refused = subject
+        .directories_in(&file)
+        .expect_err("a file holds no directories");
+    refused_at(refused, FileAction::Read, &file);
+    set_mode(&memory, 0o000);
+    let refused = subject.directories_in(&memory);
+    set_mode(&memory, 0o700);
+    refused_at(
+        refused.expect_err("an unreadable directory"),
+        FileAction::Read,
+        &memory,
+    );
+}
+
 pub fn missing_directories_are_created_and_present_ones_kept<S: Subject>() {
     let root = root();
     let subject = platform::<S>(root.path());
@@ -915,6 +968,35 @@ pub fn team_home_follows_its_rules<S: Subject>() {
     assert_eq!(
         team_home_of::<S>(root.path(), from_variable.clone()).expect("the variable"),
         named
+    );
+
+    let file = root.path().join("a-file");
+    fs::write(&file, b"").expect("a file");
+    for no_directory in [root.path().join("no-records"), file] {
+        let variable = Environment {
+            team_home: Some(no_directory.clone().into_os_string()),
+            ..base.clone()
+        };
+        let refused =
+            team_home_of::<S>(root.path(), variable).expect_err("a variable naming no directory");
+        assert_eq!(refused.class, Class::Refused);
+        assert_eq!(
+            refused.to_string(),
+            format!(
+                "the team home {} is not a directory",
+                no_directory.display()
+            )
+        );
+    }
+    let link = root.path().join("linked-records");
+    std::os::unix::fs::symlink(&named, &link).expect("a link");
+    let linked = Environment {
+        team_home: Some(link.clone().into_os_string()),
+        ..base.clone()
+    };
+    assert_eq!(
+        team_home_of::<S>(root.path(), linked).expect("a link to a directory"),
+        link
     );
 
     write_setting(&base, "home", "agent-team-records\nignored\n");
@@ -1495,6 +1577,35 @@ pub fn a_processs_ancestry_runs_through_its_parents<S: Subject>() {
         .ancestry(u32::try_from(i32::MAX).expect("a pid"))
         .expect_err("no process has that pid");
     assert_eq!(gone.class, Class::Unavailable);
+}
+
+pub fn a_processs_start_is_read_until_the_process_ends<S: Subject>() {
+    let root = root();
+    let subject = platform::<S>(root.path());
+    let child = subject
+        .spawn(&shell("exec sleep 600", &[]))
+        .expect("the child spawns");
+    let running = subject.process_started(child.id());
+    let again = subject.process_started(child.id());
+    subject
+        .signal(&child, Signal::Terminate)
+        .expect("the group is signalled");
+    until("the child ends", || {
+        process_has_ended_unreaped(child.id()).then_some(())
+    });
+    let ended = subject.process_started(child.id());
+    let pid = child.id();
+    subject.reap(child).expect("the child is reaped");
+    let running = running.expect("the read").expect("the child runs");
+    assert_eq!(again.expect("the second read"), Some(running));
+    assert_eq!(ended.expect("the read of an ended child"), None);
+    assert_eq!(subject.process_started(pid).expect("the read"), None);
+    assert!(
+        subject
+            .process_started(process::id())
+            .expect("the test's own start")
+            .is_some()
+    );
 }
 
 pub fn the_socket_names_its_peers_uid_and_pid<S: Subject>() {

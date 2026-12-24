@@ -490,7 +490,7 @@ zone_is() {
 @test "when Daniel's zone cannot be read, run and step refuse naming team zone's failure, and never run on UTC" {
   stand_in true
   zone_is Mars/Olympus
-  local expected='nightly-suite: team zone: zone.json: zone: "Mars/Olympus" is not an IANA zone name (letters, digits, _, -, + and / only, one the zone database knows, as Asia/Taipei)'
+  local expected='nightly-suite: team zone: zone.json: zone: "Mars/Olympus" is not an IANA zone name (letters, digits, _, -, + and / only, one the zone database knows, in the database'\''s own spelling, as Asia/Taipei)'
   # 02:00 UTC, inside the window of UTC.
   export TEAM_NIGHTLY_SUITE_NOW=2026-11-16T02:00:00Z
   run_bin -1 lib/nightly-suite run

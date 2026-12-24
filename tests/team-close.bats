@@ -111,6 +111,13 @@ ledger_line() {
   jq -cn "$@" >>"$TEAM_HOME/ledger.jsonl"
 }
 
+# ruling <task> <level> <what>: a ruling line, as team-log writes it, standing in for its writer.
+ruling() {
+  ledger_line --arg t "$1" --arg l "$2" --arg w "$3" \
+    '{ts: "2026-10-22T02:11:00Z", task: $t, event: "ruling", on: "other", what: $w, why: "the plan says so",
+      cost: "a day", level: $l}'
+}
+
 # launch <task> <role> <session> <worktree>
 launch() {
   ledger_line --arg t "$1" --arg r "$2" --arg s "$3" --arg wt "$4" \
@@ -135,6 +142,59 @@ work_and_push() {
   git -C "${1:?}" push -q origin HEAD
 }
 
+# log_pr <url>: a pr event of T1 for the builder's head.
+log_pr() {
+  ledger_line --arg url "$1" --arg head "$(git -C "${wt:?}" rev-parse HEAD)" \
+    '{ts: "2026-10-22T02:00:00Z", task: "T1", event: "pr", url: $url, head: $head}'
+  remember_before
+}
+
+# log_merged <number> [<phases_left JSON>]: the merged event of that PR of owner/home.
+log_merged() {
+  ledger_line --argjson pr "$1" --arg head "$(git -C "${wt:?}" rev-parse HEAD)" --argjson left "${2:-[]}" \
+    '{ts: "2026-10-22T02:05:00Z", task: "T1", event: "merged", pr: $pr, merge: ("a" * 40), head: $head,
+      by: "team-merge", url: "https://github.com/owner/home/pull/\($pr)", phases_left: $left}'
+  remember_before
+}
+
+# ticket <NN> [<phase>]: a ticket of T1 in its task directory.
+ticket() {
+  mkdir -p "${wt:?}/.scratch/task/tickets"
+  printf '# %s: t\n\nBlocked by: None\nPhase: %s\n' "$1" "${2:-1}" >"$wt/.scratch/task/tickets/$1-t.md"
+}
+
+# ticket_done <NN>: NN done and on the task branch.
+ticket_done() {
+  ledger_line --arg n "$1" --arg head "$(git -C "${wt:?}" rev-parse HEAD)" \
+    '{ts: "2026-10-22T02:03:00Z", task: "T1", event: "ticket-done", ticket: $n, head: $head}'
+  remember_before
+}
+
+# delivered <NN>...: each ticket done and T1's PR merged, as the close of a finished task finds it.
+delivered() {
+  local n
+  for n in "$@"; do ticket_done "$n"; done
+  log_merged 1
+}
+
+# assert_refused <line>...: team-close T1 refused with each <line>, nothing changed.
+assert_refused() {
+  run_bin -1 team-close T1
+  assert_contains "$output" "team-close: T1 cannot close, so nothing changed:"
+  local line
+  for line in "$@"; do assert_contains "$output" "  $line"; done
+  assert_contains "$output" "(--drop <reason> closes the task anyway"
+  assert_unchanged
+}
+
+# assert_drops [<word>]: --drop closes T1, with the reason in closed's note after <word> (dropped).
+assert_drops() {
+  run_bin -0 team-close T1 --drop "no longer wanted"
+  assert_equal "$(events closed | jq -r .note)" "${1:-dropped}: no longer wanted"
+}
+
+pull=https://github.com/owner/home/pull
+
 @test "a landed git-pool task stops its sessions, archives, removes them, returns the slot and closes" {
   run_bin -0 team-open home feature feat work "Do the work"
   local slot=${home_slots[0]}
@@ -151,7 +211,8 @@ work_and_push() {
 
   run_bin -0 --separate-stderr team-close T1
   assert_equal "$(jq -c . <<<"$output")" "$(jq -cn --arg wt "$slot" '{task: "T1", stopped: ["4f2a9c1e"],
-    removed: ["1a2b3c4d", "4f2a9c1e"], archive: ["tasks/T1/scratch"], returned: [$wt], kept: []}')"
+    removed: ["1a2b3c4d", "4f2a9c1e"], archive: ["tasks/T1/scratch"], returned: [$wt], kept: [],
+    rulings: {listed: [], trivial: 0}}')"
 
   # Stopped before the archive (only the stale file there), removed after it, both before the
   # slot was returned; the mirror dropped the stale file.
@@ -171,6 +232,69 @@ rm 4f2a9c1e archive:2 worktrees:2"
   check_passes_unchained
   run_bin -0 team-state T1
   assert_contains "$output" "closed"
+}
+
+@test "a close prints the task's rulings, listed and trivial, and names them on stderr before the object" {
+  run_bin -0 team-open home feature feat work "Do the work"
+  local slot=${home_slots[0]}
+  launch T1 builder 4f2a9c1e "$slot"
+  sessions "$(session 4f2a9c1e T1-builder idle blocked)"
+  work_and_push "$slot" feature.txt
+  ruling T1 minor "reuse the old table"
+  ruling T1 trivial "name the file notes"
+  ruling T1 major "drop the flag"
+  ruling T1 trivial "keep the tab width"
+  ruling T2 major "another task's ruling"
+
+  run_bin -0 --separate-stderr team-close T1
+  assert_equal "$(jq -c .rulings <<<"$output")" "$(jq -cn '{listed: [
+    "minor: reuse the old table; why: the plan says so; if wrong: a day",
+    "major: drop the flag; why: the plan says so; if wrong: a day"], trivial: 2}')"
+  assert_equal "$(grep -c '^team-close: name T1.s rulings in the outcome post: ' <<<"$stderr")" 1
+  assert_contains "$stderr" "team-close: name T1's rulings in the outcome post: (1) minor: reuse the old table; why: the plan says so; if wrong: a day (2) major: drop the flag; why: the plan says so; if wrong: a day; and 2 trivial"
+  [[ $stderr != *"another task's ruling"* ]]
+}
+
+@test "a close lists every ruling the task holds, with no cap" {
+  run_bin -0 team-open home feature feat work "Do the work"
+  local slot=${home_slots[0]} i
+  work_and_push "$slot" feature.txt
+  # One more than the merge line's and the digest's cap of 10.
+  for i in 1 2 3 4 5 6 7 8 9 10 11; do ruling T1 minor "decision $i"; done
+
+  run_bin -0 --separate-stderr team-close T1
+  assert_equal "$(jq '.rulings.listed | length' <<<"$output")" 11
+  assert_contains "$stderr" "(11) minor: decision 11; why: the plan says so; if wrong: a day"
+  [[ $stderr != *" more"* ]]
+}
+
+@test "a close of a task with only trivial rulings prints no listed ruling and says none are listed" {
+  run_bin -0 team-open home feature feat work "Do the work"
+  work_and_push "${home_slots[0]}" feature.txt
+  ruling T1 trivial "name the file notes"
+
+  run_bin -0 --separate-stderr team-close T1
+  assert_equal "$(jq -c .rulings <<<"$output")" '{"listed":[],"trivial":1}'
+  assert_contains "$stderr" "team-close: name T1's rulings in the outcome post: 1 trivial, none listed"
+}
+
+@test "a close of a task with no ruling prints the empty view and no rulings line" {
+  run_bin -0 team-open home feature feat work "Do the work"
+  work_and_push "${home_slots[0]}" feature.txt
+  ruling T2 major "another task's ruling"
+
+  run_bin -0 --separate-stderr team-close T1
+  assert_equal "$(jq -c .rulings <<<"$output")" '{"listed":[],"trivial":0}'
+  [[ $stderr != *"rulings"* ]]
+}
+
+@test "a legacy task's close prints the empty rulings view and no rulings line" {
+  cp "$BATS_TEST_DIRNAME/fixtures/ledger-T7-T10.jsonl" "$TEAM_HOME/ledger.jsonl"
+  sessions "$(session 418e77bd T7-planner idle)"
+
+  run_bin -0 --separate-stderr team-close T7
+  assert_equal "$(jq -c .rulings <<<"$output")" '{"listed":[],"trivial":0}'
+  [[ $stderr != *"rulings"* ]]
 }
 
 @test "the closed and worktree-returned lines are on origin when the close ends" {
@@ -772,6 +896,11 @@ open_home_task() {
   remember_before
 }
 
+open_small_home_task() {
+  run_bin -0 team-open home small fix work "Do the work"
+  wt=${home_slots[0]}
+}
+
 # The home project's registered worktrees.
 home_worktrees() {
   git -C "${home:?}" worktree list --porcelain | grep '^worktree '
@@ -808,6 +937,10 @@ assert_unchanged() {
   assert_contains "$output" "$wt (home, feat/T1-work) has not landed: head $(git -C "${wt:?}" rev-parse --short=7 HEAD) is on no branch of origin (2 commits not pushed) and is not the head of a merged PR"
   assert_contains "$output" "--keep-worktree"
   assert_equal "$(stub_calls gh)" '["pr","list","--repo","owner/home","--head","feat/T1-work","--state","merged","--json","number,headRefOid"]'
+  assert_unchanged
+
+  run_bin -1 team-close T1 --drop "not wanted"
+  assert_contains "$output" "has not landed"
   assert_unchanged
 }
 
@@ -1013,6 +1146,232 @@ SH
   run_bin -1 team-close T1
   assert_contains "$output" "GitHub cannot tell whether a PR merged it (gh pr list: error connecting to api.github.com)"
   assert_unchanged
+}
+@test "a pushed branch whose PR is still open refuses the close and changes nothing; --drop closes it" {
+  open_home_task
+  work_and_push "$wt" feature.txt
+  log_pr $pull/7
+  stub_reply gh '{"state": "OPEN"}'
+
+  assert_refused "PR $pull/7 is not merged (open)"
+  [[ $output != *"phase "* ]]
+  assert_drops
+}
+
+@test "a PR closed unmerged refuses the close; --drop closes it" {
+  open_home_task
+  work_and_push "$wt" feature.txt
+  log_pr $pull/7
+  stub_reply gh '{"state": "CLOSED"}'
+
+  assert_refused "PR $pull/7 is not merged (closed)"
+  assert_drops
+}
+
+@test "a closed PR a later merged PR of its repository replaced does not hold the close" {
+  open_home_task
+  work_and_push "$wt" feature.txt
+  log_pr $pull/7
+  log_pr $pull/8
+  log_merged 8
+  stub_reply gh '{"state": "CLOSED"}'
+
+  run_bin -0 team-close T1
+  assert_equal "$(stub_calls gh | jq -r '.[2]')" "$pull/7"
+  assert_equal "$(events closed | jq -r .note)" "null"
+}
+
+@test "a closed PR first logged after the merged one refuses the close" {
+  open_home_task
+  work_and_push "$wt" feature.txt
+  log_pr $pull/7
+  log_merged 7
+  log_pr $pull/8
+  stub_reply gh '{"state": "CLOSED"}'
+
+  assert_refused "PR $pull/8 is not merged (closed)"
+}
+
+@test "a merged PR of one repository does not excuse a closed PR of another" {
+  open_home_task
+  work_and_push "$wt" feature.txt
+  log_pr https://github.com/owner/conv/pull/3
+  log_pr $pull/7
+  log_merged 7
+  stub_reply gh '{"state": "CLOSED"}'
+
+  assert_refused "PR https://github.com/owner/conv/pull/3 is not merged (closed)"
+}
+
+@test "a PR the ledger shows as merged is closed on without asking GitHub" {
+  open_home_task
+  work_and_push "$wt" feature.txt
+  log_pr $pull/7
+  log_merged 7
+
+  run_bin -0 team-close T1
+  assert_equal "$(stub_calls gh)" ""
+}
+
+@test "a PR GitHub says is merged, with no merged line, does not hold the close" {
+  open_home_task
+  work_and_push "$wt" feature.txt
+  log_pr $pull/7
+  stub_reply gh '{"state": "MERGED"}'
+
+  run_bin -0 team-close T1
+  [[ -n $(events closed) ]]
+}
+
+@test "a PR GitHub cannot be asked about refuses the close, saying why; --drop closes it" {
+  open_home_task
+  work_and_push "$wt" feature.txt
+  log_pr $pull/7
+  stub_script gh <<'SH'
+echo "error connecting to api.github.com" >&2
+exit 1
+SH
+
+  assert_refused "cannot tell whether PR $pull/7 merged: gh pr view: error connecting to api.github.com"
+  assert_drops unchecked
+}
+
+@test "--drop writes dropped, not unchecked, when one of the refusals is known" {
+  open_home_task
+  work_and_push "$wt" feature.txt
+  ticket 02 2
+  log_pr $pull/7
+  stub_script gh <<'SH'
+echo "error connecting to api.github.com" >&2
+exit 1
+SH
+
+  assert_refused "cannot tell whether PR $pull/7 merged: gh pr view: error connecting to api.github.com" \
+    "phase 2 of T1 is not built and merged"
+  assert_drops
+}
+
+@test "a ticket of a phase not built refuses the close, naming the phase; --drop closes it" {
+  open_home_task
+  work_and_push "$wt" feature.txt
+  ticket 01
+  ticket 02 2
+  ticket 03 3
+  ticket_done 01
+  log_pr $pull/7
+  log_merged 7
+
+  assert_refused "phase 2 of T1 is not built and merged" "phase 3 of T1 is not built and merged"
+  [[ $output != *"phase 1 "* ]]
+  assert_drops
+}
+
+@test "tickets in a worktree that is gone refuse the close, though --keep-worktree keeps it; --drop closes it" {
+  open_home_task
+  ticket 01
+  mv "$wt" "$wt.gone"
+
+  run_bin -1 team-close T1 --keep-worktree
+  assert_contains "$output" "  cannot tell which phases of T1 are built: $wt is not on this machine"
+  mv "$wt.gone" "$wt"
+  assert_unchanged
+  mv "$wt" "$wt.gone"
+  run_bin -0 team-close T1 --keep-worktree --drop "no longer wanted"
+  assert_equal "$(events closed | jq -r .note)" "unchecked: no longer wanted"
+}
+
+@test "tickets built with no PR merged refuse the close" {
+  open_home_task
+  work_and_push "$wt" feature.txt
+  ticket 01
+  ticket_done 01
+
+  assert_refused "phase 1 of T1 is not built and merged"
+}
+
+@test "a phase the latest merged line left refuses the close until a later PR merges" {
+  open_home_task
+  work_and_push "$wt" feature.txt
+  log_pr $pull/7
+  log_merged 7 '[2]'
+
+  assert_refused "phase 2 of T1 is not built and merged"
+
+  log_pr $pull/8
+  stub_reply gh '{"state": "MERGED"}'
+  run_bin -0 team-close T1
+}
+
+@test "tickets team-tickets cannot read refuse the close" {
+  open_home_task
+  work_and_push "$wt" feature.txt
+  ticket 01
+  cp "$wt/.scratch/task/tickets/01-t.md" "$wt/.scratch/task/tickets/01-u.md"
+
+  local tickets=$wt/.scratch/task/tickets
+  assert_refused \
+    "cannot tell which phases of T1 are built: team-tickets: $tickets/01-u.md: ticket 01 is also $tickets/01-t.md"
+}
+
+# Opens T1 of home on a path that delivers a report, with its planner's launch.
+open_research_task() {
+  run_bin -0 team-open home research research work "Find out"
+  wt=${home_slots[0]}
+  launch T1 planner 4f2a9c1e "$wt"
+}
+
+@test "a research task closes though its planner wrote follow-up tickets" {
+  open_research_task
+  ticket 01
+
+  run_bin -0 team-close T1
+  assert_equal "$(events closed | jq -r .note)" "null"
+}
+
+@test "a research task that launched a builder is refused with its phase not built" {
+  open_research_task
+  echo "spec" >"$wt/.scratch/task/spec.md"
+  ticket 01
+  launch T1 builder 9e8d7c6b "$wt"
+  remember_before
+
+  assert_refused "phase 1 of T1 is not built and merged"
+}
+
+@test "a research task's open PR still refuses its close, naming no phase" {
+  open_research_task
+  echo "spec" >"$wt/.scratch/task/spec.md"
+  ticket 01
+  work_and_push "$wt" finding.md
+  log_pr $pull/7
+  stub_reply gh '{"state": "OPEN"}'
+
+  assert_refused "PR $pull/7 is not merged (open)"
+  [[ $output != *"phase"* ]]
+}
+
+@test "tickets team-tickets cannot read, beside a worktree that is gone, are refused with why they cannot be read" {
+  open_home_task
+  run_bin -0 team-open --task T1 --add conv feat move
+  local gone=${conv_slots[0]}
+  ticket 01
+  cp "$wt/.scratch/task/tickets/01-t.md" "$wt/.scratch/task/tickets/01-u.md"
+  mv "$gone" "$gone.gone"
+
+  run_bin -1 team-close T1 --keep-worktree
+  local tickets=$wt/.scratch/task/tickets
+  assert_contains "$output" \
+    "  cannot tell which phases of T1 are built: team-tickets: $tickets/01-u.md: ticket 01 is also $tickets/01-t.md"
+}
+
+@test "a small task whose PR is its whole scope closes once it merged, its own tickets unticked" {
+  open_small_home_task
+  work_and_push "$wt" feature.txt
+  ticket 01
+  log_pr $pull/7
+  log_merged 7
+
+  run_bin -0 team-close T1
 }
 
 @test "--keep-worktree closes with an unlanded worktree kept and archived" {
@@ -1353,6 +1712,8 @@ log_stack_down() {
   open_home_task
   run_bin -0 team-stack up --worktree "$wt" --no-seed
   work_and_push "$wt" feature.txt
+  log_pr $pull/7
+  log_merged 7
   docker_fail 'compose down' 'Error response from daemon: a stand-in failure'
 
   run_bin -1 --separate-stderr team-close T1
@@ -1372,6 +1733,19 @@ log_stack_down() {
   assert_equal "$(events closed | jq -c .returned)" "$(jq -cn --arg wt "$wt" '[$wt]')"
 }
 
+@test "a dropped task left half closed is told to run team-close again with its --drop" {
+  home_stack
+  open_home_task
+  run_bin -0 team-stack up --worktree "$wt" --no-seed
+  work_and_push "$wt" feature.txt
+  log_pr https://github.com/owner/home/pull/7
+  docker_fail 'compose down' 'Error response from daemon: a stand-in failure'
+
+  run_bin -1 --separate-stderr team-close T1 --drop "not wanted"
+  assert_contains "$stderr" "T1 is half closed; fix the cause above and run team-close T1 --drop 'not wanted' again"
+  assert_equal "$(events closed)" ""
+}
+
 @test "a busy session refuses the close; --stop-busy stops it, and other tasks' sessions are never touched" {
   open_home_task
   work_and_push "$wt" feature.txt
@@ -1384,6 +1758,10 @@ log_stack_down() {
   assert_contains "$output" "  T1-builder 4f2a9c1e is busy"
   assert_contains "$output" "--stop-busy"
   [[ $output != *9e8d7c6b* ]]
+  assert_unchanged
+
+  run_bin -1 team-close T1 --drop "not wanted"
+  assert_contains "$output" "  T1-builder 4f2a9c1e is busy"
   assert_unchanged
 
   run_bin -0 team-close T1 --stop-busy
@@ -1718,7 +2096,7 @@ team-close: ${conv_slots[0]}/.scratch/task is empty, so nothing was archived fro
 
   run_bin -0 --separate-stderr team-close T7
   assert_equal "$(jq -c . <<<"$output")" \
-    '{"task":"T7","stopped":["418e77bd"],"removed":["418e77bd"],"archive":[],"returned":[],"kept":[]}'
+    '{"task":"T7","stopped":["418e77bd"],"removed":["418e77bd"],"archive":[],"returned":[],"kept":[],"rulings":{"listed":[],"trivial":0}}'
   assert_equal "$stderr" ""
   assert_equal "$(claude_actions)" '["stop","418e77bd"]
 ["rm","418e77bd"]'
@@ -1726,8 +2104,9 @@ team-close: ${conv_slots[0]}/.scratch/task is empty, so nothing was archived fro
   assert_equal "$(home_worktrees)" "$before"
   assert_equal "$(stub_calls gh)" ""
 
-  run_bin -0 team-close T10
+  run_bin -0 team-close T10 --drop "not wanted"
   assert_equal "$(claude_actions | tail -n 1)" '["rm","954b98a2"]'
+  assert_equal "$(events closed | tail -n 1 | jq -r .note)" "legacy; dropped: not wanted"
 }
 
 # Hand-written rather than fixtures/ledger-T5.jsonl: the slot a legacy close checks must be one of
@@ -2064,12 +2443,14 @@ rm 8d8d8d8d"
 
   local bad
   for bad in "--ticket" "--ticket 3" "--ticket 003" "--ticket ab" "--ticket 03 --keep-worktree" \
-    "--ticket 03 --stop-busy" "--ticket 03 --worktree x"; do
+    "--ticket 03 --stop-busy" "--ticket 03 --worktree x" "--ticket 03 --drop gone" "--drop" \
+    "--drop -x" "--drop a --drop b"; do
     # shellcheck disable=SC2086
     run_bin -2 team-close T1 $bad
     assert_contains "$output" "usage: team-close T<n>"
   done
 
+  delivered 03
   run_bin -0 team-close T1
   run_bin -1 team-close T1 --ticket 03
   assert_equal "$output" "team-close: T1 is already closed"
@@ -2085,6 +2466,7 @@ rm 8d8d8d8d"
   local head
   head=$(git -C "${twt:?}" rev-parse HEAD)
 
+  delivered 03
   run_bin -0 --separate-stderr team-close T1
   assert_equal "$(jq -c '[.archive, .returned, .kept]' <<<"$output")" "$(jq -cn --arg wt "$wt" --arg twt "$twt" \
     '[["tasks/T1/scratch", "tasks/T1/scratch--03"], [$wt, $twt], []]')"
@@ -2108,6 +2490,7 @@ rm 8d8d8d8d"
   squash_merge "$wt" feat/T1-work
   stub_reply gh "$(jq -cn --arg head "$(git -C "${wt:?}" rev-parse HEAD)" '[{number: 7, headRefOid: $head}]')"
 
+  delivered 03
   run_bin -0 --separate-stderr team-close T1
   assert_equal "$(jq -c .returned <<<"$output")" "$(jq -cn --arg wt "$wt" --arg twt "$twt" '[$wt, $twt]')"
   # Each landed check (before and after the stop) asks for the task branch's merged PRs alone.
@@ -2120,7 +2503,7 @@ rm 8d8d8d8d"
   commit_in "$twt" three.txt
   work_and_push "$wt" feature.txt
   stub_reply gh '[]'
-  remember_before
+  delivered 03
 
   run_bin -1 team-close T1
   assert_contains "$output" "  $twt (home, feat/T1-work--03) has not landed: head $(git -C "${twt:?}" rev-parse --short=7 HEAD) is on no branch of origin (1 commit not pushed) and no merged PR of feat/T1-work holds it"
@@ -2211,6 +2594,7 @@ refs/remotes/team-home/wip/home/T1--02"
   git -C "${home:?}" update-ref refs/remotes/team-home/wip/home/T1--05 "$(git -C "${wt:?}" rev-parse HEAD)"
   git -C "${home:?}" update-ref refs/remotes/team-home/wip/home/T10--03 "$(git -C "${wt:?}" rev-parse HEAD)"
 
+  delivered 03
   run_bin -0 --separate-stderr team-close T1
   [[ $stderr != *"cannot delete"* ]]
   assert_equal "$(git -C "${team_origin:?}" for-each-ref --format='%(refname)' refs/heads/wip/)" "refs/heads/wip/conv/T1--03
@@ -2364,6 +2748,7 @@ push_ticket() {
   git -C "${home:?}" push -q origin "$head3:refs/heads/feat/T10-work--03" "$head3:refs/heads/feat/T1-work--033" \
     "$head3:refs/heads/feat/T1-work--x"
 
+  delivered 03 04 05
   run_bin -0 --separate-stderr team-close T1
   assert_equal "$(jq -c .returned <<<"$output")" "$(jq -cn --arg wt "$wt" --arg twt "$twt3" '[$wt, $twt]')"
   assert_equal "$(grep "origin's" <<<"$stderr")" "team-close: deleted origin's feat/T1-work--03 at ${head3:0:8}, which feat/T1-work holds
@@ -2394,6 +2779,7 @@ main"
   ln -s "$BATS_TEST_TMPDIR/outside.md" "$TEAM_HOME/tasks/T1/scratch--03/queue-items/linked.md"
   work_and_push "$wt" feature.txt
 
+  delivered 03
   run_bin -0 --separate-stderr team-close T1
   assert_contains "$stderr" "team-close: proposed home-t1-item-x"
   assert_contains "$stderr" "team-close: left out queue-items/linked.md of $TEAM_HOME/tasks/T1/scratch--03: queue-items/linked.md is a link, so no queue item of it is proposed"

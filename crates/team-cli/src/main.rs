@@ -230,7 +230,7 @@ enum Group {
         #[arg(
             long,
             value_name = "CHANNEL",
-            value_parser = ask::message,
+            value_parser = ask::discord_id,
             help = "The channel the message is in, #assistant or a conversation under it"
         )]
         channel: Option<String>,
@@ -241,7 +241,7 @@ enum Group {
     Word(WordCommand),
     #[command(
         about = "Post a text through the door to a task's conversation, #coordinator, #assistant or an interview",
-        after_long_help = "Sends the post verb to teamd, which reads the text's file and each image once, into copies of its own, checks and scans those copies (the text with its trailing blank lines and spaces dropped, and the images' names, by bin/lib/content-scan --what team-post), claims the door-post effect, has door-discord post the copies and appends the settle, with the messages' ids, and each image's attachment-posted, in one batch.\nPrints each message's id, one per line, or \"retracted <id>\" for --retract.\nEach run sends a call id of its own, which teamd keys the claim by, so a send of the same call again gets the first one's answer and the door posts once; a --retract and a --release carry none.\nWhen teamd's answer is lost (the connection drops, teamd answers that it is stopping, or the command's own wait for the answer, 245 s for a post, passes with none), the command sends the post again under its call id after 1, 2, 4, 8 and 15 s, then every 15 s, for 60 s from the first loss, and prints what the answer says as if it came the first time; any other answer, a --retract and a --release are not sent again.\nA send begun within those 60 s waits out its own 245 s before the command gives up, so it can exit 1 well after 60 s from the first loss.\nA retry of a post whose end teamd did not record, as when teamd was killed during it, is refused with \"was sent once already and is not sent again\", and so is a retry of one the door refused, with the door's reason.\nRefuses, posting nothing: a text that is missing, blank, over 256 KiB, a link or no regular file, an image that is missing, empty, over 20 MiB, a link, no regular file, not a PNG, JPEG, WebP or GIF by its first bytes or named with a control character, images that together take over 100 MiB, an image to a channel, a task with no conversation logged, a machine that is fenced or lost the lease, and a text the content scan refuses.\nA work session's post, known by its process (one under a launch's Claude process is that launch's), goes only to its own task's interview conversation, a planner's question or a topic session's message, or retracts one of its images there; teamd refuses a file of it with a second hard link, runs bin/lib/post-checks' place and address rules on it before the scan, and refuses any other: \"a <role> posts only to its own task's interview conversation\".\n--assistant --release [--thread <id>] posts a release line, the text in --file, in #assistant or in the thread of that Discord id, and is the one post that logs nothing: the ledger takes no line once this machine has released the lease, so teamd claims no effect, appends no settle and keeps no call id, and the command is never sent again. teamd refuses it unless this machine's record says it released the lease and the fence finds no other machine holding it or ahead of it, and refuses a work session, a task, an image, a retraction and a thread that is no Discord id; the text is scanned (bin/lib/content-scan --what team-post) and door-discord is the only way out. Prints the message's id.\nExits 1 refused, or when 60 s pass with the answer still lost (\"teamd has not answered the post in <n>s: <why>; it may have gone, so look there before you run the command again\"), 2 a malformed command line, 75 when the first connection to teamd fails, sending nothing, or door-discord does not answer (door-discord down: \"door-discord is not connected: <what> was not done; nothing is logged\", and only the post's failed settle is logged)."
+        after_long_help = "Sends the post verb to teamd, which reads the text's file and each image once, into copies of its own, checks and scans those copies (the text with its trailing blank lines and spaces dropped, and the images' names, by bin/lib/content-scan --what team-post), claims the door-post effect, has door-discord post the copies and appends the settle, with the messages' ids, and each image's attachment-posted, in one batch.\nPrints each message's id, one per line, or \"retracted <id>\" for --retract.\nEach run sends a call id of its own, which teamd keys the claim by, so a send of the same call again gets the first one's answer and the door posts once; a --retract and a --release carry none.\nWhen teamd's answer is lost (the connection drops, teamd answers that it is stopping, or the command's own wait for the answer, 245 s for a post, passes with none), the command sends the post again under its call id after 1, 2, 4, 8 and 15 s, then every 15 s, for 60 s from the first loss, and prints what the answer says as if it came the first time; any other answer, a --retract and a --release are not sent again.\nA send begun within those 60 s waits out its own 245 s before the command gives up, so it can exit 1 well after 60 s from the first loss.\nA retry of a post whose end teamd did not record, as when teamd was killed during it, is refused with \"was sent once already and is not sent again\", and so is a retry of one the door refused, with the door's reason.\nRefuses, posting nothing: a text that is missing, blank, over 256 KiB, a link or no regular file, an image that is missing, empty, over 20 MiB, a link, no regular file, not a PNG, JPEG, WebP or GIF by its first bytes or named with a control character, images that together take over 100 MiB, an image to a channel, a task with no conversation logged, a machine that is fenced or lost the lease, and a text the content scan refuses.\nA work session's post, known by its process (one under a launch's Claude process is that launch's), goes only to its own task's interview conversation, a planner's question or a topic session's message, or retracts one of its images there; teamd refuses a file of it with a second hard link, runs bin/lib/post-checks' place and address rules on it before the scan, and refuses any other: \"a <role> posts only to its own task's interview conversation\".\n--assistant --release [--thread <id>] posts a release line, the text in --file, in #assistant or in the thread of that Discord id, and is the one post that logs nothing: the ledger takes no line once this machine has released the lease, so teamd claims no effect, appends no settle and keeps no call id, and the command is never sent again. teamd refuses it unless this machine's record says it released the lease and the fence finds no other machine holding it or ahead of it, reads origin's lease again just before the post and refuses it when that names another machine (by the last reading when origin does not answer), and refuses a work session, a task, an image, a retraction and a thread that is no Discord id; the text is scanned (bin/lib/content-scan --what team-post) and door-discord is the only way out. The command waits up to 365 s for a release line's answer, as that reading of origin's lease may wait. Prints the message's id.\nExits 1 refused, or when 60 s pass with the answer still lost (\"teamd has not answered the post in <n>s: <why>; it may have gone, so look there before you run the command again\"), 2 a malformed command line, 75 when the first connection to teamd fails, sending nothing, or door-discord does not answer (door-discord down: \"door-discord is not connected: <what> was not done; nothing is logged\", and only the post's failed settle is logged)."
     )]
     Post {
         #[arg(
@@ -355,7 +355,7 @@ enum Group {
     },
     #[command(
         subcommand,
-        about = "Add, close and renew what the coordinator or the assistant owes Daniel"
+        about = "List, add, close and renew what the coordinator or the assistant owes Daniel"
     )]
     Owe(OweCommand),
     #[command(
@@ -627,8 +627,23 @@ enum ConversationCommand {
 #[derive(Debug, Subcommand)]
 enum OweCommand {
     #[command(
+        about = "List the open owes",
+        after_long_help = "Reads teamd's owe_list answer and prints each open owe's inbox line, \"-# Owed you: ...\", one per line, or nothing when there is none, both lists' unless --list names one; --json prints the answer as one JSON object, owes, each {task, line, item, by, review, listed} as team inbox --json's, review only on an owe that ends on a review date.\nteamd closes done each owe whose condition holds first (a PR's waits for its heartbeat runs), on the lease alone, and runs no rules for it, so it answers while the inbox is being derived."
+    )]
+    List {
+        #[arg(long, help = "Print one JSON object")]
+        json: bool,
+        #[arg(
+            long,
+            value_name = "LIST",
+            value_parser = ["coordinator", "assistant"],
+            help = "One list's alone: coordinator or assistant"
+        )]
+        list: Option<String>,
+    },
+    #[command(
         about = "Open an owe: a request the coordinator or the assistant owes Daniel",
-        after_long_help = "Sends the owe_add verb to teamd, which checks the close condition, review date and where with team-current's grammar and logs the owe as an item-opened owed to Daniel, on the list of the session that runs it (the assistant's when AGENT_TEAM_ROLE is assistant, else the coordinator's) unless --list names it, refusing the other's list; it prints the owe's id, the item's 6 hex digits.\nThe close conditions: handoff H<n> answered, task T<n> opened|closed|merged, ledger T<n> <kind> (at or after the owe was added), pr <GitHub PR URL> merged, or file <path> (in the team home); teamd closes an owe done when its condition holds, a PR's at its heartbeat runs, the rest each time it lists the inbox. --review is 3 days out, and --review-by a date from today to 7 days out.\nThe where is an http(s) URL, a Discord id (optionally \"Discord <id>\"), \"ledger <UTC time>\", or a file in the team home, never a temp path.",
+        after_long_help = "Sends the owe_add verb to teamd, which checks the close condition, review date and where with team-current's grammar and logs the owe as an item-opened owed to Daniel, on the list of the session that runs it (the assistant's when AGENT_TEAM_ROLE is assistant, else the coordinator's) unless --list names it, refusing the other's list; it prints the owe's id, the item's 6 hex digits.\nThe close conditions: handoff H<n> answered, task T<n> opened|closed|merged, ledger T<n> <kind> (at or after the owe was added), pr <GitHub PR URL> merged, or file <path> (in the team home); teamd closes an owe done when its condition holds, a PR's at its heartbeat runs, the rest each time it lists the inbox or the owes. --review is 3 days out, and --review-by a date from today to 7 days out.\nThe where is an http(s) URL, a Discord id (optionally \"Discord <id>\"), \"ledger <UTC time>\", or a file in the team home, never a temp path.",
         group(clap::ArgGroup::new("end").required(true).args(["until", "review", "review_by"]))
     )]
     Add {
@@ -1310,6 +1325,9 @@ fn run(
             let platform = platform(os)?;
             let by = owe::by(env.lease.assistant);
             let text = match command {
+                OweCommand::List { json, list } => {
+                    owe::list(platform.as_ref(), list.as_deref(), json)?
+                }
                 OweCommand::Add {
                     task,
                     text,
@@ -1617,6 +1635,7 @@ mod tests {
                 &["team", "conversation", "archive"],
                 &["team", "inbox"],
                 &["team", "owe"],
+                &["team", "owe", "list"],
                 &["team", "owe", "add"],
                 &["team", "owe", "done"],
                 &["team", "owe", "renew"],
@@ -2192,6 +2211,8 @@ mod tests {
                 "2026-12-09",
             ],
             &["team", "owe", "done", "a0f3c9"],
+            &["team", "owe", "list"],
+            &["team", "owe", "list", "--json", "--list", "assistant"],
             &[
                 "team", "owe", "renew", "a0f3c9", "--review", "--reason", "later",
             ],
@@ -2248,6 +2269,7 @@ mod tests {
             &["team", "owe", "renew", "a0f3c9", "--review"],
             &["team", "owe", "add", "T1", "--where", "w", "--review"],
             &["team", "owe", "import", "- owe T1 x | w"],
+            &["team", "owe", "list", "--list", "daniel"],
             &[
                 "team",
                 "owe",

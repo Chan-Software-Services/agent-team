@@ -339,7 +339,8 @@ The rows, in order:
     into a file or a plain reader (base64 -d in.b64 > .scratch/out, then read that file; or base64
     -d in.b64 | head), writing encoded text you hold in a variable or a quoted string to a file
     first; search for a decoder's name, or encode, without xargs or parallel (git grep -l base64;
-    base64 a.bin > a.b64)".
+    base64 a.bin > a.b64); a file of a GitHub repository needs no decoder: gh api -H "Accept:
+    application/vnd.github.raw" repos/<owner>/<repo>/contents/<path>".
   login-emptied, after each row above, so each speaks first: any other command behind an emptied
     environment, as environment-emptied reads one: it would run with no GH_CONFIG_DIR, so gh and
     git in it, directly or through any program or script, answer as the machine's own login.
@@ -1880,7 +1881,8 @@ DECODE_WAY = (
     " the call, not given by xargs or parallel, and its output into a file or a plain reader (base64 -d in.b64 >"
     " .scratch/out, then read that file; or base64 -d in.b64 | head), writing encoded text you hold in a variable or"
     " a quoted string to a file first; search for a decoder's name, or encode, without xargs or parallel (git grep -l"
-    " base64; base64 a.bin > a.b64)"
+    " base64; base64 a.bin > a.b64); a file of a GitHub repository needs no decoder: gh api -H"
+    ' "Accept: application/vnd.github.raw" repos/<owner>/<repo>/contents/<path>'
 )
 CD_SECRETS = "a cd into ~/.config/agent-team or ~/.claude/channels, which hold the team's keys and the Discord bot's files"
 CD_ASSISTANT = "a cd into ~/.config/agent-team or the Discord bot's directories, which hold the team's keys and the bot's files"

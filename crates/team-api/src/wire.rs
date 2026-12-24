@@ -310,11 +310,6 @@ pub fn http_status(class: Class) -> u16 {
     }
 }
 
-#[must_use]
-pub fn exit_code(error: &Error) -> u8 {
-    error.exit_code()
-}
-
 pub fn canonical_home(home: &Path) -> Result<PathBuf, Error> {
     home.canonicalize().map_err(|cause| {
         Error::from(PlatformReason::PathUnavailable {
@@ -850,6 +845,11 @@ pub struct InboxLine {
     pub review: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub listed: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct OweListAnswer {
+    pub owes: Vec<InboxLine>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]

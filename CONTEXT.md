@@ -38,6 +38,9 @@ A build task's spec and tickets, in versions; an approval names a version.
 **Ticket**:
 One unit of building in a plan, with what it waits for.
 
+**Ruling**:
+A decision the team takes on Daniel's behalf, logged with what, why, what it costs if wrong and a level; listed for Daniel in the merge ask, the close post and the digest unless trivial.
+
 **Toolkit**:
 A collection of docs, skills, scripts and servers a session is given or asks for to do its work; it carries no authority.
 

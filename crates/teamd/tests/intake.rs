@@ -408,6 +408,31 @@ fn a_report_sender_in_a_process_of_its_own() {
 }
 
 #[test]
+fn a_verdict_whose_reviewers_facts_are_refused_is_refused_in_their_words_and_logs_nothing() {
+    let home = Home::new();
+    let app = home.served().join("bin").join("lib/review-app");
+    fs::write(&app, "id=7\n").expect("a reviewer App half set up");
+    fs::write(home.go(), "").expect("T1's facts may be read");
+    let (mut service, _client) = home.serve();
+    let mut reviewer = home.send_apart("verdict-answer");
+    home.list(&[(REVIEWER, reviewer.id())]);
+    Home::release(&mut reviewer, &verdict());
+
+    let judged = home.answer("verdict-answer", &mut reviewer);
+    assert_eq!(outcome(&judged), "refused", "{judged}");
+    assert_eq!(
+        judged["problems"],
+        json!([format!(
+            "the reviewer's facts on T1 do not read: {} is not one id=<n> line and one slug=<s> line",
+            app.display()
+        )]),
+        "{judged}"
+    );
+    assert!(home.reported_lines().is_empty());
+    terminate(&mut service);
+}
+
+#[test]
 fn a_report_of_one_task_is_answered_while_another_tasks_facts_are_still_read() {
     let home = Home::new();
     home.list(&[(T2_BUILDER, std::process::id())]);

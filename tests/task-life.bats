@@ -353,6 +353,7 @@ events_from() {
   ok team-open home feature feat tooling "The tooling"
   local wt
   wt=$(jq -r .worktree <<<"$output")
+  ok team-log T1 ruling on=plan level=minor 'what=Approve the plan' 'why=It is small' 'cost=A fix round'
   ok team-log T1 plan-approved by=coordinator
   ok team-brief T1 builder-ticket --set ticket=01 --name build-01
   local builder_brief=$output
@@ -438,7 +439,8 @@ events_from() {
   # The planner writes its spec and goes idle without reporting: the coordinator must look.
   mkdir -p "$home_wt/.scratch/task/tickets"
   echo "# Spec" >"$home_wt/.scratch/task/spec.md"
-  echo "# 01" >"$home_wt/.scratch/task/tickets/01-thing.md"
+  printf '%s\n' "# 01" "" "Blocked by: None" >"$home_wt/.scratch/task/tickets/01-thing.md"
+  printf '%s\n' "# 02" "" "Blocked by: 01" >"$home_wt/.scratch/task/tickets/02-other.md"
   session_is "$planner" idle working
   step planning silent:"$planner"
 
@@ -446,6 +448,7 @@ events_from() {
   # Its DONE logged, the next step is the coordinator's until a builder is at work.
   ok team-log T1 "done" role=planner session="$planner"
   step planning no-worker:"$planner"
+  ok team-log T1 ruling on=plan level=minor 'what=Approve the plan' 'why=It is small' 'cost=A fix round'
   ok team-log T1 plan-approved by=coordinator
   step building no-worker:"$planner"
 
@@ -488,8 +491,8 @@ events_from() {
   step in-review no-worker:"$conv_builder"
   ok team-state T1
   # The home builder's launch stopped the finished planner. The line names each builder's brief and
-  # the two ticket-dones with no total, and its PR part is the latest pr event's, conv's.
-  assert_equal "$output" "T1 home feature in-review | T1-builder idle on build-01, T1-builder idle on build-02 | tickets 2 done | PR #3 ${conv_head:0:7} checks 1/1 agent-review missing"
+  # both tickets done of the two, and its PR part is the latest pr event's, conv's.
+  assert_equal "$output" "T1 home feature in-review | T1-builder idle on build-01, T1-builder idle on build-02 | tickets 2/2 | PR #3 ${conv_head:0:7} checks 1/1 agent-review missing"
 
   # 5. Review: each PR by its own fresh reviewer; conv's review lands first.
   echo "- The tests run the real scripts." >"$BATS_TEST_TMPDIR/checks"
@@ -560,7 +563,7 @@ events_from() {
 
   # Every line came from a script, in the order the life ran, the thread's opening claimed first.
   assert_equal "$(jq -r .event "$TEAM_HOME/ledger.jsonl" | paste -sd ' ')" \
-    "effect-claimed effect-settled conversation opened worktree-added launch done plan-approved launch ticket-done launch ticket-done pr pr launch launch review review merge-approved merge-approved merged merged worktree-returned worktree-returned closed"
+    "effect-claimed effect-settled conversation opened worktree-added launch done ruling plan-approved launch ticket-done launch ticket-done pr pr launch launch review review merge-approved merge-approved merged merged worktree-returned worktree-returned closed"
 }
 
 @test "a task driven through team-next alone, from its first ticket's DONE to the merge ask, leaves every turn in the ledger" {
@@ -584,6 +587,7 @@ events_from() {
   ok team-next T1 --report "$id"
   assert_equal "$output" "already logged done role=planner session=$planner report=.scratch/task/spec.md
 no hand-off for DONE"
+  ok team-log T1 ruling on=plan level=minor 'what=Approve the plan' 'why=It is small' 'cost=A fix round'
   ok team-log T1 plan-approved by=coordinator
   step building no-worker:"$planner"
 
@@ -655,7 +659,7 @@ launched T1-reviewer 6c7d8e9f"
   assert_equal "$(tail -n 1 <<<"$output")" "checks: arm team-next T1 --ci with Bash run_in_background unless it is already running: it waits on the checks of $url at ${fix:0:8}, then prints the merge ask or hands a red check back as a round"
   ci_wait_ends passed "$fix"
   ok team-next T1 --ci
-  assert_equal "$(tail -n 1 <<<"$output")" "merge on the default word: run team-merge T1 for $url at $fix, agent-review success, checks green"
+  assert_equal "$(tail -n 1 <<<"$output")" "merge on the default word: run team-merge T1 for $url at $fix, agent-review success, checks green; rulings: (1) minor: Approve the plan; why: It is small; if wrong: A fix round; tell Daniel of them when you tell them of the merge, in your post to the task's thread with team post T1 --file <text>"
   # The sweep sends the coordinator to that merge.
   step awaiting-merge merge-due:-
   [[ $(git --git-dir "${BATS_TEST_TMPDIR:?}/origin/home.git" rev-parse dev) != "$fix" ]]
@@ -668,6 +672,7 @@ conversation
 opened
 launch planner brief
 done planner $planner
+ruling
 plan-approved coordinator
 launch builder brief-build-01
 ticket-done 01

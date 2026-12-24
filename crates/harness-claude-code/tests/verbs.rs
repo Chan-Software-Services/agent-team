@@ -9,6 +9,8 @@ mod common;
 use std::fs;
 use std::os::fd::OwnedFd;
 use std::path::{Path, PathBuf};
+use std::process::ExitStatus;
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use harness_claude_code::send;
@@ -19,6 +21,10 @@ use team_harness::harness::{Harness, LaunchSpec, Launched, Permissions};
 use team_harness::listing::SessionListing;
 use team_model::error::{Class, Error, HarnessReason, PlatformReason, Reason, VcsReason};
 use team_platform::fake::FakePlatform;
+use team_platform::{
+    Capabilities, Child, FileState, Listener, LockGuard, Notice, Peer, Platform, ProcessSpec,
+    ServiceSpec, ServiceStatus, Signal, UnixStream,
+};
 use tempfile::TempDir;
 
 const ID: &str = "4d5e6f70";
@@ -36,7 +42,14 @@ impl Stub {
         Self::scripted(|_| {})
     }
 
-    fn scripted(on_platform: impl FnOnce(&FakePlatform)) -> Self {
+    fn scripted(script: impl FnOnce(&FakePlatform)) -> Self {
+        Self::on(|platform| {
+            script(&platform);
+            Box::new(platform)
+        })
+    }
+
+    fn on(wrap: impl FnOnce(FakePlatform) -> Box<dyn Platform>) -> Self {
         let root = tempfile::tempdir().expect("a temporary directory");
         let record = root.path().join("record");
         fs::create_dir_all(&record).expect("the record directory");
@@ -54,7 +67,7 @@ exit "$(cat "$record/rc" 2>/dev/null || echo 0)"
 "#,
             record = record.display()
         );
-        let claude = common::claude_code_with(root.path(), &script, on_platform);
+        let claude = common::claude_code_on(root.path(), &script, wrap);
         Self { root, claude }
     }
 
@@ -572,9 +585,83 @@ fn a_send_to_a_socket_that_takes_no_connection_ends_by_its_limit() {
     assert!(took < Duration::from_secs(2), "{took:?}");
 }
 
+struct RecordsSocketLimits {
+    inner: FakePlatform,
+    bound_sockets_limits: Arc<Mutex<Vec<Duration>>>,
+}
+
+macro_rules! passed_to_the_fake {
+    ($(fn $name:ident($($argument:ident: $type:ty),*) -> $answer:ty;)*) => {
+        $(fn $name(&self, $($argument: $type),*) -> $answer {
+            self.inner.$name($($argument),*)
+        })*
+    };
+}
+
+impl Platform for RecordsSocketLimits {
+    fn bound_sockets(&self, pid: u32, limit: Duration) -> Result<Vec<PathBuf>, Error> {
+        self.bound_sockets_limits
+            .lock()
+            .expect("the limits")
+            .push(limit);
+        self.inner.bound_sockets(pid, limit)
+    }
+
+    passed_to_the_fake! {
+        fn team_home() -> Result<PathBuf, Error>;
+        fn machine() -> Result<String, Error>;
+        fn config_dir() -> PathBuf;
+        fn state_dir() -> PathBuf;
+        fn data_dir() -> PathBuf;
+        fn runtime_dir() -> PathBuf;
+        fn temp_dir() -> PathBuf;
+        fn find_program(name: &str) -> Option<PathBuf>;
+        fn lock_exclusive(path: &Path, wait: Option<Duration>) -> Result<LockGuard, Error>;
+        fn append_line(path: &Path, bytes: &[u8]) -> Result<(), Error>;
+        fn append_lines(path: &Path, lines: &[&[u8]]) -> Result<(), Error>;
+        fn read(path: &Path) -> Result<Option<Vec<u8>>, Error>;
+        fn read_tail(path: &Path, max: u64) -> Result<Option<Vec<u8>>, Error>;
+        fn replace_atomically(path: &Path, bytes: &[u8]) -> Result<(), Error>;
+        fn file_state(path: &Path) -> Result<Option<FileState>, Error>;
+        fn real_path(path: &Path) -> Result<Option<PathBuf>, Error>;
+        fn files_in(directory: &Path) -> Result<Vec<PathBuf>, Error>;
+        fn directories_in(directory: &Path) -> Result<Vec<PathBuf>, Error>;
+        fn remove(path: &Path) -> Result<(), Error>;
+        fn create_dir_all(path: &Path) -> Result<(), Error>;
+        fn make_private(path: &Path) -> Result<(), Error>;
+        fn replace_private(path: &Path, bytes: &[u8]) -> Result<(), Error>;
+        fn capabilities() -> Capabilities;
+        fn service_install(spec: &ServiceSpec) -> Result<(), Error>;
+        fn service_uninstall(name: &str) -> Result<(), Error>;
+        fn service_start(name: &str) -> Result<(), Error>;
+        fn service_stop(name: &str) -> Result<(), Error>;
+        fn service_restart(name: &str) -> Result<(), Error>;
+        fn service_status(name: &str) -> Result<ServiceStatus, Error>;
+        fn service_matches(spec: &ServiceSpec) -> Result<bool, Error>;
+        fn service_environment(name: &str) -> Result<Option<Vec<(String, String)>>, Error>;
+        fn service_notify(notice: Notice) -> Result<(), Error>;
+        fn socket_path_max() -> usize;
+        fn listen(path: &Path) -> Result<Listener, Error>;
+        fn peer(stream: &UnixStream) -> Result<Peer, Error>;
+        fn ancestry(pid: u32) -> Result<Vec<u32>, Error>;
+        fn process_started(pid: u32) -> Result<Option<String>, Error>;
+        fn spawn(spec: &ProcessSpec) -> Result<Child, Error>;
+        fn signal(child: &Child, signal: Signal) -> Result<(), Error>;
+        fn wait(child: &mut Child, timeout: Duration) -> Result<Option<ExitStatus>, Error>;
+        fn reap(child: Child) -> Result<ExitStatus, Error>;
+    }
+}
+
 #[test]
 fn a_send_whose_list_took_most_of_the_limit_has_only_the_rest_for_the_socket() {
-    let stub = Stub::new();
+    let limits = Arc::new(Mutex::new(Vec::new()));
+    let bound_sockets_limits = Arc::clone(&limits);
+    let stub = Stub::on(|inner| {
+        Box::new(RecordsSocketLimits {
+            inner,
+            bound_sockets_limits,
+        })
+    });
     let pid = 7102;
     stub.answer(&listed(pid), 0).delay("1.5");
     let _full = full_socket(&stub, pid);
@@ -587,6 +674,11 @@ fn a_send_whose_list_took_most_of_the_limit_has_only_the_rest_for_the_socket() {
     send_failed(&failure);
     assert!(took >= Duration::from_millis(1500), "{took:?}");
     assert!(took < Duration::from_millis(3800), "{took:?}");
+    let given = limits.lock().expect("the limits").clone();
+    assert!(
+        matches!(given[..], [limit] if limit <= Duration::from_millis(1500)),
+        "{given:?}"
+    );
 }
 
 #[test]

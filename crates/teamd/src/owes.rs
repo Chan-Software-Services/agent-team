@@ -3,10 +3,11 @@ use std::sync::Arc;
 
 use serde_json::{Value, json};
 use team_api::wire::{
-    OweAddAnswer, OweAddRequest, OweAdding, OweDoneAnswer, OweDoneRequest, OweEnd, OweRenewAnswer,
-    OweRenewRequest,
+    InboxLine, OweAddAnswer, OweAddRequest, OweAdding, OweDoneAnswer, OweDoneRequest, OweEnd,
+    OweListAnswer, OweRenewAnswer, OweRenewRequest,
 };
 use team_core::fence::{self, Holds};
+use team_core::items::inbox;
 use team_core::items::owes::{self, Adding, Ending, Kind, List, Opened, Owe, Places};
 use team_core::writer::{Batch, Writer};
 use team_model::error::{Error, ItemReason, TeamdReason};
@@ -74,6 +75,41 @@ pub enum Changed {
         ids: Vec<String>,
     },
     Answered(Box<Owe>),
+}
+
+pub async fn list(shared: Arc<Shared>) -> Result<OweListAnswer, Error> {
+    asked(&shared, Job::OweList).await
+}
+
+pub fn listed(
+    platform: &dyn Platform,
+    writer: &mut Writer,
+    ready: Result<(), Error>,
+) -> OweListAnswer {
+    let holds = fence::held_or_unleased(platform);
+    if let Err(error) = close_met(platform, writer, holds, ready) {
+        tracing::warn!("the owes whose condition is met stay listed: {error}");
+    }
+    OweListAnswer {
+        owes: writer
+            .replay()
+            .owes
+            .owed()
+            .into_iter()
+            .map(inbox_line)
+            .collect(),
+    }
+}
+
+pub fn inbox_line(owe: &Owe) -> InboxLine {
+    InboxLine {
+        task: owe.task.as_str().to_owned(),
+        line: inbox::owed_line(&owe.owed()),
+        item: Some(owe.id.as_str().to_owned()),
+        by: Some(owe.list.name().to_owned()),
+        review: owe.review().map(str::to_owned),
+        listed: Some(owe.line()),
+    }
 }
 
 pub async fn add(shared: Arc<Shared>, request: OweAddRequest) -> Result<OweAddAnswer, Error> {
@@ -322,17 +358,20 @@ pub async fn merged(shared: Arc<Shared>) {
 }
 
 async fn run(shared: &Shared, change: Change) -> Result<Changed, Error> {
+    asked(shared, |reply| Job::Owes(change, reply)).await
+}
+
+async fn asked<T>(
+    shared: &Shared,
+    job: impl FnOnce(oneshot::Sender<Result<T, Error>>) -> Job,
+) -> Result<T, Error> {
     let (reply, answered) = oneshot::channel();
     let stopped = || {
         Error::from(TeamdReason::TeamdNotRunning(
             shared.identity.team_home.clone(),
         ))
     };
-    shared
-        .jobs
-        .send(Job::Owes(change, reply))
-        .await
-        .map_err(|_| stopped())?;
+    shared.jobs.send(job(reply)).await.map_err(|_| stopped())?;
     answered.await.map_err(|_| stopped())?
 }
 
@@ -450,7 +489,16 @@ pub fn changed(
     Ok(changed)
 }
 
-pub fn close_met(platform: &dyn Platform, writer: &mut Writer) -> Result<(), Error> {
+pub fn close_met(
+    platform: &dyn Platform,
+    writer: &mut Writer,
+    holds: Holds,
+    ready: Result<(), Error>,
+) -> Result<(), Error> {
+    if holds != Holds::Here {
+        return Ok(());
+    }
+    ready?;
     let at = Ts::at(std::time::SystemTime::now());
     let home = platform.team_home()?;
     let events: Vec<Value> = writer

@@ -30,7 +30,7 @@ pub const TIMERS: &str = "bin/team-timers";
 pub const HEALTH_LIMIT: Duration = Duration::from_secs(10);
 pub const HEALTH_CUT: usize = 150;
 pub const SURFACE: &str = "team-inbox";
-pub const DIGEST_FOOT: &str = "-# Answer by number in #coordinator, or in the linked thread; the four words count only there.";
+pub const DIGEST_FOOT: &str = "-# Answer by number in #coordinator, or in the linked thread; the four words count there, not here.";
 const GUILD_FILE: &str = "inbox.json";
 
 pub async fn post(

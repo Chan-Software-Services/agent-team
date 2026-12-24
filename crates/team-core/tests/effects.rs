@@ -191,7 +191,7 @@ fn a_kind_no_variant_names_is_settled_failed_with_the_spec_s_words_and_logged() 
 }
 
 #[test]
-fn a_fake_kind_checked_through_the_fake_vcs_settles_by_its_check() {
+fn a_claim_whose_check_reads_the_vcs_settles_by_it_and_builds_the_vcs_once() {
     let built = Cell::new(0);
     let state = Cell::new(PrState::Merged);
     let vcs = || -> Result<Box<dyn Vcs>, Error> {

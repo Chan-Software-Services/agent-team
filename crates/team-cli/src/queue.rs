@@ -69,7 +69,7 @@ pub enum Command {
         #[arg(
             long,
             value_name = "MESSAGE",
-            value_parser = crate::ask::message,
+            value_parser = crate::ask::discord_id,
             help = "The id of Daniel's message approving it"
         )]
         message: Option<String>,

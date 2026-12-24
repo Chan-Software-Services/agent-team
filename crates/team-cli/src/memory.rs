@@ -8,9 +8,10 @@ use team_api::wire::{
     MemoryApproveRequest, MemoryCollectRequest, MemoryDropRequest, MemoryFile, MemoryItem,
     MemoryRegroupRequest, MemoryTicketRequest,
 };
+use team_core::memory::{has_index, indexed_projects, read_directory};
 use team_model::error::{ItemReason, TeamdReason};
 use team_model::ids::{ProposalId, TaskId};
-use team_model::memory::{self as rules, Directory};
+use team_model::memory as rules;
 use team_platform::Platform;
 
 use crate::queue::{proposal, task};
@@ -91,7 +92,7 @@ pub enum Command {
     },
     #[command(
         about = "Rebuild a project's topic notes and MEMORY.md from a map",
-        after_long_help = "With --map, sends the memory_regroup verb to teamd, which rebuilds memory/<project>/topic-<name>.md for each topic of the map, memory/<project>/MEMORY.md (a line for each topic, then each memory kept in it), removes the topic notes the map drops and the memories it retires, as the coordinator's job of the memory writer; the map is tab-separated, one row a line, # lines and blank lines skipped: \"topic<TAB><name><TAB><description>\", \"<memory><TAB><topic>\", \"<memory><TAB>index\" for a line kept in MEMORY.md and \"<memory><TAB>retire<TAB><reason>\".\nIt refuses, writing nothing, a map with a wrong row, a memory file with no row, a MEMORY.md that would pass its headroom, and a topic note or MEMORY.md that holds prose; it replaces a cut or broken index line and names it. It writes the changed topic notes, then MEMORY.md, then removes the dropped topic notes, then the retired files, so the same map run again finishes a stopped run.\nPrints \"topic-<name>.md: <n> memories, <b> bytes\" for each topic, \"MEMORY.md: <n> lines, <c> characters\", \"retired <name>: <reason>\" and \"removed topic-<name>.md\", and warns on stderr, prefixed \"team memory regroup: \", of each topic note past the 4,096 bytes Claude Code's recall shows.\n--dry-run prints \"dry run: nothing written\" first, then the same lines, and writes nothing.\n--print-map reads the team home with no teamd and prints the map of what is there: a topic row for each topic note MEMORY.md links, each memory in each note, each memory kept in MEMORY.md, and after the line \"# reached by no index line:\" an index row for each memory file nothing reaches, so print, edit and apply is a split or a move."
+        after_long_help = "With --map, sends the memory_regroup verb to teamd, which rebuilds memory/<project>/topic-<name>.md for each topic of the map (leaving as it is a note with no broken line that has the map's description and lists the memories the map files in it, in the map's order), memory/<project>/MEMORY.md (a line for each topic, then each memory kept in it), removes the topic notes the map drops and the memories it retires, as the coordinator's job of the memory writer; the map is tab-separated, one row a line, # lines and blank lines skipped: \"topic<TAB><name><TAB><description>\", \"<memory><TAB><topic>\", \"<memory><TAB>index\" for a line kept in MEMORY.md and \"<memory><TAB>retire<TAB><reason>\".\nIt refuses, writing nothing, a map with a wrong row, a memory file with no row, a topic note, or a memory the map does not retire, whose front-matter name does not make its file name, a MEMORY.md that would pass its headroom, and a topic note or MEMORY.md that holds prose; it replaces a cut or broken index line and names it. It writes the changed topic notes, then MEMORY.md, then removes the dropped topic notes, then the retired files, so the same map run again finishes a stopped run.\nPrints \"topic-<name>.md: <n> memories, <b> bytes\" for each topic, \"MEMORY.md: <n> lines, <c> characters\", \"retired <name>: <reason>\" and \"removed topic-<name>.md\", and warns on stderr, prefixed \"team memory regroup: \", of each topic note past the 4,096 bytes Claude Code's recall shows, and of each line of a note it leaves as it is that is not the line the memory's description gives.\n--dry-run prints \"dry run: nothing written\" first, then the same lines, and writes nothing.\n--print-map reads the team home with no teamd and prints the map of what is there: a topic row for every topic note, those MEMORY.md links first, each memory in each note, each memory kept in MEMORY.md, and after the line \"# reached by no index line:\" an index row for each memory file nothing reaches, so print, edit and apply is a split or a move.\nA memory two notes list stays in the first, and a # line of the map names the note that loses it, as one names a note that lists a memory with no file. --print-map refuses a file it cannot read and a topic note that holds prose or whose front-matter name does not make its file name."
     )]
     Regroup {
         #[arg(value_name = "PROJECT", help = "The project, a directory of memory/")]
@@ -115,7 +116,7 @@ pub enum Command {
     },
     #[command(
         about = "Check each project's memory index against its caps, and every memory's reachability",
-        after_long_help = "Reads the team home with no teamd, memory/<project>/ for each project named, or each memory/<name>/ that holds a MEMORY.md when none is: its MEMORY.md against the 200 lines or 25,000 characters a session loads and the headroom of 150 lines or 18,750 characters, every memory file reached by a link line in MEMORY.md or in a topic note it links, each link whose file is missing, each index line with no whole link, and each topic note past the 4,096 bytes Claude Code's recall shows.\nPrints \"<project>: MEMORY.md <n> lines, <c> characters\" and a line for each finding: \"<project>: unreachable <file>\", \"<project>: <file> links <target>, which is missing\", \"<project>: <file> line <n> is an index line with no whole link\", \"<project>: <file> is <b> bytes, past the 4,096 bytes recall shows\", \"<project>: <file> cannot be read\", and the index past its cap or its headroom.\n--json prints {limits: {lines, characters, headroom_lines, headroom_characters, note_bytes}, projects}, each project {project, index: {lines, characters, kept, past_cap, past_headroom} or null, unreachable, missing: [{file, link}], broken: [{file, line}], large: [{file, bytes}], unread}.\nExits 0 with no finding, 1 with any (the JSON is still printed), 2 a malformed command line."
+        after_long_help = "Reads the team home with no teamd, memory/<project>/ for each project named, or each memory/<name>/ that holds a MEMORY.md when none is: its MEMORY.md against the 200 lines or 25,000 characters a session loads and the headroom of 150 lines or 18,750 characters, every memory file reached by a link line in MEMORY.md or in a topic note it links, each link whose file is missing, each index line with no whole link, and each topic note past the 4,096 bytes Claude Code's recall shows.\nPrints \"<project>: MEMORY.md <n> lines, <c> characters\" and a line for each finding: \"<project>: unreachable <file>\", \"<project>: <file> links <target>, which is missing\", \"<project>: <file> line <n> is an index line with no whole link\", \"<project>: <file> is <b> bytes, past the 4,096 bytes recall shows\", \"<project>: <file> cannot be read\", and the index past its cap or its headroom.\n--json prints {limits: {lines, characters, headroom_lines, headroom_characters, note_bytes}, projects}, each project {project, index: {lines, characters, kept, past_cap, past_headroom} or null, unreachable, missing: [{file, link}], broken: [{file, line}], large: [{file, bytes}], unread}.\nExits 0 with no finding, 1 with any (the JSON is still printed), 2 a malformed command line, 75 when memory/ or a project's directory cannot be read, or a project's MEMORY.md is a link that leads nowhere, naming the path it could not read."
     )]
     Check {
         #[arg(
@@ -241,57 +242,10 @@ fn regroup(
         .collect())
 }
 
-fn directory(
-    platform: &dyn Platform,
-    home: &std::path::Path,
-    project: &str,
-) -> Result<Directory, ClientError> {
-    let mut files = Vec::new();
-    for path in platform.files_in(&home.join(rules::directory(project)?))? {
-        let Some(name) = path.file_name().and_then(|name| name.to_str()) else {
-            continue;
-        };
-        if !Directory::wanted(name) {
-            continue;
-        }
-        match platform.read(&path) {
-            Ok(Some(bytes)) => files.push((
-                name.to_owned(),
-                Some(String::from_utf8_lossy(&bytes).into_owned()),
-            )),
-            Ok(None) => {}
-            Err(_) => files.push((name.to_owned(), None)),
-        }
-    }
-    Ok(Directory::new(project, files))
-}
-
 fn printed(platform: &dyn Platform, project: &str) -> Result<String, ClientError> {
     let home = platform.team_home()?;
-    rules::printed_map(&directory(platform, &home, project)?)
+    rules::printed_map(&read_directory(platform, &home, project)?)
         .map_err(|problems| ClientError::local(ItemReason::MemoryRefused(problems.join("\n"))))
-}
-
-fn indexed_projects(
-    platform: &dyn Platform,
-    home: &std::path::Path,
-) -> Result<Vec<String>, ClientError> {
-    let root = home.join(rules::DIRECTORY);
-    let mut projects = Vec::new();
-    for entry in std::fs::read_dir(&root).into_iter().flatten().flatten() {
-        let Some(project) = entry.file_name().to_str().map(str::to_owned) else {
-            continue;
-        };
-        if rules::valid_name(&project)
-            && platform
-                .file_state(&root.join(&project).join(rules::INDEX))?
-                .is_some()
-        {
-            projects.push(project);
-        }
-    }
-    projects.sort();
-    Ok(projects)
 }
 
 fn checked(
@@ -303,13 +257,17 @@ fn checked(
     let projects = if projects.is_empty() {
         indexed_projects(platform, &home)?
     } else {
+        platform.directories_in(&home.join(rules::DIRECTORY))?;
+        for project in projects {
+            has_index(platform, &home, project)?;
+        }
         projects.to_vec()
     };
     let mut reports = Vec::new();
     for project in &projects {
         reports.push((
             project.clone(),
-            rules::check(&directory(platform, &home, project)?),
+            rules::check(&read_directory(platform, &home, project)?),
         ));
     }
     let code = u8::from(reports.iter().any(|(_, report)| !report.clean()));
@@ -322,7 +280,7 @@ fn checked(
                 .collect::<Vec<_>>(),
         });
         let text = serde_json::to_string(&answer).map_err(|error| {
-            ClientError::local(TeamdReason::OutputUnwritable(error.to_string()))
+            ClientError::local(TeamdReason::AnswerNotSerialized(error.to_string()))
         })?;
         return Ok((format!("{text}\n"), code));
     }
@@ -378,7 +336,7 @@ fn list(platform: &dyn Platform, task: Option<&TaskId>, json: bool) -> Result<St
     }
     if json {
         let mut text = serde_json::to_string(&answer).map_err(|error| {
-            ClientError::local(TeamdReason::OutputUnwritable(error.to_string()))
+            ClientError::local(TeamdReason::AnswerNotSerialized(error.to_string()))
         })?;
         text.push('\n');
         return Ok(text);

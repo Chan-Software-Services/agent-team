@@ -12,7 +12,7 @@ fn refused(text: &str) -> String {
     Config::parse(text).expect_err("a bad file").to_string()
 }
 
-const RULE: &str = "is not an IANA zone name (letters, digits, _, -, + and / only, one the zone database knows, as Asia/Taipei)";
+const RULE: &str = "is not an IANA zone name (letters, digits, _, -, + and / only, one the zone database knows, in the database's own spelling, as Asia/Taipei)";
 
 #[test]
 fn a_config_has_the_zone_and_the_machines_in_file_order() {

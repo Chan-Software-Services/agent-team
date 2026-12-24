@@ -18,12 +18,12 @@ pub const HELP: &str = "Forms:
 team check [--root <dir>] [--rule <id> | --write]
                     check the rule registry (crates/team-model/rules/) against the checkout at <dir>, the code checkout above TEAM_LIB when it is not given, and print one line a problem, \"<path>:<line>: <rule id>: <problem>\", on stdout:
                     a rule whose home, a table of team-model with a row carrying its id or a symbol of a file, does not exist; a rule whose test, a file and the name of a test in it, does not exist; a row of a table whose id names no rule; an [R:<id>] citation, in any Markdown file the checkout lists, that names no rule; and a line that begins with [R:<id>] and does not say the rule's sentence after it
-                    A citation inside a fenced block or a code span is an example and is not read. The checkout's files are what git lists, tracked and untracked but not ignored.
-                    A symbol is found in a Rust or Python file by comment-check's resolver, and in other files by a line form: a bash function \"<name>()\", a jq \"def <name>\" and a bats test's @test \"<name>\".
+                    A citation inside a fenced block that stands alone or in a list item (but for one indented four or more columns after an unindented continuation line of the item), or inside a code span that closes on its line, is an example and is not read. The checkout's files are what git lists, tracked and untracked but not ignored.
+                    A symbol is found in a Rust or Python file by comment-check's resolver, and in a shell script (a .sh or .bash file, or else one whose #! line names bash or sh), a jq file and a bats file by a line form: a bash function \"<name>()\", a jq \"def <name>\" and a bats test's @test \"<name>\"; no other file defines one.
                     The doc's tables are held too: docs/rust-core.md's port-map-kinds Kind and Writers the contract allows cells and its machines table's Machine and States cells for each machine team-model holds are the ones the event enum, the contract and the machines give, each path of the three script and library tables is in the checkout, each file under bin/ but bin/lib/vendor/ has a row or is under a directory's row, each path of a records row of the code is in the checkout, and a kind of port-map-new-kinds the enum has is in a row whose Step cell says in parentheses what is still to build. A Writers the contract allows or States cell that differs is named with \"run team check --write\".
                     --rule <id> prints that rule, its sentence, its home and its test, and checks it alone.
                     --write first rewrites the generated cells of docs/rust-core.md, those cells alone, by one atomic replace of the file, and prints \"team check: wrote docs/rust-core.md\" when it changed; a second run leaves the bytes as they are. It then checks as above, so a problem it cannot write (a kind with no row, rows out of order) is still named. It takes no --rule.
-Without --write it needs no team home and writes nothing.
+It never needs a team home, and writes only with --write.
 Exit 0 clean, 1 with problems (or a --root that is no directory, or git refusing the listing), 2 a malformed command line or a --rule that names no rule, 75 when git does not answer.";
 
 #[derive(Debug, Default)]
@@ -103,7 +103,10 @@ impl Tree for Checkout {
             }
             Some("bats") => self.lines_hold(path, |line| bats_test(line, symbol)),
             Some("jq") => self.lines_hold(path, |line| jq_def(line, symbol)),
-            _ => self.lines_hold(path, |line| bash_function(line, symbol)),
+            _ => self.text(path).is_some_and(|text| {
+                comment_check::is_shell(path, text.lines().next().unwrap_or_default())
+                    && text.lines().any(|line| bash_function(line, symbol))
+            }),
         }
     }
 }
@@ -234,16 +237,14 @@ fn look(
             Some(rule)
         }
     };
-    let root = match &asked.root {
-        Some(root) => root.clone(),
-        None => default_root().ok_or_else(|| {
-            Error::from(PlatformReason::PathUnavailable {
-                action: team_model::error::FileAction::Read,
-                path: crate::ask::lib(),
-                cause: "TEAM_LIB names no directory inside a checkout".to_owned(),
-            })
-        })?,
-    };
+    let code = default_root().ok_or_else(|| {
+        Error::from(PlatformReason::PathUnavailable {
+            action: team_model::error::FileAction::Read,
+            path: crate::ask::lib(),
+            cause: "TEAM_LIB names no directory inside a checkout".to_owned(),
+        })
+    })?;
+    let root = asked.root.clone().unwrap_or_else(|| code.clone());
     if !root.is_dir() {
         let _ignored = writeln!(
             out.stderr,
@@ -257,7 +258,7 @@ fn look(
         .clone()
         .ok_or_else(|| Error::from(PlatformReason::HomeUnset))?;
     let platform = platform()?;
-    let vcs = GitHub::new(&GitHubSettings::new(&home, &root), platform.clone())?;
+    let vcs = GitHub::new(&GitHubSettings::new(&home, &code), platform.clone())?;
     let tree = Checkout {
         files: vcs.files(&root)?,
         root,

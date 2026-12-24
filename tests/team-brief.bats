@@ -271,6 +271,7 @@ Task directory: `.scratch/task/` in the worktree (excluded from git), for your s
    When the project keeps a glossary (`CONTEXT.md`) or ADRs (`docs/adr/`), read them first and use the glossary's words; on a project that keeps `docs/adr/` and whose registry entry sets `design_watch`, the spec has a `## Design` section, which `team-tickets --check` requires there: the answer to "does this add a special case where a design change would remove the class?" (when yes, the design change, or why not now), the ADRs the plan follows, any it contradicts (each put to Daniel as a question to supersede it, never decided by the plan), the new glossary terms, and each new ADR the plan's design decision needs, written in full in the format of `docs/adr/README.md` for the builder to add under a dated name, `YYYY-MM-DD-<slug>.md`, or `none`.
    Once they are written, and before your first commit, run `@CODE@/bin/team-tickets T12 --check` and fix each line it names.
 3. Commit types for this task: `fix(applicants): ...`.
+4. You are this task's one builder to the end: work through every ticket yourself and never report `ticket-done`; once all are built, deliver and report as the delivery section below says.
 
 ## Deliver through no-mistakes
 
@@ -303,6 +304,7 @@ Never run a command that needs `sudo`; report `blocked` with `what` the command 
 ## Rules
 
 Read `@CODE@/sops/platform-gotchas.md` before your first command.
+A choice the spec you write leaves open whose cost if wrong is above trivial (it would not be undone inside this task before its merge) goes to the coordinator as a `question` report, `<text> | options: ...`, before you take it, since its answer is logged as a ruling Daniel sees; take a trivial one yourself and name it in your spec's Implementation Decisions.
 Never the em dash; refer to Daniel with they/them.
 EOF
   )
@@ -3669,4 +3671,18 @@ Task directory: '
   # A toolkit that is none of the code checkout's is refused.
   run_bin -2 --separate-stderr team-brief T14 builder-deliver --name nope --toolkit nope --set "goal=the goal"
   assert_contains "$stderr" "--toolkit nope names no toolkit in"
+}
+
+@test "a builder-ticket brief and a builder-fix brief send a choice above trivial to the coordinator as a question first, each in its own wording" {
+  open_t12
+  local sentence_ticket sentence_fix
+  sentence_ticket='A choice the spec and your ticket leave open whose cost if wrong is above trivial (it would not be undone inside this task before its merge) goes to the coordinator as a `question` report, `<text> | options: ...`, before you take it, since its answer is logged as a ruling Daniel sees; take a trivial one yourself and name it in your build note.'
+  sentence_fix='A choice the spec you write leaves open whose cost if wrong is above trivial (it would not be undone inside this task before its merge) goes to the coordinator as a `question` report, `<text> | options: ...`, before you take it, since its answer is logged as a ruling Daniel sees; take a trivial one yourself and name it in your spec'"'"'s Implementation Decisions.'
+  run_bin -0 team-brief T12 builder-ticket --name build-01 --set ticket=01
+  grep -qxF -- "$sentence_ticket" "$TEAM_HOME/tasks/T12/brief-build-01.md" || { cat "$TEAM_HOME/tasks/T12/brief-build-01.md" >&2; return 1; }
+  # It sits under Rules, after the ticket's own line.
+  assert_contains "$(<"$TEAM_HOME/tasks/T12/brief-build-01.md")" $'Stay inside your ticket.\n'"$sentence_ticket"
+  run_bin -0 team-brief T12 builder-fix --name fix --set read=r --set commits=fix --set goal=g
+  grep -qxF -- "$sentence_fix" "$TEAM_HOME/tasks/T12/brief-fix.md" || { cat "$TEAM_HOME/tasks/T12/brief-fix.md" >&2; return 1; }
+  [[ $(sed -n '/^## Rules$/,$p' "$TEAM_HOME/tasks/T12/brief-fix.md" | grep -cxF -- "$sentence_fix") -eq 1 ]]
 }

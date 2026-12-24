@@ -10,6 +10,7 @@ This file says what follows Daniel's zone and what stays on the machine's, the r
 - `zone.json` in the team home is `{"zone": "<IANA name>", "machines": {"<machine>": "<IANA name>"}}`.
   `zone` is Daniel's zone.
   `machines` names the zone each machine is meant to be set to, which the doctor's `zone` line checks.
+  A zone's name is written in the zone database's own spelling, as `Asia/Taipei`: the same name in another case is refused.
 - With no `zone.json`, the zone is the `zone` of `assistant/digest.json` (the bridge, source `assistant/digest.json`), else UTC (source `default`).
 - A `zone.json` that breaks a rule is refused: `team zone` exits 1 with one line, `team zone: <file>: <field>: <why>`.
 
@@ -118,5 +119,6 @@ No code makes these, so no code moves them, and each role prompt is held at its 
 `team-doctor`'s `zone` line (`bin/lib/doctor.d/216-zone.sh`, built by ticket 07) checks this machine's zone against `team zone --json` and changes nothing; Daniel runs the fix.
 
 - FAIL when `zone.json` breaks a rule, naming `team zone`'s line.
+  A bad `zone` is mended by `team zone set <zone>`, and any other fault is fixed by hand.
 - WARN when the zone is still read from `assistant/digest.json` (fix `team zone set <that zone>`), when it is not set at all (every time shows UTC), when `machines` names no zone for this machine, or when this machine's zone differs from its intended one.
 - PASS: `this machine's zone is <zone>, as intended; Daniel's zone is <zone>`.

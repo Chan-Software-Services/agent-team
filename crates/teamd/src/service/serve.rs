@@ -53,6 +53,7 @@ pub struct Parts {
     pub clock: SharedClock,
 }
 
+#[cfg(feature = "fake")]
 impl Parts {
     #[must_use]
     pub fn detached(
@@ -164,6 +165,7 @@ pub trait Outside {
 
     fn stopping(&mut self) {}
 
+    #[cfg(feature = "fake")]
     fn rechecks(
         &mut self,
         wanted: mpsc::UnboundedReceiver<Recheck>,
@@ -282,7 +284,11 @@ pub async fn serve_on<O: Outside>(parts: Parts, mut outside: O) -> Result<(), Er
         stopping.clone(),
     ));
     let filing = tokio::spawn(memory::finish(Arc::clone(&shared)));
-    let rechecking = outside.rechecks(wanted).map(|wanted| {
+    #[cfg(feature = "fake")]
+    let wanted = outside.rechecks(wanted);
+    #[cfg(not(feature = "fake"))]
+    let wanted = Some(wanted);
+    let rechecking = wanted.map(|wanted| {
         tokio::spawn(crate::words::rechecking(
             Arc::clone(&shared),
             wanted,

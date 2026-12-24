@@ -4,19 +4,15 @@
 #
 # Usage: tests/ci-gitleaks <dir>
 #
-# Downloads gitleaks 8.28.0's Linux x64 archive from its release with curl's retries, checks its
-# SHA-256 against the pin below and extracts `gitleaks` into <dir>, made if it is not there. When
-# GITHUB_PATH is set, <dir>, as an absolute path, is appended to it, so the steps after this one
-# find gitleaks on PATH. This script holds the pin, and CI's jobs hold none.
+# Downloads the gitleaks Linux x64 archive that bin/lib/tools.lock pins, with curl's retries (of a
+# failure, or of a transfer stalled under 1 byte a second for 60 s), checks its SHA-256 against the
+# lock's and extracts `gitleaks` into <dir>, made if it is not there. When GITHUB_PATH is set,
+# <dir>, as an absolute path, is appended to it, so the steps after this one find gitleaks on PATH.
+# The lock holds the pin, and this script and CI's jobs hold none.
 #
-# Exit 0 installed; 1 the download or the checksum failed, and nothing is installed; 2 a malformed
-# command line.
-#
-# Seam for its test: CI_GITLEAKS_SHA256 replaces the archive's pinned SHA-256.
+# Exit 0 installed; 1 the lock pins no archive, or the download or the checksum failed, and nothing
+# is installed; 2 a malformed command line.
 set -euo pipefail
-
-VERSION=8.28.0
-SHA256=a65b5253807a68ac0cafa4414031fd740aeb55f54fb7e55f386acb52e6a840eb
 
 if [[ ${1:-} == --help || ${1:-} == -h ]]; then
   sed -n '2,/^[^#]/{/^#/!q;s/^# \{0,1\}//;p}' "$0"
@@ -25,13 +21,16 @@ fi
 (($# == 1)) && [[ -n $1 ]] || { echo "usage: tests/ci-gitleaks <dir>" >&2; exit 2; }
 
 dir=$1
-sha256=${CI_GITLEAKS_SHA256:-$SHA256}
-archive=gitleaks_${VERSION}_linux_x64.tar.gz
+pin=$(jq -er '.tools[] | select(.name == "gitleaks").download | .version, (.archives["linux-amd64"] | .url, .sha256)' \
+  "$(dirname "${BASH_SOURCE[0]}")/../bin/lib/tools.lock") ||
+  { echo "ci-gitleaks: bin/lib/tools.lock pins no gitleaks archive for Linux x64" >&2; exit 1; }
+{ read -r version; read -r url; read -r sha256; } <<<"$pin"
+archive=${url##*/}
 
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 cd "$work"
-curl --retry 5 --retry-all-errors -fsSLO "https://github.com/gitleaks/gitleaks/releases/download/v$VERSION/$archive" ||
+curl --retry 5 --retry-all-errors --speed-limit 1 --speed-time 60 -fsSLO "$url" ||
   { echo "ci-gitleaks: the download of $archive failed" >&2; exit 1; }
 echo "$sha256  $archive" | sha256sum -c - >&2 ||
   { echo "ci-gitleaks: $archive does not match its pinned SHA-256 checksum" >&2; exit 1; }
@@ -40,4 +39,4 @@ mkdir -p "$dir"
 dir=$(cd "$dir" && pwd)
 tar -xzf "$work/$archive" -C "$dir" gitleaks
 [[ -z ${GITHUB_PATH:-} ]] || echo "$dir" >>"$GITHUB_PATH"
-echo "ci-gitleaks: installed gitleaks $VERSION in $dir"
+echo "ci-gitleaks: installed gitleaks $version in $dir"

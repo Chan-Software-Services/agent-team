@@ -186,7 +186,7 @@ pub struct Contract {
 
 pub const GENERATED: &str = "by team-model's contract table (crates/team-model); edit the table, then run teamd generate contract > bin/lib/ledger-contract.json";
 
-pub const CHAIN_ABOUT: &str = "Every line appended by teamd ledger append carries v, its schema version (2), and prev, the hash chain: the sha256, in lowercase hex, of the line before it when that line carries v, else of every byte of the ledger before it; a line with no v is version 0, and one written after the first chained line is named by team-log --check as written outside the Rust append.";
+pub const CHAIN_ABOUT: &str = "Every line appended by teamd ledger append carries v, its schema version (2), and prev, the hash chain: the sha256, in lowercase hex, of the line before it when that line carries v, else of every byte of the ledger before it; a line with no v is version 0, and a JSON object with no v written after the first chained line is named by team-log --check as written outside the Rust append.";
 
 pub const WIRE_ABOUT: &str = "Version 2 names kinds and fields door-neutrally (conversation, message, channel, conversation_kind, conversations) and writes a door's reference as an object; teamd reads a version 0 or 1 line through team-model's upcaster (team_model::rename, which bin/lib/upcast.jq's wire_upcast is generated from), and teamd ledger append refuses a kind or field in version 1's name, naming the new one, and writes version 2, a reference's digits made the object.";
 
@@ -1254,12 +1254,12 @@ const KINDS: &[KindSpec] = &[
     },
     KindSpec {
         name: "paused",
-        writer: Writers::List(&["team-log", "team-worker", "teamd"]),
+        writer: Writers::List(&["team-log", "team-worker", "team-timers", "teamd"]),
         inbox: false,
         push: false,
         retired: None,
         about: Some(
-            "a worker's or the task's work paused; cause: why, a cause bin/lib/lifecycle.json gives paused, which team-log requires of every new line it logs; role and session: the paused worker's, when the line names one; brief: on team-worker's own room refusal (cause room, its role the launch's), the brief the refused launch named; since: when the park began, when it is logged after the fact",
+            "a worker's or the task's work paused; team-timers logs one with cause limit and no role, its since the reading's time, on each open task with unfinished work when the account's week of usage runs out; cause: why, a cause bin/lib/lifecycle.json gives paused, which team-log requires of every new line it logs; role and session: the paused worker's, when the line names one; brief: on team-worker's own room refusal (cause room, its role the launch's), the brief the refused launch named; since: when the park began, when it is logged after the fact",
         ),
         required: &[("reason", FieldType::String)],
         optional: &[
@@ -1349,7 +1349,7 @@ const KINDS: &[KindSpec] = &[
         push: false,
         retired: None,
         about: Some(
-            "Daniel's hold on the task; cause: daniel-hold; message: a door's reference to Daniel's message saying so, which team-log requires of every new line; since: when the park began, when it is logged after the fact",
+            "Daniel's hold on the task; cause: daniel-hold; message: a door's reference to Daniel's message saying so, or, for what they typed in the coordinator's session, to the coordinator's post of it, or to the thread when that post failed, which team-log requires of every new line; since: when the park began, when it is logged after the fact",
         ),
         required: &[("reason", FieldType::String)],
         optional: &[
@@ -1383,12 +1383,12 @@ const KINDS: &[KindSpec] = &[
     },
     KindSpec {
         name: "resumed",
-        writer: Writers::List(&["team-log", "teamd"]),
+        writer: Writers::List(&["team-log", "team-timers", "teamd"]),
         inbox: true,
         push: false,
         retired: None,
         about: Some(
-            "ends standing parks, by bin/lib/lifecycle.json's causes: id, the park it ends (team-state's parks name each), Daniel's hold only with message, a door's reference to Daniel's message lifting it, which teamd appends for team word log once its verifier read it back, and an ask's wait never; all true, every park whose cause takes all; brief alone, the file name without .md of the brief the holder was sent, on a merge-base round, which holds team-sweep's merge-due, ends none; an old line with none of the three ended every park",
+            "ends standing parks, by bin/lib/lifecycle.json's causes: id, the park it ends (team-state's parks name each), Daniel's hold only with message, a door's reference to Daniel's message lifting it, which teamd appends for team word log once its verifier read it back, and an ask's wait never; all true, every park whose cause takes all; brief alone, the file name without .md of the brief the holder was sent, on a merge-base round, which holds team-sweep's merge-due, ends none; an old line with none of the three ended every park; team-timers appends one with id for each park it logged for the week's usage running out that still stands on an open task, once the week is back, with week_back true, which marks the line as the heartbeat's own, no one attending",
         ),
         required: &[],
         optional: &[
@@ -1396,9 +1396,14 @@ const KINDS: &[KindSpec] = &[
             ("all", FieldType::Boolean),
             ("message", FieldType::Id),
             ("brief", FieldType::String),
+            ("week_back", FieldType::Boolean),
             ACT_KEY_FIELD,
         ],
-        field_writers: &[("message", "teamd"), ACT_KEY_WRITER],
+        field_writers: &[
+            ("message", "teamd"),
+            ("week_back", "team-timers"),
+            ACT_KEY_WRITER,
+        ],
         field_when: &[],
         one_of: &[],
     },
@@ -1826,6 +1831,30 @@ const KINDS: &[KindSpec] = &[
         optional: &[],
         field_writers: &[],
         field_when: &[],
+        one_of: &[],
+    },
+    KindSpec {
+        name: "ruling",
+        writer: Writers::One("team-log"),
+        inbox: false,
+        push: false,
+        retired: None,
+        about: Some(
+            "a decision the team takes on Daniel's behalf, logged by the coordinator with team-log T<n> ruling: on what it rules on (question: an answer to a worker's question, ref its report id; plan: the coordinator's own plan approval; past-ask: a launch past an open ask, ref the ask's id; other: a default it takes), what it decided, why, and cost, what it costs if wrong, each one line of at most 150 characters, and level, the ruler's own judgment by these tests: trivial: if wrong, it is undone inside the task before its merge, by a fix round or the review, and nothing outside the PR changes; minor: if wrong, it costs a follow-up task, a fix after the merge or some of Daniel's time, and can be undone; major: if wrong, it costs more than a day's work, or reaches production, users' data, money, security or another project; a ruling is listed for Daniel in the merge ask, the close post and the digest unless trivial, which are only counted; the coordinator logs one for each decision it takes on Daniel's behalf (an answer to a worker's question, its own plan approval, a launch past an open ask, a default it takes)",
+        ),
+        required: &[
+            (
+                "on",
+                FieldType::OneOf(&["question", "plan", "past-ask", "other"]),
+            ),
+            ("what", FieldType::String),
+            ("why", FieldType::String),
+            ("cost", FieldType::String),
+            ("level", FieldType::OneOf(&["trivial", "minor", "major"])),
+        ],
+        optional: &[("ref", FieldType::String)],
+        field_writers: &[],
+        field_when: &[("ref", &[("on", &["question", "past-ask"])])],
         one_of: &[],
     },
     KindSpec {

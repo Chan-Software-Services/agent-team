@@ -73,7 +73,7 @@ fn set(words: &[String]) -> Result<Form, String> {
                     .next()
                     .ok_or_else(|| format!("{word} takes a value"))?;
                 *slot = Some(if word == "--from" {
-                    ask::message(value)?
+                    ask::discord_id(value)?
                 } else {
                     value.clone()
                 });
