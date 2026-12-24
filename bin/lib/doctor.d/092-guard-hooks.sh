@@ -19,8 +19,8 @@
 
 # Each guard's command line and its timeout in seconds, as the settings give it (tests/repo.bats
 # holds the settings to these).
-guard_hooks=("scratch-only-edits:30" "command-guard:10" "team guard fence:60" "team guard fence --coordinator:60"
-  "team guard fence --assistant:60" "assistant-discord-guard:30" "reply-scan:30" "session-records-guard:10")
+guard_hooks=("scratch-only-edits:30" "command-guard:60" "team guard fence:60" "team guard fence --coordinator:60"
+  "team guard fence --assistant:60" "assistant-discord-guard:30" "reply-scan:30" "session-records-guard:60")
 guard_input=$(jq -cn --arg cwd "$scratch" '{session_id: "team-doctor", hook_event_name: "PreToolUse",
   tool_name: "Bash", tool_input: {command: "ls", description: "List files"}, cwd: $cwd}')
 # The Discord guard judges only the Discord tools: its harmless call is a read of #assistant.

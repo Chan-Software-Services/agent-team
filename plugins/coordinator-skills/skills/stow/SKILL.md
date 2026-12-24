@@ -14,7 +14,7 @@ For each decision, answer, wait and lesson in it, write it to its one home:
 
 | What | Its home |
 | - | - |
-| A decision Daniel made on a task | The ledger: a Discord answer with `team answer T<n> <ask id> <message id>`, one with no message (given at the terminal) with `team-log T<n> answered id=<ask id> answer=<text>`, or `plan-approved`, `plan-approval-withdrawn`, `merge-approved`, `merge-default-withdrawn`, `merge-default-restored`, `held message=<their message id>` (their hold) as it fits |
+| A decision Daniel made on a task | The ledger: a Discord answer with `team answer T<n> <ask id> <message id>`, one with no message (given at the terminal) with `team-log T<n> answered id=<ask id> answer=<text>`, or `plan-approved`, `plan-approval-withdrawn`, `merge-approved`, `merge-default-withdrawn`, `merge-delegation-withdrawn`, `merge-default-restored`, `held message=<their message id>` (their hold) as it fits, a stop typed in your session as `~/agent-team/sops/merging.md` says |
 | A task parked on Daniel or anything outside the team | `team-log T<n> waiting on=<who> reason=<what>` |
 | A question to Daniel outside a task | `team ask team <id> --file <question>`, as your manual says |
 | A reply owed to Daniel | One `team owe add` each, as your manual says, pointing at the detail |

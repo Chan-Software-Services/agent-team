@@ -251,7 +251,7 @@ The tables of `team-model` that list the engine's checks (step 5e) and the guard
 The words that grant count only from a door, never from a turn typed into a session, but for "hand off", and nothing a session says counts as one (H1 d7).
 A merge word, a plan approval or a script's yes that Daniel types in the coordinator's own session is a request: the coordinator says in a door what it is about to do, and Daniel's reply there is the word, since no harness proves to a program who typed a turn (T1010 Q1).
 "Hand off" typed there counts by the coordinator's own reading of the turn: no program checks it from a door either, and it stops every worker here and releases the lease, which another machine takes on Daniel's own command.
-The command line carries none either, until confinement separates a session from Daniel's shell, since any process of Daniel's user can run it.
+The command line carries no merge word, plan approval of Daniel's or script's yes either, until confinement separates a session from Daniel's shell, since any process of Daniel's user can run it.
 
 An `Attestation` carries its target and a validity rule, and no HMAC (H259 r2).
 Each word has its own validity rule:
@@ -606,7 +606,7 @@ The API is between processes: the `team` command and every door are its clients.
 
 Every port's subsection has these seven parts, each a bold label at the start of a list item, in this order: **Purpose**, **Operations**, **Adapters**, **The fake**, **The contract tests**, **The capabilities report**, **Known gaps** (H273 Q14).
 The ports are Platform, Vcs, Harness, Clock and timers, Docker stacks, Model provider and quota, and Fetchers.
-A port's fake and its one contract suite, which every adapter and the fake pass, live in the port's crate (T648 gap5).
+A port's fake and its one contract suite, which every adapter and the fake pass, live in the port's crate (T648 gap5); a test scripts the fake, and `tests/rust-tree-rules` refuses an `impl` of `Platform`, `Vcs` or `Harness` in a crate's `tests/` that `tests/rust-tree-exceptions` does not list.
 The capabilities report is what an adapter says it cannot do, so a weaker adapter never passes silently.
 
 ### Platform
@@ -890,7 +890,8 @@ No number of 17 digits or more, single underscores between digits allowed, is wr
 The same check reads the text of three crates' sources, tests apart, for what the graph cannot show.
 It counts the lines of `team-core` that reach the machine directly (its files, processes, environment, network, OS calls or clock) or name an outside system, and the lines of `teamd`, which is the process, that reach its files directly.
 `team-model` does no I/O, so any such call there fails.
-What the other two still hold is listed in `tests/rust-tree-exceptions`, a count for each file and kind.
+The check also counts, in the files under every crate's `tests/`, the lines that open an `impl` of `Platform`, `Vcs` or `Harness`, since a test scripts the port's fake instead ([The template](#the-template)).
+What the other two and those tests still hold is listed in `tests/rust-tree-exceptions`, a count for each file and kind.
 A file with more lines than its count fails, and so does one with fewer until the list says so, so a count goes down as the calls leave.
 A new line of the list is a ticket's to name, as a new crate is.
 A call that moves to another file, in a rename or a split too, takes its count along from one line of the list to the other, a new line included, and needs no ticket while the crate's total for that kind does not rise.
@@ -934,7 +935,7 @@ The core is checked in layers, each with the steps it runs at:
 | Property tests | Each typed machine against its table, by generated sequences | Step 2 |
 | The fold check | The Rust fold against the jq fold, by `tests/fold-check`: on a fixture ledger of every schema version in CI, and on the real ledger by hand | Step 2, until each jq fold is deleted |
 | Replay | `teamd ledger replay-check` replays the whole ledger through the typed machines and names every event a table forbids, in every schema version present, lists the chain's breaks and the unreadable lines, and `tests/fold-check` compares it with the jq lifecycle check | Step 3 on, a standing check |
-| The comment ban | `comment-check` holds the Rust tree to its baseline, `comment-check-baseline.json`; beside it `tests/rust-tree-rules` holds each crate to the workspace's lints and `#![forbid(unsafe_code)]`, the tree to no number of 17 digits or more, `team-model` to no direct call of the machine, and `team-core`'s direct calls and outside names and `teamd`'s direct file calls to what `tests/rust-tree-exceptions` lists ([Crates and their rules](#crates-and-their-rules)) | Step 3 on |
+| The comment ban | `comment-check` holds the Rust tree to its baseline, `comment-check-baseline.json`; beside it `tests/rust-tree-rules` holds each crate to the workspace's lints and `#![forbid(unsafe_code)]`, the tree to no number of 17 digits or more, `team-model` to no direct call of the machine, and `team-core`'s direct calls and outside names, `teamd`'s direct file calls and the impls of `Platform`, `Vcs` and `Harness` under a crate's `tests/` to what `tests/rust-tree-exceptions` lists ([Crates and their rules](#crates-and-their-rules)) | Step 3 on |
 | The rule registry | `team check`: every rule's home and test exist, every `[R:<id>]` names a current rule, and a line stating a rule matches its sentence | Built at step 5a, in CI |
 | The doc's tables | `team check`: the Writers the contract allows and States columns are generated, and the rest checked against the tree, the enum and the machines ([How it is kept](#how-it-is-kept)) | Built at step 5a, in CI |
 | Linked decisions | `teamd` opens an attention item for a superseded decision cited as current, and for one whose `lands_in` resolves to nothing | Step 6 on, a standing check |
