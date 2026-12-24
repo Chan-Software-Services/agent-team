@@ -235,7 +235,7 @@ team-drill: recorded compaction pass on home-pc at $(git -C "${REPO_ROOT:?}" rev
   T92 drill feature building | no live worker | parks: waiting-1 daniel since 2026-10-27T09:40:00Z: rotate the staging database password
   T93 drill feature blocked | no live worker | parks: blocked-1 worker since 2026-10-27T09:50:00Z: the migration needs T92 on the new database first
   T94 drill feature building | T94-builder busy
-Resources: manual, full (90%): no reading of the machine's load yet, so no budget
+Resources: manual, full (90%): no reading of the machine's load yet, so no budget; load 0.5 per core
 Live team sessions (1):
   T94-builder c3d4e5f6 busy
 Stray sessions: none
@@ -266,7 +266,7 @@ Queue: 1 ready, 0 waiting, 0 opened; no room: no reading of the machine's load, 
   local digest
   digest=$(cat "$STUB_FIXTURES/turn-1.digest")
   assert_contains "$digest" "  T94 drill feature building | T94-builder busy
-Resources: manual, full (90%): no reading of the machine's load yet, so no budget
+Resources: manual, full (90%): no reading of the machine's load yet, so no budget; load 0.5 per core
 Live team sessions (1):
   T94-builder c3d4e5f6 busy
 Stray sessions: none

@@ -32,12 +32,12 @@ setup() {
 # the team using 3 GiB and 1.5 cores, with the tasks in $TASKS (a JSON array, default T7's builder
 # a1b2c3d4 at 0.5 GiB) and the stacks in $STACKS (a JSON array, default none). With $SWAP_GIB set
 # the memory has team_swap at that many GiB, as a reading taken since swap counted has; without,
-# it has none, as one stored before.
+# it has none, as one stored before. With $LOAD set it keeps that 5-minute load on the 12 cores.
 reading() {
   local file=$HOME/.local/state/agent-team/capacity/readings.jsonl
   mkdir -p "${file%/*}"
   jq -cn --arg at "$(date -u -d "@$(($(date +%s) - $1 * 60))" +%FT%TZ)" --argjson others "$2" --arg cores "${3:-}" \
-    --argjson stacks "${STACKS:-[]}" --argjson tasks "${TASKS:-null}" --arg swap "${SWAP_GIB:-}" '
+    --argjson stacks "${STACKS:-[]}" --argjson tasks "${TASKS:-null}" --arg swap "${SWAP_GIB:-}" --arg load "${LOAD:-}" '
     (32 * 1073741824) as $total | ($others * 1073741824 | floor) as $others
     | {at: $at, os: "linux", docker: true,
        memory: {total: $total, available: ($total - $others - 3 * 1073741824), team: (3 * 1073741824), others: $others}
@@ -46,7 +46,8 @@ reading() {
        systemd: true, sessions: true,
        tasks: ($tasks // [{task: "T7", memory: (3 * 1073741824), cpu: 1.5, cpu_nsec: null,
                 sessions: [{id: "a1b2c3d4", role: "builder", memory: (536870912), cpu_seconds: 10}], stacks: []}]),
-       stacks: $stacks, gate: {running: false, memory: 0, cpu_seconds: 0}}' >>"$file"
+       stacks: $stacks, gate: {running: false, memory: 0, cpu_seconds: 0}}
+      + (if $load == "" then {} else {load: {five: ($load | tonumber), cpus: 12}} end)' >>"$file"
 }
 
 # A level record: change <minutes ago> <mode> <level> [<by>, default Daniel]
@@ -121,7 +122,7 @@ update_calls() {
   assert_equal "$(wc -l <"$RECORD")" 1
   assert_equal "$(jq -c '[.mode, .level, .by, .machine, .discord_message]' "$RECORD")" '["manual","minor","Daniel","home-pc","1234567890"]'
   jq -e '.ts | fromdateiso8601 > now - 60' "$RECORD" >/dev/null
-  assert_equal "$output" "Resources: manual, minor (30%): 9.6 GiB and 3.6 cores for the team; 0.5 GiB reserved; nothing needs to stow."
+  assert_equal "$output" "Resources: manual, minor (30%): 9.6 GiB and 3.6 cores for the team; 0.5 GiB reserved; load 0.5 per core; nothing needs to stow."
 
   run_bin -0 team-level minor
   assert_equal "${lines[0]}" "Nothing recorded: the team is already manual, minor."
@@ -204,6 +205,46 @@ update_calls() {
   assert_contains "$output" "  the team uses 3.0 GiB, 0.0 GiB of it in swap, and 1.5 cores (the reading at "
 }
 
+@test "full cores end the level's line with since when, in Daniel's zone, and status says the load after its cores line" {
+  # The load file and both readings: 24 on 12 cores, 2 per core, over the figure of 1.5.
+  echo '0 24.00 0 1/200 4242' >"$TEAM_LOADAVG"
+  LOAD=24 reading 10 8 2
+  LOAD=24 reading 1 8 2
+  local at when line
+  at=$(head -n 1 "$HOME/.local/state/agent-team/capacity/readings.jsonl" | jq -r .at)
+  printf '{"zone": "Pacific/Kiritimati"}\n' >"$TEAM_HOME/zone.json"
+  when=$(TZ=Pacific/Kiritimati date -d "$at" +%H:%M)
+  run_bin -0 team-level minor
+  line="Resources: manual, minor (30%): 9.6 GiB and 3.6 cores for the team; 0.5 GiB reserved; load 2 per core, full since $when, so new work waits"
+  assert_equal "$output" "$line; nothing needs to stow."
+  run_bin -0 --separate-stderr team-level status --stored --json
+  assert_equal "$(jq -c '.cpu_load | [.full, .per_core, .since]' <<<"$output")" "[true,2,\"$at\"]"
+  run_bin -0 team-level status --stored
+  assert_equal "${lines[0]}" "$line"
+  assert_equal "$(grep -A1 '^  cores: ' <<<"$output" | tail -n 1)" \
+    "  the machine's cores are full since $when: load 24 on 12 cores over 5 minutes, 2 per core, and new work waits at 1.5 or more"
+
+  printf 'not json\n' >"$TEAM_HOME/zone.json"
+  run_bin -0 --separate-stderr team-level status --stored
+  assert_contains "${lines[0]}" "; load 2 per core, full since $(TZ=UTC date -d "$at" +%H:%M) UTC, so new work waits"
+
+  # No reading says since when: full now, with no time.
+  no_readings
+  reading 1 8 2
+  run_bin -0 --separate-stderr team-level status --stored
+  assert_contains "${lines[0]}" "; load 2 per core, full, so new work waits"
+
+  # A load that cannot be read, with no reading either: the line still ends with it, and status
+  # still says why.
+  no_readings
+  rm "$TEAM_LOADAVG"
+  run_bin -0 --separate-stderr team-level status --stored
+  assert_equal "${lines[0]}" "Resources: manual, minor (30%): no reading of the machine's load yet, so no budget; load unreadable"
+  assert_contains "$output" "
+  the load average could not be read ($TEAM_LOADAVG cannot be read), so memory alone decides
+"
+}
+
 @test "with no reading with CPU the cores are the share of the machine's" {
   reading 1 8
   run_bin -0 team-level minor
@@ -225,7 +266,7 @@ update_calls() {
   assert_equal "$(update_calls)" "update --cpus 3.6 $(jq -r '[.[] | select(.State.Running and .Config.Labels["io.github.chanjdaniel.team.owner"] == "agent-team")] | sort_by(.Created) | reverse | map(.Id) | join(" ")' "$DOCKER_STATE/containers.json")"
   assert_equal "$(jq -c '[.[] | select(.HostConfig.NanoCpus != null) | .Name]' "$DOCKER_STATE/containers.json")" '["/conventioner-2-mongodb-1","/conventioner-2-backend-1"]'
   assert_equal "$(jq -c '{mode, level, cpu_quota_percent, cpus}' "$HOME/.local/state/agent-team/level/applied.json")" '{"mode":"manual","level":"minor","cpu_quota_percent":360,"cpus":3.6}'
-  assert_equal "$output" "Resources: manual, minor (30%): 9.6 GiB and 3.6 cores for the team; 2.5 GiB reserved; nothing needs to stow."
+  assert_equal "$output" "Resources: manual, minor (30%): 9.6 GiB and 3.6 cores for the team; 2.5 GiB reserved; load 0.5 per core; nothing needs to stow."
   assert_equal "$stderr" ""
 
   # status splits what is reserved: the builder's use, its allowance (its 0.5 GiB seed less that
@@ -369,7 +410,7 @@ CPUQuota=360% MemoryHigh=$((21 * GIB / 2)) MemoryMax=$((12 * GIB))"
 @test "with no reading at all the budget is unknown and no limit is set" {
   run_bin -0 --separate-stderr team-level status --json --stored
   assert_equal "$(jq -c '[.budget.memory_bytes, .reading, .use]' <<<"$output")" '[null,null,{"memory_bytes":null,"swap_bytes":null,"cores":null}]'
-  assert_equal "$(jq -r .says <<<"$output")" "manual, full (90%): no reading of the machine's load yet, so no budget"
+  assert_equal "$(jq -r .says <<<"$output")" "manual, full (90%): no reading of the machine's load yet, so no budget; load 0.5 per core"
   # A machine whose memory cannot be read gives no reading to take either.
   export TEAM_MEMINFO=$BATS_TEST_TMPDIR/no-meminfo
   run_bin -1 --separate-stderr team-level apply
@@ -384,7 +425,7 @@ CPUQuota=360% MemoryHigh=$((21 * GIB / 2)) MemoryMax=$((12 * GIB))"
 @test "auto records automatic mode at the level it picks now and acknowledges it" {
   reading 1 16 2
   run_bin -0 team-level auto --message 1234567890
-  assert_equal "$output" "Resources: auto, now minor (30%): 9.6 GiB and 3.6 cores for the team; 0.5 GiB reserved; nothing needs to stow."
+  assert_equal "$output" "Resources: auto, now minor (30%): 9.6 GiB and 3.6 cores for the team; 0.5 GiB reserved; load 0.5 per core; nothing needs to stow."
   assert_equal "$(jq -c '[.mode, .level, .by, .machine, .discord_message, .reading.pick, .reading.free]' "$RECORD")" \
     '["auto","minor","Daniel","home-pc","1234567890","minor",0.38]'
   assert_equal "$(jq -r .reason "$RECORD")" "other programs use 16.0 GiB of 32.0 GiB and 2.0 of 12 cores"
@@ -574,12 +615,12 @@ SH
   work_task T9 planner:b9b9b9b9
   live_sessions_are a1b2c3d4 T7-builder busy b9b9b9b9 T9-planner idle
   run_bin -0 team-level minor
-  assert_equal "$output" "Resources: manual, minor (30%): 9.6 GiB and 3.6 cores for the team; 0.5 GiB reserved; nothing needs to stow."
+  assert_equal "$output" "Resources: manual, minor (30%): 9.6 GiB and 3.6 cores for the team; 0.5 GiB reserved; load 0.5 per core; nothing needs to stow."
   # At none every task with a live worker stows, said in task number order.
   run_bin -0 team-level none
-  assert_equal "$output" "Resources: manual, none (0%): 0.0 GiB and 0.0 cores for the team; 0.5 GiB reserved; T7 and T9 stow."
+  assert_equal "$output" "Resources: manual, none (0%): 0.0 GiB and 0.0 cores for the team; 0.5 GiB reserved; load 0.5 per core; T7 and T9 stow."
   run_bin -0 team-level none
-  assert_equal "${lines[1]}" "Resources: manual, none (0%): 0.0 GiB and 0.0 cores for the team; 0.5 GiB reserved; T7 and T9 stow."
+  assert_equal "${lines[1]}" "Resources: manual, none (0%): 0.0 GiB and 0.0 cores for the team; 0.5 GiB reserved; load 0.5 per core; T7 and T9 stow."
   # The automatic change's line names them too.
   change 30 auto full auto
   reading 0 25 2
@@ -591,7 +632,7 @@ SH
   echo 'not json' >"$STUB_FIXTURES/agents.json"
   run_bin -0 --separate-stderr team-level minor
   assert_equal "$(levels | tail -n 1)" '["minor","Daniel"]'
-  assert_equal "$output" "Resources: manual, minor (30%): 3.0 GiB and 3.6 cores for the team; 0.5 GiB reserved; what must stow is unknown."
+  assert_equal "$output" "Resources: manual, minor (30%): 3.0 GiB and 3.6 cores for the team; 0.5 GiB reserved; load 0.5 per core; what must stow is unknown."
   assert_equal "$stderr" "team-level: the stow plan failed: team-capacity: cannot read the live session list (claude agents --json)"
 }
 

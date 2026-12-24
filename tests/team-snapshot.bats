@@ -224,7 +224,7 @@ inbox_down() {
   assert_equal "$(head -n 5 <<<"$output")" "Open tasks (2):
   T3 proj feature planning | no live worker
   T4 conv feature planning | no live worker
-Resources: manual, full (90%): no reading of the machine's load yet, so no budget
+Resources: manual, full (90%): no reading of the machine's load yet, so no budget; load 0.5 per core
 Live team sessions: none"
   run_bin -0 team-snapshot --json
   assert_equal "$(jq -c 'has("slots")' <<<"$output")" false
@@ -295,13 +295,13 @@ Checks waits to arm unless running: team-next T4 --ci (https://github.com/owner/
   run_bin -0 team-snapshot
   # Whole up to 200 columns, as a current item is, so no task it names is cut.
   assert_equal "$(sed -n 8p <<<"$output")" \
-    "Resources: manual, minor (30%): 9.6 GiB and 3.6 cores for the team; 0.0 GiB reserved; T4, T5 and T6 stowed, waiting to resume"
+    "Resources: manual, minor (30%): 9.6 GiB and 3.6 cores for the team; 0.0 GiB reserved; load 0.5 per core; T4, T5 and T6 stowed, waiting to resume"
   run_bin -0 team-snapshot --json
   local snapshot=$output
   run_bin -0 team-level status --stored --json
   assert_equal "$(jq -c '.level | del(.reading.at, .last_change.ts)' <<<"$snapshot")" "$(jq -c 'del(.reading.at, .last_change.ts)' <<<"$output")"
   assert_equal "$(jq -c '[.awaiting_resume, .resources]' <<<"$snapshot")" \
-    '[["T4","T5","T6"],"Resources: manual, minor (30%): 9.6 GiB and 3.6 cores for the team; 0.0 GiB reserved; T4, T5 and T6 stowed, waiting to resume"]'
+    '[["T4","T5","T6"],"Resources: manual, minor (30%): 9.6 GiB and 3.6 cores for the team; 0.0 GiB reserved; load 0.5 per core; T4, T5 and T6 stowed, waiting to resume"]'
 }
 
 @test "a team-level that fails gives level its error, the text says the resources are unreadable, and the rest is as before" {
@@ -460,7 +460,7 @@ owner/proj"
   open_prs owner/conv '[]'
   run_bin -0 team-snapshot
   assert_equal "$output" "Open tasks: none
-Resources: manual, full (90%): no reading of the machine's load yet, so no budget
+Resources: manual, full (90%): no reading of the machine's load yet, so no budget; load 0.5 per core
 Live team sessions: none
 Stray sessions: none
 Open PRs:
@@ -497,7 +497,7 @@ withdrawn_line() {
   said T3 merge-default-withdrawn task 1564100000000000001 2026-10-22T03:00:00Z
   said T4 merge-default-withdrawn conv 1564100000000000002 2026-10-22T04:00:00Z
   run_bin -0 team-snapshot
-  assert_equal "$(sed -n 4,7p <<<"$output")" "Resources: manual, full (90%): no reading of the machine's load yet, so no budget
+  assert_equal "$(sed -n 4,7p <<<"$output")" "Resources: manual, full (90%): no reading of the machine's load yet, so no budget; load 0.5 per core
 $(withdrawn_line T3 1564100000000000001 2026-10-22T03:00:00Z T3)
 $(withdrawn_line "project conv" 1564100000000000002 2026-10-22T04:00:00Z T4)
 Live team sessions: none"
