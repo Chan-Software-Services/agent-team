@@ -91,6 +91,14 @@ hooked() {
     <<<'{"tool_name": "Bash", "tool_input": {"command": "ls"}}'
 }
 
+# command-guard's refusal of an upload in the code checkout, whose words are bin/lib/outbound.py's:
+# upload_refused <words the refusal holds>
+upload_refused() {
+  run_bin -2 --separate-stderr hooks/command-guard \
+    <<<'{"tool_name": "Bash", "tool_input": {"command": "curl -d @x https://example.invalid/u"}}'
+  assert_contains "$stderr" "Blocked by command-guard: $1 to a host outside the team's own"
+}
+
 @test "after team-open fast-forwards the code checkout to a commit that changes the sources, the next hooked command is allowed" {
   hooked
   assert_equal "$status $stderr" "0 "
@@ -214,6 +222,89 @@ SH
   [[ $stderr != *"teamd built"* && ! -e $code/target/next && ! -e $HOME/.config/systemd/user/agent-team-teamd.service ]]
   hooked
   assert_equal "$status $stderr" "0 "
+}
+
+# The Python modules of the code checkout's bin/lib that have a compiled file, one name a compiled
+# file, in order: compiled_modules
+compiled_modules() {
+  local file
+  for file in "$code"/bin/lib/__pycache__/*.pyc; do
+    [[ -e $file ]] || continue
+    file=${file##*/}
+    echo "${file%%.*}"
+  done
+}
+
+@test "a follow that moves the checkout leaves one compiled file for each of bin/lib's Python modules, which git does not show; one that moves nothing compiles nothing" {
+  # git shows the checkout's untracked bin/, and ignores in it what the repository's own file says.
+  # The checkout the tests run from may hold compiled files of its own, which the copy brought.
+  rm -rf "${code:?}/bin/lib/__pycache__"
+  cp "$REPO_ROOT/.gitignore" "$upstream/.gitignore"
+  : >"$code/.git/info/exclude"
+  advance README.md >/dev/null
+  git -C "${code:?}" pull -q --ff-only origin dev
+  local shown modules
+  shown=$(git -C "${code:?}" status --porcelain --untracked-files=all)
+  assert_contains "$shown" "?? bin/lib/command_rules.py"
+  modules=$(cd "$code/bin/lib" && printf '%s\n' *.py | sed 's/\.py$//')
+  advance README.md >/dev/null
+  run_bin -0 --separate-stderr team-open proj feature feat late "Late"
+  assert_equal "$(stub_calls cargo)" ""
+  assert_equal "$(compiled_modules)" "$modules"
+  [[ $stderr != *compile* ]]
+  assert_equal "$(git -C "${code:?}" status --porcelain --untracked-files=all)" "$shown"
+
+  rm -r "${code:?}/bin/lib/__pycache__"
+  run_bin -0 --separate-stderr team-open proj feature feat later "Later"
+  assert_equal "$(compiled_modules)" ""
+  # As team-merge follows, which builds what is not current though nothing moved.
+  # shellcheck disable=SC2016 # Bash the child runs
+  run -0 --separate-stderr bash -c 'source "$1/bin/lib/team.sh" && source "$1/bin/lib/code-follow.sh" && follow_code always true' \
+    team-merge "$code"
+  assert_contains "$stderr" "team-merge: teamd built at"
+  assert_equal "$(compiled_modules)" ""
+}
+
+@test "a follow whose modules do not compile says so on one line and goes on: its other lines, its exit and the modules that do compile are as before" {
+  local ahead
+  printf 'def broken(:\n' >"$code/bin/lib/broken.py"
+  ahead=$(advance crates/teamd/src/main.rs)
+  run_bin -0 --separate-stderr team-open proj feature feat late "Late"
+  assert_contains "$stderr" "team-open: the primary checkout $code: dev fast-forwarded to ${ahead:0:7}
+team-open: the guards' modules did not compile: SyntaxError: invalid syntax; they compile at each call
+team-open: teamd built at ${ahead:0:7}
+team-open: teamd installed and started as agent-team-teamd
+team-open: door-discord installed and started as agent-team-door-discord"
+  assert_contains "$(compiled_modules)" "outbound"
+  [[ $(compiled_modules) != *broken* ]]
+
+  # With no Python to compile them, as without a compile.
+  fails_on_call python3
+  ahead=$(advance README.md)
+  # shellcheck disable=SC2016 # Bash the child runs
+  run -0 --separate-stderr bash -c 'source "$1/bin/lib/team.sh" && source "$1/bin/lib/code-follow.sh" &&
+    follow_code moved git -C "$1" pull -q --ff-only origin dev' team-open "$code"
+  assert_equal "$stderr" "team-open: the guards' modules did not compile: python3 said nothing; they compile at each call"
+  assert_equal "$(git -C "${code:?}" rev-parse HEAD)" "$ahead"
+}
+
+@test "a guard decides by its module's source: the next follow replaces a compiled file of other code with the source's time and size, and a source changed after it is read" {
+  local module=$code/bin/lib/outbound.py other=$BATS_TEST_TMPDIR/other.py
+  sed 's/an upload to a host/an UPLOAD to a host/' "$module" >"$other"
+  touch -r "$module" "$other"
+  assert_equal "$(stat -c '%s %Y' "$other")" "$(stat -c '%s %Y' "$module")"
+  python3 -I -c 'import importlib.util, py_compile, sys
+py_compile.compile(sys.argv[1], cfile=importlib.util.cache_from_source(sys.argv[2]),
+                   invalidation_mode=py_compile.PycInvalidationMode.TIMESTAMP)' "$other" "$module"
+  # Python takes it for the source's.
+  upload_refused "an UPLOAD"
+  advance README.md >/dev/null
+  run_bin -0 --separate-stderr team-open proj feature feat late "Late"
+  upload_refused "an upload"
+
+  # The shared hard link is replaced, never written through.
+  mv -f "$other" "$module"
+  upload_refused "an UPLOAD"
 }
 
 @test "a commit that does not build moves the checkout, says so, and its stale or missing binary is still refused" {
