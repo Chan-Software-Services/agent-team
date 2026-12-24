@@ -27,6 +27,7 @@
 load helpers/common
 load helpers/load-check
 load helpers/ops-request
+load helpers/signals
 load helpers/transcript
 load helpers/treehouse
 
@@ -84,6 +85,9 @@ case $1 in
     fi
     # The session's job tmp, there once its id is printed, as a running session's is.
     mkdir -p "$HOME/.claude/jobs/4f2a9c1e/tmp"
+    # The launch stalls here, its session made and its id not yet printed, while a test's
+    # $STUB_FIXTURES/stall (launch_stalls) says so.
+    [[ ! -f $STUB_FIXTURES/stall ]] || source "$STUB_FIXTURES/stall"
     echo "Started background session 4f2a9c1e (${*: -2:1}). Attach with: claude attach 4f2a9c1e"
     ;;
   agents)
@@ -771,6 +775,9 @@ case $1 in
     cat "$STUB_FIXTURES/ops-log" >>"$TEAM_HOME/tasks/T0/ops-log.md"
     mkdir -p "$(dirname "$transcript")"
     cat "$STUB_FIXTURES/transcript.jsonl" 2>/dev/null >"$transcript" || echo '{}' >"$transcript"
+    # The launch stalls here, its session made and its id not yet printed, while a test's
+    # $STUB_FIXTURES/stall (launch_stalls) says so.
+    [[ ! -f $STUB_FIXTURES/stall ]] || source "$STUB_FIXTURES/stall"
     echo "Started background session 6f93fe38 (${*: -2:1}). Attach with: claude attach 6f93fe38"
     ;;
   agents)
@@ -1872,6 +1879,9 @@ case $1 in
     touch "$STUB_FIXTURES/launched-$role"
     [[ ! -e $STUB_FIXTURES/session-indexes ]] || { mkdir -p .codegraph && : >.codegraph/codegraph.db; }
     mkdir -p "$HOME/.claude/jobs/$id/tmp"
+    # The launch stalls here, its session made and its id not yet printed, while a test's
+    # $STUB_FIXTURES/stall (launch_stalls) says so.
+    [[ ! -f $STUB_FIXTURES/stall ]] || source "$STUB_FIXTURES/stall"
     echo "Started background session $id ($2). Attach with: claude attach $id"
     ;;
   agents)
@@ -2361,8 +2371,7 @@ $(going_on 'moved origin site')"
   guard_sandbox
   "$REPO_ROOT/bin/team-load-check" >"$BATS_TEST_TMPDIR/out" 2>&1 &
   local pid=$!
-  # The form counts its session as launched once team-worker has returned, and then says so: a
-  # signal before that line, while team-worker still runs, records nothing.
+  # The form counts its session as launched once team-worker has returned, and then says so.
   local started='^load check: worker .* started$'
   for _ in $(seq 1 300); do grep -q "$started" "$BATS_TEST_TMPDIR/out" && break; sleep 0.1; done
   grep -q "$started" "$BATS_TEST_TMPDIR/out"
@@ -2372,6 +2381,82 @@ $(going_on 'moved origin site')"
   assert_equal "$status" 143
   assert_equal "$(drill_lines)" "$(drill_line load-check-planner fail "no toolkit")"
   assert_equal "$(tail -n 1 "$BATS_TEST_TMPDIR/out")" "$(recorded load-check-planner fail)"
+}
+
+# A signal that comes while a launch still runs: the launcher is in a process group of its own, so
+# an INT sent to the load check's group, as Ctrl-C's is, does not reach it, and the load check
+# holds the signal until the launcher has returned its session's id.
+
+# launch_stalls [<role>]: the claude stub's launch (in the context form's stub, of <role>'s session
+# alone) stalls once its session is made and before it prints its id, making
+# $BATS_TEST_TMPDIR/stalled, until signalled releases it
+launch_stalls() {
+  rm -f "$BATS_TEST_TMPDIR/stalled"
+  {
+    [[ -z ${1:-} ]] || echo "if [[ \$role == $1 ]]; then"
+    stalled "$BATS_TEST_TMPDIR/stalled"
+    [[ -z ${1:-} ]] || echo 'fi'
+  } >"$STUB_FIXTURES/stall"
+}
+
+# held <signal>: the line the load check says it holds a signal with
+held() {
+  echo "load check: $1 is held until the launch returns, so that its session is stopped and removed"
+}
+
+# ended_sessions: the claude stop and claude rm calls, in order
+ended_sessions() {
+  stub_calls claude | jq -c 'select(.[0] == "stop" or .[0] == "rm")'
+}
+
+@test "a planner form signalled while its launch still runs holds the signal until the launch returns, then stops and removes its session and records fail" {
+  local sig
+  local -A ends=([TERM]=143 [INT]=130 [HUP]=129)
+  inventory --- tdd
+  guard_sandbox
+  # TERM and HUP reach the load check alone, and INT its whole process group.
+  for sig in TERM INT HUP; do
+    rm -f "$TEAM_HOME/drills.jsonl"
+    : >"$STUB_CALLS/claude.log"
+    launch_stalls
+    signalled "$sig" "$BATS_TEST_TMPDIR/stalled" "$REPO_ROOT/bin/team-load-check"
+    assert_equal "$status" "${ends[$sig]}"
+    assert_equal "$(ended_sessions)" "$(printf '%s\n' '["stop","4f2a9c1e"]' '["rm","4f2a9c1e"]')"
+    assert_equal "$(drill_lines)" "$(drill_line load-check-planner fail "no toolkit")"
+    assert_equal "$(tail -n 1 "$BATS_TEST_TMPDIR/signalled.out")" "$(recorded load-check-planner fail)"
+    assert_contains "$(<"$BATS_TEST_TMPDIR/signalled.err")" "$(held "$sig")"
+    left_nothing
+  done
+}
+
+@test "an ops form signalled while its launch still runs ends its session once the launch returns, and records fail" {
+  ops_setup
+  write_session
+  launch_stalls
+  local request
+  request=$(ops_request "$OPS_COORDINATOR")
+  guard_sandbox
+  signalled TERM "$BATS_TEST_TMPDIR/stalled" "$REPO_ROOT/bin/team-load-check" --role ops --worktree "$wt" \
+    --request "$request" --toolkit prod-write --toolkit prod-read
+  assert_equal "$status" 143
+  # Ended by team-ops-end, which deletes its transcript too.
+  assert_equal "$(ended_sessions)" "$(printf '%s\n' '["stop","6f93fe38"]' '["rm","6f93fe38"]')"
+  assert_equal "$(find "$HOME/.claude/projects" -name "$ops_uuid*")" ""
+  assert_equal "$(drill_lines)" "$(drill_line load-check-ops-prod-write fail)"
+  assert_contains "$(<"$BATS_TEST_TMPDIR/signalled.err")" "$(held TERM)"
+}
+
+@test "a context form signalled while a later role's launch still runs removes that session and those before it, and launches no more" {
+  context_setup
+  launch_stalls builder
+  guard_sandbox
+  signalled TERM "$BATS_TEST_TMPDIR/stalled" "$REPO_ROOT/bin/team-load-check" --context
+  assert_equal "$status" 143
+  assert_equal "$(stub_calls claude | jq -r 'select(.[0] == "rm") | .[1]')" "$(printf '%s\n' 1a1a1a1a 2b2b2b2b)"
+  [[ ! -e $BATS_TEST_TMPDIR/launch-reviewer ]]
+  # The context form records no drill.
+  [[ ! -e $TEAM_HOME/drills.jsonl ]]
+  left_nothing
 }
 
 @test "a run the doctor stops, a malformed command line, and a lease rehearsal stopped before the launch record nothing" {
