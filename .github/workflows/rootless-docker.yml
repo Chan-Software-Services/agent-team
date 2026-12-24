@@ -26,16 +26,16 @@ jobs:
           persist-credentials: false
       # What the host needs: Docker, which the image has, newuidmap, the user bus, and the iptables
       # that Docker's set-up tool asks for. Ubuntu 24.04 also keeps user namespaces from an account
-      # through AppArmor, which is lifted here. The image's /etc/environment names the runner's own
-      # XDG_CONFIG_HOME for every account, which no other account can write, so that line goes
-      # before the account and its user manager are made.
+      # through AppArmor, which is lifted here. The image gives every account the runner's own
+      # per-user directories, which no other account can write, so those lines of /etc/environment
+      # go before the account and its user manager are made.
       - name: The host
         run: |
           sudo tests/ci-apt-update
           sudo apt-get -o Acquire::Retries=5 install -y --no-install-recommends uidmap dbus-user-session iptables
           sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
-          grep '^XDG_CONFIG_HOME=' /etc/environment || true
-          sudo sed -i '/^XDG_CONFIG_HOME=/d' /etc/environment
+          sudo grep -rsE '(XDG|DBUS)_[A-Z_]+=' /etc/environment /etc/environment.d /etc/systemd /etc/security || true
+          sudo sed -i -E '/^(XDG|DBUS)_/d' /etc/environment
       # useradd gives the account its ranges in /etc/subuid and /etc/subgid, and lingering starts
       # its user manager with nobody logged in.
       - name: An account with no sudo
@@ -61,4 +61,8 @@ jobs:
           as_team tests/rootless-docker-drill
       - name: The daemon's log
         if: failure()
-        run: sudo journalctl --no-pager --lines 200 _UID="$(id -u team)"
+        run: |
+          id team
+          sudo --user=team env XDG_RUNTIME_DIR="/run/user/$(id -u team)" \
+            systemctl --user show-environment || true
+          sudo journalctl --no-pager --lines 200 _UID="$(id -u team)"
