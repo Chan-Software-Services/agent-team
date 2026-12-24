@@ -5,7 +5,7 @@
 #   source "$TEAM_LIB/tmp.sh"
 #
 # It provides tmp_main [--dry-run | status [--json]], the whole run, which ends the script with the
-# run's exit code.
+# run's exit code, and tmp_cpu and tmp_cpu_say, a dry run's CPU split, which disk.sh uses too.
 # The names it may remove are the lines of bin/lib/tmp-leftovers, read from this checkout, a
 # task's session tmp and scratch once the ledger says the task is not open, and a gate session's
 # tmp a day old; inside a session tmp under /tmp, only the list's. A run's list of its temporary
@@ -40,6 +40,37 @@ declare -gA TMP_TASKS=()
 TMP_LEDGER=''
 # Set when the run ends with exit 1.
 TMP_FAILED=''
+# The stale names the run looked for in the process text, and those a process held.
+TMP_LOOKED=0 TMP_HELD=0
+# A dry run's CPU time in milliseconds: TMP_CPU[<part>] each part's, and TMP_CPU_AT the whole
+# run's at the last tmp_cpu.
+declare -gA TMP_CPU=()
+TMP_CPU_AT=0
+
+# On a dry run, of this sweep or of disk.sh's, give <part> the CPU time spent since the last call,
+# the first call's since the script began: the run's own and that of each process it has waited
+# for, from Bash's times, so it starts none: tmp_cpu <part>
+tmp_cpu() {
+  [[ -n ${tmp_dry:-}${disk_dry:-} ]] || return 0
+  times >"$TMP_WORK/times"
+  times_ms "$TMP_WORK/times"
+  TMP_CPU[$1]=$((${TMP_CPU[$1]:-0} + TIMES_MS - TMP_CPU_AT))
+  TMP_CPU_AT=$TIMES_MS
+}
+
+# A dry run's last line, <looked>, then the CPU time of each <part>, "rest" being what no other
+# part was given: tmp_cpu_say <looked> <part>...
+tmp_cpu_say() {
+  local tmp_said="$1; cpu:" tmp_part tmp_ms tmp_figure
+  shift
+  tmp_cpu rest
+  for tmp_part in "$@"; do
+    tmp_ms=${TMP_CPU[$tmp_part]:-0}
+    printf -v tmp_figure '%s %d.%03d s' "$tmp_part" $((tmp_ms / 1000)) $((tmp_ms % 1000))
+    tmp_said+=" $tmp_figure,"
+  done
+  echo "${tmp_said%,}"
+}
 
 # Read the list into TMP_MAKERS and TMP_NAMES, refusing a line that is not <maker> <expression>,
 # or whose expression holds a |.
@@ -93,6 +124,7 @@ tmp_task_closed() {
   local tmp_file=$TEAM_HOME/ledger.jsonl tmp_states tmp_id tmp_state
   if [[ -z $TMP_LEDGER ]]; then
     TMP_LEDGER=none
+    tmp_cpu rest
     if [[ -r $tmp_file ]] && tmp_states=$(ledger_jq 'ledger_events | by_task | to_entries[]
         | "\(.key) \(if .value | is_open then "open" else "closed" end)"' -nRr "$tmp_file" 2>/dev/null); then
       TMP_LEDGER='read'
@@ -102,6 +134,7 @@ tmp_task_closed() {
     else
       echo "${0##*/}: could not read the ledger, $tmp_file, so no entry named for a task was removed" >&2
     fi
+    tmp_cpu ledger
   fi
   [[ $TMP_LEDGER == read && ${TMP_TASKS[$1]:-} == closed ]]
 }
@@ -311,11 +344,16 @@ tmp_list_kept() {
 # tmp_remove <path> <alias> <minutes> <why> <parent>
 tmp_remove() {
   local tmp_path=$1 tmp_minutes=$3 tmp_why=$4 tmp_parent=$5 tmp_stat tmp_type tmp_owner tmp_modified tmp_kb
-  local tmp_line tmp_gone
+  local tmp_line tmp_gone tmp_paths=("$1")
   for tmp_gone in "${TMP_GONE[@]}"; do
     [[ $tmp_path != "$tmp_gone"/* ]] || return 0
   done
-  if [[ $1 == "$2" ]]; then tmp_live "$1" && return 0; else tmp_live "$1" "$2" && return 0; fi
+  [[ $1 == "$2" ]] || tmp_paths+=("$2")
+  TMP_LOOKED=$((TMP_LOOKED + 1))
+  if tmp_live "${tmp_paths[@]}"; then
+    TMP_HELD=$((TMP_HELD + 1))
+    return 0
+  fi
   # The session tmp it is inside is still a real directory of this user's, so nothing is reached
   # through a link put in its place.
   if [[ -n $tmp_parent && $(stat -c '%F|%u' -- "$tmp_parent" 2>/dev/null) != "directory|$tmp_uid" ]]; then
@@ -574,20 +612,28 @@ tmp_main() {
   done
 
   if ((${#TMP_PATHS[@]})); then
+    tmp_cpu rest
     # Nothing is removed on a guess of what is live.
     if tmp_reason=$(tmp_read_processes 2>&1); then
+      tmp_cpu processes
       for tmp_i in "${!TMP_PATHS[@]}"; do
         tmp_remove "${TMP_PATHS[tmp_i]}" "${TMP_ALIASES[tmp_i]}" "${TMP_WHYS[tmp_i]%% *}" "${TMP_WHYS[tmp_i]#* }" \
           "${TMP_PARENTS[tmp_i]}"
       done
+      tmp_cpu names
     else
+      tmp_cpu processes
       # The warning is still judged.
       echo "${0##*/}: could not read this user's processes, so nothing was removed: $tmp_reason" >&2
       TMP_FAILED=1
     fi
   fi
   # The fill is read after the removals, which may have brought it down; a dry run judges nothing.
-  [[ -n $tmp_dry ]] || tmp_warn
+  if [[ -z $tmp_dry ]]; then
+    tmp_warn
+  else
+    tmp_cpu_say "looked at $TMP_LOOKED stale names, $TMP_HELD held by a process" ledger processes names rest
+  fi
   [[ -z $TMP_FAILED ]] || exit 1
   exit 0
 }

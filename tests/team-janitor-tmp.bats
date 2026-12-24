@@ -111,6 +111,16 @@ sample() {
   printf '%s\n' "$name"
 }
 
+# split_dry: take the dry run's last line off $output, into $counts (what it looked at) and $cpu
+# (its split, each figure as <s>), so a test compares the lines above it.
+split_dry() {
+  local last=${lines[-1]}
+  counts=${last%%; cpu: *}
+  cpu=$(sed -E 's/[0-9]+\.[0-9]{3} s/<s>/g' <<<"${last#"$counts; "}")
+  output=${output%"$last"}
+  output=${output%$'\n'}
+}
+
 @test "team-janitor tmp removes a stale directory and a stale file of every line of the list from both roots, and says each" {
   local maker expression first second count=0 expected=''
   while read -r maker expression; do
@@ -362,12 +372,67 @@ removed $VAR_ROOT/git-template-2 (0 MB, untouched 2 h; no-mistakes)"
   local before
   before=$(files_state)
   run_bin -0 --separate-stderr team-janitor tmp --dry-run
+  split_dry
   assert_equal "$stderr" ""
   assert_equal "$output" "would remove $TMP_ROOT/nm-cli-home-1 (0 MB, untouched 2 h; no-mistakes)
 would remove $VAR_ROOT/git-template-2 (0 MB, untouched 2 h; no-mistakes)"
   [[ -f $TMP_ROOT/nm-cli-home-1/data && -f $VAR_ROOT/git-template-2 ]]
   assert_equal "$(files_state)" "$before"
   [[ ! -e $HOME/.local/state ]]
+}
+
+@test "a dry run of team-janitor tmp ends with what it looked at and its CPU split, and a real run says neither" {
+  # look <n> <m>: a dry run's last line counts <n> and <m>.
+  look() {
+    run_bin -0 --separate-stderr team-janitor tmp --dry-run
+    assert_equal "$stderr" ""
+    split_dry
+    assert_equal "$counts" "looked at $1 stale names, $2 held by a process"
+    assert_equal "$cpu" "cpu: ledger <s>, processes <s>, names <s>, rest <s>"
+  }
+  # A fresh entry is not stale.
+  stale_dir "$TMP_ROOT/nm-cli-home-1" 5
+  look 0 0
+  assert_equal "$output" ""
+
+  stale_dir "$TMP_ROOT/nm-cli-home-2"
+  (cd "$TMP_ROOT/nm-cli-home-2" && exec sleep 300) >/dev/null 2>&1 3>&- &
+  started
+  running "$!" "sleep 300"
+  look 1 1
+  assert_equal "$output" ""
+
+  stale_dir "$VAR_ROOT/nm-cli-home-3"
+  look 2 1
+  assert_equal "$output" "would remove $VAR_ROOT/nm-cli-home-3 (0 MB, untouched 2 h; no-mistakes)"
+
+  stale_dir "$VAR_ROOT/nm-cli-home-4"
+  (cd "$VAR_ROOT/nm-cli-home-4" && exec sleep 300) >/dev/null 2>&1 3>&- &
+  started
+  running "$!" "sleep 300"
+  look 3 2
+
+  run_bin -0 team-janitor tmp
+  assert_equal "$output" "removed $VAR_ROOT/nm-cli-home-3 (0 MB, untouched 2 h; no-mistakes)"
+}
+
+@test "a dry run's CPU split adds up every part's time and starts no process" {
+  [[ $(id -u) != 0 ]] || skip "root has no process limit"
+  mkdir "$BATS_TEST_TMPDIR/work"
+  # With no process allowed, a fork or a command fails. The second sum, of the parts, is the total.
+  run -0 bash -c '
+    set -euo pipefail
+    source "$1/bin/lib/team.sh"
+    source "$TEAM_LIB/tmp.sh"
+    tmp_dry=1 TMP_WORK=$2
+    ulimit -u 0
+    for ((i = 0; i < 200000; i++)); do :; done
+    tmp_cpu loop
+    ((TMP_CPU[loop] > 0))
+    tmp_cpu_say "did it" loop none
+    ((TMP_CPU[loop] + TMP_CPU[rest] == TMP_CPU_AT))
+  ' split "$REPO_ROOT" "$BATS_TEST_TMPDIR/work"
+  [[ $output =~ ^did\ it\;\ cpu:\ loop\ [0-9]+\.[0-9]{3}\ s,\ none\ 0\.000\ s$ ]]
 }
 
 @test "team-janitor tmp names a removal that fails on stderr, makes the others and exits 1" {
@@ -403,6 +468,7 @@ removed $VAR_ROOT/git-template-3 (0 MB, untouched 2 h; no-mistakes)"
 
   # A dry run only reads, so it waits on no one.
   run_bin -0 team-janitor tmp --dry-run
+  split_dry
   assert_equal "$output" "would remove $TMP_ROOT/nm-cli-home-1 (0 MB, untouched 2 h; no-mistakes)"
 
   stop_background
@@ -694,6 +760,7 @@ tmp.AbCdEfGhIj"
   stale_dir "$TMP_ROOT/agent-team-T367/nm-cli-home-1"
   touch -d '125 minutes ago' "$TMP_ROOT/agent-team-T367"
   run_bin -0 team-janitor tmp --dry-run
+  split_dry
   assert_equal "$output" "would remove $TMP_ROOT/agent-team-T367 (0 MB, untouched 2 h; T367 is closed)"
 
   (cd "$TMP_ROOT/agent-team-T367" && exec sleep 300) >/dev/null 2>&1 3>&- &
@@ -927,6 +994,7 @@ removed today: 2 (~/.local/state/agent-team/janitor/tmp-$(date +%F).md)"
 @test "team-janitor tmp --dry-run writes no notice" {
   reading 60
   run_bin -0 team-janitor tmp --dry-run
+  split_dry
   assert_equal "$output" ""
   assert_equal "$(post_claims)" ""
   assert_equal "$(tmp_notice)" null
