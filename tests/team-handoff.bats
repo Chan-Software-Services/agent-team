@@ -403,13 +403,12 @@ config: "
 
 @test "the handoff's commit holds this machine's usage to now, today's included" {
   cp -R "$BATS_TEST_DIRNAME/fixtures/team-tokens/projects" "$HOME/.claude/projects"
-  local today
-  today=$(date -u +%F)
+  local today=${TEAM_TOKENS_NOW%T*}
   printf '{"type":"assistant","message":{"model":"claude-opus-5-5","usage":{"input_tokens":1,"output_tokens":2}},"requestId":"req_T1","timestamp":"%sT00:00:01.000Z","sessionId":"aaaaaaaa"}\n' \
     "$today" >"$HOME/.claude/projects/-home-dan-agent-team/aaaaaaaa.jsonl"
   run_bin -0 --separate-stderr team-handoff
   assert_equal "$stderr" ""
-  assert_contains "$output" "checkpoint: usage: read 4 of 4 transcripts; wrote 2 day files; 1 reply of today left for a later export"
+  assert_contains "$output" "checkpoint: usage: read 4 of 4 transcripts; wrote 2 day files; 1 transcript holds today's replies or time, left for a later export"
   assert_contains "$output" "usage: usage/home-pc/$today.jsonl: 1 reply, 1 new
 usage: read 1 of 4 transcripts; wrote 1 day file
 team home: committed"
