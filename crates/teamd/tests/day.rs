@@ -1,28 +1,36 @@
 #![cfg(test)]
 
-mod common;
+mod support;
 
+use std::cell::RefCell;
 use std::fs;
 use std::io::Write;
-use std::os::unix::fs::PermissionsExt;
-use std::path::PathBuf;
-use std::process::{Child, Command, Stdio};
+use std::os::unix::fs::symlink;
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex, PoisonError};
 use std::thread;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use jiff::ToSpan;
 use serde_json::{Value, json};
+use support::{Layout, Served};
 use team_api::client::{Client, ClientError, Events};
 use team_api::wire::{
     DayAddRequest, DayAnswer, DayDateRequest, DayNumberRequest, DoorJob, DoorJobResult, StreamFrame,
 };
-use team_clock::{Clock, SystemClock, Timestamp};
+use team_clock::{Clock, FakeClock, SystemClock, Timestamp};
+use team_core::sessions::Listed;
+use team_harness::listing::SessionListing;
 use team_model::error::Class;
+use team_model::ids::DoorKind;
 use team_model::lease::{Lease, PROBE, Probe, State};
-use tempfile::TempDir;
+use team_platform::Platform;
+use team_platform::fake::FakePlatform;
+use teamd::doors;
 
-const START_WAIT: Duration = Duration::from_secs(20);
-const END_WAIT: Duration = Duration::from_secs(20);
+const NOW: &str = "2026-12-09T03:20:00Z";
+const DOOR_WAIT: Duration = Duration::from_secs(10);
+const FRAME_WAIT: Duration = Duration::from_secs(20);
 const SESSION_ID: &str = "aaaa1111-0000-4000-8000-000000000000";
 const RECORDED_WORKTREE: &str = "/home/someone/work/T1";
 const DENTIST: &str = "Call the dentist";
@@ -36,11 +44,12 @@ fn head_message() -> String {
     format!("16{}1", "0".repeat(16))
 }
 
+fn now() -> Timestamp {
+    NOW.parse().expect("a time")
+}
+
 fn today() -> String {
-    format!("{:.0}", SystemClock.now())
-        .chars()
-        .take(10)
-        .collect()
+    NOW.chars().take(10).collect()
 }
 
 fn in_days(days: i64) -> String {
@@ -51,9 +60,25 @@ fn in_days(days: i64) -> String {
         .to_string()
 }
 
+fn listing(name: &str) -> Listed {
+    Listed {
+        listing: SessionListing::from_value(&json!({
+            "id": "aaaa1111",
+            "name": name,
+            "state": "working",
+            "sessionId": SESSION_ID,
+            "pid": std::process::id(),
+        }))
+        .expect("a listing"),
+        transcript: None,
+    }
+}
+
 struct Home {
-    root: PathBuf,
-    _dir: TempDir,
+    layout: RefCell<Option<Layout>>,
+    platform: Arc<FakePlatform>,
+    records: PathBuf,
+    listed: Arc<Mutex<Option<String>>>,
 }
 
 enum Session<'name> {
@@ -63,32 +88,34 @@ enum Session<'name> {
 }
 
 impl Home {
-    fn new(session: &Session) -> Home {
-        let dir = common::home();
-        let root = dir.path().to_path_buf();
-        fs::create_dir_all(root.join("records/projects/proj")).expect("the team home");
-        fs::create_dir_all(common::xdg_runtime_dir(&root)).expect("the runtime directory");
-        let home = Home { root, _dir: dir };
-        home.scannable();
+    fn new(session: &Session) -> Self {
+        let layout = Layout::new(Some(std::process::id()));
+        symlink(
+            Path::new(env!("CARGO_MANIFEST_DIR")).join("../../bin/lib"),
+            layout.code.join("bin/lib"),
+        )
+        .expect("the scanner");
+        let home = Home {
+            platform: Arc::clone(&layout.platform),
+            records: layout.home.clone(),
+            layout: RefCell::new(Some(layout)),
+            listed: Arc::default(),
+        };
+        home.registered();
         home.launches(session);
-        home.stub_claude(session);
+        home.lists(session);
         home.probed(None);
         home
     }
 
-    fn scannable(&self) {
-        let config = self.root.join(".config/agent-team");
+    fn registered(&self) {
+        let config = self.platform.config_dir();
         fs::create_dir_all(&config).expect("the config directory");
-        let details = config.join("owner-details.json");
-        fs::write(
-            &details,
-            r#"{"schema": "team-owner-details/1", "details": []}"#,
-        )
-        .expect("the owner's details");
-        fs::set_permissions(&details, fs::Permissions::from_mode(0o600)).expect("their mode");
         fs::write(config.join("machine"), "box-1\n").expect("the machine");
-        fs::write(
-            self.records().join("projects.toml"),
+        fs::write(config.join("home"), format!("{}\n", self.records.display()))
+            .expect("the team home's name");
+        self.write(
+            "projects.toml",
             concat!(
                 "[proj]\n",
                 "repo = \"owner/proj\"\n",
@@ -102,13 +129,11 @@ impl Home {
                 "toolkits = []\n",
                 "pool = { provider = \"git\", slots = [\"slots/proj/1\"] }\n",
             ),
-        )
-        .expect("the registry");
-        fs::write(
-            self.records().join("projects/proj/real-data-markers.json"),
+        );
+        self.write(
+            "projects/proj/real-data-markers.json",
             r#"{"schema": "team-real-data-markers/1", "markers": []}"#,
-        )
-        .expect("its markers");
+        );
     }
 
     fn launches(&self, session: &Session) {
@@ -169,24 +194,13 @@ impl Home {
         self.append(&lines);
     }
 
-    fn stub_claude(&self, session: &Session) {
+    fn lists(&self, session: &Session) {
         let name = match session {
             Session::CommandLine => None,
-            Session::Named(name) => Some(*name),
-            Session::Worker(_) => Some("T1-worker"),
+            Session::Named(name) => Some((*name).to_owned()),
+            Session::Worker(_) => Some("T1-worker".to_owned()),
         };
-        let list = match name {
-            Some(name) => json!([
-                {"id": "aaaa1111", "name": name, "state": "working", "sessionId": SESSION_ID,
-                    "pid": std::process::id()},
-            ]),
-            None => json!([]),
-        };
-        let bin = self.bin();
-        fs::create_dir_all(&bin).expect("the stub directory");
-        let claude = bin.join("claude");
-        fs::write(&claude, format!("#!/bin/sh\nprintf '%s\\n' '{list}'\n")).expect("the stub");
-        fs::set_permissions(&claude, fs::Permissions::from_mode(0o755)).expect("its mode");
+        *self.listed.lock().unwrap_or_else(PoisonError::into_inner) = name;
     }
 
     fn probed(&self, holder: Option<&str>) {
@@ -226,19 +240,15 @@ impl Home {
     }
 
     fn state(&self) -> PathBuf {
-        self.root.join(".local/state/agent-team")
-    }
-
-    fn bin(&self) -> PathBuf {
-        self.root.join("bin")
+        self.platform.state_dir()
     }
 
     fn records(&self) -> PathBuf {
-        self.root.join("records")
+        self.records.clone()
     }
 
     fn agent_runtime(&self) -> PathBuf {
-        common::runtime_dir(&self.root)
+        self.platform.runtime_dir()
     }
 
     fn write(&self, name: &str, text: &str) {
@@ -259,90 +269,33 @@ impl Home {
         self.ledger().split_off(before)
     }
 
-    fn command(&self, arguments: &[&str]) -> Command {
-        let mut command = Command::new(env!("CARGO_BIN_EXE_teamd"));
-        command
-            .args(arguments)
-            .env_clear()
-            .env("HOME", &self.root)
-            .env("TEAM_HOME", self.records())
-            .env("XDG_RUNTIME_DIR", common::xdg_runtime_dir(&self.root))
-            .envs(common::team_cli_env())
-            .env(
-                "PATH",
-                format!(
-                    "{}:{}",
-                    self.bin().display(),
-                    std::env::var("PATH").expect("the tests' PATH")
-                ),
-            )
-            .stdin(Stdio::null())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::piped());
-        command
-    }
-
     fn token(&self) -> String {
-        let made = self
-            .command(&["door", "token", "--door", "discord"])
-            .output()
-            .expect("teamd door token runs");
-        assert!(
-            made.status.success(),
-            "{}",
-            String::from_utf8_lossy(&made.stderr)
-        );
-        fs::read_to_string(self.state().join("doors/discord.token"))
-            .expect("the token")
+        let platform = self.platform.as_ref();
+        doors::write_token(platform, DoorKind::Discord, false).expect("the door's token");
+        fs::read_to_string(doors::token_path(platform, DoorKind::Discord))
+            .expect("the token file")
             .trim()
             .to_owned()
     }
 
-    fn serve(&self) -> Service {
-        let child = self
-            .command(&[
-                "serve",
-                "--no-inbox",
-                "--no-lease-watch",
-                "--idle-exit",
-                "60",
-            ])
-            .spawn()
-            .expect("teamd serve starts");
-        let mut service = Service { child };
-        let started = Instant::now();
-        loop {
-            if Client::connect(&self.agent_runtime(), &self.records()).is_ok() {
-                return service;
-            }
-            if let Some(status) = service.child.try_wait().expect("the service's state") {
-                panic!("teamd serve ended with {status} before answering");
-            }
-            assert!(started.elapsed() < START_WAIT, "teamd serve did not answer");
-            thread::sleep(Duration::from_millis(20));
-        }
+    fn serve(&self) -> Served {
+        let layout = self.layout.take().expect("teamd is served once");
+        let mut parts = layout.parts();
+        parts.clock = Arc::new(FakeClock::new(now()));
+        parts.wait_cap = Some(DOOR_WAIT);
+        let listed = Arc::clone(&self.listed);
+        parts.observe = Arc::new(move || {
+            let name = listed
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .clone();
+            Ok(name.as_deref().map(listing).into_iter().collect())
+        });
+        layout.serve(parts)
     }
 
     fn client(&self) -> Client {
         Client::connect(&self.agent_runtime(), &self.records()).expect("the client")
-    }
-}
-
-struct Service {
-    child: Child,
-}
-
-impl Drop for Service {
-    fn drop(&mut self) {
-        let _ = Command::new("kill")
-            .args(["-TERM", &self.child.id().to_string()])
-            .status();
-        let started = Instant::now();
-        while self.child.try_wait().ok().flatten().is_none() && started.elapsed() < END_WAIT {
-            thread::sleep(Duration::from_millis(20));
-        }
-        let _ = self.child.kill();
-        let _ = self.child.wait();
     }
 }
 
@@ -397,10 +350,7 @@ fn assert_refused_with(error: &ClientError, words: &str) {
 
 fn door_job(door: &Client, events: &mut Events) -> DoorJob {
     loop {
-        match door
-            .next_frame(events, Duration::from_secs(60))
-            .expect("a frame")
-        {
+        match door.next_frame(events, FRAME_WAIT).expect("a frame") {
             Some(StreamFrame::Job { data }) => return data,
             Some(StreamFrame::Ledger { .. }) => {}
             None => panic!("the door's stream ended"),
@@ -409,7 +359,7 @@ fn door_job(door: &Client, events: &mut Events) -> DoorJob {
 }
 
 fn hours_ago(hours: i64) -> String {
-    let at = Timestamp::from_second(SystemClock.now().as_second() - hours * 3600).expect("a time");
+    let at = Timestamp::from_second(now().as_second() - hours * 3600).expect("a time");
     format!("{at:.0}")
 }
 
@@ -837,9 +787,9 @@ fn a_done_on_a_number_after_a_keep_closes_the_kept_to_do_for_a_message_sent_befo
 }
 
 fn command_line_as_daniel(home: &Home, call: &Call) -> Result<DayAnswer, ClientError> {
-    home.stub_claude(&Session::CommandLine);
+    home.lists(&Session::CommandLine);
     let answer = command_line(home, call);
-    home.stub_claude(&Session::Named("assistant"));
+    home.lists(&Session::Named("assistant"));
     answer
 }
 
