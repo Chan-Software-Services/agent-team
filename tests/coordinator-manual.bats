@@ -1148,7 +1148,7 @@ retired_words='merge_with_plan|merge-preapprov|merge-standing|plan-time|pre-appr
   local handoff=$plugin/skills/handoff/SKILL.md resume=$plugin/skills/resume/SKILL.md
   local line heartbeat same timers=$REPO_ROOT/bin/team-timers
   # The manual: who starts team-resume and claude-coordinator, the stop that holds both starts
-  # back, and the SOP section that has the rules, which says the same.
+  # back, and the SOP section it points to, which says the same.
   line=$(grep -F -- '- `team-resume` takes the team over' "$manual")
   assert_contains "$line" 'typed by Daniel (`--steal` for a dead holder) or started after a reboot by a headless holder'"'"'s heartbeat, which starts `claude-coordinator` too for a coordinator that ended, unless `claude-coordinator --stop` keeps it stopped (`sops/portability.md`, "The heartbeat");'
   heartbeat=$(awk '$0 == "## The heartbeat" { on = 1; next } /^## / { on = 0 } on' "$REPO_ROOT/sops/portability.md")
@@ -1157,11 +1157,11 @@ retired_words='merge_with_plan|merge-preapprov|merge-standing|plan-time|pre-appr
   grep -qF 'heartbeat_start team-resume --unless-stopped' "$timers"
   grep -qF 'heartbeat_start claude-coordinator --unless-stopped' "$timers"
   grep -qF '#   --stop            stops the coordinator on purpose.' "$REPO_ROOT/bin/claude-coordinator"
-  # The handoff skill's shutdown names no kind of machine, and says who types team-resume after it
+  # The handoff skill's shutdown opens on "this machine", and says who types team-resume after it
   # on a headless host: team-handoff disables the heartbeat and releases the lease, --here or not.
   same=$(awk '$0 == "## The same-machine case: \"shut down\"" { on = 1; next } /^## / { on = 0 } on' "$handoff")
   assert_contains "$same" 'On Daniel'"'"'s "shut down" (this machine goes down for a while and the team comes back on it)'
-  assert_contains "$same" 'That holds on a headless host too, whose heartbeat starts `team-resume` by itself only after a reboot with no handoff: this handoff has disabled the heartbeat and released the lease, so after the restart no session starts until Daniel types `team-resume` there, in their SSH session (`~/agent-team/sops/portability.md`, "The heartbeat").'
+  assert_contains "$same" 'That holds on a headless host too, whose heartbeat starts `team-resume` by itself only while it is enabled and this machine holds the lease: this handoff has disabled the heartbeat and released the lease, so after the restart no session starts until Daniel types `team-resume` there, in their SSH session (`~/agent-team/sops/portability.md`, "The heartbeat").'
   grep -qF '#   6. heartbeat   team-timers disable.' "$REPO_ROOT/bin/team-handoff"
   grep -qF '#   7. release     team lease release' "$REPO_ROOT/bin/team-handoff"
   # The resume skill: a team-resume the heartbeat started turns no disabled heartbeat on.
