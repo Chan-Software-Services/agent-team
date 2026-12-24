@@ -69,10 +69,7 @@
 //   await guardedContext(browser, options, onBlocked)  a new context of the browser with those
 //                              options, the localhost guard below on it and a way out of its own,
 //                              calling onBlocked(url) for each main-frame navigation it blocks
-//   await closeGuarded(context)  shuts a guarded context's way out, then closes it once the browser
-//                              has taken the guard's 204 to each navigation it blocked (each waited
-//                              for 5 s at most), and, when it blocked one, its pages have been left
-//                              for about:blank, or after 5 s of waiting in all
+//   await closeGuarded(context)  shuts a guarded context's way out, then closes it
 //   shutAllGuarded()           shuts the way out of every guarded context, open or opened later,
 //                              for good: for a process about to close its browsers whole
 //
@@ -90,9 +87,6 @@
 // from then on is refused. The way out stops listening once its context has closed, by anyone.
 // A browser closed whole closes its contexts with no closeGuarded, so a process that does that,
 // as the host's stop does, calls shutAllGuarded first.
-// closeGuarded still waits as it did before there was a way out: for each 204 to be fulfilled and
-// for the response it makes in the page, a navigation blocked meanwhile included, 5 s in all at
-// most, and of a context that blocked one it then leaves the pages for about:blank and waits again.
 // What the guard does not hold: a browser its user quits (closeBrowser), whose contexts close with
 // their ways out open.
 // Chromium runs Playwright's "chromium" channel, the full browser headed or headless, so one
@@ -108,7 +102,6 @@ import { checkWebkitLibs, lacksLine } from "./webkit-libs.mjs";
 
 const loadTimeoutMs = 30_000;
 const followTimeoutMs = 10_000;
-const answerTimeoutMs = 5_000;
 
 export function launchedDriver(name, { headless = false } = {}) {
   const type = () => playwright()[name];
@@ -167,9 +160,6 @@ export const contextOptions = (target, storageState) => ({
   ...(storageState ? { storageState } : {}),
 });
 
-const unanswered = new WeakMap();
-const blockedOnce = new WeakSet();
-
 // Each guarded context's way out, the ways out of the contexts not yet closed, and whether
 // shutAllGuarded has shut them all for good.
 const waysOut = new WeakMap();
@@ -192,9 +182,7 @@ export async function guardedContext(browser, options, onBlocked) {
       openWays.delete(way);
       way.end();
     });
-    const answers = new Set();
-    unanswered.set(context, answers);
-    await context.route((address) => !isLocalUrl(address.href), async (route) => {
+    await context.route((address) => !isLocalUrl(address.href), (route) => {
       const request = route.request();
       let mainFrame = false;
       try {
@@ -203,12 +191,8 @@ export async function guardedContext(browser, options, onBlocked) {
         // A service worker's request has no frame.
       }
       if (!mainFrame) return route.continue();
-      blockedOnce.add(context);
       onBlocked(request.url());
-      const answered = answer(route, request);
-      const settled = withinAnswerTimeout(answered).then(() => answers.delete(settled));
-      answers.add(settled);
-      return answered;
+      return route.fulfill({ status: 204 });
     });
     return context;
   } catch (error) {
@@ -224,47 +208,8 @@ export function shutAllGuarded() {
   for (const way of openWays) way.shut();
 }
 
-// The 204 and then the response it makes in the page: that one only comes once the browser has
-// applied the 204, which route.fulfill's own end does not say.
-async function answer(route, request) {
-  await route.fulfill({ status: 204 });
-  await request.response().catch(() => null);
-}
-
-// Ends when the answer ends, fails or has taken answerTimeoutMs, whichever is first.
-async function withinAnswerTimeout(answered) {
-  let timer;
-  const late = new Promise((resolve) => (timer = setTimeout(resolve, answerTimeoutMs)));
-  try {
-    await Promise.race([answered.catch(() => {}), late]);
-  } finally {
-    clearTimeout(timer);
-  }
-}
-
 export async function closeGuarded(context) {
   waysOut.get(context)?.shut();
-  const answers = unanswered.get(context) ?? new Set();
-  let expired = false;
-  let timer;
-  const late = new Promise((resolve) => (timer = setTimeout(() => ((expired = true), resolve()), answerTimeoutMs)));
-  // An answer can be followed by another navigation, so until none is left or the 5 s are up.
-  const settle = async () => {
-    while (answers.size && !expired) await Promise.race([Promise.all([...answers]), late]);
-  };
-  try {
-    await settle();
-    if (blockedOnce.has(context) && !expired) {
-      // The page that was blocked once may send itself off localhost again, from a timer, as the
-      // context goes: a navigation begun in the page as it is torn down is not routed and reaches
-      // the server. A page left for about:blank has no script left to send one, and one it sent
-      // before is still routed, so answered and waited for here.
-      await Promise.race([Promise.all(context.pages().map((page) => page.goto("about:blank", { waitUntil: "commit" }).catch(() => {}))), late]);
-      await settle();
-    }
-  } finally {
-    clearTimeout(timer);
-  }
   await context.close();
 }
 

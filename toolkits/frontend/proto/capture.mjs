@@ -42,8 +42,7 @@
 // a page starts later (WebKit runs a location change set while the page parses from a timer,
 // about 200 ms on) is blocked all the same, the page staying on localhost, and the row keeps the
 // localhost page it took. The row's context is closed by closeGuarded, which shuts its way out
-// first, so a navigation an engine sends on or starts as the page closes reaches no server, and
-// then waits for the browser to take the guard's answer to a blocked navigation, 5 s at most. The
+// first, so a navigation an engine sends on or starts as the page closes reaches no server. The
 // host's stop, which closes the browser of a capture under way whole, shuts every guarded
 // context's way out first (launched.mjs's header).
 // The overlay is never in a capture's pages: its contexts get no init script and no binding.

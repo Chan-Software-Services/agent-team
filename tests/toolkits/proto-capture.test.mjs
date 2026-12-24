@@ -430,10 +430,10 @@ describe("a navigation off localhost", () => {
 });
 
 describe("a context closed as its navigation off localhost is blocked", () => {
-  // WebKit sent such a request on when the page was closed before it had applied the guard's
-  // 204, in about one capture in ten on a loaded machine; each round here makes two such closes,
-  // on a fresh browser, as soon as the first navigation is blocked. These drive launched.mjs
-  // directly, not through the host.
+  // An engine let such a request go as the page was torn down: WebKit sent on a navigation whose
+  // 204 it had not applied, Chromium started one unrouted from the page's timer. Each round here
+  // makes two such closes, on a fresh browser, as soon as the first navigation is blocked. These
+  // drive launched.mjs directly, not through the host.
   const closesAtOnce = (title, query) => {
     for (const engine of engines) {
       test(`${engine}: ${title}`, async (t) => {
@@ -463,7 +463,7 @@ describe("a context closed as its navigation off localhost is blocked", () => {
     }
   };
   closesAtOnce("closeGuarded sends nothing off localhost in 10 rounds of two closes", "");
-  closesAtOnce("closeGuarded waits for a navigation blocked while it waits, and sends nothing off localhost", "&again=40");
+  closesAtOnce("closeGuarded sends nothing off localhost with a second navigation 40 ms after the first", "&again=40");
   closesAtOnce("closeGuarded sends nothing off localhost with a navigation every 15 ms", "&every=15");
 
   for (const engine of engines) {

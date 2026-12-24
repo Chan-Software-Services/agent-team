@@ -171,7 +171,6 @@ The guards:
   Only the page's own navigations are blocked: a frame, a font or a script off localhost still loads, and a localhost page that redirects off localhost is not caught, since Playwright routes no redirect.
   The route alone does not hold as a page closes: WebKit sends a held navigation on as its page is torn down, and Chromium starts one unrouted at that moment.
   So each guarded context reaches every host but `localhost` and `127.0.0.1` through a proxy of its own on 127.0.0.1 (`proto/way-out.mjs`), and closing the context shuts that way out first, as `proto stop` and a signal do for every context before a browser is closed whole.
-  The close then still waits for the browser to take the 204 given to each blocked navigation (5 s at most) and, when it blocked one, leaves its pages for about:blank.
   A browser its user quits is not held.
 - The host listens on a Unix socket in its runtime directory, `$XDG_RUNTIME_DIR/agent-team-proto`, else `~/.local/state/agent-team/proto`, which is mode 0700 and refused, naming it, when it is open to others; the socket and the token beside it are mode 0600, and every request carries that token, minted at each start, or is answered 401.
   Any local process of Daniel's user that reads the token can reach the socket past the gate, so `settings/worker.json` also denies a worker's Bash call naming the runtime directory or the socket (`agent-team-proto`, `agent-team/proto`, `host.sock`) and its `Read` in either directory: speed bumps that another spelling gets past, as the Agent Chrome's port rules are.
