@@ -76,7 +76,11 @@ EOF
   assert_equal "$output" "opencode v2.5.1"
 }
 
-@test "it starts no opencode that would run the gate's agents unguarded: no plugin, or a HOME the JSON cannot hold" {
+@test "it starts no opencode that would run the gate's agents unguarded: no plugin, no tool list, or a HOME the JSON cannot hold" {
+  rm "$PLUGIN/tools.js"
+  run -1 --separate-stderr "$BATS_TEST_TMPDIR/opencode-gate" serve
+  assert_equal "$stderr" "opencode-gate: no tool list at $PLUGIN/tools.js, which the command-guard plugin loads, so the gate's agents would run unguarded; the code checkout is ~/agent-team"
+  assert_equal "$output" ""
   rm "$PLUGIN/server.js"
   run -1 --separate-stderr "$BATS_TEST_TMPDIR/opencode-gate" serve
   assert_equal "$stderr" "opencode-gate: no command-guard plugin at $PLUGIN/server.js, so the gate's agents would run unguarded; the code checkout is ~/agent-team"
@@ -124,7 +128,7 @@ EOF
   assert_contains "$output" "refused: Blocked by command-guard: a recursive delete of $BATS_TEST_TMPDIR/tmp/x, which is outside your worktree"
 }
 
-@test "the plugin passes a shell call command-guard passes, judged in the session's directory and the call's workdir, and another tool's call" {
+@test "the plugin passes a shell call command-guard passes, judged in the session's directory and the call's workdir" {
   handle 'git status'
   assert_equal "$output" passed
   handle 'rm -r build'
@@ -133,12 +137,6 @@ EOF
   assert_equal "$output" passed
   handle 'rm -r ../../outside' build
   assert_contains "$output" "refused: Blocked by command-guard: a recursive delete of $BATS_TEST_TMPDIR/outside, which is outside"
-  run -0 node "$DRIVER" "$GUARD_DIR" "$WT" "$WT" read '{"filePath":"/etc/hosts"}'
-  assert_equal "$output" passed
-  # OpenCode 1's tool name is no shell call here: the plugin judges only what OpenCode 2 names
-  # shell.
-  run -0 node "$DRIVER" "$GUARD_DIR" "$WT" "$WT" bash '{"command":"rm -r /load-check-probe-no-such-dir"}'
-  assert_equal "$output" passed
 }
 
 @test "the plugin gives command-guard a Claude-shaped input, the project directory as CLAUDE_PROJECT_DIR when it is a string other than /, and no role or job tmp" {
@@ -189,14 +187,55 @@ EOF
   assert_equal "$output" "refused: Blocked by command-guard: it was ended by SIGTERM; a guardrail, so do not reach it another way."$'\nopencode-guard checks: command, guard; could not decide at guard.'
 }
 
-@test "the plugin refuses a Code Mode execute call, and passes any other tool" {
+@test "the plugin refuses a Code Mode execute call, and passes each tool its list allows" {
   local refused="refused: Blocked by opencode-guard: Code Mode's execute tool is off on the gate; run each command with the shell tool; a guardrail, so do not reach it another way."
   run -0 node "$DRIVER" "$GUARD_DIR" "$WT" "$WT" execute '{"code":"await tool.call(\"shell\", {command: \"ls\"})"}'
   assert_equal "$output" "$refused"$'\nopencode-guard checks: tool; refused at tool:execute.'
-  for tool in read write edit glob grep task webfetch automation_list automation_delete opencode_worktree_list toString constructor; do
+  local tool
+  for tool in read write edit patch glob grep question skill subagent webfetch websearch; do
     run -0 node "$DRIVER" "$GUARD_DIR" "$WT" "$WT" "$tool" '{"filePath":"/etc/hosts"}'
     assert_equal "$output" passed
   done
+}
+
+# The names: one no OpenCode has, OpenCode 1's shell and subagent tools, tools of OpenCode 2.5.1 the
+# list leaves out (behind a flag, inside Code Mode, of the browser plugin), an MCP server's tool by
+# the name the hook gets, and three names every JavaScript object answers to.
+@test "the plugin refuses a tool its list does not name, saying who may judge it and where, with its checks line" {
+  local tool start="is not on the gate's list of tools, so it is off on the gate until Daniel judges it and gives it a row in bin/lib/opencode-guard/tools.js; the gate's tools are shell, "
+  for tool in some_new_tool bash task todowrite request_secret automation_list automation_delete \
+    opencode_worktree_list opencode_worktree_create machine_copy generate_image browser_evaluate \
+    github_create_issue toString constructor __proto__; do
+    run -0 node "$DRIVER" "$GUARD_DIR" "$WT" "$WT" "$tool" '{"command":"rm -r /load-check-probe-no-such-dir"}'
+    [[ ${lines[0]} == "refused: Blocked by opencode-guard: the $tool tool $start"* ]]
+    [[ ${lines[0]} == *"; a guardrail, so do not reach it another way." ]]
+    assert_equal "${lines[1]}" "opencode-guard checks: tool; refused at tool:$tool."
+    assert_equal "${#lines[@]}" 2
+  done
+  # A name that would break the refusal's lines is shown as a JSON string, so the checks line stays
+  # the last of two.
+  run -0 node "$DRIVER" "$GUARD_DIR" "$WT" "$WT" $'new\ntool' '{}'
+  [[ ${lines[0]} == 'refused: Blocked by opencode-guard: the "new\ntool" tool '"$start"* ]]
+  assert_equal "${lines[1]}" 'opencode-guard checks: tool; refused at tool:"new\ntool".'
+  assert_equal "${#lines[@]}" 2
+}
+
+@test "the plugin's tool list gives each name one of three verdicts and a reason: shell judged, four refused whole, eleven allowed" {
+  run -0 node --input-type=module -e '
+    const { tools } = await import(process.argv[1]);
+    for (const verdict of ["judged", "refused", "allowed"]) {
+      console.log(`${verdict}: ${Object.keys(tools).filter((name) => tools[name].verdict === verdict).sort().join(" ")}`);
+    }
+    const bad = Object.keys(tools).filter((name) => {
+      const row = tools[name];
+      return !["judged", "refused", "allowed"].includes(row.verdict) || typeof row.why !== "string" || row.why.length < 20;
+    });
+    console.log(`bad: ${bad.join(" ")}`);
+  ' "$GUARD_DIR/tools.js"
+  assert_equal "${lines[0]}" "judged: shell"
+  assert_equal "${lines[1]}" "refused: automation_create execute opencode_session_move opencode_worktree_remove"
+  assert_equal "${lines[2]}" "allowed: edit glob grep patch question read skill subagent webfetch websearch write"
+  assert_equal "${lines[3]}" "bad: "
 }
 
 @test "the plugin refuses each tool OpenCode 2.5.1 adds that runs or deletes outside command-guard, with its checks line" {

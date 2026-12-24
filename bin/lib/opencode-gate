@@ -12,8 +12,9 @@
 # the two forms no-mistakes' own version probe takes), since the plugin is written for OpenCode 2's
 # plugin API and an opencode that fails to load a plugin only logs it and runs the agents unguarded;
 # it runs that check on every start, --version included, and prints nothing of its own on stdout. It
-# refuses to start opencode too when the plugin's server.js is not there, or when HOME holds a quote
-# or a backslash, which the JSON would need escaped.
+# refuses to start opencode too when the plugin's server.js is not there, when its tools.js is not
+# (the tool list server.js imports, without which the plugin fails to load), or when HOME holds a
+# quote or a backslash, which the JSON would need escaped.
 # The same content names the code's rules for the gate's agents, ~/agent-team/bin/lib/gate-rules.md,
 # as an instruction, which opencode adds to that config's instructions and reads into each agent's
 # system prompt, as gate-claude-settings.json's SessionStart hook does on a Claude gate.
@@ -29,6 +30,10 @@ case $HOME in
 esac
 if [ ! -f "$plugin/server.js" ]; then
   echo "opencode-gate: no command-guard plugin at $plugin/server.js, so the gate's agents would run unguarded; the code checkout is ~/agent-team" >&2
+  exit 1
+fi
+if [ ! -f "$plugin/tools.js" ]; then
+  echo "opencode-gate: no tool list at $plugin/tools.js, which the command-guard plugin loads, so the gate's agents would run unguarded; the code checkout is ~/agent-team" >&2
   exit 1
 fi
 version=$(opencode --version 2>/dev/null | head -n 1)
