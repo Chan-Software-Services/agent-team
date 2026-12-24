@@ -128,7 +128,16 @@ impl Local {
 }
 
 fn take(local: &Local, writer: &mut Writer, request: ConsultRecordRequest) -> ConsultRecordAnswer {
-    let clock = FakeClock::new(Timestamp::now());
+    take_at(local, writer, request, Timestamp::now())
+}
+
+fn take_at(
+    local: &Local,
+    writer: &mut Writer,
+    request: ConsultRecordRequest,
+    now: Timestamp,
+) -> ConsultRecordAnswer {
+    let clock = FakeClock::new(now);
     match consults::changed(
         local.platform.as_ref(),
         writer,
@@ -339,8 +348,9 @@ fn the_same_consult_twice_writes_one_file_and_two_lines() {
     let local = Local::new(&[opened("T830")]);
     let mut writer = local.writer();
     let request = good(CHOOSE, CHOOSE_VERDICT, Some("T830"));
-    let first = take(&local, &mut writer, request.clone());
-    let second = take(&local, &mut writer, request);
+    let now = Timestamp::now();
+    let first = take_at(&local, &mut writer, request.clone(), now);
+    let second = take_at(&local, &mut writer, request, now);
     assert_eq!(first.reference, second.reference);
     assert_eq!(files(&local.home.join("tasks/T830/consults")).len(), 1);
     assert_eq!(consulted(&local).len(), 2);
@@ -351,10 +361,11 @@ fn a_file_of_other_bytes_under_the_name_is_refused_as_a_fault() {
     let local = Local::new(&[opened("T830")]);
     let mut writer = local.writer();
     let request = good(CHOOSE, CHOOSE_VERDICT, Some("T830"));
-    take(&local, &mut writer, request.clone());
+    let now = Timestamp::now();
+    take_at(&local, &mut writer, request.clone(), now);
     let filed = files(&local.home.join("tasks/T830/consults"));
     fs::write(&filed[0], "changed").expect("the change");
-    let clock = FakeClock::new(Timestamp::now());
+    let clock = FakeClock::new(now);
     let error = consults::changed(
         local.platform.as_ref(),
         &mut writer,
