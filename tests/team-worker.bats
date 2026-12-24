@@ -2191,7 +2191,7 @@ EOF
 }
 
 # What a launch's settings <file> give the test route: the shell the router runs, the list and
-# the project, and the prefix when it is the router rather than a confined session's program.
+# the project.
 test_route() {
   jq -c '[.env.TEAM_TEST_SHELL, .env.TEAM_TEST_COMMANDS, .env.TEAM_TEST_PROJECT]' "$1"
 }

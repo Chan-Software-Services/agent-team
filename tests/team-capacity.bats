@@ -2586,7 +2586,7 @@ team-capacity: no reading of the machine's load, so no budget to admit session:p
   run_entry t1 test:tests-run 4300 0
   test=$RUN_FD
   reserved_runs() { reserved_items | jq -r 'select(.[0] == "heavy_runs") | "\(.[1]) \(.[3])"'; }
-  # Naming none, each is held at its kind's estimate, a test kind's 0 so far, and its use.
+  # Naming none, each is held at the larger of its kind's estimate and its use.
   run_uses r1 1 7
   run_uses t1 2 3
   assert_equal "$(reserved_runs)" $'heavy:tests-run 5\ntest:tests-run 2'

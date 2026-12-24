@@ -672,7 +672,8 @@ def kind_estimate($costs; $s; $kind; $seed):
     elif $kind | startswith("session:") then {bytes: ($s.session_gib * 1073741824 | round), source: "seed"}
     else {bytes: 0, source: "none"} end;
 
-# A waiter that has waited this many seconds for memory is passed by nobody.
+# A waiter that has waited this many seconds since it asked, and would fit the room with no run
+# live, is passed by nobody.
 def waiter_starved_after: 120;
 
 # A pass younger than this many seconds answers a run that is not exclusive.

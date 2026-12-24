@@ -403,7 +403,8 @@
 #            "no room for <kind>: the machine is under memory pressure (warn), so runs go one at a
 #            time, and <label> is running";
 #            "no room for <kind> yet: it waits behind <label> (<its kind>), which has waited <n> min
-#            for <its estimate>";
+#            for <its estimate>", under warn without the part from ", which" on when the run
+#            ahead is the one that may start;
 #            "<kind> fits, and is admitted at its own asking", for an exclusive waiter held;
 #          and at level none "no room for <kind>: the team is at level none: nothing starts; room
 #          comes when Daniel raises the level" ("when the level rises" in auto mode).

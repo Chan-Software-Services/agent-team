@@ -1,8 +1,8 @@
 #!/usr/bin/env bats
 # shellcheck disable=SC2030,SC2031 # each test is a subshell of its own, so what one sets is its own
 # bin/lib/test-router (its header says what it routes), run as a session's shell prefix runs it: a
-# copy of it beside a stub team-heavy and a stub shell that record what they are given, and one
-# case with the checkout's own router and the real team-heavy test. The composed lines are Claude
+# copy of it beside a stub team-heavy and a stub shell that record what they are given, and two
+# cases with the checkout's own router and the real team-heavy test. The composed lines are Claude
 # Code's Bash calls, as seen on 2.1.354.
 
 load helpers/common
@@ -38,7 +38,7 @@ composed_with_eval_step() {
 }
 
 # real_team_heavy: the checkout's own router, team-heavy behind it and a real shell, with room for
-# the run and a stub cargo that prints and exits 3 when asked to test.
+# the run and a stub cargo, whose answer the test sets.
 real_team_heavy() {
   fake_scopes 3221225472 12500000000
   capacity_room $((16 * 1073741824))

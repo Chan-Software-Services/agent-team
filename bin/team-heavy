@@ -143,7 +143,7 @@
 #         KILL after 10 seconds (TEAM_HEAVY_KILL_SECONDS), and waits for that team-heavy to end.
 #         With no --task it stops only the team-heavy run that holds the lock (never waiting for
 #         the lock, which a run queued on it takes next), and says "stopped <the holder's line>",
-#         or "nothing to stop" and why when the lock is free or held in another form.
+#         or "nothing to stop" when the lock is free, with why when it is held in another form.
 #         With --task it stops every live run of that task in the run table, heavy or test, waiting
 #         or running, a waiting one starting no command, and says "stopped <n> run(s) of T<n>:
 #         <label>; <label>" or "nothing to stop for T<n>". A run with no entry is not in the table.

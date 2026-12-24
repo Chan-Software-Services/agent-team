@@ -30,7 +30,7 @@
 # end-to-end run instead of overlapping it; under a heavy run already (TEAM_HEAVY_HELD set, as a
 # local check team-checks runs), it runs at once. Its cost kind is tests-run for all four parts, and
 # tests-run-shellcheck, tests-run-bats or tests-run-toolkits for one part alone, each of which gives
-# --seed-kind tests-run, whose estimate bounds it until it has samples of its own.
+# --seed-kind tests-run, whose estimate bounds it until it has 5 samples of its own.
 # Shellcheck alone takes the lock only for more than 2 scripts: each run fans out the team's count
 # of checks, so the fan-outs of several workers' runs together would pass the team's share of cores,
 # where no systemd slice holds them (macOS), and one or two scripts are never more than two checks,
@@ -39,7 +39,7 @@
 # (team-heavy test, kinds agent-team:tests-run-rust and agent-team:shellcheck): they take no lock
 # and share the machine, but wait for memory; under a run already (TEAM_RUN_ENTRY set) they run at
 # once. When team-heavy exits 75 (a wait for the lock or for room ran out, or it stopped the run to
-# free memory), tests/run ends with that exit and team-heavy's line, which says what to do.
+# free memory), tests/run ends with that exit and team-heavy's line.
 #
 # Usage: tests/run [shellcheck [--changed [<base>] [--list]]|bats [--shard <k>/<n>
 #          [--list]|--changed [<base>] [--list]|--clock-ahead <days> --touched <base>
