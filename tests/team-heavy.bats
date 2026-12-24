@@ -1210,6 +1210,48 @@ locks_free() {
   run_bin -2 team-heavy runs --json more
 }
 
+# cleaned_by <path>: run <path>'s making (the function make_table) before each command that cleans
+# the run table as it reads it, and print the commands that left <path> in place, each followed by
+# a semicolon.
+cleaned_by() {
+  local listing words kept=''
+  for listing in "team-heavy runs" "team-capacity status --stored --json"; do
+    make_table
+    read -ra words <<<"$listing"
+    run_bin -0 "${words[@]}"
+    [[ ! -e $1 ]] || kept+="$listing;"
+  done
+  echo "$kept"
+}
+
+@test "a listing removes no directory whose name is not an id's, with no lock or a free one" {
+  make_table() {
+    mkdir -p "$RUNS/keep" "$RUNS/free" "$RUNS/000000000000"
+    touch "$RUNS/keep/file" "$RUNS/free/lock"
+  }
+  local kept
+  kept=$(cleaned_by "$RUNS/keep/file")
+  assert_equal "$kept" "team-heavy runs;team-capacity status --stored --json;"
+  [[ -f $RUNS/free/lock && ! -e $RUNS/000000000000 ]]
+  run_bin -0 team-heavy runs
+  assert_equal "$output" "no run"
+}
+
+@test "a listing removes nothing from a run table that is a link, an id's name included" {
+  local own=$BATS_TEST_TMPDIR/own kept
+  make_table() {
+    mkdir -p "$own/keep" "$own/222222222222" "${RUNS%/*}"
+    touch "$own/keep/file" "$own/222222222222/file"
+    ln -sfn "$own" "$RUNS"
+  }
+  kept=$(cleaned_by "$own/keep/file")
+  assert_equal "$kept" "team-heavy runs;team-capacity status --stored --json;"
+  kept=$(cleaned_by "$own/222222222222/file")
+  assert_equal "$kept" "team-heavy runs;team-capacity status --stored --json;"
+  run_bin -0 team-heavy runs
+  assert_equal "$output" "no run"
+}
+
 # start_test <label> [<option>...]: start a test run in the background whose command adds <label>
 # to $BATS_TEST_TMPDIR/order, makes $BATS_TEST_TMPDIR/<label>.held, and ends once
 # $BATS_TEST_TMPDIR/<label>.release or $BATS_TEST_TMPDIR/release exists; the run's output goes to

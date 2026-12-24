@@ -19,11 +19,13 @@
 #       made, setting RUNS_ID to its id and RUNS_FD to the descriptor that holds its
 #       lock, so never call it in a subshell. <exclusive> is true or false, and an
 #       empty <task> or <role> is null.
-#   runs_list
+#   runs_list [kept]
 #       Clean the table, then print its entries as one JSON array, oldest first, each
 #       with use and peak in bytes. Cleaning removes an entry whose lock nobody holds
-#       and a directory with no lock file; an entry whose lock is held and whose
-#       entry.json is no entry is left out.
+#       and an id's directory with no lock file, and nothing when $RUNS_DIR is a link
+#       or with kept, for a caller that may not write the table; a directory whose
+#       name is no id is neither removed nor listed, and an entry whose lock is held
+#       and whose entry.json is no entry is left out.
 #   runs_state <id> <queued|waiting|admitted>
 #       Set the entry's state, and with admitted the time.
 #   runs_asked <id>
@@ -114,8 +116,11 @@ runs_list() {
     dir=${dir%/}
     [[ -d $dir ]] || continue
     id=${dir##*/}
+    # Only an id's name is an entry: cleaning removes what it finds, so never another name.
+    [[ $id =~ ^[0-9a-f]{12}$ ]] || continue
     if [[ ! -f $dir/lock ]] || ! runs_held "$dir/lock"; then
-      runs_remove "$id" || true
+      # Nor through a link, which would remove from the directory it names.
+      [[ -L $RUNS_DIR || ${1:-} == kept ]] || runs_remove "$id" || true
       continue
     fi
     use=0 peak=0
