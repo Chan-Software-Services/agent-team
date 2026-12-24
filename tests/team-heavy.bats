@@ -1033,7 +1033,7 @@ wait_below() {
 
 # Succeed when the heavy-run lock and the lock file <path> are free, or are within 5 seconds.
 locks_free() {
-  flock -w 5 -x "$HOME/.local/state/agent-team/capacity/heavy.lock" true && flock -w 5 -x "$1" true
+  flock -w 5 -x "$HOME/.local/state/agent-team/heavy.lock" true && flock -w 5 -x "$1" true
 }
 
 @test "a run killed while it waits on capacity.lock frees its own locks at once" {
