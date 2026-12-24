@@ -1,7 +1,5 @@
 use std::path::{Component, Path, PathBuf};
 
-use crate::role::Role;
-
 pub const INDEX: &str = ".codegraph/codegraph.db";
 
 const PLACEHOLDER: &str = "<symbol names or a question>";
@@ -167,85 +165,6 @@ pub struct Search {
 pub enum Channel {
     Mcp,
     Cli,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct LaunchFacts {
-    pub launcher: PathBuf,
-    pub task: String,
-    pub session: String,
-    pub worktree: PathBuf,
-    pub indexed: bool,
-    pub codegraph: Option<PathBuf>,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum BuiltinServer {
-    Team {
-        launcher: PathBuf,
-        task: String,
-        session: String,
-    },
-    CodeGraph {
-        launcher: PathBuf,
-        program: PathBuf,
-        worktree: PathBuf,
-    },
-}
-
-impl BuiltinServer {
-    pub const NAMES: [&'static str; 2] = ["team", "codegraph"];
-
-    #[must_use]
-    pub const fn name(&self) -> &'static str {
-        match self {
-            Self::Team { .. } => Self::NAMES[0],
-            Self::CodeGraph { .. } => Self::NAMES[1],
-        }
-    }
-}
-
-#[must_use]
-pub fn builtin_servers(role: Role, facts: &LaunchFacts) -> Vec<BuiltinServer> {
-    let mut servers = Vec::new();
-    if role != Role::Topic {
-        servers.push(BuiltinServer::Team {
-            launcher: facts.launcher.clone(),
-            task: facts.task.clone(),
-            session: facts.session.clone(),
-        });
-    }
-    if let (true, true, Some(program)) = (role.reads_code(), facts.indexed, &facts.codegraph) {
-        servers.push(BuiltinServer::CodeGraph {
-            launcher: facts.launcher.clone(),
-            program: program.clone(),
-            worktree: facts.worktree.clone(),
-        });
-    }
-    servers
-}
-
-#[must_use]
-pub fn bundled_launcher(real: &Path, os: &str, arch: &str) -> Option<PathBuf> {
-    if real.file_name()? != "npm-shim.js" {
-        return None;
-    }
-    let os = match os {
-        "linux" => "linux",
-        "macos" => "darwin",
-        _ => return None,
-    };
-    let arch = match arch {
-        "x86_64" => "x64",
-        "aarch64" => "arm64",
-        _ => return None,
-    };
-    Some(
-        real.parent()?
-            .join("node_modules/@colbymchenry")
-            .join(format!("codegraph-{os}-{arch}"))
-            .join("bin/codegraph"),
-    )
 }
 
 pub fn simple_commands(command: &str) -> Vec<SimpleCommand> {

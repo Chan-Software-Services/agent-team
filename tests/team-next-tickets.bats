@@ -60,6 +60,18 @@ full: 2 of phase 1's cap 2 build (02, 03); ready and waiting for a slot: 04"
   check_passes_unchained
 }
 
+@test "--fill launches a ticket without the toolkit this checkout no longer has, says so once and carries the other" {
+  fill_ready 2
+  ticket 02-second "Blocked by: 01" "Touches: two.txt"
+  launched b0000002 brief '["retired-kit", "browser"]'
+  run_bin -0 --separate-stderr team-next T7 --fill
+  assert_equal "$output" "worktree $HOME/slots/proj/2 for ticket 02
+brief $TEAM_HOME/tasks/T7/brief-build-02.md
+T7's earlier launch had the toolkit retired-kit, which this checkout no longer has, so the new one goes without it
+launched T7-builder-02 c0000001"
+  assert_equal "$(fill_launches | tail -n 1 | jq -c '{ticket, toolkits}')" '{"ticket":"02","toolkits":["browser"]}'
+}
+
 @test "--fill launches nothing beside a running ticket with no Touches: line, and such a ticket only when none runs" {
   fill_ready 3
   ticket 02-second "Blocked by: 01"
@@ -700,6 +712,26 @@ launched T7-builder-02 c0000005
 full: 2 of phase 1's cap 2 build (02, 03); ready and waiting for a slot: 04"
   assert_equal "$(jq -r .values.from "$TEAM_HOME/tasks/T7/brief-resume-build-02-2.json")" "the handoff from home-pc at 2026-11-01T10:00:00Z"
   check_passes_unchained
+}
+
+@test "--fill relaunches a stowed ticket builder without the toolkit this checkout no longer has, says so once and carries the other" {
+  relaunch_ready
+  # Ticket 02's builder was launched while the checkout still had the toolkit.
+  jq -c 'if .event == "launch" and .ticket == "02" then .toolkits = ["retired-kit", "browser"] else . end' \
+    "$TEAM_HOME/ledger.jsonl" >"$TEAM_HOME/ledger.next"
+  mv "$TEAM_HOME/ledger.next" "$TEAM_HOME/ledger.jsonl"
+  stowed_here level
+  run_bin -0 --separate-stderr team-next T7 --fill
+  assert_equal "$output" "ticket 02's builder c0000001 was stowed at 2026-11-01T10:00:00Z: it resumes in $HOME/slots/proj/2
+brief $TEAM_HOME/tasks/T7/brief-resume-build-02.md
+T7's earlier launch had the toolkit retired-kit, which this checkout no longer has, so the new one goes without it
+launched T7-builder-02 c0000003
+ticket 03's builder c0000002 was stowed at 2026-11-01T10:00:00Z: it resumes in $HOME/slots/proj/3
+brief $TEAM_HOME/tasks/T7/brief-resume-build-03.md
+launched T7-builder-03 c0000004
+full: 2 of phase 1's cap 2 build (02, 03); ready and waiting for a slot: 04"
+  assert_equal "$(fill_launches | tail -n 2 | jq -c '{ticket, toolkits}')" '{"ticket":"02","toolkits":["browser"]}
+{"ticket":"03","toolkits":["browser"]}'
 }
 
 # builder_model <model>: T7's opened event names <model> as its builder model, as team-open
