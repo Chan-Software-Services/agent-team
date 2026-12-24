@@ -81,11 +81,6 @@ running() {
   wait_for_condition 10 "process $1 to run '$2'" runs_command "$1" "$2"
 }
 
-# runs_command <pid> <text>: whether process <pid>'s command line holds <text>.
-runs_command() {
-  [[ $(ps -o args= -p "$1") == *"$2"* ]]
-}
-
 # stale_dir <path> [<minutes>]: a directory holding a file, last modified <minutes> ago (125).
 stale_dir() {
   mkdir -p "$1"

@@ -64,11 +64,6 @@ running() {
   wait_for_condition 10 "process $1 to run '$2'" runs_command "$1" "$2"
 }
 
-# runs_command <pid> <text>: whether process <pid>'s command line holds <text>.
-runs_command() {
-  [[ $(ps -o args= -p "$1") == *"$2"* ]]
-}
-
 # job <id> [<minutes since its last change>]: a job directory whose state.json was updated
 # <minutes> ago (5), and whose tmp, mode 700, holds a 2 MB file and a directory with a read-only
 # file in it.

@@ -526,7 +526,9 @@ pause() {
 # ask, so the wait is at least <seconds> long and only turns a hang into a failure.
 # <command> is a function, a builtin or a program, run in the caller's shell at each ask with its
 # output dropped: a function may set the caller's variables, and a [[ ]], a pipeline or a
-# substitution to read afresh at each ask goes in a function. With --alive the wait also ends
+# substitution to read afresh at each ask goes in a function. The ask is a condition, so errexit
+# is off inside such a function and its last status is the answer: an earlier command of it that
+# must hold is chained with && or followed by "|| return 1". With --alive the wait also ends
 # once process <pid> has ended without the condition holding, returning 1 and naming it. It
 # pauses with pause, so a test's sleep stub does not reach it, and returns 2 on a usage error.
 wait_for_condition() {
@@ -583,6 +585,11 @@ _wait_holds() {
 # lock_held <file>: whether <file> is there and a process holds a lock on it.
 lock_held() {
   [[ -e $1 ]] && ! flock -n "$1" true
+}
+
+# runs_command <pid> <text>: whether process <pid>'s command line holds <text>.
+runs_command() {
+  [[ $(ps -o args= -p "$1") == *"$2"* ]]
 }
 
 # process_ended <pid>: whether process <pid> is gone, or at most a zombie its parent has yet to
