@@ -61,6 +61,7 @@ To add a source, add one line to that file in a PR on this repository:
 - A run that removes nothing and opens no warning prints nothing.
 - One run at a time, by a lock on `~/.local/state/agent-team/tmp.lock`: a second run says it skipped and exits 0.
 - `team-janitor tmp --dry-run` prints `would remove` for each line, and removes and writes nothing.
+  Its last line, which a real run never prints, says how many stale names it looked at, how many a process held and where its CPU time went (the script's header has its words).
 - `team-janitor tmp status` (`--json` for `team-tmp/1`) reads only: how full `/tmp` is, its five largest entries of this user's, and the day's removals with the day's file.
 
 ## The warning
