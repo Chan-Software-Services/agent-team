@@ -1096,11 +1096,18 @@ fn a_staged_approval_is_filed_once_at_the_next_start_and_a_memory_deleted_by_han
     assert_eq!(home.text("memory/proj/not-approved.md"), None);
     drop(served);
 
+    home.write(
+        ".scratch/memory-filing/proj-t7-memory-not-approved.md",
+        &unapproved,
+    );
     let again = home.serve();
+    until("the second start's job has begun", || {
+        home.staged().is_empty()
+    });
     again
         .client
         .memory_list()
-        .expect("the list, once the start has passed");
+        .expect("the list, once the start's one job has run");
     assert_eq!(home.text("memory/proj/MEMORY.md").as_deref(), Some(index));
     assert_eq!(home.text("memory/proj/deleted-by-hand.md"), None);
     assert_eq!(home.events("proposal-approved").len(), 2);
@@ -1311,16 +1318,12 @@ fn an_approve_stopped_between_its_event_and_its_filing_files_the_stamped_bytes_a
     assert_eq!(home.text("memory/proj/drain-at-the-claim.md"), None);
     drop(served);
 
-    let served = home.serve();
-    served
-        .client
-        .memory_list()
-        .expect("the list, once the start's one job has run");
+    let _served = home.serve();
+    until("the staged memory is finished", || home.staged().is_empty());
     assert_eq!(
         home.text("memory/proj/drain-at-the-claim.md"),
         Some(by_approve(FACT))
     );
-    assert!(home.staged().is_empty());
 }
 
 #[test]
@@ -1355,6 +1358,9 @@ fn a_replace_stopped_before_its_filing_is_finished_over_the_old_memory_at_the_ne
     home.write(&format!(".scratch/memory-filing/{FACT_ID}=.md"), &stamped);
     home.write(&format!(".scratch/memory-filing/{RULE_ID}.md"), RULE);
     let served = home.serve();
+    until("the staged replace is finished", || {
+        home.staged() == [format!("{RULE_ID}.md")]
+    });
     served
         .client
         .memory_list()
