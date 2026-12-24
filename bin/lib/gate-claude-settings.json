@@ -12,7 +12,7 @@
       {
         "matcher": "Bash",
         "hooks": [
-          { "type": "command", "command": "\"$HOME/agent-team/bin/hooks/command-guard\"", "onFailure": "block", "timeout": 10 }
+          { "type": "command", "command": "\"$HOME/agent-team/bin/hooks/command-guard\"", "onFailure": "block", "timeout": 60 }
         ]
       }
     ]

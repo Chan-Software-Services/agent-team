@@ -1713,13 +1713,13 @@ pretooluse_problems() {
   # checkout by $HOME, since no-mistakes fills in no @TEAM_CODE@.
   assert_equal "$(cd "$REPO_ROOT" && jq -r '.hooks.PreToolUse // [] | .[].hooks[]
     | "\(.command | sub("^\"?@TEAM_CODE@/bin/(hooks/)?"; "") | gsub("\""; ""))\(if (.command | test("bin/team\"?$")) then .args // [] | map(" " + .) | join("") else "" end) \(.timeout)"' "${files[@]}" | LC_ALL=C sort -u)" \
-    "\$HOME/agent-team/bin/hooks/command-guard 10
+    "\$HOME/agent-team/bin/hooks/command-guard 60
 assistant-discord-guard 30
-command-guard 10
+command-guard 60
 ops-log 30
 reply-scan 30
 scratch-only-edits 30
-session-records-guard 10
+session-records-guard 60
 team guard fence --assistant 60
 team guard fence --coordinator 60
 team guard fence 60"

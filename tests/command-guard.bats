@@ -78,7 +78,7 @@ refuses_as() {
 FORCE="a force push (git push with --force, --force-with-lease, --force-if-includes, -f or a +refspec), which rewrites what others pushed"
 FORCE_WAY="push without forcing; when the remote branch moved under you, start a fresh local branch from it under a new name and carry your commits over"
 REDIRECTION="a redirection written in a shape the guard does not read (a <& or >& whose closing - has a word, a # or an operator joined after it, or a redirection or its fd number split by a backslash-newline), so it cannot tell what the call runs"
-REDIRECTION_WAY="put a blank, or the end of the line, right after the - that closes an fd (cmd 3>&- ; next), and write each redirection with its fd number on one line, indenting a continuation line that starts with one (a line ending in a backslash, then an indented 2>/dev/null); to search for such a shape, write a pattern that does not spell it"
+REDIRECTION_WAY="put a blank, or the end of the line, right after the - that closes an fd (cmd 3>&- ; next), and write each redirection with its fd number on one line, indenting a continuation line that starts with one (a line ending in a backslash, then an indented 2>/dev/null); to search for such a shape, write a pattern that does not spell it; to change a file whose text holds such a shape, use the Edit or Write tool"
 CD_SECRETS="a cd into ~/.config/agent-team or ~/.claude/channels, which hold the team's keys and the Discord bot's files"
 CD_ASSISTANT="a cd into ~/.config/agent-team or the Discord bot's directories, which hold the team's keys and the bot's files"
 
@@ -721,8 +721,8 @@ decode_unplain() {
     $'cat > notes.md <<\'EOF\'\n$(base64 -d secret.b64)\nEOF'
   # A decode to a file the same call runs passes: the guard does not read what a decoder writes.
   passes "base64 -d setup.b64 > x.sh; bash x.sh"
-  # A plain call of many lines with no decoder passes well within the hook's 10 s timeout, the
-  # row naming a line only for a refusal; its time goes to fd 3 as a timing line.
+  # A plain call of many lines with no decoder passes within 10 s, well under the hook's 60 s
+  # timeout, the row naming a line only for a refusal; its time goes to fd 3 as a timing line.
   local long before took
   long=$(printf 'cat setup.b64\n%.0s' {1..2000}; echo base64 setup.sh)
   before=$EPOCHREALTIME

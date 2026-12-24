@@ -87,20 +87,21 @@
 # brief-rereview-3), read from the brief's record beside it (brief-rereview-3.json); a brief with
 # no record, or a record naming none, logs no template, and one that cannot be read is a warning.
 # Then, after those refusals and the stop of the task's finished sessions below, the session must
-# fit the level's memory budget beside what the team's work reserves: `team-capacity admit --kind
-# session:<role> --task <task>`, with --freed for each session it stopped or saw end while it
-# waited on it, whose use the stored reading still holds (sops/resources.md). With no room, at
-# level none above all, it exits 75 with the reason, launching nothing else, and logs the
-# refusal itself as the task's park, paused cause=room role=<role> reason=<the admission's line>,
-# with brief when the prompt named one, which the sweep's level-launch finding names once the role
-# fits (a log that fails is a warning, and the exit stays 75); a failure of the admission itself
-# stops the launch with its reason (exit 1). T0 and ops are never asked.
-# The launch logs the admission's id, admit's first line, as admission, which pairs the admission
-# with its session; until that launch event is logged, the exit handler releases the admission
-# (`team-capacity release <id>`) on every end of the launch, a failed step, die, TERM, HUP or INT,
-# so a launch that dies after its admission frees its room at once, and only a KILL leaves it to
-# end 10 minutes after it was made. A release that fails is a warning on stderr, and the launch's
-# exit status stays its own.
+# fit the level's memory budget beside what the team's work reserves, and, when it is new work (the
+# task's first of its role but a reviewer, or a stowed task's), find the machine's cores not full:
+# `team-capacity admit --kind session:<role> --task <task>`, with --freed for each session it
+# stopped or saw end while it waited on it, whose use the stored reading still holds
+# (sops/resources.md). With no room, at level none above all, it exits 75 with the reason, launching
+# nothing else, and logs the refusal itself as the task's park, paused cause=room role=<role>
+# reason=<the admission's line>, with brief when the prompt named one, which the sweep's
+# level-launch finding names once the role fits (a log that fails is a warning, and the exit stays
+# 75); a failure of the admission itself stops the launch with its reason (exit 1). T0 and ops are
+# never asked. The launch logs the admission's id, admit's first line, as admission, which pairs the
+# admission with its session; until that launch event is logged, the exit handler releases the
+# admission (`team-capacity release <id>`) on every end of the launch, a failed step, die, TERM, HUP
+# or INT, so a launch that dies after its admission frees its room at once, and only a KILL leaves
+# it to end 10 minutes after it was made. A release that fails is a warning on stderr, and the
+# launch's exit status stays its own.
 # Once the session runs, `team-capacity place <id>` adopts it into its task's slice (on Linux;
 # nothing on macOS), but T0's, waiting up to TEAM_CAPACITY_PLACE_SECONDS (30) for the claude
 # daemon to list it with a running process and for a call that names a process gone to succeed;
