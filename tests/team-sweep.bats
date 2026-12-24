@@ -2962,6 +2962,22 @@ relaunch_t4() {
   assert_equal "$output" ""
 }
 
+@test "level-launch: a launch refused for the week is named once the plan says it fits, until it launches" {
+  level_task T5 03:00 builder:5b5b5b5b
+  ledger_line '{ts: "2026-10-22T04:30:00Z", task: "T5", event: "pr", url: "https://github.com/owner/proj/pull/5", head: "a1b2c3d"}'
+  ledger_line '{ts: "2026-10-22T04:40:00Z", task: "T5", event: "paused", cause: "limit", role: "reviewer",
+    reason: "no room for session:reviewer: the week is at 96%, at its 95% reserve; it resets Thu 09:00"}'
+  level_record minor
+  capacity_reading 0 8 T9:builder:9c9c9c9c:8.9
+  run_bin -1 team-sweep --json
+  assert_equal "$(jq -c . <<<"$output")" '[{"task":null,"kind":"level-launch","session":null,"name":null,"next":"launch its reviewer","text":"level: T5 is under the week'"'"'s reserve again: launch its reviewer, refused for the week at 2026-10-22T04:40:00Z"}]'
+  ledger_line '{ts: "2026-10-22T05:00:00Z", task: "T5", event: "launch", role: "reviewer", session: "5e5e5e5e",
+    worktree: "/w/5", toolkits: []}'
+  sessions "$(session 5e5e5e5e T5-reviewer busy working)"
+  run_bin -0 team-sweep
+  assert_equal "$output" ""
+}
+
 # refused_t5 [<T5 event>...] -- [<T5 event>...]: the ledger afresh, T5's builder launched and its
 # PR opened, then its reviewer's launch refused for room at 04:40, with each T5 event
 # (<kind>:<jq object of more fields>) logged before the refusal, or after it when it follows the --.

@@ -381,12 +381,13 @@
 #          (Daniel's hold or an ask no launch went past, wherever logged, or a held, waiting or
 #          blocked logged after its stow, while it stands: stow_hold in bin/lib/ledger.jq), which
 #          keeps it from being relaunched until it ends; then the tasks whose launches were
-#          refused for room with the refusal standing (refused_launches in bin/lib/ledger.jq),
-#          oldest refusal first, each with its roles' estimate, whether it fits and what holds it
-#          alike (after its latest refusal in the stow's place). While the cores are full (load),
-#          no task stowed fits, nor one refused for room whose first role is new work, as admit
-#          says, though memory would take it; one held so takes nothing from the others, and a
-#          refused reviewer keeps its verdict by memory. The stop and stow steps are by memory
+#          refused for room or for the week with the refusal standing (refused_launches in
+#          bin/lib/ledger.jq), oldest refusal first, each with its roles' estimate, the latest
+#          refusal's cause (room, or limit for the week), whether it fits and what holds it alike
+#          (after its latest refusal in the stow's place). While the cores are full (load),
+#          no task stowed fits, nor one with a refused launch whose first role is new work, as
+#          admit says, though memory would take it; one held so takes nothing from the others,
+#          and a refused reviewer keeps its verdict by memory. The stop and stow steps are by memory
 #          alone. Text, its first line while the cores are full load's line as a sentence, "The
 #          machine's cores are full since 22:19: ...", then: "Over budget at minor (30%): 14.5 GiB
 #          reserved of 9.6 GiB.", then "  stop T1-reviewer aaaa0012, its work handed on: frees
@@ -394,15 +395,16 @@
 #          3.0 GiB", "  stow T3: frees 4.0 GiB", then "Stowed, waiting to resume, oldest stow
 #          first:"
 #          and "  T6 (planner): needs 0.5 GiB, fits", a held one's line ending ", on hold, not
-#          relaunched: waiting on Daniel: <reason>", then "Refused for room, waiting to launch,
-#          oldest refusal first:" and its lines alike, a held one's ending ", on hold, not
-#          launched: <what holds it>". With --json {schema: "team-capacity-plan/1", mode, level,
-#          share, budget (bytes, null with no reading above none), reserved, over, confirmed,
+#          relaunched: waiting on Daniel: <reason>", then "Refused for room or for the week,
+#          waiting to launch, oldest refusal first:" and its lines alike, a held one's ending
+#          ", on hold, not launched: <what holds it>". With --json {schema:
+#          "team-capacity-plan/1", mode, level, share, budget (bytes, null with no reading above
+#          none), reserved, over, confirmed,
 #          cpu_load (load --json's object), stop_sessions: [{task, role, session, frees}],
 #          stop_stacks: [{task, name, worktree, frees}], stow: [{task, opened, frees}], resume:
 #          [{task, stowed, roles, needs, fits, hold (the text, or null)}], launch: [{task, refused,
-#          roles, needs, fits, hold}]}, bytes throughout; each step list is [] unless confirmed.
-#          team-level tick takes the two stop steps; the stows are the coordinator's, on
+#          roles, cause, needs, fits, hold}]}, bytes throughout; each step list is [] unless
+#          confirmed. team-level tick takes the two stop steps; the stows are the coordinator's, on
 #          team-sweep's level-stow finding, and so are the launches, on its level-resume and
 #          level-launch findings.
 # jobs     How many processes a test suite runs at once (tests/run, and team-checks' commands

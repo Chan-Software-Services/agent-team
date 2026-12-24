@@ -1000,11 +1000,12 @@ def task_words: if length < 2 then join("") else "\(.[:-1] | join(", ")) and \(.
 # task stowed, waiting to resume (for the level or a handoff, or its stow failed), oldest stow
 # first, needs its roles' session estimates, fits whether needs fits beside what is reserved now
 # (never at none), and hold what keeps it from being relaunched (ledger.jq's stow_hold), or null;
-# and launch [{task, refused, roles, needs, fits, hold}] alike, each task whose launches were
-# refused for room (ledger.jq's refused_launches), oldest refusal first; neither lists a task with
-# a stow under way. While the cores are full (cpu_load, which the plan carries), fits is false too
-# on each resume entry and on each launch entry whose first role, the one level-launch names, is
-# new work (refused.new); each entry is weighed alone, so one held this way holds no other back.
+# and launch [{task, refused, roles, cause, needs, fits, hold}] alike, each task whose launches were
+# refused for room or for the week (ledger.jq's refused_launches, cause room or limit, the latest
+# refusal's), oldest refusal first; neither lists a task with a stow under way. While the cores are
+# full (cpu_load, which the plan carries), fits is false too on each resume entry and on each launch
+# entry whose first role, the one level-launch names, is new work (refused.new); each entry is
+# weighed alone, so one held this way holds no other back.
 # Each step list is [] when not confirmed.
 def capacity_plan($in):
   $in.settings as $s | $in.current as $current
@@ -1091,7 +1092,8 @@ def capacity_plan($in):
               | {task, stowed: .stowed.at, roles: .stowed.roles} | needs_fits(true) | .hold = $hold]
              | sort_by(.stowed, (.task[1:] | tonumber)),
      launch: [$in.tasks[] | select(.refused != null and .stowing == null) | .refused.hold as $hold
-              | .refused.new as $new | {task, refused: .refused.at, roles: .refused.roles} | needs_fits($new) | .hold = $hold]
+              | .refused.new as $new | {task, refused: .refused.at, roles: .refused.roles, cause: .refused.cause}
+              | needs_fits($new) | .hold = $hold]
              | sort_by(.refused, (.task[1:] | tonumber))};
 
 # The level as the plan's texts say it: "minor (30%)".
@@ -1099,7 +1101,7 @@ def plan_at: "\(.level) (\(.share | percent))";
 
 # team-capacity plan's lines from its team-capacity-plan/1 object: while the cores are full, the
 # load's words as a sentence first; then the verdict, each step, the tasks stowed, waiting to
-# resume, and those refused for room, a held one's line ending with what holds it.
+# resume, and those refused for room or for the week, a held one's line ending with what holds it.
 def plan_text:
   (select(.cpu_load.full) | .cpu_load.says | "\(.[:1] | ascii_upcase)\(.[1:])."),
   if .budget == null then "No reading of the machine's load, so no budget: nothing to plan."
@@ -1115,7 +1117,7 @@ def plan_text:
   (select(.resume != []) | "Stowed, waiting to resume, oldest stow first:",
     (.resume[] | "  \(.task) (\(.roles | join(", "))): needs \(.needs | gib), \(if .fits then "fits" else "does not fit yet" end)\(
       if .hold != null then ", on hold, not relaunched: \(.hold)" else "" end)")),
-  (select((.launch // []) != []) | "Refused for room, waiting to launch, oldest refusal first:",
+  (select((.launch // []) != []) | "Refused for room or for the week, waiting to launch, oldest refusal first:",
     (.launch[] | "  \(.task) (\(.roles | join(", "))): needs \(.needs | gib), \(if .fits then "fits" else "does not fit yet" end)\(
       if .hold != null then ", on hold, not launched: \(.hold)" else "" end)"));
 

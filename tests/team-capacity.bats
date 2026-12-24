@@ -3217,15 +3217,18 @@ Stowed, waiting to resume, oldest stow first:
   plan_task T6 08:00 builder:aaaa0061
   plan_event T6 10:30 waiting '{on: "Daniel", reason: "the merge"}'
   plan_event T6 11:00 paused "$refused"
+  plan_task T7 08:00 planner:aaaa0071
+  plan_event T7 11:30 paused '{cause: "limit", role: "builder", reason: "no room for session:builder: the week is at 96%, at its 95% reserve; it resets Thu 09:00"}'
   team_reading 8
   run_bin -0 team-capacity plan
   assert_equal "$output" "Within budget at full (90%): 0.0 GiB reserved of 20.0 GiB: nothing to stop or stow.
-Refused for room, waiting to launch, oldest refusal first:
+Refused for room or for the week, waiting to launch, oldest refusal first:
   T5 (reviewer): needs 0.5 GiB, fits, on hold, not launched: waiting on Daniel: on hold by Daniel (1500000000000000001)
-  T6 (reviewer): needs 0.5 GiB, fits"
+  T6 (reviewer): needs 0.5 GiB, fits
+  T7 (builder): needs 0.5 GiB, fits"
   run_bin -0 team-capacity plan --json
-  assert_equal "$(jq -c '.launch | map([.task, .hold])' <<<"$output")" \
-    '[["T5","waiting on Daniel: on hold by Daniel (1500000000000000001)"],["T6",null]]'
+  assert_equal "$(jq -c '.launch | map([.task, .cause, .hold])' <<<"$output")" \
+    '[["T5","room","waiting on Daniel: on hold by Daniel (1500000000000000001)"],["T6","room",null],["T7","limit",null]]'
 }
 
 @test "plan: while the cores are full a stowed task and a refused launch of new work do not fit, work in flight's does, and the first line says why" {
@@ -3252,7 +3255,7 @@ Refused for room, waiting to launch, oldest refusal first:
   assert_equal "$(jq -c '.cpu_load | [.full, .per_core]' <<<"$output")" '[true,2]'
   assert_equal "$(jq -c '[.resume, .launch] | add | map([.task, .fits])' <<<"$output")" \
     '[["T5",false],["T6",true],["T7",false],["T8",true],["T9",true]]'
-  assert_equal "$(jq -c '.launch[0] | keys' <<<"$output")" '["fits","hold","needs","refused","roles","task"]'
+  assert_equal "$(jq -c '.launch[0] | keys' <<<"$output")" '["cause","fits","hold","needs","refused","roles","task"]'
   run_bin -0 team-capacity plan
   assert_equal "${lines[0]}" "The ${CORES_FULL#the }."
   assert_equal "${lines[1]}" "Within budget at full (90%): 0.0 GiB reserved of 20.0 GiB: nothing to stop or stow."
