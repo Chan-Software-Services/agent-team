@@ -54,7 +54,7 @@ The unit costs, measured once on that VPS with Python 3.14.10 by the parts `unit
 | Loading a kB of Python | 0.125 ms compiled at the call, 0.0020 ms from a compiled copy with its source's hash checked | 20 compiles, and 200 loads, of `command_text.py`, 100 kB |
 
 All four are CPU time.
-The price of a start is that program's least: what a script adds to it, its library and its own work, is in no price.
+The price of a start is that of a run that does nothing: what a script adds to it, its library and its own work, is in no price.
 A parse is part of the answer and in no price: reading a MB of transcript and parsing it costs 3.43 ms.
 
 ## Bound
@@ -151,7 +151,7 @@ The machine was at work on other things throughout, and more so in the second ro
 ### The unit costs
 
 From the first round, so base and head are that round's commits here.
-Taken again in the second, under more load, each start and each read came out 3 to 33% dearer; the lower prices are used, so no bound is the higher for the load.
+Taken again in the second, under more load, each unit price came out 3 to 33% dearer; the lower prices are used, so no bound is the higher for the load.
 
 ```
 parse 167 MB of JSON lines                   CPU  0.5914 s (0.5823 to 0.5973), wall  0.6766 s (0.5953 to 0.7557), 5 runs
@@ -207,7 +207,7 @@ head  real 0.151 user 0.107 sys 0.044  read 0 of 879 transcripts; no day file ch
 The head's first run of each time reads everything once, since the kept state's version went up, and is left out of the comparison.
 Its second run at midnight read the 4 transcripts that had grown, or were new, in the 19 s of the first.
 
-No one figure is the export's gain: it is near 9.3 CPU s a run in the evening and near 0.65 just after midnight.
+No one figure is the export's gain: it is near 9.3 CPU s a run in the evening and just after midnight near 0.65, or 0.5 in the run that read 4 transcripts.
 Between them, the heartbeats of 2026-12-23 logged 185 exports on the base's code.
 Leaving out the one right after a run of the head's, which read all 846, they read 11 to 444 transcripts each, 276 at the mean.
 
@@ -281,7 +281,10 @@ looked at 90 job directories, asked 32 when they last changed, 19 of them for a 
 
 Of its 90 looks and 32 askings all but 19 go, 103 a run, over the 65 the plan asked for.
 The spec's target is 0.0054 s less for each look that goes.
-It is held to the whole step in the three pairs above, whose two sides differ in the looks and in the line the head prints: all 101 looks go, 0.55 s, and the head took 0.68 to 0.77 CPU s less, so the target is **met**.
+It is held to the whole step in the three pairs above, whose two sides differ in the looks and in the line the head prints: all 101 looks go, 0.55 s, and the head took 0.68 to 0.77 CPU s less.
+The target counts the askings that go as looks too, and the base prints no count of its askings, so how many went in these pairs is not known.
+The pair with the least gain covers 24 of them beside the 101 looks, and in the earlier run 13 were to go.
+So the target is **met for the looks, and likely but not shown for the whole**.
 What the earlier run says of the part alone, 0.864 s against 0.201 to 0.213 now, is a day apart and on other directories, and is no such pair.
 
 `team-janitor tmp --dry-run` gained a last line of the same kind and is otherwise as it was, so it has no bound here:
@@ -362,7 +365,7 @@ The three pairs here show no such rise.
 
 Two costs are new.
 A follow that moves the code checkout compiles the modules, 0.118 CPU s once a follow.
-The first export after the merge reads every transcript once, 17 to 19 s by the clock, and a transcript that must be read costs 14% more to read than before, 1.52 against 1.34 CPU s for the 80 synthetic ones.
+The first export after the merge reads every transcript once, 17 to 19 s by the clock, and a transcript that must be read costs 14% more to read than before by one run a side, 1.52 against 1.34 CPU s for the 80 synthetic ones.
 
 ## Gap
 
@@ -372,7 +375,7 @@ The model takes parsing and matching as nothing, so a ratio is no promise that t
 | Script or part | Bound | Base | Ratio | Head | Ratio |
 | - | - | - | - | - | - |
 | The export in the evening, nothing to write | 0.0128 s | 9.521, 9.405 s | 744, 735 | 0.141, 0.147 s | 11.0, 11.5 |
-| The export just after midnight, nothing to write | 0.0129 s | 0.812, 0.779 s | 63, 60 | 0.151 s | 11.7 |
+| The export just after midnight, nothing to write | 0.0129 s | 0.812, 0.779 s | 63, 60 | 0.300 s with 4 transcripts read, 0.151 s with none | 23, 11.7 |
 | `session-records-guard` | 0.0151 s | 0.1431 s | 9.5 | 0.1003 s | 6.6 |
 | `command-guard` | 0.0151 s | 0.1432 s | 9.5 | 0.1137 s | 7.5 |
 | `team guard fence` | 0.0137 s | 0.0957 s | 7.0 | 0.0791 s | 5.8 |
@@ -380,11 +383,11 @@ The model takes parsing and matching as nothing, so a ratio is no promise that t
 | Its looks at the jobs alone | 0.0035 s | not split | | 0.205, 0.201, 0.213 s | 59, 57, 61 |
 | The archives' lists, 35 worktrees | 0.0221 s | 8.54, 8.85 s | 386, 400 | 2.94, 3.15 s | 133, 143 |
 | One worktree's tree and names | 0.0077 s | 0.1570 s | 20 | 0.1224 s | 15.9 |
-| The origin's refs, by count | 1 read | 36 reads | 36 | 1 read | 1 |
+| The origin's refs, by count, one read a worktree for 36 against one for all | 1 read | 36 reads | 36 | 1 read | 1 |
 
 What each gap of the head is made of, a part with no figure beside it being named and not measured alone:
 
-- **The export.** 0.13 to 0.14 s: the ledger, which every run reads before it knows whether it reads a transcript, 0.019 s at the least; the script's own text, compiled at each run since Python keeps no compiled copy of a script, 0.020 s; its imports, the ledger's launches and the state parsed, and Python's walk of the directories. Opening the ledger only when a main transcript is read would save some 5 CPU s a day at 288 runs, under the plan's 100. Two re-reads stay, which the head's runs in the table had none of. A transcript that is not settled is read whole each time it grew, where only its new lines are needed. And one that held something of a later day is read whole once when the day moves on.
+- **The export.** 0.13 to 0.14 s in a run that reads no transcript: the ledger, which every run reads before it knows whether it reads a transcript, 0.019 s at the least; the script's own text, compiled at each run since Python keeps no compiled copy of a script, 0.020 s; its imports, the ledger's launches and the state parsed, and Python's walk of the directories. Opening the ledger only when a main transcript is read would save some 5 CPU s a day at 288 runs, under the plan's 100. The run that read 4 took 0.15 s more. Two re-reads stay, which the runs that read none had none of. A transcript that is not settled is read whole each time it grew, where only its new lines are needed. And one that held something of a later day is read whole once when the day moves on.
 - **The guards.** The Bash library's start is 0.02 to 0.03 s of each. The table file a guard runs is a script, so it is **still compiled at each call**: 0.015 s for `command_rules.py`, 0.006 s for `session_records.py` and 0.001 s for `fence_rules.py`, each measured against a starter that imports the compiled table and gives the same answer. Taking that away means editing how the guards start, which [ADR 0014](../adr/0014-guard-fixes-close-only-real-security-holes-until-step-8.md) keeps for security holes. The rest is the modules of Python's library that the rules import, the rules' patterns, and the hooks' own small programs: five `dirname` and a `cat` in each, and a second `jq` in one and two more in the other.
 - **The disk step.** 1.9 to 2.0 s is one read of the ledger and the working out of which tasks are open, which this change does not touch. The stores are 1.0 s, whose entries the bound left out, the session list 0.1 s, and the looks 0.2 s: two listings where one could do, one `jq` and one `date` for each of the 22 asked, and Bash. At 0.0054 s each the 22 are 0.12 s a run, some 34 CPU s a day at 288 runs, under the 100 that the plan's rule asks for.
 - **The archives' lists.** 0.08 to 0.09 s a worktree. The processes left are the gap's first part: the 16 a plain directory still starts, where the bound has one `find` and one `grep` for all 35. Three of its `find` runs are the one look at the whole directory and the two that feed the reads of its files; the kept files' bytes are read by three `grep`, two to find what could be an image and one for addresses, where one reading would do. The rest is the matching itself, and Bash. A kept mark that today's rules judged a file, which the model leaves out, would let an unchanged file's bytes go too; the plan names that look at unchanged worktrees and leaves it.
