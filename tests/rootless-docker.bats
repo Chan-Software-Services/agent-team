@@ -58,8 +58,8 @@ EOF
 case "$*" in
   -u) echo 1001 ;;
   -un) echo agents ;;
-  -nG) cat "$STUB_FIXTURES/groups-now" ;;
-  '-nG agents') cat "$STUB_FIXTURES/groups" ;;
+  -nG) cat "$STUB_FIXTURES/groups-now"; [[ ! -e $STUB_FIXTURES/nameless-group ]] || exit 1 ;;
+  '-nG agents') cat "$STUB_FIXTURES/groups"; [[ ! -e $STUB_FIXTURES/nameless-group ]] || exit 1 ;;
   *) exit 1 ;;
 esac
 EOF
@@ -303,6 +303,17 @@ EOF
   echo agents >"$STUB_FIXTURES/groups-now"
   echo 'agents docker' >"$STUB_FIXTURES/groups"
   refused "$line"
+}
+
+@test "install goes by the groups id names where id fails on a group with no name" {
+  # GNU id prints such a group's number, the rest by name, and exits 1.
+  touch "$STUB_FIXTURES/nameless-group"
+  echo 'agents docker 4242' >"$STUB_FIXTURES/groups-now"
+  echo 'agents docker 4242' >"$STUB_FIXTURES/groups"
+  refused "this account is in the docker group, which is root's equal: Daniel runs sudo gpasswd -d agents docker, then this account logs out and in"
+  echo 'agents 4242' >"$STUB_FIXTURES/groups-now"
+  echo 'agents 4242' >"$STUB_FIXTURES/groups"
+  rootless_docker 0 install
 }
 
 @test "install refuses without newuidmap, saying what Daniel runs" {

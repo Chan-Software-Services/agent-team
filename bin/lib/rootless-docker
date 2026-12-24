@@ -51,9 +51,10 @@ requirements() {
     command -v "$name" >/dev/null ||
       { needs+=("$name is not installed: Daniel runs sudo pacman -S docker") && break; }
   done
-  # The running session's groups, and the account list's, which a later login takes.
-  groups=$(id -nG)
-  named=$(id -nG "$user")
+  # The running session's groups, and the account list's, which a later login takes. id's status
+  # says nothing here: GNU id fails on a group id without a name, the rest printed.
+  groups=$(id -nG) || true
+  named=$(id -nG "$user") || true
   [[ " $groups $named " != *' docker '* ]] ||
     needs+=("this account is in the docker group, which is root's equal: Daniel runs sudo gpasswd -d $user docker, then this account logs out and in")
   command -v newuidmap >/dev/null || needs+=("newuidmap is missing: Daniel runs sudo pacman -S shadow")
