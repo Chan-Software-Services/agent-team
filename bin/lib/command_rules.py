@@ -69,7 +69,8 @@ The rows, in order:
     what the call runs". Its allowed way: "put a blank, or the end of the line, right after the -
     that closes an fd (cmd 3>&- ; next), and write each redirection with its fd number on one line,
     indenting a continuation line that starts with one (a line ending in a backslash, then an
-    indented 2>/dev/null); to search for such a shape, write a pattern that does not spell it".
+    indented 2>/dev/null); to search for such a shape, write a pattern that does not spell it; to
+    change a file whose text holds such a shape, use the Edit or Write tool".
   ops-launch: team-worker or team-load-check with ops among its words before team-worker's --, or
     a word ending in =ops (--role=ops). Reason: an ops session is the coordinator's to launch, on
     Daniel's request.
@@ -1856,7 +1857,7 @@ REDIRECTION_WAY = (
     "put a blank, or the end of the line, right after the - that closes an fd (cmd 3>&- ; next), and write each"
     " redirection with its fd number on one line, indenting a continuation line that starts with one (a line ending"
     " in a backslash, then an indented 2>/dev/null); to search for such a shape, write a pattern that does not spell"
-    " it"
+    " it; to change a file whose text holds such a shape, use the Edit or Write tool"
 )
 DECODE_INTO = (
     "a base64 decoder piped into what is no plain reader ({} into {}): the guard does not read the decoded text, so"

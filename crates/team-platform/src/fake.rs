@@ -5,7 +5,7 @@ use std::mem;
 use std::os::unix::process::ExitStatusExt;
 use std::path::{Component, Path, PathBuf};
 use std::process::{Command, ExitStatus};
-use std::sync::{Mutex, PoisonError};
+use std::sync::{Arc, Mutex, PoisonError};
 use std::thread;
 use std::time::{Duration, SystemTime};
 
@@ -182,6 +182,8 @@ struct Tables {
     next_pid: u32,
     file_state_fails: bool,
     service_notify_fails: bool,
+    signals_fail: bool,
+    waits_fail: bool,
     failing_read: Option<PathBuf>,
     failing_append: Option<PathBuf>,
     keep_running_on_stop: bool,
@@ -192,12 +194,27 @@ struct Tables {
     capabilities: Option<Capabilities>,
 }
 
+#[derive(Debug, Clone)]
+pub struct OperationsHandle {
+    recorded: Arc<Mutex<Vec<Operation>>>,
+}
+
+impl OperationsHandle {
+    #[must_use]
+    pub fn operations(&self) -> Vec<Operation> {
+        self.recorded
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clone()
+    }
+}
+
 #[derive(Debug)]
 pub struct FakePlatform {
     root: PathBuf,
     real_root: PathBuf,
     environment: Environment,
-    operations: Mutex<Vec<Operation>>,
+    operations: Arc<Mutex<Vec<Operation>>>,
     tables: Mutex<Tables>,
 }
 
@@ -211,7 +228,7 @@ impl FakePlatform {
             root: root.to_path_buf(),
             real_root: files::real(root)?.unwrap_or_else(|| root.to_path_buf()),
             environment,
-            operations: Mutex::new(Vec::new()),
+            operations: Arc::new(Mutex::new(Vec::new())),
             tables: Mutex::new(Tables {
                 next_pid: FIRST_FAKE_PID,
                 ..Tables::default()
@@ -248,10 +265,14 @@ impl FakePlatform {
 
     #[must_use]
     pub fn operations(&self) -> Vec<Operation> {
-        self.operations
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .clone()
+        self.operations_handle().operations()
+    }
+
+    #[must_use]
+    pub fn operations_handle(&self) -> OperationsHandle {
+        OperationsHandle {
+            recorded: Arc::clone(&self.operations),
+        }
     }
 
     #[must_use]
@@ -302,6 +323,14 @@ impl FakePlatform {
 
     pub fn fail_service_notify(&self) {
         self.tables().service_notify_fails = true;
+    }
+
+    pub fn fail_signals(&self) {
+        self.tables().signals_fail = true;
+    }
+
+    pub fn fail_waits(&self) {
+        self.tables().waits_fail = true;
     }
 
     pub fn fail_next_read(&self, path: &Path) {
@@ -845,6 +874,13 @@ impl Platform for FakePlatform {
             pid: child.id(),
             signal,
         });
+        if self.tables().signals_fail {
+            return Err(Error::from(PlatformReason::SignalFailed {
+                group: child.id(),
+                signal: signal.name().to_owned(),
+                cause: "Operation not permitted (os error 1)".to_owned(),
+            }));
+        }
         let Some(group) = child.group() else {
             return Ok(());
         };
@@ -873,6 +909,12 @@ impl Platform for FakePlatform {
             pid: child.id(),
             timeout,
         });
+        if self.tables().waits_fail {
+            return Err(Error::from(PlatformReason::WaitFailed {
+                pid: child.id(),
+                cause: "No child processes (os error 10)".to_owned(),
+            }));
+        }
         process::wait(child, timeout)
     }
 
