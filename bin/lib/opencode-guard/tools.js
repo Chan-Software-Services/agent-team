@@ -20,6 +20,8 @@
 export const tools = {
   shell: { verdict: "judged", why: "runs a command, which command-guard reads first" },
   read: { verdict: "allowed", why: "reads a file or lists a directory, and runs no command" },
+  // write, edit and patch run no command only while no formatter is on, since each starts the
+  // written file's formatter with no hook before it: bin/lib/opencode-gate sets formatter to false.
   write: { verdict: "allowed", why: "writes the one file its call names, and runs no command" },
   edit: { verdict: "allowed", why: "changes text in the one file its call names, and runs no command" },
   patch: {

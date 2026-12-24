@@ -21,6 +21,8 @@ printf 'OPENCODE_CONFIG=%s\n' "${OPENCODE_CONFIG-unset}"
 printf 'OPENCODE_CONFIG_CONTENT=%s\n' "${OPENCODE_CONFIG_CONTENT-unset}"
 printf 'OPENCODE_DISABLE_CLAUDE_CODE=%s\n' "${OPENCODE_DISABLE_CLAUDE_CODE-unset}"
 printf 'OPENCODE_DISABLE_AUTOUPDATE=%s\n' "${OPENCODE_DISABLE_AUTOUPDATE-unset}"
+printf 'OPENCODE_DISABLE_PROJECT_CONFIG=%s\n' "${OPENCODE_DISABLE_PROJECT_CONFIG-unset}"
+printf 'OPENCODE_CONFIG_PROJECT_DISABLE=%s\n' "${OPENCODE_CONFIG_PROJECT_DISABLE-unset}"
 printf 'arg=%s\n' "$@"
 EOF
   install -m 755 "$REPO_ROOT/bin/lib/opencode-gate" "$BATS_TEST_TMPDIR/opencode-gate"
@@ -51,13 +53,17 @@ fake_guard() {
   FAKE_PLUGIN=$code/bin/lib/opencode-guard
 }
 
-@test "it runs opencode with the gate-only config, the command-guard plugin directory and without Claude Code's or the updater, every argument passed as it came" {
+@test "it runs opencode with the gate-only config, the command-guard plugin directory and without Claude Code's, the worktree's own config or the updater, every argument passed as it came" {
+  # OPENCODE_CONFIG_PROJECT_DISABLE is the switch's other name, which OpenCode reads first when set.
   run -0 env OPENCODE_CONFIG=/elsewhere.json OPENCODE_CONFIG_CONTENT='{"plugins":[]}' OPENCODE_DISABLE_AUTOUPDATE=0 \
+    OPENCODE_DISABLE_PROJECT_CONFIG=0 OPENCODE_CONFIG_PROJECT_DISABLE=0 \
     "$BATS_TEST_TMPDIR/opencode-gate" serve --hostname 127.0.0.1 'a b'
   assert_equal "$output" "OPENCODE_CONFIG=$HOME/.no-mistakes/opencode-gate.json
-OPENCODE_CONFIG_CONTENT={\"plugins\":[\"$PLUGIN\"],\"instructions\":[\"$HOME/agent-team/bin/lib/gate-rules.md\"]}
+OPENCODE_CONFIG_CONTENT={\"plugins\":[\"$PLUGIN\"],\"instructions\":[\"$HOME/agent-team/bin/lib/gate-rules.md\"],\"formatter\":false}
 OPENCODE_DISABLE_CLAUDE_CODE=1
 OPENCODE_DISABLE_AUTOUPDATE=1
+OPENCODE_DISABLE_PROJECT_CONFIG=1
+OPENCODE_CONFIG_PROJECT_DISABLE=unset
 arg=serve
 arg=--hostname
 arg=127.0.0.1
@@ -205,7 +211,7 @@ EOF
   local tool start="is not on the gate's list of tools, so it is off on the gate until Daniel judges it and gives it a row in bin/lib/opencode-guard/tools.js; the gate's tools are shell, "
   for tool in some_new_tool bash task todowrite request_secret automation_list automation_delete \
     opencode_worktree_list opencode_worktree_create machine_copy generate_image browser_evaluate \
-    github_create_issue toString constructor __proto__; do
+    github_create_issue toString constructor __proto__ Shell READ; do
     run -0 node "$DRIVER" "$GUARD_DIR" "$WT" "$WT" "$tool" '{"command":"rm -r /load-check-probe-no-such-dir"}'
     [[ ${lines[0]} == "refused: Blocked by opencode-guard: the $tool tool $start"* ]]
     [[ ${lines[0]} == *"; a guardrail, so do not reach it another way." ]]
@@ -217,6 +223,18 @@ EOF
   run -0 node "$DRIVER" "$GUARD_DIR" "$WT" "$WT" $'new\ntool' '{}'
   [[ ${lines[0]} == 'refused: Blocked by opencode-guard: the "new\ntool" tool '"$start"* ]]
   assert_equal "${lines[1]}" 'opencode-guard checks: tool; refused at tool:"new\ntool".'
+  assert_equal "${#lines[@]}" 2
+  # So is an empty name, and one over 80 characters, whose JSON string is cut to its first 80.
+  local long shown
+  long=$(printf 'a%.0s' {1..200})
+  shown="\"${long:0:79}"
+  run -0 node "$DRIVER" "$GUARD_DIR" "$WT" "$WT" "" '{}'
+  [[ ${lines[0]} == 'refused: Blocked by opencode-guard: the "" tool '"$start"* ]]
+  assert_equal "${lines[1]}" 'opencode-guard checks: tool; refused at tool:"".'
+  assert_equal "${#lines[@]}" 2
+  run -0 node "$DRIVER" "$GUARD_DIR" "$WT" "$WT" "$long" '{}'
+  [[ ${lines[0]} == "refused: Blocked by opencode-guard: the $shown tool $start"* ]]
+  assert_equal "${lines[1]}" "opencode-guard checks: tool; refused at tool:$shown."
   assert_equal "${#lines[@]}" 2
 }
 

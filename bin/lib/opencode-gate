@@ -18,6 +18,17 @@
 # The same content names the code's rules for the gate's agents, ~/agent-team/bin/lib/gate-rules.md,
 # as an instruction, which opencode adds to that config's instructions and reads into each agent's
 # system prompt, as gate-claude-settings.json's SessionStart hook does on a Claude gate.
+# It also sets formatter to false, which OpenCode reads after every config file and which turns
+# off each formatter a file named before it, the worktree's own opencode.json included: write,
+# edit and patch start a file's formatter after they write it, a command the plugin's hook never
+# sees, so with a formatter on, a gate agent could name any command as one and have it run unread.
+# OPENCODE_DISABLE_PROJECT_CONFIG=1 keeps OpenCode from reading any config of the worktree or of a
+# directory above it (opencode.json, opencode.jsonc, .opencode/, .agents/), so no plugin, MCP server
+# or other command that only the branch under review or a file a gate agent wrote names runs on the
+# gate, outside command-guard; OPENCODE_CONFIG_PROJECT_DISABLE, the switch's other name, which
+# OpenCode reads first when it is set, is unset so that this one decides. With it OpenCode loads
+# no AGENTS.md of the worktree, nor its agents, commands and skills: gate-rules.md sends each agent
+# to read the AGENTS.md at the repository's top.
 # OPENCODE_DISABLE_AUTOUPDATE=1 keeps opencode from updating itself off the version team-doctor's
 # tool opencode line holds it to.
 plugin=$HOME/agent-team/bin/lib/opencode-guard
@@ -45,8 +56,11 @@ case $version in
   ;;
 esac
 OPENCODE_CONFIG=$HOME/.no-mistakes/opencode-gate.json
-OPENCODE_CONFIG_CONTENT=$(printf '{"plugins":["%s"],"instructions":["%s"]}' "$plugin" "$rules")
+OPENCODE_CONFIG_CONTENT=$(printf '{"plugins":["%s"],"instructions":["%s"],"formatter":false}' "$plugin" "$rules")
 OPENCODE_DISABLE_CLAUDE_CODE=1
 OPENCODE_DISABLE_AUTOUPDATE=1
+OPENCODE_DISABLE_PROJECT_CONFIG=1
+unset OPENCODE_CONFIG_PROJECT_DISABLE
 export OPENCODE_CONFIG OPENCODE_CONFIG_CONTENT OPENCODE_DISABLE_CLAUDE_CODE OPENCODE_DISABLE_AUTOUPDATE
+export OPENCODE_DISABLE_PROJECT_CONFIG
 exec opencode "$@"
