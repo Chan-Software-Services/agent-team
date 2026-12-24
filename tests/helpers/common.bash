@@ -518,6 +518,77 @@ pause() {
   "$PAUSE_SLEEP" "$1"
 }
 
+# wait_for_condition [--alive <pid>] <seconds> <what> [!] <command>...: the tests' one bounded
+# wait. It asks <command> (with !, whether it fails) until it holds, pausing 0.05 seconds after
+# each ask that finds it does not, and returns 1 saying "waited <seconds> s for <what>" on stderr
+# once <seconds> of pauses have passed, so a wait that runs out fails where it is and names what
+# never happened. The bound is a count of pauses and no clock: a loaded machine stretches each
+# ask, so the wait is at least <seconds> long and only turns a hang into a failure.
+# <command> is a function, a builtin or a program, run in the caller's shell at each ask with its
+# output dropped: a function may set the caller's variables, and a [[ ]], a pipeline or a
+# substitution to read afresh at each ask goes in a function. With --alive the wait also ends
+# once process <pid> has ended without the condition holding, returning 1 and naming it. It
+# pauses with pause, so a test's sleep stub does not reach it, and returns 2 on a usage error.
+wait_for_condition() {
+  local _wait_alive='' _wait_paused=0 _wait_refused=''
+  if [[ ${1-} == --alive ]]; then
+    [[ ${2-} =~ ^[0-9]+$ ]] || _wait_refused="--alive takes a process id, got '${2-}'"
+    _wait_alive=${2-}
+    shift "$(($# < 2 ? $# : 2))"
+  fi
+  local _wait_seconds=${1-} _wait_what=${2-}
+  shift "$(($# < 2 ? $# : 2))"
+  local _wait_command=${1-}
+  [[ $_wait_command != '!' ]] || _wait_command=${2-}
+  if [[ -n $_wait_refused ]]; then
+    :
+  elif [[ ! $_wait_seconds =~ ^[1-9][0-9]*$ ]]; then
+    _wait_refused="<seconds> is a whole number from 1, got '$_wait_seconds'"
+  elif [[ -z $_wait_command ]]; then
+    _wait_refused="no command to ask"
+  elif [[ ! $(type -t -- "$_wait_command") =~ ^(function|builtin|file)$ ]]; then
+    # Under ! a command that cannot run would read as one that failed, and the wait would pass.
+    _wait_refused="$_wait_command is no function, builtin or program (a [[ ]] or a pipeline goes in a function)"
+  fi
+  if [[ -n $_wait_refused ]]; then
+    printf '%s\n' "wait_for_condition: $_wait_refused" \
+      "usage: wait_for_condition [--alive <pid>] <seconds> <what> [!] <command>..." >&2
+    return 2
+  fi
+  until _wait_holds "$@"; do
+    if [[ -n $_wait_alive ]] && ! kill -0 "$_wait_alive" 2>/dev/null; then
+      # The process may have made the condition true as its last act.
+      if _wait_holds "$@"; then return 0; fi
+      echo "stopped waiting for $_wait_what: process $_wait_alive ended" >&2
+      return 1
+    fi
+    if ((_wait_paused++ >= _wait_seconds * 20)); then
+      echo "waited $_wait_seconds s for $_wait_what" >&2
+      return 1
+    fi
+    pause 0.05
+  done
+}
+
+# _wait_holds [!] <command>...: one ask of wait_for_condition's: whether <command> succeeds, with
+# ! whether it fails, its output dropped.
+_wait_holds() {
+  if [[ $1 == '!' ]]; then
+    if "${@:2}"; then return 1; fi
+  else
+    "$@"
+  fi
+} >/dev/null 2>&1
+
+# process_ended <pid>: whether process <pid> is gone, or at most a zombie its parent has yet to
+# reap, as a process another killed is for a moment; read with the machine's ps (command -p),
+# since a test's ps stub answers for every pid.
+process_ended() {
+  local stat
+  stat=$(command -p ps -o stat= -p "$1" || true)
+  [[ -z $stat || $stat == Z* ]]
+}
+
 # teamd_test_stop: end TEAM_HOME's teamd serve, which the test's first append started
 # (tests/helpers/teamd-for-tests), at once: TERM to the pid its instance lock names, then wait for
 # it to let the lock go and then for the process to be gone (or a zombie its parent has yet to
@@ -1427,7 +1498,8 @@ fake_service_lines() {
   declare -p PAUSE_SLEEP TESTS_DIR
   # The stubs' own $$ is not the test's shell.
   printf 'FAKE_TEST_SHELL=%s\n' "$$"
-  declare -f pause teamd_test_key teamd_test_instance_path teamd_test_instance teamd_test_stop fake_has_main fake_main_start fake_main_stop
+  declare -f pause wait_for_condition _wait_holds process_ended teamd_test_key teamd_test_instance_path teamd_test_instance \
+    teamd_test_stop fake_has_main fake_main_start fake_main_stop
 }
 
 # Make the systemctl and launchctl stubs behave as the user's systemd and launchd would, each
