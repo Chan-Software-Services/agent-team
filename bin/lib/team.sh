@@ -404,16 +404,16 @@ records_push() {
 }
 
 # All of a task's events, in ledger order, one compact object per line, each url canonical and
-# in the wire's version 2 names (canonical_event in bin/lib/ledger.jq, then wire_upcast in
-# bin/lib/upcast.jq; lines that are not JSON objects are skipped): task_events T<n>
+# in the wire's version 2 names (read_event in bin/lib/ledger.jq; lines that are not JSON objects
+# are skipped): task_events T<n>
 task_events() {
-  ledger_read "$1" 'fromjson? | select(type == "object" and .task == $task) | canonical_event | wire_upcast' -cR --arg task "$1"
+  ledger_read "$1" 'repo_ends as $ends | inputs | fromjson? | select(type == "object" and .task == $task) | read_event($ends)' -cnR --arg task "$1"
 }
 
 # A task's events as one compact JSON array in ledger order, each url canonical and in version 2's
 # names, as task_events reads them, [] when it has none, in one jq run: task_event_array T<n>
 task_event_array() {
-  ledger_read "$1" '[inputs | fromjson? | select(type == "object" and .task == $task) | canonical_event | wire_upcast]' -cnR --arg task "$1"
+  ledger_read "$1" 'repo_ends as $ends | [inputs | fromjson? | select(type == "object" and .task == $task) | read_event($ends)]' -cnR --arg task "$1"
 }
 
 # A task's events as one JSON array in ledger order, refusing a task the ledger has no events for:
