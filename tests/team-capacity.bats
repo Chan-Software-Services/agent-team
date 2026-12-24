@@ -3320,7 +3320,7 @@ $second"
   [[ $output != *0123456789ab* ]]
 }
 
-@test "cpu: with the cores full new work waits, a new task, a role new to its task and a stowed task's, while work in flight, stacks, heavy runs and the gate go" {
+@test "cpu: with the cores full new work waits, a new task, a role new to its task and a stowed task's, while work in flight, stacks, heavy runs, test runs and the gate go" {
   cp "$BATS_TEST_DIRNAME/fixtures/projects.toml" "$TEAM_HOME/projects.toml"
   busy_reading
   full_cores
@@ -3348,8 +3348,12 @@ $second"
   goes session:builder T3
   goes session:builder T4
   goes stack:conventioner T1
-  goes heavy:tests-run T1
   goes gate
+  # A run is asked by its entry, and the one pass admits both kinds.
+  run_waiter aaaaaaaaaaaa heavy:tests-run 10
+  run_waiter bbbbbbbbbbbb test:tests-run 5
+  ask 0 aaaaaaaaaaaa
+  assert_equal "$(entry_states | jq -c 'map(.[:2])')" '[["aaaaaaaaaaaa","admitted"],["bbbbbbbbbbbb","admitted"]]'
   run_bin -0 team-capacity admit --kind session:builder --task T3
   assert_equal "$(jq -c 'map([.kind, .task])' "$STATE_DIR/admitted.json")" '[["session:builder","T3"]]'
   # The same new work goes once the load is low.

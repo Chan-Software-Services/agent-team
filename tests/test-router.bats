@@ -214,7 +214,7 @@ argv() {
   [[ $output == *test-router* ]]
   run "$ROUTER" --help
   [ "$status" -eq 0 ]
-  [[ $output == 'test-router <line>'* ]]
+  [[ $output == 'Usage: test-router <line>'* ]]
 }
 
 @test "a line with quotes, a newline and a dollar reaches the command byte for byte, routed or direct" {
