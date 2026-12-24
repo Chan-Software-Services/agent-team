@@ -304,6 +304,7 @@ A held lock's 75 is "not now" to each caller as no room is; `team-open`'s room c
 
 Every heavy run and test run has an entry in the run table, `~/.local/state/agent-team/capacity/runs/<id>/`: a `lock`, which its `team-heavy` holds by `flock` while it lives, `entry.json`, and `use`, what the run's sampler last wrote.
 An entry is live while its lock is held, and whoever reads the table removes a dead one, so a run that ended or was killed holds nothing.
+A reading removes only a directory named as an id is, 12 lowercase hex digits, and nothing from a table that is a link; `team-capacity status` and `plan` in a session that may not write `capacity.lock`, a topic one, take the lock on a descriptor that only reads and remove nothing.
 The table's entries are made, changed and removed only under `capacity.lock`; only a run's `use` file is written without it, by the run's sampler.
 An entry is `queued` while a heavy run waits for the heavy-run lock, `waiting` while it asks for memory and `admitted` once the pass has admitted it.
 A heavy run takes the heavy-run lock before it asks, since Conventioner's `scripts/e2e-lock.sh` and `team-stack` hold that lock with no entry.

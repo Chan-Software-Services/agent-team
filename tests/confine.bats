@@ -1664,6 +1664,24 @@ await import(pathToFileURL('$SERVER').href);"
   [[ $status -ne 0 && $stderr == *"Permission denied"* && ! -e $BOX/made ]]
 }
 
+@test "confine-session write --role: a topic session, which may write neither capacity.lock nor the run table, reads the table under that lock with status and cleans nothing" {
+  needs_writes
+  role_box
+  local state=$HOME/.local/state/agent-team
+  mkdir -p "$state/capacity/runs/000000000000"
+  : >"$state/capacity/runs/000000000000/lock"
+  : >"$state/capacity.lock"
+  role_write topic
+  assert_equal "$status" 0
+  run -0 "$WRITE" job --dir "$SDIR" --session-id 0badc0de
+  run --separate-stderr env -C "$WT" "$PROGRAM" ": >>$state/capacity.lock"
+  [[ $status -ne 0 && $stderr == *"Permission denied"* ]]
+  run --separate-stderr env -C "$WT" "$PROGRAM" "$REPO_ROOT/bin/team-capacity status --stored --json"
+  assert_equal "$status: $stderr" "0: "
+  assert_equal "$(jq -c '[.schema, .reserved.heavy_runs]' <<<"$output")" '["team-capacity/1",0]'
+  [[ -f $state/capacity/runs/000000000000/lock ]]
+}
+
 @test "confine-session write --role reviewer and topic: a plain remerge diff is refused in the shared git directory, git-tmp-objects' prints the hand hunk, and the shared objects stay as they were" {
   needs_writes
   role_box

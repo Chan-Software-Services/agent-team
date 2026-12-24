@@ -3216,6 +3216,29 @@ $second"
   assert_equal "$stderr" "team-capacity: another admission still holds ~/.local/state/agent-team/capacity.lock after 2 minutes"
 }
 
+@test "status and plan in a session that may not write capacity.lock, a topic one, take it on a descriptor that only reads, and clean nothing" {
+  [[ $EUID -ne 0 ]] || skip "root opens a read-only file for writing"
+  local runs=$HOME/.local/state/agent-team/capacity/runs lock=$HOME/.local/state/agent-team/capacity.lock
+  mkdir -p "$runs/000000000000"
+  touch "$runs/000000000000/lock" "$lock"
+  chmod 444 "$lock"
+  run_bin -0 --separate-stderr team-capacity status --stored --json
+  assert_equal "$stderr" ""
+  assert_equal "$(jq -c '.reserved.heavy_runs' <<<"$output")" 0
+  run_bin -0 --separate-stderr team-capacity plan
+  assert_equal "$stderr" ""
+  # The ended run's entry is left for a reader that may remove it.
+  [[ -f $runs/000000000000/lock ]]
+  # It waits for the lock as any reader does.
+  fails_on_call flock 120
+  run_bin -75 --separate-stderr team-capacity status --stored --json
+  assert_equal "$stderr" "team-capacity: another admission still holds ~/.local/state/agent-team/capacity.lock after 2 minutes"
+  # With a lock it cannot read either, it fails as before.
+  chmod 000 "$lock"
+  run_bin -1 --separate-stderr team-capacity plan
+  assert_contains "$stderr" "capacity.lock: Permission denied"
+}
+
 @test "a session admission pairs with the launch that names its id, so a relaunch's newer admission is its session's and the older one bare (E-admission-double)" {
   cp "$BATS_TEST_DIRNAME/fixtures/projects.toml" "$TEAM_HOME/projects.toml"
   mkdir -p "$HOME/.config/agent-team"

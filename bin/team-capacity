@@ -241,7 +241,9 @@
 #          heartbeat takes them) it first takes one as sample does, a reading it cannot take said on
 #          stderr; with --stored never, so it takes none (team-quota status only reads). It reads
 #          the run table under capacity.lock, as sample does, and a lock still held after 2 minutes
-#          is exit 75, naming it, as for plan; with no table yet neither takes it. With --json one
+#          is exit 75, naming it, as for plan; with no table yet neither takes it, and in a session
+#          that may not write the lock, a topic one, each takes it on a descriptor that only reads,
+#          as flock allows, and removes no dead entry from the run table. With --json one
 #          object: {schema: "team-capacity/1", machine (null without a name), settings (every key
 #          below, and from: each key's source, "capacity.json" or "default"), stale (true with no
 #          reading, or the newest more than 15 minutes old), reading (the newest, as sample writes
@@ -1250,7 +1252,9 @@ unit_values() {
 
 # The run table's entries (runs_list's) into $work/runs.json, capacity.lock held for that read
 # alone, or already by admit. With no table yet there is nothing to read or clean, so no lock is
-# taken: a reading then leaves no lock file behind.
+# taken: a reading then leaves no lock file behind. A session that may not write the lock, a topic
+# one (bin/lib/confine-writes), may not write the table either: it takes the same lock on a
+# descriptor that only reads, which flock allows, and lists without cleaning.
 read_runs() {
   local fd
   if [[ -n ${holding_admit_lock:-} || ! -d $RUNS_DIR ]]; then
@@ -1258,7 +1262,13 @@ read_runs() {
     return
   fi
   mkdir -p "$STATE"
-  (exec {fd}>>"$ADMIT_LOCK" && take_admit_lock "$fd" && runs_list) >"$work/runs.json"
+  (
+    if { exec {fd}>>"$ADMIT_LOCK"; } 2>/dev/null; then
+      take_admit_lock "$fd" && runs_list
+    else
+      exec {fd}<"$ADMIT_LOCK" && take_admit_lock "$fd" && runs_list kept
+    fi
+  ) >"$work/runs.json"
 }
 
 # The capacity reading's line from take_reading's input (bin/lib/reading.sh), then the cost
