@@ -17,9 +17,9 @@
 # It speaks protocol 1 with bin/lib/op-ask: a request is one line of JSON, at most 64 KiB,
 #   {"protocol": 1, "name": <[a-z0-9-], 1 to 40>, "references": [<1 to 40 references>]}
 #
-# Each reference is op://agent-team/ and then letters, digits, spaces and . _ - /, and the answer is
-# one line: {"protocol": 1, "results": [{"value": <base64>} or {"error": <reason>}, ...]} in the
-# references' order, or {"protocol": 1, "refused": <reason>}.
+# Each reference is op://agent-team/ and then up to 100 letters, digits, spaces and . _ - /, and the
+# answer is one line: {"protocol": 1, "results": [{"value": <base64>} or {"error": <reason>}, ...]}
+# in the references' order, or {"protocol": 1, "refused": <reason>}.
 #
 # TEAM_OP_APPROVE_ANSWER_SECONDS and TEAM_OP_APPROVE_RUN_SECONDS are a test's seams, which shorten
 # the two limits and never lengthen them.
@@ -46,7 +46,7 @@ READ_SECONDS = 20
 REQUEST_BYTES = 64 * 1024
 WAITING = 32
 NAME = re.compile(r"[a-z0-9-]{1,40}")
-REFERENCE = re.compile(r"op://agent-team/[A-Za-z0-9 ._/-]+")
+REFERENCE = re.compile(r"op://agent-team/[A-Za-z0-9 ._/-]{1,100}")
 
 
 class Ended(Exception):
@@ -76,21 +76,33 @@ def shortened(variable, limit):
         return limit
 
 
-def op(*args, seconds=30):
-    """op's output, or a RuntimeError with its last line."""
+def op(*args, seconds=30, meanwhile=lambda: None):
+    """op's output, or a RuntimeError with its last line. `meanwhile` is called about every tenth
+    of a second that op runs."""
+    deadline = time.monotonic() + seconds
     try:
-        done = subprocess.run(
-            ["op", *args], stdin=subprocess.DEVNULL, capture_output=True, timeout=seconds
+        running = subprocess.Popen(
+            ["op", *args], stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE
         )
     except FileNotFoundError:
         raise RuntimeError("op is not on PATH") from None
-    except subprocess.TimeoutExpired:
-        raise RuntimeError("op did not finish") from None
-    if done.returncode:
-        lines = done.stderr.decode(errors="replace").strip().splitlines()
-        last = lines[-1] if lines else f"op exited {done.returncode}"
+    with running:
+        try:
+            while True:
+                meanwhile()
+                try:
+                    output, errors = running.communicate(timeout=0.1)
+                    break
+                except subprocess.TimeoutExpired:
+                    if time.monotonic() >= deadline:
+                        raise RuntimeError("op did not finish") from None
+        finally:
+            running.kill()  # does nothing once op has ended
+    if running.returncode:
+        lines = errors.decode(errors="replace").strip().splitlines()
+        last = lines[-1] if lines else f"op exited {running.returncode}"
         raise RuntimeError("".join(c if c.isprintable() else "?" for c in last)[:300])
-    return done.stdout
+    return output
 
 
 def refusal_to_start():
@@ -130,7 +142,7 @@ def parse(line):
     """The request's name and references."""
     try:
         request = json.loads(line.decode())
-    except Exception:
+    except (ValueError, RecursionError):
         request = None
     if not isinstance(request, dict) or type(request.get("protocol")) is not int:
         raise Refused("the request is not one team-op-approve reads")
@@ -152,7 +164,8 @@ def parse(line):
         raise Refused("a request names 1 to 40 references")
     if not all(isinstance(r, str) and REFERENCE.fullmatch(r) for r in references):
         raise Refused(
-            "a reference is op://agent-team/ and then letters, digits, spaces and . _ - / alone"
+            "a reference is op://agent-team/ and then up to 100 letters, digits, spaces and"
+            " . _ - / alone"
         )
     return name, references
 
@@ -217,7 +230,7 @@ class Approver:
             if shown:
                 self.hold("That question lapsed")
                 held = True
-            elif asker.references:
+            elif asker.references and not self.shown:
                 say(f"\nA request of {asker.name} lapsed before it could be shown.")
         return held
 
@@ -232,7 +245,9 @@ class Approver:
             say(f"  {reference}")
         termios.tcflush(0, termios.TCIFLUSH)
         left = max(0, asker.deadline - time.monotonic())
-        say(f"Type yes within {left:.0f} s to read them; anything else refuses: ", end="")
+        count = len(asker.references)
+        read = "1 reference" if count == 1 else f"{count} references"
+        say(f"Type yes within {left:.0f} s to read {read}; anything else refuses: ", end="")
 
     def receive(self, asker):
         """What the asker sent, or that it left. Whether that left a question to be held."""
@@ -260,7 +275,9 @@ class Approver:
         except Refused as why:
             asker.answer(refused=str(why))
             self.drop(asker)
-            say(f"\nRefused a request unasked: {why}.")
+            # An open question stays the last thing on the screen.
+            if not self.shown:
+                say(f"\nRefused a request unasked: {why}.")
         return False
 
     def accept(self):
@@ -270,6 +287,15 @@ class Approver:
             conn.close()
             return
         self.askers.append(Asker(conn, self.limit))
+
+    def admit(self):
+        """Take what has come while a read runs, so that its time runs from its arrival."""
+        unread = [a for a in self.askers if not a.references]
+        ready, _, _ = select.select([self.listener] + [a.conn for a in unread], [], [], 0)
+        for asker in [a for a in unread if a.conn in ready]:
+            self.receive(asker)
+        if self.listener in ready:
+            self.accept()
 
     def decide(self, typed):
         asker, self.shown = self.shown, None
@@ -284,7 +310,13 @@ class Approver:
             results, failed = [], False
             for reference in asker.references:
                 try:
-                    value = op("read", "--no-newline", reference, seconds=READ_SECONDS)
+                    value = op(
+                        "read",
+                        "--no-newline",
+                        reference,
+                        seconds=READ_SECONDS,
+                        meanwhile=self.admit,
+                    )
                     results.append({"value": base64.b64encode(value).decode()})
                 except RuntimeError as error:
                     failed = True
@@ -344,14 +376,22 @@ def serve(minutes):
         if os.path.lexists(SOCKET):
             os.unlink(SOCKET)
         with socket.socket(socket.AF_UNIX) as listener:
-            listener.bind(SOCKET)
-            made = os.lstat(SOCKET).st_ino
-            # The place's setgid bit gives the socket its group already, where it is set.
-            group = os.stat(PLACE).st_gid
-            if os.lstat(SOCKET).st_gid != group:
-                os.chown(SOCKET, -1, group)
-            os.chmod(SOCKET, 0o660)
-            listener.listen(WAITING)
+            try:
+                listener.bind(SOCKET)
+                made = os.lstat(SOCKET).st_ino
+                # The place's setgid bit gives the socket its group already, where it is set.
+                group = os.stat(PLACE).st_gid
+                if os.lstat(SOCKET).st_gid != group:
+                    os.chown(SOCKET, -1, group)
+                os.chmod(SOCKET, 0o660)
+                listener.listen(WAITING)
+            except OSError as error:
+                print(
+                    f"team-op-approve: cannot listen at {SOCKET} ({error.strerror or error}): make"
+                    f' {PLACE} as sops/own-user.md, "1Password on a headless host", says',
+                    file=sys.stderr,
+                )
+                return 1
             approver = Approver(listener)
             say(f"Listening at {SOCKET} for {minutes} minutes; Ctrl-C ends it.")
             approver.run(shortened("TEAM_OP_APPROVE_RUN_SECONDS", minutes * 60))

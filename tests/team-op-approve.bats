@@ -115,6 +115,8 @@ signout stdin=/dev/null"
     "$(request prod-read 'op://agent-team/zzmarker\u202e/uri')" "$ref"
     "$(request prod-read 'op://agent-team/zzmarker/uri?attribute=otp')" "$ref"
     "$(request prod-read op://agent-team/)" "$ref"
+    "$(request prod-read "op://agent-team/zzmarker$(printf '%2000s' '')b")" "$ref"
+    "$(request prod-read "op://agent-team/zzmarker$(printf 'a%.0s' {1..93})")" "$ref"
     "$(request 'zzmarker\u001b' "$URI")" "$name"
     "$(request Zzmarker "$URI")" "$name"
     "$(request "zzmarker$(printf 'a%.0s' {1..33})" "$URI")" "$name"
@@ -141,6 +143,113 @@ signout stdin=/dev/null"
   end_approver
   assert_contains "$shown" "Refused a request unasked: "
   [[ $shown != *zzmarker* && $shown != *"A request."* && $shown != *$'\e'* ]]
+  assert_nothing_read
+}
+
+@test "a question's last line says how many references a yes reads, each of up to 100 characters" {
+  linux_only
+  local longest refs got
+  longest=op://agent-team/$(printf 'a%.0s' {1..100})
+  refs=$(printf "\"$URI\",%.0s" {1..39})\"$longest\"
+  approver "Type yes" $'no\n' "Type yes" $'no\n' "Refused." $'\x03'
+
+  send "$BATS_TEST_TMPDIR/many" "{\"protocol\":1,\"name\":\"many\",\"references\":[$refs]}"
+  answered "$SENT" "$BATS_TEST_TMPDIR/many"
+  assert_contains "$got" '"refused": "Daniel did not type yes"'
+  send "$BATS_TEST_TMPDIR/one" "$(request one "$URI")"
+  answered "$SENT" "$BATS_TEST_TMPDIR/one"
+
+  approver_ends
+  assert_contains "$shown" " s to read 40 references; anything else refuses: "
+  assert_contains "$shown" " s to read 1 reference; anything else refuses: "
+  assert_contains "$shown" "  $longest"
+}
+
+@test "nothing is printed under an open question" {
+  linux_only
+  export TEAM_OP_APPROVE_ANSWER_SECONDS=8
+  approver
+
+  # An asker that connects first, and sends its request once the next one's question is shown, so
+  # that it lapses while that question is open.
+  python3 -I -c 'import os, socket, sys, time
+s = socket.socket(socket.AF_UNIX)
+s.connect(sys.argv[1])
+s.settimeout(30)
+open(sys.argv[3] + "/connected", "w").close()
+end = time.monotonic() + 30
+while not os.path.exists(sys.argv[3] + "/shown") and time.monotonic() < end:
+    time.sleep(0.05)
+s.sendall(sys.argv[2].encode() + b"\n")
+sys.stdout.write(s.makefile().readline())' "$SOCKET" "$(request slow "$URI")" "$BATS_TEST_TMPDIR" \
+    >"$BATS_TEST_TMPDIR/slow" 3>&- &
+  local slow=$! deadline=$((SECONDS + 10)) got
+  until [[ -e $BATS_TEST_TMPDIR/connected ]]; do
+    ((SECONDS < deadline)) || return 1
+    pause 0.05
+  done
+  send "$BATS_TEST_TMPDIR/second" "$(request second "$URI")"
+  local second=$SENT
+  # What connects after the second's line is sent is answered once its question is shown. Two of
+  # them, so that the first is done with, whatever it prints, by the time the second is answered.
+  local i
+  for i in 1 2; do
+    send "$BATS_TEST_TMPDIR/bad-$i" zzmarker
+    answered "$SENT" "$BATS_TEST_TMPDIR/bad-$i"
+    assert_contains "$got" 'the request is not one team-op-approve reads'
+  done
+  touch "$BATS_TEST_TMPDIR/shown"
+
+  answered "$slow" "$BATS_TEST_TMPDIR/slow"
+  assert_contains "$got" '"refused": "no yes within 8 s of the request"'
+  answered "$second" "$BATS_TEST_TMPDIR/second"
+  assert_contains "$got" '"refused": "no yes within 8 s of the request"'
+  end_approver
+  assert_contains "$shown" "What asks says it is: second"
+  [[ $shown != *"Refused a request unasked"* && $shown != *"lapsed before it could be shown"* ]]
+  assert_nothing_read
+}
+
+@test "a request that comes during a read has its time from when it came" {
+  linux_only
+  echo 4 >"$OP_STUB_DIR/delay"
+  approver "Type yes" $'yes\n' "Type yes" $'no\n' "Refused." $'\x03'
+
+  send "$BATS_TEST_TMPDIR/first" "$(request first "$URI")"
+  local first=$SENT deadline=$((SECONDS + 10)) got
+  until grep -q '^read ' "$OP_STUB_DIR/calls"; do
+    ((SECONDS < deadline)) || return 1
+    pause 0.05
+  done
+  send "$BATS_TEST_TMPDIR/second" "$(request second "$URI")"
+  local second=$SENT
+
+  answered "$first" "$BATS_TEST_TMPDIR/first"
+  assert_contains "$got" '"results": [{"value": '
+  answered "$second" "$BATS_TEST_TMPDIR/second"
+  assert_contains "$got" '"refused": "Daniel did not type yes"'
+  approver_ends
+  # Of the 75 s, what the 4 s read took is gone when it is shown.
+  [[ $shown =~ "What asks says it is: second".*"Type yes within "([0-9]+)" s" ]]
+  ((BASH_REMATCH[1] <= 73))
+}
+
+@test "a request past 32 waiting ones is refused unasked" {
+  linux_only
+  approver
+
+  run -0 python3 -I -c 'import socket, sys
+held = []
+for _ in range(33):
+    s = socket.socket(socket.AF_UNIX)
+    s.connect(sys.argv[1])
+    s.settimeout(30)
+    held.append(s)
+sys.stdout.write(held[-1].makefile().readline())' "$SOCKET"
+
+  assert_contains "$output" '"refused": "too many requests are waiting"'
+  end_approver
+  [[ $shown != *"A request."* ]]
   assert_nothing_read
 }
 
@@ -286,6 +395,43 @@ assert_refused() {
   assert_refused "there is no directory $PLACE"
 }
 
+@test "team-op-approve that cannot set its socket up says why in one line, and signs out" {
+  linux_only
+
+  run -1 patched 'def refused(*args, **kwargs):
+    raise PermissionError(1, "Operation not permitted")
+os.chmod = refused'
+
+  assert_contains "$output" "team-op-approve: cannot listen at $SOCKET (Operation not permitted)"
+  assert_contains "$output" "Signed out of 1Password."
+  [[ $output != *Traceback* && ! -e $SOCKET ]]
+  assert_nothing_read
+}
+
+@test "a TERM that lands as a request is read ends team-op-approve" {
+  linux_only
+  export TEAM_OP_APPROVE_RUN_SECONDS=20
+  patched 'import json, signal
+read = json.loads
+def loads(*args, **kwargs):
+    os.kill(os.getpid(), signal.SIGTERM)
+    return read(*args, **kwargs)
+json.loads = loads' >"$BATS_TEST_TMPDIR/terminal" 2>&1 3>&- &
+  APPROVER=$!
+  local deadline=$((SECONDS + 10)) got
+  until "$ASK" --listening 2>/dev/null; do
+    ((SECONDS < deadline)) || return 1
+    pause 0.05
+  done
+
+  send "$BATS_TEST_TMPDIR/first" "$(request first "$URI")"
+
+  answered "$SENT" "$BATS_TEST_TMPDIR/first"
+  assert_contains "$got" '"refused": "team-op-approve ended"'
+  approver_ends
+  assert_equal "$ended" 143
+}
+
 @test "a second team-op-approve is refused and leaves the first one listening" {
   linux_only
   approver
@@ -394,17 +540,22 @@ socket.socket(socket.AF_UNIX).bind(sys.argv[1])' "$SOCKET"
   local gone=op://agent-team/gone/key other=op://agent-team/blob/blob
   printf 'two lines\nand a byte \377\n\n' >"$OP_STUB_DIR/values/op___agent-team_blob_blob"
   echo "$gone" >"$OP_STUB_DIR/fail-refs"
-  touch "$BATS_TEST_TMPDIR/one" "$BATS_TEST_TMPDIR/two" "$BATS_TEST_TMPDIR/three"
+  local long
+  long=op://agent-team/$(printf 'a%.0s' {1..101})
+  touch "$BATS_TEST_TMPDIR/one" "$BATS_TEST_TMPDIR/two" "$BATS_TEST_TMPDIR/three" \
+    "$BATS_TEST_TMPDIR/four"
   approver "Type yes" $'yes\n' "Answer sent" $'\x03'
 
   run -0 --separate-stderr "$ASK" --into team-secrets \
-    "$URI" "$BATS_TEST_TMPDIR/one" "$gone" "$BATS_TEST_TMPDIR/two" "$other" "$BATS_TEST_TMPDIR/three"
+    "$URI" "$BATS_TEST_TMPDIR/one" "$gone" "$BATS_TEST_TMPDIR/two" "$other" "$BATS_TEST_TMPDIR/three" \
+    "$long" "$BATS_TEST_TMPDIR/four"
 
   assert_equal "$stderr" ""
-  assert_equal "${#lines[@]}" 1
-  [[ $output == "$BATS_TEST_TMPDIR/two"$'\t'"op read failed for $gone: "*"authorization prompt"* ]]
-  [[ $output != *"op read failed"*"op read failed"* ]]
+  assert_equal "${#lines[@]}" 2
+  [[ ${lines[0]} == "$BATS_TEST_TMPDIR/two"$'\t'"op read failed for $gone: "*"authorization prompt"* ]]
+  [[ ${lines[1]} == "$BATS_TEST_TMPDIR/four"$'\t'"the approver takes no reference such as $long: "* ]]
   approver_ends
+  assert_contains "$shown" 'If the sign-in lapsed, press Ctrl-C, run eval $(op signin) and start this again.'
   assert_contains "$shown" "What asks says it is: team-secrets"
   [[ $shown != *secret-value* && $shown != *"two lines"* ]]
   printf %s secret-value | cmp - "$BATS_TEST_TMPDIR/one"
