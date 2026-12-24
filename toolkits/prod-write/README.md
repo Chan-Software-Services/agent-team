@@ -31,7 +31,7 @@ The write user's connection string lives only in 1Password, at `op://agent-team/
   The shared body is `servers/mongodb-mcp.mjs`.
 - Only an ops launch starts it: every other session's settings deny a shell command that runs the launcher or the MongoDB MCP server (with `node`, `bun`, `deno`, `env`, `npx` or `npm exec`, or by its path, though neither file is executable), while reading them stays allowed, or a `claude` given a production toolkit by `--plugin-dir` or `--mcp-config`, and a worker is denied `team-worker`'s ops role and the ops load check.
   The 1Password read every server body shares (`servers/op-secret.mjs`) checks that it runs in an ops launch: it exits 1 before it runs `op` unless `AGENT_TEAM_ROLE` is `ops`, which `bin/team-worker` gives an ops launch in its settings and in each server's environment.
-  Where the host has no 1Password app, that read asks `bin/team-op-approve`, which Daniel runs in their own account and answers, in place of running `op` (`bin/lib/op-ask`).
+  Where the host has the approver's place (`/run/agent-team-op`), that read asks `bin/team-op-approve`, which Daniel runs in their own account and answers, in place of running `op` (`bin/lib/op-ask`).
   The deny rules (`tests/repo.bats`) and that check are speed bumps: Daniel's rule of approving a 1Password prompt only right after an announced launch is what holds.
 - The server writes, with server-side JavaScript, telemetry and disk logs off, and its own confirmation list empty: it never asks the client to confirm a call.
 - The Atlas user it connects as, `conventioner-ops-write`, holds the custom role `conventionerOpsWrite` (document writes and index changes on `conventioner`), so the database refuses dropping or renaming a collection and dropping the database.

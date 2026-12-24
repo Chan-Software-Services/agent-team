@@ -27,7 +27,7 @@ In the commands the account is `team`; any other name works, since nothing in th
 - Discord and Remote Control work as before.
 - A step that needs `sudo`, or Homebrew on a Mac, is run in Daniel's own account: the bootstrap and the doctor print the command.
   Read each before running it, since it comes from the team's account and runs as root.
-  Only these kinds are expected: `pacman -S --needed` or `brew install` and `brew upgrade` with package names, the installs of `treehouse` and `op` into `/usr/local/bin`, `loginctl enable-linger`, on a Linux host that lacks one the id range or the user-namespace setting that `rootless-docker` names, and what this SOP itself says.
+  Only these kinds are expected: `pacman -S --needed` or `brew install` and `brew upgrade` with package names, the installs of `treehouse` and `op` into `/usr/local/bin`, `loginctl enable-linger`, the doctor's clock, time zone and Docker veth settings, on a Linux host that lacks one the id range or the user-namespace setting that `rootless-docker` names, `gpasswd -d` that takes the account out of the `docker` group, and what this SOP itself says.
   A package is judged by its name, and one that is not known is asked about.
   A program for `/usr/local/bin` comes from its maker alone: `op` from `https://cache.agilebits.com/`, `treehouse` from `https://github.com/kunchenguid/treehouse/releases/`; where the old set-up has put both there already, no such command is due.
   Run nothing else, and do not take a command for right because the team's own code holds it.

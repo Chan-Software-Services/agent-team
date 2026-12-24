@@ -8,6 +8,7 @@
 #
 #   check     Prints "own user: closed" and exits 0, or prints one "own user: <what is open>" line
 #             for each breach and exits 1. A breach is any of:
+#             - the machine's account list, or this account's groups, that cannot be read;
 #             - administering the machine, as admin says;
 #             - membership of docker, root, disk, lxd, incus-admin or libvirt;
 #             - write access to a Docker socket at /var/run/docker.sock that another account owns;

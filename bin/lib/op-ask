@@ -19,8 +19,9 @@
 # in requests of 40, each with its yes, and nothing is written before the last is answered. Exit 0
 # once answered, printing a "<file><tab><why>" line for each reference that was not read, or is of
 # no form the approver takes and so was not asked for, its file left as it was. Else say why, write
-# nothing and exit 1, as after 300 s with no answer to a request; where it is a file that cannot be
-# written, every file is left empty. The protocol is in team-op-approve's header.
+# nothing and exit 1, as after 300 s with no answer to a request or where a file cannot be opened
+# for writing; where a write fails, every file is left empty. The protocol is in team-op-approve's
+# header.
 #
 # The tests move the place under TEAM_SYSTEM_ROOT and may shorten the wait, never lengthen it
 # (TEAM_OP_ASK_SECONDS).

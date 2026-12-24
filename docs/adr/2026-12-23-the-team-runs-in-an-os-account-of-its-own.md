@@ -21,7 +21,7 @@ The account is a machine of its own to the team: its own machine name, checkouts
 - Daniel attaches by a login into the team account, and a step that needs an administrator is run in their own account, from a command the scripts print.
 - `teamd` still refuses a peer of another user, so the user at its command line is the team account's.
 - `team-doctor` and the refusal probe check the account, by one rule in `bin/lib/own-user`.
-- Two set-ups may stand on one machine, so what a session makes in a shared place carries its account in its name.
+- Two set-ups may stand on one machine, so a task's session tmp carries its account in its name.
 - On macOS the account must be logged in to a desktop of its own while the machine holds the team, since its services are LaunchAgents.
 - On a headless host Daniel signs in to 1Password in their own account, and only the values they approve there reach the team account.
 - An account parts the team from people, not one role from another: that stays confinement's.

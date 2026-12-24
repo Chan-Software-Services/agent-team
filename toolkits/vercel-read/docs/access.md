@@ -30,7 +30,7 @@ Two Vercel access tokens, each scoped to one project (Vercel's "Project" scope),
 The same 1Password item holds the Vercel team id (`team-id`) and the two project ids (`front-end-project-id`, `back-end-project-id`), which are not secret but stay out of this public repository.
 The toolkit holds only the references.
 `scripts/start-server.mjs` reads all five with `op read` when the session starts its MCP server, which raises one 1Password approval prompt; it then signs `op` out and serves from the same process, so the tokens exist only in that process's memory, never in an environment, a file, a transcript or a log, and any error text it writes or answers has each token replaced by `[redacted]`.
-Where the host has no 1Password app, that read asks `bin/team-op-approve` instead (`bin/lib/op-ask`).
+Where the host has the approver's place (`/run/agent-team-op`), that read asks `bin/team-op-approve` instead (`bin/lib/op-ask`).
 It reads only in an ops launch or in the assistant's read session (`bin/claude-assistant-read`): started in any other session, it exits 1 before it runs `op` (`servers/op-secret.mjs`).
 `team-worker` still gives the toolkit to the ops role alone; the read session is the assistant's own launch, one per production question of Daniel's.
 Before it serves, it checks that each token reaches its own project and is refused the other, and exits when either check fails.
