@@ -87,7 +87,7 @@ async function fixture(t) {
   const handler = (request, response) => {
     const url = new URL(request.url, `http://${request.headers.host}`);
     const query = Object.fromEntries(url.searchParams);
-    requests.push({ origin: url.origin, path: url.pathname, query, cookie: request.headers.cookie ?? "", agent: request.headers["user-agent"] ?? "", at: Date.now() });
+    requests.push({ origin: url.origin, path: url.pathname, query, cookie: request.headers.cookie ?? "", agent: request.headers["user-agent"] ?? "", connection: request.headers.connection ?? "", at: Date.now() });
     const html = (body) => {
       response.writeHead(200, { "content-type": "text/html; charset=utf-8" });
       response.end(`<!doctype html><meta name="viewport" content="width=device-width">${body}`);
@@ -434,20 +434,39 @@ describe("a context closed as its navigation off localhost is blocked", () => {
   // 204 it had not applied, Chromium started one unrouted from the page's timer. Each round here
   // makes two such closes, on a fresh browser, as soon as the first navigation is blocked. These
   // drive launched.mjs directly, not through the host.
-  // TIMING (temporary): where each case's time goes, and the same closes with no way out.
-  const timer = () => {
-    const spent = {};
-    const timed = async (name, promise) => {
-      const from = performance.now();
-      try {
-        return await promise;
-      } finally {
-        spent[name] = (spent[name] ?? 0) + performance.now() - from;
-      }
-    };
-    const line = () => Object.entries(spent).map(([name, ms]) => `${name} ${Math.round(ms)}`).join(", ");
-    return { timed, line };
+  const closesAtOnce = (title, query) => {
+    for (const engine of engines) {
+      test(`${engine}: ${title}`, async (t) => {
+        const proto = protoSession(t);
+        const site = await fixture(t);
+        if (!(await proto.engine(t, engine))) return;
+        const driver = launchedDriver(engine, { headless: true });
+        for (let round = 0; round < 10; round++) {
+          const browser = await driver.launch();
+          try {
+            for (const width of [390, 1440]) {
+              let onBlocked;
+              const blocked = new Promise((resolve) => (onBlocked = resolve));
+              const context = await guardedContext(browser, { viewport: { width, height: 844 } }, onBlocked);
+              const page = await context.newPage();
+              page.goto(`${site.url}page?away=${width < 600 ? "narrow" : "wide"}&slow=1500${query}`).catch(() => {});
+              await blocked;
+              await closeGuarded(context);
+            }
+          } finally {
+            await browser.close();
+          }
+        }
+        await sleep(500);
+        assert.equal(sentOffLocalhost(site), "", "nothing was sent off localhost");
+      });
+    }
   };
+  closesAtOnce("closeGuarded sends nothing off localhost in 10 rounds of two closes", "");
+  closesAtOnce("closeGuarded sends nothing off localhost with a second navigation 40 ms after the first", "&again=40");
+  closesAtOnce("closeGuarded sends nothing off localhost with a navigation every 15 ms", "&every=15");
+
+  // DIAG (temporary): when, and by which connection, a request left as a browser closed whole.
   const plainContext = async (browser, options, onBlocked) => {
     const context = await browser.newContext(options);
     await context.route((address) => !["localhost", "127.0.0.1"].includes(address.hostname), (route) => {
@@ -464,79 +483,62 @@ describe("a context closed as its navigation off localhost is blocked", () => {
     });
     return context;
   };
-  const closesAtOnce = (title, query, { only = engines, rounds = 10, plain = false } = {}) => {
+  const closedWhole = (title, { only = engines, rounds = 10, plain = false, each = false } = {}) => {
     for (const engine of only) {
       test(`${engine}: ${title}`, async (t) => {
         const proto = protoSession(t);
         const site = await fixture(t);
         if (!(await proto.engine(t, engine))) return;
-        const driver = launchedDriver(engine, { headless: true });
-        const { timed, line } = timer();
-        let blocks = 0;
+        const from = Date.now();
+        const say = (text) => console.log(`DIAG ${engine} [${title}] +${Date.now() - from}: ${text}`);
         for (let round = 0; round < rounds; round++) {
-          const browser = await timed("launch", driver.launch());
+          const launched = await launchedAfresh(`whole-${engine}-${round}-${plain}-${each}`);
+          const browser = await launched.launchedDriver(engine, { headless: true }).launch();
+          const windows = [];
           try {
+            const blocked = [];
             for (const width of [390, 1440]) {
-              let onBlocked;
-              const blocked = new Promise((resolve) => (onBlocked = resolve));
-              const counted = (url) => {
-                blocks++;
-                onBlocked(url);
-              };
-              const context = await timed("context", (plain ? plainContext : guardedContext)(browser, { viewport: { width, height: 844 } }, counted));
-              const page = await timed("page", context.newPage());
-              page.goto(`${site.url}page?away=${width < 600 ? "narrow" : "wide"}&slow=1500${query}`).catch(() => {});
-              await timed("blocked", blocked);
-              await timed("close", plain ? context.close() : closeGuarded(context));
+              const made = { width, blocks: 0 };
+              blocked.push(new Promise((resolve) => (made.onBlocked = () => {
+                if (!made.blocks++) say(`round ${round} width ${width} first block`);
+                resolve();
+              })));
+              made.context = await (plain ? plainContext : launched.guardedContext)(browser, { viewport: { width, height: 844 } }, made.onBlocked);
+              made.page = await made.context.newPage();
+              windows.push(made);
+              made.page.goto(`${site.url}page?away=${width < 600 ? "narrow" : "wide"}&slow=1500&every=15`).catch(() => {});
+            }
+            let late;
+            const all = await Promise.race([
+              Promise.all(blocked).then(() => "all blocked"),
+              new Promise((resolve) => (late = setTimeout(() => resolve("NOT all blocked in 20 s"), 20_000))),
+            ]);
+            clearTimeout(late);
+            say(`round ${round} ${all}: ${windows.map((made) => `${made.width} has ${made.blocks} blocks at ${made.page.url()}`).join("; ")}`);
+            if (!plain) launched.shutAllGuarded();
+            say(`round ${round} shut`);
+            if (each) {
+              await Promise.all(windows.map((made) => made.context.close()));
+              say(`round ${round} each context closed`);
             }
           } finally {
-            await timed("browser.close", browser.close());
+            await browser.close();
+            say(`round ${round} browser closed`);
           }
         }
         await sleep(500);
-        t.diagnostic(`TIMING ${engine} ${plain ? "plain " : ""}${query || "once"} ms: ${line()}, blocks ${blocks}, sent ${JSON.stringify(sentOffLocalhost(site))}`);
+        const origin = new URL(site.other).origin;
+        say(`sent: ${JSON.stringify(site.requests.filter((sent) => sent.origin === origin).map((sent) => `${sent.path} +${sent.at - from} connection ${sent.connection}`))}`);
         if (!plain) assert.equal(sentOffLocalhost(site), "", "nothing was sent off localhost");
       });
     }
   };
-  closesAtOnce("TIMING no way out, 3 rounds of two closes", "", { rounds: 3, plain: true });
-  closesAtOnce("TIMING no way out, 3 rounds with a navigation every 15 ms", "&every=15", { rounds: 3, plain: true });
-  closesAtOnce("TIMING a way out, 3 rounds with a navigation every 15 ms", "&every=15", { rounds: 3 });
-  closesAtOnce("TIMING a way out, 3 rounds with a navigation every 15 ms and no late load", "&every=15&slow=0", { rounds: 3 });
-  closesAtOnce("closeGuarded sends nothing off localhost in 10 rounds of two closes", "");
-  closesAtOnce("closeGuarded sends nothing off localhost with a second navigation 40 ms after the first", "&again=40");
-  closesAtOnce("closeGuarded sends nothing off localhost with a navigation every 15 ms", "&every=15");
+  // The host's stop and a signal close a browser whole, with no closeGuarded for its contexts.
+  closedWhole("a browser closed whole after shutAllGuarded sends nothing off localhost");
+  closedWhole("DIAG a browser closed whole with no way out", { only: ["firefox", "webkit"], rounds: 6, plain: true });
+  closedWhole("DIAG a browser closed whole after shutAllGuarded and each context closed", { each: true });
 
   for (const engine of engines) {
-    // The host's stop and a signal close a browser whole, with no closeGuarded for its contexts.
-    test(`${engine}: a browser closed whole after shutAllGuarded sends nothing off localhost`, async (t) => {
-      const proto = protoSession(t);
-      const site = await fixture(t);
-      if (!(await proto.engine(t, engine))) return;
-      const { timed, line } = timer();
-      for (let round = 0; round < 10; round++) {
-        const launched = await timed("import", launchedAfresh(`whole-${engine}-${round}`));
-        const browser = await timed("launch", launched.launchedDriver(engine, { headless: true }).launch());
-        try {
-          const blocked = [];
-          for (const width of [390, 1440]) {
-            let onBlocked;
-            blocked.push(new Promise((resolve) => (onBlocked = resolve)));
-            const context = await timed("context", launched.guardedContext(browser, { viewport: { width, height: 844 } }, onBlocked));
-            const page = await timed("page", context.newPage());
-            page.goto(`${site.url}page?away=${width < 600 ? "narrow" : "wide"}&slow=1500&every=15`).catch(() => {});
-          }
-          await timed("blocked", Promise.all(blocked));
-          launched.shutAllGuarded();
-        } finally {
-          await timed("browser.close", browser.close());
-        }
-      }
-      await sleep(500);
-      t.diagnostic(`TIMING ${engine} whole ms: ${line()}`);
-      assert.equal(sentOffLocalhost(site), "", "nothing was sent off localhost");
-    });
-
     test(`${engine}: shutAllGuarded shuts every way out, open or opened later, and leaves localhost alone`, async (t) => {
       const proto = protoSession(t);
       const site = await fixture(t);
