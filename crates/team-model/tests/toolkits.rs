@@ -3,11 +3,11 @@
 use std::collections::BTreeMap;
 use std::path::Path;
 
+use team_model::builtin_servers::BuiltinServer;
 use team_model::check::toolkits::{
     Kind, ONE_OWNER, Shipped, Toolkit, one_owner, problems as toolkit_problems, read,
 };
 use team_model::check::{Problem, Tree};
-use team_model::codegraph::BuiltinServer;
 use team_model::rules::{self, Rule};
 
 #[derive(Default)]
@@ -198,17 +198,14 @@ fn a_skill_an_agent_and_a_server_of_one_name_are_three_names_not_one() {
 
 #[test]
 fn a_server_named_as_one_the_launch_adds_is_refused_naming_the_launch_as_its_other_owner() {
-    assert_eq!(BuiltinServer::NAMES, ["team", "codegraph"]);
-    let tree = Memory::default()
-        .file("toolkits/a/.mcp.json", &servers(&["team", "fine"]))
-        .file("toolkits/b/.mcp.json", &servers(&["codegraph"]));
+    assert_eq!(BuiltinServer::NAMES, ["team"]);
+    let tree = Memory::default().file("toolkits/a/.mcp.json", &servers(&["team", "fine"]));
     let (toolkits, unread) = read(&tree);
     assert_eq!(path_line_and_reason(&unread), Vec::<String>::new());
     assert_eq!(
         path_line_and_reason(&one_owner(&toolkits)),
         [
             "toolkits/a/.mcp.json:3: toolkit a ships a server named team, which the launch adds itself, so the launch's would replace it",
-            "toolkits/b/.mcp.json:3: toolkit b ships a server named codegraph, which the launch adds itself, so the launch's would replace it",
         ]
     );
 }
