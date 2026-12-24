@@ -4400,6 +4400,125 @@ worker_browsers() {
   assert_equal "$(worker_browsers)" $'unset\nunset\nunset'
 }
 
+# no_real_browser <what the machine lacks>: ends a test that opens a page in a real browser on a
+# machine that cannot: a skip saying <what the machine lacks>, and under AGENT_TEAM_REAL_BROWSER=1,
+# which CI's toolkits job sets once it has installed the browser's tools, a failure saying it, so
+# a job that lost one of them does not pass by skipping.
+no_real_browser() {
+  if [[ ${AGENT_TEAM_REAL_BROWSER:-} == 1 ]]; then
+    echo "AGENT_TEAM_REAL_BROWSER=1, and this machine has $1" >&2
+    return 1
+  fi
+  skip "$1"
+}
+
+# real_axi: the installed chrome-devtools-axi: the one on PATH, as a worker's session finds it,
+# else the one servers/install put in the checkout the tests run from; nothing when neither is.
+real_axi() {
+  command -v chrome-devtools-axi && return
+  local installed=$RUN_CHECKOUT/servers/node_modules/.bin/chrome-devtools-axi
+  [[ ! -x $installed ]] || echo "$installed"
+}
+
+# real_chrome_server <axi>: the installed chrome-devtools-mcp package's directory: the one
+# servers/install put in the checkout the tests run from, else the one beside <axi>'s own package,
+# where `npm install -g` puts both; nothing when neither is.
+real_chrome_server() {
+  local package modules
+  modules=$(realpath "$1")
+  modules=${modules%/chrome-devtools-axi/*}
+  for package in "$RUN_CHECKOUT/servers/node_modules/chrome-devtools-mcp" "$modules/chrome-devtools-mcp"; do
+    [[ -f $package/build/src/bin/chrome-devtools-mcp.js ]] || continue
+    echo "$package"
+    return
+  done
+}
+
+# free_port: a TCP port of this machine's own address that nothing listens on now.
+free_port() {
+  node -e 'const s = require("node:net").createServer().listen(0, "127.0.0.1", () => { console.log(s.address().port); s.close(); });'
+}
+
+# serve_page <title> <port file>: serves one page with <title> on this machine's own address, at a
+# port of the system's choosing that it writes to <port file>, until it is killed. It becomes the
+# server, so a caller that starts it in the background has the server's own process id.
+serve_page() {
+  exec node -e '
+    const [title, portFile] = process.argv.slice(1);
+    const server = require("node:http").createServer((request, response) => {
+      response.writeHead(200, { "content-type": "text/html" });
+      response.end(`<!doctype html><title>${title}</title><h1>${title}</h1>`);
+    });
+    server.listen(0, "127.0.0.1", () => {
+      require("node:fs").writeFileSync(`${portFile}.new`, String(server.address().port));
+      require("node:fs").renameSync(`${portFile}.new`, portFile);
+    });
+  ' "$1" "$2"
+}
+
+# The one test here with a real browser: every other gives team-worker a stub or none. It reads
+# what the machine has by itself and never from team-worker's settings, so a team-worker that
+# gives the session no browser fails it and does not skip it.
+@test "a planner's own browser opens a page of this machine's in its write domain and reads its title" {
+  local axi server planner_bash name value page_port page_pid tries=0 title="A page of this machine's"
+  [[ $(uname -s) == Darwin ]] || (($(python3 -I "$REPO_ROOT/bin/lib/confine.py" --abi) >= 3)) ||
+    no_real_browser "no Landlock write domain in its kernel"
+  command -v node >/dev/null || no_real_browser "no node on PATH"
+  unset TEAM_CHROME
+  # shellcheck source=bin/lib/chrome.sh
+  source "$REPO_ROOT/bin/lib/chrome.sh"
+  [[ -n $(chrome_path) ]] || no_real_browser "no browser"
+  axi=$(real_axi)
+  [[ -n $axi ]] || no_real_browser "no chrome-devtools-axi"
+  server=$(real_chrome_server "$axi")
+  [[ -n $server ]] || no_real_browser "no chrome-devtools-mcp"
+  # The server where the settings name it, in the test's own copy of the code.
+  mkdir -p "$REPO_ROOT/servers/node_modules"
+  ln -s "$server" "$REPO_ROOT/servers/node_modules/chrome-devtools-mcp"
+  # On a Mac the write domain is Seatbelt's, entered once its switch is on.
+  if [[ $(uname -s) == Darwin ]]; then
+    mkdir -p "$HOME/.config/agent-team/confine"
+    touch "$HOME/.config/agent-team/confine/seatbelt-on"
+  fi
+
+  open_task T7
+  run_bin -0 team-worker T7 planner "$wt1" -- go
+  planner_bash=$(session_directory T7 planner.proj)/bash
+
+  # The browser's environment is the launched session's own: what its settings give it and
+  # nothing of the session the tests run in. The bridge's port is the test's, since the one axi
+  # takes from the session's name may be another session's on this machine, and so is its wait
+  # for the browser, which a loaded machine's first start can take past axi's 30 seconds.
+  unset "${!CHROME_DEVTOOLS_@}"
+  while IFS=$'\t' read -r name value; do
+    export "$name=$value"
+  done < <(jq -r '.env | to_entries[] | select(.key | startswith("CHROME_DEVTOOLS_")) | [.key, .value] | @tsv' \
+    "$(generated settings planner)")
+  CHROME_DEVTOOLS_AXI_PORT=$(free_port)
+  export CHROME_DEVTOOLS_AXI_PORT CHROME_DEVTOOLS_AXI_BRIDGE_TIMEOUT_MS=110000
+
+  serve_page "$title" "$BATS_TEST_TMPDIR/page-port" 3>&- &
+  page_pid=$!
+  until [[ -e $BATS_TEST_TMPDIR/page-port ]]; do
+    if ((++tries > 100)); then
+      kill "$page_pid"
+      echo "the page's server named no port within 10 seconds" >&2
+      return 1
+    fi
+    pause 0.1
+  done
+  page_port=$(<"$BATS_TEST_TMPDIR/page-port")
+
+  cd "$wt1"
+  run "$planner_bash" "'$axi' open 'http://127.0.0.1:$page_port/' 2>&1"
+  # What the test started ends before an assertion can end the test: the bridge and its browser
+  # by the session's own name, and the page's server.
+  "$planner_bash" "'$axi' stop" >/dev/null 2>&1 || true
+  kill "$page_pid"
+  assert_contains "$output" "title: $title"
+  assert_equal "$status" 0
+}
+
 @test "a builder in ticket NN's worktree is T<n>-builder-NN, logs ticket and the ticket branch, and has files of its own" {
   thread T7
   opened T7 proj feat/T7-one "$wt1"
