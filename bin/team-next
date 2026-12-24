@@ -75,11 +75,16 @@
 # -2, -3 and so on, in the sending builder's project; the next phase is started by --fill (below),
 # at any cap. Each is launched as a builder with the toolkits of the task's latest builder launch in
 # its project (launch_in in bin/lib/ledger.jq: one naming no project counts), else of its latest
-# builder launch. A DONE <NN> with tickets of its phase left is logged and checked the same way, but
-# its hand-off is --fill's at any cap (below), run once the report's events are logged, so that it
-# reads the DONE's ticket as done; from the task worktree with cap 1 and no built ticket, none ready
-# is still a refusal, where in a phase whose cap is above 1, while the phase being built has a built
-# ticket, or after a ticket worktree's integration, it is none, since others may run.
+# builder launch. Every launch team-next makes, a reviewer's, a fix round's and a relaunch's too,
+# carries only those of its earlier launch's toolkits that this checkout has: one whose directory
+# toolkits/<name>/ is gone is left out, with the line "T<n>'s earlier launch had the toolkit <name>,
+# which this checkout no longer has, so the new one goes without it"; one it has that the project
+# does not list is team-worker's refusal, unless it is skills-only. A DONE <NN> with tickets of its
+# phase left is logged and checked the same way, but its hand-off is --fill's at any cap (below),
+# run once the report's events are logged, so that it reads the DONE's ticket as done; from the task
+# worktree with cap 1 and no built ticket, none ready is still a refusal, where in a phase whose cap
+# is above 1, while the phase being built has a built ticket, or after a ticket worktree's
+# integration, it is none, since others may run.
 # --fill, with no report, takes the same task checks and needs a plan-approved; it launches the
 # ready tickets of the phase being built (the earliest with a ticket not done), as team-tickets
 # T<n> --json reads them (its refusal is its own). A phase's cap is the latest plan-approved's
@@ -1551,6 +1556,23 @@ launch_kits() {
     | [.toolkits[]?] | join("\n")' -r --arg role "$1" --arg project "$2" <<<"$events"
 }
 
+# carry_toolkits <an earlier launch's toolkits, one a line>: sets its caller's toolkits to the
+# --toolkit options of the new launch, leaving out each toolkit this checkout no longer has (no
+# toolkits/<name>/), with one line on stdout naming it.
+carry_toolkits() {
+  local kit
+  toolkits=()
+  while IFS= read -r kit; do
+    if [[ -z $kit ]]; then
+      continue
+    elif [[ -d $TEAM_CODE/toolkits/$kit ]]; then
+      toolkits+=(--toolkit "$kit")
+    else
+      echo "$task's earlier launch had the toolkit $kit, which this checkout no longer has, so the new one goes without it"
+    fi
+  done <<<"$1"
+}
+
 # close_replaced <old pr url> <new pr url>: the PR a branch replaced, closed with a comment linking
 # the new PR, once the new PR's report is logged; an old PR already closed or merged is left as it
 # is, and one GitHub will not close prints the command to run, which holds nothing up.
@@ -1579,17 +1601,17 @@ close_replaced() {
 # hand_off <role> <template> <name> <project> <worktree> [<team-brief option>...]: renders the
 # brief (refused when a launch read it, with --force when one exists that none did), logs the
 # events, and launches <role> in <worktree> with the toolkits launch_kits gives <role> in
-# <project>.
+# <project>, those carry_toolkits keeps.
 hand_off() {
-  local role=$1 template=$2 name=$3 project=$4 worktree=$5 force=() toolkits=() kit kits brief id status
+  local role=$1 template=$2 name=$3 project=$4 worktree=$5 force=() toolkits=() kits brief id status
   brief_force "$name"
   kits=$(launch_kits "$role" "$project") || exit 1
-  while IFS= read -r kit; do [[ -z $kit ]] || toolkits+=(--toolkit "$kit"); done <<<"$kits"
 
   brief=$(sibling team-brief "$task" "$template" --project "$project" --name "$name" "${@:6}" "${force[@]}") || exit
   log_events
   [[ -z ${replaced_old:-} ]] || close_replaced "$replaced_old" "$url"
   echo "brief $brief"
+  carry_toolkits "$kits"
   id=$(sibling team-worker "$task" "$role" "$worktree" "${toolkits[@]}" -- "Read your brief at $brief") || {
     status=$?
     echo "${0##*/}: the launch failed; run the same command again to finish it, which logs nothing twice" >&2
@@ -1641,11 +1663,10 @@ cap_of() {
 # --ticket NN, which a rerun reuses) on team-brief --ticket; a room refusal (exit 75) of team-open
 # or team-worker stops the fill, naming NN and the tickets after it.
 launch_ticket() {
-  local n=$1 project=$2 cap=$3 rest=$4 name=build-$1 force=() toolkits=() kit kits worktree opened brief id rc out said
+  local n=$1 project=$2 cap=$3 rest=$4 name=build-$1 force=() toolkits=() kits worktree opened brief id rc out said
   local session=$task-builder
   brief_force "$name"
   kits=$(launch_kits builder "$project") || exit 1
-  while IFS= read -r kit; do [[ -z $kit ]] || toolkits+=(--toolkit "$kit"); done <<<"$kits"
   if ((cap == 1)); then
     worktree=$(project_worktree "$project") || exit
     brief=$(sibling team-brief "$task" builder-ticket --project "$project" --name "$name" --set "ticket=$n" "${force[@]}") || exit
@@ -1665,6 +1686,7 @@ launch_ticket() {
     session+=-$n
   fi
   echo "brief $brief"
+  carry_toolkits "$kits"
   sibling_said '' team-worker "$task" builder "$worktree" "${toolkits[@]}" -- "Read your brief at $brief"
   id=$out said=${said:-it printed nothing}
   if ((rc == 75)); then
@@ -1727,10 +1749,11 @@ relaunch_prog='$sessions_f[0] as $sessions | . as $events
 # tickets after them, ", NN" each>: relaunches each one's gone builder (relaunch_prog) that was
 # stowed or crashed in its ticket worktree on team-brief T<n> resume or resume-crash --ticket NN
 # --name resume-build-NN (the lowest -k from 2 after it whose brief no launch read), as
-# T<n>-builder-NN with its launch's toolkits, and names each running one's other gone builder; a
-# built ticket's missing worktree is named by built_lines; a room refusal (exit 75) stops the fill.
+# T<n>-builder-NN with its launch's toolkits, those carry_toolkits keeps, and names each running
+# one's other gone builder; a built ticket's missing worktree is named by built_lines; a room
+# refusal (exit 75) stops the fill.
 relaunch() {
-  local running_json plan report=null file entry kind n session project worktree name k toolkits=() kit brief force
+  local running_json plan report=null file entry kind n session project worktree name k toolkits=() brief force
   local is_built
   local -a entries=() sets=()
   local rc out said rest i j
@@ -1774,8 +1797,7 @@ relaunch() {
     fi
     brief=$(sibling team-brief "$task" "$kind" --ticket "$n" --project "$project" --name "$name" "${sets[@]}" "${force[@]}") || exit
     echo "brief $brief"
-    toolkits=()
-    while IFS= read -r kit; do [[ -z $kit ]] || toolkits+=(--toolkit "$kit"); done < <(jq -r '.toolkits[]' <<<"$entry")
+    carry_toolkits "$(jq -r '.toolkits[]' <<<"$entry")"
     sibling_said '' team-worker "$task" builder "$worktree" "${toolkits[@]}" -- "Read your brief at $brief"
     said=${said:-it printed nothing}
     if ((rc == 75)); then
