@@ -69,10 +69,13 @@ The program that reads nothing needs no pass, so its bound is the start and the 
 
 **A day, whoever asks.**
 Let something keep what earlier reads learned, and let only reads look at the ledger.
-By the argument above, each new line must still be looked at once before the next answer is given, and parsed once if that answer or a later one carries its event.
+By the argument above, each new line must still be looked at once before the next answer is given, and parsed once, then or later, before the first answer that carries its event.
 Each answer must still be printed each time it is asked for.
-So a day costs at least one pass over the lines that came between the last answer before that day and its own last answer, one parse of those whose event an answer of that day is the first to carry, and one print for each answer given.
-A line logged after a day's last answer is paid for on a later day, so over many days each line that comes before an answer is looked at once.
+So a day costs at least one pass over the lines that came between the last answer before that day and its own last answer, one parse of those among them whose event an answer of that day carries, and one print for each answer given.
+No read before that day's could have looked at those lines, so none could have paid for them.
+An older line whose event a day's answer is the first to carry may have been parsed on an earlier day, by a read that looked at it and kept its values, so its parse is charged to no one day.
+A line logged after a day's last answer is paid for on a later day.
+So over many days each line that comes before an answer is looked at once, and each line whose event an answer carries is parsed once.
 Something that looked at the ledger between reads could pay for a line on an earlier day than this says, but not for fewer lines over many days.
 
 The distance between the two bounds is the price of keeping nothing: for one read it is the pass over the old lines, the start, the compile and the parse, everything but the print.
