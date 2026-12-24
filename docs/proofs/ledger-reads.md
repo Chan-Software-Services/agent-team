@@ -71,7 +71,8 @@ The program that reads nothing needs no pass, so its bound is the start and the 
 Let something keep what earlier reads learned.
 By the argument above, each new line must still be looked at once before the next answer is given, and parsed once if that answer or a later one carries its event.
 Each answer must still be printed each time it is asked for.
-So a day costs at least one pass over that day's new lines, one parse of those that an answer carries, and one print for each answer given.
+So a day costs at least one pass over the lines that came between the last answer before that day and its own last answer, one parse of those whose event an answer of that day is the first to carry, and one print for each answer given.
+A line logged after a day's last answer is paid for on a later day, so over many days each line that comes before an answer is looked at once.
 
 The distance between the two bounds is the price of keeping nothing: for one read it is the pass over the old lines, the start, the compile and the parse, everything but the print.
 
@@ -185,15 +186,15 @@ What makes a figure doubtful:
 - The prices are those of one command each, and not shown to be the least.
   The pass is a `grep` for one fixed text, its own start included, since a look that tells nothing about a line finds no event.
   The parse reads each line as raw text first, and jq's own parse is cheaper.
-  With the cheapest pass printed above, a `cat` that tells nothing at all, and jq's own parse, the bounds are 0.0081, 0.0084, 0.0402 and 0.4231 seconds for the first four reads, and the after figures are 9.2, 32, 9.6 and 3.9 times those and not 4.2, 15, 7.3 and 3.5.
+  Take the cheapest pass printed above, a `cat` that tells nothing at all, and for the open tasks and every event lower the parse by the mean difference between the two parses printed: the bounds are then 0.0081, 0.0084, 0.0402 and 0.4231 seconds for the first four reads, and the after figures are 9.2, 32, 9.6 and 3.9 times those and not 4.2, 15, 7.3 and 3.5.
   So the ratios under "Gap" are at the prices in the table, and a cheaper tool would widen them.
 - A price under about 0.001 seconds is near what the shell's `time` can tell apart.
   The parse and the print of nothing, 0.0006 and 0.0001, should be 0, so the bound of the read of nothing is taken as its start and compile, 0.0037, and not the 0.0044 printed.
-- The compile is priced for the definitions `ledger-slice.awk` picks, which may be one too many, so a bound may be too high by part of its compile column, 0.0046 seconds at most.
+- The compile is priced by running the program on no input, with the definitions `ledger-slice.awk` picks, which may be one too many, so a bound may be too high by part of its compile column, 0.0046 seconds at most.
   With no compile at all, one task's ratio would be 4.9 and not 4.2.
 - The two rounds of one read differ by up to 0.040 seconds before and 0.069 after, and one task's after by 0.013 of about 0.075, so no more than two figures of a ratio mean anything.
 - Picking the definitions was timed for `ledger_events` alone, and its 0.0054 stands for all five reads.
-- The parts are timed apart from the whole reads, so their sum may miss the whole by a few hundredths of a second.
+- The parts are timed apart from the whole reads, so their sum may miss the whole: it is 0.066 seconds too much for every event, and 0.007 for the open tasks.
 
 ## Gap
 
@@ -240,7 +241,7 @@ One change is not the filter's or the lighter load's: `task_events` worked out t
 **The price of keeping nothing.**
 For one read of the open tasks' events, the bound is 0.0530 and its print is 0.0176, so keeping nothing costs 0.035 seconds a read at the bound.
 In the last 30 days that logged an event, this ledger grew by 1,314 lines and 444,158 bytes a day, and on the biggest of them by 4,631 lines and 1,675,008 bytes.
-At the prices above, a pass over a day's new lines and a parse of them all cost about 0.006 CPU seconds, and 0.024 on the biggest day, so nearly all that a day must cost is printing answers.
+At the prices above, a pass over as many new lines and a parse of them all cost about 0.006 CPU seconds, and 0.024 on the biggest day, so nearly all that a day must cost is printing answers.
 
 ## The day's total, an estimate
 
