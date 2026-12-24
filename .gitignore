@@ -5,6 +5,9 @@ tasks/*/mcp.*.json
 # The load check's scratch from before it ran in .claude/worktrees/load-check, still on the machines
 # that ran it then: drop the line once no machine has it
 .claude/load-check/
+# CodeGraph's index from before the team dropped it (T1012), still in worktrees made before then:
+# drop the line once no machine has one
+/.codegraph/
 tasks/T0/
 .scratch/
 

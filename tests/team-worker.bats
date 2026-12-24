@@ -342,126 +342,25 @@ run_fake() {
   assert_equal "$(jq -c '.mcpServers.team.args' "$t/mcp.builder.proj--03.json")" '["mcp","--task","T7","--session","T7-builder-03"]'
 }
 
-# codegraph_stub: a codegraph on PATH whose status answers for the directory it is given, indexed
-# when its .codegraph/codegraph.db is there, and whose init makes that file; with
-# $STUB_FIXTURES/init-fails, init leaves a part-built one and exits 3, with init-hangs it sleeps 30
-# s.
-codegraph_stub() {
-  stub_command codegraph
-  stub_script codegraph <<'SH'
-dir=${!#}
-case $1 in
-  status)
-    jq -cn --arg dir "$dir" --argjson indexed "$([[ -f $dir/.codegraph/codegraph.db ]] && echo true || echo false)" \
-      '{initialized: $indexed, projectPath: $dir}' ;;
-  init)
-    : >"$dir/.codegraph/codegraph.db"
-    [[ ! -e $STUB_FIXTURES/init-fails ]] || exit 3
-    [[ ! -e $STUB_FIXTURES/init-hangs ]] || sleep 30 ;;
-esac
-SH
-}
-
-# index_worktree <worktree>: CodeGraph's index in <worktree>, as a finished codegraph index leaves
-# it, and a stub codegraph on PATH.
-index_worktree() {
-  mkdir -p "$1/.codegraph"
-  : >"$1/.codegraph/codegraph.db"
-  codegraph_stub
-}
-
-# codegraph_server <worktree> [<code checkout>]: the codegraph server team render-config mcp gives a
-# launch in <worktree>: the team's stand-in, team codegraph-mcp, from the code checkout (the
-# repository's own by default) for <worktree> and the stub on PATH (no npm shim, so the found
-# program).
-codegraph_server() {
-  jq -cn --arg code "${2:-$REPO_ROOT}" --arg cg "$BATS_TEST_TMPDIR/stubs/codegraph" --arg wt "$(realpath "$1")" '{command: "\($code)/bin/team",
-    args: ["codegraph-mcp", "--worktree", $wt, "--program", $cg],
-    env: {CODEGRAPH_TELEMETRY: "0", DO_NOT_TRACK: "1"}, timeout: 120000,
-    alwaysLoad: true}'
-}
-
-@test "a planner, builder or reviewer in an indexed worktree with codegraph on PATH has CodeGraph's server, always loaded, and is allowed codegraph_explore" {
-  open_task T7
-  index_worktree "$wt1"
-  local role t=$TEAM_HOME/tasks/T7
-  for role in planner builder reviewer; do
-    run_bin -0 team-worker T7 "$role" "$wt1" -- go
-    assert_equal "$role: $(jq -c .mcpServers.codegraph "$t/mcp.$role.proj.json")" "$role: $(codegraph_server "$wt1")"
-    assert_equal "$role: $(jq -c '.mcpServers | keys' "$t/mcp.$role.proj.json")" "$role: [\"codegraph\",\"team\"]"
-    jq -e '.permissions.allow | index("mcp__codegraph__codegraph_explore")' "$t/settings.$role.proj.json" >/dev/null
-  done
-  # The launch syncs the index and starts no server: that is Claude Code's to start.
-  assert_equal "$(stub_calls codegraph | jq -r '.[0]' | sort -u | paste -sd ' ')" "status sync"
-}
-
-@test "the first planner, builder or reviewer in a fresh worktree of a project with CodeGraph has its server, on an index the launch built" {
-  open_task T7
-  codegraph_stub
-  local role t=$TEAM_HOME/tasks/T7
-  for role in planner builder reviewer; do
-    rm -rf "${wt1:?}/.codegraph"
-    rm -f "$STUB_CALLS/codegraph.log"
-    mkdir "$wt1/.codegraph"
-    printf '%s\n' '*' '!.gitignore' >"$wt1/.codegraph/.gitignore"
-    run_bin -0 team-worker T7 "$role" "$wt1" -- go
-    assert_equal "$role: $(jq -c '.mcpServers | keys' "$t/mcp.$role.proj.json")" "$role: [\"codegraph\",\"team\"]"
-    assert_equal "$role: $(jq -c .mcpServers.codegraph "$t/mcp.$role.proj.json")" "$role: $(codegraph_server "$wt1")"
-    assert_equal "$(stub_calls codegraph | jq -r '.[0]' | paste -sd ' ')" "status init status"
-    assert_contains "$(cat "$(prompt_file)")" "## The CodeGraph server"
-  done
-}
-
-@test "a first index that fails or runs out of time is said on stderr, and the session starts without CodeGraph's server or duty" {
-  open_task T7
-  codegraph_stub
-  local how ended t=$TEAM_HOME/tasks/T7
-  for how in fails:3 hangs:124; do
-    ended=${how#*:}
-    rm -rf "${wt1:?}/.codegraph"
-    rm -f "$STUB_FIXTURES"/init-*
-    mkdir "$wt1/.codegraph"
-    : >"$STUB_FIXTURES/init-${how%:*}"
-    TEAM_CODEGRAPH_STEP_SECONDS=1 run_bin -0 --separate-stderr team-worker T7 builder "$wt1" -- go
-    # The build left a codegraph.db behind, which is no index to serve.
-    [[ -f $wt1/.codegraph/codegraph.db ]]
-    assert_equal "$(jq -c '.mcpServers | keys' "$t/mcp.builder.proj.json")" '["team"]'
-    assert_contains "$stderr" "team-worker: T7-builder starts without CodeGraph's server: CodeGraph: \`codegraph init $(realpath "$wt1")\` exited $ended"
-    run -1 grep -F 'CodeGraph' "$(prompt_file)"
-  done
-}
-
-@test "a planner, builder or reviewer in a worktree with no CodeGraph index has no CodeGraph server, though codegraph is on PATH" {
+@test "a planner, builder or reviewer has the team's server alone, no codegraph call and no word of CodeGraph, though codegraph is on PATH and its index in the worktree" {
   open_task T7
   stub_command codegraph
+  stub_script codegraph <<<'jq -cn --arg dir "${!#}" "{initialized: true, projectPath: \$dir}"'
+  mkdir "$wt1/.codegraph"
+  : >"$wt1/.codegraph/codegraph.db"
   local role t=$TEAM_HOME/tasks/T7
   for role in planner builder reviewer; do
-    run_bin -0 team-worker T7 "$role" "$wt1" -- go
+    run_bin -0 --separate-stderr team-worker T7 "$role" "$wt1" -- go
+    assert_equal "$role: $(grep -i 'codegraph' <<<"$stderr" || true)" "$role: "
     assert_equal "$role: $(jq -c '.mcpServers | keys' "$t/mcp.$role.proj.json")" "$role: [\"team\"]"
+    run -1 grep -iF 'codegraph' "$(prompt_file)"
   done
-  # A project with no .codegraph/ did not choose CodeGraph, so the launch indexes nothing.
   assert_equal "$(stub_calls codegraph)" ""
 }
 
-@test "an ops session in an indexed worktree has the team's server and no CodeGraph server" {
-  index_worktree "$wt1"
-  open_task T7
-  ops_stub
-  run_bin -0 team-worker T7 ops "$wt1" --toolkit prod-read --request "$(ops_request "$OPS_COORDINATOR")" -- go
-  assert_equal "$(jq -c '.mcpServers | has("codegraph"), has("team")' "$(generated mcp ops)" | tr '\n' ' ')" "false true "
-}
-
-@test "a topic in an indexed worktree has neither the team's server nor CodeGraph's" {
-  index_worktree "$wt1"
-  open_topic T7
-  run_bin -0 team-worker T7 topic "$wt1" -- go
-  assert_equal "$(jq -c .mcpServers "$TEAM_HOME/tasks/T7/mcp.topic.proj.json")" '{}'
-}
-
-@test "a toolkit's server named team or codegraph is replaced by the launch's built-in one" {
+@test "a toolkit's server named team is replaced by the launch's built-in one" {
   fake_checkout
-  index_worktree "$wt1"
-  echo '{"mcpServers": {"team": {"command": "kit-team"}, "codegraph": {"command": "kit-codegraph"}, "beta": {"command": "b"}}}' \
+  echo '{"mcpServers": {"team": {"command": "kit-team"}, "beta": {"command": "b"}}}' \
     >"$code/toolkits/kit-c/.mcp.json"
   open_task T7
   run_fake T7 planner "$wt1" --toolkit kit-c -- go
@@ -469,46 +368,7 @@ codegraph_server() {
   local mcp=$TEAM_HOME/tasks/T7/mcp.planner.proj.json
   assert_equal "$(jq -c .mcpServers.team "$mcp")" \
     "$(jq -cn --arg code "$code" '{command: "\($code)/bin/team", args: ["mcp", "--task", "T7", "--session", "T7-planner"]}')"
-  assert_equal "$(jq -c .mcpServers.codegraph "$mcp")" "$(codegraph_server "$wt1" "$code")"
   assert_equal "$(jq -c .mcpServers.beta "$mcp")" '{"command":"b"}'
-}
-
-# The CodeGraph line is the CodeGraph server's duty, roles/servers/codegraph/<role>.md, which
-# team-worker appends to a session's system prompt exactly when its MCP config holds the server.
-@test "a planner, builder or reviewer with CodeGraph's server is told to reach for it before grep, after the role and its toolkits' duties; one without the server is not" {
-  open_task T7
-  local line='In a worktree with a CodeGraph index (`.codegraph/`), find and understand code with the `codegraph_explore` tool, or `codegraph explore "<names or a question>"`, before grep, find or whole-file reads; grep stays right for literal text, config and files CodeGraph does not index'
-  local role file duty
-  for role in planner builder reviewer; do
-    duty="- $line."
-    [[ $role != reviewer ]] || duty="- $line, and still read the exact lines you cite."
-    assert_equal "$role: $(cat "$REPO_ROOT/roles/servers/codegraph/$role.md")" "$role: ## The CodeGraph server
-
-$duty"
-    run -1 grep -F 'codegraph_explore' "$REPO_ROOT/roles/$role.md"
-  done
-  # No index: no server, and no duty.
-  stub_command codegraph
-  for role in planner builder reviewer; do
-    run_bin -0 team-worker T7 "$role" "$wt1" -- go
-    run -1 grep -F 'CodeGraph' "$(prompt_file)"
-  done
-  index_worktree "$wt1"
-  for role in planner builder reviewer; do
-    run_bin -0 team-worker T7 "$role" "$wt1" --toolkit rust -- go
-    file=$(prompt_file)
-    assert_equal "$role: $(sed -n '/^# Project instructions/q; p' "$file")" "$role: $(cat "$REPO_ROOT/roles/$role.md")
-
-$(cat "$REPO_ROOT/toolkits/rust/roles/$role.md")
-
-$(cat "$REPO_ROOT/roles/servers/codegraph/$role.md")"
-  done
-  open_topic T8
-  run_bin -0 team-worker T8 topic "$wt1" -- go
-  run -1 grep -F 'CodeGraph' "$(prompt_file)"
-  ops_stub
-  run_bin -0 team-worker T7 ops "$wt1" --toolkit prod-read --request "$(ops_request "$OPS_COORDINATOR")" -- go
-  assert_equal "$(prompt_file)" "$REPO_ROOT/roles/ops.md"
 }
 
 @test "a launch whose built-in servers cannot be rendered dies naming team's last line, with no session started or logged" {
@@ -518,7 +378,7 @@ $(cat "$REPO_ROOT/roles/servers/codegraph/$role.md")"
 #!/usr/bin/env bash
 if [[ $1 == render-config ]]; then
   echo "team: a first line" >&2
-  echo "the worktree is not a directory" >&2
+  echo "the launcher is not an absolute path" >&2
   exit 1
 fi
 exec "$(dirname "$0")/team.real" "$@"
@@ -527,7 +387,7 @@ EOF2
   open_task T7
   run_fake T7 planner "$wt1" -- go
   assert_equal "$status" 1
-  assert_equal "$output" "team-worker: could not render the launch's built-in MCP servers: the worktree is not a directory"
+  assert_equal "$output" "team-worker: could not render the launch's built-in MCP servers: the launcher is not an absolute path"
   assert_equal "$(stub_calls claude)" ""
   assert_equal "$(launches)" ""
 }
@@ -1202,7 +1062,7 @@ TOML
     "**Trusted repo**: a worker's working directory is a linked git worktree of one of those repositories, on its task's branch, with origin at that repository on GitHub: github.com/owner/proj"
 }
 
-@test "every role's settings run the fence and command guard hooks and then the CodeGraph reminder on Bash and the session records guard on Read, Grep, Glob and Bash; the planner's and reviewer's add the edit hook" {
+@test "every role's settings run the fence and command guard hooks on Bash and the session records guard on Read, Grep, Glob and Bash; the planner's and reviewer's add the edit hook" {
   open_task T7
   local role settings
   for role in planner builder reviewer; do
@@ -1210,8 +1070,7 @@ TOML
     settings=$TEAM_HOME/tasks/T7/settings.$role.proj.json
     assert_equal "$(jq -r '.hooks.PreToolUse[] | select(.matcher == "Bash") | .hooks[] | [.command] + .args | join(" ")' "$settings")" \
       "$REPO_ROOT/bin/team guard fence
-$REPO_ROOT/bin/hooks/command-guard
-$REPO_ROOT/bin/team hook codegraph-reminder"
+$REPO_ROOT/bin/hooks/command-guard"
     assert_equal "$(jq -r '.hooks.PreToolUse[] | select(.matcher == "Read|Grep|Glob|Bash") | .hooks[].command' "$settings")" \
       "$REPO_ROOT/bin/hooks/session-records-guard"
     if [[ $role == builder ]]; then
@@ -1230,7 +1089,7 @@ $REPO_ROOT/bin/team hook codegraph-reminder"
     -x $REPO_ROOT/bin/hooks/session-records-guard ]]
 }
 
-@test "every role's generated settings keep onFailure block and the timeout on each PreToolUse guard hook, and no onFailure on the reminder" {
+@test "every role's generated settings keep onFailure block and the timeout on each PreToolUse guard hook" {
   open_task T7
   ops_stub
   local role settings expected
@@ -1243,7 +1102,6 @@ $REPO_ROOT/bin/team hook codegraph-reminder"
     settings=$(generated settings "$role")
     expected="team guard fence block 60
 command-guard block 60
-team hook codegraph-reminder null 10
 session-records-guard block 60"
     case $role in
       planner | reviewer) expected+=$'\nscratch-only-edits block 30' ;;
@@ -1251,8 +1109,6 @@ session-records-guard block 60"
     esac
     assert_equal "$(jq -r '.hooks.PreToolUse[].hooks[] | "\(if (.command | endswith("/bin/team")) then [.command | ltrimstr("'"$REPO_ROOT"'/bin/")] + .args | join(" ") else .command | ltrimstr("'"$REPO_ROOT"'/bin/hooks/") end) \(.onFailure) \(.timeout)"' "$settings" | sort)" \
       "$(sort <<<"$expected")"
-    # The reminder only informs, so its entry has no onFailure at all: a failure never blocks.
-    assert_equal "$(jq '[.hooks.PreToolUse[].hooks[] | select(.args == ["hook", "codegraph-reminder"]) | has("onFailure")]' "$settings" | jq -c .)" '[false]'
     # The write hook holds ops to its one file, and planners and reviewers to .scratch/.
     case $role in
       planner | reviewer) expected='[]' ;;
@@ -2026,7 +1882,7 @@ role_texts() {
   done
 }
 
-@test "every role's settings name its role in AGENT_TEAM_ROLE, print the gh-axi banner and sync CodeGraph at session start and log each denial" {
+@test "every role's settings name its role in AGENT_TEAM_ROLE, print the gh-axi banner at session start and log each denial" {
   open_task T7
   ops_stub
   local role settings
@@ -2039,12 +1895,12 @@ role_texts() {
     settings=$(generated settings "$role")
     assert_equal "$(jq -r .env.AGENT_TEAM_ROLE "$settings")" "$role"
     assert_equal "$(jq -c '[.hooks.SessionStart[].hooks[] | [.command, .timeout]]' "$settings")" \
-      "$(jq -cn --arg code "$REPO_ROOT" '[["\($code)/bin/hooks/axi-banner", 10], ["\($code)/bin/hooks/codegraph-sync", 60]]')"
-    assert_equal "$(jq -c '[.hooks.SessionStart[].hooks[].args]' "$settings")" '[["gh-axi"],[]]'
+      "$(jq -cn --arg code "$REPO_ROOT" '[["\($code)/bin/hooks/axi-banner", 10]]')"
+    assert_equal "$(jq -c '[.hooks.SessionStart[].hooks[].args]' "$settings")" '[["gh-axi"]]'
     assert_equal "$(jq -c '[.hooks.PermissionDenied[] | [.matcher, (.hooks[] | .command, .timeout)]]' "$settings")" \
       "$(jq -cn --arg code "$REPO_ROOT" '[[null, "\($code)/bin/hooks/denial-log", 10]]')"
   done
-  [[ -x $REPO_ROOT/bin/hooks/axi-banner && -x $REPO_ROOT/bin/hooks/codegraph-sync && -x $REPO_ROOT/bin/hooks/denial-log ]]
+  [[ -x $REPO_ROOT/bin/hooks/axi-banner && -x $REPO_ROOT/bin/hooks/denial-log ]]
 }
 
 # What a launch's settings <file> give its shell commands, as JSON: the shell, the prefix, the

@@ -27,9 +27,9 @@ setup() {
   installed_from "sudo pacman -S --needed " $ARCH_PACKAGES
   run_bin -1 team-bootstrap
   assert_equal "$(tail -n1 <<<"$output")" "tools: Daniel: in your own terminal run $CODE_CHECKOUT/bin/team-bootstrap --stage tools, which installs treehouse op with sudo and asks for your password; then team-bootstrap again"
-  # Six installs, and OpenCode's move runs npm twice: the uninstall of OpenCode 1's package, then
+  # Five installs, and OpenCode's move runs npm twice: the uninstall of OpenCode 1's package, then
   # its install.
-  assert_equal "$(stub_calls npm | wc -l)" 7
+  assert_equal "$(stub_calls npm | wc -l)" 6
   assert_contains "$output" "tools: running: $FORK_BUILD"
   # MongoDB's Database Tools go to ~/.local/bin, with no sudo.
   assert_contains "$output" "tools: running: $(download_fix mongodump linux-amd64 'sha256sum -c -' tar)"

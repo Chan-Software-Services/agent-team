@@ -90,7 +90,7 @@ lock_has_its_shape() {
 
 @test "tools.lock lists every tool of the spec once per OS, each with a version_cmd, a pattern, a pin or a min, and its sources" {
   lock_has_its_shape
-  local os both=(claude node codegraph gh-axi chrome-devtools-axi chrome-devtools-mcp lavish-axi opencode bun
+  local os both=(claude node gh-axi chrome-devtools-axi chrome-devtools-mcp lavish-axi opencode bun
     treehouse comment-check no-mistakes rustup cargo-nextest sccache cargo-deny mongodump mongorestore mongoimport shellcheck uv uvx gitleaks op git jq tmux gh rsync docker docker-compose python bash go)
   local mac_only=(coreutils findutils gnu-sed grep flock) arch_only=(gcc make unzip)
   for os in arch macos; do
@@ -101,7 +101,7 @@ lock_has_its_shape() {
   # Pinned: the tools the bootstrap installs itself, op on Linux only; Claude Code and rustup, which
   # update themselves, only warn.
   assert_equal "$(jq -r '[.tools[] | select(.pin or .from) | .name] | join(" ")' "$LOCK")" \
-    "claude node codegraph gh-axi chrome-devtools-axi chrome-devtools-mcp lavish-axi opencode bun treehouse comment-check no-mistakes rustup cargo-nextest sccache cargo-deny mongodump mongorestore mongoimport shellcheck uv uvx gitleaks op"
+    "claude node gh-axi chrome-devtools-axi chrome-devtools-mcp lavish-axi opencode bun treehouse comment-check no-mistakes rustup cargo-nextest sccache cargo-deny mongodump mongorestore mongoimport shellcheck uv uvx gitleaks op"
   # treehouse and comment-check are GitHub releases, each archive's checksum recorded;
   # no-mistakes is Daniel's fork, built at a commit on its main past upstream's release (the next
   # test holds its version to both), and keeps upstream's release, which from = "release" would pin

@@ -534,6 +534,67 @@ T2"
   [[ -L $tmp/agent-team-T2 && -f $outside/kept && $stderr != *"session tmp"* ]]
 }
 
+# Go writes its module cache read-only, and a task's run leaves one in the session tmp. Each test
+# gives the user write again on what it made read-only before it asserts, so bats can remove it.
+@test "a read-only tree in the task's session tmp, under either name, or session directories goes with it, and nothing a link in it names changes" {
+  run_bin -0 team-open home feature feat work "Do the work"
+  local slot=${home_slots[0]} tmp=$TEAM_SYSTEM_ROOT/tmp outside=$BATS_TEST_TMPDIR/outside dirs=$HOME/.config/agent-team/confine
+  local before after name
+  mkdir -p "$slot/.scratch/task" "$dirs/T1/builder.home/cache" "$outside/sub"
+  echo "spec" >"$slot/.scratch/task/spec.md"
+  for name in "agent-team-$EUID-T1" agent-team-T1; do
+    mkdir -p "$tmp/$name/go/pkg/mod/cache"
+    : >"$tmp/$name/go/pkg/mod/cache/go.mod"
+    ln -s "$outside" "$tmp/$name/go/link"
+  done
+  : >"$dirs/T1/builder.home/cache/file"
+  : >"$outside/sub/kept"
+  ln -s "$outside" "$dirs/T1/builder.home/link"
+  chmod -R a-w "$tmp/agent-team-$EUID-T1" "$tmp/agent-team-T1" "$dirs/T1" "$outside"
+  before=$(stat -c '%a %n' "$outside" "$outside/sub" "$outside/sub/kept")
+  work_and_push "$slot" feature.txt
+
+  run_bin --separate-stderr team-close T1
+  after=$(stat -c '%a %n' "$outside" "$outside/sub" "$outside/sub/kept")
+  chmod -R u+w "$tmp" "$dirs" "$outside"
+  assert_equal "$status" 0
+  [[ ! -e $tmp/agent-team-$EUID-T1 && ! -e $tmp/agent-team-T1 && ! -e $dirs/T1 ]]
+  assert_contains "$stderr" "team-close: removed $tmp/agent-team-$EUID-T1/, the session tmp of the task's confined sessions"
+  assert_contains "$stderr" "team-close: removed $tmp/agent-team-T1/, the session tmp of the task's confined sessions"
+  assert_contains "$stderr" "team-close: removed $dirs/T1/, the session directories of the task's confined sessions"
+  [[ $stderr != *"Permission denied"* ]]
+  # The directory outside, which a link in each tree names, has the modes and the file it had.
+  assert_equal "$after" "$before"
+}
+
+@test "a session tmp or session directories the close cannot remove are one warning line each, with rm's last error, and the task still closes" {
+  [[ $(id -u) != 0 ]] || skip "root removes from a read-only directory"
+  run_bin -0 team-open home feature feat work "Do the work"
+  local slot=${home_slots[0]} tmp=$TEAM_SYSTEM_ROOT/tmp dirs=$HOME/.config/agent-team/confine chmod
+  local session_tmp=$TEAM_SYSTEM_ROOT/tmp/agent-team-$EUID-T1
+  mkdir -p "$slot/.scratch/task" "$session_tmp/go/a" "$session_tmp/go/b" "$dirs/T1/builder.home"
+  echo "spec" >"$slot/.scratch/task/spec.md"
+  : >"$session_tmp/go/a/one"
+  : >"$session_tmp/go/b/two"
+  : >"$dirs/T1/builder.home/session.json"
+  # The session tmp stays read-only, since the close's chmod of it fails, so rm fails on each file
+  # in it; the session directories are in a directory that takes no removal, so rm fails once.
+  chmod -R a-w "$session_tmp" "$dirs"
+  chmod=$(command -v chmod)
+  fails_on_call chmod "agent-team-$EUID-T1"
+  work_and_push "$slot" feature.txt
+
+  run_bin --separate-stderr team-close T1
+  "$chmod" -R u+w "$tmp" "$dirs"
+  assert_equal "$status" 0
+  [[ -f $session_tmp/go/a/one && -f $session_tmp/go/b/two && -d $dirs/T1 ]]
+  assert_equal "$(grep -c "agent-team-$EUID-T1" <<<"$stderr")" 1
+  [[ $stderr == *"team-close: warning: could not remove all of $session_tmp/, the session tmp of the task's confined sessions: rm: cannot remove '$session_tmp/go/"*"': Permission denied"* ]]
+  assert_equal "$(grep -c "$dirs/T1" <<<"$stderr")" 1
+  assert_contains "$stderr" "team-close: warning: could not remove all of $dirs/T1/, the session directories of the task's confined sessions: rm: cannot remove '$dirs/T1': Permission denied"
+  assert_equal "$(events closed | jq -r .task)" T1
+}
+
 # What team-thread wait saves from an interview goes the same way.
 @test "an image team-thread wait saved goes with the task's captures, and into no archive" {
   run_bin -0 team-open home feature feat work "Do the work"
