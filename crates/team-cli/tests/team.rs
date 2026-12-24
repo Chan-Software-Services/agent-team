@@ -368,6 +368,7 @@ const EVERY_COMMAND_THAT_CALLS_TEAMD: &[&[&str]] = &[
     &["inbox", "--item", "1"],
     &["inbox", "--post"],
     &["owe", "import", "--list", "coordinator", "- a line"],
+    &["owe", "list"],
     &["zone", "set", "Europe/London"],
     &["day"],
     &["day", "add", "a to-do"],

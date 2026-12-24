@@ -1,6 +1,6 @@
 ---
 name: recover-worker
-description: The recovery ladder for a stuck worker. Use when a worker is silent, idle without reporting, waiting for input it should not need or at a permission prompt, or reports the same failure twice, or when team-sweep names a silent, waiting-input or stalled session.
+description: The recovery ladder for a stuck worker. Use when a worker is silent, idle without reporting, waiting for input it should not need or at a permission prompt, or reports the same failure twice, or when team-sweep names a silent, waiting-input or stalled session. Use it too when a usage limit has stopped workers or may be holding them, whatever the sweep calls them.
 ---
 
 # Recover a worker
@@ -9,10 +9,23 @@ Climb the ladder one rung at a time, and stop at the rung that frees the worker.
 Run `team-state T<n>` first, so you act on the task's state, not on the last message you remember.
 
 When one stop the ledger did not see ended several sessions at once (the usage limit, a crash, a reboot), first log each stopped task's park with when it began, the limit message's time when you have it, else the task's last event before the stop: `team-log T<n> paused cause=limit reason="usage limit: <what stopped it>" since=<ISO time>`, with `cause=shutdown` for a crash or a reboot.
-The relaunch then clears it, and `team-time` counts the stop as the usage limit (or the machine off), not as work, by its cause.
+The relaunch, or that `resumed`, then clears it, and `team-time` counts the stop as the usage limit (or the machine off), not as work, by its cause.
+The heartbeat logs the weekly limit's stop itself, so log none for a task whose ledger already holds its `paused` of that stop, reason `the week's usage ran out at <time>`, whether that park still stands or has ended.
+`grep "the week's usage ran out at " ledger.jsonl | grep '"task":"T<n>"'` lists them, where `team-state` shows a standing park only.
+
+After a usage limit's reset, look before you relaunch: a session may have waited the limit out itself (the retry watchdog in its settings) and be working again.
+Run `team-sweep` once more, since a finding its watch printed during the wait may be over.
+End each usage limit park logged by hand whose limit has ended with `team-log T<n> resumed id=<the park's id>` (the heartbeat ends its own once the week is back), so the sweep watches the task again (it names no ticket builder that is live and idle after its park, so look at that one yourself), and relaunch only a worker that has ended or has written nothing 30 minutes after the limit ended, at its reset or lifted early.
 
 1. **Read its log.** `claude logs <session id>` shows what the worker last did and where it stands.
    Often the answer is there: a prompt it is waiting on, a question it asked in the wrong place, a finished step it never reported.
+
+**A usage limit** is no fault, whatever finding named the worker: the end of its log shows a retry waiting for a limit to reset, or `team-quota status` shows the week, the 5-hour window or its model's own week at 100% with the reset ahead and its log shows no other cause.
+Stop nothing, send nothing and climb no further.
+Unless a limit park of the task stands, or the heartbeat has logged one for this stop, as above, log `team-log T<n> paused cause=limit reason="usage limit: <which limit, and when it resets>"` (a ticket builder's with `session=`, as below).
+The sweep names no silent or stalled worker of a parked task, so keep one current item for the reset: `team-current add watch - "see that the usage limit parks <the park ids> ended at <the reset> and their workers write" --where "ledger <a park's UTC time>" --review-by <the reset's date, UTC>`.
+At the reset end those logged by hand, as above, and close the item once their workers write or are relaunched.
+When only one model's limit is out and the rest of the team works on, tell Daniel in the task's thread which model and when it resets, and ask whether to relaunch the worker on another model.
 
 On a `waiting-input` finding that names an open dialog, or a log that shows the worker at a permission prompt, take the dialog rung in place of rung 2.
 You settle it without Daniel: never answer the dialog, and never pass it to Daniel to answer.

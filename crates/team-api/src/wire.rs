@@ -849,6 +849,11 @@ pub struct InboxLine {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct OweListAnswer {
+    pub owes: Vec<InboxLine>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum OweEnd {
     Until(String),

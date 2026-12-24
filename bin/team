@@ -21,6 +21,7 @@
 #   team inbox --post [--assistant [--head <file>] [--tail <file>] [--unblocks]]
 #   team owe add (T<n> | -) <text> --where <detail> (--until <condition> | --review | --review-by
 #     <date>) [--list coordinator|assistant]
+#   team owe list [--json] [--list coordinator|assistant]
 #   team owe done <id> | renew <id> (--review | --review-by <date>) --reason <text>
 #   team owe import --list coordinator|assistant <line>, team-current reconcile --migrate-requests's
 #     move of one line

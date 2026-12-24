@@ -334,6 +334,9 @@ sandbox() {
   # suite runs on, macOS (whose sysctl and vm_stat TEAM_MEMINFO stands for too) or Linux, and no
   # test reaches its Docker unless it stubs one (helpers/docker).
   export TEAM_READING_PROCS=$root/procs TEAM_READING_CPUS=12 TEAM_MEMINFO=$root/meminfo
+  # A 5-minute load of 6.00, 0.5 per core on the 12: never the cores full, whatever the machine's.
+  export TEAM_LOADAVG=$root/loadavg
+  echo '6.00 6.00 6.00 1/200 4242' >"$TEAM_LOADAVG"
   export DOCKER_HOST=unix://$root/no-docker.sock
   : >"$TEAM_READING_PROCS"
   printf 'MemTotal:       %s kB\nMemFree:         1048576 kB\nMemAvailable:   %s kB\n' $((32 * 1024 * 1024)) \
@@ -542,28 +545,47 @@ teamd_test_stop() {
 
 # One heartbeat of teamd's own, as the machine runs it: a teamd that finds the health record's last
 # run over five minutes old starts team-timers run at once, as its child. Returns when that run has
-# ended; its lines are the last in heartbeat.log. The test has made heartbeat-enabled.
+# ended and that teamd has stopped; its lines are the last in heartbeat.log. The test has made
+# heartbeat-enabled, which is away while the run is under way, so that no five-minute mark starts a
+# second one; a run that reads the flag or removes it finds none, so no test of that uses this.
 teamd_heartbeat() {
-  local tick ended state=$HOME/.local/state/agent-team record
-  record=$state/health.json
+  local tick started ended state=$HOME/.local/state/agent-team record flag
+  record=$state/health.json flag=$state/heartbeat-enabled
   teamd_test_stop
   if [[ -e $record ]]; then
     jq '.last_run.start = (now - 6 * 60 | floor | todate)' "$record" >"$record.new"
     mv "$record.new" "$record"
   fi
-  ended=$(heartbeats_ended)
+  started=$(heartbeats_started) ended=$(heartbeats_ended)
   TEAMD_TEST_HEARTBEAT=1 TEAMD_TEST_IDLE_EXIT=60 run_bin -0 team status
   for ((tick = 0; tick < 600; tick++)); do
-    (($(heartbeats_ended) == ended)) || return 0
+    if [[ -e $flag ]] && (($(heartbeats_started) > started)); then
+      mv "$flag" "$BATS_TEST_TMPDIR/heartbeat-enabled"
+    fi
+    if (($(heartbeats_ended) > ended)); then
+      teamd_test_stop
+      [[ -e $flag ]] || mv "$BATS_TEST_TMPDIR/heartbeat-enabled" "$flag"
+      return 0
+    fi
     pause 0.1
   done
   echo "teamd's heartbeat did not end in a minute" >&2
   return 1
 }
 
+# How many heartbeat runs the test's teamds have logged the start of.
+heartbeats_started() {
+  teamd_logged 'heartbeat: team-timers run started at'
+}
+
 # How many heartbeats the test's teamds have logged the end of.
 heartbeats_ended() {
-  cat "$HOME"/.local/state/agent-team/teamd/teamd.log.* 2>/dev/null | grep -c 'heartbeat: the run started at .* ended at' || true
+  teamd_logged 'heartbeat: the run started at .* ended at'
+}
+
+# How many lines of the test's teamds' logs match <pattern>.
+teamd_logged() {
+  cat "$HOME"/.local/state/agent-team/teamd/teamd.log.* 2>/dev/null | grep -c "$1" || true
 }
 
 # as_launch <session> <command>...: runs <command> as a process of the launch of <session> (its 8
@@ -1093,6 +1115,12 @@ daniel_said() {
     '{id: $id, channel_id: $c, content: $text, author: {id: $a, username: "daniel"}}' >"$DISCORD_STUB_DIR/message-$channel-$1.json"
 }
 
+# What a session may hold in place of the id of Daniel's message: each is refused as the message of
+# a merge word, a plan approval and a script's yes.
+# shellcheck disable=SC2034 # read by the tests
+NOT_MESSAGES=(typed terminal 3f0c2a51-7b1e-4d0a-9c58-2f6f0e1d7a90 coordinator
+  uds:/run/user/1000/cc-socks/1.sock task-notification hook H508)
+
 # message_reads: the stub Discord's (discord_stub) reads of a message by id, through the door for
 # team word read, one "<channel> <message>" per line, in order.
 message_reads() {
@@ -1178,6 +1206,53 @@ IFS= read -r real <"$STUB_FIXTURES/$name.real"
 exec "$real" "$@"
 EOF
   ln -f "$BATS_RUN_TMPDIR/shared/fails-on-call" "$BATS_TEST_TMPDIR/stubs/$1"
+}
+
+# count_ledger_reads: put on PATH, as fails_on_call does, a jq that logs to $STUB_CALLS/ledger-reads
+# the command of the script that started each run given the team home's ledger.jsonl as an argument,
+# then runs the machine's own jq. A ledger handed to jq on stdin is not seen. ledger_reads prints
+# how many of the runs logged since the named scripts made: ledger_reads <script>...
+count_ledger_reads() {
+  command -v jq >"$STUB_FIXTURES/jq.real"
+  export TEAM_PATH_FIRST=$BATS_TEST_TMPDIR/stubs
+  : >"$STUB_CALLS/ledger-reads"
+  shared_make counts-ledger-reads <<'EOF'
+#!/usr/bin/env bash
+for arg in "${@-}"; do
+  if [[ $arg == "${TEAM_HOME:-}/ledger.jsonl" ]]; then
+    ps -ww -o args= -p "$PPID" >>"$STUB_CALLS/ledger-reads"
+    break
+  fi
+done
+IFS= read -r real <"$STUB_FIXTURES/jq.real"
+exec "$real" "$@"
+EOF
+  ln -f "$BATS_RUN_TMPDIR/shared/counts-ledger-reads" "$BATS_TEST_TMPDIR/stubs/jq"
+}
+
+ledger_reads() {
+  local IFS='|'
+  grep -cE -- "/($*)( |\$)" "$STUB_CALLS/ledger-reads" || true
+}
+
+# count_lifecycle_folds: make FOLDS_BIN, a copy of bin/ (copy_bin) whose lifecycle def in
+# bin/lib/ledger.jq says FOLD on stderr at each fold, so a script run from it shows a repeat
+# inside one jq run, which a count of reads cannot see. lifecycle_folds prints how many folds the
+# last run's $stderr names. A script's folds in a child whose stderr it keeps are not there.
+count_lifecycle_folds() {
+  FOLDS_BIN=$BATS_TEST_TMPDIR/folds/bin
+  mkdir -p "${FOLDS_BIN%/bin}"
+  copy_bin "$FOLDS_BIN"
+  # copy_bin links its files, so this one is written anew and never edited in place.
+  sed 's/^def lifecycle: /def lifecycle: debug("FOLD") | /' "$REPO_ROOT/bin/lib/ledger.jq" \
+    >"$FOLDS_BIN/lib/ledger.jq.new"
+  mv -f "$FOLDS_BIN/lib/ledger.jq.new" "$FOLDS_BIN/lib/ledger.jq"
+  grep -q '^def lifecycle: debug("FOLD") | ' "$FOLDS_BIN/lib/ledger.jq" ||
+    { echo "count_lifecycle_folds: bin/lib/ledger.jq has no lifecycle def to mark" >&2; return 1; }
+}
+
+lifecycle_folds() {
+  grep -c '"FOLD"' <<<"$stderr" || true
 }
 
 # A git on PATH whose every fetch leaves a process behind, holding every descriptor the fetch was
@@ -1803,6 +1878,24 @@ usage_read_now() {
     >"$HOME/.local/state/agent-team/quota-usage.json"
 }
 
+# The resets quota_reading gives its windows, both far ahead.
+WEEK_RESETS=2036-11-17T09:00:00Z
+HOUR_RESETS=2036-11-14T18:00:00Z
+
+# Write this machine's quota reading, as team-quota line writes it:
+# quota_reading <week used> [<5-hour used> [<Fable's used>]], read now, the week resetting at
+# $WEEK_RESETS (or $week_resets when set) and the 5-hour window at $HOUR_RESETS (or $hour_resets).
+quota_reading() {
+  local state=$HOME/.local/state/agent-team
+  mkdir -p "$state"
+  jq -cn --arg at "$(date -u +%FT%TZ)" --argjson week "$1" --argjson hour "${2:-10}" --arg fable "${3:-}" \
+    --arg week_resets "${week_resets:-$WEEK_RESETS}" --arg hour_resets "${hour_resets:-$HOUR_RESETS}" \
+    '{at: $at, machine: "home-pc",
+      windows: {five_hour: {used: $hour, resets_at: $hour_resets}, seven_day: {used: $week, resets_at: $week_resets}},
+      models: (if $fable == "" then [] else [{name: "Fable", used: ($fable | tonumber), resets_at: $week_resets}] end)}' \
+    >"$state/quota.json"
+}
+
 # A backlog story of <project> in the team home, its front matter as the backlog writes it:
 # backlog_story <project> <path under backlog/> <id> [<status> [<pr list>]]
 backlog_story() {
@@ -2097,6 +2190,16 @@ denied_in() {
     done <<<"$forms"
   done < <(jq -r '.permissions.deny[] | select(startswith("Bash(")) | .[5:-1]' "$1")
   return 1
+}
+
+# personal_skill <directory> [<name>]: a skill in the user's skills directory, its frontmatter
+# naming it <name> when given.
+personal_skill() {
+  local name=''
+  [[ -z ${2:-} ]] || name="name: $2"$'\n'
+  mkdir -p "$HOME/.claude/skills/$1"
+  printf -- '---\n%sdescription: A skill of the user.\n---\n\nname: not-frontmatter\n' "$name" \
+    >"$HOME/.claude/skills/$1/SKILL.md"
 }
 
 # Fail, naming each, when the settings file <file> takes away a tool or skill that one of the

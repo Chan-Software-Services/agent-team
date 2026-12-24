@@ -1630,6 +1630,26 @@ skill_shell_files() {
   done
 }
 
+# Claude Code's retry watchdog keeps a request that hits a usage limit waiting for the reset, and
+# rechecks every 15 minutes for a limit lifted early. The one cap set is on subagents: one whose
+# model's reset is over 6 hours away fails at once, so it does not hold its parent for days. No
+# other cap is set, since each (the watchdog's MAX_WAIT_MS and MAX_USAGE_LIMIT_WAIT_MS, and
+# CLAUDE_CODE_MAX_RETRIES) could cut short the wait for the reset, and
+# CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC would turn the recheck off:
+# https://code.claude.com/docs/en/errors.md#tune-retry-behavior
+# The worker file alone sets them for the roles, each role's file being laid over it.
+@test "the worker, coordinator and assistant settings wait out a usage limit, with no cap but the subagents' on a model's limit" {
+  local retry='(.env // {}) | with_entries(select(.key | test("^CLAUDE_CODE_(RETRY_WATCHDOG|MAX_RETRIES$|DISABLE_NONESSENTIAL_TRAFFIC$)")))'
+  local file
+  for file in "${SETTINGS[@]}"; do
+    assert_equal "$file $(jq -cS "$retry" "$REPO_ROOT/$file")" \
+      "$file {\"CLAUDE_CODE_RETRY_WATCHDOG\":\"1\",\"CLAUDE_CODE_RETRY_WATCHDOG_MAX_SUBAGENT_MODEL_LIMIT_WAIT_MS\":\"21600000\",\"CLAUDE_CODE_RETRY_WATCHDOG_USAGE_LIMIT_RECHECK_MS\":\"900000\"}"
+  done
+  for file in "$REPO_ROOT"/settings/*.json; do
+    [[ $file == */worker.json ]] || assert_equal "${file##*/} $(jq -c "$retry" "$file")" "${file##*/} {}"
+  done
+}
+
 # Claude Code requests the one-hour prompt cache for the main conversation only by default, on a
 # subscription within plan usage, and five minutes on usage credits; the team's sessions wait 5 to
 # 60 minutes on CI and messages, so the workers, the coordinator and the assistant pin one hour
@@ -2338,15 +2358,14 @@ coordinator_deny_gaps() {
     "team-proc 4242" "$REPO_ROOT/bin/team-proc /proc/4242/io"; do
     if denied_in "$coordinator" "$command"; then echo "denies: $command" >&2; return 1; fi
   done
-  # The assistant runs in bypass mode too, with every rule of the coordinator's on a command or a
-  # path (a whole tool the coordinator denies is one it does not use, which
-  # tests/claude-assistant.bats lists), but for the coordinator's seven on gh api's ways to make a
-  # repository, which as globs refuse reads too, its own seven on its GitHub login (the three
-  # variables and the four ways to empty the environment) and its ten on a force push and two on a
-  # cd into ~/.config/agent-team, which the assistant's command-guard hook holds (its git push *
-  # rules refuse every push besides), and its launcher's header names the same families.
+  # The assistant runs in bypass mode too, with every rule of the coordinator's, a whole tool it
+  # denies included, but for the coordinator's seven on gh api's ways to make a repository, which as
+  # globs refuse reads too, its own seven on its GitHub login (the three variables and the four ways
+  # to empty the environment) and its ten on a force push and two on a cd into
+  # ~/.config/agent-team, which the assistant's command-guard hook holds (its git push * rules
+  # refuse every push besides), and its launcher's header names the same families.
   assert_equal "$(coordinator_deny_gaps "$REPO_ROOT/assistant.settings.json" "$REPO_ROOT/bin/claude-assistant")" ""
-  assert_equal "$(jq -r --slurpfile a "$REPO_ROOT/assistant.settings.json" '.permissions.deny - $a[0].permissions.deny | .[] | select(contains("("))' "$coordinator")" \
+  assert_equal "$(jq -r --slurpfile a "$REPO_ROOT/assistant.settings.json" '.permissions.deny - $a[0].permissions.deny | .[]' "$coordinator")" \
     "$(printf '%s\n' 'Bash(gh api*user/repos*)' 'Bash(gh api*orgs/*/repos*)' 'Bash(gh api*/generate*)' \
       'Bash(gh api*/forks*)' 'Bash(gh api*createRepository*)' 'Bash(gh api*cloneTemplateRepository*)' \
       'Bash(gh api*forkRepository*)' 'Bash(*GH_CONFIG_DIR*)' 'Bash(*GH_TOKEN*)' 'Bash(*GITHUB_TOKEN*)' \

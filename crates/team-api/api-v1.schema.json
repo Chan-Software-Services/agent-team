@@ -256,6 +256,13 @@
         "$ref": "#/$defs/OweRenewAnswer"
       }
     },
+    "owe_list": {
+      "method": "GET",
+      "path": "/v1/owes",
+      "answer": {
+        "$ref": "#/$defs/OweListAnswer"
+      }
+    },
     "notice_judge": {
       "method": "POST",
       "path": "/v1/notices/judge",
@@ -4124,6 +4131,20 @@
         "id",
         "item",
         "line"
+      ]
+    },
+    "OweListAnswer": {
+      "type": "object",
+      "properties": {
+        "owes": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/InboxLine"
+          }
+        }
+      },
+      "required": [
+        "owes"
       ]
     },
     "NoticeJudgeRequest": {

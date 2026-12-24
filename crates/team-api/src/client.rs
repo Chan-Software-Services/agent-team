@@ -29,12 +29,12 @@ use crate::wire::{
     MemoryDueAnswer, MemoryDueQuery, MemoryListAnswer, MemoryRegroupAnswer, MemoryRegroupRequest,
     MemoryReviseAnswer, MemoryReviseRequest, MemoryTicketAnswer, MemoryTicketRequest,
     NoticeJudgeAnswer, NoticeJudgeRequest, NoticeListAnswer, OweAddAnswer, OweAddRequest,
-    OweDoneAnswer, OweDoneRequest, OweRenewAnswer, OweRenewRequest, PostAnswer, PostInboxAnswer,
-    PostInboxRequest, PostRequest, QueueAmendRequest, QueueAnswer, QueueApproveRequest,
-    QueueChangeAnswer, QueueDropRequest, QueueProposeRequest, QueueSetRequest, QueueTakeRequest,
-    ReadWordAnswer, ReadWordRequest, ReportShowAnswer, SessionsAnswer, Status, StreamFrame,
-    UnreadJob, UptakeAnswer, UptakeQuery, UptimeRunAnswer, UptimeStatusAnswer, ZoneSetAnswer,
-    ZoneSetRequest, canonical_home, socket_path,
+    OweDoneAnswer, OweDoneRequest, OweListAnswer, OweRenewAnswer, OweRenewRequest, PostAnswer,
+    PostInboxAnswer, PostInboxRequest, PostRequest, QueueAmendRequest, QueueAnswer,
+    QueueApproveRequest, QueueChangeAnswer, QueueDropRequest, QueueProposeRequest, QueueSetRequest,
+    QueueTakeRequest, ReadWordAnswer, ReadWordRequest, ReportShowAnswer, SessionsAnswer, Status,
+    StreamFrame, UnreadJob, UptakeAnswer, UptakeQuery, UptimeRunAnswer, UptimeStatusAnswer,
+    ZoneSetAnswer, ZoneSetRequest, canonical_home, socket_path,
 };
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -603,6 +603,10 @@ impl Client {
             Some(body(request, &self.socket)?),
             DAY_WAIT,
         )
+    }
+
+    pub fn owe_list(&self) -> Result<OweListAnswer, ClientError> {
+        self.call(&Target::OweList, None, OWE_WAIT)
     }
 
     pub fn owe_add(&self, request: &OweAddRequest) -> Result<OweAddAnswer, ClientError> {

@@ -102,7 +102,7 @@ async fn of_heartbeat(shared: &Shared, pid: u32) -> bool {
     let Some(run) = *shared.beating.borrow() else {
         return false;
     };
-    if !in_own_session(pid) {
+    if !in_session_of(pid, run) {
         return false;
     }
     let platform = Arc::clone(&shared.platform);
@@ -111,12 +111,15 @@ async fn of_heartbeat(shared: &Shared, pid: u32) -> bool {
         .is_ok_and(|ancestry| ancestry.is_ok_and(|line| line.contains(&run)))
 }
 
-fn in_own_session(pid: u32) -> bool {
-    let session = i32::try_from(pid)
-        .ok()
-        .and_then(Pid::from_raw)
-        .and_then(|pid| getsid(Some(pid)).ok());
-    session.is_some() && session == getsid(None).ok()
+fn in_session_of(pid: u32, run: u32) -> bool {
+    let session_of = |pid: u32| {
+        i32::try_from(pid)
+            .ok()
+            .and_then(Pid::from_raw)
+            .and_then(|pid| getsid(Some(pid)).ok())
+    };
+    let session = session_of(pid);
+    session.is_some() && session == session_of(run)
 }
 
 fn listings(listed: Vec<Listed>) -> Vec<SessionListing> {

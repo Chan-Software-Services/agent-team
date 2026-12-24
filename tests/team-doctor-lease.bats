@@ -470,6 +470,21 @@ EOF
   [[ $(line_of health) =~ ^"WARN health: digest failing since "[0-9T:-]+"Z (1 run): assistant/digest.json: not a JSON object; fix: fix what each problem names; team-timers health lists them"$ ]]
   rm "$TEAM_HOME/assistant/digest.json"
 
+  # Cores full for an hour are the team at work, so the line passes, saying so; beside another
+  # problem, it warns as that one does.
+  run -0 "$CODE_CHECKOUT/bin/team-timers" run
+  local since
+  since=$(date -u -d '-61 minutes' +%FT%TZ)
+  jq --arg since "$since" --arg now "$(date -u +%FT%TZ)" '.cores = {at: $now, full: true, since: $since, says: "full"}' \
+    "$state/health.json" >"$state/health.json.new"
+  mv "$state/health.json.new" "$state/health.json"
+  run_bin -0 team-doctor
+  assert_equal "$(line_of health)" "PASS health: the cores have been full since $since"
+  jq '.steps.digest = {since: .cores.at, runs: 1, reason: "no schedule", run: "r"}' "$state/health.json" >"$state/health.json.new"
+  mv "$state/health.json.new" "$state/health.json"
+  run_bin -0 team-doctor
+  [[ $(line_of health) == "WARN health: the cores have been full since $since; digest failing since "* ]]
+
   # A heartbeat that last ran 20 minutes ago fails, as the heartbeat problem.
   run -0 "$CODE_CHECKOUT/bin/team-timers" run
   local ago

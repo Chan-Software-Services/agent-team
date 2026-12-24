@@ -17,7 +17,8 @@ Never resume while GitHub is unreachable: say so to Daniel and wait.
    Log and answer anything Daniel asked that has no answer, before anything else.
 3. **Relaunch.** First run `team-level`: the level recorded before the handoff or the shutdown still holds.
    At none, relaunch nothing and log no `resumed`: post in `#coordinator` that the team waits at none until Daniel raises the level, then go on with step 5; once the level allows, the sweep's `level-resume` findings name each stowed task to relaunch.
-   Otherwise relaunch as below while each launch is admitted: a `team-worker` that exits 75 has no room in the level's budget and logs its own `paused cause=room`, so leave that task and the ones after it to the sweep's `level-resume` findings, as the `level` skill says.
+   Otherwise relaunch as below while each launch is admitted: a `team-worker` that exits 75 has no room, in the level's budget or on full cores, and logs its own `paused cause=room`, so leave that task and the ones after it to the sweep's `level-resume` findings, as the `level` skill says.
+   When its line names full cores, leave only the stowed tasks so, and still launch the roles of `unstowed` and `crashed` tasks: they are work in flight, which full cores do not hold; one whose later stow failed (`stow-failed`) waits as a stowed one does.
    `team-worker` refuses a task on Daniel's hold, one with an open ask unless `--past-ask <id>` names it, and a feature task's build before its plan, starting nothing: leave a held task stowed, and an asked one until `team answer` logs Daniel's answer, unless the work goes on past the ask.
    A crashed task left waiting is no stowed one, so no `level-resume` names it: one whose launch exited 75 is named by `level-launch` once it fits; for one left at none, add a `next` item to `tasks/current.md`, and relaunch it as below once `team-level` shows room.
 

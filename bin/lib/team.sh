@@ -2638,19 +2638,35 @@ daniel_zone_strict() {
 # slash aside), each at the end of its moves (bin/lib/repo-moves.json), so the origin and the
 # registry may name a moved repo under either owner. Refuses an unknown project: own_project <name>
 own_project() {
-  local project code path common url
+  local project='' origin
+  # agent-team is the team's own by its name, so its entry is never read.
+  [[ $1 == agent-team ]] || project=$(team_project "$1") || exit 1
+  _own_by_place "$1" "$project" && return 0
+  origin=$(_own_origin) || return 1
+  ledger_jq '[$origin, .repo | canonical_repo | ascii_downcase] | .[0] == .[1]' \
+    -e --arg origin "$origin" <<<"$project" >/dev/null
+}
+
+# Whether the registered project <name>, its registry entry <entry> (team project's JSON), is the
+# team's own by its name or its path, as own_project says, its repo aside: _own_by_place <name>
+# <entry>
+_own_by_place() {
+  local code=$TEAM_CODE path common
   [[ $1 != agent-team ]] || return 0
-  project=$(team_project "$1") || exit 1
-  code=$TEAM_CODE
-  path=$(jq -r .path <<<"$project")
+  path=$(jq -r .path <<<"$2")
   same_path "$path" "$code" && return 0
   common=$(git -C "$code" rev-parse --path-format=absolute --git-common-dir 2>/dev/null) &&
-    [[ ${common##*/} == .git ]] && same_path "$path" "$(dirname "$common")" && return 0
-  url=$(git -C "$code" remote get-url origin 2>/dev/null) || return 1
+    [[ ${common##*/} == .git ]] && same_path "$path" "$(dirname "$common")"
+}
+
+# The owner/name of the code checkout's origin, as own_project reads it; fails when it has no
+# origin or its URL names none: _own_origin
+_own_origin() {
+  local url
+  url=$(git -C "$TEAM_CODE" remote get-url origin 2>/dev/null) || return 1
   url=${url%/} url=${url%.git}
   [[ $url =~ [:/]([^/:]+/[^/:]+)$ ]] || return 1
-  ledger_jq '[$origin, .repo | canonical_repo | ascii_downcase] | .[0] == .[1]' \
-    -e --arg origin "${BASH_REMATCH[1]}" <<<"$project" >/dev/null
+  printf '%s\n' "${BASH_REMATCH[1]}"
 }
 
 # The registered projects that are the team's own (own_project) and those whose agent-review the
@@ -2659,31 +2675,30 @@ own_project() {
 # merge_authority's readers take as own_in's $own: projects the team's own, listed every other
 # project whose repo bin/lib/review-app-repos names (review_app_repo_lines, read only while the App
 # is on, matched as own_bar matches it; [] while it is off). The ledger's definitions are compiled
-# only when the list names a repository and some project is not the team's own, to match them.
+# once, whatever the number of projects, to match every repository.
 # Fails, with team project's reasons on stderr, on a registry it cannot read, or naming
 # bin/lib/review-app or bin/lib/review-app-repos when it is malformed: own_projects
 own_projects() (
-  local list project owned=() others='' app lines='' repo listed='[]'
+  local list project entry rows='' app lines='' origin own
   list=$(team_project --list) || exit 1
   app=$(review_app) || exit 1
   if [[ -n $app ]]; then lines=$(review_app_repo_lines) || exit 1; fi
+  # One row a project, {name, entry, own}, own true when its name or path already says so.
   while IFS= read -r project; do
     [[ -n $project ]] || continue
-    if own_project "$project"; then
-      owned+=("$project")
-    elif [[ -n $lines ]]; then
-      repo=$(team_project "$project" repo) || exit 1
-      others+=$project$'\t'$repo$'\n'
-    fi
+    entry=$(team_project "$project") || exit 1
+    own=false
+    ! _own_by_place "$project" "$entry" || own=true
+    rows+="{\"name\":\"$project\",\"own\":$own,\"entry\":$entry}"$'\n'
   done <<<"$list"
-  if [[ -n $others ]]; then
-    listed=$(ledger_jq '[$lines | splits("\n") | select(. != "") | canonical_repo] as $repos
-        | [$others | splits("\n") | select(. != "") | split("\t") | select(.[1] | app_listed($repos)) | .[0]]' \
-      -cn --arg lines "$lines" --arg others "$others") || exit 1
-  fi
-  jq -cn --arg app "${app%% *}" --argjson listed "$listed" \
-    '{projects: $ARGS.positional, listed: $listed, app: (if $app == "" then null else $app | tonumber end)}' \
-    --args "${owned[@]}"
+  origin=$(_own_origin) || origin=''
+  ledger_jq '($origin | canonical_repo | ascii_downcase) as $origin
+      | [$lines | splits("\n") | select(. != "") | canonical_repo] as $repos
+      | [inputs | .own = (.own or ($origin != "" and (.entry.repo | canonical_repo | ascii_downcase) == $origin))]
+      | {projects: [.[] | select(.own) | .name],
+         listed: [.[] | select(.own | not) | select(.entry.repo | app_listed($repos)) | .name],
+         app: (if $app == "" then null else $app | tonumber end)}' \
+    -nc --arg origin "$origin" --arg lines "$lines" --arg app "${app%% *}" <<<"$rows"
 )
 
 # The bar merge_authority holds the registered project <name> to, its $own as JSON: for the

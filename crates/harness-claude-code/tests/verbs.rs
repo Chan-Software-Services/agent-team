@@ -644,6 +644,7 @@ impl Platform for RecordsSocketLimits {
         fn listen(path: &Path) -> Result<Listener, Error>;
         fn peer(stream: &UnixStream) -> Result<Peer, Error>;
         fn ancestry(pid: u32) -> Result<Vec<u32>, Error>;
+        fn process_started(pid: u32) -> Result<Option<String>, Error>;
         fn spawn(spec: &ProcessSpec) -> Result<Child, Error>;
         fn signal(child: &Child, signal: Signal) -> Result<(), Error>;
         fn wait(child: &mut Child, timeout: Duration) -> Result<Option<ExitStatus>, Error>;

@@ -35,6 +35,11 @@ setup() {
 COORDINATOR='[{"id": "c0ffee00", "name": "coordinator", "status": "idle"}, {"id": "a5515700", "name": "assistant", "status": "idle"}]'
 
 teardown() {
+  # A heartbeat run a test holds is let go and waited for, so a failing test leaves none running.
+  if [[ -e $BATS_TEST_TMPDIR/hold ]]; then
+    rm "$BATS_TEST_TMPDIR/hold"
+    flock -w 60 "$HOME/.local/state/agent-team/heartbeat.lock" true
+  fi
   [[ ! -f $BATS_TEST_TMPDIR/http.pids ]] || xargs kill <"$BATS_TEST_TMPDIR/http.pids" 2>/dev/null || true
 }
 
@@ -173,7 +178,7 @@ http_origin() {
   renewed=$(lease_json "$origin" | jq '.renewed_at | fromdateiso8601')
   run_bin -0 team inbox --post
   # The heartbeat took a reading, so the resources line names a budget.
-  [[ $(posted_shown | tail -n 3 | head -n 1) == "Resources: manual, full (90%): "*" GiB and "*" cores for the team; 0.0 GiB reserved" ]]
+  [[ $(posted_shown | tail -n 3 | head -n 1) == "Resources: manual, full (90%): "*" GiB and "*" cores for the team; 0.0 GiB reserved; load 0.5 per core" ]]
   assert_equal "$(posted_shown | tail -n 2 | head -n 1)" \
     "-# Health: ok - last checkpoint <t:$checkpoint:R>, lease renewed <t:$renewed:R>, coordinator live, assistant live"
   # waiting.md, which teamd writes, holds neither line.
@@ -910,6 +915,41 @@ alert: checkpoint: the post to #coordinator failed (Discord failed POST channels
   assert_equal "$(open_alerts)" ""
 }
 
+@test "a heartbeat run that outlives its teamd is the next teamd's heartbeat: no run is started beside it, and its alerts are judged" {
+  local started tick
+  touch "$state/heartbeat-enabled" "$BATS_TEST_TMPDIR/hold"
+  # The session list cannot be read, and the heartbeat run's own read of it, its coordinator step,
+  # waits while the hold is there, for at most that read's 30 s.
+  stub_script claude <<'SH'
+if [[ -n ${TEAM_HEARTBEAT_JOB:-} && -e $BATS_TEST_TMPDIR/hold ]]; then
+  : >"$BATS_TEST_TMPDIR/held"
+  for ((tick = 0; tick < 1200; tick++)); do
+    [[ -e $BATS_TEST_TMPDIR/hold ]] || break
+    command -p sleep 0.05
+  done
+fi
+echo "cannot reach the daemon"
+exit 1
+SH
+  TEAMD_TEST_HEARTBEAT=1 TEAMD_TEST_IDLE_EXIT=60 run_bin -0 team status
+  for ((tick = 0; tick < 600; tick++)); do
+    [[ ! -e $BATS_TEST_TMPDIR/held ]] || break
+    pause 0.1
+  done
+  [[ -e $BATS_TEST_TMPDIR/held ]]
+  started=$(heartbeats_started)
+
+  teamd_test_stop
+  TEAMD_TEST_HEARTBEAT=1 TEAMD_TEST_IDLE_EXIT=60 run_bin -0 team status
+  assert_equal "$(heartbeats_started)" "$started"
+
+  rm "$BATS_TEST_TMPDIR/hold"
+  flock -w 60 "$state/heartbeat.lock" true
+  jq -e '.last_run.end != null' "$record" >/dev/null
+  assert_equal "$(alert_lines | grep 'cannot judge' || true)" ""
+  assert_equal "$(grep -c 'another run is still going' "$log" || true)" 0
+}
+
 @test "a process under teamd's heartbeat that has left its kernel session, as every Claude session does, is not taken for the heartbeat" {
   touch "$state/heartbeat-enabled"
   stub_reply claude "cannot reach the daemon" 1
@@ -1460,14 +1500,20 @@ stray_texts() {
   { "$REPO_ROOT/bin/team-sweep" --json || true; } | jq -r '.[] | select(.kind == "stray") | .text'
 }
 
-# Replace team-sweep with the bash read from stdin, in a code checkout of the test's own.
-fake_sweep() {
+# Replace <script> with the bash read from stdin, in a code checkout of the test's own: a shared
+# script that sources the body, kept at the checkout's top as the plain file it is.
+fake_script() {
   CODE_CHECKOUT=$BATS_TEST_TMPDIR/code
   mkdir -p "$CODE_CHECKOUT"
   [[ -d $CODE_CHECKOUT/bin ]] || copy_bin "$CODE_CHECKOUT/bin"
-  rm -f "$CODE_CHECKOUT/bin/team-sweep"
-  { echo '#!/usr/bin/env bash'; cat; } >"$CODE_CHECKOUT/bin/team-sweep"
-  chmod +x "$CODE_CHECKOUT/bin/team-sweep"
+  cat >"$CODE_CHECKOUT/$1.body"
+  # shellcheck disable=SC2016  # the shared script expands $0, not this one
+  printf '%s\n' '#!/usr/bin/env bash' 'source "${0%/bin/*}/${0##*/}.body"' | shared_make sourced-body
+  ln -f "$BATS_RUN_TMPDIR/shared/sourced-body" "$CODE_CHECKOUT/bin/$1"
+}
+
+fake_sweep() {
+  fake_script team-sweep
 }
 
 @test "a sweep finding seen at every run for an hour with nothing logged since posts one unattended alert; at 59 minutes nothing; later runs post nothing; its clearing resolves it" {
@@ -1569,7 +1615,7 @@ JSON
 }
 
 @test "each way someone attends counts as logged: a command's or a report's event, an owe opened, done or renewed, a post and an ask; no contract kind is left unplaced" {
-  scan() { jq -nR 'include "health"; ledger_scan | .last_event' -L "$REPO_ROOT/bin/lib"; }
+  scan() { jq -nR 'include "health"; include "ledger"; include "upcast"; ledger_scan(is_week_stop) | .last_event' -L "$REPO_ROOT/bin/lib"; }
   local line
   while IFS= read -r line; do
     assert_equal "$line $(jq -c '{ts: "t"} + .' <<<"$line" | scan)" "$line \"t\""
@@ -1586,6 +1632,8 @@ JSON
 {"task": "T1", "event": "finding-triaged", "finding": "T1/2026-12-10T09:30:00Z/3", "fate": "drop"}
 {"task": "T1", "event": "ruling", "on": "plan", "level": "minor", "what": "a", "why": "b", "cost": "c"}
 {"task": "team", "event": "proposal-dropped", "proposal": "a-slug", "reason": "done elsewhere"}
+{"task": "T1", "event": "paused", "cause": "limit", "reason": "the 5-hour limit"}
+{"task": "T1", "event": "resumed", "id": "paused-1"}
 JSON
   # What teamd writes of its own accord, a rule's approval, an expiry, the findings beat's drop and
   # an opening, which the heartbeat's tidy logs in the same shape as team queue take, is no one
@@ -1599,6 +1647,8 @@ JSON
 {"task": "T1", "event": "proposal-opened", "proposal": "a-slug"}
 {"task": "team", "event": "item-opened", "item": "todo/20261214T080000Z-a1b2c3", "kind": "todo", "owes": "daniel", "waits": "daniel", "text": "pay the bill", "since": "2026-12-14"}
 {"task": "team", "event": "item-closed", "item": "todo/20261214T080000Z-a1b2c3", "reason": "done"}
+{"task": "T1", "event": "paused", "cause": "limit", "since": "t", "reason": "the week's usage ran out at t; it resets later"}
+{"task": "T1", "event": "resumed", "id": "paused-1", "week_back": true}
 JSON
   # The findings beat's reason is team-core's findings::DROPPED, which health.jq matches by its
   # words.
@@ -1607,7 +1657,29 @@ JSON
   # A kind the contract gains is placed here or among the attending kinds, so neither is forgotten.
   assert_equal "$(jq -rn 'include "health"; input.kinds | keys - health_attending | join(" ")' -L "$REPO_ROOT/bin/lib" \
     "$REPO_ROOT/bin/lib/ledger-contract.json")" \
-    "consult-cited consulted denied effect-claimed effect-settled finding-expired inbox-posted item-closed item-expired item-numbered item-opened item-reminded item-surfaced merge-breaker-tripped merge-preapproval-withdrawn merge-preapproved merge-standing merge-standing-withdrawn merge-word-refused proposal-approved proposal-dropped proposal-expired proposal-opened word-confirmed word-deferred word-voided"
+    "consult-cited consulted denied effect-claimed effect-settled finding-expired inbox-posted item-closed item-expired item-numbered item-opened item-reminded item-surfaced merge-breaker-tripped merge-preapproval-withdrawn merge-preapproved merge-standing merge-standing-withdrawn merge-word-refused paused proposal-approved proposal-dropped proposal-expired proposal-opened resumed word-confirmed word-deferred word-voided"
+}
+
+@test "the heartbeat ending its own stop park is no one attending: the finding stays unattended on the next run" {
+  stub_reply claude "$STRAY"
+  run_bin -0 team-timers run
+  # A task with the stop park an earlier run logged, the whole ledger older than the finding.
+  log_lines <<'JSON'
+{"task": "T1", "event": "opened", "project": "proj", "path": "bug", "type": "fix", "title": "X", "branch": "fix/T1-x", "base": "dev", "base_sha": "0000000000000000000000000000000000000000", "worktree": "/w/T1"}
+{"task": "T1", "event": "paused", "cause": "limit", "since": "2026-12-20T00:00:00Z", "reason": "the week's usage ran out at 2026-12-20T00:00:00Z; it resets later"}
+JSON
+  date_ledger 120
+  date_record '.findings[].since = ago(61)'
+  jq -cn --arg at "$(date -u +%FT%TZ)" --arg resets "$(date -u -d '+3 days' +%FT%TZ)" \
+    '{at: $at, ok: true, why: null, reading: {at: $at, machine: "home-pc", source: "usage",
+      windows: {seven_day: {used: 67, resets_at: $resets}}, models: []}}' >"$state/quota-usage.json"
+
+  run_bin -0 team-timers run
+  assert_equal "$(jq -r 'select(.event == "resumed") | "\(.task) \(.id)"' "$TEAM_HOME/ledger.jsonl")" "T1 paused-1"
+
+  run_bin -0 team-timers run
+  view
+  jq -e '.text | startswith("the coordinator has left ")' <<<"$(problem_of unattended)"
 }
 
 @test "a finding that cleared for one run is dated from its return, and none is unattended while no coordinator is live, which the coordinator alert says" {
@@ -1804,4 +1876,318 @@ SH
   jq -e '.alerting' <<<"$(problem_of unattended)"
   assert_equal "$(alerts_shown | wc -l)" 1
   jq -e '.content | startswith("The coordinator on home-pc has left 1 finding unattended for over an hour")' <<<"$(alerts_shown)"
+}
+
+# The full cores: the capacity step's team-capacity load --json, kept in the record as cores, and
+# the alert once they have been full for an hour. The sandbox's load file says what the machine's
+# load is, on its 12 cores.
+
+# The load file holding <load> as the machine's averages, 24 being 2 per core and so full.
+load_is() {
+  echo "$1 $1 $1 1/200 4242" >"$TEAM_LOADAVG"
+}
+
+# The stored readings: one every 10 minutes from <minutes> ago to 10 ago, each with the 5-minute
+# load <load> on 12 cores.
+stored_loads() {
+  mkdir -p "$state/capacity"
+  jq -cn --argjson first "$1" --argjson five "$2" 'range($first; 0; -10)
+    | {at: (now - . * 60 | floor | todate), os: "linux", cpu: null, load: {five: $five, cpus: 12},
+       memory: {total: 34359738368, available: 25769803776, team: 0, others: 8589934592}}' \
+    >"$state/capacity/readings.jsonl"
+}
+
+# A code checkout of the test's own whose team-capacity, the shared stub, logs each call
+# (stub_calls team-capacity) and runs the Bash read from stdin before the real one.
+fake_capacity() {
+  CODE_CHECKOUT=$BATS_TEST_TMPDIR/code
+  mkdir -p "$CODE_CHECKOUT"
+  [[ -d $CODE_CHECKOUT/bin ]] || copy_bin "$CODE_CHECKOUT/bin"
+  ln -f "$BATS_RUN_TMPDIR/shared/stub" "$CODE_CHECKOUT/bin/team-capacity"
+  { cat; echo "exec '$REPO_ROOT/bin/team-capacity' \"\$@\""; } | stub_script team-capacity
+}
+
+@test "each capacity step keeps the cores as team-capacity load reads them, logging nothing; a run with no such read keeps the record's" {
+  run_bin -0 team-timers run
+  jq -e '.cores | (.at | type) == "string" and del(.at) == {full: false, since: null,
+    says: "load 6 on 12 cores over 5 minutes, 0.5 per core; new work waits at 1.5 or more"}' "$record"
+  assert_equal "$(grep -c ' capacity: ' "$log" || true)" 0
+
+  load_is 24
+  run_bin -0 team-timers run
+  jq -e '.cores.full and (.cores.says | startswith("the machine'\''s cores are full"))' "$record"
+
+  # A sample that fails reads no load, and off the lease the step does not run: both keep it.
+  local kept file=$HOME/.config/agent-team/capacity.json
+  kept=$(jq -c .cores "$record")
+  load_is 6
+  mkdir -p "${file%/*}"
+  echo '{"minor_share": "a third"}' >"$file"
+  fake_capacity </dev/null
+  run_bin -1 team-timers run
+  assert_equal "$(jq -c .cores "$record")" "$kept"
+  assert_contains "$(stub_calls team-capacity)" '["sample"]'
+  assert_equal "$(stub_calls team-capacity | grep -c '"load"' || true)" 0
+  rm "$file"
+  run -0 "$REPO_ROOT/bin/team" lease release
+  run_bin -0 team-timers run
+  assert_equal "$(jq -c .cores "$record")" "$kept"
+}
+
+@test "a load read that fails, prints no load or hangs fails the capacity step with its reason, keeping the record's cores" {
+  run_bin -0 team-timers run
+  local kept
+  kept=$(jq -c .cores "$record")
+  fails_with() {
+    run_bin -1 team-timers run
+    assert_equal "$(grep ' capacity: ' <<<"$output" | cut -d' ' -f2-)" "capacity: failed: $1"
+    assert_equal "$(jq -r .steps.capacity.reason "$record")" "$1"
+    assert_equal "$(jq -c .cores "$record")" "$kept"
+  }
+  fake_capacity <<'EOF2'
+[[ $1 != load ]] || { echo "team-capacity: capacity.json is broken" >&2; exit 1; }
+EOF2
+  fails_with "capacity.json is broken"
+  # The load is read between the sample and the place, which still runs after a read that failed.
+  assert_equal "$(stub_calls team-capacity | grep -E '^\["(sample|load|place)"' | head -n 3)" \
+    $'["sample"]\n["load","--json"]\n["place","--quiet"]'
+  fake_capacity <<'EOF2'
+[[ $1 != load ]] || exit 0
+EOF2
+  fails_with "team-capacity load --json printed no load"
+  fake_capacity <<'EOF2'
+[[ $1 != load ]] || exec sleep 60
+EOF2
+  TEAM_TIMERS_CAPACITY_SECONDS=10 fails_with "timed out after 10 s"
+}
+
+@test "cores full for an hour post one alert, mentioning the figure's file; it resolves once they are not full, or the load can no longer be read" {
+  load_is 24
+  stored_loads 70 24
+  run_bin -0 team-timers run
+  local since says id
+  since=$(jq -r .cores.since "$record")
+  says=$(jq -r .cores.says "$record")
+  assert_equal "$since" "$(head -n 1 "$state/capacity/readings.jsonl" | jq -r .at)"
+  assert_equal "$says" "the machine's cores are full since $(clock "$since"): load 24 on 12 cores over 5 minutes, 2 per core, and new work waits at 1.5 or more"
+  id=$(jq -r .id <<<"$(alerts_shown)")
+  jq -e --arg text "The cores on home-pc have been full since $(clock "$since"), so new tasks and stowed ones wait while the work in flight goes on: $says. To let more in, raise load_per_core in ~/.config/agent-team/capacity.json on home-pc." \
+    '. == {id: .id, content: $text}' <<<"$(alerts_shown)"
+  assert_equal "$(alert_lines)" "alert: cores: posted to #coordinator (message $id)"
+
+  # Later runs post nothing more; the view says since when, and the sweep finds nothing in it.
+  run_bin -0 team-timers run
+  assert_equal "$(alerts_shown | wc -l)" 1
+  view
+  jq -e --arg since "$since" '. == {key: "cores", since: $since,
+    text: "the cores have been full since \($since)", alerting: true, sweep: null}' <<<"$(problem_of cores)"
+  assert_equal "$(jq -r .line <<<"$view")" "**Health**: the cores have been full since <t:$(date -d "$since" +%s):t>"
+  run "$REPO_ROOT/bin/team-sweep" --json
+  jq -e 'type == "array" and all(.[]; .kind != "health")' <<<"$output"
+
+  # A run that comes over a minute after the newest reading stores one, of the low load.
+  jq -c '.at |= (fromdateiso8601 - 61 | todate)' "$state/capacity/readings.jsonl" >"$state/capacity/readings.new"
+  mv "$state/capacity/readings.new" "$state/capacity/readings.jsonl"
+  load_is 6
+  run_bin -0 team-timers run
+  [[ $(jq -r .content <<<"$(alerts_shown)") == *$'\n'"-# Resolved at "[0-9][0-9]:[0-9][0-9]. ]]
+  assert_equal "$(alert_lines | tail -n 1)" "alert: cores: resolved (message $id edited)"
+  assert_equal "$(open_alerts)" ""
+
+  # Full again is a later incident, and a load that can no longer be read ends that one too.
+  load_is 24
+  stored_loads 70 24
+  run_bin -0 team-timers run
+  assert_equal "$(alerts_shown | wc -l)" 2
+  rm "$TEAM_LOADAVG"
+  run_bin -0 team-timers run
+  assert_equal "$(open_alerts)" ""
+  jq -e '.cores.full == false and (.cores.says | startswith("the load average could not be read ("))' "$record"
+}
+
+@test "the cores problem needs 60 minutes of full cores, read at most 15 minutes ago and not ahead, in this holding of the lease" {
+  run_bin -0 team-timers run
+  # raised <jq filter on the record> <true or false>
+  raised() {
+    date_record ".cores = {at: ago(0), full: true, since: ago(61), says: \"full\"} | $1"
+    view
+    assert_equal "$1 $(problem_of cores | jq '. != null')" "$1 $2"
+  }
+  raised . true
+  raised '.cores.since = ago(59)' false
+  raised '.cores.since = ago(60)' true
+  raised '.cores.since = null' false
+  raised '.cores.full = false' false
+  raised '.cores.at = ago(14)' true
+  raised '.cores.at = ago(16)' false
+  raised '.cores.at = ago(-2)' false
+  raised 'del(.cores)' false
+  jq -e '.ok' <<<"$view"
+  TEAM_TIMERS_HEALTH_CORES_MINUTES=30 raised '.cores.since = ago(31)' true
+  TEAM_TIMERS_HEALTH_CORES_MINUTES=30 raised '.cores.since = ago(29)' false
+
+  # It comes after the unattended findings and before a failing step.
+  raised '.findings = [{key: "T9/stray/x", since: ago(61), text: "stray"}] | .findings_at = ago(0)
+    | .ledger.last_event = null | .steps.queue = {since: ago(1), runs: 1, reason: "r", run: "r"}' true
+  assert_equal "$(jq -r '[.problems[].key] | join(" ")' <<<"$view")" "unattended cores step-queue"
+
+  # A record from before this holding says nothing of the cores.
+  date_lease_record --take 10
+  raised '.written = ago(30)' false
+  raised '.written = ago(0)' true
+}
+
+# The account out of usage: the coordinator step's read of team-quota status, its reading written
+# as quota_reading writes it.
+
+# A session is stray and its finding was first seen 61 minutes ago, with nothing logged for two
+# hours.
+left_for_an_hour() {
+  stub_reply claude "$STRAY"
+  run_bin -0 team-timers run
+  date_ledger 120
+  date_record '.findings[].since = ago(61)'
+}
+
+@test "while the week or the 5-hour window is used up, no finding is left unattended: one first seen 61 minutes ago is dated at the look and nothing is posted; once a reading says 20%, the same finding posts the alert" {
+  left_for_an_hour
+  local windows back
+  for windows in "100 10" "20 100"; do
+    # shellcheck disable=SC2086 # the week's and the 5-hour window's use, two words
+    quota_reading $windows
+    date_record '.findings[].since = ago(61)'
+    back=$(date -u +%FT%TZ)
+    run_bin -0 team-timers run
+    assert_equal "$(alerts_shown)" ""
+    jq -e --arg back "$back" '(.findings | length) == 1 and .findings[0].since >= $back' "$record"
+    view
+    assert_equal "$(problem_of unattended)" null
+  done
+
+  quota_reading 20
+  date_record '.findings[].since = ago(61)'
+  run_bin -0 team-timers run
+  view
+  jq -e '.alerting' <<<"$(problem_of unattended)"
+  jq -e '.content | endswith(". It may be stalled: look at its session, and restart it with claude-coordinator if it is.")' <<<"$(alerts_shown)"
+  # A record with no models_out, as one written before it, still reads.
+  date_record 'del(.models_out)'
+  view
+  jq -e '.alerting' <<<"$(problem_of unattended)"
+
+  # The open alert is resolved once the week reaches 100%.
+  quota_reading 100
+  run_bin -0 team-timers run
+  assert_equal "$(open_alerts)" ""
+  [[ $(jq -r .content <<<"$(alerts_shown)") == *$'\n'"-# Resolved at "* ]]
+}
+
+@test "looks that alternate between 100% and 96% of the week, as the real readings did, post nothing" {
+  left_for_an_hour
+  local used
+  # 35 minutes pass between the looks, so two in a row that did not count would leave the finding.
+  for used in 100 96 100 96; do
+    quota_reading "$used"
+    date_record '.findings[].since |= (fromdateiso8601 - 35 * 60 | todate)'
+    run_bin -0 team-timers run
+  done
+  view
+  assert_equal "$(problem_of unattended)" null
+  assert_equal "$(alerts_shown)" ""
+}
+
+# Change this machine's quota reading with the jq <filter>, kept on its one line, as team-quota
+# reads it: edit_reading <jq arguments> <filter>
+edit_reading() {
+  jq -c "$@" "$state/quota.json" >"$state/quota.json.new"
+  mv "$state/quota.json.new" "$state/quota.json"
+}
+
+# status_holds <filter>: whether team-quota status --json, as the reading stands, passes it.
+status_holds() {
+  "$REPO_ROOT/bin/team-quota" status --json | jq -e "$1"
+}
+
+# <time> as team-quota words a reset to come, in Daniel's zone.
+resets() {
+  echo "resets $(LC_ALL=C TZ=$(jq -r .zone "$TEAM_HOME/zone.json") date -d "$1" '+%a %H:%M')"
+}
+
+@test "a model's own week used up holds no finding back: the alert is posted and ends by naming the limit and its remedy, two models joined" {
+  printf '{"zone": "Asia/Kolkata"}\n' >"$TEAM_HOME/zone.json"
+  left_for_an_hour
+  quota_reading 20 10 100
+  run_bin -0 team-timers run
+  local fable opus remedy
+  fable=$(resets "$WEEK_RESETS")
+  remedy="it is waiting for that, so stop it and start it with claude-coordinator on another model (sops/models.md). Otherwise it may be stalled: look at its session, and restart it with claude-coordinator if it is."
+  jq -e --arg end ". Fable's week is used up ($fable): if the coordinator runs on Fable $remedy" \
+    '.content | endswith($end)' <<<"$(alerts_shown)"
+  jq -e --arg resets "$fable" '.models_out == [{name: "Fable", reset_text: $resets}]' "$record"
+
+  stub_reply claude "$COORDINATOR"
+  run_bin -0 team-timers run
+  stub_reply claude "$STRAY"
+  run_bin -0 team-timers run
+  date_record '.findings[].since = ago(61)'
+  edit_reading '.models += [{name: "Opus", used: 100, resets_at: "2036-11-18T12:00:00Z"}]'
+  run_bin -0 team-timers run
+  opus=$(resets 2036-11-18T12:00:00Z)
+  jq -se --arg end ". Fable's week ($fable) and Opus's week ($opus) are used up: if the coordinator runs on one of them $remedy" \
+    'length == 2 and (.[1].content | endswith($end))' <<<"$(alerts_shown)"
+}
+
+@test "99%, a window whose reset has passed, a reading over 180 minutes old and a quota that fails or hangs leave a finding to age and the alert as it was" {
+  left_for_an_hour
+  # aged: a run over the reading as it stands finds the finding, first seen 61 minutes ago,
+  # left unattended, no model out.
+  aged() {
+    date_record '.findings[].since = ago(61)'
+    run_bin -0 team-timers run
+    view
+    jq -e '.alerting' <<<"$(problem_of unattended)"
+    jq -e '.models_out == [] and (.steps.coordinator == null)' "$record"
+    jq -e '.content | endswith(". It may be stalled: look at its session, and restart it with claude-coordinator if it is.")' <<<"$(alerts_shown)"
+  }
+  quota_reading 99 99 99
+  status_holds '.fresh and ([.windows[] | select(.used == 99 and (.reset | not))] | length) == 3'
+  aged
+  week_resets=2026-01-05T09:00:00Z hour_resets=2026-01-05T09:00:00Z quota_reading 100 100 100
+  status_holds '.fresh and ([.windows[] | select(.used == 100 and .reset)] | length) == 3'
+  aged
+  quota_reading 100 100 100
+  edit_reading --arg at "$(ago 200)" '.at = $at'
+  status_holds '(.fresh | not) and any(.windows[]; .name == "seven_day" and .used == 100 and (.reset | not))'
+  aged
+
+  # A quota that cannot be read is the quota step's to report, and the coordinator step logs
+  # nothing of it.
+  quota_reading 100 100 100
+  fake_script team-quota <<'EOF'
+echo "team-quota: the team home cannot be read" >&2
+exit 1
+EOF
+  date_record '.findings[].since = ago(61)'
+  run_bin -1 team-timers run
+  view
+  jq -e '.alerting' <<<"$(problem_of unattended)"
+  jq -e '.models_out == [] and (.steps.coordinator == null)' "$record"
+  assert_equal "$(grep -c ' coordinator: ' "$log")" 0
+
+  # The run's first read is the coordinator step's: one that outlasts its limit is stopped before
+  # it can say the week is used up. The later reads fail, as above.
+  fake_script team-quota <<'EOF'
+called=${0%/bin/*}/team-quota.called
+[[ ! -e $called ]] || exit 1
+: >"$called"
+sleep 8
+echo '{"schema":"team-quota/1","fresh":true,"windows":[{"name":"seven_day","used":100,"reset":false}]}'
+EOF
+  date_record '.findings[].since = ago(61)'
+  TEAM_TIMERS_LIMIT_LOOK_SECONDS=1 run_bin -1 team-timers run
+  view
+  jq -e '.alerting' <<<"$(problem_of unattended)"
+  jq -e '.models_out == [] and (.steps.coordinator == null)' "$record"
+  assert_equal "$(grep -c ' coordinator: ' "$log")" 0
+  assert_equal "$(alerts_shown | grep -c '"content":"The coordinator on home-pc has left ')" 1
 }

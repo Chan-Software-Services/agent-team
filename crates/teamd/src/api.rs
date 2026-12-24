@@ -19,8 +19,8 @@ use team_api::wire::DoorJobResult;
 use team_api::wire::{
     API_VERSION, AppendAnswer, AppendRequest, CallLimit, EffectsStatus, ErrorEnvelope, Fenced,
     Hello, LeaseAnchor, LeaseAnswer, LeaseOutcome, LeaseTakeRequest, LedgerStatus, NamedSession,
-    ReplayStatus, ReportShowAnswer, Running, ScheduleStatus, SessionRow, SessionsAnswer, Status,
-    Unextended, http_status,
+    OweListAnswer, ReplayStatus, ReportShowAnswer, Running, ScheduleStatus, SessionRow,
+    SessionsAnswer, Status, Unextended, http_status,
 };
 use team_clock::Clock;
 use team_core::conversations::TaskConversations;
@@ -92,6 +92,7 @@ pub enum Job {
         oneshot::Sender<Result<inbox::Planned, Error>>,
     ),
     Owes(owes::Change, oneshot::Sender<Result<owes::Changed, Error>>),
+    OweList(oneshot::Sender<Result<OweListAnswer, Error>>),
     Queue(queue::Reading, oneshot::Sender<Result<queue::Seen, Error>>),
     Memory(
         memory::Change,
@@ -520,6 +521,7 @@ async fn answer(
             let request = read(request.into_body()).await?;
             json(&detached(shared, |shared| owes::renew(shared, request)).await?)
         }
+        Target::OweList => json(&detached(shared, owes::list).await?),
         Target::NoticeJudge => {
             let request = read(request.into_body()).await?;
             json(&detached(shared, |shared| notices::judge(shared, request)).await?)

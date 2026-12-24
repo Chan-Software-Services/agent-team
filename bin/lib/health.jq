@@ -23,16 +23,21 @@
 #    assistant: the same of a session named assistant, from the same read,
 #    findings: [{key, task, kind, session, text, since}], the sweep findings the last coordinator
 #      step that could run team-sweep --json saw, each keyed by its task, kind and session as the
-#      sweep watch keys them, with when a look first saw it since it last cleared (null before any
-#      step ran the sweep)}
+#      sweep watch keys them, with when a look first saw it since it last cleared, or the last look
+#      that found the account out of usage (null before any step ran the sweep),
+#    models_out: [{name, reset_text}], the models whose own week that look found used up,
+#    cores: {at, full, since, says}, what the last capacity step that read the load saw at the time
+#      at: whether the machine's cores were full, since when (null when no reading says) and the
+#      words, as team-capacity load --json gives them (null before any step read it)}
 # Keys it does not name are kept as they are. The open alerts are notices of the health source,
 # which teamd keeps (team notice judge), and health_alert_wanted gives what to judge.
 
 # The thresholds, each defined here once: a checkpoint failing for `runs` runs in a row alerts, a
 # heartbeat or a good checkpoint older than `stale_minutes` alerts, any other step alerts after
-# `step_runs` runs in a row, and a sweep finding seen at every look for `unattended_minutes` with
-# no one attending logging a line since alerts.
-def health_limits: {runs: 2, stale_minutes: 15, step_runs: 12, unattended_minutes: 60};
+# `step_runs` runs in a row, and a sweep finding seen at every look for `unattended_minutes`, none
+# of them out of usage, with no one attending logging a line since alerts, and so do cores full for
+# `cores_minutes`.
+def health_limits: {runs: 2, stale_minutes: 15, step_runs: 12, unattended_minutes: 60, cores_minutes: 60};
 
 # The thresholds with team-timers' seams laid over them, each a number given as a string, or
 # empty for the default: health_limits($seams)
@@ -61,7 +66,7 @@ def health_attending: [
   "opened", "worktree-added", "conversation", "interview-conversation", "launch", "worktree-returned",
   "closed", "merged", "queued", "dequeued", "queue-reviewed", "trial-unmarked", "trial-marked", "history-rewritten",
   "gate-lane-cleared", "caught-up", "done", "ticket-done", "question", "asked", "answered", "handoff",
-  "ran", "pre-merge-check", "plan-approved", "plan-approval-withdrawn", "paused", "blocked", "held", "waiting", "resumed",
+  "ran", "pre-merge-check", "plan-approved", "plan-approval-withdrawn", "blocked", "held", "waiting",
   "pr", "review", "gate-run", "ci", "ci-rerun", "merge-approved", "merge-default-withdrawn",
   "merge-default-restored", "merge-delegated", "merge-delegation-withdrawn", "branch-renamed", "failed", "retro-schedule", "architecture-schedule",
   "retro-change", "ruling", "stowing", "stowed", "stow-failed", "worktree-moved", "injection", "rehome-failed",
@@ -72,25 +77,30 @@ def health_attending: [
 # the condition teamd saw met, or the renewal the opened line counts for); an effect claimed under a
 # post- or ask- key is a team post or team ask; a proposal approved by a rule is teamd's, by anyone
 # else someone's; a proposal dropped because its findings were all let go or expired is teamd's
-# findings beat's (team-core's findings::DROPPED), with any other reason someone's.
-def health_attending_mixed:
+# findings beat's (team-core's findings::DROPPED), with any other reason someone's; a paused that is
+# the stop park is the heartbeat's quota step's, as is a resumed carrying week_back, which that
+# step alone writes, any other of either someone's. stop_park says whether a paused is the stop
+# park: bin/lib/ledger.jq's is_week_stop, which the caller passes, so this module includes none.
+def health_attending_mixed(stop_park):
   if .event == "item-opened" then .kind == "request" and .rule == null
   elif .event == "item-closed" then (.item | type == "string" and startswith("request/")) and .reason == "done" and .note == null
   elif .event == "effect-claimed" then .effect == "door-post" and (.key | type == "string" and test("^(post|ask)-"))
   elif .event == "proposal-approved" then .by != "rule"
   elif .event == "proposal-dropped" then .reason != "its findings were all let go or expired"
+  elif .event == "paused" then stop_park | not
+  elif .event == "resumed" then .week_back != true
   else false end;
 # The ledger read in one pass, over its raw lines (jq -nR): the lines that are not JSON objects,
 # counted, the first 100 of them by line number, and the ts of the last line someone attending
-# logged.
-def ledger_scan:
+# logged; stop_park as in health_attending_mixed: ledger_scan(is_week_stop)
+def ledger_scan(stop_park):
   (health_attending | map({key: ., value: true}) | from_entries) as $attending
   | reduce inputs as $line ({n: 0, count: 0, bad_lines: [], last_event: null};
     .n += 1
     | ($line | try fromjson catch null) as $event
     | if ($event | type) == "object" then
         if ($event.ts | type) == "string" and ($event.event | type) == "string"
-          and ($attending[$event.event] or ($event | health_attending_mixed))
+          and ($attending[$event.event] or ($event | health_attending_mixed(stop_park)))
         then .last_event = $event.ts else . end
       else
         .count += 1 | if (.bad_lines | length) < 100 then .bad_lines += [.n] else . end
@@ -125,20 +135,25 @@ def health_ahead($now): (try health_epoch catch null) as $at | $at != null and $
 # health_fold($run; $results), where $run is {machine, id (unique to the run, so two runs that start
 # in one second are two), start, now, ended (null while the run goes on), last_checkpoint, offline,
 # login_refused} and $results the run's result entries, in order: {step, reason (null when it went
-# well), more}, {holding}, {lease_renewed}, {ledger}, {coordinator_live}, {assistant_live} and
-# {findings: {at, list}}, the sweep's look at the time at. A step fails in a run when any entry of
-# it failed, with the first failure's reason; a step with no entry did not run and keeps its entry;
+# well), more}, {holding}, {lease_renewed}, {ledger}, {coordinator_live}, {assistant_live}, {cores:
+# {at, full, since, says}} and {findings: {at, list, out_of_usage, models_out}}, the sweep's look at
+# the time at, out_of_usage whether the account was then out of usage (no key reads as false) and
+# models_out as the record holds it (no key reads as []). A step fails in a run when any entry of it
+# failed, with the first failure's reason; a step with no entry did not run and keeps its entry;
 # a failure counts once per run however often it is folded, and so does a run with no coordinator or
 # no assistant. A run with no coordinator_live (its session list unreadable, or the step not run)
 # keeps the coordinator as the record has it, and one with no assistant_live the assistant likewise,
-# and one with no findings (the sweep could not run, or the step did not) keeps the findings but no
-# findings_at, the time of the run's look; a look's finding the record already holds keeps its since
-# when the record's run made a look and ended (or, with no end, was last written) no more than
-# $limits.stale_minutes before this run started, and neither that look nor a newly read
-# ledger.last_event (one the record does not hold) is ahead of this look (health_ahead), as a clock
-# put back leaves them, so a finding is aged only while it is seen at every run: a failed look, a
-# sleep or such a stamp ahead starts it again, and a long run does not; a new one is dated at the
-# look, and one the look does not hold is dropped, so a finding that comes back starts again.
+# one with no cores (the load not read) the cores, and one with no findings (the sweep could not
+# run, or the step did not) keeps the findings but no findings_at, the time of the run's look; a
+# look's finding the record already holds keeps its since when the record's run made a look and
+# ended (or, with no end, was last written) no more than $limits.stale_minutes before this run
+# started, and neither that look nor a newly read ledger.last_event (one the record does not hold)
+# is ahead of this look (health_ahead), as a clock put back leaves them, so a finding is aged only
+# while it is seen at every run: a failed look, a sleep or such a stamp ahead starts it again, and a
+# long run does not; a new one is dated at the look, and one the look does not hold is dropped, so a
+# finding that comes back starts again. A look with out_of_usage true dates every finding at itself
+# too, so none ages while the account is out of usage and one still there afterwards is aged from
+# the last such look. A run with no look keeps the record's models_out.
 def health_fold($run; $results; $limits):
   (if type == "object" and .schema == "team-health/1" then . else {} end) as $prev
   | (reduce ($results[] | select(.step)) as $r ({};
@@ -155,6 +170,7 @@ def health_fold($run; $results; $limits):
       else del(.[$e.key]) end)) as $steps
   | ([$results[] | select(has("holding")) | .holding] | last // false) as $holding
   | ([$results[] | select(has("ledger")) | .ledger] | last // $prev.ledger) as $ledger
+  | ([$results[] | select(has("findings")) | .findings] | last) as $look
   | $prev + {
       schema: "team-health/1",
       machine: $run.machine,
@@ -170,12 +186,14 @@ def health_fold($run; $results; $limits):
       ledger: $ledger,
       coordinator: health_session($run; $results; "coordinator_live"; $prev.coordinator),
       assistant: health_session($run; $results; "assistant_live"; $prev.assistant),
-      findings_at: ([$results[] | select(has("findings")) | .findings.at] | last),
-      findings: (([$results[] | select(has("findings")) | .findings] | last) as $look
-        | if $look == null then $prev.findings
+      cores: (([$results[] | select(has("cores")) | .cores] | last) // $prev.cores),
+      findings_at: $look.at,
+      models_out: (if $look == null then $prev.models_out else $look.models_out // [] end),
+      findings: (if $look == null then $prev.findings
           else ($prev.last_run.end // $prev.written) as $then
             | $ledger.last_event as $event
-            | (if ($prev.findings_at | type) == "string" and ($then | type) == "string"
+            | (if $look.out_of_usage != true
+                  and ($prev.findings_at | type) == "string" and ($then | type) == "string"
                   and ($prev.findings_at | health_ahead($look.at | health_epoch) | not)
                   and ($event == $prev.ledger.last_event
                     or ($event | health_ahead($look.at | health_epoch) | not))
@@ -188,6 +206,21 @@ def health_fold($run; $results; $limits):
                 if any(.[]; .key == $f.key) then . else . + [$f + {since: ($seen[$f.key] // $look.at)}] end)
           end)
     };
+
+# The unattended alert's last words, from the record's models_out (the input, null as []): look at a
+# coordinator that may be stalled, or, while models' own weeks are used up, first whether it is
+# waiting for one of them: health_remedy
+def health_remedy:
+  "may be stalled: look at its session, and restart it with claude-coordinator if it is." as $stalled
+  | (. // []) as $out
+  | if $out == [] then "It \($stalled)"
+    else
+      ($out | map("\(.name)'s week (\(.reset_text))")) as $weeks
+      | (if ($out | length) == 1 then
+          "\($out[0].name)'s week is used up (\($out[0].reset_text)): if the coordinator runs on \($out[0].name)"
+        else "\($weeks[:-1] | join(", ")) and \($weeks[-1]) are used up: if the coordinator runs on one of them" end)
+      + " it is waiting for that, so stop it and start it with claude-coordinator on another model (sops/models.md). Otherwise it \($stalled)"
+    end;
 
 # A text cut to <n> characters, its end marked: health_cut($n)
 def health_cut($n): if length > $n then .[:$n - 3] + "..." else . end;
@@ -325,7 +358,7 @@ def health_problems($lease; $now; $limits):
           alert: "No assistant session is live on \($rec.machine) since \($a.since | health_clock): your messages in #assistant go unread until one runs. Start it with claude-assistant."}]
     else [] end) as $assistant
   # The sweep's findings seen at every look for the unattended minutes with no line of someone
-  # attending logged since the first look saw them: the coordinator is live but leaves them.
+  # attending logged since the time each is dated from: the coordinator is live but leaves them.
   # Alerting by definition; no sweep kind, since it is about the coordinator itself. Not raised
   # beside the coordinator problem, whose alert says why nothing is attended, nor before this
   # holding began, nor when the last run made no look, nor beside the heartbeat problem, since a
@@ -351,9 +384,24 @@ def health_problems($lease; $now; $limits):
               alert: ("The coordinator on \($rec.machine) has left \($count) unattended for over an hour, with nothing logged since \($logged // $since | health_clock): "
                 + ($left[0].text // "a finding with no text" | health_sentence)
                 + (if $n > 1 then "; and \($n - 1) more" else "" end)
-                + ". It may be stalled: look at its session, and restart it with claude-coordinator if it is.")}]
+                + ". " + ($rec.models_out | health_remedy))}]
         end
     end) as $unattended
+  # The cores full for the cores minutes, as the capacity step last read them: new work has waited
+  # that long. Alerting; no sweep kind, since there is nothing for the coordinator to fix. A read
+  # over the stale minutes old or ahead of $now, as a step that stopped working or a clock put back
+  # leaves one, raises nothing, nor does a record written before this holding began.
+  | ($rec.cores | if type == "object" then . else {} end) as $c
+  | (if ($before | not) and $c.full == true and ($c.since | type) == "string"
+        and ($c.at | type) == "string" and ($c.at | health_ahead($now) | not)
+        and $now - ($c.at | health_epoch) <= $stale
+        and $now - ($c.since | health_epoch) >= $limits.cores_minutes * 60 then
+      [{key: "cores", since: $c.since, alerting: true, sweep: null,
+        line: "the cores have been full since \($c.since | health_at)",
+        text: "the cores have been full since \($c.since)",
+        alert: ("The cores on \($rec.machine) have been full since \($c.since | health_clock), so new tasks and stowed ones wait while the work in flight goes on: \($c.says). "
+          + "To let more in, raise load_per_core in ~/.config/agent-team/capacity.json on \($rec.machine).")}]
+    else [] end) as $cores
   | (($rec.ledger.count // 0) > 0 and $steps.ledger != null) as $unparsed
   | (if $unparsed then
       $rec.ledger as $l
@@ -373,12 +421,13 @@ def health_problems($lease; $now; $limits):
              line: "\($name) failing since \(.since | health_at) (\(.runs | health_runs)): \(.reason // "no reason given" | health_cut(150))",
              text: "\($name) failing since \(.since) (\(.runs | health_runs)): \(.reason // "no reason given" | health_cut(150))",
              alert: "The heartbeat's \($name) step has failed \(.runs | health_runs) in a row on \($rec.machine), since \(.since | health_clock): \(.reason // "no reason given" | health_sentence)."})) as $others
-  | $heartbeat + $offline + $refused + $checkpoint + $coordinator + $assistant + $unattended + $ledger + $others
+  | $heartbeat + $offline + $refused + $checkpoint + $coordinator + $assistant + $unattended + $cores
+    + $ledger + $others
   | map(.sweep = (if .alerting then .sweep else null end));
 
 # The alerts the record (the input) calls for at $now: each alerting problem that has an alert text
-# (checkpoint, coordinator, assistant, unattended, ledger and step-<name>; heartbeat, offline and
-# login-refused post none here), as {key, since, text}, the text cut to health_alert_limit:
+# (checkpoint, coordinator, assistant, unattended, cores, ledger and step-<name>; heartbeat, offline
+# and login-refused post none here), as {key, since, text}, the text cut to health_alert_limit:
 # health_alerts($lease; $now; $limits)
 def health_alerts($lease; $now; $limits):
   [health_problems($lease; $now; $limits)[] | select(.alerting and (.alert | type) == "string")
