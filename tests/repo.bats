@@ -2372,15 +2372,14 @@ coordinator_deny_gaps() {
     "team-proc 4242" "$REPO_ROOT/bin/team-proc /proc/4242/io"; do
     if denied_in "$coordinator" "$command"; then echo "denies: $command" >&2; return 1; fi
   done
-  # The assistant runs in bypass mode too, with every rule of the coordinator's on a command or a
-  # path (a whole tool the coordinator denies is one it does not use, which
-  # tests/claude-assistant.bats lists), but for the coordinator's seven on gh api's ways to make a
-  # repository, which as globs refuse reads too, its own seven on its GitHub login (the three
-  # variables and the four ways to empty the environment) and its ten on a force push and two on a
-  # cd into ~/.config/agent-team, which the assistant's command-guard hook holds (its git push *
-  # rules refuse every push besides), and its launcher's header names the same families.
+  # The assistant runs in bypass mode too, with every rule of the coordinator's, a whole tool it
+  # denies included, but for the coordinator's seven on gh api's ways to make a repository, which as
+  # globs refuse reads too, its own seven on its GitHub login (the three variables and the four ways
+  # to empty the environment) and its ten on a force push and two on a cd into
+  # ~/.config/agent-team, which the assistant's command-guard hook holds (its git push * rules
+  # refuse every push besides), and its launcher's header names the same families.
   assert_equal "$(coordinator_deny_gaps "$REPO_ROOT/assistant.settings.json" "$REPO_ROOT/bin/claude-assistant")" ""
-  assert_equal "$(jq -r --slurpfile a "$REPO_ROOT/assistant.settings.json" '.permissions.deny - $a[0].permissions.deny | .[] | select(contains("("))' "$coordinator")" \
+  assert_equal "$(jq -r --slurpfile a "$REPO_ROOT/assistant.settings.json" '.permissions.deny - $a[0].permissions.deny | .[]' "$coordinator")" \
     "$(printf '%s\n' 'Bash(gh api*user/repos*)' 'Bash(gh api*orgs/*/repos*)' 'Bash(gh api*/generate*)' \
       'Bash(gh api*/forks*)' 'Bash(gh api*createRepository*)' 'Bash(gh api*cloneTemplateRepository*)' \
       'Bash(gh api*forkRepository*)' 'Bash(*GH_CONFIG_DIR*)' 'Bash(*GH_TOKEN*)' 'Bash(*GITHUB_TOKEN*)' \
