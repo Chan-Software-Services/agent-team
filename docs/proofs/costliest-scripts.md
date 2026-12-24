@@ -126,8 +126,9 @@ Its work directory holds each commit's `bin/` and a copy of the ledger.
 
 The figures were taken in two rounds.
 The first, on 2026-12-23, compared the branch before `dev` was merged into it, 24f479c63, with where it then met `dev`, a93daf1b8.
-Of it only what the merge cannot have changed is used here: the unit costs, the synthetic export, the program counts, which were taken again and are the same, and the origin's reads.
-`team-tokens`, with the one module it imports, is byte for byte the same file in a93daf1b8 and cbdb6df2f, and in 24f479c63 and 2c2201c96.
+Of it only what the merge cannot have changed is used here: the unit costs, the export's evening runs and its synthetic ones, the program counts, which were taken again and are the same, and the origin's reads.
+The evening runs' base was the team's own checkout, at 06bde29e7.
+`team-tokens`, with the one module it imports, is byte for byte the same file in a93daf1b8, 06bde29e7 and cbdb6df2f, and in 24f479c63 and 2c2201c96.
 Its outputs are `out-1.txt` and `out-3.txt` in the team home's `tasks/T1016/scratch--05/measure/`.
 The second, on 2026-12-24, took again at this base and head all that loads `team.sh` or folds the ledger: the guards, the disk step, the archives and the tree.
 Its outputs are `out-deliver-1.txt` and `out-deliver-2.txt` beside the script:
