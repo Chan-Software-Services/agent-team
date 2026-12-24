@@ -3,8 +3,9 @@
 # decisions index it carries, its home (a table of team-model with a row carrying the id, or a file
 # and a symbol of it) and its test (a file and the name of a test in it). `team check` refuses a rule
 # whose home or test does not exist.
-# The first four are the rules tests/rust-core-doc.bats held until step 5a; the fifth holds the doc
-# to naming no task or done step that added a thing; the last five hold the doc's tables.
+# The first four are the rules tests/rust-core-doc.bats held until step 5a; the fifth refuses the
+# wordings its pattern reads of a task or done step that added a thing; the last five hold the doc's
+# tables.
 # docs/rust-core.md's "How it is kept" states each as its `[R:<id>]` line.
 
 [[rule]]
@@ -37,7 +38,7 @@ test = { file = "crates/team-model/tests/doc.rs", name = "a_step_that_needs_itse
 
 [[rule]]
 id = "doc.no-attribution"
-sentence = "No line of the Rust core doc outside its decisions index names the task or the done step that added a thing."
+sentence = "No line of the Rust core doc outside its decisions index names, in a wording the rule's pattern reads, the task or the done step that added a thing."
 decisions = ["T1034 verdict"]
 home = { file = "crates/team-model/src/check/doc.rs", symbol = "attribution_problems" }
 test = { file = "crates/team-model/tests/doc.rs", name = "a_line_naming_the_task_or_the_done_step_that_added_a_thing_is_named_outside_the_decisions_index" }
