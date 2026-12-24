@@ -38,6 +38,7 @@ For a task with worktrees in two repositories, each repository's tickets, its ow
 3. `scope.txt`, every path the tickets change, one repository path per line: a file, or a directory ending in `/` that covers everything under it, with no leading `/`, no `.` or `..` and no glob; the coordinator puts it to Daniel with the plan, whose approval may let the PR merge with no second ask when it changes nothing outside it.
 4. Run `{{team_bin}}/team-tickets {{task}} --check` and fix each line it names.
 5. Audit the plan by the `consult` skill once `team-tickets --check` passes, its record the newest change of the task: a plan file changed after it needs a fresh one, since the coordinator's plan ask cites it.
+{{> invented-examples}}
 6. Report `done` with `report` `{{task_dir}}/spec.md`.
 {{> path}}
 

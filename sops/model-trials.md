@@ -100,7 +100,7 @@ At about 40 tickets per arm the trial detects a difference in builder $w per tic
 
 Each measure is taken per task, with `--task T<n>`, over the trial's tasks (the arm) and the tasks between them (the baseline): the project's tasks opened after `<start>` whose PR is merged or closed by the trial's end, `<end>`, which each report takes as `--until <end>`.
 So a task opened before `<start>`, which also has no toolkit, never counts as baseline, and a task still in flight, with $w but no ticket done yet, counts in neither arm.
-In each task's report the arm's rows are those whose `toolkits` hold the trial's toolkit; a project's other toolkits make rows of their own (`["browser"]` and `["browser", "codegraph"]`, say), each counted in its arm by whether it holds the trial's toolkit.
+In each task's report the arm's rows are those whose `toolkits` hold the trial's toolkit; a project's other toolkits make rows of their own (`["browser"]` and `["browser", "rust"]`, say), each counted in its arm by whether it holds the trial's toolkit.
 
 | Measure | Where it comes from |
 | - | - |
@@ -127,16 +127,13 @@ The coordinator tells Daniel at once when the trial arm's findings share or its 
 - The note gives each measure for both arms, each with the counts of launches, tickets done or reviews behind it and the bucket mix, the spread of builder $w per ticket, and the $w the change saved or cost per ticket or review and over the trial.
 - Daniel decides: the toolkit stays in the project's `toolkits` and the coordinator gives it to the project's builders and reviewers by default, or it leaves the registry, by a records change to `projects.toml` either way.
 
-### The first setup trial: CodeGraph on Conventioner
+### The first setup trial: CodeGraph on Conventioner (closed)
 
 - The arm was the codegraph toolkit on Conventioner's builders and reviewers, which printed a banner at session start to locate code with `codegraph explore` first.
 - Both arms carried the user CLAUDE.md's CodeGraph instruction, to reach for CodeGraph where a `.codegraph/` directory exists, and on 2026-11-09 every Conventioner slot had one holding only its tracked `.gitignore`, with no index.
   So the trial began as a built index plus the banner against uninitialised slots, never CodeGraph against no mention of it.
-  Since the change that pinned CodeGraph 1.6.5, on Daniel's word (2026-11-29), every worker session's own hook, `bin/hooks/codegraph-sync`, builds or syncs its slot's index in either arm, so from then on the arms differed by the banner alone.
-- The arms stopped for tasks opened after T737's merge, on Daniel's word (T737 Q1), and the toolkit and its banner are gone; the trial is left open and unconcluded, with no note written.
-- From then on every planner, builder and reviewer in an indexed worktree gets CodeGraph's read-only MCP server, the search reminder hook (`team hook codegraph-reminder`) and its role's CodeGraph line, with no arm to compare.
-- The measure is `team uptake codegraph`, read from the sessions' own transcripts: the share of sessions calling CodeGraph, the calls per session, the first call's position and the searches and reads beside them, by role, with `--split` at T737's merge for the before and after.
-  `team uptake codegraph --project conventioner --since 2026-11-14T00:18:18Z` gives the trial's before; once about ten tasks have run after the merge, the coordinator puts the after reading and its stop rule (CodeGraph used by under a third of sessions) to Daniel.
+- Outcome: dropped, on Daniel's word of 2026-12-23 (H513), for every role and project, with no further comparison; no arm note was written.
+- What was known then: 72 of 213 worker sessions of 2026-12-21 to 2026-12-23 called it, nothing measured showed a gain or a loss, since sessions chose for themselves whether to use it, about 47% of agent-team's code lines were in languages it does not index, and its index step ran out its time limit at launches on a loaded machine (the team home's `assistant/research/2026-12-23-codegraph-keep-or-drop.md`).
 
 ## The builders' autocompaction trial
 
