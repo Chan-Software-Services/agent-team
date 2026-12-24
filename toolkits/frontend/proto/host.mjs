@@ -717,8 +717,8 @@ async function testToolbar(body) {
 async function stop() {
   if (stopping) return;
   stopping = true;
-  // Before anything is awaited: the browsers are closed whole from here on, by this stop, and on
-  // a signal by Playwright's own handlers at the same moment.
+  // Before anything is awaited: a capture's browser is closed whole from here on, by this stop,
+  // and on a signal every browser by Playwright's own handlers at the same moment.
   shutAllGuarded();
   for (const hold of holds.values()) hold.release();
   holds.clear();

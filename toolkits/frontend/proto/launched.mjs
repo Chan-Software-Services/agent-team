@@ -87,8 +87,8 @@
 // from then on is refused. The way out stops listening once its context has closed, by anyone.
 // A browser closed whole closes its contexts with no closeGuarded, so a process that does that,
 // as the host's stop does, calls shutAllGuarded first.
-// What the guard does not hold: a browser its user quits (closeBrowser), whose contexts close with
-// their ways out open.
+// What the guard does not hold: a page its user closes, or a browser its user quits
+// (closeBrowser), either torn down with its way out still open.
 // Chromium runs Playwright's "chromium" channel, the full browser headed or headless, so one
 // executable serves both and its availability is that file's.
 import { existsSync } from "node:fs";
