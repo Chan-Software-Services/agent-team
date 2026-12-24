@@ -12,8 +12,8 @@
 #   fail-refs
 #            references, one a line, that `op read` fails like a declined prompt, when present
 #   calls    appended: one line per call, its arguments and where its stdin points
-# It runs no command from PATH, but sleep for a delay, so the tests' spies on cat, head and
-# hostname see only what the server itself runs.
+# It runs no command from PATH, but sleep for a delay and grep for fail-refs, so the tests' spies
+# on cat, head and hostname see only what the server itself runs.
 set -euo pipefail
 
 dir=${OP_STUB_DIR:?OP_STUB_DIR is not set}
