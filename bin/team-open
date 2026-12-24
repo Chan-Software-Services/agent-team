@@ -140,15 +140,16 @@
 # checkout's team-capacity admit --kind session:builder --dry-run, after the arguments and the
 # registry are read and before the number is claimed or anything is taken, since every task soon
 # launches a builder, the largest worker it starts. With no room it exits 75, "team-open: no room to
-# open a task: <team-capacity's reason>", naming the level, and memory when that is short; on any
-# other exit 75 of team-capacity's, whose reason does not start "no room for" (another admission
-# still holding capacity.lock after 2 minutes), it exits 75 too, "team-open: cannot tell yet whether
-# a task fits: <its reason>", to try again; when team-capacity cannot tell (no reading to size the
-# budget by), exit 1, "team-open: cannot tell whether a task fits: <its reason>"; in each case
-# nothing is claimed. It is skipped when a worktree already holds the task's branch (finishing a
-# half-open task), and never runs for --add, --ticket or --resume, whose task is open already. Each
-# launch is still admitted on its own by team-worker, so two opens at once may both pass the check
-# while only one of their builders fits.
+# open a task: <team-capacity's reason>", which names the level, and memory when that is short, or
+# else the machine's full cores; on any other exit 75 of team-capacity's, whose reason does not
+# start "no room for" (another admission still holding capacity.lock after 2 minutes), it exits 75
+# too, "team-open: cannot tell yet whether a task fits:
+# <its reason>", to try again; when team-capacity cannot tell (no reading to size the budget by),
+# exit 1, "team-open: cannot tell whether a task fits: <its reason>"; in each case nothing is
+# claimed. It is skipped when a worktree already holds the task's branch (finishing a half-open
+# task), and never runs for --add, --ticket or --resume, whose task is open already. Each launch is
+# still admitted on its own by team-worker, so two opens at once may both pass the check while only
+# one of their builders fits.
 # With --add, gives the open task T<n> a worktree in another project, on <type>/T<n>-<slug>: the
 # same pool steps, then worktree-added, with no plan, thread or opened. Refused for a task with
 # no opened event or with a closed one, and for a project the task already has an open worktree in.
@@ -446,10 +447,11 @@ if [[ $provider == treehouse ]]; then
 fi
 
 # The room check (see the header), before a new task claims its number or takes anything: the level
-# must have room for a builder, the largest worker a task starts, as team-capacity admit would judge
-# one now, keeping no admission; a check that capacity.lock kept from judging is "cannot tell yet",
-# exit 75 as no room is. A worktree of the primary checkout already holding <branch> ("" for a
-# number not yet claimed) is a half-open task to finish, which needs none.
+# must have room for a builder, the largest worker a task starts, in memory and, being new work, in
+# CPU, as team-capacity admit would judge one now, keeping no admission; a check that capacity.lock
+# kept from judging is "cannot tell yet", exit 75 as no room is. A worktree of the primary checkout
+# already holding <branch> ("" for a number not yet claimed) is a half-open task to finish, which
+# needs none.
 room_to_open() {
   local list err rc=0 reason
   if [[ -n $1 ]]; then
