@@ -81,7 +81,7 @@ What each part costs in seconds does not: the prices are measured, in the next s
 ## Measurement
 
 The machine runs Linux with jq 1.8.2, GNU Awk 5.4.2, GNU grep 3.12 and Bash 5.3.20.
-Each run was made alone, one after another, by the two scripts under "Scripts".
+Each run was made alone, one after another, by `reads.sh` and `floor.sh` under "Scripts", but for the cheaper prices, which say so.
 
 **The five reads**, two rounds, before and after in turn:
 
@@ -165,12 +165,34 @@ the program's text picked 0.0054
 `BOUND` is the pass, the start, the compile, the parse and the print.
 `program` is the whole program on the answer's lines alone, `filter` is all that `ledger_read` does before that program starts, and the last two figures are the lines the filter keeps and the program's cost on them.
 
+**Cheaper prices for the pass and the parse**, two rounds, taken later and beside a test suite, on the lines `floor.sh` left in its output directory:
+
+```sh
+bash cheaper.sh "$PWD/../home" "$PWD/../out"
+```
+
+```
+a pass over the ledger: grep for a fixed text 0.0116, wc -l 0.0053, cat 0.0022
+jq on every event's lines: fromjson on raw lines 0.2070, its own parse 0.1679
+jq on the open tasks' lines: fromjson on raw lines 0.0183, its own parse 0.0157
+a pass over the ledger: grep for a fixed text 0.0111, wc -l 0.0050, cat 0.0022
+jq on every event's lines: fromjson on raw lines 0.2108, its own parse 0.1681
+jq on the open tasks' lines: fromjson on raw lines 0.0188, its own parse 0.0153
+```
+
 What makes a figure doubtful:
 
+- The prices are those of one command each, and not shown to be the least.
+  The pass is a `grep` for one fixed text, its own start included, since a look that tells nothing about a line finds no event.
+  The parse reads each line as raw text first, and jq's own parse is cheaper.
+  With the cheapest pass printed above, a `cat` that tells nothing at all, and jq's own parse, the bounds are 0.0081, 0.0084, 0.0402 and 0.4231 seconds for the first four reads, and the after figures are 9.2, 32, 9.6 and 3.9 times those and not 4.2, 15, 7.3 and 3.5.
+  So the ratios under "Gap" are at the prices in the table, and a cheaper tool would widen them.
 - A price under about 0.001 seconds is near what the shell's `time` can tell apart.
   The parse and the print of nothing, 0.0006 and 0.0001, should be 0, so the bound of the read of nothing is taken as its start and compile, 0.0037, and not the 0.0044 printed.
 - The compile is priced for the definitions `ledger-slice.awk` picks, which may be one too many, so a bound may be too high by part of its compile column, 0.0046 seconds at most.
+  With no compile at all, one task's ratio would be 4.9 and not 4.2.
 - The two rounds of one read differ by up to 0.040 seconds before and 0.069 after, and one task's after by 0.013 of about 0.075, so no more than two figures of a ratio mean anything.
+- Picking the definitions was timed for `ledger_events` alone, and its 0.0054 stands for all five reads.
 - The parts are timed apart from the whole reads, so their sum may miss the whole by a few hundredths of a second.
 
 ## Gap
@@ -185,9 +207,10 @@ Means of the two rounds, in CPU seconds, and each as a multiple of the bound:
 | every event | 0.4737 | 1.699 | 1.6365 | 3.6 | 3.5 |
 | nothing | 0.0037 | 0.0955 | 0.0115 | 26 | 3.1 |
 
-No read is at its bound, and the default word's is the furthest from it.
+No read is at its bound, and the default word's is the furthest from it as a multiple, and every event's in seconds.
 
-**What the gap is made of**, in CPU seconds after:
+**What the gap is made of**, in CPU seconds after.
+The figures are measured; what a row's cost is spent on, where the list below says it, is read from the code and not timed, but for the filter's two passes.
 
 | Part | one task | default word | open | every event | nothing |
 | - | - | - | - | - | - |
@@ -334,4 +357,27 @@ for read in word open; do
     "$(cpu 20 awk -v mode="${mode[$read]}" -v close_kind="$LEDGER_CLOSE_KIND" -f "$TEAM_LIB/ledger-lines.awk" "$work/second")"
 done
 echo "the program's text picked $(PROGRAM=ledger_events cpu 100 awk -f "$TEAM_LIB/ledger-slice.awk" "$TEAM_LIB/ledger.jq")"
+```
+
+`cheaper.sh`:
+
+```bash
+#!/usr/bin/env bash
+# Cheaper ways to pay for the pass and the parse, in CPU seconds, user and system, two rounds:
+# cheaper.sh <team home> <floor.sh's output directory>
+export LC_ALL=C
+ledger=$1/ledger.jsonl
+TIMEFORMAT='%U %S'
+cpu() {
+  local runs=$1 i
+  shift
+  { time for ((i = 0; i < runs; i++)); do "$@" >"$work/sink" 2>/dev/null; done; } 2>&1 |
+    awk -v runs="$runs" '{ printf "%.4f", ($1 + $2) / runs }'
+}
+work=$2
+for round in 1 2; do
+  echo "a pass over the ledger: grep for a fixed text $(cpu 40 grep -acF 'no such text' "$ledger"), wc -l $(cpu 40 wc -l "$ledger"), cat $(cpu 40 cat "$ledger")"
+  echo "jq on every event's lines: fromjson on raw lines $(cpu 10 jq -nR 'inputs | fromjson? | empty' "$work/every"), its own parse $(cpu 10 jq -n 'inputs | empty' "$work/every")"
+  echo "jq on the open tasks' lines: fromjson on raw lines $(cpu 40 jq -nR 'inputs | fromjson? | empty' "$work/open"), its own parse $(cpu 40 jq -n 'inputs | empty' "$work/open")"
+done
 ```
