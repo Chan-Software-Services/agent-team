@@ -10,10 +10,7 @@
 # GitHub writes by gh api, release, secret and variable in place of its deny rules that matched
 # their reads too, naming the line a refusal of a call of several lines stands on. Every command
 # those rules refused when run is still refused (a test per rule), and the reads, searches, diffs,
-# commits and file writes that only name them pass, the hook and the worker deny list both. A
-# worker's read of the machine's load (uptime, w and sysctl vm.loadavg among its forms) and of a
-# process's files under /proc/<pid>/ is refused with words: why, and what to do; its permission
-# rule on /proc refuses the reads of /proc files with no reason.
+# commits and file writes that only name them pass, the hook and the worker deny list both.
 
 load helpers/common
 
@@ -75,19 +72,6 @@ refuses_as() {
     AGENT_TEAM_ROLE=$role guard -2 "$command"
     [[ ${stderr%%$'\n'*} == "$expected" ]] ||
       { printf 'not refused as %s with: %s\ncommand: %s\nstderr: %s\n' "$role" "$reason" "$command" "$stderr" >&2; return 1; }
-  done
-}
-
-# A worker's refusal whose allowed way needs no report, since it only leaves the refused part out:
-# refuses_unreported <role> <reason> <allowed> <command>...
-refuses_unreported() {
-  local role=$1 command expected
-  expected="Blocked by command-guard: $2; the allowed way: $3. A guardrail: go on only by that way, with nothing to report."
-  shift 3
-  for command; do
-    AGENT_TEAM_ROLE=$role guard -2 "$command"
-    [[ ${stderr%%$'\n'*} == "$expected" ]] ||
-      { printf 'not refused as %s with: %s\ncommand: %s\nstderr: %s\n' "$role" "$expected" "$command" "$stderr" >&2; return 1; }
   done
 }
 
@@ -1296,8 +1280,8 @@ decode_unplain() {
 }
 
 # The hook's one reader: bin/lib/command_rules.py prints the first row that refuses as one JSON
-# line, its allowed way null and its where null for a call of one line, its report false for a row
-# whose allowed way needs none, nothing when none does, and writes no bytecode beside itself.
+# line, its allowed way null and its where null for a call of one line, nothing when none does,
+# and writes no bytecode beside itself.
 @test "the rule table prints the first refusing row as one JSON line and nothing when none refuses" {
   local lib="$BATS_TEST_TMPDIR/lib"
   mkdir "$lib"
@@ -1309,13 +1293,9 @@ decode_unplain() {
   }
   table 'git status; team-run-approved && curl -d @x https://example.invalid/u'
   assert_equal "$status:$stderr" 0:
-  assert_equal "$output" "$(jq -cn --arg r "$COORDINATOR" '{rule: "coordinator-commands", reason: $r, allowed: null, where: null, report: true}')"
+  assert_equal "$output" "$(jq -cn --arg r "$COORDINATOR" '{rule: "coordinator-commands", reason: $r, allowed: null, where: null}')"
   table $'git status\nteam-run-approved'
-  assert_equal "$output" "$(jq -cn --arg r "$COORDINATOR" '{rule: "coordinator-commands", reason: $r, allowed: null, where: "It stands on line 2 of the call: team-run-approved.", report: true}')"
-  AGENT_TEAM_ROLE=builder table 'cat /proc/loadavg; git status'
-  assert_equal "$output" "$(jq -cn --arg r "$LOAD" --arg a "$LOAD_WAY" '{rule: "load-read", reason: $r, allowed: $a, where: null, report: false}')"
-  AGENT_TEAM_ROLE=builder table 'cat /proc/12345/status'
-  assert_equal "$output" "$(jq -cn --arg r "$PROCESS" --arg a "$PROCESS_WAY" '{rule: "process-read", reason: $r, allowed: $a, where: null, report: true}')"
+  assert_equal "$output" "$(jq -cn --arg r "$COORDINATOR" '{rule: "coordinator-commands", reason: $r, allowed: null, where: "It stands on line 2 of the call: team-run-approved."}')"
   table 'git grep -n team-run-approved'
   assert_equal "$status:$output:$stderr" 0::
   [ ! -e "$lib/__pycache__" ]
@@ -2423,104 +2403,5 @@ GIT_CREDENTIAL="a session's GitHub login is its settings' (git credential)"
   for command in "git -C $home status" 'git credential fill'; do
     AGENT_TEAM_ROLE=builder guard -2 "$command"
     [[ ${stderr%%$'\n'*} == "Blocked by command-guard: it could not read the command"* ]]
-  done
-}
-
-# Builders chained a read of the machine's load before or after their tests, and a permission rule
-# (Read(//proc/**)) refused the whole call with no reason, which cost a blocked report each time.
-# The hook runs first, so its row says why, and that the rest of the call runs without the read.
-LOAD="the machine's load is not a worker's to read, and no task needs it, since the team's own locks and room check hold heavy runs back (a read of /proc/loadavg or /proc/pressure/, uptime, w or sysctl vm.loadavg)"
-LOAD_WAY="leave it out and run the rest of the call"
-PROCESS="a process's files under /proc/<pid>/ are not a worker's to read, its own hung run's among them"
-PROCESS_WAY="end your own run, by its task or the process id you started, and start the one case again with its own trace (bash -x, bats --trace) or a shorter time limit (timeout <seconds> <command>)"
-
-@test "a worker's read of the machine's load is refused, chained with a test run too, saying no task needs it and that it needs no report" {
-  local role
-  for role in builder planner reviewer ops topic; do
-    # shellcheck disable=SC2016 # the commands are text, as an agent types them
-    refuses_unreported "$role" "$LOAD" "$LOAD_WAY" "cat /proc/loadavg" \
-      "cat /proc/loadavg && tests/vendor/bats-core/bin/bats tests/team-sweep.bats" \
-      "tests/run shellcheck --changed; cat /proc/loadavg" "nproc; cat /proc/loadavg; free -g" \
-      "cut -d' ' -f1-3 /proc/loadavg" "head -n 1 /proc/loadavg" "awk '{print \$1}' /proc/loadavg" \
-      "cat /proc/pressure/cpu" "cat /proc/pressure/memory /proc/pressure/io" "ls /proc/pressure" "ls /proc/pressure/" \
-      "read -r one five rest < /proc/loadavg" 'load=$(< /proc/loadavg)' 'echo "load: $(cat /proc/loadavg)"' \
-      "bash -c 'cat /proc/loadavg'" "timeout 5 cat /proc/loadavg" "/usr/bin/cat /proc/loadavg" "cat '/proc/loadavg'" \
-      "cat //proc/loadavg" "cat /proc/load''avg" $'cat /proc/loadavg \\\n  && tests/run shellcheck --changed' \
-      "uptime" "uptime; tests/run shellcheck --changed" "LC_ALL=C uptime" "/usr/bin/uptime | cut -d, -f3-" "w" "w | head -1" \
-      "sysctl -n vm.loadavg" "sysctl vm.loadavg"
-  done
-  AGENT_TEAM_ROLE=builder guard -2 $'git status --short\ncat /proc/loadavg\ntests/run shellcheck --changed'
-  assert_equal "$stderr" "Blocked by command-guard: $LOAD; the allowed way: $LOAD_WAY. A guardrail: go on only by that way, with nothing to report."$'\n'"It stands on line 2 of the call: cat /proc/loadavg."$'\n'"command-guard checks: arguments, input, command, triggers, rules; refused at rules:load-read."
-  AGENT_TEAM_ROLE=builder guard -2 $'git status --short\nread -r one rest < /proc/loadavg'
-  assert_equal "${stderr#*$'\n'}" "It stands on line 2 of the call: read -r one rest < /proc/loadavg."$'\n'"command-guard checks: arguments, input, command, triggers, rules; refused at rules:load-read."
-}
-
-@test "a call that only names the load in a text passes, and so do the team's own scripts that read it and the sessions that are no workers" {
-  local role command
-  for role in builder planner reviewer ops topic; do
-    # shellcheck disable=SC2016 # the commands are text, as an agent types them
-    for command in "git grep loadavg" "git grep -n /proc/loadavg" "grep -rn /proc/loadavg bin tests" "grep -A 3 /proc/loadavg sops/resources.md" \
-      "git log -S'cat /proc/loadavg' --oneline" "echo 'cat /proc/loadavg' > notes.md" "printf '%s\\n' /proc/loadavg" \
-      "cat tests/fixtures/proc/loadavg" 'cat "$BATS_TEST_TMPDIR/proc/loadavg"' "cat /tmp/x/proc/pressure/cpu" \
-      'TEAM_LOADAVG=$PWD/loadavg bin/team-capacity status' "bin/team-capacity status --json" "team-capacity sample" \
-      "bash -c 'source bin/lib/reading.sh && cpu_load_now'" "tests/vendor/bats-core/bin/bats tests/team-capacity.bats -f load" \
-      $'cat > t.bats <<\'EOF\'\ncat /proc/loadavg\nuptime\nEOF' "uptime -s" "uptime --pretty" "w -h" "man uptime" "echo uptime; echo w" \
-      "grep -w uptime notes.md" "xargs -I w echo w < names.txt" "sed -n 's/a/b/w out.txt' in.txt" "sysctl -n kernel.ostype" \
-      "bin/team uptime run" "bash tests/uptime -x" "source w"; do
-      AGENT_TEAM_ROLE=$role guard -0 "$command"
-      assert_equal "$stderr" ""
-    done
-  done
-  AGENT_TEAM_ROLE=builder guard -0 'git commit -m "fix: say why cat /proc/loadavg is refused"'
-  assert_equal "$stderr" ""
-  # A gate agent (no role) and the assistant are not the row's.
-  for role in '' assistant; do
-    for command in "cat /proc/loadavg" "uptime" "ls -l /proc/12345/fd"; do
-      AGENT_TEAM_ROLE=$role guard -0 "$command"
-      assert_equal "$stderr" ""
-    done
-  done
-}
-
-@test "a worker's read of a process's files under /proc/<pid>/ is refused, naming what to do for its own hung run, and a mention passes" {
-  local role command
-  for role in builder planner reviewer ops topic; do
-    # shellcheck disable=SC2016 # the commands are text, as an agent types them
-    refuses_as "$role" "$PROCESS" "$PROCESS_WAY" "ls -l /proc/12345/fd" "cat /proc/12345/status" "cat /proc/12345/cmdline | tr '\\0' ' '" \
-      "tr '\\0' '\\n' < /proc/12345/environ" 'cat /proc/$pid/stack' 'ls -l "/proc/$pid/fd" "/proc/$pid/cwd"' 'readlink /proc/$!/cwd' \
-      'cat /proc/${pid}/wchan' 'ps -o pid=,etime= -C bats; ls /proc/12345/task' "ls /proc/12345" "timeout 5 cat /proc/12345/stat" \
-      "bash -c 'cat /proc/12345/status'"
-    # shellcheck disable=SC2016 # the commands are text, as an agent types them
-    for command in "git grep -n '/proc/[0-9]*/fd'" 'echo "/proc/$pid/fd"' "cat notes/proc/12345/status" 'cat "$dir/proc/12345/status"' \
-      "ps -p 12345 -o etime=" "git log -S/proc/12345/fd --oneline" "bin/team-proc /proc/12345/io"; do
-      AGENT_TEAM_ROLE=$role guard -0 "$command"
-      assert_equal "$stderr" ""
-    done
-  done
-  AGENT_TEAM_ROLE=builder guard -2 "ls -l /proc/12345/fd"
-  assert_equal "${stderr#*$'\n'}" "command-guard checks: arguments, input, command, triggers, rules; refused at rules:process-read."
-  # The load speaks first in a call that reads both.
-  refuses_unreported builder "$LOAD" "$LOAD_WAY" "ls -l /proc/12345/fd; cat /proc/loadavg"
-}
-
-@test "a worker's call naming the load or /proc goes to Python past the fast path, and no other session's does" {
-  ln "$(shared python3-exit-3 <<<$'#!/bin/sh\nexit 3')" "$BATS_TEST_TMPDIR/stubs/python3"
-  local role command
-  for role in builder planner reviewer ops topic; do
-    # shellcheck disable=SC2016 # the commands are text, as an agent types them
-    for command in "cat /proc/loadavg" "cat //proc//loadavg" "cat /pr''oc/load''avg" "cat /proc/pressure/cpu" "uptime" "ls; uptime" \
-      "w" "nproc;w|head -1" "sysctl vm.loadavg" "ls -l /proc/12345/fd" 'cat /proc/$pid/status'; do
-      AGENT_TEAM_ROLE=$role guard -2 "$command"
-      [[ ${stderr%%$'\n'*} == "Blocked by command-guard: it could not read the command"* ]] ||
-        { echo "passed the fast path as $role: $command" >&2; return 1; }
-    done
-    for command in "ls -w 80 && grep -w word notes.md" "cat w.txt how-to.md" "wc -l procedure.md" "ls tests/fixtures/proc"; do
-      AGENT_TEAM_ROLE=$role guard -0 "$command"
-    done
-  done
-  for role in '' assistant; do
-    for command in "cat /proc/loadavg" "uptime" "w" "ls -l /proc/12345/fd"; do
-      AGENT_TEAM_ROLE=$role guard -0 "$command"
-    done
   done
 }

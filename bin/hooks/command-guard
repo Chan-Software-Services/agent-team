@@ -8,10 +8,8 @@
 # and go on only by that way." to a worker (AGENT_TEAM_ROLE builder, planner, reviewer, ops or
 # topic, the roles whose prompts say to go on by it), and "... <the way>. A guardrail: do not reach
 # it another way." to any other session: one with no role, as a gate agent has, and the assistant,
-# whose role stops that line of work. A rule whose allowed way only leaves the refused part out
-# (the load-read row's) shows a worker "... <the way>. A guardrail: go on only by that way, with
-# nothing to report." in place of the first. The kill and delete rows judge the assistant's calls
-# as a worker's, with its directory, the team home, as its worktree.
+# whose role stops that line of work. The kill and delete rows judge the assistant's calls as a
+# worker's, with its directory, the team home, as its worktree.
 #
 # Usage: command-guard   (the hook's input on stdin)
 #
@@ -34,18 +32,16 @@
 # team-review-comment, team-stow, claude-coordinator, team-capacity, team-config, team-heavy,
 # team-quota, team-secrets, team-stack and team-timers, and lease, team lease's word), gh or gh-axi
 # as a word (for a topic session too), nor, for a topic, planner or reviewer session, systemd-run,
-# systemctl, busctl, gdbus, dbus-send or docker-compose as a word, nor, for a worker (builder,
-# planner, reviewer, ops or topic), loadavg, /proc/, or uptime or w as a word of its own, as written
-# or with its quotes and backslashes removed (pk''ill, r\m), and holding no $', no brace list or
-# range ({,} or {..}), and no printf or echo with a > or tee, by which a name may be spelled
-# otherwise, at once, with no Python run. Any other is decided by one rule table,
-# bin/lib/command_rules.py, run once on the hook's input:
-# it walks each simple command the call runs (past its wrappers, into the strings its shells, eval,
-# su, script, env -S, flock -c, watch, parallel and find -exec run, and a shell's script or a
-# sourced file by its name), and prints the first row that refuses one, in its table's order: for
-# every session, a redirection written in a shape it does not read (a <& or >& whose closing - has a
-# word, a # or an operator joined after it, or a redirection or its fd number split by a
-# backslash-newline), an ops launch, the frontend toolkit's capture script, an assignment or an
+# systemctl, busctl, gdbus, dbus-send or docker-compose as a word, as written or with its quotes and
+# backslashes removed (pk''ill, r\m), and holding no $', no brace list or range ({,} or {..}), and
+# no printf or echo with a > or tee, by which a name may be spelled otherwise, at once, with no
+# Python run. Any other is decided by one rule table, bin/lib/command_rules.py, run once on the
+# hook's input: it walks each simple command the call runs (past its wrappers, into the strings its
+# shells, eval, su, script, env -S, flock -c, watch, parallel and find -exec run, and a shell's
+# script or a sourced file by its name), and prints the first row that refuses one, in its table's
+# order: for every session, a redirection written in a shape it does not read (a <& or >& whose
+# closing - has a word, a # or an operator joined after it, or a redirection or its fd number split
+# by a backslash-newline), an ops launch, the frontend toolkit's capture script, an assignment or an
 # unset of AGENT_TEAM_ROLE or AGENT_TEAM_TASK, an assignment or an unset of GH_CONFIG_DIR, GH_TOKEN
 # or GITHUB_TOKEN (the session's GitHub login), an assignment of TEAM_TEAMD or TEAM_LIFECYCLE_FROM
 # (the ledger's test seams), a team script run with its environment emptied, a lease steal or a team
@@ -83,17 +79,10 @@
 # anything but a plain reader (cat, head, grep, jq and the like, no pager;
 # each segment read without its redirections), whatever it decodes to (a limit of this rule: a
 # decode to a file that this call or a later one runs passes, as a script an earlier call or the
-# Write tool wrote does), a worker's read of the machine's load (a file reader such as cat, cut or
-# ls on /proc/loadavg or /proc/pressure, a redirection from one, uptime, w or sysctl vm.loadavg),
-# whose refusal says that no task needs it, to run the rest of the call without it and to report
-# nothing, a worker's read of a process's files under /proc/<pid>/ by a file reader or a
-# redirection, whose refusal says what to do for its own hung run (for a file of /proc both add
-# words to what the worker's permission rule on /proc refuses with none; uptime, w and sysctl
-# vm.loadavg, which no permission rule names, the load row alone refuses; neither loosens anything),
-# any other command run with its environment emptied, which drops the session's GitHub login, and
-# last an env, git or not,
-# by any session but the assistant, in any form but its plain one (env, plain NAME=value words, then
-# a plain command word: no option, and no quoted, escaped or expanded word).
+# Write tool wrote does), any other command run with its environment emptied, which drops the
+# session's GitHub login, and last an env, git or not, by any session but the assistant, in any form
+# but its plain one (env, plain NAME=value words, then a plain command word: no option, and no
+# quoted, escaped or expanded word).
 # The hook refuses with that row's reason, and its allowed way when it names one, and for a call of
 # more than one line a second line naming the line the refused command stands on when one holds it,
 # and a heredoc that ended before it ("It stands on line <n> of the call: <the line>...",
@@ -129,13 +118,10 @@ guard_check arguments
 [[ $# -eq 0 ]] || usage_error "usage: command-guard   (the hook's input on stdin)"
 
 # Refuse with <reason>, and the allowed way when one is given, and where the refused command
-# stands on a second line when given, a worker told to report nothing when <report> is false:
-# block <reason> [<allowed> [<where> [<report>]]]
+# stands on a second line when given: block <reason> [<allowed> [<where>]]
 block() {
   if [[ -z ${2:-} ]]; then
     echo "Blocked by command-guard: $1; a guardrail, so report it as BLOCKED and do not reach it another way." >&2
-  elif [[ ${AGENT_TEAM_ROLE:-} == @(builder|planner|reviewer|ops|topic) && ${4:-} == false ]]; then
-    echo "Blocked by command-guard: $1; the allowed way: $2. A guardrail: go on only by that way, with nothing to report." >&2
   elif [[ ${AGENT_TEAM_ROLE:-} == @(builder|planner|reviewer|ops|topic) ]]; then
     echo "Blocked by command-guard: $1; the allowed way: $2. A guardrail: report it as BLOCKED, saying you took the allowed way, and go on only by that way." >&2
   else
@@ -187,11 +173,6 @@ broker_words=
 # A <& or >& whose closing -, past any blanks, has anything but a blank or a newline joined to it
 # goes to Python whatever words it holds, so the redirection-unread row reads it.
 closed_fd=$'[<>]&[[:blank:]]*-[^[:blank:]\n]'
-# The load-read and process-read rows' trigger words, read for a worker alone (builder, planner,
-# reviewer, ops or topic): loadavg and /proc/ anywhere, and uptime and w as words of their own.
-proc_words=
-[[ ${AGENT_TEAM_ROLE:-} != @(builder|planner|reviewer|ops|topic) ]] ||
-  proc_words='loadavg|/proc/|(^|[^[:alnum:]_.-])(uptime|w)([^[:alnum:]_.-]|$)'
 # What the coordinator's settings deny for a new repository, and gh-axi api's same endpoints
 # besides, for every session: the repo-create row's pattern (REPO_CREATE_CALL), which refuses any
 # call holding it, unread.
@@ -213,7 +194,6 @@ repo_words='(^|[^[:alnum:]_.-])gh(-axi)?[[:blank:]]+(repo[[:blank:]]+(create|for
   $text =~ (^|[^[:alnum:]_.-])env([^[:alnum:]_.-]|$) || $text == *exec*[[:space:]]-* || $text =~ $closed_fd ||
   (-n $assistant_words && $text =~ $assistant_words) ||
   (-n $broker_words && $text =~ $broker_words) ||
-  (-n $proc_words && $text =~ $proc_words) ||
   $command == *"\$'"* || $command == *\{*,*\}* || $command == *\{*..*\}* ||
   (($text == *printf* || $text == *echo*) && ($command == *'>'* || $command == *'|'* || $text == *tee*)) ]] ||
   exit 0
@@ -236,7 +216,5 @@ allowed=$(jq -r '.allowed // empty | strings' <<<"$rules" 2>/dev/null) ||
   undecided "it could not read the command (bin/lib/command_rules.py: ${rules##*$'\n'})"
 where=$(jq -r '.where // empty | strings' <<<"$rules" 2>/dev/null) ||
   undecided "it could not read the command (bin/lib/command_rules.py: ${rules##*$'\n'})"
-report=$(jq -r '.report != false' <<<"$rules" 2>/dev/null) ||
-  undecided "it could not read the command (bin/lib/command_rules.py: ${rules##*$'\n'})"
 guard_at "$rule"
-block "$reason" "$allowed" "$where" "$report"
+block "$reason" "$allowed" "$where"
