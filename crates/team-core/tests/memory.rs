@@ -150,7 +150,7 @@ fn a_name_the_project_holds_is_taken_and_unfiling_removes_the_file_and_its_line(
     assert_eq!(taken.class, Class::Refused);
     assert_eq!(
         taken.to_string(),
-        "memory/proj/drain-at-the-claim.md is there already: to put this one in its place, read both and, unless the old one records a decision of Daniel's, run team memory approve proj-t7-memory-drain-at-the-claim --replace; to file it as a new memory, give it another name with team queue amend proj-t7-memory-drain-at-the-claim --body <file> and approve it again"
+        "memory/proj/drain-at-the-claim.md is there already: while proj-t7-memory-drain-at-the-claim still waits, to put it in that one's place, read both and, unless the old one records a decision of Daniel's, run team memory approve proj-t7-memory-drain-at-the-claim --replace, with --rule for a rule; to file it as a new memory, give it another name with team queue amend proj-t7-memory-drain-at-the-claim --body <file> and approve it then"
     );
     filing
         .taken(&proposal, "other", &first.name)

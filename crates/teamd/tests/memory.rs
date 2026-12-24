@@ -565,7 +565,7 @@ fn approve_scans_and_files_a_fact_and_a_rule_only_with_rule_and_refuses_a_name_f
             .approve(TICKET_ID, false)
             .map_err(|error| error.to_string()),
         Err(format!(
-            "memory/proj/ticket-scratch.md is there already: to put this one in its place, read both and, unless the old one records a decision of Daniel's, run team memory approve {TICKET_ID} --replace; to file it as a new memory, give it another name with team queue amend {TICKET_ID} --body <file> and approve it again"
+            "memory/proj/ticket-scratch.md is there already: while {TICKET_ID} still waits, to put it in that one's place, read both and, unless the old one records a decision of Daniel's, run team memory approve {TICKET_ID} --replace, with --rule for a rule; to file it as a new memory, give it another name with team queue amend {TICKET_ID} --body <file> and approve it then"
         ))
     );
     let listed = served.client.memory_list().expect("the list");

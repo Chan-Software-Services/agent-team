@@ -55,7 +55,7 @@ fn staged_name(file: &str) -> Option<(ProposalId, Place)> {
 fn taken(proposal: &ProposalId, path: &Path) -> Error {
     let path = path.display();
     refused(format!(
-        "{path} is there already: to put this one in its place, read both and, unless the old one records a decision of Daniel's, run team memory approve {proposal} --replace; to file it as a new memory, give it another name with team queue amend {proposal} --body <file> and approve it again"
+        "{path} is there already: while {proposal} still waits, to put it in that one's place, read both and, unless the old one records a decision of Daniel's, run team memory approve {proposal} --replace, with --rule for a rule; to file it as a new memory, give it another name with team queue amend {proposal} --body <file> and approve it then"
     ))
 }
 
