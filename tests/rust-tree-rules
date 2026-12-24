@@ -36,6 +36,11 @@
 # item ends is read for the shapes above alone: code after a test-only call with a struct literal
 # in it (const CASES: Cases = Cases::new( ... Case { ... }, );) is not counted, and a plain string
 # of several lines with a } in column 1 ends a test module early. Those are review's to catch.
+# Of "Ports and adapters", it counts as the kind stand-in, in each .rs file under a crate's tests/,
+# the lines that open an impl of Platform, Vcs or Harness, a port that has a fake to script instead:
+# impl, its generics if any, the port's name, a path before it or not, then for or the line's end.
+# It misses an impl that a macro writes, one of a port imported under another name, and one whose
+# generics or path break over lines, and it reads no test under src/. Those are review's to catch.
 # The tree's tests/rust-tree-exceptions, empty when the tree has none, says how many such lines
 # each file may keep: "<path> <kind> <count>", one a line, sorted by path then kind in the C
 # locale, under # lines at its top. A file with more of a kind than the list says is named with
@@ -66,6 +71,7 @@ cd "$tree"
 
 why="(docs/rust-core.md, Comments and unsafe)"
 cite="(docs/rust-core.md, Crates and their rules)"
+ports_cite="(docs/rust-core.md, Ports and adapters)"
 broken=()
 
 mapfile -d '' manifests < <(find crates -mindepth 2 -maxdepth 2 -type f -name Cargo.toml -print0 | LC_ALL=C sort -z)
@@ -185,19 +191,47 @@ if ((${#sources[@]})); then
   ((${#sources[@]} == 0)) || counted=$(counted_lines "${sources[@]}") || die "could not read every source of $tree"
 fi
 
+# "<path> stand-in <line> <port>" for each line of the test files given that opens an impl of a
+# port.
+stand_ins() {
+  LC_ALL=C awk '
+    BEGIN {
+      port = "^[[:space:]]*(unsafe[[:space:]]+)?impl(<.*>)?[[:space:]]+([A-Za-z0-9_:]+::)?"
+      port = port "(Platform|Vcs|Harness)([[:space:]]+for([[:space:]]|$)|[[:space:]]*$)"
+    }
+    match($0, port) {
+      name = substr($0, RSTART, RLENGTH)
+      sub(/([[:space:]]+for)?[[:space:]]*$/, "", name)
+      sub(/^.*[^A-Za-z0-9_]/, "", name)
+      print FILENAME, "stand-in", FNR, name
+    }
+  ' "$@"
+}
+
+test_dirs=()
+for crate_tests in crates/*/tests; do
+  [[ ! -d $crate_tests ]] || test_dirs+=("$crate_tests")
+done
+if ((${#test_dirs[@]})); then
+  mapfile -d '' tests < <(find "${test_dirs[@]}" -type f -name '*.rs' -print0 | LC_ALL=C sort -z)
+  ((${#tests[@]} == 0)) || counted+=$'\n'$(stand_ins "${tests[@]}") || die "could not read every test of $tree"
+fi
+
 # <a> sorts before <b> in the C locale.
 sorts_before() {
   local LC_ALL=C
   [[ $1 < $2 ]]
 }
 
-# Each is keyed by "<path> <kind>": the lines the tree holds, where they are, and the list's count.
-declare -A held=() places=() allowed=() seen=()
-while read -r path kind line; do
+# Each is keyed by "<path> <kind>": the lines the tree holds, where they are, the ports they stand
+# in for, and the list's count.
+declare -A held=() places=() ports=() allowed=() seen=()
+while read -r path kind line port; do
   [[ -n $path ]] || continue
   key="$path $kind"
   held[$key]=$((${held[$key]:-0} + 1))
   places[$key]+=$'\n'"  $path:$line"
+  [[ -z $port || ", ${ports[$key]:-}, " == *", $port, "* ]] || ports[$key]+=${ports[$key]:+, }$port
 done <<<"$counted"
 
 if [[ -f $list ]]; then
@@ -206,7 +240,7 @@ if [[ -f $list ]]; then
     number=$((number + 1))
     ((!top)) || [[ $line != '#'* ]] || continue
     top=0
-    if [[ ! $line =~ ^([^ ]+)\ (files|process|env|net|os|clock|names)\ (0|[1-9][0-9]*)$ ]]; then
+    if [[ ! $line =~ ^([^ ]+)\ (files|process|env|net|os|clock|names|stand-in)\ (0|[1-9][0-9]*)$ ]]; then
       broken+=("$list:$number: not \"<path> <kind> <count>\"")
       continue
     fi
@@ -231,9 +265,14 @@ while IFS= read -r key; do
   found=${held[$key]:-0} may=${allowed[$key]:-0}
   said="$path: $found lines of $kind, $may in $list:"
   if ((found > may)); then
-    reason="reach the machine through a port"
-    [[ $kind != names ]] || reason="the core names no outside system"
-    broken+=("$said $reason $cite${places[$key]}")
+    case $kind in
+      names) reason="the core names no outside system $cite" ;;
+      stand-in)
+        reason="a stand-in for ${ports[$key]}: script the port's fake instead, adding a switch to it if it lacks one $ports_cite"
+        ;;
+      *) reason="reach the machine through a port $cite" ;;
+    esac
+    broken+=("$said $reason${places[$key]}")
   elif ((found < may && found > 0)); then
     broken+=("$said lower its count there")
   elif ((found < may)); then

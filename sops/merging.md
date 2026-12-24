@@ -250,7 +250,8 @@ Nothing proves to a script who typed a prompt, while a door (Discord is the one 
 - A merge word given in a thread is not held to the posted list, as today; one given in `#coordinator` is.
 - With no reply nothing happens: the PR stays on the list and the ask stays open.
 - Any other word a script reads back (a giving back, the standing merge word, a hold's lift, a schedule) is a request too, asked for where that word counts.
-- A typed "no", hold or withdrawal is never a request, since it only stops work: the coordinator stops at once, posts in the thread what Daniel typed and what it stopped, and logs the `held`, `plan-approval-withdrawn` or `merge-default-withdrawn` at once, `message` the id of that post and `note` Daniel's typed words, since no script reads that message back.
+- A typed "no", hold or withdrawal is never a request, since it only stops work: the coordinator stops at once, posts in the thread what Daniel typed and what it stopped, and logs at once the event that stops it: `held` for the task, `plan-approval-withdrawn` for its plan approval, `merge-default-withdrawn` for the default word, or `merge-delegation-withdrawn` for the standing merge word, which none of the other three ends.
+  Its `message`, a command's `<their message id>` included, is the id of that post, its `channel`, on the last two, the thread, and its `note` Daniel's typed words, since no script reads that message back.
   When the post fails it logs the same event at once all the same, `message` the id of the thread itself, which the ledger holds, and posts once the door is back: a stop never waits for a door.
 - "Hand off" typed there counts by itself; the `handoff` skill says what is no typed turn.
 
