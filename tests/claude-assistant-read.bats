@@ -189,7 +189,7 @@ refused() {
   says "$ASSISTANT"
   start -0 -- --request "$link" --toolkit prod-read --toolkit vercel-read --file "$question"
   assert_equal "$output" 4f2a9c1e
-  assert_equal "$stderr" "claude-assistant-read: assistant-read 4f2a9c1e started in $dir: Daniel approves one 1Password prompt per toolkit on the PC"
+  assert_equal "$stderr" "claude-assistant-read: assistant-read 4f2a9c1e started in $dir: Daniel approves one 1Password prompt per toolkit"
   prompt="Daniel asked a production question in #assistant $ASSISTANT, their message $message ($link). Answer it as your role says, then send \`assistant\` your READ DONE.
 
 Their question, as the assistant relays it:
@@ -706,7 +706,7 @@ check_prompt() {
   says "$COORDINATOR"
   check_start -0 -- --request "$link" --toolkit prod-read --toolkit vercel-read --file "$prompt"
   assert_equal "$output" 4f2a9c1e
-  assert_equal "$stderr" "claude-assistant-read: T0-assistant-read 4f2a9c1e started in $check_dir: Daniel approves one 1Password prompt per toolkit on the PC"
+  assert_equal "$stderr" "claude-assistant-read: T0-assistant-read 4f2a9c1e started in $check_dir: Daniel approves one 1Password prompt per toolkit"
   assert_equal "$(bg_calls)" "$(jq -cn --arg code "$REPO_ROOT" --arg state "$state" --arg prompt "$(cat "$prompt")" \
     '["--bg", "--restricted", "--tools", "Read,Glob,Grep,Edit,Write,ToolSearch,SendMessage,ListAgents,Skill",
       "--strict-mcp-config", "--mcp-config", "\($state)/T0-assistant-read.mcp.json",

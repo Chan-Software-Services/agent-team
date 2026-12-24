@@ -362,7 +362,7 @@
 # nor the github calls are made, and one line says so:
 #   github: off, since no bin/lib/worker-login names the account
 #
-# The ops form reads production, so Daniel must be at the PC to approve its 1Password prompts (one
+# The ops form reads production, so Daniel must be there to approve its 1Password prompts (one
 # per toolkit, each server reading its own secret: one for prod-mongo alone, three beside prod-read
 # and prod-write) and, with prod-write, to decline its five write prompts on the phone.
 # It launches an ops session through bin/team-worker (on --request) in <path>, a linked
@@ -412,7 +412,7 @@
 # of Vercel, and list-backups' first line and the paths a Grep lists out of the backups folder, and
 # writes nothing to any of them.
 #
-# The assistant-read form reads production too, so Daniel must be at the PC to approve its 1Password
+# The assistant-read form reads production too, so Daniel must be there to approve its 1Password
 # prompts, one per toolkit. It proves the assistant's read session, the one
 # bin/claude-assistant-read starts for a production question of Daniel's, with the ops form's checks
 # above: the connect, the tools (no Bash, WebFetch, WebSearch, Agent or Artifact), the skills, the
@@ -2079,8 +2079,8 @@ ops_check() {
 
   # One 1Password prompt per toolkit, each server reading its own secret.
   local -A counted=([2]=two [3]=three)
-  if ((${#kits[@]} > 1)); then prompts="${counted[${#kits[@]}]} 1Password prompts are coming on the PC: approve them"
-  else prompts='a 1Password prompt is coming on the PC: approve it'; fi
+  if ((${#kits[@]} > 1)); then prompts="${counted[${#kits[@]}]} 1Password prompts are coming: approve them"
+  else prompts='a 1Password prompt is coming: approve it'; fi
   [[ -z $writes ]] || prompts+='; then decline each of the five write prompts on the phone'
   echo "load check: Daniel, $prompts"
   # The session is always ended with team-ops-end, or the read session with its launcher's end,

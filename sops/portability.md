@@ -267,7 +267,7 @@ Daniel's rented VPS, a headless host (`sops/machine-setup.md`, "A headless host"
 
 - The home PC and the MacBook are its clients: Daniel reaches the team from them by Discord, Remote Control and SSH.
 - Each stays a host that can take the team as the second machine, so the lease and fencing stay, for failover and maintenance.
-- Logins are made over SSH: GitHub's and Claude Code's by a URL opened on another machine, and the secrets by `op signin`, then `team-secrets restore`, in Daniel's SSH session.
+- Logins are made over SSH: GitHub's and Claude Code's by a URL opened on another machine, and the secrets by `op signin`, then `team-secrets restore`, in Daniel's SSH session; a team account takes Daniel's approver in place of `op signin` (`sops/own-user.md`, "1Password on a headless host").
 - Supervision is the heartbeat's coordinator step ("The heartbeat"), not a coordinator service under systemd, since agent view does not restart sessions after a reboot.
 - Trust is accepted once per root over SSH (`team-bootstrap --stage trust`); the doctor's check is the same.
 - Sizing: worktrees are made on demand, and each worker's treehouse slot has its own `node_modules` and Docker stack, so the resource level and the machine's RAM and disk bound the worktrees (`sops/resources.md`), a treehouse pool's `max_trees` being its own cap.

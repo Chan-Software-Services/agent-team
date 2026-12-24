@@ -18,7 +18,7 @@
 #   --file     the question as the assistant relays it, text of at most 4,000 bytes holding no
 #              personal detail
 # It prints the session's id alone on stdout, and on stderr "claude-assistant-read: assistant-read
-# <id> started in <dir>: Daniel approves one 1Password prompt per toolkit on the PC".
+# <id> started in <dir>: Daniel approves one 1Password prompt per toolkit".
 #
 # answer prints the read session's answer file, <read directory>/.scratch/answer.md, as written,
 # or exits 1 with "no answer yet: <file> is not written". end ends the read: below.
@@ -115,7 +115,8 @@
 # read is named on stderr and kept, and the end fails once the rest is deleted.
 #
 # The --load-check forms are team-load-check --role assistant-read's, its live proof of the read
-# session, with Daniel at the PC. They are start and end as above, with these differences alone:
+# session, with Daniel there to approve. They are start and end as above, with these differences
+# alone:
 # the session is T0-assistant-read, in the team home's .claude/worktrees/T0-assistant-read/, its
 # files ~/.local/state/agent-team/T0-assistant-read.settings.json and .mcp.json and its lock
 # T0-assistant-read.lock, so a live read of the assistant's is left alone; @LOG_DIR@ is the team
@@ -395,4 +396,4 @@ launched=1
 
 printf '%s %s %s\n' "$message" "$(date -u +%FT%TZ)" "$id" >>"$requests"
 echo "$id"
-echo "claude-assistant-read: $stem $id started in $dir: Daniel approves one 1Password prompt per toolkit on the PC" >&2
+echo "claude-assistant-read: $stem $id started in $dir: Daniel approves one 1Password prompt per toolkit" >&2
