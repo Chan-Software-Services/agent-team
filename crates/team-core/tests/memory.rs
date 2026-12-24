@@ -53,6 +53,20 @@ impl Home {
     fn text(&self, path: &str) -> Option<String> {
         std::fs::read_to_string(self.home.join(path)).ok()
     }
+
+    fn writes(&self) -> Vec<std::path::PathBuf> {
+        self.platform
+            .operations()
+            .into_iter()
+            .filter_map(|operation| {
+                if let team_platform::fake::Operation::ReplaceAtomically { path, .. } = operation {
+                    Some(path)
+                } else {
+                    None
+                }
+            })
+            .collect()
+    }
 }
 
 fn ci() -> Place {
@@ -270,6 +284,18 @@ fn a_memory_staged_as_a_replace_is_finished_over_the_one_of_its_name_and_reliste
         assert_eq!(home.text("memory/proj/MEMORY.md").as_deref(), Some(index));
         assert_eq!(filing.left().expect("left"), Vec::new());
     }
+    let directory = home.home.join("memory/proj");
+    assert_eq!(
+        home.writes()
+            .into_iter()
+            .filter(|path| path.starts_with(&directory))
+            .collect::<Vec<_>>(),
+        [
+            directory.join("topic-ci.md"),
+            directory.join("drain-at-the-claim.md"),
+            directory.join("drain-at-the-claim.md"),
+        ]
+    );
 }
 
 #[test]
@@ -665,23 +691,10 @@ fn a_replace_stopped_after_its_listing_line_is_finished_by_the_next_with_one_lin
             &by("T7"),
         )
     };
-    let writes = || -> Vec<std::path::PathBuf> {
-        home.platform
-            .operations()
-            .into_iter()
-            .filter_map(|operation| {
-                if let team_platform::fake::Operation::ReplaceAtomically { path, .. } = operation {
-                    Some(path)
-                } else {
-                    None
-                }
-            })
-            .collect()
-    };
     run().expect("the first run");
     let directory = home.home.join("memory/proj");
     assert_eq!(
-        writes(),
+        home.writes(),
         [directory.join("MEMORY.md"), directory.join("one.md")]
     );
     let line = format!(

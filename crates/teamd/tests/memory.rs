@@ -1509,6 +1509,34 @@ fn dropping_a_replace_that_was_approved_and_not_filed_leaves_the_old_memory() {
 }
 
 #[test]
+fn dropping_a_replace_whose_filing_wrote_its_line_and_not_its_file_leaves_that_line() {
+    let (home, served) = collected();
+    held(&home);
+    home.with_directory_closed(|| served.approve_over(FACT_ID, false, None, false))
+        .expect_err("the filing fails");
+    let note = home.text("memory/proj/topic-ci.md").expect("the note");
+    let relisted = note.replace("an old account", "count effects from claim to settle");
+    assert_ne!(relisted, note);
+    home.write("memory/proj/topic-ci.md", &relisted);
+    let before = tree(&home);
+    let dropped = served
+        .client
+        .memory_drop(&MemoryDropRequest {
+            id: FACT_ID.to_owned(),
+            reason: "it is wrong".to_owned(),
+        })
+        .expect("dropped");
+    assert_eq!(dropped.unfiled, None);
+    assert_eq!(tree(&home), before);
+    assert_eq!(home.text("memory/proj/topic-ci.md"), Some(relisted));
+    assert_eq!(
+        home.text("memory/proj/drain-at-the-claim.md").as_deref(),
+        Some(HELD)
+    );
+    assert_eq!(home.staged(), Vec::<String>::new());
+}
+
+#[test]
 fn dropping_an_approved_memory_that_was_never_filed_leaves_the_one_that_took_its_name() {
     for (place, there) in [("@ci", HELD), ("", HELD), ("@ci", FACT)] {
         let home = Home::new(&[
