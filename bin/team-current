@@ -982,8 +982,7 @@ case $command in
     # files.
     ledger=$TEAM_HOME/ledger.jsonl
     [[ -e $ledger ]] || ledger=/dev/null
-    report=$(jq -nR -L "$TEAM_LIB" --rawfile cells <(((${#cells[@]} == 0)) || printf '%s\n' "${cells[@]}") '
-      include "ledger"; include "upcast";
+    report=$(ledger_jq '
       [$cells | split("\n")[:-1]
        | while(. != []; .[6 + (.[5] | tonumber):])
        | {line: (if .[0] == "" then null else .[0] | tonumber end),
@@ -999,7 +998,7 @@ case $command in
                   | (select(.task != "" and (.task != .merged_task or (unmerged(.task) | not))) | {line, id, item, task, closed_at: closed_at(.task)}),
                     (select(.merged_task != "" and unmerged(.merged_task))
                      | {line, id, item, task: .merged_task, closed_at: closed_at(.merged_task), unmet: true})]}' \
-      "$ledger") || die "cannot check $rel against the ledger"
+      -nR --rawfile cells <(((${#cells[@]} == 0)) || printf '%s\n' "${cells[@]}") "$ledger") || die "cannot check $rel against the ledger"
     if [[ -n $json ]]; then
       printf '%s\n' "$report"
     else

@@ -145,6 +145,15 @@ $(wc -l <"$BATS_TEST_TMPDIR/architecture")"
   run -1 grep -rnE 'halt_error\( *3 *\)' "$REPO_ROOT/bin"
 }
 
+@test "no script but team-time loads all of ledger.jq in a program of its own, or gives jq its own contract" {
+  # team-time's modules define names ledger.jq also defines, so it names the library itself.
+  run -0 grep -rlE --exclude='*.jq' 'include \\?"ledger\\?"' "$REPO_ROOT/bin"
+  assert_equal "$(LC_ALL=C sort <<<"$output")" "$lib/ledger-read.sh
+$REPO_ROOT/bin/team-time"
+  run -0 grep -rlE -e '--(slurpfile|rawfile|argjson|arg) contract ' "$REPO_ROOT/bin"
+  assert_equal "$output" "$lib/ledger-read.sh"
+}
+
 @test "a program gives the whole library's answer with and without the module it includes, in both loads" {
   local fixture=$REPO_ROOT/tests/fixtures/fold/ledger.jsonl includes program root row
   slice_with <<<'BEGIN { exit 1 }'
