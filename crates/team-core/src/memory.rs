@@ -52,13 +52,6 @@ fn staged_name(file: &str) -> Option<(ProposalId, Place)> {
     }
 }
 
-fn taken(proposal: &ProposalId, path: &Path) -> Error {
-    let path = path.display();
-    refused(format!(
-        "{path} is there already: while {proposal} still waits, to put it in that one's place, read both and, unless the old one records a decision of Daniel's, run team memory approve {proposal} --replace, with --rule for a rule; to file it as a new memory, give it another name with team queue amend {proposal} --body <file> and approve it then"
-    ))
-}
-
 pub struct Filing<'a> {
     pub platform: &'a dyn Platform,
     pub home: &'a Path,
@@ -75,7 +68,10 @@ impl Filing<'_> {
     pub fn taken(&self, proposal: &ProposalId, project: &str, name: &str) -> Result<(), Error> {
         let path = file(project, name)?;
         if self.platform.read(&self.home.join(&path))?.is_some() {
-            return Err(taken(proposal, &path));
+            return Err(refused(format!(
+                "{} is there already: while {proposal} still waits, to put it in that one's place, read both and, unless the old one records a decision of Daniel's, run team memory approve {proposal} --replace, with --rule for a rule; to file it as a new memory, give it another name with team queue amend {proposal} --body <file> and approve it then",
+                path.display()
+            )));
         }
         Ok(())
     }
@@ -258,16 +254,25 @@ impl Filing<'_> {
     }
 
     pub fn waits(&self, proposal: &ProposalId, project: &str, name: &str) -> Result<bool, Error> {
-        let Some(own) = self.text(&staged(proposal, &Place::Replace))? else {
+        let Some((_, place)) = self.left()?.into_iter().find(|(left, _)| left == proposal) else {
             return Ok(false);
         };
-        let held = self.text(&file(project, name)?)?;
-        Ok(held.is_none_or(|held| mark(Some(&held)) != mark(Some(&own))))
+        let own = self.text(&staged(proposal, &place))?;
+        let Some(held) = self.text(&file(project, name)?)? else {
+            return Ok(match place {
+                Place::Replace => true,
+                Place::Index | Place::Topic(_) => false,
+            });
+        };
+        Ok(mark(Some(&held)) != mark(own.as_deref()))
     }
 
     fn untaken(&self, proposal: &ProposalId, filed: &Path, memory: &Memory) -> Result<(), Error> {
         if self.text(filed)?.is_some_and(|there| there != memory.text) {
-            return Err(taken(proposal, filed));
+            return Err(refused(format!(
+                "{} is there already: read both, and drop {proposal}, which removes its staged copy alone",
+                filed.display()
+            )));
         }
         Ok(())
     }

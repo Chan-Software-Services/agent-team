@@ -1508,6 +1508,62 @@ fn dropping_a_replace_that_was_approved_and_not_filed_leaves_the_old_memory() {
     assert_eq!(home.events("proposal-dropped").len(), 1);
 }
 
+#[test]
+fn dropping_an_approved_memory_that_was_never_filed_leaves_the_one_that_took_its_name() {
+    for place in ["@ci", ""] {
+        let home = Home::new(&[
+            opened("T7"),
+            proposed(FACT_ID, "fact", FACT),
+            approved(FACT_ID),
+        ]);
+        home.body(FACT);
+        held(&home);
+        let before = tree(&home);
+        home.write(
+            &format!(".scratch/memory-filing/{FACT_ID}{place}.md"),
+            &by_approve(FACT),
+        );
+        let served = home.serve();
+        let dropped = served
+            .client
+            .memory_drop(&MemoryDropRequest {
+                id: FACT_ID.to_owned(),
+                reason: "another took its name".to_owned(),
+            })
+            .expect("dropped");
+        assert_eq!(dropped.unfiled, None, "{place}");
+        assert_eq!(tree(&home), before, "{place}");
+        assert_eq!(home.staged(), Vec::<String>::new(), "{place}");
+        assert_eq!(home.events("proposal-dropped").len(), 1, "{place}");
+    }
+}
+
+#[test]
+fn dropping_an_approved_memory_whose_line_was_written_and_its_file_not_removes_the_line() {
+    let (home, served) = collected();
+    two_topics(&home);
+    let before = tree(&home);
+    let listed = format!("{NOTE}\n- [count effects from claim to settle](drain-at-the-claim.md)\n");
+    home.with_directory_closed(|| served.approve_into(FACT_ID, false, Some("ci"), false))
+        .expect_err("the filing fails");
+    assert_eq!(home.staged(), [format!("{FACT_ID}@ci.md")]);
+    home.write("memory/proj/topic-ci.md", &listed);
+    let dropped = served
+        .client
+        .memory_drop(&MemoryDropRequest {
+            id: FACT_ID.to_owned(),
+            reason: "it is wrong".to_owned(),
+        })
+        .expect("dropped");
+    assert_eq!(dropped.unfiled, None);
+    assert_eq!(
+        home.text("memory/proj/topic-ci.md").as_deref(),
+        Some(format!("{NOTE}\n").as_str())
+    );
+    assert_eq!(tree(&home).len(), before.len());
+    assert_eq!(home.staged(), Vec::<String>::new());
+}
+
 fn small(name: &str, description: &str) -> String {
     format!(
         "---\nname: {name}\ndescription: {description}\nmetadata:\n  type: project\n---\n\nThe fact of {name}.\n"

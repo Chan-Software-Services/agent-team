@@ -191,11 +191,9 @@ fn a_staged_memory_is_not_finished_over_another_memorys_file_and_its_own_file_pa
     let refused = filing
         .finish(&proposal, "proj", &Place::Index)
         .expect_err("refused");
-    assert!(
-        refused
-            .to_string()
-            .starts_with("memory/proj/drain-at-the-claim.md is there already: "),
-        "{refused}"
+    assert_eq!(
+        refused.to_string(),
+        "memory/proj/drain-at-the-claim.md is there already: read both, and drop proj-t7-memory-drain-at-the-claim, which removes its staged copy alone"
     );
     assert_eq!(
         home.text("memory/proj/drain-at-the-claim.md").as_deref(),

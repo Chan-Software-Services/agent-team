@@ -858,7 +858,6 @@ fn holds_another(
             continue;
         }
         if body_of(filing.platform, filing.home, other).is_ok_and(|other| other.name == memory.name)
-            && !filing.waits(&other.id, project, &memory.name)?
         {
             return Ok(true);
         }

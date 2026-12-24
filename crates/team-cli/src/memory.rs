@@ -90,7 +90,7 @@ pub enum Command {
     },
     #[command(
         about = "Drop a memory, unfiled",
-        after_long_help = "Sends the memory_drop verb to teamd, which logs proposal-dropped with the reason; a memory filed already loses its file and its line, in MEMORY.md or a topic note, first, but not when the file is now that of a proposal approved later, as after team memory approve --replace; one approved with --replace whose text is still staged loses that staged copy alone, and the memory it was to go over stays.\nPrints \"dropped <id>\", and \"removed <file>\" when it removed a filed one's file."
+        after_long_help = "Sends the memory_drop verb to teamd, which logs proposal-dropped with the reason; a memory filed already loses its file and its line, in MEMORY.md or a topic note, first, but not when the file holds another text and a proposal of the same name was approved later, as after team memory approve --replace, filed yet or not; one approved whose text is still staged loses that staged copy alone when another memory holds its name, as the one a --replace was to go over does, and that memory stays.\nPrints \"dropped <id>\", and \"removed <file>\" when it removed a filed one's file."
     )]
     Drop {
         #[arg(value_name = "ID", value_parser = proposal, help = "The memory's proposal id")]
