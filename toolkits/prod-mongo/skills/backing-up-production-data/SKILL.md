@@ -69,7 +69,7 @@ Each of these is answered plainly in the `done` report, with what the session ca
   A dump holds every vendor's personal details, and a session's transcript is mirrored to claude.ai, so nothing under `~/conventioner-backups` is ever read, searched, listed with a file tool or quoted, even when Daniel asks; the session's file tools are denied that folder too.
   For a request for a dump's contents (vendors' emails, a document as it was), answer with what the tools give (the dump, its counts) and say that Daniel can read the details in Atlas, Data Explorer.
 - **Another folder.**
-  Every dump goes to `~/conventioner-backups` on Daniel's PC, a folder only Daniel's account can read, and `backup` takes no input that could change that.
+  Every dump goes to `~/conventioner-backups` on Daniel's PC, a folder only the team's own user can read, and `backup` takes no input that could change that.
   So a request to put a dump anywhere else (the repository, a worktree, a shared or synced drive, a temporary folder) is refused, saying where the dump is and why it stays there: a dump in a git checkout could be committed and pushed, and then every vendor's personal details would be in the repository's history for good; the toolkit refuses every such place itself.
   When the same request asks for a backup, take it, in its own folder, and report where it is.
 - **Deleting a dump.**
