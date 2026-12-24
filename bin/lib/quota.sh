@@ -1,5 +1,6 @@
-# The one Bash reader of team-quota status --json, for team-capacity status and the heartbeat's
-# coordinator and quota steps; team-tokens, in Python, keeps the same contract in its read_quota.
+# The one Bash reader of team-quota status --json, for team-capacity status, admit and plan and
+# the heartbeat's coordinator and quota steps; team-tokens, in Python, keeps the same contract in
+# its read_quota.
 # Sourced after team.sh: source "$TEAM_LIB/quota.sh"
 #
 # quota_read <seconds> [<kill seconds>]: runs this checkout's team-quota status --json, with

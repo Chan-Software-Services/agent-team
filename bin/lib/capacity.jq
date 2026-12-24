@@ -1129,8 +1129,9 @@ def plan_at: "\(.level) (\(.share | percent))";
 # each step, the tasks stowed, waiting to resume, and those refused for room or for the week, a held
 # one's line ending with what holds it.
 def plan_text:
-  (select(.cpu_load.full) | .cpu_load.says | "\(.[:1] | ascii_upcase)\(.[1:])."),
-  (select(.week.held) | .week.says | "\(.[:1] | ascii_upcase)\(.[1:])."),
+  def sentence: "\(.[:1] | ascii_upcase)\(.[1:]).";
+  (select(.cpu_load.full) | .cpu_load.says | sentence),
+  (select(.week.held) | .week.says | sentence),
   if .budget == null then "No reading of the machine's load, so no budget: nothing to plan."
   elif .over | not then "Within budget at \(plan_at): \(.reserved | gib) reserved of \(.budget | gib): nothing to stop or stow."
   elif .confirmed | not then

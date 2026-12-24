@@ -288,7 +288,8 @@ A held lock's 75 is "not now" to each caller as no room is; `team-open`'s room c
 
 ### The week's reserve
 
-The week is Claude Code's `seven_day` usage window, and its use is that of the latest usage reading (`week` in `team-quota status --json`).
+The week is Claude Code's `seven_day` usage window, and its use is `week` in `team-quota status --json`.
+That is the newest usage reading's that holds the week while that reading is at most 60 minutes old, else the newest reading's of any kind that holds it, a session's status line included.
 `capacity_week` in `bin/lib/capacity.jq` is the one judge of it.
 `admit` judges level none, then memory, then the CPU, then the week, and refuses a `session:<role>` kind with exit 75 while the week's use is at or over `quota_reserve` before its reset: `no room for session:builder: the week is at 96%, at its 95% reserve; it resets Thu 09:00`.
 The line rounds the use down, while the check compares the use unrounded.

@@ -1912,6 +1912,13 @@ week_reading() {
     >"$state/quota-usage.json"
 }
 
+# week_resets_in_3_days: RESETS, the week's reset 3 days from now, and RESET, as the texts say it.
+week_resets_in_3_days() {
+  RESETS=$(date -u -d '+3 days' +%FT%TZ)
+  # shellcheck disable=SC2034 # RESET is the caller's
+  RESET=$(date -d "$RESETS" '+%a %H:%M')
+}
+
 # A backlog story of <project> in the team home, its front matter as the backlog writes it:
 # backlog_story <project> <path under backlog/> <id> [<status> [<pr list>]]
 backlog_story() {

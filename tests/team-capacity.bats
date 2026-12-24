@@ -116,12 +116,6 @@ goes() {
   assert_contains "$output" "room for $1 at full (90%): "
 }
 
-# week_resets_in_3_days: RESETS, the week's reset 3 days from now, and RESET, as the texts say it.
-week_resets_in_3_days() {
-  RESETS=$(date -u -d '+3 days' +%FT%TZ)
-  RESET=$(date -d "$RESETS" '+%a %H:%M')
-}
-
 # week_holds <used> <said> [<reserve>]: with the week at <used>%, admit and its dry run refuse a
 # builder, saying <said>% and the <reserve> (95 unless given), and print no id.
 week_holds() {
@@ -3036,6 +3030,13 @@ plan_level() {
 
   week_reading 99 61
   week_unknown "the week's usage was last read 61 min ago"
+  # Past those 60 minutes a newer reading of any kind says the week, a session's status line too.
+  week_resets_in_3_days
+  week_reading 10 61 "$RESETS"
+  week_resets=$RESETS hour_resets=$RESETS quota_reading 99
+  run_bin -75 --separate-stderr team-capacity admit --kind session:builder --dry-run
+  assert_equal "$stderr" "no room for session:builder: the week is at 99%, at its 95% reserve; it resets $RESET"
+  rm "$HOME/.local/state/agent-team/quota.json"
   week_reading 99 30 "$(date -u -d '-1 minute' +%FT%TZ)"
   week_unknown "the week has reset since its last reading"
   rm "$HOME/.local/state/agent-team/quota-usage.json"

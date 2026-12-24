@@ -299,12 +299,13 @@
 # admit    Admits one item of work of <kind>, session:<role> (team-worker), stack:<project>
 #          (team-stack up, which names the stack with --name), heavy:<kind> (team-heavy run) or
 #          gate, for the task --task names, when it fits the level's memory budget beside what is
-#          reserved and, for new work, the machine's cores are not full (below): under an exclusive
-#          flock on ~/.local/state/agent-team/capacity.lock (a lock still held after 2 minutes is
-#          exit 75, naming it, with no id and no admission), it takes a reading first when the
-#          newest is over 10 minutes old, as status does, then reads what is reserved as status
-#          --json says it (for a heavy run, without the running heavy run, which is the asker
-#          itself, holding the lock), leaving out each session --freed names (the task's finished
+#          reserved, for new work the machine's cores are not full and, for a session, the week is
+#          not held (both below): under an exclusive flock on
+#          ~/.local/state/agent-team/capacity.lock (a lock still held after 2 minutes is exit 75,
+#          naming it, with no id and no admission), it takes a reading first when the newest is
+#          over 10 minutes old, as status does, then reads what is reserved as status --json says
+#          it (for a heavy run, without the running heavy run, which is the asker itself,
+#          holding the lock), leaving out each session --freed names (the task's finished
 #          sessions team-worker stopped just before it asks, which the reading still holds), and the
 #          kind's estimate: costs' when it has one, else --seed-bytes (team-stack gives the sum of
 #          the stack's mem_limits), else heavy_gib or session_gib, else 0. It judges level none,
@@ -325,8 +326,8 @@
 #          quota_reserve, which refuses every session:<role>, work in flight too, and no stack,
 #          heavy run or gate; sessions already running go on. With the week not known (no reading,
 #          one too old, a window reset since, or a failing team-quota) the admission goes by memory
-#          and the CPU, and one line on stderr says why, on a dry run too: "team-capacity: the
-#          week's usage was last read 61 min ago, so its reserve is not held".
+#          and the CPU, and an admitted launch says why in one line on stderr, a dry run's too:
+#          "team-capacity: the week's usage was last read 61 min ago, so its reserve is not held".
 #          When the reserved memory plus the estimate is at most the budget and neither the CPU
 #          nor the week holds the launch, it exits 0, printing the admission's id
 #          (12 lowercase hex digits from /dev/urandom, made again on a clash with a kept one) alone
