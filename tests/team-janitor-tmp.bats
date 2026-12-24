@@ -560,7 +560,7 @@ closed_task() {
   closed_task T367
   opened_task T394
   local root task expected=''
-  # The session tmp, holding a read-only tree, which team-close's plain rm -rf cannot remove.
+  # The session tmp, holding a read-only tree, as the module cache Go writes is.
   stale_dir "$TMP_ROOT/agent-team-T367/go/pkg/mod"
   chmod -R a-w "$TMP_ROOT/agent-team-T367/go"
   touch -d '125 minutes ago' "$TMP_ROOT/agent-team-T367"
