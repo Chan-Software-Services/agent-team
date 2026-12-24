@@ -1,7 +1,7 @@
 [package]
 name = "comment-check"
 version = "0.2.0"
-description = "Holds a repository's files to its baseline of comment lines, which only goes down"
+description = "Holds a repository's comments: its baseline of comment lines, which only goes down, and the width of its `#` comment lines"
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true

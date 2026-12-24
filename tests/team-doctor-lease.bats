@@ -139,7 +139,8 @@ EOF
   only_checks 230-salvage.sh
   tools_at arch
   # Five tasks in site, each in a worktree of its own: T1 with a commit pushed only inside a
-  # checkpoint's wip/site/T1 (as team-open --resume fetches it from the team home's origin), T2 with uncommitted changes, T3 clean, T4's worktree gone, T5 closed.
+  # checkpoint's wip/site/T1 (as team-open --resume fetches it from the team home's origin), T2 with
+  # uncommitted changes, T3 clean, T4's worktree gone, T5 closed.
   # The ledger spells T2's worktree otherwise, as one directory (report F6).
   local n wt=() slots=$HOME/site-wt recorded
   for n in 1 2 3 4 5; do
@@ -246,7 +247,8 @@ FAIL salvage T1 site--02: ~/site-wt/2 has 1 commit on no origin branch; fix: git
 @test "on a fenced machine, a worktree whose .git file names another git directory gets its salvage line from the repository's record" {
   only_checks 230-salvage.sh
   tools_at arch
-  # T1's worktree with a commit on no origin branch, its .git file then naming another git directory.
+  # T1's worktree with a commit on no origin branch, its .git file then naming another git
+  # directory.
   local task_wt=$HOME/site-wt/1 team_origin
   git -C "${SITE:?}" worktree add -q -b feat/T1-x "$task_wt" origin/main
   jq -cn --arg wt "$task_wt" '{ts: "2026-10-23T09:00:00Z", task: "T1", event: "opened", project: "site",
@@ -467,6 +469,21 @@ EOF
   run_bin -0 team-doctor
   [[ $(line_of health) =~ ^"WARN health: digest failing since "[0-9T:-]+"Z (1 run): assistant/digest.json: not a JSON object; fix: fix what each problem names; team-timers health lists them"$ ]]
   rm "$TEAM_HOME/assistant/digest.json"
+
+  # Cores full for an hour are the team at work, so the line passes, saying so; beside another
+  # problem, it warns as that one does.
+  run -0 "$CODE_CHECKOUT/bin/team-timers" run
+  local since
+  since=$(date -u -d '-61 minutes' +%FT%TZ)
+  jq --arg since "$since" --arg now "$(date -u +%FT%TZ)" '.cores = {at: $now, full: true, since: $since, says: "full"}' \
+    "$state/health.json" >"$state/health.json.new"
+  mv "$state/health.json.new" "$state/health.json"
+  run_bin -0 team-doctor
+  assert_equal "$(line_of health)" "PASS health: the cores have been full since $since"
+  jq '.steps.digest = {since: .cores.at, runs: 1, reason: "no schedule", run: "r"}' "$state/health.json" >"$state/health.json.new"
+  mv "$state/health.json.new" "$state/health.json"
+  run_bin -0 team-doctor
+  [[ $(line_of health) == "WARN health: the cores have been full since $since; digest failing since "* ]]
 
   # A heartbeat that last ran 20 minutes ago fails, as the heartbeat problem.
   run -0 "$CODE_CHECKOUT/bin/team-timers" run

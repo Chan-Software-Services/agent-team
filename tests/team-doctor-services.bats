@@ -2,8 +2,8 @@
 # shellcheck disable=SC2153 # LOCK and the other globals are helpers/doctor.bash's
 # team-doctor: one PASS, WARN or FAIL line per thing this machine needs, on the machine
 # tests/helpers/doctor.bash builds: every tool a version stub, the OS a stubbed uname.
-# This file: the docker, docker veth, chrome, power, 1password, secret, discord access, interview channel,
-# assistant channel, gate-agent and records lines.
+# This file: the docker, docker veth, chrome, power, 1password, secret, discord access, interview
+# channel, assistant channel, gate-agent, gate uv and records lines.
 
 load helpers/common
 load helpers/doctor
@@ -416,7 +416,7 @@ EOF
   local setting="agent_path_override: {opencode: $wrapper}" tools="$CODE_CHECKOUT/bin/team-bootstrap --stage tools"
   tools_at arch
   run_bin -0 team-doctor
-  assert_equal "$(line_of gate-agent)" "PASS gate-agent: config.yaml runs the gate on opencode through ~/.no-mistakes/bin/opencode-gate, the code's bin/lib/opencode-gate, opencode is installed, and its command-guard plugin refused a probe's denied shell call"
+  assert_equal "$(line_of gate-agent)" "PASS gate-agent: config.yaml runs the gate on opencode through ~/.no-mistakes/bin/opencode-gate, the code's bin/lib/opencode-gate, opencode is installed, and its command-guard plugin refused a probe's denied shell call, and both a login shell's PATH and the daemon's find that opencode"
   # The flow form, quoted, is read too; a comment after it is not part of the path.
   printf '%s\n' 'agent: opencode' "agent_path_override: {codex: /x/codex, opencode: \"$wrapper\"} # the gate's" >"$config"
   run_bin -0 team-doctor
@@ -478,6 +478,183 @@ EOF
   tools_at macos
   run_bin -1 team-doctor
   assert_equal "$(line_of gate-agent)" "FAIL gate-agent: ~/.no-mistakes/bin/opencode-gate is not installed; fix: $install"
+}
+
+# A fake OpenCode 1 at <dir>/opencode, as OpenCode's curl installer leaves one in ~/.opencode/bin.
+curl_opencode() {
+  fake_agent "$1/opencode" 1.18.30
+}
+
+@test "on an opencode gate the gate-agent line fails while a login shell's PATH finds another opencode first" {
+  only_checks 170-gate-agent.sh
+  tools_at arch
+  local dir=$HOME/.opencode/bin shell=${SHELL##*/}
+  local restart="Daniel or the coordinator runs no-mistakes daemon restart (never --force) once no gate runs"
+  run_bin -0 team-doctor
+  assert_contains "$(line_of gate-agent)" "PASS gate-agent: "
+  local checked
+  checked=$(PATH=$PATH command -v opencode)
+  # OpenCode's curl installer, whose directory a login shell's rc file puts first on PATH.
+  curl_opencode "$dir"
+  login_path "$dir:$PATH"
+  run_bin -1 team-doctor
+  assert_equal "$(line_of gate-agent)" "FAIL gate-agent: config.yaml runs the gate on opencode, but a login shell's PATH ($shell -l) finds ~/.opencode/bin/opencode (1.18.30) before the opencode the tool opencode line checked, $checked; the gate's daemon takes that PATH when it starts; fix: Daniel takes ~/.opencode/bin off PATH: removes the line of their shell's rc file that puts it there (grep -nsF '.opencode/bin' ~/.bashrc ~/.zshrc; OpenCode's own curl installer writes one under \"# opencode\") and, for OpenCode's curl install, the directory ~/.opencode/bin; then no-mistakes daemon restart (never --force) once no gate runs"
+  # A login shell that finds no opencode at all.
+  login_path "/usr/bin:/bin"
+  run_bin -1 team-doctor
+  assert_contains "$(line_of gate-agent)" "FAIL gate-agent: config.yaml runs the gate on opencode, but a login shell's PATH ($shell -l) finds no opencode, not the opencode the tool opencode line checked, $checked; the gate's daemon takes that PATH when it starts, with the well-known directories it lacks, such as ~/.local/bin, that no-mistakes adds; fix: "
+  # The login shell right, the running daemon's logged PATH still finding the shadow.
+  rm "$STUB_FIXTURES/login-path"
+  daemon_path "$dir:$PATH"
+  run_bin -1 team-doctor
+  assert_equal "$(line_of gate-agent)" "FAIL gate-agent: config.yaml runs the gate on opencode, but the gate's daemon started with a PATH that finds ~/.opencode/bin/opencode (1.18.30) before $checked, and keeps it until it restarts; fix: $restart"
+  daemon_path "/usr/bin:/bin"
+  run_bin -1 team-doctor
+  assert_contains "$(line_of gate-agent)" "but the gate's daemon started with a PATH that finds no opencode, not $checked, and keeps it until it restarts; fix: $restart"
+  # Another path to the same file, as nvm's link is, is no shadow.
+  mkdir -p "$BATS_TEST_TMPDIR/link"
+  ln -s "$checked" "$BATS_TEST_TMPDIR/link/opencode"
+  login_path "$BATS_TEST_TMPDIR/link:$PATH"
+  daemon_path "$BATS_TEST_TMPDIR/link:$PATH"
+  run_bin -0 team-doctor
+  assert_contains "$(line_of gate-agent)" ", and both a login shell's PATH and the daemon's find that opencode"
+}
+
+@test "the gate-agent line reads a login shell's marker through its noise, and warns while the shell or the daemon's log gives no PATH" {
+  only_checks 170-gate-agent.sh
+  tools_at arch
+  local dir=$HOME/.opencode/bin shell=${SHELL##*/} log=$HOME/.no-mistakes/logs/daemon.log
+  local restart="Daniel or the coordinator runs no-mistakes daemon restart (never --force) once no gate runs"
+  local both=", and both a login shell's PATH and the daemon's find that opencode"
+  curl_opencode "$dir"
+  # An rc file that prints, a decoy marker among it: the last marker line is the PATH.
+  echo 'Welcome back' >"$STUB_FIXTURES/login-noise"
+  printf '%s\n' 'AGENT_TEAM_PATH=/decoy' >"$STUB_FIXTURES/login-decoy"
+  run_bin -0 team-doctor
+  assert_contains "$(line_of gate-agent)" "PASS gate-agent: "
+  login_path "$dir:$PATH"
+  run_bin -1 team-doctor
+  assert_contains "$(line_of gate-agent)" "FAIL gate-agent: config.yaml runs the gate on opencode, but a login shell's PATH ($shell -l) finds ~/.opencode/bin/opencode (1.18.30) before"
+  rm "$STUB_FIXTURES/login-path" "$STUB_FIXTURES/login-decoy"
+  # A shell that prints no marker warns, and so does one that does not end within the bound.
+  touch "$STUB_FIXTURES/login-silent"
+  run_bin -0 team-doctor
+  assert_equal "$(line_of gate-agent)" "WARN gate-agent: config.yaml runs the gate on opencode, but a login shell ($shell -l) did not answer within 30 s, so whether its PATH finds another opencode first is unknown; fix: run team-doctor again; if it hangs again, Daniel checks their shell's rc file"
+  rm "$STUB_FIXTURES/login-silent"
+  touch "$STUB_FIXTURES/login-hang"
+  TEAM_DOCTOR_LOGIN_SECONDS=1 run_bin -0 team-doctor
+  assert_contains "$(line_of gate-agent)" "WARN gate-agent: config.yaml runs the gate on opencode, but a login shell ($shell -l) did not answer within 1 s,"
+  # A daemon's shadow is still a FAIL while the login shell does not answer.
+  daemon_path "$dir:$PATH"
+  TEAM_DOCTOR_LOGIN_SECONDS=1 run_bin -1 team-doctor
+  assert_contains "$(line_of gate-agent)" "FAIL gate-agent: config.yaml runs the gate on opencode, but the gate's daemon started with a PATH that finds ~/.opencode/bin/opencode (1.18.30)"
+  rm "$STUB_FIXTURES/login-hang" "$STUB_FIXTURES/login-noise"
+  # A log missing, or without the daemon's start line, warns.
+  local warn="WARN gate-agent: config.yaml runs the gate on opencode, but the gate's daemon has logged no start (no \"daemon environment ready\" line in ~/.no-mistakes/logs/daemon.log), so the opencode its gate runs is unknown; fix: $restart"
+  rm "$log"
+  run_bin -0 team-doctor
+  assert_equal "$(line_of gate-agent)" "$warn"
+  echo 'time=2026-12-17T10:00:00.000Z level=INFO msg="daemon starting"' >"$log"
+  run_bin -0 team-doctor
+  assert_equal "$(line_of gate-agent)" "$warn"
+  # The last start line is the one read, a quoted path= holding a space too.
+  local spaced=$BATS_TEST_TMPDIR/a\ b checked
+  checked=$(command -v opencode)
+  mkdir -p "$spaced"
+  ln -s "$checked" "$spaced/opencode"
+  daemon_path "$spaced:$PATH"
+  grep -q 'path="' "$log"
+  run_bin -0 team-doctor
+  assert_contains "$(line_of gate-agent)" "PASS gate-agent: "
+  assert_contains "$(line_of gate-agent)" "$both"
+  rm "$spaced/opencode"
+  curl_opencode "$spaced"
+  run_bin -1 team-doctor
+  assert_contains "$(line_of gate-agent)" "but the gate's daemon started with a PATH that finds ${spaced/#"$HOME"/\~}/opencode (1.18.30) before"
+}
+
+# Daniel's login shell for real: the machine's bash, run interactive, reading the sandbox's
+# .bash_profile, which sets the test's PATH and then runs <lines>: real_login_shell <lines>
+real_login_shell() {
+  mkdir -p "$BATS_TEST_TMPDIR/real-shell"
+  ln -sf "$(command -v bash)" "$BATS_TEST_TMPDIR/real-shell/bash"
+  export SHELL=$BATS_TEST_TMPDIR/real-shell/bash
+  printf 'export PATH=%q\n%s\n' "$PATH" "$1" >"$HOME/.bash_profile"
+}
+
+@test "on an opencode gate the gate-agent line ends a real login shell at its bound, and waits on nothing the rc file left running" {
+  only_checks 170-gate-agent.sh
+  tools_at arch
+  local setsid late=$BATS_TEST_TMPDIR/late job=$BATS_TEST_TMPDIR/job leader=$BATS_TEST_TMPDIR/leader start
+  for setsid in there gone; do
+    [[ $setsid == there ]] || without_command setsid
+    rm -f "$leader"
+    # An rc file that hangs: the shell, which ignores SIGTERM, is killed with what it started.
+    real_login_shell "(sleep 3; : >'$late') &
+sleep 60"
+    start=$SECONDS
+    TEAM_DOCTOR_LOGIN_SECONDS=1 run -0 timeout -k 2 25 "$CODE_CHECKOUT/bin/team-doctor"
+    ((SECONDS - start < 20))
+    assert_contains "$(line_of gate-agent)" "did not answer within 1 s,"
+    sleep 3
+    [[ ! -e $late ]]
+    # One that leaves a job holding the shell's output, and goes on: the shell has answered. The
+    # shell leads a session of its own, so it has no controlling terminal.
+    real_login_shell "sleep 60 &
+echo \$! >'$job'
+python3 -c 'import os, sys; sys.exit(os.getsid(0) != os.getppid())' && : >'$leader'"
+    start=$SECONDS
+    TEAM_DOCTOR_LOGIN_SECONDS=10 run -0 timeout -k 2 40 "$CODE_CHECKOUT/bin/team-doctor"
+    ((SECONDS - start < 30))
+    assert_contains "$(line_of gate-agent)" "PASS gate-agent: "
+    [[ -e $leader ]]
+    kill "$(<"$job")"
+  done
+}
+
+# The grep the gate-agent FAIL's fix gives, as printed: fix_grep
+fix_grep() {
+  [[ $(line_of gate-agent) =~ \((grep\ [^\;\)]*) ]] && printf '%s\n' "${BASH_REMATCH[1]}"
+}
+
+@test "the grep the gate-agent fix gives finds the rc file's line, however it names the home directory" {
+  only_checks 170-gate-agent.sh
+  tools_at arch
+  local dir=$HOME/.opencode/bin search line
+  curl_opencode "$dir"
+  login_path "$dir:$PATH"
+  run_bin -1 team-doctor
+  search=$(fix_grep)
+  # OpenCode's curl installer writes the absolute directory; a hand-written line may not.
+  for line in "export PATH=$dir:\$PATH" 'export PATH=$HOME/.opencode/bin:$PATH' 'export PATH=~/.opencode/bin:$PATH'; do
+    printf '%s\n' '# opencode' "$line" >"$HOME/.bashrc"
+    run bash -c "$search"
+    assert_contains "$output" "$line"
+  done
+}
+
+@test "on a Claude gate the gate-agent line fails while a login shell's PATH or the daemon's finds another claude, before it reads the flags" {
+  only_checks 170-gate-agent.sh
+  tools_at arch
+  local config=$HOME/.no-mistakes/config.yaml shell=${SHELL##*/} shadow=$BATS_TEST_TMPDIR/shadow checked
+  local restart="Daniel or the coordinator runs no-mistakes daemon restart (never --force) once no gate runs"
+  printf '%s\n' 'agent: claude' >"$config"
+  checked=$(command -v claude)
+  fake_agent "$shadow/claude" "2.0.1 (Claude Code)"
+  # The flags lack, and so the line fails on them while no other claude is found.
+  run_bin -1 team-doctor
+  assert_contains "$(line_of gate-agent)" "FAIL gate-agent: ~/.no-mistakes/config.yaml runs the gate on claude, but its agent_args_override.claude lacks"
+  login_path "$shadow:$PATH"
+  run_bin -1 team-doctor
+  assert_equal "$(line_of gate-agent)" "FAIL gate-agent: config.yaml runs the gate on claude, but a login shell's PATH ($shell -l) finds ${shadow/#"$HOME"/\~}/claude (2.0.1 (Claude Code)) before the claude the tool claude line checked, ${checked/#"$HOME"/\~}; the gate's daemon takes that PATH when it starts; fix: Daniel takes ${shadow/#"$HOME"/\~} off PATH: removes the line of their shell's rc file that puts it there (grep -nsF '${shadow#"$HOME"/}' ~/.bashrc ~/.zshrc); then no-mistakes daemon restart (never --force) once no gate runs"
+  rm "$STUB_FIXTURES/login-path"
+  daemon_path "$shadow:$PATH"
+  run_bin -1 team-doctor
+  assert_equal "$(line_of gate-agent)" "FAIL gate-agent: config.yaml runs the gate on claude, but the gate's daemon started with a PATH that finds ${shadow/#"$HOME"/\~}/claude (2.0.1 (Claude Code)) before ${checked/#"$HOME"/\~}, and keeps it until it restarts; fix: $restart"
+  # A claude that is not installed stays the earlier FAIL.
+  answer "claude --version"
+  run_bin -1 team-doctor
+  assert_equal "$(line_of gate-agent)" "FAIL gate-agent: claude is not installed, so the gate has no agent to run; fix: the tool claude line's fix"
 }
 
 @test "on an opencode gate the gate-agent line passes only when a probe's denied shell call is refused by the command-guard plugin" {
@@ -589,7 +766,7 @@ EOF
   assert_equal "$(line_of gate-agent)" "FAIL gate-agent: node is not installed, so the probe of the gate's command-guard plugin cannot run; fix: the tool node line's fix"
 }
 
-@test "on a Claude gate the gate-agent line requires --settings naming a file with commit attribution off" {
+@test "on a Claude gate the gate-agent line requires --settings naming a file with commit and PR attribution off" {
   only_checks 170-gate-agent.sh
   # The code checkout is ~/agent-team, as the gate's settings file names it.
   ln -s "$CODE_CHECKOUT" "$HOME/agent-team"
@@ -598,20 +775,20 @@ EOF
   local config=$HOME/.no-mistakes/config.yaml settings=$BATS_TEST_TMPDIR/gate-settings.json
   local off=$CODE_CHECKOUT/bin/lib/gate-claude-settings.json
   local sources='--setting-sources, "project,local", --strict-mcp-config'
-  local fail="FAIL gate-agent: ~/.no-mistakes/config.yaml runs the gate on claude, but its agent_args_override.claude lacks --settings naming a file whose attribution.commit is empty, so the gate's own commits carry no agent line; fix: Daniel sets agent_args_override: {claude: [--setting-sources, \"project,local\", --strict-mcp-config, --settings, $off]} in ~/.no-mistakes/config.yaml"
-  jq -e '.attribution.commit == ""' "$off" >/dev/null
+  local fail="FAIL gate-agent: ~/.no-mistakes/config.yaml runs the gate on claude, but its agent_args_override.claude lacks --settings naming a file whose attribution.commit and attribution.pr are empty, so the gate's own commits and pull requests carry no agent line; fix: Daniel sets agent_args_override: {claude: [--setting-sources, \"project,local\", --strict-mcp-config, --settings, $off]} in ~/.no-mistakes/config.yaml"
+  jq -e '.attribution.commit == "" and .attribution.pr == ""' "$off" >/dev/null
 
   # The code's file passes.
   printf '%s\n' 'agent: claude' "agent_args_override: {claude: [$sources, --settings, $off]}" >"$config"
   run_bin -0 team-doctor
-  assert_equal "$(line_of gate-agent)" "PASS gate-agent: config.yaml runs the gate on claude with --setting-sources project,local, --strict-mcp-config, commit attribution off and command-guard on Bash, and claude is installed"
+  assert_equal "$(line_of gate-agent)" "PASS gate-agent: config.yaml runs the gate on claude with --setting-sources project,local, --strict-mcp-config, attribution off and command-guard on Bash, and claude is installed, and both a login shell's PATH and the daemon's find that claude"
 
   # With no --settings at all and nothing else lacking, it only warns, so a resume goes on until
   # Daniel adds it: team-merge still refuses a commit that carries the line.
   printf '%s\n' 'agent: claude' "agent_args_override: {claude: [$sources]}" >"$config"
   run_bin -0 team-doctor
   local fix=${fail##*; fix: }
-  assert_equal "$(line_of gate-agent)" "WARN gate-agent: config.yaml runs the gate on claude with --setting-sources project,local and --strict-mcp-config, but its agent_args_override.claude has no --settings naming a file whose attribution.commit is empty, so the gate's own commits may carry an agent line, which team-merge refuses, and its agents run no command-guard, so they may kill or delete what is not their own; fix: $fix"
+  assert_equal "$(line_of gate-agent)" "WARN gate-agent: config.yaml runs the gate on claude with --setting-sources project,local and --strict-mcp-config, but its agent_args_override.claude has no --settings naming a file whose attribution.commit and attribution.pr are empty, so the gate's own commits and pull request bodies may carry an agent line, which team-merge refuses, and its agents run no command-guard, so they may kill or delete what is not their own; fix: $fix"
   # With a stray item too, the warning names both.
   printf '%s\n' 'agent: claude' 'agent_args_override: {claude: [--setting-sources, project,local, --strict-mcp-config]}' >"$config"
   run_bin -0 team-doctor
@@ -623,7 +800,7 @@ EOF
   assert_equal "$(line_of gate-agent)" "$fail"
   # A file that is not there, is not JSON, or leaves attribution on or unset fails.
   local content
-  for content in '' 'not json' '{}' '{"attribution": {"commit": "Co-Authored-By: Claude"}}' '{"attribution": {"sessionUrl": false}}'; do
+  for content in '' 'not json' '{}' '{"attribution": {"commit": "Co-Authored-By: Claude"}}' '{"attribution": {"sessionUrl": false}}' '{"attribution": {"commit": ""}}' '{"attribution": {"pr": ""}}'; do
     printf '%s' "$content" >"$settings"
     printf '%s\n' 'agent: claude' "agent_args_override: {claude: [$sources, --settings, $settings]}" >"$config"
     run_bin -1 team-doctor
@@ -638,7 +815,7 @@ EOF
   run_bin -1 team-doctor
   assert_equal "$(line_of gate-agent)" "$fail"
   # Any file with attribution off passes, while it runs the guard (below).
-  jq '.attribution = {commit: ""}' "$off" >"$settings"
+  jq '.attribution = {commit: "", pr: ""}' "$off" >"$settings"
   printf '%s\n' 'agent: claude' "agent_args_override: {claude: [$sources, \"--settings=$settings\"]}" >"$config"
   run_bin -0 team-doctor
   assert_contains "$(line_of gate-agent)" "PASS gate-agent:"
@@ -658,19 +835,20 @@ EOF
   local off=$CODE_CHECKOUT/bin/lib/gate-claude-settings.json
   local sources='--setting-sources, "project,local", --strict-mcp-config'
   local args="agent_args_override: {claude: [$sources, --settings, $off]}"
-  local pass="PASS gate-agent: config.yaml runs the gate on claude with --setting-sources project,local, --strict-mcp-config, commit attribution off and command-guard on Bash, and claude is installed"
+  local pass="PASS gate-agent: config.yaml runs the gate on claude with --setting-sources project,local, --strict-mcp-config, attribution off and command-guard on Bash, and claude is installed, and both a login shell's PATH and the daemon's find that claude"
   local fix="fix: Daniel's config names $off, and the code checkout is ~/agent-team"
-  # unguarded <file>: the warning for a --settings file that runs no command-guard of this checkout's
+  # unguarded <file>: the warning for a --settings file that runs no command-guard of this
+  # checkout's
   unguarded() {
     printf '%s' "WARN gate-agent: config.yaml runs the gate on claude, but its --settings file $1 runs no command-guard on Bash, so the gate's agents may kill or delete what is not their own; $fix"
   }
   # gate_settings <PreToolUse JSON>: a settings file with attribution off and those hooks
   gate_settings() {
-    jq -n --argjson pre "$1" '{attribution: {commit: ""}, hooks: {PreToolUse: $pre}}' >"$settings"
+    jq -n --argjson pre "$1" '{attribution: {commit: "", pr: ""}, hooks: {PreToolUse: $pre}}' >"$settings"
   }
   # The code's file names the guard by $HOME, which the hook's shell expands: with the code
   # checkout at ~/agent-team it is this checkout's, and passes.
-  jq -e '.hooks.PreToolUse[] | select(.matcher == "Bash") | .hooks[] | select(.command == "\"$HOME/agent-team/bin/hooks/command-guard\"" and .onFailure == "block" and .timeout == 10)' "$off" >/dev/null
+  jq -e '.hooks.PreToolUse[] | select(.matcher == "Bash") | .hooks[] | select(.command == "\"$HOME/agent-team/bin/hooks/command-guard\"" and .onFailure == "block" and .timeout == 60)' "$off" >/dev/null
   printf '%s\n' 'agent: claude' "$args" >"$config"
   run_bin -0 team-doctor
   assert_equal "$(line_of gate-agent)" "$(unguarded "$off")"
@@ -689,7 +867,7 @@ EOF
     run_bin -0 team-doctor
     assert_equal "$(line_of gate-agent)" "$(unguarded "$settings")"
   done
-  printf '%s' '{"attribution": {"commit": ""}}' >"$settings"
+  printf '%s' '{"attribution": {"commit": "", "pr": ""}}' >"$settings"
   run_bin -0 team-doctor
   assert_equal "$(line_of gate-agent)" "$(unguarded "$settings")"
   # One that names a command-guard of another checkout warns the same.
@@ -711,7 +889,7 @@ EOF
     assert_contains "$(line_of gate-agent)" "PASS gate-agent: "
   done
   # Of two files, one with no guard is enough to warn, and is the one named.
-  printf '%s' '{"attribution": {"commit": ""}}' >"$settings"
+  printf '%s' '{"attribution": {"commit": "", "pr": ""}}' >"$settings"
   printf '%s\n' 'agent: claude' "agent_args_override: {claude: [$sources, --settings, $off, \"--settings=$settings\"]}" >"$config"
   run_bin -0 team-doctor
   assert_equal "$(line_of gate-agent)" "$(unguarded "$settings")"
@@ -728,10 +906,10 @@ EOF
   local config=$HOME/.no-mistakes/config.yaml
   local off=$CODE_CHECKOUT/bin/lib/gate-claude-settings.json
   local args="agent_args_override: {claude: [--setting-sources, \"project,local\", --strict-mcp-config, --settings, $off]}"
-  local pass="PASS gate-agent: config.yaml runs the gate on claude with --setting-sources project,local, --strict-mcp-config, commit attribution off and command-guard on Bash, and claude is installed"
+  local pass="PASS gate-agent: config.yaml runs the gate on claude with --setting-sources project,local, --strict-mcp-config, attribution off and command-guard on Bash, and claude is installed, and both a login shell's PATH and the daemon's find that claude"
   local user_lack="--setting-sources with sources that leave out user, so the gate's claude loads Daniel's user settings (their hooks, the Discord plugin, Remote Control)"
   local strict_lack="--strict-mcp-config, so the gate's claude loads Daniel's MCP servers"
-  local settings_lack="--settings naming a file whose attribution.commit is empty, so the gate's own commits carry no agent line"
+  local settings_lack="--settings naming a file whose attribution.commit and attribution.pr are empty, so the gate's own commits and pull requests carry no agent line"
   local lacks="FAIL gate-agent: ~/.no-mistakes/config.yaml runs the gate on claude, but its agent_args_override.claude lacks"
   local fix="fix: Daniel sets $args in ~/.no-mistakes/config.yaml"
   tools_at arch
@@ -749,15 +927,15 @@ EOF
   assert_equal "$(line_of gate-agent)" "$pass"
   printf '%s\n' 'agent: claude' 'agent_args_override:' "  claude: [--strict-mcp-config, \"--setting-sources=project\", \"--settings=$off\"]" >"$config"
   run_bin -0 team-doctor
-  assert_equal "$(line_of gate-agent)" "PASS gate-agent: config.yaml runs the gate on claude with --setting-sources project, --strict-mcp-config, commit attribution off and command-guard on Bash, and claude is installed"
+  assert_equal "$(line_of gate-agent)" "PASS gate-agent: config.yaml runs the gate on claude with --setting-sources project, --strict-mcp-config, attribution off and command-guard on Bash, and claude is installed, and both a login shell's PATH and the daemon's find that claude"
   # Unquoted in a flow sequence, project,local is two items: claude gets project alone, and local
   # as an argument of its own, which warns.
   printf '%s\n' 'agent: claude' "agent_args_override: {claude: [--setting-sources, project,local, --strict-mcp-config, --settings, $off]}" >"$config"
   run_bin -0 team-doctor
-  assert_equal "$(line_of gate-agent)" "WARN gate-agent: config.yaml runs the gate on claude with --setting-sources project, --strict-mcp-config, commit attribution off and command-guard on Bash, but agent_args_override.claude has local right after --setting-sources project, which claude takes as an argument of its own (an unquoted project,local in a flow list is two items); fix: Daniel quotes the sources as one item in ~/.no-mistakes/config.yaml: $args"
+  assert_equal "$(line_of gate-agent)" "WARN gate-agent: config.yaml runs the gate on claude with --setting-sources project, --strict-mcp-config, attribution off and command-guard on Bash, but agent_args_override.claude has local right after --setting-sources project, which claude takes as an argument of its own (an unquoted project,local in a flow list is two items); fix: Daniel quotes the sources as one item in ~/.no-mistakes/config.yaml: $args"
   printf '%s\n' 'agent: claude' "agent_args_override: {claude: [--setting-sources=project,local, --strict-mcp-config, --settings, $off]}" >"$config"
   run_bin -0 team-doctor
-  assert_equal "$(line_of gate-agent)" "WARN gate-agent: config.yaml runs the gate on claude with --setting-sources project, --strict-mcp-config, commit attribution off and command-guard on Bash, but agent_args_override.claude has local right after --setting-sources=project, which claude takes as an argument of its own (an unquoted project,local in a flow list is two items); fix: Daniel quotes the sources as one item in ~/.no-mistakes/config.yaml: $args"
+  assert_equal "$(line_of gate-agent)" "WARN gate-agent: config.yaml runs the gate on claude with --setting-sources project, --strict-mcp-config, attribution off and command-guard on Bash, but agent_args_override.claude has local right after --setting-sources=project, which claude takes as an argument of its own (an unquoted project,local in a flow list is two items); fix: Daniel quotes the sources as one item in ~/.no-mistakes/config.yaml: $args"
   # A comment inside a flow mapping leaves it open on its line: a form left to Daniel.
   printf '%s\n' 'agent: claude' 'agent_args_override: {claude: [--strict-mcp-config # , --setting-sources, project]}' '  ]}' >"$config"
   run_bin -1 team-doctor
@@ -765,7 +943,7 @@ EOF
   # A flag after the sources is no stray argument.
   printf '%s\n' 'agent: claude' 'agent_args_override:' "  claude: [--setting-sources, project, --model, sonnet, --strict-mcp-config, --settings, $off]" >"$config"
   run_bin -0 team-doctor
-  assert_equal "$(line_of gate-agent)" "PASS gate-agent: config.yaml runs the gate on claude with --setting-sources project, --strict-mcp-config, commit attribution off and command-guard on Bash, and claude is installed"
+  assert_equal "$(line_of gate-agent)" "PASS gate-agent: config.yaml runs the gate on claude with --setting-sources project, --strict-mcp-config, attribution off and command-guard on Bash, and claude is installed, and both a login shell's PATH and the daemon's find that claude"
   # A claude key at the top level, not agent_args_override's child, gives claude no flags; nor
   # does one in a comment or nested in another agent's list.
   local both="$lacks --setting-sources with sources that leave out user, so the gate's claude loads Daniel's user settings (their hooks, the Discord plugin, Remote Control); --strict-mcp-config, so the gate's claude loads Daniel's MCP servers; $settings_lack; $fix"
@@ -815,6 +993,46 @@ EOF
   answer "claude --version"
   run_bin -1 team-doctor
   assert_equal "$(line_of gate-agent)" "FAIL gate-agent: claude is not installed, so the gate has no agent to run; fix: the tool claude line's fix"
+}
+
+@test "the gate uv line fails while the PATH the gate's daemon started with finds no uv, and warns on another uv, on no logged start and without uv" {
+  only_checks 173-gate-uv.sh
+  tools_at arch
+  local log=$HOME/.no-mistakes/logs/daemon.log other=$BATS_TEST_TMPDIR/other checked
+  local restart="Daniel or the coordinator runs no-mistakes daemon restart (never --force) once no gate runs"
+  checked=$(command -v uv)
+  run_bin -0 team-doctor
+  assert_equal "$(line_of 'gate uv')" "PASS gate uv: the PATH the gate's daemon started with finds the uv the tool uv line checked, $checked"
+
+  mkdir -p "$other"
+  daemon_path "$other"
+  run_bin -1 team-doctor
+  assert_equal "$(line_of 'gate uv')" "FAIL gate uv: the gate's daemon started with a PATH that finds no uv, so a gate step that runs it, such as Conventioner's lint with ruff, fails; fix: Daniel puts ${checked%/*} on the PATH their login shell sets, then $restart"
+
+  fake_agent "$other/uv" "uv 0.1.0"
+  daemon_path "$other:$PATH"
+  run_bin -0 team-doctor
+  assert_equal "$(line_of 'gate uv')" "WARN gate uv: the gate's daemon started with a PATH that finds $other/uv, not the uv the tool uv line checked, $checked, so a gate step runs another one; fix: Daniel puts ${checked%/*} before $other on the PATH their login shell sets, then $restart"
+  # Another path to the same file is the same uv.
+  ln -sf "$checked" "$other/uv"
+  run_bin -0 team-doctor
+  assert_contains "$(line_of 'gate uv')" "PASS gate uv: "
+
+  # A stopped daemon's last start says nothing of the PATH its next one takes.
+  daemon_path "$BATS_TEST_TMPDIR/none"
+  answer "no-mistakes daemon status" "  daemon not running"
+  run_bin -0 team-doctor
+  assert_equal "$(line_of 'gate uv')" "WARN gate uv: no-mistakes daemon status does not say the gate's daemon runs, so the PATH its gate steps will run under is unknown; fix: $restart"
+  gate_daemon_runs
+  daemon_path "$other:$PATH"
+
+  rm "$log"
+  run_bin -0 team-doctor
+  assert_equal "$(line_of 'gate uv')" "WARN gate uv: the gate's daemon has logged no start (no \"daemon environment ready\" line in ~/.no-mistakes/logs/daemon.log), so whether its PATH finds uv is unknown; fix: $restart"
+
+  answer "uv --version"
+  run_bin -1 team-doctor
+  assert_equal "$(line_of 'gate uv')" "WARN gate uv: unknown, since uv is not installed; fix: the tool uv line's fix"
 }
 
 @test "the servers line fails while servers/node_modules is missing or not the install of servers/package-lock.json" {

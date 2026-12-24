@@ -577,7 +577,8 @@ LEDGER
 }
 
 @test "check_lifecycle reads a moved repo's PR under its new owner, as ledger_events does" {
-  # The ledger of team-model's check_lifecycle_reads_a_moved_repos_pr_as_its_new_owners_as_the_fold_does:
+  # The ledger of team-model's
+  # check_lifecycle_reads_a_moved_repos_pr_as_its_new_owners_as_the_fold_does:
   # a PR logged under the old owner and merged under the new one is one merged PR, so a closed the
   # table takes only while merged is taken.
   opened small
@@ -829,7 +830,8 @@ refusal() {
   assert_equal "$(refusal planner)$(refusal ops)$(refusal '')" ""
   on plan-approved '{by: "Daniel", plan: {}}'
   assert_equal "$(refusal builder)$(refusal reviewer)" ""
-  # A feature task building, which the withdrawal moves back to planning, names the withdrawal alone.
+  # A feature task building, which the withdrawal moves back to planning, names the withdrawal
+  # alone.
   events=()
   opened feature
   on plan-approved '{by: "Daniel"}'
@@ -1071,7 +1073,8 @@ refusal() {
   assert_equal "$(fold_read '[lifecycle.parks, refused_launches]')" '[[],null]'
 
   # A returned ticket worktree takes its ticket out: a room refusal of its brief is the task's, as
-  # before T287, and any builder's launch ends it; so is a park naming a session no ticket launch had.
+  # before T287, and any builder's launch ends it; so is a park naming a session no ticket launch
+  # had.
   on worktree-returned '{project: "proj", worktree: "/w/4", ticket: "04"}'
   on paused '{reason: "no room for session:builder", cause: "room", role: "builder", brief: "brief-build-04"}'
   on blocked '{reason: "the push was refused", cause: "worker", role: "builder", session: "t1"}'
@@ -1123,4 +1126,51 @@ refusal() {
 @test "a feature task takes a coordinator's plan-approved, in the jq fold" {
   opened feature
   assert_equal "$(problems plan-approved '{by: "coordinator"}')" ""
+}
+
+@test "task_status is the fold's status, read with no fold: none, legacy, open, closed, closed with a later event and the team task" {
+  count_lifecycle_folds
+  local FOLD_LIB=$FOLDS_BIN/lib
+  # status_is <status>: both task_status and the fold give <status>.
+  status_is() {
+    assert_equal "$(fold_read task_status)" "$1"
+    assert_equal "$(fold_read lifecycle.status 2>/dev/null)" "$1"
+  }
+  assert_equal "$(jq -L "$FOLD_LIB" -nr --slurpfile contract "$FOLD_LIB/ledger-contract.json" --arg home "$HOME" \
+    'include "ledger"; include "upcast"; [] | task_status')" unknown
+  builder_launch
+  status_is legacy
+  events=()
+  opened feature
+  builder_launch
+  status_is open
+  # The read of the status folds nothing, while the fold of the same events says FOLD.
+  run -0 --separate-stderr fold_read task_status
+  assert_equal "$(lifecycle_folds)" 0
+  run -0 --separate-stderr fold_read lifecycle.status
+  assert_equal "$(lifecycle_folds)" 1
+  on closed
+  status_is closed
+  opened feature
+  on "done" '{role: "builder"}'
+  status_is closed
+  events=()
+  on closed
+  status_is closed
+  events=()
+  on item-numbered '{task: "team"}'
+  status_is unknown
+}
+
+@test "task_status is the fold's status for every task of the ledger fixtures" {
+  local fixture
+  for fixture in "$REPO_ROOT"/tests/fixtures/ledger-*.jsonl "$REPO_ROOT"/tests/fixtures/ledger-shapes/*.jsonl; do
+    run -0 --separate-stderr jq -L "$REPO_ROOT/bin/lib" -nRr --slurpfile contract "$REPO_ROOT/bin/lib/ledger-contract.json" \
+      --arg home "$HOME" 'include "ledger"; include "upcast"; $contract[0] as $contract
+        | ledger_events | by_task
+        | "tasks \(length)", (to_entries[] | (.value | task_status) as $status | (.value | lifecycle.status) as $folded
+          | select($status != $folded) | "\(.key): task_status \($status), fold \($folded)")' "$fixture"
+    assert_equal "${#lines[@]}" 1
+    [[ $output != "tasks 0" ]]
+  done
 }

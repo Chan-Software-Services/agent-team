@@ -151,11 +151,11 @@ no_github() {
   assert_equal "$(stub_calls gh)$(stub_calls curl)" ""
 }
 
-# looks <list>...: the session list claude agents --json gives at each look of --wait, the last
-# one kept from then on; the list "fail" is the command failing. The stub sleep moves on to the
-# next look and, after 40 looks (20 minutes; LOOK_LIMIT sets another number), stops the watch
-# with exit 99, so a watch that never ends shows as that exit. The uname stub keeps the stub sleep ahead of Homebrew's GNU sleep on
-# macOS. A script $BATS_TEST_TMPDIR/at-look.<n> runs just before look <n>.
+# looks <list>...: the session list claude agents --json gives at each look of --wait, the last one
+# kept from then on; the list "fail" is the command failing. The stub sleep moves on to the next
+# look and, after 40 looks (20 minutes; LOOK_LIMIT sets another number), stops the watch with exit
+# 99, so a watch that never ends shows as that exit. The uname stub keeps the stub sleep ahead of
+# Homebrew's GNU sleep on macOS. A script $BATS_TEST_TMPDIR/at-look.<n> runs just before look <n>.
 looks() {
   local i=0 list
   for list; do
@@ -899,7 +899,8 @@ T9 stalled: T9-builder 9a8b7c6d has written nothing for 55m, waiting on \"tests/
   launch T8 builder 4f2a9c1e
   sessions "$(session 4f2a9c1e T8-builder busy working)"
   transcript 4f2a9c1e 55
-  # A teamd whose session activity fails, naming a path under HOME; every other call is the real teamd's.
+  # A teamd whose session activity fails, naming a path under HOME; every other call is the real
+  # teamd's.
   activity_teamd <<EOF
 echo "could not read $HOME/.claude/projects: permission denied" >&2
 exit 1
@@ -1139,7 +1140,7 @@ register() {
 
 # T3's merge-due line for PR 5.
 due() {
-  echo "T3 merge-due: awaiting the merge of https://github.com/owner/proj/pull/5 on the default word, the approved plan, with no ask open; next: run team-merge T3; on a refusal, ask Daniel for the per-head word with team ask"
+  echo "T3 merge-due: awaiting the merge of https://github.com/owner/proj/pull/5 on the default word, the approved plan, with no ask open; next: run team-merge T3; on a refusal, the PR joins the waiting list"
 }
 
 @test "merge-due: an awaiting-merge task whose default word holds and nothing else parking it" {
@@ -1151,7 +1152,7 @@ due() {
   assert_equal "$output" "$(due)"
   run_bin -1 team-sweep --json
   assert_equal "$(jq -c 'map([.task, .kind, .session, .name, .next])' <<<"$output")" \
-    '[["T3","merge-due",null,null,"run team-merge T3; on a refusal, ask Daniel for the per-head word with team ask"]]'
+    '[["T3","merge-due",null,null,"run team-merge T3; on a refusal, the PR joins the waiting list"]]'
   no_github
 
   # The per-head ask naming the PR's URL parks it again, until the merge-approved settles it.
@@ -1390,7 +1391,7 @@ rules_drop() {
   local runners="the queue gave up waiting on checks the runners had not run: tell Daniel, who may raise the check timeout of owner/proj's merge queue while the backlog stands, and run team-merge T3 again once they say the runners are back"
   # backlog <time>: merge-due after a runner backlog drop of PR 5 at <time>.
   backlog() {
-    echo "T3 merge-due: awaiting the merge of $url on the default word, the approved plan, with no ask open; the merge queue dropped $url at $1; next: $runners; on a refusal, ask Daniel for the per-head word with team ask"
+    echo "T3 merge-due: awaiting the merge of $url on the default word, the approved plan, with no ask open; the merge queue dropped $url at $1; next: $runners; on a refusal, the PR joins the waiting list"
   }
   opened T3
   launch T3 reviewer 11111111
@@ -1403,7 +1404,7 @@ rules_drop() {
   assert_equal "$output" "$(backlog 2026-10-22T03:30:00Z)"
   run_bin -1 team-sweep --json
   assert_equal "$(jq -c 'map([.task, .kind, .next])' <<<"$output")" \
-    "$(jq -cn --arg next "$runners; on a refusal, ask Daniel for the per-head word with team ask" '[["T3", "merge-due", $next]]')"
+    "$(jq -cn --arg next "$runners; on a refusal, the PR joins the waiting list" '[["T3", "merge-due", $next]]')"
   # The queue's own check timeout, with no failure read on the trial commit.
   ledger_line --arg url "$url" '{ts: "2026-10-22T04:00:00Z", task: "T3", event: "queued", url: $url, head: "a1b2c3d4e5", project: "proj"}'
   ledger_line --arg url "$url" '{ts: "2026-10-22T04:30:00Z", task: "T3", event: "dequeued", url: $url, head: "a1b2c3d4e5", reason: "checks_timed_out"}'
@@ -1428,7 +1429,7 @@ rules_drop() {
     echo "the queue gave up waiting on checks the runners had not run: tell Daniel, who may raise the check timeout of $1's merge queue while the backlog stands, and run team-merge T3 --pr $2 again once they say the runners are back"
   }
   local due="T3 merge-due: awaiting the merge of $url, $other on the default word, the approved plan, with no ask open; the merge queue dropped $url at 2026-10-22T03:30:00Z"
-  local ask="on a refusal, ask Daniel for the per-head word with team ask"
+  local ask="on a refusal, the PR joins the waiting list"
   register other
   opened T3
   event T3 worktree-added '{project: "other", branch: "feat/T3-work", base: "dev", base_sha: "0123456", worktree: "/w/2"}'
@@ -1621,6 +1622,81 @@ rules_drop() {
   run_bin -0 --separate-stderr team-sweep
   assert_equal "$output" ""
   assert_equal "$stderr" "team-sweep: finds no task merge-due, since the registry cannot be read: team project: no registry at $TEAM_HOME/projects.toml"
+}
+
+@test "a look reads the ledger once, its stow plan's tasks included" {
+  opened T3
+  launch T3 reviewer 11111111
+  approved_pr T3
+  sessions "$(session 11111111 T3-reviewer idle)"
+  count_ledger_reads
+  run_bin -1 --separate-stderr team-sweep
+  assert_equal "$stderr" ""
+  assert_equal "$output" "$(due)"
+  assert_equal "$(ledger_reads team-sweep team-capacity)" 1
+}
+
+@test "a closed task in the ledger adds no lifecycle fold to a look or to team-capacity plan" {
+  local look plan task
+  opened T3
+  launch T3 reviewer 11111111
+  approved_pr T3
+  sessions "$(session 11111111 T3-reviewer idle)"
+  count_lifecycle_folds
+  run -1 --separate-stderr "$FOLDS_BIN/team-sweep"
+  assert_equal "$output" "$(due)"
+  look=$(lifecycle_folds)
+  run -0 --separate-stderr "$FOLDS_BIN/team-capacity" plan --json
+  plan=$(lifecycle_folds)
+  ((look > 0 && plan > 0))
+  for task in T21 T22 T23; do
+    opened "$task"
+    launch "$task" builder 22222222
+    event "$task" closed '{archive: [], returned: [], kept: []}'
+  done
+  run -1 --separate-stderr "$FOLDS_BIN/team-sweep"
+  assert_equal "$output" "$(due)"
+  assert_equal "$(lifecycle_folds)" "$look"
+  run -0 --separate-stderr "$FOLDS_BIN/team-capacity" plan --json
+  assert_equal "$(lifecycle_folds)" "$plan"
+}
+
+# queued_during_lock_read <url>: a team-merge logs T3's queued of <url> while a look reads the merge
+# locks: the realpath that merge_lock_held takes of T3's lock appends it.
+queued_during_lock_read() {
+  export TEAM_PATH_FIRST=$BATS_TEST_TMPDIR/stubs
+  stub_command realpath
+  stub_script realpath <<SH
+if [[ \$* == */merge/T3.lock ]]; then
+  echo '{"ts":"2026-10-22T03:00:00Z","task":"T3","event":"queued","url":"$1","head":"a1b2c3d4e5","project":"proj"}' >>"$TEAM_HOME/ledger.jsonl"
+fi
+exec "$(command -pv realpath)" "\$@"
+SH
+}
+
+# A queued read before the merge locks is not yet the one logged during their read: judged, it would
+# be queue-wait; and a ledger read before the locks would not hold it and would leave T3 merge-due.
+@test "a look reads the queued events before the merge locks, and the locks before the ledger" {
+  opened T3
+  launch T3 reviewer 11111111
+  approved_pr T3
+  sessions "$(session 11111111 T3-reviewer idle)"
+  mkdir -p "$HOME/.local/state/agent-team/merge"
+  : >"$HOME/.local/state/agent-team/merge/T3.lock"
+  queued_during_lock_read https://github.com/owner/proj/pull/5
+  run_bin -0 team-sweep
+  assert_equal "$output" ""
+  run_bin -1 team-sweep
+  assert_contains "$output" "T3 queue-wait"
+}
+
+@test "merge-due: a registry that cannot be read is not named while no open task awaits merge on an approved plan" {
+  opened T3
+  launch T3 reviewer 11111111
+  sessions "$(session 11111111 T3-reviewer busy working)"
+  rm "$TEAM_HOME/projects.toml"
+  run_bin -0 --separate-stderr team-sweep
+  assert_equal "$output$stderr" ""
 }
 
 @test "merge-due: none for a head the word does not cover, as team-state reads it" {
@@ -2156,7 +2232,7 @@ EOF
   code_checkout
   local lib=$BATS_TEST_TMPDIR/code/bin/lib
   rm -f "$lib/ledger.jq"
-  { cat "$REPO_ROOT/bin/lib/ledger.jq"; echo 'def sweep($a; $b; $c; $d; $e; $f; $g; $h; $i): "" | halt_error(4);'; } >"$lib/ledger.jq"
+  { cat "$REPO_ROOT/bin/lib/ledger.jq"; echo 'def sweep_read($a; $b; $c; $d; $e; $f): "" | halt_error(4);'; } >"$lib/ledger.jq"
   looks '[]'
   run_bin -1 --separate-stderr team-sweep --wait
   assert_equal "$stderr" "team-sweep: a look failed with exit 4 and nothing on stderr, for 5 minutes running"
@@ -2169,7 +2245,7 @@ EOF
   # A merge replaces the library under the running watch, and its next look fails on the new
   # definitions, as PR 111's change of own_covered's shape did on 2026-11-12.
   local code=$BATS_TEST_TMPDIR/code lib=$BATS_TEST_TMPDIR/code/bin/lib
-  printf '%s\n' "{ cat '$lib/ledger.jq'; echo 'def sweep(\$a; \$b; \$c; \$d; \$e; \$f; \$g; \$h; \$i): error(\"Cannot index array\");'; } >'$lib/ledger.jq.new'" \
+  printf '%s\n' "{ cat '$lib/ledger.jq'; echo 'def sweep_read(\$a; \$b; \$c; \$d; \$e; \$f): error(\"Cannot index array\");'; } >'$lib/ledger.jq.new'" \
     "mv '$lib/ledger.jq.new' '$lib/ledger.jq'" >"$BATS_TEST_TMPDIR/at-look.2"
   run_bin -1 --separate-stderr team-sweep --wait
   assert_equal "$output" ""
@@ -2304,7 +2380,8 @@ steps_checkout() {
   assert_equal "$output" \
     "architecture review due since $(plus "$since" 48) (weekly, every 48h, last review none): run the architecture-review skill"
 
-  # A review that ran resets the weekly time; a step whose task closes after its opening is due again.
+  # A review that ran resets the weekly time; a step whose task closes after its opening is due
+  # again.
   local opened done_at
   opened=$(ago 30)
   architecture_review "$opened" T30
@@ -2597,7 +2674,7 @@ level_record() {
   level_record none
   run_bin -1 team-sweep
   assert_equal "$output" "level: over budget at none (0%): stow T2, then T1"
-  # The sweep never takes a reading.
+  # With no task waiting for room, the sweep takes no reading.
   assert_equal "$(cat "$HOME/.local/state/agent-team/capacity/readings.jsonl")" "$before"
 }
 
@@ -2940,6 +3017,33 @@ refused_t5() {
   assert_equal "$(jq -r "$level" <<<"$output")" ""
 }
 
+@test "level: with the cores full no finding names new work, a reviewer refused for room is still named, and new work is once the load is low" {
+  level_record minor
+  # Oldest refusal first: T7's first builder, new work, then T5's reviewer, work in flight; T6,
+  # stowed, waits to resume.
+  level_task T7 03:00 planner:7a7a7a7a
+  ledger_line '{ts: "2026-10-22T04:30:00Z", task: "T7", event: "paused", cause: "room", role: "builder",
+    reason: "no room for session:builder"}'
+  level_task T5 03:00 builder:5b5b5b5b
+  ledger_line '{ts: "2026-10-22T04:35:00Z", task: "T5", event: "pr", url: "https://github.com/owner/proj/pull/5", head: "a1b2c3d"}'
+  ledger_line '{ts: "2026-10-22T04:40:00Z", task: "T5", event: "paused", cause: "room", role: "reviewer",
+    reason: "no room for session:reviewer"}'
+  level_task T6 03:00 builder:6a6a6a6a
+  ledger_line '{ts: "2026-10-22T04:45:00Z", task: "T6", event: "stowed", machine: "home-pc", worktrees: [],
+    roles: ["builder"], cause: "level"}'
+  capacity_reading 0 8
+  local level='.[] | select(.task == null) | .text'
+  echo '0 24.00 0 1/200 4242' >"$TEAM_LOADAVG"
+  run_bin team-sweep --json
+  assert_equal "$(jq -r "$level" <<<"$output")" \
+    "level: T5 has room again: launch its reviewer, refused for room at 2026-10-22T04:40:00Z"
+  echo '0 6.00 0 1/200 4242' >"$TEAM_LOADAVG"
+  run_bin team-sweep --json
+  assert_equal "$(jq -r "$level" <<<"$output")" \
+    "level: T6 fits again: relaunch its builder
+level: T7 has room again: launch its builder, refused for room at 2026-10-22T04:30:00Z"
+}
+
 @test "level: a team-capacity plan that fails is one finding naming its reason, and the task findings still come" {
   opened T3
   mkdir -p "$HOME/.config/agent-team"
@@ -2986,7 +3090,8 @@ ticket_launch() {
   # Its own pause names it, and parks only its ticket: the task is still watched, and 02 is busy.
   event T7 paused '{reason: "waiting on the gate", cause: "worker", role: "builder", session: "33333333"}'
   run_bin -0 team-sweep
-  # T7-builder-02 idle with nothing naming it since its launch is silent in its turn, by its own launch.
+  # T7-builder-02 idle with nothing naming it since its launch is silent in its turn, by its own
+  # launch.
   sessions "$(session 22222222 T7-builder-02 idle)" "$(session 33333333 T7-builder-03 idle)"
   run_bin -1 team-sweep
   assert_equal "$output" "T7 silent: T7-builder-02 22222222 is idle with no ledger event since its launch at 2026-10-22T02:12:00Z; next: read claude logs 22222222, then send it one line or log what is known with team-log"
@@ -3053,7 +3158,8 @@ T7 ticket-gone: ticket 03: its builder T7-builder-03 33333333 is gone with the t
   # A stow after the ticket-done keeps it with the task's other worktrees.
   event T7 stowed '{machine: "home-pc", cause: "level", roles: ["builder"], worktrees: []}'
   run_bin -0 team-sweep
-  # A worktree of ticket 02 added again after its ticket-done is not left until its ticket is done again.
+  # A worktree of ticket 02 added again after its ticket-done is not left until its ticket is done
+  # again.
   event T7 worktree-added '{project: "proj", branch: "feat/T7-work--02", base: "feat/T7-work", base_sha: "0123456", worktree: "/w/02", ticket: "02"}'
   run_bin -0 team-sweep
   event T7 ticket-done '{ticket: "02", commits: ["abc1234"], head: "abc1234"}'
@@ -3140,6 +3246,20 @@ queue_room() {
 case $1 in
   plan) print_file "$STUB_FIXTURES/plan.json" ;;
   costs) print_file "$STUB_FIXTURES/costs.json" ;;
+  admit)
+    # The task is the last argument; the fixture file refused holds those with no room, one a line.
+    if [[ -e $STUB_FIXTURES/admit-broken ]]; then echo "team-capacity: capacity.json is broken" >&2; exit 1; fi
+    # admit-timeout exits as a dry run that timeout ended, admit-slow takes 2 s before its answer,
+    # and admit-hangs hangs, its pid in admit.pid, as hanging_activity's does.
+    if [[ -e $STUB_FIXTURES/admit-timeout ]]; then exit 124; fi
+    if [[ -e $STUB_FIXTURES/admit-slow ]]; then "$(command -pv sleep)" 2; fi
+    if [[ -e $STUB_FIXTURES/admit-hangs ]]; then
+      echo "$$" >"$STUB_FIXTURES/admit.pid.new"
+      mv "$STUB_FIXTURES/admit.pid.new" "$STUB_FIXTURES/admit.pid"
+      exec "$(command -pv sleep)" 30
+    fi
+    if grep -qx "${*: -1}" "$STUB_FIXTURES/refused" 2>/dev/null; then echo "no room for $4" >&2; exit 75; fi
+    echo "room for $4" ;;
   *) exit 9 ;;
 esac
 SH
@@ -3199,6 +3319,22 @@ $ready"
   queue_room '.level = "none" | .share = 0 | .budget = 0'
   run_bin -1 team-sweep
   assert_equal "$output" "$no_worker"
+  no_github
+}
+
+@test "queue-ready: none while the cores are full, and the top ready proposal is named once the load is low" {
+  # The real team-capacity, on a reading with memory free.
+  mkdir -p "$TEAM_HOME/tasks"
+  level_record minor
+  capacity_reading 0 8
+  queued_ready top 1 "the fix that matters most"
+  echo '0 24.00 0 1/200 4242' >"$TEAM_LOADAVG"
+  run_bin -0 team-sweep --json
+  assert_equal "$output" "[]"
+  echo '0 6.00 0 1/200 4242' >"$TEAM_LOADAVG"
+  run_bin -1 team-sweep --json
+  assert_equal "$(jq -c 'map([.kind, .next])' <<<"$output")" '[["queue-ready","team-open --queued top"]]'
+  assert_contains "$output" "queue: room for one more task at minor (30%): "
   no_github
 }
 
@@ -3277,6 +3413,55 @@ current: 2 items name a closed task: $seven (T7, closed 2026-11-02), $eight (T8,
   assert_equal "$(jq -c 'map(.kind)' <<<"$output")" '["no-worker","queue-ready"]'
 }
 
+# admissions: each dry-run admission the stub team-capacity was asked for, as its arguments.
+admissions() {
+  stub_calls team-capacity | jq -r 'select(.[0] == "admit") | .[1:] | join(" ")'
+}
+
+@test "level: each waiting task that fits and nothing holds is dry-run admitted until one is, and only that one is named" {
+  local entry='{task: ., roles: ["builder"], fits: true, hold: null}'
+  queue_room "def entry: $entry;
+    .resume = [(\"T1\", \"T2\" | entry + {stowed: \"2026-10-22T04:00:00Z\"})]
+    | .launch = [(\"T3\" | entry + {fits: false}), (\"T4\" | entry + {hold: \"held\"}),
+                 (\"T5\", \"T6\", \"T7\" | entry + {roles: [\"reviewer\", \"builder\"], refused: \"2026-10-22T04:40:00Z\"})]"
+  printf '%s\n' T1 T2 T5 >"$STUB_FIXTURES/refused"
+  run_bin -1 --separate-stderr team-sweep
+  assert_equal "$stderr" ""
+  # A launch names the one role it was admitted for: the other is named once that one launched.
+  assert_equal "$output" "level: T6 has room again: launch its reviewer, refused for room at 2026-10-22T04:40:00Z"
+  assert_equal "$(admissions)" "--dry-run --kind session:builder --task T1
+--dry-run --kind session:builder --task T2
+--dry-run --kind session:reviewer --task T5
+--dry-run --kind session:reviewer --task T6"
+  # A relaunch admitted is named with all its roles, since one launch ends its stow.
+  : >"$STUB_CALLS/team-capacity.log"
+  queue_room '.resume = [{task: "T1", stowed: "2026-10-22T04:00:00Z", roles: ["builder", "reviewer"], fits: true, hold: null}]'
+  : >"$STUB_FIXTURES/refused"
+  run_bin -1 team-sweep
+  assert_equal "$output" "level: T1 fits again: relaunch its builder and reviewer"
+  assert_equal "$(admissions)" "--dry-run --kind session:builder --task T1"
+  # An admission that fails, not refuses, is the level finding naming its reason.
+  : >"$STUB_FIXTURES/admit-broken"
+  run_bin -1 --separate-stderr team-sweep
+  assert_equal "$output$stderr" "level: team-capacity: capacity.json is broken: fix what team-capacity names"
+  # So is one that times out.
+  rm "$STUB_FIXTURES/admit-broken"
+  : >"$STUB_FIXTURES/admit-timeout"
+  run_bin -1 --separate-stderr team-sweep
+  assert_equal "$output$stderr" "level: team-capacity admit --dry-run timed out after 20 s: fix what team-capacity names"
+  no_github
+}
+
+@test "level: the dry runs of one look share one time bound, and reaching it is the level finding" {
+  queue_room '.launch = [("T1", "T2", "T3") | {task: ., roles: ["reviewer"], fits: true, hold: null, refused: "2026-10-22T04:40:00Z"}]'
+  printf '%s\n' T1 T2 T3 >"$STUB_FIXTURES/refused"
+  : >"$STUB_FIXTURES/admit-slow"
+  # Each refusal takes 2 s, within the bound alone, but not the three of them together.
+  TEAM_SWEEP_ADMIT_SECONDS=3 run_bin -1 --separate-stderr team-sweep
+  assert_equal "$output$stderr" "level: team-capacity admit --dry-run timed out after 3 s: fix what team-capacity names"
+  assert_equal "$(admissions | grep -c 'task T3')" 0
+}
+
 @test "a team queue or team-current that fails is its one-line finding, and the sweep still finds the rest" {
   queue_room
   opened T3
@@ -3323,8 +3508,8 @@ SH
   assert_equal "$(sed -n '2,$p' <<<"$output")" "queue: team queue list printed no team-queue/2 view: fix what team queue names"
 }
 
-# T886: Linux refuses one argument over 128 KB, and a queue of 131,436 bytes made every sweep exit 126
-# on "jq: Argument list too long".
+# T886: Linux refuses one argument over 128 KB, and a queue of 131,436 bytes made every sweep exit
+# 126 on "jq: Argument list too long".
 @test "a team queue view of over 256 KB does not stop the sweep: it ends 1 with the queue's finding, and with none of the queue's when the view has none" {
   queue_room
   opened T3
@@ -3341,12 +3526,12 @@ SH
       text: "queue: 1 problem in the queue: bad: after names never-was; next: fix each proposal team queue check names"}]}' \
     >"$BATS_TEST_TMPDIR/queue.json"
   [[ $(wc -c <"$BATS_TEST_TMPDIR/queue.json") -gt 262144 ]]
-  printf 'cat %q\n' "$BATS_TEST_TMPDIR/queue.json" >"$BATS_TEST_TMPDIR/queue.sh"
+  printf 'cat %q\nexit 0\n' "$BATS_TEST_TMPDIR/queue.json" >"$BATS_TEST_TMPDIR/queue.sh"
   run_bin -1 --separate-stderr team-sweep
   assert_equal "$stderr" ""
   assert_equal "$(sed -n '2,$p' <<<"$output")" "queue: 1 problem in the queue: bad: after names never-was; next: fix each proposal team queue check names"
   jq -c '.findings = []' "$BATS_TEST_TMPDIR/queue.json" >"$BATS_TEST_TMPDIR/queue2.json"
-  printf 'cat %q\n' "$BATS_TEST_TMPDIR/queue2.json" >"$BATS_TEST_TMPDIR/queue.sh"
+  printf 'cat %q\nexit 0\n' "$BATS_TEST_TMPDIR/queue2.json" >"$BATS_TEST_TMPDIR/queue.sh"
   run_bin -1 --separate-stderr team-sweep
   assert_equal "$stderr" ""
   assert_equal "$(sed -n '2,$p' <<<"$output")" ""
@@ -3500,7 +3685,8 @@ assistant-handoff: team-assistant: cannot read ~/handoffs: fix what team-assista
 {"task":null,"kind":"assistant-handoff","session":null,"name":null,"next":"fix what team-assistant names"}'
   assert_contains "$(stub_calls team-current)" '["due","--json","--list","coordinator"]'
   assert_contains "$(stub_calls team-assistant)" '["list","--open","--to","coordinator","--json"]'
-  # Both team-current views failing is one current finding; a team-assistant that prints no list is one.
+  # Both team-current views failing is one current finding; a team-assistant that prints no list is
+  # one.
   stub_script team-current <<<'echo "team-current: the ledger is not JSON" >&2; exit 2'
   stub_script team-assistant <<<'echo "{}"'
   run_bin -1 team-sweep
@@ -3544,17 +3730,31 @@ exec "$(command -pv sleep)" 30
 EOF
 }
 
+# A team CLI whose project subcommand hangs, its pid in $STUB_FIXTURES/registry.pid, so a look
+# stands waiting on its read of the registry.
+hanging_registry() {
+  stub_command stub-team
+  stub_script stub-team <<SH
+if [[ \${1:-} != project ]]; then exec "$TEAM_CLI" "\$@"; fi
+echo "\$\$" >"\$STUB_FIXTURES/registry.pid.new"
+mv "\$STUB_FIXTURES/registry.pid.new" "\$STUB_FIXTURES/registry.pid"
+exec "$(command -pv sleep)" 30
+SH
+  export TEAM_CLI=$BATS_TEST_TMPDIR/stubs/stub-team
+}
+
 # sweep_ended_by_term <pid file> <args>...: run team-sweep <args> in the background until its look
 # waits on the hanging command whose pid is in <pid file>, end it with TERM, and check it ended by
 # the signal, that its end ended the hung command and the writer that command started
 # ($STUB_FIXTURES/writer.pid, when there is one) too, so nothing of the run still writes, and that
-# it left nothing under its TMPDIR.
+# it left nothing under its TMPDIR. A SWEEP_UNDER array is the command team-sweep runs under, which
+# TERM is then sent to.
 sweep_ended_by_term() {
   local pid_file=$1 sweep tries=0 code=0 hung writer
   shift
   rm -f "$pid_file" "$STUB_FIXTURES/writer.pid"
   guard_sandbox
-  "$CODE_CHECKOUT/bin/team-sweep" "$@" >"$BATS_TEST_TMPDIR/sweep.out" 2>&1 3>&- &
+  ${SWEEP_UNDER[@]+"${SWEEP_UNDER[@]}"} "$CODE_CHECKOUT/bin/team-sweep" "$@" >"$BATS_TEST_TMPDIR/sweep.out" 2>&1 3>&- &
   sweep=$!
   until [[ -e $pid_file ]]; do
     if ((++tries > 300)); then
@@ -3605,6 +3805,47 @@ sweep_ended_by_term() {
   sweep_ended_by_term "$STUB_FIXTURES/activity.pid"
   sweep_ended_by_term "$STUB_FIXTURES/activity.pid" --json
   sweep_ended_by_term "$STUB_FIXTURES/activity.pid" --wait
+}
+
+@test "a look ended by TERM while it reads the registry ends the read and leaves no file under its TMPDIR, in each mode" {
+  queue_room
+  hanging_registry
+  sweep_ended_by_term "$STUB_FIXTURES/registry.pid"
+  sweep_ended_by_term "$STUB_FIXTURES/registry.pid" --json
+  sweep_ended_by_term "$STUB_FIXTURES/registry.pid" --wait
+}
+
+@test "a look ended by TERM while it dry-run admits a waiting task ends the admission and leaves no file under its TMPDIR, in each mode" {
+  queue_room '.launch = [{task: "T5", refused: "2026-10-22T04:40:00Z", roles: ["reviewer"], fits: true, hold: null}]'
+  : >"$STUB_FIXTURES/admit-hangs"
+  sweep_ended_by_term "$STUB_FIXTURES/admit.pid"
+  sweep_ended_by_term "$STUB_FIXTURES/admit.pid" --json
+  sweep_ended_by_term "$STUB_FIXTURES/admit.pid" --wait
+  # The heartbeat's TERM is timeout's, which reaches the sweep's whole process group, its view of
+  # the dry runs too, but not the group of the timeout that bounds one of them.
+  local SWEEP_UNDER=(timeout 60)
+  sweep_ended_by_term "$STUB_FIXTURES/admit.pid" --json
+}
+
+# timeout, which the heartbeat runs a sweep under, sends its TERM twice, to its child and then to
+# the child's group, so the second can reach a sweep that is ending. The ps the end lists the
+# views' processes with sends it here.
+@test "a second TERM while a look ends does not stop it removing its files" {
+  queue_room
+  hanging_activity
+  export TEAM_PATH_FIRST=$BATS_TEST_TMPDIR/stubs
+  stub_command ps
+  stub_script ps <<'SH'
+if [[ "$*" == "-A -o pid=,ppid=" ]]; then
+  # The end's ps runs in a process substitution of the sweep's main shell.
+  sweep=$("$(command -pv ps)" -o ppid= -p "$PPID")
+  kill -TERM "${sweep// /}"
+  : >"$STUB_FIXTURES/second-term"
+fi
+exec "$(command -pv ps)" "$@"
+SH
+  sweep_ended_by_term "$STUB_FIXTURES/activity.pid"
+  [[ -e $STUB_FIXTURES/second-term ]]
 }
 
 @test "a look that ends normally leaves no file under its TMPDIR, in each mode" {

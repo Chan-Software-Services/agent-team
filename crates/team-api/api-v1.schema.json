@@ -256,6 +256,13 @@
         "$ref": "#/$defs/OweRenewAnswer"
       }
     },
+    "owe_list": {
+      "method": "GET",
+      "path": "/v1/owes",
+      "answer": {
+        "$ref": "#/$defs/OweListAnswer"
+      }
+    },
     "notice_judge": {
       "method": "POST",
       "path": "/v1/notices/judge",
@@ -490,6 +497,63 @@
       },
       "answer": {
         "$ref": "#/$defs/ZoneSetAnswer"
+      }
+    },
+    "day_list": {
+      "method": "GET",
+      "path": "/v1/day",
+      "answer": {
+        "$ref": "#/$defs/DayAnswer"
+      }
+    },
+    "day_add": {
+      "method": "POST",
+      "path": "/v1/day/add",
+      "request": {
+        "$ref": "#/$defs/DayAddRequest"
+      },
+      "answer": {
+        "$ref": "#/$defs/DayAnswer"
+      }
+    },
+    "day_done": {
+      "method": "POST",
+      "path": "/v1/day/done",
+      "request": {
+        "$ref": "#/$defs/DayNumberRequest"
+      },
+      "answer": {
+        "$ref": "#/$defs/DayAnswer"
+      }
+    },
+    "day_keep": {
+      "method": "POST",
+      "path": "/v1/day/keep",
+      "request": {
+        "$ref": "#/$defs/DayNumberRequest"
+      },
+      "answer": {
+        "$ref": "#/$defs/DayAnswer"
+      }
+    },
+    "day_drop": {
+      "method": "POST",
+      "path": "/v1/day/drop",
+      "request": {
+        "$ref": "#/$defs/DayNumberRequest"
+      },
+      "answer": {
+        "$ref": "#/$defs/DayAnswer"
+      }
+    },
+    "day_date": {
+      "method": "POST",
+      "path": "/v1/day/date",
+      "request": {
+        "$ref": "#/$defs/DayDateRequest"
+      },
+      "answer": {
+        "$ref": "#/$defs/DayAnswer"
       }
     }
   },
@@ -1583,7 +1647,7 @@
         "what",
         "why"
       ],
-      "description": "A guard refused what (one word, the refused tool or command) for why, and you took the allowed way it named, way, when it named one."
+      "description": "A call of what (one word, the refused tool or command) was refused for why, and you took an allowed way: way, the one the refusal named or a standing way of sops/denials.md, when there is one to name."
     },
     "NeedToolkit": {
       "type": "object",
@@ -1665,7 +1729,7 @@
         "ticket",
         "commits"
       ],
-      "description": "A builder's ticket landed: its number, its commits and a line."
+      "description": "A ticket landed, from a builder launched on that ticket: its number, its commits and a line."
     },
     "ReviewReady": {
       "type": "object",
@@ -1803,6 +1867,13 @@
             "type": "integer",
             "format": "uint32",
             "minimum": 0
+          },
+          "default": []
+        },
+        "checks": {
+          "type": "array",
+          "items": {
+            "type": "string"
           },
           "default": []
         },
@@ -2067,6 +2138,7 @@
             "conversation_refused",
             "current_directory_unreadable",
             "date_out_of_range",
+            "day_not_posted",
             "door_did_not_answer",
             "door_failed",
             "door_failed_bug",
@@ -2197,6 +2269,7 @@
             "registry_not_toml",
             "registry_problems",
             "registry_unreadable",
+            "repo_moves_unreadable",
             "report_from_no_launch",
             "report_id_taken",
             "report_id_unsafe",
@@ -2230,6 +2303,7 @@
             "team_home_not_a_directory",
             "team_home_setting_empty",
             "team_home_unnamed",
+            "team_home_variable_not_a_directory",
             "teamd_already_serves",
             "teamd_answer_unreadable",
             "teamd_ended_at_start",
@@ -3060,6 +3134,15 @@
             "string",
             "null"
           ]
+        },
+        "thread": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "release": {
+          "type": "boolean"
         }
       },
       "required": [
@@ -4028,6 +4111,20 @@
         "id",
         "item",
         "line"
+      ]
+    },
+    "OweListAnswer": {
+      "type": "object",
+      "properties": {
+        "owes": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/InboxLine"
+          }
+        }
+      },
+      "required": [
+        "owes"
       ]
     },
     "NoticeJudgeRequest": {
@@ -5888,6 +5985,169 @@
       "required": [
         "message",
         "paths"
+      ]
+    },
+    "DayAnswer": {
+      "type": "object",
+      "properties": {
+        "did": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "day": {
+          "type": "string"
+        },
+        "zone": {
+          "type": "string"
+        },
+        "fallback": {
+          "type": "boolean"
+        },
+        "thread": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "thread_gone": {
+          "type": "boolean"
+        },
+        "todos": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/DayTodo"
+          }
+        },
+        "done": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "not_done": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/DayUnsettled"
+          }
+        }
+      },
+      "required": [
+        "day",
+        "zone",
+        "fallback",
+        "todos",
+        "done",
+        "not_done"
+      ]
+    },
+    "DayTodo": {
+      "type": "object",
+      "properties": {
+        "number": {
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0
+        },
+        "text": {
+          "type": "string"
+        },
+        "count": {
+          "type": "integer",
+          "format": "int64"
+        },
+        "asked": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "number",
+        "text",
+        "count",
+        "asked"
+      ]
+    },
+    "DayUnsettled": {
+      "type": "object",
+      "properties": {
+        "step": {
+          "type": "string"
+        },
+        "reason": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "step",
+        "reason"
+      ]
+    },
+    "DayAddRequest": {
+      "type": "object",
+      "properties": {
+        "text": {
+          "type": "string"
+        },
+        "item": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint64",
+          "minimum": 0
+        },
+        "from": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "text"
+      ]
+    },
+    "DayNumberRequest": {
+      "type": "object",
+      "properties": {
+        "n": {
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0
+        },
+        "from": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "n"
+      ]
+    },
+    "DayDateRequest": {
+      "type": "object",
+      "properties": {
+        "n": {
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0
+        },
+        "date": {
+          "type": "string"
+        },
+        "from": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "n",
+        "date"
       ]
     },
     "ErrorEnvelope": {

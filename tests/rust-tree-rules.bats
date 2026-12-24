@@ -1,13 +1,13 @@
 #!/usr/bin/env bats
-# tests/rust-tree-rules, the rules of docs/rust-core.md that the Rust tree's text can show, held
-# to the fixture trees under tests/fixtures/rust-tree-rules/: a clean tree passes; a crate without
-# the workspace's lints and one whose root lacks #![forbid(unsafe_code)] as its first inner
-# attribute, or has no root, are named; a number of 17 digits or more under crates/ or in a .toml
-# file of the root is named by its path and line, never quoted; the direct calls and outside names
-# of team-core, the direct calls of team-model and the direct file calls of teamd, tests apart, are
-# held to the tree's list of exceptions, both ways, and a bad line of that list is named; with no
-# argument it reads the checkout's own tree, which passes; and a missing tree and a malformed command
-# line are refused.
+# tests/rust-tree-rules, the rules of docs/rust-core.md that the Rust tree's text can show, held to
+# the fixture trees under tests/fixtures/rust-tree-rules/: a clean tree passes; a crate without the
+# workspace's lints and one whose root lacks #![forbid(unsafe_code)] as its first inner attribute,
+# or has no root, are named; a number of 17 digits or more under crates/ or in a .toml file of the
+# root is named by its path and line, never quoted; the direct calls and outside names of team-core,
+# the direct calls of team-model and the direct file calls of teamd, tests apart, and the impls of
+# Platform, Vcs or Harness written in a crate's tests are held to the tree's list of exceptions,
+# both ways, and a bad line of that list is named; with no argument it reads the checkout's own
+# tree, which passes; and a missing tree and a malformed command line are refused.
 # Each long number is built as its test runs, so no file of the repository holds one.
 
 load helpers/common
@@ -42,6 +42,7 @@ list=tests/rust-tree-exceptions
 cite="(docs/rust-core.md, Crates and their rules)"
 port="reach the machine through a port $cite"
 outside="the core names no outside system $cite"
+scripted="script the port's fake instead, adding a switch to it if it lacks one (docs/rust-core.md, Ports and adapters)"
 
 # A copy of the listed fixture, at $tree, whose crates hold just what its list says.
 listed_copy() {
@@ -271,6 +272,40 @@ where
   crates/team-core/src/home.rs:1
 crates/team-core/src/host.rs: 1 lines of names, 0 in $list: $outside
   crates/team-core/src/host.rs:1"
+}
+
+@test "a hand-written impl of a port in a crate's tests is named with its port, and one in an adapter's source passes" {
+  listed_copy
+  mkdir -p "$tree/crates/adapter/src" "$tree/crates/adapter/tests/common"
+  cp "$tree/crates/team-core/Cargo.toml" "$tree/crates/adapter/Cargo.toml"
+  printf '%s\n' '#![forbid(unsafe_code)]' '' 'impl Platform for Mine {}' >"$tree/crates/adapter/src/lib.rs"
+  printf '%s\n' 'struct Mine;' 'impl Platform for Mine {' '}' 'impl Drop for Mine {}' >"$tree/crates/adapter/tests/one.rs"
+  printf '%s\n' "impl Vcs for Wrapped<'_> {}" 'impl<T: Fn() -> bool> team_harness::Harness for Slow<T> {}' \
+    '    impl Vcs for Nested {}' 'impl Harness' '    for Long {}' >"$tree/crates/adapter/tests/common/mod.rs"
+  printf '%s\n' 'impl<P: Platform> Drop for Installed<P> {}' 'impl Platforms for Mine {}' 'impl MyVcs for Mine {}' \
+    'impl From<Harness> for Mine {}' 'fn takes(port: impl Harness) {}' >"$tree/crates/adapter/tests/other.rs"
+  named "crates/adapter/tests/common/mod.rs: 4 lines of stand-in, 0 in $list: a stand-in for Vcs, Harness: $scripted
+  crates/adapter/tests/common/mod.rs:1
+  crates/adapter/tests/common/mod.rs:2
+  crates/adapter/tests/common/mod.rs:3
+  crates/adapter/tests/common/mod.rs:4
+crates/adapter/tests/one.rs: 1 lines of stand-in, 0 in $list: a stand-in for Platform: $scripted
+  crates/adapter/tests/one.rs:2"
+}
+
+@test "a test file at its listed count of stand-ins passes, and one over it or under it is refused" {
+  listed_copy
+  mkdir "$tree/crates/team-core/tests"
+  echo 'impl Vcs for Broken {}' >"$tree/crates/team-core/tests/facts.rs"
+  sed -i '/^crates\/teamd/i crates/team-core/tests/facts.rs stand-in 1' "$tree/$list"
+  run -0 --separate-stderr "$REPO_ROOT/tests/rust-tree-rules" "$tree"
+  assert_equal "$output" ""
+  echo 'impl Vcs for Other {}' >>"$tree/crates/team-core/tests/facts.rs"
+  named "crates/team-core/tests/facts.rs: 2 lines of stand-in, 1 in $list: a stand-in for Vcs: $scripted
+  crates/team-core/tests/facts.rs:1
+  crates/team-core/tests/facts.rs:2"
+  rm "$tree/crates/team-core/tests/facts.rs"
+  named "crates/team-core/tests/facts.rs: 0 lines of stand-in, 1 in $list: take its line out"
 }
 
 @test "fewer lines than the list says are refused until the count is lowered or its line taken out, a file that is gone included" {

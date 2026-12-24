@@ -29,7 +29,8 @@ rustls.workspace = true
 rustls-native-certs.workspace = true
 
 [dev-dependencies]
-teamd = { path = "../teamd", version = "0.1.0" }
+teamd = { path = "../teamd", version = "0.1.0", features = ["fake"] }
+team-clock = { path = "../team-clock", version = "0.1.0" }
 team-core = { path = "../team-core", version = "0.1.0" }
 team-model = { path = "../team-model", version = "0.1.0" }
 team-platform = { path = "../team-platform", version = "0.1.0", features = ["contract-suite"] }

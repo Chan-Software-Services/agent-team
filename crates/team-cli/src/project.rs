@@ -1,4 +1,5 @@
 use std::ffi::OsString;
+use std::io::ErrorKind;
 use std::path::PathBuf;
 
 use serde_json::Value;
@@ -157,11 +158,14 @@ fn printed(value: Value) -> String {
     }
 }
 
-fn moves() -> RepoMoves {
-    std::fs::read_to_string(crate::ask::lib().join("repo-moves.json"))
-        .ok()
-        .and_then(|text| RepoMoves::parse(&text).ok())
-        .unwrap_or_else(|| RepoMoves::embedded().clone())
+fn moves() -> Result<RepoMoves, Error> {
+    let path = crate::ask::lib().join("repo-moves.json");
+    let read = match std::fs::read_to_string(&path) {
+        Ok(text) => RepoMoves::parse(&text).map_err(|error| error.to_string()),
+        Err(error) if error.kind() == ErrorKind::NotFound => Ok(RepoMoves::embedded().clone()),
+        Err(error) => Err(error.to_string()),
+    };
+    read.map_err(|cause| Error::from(ConfigReason::RepoMovesUnreadable { path, cause }))
 }
 
 fn refuse(error: &Error, out: &mut Out<'_>) -> u8 {
@@ -204,9 +208,8 @@ fn read(
     let platform = platform()?;
     let team_home = platform.team_home()?;
     let (path, text) = registry_text(platform.as_ref(), &team_home)?;
-    let moves = &moves();
     let registry = match form {
-        Form::Check => Registry::check(&path, &text, moves),
+        Form::Check => Registry::check(&path, &text, &moves()?),
         Form::List | Form::Find(..) | Form::Project(..) => Registry::parse(&path, &text),
     }
     .map_err(Error::from)?;
@@ -219,8 +222,13 @@ fn read(
         Form::List => format!("{}\n", registry.names().join("\n")),
         Form::Find(key, value) => {
             let same = |held: &str, wanted: &str| same_path(platform.as_ref(), held, wanted);
+            let moves = if *key == "repo" {
+                moves()?
+            } else {
+                RepoMoves::default()
+            };
             let found = registry
-                .find(&home, key, value, moves, &same)
+                .find(&home, key, value, &moves, &same)
                 .map_err(|key| Error::from(ConfigReason::NoProjectHasKey(key)))?;
             found.iter().map(|name| format!("{name}\n")).collect()
         }

@@ -389,7 +389,7 @@ fn an_event_that_is_not_one_object_is_refused_in_its_words_with_no_service() {
 }
 
 #[test]
-fn a_team_home_that_is_gone_exits_75_at_once_naming_it() {
+fn a_team_home_that_is_gone_is_refused_at_once_naming_it() {
     let home = Home::new();
     let gone = home.records().join("gone");
     let started = Instant::now();
@@ -401,12 +401,9 @@ fn a_team_home_that_is_gone_exits_75_at_once_naming_it() {
             &[("TEAM_HOME", gone.to_str().expect("a UTF-8 path"))]
         )),
         (
-            Some(75),
+            Some(1),
             String::new(),
-            format!(
-                "could not read {}: No such file or directory (os error 2)\n",
-                gone.display()
-            )
+            format!("the team home {} is not a directory\n", gone.display())
         )
     );
     assert!(started.elapsed() < Duration::from_secs(5));

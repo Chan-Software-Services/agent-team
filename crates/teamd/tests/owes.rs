@@ -597,3 +597,122 @@ fn a_keeping_service_closes_done_an_owe_whose_pr_github_says_merged_at_its_start
     );
     stop(&mut keeping);
 }
+
+#[test]
+fn owe_list_answers_with_list_inboxs_owes_while_a_run_of_the_rules_is_held_open() {
+    let home = Home::new();
+    let mut service = home.serve(false);
+    let client = home.connect(&mut service);
+    client
+        .owe_add(&adding(
+            "coordinator",
+            None,
+            "T5",
+            "the plan",
+            OweEnd::Review,
+        ))
+        .expect("the owe is added");
+    client
+        .owe_add(&importing("assistant", &owe_line()))
+        .expect("the assistant's owe moves");
+    let met = client
+        .owe_add(&adding(
+            "coordinator",
+            None,
+            "-",
+            "the notes",
+            OweEnd::Until("file notes/sent.md".to_owned()),
+        ))
+        .expect("the owe is added");
+    stop(&mut service);
+    let started = home.root.join("rules-started");
+    let released = home.root.join("rules-released");
+    home.stub(
+        "code/bin/lib/inbox-rules",
+        &format!(
+            "#!/bin/sh\n# Triggers:\n#   ran\n#\necho ran >>'{}'\nwhile [ ! -e '{}' ]; do sleep 0.05; done\nprintf '%s\\n' '[]'\n",
+            started.display(),
+            released.display()
+        ),
+    );
+    fs::create_dir_all(home.records().join("notes")).expect("the notes directory");
+    fs::write(home.records().join("notes/sent.md"), "sent\n").expect("the file");
+
+    let mut service = home.serve(false);
+    let client = home.connect(&mut service);
+    let asking = home.connect(&mut service);
+    let inbox = thread::spawn(move || asking.list_inbox().expect("the inbox"));
+    let waited = Instant::now();
+    while !started.exists() {
+        assert!(waited.elapsed() < START_WAIT, "the rules never ran");
+        thread::sleep(Duration::from_millis(20));
+    }
+
+    let listed = client.owe_list().expect("the owes");
+    assert!(!inbox.is_finished(), "list_inbox waits for the run");
+    assert_eq!(
+        closes(&home),
+        [
+            json!({"task": "team", "event": "item-closed", "item": met.item, "reason": "done",
+            "note": "met: until file notes/sent.md"})
+        ]
+    );
+    assert!(!home.records().join("waiting.md").exists());
+
+    fs::write(&released, "").expect("the run is let go");
+    let inbox = inbox.join().expect("the asking thread");
+    assert_eq!(listed.owes.len(), 2, "{listed:?}");
+    assert_eq!(listed.owes, inbox.owes);
+    assert_eq!(
+        fs::read_to_string(&started)
+            .expect("the runs")
+            .lines()
+            .count(),
+        1,
+        "owe_list starts no run of the rules"
+    );
+    stop(&mut service);
+}
+
+#[test]
+fn owe_list_closes_a_met_owe_on_the_lease_alone_and_lists_one_it_cannot_close() {
+    let home = Home::new();
+    let mut service = home.serve(false);
+    let client = home.connect(&mut service);
+    let added = client
+        .owe_add(&adding(
+            "coordinator",
+            None,
+            "-",
+            "the notes",
+            OweEnd::Until("file notes/sent.md".to_owned()),
+        ))
+        .expect("the owe is added");
+    fs::create_dir_all(home.records().join("notes")).expect("the notes directory");
+    fs::write(home.records().join("notes/sent.md"), "sent\n").expect("the file");
+    let items = |client: &Client| -> Vec<Option<String>> {
+        client
+            .owe_list()
+            .expect("the owes")
+            .owes
+            .into_iter()
+            .map(|line| line.item)
+            .collect()
+    };
+
+    home.lease("released");
+    assert_eq!(items(&client), [Some(added.item.clone())]);
+    assert_eq!(closes(&home), Vec::<Value>::new());
+
+    home.lease("held");
+    let ledger = home.records().join("ledger.jsonl");
+    let mode = |mode| fs::set_permissions(&ledger, fs::Permissions::from_mode(mode)).expect("mode");
+    mode(0o444);
+    assert_eq!(items(&client), [Some(added.item.clone())]);
+    assert_eq!(closes(&home), Vec::<Value>::new());
+
+    mode(0o644);
+    assert_eq!(items(&client), []);
+    assert_eq!(closes(&home).len(), 1);
+    stop(&mut service);
+}

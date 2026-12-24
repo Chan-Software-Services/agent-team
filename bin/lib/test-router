@@ -1,6 +1,6 @@
 #!/bin/sh
-# test-router <line>
-# test-router <program> [<argument>...] -- <line>
+# Usage: test-router <line>
+#        test-router <program> [<argument>...] -- <line>
 #
 # A worker session's shell prefix: it runs every call's line, unchanged, under `team-heavy test`
 # in one plain case and directly in every other. The line is one argument and is never evaluated
@@ -21,7 +21,8 @@
 # A routed line runs, by exec, as
 #   team-heavy test --kind <TEAM_TEST_PROJECT>:<pattern, spaces as -> \
 #     --label "<pattern> in <directory, ~ for home>" -- <the direct command>
-# and the kind is the pattern alone with TEAM_TEST_PROJECT unset.
+#
+# With TEAM_TEST_PROJECT unset, the kind is the pattern alone.
 #
 # It stops no call by a failure of its own: a line it cannot read runs directly.
 # The exit status is the command's (team-heavy's when routed); 2 with no argument; 127, naming

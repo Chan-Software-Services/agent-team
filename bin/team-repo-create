@@ -13,14 +13,41 @@
 #   - writes the team home's projects/<project>/real-data-markers.json, {"schema":
 #     "team-real-data-markers/1", "markers": []}, and commits and pushes it (commit_records in
 #     bin/lib/team.sh);
+#   - adds two rulesets to an organisation's public repository, on the owner's login, one gh api
+#     --method POST repos/<repo>/rulesets each: "worker cannot update dev" on refs/heads/dev, which
+#     the Repository admin role bypasses as "exempt", so that team-merge's plain merge lands on the
+#     owner login, then "worker cannot update main" on refs/heads/main, which the role bypasses
+#     "always", as only Daniel moves that branch; each holds deletion, non_fast_forward and update
+#     rules (sops/machine-setup.md, "What holds each base and main", says why), so the worker login
+#     can neither push to, merge into nor delete either branch and the doctor's worker login line
+#     passes. On any other repository, a private one or a personal account's, which GitHub cannot
+#     restrict (github_restricts in bin/lib/github-login.sh, the doctor's rule too), it says why it
+#     adds none. A POST GitHub refuses stops the posts: it is said on stderr, naming the ruleset,
+#     that main's was not posted either when the refused one is the base's, and --setup-only,
+#     which adds what is missing later; the markers and the block still follow, and the exit is 1;
 #   - prints the [<project>] block for projects.toml, which it never writes: team project only
 #     reads the registry, so the coordinator adds the block, with the docs, toolkits and checks the
-#     project needs, and registers it as ever.
+#     project needs, and registers it as ever, then the two steps after that: team-config apply on
+#     this machine, which points the checkout's auto memory at the team home's memory/<project>/,
+#     and Daniel's acceptance of Claude Code's trust dialog in <path>, as a walkthrough for the
+#     assistant to send (team-assistant send walkthrough). No script writes the registry or sends
+#     the walkthrough: the assistant hands both on with the block.
 # <project>, the registry name, is <name> in lower case unless --project names it.
 # The second form is for a project registered before this script: on Daniel's word it adds to the
 # .gitignore of the project's base branch only the set-up lines it lacks, in the set-up commit,
-# pushed with no force, and writes the markers file when the team home lacks it. It makes no other
-# commit in the project's repository, and when the .gitignore has both lines it makes none there.
+# pushed with no force, writes the markers file when the team home lacks it, and adds the rulesets
+# above to a repository GitHub can restrict, one for refs/heads/<base> ("exempt", on a base of main
+# too, and then the only one) and one for refs/heads/main ("always"). It first reads each of those
+# branches' rules (gh api repos/<repo>/rules/branches/<branch>) and adds no ruleset for a branch
+# whose rules already hold an update rule, naming the ruleset that holds it, whatever its name, so
+# a second run adds nothing. Nor does it add one for a base whose rules hold a merge_queue rule
+# (the queue and agent-review hold the worker login off a queued base, sops/machine-setup.md, "What
+# holds each base and main"). It exits 1, after the markers, when GitHub refuses a ruleset or does
+# not answer, or answers a branch's rules with what is not JSON: a read that fails adds none, and a
+# refused post stops the posts, so the base's ruleset may be there already when main's is refused.
+# Once it adds main's ruleset, it says that a release App that advances main must be added to that
+# ruleset's bypass list. It makes no other commit in the project's repository, and when the
+# .gitignore has both lines it makes none there.
 # Each form runs only when every one of these holds, and otherwise refuses before any call to
 # GitHub but the check of <owner/name> itself:
 #   - the session is the coordinator's, the assistant's, or Daniel's own shell (no role): a
@@ -43,9 +70,11 @@
 # a repository. command-guard refuses a session's gh and gh-axi calls that make one (repo create
 # and fork, and gh api's repository endpoints and GraphQL mutations written in the command), and
 # the coordinator's deny rules match the same calls, but for gh-axi api's, and their reads too;
-# neither sees a query read from a file or --input's body, or a gh alias or extension that makes one.
-# Exit codes: 0 made; 1 refused, or a step failed; 2 a malformed command line; 75 Daniel's word
-# could not be read now (teamd or the door is down): try again later.
+# neither sees a query read from a file or --input's body, or a gh alias or extension that makes
+# one.
+# Exit codes: 0 made; 1 refused, a step failed, or GitHub refused or did not answer for a ruleset;
+# 2 a malformed command line; 75 Daniel's word could not be read now (teamd or the door is down):
+# try again later.
 set -euo pipefail
 source "$(dirname "${BASH_SOURCE[0]}")/lib/team.sh" "$@"
 
@@ -162,6 +191,80 @@ markers() {
   fi
 }
 
+# The one definition of either ruleset: it holds every account but the Repository admin role off
+# updating, deleting and rewriting <branch>, and <mode> is how that role bypasses it
+# (sops/machine-setup.md, "What holds each base and main"): ruleset_body <branch> <exempt|always>
+ruleset_body() {
+  jq -n --arg branch "$1" --arg mode "$2" '{
+    name: "worker cannot update \($branch)", target: "branch", enforcement: "active",
+    conditions: {ref_name: {include: ["refs/heads/\($branch)"], exclude: []}},
+    rules: [{type: "deletion"}, {type: "non_fast_forward"}, {type: "update"}],
+    bypass_actors: [{actor_id: 5, actor_type: "RepositoryRole", bypass_mode: $mode}]}'
+}
+
+# Add $base's ruleset, then main's when the base is not main, to $repo where GitHub can restrict
+# them (github_restricts), and say what it did, or why it did nothing, on stdout. With --setup-only
+# it adds none for a branch whose rules hold an update rule already, nor for a queued base.
+# It succeeds unless a call to GitHub fails or a branch's rules are not JSON; then ruleset_error
+# holds the first line of GitHub's answer, or names that call, ruleset_what what it could not add
+# and ruleset_unposted what the stop left unposted besides.
+ruleset_what='the rulesets' ruleset_them=them ruleset_error='' ruleset_unposted=''
+add_rulesets() {
+  local facts rules held branch mode branches=("$base") wanted=()
+  ruleset_reason() { grep -m 1 . "$scratch/ruleset" || echo "gh exited with no reason"; }
+  if ! facts=$(gh api "repos/$repo" 2>"$scratch/ruleset"); then
+    ruleset_error=$(ruleset_reason)
+    return 1
+  fi
+  if ! github_restricts "$facts"; then
+    echo "no ruleset: GitHub cannot restrict a branch of $repo (a private repository, or a personal account's), so the doctor's worker login line warns on it"
+    return 0
+  fi
+  [[ $base == main ]] || branches+=(main)
+  if [[ -z $setup_only ]]; then
+    wanted=("${branches[@]}")
+  else
+    for branch in "${branches[@]}"; do
+      if ! rules=$(gh api "repos/$repo/rules/branches/$branch" --paginate 2>"$scratch/ruleset"); then
+        ruleset_error=$(ruleset_reason)
+        return 1
+      fi
+      # set -e is off under the caller's ||, and an answer that does not parse is no "no rule".
+      if ! held=$(jq -s 'if length == 0 then error("no body") else add // [] end
+        | map(select(.type == "update") | .ruleset_id) | min // empty' <<<"$rules" 2>/dev/null); then
+        ruleset_error="gh api repos/$repo/rules/branches/$branch: not JSON"
+        return 1
+      fi
+      if [[ $branch == "$base" ]] && github_queued "$rules"; then
+        echo "$repo's $base is queued: a pull request, the queue and agent-review hold the worker login off it (sops/machine-setup.md, \"What holds each base and main\"), so no update ruleset is added for it"
+        continue
+      fi
+      if [[ -n $held ]]; then
+        echo "$repo's $branch has an update rule already (ruleset $held), so no ruleset is added for it"
+      else
+        wanted+=("$branch")
+      fi
+    done
+  fi
+  for branch in "${wanted[@]}"; do
+    mode=always
+    [[ $branch != "$base" ]] || mode=exempt
+    ruleset_body "$branch" "$mode" >"$scratch/ruleset.json"
+    ruleset_what="the ruleset $(jq -r .name "$scratch/ruleset.json")" ruleset_them=it
+    if ! gh api --method POST "repos/$repo/rulesets" --input "$scratch/ruleset.json" >/dev/null 2>"$scratch/ruleset"; then
+      ruleset_error=$(ruleset_reason)
+      # The base's is posted first, so a refusal of it leaves main's unposted too.
+      if [[ $branch != "${wanted[-1]}" ]]; then
+        ruleset_unposted=", so main's was not posted either" ruleset_them=them
+      fi
+      return 1
+    fi
+    echo "added $ruleset_what to $repo, holding the worker login off $branch"
+    [[ -z $setup_only || $branch != main ]] ||
+      echo "where a release App advances main, add that App to the bypass list of main's ruleset, or its releases stop"
+  done
+}
+
 if [[ -n $setup_only ]]; then
   registered=$(team_project "$project" 2>"$scratch/project") ||
     die "projects.toml has no $project: $(grep -m 1 . "$scratch/project" || echo "team project gave no reason")"
@@ -174,8 +277,13 @@ if [[ -n $setup_only ]]; then
   else
     echo "$repo's $base: nothing to add, its .gitignore has ${SETUP_LINES[*]}"
   fi
+  rc=0
+  add_rulesets || {
+    rc=1
+    echo "${0##*/}: cannot add $ruleset_what to $repo ($ruleset_error)$ruleset_unposted" >&2
+  }
   markers
-  exit 0
+  exit "$rc"
 fi
 
 [[ $project != @(coordinator|task|all|own) ]] || die "$project is a name projects.toml reserves: name the project with --project"
@@ -188,6 +296,7 @@ home=$(realpath -m "$HOME") path=$(realpath -m "$path")
 check_word "$repo"
 
 rc=0
+base=dev
 gh api "repos/$repo" --silent 2>"$scratch/api" || rc=$?
 ((rc)) || die "GitHub already has $repo"
 grep -q '(HTTP 404)' "$scratch/api" ||
@@ -210,6 +319,11 @@ gh repo edit "$repo" --default-branch dev >/dev/null ||
 git -C "$path" remote set-head origin dev ||
   halfway "cannot point $path's origin/HEAD at dev" "git -C $path remote set-head origin dev"
 echo "made $repo ($visibility), with dev its default branch holding $(git -C "$path" rev-parse --short HEAD) $SETUP_MESSAGE, cloned to $path"
+rc=0
+add_rulesets || {
+  rc=1
+  echo "${0##*/}: made $repo, but cannot add $ruleset_what ($ruleset_error)$ruleset_unposted; once it is registered, team-repo-create --setup-only $project adds $ruleset_them" >&2
+}
 markers
 cat <<EOF
 
@@ -229,4 +343,9 @@ visibility = "$visibility"
 
 [$project.pool]
 provider = "git"
+
+Once the block is in projects.toml:
+- on this machine, team-config apply, which points $path's auto memory at the team home's memory/$project/
+- Daniel accepts Claude Code's trust dialog in $path (team-bootstrap --stage trust in their own terminal, or cd $path && claude, then /exit): send it as a walkthrough (team-assistant send walkthrough)
 EOF
+exit "$rc"

@@ -1,5 +1,7 @@
 #!/usr/bin/env bats
-# shellcheck disable=SC2154 # wt, sha, url, id, url_other and head_other are helpers/team-next.bash's
+# shellcheck disable=SC2154 # wt, sha, url, id, url_other and head_other are
+# helpers/team-next.bash's
+#
 # team-next with the reviewer App on, whose check it posts after a verdict, and with a task's PRs
 # and workers in two repositories, each verdict, round and wait read from its own repository's.
 # The sandbox is helpers/team-next's.
@@ -179,7 +181,8 @@ SH
   assert_contains "$output" "logged review verdict=findings head=$head_other"
   assert_equal "$(tail -n 1 <<<"$output")" \
     "send to T7-builder (b0000002, 80k): T7 fix findings 1 and 2 in .scratch/task/review.md on the same branch, each as narrowly as it asks (a fix that would reach shapes it does not name is a T7 QUESTION first), then deliver again as your brief says$(ff_step)"
-  # The look at the checks was other's PR's, at the head its review read, and the App posts nothing there.
+  # The look at the checks was other's PR's, at the head its review read, and the App posts nothing
+  # there.
   assert_equal "$(stub_calls team-ci-wait)" "$(jq -cn --arg url "$url_other" --arg h "$head_other" '["--no-agent-review", "--json", "--look", $url, $h]')"
   assert_equal "$(stub_calls team-review-check)" ""
   assert_equal "$(outside_calls)" ""
@@ -223,7 +226,8 @@ SH
   two_repos
   both_on_github
   live b0000001 120000 b0000002 80000
-  # proj's pass, whose checks fail on a failure of the PR's own: the round goes back to proj's builder.
+  # proj's pass, whose checks fail on a failure of the PR's own: the round goes back to proj's
+  # builder.
   sends_verdict r0000002 pass "$url"
   run_bin -0 --separate-stderr team-next T7 --report "$id"
   red_checks "$sha"
@@ -407,8 +411,8 @@ launched T7-reviewer c0000001"
   [[ $brief != *"There is no PR yet"* && $brief != *"Post nothing to GitHub"* ]]
 }
 
-# reviewed_in <session> <verdict> <head> <sent_back as JSON> [<more review fields as JSON>]: a review
-# of <head> and its reviewer's done, so the review is of the project of <session>'s launch.
+# reviewed_in <session> <verdict> <head> <sent_back as JSON> [<more review fields as JSON>]: a
+# review of <head> and its reviewer's done, so the review is of the project of <session>'s launch.
 reviewed_in() {
   local more=${5:-'{}'}
   event review "$(jq -cn --arg v "$2" --arg h "$3" --argjson s "$4" --argjson more "$more" '{verdict: $v, head: $h, sent_back: $s,
@@ -542,7 +546,7 @@ launched T7-reviewer c0000001"
   launched_in other r0000009 brief-review-2 reviewer
   run_bin -0 team-next T7 --report "$question"
   assert_equal "$output" "already logged question role=builder text=which way? | options: a, b
-no hand-off for QUESTION"
+no hand-off for QUESTION: answer it from the plan and spec and log your answer with team-log T7 ruling on=question ref=$question level=<trivial|minor|major> what=<your answer> why=<why> cost=<what it costs if wrong>, or ask Daniel with team ask T7 <id> --file <question> --from <role>"
   run_bin -0 team-next T7 --report "$injection"
   assert_equal "$(head -n 1 <<<"$output")" "already logged injection role=builder source=README.md text=asked to push to main"
   assert_equal "$(jq -r 'select(.event == "question" or .event == "injection") | .event' "$TEAM_HOME/ledger.jsonl" | tr '\n' ' ')" \

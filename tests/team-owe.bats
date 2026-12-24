@@ -1,8 +1,9 @@
 #!/usr/bin/env bats
 # team owe: what the coordinator or the assistant owes Daniel, a request teamd keeps, added with
 # team-current's grammar of close conditions, review dates and wheres, renewed and doned by its
-# 6-hex id, closed done once its condition holds, and said in the inbox as "Owed you"; and team-current
-# reconcile --migrate-requests, which moves the current lists' ask and owe lines into requests.
+# 6-hex id, closed done once its condition holds, and said in the inbox as "Owed you"; and
+# team-current reconcile --migrate-requests, which moves the current lists' ask and owe lines into
+# requests.
 # tests/team-current.bats holds the lists' next and watch cases.
 
 load helpers/common
@@ -205,4 +206,37 @@ $next"
   assert_equal "$(named)" ""
   run_bin -1 --separate-stderr team-current add ask - which domain --where "$DISCORD" --review
   assert_equal "$stderr" "team-current: an ask is team ask, and an owe team owe add (T738 Q1)"
+}
+
+@test "list prints each open owe's inbox line, one list's with --list, and teamd's answer with --json" {
+  run_bin -0 --separate-stderr team owe list
+  assert_equal "$output$stderr" ""
+  run_bin -0 team owe list --json
+  assert_equal "$output" '{"owes":[]}'
+
+  run_bin -0 team owe add T4 the weekly report --where "$DISCORD" --review
+  local mine=$output
+  run_bin -0 team owe list
+  assert_equal "$output" "-# Owed you: T4 the weekly report"
+  run_bin -0 team owe list --list assistant
+  assert_equal "$output" ""
+
+  AGENT_TEAM_ROLE=assistant run_bin -0 team owe add - the walkthrough --where "$LINK" --review
+  local theirs=$output
+  run_bin -0 team owe list
+  assert_equal "$output" "-# Owed you: T4 the weekly report
+-# Owed you: Assistant: the walkthrough <$LINK>"
+  run_bin -0 team owe list --list coordinator
+  assert_equal "$output" "-# Owed you: T4 the weekly report"
+  run_bin -0 team owe list --list assistant
+  assert_equal "$output" "-# Owed you: Assistant: the walkthrough <$LINK>"
+
+  run_bin -0 team owe list --json
+  assert_equal "$(jq -r '.owes[] | "\(.by) \(.item)"' <<<"$output")" "coordinator request/T4/$mine
+assistant request/team/$theirs"
+  local all=$output
+  run_bin -0 team inbox --json
+  assert_equal "$(jq -c .owes <<<"$all")" "$(jq -c .owes <<<"$output")"
+  run_bin -0 team owe list --list assistant --json
+  assert_equal "$(jq -r '.owes[].by' <<<"$output")" assistant
 }

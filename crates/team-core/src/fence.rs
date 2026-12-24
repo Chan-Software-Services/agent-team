@@ -4,10 +4,10 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use serde::de::DeserializeOwned;
 use team_model::error::{LeaseReason, Reason};
 use team_model::lease::{
-    FENCE, FenceInput, Fenced, LocalLease, OFFLINE, Offline, PROBE, RECORD, Reading, Time,
+    FENCE, FenceInput, Fenced, LocalLease, OFFLINE, Offline, PROBE, RECORD, Reading, State, Time,
 };
 use team_model::zone::Shown;
-use team_platform::{FileKind, Platform};
+use team_platform::Platform;
 
 #[must_use]
 pub fn lease_refusal(platform: &dyn Platform, does: &str) -> Option<Reason> {
@@ -85,6 +85,18 @@ pub fn holds_here(platform: &dyn Platform) -> Holds {
 }
 
 #[must_use]
+pub fn released_here(platform: &dyn Platform) -> bool {
+    let Ok(machine) = platform.machine() else {
+        return false;
+    };
+    matches!(
+        reading::<LocalLease>(platform, &platform.state_dir().join(RECORD)),
+        Reading::Read(lease)
+            if lease.state == State::Released && lease.holder.as_deref() == Some(machine.as_str())
+    )
+}
+
+#[must_use]
 pub fn held_or_unleased(platform: &dyn Platform) -> Holds {
     match reading::<LocalLease>(platform, &platform.state_dir().join(RECORD)) {
         Reading::Absent => match lease_refusal(platform, "") {
@@ -104,21 +116,7 @@ pub(crate) fn reading<T: DeserializeOwned>(platform: &dyn Platform, path: &Path)
 }
 
 fn homeless(platform: &dyn Platform) -> Option<String> {
-    match platform.team_home() {
-        Err(error) => Some(error.to_string()),
-        Ok(home) => match platform
-            .file_state(&home)
-            .ok()
-            .flatten()
-            .map(|state| state.kind)
-        {
-            Some(FileKind::Directory) => None,
-            Some(FileKind::File | FileKind::Other) | None => Some(format!(
-                "the team home {} is not a directory",
-                home.display()
-            )),
-        },
-    }
+    platform.team_home().err().map(|error| error.to_string())
 }
 
 #[must_use]

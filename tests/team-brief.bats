@@ -2,7 +2,8 @@
 # team-brief: a worker's brief rendered from templates/briefs/, the task's facts from the ledger
 # and the registry, the rest from --set and --set-file. Projects conv (no-mistakes) and home
 # (direct-pr); the team home is ~/agent-team-records, so its paths render as ~/... as in production.
-# The code checkout is this one, outside the sandbox HOME, so team_code and team_bin render absolute.
+# The code checkout is this one, outside the sandbox HOME, so team_code and team_bin render
+# absolute.
 
 load helpers/common
 
@@ -112,9 +113,20 @@ refute_grep() {
   if grep -n "$@"; then return 1; fi
 }
 
-# The first review's bullet on naming a fix, which holds no "widening" and follows its Not verified bullet.
+# The first review's bullet on naming a fix, which holds no "widening" and follows its Not verified
+# bullet.
 names_fix() {
   echo "- A fix you name beside a finding, and a test plan's expected result, is what the builder builds and the next review judges: name one, through the path the code already has for the case, never a choice beside a second place, field or rule that decides it, and check it as you check the change, against the states the code meets and the text it would make untrue; where you have not, name only the behaviour that must hold."
+}
+
+# The verdict report's clause for the check boxes a PR's review passed, and the rule's line after
+# it.
+checks_clause() {
+  echo "; \`checks\` the exact command of each check box (\`\` - [ ] check: \`<command>\` \`\`) under the PR body's \`## Before the merge word\` that you read and passed, empty for none and with a \`findings\` verdict"
+}
+
+checks_rule() {
+  echo "  A check box whose code or command could read a secret, reach production, need Daniel at the PC, send anything out but plain reads of what it checks, or write outside its checkout and its tmp, or that uses any login (the owner's Claude Code and GitHub logins among them) on a head whose review names no guarded area, which the default word may merge, is a \`note: security\` finding and stays out of \`checks\`."
 }
 
 # The sentence asking for <file>'s Not verified section, with the clause on team-review-comment
@@ -259,6 +271,7 @@ Task directory: `.scratch/task/` in the worktree (excluded from git), for your s
    When the project keeps a glossary (`CONTEXT.md`) or ADRs (`docs/adr/`), read them first and use the glossary's words; on a project that keeps `docs/adr/` and whose registry entry sets `design_watch`, the spec has a `## Design` section, which `team-tickets --check` requires there: the answer to "does this add a special case where a design change would remove the class?" (when yes, the design change, or why not now), the ADRs the plan follows, any it contradicts (each put to Daniel as a question to supersede it, never decided by the plan), the new glossary terms, and each new ADR the plan's design decision needs, written in full in the format of `docs/adr/README.md` for the builder to add under a dated name, `YYYY-MM-DD-<slug>.md`, or `none`.
    Once they are written, and before your first commit, run `@CODE@/bin/team-tickets T12 --check` and fix each line it names.
 3. Commit types for this task: `fix(applicants): ...`.
+4. You are this task's one builder to the end: work through every ticket yourself and never report `ticket-done`; once all are built, deliver and report as the delivery section below says.
 
 ## Deliver through no-mistakes
 
@@ -291,6 +304,7 @@ Never run a command that needs `sudo`; report `blocked` with `what` the command 
 ## Rules
 
 Read `@CODE@/sops/platform-gotchas.md` before your first command.
+A choice the spec you write leaves open whose cost if wrong is above trivial (it would not be undone inside this task before its merge) goes to the coordinator as a `question` report, `<text> | options: ...`, before you take it, since its answer is logged as a ruling Daniel sees; take a trivial one yourself and name it in your spec's Implementation Decisions.
 Never the em dash; refer to Daniel with they/them.
 EOF
   )
@@ -308,7 +322,8 @@ EOF
 @test "a builder-fix brief has the builder give a spec the planner's sections and run team-tickets --check first, and names the Rust core and docs/rust-core.md on the team's own project alone" {
   reviewer_app off
   local sections=$REPO_ROOT/templates/briefs/spec-sections/sections.md line brief
-  # The team's own project: every section, the Rust core line and the check, by this checkout's path.
+  # The team's own project: every section, the Rust core line and the check, by this checkout's
+  # path.
   open_task T14 home small fix/T14-team-tooling agent-team/.claude/worktrees/2 "the team's tooling"
   run_bin -0 team-brief T14 builder-fix --set read=r --set commits=fix --set goal=g
   brief=$TEAM_HOME/tasks/T14/brief.md
@@ -398,7 +413,7 @@ EOF
     'gh pr create --repo Chan-Software-Services/agent-team --base main --head feat/T14-team-tooling'
   # The PR body and the gate's intent open with what the PR changes, never the task's id and goal.
   assert_contains "$(<"$TEAM_HOME/tasks/T14/brief-builder-deliver.md")" \
-    'its body opening with what this PR changes, in words a reader of the repository can follow, with no task, ticket, phase or retro number (the task'"'"'s goal is "value of goal": on a phase, say this phase'"'"'s part of it alone and name the others as their own PRs). When the spec or plan names a step that must be done before the merge word, the body ends with a `## Before the merge word` section holding one open box (`- [ ] `) per step, naming who does it and the check that shows it done; never tick one yourself. No section follows it, since `team-merge` reads every line from that heading to the body'"'"'s end.'
+    'its body opening with what this PR changes, in words a reader of the repository can follow, with no task, ticket, phase or retro number (the task'"'"'s goal is "value of goal": on a phase, say this phase'"'"'s part of it alone and name the others as their own PRs). When the spec or plan names a step that must be done before the merge word, the body ends with a `## Before the merge word` section holding one open box (`- [ ] `) per step, naming who does it and the check that shows it done; never tick one yourself. A step that only runs the PR'"'"'s own code to check it is written as a check box, `` - [ ] check: `<command>` ``, its command plain words starting with an executable file of the PR, which `team-merge` runs on the merge'"'"'s word; a step that needs a login is a check box only on a PR whose review names a guarded area (`'"$REPO_ROOT"'/sops/merging.md`'"'"'s six: `ci`, `migrations`, `deploy`, `permissions`, `secrets` and `guardrails`), which only Daniel'"'"'s per-head word merges, and else a plain box naming who does it; a step that needs production, a secret or Daniel at the PC is always a plain box naming who does it. No section follows it, since `team-merge` reads every line from that heading to the body'"'"'s end.'
   refute_grep -F '"T12: value of goal"' "$TEAM_HOME/tasks/T12/brief-builder-fix.md"
   refute_grep -F '"T14: value of goal"' "$TEAM_HOME/tasks/T14/brief-builder-deliver.md"
   refute_grep no-mistakes "$TEAM_HOME/tasks/T14/brief-builder-fix.md"
@@ -657,8 +672,6 @@ There is no PR yet, so there are no GitHub checks to wait for: the no-mistakes g
 
 the checks
 
-A PR that raises a cap in `tests/coordinator-manual.bats` (`manual_bytes`, `manual_lines` or a `ROLE_CAPS` line) for a line Daniel already approved names that line in its body and where they approved it for that role prompt: check the quoted line is the approval's text for that prompt, the prompt grew from the base to the head by exactly that line's bytes with nothing else grown, and each cap raised equals the prompt's size at the head; growth beyond that line, a cap raised past the prompt's size, or a line with no such approval, is **blocking**: Daniel's separate cap ask stands for it.
-
 ## Deliver
 
 - Local checks: none.
@@ -671,7 +684,8 @@ A PR that raises a cap in `tests/coordinator-manual.bats` (`manual_bytes`, `manu
   A change or a spec that contradicts an ADR, when the plan records no word of Daniel's superseding it, is `blocking`, naming the ADR (its number, or a dated one's file name); any other design smell, the hard question answered yes included, is a `note: design`, a plain note of its scope, queued with the task's review notes, which a project with `design_watch` holds for the weekly architecture review, and never sent back.
   End it with the count of each kind, the plain notes as `note-change` and `note-before` (0 for none), each `note: design` counted with them by its scope, the numbers of the `change` and `before` notes, the numbers of the `note: design` ones among them, and the guarded areas the change touches, of `ci`, `migrations`, `deploy`, `permissions`, `secrets` and `guardrails`, by the paths `@CODE@/bin/lib/guarded` lists for the project or by what the code does in a file of any name (CI or the checks a PR must pass, a migration of production data, the deploy, auth or permission checks, secrets handling and, on agent-team, the team's guards), or none.
   Post nothing to GitHub: the re-review of the gate's PR posts the comment and sets the status.
-- Report a `verdict`: `verdict` `pass` with `target` `@HEAD@`, or `findings` with `target` `.scratch/task/review.md`; `findings` the count of each kind (`blocking`, `correctness`, `security`, `real-data`, `note-change` and `note-before`); `change` the change notes' numbers, `before` the before notes' numbers, `design` the design notes' numbers, and `guarded` the areas, each list empty for none; the counts, numbers and areas as `.scratch/task/review.md` gives them.
+- Report a `verdict`: `verdict` `pass` with `target` `@HEAD@`, or `findings` with `target` `.scratch/task/review.md`; `findings` the count of each kind (`blocking`, `correctness`, `security`, `real-data`, `note-change` and `note-before`); `change` the change notes' numbers, `before` the before notes' numbers, `design` the design notes' numbers, and `guarded` the areas, each list empty for none; `checks` the exact command of each check box (`` - [ ] check: `<command>` ``) under the PR body's `## Before the merge word` that you read and passed, empty for none and with a `findings` verdict; the counts, numbers and areas as `.scratch/task/review.md` gives them.
+  A check box whose code or command could read a secret, reach production, need Daniel at the PC, send anything out but plain reads of what it checks, or write outside its checkout and its tmp, or that uses any login (the owner's Claude Code and GitHub logins among them) on a head whose review names no guarded area, which the default word may merge, is a `note: security` finding and stays out of `checks`.
 
 ## Rules
 
@@ -733,7 +747,7 @@ EOF
   assert_contains "$brief" "The comment on PR $pr is that file, posted with this exact command, the only comment your settings allow: \`$CODE_CHECKOUT/bin/team-review-comment $pr .work/task/review.md\`, which refuses a file with no \`## Not verified\` section."
   assert_contains "$brief" "\`$CODE_CHECKOUT/bin/team-review-status $pr $head <success|failure> \"<one line, at most 140 characters>\"\`."
   refute_grep -F 'reviewer App' "$output"
-  assert_contains "$brief" "- Report a \`verdict\`: \`verdict\` \`pass\` with \`target\` \`$pr\`, or \`findings\` with \`target\` \`.work/task/review.md\`; \`findings\` the count of each kind (\`blocking\`, \`correctness\`, \`security\`, \`real-data\`, \`note-change\` and \`note-before\`); \`change\` the change notes' numbers, \`before\` the before notes' numbers, \`design\` the design notes' numbers, and \`guarded\` the areas, each list empty for none; the counts, numbers and areas as \`.work/task/review.md\` gives them."
+  assert_contains "$brief" "- Report a \`verdict\`: \`verdict\` \`pass\` with \`target\` \`$pr\`, or \`findings\` with \`target\` \`.work/task/review.md\`; \`findings\` the count of each kind (\`blocking\`, \`correctness\`, \`security\`, \`real-data\`, \`note-change\` and \`note-before\`); \`change\` the change notes' numbers, \`before\` the before notes' numbers, \`design\` the design notes' numbers, and \`guarded\` the areas, each list empty for none$(checks_clause); the counts, numbers and areas as \`.work/task/review.md\` gives them."
 }
 
 # Where the reviewer App posts agent-review, a reviewer sets no status: team-review-status
@@ -838,12 +852,15 @@ EOF
   reviewed_branch T14 main
   heads[T14]=$head revs[T14]=$reviewed
   local pr=https://github.com/Chan-Software-Services/agent-team/pull/9 brief
-  # The verdict report's sentence: its pass names $1, its findings $2/review.md, its counts come from
-  # $3, and a 4th word asks for the widening findings' numbers too.
+  # The verdict report's sentence: its pass names $1, its findings $2/review.md, its counts come
+  # from $3, and a 4th word asks for the widening findings' numbers too. A gated first review and a
+  # review of a PR ask for the check boxes passed; a re-review before its PR does not.
   verdict() {
     local lists="\`change\` the change notes' numbers, \`before\` the before notes' numbers, \`design\` the design notes' numbers, and \`guarded\` the areas"
     [[ -z ${4:-} ]] || lists="${lists%, and *}, \`guarded\` the areas and \`widening\` the widening findings' numbers"
-    echo "- Report a \`verdict\`: \`verdict\` \`pass\` with \`target\` \`$1\`, or \`findings\` with \`target\` \`$2/review.md\`; \`findings\` the count of each kind (\`blocking\`, \`correctness\`, \`security\`, \`real-data\`, \`note-change\` and \`note-before\`); $lists, each list empty for none; the counts, numbers and areas as \`$3\` gives them."
+    local boxes=""
+    [[ $1 != https://* && $3 != */review.md ]] || boxes=$(checks_clause)
+    echo "- Report a \`verdict\`: \`verdict\` \`pass\` with \`target\` \`$1\`, or \`findings\` with \`target\` \`$2/review.md\`; \`findings\` the count of each kind (\`blocking\`, \`correctness\`, \`security\`, \`real-data\`, \`note-change\` and \`note-before\`); $lists, each list empty for none$boxes; the counts, numbers and areas as \`$3\` gives them."
   }
   # The widening sentence of a rereview of the fix since <reviewed>.
   marks() {
@@ -950,6 +967,37 @@ $(names_fix)
   Give in it the count"
 }
 
+@test "a delivery brief gives a check box's form, and each brief that reviews a PR asks for the boxes it passed and holds a dangerous one back" {
+  open_t12
+  open_task T14 home feature feat/T14-team-tooling agent-team/.claude/worktrees/2 "the team's tooling"
+  local -A heads=()
+  reviewed_branch T12 dev
+  heads[T12]=$head
+  reviewed_branch T14 main
+  heads[T14]=$head
+  local pr=https://github.com/Chan-Software-Services/agent-team/pull/9 form='`` - [ ] check: `<command>` ``' run task template rest
+  run_bin -0 team-brief T14 builder-deliver --set "goal=the goal"
+  grep -qF -- "is written as a check box, $form, its command plain words starting with an executable file of the PR, which \`team-merge\` runs on the merge's word; a step that needs a login is a check box only on a PR whose review names a guarded area" "$output"
+  # The first review of each delivery (T12's is gated, before its PR), and the reviews of a PR.
+  for run in "T12 reviewer --set checks=c" "T14 reviewer --set pr=$pr --set checks=c" \
+    "T12 rereview --set pr=$pr --set since=s" "T14 rereview --set pr=$pr --set since=s" \
+    "T12 verify --set pr=$pr --set findings=5" "T14 verify --set pr=$pr --set findings=5"; do
+    read -r task template rest <<<"$run"
+    # shellcheck disable=SC2086 # rest is the run's --set words
+    run_bin -0 team-brief "$task" "$template" --name "$template" --set head="${heads[$task]}" $rest
+    assert_equal "$(grep -cF -- "$(checks_clause); the counts, numbers and areas as " "$output")" 1
+    assert_equal "$(grep -A1 '^- Report a `verdict`' "$output" | tail -n 1)" "$(checks_rule)"
+    grep -qF -- "$form" "$output"
+  done
+  # A re-review and a verify of a branch with no PR yet have no body to read.
+  for run in "T12 rereview --set since=s" "T12 verify --set findings=5"; do
+    read -r task template rest <<<"$run"
+    # shellcheck disable=SC2086 # rest is the run's --set words
+    run_bin -0 team-brief "$task" "$template" --name "before-pr-$template" --set head="${heads[$task]}" $rest
+    refute_grep -e 'check box' -e '`checks` the exact command' "$output"
+  done
+}
+
 @test "each review brief asks for a Design section with the hard question and the ADR rule, and the design notes' numbers after the before ones in its verdict report" {
   open_t12
   open_task T14 home feature feat/T14-team-tooling agent-team/.claude/worktrees/2 "the team's tooling"
@@ -1027,7 +1075,8 @@ $(names_fix)
   grep -qxF '## Ask Daniel only what is theirs to decide' "$brief"
   grep -qxF '1. Write the round to `~/.treehouse/Conventioner-d4c77a/4/Conventioner/.scratch/task/questions-<round>.md`, its first line saying how many questions it holds, since the ping to Daniel quotes it.' "$brief"
   grep -qxF '2. Report a `question` with `text` that path, one report for the whole round, and wait for the answer.' "$brief"
-  # The round's rules live in the brief alone: the role keeps both question forms and points to the brief.
+  # The round's rules live in the brief alone: the role keeps both question forms and points to the
+  # brief.
   grep -qxF -- '- `question` with `text`, `<text> | options: a / b / c`, when the plan leaves a real choice open, or the path for a round of several, as your brief says. Then wait for the answer.' "$REPO_ROOT/roles/planner.md"
 }
 
@@ -1263,7 +1312,8 @@ $(names_fix)
       assert_contains "$(<"$output")" "Daniel answered the design pause of that review, \`design-${reviewed:0:8}\`, with ${answer//[^1-5]/}: the one thing the failed fixes all assumed, the test of it and what the test showed are in \`.work/task/$note\`, or after a redesign in the plan's \"What the failed fixes assumed\" section; read them first, judge whether this round's fixes rest on what the test showed, and report a missing or untested one as \`blocking\`."
     fi
   done
-  # An answer by the waiting list's number is read from its own part, and a task id before the number is no number.
+  # An answer by the waiting list's number is read from its own part, and a task id before the
+  # number is no number.
   local item
   for item in 'T14 **5**|' $'1. yes\n2. **3**|2'; do
     event T14 answered "$(jq -cn --arg id "design-${reviewed:0:8}" --arg a "${item%|*}" --arg i "${item#*|}" \
@@ -1544,7 +1594,8 @@ Name each listed dependency in `review.md` with its version; one `spec.md` does 
   Post that as one PR comment with this exact command, the only comment your settings allow: `@CODE@/bin/team-review-comment https://github.com/Chan-Software-Services/agent-team/pull/9 .work/task/rereview.md`.
 - The status on the head you reviewed, with this exact command, the only status your settings allow: `@CODE@/bin/team-review-status https://github.com/Chan-Software-Services/agent-team/pull/9 def5678 <success|failure> "<one line, at most 140 characters>"`.
   It sets the status on `def5678`, the head you reviewed, and refuses when the PR has moved past it: then set nothing and tell the coordinator.
-- Report a `verdict`: `verdict` `pass` with `target` `https://github.com/Chan-Software-Services/agent-team/pull/9`, or `findings` with `target` `.work/task/review.md`; `findings` the count of each kind (`blocking`, `correctness`, `security`, `real-data`, `note-change` and `note-before`), `note-before` 0; `change` the change notes' numbers, `before` empty, `design` the design notes' numbers, and `guarded` the areas, each list empty for none; the counts, numbers and areas as `.work/task/rereview.md` gives them.
+- Report a `verdict`: `verdict` `pass` with `target` `https://github.com/Chan-Software-Services/agent-team/pull/9`, or `findings` with `target` `.work/task/review.md`; `findings` the count of each kind (`blocking`, `correctness`, `security`, `real-data`, `note-change` and `note-before`), `note-before` 0; `change` the change notes' numbers, `before` empty, `design` the design notes' numbers, and `guarded` the areas, each list empty for none; `checks` the exact command of each check box (`` - [ ] check: `<command>` ``) under the PR body's `## Before the merge word` that you read and passed, empty for none and with a `findings` verdict; the counts, numbers and areas as `.work/task/rereview.md` gives them.
+  A check box whose code or command could read a secret, reach production, need Daniel at the PC, send anything out but plain reads of what it checks, or write outside its checkout and its tmp, or that uses any login (the owner's Claude Code and GitHub logins among them) on a head whose review names no guarded area, which the default word may merge, is a `note: security` finding and stays out of `checks`.
 
 ## Rules
 
@@ -1673,7 +1724,8 @@ SINCE
   short=$(git -C "${wt:?}" rev-parse --short=8 "$head")
   assert_equal "$(since_section "$output")" "$(printf '%s\n' '## Since the last review' '' \
     "The last review, of \`${head:0:8}\`, passed." '' "No commit since \`$short\`." '' '## Instruction and settings files')"
-  # A pass that sent its notes back, as the ledger held one before team-log logged it as findings, says so.
+  # A pass that sent its notes back, as the ledger held one before team-log logged it as findings,
+  # says so.
   event T14 review "$(jq -cn --arg h "$head" '{verdict: "pass", head: $h, sent_back: [2, 4]}')"
   run_bin -0 team-brief T14 rereview --name rereview-3 --set pr=https://github.com/Chan-Software-Services/agent-team/pull/9 \
     --set head="$head"
@@ -1928,10 +1980,11 @@ odd_names_branch() {
   assert_contains "$output" "ci is empty unless the project has branch_ci"
   assert_contains "$output" "team-ci-run <project> <branch> <the full sha it pushed>"
   assert_contains "$output" "\"Run only the tests you wrote or changed, never the whole"
-  assert_contains "$output" "suite, which CI runs on your branch's head: \" and its changed_tests"
+  assert_contains "$output" "CI runs on your branch's head: \" and its changed_tests"
   assert_contains "$output" "when the project lists local_checks and no required_checks"
   assert_contains "$output" "which the project's local checks run at each review and merge: \""
-  assert_contains "$output" "pushed to origin only"
+  assert_contains "$output" "pushed to origin
+only"
   assert_contains "$output" "builder-ticket places it after its tests, the direct-PR"
 }
 
@@ -2116,8 +2169,8 @@ odd_names_branch() {
   assert_contains "$(<"$TEAM_HOME/tasks/T40/brief-builder-ticket.md")" "team proof check --task T40"
 }
 
-# A gated builder approves the routine gate parks its brief names, records each approval, and
-# sends any other park as a question report; the briefs that run the gate are the three that deliver.
+# A gated builder approves the routine gate parks its brief names, records each approval, and sends
+# any other park as a question report; the briefs that run the gate are the three that deliver.
 # The gate's own rules (no --yes, no hand-fix mid-run) are in those briefs alone, at the step that
 # starts the run, since only a gated builder needs them.
 @test "each gated builder brief names the parks its builder approves, records each approval and sends any other park as a question report" {
@@ -2203,7 +2256,8 @@ odd_names_branch() {
     "1. First, the ledger's evidence for this retro's window, in both forms: \`$REPO_ROOT/bin/team-retro digest T31\` and \`$REPO_ROOT/bin/team-retro digest T31 --json\`."
   # Then where the window's time went, measured from the same ledger.
   assert_contains "$(<"$brief")" "Then where the window's time went: \`$REPO_ROOT/bin/team-time --since <the window's since> --until <its until>\`, hours per task and per phase, gate runs, reviews and Daniel's answer latency."
-  # The same report holds the workers' lifetimes and where their time went, which the report's first part reasons about.
+  # The same report holds the workers' lifetimes and where their time went, which the report's first
+  # part reasons about.
   assert_contains "$(<"$brief")" "   It is also each worker's lifetime: the averages by role, path, project and model, the longest, and where the workers' time went, with what the task was doing while a worker waited."
   # The report's five parts, by name and in this order.
   assert_contains "$(<"$brief")" '1. `report.md`, in five parts, in this order:'
@@ -2211,7 +2265,8 @@ odd_names_branch() {
     '**What the last changes did**|**Worker time**|**Proposals**|**SOP review**|**Considered, not proposed**'
   assert_contains "$(<"$brief")" \
     "   - **Worker time**: the lifetimes by role (median, 90th percentile, longest) against the previous retro's when its report has them; the five longest lifetimes, each with its top sinks and, from the task's records, why; and the top sinks across workers with the hours each cost."
-  # The first part judges each change the digest's Changes lists, by the earlier report's own measure.
+  # The first part judges each change the digest's Changes lists, by the earlier report's own
+  # measure.
   assert_contains "$(<"$brief")" '   - **What the last changes did**: one row per change in the digest'"'"'s Changes: the change (its retro, its proposals and its task), where it landed (its PRs, or the records), the events it was meant to reduce counted in two equal spans before and after it landed, each span named by its start and end, and a verdict of `helped`, `hurt`, `no observed effect` or `confounded`.'
   assert_contains "$(<"$brief")" "     Count the events the earlier report's Judge by line names for that proposal, when it gave one; else name the events you count and why."
   assert_contains "$(<"$brief")" '     The verdict is `confounded` when another change landed in the same spans and touches the same events, or when the counts are too few to tell from chance, as a rule fewer than three on either side.'
@@ -2761,7 +2816,8 @@ after"
   grep -qxF "4. On the head you push: $changed" "$output"
   grep -qxF "   Fix the branch and push again until they pass on one head." "$output"
   refute_grep -F -e team-checks -e 'local checks' -e "$whole" "$output"
-  # A gated delivery runs them before its push for the review, with no changed_tests the whole suite.
+  # A gated delivery runs them before its push for the review, with no changed_tests the whole
+  # suite.
   run_bin -0 team-brief T12 builder-deliver --set "goal=the goal"
   grep -qxF "3. Before you push: $whole" "$output"
   grep -qF "   Then push the branch (under a Disclosure section, not before the review passes: the reviewer reads your local head) and report \`review-ready\` with \`sha\` the full sha of HEAD" "$output"
@@ -2806,7 +2862,8 @@ after"
   run_bin -0 team-brief T32 builder-deliver --set "goal=the goal"
   grep -qxF "4. On the head you push: $tests" "$output"
   refute_grep -rF -e 'CI runs' -e team-ci-run "$TEAM_HOME/tasks/T32"
-  # Once its move to CI lists required checks and leaves only a lint in its local checks, CI runs it.
+  # Once its move to CI lists required checks and leaves only a lint in its local checks, CI runs
+  # it.
   sed -i '/^\[no-mistakes\]$/,/^\[no-mistakes.pool\]$/{s|^required_checks = \[\]$|required_checks = ["test"]|; s|^local_checks = .*|local_checks = ["make lint"]|}' \
     "$TEAM_HOME/projects.toml"
   run_bin -0 team-brief T32 builder-ticket --set ticket=02 --name build-03
@@ -2819,7 +2876,8 @@ branch_ci_home() {
     "$TEAM_HOME/projects.toml"
 }
 
-# ci_lines <project> <branch>: the two lines a branch_ci project's builder brief ends its tests with.
+# ci_lines <project> <branch>: the two lines a branch_ci project's builder brief ends its tests
+# with.
 ci_lines() {
   printf '%s\n' "   Then push \`$2\`, if that head is not on origin yet, and run \`$REPO_ROOT/bin/team-ci-run $1 $2 <the full sha you pushed>\` with Bash \`run_in_background\`: it waits on CI's run of that head on GitHub, starting one when none is running, and always ends." \
     "   Report nothing until it exits 0: fix a failure it names as the branch's own, commit, push and run it again; rerun an infrastructure one as its line says, then run \`team-ci-run\` again; on exit 75, run it again."
@@ -2991,7 +3049,8 @@ $nothing
       assert_contains "$brief" "   The delivery ends at the \`pr\` it reports (on a gated project, once the gate's run, its ci step skipped, or the base's merge after it has pushed), with no wait after it on the PR's GitHub checks and nothing more pushed: the next review reads the head you pushed, and a red check comes back to you from the coordinator as another fix round."
       refute_grep -F -e 'When every one of findings' -e 'skip the delivery' "$output"
     fi
-    # Nothing of the builder's wait is left: no wait, no class to act on, no fix pushed under a review.
+    # Nothing of the builder's wait is left: no wait, no class to act on, no fix pushed under a
+    # review.
     refute_grep -F -e team-ci-wait -e team-ci-run -e 'no-agent-review' -e 'keep the wait' -e 'wait going' -e 'while CI runs' -e 'Push each fix' \
       -e 'push each fix' -e "the PR's:\`" -e 'roll-up:' -e 'infrastructure:' -e 'the delivery is done' -e 'Act on how it ended' "$output"
     [[ $(grep -c 'Report `pr` with `url`\|Report `merged-base`' "$output") -eq 1 ]]
@@ -3176,7 +3235,8 @@ findings_files() {
   # The round's stowed-work check comes right after it.
   grep -A4 -xF '## Do' "$TEAM_HOME/tasks/T12/brief-builder-round.md" | sed -n 4p | grep -q '^2\. Your branch must hold what the stowed builder pushed'
   # builder-fix starts a new branch from the base; a later round goes to the holding builder as
-  # team-next's message, or to a fresh builder as a builder-round brief, whose ff-only step this holds.
+  # team-next's message, or to a fresh builder as a builder-round brief, whose ff-only step this
+  # holds.
   run_bin -0 team-brief T12 builder-fix --set read='- `AGENTS.md`.' --set commits=fix --set goal=g --name fix
   refute_grep -F 'merge --ff-only' "$TEAM_HOME/tasks/T12/brief-fix.md"
   grep -qF 'git fetch origin && git merge --ff-only origin/{{branch}}' "$REPO_ROOT/templates/briefs/builder-round.md"
@@ -3457,7 +3517,8 @@ Daniel moves it with one command.'
   run_bin -0 team-brief T12 builder-fix --set read='- `AGENTS.md`.' --set commits=fix --set goal=g --force
   grep -qxF -- '- What Daniel pointed at, kept for this task: `~/agent-team-records/tasks/T12/ui/`, each capture in a directory of its own.' \
     "$TEAM_HOME/tasks/T12/brief.md"
-  # One capture of a fix's intake has no note, and is still named as the element it holds, with no count.
+  # One capture of a fix's intake has no note, and is still named as the element it holds, with no
+  # count.
   rm -r "${ui:?}/capture-2" "${ui:?}/capture-3" "${ui:?}/capture-10"
   run_bin -0 team-brief T12 builder-fix --set read='- `AGENTS.md`.' --set commits=fix --set goal=g --force
   grep -qxF -- '  - `capture-1/`: an element and page capture.' "$TEAM_HOME/tasks/T12/brief.md"
@@ -3623,7 +3684,8 @@ Task directory: '
   run_bin -0 team-brief T12 builder-deliver --name ui --set "goal=the goal"
   assert_contains "$(<"$output")" "an edit of the PR is no commit, so it runs no gate.
    $asks"
-  # A rereview reads the captures against the head, its toolkits the latest reviewer launch's, else the builder's.
+  # A rereview reads the captures against the head, its toolkits the latest reviewer launch's, else
+  # the builder's.
   reviewed_branch T14 main
   run_bin -0 team-brief T14 rereview --name rereview --set pr=https://github.com/Chan-Software-Services/agent-team/pull/9 \
     --set head="$head"
@@ -3636,4 +3698,18 @@ Task directory: '
   # A toolkit that is none of the code checkout's is refused.
   run_bin -2 --separate-stderr team-brief T14 builder-deliver --name nope --toolkit nope --set "goal=the goal"
   assert_contains "$stderr" "--toolkit nope names no toolkit in"
+}
+
+@test "a builder-ticket brief and a builder-fix brief send a choice above trivial to the coordinator as a question first, each in its own wording" {
+  open_t12
+  local sentence_ticket sentence_fix
+  sentence_ticket='A choice the spec and your ticket leave open whose cost if wrong is above trivial (it would not be undone inside this task before its merge) goes to the coordinator as a `question` report, `<text> | options: ...`, before you take it, since its answer is logged as a ruling Daniel sees; take a trivial one yourself and name it in your build note.'
+  sentence_fix='A choice the spec you write leaves open whose cost if wrong is above trivial (it would not be undone inside this task before its merge) goes to the coordinator as a `question` report, `<text> | options: ...`, before you take it, since its answer is logged as a ruling Daniel sees; take a trivial one yourself and name it in your spec'"'"'s Implementation Decisions.'
+  run_bin -0 team-brief T12 builder-ticket --name build-01 --set ticket=01
+  grep -qxF -- "$sentence_ticket" "$TEAM_HOME/tasks/T12/brief-build-01.md" || { cat "$TEAM_HOME/tasks/T12/brief-build-01.md" >&2; return 1; }
+  # It sits under Rules, after the ticket's own line.
+  assert_contains "$(<"$TEAM_HOME/tasks/T12/brief-build-01.md")" $'Stay inside your ticket.\n'"$sentence_ticket"
+  run_bin -0 team-brief T12 builder-fix --name fix --set read=r --set commits=fix --set goal=g
+  grep -qxF -- "$sentence_fix" "$TEAM_HOME/tasks/T12/brief-fix.md" || { cat "$TEAM_HOME/tasks/T12/brief-fix.md" >&2; return 1; }
+  [[ $(sed -n '/^## Rules$/,$p' "$TEAM_HOME/tasks/T12/brief-fix.md" | grep -cxF -- "$sentence_fix") -eq 1 ]]
 }

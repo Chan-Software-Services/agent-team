@@ -162,6 +162,7 @@ fn a_word_id_takes_a_word_kind_a_task_or_team_and_a_message_id() -> Result<(), S
             "merge-approved",
             "plan-approved",
             "merge-default-restored",
+            "merge-delegated",
             "resumed",
             "retro-schedule",
             "architecture-schedule",
@@ -285,6 +286,33 @@ fn an_answers_act_key_is_answered_its_task_its_message_and_its_ask_with_no_diges
 }
 
 #[test]
+fn a_day_verbs_act_key_is_day_its_message_its_verb_and_the_digest_of_its_arguments_sorted()
+-> Result<(), String> {
+    let message = DoorRef::discord("1001").map_err(|error| error.to_string())?;
+    let add = ActKey::day(&message, "add", &json!({"item": 1}));
+    assert_eq!(add.as_str(), "day/1001/add/8a90f2b60908");
+    let date = ActKey::day(
+        &message,
+        "date",
+        &json!({"number": 2, "date": "2026-12-20"}),
+    );
+    assert_eq!(date.as_str(), "day/1001/date/ade5a729c14b");
+    assert_eq!(
+        ActKey::day(
+            &message,
+            "date",
+            &json!({"date": "2026-12-20", "number": 2})
+        ),
+        date
+    );
+    let other = DoorRef::discord("1002").map_err(|error| error.to_string())?;
+    assert_ne!(ActKey::day(&other, "add", &json!({"item": 1})), add);
+    assert_ne!(ActKey::day(&message, "done", &json!({"item": 1})), add);
+    assert_ne!(ActKey::day(&message, "add", &json!({"item": 2})), add);
+    Ok(())
+}
+
+#[test]
 fn a_second_line_of_a_word_held_logs_nothing_new_and_leaves_its_state() -> Result<(), String> {
     let approved = |pr: &str| {
         event(
@@ -348,6 +376,11 @@ fn the_fold_logs_each_word_line_with_a_message_and_steps_the_word_lines() -> Res
             "T12",
             "merge-default-restored",
             &json!({"scope": "agent-team", "message": message("14"), "channel": message("99")}),
+        )?,
+        event(
+            "T12",
+            "merge-delegated",
+            &json!({"message": message("18"), "channel": message("99")}),
         )?,
         event(
             "T12",
@@ -423,6 +456,7 @@ fn the_fold_logs_each_word_line_with_a_message_and_steps_the_word_lines() -> Res
             "merge-approved/T12/12 logged",
             "plan-approved/T12/13 voided",
             "merge-default-restored/T12/14 logged",
+            "merge-delegated/T12/18 logged",
             "resumed/T12/15 deferred",
             "retro-schedule/team/16 logged",
             "architecture-schedule/team/17 logged",
@@ -443,6 +477,7 @@ fn the_fold_logs_each_word_line_with_a_message_and_steps_the_word_lines() -> Res
             Some(true),
             Some(true),
             None,
+            Some(true),
             Some(true),
             Some(true),
             None,

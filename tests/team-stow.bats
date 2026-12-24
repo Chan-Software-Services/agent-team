@@ -99,7 +99,8 @@ teardown() {
   kill -KILL "$(cat "$BATS_TEST_TMPDIR/cmd")" 2>/dev/null || true
 }
 
-# Log <task>'s launch of <role> in session <id> in the worktree <wt> on home-pc, as team-worker does.
+# Log <task>'s launch of <role> in session <id> in the worktree <wt> on home-pc, as team-worker
+# does.
 launch() {
   jq -cn --arg task "$1" --arg role "$2" --arg session "$3" --arg wt "$4" '{ts: (now | todate), task: $task,
     event: "launch", role: $role, session: $session, worktree: $wt, toolkits: [], machine: "home-pc"}' \

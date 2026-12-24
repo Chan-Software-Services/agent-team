@@ -24,6 +24,14 @@
 #                     of {project, branch, worktree}) and ledger (the ledger, or /dev/null)
 #   READING_HELD      the jq program of the worktrees held, from the ledger as raw lines,
 #                     $worktrees and $home (held_worktrees in capacity.jq)
+#   machine_cpus      prints the machine's cores: TEAM_READING_CPUS, else nproc --all, never plain
+#                     nproc, which follows the cgroup's CPU quota; with no count, the reason,
+#                     returning 1
+#   cpu_load_now      prints the 5-minute load average: the second number of /proc/loadavg on
+#                     Linux, and of what LC_ALL=C sysctl -n vm.loadavg prints on macOS, its braces
+#                     dropped; when it cannot be read, a one-line reason, returning 1
+#   load_now          prints the load as JSON: {five, cpus} (cpu_load_now's and machine_cpus'),
+#                     or {error} with the reason either could not be read
 #   take_reading <dir> <build>
 #                     sets the reading's context (reading_context) and takes the reading into
 #                     <dir>/readings.jsonl (kept to the last 24 hours, a
@@ -39,12 +47,13 @@
 # (/proc/<pid>/smaps_rollup's Pss), so pages the team's processes share count once, else its
 # resident set size, as ps says it; macOS has no PSS. Its swap is its proportional swap
 # (smaps_rollup's SwapPss, read by the same grep), 0 where the line is absent and on macOS.
-# Test seams: TEAM_PRESSURE (a file whose one word stands for the pressure signal on either
-# system, the figure after it, with none the word's level on macOS), TEAM_MEMINFO, TEAM_READING_PROCS (its lines may carry a sixth column, the process's
-# cgroup v2 path, and a seventh, its swap in KiB, a missing one 0), TEAM_READING_PSS (on Linux
-# with no TEAM_READING_PROCS, a file read in place of /proc's PSS and SwapPss, one
-# "<pid><TAB><KiB>[<TAB><swap KiB>]" per line), TEAM_READING_CPUS and TEAM_READING_DOCKER_SECONDS,
-# as team-capacity --help says.
+# Test seams: TEAM_PRESSURE (a file whose one word stands for the pressure signal on either system,
+# the figure after it, with none the word's level on macOS), TEAM_LOADAVG (a file read in place of
+# either system's load average, in /proc/loadavg's form), TEAM_MEMINFO, TEAM_READING_PROCS (its
+# lines may carry a sixth column, the process's cgroup v2 path, and a seventh, its swap in KiB, a
+# missing one 0), TEAM_READING_PSS (on Linux with no TEAM_READING_PROCS, a file read in place of
+# /proc's PSS and SwapPss, one "<pid><TAB><KiB>[<TAB><swap KiB>]" per line), TEAM_READING_CPUS and
+# TEAM_READING_DOCKER_SECONDS, as team-capacity --help says.
 # shellcheck shell=bash
 
 READING_HELD='include "ledger"; include "upcast"; include "capacity"; include "stack"; ledger_events as $events | ($events | by_task) as $tasks
@@ -198,46 +207,13 @@ memory_now() {
   echo "$total $available"
 }
 
-# The machine's memory pressure, as the header's memory_pressure says.
-memory_pressure() {
-  local word='' figure='' level root slice
-  if [[ -n ${TEAM_PRESSURE:-} ]]; then
-    read -r word figure _ 2>/dev/null <"$TEAM_PRESSURE" || true
-    case $word in
-      normal) echo "normal ${figure:-1}" ;;
-      warn) echo "warn ${figure:-2}" ;;
-      critical) echo "critical ${figure:-4}" ;;
-      *) echo "normal 0" ;;
-    esac
-  elif [[ $(uname -s) == Darwin ]]; then
-    level=$(sysctl -n kern.memorystatus_vm_pressure_level 2>/dev/null) || level=''
-    case $level in
-      1) echo "normal 1" ;;
-      2) echo "warn 2" ;;
-      4) echo "critical 4" ;;
-      *) echo "normal 0" ;;
-    esac
-  else
-    root=${TEAM_CGROUP_ROOT:-}
-    slice=$root/sys/fs/cgroup/user.slice/user-$UID.slice/user@$UID.service/agent.slice/agent-team.slice
-    # cat goes on past a file it cannot read.
-    awk -v warn="$PRESSURE_SOME_WARN" -v critical="$PRESSURE_FULL_CRITICAL" '
-      $2 !~ /^avg10=[0-9]+(\.[0-9]+)?$/ { next }
-      { value = substr($2, 7) }
-      $1 == "some" && value + 0 >= warn { slow = 1 }
-      $1 == "full" && (figure == "" || value + 0 > figure + 0) { figure = value }
-      END {
-        word = figure + 0 >= critical ? "critical" : slow ? "warn" : "normal"
-        print word, (figure == "" ? 0 : figure)
-      }' < <(cat "$root/proc/pressure/memory" "$slice/memory.pressure" 2>/dev/null)
-  fi
-}
-
+@ours
+@theirs
 # Take one reading of the machine's load into <dir>, its line printed by <build>, as the header
 # says: take_reading <dir> <build>
 take_reading() {
   local dir=$1 build=$2 readings=$1/readings.jsonl snapshot=$1/procs.tsv
-  local os total available cpus age=null snapshot_read=/dev/null stacks=null line fresh slots provider primary held_count
+  local os total available cpus load age=null snapshot_read=/dev/null stacks=null line fresh slots provider primary held_count
   local caller_action
   caller_action=$(team_exit_action)
   local -a paths=() resolved=() registered=()
@@ -293,7 +269,8 @@ fi'
     *) die "no reading of the machine's load on $(uname -s)" ;;
   esac
   read -r total available < <(memory_now) || exit 1
-  cpus=${TEAM_READING_CPUS:-$(nproc)}
+  cpus=$(machine_cpus) || die "$cpus"
+  load=$(load_now)
 
   if [[ -n ${TEAM_READING_PROCS:-} ]]; then
     cp "$TEAM_READING_PROCS" "$work/procs"
@@ -339,10 +316,11 @@ fi'
   team_exit_trap "${caller_action:--}"
 
   jq -nc --arg at "$(date -u -d "@$now" +%FT%TZ)" --argjson total "$total" \
-    --argjson available "$available" --argjson cpus "$cpus" --slurpfile procs "$work/procs.json" \
+    --argjson available "$available" --argjson cpus "$cpus" --argjson load "$load" --slurpfile procs "$work/procs.json" \
     --argjson stacks "$stacks" --argjson age "$age" --rawfile snapshot "$snapshot_read" \
     --arg os "$os" '
-    {at: $at, os: $os, total: $total, available: $available, cpus: $cpus, procs: $procs[0],
+    {at: $at, os: $os, total: $total, available: $available, cpus: $cpus,
+     load: (if $load.error then null else $load end), procs: $procs[0],
      paths: ([$ARGS.positional[] | select(. != "/")] | unique), stacks: $stacks,
      previous: (if $age == null then null
                 else {seconds: $age, procs: ([$snapshot | splits("\n") | split("\t") | select(length >= 2)

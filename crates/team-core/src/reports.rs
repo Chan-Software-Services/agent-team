@@ -56,7 +56,12 @@ pub fn events(
         Body::Paused(paused) => simple::paused(sender, paused),
         Body::Failed(failed) => simple::failed(failed),
         Body::Injection(injection) => simple::injection(sender, injection),
-        Body::TicketDone(done) => builder::ticket_done(sender, done),
+        Body::TicketDone(done) => {
+            return Ok(values(
+                task,
+                builder::ticket_done(context, task, sender, done)?,
+            ));
+        }
         Body::ReviewReady(ready) => builder::review_ready(sender, ready),
         Body::MergedBase(merged) => builder::merged_base(sender, merged),
         Body::Pr(pr) => return Ok(values(task, builder::pr(context, task, pr)?)),

@@ -75,7 +75,8 @@ wrapped() {
     "sudo $1" "env A=1 $1" "nohup $1" "timeout 5 $1")
 }
 
-# The hook refuses <command> in each of its wrapped forms: refuses_wrapped <reason> <allowed> <command>
+# The hook refuses <command> in each of its wrapped forms: refuses_wrapped <reason> <allowed>
+# <command>
 refuses_wrapped() {
   wrapped "$3"
   refuses "$1" "$2" "${FORMS[@]}"
@@ -137,7 +138,8 @@ refuses_wrapped() {
     "bash <<< ''\"W=$WT/a; rm -rf \$W/fix\"" "echo 'x'; eval \"W=$WT/a; rm -rf \$W/fix\"" \
     "W=$WT/a; echo \$W; \"bash\" -c 'rm -rf \$W/fix'" "W=$WT/a; echo \$W; flock --command 'rm -rf \$W/fix' $WT/l" \
     "W=$WT/a; \"bash\" -c \"rm -rf \\\$W/fix; echo \$HOME\""
-  # An assignment that may not hold leaves the variable unread in a value, a cd target and find's start path too.
+  # An assignment that may not hold leaves the variable unread in a value, a cd target and find's
+  # start path too.
   refuses "a recursive delete of \$E, $UNREAD" "$UNREAD_WAY" "(W=$WT/a); E=\$W/fix; rm -rf \$E"
   refuses "a recursive delete of x, $UNREAD" "$UNREAD_WAY" "(W=$WT/src); cd \$W; rm -rf x"
   refuses "$FIND \$W/fix, $UNREAD" "$UNREAD_WAY" "(W=$WT/a); find \$W/fix -delete"
@@ -215,7 +217,8 @@ refuses_wrapped() {
     "$CD_WAY" "cd /tmp; cd ..; cd tmp; rm -rf x"
   refuses "a recursive delete of $TMP/x, $OUTSIDE: x is relative, read from $TMP, where cd /tmp leaves the call" \
     "$CD_WAY" "true && cd /tmp && rm -rf x" $'true && \\\n  cd /tmp && rm -rf x'
-  # A cd with no operand beginning its list is never taken as run, so the call may still be in the cwd.
+  # A cd with no operand beginning its list is never taken as run, so the call may still be in the
+  # cwd.
   refuses "a recursive delete of $HOME/x, $OUTSIDE: x is relative, read from $HOME, where cd may leave the call" \
     "$CD_WAY" "cd; rm -rf x"
   refuses "a recursive delete of $HOME/x, $OUTSIDE: x is relative, read from $HOME, where cd -- leaves the call" \
@@ -231,7 +234,8 @@ refuses_wrapped() {
   # The delete stands before the closing cd .. (a cleanup after a Playwright run).
   passes "cd $WT/src && rm -rf sub && cd .." "cd src && rm -rf sub && cd .." "rm -rf build; cd .." \
     $'cd src\nrm -rf sub\ncd ..'
-  # A cd to a directory that is there, beginning its list, is taken as run: the cd .. ends in the worktree.
+  # A cd to a directory that is there, beginning its list, is taken as run: the cd .. ends in the
+  # worktree.
   passes "cd $WT/src; ls; cd ..; rm -rf build" "cd src || exit 1; cd ..; rm -rf build" "cd src && ls; cd ..; rm -rf build"
   CWD=$up passes "cd worktree && rm -rf build && cd .." "cd worktree; rm -rf build" "cd worktree || exit 1; rm -rf build"
   # A cd that may not run (after && or || in its list), may fail (no such directory now), runs
@@ -242,7 +246,8 @@ refuses_wrapped() {
     "cd worktree || rm -rf x"
   refuses "a recursive delete of $up/x, $OUTSIDE: x is relative, read from $up, where cd .. leaves the call" \
     "$CD_WAY" "true && cd src; cd ..; rm -rf x"
-  # A cd after || is skipped when what stands before it succeeds, && after it or not: (a || cd) && rm.
+  # A cd after || is skipped when what stands before it succeeds, && after it or not: (a || cd) &&
+  # rm.
   refuses "a recursive delete of $OUT/x, $OUTSIDE: x is relative, read from $OUT, where cd $OUT may leave the call" \
     "$CD_WAY" "cd $OUT; true || cd $JOB/tmp && rm -rf x" "cd $OUT; true && false || cd $JOB/tmp && rm -rf x"
   passes "cd $OUT; true || true && cd $JOB/tmp && rm -rf x"
@@ -298,7 +303,8 @@ refuses_wrapped() {
   local bundle='W=$PWD/.scratch/task/work/copy; rm -rf $W/app; mkdir -p $W/app; tar -cf - app | tar -x -C $W/app; cd $W/app && make'
   passes "cd $WT; $bundle" "$bundle"
   refuses "a recursive delete of $OUT/.scratch/task/work/copy/app, $OUTSIDE" "$DELETE_WAY" "cd $OUT; $bundle"
-  # $PWD in a value is where the call is when the variable is set, and in an operand where the delete runs.
+  # $PWD in a value is where the call is when the variable is set, and in an operand where the
+  # delete runs.
   passes "W=\$PWD/build; cd $OUT && rm -rf \$W" "cd $OUT; cd $WT && W=\$PWD/build && rm -rf \$W" \
     "cd $OUT; cd $WT && rm -rf \"\$PWD/build\""
   refuses "a recursive delete of $OUT/x, $OUTSIDE" "$DELETE_WAY" "cd $OUT; W=\$PWD/x; cd $WT && rm -rf \$W" \
@@ -379,7 +385,8 @@ refuses_wrapped() {
     "pushd +1; rm -rf x" "pushd && rm -rf x" "cd \$(git rev-parse --show-toplevel) && rm -rf x" \
     "env -C /tmp rm -rf x" "sudo -D /tmp rm -rf x" "env --chdir=/tmp rm -rf x"
   CDPATH=/tmp refuses "a recursive delete of x, $UNREAD" "$UNREAD_WAY" "cd src && rm -rf x"
-  # A decoded or ranged cd target is unread even after a cd to the same text from the same directories.
+  # A decoded or ranged cd target is unread even after a cd to the same text from the same
+  # directories.
   refuses "a recursive delete of y, $UNREAD" "$UNREAD_WAY" "cd $WT; cd \$'\\x73rc'; rm -rf y" \
     "cd $WT; cd src; cd $WT; cd \$'\\x73rc'; rm -rf y"
   # An absolute path stays readable after any cd.

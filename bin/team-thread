@@ -18,16 +18,18 @@
 #             · <title>" (team conversation open T<n> --name <name>), logs it as conversation and
 #             prints its id; one already logged is printed without calling Discord.
 #   --interview  Opens the open task's interview thread under the interview channel
-#             (the interview line of bin/lib/discord-channels), a topic task's (opened with the path topic)
-#             under the topic channel (TOPIC_CHANNEL), named as its thread from its opened event
-#             (team conversation open T<n> --name <name> --interview, or --topic), logs it as
+#             (the interview line of bin/lib/discord-channels), a topic task's (opened with the path
+#             topic) under the topic channel (TOPIC_CHANNEL), named as its thread from its opened
+#             event (team conversation open T<n> --name <name> --interview, or --topic), logs it as
 #             interview-conversation and prints its id, or prints the one already logged.
 #             The plugin delivers nothing from that channel, so the coordinator never hears what
-#             is said there: a planner whose brief is planner-interview or planner-walk talks with Daniel there.
+#             is said there: a planner whose brief is planner-interview or planner-walk talks with
+#             Daniel there.
 #   wait      Blocks until Daniel posts in the open task's interview thread, then prints each of
 #             their new messages, oldest first, as one JSON line: {"id", "sent" (Discord's
 #             timestamp), "text" (verbatim), "attachments" (only when there are any: each one's
-#             {"url", "saved"}, {"url", "saved", "text"} or {"url", "error"})}. New means after --after's message, else
+#             {"url", "saved"}, {"url", "saved", "text"} or {"url", "error"})}. New means after
+#             --after's message, else
 #             after the bot's latest post in the thread (the last question, so an answer that came
 #             before the wait began is still new), else every message in it. Daniel is the
 #             top-level allowFrom of the Discord plugin's ~/.claude/channels/discord/access.json;
@@ -69,8 +71,8 @@
 #             allows: teamd's inbox (team inbox --json: what waiting.md lists, its owed replies
 #             included) names nothing of it, by its task or its id, and its last message is at
 #             least a day old. Its work is done when a task's closed event names it (team-close
-#             logs the task's thread and interview thread as conversations, and archives each the rule
-#             allows then) or the assistant closed its topic (team-assistant thread --close, in
+#             logs the task's thread and interview thread as conversations, and archives each the
+#             rule allows then) or the assistant closed its topic (team-assistant thread --close, in
 #             the team home's assistant/topics.jsonl); --all adds every thread and interview
 #             thread of each closed task, the closes from before the rule among them. It reads
 #             the guild's active threads once (GET guilds/<guild>/threads/active, the guild
@@ -248,8 +250,8 @@ save_attachment() {
     elif [[ -z $kind ]]; then
       why="not saved: not a PNG, JPEG, GIF or WebP by its first bytes"
     else
-      # The last part of Discord's file name, its extension gone, in letters, digits, ".", "_" and "-",
-      # with no leading ".", "_" or "-", so it is no path and no hidden file.
+      # The last part of Discord's file name, its extension gone, in letters, digits, ".", "_" and
+      # "-", with no leading ".", "_" or "-", so it is no path and no hidden file.
       stem=$(jq -r '.filename | strings | sub("^.*[/\\\\]"; "") | sub("\\.[^.]*$"; "")
         | gsub("[^A-Za-z0-9._-]"; "_") | sub("^[._-]+"; "") | .[0:80]' <<<"$1")
       target=${stem:-image}.$kind
@@ -317,7 +319,8 @@ fence_does=$WAITS
 
 # Log the latest message found as a walk note while the task's walk is on in this thread, read from
 # the ledger now, since it may have started or stopped during the wait. Only its id and the time,
-# never its words. A failure is said and never costs Daniel's message: log_walk_note <task> <found file>
+# never its words. A failure is said and never costs Daniel's message: log_walk_note <task> <found
+# file>
 log_walk_note() {
   local walk id
   walk=$(task_event_array "$1" | ledger_jq 'qc_walk.thread // empty' -r) || walk=''
@@ -464,7 +467,8 @@ if [[ ${1:-} == archive ]]; then
 
   failed=0 would=0 keeps=0
   while IFS=$'\t' read -r id task what last name; do
-    # A field read from the list as "-" is empty: a topic has no task, and a thread with no message no last.
+    # A field read from the list as "-" is empty: a topic has no task, and a thread with no message
+    # no last.
     [[ $task != - ]] || task=''
     [[ $last != - ]] || last=''
     if why=$(thread_hold "$id" "$task" "$last"); then

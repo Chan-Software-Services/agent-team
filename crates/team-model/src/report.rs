@@ -87,7 +87,7 @@ pub struct Blocked {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 #[schemars(
-    description = "A guard refused what (one word, the refused tool or command) for why, and you took the allowed way it named, way, when it named one."
+    description = "A call of what (one word, the refused tool or command) was refused for why, and you took an allowed way: way, the one the refusal named or a standing way of sops/denials.md, when there is one to name."
 )]
 pub struct AllowedWay {
     pub what: String,
@@ -130,7 +130,9 @@ pub struct Injection {
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
-#[schemars(description = "A builder's ticket landed: its number, its commits and a line.")]
+#[schemars(
+    description = "A ticket landed, from a builder launched on that ticket: its number, its commits and a line."
+)]
 pub struct TicketDone {
     pub ticket: String,
     pub commits: Vec<String>,
@@ -199,6 +201,8 @@ pub struct ReviewVerdict {
     pub guarded: Vec<String>,
     #[serde(default)]
     pub widening: Vec<u32>,
+    #[serde(default)]
+    pub checks: Vec<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub memory: Option<String>,
 }

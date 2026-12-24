@@ -36,17 +36,18 @@ setup() {
   answer 0 running '{"total_count": 0, "workflow_runs": []}'
 }
 
-# answer <look> <what> <answer>: from look <look> on, gh answers <what> (list, branch, prs, dispatch,
-# running, run-<run id>, jobs-<run id> or job-<job id>) with <answer>: for a read, JSON, "fail" (gh
-# cannot reach GitHub) or "limited:<github_limited's arguments>" (GitHub refuses it for the rate
-# limit); for branch also "missing" (a 404), and for dispatch "url <run id>" (gh prints the
+# answer <look> <what> <answer>: from look <look> on, gh answers <what> (list, branch, prs,
+# dispatch, running, run-<run id>, jobs-<run id> or job-<job id>) with <answer>: for a read, JSON,
+# "fail" (gh cannot reach GitHub) or "limited:<github_limited's arguments>" (GitHub refuses it for
+# the rate limit); for branch also "missing" (a 404), and for dispatch "url <run id>" (gh prints the
 # run's URL), "quiet" (gh prints none), "refused" (GitHub refuses the dispatch) or "limited" (the
 # rate limit refuses it, as gh workflow run says so).
 answer() {
   printf '%s\n' "$3" >"$GH_DIR/$2.$1"
 }
 
-# a_run <id> <event> <status> [<conclusion> [<head> [<branch>]]]: one workflow run as gh api shows it.
+# a_run <id> <event> <status> [<conclusion> [<head> [<branch>]]]: one workflow run as gh api shows
+# it.
 a_run() {
   jq -cn --argjson id "$1" --arg event "$2" --arg status "$3" --arg conclusion "${4:-}" --arg head "${5:-$head}" \
     --arg branch "${6:-$branch}" '{id: $id, event: $event, status: $status,
@@ -67,8 +68,8 @@ the_run() {
   answer "$1" "run-$(jq -r .id <<<"$2")" "$2"
 }
 
-# run_jobs <look> <run id> [<name>:<status>:<conclusion>:<job id>]...: the run's jobs, from <look> on,
-# an empty status or conclusion a null one.
+# run_jobs <look> <run id> [<name>:<status>:<conclusion>:<job id>]...: the run's jobs, from <look>
+# on, an empty status or conclusion a null one.
 run_jobs() {
   local look=$1 id=$2
   shift 2
@@ -87,7 +88,8 @@ branch_at() {
   esac
 }
 
-# prs <look> [<number>:<head>]...: the branch's open PRs as the REST list shows them, from <look> on.
+# prs <look> [<number>:<head>]...: the branch's open PRs as the REST list shows them, from <look>
+# on.
 prs() {
   local look=$1
   shift
@@ -221,7 +223,8 @@ dispatches() {
 team-ci-wait: waiting on CI run 7001 of owner/proj at a1b2c3d
 team-ci-wait: every check passed on a1b2c3d: lint passed"
   assert_equal "$(dispatches)" "workflow run ci.yml --repo owner/proj --ref $branch"
-  # Before it starts the run it reads the head's runs, origin's branch and the branch's open PRs, once each.
+  # Before it starts the run it reads the head's runs, origin's branch and the branch's open PRs,
+  # once each.
   assert_equal "$(gh_calls | sed -n '1,4p')" "api repos/owner/proj/actions/workflows/ci.yml/runs?head_sha=$head&per_page=100
 api repos/owner/proj/branches/$branch
 api repos/owner/proj/pulls?head=owner:$branch&state=open&per_page=100

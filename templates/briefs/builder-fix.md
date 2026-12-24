@@ -18,10 +18,12 @@ Task directory: `{{task_dir}}/` in the worktree (excluded from git), for your sp
 {{> spec-sections}}
    Once they are written, and before your first commit, run `{{team_bin}}/team-tickets {{task}} --check` and fix each line it names.
 3. Commit types for this task: {{commits}}.
+4. You are this task's one builder to the end: work through every ticket yourself and never report `ticket-done`; once all are built, deliver and report as the delivery section below says.
 
 {{> delivery}}
 
 ## Rules
 
 Read `{{team_code}}/sops/platform-gotchas.md` before your first command.
+A choice the spec you write leaves open whose cost if wrong is above trivial (it would not be undone inside this task before its merge) goes to the coordinator as a `question` report, `<text> | options: ...`, before you take it, since its answer is logged as a ruling Daniel sees; take a trivial one yourself and name it in your spec's Implementation Decisions.
 Never the em dash; refer to Daniel with they/them.

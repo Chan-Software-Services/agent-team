@@ -1,12 +1,16 @@
 #!/usr/bin/env bats
 # docs/adr/ held to docs/adr/README.md's format: each ADR named NNNN-kebab-title.md, numbered from
-# 0001 to 0030 with none twice and none skipped, or YYYY-MM-DD-kebab-title.md with a real date,
-# no two sharing a slug, its frontmatter's six keys and their values, each path it describes still
-# in the repository, each source a hand-off or task id or a team home path, no Discord id, address
-# or quote on any line, a "# " title first, and the README listing each numbered one once by that
-# title and no dated one. adr_lines prints one line per problem, as "<file's name>:<line>: <reason>", or
+# 0001 to 0030 with none twice and none skipped, or YYYY-MM-DD-kebab-title.md with a real date, no
+# two sharing a slug, its frontmatter's six keys and their values, each path it describes still in
+# the repository, each source a hand-off or task id or a team home path, no Discord id, address or
+# quote on any line, a "# " title first, and the README listing each numbered one once by that title
+# and no dated one. adr_lines prints one line per problem, as "<file's name>:<line>: <reason>", or
 # nothing; it runs on the real directory and on printf fixtures of each problem.
 load helpers/common
+
+setup() {
+  sandbox
+}
 
 # The problems of the ADRs in the directory <dir>, every *.md but README.md, whose describes paths
 # are read under <root>, and of <dir>/README.md's "## Decisions" list against them, sorted by file
@@ -20,6 +24,7 @@ adr_lines() {
   if [[ -f $dir/README.md ]]; then args+=("$dir/README.md"); else printf 'README.md:0: no such index\n'; fi
   {
     ((${#files[@]})) && awk -v index_file="$dir/README.md" '
+      function bare(slug) { sub(/\.md$/, "", slug); return slug }
       function name(path) { sub(/^.*\//, "", path); return path }
       function out(line, reason) { print base ":" line ": " reason }
       function trim(s) { gsub(/^[ \t]+|[ \t]+$/, "", s); sub(/^"/, "", s); sub(/"$/, "", s); return s }
@@ -79,10 +84,13 @@ adr_lines() {
       FNR == 1 {
         base = name(FILENAME); files[++nfiles] = base; is_adr[base] = 1; fm_state = 0; title_seen = 0; fence = 0
         if (base ~ /^2[0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]-[a-z0-9]+(-[a-z0-9]+)*\.md$/) {
-          is_dated[base] = 1; slug_of[base] = substr(base, 12)
+          is_dated[base] = 1; slug_of[base] = bare(substr(base, 12))
           if (!real_day(substr(base, 1, 10))) out(0, "the date " substr(base, 1, 10) " is no real day")
-        } else if (base ~ /^[0-9][0-9][0-9][0-9]-[a-z0-9]+(-[a-z0-9]+)*\.md$/) {
-          number_of[base] = substr(base, 1, 4); slug_of[base] = substr(base, 6)
+        } else if (base ~ /^2[0-9][0-9][0-9]-[0-9]/ && base !~ /^[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]([^0-9]|$)/) {
+          match(base, /^[0-9]+(-[0-9]+)*/)
+          out(0, "the date " substr(base, 1, RLENGTH) " is not YYYY-MM-DD")
+        } else if (base !~ /^[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]([^0-9]|$)/ && base ~ /^[0-9][0-9][0-9][0-9]-[a-z0-9]+(-[a-z0-9]+)*\.md$/) {
+          number_of[base] = substr(base, 1, 4); slug_of[base] = bare(substr(base, 6))
         } else out(0, "the name is neither NNNN-kebab-title.md nor YYYY-MM-DD-kebab-title.md")
       }
       {
@@ -358,7 +366,8 @@ write_index() {
   assert_equal "$(adr_lines "$adr" "$root" | grep '^README.md:8:')" 'README.md:8: 0002-two.md is listed as 0003'
 }
 
-# A repository at $root, docs/adr/ in it holding the ADR 0001 and the index, committed on branch dev.
+# A repository at $root, docs/adr/ in it holding the ADR 0001 and the index, committed on branch
+# dev.
 # branch_adding <branch> <name> <title> then adds a dated ADR on a branch of its own, as a task's
 # branch does.
 git_fixture() {
@@ -367,25 +376,27 @@ git_fixture() {
   write_index '0001-one.md|One'
   git init -q -b dev "$root"
   git -C "${root:?}" add -A
-  git -C "${root:?}" -c user.name=t -c user.email=t@example.test commit -q -m base
+  git -C "${root:?}" commit -q -m base
 }
 
 branch_adding() {
   git -C "${root:?}" switch -q -c "$1" dev
   write_adr "$adr" "$2" "$3"
   git -C "${root:?}" add -A
-  git -C "${root:?}" -c user.name=t -c user.email=t@example.test commit -q -m "$1"
+  git -C "${root:?}" commit -q -m "$1"
 }
 
 @test "two branches that each add a dated ADR merge into dev in either order with no conflict, and the folder passes after each" {
   local first order
   for order in "a b" "b a"; do
     git_fixture
+    # The sandbox's identity, not the machine's own.
+    assert_equal "$(git -C "${root:?}" log -1 --format=%ae)" team-test@example.invalid
     branch_adding a 2026-12-16-first-decision.md 'First'
     branch_adding b 2026-12-16-second-decision.md 'Second'
     git -C "${root:?}" switch -q dev
     for first in $order; do
-      git -C "${root:?}" -c user.name=t -c user.email=t@example.test merge -q --no-ff -m "merge $first" "$first"
+      git -C "${root:?}" merge -q --no-ff -m "merge $first" "$first"
       assert_equal "$(adr_lines "$adr" "$root")" ""
     done
     [[ -f $adr/2026-12-16-first-decision.md && -f $adr/2026-12-16-second-decision.md ]]
@@ -404,17 +415,19 @@ branch_adding() {
   write_adr "$adr" 0002-fine-one.md 'Numbered, same slug'
   write_adr "$adr" 0031-next.md 'Past the last'
   write_adr "$adr" 2026-1-5-short.md 'Short date'
+  write_adr "$adr" 2026-12-17.md 'No slug'
   write_index '0001-one.md|One' '0002-fine-one.md|Numbered, same slug'
   assert_equal "$(adr_lines "$adr" "$root")" "$(
     printf '%s\n' '0031-next.md:0: number 0031 is past 0030, so a new ADR is named YYYY-MM-DD-kebab-title.md' \
       '2026-02-30-bad-day.md:0: the date 2026-02-30 is no real day' \
-      '2026-1-5-short.md:0: number 2026 is past 0030, so a new ADR is named YYYY-MM-DD-kebab-title.md' \
+      '2026-1-5-short.md:0: the date 2026-1-5 is not YYYY-MM-DD' \
       '2026-12-15-Not_Kebab.md:0: the name is neither NNNN-kebab-title.md nor YYYY-MM-DD-kebab-title.md' \
-      '2026-12-15-fine-one.md:0: slug fine-one.md is taken again, first by 0002-fine-one.md' \
-      '2026-12-16-fine-one.md:0: slug fine-one.md is taken again, first by 0002-fine-one.md' \
+      '2026-12-15-fine-one.md:0: slug fine-one is taken again, first by 0002-fine-one.md' \
+      '2026-12-16-fine-one.md:0: slug fine-one is taken again, first by 0002-fine-one.md' \
+      '2026-12-17.md:0: the name is neither NNNN-kebab-title.md nor YYYY-MM-DD-kebab-title.md' \
       '2026-13-01-bad-month.md:0: the date 2026-13-01 is no real day' \
       'README.md:0: 0031-next.md is not listed' 'README.md:0: 2026-1-5-short.md is not listed' \
-      'README.md:0: 2026-12-15-Not_Kebab.md is not listed'
+      'README.md:0: 2026-12-15-Not_Kebab.md is not listed' 'README.md:0: 2026-12-17.md is not listed'
   )"
 }
 

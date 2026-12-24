@@ -42,11 +42,11 @@
 # else is refused, and gets no printed step. It runs with Daniel's OK of the push, which nothing
 # here checks; a worker session is refused by its AGENT_TEAM_ROLE (worker_refusal) and by the worker
 # settings' deny rules, which name this flag and the mirrors' path, and the coordinator's lack.
-# It refuses, moving nothing, on what a rewrite refuses for the branch and its tree, while
-# a gate run is active on the branch, until origin's branch is this one's head, and unless each
-# commit only the mirror holds makes the same change as its own commit of the branch: each path's
-# modes and blob ids against the first parent, so a merge has one, a binary's bytes and whitespace
-# count, and equal changes have equal patch ids. Then it keeps the mirror's head at
+# It refuses, moving nothing, on what a rewrite refuses for the branch and its tree, while a gate
+# run is active on the branch, until origin's branch is this one's head, and unless each commit only
+# the mirror holds makes the same change as its own commit of the branch: each path's modes and blob
+# ids against the first parent, so a merge has one, a binary's bytes and whitespace count, and equal
+# changes have equal patch ids. Then it keeps the mirror's head at
 # refs/tags/no-mistakes-abandoned/<branch>/<sha>, as the gate's own reconciliation does, deletes
 # that one branch ref, leased on the value it checked, and appends gate-lane-cleared. It touches no
 # other ref, nothing on origin and no worktree. With no such ref on the mirror, or no commit only

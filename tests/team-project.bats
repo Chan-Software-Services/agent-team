@@ -981,7 +981,8 @@ SCRIPT
 
 case_38() {
   local known documented
-  # The keys from the reader's own lists: a project's, its optional ones, and its pool's and stack's.
+  # The keys from the reader's own lists: a project's, its optional ones, and its pool's and
+  # stack's.
   known=$(awk '/^const (PROJECT_STRINGS|PROJECT_LISTS|PROJECT_OPTIONAL|POOL_KEYS|STACK_KEYS): / { inside = 1 }
     inside { while (match($0, /"[a-z_]+"/)) { print substr($0, RSTART + 1, RLENGTH - 2); $0 = substr($0, RSTART + RLENGTH) } }
     inside && /\];/ { inside = 0 }' "$REPO_ROOT/crates/team-model/src/registry.rs" | sort -u)

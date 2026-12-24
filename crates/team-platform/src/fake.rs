@@ -5,7 +5,7 @@ use std::mem;
 use std::os::unix::process::ExitStatusExt;
 use std::path::{Component, Path, PathBuf};
 use std::process::{Command, ExitStatus};
-use std::sync::{Mutex, PoisonError};
+use std::sync::{Arc, Mutex, PoisonError};
 use std::thread;
 use std::time::{Duration, SystemTime};
 
@@ -20,6 +20,7 @@ use crate::{
 
 const FIRST_FAKE_PID: u32 = 4_000_000;
 const PS: &str = "ps";
+const PS_LIMIT: Duration = Duration::from_secs(10);
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Operation {
@@ -63,6 +64,9 @@ pub enum Operation {
         path: PathBuf,
     },
     FilesIn {
+        directory: PathBuf,
+    },
+    DirectoriesIn {
         directory: PathBuf,
     },
     Remove {
@@ -111,6 +115,9 @@ pub enum Operation {
     },
     Peer,
     Ancestry {
+        pid: u32,
+    },
+    ProcessStarted {
         pid: u32,
     },
     BoundSockets {
@@ -169,11 +176,16 @@ struct Tables {
     parents: BTreeMap<u32, u32>,
     bound: BTreeMap<u32, Vec<PathBuf>>,
     bound_sockets_fail: bool,
+    process_start_fail: bool,
+    process_starts_fail: bool,
     bound_sockets_delay: Duration,
     next_pid: u32,
     file_state_fails: bool,
     service_notify_fails: bool,
+    signals_fail: bool,
+    waits_fail: bool,
     failing_read: Option<PathBuf>,
+    failing_append: Option<PathBuf>,
     keep_running_on_stop: bool,
     drain_stops: bool,
     draining: BTreeMap<String, bool>,
@@ -182,12 +194,27 @@ struct Tables {
     capabilities: Option<Capabilities>,
 }
 
+#[derive(Debug, Clone)]
+pub struct OperationsHandle {
+    recorded: Arc<Mutex<Vec<Operation>>>,
+}
+
+impl OperationsHandle {
+    #[must_use]
+    pub fn operations(&self) -> Vec<Operation> {
+        self.recorded
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clone()
+    }
+}
+
 #[derive(Debug)]
 pub struct FakePlatform {
     root: PathBuf,
     real_root: PathBuf,
     environment: Environment,
-    operations: Mutex<Vec<Operation>>,
+    operations: Arc<Mutex<Vec<Operation>>>,
     tables: Mutex<Tables>,
 }
 
@@ -201,7 +228,7 @@ impl FakePlatform {
             root: root.to_path_buf(),
             real_root: files::real(root)?.unwrap_or_else(|| root.to_path_buf()),
             environment,
-            operations: Mutex::new(Vec::new()),
+            operations: Arc::new(Mutex::new(Vec::new())),
             tables: Mutex::new(Tables {
                 next_pid: FIRST_FAKE_PID,
                 ..Tables::default()
@@ -238,10 +265,14 @@ impl FakePlatform {
 
     #[must_use]
     pub fn operations(&self) -> Vec<Operation> {
-        self.operations
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .clone()
+        self.operations_handle().operations()
+    }
+
+    #[must_use]
+    pub fn operations_handle(&self) -> OperationsHandle {
+        OperationsHandle {
+            recorded: Arc::clone(&self.operations),
+        }
     }
 
     #[must_use]
@@ -278,6 +309,14 @@ impl FakePlatform {
         self.tables().bound_sockets_delay = delay;
     }
 
+    pub fn fail_process_starts(&self) {
+        self.tables().process_starts_fail = true;
+    }
+
+    pub fn fail_next_process_start(&self) {
+        self.tables().process_start_fail = true;
+    }
+
     pub fn fail_next_file_state(&self) {
         self.tables().file_state_fails = true;
     }
@@ -286,8 +325,20 @@ impl FakePlatform {
         self.tables().service_notify_fails = true;
     }
 
+    pub fn fail_signals(&self) {
+        self.tables().signals_fail = true;
+    }
+
+    pub fn fail_waits(&self) {
+        self.tables().waits_fail = true;
+    }
+
     pub fn fail_next_read(&self, path: &Path) {
         self.tables().failing_read = Some(path.to_path_buf());
+    }
+
+    pub fn fail_next_append(&self, path: &Path) {
+        self.tables().failing_append = Some(path.to_path_buf());
     }
 
     pub fn keep_running_on_stop(&self) {
@@ -358,6 +409,18 @@ impl FakePlatform {
 
     fn tables(&self) -> std::sync::MutexGuard<'_, Tables> {
         self.tables.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    fn refused_append(&self, path: &Path) -> Result<(), Error> {
+        let failing = self
+            .tables()
+            .failing_append
+            .take_if(|failing| failing.as_path() == path);
+        if failing.is_some() {
+            let error = io::Error::other("the fake platform fails this append");
+            return Err(unavailable(FileAction::Append, path, &error));
+        }
+        Ok(())
     }
 
     fn with_service<T>(
@@ -460,6 +523,7 @@ impl Platform for FakePlatform {
             bytes: bytes.to_vec(),
         });
         self.inside(path)?;
+        self.refused_append(path)?;
         let line = files::line(path, bytes)?;
         files::open_append(path)?
             .write_all(&line)
@@ -472,6 +536,7 @@ impl Platform for FakePlatform {
             lines: lines.iter().map(|line| line.to_vec()).collect(),
         });
         self.inside(path)?;
+        self.refused_append(path)?;
         let joined = files::lines(path, lines)?;
         if joined.is_empty() {
             return Ok(());
@@ -540,6 +605,14 @@ impl Platform for FakePlatform {
         });
         self.inside(directory)?;
         files::files_in(directory)
+    }
+
+    fn directories_in(&self, directory: &Path) -> Result<Vec<PathBuf>, Error> {
+        self.record(Operation::DirectoriesIn {
+            directory: directory.to_path_buf(),
+        });
+        self.inside(directory)?;
+        files::directories_in(directory)
     }
 
     fn remove(&self, path: &Path) -> Result<(), Error> {
@@ -736,6 +809,32 @@ impl Platform for FakePlatform {
         })
     }
 
+    fn process_started(&self, pid: u32) -> Result<Option<String>, Error> {
+        self.record(Operation::ProcessStarted { pid });
+        let fails = {
+            let mut tables = self.tables();
+            mem::take(&mut tables.process_start_fail) || tables.process_starts_fail
+        };
+        if fails {
+            return Err(process::start_unreadable(
+                pid,
+                "the fake platform fails this read",
+            ));
+        }
+        let scripted = {
+            let tables = self.tables();
+            tables
+                .processes
+                .iter()
+                .any(|(id, spec)| *id == pid && tables.scripted.contains_key(&spec.program))
+        };
+        if scripted {
+            Ok(None)
+        } else {
+            process::start_listed_by(Path::new(PS), pid, PS_LIMIT)
+        }
+    }
+
     fn bound_sockets(&self, pid: u32, limit: Duration) -> Result<Vec<PathBuf>, Error> {
         self.record(Operation::BoundSockets { pid, limit });
         let delay = self.tables().bound_sockets_delay;
@@ -775,6 +874,13 @@ impl Platform for FakePlatform {
             pid: child.id(),
             signal,
         });
+        if self.tables().signals_fail {
+            return Err(Error::from(PlatformReason::SignalFailed {
+                group: child.id(),
+                signal: signal.name().to_owned(),
+                cause: "Operation not permitted (os error 1)".to_owned(),
+            }));
+        }
         let Some(group) = child.group() else {
             return Ok(());
         };
@@ -803,6 +909,12 @@ impl Platform for FakePlatform {
             pid: child.id(),
             timeout,
         });
+        if self.tables().waits_fail {
+            return Err(Error::from(PlatformReason::WaitFailed {
+                pid: child.id(),
+                cause: "No child processes (os error 10)".to_owned(),
+            }));
+        }
         process::wait(child, timeout)
     }
 

@@ -174,7 +174,8 @@ PY
   echo "$real $(<"$port")" >"$DISCORD_DIR/real-curl"
 }
 
-# A file on the fake CDN named <name> with <kind>'s first bytes (text: two lines of text): cdn_file <name> png|jpeg|gif|webp|html|text
+# A file on the fake CDN named <name> with <kind>'s first bytes (text: two lines of text): cdn_file
+# <name> png|jpeg|gif|webp|html|text
 cdn_file() {
   mkdir -p "$DISCORD_DIR/cdn"
   case $2 in
@@ -199,7 +200,8 @@ attachment() {
     "{id: \"1\", filename: \$name, url: \$url, content_type: \"image/png\", size: 100} + ${2:-null}"
 }
 
-# Message <id> by <author> saying <text>, with these attachments: say_with <id> <author> <text> <attachment>...
+# Message <id> by <author> saying <text>, with these attachments: say_with <id> <author> <text>
+# <attachment>...
 say_with() {
   say "$1" "$2" "$3"
   jq -c --arg id "$1" --argjson attachments "$(printf '%s\n' "${@:4}" | jq -sc .)" \

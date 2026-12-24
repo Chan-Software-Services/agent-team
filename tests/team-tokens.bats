@@ -46,9 +46,10 @@ add_reply() {
 #   130 minutes on) of 1.23 and a compaction to 40k of 0.34, and its subagent's 0.14 (a five-minute
 #   write); T1's planner p1 (0.5, 0.19), builder b1 (0.5, its subagent's 0.3), builder b2 (0.5,
 #   0.12; its launch, a relaunch after a stow, names no machine), builder b3 (0.5), reviewer r1 on
-#   Sonnet 5.5 (0.25, its launch naming the model sonnet) and reviewer r2 (0.5), whose pass after r1's findings is a re-review; T0's
-#   builder t0, a load-check session k0 and an unlaunched worktree's u0 (0.08 each); and Daniel's own
-#   d0 on Haiku 5.5, a 200k input at its long-prompt price (0.105);
+#   Sonnet 5.5 (0.25, its launch naming the model sonnet) and reviewer r2 (0.5), whose pass after
+#   r1's findings is a re-review; T0's
+#   builder t0, a load-check session k0 and an unlaunched worktree's u0 (0.08 each); and
+#   Daniel's own d0 on Haiku 5.5, a 200k input at its long-prompt price (0.105);
 # - laptop, 2026-10-21: the coordinator c1 (0.34) and T2's builder l1 (0.5, then 0.12 at 15:30,
 #   opening a fourth 5-hour block); T2's reviewer l2 was launched and has no replies.
 # In all 21 replies, 6.855 $w, in 13 sessions; 17 ledger events from the first reply on.
@@ -91,7 +92,8 @@ q() {
 # A launched builder's session, c2000000-..., that starts team-ci-wait in the background (its result
 # at 10:00:05.500 announcing the id bgwatch01, as a string or as text blocks), calls <stopper> with
 # {<argument>: <id>} at 10:01:05 (its result 0.5 s later), ends its turn at 10:01:10 and idles until
-# the coordinator's message at 11:01:10: stopped_session <stopper> <argument> <id> [blocks [quoted]].
+# the coordinator's message at 11:01:10: stopped_session <stopper> <argument> <id> [blocks
+# [quoted]].
 # With quoted, a foreground cat at 10:00:30 (its result 1 s later) reads the watch's output, whose
 # text quotes the announcement again. Its time row's keys, one per line, are in $keys.
 stopped_session() {
@@ -363,7 +365,7 @@ read 3 of 3 transcripts; wrote 1 day file"
   assert_equal "$(jq -r '.source' "$prices")" "https://platform.claude.com/docs/en/about-claude/pricing"
   [[ $(jq -r '.read' "$prices") =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}$ ]]
   assert_equal "$(jq -r '.models | keys[]' "$prices" | paste -sd ' ')" \
-    "<synthetic> claude-fable-5-1 claude-fable-5-2 claude-haiku-5-5 claude-opus-4-8 claude-opus-5 claude-opus-5-5 claude-sonnet-5-5"
+    "<synthetic> claude-fable-5-1 claude-fable-5-2 claude-haiku-5-5 claude-opus-4-8 claude-opus-5 claude-opus-5-5 claude-opus-5-6 claude-sonnet-5-5 claude-sonnet-5-6"
   assert_equal "$(jq '[.models[] | ., (.above // empty) | del(.tokens, .above) | keys == ["cache_read", "cache_write_1h", "cache_write_5m", "input", "output"] and all(.[]; type == "number")] | all' "$prices")" true
   assert_equal "$(jq -c '.models["<synthetic>"] | [.[]] | unique' "$prices")" "[0]"
 }
@@ -571,7 +573,8 @@ compact_row() {
      + (if $agent == "" then {} else {agent: $agent} end)' >>"$TEAM_HOME/usage/home-pc/2026-10-20.jsonl"
 }
 
-# A ledger line of 2026-10-20, its other fields a JSON object's: ledger_row <time> <task> <event> [<more>]
+# A ledger line of 2026-10-20, its other fields a JSON object's: ledger_row <time> <task> <event>
+# [<more>]
 ledger_row() {
   local more=${4:-}
   jq -nc --arg ts "2026-10-20T$1Z" --arg task "$2" --arg event "$3" --argjson more "${more:-null}" \
@@ -596,8 +599,8 @@ launch_row() {
 # - T5's builder b5, no brief and no window logged: 150k, 70k (a compaction at 09:10), 140k, 60k (a
 #   second, from 140k), then 200k and 90k (a third, from 200k): its first at 09:10 starts the count,
 #   so five replies after, 0.112 $w; no event after;
-# - T6's builder c6: 300k, an error reply with no usage, then 400k, past the mark with no drop: long,
-#   not compacted;
+# - T6's builder c6: 300k, an error reply with no usage, then 400k, past the mark with no drop:
+#   long, not compacted;
 # - T6's builder d6: 90k then 20k (under 100k before, so no compaction) and 150k then 75k (exactly
 #   half, so no compaction);
 # - T6's reviewer e6, which compacts: not a builder's;
@@ -684,8 +687,8 @@ compaction_fixture() {
   : >"$TEAM_HOME/ledger.jsonl"
   # Seventeen builders, T1 to T17, each compacting once from 200k, the $w after growing with its
   # number; T18, T19 and a second builder of T17 tie with T17's, which the task and then the session
-  # order. The later a task, the earlier its first builder's replies, and T17's second builder replies
-  # before all, so the ties' order is not the order of the replies.
+  # order. The later a task, the earlier its first builder's replies, and T17's second builder
+  # replies before all, so the ties' order is not the order of the replies.
   local n minute
   for n in {1..19}; do
     minute=$((59 - n))
@@ -995,7 +998,7 @@ arms_fixture() {
   report_fixture
   # r1's reply on Fable 5.2, with every type: 10k input at $8 a million (0.08), 50k one-hour writes
   # at $16 (0.8), 20k five-minute writes at $10 (0.2), 100k reads at $0.20 (0.02) and 5k output at
-  # $40 (0.2); at Opus 5.5's prices it would weigh 0.66.
+  # $40 (0.2); at Opus 5.6's prices it would weigh 0.66.
   local day=$TEAM_HOME/usage/home-pc/2026-10-20.jsonl fable
   fable=$(jq -c 'select(.request == "req_r1_1")
     | .model = "claude-fable-5-2" | .input = 10000 | .cache_write_5m = 20000 | .cache_read = 100000' "$day")
@@ -1006,11 +1009,27 @@ arms_fixture() {
   assert_equal "$(q '.models[] | select(.model == "claude-fable-5-2") | [.replies, .w]')" '[1,1.3]'
 }
 
-@test "a model with no price is weighed as Opus 5.5, with a warning" {
+@test "an Opus 5.6 and a Sonnet 5.6 reply are each weighed at their own price on every token type, with no warning" {
+  report_fixture
+  # r1's reply once on each, with every type, at 10k input, 50k one-hour writes, 20k five-minute
+  # writes, 100k reads and 5k output. Opus 5.6, $4, $8, $5, $0.20 and $20 a million: 0.66. Sonnet
+  # 5.6, $2, $4, $2.50, $0.10 and $10: 0.33, half what the unknown-model weight would give.
+  local day=$TEAM_HOME/usage/home-pc/2026-10-20.jsonl new
+  new=$(jq -c 'select(.request == "req_r1_1")
+    | .input = 10000 | .cache_write_5m = 20000 | .cache_read = 100000
+    | (.model = "claude-opus-5-6" | .request = "req_opus56"),
+      (.model = "claude-sonnet-5-6" | .request = "req_sonnet56")' "$day")
+  echo "$new" >>"$day"
+  report_json
+  assert_equal "$(q '.models[] | select(.model | endswith("-5-6")) | [.model, .replies, .w]' | paste -sd ' ')" \
+    '["claude-opus-5-6",1,0.66] ["claude-sonnet-5-6",1,0.33]'
+}
+
+@test "a model with no price is weighed as Opus 5.6, with a warning" {
   report_fixture
   sed -i 's/claude-sonnet-5-5/claude-mystery-1/' "$TEAM_HOME/usage/home-pc/2026-10-20.jsonl"
   run_bin -0 --separate-stderr team-tokens --until 2026-10-21T16:00Z --json
-  assert_equal "$stderr" "team-tokens: bin/lib/prices.json has no price for the model 'claude-mystery-1'; weighed as claude-opus-5-5"
+  assert_equal "$stderr" "team-tokens: bin/lib/prices.json has no price for the model 'claude-mystery-1'; weighed as claude-opus-5-6"
   assert_equal "$(jq -c '.models[] | select(.model == "claude-mystery-1") | .w' <<<"$output")" 0.5
 }
 
@@ -1089,14 +1108,15 @@ coordinator_fixture() {
   coordinator_fixture
   cp -R "$BATS_TEST_DIRNAME/fixtures/team-tokens/report/usage" "$TEAM_HOME/usage"
   cp "$BATS_TEST_DIRNAME/fixtures/team-tokens/report/ledger.jsonl" "$TEAM_HOME/ledger.jsonl"
-  # A session of Daniel's own in the team home's directory: the coordinator's by its directory, never named.
+  # A session of Daniel's own in the team home's directory: the coordinator's by its directory,
+  # never named.
   local own=$HOME/.claude/projects/-home-dan-agent-team-records/dddddddd-4444-4444-8444-444444444444.jsonl
   jq -c 'select(.type != "agent-name" and .type != "custom-title") | .sessionId = "dddddddd-4444-4444-8444-444444444444"
     | if .requestId then .requestId += "-own" else . end' \
     "$HOME/.claude/projects/-home-dan-agent-team-records/cccccccc-3333-4333-8333-333333333333.jsonl" >"$own"
   report_json --since 2026-10-20T00:00Z --until 2026-10-23T12:00Z
-  # c0's four main replies on home-pc and c1's on laptop come from day files, the own session's 19 from
-  # its transcript: none is in a session read.
+  # c0's four main replies on home-pc and c1's on laptop come from day files, the own session's 19
+  # from its transcript: none is in a session read.
   assert_equal "$(q '.coordinator | [.sessions, .unread_replies, .all.turns]')" '[1,24,13]'
   run_bin -0 team-tokens --since 2026-10-20T00:00Z --until 2026-10-23T12:00Z
   assert_contains "$output" "24 of the coordinator's replies in the window are in sessions these tables do not read"

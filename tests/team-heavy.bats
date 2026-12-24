@@ -99,8 +99,8 @@ waited_long() {
   return 1
 }
 
-# A copy of this checkout, CODE_CHECKOUT, which run_bin then runs from, whose team-capacity is a stub
-# running the Bash read from stdin.
+# A copy of this checkout, CODE_CHECKOUT, which run_bin then runs from, whose team-capacity is a
+# stub running the Bash read from stdin.
 stub_capacity() {
   CODE_CHECKOUT=$BATS_TEST_TMPDIR/code
   mkdir -p "$CODE_CHECKOUT"
@@ -334,7 +334,8 @@ costs() {
   jq -c '[.kind, .peak_bytes, .cpu_seconds]' "$COSTS"
 }
 
-# Daniel's zone: the holder line's time is their wall time with their zone's offset, UTC's on a bad zone.json.
+# Daniel's zone: the holder line's time is their wall time with their zone's offset, UTC's on a bad
+# zone.json.
 @test "the holder line's time is the wall time in Daniel's zone, and UTC's when zone.json is bad" {
   local epoch at
   printf '{"zone": "Pacific/Kiritimati"}\n' >"$TEAM_HOME/zone.json"
@@ -461,7 +462,8 @@ costs() {
 
 @test "a first look that reads no memory looks again soon, so a short run still leaves its sample" {
   as_macos
-  # On macOS a process just forked can read as no memory; the first look reads that, every later one the machine.
+  # On macOS a process just forked can read as no memory; the first look reads that, every later one
+  # the machine.
   local real_ps first_look=$BATS_TEST_TMPDIR/first-look
   real_ps=$(command -v ps)
   stub_command ps
@@ -999,8 +1001,8 @@ wait_gone() {
     rm -f "$BATS_TEST_TMPDIR"/{cmd,child,looked,run.rc}
     TEAM_HEAVY_KILL_SECONDS=1 stoppable T7 ignore
     cmd=$(cat "$BATS_TEST_TMPDIR/cmd") child=$(cat "$BATS_TEST_TMPDIR/child")
-    # team-heavy is the parent of the scope's shell, the command's parent; the table, read
-    # for the PID, lists nothing with no team home.
+    # team-heavy is the parent of the scope's shell, the command's parent; the table, read for the
+    # PID, lists nothing with no team home.
     heavy=$(ps -o ppid= -p "$(ps -o ppid= -p "$cmd" | tr -d ' ')" | tr -d ' ')
     [[ -z $home ]] || assert_equal "$(runs '.runs[0].pid')" "$heavy"
     kill -KILL "$heavy"

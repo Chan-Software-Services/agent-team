@@ -12,7 +12,7 @@ use team_api::wire::{
     AdoptInboxAnswer, AdoptedNumber, InboxAnswer, InboxItem, InboxLine, InboxPost, InboxShownItem,
     Unblocks,
 };
-use team_core::fence::{self, Holds};
+use team_core::fence;
 use team_core::items::inbox::{self, Adoption, Candidate, Plan, Posted};
 use team_core::items::owes::Owe;
 use team_core::writer::{Batch, Writer};
@@ -39,6 +39,7 @@ pub struct Keeper {
     triggers: Option<Vec<String>>,
     kept: Mutex<Kept>,
     beat: Notify,
+    answered: Notify,
     showing: std::sync::Mutex<BTreeMap<u64, Vec<u32>>>,
 }
 
@@ -82,12 +83,17 @@ impl Keeper {
             triggers,
             kept: Mutex::new(Kept::default()),
             beat: Notify::new(),
+            answered: Notify::new(),
             showing: std::sync::Mutex::default(),
         }
     }
 
     pub fn beat(&self) {
         self.beat.notify_one();
+    }
+
+    pub async fn answered(&self) {
+        self.answered.notified().await;
     }
 
     fn showing(&self) -> MutexGuard<'_, BTreeMap<u64, Vec<u32>>> {
@@ -177,9 +183,8 @@ pub fn planned(
         .why_not()
         .map(str::to_owned)
         .or_else(|| ready.as_ref().err().map(ToString::to_string));
-    let mut refused = (holds == Holds::Here)
-        .then(|| ready.and_then(|()| owes::close_met(platform, writer)).err())
-        .flatten()
+    let mut refused = owes::close_met(platform, writer, holds, ready)
+        .err()
         .map(|error| error.to_string());
     let replay = writer.replay();
     let owed: Vec<Owe> = replay.owes.owed().into_iter().cloned().collect();
@@ -288,6 +293,15 @@ pub async fn list_to_post(shared: &Arc<Shared>) -> Result<(InboxAnswer, Showing)
     Ok((listed, showing))
 }
 
+pub async fn kept_list(shared: &Arc<Shared>) -> Result<Option<InboxAnswer>, Error> {
+    let mut kept = shared.inbox.kept.lock().await;
+    if kept.answer.is_none() {
+        return Ok(None);
+    }
+    let planned = plan(shared, &kept, None, Vec::new(), false).await?;
+    Ok(Some(answer(shared, &mut kept, planned)))
+}
+
 async fn refreshed(shared: &Arc<Shared>, force: bool, asked: bool) -> Result<InboxAnswer, Error> {
     let mut kept = shared.inbox.kept.lock().await;
     list_with(shared, &mut kept, force, asked).await
@@ -392,6 +406,7 @@ async fn run_rules(shared: &Arc<Shared>, kept: &mut Kept, force: bool) {
                 candidates,
             });
             kept.failure = None;
+            shared.inbox.answered.notify_one();
         }
         Err(why) => {
             tracing::warn!("the inbox keeps the derived items it had, since {RULES} failed: {why}");
@@ -517,18 +532,7 @@ fn answer(shared: &Shared, kept: &mut Kept, planned: Planned) -> InboxAnswer {
                 }
             })
             .collect(),
-        owes: owed
-            .iter()
-            .zip(&shown)
-            .map(|(owe, shown)| InboxLine {
-                task: owe.task.as_str().to_owned(),
-                line: inbox::owed_line(shown),
-                item: Some(owe.id.as_str().to_owned()),
-                by: Some(owe.list.name().to_owned()),
-                review: owe.review().map(str::to_owned),
-                listed: Some(owe.line()),
-            })
-            .collect(),
+        owes: owed.iter().map(owes::inbox_line).collect(),
         withdrawals: plan
             .withdrawals
             .iter()

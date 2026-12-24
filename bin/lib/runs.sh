@@ -13,8 +13,7 @@
 #               temporary file renamed over it; missing or malformed, both read 0
 # Beside the entries, the file pass is what team-capacity's last pass over the table said.
 #
-# The table is read and changed only under capacity.lock, which each of these is called
-# with:
+# The table is read and changed only under capacity.lock, which each of these is called with:
 #   runs_make <kind> <exclusive> <task> <role> <label> <pid> [waiting]
 #       Make a queued entry, or with waiting one already waiting for memory, asked when
 #       made, setting RUNS_ID to its id and RUNS_FD to the descriptor that holds its

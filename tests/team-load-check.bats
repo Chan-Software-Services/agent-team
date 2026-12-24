@@ -5,23 +5,24 @@
 # tests pass a stub doctor (TEAM_DOCTOR, from helpers/load-check, with the code checkout and the
 # registry).
 # The planner form: the planner it launches through team-worker, in a detached worktree of the code
-# checkout (a sandbox repo, TEAM_LOAD_CHECK_CHECKOUT) at its lowest free .claude/worktrees/<n>, locked
-# as team-load-check <its pid> (the stub copies git worktree list --porcelain at its launch to
-# $BATS_TEST_TMPDIR/worktrees, and blocks while $STUB_FIXTURES/block exists until
-# $STUB_FIXTURES/go does, writing where in $STUB_FIXTURES/blocked), reports its
-# MCP tools and skills, and the check fails on anything production, coordinator-only or
-# assistant-only. The session is a claude stub that writes the inventory from
-# $STUB_FIXTURES/inventory.txt, notes in $BATS_TEST_TMPDIR/launch where it started, and writes
-# outside.txt where it started when $STUB_FIXTURES/write-outside exists. It copies the markers
-# planted in its worktree to $BATS_TEST_TMPDIR/planted-claude.md and planted-claude/, and writes the
-# isolation report from what team-worker gave it (its fixtures are named beside it). It writes its
-# transcript from $STUB_FIXTURES/planner.jsonl (planner_transcript, from helpers/transcript; none
-# when the file is absent), which claude agents --json --all lists as done. Before it, each
-# treehouse project's lease is rehearsed on a fake pool (helpers/treehouse); the registry has no
-# treehouse project unless a test adds one.
-# The context form also fails a role whose first reply listed no consultant agent or no consult skill
-# ("FAIL <role>: the consultant agent was not listed", "... the consult skill was not listed"), from the
-# agent_listing_delta and skill_listing lines of tests/fixtures/load-check-context/<role>.jsonl.
+# checkout (a sandbox repo, TEAM_LOAD_CHECK_CHECKOUT) at its lowest free .claude/worktrees/<n>,
+# locked as team-load-check <its pid> (the stub copies git worktree list --porcelain at its launch
+# to $BATS_TEST_TMPDIR/worktrees, and blocks while $STUB_FIXTURES/block exists until
+# $STUB_FIXTURES/go does, writing where in $STUB_FIXTURES/blocked), reports its MCP tools and
+# skills, and the check fails on anything production, coordinator-only or assistant-only. The
+# session is a claude stub that writes the inventory from $STUB_FIXTURES/inventory.txt, notes in
+# $BATS_TEST_TMPDIR/launch where it started, and writes outside.txt where it started when
+# $STUB_FIXTURES/write-outside exists. It copies the markers planted in its worktree to
+# $BATS_TEST_TMPDIR/planted-claude.md and planted-claude/, and writes the isolation report from what
+# team-worker gave it (its fixtures are named beside it). It writes its transcript from
+# $STUB_FIXTURES/planner.jsonl (planner_transcript, from helpers/transcript; none when the file is
+# absent), which claude agents --json --all lists as done. Before it, each treehouse project's lease
+# is rehearsed on a fake pool (helpers/treehouse); the registry has no treehouse project unless a
+# test adds one.
+# The context form also fails a role whose first reply listed no consultant agent or no consult
+# skill ("FAIL <role>: the consultant agent was not listed", "... the consult skill was not
+# listed"), from the agent_listing_delta and skill_listing lines of
+# tests/fixtures/load-check-context/<role>.jsonl.
 
 load helpers/common
 load helpers/load-check
@@ -322,7 +323,8 @@ toolkit_checkout() {
   run_bin -0 team-load-check --toolkit plain
 }
 
-# lock_line <path>: the lock line git worktree list --porcelain gave the worktree <path> at the launch
+# lock_line <path>: the lock line git worktree list --porcelain gave the worktree <path> at the
+# launch
 lock_line() {
   awk -v wt="worktree $1" '$0 == wt { found = 1; next } /^worktree / { found = 0 } found && /^locked/' \
     "$BATS_TEST_TMPDIR/worktrees"
@@ -738,9 +740,9 @@ lease_holder() {
 
 # The ops form. The claude stub plays the ops session: claude --bg writes each file of
 # $STUB_FIXTURES/session/ as a section of the worktree's .scratch/answer.md, the one file the ops
-# settings let a session write, appends $STUB_FIXTURES/ops-log to T0's ops log as
-# the ops-log hook would, and writes the session's transcript ($STUB_FIXTURES/transcript.jsonl, or
-# '{}'); claude agents lists it until claude rm. team-ops-end, run for real, deletes the transcript.
+# settings let a session write, appends $STUB_FIXTURES/ops-log to T0's ops log as the ops-log hook
+# would, and writes the session's transcript ($STUB_FIXTURES/transcript.jsonl, or '{}'); claude
+# agents lists it until claude rm. team-ops-end, run for real, deletes the transcript.
 
 ops_uuid=6f93fe38-4a6e-4b35-8f39-776a26bc624b
 prod_read_tools=(aggregate aggregate-db collection-indexes collection-schema collection-storage-size
@@ -1458,7 +1460,8 @@ mongo_lines() {
 }
 
 # blobbed: the stub transcript with every entry repeated as an api-request-blob entry, as today's
-# Claude Code writes the request it sends (a tool_use under role assistant, a tool_result under user)
+# Claude Code writes the request it sends (a tool_use under role assistant, a tool_result under
+# user)
 blobbed() {
   local transcript=$STUB_FIXTURES/transcript.jsonl
   jq -c '., {type: "api-request-blob", hash: "h", sessionId: "s", message: {role: (if .type == "assistant" then "assistant" else "user" end), content: .message.content}}' \
@@ -1511,7 +1514,8 @@ blobbed() {
 }
 
 @test "the ops form reads each toolkit's tools from its eval mocks and its skills from its skills directory" {
-  # A checkout whose prod-mongo lists one more tool and one more skill: the session must then show both.
+  # A checkout whose prod-mongo lists one more tool and one more skill: the session must then show
+  # both.
   local checkout=$BATS_TEST_TMPDIR/checkout
   mkdir -p "$checkout"
   cp -R "$REPO_ROOT/bin" "$REPO_ROOT/settings" "$REPO_ROOT/roles" "$REPO_ROOT/templates" "$checkout/"
@@ -1557,7 +1561,8 @@ blobbed() {
   assert_contains "$output" "$sets"
   assert_equal "$(stub_calls claude)" ""
 
-  # Every set the ops form takes, team-worker launches, and every set it refuses team-worker refuses.
+  # Every set the ops form takes, team-worker launches, and every set it refuses team-worker
+  # refuses.
   local set kit args
   for set in prod-read 'prod-read prod-write' vercel-read 'prod-read vercel-read' prod-mongo 'prod-read prod-mongo' \
     'prod-read prod-write prod-mongo' 'prod-mongo vercel-read' 'prod-mongo prod-write' 'prod-write vercel-read' \
@@ -1645,13 +1650,13 @@ SH
   assert_equal "$(stub_calls claude)" ""
 }
 
-# The assistant's read session form, --role assistant-read: its launcher is the claude-assistant-read
-# stub TEAM_ASSISTANT_READ names, which plays the session ops_setup's fixtures describe. Its start
-# --load-check copies its --file to $BATS_TEST_TMPDIR/read-prompt, refuses while
+# The assistant's read session form, --role assistant-read: its launcher is the
+# claude-assistant-read stub TEAM_ASSISTANT_READ names, which plays the session ops_setup's fixtures
+# describe. Its start --load-check copies its --file to $BATS_TEST_TMPDIR/read-prompt, refuses while
 # $STUB_FIXTURES/read-refuses exists or the read directory is there, else writes the answer file in
-# the read directory, appends the ops log lines to tasks/T0/ops-log.md, writes the transcript,
-# lists the session (claude agents, ops_setup's stub) and prints its id; its end --load-check takes
-# the session off the list and deletes its transcript and the read directory.
+# the read directory, appends the ops log lines to tasks/T0/ops-log.md, writes the transcript, lists
+# the session (claude agents, ops_setup's stub) and prints its id; its end --load-check takes the
+# session off the list and deletes its transcript and the read directory.
 
 # read_setup: ops_setup's session and claude stub, with claude-assistant-read stubbed
 read_setup() {
@@ -1837,14 +1842,15 @@ read_calls() {
   assert_contains "$output" "TEAM_ASSISTANT_READ"
 }
 
-# The context form. The claude stub plays one session per role, its id from the role
-# (1a1a1a1a planner, 2b2b2b2b builder, 3c3c3c3c reviewer, 4d4d4d4d assistant, 5e5e5e5e topic): claude --bg notes in
-# $BATS_TEST_TMPDIR/launch-<role> where it started and with what prompt, and writes its transcript
-# from tests/fixtures/load-check-context/<role>.jsonl (or '{}' when $STUB_FIXTURES/silent-<role>
-# exists) and makes its job tmp, and fails when $STUB_FIXTURES/fail-<role> exists; claude agents lists each until claude rm,
-# 'idle', or 'gone' with $STUB_FIXTURES/gone-<role>; claude mcp list, which claude-assistant runs,
-# lists no server.
-# Each fixture lists the consultant agent (an agent_listing_delta) and the consult skill before its first reply.
+# The context form. The claude stub plays one session per role, its id from the role (1a1a1a1a
+# planner, 2b2b2b2b builder, 3c3c3c3c reviewer, 4d4d4d4d assistant, 5e5e5e5e topic): claude --bg
+# notes in $BATS_TEST_TMPDIR/launch-<role> where it started and with what prompt, and writes its
+# transcript from tests/fixtures/load-check-context/<role>.jsonl (or '{}' when
+# $STUB_FIXTURES/silent-<role> exists) and makes its job tmp, and fails when
+# $STUB_FIXTURES/fail-<role> exists; claude agents lists each until claude rm, 'idle', or 'gone'
+# with $STUB_FIXTURES/gone-<role>; claude mcp list, which claude-assistant runs, lists no server.
+# Each fixture lists the consultant agent (an agent_listing_delta) and the consult skill before its
+# first reply.
 
 # context_setup: the stub for the context form
 context_setup() {
@@ -1989,7 +1995,8 @@ assistant    39005       5               5            0"
   assert_contains "$output" "role      context  skills  deferred tools  MCP servers
 topic       38007       3               3            0"
   assert_equal "$(cat "$BATS_TEST_TMPDIR/launch-topic")" "$(printf '%s\n' "$wt" 'Reply with OK and nothing else.')"
-  # team-worker's launch: the session T0-topic, under the settings it generated from settings/topic.json.
+  # team-worker's launch: the session T0-topic, under the settings it generated from
+  # settings/topic.json.
   assert_contains "$(cat "$BATS_TEST_TMPDIR/argv-topic")" "T0-topic"
   assert_contains "$output" "load check: topic's effective autoMode holds the $(team_lines topic | wc -l) lines of its settings' autoMode"
   assert_equal "$(stub_calls claude | jq -c 'select(index("auto-mode") != null)')" \
@@ -2203,6 +2210,19 @@ planner     42006       4               4            1"
   assert_equal "${lines[-1]}" PASS
 }
 
+@test "a gate daemon or gate uv FAIL bears on no session either, and the context form goes on" {
+  context_setup
+  local check
+  for check in 'gate daemon' 'gate uv'; do
+    # The fake claude reads a session a run before removed as gone.
+    rm -f "$STUB_FIXTURES"/removed-*
+    doctor_results FAIL "$check"
+    run_bin -0 --separate-stderr team-load-check --context
+    assert_equal "$stderr" "$(going_on "$check")"
+    assert_equal "${lines[-1]}" PASS
+  done
+}
+
 @test "a FAIL of the code checkout's own project stops the load check before any worktree, as does every FAIL but another project's and the gate's" {
   # The code checkout's own project is the one at its main checkout, run from a linked worktree.
   git -C "${code:?}" worktree add -q --detach "$HOME/code-wt"
@@ -2239,7 +2259,8 @@ $(going_on 'gate proj')
 $(going_on 'moved origin proj')"
   assert_equal "${lines[-1]}" "PASS"
 
-  # The context form rehearses no lease, so a treehouse project's slots bear on none of its sessions.
+  # The context form rehearses no lease, so a treehouse project's slots bear on none of its
+  # sessions.
   context_setup
   doctor_results FAIL 'slots proj'
   run_bin -0 --separate-stderr team-load-check --context --role planner
@@ -2336,13 +2357,15 @@ $(going_on 'moved origin site')"
 
 @test "a planner form interrupted after its launch records fail" {
   rm -f "$STUB_FIXTURES/inventory.txt"
-  sed -i 's|^    cp "\$STUB_FIXTURES/inventory.txt" .scratch/inventory.txt$|    touch "$BATS_TEST_TMPDIR/launched"|' "$STUB_FIXTURES/claude.sh"
+  sed -i 's|^    cp "\$STUB_FIXTURES/inventory.txt" .scratch/inventory.txt$|    :|' "$STUB_FIXTURES/claude.sh"
   guard_sandbox
   "$REPO_ROOT/bin/team-load-check" >"$BATS_TEST_TMPDIR/out" 2>&1 &
   local pid=$!
-  for _ in $(seq 1 100); do [[ ! -e $BATS_TEST_TMPDIR/launched ]] || break; sleep 0.1; done
-  [[ -e $BATS_TEST_TMPDIR/launched ]]
-  sleep 0.5
+  # The form counts its session as launched once team-worker has returned, and then says so: a
+  # signal before that line, while team-worker still runs, records nothing.
+  local started='^load check: worker .* started$'
+  for _ in $(seq 1 300); do grep -q "$started" "$BATS_TEST_TMPDIR/out" && break; sleep 0.1; done
+  grep -q "$started" "$BATS_TEST_TMPDIR/out"
   kill -TERM "$pid"
   local status=0
   wait "$pid" || status=$?
@@ -2453,7 +2476,8 @@ $(going_on 'moved origin site')"
   assert_contains "$output" "load-check-planner"
   assert_contains "$output" "load-check-ops-prod-write"
   assert_contains "$output" "load-check-ops-vercel-read"
-  assert_contains "$output" "not recorded: <team-drill's first error line>"
+  assert_contains "$output" "not recorded: <team-drill's first
+error line>"
 }
 
 @test "the planner's built-in MCP servers are allowed, and one that brought no tools fails the check" {
@@ -2499,7 +2523,8 @@ $(going_on 'moved origin site')"
   assert_equal "$(stub_calls claude-assistant-read)" ""
 }
 
-# tracks_codegraph: the checkout tracks .codegraph/.gitignore, as a project that chose CodeGraph does.
+# tracks_codegraph: the checkout tracks .codegraph/.gitignore, as a project that chose CodeGraph
+# does.
 tracks_codegraph() {
   mkdir "$code/.codegraph"
   printf '%s\n' '*' '!.gitignore' >"$code/.codegraph/.gitignore"
@@ -2680,7 +2705,8 @@ SH
   assert_contains "$output" "team-load-check [--codegraph] [--toolkit <name>]..."
   assert_contains "$output" "FAIL: the built-in MCP server <name> brought no tools"
   assert_contains "$output" "FAIL: --codegraph could not build the worktree's index: codegraph is not on PATH"
-  assert_contains "$output" "FAIL: --codegraph could not build the worktree's index: codegraph init exited <n>: <its last error line>"
+  assert_contains "$output" "FAIL: --codegraph could not build the worktree's index: codegraph init exited <n>: <its last
+    error line>"
   assert_contains "$output" "FAIL: --codegraph could not build the worktree's index: codegraph init did not end within <s> s"
   assert_contains "$output" "FAIL: the session did not list mcp__codegraph__codegraph_explore"
   assert_contains "$output" "FAIL: codegraph_explore was deferred behind ToolSearch, not loaded"

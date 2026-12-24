@@ -340,6 +340,10 @@ one_of! {
         Plan = "plan",
         Standing = "standing",
     },
+    MergeWordRefusedWord {
+        Default = "default",
+        Carried = "carried",
+    },
     TrialUnmarkedChecks {
         Passed = "passed",
         Pending = "pending",
@@ -463,6 +467,17 @@ one_of! {
         Level = "level",
         Handoff = "handoff",
     },
+    RulingOn {
+        Question = "question",
+        Plan = "plan",
+        PastAsk = "past-ask",
+        Other = "other",
+    },
+    RulingLevel {
+        Trivial = "trivial",
+        Minor = "minor",
+        Major = "major",
+    },
     WalkState {
         On = "on",
         Off = "off",
@@ -484,6 +499,7 @@ one_of! {
     ItemOpenedKind {
         Request = "request",
         Notice = "notice",
+        Todo = "todo",
     },
     ItemOpenedOwes {
         Daniel = "daniel",
@@ -510,6 +526,7 @@ one_of! {
         Ended = "ended",
         Expired = "expired",
         Superseded = "superseded",
+        Dropped = "dropped",
     },
     InboxPostedPlace {
         Coordinator = "coordinator",
@@ -608,6 +625,8 @@ events! {
         url: Option<String> = "url",
         local_checks: Option<Vec<Value>> = "local_checks",
         approval: Option<MergedApproval> = "approval",
+        carried: Option<String> = "carried",
+        delegation: Option<DoorRef> = "delegation",
         phases_left: Option<Vec<u64>> = "phases_left",
         check_run: Option<Number> = "check_run",
         note: Option<String> = "note",
@@ -724,6 +743,13 @@ events! {
         exit: Number = "exit",
         note: Option<String> = "note",
     },
+    PreMergeCheck = "pre-merge-check" {
+        url: String = "url",
+        head: String = "head",
+        command: String = "command",
+        exit: Number = "exit",
+        note: Option<String> = "note",
+    },
     PlanApproved = "plan-approved" {
         by: PlanApprovedBy = "by",
         ask: Option<String> = "ask",
@@ -793,6 +819,7 @@ events! {
         all: Option<bool> = "all",
         message: Option<DoorRef> = "message",
         brief: Option<String> = "brief",
+        week_back: Option<bool> = "week_back",
         act_key: Option<String> = "act_key",
         note: Option<String> = "note",
     },
@@ -815,6 +842,7 @@ events! {
         design: Option<Vec<u64>> = "design",
         guarded: Option<Vec<Value>> = "guarded",
         widening: Option<Vec<u64>> = "widening",
+        checks: Option<Vec<Value>> = "checks",
         memory: Option<String> = "memory",
         report: Option<String> = "report",
         note: Option<String> = "note",
@@ -851,6 +879,7 @@ events! {
         url: String = "url",
         message: DoorRef = "message",
         head: Option<String> = "head",
+        item: Option<Number> = "item",
         act_key: Option<String> = "act_key",
         note: Option<String> = "note",
     },
@@ -891,6 +920,35 @@ events! {
         act_key: Option<String> = "act_key",
         note: Option<String> = "note",
     },
+    MergeDelegated = "merge-delegated" {
+        message: DoorRef = "message",
+        channel: DoorRef = "channel",
+        act_key: Option<String> = "act_key",
+        note: Option<String> = "note",
+    },
+    MergeDelegationWithdrawn = "merge-delegation-withdrawn" {
+        message: DoorRef = "message",
+        channel: DoorRef = "channel",
+        reason: Option<String> = "reason",
+        note: Option<String> = "note",
+    },
+    MergeBreakerTripped = "merge-breaker-tripped" {
+        scope: String = "scope",
+        url: String = "url",
+        merge: String = "merge",
+        merged_at: String = "merged_at",
+        revert: String = "revert",
+        reverted_at: String = "reverted_at",
+        note: Option<String> = "note",
+    },
+    MergeWordRefused = "merge-word-refused" {
+        url: String = "url",
+        head: String = "head",
+        word: MergeWordRefusedWord = "word",
+        reasons: Vec<Value> = "reasons",
+        carried: Option<String> = "carried",
+        note: Option<String> = "note",
+    },
     BranchRenamed = "branch-renamed" {
         project: String = "project",
         branch: String = "branch",
@@ -922,6 +980,15 @@ events! {
     RetroChange = "retro-change" {
         retro: String = "retro",
         proposals: String = "proposals",
+        note: Option<String> = "note",
+    },
+    Ruling = "ruling" {
+        on: RulingOn = "on",
+        what: String = "what",
+        why: String = "why",
+        cost: String = "cost",
+        level: RulingLevel = "level",
+        reference: Option<String> = "ref",
         note: Option<String> = "note",
     },
     Stowing = "stowing" {
@@ -1032,6 +1099,7 @@ events! {
         since: Option<String> = "since",
         detail: Option<String> = "detail",
         holding: Option<String> = "holding",
+        act_key: Option<String> = "act_key",
         note: Option<String> = "note",
     },
     ItemSurfaced = "item-surfaced" {
@@ -1057,6 +1125,7 @@ events! {
         reason: ItemClosedReason = "reason",
         message: Option<DoorRef> = "message",
         answer: Option<String> = "answer",
+        act_key: Option<String> = "act_key",
         note: Option<String> = "note",
     },
     ItemNumbered = "item-numbered" {

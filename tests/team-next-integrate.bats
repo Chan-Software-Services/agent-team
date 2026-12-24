@@ -1,9 +1,10 @@
 #!/usr/bin/env bats
 # shellcheck disable=SC2154 # wt, sha, url and primary are helpers/team-next.bash's
-# team-next on a ticket builder's ticket-done report from its ticket worktree: the task branch fast-forwarded
-# to it under the task's lock, its ticket and notes copied back, the worktree returned and the
-# fill run, or the line to send when it cannot be; and a task worktree builder's ticket-done at a
-# cap above 1. The sandbox is helpers/team-next's, and each report reaches teamd through its sends.
+# team-next on a ticket builder's ticket-done report from its ticket worktree: the task branch
+# fast-forwarded to it under the task's lock, its ticket and notes copied back, the worktree
+# returned and the fill run, or the line to send when it cannot be; and a task worktree builder's
+# ticket-done at a cap above 1. The sandbox is helpers/team-next's, and each report reaches teamd
+# through its sends.
 
 load helpers/common
 load helpers/github-api
@@ -96,7 +97,8 @@ refs() {
   echo "more" >"$tw/.scratch/task/build-notes/02-more.md"
   echo "not 02's" >"$tw/.scratch/task/build-notes/03.md"
   sends builder:02 ticket-done ticket=02 commits="[\"${head:0:8}\"]" "line=the second"
-  # teamd logged the report's ticket-done, with no head; the integration logs it again with its head.
+  # teamd logged the report's ticket-done, with no head; the integration logs it again with its
+  # head.
   count=$(wc -l <"$TEAM_HOME/ledger.jsonl")
   run_bin -0 --separate-stderr team-next T7 --report "$id"
   assert_equal "$output" "integrated ticket 02: feat/T7-toil ${old:0:8}..${head:0:8} in $wt
@@ -373,7 +375,8 @@ already logged done role=builder session=c0000001"
   wait "$holder"
   wait "$first"
   wait "$second"
-  # One integrated it; the other, taking the lock after, read its ticket-done and logged nothing twice:
+  # One integrated it; the other, taking the lock after, read its ticket-done and logged nothing
+  # twice:
   # the ledger holds teamd's ticket-done of the report, with no head, and the one with its head.
   assert_equal "$(cat "$BATS_TEST_TMPDIR/first" "$BATS_TEST_TMPDIR/second" | grep -c '^integrated ticket 02: ')" 1
   assert_equal "$(cat "$BATS_TEST_TMPDIR/first" "$BATS_TEST_TMPDIR/second" | grep -c '^already logged ticket-done ')" 1
@@ -390,7 +393,7 @@ already logged done role=builder session=c0000001"
   sends builder:02 question "text=which file?"
   run_bin -0 --separate-stderr team-next T7 --report "$id"
   assert_equal "$(tail -n 2 <<<"$output")" "returned $tw3 for ticket 03
-no hand-off for QUESTION"
+no hand-off for QUESTION: answer it from the plan and spec and log your answer with team-log T7 ruling on=question ref=$id level=<trivial|minor|major> what=<your answer> why=<why> cost=<what it costs if wrong>, or ask Daniel with team ask T7 <id> --file <question> --from <role>"
   [[ ! -d $tw3 ]]
   # A fill returns a done ticket's worktree before it launches into the slot it frees.
   event ticket-done '{ticket: "02", commits: ["0123456"], head: "0123456"}'
@@ -592,8 +595,8 @@ tickets 02, 03 are built and not on feat/T7-toil, so no ticket of phase 2 is lau
 }
 
 
-# built_free: T7 after two_phases with 02 built (its report handed on) and phase 1 merged, so the task
-# branch is free and --fill is to ask 02's builder; 02's worktree is tw2.
+# built_free: T7 after two_phases with 02 built (its report handed on) and phase 1 merged, so the
+# task branch is free and --fill is to ask 02's builder; 02's worktree is tw2.
 built_free() {
   two_phases
   h2=$(built 02 two.txt)
@@ -640,8 +643,8 @@ built_free() {
   h2=$(built 02 two.txt)
   sends builder:02 ticket-done ticket=02 commits="[\"$h2\"]" "line=two"
   run_bin -0 team-next T7 --report "$id"
-  # The cap lowered to 1, and a ready ticket added: 03's builder was running, so 05 would go into the
-  # held task worktree.
+  # The cap lowered to 1, and a ready ticket added: 03's builder was running, so 05 would go into
+  # the held task worktree.
   event plan-approved '{by: "Daniel", parallel: "1"}'
   ticket 05-fifth "Blocked by: None" "Phase: 2"
   h3=$(built 03 three.txt)

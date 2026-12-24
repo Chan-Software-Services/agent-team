@@ -151,8 +151,8 @@ and an image or a node_modules/ directory stays out of git; take each out, then 
   docs/$key: 1 email address outside the fixture domains"
   [[ $stderr != *"$address"* ]]
 
-  # The key's own path holding anything but the committed key: made executable, one byte more, another
-  # address with it, the address as text, an image.
+  # The key's own path holding anything but the committed key: made executable, one byte more,
+  # another address with it, the address as text, an image.
   git checkout -q "$before"
   chmod +x "$key"
   git commit -q -a -m "feat: change"

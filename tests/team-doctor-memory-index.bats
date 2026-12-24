@@ -243,6 +243,17 @@ FAKE
   assert_equal "$output" "WARN memory index: memory/conventioner/MEMORY.md cannot be read; fix: make memory/conventioner/MEMORY.md readable, then run team-doctor again"
 }
 
+@test "a memory directory it cannot read warns, naming it, with a fix for that" {
+  # Empty, so the sandbox's removal needs no mode given back.
+  mkdir "$TEAM_HOME/memory"
+  chmod 000 "$TEAM_HOME/memory"
+  if [[ -r $TEAM_HOME/memory ]]; then
+    skip "this user reads a directory of mode 000"
+  fi
+  run_bin -0 team-doctor
+  assert_equal "$output" "WARN memory index: team memory check did not answer: could not read $TEAM_HOME/memory: Permission denied (os error 13); fix: make what it names readable, then run team-doctor again"
+}
+
 @test "with no team home it warns, pointing at the team home line" {
   rm "$HOME/.config/agent-team/home"
   unset TEAM_HOME

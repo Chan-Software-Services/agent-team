@@ -1,5 +1,5 @@
 use std::ffi::OsString;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
 use team_api::client::{Client, ClientError};
@@ -73,7 +73,7 @@ fn set(words: &[String]) -> Result<Form, String> {
                     .next()
                     .ok_or_else(|| format!("{word} takes a value"))?;
                 *slot = Some(if word == "--from" {
-                    ask::message(value)?
+                    ask::discord_id(value)?
                 } else {
                     value.clone()
                 });
@@ -116,10 +116,16 @@ pub(crate) fn shown(platform: &dyn Platform) -> Shown {
 }
 
 fn file(platform: &dyn Platform, name: &str) -> Result<Option<String>, String> {
-    let path = platform
-        .team_home()
-        .map_err(|error| error.to_string())?
-        .join(name);
+    let home = platform.team_home().map_err(|error| error.to_string())?;
+    file_in(platform, &home, name)
+}
+
+pub(crate) fn file_in(
+    platform: &dyn Platform,
+    home: &Path,
+    name: &str,
+) -> Result<Option<String>, String> {
+    let path = home.join(name);
     match platform.read(&path) {
         Ok(Some(bytes)) => String::from_utf8(bytes)
             .map(Some)

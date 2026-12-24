@@ -4,8 +4,9 @@
 #   teamd serve, the user service agent-team-teamd (teamd service; a systemd user unit on Linux, a
 #   LaunchAgent on macOS), runs this checkout's bin/team-timers run at each five-minute mark while
 #   the flag ~/.local/state/agent-team/heartbeat-enabled exists, one run at a time, and at once when
-#   it starts and the last run is over five minutes old, with the TEAM_HOME and PATH its service was
-#   written with and TEAM_HEARTBEAT_JOB=agent-team-teamd. enable and disable set the flag; teamd
+#   it starts, no run of the teamd before it is still going and the last run is over five minutes
+#   old, with the TEAM_HOME and PATH its service was written with and
+#   TEAM_HEARTBEAT_JOB=agent-team-teamd. enable and disable set the flag; teamd
 #   keeps serving either way, since the ledger's appends need it. At the same marks on the holder,
 #   teamd runs each project's production checks itself (team uptime run --help says how), so no
 #   step here runs them. On macOS, agent-team.caffeinate,
@@ -16,16 +17,17 @@
 #   A launchctl bootout of a job stops its running process, so nothing boots that old job out while
 #   a run of it is in progress: disable, enable and run below say how.
 #
-# Usage: team-timers enable | disable | status [--json] | health [--json] | run | watch [--once]
+# Usage: team-timers enable [--keep-disabled] | disable | status [--json] | health [--json] | run
+#        | watch [--once]
 #   enable   Runs `teamd service ensure --path`, which installs, rewrites (with this shell's PATH),
 #            starts or restarts teamd, then door-discord, as needed and says which, a line each,
 #            and writes heartbeat-enabled once teamd serves.
-#            On Linux it then stops and removes the old timer's agent-team-heartbeat timer and service
-#            units when present (a run of that service in progress ends on its own; heartbeat.lock
-#            keeps a teamd run from overlapping it). It then says "the heartbeat is enabled: teamd
-#            runs <program> run every 5 minutes", with "; agent-team-heartbeat.timer stopped and
-#            removed" when it removed those units, or "the heartbeat is already enabled: ..." when
-#            the flag was there and no timer units were removed.
+#            On Linux it then stops and removes the old timer's agent-team-heartbeat timer and
+#            service units when present (a run of that service in progress ends on its own;
+#            heartbeat.lock keeps a teamd run from overlapping it). It then says "the heartbeat is
+#            enabled: teamd runs <program> run every 5 minutes", with "; agent-team-heartbeat.timer
+#            stopped and removed" when it removed those units, or "the heartbeat is already enabled:
+#            ..." when the flag was there and no timer units were removed.
 #            On macOS it writes and loads agent-team.caffeinate, leaving it alone when it is loaded
 #            as defined and rewriting and reloading it when it differs, then removes the old job:
 #            its plist, then, when loaded, the job, booted out once enable holds the run's lock
@@ -38,7 +40,10 @@
 #            removed, and unloads itself when its run in progress ends" for the old job, or "the
 #            heartbeat is already enabled: ..." when the flag was there, agent-team.caffeinate was
 #            already loaded as defined and no old job was found. Only on the machine that holds the
-#            lease, and only with Daniel's yes.
+#            lease, and only with Daniel's yes. With --keep-disabled (what team-resume
+#            --unless-stopped, the heartbeat's own start, runs) it never writes heartbeat-enabled,
+#            and with the flag absent it stops after teamd's lines, saying "the heartbeat is
+#            disabled, and stays so".
 #   disable  Stops the heartbeat. Nothing installed is fine ("the heartbeat is not installed;
 #            nothing to disable"). It removes heartbeat-enabled, leaving teamd serving and a run in
 #            progress to end on its own, and says "the heartbeat is disabled: teamd keeps serving
@@ -98,13 +103,22 @@
 #                     while the record was written before this holding began, as for the
 #                     coordinator.
 #              unattended  sweep findings the coordinator step has seen at every look for 60
-#                     minutes, with no line logged since it first saw each by someone attending
-#                     (bin/lib/health.jq's health_attending; never a denied nor a line teamd or
-#                     the heartbeat logs of its own accord), one stamped ahead not counted ("the
-#                     coordinator has left <n> findings unattended since <t>"); alerting by
+#                     minutes, none of them out of usage, with no line logged since the look it
+#                     dates each from by someone attending (bin/lib/health.jq's health_attending and
+#                     health_attending_mixed; never a denied nor a line teamd or the heartbeat logs
+#                     of its own accord, the quota step's paused and resumed among them), one
+#                     stamped ahead not counted ("the coordinator has left <n> findings unattended
+#                     since <t>"); alerting by
 #                     definition; no sweep kind; not raised beside the coordinator or heartbeat
 #                     problem, when the last run made no look, nor while the record was written
-#                     before this holding began.
+#                     before this holding began. No finding ages while the account is out of usage
+#                     (the coordinator step below), and the alert names each model whose own week is
+#                     used up.
+#              cores  the machine's cores full (team-capacity load --help says when), since 60
+#                     minutes or more ago, as the capacity step last read them ("the cores have
+#                     been full since <t>"); alerting; no sweep kind, since there is nothing for the
+#                     coordinator to fix; not raised once that read is over 15 minutes old or is
+#                     stamped ahead, nor while the record was written before this holding began.
 #              ledger  lines of ledger.jsonl no reader can parse, with their count and line
 #                     numbers; alerting; sweep health.
 #              step-<name>  any other step failing (the usage export as step-usage, a session
@@ -118,10 +132,10 @@
 #                     after 60 s; a second one is offline. GitHub refusing the login (HTTP 401
 #                     or 403, a credential it cannot ask for, an ssh key it denies, a repository
 #                     it will not show) is not offline: it is logged and the run exits 1, and the
-#                     login-refused notice (teamd's, by team notice judge, its reason kept) is posted once to
-#                     #coordinator ("GitHub refuses home-pc's login ..."), again at the next
-#                     refused run when Discord refused it, and closed with no post by the first
-#                     probe that answers, so a later refusal is posted anew.
+#                     login-refused notice (teamd's, by team notice judge, its reason kept) is
+#                     posted once to #coordinator ("GitHub refuses home-pc's login ..."), again at
+#                     the next refused run when Discord refused it, and closed with no post by the
+#                     first probe that answers, so a later refusal is posted anew.
 #                     Offline on the machine whose record says it holds the lease: the offline
 #                     flag, the hold, is written {since} with the first failure's time, and the
 #                     offline notice's one post is tried ("GitHub unreachable since 13:05 on
@@ -133,10 +147,10 @@
 #                     worker, from claude agents --json, 30 s and killed 10 s later, or "the live
 #                     session list could not be read"), after the outage post when the offline
 #                     notice was never posted (and after its own post when none stands), which
-#                     ends the notice whether the post went through or not; a machine another took the
-#                     lease from meanwhile is fenced by the renew instead, its notice closed by the
-#                     next holder's first judging, and a renew that fails otherwise clears the flag
-#                     too and closes the notice, neither posting anything.
+#                     ends the notice whether the post went through or not; a machine another took
+#                     the lease from meanwhile is fenced by the renew instead, its notice closed by
+#                     the next holder's first judging, and a renew that fails otherwise clears the
+#                     flag too and closes the notice, neither posting anything.
 #                     A renew that exits 75 keeps the flag and ends the run, unless it was refused
 #                     for the session list alone while this machine still holds the lease, as the
 #                     lease step says: then #coordinator is told, as after a renewal, the flag
@@ -172,9 +186,9 @@
 #              ledger  On the holder, after the checkpoint step: one pass over ledger.jsonl that
 #                     counts its lines that are not JSON objects, by line number, and reads the
 #                     time of the last line someone attending logged (bin/lib/health.jq's
-#                     health_attending), for the health record; a line no reader can
-#                     parse fails the step ("ledger: failed: 2 lines are not JSON objects: line
-#                     3, 7").
+#                     health_attending and health_attending_mixed), for the health record; a line
+#                     no reader can parse fails the step ("ledger: failed: 2 lines are not JSON
+#                     objects: line 3, 7").
 #              current  On the holder, after the ledger step: team-current reconcile, which closes
 #                     each item of both lists (tasks/current.md and assistant/current.md) whose
 #                     close condition holds and moves each old-form line over, one commit each
@@ -202,8 +216,9 @@
 #              coordinator  On the holder, after the queue step: one read of the live session list
 #                     (claude agents --json, 30 s and killed 10 s later) for a session named
 #                     coordinator and one named assistant, each by its exact name, so a worker whose
-#                     name merely holds the word is none. It logs nothing while each is live, and
-#                     each run with none "coordinator: no session named coordinator is live;
+#                     name merely holds the word is none. On a desktop host it logs nothing while
+#                     each is live; on any host it logs, each run with none, "coordinator: no
+#                     session named coordinator is live;
 #                     claude-coordinator starts one" (or "... named assistant is live;
 #                     claude-assistant starts one"), the health record keeping since when. A list
 #                     that cannot be read is the step failing ("coordinator: failed: cannot read the
@@ -214,18 +229,63 @@
 #                     session as the sweep watch keys it, is kept in the health record with the time
 #                     of the first look that saw it and dropped once a look does not hold it, so one
 #                     that clears and comes back is dated from its return; one seen at every look
-#                     for 60 minutes with no line of someone attending logged since is the unattended
-#                     problem. A sweep that cannot run (no JSON list on stdout, or timed out) is the
-#                     step failing ("coordinator: failed: cannot run the sweep (team-sweep --json):
-#                     <its last line on stderr>"), the findings kept but no longer aged. The next
-#                     look dates every finding again after a run with no look, on a run that starts
-#                     over 15 minutes after the last one ended (the machine slept), and when the
-#                     last look, or a last line someone attending logged that the record does not
-#                     yet hold, is stamped more than a minute ahead of this clock (put back
-#                     since). It fails no run, and the heartbeat never starts or restarts a
-#                     coordinator or an assistant, however long one is missing or leaves its
-#                     findings: that launches a session in bypass mode, which is Daniel's to
-#                     decide. The health record is written next.
+#                     for 60 minutes with no line of someone attending logged since is the
+#                     unattended problem. With the findings, one team-quota status --json (10 s,
+#                     killed 10 s later): while the account is out of usage (a reading at most 180
+#                     minutes old whose 5-hour window or week is at 100% or over and has not reset)
+#                     every finding is dated anew at the look, so none ages until a look finds usage
+#                     again, since a coordinator waiting for the reset is not one to restart. A
+#                     model's own week used up stops no ageing, since the workers may go on for days
+#                     and only Daniel can move the coordinator to another model; the record keeps
+#                     its name and reset for the alert. A quota that cannot be read is out of
+#                     neither, and logs nothing here, the quota step's to report. A sweep that
+#                     cannot run (no JSON list on stdout, or timed out) is the step failing
+#                     ("coordinator: failed: cannot run the sweep (team-sweep --json): <its last
+#                     line on stderr>"), the findings kept but no longer aged. The next look dates
+#                     every finding again after a run with no look, on a run that starts over 15
+#                     minutes after the last one ended (the machine slept), and when the last look,
+#                     or a last line someone attending logged that the record does not yet hold, is
+#                     stamped more than a minute ahead of this clock (put back since). It fails no
+#                     run. On a desktop host the heartbeat never starts or restarts a coordinator or
+#                     an assistant, however long one is missing or leaves its findings: that
+#                     launches a session in bypass mode, which is Daniel's to decide. The health
+#                     record is written next.
+#                     On a headless host that holds the team (host_headless in bin/lib/team.sh)
+#                     the heartbeat starts what is missing, never on a run that is offline, fenced
+#                     or off the lease. There the step reads claude agents --json --all in place of
+#                     the plain list, and a job is live when its state is not stopped, its pid names
+#                     a running process, and its startedAt, when it is a number, is at or after this
+#                     boot's start (/proc/stat's btime); every other job not stopped is dead, and
+#                     the problems above follow the same test. Then the first rule that applies,
+#                     each logging its line:
+#                       1. the list cannot be read: nothing starts and the step fails, as above;
+#                       2. a coordinator is live: the record takes this look and the job;
+#                       3. resume.lock is held: a team-resume runs, and nothing starts beside it;
+#                       4. the stop marker exists, or a bare claude stop holds: nothing starts.
+#                          A bare stop holds until the next boot, while the newest coordinator job
+#                          of this boot (by startedAt, among those listed and the last one seen
+#                          live) is listed stopped and the heartbeat did not stop it;
+#                       5. none seen live this boot: with no start this boot, or the last one 60
+#                          minutes old or more, team-resume --unless-stopped starts;
+#                       6. one seen live this boot: with none for two runs in a row and the last
+#                          start 60 minutes old or more, claude-coordinator --unless-stopped
+#                          starts, with a prompt to catch up and recover each worker;
+#                       7. else the line says why it waits, and until when.
+#                     A dead assistant alone starts nothing. Before a start each dead coordinator
+#                     job (before team-resume, each dead assistant job too) is cleared: its id is
+#                     written to the record, then claude stop, the list read again, and claude rm
+#                     for one still listed and not stopped. A job that cannot be cleared means no
+#                     start and none counted ("coordinator: cannot clear the dead session <id>
+#                     (<why>); claude rm <id> by hand"), and the next run tries again. The start is
+#                     detached, in a session of its own that holds no lock of the run's, its output
+#                     appended to coordinator-starts.log. claude-coordinator --stop keeps the
+#                     coordinator stopped. The sweep is looked at before any start, and the health
+#                     record is written before one is made, so the doctor team-resume runs reads
+#                     this run's record. Once team-timers disable has returned, a run makes no
+#                     start, one already under way included ("coordinator: the heartbeat is
+#                     disabled; it starts nothing (team-timers enable)"); a team-resume the
+#                     heartbeat started before goes on, its coordinator and assistant included,
+#                     and leaves the heartbeat disabled.
 #              alert  On the holder, after that write of the record, so before the janitor's
 #                     steps, and again at the run's end (a run its time limit stopped
 #                     included), never on a run that went offline, was refused its login, is
@@ -270,10 +330,23 @@
 #                       unattended  a sweep finding seen at every look for 60 minutes with
 #                         nothing logged since: "The coordinator on <machine> has left <n>
 #                         finding(s) unattended for over an hour, with nothing logged since <HH:MM>
-#                         (the last line someone attending logged, or the first look's time with
-#                         none): <the first finding's text>[; and <n>
-#                         more]. It may be stalled: look at its session, and restart it with
-#                         claude-coordinator if it is."
+#                         (the last line someone attending logged, or the time the oldest of them is
+#                         dated from, with none): <the first finding's text>[; and <n> more]. It may
+#                         be stalled: look at its session, and restart it with claude-coordinator if
+#                         it is." While a model's own week is used up, the last sentence is instead
+#                         "<model>'s week is used up (resets <ddd HH:MM>): if the coordinator runs
+#                         on <model> it is waiting for that, so stop it and start it with
+#                         claude-coordinator on another model (sops/models.md). Otherwise it may be
+#                         stalled: look at its session, and restart it with claude-coordinator if it
+#                         is.", two or more models joined as "<model>'s week (resets ...) and
+#                         <model>'s week (resets ...) are used up: if the coordinator runs on one of
+#                         them ...".
+#                       cores  the cores full for 60 minutes: "The cores on <machine> have been
+#                         full since <HH:MM>, so new tasks and stowed ones wait while the work in
+#                         flight goes on: <team-capacity load's words>. To let more in, raise
+#                         load_per_core in ~/.config/agent-team/capacity.json on <machine>." It is
+#                         marked resolved once the cores are not full, or the load can no longer be
+#                         read.
 #                       ledger  a line no reader can parse, at once: "ledger.jsonl on <machine>
 #                         holds <n> lines no reader can parse (line <n>, <n>), so every reader
 #                         skips them: team-log --check names them."
@@ -303,37 +376,52 @@
 #                     notice closes once a higher one of its window is wanted. Each opening and
 #                     close is a log line ("quota: seven_day/70/2036-11-17T09:00:00Z: kept for the
 #                     digest", "quota: <key>: closed (its window reset)"), and with nothing to open
-#                     or close it logs nothing. A team-quota that fails, prints no team-quota/1
-#                     object or is stopped after 60 s, killed 10 s later ("quota: failed: team-quota
-#                     status timed out after 60 s") and a judging that fails each fail
-#                     the step, so 12 runs in a row are the step-quota alert.
+#                     or close it logs nothing. Then, judged or not, the ledger is brought in line
+#                     with the status's week, with no state of the step's own. While the week is at
+#                     100% and has not reset, each open task with unfinished work and no stop park
+#                     standing gets paused of cause limit, naming no role, since the reading's time,
+#                     with the reason "the week's usage ran out at <time>; it resets Mon 14:30". A
+#                     stop park is a standing one of cause limit, naming no role, whose reason
+#                     starts so; a usage limit logged by hand is none, and is never ended here. Once
+#                     the week is not out, each stop park gets its resumed when the week has reset,
+#                     the usage read says under 100%, or the reading is of a later window than the
+#                     park; a session's status line under 100% in the park's own window ends
+#                     nothing, as it can be older usage. A run that logs any of them says so
+#                     ("quota: seven_day/<resets_at>: logged the limit on 2 tasks", "quota:
+#                     seven_day/<resets_at>: the week is back, resumed 1 task"). The first append
+#                     that fails ends the appends, and none starts 60 s into them; the next run logs
+#                     the rest. A team-quota that fails, prints no team-quota/1 object or is stopped
+#                     after 60 s, killed 10 s later ("quota: failed: team-quota status timed out
+#                     after 60 s"), a judging that fails and an append that fails each fail the
+#                     step, one reason naming both of the last two, so 12 runs in a row are the
+#                     step-quota alert.
 #              github  On the holder, after the quota step: gh api rate_limit (GitHub's own reading
 #                     of the user's API budget, which it does not count against it) on the owner
 #                     login, and on the worker login too when bin/lib/worker-login names one
-#                     (bin/lib/github-login.sh), each stopped after 20 s and killed 10 s later, whose
-#                     core and graphql it writes to that login's budget.json (bin/lib/github-api.sh
-#                     keeps each login's state apart). Each of them at or past 70% or 90% of its
-#                     hour's limit is, at its highest threshold crossed, a notice of the github
-#                     source (team notice judge), a digest source as the quota's, keyed
-#                     "<resource>/<threshold>/<reset as a UTC time>" ("worker/<resource>/..." for
-#                     the worker login's) and kept for the posted digest: "GitHub's API: core requests at 72% of 5,000
-#                     for the hour, past 70%; it resets at 07:27. Most: team-ci-wait 1,830 (9),
-#                     team-ci-run 240 (3), team-next 40 (2); 1,100 not logged (workers' own gh and
-#                     other scripts)." ("GitHub's API on the worker login <name>: ..." for the
-#                     worker login's; "GraphQL points" for graphql; the reset in Daniel's
-#                     zone; the top three of that login's call log's counted requests of the
-#                     hour by the command that sent them, each with its subjects counted in
-#                     brackets, as gh_spenders gives them; and the use no log accounts for, left
-#                     out when 0, "Daniel's own gh and other scripts" for the owner login's while
-#                     the worker login is on). As the quota's, a notice stays until its
-#                     reset passes, so a crossing is opened once per window and no lower threshold
-#                     after a higher one; a lower one closes once a higher one of its window is
-#                     wanted; then it closes. Each opening and close is a log line as the quota
-#                     step's ("github: core/70/2026-11-16T07:27:14Z: kept for the digest"). A read
-#                     that fails, prints no reading or is stopped ("github: failed: gh api
-#                     rate_limit timed out after 20 s", "gh api rate_limit on the worker login
-#                     <name>: ..." for the worker login's), a worker login named but not on this
-#                     machine and a judging that fails each fail the step, never the run, the
+#                     (bin/lib/github-login.sh), each stopped after 20 s and killed 10 s later,
+#                     whose core and graphql it writes to that login's budget.json
+#                     (bin/lib/github-api.sh keeps each login's state apart). Each of them at or
+#                     past 70% or 90% of its hour's limit is, at its highest threshold crossed, a
+#                     notice of the github source (team notice judge), a digest source as the
+#                     quota's, keyed "<resource>/<threshold>/<reset as a UTC time>"
+#                     ("worker/<resource>/..." for the worker login's) and kept for the posted
+#                     digest: "GitHub's API: core requests at 72% of 5,000 for the hour, past 70%;
+#                     it resets at 07:27. Most: team-ci-wait 1,830 (9), team-ci-run 240 (3),
+#                     team-next 40 (2); 1,100 not logged (workers' own gh and other scripts)."
+#                     ("GitHub's API on the worker login <name>: ..." for the worker login's;
+#                     "GraphQL points" for graphql; the reset in Daniel's zone; the top three of
+#                     that login's call log's counted requests of the hour by the command that sent
+#                     them, each with its subjects counted in brackets, as gh_spenders gives them;
+#                     and the use no log accounts for, left out when 0, "Daniel's own gh and other
+#                     scripts" for the owner login's while the worker login is on). As the quota's,
+#                     a notice stays until its reset passes, so a crossing is opened once per window
+#                     and no lower threshold after a higher one; a lower one closes once a higher
+#                     one of its window is wanted; then it closes. Each opening and close is a log
+#                     line as the quota step's ("github: core/70/2026-11-16T07:27:14Z: kept for the
+#                     digest"). A read that fails, prints no reading or is stopped ("github: failed:
+#                     gh api rate_limit timed out after 20 s", "gh api rate_limit on the worker
+#                     login <name>: ..." for the worker login's), a worker login named but not on
+#                     this machine and a judging that fails each fail the step, never the run, the
 #                     other login's reading still written and judged, so 12 runs in a row are the
 #                     step-github alert. A bin/lib/worker-login that is not one login=<name> line
 #                     is no such failure: the lease step reads it first and fails, which ends the
@@ -352,9 +440,9 @@
 #                     stopped after 120 s, killed 10 s later ("tmp: failed: timed out after 120 s").
 #              disk   On the holder, after the tmp step, every run, with no setting: team-janitor
 #                     disk, which empties the job tmp of each team session nothing will wake again
-#                     or that has been quiet for a day, trims the Go build cache to 8 GiB once it passes
-#                     10 GiB, and trims the worktrees' Rust build output to 32 GiB once it passes
-#                     40 GiB (bin/team-janitor's header and sops/disk.md say how). Each line
+#                     or that has been quiet for a day, trims the Go build cache to 8 GiB once it
+#                     passes 10 GiB, and trims the worktrees' Rust build output to 32 GiB once it
+#                     passes 40 GiB (bin/team-janitor's header and sops/disk.md say how). Each line
 #                     it prints is logged ("disk: cleared the job tmp of T422's builder 0f178ea8
 #                     (9.5 GiB; done and idle 26 h)"), and a quiet run logs nothing. A team-janitor
 #                     disk that fails (a clearing or a trim, a session list or ledger it cannot
@@ -373,7 +461,8 @@
 #                     <title>"), and a quiet run logs nothing. It is stopped after 120 s, killed
 #                     10 s later ("threads: failed: timed out after 120 s"), and a pass that fails
 #                     (Discord unreadable, an archive it refused, an inbox teamd cannot answer or
-#                     whose rules last failed) fails its own step alone, never the run, so 12 runs in a row are the step-threads alert.
+#                     whose rules last failed) fails its own step alone, never the run, so 12 runs
+#                     in a row are the step-threads alert.
 #              digest  On the holder, after the threads step, every run: team-digest run, which
 #                     posts the posted digest's due slot in #assistant once (bin/team-digest's
 #                     header and sops/digest.md say how) and does nothing with no
@@ -400,7 +489,9 @@
 #                     start (90 s into the step) are each a warning line, and none fails the run.
 #              capacity  On the holder, after the finished step, every run: team-capacity sample,
 #                     which takes one reading of the machine's load with the team's use per task
-#                     and writes the cost samples of what ended, then team-capacity place
+#                     and writes the cost samples of what ended; once that went well,
+#                     team-capacity load --json, whether the cores are full and since when, kept in
+#                     the health record and logging nothing; then team-capacity place
 #                     --quiet, which puts each live team session in its task's slice again (one
 #                     the claude daemon restarted, say) and logs only those it placed.
 #              level  On the holder, after the capacity step, every run: team-level tick, which in
@@ -422,37 +513,36 @@
 #                     (~/.local/state/agent-team/janitor/<date>.md; a dry run's is none):
 #                     team-janitor, the daily Docker reap, report and alerts. A run of it that
 #                     failed still wrote the day's report, so it runs again the next day.
-#              suite  On the holder, after the janitor step, the last, on macOS only: lib/nightly-suite
-#                     step, which starts the night's run of the bats suite and files how the newest
-#                     night went on the coordinator's list (its own header). One that fails is
-#                     logged as "suite: failed: <reason>" and fails no run.
-#            The checkpoint, current, queue, tmp, disk, capacity, level, stacks, janitor and
-#            suite steps log one line per line their command prints (a good capacity step prints only
-#            the sessions it placed, and a level step only a change); a step that is off logs nothing. A
-#            checkpoint, ledger, quota, tmp, disk, capacity, level, stacks, pack or janitor
-#            step that fails, or whose stack.json (capacity.json for the capacity and level steps)
-#            is malformed, is logged as "<step>: failed: <reason>", the steps after it still run (the
-#            capacity step's place after its sample too), and the run exits 1 at its end. A hung
-#            GitHub, production or Docker never holds the run's lock for good: the checkpoint is
-#            stopped after 300 s,
-#            the current step (whose pr conditions ask GitHub) after 120 s, the queue step (whose
-#            commit pushes) after 60 s, the quota step's usage read
-#            after 60 s (logged as "quota: usage read timed out after 60 s", failing nothing) and
-#            its status after 60 s, the github step's read after 20 s, the tmp, threads, digest and
-#            suite steps after 120 s, the disk step after 180 s, each reading and the place after 60 s, the
-#            level step, the sweep and the pack after 300 s and the janitor after 1200 s, each
+#              suite  On the holder, after the janitor step, the last, on macOS only:
+#                     lib/nightly-suite step, which starts the night's run of the bats suite and
+#                     files how the newest night went on the coordinator's list (its own header).
+#                     One that fails is logged as "suite: failed: <reason>" and fails no run.
+#            The checkpoint, current, queue, tmp, disk, capacity, level, stacks, janitor and suite
+#            steps log one line per line their command prints (a good capacity step prints only the
+#            sessions it placed, and a level step only a change); a step that is off logs nothing. A
+#            checkpoint, ledger, quota, tmp, disk, capacity, level, stacks, pack or janitor step
+#            that fails, or whose stack.json (capacity.json for the capacity and level steps) is
+#            malformed, is logged as "<step>: failed: <reason>", the steps after it still run (the
+#            capacity step's place after its sample or its load read too), and the run exits 1. A
+#            hung GitHub, production or Docker never holds the run's lock for good: the checkpoint
+#            is stopped after 300 s, the current step (whose pr conditions ask GitHub) after 120 s,
+#            the queue step (whose commit pushes) after 60 s, the quota step's usage read after 60 s
+#            (logged as "quota: usage read timed out after 60 s", failing nothing) and its status
+#            after 60 s, the github step's read after 20 s, the tmp, threads, digest and suite steps
+#            after 120 s, the disk step after 180 s, each reading, load read and place after 60 s,
+#            the level step, the sweep and the pack after 300 s and the janitor after 1200 s, each
 #            logged as "<step>: failed: timed out after <n> s" (the quota step's as "quota: failed:
 #            team-quota status timed out after 60 s"; a janitor stopped so wrote no report, so the
-#            next run starts it again),
-#            and a whole run, on Linux and macOS alike, after 72 minutes, with everything it
-#            started, logged as "run: failed: timed out after 4320 s" (exit 1), so the next run
-#            takes the lock. The
+#            next run starts it again), and a whole run, on Linux and macOS alike, after 72 minutes,
+#            with everything it started, logged as "run: failed: timed out after 4320 s" (exit 1),
+#            so the next run takes the lock. The
 #            sweep, the janitor and the level step need docker on the PATH enable captured (the
 #            sweep and the capacity step claude too), and the reading counts the team's stacks as
 #            other programs without it: run enable again once it is there. A run that finds another
 #            still going skips. Posts go through teamd's door (team notice judge); times in
-#            them are Daniel's zone (bin/lib/team.sh's daniel_zone; " UTC" after one when it cannot be read). On macOS, inside the old job (TEAM_HEARTBEAT_JOB is agent-team.heartbeat) with
-#            its plist gone, enable or disable left the job loaded: a run that starts so says
+#            them are Daniel's zone (bin/lib/team.sh's daniel_zone; " UTC" after one when it cannot
+#            be read). On macOS, inside the old job (TEAM_HEARTBEAT_JOB is agent-team.heartbeat)
+#            with its plist gone, enable or disable left the job loaded: a run that starts so says
 #            "team-timers: the heartbeat was disabled, so this run unloads its job and does nothing
 #            else" on stderr, boots its job out and exits 0, before the lock or any step, with no
 #            log line or record; a run whose plist went while it ran (its own fence, or a handoff's
@@ -484,42 +574,52 @@
 # the last good run; the lease's last renewal; the last good checkpoint; each step failing now,
 # since when, for how many runs in a row and its latest reason, counted once a run, a step that did
 # not run keeping its entry; the ledger step's count of lines that are not JSON objects, by line
-# number, with the time of the last line someone attending logged; whether
-# the coordinator step last saw a session named coordinator, and one named assistant, and since
-# which run each has not; the sweep findings it last saw, each with the time of the first look
-# that saw it, and the time of the run's look, none when the run made none), heartbeat.log
-# ("<UTC time> <step>: <what happened>", kept to its last 1000 lines once it passes 2000),
-# heartbeat-failures.log (each of its lines that
-# reports a problem, the same line: a failed step, a warning, a failed or refused probe and each
-# run's line of an outage, a lease not checked or not renewed, a failed post, a skipped or timed-out
-# run; kept 30 days, the older lines dropped once a run), heartbeat.lock (one run at a time),
-# withheld-alerts.log (each post's text the content scan withheld, mode 600, teamd's, which the
-# worker, coordinator and assistant settings deny them and the owner reads in their own terminal),
-# offline ({since}: GitHub unreachable since the UTC time, the hold; read by team lease status, the
-# fence hook, the doctor and the session digest; whether #coordinator was told is the offline
-# notice's), and on macOS heartbeat.err, the old job's stderr (teamd's stderr is in its journal on
-# Linux and in agent-team-teamd.err on macOS).
+# number, with the time of the last line someone attending logged; whether the coordinator step last
+# saw a session named coordinator, and one named assistant, and since which run each has not;
+# whether the capacity step last saw the cores full, since when and in what words; the sweep
+# findings it last saw, each with the time of the first look that saw it, or of the last one that
+# found the account out of usage, the time of the run's look, none when the run made none, and the
+# models whose own week that look found used up), heartbeat.log ("<UTC time> <step>: <what
+# happened>", kept to its last 1000 lines once it passes 2000), heartbeat-failures.log (each of its
+# lines that reports a problem, the same line: a failed step, a warning, a failed or refused probe
+# and each run's line of an outage, a lease not checked or not renewed, a failed post, a skipped or
+# timed-out run; kept 30 days, the older lines dropped once a run), heartbeat.lock (one run at a
+# time), withheld-alerts.log (each post's text the content scan withheld, mode 600, teamd's, which
+# the worker, coordinator and assistant settings deny them and the owner reads in their own
+# terminal), offline ({since}: GitHub unreachable since the UTC time, the hold; read by team lease
+# status, the fence hook, the doctor and the session digest; whether #coordinator was told is the
+# offline notice's), and on macOS heartbeat.err, the old job's stderr (teamd's stderr is in its
+# journal on Linux and in agent-team-teamd.err on macOS). On a headless holder there are also
+# coordinator-restart.json ({last_live_at, last_live: {id, started_at}, missing_since, starts: [{at,
+# kind}], stopped: [<job ids>]}: the last coordinator seen live, the first run with none since, the
+# last 20 starts and the ids of the last 50 jobs the heartbeat stopped; read first by each
+# coordinator step, written at its end and before each claude stop and start; a time from before
+# this boot counts as none, and so does a record that does not read), coordinator-stopped ({at}, the
+# stop marker: claude-coordinator --stop alone writes it) and coordinator-starts.log (the output of
+# what the heartbeat started).
 # TEAM_TIMERS_CHECKPOINT_SECONDS, TEAM_TIMERS_QUEUE_SECONDS, TEAM_TIMERS_CURRENT_SECONDS,
 # TEAM_TIMERS_FINISHED_SECONDS, TEAM_TIMERS_FINISHED_CALL_SECONDS,
-# TEAM_TIMERS_COORDINATOR_SWEEP_SECONDS, TEAM_TIMERS_QUOTA_SECONDS,
+# TEAM_TIMERS_COORDINATOR_SWEEP_SECONDS, TEAM_TIMERS_LIMIT_LOOK_SECONDS, TEAM_TIMERS_QUOTA_SECONDS,
 # TEAM_TIMERS_QUOTA_USAGE_SECONDS, TEAM_TIMERS_GITHUB_SECONDS, TEAM_TIMERS_TMP_SECONDS,
 # TEAM_TIMERS_DISK_SECONDS, TEAM_TIMERS_THREADS_SECONDS, TEAM_TIMERS_DIGEST_SECONDS,
-# TEAM_TIMERS_CAPACITY_SECONDS,
-# TEAM_TIMERS_LEVEL_SECONDS, TEAM_TIMERS_SWEEP_SECONDS, TEAM_TIMERS_JANITOR_SECONDS,
-# TEAM_TIMERS_RUN_SECONDS, TEAM_TIMERS_LOCK_SECONDS and TEAM_TIMERS_KILL_SECONDS replace the
-# checkpoint step's 300 s, the queue step's 60 s, the current step's 120 s, the finished step's 90 s
-# after which no stop starts, its 30 s for each call (the back step's and the coordinator step's
-# session lists' too), the coordinator step's 60 s for its sweep, the quota
-# step's 60 s for its status and 60 s for its usage read, the github step's 20 s, the tmp step's,
-# the threads step's and the digest step's 120 s, the disk step's 180 s, the capacity step's 60 s for each of its
-# commands, the level step's 300 s, the sweep's 300 s, the janitor's 1200 s, the run's 4320 s,
-# enable's 60 s wait for the run's lock and the 10 s after a time limit at which a command still
-# running is killed, TEAM_TIMERS_FAILURES_DAYS the failures log's 30 days, and
-# TEAM_TIMERS_HEALTH_RUNS, TEAM_TIMERS_HEALTH_STALE_MINUTES, TEAM_TIMERS_HEALTH_STEP_RUNS and
-# TEAM_TIMERS_HEALTH_UNATTENDED_MINUTES the health view's and the alerts' 2 runs, 15 minutes, 12
-# runs and 60 minutes (the tests' seams). The notices (the alerts, the offline notice, the
-# login-refused notice and the quota's and GitHub's crossings) are teamd's, kept in the ledger
-# (team notice list).
+# TEAM_TIMERS_CAPACITY_SECONDS, TEAM_TIMERS_LEVEL_SECONDS, TEAM_TIMERS_SWEEP_SECONDS,
+# TEAM_TIMERS_JANITOR_SECONDS, TEAM_TIMERS_RUN_SECONDS, TEAM_TIMERS_LOCK_SECONDS and
+# TEAM_TIMERS_KILL_SECONDS replace the checkpoint step's 300 s, the queue step's 60 s, the current
+# step's 120 s, the finished step's 90 s after which no stop starts, its 30 s for each call (the
+# back step's session list's and the coordinator step's session lists, stops and removals too), the
+# coordinator step's 60 s for its sweep and 10 s for its quota read, the quota step's 60 s for its
+# status and 60 s for its usage read, the github step's 20 s, the tmp step's, the threads step's and
+# the digest step's 120 s, the disk step's 180 s, the capacity step's 60 s for each of its commands,
+# the level step's 300 s, the sweep's 300 s, the janitor's 1200 s, the run's 4320 s, enable's 60 s
+# wait for the run's lock and the 10 s after a time limit at which a command still running is
+# killed, TEAM_TIMERS_FAILURES_DAYS the failures log's 30 days, and TEAM_TIMERS_HEALTH_RUNS,
+# TEAM_TIMERS_HEALTH_STALE_MINUTES,
+# TEAM_TIMERS_HEALTH_STEP_RUNS, TEAM_TIMERS_HEALTH_UNATTENDED_MINUTES and
+# TEAM_TIMERS_HEALTH_CORES_MINUTES the health view's and the alerts' 2 runs, 15 minutes, 12 runs, 60
+# minutes unattended and 60 minutes of full cores, and TEAM_BOOT_TIME (seconds since the epoch)
+# this boot's start (the tests' seams). The notices (the alerts, the offline notice, the
+# login-refused notice and the quota's and GitHub's crossings) are teamd's, kept in the ledger (team
+# notice list).
 # Exit 0 done, 1 refused or a step failed, 2 usage error, 75 GitHub unreachable or the lease
 # unconfirmed.
 # An assistant session is refused disable, enable and run, the coordinator's acts (assistant_refusal
@@ -544,21 +644,28 @@ RETRY_SECONDS=60
 # Seconds: the most each step after the lease step may take on the holder, each command stopped then
 # and killed KILL_SECONDS later: the checkpoint 300 (CHECKPOINT_TIMEOUT), the current step 120
 # (CURRENT_TIMEOUT), the queue step 60 (QUEUE_TIMEOUT), the coordinator step's session list 30
-# (FINISHED_CALL_TIMEOUT) and sweep 60 (COORDINATOR_SWEEP_TIMEOUT), the quota step 120 (its usage
-# read 60, QUOTA_USAGE_TIMEOUT, and its status 60, QUOTA_TIMEOUT), the github step 20 (GITHUB_TIMEOUT), the tmp step 120 (TMP_TIMEOUT), the disk
-# step 180 (DISK_TIMEOUT), the threads step 120
-# (THREADS_TIMEOUT), the digest step 120 (DIGEST_TIMEOUT), the finished step 120 (its session list and each stop 30 s,
+# (FINISHED_CALL_TIMEOUT), sweep 60 (COORDINATOR_SWEEP_TIMEOUT) and quota read 10
+# (LIMIT_LOOK_TIMEOUT), the quota step 220 (its usage read 60, QUOTA_USAGE_TIMEOUT, its status 60,
+# QUOTA_TIMEOUT, and the appends of the week's stop or its end 100: none started 60 s into them,
+# WEEK_STOP_TIMEOUT, and one last append's 40), the github step 40 (each login's read 20,
+# GITHUB_TIMEOUT: the owner's, and the worker login's when bin/lib/worker-login names one), the tmp
+# step 120 (TMP_TIMEOUT), the disk step 180 (DISK_TIMEOUT), the threads step 120 (THREADS_TIMEOUT),
+# the digest step 120 (DIGEST_TIMEOUT), the finished step 120 (its session list and each stop 30 s,
 # FINISHED_CALL_TIMEOUT, and no stop started once FINISHED_TIMEOUT has passed, so at most 90 s and
-# one last stop's 30), the capacity step's sample and place 60 each, the level step 300, the sweep
-# 300, the pack 300, the janitor 1200 and, on macOS only, the suite step 120 (SUITE_TIMEOUT). That is
-# 3710 s in all, 3910 s with the kills (10 s each for the other steps' nineteen commands and the
-# finished step's last stop), about 65 minutes; on Linux, 120 s and one kill less. The
-# lease step leaves a lease unrenewed only under 14 minutes old, so a run that hits every limit ends
-# with it about 79 minutes old, past the lease's hour (team-model's TTL_MINUTES), and the next run
-# starts at the next mark, up to INTERVAL minutes and SLACK_SECONDS later, and renews behind its
-# read of origin. Another machine that has seen no renewal for that hour reads the lease as stale:
-# team lease take is refused there with exit 1, not 75, and team-resume there stops and names
-# --steal, with --wait too. The holder still holds it, and the renewal makes it fresh again.
+# one last stop's 30), the capacity step's sample, load read and place 60 each, the level step 300,
+# the sweep 300, the pack 300, the janitor 1200 and, on macOS only, the suite step 120
+# (SUITE_TIMEOUT). That is 3900 s in all, 4130 s with the kills (10 s each for the other steps'
+# twenty-two commands and the finished step's last stop), about 69 minutes; on Linux, 120 s and one
+# kill less. A headless host's coordinator step, on Linux only, may add 180 s and six kills to clear
+# a dead coordinator and assistant (two more session lists, and a claude stop and a claude rm for
+# each, each FINISHED_CALL_TIMEOUT), so 4240 s there, about 71 minutes. The lease step leaves a
+# lease unrenewed only under 14 minutes old, so a run that hits every limit ends with it about 83
+# minutes old (85 on a headless host), past the lease's hour (team-model's TTL_MINUTES), and the
+# next run starts at the next mark, up to INTERVAL minutes and SLACK_SECONDS later, and renews
+# behind its read of origin.
+# Another machine that has seen no renewal for that hour reads the lease as stale: team lease take
+# is refused there with exit 1, not 75, and team-resume there stops and names --steal, with --wait
+# too. The holder still holds it, and the renewal makes it fresh again.
 # RUN_TIMEOUT, 72 minutes, stops a run that outlasts all of that (a hang before the steps, or in a
 # command no step's limit reaches), so one hang never ends the renewals and checkpoints for good.
 CHECKPOINT_TIMEOUT=${TEAM_TIMERS_CHECKPOINT_SECONDS:-300}
@@ -570,8 +677,12 @@ CURRENT_TIMEOUT=${TEAM_TIMERS_CURRENT_SECONDS:-120}
 FINISHED_TIMEOUT=${TEAM_TIMERS_FINISHED_SECONDS:-90}
 FINISHED_CALL_TIMEOUT=${TEAM_TIMERS_FINISHED_CALL_SECONDS:-30}
 COORDINATOR_SWEEP_TIMEOUT=${TEAM_TIMERS_COORDINATOR_SWEEP_SECONDS:-60}
+LIMIT_LOOK_TIMEOUT=${TEAM_TIMERS_LIMIT_LOOK_SECONDS:-10}
 QUOTA_TIMEOUT=${TEAM_TIMERS_QUOTA_SECONDS:-60}
 QUOTA_USAGE_TIMEOUT=${TEAM_TIMERS_QUOTA_USAGE_SECONDS:-60}
+# Seconds: the quota step starts no append of the week's stop or its end this long into them; the
+# next run logs what is left.
+WEEK_STOP_TIMEOUT=60
 GITHUB_TIMEOUT=${TEAM_TIMERS_GITHUB_SECONDS:-20}
 TMP_TIMEOUT=${TEAM_TIMERS_TMP_SECONDS:-120}
 DISK_TIMEOUT=${TEAM_TIMERS_DISK_SECONDS:-180}
@@ -592,6 +703,8 @@ LOCK_SECONDS=${TEAM_TIMERS_LOCK_SECONDS:-60}
 PACK_TIMEOUT=300
 # The most of a checkpoint's problem lines (its stderr) one run logs; a count stands for the rest.
 CHECKPOINT_PROBLEM_LINES=20
+# Seconds: the least between two starts of a coordinator a headless host's heartbeat makes.
+RESTART_SECONDS=3600
 # Seconds between the watch's looks at the offline flag.
 WATCH_SECONDS=60
 LOG_KEEP=1000
@@ -604,17 +717,19 @@ SERVICE=agent-team-heartbeat
 HEARTBEAT_LABEL=agent-team.heartbeat
 CAFFEINATE_LABEL=agent-team.caffeinate
 
-usage="usage: team-timers enable | disable | status [--json] | health [--json] | run | watch [--once]"
-command=${1:-} json=0 once=0
+usage="usage: team-timers enable [--keep-disabled] | disable | status [--json] | health [--json] | run | watch [--once]"
+command=${1:-} json=0 once=0 keep_disabled=0
 if [[ $command == @(disable|enable|run) ]] && why=$(assistant_refusal "runs no team-timers $command"); then die "$why"; fi
 case $command in
-  enable | disable | run) [[ $# -eq 1 ]] || usage_error "$usage" ;;
+  disable | run) [[ $# -eq 1 ]] || usage_error "$usage" ;;
+  enable) [[ $# -eq 1 || ($# -eq 2 && $2 == --keep-disabled) ]] || usage_error "$usage" ;;
   status | health) [[ $# -eq 1 || ($# -eq 2 && $2 == --json) ]] || usage_error "$usage" ;;
   watch) [[ $# -eq 1 || ($# -eq 2 && $2 == --once) ]] || usage_error "$usage" ;;
   *) usage_error "$usage" ;;
 esac
 [[ ${2:-} != --json ]] || json=1
 [[ ${2:-} != --once ]] || once=1
+[[ ${2:-} != --keep-disabled ]] || keep_disabled=1
 
 bin=$(dirname "$TEAM_LIB")
 program=$bin/team-timers
@@ -722,12 +837,21 @@ remove_timer() {
   removed_timer=1
 }
 
+# enable --keep-disabled, once teamd is ensured: whether the heartbeat is disabled, which enable
+# then says and leaves so. With the option enable never writes the flag, so one that disable removes
+# stays removed.
+left_disabled() {
+  ((keep_disabled)) && [[ ! -e $enabled_flag ]] || return 1
+  echo "the heartbeat is disabled, and stays so"
+}
+
 enable_systemd() {
   local already=0 removed=''
   teamd_run service ensure --path
   [[ -z $TEAMD_OUT ]] || printf '%s\n' "$TEAMD_OUT"
+  ! left_disabled || return 0
   [[ ! -e $enabled_flag ]] || already=1
-  : >>"$enabled_flag"
+  ((keep_disabled)) || : >>"$enabled_flag"
   remove_timer
   if ((already && !removed_timer)); then
     echo "the heartbeat is already enabled: teamd runs $program run every $INTERVAL minutes"
@@ -778,8 +902,9 @@ enable_launchd() {
   local already=0 changed=0 plist=$agents/$CAFFEINATE_LABEL.plist
   teamd_run service ensure --path
   [[ -z $TEAMD_OUT ]] || printf '%s\n' "$TEAMD_OUT"
+  ! left_disabled || return 0
   [[ ! -e $enabled_flag ]] || already=1
-  : >>"$enabled_flag"
+  ((keep_disabled)) || : >>"$enabled_flag"
   if write_if_changed "$(caffeinate_plist)" "$plist"; then
     ! loaded "$CAFFEINATE_LABEL" || launchctl bootout "$domain/$CAFFEINATE_LABEL"
     launchctl bootstrap "$domain" "$plist"
@@ -800,7 +925,7 @@ enable_launchd() {
 
 disable_systemd() {
   local found=0 removed=''
-  [[ ! -e $enabled_flag ]] || { rm -f "$enabled_flag" && found=1; }
+  [[ ! -e $enabled_flag ]] || { remove_flag && found=1; }
   remove_timer
   if ((!found && !removed_timer)); then
     echo "the heartbeat is not installed; nothing to disable"
@@ -810,11 +935,11 @@ disable_systemd() {
   echo "the heartbeat is disabled: teamd keeps serving and runs no heartbeat$removed"
 }
 
-# As on Linux, with caffeinate's job in place of the old timer: its plist goes first, so nothing loads
-# it at the next login, then its job; and the old heartbeat job removed without waiting.
+# As on Linux, with caffeinate's job in place of the old timer: its plist goes first, so nothing
+# loads it at the next login, then its job; and the old heartbeat job removed without waiting.
 disable_launchd() {
   local found=0 caffeinate=''
-  [[ ! -e $enabled_flag ]] || { rm -f "$enabled_flag" && found=1; }
+  [[ ! -e $enabled_flag ]] || { remove_flag && found=1; }
   [[ ! -f $agents/$CAFFEINATE_LABEL.plist ]] || { rm -f "$agents/$CAFFEINATE_LABEL.plist" && caffeinate=1; }
   ! loaded "$CAFFEINATE_LABEL" || { launchctl bootout "$domain/$CAFFEINATE_LABEL" && caffeinate=1; }
   remove_old_job nowait
@@ -877,7 +1002,8 @@ status() {
 health_seams() {
   jq -cn --arg runs "${TEAM_TIMERS_HEALTH_RUNS:-}" --arg stale "${TEAM_TIMERS_HEALTH_STALE_MINUTES:-}" \
     --arg step "${TEAM_TIMERS_HEALTH_STEP_RUNS:-}" --arg unattended "${TEAM_TIMERS_HEALTH_UNATTENDED_MINUTES:-}" \
-    '{runs: $runs, stale_minutes: $stale, step_runs: $step, unattended_minutes: $unattended}'
+    --arg cores "${TEAM_TIMERS_HEALTH_CORES_MINUTES:-}" \
+    '{runs: $runs, stale_minutes: $stale, step_runs: $step, unattended_minutes: $unattended, cores_minutes: $cores}'
 }
 
 # The health view of the machine <name>, from the health record, the lease record and the fence
@@ -1178,7 +1304,8 @@ notices_of() {
 }
 
 # What NOTICE_ANSWER's action <do> on the notice of <key> did: the action as JSON, empty for none;
-# with ok, succeeds only when it went; with reason, its reason: notice_acted <key> <do> [ok | reason]
+# with ok, succeeds only when it went; with reason, its reason: notice_acted <key> <do> [ok |
+# reason]
 notice_acted() {
   local acted
   acted=$(jq -c --arg key "$1" --arg act "$2" 'first(.actions[] | select(.key == $key and .do == $act)) // empty' <<<"$NOTICE_ANSWER")
@@ -1269,11 +1396,11 @@ alerts_step() {
   done < <(jq -c '.actions[]' <<<"$NOTICE_ANSWER")
 }
 
-# The lease step: renew on the holder once the last renewal is RENEW_MINUTES old, or at once when
-# it is stamped more than a minute ahead of this clock (put back since), whose age would say nothing
-# of when the next is due. A status that reads the lease lost fences this machine itself and answers the fence as
-# fenced_now, logged here; a lost reading without one finds the machine fenced already, so nothing
-# renews to fence it again.
+# The lease step: renew on the holder once the last renewal is RENEW_MINUTES old, or at once when it
+# is stamped more than a minute ahead of this clock (put back since), whose age would say nothing of
+# when the next is due. A status that reads the lease lost fences this machine itself and answers
+# the fence as fenced_now, logged here; a lost reading without one finds the machine fenced already,
+# so nothing renews to fence it again.
 lease_step() {
   local desc rc=0 holder epoch age fenced_now
   desc=$(team team lease status --json 2>"$err") || rc=$?
@@ -1418,11 +1545,67 @@ quota_usage_read() {
   esac
 }
 
+# The lines of the ledger $1 that week_stop_events needs for the week $2 (team-quota status --json's
+# week). While the week is out, every line, since any open task with unfinished work may get a park.
+# Else the lines naming a task that a stop park was ever logged for, found by the text its reason
+# starts with, so a run with none parses none of them. Fails when the ledger cannot be read.
+week_stop_lines() {
+  local found ids status=0
+  if jq -e '.used >= 100 and (.reset | not)' <<<"$2" >/dev/null; then
+    cat "$1"
+    return
+  fi
+  found=$(grep -aF -- "$(ledger_jq week_stop_start -nr)" "$1") || status=$?
+  ((status != 1)) || return 0
+  ((status == 0)) || return "$status"
+  ids=$(jq -Rrn '[inputs | fromjson? | .task | strings | select(test("^T[1-9][0-9]*$"))]
+    | unique | join("|")' <<<"$found") || return
+  [[ -n $ids ]] || return 0
+  grep -aE "\"task\" *: *\"($ids)\"" "$1" || (($? == 1))
+}
+
+# Bring the ledger in line with the week of the quota status just read (QUOTA_STATUS), with no
+# state of its own (week_stop_events, bin/lib/ledger.jq), and log what it appended. With no reading
+# of the week, or no ledger, it does nothing. The first append that fails ends it; WEEK_STOP_ERROR
+# holds why that append, or the read of the ledger before it, failed, and is empty when neither did.
+week_stop() {
+  local ledger=$TEAM_HOME/ledger.jsonl week lines kind event start logged=0 appended='' tasks done_line
+  WEEK_STOP_ERROR=''
+  week=$(jq -c .week <<<"$QUOTA_STATUS")
+  [[ $week != null && -e $ledger ]] || return 0
+  if ! lines=$(week_stop_lines "$ledger" "$week" 2>"$err" |
+    ledger_jq 'ledger_events | week_stop_events($week) | "\(.event) \(tojson)"' -ncRr \
+      --argjson week "$week" 2>>"$err"); then
+    WEEK_STOP_ERROR="cannot read the ledger for the week's stop: $(first_error)"
+    return 0
+  fi
+  start=$SECONDS
+  while read -r kind event; do
+    [[ -n $kind ]] || continue
+    ((SECONDS - start < WEEK_STOP_TIMEOUT)) || break
+    # In a subshell, since a refusal dies; with seconds, so a missing teamd is one and not a build.
+    if ! (ledger_append "$event" 10) {run_fd}>&- 2>"$err"; then
+      WEEK_STOP_ERROR="cannot log the week's stop: $(first_error)"
+      break
+    fi
+    appended=$kind logged=$((logged + 1))
+  done <<<"$lines"
+  ((logged)) || return 0
+  tasks="$logged tasks"
+  ((logged != 1)) || tasks='1 task'
+  case $appended in
+  paused) done_line="logged the limit on $tasks" ;;
+  resumed) done_line="the week is back, resumed $tasks" ;;
+  esac
+  log quota "seven_day/$(jq -r .resets_at <<<"$week"): $done_line"
+}
+
 # The quota step, on the holder after the alert step, as the header's quota says: first the usage
 # read, then the crossings of team-quota status --json (bin/lib/quota.sh's quota_read) as notices
 # of the quota source, which teamd judges (team notice judge) with no holding, since a crossing is
 # the team's, not a lease's; each kept for the posted digest, never posted, and closed when its
-# window resets. A team-quota status that fails or is stopped and a judging that fails fail the
+# window resets. Last, the week's stop or its end in the ledger (week_stop). A team-quota status
+# that fails or is stopped, a judging that fails and a ledger read or append that fails fail the
 # step; the usage read never does.
 quota_step() {
   local why='' kept wanted
@@ -1434,13 +1617,17 @@ quota_step() {
       ! wanted=$(jq -cn --argjson notices "$kept" --argjson status "$QUOTA_STATUS" "{notices: \$notices} | $QUOTA_PLAN" 2>"$err") ||
       ! notice_judge quota quota "$wanted"; then
       why="cannot judge the quota notices: $(first_error)"
+    else
+      crossing_log quota "$(date +%s)"
     fi
+    # Judged or not: the ledger's stop does not wait for the notices.
+    week_stop
+    [[ -z $WEEK_STOP_ERROR ]] || why=${why:+$why; }$WEEK_STOP_ERROR
   fi
   if [[ -n $why ]]; then
     step_failed quota "$why"
     return 0
   fi
-  crossing_log quota "$(date +%s)"
   step_ok quota
 }
 
@@ -1509,11 +1696,12 @@ def github_text($t):
 # The github step, on the holder after the quota step, as the header's github says: on the owner
 # login, and on the worker login when bin/lib/worker-login names one, gh api rate_limit, which
 # GitHub does not count (GITHUB_TIMEOUT, killed KILL_SECONDS later), its core and graphql written to
-# that login's budget.json (bin/lib/github-api.sh's gh_use_login), and each crossing of 70% or 90% of
-# an hour's limit a notice of the github source, judged by teamd with no holding as the quota's are,
-# kept for the posted digest, never posted, and closed when its reset passes. A read that fails or
-# is stopped, a worker login named but not on this machine and a judging that fails fail the step
-# alone, never the run; the other login's reading is still written and judged. A bin/lib/worker-login
+# that login's budget.json (bin/lib/github-api.sh's gh_use_login), and each crossing of 70% or 90%
+# of an hour's limit a notice of the github source, judged by teamd with no holding as the quota's
+# are, kept for the posted digest, never posted, and closed when its reset passes. A read that fails
+# or is stopped, a worker login named but not on this machine and a judging that fails fail the step
+# alone, never the run; the other login's reading is still written and judged. A
+# bin/lib/worker-login
 # that is not one login=<name> line fails the lease step first, which ends the run before this step,
 # so the step's own refusal of it is met only when the file changes between the two.
 github_step() {
@@ -1595,9 +1783,9 @@ github_rate_limit() {
 }
 
 # The threads step, on the holder after the disk step, which archives nothing on an inbox teamd
-# cannot answer or whose rules last failed (thread_waiting in bin/lib/threads.sh): team-thread archive (THREADS_TIMEOUT,
-# killed KILL_SECONDS later), each line it prints logged; a pass that fails or is stopped fails
-# this step alone, never the run, since Discord may be down.
+# cannot answer or whose rules last failed (thread_waiting in bin/lib/threads.sh): team-thread
+# archive (THREADS_TIMEOUT, killed KILL_SECONDS later), each line it prints logged; a pass that
+# fails or is stopped fails this step alone, never the run, since Discord may be down.
 threads_step() {
   run_step --fails-no-run threads "$THREADS_TIMEOUT" team-thread archive
 }
@@ -1650,11 +1838,35 @@ finished_warning() {
   step_fail finished "$1"
 }
 
-# The capacity step, on the holder after the finished step: team-capacity sample, then
-# team-capacity place --quiet, every run, each with its own time limit.
+# The capacity step, on the holder after the finished step: team-capacity sample, once that went
+# well the cores' read, then team-capacity place --quiet, every run, each with its own time limit.
 capacity_step() {
   run_step capacity "$CAPACITY_TIMEOUT" team-capacity sample
+  ((step_rc != 0)) || cores_read
   run_step capacity "$CAPACITY_TIMEOUT" team-capacity place --quiet
+}
+
+# Whether the machine's cores are full, and since when, as team-capacity load --json reads it, for
+# the health record; a read that fails is the capacity step failing with its reason, and the record
+# keeps what it holds.
+cores_read() {
+  local rc=0 out why='' at fact=''
+  at=$(date -u +%FT%TZ)
+  out=$(TEAM_HOME=$TEAM_HOME timeout --kill-after="$KILL_SECONDS" "$CAPACITY_TIMEOUT" "$bin/team-capacity" load --json 2>"$err" {run_fd}>&- ) || rc=$?
+  case $rc in
+    0)
+      fact=$(jq -c --arg at "$at" 'objects | select(.full | type == "boolean")
+        | {cores: {at: $at, full, since, says}}' <<<"$out" 2>/dev/null) || fact=''
+      [[ -n $fact ]] || why="team-capacity load --json printed no load"
+      ;;
+    124 | 137) why="timed out after $CAPACITY_TIMEOUT s" ;;
+    *) why=$(grep -q . "$err" && first_error || echo "team-capacity exited $rc") ;;
+  esac
+  if [[ -n $why ]]; then
+    step_failed capacity "$why"
+    return 0
+  fi
+  run_fact "$fact"
 }
 
 # The level step, on the holder after the capacity step: team-level tick, every run.
@@ -1733,12 +1945,13 @@ step_on() {
 # line it prints, and a failure logged with its first error, which fails the run (step_failed)
 # unless --fails-no-run is given, when it fails the step alone. With --warns, each line a command
 # that exits 0 says on stderr is a problem line too, its "team-<name>: " dropped, the step still
-# having gone well.
+# having gone well. The command's exit status is left in step_rc.
 run_step() {
   local rc=0 out line why fails_run=1 warns=''
   [[ $1 != --fails-no-run ]] || { fails_run='' && shift; }
   [[ $1 != --warns ]] || { warns=1 && shift; }
   out=$(TEAM_HOME=$TEAM_HOME timeout --kill-after="$KILL_SECONDS" "$2" "$bin/$3" "${@:4}" 2>"$err" {run_fd}>&-) || rc=$?
+  step_rc=$rc
   while IFS= read -r line; do
     [[ -z $line ]] || log "$1" "$line"
   done <<<"$out"
@@ -1847,7 +2060,7 @@ run_ended() {
 ledger_step() {
   local file=$TEAM_HOME/ledger.jsonl scan
   [[ -e $file ]] || file=/dev/null
-  if ! scan=$(jq -nRc -L "$TEAM_LIB" 'include "health"; ledger_scan' "$file" 2>"$err"); then
+  if ! scan=$(ledger_jq --include health 'ledger_scan(is_week_stop)' -nRc "$file" 2>"$err"); then
     step_failed ledger "cannot read $file: $(first_error)"
     return 0
   fi
@@ -1862,8 +2075,8 @@ ledger_step() {
 # The current step, on the holder after the ledger step and before the queue step: team-current
 # reconcile (CURRENT_TIMEOUT, killed KILL_SECONDS later) of both lists, each line it prints logged,
 # and each line a reconcile that went well says on stderr (an item kept since its condition cannot
-# be checked) logged as a problem line; one that fails or is stopped
-# fails this step alone, never the run, as the queue step's tidy does.
+# be checked) logged as a problem line; one that fails or is stopped fails this step alone, never
+# the run, as the queue step's tidy does.
 current_step() {
   run_step --fails-no-run --warns current "$CURRENT_TIMEOUT" team-current reconcile
 }
@@ -1878,28 +2091,249 @@ queue_step() {
   run_step --fails-no-run queue "$QUEUE_TIMEOUT" team queue tidy
 }
 
+# Set $sessions to the live session list, or fail with the reason in $list_why: session_list [--all]
+session_list() {
+  local rc=0
+  list_why=''
+  sessions=$(timeout --kill-after="$KILL_SECONDS" "$FINISHED_CALL_TIMEOUT" claude agents --json "$@" 2>"$err" </dev/null {run_fd}>&- ) || rc=$?
+  case $rc in
+    0) jq -e 'type == "array"' <<<"$sessions" >/dev/null 2>&1 || list_why="it printed no JSON list" ;;
+    124 | 137) list_why="timed out after $FINISHED_CALL_TIMEOUT s" ;;
+    *) list_why=$(grep -q . "$err" && first_error || echo "claude agents exited $rc") ;;
+  esac
+  [[ -z $list_why ]]
+}
+
+# This boot's start in epoch seconds: btime in /proc/stat (TEAM_BOOT_TIME, for the tests).
+boot_time() {
+  if [[ -n ${TEAM_BOOT_TIME:-} ]]; then
+    echo "$TEAM_BOOT_TIME"
+  else
+    awk '$1 == "btime" { print $2 }' /proc/stat
+  fi
+}
+
+# The jobs of the --all list in $sessions, each with its id and whether it is live: its state is
+# not stopped, its pid names a running process, and it did not start before this boot.
+judged_jobs() {
+  local running
+  running=$(jq -r '.[] | objects | .pid | numbers | select(. > 0)' <<<"$sessions" |
+    while read -r pid; do ! kill -0 "$pid" 2>/dev/null || echo "$pid"; done | jq -cs .)
+  jq -c --argjson running "$running" --argjson boot "$boot" 'map(objects
+    | . + {id: (.id // ((.sessionId // "")[:8])),
+           live: (.state != "stopped" and (.pid as $pid | $running | any(. == $pid))
+                  and ((.startedAt | type) != "number" or .startedAt >= $boot * 1000))})' <<<"$sessions"
+}
+
+# The coordinator's restart record, one that does not read taken as none, and so is each time in
+# it from before this boot.
+read_restart() {
+  jq -ce --argjson boot "$boot" '
+    def of_this_boot: if type == "string" and fromdateiso8601 >= $boot then . else null end;
+    (.last_live_at | of_this_boot) as $live
+    | {last_live_at: $live, last_live: (if $live then .last_live else null end),
+       missing_since: (.missing_since | of_this_boot),
+       starts: [.starts[]? | select(.at | of_this_boot)], stopped: [.stopped[]? | strings]}' \
+    "$restart_record" 2>/dev/null ||
+    echo '{"last_live_at":null,"last_live":null,"missing_since":null,"starts":[],"stopped":[]}'
+}
+
+# Change $restart: restart_set <jq filter> [<jq args>...]
+restart_set() {
+  restart=$(jq -c "${@:2}" "$1" <<<"$restart")
+}
+
+# Write $restart, with its last 20 starts and 50 stopped ids, whole and then moved into place.
+keep_restart() {
+  if ! jq -c '.starts |= .[-20:] | .stopped |= .[-50:]' <<<"$restart" >"$restart_record.$$" 2>"$err" ||
+    ! mv -f "$restart_record.$$" "$restart_record" 2>"$err"; then
+    problem coordinator "failed: cannot write $restart_record ($(first_error)); nothing starts"
+    return 1
+  fi
+}
+
+# Start team-resume or claude-coordinator detached from the run, so it holds neither the run nor
+# its lock, the start counted on disk before it is made: heartbeat_start <script> <args...>
+# It holds a shared lock of the enabled flag over the start, which disable takes alone to remove
+# the flag (remove_flag), so no start is made once disable has returned, by a run already under way
+# either. Fails with nothing counted when the heartbeat is disabled.
+heartbeat_start() {
+  local flag_fd
+  if [[ ! -e $enabled_flag ]] || ! exec {flag_fd}<"$enabled_flag" || ! flock -s "$flag_fd" ||
+    [[ ! -e $enabled_flag ]]; then
+    log coordinator "the heartbeat is disabled; it starts nothing (team-timers enable)"
+    return 1
+  fi
+  restart_set '.starts += [{at: $at, kind: $kind}]' --arg at "$(date -u +%FT%TZ)" --arg kind "$1"
+  if ! keep_restart; then
+    exec {flag_fd}<&-
+    return 1
+  fi
+  # team-resume's doctor reads the health record, so it is this run's before the start.
+  write_record ''
+  if ! detached "$state/coordinator-starts.log" env -u TEAM_HEARTBEAT_JOB TEAM_HOME="$TEAM_HOME" "$bin/$1" "${@:2}"; then
+    problem coordinator "failed: cannot start $1"
+    exec {flag_fd}<&-
+    return 1
+  fi
+  exec {flag_fd}<&-
+}
+
+# Remove the enabled flag, once no start heartbeat_start is making holds it.
+remove_flag() {
+  local flag_fd
+  exec {flag_fd}<"$enabled_flag"
+  flock "$flag_fd"
+  rm -f "$enabled_flag"
+  exec {flag_fd}<&-
+}
+
+# The ids of the jobs in $jobs, of the names given, that are neither stopped nor live.
+dead_jobs() {
+  jq -r '.[] | select((.name as $name | $ARGS.positional | any(. == $name)) and .state != "stopped" and (.live | not))
+    | .id' --args "$@" <<<"$jobs"
+}
+
+# Set $left to those of the ids given that a list read now holds and not stopped, or to all of
+# them, failing with $list_why, when it does not read: still_listed <id>...
+still_listed() {
+  if ! session_list --all; then
+    left=("$@")
+    return 1
+  fi
+  mapfile -t left < <(jq -r '.[] | objects | select(.state != "stopped") | (.id // ((.sessionId // "")[:8]))
+    | select(. as $id | $ARGS.positional | any(. == $id))' --args "$@" <<<"$sessions")
+}
+
+# Clear each dead job of the names given, for which claude-coordinator's one-coordinator check
+# would else refuse the start: claude stop, its id on disk first so no later run takes the stop
+# for Daniel's, then claude rm for one still listed. Fails when one cannot be cleared.
+# clear_dead <name>...
+clear_dead() {
+  local ids left id out why=''
+  mapfile -t ids < <(dead_jobs "$@")
+  ((${#ids[@]})) || return 0
+  for id in "${ids[@]}"; do
+    restart_set '.stopped += [$id]' --arg id "$id"
+    keep_restart || return 1
+    # A job with no process may have nothing to stop.
+    timeout --kill-after="$KILL_SECONDS" "$FINISHED_CALL_TIMEOUT" claude stop "$id" >/dev/null 2>&1 </dev/null {run_fd}>&- || true
+  done
+  if still_listed "${ids[@]}"; then
+    ((${#left[@]})) || return 0
+    for id in "${left[@]}"; do
+      out=$(timeout --kill-after="$KILL_SECONDS" "$FINISHED_CALL_TIMEOUT" claude rm "$id" 2>&1 </dev/null {run_fd}>&- ) ||
+        why=${out%%$'\n'*}
+    done
+    if still_listed "${left[@]}"; then
+      ((${#left[@]})) || return 0
+      why=${why:-claude rm left it listed}
+    else
+      why="cannot read the session list: $list_why"
+    fi
+  else
+    why="cannot read the session list: $list_why"
+  fi
+  for id in "${left[@]}"; do
+    problem coordinator "cannot clear the dead session $id ($why); claude rm $id by hand"
+  done
+  return 1
+}
+
+# The id of the job whose bare claude stop holds, if one does: the newest coordinator job of this
+# boot, among those listed and the last one seen live, is listed stopped and the heartbeat did not
+# stop it.
+bare_stop() {
+  jq -r --argjson restart "$restart" --argjson boot "$boot" '
+    [.[] | select(.name == "coordinator" and ((.startedAt | type) != "number" or .startedAt >= $boot * 1000))
+         | {id, at: (.startedAt // 0), stopped: (.state == "stopped")}] as $listed
+    | $listed + [$restart.last_live // empty | select(.id as $id | $listed | any(.id == $id) | not)
+                 | {id, at: (.started_at // 0), stopped: false}]
+    | max_by(.at) // empty
+    | select(.stopped and (.id as $id | $restart.stopped | any(. == $id) | not)) | .id' <<<"$jobs"
+}
+
+# What a headless holder does about a coordinator that is missing, the first rule that applies,
+# each saying itself; the header's coordinator step has the rules.
+start_missing() {
+  local now live missing last too_soon='' stopped seen prompt
+  now=$(date +%s)
+  if live=$(jq -ce 'map(select(.live and .name == "coordinator")) | max_by(.startedAt) // empty' <<<"$jobs"); then
+    restart_set '.last_live_at = $at | .last_live = {id: $job.id, started_at: $job.startedAt} | .missing_since = null' \
+      --arg at "$(date -u +%FT%TZ)" --argjson job "$live"
+    log coordinator "session $(jq -r .id <<<"$live") is live"
+    return 0
+  fi
+  missing=$(jq -r '.missing_since // ""' <<<"$restart")
+  [[ -n $missing ]] || restart_set '.missing_since = $at' --arg at "$(date -u +%FT%TZ)"
+  if ! flock -n "$state/resume.lock" true; then
+    log coordinator "a team-resume is running; the heartbeat starts nothing beside it"
+    return 0
+  fi
+  if [[ -e $state/coordinator-stopped ]]; then
+    log coordinator "stopped by hand; the heartbeat starts none (claude-coordinator --stop)"
+    return 0
+  fi
+  stopped=$(bare_stop)
+  if [[ -n $stopped ]]; then
+    log coordinator "stopped by hand; the heartbeat starts none (claude stop $stopped, until the next boot)"
+    return 0
+  fi
+  seen=$(jq -r '.last_live_at // ""' <<<"$restart")
+  last=$(jq -r '[.starts[].at | fromdateiso8601] | max // 0' <<<"$restart")
+  ((now - last >= RESTART_SECONDS)) ||
+    too_soon="the last start was at $(date -u -d "@$last" +%FT%TZ), so the next is at $(date -u -d "@$((last + RESTART_SECONDS))" +%FT%TZ) at the earliest"
+  if [[ -z $seen ]]; then
+    if [[ -n $too_soon ]]; then
+      log coordinator "none since the boot; $too_soon"
+      return 0
+    fi
+    clear_dead coordinator assistant || return 0
+    heartbeat_start team-resume --unless-stopped || return 0
+    log coordinator "none since the boot, started team-resume"
+    return 0
+  fi
+  if [[ -z $missing ]]; then
+    log coordinator "none live; ${too_soon:-claude-coordinator starts if none is at the next run either}"
+    return 0
+  fi
+  if [[ -n $too_soon ]]; then
+    log coordinator "none live since $missing; $too_soon"
+    return 0
+  fi
+  clear_dead coordinator || return 0
+  prompt="You are the coordinator, started again by the heartbeat on $machine at $(daniel_clock "@$now") after the last coordinator session ended. Read team-state and the sweep, catch up on #coordinator since $(daniel_clock "$seen"), and recover each worker as the recover-worker skill says."
+  heartbeat_start claude-coordinator --unless-stopped --prompt "$prompt" || return 0
+  log coordinator "started claude-coordinator, its last session gone since $missing"
+}
+
 # The coordinator step, on the holder after the queue step: one read of the live session list
 # (claude agents --json, FINISHED_CALL_TIMEOUT and killed KILL_SECONDS later) for a session named
-# coordinator and one named assistant, each by its exact name. Logs nothing while each is live,
-# and a problem line each run with none, the health record keeping since when; a list that cannot
-# be read is the step failing with that reason, concluding nothing about either. Never fails the
-# run, and never starts a session: that launches one in bypass mode, which is Daniel's to decide.
+# coordinator and one named assistant, each by its exact name. On a desktop host it logs nothing
+# while each is live; on any host it logs a problem line each run with none, the health record
+# keeping since when; a list that cannot be read is the step failing with that reason, concluding
+# nothing about either. Then the look at the sweep (sweep_findings). Never fails the run. On a
+# headless host the list is --all's, live is judged_jobs', and a coordinator that is missing is
+# started after that look (start_missing); on any other it starts no session, since that launches
+# one in bypass mode, which is Daniel's to decide.
 coordinator_step() {
-  local rc=0 out why='' name
-  out=$(timeout --kill-after="$KILL_SECONDS" "$FINISHED_CALL_TIMEOUT" claude agents --json 2>"$err" </dev/null {run_fd}>&-) || rc=$?
-  case $rc in
-    0) jq -e 'type == "array"' <<<"$out" >/dev/null 2>&1 || why="it printed no JSON list" ;;
-    124 | 137) why="timed out after $FINISHED_CALL_TIMEOUT s" ;;
-    *) why=$(grep -q . "$err" && first_error || echo "claude agents exited $rc") ;;
-  esac
-  if [[ -n $why ]]; then
-    problem coordinator "failed: cannot read the live session list (claude agents --json): $why"
-    step_fail coordinator "cannot read the live session list (claude agents --json): $why"
+  local all=() why sessions list_why name live jobs boot restart restart_record=$state/coordinator-restart.json
+  ! host_headless || all=(--all)
+  if ! session_list "${all[@]}"; then
+    why="cannot read the live session list (claude agents --json${all[0]:+ --all}): $list_why"
+    problem coordinator "failed: $why"
+    step_fail coordinator "$why"
     return 0
   fi
   step_ok coordinator
+  live=$sessions
+  if ((${#all[@]})); then
+    boot=$(boot_time)
+    jobs=$(judged_jobs)
+    live=$(jq -c 'map(select(.live))' <<<"$jobs")
+  fi
   for name in coordinator assistant; do
-    if jq -e --arg name "$name" 'any(.[]; type == "object" and .name == $name)' <<<"$out" >/dev/null; then
+    if jq -e --arg name "$name" 'any(.[]; type == "object" and .name == $name)' <<<"$live" >/dev/null; then
       run_fact "{\"${name}_live\": true}"
     else
       run_fact "{\"${name}_live\": false}"
@@ -1907,13 +2341,21 @@ coordinator_step() {
     fi
   done
   sweep_findings
+  if ((${#all[@]})); then
+    restart=$(read_restart)
+    start_missing
+    keep_restart || true
+  fi
 }
 
 # The coordinator step's look at the sweep: team-sweep --json (COORDINATOR_SWEEP_TIMEOUT, killed
 # KILL_SECONDS later), which exits 0 with [] and 1 with its findings, both a JSON list on stdout,
 # and 1 with nothing on stdout and the reason on stderr when it cannot look. The findings, dated at
 # the look, go to the health record; a sweep that cannot run is the step failing with its reason,
-# and the record keeps the findings it holds.
+# and the record keeps the findings it holds. With the findings goes what team-quota status (read by
+# quota_read, LIMIT_LOOK_TIMEOUT) says of usage at the look: out_of_usage, whether a fresh reading
+# has the 5-hour window or the week used up, and models_out, the models whose own week is. A quota
+# that cannot be read gives false and none, and is the quota step's to report.
 sweep_findings() {
   local rc=0 out why='' at line
   at=$(date -u +%FT%TZ)
@@ -1941,7 +2383,15 @@ sweep_findings() {
     step_fail coordinator "cannot run the sweep (team-sweep --json): $why"
     return 0
   fi
-  run_fact "$(jq -c --arg at "$at" '{findings: {at: $at, list: [.[] | objects | {task, kind, session, text}]}}' <<<"$out")"
+  quota_read "$LIMIT_LOOK_TIMEOUT" "$KILL_SECONDS" {run_fd}>&-
+  run_fact "$(jq -c --arg at "$at" --argjson quota "$QUOTA_STATUS" '
+    def used_up: .used >= 100 and .reset == false;
+    [$quota.windows[]?] as $windows
+    | {findings: {at: $at, list: [.[] | objects | {task, kind, session, text}],
+        out_of_usage: ($quota.fresh == true
+          and any($windows[]; (.name == "five_hour" or .name == "seven_day") and used_up)),
+        models_out: [$windows[] | select((.name | startswith("model:")) and used_up)
+          | {name: (.name | ltrimstr("model:")), reset_text}]}}' <<<"$out")"
 }
 
 # Whether a renewal that exited 75 failed on the session list alone, its reason in $err, while
@@ -2153,7 +2603,8 @@ watch() {
   done
 }
 
-# The times of the posts and alerts are Daniel's zone, read once here since a $(...) loses the answer.
+# The times of the posts and alerts are Daniel's zone, read once here since a $(...) loses the
+# answer.
 [[ $command == @(enable|disable) ]] || daniel_zone >/dev/null
 case $command in
   enable)

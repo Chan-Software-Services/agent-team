@@ -33,9 +33,9 @@ fake_quota() {
   chmod +x "$CODE_CHECKOUT/bin/team-quota"
 }
 
-# A status object as team-quota status --json prints it, the week's reading 2 minutes old, with
-# the model reading of <machine> <age> minutes old holding <models> (a JSON array of
-# {name, used}), fresh at 30 minutes or less, and the note team-quota gives it:
+# A status object as team-quota status --json prints it, the week's reading 2 minutes old, with the
+# model reading of <machine> <age> minutes old holding <models> (a JSON array of {name, used}),
+# fresh at 30 minutes or less, and the note team-quota gives it:
 # status_of <machine> <age> <models> [<problem>]
 status_of() {
   jq -cn --arg machine "$1" --argjson age "$2" --argjson models "$3" --arg problem "${4:-}" '
@@ -142,7 +142,8 @@ EOF
 
   run_bin -0 team-doctor --help
   assert_contains "$output" "
-  quota model   team-quota status --json: passes while the model reading is fresh; warns when none is read, fresh or readable, with why.
+  quota model   team-quota status --json: passes while the model reading is fresh; warns when none
+                is read, fresh or readable, with why.
 "
 }
 

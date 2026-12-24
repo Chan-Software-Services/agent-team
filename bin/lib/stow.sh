@@ -47,16 +47,16 @@ stow_say() {
   ((STOW_QUIET)) || printf '%s\n' "$*"
 }
 
-# The task branches of STOW_OPEN, every one checked before any is pushed, with nothing printed
-# but a refusal when <quiet> is 1: each task's stowed worktrees in STOW_WORKTREES, its notes in
+# The task branches of STOW_OPEN, every one checked before any is pushed, with nothing printed but a
+# refusal when <quiet> is 1: each task's stowed worktrees in STOW_WORKTREES, its notes in
 # STOW_NOTES, the branches to push in STOW_PUSHES ("<label>\t<repo>\t<branch>\t<head>"); a branch
-# that is neither here nor on origin, or has diverged from origin's, refuses its task
-# (STOW_REFUSED, and "<task>: <reason>" in STOW_PROBLEMS). An origin that cannot be read refuses
-# the run (die). A ticket worktree's branch is neither pushed here nor read on origin (its builder
-# pushes it only for CI's run, on a project with branch_ci): unless <quiet>,
-# once the checkpoint has run, its wip/<project>/T<n>--NN on the team home's origin must hold its
-# head, or its snapshot (stow_wip_holds), with the worktree on its ticket branch, or its task is
-# refused as stow_ticket says. stow_branches [quiet]
+# that is neither here nor on origin, or has diverged from origin's, refuses its task (STOW_REFUSED,
+# and "<task>: <reason>" in STOW_PROBLEMS). An origin that cannot be read refuses the run (die). A
+# ticket worktree's branch is neither pushed here nor read on origin (its builder pushes it only for
+# CI's run, on a project with branch_ci): unless <quiet>, once the checkpoint has run, its
+# wip/<project>/T<n>--NN on the team home's origin must hold its head, or its snapshot
+# (stow_wip_holds), with the worktree on its ticket branch, or its task is refused as stow_ticket
+# says. stow_branches [quiet]
 stow_branches() {
   STOW_QUIET=${1:-0}
   local entry task list note project branch wt ticket label repo mine rc remote origin_head head

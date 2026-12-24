@@ -380,3 +380,113 @@ fn help_names_every_form() {
         assert!(out.contains(form), "{form}");
     }
 }
+
+#[test]
+fn a_team_home_that_is_no_directory_is_named_by_every_form() {
+    let fixture = Fixture::new(Some(REGISTRY));
+    let home = fixture.path("records");
+    std::fs::remove_dir_all(&home).expect("removed");
+    let refused = (
+        Some(1),
+        String::new(),
+        format!(
+            "team project: the team home {} is not a directory\n",
+            home.display()
+        ),
+    );
+    let forms: [&[&str]; 5] = [
+        &["--check"],
+        &["--list"],
+        &["--find", "repo", "owner/alpha"],
+        &["alpha"],
+        &["alpha", "repo"],
+    ];
+    for form in forms {
+        assert_eq!(
+            said(&fixture.run(form)),
+            refused,
+            "a missing path: {form:?}"
+        );
+    }
+    std::fs::write(&home, "").expect("a file");
+    for form in forms {
+        assert_eq!(said(&fixture.run(form)), refused, "a file: {form:?}");
+    }
+}
+
+fn run_under_lib(fixture: &Fixture, words: &[&str]) -> Output {
+    Command::new(env!("CARGO_BIN_EXE_team"))
+        .arg("project")
+        .args(words)
+        .env("HOME", fixture.path("user"))
+        .env("TEAM_HOME", fixture.path("records"))
+        .env("TEAM_LIB", fixture.path("lib"))
+        .env_remove("XDG_RUNTIME_DIR")
+        .output()
+        .expect("team runs")
+}
+
+#[test]
+fn a_repository_moves_file_that_cannot_be_read_is_refused_by_name_where_it_is_read() {
+    let fixture = Fixture::new(Some(REGISTRY));
+    let moves = fixture.path("lib/repo-moves.json");
+    std::fs::create_dir(fixture.path("lib")).expect("lib");
+    let refused = |words: &[&str], case: &str| {
+        let (code, out, err) = said(&run_under_lib(&fixture, words));
+        assert_eq!((code, out.as_str()), (Some(1), ""), "{case}: {err}");
+        let begins = format!(
+            "team project: cannot read the repository moves {}: ",
+            moves.display()
+        );
+        assert!(err.starts_with(&begins), "{case}: {err}");
+    };
+    let unread: [&[&str]; 2] = [&["--check"], &["--find", "repo", "owner/alpha"]];
+    for text in ["{\"moves\": [", "{\"moves\": 1}"] {
+        std::fs::write(&moves, text).expect("moves");
+        for words in unread {
+            refused(words, text);
+        }
+        for words in [
+            &["--list"][..],
+            &["alpha"],
+            &["--find", "delivery", "merge"],
+        ] {
+            assert_eq!(
+                said(&run_under_lib(&fixture, words)).0,
+                Some(0),
+                "{words:?}"
+            );
+        }
+    }
+    std::fs::remove_file(&moves).expect("removed");
+    std::fs::create_dir(&moves).expect("a directory");
+    for words in unread {
+        refused(words, "a directory");
+    }
+}
+
+#[test]
+fn an_absent_repository_moves_file_falls_back_to_the_built_in_table() {
+    let registry = REGISTRY.replace("owner/alpha", "Chan-Software-Services/agent-team");
+    let fixture = Fixture::new(Some(&registry));
+    assert_eq!(
+        said(&run_under_lib(
+            &fixture,
+            &["--find", "repo", "chanjdaniel/agent-team"]
+        )),
+        (Some(0), "alpha\n".into(), String::new())
+    );
+}
+
+#[test]
+fn a_delete_character_is_printed_escaped() {
+    let registry = REGISTRY.replace(
+        "required_checks = [\"test\"]",
+        "required_checks = [\"a\\u007Fb\"]",
+    );
+    let fixture = Fixture::new(Some(&registry));
+    assert_eq!(
+        said(&fixture.run(&["alpha", "required_checks"])),
+        (Some(0), "[\n  \"a\\u007fb\"\n]\n".into(), String::new())
+    );
+}

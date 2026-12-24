@@ -310,11 +310,6 @@ pub fn http_status(class: Class) -> u16 {
     }
 }
 
-#[must_use]
-pub fn exit_code(error: &Error) -> u8 {
-    error.exit_code()
-}
-
 pub fn canonical_home(home: &Path) -> Result<PathBuf, Error> {
     home.canonicalize().map_err(|cause| {
         Error::from(PlatformReason::PathUnavailable {
@@ -704,6 +699,10 @@ pub struct PostRequest {
     pub retract: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub call: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub thread: Option<String>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub release: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
@@ -846,6 +845,11 @@ pub struct InboxLine {
     pub review: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub listed: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct OweListAnswer {
+    pub owes: Vec<InboxLine>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
@@ -1553,6 +1557,60 @@ pub struct ZonePush {
 pub struct ZoneSetAnswer {
     pub lines: Vec<String>,
     pub push: ZonePush,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct DayAddRequest {
+    pub text: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub item: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub from: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct DayNumberRequest {
+    pub n: u64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub from: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct DayDateRequest {
+    pub n: u64,
+    pub date: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub from: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct DayTodo {
+    pub number: u64,
+    pub text: String,
+    pub count: i64,
+    pub asked: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct DayUnsettled {
+    pub step: String,
+    pub reason: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct DayAnswer {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub did: Option<String>,
+    pub day: String,
+    pub zone: String,
+    pub fallback: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub thread: Option<String>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub thread_gone: bool,
+    pub todos: Vec<DayTodo>,
+    pub done: Vec<String>,
+    pub not_done: Vec<DayUnsettled>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]

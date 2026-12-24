@@ -9,17 +9,17 @@
 #         .scratch/answer.md): plain names joined by /, none of them . or .., the first not
 #         starting with a -
 #
-# A planner's other task directories: when the session's settings' env names it a planner or a
-# topic session (AGENT_TEAM_ROLE) of a task (AGENT_TEAM_TASK), set at launch and changed by no tool
-# call of the session, and it is given no <file>, a target outside its own set may also lie under the
+# A planner's other task directories: when the session's settings' env names it a planner or a topic
+# session (AGENT_TEAM_ROLE) of a task (AGENT_TEAM_TASK), set at launch and changed by no tool call
+# of the session, and it is given no <file>, a target outside its own set may also lie under the
 # .scratch/task of each other of its task's open worktrees as the ledger names them at the call
 # (opened, worktree-added or moved, and not returned; never a ticket worktree's), so each
 # repository's tickets, scope.txt and spec land where team-tickets reads them when the project's
-# task_dir is .scratch/task, as the hook's own .scratch/ assumes. They count only while
-# the session's root is itself one of those worktrees, and each by its worktree's real path with
+# task_dir is .scratch/task, as the hook's own .scratch/ assumes. They count only while the
+# session's root is itself one of those worktrees, and each by its worktree's real path with
 # /.scratch/task after it, only when resolving that path changes nothing, so a link at .scratch or
-# .scratch/task leaves it out. Every refusal of an edit tool's or a shell's write then names its
-# own .scratch/ and each such directory.
+# .scratch/task leaves it out. Every refusal of an edit tool's or a shell's write then names its own
+# .scratch/ and each such directory.
 #
 # It reads the team home only for that, the ledger, once, and only when a target lies outside the
 # session's own set or a command is refused, so it decides on a machine that names none, with no
@@ -215,17 +215,17 @@
 # command's end, outside a ( ) or a substitution they are in, since a trap they set, a function they
 # define or the code they run may move it at any later point. A command word of text and variables
 # alone is named by its values where it runs: each must be a single word with no blank, glob, brace,
-# quote or backslash, whose last part is no tee, ln, link, cp, wrapper or shell (bash, sh, dash, zsh,
-# ksh, mksh, busybox), and either hold a /, which bash runs as that file, or be a bare name that is
-# no builtin or reserved word of bash's and no function the command defines; any other value, or one
-# the walk cannot work out, refuses the command unread. Such a program neither moves the shell nor
-# ends the following (below). A loop that holds a command that may move the shell, outside a ( ) or a
-# substitution in it, makes the directory unknown from its start, as its body may run again. A
-# function's body is judged where it is defined, with the directory unknown when the command holds a
-# command that may move the shell anywhere; one whose body holds such a command, outside a ( ) or a
-# substitution, makes the directory unknown from the definition on, since a call may come anywhere
-# after it. $PWD stands for each directory the shell may be in, and $OLDPWD is unknown. When the
-# shell may be in more than 16 directories, the directory is unknown.
+# quote or backslash, whose last part is no tee, ln, link, cp, wrapper or shell (bash, sh, dash,
+# zsh, ksh, mksh, busybox), and either hold a /, which bash runs as that file, or be a bare name
+# that is no builtin or reserved word of bash's and no function the command defines; any other
+# value, or one the walk cannot work out, refuses the command unread. Such a program neither moves
+# the shell nor ends the following (below). A loop that holds a command that may move the shell,
+# outside a ( ) or a substitution in it, makes the directory unknown from its start, as its body may
+# run again. A function's body is judged where it is defined, with the directory unknown when the
+# command holds a command that may move the shell anywhere; one whose body holds such a command,
+# outside a ( ) or a substitution, makes the directory unknown from the definition on, since a call
+# may come anywhere after it. $PWD stands for each directory the shell may be in, and $OLDPWD is
+# unknown. When the shell may be in more than 16 directories, the directory is unknown.
 #
 # Following variables: the walk starts with HOME, TMPDIR and CLAUDE_JOB_DIR as the hook's own
 # environment sets them (one it does not set is unknown), and follows each variable the command
@@ -277,6 +277,11 @@
 # failed, or did not run when its and-or list was cut short before it, and inside from another, is
 # one a cd before it may have failed; a target outside only for a failed mktemp's empty value, and
 # inside otherwise, is one the mktemp may leave empty.
+# A limit, left to Rust step 8, whose team-guard reads no shell (ADR 0014): the hook never checks
+# whether a cd can fail, so a relative target on a line after a leading cd (cd <dir> && ls, then
+# echo hi > file on the next line) is refused as one a cd before it may have failed when it lies
+# inside from <dir> and outside from the directory the shell started in, though <dir> exists. A
+# target joined to the cd by && all through, or spelled as an absolute path, is not.
 #
 # The hook never claims: a program that writes files itself (cp but for the links it makes, mv,
 # sed -i, git, an interpreter, sh -c, bash -c, ssh, xargs, find -exec, a tee, ln, link or cp named
@@ -354,14 +359,13 @@ under() {
 }
 
 # task_dirs: fill task_dir with the .scratch/task of each other worktree of a planner's task, once,
-# and where with the directories the session may write, joined by "or", for the refusal. Only for
-# a planner or a topic session (AGENT_TEAM_ROLE) of a task (AGENT_TEAM_TASK), both from its
-# settings' env, which no tool call of the session changes, with no one file given: its task's open
-# worktrees, as the
-# ledger names them now (open_worktrees in bin/lib/ledger.jq), but ticket worktrees, must hold the
-# session's root, and each other one's .scratch/task counts by its real path only when no link
-# lies at .scratch or .scratch/task. Read only when a target lies outside the session's own set or
-# a command is refused.
+# and where with the directories the session may write, joined by "or", for the refusal. Only for a
+# planner or a topic session (AGENT_TEAM_ROLE) of a task (AGENT_TEAM_TASK), both from its settings'
+# env, which no tool call of the session changes, with no one file given: its task's open worktrees,
+# as the ledger names them now (open_worktrees in bin/lib/ledger.jq), but ticket worktrees, must
+# hold the session's root, and each other one's .scratch/task counts by its real path only when no
+# link lies at .scratch or .scratch/task. Read only when a target lies outside the session's own set
+# or a command is refused.
 task_dir=() where=$scratch dirs_read=''
 task_dirs() {
   [[ -z $dirs_read ]] || return 0
@@ -2055,8 +2059,8 @@ resolve() {
         continue
       fi
       # GNU's env drops one lone - after its options, and BSD's reads it as an option; after a --,
-      # GNU's drops it and BSD's runs it, so there it is refused unread, as is a word the hook cannot
-      # work out, which may be one.
+      # GNU's drops it and BSD's runs it, so there it is refused unread, as is a word the hook
+      # cannot work out, which may be one.
       if ((dash && !nu)) && [[ $nm == - ]]; then
         ((options)) || unread "the $wrapper word ${ER[e]}"
         options=0 dash=0 after=1
@@ -2626,12 +2630,12 @@ max_dirs=16 max_vals=64
 
 # The nodes of variables, each made once and never changed, so that a command costs what it reads
 # and changes, not what the walk follows: NP[id] the node it changes, ND[id] its depth from node 0,
-# NM[id] s once something has stopped the following on the way there, after which bash may split
-# a value another way (S while $PWD is unknown too, until a cd the walk follows sets it again),
-# NC[id] the names it changes, a space before each, and NV[id name] each one's line, <name>=<values>,
-# its values joined by \x02, each v<value>, or e<origin>/<value> for a value left empty by a failed
-# mktemp, which assigned the variable origin, or '' when it makes the name unknown; NE[id] is 1
-# when it knows no variable, so a lookup ends there. A variable no node on the way to 0 changes is
+# NM[id] s once something has stopped the following on the way there, after which bash may split a
+# value another way (S while $PWD is unknown too, until a cd the walk follows sets it again), NC[id]
+# the names it changes, a space before each, and NV[id name] each one's line, <name>=<values>, its
+# values joined by \x02, each v<value>, or e<origin>/<value> for a value left empty by a failed
+# mktemp, which assigned the variable origin, or '' when it makes the name unknown; NE[id] is 1 when
+# it knows no variable, so a lookup ends there. A variable no node on the way to 0 changes is
 # unknown. A node's id is greater than every id on its way to 0, and VF[name] is the least id of a
 # node that changes the name, below which a lookup of it ends. LK[id name] keeps each name's line
 # once looked up from a node; vroot_s and vroot_S know none, with s and S.

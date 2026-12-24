@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
-# Run the code's checks: shellcheck -x on every shell script in bin/, tests/ (not the
-# vendored bats), servers/ and toolkits/, then the whole bats suite on the vendored bats-core,
-# then the toolkit tests (node --test on tests/toolkits/, after servers/install), which need
-# Docker for their throwaway MongoDB, then the Rust check (below). Each toolkit test and hook
-# has a 5-minute limit (node --test's --test-timeout), so a stuck one fails with its name long
-# before CI's job limit, and each file's process ends once its tests have (--test-force-exit),
-# whatever a failed test left running, so node --test never waits on it.
+# Run the code's checks: shellcheck -x on every shell script in bin/, tests/ (not the vendored
+# bats), servers/ and toolkits/, then the whole bats suite on the vendored bats-core, then the
+# toolkit tests (node --test on tests/toolkits/, after servers/install), which need Docker for their
+# throwaway MongoDB, then the Rust check (below). Each toolkit test and hook has a 5-minute limit
+# (node --test's --test-timeout), so a stuck one fails with its name long before CI's job limit, and
+# each file's process ends once its tests have (--test-force-exit), whatever a failed test left
+# running, so node --test never waits on it.
 # The bats files run as many at once as the team's CPU budget allows, each in a bats of its own
 # (every test is sandboxed, so files share nothing), the slowest first by tests/shards' weights: one
 # line per file as it ends, then the whole output of each file that failed, each skipped test's line
@@ -18,9 +18,9 @@
 # output so far printed as a failed file's, with a line saying the test after its last line was
 # still running or a process it left held its output open; each a whole number above 0, else
 # refused.
-# How many at once is TEAM_JOBS when set (a whole number above 0, else refused), else, when a
-# team home is found, team-capacity jobs (the floor of the level's CPU budget, at
-# least 1: 3 at minor on 12 cores), else nproc (CI, a fresh clone).
+# How many at once is TEAM_JOBS when set (a whole number above 0, else refused), else, when a team
+# home is found, team-capacity jobs (the floor of the level's CPU budget, at least 1: 3 at minor on
+# 12 cores), else nproc (CI, a fresh clone).
 # Each script is checked by a shellcheck of its own, as many at once as the bats files would be,
 # since one process checks its files one after another; their findings print once all have ended,
 # in the scripts' order, and one that ends other than 0 or 1 is named as "shellcheck: <script>
@@ -38,21 +38,23 @@
 # Rust alone, with or without --changed, and a shellcheck of one or two scripts are test runs
 # (team-heavy test, kinds agent-team:tests-run-rust and agent-team:shellcheck): they take no lock
 # and share the machine, but wait for memory; under a run already (TEAM_RUN_ENTRY set) they run at
-# once. When team-heavy exits 75, having no room for a run, tests/run ends with that exit and
-# team-heavy's line, which says what to do.
+# once. When team-heavy exits 75 (a wait for the lock or for room ran out, or it stopped the run to
+# free memory), tests/run ends with that exit and team-heavy's line, which says what to do.
 #
-# Usage: tests/run [shellcheck [--changed [<base>] [--list]]|bats [--shard <k>/<n> [--list]|--changed [<base>] [--list]|--clock-ahead <days> --touched <base> [--shard <k>/<n>] [--list]]|toolkits|rust [--changed [<base>] [--list]]]
+# Usage: tests/run [shellcheck [--changed [<base>] [--list]]|bats [--shard <k>/<n>
+#          [--list]|--changed [<base>] [--list]|--clock-ahead <days> --touched <base>
+#          [--shard <k>/<n>] [--list]]|toolkits|rust [--changed [<base>] [--list]]]
 #        (default: all four)
-# With --changed, shellcheck checks only the shell scripts a change touches, in seconds, as a
+# With --changed, shellcheck checks only the shell scripts a change touches, the check itself
+# taking seconds (for more than 2 scripts, after any wait for the heavy-run lock, above), as a
 # builder does on its machine while CI checks every script: each shell script among the paths
 # changed since <base> and in the working tree (the paths bats --changed starts from, below), and
 # each shell script that sources a changed path, by its file name, where a line runs source or .
 # (first or after another command) or in a "# shellcheck source=" directive, the file read past
-# its command substitutions, and each that sources one of those in turn, so a
-# changed library is checked where it is read; a deleted path is never checked itself, only its
-# sourcers. A changed .shellcheckrc checks every script. It prints the scripts first, checks
-# nothing, and says so, when the change reaches no shell script, and --list prints them, one path
-# per line, and checks none.
+# its command substitutions, and each that sources one of those in turn, so a changed library is
+# checked where it is read; a deleted path is never checked itself, only its sourcers. A changed
+# .shellcheckrc checks every script. It prints the scripts first, checks nothing, and says so, when
+# the change reaches no shell script, and --list prints them, one path per line, and checks none.
 # With --shard, bats runs shard k of n of the files as tests/shards splits them, by each file's
 # seconds in CI (TESTS_TIMINGS' file, else tests/timings.tsv), as CI's shard jobs do; --list
 # prints that shard's files and runs none. A shard with no file (n above the file count) passes,
@@ -78,11 +80,10 @@
 # bin/lib/platform.sh, bin/lib/ledger.jq, bin/lib/ledger-contract.json, tests/helpers/common.bash,
 # tests/run, tests/shards, tests/fixtures/ or tests/vendor/, and each file under bin/ that team.sh
 # or platform.sh reads or runs in its code ($TEAM_LIB/<file>, a bin/ script, a jq include:
-# tools.jq, tools.lock, records, guarded, team and others), which every test
-# runs through. The library's and the harness's own files listed above are never followed as a
-# caller or user of a changed file, or most of bin/lib would reach the whole suite; a file the
-# library reads or runs is, like any other. A named base that is no commit is a usage error; a
-# missing origin/dev is refused.
+# tools.jq, tools.lock, records, guarded, team and others), which every test runs through. The
+# library's and the harness's own files listed above are never followed as a caller or user of a
+# changed file, or most of bin/lib would reach the whole suite; a file the library reads or runs is,
+# like any other. A named base that is no commit is a usage error; a missing origin/dev is refused.
 # With --clock-ahead <days> --touched <base>, bats runs the files a change touches with the wall
 # clock <days> days ahead (a whole number from 1 to 99999), as CI's future-clock job does, so a test
 # that will fail on a later date fails in the change that writes it: each tests/<name>.bats file the
@@ -101,9 +102,9 @@
 # tests/helpers/clockshift.c with cc -shared -fPIC -O2 -ldl into its temporary directory, fails
 # naming the shim when date +%s or jq's now under it does not read the clock moved ahead (a static
 # jq, as the jq release binary is, never loads it, so a dynamically linked one must be first on
-# PATH, as CI's future-clock job builds it), and runs each file
-# with LD_PRELOAD the shim (before any LD_PRELOAD already set) and CLOCKSHIFT_SECONDS the days'
-# seconds, and with bats' --filter-tags '!wall-clock', so a test tagged "# bats
+# PATH, as CI's future-clock job builds it), and runs each file with LD_PRELOAD the shim (before any
+# LD_PRELOAD already set) and CLOCKSHIFT_SECONDS the days' seconds, and with bats' --filter-tags
+# '!wall-clock', so a test tagged "# bats
 # test_tags=wall-clock" (one whose result rests on a clock the shim does not move, such as the
 # times the kernel writes on files) is not run; it names each such test of the files it runs, as
 # "tests/<name>.bats: <test> # not run: tagged wall-clock", after the file lines. What the shim
@@ -118,54 +119,66 @@
 # The rust part checks the Cargo workspace at the root in ten steps, each printed first as
 # "rust: <step>", stopping at the first that fails with "rust: <step> failed": cargo fmt --all
 # --check; cargo clippy --workspace --all-targets --locked -- -D warnings; cargo nextest run
-# --workspace --locked --no-tests=pass, with TEAM_CLI at the workspace's target/debug/team unless set, which the scripts a
-# test runs read the registry through; cargo test --doc --workspace --locked (nextest runs no doc
-# test); cargo-deny --locked --config deny.toml check, run --offline on the advisory database that
-# cargo-deny --locked --config deny.toml fetch db fetched first, after cargo fetch --locked has
-# taken the crates that --offline would not download; the db fetch is in up to 3 tries, each under
-# a 120 s timeout, RUST_FETCH_PAUSE seconds (10) apart: a fetch that fails each try, on the network,
-# ends the step with "rust: infrastructure: cargo-deny could not fetch the advisory database in 3
-# tries", which team-ci-wait reads as the runner's, and a fetch that fails for another reason, or a
-# check that finds an advisory, ends it with "rust: cargo-deny --locked --config deny.toml check
-# failed", the change's; the
-# policy's refusal, cargo-deny --offline on tests/fixtures/rust-deny with the root's deny.toml,
-# which passes only when it fails naming refused-license and GPL-3.0-only; "the crate rules
-# hold", tests/crate-rules on the workspace's dependency graph; "the comment checker holds the Rust
-# tree", comment-check check with the comment-check on PATH (CI installs the release
-# bin/lib/tools.lock pins), by comment-check.toml and comment-check-baseline.json at the root, with
-# --base <base> under --changed, so a baseline raised since <base> fails; and "every crate takes
-# the workspace's lints", tests/rust-tree-rules; and "every file a crate reads is a Rust path",
-# tests/rust-reads, which fails naming each file or directory outside crates/ that a crate
-# embeds or reads by a literal path it can see (its header lists what it cannot) and the Rust paths
-# below do not match. It first names each of cargo, cargo-nextest,
-# cargo-deny and comment-check missing from PATH, and team-doctor, and fails. It sets
-# CARGO_BUILD_JOBS and NEXTEST_TEST_THREADS to TEAM_JOBS, else team-capacity jobs when a team home is
-# found, else neither (cargo's default, the CPU count: CI, a fresh clone), and RUSTC_WRAPPER to
+# --workspace --locked --no-tests=pass, with TEAM_CLI at the workspace's target/debug/team unless
+# set, which the scripts a test runs read the registry through; cargo test --doc --workspace
+# --locked (nextest runs no doc test); cargo-deny --locked --config deny.toml check, run --offline
+# on the advisory database that cargo-deny --locked --config deny.toml fetch db fetched first, after
+# cargo fetch --locked has taken the crates that --offline would not download; the db fetch is in up
+# to 3 tries, each under a 120 s timeout, RUST_FETCH_PAUSE seconds (10) apart: a fetch that fails
+# each try, on the network, ends the step with "rust: infrastructure: cargo-deny could not fetch the
+# advisory database in 3 tries", which team-ci-wait reads as the runner's, and a fetch that fails
+# for another reason, or a check that finds an advisory, ends it with "rust: cargo-deny --locked
+# --config deny.toml check failed", the change's; the policy's refusal, cargo-deny --offline on
+# tests/fixtures/rust-deny with the root's deny.toml, which passes only when it fails naming
+# refused-license and GPL-3.0-only; "the crate rules hold", tests/crate-rules on the workspace's
+# dependency graph; "the comment checker holds the Rust tree", comment-check check with the
+# comment-check on PATH (CI installs the release bin/lib/tools.lock pins), by comment-check.toml and
+# comment-check-baseline.json at the root, with --base <base> under --changed, so a baseline raised
+# since <base> fails; and "every crate takes the workspace's lints", tests/rust-tree-rules; and
+# "every file a crate reads is a Rust path", tests/rust-reads, which fails naming each file or
+# directory outside crates/ that a crate embeds or reads by a literal path it can see (its header
+# lists what it cannot) and the Rust paths below do not match. It first names each of cargo,
+# cargo-nextest, cargo-deny and comment-check missing from PATH, and team-doctor, and fails. It sets
+# CARGO_BUILD_JOBS and NEXTEST_TEST_THREADS to TEAM_JOBS, else team-capacity jobs when a team home
+# is found, else neither (cargo's default, the CPU count: CI, a fresh clone), and RUSTC_WRAPPER to
 # sccache when it is unset and sccache is on PATH. With --changed, it runs only when a Rust path
-# changed since <base> (the paths bats --changed starts from), waiting for no memory when none did:
-# Cargo.toml, Cargo.lock, clippy.toml, deny.toml,
-# rust-toolchain.toml, .config/nextest.toml, comment-check.toml, comment-check-baseline.json, tests/run, tests/crate-rules,
-# tests/rust-tree-rules, its list tests/rust-tree-exceptions, tests/rust-reads, .github/workflows/ci.yml,
-# .github/workflows/rust-macos.yml, bin/lib/ledger-contract.json, bin/lib/lifecycle.json,
-# CONTEXT.md, templates/proof.md (which team-model's proof test reads), docs/rust-core.md and anything under docs/adr/ (which team-model's doc and rules tests
-# read), bin/lib/upcast.jq and
-# bin/lib/repo-moves.json (which crates generate or embed, so a hand edit runs
-# the drift tests), bin/lib/fence_rules.py (whose classes a test of team-guard holds to its own) and
-# bin/lib/command_text.py (which it imports), bin/lib/tools.lock (which pins comment-check),
-# bin/lib/time.jq (which team-model's lifecycle test reads), bin/lib/ledger.jq and bin/lib/stall-limits.json
-# (which a jq -L bin/lib of team-core's tests includes), bin/lib/team.sh and the four libraries it always
-# sources, platform.sh, github-login.sh, temp-files.sh and teamd.sh (which bin/team-tickets, run by
-# team-core's report tests, sources), bin/team-tickets (which those tests run), bin/team-timers (which teamd runs),
-# bin/team-level, bin/lib/content-scan, bin/lib/discord-channels, bin/lib/inbox-rules, bin/lib/post-checks
-# and bin/lib/worker-login (which teamd and door-discord run or read at run time from their code
-# checkout; bin/team is not listed, since only a bare "bin/team" literal reads it),
-# tests/fixtures/ledger-2026-10-23.jsonl,
-# anything under tests/fixtures/ledger-shapes/ or tests/fixtures/reports/builder/ (which crates' tests read), servers/ (which fetch-sites and
-# team-cli mount), or anything under crates/, tests/fixtures/comment-check/ (which comment-check's tests read),
-# tests/fixtures/fold/ (whose ledger crates' tests embed),
-# tests/fixtures/rust-deny/, toolkits/rust/ or tests/toolkits/fixtures/rust-crate/, printing them
-# first, and otherwise prints "rust: no Rust path changed, nothing to check" and passes; --list
-# prints those paths, one per line, and runs nothing.
+# changed since <base> (the paths bats --changed starts from), printing those paths first and
+# waiting for no memory when none did: it then prints "rust: no Rust path changed, nothing to check"
+# and passes; --list prints the paths, one per line, and runs nothing. The Rust paths, each group
+# with why it is one:
+# - Cargo.toml, Cargo.lock, clippy.toml, deny.toml, rust-toolchain.toml, .config/nextest.toml,
+#   comment-check.toml, comment-check-baseline.json and bin/lib/tools.lock (which pins
+#   comment-check): the settings of the check's tools;
+# - tests/run, tests/crate-rules, tests/rust-tree-rules, its list tests/rust-tree-exceptions and
+#   tests/rust-reads, the check's own code; .github/workflows/ci.yml and
+#   .github/workflows/rust-macos.yml, which run it; and tests/fixtures/rust-deny/, which its policy
+#   step refuses;
+# - anything under crates/, the workspace itself;
+# - bin/lib/ledger-contract.json, bin/lib/lifecycle.json, bin/lib/upcast.jq and
+#   bin/lib/repo-moves.json, which crates generate or embed, so a hand edit runs the drift tests;
+# - CONTEXT.md, docs/rust-core.md and anything under docs/adr/, which team-model's doc and rules
+#   tests read, and templates/proof.md, which team-model's proof test reads;
+# - anything under roles/, whose prompts team-model's role test lists;
+# - bin/lib/fence_rules.py, whose classes a test of team-guard holds to its own, and
+#   bin/lib/command_text.py, which it imports;
+# - bin/lib/time.jq, which team-model's lifecycle test reads, and bin/lib/ledger.jq and
+#   bin/lib/stall-limits.json, which a jq -L bin/lib of team-core's tests includes;
+# - bin/team-tickets, which team-core's report tests run, and what it sources: bin/lib/chrome.sh,
+#   bin/lib/team.sh and the four libraries team.sh always sources, platform.sh, github-login.sh,
+#   temp-files.sh and teamd.sh;
+# - bin/lib/content-scan.sh, bin/lib/content-patterns.json and bin/lib/guard.sh, which
+#   bin/lib/content-scan, run by teamd's day-roll tests, sources and reads;
+# - bin/team-timers, bin/team-level, bin/lib/content-scan, bin/lib/discord-channels,
+#   bin/lib/inbox-rules, bin/lib/post-checks, bin/lib/worker-login, bin/lib/review-app and
+#   bin/lib/review-app-repos, which the crates run or read at run time from their code checkout
+#   (bin/team is not listed, since only a bare "bin/team" literal reads it);
+# - tests/fixtures/ledger-2026-10-23.jsonl, tests/fixtures/ledger-shapes/,
+#   tests/fixtures/reports/builder/, tests/fixtures/comment-check/ and tests/fixtures/fold/, which
+#   crates' tests read or embed;
+# - servers/, which fetch-sites and team-cli mount;
+# - toolkits/rust/ and tests/toolkits/fixtures/rust-crate/, the Rust toolkit and its fixture crate,
+#   and every toolkit's .mcp.json, SKILL.md and agents/ files, which team-model's toolkit test
+#   reads.
 # After the bats, it names each file that took over 1.5 times and 60 seconds more than its seconds
 # in the timings for this platform, as a warning annotation under GitHub Actions, advising to find
 # what slowed it. TESTS_TIMINGS names the timings file it and tests/shards read (default
@@ -175,8 +188,9 @@
 # cannot read a run, which it warns of), so refreshing the committed file changes only that there; a
 # run without TESTS_TIMINGS, a local one, reads the committed file, which goes stale, so only then
 # does the advice add refreshing it with tests/shards update if its seconds are stale.
-# Exit 0 when every check passes; CI runs each part as its own job. The last line is the wall
-# time, so a slower suite shows, and when the bats ran, how many files at once.
+# Exit 0 when every check passes, 75 when the wait for the heavy-run lock runs out; CI runs each
+# part as its own job. The last line is the wall time, so a slower suite shows, and when the bats
+# ran, how many files at once.
 set -euo pipefail
 
 root=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
@@ -610,7 +624,7 @@ run_shellcheck() {
 }
 
 # The Rust paths (see the header), as an extended regular expression on a path from the root.
-rust_paths='^(Cargo\.toml|Cargo\.lock|clippy\.toml|deny\.toml|CONTEXT\.md|templates/proof\.md|docs/(rust-core\.md|adr/.+)|rust-toolchain\.toml|\.config/nextest\.toml|comment-check(\.toml|-baseline\.json)|tests/(run|crate-rules|rust-reads|rust-tree-(rules|exceptions))|\.github/workflows/(ci|rust-macos)\.yml|bin/team-(level|tickets|timers)|bin/lib/((ledger-contract|lifecycle|repo-moves|stall-limits)\.json|(ledger|time|upcast)\.jq|(command_text|fence_rules)\.py|(github-login|platform|team|teamd|temp-files)\.sh|tools\.lock|content-scan|discord-channels|inbox-rules|post-checks|worker-login)|tests/fixtures/ledger-(2026-10-23\.jsonl|shapes/.+)|(crates|servers|tests/fixtures/(comment-check|fold|reports/builder|rust-deny)|toolkits/rust|tests/toolkits/fixtures/rust-crate)/.+)$'
+rust_paths='^(Cargo\.toml|Cargo\.lock|clippy\.toml|deny\.toml|CONTEXT\.md|templates/proof\.md|roles/.+|docs/(rust-core\.md|adr/.+)|rust-toolchain\.toml|\.config/nextest\.toml|comment-check(\.toml|-baseline\.json)|tests/(run|crate-rules|rust-reads|rust-tree-(rules|exceptions))|\.github/workflows/(ci|rust-macos)\.yml|bin/team-(level|tickets|timers)|bin/lib/((content-patterns|ledger-contract|lifecycle|repo-moves|stall-limits)\.json|(ledger|time|upcast)\.jq|(command_text|fence_rules)\.py|(chrome|content-scan|github-login|guard|platform|team|teamd|temp-files)\.sh|tools\.lock|content-scan|discord-channels|inbox-rules|post-checks|review-app|review-app-repos|worker-login)|toolkits/.+/(\.mcp\.json|SKILL\.md|agents/.+)|tests/fixtures/ledger-(2026-10-23\.jsonl|shapes/.+)|(crates|servers|tests/fixtures/(comment-check|fold|reports/builder|rust-deny)|toolkits/rust|tests/toolkits/fixtures/rust-crate)/.+)$'
 
 # The changed Rust paths, one per line, sorted (see the header).
 changed_rust_paths() {
@@ -666,7 +680,8 @@ run_rust() {
   [[ -z $count ]] || export CARGO_BUILD_JOBS=$count NEXTEST_TEST_THREADS=$count
   if [[ -z ${RUSTC_WRAPPER+set} ]] && command -v sccache >/dev/null; then export RUSTC_WRAPPER=sccache; fi
   cd "$root"
-  # The scripts a Rust test runs read the registry through `team project`, so they run the workspace's own team, which the nextest step builds.
+  # The scripts a Rust test runs read the registry through `team project`, so they run the
+  # workspace's own team, which the nextest step builds.
   export TEAM_CLI=${TEAM_CLI:-$root/target/debug/team}
   for step in 'cargo fmt --all --check' \
     'cargo clippy --workspace --all-targets --locked -- -D warnings' \

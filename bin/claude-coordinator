@@ -14,8 +14,9 @@
 #
 # The manual, roles/coordinator.md, is appended to the system prompt, and the coordinator's own
 # skills (architecture-review, design-pause, handoff, level, recover-worker, resume, retro,
-# status-report, stow, ui-intake) load from plugins/coordinator-skills; no worker loads either. Its settings are coordinator.settings.json with @TEAM_CODE@ (in its hook
-# commands) naming this checkout, written to ~/.local/state/agent-team/coordinator.settings.json;
+# status-report, stow, ui-intake) load from plugins/coordinator-skills; no worker loads either. Its
+# settings are coordinator.settings.json with @TEAM_CODE@ (in its hook commands) naming this
+# checkout, written to ~/.local/state/agent-team/coordinator.settings.json;
 # the manual, the skills, the settings and the hooks all come from this script's checkout.
 # Its session runs on the worker login when bin/lib/worker-login names one, by its settings' env
 # (launch_settings in bin/lib/launch.sh), and the launch refuses (exit 1) while that login is not
@@ -61,8 +62,8 @@
 # claude.ai (syncClaudeAiSkills) and the ones bundled with Claude Code (disableBundledSkills) and
 # keep the Discord plugin's two for Daniel to type, and the launch turns off every personal skill
 # in ${CLAUDE_CONFIG_DIR:-~/.claude}/skills but one with the name of a skill of its own or of the
-# code's claude/skills
-# (launch_skills_off in bin/lib/launch.sh), so one Daniel adds later is off at the next launch.
+# code's claude/skills (launch_skills_off in bin/lib/launch.sh), so one Daniel adds later is off at
+# the next launch.
 #
 # Only on the lease holder: it refuses (exit 1) unless `team lease check` confirms against origin
 # that this machine holds the lease, naming the holder, or, while the lease is unconfirmed (GitHub
@@ -80,10 +81,24 @@
 # the coordinator's ListAgents check at each start (bin/hooks/session-digest), and team-sweep's
 # coordinator-twin finds a second one on this machine.
 #
-# Usage: claude-coordinator [--prompt <text>] [working-directory]   (default: the team home)
-#   --prompt  the session's first prompt, in place of "You are the coordinator. Daniel talks to
-#             you on Discord. Wait for their messages." (team-resume names its report and the
-#             resume skill in it)
+# Usage: claude-coordinator [--prompt <text>] [--unless-stopped] [working-directory]
+#        claude-coordinator --stop
+#   the working directory is the team home unless one is named.
+#   --prompt          the session's first prompt, in place of "You are the coordinator. Daniel
+#                     talks to you on Discord. Wait for their messages." (team-resume names its
+#                     report and the resume skill in it, and the heartbeat says why it started one)
+#   --unless-stopped  refuses (exit 1) while the stop marker stands, and never removes it: what
+#                     the heartbeat's starts pass (team-timers, team-resume --unless-stopped)
+#   --stop            stops the coordinator on purpose. It writes the stop marker,
+#                     ~/.local/state/agent-team/coordinator-stopped ({at}), first, so the heartbeat
+#                     starts none from then on; waits up to 60 s for a launch under way
+#                     (TEAM_STOP_LOCK_SECONDS, for the tests); and runs claude stop <id> on each
+#                     coordinator job not stopped, printing "coordinator: stopped <id>; ...", or
+#                     "coordinator: none live; the marker is set". A lock not freed, a session list
+#                     that does not read or a stop that fails exits 1 with the marker kept. Nothing
+#                     else writes the marker, and a start without --unless-stopped removes it once
+#                     a session has started. A bare claude stop holds for its boot alone
+#                     (team-timers).
 # An assistant session is refused it, one of the coordinator's acts (assistant_refusal in
 # bin/lib/team.sh, beside command-guard's assistant-acts row); its --help still answers.
 set -euo pipefail
@@ -92,13 +107,59 @@ why=$(assistant_refusal "runs no claude-coordinator") && die "$why"
 # shellcheck source=bin/lib/launch.sh
 source "$TEAM_LIB/launch.sh"
 
-usage="usage: claude-coordinator [--prompt <text>] [working-directory]"
-prompt="You are the coordinator. Daniel talks to you on Discord. Wait for their messages."
-if [[ ${1:-} == --prompt ]]; then
-  [[ $# -ge 2 && -n $2 ]] || usage_error "$usage"
-  prompt=$2
-  shift 2
+usage="usage: claude-coordinator [--prompt <text>] [--unless-stopped] [working-directory] | --stop"
+marker=$LAUNCH_STATE/coordinator-stopped
+
+mark_stopped() {
+  mkdir -p "$LAUNCH_STATE"
+  jq -cn --arg at "$(date -u +%FT%TZ)" '{at: $at}' >"$marker.$$"
+  mv -f "$marker.$$" "$marker"
+}
+
+# --stop: the marker goes on disk before anything, so a run cut short still holds the heartbeat
+# back, and again under the lock, since a launch by hand that finished meanwhile removed it.
+stop_coordinators() {
+  local sessions id out wait=${TEAM_STOP_LOCK_SECONDS:-60} stopped='' failed=()
+  local kept="the marker is set, so the heartbeat starts none"
+  mark_stopped
+  launch_lock coordinator "$wait" ||
+    die "a launch still holds $LAUNCH_LOCK after $wait s; $kept; run claude-coordinator --stop again"
+  mark_stopped
+  sessions=$(launch_unlocked bounded 30 claude agents --json --all </dev/null | jq -ce 'select(type == "array")' 2>/dev/null) ||
+    die "cannot read the session list (claude agents --json --all); $kept; run claude-coordinator --stop again"
+  while read -r id; do
+    if out=$(launch_unlocked bounded 30 claude stop "$id" 2>&1 </dev/null); then
+      stopped=1
+      printf 'coordinator: stopped %s; the heartbeat starts none until claude-coordinator runs again\n' "$id"
+    else
+      failed+=("cannot stop the coordinator session $id (${out%%$'\n'*})")
+    fi
+  done < <(jq -r '.[] | select(.name == "coordinator" and .state != "stopped") | .id // ((.sessionId // "")[:8])' <<<"$sessions")
+  ((${#failed[@]} == 0)) || die "$(printf '%s; ' "${failed[@]}")$kept"
+  [[ -n $stopped ]] || echo "coordinator: none live; the marker is set"
+}
+
+if [[ ${1:-} == --stop ]]; then
+  (($# == 1)) || usage_error "$usage"
+  stop_coordinators
+  exit 0
 fi
+prompt="You are the coordinator. Daniel talks to you on Discord. Wait for their messages."
+unless_stopped=''
+while :; do
+  case ${1:-} in
+    --prompt)
+      [[ $# -ge 2 && -n $2 ]] || usage_error "$usage"
+      prompt=$2
+      shift 2
+      ;;
+    --unless-stopped)
+      unless_stopped=1
+      shift
+      ;;
+    *) break ;;
+  esac
+done
 (($# <= 1)) || usage_error "$usage"
 [[ ${1:-} != -* ]] || usage_error "$usage"
 # The manual, the skills, the settings and the hooks are code: they come from this checkout,
@@ -108,6 +169,8 @@ cd "${1:-$TEAM_HOME}"
 
 # The lock, the session list and the settings are the launchers' shared library's.
 launch_lock coordinator
+[[ -z $unless_stopped || ! -e $marker ]] ||
+  die "the coordinator was stopped with --stop; run claude-coordinator to start it"
 launch_singleton coordinator
 launch_unlocked lease_gate "a coordinator"
 mcp=$LAUNCH_STATE/coordinator.mcp.json
@@ -133,4 +196,7 @@ out=$(claude --bg --name coordinator \
   {LAUNCH_LOCK_FD}>&-) || status=$?
 [[ -z $out ]] || printf '%s\n' "$out"
 ((status != 0)) || launch_log coordinator "$out"
+# A start of Daniel's own ends their stop; one the heartbeat made leaves a marker --stop wrote
+# during it.
+((status != 0)) || [[ -n $unless_stopped ]] || rm -f "$marker"
 exit "$status"

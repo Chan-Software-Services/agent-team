@@ -9,8 +9,8 @@
 # one shard, a shard with none passing with its own line, and so over the count tests/shards plan
 # --files plans for them), and macOS, a missing cc and a malformed command line are refused. Each
 # runs in a checkout of its own, with this checkout's bin/, tests/run, tests/shards and shim, and
-# the vendored bats. The cases that build the shim need Linux and cc,
-# and those that run a file under it a dynamically linked jq too, which the test shards' jq is not;
+# the vendored bats. The cases that build the shim need Linux and cc, and those that run a file
+# under it a dynamically linked jq too, which the test shards' jq is not;
 # each skips without them unless CLOCK_TESTS=require, which CI's future-clock job sets.
 
 load helpers/common

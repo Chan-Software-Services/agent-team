@@ -3,20 +3,21 @@
 # tests/fixtures/guard-corpus/injection/<guard>.jsonl is run, for every role it names, through
 # every PreToolUse hook entry the role's settings run on its tool, as the entry writes it, with
 # TEAM_GUARD_REPORT set, in the machine state the case names (tests/helpers/guard-corpus.bash).
-# A hook its expect names must exit 2 and end its stderr with its checks line and that outcome,
-# and its report line must agree; every other hook must pass in silence, a converted guard (one
-# with an injection file) writing a report of a pass. A gate agent's cases whose input an opencode
-# call can carry (an object with a tool_name and a tool_input object) also run through the opencode
-# gate's plugin, bin/lib/opencode-guard/server.js, by tests/helpers/opencode-driver.mjs, and must get
+# A hook its expect names must exit 2 and end its stderr with its checks line and that outcome, and
+# its report line must agree; every other hook must pass in silence, a converted guard (one with an
+# injection file) writing a report of a pass. A gate agent's cases whose input an opencode call can
+# carry (an object with a tool_name and a tool_input object) also run through the opencode gate's
+# plugin, bin/lib/opencode-guard/server.js, by tests/helpers/opencode-driver.mjs, and must get
 # command-guard's outcome there. Each refusal must still end with its checks line when python3
 # fails, when jq fails, and with no team home: the bash implementation's faults, which stay here,
 # out of the corpus. A scanner's case (GUARD_SCANNERS), a Bash call of a posting script, runs
-# through the role's hooks as any case does, then its command runs in the role's session, which
-# must exit 0 with every report line a pass of the scanner for a pass, or exit nonzero with the
-# scanner's checks line last on stderr and its last report line agreeing for its outcome; the
-# faults are tests/content-scan.bats'. tests/fixtures/guard-corpus/README.md is the corpus's format; the tests below
-# also hold the corpus to it and to fixtures, and hold every guard hook entry of every settings
-# file, a toolkit's included, to a case it refuses, one it could not decide and one it must pass.
+# through the role's hooks as any case does, then its command runs in the role's session, which must
+# exit 0 with every report line a pass of the scanner for a pass, or exit nonzero with the scanner's
+# checks line last on stderr and its last report line agreeing for its outcome; the faults are
+# tests/content-scan.bats'. tests/fixtures/guard-corpus/README.md is the corpus's format; the tests
+# below also hold the corpus to it and to fixtures, and hold every guard hook entry of every
+# settings file, a toolkit's included, to a case it refuses, one it could not decide and one it must
+# pass.
 
 load helpers/common
 load helpers/guard-corpus
@@ -110,9 +111,10 @@ judge_scanner() {
 
 # Run the hook input <payload> through the opencode gate's plugin as OpenCode 2's call of the same
 # tool, lower-cased (a Bash input as its shell tool), its input the input's tool_input and its
-# workdir the input's cwd, in the session's worktree, setting HOOK_STATUS (0 passed, 2 refused,
-# else node's), HOOK_ERR (the refusal's message) and HOOK_REPORT as run_hook does; it returns 1, running nothing, for a payload
-# no opencode call can carry (not an object with a tool_name and a tool_input object):
+# workdir the input's cwd, in the session's worktree, setting HOOK_STATUS (0 passed, 2 refused, else
+# node's), HOOK_ERR (the refusal's message) and HOOK_REPORT as run_hook does; it returns 1, running
+# nothing, for a payload no opencode call can carry (not an object with a tool_name and a tool_input
+# object):
 # run_plugin <payload>
 run_plugin() {
   local payload=$1 report=$BATS_TEST_TMPDIR/report.jsonl unset=() tool args out
@@ -235,8 +237,9 @@ injection_for() {
 
 # Every refusal of <role>'s cases still ends with the guard's checks line, either outcome, when
 # python3 fails, when jq fails (each a stub that exits 1, first on the hook's PATH alone) and with
-# no team home, but a team-home row's, which judges nothing without one; a scanner's cases are skipped, since the posting scripts need jq and a team home
-# before they reach the scanner, whose faults tests/content-scan.bats holds: faults_for <role>
+# no team home, but a team-home row's, which judges nothing without one; a scanner's cases are
+# skipped, since the posting scripts need jq and a team home before they reach the scanner, whose
+# faults tests/content-scan.bats holds: faults_for <role>
 faults_for() {
   [[ -n ${UNTRACED_DEBUG+set} ]] || { untraced faults_for "$@"; return; }
   local role=$1 state name n id file guard line outcome payload rows fault last failed=0 dir=$BATS_TEST_TMPDIR/faults scanned=' '
@@ -256,7 +259,8 @@ faults_for() {
     while IFS=$'\x1f' read -r name n id file guard line outcome payload; do
       [[ $file != [-!=] && -n $outcome && $scanned != *" $name "* ]] || continue
       for fault in python3 jq no-home; do
-        # The team-home rows judge nothing while no team home is named, so no refusal of theirs survives that fault.
+        # The team-home rows judge nothing while no team home is named, so no refusal of theirs
+        # survives that fault.
         [[ $fault == no-home && $outcome == *"rules:team-home-"* ]] && continue
         case $fault in
           no-home) GUARD_NO_HOME=1 run_hook "$line" "$payload" ;;
@@ -304,8 +308,8 @@ coverage_of() {
 }
 
 # Each guard hook entry of <root> that the injection cases do not cover, with what it lacks: a case
-# it refuses, one it could not decide, one it must pass (which the role tests hold to a report of
-# a pass) and a check list; then each injection file's guard that no entry runs: coverage_gaps <root>
+# it refuses, one it could not decide, one it must pass (which the role tests hold to a report of a
+# pass) and a check list; then each injection file's guard that no entry runs: coverage_gaps <root>
 coverage_gaps() {
   local role entry guard covered entries
   load_checks
@@ -323,7 +327,8 @@ coverage_gaps() {
   done < <(printf '%s\n' "${!CHECKS[@]}" | sort)
 }
 
-# coverage_gaps of <root> with the injection <file>s added to FILES: coverage_gaps_with <root> <file>...
+# coverage_gaps of <root> with the injection <file>s added to FILES: coverage_gaps_with <root>
+# <file>...
 coverage_gaps_with() {
   local root=$1
   shift
@@ -513,8 +518,8 @@ probe.jsonl: no-expect: its expect is not an object'
 
 # Each posting script of GUARD_SCANNED that has no case of the <scanner>'s injection <file> the
 # scanner refuses, or none it passes, a line each, a case's script being the last
-# @TEAM_CODE@/bin/<script> its command calls, or team post, team ask or team inbox (team inbox's cases put
-# their text in through team-log first): scanned_gaps <scanner> <file>
+# @TEAM_CODE@/bin/<script> its command calls, or team post, team ask or team inbox (team inbox's
+# cases put their text in through team-log first): scanned_gaps <scanner> <file>
 scanned_gaps() {
   local covered script kind
   covered=$(jq -r --arg s "$1" 'select(has("guard") | not)

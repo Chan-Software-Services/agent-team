@@ -601,14 +601,15 @@ UNCONFINED="so this command runs unconfined; the text guard alone holds it"
   [[ ! -e $WT/ran && -z $output ]]
 }
 
-USAGE="Usage: python3 -I confine.py [--root <dir>]... [--session <file>] [--shell] [--entry shell|prefix] -- <command or the shell's arguments>"
+USAGE="Usage: python3 -I confine.py [--root <dir>]... [--session <file>] [--shell] [--entry shell|prefix]
+         -- <command or the shell's arguments>"
 
 @test "the wrapper's command line: --help is its docstring, --abi the kernel's version, the command's status its own" {
   local line
   session_dir
   confined "$WT" --help
   assert_equal "$status" 0
-  assert_equal "${lines[0]}" "Runs a command where the kernel refuses a delete or a rename outside its roots, or a write outside its write set."
+  assert_equal "${lines[0]} ${lines[1]}" "Runs a command where the kernel refuses a delete or a rename outside its roots, or a write outside its write set."
   assert_contains "$output" "$USAGE"
   confined "$WT" --abi
   assert_equal "$status" 0
@@ -626,7 +627,7 @@ USAGE="Usage: python3 -I confine.py [--root <dir>]... [--session <file>] [--shel
     # shellcheck disable=SC2086  # each line is a command line's words
     confined "$WT" $line
     assert_equal "$line: $status" "$line: 2"
-    assert_equal "${stderr%%$'\n'*}" "$USAGE"
+    assert_equal "$(head -n 2 <<<"$stderr")" "$USAGE"
     assert_equal "$output" ""
   done
 }
@@ -944,8 +945,9 @@ USAGE="Usage: python3 -I confine.py [--root <dir>]... [--session <file>] [--shel
     --arg worktree "$(realpath "$WT")" --arg git "$(realpath "$GIT")" --arg tmp "$STMP" \
     '{version: 1, task: $task, home: $home, kept: [$team, ($home + "/.config/agent-team"), ($home + "/.claude")], worktree: $worktree, git_dir: $git, session_tmp: $tmp}')"
   [[ $(jq -r .shell "$SFILE") =~ ^(/opt/homebrew/bin|/usr/local/bin|/usr/bin|/bin)/bash$ ]]
+  local header="# Written by confine-session for $TASK's builder.test--22: the session's shell, which enters its domain first."
   assert_equal "$(<"$PROGRAM")" "#!/bin/sh
-# Written by confine-session for $TASK's builder.test--22: the session's shell, which enters its domain first.
+$header
 exec '$lib/confine-shell' --session '$SFILE' \"\$@\""
   assert_equal "$(find "$SDIR" -mindepth 1 | LC_ALL=C sort)" "$PROGRAM
 $SFILE"
@@ -973,8 +975,9 @@ $SFILE"
   write_with --router "$router"
   assert_equal "$status: $stderr" "0: "
   assert_equal "$(stat -c %a "$PROGRAM")" 500
+  local header="# Written by confine-session for $TASK's builder.test--22: the session's shell, which enters its domain first."
   assert_equal "$(<"$PROGRAM")" "#!/bin/sh
-# Written by confine-session for $TASK's builder.test--22: the session's shell, which enters its domain first.
+$header
 [ \"\$#\" -ne 1 ] || exec '$router' '$lib/confine-shell' --session '$SFILE' -- \"\$1\"
 exec '$lib/confine-shell' --session '$SFILE' \"\$@\""
   # A line with what a shell would read again arrives as the one word it is.
@@ -1323,7 +1326,7 @@ ROLE_FILE=$REPO_ROOT/bin/lib/confine-writes
 
 # A linked worktree of a new repository as WT, its common git directory GIT with a refs/remotes
 # directory, two other task directories OTHER1 and OTHER2, and a server SERVER that prints its
-# TMPDIR.
+# TMPDIR and BREAKPAD_DUMP_LOCATION.
 role_box() {
   rmdir "${WT:?}"
   MAIN=$(make_repo main)
@@ -1334,7 +1337,7 @@ role_box() {
   mkdir -p "$OTHER1" "$OTHER2"
   SERVER=$BOX/server/index.js
   mkdir -p "$BOX/server"
-  echo 'console.log(process.env.TMPDIR);' >"$SERVER"
+  echo 'console.log(process.env.TMPDIR, process.env.BREAKPAD_DUMP_LOCATION);' >"$SERVER"
 }
 
 # The writer run for <role> with the test's values and every role option, then each <argument>
@@ -1600,19 +1603,26 @@ on_no_proc() {
   [[ ! -e $SDIR ]]
 }
 
-@test "confine-session write --role writes the Chrome server's wrapper, mode 400, which sets the session tmp as TMPDIR before the server runs" {
+@test "confine-session write --role writes the Chrome server's wrapper, mode 400, which sets the session tmp as TMPDIR, and a crash directory in it, before the server runs" {
   local what path
   role_box
   role_write reviewer
   assert_equal "$status" 0
   assert_equal "$(stat -c %a "$SDIR/chrome-devtools-mcp.mjs")" 400
-  assert_equal "$(<"$SDIR/chrome-devtools-mcp.mjs")" "// Written by confine-session for $TASK's builder.test--22: axi's Chrome server, with the session tmp as its TMPDIR.
+  assert_equal "$(<"$SDIR/chrome-devtools-mcp.mjs")" "// Written by confine-session for $TASK's builder.test--22: axi's Chrome server, with the session tmp as its TMPDIR and its browser's crash directory there.
+import { mkdirSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
 process.env.TMPDIR = '$STMP';
+mkdirSync('$STMP/chrome-crashes', { recursive: true });
+process.env.BREAKPAD_DUMP_LOCATION = '$STMP/chrome-crashes';
 await import(pathToFileURL('$SERVER').href);"
   command -v node >/dev/null || skip "no node on this machine"
-  run -0 env TMPDIR=/elsewhere node "$SDIR/chrome-devtools-mcp.mjs"
-  assert_equal "$output" "$STMP"
+  run -0 env TMPDIR=/elsewhere BREAKPAD_DUMP_LOCATION=/elsewhere node "$SDIR/chrome-devtools-mcp.mjs"
+  assert_equal "$output" "$STMP $STMP/chrome-crashes"
+  [[ -d $STMP/chrome-crashes ]]
+  # A session tmp that has the directory already starts the server again.
+  run -0 node "$SDIR/chrome-devtools-mcp.mjs"
+  assert_equal "$output" "$STMP $STMP/chrome-crashes"
   # A server path or session tmp holding a quote, a backslash or a newline is refused.
   for what in "a single quote:it's" 'a backslash:a\b' "a newline:a"$'\n'"b"; do
     path=$BOX/${what#*:}/index.js

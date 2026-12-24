@@ -1,7 +1,8 @@
 #!/usr/bin/env bats
 # team-assistant thread --close: the assistant closes a topic, recorded in the team home's
-# assistant/topics.jsonl (committed and pushed), and its thread is archived under bin/lib/threads.sh's
-# rule, now or by the heartbeat's team-thread archive, on the fake Discord of helpers/discord-threads.
+# assistant/topics.jsonl (committed and pushed), and its thread is archived under
+# bin/lib/threads.sh's rule, now or by the heartbeat's team-thread archive, on the fake Discord of
+# helpers/discord-threads.
 
 load helpers/common
 load helpers/discord-threads

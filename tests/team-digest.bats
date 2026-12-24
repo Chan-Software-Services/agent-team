@@ -1,8 +1,8 @@
 #!/usr/bin/env bats
-# team-digest: the posted digest's times, read from the team home's assistant/digest.json, and
-# its next slots in Daniel's zone (zone.json) and in UTC, whatever the machine's own zone; its draft, from
-# each source stubbed; and its run, which posts each slot's digest once through the real team inbox
-# --post --assistant, through the test's door to the stub Discord (discord_stub).
+# team-digest: the posted digest's times, read from the team home's assistant/digest.json, and its
+# next slots in Daniel's zone (zone.json) and in UTC, whatever the machine's own zone; its draft,
+# from each source stubbed; and its run, which posts each slot's digest once through the real team
+# inbox --post --assistant, through the test's door to the stub Discord (discord_stub).
 
 load helpers/common
 load helpers/inbox
@@ -17,7 +17,8 @@ setup() {
   export TEAM_DIGEST_NOW=1795530900
 }
 
-# Write Daniel's zone and the schedule's times, as a JSON list's insides: write_schedule <zone> <times>
+# Write Daniel's zone and the schedule's times, as a JSON list's insides: write_schedule <zone>
+# <times>
 write_schedule() {
   printf '{"zone": "%s"}\n' "$1" >"$TEAM_HOME/zone.json"
   printf '{"times": [%s]}\n' "$2" >"$schedule"
@@ -117,7 +118,8 @@ write_schedule() {
   assert_equal "$output" $'2026-03-08 01:30 America/New_York = 2026-03-08 06:30 UTC (overnight progress)
 2026-03-08 03:30 America/New_York = 2026-03-08 07:30 UTC (before the night; 02:30 does not occur that day)
 2026-03-09 01:30 America/New_York = 2026-03-09 05:30 UTC (overnight progress)'
-  # 2026-10-31T12:00:00Z: the clocks go from 02:00 back to 01:00 on 2026-11-01, so 01:30 comes twice.
+  # 2026-10-31T12:00:00Z: the clocks go from 02:00 back to 01:00 on 2026-11-01, so 01:30 comes
+  # twice.
   TEAM_DIGEST_NOW=$(date -ud 2026-10-31T12:00:00Z +%s) run_bin team-digest next --count 2
   assert_equal "$status" 0
   assert_equal "$output" $'2026-11-01 01:30 America/New_York = 2026-11-01 05:30 UTC (overnight progress; 01:30 occurs twice that day, the first taken)
@@ -165,7 +167,7 @@ write_schedule() {
     printf '{"zone": "%s"}\n' "$zone" >"$TEAM_HOME/zone.json"
     run_bin team-digest next
     assert_equal "$status" 1
-    assert_equal "$output" "team-digest: team zone: zone.json: zone: \"$zone\" is not an IANA zone name (letters, digits, _, -, + and / only, one the zone database knows, as Asia/Taipei)"
+    assert_equal "$output" "team-digest: team zone: zone.json: zone: \"$zone\" is not an IANA zone name (letters, digits, _, -, + and / only, one the zone database knows, in the database's own spelling, as Asia/Taipei)"
   done
   echo '{"machines": {}}' >"$TEAM_HOME/zone.json"
   run_bin team-digest next
@@ -256,9 +258,9 @@ EOF
 # The draft's sources, each a stub: team-digest runs from a code checkout of the test's own whose
 # team (for team inbox, team notice, team uptime and team queue), team-sweep and team-quota are the
 # logging stub, answering with nothing waiting, no finding, production up (production_reply), the
-# week 62% used and no queue, as no proposal in the ledger asks for one; the live session
-# list is empty and Discord answers GET channels/<id> from $STUB_FIXTURES/threads/<id>.json, any
-# other call failing as a 404 does.
+# week 62% used and no queue, as no proposal in the ledger asks for one; the live session list is
+# empty and Discord answers GET channels/<id> from $STUB_FIXTURES/threads/<id>.json, any other call
+# failing as a 404 does.
 draft_views() {
   write_schedule Asia/Taipei '"06:00", "12:00", "18:00"'
   # 2026-11-24T22:02:00Z, Wednesday 06:02 in Taipei, two minutes after the overnight slot.
@@ -312,7 +314,8 @@ production_reply() {
     >"$STUB_FIXTURES/production.json"
 }
 
-# Append an event of <task> at <ts> to the ledger: event <ts> <task> <kind> [<jq object of its fields>]
+# Append an event of <task> at <ts> to the ledger: event <ts> <task> <kind> [<jq object of its
+# fields>]
 event() {
   jq -nc --arg ts "$1" --arg task "$2" --arg kind "$3" "{ts: \$ts, task: \$task, event: \$kind} + (${4:-{\}})" \
     >>"$TEAM_HOME/ledger.jsonl"
@@ -329,18 +332,19 @@ message_id() {
   echo $((((TEAM_DIGEST_NOW - $1) * 1000 - 1420070400000) << 22))
 }
 
-# The thread <id>'s answer to GET channels/<id>, its last message <seconds> before now: thread_last <id> <seconds>
+# The thread <id>'s answer to GET channels/<id>, its last message <seconds> before now: thread_last
+# <id> <seconds>
 thread_last() {
   printf '{"id": "%s", "type": 11, "last_message_id": "%s"}\n' "$1" "$(message_id "$2")" >"$STUB_FIXTURES/threads/$1.json"
 }
 
 RANKED="-# Ranked by what each answer unblocks: its task while that waits on it, the open tasks blocked on that task, the task's ready tickets and a PR to merge; ties oldest first."
-FOOT="-# Answer by number in #coordinator, or in the linked thread; the four words count only there."
+FOOT="-# Answer by number in #coordinator, or in the linked thread; the four words count there, not here."
 
 @test "draft prints every section from its source, in order, for the period since the last 24 hours" {
   draft_views
   stub_reply team "**Waiting on you**
-- **1** T4 Four: ready to merge <https://github.com/owner/proj/pull/4> - unblocks 2 (1 task, 1 PR)
+- **1** T4 Four: ready to merge at abc1234 <https://github.com/owner/proj/pull/4> - unblocks 2 (1 task, 1 PR)
 - **3** T20 Cache design: topic under way <#2020> - unblocks 0
 $RANKED
 -# Owed you: T4 the reply"
@@ -367,7 +371,7 @@ $RANKED
   assert_equal "$output" "**Digest: overnight progress**, Wed 2026-11-25 06:00 Asia/Taipei
 
 **Waiting on you**
-- **1** T4 Four: ready to merge <https://github.com/owner/proj/pull/4>
+- **1** T4 Four: ready to merge at abc1234 <https://github.com/owner/proj/pull/4>
 - **3** T20 Cache design: topic under way <#2020>
 $RANKED
 -# Owed you: T4 the reply
@@ -427,7 +431,7 @@ https://discord.com/api/v10/channels/2121"
 @test "draft shows each item's unblocks at the before the night slot alone, when over 0, and the foot only when something waits" {
   draft_views
   stub_reply team "**Waiting on you**
-- **1** T4 Four: ready to merge <https://github.com/owner/proj/pull/4> - unblocks 2 (1 task, 1 PR)
+- **1** T4 Four: ready to merge at abc1234 <https://github.com/owner/proj/pull/4> - unblocks 2 (1 task, 1 PR)
 - **2** T5 keep: Keep (it) - unblocks 1 (1 task)
 - **3** Assistant: the thing - unblocks 0
 $RANKED"
@@ -436,7 +440,7 @@ $RANKED"
   assert_equal "$(sed -n 1,7p <<<"$output")" "**Digest: before the night**, Wed 2026-11-25 18:00 Asia/Taipei
 
 **Waiting on you**
-- **1** T4 Four: ready to merge <https://github.com/owner/proj/pull/4> - unblocks 2 (1 task, 1 PR)
+- **1** T4 Four: ready to merge at abc1234 <https://github.com/owner/proj/pull/4> - unblocks 2 (1 task, 1 PR)
 - **2** T5 keep: Keep (it) - unblocks 1 (1 task)
 - **3** Assistant: the thing
 $RANKED"
@@ -446,7 +450,7 @@ $RANKED"
   assert_equal "$(sed -n 1,7p <<<"$output")" "**Digest: check-in**, Wed 2026-11-25 12:00 Asia/Taipei
 
 **Waiting on you**
-- **1** T4 Four: ready to merge <https://github.com/owner/proj/pull/4>
+- **1** T4 Four: ready to merge at abc1234 <https://github.com/owner/proj/pull/4>
 - **2** T5 keep: Keep (it)
 - **3** Assistant: the thing
 $RANKED"
@@ -492,7 +496,8 @@ $(for i in $(seq 30 44); do echo "- T$i Task $i: <https://github.com/owner/proj/
   assert_equal "$(sed -n '/^\*\*Stuck/,/^$/p' <<<"$output")" "**Stuck**
 $(for i in $(seq 50 59); do echo "- T$i silent"; done)
 - and 2 more"
-  # A digest posted at 13:30Z leaves the merges after it, and a posting line or a bad line counts for nothing.
+  # A digest posted at 13:30Z leaves the merges after it, and a posting line or a bad line counts
+  # for nothing.
   printf '%s\n' '{"slot": "2026-11-24T10:00:00Z", "state": "posted", "machine": "home-pc", "at": "2026-11-24T13:30:00Z", "messages": ["1"]}' \
     '{"slot": "2026-11-24T22:00:00Z", "state": "posting", "machine": "home-pc", "at": "2026-11-24T22:00:30Z"}' 'not json' \
     >"$TEAM_HOME/assistant/digests.jsonl"
@@ -678,7 +683,8 @@ ASSISTANT=1570965039278596199
 AT_0559=1795557540 AT_0600=1795557600 AT_0700=1795561200 AT_0859=1795568340 AT_0901=1795568460
 HEAD_0600="**Digest: overnight progress**, Wed 2026-11-25 06:00 Asia/Taipei"
 
-# A posted line of the slot at the UTC instant <slot>, as a run on home-pc writes it: posted_slot <slot>
+# A posted line of the slot at the UTC instant <slot>, as a run on home-pc writes it: posted_slot
+# <slot>
 posted_slot() {
   jq -nc --arg slot "$1" '{slot: $slot, state: "posted", machine: "home-pc", at: $slot, messages: ["1568000000000000001"], late: false}' \
     >>"$TEAM_HOME/assistant/digests.jsonl"
@@ -990,4 +996,92 @@ skipped the overnight progress digest due 2026-11-25 06:00 Asia/Tokyo: covered b
   TEAM_DIGEST_NOW=$((AT_0600 + 3720)) run_bin -1 team-digest run
   # Only the mended schedule's run posted.
   assert_equal "$(post_calls | grep -c '^POST ')" 1
+}
+
+# A ruling event: ruling <ts> <task> <level> <what> [<why> [<cost>]]
+ruling() {
+  event "$1" "$2" ruling "{on: \"other\", level: \"$3\", what: \"$4\", why: \"${5:-y}\", cost: \"${6:-c}\"}"
+}
+
+# The Rulings section of the draft text <draft>, from its heading to its blank line: rulings_section
+# <draft>
+rulings_section() {
+  sed -n '/^\*\*Rulings/,/^$/p' <<<"$1" | sed '${/^$/d}'
+}
+
+@test "draft's Rulings follows Merged: the listed ruling and the trivial count, of a task with no merge in the period" {
+  draft_views
+  opened 2026-11-20T10:00:00Z T7 Seven
+  event 2026-11-24T10:00:00Z T7 merged '{pr: 7, merge: "m7", head: "h7", by: "default", url: "https://github.com/owner/proj/pull/7"}'
+  opened 2026-11-20T10:00:00Z T8 Eight
+  ruling 2026-11-24T11:00:00Z T8 minor "take the shorter name" "it reads better" "a rename"
+  ruling 2026-11-24T11:05:00Z T8 trivial "pick a comment word"
+  run_bin -0 team-digest draft
+  assert_equal "$(rulings_section "$output")" "**Rulings**
+- T8 Eight: minor: take the shorter name; why: it reads better; if wrong: a rename
+-# 1 trivial, not listed"
+  assert_equal "$(grep -n '^\*\*' <<<"$output" | sed -n 's/^[0-9]*://p' | sed -n 3,4p | paste -sd ' ')" "**Merged** **Rulings**"
+}
+
+@test "draft's Rulings lists major before minor, each oldest first, caps at 10 with the count of the rest, and drops a ruling before the period" {
+  draft_views
+  local i
+  opened 2026-11-20T10:00:00Z T8 Eight
+  ruling 2026-11-23T20:00:00Z T8 major "before the period"
+  ruling 2026-11-24T01:00:00Z T8 minor "m1"
+  ruling 2026-11-24T02:00:00Z T8 minor "m2"
+  ruling 2026-11-24T03:00:00Z T8 major "M1"
+  run_bin -0 team-digest draft
+  assert_equal "$(rulings_section "$output" | sed -n 2,4p | cut -d';' -f1 | paste -sd '|')" "- T8 Eight: major: M1|- T8 Eight: minor: m1|- T8 Eight: minor: m2"
+  assert_equal "$(rulings_section "$output" | wc -l)" 4
+  for i in 3 4 5 6 7 8 9 10; do ruling "$(printf '2026-11-24T%02d:30:00Z' $((i + 1)))" T8 minor "m$i"; done
+  run_bin -0 team-digest draft
+  # Eleven listed (one major, ten minor): the major and nine minor, then the rest counted.
+  assert_equal "$(rulings_section "$output" | sed -n 2p | cut -d';' -f1)" "- T8 Eight: major: M1"
+  assert_equal "$(rulings_section "$output" | sed -n 3p | cut -d';' -f1)" "- T8 Eight: minor: m1"
+  assert_equal "$(rulings_section "$output" | tail -n 2 | head -n 1 | cut -d';' -f1)" "- T8 Eight: minor: m9"
+  assert_equal "$(rulings_section "$output" | tail -n 1)" "- and 1 more"
+  assert_equal "$(rulings_section "$output" | wc -l)" 12
+}
+
+@test "draft's Rulings shows the trivial count alone when all are trivial, and no section when the period has none" {
+  draft_views
+  opened 2026-11-20T10:00:00Z T8 Eight
+  run_bin -0 team-digest draft
+  [[ $output != *Rulings* ]]
+  ruling 2026-11-23T20:00:00Z T8 major "before the period"
+  run_bin -0 team-digest draft
+  [[ $output != *Rulings* ]]
+  ruling 2026-11-24T01:00:00Z T8 trivial "t1"
+  ruling 2026-11-24T02:00:00Z T8 trivial "t2"
+  run_bin -0 team-digest draft
+  assert_equal "$(rulings_section "$output")" "**Rulings**
+-# 2 trivial, not listed"
+}
+
+@test "ten rulings of 150 characters each, on a task whose title is over 80, give ruling lines under 2000 characters" {
+  draft_views
+  local i part line
+  part=$(printf 'x%.0s' $(seq 150))
+  opened 2026-11-20T10:00:00Z T8 "$(printf 'long %.0s' $(seq 30))"
+  for i in $(seq 0 9); do ruling "2026-11-24T0$i:00:00Z" T8 major "$part" "$part" "$part"; done
+  run_bin -0 team-digest draft
+  assert_equal "$(rulings_section "$output" | wc -l)" 11
+  local lines_of_section
+  mapfile -t lines_of_section < <(rulings_section "$output" | tail -n +2)
+  assert_equal "${#lines_of_section[@]}" 10
+  for line in "${lines_of_section[@]}"; do
+    ((${#line} < 2000))
+    [[ $line == "- T8 long long"* ]]
+  done
+}
+
+@test "run's post carries the Rulings section" {
+  run_views
+  tuesday_posted
+  opened 2026-11-20T10:00:00Z T8 Eight
+  ruling 2026-11-24T21:00:00Z T8 major "ship it now" "the deadline" "a day lost"
+  TEAM_DIGEST_NOW=$AT_0600 run_bin -0 team-digest run
+  assert_contains "$(message 1)" "**Rulings**
+- T8 Eight: major: ship it now; why: the deadline; if wrong: a day lost"
 }

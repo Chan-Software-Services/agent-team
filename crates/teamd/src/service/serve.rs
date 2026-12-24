@@ -19,8 +19,8 @@ use tokio::time::error::Elapsed;
 use super::writing::{self, Standing};
 use crate::acting::{Acting, STOP};
 use crate::api::{
-    self, Activity, HarnessFactory, Identity, Job, Observe, Publisher, Shared, SharedPlatform,
-    Snapshot, VcsFactory,
+    self, Activity, HarnessFactory, Identity, Job, Observe, Publisher, Shared, SharedClock,
+    SharedPlatform, Snapshot, VcsFactory,
 };
 use crate::doors::Doors;
 use crate::inbox::Keeper;
@@ -49,8 +49,11 @@ pub struct Parts {
     pub notice_poll: Duration,
     pub lease_watch: bool,
     pub inbox: bool,
+    pub merge_list: crate::merge_list::Spacing,
+    pub clock: SharedClock,
 }
 
+#[cfg(feature = "fake")]
 impl Parts {
     #[must_use]
     pub fn detached(
@@ -116,6 +119,7 @@ fn assemble(parts: Parts, channels: Channels) -> Shared {
         interrupted: Interrupted::default(),
         acting,
         openings: tokio::sync::Mutex::default(),
+        clock: parts.clock,
     }
 }
 
@@ -141,6 +145,7 @@ impl Running<'_> {
         self.queue_beat.notify_one();
         tokio::spawn(notices::beat(Arc::clone(shared)));
         tokio::spawn(uptime::beat(Arc::clone(shared)));
+        tokio::spawn(crate::day_roll::beat(Arc::clone(shared)));
         tokio::spawn(findings::beat(Arc::clone(shared)));
         tokio::spawn(queue_verbs::beat(Arc::clone(shared)));
     }
@@ -160,6 +165,7 @@ pub trait Outside {
 
     fn stopping(&mut self) {}
 
+    #[cfg(feature = "fake")]
     fn rechecks(
         &mut self,
         wanted: mpsc::UnboundedReceiver<Recheck>,
@@ -234,6 +240,7 @@ pub async fn serve_on<O: Outside>(parts: Parts, mut outside: O) -> Result<(), Er
     let (beats, beating) = watch::channel(beat);
     let lease_on = parts.lease_watch;
     let inbox_on = parts.inbox;
+    let merge_spacing = parts.merge_list;
     let (rechecks, wanted) = Rechecks::channel();
     let shared = Arc::new(assemble(
         parts,
@@ -263,6 +270,13 @@ pub async fn serve_on<O: Outside>(parts: Parts, mut outside: O) -> Result<(), Er
     });
     let keeping =
         inbox_on.then(|| tokio::spawn(crate::inbox::keep(Arc::clone(&shared), stopping.clone())));
+    let merging = inbox_on.then(|| {
+        tokio::spawn(crate::merge_list::keep(
+            Arc::clone(&shared),
+            merge_spacing,
+            stopping.clone(),
+        ))
+    });
     let queue_beat = Arc::new(Notify::new());
     let queueing = tokio::spawn(queue::keep(
         Arc::clone(&shared),
@@ -270,7 +284,11 @@ pub async fn serve_on<O: Outside>(parts: Parts, mut outside: O) -> Result<(), Er
         stopping.clone(),
     ));
     let filing = tokio::spawn(memory::finish(Arc::clone(&shared)));
-    let rechecking = outside.rechecks(wanted).map(|wanted| {
+    #[cfg(feature = "fake")]
+    let wanted = outside.rechecks(wanted);
+    #[cfg(not(feature = "fake"))]
+    let wanted = Some(wanted);
+    let rechecking = wanted.map(|wanted| {
         tokio::spawn(crate::words::rechecking(
             Arc::clone(&shared),
             wanted,
@@ -340,6 +358,7 @@ pub async fn serve_on<O: Outside>(parts: Parts, mut outside: O) -> Result<(), Er
     let mut loops = Vec::new();
     loops.extend(rechecking.map(|rechecking| ("the re-check of Daniel's words", rechecking)));
     loops.extend(keeping.map(|keeping| ("the inbox's keeping", keeping)));
+    loops.extend(merging.map(|merging| ("the merge list's keeping", merging)));
     loops.push(("the queue's keeping", queueing));
     loops.push(("the filing of staged memories", filing));
     loops.push(("the notices to the coordinator", notifying));

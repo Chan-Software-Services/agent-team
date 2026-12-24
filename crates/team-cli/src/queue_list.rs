@@ -118,6 +118,10 @@ pub fn room(capacity: &Capacity, tasks: &[QueueTask], today: &str) -> Room {
     if plan.get("over").and_then(Value::as_bool) == Some(true) {
         return no("over budget".to_owned());
     }
+    if plan.pointer("/cpu_load/full").and_then(Value::as_bool) == Some(true) {
+        let says = plan.pointer("/cpu_load/says").and_then(Value::as_str);
+        return no(says.unwrap_or("the machine's cores are full").to_owned());
+    }
     if let Some(task) = waiting_to(plan, "resume") {
         return no(format!("{task} waits to resume"));
     }

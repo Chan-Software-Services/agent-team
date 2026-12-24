@@ -1229,6 +1229,43 @@ fn conversation_open_opens_a_public_thread_or_one_from_a_message() {
 }
 
 #[test]
+fn conversation_open_from_a_message_that_has_a_thread_answers_that_thread() {
+    let fixture = Fixture::new();
+    let threads = format!("POST channels/{ASSISTANT}/messages/{MESSAGE}/threads");
+    let refused = |code: u32, message: &str| status(400, json!({"message": message, "code": code}));
+    fixture.discord.on(
+        &threads,
+        vec![
+            refused(
+                160_004,
+                "A thread has already been created for this message",
+            ),
+            refused(50_035, "Invalid Form Body"),
+            status(
+                403,
+                json!({"message": "Missing Permissions", "code": 50013}),
+            ),
+        ],
+    );
+    let open = || {
+        fixture.run(
+            DoorJobKind::ConversationOpen,
+            json!({"parent": "assistant", "name": "chat", "from_message": discord(MESSAGE)}),
+            Duration::from_secs(20),
+        )
+    };
+    assert_eq!(
+        Value::Object(open()),
+        json!({"conversation": discord(MESSAGE)})
+    );
+    for _ in 0..2 {
+        let answer = open();
+        assert_eq!(failure(&answer).0, "refused");
+        assert!(!answer.contains_key("conversation"));
+    }
+}
+
+#[test]
 fn conversation_archive_patches_an_open_thread_and_says_one_archived_already() {
     let fixture = Fixture::new();
     let open = "810";

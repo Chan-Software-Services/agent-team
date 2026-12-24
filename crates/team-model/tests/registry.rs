@@ -248,12 +248,16 @@ fn a_registry_with_no_project_is_refused() {
 }
 
 #[test]
-fn a_project_name_and_a_reserved_name_are_refused() {
+fn a_project_name_that_is_not_lowercase_letters_digits_and_dashes_is_refused() {
     let own = changed("[alpha", "[Alpha").replace("[alpha.", "[Alpha.");
     refused_with(
         &own,
         &["Alpha: a project name is lowercase letters, digits and dashes"],
     );
+}
+
+#[test]
+fn a_reserved_project_name_is_refused() {
     for (name, why) in [
         (
             "coordinator",
@@ -279,6 +283,10 @@ fn a_project_name_and_a_reserved_name_are_refused() {
             &[&format!("{name}: the name is reserved for {why}")],
         );
     }
+}
+
+#[test]
+fn a_project_that_is_not_a_table_is_refused() {
     refused_with("alpha = 3\n", &["alpha: must be a table"]);
 }
 
@@ -539,7 +547,7 @@ fn test_commands_takes_at_most_32_strings_of_one_to_four_plain_words() {
 }
 
 #[test]
-fn the_optional_keys_hold_their_types_and_words() {
+fn local_checks_and_changed_tests_hold_commands_of_one_line_each() {
     refused_with(
         &changed("local_checks = [\"make check\"]", "local_checks = \"make\""),
         &["alpha.local_checks: must be a list of strings"],
@@ -562,6 +570,10 @@ fn the_optional_keys_hold_their_types_and_words() {
             &["alpha.changed_tests: must be one line of text, not empty"],
         );
     }
+}
+
+#[test]
+fn a_branch_ci_is_a_workflows_file_name_and_needs_changed_tests_and_direct_pr() {
     for bad in ["\"ci\"", "\".yml\"", "\"a/b.yml\"", "3"] {
         refused_with(
             &changed("branch_ci = \"ci.yml\"", &format!("branch_ci = {bad}")),
@@ -585,6 +597,10 @@ fn the_optional_keys_hold_their_types_and_words() {
         &changed("delivery = \"direct-pr\"", "delivery = \"no-mistakes\""),
         &["alpha.branch_ci: needs delivery = \"direct-pr\", not \"no-mistakes\""],
     );
+}
+
+#[test]
+fn visibility_confine_and_design_watch_hold_their_words() {
     refused_with(
         &changed("visibility = \"private\"", "visibility = \"secret\""),
         &["alpha.visibility: must be one of public, private"],
@@ -596,6 +612,24 @@ fn the_optional_keys_hold_their_types_and_words() {
     refused_with(
         &changed("design_watch = true", "design_watch = \"yes\""),
         &["alpha.design_watch: must be true or false"],
+    );
+}
+
+#[test]
+fn a_pool_slot_is_listed_once_and_belongs_to_one_project() {
+    refused_with(
+        &changed(
+            "slots = [\"beta/.claude/worktrees/1\"]",
+            "slots = [\"b/1\", \"b/./1\"]",
+        ),
+        &["beta.pool.slots: 'b/./1' is listed twice"],
+    );
+    refused_with(
+        &changed(
+            "slots = [\"beta/.claude/worktrees/1\"]",
+            "slots = [\".treehouse//alpha/1/alpha\"]",
+        ),
+        &["beta.pool.slots: '.treehouse//alpha/1/alpha' is already a slot of alpha"],
     );
 }
 
@@ -641,20 +675,6 @@ fn a_pool_is_held_to_its_provider() {
     refused_with(
         &changed("slots = [\"beta/.claude/worktrees/1\"]", "slots = [\"/x\"]"),
         &["beta.pool.slots: '/x' must be a relative path"],
-    );
-    refused_with(
-        &changed(
-            "slots = [\"beta/.claude/worktrees/1\"]",
-            "slots = [\"b/1\", \"b/./1\"]",
-        ),
-        &["beta.pool.slots: 'b/./1' is listed twice"],
-    );
-    refused_with(
-        &changed(
-            "slots = [\"beta/.claude/worktrees/1\"]",
-            "slots = [\".treehouse//alpha/1/alpha\"]",
-        ),
-        &["beta.pool.slots: '.treehouse//alpha/1/alpha' is already a slot of alpha"],
     );
     refused_with(
         &changed("lease = \"scripts/lease.sh\"", "lease = 3"),
@@ -746,7 +766,7 @@ fn a_stack_is_held_to_its_keys_and_patterns() {
 }
 
 #[test]
-fn a_production_check_is_held_to_its_keys_url_and_limit() {
+fn a_production_check_is_held_to_its_keys_name_url_and_expected_text() {
     refused_with(
         &changed(
             "toolkits = []\n\n[beta.pool]",
@@ -843,6 +863,10 @@ fn a_production_check_is_held_to_its_keys_url_and_limit() {
         ))
         .is_ok()
     );
+}
+
+#[test]
+fn the_production_checks_of_all_projects_are_at_most_the_limit() {
     let eleven: String = (0..9)
         .map(|index| {
             format!(
@@ -908,7 +932,7 @@ fn json_is_printed_as_pythons_dumps_does_with_an_indent_of_two() {
     let value = json!({"a": [], "b": {}, "c": ["é", "😀", "\u{7f}", "q\"\\\n\t\u{1}"], "d": [1, true, null, {"e": 2}]});
     assert_eq!(
         python_json(&value, true),
-        "{\n  \"a\": [],\n  \"b\": {},\n  \"c\": [\n    \"\\u00e9\",\n    \"\\ud83d\\ude00\",\n    \"\u{7f}\",\n    \"q\\\"\\\\\\n\\t\\u0001\"\n  ],\n  \"d\": [\n    1,\n    true,\n    null,\n    {\n      \"e\": 2\n    }\n  ]\n}"
+        "{\n  \"a\": [],\n  \"b\": {},\n  \"c\": [\n    \"\\u00e9\",\n    \"\\ud83d\\ude00\",\n    \"\\u007f\",\n    \"q\\\"\\\\\\n\\t\\u0001\"\n  ],\n  \"d\": [\n    1,\n    true,\n    null,\n    {\n      \"e\": 2\n    }\n  ]\n}"
     );
     assert_eq!(
         python_json(&json!(["a", {"b": 1}]), false),

@@ -381,7 +381,8 @@ SH
     # shellcheck disable=SC2086 # each case is its words
     run_bin -2 team-review-status $args
   done
-  # A builder is refused before anything is read, and the App's own project sends to the coordinator.
+  # A builder is refused before anything is read, and the App's own project sends to the
+  # coordinator.
   AGENT_TEAM_ROLE=builder run_bin -1 team-review-status --merge-group "$url" "$HEAD_SHA"
   assert_contains "$output" "a builder session sets no agent-review status"
   cat >>"$TEAM_HOME/projects.toml" <<'TOML'

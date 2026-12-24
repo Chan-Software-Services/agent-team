@@ -1344,7 +1344,6 @@ fn write_string(out: &mut String, text: &str) {
             '\u{8}' => out.push_str("\\b"),
             '\u{c}' => out.push_str("\\f"),
             ' '..='~' => out.push(letter),
-            '\u{7f}' => out.push(letter),
             other => {
                 let mut units = [0u16; 2];
                 for unit in other.encode_utf16(&mut units) {

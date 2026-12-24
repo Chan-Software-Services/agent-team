@@ -2,8 +2,8 @@
 #               The team home's git has a login of its own for the records repository, the records
 #               login, limited to that one repository. The line gives the first of these findings,
 #               in order, whether the worker login is on or off; it fails on:
-#               - the login's file is not usable here: ~/.config/agent-team/records-token is missing,
-#                 not a file, empty or not mode 600 (records_login_problem,
+#               - the login's file is not usable here: ~/.config/agent-team/records-token is
+#                 missing, not a file, empty or not mode 600 (records_login_problem,
 #                 bin/lib/github-login.sh); its fix is Daniel's team-secrets restore, after moving
 #                 aside what is there when that is not a file;
 #               - the team home's own git config (--local) is not the one that login needs

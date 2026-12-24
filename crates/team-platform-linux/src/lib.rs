@@ -6,7 +6,7 @@ pub mod systemd;
 use std::env;
 use std::ffi::OsString;
 use std::fs::{self, File};
-use std::io::Write;
+use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 use std::process::ExitStatus;
 use std::time::Duration;
@@ -229,6 +229,10 @@ impl Platform for LinuxPlatform {
         files::files_in(directory)
     }
 
+    fn directories_in(&self, directory: &Path) -> Result<Vec<PathBuf>, Error> {
+        files::directories_in(directory)
+    }
+
     fn remove(&self, path: &Path) -> Result<(), Error> {
         files::remove(path)
     }
@@ -342,6 +346,10 @@ impl Platform for LinuxPlatform {
         process::walk(pid, parent_of)
     }
 
+    fn process_started(&self, pid: u32) -> Result<Option<String>, Error> {
+        started(pid)
+    }
+
     fn bound_sockets(&self, pid: u32, _limit: Duration) -> Result<Vec<PathBuf>, Error> {
         let unreadable = |cause: String| process::sockets_unreadable(pid, &cause);
         let table = fs::read_to_string(UNIX_TABLE)
@@ -391,6 +399,7 @@ impl Platform for LinuxPlatform {
 }
 
 const UNIX_TABLE: &str = "/proc/net/unix";
+const BOOT_ID: &str = "/proc/sys/kernel/random/boot_id";
 
 #[must_use]
 pub fn socket_inode(link: &str) -> Option<u64> {
@@ -424,8 +433,40 @@ pub fn sockets_held(table: &str, inodes: &[u64]) -> Vec<PathBuf> {
 
 #[must_use]
 pub fn parent_in_stat(stat: &str) -> Option<u32> {
+    fields_after_name(stat)?.nth(1)?.parse().ok()
+}
+
+fn fields_after_name(stat: &str) -> Option<std::str::SplitWhitespace<'_>> {
     let (_, after) = stat.rsplit_once(')')?;
-    after.split_whitespace().nth(1)?.parse().ok()
+    Some(after.split_whitespace())
+}
+
+fn state_and_start_in_stat(stat: &str) -> Option<(&str, &str)> {
+    let mut fields = fields_after_name(stat)?;
+    let state = fields.next()?;
+    Some((state, fields.nth(18)?))
+}
+
+fn started(pid: u32) -> Result<Option<String>, Error> {
+    let unreadable = |cause: String| process::start_unreadable(pid, &cause);
+    let path = format!("/proc/{pid}/stat");
+    let stat = match fs::read_to_string(&path) {
+        Ok(stat) => stat,
+        Err(error)
+            if error.kind() == io::ErrorKind::NotFound
+                || error.raw_os_error() == Some(Errno::SRCH.raw_os_error()) =>
+        {
+            return Ok(None);
+        }
+        Err(error) => return Err(unreadable(error.to_string())),
+    };
+    let (state, start) = state_and_start_in_stat(&stat)
+        .ok_or_else(|| unreadable(format!("{path} holds no start time")))?;
+    if matches!(state, "Z" | "X") {
+        return Ok(None);
+    }
+    let boot = fs::read_to_string(BOOT_ID).map_err(|error| unreadable(error.to_string()))?;
+    Ok(Some(format!("{} {start}", boot.trim())))
 }
 
 fn parent_of(pid: u32) -> Result<Option<u32>, Error> {

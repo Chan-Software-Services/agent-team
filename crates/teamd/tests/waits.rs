@@ -3,6 +3,8 @@
 mod support;
 
 use std::fs;
+use std::io::Write;
+use std::os::unix::net::UnixStream;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::thread;
@@ -23,6 +25,7 @@ use team_model::lease::{PROBE, Probe, RECORD, State};
 use team_model::report::Report;
 use team_model::upcast::CURRENT_VERSION;
 use team_platform::Platform;
+use team_platform::fake::Operation;
 use teamd::doors;
 
 const CAP: Duration = Duration::from_millis(600);
@@ -207,6 +210,55 @@ fn a_report_whose_append_outwaited_a_held_lock_is_unavailable_and_recorded_once_
     assert_no_report_file(&served, &worktree);
 }
 
+fn ledger_lock_asks(served: &Served) -> usize {
+    let lock = served.home().join("ledger.jsonl.lock");
+    served
+        .platform()
+        .operations()
+        .iter()
+        .filter(
+            |operation| matches!(operation, Operation::LockExclusive { path, .. } if *path == lock),
+        )
+        .count()
+}
+
+#[test]
+fn an_append_whose_caller_hangs_up_behind_a_next_request_while_it_waits_for_the_lock_is_never_written()
+ {
+    let layout = layout(None);
+    let parts = layout.parts();
+    let served = layout.serve(parts);
+    let lock = hold_the_ledger_lock(&served);
+    let asked = ledger_lock_asks(&served);
+    let body = json!({
+        "writer": "team-run-approved",
+        "event": serde_json::from_str::<Value>(RAN).expect("an event"),
+    })
+    .to_string();
+    let mut caller = UnixStream::connect(served.client().socket()).expect("the socket");
+    write!(
+        caller,
+        "POST /v1/ledger/append HTTP/1.1\r\nHost: teamd\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\r\n{body}GET ",
+        body.len()
+    )
+    .expect("the request");
+    let started = Instant::now();
+    while ledger_lock_asks(&served) == asked {
+        assert!(
+            started.elapsed() < Duration::from_secs(10),
+            "the append never asked for the lock: {}",
+            served.log.text()
+        );
+        thread::sleep(Duration::from_millis(10));
+    }
+
+    drop(caller);
+    drop(lock);
+    served.refresh();
+
+    assert_eq!(ledger_lines(&served), Vec::<Value>::new());
+}
+
 fn door_served() -> (Served, String) {
     door_served_with(&[], false)
 }
@@ -292,6 +344,8 @@ fn post_to_t1(served: &Served) -> PostRequest {
         attach: Vec::new(),
         retract: None,
         call: None,
+        thread: None,
+        release: false,
     }
 }
 
@@ -438,10 +492,6 @@ fn a_service_started_without_the_lease_settles_each_standing_claim_once_it_took_
 
     lease_record(&served.platform().state_dir(), State::Held);
     served.refresh();
-    eprintln!(
-        "HOLDING {:?}",
-        team_core::writer::holding(served.platform().as_ref())
-    );
     wait_for_lines(&served, 5);
     let settled: Vec<Value> = ledger_lines(&served).split_off(3);
     for (effect, key, detail) in [

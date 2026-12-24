@@ -10,14 +10,14 @@ out unless a shell may read it, then each string a shell, eval, env -S and find 
 what is piped into a shell, a part of its own, so a quote one leaves open hides no other, then the
 parts of each script the command writes to a file and runs, by a heredoc, a here-string, echo or
 printf, as its header says), each heredoc a part still opens blanked (blank_heredocs) so that
-every line of it is code, and walks each simple
-command each part runs, then each one the command's own text runs (its heredocs'
-bodies left out as Bash reads them, so a substitution a body leaves open in the code text hides
-no line after it), as command_text.commands yields them: past the wrappers env, nohup, command,
-builtin, exec, time, nice, ionice, stdbuf, timeout, setsid, sudo, doas, xargs, parallel, watch
-and flock with its file, their options and env's assignments, into the substitutions in
-arithmetic, and into the strings a shell's -c, eval, trap's action, su's and script's -c, env -S,
-flock -c, watch and parallel, and find -exec run, a shell's script file and what source or .
+every line of it is code, and walks each simple command each part runs, then each one the
+command's own text runs (its heredocs' bodies left out as Bash reads them, so a substitution a
+body leaves open in the code text hides no line after it), as command_text.commands yields them:
+past the wrappers env, nohup, command, builtin, exec, time, nice, ionice, stdbuf, timeout, setsid,
+sudo, doas, xargs, parallel, watch and flock with its file, their options and env's assignments,
+into the substitutions in arithmetic, and into the strings a shell's -c, eval, trap's action, su's
+and script's -c, env -S, flock -c, watch and parallel, and find -exec run, a shell's script file
+and what source or .
 reads among them, by its name.
 For each row of the table in order, the first refusal ends the walk: a call row (redirection-unread
 and decode-unread) is asked once for the whole call, given its context, even when the walk yields no
@@ -69,7 +69,8 @@ The rows, in order:
     what the call runs". Its allowed way: "put a blank, or the end of the line, right after the -
     that closes an fd (cmd 3>&- ; next), and write each redirection with its fd number on one line,
     indenting a continuation line that starts with one (a line ending in a backslash, then an
-    indented 2>/dev/null); to search for such a shape, write a pattern that does not spell it".
+    indented 2>/dev/null); to search for such a shape, write a pattern that does not spell it; to
+    change a file whose text holds such a shape, use the Edit or Write tool".
   ops-launch: team-worker or team-load-check with ops among its words before team-worker's --, or
     a word ending in =ops (--role=ops). Reason: an ops session is the coordinator's to launch, on
     Daniel's request.
@@ -128,9 +129,10 @@ The rows, in order:
     create or gh api naming user/repos>); that script's own gh repo create runs inside it, where no
     hook sees it, and the coordinator, which command-guard does not run on, holds the same patterns
     by its deny rules, but for gh-axi api's. Not seen: a call that builds gh or the pattern from
-    parts at run time (a variable, a command substitution's output), a query read from a file or --input's body, a gh alias or
-    extension that makes one (the assistant's and a topic's github-write rows refuse those as
-    unknown groups), and curl or wget to GitHub's API, which the upload row reads.
+    parts at run time (a variable, a command substitution's output), a query read from a file or
+    --input's body, a gh alias or extension that makes one (the assistant's and a topic's
+    github-write rows refuse those as unknown groups), and curl or wget to GitHub's API, which the
+    upload row reads.
   assistant-acts, for the assistant alone (AGENT_TEAM_ROLE assistant): the coordinator's acts, which
     its deny rules held by any call naming the script until this row (but team-quota usage, the
     heartbeat's usage reading, which no deny rule held): team-checkpoint, team-handoff,
@@ -194,9 +196,9 @@ The rows, in order:
     topic, planner or reviewer session alone, whose shell the kernel write-confines: a call asking
     a broker outside that confinement to write the host (systemd-run, systemctl's start and
     unit-file writes, a D-Bus call naming systemd, a docker run, create or compose run mounting a
-    host path, a docker volume create binding one, a docker cp to one), before docker-run so a host mount is refused as a broker's
-    write. Reason: a broker outside this session's confinement would write the host for it (<the
-    form>); it names no allowed way.
+    host path, a docker volume create binding one, a docker cp to one), before docker-run so a host
+    mount is refused as a broker's write. Reason: a broker outside this session's confinement would
+    write the host for it (<the form>); it names no allowed way.
   docker-run, for a planner, builder, reviewer or topic session alone (a gate agent, the assistant
     and an ops session pass): docker, past its global options (-H, --host, -c, --context, --config,
     -l, --log-level and the --tls options with a value, joined or next; -D, --debug, --tls and
@@ -338,7 +340,8 @@ The rows, in order:
     into a file or a plain reader (base64 -d in.b64 > .scratch/out, then read that file; or base64
     -d in.b64 | head), writing encoded text you hold in a variable or a quoted string to a file
     first; search for a decoder's name, or encode, without xargs or parallel (git grep -l base64;
-    base64 a.bin > a.b64)".
+    base64 a.bin > a.b64); a file of a GitHub repository needs no decoder: gh api -H "Accept:
+    application/vnd.github.raw" repos/<owner>/<repo>/contents/<path>".
   login-emptied, after each row above, so each speaks first: any other command behind an emptied
     environment, as environment-emptied reads one: it would run with no GH_CONFIG_DIR, so gh and
     git in it, directly or through any program or script, answer as the machine's own login.
@@ -755,7 +758,8 @@ def _thread(args):
     return bool(args) and (TASK_ID.fullmatch(args[0]) is not None or args[0] == "archive")
 
 
-# The first words the library answers with the calling script's header before the script does anything.
+# The first words the library answers with the calling script's header before the script does
+# anything.
 HELP = ("--help", "-h")
 
 
@@ -918,7 +922,8 @@ GH_CONFIG_KEYS = frozenset((
     "http_unix_socket", "browser", "clipboard", "color_labels", "accessible_colors", "accessible_prompter", "spinner",
     "telemetry",
 ))
-# GraphQL's operation keywords that write or stream, as whole names (case-sensitive, as GraphQL's are).
+# GraphQL's operation keywords that write or stream, as whole names (case-sensitive, as GraphQL's
+# are).
 GRAPHQL_WRITES = re.compile(r"(?<![_0-9A-Za-z])(?:mutation|subscription)(?![_0-9A-Za-z])")
 GITHUB_REASON = "a GitHub write, which an assistant session never makes ({})"
 # A topic session's reads, fewer than the assistant's: the spec's list (gh pr view, list and diff,
@@ -1031,8 +1036,8 @@ def _api_write(args):
 # What the coordinator's settings deny for a new repository (Daniel's decision), and gh-axi api's
 # same endpoints besides: gh or gh-axi as a word of its own, then repo and create or fork, or api
 # and, anywhere after it, an endpoint or a mutation that makes one; each named in a refusal by the
-# words it matched, as gh repo create or gh-axi api naming orgs/*/repos. The hook's
-# fast path sends a call to Python on the same pattern (bin/hooks/command-guard's repo_words).
+# words it matched, as gh repo create or gh-axi api naming orgs/*/repos. The hook's fast path sends
+# a call to Python on the same pattern (bin/hooks/command-guard's repo_words).
 REPO_CREATE_CALL = re.compile(
     r"(?<![0-9A-Za-z_.-])(gh(?:-axi)?)[ \t]+(?:repo[ \t]+(create|fork)|api.*?(user/repos|orgs/.*?/repos|/generate"
     r"|/forks|createRepository|cloneTemplateRepository|forkRepository))",
@@ -1226,10 +1231,10 @@ def _force_push(command, context):
 # The git commands that change a repository's refs or its origin's, which a session other than the
 # assistant never runs in or at the team home.
 HOME_WRITES = frozenset(("push", "commit", "fetch", "merge", "pull", "update-ref", "reset"))
-# The plain git push the team-home-write row reads (Daniel's decision): its long options that take no
-# value, those that take one joined by = alone, those that take one joined or as the next word, its
-# short flags that take none, alone or in a cluster, and -o, alone with its value next. Any other
-# option (an abbreviation, --receive-pack or --exec, a cluster holding o) is no plain push.
+# The plain git push the team-home-write row reads (Daniel's decision): its long options that take
+# no value, those that take one joined by = alone, those that take one joined or as the next word,
+# its short flags that take none, alone or in a cluster, and -o, alone with its value next. Any
+# other option (an abbreviation, --receive-pack or --exec, a cluster holding o) is no plain push.
 PUSH_PLAIN = frozenset(
     "quiet verbose all branches mirror delete tags dry-run porcelain force force-if-includes thin no-thin"
     " set-upstream progress no-progress prune no-verify verify follow-tags atomic ipv4 ipv6 signed no-signed"
@@ -1496,8 +1501,8 @@ def _docker_run(command, context):
     return False
 
 
-# A <& or >& whose closing -, past any blanks, is followed at once by anything but a blank,
-# a newline or the end of the call.
+# A <& or >& whose closing -, past any blanks, is followed at once by anything but a blank, a
+# newline or the end of the call.
 REDIRECTION_JOINED = re.compile(r"[<>]&[ \t]*-(?![ \t\n]|\Z)")
 # A backslash-newline right after a < or >, or a <& or >& and its blanks, or right before a <
 # or > with only digits between.
@@ -1852,7 +1857,7 @@ REDIRECTION_WAY = (
     "put a blank, or the end of the line, right after the - that closes an fd (cmd 3>&- ; next), and write each"
     " redirection with its fd number on one line, indenting a continuation line that starts with one (a line ending"
     " in a backslash, then an indented 2>/dev/null); to search for such a shape, write a pattern that does not spell"
-    " it"
+    " it; to change a file whose text holds such a shape, use the Edit or Write tool"
 )
 DECODE_INTO = (
     "a base64 decoder piped into what is no plain reader ({} into {}): the guard does not read the decoded text, so"
@@ -1877,7 +1882,8 @@ DECODE_WAY = (
     " the call, not given by xargs or parallel, and its output into a file or a plain reader (base64 -d in.b64 >"
     " .scratch/out, then read that file; or base64 -d in.b64 | head), writing encoded text you hold in a variable or"
     " a quoted string to a file first; search for a decoder's name, or encode, without xargs or parallel (git grep -l"
-    " base64; base64 a.bin > a.b64)"
+    " base64; base64 a.bin > a.b64); a file of a GitHub repository needs no decoder: gh api -H"
+    ' "Accept: application/vnd.github.raw" repos/<owner>/<repo>/contents/<path>'
 )
 CD_SECRETS = "a cd into ~/.config/agent-team or ~/.claude/channels, which hold the team's keys and the Discord bot's files"
 CD_ASSISTANT = "a cd into ~/.config/agent-team or the Discord bot's directories, which hold the team's keys and the bot's files"

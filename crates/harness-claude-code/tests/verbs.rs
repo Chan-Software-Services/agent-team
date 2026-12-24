@@ -18,7 +18,7 @@ use rustix::net::{AddressFamily, SocketAddrUnix, SocketType};
 use team_harness::harness::{Harness, LaunchSpec, Launched, Permissions};
 use team_harness::listing::SessionListing;
 use team_model::error::{Class, Error, HarnessReason, PlatformReason, Reason, VcsReason};
-use team_platform::fake::FakePlatform;
+use team_platform::fake::{FakePlatform, Operation};
 use tempfile::TempDir;
 
 const ID: &str = "4d5e6f70";
@@ -36,11 +36,11 @@ impl Stub {
         Self::scripted(|_| {})
     }
 
-    fn scripted(on_platform: impl FnOnce(&FakePlatform)) -> Self {
+    fn scripted(script: impl FnOnce(&FakePlatform)) -> Self {
         let root = tempfile::tempdir().expect("a temporary directory");
         let record = root.path().join("record");
         fs::create_dir_all(&record).expect("the record directory");
-        let script = format!(
+        let stub = format!(
             r#"#!/bin/bash
 record='{record}'
 printf '%s\n' "$PWD" > "$record/cwd"
@@ -54,7 +54,7 @@ exit "$(cat "$record/rc" 2>/dev/null || echo 0)"
 "#,
             record = record.display()
         );
-        let claude = common::claude_code_with(root.path(), &script, on_platform);
+        let claude = common::claude_code_with(root.path(), &stub, script);
         Self { root, claude }
     }
 
@@ -574,7 +574,8 @@ fn a_send_to_a_socket_that_takes_no_connection_ends_by_its_limit() {
 
 #[test]
 fn a_send_whose_list_took_most_of_the_limit_has_only_the_rest_for_the_socket() {
-    let stub = Stub::new();
+    let mut handle = None;
+    let stub = Stub::scripted(|platform| handle = Some(platform.operations_handle()));
     let pid = 7102;
     stub.answer(&listed(pid), 0).delay("1.5");
     let _full = full_socket(&stub, pid);
@@ -587,6 +588,22 @@ fn a_send_whose_list_took_most_of_the_limit_has_only_the_rest_for_the_socket() {
     send_failed(&failure);
     assert!(took >= Duration::from_millis(1500), "{took:?}");
     assert!(took < Duration::from_millis(3800), "{took:?}");
+    let given: Vec<Duration> = handle
+        .expect("the platform's operations")
+        .operations()
+        .into_iter()
+        .filter_map(|operation| {
+            if let Operation::BoundSockets { limit, .. } = operation {
+                Some(limit)
+            } else {
+                None
+            }
+        })
+        .collect();
+    assert!(
+        matches!(given[..], [limit] if limit <= Duration::from_millis(1500)),
+        "{given:?}"
+    );
 }
 
 #[test]

@@ -32,7 +32,7 @@ const LOG_WORD: &str = "/v1/words/log";
 const LIST_INBOX: &str = "/v1/inbox";
 const ADOPT_INBOX: &str = "/v1/inbox/adopt";
 const POST_INBOX: &str = "/v1/inbox/post";
-const OWE_ADD: &str = "/v1/owes";
+const OWES: &str = "/v1/owes";
 const OWE_DONE: &str = "/v1/owes/done";
 const OWE_RENEW: &str = "/v1/owes/renew";
 const NOTICE_JUDGE: &str = "/v1/notices/judge";
@@ -61,6 +61,12 @@ const MEMORY_DROP: &str = "/v1/memory/drop";
 const MEMORY_REGROUP: &str = "/v1/memory/regroup";
 const MEMORY_TICKET: &str = "/v1/memory/ticket";
 const ZONE_SET: &str = "/v1/zone/set";
+const DAY_LIST: &str = "/v1/day";
+const DAY_ADD: &str = "/v1/day/add";
+const DAY_DONE: &str = "/v1/day/done";
+const DAY_KEEP: &str = "/v1/day/keep";
+const DAY_DROP: &str = "/v1/day/drop";
+const DAY_DATE: &str = "/v1/day/date";
 
 #[must_use]
 pub fn route(verb: Verb) -> (Method, &'static str) {
@@ -90,9 +96,10 @@ pub fn route(verb: Verb) -> (Method, &'static str) {
         Verb::ListInbox => (Method::Get, LIST_INBOX),
         Verb::AdoptInbox => (Method::Post, ADOPT_INBOX),
         Verb::PostInbox => (Method::Post, POST_INBOX),
-        Verb::OweAdd => (Method::Post, OWE_ADD),
+        Verb::OweAdd => (Method::Post, OWES),
         Verb::OweDone => (Method::Post, OWE_DONE),
         Verb::OweRenew => (Method::Post, OWE_RENEW),
+        Verb::OweList => (Method::Get, OWES),
         Verb::NoticeJudge => (Method::Post, NOTICE_JUDGE),
         Verb::NoticeList => (Method::Get, NOTICE_LIST),
         Verb::UptimeStatus => (Method::Get, UPTIME_STATUS),
@@ -119,6 +126,12 @@ pub fn route(verb: Verb) -> (Method, &'static str) {
         Verb::MemoryRegroup => (Method::Post, MEMORY_REGROUP),
         Verb::MemoryTicket => (Method::Post, MEMORY_TICKET),
         Verb::ZoneSet => (Method::Post, ZONE_SET),
+        Verb::DayList => (Method::Get, DAY_LIST),
+        Verb::DayAdd => (Method::Post, DAY_ADD),
+        Verb::DayDone => (Method::Post, DAY_DONE),
+        Verb::DayKeep => (Method::Post, DAY_KEEP),
+        Verb::DayDrop => (Method::Post, DAY_DROP),
+        Verb::DayDate => (Method::Post, DAY_DATE),
     }
 }
 
@@ -181,6 +194,7 @@ pub enum Target {
     OweAdd,
     OweDone,
     OweRenew,
+    OweList,
     NoticeJudge,
     NoticeList,
     UptimeStatus,
@@ -207,6 +221,12 @@ pub enum Target {
     MemoryRegroup,
     MemoryTicket,
     ZoneSet,
+    DayList,
+    DayAdd,
+    DayDone,
+    DayKeep,
+    DayDrop,
+    DayDate,
 }
 
 impl Target {
@@ -241,6 +261,7 @@ impl Target {
             Target::OweAdd => Verb::OweAdd,
             Target::OweDone => Verb::OweDone,
             Target::OweRenew => Verb::OweRenew,
+            Target::OweList => Verb::OweList,
             Target::NoticeJudge => Verb::NoticeJudge,
             Target::NoticeList => Verb::NoticeList,
             Target::UptimeStatus => Verb::UptimeStatus,
@@ -267,6 +288,12 @@ impl Target {
             Target::MemoryRegroup => Verb::MemoryRegroup,
             Target::MemoryTicket => Verb::MemoryTicket,
             Target::ZoneSet => Verb::ZoneSet,
+            Target::DayList => Verb::DayList,
+            Target::DayAdd => Verb::DayAdd,
+            Target::DayDone => Verb::DayDone,
+            Target::DayKeep => Verb::DayKeep,
+            Target::DayDrop => Verb::DayDrop,
+            Target::DayDate => Verb::DayDate,
         }
     }
 
@@ -306,6 +333,7 @@ impl Target {
             | Target::OweAdd
             | Target::OweDone
             | Target::OweRenew
+            | Target::OweList
             | Target::NoticeJudge
             | Target::NoticeList
             | Target::UptimeStatus
@@ -331,7 +359,13 @@ impl Target {
             | Target::MemoryDrop
             | Target::MemoryRegroup
             | Target::MemoryTicket
-            | Target::ZoneSet => route(self.verb()).1.to_owned(),
+            | Target::ZoneSet
+            | Target::DayList
+            | Target::DayAdd
+            | Target::DayDone
+            | Target::DayKeep
+            | Target::DayDrop
+            | Target::DayDate => route(self.verb()).1.to_owned(),
         }
     }
 
@@ -361,7 +395,8 @@ impl Target {
             LIST_INBOX => Target::ListInbox,
             ADOPT_INBOX => Target::AdoptInbox,
             POST_INBOX => Target::PostInbox,
-            OWE_ADD => Target::OweAdd,
+            OWES if method == Method::Get => Target::OweList,
+            OWES => Target::OweAdd,
             OWE_DONE => Target::OweDone,
             OWE_RENEW => Target::OweRenew,
             NOTICE_JUDGE => Target::NoticeJudge,
@@ -390,6 +425,12 @@ impl Target {
             MEMORY_REGROUP => Target::MemoryRegroup,
             MEMORY_TICKET => Target::MemoryTicket,
             ZONE_SET => Target::ZoneSet,
+            DAY_LIST => Target::DayList,
+            DAY_ADD => Target::DayAdd,
+            DAY_DONE => Target::DayDone,
+            DAY_KEEP => Target::DayKeep,
+            DAY_DROP => Target::DayDrop,
+            DAY_DATE => Target::DayDate,
             other => report(other).or_else(|| door_result(other))?,
         };
         (target.method() == method).then_some(target)

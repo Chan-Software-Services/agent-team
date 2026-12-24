@@ -5,13 +5,13 @@
 # Usage: architecture status [--json]
 #        architecture digest [T<n>] [--json]
 #        architecture render <html>
-# An architecture review is a task opened with the path architecture (team-open). One closed with
-# no launch was opened by mistake and never ran, so it is not the last review. Its schedule is the
+# An architecture review is a task opened with the path architecture (team-open). One closed with no
+# launch was opened by mistake and never ran, so it is not the last review. Its schedule is the
 # latest architecture-schedule across the ledger (team-log); every_hours 0 stops the reviews, the
 # Rust steps' included. A Rust step lands when its row of the steps table of docs/rust-core.md, read
 # from this script's own code checkout, names its task in the Done by column (T<n>) and that task
-# has a closed in the ledger. status and digest read ledger.jsonl, skipping lines that are not
-# JSON, and that doc, and, for digest, the rest below, teamd's findings and queue among it; they write
+# has a closed in the ledger. status and digest read ledger.jsonl, skipping lines that are not JSON,
+# and that doc, and, for digest, the rest below, teamd's findings and queue among it; they write
 # nothing.
 # status: whether reviews are scheduled, the last review that ran, the steps landed since its
 # opening (every landed step when no review ran), and when the next is due: every_hours after the
@@ -21,10 +21,9 @@
 # or Done by column are missing, gives no steps and a "steps_error: <why>" line after the status
 # line, and the weekly reason still decides. With --json (schema team-architecture-status/2):
 # schedule ({every_hours, since, message, task}, message a door's reference, or null when not
-# scheduled), last ({task,
-# opened, status} or null), running (T<n> or null), steps (each {step, task, closed}),
-# steps_error (null or why), next (or null), due, reasons (while due) and since (the earliest
-# time a reason holds from, or null when not due). Exit 0 whenever the ledger reads.
+# scheduled), last ({task, opened, status} or null), running (T<n> or null), steps (each {step,
+# task, closed}), steps_error (null or why), next (or null), due, reasons (while due) and since (the
+# earliest time a reason holds from, or null when not due). Exit 0 whenever the ledger reads.
 # team-sweep reports the same rule as its architecture-due finding.
 # digest: the facts for one window. With an architecture review T<n>, from the opening of the last
 # review before it that ran (exclusive), or the ledger's first event, to T<n>'s opening
@@ -68,36 +67,37 @@
 #              proposed, since an approved one is filed as a memory and leaves the queue, in the
 #              order proposed, with its state, project and summary; then each open proposal of kind
 #              redesign whose waits names the architecture review, with its from and summary. A
-#              list that fails gives "Rules: not read", "Redesigns: not read" and a "queue_error: <why>" line
+#              list that fails gives "Rules: not read", "Redesigns: not read" and a "queue_error:
+#              <why>" line
 #   pauses     each design-<head8> asked in the window: its time, task, title, id, whether Daniel
 #              answered it (by now), and its task's PR then, or no PR
 #   merged     each merged in the window: its time, task, title and PR url
 #   ADRs       each docs/adr/NNNN-*.md of this code checkout (a dated one's name is
-#              YYYY-MM-DD-*.md, so its number is the name without .md): its number, status, first # heading
-#              and describes
+#              YYYY-MM-DD-*.md, so its number is the name without .md): its number, status, first #
+#              heading and describes
 #   guard      while step 8's Done by (its first part's, 8a, when the row is split) names no task,
 #              the commits touching the guard family, the paths ADR 0014 describes, in the window
 #              and in the history to the window's end, each count with how many have a subject
 #              starting fix; none once it names one, and not read when the history cannot be
 #   previous   the window's previous review: its report, tasks/T<m>/scratch/report.md in the team
 #              home when there, and whether Daniel answered its architecture ask
+#
 # then the steps_error line when the steps table cannot be read. With --json (schema
 # team-architecture-digest/2): window ({task, previous, since, until}), numbers
 # (reviews_per_task {value, tasks, baseline}, notes_share {value, notes, opened, baseline},
 # fix_chain {value, chain (the deepest chain's tasks, from the task it follows up first, [] for
 # none), baseline} and pauses {value, reviews, churn, baseline}; reviews_per_task's and
 # notes_share's value null and fix_chain's and pauses' 0 when nothing counts), hot_spots
-# ({base, files (each {path, window, days_30, step}), out_of_scope ({files,
-# commits}, or null not read), largest (each {path, lines, step})}, step null for no row),
-# git_error (null or why), notes ({items (each {proposal, from, notes (each {finding, n, scope,
-# design, text, review})}), expired (each {finding, task, n, scope, ended, proposal}), items and
-# expired null when not read, redesigns (each {proposal, from, summary}, null when not read)}),
-# findings_error (null or why), rules (each {proposal, project, summary, state}, null when not
-# read), queue_error (null or why), pauses (each {task, title, id, ts,
-# answered, pr}), merged (each {task, title, pr, url, ts}), adrs (each {number, title, status,
-# describes}), guard (null, or {paths, window and all, each {commits, fixes} or null not read}),
-# previous (null, or {task, report (its path or null), answered}) and steps_error. Exit 0
-# whenever the ledger reads.
+# ({base, files (each {path, window, days_30, step}), out_of_scope ({files, commits}, or null not
+# read), largest (each {path, lines, step})}, step null for no row), git_error (null or why), notes
+# ({items (each {proposal, from, notes (each {finding, n, scope, design, text, review})}), expired
+# (each {finding, task, n, scope, ended, proposal}), items and expired null when not read, redesigns
+# (each {proposal, from, summary}, null when not read)}), findings_error (null or why), rules (each
+# {proposal, project, summary, state}, null when not read), queue_error (null or why), pauses (each
+# {task, title, id, ts, answered, pr}), merged (each {task, title, pr, url, ts}), adrs (each
+# {number, title, status, describes}), guard (null, or {paths, window and all, each {commits, fixes}
+# or null not read}), previous (null, or {task, report (its path or null), answered}) and
+# steps_error. Exit 0 whenever the ledger reads.
 # render: write <html less .html>.png beside the page, a PNG of the page at its whole height, which
 # the architecture review's planner reads back and the coordinator attaches to its ask, and print
 # its path. Chrome is bin/lib/chrome.sh's, as team-tickets --graph finds it (the file TEAM_CHROME
@@ -294,7 +294,8 @@ awk '
   /^<!-- \/data: port-map-/ { inside = 0 }
   inside && /^\|/' "$code/docs/rust-core.md" >"$work/port-map" 2>/dev/null || true
 
-# The ADRs' and taken queue items' lines, by path, and the tasks whose review report is in the team home.
+# The ADRs' and taken queue items' lines, by path, and the tasks whose review report is in the team
+# home.
 shopt -s nullglob
 files=("$code"/docs/adr/[0-9][0-9][0-9][0-9]-*.md "$TEAM_HOME"/tasks/T*/queued/*review-notes*.md)
 reports=()

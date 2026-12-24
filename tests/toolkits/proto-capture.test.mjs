@@ -322,7 +322,8 @@ describe("the defaults", () => {
         assert.equal(rows[target], join(index, "..", `${engine}-${size}.png`), target);
         assert.deepEqual(pngSize(rows[target]), { width: presets[size].width * presets[size].scale, height: presets[size].height * presets[size].scale }, target);
       } else {
-        assert.match(rows[target], new RegExp(`^unavailable: ${engine} `), target);
+        // "i": the line of a WebKit that lacks a library names it "WebKit <version>".
+        assert.match(rows[target], new RegExp(`^unavailable: ${engine} `, "i"), target);
       }
     }
     const lines = readFileSync(index, "utf8").split("\n").filter((line) => line.startsWith("- "));

@@ -29,7 +29,7 @@
     },
     {
       "name": "steal",
-      "what": "The home PC takes the lease from a holder whose network is off, which is then fenced and its unpushed records salvaged.",
+      "what": "The primary host takes the lease from a holder whose network is off, which is then fenced and its unpushed records salvaged.",
       "by": "daniel",
       "proves": [
         "bin/team",
@@ -206,6 +206,18 @@
         "assistant.settings.json",
         "bin/hooks/assistant-discord-guard",
         "bin/team-assistant"
+      ]
+    },
+    {
+      "name": "host-reboot",
+      "what": "The headless host reboots with nobody logged in, and teamd, the door, the heartbeat, the coordinator and the assistant come back.",
+      "by": "daniel",
+      "proves": [
+        "bin/lib/team.sh",
+        "bin/team-timers",
+        "bin/team-resume",
+        "bin/claude-coordinator",
+        "bin/lib/doctor.d/037-linger.sh"
       ]
     }
   ]

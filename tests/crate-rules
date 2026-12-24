@@ -16,10 +16,10 @@
 #     harness-*, stacks-*, provider-*,
 #     fetch-*)
 #   a door (door-*)                      team-api
-#   team-cli                             team-api, team-guard, team-model, team-platform,
-#                                        team-clock, team-fetch, team-vcs, fetch-sites,
-#                                        harness-claude-code, vcs-github, comment-check,
-#                                        team-platform-linux, team-platform-macos
+#   team-cli                             team-api, team-guard, team-model, team-core,
+#                                        team-platform, team-clock, team-fetch, team-vcs,
+#                                        fetch-sites, harness-claude-code, vcs-github,
+#                                        comment-check, team-platform-linux, team-platform-macos
 #   teamd                                any member
 # Each dependency outside its row is one line, "<crate> depends on <dep>: <who> depends on
 # <allowed>", and a member that no row names is one line, "<crate>: no row of the crate rules names
@@ -64,10 +64,10 @@ broken=$(jq -r '
       may: model_and_ports, allowed: "team-model and the ports alone"},
     {member: "door-.*", who: "a door", may: ["team-api"], allowed: "team-api alone"},
     {member: "team-cli",
-      may: ["team-api", "team-guard", "team-model", "team-platform", "team-clock", "team-fetch",
+      may: ["team-api", "team-guard", "team-model", "team-core", "team-platform", "team-clock", "team-fetch",
         "team-vcs", "fetch-sites", "harness-claude-code", "vcs-github", "comment-check",
         "team-platform-linux", "team-platform-macos"],
-      allowed: "team-api, team-guard, team-model, team-platform, team-clock, team-fetch, team-vcs, fetch-sites, harness-claude-code, vcs-github, comment-check and the OS\u0027s adapters alone"},
+      allowed: "team-api, team-guard, team-model, team-core, team-platform, team-clock, team-fetch, team-vcs, fetch-sites, harness-claude-code, vcs-github, comment-check and the OS\u0027s adapters alone"},
     {member: "teamd"}
   ];
   .workspace_members as $ids

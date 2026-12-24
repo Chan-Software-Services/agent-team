@@ -2,7 +2,7 @@ use std::mem;
 use std::time::Duration;
 
 use team_clock::{Clock, SystemClock};
-use team_core::effects::{self, Claim, check};
+use team_core::effects::{self, Claim, Settle, check};
 use team_core::notice;
 use team_core::replay::Replay;
 use team_core::writer::{self, Request, Writer};
@@ -29,9 +29,10 @@ pub fn reconcile(platform: &SharedPlatform, vcs: &VcsFactory, writer: &mut Write
     }
     let mut machine = writer.replay().effects.as_ref().clone();
     let ts = format!("{:.0}", SystemClock.now());
-    for (claim, settle) in &reconciled.settles {
-        let written =
-            effects::settle(&mut machine, &claim.task, &claim.key, settle, &ts).and_then(|event| {
+    let mut interrupted = Vec::new();
+    for (claim, settle) in reconciled.settles {
+        let written = effects::settle(&mut machine, &claim.task, &claim.key, &settle, &ts)
+            .and_then(|event| {
                 writer.append(
                     platform.as_ref(),
                     &Request {
@@ -42,19 +43,16 @@ pub fn reconcile(platform: &SharedPlatform, vcs: &VcsFactory, writer: &mut Write
                     },
                 )
             });
-        if let Err(error) = written {
-            tracing::warn!(
+        match written {
+            Ok(_) if matches!(settle, Settle::Failed(_)) => interrupted.push(claim),
+            Ok(_) => {}
+            Err(error) => tracing::warn!(
                 "reconciler: {} {} stays claimed: its settle was not written: {error}",
                 claim.task,
                 claim.key
-            );
+            ),
         }
     }
-    let interrupted = reconciled
-        .settles
-        .into_iter()
-        .map(|(claim, _)| claim)
-        .collect();
     Standing {
         resend: reconciled.resend,
         interrupted,
@@ -143,6 +141,13 @@ pub fn write(
                     tracing::info!("a read of {task}'s conversations answered no one");
                 }
             }
+            Job::Todos(reply) => {
+                let answer =
+                    refreshed(platform, &mut writer, published).map(|replay| replay.todos.clone());
+                if reply.send(answer).is_err() {
+                    tracing::info!("a read of the to-dos answered no one");
+                }
+            }
             Job::Inbox(planning, reply) => {
                 let answer = refreshed(platform, &mut writer, published)
                     .map(|_| ())
@@ -159,6 +164,15 @@ pub fn write(
                 published.moved(&writer);
                 if reply.send(answer).is_err() {
                     tracing::info!("a change of the owes answered no one");
+                }
+            }
+            Job::OweList(reply) => {
+                let answer = refreshed(platform, &mut writer, published)
+                    .map(|_| ())
+                    .map(|()| owes::listed(platform.as_ref(), &mut writer, ready));
+                published.moved(&writer);
+                if reply.send(answer).is_err() {
+                    tracing::info!("a read of the owes answered no one");
                 }
             }
             Job::Findings(change, reply) => {

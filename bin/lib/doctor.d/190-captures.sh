@@ -35,7 +35,8 @@ fi
 
 # The .scratch/shots/ of each slot of each project's pool (pool_slots) that no open task holds, one
 # path per line. A slot is judged only when the ledger says who holds it, and only a worktree of the
-# project's own checkout, since a clone sharing a treehouse pool keeps its slots and what is in them.
+# project's own checkout, since a clone sharing a treehouse pool keeps its slots and what is in
+# them.
 idle_shots() {
   local holders projects project facts primary mine how where slot held=() kept=() slots=()
   if [[ ! -f $TEAM_HOME/ledger.jsonl ]] || ! project_registry --list 2>/dev/null; then return 0; fi
@@ -62,7 +63,8 @@ idle_shots() {
     mapfile -t slots < <(jq -r '.pool.slots[]' <<<"$facts")
     mapfile -t slots < <(pool_slots "$(jq -r .pool.provider <<<"$facts")" "$primary" ${slots[@]+"${slots[@]}"})
     for slot in "${slots[@]}"; do
-      # Through a linked .scratch the folder may be another worktree's, which the fix must not remove.
+      # Through a linked .scratch the folder may be another worktree's, which the fix must not
+      # remove.
       [[ ! -L $slot/.scratch ]] || continue
       [[ -n $(find "$slot/.scratch/shots" -mindepth 1 -print -quit 2>/dev/null) ]] || continue
       ! pool_slot "$slot" "${held[@]}" >/dev/null || continue

@@ -3,9 +3,9 @@
 #               team guard fence, alone, with --coordinator and with --assistant) on one
 #               harmless call (ls), the assistant's Discord guard (assistant-discord-guard) on a
 #               read of #assistant itself (fetch_messages of ASSISTANT_CHANNEL, which asks
-#               Discord nothing), the Discord replies' content scan (reply-scan) on a harmless reply (the text
-#               "team-doctor probe", no files), which reads the owner's details, the registry
-#               and each project's real-data markers as the coordinator's replies do, so a
+#               Discord nothing), the Discord replies' content scan (reply-scan) on a harmless reply
+#               (the text "team-doctor probe", no files), which reads the owner's details, the
+#               registry and each project's real-data markers as the coordinator's replies do, so a
 #               missing team home, registry or values file fails this line, and the workers'
 #               session records guard (session-records-guard) on a Read outside the session
 #               records (of a file in the doctor's scratch directory) as well, each within its
@@ -19,8 +19,8 @@
 
 # Each guard's command line and its timeout in seconds, as the settings give it (tests/repo.bats
 # holds the settings to these).
-guard_hooks=("scratch-only-edits:30" "command-guard:10" "team guard fence:60" "team guard fence --coordinator:60"
-  "team guard fence --assistant:60" "assistant-discord-guard:30" "reply-scan:30" "session-records-guard:10")
+guard_hooks=("scratch-only-edits:30" "command-guard:60" "team guard fence:60" "team guard fence --coordinator:60"
+  "team guard fence --assistant:60" "assistant-discord-guard:30" "reply-scan:30" "session-records-guard:60")
 guard_input=$(jq -cn --arg cwd "$scratch" '{session_id: "team-doctor", hook_event_name: "PreToolUse",
   tool_name: "Bash", tool_input: {command: "ls", description: "List files"}, cwd: $cwd}')
 # The Discord guard judges only the Discord tools: its harmless call is a read of #assistant.

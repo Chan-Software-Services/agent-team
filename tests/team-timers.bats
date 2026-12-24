@@ -17,9 +17,8 @@ COORDINATOR='[{"id": "c0ffee00", "name": "coordinator", "status": "idle"}, {"id"
 setup() {
   sandbox
   login_off_checkout
-  # A registry, committed with the team home, for the capacity step's readings, and a
-  # claude daemon whose one live session is the coordinator, which the coordinator and capacity
-  # steps read.
+  # A registry, committed with the team home, for the capacity step's readings, and a claude daemon
+  # whose one live session is the coordinator, which the coordinator and capacity steps read.
   cp "$BATS_TEST_DIRNAME/fixtures/projects.toml" "$TEAM_HOME/projects.toml"
   # The content scanner's values files for this registry, so a thread's name gets past the scan.
   scan_values_empty
@@ -581,8 +580,8 @@ EOF
   # An enable already done, with the old job back: only the old job is removed.
   old_heartbeat_job
   forget_launchctl
-  # A wait with no limit would never end, the outer flock holding the lock it waits for, so no stopwatch
-  # is needed: the job is left only once the wait gave up.
+  # A wait with no limit would never end, the outer flock holding the lock it waits for, so no
+  # stopwatch is needed: the job is left only once the wait gave up.
   TEAM_TIMERS_LOCK_SECONDS=1 run -0 --separate-stderr flock "$lock" "$REPO_ROOT/bin/team-timers" enable
   assert_equal "$output" "$(printf '%s\n' "teamd is running and current" "door-discord is running and current" \
     "$enabled; agent-team.heartbeat removed, and unloads itself when its run in progress ends")"
@@ -1067,9 +1066,8 @@ SH
   assert_equal "$(steps "$output")" "lease checkpoint"
 }
 
-# The ids of the processes this test started (own_pids) whose arguments are exactly
-# "sleep $TEAM_TIMERS_RUN_SECONDS", each killed, so a run that leaves one never holds the file's
-# run open.
+# The ids of the processes this test started (own_pids) whose arguments are exactly "sleep
+# $TEAM_TIMERS_RUN_SECONDS", each killed, so a run that leaves one never holds the file's run open.
 leftover_timers() {
   local pid
   own_pids | while read -r pid; do
@@ -1101,15 +1099,16 @@ SH
   local lock=$HOME/.local/state/agent-team/heartbeat.lock
   mkdir -p "${lock%/*}"
 
-  # A run that finds the lock held skips: the outer flock holds the lock until the run ends, so a run that
-  # waited for it without a limit would never end. A wait with a limit would pass here, slowly, since no
-  # stopwatch judges it.
+  # A run that finds the lock held skips: the outer flock holds the lock until the run ends, so a
+  # run that waited for it without a limit would never end. A wait with a limit would pass here,
+  # slowly, since no stopwatch judges it.
   flock "$lock" "$REPO_ROOT/bin/team-timers" run >"$BATS_TEST_TMPDIR/out" 2>&1 || true
   assert_contains "$(cat "$BATS_TEST_TMPDIR/out")" "run: another run is still going; skipped"
   assert_equal "$(leftover_timers)" ""
 
-  # And an ordinary run. Its timer sleeps for the run limit above, some 5 million seconds, so a run that
-  # waited on it would not return, and no stopwatch is needed to tell that from a run on a loaded machine.
+  # And an ordinary run. Its timer sleeps for the run limit above, some 5 million seconds, so a run
+  # that waited on it would not return, and no stopwatch is needed to tell that from a run on a
+  # loaded machine.
   run_bin -0 team-timers run
   assert_equal "$(leftover_timers)" ""
 }
@@ -1266,8 +1265,8 @@ wait
 SH
   chmod +x "$CODE_CHECKOUT/bin/team"
   cited_proposal node-pin T5
-  # The sleep runs 3,000 s, past any test limit: a step not stopped holds the run, so the proof is the
-  # sleep gone when the run returns, and no stopwatch judges it.
+  # The sleep runs 3,000 s, past any test limit: a step not stopped holds the run, so the proof is
+  # the sleep gone when the run returns, and no stopwatch judges it.
   TEAM_TIMERS_QUEUE_SECONDS=1 TEAM_TIMERS_KILL_SECONDS=1 run_bin -0 team-timers run
   assert_equal "$(queue_lines "$output")" "given: queue tidy
 failed: timed out after 1 s"
@@ -1371,8 +1370,8 @@ command -p sleep 3000 &
 echo "\$!" >>'$hung'
 wait
 SH
-  # The sleep runs 3,000 s, past any test limit: a step not stopped holds the run, so the proof is the
-  # sleep gone when the run returns, and no stopwatch judges it.
+  # The sleep runs 3,000 s, past any test limit: a step not stopped holds the run, so the proof is
+  # the sleep gone when the run returns, and no stopwatch judges it.
   TEAM_TIMERS_DIGEST_SECONDS=1 TEAM_TIMERS_KILL_SECONDS=1 run_bin -0 team-timers run
   assert_equal "$(digest_lines "$output")" "given: run
 failed: timed out after 1 s"
@@ -1622,8 +1621,9 @@ alert: cannot judge the alerts: claude agents --json failed: exit 1: cannot reac
   assert_equal "$(grep ' finished: ' <<<"$output" | cut -d ' ' -f 2-)" "finished: warning: could not stop T9-planner 11111111 (claude stop failed with no reason given)
 finished: stopped T9-reviewer 33333333: its work is handed on
 finished: stopped T9-builder 44444444: its work is handed on"
-  # Killed at 2 s (11 s by default), well before the stub's 3,000, which holds the run, and the test, past
-  # any test limit if it is not: the stub is gone when the run returns, and no stopwatch judges it.
+  # Killed at 2 s (11 s by default), well before the stub's 3,000, which holds the run, and the
+  # test, past any test limit if it is not: the stub is gone when the run returns, and no stopwatch
+  # judges it.
   [[ -s $STUB_FIXTURES/stop-pids ]]
   assert_equal "$(still_running "$STUB_FIXTURES/stop-pids")" ""
 }
@@ -1810,7 +1810,8 @@ EOF
   assert_equal "$(posts | wc -l)" 2
 }
 
-# The outage and back posts name their times in Daniel's zone, the UTC time marked when zone.json is bad.
+# The outage and back posts name their times in Daniel's zone, the UTC time marked when zone.json is
+# bad.
 @test "the outage and back posts say their times in Daniel's zone; a bad zone.json says the UTC time, with UTC after it" {
   printf '{"zone": "Pacific/Kiritimati"}\n' >"$TEAM_HOME/zone.json"
   stub_sleep </dev/null
@@ -2203,9 +2204,9 @@ checkpoint_due() {
   jq -e --arg why "$why" '.steps.lease.reason == $why and .last_run.holding' "$HOME/.local/state/agent-team/health.json"
 }
 
-# run_listing <answer>: the heartbeat on the holder, its renewal and its checkpoint due, while claude
-# agents --json answers <answer>. One answer a test: teamd gives a list it read in the last 10
-# seconds again, a failed reading too.
+# run_listing <answer>: the heartbeat on the holder, its renewal and its checkpoint due, while
+# claude agents --json answers <answer>. One answer a test: teamd gives a list it read in the last
+# 10 seconds again, a failed reading too.
 run_listing() {
   age_lease 20
   checkpoint_due
@@ -2540,7 +2541,7 @@ EOF
   stack_json '{"heartbeat_janitor": true}'
   add_loose 200
   # Another gc running, as git records it: a live process on this host.
-  echo "$$ $(hostname)" >"$TEAM_HOME/.git/gc.pid"
+  echo "$$ $(command -p uname -n)" >"$TEAM_HOME/.git/gc.pid"
   run_bin -1 team-timers run
   assert_equal "$(steps "$output")" "lease checkpoint pack janitor"
   [[ $(grep ' pack: ' <<<"$output") =~ " pack: failed: fatal: gc is already running on machine " ]]
@@ -2560,8 +2561,8 @@ EOF
   # cores left a step stopped before its call, with 1 s for capacity, sweep and janitor and 4 s for
   # level, about 14 times what they take on an idle machine). So each limit is a generous 6 s (the
   # level step's 4 times that, since it first checks the lease and reads the budget), all well
-  # inside their own 30 s for Docker; the hung calls stay until the limit, which makes this test take
-  # their sum, 42 s, still under the run's 120 s limit from setup.
+  # inside their own 30 s for Docker; the hung calls stay until the limit, which makes this test
+  # take their sum, 42 s, still under the run's 120 s limit from setup.
   TEAM_TIMERS_CAPACITY_SECONDS=6 TEAM_TIMERS_LEVEL_SECONDS=24 TEAM_TIMERS_SWEEP_SECONDS=6 \
     TEAM_TIMERS_JANITOR_SECONDS=6 run_bin -1 team-timers run
   assert_equal "$output" "$(cat "$log")"
@@ -2816,7 +2817,7 @@ EOF2
     "watch --json" "watch --once --once"; do
     # shellcheck disable=SC2086 # each case is its words
     run_bin -2 --separate-stderr team-timers $args
-    assert_equal "$stderr" "team-timers: usage: team-timers enable | disable | status [--json] | health [--json] | run | watch [--once]"
+    assert_equal "$stderr" "team-timers: usage: team-timers enable [--keep-disabled] | disable | status [--json] | health [--json] | run | watch [--once]"
   done
 }
 
@@ -2982,8 +2983,8 @@ command -p sleep 3000 &
 echo "\$!" >>'$hung'
 wait
 SH
-  # The sleep runs 3,000 s, past any test limit: a step not stopped holds the run, so the proof is the
-  # sleep gone when the run returns, and no stopwatch judges it.
+  # The sleep runs 3,000 s, past any test limit: a step not stopped holds the run, so the proof is
+  # the sleep gone when the run returns, and no stopwatch judges it.
   TEAM_TIMERS_CURRENT_SECONDS=1 TEAM_TIMERS_KILL_SECONDS=1 run_bin -0 team-timers run
   assert_equal "$(current_lines "$output")" "failed: timed out after 1 s"
   assert_equal "$(still_running "$hung")" ""

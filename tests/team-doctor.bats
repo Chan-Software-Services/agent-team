@@ -176,7 +176,8 @@ Read team-doctor"
   rm "$HOME/.config/agent-team/home"
   unset TEAM_HOME
   run -1 "$CODE_CHECKOUT/bin/team-doctor"
-  # With no ~/agent-team-records the fix clones it first, since the setting would name a missing directory.
+  # With no ~/agent-team-records the fix clones it first, since the setting would name a missing
+  # directory.
   assert_equal "$(line_of 'team home')" \
     "FAIL team home: neither TEAM_HOME nor ~/.config/agent-team/home names one; fix: clone the team home, then name it: git clone --single-branch --branch dev https://github.com/Chan-Software-Services/agent-team-records.git ~/agent-team-records && git -C ~/agent-team-records remote set-branches --add origin lease && echo agent-team-records > ~/.config/agent-team/home"
   # With no team home there is no fetch or pack to check.
@@ -458,9 +459,9 @@ ruleset_pin() {
 }
 
 # listed_pin <app id|none> [<actor type>...]: Conventioner's main on GitHub held by its ruleset
-# 27548362 (main) alone, as ruleset_pin holds dev: requiring test from GitHub Actions and agent-review
-# from App <app id> (none: from any source), each <actor type> a bypass actor of it with id 1, and
-# no classic protection.
+# 27548362 (main) alone, as ruleset_pin holds dev: requiring test from GitHub Actions and
+# agent-review from App <app id> (none: from any source), each <actor type> a bypass actor of it
+# with id 1, and no classic protection.
 listed_pin() {
   mkdir -p "$STUB_FIXTURES/listed"
   jq -n --arg app "$1" '[{type: "required_status_checks", ruleset_id: 27548362, parameters: {strict_required_status_checks_policy: false,
@@ -666,11 +667,22 @@ repos/Chan-Software-Services/Conventioner/rulesets/27548362"
   tools_at arch
   run_bin -0 team-doctor
   assert_equal "$(line_of config)" "PASS config: this machine's Claude config is the team home's"
+  # A skill the code ships, left in machine/claude/: only its removal there clears the line.
+  mkdir -p "$CODE_CHECKOUT/claude/skills/consult" "$TEAM_HOME/machine/claude/skills/consult"
+  echo "The code's." >"$CODE_CHECKOUT/claude/skills/consult/SKILL.md"
+  cp -R "$CODE_CHECKOUT/claude/skills/consult" "$HOME/.claude/skills/"
+  echo "An older copy." >"$TEAM_HOME/machine/claude/skills/consult/SKILL.md"
+  run_bin -0 team-doctor
+  assert_equal "$(line_of config)" "WARN config: skill consult is the code's: remove it from machine/claude/; fix: remove machine/claude/skills/consult/"
+  mv "$TEAM_HOME/machine/claude/skills/consult" "$BATS_TEST_TMPDIR/consult"
   echo '{"model": "sonnet"}' >"$HOME/.claude/settings.json"
   rm -r "${HOME:?}/.claude/skills/tdd"
   echo '[{"id": "discord@claude-plugins-official", "scope": "user", "enabled": false}]' >"$STUB_FIXTURES/plugins.json"
   run_bin -1 team-doctor
   assert_equal "$(line_of config)" "WARN config: settings.json differs, skill tdd missing; fix: team-config diff --full, then team-config apply (take the team home's) or team-config capture (keep this machine's)"
+  mv "$BATS_TEST_TMPDIR/consult" "$TEAM_HOME/machine/claude/skills/consult"
+  run_bin -1 team-doctor
+  assert_equal "$(line_of config)" "WARN config: settings.json differs, skill consult is the code's: remove it from machine/claude/, skill tdd missing; fix: remove machine/claude/skills/consult/; team-config diff --full, then team-config apply (take the team home's) or team-config capture (keep this machine's)"
   # Without the team home's config, the line says what team-config said.
   rm -r "${TEAM_HOME:?}/machine/claude"
   run_bin -1 team-doctor
@@ -678,11 +690,37 @@ repos/Chan-Software-Services/Conventioner/rulesets/27548362"
   assert_contains "$(line_of plugins)" "FAIL plugins: unknown, since team-config diff did not answer: no machine/claude/"
 }
 
-@test "the plugins line fails on each marketplace or plugin of plugins.txt missing here, with the commands that add them" {
+@test "the plugins line fails on each marketplace or plugin of plugins.txt missing here, with the commands that add them, and never on a built-in one" {
   only_checks 120-config.sh
   tools_at arch
   run_bin -0 team-doctor
   assert_equal "$(line_of plugins)" "PASS plugins: every marketplace and plugin of plugins.txt is installed"
+  # A built-in plugin comes and goes with a flag of Claude Code's: one still listed, its flag off,
+  # is a config difference naming its removal, never a missing plugin.
+  cp "$TEAM_HOME/machine/claude/plugins.txt" "$BATS_TEST_TMPDIR/plugins.txt"
+  echo 'plugin cc-plugin-easel@builtin' >>"$TEAM_HOME/machine/claude/plugins.txt"
+  run_bin -0 team-doctor
+  assert_equal "$(line_of plugins)" "PASS plugins: every marketplace and plugin of plugins.txt is installed"
+  assert_equal "$(line_of config)" "WARN config: plugin cc-plugin-easel@builtin is built in: remove it from plugins.txt; fix: remove the line plugin cc-plugin-easel@builtin from machine/claude/plugins.txt"
+  run ! grep -F "claude plugin install" <<<"$output"
+  # Its flag on it is the same, and one shown that plugins.txt does not list is no difference.
+  cp "$STUB_FIXTURES/plugins.json" "$BATS_TEST_TMPDIR/plugins.json"
+  jq '. + [{id: "cc-plugin-easel@builtin", scope: "user"}, {id: "cc-plugin-verbs@builtin", scope: "user"}]' \
+    "$BATS_TEST_TMPDIR/plugins.json" >"$STUB_FIXTURES/plugins.json"
+  run_bin -0 team-doctor
+  assert_equal "$(line_of plugins)" "PASS plugins: every marketplace and plugin of plugins.txt is installed"
+  assert_equal "$(line_of config)" "WARN config: plugin cc-plugin-easel@builtin is built in: remove it from plugins.txt; fix: remove the line plugin cc-plugin-easel@builtin from machine/claude/plugins.txt"
+  run ! grep -F "claude plugin install" <<<"$output"
+  cp "$BATS_TEST_TMPDIR/plugins.json" "$STUB_FIXTURES/plugins.json"
+  cp "$HOME/.claude/settings.json" "$BATS_TEST_TMPDIR/settings.json"
+  echo '{"model": "sonnet"}' >"$HOME/.claude/settings.json"
+  run_bin -0 team-doctor
+  assert_equal "$(line_of config)" "WARN config: settings.json differs, plugin cc-plugin-easel@builtin is built in: remove it from plugins.txt; fix: remove the line plugin cc-plugin-easel@builtin from machine/claude/plugins.txt; team-config diff --full, then team-config apply (take the team home's) or team-config capture (keep this machine's)"
+  cp "$BATS_TEST_TMPDIR/settings.json" "$HOME/.claude/settings.json"
+  echo 'plugin cc-plugin-verbs@builtin' >>"$TEAM_HOME/machine/claude/plugins.txt"
+  run_bin -0 team-doctor
+  assert_contains "$(line_of config)" "; fix: remove the lines plugin cc-plugin-easel@builtin, plugin cc-plugin-verbs@builtin from machine/claude/plugins.txt"
+  cp "$BATS_TEST_TMPDIR/plugins.txt" "$TEAM_HOME/machine/claude/plugins.txt"
   echo '[]' >"$STUB_FIXTURES/marketplaces.json"
   echo '[{"id": "discord@claude-plugins-official", "scope": "user", "enabled": false},
     {"id": "ponder@claude-plugins-official", "scope": "user", "enabled": true}]' >"$STUB_FIXTURES/plugins.json"
@@ -806,8 +844,13 @@ repos/Chan-Software-Services/Conventioner/rulesets/27548362"
     'report early PASS "after os"' >"$checks_dir/015-early.sh"
   printf '%s\n' '# late          A check dropped in after the last,' '#               on two lines.' '# shellcheck shell=bash' '' \
     'report late WARN "after disk" "nothing"' >"$checks_dir/999-late.sh"
+  # A directive of shellcheck's can run to a second line, then a line of what the check reads: none
+  # of them is a line of --help.
+  printf '%s\n' '# wide          A check with a directive of shellcheck'"'"'s that runs on.' \
+    '# shellcheck disable=SC2154 # a reason that runs' '# on to a second line' '#' \
+    '# reads state from: 010-os.sh' '' 'report wide PASS "after early"' >"$checks_dir/016-wide.sh"
   run_bin -0 team-doctor
-  assert_equal "$(checks | head -n 2)" $'os\nearly'
+  assert_equal "$(checks | head -n 3)" $'os\nearly\nwide'
   assert_equal "$(checks | tail -n 2)" $'disk\nlate'
   assert_equal "$(line_of late)" "WARN late: after disk; fix: nothing"
   local order
@@ -817,21 +860,27 @@ repos/Chan-Software-Services/Conventioner/rulesets/27548362"
   run_bin -0 team-doctor --help
   assert_equal "$(grep -A 2 '^  os  ' <<<"$output" | tail -n 1)" "  early         A check dropped in between the first two."
   assert_equal "$(tail -n 2 <<<"$output")" $'  late          A check dropped in after the last,\n                on two lines.'
+  assert_equal "$(grep '^  wide  ' <<<"$output")" "  wide          A check with a directive of shellcheck's that runs on."
+  assert_equal "$(grep -c 'a reason that runs\|on to a second line\|reads state from' <<<"$output" || true)" 0
 }
 
 @test "TEAM_DOCTOR_CHECKS runs the checks it names and those they read state from, each line as in a whole run, and refuses a name that is no check" {
   tools_at arch
   run_bin -0 team-doctor
-  local whole=$output check read reads own declared
+  # Ages move on between one run and the next, so the lines are compared without them.
+  local ageless='s/[0-9]+ (minutes|min) ago/N \1 ago/g'
+  local whole check read reads own declared
+  whole=$(sed -E "$ageless" <<<"$output")
   local -A alone=()
-  # Each check alone prints lines of the whole run, in its order: its own (none for the Homebrew
-  # and power checks on Arch, nor the salvage check with nothing to salvage, nor the Rust and teamd
-  # checks in a code checkout without rust-toolchain.toml) and those it reads
-  # state from. A check that prints nothing without its state (the docker check with no os, say)
-  # shows a lost reads line by printing no line of its own, so each other check must print one
-  # beyond those its declared checks print alone.
+  # Each check alone prints lines of the whole run, in its order: its own (none for the Homebrew and
+  # power checks on Arch, nor the salvage check with nothing to salvage, nor the Rust and teamd
+  # checks in a code checkout without rust-toolchain.toml) and those it reads state from. A check
+  # that prints nothing without its state (the docker check with no os, say) shows a lost reads line
+  # by printing no line of its own, so each other check must print one beyond those its declared
+  # checks print alone.
   for check in "$CODE_CHECKOUT"/bin/lib/doctor.d/*.sh; do
     TEAM_DOCTOR_CHECKS=${check##*/} run_bin -0 team-doctor
+    output=$(sed -E "$ageless" <<<"$output")
     assert_equal "$(grep -xFf <(printf '%s\n' "$output") <<<"$whole")" "$output"
     alone[${check##*/}]=$output
     reads=''

@@ -6,18 +6,19 @@
 #
 # Usage: team-heavy run [--wait <minutes>] [--label <text>] [--kind <kind>] [--seed-kind <kind>]
 #                       -- <command> [<argument>...]
-#        team-heavy test [--wait <minutes>] [--label <text>] [--kind <kind>] -- <command> [<argument>...]
+#        team-heavy test [--wait <minutes>] [--label <text>] [--kind <kind>] -- <command>
+#          [<argument>...]
 #        team-heavy status
 #        team-heavy stop [--task T<n>]
 #        team-heavy runs [--json]
 #
-# run     Takes an exclusive flock on ~/.local/state/agent-team/heavy.lock, writes the holder's
-#         line into that file, "<label> (pid <pid>, T<n>) since <YYYY-MM-DD HH:MM:SS +zzzz>" (Daniel's zone), the
-#         task being AGENT_TEAM_TASK's (which every worker's settings set; without it the line
-#         has only the pid), and runs the command with TEAM_HEAVY_HELD and TEAM_RUN_ENTRY set
-#         and the lock's descriptor closed, so nothing the command leaves running keeps the lock: it goes when
-#         team-heavy ends, and team-heavy exits with the command's status. The label defaults to
-#         the command's words and the directory it runs in (~ for the home directory).
+# run     Takes an exclusive flock on ~/.local/state/agent-team/heavy.lock, writes the holder's line
+#         into that file, "<label> (pid <pid>, T<n>) since <YYYY-MM-DD HH:MM:SS +zzzz>" (Daniel's
+#         zone), the task being AGENT_TEAM_TASK's (which every worker's settings set; without it the
+#         line has only the pid), and runs the command with TEAM_HEAVY_HELD and TEAM_RUN_ENTRY set
+#         and the lock's descriptor closed, so nothing the command leaves running keeps the lock: it
+#         goes when team-heavy ends, and team-heavy exits with the command's status. The label
+#         defaults to the command's words and the directory it runs in (~ for the home directory).
 #         Conventioner's scripts/e2e-lock.sh takes the same file with its own form, "<who> since
 #         <time>", and team-stack takes it for each step that makes or removes a stack's network,
 #         "team-stack <subcommand> (pid <pid>, <project>) since <time>", which status reads as
@@ -65,17 +66,17 @@
 #         or tests-run-<part> for one part, team-checks checks:<project>), else the label's first
 #         word, its file name when it is a
 #         path (a script's kind is the same from every checkout, and no path goes in costs.jsonl);
-#         the peak is the highest of its memory's samples, taken every 2 seconds from the first
-#         look that reads any (every tenth of a second until then), each written to the entry's
-#         use file beside the highest so far. In a scope each sample is the
-#         scope's footprint (its cgroup's memory.current less its reclaimable page cache, plus its
-#         memory.swap.current, bin/lib/working-set.awk), one more read inside it as the command ends, and the CPU its
-#         CPUUsageNSec, read there too; elsewhere each sample is the resident memory of its
-#         process tree (its process group and every descendant of the command, one in a group of
-#         its own included, as under GNU timeout), and the CPU the time its processes took. A run
-#         that was stopped (one stopped for memory pressure apart, below), or whose memory no
-#         look read, leaves no sample, said on stderr, and a sample that cannot be written is a
-#         line on stderr: neither changes the exit status.
+#         the peak is the highest of its memory's samples, taken every 2 seconds from the first look
+#         that reads any (every tenth of a second until then), each written to the entry's use file
+#         beside the highest so far. In a scope each sample is the scope's footprint (its cgroup's
+#         memory.current less its reclaimable page cache, plus its memory.swap.current,
+#         bin/lib/working-set.awk), one more read inside it as the command ends, and the CPU its
+#         CPUUsageNSec, read there too; elsewhere each sample is the resident memory of its process
+#         tree (its process group and every descendant of the command, one in a group of its own
+#         included, as under GNU timeout), and the CPU the time its processes took. A run that was
+#         stopped (one stopped for memory pressure apart, below), or whose memory no look read,
+#         leaves no sample, said on stderr, and a sample that cannot be written is a line on stderr:
+#         neither changes the exit status.
 #         An INT, TERM or HUP to team-heavy (a Ctrl-C in its terminal, or stop) ends the
 #         command's whole tree, as stop says, and team-heavy then exits with the command's status;
 #         one that lands as the run is about to start its command starts none, and exits 143.
@@ -99,9 +100,9 @@
 #         still queues behind other heavy runs, sets TEAM_HEAVY_HELD for it, and runs it in a
 #         process group of its own.
 # test    Runs a command that shares the machine with other test runs. It takes no heavy-run lock:
-#         it makes its entry, waiting from the start, and once admitted runs the command as run
-#         does (its group and scope, its samples, the stops, the relief and the watch
-#         for a killed team-heavy), with TEAM_RUN_ENTRY set and never TEAM_HEAVY_HELD; its cost kind is
+#         it makes its entry, waiting from the start, and once admitted runs the command as run does
+#         (its group and scope, its samples, the stops, the relief and the watch for a killed
+#         team-heavy), with TEAM_RUN_ENTRY set and never TEAM_HEAVY_HELD; its cost kind is
 #         test:<kind>. Under a run already (TEAM_RUN_ENTRY set) the command runs at once.
 #         It waits up to --wait minutes (default 30, or TEAM_TEST_WAIT_MINUTES, a number of 0 or
 #         more), reading its entry every second. When no pass over the run table has named it for
@@ -197,9 +198,9 @@ held() {
 }
 
 # Take the lock on descriptor <fd> without waiting for a run: succeed with it, or fail while a run
-# holds it. A reader's shared lock (held's, and a starting run's own
-# probe) also refuses the exclusive one, for an instant, so a refusal while a shared lock is
-# still granted waits up to READER_SECONDS for the readers to go.
+# holds it. A reader's shared lock (held's, and a starting run's own probe) also refuses the
+# exclusive one, for an instant, so a refusal while a shared lock is still granted waits up to
+# READER_SECONDS for the readers to go.
 take_lock() {
   local probe rc=0
   flock -n -x "$1" && return 0
@@ -336,8 +337,8 @@ tree_use() {
     }'
 }
 
-# The footprint of the scope <unit>'s cgroup, its working set plus its swap (bin/lib/working-set.awk),
-# in bytes, 0 while it cannot be read.
+# The footprint of the scope <unit>'s cgroup, its working set plus its swap
+# (bin/lib/working-set.awk), in bytes, 0 while it cannot be read.
 scope_use() {
   local now key set swap
   now=$(printf 'scope\t%s\n' "$(systemctl --user show -P ControlGroup "$1" 2>/dev/null)" |
@@ -649,7 +650,8 @@ cmd_run() {
       }
     fi
     entry runs_state waiting
-    # The time is Daniel's zone (date under TZ: printf's %(...)T keeps the zone this shell started in).
+    # The time is Daniel's zone (date under TZ: printf's %(...)T keeps the zone this shell started
+    # in).
     printf '%s (pid %d%s) since %s\n' "$LABEL" $$ "${TASK:+, $TASK}" "$(TZ=$(daniel_zone) date '+%F %T %z')" >"$LOCK"
     admitted_now "$deadline" && break
     entry runs_asked

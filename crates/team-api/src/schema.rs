@@ -11,15 +11,16 @@ use crate::wire::{
     API_VERSION, AdoptInboxAnswer, AnswerAskAnswer, AnswerAskRequest, AppendAnswer, AppendRequest,
     AskAnswer, AskRequest, ConsultCheckAnswer, ConsultCheckRequest, ConsultListAnswer,
     ConsultListQuery, ConsultRecordAnswer, ConsultRecordRequest, ConversationArchiveAnswer,
-    ConversationArchiveRequest, ConversationOpenAnswer, ConversationOpenRequest, DoorJobResult,
-    DoorResultAnswer, ErrorEnvelope, EventsQuery, FindingsListAnswer, FindingsRecordAnswer,
-    FindingsRecordRequest, FindingsTriageAnswer, FindingsTriageRequest, Hello, InboxAnswer,
-    LeaseAnchorRequest, LeaseAnswer, LeaseCheckAnswer, LeaseReleaseRequest, LeaseStatusAnswer,
-    LeaseTakeRequest, LogWordAnswer, LogWordRequest, MemoryApproveAnswer, MemoryApproveRequest,
-    MemoryCollectAnswer, MemoryCollectRequest, MemoryDropAnswer, MemoryDropRequest,
-    MemoryListAnswer, MemoryRegroupAnswer, MemoryRegroupRequest, MemoryTicketAnswer,
-    MemoryTicketRequest, NoticeJudgeAnswer, NoticeJudgeRequest, NoticeListAnswer, OweAddAnswer,
-    OweAddRequest, OweDoneAnswer, OweDoneRequest, OweRenewAnswer, OweRenewRequest, PostAnswer,
+    ConversationArchiveRequest, ConversationOpenAnswer, ConversationOpenRequest, DayAddRequest,
+    DayAnswer, DayDateRequest, DayNumberRequest, DoorJobResult, DoorResultAnswer, ErrorEnvelope,
+    EventsQuery, FindingsListAnswer, FindingsRecordAnswer, FindingsRecordRequest,
+    FindingsTriageAnswer, FindingsTriageRequest, Hello, InboxAnswer, LeaseAnchorRequest,
+    LeaseAnswer, LeaseCheckAnswer, LeaseReleaseRequest, LeaseStatusAnswer, LeaseTakeRequest,
+    LogWordAnswer, LogWordRequest, MemoryApproveAnswer, MemoryApproveRequest, MemoryCollectAnswer,
+    MemoryCollectRequest, MemoryDropAnswer, MemoryDropRequest, MemoryListAnswer,
+    MemoryRegroupAnswer, MemoryRegroupRequest, MemoryTicketAnswer, MemoryTicketRequest,
+    NoticeJudgeAnswer, NoticeJudgeRequest, NoticeListAnswer, OweAddAnswer, OweAddRequest,
+    OweDoneAnswer, OweDoneRequest, OweListAnswer, OweRenewAnswer, OweRenewRequest, PostAnswer,
     PostInboxAnswer, PostInboxRequest, PostRequest, QueueAmendRequest, QueueAnswer,
     QueueApproveRequest, QueueChangeAnswer, QueueDropRequest, QueueProposeRequest, QueueSetRequest,
     QueueTakeRequest, ReadWordAnswer, ReadWordRequest, ReportShowAnswer, SessionsAnswer, Status,
@@ -210,6 +211,10 @@ fn types(verb: Verb, generator: &mut SchemaGenerator) -> (Option<Value>, Option<
             Some(generator.subschema_for::<OweRenewRequest>().to_value()),
             Some(generator.subschema_for::<OweRenewAnswer>().to_value()),
         ),
+        Verb::OweList => (
+            None,
+            Some(generator.subschema_for::<OweListAnswer>().to_value()),
+        ),
         Verb::Queue => (
             None,
             Some(generator.subschema_for::<QueueAnswer>().to_value()),
@@ -301,6 +306,22 @@ fn types(verb: Verb, generator: &mut SchemaGenerator) -> (Option<Value>, Option<
         Verb::ZoneSet => (
             Some(generator.subschema_for::<ZoneSetRequest>().to_value()),
             Some(generator.subschema_for::<ZoneSetAnswer>().to_value()),
+        ),
+        Verb::DayList => (
+            None,
+            Some(generator.subschema_for::<DayAnswer>().to_value()),
+        ),
+        Verb::DayAdd => (
+            Some(generator.subschema_for::<DayAddRequest>().to_value()),
+            Some(generator.subschema_for::<DayAnswer>().to_value()),
+        ),
+        Verb::DayDone | Verb::DayKeep | Verb::DayDrop => (
+            Some(generator.subschema_for::<DayNumberRequest>().to_value()),
+            Some(generator.subschema_for::<DayAnswer>().to_value()),
+        ),
+        Verb::DayDate => (
+            Some(generator.subschema_for::<DayDateRequest>().to_value()),
+            Some(generator.subschema_for::<DayAnswer>().to_value()),
         ),
     }
 }

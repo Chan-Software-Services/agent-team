@@ -3,11 +3,11 @@
 #               reached by a link line of the index or of a topic note it links, each link to a file
 #               that is there, each index line whole, and each topic note within the bytes Claude
 #               Code's recall shows. Every limit in its text is the answer's `limits`, and the
-#               check holds none of its own. Warns, never fails, so the load check and team-resume go on,
-#               with a reason and a fix for each finding; passes, naming the fullest index, when
-#               there is none; passes when there is no index; warns naming an index it cannot read,
-#               a team that cannot run (the fix is the teamd line's), and with no team home.
-#               Never prints a memory's text.
+#               check holds none of its own. Warns, never fails, so the load check and team-resume
+#               go on, with a reason and a fix for each finding; passes, naming the fullest index,
+#               when there is none; passes when there is no index; warns naming a directory or an
+#               index it cannot read, a team that cannot run (the fix is the teamd line's), and
+#               with no team home. Never prints a memory's text.
 # shellcheck shell=bash
 # shellcheck disable=SC2154 # err and first_error, the doctor's
 
@@ -24,7 +24,9 @@ else
   if ((memory_status > 1)) || ! jq -e '(.limits | type == "object") and (.projects | type == "array")' <<<"$memory_answer" >/dev/null 2>&1; then
     memory_why=$(first_error)
     [[ -n $memory_why ]] || memory_why="it exited $memory_status with no answer"
-    report "memory index" WARN "team memory check did not answer: $memory_why" "$memory_cli_fix"
+    memory_fix=$memory_cli_fix
+    ((memory_status != 75)) || memory_fix="make what it names readable, then run team-doctor again"
+    report "memory index" WARN "team memory check did not answer: $memory_why" "$memory_fix"
   else
     memory_view=$(jq -c "$memory_commas"'
       def uniq: reduce .[] as $x ([]; if index([$x]) then . else . + [$x] end);

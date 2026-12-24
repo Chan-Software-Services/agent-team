@@ -9,14 +9,14 @@ use team_api::wire::{
     LeaseAccept, LeaseAnchorRequest, LeaseAnswer, LeaseOutcome, LeaseReleaseRequest, LeaseStatus,
     LeaseSteal, LeaseTakeRequest,
 };
-use team_model::error::{
-    Class, Error, FileAction, LeaseReason, PlatformReason, Reason, TeamdReason,
-};
+use team_model::error::{Error, FileAction, LeaseReason, PlatformReason, Reason, TeamdReason};
 use team_model::lease::{FENCE, LocalRecords, OFFLINE, PROBE, RECORD, Time};
 use team_platform::Platform;
 
 const DEFAULT_TTY: &str = "/dev/tty";
 const GITHUB_UNCONFIRMED: &str = "UNCONFIRMED: GitHub is unreachable; this is the last known lease";
+const LOGIN_UNCONFIRMED: &str =
+    "UNCONFIRMED: the records login was refused; this is the last known lease";
 const TEAMD_UNCONFIRMED: &str = "UNCONFIRMED: teamd does not answer; this is the last known lease";
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -127,17 +127,15 @@ fn status(
     let answer = connected.and_then(|client| client.lease_status());
     match answer {
         Ok(answer) => {
-            let unconfirmed = answer.unconfirmed.map(|error| ClientError::Answered {
-                class: error.class.into(),
-                reason: error.reason,
-                message: error.message,
+            let marker = answer.unconfirmed.as_ref().map(|error| {
+                if error.reason == "records_login_refused" {
+                    LOGIN_UNCONFIRMED
+                } else {
+                    GITHUB_UNCONFIRMED
+                }
             });
-            shown(
-                &answer.lease,
-                json,
-                unconfirmed.as_ref().map(|_| GITHUB_UNCONFIRMED),
-                out,
-            )?;
+            let unconfirmed = answer.unconfirmed.map(ClientError::from);
+            shown(&answer.lease, json, marker, out)?;
             unconfirmed.map_or(Ok(()), Err)
         }
         Err(error) if unanswered(&error) => {
@@ -156,12 +154,12 @@ fn unanswered(error: &ClientError) -> bool {
     matches!(
         error.as_local(),
         Some(Error {
-            class: Class::Unavailable,
             reason: Reason::Teamd(
                 TeamdReason::TeamdNotRunning(..)
                     | TeamdReason::TeamdUnreachable { .. }
                     | TeamdReason::TeamdServesOtherHome { .. }
             ),
+            ..
         })
     )
 }
@@ -332,6 +330,7 @@ fn written(path: &Path, error: &std::io::Error) -> Error {
 #[cfg(test)]
 mod tests {
     use team_api::wire::{LeaseAnchor, LeaseState};
+    use team_model::error::Class;
 
     use super::*;
 

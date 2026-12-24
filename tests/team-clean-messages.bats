@@ -82,6 +82,9 @@ attributed=$'feat: two\n\nBody line.\n\nCo-Authored-By: Claude Opus 5.5 <noreply
     'Generated with Claude Code' \
     '🤖 Generated with [Claude Code](https://claude.com/claude-code)' \
     '  generated with claude code (https://claude.ai/code)' \
+    '🤖 Generated with [Claude Code](https://claude.com/claude-code) (42% 3-shotted by claude-opus-5-5, 2 memories recalled)' \
+    '🤖 Generated with [Claude Code](https://claude.com/claude-code) (42% 3-shotted by claude-opus-5-5)' \
+    'Generated with Claude Code (see the docs) and more' \
     'This change was generated with Claude Code help.' \
     'Claude-Session is mentioned here.')
   library attribution_lines "$text"
@@ -95,7 +98,9 @@ attributed=$'feat: two\n\nBody line.\n\nCo-Authored-By: Claude Opus 5.5 <noreply
     'claude-session: abc123' \
     'Generated with Claude Code' \
     '🤖 Generated with [Claude Code](https://claude.com/claude-code)' \
-    '  generated with claude code (https://claude.ai/code)')"
+    '  generated with claude code (https://claude.ai/code)' \
+    '🤖 Generated with [Claude Code](https://claude.com/claude-code) (42% 3-shotted by claude-opus-5-5, 2 memories recalled)' \
+    '🤖 Generated with [Claude Code](https://claude.com/claude-code) (42% 3-shotted by claude-opus-5-5)')"
 }
 
 @test "the matcher strips the lines and the blank lines they leave at the end, nothing else" {
@@ -154,7 +159,8 @@ $three docs: message only
 }
 
 @test "its fetch of the base waits for another fetch of the same ref into the project's checkout instead of refusing it" {
-  # origin's dev moves ahead of the remote-tracking ref, so the first fetch to run has a ref to update.
+  # origin's dev moves ahead of the remote-tracking ref, so the first fetch to run has a ref to
+  # update.
   commit "feat: on dev" a
   local stale
   stale=$(git -C "${wt:?}" rev-parse origin/dev)
@@ -755,8 +761,8 @@ refused_remote() {
 }
 
 # The branch's commit in the mirror holds <file> with the bytes <mirror's>, and its commit on the
-# branch the bytes <branch's>, the same patch to a patch id: same_patch_other_bytes <file> <mirror's>
-# <branch's>. Prints the printed step.
+# branch the bytes <branch's>, the same patch to a patch id: same_patch_other_bytes <file>
+# <mirror's> <branch's>. Prints the printed step.
 same_patch_other_bytes() {
   printf '%b' "$2" >"$wt/$1"
   git -C "${wt:?}" add "$1"

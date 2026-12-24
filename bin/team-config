@@ -18,10 +18,15 @@
 #                                         a comment): user-scope plugins and their marketplaces,
 #                                         read against `claude plugin list --json` and
 #                                         `claude plugin marketplace list --json`; installed by
-#                                         the bootstrap, not by apply
+#                                         the bootstrap, not by apply. Never a built-in plugin
+#                                         (<name>@builtin): Claude Code ships those and a remote
+#                                         flag of its own shows or hides each one, so none can be
+#                                         installed, and settings.json's enabledPlugins says
+#                                         which are on.
 # The code checkout this script runs from ships items of its own, which every machine takes from it
 # and none captures into machine/claude/:
-#   claude/agents/<name>.md               ~/.claude/agents/<name>.md, with @MODEL@ and @EFFORT@ filled
+#   claude/agents/<name>.md               ~/.claude/agents/<name>.md, with @MODEL@ and @EFFORT@
+#                                         filled
 #                                         in from `team models resolve --category <name>` and
 #                                         @TEAM_CODE@ with this checkout's absolute path; a model of
 #                                         none or default refuses that agent ("agent <name>:
@@ -52,6 +57,7 @@
 #              marketplace anthropics/claude-plugins-official not added
 #              plugin mongodb-atlas@claude-plugins-official not installed
 #              plugin X@Y not in plugins.txt   (installed here only)
+#              plugin X@builtin is built in: remove it from plugins.txt
 #              plugins unreadable              (`claude plugin list` failed)
 #              memory conv setting missing     (or setting points to <value>; coordinator for
 #                                              the team home's own)
@@ -252,12 +258,14 @@ has_line() {
   [[ $'\n'$2$'\n' == *$'\n'"$1"$'\n'* ]]
 }
 
-# Ask claude for the user-scope plugins and the marketplaces, one per line in $installed and
-# $marketplaces; false when it does not answer.
+# Ask claude for the user-scope plugins but the built-in ones and the marketplaces, one per line in
+# $installed and $marketplaces; false when it does not answer. A built-in plugin comes and goes
+# with a flag Claude Code reads from Anthropic, on one machine from one run to the next, so it is
+# none of plugins.txt's.
 read_plugins() {
   local out
   out=$(claude plugin list --json 2>/dev/null </dev/null) &&
-    installed=$(jq -r '.[] | select(.scope == "user") | .id' <<<"$out" 2>/dev/null) &&
+    installed=$(jq -r '.[] | select(.scope == "user" and (.id | endswith("@builtin") | not)) | .id' <<<"$out" 2>/dev/null) &&
     out=$(claude plugin marketplace list --json 2>/dev/null </dev/null) &&
     marketplaces=$(jq -r '.[] | .repo // .url // .path // .name' <<<"$out" 2>/dev/null)
 }
@@ -313,6 +321,10 @@ differences() {
     has_line "$name" "$marketplaces" || printf 'marketplace %s\tnot added\n' "$name"
   done < <([[ -z $listed_marketplaces ]] || printf '%s\n' "$listed_marketplaces")
   while IFS= read -r name; do
+    if [[ $name == *@builtin ]]; then
+      printf 'plugin %s\tis built in: remove it from plugins.txt\n' "$name"
+      continue
+    fi
     has_line "$name" "$installed" || printf 'plugin %s\tnot installed\n' "$name"
   done < <([[ -z $listed_plugins ]] || printf '%s\n' "$listed_plugins")
   while IFS= read -r name; do

@@ -28,12 +28,13 @@
 # claude-assistant and their shared bin/lib/launch.sh, and claude-assistant-read, which starts the
 # assistant's production read), the lease, the hooks and the guard hooks' checks report and exit
 # trap (bin/lib/guard.sh), the library's one EXIT trap that runs it (bin/lib/temp-files.sh), the
-# permission settings, the role prompts,
+# permission settings, the role prompts and sops/denials.md, the standing ways a worker takes after
+# a refusal, which widen what a role may do,
 # the ledger contract and the lifecycle table (lifecycle.json) the ledger holds events to, and the
 # Rust append that applies them: bin/lib/teamd.sh, which picks the binary bash runs, bin/team,
 # which runs the team binary, the sources of every crate and the rule file of the authority
-# (crates/team-model/rules/authority.toml, whose rules state who may call which verb and when a
-# word is valid),
+# (crates/team-model/rules/authority.toml, whose rules state who may call which verb, which role
+# sends which report and when a word is valid),
 # data-check, hook-paths, which holds a merge from taking a script that running sessions' hooks
 # run, the outbound content scanner (bin/lib/content-scan, its checks bin/lib/content-scan.sh,
 # its secret patterns bin/lib/content-patterns.json), the records and code lists, the command
@@ -66,7 +67,7 @@ permissions@conventioner back-end/utils/(application_token|configured_secret|cor
 secrets (.*/)?\.env(\.[^/]*)?
 secrets .*\.(pem|key|p12|pfx)
 secrets (.*/)?[^/]*(secret|credential)[^/]*
-guardrails@own bin/team-(merge|checks|heavy|review-status|run-approved|worker|log|project)
+guardrails@own bin/team-(merge|checks|heavy|review-status|run-approved|worker|log)
 guardrails@own bin/claude-(coordinator|assistant|assistant-read)
 guardrails@own bin/lib/(guarded|ledger-contract\.json|lifecycle\.json|data-check|hook-paths|content-scan|content-scan\.sh|content-patterns\.json|records|code|command_rules\.py|command_text\.py|outbound\.py|kill_rules\.py|delete_rules\.py|session_records\.py|fence_rules\.py|gate-claude-settings\.json|gate-rules\.md|opencode-gate|opencode-guard/.*|confine\.py|confine-roots|confine-writes|broker_rules\.py|ledger-relay\.sh|confine-shell|confine-session|discord-channels)
 guardrails@own bin/hooks/.*
@@ -76,6 +77,7 @@ guardrails@own bin/lib/(team\.sh|guard\.sh|temp-files\.sh|platform\.sh|launch\.s
 guardrails@own bin/team-(next|catch-up|review-check|land)
 guardrails@own bin/team
 guardrails@own roles/.*
+guardrails@own sops/denials\.md
 guardrails@own (.*/)?(deny\.toml|rust-toolchain(\.toml)?|\.cargo/config(\.toml)?)
 guardrails@own bin/lib/teamd\.sh
 guardrails@own crates/[^/]+/src/.*

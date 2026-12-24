@@ -20,9 +20,10 @@
 #                                         update), and a run is planned by the run before it, so
 #                                         a runner 1.67 times as slow as that run's median reaches
 #                                         the test-shards job's 50-minute limit, with its setup
-#                                         steps still to count; of 40 CI runs up to 2026-12-15 the
-#                                         slowest job was 1.54 times its predecessor's median, so
-#                                         its shard ended in 46 minutes.
+#                                         steps still to count; of the 29 of 40 CI runs up to
+#                                         2026-12-15 with an earlier successful run in the sample,
+#                                         the slowest job was 1.54 times its predecessor's median,
+#                                         so its shard ended in 46 minutes.
 #                                         Prints "count=<n>" and "shards=[1,...,<n>]", the lines
 #                                         CI's shard-plan job writes to GITHUB_OUTPUT, and on stderr
 #                                         each shard's minutes, rounded up to a tenth, and files; a
@@ -50,13 +51,13 @@
 #                                         those 40 runs was up to 1.7 times as fast as another's;
 #                                         no CI shard job runs on macOS, so
 #                                         each file keeps the macOS seconds tests/timings.tsv had,
-#                                         and a file it lacks has none; a run whose shard jobs printed
-#                                         fewer than half of tests/*.bats is refused, writing
-#                                         nothing, so a partial run cannot skew the split
+#                                         and a file it lacks has none; a run whose shard jobs
+#                                         printed fewer than half of tests/*.bats is refused,
+#                                         writing nothing, so a partial run cannot skew the split
 # CI's shard-plan job runs update --to on every run, plans by that file, and its shards name it by
-# TESTS_TIMINGS, so they split by the latest successful run's seconds; the committed tests/timings.tsv is what
-# they split by when that job cannot read a run, and what a local tests/run bats --shard splits
-# by, so refresh it when files are added or the suite's times move.
+# TESTS_TIMINGS, so they split by the latest successful run's seconds; the committed
+# tests/timings.tsv is what they split by when that job cannot read a run, and what a local
+# tests/run bats --shard splits by, so refresh it when files are added or the suite's times move.
 set -euo pipefail
 
 root=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
@@ -103,9 +104,9 @@ median_speed() {
     }' "$1" -
 }
 
-# The timings from the CI run <run id> into <to>: each test-shards job's
-# "ok|not ok tests/<name>.bats (<n>s)" lines as linux, at the run's median speed, and each of those
-# files' macos seconds as tests/timings.tsv had them.
+# The timings from the CI run <run id> into <to>: each test-shards job's "ok|not ok
+# tests/<name>.bats (<n>s)" lines as linux, at the run's median speed, and each of those files'
+# macos seconds as tests/timings.tsv had them.
 update() {
   local run=$1 to=$2 jobs id name sha created printed suite
   if [[ -z $run ]]; then
@@ -130,7 +131,7 @@ update() {
   if [[ -f $timings ]]; then cp "$timings" "$scratch/before"; else : >"$scratch/before"; fi
   median_speed "$scratch/before" <"$scratch/seconds" >"$scratch/even"
   {
-    echo "# The seconds each bats file took on Linux in CI run $run (head ${sha:0:7}, $created),"
+    echo "# The seconds each bats file took on Linux, scaled to the median job's speed where its job had 3 or more files to compare, in CI run $run (head ${sha:0:7}, $created),"
     echo "# and on macOS as the timings before it had them, since CI runs no bats on macOS; tests/shards update rewrites it."
     printf 'file\tlinux\tmacos\n'
     awk -F'\t' '

@@ -5,8 +5,8 @@
 # Discord's DISCORD_STUB_DIR, so a thread the door archives reads as archived to the curl stub.
 #   GET channels/<id>             answers $DISCORD_DIR/channel-<id>.json (404 without one);
 #                                 #coordinator's names the guild, GUILD.
-#   GET users/@me                 the bot's user, BOT, which owns each thread the thread helper makes
-#                                 unless told another owner.
+#   GET users/@me                 the bot's user, BOT, which owns each thread the thread helper
+#                                 makes unless told another owner.
 #   GET guilds/GUILD/threads/active
 #                                 {threads: [...]}, each channel file of a thread (type 11) not
 #                                 archived, as Discord lists them, in no order.
@@ -26,7 +26,8 @@ threads_discord() {
   discord_stub
   export DISCORD_DIR=$DISCORD_STUB_DIR
   export TEAM_ASSISTANT_CHANNEL=$ASSISTANT TEAM_INTERVIEW_CHANNEL=$INTERVIEW
-  # The stub's quoted heredoc expands nothing of this file, so it reads the ids from its environment.
+  # The stub's quoted heredoc expands nothing of this file, so it reads the ids from its
+  # environment.
   export THREADS_GUILD=$GUILD THREADS_BOT=$BOT
   jq -n --arg id "$COORDINATOR" --arg g "$GUILD" '{id: $id, type: 0, guild_id: $g}' >"$DISCORD_DIR/channel-$COORDINATOR.json"
   stub_script curl <<'EOF'

@@ -22,8 +22,8 @@
 #   - on any start but compact (read from the event's JSON on stdin, and when it cannot be read),
 #     one ListAgents call: a row named assistant but this session is a twin to tell Daniel of; a
 #     compaction keeps the process, so it does not.
-# Exit 0, but non-zero when a command of its own fails (the stow note's read)
-# and when the library refuses, with no team home. Wired only in assistant.settings.json.
+# Exit 0, but non-zero when a command of its own fails (the stow note's read) and when the library
+# refuses, with no team home. Wired only in assistant.settings.json.
 set -euo pipefail
 source "$(dirname "${BASH_SOURCE[0]}")/../lib/team.sh" "$@"
 

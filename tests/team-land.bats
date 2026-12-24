@@ -102,10 +102,10 @@ job() {
 # gh answers team-land's read of the PR and team-ci-wait's read of its entry (one answer, pr), an
 # enqueue (enqueue, its variables kept in $GH_DIR/enqueues), a dequeue (dequeue, its variables kept
 # in $GH_DIR/dequeues), a trial commit's check runs, no status, its workflow runs (none, unless
-# trial_runs planned some), a job,
-# team-ci-wait's read of dev's rules (branch, rules and ruleset-<id>: setup's unprotected dev, else
-# planned by rules_require; with none planned the read fails, and team-ci-wait holds the registry's
-# checks alone), and a status POST, each from the latest answer at or before the current look;
+# trial_runs planned some), a job, team-ci-wait's read of dev's rules (branch, rules and
+# ruleset-<id>: setup's unprotected dev, else planned by rules_require; with none planned the read
+# fails, and team-ci-wait holds the registry's checks alone), and a status POST, each from the
+# latest answer at or before the current look;
 # team-ci-wait's REST reads (gh api -i, through bin/lib/github-api.sh) in gh api -i's form through
 # tests/helpers/github-api.bash. Each call is one line of $GH_DIR/calls, with -i and an -H header
 # left out. Anything unplanned fails.
@@ -626,7 +626,8 @@ SH
   assert_contains "$output" "team-land: took $url out of the merge queue: agent-review was not posted on the trial commit 5e5e5e5"
   assert_equal "$(dequeues)" "-f pr=PR_kwDOtest5"
   assert_equal "$(posted_on | wc -l)" 1
-  # A PR GitHub does not let out is said once, and tried again at each look, until the queue ends it.
+  # A PR GitHub does not let out is said once, and tried again at each look, until the queue ends
+  # it.
   rm "$GH_DIR/dequeues"
   answer 0 dequeue "refuse: the pull request is locked"
   pr_at 3 OPEN '' RMQE_1 "the checks timed out"
@@ -883,7 +884,8 @@ $t2 passed"
 }
 
 @test "no alert before 10 minutes of looks with the same reason: a changed reason starts the count again" {
-  # Reason A at looks 0 to 9, reason B at looks 10 to 29: 30 looks unmarked, never 20 with one reason.
+  # Reason A at looks 0 to 9, reason B at looks 10 to 29: 30 looks unmarked, never 20 with one
+  # reason.
   holds_until 30 "GitHub cannot be read: gh pr view: error connecting to api.github.com"
   stub_script sleep <<EOS
 n=\$(cat "$GH_DIR/look")

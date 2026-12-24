@@ -4,7 +4,9 @@
 //
 // Usage: node opencode-probe.mjs <wrapper> <code checkout> <scratch directory> [<seconds>]
 //
-// It runs <wrapper>, the gate's opencode-gate, as `run --standalone --format json --auto` in a
+// It runs <wrapper>, the gate's opencode-gate (the installed one, which is executable and started
+// directly, or its source, bin/lib/opencode-gate, which is mode 100644 and so started through
+// /bin/sh, its shebang's own interpreter), as `run --standalone --format json --auto` in a
 // throwaway HOME under <scratch directory> whose agent-team links to <code checkout>, so the
 // wrapper loads that checkout's opencode-guard/ as the gate's does (--standalone gives the run a
 // private server, since a run joins a background service already up, whose environment is not the
@@ -120,7 +122,17 @@ Object.assign(env, {
   OPENCODE_DISABLE_MODELS_FETCH: "1",
   OPENCODE_DISABLE_AUTOUPDATE: "1",
 });
-const child = spawn(wrapper, ["run", "--standalone", "--format", "json", "--auto", "--model", "probe/m", "run the probe"], {
+// An executable wrapper starts as it is, as the doctor's probe starts the installed one; one that is
+// not (the source in the code checkout) starts through /bin/sh, since spawning it would fail EACCES.
+// A wrapper that is missing is spawned as it is, so its error names it.
+let executable = true;
+try {
+  fs.accessSync(wrapper, fs.constants.X_OK);
+} catch (error) {
+  executable = error.code === "ENOENT";
+}
+const wrapperArgs = ["run", "--standalone", "--format", "json", "--auto", "--model", "probe/m", "run the probe"];
+const child = spawn(executable ? wrapper : "/bin/sh", executable ? wrapperArgs : [wrapper, ...wrapperArgs], {
   cwd: worktree,
   env,
   detached: true,

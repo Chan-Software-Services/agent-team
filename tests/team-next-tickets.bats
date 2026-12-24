@@ -304,7 +304,8 @@ two_phases() {
   event worktree-added "$(jq -cn --arg wt "$HOME/slots/proj/3" \
     '{project: "proj", worktree: $wt, branch: "feat/T7-toil--03", ticket: "03"}')"
   event ticket-done '{ticket: "03", commits: ["0123456"]}'
-  # other's phase 1 has not merged, and 07 is the next ticket a builder would go into its worktree for.
+  # other's phase 1 has not merged, and 07 is the next ticket a builder would go into its worktree
+  # for.
   other_ticket 06-sixth "Blocked by: None"
   event ticket-done '{ticket: "06", commits: ["0123456"]}'
   other_ticket 07-seventh "Blocked by: None" "Phase: 2"
@@ -386,7 +387,8 @@ phase_merged() {
   event merged "$(jq -cn --arg m "$merge_tip" '{pr: 9, merge: $m, head: "h0", by: "team-merge", project: "proj", phases_left: [2]}')"
 }
 
-# base_moves <file>: another commit on origin's main of proj, pushed from the clone phase_merged made.
+# base_moves <file>: another commit on origin's main of proj, pushed from the clone phase_merged
+# made.
 base_moves() {
   echo "$1" >"$BATS_TEST_TMPDIR/other/$1"
   git -C "${BATS_TEST_TMPDIR:?}/other" add "$1"
@@ -616,13 +618,14 @@ full: 1 of phase 2's cap 1 build (02); ready and waiting for a slot: 03, 04"
   grep -v '"event":"launch"' "$planning" >"$TEAM_HOME/ledger.jsonl"
   refused "T7 is a feature task with no approved plan (no plan-approved), so it takes no builder yet" T7 --fill
   cp "$planning" "$TEAM_HOME/ledger.jsonl"
-  # Caps team-log would refuse, written by hand, refuse the fill and leave other reports as they are.
+  # Caps team-log would refuse, written by hand, refuse the fill and leave other reports as they
+  # are.
   event plan-approved '{by: "coordinator", parallel: "5"}'
   refused "T7's latest plan-approved has parallel '5', which is not a cap from 1 to 3 per phase joined by commas; log the approval again as step 3 of the manual logs it, with parallel=<caps>" \
     T7 --fill
   sends builder question "text=which file?"
   run_bin -0 team-next T7 --report "$id"
-  assert_equal "$(tail -n 1 <<<"$output")" "no hand-off for QUESTION"
+  assert_equal "$(tail -n 1 <<<"$output")" "no hand-off for QUESTION: answer it from the plan and spec and log your answer with team-log T7 ruling on=question ref=$id level=<trivial|minor|major> what=<your answer> why=<why> cost=<what it costs if wrong>, or ask Daniel with team ask T7 <id> --file <question> --from <role>"
   event plan-approved '{by: "coordinator"}'
   event held '{reason: "offline"}'
   refused "T7 is on Daniel's hold since 2026-11-01T10:00:00Z (held-1): offline; only Daniel's word lifts it" T7 --fill
@@ -858,8 +861,8 @@ full: 2 of phase 1's cap 2 build (02, 03); ready and waiting for a slot: 04"
   second_repo
   echo ".scratch/" >>"$(git -C "${wt_other:?}" rev-parse --git-common-dir)/info/exclude"
   mkdir -p "$wt_other/.scratch/task/tickets"
-  # proj's phase 1 merged and its builder of 02 is in the task worktree; other's phase 1 is done, its
-  # PR not merged, and 07, its phase 2 ticket, is ready.
+  # proj's phase 1 merged and its builder of 02 is in the task worktree; other's phase 1 is done,
+  # its PR not merged, and 07, its phase 2 ticket, is ready.
   ticket 02-second "Blocked by: 01" "Phase: 2"
   event merged "$(jq -cn --arg url "$url" '{pr: 9, url: $url, merge: "m1", head: "0123456", by: "team-merge",
     project: "proj", phases_left: [2]}')"

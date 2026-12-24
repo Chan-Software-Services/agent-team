@@ -1,4 +1,5 @@
 #!/usr/bin/env bats
+# shellcheck disable=SC2153 # TEAM_HOME is the sandbox's (helpers/common.bash)
 # team-worker: starting a worker as a background session, only on the lease holder and in one of
 # its task's open worktrees, with its role's settings, and logging the launch.
 
@@ -34,6 +35,8 @@ EOF
   fake_process 4242 1 - claude --bg
   # A reading of the machine with room for every launch, so team-capacity admit takes none.
   capacity_room $((16 * 1073741824))
+  # No browser, whatever the machine has, unless a test names one.
+  export TEAM_CHROME=$BATS_TEST_TMPDIR/no-chrome
   # The stub Discord an ops launch reads Daniel's request from, through team word read's door.
   discord_stub
 }
@@ -122,8 +125,8 @@ generated() {
   echo "$TEAM_HOME/tasks/T7/$1.$stem.json"
 }
 
-# ops_refused <message> <argument>...: the launcher run with those arguments exits 1 with
-# <message> and nothing else on stderr, starts no session, reads no session list but teamd's and logs nothing.
+# ops_refused <message> <argument>...: the launcher run with those arguments exits 1 with <message>
+# and nothing else on stderr, starts no session, reads no session list but teamd's and logs nothing.
 ops_refused() {
   run_bin team-worker "${@:2}"
   assert_equal "$status" 1
@@ -340,7 +343,8 @@ run_fake() {
 
 # codegraph_stub: a codegraph on PATH whose status answers for the directory it is given, indexed
 # when its .codegraph/codegraph.db is there, and whose init makes that file; with
-# $STUB_FIXTURES/init-fails, init leaves a part-built one and exits 3, with init-hangs it sleeps 30 s.
+# $STUB_FIXTURES/init-fails, init leaves a part-built one and exits 3, with init-hangs it sleeps 30
+# s.
 codegraph_stub() {
   stub_command codegraph
   stub_script codegraph <<'SH'
@@ -566,7 +570,8 @@ fetch_failed() {
   echo "^team-worker: could not fetch origin/main in $wt1's repository \\(${2:-[^[:cntrl:]]+}\\), so T7-$1 gets proj's instructions as origin/main last stood here\$"
 }
 
-# A launch's stderr <stderr> but the lines for the earlier sessions it leaves running: notes <stderr>
+# A launch's stderr <stderr> but the lines for the earlier sessions it leaves running: notes
+# <stderr>
 notes() {
   grep -v '^team-worker: left T7-' <<<"$1" || true
 }
@@ -1236,9 +1241,9 @@ $REPO_ROOT/bin/team hook codegraph-reminder"
     fi
     settings=$(generated settings "$role")
     expected="team guard fence block 60
-command-guard block 10
+command-guard block 60
 team hook codegraph-reminder null 10
-session-records-guard block 10"
+session-records-guard block 60"
     case $role in
       planner | reviewer) expected+=$'\nscratch-only-edits block 30' ;;
       ops) expected+=$'\nscratch-only-edits block 30\nops-log block 30' ;;
@@ -1832,7 +1837,8 @@ logged_choices() {
   run_bin -0 team-worker T0 builder "$wt1" -- go
   assert_equal "$(bg_calls | tail -n 2 | jq -c '[.[-2], index("--model")]')" $'["T0-reviewer",null]\n["T0-builder",null]'
 
-  # The settings a role's launch is given (--settings) outrank the user settings, as for Claude Code.
+  # The settings a role's launch is given (--settings) outrank the user settings, as for Claude
+  # Code.
   fake_checkout
   jq '.env.ANTHROPIC_MODEL = "haiku"' "$code/settings/planner.json" >"$code/p.json"
   mv "$code/p.json" "$code/settings/planner.json"
@@ -2048,7 +2054,8 @@ confinement() {
 
 UNCONFINED='[null,null,null,null,null]'
 
-# The session directory of <task>'s launch with the generated files' <stem>: session_directory <task> <stem>
+# The session directory of <task>'s launch with the generated files' <stem>: session_directory
+# <task> <stem>
 session_directory() {
   echo "$HOME/.config/agent-team/confine/$1/$2"
 }
@@ -2779,7 +2786,8 @@ skills_only_kit() {
     'printf "%s\n" --- "name: reader" "\"h\\x6foks\": {}" --- "You read." >agents/reader.md'
     'printf "%s\n" --- "name: reader" "description: &a hooks" "*a : {}" --- "You read." >agents/reader.md'
     # So a frontmatter line that is not indented, blank or a comment opens with a listed key:
-    # any other key, a merge key, a frontmatter indented as a whole and one that never ends are refused.
+    # any other key, a merge key, a frontmatter indented as a whole and one that never ends are
+    # refused.
     'sed -i "2i allowed-tools: Bash" skills/look/SKILL.md'
     'sed -i "2i permissionMode: bypassPermissions" agents/reader.md'
     'sed -i "2i name : reader" agents/reader.md'
@@ -2891,15 +2899,20 @@ skills_only_kit() {
   run_bin -0 team-worker --help
   assert_contains "$output" "A builder's launch whose brief's template is builder-deliver, builder-round or builder-fix gets"
   assert_contains "$output" "A skills-only toolkit needs no line in its project's toolkits list, on any launch"
-  assert_contains "$output" "the list keeps MCP servers and production access per project, and a skills-only toolkit starts"
+  assert_contains "$output" "the list keeps MCP servers and
+production access per project, and a skills-only toolkit starts"
   assert_contains "$output" "Skills-only is read from the toolkit's own files at each launch"
   assert_contains "$output" "none a symbolic link"
-  assert_contains "$output" "indented opens with name, description, tools, model, omitClaudeMd or argument-hint and a colon,"
-  assert_contains "$output" "none has hooks or mcpServers before a colon or opens with ?"
-  assert_contains "$output" "byte and opens with a frontmatter, a first line of --- and then only spaces and tabs, with"
-  assert_contains "$output" "only printable ASCII, a carriage return at its end aside"
-  assert_contains "$output" "session loads, may hold anything. No skill file holds an exclamation mark anywhere, since Claude"
-  assert_contains "$output" "hold only lowercase letters, digits and dashes, since Claude Code's text of a skill opens with"
+  assert_contains "$output" "a comment or indented opens with name, description,"
+  assert_contains "$output" "tools, model, omitClaudeMd or argument-hint and a colon, the first of them not indented, and none"
+  assert_contains "$output" "has hooks or mcpServers before a colon or opens with ? (a YAML explicit key), so a file this"
+  assert_contains "$output" "each of those files holds no NUL byte and opens with a frontmatter, a"
+  assert_contains "$output" "first line of --- and then only spaces and tabs, with nothing before it"
+  assert_contains "$output" "holds only printable ASCII, a carriage return at its"
+  assert_contains "$output" "end aside, and each of them that is not blank"
+  assert_contains "$output" "which no session loads, may hold anything. No"
+  assert_contains "$output" "skill file holds an exclamation mark anywhere, since Claude Code runs a command a skill's text"
+  assert_contains "$output" "lowercase letters, digits and dashes, since Claude Code's text of a skill opens with the skill"
   assert_contains "$output" "a name that is empty, holds a"$'\n'"slash or is . or .. is a usage error (exit 2)"
 }
 
@@ -3485,7 +3498,8 @@ Edit|Write|MultiEdit|NotebookEdit $REPO_ROOT/bin/hooks/scratch-only-edits"
   run_bin -0 team-log --check
 }
 
-# The ops log hook's matcher, read from <settings>, matches each <name>: matcher_matches <settings> <name>...
+# The ops log hook's matcher, read from <settings>, matches each <name>: matcher_matches <settings>
+# <name>...
 matcher_matches() {
   local matcher name
   matcher=$(jq -r '.hooks.PreToolUse[] | select(.hooks[0].command | endswith("/ops-log")) | .matcher' "$1")
@@ -4004,7 +4018,8 @@ LINES
   run_bin -0 --separate-stderr team-worker T9 builder "$wt2" -- go
   assert_equal "$(stops)" 7b7b7b7b
   assert_contains "$stderr" "team-worker: left T9-reviewer 7a7a7a7a: idle with no event of its own since its launch"
-  # A later reviewer launch in another worktree does not resume 7a7a7a7a's work; one in its own does.
+  # A later reviewer launch in another worktree does not resume 7a7a7a7a's work; one in its own
+  # does.
   echo '[{"id": "7a7a7a7a", "name": "T9-reviewer", "status": "idle"}]' >"$STUB_FIXTURES/agents.json"
   log_lines <<<"launch T9 reviewer 7c7c7c7c $wt2"
   run_bin -0 --separate-stderr team-worker T9 builder "$wt2" -- go
@@ -4100,6 +4115,56 @@ LINES
   run_bin -0 team-worker T7 builder "$wt1" -- go
   assert_equal "$(jq -c 'map([.kind, .task])' "$HOME/.local/state/agent-team/capacity/admitted.json")" '[["session:builder","T7"]]'
   assert_equal "$(launches | jq -r 'select(.role == "builder") | .admission')" "$(admitted_id)"
+}
+
+@test "with the cores full a task's first builder exits 75 naming the CPU, logged as a room refusal, while a reviewer goes, and goes once the load is low" {
+  open_task T7
+  : >"$HOME/.local/state/agent-team/capacity/readings.jsonl"
+  capacity_room $((16 * 1073741824))
+  echo '0 24.00 0 1/200 4242' >"$TEAM_LOADAVG"
+  local says="no room for session:builder: the machine's cores are full: load 24 on 12 cores over 5 minutes, 2 per core, and new work waits at 1.5 or more; room comes when the running work eases"
+  run_bin -75 --separate-stderr team-worker T7 builder "$wt1" -- go
+  assert_equal "$output" ""
+  assert_equal "$stderr" "team-worker: $says"
+  assert_equal "$(bg_calls)" ""
+  assert_equal "$(launches)" ""
+  [[ ! -e $HOME/.local/state/agent-team/capacity/admitted.json ]]
+  assert_equal "$(jq -c 'select(.event == "paused") | [.task, .cause, .role, .reason]' "$TEAM_HOME/ledger.jsonl")" \
+    "$(jq -cn --arg says "$says" '["T7", "room", "builder", $says]')"
+  run_bin -0 team-log --check
+
+  # A reviewer of a task not stowed ends work in flight: not held for the CPU.
+  run_bin -0 team-worker T7 reviewer "$wt1" -- go
+  echo '0 6.00 0 1/200 4242' >"$TEAM_LOADAVG"
+  run_bin -0 team-worker T7 builder "$wt1" -- go
+  assert_equal "$(launches | jq -rs 'map(.role) | join(" ")')" "reviewer builder"
+}
+
+@test "the sweep names a launch refused for room only when the launch's own admission would take it" {
+  open_task T7
+  : >"$HOME/.local/state/agent-team/capacity/readings.jsonl"
+  capacity_room $((256 * 1048576))
+  run_bin -75 team-worker T7 reviewer "$wt1" -- go
+  # The only stored reading has room, but it is 11 minutes old and other programs have filled the
+  # machine since: the admission takes a reading of its own and refuses.
+  local reading=$HOME/.local/state/agent-team/capacity/readings.jsonl
+  : >"$reading"
+  capacity_room $((16 * 1073741824))
+  jq -c '.at = (now - 660 | floor | todate)' "$reading" >"$BATS_TEST_TMPDIR/reading"
+  cp "$BATS_TEST_TMPDIR/reading" "$reading"
+  cp "$TEAM_MEMINFO" "$BATS_TEST_TMPDIR/meminfo.free"
+  sed -i "s/^MemAvailable:.*/MemAvailable:   $((2 * 1024 * 1024)) kB/" "$TEAM_MEMINFO"
+  run_bin -0 --separate-stderr team-sweep
+  assert_equal "$output$stderr" ""
+  [[ ! -e $HOME/.local/state/agent-team/capacity/admitted.json ]]
+  run_bin -75 --separate-stderr team-worker T7 reviewer "$wt1" -- go
+  assert_equal "$stderr" "team-worker: no room for session:reviewer at full (90%): 0.0 GiB of 0.0 GiB reserved, a reviewer needs 0.5 GiB; room comes when the team's work shrinks or the level rises"
+  # The machine is free again, and its reading old: the sweep names the launch, and it starts.
+  cp "$BATS_TEST_TMPDIR/meminfo.free" "$TEAM_MEMINFO"
+  cp "$BATS_TEST_TMPDIR/reading" "$reading"
+  run_bin -1 team-sweep
+  assert_contains "$output" "level: T7 has room again: launch its reviewer, refused for room at "
+  run_bin -0 team-worker T7 reviewer "$wt1" -- go
 }
 
 # session_reading <task> <role> <session>: the only stored reading, taken now with room for every
@@ -4376,6 +4441,55 @@ build_brief() {
     run_bin -0 team-worker T7 builder "$twt" --toolkit browser -- "Read your brief at $(build_brief "$n")"
     assert_equal "$(jq -r .env.CHROME_DEVTOOLS_AXI_SESSION "$TEAM_HOME/tasks/T7/settings.builder.proj--$n.json")" "T7-builder-$n"
   done
+}
+
+# chromium_alone: the machine's browser is a Chromium, with nothing where chrome-devtools-mcp
+# looks for Google Chrome (/opt/google/chrome/chrome).
+chromium_alone() {
+  stub_command chromium
+  export TEAM_CHROME=$BATS_TEST_TMPDIR/stubs/chromium
+}
+
+# The browser each of T7's planner, builder and reviewer is launched with, one line a role:
+# worker_browsers
+worker_browsers() {
+  local role
+  for role in planner builder reviewer; do
+    run_bin -0 team-worker T7 "$role" "$wt1" -- go
+    jq -r '.env.CHROME_DEVTOOLS_AXI_EXECUTABLE_PATH // "unset"' "$(generated settings "$role")"
+  done
+}
+
+@test "on Linux with a Chromium and no Google Chrome, every worker's axi is given the Chromium" {
+  chromium_alone
+  open_task T7
+  local browser=$TEAM_CHROME
+  assert_equal "$(worker_browsers)" "$browser"$'\n'"$browser"$'\n'"$browser"
+  # A file where Google Chrome would be that is no executable is no Google Chrome.
+  mkdir -p "$TEAM_SYSTEM_ROOT/opt/google/chrome"
+  touch "$TEAM_SYSTEM_ROOT/opt/google/chrome/chrome"
+  run_bin -0 team-worker T7 builder "$wt1" -- go
+  assert_equal "$(jq -r .env.CHROME_DEVTOOLS_AXI_EXECUTABLE_PATH "$(generated settings builder)")" "$browser"
+}
+
+@test "with Google Chrome where chrome-devtools-mcp looks for it, a worker's axi is given no browser" {
+  chromium_alone
+  open_task T7
+  mkdir -p "$TEAM_SYSTEM_ROOT/opt/google/chrome"
+  ln "$TEAM_CHROME" "$TEAM_SYSTEM_ROOT/opt/google/chrome/chrome"
+  assert_equal "$(worker_browsers)" $'unset\nunset\nunset'
+}
+
+@test "on macOS a worker's axi is given no browser" {
+  chromium_alone
+  open_task T7
+  as_macos
+  assert_equal "$(worker_browsers)" $'unset\nunset\nunset'
+}
+
+@test "on a machine with no browser a worker's axi is given none" {
+  open_task T7
+  assert_equal "$(worker_browsers)" $'unset\nunset\nunset'
 }
 
 @test "a builder in ticket NN's worktree is T<n>-builder-NN, logs ticket and the ticket branch, and has files of its own" {

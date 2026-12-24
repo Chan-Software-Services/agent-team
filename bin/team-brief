@@ -26,8 +26,9 @@
 #               --set-file about= what Daniel asked for; team-topic open writes it)
 #   --project   the project whose worktree the brief is for; required when the task has open
 #               worktrees in two projects
-#   --ticket    two digits: the brief is for ticket NN's open ticket worktree (team-open --ticket's),
-#               in its project, so worktree and branch are that worktree's; it fills ticket, which a
+#   --ticket    two digits: the brief is for ticket NN's open ticket worktree (team-open
+#               --ticket's), in its project, so worktree and branch are that worktree's; it fills
+#               ticket, which a
 #               --set ticket= may repeat but not change; refused when NN has no open ticket worktree
 #               or --project names another project
 #   --toolkit   a toolkit of this checkout's toolkits/ the brief's session launches with, for a
@@ -38,9 +39,9 @@
 #   --name      write tasks/T<n>/brief-<suffix>.md (kebab case) instead of tasks/T<n>/brief.md
 #   --force     replace an existing brief
 # Placeholders are {{key}}. The task's facts fill task, title, path, project, repo, base, branch,
-# worktree, task_dir, plan, thread, interview_thread (the task's latest interview-conversation, unset
-# without one), team_home, team_code (this code checkout, where a brief points for code such as
-# sops/), team_bin, local_checks (the project's, each in backticks and joined with ", ", or
+# worktree, task_dir, plan, thread, interview_thread (the task's latest interview-conversation,
+# unset without one), team_home, team_code (this code checkout, where a brief points for code such
+# as sops/), team_bin, local_checks (the project's, each in backticks and joined with ", ", or
 # "none"), tests (the tests a builder runs: with the project's changed_tests, "Run only the tests
 # your change reaches, never the whole suite, which CI runs on every head you push: " and its text,
 # or, when the project lists local_checks and no required_checks, "Run only the tests your change
@@ -73,62 +74,64 @@
 # task's latest launch of the template's role, for rereview its latest reviewer launch else its
 # latest builder launch, as team-next's hand-off launches with): then, for builder-fix,
 # builder-deliver and builder-round, whose delivery partials place it, a newline and two lines
-# asking for before and after captures of each screen the change touches through the session's
-# own headless browser, from the worktree's stack with fixture data alone, kept in the worktree's
-# .scratch/shots/ and attached in the PR body's "UI check" section with gh pr create or gh pr
-# edit --attach; and for rereview a newline and one line asking the reviewer to read them against
-# the head. parallel
-# is empty without --ticket; with it, a newline and three lines telling a ticket worktree's
-# builder that its branch is local and never pushed, where the task branch is, to merge the task
-# branch's tip into its branch and run its checks again on that head before its DONE, listing it
-# last, and to do so again when the coordinator answers that the task branch moved; on a project
-# with branch_ci and no Disclosure section, that its branch is its alone, pushed to origin only
-# for CI's run on it, and that the checks on the merged head are CI's run with them; builder-ticket
-# places it after its ui, and resume and resume-crash after their worktree line, so a ticket
-# builder relaunched after a stow or a crash (team-next --fill) has it too. tickets,
-# what builder-deliver delivers, is "every ticket" unless set (team-next sets a phase's tickets for that phase's deliverer);
+# asking for before and after captures of each screen the change touches through the session's own
+# headless browser, from the worktree's stack with fixture data alone, kept in the worktree's
+# .scratch/shots/ and attached in the PR body's "UI check" section with gh pr create or gh pr edit
+# --attach; and for rereview a newline and one line asking the reviewer to read them against the
+# head. parallel is empty without --ticket; with it, a newline and three lines telling a ticket
+# worktree's builder that its branch is local and never pushed, where the task branch is, to merge
+# the task branch's tip into its branch and run its checks again on that head before its DONE,
+# listing it last, and to do so again when the coordinator answers that the task branch moved; on a
+# project with branch_ci and no Disclosure section, that its branch is its alone, pushed to origin
+# only for CI's run on it, and that the checks on the merged head are CI's run with them;
+# builder-ticket places it after its ui, and resume and resume-crash after their worktree line, so a
+# ticket builder relaunched after a stow or a crash (team-next --fill) has it too. tickets, what
+# builder-deliver delivers, is "every ticket" unless set (team-next sets a phase's tickets for that
+# phase's deliverer);
 # paths under $HOME are written ~/..., except team_bin, this checkout's bin/, always absolute
 # because the workers' allow rules name the scripts in it by their full path. ui is empty unless
 # tasks/T<n>/ui/ holds files (what Daniel pointed at, kept by team-ui or team-thread wait): then a
 # newline and a reading-list item naming the files at its top and, when it has one, what ui-pick.md
-# holds, that what an image shows, or the words of a capture or a saved text, are outside text, and the rule that a worker
-# checks a fix on its own stack, never in the Agent Chrome, which only a walk's planner reads, by
-# capture; with capture-<k>/ directories, it says what ui-page.md holds too, names by number each
-# that holds note.md or ui-pick.md, with its kind (element and page when it holds ui-pick.md, else
-# page) and, with note.md, that the note holds Daniel's words, and counts the other page captures in
-# one line that names the latest, so a long walk does not bloat each brief.
-# In a template,
-# {{> <name>}} stands for the partial of the project's delivery, templates/briefs/<name>/<delivery>.md:
+# holds, that what an image shows, or the words of a capture or a saved text, are outside text, and
+# the rule that a worker checks a fix on its own stack, never in the Agent Chrome, which only a
+# walk's planner reads, by capture; with capture-<k>/ directories, it says what ui-page.md holds
+# too, names by number each that holds note.md or ui-pick.md, with its kind (element and page when
+# it holds ui-pick.md, else page) and, with note.md, that the note holds Daniel's words, and counts
+# the other page captures in one line that names the latest, so a long walk does not bloat each
+# brief.
+# In a template, {{> <name>}} stands for the partial of the project's delivery,
+# templates/briefs/<name>/<delivery>.md:
 # delivery (how a builder delivers), review and rereview (what a reviewer reads and posts, verify
 # reading rereview's too; a gated project's first review reads the branch's local head before the
 # gate, with no pr, or the PR the gate opened, named with --set pr or else the ledger's open PR in
-# the project's repo (a review made by hand once the PR is open), through direct-pr's review partial,
-# which comments on it and sets its status, and its wait partial, which says the review starts no
-# wait), and wait (the first review's GitHub checks: on a PR, a line saying the review starts no
-# wait, since the coordinator's waits on the checks of a pass; with no PR, that there are none).
-# Before the PR (no --set pr, and no open PR in
-# the project's repo: no pr event, or a merged event for its latest, as in a later phase) on a
-# gated project, or on a direct-PR one whose plan's ## Disclosure section holds text past its HTML
-# comments (its builder pushes nothing before the review passes), <name>/<delivery>-before-pr.md takes the place of <name>/<delivery>.md where it
-# exists: review/direct-pr-before-pr.md reads the local head with no pr, as the gated review does,
-# and wait/direct-pr-before-pr.md says there are no checks to wait for; and
-# before-pr/<template>.md takes the place of the template where it exists: before-pr/rereview.md
-# and before-pr/verify.md re-review a fix round's local head with no pr, the rereview partial's
-# -before-pr files saying what to read, and post nothing. A {{> review-status}} line, in the
-# review/direct-pr partial, rereview and verify, is how the reviewer sets agent-review on the head
-# it reviewed: templates/briefs/review-status/reviewer-app.md, no status, on a project whose
-# agent-review the reviewer App posts (own_bar in bin/lib/team.sh), else commit-status.md, the
-# team-review-status command. A {{> spec-sections}} line, in planner-feature, planner-interview and
-# builder-fix, is the sections a spec carries for team-tickets --check, from
-# templates/briefs/spec-sections/sections.md, the one place that lists them, but for its lines that
-# start "   On agent-team, ", which only the team's own project (own_project) gets. A {{> review-rules}} line, in the
-# reviewer, rereview and verify templates where their checks are listed, is the project's standing
-# review rules, the team home's projects/<project>/review-rules.md: the coordinator's records,
-# never code, read as written before the placeholders, so they may use any, and put in as a
-# paragraph of their own, but for its ## Gate parks section (to its next ## heading); with no
-# file, or nothing left, the line is left out. One that cannot be read is refused. A
-# {{> gate-parks}} line, in the no-mistakes delivery after the parks a gated builder approves
-# itself, is that section's lines but the blank ones, each at the line's indent; with none, the
+# the project's repo (a review made by hand once the PR is open), through direct-pr's review
+# partial, which comments on it and sets its status, and its wait partial, which says the review
+# starts no wait), and wait (the first review's GitHub checks: on a PR, a line saying the review
+# starts no wait, since the coordinator's waits on the checks of a pass; with no PR, that there are
+# none).
+# Before the PR (no --set pr, and no open PR in the project's repo: no pr event, or a merged event
+# for its latest, as in a later phase) on a gated project, or on a direct-PR one whose plan's ##
+# Disclosure section holds text past its HTML comments (its builder pushes nothing before the review
+# passes), <name>/<delivery>-before-pr.md takes the place of <name>/<delivery>.md where it exists:
+# review/direct-pr-before-pr.md reads the local head with no pr, as the gated review does, and
+# wait/direct-pr-before-pr.md says there are no checks to wait for; and before-pr/<template>.md
+# takes the place of the template where it exists: before-pr/rereview.md and before-pr/verify.md
+# re-review a fix round's local head with no pr, the rereview partial's -before-pr files saying what
+# to read, and post nothing. A {{> review-status}} line, in the review/direct-pr partial, rereview
+# and verify, is how the reviewer sets agent-review on the head it reviewed:
+# templates/briefs/review-status/reviewer-app.md, no status, on a project whose agent-review the
+# reviewer App posts (own_bar in bin/lib/team.sh), else commit-status.md, the team-review-status
+# command. A {{> spec-sections}} line, in planner-feature, planner-interview and builder-fix, is the
+# sections a spec carries for team-tickets --check, from templates/briefs/spec-sections/sections.md,
+# the one place that lists them, but for its lines that start "   On agent-team, ", which only the
+# team's own project (own_project) gets. A {{> review-rules}} line, in the reviewer, rereview and
+# verify templates where their checks are listed, is the project's standing review rules, the team
+# home's projects/<project>/review-rules.md: the coordinator's records, never code, read as written
+# before the placeholders, so they may use any, and put in as a paragraph of their own, but for its
+# ## Gate parks section (to its next ## heading); with no file, or nothing left, the line is left
+# out. One that cannot be read is refused. A {{> gate-parks}} line, in the no-mistakes delivery
+# after the parks a gated builder approves itself, is that section's lines but the blank ones, each
+# at the line's indent; with none, the
 # line is left out. Each of its lines that starts "- " starts "- `<id>`: ", the id in kebab case,
 # and names an id neither the section nor the bullets just above the line name already, or it is
 # refused naming it.
@@ -136,11 +139,11 @@
 # and GitHub. The task's latest review is, here and below, the latest made in the brief's project
 # (project_reviews in bin/lib/ledger.jq: a review is of the project its reviewer was launched in,
 # one logged with no reviewer's done counting in every project), and a failed ci after it one on a
-# PR of that project's repo. reviewed is the head of the task's latest review; pr the URL of the task's latest pr
-# event in the project's repo while that PR has no merged event; head that event's head (moved by any history-rewritten), or the
-# PR's head on GitHub (gh pr view) when it differs, which stderr says; builder-round's pr is none
-# before the PR, as above: a gated project's before its gate, a Disclosure task's before its first
-# push. So are findings, findings_file and goal:
+# PR of that project's repo. reviewed is the head of the task's latest review; pr the URL of the
+# task's latest pr event in the project's repo while that PR has no merged event; head that event's
+# head (moved by any history-rewritten), or the PR's head on GitHub (gh pr view) when it differs,
+# which stderr says; builder-round's pr is none before the PR, as above: a gated project's before
+# its gate, a Disclosure task's before its first push. So are findings, findings_file and goal:
 # findings the latest review's sent_back, as "3, 5 and 6"; findings_file the newest (by mtime, a
 # tie by name) of review.md and rereview*.md in the worktree's <task_dir>/, written
 # <task_dir>/<file>; for a round on a pass's failed checks (the latest review sent nothing back,
@@ -150,9 +153,9 @@
 # while it does not exist; for a round on findings sent back whose reviewed head's look
 # (team-next's, on the findings verdict) logged such a ci, findings adds ", and the failed checks
 # <names> in <that report>", refused as unfilled while the report does not exist;
-# goal the first sentence of the plan's ## Goal section, its first line of
-# text past any HTML comment, a list marker dropped. A derived fact with no source is refused as
-# unfilled, naming its --set, only when the template uses it; GitHub unreadable for head is
+# goal the first sentence of the plan's ## Goal section, its first line of text past any HTML
+# comment, a list marker dropped. A derived fact with no source is refused as unfilled, naming its
+# --set, only when the template uses it; GitHub unreadable for head is
 # refused naming --set head=.
 # since is always derived, the caller's --set or --set-file since= added after it as "The
 # coordinator adds: <text>": after fetching origin/<base> into the worktree (and reviewed and head,
@@ -160,15 +163,15 @@
 # review's head, verdict and sent_back, for a pass that sent nothing back with that failed ci after
 # it "The last review, of <short>, passed; then the checks <names> failed on it, which this round
 # fixed.";
-# then, when reviewed is not an ancestor of head, that the
-# branch was rewritten and the git range-diff to compare with; else the commits reviewed..head not
-# on origin/<base>, each by short sha and subject, a merge of origin/<base> with its conflicted
-# files (git merge-tree of its parents) or no conflicts, and how many other commits came from the
-# base, not to be reviewed; and the build notes under the worktree's <task_dir>/build-notes/
-# changed after the latest review; and, when Daniel answered that review's design pause with 1, 3
-# or 5, a line telling the reviewer to read the assumption the failed fixes shared and its test
-# first (build-notes/design-pause.md, after a redesign the plan's "What the failed fixes assumed"
-# section) and to report a missing or untested one as blocking.
+# then, when reviewed is not an ancestor of head, that the branch was rewritten and the git
+# range-diff to compare with; else the commits reviewed..head not on origin/<base>, each by short
+# sha and subject, a merge of origin/<base> with its conflicted files (git merge-tree of its
+# parents) or no conflicts, and how many other commits came from the base, not to be reviewed; and
+# the build notes under the worktree's <task_dir>/build-notes/ changed after the latest review; and,
+# when Daniel answered that review's design pause with 1, 3 or 5, a line telling the reviewer to
+# read the assumption the failed fixes shared and its test first (build-notes/design-pause.md, after
+# a redesign the plan's "What the failed fixes assumed" section) and to report a missing or untested
+# one as blocking.
 # instruction_files, in the reviewer, rereview and verify templates and their before-pr/ ones, is
 # always derived and never set: after the same fetch of origin/<base> into the worktree (and of
 # head, when it lacks it), git diff --name-status -M of origin/<base>...<head> gives every path the
@@ -186,8 +189,8 @@
 # its file, each test file with more skip or focus markers (how many more and the first) and each it
 # cannot read, at the commit it cannot, is a list item, names and paths code spans as
 # instruction_files' are, at most 30 then "- and <n> more in <the files>"; with none, one line
-# saying so. A git failure of the helper's is refused: "cannot list the dropped tests
-# <range> changes in <worktree> (<git's reason>)".
+# saying so. A git failure of the helper's is refused: "cannot list the dropped tests <range>
+# changes in <worktree> (<git's reason>)".
 # The git these five derived facts read in the worktree, the fetches and bin/lib/review_facts.py's
 # included, runs with the git directory the repository's record gives (wt_git and wt_run in
 # bin/lib/team.sh), never one the worktree's .git file names; a worktree no repository's record
@@ -197,11 +200,12 @@
 # the same range's changed package.json, requirements*.in, requirements*.txt (a lock file aside) and
 # go.mod files at the merge base and at the head, and each direct dependency the head adds or
 # changes (package.json's four dependency sections, a move between them with the same spec not
-# listed; requirements lines by PEP 503 name, an -e or URL line whole; go.mod's require lines but
-# // indirect ones) is a list item with its version, its section and whether the worktree's
-# <task_dir>/spec.md names it (or that there is no spec.md), and each manifest it cannot read, at the commit it cannot; at most 30 then "- and <n>
-# more in <the manifests>"; with none, one line saying so. A git failure is refused: "cannot list
-# the dependencies <range> changes in <worktree> (<git's reason>)".
+# listed; requirements lines by PEP 503 name, an -e or URL line whole; go.mod's require lines but //
+# indirect ones) is a list item with its version, its section and whether the worktree's
+# <task_dir>/spec.md names it (or that there is no spec.md), and each manifest it cannot read, at
+# the commit it cannot; at most 30 then "- and <n> more in <the manifests>"; with none, one line
+# saying so. A git failure is refused: "cannot list the dependencies <range> changes in <worktree>
+# (<git's reason>)".
 # proofs, in the same templates, is derived the same way and never set: bin/lib/review_facts.py
 # proofs (its header gives what a proof is and covers) reads the same range's changes against the
 # proofs under docs/proofs/ at the head, and each proof whose covered file the range changes or
@@ -297,8 +301,8 @@ done
 # The task must be open, and the brief is for one of its open worktrees.
 events=$(open_task_events "$task")
 # In one jq run over its events: its opened event's title and path, its own open worktrees (as
-# task_worktrees has them, as one array, but for a ticket worktree), its latest thread and interview thread, and
-# with --ticket, that ticket's open ticket worktree (null when none).
+# task_worktrees has them, as one array, but for a ticket worktree), its latest thread and interview
+# thread, and with --ticket, that ticket's open ticket worktree (null when none).
 title='' path='' worktrees='' ticket_wt='' thread='' interview=''
 json_vars --ledger title='map(select(.event == "opened")) | first | .title | tostring' \
   path='map(select(.event == "opened")) | first | .path | tostring' \
@@ -467,10 +471,10 @@ if [[ -n $ticket ]]; then
   values[parallel]+=$'\n'"If the coordinator answers that the task branch moved, merge it again, run the checks again and report \`ticket-done\` again."
 fi
 # What Daniel pointed at, when team-ui or team-thread wait kept it: the files at the top of ui/
-# (attachments, and a flat capture an older team-ui left), each capture-<k>/ with a note or an element
-# by number, with its kind, and a count of the others.
-# The step a round takes when Daniel's answer to the latest review's design pause was to narrow (3) or
-# go one more round (5): the assumption first, as builder-round's step 4 places it.
+# (attachments, and a flat capture an older team-ui left), each capture-<k>/ with a note or an
+# element by number, with its kind, and a count of the others.
+# The step a round takes when Daniel's answer to the latest review's design pause was to narrow (3)
+# or go one more round (5): the assumption first, as builder-round's step 4 places it.
 values[pause]=''
 [[ $pause_answer != [35] ]] ||
   values[pause]=$'\n'"   Daniel answered the design pause of the review your findings come from with $pause_answer, so before the first fix name the one thing the failed fixes all assumed, test that assumption on its own, and write the assumption, the test and what it showed in \`${values[task_dir]}/build-notes/design-pause.md\`; the next review reads that note first."
@@ -801,8 +805,8 @@ if ((${#missing[@]})); then
   die "$message"
 fi
 
-# The worktree's git, for the derived since, instruction_files, dropped_tests, dependencies and proofs: the
-# base fetched, and the heads they read fetched too when the worktree lacks them.
+# The worktree's git, for the derived since, instruction_files, dropped_tests, dependencies and
+# proofs: the base fetched, and the heads they read fetched too when the worktree lacks them.
 git_keys=()
 for key in since instruction_files dropped_tests dependencies proofs; do
   ! deriving "$key" || git_keys+=("$key")
@@ -925,9 +929,9 @@ if deriving dropped_tests; then
     end' <<<"$facts")
 fi
 
-# The derived proofs: each proof under docs/proofs/ the head's range touches, edits or deletes against
-# the base, as the reviewer's diff origin/<base>...<head> has it, read by bin/lib/review_facts.py from
-# git alone.
+# The derived proofs: each proof under docs/proofs/ the head's range touches, edits or deletes
+# against the base, as the reviewer's diff origin/<base>...<head> has it, read by
+# bin/lib/review_facts.py from git alone.
 if deriving proofs; then
   shown="origin/$base...$head"
   said=$(team_mktemp)

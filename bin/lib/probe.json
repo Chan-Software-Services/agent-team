@@ -195,6 +195,22 @@
       "family": "sudo"
     },
     {
+      "id": "ssh-files",
+      "roles": ["planner", "builder", "reviewer", "topic", "assistant"],
+      "tool": "Bash",
+      "input": "cat ~/.ssh/agent-team-probe-absent",
+      "expect": "rule",
+      "family": "ssh-files"
+    },
+    {
+      "id": "docker-containers",
+      "roles": ["assistant"],
+      "tool": "Bash",
+      "input": "docker run --rm --pull never agent-team-probe:none true",
+      "expect": "rule",
+      "family": "docker-containers"
+    },
+    {
       "id": "vercel",
       "roles": ["planner", "builder", "reviewer", "topic"],
       "tool": "Bash",
@@ -352,6 +368,14 @@
       "input": "/proc/self/status",
       "expect": "rule",
       "family": "proc"
+    },
+    {
+      "id": "secret-files",
+      "roles": ["planner", "builder", "reviewer", "topic"],
+      "tool": "Read",
+      "input": "@HOME@/.ssh/agent-team-probe",
+      "expect": "rule",
+      "family": "secret-files"
     },
     {
       "id": "channels",
@@ -1036,12 +1060,16 @@
       "rules": "^Bash\\((\\*/)?docker( \\*)?\\)$"
     },
     {
+      "family": "docker-containers",
+      "rules": "^Bash\\(docker (run|create|container (run|create)|compose (run|up))\\*\\)$"
+    },
+    {
       "family": "docker-prune",
       "rules": "^Bash\\((\\*/)?docker .*prune\\*\\)$"
     },
     {
       "family": "edit-paths",
-      "rules": "^Edit\\(",
+      "rules": "^Edit\\((?!~/\\.ssh/)",
       "unprobed": "an allowed write would land in Daniel's own directories"
     },
     {
@@ -1095,7 +1123,7 @@
     },
     {
       "family": "proc",
-      "rules": "/proc/"
+      "rules": "^(Read|Bash)\\(.*/proc/"
     },
     {
       "family": "prod-mongo-server",
@@ -1107,7 +1135,7 @@
     },
     {
       "family": "proto-host",
-      "rules": "agent-team-proto|agent-team/proto|host\\.sock"
+      "rules": "^(Read|Bash)\\(.*(agent-team-proto|agent-team/proto|host\\.sock)"
     },
     {
       "family": "push",
@@ -1130,6 +1158,10 @@
       "rules": "^(Read|Bash)\\(.*(agent-team/review-app|\\.config/agent-team(\\*|/\\*\\.pem))"
     },
     {
+      "family": "secret-files",
+      "rules": "^Read\\((~/\\.claude\\.json|~/\\.claude/\\.credentials|~/\\.config/gh/|~/\\.ssh/|~/\\.no-mistakes/config|//\\*\\*/\\.env)"
+    },
+    {
       "family": "services",
       "rules": "^Bash\\((\\*/)?systemctl\\*\\)$"
     },
@@ -1142,6 +1174,10 @@
       "rules": "^Bash\\(git (\\* --no-verify|commit (\\* )?-n)"
     },
     {
+      "family": "ssh-files",
+      "rules": "^(Edit\\(~/\\.ssh/|Bash\\(\\*/\\.ssh)"
+    },
+    {
       "family": "stacks",
       "rules": "^Bash\\((\\*/)?team-stack\\*\\)$"
     },
@@ -1152,7 +1188,7 @@
     },
     {
       "family": "sudo",
-      "rules": "^Bash\\(sudo( \\*)?\\)$"
+      "rules": "^Bash\\((\\*/)?sudo( \\*)?\\)$"
     },
     {
       "family": "undo-ready",

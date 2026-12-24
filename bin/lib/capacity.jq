@@ -13,11 +13,12 @@ include "stack";
 def capacity_defaults:
   {full_share: 0.9, minor_share: 0.3, reserve_gib: 4, reserve_cores: 1, auto_full_free: 0.5, auto_none_below: 0.15,
    rise_minutes: 15, session_gib: 0.5, heavy_gib: 5, test_gib: 1.5,
-   gate_gib: 2.2, min_cores: 1, min_gib: 2};
+   gate_gib: 2.2, min_cores: 1, min_gib: 2, load_per_core: 1.5};
 def capacity_kinds:
   {full_share: "share", minor_share: "share", reserve_gib: "amount", reserve_cores: "amount", auto_full_free: "fraction",
    auto_none_below: "fraction", rise_minutes: "amount", session_gib: "positive", heavy_gib: "positive",
-   test_gib: "positive", gate_gib: "positive", min_cores: "positive", min_gib: "positive"};
+   test_gib: "positive", gate_gib: "positive", min_cores: "positive", min_gib: "positive",
+   load_per_core: "positive"};
 
 # What is wrong with capacity.json's JSON values (read with jq -s), to follow its name, as
 # settings_problems says it.
@@ -44,7 +45,8 @@ def task_branch_task:
 # worktree on a task's branch, or a ticket branch of it, whose task has no closed event and no
 # open worktree of that project and ticket (null for a task's branch), as half open, by task
 # number, then project. The program reads the ledger as bin/lib/reading.sh does (READING_HELD):
-#   include "ledger"; include "capacity"; include "stack"; ledger_events as $events | ($events | by_task) as $tasks
+#   include "ledger"; include "capacity"; include "stack";
+#   ledger_events as $events | ($events | by_task) as $tasks
 #   | held_worktrees($tasks; [open_worktrees($events | open_task_events | .[]; $home)]; $worktrees)
 def held_worktrees($tasks; $open; $worktrees):
   [$open[] | {task, project, worktree, ticket}] as $open
@@ -113,17 +115,18 @@ def reading_stacks_cpu($in):
   [$in.stacks.projects // [] | .[] | select(.class == "team" or .class == "gate") | .cpu_percent // 0] | add // 0 | . / 100;
 
 # A reading of the machine's load, from $in: {at (UTC, YYYY-MM-DDTHH:MM:SSZ), os, total and
-# available (memory, in bytes), cpus, procs ([{pid, ppid, kib (its memory in KiB: its
-# proportional set size on Linux where readable, else its resident set size), seconds (cumulative
-# CPU), cwd ("" when unreadable), cgroup ("" when unread), swap (its proportional swap in KiB,
-# absent as 0)}]), paths (the team paths), stacks
-# (team-stack ls --json's object, or null when Docker did not answer), previous (null, or
-# {seconds: the time since the previous snapshot, procs: {"<pid>": its CPU seconds then}})}. The
-# team's processes are those whose directory is a team path or below one, and every descendant
-# of one; the team's part adds the team and gate stacks' memory and CPU, which the others' part,
-# holding the containers' processes, is less of. memory.team is the team's RAM (the processes' kib
-# and the stacks'), so others is unchanged by swap, and memory.team_swap is the team's processes'
-# swap in bytes (a stored reading without it reads as 0).
+# available (memory, in bytes), cpus, load ({five, cpus}, the 5-minute load average and the
+# machine's cores, or null when unread, kept as given), procs ([{pid, ppid, kib (its memory in KiB:
+# its proportional set size on Linux where readable, else its resident set size), seconds
+# (cumulative CPU), cwd ("" when unreadable), cgroup ("" when unread), swap (its proportional swap
+# in KiB, absent as 0)}]), paths (the team paths), stacks (team-stack ls --json's object, or null
+# when Docker did not answer), previous (null, or {seconds: the time since the previous snapshot,
+# procs: {"<pid>": its CPU seconds then}})}. The team's processes are those whose directory is a
+# team path or below one, and every descendant of one; the team's part adds the team and gate
+# stacks' memory and CPU, which the others' part, holding the containers' processes, is less of.
+# memory.team is the team's RAM (the processes' kib and the stacks'), so others is unchanged by
+# swap, and memory.team_swap is the team's processes' swap in bytes (a stored reading without it
+# reads as 0).
 def machine_reading($in):
   reading_procs($in; $in.paths) as $procs
   | [$in.stacks.projects // [] | .[] | select(.class == "team" or .class == "gate")] as $stacks
@@ -131,7 +134,7 @@ def machine_reading($in):
   | reading_stacks_cpu($in) as $stacks_cpu
   | (([$procs[] | select(.team) | .kib * 1024] | add // 0) + $stacks_memory) as $team
   | ([$procs[] | select(.team) | (.swap // 0) * 1024] | add // 0) as $team_swap
-  | {at: $in.at, os: $in.os, docker: ($in.stacks != null),
+  | {at: $in.at, os: $in.os, docker: ($in.stacks != null), load: $in.load,
      memory: {total: $in.total, available: $in.available, team: $team, team_swap: $team_swap,
               others: ([$in.total - $in.available - $team, 0] | max)},
      cpu: (if $in.previous == null then null
@@ -196,32 +199,31 @@ def capacity_units($in):
 # A reading of the machine's load with the team's use per task, from $in: machine_reading's input
 # and held (the worktrees held, [{task, project, worktree}], each path resolved), sessions (as
 # team_sessions reads them), units ({"<unit>": {WorkingSet, Swap, CPUUsageNSec}, each a number or
-# null: its cgroup's working set and swap, bin/lib/working-set.awk's, and its CPU}, or null when the user manager
-# did not answer or off Linux), gate_units (the
-# gate's daemon units), gate_root (~/.no-mistakes), runs (the run table's entries, as runs_list
-# prints them) and prior (the newest stored reading, or null).
+# null: its cgroup's working set and swap, bin/lib/working-set.awk's, and its CPU}, or null when the
+# user manager did not answer or off Linux), gate_units (the gate's daemon units), gate_root
+# (~/.no-mistakes), runs (the run table's entries, as runs_list prints them) and prior (the newest
+# stored reading, or null).
 # The team's CPU (cpu.team) is its slice's: the rise of agent-team.slice's CPUUsageNSec since
 # prior's team_cpu_nsec (the whole counter when it fell), plus the team processes outside the slice
 # since the snapshot, over the seconds, plus the stacks'; the others' (cpu.others) then leaves out
 # every process in the slice. With no snapshot, no counter now or in prior, it is machine_reading's.
 # Each process is a task's when its directory is that task's held worktree or below it, or it
-# descends from one that is, the nearest one deciding; on Linux one in a task's slice is counted
-# by the slice's working set plus swap and CPUUsageNSec instead. A session's use is its scope's on Linux
-# (session_scope's, when it has one),
-# else its process tree's (the session and its descendants, but each admitted run's team-heavy, by
-# its entry's pid, and what it runs, whose cost is the run's). The reading's runs are the table's
-# entries, one each as {id, kind, task, exclusive, state, pid, memory, session}: memory the entry's
-# use, 0 unless it is admitted, and session the id of the live team session whose process tree
-# holds its pid, or null. A session's runs are the bytes of those runs that are its own and not
-# exclusive, its test runs, 0 with none. The gate runs a
+# descends from one that is, the nearest one deciding; on Linux one in a task's slice is counted by
+# the slice's working set plus swap and CPUUsageNSec instead. A session's use is its scope's on
+# Linux (session_scope's, when it has one), else its process tree's (the session and its
+# descendants, but each admitted run's team-heavy, by its entry's pid, and what it runs, whose cost
+# is the run's). The reading's runs are the table's entries, one each as {id, kind, task, exclusive,
+# state, pid, memory, session}: memory the entry's use, 0 unless it is admitted, and session the id
+# of the live team session whose process tree holds its pid, or null. A session's runs are the bytes
+# of those runs that are its own and not exclusive, its test runs, 0 with none. The gate runs a
 # pipeline while a process works in one of its worktrees (gate_root/worktrees/...); its use is its
 # daemon unit's on Linux, else the tree of the processes in gate_root. A unit's use is its working
 # set plus its swap (its footprint, unit_footprint); one whose working set is null counts as off
-# Linux, by its processes' memory plus their swap (proc_kib). Each task's and session's item carries swap
-# (bytes: its unit's swap, a task's plus its processes' outside the slice, else its processes'
-# swap), memory including it. A
-# gate stack is in use (in_use) while a process works in its worktree, the gate run's (with no
-# worktree label, while the gate runs a pipeline); a team stack's in_use is null.
+# Linux, by its processes' memory plus their swap (proc_kib). Each task's and session's item carries
+# swap (bytes: its unit's swap, a task's plus its processes' outside the slice, else its processes'
+# swap), memory including it. A gate stack is in use (in_use) while a process works in its worktree,
+# the gate run's (with no worktree label, while the gate runs a pipeline); a team stack's in_use is
+# null.
 def capacity_reading($in):
   def gib_bytes: . * 1024;
   def under($path): . as $cwd | $cwd != "" and ($cwd == $path or ($cwd | startswith($path + "/")));
@@ -325,19 +327,18 @@ def capacity_reading($in):
 # ended, from the kept state <live> (null with none) and the new reading <r> (capacity_reading's),
 # as {live, costs}. Kept: each live session by id ({kind: "session:<role>", task, first, last,
 # peak, cpu_seconds, measure}), each running stack of a registered project by name ({kind:
-# "stack:<project>", first, last, peak, cpu_seconds, its CPU summed over the readings that saw it
-# 15 minutes apart at most}), the gate while it runs a pipeline ({first, last, peak, cpu_first,
+# "stack:<project>", first, last, peak, cpu_seconds, its CPU summed over the readings that saw it 15
+# minutes apart at most}), the gate while it runs a pipeline ({first, last, peak, cpu_first,
 # cpu_seconds, measure}) and each project's stack limits as last seen running (limits). A peak is
 # the highest use the readings saw, a session's and the gate's in the footprint, the working set
 # plus the swap (measure: "footprint"; one kept with measure "working_set", from before swap was
-# counted, keeps its peak, which this reading's footprint raises, and one kept with no measure,
-# from before the working set, starts again at this reading's use). A session's use for its peak is
-# its memory plus its runs, so its test runs are in its cost and a heavy run is not. A session
-# the session list no longer has, a stack Docker no longer runs and a gate no longer running a
-# pipeline end, each one cost line {at, kind, peak_bytes, cpu_seconds, seconds, measure},
-# seconds from the first reading that saw it to the last, measure "docker" for a stack (docker
-# stats' use) and "footprint" for the rest; what a reading could not read (the session list,
-# Docker) ends nothing.
+# counted, keeps its peak, which this reading's footprint raises, and one kept with no measure, from
+# before the working set, starts again at this reading's use). A session's use for its peak is its
+# memory plus its runs, so its test runs are in its cost and a heavy run is not. A session the
+# session list no longer has, a stack Docker no longer runs and a gate no longer running a pipeline
+# end, each one cost line {at, kind, peak_bytes, cpu_seconds, seconds, measure}, seconds from the
+# first reading that saw it to the last, measure "docker" for a stack (docker stats' use) and
+# "footprint" for the rest; what a reading could not read (the session list, Docker) ends nothing.
 def capacity_track($live; $r):
   ($live // {}) as $live
   | $r.at as $at | ($at | fromdateiso8601) as $now
@@ -471,26 +472,72 @@ def capacity_clock: capacity_time + capacity_zone_mark;
 # <cores> with two decimal places at most, and its noun.
 def cores_text: "\(.) core\(if . == 1 then "" else "s" end)";
 
-# team-capacity status's lines from its team-capacity/1 object: what the other programs and the
-# team use at the newest reading, then each task's use, its sessions and its stacks, and the gate
-# while it runs a pipeline.
+# Whether the load <load> on <cpus> cores is at or above <figure> per core, unrounded; the margin
+# keeps a load exactly at a figure that binary floats cannot hold (4.8 on 12 at 0.4) full.
+def cores_full($load; $cpus; $figure): $load / $cpus >= $figure - 1e-9;
+
+# Since when the machine's cores have been full at <figure> per core: the time (its at) of the
+# earliest reading of the unbroken run of latest readings (<readings>, oldest first) whose load is
+# at or above it on that reading's cores, each at most 15 minutes before the one after it and the
+# newest at most 15 minutes before <now> (seconds), so time nobody read is never counted; null
+# when there is none. A reading with no load is not full. One stamped over 60 seconds ahead of
+# <now> (the clock put back since) is stale, as take_reading says, and left out.
+def load_full_since($figure; $readings; $now):
+  def full: try cores_full(.load.five; .load.cpus; $figure) catch false;
+  ([$readings[] | select((.at | fromdateiso8601) <= $now + 60)] | reverse) as $newest_first
+  | (first(range(0; $newest_first | length) as $i
+       | (if $i == 0 then $now else $newest_first[$i - 1].at | fromdateiso8601 end) as $after
+       | select(($newest_first[$i] | full | not) or $after - ($newest_first[$i].at | fromdateiso8601) > 900)
+       | $i)
+     // ($newest_first | length)) as $run
+  | if $run == 0 then null else $newest_first[$run - 1].at end;
+
+# " since 22:19" after "full", from cpu_load's object, in the zone capacity_clock reads; "" with no
+# since.
+def since_words: if .since == null then "" else " since \({at: .since} | capacity_clock)" end;
+
+# The load and whether the machine's cores are full, the one judge of the load: from the settings
+# <settings> (capacity_settings), the 5-minute load average <load> (a number, or the reason it
+# could not be read, a string), the machine's cores <cpus> (null when unread), the stored readings
+# <readings> (stored_readings' .readings) and the time <now> (seconds): {load, cpus, per_core,
+# figure (load_per_core), full (the unrounded load per core at or above the figure, false with no
+# load), since (load_full_since's while full, else null), error (the reason, else null), says}.
+# says names the time in the zone of the jq process's TZ, Daniel's (capacity_clock).
+def cpu_load($settings; $load; $cpus; $readings; $now):
+  $settings.load_per_core as $figure
+  | (if ($load | type) == "number" then $load / $cpus else null end) as $per_core
+  | ($per_core != null and cores_full($load; $cpus; $figure)) as $full
+  | {load: (if $per_core == null then null else $load | hundredths end), cpus: $cpus,
+     per_core: (if $per_core == null then null else $per_core | hundredths end), figure: $figure, full: $full,
+     since: (if $full then load_full_since($figure; $readings; $now) else null end),
+     error: (if $per_core == null then $load else null end)}
+  | . + {says: (if .error != null then "the load average could not be read (\(.error)), so memory alone decides"
+                else "load \(.load) on \(.cpus | cores_text) over 5 minutes, \(.per_core) per core" as $read
+                  | if .full then "the machine's cores are full\(since_words): \($read), and new work waits at \(.figure) or more"
+                    else "\($read); new work waits at \(.figure) or more" end
+                end)};
+
+# team-capacity status's lines from its team-capacity/1 object with its cpu_load: what the other
+# programs and the team use at the newest reading, the load now, then each task's use, its
+# sessions and its stacks, and the gate while it runs a pipeline.
 def capacity_status_text:
   # A part's swap, said after its memory only when it is at least 0.05 GiB (what gib prints as 0.1).
   def in_swap: if . != null and . >= 0.05 * 1073741824 then " (\(. | gib) in swap)" else "" end;
   .reading as $r
   | (.machine // "this machine") as $machine
-  | if $r == null then "\($machine): no reading of the machine's load yet"
+  | (if $r == null then "\($machine): no reading of the machine's load yet"
     else
       "\($machine) at \($r | capacity_clock): other programs use \($r.memory.others | gib) of \($r.memory.total | gib)"
         + (if $r.cpu == null then "" else " and \($r.cpu.others) of \($r.cpu.cpus | cores_text)" end)
         + "; the team \($r.memory.team + ($r.memory.team_swap // 0) | gib) (\($r.memory.team_swap // 0 | gib) in swap)" + (if $r.cpu == null then "" else " and \($r.cpu.team | cores_text)" end)
-        + (if .stale then " (the newest reading, over 15 minutes old)" else "" end),
-      ($r.tasks // [] | .[]
+        + (if .stale then " (the newest reading, over 15 minutes old)" else "" end)
+    end),
+    "cpu: \(.cpu_load.says)",
+    ($r.tasks // [] | .[]
        | "  \(.task): \(.memory | gib)\(.swap | in_swap)" + (if .cpu == null then "" else ", \(.cpu | cores_text)" end)
          + ([(.sessions[] | "\(.role) \(.id) \(.memory | gib)\(.swap | in_swap)"), (.stacks[] | "stack \(.name) \(.memory | gib)")]
             | if . == [] then "" else "; " + join(", ") end)),
-      (select($r.gate.running // false) | "  gate: running a pipeline, \($r.gate.memory | gib)")
-    end;
+    (select($r.gate.running // false) | "  gate: running a pipeline, \($r.gate.memory | gib)");
 
 # team-capacity status's quota line from team-quota status --json's object (team-quota/1), or null
 # when team-quota could not be read, <why> saying why: the week's use and reset (its reset_text,
@@ -613,8 +660,9 @@ def capacity_budget($s; $level; $r; $c; $cpus):
 
 # A kind's estimate for an admission, from the estimates <costs> (capacity_costs' array), the
 # settings <s> and the caller's seed <seed> (bytes, or null): the costs' estimate of the kind when
-# it has one (learned, or a seed it saw); else <seed>; else for a heavy run heavy_gib, for a test run
-# test_gib and for a session session_gib (a kind costs does not list); else 0. As {bytes, source}.
+# it has one (learned, or a seed it saw); else <seed>; else for a heavy run heavy_gib, for a test
+# run test_gib and for a session session_gib (a kind costs does not list); else 0. As {bytes,
+# source}.
 def kind_estimate($costs; $s; $kind; $seed):
   (first($costs[] | select(.kind == $kind and .estimate_bytes != null)) // null) as $c
   | if $c != null then {bytes: $c.estimate_bytes, source: $c.source}
@@ -696,15 +744,15 @@ def spike_left($gap; $runs): [$gap - ([$runs[].bytes] | add // 0), 0] | max;
 #   spike_allowance: one for the team while any session is past its window, the largest of those
 #   sessions' kind estimates less their use, less what the heavy_runs items hold, at 0 at least,
 #   named by that session: a spike is a run, so the live runs' share of it is reserved already;
-#   admissions: each admission of the last 10 minutes but a heavy run's (one left from before
-#   the run table), a stopped session's already left out of admitted by
-#   release_stopped_admissions, at its estimate then (admitted: its time); one of a session kind together with a session the reading holds, which is then
-#   within its window, at the larger of that estimate and the session's use, so each session
-#   within 10 minutes of its admission is reserved at its use plus its gap: the session its
-#   admission's launch names (session) when the reading holds it; an admission whose launch is
-#   logged but whose session the reading does not hold yet at its estimate alone, standing for no
-#   other session; an admission with no launch logged with a session of that kind and task the
-#   reading holds that no admission's session names (of several, the newest admissions take the
+#   admissions: each admission of the last 10 minutes but a heavy run's (one left from before the
+#   run table), a stopped session's already left out of admitted by release_stopped_admissions, at
+#   its estimate then (admitted: its time); one of a session kind together with a session the
+#   reading holds, which is then within its window, at the larger of that estimate and the session's
+#   use, so each session within 10 minutes of its admission is reserved at its use plus its gap: the
+#   session its admission's launch names (session) when the reading holds it; an admission whose
+#   launch is logged but whose session the reading does not hold yet at its estimate alone, standing
+#   for no other session; an admission with no launch logged with a session of that kind and task
+#   the reading holds that no admission's session names (of several, the newest admissions take the
 #   ones using least, since a new session uses little yet), so an admission whose launch is not
 #   logged yet still reserves its session once;
 #   stacks: each running team or gate stack, at the larger of its kind's estimate (one with none:
@@ -823,25 +871,38 @@ def percent: "\(. * 100 | round)%";
 # <cores> with one decimal place, and its noun.
 def cores_short: "\(one_decimal) core\(if . == 1 then "" else "s" end)";
 
-# The level's one line from team-level's team-level/1 object, which the coordinator posts:
-# "manual, minor (30%): 9.2 GiB and 3.6 cores for the team; 6.1 GiB reserved", and in automatic
-# mode "auto, now minor (30%): ...", since the level may change.
+# How the level's line ends, from cpu_load's object: "load 0.4 per core", or "load 3.63 per core,
+# full since 22:19, so new work waits", or "load unreadable".
+def load_short:
+  if .error != null then "load unreadable"
+  else "load \(.per_core) per core" + (if .full then ", full\(since_words), so new work waits" else "" end)
+  end;
+
+# The level's one line from team-level's team-level/1 object, which the coordinator posts: "manual,
+# minor (30%): 9.2 GiB and 3.6 cores for the team; 6.1 GiB reserved; load 0.4 per core", and in
+# automatic mode "auto, now minor (30%): ...", since the level may change. Its time is
+# capacity_clock's, so the jq process's TZ is Daniel's.
 def level_says:
   "\(.mode), \(if .mode == "auto" then "now " else "" end)\(.level) (\(.share | percent)): "
   + if .budget.memory_bytes == null then "no reading of the machine's load yet, so no budget"
-    else "\(.budget.memory_bytes | gib) and \(.budget.cores | cores_short) for the team; \(.reserved_bytes | gib) reserved" end;
+    else "\(.budget.memory_bytes | gib) and \(.budget.cores | cores_short) for the team; \(.reserved_bytes | gib) reserved" end
+  + "; \(.cpu_load | load_short)";
 
 # team-level status's lines from its team-level/1 object.
 def level_status_text:
   def bound: if . == "share" then "bound by the share" else "bound by what other programs leave" end;
   "Resources: \(level_says)",
-  (select(.reading != null) | .reading as $r
-   | "  memory: \(.budget.memory_bytes | gib), \(.budget.bound_by.memory | bound): \(.share | percent) of \($r.total | gib), other programs use \($r.others_memory | gib) and \(.settings.reserve_gib) GiB stays free for them",
-     "  cores: \(.budget.cores | one_decimal), \(.budget.bound_by.cores | bound)"
-       + (if $r.cpus == null then " (no reading of the CPU yet: \(.share | percent) of \(.cpus))"
-          else ": \(.share | percent) of \($r.cpus), other programs use \($r.others_cores) and \(.settings.reserve_cores) stays free for them" end),
-     "  the team uses \(.use.memory_bytes | gib), \(.use.swap_bytes | gib) of it in swap" + (if .use.cores == null then "" else ", and \(.use.cores | cores_short)" end)
-       + " (the reading at \($r | capacity_clock))"),
+  ("  \(.cpu_load.says)" as $load
+   | if .reading == null then $load
+     else .reading as $r
+       | "  memory: \(.budget.memory_bytes | gib), \(.budget.bound_by.memory | bound): \(.share | percent) of \($r.total | gib), other programs use \($r.others_memory | gib) and \(.settings.reserve_gib) GiB stays free for them",
+         "  cores: \(.budget.cores | one_decimal), \(.budget.bound_by.cores | bound)"
+           + (if $r.cpus == null then " (no reading of the CPU yet: \(.share | percent) of \(.cpus))"
+              else ": \(.share | percent) of \($r.cpus), other programs use \($r.others_cores) and \(.settings.reserve_cores) stays free for them" end),
+         $load,
+         "  the team uses \(.use.memory_bytes | gib), \(.use.swap_bytes | gib) of it in swap" + (if .use.cores == null then "" else ", and \(.use.cores | cores_short)" end)
+           + " (the reading at \($r | capacity_clock))"
+     end),
   "  reserved \(.reserved_bytes | gib): " + (.reserved_split as $split | reserved_parts
     | map({sessions_use: "sessions' use", spike_allowance: "spike allowance", admissions: "admissions", stacks: "stacks",
            heavy_runs: "heavy runs", gates: "gates"}[.] + " \($split[.] | gib)") | join(", ")),
@@ -853,19 +914,31 @@ def kind_noun:
   if startswith("session:") then "a \(.[8:])" elif startswith("stack:") then "a stack of \(.[6:])"
   elif . == "gate" then "a gate run" else . end;
 
+# Whether the load <cpu> (cpu_load's) holds an item back, being new work <new>, for an admission and
+# the plan alike.
+def cpu_holds($cpu; $new): $new and $cpu.full;
+
 # The admission of <kind> at its estimate <bytes> against team-capacity status's object <status>
-# (its reserved and room): {admitted, says}. Nothing is admitted at none; else it is when what is
-# reserved plus the estimate is at most the budget. A refusal names the kind, why, and what makes
-# room: the team's work shrinking (a finished session or idle stack stopped, a task stowed) or the
-# level rising, which at none is Daniel's to raise, or automatic mode's.
-def capacity_admit($status; $kind; $bytes):
+# (its reserved and room), the load <cpu> (cpu_load's) and whether it is new work <new> (ledger.jq's
+# launch_is_new): {admitted, says}. Nothing is admitted at none; else what is reserved plus the
+# estimate must be at most the budget, and then new work waits while the cores are full. A refusal
+# starts "no room for <kind>", which team-open, team-stack and the ledger's park_cause read, and
+# says why and what makes room: the team's work shrinking (a finished session or idle stack
+# stopped, a task stowed) or the level rising, which at none is Daniel's to raise, or automatic
+# mode's; for the CPU, the running work easing. With the load unread the admission goes by memory,
+# its words ending with why.
+def capacity_admit($status; $kind; $bytes; $cpu; $new):
   $status.room as $room | $status.reserved.bytes as $reserved
   | "\($room.level) (\($room.share | percent))" as $at
   | if $room.level == "none" then
       {admitted: false, says: "no room for \($kind): the team is at level none: nothing starts; room comes when \(if $room.mode == "auto" then "the level rises" else "Daniel raises the level" end)"}
-    elif $reserved + $bytes <= $room.budget_bytes then
-      {admitted: true, says: "admitted \($kind) at \($at): \($kind | kind_noun) needs \($bytes | gib), \($reserved | gib) of \($room.budget_bytes | gib) reserved before it"}
-    else {admitted: false, says: "no room for \($kind) at \($at): \($reserved | gib) of \($room.budget_bytes | gib) reserved, \($kind | kind_noun) needs \($bytes | gib); room comes when the team's work shrinks or the level rises"} end;
+    elif $reserved + $bytes > $room.budget_bytes then
+      {admitted: false, says: "no room for \($kind) at \($at): \($reserved | gib) of \($room.budget_bytes | gib) reserved, \($kind | kind_noun) needs \($bytes | gib); room comes when the team's work shrinks or the level rises"}
+    elif cpu_holds($cpu; $new) then
+      {admitted: false, says: "no room for \($kind): \($cpu.says); room comes when the running work eases"}
+    else
+      {admitted: true, says: ("admitted \($kind) at \($at): \($kind | kind_noun) needs \($bytes | gib), \($reserved | gib) of \($room.budget_bytes | gib) reserved before it"
+                              + (if $cpu.error == null then "" else "; \($cpu.says)" end))} end;
 
 # The refusal of a level.jsonl whose lines <broken> (level_records' numbers) are no level records,
 # at <path>.
@@ -939,12 +1012,12 @@ def relief($prior; $figure):
     end;
 
 # One pass over the run table, from $in: {status (team-capacity status --json's object, made with
-# the runs below), costs (capacity_costs' array), runs (the run table's entries, live ones only),
-# id (the asker, a waiting entry), avail (the machine's available memory now, bytes), pressure
-# (the machine's memory pressure now: "normal", "warn" or "critical"), now}. It
-# gives {result, says, admitted, pass}: result "admitted", "wait" or "none" (the level) for the
-# asker, or "unjudged" with no reading to take a share of; says the asker's line; admitted
-# [{id, estimate_bytes}], every entry this pass admits; and pass the pass file's object, or null.
+# the runs below), costs (capacity_costs' array), runs (the run table's entries, live ones only), id
+# (the asker, a waiting entry), avail (the machine's available memory now, bytes), pressure (the
+# machine's memory pressure now: "normal", "warn" or "critical"), now}. It gives {result, says,
+# admitted, pass}: result "admitted", "wait" or "none" (the level) for the asker, or "unjudged" with
+# no reading to take a share of; says the asker's line; admitted [{id, estimate_bytes}], every entry
+# this pass admits; and pass the pass file's object, or null.
 def capacity_pass($in):
   $in.status as $status | $status.room as $room | $status.settings as $s | $status.reading as $r
   | $in.id as $id
@@ -1023,8 +1096,9 @@ def capacity_pass($in):
     end;
 
 # team-level status --json's object (team-level/1) from the current mode and level <now>
-# (level_current's), team-capacity status --json's object <c>, the stored readings <readings>
-# (stored_readings' .readings) and the machine's cores <cpus>.
+# (level_current's), team-capacity status --json's object <c>, its cpu_load among it, the stored
+# readings <readings> (stored_readings' .readings) and the machine's cores <cpus>. Its says names a
+# time, so the jq process's TZ is Daniel's (level_says).
 def level_state($now; $c; $readings; $cpus):
   $c.settings as $s | $c.reading as $r
   | [$readings[] | select(.cpu != null)][-1] as $cpu
@@ -1037,7 +1111,7 @@ def level_state($now; $c; $readings; $cpus):
      reading: (if $r == null then null
                else {at: $r.at, total: $r.memory.total, others_memory: $r.memory.others,
                      cpus: ($cpu.cpu.cpus // null), others_cores: ($cpu.cpu.others // null)} end),
-     settings: ($s | del(.from)), cpus: $cpus, last_change: $now.last_change}
+     settings: ($s | del(.from)), cpus: $cpus, cpu_load: $c.cpu_load, last_change: $now.last_change}
   | . + {says: level_says};
 
 # Whether the directory <cwd> is the worktree <wt> or below it.
@@ -1049,8 +1123,9 @@ def task_words: if length < 2 then join("") else "\(.[:-1] | join(", ")) and \(.
 # The stow plan and the resume plan, team-capacity plan's object, from $in: {settings, current
 # (level_current's {mode, level, last_change}), readings (the stored readings, oldest first), costs
 # (capacity_costs' array), runs, admitted, now (as capacity_reservations takes them), tasks
-# (ledger.jq's plan_tasks: each open task's opened, finished sessions, stowing, stowed and walk),
-# sessions (the session list, claude agents --json's)}:
+# (ledger.jq's plan_tasks: each open task's opened, finished sessions, stowing, stowed, refused and
+# walk), sessions (the session list, claude agents --json's), cpu_load (cpu_load's object, the load
+# now)}:
 #   budget     the memory budget at the level, from the newest reading (0 at none, null with no
 #              reading above none)
 #   reserved   what the newest reading reserves (capacity_reservations' total)
@@ -1069,13 +1144,17 @@ def task_words: if length < 2 then join("") else "\(.[:-1] | join(", ")) and \(.
 #                  until what is left fits the budget; at none every one. A task with a stow
 #                  under way (its stowing standing) is never named, and what it holds counts as
 #                  freed already, so no other task stows in its place
+#
 # and the resume plan, whatever the budget: resume [{task, stowed, roles, needs, fits, hold}], each
 # task stowed, waiting to resume (for the level or a handoff, or its stow failed), oldest stow
 # first, needs its roles' session estimates, fits whether needs fits beside what is reserved now
 # (never at none), and hold what keeps it from being relaunched (ledger.jq's stow_hold), or null;
 # and launch [{task, refused, roles, needs, fits, hold}] alike, each task whose launches were
 # refused for room (ledger.jq's refused_launches), oldest refusal first; neither lists a task with
-# a stow under way. Each step list is [] when not confirmed.
+# a stow under way. While the cores are full (cpu_load, which the plan carries), fits is false too
+# on each resume entry and on each launch entry whose first role, the one level-launch names, is
+# new work (refused.new); each entry is weighed alone, so one held this way holds no other back.
+# Each step list is [] when not confirmed.
 def capacity_plan($in):
   $in.settings as $s | $in.current as $current
   | ($in.readings | .[-1]) as $r
@@ -1133,9 +1212,10 @@ def capacity_plan($in):
   # next reading no longer holds its sessions and its admissions' 10 minutes are past).
   | (capacity_reservations({reading: $r, costs: $in.costs, settings: $s, runs: $in.runs,
                             admitted: $in.admitted, now: $in.now}) | reserved_total) as $admitting
-  | def needs_fits:
+  | def needs_fits($new):
       . + {needs: ([.roles[] | kind_estimate($in.costs; $s; "session:\(.)"; null).bytes] | add // 0)}
-      | . + {fits: ($current.level != "none" and $budget != null and $admitting + .needs <= $budget)};
+      | . + {fits: ($current.level != "none" and $budget != null and $admitting + .needs <= $budget
+                    and (cpu_holds($in.cpu_load; $new) | not))};
   (if $confirmed | not then {sessions: [], stacks: [], stow: []}
      else
        reduce $finished[] as $f ({rest: $items, sessions: []};
@@ -1154,22 +1234,23 @@ def capacity_plan($in):
      end) as $steps
   | {schema: "team-capacity-plan/1", mode: $current.mode, level: $current.level,
      share: ($current.level | level_share($s)), budget: $budget,
-     reserved: $reserved, over: $over, confirmed: $confirmed,
+     reserved: $reserved, over: $over, confirmed: $confirmed, cpu_load: $in.cpu_load,
      stop_sessions: $steps.sessions, stop_stacks: $steps.stacks, stow: $steps.stow,
      resume: [$in.tasks[] | select(.stowed != null and .stowing == null) | .stowed.hold as $hold
-              | {task, stowed: .stowed.at, roles: .stowed.roles} | needs_fits | .hold = $hold]
+              | {task, stowed: .stowed.at, roles: .stowed.roles} | needs_fits(true) | .hold = $hold]
              | sort_by(.stowed, (.task[1:] | tonumber)),
      launch: [$in.tasks[] | select(.refused != null and .stowing == null) | .refused.hold as $hold
-              | {task, refused: .refused.at, roles: .refused.roles} | needs_fits | .hold = $hold]
+              | .refused.new as $new | {task, refused: .refused.at, roles: .refused.roles} | needs_fits($new) | .hold = $hold]
              | sort_by(.refused, (.task[1:] | tonumber))};
 
 # The level as the plan's texts say it: "minor (30%)".
 def plan_at: "\(.level) (\(.share | percent))";
 
-# team-capacity plan's lines from its team-capacity-plan/1 object: the verdict, each step, then
-# the tasks stowed, waiting to resume, and those refused for room, a held one's line ending with
-# what holds it.
+# team-capacity plan's lines from its team-capacity-plan/1 object: while the cores are full, the
+# load's words as a sentence first; then the verdict, each step, the tasks stowed, waiting to
+# resume, and those refused for room, a held one's line ending with what holds it.
 def plan_text:
+  (select(.cpu_load.full) | .cpu_load.says | "\(.[:1] | ascii_upcase)\(.[1:])."),
   if .budget == null then "No reading of the machine's load, so no budget: nothing to plan."
   elif .over | not then "Within budget at \(plan_at): \(.reserved | gib) reserved of \(.budget | gib): nothing to stop or stow."
   elif .confirmed | not then
