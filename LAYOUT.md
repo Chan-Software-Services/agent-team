@@ -25,7 +25,7 @@ One path per bullet and one thing per line of at most 300 characters, alphabetic
     - `autocompact-trial.sh`: the builders' autocompaction trial, for `team-worker`: the trial arm's window, the reader of the team home's `autocompact-trial` switch and the rule that gives each task its arm.
     - `branch-names.jq`: the workers' Bash deny rules matched against a branch's name as Claude Code matches them, a name without the matched words, and the slug a proposal's id gives, for `team-open`, which refuses such a name, and `team queue list`, which warns of such a proposal.
     - `broker_rules.py`: `command_rules.py`'s broker row, refusing a write-confined session's call to a broker outside its confinement that would write the host (`systemd-run`, a `systemctl` start, systemd's bus, a Docker host mount or bind volume, `docker cp` to the host), with no allowed way.
-    - `capacity.jq`: `team-capacity`'s settings of `capacity.json`, the worktrees held, a reading of the machine's load and the team's use per task, the cost samples and estimates, the reservations and the admission rule, the stow and resume plans, and their texts.
+    - `capacity.jq`: `team-capacity`'s settings of `capacity.json`, the worktrees held, readings of the machine and each task's use, the judge of the load average, cost samples and estimates, reservations, the admission rule, the stow and resume plans, and their texts.
     - `channel-access.sh`: the bot's permissions in one Discord channel, worked out as Discord does from its roles and the channel's overwrites, and the doctor line reported from them, for the doctor's interview and assistant channel lines.
     - `chrome.sh`: the one lookup of a machine's Chrome, its executable and its app, which `team-doctor`'s `chrome` line, `team-tickets --graph` and the browser `team-worker` names to a session all take.
     - `code`: the paths every tracked path matches.
@@ -82,7 +82,7 @@ One path per bullet and one thing per line of at most 300 characters, alphabetic
     - `prices.json`: each model's list prices per million tokens with the date read and the source, the weights `team-tokens` gives each reply.
     - `probe.json`: the refusal probe's data: each attempt `team-load-check --probe` has a worker role or the assistant make, the layer that should refuse it or a read's marker, each deny rule in a family, their PreToolUse hooks with an attempt or why none, and its GitHub calls as the worker login.
     - `quota.sh`: the one Bash reader of `team-quota status --json`, its timeout and its reasons, which `team-capacity status` and the heartbeat's coordinator and quota steps take, and `team-tokens` keeps in Python.
-    - `reading.sh`: one reading of the machine's load (its memory, its processes by directory and descent, the team's stacks), which `team-capacity sample` takes.
+    - `reading.sh`: one reading of the machine (its memory, its processes by directory and descent, the team's stacks, its 5-minute load average), which `team-capacity sample` takes, and the load average and core count each launch's admission reads.
     - `records`: the team home's paths, which no tracked path matches.
     - `records-push`: `records_push` for `team zone set`, which commits and pushes the named records after `teamd` wrote them, until the records' push moves into the engine.
     - `records-rewrite/`: `team-records-rewrite`'s drop list, message expression, S02 callback and `verify.py`.

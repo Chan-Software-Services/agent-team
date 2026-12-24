@@ -334,6 +334,9 @@ sandbox() {
   # suite runs on, macOS (whose sysctl and vm_stat TEAM_MEMINFO stands for too) or Linux, and no
   # test reaches its Docker unless it stubs one (helpers/docker).
   export TEAM_READING_PROCS=$root/procs TEAM_READING_CPUS=12 TEAM_MEMINFO=$root/meminfo
+  # A 5-minute load of 6.00, 0.5 per core on the 12: never the cores full, whatever the machine's.
+  export TEAM_LOADAVG=$root/loadavg
+  echo '6.00 6.00 6.00 1/200 4242' >"$TEAM_LOADAVG"
   export DOCKER_HOST=unix://$root/no-docker.sock
   : >"$TEAM_READING_PROCS"
   printf 'MemTotal:       %s kB\nMemFree:         1048576 kB\nMemAvailable:   %s kB\n' $((32 * 1024 * 1024)) \

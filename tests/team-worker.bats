@@ -4074,6 +4074,29 @@ LINES
   assert_equal "$(launches | jq -r 'select(.role == "builder") | .admission')" "$(admitted_id)"
 }
 
+@test "with the cores full a task's first builder exits 75 naming the CPU, logged as a room refusal, while a reviewer goes, and goes once the load is low" {
+  open_task T7
+  : >"$HOME/.local/state/agent-team/capacity/readings.jsonl"
+  capacity_room $((16 * 1073741824))
+  echo '0 24.00 0 1/200 4242' >"$TEAM_LOADAVG"
+  local says="no room for session:builder: the machine's cores are full: load 24 on 12 cores over 5 minutes, 2 per core, and new work waits at 1.5 or more; room comes when the running work eases"
+  run_bin -75 --separate-stderr team-worker T7 builder "$wt1" -- go
+  assert_equal "$output" ""
+  assert_equal "$stderr" "team-worker: $says"
+  assert_equal "$(bg_calls)" ""
+  assert_equal "$(launches)" ""
+  [[ ! -e $HOME/.local/state/agent-team/capacity/admitted.json ]]
+  assert_equal "$(jq -c 'select(.event == "paused") | [.task, .cause, .role, .reason]' "$TEAM_HOME/ledger.jsonl")" \
+    "$(jq -cn --arg says "$says" '["T7", "room", "builder", $says]')"
+  run_bin -0 team-log --check
+
+  # A reviewer of a task not stowed ends work in flight: not held for the CPU.
+  run_bin -0 team-worker T7 reviewer "$wt1" -- go
+  echo '0 6.00 0 1/200 4242' >"$TEAM_LOADAVG"
+  run_bin -0 team-worker T7 builder "$wt1" -- go
+  assert_equal "$(launches | jq -rs 'map(.role) | join(" ")')" "reviewer builder"
+}
+
 @test "the sweep names a launch refused for room only when the launch's own admission would take it" {
   open_task T7
   : >"$HOME/.local/state/agent-team/capacity/readings.jsonl"
