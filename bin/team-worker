@@ -87,21 +87,24 @@
 # brief-rereview-3), read from the brief's record beside it (brief-rereview-3.json); a brief with
 # no record, or a record naming none, logs no template, and one that cannot be read is a warning.
 # Then, after those refusals and the stop of the task's finished sessions below, the session must
-# fit the level's memory budget beside what the team's work reserves, and, when it is new work (the
-# task's first of its role but a reviewer, or a stowed task's), find the machine's cores not full:
+# fit the level's memory budget beside what the team's work reserves, find the week under its
+# reserve, and, when it is new work (the task's first of its role but a reviewer, or a stowed
+# task's), find the machine's cores not full:
 # `team-capacity admit --kind session:<role> --task <task>`, with --freed for each session it
 # stopped or saw end while it waited on it, whose use the stored reading still holds
-# (sops/resources.md). With no room, at level none above all, it exits 75 with the reason, launching
-# nothing else, and logs the refusal itself as the task's park, paused cause=room role=<role>
-# reason=<the admission's line>, with brief when the prompt named one, which the sweep's
-# level-launch finding names once the role fits (a log that fails is a warning, and the exit stays
-# 75); a failure of the admission itself stops the launch with its reason (exit 1). T0 and ops are
-# never asked. The launch logs the admission's id, admit's first line, as admission, which pairs the
-# admission with its session; until that launch event is logged, the exit handler releases the
-# admission (`team-capacity release <id>`) on every end of the launch, a failed step, die, TERM, HUP
-# or INT, so a launch that dies after its admission frees its room at once, and only a KILL leaves
-# it to end 10 minutes after it was made. A release that fails is a warning on stderr, and the
-# launch's exit status stays its own.
+# (sops/resources.md). With no room, at level none above all, or with the week's usage at its
+# reserve, it exits 75 with the reason, launching nothing else, and logs the refusal itself as the
+# task's park, paused cause=<cause> role=<role> reason=<the admission's line>, with brief when the
+# prompt named one, which the sweep's level-launch finding names once the role fits (a log that
+# fails is a warning, and the exit stays 75): cause limit, the usage limit's, for the week's
+# refusal, and room for any other. A failure of the admission itself stops the launch with its
+# reason (exit 1). What a successful admission says on stderr, as that the week is not known and so
+# holds no reserve, is passed on. T0 and ops are never asked. The launch logs the admission's id,
+# admit's first line, as admission, which pairs the admission with its session; until that launch
+# event is logged, the exit handler releases the admission (`team-capacity release <id>`) on every
+# end of the launch, a failed step, die, TERM, HUP or INT, so a launch that dies after its
+# admission frees its room at once, and only a KILL leaves it to end 10 minutes after it was made.
+# A release that fails is a warning on stderr, and the launch's exit status stays its own.
 # Once the session runs, `team-capacity place <id>` adopts it into its task's slice (on Linux;
 # nothing on macOS), but T0's, waiting up to TEAM_CAPACITY_PLACE_SECONDS (30) for the claude
 # daemon to list it with a running process and for a call that names a process gone to succeed;
@@ -1033,19 +1036,25 @@ if [[ $task != T0 && $role != ops ]]; then
   admit_out=$(TEAM_HOME=$TEAM_HOME "$code/bin/team-capacity" admit --kind "session:$role" --task "$task" ${freed[@]+"${freed[@]}"} 2>"$admit_errors") || rc=$?
   admit_err=$(<"$admit_errors")
   if ((rc == 75)); then
-    room=$(grep . <<<"$admit_err" | tail -n 1) || room="no room for session:$role"
-    echo "team-worker: $room" >&2
-    # The refusal is the task's room park, logged here so the plan's launch list names its role
-    # (refused_launches); a log that fails is a warning, and the exit stays 75.
-    (ledger_append "$(jq -cn --arg task "$task" --arg role "$role" --arg reason "$room" --arg brief "$brief" \
-      '{ts: (now | todate), task: $task, event: "paused", cause: "room", role: $role, reason: $reason}
+    refused=$(grep . <<<"$admit_err" | tail -n 1) || refused="no room for session:$role"
+    echo "team-worker: $refused" >&2
+    # The refusal is the task's park, logged here so the plan's launch list names its role
+    # (refused_launches); a log that fails is a warning, and the exit stays 75. The week's refusal
+    # is the usage limit's park, any other one's the machine's.
+    cause=room refusal="room refusal"
+    [[ $refused != *": the week is at "* ]] || cause=limit refusal="usage limit refusal"
+    (ledger_append "$(jq -cn --arg task "$task" --arg role "$role" --arg cause "$cause" \
+      --arg reason "$refused" --arg brief "$brief" \
+      '{ts: (now | todate), task: $task, event: "paused", cause: $cause, role: $role, reason: $reason}
         + (if $brief == "" then {} else {brief: $brief} end)')") ||
-      echo "team-worker: warning: could not log $task's room refusal; log it with team-log $task paused cause=room role=$role reason=<the line above>" >&2
+      echo "team-worker: warning: could not log $task's $refusal; log it with team-log $task paused cause=$cause role=$role reason=<the line above>" >&2
     exit 75
   fi
   ((rc == 0)) || die "team-capacity admit failed for $task-$role (exit $rc): $(grep . <<<"$admit_err" | tail -n 1 || echo "no reason given")"
   admission=${admit_out%%$'\n'*}
   [[ $admission =~ ^[0-9a-f]{12}$ ]] || { admission=''; die "team-capacity admit gave no admission id for $task-$role: $(grep -m1 . <<<"$admit_out" || echo "it printed nothing")"; }
+  # An admission that succeeds can still say something: that the week is not known.
+  [[ -z $admit_err ]] || printf '%s\n' "$admit_err" >&2
 fi
 
 # The registry's projects as the autoMode lines state them (the header says how).

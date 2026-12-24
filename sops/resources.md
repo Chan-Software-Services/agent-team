@@ -284,7 +284,7 @@ Who asks:
 
 An admission that fails for another reason (a malformed `capacity.json`, no reading to size the budget by) fails the caller with its reason.
 A held lock's 75 is "not now" to each caller as no room is; `team-open`'s room check says which it met: `no room to open a task: <reason>` for no room, `cannot tell yet whether a task fits: <reason>` for the lock.
-`team-worker` logs its own 75 as the task's park, `paused cause=room role=<role>` with the admission's line as its reason, and the coordinator launches it again on `team-sweep`'s `level-launch` finding ("Shrinking and growing back"); a worker that gets a stack's 75 reports `paused` with it.
+`team-worker` logs its own 75 as the task's park, `paused cause=room role=<role>` (`cause=limit` for the week's reserve, below) with the admission's line as its reason, and the coordinator launches it again on `team-sweep`'s `level-launch` finding ("Shrinking and growing back"); a worker that gets a stack's 75 reports `paused` with it.
 
 ### The week's reserve
 
@@ -296,8 +296,10 @@ The line rounds the use down, while the check compares the use unrounded.
 The reserve stops launches alone: running sessions go on, and a `stack:`, `heavy:` or `gate` admission is never refused for it.
 T0 and ops are never asked, and the coordinator and the assistant start from scripts that ask `team-capacity` nothing.
 A week that is not known admits the launch, a dry run too, with one line on stderr saying why, such as `team-capacity: the week's usage was last read 61 min ago, so its reserve is not held`: a reading over 60 minutes old, a window that has reset since its reading, no reading, or a `team-quota` that fails.
-While the week is held, `team-capacity plan` says so in a line of its own before its lists, and fits no stowed task and no refused launch.
-To turn the check off, set `quota_reserve` to 100 in the machine's `~/.config/agent-team/capacity.json`; the next admission reads it.
+While the week is held, `team-capacity plan` says so in a line of its own before its lists, and fits no stowed task and no refused launch, so no `level-resume` or `level-launch` finding names one.
+`team queue list` then says `no room: the week is at ...`, unless it has an earlier reason (level none, no budget, over budget, full cores), so no `queue-ready` finding names a proposal.
+`team-worker` logs a launch refused for the week as `paused cause=limit role=<role>`, and once the week is no longer held `level-launch` names it: "level: T5 is under the week's reserve again: launch its reviewer, refused for the week at <time>".
+To change the reserve, on Daniel's word, set `quota_reserve` in the machine's `~/.config/agent-team/capacity.json` (100 turns the check off); the next admission reads it.
 
 ## Full cores
 
@@ -423,7 +425,7 @@ The plan's resume list is those tasks, oldest stow first, each with the estimate
 A stowed task is on hold while Daniel's hold (a park of cause `daniel-hold`) or an ask no launch went past (`team-worker --past-ask`) stands, wherever it was logged, or while a `held`, `waiting` or `blocked` logged after its latest `stowed` stands (`stow_hold` in `bin/lib/ledger.jq`), and the plan's line for it ends ", on hold, not relaunched: <what holds it>".
 Any other wait or block logged before the stow does not hold it, since it was the stowed worker's own state (a planner interviewing Daniel), which its relaunch resumes, and neither does a `paused`, which every stow logs; a `resumed id=<that park>` lifts the hold (Daniel's hold only with `message=` of their word).
 `team-sweep`'s `level-resume` finding names the first that fits, is not on hold and whose first role `team-capacity admit --dry-run` admits ("level: T171 fits again: relaunch its builder"), one task at a time, and each launch is still admitted on its own, so one refused with 75 waits for the next `level-resume`.
-A launch refused with 75 for a task that is not stowed waits the same way: while a `paused` refusing it for room stands (its cause `room` and its role, as `team-worker` logs them, or on an old line as `park_cause` in `bin/lib/ledger.jq` reads its "no room for session:<role>" words), the plan's launch list holds it, oldest refusal first, and `level-launch` names the first whose roles fit, that is not on hold and whose first role `team-capacity admit --dry-run` admits, naming that role alone ("level: T5 has room again: launch its reviewer, refused for room at <time>"), until a launch of its role, a `resumed id=<its park>` or a `resumed all=true` ends the refusal.
+A launch refused with 75 for a task that is not stowed waits the same way: while a `paused` refusing it stands (its cause `room`, or `limit` for the week, and its role, as `team-worker` logs them, or on an old line as `park_cause` in `bin/lib/ledger.jq` reads its "no room for session:<role>" words), the plan's launch list holds it, oldest refusal first, and `level-launch` names the first whose roles fit, that is not on hold and whose first role `team-capacity admit --dry-run` admits, naming that role alone ("level: T5 has room again: launch its reviewer, refused for room at <time>", or for the week "level: T5 is under the week's reserve again: launch its reviewer, refused for the week at <time>"), until a launch of its role, a `resumed id=<its park>` or a `resumed all=true` ends the refusal.
 Such a task is on hold by the same rule, its latest refusal in the stow's place (`hold_since` in `bin/lib/ledger.jq`), and the plan's line for it ends ", on hold, not launched: <what holds it>".
 The plan reads the stored reading, and a dry-run admission takes a newer one once it is 10 minutes old, so the sweep names no task whose first role the admission would refuse on it; a relaunch's other roles are judged by the plan alone, on the stored reading, and room that goes between the finding and the launch is still refused with 75.
 A look's dry runs together take at most 20 s.
