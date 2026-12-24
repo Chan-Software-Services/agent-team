@@ -56,7 +56,7 @@ pub fn lines(hello: &Hello, socket: &Path, status: &Status) -> String {
     };
     let schedule = match (&status.schedule.last_run, status.schedule.last_exit) {
         (None, _) => "never run".to_owned(),
-        (Some(run), None) => format!("last run {run}, no exit yet"),
+        (Some(run), None) => format!("last run {run}, no exit known"),
         (Some(run), Some(exit)) => format!("last run {run}, exit {exit}"),
     };
     let mut text = String::new();
@@ -213,7 +213,7 @@ schedule: last run 2026-12-02T09:00:00Z, exit 0
         };
         assert!(
             lines(&hello(), Path::new("/run/s.sock"), &status)
-                .contains("schedule: last run 2026-12-02T09:00:00Z, no exit yet\n")
+                .contains("schedule: last run 2026-12-02T09:00:00Z, no exit known\n")
         );
     }
 

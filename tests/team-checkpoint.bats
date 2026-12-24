@@ -697,20 +697,30 @@ EOF
 }
 
 @test "with --deadline, worktrees not begun by it are skipped with a note, no failure, the records still committed, and taken first next time; without it every one runs" {
-  local n real_rsync
+  local n
   for n in 1 2 3; do
     run_bin -0 team-open home feature feat "work$n" "Work $n"
     echo "spec $n" >"$HOME/slots/home/$n/.scratch/task/spec.md"
   done
-  # T1's archive takes 4 s, so it ends past a 3 s deadline; the others' are quick.
-  real_rsync=$(command -v rsync)
-  printf '#!/usr/bin/env bash\n[[ "$*" != *"/slots/home/1/"* ]] || command -p sleep 4\nexec "%s" "$@"\n' "$real_rsync" \
-    >"$BATS_TEST_TMPDIR/stubs/rsync"
-  chmod +x "$BATS_TEST_TMPDIR/stubs/rsync"
+  # The case says when the deadline passes, so no wait and no machine's speed decides which
+  # worktrees are begun by it: while the slot $late_slot is archived, the rsync this file gives the
+  # checkpoint's shell (BASH_ENV) signals that shell, whose trap sets its own clock, SECONDS, to
+  # 1000. That deadline is above a test's 600 s limit, so the real clock never gets there first.
+  cat >"$BATS_TEST_TMPDIR/deadline-clock" <<'SH'
+[[ $0 != */team-checkpoint ]] || {
+  trap 'SECONDS=1000' USR1
+  rsync() {
+    [[ $* != *"/slots/home/$late_slot/"* ]] || kill -USR1 "$$"
+    command rsync "$@"
+  }
+}
+SH
 
-  run_bin -0 --separate-stderr team-checkpoint --deadline 3
+  # It passes while T1, begun, is archived.
+  late_slot=1 BASH_ENV=$BATS_TEST_TMPDIR/deadline-clock \
+    run_bin -0 --separate-stderr team-checkpoint --deadline 1000
   assert_contains "$output" "T1 home: pushed wip/home/T1"
-  [[ $output =~ (^|$'\n')"T2 home: skipped: the checkpoint has run "[0-9]+" s, past its 3 s deadline for worktrees, so the records are committed in time; the next checkpoint takes it first"$'\n'"T3 home: skipped: "[^$'\n']*($'\n'|$) ]]
+  [[ $output =~ (^|$'\n')"T2 home: skipped: the checkpoint has run "[0-9]+" s, past its 1000 s deadline for worktrees, so the records are committed in time; the next checkpoint takes it first"$'\n'"T3 home: skipped: "[^$'\n']*($'\n'|$) ]]
   # A skip within the hour is no problem: nothing on stderr, and the checkpoint is a good one.
   assert_equal "$stderr" ""
   [[ -e $state/last-checkpoint ]]
@@ -722,11 +732,10 @@ EOF
   [[ $(cut -f2 "$state/checkpoint-first" | sort -u | grep -cE '^[0-9]+$') == 1 ]]
 
   # The next checkpoint, with no deadline (as team-stow and team-handoff run it), takes the
-  # skipped first, in their order, then the rest, and every one runs, however long: T2's archive,
-  # the first, now takes 4 s, so T3 and T1 begin past those 3 s and are still taken.
-  printf '#!/usr/bin/env bash\n[[ "$*" != *"/slots/home/2/"* ]] || command -p sleep 4\nexec "%s" "$@"\n' "$real_rsync" \
-    >"$BATS_TEST_TMPDIR/stubs/rsync"
-  run_bin -0 --separate-stderr team-checkpoint --force
+  # skipped first, in their order, then the rest, and every one runs, however long: the clock
+  # passes 1000 s during T2's archive, the first, and T3 and T1 are still taken.
+  late_slot=2 BASH_ENV=$BATS_TEST_TMPDIR/deadline-clock \
+    run_bin -0 --separate-stderr team-checkpoint --force
   assert_equal "$stderr" ""
   assert_equal "$(grep -oE '^T[0-9] home: (pushed|wip/home/T[0-9] is up to date)' <<<"$output" | cut -c1-2 | paste -sd ' ')" "T2 T3 T1"
   assert_equal "$(git -C "${team_origin:?}" show dev:tasks/T3/scratch/spec.md)" "spec 3"

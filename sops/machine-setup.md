@@ -161,7 +161,7 @@ Done when `check` lists no `Daniel <n>:` line.
 
 ### Stage 9: taking the team (only when Daniel says so)
 
-- Another machine holds the lease: first run `~/agent-team/bin/team-resume --wait` here, in the background; only then does Daniel say "hand off" to the coordinator there (Discord).
+- Another machine holds the lease: first run `~/agent-team/bin/team-resume --wait` here, in the background; only then does Daniel say "hand off" to the coordinator there (on Discord or typed in its session).
   It runs the doctor and checks that the team home and the code checkout can fast-forward before it waits, so it is the preflight: a FAIL or a refused checkout stops it with nothing changed while the old machine still runs the team, and you fix it and start it again.
   When it prints "this machine is ready: say 'hand off' to the coordinator there now", tell Daniel so; it then waits for the release and takes the team.
 - No machine holds it: `~/agent-team/bin/team-resume`.
@@ -215,7 +215,7 @@ A machine that held the team before and whose checkouts and tools have fallen be
 | The dev guard | 7 | this session: `! git -C ~/agent-team config core.hooksPath bin/hooks/git` | every team session is denied setting `core.hooksPath` |
 | The records guard | 7 | this session: `! git -C ~/agent-team-records config core.hooksPath ~/agent-team/bin/hooks/records-git` | every team session is denied setting `core.hooksPath` |
 | `autoMode.environment` | 7 | Daniel's own edit of `~/.claude/settings.json` (`claude auto-mode defaults` shows the form) | it is what auto mode's classifier trusts about this machine |
-| "hand off" on the old machine, or the steal | 9 | Discord; own terminal for `team-resume --steal` | the lease is Daniel's call |
+| "hand off" on the old machine, or the steal | 9 | Discord or the coordinator's session; own terminal for `team-resume --steal` | the lease is Daniel's call |
 | Pinning the coordinator | 9 | `claude agents`, Ctrl+T | an agent-view keystroke, no CLI |
 
 On a fresh machine, Daniel meets them in this order (the desktop lines recorded from `team-bootstrap` in a scratch `$HOME` with every installer stubbed, 2026-10-23; the git identity and the headless line follow `SETUP.md` stage 1 and the check stage's order):
@@ -238,7 +238,7 @@ On a fresh machine, Daniel meets them in this order (the desktop lines recorded 
 | 1Password CLI | 1Password's zip into `/usr/local/bin` with the `onepassword-cli` group, with `sudo` | `brew install 1password-cli` |
 | 1Password unlock | system authentication (PolKit); the native AUR app, not Snap or Flatpak | Touch ID |
 | rc file the bootstrap writes `PATH` lines to | `~/.bashrc` | `~/.zshrc` |
-| Heartbeat | `teamd`'s user service `agent-team-teamd` in `~/.config/systemd/user/`, which runs it at each five-minute mark while `~/.local/state/agent-team/heartbeat-enabled` exists, and at once on start when the last run is over five minutes old | `teamd`'s LaunchAgent `agent-team-teamd`, which runs it as on Linux while the flag exists, and `agent-team.caffeinate` (`caffeinate -i` while the heartbeat is enabled, so the Mac does not idle-sleep), both in `~/Library/LaunchAgents/`; `team-timers enable` removes the bash-era `agent-team.heartbeat` job |
+| Heartbeat | `teamd`'s user service `agent-team-teamd` in `~/.config/systemd/user/`, which runs it at each five-minute mark while `~/.local/state/agent-team/heartbeat-enabled` exists, and at once on start when the last run is over five minutes old and no run of the `teamd` before it is still going | `teamd`'s LaunchAgent `agent-team-teamd`, which runs it as on Linux while the flag exists, and `agent-team.caffeinate` (`caffeinate -i` while the heartbeat is enabled, so the Mac does not idle-sleep), both in `~/Library/LaunchAgents/`; `team-timers enable` removes the bash-era `agent-team.heartbeat` job |
 | Discord door | `door-discord`'s user service `agent-team-door-discord` in `~/.config/systemd/user/`, which `teamd service ensure` installs and keeps current beside `teamd`'s, its token in `~/.local/state/agent-team/doors/` | its LaunchAgent `agent-team-door-discord`, ensured the same way |
 | Resource levels | `agent-team.slice` with `CPUQuota`, `MemoryHigh` and `MemoryMax`, which `team-capacity install` writes on Daniel's yes | admission and stow only, with no hard CPU or memory limit on the team's sessions, heavy runs or gate; the containers' CPU held by `docker update`, their memory by Docker Desktop's VM (`sops/resources.md`, "On macOS") |
 | Sleep | none | `caffeinate -i` stops idle sleep only, so the lid stays open and the Mac on power while it holds the team; the doctor's `power` line warns on battery power |
@@ -362,6 +362,7 @@ So a ruleset holds the worker login off each `dev` and `main`, in one of two way
   On a private repository or a personal account's, which GitHub cannot restrict, it adds none and says so, and the doctor's `worker login` line warns there, as it always has.
   Where a release App advances the project's `main`, add that App to the bypass list of `main`'s ruleset after `--setup-only` adds it, or its releases stop.
   The doctor's `worker login` FAIL for a public organisation repository whose branch no ruleset holds names that command as its fix, or this section when the project's base is queued.
+  For a branch whose rules already hold an update rule, which that command adds nothing for, it names that ruleset instead, with the "Restrict deletions" rule to add to it, or, where the worker login bypasses every update rule there, the bypass to remove; a queued base's fix is still this section.
 - A queued base carries no such rule, since the rule refuses GitHub's merge queue too, with "Cannot update this protected ref".
   There its rules, none of which the worker login may bypass, require a pull request, the merge queue and `agent-review` pinned to the reviewer App's id (`sops/merging.md`, "agent-team behind the reviewer App"), so nothing reaches the base but a pull request through the queue whose head that check passed.
   The reviewer App posts `agent-review` on agent-team and on each project `bin/lib/review-app-repos` lists (`sops/merging.md`, "Other projects behind the reviewer App"), so only those bases can be held this way; Conventioner's `dev` is held this way once that section's steps are done.

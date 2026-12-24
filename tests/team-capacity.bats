@@ -2996,6 +2996,44 @@ plan_walk() {
   assert_contains "$output" "--sessions takes the file of a session list"
 }
 
+@test "plan: --tasks gives the plan that reading the ledger gives, also with the ledger gone" {
+  local sessions=$BATS_TEST_TMPDIR/sessions.json tasks=$BATS_TEST_TMPDIR/tasks.json whole
+  plan_machine
+  plan_level 60 minor
+  cp "$STUB_FIXTURES/agents.json" "$sessions"
+  run_bin -0 team-capacity plan --json --sessions "$sessions"
+  whole=$output
+  assert_equal "$(jq -r '.stow[].task' <<<"$whole")" T3
+  jq -L "$REPO_ROOT/bin/lib" --slurpfile contract "$REPO_ROOT/bin/lib/ledger-contract.json" --arg home "$HOME" \
+    --slurpfile sessions "$sessions" -nRc \
+    'include "ledger"; include "upcast"; $contract[0] as $contract | ledger_events | plan_tasks($sessions[0])' \
+    "$TEAM_HOME/ledger.jsonl" >"$tasks"
+  run_bin -0 team-capacity plan --json --sessions "$sessions" --tasks "$tasks"
+  assert_equal "$output" "$whole"
+  rm "$TEAM_HOME/ledger.jsonl"
+  run_bin -0 team-capacity plan --json --sessions "$sessions" --tasks "$tasks"
+  assert_equal "$output" "$whole"
+}
+
+@test "plan: --tasks takes a file holding a task list, and only with --sessions" {
+  local sessions=$BATS_TEST_TMPDIR/sessions.json tasks=$BATS_TEST_TMPDIR/tasks.json bad
+  cp "$BATS_TEST_DIRNAME/fixtures/projects.toml" "$TEAM_HOME/projects.toml"
+  echo '[]' >"$sessions"
+  echo '[]' >"$tasks"
+  run_bin -2 team-capacity plan --tasks "$tasks"
+  assert_contains "$output" "--tasks goes with --sessions, whose list the tasks were read against"
+  run_bin -2 team-capacity plan --sessions "$sessions" --tasks
+  assert_contains "$output" "--tasks takes the file of a task list"
+  run_bin -0 team-capacity plan --sessions "$sessions" --tasks "$tasks"
+  for bad in '' '{}' 'not json' '[] []'; do
+    printf '%s' "$bad" >"$tasks"
+    run_bin -1 --separate-stderr team-capacity plan --sessions "$sessions" --tasks "$tasks"
+    assert_equal "$stderr" "team-capacity: $tasks holds no task list (a JSON array)"
+  done
+  run_bin -1 --separate-stderr team-capacity plan --sessions "$sessions" --tasks "$tasks.gone"
+  assert_equal "$stderr" "team-capacity: $tasks.gone holds no task list (a JSON array)"
+}
+
 # A stored reading, taken now, of a 32 GiB, 12-core machine whose other programs use 8 GiB and
 # <others cores> (no CPU read with none given).
 cpu_reading() {

@@ -40,14 +40,16 @@
 # A url naming a repo that moved owner (bin/lib/repo-moves.json) is logged under its new owner, and
 # compared with the task's events so.
 # note is allowed on every kind. Kinds team-log is not a writer of (opened, launch, merged,
-# closed...) are refused, and so is a merge-approved whose url is not one of the task's pr events (a
-# trailing slash aside), or with no head, or a head neither a pr event of that url nor a review of
-# the task since its first pr event logged (heads compare by the shorter one's prefix, at least 7
-# characters), or whose message, a Discord id, was sent before the first of those events that logged
-# the head; head takes 7 to 40 hex characters, as the waiting list shows a head's first 7, and the
-# line logs the full sha of the one head the PR's pr events, and the reviews since, logged that
-# begins with them, refusing none ("no logged head of <url> begins with <prefix>") and several
-# ("<prefix> names more than one logged head of <url>: give
+# closed...) are refused, and so is a merge-approved whose message is no Discord id, before its url,
+# head and lists are checked, since a word typed in the coordinator's session is a request, which
+# Daniel's reply in the task's thread grants; so is one whose url is not one of the task's pr events
+# (a trailing slash aside), or with no head, or a head neither a pr event of that url nor a review
+# of the task since its first pr event logged (heads compare by the shorter one's prefix, at least 7
+# characters), or whose message was sent before the first of those events that logged the head; head
+# takes 7 to 40 hex characters, as the waiting list shows a head's first 7, and the line logs the
+# full sha of the one head the PR's pr events, and the reviews since, logged that begins with them,
+# refusing none ("no logged head of <url> begins with <prefix>") and several ("<prefix> names more
+# than one logged head of <url>: give
 # more characters"); item=<n>, the waiting list's number Daniel's message answered by in
 # #coordinator, is logged as a number and refused unless it is a whole number from 1 to 999; a
 # merge-approved whose message was sent in #coordinator is held to the lists Daniel may have been
@@ -82,12 +84,14 @@
 # path (a string with no leading /, no . or .. segment, no empty segment, no glob character *?[ and
 # no whitespace; a directory ends in /);
 # and a second approval whose by, plan and parallel equal the one standing (plan_approval in
-# bin/lib/ledger.jq). A plan-approval-withdrawn (message=<id>, Daniel's message, which
-# team-log takes as named, since a withdrawal only stops work) is refused for a closed task, a
-# message that is no Discord id, and when no approval stands. A coordinator's plan-approved on a
-# task whose path's plan only Daniel approves (plan daniel in bin/lib/lifecycle.json, the optimize
-# path) is refused, after the checks of its form, "T<n> is an optimize task, whose plan only Daniel
-# approves: ask them with team ask T<n> plan --file <question>, then team-log T<n> plan-approved
+# bin/lib/ledger.jq). A plan-approval-withdrawn (message=<id>, a stop's message: Daniel's,
+# or, for what they typed in the coordinator's session, the coordinator's post of it, or the thread
+# when that post failed; team-log takes it as named, since a stop only holds work) is refused for a
+# closed task, a message that is no Discord id, and when no approval stands. A coordinator's
+# plan-approved on a task whose path's plan only Daniel approves (plan daniel in
+# bin/lib/lifecycle.json, the optimize path) is refused, after the checks of its form, "T<n> is an
+# optimize task, whose plan only Daniel approves: ask them with team ask T<n> plan --file
+# <question>, then team-log T<n> plan-approved
 # by=Daniel ask=<id> message=<id>", logging nothing; Daniel's is logged. On a topic task (path
 # topic, team-topic's), which has no plan, PR or merge, plan-approved, plan-approval-withdrawn,
 # merge-approved and merge-preapproved are refused first, "T<n> is a topic, which has no plan or PR,
@@ -106,13 +110,13 @@
 # is a merge-delegated); both are pushed at once. A merge-default-withdrawn, Daniel's withdrawal of
 # the default merge word,
 # or a merge-default-restored, its giving back (scope=<task|project|all> message=<id>
-# channel=<id>), is refused when its scope is neither task (the task it is logged under),
-# all (every project) nor a project team project --list names, when it is task on a closed task,
-# when its message or channel is no Discord id, and when its channel is neither #coordinator's
-# channel nor the task's latest thread, naming both; a merge-default-restored is refused too when no
-# PR it covers has a withdrawal, or a trip of the circuit breaker (merge-breaker-tripped), as the
-# latest of these covering it, over the whole ledger (a task's PRs in each project of its opened and
-# worktree-added events;
+# channel=<id>; the withdrawal's is a stop's message, as above), is refused when its scope is
+# neither task (the task it is logged under), all (every project) nor a project team project --list
+# names, when it is task on a closed task, when its message or channel is no Discord id, and when
+# its channel is neither #coordinator's channel nor the task's latest thread, naming both; a
+# merge-default-restored is refused too when no PR it covers has a withdrawal, or a trip of the
+# circuit breaker (merge-breaker-tripped), as the latest of these covering it, over the whole ledger
+# (a task's PRs in each project of its opened and worktree-added events;
 # default_restore_withdrawn in bin/lib/ledger.jq). A branch-renamed, the task's new branch in a
 # project after the gate rewrote the remote one, is refused when its project is not one of the
 # task's opened or worktree-added events, its branch is the task's there now (the latest opened,
@@ -145,14 +149,14 @@
 # the JSON list form), and are taken with either verdict, since a pass whose findings go back is
 # logged as findings with them. A park (waiting, blocked, paused, held)
 # carries a cause, one bin/lib/lifecycle.json's causes give its kind, and a cause= given is kept: a
-# held is daniel-hold, Daniel's hold, and is refused without message ("a held is Daniel's hold, and
-# needs message, the id of Daniel's message saying so"); a waiting on=Daniel (any case) is daniel,
-# on anyone else outside (ask is an asked's own wait, which it parks itself); a blocked on=T<m> is
-# task, any other worker (denial, for a denial that stops the work, is given); a paused has no
-# default and is refused without one ("a paused needs cause=, one of limit, machine, shutdown,
-# worker"). A park logged after the fact takes since=<UTC time>, when it began: no later than now
-# and no earlier than the task's latest event, or it is refused naming both times; no other kind
-# takes since. A resumed names what it ends, and is refused with none of id, all=true and brief
+# held is daniel-hold, Daniel's hold, and is refused without message, a stop's as above ("a held
+# is Daniel's hold, and needs message, the id of Daniel's message saying so"); a waiting on=Daniel
+# (any case) is daniel, on anyone else outside (ask is an asked's own wait, which it parks itself);
+# a blocked on=T<m> is task, any other worker (denial, for a denial that stops the work, is given);
+# a paused has no default and is refused without one ("a paused needs cause=, one of limit, machine,
+# shutdown, worker"). A park logged after the fact takes since=<UTC time>, when it began: no later
+# than now and no earlier than the task's latest event, or it is refused naming both times; no other
+# kind takes since. A resumed names what it ends, and is refused with none of id, all=true and brief
 # ("resumed needs id=<a standing park>, all=true or brief=<brief>; team-state T<n> lists the
 # standing parks"): id=<park> ends that park, Daniel's hold only with message, their word lifting
 # it, and never an ask's wait, which its ask's answer ends; all=true every standing park whose cause
@@ -295,6 +299,13 @@ stamped() {
   printf '%s\n' "{\"ts\":\"$now\",${1#\{\"ts\":\"*\",}"
 }
 
+# Dies, saying how to get a word that counts, unless the message a merge word or Daniel's plan
+# approval names is a Discord id: need_reply_id <message>
+need_reply_id() {
+  [[ $1 =~ ^[1-9][0-9]{0,18}$ ]] ||
+    die "message $1 is not a Discord id: a word typed in the coordinator's session is a request, so post what you will do in $task's thread and give the id of Daniel's reply there"
+}
+
 # One event, checked as every event team-log appends is, its typed line left in typed (ts the
 # time of the check): check_event <event> [key=value]...
 check_event() {
@@ -406,6 +417,10 @@ case $event in
     ;;
 esac
 
+# Before the URL, the head and the lists, which a value that is no message's id never reaches; a
+# merge word with no message is left to the contract.
+[[ $event != merge-approved || -z ${seen[message]:-} ]] || need_reply_id "${seen[message]}"
+
 # Daniel's word is on one PR at one head: the approval names the PR as one of the task's pr events
 # does, and a head that PR's pr events, or the task's reviews since its first one, logged (pr_heads
 # in bin/lib/ledger.jq), its message sent no earlier than the first of them, as team-merge holds;
@@ -453,7 +468,7 @@ if [[ $event == merge-approved && -n ${seen[url]:-} ]]; then
   [[ -z $problem ]] || die "$problem"
   message=${seen[message]:-}
   # A Discord id holds the milliseconds since 2015-01-01 above its low 22 bits.
-  if [[ $message =~ ^[1-9][0-9]{0,18}$ ]]; then
+  if [[ -n $message ]]; then
     logged=$(ledger_jq 'head_logged($url | canonical_url; $head) | "\(.ts) \(.event)"' \
       -r --arg url "${seen[url]}" --arg head "${seen[head]}" <<<"$TASK_EVENTS")
     sent=$(((10#$message >> 22) / 1000 + 1420070400))
@@ -473,7 +488,7 @@ fi
 # lists, and refuses item, which names a number of the list in #coordinator. The channel is read
 # back from the message through the door (team word read), which refuses what is not Daniel's word:
 # that refusal is left to team word log, and a door that cannot be reached refuses the line here.
-if [[ $event == merge-approved && -n ${seen[url]:-} && ${seen[message]:-} =~ ^[1-9][0-9]{0,18}$ ]]; then
+if [[ $event == merge-approved && -n ${seen[url]:-} && -n ${seen[message]:-} ]]; then
   message=${seen[message]}
   status=0
   read_back=$(daniel_message "$message" merge "$task") || status=$?
@@ -550,7 +565,7 @@ if [[ $event == plan-approved ]]; then
     [[ ${seen[ask]} =~ ^plan(-[A-Za-z0-9][A-Za-z0-9._-]*|[0-9]*)$ ]] ||
       die "${seen[ask]} is not a plan ask (plan, plan<n> or plan-<word>), so the plan was not checked for its consult"
     message=${seen[message]}
-    [[ $message =~ ^[1-9][0-9]{0,18}$ ]] || die "message $message is not a Discord id"
+    need_reply_id "$message"
     # A Discord id holds the milliseconds since 2015-01-01 above its low 22 bits.
     sent=$(((10#$message >> 22) / 1000 + 1420070400))
     ((sent >= $(date -ud "$asked" +%s))) ||

@@ -236,6 +236,24 @@ It changes nothing on another project, or while the reviewer App is off.
 - While it stands, `team-snapshot` gives at session start "Standing merge word for the team's own project since <ts> (Discord message <id>, <task>)".
 - A merge on it logs `delegation`, the word's message, on its `merged` event, whose `by` names the word, and the thread's merge post says so with a link to the word.
 
+## A word typed in the coordinator's session
+
+A merge word, a plan approval or a script's yes that Daniel types in the coordinator's own session, its terminal or the Claude app, is a request, never the word.
+Nothing proves to a script who typed a prompt, while a door (Discord is the one built today) records who wrote a message, and the scripts read it back.
+
+- The coordinator posts at once in the task's thread, with `team post T<n>`, what it will do, and says so in the session.
+  The post names, for a merge, the PR's link, its title and the first 7 characters of its head; for a plan, the plan ask's id; for a script, the ask's id and the script's path.
+  It ends "Reply yes here.", or, while the thread holds another question open or an earlier post named another head, "Reply `yes <name>` here.", the name being the head's 7 characters or the ask's id; a bare yes to such a post is asked again.
+- "Merge all" gets one post in each PR's own thread.
+- Daniel's reply there is the word, logged and checked as any other, with the reply's own message id: `merge-approved` with the head the post named, `plan-approved by=Daniel` with the plan ask's id, or `team answer` for a script.
+- A plan or a script that was never asked about is asked first, with `team ask`, whose question takes the post's place.
+- A merge word given in a thread is not held to the posted list, as today; one given in `#coordinator` is.
+- With no reply nothing happens: the PR stays on the list and the ask stays open.
+- Any other word a script reads back (a giving back, the standing merge word, a hold's lift, a schedule) is a request too, asked for where that word counts.
+- A typed "no", hold or withdrawal is never a request, since it only stops work: the coordinator stops at once, posts in the thread what Daniel typed and what it stopped, and logs the `held`, `plan-approval-withdrawn` or `merge-default-withdrawn` at once, `message` the id of that post and `note` Daniel's typed words, since no script reads that message back.
+  When the post fails it logs the same event at once all the same, `message` the id of the thread itself, which the ledger holds, and posts once the door is back: a stop never waits for a door.
+- "Hand off" typed there counts by itself; the `handoff` skill says what is no typed turn.
+
 ## The circuit breaker
 
 The circuit breaker watches the unattended merges of agent-team: a `merged` event with `delegation`, a merge on the coordinator's plan under the standing word, or with `carried`, a per-head word carried through commits Daniel did not see.

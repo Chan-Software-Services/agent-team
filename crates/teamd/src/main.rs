@@ -45,7 +45,7 @@ enum Group {
     Generate(Generated),
     #[command(
         about = "Serve the team home's API on its socket, the one writer of its ledger",
-        after_long_help = "Reads the team home's ledger and records, and API requests on teamd-<12 hex>.sock under the runtime directory.\nWrites the team home's ledger, its socket, and its lock and log under the state directory.\nRefuses to start while another teamd serves the same team home, exiting 75.\nTrusts the ledger: a line carrying report_id, report_kind and report_session is a report's record, whoever wrote it.\nDrops a report whose sender closes its connection before the answer, its judging and an append waiting on the lock included, so nothing is recorded until the sender sends it again under its id.\nNotifies the service manager when it is ready, at each heartbeat mark it handles, and when it stops; with no service manager it notifies nothing."
+        after_long_help = "Reads the team home's ledger and records, and API requests on teamd-<12 hex>.sock under the runtime directory.\nWrites the team home's ledger, its socket, and under the state directory its lock, its log and its note of the heartbeat run under way.\nRefuses to start while another teamd serves the same team home, exiting 75.\nTrusts the ledger: a line carrying report_id, report_kind and report_session is a report's record, whoever wrote it.\nDrops a report whose sender closes its connection before the answer, its judging and an append waiting on the lock included, so nothing is recorded until the sender sends it again under its id.\nNotifies the service manager when it is ready, at each heartbeat mark it handles, and when it stops; with no service manager it notifies nothing."
     )]
     Serve {
         #[arg(

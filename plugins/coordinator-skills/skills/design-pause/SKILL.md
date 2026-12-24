@@ -31,7 +31,8 @@ The ask parks the task until Daniel answers, so `team-next` and `team-worker` re
 
 - Propose `agent-team-redesign-t<n>` with `team queue propose`, as its `--help` gives it: `--kind redesign`, priority 2, size M, `--from T<n>` and `--waits "the next architecture review's triage (bin/lib/architecture)"`, its body file listing the reviews' findings, each with its review file, and quoting Daniel's answer; then approve it on that answer, `team queue approve agent-team-redesign-t<n> --by coordinator --reason "Daniel's answer 2 at T<n>'s design pause"`.
 - Close the PR unmerged with a comment naming the proposal: `gh pr close <url> --comment "<text>"`.
-- Run `team-close T<n>`; when it refuses a worktree whose work has not landed, Daniel's answer **2** is the word `--keep-worktree` needs, so run it again with `--keep-worktree`.
+- Run `team-close T<n> --drop "Daniel's answer 2 at the design pause"`: their answer **2** is the word `--drop` needs for the PR left unmerged and the phases not built.
+  When it refuses a worktree whose work has not landed, that answer is the word `--keep-worktree` needs too, so run it again with both.
 - Post the outcome in the task's thread, naming the proposal.
 
 **3**, **4** and **5** - The round goes on, as Daniel chose.

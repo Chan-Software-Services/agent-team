@@ -890,3 +890,39 @@ TOML
   run_bin -0 --separate-stderr team-tickets T172 --check
   [[ $output != *"Metric and cost model"* ]]
 }
+
+@test "--json --events prints what --json reads from the ledger, reading no ledger, and refuses each malformed use" {
+  build_launch 10 a1b2c3d4
+  ticket_done 01 02 03 04 05 06 07 08 09
+  local events=$BATS_TEST_TMPDIR/events listed
+  run_bin -0 --separate-stderr team-tickets T172 --json
+  listed=$output
+  jq -cs . "$TEAM_HOME/ledger.jsonl" >"$events"
+  count_ledger_reads
+  run_bin -0 --separate-stderr team-tickets T172 --json --events "$events"
+  assert_equal "$output" "$listed"
+  assert_equal "$stderr" ""
+  assert_equal "$(ledger_reads team-tickets)" 0
+  rm "$TEAM_HOME/ledger.jsonl"
+  run_bin -0 --separate-stderr team-tickets T172 --events "$events" --json
+  assert_equal "$output" "$listed"
+
+  local args
+  for args in "--events $events" "--check --events $events" "--graph --events $events" \
+    "--html $BATS_TEST_TMPDIR/page --events $events" "--json --events $events --events $events" "--json --events"; do
+    # shellcheck disable=SC2086 # the words are the arguments
+    run_bin -2 --separate-stderr team-tickets T172 $args
+    assert_equal "$output" ""
+  done
+  run_bin -2 --separate-stderr team-tickets T172 --json --events ""
+  assert_equal "$output" ""
+  local held
+  for held in '[]' '{}' 'not JSON' '[1]' '[{"task":"T172"}] [{"task":"T172"}]' ''; do
+    printf '%s' "$held" >"$events"
+    run_bin -1 --separate-stderr team-tickets T172 --json --events "$events"
+    assert_equal "$output" ""
+    assert_equal "$stderr" "team-tickets: $events holds no events of T172 (a JSON array)"
+  done
+  run_bin -1 --separate-stderr team-tickets T172 --json --events "$BATS_TEST_TMPDIR/nowhere"
+  assert_equal "$stderr" "team-tickets: $BATS_TEST_TMPDIR/nowhere holds no events of T172 (a JSON array)"
+}
