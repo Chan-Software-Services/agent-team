@@ -1,8 +1,11 @@
 # gate-agent    ~/.no-mistakes/config.yaml's agent, the gate's, the one the code names
 #               (bin/lib/gate-models.json's "agent", claude or opencode; a file that names neither,
 #               or is not read, fails) and set up the way the team runs that agent. Another agent,
-#               a list of several, or none (auto would pick whichever agent no-mistakes finds
-#               first) fails, whatever else is set up right, and so does a review_agents role
+#               a list of several, none (auto would pick whichever agent no-mistakes finds
+#               first), or an agent in a form the read leaves to Daniel (bin/lib/gate-config.awk:
+#               a top-level line that is no plain key, the key given twice, a tab in the
+#               indentation, among others), which is said to be unread and never to be absent,
+#               fails, whatever else is set up right, and so does a review_agents role
 #               (reviewer, fixer, reviewer_after_round, fixer_after_round) on another agent. The
 #               file's models, where it names them, are compared too, and a difference only warns,
 #               since the gate still runs on its agent: "steps_model" with
@@ -94,21 +97,16 @@ case $want_agent in
   claude) agent_fix="Daniel sets agent: claude in ~/.no-mistakes/config.yaml, with $claude_args${gate_keys:+, $gate_keys}" ;;
   *) agent_fix="Daniel sets agent: opencode in ~/.no-mistakes/config.yaml${gate_keys:+, with $gate_keys} (then $tools names the wrapper in it)" ;;
 esac
-agent='' gate_unread='' gate_others=() gate_notes=() gate_later=0 gate_flag=''
+agent='' agent_unread=0 gate_unread='' gate_others=() gate_notes=() gate_later=0 gate_flag=''
+# What the reads of config.yaml leave to Daniel, as the line says it of a key it could not read.
+gate_form="is in a form team-doctor does not read (a line that is no plain key, list item or comment where it reads, a key given twice, a tab in the indentation, a flow collection over several lines, or a collection or an anchor where a name should be)"
+gate_plain="each top-level line of the file a plain key, a comment or blank"
 # The agent as config.yaml has it: a name, or a list as [a, b], which no-mistakes tries in order; a
-# list of one is that agent.
+# list of one is that agent. agent_unread is 1 when the key is in a form the read leaves to Daniel.
 if [[ -f $gate_config ]]; then
-  agent=$(awk '
-    function name(v) { sub(/[ \t]+#.*$/, "", v); sub(/[ \t]+$/, "", v); gsub(/^["\047]|["\047]$/, "", v); return v }
-    /^agent:/ && !list { v = $0; sub(/^agent:[ \t]*/, "", v); v = name(v); if (v != "") { print v; exit }
-      list = 1; next }
-    list && /^[ \t]*(#.*)?$/ { next }
-    list && /^[ \t]*-[ \t]/ { v = $0; sub(/^[ \t]*-[ \t]+/, "", v); items = items (items == "" ? "" : ", ") name(v); next }
-    list { exit }
-    END { if (items != "") print "[" items "]" }
-  ' "$gate_config")
-  gate_one="^\\[[[:blank:]]*[\"']?([^]\"',[:blank:]]+)[\"']?[[:blank:]]*\\]\$"
-  if [[ $agent =~ $gate_one ]]; then agent=${BASH_REMATCH[1]}; fi
+  gate_names=$(awk -v names=agent -f "$bin/lib/gate-config.awk" "$gate_config") || agent_unread=1
+  agent=${gate_names//$'\n'/, }
+  [[ $gate_names != *$'\n'* ]] || agent="[$agent]"
 fi
 
 # One scalar of config.yaml by its path, exit 3 for a form left to Daniel (bin/lib/gate-config.awk):
@@ -130,7 +128,7 @@ gate_models() {
   [[ -z $want_steps$want_review ]] || steps=$(gate_scalar "agent_config.$agent.model") || unread=1
   if ((unread)); then
     [[ -n $flag ]] ||
-      gate_notes+=("agent_config is in a form team-doctor does not read (a flow collection over several lines, a collection or an anchor where a name should be), so the model its steps run on is unchecked")
+      gate_notes+=("agent_config $gate_form, so the model its steps run on is unchecked")
   fi
   if [[ -n $flag ]]; then
     [[ -z $want_steps || $flag == "$want_steps" ]] ||
@@ -183,8 +181,8 @@ gate_agents() {
     report gate-agent FAIL "$(tilde "$gate_config")'s agent is $1, but ${others%, }, and the gate's reviewer and fixer run on $1 too ($(tilde "$gate_file"))" \
       "Daniel puts every review_agents role on $1 in ~/.no-mistakes/config.yaml${gate_roles:+: $gate_roles}"
   elif [[ -n $gate_unread ]]; then
-    report gate-agent FAIL "$(tilde "$gate_config")'s $gate_unread is in a form team-doctor does not read (a flow collection over several lines, a collection or an anchor where a name should be), so the agent its reviewer and fixer run on is unchecked" \
-      "Daniel writes it as a block mapping or a one-line flow mapping${gate_roles:+: $gate_roles}"
+    report gate-agent FAIL "$(tilde "$gate_config")'s $gate_unread $gate_form, so the agent its reviewer and fixer run on is unchecked" \
+      "Daniel writes it once, as a block mapping of plain keys indented with spaces or a one-line flow mapping, $gate_plain${gate_roles:+: $gate_roles}"
   else
     return 1
   fi
@@ -339,6 +337,9 @@ elif [[ ! -f $gate_config ]]; then
 elif [[ $want_agent == opencode && $(awk -f "$bin/lib/gate-config.awk" "$gate_config") != "$wrapper" ]]; then
   report gate-agent FAIL "$(tilde "$gate_config")'s agent_path_override does not name $(tilde "$wrapper") for opencode, so the gate's opencode reads Claude Code's config and not the gate's own" \
     "$tools, which sets $setting in ~/.no-mistakes/config.yaml, that key alone"
+elif ((agent_unread)); then
+  report gate-agent FAIL "$(tilde "$gate_config")'s agent $gate_form, so the agent the gate runs on is unchecked" \
+    "Daniel writes agent: $want_agent once in ~/.no-mistakes/config.yaml, $gate_plain"
 elif [[ -z $agent ]]; then
   report gate-agent FAIL "$(tilde "$gate_config") names no agent, so the gate runs on whichever agent no-mistakes finds first, not on $want_agent ($(tilde "$gate_file"))" "$agent_fix"
 elif [[ $agent != "$want_agent" ]]; then

@@ -121,10 +121,10 @@
 #              team home login line does, and the gate's config.yaml while it is missing),
 #              #coordinator's group in the Discord plugin's access.json letting in only Daniel,
 #              the interview channel, #assistant's channel, the gate's config.yaml running the
-#              gate on its opencode wrapper, trust in the team home, where the coordinator
-#              starts, and in each project root, Chrome, then the rest), the doctor's WARN and
-#              FAIL lines, and a summary: set up, or ready as a standby. Two or more roots claude
-#              does not trust are one step, the trust stage below.
+#              gate on the agent bin/lib/gate-models.json names, trust in the team home, where
+#              the coordinator starts, and in each project root, Chrome, then the rest), the
+#              doctor's WARN and FAIL lines, and a summary: set up, or ready as a standby. Two or
+#              more roots claude does not trust are one step, the trust stage below.
 # And one stage a run never reaches, only --stage trust, in Daniel's own terminal (it refuses
 # unless stdin and stdout are a terminal, but for a dry run):
 #   trust      For each root the doctor's trust lines find untrusted ("Workspace not trusted": the

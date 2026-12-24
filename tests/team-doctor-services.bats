@@ -535,15 +535,64 @@ EOF
   # Where the file names models and no --model flag is set, a form the read leaves to Daniel is
   # said to be unread: review_agents fails, its agents unchecked, and agent_config warns, its model
   # unchecked.
-  local form="is in a form team-doctor does not read (a flow collection over several lines, a collection or an anchor where a name should be)"
+  local form="is in a form team-doctor does not read (a line that is no plain key, list item or comment where it reads, a key given twice, a tab in the indentation, a flow collection over several lines, or a collection or an anchor where a name should be)"
   printf '%s\n' 'agent: claude' 'api_token: fake-token-123' "$args" "agent_config: {claude: {model: $steps}}" \
     'review_agents: {reviewer: {agent: claude,' "  model: $review}, fixer: {agent: claude, model: $review}}" >"$config"
   run_bin -1 team-doctor
-  assert_equal "$(line_of gate-agent)" "FAIL gate-agent: ~/.no-mistakes/config.yaml's review_agents $form, so the agent its reviewer and fixer run on is unchecked; fix: Daniel writes it as a block mapping or a one-line flow mapping: $roles"
+  assert_equal "$(line_of gate-agent)" "FAIL gate-agent: ~/.no-mistakes/config.yaml's review_agents $form, so the agent its reviewer and fixer run on is unchecked; fix: Daniel writes it once, as a block mapping of plain keys indented with spaces or a one-line flow mapping, each top-level line of the file a plain key, a comment or blank: $roles"
   [[ $output != *fake-token-123* ]]
   printf '%s\n' 'agent: claude' "$args" 'agent_config: &models' '  claude:' "    model: $steps" "$roles" >"$config"
   run_bin -0 team-doctor
   assert_equal "$(line_of gate-agent)" "WARN gate-agent: $found, but agent_config $form, so the model its steps run on is unchecked $named; fix: $set"
+}
+
+@test "on the gate the code names, the gate-agent line says a key unread, never passing it, on a line the read cannot name, a key given twice or a tab in the indentation" {
+  only_checks 170-gate-agent.sh
+  ln -s "$CODE_CHECKOUT" "$HOME/agent-team"
+  tools_at arch
+  rm "$HOME/.no-mistakes/bin/opencode-gate"
+  gate_runs_on
+  local config=$HOME/.no-mistakes/config.yaml file=$CODE_CHECKOUT/bin/lib/gate-models.json
+  local steps=claude-haiku-5-5 review=claude-opus-5-5
+  local args="agent_args_override: {claude: [--setting-sources, \"project,local\", --strict-mcp-config, --settings, $CODE_CHECKOUT/bin/lib/gate-claude-settings.json]}"
+  local roles="review_agents: {reviewer: {agent: claude, model: $review}, fixer: {agent: claude, model: $review}}"
+  local found="config.yaml runs the gate on claude with --setting-sources project,local, --strict-mcp-config, attribution off and command-guard on Bash, and claude is installed, and both a login shell's PATH and the daemon's find that claude"
+  local form="is in a form team-doctor does not read (a line that is no plain key, list item or comment where it reads, a key given twice, a tab in the indentation, a flow collection over several lines, or a collection or an anchor where a name should be)"
+  local plain="each top-level line of the file a plain key, a comment or blank"
+  local unread_roles="FAIL gate-agent: ~/.no-mistakes/config.yaml's review_agents $form, so the agent its reviewer and fixer run on is unchecked; fix: Daniel writes it once, as a block mapping of plain keys indented with spaces or a one-line flow mapping, $plain: $roles"
+  local unread_steps="WARN gate-agent: $found, but agent_config $form, so the model its steps run on is unchecked ($file names what the gate runs on); fix: Daniel sets agent_config: {claude: {model: $steps}} and $roles in ~/.no-mistakes/config.yaml"
+  local block=('review_agents:' '  reviewer:' '    agent: claude' "    model: $review" '  fixer:' '    agent: claude' "    model: $review")
+
+  # A later-round role on another agent, written as a mapping on the line under its key, or with a
+  # blank before its colon; and the reviewer written so.
+  printf '%s\n' 'agent: claude' "$args" "agent_config: {claude: {model: $steps}}" "${block[@]}" \
+    '  fixer_after_round:' '    {agent: codex, model: gpt-x}' >"$config"
+  run_bin -1 team-doctor
+  assert_equal "$(line_of gate-agent)" "$unread_roles"
+  printf '%s\n' 'agent: claude' "$args" "agent_config: {claude: {model: $steps}}" "${block[@]}" \
+    '  fixer_after_round : {agent: codex, model: gpt-x}' >"$config"
+  run_bin -1 team-doctor
+  assert_equal "$(line_of gate-agent)" "$unread_roles"
+  printf '%s\n' 'agent: claude' "$args" "agent_config: {claude: {model: $steps}}" 'review_agents:' '  reviewer:' \
+    '    {agent: codex, model: gpt-x}' '  fixer:' '    agent: claude' "    model: $review" >"$config"
+  run_bin -1 team-doctor
+  assert_equal "$(line_of gate-agent)" "$unread_roles"
+  # The steps' model written so is unchecked, never said to be claude's own default.
+  printf '%s\n' 'agent: claude' "$args" 'agent_config:' "  {claude: {model: $steps}}" "$roles" >"$config"
+  run_bin -0 team-doctor
+  assert_equal "$(line_of gate-agent)" "$unread_steps"
+
+  # A key given twice, as when the fix's lines are added above an old config that keeps its own.
+  printf '%s\n' 'agent: claude' "$args" "agent_config: {claude: {model: $steps}}" "$roles" 'agent: opencode' >"$config"
+  run_bin -1 team-doctor
+  assert_equal "$(line_of gate-agent)" "FAIL gate-agent: ~/.no-mistakes/config.yaml's agent $form, so the agent the gate runs on is unchecked; fix: Daniel writes agent: claude once in ~/.no-mistakes/config.yaml, $plain"
+  printf '%s\n' 'agent: claude' "$args" "agent_config: {claude: {model: $steps}}" "$roles" 'agent_config: {opencode: {model: deepseek/x}}' >"$config"
+  run_bin -0 team-doctor
+  assert_equal "$(line_of gate-agent)" "$unread_steps"
+  # A block indented with tabs.
+  printf '%s\n' 'agent: claude' "$args" 'agent_config:' $'\tclaude:' $'\t\t'"model: $steps" "$roles" >"$config"
+  run_bin -0 team-doctor
+  assert_equal "$(line_of gate-agent)" "$unread_steps"
 }
 
 @test "on an opencode gate whose models the code names, the gate-agent line compares them the same way" {
@@ -614,6 +663,15 @@ EOF
   printf '%s\n' "agent: 'opencode'" 'agent_path_override:' "  opencode: $wrapper" >"$config"
   run_bin -0 team-doctor
   assert_contains "$(line_of gate-agent)" "PASS gate-agent: "
+  # A comment after the key is no agent and is never printed, and the list under it is read.
+  printf '%s\n' 'agent: # fake-token-123' '  - opencode' 'agent_path_override:' "  opencode: $wrapper" >"$config"
+  run_bin -0 team-doctor
+  assert_contains "$(line_of gate-agent)" "PASS gate-agent: "
+  [[ $output != *fake-token-123* ]]
+  # A name on the line under the key is unread, never said to be absent.
+  printf '%s\n' 'agent:' '  opencode' 'agent_path_override:' "  opencode: $wrapper" >"$config"
+  run_bin -1 team-doctor
+  assert_equal "$(line_of gate-agent)" "FAIL gate-agent: ~/.no-mistakes/config.yaml's agent is in a form team-doctor does not read (a line that is no plain key, list item or comment where it reads, a key given twice, a tab in the indentation, a flow collection over several lines, or a collection or an anchor where a name should be), so the agent the gate runs on is unchecked; fix: Daniel writes agent: opencode once in ~/.no-mistakes/config.yaml, each top-level line of the file a plain key, a comment or blank"
   # opencode itself missing: the wrapper has nothing to run, whatever config.yaml says.
   answer "opencode --version"
   run_bin -1 team-doctor

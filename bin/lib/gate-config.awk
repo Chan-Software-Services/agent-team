@@ -1,9 +1,9 @@
 # ~/.no-mistakes/config.yaml's keys the team reads: agent_path_override.opencode, the one it also
 # writes, the full path of the gate's opencode wrapper on this machine; agent_args_override's
-# flags for one agent, which keep a Claude gate off Daniel's user settings; and one scalar by its
+# flags for one agent, which keep a Claude gate off Daniel's user settings; one scalar by its
 # path, for the models the gate runs on (agent_config.<agent>.model, review_agents.<role>.agent
-# and .model). None holds a credential. No other line of the file is ever printed but into the
-# edited copy.
+# and .model); and a top-level key's names, for the gate's agent. None holds a credential. No
+# other line of the file is ever printed but into the edited copy, and no comment by any read.
 #
 #   awk -f gate-config.awk <config>                       prints the key's value, nothing when unset
 #   awk -v set=<path> [-v eol=0] -f gate-config.awk <config>
@@ -18,9 +18,16 @@
 #   awk -v get=<path> -f gate-config.awk <config>
 #       prints the scalar at <path>, its mapping keys joined by dots (agent_config.claude.model),
 #       nothing when a key on the way is unset or the value is empty; exit 3 and nothing printed
-#       when the way there is in a form this read leaves to Daniel (a flow collection over several
-#       lines, a collection where the scalar should be, a scalar where a mapping should be, or a
-#       value that is an anchor, an alias, a tag or a block scalar).
+#       when the way there is in a form this read leaves to Daniel (a line it cannot name where it
+#       searches, a key of the path given twice, a tab in the indentation, a flow collection over
+#       several lines, a collection where the scalar should be, a scalar where a mapping should be,
+#       or a value that is an anchor, an alias, a tag or a block scalar).
+#   awk -v names=<key> -f gate-config.awk <config>
+#       prints the top-level <key>'s name, or the names of its list, one per line, nothing when
+#       it is unset or empty; exit 3 and nothing printed on a form this read leaves to Daniel (a
+#       top-level line it cannot name, the key given twice, a list over several lines in brackets
+#       or of collections, a line under the key that is no "- <name>" item, a tab in the
+#       indentation, or a value that is a mapping, an anchor, an alias, a tag or a block scalar).
 #
 # The key is read from the first top-level agent_path_override, in block form (indented
 # "opencode:" lines under it, the first one taken) or in a flow mapping on its own line
@@ -33,12 +40,19 @@
 # splits on every comma outside quotes, as YAML does, so [a, b,c] is three items; a comment inside a
 # one-line flow collection (a # after a blank, an opener or a comma, outside quotes) leaves it open
 # on its line, which exits 3, and a quoted item keeps its #.
-# The scalar is read from the first top-level key of the path's first name, each further name a
-# child of the one before: in block form, a line at the indent of the mapping's first child, a
-# quoted name read as a bare one; or in a one-line flow mapping at any level ({claude: {model:
-# <name>}}), by a key of the mapping's own level, as the list's. A flow collection that does not
-# close on its line, the value of a line in a block before the name sought (after its dashes, its
-# key and any anchor or tag), exits 3, since a line after it may belong to it and not to the block.
+# The scalar is read from the top-level key of the path's first name, each further name a child of
+# the one before: in block form, a line at the indent of the mapping's first child; or in a
+# one-line flow mapping at any level ({claude: {model: <name>}}), by a key of the mapping's own
+# level, as the list's. Where the read searches for a name (the top level, then the children of
+# each key it follows) every line is a plain "key:" entry, a comment or a blank, and a deeper line,
+# another key's, is not looked at: any other line there exits 3, and so do a second key of the name
+# sought, in block or flow form, a line indented less than the first child, and a tab in the
+# indentation of a line under a key it follows. A plain key is letters, digits and _ . : / -, bare
+# or in quotes, its colon right after it. A flow collection that does not close on its line, the
+# value of a child before the name sought (after any anchor or tag), exits 3, since a line after
+# it may belong to it and not to the block.
+# The names are read from the top-level key found the same way: a name on its line, a flow sequence
+# on its line, or "- <name>" lines under it, indented, up to the next top-level line.
 
 # A value as written, without its comment, trailing blanks or the quotes around it.
 function unquote(v) {
@@ -64,6 +78,7 @@ function scalar(p) {
 END {
   if (args != "") { read_args(); exit }
   if (get != "") { read_scalar(get); exit }
+  if (names != "") { read_names(names); exit }
   writing = set != ""
   if (writing && set ~ /["\\]/) exit 3
   for (h = 1; h <= n; h++) if (line[h] ~ /^agent_path_override:/) break
@@ -191,10 +206,10 @@ function flow(s,   i, c, q, item) {
 }
 
 # Where the value of the key <name> starts in the one-line flow mapping <s> starts with, a key of
-# its own level outside quotes; 0 when it has none, -1 when the mapping does not close on this line
-# (a comment inside it ends the line).
+# its own level outside quotes, the first of them, with repeated set when it has a second; 0 when
+# it has none, -1 when the mapping does not close on this line (a comment inside it ends the line).
 function flow_key(s, name,   i, c, q, depth, key, value, found) {
-  q = ""; depth = 0; key = ""; value = 0; found = 0
+  q = ""; depth = 0; key = ""; value = 0; found = 0; repeated = 0
   for (i = 2; i <= length(s); i++) {
     c = substr(s, i, 1)
     if (q != "") { if (c == q) q = ""; if (!depth && !value) key = key c; continue }
@@ -207,7 +222,7 @@ function flow_key(s, name,   i, c, q, depth, key, value, found) {
     if (value) continue
     if (c == ":") {
       sub(/^[ \t]+/, "", key)
-      if (!found && bare(key) == name) found = i + 1
+      if (bare(key) == name) { if (found) repeated = 1; else found = i + 1 }
       value = 1
       continue
     }
@@ -218,13 +233,13 @@ function flow_key(s, name,   i, c, q, depth, key, value, found) {
 
 # The scalar at <path>, as the header says: nothing when unset; exit 3, printing nothing, on a form
 # this read leaves to Daniel.
-function read_scalar(path,   keys, nk, k, h, own, rest, j, at, child, v, found) {
+function read_scalar(path,   keys, nk, k, h, own, rest, j) {
   nk = split(path, keys, ".")
-  for (h = 1; h <= n; h++) if (line[h] ~ ("^" keyre(keys[1]))) break
-  if (h > n) return
+  h = top_key(keys[1])
+  if (!h) return
   own = 0
   for (k = 1; ; k++) {
-    rest = line[h]; sub("^[ \t]*" keyre(keys[k]) "[ \t]*", "", rest)
+    entry(line[h]); rest = entry_rest
     if (rest ~ /^\{/) { flow_scalar(rest, keys, k, nk); return }
     if (rest ~ /^#/) rest = ""
     if (k == nk) {
@@ -240,20 +255,80 @@ function read_scalar(path,   keys, nk, k, h, own, rest, j, at, child, v, found) 
       return
     }
     if (rest != "") exit 3
-    # The next name among the children, at the first child's indent.
-    child = -1; found = 0
-    for (j = h + 1; j <= n; j++) {
-      if (line[j] ~ /^[ \t]*(#.*)?$/) continue
-      match(line[j], /^[ \t]*/); at = RLENGTH
-      if (at <= own) break
-      if (child < 0) child = at
-      if (at == child && line[j] ~ ("^[ \t]*" keyre(keys[k + 1]))) { found = 1; break }
-      v = line[j]; sub(/^[ \t]*(-[ \t]+)*([^:{\[]*:[ \t]+)?([&!][^ \t]*[ \t]+)*/, "", v)
-      if (v ~ /^[{\[]/ && !closes(v)) exit 3
-    }
-    if (!found) return
-    h = j; own = child
+    h = child_key(h, own, keys[k + 1])
+    if (!h) return
+    match(line[h], /^[ \t]*/); own = RLENGTH
   }
+}
+
+# The name of the plain "key:" entry the line <s> is, after its indentation: letters, digits and
+# _ . : / -, bare or in quotes, its colon right after it; "" when <s> is no such entry. What follows
+# the colon and its blanks goes into entry_rest.
+function entry(s,   name) {
+  sub(/^[ \t]*/, "", s)
+  if (!match(s, /^("[A-Za-z0-9_.:\/-]+"|\047[A-Za-z0-9_.:\/-]+\047|[A-Za-z0-9_][A-Za-z0-9_.:\/-]*):([ \t]+|$)/)) return ""
+  entry_rest = substr(s, RLENGTH + 1)
+  name = substr(s, 1, RLENGTH); sub(/:[ \t]*$/, "", name)
+  return bare(name)
+}
+
+# The line of the top-level key <name>, 0 when the file has none; exit 3 when a top-level line is
+# no plain key entry, comment or blank, or the key is given twice. An indented line is another
+# key's, and not looked at.
+function top_key(name,   j, h, key) {
+  h = 0
+  for (j = 1; j <= n; j++) {
+    if (line[j] ~ /^([ \t]|#|$)/) continue
+    key = entry(line[j])
+    if (key == "" || (key == name && h)) exit 3
+    if (key == name) h = j
+  }
+  return h
+}
+
+# The line of the key <name> among the children of line <h>, whose indent is <own>, at the first
+# child's indent; 0 when it has none; exit 3 when a line at that indent is no plain key entry, the
+# key is given twice, a line is indented less than the first child, a line under <h> has a tab in
+# its indentation, or a child before the key opens a flow collection its line does not close.
+function child_key(h, own, name,   j, at, child, found, key, v) {
+  child = -1; found = 0
+  for (j = h + 1; j <= n; j++) {
+    if (line[j] ~ /^[ \t]*(#.*)?$/) continue
+    match(line[j], /^[ \t]*/); at = RLENGTH
+    if (substr(line[j], 1, at) ~ /\t/) exit 3
+    if (at <= own) break
+    if (child < 0) child = at
+    if (at > child) continue
+    key = entry(line[j])
+    if (at < child || key == "" || (key == name && found)) exit 3
+    if (key == name) { found = j; continue }
+    v = entry_rest; sub(/^([&!][^ \t]*[ \t]+)*/, "", v)
+    if (!found && v ~ /^[{\[]/ && !closes(v)) exit 3
+  }
+  return found
+}
+
+# The names of the top-level key <name>, as the header says: nothing when unset; exit 3, printing
+# nothing, on a form this read leaves to Daniel.
+function read_names(name,   h, rest, j, v) {
+  h = top_key(name)
+  if (!h) return
+  entry(line[h]); rest = entry_rest
+  if (rest ~ /^#/) rest = ""
+  if (rest ~ /^\[/) {
+    if (!flow(rest)) exit 3
+    print_items()
+    return
+  }
+  if (rest ~ /^[{&*!|>]/) exit 3
+  if (rest != "") { print unquote(rest); return }
+  for (j = h + 1; j <= n && line[j] !~ /^[^ \t#]/; j++) {
+    if (line[j] ~ /^[ \t]*(#.*)?$/) continue
+    if (line[j] !~ /^ +-[ \t]+[^ \t#\[{&*!|>]/) exit 3
+    v = line[j]; sub(/^ +-[ \t]+/, "", v)
+    items[++count] = unquote(v)
+  }
+  print_items()
 }
 
 # The rest of read_scalar's way, inside the one-line flow mapping <s> starts with, the value of
@@ -263,7 +338,7 @@ function flow_scalar(s, keys, k, nk,   pos, i, c, q, item) {
   for (; k < nk; k++) {
     if (s !~ /^\{/) exit 3
     pos = flow_key(s, keys[k + 1])
-    if (pos < 0) exit 3
+    if (pos < 0 || repeated) exit 3
     if (!pos) return
     s = substr(s, pos); sub(/^[ \t]+/, "", s)
   }
@@ -280,9 +355,6 @@ function flow_scalar(s, keys, k, nk,   pos, i, c, q, item) {
   item = bare(item)
   if (item != "") print item
 }
-
-# A mapping key <name> and its colon as a line or a value starts with them, bare or quoted.
-function keyre(name) { return "[\"\047]?" name "[\"\047]?:([ \t]+|$)" }
 
 # Whether the flow collection <s> starts with closes on this line, outside quotes and before any
 # comment.
