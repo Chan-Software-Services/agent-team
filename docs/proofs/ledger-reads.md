@@ -68,11 +68,12 @@ So one read costs at least: one pass, one start, one compile, one parse of the a
 The program that reads nothing needs no pass, so its bound is the start and the compile.
 
 **A day, whoever asks.**
-Let something keep what earlier reads learned.
+Let something keep what earlier reads learned, and let only reads look at the ledger.
 By the argument above, each new line must still be looked at once before the next answer is given, and parsed once if that answer or a later one carries its event.
 Each answer must still be printed each time it is asked for.
 So a day costs at least one pass over the lines that came between the last answer before that day and its own last answer, one parse of those whose event an answer of that day is the first to carry, and one print for each answer given.
 A line logged after a day's last answer is paid for on a later day, so over many days each line that comes before an answer is looked at once.
+Something that looked at the ledger between reads could pay for a line on an earlier day than this says, but not for fewer lines over many days.
 
 The distance between the two bounds is the price of keeping nothing: for one read it is the pass over the old lines, the start, the compile and the parse, everything but the print.
 
@@ -164,7 +165,7 @@ the program's text picked 0.0054
 ```
 
 `BOUND` is the pass, the start, the compile, the parse and the print.
-`program` is the whole program on the answer's lines alone, `filter` is all that `ledger_read` does before that program starts, and the last two figures are the lines the filter keeps and the program's cost on them.
+`program` is the whole program on the answer's lines alone, `filter` is `_ledger_lines`, which `ledger_read` runs before that program to drop lines, without the temporary file it writes them to, and the last two figures are the lines the filter keeps and the program's cost on them.
 
 **Cheaper prices for the pass and the parse**, two rounds, taken later and beside a test suite, on the lines `floor.sh` left in its output directory:
 
