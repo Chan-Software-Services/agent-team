@@ -43,7 +43,7 @@
 # and bin/lib/teamd.sh, whose header lists its own: teamd_path, team_cli_path, door_discord_path,
 # teamd_build, teamd_stale, teamd_current, teamd_sources_changed, teamd_prebuild and teamd_move, and
 # TEAM_CODE, the code checkout, and TEAM_SNAPSHOT; and bin/lib/ledger-read.sh, whose header lists
-# its own: ledger_jq;
+# its own: ledger_jq and ledger_read;
 # and, in a guard hook, bin/lib/guard.sh, whose header lists its own: guard_check, guard_undecided,
 # guard_at, guard_failed and guard_outcome;
 # and, in a write-confined session's ledger_append, bin/lib/ledger-relay.sh, whose header lists its
@@ -407,20 +407,13 @@ records_push() {
 # in the wire's version 2 names (canonical_event in bin/lib/ledger.jq, then wire_upcast in
 # bin/lib/upcast.jq; lines that are not JSON objects are skipped): task_events T<n>
 task_events() {
-  [[ ! -e $TEAM_HOME/ledger.jsonl ]] ||
-    ledger_jq 'fromjson? | select(type == "object" and .task == $task) | canonical_event | wire_upcast' -cR --arg task "$1" \
-      "$TEAM_HOME/ledger.jsonl"
+  ledger_read "$1" 'fromjson? | select(type == "object" and .task == $task) | canonical_event | wire_upcast' -cR --arg task "$1"
 }
 
 # A task's events as one compact JSON array in ledger order, each url canonical and in version 2's
 # names, as task_events reads them, [] when it has none, in one jq run: task_event_array T<n>
 task_event_array() {
-  if [[ -e $TEAM_HOME/ledger.jsonl ]]; then
-    ledger_jq '[inputs | fromjson? | select(type == "object" and .task == $task) | canonical_event | wire_upcast]' -cnR --arg task "$1" \
-      "$TEAM_HOME/ledger.jsonl"
-  else
-    echo '[]'
-  fi
+  ledger_read "$1" '[inputs | fromjson? | select(type == "object" and .task == $task) | canonical_event | wire_upcast]' -cnR --arg task "$1"
 }
 
 # A task's events as one JSON array in ledger order, refusing a task the ledger has no events for:
@@ -2835,15 +2828,9 @@ review_app_api() {
 # The ledger's merge-default-withdrawn, merge-default-restored, merge-delegated,
 # merge-delegation-withdrawn and merge-breaker-tripped events, every task's, as one JSON array
 # (default_events in bin/lib/ledger.jq: each giving back with the thread of the task it was logged
-# under), merge_authority's $withdrawals; the whole ledger is read only once a line names one of
-# the kinds: default_events_json
+# under), merge_authority's $withdrawals: default_events_json
 default_events_json() {
-  local ledger=$TEAM_HOME/ledger.jsonl
-  if [[ ! -e $ledger ]] || ! grep -qE 'merge-(default-|delegat|breaker-)' "$ledger"; then
-    echo '[]'
-    return
-  fi
-  ledger_jq 'ledger_events | default_events' -nRc "$ledger"
+  ledger_read worded 'ledger_events | default_events' -nRc
 }
 
 # The project, its repo and the number of a pull request URL, one per line, refusing any URL but

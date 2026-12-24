@@ -4,6 +4,8 @@
 # jq run on the library's own files. The cases where the whole library is loaded after all are
 # reached by a copy of bin/ whose ledger-slice.awk is another. Which load ran is read from jq's
 # argument, whose text includes the module ledger only when all of it is loaded.
+# ledger_read gives a program's answer over the whole ledger from the lines a text filter keeps, so
+# its oracle is the same program over the ledger itself, on lines made to break the filter.
 
 load helpers/common
 
@@ -24,6 +26,75 @@ read_with() {
 whole() {
   jq -L "$lib" --slurpfile contract "$lib/ledger-contract.json" --arg home "$HOME" \
     "$1 include \"ledger\"; include \"upcast\"; \$contract[0] as \$contract | $2" "${@:3}"
+}
+
+# ledger_read of the checkout's team.sh with its arguments: filtered <mode> <program> [options...]
+filtered() {
+  bash -c 'source "$1/bin/lib/team.sh"; ledger_read "${@:2}"' _ "$REPO_ROOT" "$@"
+}
+
+# The lines ledger_read's filter keeps, as they are in the ledger: kept <mode>
+kept() {
+  filtered "$1" inputs -nRr
+}
+
+# The programs of the reads that use the filter, as <mode>|<program>, for the ledger of
+# breaking_ledger: filtered_programs
+filtered_programs() {
+  local n
+  cat <<'ROWS'
+open|open_ledger_events
+worded|ledger_events | default_events
+worded|ledger_events | default_events | delegation
+ROWS
+  for n in {1..14}; do
+    echo "T$n|[inputs | fromjson? | select(type == \"object\" and .task == \"T$n\") | canonical_event | wire_upcast]"
+  done
+}
+
+# Write the team home's ledger with lines a text filter may misread: T1's close is torn; T2 closed,
+# with a second "task" key, a key in its text and an escaped key on later lines; T4's and T5's
+# closes are escaped, one in the task and one in the kind; T6's lines have other key orders and
+# spaces; T7 quotes a close; T8, a worded task that closed, has its conversation under the old name
+# thread; T9 closes by a second "event" key; T11 closed and has a later event; T12 closed on a line
+# that is passed on for its escape; T13, closed too, delegates; T14 is open, with an escaped default
+# word.
+breaking_ledger() {
+  cat >"$TEAM_HOME/ledger.jsonl" <<'LEDGER'
+{"ts":"2026-12-01T00:00:00Z","task":"T1","event":"opened","project":"p","title":"torn close"}
+{"ts":"2026-12-01T00:00:01Z","task":"T1","event":"closed","reason":"to
+{"ts":"2026-12-01T00:00:02Z","task":"T2","event":"opened","project":"p","title":"closed"}
+{"ts":"2026-12-01T00:00:03Z","task":"T2","event":"closed"}
+{"ts":"2026-12-01T00:00:04Z","task":"T2","event":"note","task":"T3"}
+{"ts":"2026-12-01T00:00:05Z","task":"T4","event":"opened","project":"p","title":"escaped close"}
+{"ts":"2026-12-01T00:00:06Z","task":"\u00544","event":"closed"}
+{"ts":"2026-12-01T00:00:07Z","task":"T5","event":"opened","project":"p"}
+{"ts":"2026-12-01T00:00:08Z","task":"T5","event":"clo\u0073ed"}
+{"event":"opened","ts":"2026-12-01T00:00:09Z","task":"T6","project":"p"}
+{"task": "T6", "event": "closed", "ts": "2026-12-01T00:00:10Z"}
+{"ts":"2026-12-01T00:00:11Z","task":"T7","event":"opened","project":"p"}
+{"ts":"2026-12-01T00:00:12Z","task":"T7","event":"note","text":"{\"task\":\"T7\",\"event\":\"closed\"}"}
+{"ts":"2026-12-01T00:00:13Z","task":"T8","event":"opened","project":"p"}
+{"ts":"2026-12-01T00:00:14Z","task":"T8","event":"merge-default-withdrawn","message":"1","scope":"task"}
+{"ts":"2026-12-01T00:00:15Z","task":"T8","event":"thread","discord_thread":"22"}
+{"ts":"2026-12-01T00:00:16Z","task":"T8","event":"merge-default-restored","message":"2"}
+{"ts":"2026-12-01T00:00:17Z","task":"T8","event":"closed"}
+{"ts":"2026-12-01T00:00:18Z","task":"T9","event":"note","task_x":1,"event":"closed"}
+{"ts":"2026-12-01T00:00:18Z","task":"T2","event":"note","keys":["task"]}
+not json
+{"ts":"2026-12-01T00:00:19Z","task":"T2","event":"note","\u0074ask":"T10"}
+{"ts":"2026-12-01T00:00:20Z","task":"T11","event":"opened","project":"p"}
+{"ts":"2026-12-01T00:00:21Z","task":"T11","event":"closed"}
+{"ts":"2026-12-01T00:00:22Z","task":"T11","event":"cleaned"}
+{"ts":"2026-12-01T00:00:23Z","task":"T12","event":"opened","project":"p"}
+{"ts":"2026-12-01T00:00:24Z","task":"T12","event":"note","text":"\u00e9"}
+{"ts":"2026-12-01T00:00:25Z","task":"T12","event":"closed","text":"\u00e9"}
+{"ts":"2026-12-01T00:00:26Z","task":"T13","event":"merge-delegated","message":"3"}
+{"ts":"2026-12-01T00:00:27Z","task":"T13","event":"closed"}
+{"ts":"2026-12-01T00:00:28Z","task":"T14","event":"opened","project":"p"}
+{"ts":"2026-12-01T00:00:29Z","task":"T14","event":"merge-default-with\u0064rawn","message":"4","scope":"task"}
+{"ts":"2026-12-01T00:00:30Z","task":"team","event":"note"}
+LEDGER
 }
 
 # A copy of the checkout's bin/ at $copy whose ledger-slice.awk is stdin: slice_with
@@ -258,4 +329,188 @@ $REPO_ROOT/bin/team-time"
   assert_equal "$output" 60000
   assert_equal "$stderr" ""
   assert_equal "$(loads)" whole
+}
+
+@test "a program gives the whole ledger's answer from the lines the filter keeps, over lines made to break it" {
+  local mode program answers=0
+  breaking_ledger
+  while IFS='|' read -r mode program; do
+    run -0 whole '' "$program" -nRc "$TEAM_HOME/ledger.jsonl"
+    [[ $output == '[]' || $output == null ]] || answers=$((answers + 1))
+    local answer=$output
+    run -0 --separate-stderr filtered "$mode" "$program" -nRc
+    assert_equal "$mode: $output" "$mode: $answer"
+    assert_equal "$stderr" ""
+  done < <(filtered_programs)
+  # T3 and T10 are named by a second key alone, on T2's lines, and each has an answer.
+  assert_equal "$answers" 17
+}
+
+@test "the filter drops the lines of closed tasks, of tasks no default word names, and of other tasks" {
+  breaking_ledger
+  # The seconds of each line's time, and the line that is not JSON as it is.
+  seconds() {
+    kept "$1" | sed -E 's/.*2026-12-01T00:00:([0-9]+)Z.*/\1/' | paste -sd ' '
+  }
+  run -0 --separate-stderr seconds open
+  assert_equal "$output" "00 01 02 03 04 06 08 09 10 11 12 13 14 15 16 17 18 18 not json 19 21 24 25 26 27 28 29 30"
+  run -0 --separate-stderr seconds worded
+  assert_equal "$output" "04 06 08 09 10 13 14 15 16 17 18 not json 19 24 25 26 27 28 29 30"
+  run -0 --separate-stderr seconds T11
+  assert_equal "$output" "06 08 19 20 21 22 24 25 29"
+  # The program reads the ledger itself for a name that JSON may spell in more than one way.
+  run -0 --separate-stderr kept 'T1/1'
+  assert_equal "$output" "$(<"$TEAM_HOME/ledger.jsonl")"
+}
+
+# The kinds the filter looks for, of the checkout's team.sh, a line each in order: filter_kinds
+filter_kinds() {
+  # shellcheck disable=SC2016 # Expanded by the inner shell.
+  bash -c 'source "$1/bin/lib/team.sh"
+    printf "%s\n" "$LEDGER_CLOSE_KIND" "${LEDGER_DEFAULT_KINDS[@]}"' _ "$REPO_ROOT" | LC_ALL=C sort
+}
+
+# The kinds the filter must look for by the tables of the library <dir>, a line each in order: the
+# lifecycle table's closing kinds, default_kinds, and each old name upcast.jq gives one of them.
+#   table_kinds <dir>
+table_kinds() {
+  # An old name is a string of upcast.jq, so each of its quoted words is asked.
+  jq -L "$1" -nr --rawfile upcast "$1/upcast.jq" 'include "ledger"; include "upcast";
+    ([lifecycle_table.kinds | to_entries[] | select(.value.effect == "close") | .key]
+      + default_kinds) as $kinds
+    | [$upcast | scan("\"([a-z][a-z0-9-]*)\"")[] | select(({event: .} | wire_upcast | .event) | IN($kinds[]))]
+    | . + $kinds | unique[]' --slurpfile contract "$1/ledger-contract.json" --arg home "$HOME" | LC_ALL=C sort
+}
+
+@test "the filter looks for the closing kinds and default_kinds, with every old name the wire gives one" {
+  local kinds
+  run -0 --separate-stderr filter_kinds
+  kinds=$output
+  assert_contains "$kinds" merge-delegated
+  run -0 --separate-stderr table_kinds "$lib"
+  assert_equal "$output" "$kinds"
+
+  # A wire that renames a default word's kind gives a word the filter does not look for.
+  copy=$BATS_TEST_TMPDIR/copy
+  mkdir "$copy"
+  copy_bin "$copy/bin"
+  rm "$copy/bin/lib/upcast.jq"
+  sed 's/{"thread":"conversation"/{"merge-lifted":"merge-default-restored","thread":"conversation"/' \
+    "$lib/upcast.jq" >"$copy/bin/lib/upcast.jq"
+  run -0 --separate-stderr table_kinds "$copy/bin/lib"
+  assert_equal "$(LC_ALL=C comm -13 <(echo "$kinds") <(echo "$output"))" merge-lifted
+}
+
+@test "a step of the filter that fails is said in one line, and the program reads the ledger itself" {
+  local ledger=$TEAM_HOME/ledger.jsonl row mode program whole_ledger said step
+  breaking_ledger
+  whole_ledger=$(<"$ledger")
+  said="_: ledger_read: the filter of the ledger's lines failed: reading all of it"
+
+  # Each mode over the ledger: the lines are all of it, and it is there afterwards as it was.
+  reads_all() {
+    for mode in "$@"; do
+      run -0 --separate-stderr kept "$mode"
+      assert_equal "$output" "$whole_ledger"
+      assert_equal "$stderr" "$said"
+      # A caller without pipefail is told as well.
+      # shellcheck disable=SC2016 # Expanded by the inner shell.
+      run -0 --separate-stderr bash -c 'source "$1/bin/lib/team.sh"; set +eo pipefail
+        ledger_read "$2" inputs -nRr' _ "$REPO_ROOT" "$mode"
+      assert_equal "$output" "$whole_ledger"
+      assert_equal "$stderr" "$said"
+      assert_equal "$(<"$ledger")" "$whole_ledger"
+    done
+    [[ -z $(find "$TMPDIR" -mindepth 1 2>/dev/null) ]]
+  }
+
+  for step in 'awk ledger-lines.awk' 'grep -aF' 'jq $marks' 'stat %s'; do
+    fails_on_call "${step% *}" "${step#* }"
+    if [[ $step == awk* || $step == jq* ]]; then reads_all open worded; else reads_all open worded T11; fi
+    [[ -s $STUB_CALLS/${step% *}.failed ]]
+    rm "$BATS_TEST_TMPDIR/stubs/${step% *}"
+  done
+
+  # A head that prints half of what it is asked for, then fails.
+  command -v head >"$STUB_FIXTURES/head.real"
+  stub_command head
+  stub_script head <<'STUB'
+IFS= read -r real <"$STUB_FIXTURES/head.real"
+"$real" -c $(($2 / 2)) "$3"
+exit 1
+STUB
+  reads_all open worded T11
+  rm "$BATS_TEST_TMPDIR/stubs/head"
+
+  TMPDIR=$BATS_TEST_TMPDIR/none reads_all open worded T11
+}
+
+@test "a filter that finds no line gives the program none, and says nothing" {
+  # Neither a close, nor a default word, nor an escape, nor T9 is in it.
+  echo '{"ts":"2026-12-01T00:00:00Z","task":"T1","event":"opened","project":"p"}' >"$TEAM_HOME/ledger.jsonl"
+  run -0 --separate-stderr filtered T9 '[inputs]' -nRc
+  assert_equal "$output$stderr" "[]"
+  run -0 --separate-stderr filtered worded '[inputs]' -nRc
+  assert_equal "$output$stderr" "[]"
+  run -0 --separate-stderr kept open
+  assert_equal "$output$stderr" "$(<"$TEAM_HOME/ledger.jsonl")"
+  : >"$TEAM_HOME/ledger.jsonl"
+  run -0 --separate-stderr filtered open '[inputs]' -nRc
+  assert_equal "$output$stderr" "[]"
+}
+
+@test "with no ledger the program reads /dev/null, and its exit status is the caller's" {
+  local mode
+  for mode in open worded T1; do
+    run -0 --separate-stderr filtered "$mode" '[inputs], input_filename' -nRc
+    assert_equal "$output$stderr" $'[]\n"/dev/null"'
+  done
+  breaking_ledger
+  run -1 --separate-stderr filtered T1 'null' -ne
+  assert_equal "$output$stderr" null
+  [[ -z $(find "$TMPDIR" -mindepth 1) ]]
+}
+
+@test "a line appended between the filter's two passes leaves the answer as it was when the read began" {
+  local ledger=$TEAM_HOME/ledger.jsonl line row mode program answer
+  printf '%s\n' '{"ts":"2026-12-01T00:00:00Z","task":"T1","event":"opened","project":"p"}' \
+    '{"ts":"2026-12-01T00:00:01Z","task":"T1","event":"note"}' \
+    '{"ts":"2026-12-01T00:00:02Z","task":"T1","event":"closed"}' \
+    '{"ts":"2026-12-01T00:00:03Z","task":"T2","event":"opened","project":"p"}' >"$BATS_TEST_TMPDIR/before"
+  # jq tells of the first pass, then the line is appended, before the second.
+  log_jq
+  stub_script jq <<'STUB'
+IFS= read -r real <"$STUB_FIXTURES/jq.real"
+[[ "$*" == *'$marks'* ]] || exec "$real" "$@"
+"$real" "$@"
+cat "$STUB_FIXTURES/appended" >>"$TEAM_HOME/ledger.jsonl"
+STUB
+  for line in '{"ts":"2026-12-01T00:00:04Z","task":"T2","event":"closed"}' \
+    '{"ts":"2026-12-01T00:00:04Z","task":"T1","event":"merge-default-withdrawn","message":"1"}' \
+    '{"ts":"2026-12-01T00:00:04Z","task":"T1","event":"merge-default-withdrawn","text":"\u00e9"}'; do
+    echo "$line" >"$STUB_FIXTURES/appended"
+    for row in 'open|open_ledger_events' 'worded|ledger_events | default_events'; do
+      mode=${row%%|*} program=${row#*|}
+      cp "$BATS_TEST_TMPDIR/before" "$ledger"
+      run -0 whole '' "$program" -nRc "$ledger"
+      answer=$output
+      run -0 --separate-stderr filtered "$mode" "$program" -nRc
+      assert_equal "$output$stderr" "$answer"
+      assert_equal "$(tail -n 1 "$ledger")" "$line"
+    done
+  done
+}
+
+@test "count_ledger_reads counts a read through the filter once, as it does one of the whole ledger" {
+  local reader=$BATS_TEST_TMPDIR/reader read
+  breaking_ledger
+  count_ledger_reads
+  for read in 'ledger_read open open_ledger_events -nRc' 'default_events_json' 'task_events T1' \
+    'task_event_array T1' 'ledger_jq open_ledger_events -nRc "$TEAM_HOME/ledger.jsonl"'; do
+    : >"$STUB_CALLS/ledger-reads"
+    printf '%s\n' "source '$REPO_ROOT/bin/lib/team.sh'" "$read" >"$reader"
+    run -0 --separate-stderr bash "$reader"
+    assert_equal "$stderr" ""
+    assert_equal "$read: $(ledger_reads reader)" "$read: 1"
+  done
 }
