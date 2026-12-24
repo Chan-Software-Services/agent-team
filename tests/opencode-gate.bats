@@ -206,7 +206,8 @@ EOF
 
 # The names: one no OpenCode has, OpenCode 1's shell and subagent tools, tools of OpenCode 2.5.1 the
 # list leaves out (behind a flag, inside Code Mode, of the browser plugin), an MCP server's tool by
-# the name the hook gets, and three names every JavaScript object answers to.
+# the name the hook gets, three names every JavaScript object answers to, and two of the list's own
+# names in another case.
 @test "the plugin refuses a tool its list does not name, saying who may judge it and where, with its checks line" {
   local tool start="is not on the gate's list of tools, so it is off on the gate until Daniel judges it and gives it a row in bin/lib/opencode-guard/tools.js; the gate's tools are shell, "
   for tool in some_new_tool bash task todowrite request_secret automation_list automation_delete \
