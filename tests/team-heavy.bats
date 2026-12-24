@@ -1210,9 +1210,9 @@ locks_free() {
   run_bin -2 team-heavy runs --json more
 }
 
-# cleaned_by <path>: run <path>'s making (the function make_table) before each command that cleans
-# the run table as it reads it, and print the commands that left <path> in place, each followed by
-# a semicolon.
+# cleaned_by <path>: run <path>'s making (the function make_table) before each of team-heavy runs
+# and team-capacity status --stored --json, which clean the run table as they read it, and print
+# the commands that left <path> in place, each followed by a semicolon.
 cleaned_by() {
   local listing words kept=''
   for listing in "team-heavy runs" "team-capacity status --stored --json"; do
