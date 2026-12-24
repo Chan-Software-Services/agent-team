@@ -24,8 +24,8 @@
 #       with use and peak in bytes. Cleaning removes an entry whose lock nobody holds
 #       and an id's directory with no lock file, and nothing when $RUNS_DIR is a link
 #       or with kept, for a caller that may not write the table; a directory whose
-#       name is no id is neither removed nor listed, and an entry whose lock is held
-#       and whose entry.json is no entry is left out.
+#       name is no id is never removed, and an entry whose lock is held and whose
+#       entry.json is no entry is left out.
 #   runs_state <id> <queued|waiting|admitted>
 #       Set the entry's state, and with admitted the time.
 #   runs_asked <id>
@@ -116,11 +116,10 @@ runs_list() {
     dir=${dir%/}
     [[ -d $dir ]] || continue
     id=${dir##*/}
-    # Only an id's name is an entry: cleaning removes what it finds, so never another name.
-    [[ $id =~ ^[0-9a-f]{12}$ ]] || continue
     if [[ ! -f $dir/lock ]] || ! runs_held "$dir/lock"; then
-      # Nor through a link, which would remove from the directory it names.
-      [[ -L $RUNS_DIR || ${1:-} == kept ]] || runs_remove "$id" || true
+      # Cleaning removes what it finds, so only a directory named as an id is, and nothing
+      # through a link, which would remove from the directory it names.
+      [[ ! $id =~ ^[0-9a-f]{12}$ || -L $RUNS_DIR || ${1:-} == kept ]] || runs_remove "$id" || true
       continue
     fi
     use=0 peak=0
