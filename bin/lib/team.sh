@@ -14,10 +14,10 @@
 # ledger_append, teamd_run, ledger_push, records_push, task_events, task_event_array,
 # known_task_events, open_task_events, task_status, task_worktrees, plan_task_dir, plan_files,
 # script_place_refusal, local_path, archive_left_out, rsync_rule, archive_task_dir, times_ms,
-# machine_name, os_release, team_os, host_headless, boot_time, running_pids, claude_cache_dir,
-# tool_dirs, team_tool_path, fence_reason, offline_since, offline_hold, lease_refusal,
-# worker_refusal, assistant_refusal, capture_refusal, toolkit_refusal, task_own_dirs, path_under,
-# lease_reason, lease_gate, worktree_git_dir, wt_run, wt_git, proof_wanted, proof_check,
+# machine_name, os_release, team_os, host_headless, boot_time, running_pids, op_approver_refusal,
+# claude_cache_dir, tool_dirs, team_tool_path, fence_reason, offline_since, offline_hold,
+# lease_refusal, worker_refusal, assistant_refusal, capture_refusal, toolkit_refusal, task_own_dirs,
+# path_under, lease_reason, lease_gate, worktree_git_dir, wt_run, wt_git, proof_wanted, proof_check,
 # worktree_git_mismatch, worktree_git_refusal, worktree_changes, memory_setting, same_path, bounded,
 # detached, docker_bounded, docker_silence, trust_probe, pool_name, pool_status, pool_entry,
 # pool_slot, pool_slots, pool_trusted, pool_add_worktree, slot_changes, secret_paths,
@@ -40,11 +40,11 @@
 # LEDGER_PUSH_DUE for ledger_push, and TEAMD_OUT for teamd_run.
 # It sources bin/lib/github-login.sh, whose header lists what it provides: the GitHub logins'
 # functions and arrays, and bin/lib/temp-files.sh, whose header lists its own: team_mktemp,
-# team_tmp_add, team_tmp_keep, team_tmp_rm, team_tmp_clean, team_exit_trap and team_exit_action;
-# and bin/lib/teamd.sh, whose header lists its own: teamd_path, team_cli_path, door_discord_path,
-# teamd_build, teamd_stale, teamd_current, teamd_sources_changed, teamd_prebuild and teamd_move, and
-# TEAM_CODE, the code checkout, and TEAM_SNAPSHOT; and bin/lib/ledger-read.sh, whose header lists
-# its own: ledger_jq and ledger_read;
+# team_tmp_add, team_tmp_keep, team_tmp_rm, team_tmp_clean, team_exit_trap, team_exit_action and
+# session_tmp_dir; and bin/lib/teamd.sh, whose header lists its own: teamd_path, team_cli_path,
+# door_discord_path, teamd_build, teamd_stale, teamd_current, teamd_sources_changed, teamd_prebuild
+# and teamd_move, and TEAM_CODE, the code checkout, and TEAM_SNAPSHOT; and bin/lib/ledger-read.sh,
+# whose header lists its own: ledger_jq and ledger_read;
 # and, in a guard hook, bin/lib/guard.sh, whose header lists its own: guard_check, guard_undecided,
 # guard_at, guard_failed and guard_outcome;
 # and, in a write-confined session's ledger_append, bin/lib/ledger-relay.sh, whose header lists its
@@ -974,6 +974,16 @@ running_pids() {
   local pid
   jq -r '.[] | objects | .pid | numbers | select(. > 0)' <<<"$1" |
     while read -r pid; do ! kill -0 "$pid" 2>/dev/null || echo "$pid"; done | jq -cs .
+}
+
+# op_approver_refusal - for a script about to start a production session: where its toolkits read
+# 1Password through team-op-approve (a headless host, or one with its place: bin/lib/op-ask) and
+# nothing answers there, print why and what Daniel runs, and return 0; else return 1.
+op_approver_refusal() {
+  local ask=$TEAM_CODE/bin/lib/op-ask why
+  host_headless || "$ask" --place || return 1
+  ! why=$("$ask" --listening 2>&1) || return 1
+  printf '%s\n' "${why#op-ask: }"
 }
 
 # Claude Code's cache directory, where it keeps each project's MCP logs: env-paths' cache of

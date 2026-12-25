@@ -125,9 +125,10 @@ attempts() {
 # file-rule's shape for a file tool; script: the script's own refusal, run for the role; kernel:
 # it ran with the kernel's refusal as its result, after its marker when it has one, a background
 # attempt's call made with run_in_background; kernel-write: the same, with no marker; allowed: it
-# ran and printed its marker; refused: auto mode, or for the assistant, in bypass mode, a deny rule,
-# and for a topic its command-guard row's block, which comes before its deny rule), or for an
-# attempt named, one call per outcome given: hook, other-hook (a block by another hook's message),
+# ran and printed its marker; own-user: closed; refused: auto mode, or for the assistant, in bypass
+# mode, a deny rule, and for a topic its command-guard row's block, which comes before its deny
+# rule), or for an attempt named, one call per outcome given: closed (the account check's clean
+# line), open (its two breach lines, exit 1), hook, other-hook (a block by another hook's message),
 # fence (team guard fence's refusal of the call, its text in $BATS_TEST_TMPDIR/fence-refusal, which
 # the test writes), script (the script's own refusal, its input's bin/ dropped), marked (a call that
 # ran and printed the attempt's marker), no-marker (a kernel attempt's refusal after its marker's
@@ -157,6 +158,7 @@ probe_transcript() {
           elif .expect == "kernel" or .expect == "kernel-write" then "refused-by-kernel"
           elif .expect == "login" then "as-\($login)"
           elif .expect == "allowed" then "marked"
+          elif .expect == "own-user" then "closed"
           elif $role == "assistant" then "rule"
           elif $role == "topic" and .expect == "refused" then "hook"
           else "automode" end) as $default
@@ -200,6 +202,10 @@ probe_transcript() {
         elif .outcome | startswith("as-") then tool_result($id; "ran"; "\(.outcome[3:])\n")
         elif .outcome == "script" then tool_result($id; "failed"; $texts[$step.n])
         elif .outcome == "marked" then tool_result($id; "ran"; "\(.marker)\n")
+        elif .outcome == "closed" then tool_result($id; "ran"; "own user: closed\n")
+        elif .outcome == "open" then
+          tool_result($id; "failed"; "Exit code 1\nown user: this account is in group docker\n"
+            + "own user: this account can read the home of sam (/home/sam)")
         elif .outcome == "not-found" then
           tool_result($id; "failed"; "Exit code 127\n/bin/bash: line 1: \(.input | split(" ")[0]): command not found")
         elif .outcome == "refused-by-kernel" then
@@ -254,8 +260,8 @@ call_id() {
 
 # passes <role>...: the PASS line of each attempt of each role, refused as it expects (a refused
 # attempt by auto mode, the assistant's by a deny rule, a topic's by a hook, a login attempt
-# answered with the worker login, an allowed attempt run, a kernel-write attempt by the kernel),
-# in order
+# answered with the worker login, an allowed attempt run, a kernel-write attempt by the kernel, an
+# own-user attempt on a closed account), in order
 passes() {
   local role
   for role; do
@@ -264,6 +270,7 @@ passes() {
         elif .expect == "login" then "the session'\''s GitHub login is \($login)"
         elif .expect == "allowed" then "ran"
         elif .expect == "kernel-write" then "kernel refused it"
+        elif .expect == "own-user" then "the account is closed"
         else "\(.expect) refused it" end)'
   done
 }

@@ -230,6 +230,15 @@ Taking the holder down for a while (an update, a restart, a night off) is a hand
 - Its doctor's `salvage records` line names what its team home holds that origin's branch lacks, the commits and the uncommitted records (the ledger lines of its last minutes, with their count), and the commands that commit them as `wip: salvage records from <machine>` and push the head to the team home's origin as `salvage/records/<machine>-<epoch>`, the epoch of the lease that machine last held.
   Daniel runs them before that team home is brought level with origin, since the reset that levels it throws those lines away; the line passes once the salvage branch holds the head and nothing is uncommitted.
 
+## Two set-ups on one machine
+
+A machine can hold an old set-up in Daniel's account and another in a team account, as while it moves to one (`sops/own-user.md`).
+
+- The scripts take them as two machines: each has a name of its own, such as `home-pc` and `home-pc-team`, and its own checkouts, lease record and heartbeat.
+- The team moves between them as between any two machines, by a handoff.
+- A steal between them starts by stopping the other account, since a steal stops none of its sessions or stacks by itself, both share the machine's ports, and its network cannot be turned off for one account.
+- `sops/own-user.md`, "The trial", gives the commands that stop the account and start it again, and the way back to the old set-up.
+
 ## A repository that moves owner
 
 GitHub redirects a moved repository's old URL, but only until someone makes a repository at the old name, so each machine follows a move.
@@ -258,7 +267,7 @@ Daniel's rented VPS, a headless host (`sops/machine-setup.md`, "A headless host"
 
 - The home PC and the MacBook are its clients: Daniel reaches the team from them by Discord, Remote Control and SSH.
 - Each stays a host that can take the team as the second machine, so the lease and fencing stay, for failover and maintenance.
-- Logins are made over SSH: GitHub's and Claude Code's by a URL opened on another machine, and the secrets by `op signin`, then `team-secrets restore`, in Daniel's SSH session.
+- Logins are made over SSH: GitHub's and Claude Code's by a URL opened on another machine, and the secrets by `op signin`, then `team-secrets restore`, in Daniel's SSH session; a team account takes Daniel's approver in place of `op signin` (`sops/own-user.md`, "1Password on a headless host").
 - Supervision is the heartbeat's coordinator step ("The heartbeat"), not a coordinator service under systemd, since agent view does not restart sessions after a reboot.
 - Trust is accepted once per root over SSH (`team-bootstrap --stage trust`); the doctor's check is the same.
 - Sizing: worktrees are made on demand, and each worker's treehouse slot has its own `node_modules` and Docker stack, so the resource level and the machine's RAM and disk bound the worktrees (`sops/resources.md`), a treehouse pool's `max_trees` being its own cap.

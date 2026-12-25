@@ -230,13 +230,14 @@ A memory is due for a check when its `until` is met or cannot be judged, when it
 The rule is [P4](#principles): every grant is an attested word of Daniel's, and tiers, taint, guards and the judged check only narrow.
 A permission answer from a door's button is a single-use attestation bound to its request, and an action in the banned tier no button approves (H272 Q8).
 
-The principals are Daniel through a door; Daniel's own user at the command line; a session, by its kind, role and task; a door, by its token; and `teamd` itself (T648 Q3).
+The principals are Daniel through a door; the user at the command line; a session, by its kind, role and task; a door, by its token; and `teamd` itself (T648 Q3).
 One table in `team-model`, the verbs table, says which verbs of the API each may call.
 The socket's peer credentials say which local user spoke, and `teamd` refuses a peer of another user.
+On a host with a team account (`sops/own-user.md`), that user is the team account's, which Daniel enters by a login, and `DanielAtCommandLine` is whoever that account's shell is.
 `teamd` issues a token per door from step 4 and per session from step 5c, never shared; a session's token scopes its verbs against its mistakes only, since no token stops a write to the ledger file, which step 8's confinement does.
 Every peer of the same user that presents none is `DanielAtCommandLine`, but for what `notice_judge` takes as `Engine` (below), and on Linux only until step 5c places each caller by its cgroup, as below, and a door's token is a boundary only once confinement holds.
 `DanielAtCommandLine` holds every verb but `door_result`, so only a door's token answers a door's job, and no caller of the socket appends under the writer name `teamd`, which the ledger's contract trusts for a word read back from a door.
-Until confinement, a process of Daniel's user can still write the ledger's file directly, and can read a door's token file and answer as that door.
+Until confinement, a process of the team's user can still write the ledger's file directly, and can read a door's token file and answer as that door.
 The verbs table says which verbs `teamd` first resolves to the launch the caller runs under, the lease's four writing verbs among them, and a process under a launch is refused those (T767 Q16): a caller `teamd` finds under a launch the ledger holds takes, renews, releases and anchors no lease, whatever it types or sets, and where `teamd` cannot read who calls, it refuses the call and writes nothing.
 Three limits stay: a process that has left its session's process tree is under no launch any more, until confinement (step 8); a caller that the session list or the ledger does not name passes as Daniel's, the load check's sessions included, whose launches the ledger never holds; and the coordinator and the assistant are no launches in the ledger, so `teamd` refuses neither: their settings and the client's terminal keep both from a steal and an acceptance, `command-guard` and the client refuse the assistant `take`, `renew` and `release`, and nothing refuses the coordinator the plain `take`, `renew`, `release` and `anchor`.
 The door's token is built: `teamd service ensure` writes it to `doors/<door>.token` under the machine's state directory, mode 0600, and a peer that presents it is the `Door` principal of that door, whose verbs are `hello`, `events` and `door_result` alone.
@@ -247,7 +248,7 @@ A judgment or a conversation session calls the API with its own token, held to i
 From step 5c `teamd` takes a caller's session from the cgroup its process is in, the scope its launch placed it in, never from its parents or its environment, and a caller it cannot place has no verbs.
 Today it walks a caller's parents, for some verbs only, and reads a caller under no session that presents no token as Daniel at the command line, but for what `notice_judge` takes as `Engine`.
 So every caller that has verbs is placed by name before that change is turned on: a session by its scope, the coordinator's and the assistant's included, a service and a timer by its unit, and Daniel's own shell in a way that 5c's planner chooses and Daniel sees in 5c's plan.
-The placement is what names the caller, and it is no boundary until step 8 closes the service manager's socket and keeps the cgroup file system out of every session's write set, since until then any process of Daniel's user can ask for a unit of any name, or move between the cgroups its user owns.
+The placement is what names the caller, and it is no boundary until step 8 closes the service manager's socket and keeps the cgroup file system out of every session's write set, since until then any process of the team's user can ask for a unit of any name, or move between the cgroups its user owns.
 On a platform whose report says it cannot adopt a process into a limit ([Platform](#platform)), a caller is found by its parents, as today.
 macOS, which has no cgroups, is one, and how that becomes a boundary there is part of how its workers are confined ([Open](#open)).
 
@@ -258,7 +259,7 @@ The tables of `team-model` that list the engine's checks (step 5e) and the guard
 The words that grant count only from a door, never from a turn typed into a session, but for "hand off", and nothing a session says counts as one (H1 d7).
 A merge word, a plan approval or a script's yes that Daniel types in the coordinator's own session is a request: the coordinator says in a door what it is about to do, and Daniel's reply there is the word, since no harness proves to a program who typed a turn (T1010 Q1).
 "Hand off" typed there counts by the coordinator's own reading of the turn: no program checks it from a door either, and it stops every worker here and releases the lease, which another machine takes on Daniel's own command.
-The command line carries no merge word, plan approval of Daniel's or script's yes either, until confinement separates a session from Daniel's shell, since any process of Daniel's user can run it.
+The command line carries no merge word, plan approval of Daniel's or script's yes either, until confinement separates a session from Daniel's shell, since any process of the team's user can run it.
 
 An `Attestation` carries its target and a validity rule, and no HMAC (H259 r2).
 Each word has its own validity rule:
@@ -344,6 +345,7 @@ The kernel cannot hold these, and step 8 needs the home of each:
 
 - **A broker**: Docker, the service manager, D-Bus, tmux, 1Password's command line and a harness's own daemon act for whoever reaches their socket, outside every confinement.
   Step 8's confinement is to refuse a session's connection to each, which needs Landlock ABI 9, so step 8 needs Linux 7.1 or later and `team-doctor` is to fail below it (T779 Q2).
+  In a team account on Linux, Docker acts as that account, not as root, and is still outside a session's confinement.
   A session's containers are to come through a `stack` verb, built at step 5c, which checks the config Docker would run, never the file the session wrote.
 - **A login**: whoever holds one acts with it.
   No session is to hold a GitHub login (T779 Q1): its reads are to go through a `github_get` verb and its writes through `push`, `pr_open`, `pr_edit` and `review_post`, verbs that step 5d builds.
@@ -1294,6 +1296,7 @@ A row added for a path or a kind the tables lack follows the first line of this 
 | `bin/team-log` | `team-core` | `api` | 3 to 5e | The append goes through `teamd` from step 3, and a worker's reports are `teamd`'s (`--from-message` deleted); Daniel's words through `teamd`'s verifier from step 4 (`team word log`), the rest by step 5e; `--check` and `--check-lifecycle` read `teamd`'s reports from step 2 |
 | `bin/team-merge` | `team-core` | `vcs`, `api` | 5d | `give_merge_word`; it reads Daniel's words through `team word read`, step 4's verifier |
 | `bin/team-next` | `team-core` | `api`, `vcs` | 5c to 5e | Lifecycle actions |
+| `bin/team-op-approve` | `stays` | `none` | - | Reads from 1Password what Daniel approves, in their own account on a headless host, from a copy with no checkout beside it |
 | `bin/team-open` | `team-core` | `vcs`, `api` | 5d | |
 | `bin/team-ops-end` | `team-core` | `harness` | 5c | Ends an ops session and purges its records |
 | `bin/team-pool-move` | `team-cli` | `vcs` | 8 | Moves a project's worktree pool with its origin |
@@ -1415,10 +1418,12 @@ A row added for a path or a kind the tables lack follows the first line of this 
 | `bin/lib/ledger.jq` | `team-model` | `none` | 2 to 5b | Step 2 deleted its contract checks; the lifecycle fold stays the readers' fold and, with its problems and `check_lifecycle`, `teamd`'s oracle until step 5b |
 | `bin/lib/lifecycle.json` | `team-model` | `none` | 2 | Generated from team-model's lifecycle table, its paths included (`teamd generate lifecycle`), held by a drift test |
 | `bin/lib/nightly-suite` | `teamd` | `platform`, `clock` | 5c | The MacBook's nightly bats run and its item |
+| `bin/lib/op-ask` | `stays` | `none` | - | Asks `team-op-approve`, for the toolkits' servers, which stay in JavaScript, and for `team-secrets` |
 | `bin/lib/opencode-gate` | `stays` | `none` | - | The gate's opencode wrapper |
 | `bin/lib/opencode-guard/` | `harness-opencode` | `harness` | after 5c | A first, partial adapter of the guard input contract (an OpenCode 2 shell call's `tool_name`, `tool_input` and `cwd`), today the gate's alone, and the list of the tools a gate agent may call (`tools.js`), every other name refused |
 | `bin/lib/opencode-probe.mjs` | `harness-opencode` | `harness` | after 5c | The doctor's proof, through the gate's OpenCode 2 on a fake model, that `opencode-guard/` still refuses a denied shell call, and that its tool list has a row for each tool that OpenCode offers the model |
 | `bin/lib/outbound.py` | `retires` | `harness` | 8 | On Linux, where what a session sends out is a known gap; macOS keeps it until its confinement is decided |
+| `bin/lib/own-user` | `team-cli` | `platform` | 8 | The rule of the team account, a probe |
 | `bin/lib/platform.sh` | `retires` | `platform` | 8 | Rust needs no GNU tools on macOS |
 | `bin/lib/post-checks` | `team-guard` | `none` | 8 | A worker's post's place and address rules, which `teamd` runs until `team-guard` takes them |
 | `bin/lib/prices.json` | `team-model` | `provider` | 5c | Config: model prices |
@@ -1433,6 +1438,7 @@ A row added for a path or a kind the tables lack follows the first line of this 
 | `bin/lib/review-app-repos` | `vcs-github` | `vcs` | 5a | Config: the repositories beside the team's own whose agent-review the reviewer App posts, which `vcs-github` reads for the capabilities report, the bash reader staying until 5d |
 | `bin/lib/review_facts.py` | `team-core` | `vcs` | 5c | |
 | `bin/lib/role-settings.jq` | `harness-claude-code` | `harness` | 5c | The launch's settings rendering, which the load check's start-up form takes too |
+| `bin/lib/rootless-docker` | `team-cli` | `platform` | 8 | The team account's own Docker on Linux |
 | `bin/lib/runs.sh` | `team-platform` | `platform` | 5d | The run table: an entry per heavy or test run, live while its lock is held |
 | `bin/lib/session-purge.sh` | `harness-claude-code` | `harness` | 5c | The records operation |
 | `bin/lib/session_records.py` | `harness-claude-code` | `harness` | 8 | The table is the adapter's records operation; the rule on it is `team-guard`'s, for a file tool's path; its reading of a shell command retires on Linux, and macOS keeps it until its confinement is decided |
@@ -1442,7 +1448,7 @@ A row added for a path or a kind the tables lack follows the first line of this 
 | `bin/lib/stow.sh` | `team-core` | `harness`, `vcs` | 5c | |
 | `bin/lib/team.sh` | every crate | all | 2 to 8 | The shared library, split by what each function does |
 | `bin/lib/teamd.sh` | `retires` | `platform` | 8 | Builds `teamd` for bash, a follow's build of the commit to come included; goes with the bash |
-| `bin/lib/temp-files.sh` | `retires` | `platform` | 8 | |
+| `bin/lib/temp-files.sh` | `retires` | `platform` | 8 | Its temporary files need no successor; `session_tmp_dir`, the name of a task's session tmp, is ported with its callers, `bin/lib/confine-session` the first, at 5c |
 | `bin/lib/test-router` | `harness-claude-code` | `harness`, `platform` | 5c | Sends a call that starts with one of its project's test commands through `team-heavy test` |
 | `bin/lib/threads.sh` | `door-discord` | `api` | 4, 6 | Archives through the door from step 4; what stays, the quiet-a-day rule and the reads `team-thread wait` and `history` use, goes with the conversation reading at step 6 |
 | `bin/lib/ticket_graph.py` | `team-cli` | `none` | 5b | |
@@ -1632,6 +1638,8 @@ The config in `bin/lib/` is in the library's table above; this table holds the r
 | `~/.local/state/agent-team/fetches/` | the machine | `team-cli`, `fetch-sites` | `fetch` | - | A cache: what each link gave `team fetch`, its images kept 7 days and the rest 90; its `log.jsonl` is a declared metric, with no title and no text |
 | `~/.local/state/agent-team/fetch/` | the machine | `fetch-sites` | `fetch` | - | The fetcher's locks, `instagram.lock`, `speech.lock` and `yt-dlp.lock`; `instagram.last`, the time of the last request to Instagram; and `yt-dlp.last`, when yt-dlp's newest release was last looked for |
 | `~/.local/share/agent-team/fetch/` | the machine | `fetch-sites` | `fetch` | - | The fetcher's tools, each pinned by version and sha256, which `team fetch --install` puts in place; yt-dlp's later releases; and `yt-dlp.versions`, which names the one taken last and the one before it, each with its sha256 |
+| `~/.local/share/agent-team/docker-rootless/` | the machine | `stays` | `platform` | - | Docker's rootless archive, unpacked by `bin/lib/rootless-docker` |
+| `~/.config/systemd/user/docker.service.d/agent-team.conf` | the machine | `stays` | `platform` | - | A drop-in for the rootless Docker service, written by `bin/lib/rootless-docker` |
 | `~/.config/systemd/user/agent-team-teamd.service` | the machine | `team-platform-linux` | `platform` | 3 | The service's unit, written by `teamd service install` |
 | `~/.config/systemd/user/agent-team-door-discord.service`, `~/Library/LaunchAgents/agent-team-door-discord.plist` | the machine | `team-platform-linux`, `team-platform-macos` | `platform` | 4 | The door's unit, written by `teamd service ensure` |
 | `~/Library/LaunchAgents/agent-team-teamd.plist` | the machine | `team-platform-macos` | `platform` | 3 | `teamd`'s service on macOS, written by `teamd service install` |
@@ -1653,6 +1661,7 @@ The config in `bin/lib/` is in the library's table above; this table holds the r
 | `toolkits/*/.mcp.json`, `toolkits/*/mcp-roles.json`, `toolkits/*/hooks/hooks.json` | the code | `stays` | `harness` | - | A toolkit's parts in one harness's format |
 | `toolkits/frontend/proto/selection.v1.schema.json` | the code | `stays` | `api` | - | The selection payload's contract: a selection's directory, which `send_to_session`'s file transfer carries, is checked against it |
 | `~/.no-mistakes/` config | the machine | `team-cli` | `none` | 8 | The gate's, read and set by `gate-config.awk` |
+| `/run/agent-team-op/` | the machine | `stays` | `none` | - | The socket of `bin/team-op-approve`, in a directory only root makes |
 
 <!-- /data: port-map-records -->
 
@@ -1875,6 +1884,7 @@ An id is a hand-off or a task of the team home, with the answer's own label wher
 | T955 Q2 | The word that merges a head runs that head's own listed pre-merge checks, through `team-merge` | - | [Authority](#authority) |
 | T955 Q3 | A pre-merge check runs with the owner's environment only under Daniel's per-head word, and with a cleaned one with a fresh home under the default word | - | [Authority](#authority) |
 | T938 Q3 | Under a per-head word too, a pre-merge check runs with the cleaned environment on a head that adds more than clean merges of the base to the one the word names, a carried word's among them | - | [Authority](#authority) |
+| T1004 | The team runs in an OS account of its own on each host, one that is no administrator, with a Docker of its own on Linux, and it enters and leaves that account by a lease handoff | - | [ADR 2026-12-23-the-team-runs-in-an-os-account-of-its-own](adr/2026-12-23-the-team-runs-in-an-os-account-of-its-own.md) |
 | T1010 Q1 | A merge word, a plan approval or a script's yes typed in the coordinator's session is a request that Daniel confirms in a door; "hand off" typed there counts by itself | H1 d7's "never from a turn typed into a session", for "hand off" | [Authority](#authority) |
 | T1011 Q2 | A memory of Daniel's word changes only on their answer, or is retired at the end their own words named | - | [The machines](#the-machines) |
 | T1011 Q3 | A memory is re-read every 14 days, a bound on how long a stale one stays in force, with 30 days the fallback if the first reviews run late | - | [The machines](#the-machines) |

@@ -580,6 +580,23 @@ lease: home-pc holds the lease (renewed 300 min ago, seen unchanged here for 0 m
   assert_contains "$output" "lease: laptop holds the lease, epoch 2"
 }
 
+@test "an own user WARN does not stop the resume" {
+  hand_off
+  # The real doctor and its own user check alone, on an account in the docker group.
+  stub_command id
+  stub_script id <<'SH'
+case $* in
+  -nG | '-nG '*) echo "team docker" ;;
+  *) exec /usr/bin/id "$@" ;;
+esac
+SH
+
+  on_machine laptop run -0 env TEAM_DOCTOR="$REPO_ROOT/bin/team-doctor" \
+    TEAM_DOCTOR_CHECKS=038-own-user.sh "$CODE_CHECKOUT/bin/team-resume"
+  assert_contains "$output" "doctor: WARN own user: this account is in group docker"
+  assert_contains "$output" "lease: laptop holds the lease, epoch 2"
+}
+
 @test "a FAIL from the doctor stops the resume before the lease is touched; its lease and heartbeat lines do not" {
   hand_off
   doctor_says '{"check": "tool jq", "verdict": "FAIL", "reason": "1.6, below the minimum 1.8.1", "fix": "pacman -S jq"}' \
