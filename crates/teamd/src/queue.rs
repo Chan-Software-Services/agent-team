@@ -76,13 +76,22 @@ pub fn outside(
     projects: Result<Vec<String>, String>,
     now: SystemTime,
 ) -> Result<Outside, Error> {
+    let written = platform.read(&platform.team_home()?.join(FILE))?;
+    around(platform, replay, projects, now, written.as_deref())
+}
+
+fn around(
+    platform: &dyn Platform,
+    replay: &Replay,
+    projects: Result<Vec<String>, String>,
+    now: SystemTime,
+    written: Option<&[u8]>,
+) -> Result<Outside, Error> {
     let home = platform.team_home()?;
-    let written = platform.read(&home.join(FILE))?;
     Ok(Outside {
         projects,
         cites: cites(platform, &home, replay)?,
         listed: written
-            .as_ref()
             .map(|text| queue::listed(&String::from_utf8_lossy(text)))
             .unwrap_or_default(),
         store: bodies::check(platform, &home)?,
@@ -106,9 +115,9 @@ pub fn read(platform: &dyn Platform, replay: &Replay, reading: Reading) -> Resul
             tracing::warn!("{STORE} was not swept of the bodies no event names: {error}");
         }
     }
-    let outside = outside(platform, replay, projects, now)?;
     let file = home.join(FILE);
     let written = platform.read(&file)?;
+    let outside = around(platform, replay, projects, now, written.as_deref())?;
     let view = queue::view(replay, &outside);
     let text = view.text();
     let wanted = written.is_some() || !replay.queue.proposals().proposals().is_empty();

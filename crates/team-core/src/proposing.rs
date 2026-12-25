@@ -9,7 +9,7 @@ use team_model::event::{
 use team_model::ids::{BodyHash, DoorRef, FindingId, ProposalId, TEAM_TASK, TaskId, Ts};
 use team_model::proposal::{ProposalInput, ProposalState, Readiness};
 
-use crate::queue::{self, Outside, View, after_form};
+use crate::queue::{self, Cleared, Outside, View, after_form};
 use crate::replay::Replay;
 
 pub const EXPIRE_DAYS: i64 = 30;
@@ -261,7 +261,7 @@ pub fn amend(
         )));
     }
     let event = amended(replay, proposal, fields, body, projects, at)?;
-    if replay.queue.holds(proposal, fields, body) {
+    if replay.queue.unchanged_by(proposal, fields, body) {
         return Err(refused(format!(
             "{proposal}: the amend leaves every field as it was, so nothing is logged"
         )));
@@ -319,10 +319,7 @@ pub fn ready(
         .queue
         .proposals()
         .next(proposal, ProposalInput::Amend)?;
-    let (Some(now), Some(cleared)) = (
-        queue::as_it_is(replay, outside, proposal),
-        queue::with_no_wait(replay, outside, proposal),
-    ) else {
+    let Some(Cleared { now, without_waits }) = queue::cleared(replay, outside, proposal) else {
         return Err(refused(format!(
             "{proposal}: no task opens it: it is filed, or it left the queue with the proposal that takes it"
         )));
@@ -333,20 +330,20 @@ pub fn ready(
             lines: vec![format!("{proposal} is ready already: it waits on nothing")],
         });
     }
-    let mut holds = Vec::new();
-    if !cleared.reasons.is_empty() {
-        holds.push(format!("it waits for {}", listing(&cleared.reasons)));
+    let mut blockers = Vec::new();
+    if !without_waits.reasons.is_empty() {
+        blockers.push(format!("it waits for {}", listing(&without_waits.reasons)));
     }
-    holds.extend(cleared.problems.iter().cloned());
-    holds.extend(
+    blockers.extend(without_waits.problems.iter().cloned());
+    blockers.extend(
         takers(replay, proposal)
             .iter()
             .map(|taker| format!("{taker} takes it")),
     );
-    if cleared.readiness != Readiness::Ready {
+    if without_waits.readiness != Readiness::Ready {
         return Err(refused(format!(
             "{proposal}: it would still not be ready, so nothing is logged: {}",
-            holds.join("; ")
+            blockers.join("; ")
         )));
     }
     let mut event = line(at, TEAM_TASK, "proposal-amended", proposal);

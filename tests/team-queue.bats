@@ -1,8 +1,8 @@
 #!/usr/bin/env bats
-# team queue: proposals logged, amended, approved, dropped and taken through teamd; the view of
-# them, tasks/queue.md, which teamd writes on the lease holder, and the same sections in team queue
-# list; each after condition met and unmet; check naming each proposal's problems; and set,
-# amending many proposals from one table, or refusing the whole table, naming each row, and
+# team queue: proposals logged, amended, made ready, approved, dropped and taken through teamd; the
+# view of them, tasks/queue.md, which teamd writes on the lease holder, and the same sections in
+# team queue list; each after condition met and unmet; check naming each proposal's problems; and
+# set, amending many proposals from one table, or refusing the whole table, naming each row, and
 # logging nothing.
 
 load helpers/common
@@ -508,6 +508,7 @@ d-after: after names T99, which was never proposed"
   local queue=(propose c-three --project proj --summary x --body "$BATS_TEST_TMPDIR/body.md")
   refuses_workers "keeps no queue" "$REPO_ROOT/bin/team" queue "${queue[@]}"
   refuses_workers "keeps no queue" "$REPO_ROOT/bin/team" queue amend b-two --priority 1
+  refuses_workers "keeps no queue" "$REPO_ROOT/bin/team" queue ready a-one
   refuses_workers "keeps no queue" "$REPO_ROOT/bin/team" queue approve b-two --by coordinator --reason r
   refuses_workers "keeps no queue" "$REPO_ROOT/bin/team" queue drop b-two --reason r
   refuses_workers "keeps no queue" "$REPO_ROOT/bin/team" queue take T5 a-one
@@ -527,6 +528,37 @@ d-after: after names T99, which was never proposed"
   assert_equal "$(logged | tail -n 1)" '["team","proposal-approved","b-two"]'
 }
 
+@test "an amend that leaves every field as it was is refused, logging nothing" {
+  ready a-one 1 S "the first" --waits "until the review"
+  local before
+  before=$(cat "$TEAM_HOME/ledger.jsonl")
+  run_bin -1 --separate-stderr team queue amend a-one --priority 1 --waits "until the review" \
+    --body "$BATS_TEST_TMPDIR/body.md"
+  assert_equal "$output" ""
+  assert_equal "$stderr" "a-one: the amend leaves every field as it was, so nothing is logged"
+  assert_equal "$(cat "$TEAM_HOME/ledger.jsonl")" "$before"
+}
+
+@test "ready clears a proposal's waits and exits 0 once it is ready, else names what holds it, logging nothing" {
+  verbs_opened T5
+  ready a-one 1 S "the first" --after "T5 merged" --waits "until the review"
+  run_bin -0 --separate-stderr team queue ready a-one
+  assert_equal "$output" "a-one is ready: its waits are cleared"
+  assert_equal "$stderr" ""
+  assert_equal "$(tail -n 1 "$TEAM_HOME/ledger.jsonl" | jq -c 'del(.ts, .prev, .v)')" \
+    '{"task":"team","event":"proposal-amended","proposal":"a-one","after":[],"waits":""}'
+  run_bin -0 team queue propose b-two --project proj --summary "the second" \
+    --body "$BATS_TEST_TMPDIR/body.md" --after "T5 merged"
+  local before
+  before=$(cat "$TEAM_HOME/ledger.jsonl")
+  run_bin -0 team queue ready a-one
+  assert_equal "$output" "a-one is ready already: it waits on nothing"
+  run_bin -1 --separate-stderr team queue ready b-two
+  assert_equal "$output" ""
+  assert_equal "$stderr" "b-two: it would still not be ready, so nothing is logged: it waits for its approval"
+  assert_equal "$(cat "$TEAM_HOME/ledger.jsonl")" "$before"
+}
+
 @test "set refuses a table file that is not there, naming it, logging nothing" {
   local before
   before=$(cat "$TEAM_HOME/ledger.jsonl" 2>/dev/null || true)
@@ -544,6 +576,8 @@ d-after: after names T99, which was never proposed"
   run_bin -2 team queue propose "Bad Id" --project proj --summary x --body "$body"
   run_bin -2 team queue propose a-one --project proj --summary x --body "$body" --kind nothing
   run_bin -2 team queue amend
+  run_bin -2 team queue ready
+  run_bin -2 team queue ready a-one b-two
   run_bin -2 team queue approve a-one
   run_bin -2 team queue approve a-one --by coordinator
   run_bin -2 team queue drop a-one

@@ -57,29 +57,38 @@ struct Fields {
 }
 
 impl Fields {
-    fn holds(&self, given: &proposing::Fields) -> bool {
+    fn unchanged_by(&self, given: &proposing::Fields) -> bool {
         fn kept<T: PartialEq>(given: Option<&T>, held: &T) -> bool {
             given.is_none_or(|given| given == held)
         }
         let same = |given: Option<&String>, held: Option<&String>| {
             given.is_none_or(|given| said(given).as_ref() == held)
         };
-        kept(given.project.as_ref(), &self.project)
-            && kept(given.summary.as_ref(), &self.summary)
-            && given
-                .priority
-                .is_none_or(|priority| self.priority.as_u64() == Some(priority))
-            && kept(given.size.as_ref(), &self.size)
-            && same(given.path.as_ref(), self.path.as_ref())
-            && kept(given.after.as_ref(), &self.after)
-            && same(
-                given.waits.as_ref(),
-                self.waits.as_ref().map(|wait| &wait.text),
-            )
-            && kept(given.from.as_ref(), &self.from)
-            && same(given.guarded.as_ref(), self.guarded.as_ref())
-            && kept(given.alone.as_ref(), &self.alone)
-            && kept(given.takes.as_ref(), &self.takes)
+        let proposing::Fields {
+            kind: _,
+            project,
+            summary,
+            priority,
+            size,
+            path,
+            after,
+            waits,
+            from,
+            guarded,
+            alone,
+            takes,
+        } = given;
+        kept(project.as_ref(), &self.project)
+            && kept(summary.as_ref(), &self.summary)
+            && priority.is_none_or(|priority| self.priority.as_u64() == Some(priority))
+            && kept(size.as_ref(), &self.size)
+            && same(path.as_ref(), self.path.as_ref())
+            && kept(after.as_ref(), &self.after)
+            && same(waits.as_ref(), self.waits.as_ref().map(|wait| &wait.text))
+            && kept(from.as_ref(), &self.from)
+            && same(guarded.as_ref(), self.guarded.as_ref())
+            && kept(alone.as_ref(), &self.alone)
+            && kept(takes.as_ref(), &self.takes)
     }
 }
 
@@ -214,7 +223,7 @@ impl Queue {
             .unwrap_or_default()
     }
 
-    pub(crate) fn holds(
+    pub(crate) fn unchanged_by(
         &self,
         id: &ProposalId,
         given: &proposing::Fields,
@@ -226,7 +235,7 @@ impl Queue {
             .is_some_and(|(proposal, fields)| {
                 given.kind.is_none_or(|kind| kind == proposal.kind)
                     && body.is_none_or(|body| *body == proposal.body)
-                    && fields.holds(given)
+                    && fields.unchanged_by(given)
             })
     }
 
@@ -655,16 +664,14 @@ pub fn view(replay: &Replay, outside: &Outside) -> View {
     view
 }
 
-#[must_use]
-pub fn as_it_is(replay: &Replay, outside: &Outside, proposal: &ProposalId) -> Option<Item> {
-    let fold = Fold::new(replay, outside);
-    fold.queued
-        .get(proposal)
-        .map(|standing| fold.item(standing))
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Cleared {
+    pub now: Item,
+    pub without_waits: Item,
 }
 
 #[must_use]
-pub fn with_no_wait(replay: &Replay, outside: &Outside, proposal: &ProposalId) -> Option<Item> {
+pub fn cleared(replay: &Replay, outside: &Outside, proposal: &ProposalId) -> Option<Cleared> {
     let fold = Fold::new(replay, outside);
     let standing = fold.queued.get(proposal)?;
     let fields = Fields {
@@ -672,10 +679,13 @@ pub fn with_no_wait(replay: &Replay, outside: &Outside, proposal: &ProposalId) -
         waits: None,
         ..standing.fields.clone()
     };
-    Some(fold.item(&Standing {
-        proposal: standing.proposal,
-        fields: &fields,
-    }))
+    Some(Cleared {
+        now: fold.item(standing),
+        without_waits: fold.item(&Standing {
+            proposal: standing.proposal,
+            fields: &fields,
+        }),
+    })
 }
 
 fn by_opener(one: &Item, other: &Item) -> Ordering {
