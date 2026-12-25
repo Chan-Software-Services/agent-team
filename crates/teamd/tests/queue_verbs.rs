@@ -8,12 +8,13 @@ use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::sync::Arc;
 use std::thread;
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime};
 
 use serde_json::{Value, json};
 use team_api::client::Client;
 use team_api::wire::{
-    QueueApproveRequest, QueueDropRequest, QueueFields, QueueProposeRequest, QueueTakeRequest,
+    QueueAmendRequest, QueueApproveRequest, QueueDropRequest, QueueFields, QueueProposeRequest,
+    QueueReadyRequest, QueueTakeRequest,
 };
 use team_clock::{Clock, FakeClock, Timestamp};
 use team_core::bodies::STORE;
@@ -225,6 +226,193 @@ fn propose_writes_the_body_and_logs_its_defaults_and_amend_changes_and_clears_fi
     assert_eq!(amend["size"], "L");
     assert_eq!(amend["body"], json!(BodyHash::of(b"# The work, longer\n")));
     assert!(amend.get("project").is_none(), "{amend}");
+}
+
+#[test]
+fn an_amend_that_leaves_every_field_as_it_was_is_refused_and_logs_nothing() {
+    let local = Local::new(&[opened("T7", "proj")]);
+    let mut writer = local.writer();
+    let clock = clock();
+    let whole = Fields {
+        kind: Some(ProposalKind::Work),
+        priority: Some(3),
+        size: Some(ProposalSize::Small),
+        path: Some("feature".to_owned()),
+        after: Some(vec!["T7 merged".to_owned()]),
+        waits: Some("Daniel's word".to_owned()),
+        from: Some(vec![task("T7")]),
+        guarded: Some("bin/team-merge".to_owned()),
+        alone: Some(true),
+        takes: Some(vec![id("another")]),
+        ..fields("proj", "the work")
+    };
+    propose(&local, &mut writer, "another", &clock);
+    local.change(
+        &mut writer,
+        Change::Propose {
+            proposal: id("a-slug"),
+            fields: whole.clone(),
+            body: b"# The work\n".to_vec(),
+            projects: projects(),
+        },
+        &clock,
+    );
+    propose(&local, &mut writer, "bare", &clock);
+    let before = local.ledger();
+    let emptied = Fields {
+        path: Some(String::new()),
+        after: Some(Vec::new()),
+        waits: Some(String::new()),
+        from: Some(Vec::new()),
+        guarded: Some(String::new()),
+        alone: Some(false),
+        takes: Some(Vec::new()),
+        ..Fields::default()
+    };
+    for (proposal, fields, body) in [
+        ("a-slug", whole.clone(), Some(b"# The work\n".to_vec())),
+        (
+            "a-slug",
+            Fields {
+                waits: Some("Daniel's word".to_owned()),
+                ..Fields::default()
+            },
+            None,
+        ),
+        ("a-slug", Fields::default(), Some(b"# The work\n".to_vec())),
+        ("bare", emptied, None),
+    ] {
+        let refused = local.refusal(
+            &mut writer,
+            Change::Amend {
+                proposal: id(proposal),
+                fields,
+                body,
+                projects: projects(),
+            },
+            &clock,
+        );
+        assert!(
+            refused.contains(&format!(
+                "{proposal}: the amend leaves every field as it was, so nothing is logged"
+            )),
+            "{refused}"
+        );
+    }
+    assert_eq!(local.ledger(), before);
+
+    let one_changed = local.change(
+        &mut writer,
+        Change::Amend {
+            proposal: id("a-slug"),
+            fields: Fields {
+                priority: Some(1),
+                ..whole
+            },
+            body: None,
+            projects: projects(),
+        },
+        &clock,
+    );
+    assert_eq!(one_changed.lines, ["amended a-slug"]);
+}
+
+fn ready(proposal: &str) -> Change {
+    Change::Ready {
+        proposal: id(proposal),
+        projects: projects(),
+        now: SystemTime::UNIX_EPOCH + Duration::from_secs(1_796_119_200),
+    }
+}
+
+fn wait(local: &Local, writer: &mut Writer, proposal: &str, clock: &FakeClock) {
+    local.change(
+        writer,
+        Change::Amend {
+            proposal: id(proposal),
+            fields: Fields {
+                after: Some(vec!["T7 merged".to_owned(), "another".to_owned()]),
+                waits: Some("Daniel's word on step 5b".to_owned()),
+                ..Fields::default()
+            },
+            body: None,
+            projects: projects(),
+        },
+        clock,
+    );
+}
+
+#[test]
+fn ready_clears_every_wait_of_a_proposal_once_and_only_when_nothing_else_holds_it() {
+    let local = Local::new(&[opened("T7", "proj"), opened("T8", "proj")]);
+    let mut writer = local.writer();
+    let clock = clock();
+    for proposal in ["a-slug", "another", "taker", "built"] {
+        propose(&local, &mut writer, proposal, &clock);
+    }
+    wait(&local, &mut writer, "a-slug", &clock);
+    let before = local.ledger();
+    let refused = local.refusal(&mut writer, ready("a-slug"), &clock);
+    assert!(
+        refused.contains(
+            "a-slug: it would still not be ready, so nothing is logged: it waits for its approval"
+        ),
+        "{refused}"
+    );
+    assert_eq!(local.ledger(), before);
+
+    approve(&local, &mut writer, "a-slug", &clock);
+    let changed = local.change(&mut writer, ready("a-slug"), &clock);
+    assert_eq!(changed.lines, ["a-slug is ready: its waits are cleared"]);
+    assert_eq!(
+        local.ledger().last().expect("a line"),
+        &json!({"ts": "2026-12-01T10:00:00Z", "task": "team", "event": "proposal-amended",
+            "proposal": "a-slug", "after": [], "waits": ""})
+    );
+
+    let before = local.ledger();
+    let again = local.change(&mut writer, ready("a-slug"), &clock);
+    assert_eq!(
+        again.lines,
+        ["a-slug is ready already: it waits on nothing"]
+    );
+    assert_eq!(local.ledger(), before);
+
+    for proposal in ["taker", "built"] {
+        approve(&local, &mut writer, proposal, &clock);
+    }
+    local.change(
+        &mut writer,
+        Change::Amend {
+            proposal: id("taker"),
+            fields: Fields {
+                takes: Some(vec![id("a-slug")]),
+                ..Fields::default()
+            },
+            body: None,
+            projects: projects(),
+        },
+        &clock,
+    );
+    local.change(
+        &mut writer,
+        Change::Take {
+            task: task("T8"),
+            proposals: vec![id("built")],
+            part: false,
+        },
+        &clock,
+    );
+    let before = local.ledger();
+    for (proposal, holds) in [
+        ("a-slug", "taker takes it"),
+        ("built", "T8 opened it"),
+        ("never", "never"),
+    ] {
+        let refused = local.refusal(&mut writer, ready(proposal), &clock);
+        assert!(refused.contains(holds), "{refused}");
+    }
+    assert_eq!(local.ledger(), before);
 }
 
 #[test]
@@ -1080,6 +1268,25 @@ fn the_verbs_run_through_the_socket_and_the_queue_lists_what_they_logged() {
             .lines,
         ["approved a-slug by the coordinator"]
     );
+    client
+        .queue_amend(&QueueAmendRequest {
+            proposal: "a-slug".to_owned(),
+            fields: QueueFields {
+                waits: Some("a word from the makers".to_owned()),
+                ..QueueFields::default()
+            },
+            body: None,
+        })
+        .expect("amended");
+    assert_eq!(
+        client
+            .queue_ready(&QueueReadyRequest {
+                proposal: "a-slug".to_owned(),
+            })
+            .expect("ready")
+            .lines,
+        ["a-slug is ready: its waits are cleared"]
+    );
     let item = client
         .queue()
         .expect("the queue")
@@ -1127,6 +1334,8 @@ fn the_verbs_run_through_the_socket_and_the_queue_lists_what_they_logged() {
         [
             "proposal-proposed",
             "proposal-approved",
+            "proposal-amended",
+            "proposal-amended",
             "proposal-opened",
             "proposal-proposed",
             "proposal-dropped"
@@ -1144,9 +1353,18 @@ fn the_verbs_are_refused_off_the_lease() {
         .queue_propose(&proposing("a-slug"))
         .expect_err("refused")
         .to_string();
-    assert!(
-        refused.starts_with("m1 released the lease: teamd appends nothing here"),
-        "{refused}"
-    );
+    let ready = served
+        .client
+        .queue_ready(&QueueReadyRequest {
+            proposal: "a-slug".to_owned(),
+        })
+        .expect_err("refused")
+        .to_string();
+    for refused in [refused, ready] {
+        assert!(
+            refused.starts_with("m1 released the lease: teamd appends nothing here"),
+            "{refused}"
+        );
+    }
     assert!(home.ledger().is_empty());
 }

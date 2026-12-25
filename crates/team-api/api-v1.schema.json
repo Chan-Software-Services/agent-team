@@ -321,6 +321,16 @@
         "$ref": "#/$defs/QueueChangeAnswer"
       }
     },
+    "queue_ready": {
+      "method": "POST",
+      "path": "/v1/queue/ready",
+      "request": {
+        "$ref": "#/$defs/QueueReadyRequest"
+      },
+      "answer": {
+        "$ref": "#/$defs/QueueChangeAnswer"
+      }
+    },
     "queue_approve": {
       "method": "POST",
       "path": "/v1/queue/approve",
@@ -5136,6 +5146,17 @@
       "required": [
         "proposal",
         "fields"
+      ]
+    },
+    "QueueReadyRequest": {
+      "type": "object",
+      "properties": {
+        "proposal": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "proposal"
       ]
     },
     "QueueApproveRequest": {

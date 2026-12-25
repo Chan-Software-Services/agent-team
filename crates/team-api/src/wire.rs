@@ -1195,6 +1195,11 @@ pub struct QueueAmendRequest {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct QueueReadyRequest {
+    pub proposal: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct QueueApproveRequest {
     pub proposal: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]

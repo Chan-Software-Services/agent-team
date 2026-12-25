@@ -7,9 +7,9 @@ use team_model::event::{
     FindingFate, FindingNote, ProposalApprovedBy, ProposalKind, ProposalSize, proposal_paths,
 };
 use team_model::ids::{BodyHash, DoorRef, FindingId, ProposalId, TEAM_TASK, TaskId, Ts};
-use team_model::proposal::{ProposalInput, ProposalState};
+use team_model::proposal::{ProposalInput, ProposalState, Readiness};
 
-use crate::queue::{View, after_form};
+use crate::queue::{self, Outside, View, after_form};
 use crate::replay::Replay;
 
 pub const EXPIRE_DAYS: i64 = 30;
@@ -260,6 +260,27 @@ pub fn amend(
             "{proposal}: an amend changes at least one field or the body"
         )));
     }
+    let event = amended(replay, proposal, fields, body, projects, at)?;
+    if replay.queue.holds(proposal, fields, body) {
+        return Err(refused(format!(
+            "{proposal}: the amend leaves every field as it was, so nothing is logged"
+        )));
+    }
+    Ok(event)
+}
+
+fn amended(
+    replay: &Replay,
+    proposal: &ProposalId,
+    fields: &Fields,
+    body: Option<&BodyHash>,
+    projects: &Projects,
+    at: &Ts,
+) -> Result<Value, Error> {
+    replay
+        .queue
+        .proposals()
+        .next(proposal, ProposalInput::Amend)?;
     let mut problems = Vec::new();
     for (key, emptied) in [
         ("project", fields.project.as_deref() == Some("")),
@@ -281,6 +302,64 @@ pub fn amend(
         event.insert("body".to_owned(), json!(body));
     }
     Ok(Value::Object(event))
+}
+
+pub fn ready(
+    replay: &Replay,
+    outside: &Outside,
+    proposal: &ProposalId,
+    at: &Ts,
+) -> Result<Changes, Error> {
+    if let Some(task) = replay.queue.opened_by(proposal) {
+        return Err(refused(format!(
+            "{proposal}: {task} opened it, so it is ready for no other task"
+        )));
+    }
+    replay
+        .queue
+        .proposals()
+        .next(proposal, ProposalInput::Amend)?;
+    let (Some(now), Some(cleared)) = (
+        queue::as_it_is(replay, outside, proposal),
+        queue::with_no_wait(replay, outside, proposal),
+    ) else {
+        return Err(refused(format!(
+            "{proposal}: no task opens it: it is filed, or it left the queue with the proposal that takes it"
+        )));
+    };
+    if now.readiness == Readiness::Ready {
+        return Ok(Changes {
+            events: Vec::new(),
+            lines: vec![format!("{proposal} is ready already: it waits on nothing")],
+        });
+    }
+    let mut holds = Vec::new();
+    if !cleared.reasons.is_empty() {
+        holds.push(format!("it waits for {}", listing(&cleared.reasons)));
+    }
+    holds.extend(cleared.problems.iter().cloned());
+    holds.extend(
+        takers(replay, proposal)
+            .iter()
+            .map(|taker| format!("{taker} takes it")),
+    );
+    if cleared.readiness != Readiness::Ready {
+        return Err(refused(format!(
+            "{proposal}: it would still not be ready, so nothing is logged: {}",
+            holds.join("; ")
+        )));
+    }
+    let mut event = line(at, TEAM_TASK, "proposal-amended", proposal);
+    Fields {
+        after: (!now.after.is_empty()).then(Vec::new),
+        waits: now.waits.as_ref().map(|_| String::new()),
+        ..Fields::default()
+    }
+    .write(&mut event, true);
+    Ok(Changes {
+        events: vec![Value::Object(event)],
+        lines: vec![format!("{proposal} is ready: its waits are cleared")],
+    })
 }
 
 pub fn approve(
@@ -669,7 +748,7 @@ pub fn set(replay: &Replay, table: &str, projects: &Projects, at: &Ts) -> Result
             }
         }
         if problems.is_empty() {
-            match amend(replay, &proposal, &fields, None, projects, at) {
+            match amended(replay, &proposal, &fields, None, projects, at) {
                 Ok(event) => changes.events.push(event),
                 Err(error) => problems.extend(error.to_string().lines().map(|line| {
                     line.strip_prefix(&format!("{proposal}: "))

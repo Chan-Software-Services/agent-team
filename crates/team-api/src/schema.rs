@@ -22,10 +22,10 @@ use crate::wire::{
     NoticeJudgeAnswer, NoticeJudgeRequest, NoticeListAnswer, OweAddAnswer, OweAddRequest,
     OweDoneAnswer, OweDoneRequest, OweListAnswer, OweRenewAnswer, OweRenewRequest, PostAnswer,
     PostInboxAnswer, PostInboxRequest, PostRequest, QueueAmendRequest, QueueAnswer,
-    QueueApproveRequest, QueueChangeAnswer, QueueDropRequest, QueueProposeRequest, QueueSetRequest,
-    QueueTakeRequest, ReadWordAnswer, ReadWordRequest, ReportShowAnswer, SessionsAnswer, Status,
-    StreamFrame, UptakeAnswer, UptakeQuery, UptimeRunAnswer, UptimeStatusAnswer, ZoneSetAnswer,
-    ZoneSetRequest,
+    QueueApproveRequest, QueueChangeAnswer, QueueDropRequest, QueueProposeRequest,
+    QueueReadyRequest, QueueSetRequest, QueueTakeRequest, ReadWordAnswer, ReadWordRequest,
+    ReportShowAnswer, SessionsAnswer, Status, StreamFrame, UptakeAnswer, UptakeQuery,
+    UptimeRunAnswer, UptimeStatusAnswer, ZoneSetAnswer, ZoneSetRequest,
 };
 
 pub const SCHEMA_FILE: &str = "crates/team-api/api-v1.schema.json";
@@ -257,6 +257,10 @@ fn types(verb: Verb, generator: &mut SchemaGenerator) -> (Option<Value>, Option<
         ),
         Verb::QueueAmend => (
             Some(generator.subschema_for::<QueueAmendRequest>().to_value()),
+            Some(generator.subschema_for::<QueueChangeAnswer>().to_value()),
+        ),
+        Verb::QueueReady => (
+            Some(generator.subschema_for::<QueueReadyRequest>().to_value()),
             Some(generator.subschema_for::<QueueChangeAnswer>().to_value()),
         ),
         Verb::QueueApprove => (

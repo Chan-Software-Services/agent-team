@@ -42,6 +42,7 @@ const UPTIME_RUN: &str = "/v1/uptime/run";
 const QUEUE: &str = "/v1/queue";
 const QUEUE_PROPOSE: &str = "/v1/queue/propose";
 const QUEUE_AMEND: &str = "/v1/queue/amend";
+const QUEUE_READY: &str = "/v1/queue/ready";
 const QUEUE_APPROVE: &str = "/v1/queue/approve";
 const QUEUE_DROP: &str = "/v1/queue/drop";
 const QUEUE_TAKE: &str = "/v1/queue/take";
@@ -107,6 +108,7 @@ pub fn route(verb: Verb) -> (Method, &'static str) {
         Verb::Queue => (Method::Get, QUEUE),
         Verb::QueuePropose => (Method::Post, QUEUE_PROPOSE),
         Verb::QueueAmend => (Method::Post, QUEUE_AMEND),
+        Verb::QueueReady => (Method::Post, QUEUE_READY),
         Verb::QueueApprove => (Method::Post, QUEUE_APPROVE),
         Verb::QueueDrop => (Method::Post, QUEUE_DROP),
         Verb::QueueTake => (Method::Post, QUEUE_TAKE),
@@ -202,6 +204,7 @@ pub enum Target {
     Queue,
     QueuePropose,
     QueueAmend,
+    QueueReady,
     QueueApprove,
     QueueDrop,
     QueueTake,
@@ -269,6 +272,7 @@ impl Target {
             Target::Queue => Verb::Queue,
             Target::QueuePropose => Verb::QueuePropose,
             Target::QueueAmend => Verb::QueueAmend,
+            Target::QueueReady => Verb::QueueReady,
             Target::QueueApprove => Verb::QueueApprove,
             Target::QueueDrop => Verb::QueueDrop,
             Target::QueueTake => Verb::QueueTake,
@@ -341,6 +345,7 @@ impl Target {
             | Target::Queue
             | Target::QueuePropose
             | Target::QueueAmend
+            | Target::QueueReady
             | Target::QueueApprove
             | Target::QueueDrop
             | Target::QueueTake
@@ -406,6 +411,7 @@ impl Target {
             QUEUE => Target::Queue,
             QUEUE_PROPOSE => Target::QueuePropose,
             QUEUE_AMEND => Target::QueueAmend,
+            QUEUE_READY => Target::QueueReady,
             QUEUE_APPROVE => Target::QueueApprove,
             QUEUE_DROP => Target::QueueDrop,
             QUEUE_TAKE => Target::QueueTake,

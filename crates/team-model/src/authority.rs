@@ -265,6 +265,7 @@ pub enum Verb {
     Queue,
     QueuePropose,
     QueueAmend,
+    QueueReady,
     QueueApprove,
     QueueDrop,
     QueueTake,
@@ -330,6 +331,7 @@ impl Verb {
         Verb::Queue,
         Verb::QueuePropose,
         Verb::QueueAmend,
+        Verb::QueueReady,
         Verb::QueueApprove,
         Verb::QueueDrop,
         Verb::QueueTake,
@@ -396,6 +398,7 @@ impl Verb {
             Verb::Queue => "queue",
             Verb::QueuePropose => "queue_propose",
             Verb::QueueAmend => "queue_amend",
+            Verb::QueueReady => "queue_ready",
             Verb::QueueApprove => "queue_approve",
             Verb::QueueDrop => "queue_drop",
             Verb::QueueTake => "queue_take",
@@ -445,6 +448,7 @@ impl Verb {
             Verb::UptimeRun => Some("checks no production"),
             Verb::QueuePropose
             | Verb::QueueAmend
+            | Verb::QueueReady
             | Verb::QueueApprove
             | Verb::QueueDrop
             | Verb::QueueTake
@@ -531,6 +535,7 @@ const COMMAND_LINE: &[Verb] = &[
     Verb::Queue,
     Verb::QueuePropose,
     Verb::QueueAmend,
+    Verb::QueueReady,
     Verb::QueueApprove,
     Verb::QueueDrop,
     Verb::QueueTake,

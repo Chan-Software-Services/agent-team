@@ -12,6 +12,7 @@ use team_model::lifecycle::{Cause, LifecycleState, ParkOrigin, PathRow, Phase, S
 use team_model::proposal::{Fact, Proposal, ProposalState, Proposals, Rank, Readiness, readiness};
 
 use crate::bodies::Store;
+use crate::proposing;
 use crate::replay::Replay;
 
 mod waits;
@@ -53,6 +54,33 @@ struct Fields {
     opened: Option<TaskId>,
     proposed: Ts,
     body_set: Ts,
+}
+
+impl Fields {
+    fn holds(&self, given: &proposing::Fields) -> bool {
+        fn kept<T: PartialEq>(given: Option<&T>, held: &T) -> bool {
+            given.is_none_or(|given| given == held)
+        }
+        let same = |given: Option<&String>, held: Option<&String>| {
+            given.is_none_or(|given| said(given).as_ref() == held)
+        };
+        kept(given.project.as_ref(), &self.project)
+            && kept(given.summary.as_ref(), &self.summary)
+            && given
+                .priority
+                .is_none_or(|priority| self.priority.as_u64() == Some(priority))
+            && kept(given.size.as_ref(), &self.size)
+            && same(given.path.as_ref(), self.path.as_ref())
+            && kept(given.after.as_ref(), &self.after)
+            && same(
+                given.waits.as_ref(),
+                self.waits.as_ref().map(|wait| &wait.text),
+            )
+            && kept(given.from.as_ref(), &self.from)
+            && same(given.guarded.as_ref(), self.guarded.as_ref())
+            && kept(given.alone.as_ref(), &self.alone)
+            && kept(given.takes.as_ref(), &self.takes)
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
@@ -184,6 +212,22 @@ impl Queue {
             .get(task)
             .map(|facts| facts.archives.clone())
             .unwrap_or_default()
+    }
+
+    pub(crate) fn holds(
+        &self,
+        id: &ProposalId,
+        given: &proposing::Fields,
+        body: Option<&BodyHash>,
+    ) -> bool {
+        self.proposals
+            .get(id)
+            .zip(self.fields.get(id))
+            .is_some_and(|(proposal, fields)| {
+                given.kind.is_none_or(|kind| kind == proposal.kind)
+                    && body.is_none_or(|body| *body == proposal.body)
+                    && fields.holds(given)
+            })
     }
 
     pub(crate) fn name(&mut self, line: &Value) {
@@ -609,6 +653,29 @@ pub fn view(replay: &Replay, outside: &Outside) -> View {
     view.waiting.sort_by_key(Item::rank);
     view.opened.sort_by(by_opener);
     view
+}
+
+#[must_use]
+pub fn as_it_is(replay: &Replay, outside: &Outside, proposal: &ProposalId) -> Option<Item> {
+    let fold = Fold::new(replay, outside);
+    fold.queued
+        .get(proposal)
+        .map(|standing| fold.item(standing))
+}
+
+#[must_use]
+pub fn with_no_wait(replay: &Replay, outside: &Outside, proposal: &ProposalId) -> Option<Item> {
+    let fold = Fold::new(replay, outside);
+    let standing = fold.queued.get(proposal)?;
+    let fields = Fields {
+        after: Vec::new(),
+        waits: None,
+        ..standing.fields.clone()
+    };
+    Some(fold.item(&Standing {
+        proposal: standing.proposal,
+        fields: &fields,
+    }))
 }
 
 fn by_opener(one: &Item, other: &Item) -> Ordering {
