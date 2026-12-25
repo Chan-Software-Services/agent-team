@@ -2284,7 +2284,8 @@ write_confined() {
   open_topic T7
   run_bin -0 team-worker T7 topic "$wt1" -- go
   write_confined topic topic.proj "$(role_writes topic T7-topic)"
-  # A builder beside them keeps the key's word, here none.
+  # A builder beside them keeps the key's word, here none, and with no test command has no route.
+  unrouted
   open_task T7
   run_bin -0 team-worker T7 builder "$wt1" -- go
   assert_equal "$(confinement "$(generated settings builder)")" "$UNCONFINED"
