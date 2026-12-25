@@ -14,8 +14,8 @@ use team_platform::contract::Subject;
 use team_platform::{Environment, Platform, ServiceSpec, ServiceStatus};
 use team_platform_macos::MacPlatform;
 
-const NO_PLATFORM: &str = "AGENT_TEAM_LIVE_LAUNCHD=1 asks for the live service case, and this process gives no platform to run it on: set HOME or unset it";
-const NO_DOMAIN: &str = "AGENT_TEAM_LIVE_LAUNCHD=1 asks for the live service case, and no launchd GUI domain answers launchctl print gui/<uid>: run it in a logged-in desktop session or unset it";
+const NO_PLATFORM: &str = "AGENT_TEAM_LIVE_LAUNCHD=1 asks for the live service case, and this process gives no platform to run it on: set HOME, or unset AGENT_TEAM_LIVE_LAUNCHD";
+const NO_DOMAIN: &str = "AGENT_TEAM_LIVE_LAUNCHD=1 asks for the live service case, and no launchd GUI domain answers launchctl print gui/<uid>: run it in a logged-in desktop session, or unset AGENT_TEAM_LIVE_LAUNCHD";
 
 struct Mac;
 
