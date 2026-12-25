@@ -19,13 +19,13 @@
 // shuts. It answers 400 to a head it does not relay, 431 to a head not complete in 64 KiB, and 502
 // when the server does not take the connection.
 //
-// A client's connection carries one request. A whole-address request asks its server to close
-// after the answer (`Connection: close`), and whether or not the server does, only the request's
-// own bytes are sent on: its head and its body, counted by its Content-Length or read as chunks.
-// The first byte past them would be a second request's, which may name another host: it is not
-// sent on, and the connection is ended there, the first answer with it if that is still coming.
-// A request that asks for an upgrade is the one whose later bytes go on, once its server has
-// answered 101.
+// A client's connection carries one request. A whole-address request that asks for no upgrade
+// asks its server to close after the answer (`Connection: close`), and whether or not the server
+// does, only a request's own bytes are sent on: its head and its body, counted by its
+// Content-Length or read as chunks. The first byte past them would be a second request's, which
+// may name another host: it is not sent on, and the connection is ended there, the first answer
+// with it if that is still coming. A request that asks for an upgrade, sent on with
+// `Connection: Upgrade`, is the one whose later bytes go on, once its server has answered 101.
 //
 // Its listener is not unref'ed: one left open keeps its process alive, so a leak shows.
 import { connect, createServer } from "node:net";

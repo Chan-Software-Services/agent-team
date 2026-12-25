@@ -171,7 +171,8 @@ describe("the way out", () => {
     assert.deepEqual(second.seen, [], "the second request is ended unanswered");
   });
 
-  // What follows a body is a second request's, here in the same write as the body's end.
+  // A second request's head, which these tests write once a request has ended: after its body, or
+  // after its answer.
   const next = "GET http://127.0.0.1:9/next HTTP/1.1\r\nHost: 127.0.0.1:9\r\nCookie: of=next\r\n\r\n";
 
   test("sends on a body that comes in pieces, whole, and nothing past its Content-Length", async (t) => {
