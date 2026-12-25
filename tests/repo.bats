@@ -3105,7 +3105,7 @@ ci_needed() {
 # successful CI run through the Actions API, else copies from the checkout, and which it alone may
 # read: its token reads the repository and its Actions runs, and no other job's token reads the
 # Actions API.
-@test "test-shards splits by the timings shard-plan reads from the merge queue's latest successful run, and only shard-plan reads the Actions API" {
+@test "test-shards splits by the timings shard-plan reads from the merge queue's latest successful run that landed, and only shard-plan reads the Actions API" {
   local ci=$REPO_ROOT/.github/workflows/ci.yml id ids plan shards
   job_block() { sed -n "/^jobs:\$/,\$p" "$ci" | sed -n "/^  $1:\$/,/^  [a-z_-]*:\$/p" | sed '$d'; }
   plan=$(job_block shard-plan | grep -v '^ *#')
@@ -3116,8 +3116,8 @@ ci_needed() {
   grep -qx '    runs-on: ubuntu-24.04' <<<"$plan"
   grep -qx '    timeout-minutes: 5' <<<"$plan"
   grep -qxF '          GH_TOKEN: ${{ github.token }}' <<<"$plan"
-  # It writes the merge queue's latest successful run's timings, else warns and copies the committed
-  # file, so it never fails the run, and uploads either as timings.
+  # It writes the timings of the merge queue's latest successful run that landed, else warns and
+  # copies the committed file, so it never fails the run, and uploads either as timings.
   grep -qF '::warning::' <<<"$plan"
   grep -qxF '            cp tests/timings.tsv timings/timings.tsv' <<<"$plan"
   grep -qx '      - uses: actions/upload-artifact@[0-9a-f]\{40\} # v[0-9.]*' <<<"$plan"
@@ -4766,7 +4766,7 @@ SH
   [[ $output != *::warning* ]]
 
   # A failing file fails the run, the warning beside it; TESTS_TIMINGS names the timings file,
-  # as CI's shard-plan hands on the merge queue's latest successful run's.
+  # as CI's shard-plan hands on those of the merge queue's latest successful run that landed.
   mv "$copy/tests/timings.tsv" "$BATS_TEST_TMPDIR/timings.tsv"
   echo '@test "fails" { false; }' >"$copy/tests/fail.bats"
   GITHUB_ACTIONS=true TESTS_TIMINGS=$BATS_TEST_TMPDIR/timings.tsv TEAM_JOBS=5 TESTS_SLOWER_BY=1 \
@@ -5328,14 +5328,24 @@ usage: tests/bounded-waits [<file>...]"
   assert_contains "$output" "Names each while or until loop in the tests' source that polls with sleep or pause"
 }
 
-# The base the whole-tree test below judges the change from, in the repository at <dir>: HEAD's
-# first parent when HEAD has a second (a pull request's merge commit, or a merge queue's trial
-# commit, whose first parent is what it merges onto), else the merge base with origin/dev when that
-# resolves; printed with nothing else, and nothing when neither is there: executables_base <dir>
+# The base the whole-tree test below judges the change from, in the repository at <dir>. On a merge
+# whose second parent is on origin/dev while HEAD is not, a branch that merged dev, the merge base
+# with origin/dev: that merge's first parent is the branch's own old tip, from which dev's lines
+# would count as the branch's. On any other merge, and on any merge with no origin/dev, HEAD's
+# first parent: a pull request's merge commit and a merge queue's trial commit have the pull
+# request's head as their second parent and what they merge onto as their first, and a merge that
+# is on origin/dev is its own merge base with it, from which nothing would be judged. On no merge,
+# the merge base with origin/dev when that resolves. Printed with nothing else, and nothing when no
+# base is there: executables_base <dir>
 executables_base() {
   local dir=${1:?}
   if git -C "${dir:?}" rev-parse -q --verify 'HEAD^2' >/dev/null; then
-    git -C "${dir:?}" rev-parse 'HEAD^1'
+    if git -C "${dir:?}" merge-base --is-ancestor HEAD origin/dev 2>/dev/null ||
+      ! git -C "${dir:?}" merge-base --is-ancestor 'HEAD^2' origin/dev 2>/dev/null; then
+      git -C "${dir:?}" rev-parse 'HEAD^1'
+    else
+      git -C "${dir:?}" merge-base origin/dev HEAD
+    fi
   elif git -C "${dir:?}" rev-parse -q --verify origin/dev >/dev/null; then
     git -C "${dir:?}" merge-base origin/dev HEAD
   fi
@@ -5413,8 +5423,8 @@ executables_judge() {
   assert_equal "$output" ""
 }
 
-@test "the whole-tree test's base is HEAD's first parent on a merge, else the merge base with origin/dev, else none" {
-  local repo=$BATS_TEST_TMPDIR/repo base side
+@test "the whole-tree test's base is the merge base with origin/dev on a branch that merged dev, HEAD's first parent on any other merge, else the merge base with origin/dev, else none" {
+  local repo=$BATS_TEST_TMPDIR/repo base side own merged
   executables_fixture "$repo"
   base=$(git -C "${repo:?}" rev-parse HEAD)
   # A branch, no origin/dev: no base.
@@ -5434,12 +5444,32 @@ executables_judge() {
   git -C "${repo:?}" update-ref refs/remotes/origin/dev HEAD
   git -C "${repo:?}" checkout -q feat
   assert_equal "$(executables_base "$repo")" "$base"
-  # A merge commit: its first parent, with or without origin/dev.
+  # The branch merges the moved dev: the merge base with origin/dev, dev's tip here, and not the
+  # merge's first parent, the branch's own old tip, from which dev's lines would count as its own.
   side=$(git -C "${repo:?}" rev-parse moved)
-  git -C "${repo:?}" merge -q --no-ff -m "Merge pull request #1" "$side"
-  assert_equal "$(executables_base "$repo")" "$(git -C "${repo:?}" rev-parse 'HEAD^1')"
+  own=$(git -C "${repo:?}" rev-parse HEAD)
+  git -C "${repo:?}" merge -q --no-ff -m "Merge remote-tracking branch 'origin/dev' into feat" "$side"
+  merged=$(git -C "${repo:?}" rev-parse HEAD)
+  assert_equal "$(git -C "${repo:?}" rev-parse 'HEAD^1')" "$own"
+  assert_equal "$(executables_base "$repo")" "$side"
+  # That merge with no origin/dev: its first parent, as any merge's.
   git -C "${repo:?}" update-ref -d refs/remotes/origin/dev
-  assert_equal "$(executables_base "$repo")" "$(git -C "${repo:?}" rev-parse 'HEAD^1')"
+  assert_equal "$(executables_base "$repo")" "$own"
+  # That merge once it is on dev itself: its first parent, since it is its own merge base with
+  # origin/dev, from which the test would judge nothing.
+  git -C "${repo:?}" update-ref refs/remotes/origin/dev "$merged"
+  assert_equal "$(executables_base "$repo")" "$own"
+  # A merge whose second parent is not on dev, as CI's trial merge has a pull request's head: its
+  # first parent, which is not the merge base with origin/dev here, since that is dev's tip.
+  git -C "${repo:?}" update-ref refs/remotes/origin/dev "$side"
+  git -C "${repo:?}" checkout -q -b pull "$base"
+  echo pull >"$repo/pull.txt"
+  git -C "${repo:?}" add pull.txt
+  git -C "${repo:?}" commit -q -m "chore: pull"
+  git -C "${repo:?}" checkout -q feat
+  git -C "${repo:?}" merge -q --no-ff -m "Merge pull request #1" pull
+  assert_equal "$(git -C "${repo:?}" merge-base origin/dev HEAD)" "$side"
+  assert_equal "$(executables_base "$repo")" "$merged"
 }
 
 # test-shards' checkout is a shallow one, deep enough for HEAD^1, which the whole-tree test above
@@ -6148,19 +6178,32 @@ $planted:28: rm -rf \"\${x:-}\""
   assert_equal "$output" $'1\t2000\ttests/c.bats\n2\t1000\ttests/a.bats\n2\t500\ttests/b.bats'
 }
 
-# tests/shards update in a checkout of its own, on a gh stub whose CI run 4242 has two
-# test-shards jobs and two jobs of other names, the test job's log holding a bats line too, over
-# timings whose macOS seconds it keeps, since CI runs no bats on macOS; then with --to, and on a
-# checkout with more files than the run timed.
+# Makes <copy> a git checkout on dev whose one commit is its origin/dev too, and prints that
+# commit, the head of a run that landed: shards_landed <copy>
+shards_landed() {
+  local copy=${1:?}
+  git init -q -b dev "$copy"
+  git -C "${copy:?}" commit -q --allow-empty -m "chore: landed"
+  git -C "${copy:?}" update-ref refs/remotes/origin/dev HEAD
+  git -C "${copy:?}" rev-parse HEAD
+}
+
+# tests/shards update in a git checkout of its own, on a gh stub whose CI run 4242, the merge
+# queue's one run, whose head is on the checkout's origin/dev, has two test-shards jobs and two
+# jobs of other names, the test job's log holding a bats line too, over timings whose macOS seconds
+# it keeps, since CI runs no bats on macOS; then with --to, and on a checkout with more files than
+# the run timed.
 @test "tests/shards update writes one row per file from the shard jobs' logs, its Linux seconds, and its macOS ones kept from the timings, else empty, to --to's file if given, and keeps the timings from a run that timed under half the files" {
   local copy=$BATS_TEST_TMPDIR/copy
   unset TEAM_HOME
   mkdir -p "$copy/tests"
   copy_bin "$copy/bin"
   link_shared tests-shards "$REPO_ROOT/tests/shards" "$copy/tests/shards"
+  shards_landed "$copy" >"$STUB_FIXTURES/landed"
   stub_script gh <<'SH'
 case "$*" in
-  "run list --workflow ci.yml --event merge_group --status success --limit 1 --json databaseId --jq .[0].databaseId // empty") echo 4242 ;;
+  "run list --workflow ci.yml --event merge_group --status success --limit 20 --json databaseId,headSha --jq .[] | [.databaseId, .headSha] | @tsv")
+    printf '4242\t%s\n' "$(cat "$STUB_FIXTURES/landed")" ;;
   "run view 4242 --json jobs,headSha,createdAt")
     echo '{"headSha": "abcdef1234567890", "createdAt": "2026-10-31T12:00:00Z", "jobs": [
       {"databaseId": 11, "name": "test-shards (1)"}, {"databaseId": 12, "name": "test-shards (2)"},
@@ -6221,27 +6264,40 @@ $(printf 'file\tlinux\tmacos\ntests/a.bats\t12\t30\ntests/b.bats\t7\t\ntests/c.b
   assert_equal "$(cat "$copy/tests/timings.tsv")" "$(printf '# timings\nfile\tlinux\tmacos\ntests/a.bats\t10\t30')"
 }
 
-# tests/shards update with no run id, on a gh stub whose runs, newest first, are a dispatched run
-# of another branch and a merge queue's, and which lists them as gh does: --event's alone, all
-# without it. With no run id, update reads the merge queue's runs alone, so no other run's seconds
-# are read to plan CI's shards.
-@test "tests/shards update with no run id reads the merge queue's latest successful run, never a newer run of another branch, and reads a given run whatever its event" {
-  local copy=$BATS_TEST_TMPDIR/copy
+# tests/shards update with no run id, in a git checkout of its own, on a gh stub whose runs, newest
+# first, are a dispatched run of another branch and the merge queue's, and which lists them as gh
+# does: --event's alone, all without it, and --limit's many at most. With no run id, update reads
+# the merge queue's runs alone, and of them only one whose head is on the checkout's origin/dev: a
+# queue run may pass on a trial commit that never lands, and no such run's seconds are read to plan
+# CI's shards.
+@test "tests/shards update with no run id reads the merge queue's latest successful run that landed on origin/dev, of its latest 20, never a newer run of another branch or of a trial commit, and reads a given run whatever its event and head" {
+  local copy=$BATS_TEST_TMPDIR/copy first landed side runs lost=1111111111111111111111111111111111111111
   unset TEAM_HOME
   mkdir -p "$copy/tests"
   copy_bin "$copy/bin"
   link_shared tests-shards "$REPO_ROOT/tests/shards" "$copy/tests/shards"
   : >"$copy/tests/a.bats"
+  # origin/dev holds three commits, first, landed and its tip; side is a commit of the checkout
+  # that is off dev, and the checkout's own head; lost is a commit the checkout does not have.
+  first=$(shards_landed "$copy")
+  git -C "${copy:?}" commit -q --allow-empty -m "chore: landed later"
+  landed=$(git -C "${copy:?}" rev-parse HEAD)
+  git -C "${copy:?}" commit -q --allow-empty -m "chore: tip"
+  git -C "${copy:?}" update-ref refs/remotes/origin/dev HEAD
+  git -C "${copy:?}" checkout -q -b side "$landed"
+  git -C "${copy:?}" commit -q --allow-empty -m "chore: side"
+  side=$(git -C "${copy:?}" rev-parse HEAD)
   stub_script gh <<'SH'
 case "$1 $2" in
   "run list")
-    event='' filter=''
+    event='' filter='' limit=0
     shift 2
     while (($#)); do
-      case $1 in --event) event=$2 ;; --jq) filter=$2 ;; esac
+      case $1 in --event) event=$2 ;; --jq) filter=$2 ;; --limit) limit=$2 ;; esac
       shift 2
     done
-    jq -c --arg event "$event" '[.[] | select($event == "" or .event == $event)][:1]' "$STUB_FIXTURES/runs.json" |
+    jq -c --arg event "$event" --argjson limit "$limit" \
+      '[.[] | select($event == "" or .event == $event)][:$limit]' "$STUB_FIXTURES/runs.json" |
       jq -r "$filter" ;;
   "run view")
     if [[ " $* " == *" --log "* ]]; then
@@ -6252,21 +6308,62 @@ case "$1 $2" in
   *) echo "unexpected gh $*" >&2; exit 1 ;;
 esac
 SH
-  echo '[{"databaseId": 5000, "event": "workflow_dispatch"}, {"databaseId": 4200, "event": "merge_group"}]' >"$STUB_FIXTURES/runs.json"
+  # The queue's newest run passed on a commit the checkout lacks, its second on one that is on
+  # dev, behind its tip, and an older one landed too: the second is read.
+  jq -n --arg first "$first" --arg landed "$landed" --arg lost "$lost" '[
+    {databaseId: 5000, event: "workflow_dispatch", headSha: $landed},
+    {databaseId: 4300, event: "merge_group", headSha: $lost},
+    {databaseId: 4200, event: "merge_group", headSha: $landed},
+    {databaseId: 4100, event: "merge_group", headSha: $first}]' >"$STUB_FIXTURES/runs.json"
   run -0 --separate-stderr "$copy/tests/shards" update --to "$BATS_TEST_TMPDIR/fresh.tsv"
   assert_equal "$output" "tests/shards: wrote $BATS_TEST_TMPDIR/fresh.tsv from CI run 4200"
   assert_equal "$(grep '^tests/' "$BATS_TEST_TMPDIR/fresh.tsv")" $'tests/a.bats\t42\t'
+  # It asked for the queue's latest 20 successful runs, each with its head.
+  assert_equal "$(stub_calls gh | jq -r 'select(.[1] == "list") | .[:12] | join(" ")')" \
+    "run list --workflow ci.yml --event merge_group --status success --limit 20 --json databaseId,headSha"
 
-  # A run id given by hand is read, whatever its event.
+  # A newest run on a commit the checkout has, the checkout's own head even, that is not on dev
+  # is passed over as well.
+  jq -n --arg first "$first" --arg side "$side" '[
+    {databaseId: 4300, event: "merge_group", headSha: $side},
+    {databaseId: 4100, event: "merge_group", headSha: $first}]' >"$STUB_FIXTURES/runs.json"
+  run -0 --separate-stderr "$copy/tests/shards" update --to "$BATS_TEST_TMPDIR/side.tsv"
+  assert_equal "$output" "tests/shards: wrote $BATS_TEST_TMPDIR/side.tsv from CI run 4100"
+
+  # With no queue run on dev, it says so and writes nothing. The runs, one list a line: none of the
+  # queue's runs landed; the one that landed is older than its latest 20; and there is no queue run
+  # at all.
+  jq -cn --arg landed "$landed" --arg side "$side" --arg lost "$lost" '
+    [{databaseId: 5000, event: "workflow_dispatch", headSha: $landed},
+      {databaseId: 4300, event: "merge_group", headSha: $lost},
+      {databaseId: 4200, event: "merge_group", headSha: $side}],
+    [range(20) | {databaseId: (4400 - .), event: "merge_group", headSha: $lost}]
+      + [{databaseId: 4200, event: "merge_group", headSha: $landed}],
+    [{databaseId: 5000, event: "workflow_dispatch", headSha: $landed}]' >"$BATS_TEST_TMPDIR/lists"
+  while IFS= read -r runs; do
+    echo "$runs" >"$STUB_FIXTURES/runs.json"
+    run -1 --separate-stderr "$copy/tests/shards" update --to "$BATS_TEST_TMPDIR/none.tsv"
+    assert_equal "$stderr" "shards: no successful merge queue run of CI that landed on dev to read"
+    assert_equal "$output" ""
+    [[ ! -e $BATS_TEST_TMPDIR/none.tsv ]]
+  done <"$BATS_TEST_TMPDIR/lists"
+  # The same in a checkout with no origin/dev, on a run that is read while it has one.
+  jq -n --arg landed "$landed" '[{databaseId: 4200, event: "merge_group", headSha: $landed}]' >"$STUB_FIXTURES/runs.json"
+  run -0 --separate-stderr "$copy/tests/shards" update --to "$BATS_TEST_TMPDIR/last.tsv"
+  assert_equal "$output" "tests/shards: wrote $BATS_TEST_TMPDIR/last.tsv from CI run 4200"
+  git -C "${copy:?}" update-ref -d refs/remotes/origin/dev
+  run -1 --separate-stderr "$copy/tests/shards" update --to "$BATS_TEST_TMPDIR/none.tsv"
+  assert_equal "$stderr" "shards: no successful merge queue run of CI that landed on dev to read"
+  [[ ! -e $BATS_TEST_TMPDIR/none.tsv ]]
+
+  # A run id given by hand is read as it is, with no run listed: whatever its event, and whatever
+  # its head, here with no origin/dev to be on.
+  : >"$STUB_CALLS/gh.log"
   run -0 --separate-stderr "$copy/tests/shards" update 5000 --to "$BATS_TEST_TMPDIR/given.tsv"
   assert_equal "$output" "tests/shards: wrote $BATS_TEST_TMPDIR/given.tsv from CI run 5000"
-
-  # With no successful merge queue run, it says so and writes nothing.
-  echo '[{"databaseId": 5000, "event": "workflow_dispatch"}]' >"$STUB_FIXTURES/runs.json"
-  run -1 --separate-stderr "$copy/tests/shards" update --to "$BATS_TEST_TMPDIR/none.tsv"
-  assert_equal "$stderr" "shards: no successful merge queue run of CI to read"
-  assert_equal "$output" ""
-  [[ ! -e $BATS_TEST_TMPDIR/none.tsv ]]
+  run -0 --separate-stderr "$copy/tests/shards" update 4300 --to "$BATS_TEST_TMPDIR/given.tsv"
+  assert_equal "$output" "tests/shards: wrote $BATS_TEST_TMPDIR/given.tsv from CI run 4300"
+  assert_equal "$(stub_calls gh | jq -r '.[0:2] | join(" ")' | sort -u)" "run view"
 }
 
 # tests/shards update on a CI run whose first two shard jobs ran at different speeds: the first
