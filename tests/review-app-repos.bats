@@ -207,7 +207,7 @@ STUB
   library own_projects
   assert_equal "$status" 0
   assert_equal "$output" '{"projects":["agent-team"],"listed":["proj"],"app":123456}'
-  assert_equal "$(grep -cF 'include \"ledger\"' "$STUB_CALLS/jq.log")" 1
+  assert_equal "$(grep -cF 'include \"upcast\"' "$STUB_CALLS/jq.log")" 1
 }
 
 @test "own_in over own_projects gives own_bar's bar for the team's own, a listed, an unlisted and an App-off project" {
