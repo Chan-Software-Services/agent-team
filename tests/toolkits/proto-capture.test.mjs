@@ -17,10 +17,10 @@
 // launched.mjs's guardedContext, closeGuarded and shutAllGuarded directly, not through the CLI and
 // the host: a guarded context closed at once, in each engine, sends nothing off localhost, also
 // when the page sends a second navigation 40 ms after the first or one every 15 ms; nor does a
-// browser closed whole, from when every way out is shut; an image off localhost loads while its window
-// is open and fails once its way out is shut, which shows the request takes the way out; and a way
-// out stops listening when its context or its browser closes. Every engine the machine has runs;
-// under CI=true a missing one fails, elsewhere it skips with its reason.
+// browser closed whole, from a moment after every way out is shut; an image off localhost loads
+// while its window is open and fails once its way out is shut, which shows the request takes the
+// way out; and a way out stops listening when its context or its browser closes. Every engine the
+// machine has runs; under CI=true a missing one fails, elsewhere it skips with its reason.
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
@@ -470,10 +470,11 @@ describe("a context closed as its navigation off localhost is blocked", () => {
 
   for (const engine of engines) {
     // The host's stop and a signal close a browser whole, with no closeGuarded for its contexts.
-    // Each round counts what the second server is sent once the ways out are shut: before that
-    // both windows are open, and what leaves then is no close's. One CI run had WebKit send four
-    // such navigations on with its windows open, each at about its window's first block, and none
-    // since, unexplained; a round that sees one says so in a diagnostic line and does not fail.
+    // Each round counts what the second server is sent from a moment (50 ms) after the ways out
+    // are shut, just before the browser is closed: until then both windows are open, and what
+    // leaves then is no close's. One CI run had WebKit send four such navigations on with its
+    // windows open, each at about its window's first block, and none since, unexplained; a round
+    // that sees one says so in a diagnostic line and does not fail.
     test(`${engine}: a browser closed whole after shutAllGuarded sends nothing off localhost`, async (t) => {
       const proto = protoSession(t);
       const site = await fixture(t);
@@ -504,8 +505,8 @@ describe("a context closed as its navigation off localhost is blocked", () => {
         }
         await sleep(100);
         const early = sentOffLocalhost(site, opened, shut);
-        if (early) t.diagnostic(`round ${round}: sent off localhost with both windows open, before the ways out were shut: ${early}`);
-        assert.equal(sentOffLocalhost(site, shut), "", `round ${round}: nothing was sent off localhost once the ways out were shut`);
+        if (early) t.diagnostic(`round ${round}: sent off localhost with both windows open, before the browser was closed: ${early}`);
+        assert.equal(sentOffLocalhost(site, shut), "", `round ${round}: nothing was sent off localhost once the ways out were shut and the browser closed`);
       }
     });
 
