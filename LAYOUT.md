@@ -198,7 +198,7 @@ One path per bullet and one thing per line of at most 300 characters, alphabetic
 - `deny.toml`: the dependency policy, which `tests/run rust` holds the workspace to with `cargo-deny`: the licenses allowed, the advisories that fail, the bans and crates.io as the one source.
 - `docs/`: design docs, beside what a stranger reads first in `README.md`.
   - `adr/`: the team's architecture decisions, one file each, `NNNN-kebab-title.md` for 0001 to 0030 and `YYYY-MM-DD-kebab-title.md` after, and `README.md`, their bar, format, names and index of the numbered ones, which `tests/adr.bats` holds them to.
-  - `proofs/`: the proof of each optimize task, one file each from `templates/proof.md`: the least its scripts can cost under a stated model, what they cost, and the gap; a proof with a `## Machine check` has its formal source, the scripts of its tie and its planted false versions in `proofs/<slug>/`.
+  - `proofs/`: the proof of each optimize task, one file each from `templates/proof.md`: the least its scripts can cost under a stated model, what they cost, and the gap; a proof with a `## Machine check` has its formal source, tie scripts and planted false versions in `proofs/<slug>/`.
   - `rust-core.md`: the Rust core's design: principles, the glossary's link to `CONTEXT.md`, the record, the machines, authority, effects, the engine, the ports and the API, the crates, the order of work, what is open, the port map of each script, event kind and config file, the decisions index.
 - `LAYOUT.md`: this file, where the layout's lines and the team home's table live, which `CLAUDE.md` points to.
 - `LICENSE`: the Apache License 2.0; vendored bats-core, git filter-repo and the browser toolkit's rule lists keep their own.
