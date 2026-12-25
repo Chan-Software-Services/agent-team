@@ -1355,8 +1355,11 @@ T1 home: left out of tasks/T1/scratch: dist (build output)"
 }
 
 # The calls of grep that look for an address, of those logs_calls logged: address_looks
+# The log is read before this function's own grep, which it names too, is started.
 address_looks() {
-  stub_calls grep | grep -cF '{2,24}' || true
+  local calls
+  calls=$(stub_calls grep)
+  grep -cF '{2,24}' <<<"$calls" || true
 }
 
 @test "the archive's list starts no process a file to know an image by its first bytes" {
