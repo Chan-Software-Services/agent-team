@@ -4336,10 +4336,10 @@ changed_rebase() {
 }
 
 # The tools' lock and its jq module, which the library does not read, reach the files naming them
-# and those of the files under bin/ that do, not every file: the module names the lock, so the lock
-# reaches the module's too.
-@test "tests/run bats --changed reaches the files naming tools.jq from it, and those naming tools.lock too from the lock, not every file" {
-  local copy=$BATS_TEST_TMPDIR/copy path named
+# and those of the files under bin/ that do, not every file. Each of the two names the other, so
+# either reaches the files naming one of them.
+@test "tests/run bats --changed reaches the files naming tools.lock or tools.jq from either, not every file" {
+  local copy=$BATS_TEST_TMPDIR/copy path
   unset TEAM_HOME
   changed_checkout "$copy"
   echo '@test "the pins" { grep -q pin "$REPO_ROOT/bin/lib/tools.lock"; }' >"$copy/tests/names-lock.bats"
@@ -4349,12 +4349,11 @@ changed_rebase() {
   for path in bin/lib/tools.lock bin/lib/tools.jq; do
     cp --remove-destination "$REPO_ROOT/$path" "$copy/$path"
     echo >>"$copy/$path"
-    named=tests/names-module.bats
-    [[ $path != *.lock ]] || named=tests/names-lock.bats$'\n'$named
     run -0 --separate-stderr "$copy/tests/run" bats --changed base --list
     assert_equal "$output" "tests/coordinator-manual.bats
 tests/crash.bats
-$named
+tests/names-lock.bats
+tests/names-module.bats
 tests/repo.bats"
     git -C "${copy:?}" checkout -q -- "$path"
   done
