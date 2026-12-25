@@ -16,7 +16,7 @@
 // address (`GET http://host/path`), over http alone, sent on in origin form on a connection of its
 // own, and a CONNECT tunnel, which carries https and WebSockets. For https it sees only the host,
 // never whether a request is a page's own navigation, so the route does that work and this only
-// shuts. It answers 400 to what is no proxy request, 431 to a head not complete in 64 KiB, and 502
+// shuts. It answers 400 to a head it does not relay, 431 to a head not complete in 64 KiB, and 502
 // when the server does not take the connection.
 //
 // A client's connection carries one request. A whole-address request asks its server to close
