@@ -1,8 +1,9 @@
 // The walk view run as a test runs it, and a viewer of it over its WebSocket.
 //
-//   const view = await startView(t, { page, env });   `walk-view serve --page <page>` on free ports,
-//                                            a HOME and a runtime directory of its own, once it says
-//                                            where it serves; ended with the test
+//   const view = await startView(t, { page, env });   `walk-view serve --page <page>` (or, with
+//                                            `try: true`, `serve --try`) on free ports, a HOME and a
+//                                            runtime directory of its own, once it says where it
+//                                            serves; ended with the test
 //   view.url, view.port, view.key, view.dir, view.stateFile, view.child, view.output()
 //   view.exited                              a promise of the process's { code, signal }
 //   const run = await runView(t, args, { env });   the command run to its end:
@@ -68,9 +69,9 @@ export async function runView(t, args, { env = {} } = {}) {
   return { status: code ?? signal, ...run.said };
 }
 
-export async function startView(t, { page, env = {} }) {
+export async function startView(t, { page, try: trying = false, env = {} }) {
   const environment = viewEnv(env);
-  const { child, said, exited } = launch(t, ["serve", "--page", page], environment);
+  const { child, said, exited } = launch(t, ["serve", ...(trying ? ["--try"] : ["--page", page])], environment);
   const port = await until(
     () => {
       if (child.exitCode !== null) throw new Error(`walk-view serve exited ${child.exitCode}: ${said.stderr}`);

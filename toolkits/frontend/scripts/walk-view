@@ -2,7 +2,7 @@
 // The walk view: a headless Chromium on this host, shown live as pictures on a web page of its own
 // that sends back what the person looking at it does.
 //
-// Usage: walk-view serve --page <url>
+// Usage: walk-view serve (--page <url> | --try)
 //   serve   runs the view in the foreground until it is ended (SIGTERM, SIGINT or SIGHUP) or its
 //           Chromium ends: it starts a headless Chromium on <url>, an http page on localhost or
 //           127.0.0.1, serves the view on 127.0.0.1:7979 and prints "walk-view: serving on <its
@@ -12,6 +12,9 @@
 //           nowhere else (walk-view/server.mjs says what passes over it). It exits 0 when ended,
 //           1 when its Chromium ended or it could not start: a browser already on 127.0.0.1:9222,
 //           another program on either port, no Chrome, or a runtime directory open to others.
+//           With --try in place of --page, it starts on a try page of its own, served on another
+//           loopback port, where the view shows the delay from a press to its picture and keeps
+//           each connection's figures in tries.jsonl.
 // The browser is Chromium or Chrome (TEAM_CHROME when set, else bin/lib/chrome.sh's lookup), with
 // remote debugging on 127.0.0.1:9222, where ui-capture looks, and the Agent Chrome's profile,
 // ~/.local/share/agent-team/agent-chrome.
@@ -24,10 +27,12 @@
 //   WALK_VIEW_RUNTIME_DIR   the runtime directory
 //   WALK_VIEW_PORT          the view's port (default 7979; 0 takes a free one)
 //   WALK_VIEW_BROWSER_PORT  the browser's remote debugging port (default 9222; 0 takes a free one)
+//   WALK_VIEW_STATE_DIR     where a try's figures are kept (default
+//                           ~/.local/state/agent-team/walk-view)
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 
-const usage = "usage: walk-view serve --page <url>";
+const usage = "usage: walk-view serve (--page <url> | --try)";
 
 const fail = (reason, status = 1) => {
   process.stderr.write(`walk-view: ${reason}\n`);
@@ -53,11 +58,12 @@ if (role && role !== "coordinator" && command !== "status" && command !== "check
   fail("only the coordinator and Daniel run the walk view");
 }
 
-if (command !== "serve" || args.length !== 3 || args[1] !== "--page") fail(usage, 2);
+const trying = args.length === 2 && args[1] === "--try";
+if (command !== "serve" || !(trying || (args.length === 3 && args[1] === "--page"))) fail(usage, 2);
 
 try {
   const { serve } = await import("../walk-view/server.mjs");
-  await serve({ page: args[2] });
+  await serve(trying ? { trying } : { page: args[2] });
 } catch (error) {
   fail(error.message);
 }

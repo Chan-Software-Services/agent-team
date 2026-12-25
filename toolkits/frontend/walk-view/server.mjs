@@ -1,7 +1,9 @@
 // The walk view's server: the view's files and its one WebSocket on 127.0.0.1, the key and the one
 // viewer. scripts/walk-view's `serve` runs it.
 //
-//   await serve({ page });   runs until a signal or the browser's end, then exits the process
+//   await serve({ page });         runs until a signal or the browser's end, then exits the process
+//   await serve({ trying: true }); the same on the try page (try/), keeping each connection's delay
+//                                  figures when it ends
 //
 // HTTP: the files in view/, "/" its index.html, with no key, since they say nothing of the task.
 // The WebSocket is /socket. A request carrying Tailscale-Funnel-Request, which Tailscale adds to
@@ -23,12 +25,15 @@
 //   size    width, height, scale, touch, mobile? (else touch)
 //   go      url, or a path on the page's origin
 //   back, forward, reload, ping
+//   delay   presses, median?, slowest? (ms, over the last 50 presses), width, height (the view's
+//           own), touch: a try's figures so far
 // Coordinates are the page's CSS pixels and `modifiers` the DevTools protocol's bits (Alt 1,
 // Control 2, Meta 4, Shift 8). `n` rises with each input. A width or height is held to 120..7680
 // and a scale to 0.5..4.
 //
 // The server sends:
-//   ready   viewer: this viewer's number, rising by one; a new right hello takes the view over
+//   ready   viewer: this viewer's number, rising by one; a new right hello takes the view over.
+//           try: true on the try page
 //   state   url, title, loading, size { width, height, scale, mobile, touch }, pointing, picked,
 //           pages (those it may open)
 //   notice  text
@@ -37,7 +42,7 @@
 //   pong
 // and each picture as one binary message: one byte (0 moving, 1 sharp), four unsigned 32-bit
 // big-endian numbers (its number, the page's CSS width and height, and the number of the last input
-// the browser had taken when it was made), then the JPEG. At most 2 are on their way at once; a
+// it was made after, as browser.mjs says), then the JPEG. At most 2 are on their way at once; a
 // newer one replaces one that waits.
 import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
 import { readFileSync, readdirSync } from "node:fs";
@@ -48,6 +53,7 @@ import { fileURLToPath } from "node:url";
 import { checkPortFree, chromeBinary, startBrowser } from "./browser.mjs";
 import { pagesRule } from "./pages.mjs";
 import { checkRuntimeDir, removeState, runtimeDir, writeState } from "./runtime.mjs";
+import { keepFigures, serveTryPage } from "./try/tries.mjs";
 
 const helloMs = 5000;
 const mostWaiting = 8;
@@ -121,6 +127,7 @@ const shapes = new Map(
     forward: {},
     reload: {},
     ping: {},
+    delay: { presses: count, median: optional(count), slowest: optional(count), width: count, height: count, touch: flag },
   }).map(([type, shape]) => [type, fields(shape)]),
 );
 
@@ -177,9 +184,9 @@ const sameOrigin = ({ headers: { origin, host } }) => URL.canParse(origin ?? "")
 
 const portFrom = (value, fallback) => (value === undefined || value === "" ? fallback : Number(value));
 
-export async function serve({ page }) {
+export async function serve({ page, trying = false }) {
   const env = process.env;
-  const pages = pagesRule(page);
+  const pages = pagesRule(trying ? await serveTryPage() : page);
   const WebSocketServer = await webSocketServer();
   const dir = runtimeDir(env);
   checkRuntimeDir(dir);
@@ -199,6 +206,7 @@ export async function serve({ page }) {
     if (reason) process.stderr.write(`walk-view: ${reason}\n`);
     server.close();
     for (const socket of waiting) socket.terminate();
+    viewer?.leave();
     const last = viewer?.socket;
     if (last) {
       const closed = new Promise((done) => last.once("close", done));
@@ -266,6 +274,11 @@ export async function serve({ page }) {
     });
   }
 
+  // Keeps what a try's connection measured, once.
+  function left(figures) {
+    if (trying && figures) keepFigures(env, figures);
+  }
+
   function dismiss(socket) {
     socket.send(JSON.stringify({ type: "moved" }));
     socket.close(movedOn);
@@ -273,7 +286,10 @@ export async function serve({ page }) {
 
   function greet(socket, hello) {
     if (hello.viewer !== undefined && latest > hello.viewer) return dismiss(socket);
-    if (viewer) dismiss(viewer.socket);
+    if (viewer) {
+      viewer.leave();
+      dismiss(viewer.socket);
+    }
     viewer = newViewer(socket);
     socket.on("message", (data, binary) => {
       if (viewer?.socket !== socket) return;
@@ -283,10 +299,11 @@ export async function serve({ page }) {
     });
     socket.on("close", () => {
       if (viewer?.socket !== socket) return;
+      viewer.leave();
       viewer = null;
       browser.unwatch();
     });
-    viewer.send({ type: "ready", viewer: ++latest });
+    viewer.send({ type: "ready", viewer: ++latest, ...(trying && { try: true }) });
     // Its first state follows once the page has its size.
     browser.watch(sizeOf(hello));
   }
@@ -296,6 +313,7 @@ export async function serve({ page }) {
     let next = null;
     let pictures = 0;
     let said = "";
+    let figures = null;
     const send = (message) => socket.send(JSON.stringify(message));
     const transmit = ({ kind, width, height, input, jpeg }) => {
       const head = Buffer.alloc(17);
@@ -307,6 +325,13 @@ export async function serve({ page }) {
     return {
       socket,
       send,
+      measured({ presses, median = null, slowest = null, width, height, touch }) {
+        figures = { width, height, touch, presses, median_ms: median, slowest_ms: slowest };
+      },
+      leave() {
+        left(figures);
+        figures = null;
+      },
       state() {
         const state = { type: "state", ...browser.state(), pointing: false, picked: null, pages: [pages.start] };
         const text = JSON.stringify(state);
@@ -333,6 +358,8 @@ export async function serve({ page }) {
         return viewer.ack(message.number);
       case "ping":
         return viewer.send({ type: "pong" });
+      case "delay":
+        return viewer.measured(message);
       case "size":
         return browser.resize(sizeOf(message));
       case "go":

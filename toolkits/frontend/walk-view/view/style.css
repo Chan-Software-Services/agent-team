@@ -1,0 +1,238 @@
+:root {
+  color-scheme: light dark;
+  --stage: light-dark(#e8e8ec, #0b0b0d);
+  --bar: light-dark(#ffffff, #1b1b1f);
+  --field: light-dark(#f4f4f6, #111114);
+  --ink: light-dark(#1b1b1f, #ececf0);
+  --soft: light-dark(#5b5b66, #a6a6b2);
+  --line: light-dark(#d5d5dc, #38383f);
+  --accent: light-dark(#1d5fd6, #8ab4ff);
+  --control: 34px;
+}
+
+@media (pointer: coarse) {
+  :root {
+    --control: 44px;
+  }
+}
+
+* {
+  box-sizing: border-box;
+}
+
+[hidden] {
+  display: none !important;
+}
+
+html,
+body {
+  margin: 0;
+  height: 100%;
+  overflow: hidden;
+}
+
+body {
+  display: flex;
+  flex-direction: column;
+  height: 100dvh;
+  background: var(--stage);
+  color: var(--ink);
+  font: 14px/1.4 system-ui, sans-serif;
+}
+
+.bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 8px;
+  background: var(--bar);
+  border-bottom: 1px solid var(--line);
+}
+
+button,
+input,
+select {
+  height: var(--control);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--field);
+  color: var(--ink);
+  font: inherit;
+}
+
+button,
+select {
+  padding: 0 12px;
+  cursor: pointer;
+}
+
+button:disabled,
+input:disabled,
+select:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
+.icon {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: var(--control);
+  padding: 0;
+}
+
+.icon svg {
+  width: 20px;
+  height: 20px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.6;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+#keyboard[aria-pressed="true"] {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
+/* Never too narrow to read: what follows it goes to a second line instead. */
+#go {
+  flex: 1 1 200px;
+}
+
+#address {
+  width: 100%;
+  padding: 0 10px;
+}
+
+/* 16 px on a phone, under which a tap in the field zooms the whole view. */
+@media (pointer: coarse) {
+  input,
+  select {
+    font-size: 16px;
+  }
+}
+
+#delay {
+  margin: 0;
+  color: var(--soft);
+  font-variant-numeric: tabular-nums;
+}
+
+#stage {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+}
+
+#screen {
+  position: absolute;
+  inset: 0;
+  margin: auto;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+}
+
+/* The keyboard's way in: it holds the focus and is not seen. */
+#field {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  border: 0;
+  opacity: 0;
+  font-size: 16px;
+  resize: none;
+}
+
+/* Shown when the keyboard brought the focus here: a press on the picture needs no ring. */
+#stage:not([data-by-pointer]):has(#field:focus-visible)::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border: 2px solid var(--accent);
+  pointer-events: none;
+}
+
+#veil {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  padding: 24px;
+  background: var(--stage);
+  text-align: center;
+}
+
+#words {
+  margin: 0;
+  max-width: 30ch;
+  font-size: 16px;
+  text-wrap: balance;
+}
+
+[data-phase="live"] #veil {
+  display: none;
+}
+
+/* A dropped line keeps the last picture in sight. */
+[data-phase="lost"] #veil {
+  background: color-mix(in srgb, var(--stage) 80%, transparent);
+}
+
+#notice {
+  position: absolute;
+  bottom: 12px;
+  left: 50%;
+  translate: -50% 0;
+  width: max-content;
+  max-width: calc(100% - 24px);
+  padding: 8px 14px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--bar);
+  box-shadow: 0 4px 16px rgb(0 0 0 / 0.25);
+}
+
+#notice:empty {
+  display: none;
+}
+
+/* A narrow screen: the address takes a second line, under the buttons, with Keyboard at its end. */
+@media (max-width: 640px) {
+  #go,
+  #keyboard {
+    order: 1;
+  }
+
+  #go {
+    flex-basis: calc(100% - var(--control) - 6px);
+  }
+
+  /* The longest size's name whole, on a 360 px phone too. */
+  #size {
+    flex: 1 1 0;
+    min-width: 0;
+    padding: 0 4px;
+  }
+
+  #delay {
+    order: 2;
+    flex-basis: 100%;
+  }
+}
