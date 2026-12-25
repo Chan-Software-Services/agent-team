@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # The agent team's client of teamd's API: its status, the lease, sessions, reports, posts, asks and
 # conversations through the door, the inbox, owes, notices and production checks, the queue,
-# findings and memories, MCP server, its guard hooks, the hook that only informs, a launch's
-# rendered config, CodeGraph's uptake and the link fetcher
+# findings, memories and Daniel's preferences, MCP server, its guard hooks, the hook that only
+# informs, a launch's rendered config, CodeGraph's uptake and the link fetcher
 #
 #   team status [--json]
 #   team lease status [--json] | check | renew | anchor --commit <sha>
@@ -56,6 +56,9 @@
 #     ticket <id> --summary <text>
 #   team memory regroup <project> (--map <file> [--dry-run] | --print-map)
 #   team memory check [<project>...] [--json]
+#   team preference list [--project <name>] [--topic <topic>] [--proposed] [--json]
+#   team preference propose --ask <id> (--file <FILE> | --again)
+#   team preference settle --ask <task>/<id> --message <id>
 #   team guard fence [--coordinator | --assistant]
 #   team hook codegraph-reminder | consult-record
 #   team render-config mcp --role <role> --task <task> --session <name> --worktree <path> --launcher
@@ -70,8 +73,8 @@
 # binary), else the code checkout's target/release/team, built first when missing or stale
 # (team_cli_path, bin/lib/teamd.sh), with every argument as given and TEAM_HOME in its environment,
 # and TEAM_LIB, the checkout's bin/lib, from which team ask, team answer, team word log, team inbox
-# --post, team notice judge and team uptime run run ledger-push, and team zone set runs
-# records-push. team answers
+# --post, team notice judge, team preference settle and team uptime run run ledger-push, and team
+# zone set runs records-push. team answers
 # --help, -h and --help=brief|full, with --json, itself, for every command; the launcher reads the
 # line only to let a help request through with no team home named.
 # team check reads the code checkout and no team home, so it too runs with none named.
@@ -88,10 +91,11 @@
 # team fetch --changes lists the times at which a reel's or a video's picture changes, measured on
 # a small copy of it, so small text that appears over moving footage may not be listed.
 # Exits as team does: 0 done, 1 refused, 2 a malformed line, 70 a bug, 75 unavailable (no teamd
-# serving the team home among them). The launcher's own refusals, of a team home nothing names
-# or of a team it cannot build, exit 1 with one line on stderr; for team guard its refusal is the
-# guard's, exit 2 with a Blocked: line, the line team guard fence checks: arguments; could not
-# decide at arguments., and an undecided line in TEAM_GUARD_REPORT when that names a file.
+# serving the team home among them), and 3 team preference list with no preferences.md. The
+# launcher's own refusals, of a team home nothing names or of a team it cannot build, exit 1 with
+# one line on stderr; for team guard its refusal is the guard's, exit 2 with a Blocked: line, the
+# line team guard fence checks: arguments; could not decide at arguments., and an undecided line in
+# TEAM_GUARD_REPORT when that names a file.
 set -euo pipefail
 
 team_words=("$@")

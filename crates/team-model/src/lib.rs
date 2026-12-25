@@ -19,6 +19,7 @@ pub mod machines;
 pub mod memory;
 pub mod models;
 pub mod plan;
+pub mod preference;
 pub mod proof;
 pub mod proposal;
 pub mod registry;

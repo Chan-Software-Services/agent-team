@@ -1657,7 +1657,7 @@ JSON
   # A kind the contract gains is placed here or among the attending kinds, so neither is forgotten.
   assert_equal "$(jq -rn 'include "health"; input.kinds | keys - health_attending | join(" ")' -L "$REPO_ROOT/bin/lib" \
     "$REPO_ROOT/bin/lib/ledger-contract.json")" \
-    "consult-cited consulted denied effect-claimed effect-settled finding-expired inbox-posted item-closed item-expired item-numbered item-opened item-reminded item-surfaced merge-breaker-tripped merge-preapproval-withdrawn merge-preapproved merge-standing merge-standing-withdrawn merge-word-refused paused proposal-approved proposal-dropped proposal-expired proposal-opened resumed word-confirmed word-deferred word-voided"
+    "consult-cited consulted denied effect-claimed effect-settled finding-expired inbox-posted item-closed item-expired item-numbered item-opened item-reminded item-surfaced merge-breaker-tripped merge-preapproval-withdrawn merge-preapproved merge-standing merge-standing-withdrawn merge-word-refused paused preference proposal-approved proposal-dropped proposal-expired proposal-opened resumed word-confirmed word-deferred word-voided"
 }
 
 @test "the heartbeat ending its own stop park is no one attending: the finding stays unattended on the next run" {

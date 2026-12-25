@@ -18,6 +18,7 @@ pub mod notices;
 pub mod owes;
 pub mod post_sender;
 pub mod posts;
+pub mod preferences;
 pub mod queue;
 pub mod queue_verbs;
 pub mod reports;

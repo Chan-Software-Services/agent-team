@@ -555,6 +555,33 @@
       "answer": {
         "$ref": "#/$defs/DayAnswer"
       }
+    },
+    "preference_propose": {
+      "method": "POST",
+      "path": "/v1/preferences/propose",
+      "request": {
+        "$ref": "#/$defs/PreferenceProposeRequest"
+      },
+      "answer": {
+        "$ref": "#/$defs/PreferenceProposeAnswer"
+      }
+    },
+    "preference_settle": {
+      "method": "POST",
+      "path": "/v1/preferences/settle",
+      "request": {
+        "$ref": "#/$defs/PreferenceSettleRequest"
+      },
+      "answer": {
+        "$ref": "#/$defs/PreferenceSettleAnswer"
+      }
+    },
+    "preference_list": {
+      "method": "GET",
+      "path": "/v1/preferences",
+      "answer": {
+        "$ref": "#/$defs/PreferenceListAnswer"
+      }
     }
   },
   "error": {
@@ -2252,6 +2279,7 @@
             "peer_unreadable",
             "plist_unwritable",
             "post_refused",
+            "preference_refused",
             "project_key_missing",
             "project_unknown",
             "prompt_after_many_valued_option",
@@ -6148,6 +6176,176 @@
       "required": [
         "n",
         "date"
+      ]
+    },
+    "PreferenceProposeRequest": {
+      "type": "object",
+      "properties": {
+        "ask": {
+          "type": "string"
+        },
+        "tables": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "again": {
+          "type": "boolean",
+          "default": false
+        }
+      },
+      "required": [
+        "ask"
+      ]
+    },
+    "PreferenceProposeAnswer": {
+      "type": "object",
+      "properties": {
+        "ask": {
+          "type": "string"
+        },
+        "question": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "ask",
+        "question"
+      ]
+    },
+    "PreferenceSettleRequest": {
+      "type": "object",
+      "properties": {
+        "ask": {
+          "type": "string"
+        },
+        "message": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "ask",
+        "message"
+      ]
+    },
+    "PreferenceSettleAnswer": {
+      "type": "object",
+      "properties": {
+        "task": {
+          "type": "string"
+        },
+        "id": {
+          "type": "string"
+        },
+        "text": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "push": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/PushDue"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "task",
+        "id",
+        "text"
+      ]
+    },
+    "PreferenceListAnswer": {
+      "type": "object",
+      "properties": {
+        "preferences": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/PreferenceItem"
+          }
+        }
+      },
+      "required": [
+        "preferences"
+      ]
+    },
+    "PreferenceItem": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "state": {
+          "type": "string"
+        },
+        "topic": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "projects": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "text": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "words": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "said": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "source": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "ask": {
+          "type": "string"
+        },
+        "replaces": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "retires": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "message": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "id",
+        "state",
+        "ask"
       ]
     },
     "ErrorEnvelope": {

@@ -45,6 +45,7 @@ const READERS: &[Verb] = &[
     Verb::ConsultRecord,
     Verb::ConsultList,
     Verb::ConsultCheck,
+    Verb::PreferenceList,
 ];
 
 #[test]
@@ -163,6 +164,9 @@ fn the_verbs_are_steps_three_to_five_and_phases_two_to_fours_by_their_wire_names
             "day_keep",
             "day_drop",
             "day_date",
+            "preference_propose",
+            "preference_settle",
+            "preference_list",
         ]
     );
 }
@@ -237,6 +241,9 @@ fn a_verb_whose_caller_is_resolved_to_its_session_says_what_a_worker_does_not_do
             ("day_keep", Some("keeps no day list")),
             ("day_drop", Some("keeps no day list")),
             ("day_date", Some("keeps no day list")),
+            ("preference_propose", Some("proposes no preference")),
+            ("preference_settle", Some("settles no preference")),
+            ("preference_list", None),
         ]
     );
 }

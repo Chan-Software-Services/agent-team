@@ -29,11 +29,13 @@ use crate::wire::{
     MemoryListAnswer, MemoryRegroupAnswer, MemoryRegroupRequest, MemoryTicketAnswer,
     MemoryTicketRequest, NoticeJudgeAnswer, NoticeJudgeRequest, NoticeListAnswer, OweAddAnswer,
     OweAddRequest, OweDoneAnswer, OweDoneRequest, OweListAnswer, OweRenewAnswer, OweRenewRequest,
-    PostAnswer, PostInboxAnswer, PostInboxRequest, PostRequest, QueueAmendRequest, QueueAnswer,
-    QueueApproveRequest, QueueChangeAnswer, QueueDropRequest, QueueProposeRequest, QueueSetRequest,
-    QueueTakeRequest, ReadWordAnswer, ReadWordRequest, ReportShowAnswer, SessionsAnswer, Status,
-    StreamFrame, UnreadJob, UptakeAnswer, UptakeQuery, UptimeRunAnswer, UptimeStatusAnswer,
-    ZoneSetAnswer, ZoneSetRequest, canonical_home, socket_path,
+    PostAnswer, PostInboxAnswer, PostInboxRequest, PostRequest, PreferenceListAnswer,
+    PreferenceProposeAnswer, PreferenceProposeRequest, PreferenceSettleAnswer,
+    PreferenceSettleRequest, QueueAmendRequest, QueueAnswer, QueueApproveRequest,
+    QueueChangeAnswer, QueueDropRequest, QueueProposeRequest, QueueSetRequest, QueueTakeRequest,
+    ReadWordAnswer, ReadWordRequest, ReportShowAnswer, SessionsAnswer, Status, StreamFrame,
+    UnreadJob, UptakeAnswer, UptakeQuery, UptimeRunAnswer, UptimeStatusAnswer, ZoneSetAnswer,
+    ZoneSetRequest, canonical_home, socket_path,
 };
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -145,6 +147,7 @@ const ZONE_WAIT: Duration = Duration::from_secs(30 + 30);
 const DAY_ROLL: u64 = DOOR_JOB + POST_JOB + DOOR_JOB;
 const DAY_WAIT: Duration = Duration::from_secs(30 + 2 * DAY_ROLL + 30 + 30);
 const MEMORY_WAIT: Duration = Duration::from_secs(30 + 30 + 30);
+const PREFERENCE_PROPOSE_WAIT: Duration = Duration::from_secs(30 + 30 + 30 + 30);
 const LEASE_WAIT: Duration = Duration::from_secs(30 + 120 + 10 * 60 * 2);
 pub const UPTAKE_WAIT: Duration = Duration::from_secs(10 * 60);
 
@@ -615,6 +618,32 @@ impl Client {
             Some(body(request, &self.socket)?),
             OWE_WAIT,
         )
+    }
+
+    pub fn preference_propose(
+        &self,
+        request: &PreferenceProposeRequest,
+    ) -> Result<PreferenceProposeAnswer, ClientError> {
+        self.call(
+            &Target::PreferencePropose,
+            Some(body(request, &self.socket)?),
+            PREFERENCE_PROPOSE_WAIT,
+        )
+    }
+
+    pub fn preference_settle(
+        &self,
+        request: &PreferenceSettleRequest,
+    ) -> Result<PreferenceSettleAnswer, ClientError> {
+        self.call(
+            &Target::PreferenceSettle,
+            Some(body(request, &self.socket)?),
+            ANSWER_ASK_WAIT,
+        )
+    }
+
+    pub fn preference_list(&self) -> Result<PreferenceListAnswer, ClientError> {
+        self.call(&Target::PreferenceList, None, MEMORY_WAIT)
     }
 
     pub fn answer_ask(&self, request: &AnswerAskRequest) -> Result<AnswerAskAnswer, ClientError> {

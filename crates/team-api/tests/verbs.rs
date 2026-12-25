@@ -76,6 +76,9 @@ fn every_target() -> Vec<Target> {
         Target::DayKeep,
         Target::DayDrop,
         Target::DayDate,
+        Target::PreferencePropose,
+        Target::PreferenceSettle,
+        Target::PreferenceList,
     ]
 }
 
@@ -161,6 +164,17 @@ fn each_verb_has_the_specs_method_and_path() {
             (Verb::DayKeep, Method::Post, "/v1/day/keep"),
             (Verb::DayDrop, Method::Post, "/v1/day/drop"),
             (Verb::DayDate, Method::Post, "/v1/day/date"),
+            (
+                Verb::PreferencePropose,
+                Method::Post,
+                "/v1/preferences/propose"
+            ),
+            (
+                Verb::PreferenceSettle,
+                Method::Post,
+                "/v1/preferences/settle"
+            ),
+            (Verb::PreferenceList, Method::Get, "/v1/preferences"),
         ]
         .map(|(verb, method, path)| (verb, method, path.to_owned()))
     );
@@ -243,6 +257,10 @@ fn a_route_under_another_method_or_path_is_none() {
         (Method::Post, "/v1/lease/status"),
         (Method::Get, "/v1/lease/take"),
         (Method::Post, "/v1/lease"),
+        (Method::Post, "/v1/preferences"),
+        (Method::Get, "/v1/preferences/propose"),
+        (Method::Get, "/v1/preferences/settle"),
+        (Method::Get, "/v1/preferences/"),
     ];
     for (method, path) in misses {
         assert_eq!(Target::parse(method, path), None, "{method} {path}");
