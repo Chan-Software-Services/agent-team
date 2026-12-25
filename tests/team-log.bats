@@ -2166,8 +2166,32 @@ null'
   run_bin -0 team-log --check
 }
 
-@test "since is refused when it is not a UTC time, later than now, or earlier than the task's latest event" {
+# After a reboot teamd reads Daniel's words again and settles its effects before the coordinator
+# logs when the machine stopped: lines that move no task, so none of them bounds a park's since.
+@test "a park's since may be earlier than the word and effect lines teamd wrote for the task since it stopped" {
+  local task
+  for task in T14 T15; do
+    opened_task $task
+    echo '{"ts":"2026-10-25T14:51:44Z","task":"'$task'","event":"launch","role":"builder","session":"s","worktree":"/w","toolkits":[]}' \
+      >>"$TEAM_HOME/ledger.jsonl"
+  done
+  printf '%s\n' \
+    '{"ts":"2026-10-25T15:30:00Z","task":"T14","event":"word-deferred","word":"merge-approved/T14/1564000000000000020","reason":"x"}' \
+    '{"ts":"2026-10-25T15:30:01Z","task":"T14","event":"word-confirmed","word":"merge-approved/T14/1564000000000000020"}' \
+    '{"ts":"2026-10-25T15:30:00Z","task":"T15","event":"effect-claimed","effect":"door-post","target":"t","key":"k"}' \
+    '{"ts":"2026-10-25T15:30:01Z","task":"T15","event":"effect-settled","effect":"door-post","target":"t","key":"k","outcome":"done"}' \
+    >>"$TEAM_HOME/ledger.jsonl"
+  for task in T14 T15; do
+    run_bin -0 team-log $task paused cause=shutdown 'reason=the machine rebooted' since=2026-10-25T15:00:00Z
+    assert_equal "$(tail -n 1 "$TEAM_HOME/ledger.jsonl" | jq -r '[.task, .event, .since] | join(" ")')" \
+      "$task paused 2026-10-25T15:00:00Z"
+  done
+  run_bin -0 team-log --check
+}
+
+@test "since is refused when it is not a UTC time, later than now, or earlier than the task's latest step" {
   printf '%s\n' '{"ts":"2026-10-25T14:51:44Z","task":"T14","event":"launch","role":"builder","session":"s","worktree":"/w","toolkits":[]}' \
+    '{"ts":"2026-10-25T15:00:00Z","task":"T14","event":"word-confirmed","word":"merge-approved/T14/1564000000000000020"}' \
     '{"ts":"2026-10-25T15:30:00Z","task":"T15","event":"resumed"}' >"$TEAM_HOME/ledger.jsonl"
   local before
   before=$(cat "$TEAM_HOME/ledger.jsonl")
@@ -2179,7 +2203,7 @@ null'
   run_bin -1 team-log T14 blocked reason=x since=2999-01-01T00:00:00Z
   assert_contains "$output" "since 2999-01-01T00:00:00Z is later than now ("
   run_bin -1 team-log T14 blocked reason=x since=2026-10-25T14:00:00Z
-  assert_contains "$output" "since 2026-10-25T14:00:00Z is earlier than T14's latest event, at 2026-10-25T14:51:44Z"
+  assert_contains "$output" "since 2026-10-25T14:00:00Z is earlier than T14's latest launch, at 2026-10-25T14:51:44Z"
   run_bin -1 team-log T14 resumed all=true since=2026-10-25T15:00:00Z
   assert_contains "$output" "since is taken only by a park (waiting, blocked, paused, held), not resumed"
   assert_equal "$(cat "$TEAM_HOME/ledger.jsonl")" "$before"

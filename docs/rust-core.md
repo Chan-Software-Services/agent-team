@@ -1103,6 +1103,7 @@ Each row names the requirement and the step that builds it, and its note names t
 | 5b | A drill's run is a ledger event, its machine beside the health probes that read "due" (T767 Q24) | Ported, with the Drill rows moved here from step 7 |
 | 5b | The texts this step ports read Daniel's zone through `team_clock::zone`, with ` UTC` after a time on the fallback | Kept: T870, in `bin/lib/health.jq` and `bin/team-tickets`, tested by each script's bats file |
 | 5b | While the account is out of usage (a fresh reading with the 5-hour window or the week at 100% or over and not reset) no finding ages toward being left unattended, and each is dated anew from the last such look; a model's own window does not count, and the alert names it and its remedy instead | Kept: T983, in `bin/lib/health.jq` and `bin/team-timers`' coordinator step, tested by `tests/team-timers-health.bats` |
+| 5b | The time report starts a park logged after the fact at its `since`, though lines that move no task came between | New; until then `bin/lib/time.jq` starts it at the last such line |
 | 5c | A rereview can follow a PR already handed off, on its current head | Paused: T654 |
 | 5c | A fix round that changes a code file, or resolves a merge of the base by hand, gets a rereview, never a verify | Kept: T660's proposal 2 |
 | 5c | A review whose findings are only notes passes, each note recorded for the next ticket's brief or a follow-up | Kept: T659 |
@@ -1158,6 +1159,7 @@ Each row names the requirement and the step that builds it, and its note names t
 | 5e | A post is scanned for secrets, the owner's details and each project's real-data markers before it leaves, by patterns and values that are data `team-guard` reads | Kept: T682, the bash scanner, which the Rust posting commands of steps 3 and 4 run until then |
 | 5e | The tier table's action classes have ids a playbook step cites | T764 ticket 04 |
 | 5e | A wait on a task whose workers a stow or a boot has stopped, or a stow under way is stopping, which their relaunch would go past, is refused, and the refusal names Daniel's hold | Kept, in `bin/team-log`, tested by `tests/team-log.bats` |
+| 5e | A park logged after the fact may begin before lines that move no task, never before the latest that does | Kept, in `bin/team-log`, tested by `tests/team-log.bats` |
 | after 5c | A reviewer runs on another harness beside Claude Code, as the measurement this section names, built as a second Harness adapter once the launch is in the engine, never in the bash launchers | Paused: the queued OpenCode reviewer pilot, held for the launch |
 | after 5c | The LSP plugins' trial: its arms are rows of the launch's config | Paused: the queued LSP plugins trial |
 | 6 | A decision's hand-off carries `supersedes` and `lands_in`, and a check names a superseded decision cited as current or one whose `lands_in` resolves to nothing | Paused: T677's decision links and records check |
