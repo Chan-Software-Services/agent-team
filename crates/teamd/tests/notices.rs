@@ -594,6 +594,39 @@ fn only_a_post_claimed_after_the_interruption_was_recorded_ends_its_door_notice(
 }
 
 #[test]
+fn an_interrupted_door_post_handed_on_wants_a_door_notice_only_while_its_task_is_open() {
+    use team_core::effects::Claim;
+    use team_model::effect::{EffectKey, EffectKind};
+    let post = ("coordinator", "ask-0a1b");
+    let claim = Claim {
+        task: "T5".to_owned(),
+        key: EffectKey {
+            effect: EffectKind::DoorPost.into(),
+            target: post.0.to_owned(),
+            key: post.1.to_owned(),
+        },
+    };
+    let wanted = |lines: &[Value]| {
+        let replay = replayed(lines);
+        teamd::notices::door_wanted(
+            &replay.notices,
+            &replay.effects,
+            &replay.over(),
+            std::slice::from_ref(&claim),
+        )
+        .len()
+    };
+    let mut lines = vec![opened_t5()];
+    lines.extend(went("2026-12-09T10:00:00Z", post, "failed"));
+    assert_eq!(wanted(&lines), 1, "its task is open");
+    lines.push(
+        json!({"ts": "2026-12-09T11:00:00Z", "task": "T5", "event": "closed",
+        "archive": [], "returned": [], "kept": []}),
+    );
+    assert_eq!(wanted(&lines), 0, "its task is over");
+}
+
+#[test]
 fn an_interrupted_door_post_wants_a_door_notice_until_a_later_one_of_its_kind_goes_out_there() {
     use team_core::effects::Claim;
     use team_model::effect::{EffectKey, EffectKind};
