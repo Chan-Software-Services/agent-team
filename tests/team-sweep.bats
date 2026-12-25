@@ -3598,6 +3598,119 @@ SH
   assert_equal "$(sed -n '2,$p' <<<"$output")" ""
 }
 
+# memory_room: queue_room, a team home with a memory/, and a code checkout whose team memory due
+# runs as memory.sh says and team queue list as queue.sh says, when it is there, every other call
+# as this checkout's team does.
+memory_room() {
+  queue_room
+  mkdir -p "$TEAM_HOME/memory"
+  ln -f "$BATS_RUN_TMPDIR/shared/stub" "$CODE_CHECKOUT/bin/team"
+  stub_script team <<SH
+case "\$1 \${2:-}" in
+  "memory due") . "$BATS_TEST_TMPDIR/memory.sh" ;;
+  "queue list") [[ ! -e "$BATS_TEST_TMPDIR/queue.sh" ]] || . "$BATS_TEST_TMPDIR/queue.sh" ;;
+esac
+exec "$REPO_ROOT/bin/team" "\$@"
+SH
+}
+
+# memory_view <project>...: team memory due prints a view holding one finding for each.
+memory_view() {
+  jq -cn '{schema: "team-memory-due/1", limits: {}, projects: [], findings: [$ARGS.positional[]
+      | {task: null, kind: "memory-due", session: ., name: null, next: "run the memory-review skill",
+         text: "memory review due for \(.): 6 due of 9 memories: run the memory-review skill"}]}' \
+    --args "$@" >"$BATS_TEST_TMPDIR/memory.json"
+  printf 'cat %q\nexit 0\n' "$BATS_TEST_TMPDIR/memory.json" >"$BATS_TEST_TMPDIR/memory.sh"
+}
+
+@test "a memory review that is due is a finding for each project, in team memory due's order" {
+  memory_room
+  memory_view proj
+  run_bin -1 --separate-stderr team-sweep
+  assert_equal "$stderr" ""
+  assert_equal "$output" \
+    "memory review due for proj: 6 due of 9 memories: run the memory-review skill"
+  run_bin -1 team-sweep --json
+  assert_equal "$(jq -c '.[] | del(.text)' <<<"$output")" \
+    '{"task":null,"kind":"memory-due","session":"proj","name":null,"next":"run the memory-review skill"}'
+  memory_view zed proj
+  run_bin -1 team-sweep
+  assert_equal "$output" \
+    "memory review due for zed: 6 due of 9 memories: run the memory-review skill
+memory review due for proj: 6 due of 9 memories: run the memory-review skill"
+  memory_view
+  run_bin -0 team-sweep
+  assert_equal "$output" ""
+}
+
+@test "a team memory due that fails is one finding, after the queue's and before the current items'" {
+  memory_room
+  opened T3
+  launch T3 builder 4f2a9c1e
+  queued_ready top 1 "the fix"
+  printf '%s\n' '# Current items' >"$TEAM_HOME/tasks/current.md"
+  ln -f "$BATS_RUN_TMPDIR/shared/stub" "$CODE_CHECKOUT/bin/team-current"
+  stub_script team-current <<'SH'
+echo "team-current: the ledger is not JSON" >&2
+exit 2
+SH
+  cat >"$BATS_TEST_TMPDIR/queue.sh" <<'SH'
+echo "team queue: cannot read the queue" >&2
+exit 2
+SH
+  cat >"$BATS_TEST_TMPDIR/memory.sh" <<'SH'
+echo "team memory due: teamd did not answer" >&2
+exit 75
+SH
+  run_bin -1 --separate-stderr team-sweep
+  assert_equal "$stderr" ""
+  assert_equal "$(sed -n '2,$p' <<<"$output")" \
+    "queue: team queue: cannot read the queue: fix what team queue names
+memory: team memory due: teamd did not answer: fix what team memory names
+current: team-current: the ledger is not JSON: fix what team-current names"
+  run_bin -1 team-sweep --json
+  assert_equal "$(jq -c '.[] | select(.kind == "memory") | del(.text)' <<<"$output")" \
+    '{"task":null,"kind":"memory","session":null,"name":null,"next":"fix what team memory names"}'
+  printf 'echo %q\nexit 0\n' '{"schema":"team-queue/2","findings":[]}' >"$BATS_TEST_TMPDIR/memory.sh"
+  run_bin -1 team-sweep
+  assert_equal "$(sed -n '2,$p' <<<"$output")" \
+    "queue: team queue: cannot read the queue: fix what team queue names
+memory: team memory due printed no team-memory-due/1 view: fix what team memory names
+current: team-current: the ledger is not JSON: fix what team-current names"
+}
+
+@test "a memory/ that is a file is the memory finding, in team memory due's words" {
+  memory_room
+  rmdir "$TEAM_HOME/memory"
+  : >"$TEAM_HOME/memory"
+  cat >"$BATS_TEST_TMPDIR/memory.sh" <<'SH'
+echo "team memory due: cannot read memory/: not a directory" >&2
+exit 75
+SH
+  run_bin -1 team-sweep
+  assert_equal "$output" \
+    "memory: team memory due: cannot read memory/: not a directory: fix what team memory names"
+}
+
+@test "a team home with no memory/ runs no team memory due" {
+  memory_room
+  memory_view proj
+  queued_ready top 1 "the fix"
+  rmdir "$TEAM_HOME/memory"
+  run_bin -1 team-sweep
+  [[ $output != *memory* ]]
+  # The stub is the team the sweep runs: it logged the queue's call.
+  assert_equal "$(stub_calls team | grep -c '"queue","list"')" 1
+  assert_equal "$(stub_calls team | grep -c '"memory"')" 0
+}
+
+@test "team-sweep --help names the memory-due finding" {
+  run_bin -0 team-sweep --help
+  assert_contains "$output" "memory-due"
+  assert_contains "$output" "memory review due"
+  assert_contains "$output" "run the memory-review skill"
+}
+
 @test "assistant-twin: each session named assistant but the one started first, after the coordinator-twin findings" {
   sessions "$(session 3169fcbd coordinator busy working)" "$(session 5e7b1c04 coordinator idle blocked)" \
     "$(session a5515700 assistant idle working 1762596000000)" \
