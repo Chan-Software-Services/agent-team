@@ -647,10 +647,10 @@ gate_calls() {
 
   run_bin -0 --separate-stderr team-stow T1 T2 --stop-runs
   assert_equal "$stderr" ""
-  [[ $output =~ ^"stop-runs: T1: nothing to stop for T1: the heavy run is suite of T3 (pid "[0-9]+", T3) since " ]]
-  assert_contains "$output" "
+  assert_contains "$output" "stop-runs: T1: nothing to stop for T1
 stop-runs: T1 home: aborted the gate's run in $wt1
-stop-runs: T2: nothing to stop for T2: the heavy run is suite of T3 (pid "
+stop-runs: T2: nothing to stop for T2
+"
   [[ $output == *"
 stop-runs: T2 home: no gate run is active in $wt2" ]]
   assert_equal "$(gate_calls)" "$wt1 axi
@@ -662,7 +662,7 @@ $wt2 axi"
   assert_equal "$(running_stacks | paste -sd ' ')" "stackfix-1 stackfix-2 stackfix-3"
 
   run_bin -0 team-stow T3 --stop-runs
-  assert_contains "$output" "stop-runs: T3: stopped suite of T3 (pid "
+  assert_contains "$output" "stop-runs: T3: stopped 1 run(s) of T3: suite of T3"
   assert_contains "$output" "stop-runs: T3 home: aborted the gate's run in $wt3"
   local i
   for ((i = 0; i < 100; i++)); do [[ ! -e $BATS_TEST_TMPDIR/run.done ]] || break; sleep 0.1; done

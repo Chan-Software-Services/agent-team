@@ -341,6 +341,9 @@ sandbox() {
   # the machine under the tests started; a test of a restart sets its own.
   export TEAM_BOOT_TIME=0
   export DOCKER_HOST=unix://$root/no-docker.sock
+  # The memory pressure signal, a file not written: normal, whatever the machine's is. A test of the
+  # signal writes its word there, or unsets this and writes the files under TEAM_CGROUP_ROOT.
+  export TEAM_PRESSURE=$root/pressure
   : >"$TEAM_READING_PROCS"
   printf 'MemTotal:       %s kB\nMemFree:         1048576 kB\nMemAvailable:   %s kB\n' $((32 * 1024 * 1024)) \
     $((24 * 1024 * 1024)) >"$TEAM_MEMINFO"
@@ -369,12 +372,13 @@ sandbox() {
     >"$HOME/.gitconfig"
 
   # nvm lives under HOME unless NVM_DIR says otherwise: the real one must not leak in, nor the
-  # heavy run tests/run holds (team-heavy), nor the role and task of the session running the suite
-  # (worker_refusal), nor the parallelism team-checks gives the suite (TEAM_JOBS), nor a bound on
-  # Docker's answers (TEAM_DOCKER_SECONDS), nor the heartbeat job's mark (TEAM_HEARTBEAT_JOB), nor
-  # the id of the Claude session running the suite (CLAUDE_CODE_SESSION_ID, team-sweep's own), nor
-  # the timings CI's shard splits by (TESTS_TIMINGS).
-  unset TEAM_COORDINATOR_CHANNEL TEAM_INTERVIEW_CHANNEL TEAM_ASSISTANT_CHANNEL TEAM_TOPIC_CHANNEL TEAM_DISCORD_API CLAUDE_PROJECT_DIR NVM_DIR TEAM_HEAVY_HELD TEAM_HEAVY_WAIT_MINUTES
+  # heavy run tests/run holds (team-heavy), nor the session's waits for its own runs, nor the role
+  # and task of the session running the suite (worker_refusal), nor the parallelism team-checks
+  # gives the suite (TEAM_JOBS), nor a bound on Docker's answers (TEAM_DOCKER_SECONDS), nor the
+  # heartbeat job's mark (TEAM_HEARTBEAT_JOB), nor the id of the Claude session running the suite
+  # (CLAUDE_CODE_SESSION_ID, team-sweep's own), nor the timings CI's shard splits by
+  # (TESTS_TIMINGS).
+  unset TEAM_COORDINATOR_CHANNEL TEAM_INTERVIEW_CHANNEL TEAM_ASSISTANT_CHANNEL TEAM_TOPIC_CHANNEL TEAM_DISCORD_API CLAUDE_PROJECT_DIR NVM_DIR TEAM_HEAVY_HELD TEAM_HEAVY_WAIT_MINUTES TEAM_HEAVY_ASK_SECONDS TEAM_HEAVY_RECHECK_SECONDS TEAM_TEST_WAIT_MINUTES TEAM_RUN_ENTRY
   unset AGENT_TEAM_ROLE AGENT_TEAM_TASK TEAM_JOBS TEAM_DOCKER_SECONDS TEAM_HEARTBEAT_JOB CLAUDE_CODE_SESSION_ID TESTS_TIMINGS
   # The state and cache directories and Claude Code's config directory are HOME's, as the
   # sandbox's HOME is, and so is Go's build cache (GOCACHE, or one an env file GOENV names sets),
@@ -1771,6 +1775,40 @@ level_applied() {
   printf '%d.%06ds\n' $(($3 / 100)) $(($3 % 100 * 10000)) >"$HOME/.fake-systemd/agent-team.slice.CPUQuotaPerSecUSec"
 }
 
+# The user manager on Linux, as the systemctl stub: it answers, every scope's cgroup holds a
+# working set of <bytes> beside 3 GiB of page cache, and its CPUUsageNSec is <nsec>; with <end
+# bytes>, the first look at its cgroup reads <bytes>, which makes $BATS_TEST_TMPDIR/looked, and
+# every later one <end bytes>, the first taking <seconds> more after it makes looked. A stop of a
+# unit is logged and stops nothing (the run's process group is what a stop ends here):
+# fake_scopes <bytes> <nsec> [<end bytes> [<seconds>]]
+fake_scopes() {
+  local name bytes cache=3221225472 dir
+  stub_command uname
+  stub_reply uname Linux
+  for name in first end; do
+    bytes=$1
+    [[ $name == first || -z ${3:-} ]] || bytes=$3
+    dir=$TEAM_CGROUP_ROOT/sys/fs/cgroup/heavy-$name.scope
+    mkdir -p "$dir"
+    echo $((bytes + cache)) >"$dir/memory.current"
+    printf 'anon %d\nfile %d\nshmem 0\n' "$bytes" "$cache" >"$dir/memory.stat"
+    # With SCOPE_SWAP set, each scope's cgroup also holds that much swap.
+    [[ -z ${SCOPE_SWAP:-} ]] || echo "$SCOPE_SWAP" >"$dir/memory.swap.current"
+  done
+  stub_script systemctl <<SH
+case \$2 in
+  show)
+    if [[ \$3 == -P && \$4 == Version ]]; then echo 262
+    elif [[ \$3 == -P && \$4 == ControlGroup ]]; then
+      if [[ -e $BATS_TEST_TMPDIR/looked ]]; then echo /heavy-end.scope
+      else touch $BATS_TEST_TMPDIR/looked; sleep ${4:-0}; echo /heavy-first.scope; fi
+    else printf 'CPUUsageNSec=%s\\n' $2; fi ;;
+  stop) ;;
+  *) echo "systemctl stub: unplanned call: \$*" >&2; exit 127 ;;
+esac
+SH
+}
+
 # capacity_room <bytes> [<level>]: a stored reading, taken now, of a 32 GiB machine whose other
 # programs leave the team exactly <bytes> at full (no share bound under 28.8 GiB) and with none of
 # the team's work in it, so team-capacity admit reads it instead of taking one; with <level>, a
@@ -2380,6 +2418,14 @@ assert_equal() {
 assert_contains() {
   if [[ $1 != *"$2"* ]]; then
     printf 'expected to contain: %s\nactual: %s\n' "$2" "$1" >&2
+    return 1
+  fi
+}
+
+# assert_regex <text> <extended regex>
+assert_regex() {
+  if [[ ! $1 =~ $2 ]]; then
+    printf 'expected to match: %s\nactual:   %s\n' "$2" "$1" >&2
     return 1
   fi
 }

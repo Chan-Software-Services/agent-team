@@ -79,6 +79,8 @@
 //                         runs with one, else PLAYWRIGHT_BROWSERS_PATH, else Playwright's default
 //                         cache) but engine `name`'s, so that one engine is unavailable while the
 //                         others run
+//   await tcpListeners()  how many TCP listeners this process holds, counted after the event loop
+//                         has turned twice, since a closed one is counted until it has turned
 import assert from "node:assert/strict";
 import { execFileSync, spawn } from "node:child_process";
 import { existsSync, readFileSync, readdirSync, realpathSync, symlinkSync } from "node:fs";
@@ -342,6 +344,11 @@ function browsersPath() {
   if (process.env.PLAYWRIGHT_BROWSERS_PATH) return process.env.PLAYWRIGHT_BROWSERS_PATH;
   if (process.platform === "darwin") return join(homedir(), "Library", "Caches", "ms-playwright");
   return join(process.env.XDG_CACHE_HOME || join(homedir(), ".cache"), "ms-playwright");
+}
+
+export async function tcpListeners() {
+  for (let turn = 0; turn < 2; turn++) await new Promise((resolve) => setImmediate(resolve));
+  return process.getActiveResourcesInfo().filter((name) => name === "TCPServerWrap").length;
 }
 
 export function browsersWithout(name) {
