@@ -46,6 +46,7 @@ filtered_programs() {
 open|open_ledger_events
 worded|ledger_events | default_events
 worded|ledger_events | default_events | delegation
+open|ledger_events | [snapshot_facts([range(16) | {name: "T\(.)-builder", id: "\(.)", status: "busy", state: "working"}])]
 ROWS
   for n in {1..14}; do
     echo "T$n|[inputs | fromjson? | select(type == \"object\" and .task == \"T$n\") | canonical_event | wire_upcast]"
@@ -343,7 +344,7 @@ $REPO_ROOT/bin/team-time"
     assert_equal "$stderr" ""
   done < <(filtered_programs)
   # T3 and T10 are named by a second key alone, on T2's lines, and each has an answer.
-  assert_equal "$answers" 17
+  assert_equal "$answers" 18
 }
 
 @test "the filter drops the lines of closed tasks, of tasks no default word names, and of other tasks" {

@@ -1587,3 +1587,29 @@ SH
   run_bin -0 team-state T14 --json
   assert_equal "$(jq -c '.pr | [.project, .checks.failing, .advisory]' <<<"$output")" '["proj",["rust-macos"],null]'
 }
+
+@test "the answers a run inherits for the snapshot's shared reads are never read" {
+  local state
+  awaiting_merge
+  approved
+  event T14 queued "{url: \"https://github.com/owner/proj/pull/5\", head: \"$head\", project: \"proj\"}"
+  cat >"$BATS_TEST_TMPDIR/arms" <<'STUB'
+  "api repos/owner/proj/branches/main "*) echo '{"name": "main", "protected": true}' ;;
+  "api repos/owner/proj/rules/branches/main "*)
+    echo '[{"type": "merge_queue", "ruleset_id": 9, "parameters": {"merge_method": "MERGE", "grouping_strategy": "ALLGREEN"}}]' ;;
+  "api repos/owner/proj/rulesets/9 "*) echo '{"id": 9, "name": "main", "bypass_actors": []}' ;;
+STUB
+  sed -i "/^  \"pr view\"/r $BATS_TEST_TMPDIR/arms" "$STUB_FIXTURES/gh.sh"
+  run_bin -0 --separate-stderr team-state T14 --json
+  state=$output
+  assert_equal "$(jq -c '.pr | [.queue != null, .queued.waited_on, .merge_authority.word]' <<<"$state")" '[true,false,"default"]'
+  mkdir "$BATS_TEST_TMPDIR/inherited-rules"
+  echo 1 >"$BATS_TEST_TMPDIR/inherited-rules/owner%2Fproj main.status"
+  touch "$BATS_TEST_TMPDIR/inherited-rules/owner%2Fproj main.out" "$BATS_TEST_TMPDIR/inherited-rules/owner%2Fproj main.err"
+  echo '[{"ts":"2026-10-22T03:00:00Z","task":"T14","event":"merge-default-withdrawn","scope":"all","message":{"door":"discord","id":"1"}}]' \
+    >"$BATS_TEST_TMPDIR/inherited-events"
+  export DEFAULT_EVENTS_FILE=$BATS_TEST_TMPDIR/inherited-events BASE_RULES_DIR=$BATS_TEST_TMPDIR/inherited-rules
+  export MERGE_LOCKS_HELD='["T14"]'
+  run_bin -0 --separate-stderr team-state T14 --json
+  assert_equal "$output" "$state"
+}

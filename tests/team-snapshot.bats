@@ -80,11 +80,14 @@ sessions() {
 
 # github: gh answers from files in $STUB_FIXTURES: prs-<owner>_<repo> for gh pr list (a repo with no
 # file fails like GitHub down), view-<n> for gh pr view, checks-<n> for both gh pr checks calls (an
-# empty list when absent), and compare for gh api's compare of a base and head (failing when
-# absent).
+# empty list when absent), and, each failing when absent, compare for gh api's compare of a base and
+# head, and a base's rules for any repo: branch, rules and ruleset (base_rules_on).
 github() {
   stub_script gh <<'EOF'
 repo='' number=''
+answer() {
+  if [[ -f $STUB_FIXTURES/$1 ]]; then cat "$STUB_FIXTURES/$1"; else echo "gh: Not Found (HTTP 404)" >&2; exit 1; fi
+}
 args=("$@")
 for ((i = 0; i < ${#args[@]}; i++)); do
   [[ ${args[i]} == --repo ]] && repo=${args[i + 1]}
@@ -98,8 +101,10 @@ case "$1 $2" in
     file=$STUB_FIXTURES/view-$number
     if [[ -f $file ]]; then cat "$file"; else echo "error connecting to api.github.com" >&2; exit 1; fi ;;
   "pr checks") cat "$STUB_FIXTURES/checks-$number" 2>/dev/null || echo '[]' ;;
-  "api repos/"*/compare/*)
-    if [[ -f $STUB_FIXTURES/compare ]]; then cat "$STUB_FIXTURES/compare"; else echo "gh: Not Found (HTTP 404)" >&2; exit 1; fi ;;
+  "api repos/"*/compare/*) answer compare ;;
+  "api repos/"*/rules/branches/*) answer rules ;;
+  "api repos/"*/rulesets/*) answer ruleset ;;
+  "api repos/"*/branches/*) answer branch ;;
   *) echo "unplanned gh call: $*" >&2; exit 1 ;;
 esac
 EOF
@@ -1042,4 +1047,136 @@ SH
   printf 'echo "[]"\nexit 0\n' >"$BATS_TEST_TMPDIR/queue.sh"
   run_bin -0 team-snapshot
   assert_equal "${lines[-1]}" "Queue unreadable: team queue list printed no team-queue/2 object"
+}
+
+# base_rules_on: GitHub answers for every base a protected branch whose ruleset 9 gives it a merge
+# queue.
+base_rules_on() {
+  echo '{"name": "main", "protected": true}' >"$STUB_FIXTURES/branch"
+  echo '[{"type": "merge_queue", "ruleset_id": 9, "parameters": {"merge_method": "MERGE", "grouping_strategy": "ALLGREEN"}}]' \
+    >"$STUB_FIXTURES/rules"
+  echo '{"id": 9, "name": "main", "bypass_actors": []}' >"$STUB_FIXTURES/ruleset"
+}
+
+# Every call gh was asked of a base's rules, sorted, each path once with its count: rules_asked
+rules_asked() {
+  stub_calls gh | jq -r 'select(.[0] == "api" and (.[1] | test("/branches/|/rulesets/"))) | .[1]' | sort | uniq -c |
+    sed 's/^ *//'
+}
+
+# queued_pr <task> <number>: the task opened, its PR passed and in the merge queue.
+queued_pr() {
+  opened "$1"
+  passed "$1" "$2"
+  event "$1" queued "{url: \"https://github.com/owner/proj/pull/$2\", head: \"$head\", project: \"proj\"}"
+}
+
+# How many times the processes' open files were listed, by the finds the stub logged:
+# open_file_looks
+open_file_looks() {
+  stub_calls find | jq -s '[.[] | select(any(.[]; test("^/proc/[0-9]+/fd$")))] | length'
+}
+
+# What team-state, which keeps no answer for another run, says of each <task>, a line of JSON each:
+# team_states <task>...
+team_states() {
+  local task
+  for task; do
+    run_bin -0 --separate-stderr team-state "$task" --json || return
+    jq -c . <<<"$output"
+  done
+}
+
+@test "a run reads the ledger once, each base's rules once and the processes' open files once, however many tasks are open" {
+  [[ -d /proc/self/fd ]] || skip "the machine has no /proc: tests/team-merge.bats's lsof cases hold the look"
+  local pid snapshot asked counts states find
+  queued_pr T3 5
+  queued_pr T4 6
+  queued_pr T5 7
+  # A fourth on another base, whose rules are asked for apart.
+  queued_pr T6 8
+  jq -c '.baseRefName = "release/1"' "$STUB_FIXTURES/view-8" >"$STUB_FIXTURES/view"
+  mv "$STUB_FIXTURES/view" "$STUB_FIXTURES/view-8"
+  base_rules_on
+  echo 2 >"$STUB_FIXTURES/compare"
+  find=$(command -v find)
+  stub_command find
+  stub_script find <<<"exec \"$find\" \"\$@\""
+  count_ledger_reads
+  asked="team-snapshot 1, team-tickets 0, looks 1
+1 repos/owner/proj/branches/main
+1 repos/owner/proj/branches/release/1
+1 repos/owner/proj/rules/branches/main
+1 repos/owner/proj/rules/branches/release/1
+2 repos/owner/proj/rulesets/9"
+
+  pid=$(hold_merge_lock T4)
+  run_bin -0 --separate-stderr team-snapshot --json
+  snapshot=$output
+  counts="team-snapshot $(ledger_reads team-snapshot), team-tickets $(ledger_reads team-tickets), looks $(open_file_looks)
+$(rules_asked)"
+  states=$(team_states T3 T4 T5 T6)
+  release_merge_lock "$pid"
+  assert_equal "$counts" "$asked"
+  assert_equal "$(jq -c '.tasks[]' <<<"$snapshot")" "$states"
+  assert_equal "$(jq -c '[.tasks[] | [.task, .pr.queued.waited_on, .pr.queue != null, .pr.behind_by]]' <<<"$snapshot")" \
+    '[["T3",false,true,2],["T4",true,true,2],["T5",false,true,2],["T6",false,true,2]]'
+
+  # With no lock held, the look that found none stands for the run too.
+  : >"$STUB_CALLS/find.log"
+  run_bin -0 --separate-stderr team-snapshot --json
+  assert_equal "$(open_file_looks)" 1
+  assert_equal "$(jq -c '[.tasks[].pr.queued.waited_on]' <<<"$output")" '[false,false,false,false]'
+}
+
+@test "a base whose rules cannot be read gives each of its PRs what team-state gives it, and is asked once" {
+  local snapshot
+  queued_pr T3 5
+  queued_pr T4 6
+  echo 2 >"$STUB_FIXTURES/compare"
+  run_bin -0 --separate-stderr team-snapshot --json
+  snapshot=$output
+  assert_equal "$stderr" ""
+  assert_equal "$(rules_asked)" "1 repos/owner/proj/branches/main"
+  assert_equal "$(jq -c '[.tasks[].pr | [.queue, .behind_by, has("error")]]' <<<"$snapshot")" '[[null,2,false],[null,2,false]]'
+  assert_equal "$(jq -c '.tasks[]' <<<"$snapshot")" "$(team_states T3 T4)"
+}
+
+@test "a closed task's withdrawal of the default word stands until its project's word is given back, whose tasks the closed one's opened names" {
+  open_prs owner/proj '[]'
+  open_prs owner/conv '[]'
+  opened T3
+  opened T4 conv
+  said T4 merge-default-withdrawn task 1564100000000000001 2026-10-22T03:00:00Z
+  event T4 closed '{archive: [], returned: [], kept: []}'
+  run_bin -0 team-snapshot --json
+  assert_equal "$(jq -c '[[.tasks[].task], [.default_withdrawn[] | [.task, .scope]]]' <<<"$output")" '[["T3"],[["T4","task"]]]'
+  said T3 merge-default-restored proj 1564100000000000002 2026-10-22T04:00:00Z
+  run_bin -0 team-snapshot --json
+  assert_equal "$(jq -c '[.default_withdrawn[].task]' <<<"$output")" '["T4"]'
+  said T3 merge-default-restored conv 1564100000000000003 2026-10-22T05:00:00Z
+  run_bin -0 team-snapshot --json
+  assert_equal "$(jq -c .default_withdrawn <<<"$output")" '[]'
+}
+
+@test "the answers a run inherits for its shared reads are never read, nor written to" {
+  local snapshot
+  queued_pr T3 5
+  event T3 plan-approved '{by: "coordinator", plan: {}, scope: ["src/"]}'
+  base_rules_on
+  echo 2 >"$STUB_FIXTURES/compare"
+  run_bin -0 --separate-stderr team-snapshot --json
+  snapshot=$output
+  mkdir "$BATS_TEST_TMPDIR/inherited-rules"
+  echo 1 >"$BATS_TEST_TMPDIR/inherited-rules/owner%2Fproj main.status"
+  touch "$BATS_TEST_TMPDIR/inherited-rules/owner%2Fproj main.out" "$BATS_TEST_TMPDIR/inherited-rules/owner%2Fproj main.err"
+  echo '[{"ts":"2026-10-22T03:00:00Z","task":"T3","event":"merge-default-withdrawn","scope":"all","message":{"door":"discord","id":"1"}}]' \
+    >"$BATS_TEST_TMPDIR/inherited-events"
+  export DEFAULT_EVENTS_FILE=$BATS_TEST_TMPDIR/inherited-events BASE_RULES_DIR=$BATS_TEST_TMPDIR/inherited-rules
+  export MERGE_LOCKS_HELD='["T3"]'
+  run_bin -0 --separate-stderr team-snapshot --json
+  assert_equal "$stderr" ""
+  assert_equal "$(jq -c '[.tasks, .default_withdrawn]' <<<"$output")" "$(jq -c '[.tasks, .default_withdrawn]' <<<"$snapshot")"
+  assert_equal "$(jq -c '.tasks[0].pr | [.queue != null, .queued.waited_on]' <<<"$snapshot")" '[true,false]'
+  assert_equal "$(find "$BASE_RULES_DIR" -type f | wc -l)" 3
 }

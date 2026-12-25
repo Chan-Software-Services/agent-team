@@ -86,8 +86,6 @@ for arg in "$@"; do
   esac
 done
 
-ledger=$TEAM_HOME/ledger.jsonl
-[[ -e $ledger ]] || ledger=/dev/null
 live_sessions
 projects=$(team_project --list) || exit 1
 
@@ -117,7 +115,7 @@ production_status() {
 # the ledger holds no proposal: queue_status
 queue_status() {
   local out err
-  if ! grep -qaE '"event" *: *"proposal-' "$ledger"; then echo null; return; fi
+  if ! grep -qaE '"event" *: *"proposal-' "$TEAM_HOME/ledger.jsonl" 2>/dev/null; then echo null; return; fi
   out=$(team_mktemp)
   err=$(team_mktemp)
   if TEAM_HOME=$TEAM_HOME "$(dirname "$TEAM_LIB")/team" queue list --json >"$out" 2>"$err" </dev/null &&
@@ -129,9 +127,28 @@ queue_status() {
   team_tmp_rm "$out" "$err"
 }
 
-# Every task's events by id, read once.
-ledger_jq 'ledger_events | by_task' -nRc "$ledger" >"$tmp/tasks"
-open=$(ledger_jq 'open_tasks[]' -r "$tmp/tasks")
+# The ledger, read once, so every part is of one moment: its facts, then each open task's events,
+# kept in a file of its own for team-tickets.
+printf '%s\n' "$LIVE_SESSIONS" >"$tmp/sessions"
+ledger_read open '$sessions[0] as $sessions | ledger_events | snapshot_facts($sessions)' -nRr \
+  --slurpfile sessions "$tmp/sessions" >"$tmp/read"
+tasks=()
+{
+  IFS= read -r facts
+  while read -r task events; do
+    printf '%s\n' "$events" >"$tmp/events-$task"
+    tasks+=("$task")
+  done
+} <"$tmp/read"
+printf '%s\n' "$facts" >"$tmp/facts"
+
+# What the tasks' parts share, for this run alone: the default word's events, each base's rules
+# once asked for, and one look at the held merge locks.
+jq -c .default_events "$tmp/facts" >"$tmp/default-events"
+DEFAULT_EVENTS_FILE=$tmp/default-events
+BASE_RULES_DIR=$tmp/base-rules
+mkdir "$BASE_RULES_DIR"
+MERGE_LOCKS_HELD=$(merge_locks_held)
 
 # One registered project's open PRs, or the error that stopped gh: project_prs <project>
 project_prs() {
@@ -154,12 +171,11 @@ project_prs() {
 
 # Each open task's state and each project's PRs at once, since each may wait on GitHub. A task
 # whose state cannot be told is {task, error}, its reason being the job's first line on stderr.
-task_pids=() tasks=() project_pids=() prs=()
-while IFS= read -r task; do
-  [[ -n $task ]] || continue
-  task_state_json "$(jq -c --arg task "$task" '.[$task]' "$tmp/tasks")" >"$tmp/state-$task" 2>"$tmp/state-$task.error" &
-  task_pids+=("$!") tasks+=("$task")
-done <<<"$open"
+task_pids=() project_pids=() prs=()
+for task in "${tasks[@]}"; do
+  task_state_json "$(<"$tmp/events-$task")" '' "$tmp/events-$task" >"$tmp/state-$task" 2>"$tmp/state-$task.error" &
+  task_pids+=("$!")
+done
 machine_level >"$tmp/level" &
 level_pid=$!
 production_status >"$tmp/production" &
@@ -203,18 +219,11 @@ if inbox=$(TEAM_HOME=$TEAM_HOME "$(dirname "$TEAM_LIB")/team" inbox --json 2>"$t
 else
   waiting=$(jq -cn --arg error "$(grep -v '^team inbox: the derived items are as of ' "$tmp/waiting" | grep -m 1 . | sed 's/^team inbox: //' || echo "team inbox --json printed no inbox")" '{error: $error}')
 fi
-# The withdrawals of the default merge word that stand.
-ledger_jq 'ledger_events | task_projects as $projects | default_events | default_withdrawals($projects)' -nRc \
-  "$ledger" >"$tmp/withdrawn"
-# Daniel's standing merge word, while it stands (the latest merge-delegated, no withdrawal after
-# it), or null.
-ledger_jq 'ledger_events | default_events | delegation' -nRc "$ledger" >"$tmp/delegated"
-snapshot=$(ledger_jq '$sessions_f[0] as $sessions | snapshot($tasks[0]; $states[0]; $level[0]; $withdrawn[0]; $delegated[0]; $sessions; $prs[0]; $items[0]; $production[0];
-    $waiting; $queue[0])' -nc --argjson waiting "$waiting" \
-  --slurpfile tasks "$tmp/tasks" --slurpfile states "$tmp/states" --slurpfile production "$tmp/production" \
-  --slurpfile queue "$tmp/queue" \
-  --slurpfile level "$tmp/level" --slurpfile withdrawn "$tmp/withdrawn" --slurpfile delegated "$tmp/delegated" --slurpfile sessions_f <(printf '%s\n' "$LIVE_SESSIONS") \
-  --slurpfile prs "$tmp/prs" --slurpfile items "$tmp/items")
+snapshot=$(ledger_jq 'snapshot($facts[0]; $states[0]; $level[0]; $prs[0]; $items[0]; $production[0]; $waiting; $queue[0])' \
+  -nc --argjson waiting "$waiting" \
+  --slurpfile facts "$tmp/facts" --slurpfile states "$tmp/states" --slurpfile level "$tmp/level" \
+  --slurpfile prs "$tmp/prs" --slurpfile items "$tmp/items" --slurpfile production "$tmp/production" \
+  --slurpfile queue "$tmp/queue")
 
 if [[ -n $json ]]; then
   jq . <<<"$snapshot"

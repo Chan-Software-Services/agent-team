@@ -3150,29 +3150,47 @@ def snapshot_denials:
      | {task, ts, role, what, why}]
   | sort_by(.ts) | reverse;
 
-# team-snapshot's JSON from every task's events by id ($tasks), the open tasks' team-state JSON in
-# task number order ($states; {task, error} for a task whose state could not be told), the team's
-# resource level ($level, team-level status --json's object or {error}), the withdrawals of the
-# default merge word that stand ($withdrawn, default_withdrawals' list), the session list, each
+# All that team-snapshot takes from the ledger, over its events as an array, printed with -r: first
+# its facts, one JSON object, then "T<n> <its events, one JSON array>" for each open task, in task
+# number order. The facts are default_withdrawn (the withdrawals of the default merge word that
+# stand, default_withdrawals' list), merge_delegated (Daniel's standing merge word, delegation's),
+# default_events (default_events' list), team (team_sessions of the session list $sessions),
+# awaiting_resume (the open tasks stowed, waiting to resume) and denials (snapshot_denials). The
+# lines ledger_read's open mode keeps give the whole ledger's answer: it keeps each open task's,
+# each task's that logged an event of the default word, whose projects default_withdrawals looks up,
+# and the closing line of any other, which tells a closed task from one not in the ledger.
+def snapshot_facts($sessions):
+  by_task as $tasks
+  | default_events as $defaults
+  | ({default_withdrawn: (task_projects as $projects | $defaults | default_withdrawals($projects)),
+      merge_delegated: ($defaults | delegation),
+      default_events: $defaults,
+      team: team_sessions($tasks; $sessions),
+      awaiting_resume: ($tasks | awaiting_resume),
+      denials: ($tasks | snapshot_denials)} | tojson),
+    ($tasks | open_tasks[] as $task | "\($task) \(.[$task] | tojson)");
+
+# team-snapshot's JSON from the ledger's facts ($facts, snapshot_facts' object), the open tasks'
+# team-state JSON in task number order ($states; {task, error} for a task whose state could not be
+# told), the team's resource level ($level, team-level status --json's object or {error}), each
 # registered project's open PRs ($prs), the current items ($items) and the production checks' last
 # results ($production, team uptime --json's object or {error}). A topic's state carries
 # "topic" in place of its phase, since no event moves a topic's. It carries $level as level,
-# the open tasks stowed, waiting to resume, as awaiting_resume, the resources_line as resources
-# (null when $level is {error}), $production as production, the open tasks' denials of the last
-# day (snapshot_denials) as denials, and $queue (team queue list --json's object, {error}, or null
-# with no proposal) as queue, less its findings.
-def snapshot($tasks; $states; $level; $withdrawn; $delegated; $sessions; $prs; $items; $production; $waiting; $queue):
-  team_sessions($tasks; $sessions) as $team
-  | ($tasks | awaiting_resume) as $stowed
+# the resources_line as resources (null when $level is {error}), $production as production, and
+# $queue (team queue list --json's object, {error}, or null with no proposal) as queue, less its
+# findings.
+def snapshot($facts; $states; $level; $prs; $items; $production; $waiting; $queue):
+  $facts.team as $team
+  | $facts.awaiting_resume as $stowed
   | {schema: "team-snapshot/1",
      tasks: [$states[] | if .path == "topic" then .phase = "topic" else . end],
      level: $level,
      awaiting_resume: $stowed,
      resources: resources_line($level; $stowed),
-     default_withdrawn: $withdrawn,
-     merge_delegated: $delegated,
+     default_withdrawn: $facts.default_withdrawn,
+     merge_delegated: $facts.merge_delegated,
      production: $production,
-     denials: ($tasks | snapshot_denials),
+     denials: $facts.denials,
      sessions: [$team[] | select(.task_state == "open") | del(.task_state)],
      strays: [$team[] | select(.task_state != "open") | del(.logged)],
      prs: $prs,

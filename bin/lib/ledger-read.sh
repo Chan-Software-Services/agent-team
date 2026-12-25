@@ -8,12 +8,11 @@
 #
 # jq also parses every line it is given, and most of the ledger is closed tasks' events, so
 # ledger_read drops lines as text first. Only a read of one task's events, of every open task's
-# events, or of the default merge word's may use it. A read that needs a closed task's lines may
-# not, and passes the ledger to ledger_jq itself:
-#   the standing withdrawals of the default word (default_withdrawals), which count the projects of
-#     every task;
-#   the sweep, team-merge's snapshot, the thread archive, the digest, the retro and team-current
-#     check.
+# events, or of the default merge word's may use it, its standing withdrawals among them
+# (default_withdrawals), which look up the projects of the tasks that logged its events alone. A
+# read that needs a closed task's other lines may not, and passes the ledger to ledger_jq itself:
+# the sweep, team-merge's snapshot, the thread archive, the digest, the retro and team-current
+# check.
 # team-time gives the ledger to jq programs of its own.
 # shellcheck shell=bash
 

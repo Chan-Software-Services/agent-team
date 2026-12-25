@@ -29,15 +29,17 @@
 # canonical_repo, origin_repo, moved_origin, pool_move_fix, team_home_url, attribution_lines,
 # strip_attribution, live_sessions, session_context, machine_level, image_magic, image_type,
 # discord_token, discord_api, discord_link, daniel_message, assistant_place, interview_thread_task,
-# topic_place, answer_message, github, base_rules, base_merge, host_merge, breaker_trips,
-# clean_base_merges, queue_commit_problems, queue_commit_proof, dequeue_pr, without_merge_lock,
-# fetch_locked, merge_locks_open, merge_lock_held, merge_locks_held, pr_task, review_refusal,
-# pr_part, guarded_path_reasons, pr_file_reasons, tickets_digest, ticket_graph_dir, task_state_json,
-# pr_merge_authority, loose_objects, pack_size, story_file and findings_file, and sets IMAGE_TYPE,
-# DATA_EMAIL, DATA_FILE_TYPE, DATA_PROVIDER, PACK_LOOSE, COORDINATOR_CHANNEL, INTERVIEW_CHANNEL,
-# TOPIC_CHANNEL, ASSISTANT_CHANNEL, OPS_REQUEST_MAX_AGE, TOPIC_REQUEST_MAX_AGE, TOPIC_MAX_OPEN, and
-# LEDGER_TASKS, LEDGER_KINDS and LEDGER_PUSH_DUE for ledger_push, TEAMD_OUT for teamd_run, and
-# MERGE_LOCKS_HELD, empty, for merge_lock_held.
+# topic_place, answer_message, github, base_rules, base_rules_once, base_merge, host_merge,
+# breaker_trips, clean_base_merges, queue_commit_problems, queue_commit_proof, dequeue_pr,
+# without_merge_lock, fetch_locked, merge_locks_open, merge_lock_held, merge_locks_held, pr_task,
+# review_refusal, pr_part, guarded_path_reasons, pr_file_reasons, tickets_digest, ticket_graph_dir,
+# task_state_json, pr_merge_authority, loose_objects, pack_size, story_file and findings_file, and
+# sets IMAGE_TYPE, DATA_EMAIL, DATA_FILE_TYPE, DATA_PROVIDER, PACK_LOOSE, COORDINATOR_CHANNEL,
+# INTERVIEW_CHANNEL, TOPIC_CHANNEL, ASSISTANT_CHANNEL, OPS_REQUEST_MAX_AGE, TOPIC_REQUEST_MAX_AGE,
+# TOPIC_MAX_OPEN, and LEDGER_TASKS, LEDGER_KINDS and LEDGER_PUSH_DUE for ledger_push, TEAMD_OUT for
+# teamd_run, and three it sets empty, for a run that keeps one answer for all its reads to set, as
+# only team-snapshot does, never exported: DEFAULT_EVENTS_FILE for default_events_json,
+# BASE_RULES_DIR for base_rules_once and MERGE_LOCKS_HELD for merge_lock_held.
 # It sources bin/lib/github-login.sh, whose header lists what it provides: the GitHub logins'
 # functions and arrays, and bin/lib/temp-files.sh, whose header lists its own: team_mktemp,
 # team_tmp_add, team_tmp_keep, team_tmp_rm, team_tmp_clean, team_exit_trap and team_exit_action;
@@ -2894,8 +2896,14 @@ review_app_api() {
 # The ledger's merge-default-withdrawn, merge-default-restored, merge-delegated,
 # merge-delegation-withdrawn and merge-breaker-tripped events, every task's, as one JSON array
 # (default_events in bin/lib/ledger.jq: each giving back with the thread of the task it was logged
-# under), merge_authority's $withdrawals: default_events_json
+# under), merge_authority's $withdrawals. A run that set DEFAULT_EVENTS_FILE to a file of that array
+# has it printed in place of a read; one the environment holds is never read: default_events_json
+export -n DEFAULT_EVENTS_FILE=''
 default_events_json() {
+  if [[ -n $DEFAULT_EVENTS_FILE ]]; then
+    cat "$DEFAULT_EVENTS_FILE"
+    return
+  fi
   ledger_read worded 'ledger_events | default_events' -nRc
 }
 
@@ -3027,6 +3035,35 @@ base_rules() (
   done
   ledger_jq 'base_rules($rules; $rulesets[0])' -c --slurpfile rules "$rules_dir/rules" --slurpfile rulesets "$rules_dir/rulesets" "$rules_dir/branch"
 )
+
+# base_rules, asked once for each repository and base in a run that set BASE_RULES_DIR to a
+# directory of its own: the first to ask reads GitHub under a lock there and keeps its output, its
+# error and its exit code, which every later one gets, a failure too. The exit code is written last
+# and tells a kept answer, so one who asks after a first that was cut short asks GitHub again. With
+# no BASE_RULES_DIR, or one it cannot make the lock in, it is base_rules; one the environment holds
+# is never read: base_rules_once <repo> <base>
+export -n BASE_RULES_DIR=''
+base_rules_once() {
+  local kept="$1 $2" rules_fd rules_status=0
+  # One file name for each repository and base, a base's own slashes written out.
+  kept=${kept//%/%25}
+  kept=$BASE_RULES_DIR/${kept//\//%2F}
+  if [[ -z $BASE_RULES_DIR ]] || ! { exec {rules_fd}>>"$kept.lock"; } 2>/dev/null; then
+    base_rules "$1" "$2"
+    return
+  fi
+  flock "$rules_fd"
+  if [[ -s $kept.status ]]; then
+    rules_status=$(<"$kept.status")
+  else
+    base_rules "$1" "$2" >"$kept.out" 2>"$kept.err" {rules_fd}>&- || rules_status=$?
+    echo "$rules_status" >"$kept.status"
+  fi
+  exec {rules_fd}>&-
+  cat "$kept.out"
+  cat "$kept.err" >&2
+  return "$rules_status"
+}
 
 # The merge of <base ref> into <head>, judged in <checkout> by git merge-tree, which writes its
 # objects but changes no ref, worktree or index; the caller has fetched both. A clean merge prints
@@ -3411,7 +3448,7 @@ pr_part() {
     }; then
     if jq -e '.state == "OPEN"' "$dir/view" >/dev/null; then
       base=$(jq -r .baseRefName "$dir/view")
-      if base_rules "$repo" "$base" >"$dir/rules" 2>"$dir/rules.error"; then
+      if base_rules_once "$repo" "$base" >"$dir/rules" 2>"$dir/rules.error"; then
         queue=$(jq -c .queue "$dir/rules")
         rules_required=$(jq -c '[.required[].context]' "$dir/rules")
         rm -f "$dir/rules.error"
@@ -3684,9 +3721,11 @@ merge_locks_held() {
 # null when it has none, in place of the task's latest pr event. The pr part's queued is the PR's
 # place in the merge queue, {since, head, waited_on} while the task's latest queued, dequeued or
 # merged of it is a queued (queue_state in bin/lib/ledger.jq), waited_on whether a process holds
-# the task's merge lock (merge_lock_held), else null: task_state_json '<events>' [<project>]
+# the task's merge lock (merge_lock_held), else null. A caller that keeps the events in a file too
+# names it, and team-tickets then reads them there and not in the ledger ("" for no project):
+# task_state_json '<events>' [<project> [<events file>]]
 task_state_json() (
-  local events=$1 pr_project=${2:-} pr_repo='' state pr dir session_id context contexts=() out authority
+  local events=$1 pr_project=${2:-} events_file=${3:-} pr_repo='' state pr dir session_id context contexts=() out authority
   local in_queue waited_on
   local task tickets graph_dir html png fresh page_digest
   live_sessions
@@ -3716,7 +3755,8 @@ task_state_json() (
   # The ticket total: the ticket files team-tickets reads, null when it refuses them. The graph:
   # the page team-tickets --graph wrote in the task directory of the first ticket, fresh while it
   # was drawn from the tickets as they stand and its PNG is no older than it; null with no page.
-  if tickets=$(TEAM_HOME=$TEAM_HOME "$(dirname "$TEAM_LIB")/team-tickets" "$task" --json 2>/dev/null </dev/null) &&
+  if tickets=$(TEAM_HOME=$TEAM_HOME "$(dirname "$TEAM_LIB")/team-tickets" "$task" --json \
+    ${events_file:+--events "$events_file"} 2>/dev/null </dev/null) &&
     out=$(jq -cn 'input as $tickets | input | .progress.tickets.total = ($tickets | length)' 2>/dev/null \
       <<<"$tickets"$'\n'"$state"); then
     state=$out
