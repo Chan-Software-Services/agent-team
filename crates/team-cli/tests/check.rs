@@ -309,6 +309,22 @@ fn a_cell_that_differs_is_named_without_write_and_the_doc_is_not_touched() {
 }
 
 #[test]
+fn a_doc_line_naming_the_task_that_added_a_thing_is_refused_by_file_and_line() {
+    let doc = "# Doc\n\n## Ports\n\n- **The contract tests**: every operation.\n  T1's add: a path's state names a file.\n  A path's state names a directory.\n";
+    let checkout = Checkout::new(&[("docs/rust-core.md", doc)]);
+    let (code, out, err) = said(&checkout.run(&["--rule", "doc.no-attribution"]));
+    assert_eq!((code, err.as_str()), (Some(1), ""));
+    assert_eq!(
+        out.lines()
+            .filter(|line| line.starts_with("docs/"))
+            .collect::<Vec<_>>(),
+        [
+            "docs/rust-core.md:6: doc.no-attribution: T1's add names the task or the done step that added a thing"
+        ]
+    );
+}
+
+#[test]
 fn write_with_a_rule_is_a_malformed_command_line() {
     let checkout = Checkout::new(&[("README.md", "x\n")]);
     let (code, out, err) = said(&checkout.run(&["--write", "--rule", "doc.steps"]));
