@@ -848,23 +848,32 @@ fn confirmed_word(deferred_at: &str) -> Vec<Value> {
     lines
 }
 
-fn word_notice() -> Value {
-    team_core::items::notices::opened_line(&team_core::items::notices::Notice {
-        id: team_model::ids::ItemId::new("notice/word/merge-approved/T3/201").expect("an item id"),
-        source: "word".to_owned(),
-        key: "merge-approved/T3/201".to_owned(),
-        state: team_core::items::notices::State::Posted,
+fn posted_notice(source: &str, key: &str) -> [Value; 2] {
+    let notice = team_core::items::notices::Notice {
+        id: team_model::ids::ItemId::new(format!("notice/{source}/{key}")).expect("an item id"),
+        source: source.to_owned(),
+        key: key.to_owned(),
+        state: team_core::items::notices::State::Open,
         since: None,
         text: "the deferral".to_owned(),
         detail: None,
         opened: "2026-12-07T10:11:00Z".to_owned(),
         tried: None,
-        posted: Some("2026-12-07T10:11:00Z".to_owned()),
+        posted: None,
         message: None,
         reminded: None,
         ended: None,
         holding: None,
-    })
+    };
+    [
+        team_core::items::notices::opened_line(&notice),
+        team_core::items::notices::surfaced_line(
+            &notice,
+            &[],
+            &notice.text,
+            "2026-12-07T10:11:00Z",
+        ),
+    ]
 }
 
 fn words_wanted(lines: &[Value], started: &str) -> Vec<team_core::items::notices::Wanted> {
@@ -901,11 +910,29 @@ fn a_deferrals_10_minutes_count_from_the_start_of_a_teamd_that_started_after_it(
 #[test]
 fn a_standing_word_notice_is_wanted_at_any_age_until_the_word_is_confirmed() {
     let just_started = "2026-12-07T11:59:59Z";
+    let key = "merge-approved/T3/201";
     let mut deferred = deferred_word("2026-12-07T11:59:59Z");
-    deferred.push(word_notice());
-    assert_eq!(words_wanted(&deferred, just_started).len(), 1);
+    deferred.extend(posted_notice("word", key));
+    let states: Vec<_> = replayed(&deferred)
+        .notices
+        .standing()
+        .iter()
+        .map(|notice| notice.state)
+        .collect();
+    assert_eq!(states, [team_core::items::notices::State::Posted]);
+    let wanted = words_wanted(&deferred, just_started);
+    assert_eq!(wanted.len(), 1, "a posted notice stays wanted");
+    assert_eq!(wanted[0].key, key);
+    let mut others = deferred_word("2026-12-07T11:59:59Z");
+    others.extend(posted_notice("word", "merge-approved/T3/202"));
+    others.extend(posted_notice("door", key));
+    let wanted = words_wanted(&others, just_started);
+    assert!(
+        wanted.is_empty(),
+        "another word's or source's notice is not this word's: {wanted:?}"
+    );
     let mut confirmed = confirmed_word("2026-12-07T10:01:00Z");
-    confirmed.push(word_notice());
+    confirmed.extend(posted_notice("word", key));
     let wanted = words_wanted(&confirmed, just_started);
     assert!(
         wanted.is_empty(),

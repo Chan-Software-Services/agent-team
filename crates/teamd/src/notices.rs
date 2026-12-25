@@ -10,6 +10,7 @@ use team_api::wire::{
     NoticeActed, NoticeClosed, NoticeJudgeAnswer, NoticeJudgeRequest, NoticeListAnswer,
     NoticeProblem, NoticeShown,
 };
+use team_clock::{Clock, SystemClock};
 use team_core::effects::{self, Claim, Settle};
 use team_core::fence::{self, Holds};
 use team_core::items::notices::{
@@ -577,7 +578,7 @@ pub async fn own(shared: Arc<Shared>, interrupted: Vec<Claim>) {
 }
 
 fn owed(shared: &Shared, interrupted: &[Claim]) -> (Vec<Wanted>, Vec<Wanted>) {
-    let now = Time::parse(&posts::now()).unwrap_or(Time::from_seconds(i64::MAX));
+    let now = Time::from_seconds(SystemClock.now().as_second());
     let snapshot = shared.snapshot.borrow();
     (
         door_wanted(
@@ -741,7 +742,7 @@ pub fn word_wanted(
     started: &str,
     now: Time,
 ) -> Vec<Wanted> {
-    let posted_already = |word: &team_core::words::Word| {
+    let stands_already = |word: &team_core::words::Word| {
         standing
             .standing()
             .iter()
@@ -750,7 +751,7 @@ pub fn word_wanted(
     words
         .iter()
         .filter(|word| word.state == WordState::Deferred)
-        .filter(|word| posted_already(word) || has_stood(&word.since, started, now))
+        .filter(|word| stands_already(word) || has_stood(&word.since, started, now))
         .map(|word| {
             let message = word.id.as_str().rsplit('/').next().unwrap_or_default();
             Wanted {
