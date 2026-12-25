@@ -16,29 +16,31 @@
 # script_place_refusal, local_path, archive_left_out, rsync_rule, archive_task_dir, times_ms,
 # machine_name, os_release, team_os, host_headless, claude_cache_dir, tool_dirs, team_tool_path,
 # fence_reason, offline_since, offline_hold, lease_refusal, worker_refusal, assistant_refusal,
-# capture_refusal, toolkit_refusal, task_own_dirs, path_under, lease_reason, lease_gate,
+# capture_refusal, toolkit_refusal, task_own_dirs, path_under, lease_reason, lease_gate, plain_path,
 # worktree_git_dir, wt_run, wt_git, proof_wanted, proof_check, worktree_git_mismatch,
 # worktree_git_refusal, worktree_changes, memory_setting, same_path, bounded, detached,
 # docker_bounded, docker_silence, trust_probe, pool_name, pool_status, pool_entry, pool_slot,
-# pool_slots, pool_trusted, pool_add_worktree, slot_changes, secret_paths, snapshot_left_out,
-# inert_config, worktree_tree, snapshot_message, is_snapshot, wip_origin, borrow_objects,
-# only_records, records_list, records_pathspecs, origin_git, origin_reason, commit_records,
-# records_pushed, records_push_locked, fast_forward, follow_base, render_template, own_project,
-# own_projects, own_bar, advisory_checks, review_app, review_app_repos, review_app_repo_lines,
-# base64url, review_app_jwt, review_app_api, default_events_json, registered_pr, canonical_url,
-# canonical_repo, origin_repo, moved_origin, pool_move_fix, team_home_url, attribution_lines,
-# strip_attribution, live_sessions, session_context, machine_level, image_magic, image_type,
-# discord_token, discord_api, discord_link, daniel_message, assistant_place, interview_thread_task,
-# topic_place, answer_message, github, base_rules, base_rules_once, base_merge, host_merge,
-# breaker_trips, clean_base_merges, queue_commit_problems, queue_commit_proof, dequeue_pr,
-# without_merge_lock, fetch_locked, merge_locks_open, merge_lock_held, merge_locks_held, pr_task,
-# review_refusal, pr_part, guarded_path_reasons, pr_file_reasons, tickets_digest, ticket_graph_dir,
-# task_state_json, pr_merge_authority, loose_objects, pack_size, story_file and findings_file, and
-# sets IMAGE_TYPE, DATA_EMAIL, DATA_FILE_TYPE, DATA_PROVIDER, PACK_LOOSE, COORDINATOR_CHANNEL,
-# INTERVIEW_CHANNEL, TOPIC_CHANNEL, ASSISTANT_CHANNEL, OPS_REQUEST_MAX_AGE, TOPIC_REQUEST_MAX_AGE,
-# TOPIC_MAX_OPEN, and LEDGER_TASKS, LEDGER_KINDS and LEDGER_PUSH_DUE for ledger_push, TEAMD_OUT for
-# teamd_run, and three it sets empty, for a run that keeps one answer for all its reads to set, as
-# only team-snapshot does, never exported: DEFAULT_EVENTS_FILE for default_events_json,
+# pool_slots, pool_trusted, pool_add_worktree, slot_changes, file_text, secret_targets,
+# secret_paths, snapshot_left_out, inert_config, worktree_tree, snapshot_message, is_snapshot,
+# wip_origin, borrow_objects, only_records, records_list, records_pathspecs, origin_git,
+# origin_reason, commit_records, records_pushed, records_push_locked, fast_forward, follow_base,
+# render_template, own_project, own_projects, own_bar, advisory_checks, review_app,
+# review_app_repos, review_app_repo_lines, base64url, review_app_jwt, review_app_api,
+# default_events_json, registered_pr, canonical_url, canonical_repo, origin_repo, moved_origin,
+# pool_move_fix, team_home_url, attribution_lines, strip_attribution, live_sessions,
+# session_context, machine_level, image_magic, image_type, discord_token, discord_api, discord_link,
+# daniel_message, assistant_place, interview_thread_task, topic_place, answer_message, github,
+# base_rules, base_rules_once, base_merge, host_merge, breaker_trips, clean_base_merges,
+# queue_commit_problems, queue_commit_proof, dequeue_pr, without_merge_lock, fetch_locked,
+# merge_locks_open, merge_lock_held, merge_locks_held, pr_task, review_refusal, pr_part,
+# guarded_path_reasons, pr_file_reasons, tickets_digest, ticket_graph_dir, task_state_json,
+# pr_merge_authority, loose_objects, pack_size, story_file and findings_file, and sets IMAGE_TYPE,
+# DATA_EMAIL, DATA_FILE_TYPE, DATA_PROVIDER, PACK_LOOSE, COORDINATOR_CHANNEL, INTERVIEW_CHANNEL,
+# TOPIC_CHANNEL, ASSISTANT_CHANNEL, OPS_REQUEST_MAX_AGE, TOPIC_REQUEST_MAX_AGE, TOPIC_MAX_OPEN, and
+# LEDGER_TASKS, LEDGER_KINDS and LEDGER_PUSH_DUE for ledger_push, TEAMD_OUT for teamd_run, FILE_TEXT
+# for file_text, SECRET_TARGETS and SECRET_TARGETS_TEXT for secret_targets, which it sets empty and
+# never exports, and three it sets empty, for a run that keeps one answer for all its reads to set,
+# as only team-snapshot does, never exported: DEFAULT_EVENTS_FILE for default_events_json,
 # BASE_RULES_DIR for base_rules_once and MERGE_LOCKS_HELD for merge_lock_held.
 # It sources bin/lib/github-login.sh, whose header lists what it provides: the GitHub logins'
 # functions and arrays, and bin/lib/temp-files.sh, whose header lists its own: team_mktemp,
@@ -1271,6 +1273,17 @@ lease_gate() {
   die "$1 starts only on the machine that holds the lease"
 }
 
+# Whether <path> is what realpath -m makes of it, seen by Bash alone: absolute, with no empty, . or
+# .. part, no part of it a link and no line break in it: plain_path <path>
+plain_path() {
+  local plain_at='' plain_rest=${1#/}/
+  [[ $1 == /?* && $1 != *$'\n'* && $1/ != *//* && $1/ != */./* && $1/ != */../* ]] || return 1
+  while [[ -n $plain_rest ]]; do
+    plain_at+=/${plain_rest%%/*} plain_rest=${plain_rest#*/}
+    [[ ! -L $plain_at ]] || return 1
+  done
+}
+
 # The linked worktree at or containing <path>, taken from its repository's record alone, never from
 # the worktree's own .git file: each <common>/worktrees/<id>/gitdir file of a trusted common git
 # directory names its worktree's <root>/.git, absolute or relative to <common>/worktrees/<id>, and
@@ -1280,22 +1293,38 @@ lease_gate() {
 # Sets WORKTREE_ROOT (<root>) and WORKTREE_GIT_DIR (<common>/worktrees/<id>), both resolved; fails,
 # printing nothing, with WORKTREE_GIT_WHY set, "<path> is no linked worktree of <project>'s
 # repository", or "... of a registered project's repository or of the code checkout's" with no
-# <project>. A success is kept for the process, so a script calls it once in its top-level shell
-# before its git in the worktree, and the calls in its command substitutions read it:
+# <project>, which is a refusal's alone: after an answer it is not to be read.
+# A call reads every record, and keeps, for <project> or for none, each one whose <root> and git
+# directory it gives as plain_path has them. A later call for such a <root> itself reads that one
+# record again and answers from it while its line is the same; it starts no process when <path> is
+# plain too. Any other call, for a folder inside a worktree or after a record changed, reads them
+# all again, so an answer is the records' of that moment, but that the list of common git
+# directories is read once a process, and that a second repository which comes to record a kept
+# <root>, the first record unchanged, is seen by the next process. A script calls it once in its
+# top-level shell before its git in the worktree, so the calls in its command substitutions find
+# the records kept:
 # worktree_git_dir <path> [<project>]
 # shellcheck disable=SC2034 # WORKTREE_ROOT, WORKTREE_GIT_DIR and WORKTREE_GIT_WHY are the caller's
 # to read
-declare -gA WORKTREE_GIT_FOUND=() WORKTREE_GIT_COMMONS=()
+# WORKTREE_GIT_KEPT[<project>, a line break, <root>]: the git directory, a line break and the line
+# its gitdir file held.
+declare -gA WORKTREE_GIT_KEPT=() WORKTREE_GIT_COMMONS=()
 worktree_git_dir() {
-  local path=$1 project=${2:-} want key name checkout common record line root best=0 i
-  local wt_projects=() wt_checkouts=() wt_dirs=() wt_roots=() wt_resolved=()
+  local path=$1 project=${2:-} want kept name checkout common record line root best=0 i
+  local wt_projects=() wt_checkouts=() wt_dirs=() wt_roots=() wt_lines=() wt_resolved=()
+  local -A wt_read=()
   WORKTREE_ROOT='' WORKTREE_GIT_DIR='' WORKTREE_GIT_WHY="$path is no linked worktree of a registered project's repository or of the code checkout's"
   [[ -z $project ]] || WORKTREE_GIT_WHY="$path is no linked worktree of $project's repository"
   [[ -n $path ]] || return 1
-  want=$(realpath -m -- "$path") key=$want$'\n'$project
-  if [[ -n ${WORKTREE_GIT_FOUND[$key]+set} ]]; then
-    WORKTREE_ROOT=${WORKTREE_GIT_FOUND[$key]%%$'\n'*} WORKTREE_GIT_DIR=${WORKTREE_GIT_FOUND[$key]#*$'\n'}
-    return 0
+  if plain_path "$path"; then want=$path; else want=$(realpath -m -- "$path"); fi
+  kept=${WORKTREE_GIT_KEPT[$project$'\n'$want]:-}
+  if [[ -n $kept ]]; then
+    record=${kept%%$'\n'*}/gitdir line=''
+    [[ ! -f $record ]] || { IFS= read -r line <"$record"; } 2>/dev/null || true
+    if [[ $line == "${kept#*$'\n'}" ]]; then
+      WORKTREE_ROOT=$want WORKTREE_GIT_DIR=${record%/gitdir}
+      return 0
+    fi
   fi
   if [[ -z ${WORKTREE_GIT_COMMONS[x$project]+set} ]]; then
     if [[ -n $project ]]; then
@@ -1324,6 +1353,7 @@ worktree_git_dir() {
       line=''
       IFS= read -r line <"$record" 2>/dev/null || true
       [[ -n $line ]] || continue
+      wt_lines+=("$line")
       [[ $line == /* ]] || line=${record%/gitdir}/$line
       wt_dirs+=("${record%/gitdir}") wt_roots+=("${line%/*}")
     done
@@ -1332,6 +1362,12 @@ worktree_git_dir() {
   mapfile -t wt_resolved < <(realpath -m -- "${wt_roots[@]}" "${wt_dirs[@]}")
   for i in "${!wt_roots[@]}"; do
     root=${wt_resolved[i]}
+    # The first of two records of one root answers for it, so it alone is kept, or none is.
+    if [[ -z ${wt_read[x$root]:-} ]]; then
+      wt_read[x$root]=1 kept=''
+      if plain_path "${wt_roots[i]}" && plain_path "${wt_dirs[i]}"; then kept=${wt_dirs[i]}$'\n'${wt_lines[i]}; fi
+      WORKTREE_GIT_KEPT[$project$'\n'$root]=$kept
+    fi
     [[ $want == "$root" || $want == "${root%/}"/* ]] || continue
     if ((${#root} > best)); then
       best=${#root} WORKTREE_ROOT=$root WORKTREE_GIT_DIR=${wt_resolved[i + ${#wt_roots[@]}]}
@@ -1339,7 +1375,6 @@ worktree_git_dir() {
   done
   [[ -n $WORKTREE_ROOT ]] || return 1
   WORKTREE_GIT_WHY=''
-  WORKTREE_GIT_FOUND[$key]=$WORKTREE_ROOT$'\n'$WORKTREE_GIT_DIR
 }
 
 # Run <command...> in the linked worktree at or containing <path> with its git directory taken from
@@ -1821,13 +1856,48 @@ slot_changes() {
   fi
 }
 
+# The text of <file> into FILE_TEXT, read by Bash alone, so a caller that kept what a file gave can
+# see whether it still says the same. Fails, FILE_TEXT empty, for a file that is missing, cannot
+# be read, is empty or holds a NUL byte, so none of them is ever the same: file_text <file>
+file_text() {
+  FILE_TEXT=''
+  [[ -f $1 && -r $1 ]] || return 1
+  # A read that meets its delimiter, the NUL byte, is the one that succeeds.
+  ! { IFS= read -r -d '' FILE_TEXT <"$1"; } 2>/dev/null || FILE_TEXT=''
+  [[ -n $FILE_TEXT ]]
+}
+
+# The targets of the team home's machine/secrets.json as a JSON array into SECRET_TARGETS, with the
+# file's text they were taken from in SECRET_TARGETS_TEXT, kept while the file says the same, so
+# jq is asked again only once it changed. A file that file_text or jq cannot read leaves both
+# empty, and secret_paths then reads it itself, so no failure is ever kept. A run that checks many
+# paths calls it in its top-level shell first, before each part of its work that must follow a
+# change; what the environment holds of either is never read: secret_targets
+export -n SECRET_TARGETS='' SECRET_TARGETS_TEXT=''
+SECRET_TARGETS_FILTER='[.secrets[]?.target | strings]'
+secret_targets() {
+  if file_text "$TEAM_HOME/machine/secrets.json"; then
+    [[ -z $SECRET_TARGETS || $FILE_TEXT != "$SECRET_TARGETS_TEXT" ]] || return 0
+    SECRET_TARGETS_TEXT=$FILE_TEXT
+    if SECRET_TARGETS=$(jq -c "$SECRET_TARGETS_FILTER" <<<"$FILE_TEXT" 2>/dev/null) && [[ -n $SECRET_TARGETS ]]; then
+      return 0
+    fi
+  fi
+  SECRET_TARGETS='' SECRET_TARGETS_TEXT=''
+}
+
 # Of the relative paths on stdin, NUL-separated, those that may hold a secret, one per line: a
 # name that starts with .env or ends with .pem or .key, or a path that a secret file's target in
 # the team home's machine/secrets.json ends with. A snapshot and a task directory's archive both
-# leave them out: secret_paths
+# leave them out. It takes the targets a secret_targets of the run kept when the file still says the
+# same at this call, and else reads the file: secret_paths
 secret_paths() {
   local targets
-  targets=$(jq -c '[.secrets[]?.target | strings]' "$TEAM_HOME/machine/secrets.json" 2>/dev/null) || targets='[]'
+  if [[ -n $SECRET_TARGETS ]] && file_text "$TEAM_HOME/machine/secrets.json" && [[ $FILE_TEXT == "$SECRET_TARGETS_TEXT" ]]; then
+    targets=$SECRET_TARGETS
+  else
+    targets=$(jq -c "$SECRET_TARGETS_FILTER" "$TEAM_HOME/machine/secrets.json" 2>/dev/null) || targets='[]'
+  fi
   jq -Rrs --argjson targets "$targets" 'split("\u0000")[] | select(. != "") | . as $path
     | select((split("/") | last | test("^\\.env|\\.(pem|key)$"))
       or any($targets[]; . == $path or endswith("/" + $path)))'
@@ -1925,7 +1995,7 @@ borrow_objects() {
     done
   fi
   if worktree_git_dir "$2"; then
-    borrow_common=$(dirname "$(dirname "$WORKTREE_GIT_DIR")")
+    borrow_common=${WORKTREE_GIT_DIR%/*/*}
   else
     borrow_common=$(git -C "$2" rev-parse --path-format=absolute --git-common-dir) || return 1
   fi

@@ -1664,6 +1664,219 @@ STUB
 refs/heads/wip/home/T3"
 }
 
+# acts_first <cmd>: each later call of <cmd>, a stub with a script, runs the Bash on stdin first.
+acts_first() {
+  cat - "$STUB_FIXTURES/$1.sh" >"$BATS_TEST_TMPDIR/$1.sh"
+  mv "$BATS_TEST_TMPDIR/$1.sh" "$STUB_FIXTURES/$1.sh"
+}
+
+# logs_lookups: each call of team from here on is one that stub_calls stub-team lists.
+logs_lookups() {
+  stub_script stub-team <<<"exec \"$TEAM_CLI\" \"\$@\""
+  stub_command stub-team
+  export TEAM_CLI=$BATS_TEST_TMPDIR/stubs/stub-team
+}
+
+# work_in <slot> <n>: a change to keep and a file to archive in <slot>, each of them new with <n>.
+work_in() {
+  echo "change $2" >"$HOME/slots/$1/change.txt"
+  echo "spec $2" >"$HOME/slots/$1/.scratch/task/spec.md"
+}
+
+@test "three worktrees of a project with nothing to push take one lookup of its task directory, one read of the secret targets and one repository made ready" {
+  local n
+  for n in 1 2 3; do
+    run_bin -0 team-open home feature feat "work$n" "Work $n"
+    work_in "home/$n" "$n"
+  done
+  mkdir -p "$TEAM_HOME/machine"
+  echo '{"secrets": [{"id": "one", "target": ".config/token.txt"}]}' >"$TEAM_HOME/machine/secrets.json"
+  run_bin -0 --separate-stderr team-checkpoint
+  logs_calls git jq rm
+  logs_lookups
+  run_bin -0 --separate-stderr team-checkpoint --force
+  assert_equal "$stderr" ""
+  assert_equal "$(grep -c ' is up to date ' <<<"$output")" 3
+  assert_equal "$(grep -c ': archived ' <<<"$output")" 3
+  assert_equal "$(stub_calls stub-team | grep '"task_dir"')" '["project","home","task_dir"]'
+  assert_equal "$(stub_calls jq | grep -cF '.secrets[]?.target')" 1
+  # One is made, and each time it is made ready for a worktree its old shallow file goes.
+  assert_equal "$(stub_calls git | grep -c '"init",.*"--bare",.*/borrow.git"')" 1
+  assert_equal "$(stub_calls rm | grep -c '/borrow.git/shallow"')" 1
+}
+
+@test "a task directory and a secret target changed while a checkpoint is at its first worktree are followed from there on" {
+  local n
+  for n in 1 2; do
+    run_bin -0 team-open home feature feat "work$n" "Work $n"
+    work_in "home/$n" "$n"
+    echo "token $n" >"$HOME/slots/home/$n/token.txt"
+    echo "token $n" >"$HOME/slots/home/$n/.scratch/task/token.txt"
+    mkdir -p "$HOME/slots/home/$n/.scratch/next"
+    echo "next $n" >"$HOME/slots/home/$n/.scratch/next/next.md"
+    echo "token $n" >"$HOME/slots/home/$n/.scratch/next/token.txt"
+  done
+  mkdir -p "$TEAM_HOME/machine"
+  echo '{"secrets": [{"id": "one", "target": ".config/other.txt"}]}' >"$TEAM_HOME/machine/secrets.json"
+  echo '{"secrets": [{"id": "one", "target": ".config/token.txt"}]}' >"$BATS_TEST_TMPDIR/secrets.next"
+  sed '0,/^task_dir = .*/s//task_dir = ".scratch\/next"/' "$TEAM_HOME/projects.toml" >"$BATS_TEST_TMPDIR/projects.next"
+  logs_calls git
+  # The first git add in a worktree is the first one's snapshot, made after its archive.
+  acts_first git <<STUB
+case "\${GIT_DIR:-} \$* " in
+  */worktrees/*' add -A '*)
+    cp "$BATS_TEST_TMPDIR/secrets.next" "$TEAM_HOME/machine/secrets.json"
+    cp "$BATS_TEST_TMPDIR/projects.next" "$TEAM_HOME/projects.toml"
+    ;;
+esac
+STUB
+  run_bin -0 --separate-stderr team-checkpoint
+  assert_equal "$stderr" ""
+  assert_equal "$(grep -E '^T[12] home: (archived|left out)' <<<"$output")" "T1 home: archived .scratch/task to tasks/T1/scratch
+T1 home: left out of wip/home/T1, as files that may hold a secret: token.txt
+T2 home: left out of tasks/T2/scratch: token.txt (may hold a secret)
+T2 home: archived .scratch/next to tasks/T2/scratch
+T2 home: left out of wip/home/T2, as files that may hold a secret: token.txt"
+  assert_equal "$(cd "$TEAM_HOME/tasks" && find T1/scratch T2/scratch -type f | sort)" "T1/scratch/spec.md
+T1/scratch/token.txt
+T2/scratch/next.md"
+  for n in 1 2; do
+    assert_equal "$(git -C "${team_origin:?}" ls-tree -r --name-only "wip/home/T$n" | paste -sd ' ')" ".gitignore README.md change.txt"
+  done
+}
+
+@test "a registry lookup that fails is said for each worktree of its project, asked for each, and each one's work is still pushed" {
+  local n
+  for n in 1 2; do
+    run_bin -0 team-open home feature feat "work$n" "Work $n"
+    work_in "home/$n" "$n"
+  done
+  run_bin -0 team-open site feature feat work3 "Work 3"
+  work_in site/1 3
+  logs_lookups
+  acts_first stub-team <<'STUB'
+if [[ "$*" == "project home task_dir" ]]; then
+  echo "team project: the test refuses this lookup" >&2
+  exit 1
+fi
+STUB
+  run_bin -1 --separate-stderr team-checkpoint
+  assert_equal "$stderr" "team-checkpoint: T1 home: cannot read home from the registry: the test refuses this lookup
+team-checkpoint: T2 home: cannot read home from the registry: the test refuses this lookup"
+  assert_equal "$(grep -c ': pushed wip/' <<<"$output")" 3
+  assert_equal "$(grep ': archived ' <<<"$output")" "T3 site: archived .scratch/task to tasks/T3/scratch"
+}
+
+@test "a repository that cannot be made ready for a worktree is its failure when it has something to push, and none when it is up to date" {
+  run_bin -0 team-open home feature feat work1 "Work 1"
+  work_in home/1 1
+  run_bin -0 team-open site feature feat work2 "Work 2"
+  work_in site/1 2
+  run_bin -0 --separate-stderr team-checkpoint
+  # Making it ready for a worktree of a shallow repository copies that one's shallow file.
+  : >"$site/.git/shallow"
+  fails_on_call cp /borrow.git/shallow
+  run_bin -0 --separate-stderr team-checkpoint --force
+  assert_equal "$stderr" ""
+  assert_contains "$output" "T2 site: wip/site/T2 is up to date"
+  work_in site/1 changed
+  work_in home/1 changed
+  run_bin -1 --separate-stderr team-checkpoint --force
+  assert_equal "$stderr" "team-checkpoint: T2 site: cannot snapshot wip/site/T2: exit 5"
+  assert_contains "$output" "T1 home: pushed wip/home/T1"
+  assert_contains "$output" "T2 site: archived .scratch/task to tasks/T2/scratch"
+}
+
+@test "when the one read of the wip refs fails each worktree's own read and push go through a repository that borrows its own objects" {
+  run_bin -0 team-open home feature feat work1 "Work 1"
+  work_in home/1 1
+  run_bin -0 team-open site feature feat work2 "Work 2"
+  work_in site/1 2
+  logs_calls git
+  # Each ls-remote and push of a wip ref is logged with the objects its repository borrows.
+  acts_first git <<STUB
+for arg; do case \$arg in --git-dir=*/borrow.git) borrowed=\$(cat "\${arg#--git-dir=}/objects/info/alternates" 2>/dev/null) || true ;; esac; done
+case " \$* " in
+  *' ls-remote '*' refs/heads/wip/* '*) exit 128 ;;
+  *' ls-remote '*' refs/heads/wip/'*) echo "read \$borrowed" >>"$STUB_CALLS/borrowed.log" ;;
+  *' push '*'/borrow.git '* | *'/borrow.git '*' push '*) echo "push \$borrowed" >>"$STUB_CALLS/borrowed.log" ;;
+esac
+STUB
+  run_bin -0 --separate-stderr team-checkpoint
+  assert_equal "$stderr" ""
+  assert_equal "$(grep -c ': pushed wip/' <<<"$output")" 2
+  assert_equal "$(stub_calls borrowed)" "read $home/.git/objects
+push $home/.git/objects
+read $site/.git/objects
+push $site/.git/objects"
+}
+
+@test "the secret targets come from their file and never from the environment" {
+  run_bin -0 team-open home feature feat work "Do the work"
+  work_in home/1 1
+  echo "token" >"$HOME/slots/home/1/token.txt"
+  echo "token" >"$HOME/slots/home/1/.scratch/task/token.txt"
+  mkdir -p "$TEAM_HOME/machine"
+  local text='{"secrets": [{"id": "one", "target": ".config/token.txt"}]}'
+  printf '%s' "$text" >"$TEAM_HOME/machine/secrets.json"
+  SECRET_TARGETS='[]' SECRET_TARGETS_TEXT=$text run_bin -0 --separate-stderr team-checkpoint
+  assert_contains "$output" "T1 home: left out of tasks/T1/scratch: token.txt (may hold a secret)"
+  assert_contains "$output" "T1 home: left out of wip/home/T1, as files that may hold a secret: token.txt"
+  assert_equal "$(git -C "${team_origin:?}" ls-tree -r --name-only wip/home/T1 | paste -sd ' ')" ".gitignore README.md change.txt"
+  assert_equal "$(git -C "${team_origin:?}" ls-tree -r --name-only dev tasks/T1/scratch)" "tasks/T1/scratch/spec.md"
+}
+
+@test "secret targets that could not be read are kept for no later call, whose own read then counts" {
+  mkdir -p "$TEAM_HOME/machine"
+  local file=$TEAM_HOME/machine/secrets.json
+  # jq fails at the first read of a good file, as when the machine is out of memory.
+  echo '{"secrets": [{"id": "one", "target": ".config/token.txt"}]}' >"$file"
+  secrets_twice() {
+    run -0 --separate-stderr bash -c 'set -euo pipefail
+      code=$1 fail_first=$2
+      set --
+      source "$code/bin/lib/team.sh"
+      log=$BATS_TEST_TMPDIR/targets.log
+      : >"$log"
+      jq() {
+        if [[ "$*" == *".secrets[]?.target"* ]]; then
+          echo read >>"$log"
+          (($(wc -l <"$log") > fail_first)) || return 5
+        fi
+        command jq "$@"
+      }
+      for turn in first second; do
+        secret_targets
+        echo "$turn: $(printf "%s\0" token.txt notes.md x.pem | secret_paths | paste -sd " ")"
+      done
+      echo "$(wc -l <"$log") reads"' secrets "$REPO_ROOT" "$1"
+  }
+  secrets_twice 0
+  assert_equal "$output" "first: token.txt x.pem
+second: token.txt x.pem
+1 reads"
+  secrets_twice 2
+  assert_equal "$output" "first: x.pem
+second: token.txt x.pem
+3 reads"
+
+  # A file jq cannot parse is asked of it again at each call, the same text or not.
+  echo '{"secrets": [{"target": ".config/token.txt"}' >"$file"
+  secrets_twice 0
+  assert_equal "$output" "first: x.pem
+second: x.pem
+4 reads"
+  # So is one with a NUL byte, whose text Bash cannot hold, and one that is missing.
+  printf '{"secrets": []}\0' >"$file"
+  secrets_twice 0
+  assert_equal "${lines[0]}" "first: x.pem"
+  rm "$file"
+  secrets_twice 0
+  assert_equal "$output" "first: x.pem
+second: x.pem
+2 reads"
+}
+
 @test "a snapshot works out once what it leaves out, after git add, so a secret file made just before it is out and named" {
   run_bin -0 team-open home feature feat work "Do the work"
   local wt=$HOME/slots/home/1

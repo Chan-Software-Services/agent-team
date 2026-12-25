@@ -51,7 +51,8 @@
 #      empty one is a line saying so and archives nothing. It is mirrored less what
 #      archive_left_out (bin/lib/team.sh) leaves out, each named on a line; a mirror that fails
 #      is that worktree's failure, with rsync's reason, and so is a failed registry lookup of its
-#      project, which skips its archive alone.
+#      project, which skips its archive alone. The registry is asked for a project's task
+#      directory once, and again when projects.toml changed or the lookup failed.
 #   3. Its work is kept on the team home's origin, never the project's (which may be public), as
 #      refs/heads/wip/<project>/T<n> (a ticket worktree's wip/<project>/T<n>--NN, so a task's
 #      worktrees never overwrite each other's), pushed from the worktree to that origin's URL in
@@ -61,8 +62,9 @@
 #      the worktree's HEAD as parent; every git call in the worktree takes its git directory from
 #      the repository's record (wt_git, bin/lib/team.sh), never from its .git file; untracked files
 #      that may hold a secret (a name starting with .env or ending with .pem or .key, or the end of
-#      a target in machine/secrets.json) are left out, each named on a line; with none, the branch
-#      head itself, so a branch never pushed is kept too and an older snapshot is gone.
+#      a target in machine/secrets.json, looked at for a change at each worktree's archive and
+#      snapshot) are left out, each named on a line; with none, the branch head itself, so a
+#      branch never pushed is kept too and an older snapshot is gone.
 #      A wip ref already that head, or a snapshot with the same tree and parent, is
 #      left alone. The worktree's files, index, branch and stash are never touched, and its
 #      files are read running no command its repository's config names (no core.fsmonitor, no
@@ -71,11 +73,12 @@
 #      none of the project's hooks (hooks off for that one command, its output kept out of the
 #      checkpoint's), since it is the team's own plumbing to a private repository. It and the reads
 #      of the wip refs before it run in a temporary bare repository that borrows the worktree's
-#      objects (objects/info/alternates), never in the worktree's repository, so none of that
-#      repository's config is read (a url.<x>.insteadOf or pushInsteadOf that would send the
-#      task's work elsewhere, a credential helper or core.sshCommand that would run a command):
-#      only Daniel's global and the system config, and what that repository is made with, the
-#      team home's credential helper for the records among it (borrow_objects, bin/lib/team.sh).
+#      objects (objects/info/alternates), made ready for a worktree only when one of those calls
+#      is made for it, never in the worktree's repository, so none of that repository's config is
+#      read (a url.<x>.insteadOf or pushInsteadOf that would send the task's work elsewhere, a
+#      credential helper or core.sshCommand that would run a command): only Daniel's global and the
+#      system config, and what that repository is made with, the team home's credential helper for
+#      the records among it (borrow_objects, bin/lib/team.sh).
 # Then team-tokens export writes this machine's usage of each complete UTC day into usage/<machine>/
 # (its lines prefixed "usage: "); a failed export is a warning and fails nothing, since the
 # transcripts stay and the next checkpoint exports what this one could not.
@@ -112,11 +115,11 @@
 # <s> (T<n> <s>), mirrors <s> (T<n> <s>), snapshots <s> (T<n> <s>), pushes <s> (T<n> <s>), usage
 # <s>, records <s>, rest <s>", each <s> as 1.234 s, in brackets the task of the one worktree that
 # took the most of that group (none when it did nothing for one): ledger and records are the two
-# commits with their pushes and hooks, archives the lists of what an archive leaves out, mirrors
-# the copies and the registry's lookups, snapshots the looks at each worktree and its tree, and
-# pushes the reads of the wip refs and the pushes to them. It is Bash's own count, of the processes
-# it has waited for, and starts none. A run that takes no checkpoint prints none, and the heartbeat
-# does not pass it.
+# commits with their pushes and hooks, archives the secret targets and the lists of what an archive
+# leaves out, mirrors the copies and the registry's lookups, snapshots the looks at each worktree
+# and its tree, and pushes the reads of the wip refs and the pushes to them. It is Bash's own count,
+# of the processes it has waited for, and starts none. A run that takes no checkpoint prints none,
+# and the heartbeat does not pass it.
 # Exit 0 done, 1 refused or a step failed, 2 usage error, 75 the lease is unconfirmed (GitHub
 # unreachable, no teamd serving) or another team-checkpoint running.
 # An assistant session is refused it, one of the coordinator's acts (assistant_refusal in
@@ -253,7 +256,7 @@ cpu_say() {
 
 # Why the worktree <wt> of <branch> is skipped into why, empty when it is checkpointed. Run in the
 # top-level shell, so the worktree's git directory found here (worktree_git_dir) is kept for the
-# snapshot's git: skip_reason <wt> <branch>
+# snapshot's git, which reads that one record again and no other: skip_reason <wt> <branch>
 skip_reason() {
   local wt=$1 branch=$2 current
   why=''
@@ -286,6 +289,24 @@ reason_in() {
   printf '%s\n' "${why:-exit $2}"
 }
 
+# Each project's task_dir as the registry gave it, and the text projects.toml had before it was
+# asked: a text that differs, or cannot be read, drops them all.
+declare -A task_dirs=()
+registry_text=''
+
+# The task directory of <project> into task_dir, from the registry, asked once for as long as
+# projects.toml says the same. A lookup that fails, with the registry's words on stderr, is not
+# kept, so each worktree of the project asks again and says so. Run in the top-level shell:
+# project_task_dir <project>
+project_task_dir() {
+  if ! file_text "$TEAM_HOME/projects.toml" || [[ $FILE_TEXT != "$registry_text" ]]; then task_dirs=(); fi
+  registry_text=$FILE_TEXT
+  task_dir=${task_dirs[$1]:-}
+  [[ -z $task_dir ]] || return 0
+  task_dir=$(team_project "$1" task_dir) || return
+  task_dirs[$1]=$task_dir
+}
+
 # The commit of each wip branch on the team home's origin, by its full ref, once read_wips read
 # them all, which wips_read then says.
 declare -A wip_tips=()
@@ -308,14 +329,26 @@ past_deadline() {
   [[ -n $deadline ]] && ((SECONDS >= deadline))
 }
 
+# Make the borrowing repository ready for a call about the worktree <wt>'s <wip>, or say why it is
+# that worktree's failure: ready_borrow <wip> <wt> <label>
+ready_borrow() {
+  local rc=0
+  borrow_objects "$scratch/borrow.git" "$2" 2>"$scratch/borrow-err" || rc=$?
+  ((rc)) || return 0
+  fail "$3: cannot snapshot $1: $(reason_in "$scratch/borrow-err" "$rc")"
+  return 1
+}
+
 # Keep the work of the worktree <wt> of <task> on the team home's origin as the branch <wip>
 # (wip/<project>/<task>, a ticket worktree's wip/<project>/<task>--NN): its branch head, or a
-# snapshot of its uncommitted changes on that head. Every command's status is checked, so a
-# failure is this worktree's alone, one line with git's reason, and the next worktree still runs:
+# snapshot of its uncommitted changes on that head. It makes the borrowing repository ready only
+# when it calls git from it: for its own read of the wip ref, when the one read of them all failed,
+# or else for its push. Every command's status is checked, so a failure is this worktree's alone,
+# one line with git's reason, and the next worktree still runs:
 # snapshot <task> <wip> <wt> <label>
 snapshot() {
   local task=$1 wip=$2 wt=$3 label=$4 err=$scratch/snapshot-err tree head head_tree remote old \
-    commit what out borrow=$scratch/borrow.git rc=0
+    commit what out borrow=$scratch/borrow.git borrowed='' rc=0
   local -a left
   tree=$(worktree_tree "$wt" "$scratch/left" 2>"$err") || rc=$?
   if ((rc)); then
@@ -329,14 +362,11 @@ snapshot() {
     fail "$label: cannot read the head of $wt: $(reason_in "$err" "$rc")"
     return
   fi
-  borrow_objects "$borrow" "$wt" 2>"$err" || rc=$?
-  if ((rc)); then
-    fail "$label: cannot snapshot $wip: $(reason_in "$err" "$rc")"
-    return
-  fi
   if [[ -n $wips_read ]]; then
     old=${wip_tips[refs/heads/$wip]:-}
   else
+    ready_borrow "$wip" "$wt" "$label" || return 0
+    borrowed=1
     cpu_to snapshots "$label"
     remote=$(origin_git --git-dir="$borrow" ls-remote "$wip_url" "refs/heads/$wip") || rc=$?
     cpu_to pushes "$label"
@@ -366,6 +396,7 @@ snapshot() {
     fi
     what="uncommitted changes on ${head:0:7}"
   fi
+  [[ -n $borrowed ]] || ready_borrow "$wip" "$wt" "$label" || return 0
   # The team's own plumbing to a private repository, from the borrowing repository, so none of the
   # project's hooks or config is read (its pre-push still guards each push to the project's own
   # origin), and the push's stdout goes with its stderr, so no hook's text is ever a line of the
@@ -444,9 +475,12 @@ for wt_json in "${worktrees[@]}"; do
     fi
     continue
   fi
+  # Here, so the archive's and the snapshot's subshells find the targets kept.
+  secret_targets
+  cpu_to archives "$label"
   # The archive and the snapshot are kept apart: either may fail, and the other is still made.
   rc=0
-  task_dir=$(team_project "$project" task_dir 2>"$scratch/registry-err") || rc=$?
+  project_task_dir "$project" 2>"$scratch/registry-err" || rc=$?
   if ((rc)); then
     fail "$label: cannot read $project from the registry: $(reason_in "$scratch/registry-err" "$rc")"
     cpu_to mirrors "$label"

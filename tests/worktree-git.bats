@@ -62,6 +62,36 @@ lib() {
     worktree-git "$code" "$1"
 }
 
+# asked <snippet>: run <snippet> as lib does, with two functions of its own. ask <path> [<project>]
+# asks worktree_git_dir and prints "<root> <git directory>", the sandbox's directory cut from both,
+# or "no: " and why. calls_of <command...> runs the command, its output dropped, and prints each
+# realpath it starts and each line it reads, "none" for neither.
+asked() {
+  # shellcheck disable=SC2016 # the snippet's own shell expands it
+  lib '
+    ask() {
+      local said
+      if worktree_git_dir "$@"; then said="$WORKTREE_ROOT $WORKTREE_GIT_DIR"; else said="no: $WORKTREE_GIT_WHY"; fi
+      echo "${said//"$BATS_TEST_TMPDIR/"/}"
+    }
+    calls_of() (
+      log=$BATS_TEST_TMPDIR/calls.log
+      : >"$log"
+      realpath() { echo "realpath ${*: -1}" >>"$log"; command realpath "$@"; }
+      read() {
+        local read_rc=0
+        builtin read "$@" || read_rc=$?
+        local -n read_into=${!#}
+        echo "read $read_into" >>"$log"
+        return "$read_rc"
+      }
+      "$@" >/dev/null
+      [[ -s $log ]] || echo none
+      sed "s#$BATS_TEST_TMPDIR/##g" "$log"
+    )
+    '"$1"
+}
+
 # redirected <worktree>: redirect_worktree_git, proven live by one plain git status that makes the
 # marker, which is then removed.
 redirected() {
@@ -126,12 +156,214 @@ $BATS_TEST_TMPDIR/code-wt is no linked worktree of home's repository"
   [[ ! -e $marker ]]
 }
 
-@test "worktree_git_dir keeps what it found for the process" {
-  lib 'worktree_git_dir "$wt"; mv "$home/.git/worktrees/1/gitdir" "$BATS_TEST_TMPDIR/record"
-    worktree_git_dir "$wt" && echo "$WORKTREE_ROOT $WORKTREE_GIT_DIR"'
-  assert_equal "$output" "$wt $home/.git/worktrees/1"
-  lib 'worktree_git_dir "$wt" || echo "$WORKTREE_GIT_WHY"'
-  assert_equal "$output" "$wt is no linked worktree of a registered project's repository or of the code checkout's"
+@test "worktree_git_dir keeps an answer while its record stands, and refuses once the record is gone" {
+  lib 'worktree_git_dir "$wt"; worktree_git_dir "$wt" && echo "$WORKTREE_ROOT $WORKTREE_GIT_DIR"
+    mv "$home/.git/worktrees/1/gitdir" "$BATS_TEST_TMPDIR/record"
+    worktree_git_dir "$wt" || echo "$WORKTREE_GIT_WHY"'
+  assert_equal "$output" "$wt $home/.git/worktrees/1
+$wt is no linked worktree of a registered project's repository or of the code checkout's"
+}
+
+@test "a second wt_git for a worktree starts no realpath, and another worktree's first call reads no record but its own" {
+  git -C "${site:?}" worktree add -q "$HOME/slots/site/1" -b work
+  git -C "${home:?}" worktree add -q "$HOME/slots/home/2" -b other
+  asked 'wt_git "$wt" rev-parse HEAD >/dev/null
+    calls_of wt_git "$wt" rev-parse HEAD
+    calls_of wt_git "$HOME/slots/site/1" rev-parse HEAD
+    calls_of worktree_git_dir "$HOME/slots/home/2"'
+  assert_equal "$stderr" ""
+  assert_equal "$output" "read home/slots/home/1/.git
+read home/slots/site/1/.git
+read home/slots/home/2/.git"
+}
+
+@test "worktree_git_dir resolves again a path that is or became a link, one spelled otherwise and a relative one" {
+  local two=$HOME/slots/home/2 three=$HOME/slots/home/3 links=$HOME/links
+  git -C "${home:?}" worktree add -q "$two" -b two
+  git -C "${home:?}" worktree add -q "$three" -b three
+  mkdir -p "$links" "$wt/sub"
+  ln -s "$wt" "$links/one"
+  ln -s "$HOME/slots" "$links/slots"
+  # The first call reads every record, so each later one could be answered from it.
+  asked 'ask "$wt"
+    echo "-- a link, then pointed elsewhere"
+    ask "$HOME/links/one"
+    ln -sfn "$HOME/slots/home/2" "$HOME/links/one"
+    ask "$HOME/links/one"
+    ln -sfn "$home" "$HOME/links/one"
+    ask "$HOME/links/one"
+    echo "-- a link above it, then pointed elsewhere"
+    ask "$HOME/links/slots/home/1"
+    ln -sfn "$HOME/projects" "$HOME/links/slots"
+    ask "$HOME/links/slots/home/1"
+    echo "-- an empty, a . and a .. part"
+    for p in "$wt/" "$HOME/slots//home/1" "$HOME/slots/./home/1" "$wt/." "$wt/../2" "$wt/sub/.." "$wt/.." "$wt/sub/../../../../projects"; do
+      ask "$p"
+    done
+    echo "-- relative, after a cd"
+    cd "$HOME/slots/home"
+    ask 1
+    cd "$wt"
+    ask .
+    ask ../2
+    cd "$HOME"
+    ask 1
+    echo "-- the worktree became a link"
+    mv "$HOME/slots/home/3" "$HOME/moved"
+    ln -s "$HOME/slots/home/2" "$HOME/slots/home/3"
+    ask "$HOME/slots/home/3"
+    # The record names the worktree through that link too, so both are the folder it leads to.
+    echo "-- its parent became one"
+    mv "$HOME/slots/home" "$HOME/slots/was"
+    ln -s "$HOME/projects" "$HOME/slots/home"
+    ask "$wt"'
+  assert_equal "$stderr" ""
+  local one_is="home/slots/home/1 home/projects/home/.git/worktrees/1" two_is="home/slots/home/2 home/projects/home/.git/worktrees/2"
+  local none="is no linked worktree of a registered project's repository or of the code checkout's"
+  assert_equal "$output" "$one_is
+-- a link, then pointed elsewhere
+$one_is
+$two_is
+no: home/links/one $none
+-- a link above it, then pointed elsewhere
+$one_is
+no: home/links/slots/home/1 $none
+-- an empty, a . and a .. part
+$one_is
+$one_is
+$one_is
+$one_is
+$two_is
+$one_is
+no: home/slots/home/1/.. $none
+no: home/slots/home/1/sub/../../../../projects $none
+-- relative, after a cd
+$one_is
+$one_is
+$two_is
+no: 1 $none
+-- the worktree became a link
+$two_is
+-- its parent became one
+home/projects/1 home/projects/home/.git/worktrees/1"
+}
+
+@test "a record that names its root through a link is read again at each call, and followed once the link is pointed elsewhere" {
+  local two=$HOME/slots/home/2 record=$home/.git/worktrees/1/gitdir
+  git -C "${home:?}" worktree add -q "$two" -b two
+  mkdir -p "$HOME/elsewhere"
+  ln -s "$wt" "$HOME/link"
+  echo "$HOME/link/.git" >"$record"
+  asked 'ask "$HOME/slots/home/2"
+    calls_of worktree_git_dir "$wt" | grep -c "^read home/link/.git$"
+    ask "$wt"
+    ask "$HOME/link"
+    ln -sfn "$HOME/elsewhere" "$HOME/link"
+    ask "$wt"
+    ask "$HOME/elsewhere"
+    ask "$HOME/slots/home/2"'
+  assert_equal "$stderr" ""
+  local two_is="home/slots/home/2 home/projects/home/.git/worktrees/2"
+  assert_equal "$output" "$two_is
+1
+home/slots/home/1 home/projects/home/.git/worktrees/1
+home/slots/home/1 home/projects/home/.git/worktrees/1
+no: home/slots/home/1 is no linked worktree of a registered project's repository or of the code checkout's
+home/elsewhere home/projects/home/.git/worktrees/1
+$two_is"
+}
+
+@test "a record rewritten, removed or added between two calls gives what the records give then, for the path as it is and through a link" {
+  local two=$HOME/slots/home/2 three=$HOME/slots/home/3
+  git -C "${home:?}" worktree add -q "$two" -b two
+  ln -s "$HOME/slots" "$HOME/link"
+  ln -s "$wt" "$HOME/one"
+  export records=$home/.git/worktrees
+  asked 'both() { ask "$HOME/slots/home/$1"; ask "$HOME/link/home/$1"; }
+    both 1
+    echo "-- rewritten to 3, where 1 was asked for and 2 was not"
+    echo "$HOME/slots/home/3/.git" >"$records/1/gitdir"
+    echo "$HOME/slots/home/4/.git" >"$records/2/gitdir"
+    for n in 1 2 3 4; do both "$n"; done
+    ask "$HOME/one"
+    echo "-- the two swapped"
+    echo "$HOME/slots/home/1/.git" >"$records/2/gitdir"
+    echo "$HOME/slots/home/2/.git" >"$records/1/gitdir"
+    for n in 1 2 3; do both "$n"; done
+    echo "-- one removed"
+    rm "$records/1/gitdir"
+    for n in 1 2; do both "$n"; done
+    echo "-- one added, and one made a directory"
+    git -C "$home" worktree add -q "$HOME/slots/home/5" -b five
+    both 5
+    rm "$records/2/gitdir"
+    mkdir "$records/2/gitdir"
+    both 1'
+  assert_equal "$stderr" ""
+  # is <n> <record>: what both prints for the worktree <n> that <record> names, or for none.
+  is() {
+    local none="is no linked worktree of a registered project's repository or of the code checkout's"
+    if [[ -n ${2:-} ]]; then
+      printf '%s\n' "home/slots/home/$1 home/projects/home/.git/worktrees/$2"{,}
+    else
+      printf 'no: %s %s\n' "home/slots/home/$1" "$none" "home/link/home/$1" "$none"
+    fi
+  }
+  assert_equal "$output" "$(
+    is 1 1
+    echo "-- rewritten to 3, where 1 was asked for and 2 was not"
+    is 1 && is 2 && is 3 1 && is 4 2
+    echo "no: home/one is no linked worktree of a registered project's repository or of the code checkout's"
+    echo "-- the two swapped"
+    is 1 2 && is 2 1 && is 3
+    echo "-- one removed"
+    is 1 2 && is 2
+    echo "-- one added, and one made a directory"
+    is 5 5 && is 1
+  )"
+}
+
+@test "a folder inside a nested worktree gets the deepest root, also when the inner worktree came after the first call" {
+  asked 'ask "$wt/inner/x"
+    ask "$wt"
+    git -C "$site" worktree add -q "$wt/inner" -b inner
+    ask "$wt/inner/x"
+    ask "$wt/inner"
+    ask "$wt/other"
+    git -C "$site" worktree remove "$wt/inner"
+    ask "$wt/inner"
+    ask "$wt/inner/x"'
+  assert_equal "$stderr" ""
+  local outer="home/slots/home/1 home/projects/home/.git/worktrees/1"
+  local inner="home/slots/home/1/inner home/projects/site/.git/worktrees/inner"
+  assert_equal "$output" "$outer
+$outer
+$inner
+$inner
+$outer
+$outer
+$outer"
+}
+
+@test "a worktree asked for with its project, another and none gets each one's own answer in every order, and why is as it was" {
+  asked 'why() { ask "$@"; echo "why <${WORKTREE_GIT_WHY/"$wt"/1}>"; }
+    for order in "home site -" "home - site" "site home -" "site - home" "- home site" "- site home"; do
+      (
+        for project in $order $order; do
+          if [[ $project == - ]]; then why "$wt"; else why "$wt" "$project"; fi
+        done
+      ) | sort | uniq -c | sed "s/^ *//"
+    done'
+  assert_equal "$stderr" ""
+  assert_equal "$output" "$(for _ in 1 2 3 4 5 6; do
+    echo "4 home/slots/home/1 home/projects/home/.git/worktrees/1"
+    echo "2 no: home/slots/home/1 is no linked worktree of site's repository"
+    # A first answer empties why, and a kept one leaves the refusal it began with.
+    echo "2 why <>"
+    echo "1 why <1 is no linked worktree of a registered project's repository or of the code checkout's>"
+    echo "1 why <1 is no linked worktree of home's repository>"
+    echo "2 why <1 is no linked worktree of site's repository>"
+  done)"
 }
 
 @test "a path no registered repository's record names sets WORKTREE_GIT_WHY, and wt_run runs nothing and returns 128" {
