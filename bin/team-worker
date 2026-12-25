@@ -234,9 +234,10 @@
 # written, and ops, which has no shell, never has either. The roles' hooks are in exec form (a
 # command with "args"), which Claude Code runs without the prefix.
 # Every session's env but an ops launch's holds DBUS_SESSION_BUS_ADDRESS "disabled:"
-# (settings/worker.json), so it reaches no D-Bus session bus: Chromium otherwise asks the user's
-# systemd over it to move each browser into a scope outside the team's slice. An ops launch starts
-# no browser and keeps the bus, which its 1Password read may use.
+# (settings/worker.json), so a program that finds the D-Bus session bus by that variable reaches
+# none: Chromium otherwise asks the user's systemd over it to move each browser into a scope
+# outside the team's slice. An ops launch starts no browser and keeps the bus, which its 1Password
+# read may use.
 # Every session's env, confined or not, also holds CHROME_DEVTOOLS_AXI_EXECUTABLE_PATH, the
 # browser team-doctor's chrome line finds (bin/lib/chrome.sh), on Linux when it finds one and
 # /opt/google/chrome/chrome, the one place chrome-devtools-mcp looks, is no executable file.
