@@ -354,6 +354,104 @@ tasks/current.md:6: not an item line (- <kind> <task or -> <text> | <where> | <e
   assert_equal "$(ledger_reads team-current)" 1
 }
 
+# Put on PATH a logging sha256sum and date that run the machine's own.
+count_hashes_and_dates() {
+  local cmd
+  export TEAM_PATH_FIRST=$BATS_TEST_TMPDIR/stubs
+  for cmd in sha256sum date; do
+    stub_script "$cmd" <<<"exec '$(command -v "$cmd")' \"\$@\""
+    stub_command "$cmd"
+  done
+}
+
+@test "check runs one sha256sum for every item's id, and date only to read the time" {
+  local i
+  echo "# Current items" >"$current"
+  for i in {1..10}; do
+    echo "- next - step $i | 1563000000000000045$TAIL" >>"$current"
+  done
+  count_hashes_and_dates
+  TEAM_CURRENT_NOW='' run_bin -0 team-current check --json
+  assert_equal "$(stub_calls sha256sum | wc -l)" 1
+  assert_equal "$(stub_calls date)" '["-u","+%FT%TZ"]'
+  # With no item it hashes nothing.
+  : >"$STUB_CALLS/sha256sum.log"
+  echo "# Current items" >"$current"
+  run_bin -0 team-current check --json
+  assert_equal "$(stub_calls sha256sum)" ""
+}
+
+@test "check takes a review date exactly when date does" {
+  local day expected='' n=1
+  local good=(0001-01-01 1900-02-28 2000-02-29 2026-{01,03,05,07,08,10,12}-31 2026-{04,06,09,11}-30
+    2027-02-28 2028-02-29 9999-12-31)
+  local bad=(1900-02-29 2026-{02,04,06,09,11}-31 2027-02-29 2028-02-30 2100-02-29 2026-00-10
+    2026-13-10 2026-01-00 2026-01-32 2026-1-05 ²026-01-05)
+  echo "# Current items" >"$current"
+  for day in "${good[@]}" "${bad[@]}"; do
+    n=$((n + 1))
+    echo "- next - step $n | 1563000000000000045 | review $day | added 9999-12-31T00:00:00Z" >>"$current"
+    if ((n <= ${#good[@]} + 1)); then
+      assert_equal "$(date -u -d "$day" +%F)" "$day"
+    else
+      [[ $(date -u -d "$day" +%F 2>/dev/null) != "$day" ]]
+      expected+="tasks/current.md:$n: the review date '$day' is not a YYYY-MM-DD date"$'\n'
+    fi
+  done
+  run_bin -1 team-current check
+  assert_equal "$output" "${expected%$'\n'}"
+}
+
+@test "check counts a review date's 7 days over the end of a month, of a year and of February" {
+  local from last over expected='' n=1
+  echo "# Current items" >"$current"
+  while read -r from last over; do
+    assert_equal "$(date -u -d "$from + 7 days" +%F) $(date -u -d "$from + 8 days" +%F)" "$last $over"
+    echo "- next - at most $from | 1563000000000000045 | review $last | added ${from}T23:59:59Z
+- next - over $from | 1563000000000000045 | review $over | added ${from}T23:59:59Z" >>"$current"
+    n=$((n + 2))
+    expected+="tasks/current.md:$n: the review date $over is more than 7 days after the item was added ($from)"$'\n'
+  done <<'DATES'
+2026-01-28 2026-02-04 2026-02-05
+2026-04-27 2026-05-04 2026-05-05
+2026-12-28 2027-01-04 2027-01-05
+2027-02-25 2027-03-04 2027-03-05
+2028-02-25 2028-03-03 2028-03-04
+2000-02-25 2000-03-03 2000-03-04
+2100-02-25 2100-03-04 2100-03-05
+2026-11-15 2026-11-22 2026-11-23
+DATES
+  run_bin -1 team-current check
+  assert_equal "$output" "${expected%$'\n'}"
+}
+
+@test "check names each later item with the same line up to its where at the first one's line, whatever its text" {
+  # Text that is Bash's own syntax stays text.
+  local same='- next - it'\''s "a[0]" ] $(touch ran) \ a step | 1563000000000000045'
+  printf '%s\n' "# Current items" "$same$TAIL" "Not an item." "$same | until file a.md | $ADDED" \
+    "- next - another step | 1563000000000000045$TAIL" "$same$TAIL" >"$current"
+  run_bin -1 team-current check
+  assert_equal "$output" "tasks/current.md:3: not an item line (- <kind> <task or -> <text> | <where> | <end> | added <UTC time>)
+tasks/current.md:4: the item is already in tasks/current.md, at line 2
+tasks/current.md:6: the item is already in tasks/current.md, at line 2"
+}
+
+@test "check gives an item the id list gives it, whatever its text" {
+  local line expected='' items=(
+    "- todo - it's a \"quoted\" step | 1563000000000000045$TAIL"
+    "- todo - a \\ back\\nslash | 1563000000000000045$TAIL"
+    "- todo - a trailing space | 1563000000000000045$TAIL "
+    "- todo - é, 日本 and 🙂 | 1563000000000000045$TAIL"
+    "- "
+  )
+  printf '%s\n' "# Current items" "${items[@]}" >"$current"
+  for line in "${items[@]}"; do expected+="$(id_of "$line") ${line#- }"$'\n'; done
+  run_bin -0 team-current list
+  assert_equal "$output" "${expected%$'\n'}"
+  run_bin -1 team-current check --json
+  assert_equal "$(jq -r '.problems[] | "\(.id) \(.item)"' <<<"$output")" "${expected%$'\n'}"
+}
+
 @test "check --json prints team-current-check/1, its problems and closed items, exiting as the text form does" {
   closed_task T181 2026-11-02T01:31:49Z
   opened_task T4
