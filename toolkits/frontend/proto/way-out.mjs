@@ -79,7 +79,7 @@ function parseHead(head) {
 // the body's. A body of a known length is that many bytes. A chunked one (length undefined) is
 // read by its framing (RFC 9112, 7.1): each chunk's size line, its data and the line end after
 // them, then the trailer lines to the empty one; it ends at a size line that is no hexadecimal
-// number, and at a line past the head's limit.
+// number (one may have an extension after a `;`), and at a line past the head's limit.
 function bodyCounter(length) {
   if (length !== undefined) {
     return (bytes) => {
@@ -112,7 +112,7 @@ function bodyCounter(length) {
         if (!text) reading = "done";
         continue;
       }
-      const size = /^[0-9a-f]+/i.test(text) ? parseInt(text, 16) : NaN;
+      const size = /^[0-9a-f]+\s*(;|$)/i.test(text) ? parseInt(text, 16) : NaN;
       if (size > 0) data = size + 2;
       else reading = size === 0 ? "trailers" : "done";
     }

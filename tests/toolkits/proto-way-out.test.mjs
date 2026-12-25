@@ -207,6 +207,18 @@ describe("the way out", () => {
     }
   });
 
+  test("ends a chunked body at a size line that is no hexadecimal number, with nothing past the line sent on", async (t) => {
+    for (const line of ["5xyz", "5 6", "g", "", "-1", "5 ;name"]) {
+      const site = await stubborn(t);
+      const way = await wayOut(t);
+      const call = speak(way, `POST http://127.0.0.1:${site.port}/form HTTP/1.1\r\nHost: 127.0.0.1:${site.port}\r\nTransfer-Encoding: chunked\r\n\r\n3\r\nabc\r\n${line}\r\nhello\r\n0\r\n\r\n${next}`);
+      assert.equal(await sooner(call.closed, 2000, "open"), "ended", line);
+      const body = site.read.slice(site.read.indexOf("\r\n\r\n") + 4);
+      // A size with an extension after it is a size: its chunk goes on, and the body ends at its last one.
+      assert.equal(body, line === "5 ;name" ? `3\r\nabc\r\n${line}\r\nhello\r\n0\r\n\r\n` : `3\r\nabc\r\n${line}\r\n`, line);
+    }
+  });
+
   test("carries an upgraded connection's bytes both ways once its server answers 101, and not when it answers otherwise", async (t) => {
     const asks = (site) => `GET http://127.0.0.1:${site.port}/live HTTP/1.1\r\nHost: 127.0.0.1:${site.port}\r\nConnection: Upgrade\r\nUpgrade: test\r\n\r\n`;
     const way = await wayOut(t);
