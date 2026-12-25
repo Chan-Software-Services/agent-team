@@ -2201,6 +2201,10 @@ only"
   done
   assert_contains "$(<"$TEAM_HOME/tasks/T40/brief-planner-feature.md")" "## Metric and cost model"
   assert_contains "$(<"$TEAM_HOME/tasks/T40/brief-builder-ticket.md")" "team proof check --task T40"
+  # A change that skips data plans a machine check by default, and the builder is told how.
+  assert_contains "$(<"$TEAM_HOME/tasks/T40/brief-planner-feature.md")" \
+    "skips data before it is read (a filter, an index or a kept answer)"
+  assert_contains "$(<"$TEAM_HOME/tasks/T40/brief-builder-ticket.md")" '`## Machine check`'
 }
 
 # A gated builder approves the routine gate parks its brief names, records each approval, and sends
