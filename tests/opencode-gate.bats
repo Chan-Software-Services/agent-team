@@ -54,11 +54,7 @@ fake_guard() {
 }
 
 @test "it runs opencode with the gate-only config, the command-guard plugin directory and without Claude Code's, the worktree's own config or the updater, every argument passed as it came" {
-  # OPENCODE_CONFIG_PROJECT_DISABLE is the switch's other name, which OpenCode reads first when set.
-  run -0 env OPENCODE_CONFIG=/elsewhere.json OPENCODE_CONFIG_CONTENT='{"plugins":[]}' OPENCODE_DISABLE_AUTOUPDATE=0 \
-    OPENCODE_DISABLE_PROJECT_CONFIG=0 OPENCODE_CONFIG_PROJECT_DISABLE=0 \
-    "$BATS_TEST_TMPDIR/opencode-gate" serve --hostname 127.0.0.1 'a b'
-  assert_equal "$output" "OPENCODE_CONFIG=$HOME/.no-mistakes/opencode-gate.json
+  local expected="OPENCODE_CONFIG=$HOME/.no-mistakes/opencode-gate.json
 OPENCODE_CONFIG_CONTENT={\"plugins\":[\"$PLUGIN\"],\"instructions\":[\"$HOME/agent-team/bin/lib/gate-rules.md\"],\"formatter\":false}
 OPENCODE_DISABLE_CLAUDE_CODE=1
 OPENCODE_DISABLE_AUTOUPDATE=1
@@ -68,6 +64,18 @@ arg=serve
 arg=--hostname
 arg=127.0.0.1
 arg=a b"
+  # A value set before the wrapper runs is overridden. OPENCODE_CONFIG_PROJECT_DISABLE is the
+  # switch's other name, which OpenCode reads first when set.
+  run -0 env OPENCODE_CONFIG=/elsewhere.json OPENCODE_CONFIG_CONTENT='{"plugins":[]}' OPENCODE_DISABLE_AUTOUPDATE=0 \
+    OPENCODE_DISABLE_PROJECT_CONFIG=0 OPENCODE_CONFIG_PROJECT_DISABLE=0 \
+    "$BATS_TEST_TMPDIR/opencode-gate" serve --hostname 127.0.0.1 'a b'
+  assert_equal "$output" "$expected"
+  # With none of them set, as on the gate, where only the wrapper's export gives opencode each: a
+  # variable set before the wrapper runs reaches opencode from the wrapper's assignment alone.
+  run -0 env -u OPENCODE_CONFIG -u OPENCODE_CONFIG_CONTENT -u OPENCODE_DISABLE_CLAUDE_CODE -u OPENCODE_DISABLE_AUTOUPDATE \
+    -u OPENCODE_DISABLE_PROJECT_CONFIG -u OPENCODE_CONFIG_PROJECT_DISABLE \
+    "$BATS_TEST_TMPDIR/opencode-gate" serve --hostname 127.0.0.1 'a b'
+  assert_equal "$output" "$expected"
   run -0 jq -r '.plugins[0]' <<<"$(sed -n 's/^OPENCODE_CONFIG_CONTENT=//p' <<<"$output")"
   assert_equal "$output" "$PLUGIN"
 }
