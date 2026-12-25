@@ -51,9 +51,11 @@
 # attachments team-thread wait saves, and ~/.local/state/agent-team/prompts/T<n>/, the system
 # prompts team-worker generated for its sessions, removed, since they stay on this machine and are
 # never archived; /tmp/agent-team-T<n>/, the session tmp bin/lib/confine.py made for its confined
-# sessions, removed by that path and named on stderr when it is a directory of this user's, a link
-# or anything else there left and named, a missing one nothing (test seam: TEAM_SYSTEM_ROOT stands
-# for / in that path, as in the library's tool_dirs);
+# sessions, removed by that path and named on stderr when it is a directory of this user's, a
+# read-only tree in it included (the user is given write on the tree first, and on nothing a link
+# in it names), a link or anything else there left and named, a missing one nothing, and what a
+# removal leaves a warning of one line with rm's last error, the close going on (test seam:
+# TEAM_SYSTEM_ROOT stands for / in that path, as in the library's tool_dirs);
 # ~/.config/agent-team/confine/T<n>/, the session directories bin/lib/confine-session wrote for
 # its confined sessions (each one's roots and its shell program), removed and named the same way;
 # team memory collect T<n> with --file <project>:<task directory>/memory.md for each worktree whose
@@ -834,33 +836,32 @@ if [[ -e $HOME/.local/state/agent-team/prompts/$task ]]; then
   echo "team-close: removed ~/.local/state/agent-team/prompts/$task/, the system prompts team-worker generated for the task's sessions" >&2
 fi
 
-# The session tmp bin/lib/confine.py made for the task's confined sessions, by its literal path:
-# removed only when it is a directory of this user's, never through a link, and a removal that
-# fails is a warning, since nothing of the task is in it.
-session_tmp=${TEAM_SYSTEM_ROOT:-}/tmp/agent-team-$task
-if [[ -L $session_tmp || -e $session_tmp ]]; then
-  if [[ -L $session_tmp || ! -d $session_tmp || ! -O $session_tmp ]]; then
-    echo "team-close: left $session_tmp, which is no directory of this user's, where the task's session tmp would be" >&2
-  elif rm -rf -- "$session_tmp"; then
-    echo "team-close: removed $session_tmp/, the session tmp of the task's confined sessions" >&2
-  else
-    echo "team-close: warning: could not remove all of $session_tmp/, the session tmp of the task's confined sessions" >&2
+# Remove <directory>, which holds the <name> of the task's confined sessions, by its literal path:
+# only when it is a directory of this user's, never through a link, and a missing one is nothing.
+# A tree in it may be read-only, as the module cache Go writes is, so the user gets write on it
+# first (chmod changes nothing a link names), as tmp_remove does in bin/lib/tmp.sh. A removal that
+# leaves something is one warning line with rm's last error, since nothing of the task is in it:
+#   remove_session_tree <directory> <name>
+remove_session_tree() {
+  local tree=$1 name=$2
+  [[ -L $tree || -e $tree ]] || return 0
+  if [[ -L $tree || ! -d $tree || ! -O $tree ]]; then
+    echo "team-close: left $tree, which is no directory of this user's, where the task's $name would be" >&2
+    return 0
   fi
-fi
+  chmod -R u+rwX -- "$tree" 2>/dev/null || true
+  rm -rf --one-file-system -- "$tree" 2>"$scratch/error" || true
+  if [[ -L $tree || -e $tree ]]; then
+    echo "team-close: warning: could not remove all of $tree/, the $name of the task's confined sessions: $(tmp_last_line "$scratch/error")" >&2
+  else
+    echo "team-close: removed $tree/, the $name of the task's confined sessions" >&2
+  fi
+}
 
-# The session directories bin/lib/confine-session wrote for the task's confined sessions (each a
-# session's roots and its shell program), by their literal path, as the session tmp above: only a
-# directory of this user's, never through a link.
-session_dirs=$HOME/.config/agent-team/confine/$task
-if [[ -L $session_dirs || -e $session_dirs ]]; then
-  if [[ -L $session_dirs || ! -d $session_dirs || ! -O $session_dirs ]]; then
-    echo "team-close: left $session_dirs, which is no directory of this user's, where the task's session directories would be" >&2
-  elif rm -rf -- "$session_dirs"; then
-    echo "team-close: removed $session_dirs/, the session directories of the task's confined sessions" >&2
-  else
-    echo "team-close: warning: could not remove all of $session_dirs/, the session directories of the task's confined sessions" >&2
-  fi
-fi
+# The session tmp bin/lib/confine.py made for the task's confined sessions, then the session
+# directories bin/lib/confine-session wrote for them (each a session's roots and its shell program).
+remove_session_tree "${TEAM_SYSTEM_ROOT:-}/tmp/agent-team-$task" "session tmp"
+remove_session_tree "$HOME/.config/agent-team/confine/$task" "session directories"
 
 # Whether a file a worker wrote at <relative path> under <worktree> may be read: fail, naming it,
 # when its path holds a link, as a removal there is, since a link may point at any file:

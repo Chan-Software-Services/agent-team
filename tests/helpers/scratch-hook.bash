@@ -25,6 +25,9 @@ scratch_setup() {
   wt=$HOME/wt
   mkdir -p "$wt/.scratch/task" "$wt/src" "$HOME/elsewhere"
   tmp=$BATS_TEST_TMPDIR/tmpdir job=$BATS_TEST_TMPDIR/job
+  # The hook makes a temporary file there when it reads the ledger, so it exists, as a session's
+  # does.
+  mkdir -p "$tmp"
   # Claude Code runs hooks with the session's project directory set.
   export CLAUDE_PROJECT_DIR=$wt
 }

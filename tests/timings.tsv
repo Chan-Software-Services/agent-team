@@ -18,7 +18,6 @@ tests/claude-assistant.bats	66
 tests/claude-coordinator.bats	57	40
 tests/code-follow-cargo.bats	0	
 tests/code-follow.bats	34	
-tests/codegraph-sync.bats	6	
 tests/command-guard-broker.bats	430	
 tests/command-guard-delete.bats	199	
 tests/command-guard-kill.bats	76	

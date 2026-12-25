@@ -5,7 +5,7 @@ description: Bring the team back after team-resume started you on the machine ta
 
 # Resume
 
-`team-resume` has taken the lease here, enabled the heartbeat, made each open task's worktrees on this machine and written the report your first prompt names; the workers are yours to bring back.
+`team-resume` has taken the lease here, enabled the heartbeat (left off when the heartbeat started this run and was disabled since), made each open task's worktrees on this machine and written the report your first prompt names; the workers are yours to bring back.
 Never resume while GitHub is unreachable: say so to Daniel and wait.
 
 1. **Read.** Read the report and run `team-snapshot`.

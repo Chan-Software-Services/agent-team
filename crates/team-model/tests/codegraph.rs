@@ -1,13 +1,12 @@
 #![cfg(test)]
 #![allow(clippy::panic, reason = "a failed row is the test's report")]
 
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 use team_model::codegraph::{
-    BuiltinServer, Channel, Filter, INDEX, LaunchFacts, Search, SimpleCommand, builtin_servers,
-    bundled_launcher, query_call, reminder, reminder_due, simple_commands, tree_searches,
+    Channel, Filter, INDEX, Search, SimpleCommand, query_call, reminder, reminder_due,
+    simple_commands, tree_searches,
 };
-use team_model::role::Role;
 
 const ROOT: &str = "/work/tree";
 const HOME: &str = "/home/u";
@@ -451,104 +450,4 @@ fn a_query_call_is_the_mcp_tool_or_a_codegraph_query_subcommand() {
     ] {
         assert_eq!(query_call(tool, command), expected, "{tool} {command:?}");
     }
-}
-
-fn facts(indexed: bool, codegraph: Option<&str>) -> LaunchFacts {
-    LaunchFacts {
-        launcher: PathBuf::from("/code/bin/team"),
-        task: "T7".to_owned(),
-        session: "T7-builder-04".to_owned(),
-        worktree: PathBuf::from("/work/tree"),
-        indexed,
-        codegraph: codegraph.map(PathBuf::from),
-    }
-}
-
-fn team() -> BuiltinServer {
-    BuiltinServer::Team {
-        launcher: PathBuf::from("/code/bin/team"),
-        task: "T7".to_owned(),
-        session: "T7-builder-04".to_owned(),
-    }
-}
-
-fn codegraph() -> BuiltinServer {
-    BuiltinServer::CodeGraph {
-        launcher: PathBuf::from("/code/bin/team"),
-        program: PathBuf::from("/usr/bin/codegraph"),
-        worktree: PathBuf::from("/work/tree"),
-    }
-}
-
-#[test]
-fn the_built_in_servers_are_team_for_every_role_but_topic_and_codegraph_for_an_indexed_worker_with_codegraph_found()
- {
-    let with = Some("/usr/bin/codegraph");
-    let cases = [
-        (Role::Planner, true, with, vec![team(), codegraph()]),
-        (Role::Builder, true, with, vec![team(), codegraph()]),
-        (Role::Reviewer, true, with, vec![team(), codegraph()]),
-        (Role::Ops, true, with, vec![team()]),
-        (Role::Topic, true, with, vec![]),
-        (Role::Planner, false, with, vec![team()]),
-        (Role::Builder, false, with, vec![team()]),
-        (Role::Reviewer, false, with, vec![team()]),
-        (Role::Ops, false, with, vec![team()]),
-        (Role::Topic, false, with, vec![]),
-        (Role::Planner, true, None, vec![team()]),
-        (Role::Builder, true, None, vec![team()]),
-        (Role::Reviewer, true, None, vec![team()]),
-        (Role::Ops, true, None, vec![team()]),
-        (Role::Topic, true, None, vec![]),
-        (Role::Planner, false, None, vec![team()]),
-        (Role::Builder, false, None, vec![team()]),
-        (Role::Reviewer, false, None, vec![team()]),
-        (Role::Ops, false, None, vec![team()]),
-        (Role::Topic, false, None, vec![]),
-        (Role::Coordinator, true, with, vec![team()]),
-        (Role::Assistant, true, with, vec![team()]),
-        (Role::AssistantRead, true, with, vec![team()]),
-    ];
-    for (role, indexed, program, expected) in cases {
-        assert_eq!(
-            builtin_servers(role, &facts(indexed, program)),
-            expected,
-            "{role:?} indexed {indexed} codegraph {program:?}"
-        );
-    }
-}
-
-#[test]
-fn the_bundled_launcher_is_beside_the_npm_shim_for_each_os_and_architecture() {
-    let shim = Path::new("/n/lib/node_modules/@colbymchenry/codegraph/dist/npm-shim.js");
-    for (os, arch, package) in [
-        ("linux", "x86_64", "codegraph-linux-x64"),
-        ("linux", "aarch64", "codegraph-linux-arm64"),
-        ("macos", "x86_64", "codegraph-darwin-x64"),
-        ("macos", "aarch64", "codegraph-darwin-arm64"),
-    ] {
-        assert_eq!(
-            bundled_launcher(shim, os, arch),
-            Some(PathBuf::from(format!(
-                "/n/lib/node_modules/@colbymchenry/codegraph/dist/node_modules/@colbymchenry/{package}/bin/codegraph"
-            ))),
-            "{os} {arch}"
-        );
-    }
-}
-
-#[test]
-fn no_bundled_launcher_for_another_file_name_or_an_unmapped_os_or_architecture() {
-    let shim = Path::new("/n/dist/npm-shim.js");
-    assert_eq!(
-        bundled_launcher(Path::new("/usr/bin/codegraph"), "linux", "x86_64"),
-        None
-    );
-    assert_eq!(
-        bundled_launcher(Path::new("/n/dist/npm-shim.mjs"), "linux", "x86_64"),
-        None
-    );
-    assert_eq!(bundled_launcher(Path::new("/"), "linux", "x86_64"), None);
-    assert_eq!(bundled_launcher(shim, "windows", "x86_64"), None);
-    assert_eq!(bundled_launcher(shim, "linux", "riscv64"), None);
 }

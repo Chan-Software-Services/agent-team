@@ -190,6 +190,11 @@ ledger.jsonl: a record
 sops/machine-setup.md: a record"
 }
 
+# A worktree made before the team dropped CodeGraph (T1012) may still hold its index, about 100 MB.
+@test "a leftover CodeGraph index at the root is ignored" {
+  run -0 git -C "${REPO_ROOT:?}" check-ignore .codegraph/codegraph.db
+}
+
 # The toolchain rustup installs in every checkout: the pinned stable release, with the components
 # rust-analyzer resolves the standard library with and the check runs.
 @test "rust-toolchain.toml pins Rust 1.100.0, the minimal profile, rustfmt, clippy, rust-analyzer and rust-src" {
@@ -812,7 +817,8 @@ help_breaks() {
 # loads a module before the ones it includes, unless the program loaded them first, and so frees
 # the definitions only another module calls, which the calls then read after they are freed
 # (jqlang/jq#3620, fixed after 1.8.2); a program's includes load last first, so a dependency
-# listed after its module loads before it: jq_include_breaks <root>
+# listed after its module loads before it. A ledger_jq line's --include <module> is read as that
+# include, with the ledger and upcast ledger_jq loads after them: jq_include_breaks <root>
 jq_include_breaks() {
   local root=$1 file m d e hit path line text rest changed=1
   local -A deps=()
@@ -840,7 +846,8 @@ jq_include_breaks() {
         [[ $rest == *"include \"$d\""* ]] || echo "$path:$line: $m needs $d"
       done
     done
-  done < <(cd "$root" && grep -rn --exclude='*.jq' --exclude-dir=node_modules 'include "' bin tests toolkits 2>/dev/null | sort)
+  done < <(cd "$root" && grep -rn --exclude='*.jq' --exclude-dir=node_modules -e 'include "' -e 'ledger_jq --include ' bin tests toolkits 2>/dev/null |
+    sed -E '/ledger_jq --include /{ s/--include ([a-z_]+)/include "\1"/g; s/$/ include "ledger"; include "upcast"/; }' | sort)
 }
 
 @test "every jq program that includes a module of bin/lib includes the modules it includes after it, for jq 1.8.2" {
@@ -858,6 +865,8 @@ jq -n -L lib 'include "a"; include "b"; include "c"; a'
 jq -n -L lib 'include "c"; include "b"; include "a"; a'
 jq -n -L lib 'include "b"; b'
 jq -n -L lib 'include "c"; c'
+ledger_jq --include b --include c 'b'
+ledger_jq --include a --include c 'a'
 EOF
   mkdir -p "$root/tests/helpers" "$root/toolkits/x/scripts" "$root/toolkits/x/node_modules/y"
   printf '%s\n' "jq -n -L \"\$lib\" 'include \"b\"; b'" >"$root/tests/helpers/x.bash"
@@ -867,6 +876,7 @@ EOF
 bin/tool:2: a needs c
 bin/tool:2: b needs c
 bin/tool:3: b needs c
+bin/tool:6: a needs b
 tests/helpers/x.bash:1: b needs c
 toolkits/x/scripts/run:1: a needs b"
 }
@@ -1717,21 +1727,20 @@ scratch-only-edits 30
 session-records-guard 60
 team guard fence --assistant 60
 team guard fence --coordinator 60
-team guard fence 60
-team hook codegraph-reminder 10"
+team guard fence 60"
   # The check names the file and the hook of each entry left open, or of team hook's set to block.
   jq -n '{hooks: {PreToolUse: [{matcher: "Bash", hooks: [
       {type: "command", command: "a-guard", timeout: 10},
       {type: "command", command: "b-guard", args: ["x"], onFailure: "block", timeout: 1.5},
       {type: "command", command: "c-guard", onFailure: "block", timeout: 121},
       {type: "command", command: "d-guard", onFailure: "block", timeout: 120},
-      {type: "command", command: "@TEAM_CODE@/bin/team", args: ["hook", "codegraph-reminder"], timeout: 10},
-      {type: "command", command: "@TEAM_CODE@/bin/team", args: ["hook", "codegraph-reminder"], onFailure: "block", timeout: 10}]}],
+      {type: "command", command: "@TEAM_CODE@/bin/team", args: ["hook", "consult-record"], timeout: 10},
+      {type: "command", command: "@TEAM_CODE@/bin/team", args: ["hook", "consult-record"], onFailure: "block", timeout: 10}]}],
     PostToolUse: [{hooks: [{type: "command", command: "e-hook"}]}]}}' >"$bad"
   assert_equal "$(pretooluse_problems "$bad")" "$bad: a-guard: onFailure is unset, not \"block\"
 $bad: b-guard x: timeout is 1.5, not a whole number of seconds from 1 to 120
 $bad: c-guard: timeout is 121, not a whole number of seconds from 1 to 120
-$bad: @TEAM_CODE@/bin/team hook codegraph-reminder: onFailure is block, but a hook that only informs has none"
+$bad: @TEAM_CODE@/bin/team hook consult-record: onFailure is block, but a hook that only informs has none"
 }
 
 # The assistant's guards (T328): on each of the Discord plugin's five tools, its own lease fence

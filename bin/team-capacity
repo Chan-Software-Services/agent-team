@@ -1601,8 +1601,7 @@ release() {
 
 # The stow and resume plans, as the header's plan says.
 plan() {
-  local ledger=$TEAM_HOME/ledger.jsonl cpu
-  [[ -e $ledger ]] || ledger=/dev/null
+  local ledger=$TEAM_HOME/ledger.jsonl cpu reader=(ledger_read open)
   read_settings
   if [[ -n $sessions_file ]]; then
     LIVE_SESSIONS=$(jq -ce 'select(type == "array")' "$sessions_file" 2>/dev/null) ||
@@ -1616,24 +1615,25 @@ plan() {
   read_level_and_admitted || die "$(level_error)"
   costs_json "$stacks_seen"
   live_sessions
-  # With --tasks the program's input is nothing, and the ledger need not be readable.
-  [[ -z $tasks_file ]] || ledger=/dev/null
-  [[ -r $ledger ]] || die "could not read $ledger"
+  # With --tasks the program reads no input, and the ledger need not be readable.
+  if [[ -n $tasks_file ]]; then
+    reader=(ledger_jq)
+  elif [[ -e $ledger && ! -r $ledger ]]; then
+    die "could not read $ledger"
+  fi
   cpu=$(load_verdict)
   read_week
-  # The open tasks (--tasks' file, else the ledger's, plan_tasks over them as ledger_jq reads them)
-  # and the plan in one program, the ledger its input.
-  jq -nR -L "$TEAM_LIB" --slurpfile contract "$TEAM_LIB/ledger-contract.json" --arg home "$HOME" '
-    include "ledger"; include "upcast"; include "capacity"; include "stack"; $contract[0] as $contract
-    | $sessions_f[0] as $sessions
+  # The open tasks (--tasks' file, else plan_tasks over the ledger's) and the plan in one program.
+  "${reader[@]}" --include capacity --include stack '
+    $sessions_f[0] as $sessions
     | capacity_plan({settings: ($given | capacity_settings), current: $level[0],
                    readings: ($readings | split("\n") | stored_readings | .readings),
                    costs: $costs[0].costs, heavy: $heavy[0], admitted: $admitted[0], now: now,
                    tasks: (if $tasks_f == [] then (open_ledger_events | plan_tasks($sessions)) else $tasks_f[0] end),
-                   sessions: $sessions, cpu_load: $cpu, week: $week})' \
+                   sessions: $sessions, cpu_load: $cpu, week: $week})' -nR \
     --slurpfile tasks_f "${tasks_file:-/dev/null}" --argjson cpu "$cpu" --argjson week "$WEEK" --argjson given "$GIVEN" --slurpfile sessions_f <(printf '%s\n' "$LIVE_SESSIONS") --rawfile readings <(cat "$READINGS" 2>/dev/null || true) \
     --slurpfile level "$work/level.json" --slurpfile costs "$work/costs.json" --slurpfile heavy "$work/heavy.json" \
-    --slurpfile admitted "$work/admitted.json" "$ledger" >"$work/plan.json" || die "could not make the plan"
+    --slurpfile admitted "$work/admitted.json" >"$work/plan.json" || die "could not make the plan"
   if ((json)); then
     cat "$work/plan.json"
   else
