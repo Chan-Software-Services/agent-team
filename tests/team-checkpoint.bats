@@ -1585,7 +1585,8 @@ notes.md"
   assert_equal "$output" "cannot mirror $dir into tasks/T1/scratch: $why
 exit 2, 0 temporary files"
 
-  # One that ends before it has read its rules, which are more than a pipe holds.
+  # One that ends before it has read its rules, which are more than a pipe holds, with SIGPIPE
+  # ignored, as systemd starts a service.
   rm "$TEAM_HOME/tasks/T1"
   printf -v long '%0200d' 0
   touch "$dir/$long"{1..400}.png
@@ -1594,13 +1595,14 @@ exit 2, 0 temporary files"
   stub_script rsync <<<$'printf \'\\nrsync: the first\\nrsync: the second\\n\' >&2; exit 23'
   trap '' PIPE
   mirror "$dir"
-  trap - PIPE
   assert_equal "$(tail -n 2 <<<"$output")" "cannot mirror $dir into tasks/T1/scratch: rsync: the first
 exit 2, 0 temporary files"
   assert_equal "$(grep -vc '^left out of ' <<<"$output")" 2
 
+  # Nor is what its rules' writer meets a reason, when it says nothing itself.
   stub_script rsync <<<'exit 23'
   mirror "$dir"
+  trap - PIPE
   assert_equal "$(tail -n 2 <<<"$output")" "cannot mirror $dir into tasks/T1/scratch: no reason given
 exit 2, 0 temporary files"
 }
